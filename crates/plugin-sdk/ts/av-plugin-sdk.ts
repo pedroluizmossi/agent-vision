@@ -179,6 +179,8 @@ export interface ToolContext {
   project_id?: string | null;
   task_id?: string;
   config?: Config;
+  /** As imagens da tarefa que o agent entregou nos argumentos marcados com `"x-av-image": true`, pelo nome do argumento. */
+  images?: Record<string, { mime_type: string; data: string }>;
 }
 
 export interface ToolList {

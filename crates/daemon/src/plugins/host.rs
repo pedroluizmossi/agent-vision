@@ -75,6 +75,9 @@ pub const CHANGES_BATCH: usize = 100;
 const STDERR_LINE: usize = 16 * 1024;
 /// Validade do catálogo de ferramentas de um plugin rodando.
 const CATALOG_TTL: Duration = Duration::from_secs(60);
+/// Imagens que uma chamada entrega ao plugin (`x-av-image`), e o tamanho de cada uma.
+const MAX_TOOL_IMAGES: usize = 4;
+const MAX_TOOL_IMAGE_BYTES: usize = 4 * 1024 * 1024;
 /// Prefixo da chave do cursor do feed em `settings`.
 pub(super) const CURSOR_KEY: &str = "plugin-cursor:";
 
@@ -1492,7 +1495,11 @@ impl Hosts {
         host.authorize_tools(context)?;
         let _call = host.begin_call();
         let peer = self.ensure_running(&host).await.map_err(|e| CallError::new(ToolOutcome::Transport, e))?;
-        let context = self.tool_context(&host, context).await?;
+        let images = self.task_images(&host, tool, arguments, context).await?;
+        let mut context = self.tool_context(&host, context).await?;
+        if !images.is_empty() {
+            context["images"] = Value::Object(images);
+        }
         let mut arguments = arguments.clone();
         // O que sai para um site passa pelo filtro de segredos, como o texto de um pull request.
         if super::embedded::get(id).is_some_and(|e| e.official.server.is_none()) {
@@ -1501,6 +1508,28 @@ impl Hosts {
         peer.request("tools/call", json!({ "name": tool, "arguments": arguments, "context": context }), crate::tool_sources::CALL_TIMEOUT)
             .await
             .map_err(CallError::from)
+    }
+
+    /// As imagens que o agent entregou: os argumentos de texto que a ferramenta marca com `x-av-image` no esquema são caminhos na pasta
+    /// da tarefa, e o plugin, que não lê o disco, recebe o conteúdo. Quem escolhe a imagem é o agent, e só ela vai.
+    async fn task_images(self: &Arc<Self>, host: &Arc<Host>, tool: &str, arguments: &Value, context: &Value) -> Result<Map<String, Value>, CallError> {
+        let mut out = Map::new();
+        // Sem tarefa (um passo de workflow) não há pasta de onde tirar a imagem: a ferramenta diz que ela não chegou.
+        let Some(task) = context["task_id"].as_str().and_then(|id| id.parse::<uuid::Uuid>().ok()) else { return Ok(out) };
+        let catalog = self.listed(host, context).await?;
+        let schema = catalog.tools.iter().find(|t| t["name"] == tool).map(|t| &t["inputSchema"]["properties"]);
+        let marked = schema.and_then(Value::as_object).into_iter().flatten().filter(|(_, field)| field["x-av-image"] == true);
+        let wanted: Vec<_> = marked.filter_map(|(name, _)| Some((name.clone(), arguments[name].as_str()?.to_owned()))).collect();
+        if wanted.len() > MAX_TOOL_IMAGES {
+            return Err(format!("uma chamada leva até {MAX_TOOL_IMAGES} imagens").into());
+        }
+        for (name, path) in wanted {
+            let manager = self.manager.clone();
+            let read = tokio::task::spawn_blocking(move || manager.task_image(task, &path, MAX_TOOL_IMAGE_BYTES));
+            let (bytes, mime) = read.await.map_err(|e| e.to_string())??;
+            out.insert(name, json!({ "mime_type": mime, "data": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes) }));
+        }
+        Ok(out)
     }
 
     /// Lê um recurso `ui://` de um plugin (`resources/read`), suportando texto inline ou arquivo relativo dentro da

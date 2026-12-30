@@ -259,6 +259,18 @@ catálogo fica guardado por 60 s, por projeto, enquanto o plugin roda.
 Os dois recebem o `context` ([Ferramentas](#ferramentas)). Num [provedor](provedores.md), ele traz também `project`, no formato dos
 pedidos `work_items/*`. Diga em `annotations.readOnlyHint` se a ferramenta só consulta: a que vem com `false` não chega à tarefa que só lê.
 
+Para receber uma **imagem da tarefa**, marque o argumento de texto com `"x-av-image": true` no `inputSchema`. O agent manda o caminho
+(relativo à pasta dele, ou absoluto dentro dela), e o daemon entrega o conteúdo em `context.images`, pelo nome do argumento:
+
+```json
+{"foto": {"mime_type": "image/png", "data": "<base64>"}}
+```
+
+Só vale no primeiro nível dos argumentos: até 4 imagens por chamada, de até 4 MB cada, em PNG, JPEG, GIF, WebP, AVIF ou SVG. Um caminho de
+fora da pasta, um link ou outro tipo de arquivo volta como erro ao agent, sem chegar ao plugin. Numa chamada sem tarefa, como a de um passo de
+workflow, `images` não vem. Com imagens, a linha passa de 1 MiB (decisão
+[0084](../contribuir/decisoes/0084-imagem-da-tarefa-para-um-plugin.md)).
+
 #### `resources/read`
 
 Só com a capacidade `mcp_apps` aceita no [`initialize`](#initialize), quando o app abre uma interface `ui://` do plugin: a de um

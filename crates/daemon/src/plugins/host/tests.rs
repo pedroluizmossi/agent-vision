@@ -1333,6 +1333,46 @@ async fn plugin_sob_demanda_nao_e_encerrado_por_ociosidade_durante_chamada_em_cu
     d.hosts.shutdown().await;
 }
 
+/// O plugin não lê o disco: o daemon troca o caminho que o agent deu pela imagem, só no argumento marcado e só da pasta da tarefa.
+#[tokio::test]
+async fn a_ferramenta_recebe_a_imagem_da_pasta_da_tarefa_e_nada_de_fora() {
+    if !sandbox_ready() {
+        return;
+    }
+    let d = Daemon::new(HostOptions { timings: fast(), ..HostOptions::default() });
+    // Devolve o pedido que recebeu, dentro de um texto.
+    let script = r#"while read -r l; do id=$(printf '%s' "$l" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p'); case "$l" in *'"initialize"'*) echo '{"jsonrpc":"2.0","id":'"$id"',"result":{}}' ;; *'"tools/list"'*) echo '{"jsonrpc":"2.0","id":'"$id"',"result":{"tools":[{"name":"ver","inputSchema":{"type":"object","properties":{"foto":{"type":"string","x-av-image":true},"nota":{"type":"string"}}}}]}}' ;; *'"tools/call"'*) echo '{"jsonrpc":"2.0","id":'"$id"',"result":{"content":[],"recebido":'"$l"'}}' ;; *'"shutdown"'*) exit 0 ;; esac; done"#;
+    d.install("fotos", &format!("{}\n[contributes]\ntools = true\n", manifesto_sh("fotos", script)), None);
+    d.enable("fotos").await;
+    let (status, body) = d.call(Method::PUT, "/api/plugins/fotos/extensions", Some(json!({ "tools_without_preset": true }))).await;
+    assert_eq!(status, 200, "{body}");
+    d.hosts.sync().await;
+
+    let folder = tempfile::tempdir().unwrap();
+    let cwd = av_core::paths::canonicalize(folder.path()).unwrap();
+    std::fs::write(cwd.join("a.png"), b"\x89PNG\r\n\x1a\nabc").unwrap();
+    std::fs::write(cwd.join("a.txt"), b"texto").unwrap();
+    let task = d.manager.submit(av_core::TaskSpec { cwd: cwd.display().to_string(), ..d.task_spec(true) }).unwrap().id;
+    let context = json!({ "preset_id": null, "task_id": task });
+    let ver = |arguments: Value, context: Value| {
+        let hosts = d.hosts.clone();
+        async move { hosts.call_tool("fotos", "ver", &arguments, &context).await }
+    };
+    let got = ver(json!({ "foto": "a.png", "nota": "a.png" }), context.clone()).await.unwrap();
+    let params = &got["recebido"]["params"];
+    assert_eq!(params["context"]["images"], json!({ "foto": { "mime_type": "image/png", "data": "iVBORw0KGgphYmM=" } }));
+    assert_eq!(params["arguments"]["nota"], "a.png");
+
+    for (path, reason) in [("../fora.png", "dentro da pasta"), ("/etc/hostname", "dentro da pasta"), ("sumiu.png", "dentro da pasta"), ("a.txt", "não é PNG")] {
+        let error = ver(json!({ "foto": path }), context.clone()).await.unwrap_err();
+        assert!(error.message.contains(reason), "{path}: {error}");
+    }
+    // Sem a tarefa, o pedido segue sem imagem.
+    let got = ver(json!({ "foto": "a.png" }), json!({ "preset_id": null })).await.unwrap();
+    assert!(got["recebido"]["params"]["context"]["images"].is_null());
+    d.hosts.shutdown().await;
+}
+
 /// Um plugin em `GET /api/plugin-usage`.
 async fn usage_of(d: &Daemon, id: &str) -> Value {
     let (status, report) = d.call(Method::GET, "/api/plugin-usage", None).await;

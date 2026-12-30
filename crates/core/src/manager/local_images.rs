@@ -31,6 +31,21 @@ impl Manager {
         }
     }
 
+    /// Uma imagem que o agent entrega pelo caminho à ferramenta de um plugin: relativo à pasta em que ele roda, ou absoluto dentro
+    /// das pastas da tarefa. As regras são as das que a conversa mostra. O erro diz ao agent o que corrigir.
+    pub fn task_image(&self, task: uuid::Uuid, path: &str, max_bytes: usize) -> std::result::Result<(Vec<u8>, &'static str), String> {
+        let task = self.get_task(task).map_err(|e| e.to_string())?;
+        let full = if crate::paths::is_absolute(path) { path.to_owned() } else { Path::new(task.run_dir()).join(path).display().to_string() };
+        let bytes = read_inside(&full, &self.image_roots(&task))
+            .ok_or_else(|| format!("não deu para ler a imagem `{path}`: ela precisa ser um arquivo dentro da pasta da tarefa"))?;
+        if bytes.len() > max_bytes {
+            return Err(format!("a imagem `{path}` tem {} KB, e o limite é {} KB", bytes.len() / 1024, max_bytes / 1024));
+        }
+        let mime = crate::images::mime(&bytes, crate::images::Svg::Accept)
+            .ok_or_else(|| format!("`{path}` não é PNG, JPEG, GIF, WebP, AVIF nem SVG"))?;
+        Ok((bytes, mime))
+    }
+
     fn image_roots(&self, task: &Task) -> Vec<PathBuf> {
         let mut roots = vec![PathBuf::from(task.run_dir()), PathBuf::from(&task.spec.cwd)];
         roots.extend(task.worktree.as_ref().map(|w| PathBuf::from(&w.path)));

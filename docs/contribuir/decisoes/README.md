@@ -123,3 +123,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0081](0081-avisos-modelos-e-eventos-em-plugins.md) | Webhook e benchmarks como plugins, e plugins que disparam bots | 2026-12-29 |
 | [0082](0082-servicos-de-qualquer-lugar.md) | Serviços alcançados de qualquer lugar, cadastro pela conversa e aviso de queda | 2026-12-29 |
 | [0083](0083-navegador-na-janela-do-app.md) | O navegador dos agents é uma webview da janela do app | 2026-12-29 |
+| [0084](0084-imagem-da-tarefa-para-um-plugin.md) | A ferramenta de um plugin recebe a imagem que o agent escolheu, e não a pasta | 2026-12-30 |
