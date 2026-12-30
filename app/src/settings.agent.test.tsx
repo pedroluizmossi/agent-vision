@@ -322,3 +322,16 @@ test("o campo de modelo consulta a CLI ao abrir e omite os modelos bloqueados", 
   fireEvent.click(item);
   await waitFor(async () => expect((await api.runDefaults()).defaults).toMatchObject({ models: { codex: "alpha" } }));
 });
+
+test("o companheiro do campo começa desligado e é escolhido pelo mascote", async () => {
+  await openSettings();
+  openTab("Conversa");
+  const pick = (name: string) => within(screen.getByRole("radiogroup", { name: "Companheiro no campo da conversa" })).getByRole("radio", { name });
+  expect(pick("Desligado").getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(pick("Polvo"));
+  await waitFor(() => expect(loadUserSettings().companion).toBe("octopus"));
+  fireEvent.click(pick("Um por CLI"));
+  await waitFor(() => expect(loadUserSettings().companion).toBe("cli"));
+  localStorage.setItem("av.settings", JSON.stringify({ companion: "dragao" }));
+  expect(loadUserSettings().companion).toBe("off");
+});

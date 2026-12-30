@@ -592,7 +592,7 @@ test("o companheiro só aparece ligado, segue o turno e comemora só o fim que o
   expect(stage()).toBeNull();
   cleanup();
 
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, companion: true }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, companion: "cat" }));
   const sockets: { url: string; onmessage?: (event: { data: string }) => void }[] = [];
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;

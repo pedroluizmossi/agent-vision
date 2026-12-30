@@ -15,6 +15,7 @@ import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
 import { ModelPreference, SearchSelect } from "./PreferenceControls";
 import { SettingLine } from "./SettingsGroup";
 import { AGENT_LABEL, type AgentKind } from "@/api";
+import { Companion } from "@/components/companion/Companion";
 import { AvatarButton } from "@/components/AvatarPicker";
 import { CLI_FACE } from "@/lib/agent-faces";
 import { KeymapSettings } from "@/components/KeymapSettings";
@@ -24,7 +25,7 @@ import { cx } from "@/lib/cx";
 import { notifyTest, requestSystemPermission, systemPermission, type SystemPermission } from "@/lib/notify";
 import { coordinatorPreset } from "@/lib/delegate-form";
 import {
-  ACCENTS, ACCENT_PLACES, CODE_FONTS, DEFAULT_COORDINATOR, DEFAULT_MAIN_SURFACE_COLOR, FIGURE_FONTS, MAIN_SURFACES, MAX_FONT_NAME, PRESETS, TEXT_FONTS, TITLE_FONTS, UI_FONTS,
+  ACCENTS, ACCENT_PLACES, CODE_FONTS, COMPANIONS, DEFAULT_COORDINATOR, DEFAULT_MAIN_SURFACE_COLOR, FIGURE_FONTS, MAIN_SURFACES, MASCOTS, MAX_FONT_NAME, PRESETS, TEXT_FONTS, TITLE_FONTS, UI_FONTS,
   fontName, hexColor, isOneOf, surfaceTone, type MainSurface as MainSurfaceOption, type UserSettings,
 } from "@/lib/user-settings";
 
@@ -603,6 +604,39 @@ function CliFaces({ settings, update, label, description }: CustomProps) {
   );
 }
 
+function CompanionPicker({ settings, update, label, description }: CustomProps) {
+  const { t } = useTranslation();
+  return (
+    <Field className="@container min-w-0">
+      <FieldLabel><Match text={label} /></FieldLabel>
+      {description && <FieldDescription className="text-[13px]"><Match text={description} /></FieldDescription>}
+      <RadioGroup
+        value={settings.companion}
+        onValueChange={(v) => isOneOf(COMPANIONS, v) && update({ companion: v })}
+        className="grid grid-cols-2 gap-2 @sm:grid-cols-3"
+      >
+        {COMPANIONS.map((choice) => (
+          <label
+            key={choice}
+            className="border-line flex flex-col gap-1.5 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary"
+          >
+            <span aria-hidden className="flex h-13 items-end justify-center">
+              {choice === "cli" ? MASCOTS.map((mascot) => <Companion key={mascot} mascot={mascot} mood="resting" small />)
+                : choice !== "off" && <Companion mascot={choice} mood="resting" />}
+            </span>
+            <span className="flex min-w-0 items-center gap-1.5">
+              <Radio value={choice}>
+                <RadioIndicator />
+              </Radio>
+              <span className="truncate">{t(`settings.companion.${choice}`)}</span>
+            </span>
+          </label>
+        ))}
+      </RadioGroup>
+    </Field>
+  );
+}
+
 function Keymap({ settings, update }: CustomProps) {
   return <KeymapSettings value={settings.keymap} onChange={(keymap) => update({ keymap })} />;
 }
@@ -632,4 +666,5 @@ export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> 
   claudeAccount: ClaudeAccount,
   keymap: Keymap,
   cliFaces: CliFaces,
+  companion: CompanionPicker,
 };

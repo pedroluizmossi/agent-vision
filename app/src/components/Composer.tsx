@@ -51,7 +51,7 @@ import { useFlip } from "@/lib/use-flip";
 import type { Startup } from "@/lib/agent-startup";
 import { StartupHelp } from "./StartupHelp";
 import { TurnLine } from "./TurnLine";
-import { CompanionStage } from "./Companion";
+import { CompanionStage } from "./companion/CompanionStage";
 import { taskDraftScope, useDraftState } from "@/lib/drafts";
 import { useTaskDraft } from "@/lib/task-workspace";
 import { catalogName } from "@/lib/model-variants";
@@ -332,7 +332,7 @@ export function Composer({
   const changeMode = !running && !blocked && !permission && !ownMode;
 
   // Com um plano à vista, a linha fica dentro da faixa dele: passo e comando dizem juntos onde o agent está.
-  const statusLine = line && <TurnLine task={task} status={line} background={background} question={permission?.tool === QUESTION_TOOL} plain={companion && !shownPlan} />;
+  const statusLine = line && <TurnLine task={task} status={line} background={background} question={permission?.tool === QUESTION_TOOL} plain={companion !== "off" && !shownPlan} />;
 
   return (
     <form
@@ -377,7 +377,7 @@ export function Composer({
             </label>
           </div>
         )}
-        {!companion && !shownPlan && statusLine}
+        {companion === "off" && !shownPlan && statusLine}
         {failedTurn && lastRequest && canContinue && !closed && (
           <div>
             <Button
@@ -408,8 +408,8 @@ export function Composer({
         {asked && !running && !blocked && (
           <AnswerOptions asked={asked} disabled={sending} onAnswer={(option) => void deliver(optionAnswer(option), [], {}, () => {})} />
         )}
-        {companion && (
-          <CompanionStage task={task} line={line} messages={messages} asking={questions.length > 0} helpers={running ? helpers : 0}>
+        {companion !== "off" && (
+          <CompanionStage choice={companion} task={task} line={line} messages={messages} asking={questions.length > 0} helpers={running ? helpers : 0}>
             {!shownPlan && statusLine}
           </CompanionStage>
         )}

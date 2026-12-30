@@ -1,6 +1,6 @@
 import type { UIMessage } from "@tanstack/ai";
 import { expect, test } from "vitest";
-import { companionMood, companionTrail } from "@/lib/companion";
+import { companionMood, companionTrail, mascotOf } from "@/lib/companion";
 import type { TurnStatus } from "@/lib/turn-status";
 
 const tool = (name: string): TurnStatus => ({ kind: "tool", id: "c", message: "m", name, detail: "" });
@@ -21,6 +21,12 @@ test("parado, ele descansa, a não ser que espere você ou tenha falhado", () =>
   expect(companionMood("cancelled", null, false)).toBe("resting");
   expect(companionMood("completed", null, true)).toBe("asking");
   expect(companionMood("failed", null, false)).toBe("failed");
+});
+
+test("Um por CLI dá um mascote diferente a cada uma; escolhido um, ele vale para todas", () => {
+  const agents = ["claude_code", "codex", "omp", "agy"] as const;
+  expect(new Set(agents.map((agent) => mascotOf("cli", agent))).size).toBe(agents.length);
+  expect(agents.map((agent) => mascotOf("owl", agent))).toEqual(["owl", "owl", "owl", "owl"]);
 });
 
 const at = (minute: number) => `2026-12-01T00:0${minute}:00.000Z`;

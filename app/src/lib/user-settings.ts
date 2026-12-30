@@ -53,6 +53,9 @@ export const TOOL_IMAGES = ["inline", "inside"] as const;
 export const MCP_APPS = ["line", "full", "off"] as const;
 export const TOOL_IMAGE_SIZES = ["small", "large"] as const;
 /** O antigo `inline` (uma linha por edição, o padrão até a 0.35) não vale mais: quem não escolheu passa para `block`. */
+/** Os mascotes do companheiro; o desenho de cada um fica em `components/companion/mascots.tsx`. */
+export const MASCOTS = ["robot", "cat", "octopus", "owl"] as const;
+export const COMPANIONS = ["off", "cli", ...MASCOTS] as const;
 export const TOOL_DIFFS = ["block", "each", "inside"] as const;
 export const CONVERSATION_INDEX = ["auto", "compact", "off"] as const;
 export const SUBTASK_OPENS = ["beside", "full"] as const;
@@ -141,6 +144,8 @@ export type ReduceMotion = (typeof MOTIONS)[number];
 export type TextAnimation = (typeof TEXT_ANIMATIONS)[number];
 export type ToolGroups = (typeof TOOL_GROUPS)[number];
 export type ToolImages = (typeof TOOL_IMAGES)[number];
+export type Mascot = (typeof MASCOTS)[number];
+export type CompanionChoice = (typeof COMPANIONS)[number];
 export type ToolDiffs = (typeof TOOL_DIFFS)[number];
 export type ConversationIndexMode = (typeof CONVERSATION_INDEX)[number];
 export type TranscriptLevel = (typeof TRANSCRIPT_LEVELS)[number];
@@ -166,8 +171,8 @@ export type UserSettings = {
   planOpen: boolean;
   /** A última linha da saída de um comando demorado, na linha acima do campo. */
   commandOutput: boolean;
-  /** O robozinho em cima do campo da conversa. */
-  companion: boolean;
+  /** O mascote em cima do campo da conversa; `cli` é um para cada CLI. */
+  companion: CompanionChoice;
   detailIdentity: boolean;
   detailModelId: boolean;
   detailFullPath: boolean;
@@ -433,7 +438,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   detailsOpen: true,
   planOpen: true,
   commandOutput: true,
-  companion: false,
+  companion: "off",
   detailIdentity: true,
   detailModelId: false,
   detailFullPath: false,
@@ -629,7 +634,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     detailDensity: oneOf(["inherit", ...DENSITIES] as const, values.detailDensity, d.detailDensity),
     planOpen: bool(values.planOpen, d.planOpen),
     commandOutput: bool(values.commandOutput, d.commandOutput),
-    companion: bool(values.companion, d.companion),
+    companion: oneOf(COMPANIONS, values.companion, d.companion),
     detailsOpen: bool(values.detailsOpen, bool(readValue("av.layout.chatDetails"), d.detailsOpen)),
     detailIdentity: bool(values.detailIdentity, d.detailIdentity),
     detailModelId: bool(values.detailModelId, d.detailModelId),
