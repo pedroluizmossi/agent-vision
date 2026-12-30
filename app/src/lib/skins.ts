@@ -29,6 +29,8 @@ export interface TerrainSpec extends PieceSpec {
   spots: readonly Spot[];
   /** Onde ficam as peças que dizem o estado. */
   places: { corner: Spot; sky: Spot; dock: Spot; mail: Spot; flag: Spot };
+  /** O mesmo terreno em outras terras (neve, deserto...), com a medida e os lugares deste. O pacote diz quantas tem. */
+  lands?: Readonly<Record<string, Pick<PieceSpec, "art" | "night">>>;
 }
 
 export const PIECES = ["house", "tower", "mill", "cloud", "flag", "crates", "tent", "boat", "mail"] as const;
@@ -38,9 +40,12 @@ interface HomeSpec extends PieceSpec {
   places: { house: Spot; tower: Spot; mill: Spot };
 }
 
-/** A folha dos mascotes: uma linha por mascote, e em cada uma os gestos, com os quadros de cada gesto juntos. */
-interface SheetSpec extends PieceSpec {
-  mascots: readonly Mascot[];
+/**
+ * Os mascotes: um arquivo para cada, com os gestos em fila e os quadros de cada gesto juntos. Separados, o app só abre os que
+ * aparecem.
+ */
+interface SheetSpec extends Omit<PieceSpec, "art" | "night"> {
+  art: Readonly<Partial<Record<Mascot, string>>>;
   moods: readonly CompanionMood[];
 }
 
@@ -54,6 +59,8 @@ export interface SkinSpec {
   density?: number;
   pixelated?: boolean;
   sea?: DayNight;
+  /** O ladrilho do mar, que se repete embaixo de tudo e anda com o mapa. Sem ele, o mar é a cor de `sea`. */
+  water?: Pick<PieceSpec, "art" | "night" | "size">;
   trail?: DayNight;
   /** O filtro CSS que escurece as artes sem `night`. */
   night?: string;
@@ -61,7 +68,7 @@ export interface SkinSpec {
   /** Do menor para o maior. */
   terrains?: readonly TerrainSpec[];
   pieces?: Partial<Record<PieceName, PieceSpec>>;
-  /** Sem folha, valem os mascotes do companheiro, em SVG. */
+  /** O mascote que falta aqui é o do companheiro, em SVG. */
   mascots?: SheetSpec;
 }
 
@@ -81,16 +88,20 @@ export interface Art {
   seconds: number;
 }
 export type Piece = Art & { light: Spot | null; seats: readonly Spot[] };
-export type Terrain = Art & Pick<TerrainSpec, "spots" | "places">;
+export type Terrain = Art & Pick<TerrainSpec, "spots" | "places"> & {
+  /** As outras terras, na ordem do manifesto. */
+  lands: readonly Pick<Art, "url" | "nightUrl" | "nightFilter">[];
+};
 
 export interface Skin {
   id: string;
   sea: DayNight;
+  water: Art | null;
   trail: DayNight;
   home: Art & Pick<HomeSpec, "places">;
   terrains: readonly Terrain[];
   pieces: Record<PieceName, Piece>;
-  mascots: (Art & Pick<SheetSpec, "mascots" | "moods">) | null;
+  mascots: (Omit<Art, "url" | "nightUrl" | "nightFilter"> & Pick<SheetSpec, "moods"> & { urls: Readonly<Partial<Record<Mascot, string>>> }) | null;
 }
 
 const folder = (path: string) => path.split("/").at(-2)!;
@@ -120,11 +131,14 @@ export function buildSkin(id: string, specs = SKIN_SPECS, art = ART, seen: reado
     if (!url) throw new Error(`falta a arte ${id}/${name}`);
     return url;
   };
-  const build = (piece: PieceSpec): Art => ({
+  const look = (piece: Pick<PieceSpec, "art" | "night">) => ({
     url: file(piece.art), nightUrl: piece.night ? file(piece.night) : null, nightFilter: piece.night ? null : spec.night ?? null,
+  });
+  const measure = (piece: Omit<PieceSpec, "art" | "night">) => ({
     pixelated: spec.pixelated ?? false, dense: (spec.density ?? 1) > 1, scale, width: piece.size[0] * scale, height: piece.size[1] * scale,
     foot: at(piece.foot ?? [piece.size[0] / 2, piece.size[1]]), frames: piece.frames ?? 1, seconds: piece.seconds ?? 1,
   });
+  const build = (piece: PieceSpec): Art => ({ ...look(piece), ...measure(piece) });
   const need = <T>(value: T | null | undefined, what: string): T => {
     if (value == null) throw new Error(`o pacote ${id} não tem ${what}, nem uma base que tenha`);
     return value;
@@ -132,14 +146,18 @@ export function buildSkin(id: string, specs = SKIN_SPECS, art = ART, seen: reado
   return {
     id,
     sea: need(spec.sea ?? base?.sea, "sea"),
+    // Quem muda a cor do mar não quer por cima dela o ladrilho da base.
+    water: spec.water ? build(spec.water) : spec.sea ? null : base?.water ?? null,
     trail: need(spec.trail ?? base?.trail, "trail"),
     home: need(spec.home ? { ...build(spec.home), places: places(spec.home.places) } : base?.home, "home"),
-    terrains: need(spec.terrains?.map((terrain) => ({ ...build(terrain), spots: terrain.spots.map(at), places: places(terrain.places) })) ?? base?.terrains, "terrains"),
+    terrains: need(spec.terrains?.map((terrain) => ({ ...build(terrain), spots: terrain.spots.map(at), places: places(terrain.places), lands: Object.values(terrain.lands ?? {}).map(look) })) ?? base?.terrains, "terrains"),
     pieces: Object.fromEntries(PIECES.map((name) => {
       const own = spec.pieces?.[name];
       return [name, need(own ? { ...build(own), light: own.light ? at(own.light) : null, seats: (own.seats ?? []).map(at) } : base?.pieces[name], name)];
     })) as Record<PieceName, Piece>,
-    mascots: spec.mascots ? { ...build(spec.mascots), mascots: spec.mascots.mascots, moods: spec.mascots.moods } : base?.mascots ?? null,
+    mascots: spec.mascots ? {
+      ...measure(spec.mascots), moods: spec.mascots.moods, urls: Object.fromEntries(Object.entries(spec.mascots.art).map(([mascot, art]) => [mascot, file(art)])),
+    } : base?.mascots ?? null,
   };
 }
 
@@ -154,3 +172,12 @@ export function skinOf(id: string): Skin {
 
 /** O menor terreno em que cabem `count` mascotes; passando do maior, os outros viram um número. */
 export const terrainFor = (skin: Skin, count: number): Terrain => skin.terrains.find((terrain) => terrain.spots.length >= count) ?? skin.terrains.at(-1)!;
+
+/**
+ * O terreno na terra do projeto dele. `land` conta os projetos (`landOf`): a primeira terra é a comum, e depois da última começa de
+ * novo.
+ */
+export function inLand(terrain: Terrain, land: number): Terrain {
+  const other = terrain.lands[(land % (terrain.lands.length + 1)) - 1];
+  return other ? { ...terrain, ...other } : terrain;
+}

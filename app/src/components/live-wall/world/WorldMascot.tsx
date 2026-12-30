@@ -1,6 +1,6 @@
-import type { CSSProperties } from "react";
 import type { AgentKind } from "@/api";
 import { Companion } from "@/components/companion/Companion";
+import { onSheet, SheetMascot } from "@/components/companion/SheetMascot";
 import { AGENT_BRAND } from "@/lib/brands";
 import { mascotOf, type CompanionMood } from "@/lib/companion";
 import { useUserSettings } from "@/lib/settings-context";
@@ -19,27 +19,10 @@ export function mascotBox({ mascots }: Skin, small = false) {
 
 /** Um mascote no Mundo: o da folha do pacote, ou o companheiro em SVG se o pacote não traz a dele. */
 export function WorldMascot({ skin, agent, mood, small = false }: { skin: Skin; agent: AgentKind; mood: CompanionMood; small?: boolean }) {
-  const { companion } = useUserSettings();
-  const mascot = mascotOf(companion === "off" ? "cli" : companion, agent);
+  const { companion, cliMascots } = useUserSettings();
+  const mascot = mascotOf(companion === "off" ? "cli" : companion, agent, cliMascots);
+  if (onSheet(skin.mascots, mascot, mood)) return <SheetMascot sheet={skin.mascots} mascot={mascot} mood={mood} zoom={small ? SMALL : 1} />;
   const { width, height } = mascotBox(skin, small);
-  const sheet = skin.mascots;
-  const row = sheet?.mascots.indexOf(mascot) ?? -1;
-  const column = sheet?.moods.indexOf(mood) ?? -1;
-  if (sheet && row >= 0 && column >= 0) {
-    return (
-      <span
-        aria-hidden
-        data-pixelated={sheet.pixelated || undefined}
-        data-dense={sheet.dense || undefined}
-        data-animated={(sheet.frames > 1 && mood !== "resting" && mood !== "failed") || undefined}
-        className="av-sheet block"
-        style={{
-          width, height, "--art": `url("${sheet.url}")`, "--x": `${-column * sheet.frames * width}px`, "--y": `${-row * height}px`, "--w": `${width}px`,
-          "--sheet-w": `${sheet.moods.length * sheet.frames * width}px`, "--sheet-h": `${sheet.mascots.length * height}px`, "--frames": sheet.frames, "--seconds": `${sheet.seconds}s`,
-        } as CSSProperties}
-      />
-    );
-  }
   return (
     <span aria-hidden data-brand={AGENT_BRAND[agent]} className="av-vector block" style={{ width, height }}>
       <Companion mascot={mascot} mood={mood} />

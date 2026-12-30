@@ -22,6 +22,7 @@
 .av-companion[data-mood="retry"] .av-companion-body { animation: av-companion-dizzy 1s steps(5) infinite alternate; }
 .av-companion[data-mood="done"] .av-companion-body { animation: av-companion-jump 0.32s var(--av-ease-out) 8 alternate; }
 
+.av-companion[data-mood="stalled"] .av-companion-body { animation: av-companion-bob 2.4s steps(3) infinite alternate; }
 .av-companion[data-mood="command"] .av-companion-body { animation: av-companion-swing 0.6s steps(4) infinite alternate; }
 .av-companion-arm[data-motion="hit"] { animation: av-companion-hit 0.6s steps(4) infinite alternate; }
 .av-companion-arm[data-motion="wave"] { animation: av-companion-wave 0.6s steps(4) infinite alternate; }

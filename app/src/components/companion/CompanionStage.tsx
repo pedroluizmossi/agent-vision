@@ -6,10 +6,11 @@ import type { Task } from "@/api";
 import { AGENT_BRAND } from "@/lib/brands";
 import { companionMood, companionTrail, mascotOf } from "@/lib/companion";
 import { count } from "@/lib/format";
+import { useUserSettings } from "@/lib/settings-context";
 import type { TurnStatus } from "@/lib/turn-status";
 import type { CompanionChoice } from "@/lib/user-settings";
 import type { WorkKind } from "@/lib/work-summary";
-import { Companion } from "./Companion";
+import { SkinCompanion } from "./SkinCompanion";
 
 const BLOCKS = 8;
 const HELPERS = 3;
@@ -47,14 +48,15 @@ export function CompanionStage({ choice, task, line, messages, asking, helpers, 
   /** A linha de estado, que vira a fala dele. */
   children?: ReactNode;
 }) {
-  const mascot = mascotOf(choice, task.agent);
+  const { liveSkin, cliMascots } = useUserSettings();
+  const mascot = mascotOf(choice, task.agent, cliMascots);
   const party = useParty(task);
   const mood = party ? "done" : companionMood(task.status, line, asking);
   const trail = useMemo(() => companionTrail(messages, task.started_at), [messages, task.started_at]);
   const hidden = trail.length - BLOCKS;
   return (
     <div className="@container -mb-2" data-companion={mood}>
-      <div data-brand={AGENT_BRAND[task.agent]} className="flex h-13 items-end gap-2">
+      <div data-brand={AGENT_BRAND[task.agent]} className="flex min-h-13 items-end gap-2">
         {trail.length > 0 && (
           <div aria-hidden className="hidden shrink-0 items-end gap-0.5 @2xl:flex">
             {hidden > 0 && <span className="text-muted-fg me-1 text-xs leading-5 tabular-nums">+{count(hidden)}</span>}
@@ -68,10 +70,10 @@ export function CompanionStage({ choice, task, line, messages, asking, helpers, 
             })}
           </div>
         )}
-        <Companion mascot={mascot} mood={mood} />
+        <SkinCompanion skin={liveSkin} mascot={mascot} mood={mood} />
         {helpers > 0 && (
           <div aria-hidden className="flex shrink-0 items-end">
-            {Array.from({ length: Math.min(helpers, HELPERS) }, (_, i) => <Companion key={i} mascot={mascot} mood="working" small />)}
+            {Array.from({ length: Math.min(helpers, HELPERS) }, (_, i) => <SkinCompanion key={i} skin={liveSkin} mascot={mascot} mood="working" small />)}
             {helpers > HELPERS && <span className="text-muted-fg ms-0.5 text-xs leading-5 tabular-nums">+{count(helpers - HELPERS)}</span>}
           </div>
         )}

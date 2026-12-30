@@ -2,7 +2,7 @@ import type { UIMessage } from "@tanstack/ai";
 import type { AgentKind, Task, TaskEvent } from "@/api";
 import { metadataOf } from "@/lib/transcript";
 import type { TurnStatus } from "@/lib/turn-status";
-import type { CompanionChoice, Mascot } from "@/lib/user-settings";
+import type { CliMascots, CompanionChoice, Mascot } from "@/lib/user-settings";
 import { workKind, type WorkKind } from "@/lib/work-summary";
 
 /**
@@ -11,12 +11,16 @@ import { workKind, type WorkKind } from "@/lib/work-summary";
  */
 export type CompanionMood =
   | "thinking" | "writing" | "reading" | "command" | "working"
-  | "asking" | "background" | "retry" | "done" | "failed" | "resting";
+  | "asking" | "background" | "retry" | "done" | "failed" | "resting"
+  /** Devia estar trabalhando, mas parou de dar sinal: cochilou. */
+  | "stalled";
 
-/** Em **Um por CLI**, o mascote diz quem trabalha antes de qualquer texto. */
-const CLI_MASCOT: Record<AgentKind, Mascot> = { claude_code: "cat", codex: "octopus", omp: "owl", agy: "robot" };
+/** O mascote de cada CLI até o usuário escolher outro: em **Um por CLI**, ele diz quem trabalha antes de qualquer texto. */
+export const CLI_MASCOT: Record<AgentKind, Mascot> = { claude_code: "cat", codex: "octopus", omp: "owl", agy: "robot" };
 
-export const mascotOf = (choice: Exclude<CompanionChoice, "off">, agent: AgentKind): Mascot => choice === "cli" ? CLI_MASCOT[agent] : choice;
+/** `chosen` é o time do usuário (`cliMascots`); a CLI sem escolha fica com o dela. */
+export const mascotOf = (choice: Exclude<CompanionChoice, "off">, agent: AgentKind, chosen: CliMascots): Mascot =>
+  choice === "cli" ? chosen[agent] ?? CLI_MASCOT[agent] : choice;
 
 const TOOL_MOOD: Record<WorkKind, CompanionMood> = {
   command: "command", edit: "writing", read: "reading", search: "reading", web: "reading", thinking: "thinking", other: "working",

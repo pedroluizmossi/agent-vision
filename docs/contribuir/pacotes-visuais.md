@@ -47,11 +47,12 @@ As medidas são em pontos da arte, a partir do canto de cima à esquerda. O tipo
 | `density` | pontos do arquivo por ponto da arte. Com 2, o PNG tem o dobro do tamanho em cada lado, com cada ponto repetido, e a pixel art encolhe no zoom sem ficar com pixels desiguais |
 | `pixelated` | amplia sem suavizar; para pixel art sem `density` |
 | `sea`, `trail` | a cor do fundo e a das trilhas: `[dia, noite]` |
+| `water` | o ladrilho do mar (`art`, `night`, `size`), que se repete embaixo de tudo e anda com o mapa. As bordas opostas precisam emendar. Sem ele, o mar é a cor de `sea` |
 | `night` | o filtro CSS que escurece as artes sem versão noturna |
 | `home` | o terreno do usuário, com os lugares de `house`, `mill` e `tower` |
 | `terrains` | os terrenos das equipes, do menor para o maior |
 | `pieces` | `house`, `tower`, `mill`, `cloud`, `flag`, `crates`, `tent`, `boat` e `mail` |
-| `mascots` | a folha de mascotes; sem ela, valem os do companheiro, em SVG |
+| `mascots` | os mascotes do pacote; o que faltar é o do companheiro, em SVG |
 
 Toda arte é um SVG ou PNG da pasta e aceita:
 
@@ -62,14 +63,19 @@ Toda arte é um SVG ou PNG da pasta e aceita:
 - **`night`**: a arte do modo escuro, para o que tem luz própria.
 
 Um terreno tem também **`spots`**, onde os mascotes pisam (o app usa o menor terreno em que a equipe cabe), e **`places`**: `corner`
-(caixas ou barraca), `sky` (chuva), `dock` (barco), `mail` (envelope) e `flag` (bandeira). O farol tem **`light`**, de onde sai a
+(caixas ou barraca), `sky` (chuva), `dock` (barco), `mail` (envelope) e `flag` (bandeira). **`lands`** traz a mesma ilha em outras terras,
+cada uma com `art` e, se quiser, `night`, na medida e com os lugares da comum. O app dá uma terra a cada projeto, na ordem do manifesto,
+e o pacote escolhe quantas e quais. O farol tem **`light`**, de onde sai a
 luz, e o barco, **`seats`**.
 
 ## Mascotes
 
-Sem `mascots`, o pacote usa os mascotes do companheiro, em SVG. A folha própria tem uma linha por mascote e, em cada linha, os
-gestos na ordem de `moods`, com os quadros de cada gesto juntos. Na folha, a cor da CLI é a de **Um por CLI**: com um mascote fixo
-para todas, quem diz qual é a CLI é o texto que aparece ao passar o mouse.
+Sem `mascots`, o pacote usa os mascotes do companheiro, em SVG. Os próprios vêm em `art`, com um arquivo para cada mascote
+(`"cat": "mascot-cat.png"`): dá para trazer só alguns. Cada arquivo tem os gestos em fila, na ordem de `moods`, com os quadros de
+cada gesto juntos. O gesto que o arquivo não traz usa o desenho do companheiro.
+
+Na imagem, a cor da CLI é a de **Um por CLI**: com um mascote fixo para todas, quem diz qual é a CLI é o texto que aparece ao
+passar o mouse. O mesmo vale para o mascote trocado em **Mascote de cada CLI**.
 
 ## De onde vem o Pixel art
 

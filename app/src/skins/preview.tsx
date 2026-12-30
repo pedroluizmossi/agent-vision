@@ -6,10 +6,12 @@ import "@/index.css";
 import { AGENT_LABEL, type AgentKind } from "@/api";
 import { PieceArt, PieceAt } from "@/components/live-wall/world/PieceArt";
 import { mascotBox, WorldMascot } from "@/components/live-wall/world/WorldMascot";
+import { SkinCompanion } from "@/components/companion/SkinCompanion";
 import type { CompanionMood } from "@/lib/companion";
+import { MASCOTS } from "@/lib/user-settings";
 import { PIECES, skinOf, SKINS, type Skin, type Spot } from "@/lib/skins";
 
-const MOODS: CompanionMood[] = ["resting", "working", "thinking", "writing", "reading", "command", "asking", "background", "retry", "done", "failed"];
+const MOODS: CompanionMood[] = ["resting", "working", "thinking", "writing", "reading", "command", "asking", "background", "retry", "done", "failed", "stalled"];
 const AGENTS = Object.keys(AGENT_LABEL) as AgentKind[];
 
 const Mark = ({ at: [x, y], text }: { at: Spot; text: string }) => (
@@ -36,11 +38,17 @@ function Preview({ skin }: { skin: Skin }) {
       ))}
       {PIECES.map((name) => <figure key={name}><PieceArt art={skin.pieces[name]} /><figcaption className="text-xs">{name}</figcaption></figure>)}
       <div className="grid basis-full gap-2" style={{ gridTemplateColumns: `repeat(${MOODS.length}, max-content)` }}>
-        {AGENTS.flatMap((agent) => MOODS.map((mood) => <figure key={agent + mood}><WorldMascot skin={skin} agent={agent} mood={mood} /><figcaption className="text-xs">{mood}</figcaption></figure>))}
+        {MASCOTS.flatMap((mascot) => MOODS.map((mood) => (
+          <figure key={mascot + mood} data-brand="anthropic"><SkinCompanion skin={skin.id} mascot={mascot} mood={mood} /><figcaption className="text-xs">{mood}</figcaption></figure>
+        )))}
       </div>
     </div>
   );
 }
+
+const sea = ({ sea, water }: Skin, night: boolean) => ({
+  backgroundColor: sea[night ? 1 : 0], ...(water && { backgroundImage: `url("${(night && water.nightUrl) || water.url}")`, backgroundSize: `${water.width}px ${water.height}px` }),
+});
 
 function App() {
   const [night, setNight] = useState(false);
@@ -48,7 +56,7 @@ function App() {
   return (
     <>
       <label className="fixed end-3 top-3 z-10 text-sm"><input type="checkbox" checked={night} onChange={(e) => setNight(e.target.checked)} /> noite</label>
-      {SKINS.map((id) => <section key={id} style={{ background: skinOf(id).sea[night ? 1 : 0] }}><h2 className="p-4 pb-0 text-lg font-semibold">{id}</h2><Preview skin={skinOf(id)} /></section>)}
+      {SKINS.map((id) => <section key={id} style={sea(skinOf(id), night)}><h2 className="p-4 pb-0 text-lg font-semibold">{id}</h2><Preview skin={skinOf(id)} /></section>)}
     </>
   );
 }

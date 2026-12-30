@@ -54,7 +54,7 @@ export const MCP_APPS = ["line", "full", "off"] as const;
 export const TOOL_IMAGE_SIZES = ["small", "large"] as const;
 /** O antigo `inline` (uma linha por edição, o padrão até a 0.35) não vale mais: quem não escolheu passa para `block`. */
 /** Os mascotes do companheiro; o desenho de cada um fica em `components/companion/mascots.tsx`. */
-export const MASCOTS = ["robot", "cat", "octopus", "owl"] as const;
+export const MASCOTS = ["robot", "cat", "octopus", "owl", "fox", "turtle", "bee"] as const;
 export const COMPANIONS = ["off", "cli", ...MASCOTS] as const;
 export const TOOL_DIFFS = ["block", "each", "inside"] as const;
 export const CONVERSATION_INDEX = ["auto", "compact", "off"] as const;
@@ -145,6 +145,7 @@ export type TextAnimation = (typeof TEXT_ANIMATIONS)[number];
 export type ToolGroups = (typeof TOOL_GROUPS)[number];
 export type ToolImages = (typeof TOOL_IMAGES)[number];
 export type Mascot = (typeof MASCOTS)[number];
+export type CliMascots = Partial<Record<AgentKind, Mascot>>;
 export type CompanionChoice = (typeof COMPANIONS)[number];
 export type ToolDiffs = (typeof TOOL_DIFFS)[number];
 export type ConversationIndexMode = (typeof CONVERSATION_INDEX)[number];
@@ -173,6 +174,8 @@ export type UserSettings = {
   commandOutput: boolean;
   /** O mascote em cima do campo da conversa; `cli` é um para cada CLI. */
   companion: CompanionChoice;
+  /** O mascote de cada CLI em **Um por CLI** e no Mundo; sem escolha, o de `lib/companion.ts`. */
+  cliMascots: CliMascots;
   detailIdentity: boolean;
   detailModelId: boolean;
   detailFullPath: boolean;
@@ -441,6 +444,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   planOpen: true,
   commandOutput: true,
   companion: "off",
+  cliMascots: {},
   detailIdentity: true,
   detailModelId: false,
   detailFullPath: false,
@@ -638,6 +642,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     planOpen: bool(values.planOpen, d.planOpen),
     commandOutput: bool(values.commandOutput, d.commandOutput),
     companion: oneOf(COMPANIONS, values.companion, d.companion),
+    cliMascots: readCliMascots(values.cliMascots),
     detailsOpen: bool(values.detailsOpen, bool(readValue("av.layout.chatDetails"), d.detailsOpen)),
     detailIdentity: bool(values.detailIdentity, d.detailIdentity),
     detailModelId: bool(values.detailModelId, d.detailModelId),
@@ -776,6 +781,11 @@ function readModels(value: unknown): Partial<Record<AgentKind, string>> {
     if (isAgentKind(agent) && typeof model === "string" && model.trim() && model.length <= 120) out[agent] = model.trim();
   }
   return out;
+}
+
+function readCliMascots(value: unknown): CliMascots {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter(([agent, mascot]) => isAgentKind(agent) && (MASCOTS as readonly unknown[]).includes(mascot)));
 }
 
 /** Só avatares bem formados; o que o app não conhece (arte de outra versão) cai no padrão ao mostrar (`shownAvatar`). */

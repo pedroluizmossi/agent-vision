@@ -443,6 +443,10 @@ export const SETTINGS: readonly SettingDef[] = [
     id: "companion", kind: "custom", keys: ["companion"], layout: "stacked", section: "conversation", topic: "messages", block: "conversation", impact: "conversation",
     label: "settings.companion", description: "settings.companionDescription",
   },
+  {
+    id: "cliMascots", kind: "custom", keys: ["cliMascots"], layout: "stacked", section: "conversation", topic: "messages", block: "conversation", impact: "conversation",
+    label: "settings.cliMascots", description: "settings.cliMascotsDescription",
+  },
   onOff("newMessagesLine", { section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.newMessagesLine", description: "settings.newMessagesLineDescription" }),
   onOff("quoteSelection", { section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.quoteSelection", description: "settings.quoteSelectionDescription" }),
   choice("mcpApps", MCP_APPS, (v, t) => t(`settings.mcpApps.${v}`), {

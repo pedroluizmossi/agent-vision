@@ -25,8 +25,10 @@ test("parado, ele descansa, a não ser que espere você ou tenha falhado", () =>
 
 test("Um por CLI dá um mascote diferente a cada uma; escolhido um, ele vale para todas", () => {
   const agents = ["claude_code", "codex", "omp", "agy"] as const;
-  expect(new Set(agents.map((agent) => mascotOf("cli", agent))).size).toBe(agents.length);
-  expect(agents.map((agent) => mascotOf("owl", agent))).toEqual(["owl", "owl", "owl", "owl"]);
+  expect(new Set(agents.map((agent) => mascotOf("cli", agent, {}))).size).toBe(agents.length);
+  expect(agents.map((agent) => mascotOf("owl", agent, { codex: "fox" }))).toEqual(["owl", "owl", "owl", "owl"]);
+  // O time do usuário troca só quem ele escolheu.
+  expect(agents.map((agent) => mascotOf("cli", agent, { codex: "fox", agy: "bee" }))).toEqual(["cat", "fox", "owl", "bee"]);
 });
 
 const at = (minute: number) => `2026-12-01T00:0${minute}:00.000Z`;

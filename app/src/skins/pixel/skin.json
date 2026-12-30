@@ -2,12 +2,14 @@
   "name": { "en": "Pixel art", "pt": "Pixel art" },
   "scale": 2,
   "density": 2,
-  "sea": ["#3f9fc4", "#10263f"],
+  "sea": ["#3687a6", "#122a45"],
+  "water": { "art": "water.png", "night": "water-night.png", "size": [288, 192] },
   "trail": ["#ffeeb8", "#7f93b8"],
-  "home": { "art": "home.png", "night": "home-night.png", "size": [206, 149], "foot": [109, 71], "places": { "house": [61, 71], "mill": [109, 91], "tower": [152, 61] } },
+  "home": { "art": "home.png", "night": "home-night.png", "size": [212, 151], "foot": [112, 71], "places": { "house": [64, 71], "mill": [112, 91], "tower": [155, 61] } },
   "terrains": [
-    { "art": "terrain-small.png", "night": "terrain-small-night.png", "size": [165, 123], "foot": [87, 55], "spots": [[65, 68], [117, 64]], "places": { "corner": [138, 66], "sky": [90, 60], "dock": [12, 106], "mail": [93, 85], "flag": [100, 34] } },
-    { "art": "terrain-large.png", "night": "terrain-large-night.png", "size": [221, 148], "foot": [117, 66], "spots": [[77, 83], [143, 84], [117, 101], [167, 59], [93, 60]], "places": { "corner": [186, 83], "sky": [117, 72], "dock": [21, 125], "mail": [155, 100], "flag": [114, 36] } }
+    { "art": "terrain-small.png", "night": "terrain-small-night.png", "size": [170, 126], "foot": [90, 57], "spots": [[68, 70], [120, 66]], "places": { "corner": [141, 68], "sky": [93, 62], "dock": [15, 108], "mail": [20, 57], "flag": [103, 36] }, "lands": { "pines": { "art": "terrain-small-pines.png", "night": "terrain-small-pines-night.png" }, "desert": { "art": "terrain-small-desert.png", "night": "terrain-small-desert-night.png" }, "snow": { "art": "terrain-small-snow.png", "night": "terrain-small-snow-night.png" } } },
+    { "art": "terrain-large.png", "night": "terrain-large-night.png", "size": [227, 152], "foot": [120, 68], "spots": [[80, 85], [146, 86], [120, 103], [170, 61], [96, 62]], "places": { "corner": [189, 85], "sky": [120, 74], "dock": [24, 127], "mail": [27, 68], "flag": [117, 38] }, "lands": { "pines": { "art": "terrain-large-pines.png", "night": "terrain-large-pines-night.png" }, "desert": { "art": "terrain-large-desert.png", "night": "terrain-large-desert-night.png" }, "snow": { "art": "terrain-large-snow.png", "night": "terrain-large-snow-night.png" } } },
+    { "art": "terrain-huge.png", "night": "terrain-huge-night.png", "size": [327, 205], "foot": [173, 96], "spots": [[173, 118], [173, 62], [111, 62], [235, 62], [142, 90], [204, 90], [80, 90], [266, 90], [111, 118], [235, 118], [142, 142], [204, 142]], "places": { "corner": [277, 122], "sky": [173, 82], "dock": [45, 172], "mail": [33, 92], "flag": [139, 44] }, "lands": { "pines": { "art": "terrain-huge-pines.png", "night": "terrain-huge-pines-night.png" }, "desert": { "art": "terrain-huge-desert.png", "night": "terrain-huge-desert-night.png" }, "snow": { "art": "terrain-huge-snow.png", "night": "terrain-huge-snow-night.png" } } }
   ],
   "pieces": {
     "house": { "art": "house.png", "night": "house-night.png", "size": [73, 68], "foot": [32, 52] },
@@ -21,8 +23,8 @@
     "mail": { "art": "mail.png", "night": "mail-night.png", "size": [38, 34], "foot": [12, 33], "frames": 4, "seconds": 1 }
   },
   "mascots": {
-    "art": "mascots.png", "size": [101, 79], "foot": [38, 67], "frames": 4, "seconds": 0.8,
-    "mascots": ["robot", "cat", "octopus", "owl"],
-    "moods": ["thinking", "writing", "reading", "command", "working", "asking", "background", "retry", "done", "failed", "resting"]
+    "size": [101, 83], "foot": [38, 71], "frames": 4, "seconds": 0.8,
+    "art": { "robot": "mascot-robot.png", "cat": "mascot-cat.png", "octopus": "mascot-octopus.png", "owl": "mascot-owl.png", "fox": "mascot-fox.png", "turtle": "mascot-turtle.png", "bee": "mascot-bee.png" },
+    "moods": ["thinking", "writing", "reading", "command", "working", "asking", "background", "retry", "done", "failed", "resting", "stalled"]
   }
 }

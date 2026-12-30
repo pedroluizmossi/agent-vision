@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
-import { buildSkin, DEFAULT_SKIN, PIECES, SKIN_SPECS, skinOf, SKINS, terrainFor, type PieceSpec, type SkinSpec, type Spot } from "@/lib/skins";
+import { buildSkin, DEFAULT_SKIN, inLand, PIECES, SKIN_SPECS, skinOf, SKINS, terrainFor, type PieceSpec, type SkinSpec, type Spot } from "@/lib/skins";
 
 const DIR = path.resolve(import.meta.dirname, "../skins");
 
@@ -19,7 +19,9 @@ describe.each(SKINS)("pacote %s", (id) => {
   const pieces: [string, PieceSpec][] = [
     ...(spec.home ? [["home", spec.home] as [string, PieceSpec]] : []),
     ...(spec.terrains ?? []).map((terrain, i): [string, PieceSpec] => [`terrains[${i}]`, terrain]),
+    ...(spec.terrains ?? []).flatMap((terrain, i) => Object.entries(terrain.lands ?? {}).map(([land, look]): [string, PieceSpec] => [`terrains[${i}].${land}`, { ...terrain, night: undefined, ...look }])),
     ...Object.entries(spec.pieces ?? {}),
+    ...(spec.water ? [["water", spec.water] as [string, PieceSpec]] : []),
   ];
   const density = spec.density ?? 1;
   const inside = ([x, y]: Spot, [width, height]: Spot) => x >= 0 && y >= 0 && x <= width && y <= height;
@@ -38,8 +40,8 @@ describe.each(SKINS)("pacote %s", (id) => {
       }
     }
     if (spec.mascots) {
-      const { art, size, frames = 1, mascots, moods } = spec.mascots;
-      expect(measure(path.join(DIR, id, art)), art).toEqual([size[0] * frames * moods.length * density, size[1] * mascots.length * density]);
+      const { art, size, frames = 1, moods } = spec.mascots;
+      for (const sheet of Object.values(art)) expect(measure(path.join(DIR, id, sheet)), sheet).toEqual([size[0] * frames * moods.length * density, size[1] * density]);
     }
   });
 
@@ -66,6 +68,9 @@ test("o que falta vem da base, com a escala dela; sem base, o erro diz o que fal
   expect(skin.pieces.house).toMatchObject({ url: "/novo/casa.png", width: 80, foot: [40, 80], pixelated: true, dense: true });
   expect(skin.pieces.tower).toMatchObject({ url: "/island/tower.svg", scale: 1, pixelated: false, dense: false });
   expect(skin.mascots).toBeNull();
+  // O mar da base vem inteiro; quem escolhe só a cor não fica com o ladrilho dela por cima.
+  expect(skin.water?.url).toBe("/island/water.svg");
+  expect(buildSkin("novo", { island, novo: { ...novo, sea: ["#fff", "#000"] } }, art).water).toBeNull();
   expect(() => buildSkin("novo", { novo: { ...novo, base: undefined } }, art)).toThrow("não tem sea");
   expect(() => buildSkin("novo", { novo: { ...novo, base: "novo" } }, art)).toThrow("em círculo");
   expect(() => buildSkin("novo", { island, novo: { ...novo, pieces: { house: { art: "sumiu.png", size: [1, 1] } } } }, art)).toThrow("falta a arte novo/sumiu.png");
@@ -75,6 +80,17 @@ test("o terreno é o menor em que a equipe cabe, e um pacote que sumiu cai no pa
   const skin = skinOf(DEFAULT_SKIN);
   expect(terrainFor(skin, 1)).toBe(skin.terrains[0]);
   expect(terrainFor(skin, 3)).toBe(skin.terrains[1]);
+  // Quem começou e mais dez filhos cabem todos.
+  expect(terrainFor(skin, 11).spots.length).toBeGreaterThanOrEqual(11);
   expect(terrainFor(skin, 99)).toBe(skin.terrains.at(-1));
   expect(skinOf("nao-existe").id).toBe(DEFAULT_SKIN);
+});
+
+test("a terra do projeto troca só a arte, e depois da última começa de novo", () => {
+  const terrain = skinOf(DEFAULT_SKIN).terrains[0]!;
+  const lands = [0, 1, 2, 3, 4].map((land) => inLand(terrain, land));
+  expect(lands[0]).toBe(terrain);
+  expect(new Set(lands.slice(0, 4).map((land) => land.url)).size).toBe(4);
+  expect(lands[4]!.url).toBe(terrain.url);
+  expect(lands[2]!.spots).toBe(terrain.spots);
 });

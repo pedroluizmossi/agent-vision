@@ -4,9 +4,17 @@
     "pt": "Ilha"
   },
   "sea": [
-    "#7ccbdc",
-    "#1f4259"
+    "#5fb3c4",
+    "#173448"
   ],
+  "water": {
+    "art": "water.svg",
+    "night": "water-night.svg",
+    "size": [
+      960,
+      640
+    ]
+  },
   "trail": [
     "#f6e3b4",
     "#b79a6c"
@@ -16,7 +24,7 @@
     "art": "home.svg",
     "size": [
       420,
-      300
+      306
     ],
     "places": {
       "house": [
@@ -42,12 +50,12 @@
       ],
       "spots": [
         [
-          134,
+          110,
           146
         ],
         [
-          214,
-          150
+          226,
+          152
         ]
       ],
       "places": {
@@ -64,13 +72,24 @@
           196
         ],
         "mail": [
-          96,
-          150
+          34,
+          96
         ],
         "flag": [
           290,
           122
         ]
+      },
+      "lands": {
+        "pines": {
+          "art": "terrain-small-pines.svg"
+        },
+        "desert": {
+          "art": "terrain-small-desert.svg"
+        },
+        "snow": {
+          "art": "terrain-small-snow.svg"
+        }
       }
     },
     {
@@ -115,13 +134,114 @@
           250
         ],
         "mail": [
-          96,
-          176
+          30,
+          120
         ],
         "flag": [
           330,
           106
         ]
+      },
+      "lands": {
+        "pines": {
+          "art": "terrain-large-pines.svg"
+        },
+        "desert": {
+          "art": "terrain-large-desert.svg"
+        },
+        "snow": {
+          "art": "terrain-large-snow.svg"
+        }
+      }
+    },
+    {
+      "art": "terrain-huge.svg",
+      "size": [
+        700,
+        364
+      ],
+      "spots": [
+        [
+          350,
+          254
+        ],
+        [
+          350,
+          154
+        ],
+        [
+          208,
+          154
+        ],
+        [
+          492,
+          154
+        ],
+        [
+          278,
+          204
+        ],
+        [
+          422,
+          204
+        ],
+        [
+          138,
+          204
+        ],
+        [
+          562,
+          204
+        ],
+        [
+          208,
+          254
+        ],
+        [
+          492,
+          254
+        ],
+        [
+          278,
+          302
+        ],
+        [
+          422,
+          302
+        ]
+      ],
+      "places": {
+        "corner": [
+          588,
+          268
+        ],
+        "sky": [
+          350,
+          88
+        ],
+        "dock": [
+          60,
+          326
+        ],
+        "mail": [
+          34,
+          188
+        ],
+        "flag": [
+          260,
+          124
+        ]
+      },
+      "lands": {
+        "pines": {
+          "art": "terrain-huge-pines.svg"
+        },
+        "desert": {
+          "art": "terrain-huge-desert.svg"
+        },
+        "snow": {
+          "art": "terrain-huge-snow.svg"
+        }
       }
     }
   ],

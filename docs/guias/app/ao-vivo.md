@@ -49,17 +49,26 @@ Cada equipe ou sessão do terminal tem um terreno, com uma placa que diz o nome 
 | No desenho | O que quer dizer |
 | --- | --- |
 | Casa, no alto | você |
-| Luz do farol sobre um terreno | a equipe espera por você |
+| Luz do farol sobre um mascote | ele espera por você |
+| Campo, pinheiros, deserto ou neve | o projeto: cada um fica sempre com a mesma ilha, e com mais de quatro projetos elas se repetem |
+| Ilha que sobe do mar | uma equipe começou |
+| Mascote que pula, com confete | acabou bem há poucos segundos; depois ele descansa |
+| Barco que parte e ilha que afunda | a equipe acabou, e a tarefa passa para **Terminou agora** |
 | Nuvem com chuva | o provedor do modelo falhou e a CLI tenta de novo |
 | Barco | subagentes da CLI trabalhando |
-| Envelope | mensagem entre agents da equipe nos últimos 2 minutos |
+| Mascote cochilando, com **z z z** | passou do limite de **tarefa parada** sem dar sinal |
+| Envelope voando | mensagem de um agent para outro, nos primeiros 20 segundos |
+| Envelope ao lado da ilha | houve mensagem na equipe nos últimos 2 minutos |
 | Moinho | serviços com processo |
 | Barraca | sessão aberta no terminal |
 | Bandeira e caixas | o que terminou na última hora |
 
-- Clique num mascote para abrir a [conversa ao lado](#conversa-ao-lado). Passe o mouse para ver quem é e o que faz.
+- Clique num mascote para abrir a [conversa ao lado](#conversa-ao-lado). O botão direito traz as ações da tarefa.
+- Passe o mouse para ver quem é e o que faz. Numa equipe, uma trilha liga o mascote a quem delegou a ele e a quem ele delegou, e os
+  outros ficam apagados.
 - Arraste um terreno para mudá-lo de lugar. A posição fica em `av.live.world`, e **Arrumar** devolve todos.
-- Se a equipe não couber no terreno, a placa mostra quantos ficaram de fora. A Lista mostra todos.
+- A ilha cresce com a equipe, até 12 mascotes. Passando disso, a placa mostra quantos ficaram de fora, e a Lista mostra todos. Quem
+  espera por você ou tem um problema aparece antes dos outros; quem já acabou é o primeiro a sair.
 - O controle no canto troca o visual, entre **Ilha** e **Pixel art**; é a mesma opção de Configurações → Trabalho → Monitoramento.
   No modo escuro, é noite. Para criar outro visual, veja [Pacotes visuais](../../contribuir/pacotes-visuais.md).
 

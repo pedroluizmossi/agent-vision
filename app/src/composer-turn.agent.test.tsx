@@ -621,3 +621,13 @@ test("o companheiro só aparece ligado, segue o turno e comemora só o fim que o
   renderTask(done);
   await waitFor(() => expect(stage()?.getAttribute("data-companion")).toBe("resting"));
 });
+
+test("o companheiro segue o visual do Mundo", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, companion: "cat", liveSkin: "pixel" }));
+  setup(base, working);
+  renderTask(base);
+  await screen.findByText("Rodando Bash");
+  const mascot = document.querySelector("[data-companion] .av-sheet")!;
+  expect([mascot.getAttribute("data-mascot"), mascot.getAttribute("data-mood")]).toEqual(["cat", "command"]);
+  expect(document.querySelector("[data-companion] svg.av-companion")).toBeNull();
+});

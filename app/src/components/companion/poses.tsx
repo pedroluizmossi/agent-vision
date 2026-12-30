@@ -92,4 +92,8 @@ export const POSES: Record<CompanionMood, Pose> = {
   done: { eyes: "happy", mouth: "grin", left: [-3, 44], right: [67, 44], scene: <Stars at={[[-6, 20], [80, 14], [88, 44], [76, 66]]} /> },
   failed: { eyes: "sad", mouth: "sad" },
   resting: { eyes: "calm", mouth: "smile" },
+  stalled: {
+    eyes: "calm", mouth: "o",
+    scene: <g fill="none" stroke={SOFT} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" className="av-companion-rise"><path d="M60 22h7l-7 8h7" /><path d="M71 9h9l-9 10h9" /></g>,
+  },
 };

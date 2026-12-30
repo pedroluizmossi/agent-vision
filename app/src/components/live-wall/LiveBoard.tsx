@@ -1,4 +1,4 @@
-import { cloneElement, Fragment, lazy, Suspense, useMemo, useState, type ReactNode } from "react";
+import { cloneElement, Fragment, lazy, Suspense, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -90,6 +90,7 @@ export function LiveBoard() {
   const [dismissed, setDismissed] = useDismissedAttention();
   const [opened, setOpened] = useState<Opened>(null);
   const [layout, setLayout] = usePersistentState<Layout>("av.live.layout", "canvas");
+  const panels = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
 
   const projectName = (cwd: string | null | undefined) => (cwd ? projectOf(cwd, projects ?? [])?.name ?? basename(cwd) : null);
@@ -175,12 +176,12 @@ export function LiveBoard() {
         <div className="relative min-w-0 flex-1 overflow-hidden">
           <Suspense fallback={<p role="status" className="av-shimmer text-muted-fg p-6 text-sm">{t("comms.loading")}</p>}>
             {layout === "world"
-              ? <LiveWorld teams={teams} sessions={sessions} finished={finished} opened={opened} onOpen={open} focus={focus} covered={answers.length > 0 || services.length > 0} helpers={helpers} onHelper={openHelper} services={services} />
+              ? <LiveWorld teams={teams} sessions={sessions} finished={finished} opened={opened} onOpen={open} focus={focus} panels={panels} helpers={helpers} onHelper={openHelper} services={services} stalled={stalled} />
               : <LiveCanvas teams={teams} sessions={sessions} finished={finished} opened={opened} onOpen={open} focus={focus} covered={answers.length > 0}
                 helpers={helpers} helperLink={helperLink} onHelper={openHelper} stalled={stalled} />}
           </Suspense>
           {/* Só os painéis recebem o mouse: no vão entre eles, arrasta-se o canvas. */}
-          <div className="pointer-events-none absolute start-3 top-3 flex max-h-[calc(100%-5rem)] w-[min(25rem,calc(100%-1.5rem))] flex-col gap-3 *:pointer-events-auto">
+          <div ref={panels} className="pointer-events-none absolute start-3 top-3 flex max-h-[calc(100%-5rem)] w-[min(25rem,calc(100%-1.5rem))] flex-col gap-3 *:pointer-events-auto">
             <div className="border-line bg-bg flex items-center justify-between gap-3 rounded-lg border px-3 py-2 shadow-sm">{title}{layouts}</div>
             {broken && <div className="border-line bg-bg rounded-lg border px-3 py-2 shadow-sm">{broken}</div>}
             {asks && <div className="border-line bg-bg min-h-0 overflow-y-auto rounded-lg border p-3 shadow-sm">{asks}</div>}

@@ -15,10 +15,13 @@
 /* De longe, a arte densa encolhe suavizada e os pixels saem todos iguais; de perto, ela cresce sem borrar. */
 :is(.av-piece, .av-sheet)[data-pixelated],
 [data-close] :is(.av-piece, .av-sheet)[data-dense] { image-rendering: pixelated; }
+.av-world-water { background-image: var(--art); }
+[data-close] > .av-world-water[data-dense], .av-world-water[data-pixelated] { image-rendering: pixelated; }
 .av-vector > svg { display: block; width: 100%; height: 100%; }
 
 @variant dark {
   .av-piece { background-image: var(--art-night); filter: var(--art-filter); }
+  .av-world-water { background-image: var(--art-night); }
 }
 
 /* As placas ficam do mesmo tamanho na tela enquanto o mapa encolhe, até um limite: texto não é cenário. */
@@ -29,4 +32,40 @@
 .av-world-beam { position: absolute; overflow: visible; pointer-events: none; z-index: 1000; opacity: 0.75; }
 @variant dark {
   .av-world-beam { mix-blend-mode: screen; opacity: 1; }
+}
+
+/* A equipe que chega: a ilha sobe do mar, cortada na linha da água, e a placa aparece depois. A que vai embora sai de barco, e a
+   ilha afunda. São animações curtas, de uma vez só. */
+[data-phase="arriving"] > .av-world-land { animation: av-world-rise 1.3s cubic-bezier(0.35, 0.4, 0.4, 1) backwards; }
+[data-phase="leaving"] > .av-world-land { animation: av-world-sink 1s 1.2s ease-in forwards; }
+.av-world-farewell { animation: av-world-farewell 1.8s ease-in forwards; }
+.av-world-sign[data-phase="arriving"] { animation: av-world-sign-in 0.3s 1s var(--av-ease-out) backwards; }
+.av-world-sign[data-phase="leaving"] { animation: av-world-sign-in 0.3s ease-in reverse forwards; }
+/* O corte anda ao contrário do deslocamento: o que passa da linha da água não aparece. */
+@keyframes av-world-rise {
+  from { translate: 0 100%; clip-path: inset(-320px -200px 100% -200px); }
+  to { translate: 0 0; clip-path: inset(-320px -200px 0 -200px); }
+}
+@keyframes av-world-sink {
+  from { translate: 0 0; clip-path: inset(-320px -200px 0 -200px); }
+  to { translate: 0 100%; clip-path: inset(-320px -200px 100% -200px); }
+}
+@keyframes av-world-farewell {
+  70% { opacity: 1; }
+  to { translate: -260px 70px; opacity: 0; }
+}
+@keyframes av-world-sign-in { from { opacity: 0; } }
+
+.av-world[data-settling] .react-flow__node { transition: transform 0.6s var(--av-ease-out); }
+.av-world[data-settling] .av-world-trail { transition: d 0.6s var(--av-ease-out); }
+
+/* De quem para quem foi o pedido, ao apontar um mascote; e a mensagem que acabou de sair, voando por pouco tempo. */
+.av-world-order { fill: none; stroke-width: 5; stroke-linecap: round; stroke-dasharray: 1 10; }
+.av-world-order-edge { stroke: rgb(20 26 40 / 0.65); stroke-width: 9; }
+.av-world-order-end { stroke: rgb(20 26 40 / 0.65); stroke-width: 2; }
+.av-world-flight { offset-rotate: 0deg; animation: av-world-flight 2.2s ease-in-out infinite; }
+@keyframes av-world-flight {
+  from { offset-distance: 0%; opacity: 0; }
+  12%, 85% { opacity: 1; }
+  to { offset-distance: 100%; opacity: 0; }
 }

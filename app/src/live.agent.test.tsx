@@ -295,3 +295,35 @@ test("sem nada rodando, o Mundo fica só com a casa do usuário, e o farol apaga
   expect(await screen.findByText("você")).toBeTruthy();
   expect(document.querySelectorAll("[data-state], [data-beam]")).toHaveLength(0);
 });
+
+test("no Mundo, apontar um mascote mostra quem delegou, o que travou cochila e o botão direito traz as ações", async () => {
+  open("world");
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 1200, height: 800, top: 0, left: 0, right: 1200, bottom: 800, x: 0, y: 0, toJSON: () => ({}) });
+  vi.spyOn(api, "activity").mockResolvedValue([{ id: sub.id, last_event_at: new Date(Date.now() - 25 * 60_000).toISOString() }]);
+  const grandchild: Task = { ...sub, id: "eeeeeeee-2222-3333-4444-555555555555", prompt: "ler o esquema", parent_id: sub.id };
+  setup([base, sub, grandchild]);
+  const actor = (name: RegExp) => screen.findByRole("button", { name, hidden: true });
+  const orders = () => [...document.querySelectorAll("[data-order]")].map((link) => link.getAttribute("data-order"));
+
+  const stuck = await actor(/^revisar a migração · Codex · sem dar sinal$/);
+  expect(document.querySelector("[data-state=stalled]")).toBeTruthy();
+  await actor(/^ler o esquema · .* · pedido de revisar a migração$/);
+  expect(orders()).toEqual([]);
+  // Quem pediu a ele e o que ele pediu.
+  fireEvent.focus(stuck);
+  expect(orders()).toEqual([`task:${sub.id}`, `task:${grandchild.id}`]);
+  fireEvent.blur(stuck);
+  expect(orders()).toEqual([]);
+
+  fireEvent.contextMenu(stuck);
+  expect((await screen.findAllByRole("menuitem")).length).toBeGreaterThan(1);
+});
+
+test("no Mundo, quem acabou de terminar comemora, e quem terminou antes já descansa", async () => {
+  open("world");
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 1200, height: 800, top: 0, left: 0, right: 1200, bottom: 800, x: 0, y: 0, toJSON: () => ({}) });
+  const ended = (id: string, prompt: string, ago: number): Task => ({ ...sub, id, prompt, status: "completed", finished_at: new Date(Date.now() - ago).toISOString() });
+  setup([{ ...base, started_at: new Date(Date.now() - 5 * 60_000).toISOString() }, ended("eeeeeeee-2222-3333-4444-555555555555", "agora", 500), ended("ffffffff-2222-3333-4444-555555555555", "antes", 60_000)]);
+  expect(await screen.findByRole("button", { name: /^agora · .* · terminou$/, hidden: true })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^antes · .* · parado$/, hidden: true })).toBeTruthy();
+});

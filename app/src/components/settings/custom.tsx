@@ -15,9 +15,11 @@ import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
 import { ModelPreference, SearchSelect } from "./PreferenceControls";
 import { SettingLine } from "./SettingsGroup";
 import { AGENT_LABEL, type AgentKind } from "@/api";
-import { Companion } from "@/components/companion/Companion";
+import { SkinCompanion } from "@/components/companion/SkinCompanion";
 import { AvatarButton } from "@/components/AvatarPicker";
 import { CLI_FACE } from "@/lib/agent-faces";
+import { AGENT_BRAND } from "@/lib/brands";
+import { CLI_MASCOT, mascotOf } from "@/lib/companion";
 import { KeymapSettings } from "@/components/KeymapSettings";
 import { DndButton } from "@/components/DndButton";
 import { useAgents, usePresets } from "@/lib/daemon";
@@ -620,9 +622,9 @@ function CompanionPicker({ settings, update, label, description }: CustomProps) 
             key={choice}
             className="border-line flex flex-col gap-1.5 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary"
           >
-            <span aria-hidden className="flex h-13 items-end justify-center">
-              {choice === "cli" ? MASCOTS.map((mascot) => <Companion key={mascot} mascot={mascot} mood="resting" small />)
-                : choice !== "off" && <Companion mascot={choice} mood="resting" />}
+            <span aria-hidden className="flex h-15 items-end justify-center">
+              {choice === "cli" ? (Object.keys(AGENT_LABEL) as AgentKind[]).map((agent) => <SkinCompanion key={agent} skin={settings.liveSkin} mascot={mascotOf("cli", agent, settings.cliMascots)} mood="resting" small />)
+                : choice !== "off" && <SkinCompanion skin={settings.liveSkin} mascot={choice} mood="resting" />}
             </span>
             <span className="flex min-w-0 items-center gap-1.5">
               <Radio value={choice}>
@@ -634,6 +636,35 @@ function CompanionPicker({ settings, update, label, description }: CustomProps) 
         ))}
       </RadioGroup>
     </Field>
+  );
+}
+
+function CliMascotsPicker({ settings, update, label, description }: CustomProps) {
+  const { t } = useTranslation();
+  const items = MASCOTS.map((value) => ({ value, label: t(`settings.companion.${value}`) }));
+  return (
+    <FieldSet disabled={settings.companion !== "off" && settings.companion !== "cli"} className="@container min-w-0">
+      <FieldLegend><Match text={label} /></FieldLegend>
+      {description && <FieldDescription className="text-[13px]"><Match text={description} /></FieldDescription>}
+      <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2">
+        {(Object.keys(AGENT_LABEL) as AgentKind[]).map((agent) => {
+          const mascot = mascotOf("cli", agent, settings.cliMascots);
+          return (
+            <div key={agent} data-brand={AGENT_BRAND[agent]} className="border-line flex items-center gap-3 rounded-md border px-2 py-1.5 text-sm">
+              <span aria-hidden className="flex h-15 w-20 shrink-0 items-end justify-center"><SkinCompanion skin={settings.liveSkin} mascot={mascot} mood="resting" /></span>
+              <span className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className="truncate">{AGENT_LABEL[agent]}</span>
+                <SearchSelect value={mascot} label={AGENT_LABEL[agent]} items={items} disabled={settings.companion !== "off" && settings.companion !== "cli"}
+                  onChange={(next) => {
+                    const { [agent]: _old, ...others } = settings.cliMascots;
+                    update({ cliMascots: next === CLI_MASCOT[agent] ? others : { ...others, [agent]: next } });
+                  }} />
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </FieldSet>
   );
 }
 
@@ -667,4 +698,5 @@ export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> 
   keymap: Keymap,
   cliFaces: CliFaces,
   companion: CompanionPicker,
+  cliMascots: CliMascotsPicker,
 };
