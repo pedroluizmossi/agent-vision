@@ -166,6 +166,9 @@ impl Store {
              -- por `meta` e de `bot_overview`.
              CREATE INDEX IF NOT EXISTS tasks_bot ON tasks(json_extract(data, '$.meta.\"bot.id\"'), created_at)
                  WHERE json_extract(data, '$.meta.\"bot.id\"') IS NOT NULL;
+             -- As tarefas dos passos de uma execução de workflow (`Store::workflow_usage`).
+             CREATE INDEX IF NOT EXISTS tasks_workflow_run ON tasks(json_extract(data, '$.meta.\"workflow-run.id\"'))
+                 WHERE json_extract(data, '$.meta.\"workflow-run.id\"') IS NOT NULL;
              -- Feed durável de mudanças das tarefas, gravado por `upsert_task`/`delete_task`.
              CREATE TABLE IF NOT EXISTS task_changes (
                  seq         INTEGER PRIMARY KEY AUTOINCREMENT,

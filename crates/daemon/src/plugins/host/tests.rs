@@ -1273,7 +1273,7 @@ async fn workflow_chama_a_ferramenta_de_um_plugin() {
     async fn run(d: &Daemon) -> WorkflowRunDetail {
         let manager = d.manager.clone();
         let project = manager.projects().unwrap()[0].id;
-        let request = WorkflowRequest { project, name: "com-plugin".into(), inputs: Default::default(), origin: WorkflowOrigin::User };
+        let request = WorkflowRequest::new(project, "com-plugin", Default::default(), WorkflowOrigin::User);
         let run = tokio::task::spawn_blocking(move || manager.run_workflow(request).unwrap()).await.unwrap();
         d.manager.wait_workflow_run(run.id, Duration::from_secs(30)).await.unwrap().1
     }
@@ -1660,7 +1660,7 @@ while IFS= read -r line; do
 done"#;
     let project = d.manager.projects().unwrap()[0].id;
     let source = PluginTrigger { plugin: "sentry".into(), trigger: "alerta".into() };
-    let trigger = BotTriggerInput { id: None, event: TriggerEvent::PluginEvent, enabled: None, action: TriggerAction::Run, prompt: String::new(), source: Some(source) };
+    let trigger = BotTriggerInput { id: None, event: TriggerEvent::PluginEvent, enabled: None, action: TriggerAction::Run, prompt: String::new(), source: Some(source), workflow: None };
     let bot = d.manager.save_bot(None, BotInput { name: "Plantão".into(), home_project: Some(project), triggers: vec![trigger], ..BotInput::default() }).unwrap();
     let manifest = manifesto_sh("sentry", &script.lines().map(str::trim).collect::<Vec<_>>().join(" "));
     d.install("sentry", &format!("{manifest}\n[[contributes.triggers]]\nid = \"alerta\"\nlabel = \"Alerta novo\"\n"), None);

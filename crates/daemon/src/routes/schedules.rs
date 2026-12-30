@@ -57,10 +57,10 @@ async fn remove(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// "Rodar agora": abre a execução já e devolve a tarefa (`201`).
+/// "Rodar agora": abre a execução já e devolve a tarefa, ou a execução de workflow no alvo `workflow` (`201`).
 async fn run_now(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
-    let task = blocking(&s.manager, move |m| m.run_schedule_now(id)).await?;
-    Ok((StatusCode::CREATED, Json(task)).into_response())
+    let opened = blocking(&s.manager, move |m| m.run_schedule_now(id)).await?;
+    Ok((StatusCode::CREATED, Json(opened)).into_response())
 }
 
 #[derive(Deserialize)]

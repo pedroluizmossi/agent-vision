@@ -19,6 +19,7 @@ import { ApiError, isSettled, type Bot } from "@/api";
 import { EntityAvatar } from "@/components/EntityAvatar";
 import { PRIMARY } from "@/components/bots/BotsArea";
 import { RunRow } from "@/components/bots/BotRuns";
+import { OriginRunRow, useOriginRuns } from "@/components/workflows/OriginRuns";
 import { BotState } from "@/components/bots/BotsScreen";
 import { LinkEnds } from "@/components/bots/LinksScreen";
 import { BOT_TABS, botInputOf, botSentences, missingRefs, linkSentences, linkTitle, scheduleLine, triggerText, type BotTab } from "@/lib/bots";
@@ -278,13 +279,18 @@ function Block({ title, action, children }: { title: string; action?: ReactNode;
 function Runs({ botId }: { botId: string; onRequests?: () => void }) {
   const { t } = useTranslation();
   const runs = useBotRuns(botId);
-  const list = runs.data ?? [];
+  // As execuções de workflow que os gatilhos dele abriram entram na mesma linha do tempo.
+  const workflows = useOriginRuns(botId).data ?? [];
   if (runs.isError) return <p role="alert" className="text-failed text-sm">{runs.error.message}</p>;
   if (runs.isPending) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("botLinks.loading")}</p>;
+  const list = [
+    ...(runs.data ?? []).map((task) => ({ at: task.created_at, row: <RunRow key={task.id} task={task} /> })),
+    ...workflows.map((run) => ({ at: run.started_at, row: <OriginRunRow key={run.id} run={run} /> })),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   if (list.length === 0) return <p className="text-muted-fg text-sm">{t("bots.runs.empty")}</p>;
   return (
     <ul aria-label={t("bots.tab.runs")} className="border-line divide-line flex flex-col divide-y rounded-lg border">
-      {list.map((task) => <RunRow key={task.id} task={task} />)}
+      {list.map(({ row }) => row)}
     </ul>
   );
 }

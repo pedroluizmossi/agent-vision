@@ -42,6 +42,8 @@ fn schedule(n: u128, name: &str, enabled: bool, recurrence: Recurrence, target: 
         last_run: None,
         last_task: None,
         last_status: None,
+        last_workflow: None,
+        last_workflow_status: None,
         last_error: None,
         created_at: now(),
         updated_at: now(),

@@ -162,6 +162,11 @@ editar**. Cada bot abre no máximo 10 execuções por hora a partir de eventos (
 disso o disparo fica no **Histórico** do bot com o motivo, e o PR é tentado de novo na volta seguinte. Texto que não é do bot (o título do PR, o título e o erro da tarefa, o título do item) entra no pedido
 como dado, num bloco à parte, nunca como instrução: no lugar da variável fica só uma referência ao bloco.
 
+**Rodar um workflow.** Em **O que faz**, o gatilho pode rodar um [workflow](workflows.md) no lugar de pedir ao bot. As entradas dele
+aceitam as mesmas variáveis. O workflow roda no projeto do evento e não recebe a missão nem os vínculos. Se algum passo pede mais
+acesso do que o bot tem sozinho, nada abre, e o **Histórico** diz o motivo. O teto por hora conta essas execuções, que aparecem em
+**Execuções** com o selo **workflow**.
+
 **Eventos de PR.** A vigia (`AV_BOT_PR_WATCH_SECS`, ver [Variáveis de ambiente](../../referencia/ambiente.md))
 lista os PRs abertos dos projetos de origem dos vínculos de cada bot que tem um gatilho ligado. Ao ligar
 um gatilho, os PRs que já estavam abertos **não** disparam: a primeira volta só registra o que existe. O que já foi

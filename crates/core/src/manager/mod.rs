@@ -147,7 +147,7 @@ pub use deliveries::Reader;
 pub use live::PermissionAnswer;
 pub use terminal::TerminalTurn;
 pub use workflows::{
-    ConfirmAnswer, ExternalRequest, ExternalResult, ExternalStep, WorkflowFile, WorkflowInfo, WorkflowOrigin, WorkflowRequest,
+    ConfirmAnswer, ExternalRequest, ExternalResult, ExternalStep, Opened, WorkflowFile, WorkflowInfo, WorkflowOrigin, WorkflowRequest,
     WorkflowRunDetail, WorkflowSteps, WorkflowWait,
 };
 pub use services::TaskServices;

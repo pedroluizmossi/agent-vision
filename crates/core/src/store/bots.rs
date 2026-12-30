@@ -65,10 +65,10 @@ fn one<T: serde::de::DeserializeOwned>(conn: &Connection, sql: &str, args: impl 
     Ok(data.map(|data| serde_json::from_str(&data)).transpose()?)
 }
 
-/// Só gatilhos com ação explícita de execução podem iniciar uma tarefa.
+/// Só gatilhos com uma ação que esta versão conhece entram: os outros ficam no banco e não disparam.
 const BOT_SELECT: &str = "SELECT json_set(data, '$.triggers', json((
             SELECT json_group_array(json(value)) FROM json_each(bots.data, '$.triggers')
-            WHERE json_extract(value, '$.action') = 'run'
+            WHERE json_extract(value, '$.action') IN ('run', 'workflow')
         ))) FROM bots";
 
 /// Os bots, com os vínculos resolvidos.

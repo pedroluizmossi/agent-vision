@@ -1,4 +1,4 @@
-//! Agendamentos (ADR 0034): rodar um bot ou uma tarefa comum numa hora marcada, para o app inteiro. Aqui ficam os
+//! Agendamentos (ADR 0034): rodar um bot, uma tarefa comum ou um workflow numa hora marcada, para o app inteiro. Aqui ficam os
 //! tipos e o cálculo puro das próximas datas; quem grava é o `store/schedules.rs`, quem abre a execução é o
 //! `Manager` (`manager/schedules.rs`) e quem acorda na hora é o `scheduler.rs` do daemon.
 //!
@@ -12,6 +12,8 @@
 //! - **Mensal** só aceita os dias 1 a 28: todo mês tem.
 //! - [`Recurrence::normalized`] confere e deixa a recorrência na forma guardada (hora `HH:MM`, dias da semana em
 //!   ordem, sem repetição); o cálculo devolve `None` para o que não passaria por ela.
+
+use std::collections::BTreeMap;
 
 use chrono::{DateTime, Datelike, Days, Duration, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
@@ -61,6 +63,14 @@ pub struct Schedule {
     /// da tarefa; nunca gravado com o agendamento.
     #[serde(default)]
     pub last_status: Option<crate::model::TaskStatus>,
+    /// A execução de workflow aberta da última vez, no alvo `workflow`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub last_workflow: Option<Uuid>,
+    /// O estado de `last_workflow` agora, preenchido na leitura como o `last_status`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub last_workflow_status: Option<crate::workflows::WorkflowRunStatus>,
     /// Por que a última vez não abriu a tarefa (erro do alvo, ou pulada porque a anterior ainda roda).
     #[serde(default)]
     pub last_error: Option<String>,
@@ -105,12 +115,21 @@ pub enum ScheduleTarget {
         preset_id: Option<Uuid>,
         prompt: String,
     },
+    /// Um workflow da biblioteca, num projeto, com as entradas dele.
+    Workflow {
+        project_id: Uuid,
+        /// O `name` do workflow.
+        workflow: String,
+        #[serde(default)]
+        inputs: BTreeMap<String, String>,
+    },
 }
 
 impl ScheduleTarget {
     pub fn prompt(&self) -> &str {
         match self {
             Self::Bot { prompt, .. } | Self::Task { prompt, .. } => prompt,
+            Self::Workflow { .. } => "",
         }
     }
 }
@@ -331,6 +350,8 @@ mod tests {
             last_run: None,
             last_task: None,
             last_status: None,
+            last_workflow: None,
+            last_workflow_status: None,
             last_error: None,
             created_at: now,
             updated_at: now,

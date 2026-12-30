@@ -70,6 +70,14 @@ pub struct WorkflowRun {
     /// Quem pediu a execução; `None` nas gravadas antes deste campo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<WorkflowRunOrigin>,
+    /// O agendamento ou o bot que pediu, nas origens `schedule` e `bot`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub origin_id: Option<Uuid>,
+    /// Os arquivos do pedido, na pasta de anexos da execução. Vão com o pedido de cada passo de agent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<crate::model::Attachment>>")]
+    pub attachments: Vec<crate::model::Attachment>,
 }
 
 /// Quem pediu uma execução, para a lista e o histórico mostrarem.
@@ -85,6 +93,10 @@ pub enum WorkflowRunOrigin {
     Terminal,
     /// Um plugin, pela API, com o teto de autonomia dele.
     Plugin,
+    /// Um agendamento, na hora marcada ou pelo "Rodar agora".
+    Schedule,
+    /// O gatilho de um bot, com o teto de autonomia dele.
+    Bot,
 }
 
 impl WorkflowRun {
@@ -107,6 +119,8 @@ impl WorkflowRun {
             waiting_since: None,
             resumed_from: None,
             origin: None,
+            origin_id: None,
+            attachments: Vec::new(),
         }
     }
 
@@ -243,6 +257,31 @@ pub struct WorkflowRunItem {
     pub progress: WorkflowProgress,
 }
 
+/// O que um passo gastou: a tarefa de quem fez, a de quem revisou, as novas tentativas e o que elas delegaram. Só do que
+/// rodou nesta execução: o passo reaproveitado de outra não gasta de novo.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct WorkflowStepUsage {
+    /// O passo ou item (`passo[i]`).
+    pub step: String,
+    pub cost_usd: Option<f64>,
+    /// O gasto (ou parte dele) foi calculado pelos tokens.
+    pub cost_estimated: bool,
+    /// O que os turnos em planos por assinatura custariam pela API.
+    pub api_equivalent_usd: Option<f64>,
+    pub tokens: crate::model::TokenUsage,
+}
+
+/// Um workflow com as entradas dele, guardado por quem o roda sozinho (o gatilho de um bot).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct WorkflowCall {
+    /// O `name` do workflow na biblioteca.
+    pub name: String,
+    #[serde(default)]
+    pub inputs: BTreeMap<String, String>,
+}
+
 /// Um passo dentro de uma execução. A chave é (`run`, `step`): gravar de novo o mesmo passo substitui.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
@@ -312,6 +351,10 @@ pub struct WorkflowStepRun {
     /// A revisão do trabalho, no passo com `review:`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<StepReview>,
+    /// A pessoa mudou a resposta do agent antes de aprovar: a saída é a dela.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub edited: bool,
     /// A saída foi reaproveitada da execução retomada (o id dela).
     #[serde(default)]
     pub resumed_from: Option<Uuid>,
@@ -491,6 +534,7 @@ impl WorkflowStepRun {
             label: None,
             question: None,
             review: None,
+            edited: false,
             resumed_from: None,
         }
     }

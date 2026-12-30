@@ -38,11 +38,11 @@ export function schedulesOverview(schedules: readonly Schedule[]): { enabled: nu
   return { enabled: enabled.length, next };
 }
 
-export type ScheduleGroup = "bot" | "task";
+export type ScheduleGroup = "bot" | "task" | "workflow";
 
-/** Os agendamentos de bots e os de tarefas, cada grupo na ordem que chegou; grupo vazio fica de fora. */
+/** Os agendamentos de bots, os de tarefas e os de workflows, cada grupo na ordem que chegou; grupo vazio fica de fora. */
 export function groupSchedules(schedules: readonly Schedule[]): { group: ScheduleGroup; schedules: Schedule[] }[] {
-  return (["bot", "task"] as const)
+  return (["bot", "task", "workflow"] as const)
     .map((group) => ({ group, schedules: schedules.filter((schedule) => schedule.target.kind === group) }))
     .filter((entry) => entry.schedules.length > 0);
 }

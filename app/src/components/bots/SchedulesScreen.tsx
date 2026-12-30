@@ -3,7 +3,7 @@ import { RowMenu } from "@/components/menus/ActionMenu";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
-import { BotIcon, CalendarDaysIcon, ChevronDownIcon, HistoryIcon, PencilIcon, PlayIcon, PlusIcon, SquareTerminalIcon, Trash2Icon } from "lucide-react";
+import { BotIcon, CalendarDaysIcon, ChevronDownIcon, HistoryIcon, PencilIcon, PlayIcon, PlusIcon, SquareTerminalIcon, Trash2Icon, WorkflowIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
@@ -11,6 +11,7 @@ import type { Schedule, TaskStatus } from "@/api";
 import { EntityAvatar } from "@/components/EntityAvatar";
 import { RunRow } from "@/components/bots/BotRuns";
 import { AreaPage, PRIMARY } from "@/components/bots/BotsArea";
+import { LastRun, OriginRunRow, useOriginRuns } from "@/components/workflows/OriginRuns";
 import { AgendaGuide } from "@/components/bots/BotsGuide";
 import { ProjectIcon } from "@/components/ProjectIcon";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -19,16 +20,19 @@ import { ActionButton, ActionMenuItem } from "@/components/ActionButton";
 import { groupSchedules, schedulesOverview } from "@/lib/bots-overview";
 import { cx } from "@/lib/cx";
 import { useBots, usePresets, useProjects, useSaveSchedule, useScheduleAgenda, useScheduleRuns, useSchedules } from "@/lib/daemon";
+import { useWorkflows } from "@/lib/daemon/workflows";
 import { projectName } from "@/lib/bot-links";
 import { dateTime, fromNow, relative, shortTime, weekdayDay, count } from "@/lib/format";
-import { AGENDA_DAYS, agendaDays, nextRunOf, recurrenceText, scheduleInputOf, type AgendaDay } from "@/lib/schedules";
+import { AGENDA_DAYS, agendaDays, nextRunOf, recurrenceText, scheduleInputOf, targetPrompt, type AgendaDay } from "@/lib/schedules";
+import { workflowTitle } from "@/lib/workflows";
+import { validateRootSearch } from "@/router-search";
 import { useNow } from "@/hooks/use-now";
 
 /** Quantas execuções o histórico de um agendamento mostra. */
 const HISTORY_LIMIT = 10;
 
 /**
- * `#/schedules`, a Agenda: os agendamentos do app inteiro (bots e tarefas comuns), com a linha do tempo dos próximos
+ * `#/schedules`, a Agenda: os agendamentos do app inteiro (bots, tarefas comuns e workflows), com a linha do tempo dos próximos
  * dias, a próxima execução de cada um, a última e o histórico.
  */
 export function SchedulesScreen() {
@@ -60,7 +64,7 @@ export function SchedulesScreen() {
           {groups.map(({ group, schedules: items }) => (
             <section key={group} aria-labelledby={`schedules-${group}`} className="flex flex-col gap-2">
               <h2 id={`schedules-${group}`} className="text-muted-fg flex items-center gap-2 text-xs font-semibold tracking-wide uppercase">
-                {group === "bot" ? <BotIcon aria-hidden className="size-3.5" /> : <SquareTerminalIcon aria-hidden className="size-3.5" />}
+                {group === "bot" ? <BotIcon aria-hidden className="size-3.5" /> : group === "workflow" ? <WorkflowIcon aria-hidden className="size-3.5" /> : <SquareTerminalIcon aria-hidden className="size-3.5" />}
                 {t(`schedules.group.${group}`)}
                 <span className="font-normal tabular-nums">{count(items.length)}</span>
               </h2>
@@ -188,6 +192,9 @@ function ScheduleRow({ schedule }: { schedule: Schedule }) {
         <dd className="flex flex-wrap items-center gap-x-2 tabular-nums">
           {schedule.last_run ? <span title={dateTime(schedule.last_run)}>{relative(schedule.last_run, now)}</span> : t("bots.card.never")}
           {schedule.last_task && schedule.last_status && <LastTask id={schedule.last_task} status={schedule.last_status} />}
+          {schedule.last_workflow && schedule.last_workflow_status && (
+            <LastRun id={schedule.last_workflow} status={schedule.last_workflow_status} label={t("schedules.row.openLast")} />
+          )}
         </dd>
       </dl>
       <div className="flex items-center gap-1">
@@ -209,7 +216,7 @@ function ScheduleRow({ schedule }: { schedule: Schedule }) {
       {gone && !schedule.enabled && <p className="basis-full text-xs">{t("schedules.row.targetGone")}</p>}
       {save.error && <p role="alert" className="text-failed basis-full text-xs">{save.error.message}</p>}
       <CollapsiblePanel className="basis-full">
-        <ScheduleHistory schedule={schedule} />
+        {schedule.target.kind === "workflow" ? <WorkflowHistory schedule={schedule} /> : <ScheduleHistory schedule={schedule} />}
       </CollapsiblePanel>
       </Collapsible>
     </li></RowMenu>
@@ -227,6 +234,20 @@ function ScheduleHistory({ schedule }: { schedule: Schedule }) {
   return (
     <ul aria-label={t("schedules.history.list", { name: schedule.name })} className="bg-muted/40 divide-line flex flex-col divide-y rounded-lg">
       {list.map((task) => <RunRow key={task.id} task={task} showSource={false} />)}
+    </ul>
+  );
+}
+
+/** O mesmo num agendamento de workflow. */
+function WorkflowHistory({ schedule }: { schedule: Schedule }) {
+  const { t } = useTranslation();
+  const runs = useOriginRuns(schedule.id, HISTORY_LIMIT);
+  if (runs.isError) return <p role="alert" className="text-failed text-xs">{runs.error.message}</p>;
+  if (runs.isPending) return <p role="status" className="av-shimmer text-muted-fg text-xs">{t("botLinks.loading")}</p>;
+  if (runs.data.length === 0) return <p className="text-muted-fg text-xs">{t("schedules.history.empty")}</p>;
+  return (
+    <ul aria-label={t("schedules.history.list", { name: schedule.name })} className="bg-muted/40 divide-line flex flex-col divide-y rounded-lg">
+      {runs.data.map((run) => <OriginRunRow key={run.id} run={run} />)}
     </ul>
   );
 }
@@ -249,8 +270,9 @@ export function ScheduleTargetLine({ schedule }: { schedule: Pick<Schedule, "tar
   const bots = useBots().data;
   const projects = useProjects().data;
   const presets = usePresets().data;
+  const workflows = useWorkflows(schedule.target.kind === "workflow").data;
   const { target } = schedule;
-  const prompt = target.prompt.trim();
+  const prompt = targetPrompt(target);
   if (target.kind === "bot") {
     const bot = bots?.find((b) => b.id === target.bot_id);
     // Enquanto a lista carrega, um rótulo neutro: "não encontrado" só depois de saber.
@@ -264,6 +286,19 @@ export function ScheduleTargetLine({ schedule }: { schedule: Pick<Schedule, "tar
     );
   }
   const project = projectName(projects, target.project_id);
+  if (target.kind === "workflow") {
+    const workflow = workflows?.find((w) => w.name === target.workflow);
+    const name = workflow ? workflowTitle(workflow) : target.workflow;
+    return (
+      <span className="text-muted-fg flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
+        <WorkflowIcon aria-hidden className="size-3.5" />
+        {workflow
+          ? <Link to="/workflows/$name" params={{ name: workflow.name }} search={(s) => validateRootSearch(s)} className="hover:text-primary font-medium">{name}</Link>
+          : <span className={cx("font-medium", workflows && "text-cancelled")}>{workflows ? t("schedules.row.missingWorkflow", { name }) : name}</span>}
+        <span>· {project}</span>
+      </span>
+    );
+  }
   const preset = target.preset_id ? presets?.find((p) => p.id === target.preset_id) : undefined;
   // O preset apagado roda com o agent padrão do projeto; o aviso diz que o escolhido sumiu.
   const agent = target.preset_id === null

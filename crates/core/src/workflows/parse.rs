@@ -74,15 +74,15 @@ const OUTPUT_UNSUPPORTED: &[&str] = &["file", "on_exists", "pattern", "trim_prea
 /// Os passos aceitam o controle de fluxo (`when`, `retry`, `on_error`, `defaults`, `outputs`, `for_each`).
 const AGENT_FIELDS: &[&str] = &[
     "id", "name", "type", "needs", "agent", "preset", "level", "model", "effort", "skills", "permission", "prompt", "timeout", "worktree",
-    "output", "review", "when", "retry", "on_error", "defaults", "outputs", "for_each", "max_items", "parallel", "on_item_error",
+    "attachments", "output", "review", "when", "retry", "on_error", "defaults", "outputs", "for_each", "max_items", "parallel", "on_item_error",
     "item_id", "item_needs",
 ];
 const AGENT_ONLY: &[&str] = &[
-    "agent", "preset", "level", "model", "effort", "skills", "permission", "prompt", "timeout", "worktree", "output", "review",
+    "agent", "preset", "level", "model", "effort", "skills", "permission", "prompt", "timeout", "worktree", "attachments", "output", "review",
     "item_id", "item_needs",
 ];
 /// Os campos só do passo de agent, que nem `http` nem `command` têm.
-const AGENT_BODY: &[&str] = &["agent", "preset", "level", "model", "effort", "skills", "prompt", "output", "review", "item_id", "item_needs"];
+const AGENT_BODY: &[&str] = &["agent", "preset", "level", "model", "effort", "skills", "prompt", "attachments", "output", "review", "item_id", "item_needs"];
 const REVIEW_FIELDS: &[&str] = &["level", "agent", "preset", "model", "effort", "prompt", "rounds", "on_reject", "confirm", "timeout"];
 const HTTP_FIELDS: &[&str] = &[
     "id", "name", "type", "needs", "permission", "method", "url", "headers", "body", "timeout", "max_response",
@@ -116,7 +116,8 @@ const TOOL_FIELDS: &[&str] = &[
 const TOOL_ONLY: &[&str] = &["tool", "inputs"];
 /// Os campos só de agent que o passo `tool` também não aceita (o `timeout` ele aceita).
 const AGENT_NOT_TOOL: &[&str] = &[
-    "agent", "preset", "level", "model", "effort", "skills", "permission", "prompt", "worktree", "output", "review", "item_id", "item_needs",
+    "agent", "preset", "level", "model", "effort", "skills", "permission", "prompt", "worktree", "attachments", "output", "review", "item_id",
+    "item_needs",
 ];
 const DECL_FIELDS: &[&str] = &["type", "of", "from", "schema"];
 const RETRY_FIELDS: &[&str] = &["max", "wait", "factor", "max_wait", "on"];
@@ -965,6 +966,9 @@ impl Parser {
         }
         if let Some(v) = f.get("worktree") {
             step.worktree = self.boolean(v, &join(path, "worktree"));
+        }
+        if let Some(v) = f.get("attachments") {
+            step.attachments = self.boolean(v, &join(path, "attachments"));
         }
         if let Some(v) = f.get("output") {
             step.output = self.output(v, &join(path, "output"));

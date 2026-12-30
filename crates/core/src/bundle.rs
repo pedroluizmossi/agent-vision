@@ -145,6 +145,9 @@ pub struct BundleTrigger {
     /// O evento de plugin que dispara. O plugin não vai no arquivo: sem ele aqui, o gatilho espera.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<crate::bots::PluginTrigger>,
+    /// O workflow que o gatilho roda, pelo nome. O arquivo dele não vai no pacote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<crate::workflows::WorkflowCall>,
 }
 
 fn known_action<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Option<TriggerAction>, D::Error> {
@@ -178,6 +181,13 @@ pub enum BundleScheduleTarget {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         preset: Option<String>,
         prompt: String,
+    },
+    /// O workflow pelo nome: o arquivo dele não vai no pacote.
+    Workflow {
+        project_path: String,
+        workflow: String,
+        #[serde(default)]
+        inputs: BTreeMap<String, String>,
     },
 }
 
@@ -385,6 +395,9 @@ fn export_bots(mgr: &Manager, projects: &[Project], presets: &[crate::model::Pre
                 ScheduleTarget::Task { project_id, preset_id, prompt } => {
                     BundleScheduleTarget::Task { project_path: path_of(project_id)?, preset: preset_name(preset_id), prompt }
                 }
+                ScheduleTarget::Workflow { project_id, workflow, inputs } => {
+                    BundleScheduleTarget::Workflow { project_path: path_of(project_id)?, workflow, inputs }
+                }
             };
             Some(BundleSchedule {
                 name: s.name,
@@ -409,7 +422,7 @@ fn export_bots(mgr: &Manager, projects: &[Project], presets: &[crate::model::Pre
             triggers: b
                 .triggers
                 .into_iter()
-                .map(|t| BundleTrigger { event: t.event, action: Some(t.action), enabled: t.enabled, prompt: t.prompt, source: t.source })
+                .map(|t| BundleTrigger { event: t.event, action: Some(t.action), enabled: t.enabled, prompt: t.prompt, source: t.source, workflow: t.workflow })
                 .collect(),
         })
         .collect();
@@ -818,7 +831,7 @@ fn import_bots(
             .filter_map(|t| t.action.map(|action| (t, action)))
             .map(|(t, action)| {
                 let same = existing.and_then(|b| {
-                    b.triggers.iter().find(|h| h.event == t.event && h.source == t.source && h.action == action && !used.contains(&h.id))
+                    b.triggers.iter().find(|h| h.event == t.event && h.source == t.source && h.action == action && h.workflow == t.workflow && !used.contains(&h.id))
                 });
                 let (id, enabled) = match same {
                     Some(h) => {
@@ -830,7 +843,7 @@ fn import_bots(
                         (None, false)
                     }
                 };
-                BotTriggerInput { id, event: t.event, enabled: Some(enabled), action, prompt: t.prompt.clone(), source: t.source.clone() }
+                BotTriggerInput { id, event: t.event, enabled: Some(enabled), action, prompt: t.prompt.clone(), source: t.source.clone(), workflow: t.workflow.clone() }
             })
             .collect();
         let mut avatar = item.avatar;
@@ -898,6 +911,16 @@ fn import_schedules(
                 };
                 let preset_id = preset_by_name(presets, preset.as_deref(), &owner, report);
                 ScheduleTarget::Task { project_id: project.id, preset_id, prompt }
+            }
+            BundleScheduleTarget::Workflow { project_path, workflow, inputs } => {
+                let Some(project) = projects.iter().find(|p| p.path == project_path) else {
+                    report.warnings.push(format!("{owner}: o projeto {project_path} não está cadastrado aqui; ficou de fora"));
+                    continue;
+                };
+                if mgr.workflow_file(&workflow).is_err() {
+                    report.warnings.push(format!("{owner}: o workflow {workflow} não existe aqui; crie-o antes de ligar"));
+                }
+                ScheduleTarget::Workflow { project_id: project.id, workflow, inputs }
             }
         };
         let current = here.iter().find(|s| same_name(&s.name, &item.name));

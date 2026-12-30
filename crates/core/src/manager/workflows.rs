@@ -195,6 +195,10 @@ pub enum WorkflowOrigin {
     Terminal(Autonomy),
     /// Um plugin, pela API, com o teto de autonomia aprovado dele: passo acima recusa o pedido.
     Plugin(Autonomy),
+    /// Um agendamento, que a pessoa configurou: roda como ela.
+    Schedule(Uuid),
+    /// O gatilho de um bot, com o teto do que ele pode fazer sem ninguém olhando.
+    Bot(Uuid, Autonomy),
 }
 
 impl WorkflowOrigin {
@@ -205,6 +209,16 @@ impl WorkflowOrigin {
             WorkflowOrigin::Task(_) => workflows::WorkflowRunOrigin::Task,
             WorkflowOrigin::Terminal(_) => workflows::WorkflowRunOrigin::Terminal,
             WorkflowOrigin::Plugin(_) => workflows::WorkflowRunOrigin::Plugin,
+            WorkflowOrigin::Schedule(_) => workflows::WorkflowRunOrigin::Schedule,
+            WorkflowOrigin::Bot(..) => workflows::WorkflowRunOrigin::Bot,
+        }
+    }
+
+    /// O agendamento ou o bot que pediu.
+    fn asker(self) -> Option<Uuid> {
+        match self {
+            WorkflowOrigin::Schedule(id) | WorkflowOrigin::Bot(id, _) => Some(id),
+            _ => None,
         }
     }
 }
@@ -217,6 +231,55 @@ pub struct WorkflowRequest {
     pub name: String,
     pub inputs: HashMap<String, String>,
     pub origin: WorkflowOrigin,
+    /// Arquivos do pedido, já guardados por `POST /api/attachments`.
+    pub attachments: Vec<String>,
+    /// O pedido que não pode abrir duas execuções (a hora marcada de um agendamento, o evento de um bot): repetido, devolve a
+    /// que já existe.
+    pub client_ref: Option<String>,
+}
+
+impl WorkflowRequest {
+    pub fn new(project: Uuid, name: impl Into<String>, inputs: HashMap<String, String>, origin: WorkflowOrigin) -> Self {
+        WorkflowRequest { project, name: name.into(), inputs, origin, attachments: Vec::new(), client_ref: None }
+    }
+}
+
+/// O id da execução de um pedido com `client_ref`: o mesmo pedido dá sempre no mesmo.
+pub(super) fn run_id_of(client_ref: &str) -> Uuid {
+    let hash = workflows::run::sha256_hex(&format!("workflow-run:{client_ref}"));
+    let bytes: Vec<u8> = (0..16).map(|i| u8::from_str_radix(&hash[i * 2..i * 2 + 2], 16).unwrap_or_default()).collect();
+    uuid::Builder::from_random_bytes(bytes.try_into().unwrap_or_default()).into_uuid()
+}
+
+/// O que um agendamento ou o gatilho de um bot abriu.
+#[derive(Debug, Clone, Serialize)]
+#[serde(untagged)]
+pub enum Opened {
+    Task(Box<Task>),
+    Workflow(Box<WorkflowRun>),
+}
+
+impl Opened {
+    pub fn id(&self) -> Uuid {
+        match self {
+            Opened::Task(task) => task.id,
+            Opened::Workflow(run) => run.id,
+        }
+    }
+
+    pub fn task(&self) -> Option<&Task> {
+        match self {
+            Opened::Task(task) => Some(task),
+            Opened::Workflow(_) => None,
+        }
+    }
+
+    pub fn workflow(&self) -> Option<&WorkflowRun> {
+        match self {
+            Opened::Workflow(run) => Some(run),
+            Opened::Task(_) => None,
+        }
+    }
 }
 
 /// Uma execução com os passos.
@@ -225,6 +288,10 @@ pub struct WorkflowRequest {
 pub struct WorkflowRunDetail {
     pub run: WorkflowRun,
     pub steps: Vec<WorkflowStepRun>,
+    /// O que cada passo e item gastou até agora; quem não gastou fica de fora. Só em [`Manager::workflow_run_report`].
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<workflows::WorkflowStepUsage>>")]
+    pub usage: Vec<workflows::WorkflowStepUsage>,
 }
 
 /// Como acabou a espera de [`Manager::wait_workflow_run`].
@@ -339,9 +406,11 @@ fn confirm_message(message: &str, ctx: &Context) -> std::result::Result<String, 
 
 /// O que a pessoa responde a uma confirmação ([`Manager::answer_workflow`]). Só a rota do token mestre chega aqui:
 /// nenhuma ferramenta de agent responde.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ConfirmAnswer {
     Approve(Option<String>),
+    /// Aprova com a resposta do passo revisado trocada por esta: os passos seguintes recebem a da pessoa.
+    ApproveEdited { comment: Option<String>, answer: serde_json::Value },
     /// Repete o passo revisado, com a resposta recusada e o comentário no prompt.
     Redo(String),
     Reject(Option<String>),
@@ -473,8 +542,7 @@ fn run_reduce(
 }
 
 /// Lê a resposta de uma tarefa que terminou bem, conforme o `output` e as `outputs` do passo. `Err`: está fora do formato.
-fn read_output(step: &workflows::Step, agent: &workflows::AgentStep, task: &Task) -> std::result::Result<Outcome, String> {
-    let full = task.summary.clone().unwrap_or_default();
+fn read_output(step: &workflows::Step, agent: &workflows::AgentStep, full: String) -> std::result::Result<Outcome, String> {
     let mut text = full.clone();
     if let Some(max) = agent.output.max_chars {
         let max = max as usize;
@@ -526,7 +594,7 @@ fn check_list(active: &Active, step: &workflows::Step, outcome: Outcome) -> std:
 /// O fim da tarefa de um passo. `Err`: ela terminou bem, mas a resposta está fora do formato pedido.
 fn outcome(step: &workflows::Step, agent: &workflows::AgentStep, task: &Task) -> std::result::Result<Outcome, String> {
     Ok(match task.status {
-        status if status.succeeded() => read_output(step, agent, task)?,
+        status if status.succeeded() => read_output(step, agent, task.summary.clone().unwrap_or_default())?,
         TaskStatus::Cancelled => Outcome::Cancelled(WorkflowCause::TaskCancelled { task: short_id(task.id) }),
         _ => {
             let detail = task.summary.as_deref().unwrap_or_default().trim().chars().take(500).collect();
@@ -650,6 +718,17 @@ impl Manager {
         self.advance_locked(&active, run_id)
     }
 
+    /// Confere um pedido guardado para rodar depois (um agendamento, o gatilho de um bot): o workflow existe, não tem erro e as
+    /// entradas servem. Devolve a autonomia que ele pede.
+    pub(super) fn check_workflow_call(&self, name: &str, inputs: &BTreeMap<String, String>) -> Result<Autonomy> {
+        let file = self.workflow_file(name)?;
+        let (workflow, _) =
+            workflows::load(&file.source).map_err(|ds| invalid(format!("o workflow {name} tem erros: {}", problems(&ds))))?;
+        let inputs = inputs.clone().into_iter().collect();
+        workflows::check_inputs(&workflow, &inputs).map_err(|ds| invalid(format!("entradas inválidas: {}", problems(&ds))))?;
+        Ok(max_autonomy(&workflow))
+    }
+
     /// Roda um workflow: confere a definição, as entradas e a autonomia, grava a execução e abre os primeiros passos.
     pub fn run_workflow(&self, request: WorkflowRequest) -> Result<WorkflowRun> {
         self.start_run(request, None)
@@ -672,6 +751,8 @@ impl Manager {
             name: previous.run.workflow.clone(),
             inputs: previous.run.inputs.clone().into_iter().collect(),
             origin,
+            attachments: self.copy_first_attachments(id)?,
+            client_ref: None,
         };
         self.start_run(request, Some(&previous))
     }
@@ -679,7 +760,7 @@ impl Manager {
     /// As conferências e o começo de uma execução; com `previous`, a retomada dela.
     fn start_run(&self, request: WorkflowRequest, previous: Option<&WorkflowRunDetail>) -> Result<WorkflowRun> {
         let ceiling = match request.origin {
-            WorkflowOrigin::User => None,
+            WorkflowOrigin::User | WorkflowOrigin::Schedule(_) => None,
             WorkflowOrigin::Task(task) => {
                 if let Some(run) = self.workflow_of_task(task)? {
                     return Err(invalid(format!(
@@ -689,8 +770,14 @@ impl Manager {
                 Some(self.get_task(task)?.spec.autonomy)
             }
             WorkflowOrigin::Terminal(ceiling) => Some(ceiling),
-            WorkflowOrigin::Plugin(ceiling) => Some(ceiling),
+            WorkflowOrigin::Plugin(ceiling) | WorkflowOrigin::Bot(_, ceiling) => Some(ceiling),
         };
+        let id = request.client_ref.as_deref().map(run_id_of);
+        if let Some(id) = id
+            && let Some(run) = off_runtime(|| self.inner.store.workflow_run(id))?
+        {
+            return Ok(run);
+        }
         let project = self.project(request.project)?;
         // A retomada roda a definição da execução anterior; uma execução nova, a que está guardada agora.
         let file = match previous {
@@ -719,6 +806,13 @@ impl Manager {
                     autonomy_name(ceiling)
                 )));
             }
+            if matches!(request.origin, WorkflowOrigin::Bot(..)) {
+                return Err(invalid(format!(
+                    "o workflow pede autonomia {}, acima da que o bot tem sozinho ({}): ela vem do agent, dos vínculos e do projeto dele",
+                    autonomy_name(wanted),
+                    autonomy_name(ceiling)
+                )));
+            }
             return Err(invalid(format!(
                 "o workflow pede autonomia {}, acima da de quem pediu ({}); rode pelo app",
                 autonomy_name(wanted),
@@ -728,10 +822,14 @@ impl Manager {
         let mut run = WorkflowRun::new(&workflow.name, &file.source, project.id, inputs.into_iter().collect());
         run.resumed_from = previous.map(|p| p.run.id);
         run.origin = Some(request.origin.recorded());
+        run.origin_id = request.origin.asker();
+        run.id = id.unwrap_or(run.id);
+        self.check_pending_attachments(&request.attachments)?;
+        run.attachments = self.claim_pending_attachments(run.id, &request.attachments)?;
         run.title = workflow.title.clone();
         let graph = Graph::build(&workflow);
         // O trabalho que a junção da outra execução já recebeu está na worktree dela.
-        let previous = previous.map(|p| WorkflowRunDetail { run: p.run.clone(), steps: p.steps.iter().map(|r| self.with_live_work(r)).collect() });
+        let previous = previous.map(|p| WorkflowRunDetail { steps: p.steps.iter().map(|r| self.with_live_work(r)).collect(), ..p.clone() });
         let reused = previous.as_ref().map(|p| reusable(&workflow, &graph, p, |row| self.work_remains(row))).unwrap_or_default();
         let store = &self.inner.store;
         off_runtime(|| -> anyhow::Result<()> {
@@ -768,7 +866,14 @@ impl Manager {
             (id, Some(_)) => rounds.get(id) == Some(&r.round),
             _ => true,
         });
-        Ok(WorkflowRunDetail { run, steps })
+        Ok(WorkflowRunDetail { run, steps, usage: Vec::new() })
+    }
+
+    /// [`Manager::workflow_run`] com o que cada passo gastou, para a tela.
+    pub fn workflow_run_report(&self, id: Uuid) -> Result<WorkflowRunDetail> {
+        let detail = self.workflow_run(id)?;
+        let usage = off_runtime(|| self.inner.store.workflow_usage(id))?;
+        Ok(WorkflowRunDetail { usage, ..detail })
     }
 
     /// As execuções do filtro, das mais recentes para as mais antigas.
@@ -1705,6 +1810,7 @@ impl Manager {
             }
         }
         options.meta = meta;
+        options.attachments = self.step_attachments(run, agent);
         let (task, created) = match self.submit_with(spec, options) {
             Ok(done) => done,
             Err(e) => return self.done(active, run.id, row, Outcome::Failed(format!("a tarefa não abriu: {e}"))),
@@ -1737,6 +1843,17 @@ impl Manager {
             return Ok(Ready::Done(self.task_settled_locked(active, run.id, row, &task, false)?));
         }
         Ok(Ready::Done(Vec::new()))
+    }
+
+    /// Os anexos do pedido para a tarefa de um passo: cada uma ganha a própria cópia. Um que se perdeu não para a execução.
+    fn step_attachments(&self, run: &WorkflowRun, agent: &workflows::AgentStep) -> Vec<String> {
+        if run.attachments.is_empty() || agent.attachments == Some(false) {
+            return Vec::new();
+        }
+        self.copy_first_attachments(run.id).unwrap_or_else(|e| {
+            tracing::warn!(run = %run.id, "o passo abre sem os anexos do pedido: {e}");
+            Vec::new()
+        })
     }
 
     /// Abre a próxima tentativa de um passo (ou item) que falhou, se ele ainda a espera.
@@ -2113,7 +2230,15 @@ impl Manager {
             return self.finish_run_locked(run_id, WorkflowRunStatus::Failed, "a confirmação não existe no workflow");
         };
         let now = Utc::now();
+        let answer = match answer {
+            ConfirmAnswer::ApproveEdited { comment, answer } => {
+                self.edit_reviewed_locked(&active, run_id, confirm, &answer)?;
+                ConfirmAnswer::Approve(comment)
+            }
+            other => other,
+        };
         match answer {
+            ConfirmAnswer::ApproveEdited { .. } => unreachable!("virou `Approve` acima"),
             ConfirmAnswer::Approve(comment) => {
                 let text = comment.filter(|c| !c.trim().is_empty()).map_or_else(|| "Aprovado".to_owned(), |c| format!("Aprovado: {c}"));
                 row.status = WorkflowStepStatus::Succeeded;
@@ -2140,6 +2265,32 @@ impl Manager {
         }
         self.unpause_locked(&active, run_id)?;
         self.advance_locked(&active, run_id)
+    }
+
+    /// A pessoa aprovou outra resposta no lugar da que o passo revisado deu. Ela passa pelas mesmas conferências da resposta do
+    /// agent (schema, saídas e a lista de um laço) e só vale para quem ainda não rodou.
+    fn edit_reviewed_locked(&self, active: &Active, run: Uuid, confirm: &workflows::ConfirmStep, answer: &serde_json::Value) -> Result<()> {
+        let step = confirm.reviews.as_deref().and_then(|id| active.workflow.step(id));
+        let agent = step.and_then(|s| s.agent().filter(|a| a.output.format == OutputFormat::Json && s.for_each.is_none()));
+        let (Some(step), Some(agent)) = (step, agent) else {
+            return Err(invalid("esta confirmação não revisa uma resposta em JSON: não há o que editar"));
+        };
+        let Some(mut row) = self.rows(run)?.remove(&step.id).filter(|row| row.status == WorkflowStepStatus::Succeeded) else {
+            return Err(invalid(format!("o passo `{}` não tem resposta para editar", step.id)));
+        };
+        let text = serde_json::to_string_pretty(answer).map_err(anyhow::Error::from)?;
+        let read = read_output(step, agent, text).and_then(|outcome| check_list(active, step, outcome)).map_err(invalid)?;
+        let Outcome::Succeeded { text, json, outputs } = read else { return Err(invalid("a resposta editada não foi lida")) };
+        if json == row.output_json {
+            return Ok(());
+        }
+        row.set_output(&text, json);
+        if row.truncated {
+            return Err(invalid("a resposta editada é grande demais"));
+        }
+        row.outputs = outputs;
+        row.edited = true;
+        self.save_step(&row)
     }
 
     /// Refazer: o passo revisado (com o comentário) e os que já acabaram depois dele, a confirmação inclusive, voltam a

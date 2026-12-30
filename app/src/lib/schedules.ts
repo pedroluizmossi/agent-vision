@@ -2,7 +2,8 @@
 // salvar repetem a regra do daemon (`crates/core/src/schedules.rs`) só para avisar antes; quem decide e calcula
 // as próximas datas é o daemon (`POST /schedules/preview`).
 import type { TFunction } from "i18next";
-import type { Recurrence, Schedule, ScheduleInput, ScheduleTarget } from "@/api";
+import type { Recurrence, Schedule, ScheduleInput, ScheduleTarget, WorkflowInfo } from "@/api";
+import { missingInputs } from "@/lib/workflows";
 import { dateTimeShort } from "@/lib/format";
 import i18n from "@/lib/i18n";
 
@@ -159,14 +160,20 @@ export type ScheduleProblem =
   | { kind: "recurrence"; problem: RecurrenceProblem }
   | { kind: "bot" }
   | { kind: "project" }
-  | { kind: "prompt" };
+  | { kind: "prompt" }
+  | { kind: "workflow" }
+  /** Falta uma entrada obrigatória do workflow. */
+  | { kind: "inputs" };
+
+/** O pedido escrito do alvo; um workflow não tem: tem entradas. */
+export const targetPrompt = (target: ScheduleTarget): string => (target.kind === "workflow" ? "" : target.prompt.trim());
 
 /**
  * O que impede salvar, na ordem do editor. Pedido vazio só vale para bot (a missão basta). `saved`: a recorrência
  * já gravada (editando) e `savedEnabled`, se ela estava ligada; como no daemon, a data passada conta com o agendamento
- * ligado e a recorrência mudada, ou ao religar um que estava desligado.
+ * ligado e a recorrência mudada, ou ao religar um que estava desligado. `workflows`: a biblioteca, para conferir as entradas.
  */
-export function scheduleProblems(input: ScheduleInput, now = Date.now(), saved?: Recurrence, savedEnabled = true): ScheduleProblem[] {
+export function scheduleProblems(input: ScheduleInput, now = Date.now(), saved?: Recurrence, savedEnabled = true, workflows?: readonly WorkflowInfo[]): ScheduleProblem[] {
   const problems: ScheduleProblem[] = [];
   const name = input.name.trim();
   if (name === "" || [...name].length > MAX_SCHEDULE_NAME) problems.push({ kind: "name" });
@@ -177,7 +184,11 @@ export function scheduleProblems(input: ScheduleInput, now = Date.now(), saved?:
     if (!input.target.bot_id) problems.push({ kind: "bot" });
   } else {
     if (!input.target.project_id) problems.push({ kind: "project" });
-    if (!input.target.prompt.trim()) problems.push({ kind: "prompt" });
+    if (input.target.kind === "workflow") {
+      const workflow = workflows?.find((w) => w.name === (input.target as { workflow: string }).workflow);
+      if (!input.target.workflow || (workflows && !workflow)) problems.push({ kind: "workflow" });
+      else if (workflow && missingInputs(workflow.inputs, input.target.inputs).length > 0) problems.push({ kind: "inputs" });
+    } else if (!input.target.prompt.trim()) problems.push({ kind: "prompt" });
   }
   return problems;
 }

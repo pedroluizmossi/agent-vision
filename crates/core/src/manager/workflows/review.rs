@@ -127,7 +127,8 @@ impl Manager {
             let review = row.review.clone().unwrap_or_default();
             // Cada conversa de revisão deste passo tem o próprio `client_ref`: repetir o envio devolve a mesma.
             let client_ref = format!("{}:v{}{}", row_client_ref(run_id, &row), review.rounds, if review.reopened { "b" } else { "" });
-            let options = SubmitOptions { client_ref: Some(client_ref), meta, ..SubmitOptions::default() };
+            let attachments = step.agent().map(|agent| self.step_attachments(&run, agent)).unwrap_or_default();
+            let options = SubmitOptions { client_ref: Some(client_ref), meta, attachments, ..SubmitOptions::default() };
             let (task, created) = self.submit_with(task, options).map_err(|e| e.to_string())?;
             if created {
                 let name = row.label.as_deref().or(step.name.as_deref()).unwrap_or(&step.id);
@@ -289,6 +290,7 @@ impl Manager {
     /// A resposta da pessoa ao trabalho de um passo (ou item) revisado.
     pub(super) fn review_answered_locked(&self, active: &Active, run: Uuid, mut row: WorkflowStepRun, answer: ConfirmAnswer) -> Result<Vec<Uuid>> {
         let live = match answer {
+            ConfirmAnswer::ApproveEdited { .. } => return Err(invalid("aqui se aprova o trabalho feito, e não uma resposta a editar")),
             ConfirmAnswer::Approve(_) => self.reviewed_locked(active, run, row)?,
             ConfirmAnswer::Reject(comment) => {
                 let comment = comment.filter(|c| !c.trim().is_empty());

@@ -376,6 +376,8 @@ impl TriggerEvent {
 pub enum TriggerAction {
     /// Abre uma tarefa do bot com o pedido (`Manager::bot_run`).
     Run,
+    /// Roda um workflow da biblioteca no lugar da tarefa, com o teto de acesso do bot.
+    Workflow,
 }
 
 fn yes() -> bool {
@@ -402,6 +404,10 @@ pub struct BotTrigger {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub source: Option<PluginTrigger>,
+    /// Só na ação `workflow`: qual, e as entradas dele, com as mesmas variáveis do `prompt`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub workflow: Option<crate::workflows::WorkflowCall>,
 }
 
 /// O que o usuário edita num gatilho; sem `id`, um novo.
@@ -421,6 +427,9 @@ pub struct BotTriggerInput {
     #[serde(default)]
     #[ts(optional)]
     pub source: Option<PluginTrigger>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub workflow: Option<crate::workflows::WorkflowCall>,
 }
 
 /// Quem usa um vínculo.

@@ -14,12 +14,13 @@ import type {
   Recurrence,
   RunSource,
   ScheduleInput,
+  ScheduleTarget,
   Task,
   TriggerEvent,
 } from "@/api";
 import { projectName } from "@/lib/bot-links";
 import i18n from "@/lib/i18n";
-import { WORKDAYS, recurrenceText } from "@/lib/schedules";
+import { WORKDAYS, recurrenceText, targetPrompt } from "@/lib/schedules";
 
 /** Prefixo das consultas de vínculos no cache do Query. */
 export const LINKS_KEY = ["links"] as const;
@@ -268,7 +269,9 @@ export function botSentences(t: TFunction, input: BotInput, ctx: SummaryContext)
       : isPullEvent(trigger.event)
       ? t(`bots.summary.when.${trigger.event}`, { projects: sources || t("bots.summary.noSources") })
       : t(`bots.summary.when.${trigger.event}`, { projects: reach || t("bots.summary.noReach") });
-    if (trigger.prompt.trim()) {
+    if (trigger.workflow) {
+      sentences.push(t("bots.summary.runWorkflow", { when, workflow: trigger.workflow.name }));
+    } else if (trigger.prompt.trim()) {
       sentences.push(t("bots.summary.runPrompt", { when, name, prompt: trigger.prompt.trim() }));
     } else {
       sentences.push(t("bots.summary.runMission", { when, name }));
@@ -279,7 +282,7 @@ export function botSentences(t: TFunction, input: BotInput, ctx: SummaryContext)
   if (on.some((tr) => !isPullEvent(tr.event)) && !reach) sentences.push(t("bots.summary.noReachWarning"));
 
   for (const schedule of ctx.schedules.filter((s) => s.enabled !== false)) {
-    const prompt = schedule.target.prompt.trim();
+    const prompt = targetPrompt(schedule.target);
     const when = recurrenceText(t, schedule.recurrence);
     sentences.push(prompt ? t("bots.summary.schedulePrompt", { when, name, prompt }) : t("bots.summary.scheduleMission", { when, name }));
   }
@@ -294,15 +297,17 @@ export function botSentences(t: TFunction, input: BotInput, ctx: SummaryContext)
 export function triggerText(t: TFunction, trigger: BotTrigger): string {
   const event = t(`bots.trigger.event.${trigger.event}`);
   const when = trigger.source ? `${event} (${pluginEventKey(trigger.source)})` : event;
-  const what = trigger.prompt.trim()
+  const what = trigger.workflow
+    ? t("bots.trigger.does.runWorkflow", { workflow: trigger.workflow.name })
+    : trigger.prompt.trim()
       ? t("bots.trigger.does.runPrompt", { prompt: trigger.prompt.trim() })
       : t("bots.trigger.does.runMission");
   return `${when}: ${lowerFirst(what)}`;
 }
 
 /** A recorrência de um agendamento do bot, para a lista ("Dias úteis às 09:00: “Faça o relatório”"). */
-export function scheduleLine(t: TFunction, schedule: { recurrence: Recurrence; target: { prompt: string } }): string {
+export function scheduleLine(t: TFunction, schedule: { recurrence: Recurrence; target: ScheduleTarget }): string {
   const when = recurrenceText(t, schedule.recurrence);
-  const prompt = schedule.target.prompt.trim();
+  const prompt = targetPrompt(schedule.target);
   return prompt ? t("bots.schedule.line", { when, prompt }) : when;
 }

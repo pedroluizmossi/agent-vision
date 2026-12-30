@@ -16,7 +16,9 @@ import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle";
 import type { Recurrence, Schedule, ScheduleInput, ScheduleTarget } from "@/api";
 import { EntityAvatar } from "@/components/EntityAvatar";
 import { PRIMARY } from "@/components/bots/BotsArea";
+import { WorkflowPicker } from "@/components/workflows/WorkflowPicker";
 import { useBots, usePresets, useProjects, useSaveSchedule, useSchedulePreview } from "@/lib/daemon";
+import { useWorkflows } from "@/lib/daemon/workflows";
 import { dateTimeShort, fromNow } from "@/lib/format";
 import {
   INTERVAL_UNITS,
@@ -38,6 +40,7 @@ import {
   recurrenceText,
   scheduleInputOf,
   scheduleProblems,
+  targetPrompt,
   toLocalInput,
   type IntervalUnit,
   type ScheduleProblem,
@@ -54,7 +57,7 @@ function problemText(t: TFunction, problem: ScheduleProblem): string {
 
 /**
  * Cria ou muda um agendamento: quando (com a frase e as próximas cinco datas, calculadas pelo daemon enquanto
- * edita) e o que roda (um bot ou uma tarefa comum). Com `onSubmit`, é rascunho de um bot ainda não salvo: devolve
+ * edita) e o que roda (um bot, uma tarefa comum ou um workflow). Com `onSubmit`, é rascunho de um bot ainda não salvo: devolve
  * o agendamento em vez de gravar.
  */
 export function ScheduleDialog({ open, editing, initial, lockBot = false, onClose, onSubmit }: {
@@ -93,12 +96,13 @@ function ScheduleDialogForm({ editing, initial, lockBot, onClose, onSubmit }: {
 }) {
   const { t } = useTranslation();
   const save = useSaveSchedule();
+  const workflows = useWorkflows().data;
   const [draft, setDraft] = useState<ScheduleInput>(() => (editing ? scheduleInputOf(editing) : initial ?? emptySchedule()));
   const [tried, setTried] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // O alvo travado num bot ainda não salvo fica sem id até o bot ser criado.
-  const problems = scheduleProblems(draft, Date.now(), editing?.recurrence, editing?.enabled).filter((p) => !(lockBot && p.kind === "bot"));
+  const problems = scheduleProblems(draft, Date.now(), editing?.recurrence, editing?.enabled, workflows).filter((p) => !(lockBot && p.kind === "bot"));
   const set = (patch: Partial<ScheduleInput>) => setDraft((d) => ({ ...d, ...patch }));
   const shown = (kind: ScheduleProblem["kind"]) => (tried ? problems.find((p) => p.kind === kind) : undefined);
   const recurrenceIssue = problems.find((p) => p.kind === "recurrence");
@@ -107,7 +111,7 @@ function ScheduleDialogForm({ editing, initial, lockBot, onClose, onSubmit }: {
     setTried(true);
     setError(null);
     if (problems.length > 0) return;
-    const input = { ...draft, name: draft.name.trim(), target: { ...draft.target, prompt: draft.target.prompt.trim() } };
+    const input = { ...draft, name: draft.name.trim(), target: draft.target.kind === "workflow" ? draft.target : { ...draft.target, prompt: draft.target.prompt.trim() } };
     if (onSubmit) {
       onSubmit(input);
       onClose();
@@ -398,6 +402,21 @@ function TargetEditor({ value, lockBot, problems, onChange }: {
   const bot = has("bot");
   const project = has("project");
   const prompt = has("prompt");
+  const workflow = has("workflow");
+  const inputs = has("inputs");
+  const projectField = value.kind !== "bot" && (
+    <Field invalid={project ? true : undefined}>
+      <FieldLabel>{t("schedules.what.project")}</FieldLabel>
+      <Select value={value.project_id || null} items={projectItems} placeholder={t("botLinks.link.chooseProject")}
+        onValueChange={(v) => typeof v === "string" && onChange({ ...value, project_id: v })}>
+        <SelectTrigger className="w-full justify-between"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          {projectItems.map((p) => <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>)}
+        </SelectContent>
+      </Select>
+      {project && <FieldDescription className="text-failed">{problemText(t, project)}</FieldDescription>}
+    </Field>
+  );
 
   return (
     <div className="flex flex-col gap-3">
@@ -407,14 +426,19 @@ function TargetEditor({ value, lockBot, problems, onChange }: {
           value={value.kind}
           onValueChange={(v) => {
             if (v === value.kind) return;
-            if (v === "bot") onChange({ kind: "bot", bot_id: "", prompt: value.prompt });
-            if (v === "task") onChange({ kind: "task", project_id: "", preset_id: null, prompt: value.prompt });
+            // O que já foi escolhido passa para o outro tipo, quando ele também tem.
+            const prompt = targetPrompt(value);
+            const project_id = value.kind === "bot" ? "" : value.project_id;
+            if (v === "bot") onChange({ kind: "bot", bot_id: "", prompt });
+            if (v === "task") onChange({ kind: "task", project_id, preset_id: null, prompt });
+            if (v === "workflow") onChange({ kind: "workflow", project_id, workflow: "", inputs: {} });
           }}
           className="w-full"
         >
           <SegmentedControlIndicator />
           <SegmentedControlItem value="bot" className="flex-1">{t("schedules.what.bot")}</SegmentedControlItem>
           <SegmentedControlItem value="task" className="flex-1">{t("schedules.what.task")}</SegmentedControlItem>
+          <SegmentedControlItem value="workflow" className="flex-1">{t("schedules.what.workflow")}</SegmentedControlItem>
         </SegmentedControl>
       )}
       {value.kind === "bot" ? (
@@ -443,20 +467,18 @@ function TargetEditor({ value, lockBot, problems, onChange }: {
             <FieldDescription>{t("schedules.what.botPromptHint")}</FieldDescription>
           </Field>
         </>
+      ) : value.kind === "workflow" ? (
+        <>
+          {projectField}
+          <WorkflowPicker name={value.workflow} inputs={value.inputs}
+            problem={workflow && problemText(t, workflow)} inputsProblem={inputs && problemText(t, inputs)}
+            onChange={(name, values) => onChange({ ...value, workflow: name, inputs: values })} />
+          <p className="text-muted-fg text-xs">{t("schedules.what.workflowHint")}</p>
+        </>
       ) : (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field invalid={project ? true : undefined}>
-              <FieldLabel>{t("schedules.what.project")}</FieldLabel>
-              <Select value={value.project_id || null} items={projectItems} placeholder={t("botLinks.link.chooseProject")}
-                onValueChange={(v) => typeof v === "string" && onChange({ ...value, project_id: v })}>
-                <SelectTrigger className="w-full justify-between"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {projectItems.map((p) => <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>)}
-                </SelectContent>
-              </Select>
-              {project && <FieldDescription className="text-failed">{problemText(t, project)}</FieldDescription>}
-            </Field>
+            {projectField}
             <Field>
               <FieldLabel>{t("schedules.what.preset")}</FieldLabel>
               <Select value={value.preset_id ?? NONE} items={presetItems}

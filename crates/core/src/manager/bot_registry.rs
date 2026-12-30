@@ -6,7 +6,7 @@ use chrono::Utc;
 use uuid::Uuid;
 
 use super::{Manager, ManagerError, Result};
-use crate::bots::{Bot, BotEvent, BotEventKind, BotInput, BotTrigger, MAX_BOT_NAME, MAX_GLOBS, MAX_LINKS, MAX_TRIGGERS, PullRef, TriggerEvent};
+use crate::bots::{Bot, BotEvent, BotEventKind, BotInput, BotTrigger, MAX_BOT_NAME, MAX_GLOBS, MAX_LINKS, MAX_TRIGGERS, PullRef, TriggerAction, TriggerEvent};
 use crate::model::Project;
 use crate::providers::pulls::RepoId;
 use crate::providers::{Capability, Providers};
@@ -115,6 +115,7 @@ impl Manager {
         if input.triggers.len() > MAX_TRIGGERS {
             return Err(invalid(format!("no máximo {MAX_TRIGGERS} gatilhos por bot")));
         }
+        let before = id.map(|id| self.bot(id)).transpose()?;
         let mut trigger_ids = HashSet::new();
         let mut triggers = Vec::with_capacity(input.triggers.len());
         for trigger in &input.triggers {
@@ -131,6 +132,22 @@ impl Manager {
                 (_, TriggerEvent::PluginEvent) => return Err(invalid("escolha o plugin e o evento dele que disparam o gatilho")),
                 _ => return Err(invalid("`source` só vale no gatilho de um evento de plugin")),
             }
+            match (trigger.action, &trigger.workflow) {
+                (TriggerAction::Run, None) => {}
+                (TriggerAction::Run, Some(_)) => return Err(invalid("`workflow` só vale no gatilho que roda um workflow")),
+                (TriggerAction::Workflow, call) if call.as_ref().is_none_or(|c| c.name.trim().is_empty()) => return Err(invalid("escolha o workflow que o gatilho roda")),
+                (TriggerAction::Workflow, None) => {}
+                (TriggerAction::Workflow, Some(call)) => {
+                    if call.inputs.values().map(String::len).sum::<usize>() > MAX_TRIGGER_PROMPT {
+                        return Err(invalid(format!("as entradas do workflow de um gatilho têm no máximo {MAX_TRIGGER_PROMPT} bytes")));
+                    }
+                    // O gatilho que já estava assim passa: o workflow apagado não pode impedir de pausar ou editar o bot.
+                    let kept = before.iter().flat_map(|b| &b.triggers).any(|t| t.id == trigger_id && t.enabled && t.workflow.as_ref() == Some(call));
+                    if trigger.enabled.unwrap_or(true) && !kept {
+                        self.check_workflow_call(&call.name, &call.inputs)?;
+                    }
+                }
+            }
             triggers.push(BotTrigger {
                 id: trigger_id,
                 event: trigger.event,
@@ -138,6 +155,7 @@ impl Manager {
                 action: trigger.action,
                 prompt: trigger.prompt.trim().to_owned(),
                 source: trigger.source.clone(),
+                workflow: trigger.workflow.clone(),
             });
         }
         let now = Utc::now();

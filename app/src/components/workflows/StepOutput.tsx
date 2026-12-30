@@ -1,9 +1,12 @@
 import type { WorkflowStepRun } from "@/api";
 import { Markdown } from "@/components/Content";
+import { StepListCards } from "@/components/workflows/StepListCards";
 import { cx } from "@/lib/cx";
+import type { StepList } from "@/lib/workflow-list";
 
-/** A resposta de um passo: o JSON com recuo ou o texto do agent. */
-export function StepOutput({ step, className }: { step: Pick<WorkflowStepRun, "output" | "output_json">; className?: string }) {
+/** A resposta de um passo: a divisão em cartões (`list`), o JSON com recuo ou o texto do agent. */
+export function StepOutput({ step, list, className }: { step: Pick<WorkflowStepRun, "output" | "output_json">; list?: StepList | null; className?: string }) {
+  if (list) return <StepListCards list={list} />;
   return (
     <div className={cx("bg-muted/50 max-h-96 overflow-auto rounded-md p-3 text-sm", className)}>
       {step.output_json != null

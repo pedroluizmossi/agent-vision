@@ -523,12 +523,16 @@ prompt: string,
 /**
  * Só no evento `plugin_event`: de qual plugin e qual evento dele.
  */
-source?: PluginTrigger, };
+source?: PluginTrigger, 
+/**
+ * Só na ação `workflow`: qual, e as entradas dele, com as mesmas variáveis do `prompt`.
+ */
+workflow?: WorkflowCall, };
 
 /**
  * O que o usuário edita num gatilho; sem `id`, um novo.
  */
-export type BotTriggerInput = { id?: string, event: TriggerEvent, enabled?: boolean, action: TriggerAction, prompt: string, source?: PluginTrigger, };
+export type BotTriggerInput = { id?: string, event: TriggerEvent, enabled?: boolean, action: TriggerAction, prompt: string, source?: PluginTrigger, workflow?: WorkflowCall, };
 
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
@@ -2741,6 +2745,14 @@ last_task: string | null,
  */
 last_status: TaskStatus | null, 
 /**
+ * A execução de workflow aberta da última vez, no alvo `workflow`.
+ */
+last_workflow?: string, 
+/**
+ * O estado de `last_workflow` agora, preenchido na leitura como o `last_status`.
+ */
+last_workflow_status?: WorkflowRunStatus, 
+/**
  * Por que a última vez não abriu a tarefa (erro do alvo, ou pulada porque a anterior ainda roda).
  */
 last_error: string | null, created_at: string, updated_at: string, };
@@ -2754,7 +2766,11 @@ export type ScheduleInput = { name: string, enabled?: boolean, recurrence: Recur
 /**
  * O que um agendamento abre.
  */
-export type ScheduleTarget = { "kind": "bot", bot_id: string, prompt: string, } | { "kind": "task", project_id: string, preset_id: string | null, prompt: string, };
+export type ScheduleTarget = { "kind": "bot", bot_id: string, prompt: string, } | { "kind": "task", project_id: string, preset_id: string | null, prompt: string, } | { "kind": "workflow", project_id: string, 
+/**
+ * O `name` do workflow.
+ */
+workflow: string, inputs: { [key in string]: string }, };
 
 export type SearchHit = { 
 /**
@@ -4036,7 +4052,7 @@ tasks: number, };
 /**
  * O que um gatilho faz.
  */
-export type TriggerAction = "run";
+export type TriggerAction = "run" | "workflow";
 
 /**
  * Quando um gatilho dispara.
@@ -4511,6 +4527,15 @@ reason?: AskReason,
 reviews?: string | null, };
 
 /**
+ * Um workflow com as entradas dele, guardado por quem o roda sozinho (o gatilho de um bot).
+ */
+export type WorkflowCall = { 
+/**
+ * O `name` do workflow na biblioteca.
+ */
+name: string, inputs: { [key in string]: string }, };
+
+/**
  * Por que um passo ou uma execução acabou assim, nos casos do dia a dia. A tela o diz no idioma dela; [`WorkflowCause::text`] é o
  * texto do daemon. O erro de quem escreve o workflow (referência, schema, condição) continua só em texto.
  */
@@ -4669,12 +4694,24 @@ resumed_from: string | null,
 /**
  * Quem pediu a execução; `None` nas gravadas antes deste campo.
  */
-origin?: WorkflowRunOrigin | null, };
+origin?: WorkflowRunOrigin | null, 
+/**
+ * O agendamento ou o bot que pediu, nas origens `schedule` e `bot`.
+ */
+origin_id?: string, 
+/**
+ * Os arquivos do pedido, na pasta de anexos da execução. Vão com o pedido de cada passo de agent.
+ */
+attachments?: Array<Attachment>, };
 
 /**
  * Uma execução com os passos.
  */
-export type WorkflowRunDetail = { run: WorkflowRun, steps: Array<WorkflowStepRun>, };
+export type WorkflowRunDetail = { run: WorkflowRun, steps: Array<WorkflowStepRun>, 
+/**
+ * O que cada passo e item gastou até agora; quem não gastou fica de fora. Só em [`Manager::workflow_run_report`].
+ */
+usage?: Array<WorkflowStepUsage>, };
 
 /**
  * Uma execução na lista (`GET /api/workflow-runs`), com o andamento dos passos.
@@ -4728,12 +4765,20 @@ resumed_from: string | null,
 /**
  * Quem pediu a execução; `None` nas gravadas antes deste campo.
  */
-origin?: WorkflowRunOrigin | null, };
+origin?: WorkflowRunOrigin | null, 
+/**
+ * O agendamento ou o bot que pediu, nas origens `schedule` e `bot`.
+ */
+origin_id?: string, 
+/**
+ * Os arquivos do pedido, na pasta de anexos da execução. Vão com o pedido de cada passo de agent.
+ */
+attachments?: Array<Attachment>, };
 
 /**
  * Quem pediu uma execução, para a lista e o histórico mostrarem.
  */
-export type WorkflowRunOrigin = "user" | "task" | "terminal" | "plugin";
+export type WorkflowRunOrigin = "user" | "task" | "terminal" | "plugin" | "schedule" | "bot";
 
 export type WorkflowRunStatus = "running" | "succeeded" | "failed" | "cancelled" | "waiting_human";
 
@@ -4821,11 +4866,33 @@ question?: string | null,
  */
 review?: StepReview | null, 
 /**
+ * A pessoa mudou a resposta do agent antes de aprovar: a saída é a dela.
+ */
+edited?: boolean, 
+/**
  * A saída foi reaproveitada da execução retomada (o id dela).
  */
 resumed_from: string | null, };
 
 export type WorkflowStepStatus = "pending" | "running" | "succeeded" | "failed" | "skipped" | "cancelled";
+
+/**
+ * O que um passo gastou: a tarefa de quem fez, a de quem revisou, as novas tentativas e o que elas delegaram. Só do que
+ * rodou nesta execução: o passo reaproveitado de outra não gasta de novo.
+ */
+export type WorkflowStepUsage = { 
+/**
+ * O passo ou item (`passo[i]`).
+ */
+step: string, cost_usd: number | null, 
+/**
+ * O gasto (ou parte dele) foi calculado pelos tokens.
+ */
+cost_estimated: boolean, 
+/**
+ * O que os turnos em planos por assinatura custariam pela API.
+ */
+api_equivalent_usd: number | null, tokens: TokenUsage, };
 
 /**
  * Um modelo, como a tela mostra. Criar a partir dele é mandar o `source` com o nome escolhido.

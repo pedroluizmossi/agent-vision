@@ -87,7 +87,7 @@ pub(super) async fn upload_pending_attachment(
     Ok((StatusCode::CREATED, Json(attachment)).into_response())
 }
 
-/// Um anexo de mensagem da tarefa, pelo nome que o daemon gerou.
+/// Um anexo de mensagem da tarefa, ou do pedido de uma execução de workflow, pelo nome que o daemon gerou.
 pub(super) async fn get_attachment(State(s): State<AppState>, Path((id, name)): Path<(Uuid, String)>) -> ApiResult {
     // Sem o prefixo do daemon; `read_attachment` só aceita nome com letras, números, `.`, `_` e `-`, que cabe no
     // cabeçalho sem escapar.

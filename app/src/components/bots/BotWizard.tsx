@@ -9,6 +9,7 @@ import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent,
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Textarea } from "@ui-sdk/react/textarea";
@@ -23,6 +24,7 @@ import { PresetsDialog } from "@/components/PresetsDialog";
 import { useUserSettings } from "@/lib/settings-context";
 import { LinkEnds } from "@/components/bots/LinksScreen";
 import { ScheduleDialog } from "@/components/bots/ScheduleDialog";
+import { WorkflowPicker } from "@/components/workflows/WorkflowPicker";
 import {
   MAX_BOT_DESCRIPTION,
   MAX_TRIGGERS,
@@ -49,7 +51,7 @@ import { usePlugins } from "@/lib/plugins";
 import { api } from "@/api";
 import { keys, useBots, useLinks, usePresets, useProjects, useSaveBot, useSchedules } from "@/lib/daemon";
 import { MAX_BOT_NAME, MAX_LINKS, botNameProblem, linkInputOf } from "@/lib/bot-links";
-import { emptySchedule, scheduleProblems, targetsBot } from "@/lib/schedules";
+import { emptySchedule, scheduleProblems, targetPrompt, targetsBot } from "@/lib/schedules";
 import { useQueryClient } from "@tanstack/react-query";
 
 const NONE = "none";
@@ -202,7 +204,7 @@ export function BotWizard({ open, bot, template, projectId, presetId, initialSte
       const saved = await save.mutateAsync({ id: current?.id ?? null, input });
       if (!bot) setSavedBot(saved);
       for (const { key, ...schedule } of drafts) {
-        await api.createSchedule({ ...schedule, target: { kind: "bot", bot_id: saved.id, prompt: schedule.target.prompt } });
+        await api.createSchedule({ ...schedule, target: { kind: "bot", bot_id: saved.id, prompt: targetPrompt(schedule.target) } });
         // Já criado: uma nova tentativa só manda o que faltou.
         setDrafts((list) => list.filter((d) => d.key !== key));
       }
@@ -365,7 +367,7 @@ function customized(t: TFunction, template: BotTemplateId, draft: BotInput, draf
   const fresh = templateDraft(t, template);
   const triggers = (list: BotInput["triggers"]) =>
     JSON.stringify((list ?? []).map(({ event, action, prompt, enabled }) => [event, action, prompt, enabled !== false]));
-  const schedules = (list: ScheduleDraft[]) => JSON.stringify(list.map(({ name, recurrence, target }) => [name, recurrence, target.prompt]));
+  const schedules = (list: ScheduleDraft[]) => JSON.stringify(list.map(({ name, recurrence, target }) => [name, recurrence, targetPrompt(target)]));
   return triggers(draft.triggers) !== triggers(fresh.input.triggers) || schedules(drafts) !== schedules(fresh.schedules);
 }
 
@@ -731,12 +733,30 @@ function TriggerEditor({ n, trigger, onChange, onRemove }: {
           </Field>
         )}
       </div>
+      <SegmentedControl aria-label={t("bots.trigger.action")} value={trigger.action}
+        onValueChange={(v) => {
+          if (v === "run") onChange({ action: "run", workflow: undefined });
+          if (v === "workflow") onChange({ action: "workflow", workflow: { name: "", inputs: {} } });
+        }} className="w-full">
+        <SegmentedControlIndicator />
+        <SegmentedControlItem value="run" className="flex-1">{t("bots.trigger.action.run")}</SegmentedControlItem>
+        <SegmentedControlItem value="workflow" className="flex-1">{t("bots.trigger.action.workflow")}</SegmentedControlItem>
+      </SegmentedControl>
+      {trigger.action === "workflow" && trigger.workflow ? (
+        <>
+          <WorkflowPicker name={trigger.workflow.name} inputs={trigger.workflow.inputs}
+            hint={t("bots.trigger.inputHint", { vars: triggerVariables(trigger.event).join(" ") })}
+            onChange={(name, inputs) => onChange({ workflow: { name, inputs } })} />
+          <p className="text-muted-fg text-xs">{t("bots.trigger.workflowHint")}</p>
+        </>
+      ) : (
         <Field>
           <FieldLabel>{t("bots.trigger.prompt")}</FieldLabel>
           <Textarea rows={3} value={trigger.prompt} onChange={(e) => onChange({ prompt: e.currentTarget.value })}
             placeholder={triggerPlaceholder(t, trigger.event)} />
           <FieldDescription>{t("bots.trigger.promptHint", { vars: triggerVariables(trigger.event).join(" ") })}</FieldDescription>
         </Field>
+      )}
     </li>
   );
 }

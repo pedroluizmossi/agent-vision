@@ -787,6 +787,9 @@ pub struct AgentStep {
     /// Sem o campo, continua na worktree do passo isolado anterior, se houver um só ([`super::place`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree: Option<bool>,
+    /// `false`: o passo (e quem o revisa) não recebe os anexos do pedido.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<bool>,
     pub output: Output,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub review: Option<ReviewSpec>,

@@ -99,7 +99,7 @@ function ScheduleLine({ schedule, bot, now }: { schedule: Schedule; bot?: { avat
       )}
       <Link to="/schedules" className="min-w-0 truncate">{schedule.name}</Link>
       <span className="text-muted-fg min-w-0 truncate text-xs" title={recurrenceText(t, schedule.recurrence)}>
-        {bot ? bot.name : t("botFollow.project.taskTarget")} · {recurrenceText(t, schedule.recurrence)}
+        {bot ? bot.name : schedule.target.kind === "workflow" ? t("botFollow.project.workflowTarget") : t("botFollow.project.taskTarget")} · {recurrenceText(t, schedule.recurrence)}
       </span>
       <span className="text-muted-fg ms-auto shrink-0 text-xs tabular-nums" title={next ? dateTime(next) : undefined}>
         {next

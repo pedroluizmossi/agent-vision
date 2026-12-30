@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type Bot, type Project, type Schedule, type Task } from "@/api";
+import { api, type Bot, type Project, type Schedule, type Task, type WorkflowInfo, type WorkflowRunItem } from "@/api";
 import { runAction } from "@/lib/actions";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
@@ -219,4 +219,42 @@ test("o menu da agenda desativa apenas o agendamento escolhido", async () => {
   fireEvent.contextMenu(await screen.findByText("Relatório da manhã"));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Desativar" }));
   await waitFor(() => expect(update).toHaveBeenCalledWith("s1", expect.objectContaining({ enabled: false })));
+});
+
+test("agendar um workflow pede as entradas, e a linha mostra a última execução e o histórico", async () => {
+  const workflow: WorkflowInfo = {
+    name: "semanal", title: "Revisão semanal", steps: 2, permission: "read-only", errors: [],
+    inputs: [{ id: "alvo", prompt: "O que revisar", type: "string", required: true, choices: [] }],
+  };
+  const target = { kind: "workflow" as const, project_id: "p-api", workflow: "semanal", inputs: { alvo: "src" } };
+  const saved: Schedule = { ...schedule, id: "s9", name: "Toda segunda", target, last_task: null, last_status: null, last_workflow: "r1", last_workflow_status: "succeeded" };
+  setupDaemon([saved]);
+  vi.spyOn(api, "workflows").mockResolvedValue([workflow]);
+  const runs = vi.spyOn(api, "workflowRuns").mockResolvedValue([{
+    id: "r1", workflow: "semanal", title: "Revisão semanal", hash: "h", project: "p-api", inputs: target.inputs, status: "succeeded", started_at: now, finished_at: now, error: null,
+    waited_secs: 0, waiting_since: null, resumed_from: null, origin: "schedule", origin_id: "s9", progress: { total: 2, done: 2, failed: 0, running: [] },
+  } as WorkflowRunItem]);
+  const create = vi.spyOn(api, "createSchedule").mockImplementation(async (input) => ({ ...saved, ...input, id: "s2" }) as Schedule);
+  renderApp("/schedules");
+  const row = within(await screen.findByRole("listitem", { name: "Toda segunda" }));
+  expect(await row.findByRole("link", { name: "Revisão semanal" })).toBeTruthy();
+  expect(row.getByRole("link", { name: "Abrir a última execução" }).getAttribute("href")).toContain("run=r1");
+  fireEvent.click(row.getByRole("button", { name: /^Histórico/ }));
+  expect(within(await row.findByRole("list", { name: /Toda segunda/ })).getByRole("link", { name: "Revisão semanal" })).toBeTruthy();
+  expect(runs).toHaveBeenCalledWith({ origin: "s9", limit: 10 });
+
+  expect(runAction("schedules.new")).toBe(true);
+  const dialog = within(await screen.findByRole("dialog", { name: "Novo agendamento" }));
+  fireEvent.change(dialog.getByRole("textbox", { name: "Nome" }), { target: { value: "Semanal" } });
+  fireEvent.click(dialog.getByRole("radio", { name: "Um workflow" }));
+  for (const [field, option] of [["Projeto", "api"], ["Workflow", "Revisão semanal"]] as const) {
+    fireEvent.click(dialog.getByRole("combobox", { name: field }));
+    fireEvent.click(await screen.findByRole("option", { name: option }));
+  }
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar agendamento" }));
+  expect(await dialog.findByText("Preencha o que o workflow pede.")).toBeTruthy();
+  expect(create).not.toHaveBeenCalled();
+  fireEvent.change(dialog.getByRole("textbox", { name: "O que revisar" }), { target: { value: "src" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar agendamento" }));
+  await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: "Semanal", target })));
 });

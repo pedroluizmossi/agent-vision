@@ -64,6 +64,7 @@ O tipo vem de `type` ou do campo que só ele tem.
 | `permission` | `read-only` (padrão) ou `full`. `edit` e `unattended` são lidos como `full` |
 | `worktree` | `true`: cópia isolada nova; `false`: pasta do projeto; sem o campo: segue o passo anterior ([worktrees](../conceitos/worktrees.md#passos-de-workflow)) |
 | `prompt` | o pedido |
+| `attachments` | `false`: o passo e quem o revisa não recebem os arquivos anexados ao pedido. Sem o campo, cada passo recebe todos |
 | `skills` | skills da biblioteca |
 | `timeout` | prazo do passo |
 | `output` | `format: json`, `schema`, `max_chars` e `corrections`: quantas vezes pedir de novo a resposta fora do formato (padrão 2, até 5) |
@@ -117,7 +118,10 @@ Com a lista `[{"nome": "API"}, {"nome": "Tela", "depende_de": ["API"]}]`, a Tela
 O nome precisa ser único. Nome repetido, espera por quem não está na lista ou em círculo falha o laço antes de abrir qualquer tarefa.
 Quando a lista vem da resposta de um passo de agent, o daemon a confere assim que ele responde e pede outra a ele, pelas `corrections`.
 
-**`confirm`** espera você: `message` e, em `reviews`, o passo cuja resposta você revisa e pode mandar refazer.
+**`confirm`** espera você: `message` e, em `reviews`, o passo cuja resposta você revisa e pode mandar refazer. Se essa resposta é a lista
+de um `for_each`, o app a mostra em cartões e deixa você mudá-la antes de aprovar. A sua versão passa pelo mesmo `schema` e pela mesma
+conferência de nomes e ordem. O `item_id` dá o nome do cartão, o `item_needs` diz de quem ele espera, e um campo com `enum` no `schema`
+vira uma lista de opções.
 
 **`tool`** chama a ferramenta de um plugin, sem modelo: `tool: <plugin>__<ferramenta>`, `inputs` com os argumentos e
 `timeout` (até 2 minutos).

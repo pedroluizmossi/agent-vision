@@ -1,27 +1,33 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { Link } from "@tanstack/react-router";
-import { ChevronDownIcon, GitMergeIcon, RotateCcwIcon, SquareIcon } from "lucide-react";
+import { ChevronDownIcon, GitMergeIcon, PlayIcon, RotateCcwIcon, SquareIcon } from "lucide-react";
 import {
   AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
 } from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
-import type { WorkflowRunDetail as Detail, WorkflowStepRun } from "@/api";
+import type { WorkflowRun, WorkflowRunDetail as Detail, WorkflowStepRun } from "@/api";
 import { PRIMARY } from "@/components/bots/BotsArea";
 import { ReviewFormCard } from "@/components/ReviewFormCard";
+import { UserAttachments } from "@/components/transcript/UserMessage";
 import { ConfirmCard } from "@/components/workflows/ConfirmCard";
+import { RunWorkflowDialog } from "@/components/workflows/RunWorkflowDialog";
 import { StepOutput } from "@/components/workflows/StepOutput";
 import { WorkflowRunStatusBadge, WorkflowStepStatusBadge } from "@/components/workflows/WorkflowStatus";
 import { useNow } from "@/hooks/use-now";
 import { projectName } from "@/lib/bot-links";
+import { costText, useCostDisplay, type CostDisplay } from "@/lib/cost";
 import { cx } from "@/lib/cx";
-import { useProjects, useTask } from "@/lib/daemon";
-import { useCancelWorkflowRun, useResumeWorkflowRun, useWorkflowRun } from "@/lib/daemon/workflows";
+import { useBots, useProjects, useSchedules, useTask } from "@/lib/daemon";
+import { useCancelWorkflowRun, useResumeWorkflowRun, useWorkflowRun, useWorkflows } from "@/lib/daemon/workflows";
 import { dateTime, duration, shortId } from "@/lib/format";
+import { compact } from "@/lib/usage-format";
 import { readWorkflow } from "@/lib/workflow-doc";
+import { stepList, type StepList } from "@/lib/workflow-list";
 import { causeText } from "@/lib/workflow-text";
-import { canResumeRun, groupSteps, isOpenRun, runTitle } from "@/lib/workflows";
+import { canResumeRun, groupSteps, isOpenRun, runTitle, runUsage } from "@/lib/workflows";
 import { validateRootSearch } from "@/router-search";
 import { PlainButton } from "@/components/PlainButton";
 
@@ -36,7 +42,7 @@ export function WorkflowRunDetail({ id, onOpen }: { id: string; onOpen: (id: str
   return <Loaded detail={detail.data} onOpen={onOpen} />;
 }
 
-function Loaded({ detail: { run, steps }, onOpen }: { detail: Detail; onOpen: (id: string) => void }) {
+function Loaded({ detail: { run, steps, usage }, onOpen }: { detail: Detail; onOpen: (id: string) => void }) {
   const { t } = useTranslation();
   const open = isOpenRun(run.status);
   const now = useNow(open ? 1_000 : 60_000);
@@ -58,6 +64,11 @@ function Loaded({ detail: { run, steps }, onOpen }: { detail: Detail; onOpen: (i
   // Quem terminou por último traz o resultado: abre já à vista.
   const last = open ? undefined : groups.findLast(({ step }) => step.status === "succeeded" && step.output && !confirms.has(step.step))?.step.step;
   const owners = open ? [] : [...new Set(steps.flatMap((step) => step.worktrees ?? []))];
+  const library = useWorkflows().data;
+  const saved = library?.find((workflow) => workflow.name === run.workflow);
+  const [again, setAgain] = useState(false);
+  const mode = useCostDisplay();
+  const spent = runUsage(usage);
   const inputs = Object.entries(run.inputs).filter(([, value]) => value !== "");
   const error = cancel.error ?? resume.error;
   return (
@@ -69,7 +80,8 @@ function Loaded({ detail: { run, steps }, onOpen }: { detail: Detail; onOpen: (i
             <WorkflowRunStatusBadge run={run} />
             <span>{projectName(projects, run.project)}</span>
             <span title={dateTime(run.started_at)}>{duration(run, now)}</span>
-            {run.origin && run.origin !== "user" && <span>{t(`workflows.origin.${run.origin}`)}</span>}
+            {spent && <span title={t("workflows.usageHint")}>{usageText(t, spent, mode)}</span>}
+            <RunOrigin run={run} />
             {run.resumed_from && (
               <PlainButton className={LINK} onClick={() => onOpen(run.resumed_from!)}>{t("workflows.resumedFrom", { id: shortId(run.resumed_from) })}</PlainButton>
             )}
@@ -79,6 +91,11 @@ function Loaded({ detail: { run, steps }, onOpen }: { detail: Detail; onOpen: (i
           {open && (
             <Button className="text-failed" disabled={cancel.isPending} onClick={() => setCancelling(true)}>
               <SquareIcon aria-hidden className="size-4" /> {t("workflows.cancelRun")}
+            </Button>
+          )}
+          {!open && saved && (
+            <Button title={t("workflows.againHint")} disabled={saved.errors.length > 0} onClick={() => setAgain(true)}>
+              <PlayIcon aria-hidden className="size-4" /> {t("workflows.again")}
             </Button>
           )}
           {canResumeRun(run) && (
@@ -92,7 +109,7 @@ function Loaded({ detail: { run, steps }, onOpen }: { detail: Detail; onOpen: (i
       {run.error && <p className={cx("text-sm wrap-anywhere", run.status === "succeeded" ? "text-cancelled" : "text-failed")}>{run.cause ? causeText(t, run.cause, (id) => names.get(id) ?? id) : run.error}</p>}
       {error && <p role="alert" className="text-failed text-sm">{error.message}</p>}
       {steps.filter((step) => step.ask).map((step) => (
-        <ConfirmCard key={`${step.step}:${step.round}`} run={run.id} step={step} name={nameOf(step)}
+        <ConfirmCard key={`${step.step}:${step.round}`} run={run.id} step={step} name={nameOf(step)} doc={doc}
           reviewed={steps.find((other) => other.step === step.ask?.reviews)} reviewedName={step.ask?.reviews === step.step ? nameOf(step) : names.get(step.ask?.reviews ?? "")} />
       ))}
       {owners.map((owner) => <IsolatedWork key={owner} owner={owner} />)}
@@ -106,18 +123,23 @@ function Loaded({ detail: { run, steps }, onOpen }: { detail: Detail; onOpen: (i
           ))}
         </dl>
       )}
+      {run.attachments && run.attachments.length > 0 && (
+        <section aria-label={t("workflows.files")}><UserAttachments taskId={run.id} attachments={run.attachments} className="" /></section>
+      )}
       <ol aria-label={t("workflows.timeline")} className="flex flex-col gap-2">
         {groups.map(({ step, items }) => (
           <li key={step.step} className="border-line flex flex-col gap-2 rounded-lg border p-3">
-            <StepRow step={step} name={names.get(step.step) ?? step.step} now={now} open={step.step === last} confirm={confirms.has(step.step)} />
+            <StepRow step={step} name={names.get(step.step) ?? step.step} now={now} open={step.step === last} confirm={confirms.has(step.step)}
+              list={stepList(doc, step.step, step.output_json)} spent={runUsage(usage, (key) => key === step.step || key.startsWith(`${step.step}[`))} />
             {items.length > 0 && (
               <ol aria-label={t("workflows.items", { name: names.get(step.step) ?? step.step })} className="border-line ms-1 flex flex-col gap-2 border-s ps-3">
-                {items.map((item, i) => <li key={item.step}><StepRow step={item} name={item.label ?? t("workflows.item", { n: i + 1 })} now={now} /></li>)}
+                {items.map((item, i) => <li key={item.step}><StepRow step={item} name={item.label ?? t("workflows.item", { n: i + 1 })} now={now} spent={runUsage(usage, (key) => key === item.step)} /></li>)}
               </ol>
             )}
           </li>
         ))}
       </ol>
+      {again && saved && <RunWorkflowDialog workflow={saved} again={run} onStarted={onOpen} onClose={() => setAgain(false)} />}
       {cancelling && (
         <AlertDialog open onOpenChange={(next) => !next && setCancelling(false)}>
           <AlertDialogBackdrop />
@@ -138,8 +160,18 @@ function Loaded({ detail: { run, steps }, onOpen }: { detail: Detail; onOpen: (i
 }
 
 /** Um passo (ou item de um laço). A confirmação não tem resposta a abrir: o estado dela já diz se foi aprovada. */
-function StepRow({ step, name, now, open = false, confirm = false }: { step: WorkflowStepRun; name: string; now: number; open?: boolean; confirm?: boolean }) {
+function StepRow({ step, name, now, open = false, confirm = false, list, spent }: {
+  step: WorkflowStepRun;
+  name: string;
+  now: number;
+  open?: boolean;
+  confirm?: boolean;
+  /** A resposta lida como divisão do trabalho, se ela é uma. */
+  list?: StepList | null;
+  spent?: ReturnType<typeof runUsage>;
+}) {
   const { t } = useTranslation();
+  const mode = useCostDisplay();
   const [expanded, setExpanded] = useState(open);
   const [autoOpened, setAutoOpened] = useState(open);
   if (open && !autoOpened) {
@@ -148,6 +180,8 @@ function StepRow({ step, name, now, open = false, confirm = false }: { step: Wor
   }
   const notes = confirm ? [] : [
     step.started_at && step.status !== "skipped" ? duration(step, now) : null,
+    spent ? usageText(t, spent, mode) : null,
+    step.edited ? t("workflows.parts.byYou") : null,
     step.attempt > 0 ? t("workflows.attempt", { n: step.attempt + 1 }) : null,
     step.corrections > 0 ? t("workflows.corrections", { count: step.corrections }) : null,
     step.round > 0 ? t("workflows.redone", { count: step.round }) : null,
@@ -194,11 +228,29 @@ function StepRow({ step, name, now, open = false, confirm = false }: { step: Wor
             <span>{t(step.truncated ? "workflows.answerCut" : "workflows.answer")}</span>
             <ChevronDownIcon aria-hidden className="size-3.5 transition-transform group-aria-expanded:rotate-180 motion-reduce:transition-none" />
           </CollapsibleTrigger>
-          <CollapsiblePanel><div className="pt-1.5"><StepOutput step={step} /></div></CollapsiblePanel>
+          <CollapsiblePanel><div className="pt-1.5"><StepOutput step={step} list={list} /></div></CollapsiblePanel>
         </Collapsible>
       )}
     </div>
   );
+}
+
+/** O gasto e os tokens numa linha; sem custo conhecido, só os tokens. */
+function usageText(t: TFunction, { cost, tokens }: NonNullable<ReturnType<typeof runUsage>>, mode: CostDisplay): string {
+  return [costText(cost, mode), tokens > 0 ? t("workflows.tokens", { count: tokens, value: compact(tokens) }) : null].filter(Boolean).join(" · ");
+}
+
+/** Quem pediu a execução; o agendamento e o bot, com o nome e o link. */
+function RunOrigin({ run }: { run: WorkflowRun }) {
+  const { t } = useTranslation();
+  const bots = useBots(run.origin === "bot").data;
+  const schedules = useSchedules(run.origin === "schedule").data;
+  if (!run.origin || run.origin === "user") return null;
+  const bot = bots?.find((b) => b.id === run.origin_id);
+  if (bot) return <Link to="/bots/$botId" params={{ botId: bot.id }} search={(s) => validateRootSearch(s)} className={LINK}>{t("workflows.origin.botNamed", { name: bot.name })}</Link>;
+  const schedule = schedules?.find((s) => s.id === run.origin_id);
+  if (schedule) return <Link to="/schedules" search={(s) => validateRootSearch(s)} className={LINK}>{t("workflows.origin.scheduleNamed", { name: schedule.name })}</Link>;
+  return <span>{t(`workflows.origin.${run.origin}`)}</span>;
 }
 
 /** O trabalho isolado que a execução deixou para revisar: mesclar é na tarefa dona da worktree. */

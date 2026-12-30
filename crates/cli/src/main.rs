@@ -1120,6 +1120,10 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             client.ensure_daemon().await?;
             let schedules = client.schedules().await?;
             let schedule = args::find_named(&schedules, &schedule, |s| (s.name.as_str(), s.id), "agendamento", "av schedule ls")?;
+            if matches!(schedule.target, av_core::schedules::ScheduleTarget::Workflow { .. }) {
+                let run = client.run_schedule_workflow(schedule.id).await?;
+                return follow_workflow(&client, run, wait, cli.json).await;
+            }
             let task = client.run_schedule(schedule.id).await?;
             if cli.json {
                 if wait {
@@ -1922,6 +1926,25 @@ async fn pin(client: &Client, id: &str, pinned: bool, json: bool) -> anyhow::Res
 async fn follow_task(client: &Client, id: uuid::Uuid, tail: Option<usize>) -> anyhow::Result<ExitCode> {
     let status = client.follow(id, tail, render::event).await?;
     Ok(exit_for(status))
+}
+
+/// A execução de workflow que um agendamento abriu; com `wait`, até ela acabar. O que ela pergunta se responde no app.
+async fn follow_workflow(client: &Client, mut run: av_core::workflows::WorkflowRun, wait: bool, json: bool) -> anyhow::Result<ExitCode> {
+    use av_core::workflows::WorkflowRunStatus;
+    let show = |run: &av_core::workflows::WorkflowRun| -> anyhow::Result<()> {
+        if json { print_json(run) } else { Ok(println!("{}", render::workflow_opened(run, color()))) }
+    };
+    show(&run)?;
+    while wait && !run.status.is_finished() {
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        let before = run.status;
+        run = client.workflow_run(run.id).await?;
+        if run.status != before {
+            show(&run)?;
+        }
+    }
+    let failed = matches!(run.status, WorkflowRunStatus::Failed | WorkflowRunStatus::Cancelled);
+    Ok(if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS })
 }
 
 /// Como `follow_task`, mas em JSONL: um evento por linha, até a tarefa terminar.

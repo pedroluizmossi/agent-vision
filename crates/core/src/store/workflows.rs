@@ -13,7 +13,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 use super::Store;
-use crate::workflows::run::{WorkflowProgress, WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus};
+use crate::workflows::run::{WorkflowProgress, WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus, WorkflowStepUsage};
 
 /// A listagem padrão (e a maior) de execuções.
 pub const MAX_WORKFLOW_RUNS: usize = 500;
@@ -26,6 +26,22 @@ const STEP_USING: &str = "SELECT json_extract(r.data, '$.workflow'), s.step
       AND (r.status IN ('running', 'waiting_human')
            OR EXISTS (SELECT 1 FROM tasks t WHERE t.id = json_extract(s.data, '$.task') AND t.status IN ('queued', 'running')))
     LIMIT 1";
+
+/// As tarefas dos passos da execução e o que elas delegaram, cada uma com o passo de onde veio. As de um passo entram pelo índice
+/// `tasks_workflow_run`; as outras, pelo `tasks_parent`. O `CROSS JOIN` fixa a ordem e o `+` tira a afinidade do id: sem os dois, a
+/// tabela inteira seria lida.
+const USAGE: &str = "WITH RECURSIVE mine(id, step, data) AS (
+        SELECT id, json_extract(data, '$.meta.\"workflow-run.step\"'), data FROM tasks
+         WHERE json_extract(data, '$.meta.\"workflow-run.id\"') = ?1
+        UNION ALL
+        SELECT t.id, mine.step, t.data FROM mine CROSS JOIN tasks t ON json_extract(t.data, '$.parent_id') = +mine.id
+         WHERE json_extract(t.data, '$.meta.\"workflow-run.id\"') IS NULL
+    )
+    SELECT step, SUM(json_extract(data, '$.cost_usd')), MAX(ifnull(json_extract(data, '$.cost_estimated'), 0)),
+           SUM(json_extract(data, '$.api_equivalent_usd')), TOTAL(json_extract(data, '$.tokens.input')),
+           TOTAL(json_extract(data, '$.tokens.output')), TOTAL(json_extract(data, '$.tokens.cached')),
+           TOTAL(json_extract(data, '$.tokens.cache_write'))
+      FROM mine WHERE step IS NOT NULL GROUP BY step ORDER BY step";
 
 pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch(
@@ -57,6 +73,8 @@ pub struct WorkflowRunFilter {
     pub status: Option<WorkflowRunStatus>,
     /// Só as que ainda não acabaram (rodando ou esperando a pessoa).
     pub open: bool,
+    /// Só as pedidas por este agendamento ou bot (`WorkflowRun::origin_id`).
+    pub origin: Option<Uuid>,
     /// Quantas, das mais recentes; até [`MAX_WORKFLOW_RUNS`].
     pub limit: Option<usize>,
 }
@@ -120,11 +138,12 @@ impl Store {
             "SELECT data FROM workflow_runs
              WHERE (?1 IS NULL OR project = ?1) AND (?2 IS NULL OR status = ?2)
                AND (NOT ?4 OR status IN ('running', 'waiting_human'))
+               AND (?5 IS NULL OR json_extract(data, '$.origin_id') = ?5)
              ORDER BY started_at DESC, rowid DESC LIMIT ?3",
         )?;
         let project = filter.project.map(|p| p.to_string());
         let status = filter.status.map(WorkflowRunStatus::as_str);
-        let rows = stmt.query_map(params![project, status, limit as i64, filter.open], |r| r.get::<_, String>(0))?;
+        let rows = stmt.query_map(params![project, status, limit as i64, filter.open, filter.origin.map(|id| id.to_string())], |r| r.get::<_, String>(0))?;
         rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
     }
 
@@ -166,6 +185,24 @@ impl Store {
     /// abrir nela; ou de uma que acabou, com a tarefa do passo ainda parando.
     pub fn workflow_step_using(&self, owner: Uuid) -> anyhow::Result<Option<(String, String)>> {
         Ok(self.read().query_row(STEP_USING, [owner.to_string()], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+    }
+
+    /// O que cada passo da execução gastou, só os que gastaram alguma coisa.
+    pub fn workflow_usage(&self, run: Uuid) -> anyhow::Result<Vec<WorkflowStepUsage>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(USAGE)?;
+        let count = |r: &rusqlite::Row, i: usize| r.get::<_, f64>(i).map(|n| n.max(0.0) as u64);
+        let rows = stmt.query_map([run.to_string()], |r| {
+            Ok(WorkflowStepUsage {
+                step: r.get(0)?,
+                cost_usd: r.get(1)?,
+                cost_estimated: r.get(2)?,
+                api_equivalent_usd: r.get(3)?,
+                tokens: crate::model::TokenUsage { input: count(r, 4)?, output: count(r, 5)?, cached: count(r, 6)?, cache_write: count(r, 7)? },
+            })
+        })?;
+        let spent = |u: &WorkflowStepUsage| u.cost_usd.is_some() || u.api_equivalent_usd.is_some() || u.tokens.input + u.tokens.output > 0;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?.into_iter().filter(spent).collect())
     }
 
     /// Os passos da execução, na ordem em que foram gravados pela primeira vez.
@@ -229,6 +266,37 @@ mod tests {
         let steps = store.workflow_steps(r.id).unwrap();
         assert_eq!(steps, [a, b], "uma linha por passo, na ordem da primeira gravação");
         assert!(store.workflow_steps(Uuid::new_v4()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn o_gasto_soma_quem_fez_quem_revisou_e_o_que_eles_delegaram() {
+        let store = Store::in_memory().unwrap();
+        let r = run(Uuid::new_v4(), 0);
+        let task = |step: Option<&str>, parent: Option<Uuid>, cost: Option<f64>, input: u64| {
+            let meta = step.map(|step| serde_json::json!({ "workflow-run.id": r.id, "workflow-run.step": step })).unwrap_or(serde_json::json!({}));
+            let task: crate::model::Task = serde_json::from_value(serde_json::json!({
+                "id": Uuid::new_v4(), "agent": "claude_code", "prompt": "p", "cwd": "/proj", "status": "completed", "created_at": Utc::now(),
+                "started_at": null, "finished_at": null, "exit_code": 0, "session_id": null, "cost_usd": cost, "summary": null, "retry_of": null,
+                "parent_id": parent, "meta": meta, "tokens": { "input": input, "output": 1 },
+            }))
+            .unwrap();
+            store.save_task(&task).unwrap();
+            task.id
+        };
+        let worker = task(Some("fazer[0]"), None, Some(0.5), 100);
+        let child = task(None, Some(worker), Some(0.25), 10);
+        task(None, Some(child), None, 5);
+        task(Some("fazer[0]"), None, Some(1.0), 50);
+        task(Some("dividir"), None, None, 7);
+        task(None, None, Some(9.0), 900);
+        let usage = store.workflow_usage(r.id).unwrap();
+        let seen: Vec<_> = usage.iter().map(|u| (u.step.as_str(), u.cost_usd, u.tokens.input, u.tokens.output)).collect();
+        assert_eq!(seen, [("dividir", None, 7, 1), ("fazer[0]", Some(1.75), 165, 4)]);
+        assert!(store.workflow_usage(Uuid::new_v4()).unwrap().is_empty());
+        let conn = store.conn();
+        let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {USAGE}")).unwrap();
+        let plan: Vec<String> = stmt.query_map([r.id.to_string()], |r| r.get(3)).unwrap().map(Result::unwrap).collect();
+        assert!(plan.iter().any(|p| p.contains("tasks_workflow_run")) && plan.iter().any(|p| p.contains("tasks_parent")), "{plan:?}");
     }
 
     #[test]

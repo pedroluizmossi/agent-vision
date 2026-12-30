@@ -219,6 +219,7 @@ import type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder }
 export type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder };
 import type {
   WorkflowAsk,
+  WorkflowCall,
   WorkflowCause,
   WorkflowDiagnostic,
   WorkflowInfo,
@@ -234,10 +235,12 @@ import type {
   WorkflowRunStatus,
   WorkflowStepRun,
   WorkflowStepStatus,
+  WorkflowStepUsage,
   WorkflowTemplate,
 } from "@/bindings/core";
 export type {
   WorkflowAsk,
+  WorkflowCall,
   WorkflowCause,
   WorkflowDiagnostic,
   WorkflowInfo,
@@ -253,6 +256,7 @@ export type {
   WorkflowRunStatus,
   WorkflowStepRun,
   WorkflowStepStatus,
+  WorkflowStepUsage,
   WorkflowTemplate,
 };
 import type { WorkItemChange, WorkItemChangeKind, WorkItemMention, WorkWatchBoard, WorkWatchStatus } from "@/bindings/core";
@@ -1320,6 +1324,8 @@ export interface WorkflowRunQuery {
   status?: WorkflowRunStatus;
   /** Só as que ainda não acabaram. */
   open?: boolean;
+  /** Só as pedidas por este agendamento ou bot. */
+  origin?: string;
   limit?: number;
 }
 
@@ -2237,8 +2243,12 @@ export const api = {
   workflowTemplates: (language: "pt" | "en") => request<WorkflowTemplate[]>(`/workflow-templates?language=${language}`),
   /** Pergunta aos plugins ligados: sobe os que estão parados. */
   workflowTools: () => request<WorkflowTools>("/workflow-tools"),
-  runWorkflow: (name: string, project: string, inputs: Record<string, string>) =>
-    request<WorkflowRun>(`/workflows/${encodeURIComponent(name)}/run`, { method: "POST", body: JSON.stringify({ project, inputs }) }),
+  /** `attachments`: arquivos do pedido, guardados antes por `uploadPendingAttachment`. */
+  runWorkflow: (name: string, project: string, inputs: Record<string, string>, attachments: string[] = []) =>
+    request<WorkflowRun>(`/workflows/${encodeURIComponent(name)}/run`, {
+      method: "POST",
+      body: JSON.stringify({ project, inputs, ...(attachments.length ? { attachments } : {}) }),
+    }),
   workflowRuns: (query: WorkflowRunQuery = {}) => {
     const params = new URLSearchParams(Object.entries(query).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(v)]])));
     return request<WorkflowRunItem[]>(`/workflow-runs?${params}`);
@@ -2247,14 +2257,16 @@ export const api = {
   cancelWorkflowRun: (id: string) => request<WorkflowRun>(`/workflow-runs/${id}/cancel`, { method: "POST" }),
   /** Uma execução nova, que reaproveita os passos que terminaram bem. */
   resumeWorkflowRun: (id: string) => request<WorkflowRun>(`/workflow-runs/${id}/resume`, { method: "POST" }),
-  answerWorkflow: (id: string, step: string, decision: WorkflowDecision, comment?: string) =>
-    request<WorkflowRunDetail>(`/workflow-runs/${id}/answer`, { method: "POST", body: JSON.stringify({ step, decision, comment }) }),
+  /** `edited`: ao aprovar, a resposta do passo revisado como a pessoa a deixou. */
+  answerWorkflow: (id: string, step: string, decision: WorkflowDecision, comment?: string, edited?: unknown) =>
+    request<WorkflowRunDetail>(`/workflow-runs/${id}/answer`, { method: "POST", body: JSON.stringify({ step, decision, comment, edited }) }),
   schedules: () => request<Schedule[]>("/schedules"),
   createSchedule: (input: ScheduleInput) => request<Schedule>("/schedules", { method: "POST", body: JSON.stringify(input) }),
   updateSchedule: (id: string, input: ScheduleInput) =>
     request<Schedule>(`/schedules/${id}`, { method: "PUT", body: JSON.stringify(input) }),
   deleteSchedule: (id: string) => request<void>(`/schedules/${id}`, { method: "DELETE" }),
-  runScheduleNow: (id: string) => request<Task>(`/schedules/${id}/run`, { method: "POST" }),
+  /** Devolve a tarefa aberta ou, num agendamento de workflow, a execução. */
+  runScheduleNow: (id: string) => request<Task | WorkflowRun>(`/schedules/${id}/run`, { method: "POST" }),
   scheduleRuns: (id: string, limit?: number) => request<Task[]>(`/schedules/${id}/runs${limit ? `?limit=${limit}` : ""}`),
   /** As execuções dos agendamentos ligados nos próximos `days` dias (a linha do tempo da Agenda). */
   scheduleAgenda: (days: number) => request<AgendaEntry[]>(`/schedules/agenda?days=${days}`),

@@ -175,7 +175,7 @@ test("rodar pede o projeto e as entradas obrigatórias, e leva para a execução
   expect((await agent.act({ steps: [{ ref: "Projeto", action: "setValue", args: ["p-loja"] }] })).ok).toBe(true);
   await waitFor(() => expect(submit.disabled).toBe(false));
   fireEvent.click(submit);
-  await waitFor(() => expect(run).toHaveBeenCalledWith("propor", "p-loja", { pedido: "Cobrar frete" }));
+  await waitFor(() => expect(run).toHaveBeenCalledWith("propor", "p-loja", { pedido: "Cobrar frete" }, []));
   await screen.findByRole("region", { name: "Confirmação: Você confirma" });
   expect(router.state.location.search).toEqual({ tab: "runs", run: "r1" });
 });
@@ -195,11 +195,11 @@ test("a confirmação aparece no Aguardando você e se responde na execução", 
   expect(redo.disabled).toBe(true);
   type(card.getByRole("textbox", { name: "O que refazer" }), " mais curto ");
   fireEvent.click(redo);
-  await waitFor(() => expect(answer).toHaveBeenLastCalledWith("r1", "confirmar", "redo", "mais curto"));
+  await waitFor(() => expect(answer).toHaveBeenLastCalledWith("r1", "confirmar", "redo", "mais curto", undefined));
   // Aprovar não leva o comentário: ninguém o leria.
   await waitFor(() => expect((card.getByRole("button", { name: "Aprovar" }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(card.getByRole("button", { name: "Aprovar" }));
-  await waitFor(() => expect(answer).toHaveBeenLastCalledWith("r1", "confirmar", "approve", undefined));
+  await waitFor(() => expect(answer).toHaveBeenLastCalledWith("r1", "confirmar", "approve", undefined, undefined));
 });
 
 test("a parte que espera você diz qual é, mostra a ficha e aceita refazer", async () => {
@@ -221,7 +221,7 @@ test("a parte que espera você diz qual é, mostra a ficha e aceita refazer", as
   expect(card.getByText("A revisão ainda aponta problemas depois de 2 correções.")).toBeTruthy();
   type(card.getByRole("textbox", { name: "O que refazer" }), "trate o frete grátis");
   fireEvent.click(card.getByRole("button", { name: "Refazer" }));
-  await waitFor(() => expect(answer).toHaveBeenLastCalledWith("r1", "aplicar[0]", "redo", "trate o frete grátis"));
+  await waitFor(() => expect(answer).toHaveBeenLastCalledWith("r1", "aplicar[0]", "redo", "trate o frete grátis", undefined));
   const items = within(article.getByRole("list", { name: "Itens de Aplicar" }));
   expect(items.getByText(/corrigindo · 1 correção pela revisão/)).toBeTruthy();
   expect(items.getByRole("link", { name: "Abrir a revisão de API" }).getAttribute("href")).toContain("/tasks/t9");
@@ -334,4 +334,78 @@ test("trocar o espaço de trabalho atualiza a execução exibida automaticamente
   expect(await screen.findByRole("article", { name: "Fluxo Loja" })).toBeTruthy();
   act(() => setProjectScope("project:p-site"));
   expect(await screen.findByRole("article", { name: "Fluxo Site" })).toBeTruthy();
+});
+
+const SPLIT = SOURCE.replace("    permission: read-only\n    prompt: Proponha.", `    output:
+      format: json
+      schema:
+        properties:
+          partes: { type: array, minItems: 1, items: { properties: { nivel: { enum: [light, strong] } } } }
+    prompt: Proponha.`).replace("    level: standard\n", `    level: "{{ item.nivel }}"
+    for_each: "{{ steps.propor.json.partes }}"
+    item_id: nome
+    item_needs: depende_de
+`);
+const parts = { resumo: "Duas partes.", partes: [
+  { nome: "API", nivel: "light", depende_de: [], pedido: "Crie a rota.", pronto_quando: ["cargo test"] },
+  { nome: "Tela", nivel: "strong", depende_de: ["API"], pedido: "Mostre a lista.", pronto_quando: ["pnpm test"] },
+] };
+const splitRun = (): WorkflowRunDetail => ({
+  run: { ...waiting.run, source: SPLIT },
+  steps: [step("propor", { status: "succeeded", output: JSON.stringify(parts), output_json: parts }), waiting.steps[1]!, step("aplicar")],
+});
+
+test("a divisão aparece em cartões, e a pessoa tira ou muda uma parte antes de aprovar", async () => {
+  runs = [splitRun()];
+  const answer = vi.spyOn(api, "answerWorkflow").mockResolvedValue(waiting);
+  renderApp("/workflows?tab=runs");
+  const card = within(await screen.findByRole("region", { name: "Confirmação: Você confirma" }));
+  const list = within(card.getByRole("list", { name: "Partes" }));
+  const screenPart = within(list.getByRole("listitem", { name: "Tela" }));
+  expect(screenPart.getByText("Forte")).toBeTruthy();
+  expect(screenPart.getByText("depois de API")).toBeTruthy();
+  expect(screenPart.getByText("Pronto quando")).toBeTruthy();
+  expect(card.getByText("Duas partes.")).toBeTruthy();
+  expect(card.queryByText(/"partes"/), "sem JSON cru").toBeNull();
+
+  // Sem mexer em nada, aprovar não manda uma divisão.
+  fireEvent.click(card.getByRole("button", { name: "Tirar API" }));
+  expect(list.queryByRole("listitem", { name: "API" })).toBeNull();
+  expect((list.getByRole("button", { name: "Tirar Tela" }) as HTMLButtonElement).disabled, "a última fica").toBe(true);
+  fireEvent.click(card.getByRole("button", { name: "Desfazer as minhas mudanças" }));
+  expect(card.getByRole("button", { name: "Aprovar" })).toBeTruthy();
+
+  fireEvent.click(card.getByRole("button", { name: "Tirar API" }));
+  fireEvent.click(card.getByRole("button", { name: "Mudar Tela" }));
+  type(card.getByRole("textbox", { name: "Pedido" }), "Mostre a lista com filtro.");
+  type(card.getByRole("textbox", { name: "Pronto quando (um por linha)" }), "pnpm test\n\npnpm lint");
+  fireEvent.click(card.getByRole("button", { name: "Aprovar com as minhas mudanças" }));
+  await waitFor(() => expect(answer).toHaveBeenCalledWith("r1", "confirmar", "approve", undefined, { resumo: "Duas partes.", partes: [
+    // Quem esperava pela parte tirada deixa de esperar.
+    { nome: "Tela", nivel: "strong", depende_de: [], pedido: "Mostre a lista com filtro.", pronto_quando: ["pnpm test", "pnpm lint"] },
+  ] }));
+});
+
+test("a execução mostra o gasto por passo e no total, e roda de novo com o que foi usado", async () => {
+  const spent = (key: string, cost: number | null, input: number) => ({ step: key, cost_usd: cost, cost_estimated: false, api_equivalent_usd: null, tokens: { input, output: 0 } });
+  runs = [{
+    run: { ...waiting.run, status: "succeeded", finished_at: now, waiting_since: null, attachments: [{ name: `${"a".repeat(32)}-tela.txt`, path: "/x", mime: "text/plain" }] },
+    steps: [waiting.steps[0]!, step("aplicar", { status: "succeeded" }), step("aplicar[0]", { status: "succeeded" }), step("aplicar[1]", { status: "succeeded" })],
+    usage: [spent("propor", 0.5, 1000), spent("aplicar[0]", 1, 2000), spent("aplicar[1]", null, 3000)],
+  }];
+  vi.spyOn(api, "attachmentBlob").mockResolvedValue(new Blob(["x"]));
+  const upload = vi.spyOn(api, "uploadPendingAttachment").mockResolvedValue({ name: "nova-tela.txt", path: "/y", mime: "text/plain" });
+  const run = vi.spyOn(api, "runWorkflow").mockResolvedValue({ ...waiting.run, id: "r2" });
+  renderApp("/workflows?tab=runs&run=r1");
+  const article = within(await screen.findByRole("article", { name: "Propor e aplicar" }));
+  expect(article.getByTitle("O que os agents desta execução gastaram até agora").textContent).toMatch(/1,50 · 6\smil tokens$/);
+  expect(article.getByText(/1,00 · 5\smil tokens/), "o laço soma os itens").toBeTruthy();
+
+  fireEvent.click(await article.findByRole("button", { name: "Rodar de novo" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Rodar Propor e aplicar" }));
+  expect((dialog.getByRole("textbox", { name: "O que mudar" }) as HTMLTextAreaElement).value).toBe("Cobrar frete");
+  await waitFor(() => expect((upload.mock.calls[0]?.[0] as File | undefined)?.name).toBe("tela.txt"));
+  await waitFor(() => expect((dialog.getByRole("button", { name: "Rodar" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(dialog.getByRole("button", { name: "Rodar" }));
+  await waitFor(() => expect(run).toHaveBeenCalledWith("propor", "p-loja", { pedido: "Cobrar frete" }, ["nova-tela.txt"]));
 });

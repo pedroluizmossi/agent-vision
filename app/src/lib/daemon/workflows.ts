@@ -84,8 +84,8 @@ function useRunMutation<Input, Output>(mutationFn: (input: Input) => Promise<Out
 }
 
 export const useRunWorkflow = () =>
-  useRunMutation(({ name, project, inputs }: { name: string; project: string; inputs: Record<string, string> }) =>
-    api.runWorkflow(name, project, inputs));
+  useRunMutation(({ name, project, inputs, attachments }: { name: string; project: string; inputs: Record<string, string>; attachments?: string[] }) =>
+    api.runWorkflow(name, project, inputs, attachments));
 
 export const useCancelWorkflowRun = () => useRunMutation((id: string) => api.cancelWorkflowRun(id));
 
@@ -94,8 +94,8 @@ export const useResumeWorkflowRun = () => useRunMutation((id: string) => api.res
 export function useAnswerWorkflow(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ step, decision, comment }: { step: string; decision: WorkflowDecision; comment?: string }) =>
-      api.answerWorkflow(id, step, decision, comment),
+    mutationFn: ({ step, decision, comment, edited }: { step: string; decision: WorkflowDecision; comment?: string; edited?: unknown }) =>
+      api.answerWorkflow(id, step, decision, comment, edited),
     onSuccess: (detail: WorkflowRunDetail) => qc.setQueryData(workflowKeys.run(id), detail),
     onSettled: () => void qc.invalidateQueries({ queryKey: WORKFLOW_RUNS_KEY }),
   });

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use av_core::{AgentKind, Autonomy, Manager, ManagerError, PresetInput, Project, Store};
+use av_core::manager::Opened;
 use av_core::providers::pulls::RepoId;
 use chrono::Utc;
 use provider::Fake;
@@ -322,7 +323,7 @@ fn triggered_with(limits: av_core::Limits) -> (Manager, Triggered) {
     mgr.providers().set_host(Arc::new(fake.clone()));
     let api = project(&mgr, &repo(Some("https://github.com/acme/api.git")), "api");
     let docs = project(&mgr, &repo(None), "docs");
-    let trigger = |event, action, prompt: &str| BotTriggerInput { id: None, event, enabled: None, action, prompt: prompt.into(), source: None };
+    let trigger = |event, action, prompt: &str| BotTriggerInput { id: None, event, enabled: None, action, prompt: prompt.into(), source: None, workflow: None };
     let bot = mgr
         .save_bot(None, BotInput {
             instructions: "Revise PRs.".into(),
@@ -358,7 +359,7 @@ async fn gatilhos_de_pr_nao_disparam_na_primeira_volta_e_disparam_uma_vez_cada()
     open_pulls(&t.fake, &[(1, 'a'), (2, 'b'), (3, 'c')]);
     let fires = mgr.bot_watch_pulls(t.bot.id).await.unwrap();
     assert_eq!(fired(&fires), vec![(TriggerEvent::PullOpened, 3)]);
-    let Ok(task) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    let Ok(Opened::Task(task)) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
     // O título do PR é de terceiros: no pedido, só uma referência, e o texto cercado como dado não confiável.
     assert!(task.spec.prompt.starts_with("Revise acme/api#3: (título do PR acme/api#3, nos dados abaixo)"), "{}", task.spec.prompt);
     assert!(task.spec.prompt.contains("não confiável") && task.spec.prompt.ends_with("```text\ntítulo: PR 3\n```"), "{}", task.spec.prompt);
@@ -374,7 +375,7 @@ async fn gatilhos_de_pr_nao_disparam_na_primeira_volta_e_disparam_uma_vez_cada()
     open_pulls(&t.fake, &[(1, 'd'), (2, 'b'), (3, 'c')]);
     let fires = mgr.bot_watch_pulls(t.bot.id).await.unwrap();
     assert_eq!(fired(&fires), vec![(TriggerEvent::PullUpdated, 1)]);
-    let Ok(updated) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    let Ok(Opened::Task(updated)) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
     assert!(updated.spec.prompt.starts_with("Cumpra a missão descrita nas instruções para este PR."), "{}", updated.spec.prompt);
     assert_eq!(updated.title.as_deref(), Some("Revisor: commit novo no PR acme/api#1"));
     let events = mgr.bot_events(t.bot.id, 50).unwrap();
@@ -395,7 +396,7 @@ async fn gatilhos_de_pr_nao_disparam_na_primeira_volta_e_disparam_uma_vez_cada()
     let edit = |enabled: bool, link_ids: Vec<Uuid>| BotInput {
         instructions: "Revise PRs.".into(),
         link_ids,
-        triggers: t.bot.triggers.iter().map(|tr| BotTriggerInput { id: Some(tr.id), event: tr.event, enabled: Some(enabled), action: tr.action, prompt: tr.prompt.clone(), source: None }).collect(),
+        triggers: t.bot.triggers.iter().map(|tr| BotTriggerInput { id: Some(tr.id), event: tr.event, enabled: Some(enabled), action: tr.action, prompt: tr.prompt.clone(), source: None, workflow: None }).collect(),
         ..BotInput { name: "Revisor".into(), ..BotInput::default() }
     };
     mgr.save_bot(Some(t.bot.id), edit(false, t.bot.link_ids.clone())).unwrap();
@@ -467,7 +468,7 @@ async fn gatilho_pausado_ou_com_o_provedor_falhando_nao_dispara() {
         paused: Some(true),
         instructions: "Revise PRs.".into(),
         link_ids: t.bot.link_ids.clone(),
-        triggers: t.bot.triggers.iter().map(|tr| BotTriggerInput { id: Some(tr.id), event: tr.event, enabled: Some(true), action: tr.action, prompt: tr.prompt.clone(), source: None }).collect(),
+        triggers: t.bot.triggers.iter().map(|tr| BotTriggerInput { id: Some(tr.id), event: tr.event, enabled: Some(true), action: tr.action, prompt: tr.prompt.clone(), source: None, workflow: None }).collect(),
         ..BotInput { name: "Revisor".into(), ..BotInput::default() }
     };
     mgr.save_bot(Some(t.bot.id), paused).unwrap();
@@ -527,7 +528,7 @@ fn at(minutes: i64) -> Option<String> {
 }
 
 fn event_trigger(event: TriggerEvent, prompt: &str) -> BotTriggerInput {
-    BotTriggerInput { id: None, event, enabled: None, action: TriggerAction::Run, prompt: prompt.into(), source: None }
+    BotTriggerInput { id: None, event, enabled: None, action: TriggerAction::Run, prompt: prompt.into(), source: None, workflow: None }
 }
 
 #[tokio::test]
@@ -548,7 +549,7 @@ async fn tarefa_que_falha_dispara_uma_vez_no_projeto_dela_e_nunca_por_tarefa_de_
     let failed = failed_task(&docs.path);
     let fires = mgr.bot_task_failed(&failed).unwrap();
     assert_eq!(fires.len(), 1);
-    let Ok(run) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    let Ok(Opened::Task(run)) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
     assert_eq!((run.spec.cwd.as_str(), run.spec.autonomy), (docs.path.as_str(), Autonomy::Full));
     let short = &failed.id.to_string()[..8];
     assert_eq!(run.title.as_deref(), Some(format!("Investigador: tarefa que falhou {short}").as_str()));
@@ -610,7 +611,7 @@ async fn evento_de_plugin_dispara_uma_vez_por_chave_so_o_bot_que_o_escolheu() {
         title: "Login quebrou".into(), url: "https://sentry.io/42".into(), ..PluginEvent::default()
     };
     let fires = mgr.bot_plugin_event(&event).unwrap();
-    let Ok(run) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    let Ok(Opened::Task(run)) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
     assert_eq!((fires.len(), run.spec.cwd.as_str()), (1, source.path.as_str()), "sem projeto, roda na casa");
     assert_eq!(run.title.as_deref(), Some("Plantão: Sentry: Alerta novo"));
     assert!(run.spec.prompt.starts_with("Investigue Sentry: Alerta novo em ") && run.spec.prompt.contains("título: Login quebrou"), "{}", run.spec.prompt);
@@ -622,7 +623,7 @@ async fn evento_de_plugin_dispara_uma_vez_por_chave_so_o_bot_que_o_escolheu() {
     assert!(mgr.bot_plugin_event(&other_key("1", PluginEvent { trigger: "outro".into(), ..event.clone() })).unwrap().is_empty());
     assert!(mgr.bot_plugin_event(&other_key("2", PluginEvent { project: Some(other.id), ..event.clone() })).unwrap().is_empty(), "fora do alcance");
     let fires = mgr.bot_plugin_event(&other_key("3", PluginEvent { project: Some(docs.id), ..event.clone() })).unwrap();
-    assert_eq!(fires[0].outcome.as_ref().unwrap().spec.cwd, docs.path);
+    assert_eq!(fires[0].outcome.as_ref().unwrap().task().unwrap().spec.cwd, docs.path);
     mgr.save_bot(Some(bot.id), BotInput { paused: Some(true), triggers: saved.triggers.iter().map(|t| BotTriggerInput { id: Some(t.id), ..chosen("sentry", "alert") }).collect(), ..input(chosen("sentry", "alert")) }).unwrap();
     assert!(mgr.bot_plugin_event(&other_key("4", event)).unwrap().is_empty(), "pausado");
     for run in mgr.bot_runs(bot.id, 10).unwrap() {
@@ -659,7 +660,7 @@ async fn item_novo_dispara_so_por_item_criado_depois_da_primeira_leitura_e_uma_v
     let fires = mgr.bot_work_board(board, &projects, &second).unwrap();
     let subjects: Vec<&str> = fires.iter().map(|f| f.subject.as_str()).collect();
     assert_eq!(subjects, ["github #3", "github #5"]);
-    let Ok(run) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    let Ok(Opened::Task(run)) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
     assert_eq!((run.spec.cwd.as_str(), run.spec.autonomy), (docs.path.as_str(), Autonomy::Full));
     assert_eq!(run.title.as_deref(), Some("Triagem: item novo github #3"));
     assert!(run.spec.prompt.starts_with("Triagem de github 3 (https://github.com/acme/api/issues/3): (título do item github #3, nos dados abaixo)"), "{}", run.spec.prompt);
@@ -675,13 +676,13 @@ async fn item_novo_dispara_so_por_item_criado_depois_da_primeira_leitura_e_uma_v
     assert!(mgr.bot_work_board("github:outro/repo", &[other.id], &[board_item("7", at(5))]).unwrap().is_empty());
 
     // Desligar e ligar de novo recomeça pela primeira leitura; com o board da casa, roda na casa.
-    let triggers = |enabled: bool| bot.triggers.iter().map(|t| BotTriggerInput { id: Some(t.id), enabled: Some(enabled), event: t.event, action: t.action, prompt: t.prompt.clone(), source: None }).collect();
+    let triggers = |enabled: bool| bot.triggers.iter().map(|t| BotTriggerInput { id: Some(t.id), enabled: Some(enabled), event: t.event, action: t.action, prompt: t.prompt.clone(), source: None, workflow: None }).collect();
     mgr.save_bot(Some(bot.id), BotInput { triggers: triggers(false), ..input.clone() }).unwrap();
     mgr.save_bot(Some(bot.id), BotInput { triggers: triggers(true), home_project: Some(source.id), ..input }).unwrap();
     let homed = [source.id, docs.id];
     assert!(mgr.bot_work_board(board, &homed, &[board_item("6", at(5))]).unwrap().is_empty(), "a primeira leitura de novo só registra");
     let fires = mgr.bot_work_board(board, &homed, &[board_item("6", at(5)), board_item("8", at(5))]).unwrap();
-    let Ok(home_run) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    let Ok(Opened::Task(home_run)) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
     assert_eq!((fires.len(), home_run.spec.cwd.as_str()), (1, source.path.as_str()));
     let events = mgr.bot_events(bot.id, 50).unwrap();
     assert_eq!(events.iter().filter(|e| e.kind == BotEventKind::TriggerFired).count(), 3);
@@ -769,7 +770,7 @@ async fn tarefa_com_nova_tentativa_pendente_nao_dispara_e_a_cadeia_abre_uma_inve
     let second = mgr.get_task(second.id).unwrap();
     assert_eq!((second.status, second.retry_of), (av_core::TaskStatus::Failed, Some(first.id)));
     let fires = mgr.bot_task_failed(&second).unwrap();
-    let Ok(run) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    let Ok(Opened::Task(run)) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
     assert_eq!(run.client_ref.as_deref(), Some(format!("bot:{}:{}:task:{}", bot.id, bot.triggers[0].id, first.id).as_str()));
     let third = mgr.retry(second.id).unwrap();
     wait_settled(&mgr, third.id).await;
@@ -954,4 +955,71 @@ async fn provedor_religado_continua_de_onde_parou() {
     for run in mgr.bot_runs(t.bot.id, 10).unwrap() {
         wait_settled(&mgr, run.id).await;
     }
+}
+
+/// O gatilho que roda um workflow: as variáveis do evento entram nas entradas, com o texto de fora só como dado; uma vez por evento, dentro
+/// do teto por hora, e nunca com mais acesso do que o bot.
+#[tokio::test]
+async fn gatilho_roda_um_workflow_com_o_teto_do_bot() {
+    use av_core::bots::PluginTrigger;
+    use av_core::bots::events::PluginEvent;
+    use av_core::workflows::{WorkflowCall, WorkflowRunOrigin};
+    let bins = HashMap::from([(AgentKind::ClaudeCode, fake_claude(r#"echo '{"type":"result","subtype":"success","result":"ok"}'"#))]);
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), bins, av_core::Limits { bot_runs_per_hour: 1, ..av_core::Limits::default() }).unwrap();
+    let source = project(&mgr, &repo(None), "api");
+    let dir = tempfile::tempdir().unwrap();
+    mgr.set_workflows_dir(dir.path().to_path_buf());
+    let workflow = |name: &str, permission: &str| {
+        let text = format!("version: 3\nname: {name}\ninputs: [{{id: chave}}, {{id: pedido, type: text, required: true}}]\nsteps:\n  - {{id: a, agent: claude, permission: {permission}, prompt: \"{{{{ inputs.pedido }}}}\"}}\n");
+        std::fs::write(dir.path().join(format!("{name}.yaml")), text).unwrap();
+    };
+    workflow("ler", "read-only");
+    workflow("mexer", "full");
+    let reader = preset(&mgr, "Leitor", Autonomy::ReadOnly);
+    let call = |name: &str, request: &str| WorkflowCall {
+        name: name.into(),
+        inputs: [("chave".to_owned(), "{{event.url}}".to_owned()), ("pedido".to_owned(), request.to_owned())].into(),
+    };
+    let input = |call: Option<WorkflowCall>| BotInput {
+        home_project: Some(source.id),
+        preset_id: Some(reader.id),
+        triggers: vec![BotTriggerInput {
+            action: TriggerAction::Workflow,
+            source: Some(PluginTrigger { plugin: "sentry".into(), trigger: "alert".into() }),
+            workflow: call,
+            ..event_trigger(TriggerEvent::PluginEvent, "")
+        }],
+        ..BotInput { name: "Plantão".into(), ..BotInput::default() }
+    };
+    for bad in [None, Some(call("nao-existe", "x")), Some(call("ler", ""))] {
+        assert!(mgr.save_bot(None, input(bad)).is_err());
+    }
+    // Um bot que só lê não roda um workflow que edita, e a recusa não gasta o teto por hora.
+    let bot = mgr.save_bot(None, input(Some(call("mexer", "x")))).unwrap();
+    let event = |key: &str| PluginEvent {
+        plugin: "sentry".into(), trigger: "alert".into(), label: "Sentry: Alerta novo".into(), key: key.into(),
+        title: "Login quebrou".into(), url: "https://sentry.io/42".into(), ..PluginEvent::default()
+    };
+    let fires = mgr.bot_plugin_event(&event("41")).unwrap();
+    assert!(fires[0].outcome.as_ref().is_err_and(|e| e.contains("acima da que o bot tem")), "{:?}", fires[0].outcome);
+
+    mgr.save_bot(Some(bot.id), input(Some(call("ler", "Investigue em {{project.name}}: {{event.title}}")))).unwrap();
+    let fires = mgr.bot_plugin_event(&event("42")).unwrap();
+    let Ok(Opened::Workflow(run)) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    assert_eq!((run.project, run.origin, run.origin_id), (source.id, Some(WorkflowRunOrigin::Bot), Some(bot.id)));
+    assert_eq!(run.inputs["chave"], "https://sentry.io/42", "sem citar texto de fora, a entrada fica só com o valor");
+    let asked = &run.inputs["pedido"];
+    assert!(asked.starts_with("Investigue em api: (título do evento") && asked.contains("não confiável") && asked.contains("título: Login quebrou"), "{asked}");
+    let events = mgr.bot_events(bot.id, 10).unwrap();
+    assert!(events.iter().any(|e| e.kind == BotEventKind::TriggerFired && e.text.contains("workflow «ler»")), "{events:?}");
+    assert!(mgr.bot_plugin_event(&event("42")).unwrap().is_empty(), "o mesmo alerta não abre outra");
+    let fires = mgr.bot_plugin_event(&event("43")).unwrap();
+    assert!(fires[0].outcome.as_ref().is_err_and(|e| e.contains("teto de 1")), "{:?}", fires[0].outcome);
+
+    // O workflow apagado não impede de pausar o bot.
+    std::fs::remove_file(dir.path().join("ler.yaml")).unwrap();
+    let saved = mgr.bot(bot.id).unwrap();
+    let mut paused = input(saved.triggers[0].workflow.clone());
+    (paused.paused, paused.triggers[0].id) = (Some(true), Some(saved.triggers[0].id));
+    assert!(mgr.save_bot(Some(bot.id), paused).unwrap().paused);
 }

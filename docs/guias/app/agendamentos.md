@@ -11,8 +11,8 @@ keywords: ["agendar", "agendamento"]
 
 # Agendamentos
 
-Um agendamento roda algo numa hora marcada, de uma vez ou sempre: pede a um [bot](bots.md) ou abre uma tarefa
-comum num projeto. Ficam na **Agenda**, item próprio da barra do cabeçalho (ou **Abrir agendamentos** na
+Um agendamento roda algo numa hora marcada, de uma vez ou sempre: pede a um [bot](bots.md), abre uma tarefa
+comum num projeto ou roda um [workflow](workflows.md). Ficam na **Agenda**, item próprio da barra do cabeçalho (ou **Abrir agendamentos** na
 [paleta](atalhos-e-paleta.md)), num lugar só para o app inteiro. O **Como funciona** da Agenda resume o fluxo em
 três passos e começa aberto enquanto não há agendamento.
 
@@ -30,6 +30,8 @@ três passos e começa aberto enquanto não há agendamento.
 - **O que roda**:
   - **Um bot**: o bot e o pedido. Vazio, vale a missão do bot.
   - **Uma tarefa**: o projeto, o preset (sem preset, a CLI padrão) e o pedido.
+  - **Um workflow**: o projeto, o workflow e as entradas dele. Se um passo pedir a sua aprovação, a execução espera
+    você, e a próxima vez é pulada enquanto isso.
 - **Recuperar execução perdida**: se a hora passou com o daemon desligado (ou com o computador suspenso), roda
   uma vez quando ele voltar. Desligado, a vez que atrasou mais de 2 minutos é perdida: a lista mostra o aviso e o
   agendamento segue para a próxima.
@@ -44,16 +46,17 @@ que não existe passa para a próxima válida, e a hora repetida roda uma vez.
 No alto, um resumo diz quantos agendamentos estão ligados e qual roda primeiro ("2 ligados · próxima: Relatório
 da manhã, em 20 min"). Logo abaixo, **Próximos 7 dias** mostra cada dia (Hoje, Amanhã, depois o dia da semana) com
 os agendamentos que rodam nele e as horas; mais de quatro vezes no mesmo dia viram a contagem ("24 execuções"). As
-datas vêm do daemon (`GET /api/schedules/agenda`), pela mesma regra do relógio. A lista separa os agendamentos de **Bots** e os de **Tarefas** e mostra, em cada um, a
+datas vêm do daemon (`GET /api/schedules/agenda`), pela mesma regra do relógio. A lista separa os agendamentos de **Bots**, de **Tarefas** e de **Workflows** e mostra, em cada um, a
 recorrência em frase ("Dias úteis às 09:00"), o alvo, a próxima execução e a última, com o estado e o link da
 tarefa. Dá para ligar e desligar, **Rodar agora** e editar. **Histórico** abre as últimas dez execuções, com o
 estado ao vivo, quando rodaram, o custo e o link de cada tarefa. A execução de
-um agendamento é uma tarefa como as outras, marcada com o agendamento de origem.
+um agendamento é uma tarefa como as outras, marcada com o agendamento de origem. No de workflow, a última vez e o
+histórico levam à execução em **Workflows**.
 
 Um agendamento **Uma vez** se desliga depois de rodar. Apagar o bot ou o projeto do alvo desliga na hora os
 agendamentos que apontavam para ele, com o motivo na lista; para religar, escolha outro alvo (desligar e apagar
 continuam funcionando). Apagar o preset de um agendamento de tarefa só o deixa sem preset: ele segue ligado, com
-a CLI padrão do projeto.
+a CLI padrão do projeto. Com o workflow apagado, a próxima vez desliga o agendamento.
 
 ## O daemon
 

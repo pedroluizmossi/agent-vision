@@ -1,6 +1,6 @@
 // Workflows no app: regras puras (nomes, estados de uma execução) e as chaves das consultas. Quem decide o que vale é
 // sempre o daemon; aqui só se evita o pedido que com certeza falha e se conta o que ele mandou.
-import type { WorkflowInfo, WorkflowInput, WorkflowProgress, WorkflowRun, WorkflowRunItem, WorkflowRunStatus, WorkflowStepRun } from "@/api";
+import type { WorkflowInfo, WorkflowInput, WorkflowProgress, WorkflowRun, WorkflowRunItem, WorkflowRunStatus, WorkflowStepRun, WorkflowStepUsage } from "@/api";
 
 /** A biblioteca (lista, textos e modelos) e as execuções, separadas: gravar um arquivo não relê execução. */
 export const WORKFLOWS_KEY = ["workflows"] as const;
@@ -88,6 +88,27 @@ export function groupSteps(steps: readonly WorkflowStepRun[]): StepGroup[] {
 /** Os valores de partida do formulário: o padrão de cada entrada (a chave sem padrão começa desligada). */
 export const initialInputs = (inputs: readonly WorkflowInput[]): Record<string, string> =>
   Object.fromEntries(inputs.map((input) => [input.id, input.default ?? (input.type === "bool" ? "false" : "")]));
+
+/** As entradas de uma execução anterior no formulário de hoje: a que saiu do workflow some, e a escolha que não existe mais volta ao padrão. */
+export function inputsOf(inputs: readonly WorkflowInput[], used: Record<string, string>): Record<string, string> {
+  const initial = initialInputs(inputs);
+  return Object.fromEntries(inputs.map(({ id, type, choices }) => {
+    const value = used[id];
+    return [id, value === undefined || (type === "choice" && !choices.includes(value)) ? initial[id]! : value];
+  }));
+}
+
+/** O que a execução ou os passos `match` gastaram, somado; `null` se ninguém gastou. */
+export function runUsage(usage: readonly WorkflowStepUsage[] | undefined, match: (step: string) => boolean = () => true) {
+  const mine = (usage ?? []).filter((u) => match(u.step));
+  if (mine.length === 0) return null;
+  const sum = (of: (u: WorkflowStepUsage) => number | null) =>
+    mine.reduce<number | null>((total, u) => (of(u) == null ? total : (total ?? 0) + of(u)!), null);
+  return {
+    cost: { spent: sum((u) => u.cost_usd), api: sum((u) => u.api_equivalent_usd), estimated: mine.some((u) => u.cost_estimated) },
+    tokens: sum((u) => u.tokens.input + u.tokens.output) ?? 0,
+  };
+}
 
 /** As entradas obrigatórias ainda vazias. */
 export const missingInputs = (inputs: readonly WorkflowInput[], values: Record<string, string>) =>

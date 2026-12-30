@@ -36,11 +36,11 @@ export function requestInput(info: Pick<WorkflowInfo, "inputs">): string | null 
 export function useStartRecipe() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ recipe, project, request }: { recipe: Recipe; project: string; request: string }) => {
+    mutationFn: async ({ recipe, project, request, attachments }: { recipe: Recipe; project: string; request: string; attachments?: string[] }) => {
       const info = await recipeFile(recipe);
       const input = requestInput(info);
       if (!input) throw new Error(i18n.t("orch.recipe.inputs"));
-      return api.runWorkflow(info.name, project, { [input]: request });
+      return api.runWorkflow(info.name, project, { [input]: request }, attachments);
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: workflowKeys.list });

@@ -193,6 +193,7 @@ function scheduleTarget(
     return { face: "avatar", name, label: name, avatar: bot?.avatar };
   }
   const project = projectName(projects, target.project_id);
+  if (target.kind === "workflow") return { face: "project", name: project, label: `${target.workflow} · ${project}` };
   const preset = target.preset_id ? presets?.find((p) => p.id === target.preset_id) : undefined;
   if (preset) return { face: "avatar", name: preset.name, label: `${preset.name} · ${project}`, avatar: preset.avatar };
   // Preset que não está na lista carregada: o daemon roda com o agent padrão do projeto (e tira o preset).

@@ -69,7 +69,8 @@ as outras seguem, e o passo final diz o que ficou de fora. **Retomar** tenta de 
 
 Cada receita vira um arquivo seu no primeiro uso, com o nome `orchestrate-fast`, `orchestrate-standard` ou `orchestrate-strict`. **Ver e
 editar os passos** o abre, e o que você mudar passa a valer no Orquestrar. Para voltar à receita original, apague o arquivo em
-**Workflows**. O modelo de cada passo sai dos [níveis de modelo](../niveis-de-modelo.md). Uma receita não recebe anexos.
+**Workflows**. O modelo de cada passo sai dos [níveis de modelo](../niveis-de-modelo.md). Os anexos
+do pedido vão para cada passo.
 
 Escolha **Conversar e coordenar** quando o plano pode mudar no caminho: um agent propõe, coordena e refaz o plano com você. Os
 perfis que você criou aparecem na mesma linha.

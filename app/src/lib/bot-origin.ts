@@ -105,7 +105,7 @@ export function projectBots(bots: readonly Bot[], projectId: string): { bot: Bot
   return found.sort((a, b) => Number(a.role !== "home") - Number(b.role !== "home") || a.bot.name.localeCompare(b.bot.name));
 }
 
-/** Os agendamentos de tarefa com alvo no projeto e os dos bots que tocam o projeto. */
+/** Os agendamentos de tarefa ou workflow com alvo no projeto e os dos bots que tocam o projeto. */
 export function projectSchedules(schedules: readonly Schedule[], projectId: string, botIds: ReadonlySet<string>): Schedule[] {
-  return schedules.filter((s) => (s.target.kind === "task" ? s.target.project_id === projectId : botIds.has(s.target.bot_id)));
+  return schedules.filter((s) => (s.target.kind === "bot" ? botIds.has(s.target.bot_id) : s.target.project_id === projectId));
 }

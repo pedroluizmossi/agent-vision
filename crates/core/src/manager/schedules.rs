@@ -16,8 +16,11 @@
 //! - **Alvo `bot`** passa por `Manager::bot_run` (origem `schedule`; o bot pausado recusa); **alvo
 //!   `task`** monta a tarefa pelo preset (ou pelos padrões do projeto), na pasta do projeto (as instruções dele
 //!   entram pelo `prepare_spec`), e leva `meta` `schedule.id` e `schedule.name`.
-//! - **`skip_if_running`:** com qualquer tarefa do agendamento ainda sem `is_settled`, o disparo marcado só avança a data e grava o
+//! - **Alvo `workflow`** roda como o usuário (`WorkflowOrigin::Schedule`), com as entradas guardadas, que são conferidas ao
+//!   salvar. A execução fica em `last_workflow`, no lugar de `last_task`; a hora marcada também dá sempre na mesma execução.
+//! - **`skip_if_running`:** com qualquer tarefa ou execução do agendamento ainda sem `is_settled`, o disparo marcado só avança a data e grava o
 //!   aviso em `last_error` ([`SKIPPED`]). O "Rodar agora" é pedido do usuário e não pula.
+//! - **Workflow que saiu da biblioteca:** a vez seguinte desliga o agendamento, com o motivo em `last_error`.
 //! - **Alvo apagado** ([`Manager::drop_from_schedules`], chamado por quem apaga bot, projeto e preset): bot ou projeto
 //!   apagado desliga na hora os agendamentos que apontam para ele, com [`TARGET_DELETED`] em `last_error`; preset
 //!   apagado vira "sem preset" (padrões do projeto) e o agendamento segue ligado. Nunca apaga sozinho. Desligar e
@@ -34,9 +37,11 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Local, Utc};
 use uuid::Uuid;
 
+use super::workflows::{Opened, WorkflowOrigin, WorkflowRequest};
 use super::{Manager, ManagerError, Result, SubmitOptions};
 use crate::bots::{BotRunInput, RunSource};
 use crate::model::{Task, TaskFilter, TaskSpec};
+use crate::store::WorkflowRunFilter;
 use crate::schedules::{self, MAX_NAME, MAX_PROMPT, Recurrence, Schedule, ScheduleInput, ScheduleTarget};
 
 /// O aviso do disparo pulado porque a tarefa anterior ainda não terminou.
@@ -59,7 +64,10 @@ fn invalid(message: impl Into<String>) -> ManagerError {
 fn target_gone(target: &ScheduleTarget, error: &ManagerError) -> bool {
     match (target, error) {
         (ScheduleTarget::Bot { bot_id, .. }, ManagerError::BotNotFound(id)) => id == bot_id,
-        (ScheduleTarget::Task { project_id, .. }, ManagerError::ProjectNotFound(id)) => id == project_id,
+        (ScheduleTarget::Task { project_id, .. } | ScheduleTarget::Workflow { project_id, .. }, ManagerError::ProjectNotFound(id)) => {
+            id == project_id
+        }
+        (ScheduleTarget::Workflow { .. }, ManagerError::WorkflowNotFound(_)) => true,
         _ => false,
     }
 }
@@ -77,12 +85,13 @@ fn after_due(recurrence: &Recurrence, due: DateTime<Utc>, now: DateTime<Utc>) ->
     }
 }
 
-/// `last_run`, `last_task` e `last_error` de uma execução aberta (ou recusada).
-fn record_result(schedule: &mut Schedule, at: DateTime<Utc>, result: &Result<Task>) {
+/// `last_run`, `last_task` ou `last_workflow` e `last_error` de uma execução aberta (ou recusada).
+fn record_result(schedule: &mut Schedule, at: DateTime<Utc>, result: &Result<Opened>) {
     schedule.last_run = Some(at);
     match result {
-        Ok(task) => {
-            schedule.last_task = Some(task.id);
+        Ok(opened) => {
+            schedule.last_task = opened.task().map(|task| task.id);
+            schedule.last_workflow = opened.workflow().map(|run| run.id);
             schedule.last_error = None;
         }
         Err(e) => schedule.last_error = Some(e.to_string()),
@@ -111,6 +120,12 @@ fn normalized_target(target: ScheduleTarget) -> Result<ScheduleTarget> {
             }
             Ok(ScheduleTarget::Task { project_id, preset_id, prompt })
         }
+        ScheduleTarget::Workflow { project_id, workflow, inputs } => {
+            if inputs.values().map(String::len).sum::<usize>() > MAX_PROMPT {
+                return Err(invalid(format!("as entradas do agendamento passam de {MAX_PROMPT} bytes")));
+            }
+            Ok(ScheduleTarget::Workflow { project_id, workflow: workflow.trim().to_owned(), inputs })
+        }
     }
 }
 
@@ -136,6 +151,10 @@ impl Manager {
         let statuses = self.inner.store.task_statuses(&ids)?;
         for schedule in &mut schedules {
             schedule.last_status = schedule.last_task.and_then(|id| statuses.get(&id).copied());
+            schedule.last_workflow_status = match schedule.last_workflow {
+                Some(id) => self.inner.store.workflow_run(id)?.map(|run| run.status),
+                None => None,
+            };
         }
         Ok(schedules)
     }
@@ -200,6 +219,8 @@ impl Manager {
                     last_run: None,
                     last_task: None,
                     last_status: None,
+                    last_workflow: None,
+                    last_workflow_status: None,
                     last_error: None,
                     created_at: now,
                     updated_at: now,
@@ -240,7 +261,7 @@ impl Manager {
     /// Dispara o agendamento se ele ainda estiver ligado e vencido em `now`: abre a execução (ou pula, com
     /// `skip_if_running` ou atrasado sem `catch_up`) e grava o resultado e a próxima data. Erro do alvo fica em
     /// `last_error` e não volta como erro; `None` quando nada foi aberto.
-    pub fn fire_schedule(&self, id: Uuid, now: DateTime<Utc>) -> Result<Option<Task>> {
+    pub fn fire_schedule(&self, id: Uuid, now: DateTime<Utc>) -> Result<Option<Opened>> {
         let _claim = self.inner.claims.lock(id);
         let schedule = self.schedule(id)?;
         let Some(due) = schedule.next_run.filter(|at| schedule.enabled && *at <= now) else {
@@ -269,7 +290,7 @@ impl Manager {
 
     /// "Rodar agora": abre a execução já, ligado ou não, sem mexer na próxima data. O erro do alvo volta (e fica em
     /// `last_error`).
-    pub fn run_schedule_now(&self, id: Uuid) -> Result<Task> {
+    pub fn run_schedule_now(&self, id: Uuid) -> Result<Opened> {
         let _claim = self.inner.claims.lock(id);
         let schedule = self.schedule(id)?;
         let result = self.launch_schedule(&schedule, None);
@@ -331,6 +352,10 @@ impl Manager {
     /// Alguma tarefa do agendamento ainda não terminou (apagada conta como terminada). Não basta olhar a última: a do
     /// "Rodar agora" pode acabar antes da marcada que já rodava.
     fn schedule_still_running(&self, schedule: &Schedule) -> Result<bool> {
+        let open = WorkflowRunFilter { origin: Some(schedule.id), open: true, limit: Some(1), ..WorkflowRunFilter::default() };
+        if schedule.last_workflow.is_some() && !self.inner.store.workflow_runs(&open)?.is_empty() {
+            return Ok(true);
+        }
         let meta = [("schedule.id".to_owned(), schedule.id.to_string())];
         let active = TaskFilter { active: true, ..TaskFilter::default() };
         Ok(!self.list_tasks_with_meta(1, None, &active, &meta, None)?.is_empty())
@@ -359,6 +384,15 @@ impl Manager {
                 }
                 Ok(())
             }
+            ScheduleTarget::Workflow { project_id, workflow, inputs } => {
+                if !self.projects()?.iter().any(|p| p.id == *project_id) {
+                    return Err(gone("o projeto", ManagerError::ProjectNotFound(*project_id)));
+                }
+                match self.check_workflow_call(workflow, inputs) {
+                    Err(e @ ManagerError::WorkflowNotFound(_)) => Err(gone("o workflow", e)),
+                    other => other.map(|_| ()),
+                }
+            }
         }
     }
 
@@ -368,7 +402,9 @@ impl Manager {
     pub(super) fn drop_from_schedules(&self, gone: DeletedTarget) {
         let hit = |target: &ScheduleTarget| match (gone, target) {
             (DeletedTarget::Bot(id), ScheduleTarget::Bot { bot_id, .. }) => *bot_id == id,
-            (DeletedTarget::Project(id), ScheduleTarget::Task { project_id, .. }) => *project_id == id,
+            (DeletedTarget::Project(id), ScheduleTarget::Task { project_id, .. } | ScheduleTarget::Workflow { project_id, .. }) => {
+                *project_id == id
+            }
             (DeletedTarget::Preset(id), ScheduleTarget::Task { preset_id, .. }) => *preset_id == Some(id),
             _ => false,
         };
@@ -397,9 +433,19 @@ impl Manager {
         }
     }
 
-    /// Abre a execução do agendamento: a do bot ou a tarefa comum.
-    fn launch_schedule(&self, schedule: &Schedule, client_ref: Option<String>) -> Result<Task> {
+    /// Abre a execução do agendamento: a do bot, a tarefa comum ou o workflow.
+    fn launch_schedule(&self, schedule: &Schedule, client_ref: Option<String>) -> Result<Opened> {
+        if let ScheduleTarget::Workflow { project_id, workflow, inputs } = &schedule.target {
+            let inputs = inputs.clone().into_iter().collect();
+            let request = WorkflowRequest::new(*project_id, workflow, inputs, WorkflowOrigin::Schedule(schedule.id));
+            return Ok(Opened::Workflow(Box::new(self.run_workflow(WorkflowRequest { client_ref, ..request })?)));
+        }
+        self.launch_schedule_task(schedule, client_ref).map(|task| Opened::Task(Box::new(task)))
+    }
+
+    fn launch_schedule_task(&self, schedule: &Schedule, client_ref: Option<String>) -> Result<Task> {
         match &schedule.target {
+            ScheduleTarget::Workflow { .. } => unreachable!("o alvo `workflow` abre uma execução, e não uma tarefa"),
             ScheduleTarget::Bot { bot_id, prompt } => self.bot_run(
                 *bot_id,
                 BotRunInput {

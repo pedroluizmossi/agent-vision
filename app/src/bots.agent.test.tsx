@@ -179,6 +179,29 @@ test("gatilho de plugin: escolhe o evento, e o plugin que sumiu fica com o aviso
   ]);
 });
 
+test("gatilho que roda um workflow: as entradas aceitam as variáveis do evento", async () => {
+  setupDaemon({ bots: [bot] });
+  vi.spyOn(api, "workflows").mockResolvedValue([{ name: "revisar", title: "Revisar PR", steps: 2, permission: "read-only", errors: [],
+    inputs: [{ id: "pr", prompt: "Qual PR", type: "string", required: true, choices: [] }] }]);
+  const save = vi.spyOn(api, "updateBot").mockImplementation(async (_, input) => ({ ...bot, ...input } as Bot));
+  renderApp("/bots");
+  await screen.findByText("Revisor");
+  act(() => runAction("bots.new", { botId: "b1", step: "triggers" }));
+  const wizard = within(await screen.findByRole("dialog"));
+  const trigger = within(await wizard.findByRole("listitem", { name: "Gatilho 1" }));
+  fireEvent.click(trigger.getByRole("radio", { name: "Roda um workflow" }));
+  expect(trigger.queryByRole("textbox", { name: "Pedido" })).toBeNull();
+  fireEvent.click(trigger.getByRole("combobox", { name: "Workflow" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Revisar PR" }));
+  expect(await trigger.findByText(/\{\{pull\.number\}\}/)).toBeTruthy();
+  fireEvent.change(trigger.getByRole("textbox", { name: "Qual PR" }), { target: { value: "{{pull.number}}" } });
+  fireEvent.click(wizard.getByRole("button", { name: "Continuar" }));
+  expect(await wizard.findByText(/o workflow revisar roda/)).toBeTruthy();
+  fireEvent.click(wizard.getByRole("button", { name: /^Salvar/ }));
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  expect(save.mock.calls[0]![1].triggers).toMatchObject([{ id: "t1", action: "workflow", workflow: { name: "revisar", inputs: { pr: "{{pull.number}}" } } }]);
+});
+
 test("o modelo de relatório diário cria o agendamento do bot depois de salvar", async () => {
   setupDaemon({ bots: [] });
   vi.spyOn(api, "createBot").mockImplementation(async (input) => ({ ...bot, ...input, id: "b3" } as Bot));

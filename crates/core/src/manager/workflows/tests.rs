@@ -36,7 +36,7 @@ impl Scene {
     }
 
     fn request(&self, name: &str) -> WorkflowRequest {
-        WorkflowRequest { project: self.project, name: name.into(), inputs: HashMap::new(), origin: WorkflowOrigin::User }
+        WorkflowRequest::new(self.project, name, HashMap::new(), WorkflowOrigin::User)
     }
 
     fn start(&self, name: &str) -> Uuid {

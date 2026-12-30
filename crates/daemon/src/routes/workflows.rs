@@ -7,6 +7,8 @@
 //! - **Só a pessoa responde uma confirmação** (`/answer`, token mestre): nenhum token com escopo e nenhum plugin a alcança.
 //! - **Quem roda:** o token (mestre ou com escopo) roda como o usuário; o plugin, com o teto de acesso aprovado dele. O plugin
 //!   limitado a alguns projetos não chega a estas rotas (`plugins/access.rs`).
+//! - **Anexos** do pedido só com o token mestre, como os de uma tarefa. A rota dos
+//!   anexos de uma tarefa também serve os da execução, pelo id dela.
 //! - As ferramentas que um passo `tool` pode chamar (`/api/workflow-tools`) sobem os plugins para perguntar: só o mestre.
 
 use std::collections::HashMap;
@@ -24,9 +26,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{ApiResult, blocking};
+use super::{ApiResult, blocking, error};
 use crate::AppState;
-use crate::scopes::Caller;
+use crate::scopes::{Caller, forbidden};
 use crate::tool_sources::Skipped;
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -152,6 +154,9 @@ struct RunBody {
     project: Uuid,
     #[serde(default)]
     inputs: HashMap<String, String>,
+    /// Arquivos do pedido, de `POST /api/attachments`. Só com o token mestre.
+    #[serde(default)]
+    attachments: Vec<String>,
 }
 
 async fn run(
@@ -160,7 +165,10 @@ async fn run(
     Path(name): Path<String>,
     Json(body): Json<RunBody>,
 ) -> ApiResult<(StatusCode, Json<WorkflowRun>)> {
-    let request = WorkflowRequest { project: body.project, name, inputs: body.inputs, origin: origin(&caller) };
+    if !body.attachments.is_empty() && !caller.is_master() {
+        return Err(forbidden("só o token mestre anexa arquivos").into());
+    }
+    let request = WorkflowRequest { attachments: body.attachments, ..WorkflowRequest::new(body.project, name, body.inputs, origin(&caller)) };
     Ok((StatusCode::CREATED, Json(blocking(&s.manager, move |m| m.run_workflow(request)).await?)))
 }
 
@@ -173,17 +181,20 @@ struct RunsQuery {
     /// Só as que ainda não acabaram.
     #[serde(default)]
     open: bool,
+    /// Só as pedidas por este agendamento ou bot.
+    #[serde(default)]
+    origin: Option<Uuid>,
     #[serde(default)]
     limit: Option<usize>,
 }
 
 async fn runs(State(s): State<AppState>, Query(q): Query<RunsQuery>) -> ApiResult<Json<Vec<WorkflowRunItem>>> {
-    let filter = WorkflowRunFilter { project: q.project, status: q.status, open: q.open, limit: q.limit };
+    let filter = WorkflowRunFilter { project: q.project, status: q.status, open: q.open, origin: q.origin, limit: q.limit };
     Ok(Json(blocking(&s.manager, move |m| m.workflow_run_items(&filter)).await?))
 }
 
 async fn run_detail(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Json<WorkflowRunDetail>> {
-    Ok(Json(blocking(&s.manager, move |m| m.workflow_run(id)).await?))
+    Ok(Json(blocking(&s.manager, move |m| m.workflow_run_report(id)).await?))
 }
 
 async fn cancel(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Json<WorkflowRun>> {
@@ -204,6 +215,9 @@ struct AnswerBody {
     decision: Decision,
     #[serde(default)]
     comment: Option<String>,
+    /// Ao aprovar, a resposta do passo revisado como a pessoa a deixou (JSON), no lugar da do agent.
+    #[serde(default)]
+    edited: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -215,12 +229,18 @@ enum Decision {
 }
 
 async fn answer(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<AnswerBody>) -> ApiResult<Json<WorkflowRunDetail>> {
-    let answer = match body.decision {
-        Decision::Approve => ConfirmAnswer::Approve(body.comment),
-        Decision::Redo => ConfirmAnswer::Redo(body.comment.unwrap_or_default()),
-        Decision::Reject => ConfirmAnswer::Reject(body.comment),
+    let answer = match (body.decision, body.edited) {
+        (Decision::Approve, Some(answer)) => ConfirmAnswer::ApproveEdited { comment: body.comment, answer },
+        (_, Some(_)) => return Err(error(StatusCode::BAD_REQUEST, "`edited` só vale ao aprovar").into()),
+        (Decision::Approve, None) => ConfirmAnswer::Approve(body.comment),
+        (Decision::Redo, None) => ConfirmAnswer::Redo(body.comment.unwrap_or_default()),
+        (Decision::Reject, None) => ConfirmAnswer::Reject(body.comment),
     };
-    Ok(Json(blocking(&s.manager, move |m| m.answer_workflow(id, &body.step, answer)).await?))
+    Ok(Json(blocking(&s.manager, move |m| {
+        m.answer_workflow(id, &body.step, answer)?;
+        m.workflow_run_report(id)
+    })
+    .await?))
 }
 
 #[cfg(test)]
@@ -343,5 +363,36 @@ mod tests {
         assert_eq!(open, json!([]));
         let unknown = format!("/api/workflow-runs/{}", Uuid::new_v4());
         assert_eq!(send(&app, Method::GET, &unknown, Value::Null, &reader).await.0, 404);
+    }
+
+    /// Os anexos são só do mestre, a lista filtra por quem pediu, e aprovar com a resposta mudada é conferido no core.
+    #[tokio::test]
+    async fn anexos_origem_e_resposta_editada() {
+        let (app, project, reader, _dir) = setup().await;
+        let source = "version: 3\nname: x\nsteps:\n  - {id: ok, type: confirm, message: Pode?}\n";
+        assert_eq!(call(&app, Method::POST, "/api/workflows", json!({ "name": "pergunta", "source": source })).await.0, 201);
+        let run_uri = "/api/workflows/pergunta/run";
+        let body = json!({ "project": project, "attachments": ["x.txt"] });
+        assert_eq!(send(&app, Method::POST, run_uri, body.clone(), &reader).await.0, 403);
+        assert_eq!(call(&app, Method::POST, run_uri, body).await.0, 400, "o arquivo não foi guardado antes");
+
+        let schedule = json!({ "name": "Toda hora", "recurrence": { "every": "interval", "minutes": 60 },
+            "target": { "kind": "workflow", "project_id": project, "workflow": "pergunta" } });
+        let (status, schedule) = call(&app, Method::POST, "/api/schedules", schedule).await;
+        assert_eq!(status, 201, "{schedule}");
+        let id = schedule["id"].as_str().unwrap();
+        let (status, run) = call(&app, Method::POST, &format!("/api/schedules/{id}/run"), Value::Null).await;
+        assert_eq!((status, &run["workflow"], &run["origin"]), (201, &json!("pergunta"), &json!("schedule")), "{run}");
+        let (_, list) = send(&app, Method::GET, &format!("/api/workflow-runs?origin={id}"), Value::Null, &reader).await;
+        assert_eq!((list.as_array().unwrap().len(), &list[0]["id"]), (1, &run["id"]));
+        let (_, none) = send(&app, Method::GET, &format!("/api/workflow-runs?origin={}", Uuid::new_v4()), Value::Null, &reader).await;
+        assert_eq!(none, json!([]));
+
+        let answer = format!("/api/workflow-runs/{}/answer", run["id"].as_str().unwrap());
+        let edited = |decision: &str| json!({ "step": "ok", "decision": decision, "edited": { "a": 1 } });
+        assert_eq!(call(&app, Method::POST, &answer, edited("reject")).await.0, 400);
+        let (status, refused) = call(&app, Method::POST, &answer, edited("approve")).await;
+        assert!(status == 400 && refused["error"].as_str().unwrap().contains("não há o que editar"), "{refused}");
+        assert_eq!(call(&app, Method::POST, &answer, json!({ "step": "ok", "decision": "approve" })).await.0, 200);
     }
 }

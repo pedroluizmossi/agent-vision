@@ -140,7 +140,7 @@ async fn disparo_abre_a_tarefa_no_projeto_com_meta_e_avanca_pela_grade() {
 
     let now = due + chrono::Duration::seconds(12);
     assert_eq!(mgr.due_schedules(now).unwrap().len(), 1);
-    let task = mgr.fire_schedule(schedule.id, now).unwrap().expect("abriu a tarefa");
+    let task = mgr.fire_schedule(schedule.id, now).unwrap().expect("abriu a tarefa").task().unwrap().clone();
     assert_eq!(task.spec.cwd, portal.path);
     assert_eq!(task.spec.prompt, "Resuma as mudanças de ontem.");
     assert_eq!(task.meta.get("schedule.id"), Some(&schedule.id.to_string()));
@@ -175,7 +175,7 @@ async fn com_a_anterior_rodando_pula_e_avisa_sem_skip_abre_outra() {
     let portal = project(&mgr);
     let schedule = mgr.save_schedule(None, input("Varredura", Recurrence::Interval { minutes: 15 }, task_target(&portal))).unwrap();
     let first_due = schedule.next_run.unwrap();
-    let first = mgr.fire_schedule(schedule.id, first_due).unwrap().unwrap();
+    let first = mgr.fire_schedule(schedule.id, first_due).unwrap().unwrap().task().unwrap().clone();
 
     let second_due = mgr.schedule(schedule.id).unwrap().next_run.unwrap();
     assert!(mgr.fire_schedule(schedule.id, second_due).unwrap().is_none(), "a anterior ainda roda");
@@ -187,7 +187,7 @@ async fn com_a_anterior_rodando_pula_e_avisa_sem_skip_abre_outra() {
     let free = ScheduleInput { skip_if_running: Some(false), ..input("Varredura", Recurrence::Interval { minutes: 15 }, task_target(&portal)) };
     let edited = mgr.save_schedule(Some(schedule.id), free).unwrap();
     assert_eq!(edited.last_run, Some(first_due), "editar não apaga o resultado da última vez");
-    let second = mgr.fire_schedule(schedule.id, edited.next_run.unwrap()).unwrap().expect("sem skip abre outra");
+    let second = mgr.fire_schedule(schedule.id, edited.next_run.unwrap()).unwrap().expect("sem skip abre outra").task().unwrap().clone();
     assert_ne!(second.id, first.id);
     wait_settled(&mgr, first.id).await;
     wait_settled(&mgr, second.id).await;
@@ -201,7 +201,7 @@ async fn uma_vez_se_desliga_depois_de_rodar() {
     let at = Utc::now() + chrono::Duration::hours(2);
     let schedule = mgr.save_schedule(None, input("Uma vez", Recurrence::Once { at }, task_target(&portal))).unwrap();
     assert_eq!(schedule.next_run, Some(at));
-    let task = mgr.fire_schedule(schedule.id, at).unwrap().unwrap();
+    let task = mgr.fire_schedule(schedule.id, at).unwrap().unwrap().task().unwrap().clone();
     let saved = mgr.schedule(schedule.id).unwrap();
     assert!(!saved.enabled && saved.next_run.is_none());
     assert!(mgr.due_schedules(at + chrono::Duration::days(1)).unwrap().is_empty());
@@ -257,7 +257,7 @@ async fn preset_apagado_vira_sem_preset_e_o_agendamento_segue_ligado() {
     let saved = mgr.schedule(schedule.id).unwrap();
     assert_eq!(saved.target, ScheduleTarget::Task { project_id: portal.id, preset_id: None, prompt: "Resuma.".into() });
     assert!(saved.enabled && saved.next_run == schedule.next_run && saved.last_error.is_none());
-    let task = mgr.fire_schedule(schedule.id, schedule.next_run.unwrap()).unwrap().expect("roda sem preset");
+    let task = mgr.fire_schedule(schedule.id, schedule.next_run.unwrap()).unwrap().expect("roda sem preset").task().unwrap().clone();
     assert_eq!(task.spec.preset_id, None);
     wait_settled(&mgr, task.id).await;
 }
@@ -268,7 +268,7 @@ async fn rodar_agora_vale_desligado_e_nao_mexe_na_proxima_data() {
     let portal = project(&mgr);
     let off = ScheduleInput { enabled: Some(false), ..input("Manual", Recurrence::Interval { minutes: 60 }, task_target(&portal)) };
     let schedule = mgr.save_schedule(None, off).unwrap();
-    let task = mgr.run_schedule_now(schedule.id).unwrap();
+    let task = mgr.run_schedule_now(schedule.id).unwrap().task().unwrap().clone();
     assert_eq!(task.meta.get("schedule.id"), Some(&schedule.id.to_string()));
     let saved = mgr.schedule(schedule.id).unwrap();
     assert_eq!(saved.last_task, Some(task.id));
@@ -323,7 +323,7 @@ async fn alvo_bot_abre_a_execucao_do_bot_e_o_bot_pausado_recusa() {
     let schedule = mgr.save_schedule(None, input("Resumo do bot", Recurrence::Interval { minutes: 60 }, target)).unwrap();
 
     let due = schedule.next_run.unwrap();
-    let task = mgr.fire_schedule(schedule.id, due).unwrap();
+    let task = mgr.fire_schedule(schedule.id, due).unwrap().and_then(|o| o.task().cloned());
     let task = task.unwrap_or_else(|| panic!("não abriu: {:?}", mgr.schedule(schedule.id).unwrap().last_error));
     assert_eq!(task.spec.cwd, portal.path);
     assert_eq!(task.meta.get("bot.id"), Some(&bot.id.to_string()));
@@ -371,14 +371,14 @@ async fn relogio_atrasado_depois_de_suspender_so_recupera_com_catch_up() {
     assert_eq!((saved.last_run, saved.last_task), (None, None));
     // Dentro da folga ainda roda.
     let late = saved.next_run.unwrap() + chrono::Duration::seconds(90);
-    let task = mgr.fire_schedule(plain.id, late).unwrap().expect("atraso pequeno ainda roda");
+    let task = mgr.fire_schedule(plain.id, late).unwrap().expect("atraso pequeno ainda roda").task().unwrap().clone();
     wait_settled(&mgr, task.id).await;
 
     // Com `catch_up`, a vez atrasada roda uma vez.
     let catch_up = ScheduleInput { catch_up: Some(true), ..input("Recupera", Recurrence::Interval { minutes: 60 }, task_target(&portal)) };
     let catch_up = mgr.save_schedule(None, catch_up).unwrap();
     let now = catch_up.next_run.unwrap() + chrono::Duration::minutes(180);
-    let task = mgr.fire_schedule(catch_up.id, now).unwrap().expect("recupera a vez atrasada");
+    let task = mgr.fire_schedule(catch_up.id, now).unwrap().expect("recupera a vez atrasada").task().unwrap().clone();
     assert!(mgr.fire_schedule(catch_up.id, now).unwrap().is_none(), "só uma vez");
     wait_settled(&mgr, task.id).await;
 }
@@ -389,7 +389,7 @@ async fn renomear_o_once_que_ja_rodou_nao_o_religa() {
     let portal = project(&mgr);
     let at = Utc::now() + chrono::Duration::hours(1);
     let once = mgr.save_schedule(None, input("Uma vez", Recurrence::Once { at }, task_target(&portal))).unwrap();
-    let task = mgr.fire_schedule(once.id, at).unwrap().unwrap();
+    let task = mgr.fire_schedule(once.id, at).unwrap().unwrap().task().unwrap().clone();
     // O usuário renomeia sem mandar `enabled`: vale o estado de agora (desligado), sem erro de data no passado.
     let renamed = mgr.save_schedule(Some(once.id), input("Renomeado", Recurrence::Once { at }, task_target(&portal))).unwrap();
     assert_eq!(renamed.name, "Renomeado");
@@ -431,7 +431,7 @@ async fn disparo_e_edicao_ao_mesmo_tempo_nao_desfazem_a_edicao() {
             }));
         }
         for handle in handles {
-            tasks.extend(handle.await.unwrap().map(|t| t.id));
+            tasks.extend(handle.await.unwrap().map(|t| t.id()));
         }
         let a = mgr.schedule(a.id).unwrap();
         assert!(a.enabled && a.next_run == Some(tomorrow), "rodada {round}: o once novo continua marcado: {a:?}");
@@ -453,7 +453,7 @@ async fn rodar_agora_que_termina_antes_nao_libera_a_vez_da_marcada_que_ainda_rod
     let file = |name: &str| std::path::Path::new(&portal.path).join(name);
     let schedule = hourly(&mgr, &portal);
     std::fs::write(file("segura"), "").unwrap();
-    let marked = mgr.fire_schedule(schedule.id, schedule.next_run.unwrap()).unwrap().unwrap();
+    let marked = mgr.fire_schedule(schedule.id, schedule.next_run.unwrap()).unwrap().unwrap().task().unwrap().clone();
     tokio::time::timeout(Duration::from_secs(5), async {
         while file("segura").exists() {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -461,13 +461,13 @@ async fn rodar_agora_que_termina_antes_nao_libera_a_vez_da_marcada_que_ainda_rod
     })
     .await
     .unwrap();
-    let now = mgr.run_schedule_now(schedule.id).unwrap();
+    let now = mgr.run_schedule_now(schedule.id).unwrap().task().unwrap().clone();
     wait_settled(&mgr, now.id).await;
     let due = mgr.schedule(schedule.id).unwrap().next_run.unwrap();
     assert!(mgr.fire_schedule(schedule.id, due).unwrap().is_none(), "abriu outra com a anterior ainda rodando");
     std::fs::write(file("go"), "").unwrap();
     wait_settled(&mgr, marked.id).await;
     let due = mgr.schedule(schedule.id).unwrap().next_run.unwrap();
-    let next = mgr.fire_schedule(schedule.id, due).unwrap().expect("com todas acabadas, abre");
+    let next = mgr.fire_schedule(schedule.id, due).unwrap().expect("com todas acabadas, abre").task().unwrap().clone();
     wait_settled(&mgr, next.id).await;
 }

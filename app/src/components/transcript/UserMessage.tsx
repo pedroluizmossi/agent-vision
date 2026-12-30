@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { FileTextIcon } from "lucide-react";
 import { agentNotes } from "@/lib/agent-messages";
 import { splitCommandResults } from "@/lib/command-results";
+import { cx } from "@/lib/cx";
 import { attachmentLabel, canOpenInTab, isDownloadOnly, isImage, useAttachment } from "@/lib/attachments";
 import { AttachmentDownload } from "@/components/AttachmentDownload";
 import { SentCommands } from "@/components/CommandResults";
@@ -59,8 +60,9 @@ export const UserMessage = memo(function UserMessage({ message, agentLink, taskI
 export const userImages = (taskId: string, attachments: Attachment[]) =>
   attachments.filter((a) => isImage(a.mime)).map((a) => attachmentImage(taskId, a.name, attachmentLabel(a.name)));
 
-/** Os anexos de uma mensagem do usuário. As imagens abrem no visualizador, que passa pelas outras da conversa. */
-function UserAttachments({ taskId, attachments }: { taskId: string; attachments: Attachment[] }) {
+/** Os anexos de uma mensagem do usuário (ou, com o id dela em `taskId`, de uma execução de workflow). As imagens abrem no
+ * visualizador, que passa pelas outras da conversa. */
+export function UserAttachments({ taskId, attachments, className = "max-w-[85%] justify-end" }: { taskId: string; attachments: Attachment[]; className?: string }) {
   const gallery = useGallery();
   const [open, setOpen] = useState<number | null>(null);
   const images = userImages(taskId, attachments);
@@ -70,7 +72,7 @@ function UserAttachments({ taskId, attachments }: { taskId: string; attachments:
   };
   return (
     <>
-      <ul className="flex max-w-[85%] flex-wrap justify-end gap-2">
+      <ul className={cx("flex flex-wrap gap-2", className)}>
         {attachments.map((a) => (
           <AttachmentImage key={a.name} taskId={taskId} attachment={a} {...imageProps(a)} />
         ))}

@@ -58,8 +58,9 @@ O que não tem campo no desenho, como o formato exato de um JSON, se escreve no 
 
 ## Rodar e acompanhar
 
-**Rodar** pede o projeto e as entradas e abre a execução. A aba **Execuções** mostra cada passo ao vivo, com o estado, o
-tempo, a resposta e o link da tarefa. Cada passo de agent é uma tarefa comum: aparece no quadro e no uso, e a tarefa tem um
+**Rodar** pede o projeto e as entradas e abre a execução. Com **Anexar arquivos**, um print ou documento vai com o pedido de cada
+passo de agent. A aba **Execuções** mostra cada passo ao vivo, com o estado, o tempo, o gasto, a resposta e o link da tarefa. O gasto
+soma quem fez, quem revisou e as novas tentativas. No alto fica o total da execução. Cada passo de agent é uma tarefa comum: aparece no quadro e no uso, e a tarefa tem um
 selo que volta para a execução.
 
 Quando chega numa **confirmação**, a execução para e o workflow entra no **Aguardando você**, no cabeçalho. Leia a
@@ -68,6 +69,10 @@ resposta que o passo revisa e escolha:
 - **Aprovar:** segue para o próximo passo.
 - **Refazer:** escreva o que mudar. O agent recebe a resposta anterior e o seu comentário, e a pergunta volta depois.
 - **Rejeitar e parar:** a execução termina ali.
+
+Quando a resposta é uma divisão do trabalho, como nas receitas, ela aparece em cartões, um por parte: o que fazer, o nível do modelo
+e de quem a parte depende. **Mudar** edita uma parte e a lixeira a tira. Quem esperava pela parte tirada deixa de esperar.
+**Aprovar com as minhas mudanças** segue com a sua versão, sem gastar outra rodada do agent.
 
 Um passo com revisão pode perguntar do mesmo jeito, também para um item só de um laço. Aí **Refazer** manda o seu comentário à
 mesma conversa de quem fez, e os outros itens seguem enquanto você decide. **Abrir a revisão** leva à conversa de quem revisou.
@@ -82,8 +87,18 @@ mesclar**: o projeto só muda depois disso.
 os itens) que terminaram bem. Também serve para a que chegou ao fim sem uma parte: só ela roda de novo, em cima do trabalho que
 já estava junto.
 
+**Rodar de novo** começa do zero, com o texto atual do workflow. O formulário já vem com o projeto, as entradas e os arquivos da
+execução anterior.
+
 Na lateral, as tarefas de uma execução ficam numa linha só, com o começo do pedido. Clicar nela abre a execução, e a linha de
 baixo mostra as tarefas.
+
+## Rodar sozinho
+
+- **Numa hora marcada:** crie um [agendamento](agendamentos.md) com **Um workflow** e preencha as entradas.
+- **Quando algo acontece:** num [bot](bots.md#eventos), o gatilho pode **Rodar um workflow** no lugar de pedir ao bot.
+
+Se um passo pedir a sua aprovação, a execução espera no **Aguardando você**. A execução diz quem a abriu.
 
 ## Usar um plugin num passo
 

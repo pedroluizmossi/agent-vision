@@ -24,8 +24,8 @@ fn one(conn: &Connection, id: Uuid) -> anyhow::Result<Option<Schedule>> {
 }
 
 fn write(conn: &Connection, schedule: &Schedule) -> anyhow::Result<()> {
-    // `last_status` vem da tarefa na leitura: gravado, ficaria velho.
-    let stored = Schedule { last_status: None, ..schedule.clone() };
+    // Os estados vêm da tarefa ou da execução na leitura: gravados, ficariam velhos.
+    let stored = Schedule { last_status: None, last_workflow_status: None, ..schedule.clone() };
     conn.execute(
         "INSERT INTO schedules(id, data) VALUES (?1, ?2) ON CONFLICT(id) DO UPDATE SET data = excluded.data",
         params![schedule.id.to_string(), serde_json::to_string(&stored)?],

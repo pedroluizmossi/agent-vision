@@ -99,6 +99,25 @@ pub fn run_opened(task: &Task, color: bool) -> String {
     )
 }
 
+/// A execução de workflow, em uma linha: `● 1a2b3c4d  Revisar módulo  (rodando)`.
+pub fn workflow_opened(run: &av_core::workflows::WorkflowRun, color: bool) -> String {
+    use av_core::workflows::WorkflowRunStatus;
+    let status = match run.status {
+        WorkflowRunStatus::Running => "rodando",
+        WorkflowRunStatus::WaitingHuman => "espera você no app",
+        WorkflowRunStatus::Succeeded => "terminou",
+        WorkflowRunStatus::Failed => "falhou",
+        WorkflowRunStatus::Cancelled => "cancelada",
+    };
+    let why = run.error.as_deref().map(|e| format!(": {e}")).unwrap_or_default();
+    format!(
+        "{} {}  workflow {}  ({status}{why})",
+        paint(color, "●", |s| s.blue().to_string()),
+        paint(color, &short(run.id), |s| s.bold().to_string()),
+        run.label()
+    )
+}
+
 /// A recorrência em frase: `todo dia às 09:00`, `dias úteis às 09:00`, `a cada 30 min`...
 pub fn recurrence_text(r: &av_core::schedules::Recurrence) -> String {
     use av_core::schedules::Recurrence;
@@ -156,6 +175,10 @@ pub fn schedules_text(
                 ScheduleTarget::Task { project_id, .. } => {
                     let name = projects.iter().find(|p| p.id == *project_id).map_or("(apagado)", |p| p.name.as_str());
                     format!("tarefa em {name}")
+                }
+                ScheduleTarget::Workflow { project_id, workflow, .. } => {
+                    let name = projects.iter().find(|p| p.id == *project_id).map_or("(apagado)", |p| p.name.as_str());
+                    format!("workflow {workflow} em {name}")
                 }
             };
             let last = match (s.last_run, &s.last_error) {

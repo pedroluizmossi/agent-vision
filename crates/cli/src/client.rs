@@ -665,6 +665,19 @@ impl Client {
         self.post(&format!("/schedules/{id}/run"), None::<&()>).await
     }
 
+    /// O mesmo num agendamento de workflow: devolve a execução.
+    pub async fn run_schedule_workflow(&self, id: Uuid) -> anyhow::Result<av_core::workflows::WorkflowRun> {
+        self.post(&format!("/schedules/{id}/run"), None::<&()>).await
+    }
+
+    pub async fn workflow_run(&self, id: Uuid) -> anyhow::Result<av_core::workflows::WorkflowRun> {
+        #[derive(serde::Deserialize)]
+        struct Detail {
+            run: av_core::workflows::WorkflowRun,
+        }
+        Ok(self.get::<Detail>(&format!("/workflow-runs/{id}")).await?.run)
+    }
+
     /// Liga ou desliga o agendamento, mantendo o resto como está.
     pub async fn set_schedule_enabled(
         &self,

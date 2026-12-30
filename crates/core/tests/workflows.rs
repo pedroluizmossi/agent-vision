@@ -90,7 +90,7 @@ impl Scene {
     }
 
     fn request(&self, name: &str) -> WorkflowRequest {
-        WorkflowRequest { project: self.project, name: name.into(), inputs: HashMap::new(), origin: WorkflowOrigin::User }
+        WorkflowRequest::new(self.project, name, HashMap::new(), WorkflowOrigin::User)
     }
 
     fn start(&self, name: &str) -> Uuid {
@@ -1210,6 +1210,98 @@ async fn retomar_a_que_terminou_com_uma_parte_que_falhou_refaz_so_ela() {
     let joined = s.task(&detail, "juntar").id;
     assert_eq!(s.reviewed(joined).await, ["api.txt", "tela.txt"]);
     assert_eq!(s.tasks_of(again).len(), 2, "a parte que falhou e a junção");
+}
+
+/// A pessoa muda a divisão antes de aprovar: os passos seguintes recebem a dela, com as mesmas conferências da resposta do agent.
+#[tokio::test]
+async fn aprovar_com_a_divisao_mudada_pela_pessoa() {
+    let s = Scene::new();
+    let steps = "steps:\n  - {id: dividir, agent: claude, prompt: ORDEM, output: {format: json, schema: {type: object, title: ORDEM, required: [partes], properties: {partes: {type: array, minItems: 1}}}}}\n  - {id: ok, type: confirm, message: Confira, reviews: dividir}\n  - {id: fazer, agent: claude, prompt: \"eu {{ item.nome }}\", for_each: \"{{ steps.dividir.json.partes }}\", max_items: 5, item_id: nome, item_needs: depois}\n";
+    s.global("plano", steps);
+    let run = s.start("plano");
+    s.running(run, &["ok"]).await;
+    let edited = |answer: serde_json::Value| ConfirmAnswer::ApproveEdited { comment: None, answer };
+    // Fora do schema ou com uma ordem impossível: recusada, e a pergunta continua aberta.
+    for (bad, why) in [
+        (serde_json::json!({ "partes": [] }), "schema"),
+        (serde_json::json!({ "partes": [{ "nome": "b", "depois": ["a"] }] }), "partes"),
+    ] {
+        let error = s.mgr.answer_workflow(run, "ok", edited(bad)).unwrap_err().to_string();
+        assert!(error.contains(why), "{error}");
+        let detail = s.mgr.workflow_run(run).unwrap();
+        assert!(Scene::step(&detail, "ok").ask.is_some() && !Scene::step(&detail, "dividir").edited, "{detail:#?}");
+    }
+    s.mgr.answer_workflow(run, "ok", edited(serde_json::json!({ "partes": [{ "nome": "só esta" }] }))).unwrap();
+    let detail = s.finished(run).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    let split = Scene::step(&detail, "dividir");
+    assert!(split.edited && split.output_intact() && split.output.as_deref().unwrap().contains("só esta"), "{split:#?}");
+    assert_eq!(detail.steps.iter().filter(|r| r.step.starts_with("fazer[")).count(), 1);
+    assert!(Scene::step(&detail, "fazer[0]").output.as_deref().unwrap().contains("só esta"));
+}
+
+/// Os anexos do pedido vão com cada passo de agent, menos o que os dispensa, e a retomada os leva junto.
+#[tokio::test]
+async fn os_anexos_do_pedido_chegam_a_cada_passo() {
+    let s = Scene::new();
+    s.mgr.set_attachments_dir(s.dir.path().join("anexos"));
+    s.global("ver", "steps:\n  - {id: olhar, agent: claude, prompt: olhe}\n  - {id: resumir, agent: claude, prompt: resuma, attachments: false}\n  - {id: fechar, agent: claude, prompt: FALHE}\n");
+    let file = s.mgr.save_pending_attachment(Some("tela.txt"), "text/plain", b"um print").unwrap().name;
+    let missing = WorkflowRequest { attachments: vec!["0-nao-existe.txt".into()], ..s.request("ver") };
+    assert!(s.mgr.run_workflow(missing).is_err());
+    let run = s.mgr.run_workflow(WorkflowRequest { attachments: vec![file.clone()], ..s.request("ver") }).unwrap();
+    assert_eq!((run.attachments.len(), &run.attachments[0].name), (1, &file));
+    assert_eq!(s.mgr.read_attachment(run.id, &file).unwrap().0, b"um print");
+    let files = |detail: &WorkflowRunDetail, step: &str| {
+        let dir = s.mgr.attachments_dir(Scene::step(detail, step).task.unwrap());
+        std::fs::read_dir(dir).map(|d| d.flatten().filter(|e| e.file_name().to_string_lossy().ends_with("tela.txt")).count()).unwrap_or_default()
+    };
+    let detail = s.finished(run.id).await;
+    assert_eq!((files(&detail, "olhar"), files(&detail, "resumir"), files(&detail, "fechar")), (1, 0, 1));
+    let again = s.mgr.resume_workflow_run(run.id, WorkflowOrigin::User).unwrap();
+    assert!(again.attachments.len() == 1 && again.attachments[0].name.ends_with("tela.txt"), "{again:?}");
+    let detail = s.finished(again.id).await;
+    assert_eq!(files(&detail, "fechar"), 1);
+}
+
+/// O agendamento de um workflow: as entradas são conferidas ao salvar, a hora marcada abre uma execução só, a que ainda roda
+/// segura a próxima, e o workflow apagado desliga o agendamento.
+#[tokio::test]
+async fn agendamento_roda_o_workflow() {
+    use av_core::schedules::{Recurrence, ScheduleInput, ScheduleTarget};
+    let s = Scene::new();
+    s.global("semanal", "inputs: [{id: alvo, required: true}]\nsteps:\n  - {id: a, agent: claude, prompt: \"ESPERE {{ inputs.alvo }}\"}\n");
+    let target = |inputs: &[(&str, &str)]| ScheduleTarget::Workflow {
+        project_id: s.project,
+        workflow: "semanal".into(),
+        inputs: inputs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+    };
+    let input = |target| ScheduleInput { name: "Toda hora".into(), enabled: None, recurrence: Recurrence::Interval { minutes: 60 }, target, catch_up: Some(true), skip_if_running: None };
+    let error = s.mgr.save_schedule(None, input(target(&[]))).unwrap_err().to_string();
+    assert!(error.contains("alvo"), "{error}");
+    let schedule = s.mgr.save_schedule(None, input(target(&[("alvo", "README")]))).unwrap();
+    let due = schedule.next_run.unwrap();
+    let opened = s.mgr.fire_schedule(schedule.id, due).unwrap().unwrap();
+    let run = opened.workflow().expect("abre um workflow").clone();
+    assert_eq!((run.origin_id, run.inputs["alvo"].as_str()), (Some(schedule.id), "README"));
+    let saved = s.mgr.schedule(schedule.id).unwrap();
+    assert_eq!((saved.last_task, saved.last_workflow, saved.last_workflow_status), (None, Some(run.id), Some(WorkflowRunStatus::Running)));
+
+    let next = saved.next_run.unwrap();
+    assert!(s.mgr.fire_schedule(schedule.id, next).unwrap().is_none(), "a anterior ainda roda");
+    s.release();
+    s.finished(run.id).await;
+    // O mesmo pedido, como numa queda entre abrir e gravar, devolve a mesma execução.
+    let request = WorkflowRequest { client_ref: Some("a mesma hora".into()), inputs: run.inputs.clone().into_iter().collect(), ..s.request("semanal") };
+    let first = s.mgr.run_workflow(request.clone()).unwrap();
+    assert_eq!(s.mgr.run_workflow(request).unwrap().id, first.id);
+    s.finished(first.id).await;
+
+    std::fs::remove_file(s.dir.path().join("global/semanal.yaml")).unwrap();
+    let next = s.mgr.schedule(schedule.id).unwrap().next_run.unwrap();
+    assert!(s.mgr.fire_schedule(schedule.id, next).unwrap().is_none());
+    let gone = s.mgr.schedule(schedule.id).unwrap();
+    assert!(!gone.enabled && gone.last_error.as_deref().unwrap().contains("semanal"), "{gone:?}");
 }
 
 /// O pedido que cita a pasta do projeto pelo caminho inteiro mandaria o agent gravar por fora da cópia isolada: quem faz e quem revisa são

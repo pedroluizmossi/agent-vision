@@ -113,15 +113,20 @@ pub fn plan(event: TriggerEvent, primed: Option<DateTime<Utc>>, seen: &[Seen], o
 /// O título é de quem abriu o PR: no lugar dele vai só uma referência, e o texto segue no fim, cercado como dado não
 /// confiável ([`pull_data`]).
 pub fn expand(template: &str, pull: &ListedPull, bot: &str) -> String {
-    let expanded = template
+    let expanded = pull_names(template, pull, bot);
+    let data = pull_data(pull);
+    let ask = if expanded.trim().is_empty() { "Cumpra a missão descrita nas instruções para este PR." } else { expanded.trim_end() };
+    format!("{ask}\n\n{data}")
+}
+
+/// Só a troca de nomes do [`expand`], sem o bloco de dados.
+pub fn pull_names(template: &str, pull: &ListedPull, bot: &str) -> String {
+    template
         .replace("{{pull.url}}", &pull.url)
         .replace("{{pull.title}}", &format!("(título do PR {}, nos dados abaixo)", pull.pull.label()))
         .replace("{{pull.number}}", &pull.pull.number.to_string())
         .replace("{{pull.repo}}", &format!("{}/{}", pull.pull.owner, pull.pull.repo))
-        .replace("{{bot.name}}", bot);
-    let data = pull_data(pull);
-    let ask = if expanded.trim().is_empty() { "Cumpra a missão descrita nas instruções para este PR." } else { expanded.trim_end() };
-    format!("{ask}\n\n{data}")
+        .replace("{{bot.name}}", bot)
 }
 
 /// O que o provedor diz do PR, cercado como texto de terceiros: o título vem de quem abriu o PR e nunca é instrução. O
@@ -316,14 +321,19 @@ pub fn task_data(task: &Task, project: &str) -> String {
 /// O pedido de um gatilho `task_failed`: `{{task.id}}`, `{{project.name}}` e `{{bot.name}}` entram como estão;
 /// `{{task.title}}` e `{{task.error}}` viram referência ao bloco de dados ([`task_data`]), que vai no fim.
 pub fn expand_task(template: &str, task: &Task, project: &str, bot: &str) -> String {
-    let expanded = template
+    let expanded = task_names(template, task, project, bot);
+    let ask = if expanded.trim().is_empty() { "Cumpra a missão descrita nas instruções para esta tarefa que falhou." } else { expanded.trim_end() };
+    format!("{ask}\n\n{}", task_data(task, project))
+}
+
+/// Só a troca de nomes do [`expand_task`], sem o bloco de dados.
+pub fn task_names(template: &str, task: &Task, project: &str, bot: &str) -> String {
+    template
         .replace("{{task.title}}", "(título da tarefa, nos dados abaixo)")
         .replace("{{task.error}}", "(erro da tarefa, nos dados abaixo)")
         .replace("{{task.id}}", &task.id.to_string())
         .replace("{{project.name}}", &one_line(project, MAX_DATA_TITLE_CHARS))
-        .replace("{{bot.name}}", bot);
-    let ask = if expanded.trim().is_empty() { "Cumpra a missão descrita nas instruções para esta tarefa que falhou." } else { expanded.trim_end() };
-    format!("{ask}\n\n{}", task_data(task, project))
+        .replace("{{bot.name}}", bot)
 }
 
 /// O endereço do item, se for um `https://` sem espaços: só assim ele entra no pedido fora do bloco de dados.
@@ -351,14 +361,19 @@ pub fn item_data(change: &WorkItemChange) -> String {
 /// O pedido de um gatilho `work_item_added`: `{{item.provider}}`, `{{item.id}}` e `{{item.url}}` entram como estão
 /// quando são simples (senão, referência); `{{item.title}}` vira sempre referência ao bloco de dados ([`item_data`]).
 pub fn expand_item(template: &str, change: &WorkItemChange, bot: &str) -> String {
-    let expanded = template
+    let expanded = item_names(template, change, bot);
+    let ask = if expanded.trim().is_empty() { "Cumpra a missão descrita nas instruções para este item novo." } else { expanded.trim_end() };
+    format!("{ask}\n\n{}", item_data(change))
+}
+
+/// Só a troca de nomes do [`expand_item`], sem o bloco de dados.
+pub fn item_names(template: &str, change: &WorkItemChange, bot: &str) -> String {
+    template
         .replace("{{item.title}}", &format!("(título do item {}, nos dados abaixo)", item_label(change)))
         .replace("{{item.url}}", plain_url(&change.url).unwrap_or("(endereço do item, nos dados abaixo)"))
         .replace("{{item.id}}", plain_item_id(&change.id).unwrap_or("(id do item, nos dados abaixo)"))
         .replace("{{item.provider}}", change.provider.as_str())
-        .replace("{{bot.name}}", bot);
-    let ask = if expanded.trim().is_empty() { "Cumpra a missão descrita nas instruções para este item novo." } else { expanded.trim_end() };
-    format!("{ask}\n\n{}", item_data(change))
+        .replace("{{bot.name}}", bot)
 }
 
 /// Os itens de uma leitura do board que disparam `work_item_added`: nenhum antes da primeira leitura (`primed`); depois,
@@ -440,14 +455,25 @@ pub fn plugin_data(event: &PluginEvent) -> String {
 /// O pedido de um gatilho `plugin_event`: `{{event.name}}` e `{{event.url}}` entram como estão (o endereço, só se for simples);
 /// `{{event.title}}` e `{{event.body}}` viram referência ao bloco de dados ([`plugin_data`]).
 pub fn expand_plugin(template: &str, event: &PluginEvent, bot: &str) -> String {
-    let expanded = template
+    let expanded = plugin_names(template, event, bot);
+    let ask = if expanded.trim().is_empty() { "Cumpra a missão descrita nas instruções para este evento." } else { expanded.trim_end() };
+    format!("{ask}\n\n{}", plugin_data(event))
+}
+
+/// Só a troca de nomes do [`expand_plugin`], sem o bloco de dados.
+pub fn plugin_names(template: &str, event: &PluginEvent, bot: &str) -> String {
+    template
         .replace("{{event.title}}", "(título do evento, nos dados abaixo)")
         .replace("{{event.body}}", "(detalhes do evento, nos dados abaixo)")
         .replace("{{event.url}}", plain_url(&event.url).unwrap_or("(endereço do evento, nos dados abaixo)"))
         .replace("{{event.name}}", &event.label)
-        .replace("{{bot.name}}", bot);
-    let ask = if expanded.trim().is_empty() { "Cumpra a missão descrita nas instruções para este evento." } else { expanded.trim_end() };
-    format!("{ask}\n\n{}", plugin_data(event))
+        .replace("{{bot.name}}", bot)
+}
+
+/// Uma entrada de workflow já com os nomes trocados: o texto de terceiros que ela cita vai no fim, no bloco de dados. Sem citar
+/// nenhum, a entrada fica só com o que foi escrito (um número de PR continua um número).
+pub fn fill(named: String, data: impl FnOnce() -> String) -> String {
+    if named.contains("nos dados abaixo)") { format!("{}\n\n{}", named.trim_end(), data()) } else { named }
 }
 
 /// Um gatilho `task_failed`, `work_item_added` ou `plugin_event` que disparou (`Manager::bot_task_failed`,
@@ -460,7 +486,7 @@ pub struct TriggerFire {
     /// O que disparou, para o log: `tarefa 1a2b3c4d`, `github #12`.
     pub subject: String,
     /// A execução aberta, ou o erro.
-    pub outcome: std::result::Result<Box<Task>, String>,
+    pub outcome: std::result::Result<crate::manager::Opened, String>,
 }
 
 /// Um gatilho de PR que disparou numa volta da vigia (`Manager::bot_watch_pulls`).
@@ -471,7 +497,7 @@ pub struct PullFire {
     pub event: TriggerEvent,
     pub pull: PullRef,
     /// O que a ação abriu, ou o erro.
-    pub outcome: std::result::Result<Box<crate::model::Task>, String>,
+    pub outcome: std::result::Result<crate::manager::Opened, String>,
 }
 
 #[cfg(test)]

@@ -31,7 +31,7 @@ async fn watch_triggers(manager: &Manager, bots: &[Bot]) {
         };
         for fire in fires {
             match fire.outcome {
-                Ok(task) => tracing::info!(bot = %bot.id, task = %task.id, "gatilho {:?} de {}", fire.event, fire.pull.label()),
+                Ok(opened) => tracing::info!(bot = %bot.id, execution = %opened.id(), "gatilho {:?} de {}", fire.event, fire.pull.label()),
                 Err(e) => tracing::warn!(bot = %bot.id, "gatilho {:?} de {}: {e}", fire.event, fire.pull.label()),
             }
         }
@@ -52,7 +52,7 @@ const ACTIVE_SEED: usize = 5000;
 pub(crate) fn log_fires(fires: &[TriggerFire]) {
     for fire in fires {
         match &fire.outcome {
-            Ok(task) => tracing::info!(bot = %fire.bot, task = %task.id, "gatilho {:?} de {}", fire.event, fire.subject),
+            Ok(opened) => tracing::info!(bot = %fire.bot, execution = %opened.id(), "gatilho {:?} de {}", fire.event, fire.subject),
             Err(e) => tracing::warn!(bot = %fire.bot, "gatilho {:?} de {}: {e}", fire.event, fire.subject),
         }
     }
@@ -152,7 +152,7 @@ mod tests {
         );
         let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(av_core::AgentKind::ClaudeCode, bin)].into()).unwrap();
         let project = manager.add_project(project.to_str().unwrap(), Some("loja".into())).unwrap();
-        let trigger = BotTriggerInput { id: None, event: TriggerEvent::TaskFailed, enabled: None, action: TriggerAction::Run, prompt: "Investigue".into(), source: None };
+        let trigger = BotTriggerInput { id: None, event: TriggerEvent::TaskFailed, enabled: None, action: TriggerAction::Run, prompt: "Investigue".into(), source: None, workflow: None };
         let bot = manager
             .save_bot(None, BotInput { name: "Investigador".into(), home_project: Some(project.id), triggers: vec![trigger], ..BotInput::default() })
             .unwrap();

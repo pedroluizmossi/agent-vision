@@ -1,23 +1,27 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PlayIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
-import { Input } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
-import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import { Textarea } from "@ui-sdk/react/textarea";
-import type { WorkflowInfo, WorkflowInput } from "@/api";
+import { api, type WorkflowInfo, type WorkflowRun } from "@/api";
+import { AttachButton, AttachmentStrip, useAttachmentDraft } from "@/components/ComposerParts";
+import { WorkflowInputFields } from "@/components/workflows/WorkflowInputFields";
 import { PRIMARY } from "@/components/bots/BotsArea";
+import { attachmentLabel } from "@/lib/attachments";
 import { useProjects } from "@/lib/daemon";
 import { useRunWorkflow } from "@/lib/daemon/workflows";
-import { initialInputs, missingInputs, workflowTitle } from "@/lib/workflows";
+import { initialInputs, inputsOf, missingInputs, workflowTitle } from "@/lib/workflows";
 
-/** Roda um workflow: em que projeto e com que entradas. `project`: o da última execução, já escolhido. */
-export function RunWorkflowDialog({ workflow, project: suggested, onStarted, onClose }: {
+/**
+ * Roda um workflow: em que projeto, com que entradas e arquivos. `project`: o da última execução, já escolhido. `again`: abre com
+ * tudo o que essa execução usou.
+ */
+export function RunWorkflowDialog({ workflow, project: suggested, again, onStarted, onClose }: {
   workflow: WorkflowInfo;
   project?: string;
+  again?: WorkflowRun;
   onStarted: (run: string) => void;
   onClose: () => void;
 }) {
@@ -25,15 +29,17 @@ export function RunWorkflowDialog({ workflow, project: suggested, onStarted, onC
   const projects = useProjects().data ?? [];
   const run = useRunWorkflow();
   const [chosen, setChosen] = useState<string | null>(null);
-  const [values, setValues] = useState(() => initialInputs(workflow.inputs));
+  const [values, setValues] = useState(() => (again ? inputsOf(workflow.inputs, again.inputs) : initialInputs(workflow.inputs)));
+  const files = useAttachmentDraft((file) => api.uploadPendingAttachment(file));
+  const lost = useFilesOf(again, files.addFiles);
   const known = (id: string | null | undefined) => projects.find((p) => p.id === id)?.id;
-  const project = known(chosen) ?? known(suggested) ?? (projects.length === 1 ? projects[0]!.id : null);
+  const project = known(chosen) ?? known(again?.project ?? suggested) ?? (projects.length === 1 ? projects[0]!.id : null);
   const missing = missingInputs(workflow.inputs, values);
-  const ready = !!project && missing.length === 0 && !run.isPending;
+  const ready = !!project && missing.length === 0 && !run.isPending && !files.uploading;
   const items = projects.map((p) => ({ value: p.id, label: p.name }));
   const submit = () => {
     if (!ready) return;
-    run.mutate({ name: workflow.name, project, inputs: values }, {
+    run.mutate({ name: workflow.name, project, inputs: values, attachments: files.ready.map((a) => a.name) }, {
       onSuccess: (started) => {
         onClose();
         onStarted(started.id);
@@ -65,9 +71,12 @@ export function RunWorkflowDialog({ workflow, project: suggested, onStarted, onC
               <SelectContent>{items.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
             </Select>
           </Field>
-          {workflow.inputs.map((input) => (
-            <InputField key={input.id} input={input} value={values[input.id] ?? ""} onChange={(value) => setValues((old) => ({ ...old, [input.id]: value }))} />
-          ))}
+          <WorkflowInputFields inputs={workflow.inputs} values={values} onChange={setValues} />
+          <div className="flex flex-col items-start gap-2">
+            <AttachmentStrip draft={files} />
+            <AttachButton draft={files} className="h-8 gap-1.5 text-xs">{t("workflows.attach")}</AttachButton>
+            {(files.error || lost) && <p role="alert" className="text-failed text-xs">{files.error ?? t("workflows.attachLost")}</p>}
+          </div>
           {run.isError && <p role="alert" className="text-failed text-sm wrap-anywhere">{run.error.message}</p>}
           <div className="flex items-center justify-end gap-2">
             <DialogClose>{t("workflows.cancel")}</DialogClose>
@@ -81,31 +90,22 @@ export function RunWorkflowDialog({ workflow, project: suggested, onStarted, onC
   );
 }
 
-function InputField({ input, value, onChange }: { input: WorkflowInput; value: string; onChange: (value: string) => void }) {
-  const { t } = useTranslation();
-  const label = input.prompt?.trim() || input.id;
-  if (input.type === "bool") {
-    return (
-      <Field className="flex-row items-center gap-2">
-        <Switch checked={value === "true"} onCheckedChange={(checked) => onChange(String(checked))}><SwitchThumb /></Switch>
-        <FieldLabel>{label}</FieldLabel>
-      </Field>
-    );
-  }
-  const items = input.choices.map((choice) => ({ value: choice, label: choice }));
-  return (
-    <Field>
-      <FieldLabel>{input.required ? label : t("workflows.optional", { label })}</FieldLabel>
-      {input.type === "choice" ? (
-        <Select value={value || null} items={items} placeholder={t("workflows.choose")} onValueChange={(v) => typeof v === "string" && onChange(v)}>
-          <SelectTrigger className="w-full justify-between"><SelectValue /></SelectTrigger>
-          <SelectContent>{items.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
-        </Select>
-      ) : input.type === "text" ? (
-        <Textarea rows={5} value={value} onChange={(e) => onChange(e.currentTarget.value)} />
-      ) : (
-        <Input value={value} autoComplete="off" spellCheck={input.type !== "path"} onChange={(e) => onChange(e.currentTarget.value)} />
-      )}
-    </Field>
-  );
+/** Traz os arquivos de uma execução anterior para o rascunho, uma vez. Devolve se algum não existe mais. */
+function useFilesOf(run: WorkflowRun | undefined, add: (files: File[]) => void) {
+  const [lost, setLost] = useState(false);
+  const started = useRef(false);
+  const latest = useRef(add);
+  latest.current = add;
+  useEffect(() => {
+    if (!run || started.current) return;
+    started.current = true;
+    void Promise.allSettled((run.attachments ?? []).map(async ({ name, mime }) => {
+      const blob = await api.attachmentBlob(run.id, name);
+      return new File([blob], attachmentLabel(name), { type: mime });
+    })).then((loaded) => {
+      latest.current(loaded.flatMap((file) => (file.status === "fulfilled" ? [file.value] : [])));
+      setLost(loaded.some((file) => file.status === "rejected"));
+    });
+  }, [run]);
+  return lost;
 }

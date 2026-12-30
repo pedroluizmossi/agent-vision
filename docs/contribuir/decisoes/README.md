@@ -131,3 +131,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0089](0089-ficha-da-revisao-e-etapas-finais.md) | Ficha da revisão e etapas finais que rodam sozinhas | 2026-12-30 |
 | [0090](0090-revisao-e-ordem-nos-workflows.md) | Revisão dentro do passo e itens que esperam outros nos workflows | 2026-12-30 |
 | [0091](0091-configuracao-fica-com-o-dono.md) | A configuração fica com o dono dela, e a janela se adapta à largura | 2026-12-30 |
+| [0092](0092-workflows-que-rodam-sozinhos.md) | Workflows que rodam sozinhos, e a divisão que a pessoa muda | 2026-12-30 |

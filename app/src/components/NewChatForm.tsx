@@ -205,11 +205,10 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
 
   /** Uma receita não abre conversa: a execução é que mostra a divisão a conferir e o andamento. */
   const sendToRecipe = async (recipe: Recipe, target: Project) => {
-    if (draft.ready.length > 0) return setError(t("orch.recipe.attachments"));
     setSending(true);
     try {
       const request = context.hasItems ? await context.resolve(prompt.trim()) : prompt.trim();
-      const started = await startRecipe.mutateAsync({ recipe, project: target.id, request });
+      const started = await startRecipe.mutateAsync({ recipe, project: target.id, request, attachments: draft.ready.map((a) => a.name) });
       input?.clear?.(prompt);
       context.clear();
       if (scope) clearDraft(scope);

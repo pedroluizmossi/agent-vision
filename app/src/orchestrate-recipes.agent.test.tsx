@@ -63,10 +63,24 @@ test("a receita nasce do modelo no primeiro uso, roda com o pedido e abre a exec
   expect(form.queryByRole("combobox", { name: "Agent" }), "cada passo diz o próprio modelo").toBeNull();
   write(form, " Integrar a loja ");
   fireEvent.click(form.getByRole("button", { name: "Enviar" }));
-  await waitFor(() => expect(run).toHaveBeenCalledWith("orchestrate-standard", "p", { pedido: "Integrar a loja" }));
+  await waitFor(() => expect(run).toHaveBeenCalledWith("orchestrate-standard", "p", { pedido: "Integrar a loja" }, []));
   expect(api.createWorkflow).toHaveBeenCalledWith("orchestrate-standard", "version: 3\n");
   expect(submit).not.toHaveBeenCalled();
   await waitFor(() => expect(router.state.location.href).toMatch(/\/workflows\?.*run=r1/));
+});
+
+test("a receita leva os anexos do pedido", async () => {
+  const run = vi.spyOn(api, "runWorkflow").mockResolvedValue({ id: "r1" } as never);
+  vi.spyOn(api, "uploadPendingAttachment").mockResolvedValue({ name: "0123-tela.txt", path: "/x", mime: "text/plain" });
+  localStorage.setItem("av.orchMode", JSON.stringify("orchestrate-standard"));
+  const { form } = await openForm();
+  write(form, "Integrar");
+  const file = new File(["x"], "tela.txt", { type: "text/plain" });
+  fireEvent.change(document.querySelector<HTMLInputElement>("form input[type=file]")!, { target: { files: [file] } });
+  await form.findByText("tela.txt");
+  await waitFor(() => expect((form.getByRole("button", { name: "Enviar" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(form.getByRole("button", { name: "Enviar" }));
+  await waitFor(() => expect(run).toHaveBeenCalledWith("orchestrate-standard", "p", { pedido: "Integrar" }, ["0123-tela.txt"]));
 });
 
 test("a receita que a pessoa mudou é a que vale, e a que pede mais entradas avisa", async () => {
