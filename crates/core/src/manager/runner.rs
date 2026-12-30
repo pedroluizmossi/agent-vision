@@ -592,7 +592,8 @@ impl Runner {
         self.park(false);
         if let Some(ticket) = self.ticket.take() {
             let mgr = self.mgr.clone();
-            let limit = || mgr.limits().max_active;
+            let task = self.task.clone();
+            let limit = || off_runtime(|| mgr.plan_limits_of(&task).max_active);
             if !self.forced() && !ticket.try_acquire(limit()) {
                 self.set_waiting(Some(WaitReason::Subtask));
                 loop {

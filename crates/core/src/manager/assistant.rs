@@ -48,6 +48,7 @@ use uuid::Uuid;
 use crate::integrations::{ProjectRef, ProviderId};
 use crate::assistant::{self, ActionClass, ActionState, AssistantAction, AssistantLevel, AssistantSettings, DecidedBy, Reach};
 use crate::cuts;
+use crate::orchestration_profiles::OrchestrationProfile;
 use crate::providers::Capability;
 use crate::task_pull::PullText;
 use crate::work::WorkItem;
@@ -978,15 +979,16 @@ impl Manager {
     }
 
     /// Políticas exibidas na prévia e conferidas de novo antes de gravar o plano.
-    pub(super) fn supervision_preview(&self) -> Result<Value> {
+    pub(super) fn supervision_preview(&self, profile: Option<&OrchestrationProfile>) -> Result<Value> {
         let limits = self.limits();
+        let plan = self.plan_limits(profile);
         let fallback = match limits.work_fallback_preset {
             Some(id) => self.presets()?.into_iter().find(|p| p.id == id)
                 .map(|p| json!({"id":id, "name":p.name, "revision":p.updated_at})),
             None => None,
         };
         Ok(json!({
-            "retries":limits.work_retries, "corrections":limits.work_corrections,
+            "retries":plan.retries, "corrections":plan.corrections,
             "timeout":limits.work_timeout_secs, "delay":limits.retry_delay_secs, "fallback":fallback
         }))
     }
@@ -999,15 +1001,15 @@ impl Manager {
     }
 
     /// O usuário aprova o que a prévia mostrou, e a pasta ou os limites podem ter mudado depois dela.
-    pub(super) fn check_plan_preview(&self, arguments: &Value, project: &Project) -> Result<()> {
-        let max_active = self.limits().max_active;
+    pub(super) fn check_plan_preview(&self, arguments: &Value, project: &Project, profile: Option<&OrchestrationProfile>) -> Result<()> {
+        let max_active = self.plan_limits(profile).max_active;
         if arguments["max_active"] != json!(max_active) {
             return Err(invalid(format!(
                 "o limite de subtarefas simultâneas mudou de {} para {max_active} depois desta prévia. Peça uma nova prévia",
                 arguments["max_active"]
             )));
         }
-        if arguments["supervision"] != self.supervision_preview()? || arguments["cwd"] != project.path {
+        if arguments["supervision"] != self.supervision_preview(profile)? || arguments["cwd"] != project.path {
             return Err(invalid("a pasta ou os limites mudaram. Peça uma nova prévia"));
         }
         Ok(())
@@ -1103,7 +1105,7 @@ impl Manager {
             "preset_revision": preset.as_ref().map(|p| p.updated_at),
             "plan": plan, "new_plan": new_plan, "refs": refs, "referenced": referenced,
             "max_active": self.limits().max_active,
-            "supervision": work.map(|_| self.supervision_preview()).transpose()?,
+            "supervision": work.map(|_| self.supervision_preview(None)).transpose()?,
             "project_name": project.name,
             "cwd": project.path,
             "prompt": prompt,
@@ -1173,7 +1175,7 @@ impl Manager {
                     if project.paused || conversation.closed_at.is_some() || conversation.status == crate::TaskStatus::Cancelled {
                         return Err(invalid("projeto pausado ou conversa encerrada"));
                     }
-                    self.check_plan_preview(arguments, &project)?;
+                    self.check_plan_preview(arguments, &project, None)?;
                     let limits = self.limits();
                     if limits.max_depth < 2 {
                         return Err(invalid(format!(

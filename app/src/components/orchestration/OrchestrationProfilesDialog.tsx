@@ -120,7 +120,7 @@ function emptyForm(): FormState {
     isolated: true,
     max_parallel: 4,
     retries: 1,
-    corrections: 1,
+    corrections: 2,
     reviewAgent: false,
     reviewHuman: false,
     perTask: [],
@@ -319,6 +319,18 @@ export function OrchestrationProfilesDialog() {
                   onValueChange={(v) => setForm({ ...form, max_parallel: Math.max(1, Math.min(16, Number(v) || 1)) })}
                 />
               </Field>
+              {(["retries", "corrections"] as const).map((key) => (
+                <Field key={key}>
+                  <FieldLabel>{t(`orch.profiles.${key}`)}</FieldLabel>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={10}
+                    value={String(form[key])}
+                    onValueChange={(v) => setForm({ ...form, [key]: Math.max(0, Math.min(10, Number(v) || 0)) })}
+                  />
+                </Field>
+              ))}
             </div>
             <Field>
               <FieldLabel>{t("orch.profiles.description")}</FieldLabel>

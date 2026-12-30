@@ -89,6 +89,43 @@ fn profile_of(policy: &Value) -> Option<OrchestrationProfile> {
     serde_json::from_value(policy["profile"].clone()).ok()
 }
 
+/// Quantas subtarefas um plano roda ao mesmo tempo, e quanto ele repete e corrige sozinho.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::manager) struct PlanLimits {
+    pub max_active: usize,
+    pub retries: u32,
+    pub corrections: u32,
+}
+
+fn parent_of(c: &Connection, id: Uuid) -> anyhow::Result<Option<Uuid>> {
+    let parent: Option<String> =
+        c.query_row("SELECT json_extract(data,'$.parent_id') FROM tasks WHERE id=?1", [id.to_string()], |r| r.get(0)).optional()?.flatten();
+    Ok(parent.map(|s| s.parse()).transpose()?)
+}
+
+/// A política do plano mais perto da tarefa `id`, dela para cima na árvore, que serve para `wanted`.
+fn nearest_policy(c: &Connection, id: Uuid, mut parent: Option<Uuid>, wanted: impl Fn(&Value) -> bool) -> anyhow::Result<Option<Value>> {
+    let mut id = Some(id);
+    let mut seen = std::collections::HashSet::new();
+    while let Some(key) = id {
+        if !seen.insert(key) {
+            anyhow::bail!("ciclo na árvore de tarefas")
+        }
+        if c.query_row("SELECT EXISTS(SELECT 1 FROM plan_controls WHERE lead=?1)", [key.to_string()], |r| r.get::<_, bool>(0))? {
+            let policy = v::control(c, key)?;
+            if wanted(&policy) {
+                return Ok(Some(policy));
+            }
+        }
+        id = parent;
+        parent = match id {
+            Some(p) => parent_of(c, p)?,
+            None => None,
+        };
+    }
+    Ok(None)
+}
+
 fn all_accepted(items: &[WorkItem]) -> bool {
     !items.is_empty() && items.iter().all(|i| i.status == super::WorkStatus::Accepted)
 }
@@ -354,6 +391,10 @@ impl Manager {
         if action == "check" {
             self.resume_lead(id);
         }
+        if action == "profile" {
+            // O perfil novo pode deixar rodar mais ao mesmo tempo.
+            self.inner.subtask_slots.limit_changed();
+        }
         if matches!(action, "resume" | "profile" | "skip_stage") {
             self.advance_stages(id);
         }
@@ -502,41 +543,39 @@ impl Manager {
     }
 
     pub(in crate::manager) fn plan_paused(&self, t: &Task) -> bool {
-        self.inner
-            .store
-            .read_work(|c| {
-                let mut id = Some(t.id);
-                let mut parent = t.parent_id;
-                let mut seen = std::collections::HashSet::new();
-                while let Some(key) = id {
-                    if !seen.insert(key) {
-                        anyhow::bail!("ciclo na árvore de tarefas")
-                    }
-                    if c.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM plan_controls WHERE lead=?1)",
-                        [key.to_string()],
-                        |r| r.get::<_, bool>(0),
-                    )? {
-                        return Ok(v::control(c, key)?["paused"] == true);
-                    }
-                    id = parent;
-                    parent = match id {
-                        Some(p) => c
-                            .query_row(
-                                "SELECT json_extract(data,'$.parent_id') FROM tasks WHERE id=?1",
-                                [p.to_string()],
-                                |r| r.get::<_, Option<String>>(0),
-                            )
-                            .optional()?
-                            .flatten()
-                            .map(|s| s.parse())
-                            .transpose()?,
-                        None => None,
-                    };
-                }
-                Ok(false)
-            })
-            .unwrap_or(true)
+        self.inner.store.read_work(|c| Ok(nearest_policy(c, t.id, t.parent_id, |_| true)?.is_some_and(|policy| policy["paused"] == true))).unwrap_or(true)
+    }
+
+    /// Os limites do plano a que a tarefa pertence: os do perfil gravado nele mais perto, senão os do daemon.
+    pub(in crate::manager) fn plan_limits_of(&self, t: &Task) -> PlanLimits {
+        self.inner.store.read_work(|c| self.plan_limits_in(c, t.id, t.parent_id)).unwrap_or_else(|e| {
+            tracing::warn!(task = %t.id, "não deu para ler os limites do plano: {e:#}");
+            self.plan_limits(None)
+        })
+    }
+
+    /// As correções automáticas de quem coordena `lead`.
+    pub(super) fn corrections_of(&self, c: &Connection, lead: Uuid) -> anyhow::Result<u32> {
+        Ok(self.plan_limits_in(c, lead, parent_of(c, lead)?)?.corrections)
+    }
+
+    fn plan_limits_in(&self, c: &Connection, id: Uuid, parent: Option<Uuid>) -> anyhow::Result<PlanLimits> {
+        let policy = nearest_policy(c, id, parent, |policy| !policy["profile"].is_null())?;
+        Ok(self.plan_limits(policy.as_ref().and_then(profile_of).as_ref()))
+    }
+
+    /// Os limites de um plano com este perfil. Só o que a pessoa criou tem limites próprios: o embutido segue os do daemon, que
+    /// ela pode ter mudado. `AV_MAX_SUBTASKS` protege a máquina: o perfil o baixa, nunca o passa.
+    pub(in crate::manager) fn plan_limits(&self, profile: Option<&OrchestrationProfile>) -> PlanLimits {
+        let limits = self.limits();
+        match profile.filter(|p| !p.builtin) {
+            Some(p) => PlanLimits {
+                max_active: limits.max_active.min(usize::from(p.max_parallel.max(1))),
+                retries: p.retries.into(),
+                corrections: p.corrections.into(),
+            },
+            None => PlanLimits { max_active: limits.max_active, retries: limits.work_retries.into(), corrections: limits.work_corrections.into() },
+        }
     }
 }
 

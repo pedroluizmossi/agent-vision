@@ -34,5 +34,6 @@ apenas como instrução ao agent, então o plano aparecia com o perfil Padrão, 
 ## Consequências
 
 - Um perfil com etapa automática passa a gastar um turno de agent no fim de cada plano. Era o que a tela já dizia.
-- O máximo em paralelo, as repetições e as correções do perfil continuam sem ser impostos.
+- O máximo em paralelo, as repetições e as correções de um perfil da pessoa valem no plano e já aparecem na prévia. Os dos perfis
+  embutidos não: ali seguem os limites do daemon, que ela pode ter mudado. `AV_MAX_SUBTASKS` continua sendo o teto.
 - Se o daemon parar entre o fim de uma etapa e a abertura da seguinte, a seguinte espera o próximo turno, o **Retomar** ou o clique.

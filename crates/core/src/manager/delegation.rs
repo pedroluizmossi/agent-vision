@@ -235,7 +235,7 @@ impl Manager {
 
     /// Em que lugar da fila de subtarefas a tarefa está; `None` se ela tem (ou já vai ter) vaga.
     pub fn queue_position(&self, task: &Task) -> Option<usize> {
-        self.inner.subtask_slots.position(Self::slot_key(task), task.id, self.limits().max_active)
+        self.inner.subtask_slots.position(Self::slot_key(task), task.id, self.plan_limits_of(task).max_active)
     }
 
     /// Enquanto a guarda vive, a tarefa espera outras e a vaga dela fica livre.
@@ -351,6 +351,11 @@ impl Manager {
         Self::reviewed_task(task).is_some()
     }
 
+    /// A tarefa registra a ficha da revisão (`finish_review`): revisa a worktree de outra ou o passo de um workflow.
+    pub fn uses_review_form(task: &Task) -> bool {
+        task.spec.review_of.is_some() || task.meta.contains_key(super::workflows::META_REVIEW)
+    }
+
     /// A tarefa cuja worktree a `changes` mostra: a revisada; num passo de workflow, a dona da worktree em que ele roda, ou
     /// ele mesmo, se a dele nasceu com o trabalho de outros passos (`manager/workflows/folders.rs`).
     pub fn reviewed_task(task: &Task) -> Option<Uuid> {
@@ -382,6 +387,7 @@ impl Manager {
         let base = self.inner.orchestration.get()?;
         let delegate = self.can_delegate(task);
         if !Self::uses_review(task)
+            && !Self::uses_review_form(task)
             // Só leitura não liga o MCP só pelo aviso: no Claude Code, o MCP tira a tarefa do modo `plan`
             // (`autonomia.md`), e a pergunta no fim do turno não precisa de ferramenta.
             && !(Self::uses_parent_tools(task) && task.spec.autonomy != Autonomy::ReadOnly)

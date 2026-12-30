@@ -289,17 +289,19 @@ pub(super) fn form(conn: &Connection, reviewer: &Task) -> anyhow::Result<Option<
 
 /// O veredito de uma revisão que terminou bem: o da ficha ou, sem ela, o da última linha da resposta.
 pub(super) fn verdict(conn: &Connection, reviewer: &Task) -> anyhow::Result<Option<bool>> {
-    if !reviewer.status.succeeded() || reviewer.asking {
+    if !reviewer.status.succeeded() {
         return Ok(None);
     }
-    if let Some(form) = form(conn, reviewer)? {
-        return Ok(Some(form.approved));
-    }
-    Ok(match reviewer.summary.as_deref().and_then(|s| s.trim().lines().last()).map(str::trim) {
-        Some(review_form::APPROVED) => Some(true),
-        Some(review_form::CHANGES) => Some(false),
-        _ => None,
-    })
+    let said = match form(conn, reviewer)? {
+        Some(form) => Some(form.approved),
+        None => match reviewer.summary.as_deref().and_then(|s| s.trim().lines().last()).map(str::trim) {
+            Some(review_form::APPROVED) => Some(true),
+            Some(review_form::CHANGES) => Some(false),
+            _ => None,
+        },
+    };
+    // Reprovar perguntando ainda é reprovar; aprovar com uma pergunta em aberto espera a resposta dela.
+    Ok(said.filter(|approved| !(*approved && reviewer.asking)))
 }
 
 pub(super) fn approved(conn: &Connection, reviewer: &Task, record: &Value) -> anyhow::Result<bool> {
@@ -311,8 +313,8 @@ impl Manager {
     pub fn finish_review(&self, reviewer: Uuid, args: &Value) -> Result<String> {
         let form = review_form::read(args).map_err(|e| invalid(&e))?;
         let review = self.get_task(reviewer)?;
-        if review.spec.review_of.is_none() {
-            return Err(invalid("esta tarefa não revisa a worktree de outra"));
+        if !Manager::uses_review_form(&review) {
+            return Err(invalid("esta tarefa não revisa o trabalho de outra"));
         }
         if review.status != crate::TaskStatus::Running {
             return Err(conflict("a ficha só vale no turno da revisão"));
@@ -323,11 +325,16 @@ impl Manager {
 
     /// A ficha da revisão, se `task` é uma e a registrou no último turno.
     pub(crate) fn review_form(&self, task: &Task) -> Option<ReviewForm> {
-        task.spec.review_of?;
+        Self::uses_review_form(task).then_some(())?;
         self.inner.store.read_work(|c| form(c, task)).unwrap_or_else(|e| {
             tracing::warn!(task = %task.id, "a ficha da revisão não foi lida: {e}");
             None
         })
+    }
+
+    /// O veredito e a ficha de quem revisou, no último turno dele.
+    pub(in crate::manager) fn review_verdict(&self, reviewer: &Task) -> Result<(Option<bool>, Option<ReviewForm>)> {
+        Ok(self.inner.store.read_work(|c| Ok((verdict(c, reviewer)?, form(c, reviewer)?)))?)
     }
 
     /// O que o turno de uma revisão recebe além do pedido: como terminar e, num plano, o diff e os critérios.

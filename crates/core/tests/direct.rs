@@ -455,3 +455,26 @@ async fn a_aprovacao_grava_no_plano_o_perfil_escolhido_no_envio() {
         s.settled(chat.id).await;
     }
 }
+
+/// O perfil da pessoa vale já na prévia que ela aprova e, depois, nas vagas e nas correções; o embutido segue os limites do daemon.
+#[tokio::test]
+async fn os_limites_do_perfil_valem_na_previa_e_no_plano() {
+    for (chosen, active, retries, corrections) in [("meu", 1, 3, 0), ("standard", 10, 1, 2)] {
+        let s = scene();
+        let input = json!({ "name": "Meu", "max_parallel": 1, "retries": 3, "corrections": 0 });
+        s.mgr.save_orchestration_profile(serde_json::from_value(input).unwrap()).unwrap();
+        let mut meta = role();
+        meta.insert(av_core::direct::META_PROFILE.to_owned(), chosen.to_owned());
+        let sent = s.mgr.submit_with(s.spec(json!({})), SubmitOptions { meta, ..Default::default() }).unwrap().0;
+        let chat = s.settled(sent.id).await;
+        let proposal = s.propose(chat.id).await;
+        let shown = &proposal.arguments;
+        assert_eq!(
+            (&shown["max_active"], &shown["supervision"]["retries"], &shown["supervision"]["corrections"]),
+            (&json!(active), &json!(retries), &json!(corrections)),
+            "{chosen}"
+        );
+        assert_eq!(s.mgr.assistant_decide(chat.id, proposal.id, true).await.unwrap().state, ActionState::Done);
+        s.settled(chat.id).await;
+    }
+}
