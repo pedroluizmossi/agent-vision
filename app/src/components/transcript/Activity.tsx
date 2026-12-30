@@ -1,6 +1,6 @@
 // Uma ferramenta ou um raciocínio, numa linha que abre.
 
-import { useContext } from "react";
+import { useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FilePenIcon, GlobeIcon, TerminalIcon, WrenchIcon } from "lucide-react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
@@ -14,6 +14,8 @@ import { isEditPreview, ToolEdit } from "@/components/EditPreview";
 import { runsCommand, toolPreview } from "@/lib/permissions";
 import { CallInStatusLine } from "@/lib/turn-status";
 import { shortDetail } from "@/lib/work-steps";
+import { toolLabel } from "@/lib/tool-label";
+import { useRevealed } from "@/lib/transcript-reveal";
 import { ChangeRoots } from "@/components/ChangedFiles";
 import type { ToolCall, ToolResult } from "./transcript-parts";
 
@@ -35,6 +37,7 @@ export function Activity({
   detail,
   tone,
   compact = false,
+  callId,
   children,
 }: {
   icon: React.ReactNode;
@@ -43,11 +46,15 @@ export function Activity({
   tone?: "running" | "error";
   /** Linha baixa e miúda: chamadas e raciocínio não competem com o texto do agent. */
   compact?: boolean;
+  /** A chamada desta linha, para a tela levar até ela (`jumpToCall`). */
+  callId?: string;
   children: React.ReactNode;
 }) {
   const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  useRevealed(callId ? [callId] : [], () => setOpen(true));
   return (
-    <Collapsible>
+    <Collapsible open={open} onOpenChange={setOpen} data-call={callId}>
       <CollapsibleTrigger
         className={cx(
           "text-muted-fg hover:text-fg flex h-auto max-w-full min-w-0 items-center gap-2 rounded-md border-0 bg-transparent px-0 text-left [&_svg]:shrink-0",
@@ -112,7 +119,8 @@ export function ToolActivity({
   return (
     <Activity
       icon={<Icon />}
-      title={name ?? t("transcript.toolResult")}
+      title={name ? toolLabel(name, call.input) : t("transcript.toolResult")}
+      callId={call?.id}
       detail={shortDetail(summary, roots)}
       // A chamada que a linha acima do campo mostra andando fica parada aqui: um sinal só.
       tone={failed ? "error" : running && call && !result && call.id !== inLine ? "running" : undefined}

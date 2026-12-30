@@ -17,9 +17,11 @@ export function useTurnLine(task: Task, messages: ReadonlyArray<UIMessage>, part
   const now = useMemo(() => turnStatus(task, messages, partialMode), [task, messages, partialMode]);
   const [last, setLast] = useState<{ task: string; tool: ToolStatus } | null>(null);
   const tool = now?.kind === "tool" ? now : null;
-  const between = now?.kind === "working" || now?.kind === "thinking" || now?.kind === "writing";
+  // Entre uma ferramenta e outra do subagente, o que sobra na linha é a chamada que o abriu.
+  const between = now?.kind === "working" || now?.kind === "thinking" || now?.kind === "writing"
+    || (tool != null && last?.tool.parent === tool.id);
   const held = between && last?.task === task.id ? last.tool : null;
-  if (tool ? last?.tool !== tool : last && !held) setLast(tool && { task: task.id, tool });
+  if (tool && !held ? last?.tool !== tool : last && !held) setLast(tool && { task: task.id, tool });
   useEffect(() => {
     if (!held) return;
     const timer = setTimeout(() => setLast(null), TOOL_HOLD_MS);

@@ -69,3 +69,18 @@ test("o que pede atenção e outra tarefa entram na hora, sem o comando de antes
 test("antes da primeira coisa do agent, quem diz Trabalhando… é a conversa", () => {
   expect(open([user]).result.current).toEqual({ line: null, call: { call: null, busy: false } });
 });
+
+test("entre uma ferramenta e outra do subagente, a linha segura a última dele", () => {
+  const spawn = { type: "tool-call", id: "s", name: "Agent", input: { description: "Procurar" }, state: "input-complete" };
+  const nested = (done: boolean) => [user, {
+    id: "a", role: "assistant", metadata: { parents: { n: "s" } },
+    parts: [spawn, { type: "tool-call", id: "n", name: "Bash", input: { command: "rg x" }, state: "input-complete" },
+      ...(done ? [{ type: "tool-result", toolCallId: "n", content: "ok", state: "complete" }] : [])],
+  } as unknown as UIMessage];
+  const { result, rerender } = open(nested(false));
+  expect(result.current.line).toMatchObject({ id: "n", parent: "s" });
+  rerender({ task, messages: nested(true) });
+  expect(result.current.line).toMatchObject({ id: "n", ended: true });
+  act(() => void vi.advanceTimersByTime(TOOL_HOLD_MS));
+  expect(result.current.line).toMatchObject({ id: "s", detail: "Procurar" });
+});

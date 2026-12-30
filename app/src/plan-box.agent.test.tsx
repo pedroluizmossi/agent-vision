@@ -131,3 +131,23 @@ test("se o daemon recusar, o plano continua na tela", async () => {
   expect(screen.getByRole("button", { name: /^Plano encerrado/ })).toBeTruthy();
   expect(document.activeElement).toBe(dismiss);
 });
+
+test("um plano longo recolhe o que já foi feito, e a escolha de fechar vale para a próxima vez", async () => {
+  const steps = Array.from({ length: 12 }, (_, i) => `Passo ${i + 1}`);
+  const long = [
+    planned[0]!,
+    { type: "tool_call", id: "p", name: "mcp__agent_vision__update_plan", input: { steps, current: 9 } },
+    { type: "tool_result", id: "p", output: "ok", is_error: false },
+  ];
+  const { view } = open({ ...base, status: "running" }, long);
+  const list = within(await screen.findByRole("list", { name: "Plano do agent" }));
+  expect(list.queryByText("Passo 1")).toBeNull();
+  expect(list.getByText("Passo 9")).toBeTruthy();
+  fireEvent.click(list.getByRole("button", { name: "8 passos feitos" }));
+  expect(list.getByText("Passo 1")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Plano · 8 de 12 feitos/ }));
+  await waitFor(() => expect(screen.queryByRole("list", { name: "Plano do agent" })).toBeNull());
+  view.unmount();
+  open({ ...base, status: "running" }, long);
+  expect((await screen.findByRole("button", { name: /Plano · 8 de 12 feitos/ })).getAttribute("aria-expanded")).toBe("false");
+});

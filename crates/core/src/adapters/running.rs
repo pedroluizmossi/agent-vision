@@ -1,10 +1,11 @@
 //! Os comandos que um processo vivo está rodando e o fim da saída de cada um, para o app mostrar o que roda em segundo
-//! plano (ADR 0063).
+//! plano (ADR 0063) e a última linha do comando que segura o agent (ADR 0086).
 //!
 //! - **Só em memória**: morre com o processo da CLI. Nada daqui vai para o log, o banco ou o barramento.
 //! - Cada CLI conta a saída de um jeito: o Codex manda pedaços, o Oh My Pi manda o texto inteiro a cada mudança, e o Claude
 //!   Code e o Antigravity gravam um arquivo, que só é lido quando alguém pede ([`crate::manager`]).
-//! - **O caminho do arquivo vem da CLI, nunca do texto do agent**, e o nome dele tem de ser o do comando.
+//! - **O caminho do arquivo vem da CLI, nunca do texto do agent**, e o nome dele tem de ser o do comando. Em primeiro plano o
+//!   Claude Code só diz o id do comando (`task_started`): a pasta sai da sessão dele ([`claude_tasks_dir`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -20,7 +21,7 @@ const MAX_COMMANDS: usize = 100;
 
 /// O registro de um processo, dividido entre quem lê a CLI e quem responde ao app.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Running(Arc<Mutex<Vec<Command>>>);
+pub(crate) struct Running(Arc<Mutex<Vec<Command>>>, Arc<Mutex<Option<PathBuf>>>);
 
 #[derive(Debug, Clone)]
 struct Command {
@@ -119,15 +120,36 @@ impl Running {
         })
     }
 
-    /// O comando e a origem da saída de um id do segundo plano.
-    pub(crate) fn get(&self, task: &str) -> Option<(String, Output)> {
-        self.with(|all| all.iter().find(|c| c.task.as_deref() == Some(task)).map(|c| (c.text.clone(), c.output.clone())))
+    /// O comando e a origem da saída, por um id do segundo plano ou pelo da chamada que está rodando.
+    pub(crate) fn get(&self, id: &str) -> Option<(String, Output)> {
+        self.with(|all| {
+            let found = all.iter().find(|c| c.task.as_deref() == Some(id)).or_else(|| all.iter().find(|c| c.call == id));
+            found.map(|c| (c.text.clone(), c.output.clone()))
+        })
+    }
+
+    /// O comando de primeiro plano `call` grava a saída no arquivo do id `task`, na pasta da sessão.
+    fn claude_file(&self, call: &str, task: &str) {
+        let dir = self.1.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        if let Some(dir) = dir.filter(|_| safe(task)) {
+            self.change(call, |c| c.output = Output::File(dir.join(format!("{task}.output"))));
+        }
     }
 
     /// Uma linha do Claude Code. O fim de um comando em segundo plano vem na lista ([`Running::keep_tasks`]).
     pub(crate) fn claude_line(&self, v: &Value) {
         let parts = || v["message"]["content"].as_array().into_iter().flatten();
         match v["type"].as_str() {
+            Some("system") if v["subtype"] == "init" => {
+                if let (Some(cwd), Some(session)) = (v["cwd"].as_str(), v["session_id"].as_str()) {
+                    *self.1.lock().unwrap_or_else(|p| p.into_inner()) = claude_tasks_dir(cwd, session);
+                }
+            }
+            Some("system") if v["subtype"] == "task_started" && v["is_backgrounded"] != true && v["task_type"] == "local_bash" => {
+                if let (Some(call), Some(task)) = (v["tool_use_id"].as_str(), v["task_id"].as_str()) {
+                    self.claude_file(call, task);
+                }
+            }
             Some("assistant") => {
                 for part in parts().filter(|p| p["type"] == "tool_use") {
                     if let (Some(id), Some("Bash" | "PowerShell"), Some(command)) = (part["id"].as_str(), part["name"].as_str(), part["input"]["command"].as_str()) {
@@ -189,7 +211,6 @@ impl Running {
             if self.get(&task.task_id).is_some() {
                 continue;
             }
-            let safe = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
             let file = home.zip(task.task_id.split_once('/')).filter(|(_, (conversation, name))| safe(conversation) && safe(name)).map(
                 |(home, (conversation, name))| home.join("brain").join(conversation).join(".system_generated").join("tasks").join(format!("{name}.log")),
             );
@@ -197,6 +218,26 @@ impl Running {
             self.detach(&task.task_id, &task.task_id, file);
         }
     }
+}
+
+/// Um id que pode virar nome de arquivo.
+fn safe(id: &str) -> bool {
+    !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Onde o Claude Code grava a saída dos comandos de uma sessão enquanto eles rodam: `<tmp>/claude-<uid>/<pasta>/<sessão>/tasks`.
+/// A CLI não documenta isso (conferido na 2.1.358, no Linux). Se ela mudar, o arquivo não existe e a saída só não aparece.
+fn claude_tasks_dir(cwd: &str, session: &str) -> Option<PathBuf> {
+    #[cfg(unix)]
+    // SAFETY: `getuid` não recebe nada e nunca falha.
+    let owner = format!("claude-{}", unsafe { libc::getuid() });
+    // PENDENTE: não conferido no Windows.
+    #[cfg(windows)]
+    let owner = "claude";
+    // A CLI troca cada unidade UTF-16: um emoji vira dois `-`.
+    let folder: String = cwd.chars().flat_map(|c| std::iter::repeat_n(if c.is_ascii_alphanumeric() { c } else { '-' }, c.len_utf16())).collect();
+    let tmp = std::env::var_os("CLAUDE_CODE_TMPDIR").map_or_else(std::env::temp_dir, PathBuf::from);
+    safe(session).then(|| tmp.join(owner).join(folder).join(session).join("tasks"))
 }
 
 /// O arquivo é o do comando (`<id>.<ext>`), num caminho absoluto deste computador.
@@ -297,6 +338,35 @@ mod tests {
         r.claude_line(&done("d", json!({ "stdout": "ok" })));
         r.keep_tasks(&[BackgroundTask { task_id: "b1".into(), kind: None, description: None }]);
         assert_eq!(r.with(|all| all.len()), 1);
+    }
+
+    #[test]
+    fn claude_em_primeiro_plano_acha_o_arquivo_pela_sessao_e_pelo_id_do_comando() {
+        let r = Running::default();
+        let started = |call: &str, task: &str, extra: Value| {
+            let mut v = json!({ "type": "system", "subtype": "task_started", "task_id": task, "tool_use_id": call, "is_backgrounded": false, "task_type": "local_bash" });
+            v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            v
+        };
+        let call = |id: &str| json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": id, "name": "Bash", "input": { "command": "cargo test" } }] } });
+        r.claude_line(&json!({ "type": "system", "subtype": "init", "cwd": "/home/eu/meu.proj", "session_id": "s-1" }));
+        for id in ["a", "b", "c", "d"] {
+            r.claude_line(&call(id));
+        }
+        r.claude_line(&started("a", "b1", json!({})));
+        let Some((command, Output::File(file))) = r.get("a") else { panic!("sem arquivo") };
+        assert_eq!(command, "cargo test");
+        assert!(file.ends_with("-home-eu-meu-proj/s-1/tasks/b1.output"), "{file:?}");
+        // Um id que sairia da pasta, o que não é comando e o que já foi para o segundo plano não ganham arquivo por aqui.
+        r.claude_line(&started("b", "../x", json!({})));
+        r.claude_line(&started("c", "b3", json!({ "task_type": "local_agent" })));
+        r.claude_line(&started("d", "b4", json!({ "is_backgrounded": true })));
+        for id in ["b", "c", "d"] {
+            assert_eq!(text(&r, id), (String::new(), false));
+        }
+        assert!(r.tasks().is_empty(), "primeiro plano não entra na lista do segundo");
+        r.claude_line(&json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": "a" }] }, "tool_use_result": { "stdout": "ok" } }));
+        assert!(r.get("a").is_none());
     }
 
     #[test]

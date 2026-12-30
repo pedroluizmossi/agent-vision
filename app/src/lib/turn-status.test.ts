@@ -34,7 +34,7 @@ test("pensando, escrevendo, a ferramenta que ainda não respondeu, ou só trabal
     { type: "tool-result", toolCallId: "c1", content: "ok", state: "complete" },
     { type: "tool-call", id: "c2", name: "Bash", input: { command: "cargo test" }, state: "input-complete" },
   ] as UIMessage["parts"];
-  expect(turnStatus(running, [assistant(parts)])).toEqual({ kind: "tool", id: "c2", name: "Bash", detail: "cargo test" });
+  expect(turnStatus(running, [assistant(parts)])).toMatchObject({ kind: "tool", id: "c2", message: "a", name: "Bash", detail: "cargo test" });
   // `file_change` e `web_search` do Codex chegam prontos, sem resultado: não prendem o estado.
   const codex = [
     { type: "tool-call", id: "call-3", name: "file_change", input: { changes: [] }, state: "input-complete" },
@@ -43,9 +43,31 @@ test("pensando, escrevendo, a ferramenta que ainda não respondeu, ou só trabal
   expect(turnStatus(running, [assistant(parts.slice(0, 2))])).toEqual({ kind: "working" });
 });
 
-test("a ferramenta diz desde quando roda e quantas outras rodam junto", () => {
-  const start = "2026-12-22T12:00:00Z";
-  const parts = ["c1", "c2", "c3"].map((id) => ({ type: "tool-call", id, name: "Bash", input: { command: id }, state: "input-complete" })) as UIMessage["parts"];
-  expect(turnStatus({ status: "running", waiting: null }, [assistant(parts, { spans: { c3: { start } } })]))
-    .toEqual({ kind: "tool", id: "c3", name: "Bash", detail: "c3", since: start, more: 2 });
+const start = "2026-12-22T12:00:00Z";
+const busy = { status: "running", waiting: null } as const;
+const call = (id: string, name: string, input: object) => ({ type: "tool-call", id, name, input, state: "input-complete" }) as UIMessage["parts"][number];
+
+test("a ferramenta diz desde quando roda e quais rodam junto", () => {
+  const parts = ["c1", "c2", "c3"].map((id) => call(id, "Bash", { command: id }));
+  const now = turnStatus(busy, [assistant(parts, { spans: { c1: { start } } })]);
+  expect(now).toMatchObject({ kind: "tool", id: "c1", detail: "c1", since: start, others: [{ id: "c2" }, { id: "c3" }] });
+});
+
+test("uma leitura ao lado não tira da linha o comando que segura o agent", () => {
+  const parts = [call("c1", "Bash", { command: "cargo test" }), call("c2", "Read", { file_path: "a.log" })];
+  expect(turnStatus(busy, [assistant(parts)])).toMatchObject({ id: "c1", others: [{ id: "c2", detail: "a.log" }] });
+  // Sem comando, vale a última coisa que ele começou.
+  expect(turnStatus(busy, [assistant([call("c0", "Glob", { pattern: "*" }), parts[1]!])])).toMatchObject({ id: "c2" });
+});
+
+test("a ferramenta do subagente diz de quem é, e a chamada que o abriu não conta como outra", () => {
+  const spawn = call("s", "Agent", { description: "Procurar usos" });
+  const nested = call("n", "Bash", { command: "rg usos" });
+  const parents = { n: "s" };
+  const now = turnStatus(busy, [assistant([spawn, nested], { parents })]);
+  expect(now).toMatchObject({ id: "n", parent: "s", detail: "rg usos" });
+  expect(now).not.toHaveProperty("others");
+  // Parado entre uma ferramenta e outra, aparece o subagente; e o que o agent faz por conta própria vem antes.
+  expect(turnStatus(busy, [assistant([spawn], { parents })])).toMatchObject({ id: "s", detail: "Procurar usos" });
+  expect(turnStatus(busy, [assistant([spawn, nested, call("r", "Read", { file_path: "b" })], { parents })])).toMatchObject({ id: "r", others: [{ id: "n" }] });
 });

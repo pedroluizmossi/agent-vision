@@ -164,6 +164,10 @@ export type UserSettings = {
   detailWidth: number;
   detailDensity: "inherit" | Density;
   detailsOpen: boolean;
+  /** O plano do agent aberto enquanto ele trabalha; recolher ou abrir na conversa muda aqui. */
+  planOpen: boolean;
+  /** A última linha da saída de um comando demorado, na linha acima do campo. */
+  commandOutput: boolean;
   detailIdentity: boolean;
   detailModelId: boolean;
   detailFullPath: boolean;
@@ -422,6 +426,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   detailWidth: 352,
   detailDensity: "inherit",
   detailsOpen: true,
+  planOpen: true,
+  commandOutput: true,
   detailIdentity: true,
   detailModelId: false,
   detailFullPath: false,
@@ -613,6 +619,8 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     detailLayout: readDetailLayout(values.detailLayout),
     detailWidth: typeof values.detailWidth === "number" && Number.isFinite(values.detailWidth) ? detailWidth(values.detailWidth) : d.detailWidth,
     detailDensity: oneOf(["inherit", ...DENSITIES] as const, values.detailDensity, d.detailDensity),
+    planOpen: bool(values.planOpen, d.planOpen),
+    commandOutput: bool(values.commandOutput, d.commandOutput),
     detailsOpen: bool(values.detailsOpen, bool(readValue("av.layout.chatDetails"), d.detailsOpen)),
     detailIdentity: bool(values.detailIdentity, d.detailIdentity),
     detailModelId: bool(values.detailModelId, d.detailModelId),

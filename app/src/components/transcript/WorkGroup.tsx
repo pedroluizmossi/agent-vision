@@ -10,6 +10,8 @@ import type { AgentToolCall } from "@/lib/agent-messages";
 import { cx } from "@/lib/cx";
 import { useUserSettings } from "@/lib/settings-context";
 import { CallInStatusLine } from "@/lib/turn-status";
+import { toolLabel } from "@/lib/tool-label";
+import { useRevealed } from "@/lib/transcript-reveal";
 import type { ToolPatch } from "@/bindings/core";
 import { elapsed } from "@/lib/format";
 import { toolPreview } from "@/lib/permissions";
@@ -71,7 +73,7 @@ function useWorkSummary() {
       const words = t(`transcript.work.${kind}`, { count: n });
       if (kind !== "other") return words;
       // As outras ferramentas só se reconhecem pelo nome.
-      return `${words} (${[...new Set(calls.filter((call) => call.kind === "other").map((call) => call.name))].join(", ")})`;
+      return `${words} (${[...new Set(calls.filter((call) => call.kind === "other").map((call) => toolLabel(call.name, call.input)))].join(", ")})`;
     }).join(", ");
     return text.charAt(0).toLocaleUpperCase() + text.slice(1);
   };
@@ -168,14 +170,19 @@ export function groupWork(items: PartItem[], { liveEnd, taskId, titles, newPart 
 type WorkItem = PartItem & { work: WorkInfo };
 
 /** Uma linha que abre o que tem dentro. Sem `open`, ela mesma guarda se está aberta. */
-function Fold({ open, onOpenChange, head, children }: {
+function Fold({ open: controlled, onOpenChange, calls = [], head, children }: {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** As chamadas de dentro: ir até uma delas abre a linha. */
+  calls?: string[];
   head: ReactNode;
   children: ReactNode;
 }) {
+  const [own, setOwn] = useState(false);
+  const change = onOpenChange ?? setOwn;
+  useRevealed(calls, () => change(true));
   return (
-    <Collapsible {...(open === undefined ? {} : { open, onOpenChange })}>
+    <Collapsible open={controlled ?? own} onOpenChange={change}>
       <CollapsibleTrigger
         className="text-muted-fg hover:text-fg group flex h-auto min-h-6 w-full min-w-0 items-center gap-2 rounded-md border-0 bg-transparent px-0 py-0.5 text-start text-xs [&_svg]:size-3.5 [&_svg]:shrink-0"
       >
@@ -260,6 +267,7 @@ function Calls({ items }: { items: WorkItem[] }) {
     return (
       <Fold
         key={`alike-${entry[0]!.item.key}`}
+        calls={entry.map(({ item }) => item.key)}
         head={
           <>
             {calls.some((call) => call.pending) ? <Spinner /> : <TerminalIcon aria-hidden />}
@@ -285,6 +293,7 @@ function ScriptStep({ step }: { step: Step<{ item: WorkItem }> }) {
   const calls = items.map((item) => item.work);
   return (
     <Fold
+      calls={items.map((item) => item.key)}
       head={
         <>
           {pending.length > 0 ? <Spinner /> : <ScrollTextIcon aria-hidden />}
@@ -326,6 +335,7 @@ function WorkGroup({ items, live, titles }: { items: WorkItem[]; live: boolean; 
     <Fold
       open={open}
       onOpenChange={setManual}
+      calls={items.map((item) => item.key)}
       head={
         <>
           {/* Sem chamada pendente, quem diz que o turno segue é o "Trabalhando…" abaixo do bloco. */}

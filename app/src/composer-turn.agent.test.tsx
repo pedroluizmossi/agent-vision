@@ -141,7 +141,7 @@ test("a resposta pronta mostra a hora em que acabou, com ou sem o resultado do t
   }
 });
 
-test("duas chamadas juntas: a linha mostra a última e o bloco, a outra", async () => {
+test("duas chamadas juntas: a linha mostra o comando que segura o agent e o bloco, a outra", async () => {
   setup(base, numbered([
     { type: "user_message", text: "rode os testes" },
     { type: "tool_call", id: "c1", name: "Bash", input: { command: "pnpm test" } },
@@ -149,11 +149,54 @@ test("duas chamadas juntas: a linha mostra a última e o bloco, a outra", async 
   ]));
   renderTask(base);
   const status = (await screen.findByText("Rodando Bash")).closest("[role=status]")!;
-  expect(status.textContent).toBe("Rodando Bashcargo test+1");
+  expect(status.textContent).toBe("Rodando Bashpnpm test");
   const block = screen.getByRole("button", { name: /^Rodou 2 comandos/ });
-  expect(block.textContent).toContain("pnpm test");
-  expect(block.textContent).not.toContain("cargo test");
+  expect(block.textContent).toContain("cargo test");
+  expect(block.textContent).not.toContain("pnpm test");
+  // O +1 diz qual é a outra, e leva até ela na conversa.
+  fireEvent.click(screen.getByRole("button", { name: "Mais 1 ferramenta roda ao mesmo tempo" }));
+  const other = await screen.findByRole("button", { name: /^Rodando Bash\s*cargo test/ });
+  expect(document.querySelector('[data-call="c2"]')).toBeNull();
+  fireEvent.click(other);
+  await waitFor(() => expect(within(document.querySelector<HTMLElement>('[data-call="c2"]')!).getAllByRole("button")[0]!.getAttribute("aria-expanded")).toBe("true"));
 });
+
+test("clicar na linha abre a chamada na conversa, dentro do bloco fechado", async () => {
+  setup(base, numbered([
+    { type: "user_message", text: "rode os testes" },
+    { type: "tool_call", id: "c1", name: "Read", input: { file_path: "a.ts" } },
+    { type: "tool_result", id: "c1", output: "ok", is_error: false },
+    { type: "tool_call", id: "c9", name: "Bash", input: { command: "cargo test" } },
+  ]));
+  renderTask(base);
+  const line = await screen.findByRole("button", { name: /^Rodando Bash\s*cargo test/ });
+  expect(document.querySelector('[data-call="c9"]')).toBeNull();
+  fireEvent.click(line);
+  await waitFor(() => expect(document.querySelector('[data-call="c9"]')?.querySelector("[aria-expanded]")?.getAttribute("aria-expanded")).toBe("true"));
+});
+
+test("a ferramenta de um plugin aparece pelo nome de ler, sem o JSON da entrada", async () => {
+  setup(base, numbered([
+    { type: "user_message", text: "desenhe" },
+    { type: "tool_call", id: "c1", name: "mcp__agent_vision__excalidraw__add_elements", input: { board: "b1", elements: [{ x: 1 }] } },
+  ]));
+  renderTask(base);
+  const line = await screen.findByText("Usando Excalidraw: add elements");
+  expect(line.closest("[role=status]")!.textContent).toBe("Usando Excalidraw: add elements");
+});
+
+test("um comando demorado mostra a última linha da saída, e clicar abre o resto", async () => {
+  const read = vi.spyOn(api, "backgroundCommand").mockResolvedValue({ command: "cargo test", output: "test a ... ok\ntest b ... ok\n\n", cut: false });
+  setup(base, working);
+  renderTask(base);
+  await screen.findByText("Rodando Bash");
+  expect(read).not.toHaveBeenCalled();
+  const output = await screen.findByRole("button", { name: "Saída do comando" }, { timeout: 4500 });
+  expect(output.textContent).toBe("test b ... ok");
+  expect(read).toHaveBeenCalledWith(base.id, "c1");
+  fireEvent.click(output);
+  expect((await screen.findByRole("dialog")).textContent).toContain("test a ... ok");
+}, 10_000);
 
 test("com um plano, o que o agent faz agora fica na faixa dele", async () => {
   setup(base, numbered([

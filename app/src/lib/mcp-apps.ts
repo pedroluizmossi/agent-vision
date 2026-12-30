@@ -23,7 +23,7 @@ const SOURCE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
  * O nome da ferramenta no MCP do daemon (`<fonte>__<ferramenta>`), sem o que cada CLI põe na frente: `mcp__agent_vision__…` no
  * Claude Code, `agent_vision.…` no Codex e no Antigravity, e `av_call`, com o nome nos argumentos, no Oh My Pi.
  */
-function daemonTool(name: string, input?: unknown): string {
+export function daemonTool(name: string, input?: unknown): string {
   if (name === "av_call") {
     const called = input && typeof input === "object" ? (input as Record<string, unknown>).name : undefined;
     return typeof called === "string" ? called : name;

@@ -190,10 +190,15 @@ quando há espaço (Automático) ou desliga.
   mandar outra mensagem, usar **Enviar agora** ou tirar as da fila. A fila é do daemon: fechar o app não a perde.
 - Quando só falta um comando em segundo plano, a mensagem da fila sai na hora, com as imagens, e o comando continua. A que
   pede para reabrir a CLI, como voltar ao esforço **Padrão**, espera e mostra **Sai no fim deste turno**.
-- Com o agent trabalhando, uma linha acima do campo diz o que ele faz agora: **Rodando Bash** com o comando e há quanto tempo ele roda (**+1** se outra ferramenta roda junto),
-  **Pensando…**, **Escrevendo…**, **Um comando roda em segundo plano** (ou **Um subagente trabalha em segundo plano**), **O provedor do modelo falhou; tentativa 2 de 10** com o motivo
+- Com o agent trabalhando, uma linha acima do campo diz o que ele faz agora: **Rodando Bash** com o comando, há quanto tempo ele roda e há quanto tempo o **turno** está aberto.
+  Ela também diz **Pensando…**, **Escrevendo…**, **Um comando roda em segundo plano** (ou **Um subagente trabalha em segundo plano**), **O provedor do modelo falhou; tentativa 2 de 10** com o motivo
   (o aviso some quando o modelo volta), **Esperando você aprovar uma ferramenta** ou **Esperando você responder às perguntas do agent**.
-  A linha fica até o fim do turno: entre um comando e outro ela mantém o último por um segundo e depois diz **Trabalhando…**.
+  - A linha fica até o fim do turno: entre um comando e outro ela mantém o último por um segundo e depois diz **Trabalhando…**.
+  - Com várias ferramentas ao mesmo tempo, ela mostra o comando que segura o agent. **+1** abre a lista das outras.
+  - **Subagente:** na frente do nome diz que a ferramenta é de um subagente.
+  - Clicar no comando, ou numa ferramenta da lista, leva até ela na conversa, já aberta.
+  - Quando um comando passa de 3 segundos, aparece a última linha que ele escreveu; clicar nela abre o fim da saída. Vale para o Claude Code, o Codex e o Oh My Pi
+    com a sessão viva. **Saída do comando ao vivo**, em Configurações → Conversa, desliga.
 - **Mandar para o segundo plano** aparece nessa linha quando um comando passa de 3 segundos. O comando continua, e o agent
   volta a responder: use quando um teste ou uma compilação demora e você quer seguir a conversa. No Codex e no Oh My Pi o app
   faz isso com uma mensagem curta, que aparece na conversa. No Antigravity o botão não existe, porque a CLI solta o comando
@@ -349,7 +354,8 @@ delegou ([Comunicação entre agents](comunicacao.md)).
 
 Quando o agent monta uma lista de passos (a `update_plan` do agent-vision no Claude Code, o plano do
 Codex, o `todo` do Oh My Pi, o `update_steps` do Antigravity), ela aparece numa faixa acima do campo: **Plano · 2 de 5 feitos**, com o passo em andamento quando está recolhida. Clicar abre a
-lista inteira. O passo muda assim que o agent pede, mesmo que a chamada ainda espere um comando acabar. O plano sai do log da
+lista, que rola quando é longa e já começa no passo de agora. Os passos feitos no começo viram uma linha, como **15 passos feitos**; clicar nela mostra todos. Recolher ou
+abrir o plano com o agent trabalhando vale para as outras conversas também (**Plano do agent aberto**, em Configurações → Conversa). O passo muda assim que o agent pede, mesmo que a chamada ainda espere um comando acabar. O plano sai do log da
 tarefa, então vale também para conversas antigas.
 
 O agent às vezes termina o trabalho sem marcar os passos. Por isso a faixa sai de cena sozinha:

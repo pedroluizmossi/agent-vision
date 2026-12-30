@@ -32,6 +32,8 @@ projeto no disco do Windows (`C:\...`).
 - **Executar no terminal.** O [comando da conversa](../guias/app/terminais.md#executar-um-comando-da-conversa) abre uma aba nova a
   cada clique: no Windows o daemon ainda não sabe dizer se um terminal aberto está livre. No PowerShell, o comando roda sem
   aparecer antes da saída. O `cmd` só recebe um comando de uma linha e sem tabs.
+- **Saída do comando ao vivo.** A [última linha de um comando demorado](../guias/app/tarefa.md#campo-da-conversa) do Claude Code não foi conferida no
+  Windows: se a CLI gravar a saída em outra pasta, a linha só não aparece.
 - **Encerrar é à força.** Cada CLI, ferramenta e serviço roda num Job Object, e encerrar mata a árvore
   inteira na hora, sem o prazo do `SIGTERM` do Linux: cancelar uma tarefa, o tempo máximo e o desligamento
   do daemon ([Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md#execução-e-fim-do-turno)). Um serviço recebe

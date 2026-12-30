@@ -1102,7 +1102,8 @@ impl Manager {
         handle.control(Control::StopTask(task_id.to_owned()), CONTROL_TIMEOUT).await.map_err(ManagerError::Invalid)
     }
 
-    /// O comando em segundo plano `task_id` e o fim da saída dele até agora (ADR 0063). Os campos ficam vazios no que a
+    /// O comando em segundo plano `task_id` e o fim da saída dele até agora (ADR 0063). Também aceita o id da chamada que
+    /// ainda segura o agent (ADR 0086). Os campos ficam vazios no que a
     /// CLI não conta, e também quando ele já acabou. Lê arquivo: chame fora do runtime.
     pub fn background_command(&self, id: Uuid, task_id: &str) -> super::Result<BackgroundCommand> {
         self.get_task(id)?;

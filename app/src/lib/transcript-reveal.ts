@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
+
 /**
  * Leva a rolagem até uma mensagem que a conversa ainda não montou (`useTranscriptWindow`). O painel de detalhes e a
  * conversa são irmãos na tela: quem mostra a conversa registra como montar uma mensagem, e o painel só pede.
@@ -18,6 +20,50 @@ export function jumpToSubagent(id: string, messageId: string) {
   const block = () => document.querySelector(`[data-subagent="${escapeId(id)}"]`);
   if (!block()) for (const reveal of windows) reveal(messageId);
   (block() ?? document.querySelector(`[data-message="${escapeId(messageId)}"]`))?.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+/** A chamada que a tela pediu para ver: os blocos fechados em volta dela abrem (`useRevealed`). */
+let revealed: { id: string } | null = null;
+const listeners = new Set<() => void>();
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+};
+
+/** Avisa quem tem dentro uma chamada pedida por [`jumpToCall`], a cada pedido. */
+export function useRevealed(ids: readonly string[], open: () => void) {
+  const asked = useSyncExternalStore(subscribe, () => revealed);
+  const mine = asked != null && ids.includes(asked.id) ? asked : null;
+  const done = useRef<object | null>(null);
+  useLayoutEffect(() => {
+    if (!mine || done.current === mine) return;
+    done.current = mine;
+    open();
+  });
+}
+
+/** Quantos quadros esperar a chamada aparecer: cada bloco fechado só monta o de dentro depois de abrir. */
+const REVEAL_FRAMES = 12;
+
+/**
+ * Mostra uma chamada na conversa, aberta e no meio da tela. A de um subagente com a própria tela não está ali: leva ao bloco dele,
+ * e na falta dele, à mensagem.
+ */
+export function jumpToCall({ id, message, parent }: { id: string; message: string; parent?: string }) {
+  const find = (selector: string, value: string) => document.querySelector<HTMLElement>(`[${selector}="${escapeId(value)}"]`);
+  if (!find("data-message", message)) for (const reveal of windows) reveal(message);
+  revealed = { id };
+  for (const listener of listeners) listener();
+  const look = (left: number, steady: number) => {
+    const call = find("data-call", id);
+    const target = call ?? (left > 0 ? null : (parent && find("data-subagent", parent)) || find("data-message", message));
+    target?.scrollIntoView({ block: "center" });
+    // As mensagens fora da tela têm altura provisória: a posição é conferida de novo nos quadros seguintes.
+    if (left > 0 && steady > 0) requestAnimationFrame(() => look(left - 1, call ? steady - 1 : steady));
+    // O pedido foi atendido: um bloco montado depois não abre por causa dele.
+    else revealed = null;
+  };
+  look(REVEAL_FRAMES, 3);
 }
 
 /** A linha de uma mensagem dentro de `root`, montando-a antes se a conversa ainda não chegou nela. */

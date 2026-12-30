@@ -3,11 +3,10 @@ import { canResume } from "@/lib/bulk";
 import { assistantMention, isAssistantConversation, isDirectOrchestration, showsAssistantActions } from "@/lib/assistant";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { UIMessage } from "@tanstack/ai";
-import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@ui-sdk/react/toast";
-import { ArrowDownIcon, ArrowUpIcon, BrainIcon, CornerRightDownIcon, CheckIcon, HourglassIcon, ListPlusIcon, LoaderCircleIcon, PencilIcon, RotateCcwIcon, SendHorizontalIcon, ShieldQuestionIcon, SquareIcon, XIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ListPlusIcon, PencilIcon, RotateCcwIcon, SendHorizontalIcon, SquareIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
@@ -20,10 +19,9 @@ import {
   AlertDialogTitle,
 } from "@ui-sdk/react/alert-dialog";
 import { AGENT_LABEL, api, isIdle, isSettled, type Attachment, type Autonomy, type Task } from "@/api";
-import type { ProviderRetry } from "@/bindings/core";
 import { answeredByField, optionAnswer, questionsForUser, type AnswerChoice } from "@/lib/asked-question";
 import { nextMode } from "@/lib/autonomy";
-import { useAgentFeature, useBots, useCancelTask, useClaudeAccounts, useModels, useMoveToBackground, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage, useTaskEvents } from "@/lib/daemon";
+import { useAgentFeature, useBots, useCancelTask, useClaudeAccounts, useModels, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage, useTaskEvents } from "@/lib/daemon";
 import { botMention } from "@/lib/bot-mention";
 import { useContextDraft } from "./ContextChips";
 import { DueCommands, useDueCommands } from "./CommandResults";
@@ -41,23 +39,19 @@ import { backgroundKind, runningBackground } from "@/lib/background";
 import { useSubagentScope } from "./SubagentScope";
 import type { TurnStatus } from "@/lib/turn-status";
 import { PermissionCard } from "./PermissionCard";
-import { retryText } from "./WaitReason";
 import { PlanBox } from "./PlanBox";
 import { modelSwitchRereads, taskCacheTtl } from "@/lib/prompt-cache";
 import { useWarmOnTyping } from "@/lib/warm";
 import { cx } from "@/lib/cx";
-import { shortDetail } from "@/lib/work-steps";
-import { taskRoots } from "./ChangedFiles";
 import { shiftImageMarks } from "@/lib/image-marks";
-import { useNow } from "@/hooks/use-now";
-import { basename, count, elapsed, timeOfDay } from "@/lib/format";
+import { basename } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import { useFlip } from "@/lib/use-flip";
 import type { Startup } from "@/lib/agent-startup";
 import { StartupHelp } from "./StartupHelp";
+import { TurnLine } from "./TurnLine";
 import { taskDraftScope, useDraftState } from "@/lib/drafts";
 import { useTaskDraft } from "@/lib/task-workspace";
-import { runsCommand } from "@/lib/permissions";
 import { catalogName } from "@/lib/model-variants";
 import { answeredAsChosen, changedOptions, NO_OPTIONS, queuedEffort, type LastRequest, type TurnOptions } from "@/lib/task-chat";
 import { ComposerLine, LineAutonomy } from "./ComposerLine";
@@ -121,10 +115,6 @@ export function Composer({
   const enters = useUserSettings().messageDuringTurn === "enter";
   const { text, setText } = useTaskDraft(task);
   const scope = taskDraftScope(task.id);
-  const status = useMemo(
-    () => line?.kind === "tool" ? { ...line, detail: shortDetail(line.detail, taskRoots(task)) } : line,
-    [task, line],
-  );
   const events = useTaskEvents(task.id).data;
   const working = useSubagentScope()?.rows.some((row) => row.status === "running") ?? false;
   const background = useMemo(() => backgroundKind(runningBackground(task, events), working), [task, events, working]);
@@ -333,15 +323,7 @@ export function Composer({
   const changeMode = !running && !blocked && !permission && !ownMode;
 
   // Com um plano à vista, a linha fica dentro da faixa dele: passo e comando dizem juntos onde o agent está.
-  const statusLine = status ? (
-    <TurnStatusLine
-      background={background}
-      status={status}
-      question={permission?.tool === QUESTION_TOOL}
-      action={status.kind === "tool" && !status.ended && runsCommand(status.name) && has(task.agent, "to_background")
-        ? <ToBackgroundButton key={status.id} taskId={task.id} /> : null}
-    />
-  ) : null;
+  const statusLine = line && <TurnLine task={task} status={line} background={background} question={permission?.tool === QUESTION_TOOL} />;
 
   return (
     <form
@@ -563,82 +545,6 @@ function useStop(task: Task, appendText: (text: string) => void) {
   return { can, busy, stop };
 }
 
-/** O que o turno faz agora, numa linha acima do campo; o agent esperando você vem em destaque. */
-/** A nova tentativa, com a hora dela quando falta o bastante para importar. */
-function retryLine(retry: ProviderRetry, t: TFunction) {
-  const text = retryText(retry, t);
-  const next = retry.next_at ? Date.parse(retry.next_at) : 0;
-  return next - Date.parse(retry.at) >= 5_000 ? `${text} · ${t("task.turn.retryAt", { when: timeOfDay(retry.next_at!) })}` : text;
-}
-
-/** Quanto um comando segura o agent antes de o botão aparecer: os curtos acabam antes, e o botão só piscaria. */
-const TO_BACKGROUND_DELAY_MS = 3000;
-
-/** Solta o agent do comando em andamento, como o Ctrl+B do terminal. */
-function ToBackgroundButton({ taskId }: { taskId: string }) {
-  const { t } = useTranslation();
-  const move = useMoveToBackground();
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setShown(true), TO_BACKGROUND_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, []);
-  if (!shown) return null;
-  return (
-    <Button
-      className="text-muted-fg hover:text-fg h-auto shrink-0 gap-1 border-transparent bg-transparent px-1.5 py-0.5 text-xs shadow-none"
-      title={t("task.turn.toBackgroundHint")}
-      disabled={move.isPending || move.isSuccess}
-      onClick={() => move.mutate(taskId, { onError: (e) => toast.error(t("task.turn.toBackgroundError"), { description: e.message }) })}
-    >
-      <CornerRightDownIcon aria-hidden /> {t("task.turn.toBackground")}
-    </Button>
-  );
-}
-
-/** Há quanto tempo a chamada roda. Fora do `role="status"`: o leitor de tela não fala cada segundo. */
-function RunningFor({ since }: { since: string }) {
-  const { t } = useTranslation();
-  const seconds = Math.floor((useNow(1000) - Date.parse(since)) / 1000);
-  // Também esconde a espera de um daemon com o relógio adiantado.
-  if (!(seconds >= 1)) return null;
-  return (
-    <span role="timer" title={t("task.turn.since", { time: timeOfDay(since) })} className="text-muted-fg shrink-0 text-xs tabular-nums">
-      {elapsed(seconds * 1000)}
-    </span>
-  );
-}
-
-function TurnStatusLine({ status, question = false, action = null, background }: { status: TurnStatus; question?: boolean; action?: React.ReactNode; background: "command" | "subagent" | "both" }) {
-  const { t } = useTranslation();
-  const spin = "animate-spin motion-reduce:animate-none";
-  const [icon, text, detail, tone] =
-    status.kind === "permission" ? [<ShieldQuestionIcon key="i" />, t(question ? "task.turn.question" : "task.turn.permission"), null, "text-waiting font-medium"]
-    : status.kind === "background" ? [<HourglassIcon key="i" />, t(`task.turn.background.${background}`), null, "text-running"]
-    : status.kind === "retry" ? [<RotateCcwIcon key="i" className={spin} />, retryLine(status.retry, t), status.retry.reason ?? null, "text-waiting"]
-    : status.kind === "thinking" ? [<BrainIcon key="i" className="animate-pulse motion-reduce:animate-none" />, t("task.turn.thinking"), null, "text-muted-fg"]
-    : status.kind === "writing" ? [<LoaderCircleIcon key="i" className={spin} />, t("task.turn.writing"), null, "text-muted-fg"]
-    : status.kind === "tool" ? [<LoaderCircleIcon key="i" className={spin} />, t("task.turn.tool", { tool: status.name }), status.detail, "text-muted-fg"]
-    : [<LoaderCircleIcon key="i" className={spin} />, t("task.turn.working"), null, "text-muted-fg"];
-  return (
-    // O botão desce para outra linha antes de espremer o comando, que só aparece aqui.
-    <div className="flex min-w-0 flex-wrap items-center gap-x-2 [&_svg]:size-3.5 [&_svg]:shrink-0">
-      <div className="flex min-w-[min(100%,22rem)] flex-1 items-center gap-2">
-        <p role="status" className={cx("flex min-w-0 items-center gap-2 text-xs", tone)}>
-          <span aria-hidden className="flex">{icon}</span>
-          <span className="shrink-0">{text}</span>
-          {detail && <span className="min-w-0 truncate font-mono" title={detail}>{detail}</span>}
-          {status.kind === "tool" && status.more && (
-            <span className="shrink-0" title={t("task.turn.moreHint", { count: status.more })}>+{count(status.more)}</span>
-          )}
-        </p>
-        {status.kind === "tool" && status.since && <RunningFor key={status.id} since={status.since} />}
-      </div>
-      {action}
-    </div>
-  );
-}
-
 /** Trocar de modelo com o cache quente: a próxima resposta relê a conversa inteira, mais lenta e mais cara. */
 function ModelSwitchConfirm({ open, onClose }: { open: boolean; onClose: (confirmed: boolean) => void }) {
   const { t } = useTranslation();
@@ -704,7 +610,7 @@ function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => voi
       <h3 className="text-muted-fg text-xs font-medium">{t("task.queue.title", { count: queue.length })}</h3>
       {held && <p className="text-cancelled text-xs">{t("task.queue.held")}</p>}
       {/* A fila pode ter mudado no daemon (mensagem já enviada): a recusa aparece em vez de sumir. */}
-      <ol ref={flip} className="flex flex-col gap-1">
+      <ol ref={flip} className="flex max-h-44 flex-col gap-1 overflow-y-auto overscroll-y-contain">
         {queue.map((item, i) => (
           <li key={item.id} data-flip-id={item.id} className="bg-muted flex items-center gap-2 rounded-md px-3 py-1.5 text-sm">
             <QueuedText text={item.text} />

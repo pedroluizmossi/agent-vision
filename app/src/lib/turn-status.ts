@@ -2,7 +2,8 @@ import { createContext } from "react";
 import type { MessagePart, UIMessage } from "@tanstack/ai";
 import type { ProviderRetry } from "@/bindings/core";
 import type { Task } from "@/api";
-import { toolSummary } from "@/lib/format";
+import { toolDetail } from "@/lib/tool-label";
+import { workKind } from "@/lib/work-summary";
 import { metadataOf } from "@/lib/transcript";
 
 /**
@@ -15,9 +16,23 @@ export type TurnStatus =
   | { kind: "retry"; retry: ProviderRetry }
   | { kind: "thinking" }
   | { kind: "writing" }
-  /** `since`: quando a chamada começou. `more`: quantas outras ainda rodam junto. `ended`: já acabou, e a linha a segura. */
-  | { kind: "tool"; id: string; name: string; detail: string; since?: string; more?: number; ended?: boolean }
+  /** `others`: as que ainda rodam junto. `ended`: já acabou, e a linha a segura. */
+  | ({ kind: "tool"; others?: RunningCall[]; ended?: boolean } & RunningCall)
   | { kind: "working" };
+
+/** Uma chamada em andamento. */
+export interface RunningCall {
+  id: string;
+  /** A mensagem em que ela está, para levar até ela. */
+  message: string;
+  name: string;
+  input?: unknown;
+  detail: string;
+  /** Quando ela começou. */
+  since?: string;
+  /** A chamada que abriu o subagente que a fez. */
+  parent?: string;
+}
 
 type ToolCall = Extract<MessagePart, { type: "tool-call" }>;
 
@@ -42,15 +57,27 @@ export function turnStatus(
   // Nas conversas gravadas até a 0.24, `file_change` e `web_search` do Codex nunca recebem resultado.
   const open = last.parts.filter((p): p is ToolCall =>
     p.type === "tool-call" && !answered.has(p.id) && p.name !== "file_change" && p.name !== "web_search");
-  const pending = open.at(-1);
-  if (pending) {
-    const since = metadataOf(last)?.spans?.[pending.id]?.start;
-    return {
-      kind: "tool", id: pending.id, name: pending.name, detail: toolSummary(pending.input),
-      ...(since && { since }), ...(open.length > 1 && { more: open.length - 1 }),
-    };
-  }
-  return { kind: "working" };
+  const { parents, spans } = metadataOf(last) ?? {};
+  // O subagente que está usando uma ferramenta aparece por ela: contar os dois diria que rodam duas coisas.
+  const busy = new Set(open.flatMap((call) => parents?.[call.id] ?? []));
+  const calls = open.filter((call) => !busy.has(call.id)).map((call): RunningCall => ({
+    id: call.id, message: last.id, name: call.name, input: call.input, detail: toolDetail(call.input),
+    ...(spans?.[call.id]?.start && { since: spans[call.id]!.start }), ...(parents?.[call.id] && { parent: parents[call.id] }),
+  }));
+  const shown = holding(calls);
+  if (!shown) return { kind: "working" };
+  const others = calls.filter((call) => call !== shown);
+  return { kind: "tool", ...shown, ...(others.length > 0 && { others }) };
+}
+
+/**
+ * A chamada que segura o agent: o comando mais antigo dele, que uma leitura curta ao lado não tira da linha; sem comando, a última
+ * coisa que ele começou. O trabalho de um subagente só aparece se o agent não faz nada por conta própria.
+ */
+function holding(calls: RunningCall[]): RunningCall | undefined {
+  const own = calls.filter((call) => !call.parent);
+  const pick = (from: RunningCall[]) => from.find((call) => workKind(call.name) === "command") ?? from.at(-1);
+  return pick(own) ?? pick(calls);
 }
 
 export interface CallInLine {
