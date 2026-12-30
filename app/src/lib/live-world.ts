@@ -1,7 +1,7 @@
 // O Mundo do Ao vivo, em palavras: que terrenos existem, quem está em cada um e o que faz. Não sabe nada de desenho; a cara
 // é do pacote visual (`lib/skins.ts`).
-import { isSettled, succeeded, type ActiveSession, type AgentKind, type Project, type Task } from "@/api";
-import { nodeKey } from "@/lib/comms";
+import { isSettled, succeeded, type ActiveSession, type AgentKind, type Project, type Task, type CommsTree } from "@/api";
+import { lastSent, nodeKey } from "@/lib/comms";
 import type { CompanionMood } from "@/lib/companion";
 import type { LiveHelper, LiveTeam } from "@/lib/live-board";
 import { taskName } from "@/lib/task-name";
@@ -38,7 +38,22 @@ export interface WorldPlot {
   /** O primeiro é quem começou a equipe. */
   actors: WorldActor[];
   helpers: LiveHelper[];
+  /** A última mensagem da equipe. */
+  mail: WorldMail | null;
   session?: ActiveSession;
+}
+
+export interface WorldMail {
+  id: string;
+  /** A chave de quem mandou e a de quem recebe; `null` se não se sabe. */
+  from: string | null;
+  to: string | null;
+  at: number;
+}
+
+function mailOf(tree: CommsTree | undefined): WorldMail | null {
+  const last = lastSent(tree?.messages ?? []);
+  return last && { id: last.id, from: last.from && nodeKey(last.from), to: last.to && nodeKey(last.to), at: Date.parse(last.sent_at!) };
 }
 
 const taskActor = (task: Task, { waits, stalled }: Signals, parent: string | null = null): WorldActor => ({
@@ -65,11 +80,13 @@ const stateOf = (actors: WorldActor[]): PlotState => {
   return has(({ task }) => task?.status === "running") ? "running" : "queued";
 };
 
-export function liveWorld({ teams, sessions, finished, helpers, project, ...signals }: Signals & {
+export function liveWorld({ teams, sessions, finished, helpers, trees, project, ...signals }: Signals & {
   teams: readonly LiveTeam[];
   sessions: readonly ActiveSession[];
   finished: readonly Task[];
   helpers: readonly LiveHelper[];
+  /** As mensagens de cada equipe, pelo id de quem começou (`useCommsTrees`). */
+  trees: Readonly<Record<string, CommsTree>>;
   /** O id do projeto de uma pasta. */
   project: (dir: string) => string | null;
 }): WorldPlot[] {
@@ -83,7 +100,7 @@ export function liveWorld({ teams, sessions, finished, helpers, project, ...sign
     const here = new Set(actors.map((actor) => actor.key));
     return {
       key: actors[0]!.key, kind: "team", title: taskName(root), actors, state: stateOf(actors), project: project(root.origin_dir ?? root.cwd),
-      helpers: helpers.filter((helper) => helper.active && here.has(helper.parent)),
+      helpers: helpers.filter((helper) => helper.active && here.has(helper.parent)), mail: mailOf(trees[root.id]),
     };
   });
   for (const session of sessions) {
@@ -95,11 +112,11 @@ export function liveWorld({ teams, sessions, finished, helpers, project, ...sign
         key, parent: null, agent: session.agent, name: session.title, open: { kind: "session", id: session.id },
         mood: session.phase === "background" ? "background" : session.phase === "running" ? "working" : "resting",
       }],
-      helpers: helpers.filter((helper) => helper.active && helper.parent === key),
+      helpers: helpers.filter((helper) => helper.active && helper.parent === key), mail: null,
     });
   }
   if (finished.length > 0) {
-    plots.push({ key: "finished", kind: "finished", state: "done", title: null, project: null, actors: finished.map((task) => taskActor(task, signals)), helpers: [] });
+    plots.push({ key: "finished", kind: "finished", state: "done", title: null, project: null, actors: finished.map((task) => taskActor(task, signals)), helpers: [], mail: null });
   }
   return plots;
 }

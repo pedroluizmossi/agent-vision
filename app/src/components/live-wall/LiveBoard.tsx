@@ -32,8 +32,7 @@ import { stalledFor } from "@/lib/stall";
 import { taskHeading, taskName } from "@/lib/task-name";
 import { useScope } from "@/lib/workspaces";
 import { ActionButton } from "@/components/ActionButton";
-import { AnswerQuestion } from "@/components/AnswerQuestion";
-import { LiveQuestion } from "@/components/attention/AnswerRows";
+import { Answers } from "./Answers";
 import { DetailsPanel } from "@/components/ConversationDetails";
 import { SubtaskPanel } from "@/components/SubtaskPanel";
 import { DesktopBadge } from "@/components/DesktopBadge";
@@ -45,7 +44,7 @@ import { NowLine } from "@/components/NowLine";
 import { PlainButton } from "@/components/PlainButton";
 import { StatusDot } from "@/components/StatusBadge";
 import { AgentFace, TaskFace } from "@/components/TaskFace";
-import { needsUser, waitsForYou, waitText } from "@/components/WaitReason";
+import { needsUser, waitText } from "@/components/WaitReason";
 import { ActivityList } from "./ActivityList";
 import { LiveEmpty } from "./LiveEmpty";
 import { ServiceRow } from "./ServiceRow";
@@ -252,16 +251,6 @@ function useAsked(task: Task, kind: AnswerKind): string | null {
   if (request?.type !== "permission_request") return null;
   const input = request.input as { questions?: { question?: string }[] } | null;
   return input?.questions?.[0]?.question ?? request.tool;
-}
-
-/** O que responder: o pedido em aberto no meio do turno e as perguntas que o agent registrou. */
-function Answers({ task }: { task: Task }) {
-  return (
-    <>
-      {waitsForYou(task) && <LiveQuestion task={task} />}
-      {questionsForUser(task).map((question) => <AnswerQuestion key={question.number ?? "end"} task={task} question={question} />)}
-    </>
-  );
 }
 
 /** Quem espera o usuário, numa linha: a pergunta à vista, e a resposta ao abrir. */

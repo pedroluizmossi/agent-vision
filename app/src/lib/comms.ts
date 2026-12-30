@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { api, type AgentKind, type AgentMessage, type CommsTree, type CommsView, type MessageStatus, type NodeRef, type Task } from "@/api";
 import { hueColor, nameHash } from "@/lib/project-color";
 
@@ -26,16 +26,25 @@ export function useCommsView(node: NodeRef) {
   });
 }
 
+const treeQuery = (node: NodeRef) => ({
+  queryKey: [COMMS_KEY, "tree", nodeKey(node)],
+  queryFn: () => api.commsTree(node),
+  staleTime: node.kind === "session" ? SESSION_STALE : Infinity,
+  refetchInterval: node.kind === "session" ? SESSION_REFRESH : (false as const),
+  retry: false,
+});
+
 export function useCommsTree(node: NodeRef, enabled = true) {
-  return useQuery({
-    queryKey: [COMMS_KEY, "tree", nodeKey(node)],
-    queryFn: () => api.commsTree(node),
-    staleTime: node.kind === "session" ? SESSION_STALE : Infinity,
-    refetchInterval: node.kind === "session" ? SESSION_REFRESH : false,
-    enabled,
-    retry: false,
-  });
+  return useQuery({ ...treeQuery(node), enabled });
 }
+
+/** Fora do hook e num objeto comum: assim o resultado mantém a identidade enquanto nada muda. */
+const treesByRoot = (results: { data?: CommsTree }[]): Readonly<Record<string, CommsTree>> =>
+  Object.fromEntries(results.flatMap(({ data }) => (data ? [[data.root.id, data]] : [])));
+
+/** As mensagens de várias equipes, pelo id de quem começou cada uma. É a mesma consulta da aba Comunicação. */
+export const useCommsTrees = (roots: readonly string[]) =>
+  useQueries({ queries: roots.map((id) => treeQuery({ kind: "task", id })), combine: treesByRoot });
 
 export function useCommsPending(days: number) {
   return useQuery({
@@ -49,6 +58,10 @@ export function useCommsPending(days: number) {
 
 /** Horário que ordena a mensagem: o envio, ou a chegada quando só o destinatário foi visto. */
 export const messageTime = (m: AgentMessage) => m.sent_at ?? m.delivered_at ?? m.read_at;
+
+/** A última mensagem que alguém mandou, ou `null` se ninguém mandou nenhuma. */
+export const lastSent = (messages: readonly AgentMessage[]): AgentMessage | null =>
+  messages.reduce<AgentMessage | null>((last, message) => message.sent_at && (!last || Date.parse(message.sent_at) >= Date.parse(last.sent_at!)) ? message : last, null);
 
 /** Pela data, não pelo texto: `…T10:00:00Z` (sem fração) vem depois de `…T10:00:00.700Z` na comparação de texto. */
 export function sortMessages(list: AgentMessage[]): AgentMessage[] {

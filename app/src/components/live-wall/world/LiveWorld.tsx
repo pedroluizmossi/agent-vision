@@ -1,6 +1,6 @@
 // O palco do Mundo: põe os terrenos do Ao vivo num espaço que se arrasta e aproxima, com a arte do pacote escolhido. Nada aqui
 // conhece um pacote pelo nome.
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Panel, ReactFlow, ReactFlowProvider, useReactFlow, useViewportStore, ViewportPortal, type OnNodesChange } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
@@ -11,13 +11,19 @@ import type { Service } from "@/api";
 import { needsUser } from "@/components/WaitReason";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { usePresence } from "@/hooks/use-presence";
+import { useCommsTrees } from "@/lib/comms";
 import { useProjects } from "@/lib/daemon";
-import { beamPath, bestView, landsOf, liveWorld, worldLayout, type Box, type WorldPlot } from "@/lib/live-world";
+import { bestView, landsOf, liveWorld, worldLayout, type Box, type WorldPlot } from "@/lib/live-world";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { projectOf } from "@/lib/projects";
-import { inLand, skinName, skinOf, SKINS, terrainFor, type Skin, type Terrain } from "@/lib/skins";
+import { inLand, skinName, skinOf, SKINS, terrainFor } from "@/lib/skins";
 import type { LiveCanvasProps } from "../LiveCanvas";
-import { Home, HomeSigns, Plot, Sign, SIGN_GROWS, SIGN_HEIGHT, SIGN_LIFT, type HomeNode, type HomeSignsNode, type PlotNode, type SignNode } from "./WorldNodes";
+import { Beam } from "./Beam";
+import { Home, HomeSigns } from "./Home";
+import type { HomeNode, HomeSignsNode, PlotNode, SignNode } from "./nodes";
+import { Plot } from "./Plot";
+import { Sign, SIGN_GROWS, SIGN_HEIGHT, SIGN_LIFT } from "./Sign";
+import { Water } from "./Water";
 
 const HOME = "home";
 const SIGN_OF = "sign:";
@@ -39,60 +45,6 @@ function Distance({ root }: { root: RefObject<HTMLDivElement | null> }) {
   return null;
 }
 
-/** O mar embaixo de tudo: um ladrilho que anda e cresce com o mapa. Separado para que só ele se redesenhe ao arrastar. */
-function Water({ skin }: { skin: Skin }) {
-  const [x, y, zoom] = useViewportStore((state) => state.transform);
-  const { water, sea } = skin;
-  return (
-    <div
-      aria-hidden data-dense={water?.dense || undefined} data-pixelated={water?.pixelated || undefined} className="av-world-water absolute inset-0"
-      style={{
-        backgroundColor: `light-dark(${sea[0]}, ${sea[1]})`,
-        ...(water && {
-          "--art": `url("${water.url}")`, "--art-night": `url("${water.nightUrl ?? water.url}")`,
-          backgroundSize: `${water.width * zoom}px ${water.height * zoom}px`, backgroundPosition: `${x}px ${y}px`,
-        }),
-      } as CSSProperties}
-    />
-  );
-}
-
-/** Meia largura da poça de luz: cobre um mascote com folga. */
-const LIGHT = 92;
-
-/** A luz do farol sobre quem espera o usuário. Passa por cima de tudo, como luz, e não recebe clique. */
-function Beam({ id, lamp, terrain, asking, at }: {
-  id: string;
-  lamp: { x: number; y: number };
-  terrain: Terrain;
-  /** O lugar de quem espera. */
-  asking: number;
-  at: { x: number; y: number };
-}) {
-  const name = useId();
-  const spot = terrain.spots[asking] ?? terrain.spots[0]!;
-  const pool = { x: at.x - terrain.width / 2 + spot[0], y: at.y + spot[1] - 14, rx: LIGHT, ry: LIGHT * 0.5 };
-  const path = beamPath(lamp, pool);
-  return (
-    <svg aria-hidden data-beam={id} className="av-world-beam" width="1" height="1">
-      <defs>
-        <linearGradient id={`${name}-ray`} gradientUnits="userSpaceOnUse" x1={lamp.x} y1={lamp.y} x2={pool.x} y2={pool.y}>
-          <stop offset="0" stopColor="#ffe9a3" stopOpacity=".85" /><stop offset=".25" stopColor="#ffe9a3" stopOpacity=".4" /><stop offset="1" stopColor="#ffe9a3" stopOpacity="0" />
-        </linearGradient>
-        <radialGradient id={`${name}-pool`}>
-          <stop offset="0" stopColor="#ffe9a3" stopOpacity=".55" /><stop offset=".6" stopColor="#ffe9a3" stopOpacity=".3" /><stop offset="1" stopColor="#ffe9a3" stopOpacity="0" />
-        </radialGradient>
-        <radialGradient id={`${name}-lamp`}>
-          <stop offset="0" stopColor="#fff6d0" stopOpacity=".95" /><stop offset="1" stopColor="#ffe9a3" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      {path && <path d={path} fill={`url(#${name}-ray)`} />}
-      <ellipse cx={pool.x} cy={pool.y} rx={pool.rx} ry={pool.ry} fill={`url(#${name}-pool)`} />
-      <circle cx={lamp.x} cy={lamp.y} r="26" fill={`url(#${name}-lamp)`} />
-    </svg>
-  );
-}
-
 /** A mesma lista de antes enquanto o conteúdo for igual. */
 function useSame(plots: WorldPlot[]): WorldPlot[] {
   const [last, setLast] = useState(plots);
@@ -103,7 +55,7 @@ function useSame(plots: WorldPlot[]): WorldPlot[] {
 }
 
 const equal = (a: WorldPlot, b: WorldPlot) =>
-  a.key === b.key && a.state === b.state && a.title === b.title && a.project === b.project && a.session === b.session
+  a.key === b.key && a.state === b.state && a.title === b.title && a.project === b.project && a.session === b.session && a.mail?.id === b.mail?.id
   && a.actors.length === b.actors.length && a.actors.every((actor, i) => actor.key === b.actors[i]!.key && actor.mood === b.actors[i]!.mood && actor.task === b.actors[i]!.task)
   && a.helpers.length === b.helpers.length && a.helpers.every((helper, i) => helper.key === b.helpers[i]!.key && helper.title === b.helpers[i]!.title);
 
@@ -121,7 +73,8 @@ function World({ teams, sessions, finished, helpers, opened, onOpen, onHelper, f
 
   const projects = useProjects().data;
   // As listas de fora mudam de identidade a cada desenho; o conteúdo, não.
-  const now = liveWorld({ teams, sessions, finished, helpers, waits: needsUser, stalled, project: (dir) => projectOf(dir, projects ?? [])?.id ?? null });
+  const trees = useCommsTrees(teams.map(({ root }) => root.id));
+  const now = liveWorld({ trees, teams, sessions, finished, helpers, waits: needsUser, stalled, project: (dir) => projectOf(dir, projects ?? [])?.id ?? null });
   const shown = usePresence(useSame(now));
   const plots = useMemo(() => shown.map((entry) => entry.item), [shown]);
   const lands = useMemo(() => landsOf(projects ?? []), [projects]);
@@ -156,7 +109,7 @@ function World({ teams, sessions, finished, helpers, opened, onOpen, onHelper, f
       },
       {
         id: SIGN_OF + plot.key, type: "sign", position: { x: spot.x, y: spot.y + terrain.height - SIGN_LIFT }, selectable: false, zIndex: ABOVE_LIGHT,
-        initialWidth: 240, initialHeight: SIGN_HEIGHT, draggable: phase !== "leaving", data: { plot, phase, project, hidden: plot.actors.length - terrain.spots.length },
+        initialWidth: 240, initialHeight: SIGN_HEIGHT, draggable: phase !== "leaving", data: { plot, phase, project, hidden: plot.actors.length - terrain.spots.length, onOpen },
       },
     ];
   });

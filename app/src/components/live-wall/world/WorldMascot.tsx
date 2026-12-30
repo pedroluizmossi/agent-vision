@@ -4,7 +4,7 @@ import { onSheet, SheetMascot } from "@/components/companion/SheetMascot";
 import { AGENT_BRAND } from "@/lib/brands";
 import { mascotOf, type CompanionMood } from "@/lib/companion";
 import { useUserSettings } from "@/lib/settings-context";
-import type { Skin } from "@/lib/skins";
+import type { Skin, Spot } from "@/lib/skins";
 
 /** A altura de um mascote em SVG no terreno; o da folha tem a do próprio desenho. */
 const VECTOR = 112;
@@ -28,4 +28,18 @@ export function WorldMascot({ skin, agent, mood, small = false }: { skin: Skin; 
       <Companion mascot={mascot} mood={mood} />
     </span>
   );
+}
+
+/** O corpo, de pé no lugar dele. A figura tem margem para o que ele segura, e numa ilha cheia ela tomaria o clique do vizinho. */
+const BODY = { width: 60, height: 98 };
+
+/** Onde fica o botão de um mascote, do tamanho do corpo, e onde a figura inteira cai dentro dele. */
+export function hitBox(skin: Skin, [x, y]: Spot, small = false) {
+  const zoom = small ? 0.45 : 1;
+  const [width, height] = [BODY.width * zoom, BODY.height * zoom];
+  const { foot } = mascotBox(skin, small);
+  return {
+    button: { left: x - width / 2, top: y - height, width, height },
+    figure: { left: width / 2 - foot[0], top: height - foot[1] },
+  };
 }

@@ -327,3 +327,15 @@ test("no Mundo, quem acabou de terminar comemora, e quem terminou antes já desc
   expect(await screen.findByRole("button", { name: /^agora · .* · terminou$/, hidden: true })).toBeTruthy();
   expect(screen.getByRole("button", { name: /^antes · .* · parado$/, hidden: true })).toBeTruthy();
 });
+
+test("no Mundo, a pergunta se responde na placa, sem abrir a conversa", async () => {
+  open("world");
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 1200, height: 800, top: 0, left: 0, right: 1200, bottom: 800, x: 0, y: 0, toJSON: () => ({}) });
+  const answer = vi.spyOn(api, "answerQuestion").mockResolvedValue({ ...base, questions: [] });
+  setup([{ ...base, questions: [{ number: 1, text: "Qual banco?", options: ["Postgres", "SQLite"], state: "open", created_at: base.created_at }] }]);
+  fireEvent.click(await screen.findByRole("button", { name: "Responder: migrar o banco", hidden: true }));
+  const box = await screen.findByRole("dialog");
+  fireEvent.click(within(box).getByRole("button", { name: /Postgres/ }));
+  await waitFor(() => expect(answer).toHaveBeenCalled());
+  expect(screen.queryByRole("complementary", { name: /migrar o banco/ })).toBeNull();
+});

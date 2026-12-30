@@ -63,6 +63,8 @@ Cada equipe ou sessão do terminal tem um terreno, com uma placa que diz o nome 
 | Barraca | sessão aberta no terminal |
 | Bandeira e caixas | o que terminou na última hora |
 
+- **Responder**, na placa de quem espera você, abre a pergunta ou o pedido de permissão em cima do mapa, com as opções. O nome da
+  tarefa, ali, abre a conversa.
 - Clique num mascote para abrir a [conversa ao lado](#conversa-ao-lado). O botão direito traz as ações da tarefa.
 - Passe o mouse para ver quem é e o que faz. Numa equipe, uma trilha liga o mascote a quem delegou a ele e a quem ele delegou, e os
   outros ficam apagados.

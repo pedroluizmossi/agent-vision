@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
-import { useQueries } from "@tanstack/react-query";
 import {
   Background, BackgroundVariant, ConnectionMode, MiniMap, Panel, ReactFlow, ReactFlowProvider, useReactFlow,
   type Node, type NodeProps, type OnNodesChange,
@@ -9,10 +8,10 @@ import {
 import "@xyflow/react/dist/base.css";
 import { LayoutGridIcon, MinusIcon, PlusIcon, ScanIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { api, type ActiveSession, type CommsTree, type NodeRef, type Task, type TaskStatus } from "@/api";
+import { type ActiveSession, type NodeRef, type Task, type TaskStatus } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { conversationRoute } from "@/lib/chats";
-import { COMMS_KEY, nodeKey, USER_KEY, type CommsFlowCard } from "@/lib/comms";
+import { nodeKey, useCommsTrees, USER_KEY, type CommsFlowCard } from "@/lib/comms";
 import { useCostDisplay } from "@/lib/cost";
 import { canvasPositions, DONE_KEY, liveFlow, type LiveHelper, type LiveTeam } from "@/lib/live-board";
 import { taskName } from "@/lib/task-name";
@@ -50,9 +49,6 @@ export interface LiveCanvasProps {
   stalled: (task: Task) => boolean;
 }
 
-/** Fora do componente: a mesma função deixa a consulta reaproveitar o resultado enquanto nada muda. */
-const dataOf = (results: { data?: CommsTree }[]) => results.map((result) => result.data);
-
 const sessionKey = (session: Pick<ActiveSession, "agent" | "id">) => nodeKey({ kind: "session", agent: session.agent, id: session.id });
 
 function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, helpers, helperLink, onHelper, stalled }: LiveCanvasProps) {
@@ -63,17 +59,9 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set());
   // Quanto cada cartão foi arrastado do lugar dele. Os de baixo somam o de quem está em cima, e a equipe anda junta.
   const [moved, setMoved] = usePersistentState<Record<string, { x: number; y: number }>>("av.live.moved", {}, 300);
-  const trees = useQueries({
-    queries: teams.map(({ root }) => {
-      const node: NodeRef = { kind: "task", id: root.id };
-      // A mesma consulta da aba Comunicação: o WebSocket a relê quando a árvore muda.
-      return { queryKey: [COMMS_KEY, "tree", nodeKey(node)], queryFn: () => api.commsTree(node), staleTime: Infinity, retry: false };
-    }),
-    combine: dataOf,
-  });
+  const trees = useCommsTrees(teams.map(({ root }) => root.id));
   const { cards, talks, reviews, zone } = useMemo(() => {
-    const byRoot = new Map(teams.flatMap(({ root }, i): [string, CommsTree][] => (trees[i] ? [[root.id, trees[i]]] : [])));
-    const main = liveFlow(teams, byRoot, {
+    const main = liveFlow(teams, new Map(Object.entries(trees)), {
       open: unfolded,
       label: (done, failed) => [t("live.board.done", { count: done }), failed > 0 && t("live.board.failed", { count: failed })].filter(Boolean).join(" · "),
     });

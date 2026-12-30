@@ -1,12 +1,12 @@
 import { expect, test } from "vitest";
-import type { ActiveSession, Task } from "@/api";
+import type { ActiveSession, Task, AgentMessage, CommsTree } from "@/api";
 import type { LiveHelper } from "@/lib/live-board";
 import { beamPath, bestView, landsOf, liveWorld, worldLayout, type Box, partyEnd, PARTY_MS } from "@/lib/live-world";
 import { activeSessionDefaults, taskDefaults } from "@/test/fixtures";
 
 const task = (id: string, patch: Partial<Task> = {}) => ({ ...taskDefaults, id, agent: "claude_code", prompt: id, status: "running", ...patch }) as Task;
 const helper = (parent: string, active = true) => ({ key: `helper:${parent}`, id: "h", agent: "claude_code", parent, title: null, text: null, at: "", active }) as LiveHelper;
-const world = (patch: Partial<Parameters<typeof liveWorld>[0]>) => liveWorld({ teams: [], sessions: [], finished: [], helpers: [], waits: () => false, stalled: () => false, project: () => null, ...patch });
+const world = (patch: Partial<Parameters<typeof liveWorld>[0]>) => liveWorld({ teams: [], sessions: [], finished: [], helpers: [], waits: () => false, stalled: () => false, trees: {}, project: () => null, ...patch });
 
 test("cada equipe tem um terreno, e o estado dele é o que mais pede atenção", () => {
   const root = task("raiz");
@@ -71,6 +71,17 @@ test("quem acaba bem comemora por um instante; quem falhou ou foi cancelado, nã
   expect(partyEnd(task("a", { status: "completed", finished_at }))).toBe(Date.parse(finished_at) + PARTY_MS);
   expect(partyEnd(task("a", { status: "review", finished_at }))).toBeGreaterThan(0);
   expect([task("a", { status: "failed", finished_at }), task("a", { status: "cancelled", finished_at }), task("a"), undefined].map(partyEnd)).toEqual([0, 0, 0, 0]);
+});
+
+test("a equipe traz a última mensagem que alguém mandou", () => {
+  const message = (id: string, sent_at: string | null, to: string) =>
+    ({ id, sent_at, from: { kind: "task", id: "raiz" }, to: { kind: "task", id: to } }) as unknown as AgentMessage;
+  const tree = (messages: AgentMessage[]) => ({ raiz: { root: { kind: "task", id: "raiz" }, nodes: [], messages, truncated: false } as CommsTree });
+  const mail = (messages: AgentMessage[]) => world({ teams: [{ root: task("raiz"), members: [] }], trees: tree(messages) })[0]!.mail;
+  // A que só foi vista chegando não tem de onde sair, e a data vale mais que a ordem.
+  expect(mail([message("b", "2026-01-01T10:00:00.700Z", "neto"), message("a", "2026-01-01T10:00:00Z", "filho"), message("c", null, "outro")]))
+    .toEqual({ id: "b", from: "task:raiz", to: "task:neto", at: Date.parse("2026-01-01T10:00:00.700Z") });
+  expect(mail([])).toBeNull();
 });
 
 test("cada projeto tem a própria terra, e um projeto novo não muda a dos outros", () => {
