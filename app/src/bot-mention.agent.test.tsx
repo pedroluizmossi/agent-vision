@@ -251,7 +251,8 @@ test("no chat novo, a menção com anexo não abre a conversa", async () => {
 });
 
 async function pickReference(name: string) {
-  fireEvent.click(screen.getByRole("button", { name: "Inserir referência" }));
+  fireEvent.click(screen.getByRole("button", { name: "Adicionar à mensagem" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Inserir referência" }));
   fireEvent.click(await screen.findByRole("option", { name }));
   await waitFor(() => expect(screen.queryByRole("combobox", { name: "Buscar referências" })).toBeNull());
   // O campo recebe o foco ao fechar o menu e de novo no quadro seguinte, com o cursor no lugar. Sem esperar o segundo, ele
@@ -376,7 +377,8 @@ test.each([true, false])("workspace oferece só vizinhos diretos e revisa o trec
   const sent = vi.spyOn(api, "sendMessage").mockResolvedValue(base);
   renderTask();
   await screen.findByText("Há um arquivo.", { selector: "p" });
-  fireEvent.click(screen.getByRole("button", { name: "Inserir referência" }));
+  fireEvent.click(screen.getByRole("button", { name: "Adicionar à mensagem" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Inserir referência" }));
   expect(screen.queryByRole("option", { name: /Sem vínculo/ })).toBeNull();
   fireEvent.click(await screen.findByRole("option", { name: /API Loja/ }));
   fireEvent.click(await screen.findByRole("option", { name: /API Loja · README.md/ }));

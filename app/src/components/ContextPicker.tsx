@@ -24,6 +24,8 @@ export function ContextPicker({
   bots,
   onPickBot,
   conversation,
+  anchor,
+  finalFocus,
 }: {
   projectId: string | undefined;
   /** Só o ícone `@` (a caixa de mensagem); o rótulo continua para leitores de tela. */
@@ -35,6 +37,9 @@ export function ContextPicker({
   bots?: Bot[];
   conversation?: { taskId?: string; add: (option: ContextOption) => void };
   onPickBot?: (bot: Bot) => void;
+  /** Onde o menu abre quando quem o chama já tem o botão (o `+` da conversa): sem o `@` próprio. */
+  anchor?: HTMLElement | null;
+  finalFocus?: () => HTMLElement | null;
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
@@ -76,7 +81,7 @@ export function ContextPicker({
       if (next) { setQuery(""); setSourceId(undefined); }
       onOpenChange(next);
     }}>
-      <PopoverTrigger
+      {anchor === undefined && <PopoverTrigger
         disabled={!projectId && !onPickBot}
         aria-label={t("delegate.insertReference")}
         title={t("delegate.insertReference")}
@@ -84,8 +89,8 @@ export function ContextPicker({
       >
         <AtSignIcon aria-hidden className={iconOnly ? "size-4" : "size-3.5"} />
         {!iconOnly && <> <span>{t("delegate.reference")}</span></>}
-      </PopoverTrigger>
-      <PopoverContent className="w-[min(28rem,90vw)]">
+      </PopoverTrigger>}
+      <PopoverContent anchor={anchor} finalFocus={finalFocus} align={anchor === undefined ? undefined : "start"} className="w-[min(28rem,90vw)]">
         <PopoverTitle className="sr-only">{t("delegate.insertReference")}</PopoverTitle>
         {sourceId && <Button className="m-2 self-start text-xs" onClick={() => { setSourceId(undefined); setQuery(""); }}>
           {t("ws.back")} · {source?.name}

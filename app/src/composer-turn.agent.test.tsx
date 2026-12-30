@@ -98,7 +98,13 @@ test("a linha de estado diz o que o turno faz, e Parar devolve a fila à caixa a
   fireEvent.input(field(), { target: { value: "oi" } });
   expect(screen.getByRole("button", { name: "Enviar para este turno" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Parar" })).toBeNull();
+  // Com quebra de linha, o texto ganha a largura toda e os botões descem; de volta a uma linha, sobem.
+  const wrapped = () => field().closest("[data-wrapped]");
+  expect(wrapped()).toBeNull();
+  fireEvent.input(field(), { target: { value: "oi\nvocê" } });
+  expect(wrapped()).toBeTruthy();
   fireEvent.input(field(), { target: { value: "" } });
+  expect(wrapped()).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Parar" }));
 
   await waitFor(() => expect(cancel).toHaveBeenCalledWith(task.id));

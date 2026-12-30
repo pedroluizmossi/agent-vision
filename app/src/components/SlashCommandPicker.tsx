@@ -3,18 +3,19 @@
 import { useMemo, useRef, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Command, CommandEmpty, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList } from "@ui-sdk/react/command";
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
-import { SlashIcon } from "lucide-react";
+import { Popover, PopoverContent, PopoverTitle } from "@ui-sdk/react/popover";
 import type { AgentKind, CommandDetail } from "@/api";
 import { groupCommands, recentCommands, rememberCommand, typedSlash, withCommand } from "@/lib/slash-commands";
 
-function SlashCommandPicker({ agent, commands, open, onOpenChange, onPick, className }: {
+function SlashCommandPicker({ agent, commands, open, onOpenChange, onPick, anchor, finalFocus }: {
   agent: AgentKind;
   commands: readonly CommandDetail[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onPick: (command: string) => void;
-  className?: string;
+  /** O botão `+` do campo, onde o menu abre. */
+  anchor: HTMLElement | null;
+  finalFocus: () => HTMLElement | null;
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
@@ -35,10 +36,7 @@ function SlashCommandPicker({ agent, commands, open, onOpenChange, onPick, class
       if (next) setQuery("");
       onOpenChange(next);
     }}>
-      <PopoverTrigger aria-label={t("composer.commands")} title={t("composer.commandsHint")} className={className}>
-        <SlashIcon aria-hidden className="size-4" />
-      </PopoverTrigger>
-      <PopoverContent className="w-[min(34rem,90vw)]">
+      <PopoverContent anchor={anchor} finalFocus={finalFocus} align="start" className="w-[min(34rem,90vw)]">
         <PopoverTitle className="sr-only">{t("composer.commands")}</PopoverTitle>
         <Command filter={false} onAction={(value) => onPick(value)} query={query} onQueryChange={setQuery}>
           <CommandInput aria-label={t("composer.searchCommand")} placeholder={t("composer.searchCommandPlaceholder")} />
@@ -71,8 +69,8 @@ export function useSlashCommands(
   commands: readonly CommandDetail[],
   text: string,
   setText: (text: string) => void,
-  outer?: Ref<HTMLTextAreaElement>,
-  className?: string,
+  outer: Ref<HTMLTextAreaElement> | undefined,
+  anchor: HTMLElement | null,
 ) {
   const field = useRef<HTMLTextAreaElement | null>(null);
   const [open, setOpen] = useState(false);
@@ -86,13 +84,16 @@ export function useSlashCommands(
     detect: (value: string) => {
       if (enabled && typedSlash(text, value)) setOpen(true);
     },
+    /** Abre pelo menu `+`; sem comandos, não há o que abrir. */
+    show: enabled ? () => setOpen(true) : undefined,
     picker: enabled ? (
       <SlashCommandPicker
         agent={agent}
         commands={commands}
         open={open}
         onOpenChange={setOpen}
-        className={className}
+        anchor={anchor}
+        finalFocus={() => field.current}
         onPick={(command) => {
           rememberCommand(agent, command);
           const next = withCommand(text, command);
