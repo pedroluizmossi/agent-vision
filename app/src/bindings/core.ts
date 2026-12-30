@@ -806,6 +806,19 @@ export type CommsConfidence = "exact" | "inferred" | "unresolved";
 export type CommsContent = "text" | "encrypted" | "missing";
 
 /**
+ * O resultado de uma revisão dentro da árvore, no último turno de quem revisou.
+ */
+export type CommsReview = { reviewer: string, 
+/**
+ * A tarefa revisada.
+ */
+task: string, approved: boolean, 
+/**
+ * Quantos problemas a ficha traz; 0 também quando a revisão só deixou o veredito na resposta.
+ */
+findings: number, };
+
+/**
  * Árvore inteira de um nó (`GET /api/comms/tree`): sobe até a raiz e desce por todos os filhos.
  */
 export type CommsTree = { root: NodeRef, 
@@ -820,7 +833,11 @@ messages: Array<AgentMessage>,
 /**
  * A árvore passou de [`MAX_TREE_NODES`] e veio cortada.
  */
-truncated: boolean, };
+truncated: boolean, 
+/**
+ * As revisões entre tarefas da árvore que já deram um resultado, da mais antiga à mais nova.
+ */
+reviews?: Array<CommsReview>, };
 
 /**
  * Nó da árvore de comunicação.

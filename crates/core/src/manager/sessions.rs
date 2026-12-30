@@ -364,6 +364,21 @@ impl Manager {
         Ok(messages)
     }
 
+    /// As revisões entre tarefas da árvore que já têm veredito.
+    fn comms_reviews(&self, tree: &[crate::model::Task]) -> Result<Vec<crate::comms::CommsReview>> {
+        let mut out = Vec::new();
+        for reviewer in tree {
+            let Some(task) = Self::reviewed_task(reviewer).filter(|id| *id != reviewer.id && tree.iter().any(|t| t.id == *id)) else { continue };
+            if !Self::uses_review_form(reviewer) {
+                continue;
+            }
+            if let (Some(approved), form) = self.review_verdict(reviewer)? {
+                out.push(crate::comms::CommsReview { reviewer: reviewer.id, task, approved, findings: form.map_or(0, |f| f.findings.len()) });
+            }
+        }
+        Ok(out)
+    }
+
     /// Árvore inteira de um nó (da raiz para baixo), com o título das sessões nos nós.
     pub fn comms_tree(&self, node: &crate::comms::NodeRef) -> Result<crate::comms::CommsTree> {
         use crate::comms::NodeRef;
@@ -374,6 +389,7 @@ impl Manager {
                 for task in &tasks {
                     crate::comms::add_subagents_to_tree(&mut tree, task.id, task.spec.agent, &self.cli_subagents(task.id)?);
                 }
+                tree.reviews = self.comms_reviews(&tasks)?;
                 Ok(tree)
             }
             NodeRef::Session { agent, id } => {

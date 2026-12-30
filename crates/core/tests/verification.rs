@@ -612,6 +612,8 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":10,"output_tokens":5}}}
     std::fs::write(s.dir.path().join("fim-revisao"), "").unwrap();
     s.until(review, |t| t.status.is_settled()).await;
 
+    let tree = m.comms_tree(&av_core::comms::NodeRef::Task { id: lead }).unwrap();
+    assert_eq!(tree.reviews, [av_core::comms::CommsReview { reviewer: review, task: child, approved: false, findings: 1 }]);
     let state = m.plan_state(lead).unwrap();
     assert_eq!(state["stages"][item.to_string()], "changes", "a ficha vale mais que o AV_APPROVED da resposta");
     assert_eq!(state["reviews"][item.to_string()]["form"]["findings"][0]["file"], "um");

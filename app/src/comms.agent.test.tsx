@@ -477,6 +477,40 @@ test("sem mensagens pendentes, o bloco da visão geral fica vazio", async () => 
   expect(await within(block).findByText("Nenhuma mensagem pendente entre agents.")).toBeTruthy();
 });
 
+test("uma tarefa que delegou abre no fluxo, com a revisão, os pedidos repetidos e quem espera o usuário", async () => {
+  setup();
+  // O React Flow só desenha com largura, que o jsdom não mede.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 500, height: 400, top: 0, left: 0, right: 500, bottom: 400, x: 0, y: 0, toJSON: () => ({}) });
+  const waiting: Task = { ...child, status: "running", waiting: "permission", role: "testes" };
+  const reviewer: Task = { ...child, id: "77777777-0000-4000-8000-000000000000", role: "revisor", status: "completed" };
+  vi.spyOn(api, "task").mockResolvedValue(parent);
+  vi.spyOn(api, "taskTree").mockResolvedValue([parent, waiting, reviewer]);
+  vi.spyOn(api, "events").mockResolvedValue([]);
+  vi.spyOn(api, "recentEvents").mockResolvedValue([]);
+  const ref = (id: string) => ({ kind: "task" as const, id });
+  const [p, c, r] = [parent, waiting, reviewer].map((task) => ref(task.id));
+  const messages = [
+    message({ id: "1", from: p, to: c, body: "teste a API", status: "read", tag: "instruction", sent_at: "2026-11-24T10:01:00Z" }),
+    message({ id: "2", from: p, to: c, body: "teste de novo", status: "read", tag: "instruction", sent_at: "2026-11-24T10:02:00Z" }),
+  ];
+  const link = (to: typeof p) => ({ parent: p, child: to, kind: "delegate" as const, confidence: "exact" as const, label: null, agent_type: null, prompt: null, prompt_state: "missing" as const, created_at: null });
+  vi.spyOn(api, "taskComms").mockResolvedValue({ node: p, parents: [], children: [link(c), link(r)], messages });
+  vi.spyOn(api, "commsTree").mockResolvedValue({
+    root: p, messages, truncated: false, reviews: [{ reviewer: reviewer.id, task: waiting.id, approved: false, findings: 2 }],
+    nodes: [{ node: p, parent: null, label: null, depth: 0 }, { node: c, parent: p, label: null, depth: 1 }, { node: r, parent: p, label: null, depth: 1 }],
+  });
+  renderAt(`/tasks/${parent.id}`);
+  await screen.findByRole("heading", { name: "organize o trabalho" });
+  await openComms("Visualização da tarefa");
+
+  const card = await screen.findByRole("button", { name: /testes.*teste de novo.*esperando a sua resposta/, hidden: true });
+  expect(card.textContent).toContain("2 achados");
+  expect(card.textContent).toContain("2 pedidos");
+  fireEvent.click(screen.getByRole("button", { name: "Responder", hidden: true }));
+  const detail = await screen.findByRole("region", { name: "Mensagens da seleção" });
+  expect(within(detail).getByText("teste a API")).toBeTruthy();
+});
+
 test("na comunicação da tarefa, instrução, pergunta e aviso vêm marcados", async () => {
   setup();
   vi.spyOn(api, "task").mockResolvedValue(parent);

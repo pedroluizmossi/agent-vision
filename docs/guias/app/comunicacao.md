@@ -36,8 +36,15 @@ Uma tarefa com subtarefas abre no **Fluxo**, e o resto, na **Lista**. O app lemb
 Use para ver quem fez o quê. Cada agent é um cartão, ligado a quem o chamou, com:
 
 - o papel, a CLI, o número de mensagens e o estado;
-- o último pedido que recebeu e o que respondeu a ele (**Ainda sem resposta** enquanto não respondeu);
-- o tempo e o custo.
+- o último pedido que recebeu;
+- o que respondeu a ele. Enquanto o agent trabalha, o que ele faz agora e há quanto tempo; na fila, por que espera;
+- o tempo, o custo e, em quem delegou, o custo da **equipe**: o dele somado ao de todos embaixo;
+- as linhas que mudou na worktree e se o trabalho foi **mesclado** ou **descartado**;
+- o resultado da última revisão (**aprovado**, **pede mudanças** ou o número de achados), com uma linha pontilhada de quem
+  revisou até o trabalho revisado;
+- quantos **pedidos** recebeu de quem o chamou, quando foi mais de um.
+
+O agent parado à espera de você fica destacado, com **Responder**: a pergunta abre ao lado e você responde ali.
 
 A linha cheia liga quem delegou a quem recebeu; fica azul enquanto a subtarefa roda e vermelha se falhou. A tracejada é uma conversa fora da
 hierarquia, entre duas subtarefas ou sua com uma delas, com o número de mensagens. Clique num cartão para ler as mensagens

@@ -100,7 +100,7 @@ export function laneLabels(lanes: Pick<CommsLane, "key" | "node" | "name">[], na
     if (key === USER_KEY) return t("comms.you");
     if (!node) return name || t("comms.unknown");
     if (sameNode(node, names.current)) return t("comms.thisNode");
-    return names.task(node)?.role || name || names.title(node)
+    return names.task(node)?.role || name || names.task(node)?.title || names.title(node)
       || t(node.kind === "task" ? "comms.task" : "comms.session", { id: shortId(node.id) });
   });
 }

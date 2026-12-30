@@ -118,7 +118,7 @@ export function AnswerRow({ task, kind, onOpen, onDismiss }: { task: Task; kind:
 }
 
 /** A pergunta que o Claude Code faz no meio do turno, com o mesmo cartão da conversa. */
-function LiveQuestion({ task }: { task: Task }) {
+export function LiveQuestion({ task }: { task: Task }) {
   const events = useTaskActivity(task.id, true).data;
   const entry = useMemo(() => (events ? openPermission(eventsToMessages(task, events)) : null), [events, task]);
   return entry && <PermissionCard key={entry.requestId} entry={entry} taskId={task.id} />;

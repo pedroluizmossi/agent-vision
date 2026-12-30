@@ -5,15 +5,23 @@ import {
   type Edge, type Node, type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
-import { CircleXIcon, CornerDownRightIcon, FileCheckIcon, MessageCircleQuestionIcon, MessagesSquareIcon, MinusIcon, PlusIcon, ScanIcon, UserIcon } from "lucide-react";
+import type { TFunction } from "i18next";
+import { BrainIcon, CircleXIcon, CornerDownRightIcon, GitMergeIcon, MessageSquareIcon, RepeatIcon, ShieldAlertIcon, ShieldCheckIcon, ShieldQuestionIcon, WrenchIcon, FileCheckIcon, MessageCircleQuestionIcon, MessagesSquareIcon, MinusIcon, PlusIcon, ScanIcon, UserIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { AGENT_SHORT_LABEL, type AgentMessage, type Task } from "@/api";
+import type { CommsReview } from "@/bindings/core";
 import { useNow } from "@/hooks/use-now";
 import { useElementWidth } from "@/hooks/use-element-width";
 import { commsFlow, messageLine, messagesOf, USER_KEY, type CommsFlowCard, type CommsTreeItem } from "@/lib/comms";
 import { cx } from "@/lib/cx";
-import { costText, taskParts, useCostDisplay } from "@/lib/cost";
-import { count, duration } from "@/lib/format";
+import { costText, taskParts, useCostDisplay, type CostDisplay } from "@/lib/cost";
+import { questionsForUser } from "@/lib/asked-question";
+import { currentActivity } from "@/lib/board";
+import { useTaskActivity, useTaskReview } from "@/lib/daemon";
+import { count, duration, elapsed } from "@/lib/format";
+import { AnswerQuestion } from "./AnswerQuestion";
+import { LiveQuestion } from "./attention/AnswerRows";
+import { waitsForYou, waitText } from "./WaitReason";
 import { CommsExpand } from "./CommsExpand";
 import { laneColor, laneLabels, type LaneNames } from "./CommsLanes";
 import { PlainButton } from "./PlainButton";
@@ -21,16 +29,18 @@ import { StatusDot } from "./StatusBadge";
 import { TaskFace } from "./TaskFace";
 
 // Tela larga: organograma de cima para baixo.
-const CARD = 248;
+const CARD = 264;
 const COLUMN = CARD + 28;
-const ROW = 236;
+const ROW = 270;
 // Painel estreito: árvore com recuo, em tamanho real, e a margem à direita para as conversas de lado.
 const NARROW = 720;
 const INDENT = 26;
 const MARGIN = 44;
-const HEIGHT = 142;
+const HEIGHT = 176;
 // No painel os cartões são largos: uma linha para o pedido e outra para a entrega bastam.
 const NARROW_HEIGHT = 104;
+// A linha das marcas (diff, revisão, pedidos), só em quem tem alguma.
+const MARKS_HEIGHT = 22;
 const USER_HEIGHT = 48;
 const GAP = 16;
 // Embaixo, o espaço das conversas entre irmãos e dos botões de zoom.
@@ -44,6 +54,10 @@ type CardNode = Node<{
   task: Task | null;
   width: number;
   narrow: boolean;
+  height: number;
+  teamCost: string | null;
+  /** A última revisão do trabalho dele. */
+  review: CommsReview | null;
   selected: boolean;
   onSelect: () => void;
 }, "agent">;
@@ -62,23 +76,93 @@ function CardLine({ message, empty, icon, narrow }: { message: AgentMessage | nu
   );
 }
 
-/** Quanto tempo a tarefa levou (ou leva, se está rodando) e quanto custou. */
-function CardMeta({ task }: { task: Task }) {
-  const now = useNow(task.status === "running" ? 1000 : 60_000);
-  const price = costText(taskParts(task), useCostDisplay());
-  return <span className="text-muted-fg mt-auto truncate text-xs tabular-nums">{[duration(task, now), price].filter(Boolean).join(" · ")}</span>;
+/** O agent parou à espera do usuário: uma permissão no meio do turno ou uma pergunta. */
+const needsUser = (task: Task) => waitsForYou(task) || questionsForUser(task).length > 0;
+
+const ACTIVITY_ICON = { tool: WrenchIcon, thinking: BrainIcon, message: MessageSquareIcon } as const;
+
+/** O que ele faz agora e há quanto tempo, no lugar da resposta que ainda não veio. */
+function NowLine({ task }: { task: Task }) {
+  const { t } = useTranslation();
+  const events = useTaskActivity(task.id, true).data;
+  const activity = currentActivity(events);
+  const last = events?.at(-1)?.ts;
+  const now = useNow(1000);
+  const Icon = ACTIVITY_ICON[activity?.kind ?? "message"];
+  const text = activity ? activity.text || t(`board.activity.${activity.kind}`) : t("board.activity.starting");
+  return (
+    <span className="text-running flex w-full min-w-0 items-center gap-1.5 text-xs" title={text}>
+      <Icon aria-hidden className="size-3.5 shrink-0 animate-pulse motion-reduce:animate-none" />
+      <span className="sr-only">{t(`board.activity.${activity?.kind ?? "starting"}`)}: </span>
+      <span className="min-w-0 truncate font-mono">{text}</span>
+      {last && <span className="text-muted-fg ms-auto shrink-0 tabular-nums">{t("comms.flow.since", { time: elapsed(Math.max(1000, now - Date.parse(last))) })}</span>}
+    </span>
+  );
 }
 
-function AgentCard({ data: { card, label, cli, task, width, narrow, selected, onSelect } }: NodeProps<CardNode>) {
+const hasMarks = (card: CommsFlowCard, task: Task | null, review: CommsReview | null) => card.rounds > 1 || !!task?.worktree || !!review;
+
+/** O que mudou no código, o resultado da revisão e quantas vezes o trabalho foi pedido. */
+function CardMarks({ card, task, review }: { card: CommsFlowCard; task: Task; review: CommsReview | null }) {
+  const { t } = useTranslation();
+  const state = task.worktree?.state;
+  const running = task.status === "running";
+  const diff = useTaskReview(task.id, !!state && state !== "discarded", 30_000, running && state === "active" ? 30_000 : false).data;
+  return (
+    <span className="flex w-full min-w-0 items-center gap-1.5 overflow-hidden text-xs whitespace-nowrap tabular-nums">
+      {diff && (diff.additions > 0 || diff.deletions > 0) && (
+        <span title={t("board.files", { count: diff.files.length + diff.omitted })}>
+          <span className="text-completed">+{count(diff.additions)}</span> <span className="text-failed">−{count(diff.deletions)}</span>
+        </span>
+      )}
+      {(state === "merged" || state === "discarded") && (
+        <span className={cx("inline-flex items-center gap-1", state === "merged" ? "text-completed" : "text-muted-fg")}>
+          {state === "merged" && <GitMergeIcon aria-hidden className="size-3" />}{t(`comms.flow.${state}`)}
+        </span>
+      )}
+      {review && (
+        <span className={cx("inline-flex items-center gap-1", review.approved ? "text-completed" : "text-failed")}>
+          {review.approved ? <ShieldCheckIcon aria-hidden className="size-3" /> : <ShieldAlertIcon aria-hidden className="size-3" />}
+          {reviewText(review, t)}
+        </span>
+      )}
+      {card.rounds > 1 && (
+        <span className="text-muted-fg inline-flex items-center gap-1" title={t("comms.flow.roundsHint")}>
+          <RepeatIcon aria-hidden className="size-3" />{t("comms.flow.rounds", { n: count(card.rounds) })}
+        </span>
+      )}
+    </span>
+  );
+}
+
+const reviewText = (review: CommsReview, t: TFunction) =>
+  review.approved ? t("comms.flow.approved") : review.findings > 0 ? t("comms.flow.findings", { count: review.findings }) : t("comms.flow.rejected");
+
+/** Quanto tempo a tarefa levou (ou leva, se está rodando), quanto custou e, em quem delegou, quanto custou a equipe toda. */
+function CardMeta({ task, teamCost }: { task: Task; teamCost: string | null }) {
+  const { t } = useTranslation();
+  const now = useNow(task.status === "running" ? 1000 : 60_000);
+  const price = costText(taskParts(task), useCostDisplay());
+  const parts = [task.started_at && duration(task, now), price, teamCost && t("comms.flow.teamCost", { cost: teamCost })].filter(Boolean);
+  return (
+    <span className="text-muted-fg mt-auto flex w-full flex-wrap gap-x-2 text-xs tabular-nums">
+      {parts.map((part) => <span key={part} className="whitespace-nowrap">{part}</span>)}
+    </span>
+  );
+}
+
+function AgentCard({ data: { card, label, cli, task, width, narrow, height, teamCost, review, selected, onSelect } }: NodeProps<CardNode>) {
   const { t } = useTranslation();
   const user = isUser(card);
+  const waits = !!task && needsUser(task);
+  const queued = task ? waitText(task, t) : null;
   const question = card.answer?.tag === "question";
   const failed = task?.status === "failed" && !!card.answer;
   const Answer = failed ? CircleXIcon : question ? MessageCircleQuestionIcon : FileCheckIcon;
   return (
     <div
-      style={{ ...laneColor(card), width, height: heightOf(card, narrow) }}
-      className={cx("bg-bg overflow-hidden rounded-lg border border-s-4 border-[color-mix(in_oklab,var(--chat)_40%,var(--color-line))] border-s-[var(--chat)]", selected && "outline-primary outline-2")}
+      style={{ ...laneColor(card), width, height }}
+      className={cx("relative overflow-hidden rounded-lg border border-s-4 border-[color-mix(in_oklab,var(--chat)_40%,var(--color-line))] border-s-[var(--chat)]", waits ? "border-waiting border-s-waiting bg-[color-mix(in_oklab,var(--color-waiting)_16%,var(--color-bg))]" : "bg-bg", selected && "outline-primary outline-2")}
     >
       <Handle id="top" type="source" position={Position.Top} isConnectable={false} className="opacity-0" />
       <Handle id="bottom" type="source" position={Position.Bottom} isConnectable={false} className="opacity-0" />
@@ -103,17 +187,29 @@ function AgentCard({ data: { card, label, cli, task, width, narrow, selected, on
         </span>
         {!user && (
           <>
-            <CardLine narrow={narrow} message={card.ask} empty={t("comms.flow.noAsk")} icon={<CornerDownRightIcon aria-hidden className="text-muted-fg mt-px size-3.5 shrink-0" />} />
-            <CardLine
+            <CardLine narrow={narrow} message={card.ask} empty={task?.prompt ? messageLine(task.prompt) : t("comms.flow.noAsk")} icon={<CornerDownRightIcon aria-hidden className="text-muted-fg mt-px size-3.5 shrink-0" />} />
+            {waits ? (
+              <span role="status" className="text-waiting flex items-center gap-1.5 pe-24 text-xs font-medium">
+                <ShieldQuestionIcon aria-hidden className="size-3.5 shrink-0" />
+                <span className="line-clamp-2">{t("wait.permission")}</span>
+              </span>
+            ) : task?.status === "running" ? <NowLine task={task} /> : <CardLine
               narrow={narrow}
               message={card.answer}
-              empty={t("comms.flow.noAnswer")}
+              empty={queued ?? t("comms.flow.noAnswer")}
               icon={<Answer aria-hidden className={cx("mt-px size-3.5 shrink-0", !card.answer ? "text-muted-fg" : failed ? "text-failed" : question ? "text-waiting" : "text-completed")} />}
-            />
-            {task && <CardMeta task={task} />}
+            />}
+            {task && <CardMeta task={task} teamCost={teamCost} />}
+            {task && hasMarks(card, task, review) && <CardMarks card={card} task={task} review={review} />}
           </>
         )}
       </PlainButton>
+      {waits && (
+        // Fora do botão do cartão: um botão não pode ficar dentro do outro.
+        <Button onClick={onSelect} className="nodrag border-waiting pointer-events-auto absolute end-2 h-7 px-2 text-xs" style={{ top: narrow ? 56 : 72 }}>
+          {t("comms.flow.answer")}
+        </Button>
+      )}
     </div>
   );
 }
@@ -154,21 +250,36 @@ export function chartPositions(cards: CommsFlowCard[]): Map<string, { x: number;
   return at;
 }
 
-function indentPositions(cards: CommsFlowCard[]) {
+function indentPositions(cards: CommsFlowCard[], marks: (card: CommsFlowCard) => boolean) {
   const at = new Map<string, { x: number; y: number }>();
   let y = 0;
   for (const card of cards) {
     at.set(card.key, { x: card.depth * INDENT, y });
-    y += heightOf(card, true) + GAP;
+    y += heightOf(card, true) + (marks(card) ? MARKS_HEIGHT : 0) + GAP;
   }
   return { at, height: y };
+}
+
+/** A última revisão do trabalho de `card`. */
+const lastReview = (reviews: CommsReview[], card: CommsFlowCard) =>
+  (card.node?.kind === "task" && reviews.findLast((review) => card.node?.kind === "task" && review.task === card.node.id)) || null;
+
+/** O custo de quem delegou somado ao de todos embaixo dele; `null` em quem não delegou. */
+function teamCost(cards: CommsFlowCard[], card: CommsFlowCard, taskOf: (card: CommsFlowCard) => Task | null, mode: CostDisplay): string | null {
+  const under = (key: string): CommsFlowCard[] => cards.filter((other) => other.parent === key).flatMap((child) => [child, ...under(child.key)]);
+  const team = under(card.key);
+  if (team.length === 0) return null;
+  const parts = [card, ...team].flatMap((member) => taskOf(member) ?? []).map(taskParts);
+  const sum = (values: (number | null | undefined)[]) => values.every((v) => v == null) ? null : values.reduce<number>((total, v) => total + (v ?? 0), 0);
+  return costText({ spent: sum(parts.map((p) => p.spent)), api: sum(parts.map((p) => p.api)), estimated: parts.some((p) => p.estimated) }, mode);
 }
 
 /** O que está aberto: um agent ou a conversa entre dois. */
 type Selection = { a: string; b?: string } | null;
 
-function Chart({ cards, talks, names, narrow, width, selection, onSelect }: ReturnType<typeof commsFlow> & {
+function Chart({ cards, talks, names, reviews, narrow, width, selection, onSelect }: ReturnType<typeof commsFlow> & {
   names: LaneNames;
+  reviews: CommsReview[];
   narrow: boolean;
   width: number;
   selection: Selection;
@@ -176,9 +287,12 @@ function Chart({ cards, talks, names, narrow, width, selection, onSelect }: Retu
 }) {
   const { t } = useTranslation();
   const flow = useReactFlow();
-  const at = useMemo(() => (narrow ? indentPositions(cards).at : chartPositions(cards)), [cards, narrow]);
+  const taskOf = (card: CommsFlowCard) => card.node && names.task(card.node);
+  const marked = (card: CommsFlowCard) => hasMarks(card, taskOf(card), lastReview(reviews, card));
+  const at = narrow ? indentPositions(cards, marked).at : chartPositions(cards);
+  const mode = useCostDisplay();
   const deepest = Math.max(0, ...cards.map((card) => card.depth));
-  const cardWidth = narrow ? Math.max(200, width - deepest * INDENT - (talks.length ? MARGIN : 2)) : CARD;
+  const cardWidth = narrow ? Math.max(200, width - deepest * INDENT - (talks.length || reviews.length ? MARGIN : 2)) : CARD;
   const labels = laneLabels(cards, names, t);
   const nodes: CardNode[] = cards.map((card, i) => {
     const agent = card.node && names.agent(card.node);
@@ -187,11 +301,14 @@ function Chart({ cards, talks, names, narrow, width, selection, onSelect }: Retu
       type: "agent",
       position: at.get(card.key)!,
       initialWidth: cardWidth,
-      initialHeight: heightOf(card, narrow),
+      initialHeight: heightOf(card, narrow) + (narrow && marked(card) ? MARKS_HEIGHT : 0),
       draggable: false,
       selectable: false,
       data: {
         card, label: labels[i]!, width: cardWidth, narrow,
+        height: heightOf(card, narrow) + (narrow && marked(card) ? MARKS_HEIGHT : 0),
+        teamCost: isUser(card) ? null : teamCost(cards, card, taskOf, mode),
+        review: lastReview(reviews, card),
         cli: agent ? AGENT_SHORT_LABEL[agent] : null,
         task: card.node && names.task(card.node),
         selected: selection?.a === card.key || selection?.b === card.key,
@@ -201,8 +318,9 @@ function Chart({ cards, talks, names, narrow, width, selection, onSelect }: Retu
   });
   const edges: Edge[] = [
     ...cards.filter((card) => card.parent !== null).map((card): Edge => {
-      const status = card.node && names.task(card.node)?.status;
-      const stroke = status === "running" ? "var(--color-running)" : status === "failed" ? "var(--color-failed)" : "color-mix(in oklab, var(--color-fg) 35%, var(--color-line))";
+      const task = taskOf(card);
+      const status = task?.status;
+      const stroke = task && needsUser(task) ? "var(--color-waiting)" : status === "running" ? "var(--color-running)" : status === "failed" ? "var(--color-failed)" : "color-mix(in oklab, var(--color-fg) 35%, var(--color-line))";
       return {
         id: `tree:${card.key}`, source: card.parent!, target: card.key, type: "smoothstep",
         sourceHandle: narrow ? "stem" : "bottom", targetHandle: narrow ? "left" : "top",
@@ -212,16 +330,34 @@ function Chart({ cards, talks, names, narrow, width, selection, onSelect }: Retu
         markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
       };
     }),
+    ...reviews.flatMap((review): Edge[] => {
+      const [source, target] = [review.reviewer, review.task].map((id) => cards.find((card) => card.node?.kind === "task" && card.node.id === id));
+      // A de uma versão antiga já não diz nada: vale a última de cada trabalho.
+      if (!source || !target || lastReview(reviews, target) !== review) return [];
+      const stroke = review.approved ? "var(--color-completed)" : "var(--color-failed)";
+      return [{
+        id: `review:${source.key}`, source: source.key, target: target.key, type: "smoothstep", data: { from: source.key },
+        sourceHandle: narrow ? "right" : "bottom", targetHandle: narrow ? "right" : "bottom",
+        label: narrow ? (review.approved ? "✓" : count(review.findings)) : reviewText(review, t),
+        labelStyle: { fill: stroke, fontSize: 11 }, labelBgStyle: { fill: "var(--color-bg)" }, labelBgPadding: [5, 3],
+        interactionWidth: 24,
+        style: { stroke, strokeWidth: 1.5, strokeDasharray: "2 3", cursor: "pointer" },
+        markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
+        ...{ pathOptions: { offset: narrow ? 12 : 44, borderRadius: 8 } },
+      }];
+    }),
     ...talks.map(({ from, to, messages }): Edge => {
       const stroke = laneColor(cards.find((card) => card.key === from)!)["--chat" as keyof CSSProperties] as string;
       const both = new Set(messages.map((m) => m.from && JSON.stringify(m.from))).size > 1;
       const arrow = { type: MarkerType.ArrowClosed, color: stroke };
       // De lado no painel; no organograma, por baixo dos dois, ou direto do usuário para o topo do cartão.
       const user = from === USER_KEY || to === USER_KEY;
+      // Um neto na mesma coluna do usuário: a linha dá a volta pela direita, e não por trás de quem está no meio.
+      const below = user && at.get(from)!.x === at.get(to)!.x;
       return {
-        id: `talk:${from}|${to}`, source: from, target: to, type: narrow || !user ? "smoothstep" : "default", data: { from, to },
-        sourceHandle: narrow ? "right" : from === USER_KEY ? "right" : user ? "top" : "bottom",
-        targetHandle: narrow ? "right" : to === USER_KEY ? "right" : user ? "top" : "bottom",
+        id: `talk:${from}|${to}`, source: from, target: to, type: narrow || below || !user ? "smoothstep" : "default", data: { from, to },
+        sourceHandle: narrow || below ? "right" : from === USER_KEY ? "right" : user ? "top" : "bottom",
+        targetHandle: narrow || below ? "right" : to === USER_KEY ? "right" : user ? "top" : "bottom",
         label: narrow ? count(messages.length) : t("comms.treeMessages", { count: messages.length }),
         labelStyle: { fill: "var(--color-fg)", fontSize: 11 },
         labelBgStyle: { fill: "var(--color-bg)" },
@@ -229,7 +365,7 @@ function Chart({ cards, talks, names, narrow, width, selection, onSelect }: Retu
         interactionWidth: 24,
         style: { stroke, strokeWidth: 2, strokeDasharray: "5 4", cursor: "pointer" },
         markerEnd: arrow,
-        ...((narrow || !user) && { pathOptions: { offset: narrow ? 20 : 28, borderRadius: 8 } }),
+        ...((narrow || below || !user) && { pathOptions: { offset: narrow ? 20 : below ? 64 : 28, borderRadius: 8 } }),
         ...(both && { markerStart: { ...arrow, orient: "auto-start-reverse" } }),
       };
     }),
@@ -250,7 +386,7 @@ function Chart({ cards, talks, names, narrow, width, selection, onSelect }: Retu
       minZoom={0.2} maxZoom={1.5} nodesConnectable={false} nodesFocusable={false} edgesFocusable={false}
       // No painel, o desenho cabe em tamanho real e a roda do mouse continua rolando a aba.
       panOnDrag={!narrow} zoomOnScroll={!narrow} zoomOnPinch={!narrow} zoomOnDoubleClick={!narrow} preventScrolling={!narrow}
-      onEdgeClick={(_, edge) => edge.data && onSelect({ a: edge.data.from as string, b: edge.data.to as string })}
+      onEdgeClick={(_, edge) => edge.data && onSelect({ a: edge.data.from as string, b: edge.data.to as string | undefined })}
       aria-label={t("comms.flow")} proOptions={{ hideAttribution: true }}
     >
       {!narrow && (
@@ -273,11 +409,14 @@ interface FlowProps {
   messages: AgentMessage[];
   root: CommsTreeItem | null;
   names: LaneNames;
+  reviews?: CommsReview[];
   /** O fio das mensagens escolhidas, o mesmo da Lista. */
   thread: (messages: AgentMessage[]) => ReactNode;
 }
 
-function FlowView({ messages, root, names, thread, expanded }: FlowProps & { expanded: boolean }) {
+const NO_REVIEWS: CommsReview[] = [];
+
+function FlowView({ messages, root, names, reviews = NO_REVIEWS, thread, expanded }: FlowProps & { expanded: boolean }) {
   const { t } = useTranslation();
   const [area, width] = useElementWidth<HTMLDivElement>(0);
   const [selection, setSelection] = useState<Selection>(null);
@@ -286,12 +425,20 @@ function FlowView({ messages, root, names, thread, expanded }: FlowProps & { exp
   const [a, b] = laneLabels(
     [selection?.a, selection?.b].flatMap((key) => cards.find((card) => card.key === key) ?? []), names, t,
   );
+  const picking = selection && !selection.b ? cards.find((card) => card.key === selection.a) : null;
+  const waiting = picking?.node && names.task(picking.node);
   const picked = selection && (
     <section aria-label={t("comms.flow.detail")} className={cx("border-line flex flex-col gap-2 rounded-lg border p-3", expanded && "w-[26rem] shrink-0 overflow-y-auto")}>
       <div className="flex items-center justify-between gap-2">
         <h4 className="min-w-0 truncate text-sm font-semibold">{b ? `${a} ↔ ${b}` : a}</h4>
         <Button className="text-xs" onClick={() => setSelection(null)}>{t("comms.flow.close")}</Button>
       </div>
+      {waiting && needsUser(waiting) && (
+        <div className="flex flex-col gap-2">
+          {questionsForUser(waiting).map((question) => <AnswerQuestion key={question.number ?? "end"} task={waiting} question={question} />)}
+          {waitsForYou(waiting) && <LiveQuestion task={waiting} />}
+        </div>
+      )}
       {thread(messagesOf(messages, selection.a, selection.b))}
     </section>
   );
@@ -300,11 +447,11 @@ function FlowView({ messages, root, names, thread, expanded }: FlowProps & { exp
       <div
         ref={area}
         className={cx("min-w-0", expanded ? "border-line min-h-0 flex-1 rounded-lg border" : narrow ? "" : "border-line h-[34rem] rounded-lg border")}
-        style={!expanded && narrow ? { height: indentPositions(cards).height } : undefined}
+        style={!expanded && narrow ? { height: indentPositions(cards, (card) => hasMarks(card, card.node && names.task(card.node), lastReview(reviews, card))).height } : undefined}
       >
         {width > 0 && (
           <ReactFlowProvider>
-            <Chart cards={cards} talks={talks} names={names} narrow={narrow} width={width} selection={selection} onSelect={setSelection} />
+            <Chart cards={cards} talks={talks} names={names} reviews={reviews} narrow={narrow} width={width} selection={selection} onSelect={setSelection} />
           </ReactFlowProvider>
         )}
       </div>

@@ -968,6 +968,11 @@ fn invoked_turn<'a>(events: &'a [TaskEvent], d: &Delivery) -> (Option<&'a TaskEv
     (opened, result)
 }
 
+/// Um texto que o próprio daemon mandou no lugar do usuário: retomada, aviso ou o resultado de uma ação aprovada.
+fn by_daemon(text: &str) -> bool {
+    text == crate::manager::RESUME_MESSAGE || text.starts_with(DELIVERY_PREFIX) || text.starts_with("[agent-vision] ")
+}
+
 /// O que o usuário mandou às tarefas da árvore e o que elas responderam a ele, em qualquer uma: é do usuário a mensagem
 /// que não abriu um turno invocado nem veio de outra tarefa, e vai para ele a resposta que não é relatório para o pai.
 /// O log não diz quando foi um bot, um agendamento ou a API que escreveu: esses também contam como o usuário.
@@ -987,7 +992,7 @@ pub fn user_messages(events: &[TaskEvent], deliveries: &[Delivery]) -> Vec<Agent
         .filter_map(|e| {
             let task = Some(NodeRef::Task { id: e.task_id });
             let (from, to, text, tag) = match &e.kind {
-                EventKind::UserMessage { text, from: None, .. } if text != crate::manager::RESUME_MESSAGE => (None, task, text, MessageTag::User),
+                EventKind::UserMessage { text, from: None, .. } if !by_daemon(text) => (None, task, text, MessageTag::User),
                 EventKind::Result { text: Some(text), .. } => (task, None, text, MessageTag::Reply),
                 _ => return None,
             };
@@ -1153,6 +1158,22 @@ pub struct CommsTree {
     pub messages: Vec<AgentMessage>,
     /// A árvore passou de [`MAX_TREE_NODES`] e veio cortada.
     pub truncated: bool,
+    /// As revisões entre tarefas da árvore que já deram um resultado, da mais antiga à mais nova.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<CommsReview>>")]
+    pub reviews: Vec<CommsReview>,
+}
+
+/// O resultado de uma revisão dentro da árvore, no último turno de quem revisou.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct CommsReview {
+    pub reviewer: Uuid,
+    /// A tarefa revisada.
+    pub task: Uuid,
+    pub approved: bool,
+    /// Quantos problemas a ficha traz; 0 também quando a revisão só deixou o veredito na resposta.
+    pub findings: usize,
 }
 
 /// Árvore de uma sessão: sobe pelos pais e desce pelos filhos, com as mensagens trocadas dentro dela.
@@ -1192,7 +1213,7 @@ pub fn session_tree(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
     }
     let mut messages: Vec<AgentMessage> = messages.into_values().collect();
     messages.sort_by_key(|m| m.sent_at.or(m.delivered_at));
-    Ok(CommsTree { root: session(agent, &root), nodes, messages, truncated })
+    Ok(CommsTree { root: session(agent, &root), nodes, messages, truncated, reviews: Vec::new() })
 }
 
 /// Árvore de uma tarefa do av, a partir da árvore de delegação inteira.
@@ -1214,7 +1235,7 @@ pub fn task_tree(tree: &[Task], messages: Vec<AgentMessage>) -> Option<CommsTree
         });
         queue.extend(tree.iter().filter(|t| t.parent_id == Some(task.id)).map(|c| (c, depth + 1)));
     }
-    Some(CommsTree { root: NodeRef::Task { id: root.id }, nodes, messages, truncated })
+    Some(CommsTree { root: NodeRef::Task { id: root.id }, nodes, messages, truncated, reviews: Vec::new() })
 }
 
 #[cfg(test)]
@@ -1685,6 +1706,7 @@ mod tests {
             ("invoke".into(), Some(MessageTag::Instruction), false, Some("sexta".into())),
             ("delivery".into(), None, true, Some("Pergunta: e agora?".into())),
         ]);
+        assert!([DELIVERY_PREFIX, "[agent-vision] O usuário aprovou: x.", crate::manager::RESUME_MESSAGE].iter().all(|text| by_daemon(text)));
         // O resto é conversa com o usuário: o que ele escreveu no terminal e no app, e as respostas.
         let talk: Vec<_> = user_messages(&events, &deliveries).into_iter().map(|m| (m.tag, m.from.is_none(), m.body.unwrap())).collect();
         assert_eq!(talk, [

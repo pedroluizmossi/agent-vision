@@ -315,6 +315,8 @@ export interface CommsFlowCard {
   depth: number;
   /** Mensagens que ele mandou ou recebeu. */
   count: number;
+  /** Quantas instruções recebeu de quem o chamou: mais de uma, o trabalho voltou ou continuou. */
+  rounds: number;
   ask: AgentMessage | null;
   answer: AgentMessage | null;
 }
@@ -358,7 +360,7 @@ export function commsFlow(root: CommsTreeItem | null, messages: AgentMessage[]):
     const ask = own.findLast((m) => receiverKey(m) === key && (m.tag === "instruction" || m.tag === "user" || (!m.tag && senderKey(m) === parent))) ?? null;
     const answer = own.slice(ask ? own.indexOf(ask) + 1 : 0)
       .findLast((m) => senderKey(m) === key && (m.handback || m.tag === "reply" || m.tag === "question")) ?? null;
-    cards.push({ key, node: nodes.get(key) ?? null, name: lanes.find((lane) => lane.key === key)?.name ?? null, parent, depth, count: own.length, ask, answer });
+    cards.push({ key, node: nodes.get(key) ?? null, name: lanes.find((lane) => lane.key === key)?.name ?? null, parent, depth, count: own.length, rounds: own.filter((m) => m.tag === "instruction" && receiverKey(m) === key).length, ask, answer });
     const rank = (child: string) => first.get(child) ?? Infinity;
     [...(children.get(key) ?? [])].sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b))).forEach((child) => place(child, depth + 1));
   };

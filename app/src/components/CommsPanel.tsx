@@ -220,7 +220,7 @@ export function CommsPanel({ node, taskAgents, tasks }: {
           <p className="text-muted-fg text-sm">{t(wholeTree ? "comms.noTreeMessages" : "comms.noMessages")}</p>
         ) : layout === "flow" ? (
           <Suspense fallback={<p role="status" className="av-shimmer text-muted-fg text-sm">{t("comms.loading")}</p>}>
-            <CommsFlow messages={messages} names={names} root={root} thread={(list) => <ChatThread messages={list} names={names} />} />
+            <CommsFlow messages={messages} names={names} root={root} reviews={tree.data?.reviews} thread={(list) => <ChatThread messages={list} names={names} />} />
           </Suspense>
         ) : layout === "lanes" ? (
           <CommsLanes messages={messages} names={names} root={root} />
