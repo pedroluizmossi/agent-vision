@@ -39,7 +39,7 @@ import { QUESTION_TOOL } from "@/lib/questions";
 import { openPermission } from "@/lib/transcript";
 import { backgroundKind, runningBackground } from "@/lib/background";
 import { useSubagentScope } from "./SubagentScope";
-import { turnStatus, type PartialMode, type TurnStatus } from "@/lib/turn-status";
+import type { TurnStatus } from "@/lib/turn-status";
 import { PermissionCard } from "./PermissionCard";
 import { retryText } from "./WaitReason";
 import { PlanBox } from "./PlanBox";
@@ -88,7 +88,7 @@ export function Composer({
   columnWidth,
   inputRef,
   startup,
-  partialMode,
+  line,
   history,
   lastRequest,
   closed,
@@ -101,12 +101,13 @@ export function Composer({
   columnWidth?: number | string;
   inputRef?: React.Ref<HTMLTextAreaElement>;
   startup: Startup | null;
-  partialMode?: PartialMode;
+  /** O que o turno faz agora (`useTurnLine`), na linha acima do campo. */
+  line: TurnStatus | null;
   history: string[];
   lastRequest: LastRequest | null;
   closed: boolean;
   onSend: (text: string, attachments: Attachment[], options: TurnOptions, question?: number) => Promise<unknown>;
-  /** A conversa: dela saem a linha do que o turno faz e o pedido de permissão aberto, que fica no lugar do campo. */
+  /** A conversa: dela sai o pedido de permissão aberto, que fica no lugar do campo. */
   messages?: ReadonlyArray<UIMessage>;
   /**
    * "Responder ao bot" do cartão no histórico (`useBotRequestItems`): quem monta a conversa guarda, e o próximo
@@ -120,10 +121,10 @@ export function Composer({
   const enters = useUserSettings().messageDuringTurn === "enter";
   const { text, setText } = useTaskDraft(task);
   const scope = taskDraftScope(task.id);
-  const status = useMemo(() => {
-    const now = turnStatus(task, messages, partialMode);
-    return now?.kind === "tool" ? { ...now, detail: shortDetail(now.detail, taskRoots(task)) } : now;
-  }, [task, messages, partialMode]);
+  const status = useMemo(
+    () => line?.kind === "tool" ? { ...line, detail: shortDetail(line.detail, taskRoots(task)) } : line,
+    [task, line],
+  );
   const events = useTaskEvents(task.id).data;
   const working = useSubagentScope()?.rows.some((row) => row.status === "running") ?? false;
   const background = useMemo(() => backgroundKind(runningBackground(task, events), working), [task, events, working]);
@@ -332,12 +333,12 @@ export function Composer({
   const changeMode = !running && !blocked && !permission && !ownMode;
 
   // Com um plano à vista, a linha fica dentro da faixa dele: passo e comando dizem juntos onde o agent está.
-  const statusLine = status && status.kind !== "working" ? (
+  const statusLine = status ? (
     <TurnStatusLine
       background={background}
       status={status}
       question={permission?.tool === QUESTION_TOOL}
-      action={status.kind === "tool" && runsCommand(status.name) && has(task.agent, "to_background")
+      action={status.kind === "tool" && !status.ended && runsCommand(status.name) && has(task.agent, "to_background")
         ? <ToBackgroundButton key={status.id} taskId={task.id} /> : null}
     />
   ) : null;

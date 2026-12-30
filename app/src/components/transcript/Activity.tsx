@@ -100,7 +100,7 @@ export function ToolActivity({
   const { t } = useTranslation();
   const name = call?.name;
   const roots = useContext(ChangeRoots);
-  const inLine = useContext(CallInStatusLine);
+  const inLine = useContext(CallInStatusLine).call;
   const preview = call ? toolPreview(call.name, call.input, patch) : null;
   const edit = preview && isEditPreview(preview) ? preview : null;
   const Icon = (name && TOOL_ICONS[name]) || WrenchIcon;

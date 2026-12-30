@@ -193,6 +193,7 @@ quando há espaço (Automático) ou desliga.
 - Com o agent trabalhando, uma linha acima do campo diz o que ele faz agora: **Rodando Bash** com o comando e há quanto tempo ele roda (**+1** se outra ferramenta roda junto),
   **Pensando…**, **Escrevendo…**, **Um comando roda em segundo plano** (ou **Um subagente trabalha em segundo plano**), **O provedor do modelo falhou; tentativa 2 de 10** com o motivo
   (o aviso some quando o modelo volta), **Esperando você aprovar uma ferramenta** ou **Esperando você responder às perguntas do agent**.
+  A linha fica até o fim do turno: entre um comando e outro ela mantém o último por um segundo e depois diz **Trabalhando…**.
 - **Mandar para o segundo plano** aparece nessa linha quando um comando passa de 3 segundos. O comando continua, e o agent
   volta a responder: use quando um teste ou uma compilação demora e você quer seguir a conversa. No Codex e no Oh My Pi o app
   faz isso com uma mensagem curta, que aparece na conversa. No Antigravity o botão não existe, porque a CLI solta o comando

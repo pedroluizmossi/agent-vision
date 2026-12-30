@@ -23,6 +23,8 @@ import { basename } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { useReadingPoint } from "@/hooks/use-reading-point";
 import { useScrollToEnd } from "@/hooks/use-scroll-to-end";
+import { useCallInLine, useTurnLine } from "@/hooks/use-turn-line";
+import { CallInStatusLine } from "@/lib/turn-status";
 import { conversationRoute } from "@/lib/chats";
 import { useTaskChat } from "@/lib/task-chat";
 import { taskName } from "@/lib/task-name";
@@ -77,6 +79,7 @@ export function ChatView({ task, compact = false, details, subagent }: {
     <SubagentPanel key={subagents.opened.key} task={task} row={subagents.opened} onClose={subagents.close} overlay={!details} />
   );
   const update = useTaskWorkspaceUpdate(task);
+  const turnLine = useTurnLine(task, chat.messages, chat.partialMode);
   const running = !isIdle(task.status);
   const openFull = () => void navigate({ to: conversationRoute(task), params: { taskId: task.id }, search: (s) => s });
   const liveRunning = running || chat.optimisticRunning;
@@ -85,6 +88,7 @@ export function ChatView({ task, compact = false, details, subagent }: {
   const { controller, scrollToEnd } = useScrollToEnd();
   const spent = costText(taskParts(task), useCostDisplay());
   const archived = isSettled(task.status) && task.closed_at != null;
+  const callInLine = useCallInLine(archived ? null : turnLine);
   const closed = archived || task.worktree != null && task.worktree.state !== "active";
   const apps = useMcpAppConversation(task, closed ? null : (text) =>
     update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") })));
@@ -186,8 +190,10 @@ export function ChatView({ task, compact = false, details, subagent }: {
               <MessageActions key={task.id} task={compact ? undefined : task.id}>
                 <TaskFileLinks task={task}>
                   <SelectionActions task={task} />
+                  <CallInStatusLine value={callInLine}>
                   <LiveTranscript windowed openAt={reading.openAt} streaming={running} seq={chat.seq} key={task.id} messages={chat.messages} running={liveRunning} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)} runDir={runDir(task)}
                     face={<TaskFaceLine task={task} />} taskFace={(id) => subtaskFace(tree, id)} extras={bots.extras} />
+                  </CallInStatusLine>
                 </TaskFileLinks>
               </MessageActions>
               </RewindScope>
@@ -208,7 +214,7 @@ export function ChatView({ task, compact = false, details, subagent }: {
       {archived ? <ClosedNotice reopen={task} /> : <Composer
         task={task}
         startup={chat.startup}
-        partialMode={chat.partialMode}
+        line={turnLine}
         history={chat.history}
         lastRequest={chat.lastRequest}
         closed={closed}

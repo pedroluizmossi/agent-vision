@@ -247,7 +247,7 @@ function EditedFiles({ calls }: { calls: WorkInfo[] }) {
 
 /** As chamadas em andamento, sem a que a linha acima do campo já mostra: o comando e o sinal dela não se repetem aqui. */
 function usePendingHere(items: WorkItem[]): WorkInfo[] {
-  const inLine = useContext(CallInStatusLine);
+  const inLine = useContext(CallInStatusLine).call;
   return items.filter((item) => item.work.pending && item.key !== inLine).map((item) => item.work);
 }
 

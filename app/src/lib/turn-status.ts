@@ -15,8 +15,8 @@ export type TurnStatus =
   | { kind: "retry"; retry: ProviderRetry }
   | { kind: "thinking" }
   | { kind: "writing" }
-  /** `since`: quando a chamada começou. `more`: quantas outras ainda rodam junto. */
-  | { kind: "tool"; id: string; name: string; detail: string; since?: string; more?: number }
+  /** `since`: quando a chamada começou. `more`: quantas outras ainda rodam junto. `ended`: já acabou, e a linha a segura. */
+  | { kind: "tool"; id: string; name: string; detail: string; since?: string; more?: number; ended?: boolean }
   | { kind: "working" };
 
 type ToolCall = Extract<MessagePart, { type: "tool-call" }>;
@@ -53,8 +53,15 @@ export function turnStatus(
   return { kind: "working" };
 }
 
+export interface CallInLine {
+  /** A chamada que a linha mostra, com o comando e o tempo. */
+  call: string | null;
+  /** A linha já diz que o agent trabalha. */
+  busy: boolean;
+}
+
 /**
- * A chamada que a linha acima do campo já mostra, com o comando e o tempo: a conversa não repete o comando nem o sinal de
- * andamento dela. `null` onde não há essa linha (sessão local, subagente).
+ * O que a linha acima do campo já mostra: a conversa não repete o comando, o sinal de andamento dele nem o **Trabalhando…**.
+ * O valor padrão vale onde não há essa linha (sessão local, subagente).
  */
-export const CallInStatusLine = createContext<string | null>(null);
+export const CallInStatusLine = createContext<CallInLine>({ call: null, busy: false });

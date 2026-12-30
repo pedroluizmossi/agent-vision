@@ -25,7 +25,8 @@ import { terminalsQuery } from "@/lib/terminals";
 import { useTaskChat } from "@/lib/task-chat";
 import { taskHeading, taskName } from "@/lib/task-name";
 import { cx } from "@/lib/cx";
-import { CallInStatusLine, turnStatus } from "@/lib/turn-status";
+import { CallInStatusLine } from "@/lib/turn-status";
+import { useCallInLine, useTurnLine } from "@/hooks/use-turn-line";
 import { useConversationDetailsOpen } from "@/lib/layout";
 import { useReadingPoint } from "@/hooks/use-reading-point";
 import { useScrollToEnd } from "@/hooks/use-scroll-to-end";
@@ -123,11 +124,9 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
   const settled = isSettled(task.status);
   // Encerrada pelo usuário: a tela só deixa reabrir, até uma mensagem por fora (CLI, API) reabrir sozinha.
   const archived = settled && task.closed_at != null;
-  // A chamada que a linha do `Composer` mostra; arquivada, a conversa não tem essa linha.
-  const callInLine = useMemo(() => {
-    const now = archived ? null : turnStatus(task, chat.messages, chat.partialMode);
-    return now?.kind === "tool" ? now.id : null;
-  }, [archived, task, chat.messages, chat.partialMode]);
+  // O que a linha do `Composer` mostra; arquivada, a conversa não tem essa linha.
+  const turnLine = useTurnLine(task, chat.messages, chat.partialMode);
+  const callInLine = useCallInLine(archived ? null : turnLine);
   // Turno aberto no terminal (ADR 0019): a tarefa roda pela CLI interativa, e a conversa entra na fila.
   const terminals = useQuery({ ...terminalsQuery, enabled: running, refetchInterval: running ? 5_000 : false });
   const inTerminal = running && !!terminals.data?.some((term) => term.task_id === task.id && term.exit_code == null);
@@ -343,7 +342,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
         columnWidth="var(--av-transcript-w, 100%)"
         inputRef={composer}
         startup={chat.startup}
-        partialMode={chat.partialMode}
+        line={turnLine}
         history={chat.history}
         lastRequest={chat.lastRequest}
         closed={worktreeClosed}

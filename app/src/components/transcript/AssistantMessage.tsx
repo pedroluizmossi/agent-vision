@@ -23,6 +23,7 @@ import { panelsAsText } from "@/lib/agent-panel-text";
 import { McpAppConversation, openMcpAppInSidePanel } from "@/lib/mcp-apps";
 import { type AgentLink, MessageTime, type TaskResult, type ToolCall, type ToolResult } from "./transcript-parts";
 
+import { CallInStatusLine } from "@/lib/turn-status";
 import { NewDivider, NoticeRow, TechnicalRow } from "./rows";
 import { ResultCard, TextPart } from "./ResultCard";
 import { SentMessage, SpawnActivity } from "./AgentMessages";
@@ -311,12 +312,7 @@ export const AssistantMessage = memo(function AssistantMessage({
         </div>
       )}
 
-      {showWorking && (
-        <p role="status" className="text-muted-fg flex items-center gap-2 text-sm">
-          <LoaderCircleIcon aria-hidden className="text-running size-3.5 shrink-0 animate-spin motion-reduce:animate-none" />
-          <span className="av-shimmer">{t("task.turn.working")}</span>
-        </p>
-      )}
+      {showWorking && <Working />}
 
       {level === "detailed" &&
         turn?.technical.map((line) => <TechnicalRow key={line.seq} line={line} />)}
@@ -370,3 +366,15 @@ export const AssistantMessage = memo(function AssistantMessage({
     </div>
   );
 });
+
+/** **Trabalhando…**, onde a linha acima do campo ainda não diz isso. À parte: o contexto muda a cada comando, e a mensagem não redesenha. */
+function Working() {
+  const { t } = useTranslation();
+  if (useContext(CallInStatusLine).busy) return null;
+  return (
+    <p role="status" className="text-muted-fg flex items-center gap-2 text-sm">
+      <LoaderCircleIcon aria-hidden className="text-running size-3.5 shrink-0 animate-spin motion-reduce:animate-none" />
+      <span className="av-shimmer">{t("task.turn.working")}</span>
+    </p>
+  );
+}

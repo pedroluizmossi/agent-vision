@@ -214,7 +214,7 @@ test("o raciocínio sendo escrito ocupa o lugar do Trabalhando…", async () => 
     { type: "tool_result", id: "a", output: "ok", is_error: false },
   ].map((e, i) => ({ ...e, task_id: running.id, seq: i + 1, ts: "2026-11-24T00:00:01Z" }) as TaskEvent));
   renderTask(running);
-  const working = () => screen.queryAllByText("Trabalhando…").filter((el) => el.classList.contains("av-shimmer"));
+  const working = () => screen.queryAllByText("Trabalhando…");
   await waitFor(() => expect(working()).toHaveLength(1));
   await bus("task_partial", { task_id: running.id, seq: 3, thinking: true, text: "Conferindo o teste" });
   expect(await screen.findByText((_, el) => el?.tagName === "P" && el.textContent === "Conferindo o teste")).toBeTruthy();

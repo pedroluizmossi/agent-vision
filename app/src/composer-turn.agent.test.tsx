@@ -413,7 +413,7 @@ test("só um sinal de trabalho por vez: a ferramenta que roda ou, entre uma e ou
     await screen.findByRole("button", { name: /^Leu 2 arquivos|^Usou/ });
     // Rodando, quem gira é a linha acima do campo; o bloco fica parado.
     expect(screen.getByRole("button", { name: /^Leu 2 arquivos|^Usou/ }).querySelector(".animate-spin")).toBeNull();
-    expect(spinning()).toBe(pending ? 1 : 0);
+    expect(spinning()).toBe(1);
     expect(screen.queryAllByText("Trabalhando…")).toHaveLength(pending ? 0 : 1);
     if (!pending) expect(screen.getByText("Trabalhando…").closest("[role=status]")).toBeTruthy();
     cleanup();
