@@ -9,6 +9,7 @@ import type { ToolImage } from "@/api";
 import { attachmentLabel, useAttachment } from "@/lib/attachments";
 import { cx } from "@/lib/cx";
 import { basename } from "@/lib/format";
+import { useUserSettings } from "@/lib/settings-context";
 import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { GifImage } from "./GifImage";
 
@@ -53,6 +54,7 @@ export interface ToolShots {
 export function ToolImages({ taskId, shots }: { taskId: string; shots: ToolShots[] }) {
   const { t } = useTranslation();
   const openInGallery = useContext(ToolImageGalleryContext);
+  const { toolImageSize } = useUserSettings();
   const [open, setOpen] = useState<number | null>(null);
   const images = shots.flatMap(({ images: own, file }) => own.map((image) => ({ ...image, file })));
   if (images.length === 0) return null;
@@ -68,7 +70,7 @@ export function ToolImages({ taskId, shots }: { taskId: string; shots: ToolShots
         className="flex flex-wrap items-start gap-2">
         {images.map((image, i) => (
           <li key={`${i}:${image.name}`} className="flex max-w-full min-w-20 flex-col gap-1">
-            <Thumbnail taskId={taskId} image={image} small={images.length > 1}
+            <Thumbnail taskId={taskId} image={image} small={toolImageSize === "small" && images.length > 1}
               label={image.file
                 ? t("transcript.toolImages.openFile", { file: basename(image.file), n: i + 1, count: images.length })
                 : t("transcript.toolImages.open", { n: i + 1, count: images.length })}

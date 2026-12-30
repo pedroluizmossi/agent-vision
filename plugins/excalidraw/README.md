@@ -4,7 +4,7 @@ Plugin oficial do agent-vision para criar e editar quadros visuais compatíveis 
 
 ## Recursos
 
-- **Editor visual isolado** no app (barra lateral, janela do workbench e navegação) rodando em iframe `sandbox="allow-scripts"` sem acesso à rede nem ao token mestre.
+- **Editor visual isolado** no app (barra lateral e janela do workbench; dá para pôr no menu do topo) rodando em iframe `sandbox="allow-scripts"` sem acesso à rede nem ao token mestre.
 - **Formato `.excalidraw` v2**: abra no editor arquivos do Excalidraw e do Obsidian Excalidraw. O iframe isolado não pode baixar arquivos, e por isso o editor não tem o botão de exportar: cada quadro já é um arquivo `.excalidraw`, em `boards/` na pasta de dados do plugin.
 - **Ferramentas MCP para agents**: `list_boards`, `get_board`, `create_board`, `update_board`, `delete_board` e `get_board_image`.
 - **Edição junto com os agents**: se você e um agent mudam o mesmo quadro, de cada elemento fica a versão mais nova. A atividade de um agent em outro quadro só atualiza a lista.

@@ -260,6 +260,8 @@ pub enum ScreenIcon {
     Calendar,
     Timer,
     Puzzle,
+    Globe,
+    PencilRuler,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

@@ -71,7 +71,7 @@ mostrar nada. Para desligar, use `AV_CODEX_REASONING_SUMMARY=0` ([Variáveis de 
   linha baixa com o comando sem o embrulho do shell (`zsh -lc "..."`) e sem o caminho da pasta da tarefa, e abre a
   entrada inteira e a saída; uma chamada que falhou leva só uma marca de erro.
   Imagens que uma ferramenta devolve (um print de MCP, um PNG que o agent leu) aparecem em miniatura abaixo dela,
-  mesmo com o bloco fechado, e nunca como texto. As de um bloco ficam lado a lado, cada uma com o nome do arquivo que a ferramenta leu, quando ela diz. Clicar abre o visualizador: **Tamanho real** (ou clicar na
+  mesmo com o bloco fechado, e nunca como texto. As de um bloco ficam lado a lado, cada uma com o nome do arquivo que a ferramenta leu, quando ela diz. Juntas, elas são miniaturas; **Tamanho das imagens** (Configurações → Conversa) as deixa grandes. Clicar abre o visualizador: **Tamanho real** (ou clicar na
   imagem) alterna com caber na tela, com rolagem para andar pela imagem, e as setas ou os botões passam para as
   outras imagens da conversa. **Imagens das ferramentas** (Configurações → Conversa) as põe só dentro da
   ferramenta aberta. Valem as imagens em PNG, JPEG, GIF, WebP, AVIF e SVG de até 10 MB (SVG até 5 MB), até 8 por

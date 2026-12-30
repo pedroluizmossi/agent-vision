@@ -26,7 +26,7 @@
         },
         {
           "path": "README.md",
-          "sha256": "c0b8acac135f74d1a135cd3aeb172582e20ed40505514a6394f858bb0131d278",
+          "sha256": "a86a436cfe38c5b0af32c559d4a68f3d9fe8a369019617a140de57ac1c2662f1",
           "executable": false
         },
         {
@@ -51,7 +51,7 @@
         },
         {
           "path": "plugin.toml",
-          "sha256": "0e38154c23f4ab7de412ecdb857e32ba673787833a0d74a4735ec14bfbd87ccf",
+          "sha256": "710a4804c701be7c00efb6f7b5ab14297506ce60db282f056ad44b3023c053cf",
           "executable": false
         },
         {
@@ -75,7 +75,9 @@
           "executable": false
         }
       ],
-      "previous": []
+      "previous": [
+        "sha256:7ae94d9a74d1d6005593d9e7388aa901a8eee00e463f3a77b642e2bab6b16306"
+      ]
     },
     {
       "id": "todo",

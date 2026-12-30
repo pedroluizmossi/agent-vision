@@ -47,6 +47,8 @@ export const TEXT_ANIMATIONS = ["fade", "blur", "slide", "off"] as const;
 export const TOOL_GROUPS = ["collapsed", "live", "expanded"] as const;
 /** Onde ficam as imagens que uma ferramenta devolve: abaixo dela, à vista, ou só dentro da ferramenta aberta. */
 export const TOOL_IMAGES = ["inline", "inside"] as const;
+/** Altura das imagens que aparecem juntas na conversa. */
+export const TOOL_IMAGE_SIZES = ["small", "large"] as const;
 /** O antigo `inline` (uma linha por edição, o padrão até a 0.35) não vale mais: quem não escolheu passa para `block`. */
 export const TOOL_DIFFS = ["block", "each", "inside"] as const;
 export const CONVERSATION_INDEX = ["auto", "compact", "off"] as const;
@@ -217,6 +219,10 @@ export type UserSettings = {
   toolGroups: ToolGroups;
   /** Imagens das ferramentas à vista na conversa, mesmo com o bloco fechado, ou só dentro da ferramenta. */
   toolImages: ToolImages;
+  /** Várias imagens juntas: miniaturas, para caber lado a lado, ou grandes como uma sozinha. */
+  toolImageSize: (typeof TOOL_IMAGE_SIZES)[number];
+  /** As telas de plugin que o usuário pôs no menu do topo (`true`) ou tirou dele, por `<plugin>/<tela>`; as outras seguem o manifesto. */
+  pluginNav: Readonly<Record<string, boolean>>;
   /** As telas interativas (`ui://`) que plugins e servidores MCP devolvem, dentro da conversa. */
   mcpApps: boolean;
   /** No app desktop, o Navegador abre as páginas na própria janela, e os agents usam as mesmas abas. */
@@ -435,6 +441,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   cliFaces: {},
   toolGroups: "collapsed",
   toolImages: "inline",
+  toolImageSize: "small",
+  pluginNav: {},
   mcpApps: true,
   nativeBrowser: true,
   toolDiffs: "block",
@@ -627,6 +635,10 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     cliFaces: readCliFaces(values.cliFaces),
     toolGroups: oneOf(TOOL_GROUPS, values.toolGroups, d.toolGroups),
     toolImages: oneOf(TOOL_IMAGES, values.toolImages, d.toolImages),
+    toolImageSize: oneOf(TOOL_IMAGE_SIZES, values.toolImageSize, d.toolImageSize),
+    pluginNav: values.pluginNav && typeof values.pluginNav === "object" && !Array.isArray(values.pluginNav)
+      ? Object.fromEntries(Object.entries(values.pluginNav).filter(([, on]) => typeof on === "boolean"))
+      : d.pluginNav,
     toolDiffs: oneOf(TOOL_DIFFS, values.toolDiffs, d.toolDiffs),
     conversationIndex: oneOf(CONVERSATION_INDEX, values.conversationIndex, d.conversationIndex),
     quoteSelection: bool(values.quoteSelection, d.quoteSelection),

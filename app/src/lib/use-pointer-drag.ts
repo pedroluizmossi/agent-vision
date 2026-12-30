@@ -86,7 +86,11 @@ export function usePointerDrag<T>(options: PointerDragOptions<T>) {
       },
       onClickCapture: (event: MouseEvent<HTMLElement>) => {
         // `detail` 0 é o clique do teclado, que nunca vem de um arraste.
-        if (suppressClick.current && event.detail > 0) event.stopPropagation();
+        if (suppressClick.current && event.detail > 0) {
+          event.stopPropagation();
+          // Num link, sem isto o navegador seguiria o endereço.
+          event.preventDefault();
+        }
         suppressClick.current = false;
       },
     },

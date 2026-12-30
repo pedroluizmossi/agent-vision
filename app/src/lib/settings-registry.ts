@@ -23,7 +23,7 @@ import {
   LIMIT_WARN_PERCENTS,
   LIVE_SESSION_MINUTES,
   LIVE_CARD_LINES,
-  COMMAND_RESULTS, COMMAND_RESULTS_WHEN, CONVERSATION_INDEX, MESSAGES_DURING_TURN, MOTIONS, SUBTASK_OPENS, TEXT_ANIMATIONS, TOOL_DIFFS, TOOL_GROUPS, TOOL_IMAGES, TRANSCRIPT_LEVELS,
+  COMMAND_RESULTS, COMMAND_RESULTS_WHEN, CONVERSATION_INDEX, MESSAGES_DURING_TURN, MOTIONS, SUBTASK_OPENS, TEXT_ANIMATIONS, TOOL_DIFFS, TOOL_GROUPS, TOOL_IMAGE_SIZES, TOOL_IMAGES, TRANSCRIPT_LEVELS,
   NOTIFY_CHANNELS,
   RADII,
   REPO_STATUS_REFRESH_MINUTES,
@@ -384,6 +384,9 @@ export const SETTINGS: readonly SettingDef[] = [
   }),
   choice("toolImages", TOOL_IMAGES, (v, t) => t(`settings.toolImages.${v}`), {
     section: "conversation", block: "conversation", label: "settings.toolImages", description: "settings.toolImagesDescription",
+  }),
+  choice("toolImageSize", TOOL_IMAGE_SIZES, (v, t) => t(`settings.toolImageSize.${v}`), {
+    section: "conversation", block: "conversation", label: "settings.toolImageSize", description: "settings.toolImageSizeDescription",
   }),
   choice("toolDiffs", TOOL_DIFFS, (v, t) => t(`settings.toolDiffs.${v}`), {
     section: "conversation", block: "conversation", label: "settings.toolDiffs", description: "settings.toolDiffsDescription",

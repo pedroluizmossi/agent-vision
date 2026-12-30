@@ -1,4 +1,5 @@
 import { createPortal } from "react-dom";
+import { PluginNavMenuItem } from "../PluginNav";
 import { PluginStripes, type PluginStripe } from "../PluginWindows";
 import { Fragment, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -148,6 +149,7 @@ function StripeButton({ id, layout, anchor, plugin, items }: { plugin?: PluginSt
       label: plugin?.label ?? t(ui.label),
       icon: plugin?.icon ?? ui.icon,
       show: plugin?.show ?? (() => toolWindows.show(id, { focus: true })),
+      nav: plugin?.nav,
     });
     return () => void map.delete(key);
   });
@@ -158,7 +160,7 @@ function StripeButton({ id, layout, anchor, plugin, items }: { plugin?: PluginSt
   const restore = id === "console" && layout.maximized === id;
   const hint = id !== "console" ? label : restore ? t("panel.restoreHint") : visible ? t("panel.hide") : t("panel.openHint");
   return (
-    <ToolWindowMenu id={id}>
+    <ToolWindowMenu id={id} extra={plugin && <PluginNavMenuItem item={plugin.nav} />}>
       <Tooltip delay={300}>
         <TooltipTrigger
           render={

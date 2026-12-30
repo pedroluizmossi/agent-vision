@@ -44,6 +44,7 @@ import { CommandPalette } from "@/components/CommandPalette";
 import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
 import { BotDialogs } from "@/components/bots/BotDialogs";
+import { PluginNavGhost, PluginNavMenu, usePluginNavDrag, usePluginNavDrop } from "@/components/PluginNav";
 import { PluginStripes, usePluginWindows } from "@/components/PluginWindows";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
@@ -168,7 +169,9 @@ function AppShell() {
   const connection = useDaemonSync();
   useProviders();
   const layout = useLayout();
-  const pluginWindows = usePluginWindows();
+  const pluginWindows = usePluginWindows(settings.pluginNav, updateSettings);
+  const pluginNavDrag = usePluginNavDrag((key) => pluginWindows.navigation.find((a) => a.key === key)?.nav);
+  const pluginNavDrop = usePluginNavDrop();
   useNativeBrowserLink(usePlugins().data, settings.nativeBrowser, connection === "online");
   const sidebarCollapsed = !isVisible(layout, "projects");
   const panelState = usePanel();
@@ -199,6 +202,7 @@ function AppShell() {
   return (
     <UserSettingsContext value={settings}>
     <TitleTooltip />
+    <PluginNavGhost />
     <div className="relative flex h-dvh flex-col overflow-clip">
       {/* Os botões fixos ocupam uns 1100 px: com a barra de abas, a linha única só vale quando sobra largura para
           ela (o mesmo limite de `WorkbenchTabs`); antes disso, as abas ficam numa linha própria. */}
@@ -222,8 +226,11 @@ function AppShell() {
         <WorkspacePicker disabled={connection !== "online"} />
         <nav
           aria-label={t("nav.main")}
+          {...pluginNavDrag}
+          data-over={pluginNavDrop ? "" : undefined}
           className={cx(
             "flex items-center gap-0.5 border-[var(--av-border-subtle)] lg:border-l lg:pl-2",
+            "data-over:bg-primary/10 data-over:rounded-md data-over:outline-2 data-over:outline-dashed data-over:outline-primary",
             settings.workbenchTabs
               ? "shrink-0"
               : "order-last w-full min-w-0 overflow-x-auto [scrollbar-width:thin] lg:order-none lg:w-auto",
@@ -247,11 +254,11 @@ function AppShell() {
               {to === "/orchestration" && <PlanPulse />}
             </Button>
           ))}
-          {pluginWindows.navigation.map((a) => <Button key={a.key}
-            render={<Link to="/plugins/$pluginId/$screenId" params={{ pluginId: a.plugin, screenId: a.id }} />}
+          {pluginWindows.navigation.map((a) => <PluginNavMenu key={a.key} item={a.nav}><Button data-plugin-link={a.key}
+            render={<Link to="/plugins/$pluginId/$screenId" params={{ pluginId: a.plugin, screenId: a.id }} draggable={false} />}
             title={a.title} className={cx(settings.workbenchTabs ? NAV_ICON_LINK : NAV_LINK, "min-w-0 max-w-full")}>
             <a.Icon aria-hidden className="size-4" /> <span className={settings.workbenchTabs ? "sr-only" : "truncate"}>{a.label}</span>
-          </Button>)}
+          </Button></PluginNavMenu>)}
         </nav>
         {settings.workbenchTabs && <WorkbenchTabs pluginNavigation={pluginWindows.navigation} />}
         <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1 2xl:gap-2">

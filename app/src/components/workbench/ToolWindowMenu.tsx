@@ -24,7 +24,7 @@ export function useToolWindow(): ToolWindowInfo | null {
  * Opções de uma janela de ferramentas: mudar de posição, ocupar a tela, flutuar e ocultar. Cada
  * janela põe este menu no próprio cabeçalho.
  */
-export function ToolWindowMenu({ id: given, className, children }: { children?: ReactNode; id?: string; className?: string }) {
+export function ToolWindowMenu({ id: given, className, children, extra }: { children?: ReactNode; id?: string; className?: string; extra?: ReactNode }) {
   const { t } = useTranslation();
   const info = useToolWindow();
   const layout = useLayout();
@@ -70,6 +70,7 @@ export function ToolWindowMenu({ id: given, className, children }: { children?: 
             {t(floating ? "toolWindow.dock" : "toolWindow.float")}
           </MenuItem>
         )}
+        {extra}
         <MenuSeparator />
         {panelDocs[id] && (
           <MenuItem onSelect={() => runAction("help.docs", panelDocs[id], "menu")}>{t("docs.title")}</MenuItem>

@@ -5,7 +5,7 @@ usa.
 
 ## Abrir uma página
 
-Clique em **Navegador** no menu ou na faixa de ferramentas e digite um endereço. Sem `http://` ou `https://`, vale `https://`, ou
+Clique em **Navegador** na lateral ou na faixa de ferramentas (dá para [pôr no menu do topo](../plugins.md#integrar-uma-tela-ao-app)) e digite um endereço. Sem `http://` ou `https://`, vale `https://`, ou
 `http://` num endereço desta máquina (`localhost:3000`). Você também pode pedir a um agent: "abra localhost:3000 e confira o
 formulário de login". A conversa mostra um cartão com a página, e **Abrir no painel lateral** leva até ela.
 

@@ -375,6 +375,7 @@ impl Registry {
         // Quem estava valendo: sem aprovação, ou com a pasta mexida à mão, o usuário aprova de novo.
         let approved = self.approved_one(manager, id, target)?.is_some();
         let same = stored.approved.as_ref().is_some_and(|a| changes(a, &manifest).is_empty());
+        let before = self.manifest(target).map(|m| m.contributes.actions).unwrap_or_default();
         let old = target.with_file_name(format!(".av-old-{}", uuid::Uuid::new_v4().simple()));
         std::fs::rename(target, &old).map_err(io)?;
         if let Err(e) = std::fs::rename(source, target) {
@@ -393,6 +394,12 @@ impl Registry {
         let _ = std::fs::remove_dir_all(&old);
         if approved && same {
             stored.approved = Some(Approval { digest: digest_of(target), ..approval_of(&manifest) });
+            // Quais ações valem é escolha do usuário; o nome, o ícone e o lugar de cada uma vêm do pacote. A que ele mudou à mão fica.
+            for action in stored.extensions.actions.iter_mut().filter(|a| before.contains(a)) {
+                if let Some(new) = manifest.contributes.actions.iter().find(|a| a.id == action.id && a.location == action.location) {
+                    *action = new.clone();
+                }
+            }
         }
         stored.generation = uuid::Uuid::new_v4();
         manager.save_setting(&setting_key(id), &stored)?;
@@ -1373,12 +1380,19 @@ max_autonomy = "full"
         let staging = super::super::catalog::stage(tmp.path(), "todo").unwrap();
         let dir = tmp.path().join("todo");
         std::fs::rename(staging.root.join("todo"), &dir).unwrap();
-        std::fs::write(dir.join("README.md"), "versão antiga").unwrap();
+        // Outro ícone e mais um lugar, como o pacote de antes pedia.
+        let toml = std::fs::read_to_string(dir.join("plugin.toml")).unwrap();
+        std::fs::write(dir.join("plugin.toml"), toml.replacen("icon = \"list_checks\", sidebar", "icon = \"puzzle\", navigation = true, sidebar", 1)).unwrap();
         std::fs::create_dir(dir.join("data")).unwrap();
         std::fs::write(dir.join("data/estado"), "fica").unwrap();
         let old = digest_of(&dir).unwrap();
         let Ok(manifest) = registry.manifest(&dir) else { return }; // Sem o Node na máquina, o manifesto não resolve.
-        let stored = Stored { enabled: true, approved: Some(Approval { digest: Some(old.clone()), ..approval_of(&manifest) }), ..Default::default() };
+        // O usuário liberou duas ações e mudou o nome de uma.
+        let mut actions = manifest.contributes.actions[..2].to_vec();
+        assert!(actions[0].navigation);
+        actions[1].label = "O meu nome".into();
+        let extensions = super::super::extensions::Extensions { actions, ..Default::default() };
+        let stored = Stored { enabled: true, extensions, approved: Some(Approval { digest: Some(old.clone()), ..approval_of(&manifest) }), ..Default::default() };
         m.save_setting(&setting_key("todo"), &stored).unwrap();
         // Conteúdo que nenhuma versão distribuiu é do usuário: não é trocado, nem na subida nem ao instalar.
         registry.update_unchanged_official(&m);
@@ -1388,7 +1402,11 @@ max_autonomy = "full"
         registry.update_official_where(&m, |_, digest| digest == old);
         assert_eq!(digest_of(&dir), super::super::catalog::digest("todo"));
         assert_eq!(std::fs::read_to_string(dir.join("data/estado")).unwrap(), "fica");
-        assert_eq!(registry.get(&m, "todo").unwrap().status, PluginStatus::Enabled, "o mesmo pedido continua aprovado");
+        let now = registry.get(&m, "todo").unwrap();
+        assert_eq!(now.status, PluginStatus::Enabled, "o mesmo pedido continua aprovado");
+        assert_eq!(now.actions.len(), 2, "a atualização não libera ação nova");
+        assert_eq!(now.actions[0], now.manifest.unwrap().contributes.actions[0], "o ícone e o lugar são os do pacote novo");
+        assert_eq!(now.actions[1].label, "O meu nome");
         assert!(std::fs::read_dir(tmp.path()).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().starts_with(".av-old")));
     }
 }

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { api } from "@/api";
@@ -93,6 +93,17 @@ test("imagens de chamadas separadas na conversa permitem avançar e voltar no vi
   expect(await screen.findByRole("dialog", { name: "Imagem 3 de 3" })).toBeTruthy();
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Imagem anterior" }));
   expect(await screen.findByRole("dialog", { name: "Imagem 2 de 3" })).toBeTruthy();
+});
+
+test("juntas, as imagens são miniaturas, ou grandes pela preferência Tamanho das imagens", async () => {
+  await i18n.changeLanguage("pt-BR");
+  vi.spyOn(api, "attachmentBlob").mockResolvedValue(new Blob(["png"], { type: "image/png" }));
+  for (const [toolImageSize, height] of [["small", "max-h-40"], ["large", "max-h-72"]] as const) {
+    show({ toolImageSize });
+    const thumb = await screen.findByRole("button", { name: "Ver tela.png, imagem 1 de 2" });
+    expect(thumb.querySelector("img")!.className).toContain(height);
+    cleanup();
+  }
 });
 
 test("com a preferência Dentro da ferramenta, as imagens só aparecem com a ferramenta aberta", async () => {

@@ -1,6 +1,7 @@
 import { useSyncExternalStore, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { LucideIcon } from "lucide-react";
+import { overHeader, showPluginNavDrop, type PluginNavItem } from "../PluginNav";
 import { DROP_PREVIEW, DragGhost } from "./DragGhost";
 import { cx } from "@/lib/cx";
 import { dropAt, type DropGeometry, type ToolWindowDrop } from "@/lib/tool-window-drop";
@@ -18,6 +19,8 @@ export interface StripeItem {
   icon: LucideIcon;
   /** Abre a janela; um plugin escolhe também a tela dele. */
   show: () => void;
+  /** A tela de um plugin também pode ir para o menu do topo. */
+  nav?: PluginNavItem;
 }
 
 interface Dragging {
@@ -25,6 +28,8 @@ interface Dragging {
   x: number;
   y: number;
   drop: ToolWindowDrop | null;
+  /** Vai para o menu do topo, se solto agora. */
+  top: boolean;
 }
 
 let dragging: Dragging | null = null;
@@ -79,9 +84,16 @@ function measure(workbench: HTMLElement, id: string): typeof geometry {
 
 /** Os eventos de uma faixa. `items` são os botões que ela mostra, pela chave de cada um. */
 export function useStripeDrag(items: { current: Map<string, StripeItem> }) {
-  const at = (item: StripeItem, { x, y }: DragPoint) => set({ item, x, y, drop: geometry && dropAt(x, y, geometry) });
+  const toTop = (item: StripeItem, point: DragPoint) => !!item.nav && !item.nav.onTop && overHeader(point);
+  const at = (item: StripeItem, point: DragPoint) => {
+    const { x, y } = point;
+    const top = toTop(item, point);
+    showPluginNavDrop(top ? point : null);
+    set({ item, x, y, top, drop: top ? null : geometry && dropAt(x, y, geometry) });
+  };
   const clear = () => {
     geometry = null;
+    showPluginNavDrop(null);
     set(null);
   };
   return usePointerDrag<StripeItem>({
@@ -95,7 +107,12 @@ export function useStripeDrag(items: { current: Map<string, StripeItem> }) {
       geometry = workbench && measure(workbench, item.id);
     },
     move: at,
-    drop: (item, { x, y }) => {
+    drop: (item, point) => {
+      if (toTop(item, point)) {
+        clear();
+        return item.nav!.setOnTop(true);
+      }
+      const { x, y } = point;
       const drop = geometry && dropAt(x, y, geometry);
       const next = drop && drop.index !== null ? geometry!.ids[drop.anchor][drop.index] : undefined;
       clear();
@@ -123,9 +140,9 @@ export function StripeDragOverlay() {
   const { t } = useTranslation();
   const state = useSyncExternalStore(subscribe, () => dragging);
   if (!state) return null;
-  const { item: { icon: Icon, id, label }, drop, x, y } = state;
+  const { item: { icon: Icon, id, label }, drop, top, x, y } = state;
   const size = TOOL_WINDOWS.find((spec) => spec.id === id)?.size ?? 300;
-  const name = drop && t(`toolWindow.anchor.${drop.anchor}`);
+  const name = top ? t("plugins.nav.dropOn") : drop && t(`toolWindow.anchor.${drop.anchor}`);
   return (
     <>
       {drop?.index === null && (
