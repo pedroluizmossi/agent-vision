@@ -6,7 +6,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
 import type { TFunction } from "i18next";
-import { BrainIcon, CircleXIcon, CornerDownRightIcon, GitMergeIcon, MessageSquareIcon, RepeatIcon, ShieldAlertIcon, ShieldCheckIcon, ShieldQuestionIcon, SquareArrowOutUpRightIcon, WrenchIcon, FileCheckIcon, MessageCircleQuestionIcon, MessagesSquareIcon, MinusIcon, PlusIcon, ScanIcon, UserIcon } from "lucide-react";
+import { CircleXIcon, CornerDownRightIcon, GitMergeIcon, RepeatIcon, ShieldAlertIcon, ShieldCheckIcon, ShieldQuestionIcon, SquareArrowOutUpRightIcon, FileCheckIcon, MessageCircleQuestionIcon, MessagesSquareIcon, MinusIcon, PlusIcon, ScanIcon, UserIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { AGENT_SHORT_LABEL, type AgentMessage, type Task } from "@/api";
 import type { CommsReview } from "@/bindings/core";
@@ -16,10 +16,10 @@ import { commsFlow, messageLine, messagesOf, sameNode, USER_KEY, type CommsFlowC
 import { cx } from "@/lib/cx";
 import { costText, taskParts, useCostDisplay, type CostDisplay } from "@/lib/cost";
 import { questionsForUser } from "@/lib/asked-question";
-import { currentActivity } from "@/lib/board";
-import { useTaskActivity, useTaskReview } from "@/lib/daemon";
-import { count, duration, elapsed } from "@/lib/format";
+import { useTaskReview } from "@/lib/daemon";
+import { count, duration } from "@/lib/format";
 import { AnswerQuestion } from "./AnswerQuestion";
+import { NowLine } from "./NowLine";
 import { LiveQuestion } from "./attention/AnswerRows";
 import { needsUser, waitsForYou, waitText } from "./WaitReason";
 import { CommsExpand } from "./CommsExpand";
@@ -74,27 +74,6 @@ function CardLine({ message, empty, icon, narrow }: { message: AgentMessage | nu
     <span className="flex min-w-0 items-start gap-1.5 text-xs leading-snug" title={message ? text : undefined}>
       {icon}
       <span className={cx("min-w-0 wrap-anywhere", narrow ? "line-clamp-1" : "line-clamp-2", !message && "text-muted-fg")}>{text}</span>
-    </span>
-  );
-}
-
-const ACTIVITY_ICON = { tool: WrenchIcon, thinking: BrainIcon, message: MessageSquareIcon } as const;
-
-/** O que ele faz agora e há quanto tempo, no lugar da resposta que ainda não veio. */
-function NowLine({ task }: { task: Task }) {
-  const { t } = useTranslation();
-  const events = useTaskActivity(task.id, true).data;
-  const activity = currentActivity(events);
-  const last = events?.at(-1)?.ts;
-  const now = useNow(1000);
-  const Icon = ACTIVITY_ICON[activity?.kind ?? "message"];
-  const text = activity ? activity.text || t(`board.activity.${activity.kind}`) : t("board.activity.starting");
-  return (
-    <span className="text-running flex w-full min-w-0 items-center gap-1.5 text-xs" title={text}>
-      <Icon aria-hidden className="size-3.5 shrink-0 animate-pulse motion-reduce:animate-none" />
-      <span className="sr-only">{t(`board.activity.${activity?.kind ?? "starting"}`)}: </span>
-      <span className="min-w-0 truncate font-mono">{text}</span>
-      {last && <span className="text-muted-fg ms-auto shrink-0 tabular-nums">{t("comms.flow.since", { time: elapsed(Math.max(1000, now - Date.parse(last))) })}</span>}
     </span>
   );
 }

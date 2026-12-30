@@ -112,7 +112,7 @@ const Orchestration = lazyScreen(() => import("@/components/Orchestration").then
 const Board = lazyScreen(() => import("@/components/Board").then((m) => m.Board));
 const SearchView = lazyScreen(() => import("@/components/SearchView").then((m) => m.SearchView));
 const CompareView = lazyScreen(() => import("@/components/CompareView").then((m) => m.CompareView));
-const LiveWall = lazyScreen(() => import("@/components/LiveWall").then((m) => m.LiveWall));
+const LiveScreen = lazyScreen(() => import("@/components/LiveScreen").then((m) => m.LiveScreen));
 const TaskTable = lazyScreen(() => import("@/components/TaskTable").then((m) => m.TaskTable));
 const ProjectView = lazyScreen(() => import("@/components/ProjectView").then((m) => m.ProjectView));
 const ProjectConversation = lazyScreen(() => import("@/components/ProjectConversation").then((m) => m.ProjectConversation));
@@ -601,7 +601,7 @@ const tableRoute = createRoute({
   },
 });
 
-const liveRoute = createRoute({ getParentRoute: () => rootRoute, path: "/live", component: () => <LiveWall /> });
+const liveRoute = createRoute({ getParentRoute: () => rootRoute, path: "/live", component: () => <LiveScreen /> });
 
 const usageRoute = createRoute({ getParentRoute: () => rootRoute, path: "/usage", component: () => <UsageView /> });
 
