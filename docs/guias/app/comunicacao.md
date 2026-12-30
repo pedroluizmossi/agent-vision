@@ -22,13 +22,48 @@ A aba **Comunicação** fica na [sessão local](sessoes.md), ao lado de **Conver
   rótulo e o tipo de agent. Na tarefa, o nome de um [subagente da CLI](tarefa.md#subagentes-da-cli) abre a conversa dele; as
   mensagens entre os dois não aparecem no fio;
 - a árvore inteira, com o agent de cada nó e quantas mensagens ele trocou;
-- o fio de mensagens como um chat em grupo, em ordem de horário.
+- as mensagens, em uma de três formas: **Lista**, **Fluxo** ou **Raias**.
 
-### O fio de mensagens
+Numa tarefa, o que você escreveu e o que o agent respondeu a você também contam, inclusive quando você fala direto com
+uma subtarefa. Você aparece como **você**. O histórico não registra quem escreveu: o que um bot, um agendamento ou a API
+mandou também aparece assim.
+
+Uma tarefa com subtarefas abre no **Fluxo**, e o resto, na **Lista**. O app lembra a última forma escolhida.
+**Ampliar** abre o Fluxo ou as Raias em tela grande.
+
+### Fluxo
+
+Use para ver quem fez o quê. Cada agent é um cartão, ligado a quem o chamou, com:
+
+- o papel, a CLI, o número de mensagens e o estado;
+- o último pedido que recebeu e o que respondeu a ele (**Ainda sem resposta** enquanto não respondeu);
+- o tempo e o custo.
+
+A linha cheia liga quem delegou a quem recebeu; fica azul enquanto a subtarefa roda e vermelha se falhou. A tracejada é uma conversa fora da
+hierarquia, entre duas subtarefas ou sua com uma delas, com o número de mensagens. Clique num cartão para ler as mensagens
+dele, ou na linha tracejada para ler só as dos dois.
+
+No painel estreito os cartões formam uma árvore com recuo. Em tela larga viram um organograma, com zoom, e mais de cinco
+filhos do mesmo agent ocupam duas fileiras.
+
+### Raias
+
+Use para ver a ordem. Cada agent é uma coluna e cada mensagem, uma seta, de cima para baixo no tempo. O diagrama abre nas
+mais novas.
+
+- Clique numa seta para ler a mensagem inteira. A tracejada ainda não foi lida, e a vermelha falhou.
+- Pausas de um minuto ou mais aparecem entre as setas.
+- Os botões acima escondem um agent e as mensagens dele; **Mostrar todos** desfaz.
+- Um agent que também delegou forma uma equipe com os dele. Clique em **equipe de** para recolhê-la.
+
+### Lista
+
+O fio das mensagens como um chat em grupo, em ordem de horário.
 
 - Cada participante tem avatar e cor própria (por enquanto, um tom fixo tirado do nome).
 - As mensagens do agent aberto ficam à direita e as dos outros à esquerda; mensagens seguidas do mesmo
   remetente ficam juntas.
+- O texto aparece formatado; uma mensagem longa começa recolhida, com **Mostrar mais**.
 - Cada mensagem diz de quem para quem, com link quando o outro lado é uma sessão ou tarefa conhecida.
 - Ícones de enviada, entregue e lida, com o horário de cada etapa ao passar o mouse.
 - **Inferida** marca uma ligação feita por texto e horário parecidos, sem a chave da CLI. **Configurações
@@ -37,7 +72,7 @@ A aba **Comunicação** fica na [sessão local](sessoes.md), ao lado de **Conver
 - **Conteúdo cifrado pelo Codex** não é erro: o Codex grava cifrado o que o pai manda ao filho, então o
   texto não pode ser lido.
 
-Acima das mensagens, **Só deste agent | Árvore inteira** escolhe entre as mensagens do agent aberto e as
+Na Lista e nas Raias, **Só deste agent | Árvore inteira** escolhe entre as mensagens do agent aberto e as
 de toda a árvore, inclusive as trocadas entre outros agents (marcadas **Entre outros**), como a
 conversa entre dois teammates vista da sessão do líder. A escolha fica lembrada.
 

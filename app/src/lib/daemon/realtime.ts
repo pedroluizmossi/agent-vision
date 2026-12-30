@@ -318,7 +318,11 @@ export function useDaemonSync(): Connection {
             if (fresh) notifyApproval(bus.data, fresh.text);
           }
         }
-        else if (bus.kind === "task_event") appendEvent(qc, partials, bus.data, recover);
+        else if (bus.kind === "task_event") {
+          appendEvent(qc, partials, bus.data, recover);
+          // A mensagem que entra no meio do turno não muda a tarefa, e a comunicação a mostra.
+          if (bus.data.type === "user_message") void qc.invalidateQueries({ queryKey: [COMMS_KEY], predicate: (q) => String(q.queryKey[2]).startsWith("task:") });
+        }
         else if (bus.kind === "task_partial") partials.push(bus.data);
         else if (bus.kind === "task_deleted") removeTask(qc, bus.data);
         // Os avisos aparecem na comunicação das tarefas.

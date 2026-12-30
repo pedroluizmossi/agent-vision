@@ -346,7 +346,7 @@ impl Store {
     }
 
     /// O que [`crate::comms::invocation_messages`] lê de uma árvore: os eventos que abrem e fecham turno das
-    /// filhas invocadas e os avisos entre as tarefas da árvore.
+    /// tarefas (os da raiz também, para [`crate::comms::user_messages`]) e os avisos entre elas.
     pub(crate) fn invocation_log(&self, tree: &[Task]) -> anyhow::Result<(Vec<TaskEvent>, Vec<crate::model::TaskNote>)> {
         let ids = serde_json::to_string(&tree.iter().map(|t| t.id).collect::<Vec<_>>())?;
         let events = {
@@ -354,8 +354,7 @@ impl Store {
             // O `LIKE` só evita ler o log inteiro: quem decide é o tipo do evento.
             let mut stmt = conn.prepare(
                 "SELECT e.data FROM events e
-                 WHERE e.task_id IN (SELECT DISTINCT d.child FROM task_deliveries d
-                                     WHERE d.parent IN (SELECT value FROM json_each(?1)))
+                 WHERE e.task_id IN (SELECT value FROM json_each(?1))
                    AND (e.data LIKE '%\"type\":\"user_message\"%' OR e.data LIKE '%\"type\":\"delivery\"%'
                         OR e.data LIKE '%\"type\":\"result\"%' OR e.data LIKE '%\"type\":\"status\"%'
                         OR e.data LIKE '%\"type\":\"terminal\"%')

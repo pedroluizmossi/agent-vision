@@ -409,6 +409,8 @@ Uma sessão que recebeu um evento pode aparecer antes da indexação do históri
 - `parents` e `children` são ligações `{parent, child, kind, confidence, label, agent_type, prompt, created_at}`.
 - `messages` traz `{id, from, from_name, to, to_name, body, content, status, confidence, handback, sent_at, delivered_at, read_at}`,
   com `status` `failed`/`sent`/`delivered`/`read` e `confidence` `exact`/`inferred`/`unresolved`.
+- `tag`, só numa tarefa, diz o papel da mensagem: `instruction`, `question`, `notice`, `urgent_notice`, `finding`, `user` (do
+  usuário para a tarefa, com `from` nulo) ou `reply` (da tarefa para o usuário, com `to` nulo).
 - A [entrega de subtarefas](../conceitos/ciclo-da-tarefa.md#entregas-de-subtarefas) não conta como mensagem do usuário:
   numa tarefa, é o relatório final (`handback`) da subtarefa para quem a invocou; no histórico de uma sessão sem
   tarefa, um aviso de `agent-vision` reconhecido só pelo começo do texto (`from` nulo, `unresolved`).

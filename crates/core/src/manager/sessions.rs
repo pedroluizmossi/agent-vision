@@ -352,13 +352,16 @@ impl Manager {
         Ok(view)
     }
 
-    /// O que as tarefas da árvore disseram umas às outras: entregas, instruções, relatórios e avisos.
+    /// O que as tarefas da árvore disseram umas às outras (entregas, instruções, relatórios e avisos) e ao usuário.
     fn delivery_messages(&self, tree: &[crate::model::Task]) -> Result<Vec<crate::comms::AgentMessage>> {
         let (events, deliveries) = self.inner.store.delivery_log(tree)?;
         let delivered = crate::comms::delivery_messages(tree, &events, &deliveries);
         let (turns, notes) = self.inner.store.invocation_log(tree)?;
         let invoked = crate::comms::invocation_messages(&turns, &deliveries, &notes);
-        Ok(crate::comms::merge_task_messages(delivered, invoked))
+        let mut messages = crate::comms::merge_task_messages(delivered, invoked);
+        messages.extend(crate::comms::user_messages(&turns, &deliveries));
+        messages.sort_by_key(|m| m.sent_at);
+        Ok(messages)
     }
 
     /// Árvore inteira de um nó (da raiz para baixo), com o título das sessões nos nós.

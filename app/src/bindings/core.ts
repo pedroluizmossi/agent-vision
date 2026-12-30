@@ -1769,7 +1769,7 @@ export type MessageStatus = "failed" | "sent" | "delivered" | "read";
 /**
  * O papel de uma mensagem entre tarefas do av.
  */
-export type MessageTag = "instruction" | "question" | "notice" | "urgent_notice" | "finding";
+export type MessageTag = "instruction" | "question" | "notice" | "urgent_notice" | "finding" | "user" | "reply";
 
 /**
  * Métricas de qualidade, velocidade e preço de um modelo.

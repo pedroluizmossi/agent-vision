@@ -4,9 +4,13 @@ import type { AgentMessage, NodeRef } from "@/api";
 import { contrast } from "@/test/contrast";
 import {
   buildCommsTree,
+  commsFlow,
+  commsLanes,
+  commsTeams,
   continuesPrevious,
   direction,
   initials,
+  messageLine,
   participantColor,
   participantNames,
   pendingReason,
@@ -97,4 +101,61 @@ test("ordena pela data, com e sem fração de segundo", () => {
   const whole = msg({ id: "a", sent_at: "2026-12-01T10:00:00Z" });
   const fraction = msg({ id: "b", sent_at: "2026-12-01T10:00:00.700Z" });
   expect(sortMessages([fraction, whole]).map((x) => x.id)).toEqual(["a", "b"]);
+});
+
+test("as raias seguem a ordem em que cada agent aparece e marcam o silêncio longo", () => {
+  const { lanes, rows } = commsLanes([
+    msg({ id: "1", from: s("pai"), to: s("a"), sent_at: "2026-01-01T00:00:00Z" }),
+    msg({ id: "2", from: s("a"), to: s("b"), sent_at: "2026-01-01T00:00:05Z" }),
+    msg({ id: "3", from: s("b"), to: null, to_name: "fora", sent_at: "2026-01-01T00:02:05Z" }),
+  ]);
+  expect(lanes.map((l) => l.key)).toEqual(["session:codex:pai", "session:codex:a", "session:codex:b", "name:fora"]);
+  expect(rows.map((r) => [r.from, r.to, r.gap])).toEqual([[0, 1, null], [1, 2, null], [2, 3, 120_000]]);
+});
+
+test("a linha da seta tira o Markdown e encurta os hashes", () => {
+  expect(messageLine("\n**Ganhei por 2 x 0.**\n\n- Rodada 1")).toBe("Ganhei por 2 x 0.");
+  expect(messageLine("R2 LACRE 79893d5370edc7faf888294d4caf89a30ed7628a3b10ac61755f40d7de9f2084")).toBe("R2 LACRE 79893d…");
+});
+
+test("com avô, pais e filhos, as raias seguem a árvore e cada pai forma uma equipe", () => {
+  const node = (id: string, parent: string | null, depth: number) => ({ node: s(id), parent: parent ? s(parent) : null, label: null, depth });
+  const root = buildCommsTree({
+    root: s("avo"), messages: [], truncated: false,
+    nodes: [node("avo", null, 0), node("p1", "avo", 1), node("p2", "avo", 1), node("f1", "p1", 2), node("f2", "p1", 2), node("f3", "p2", 2)],
+  });
+  const { order, teams } = commsTeams(root);
+  const k = (id: string) => `session:codex:${id}`;
+  expect(teams).toEqual([{ lead: k("p1"), members: [k("f1"), k("f2")] }, { lead: k("p2"), members: [k("f3")] }]);
+  const { lanes, rows } = commsLanes([
+    msg({ id: "1", from: s("avo"), to: s("p2") }),
+    msg({ id: "2", from: s("p2"), to: s("f3") }),
+    msg({ id: "3", from: s("p1"), to: s("f1") }),
+    msg({ id: "4", tag: "user", to: s("avo") }),
+  ], order);
+  expect(lanes.map((l) => l.key)).toEqual(["user", k("avo"), k("p1"), k("f1"), k("p2"), k("f3")]);
+  expect(rows.map((r) => [r.from, r.to])).toEqual([[1, 4], [4, 5], [2, 3], [0, 1]]);
+});
+
+test("o fluxo junta o pedido e a entrega de cada agent e separa a conversa entre irmãos", () => {
+  const node = (id: string, parent: string | null, depth: number) => ({ node: s(id), parent: parent ? s(parent) : null, label: null, depth });
+  const root = buildCommsTree({ root: s("pai"), messages: [], truncated: false, nodes: [node("pai", null, 0), node("b", "pai", 1), node("a", "pai", 1)] });
+  const { cards, talks } = commsFlow(root, [
+    msg({ id: "1", tag: "user", to: s("pai") }),
+    msg({ id: "2", tag: "instruction", from: s("pai"), to: s("a") }),
+    msg({ id: "3", tag: "instruction", from: s("pai"), to: s("b") }),
+    msg({ id: "4", tag: "notice", from: s("a"), to: s("b") }),
+    msg({ id: "5", tag: "notice", from: s("b"), to: s("a") }),
+    msg({ id: "6", handback: true, from: s("a"), to: s("pai") }),
+    msg({ id: "7", tag: "instruction", from: s("pai"), to: s("a") }),
+  ]);
+  const k = (id: string) => `session:codex:${id}`;
+  expect(cards.map((c) => [c.key, c.depth, c.ask?.id, c.answer?.id])).toEqual([
+    ["user", 0, undefined, undefined],
+    [k("pai"), 1, "1", undefined],
+    // Pedido novo: a entrega do anterior já não responde a ele.
+    [k("a"), 2, "7", undefined],
+    [k("b"), 2, "3", undefined],
+  ]);
+  expect(talks.map((talk) => [talk.from, talk.to, talk.messages.length])).toEqual([[k("a"), k("b"), 2]]);
 });

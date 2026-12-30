@@ -157,6 +157,12 @@ export function nodeAgent(node: NodeRef, taskAgents?: ReadonlyMap<string, AgentK
   return node.kind === "session" ? node.agent : (taskAgents?.get(node.id) ?? null);
 }
 
+/** A raia do usuário: ele não é um nó, e a mensagem diz pela marca que uma das pontas é ele. */
+export const USER_KEY = "user";
+
+export const senderKey = (m: AgentMessage) => (m.tag === "user" ? USER_KEY : participantKey(m.from, m.from_name));
+export const receiverKey = (m: AgentMessage) => (m.tag === "reply" ? USER_KEY : participantKey(m.to, m.to_name));
+
 /** Quem fala numa mensagem: o nó, quando conhecido, ou só o nome que a CLI gravou. */
 export const participantKey = (node: NodeRef | null, name: string | null) =>
   node ? nodeKey(node) : `name:${name ?? ""}`;
@@ -196,8 +202,7 @@ const GROUP_MS = 5 * 60_000;
 /** Continua a mensagem anterior (mesmo remetente e destino, pouco depois): o chat esconde o cabeçalho. */
 export function continuesPrevious(prev: AgentMessage | undefined, m: AgentMessage): boolean {
   if (!prev) return false;
-  if (participantKey(prev.from, prev.from_name) !== participantKey(m.from, m.from_name)) return false;
-  if (participantKey(prev.to, prev.to_name) !== participantKey(m.to, m.to_name)) return false;
+  if (senderKey(prev) !== senderKey(m) || receiverKey(prev) !== receiverKey(m)) return false;
   const a = messageTime(prev);
   const b = messageTime(m);
   return !!a && !!b && Date.parse(b) - Date.parse(a) <= GROUP_MS;
@@ -228,3 +233,151 @@ export function agentLinks(view: CommsView | undefined): (name: string) => NodeR
   }
   return (name) => map.get(name) ?? null;
 }
+
+/** Uma raia do diagrama: quem fala ou recebe, na ordem em que aparece. */
+export interface CommsLane {
+  key: string;
+  node: NodeRef | null;
+  name: string | null;
+}
+
+/** Uma mensagem no diagrama, da raia `from` à raia `to` (posições em `lanes`). */
+export interface CommsLaneRow {
+  message: AgentMessage;
+  from: number;
+  to: number;
+  /** Tempo parado desde a mensagem anterior, quando passa de `LANE_GAP_MS`. */
+  gap: number | null;
+}
+
+/** Silêncio a partir do qual o diagrama marca o intervalo entre duas mensagens. */
+const LANE_GAP_MS = 60_000;
+
+/** As raias e as setas do diagrama de sequência, a partir das mensagens já em ordem de horário. */
+export function commsLanes(messages: AgentMessage[], order?: ReadonlyMap<string, number>): { lanes: CommsLane[]; rows: CommsLaneRow[] } {
+  let lanes: CommsLane[] = [];
+  const short = participantNames(messages);
+  const index = new Map<string, number>();
+  const lane = (key: string, node: NodeRef | null, name: string | null) => {
+    const known = index.get(key);
+    if (known !== undefined) return known;
+    index.set(key, lanes.length);
+    return lanes.push({ key, node, name: (node && short.get(key)) || name }) - 1;
+  };
+  let last: number | null = null;
+  const rows = messages.map((message) => {
+    const time = messageTime(message);
+    const at = time ? Date.parse(time) : null;
+    const gap = at !== null && last !== null && at - last >= LANE_GAP_MS ? at - last : null;
+    if (at !== null) last = at;
+    return { message, from: lane(senderKey(message), message.from, message.from_name), to: lane(receiverKey(message), message.to, message.to_name), gap };
+  });
+  if (!order?.size) return { lanes, rows };
+  // O usuário primeiro; quem a árvore não conhece, no fim, na ordem em que apareceu.
+  const rank = (lane: CommsLane) => (lane.key === USER_KEY ? -1 : (order.get(lane.key) ?? order.size));
+  const sorted = [...lanes].sort((a, b) => rank(a) - rank(b));
+  const place = lanes.map((lane) => sorted.indexOf(lane));
+  lanes = sorted;
+  return { lanes, rows: rows.map((row) => ({ ...row, from: place[row.from], to: place[row.to] })) };
+}
+
+/** A primeira linha de uma mensagem para caber na seta: sem as marcas do Markdown e com os hashes encurtados. */
+export function messageLine(body: string): string {
+  const line = body.split("\n").find((l) => l.trim()) ?? "";
+  return line.replace(/[*`#]+/g, "").replace(/\b[0-9a-f]{24,}\b/gi, (hash) => `${hash.slice(0, 6)}…`).trim();
+}
+
+/** Uma equipe do diagrama: quem delegou (`lead`) e todos os que descendem dele. */
+export interface CommsTeam {
+  lead: string;
+  members: string[];
+}
+
+/**
+ * A ordem das raias pela árvore (cada um seguido dos seus) e as equipes: os filhos da raiz que também delegaram. Os
+ * filhos diretos da raiz sem ninguém embaixo não formam equipe.
+ */
+export function commsTeams(root: CommsTreeItem | null): { order: Map<string, number>; teams: CommsTeam[] } {
+  const keys = (item: CommsTreeItem): string[] => [item.key, ...item.children.flatMap(keys)];
+  const order = new Map((root ? keys(root) : []).map((key, i) => [key, i]));
+  const teams = (root?.children ?? [])
+    .filter((child) => child.children.length > 0)
+    .map((child) => ({ lead: child.key, members: child.children.flatMap(keys) }));
+  return { order, teams };
+}
+
+/** Um agent no fluxo: o último pedido que recebeu de cima e o que respondeu depois dele. */
+export interface CommsFlowCard {
+  key: string;
+  node: NodeRef | null;
+  name: string | null;
+  parent: string | null;
+  depth: number;
+  /** Mensagens que ele mandou ou recebeu. */
+  count: number;
+  ask: AgentMessage | null;
+  answer: AgentMessage | null;
+}
+
+/** Conversa entre dois agents que não são pai e filho: irmãos, ou o usuário falando direto com uma subtarefa. */
+export interface CommsFlowTalk {
+  from: string;
+  to: string;
+  messages: AgentMessage[];
+}
+
+/**
+ * O fluxo da árvore: um cartão por agent, cada um depois de quem o chamou e antes dos seus, os irmãos na ordem em que
+ * entraram na conversa; e as conversas de lado, juntas por par. `messages` vem em ordem de horário.
+ */
+export function commsFlow(root: CommsTreeItem | null, messages: AgentMessage[]): { cards: CommsFlowCard[]; talks: CommsFlowTalk[] } {
+  const { lanes } = commsLanes(messages);
+  const first = new Map(lanes.map((lane, i) => [lane.key, i]));
+  const parents = new Map<string, string | null>();
+  const nodes = new Map<string, NodeRef | null>(lanes.map((lane) => [lane.key, lane.node]));
+  const visit = (item: CommsTreeItem, parent: string | null) => {
+    parents.set(item.key, parent);
+    nodes.set(item.key, item.node);
+    item.children.forEach((child) => visit(child, item.key));
+  };
+  if (first.has(USER_KEY)) parents.set(USER_KEY, null);
+  if (root) visit(root, first.has(USER_KEY) ? USER_KEY : null);
+  // Quem a árvore não conhece fica embaixo de quem primeiro falou com ele.
+  for (const m of messages) {
+    const [a, b] = [senderKey(m), receiverKey(m)];
+    if (!parents.has(a)) parents.set(a, parents.has(b) && b !== a ? b : null);
+    if (!parents.has(b)) parents.set(b, b !== a ? a : null);
+  }
+
+  const children = new Map<string | null, string[]>();
+  for (const [key, parent] of parents) children.set(parent, [...(children.get(parent) ?? []), key]);
+  const cards: CommsFlowCard[] = [];
+  const place = (key: string, depth: number) => {
+    const parent = parents.get(key) ?? null;
+    const own = messages.filter((m) => senderKey(m) === key || receiverKey(m) === key);
+    const ask = own.findLast((m) => receiverKey(m) === key && (m.tag === "instruction" || m.tag === "user" || (!m.tag && senderKey(m) === parent))) ?? null;
+    const answer = own.slice(ask ? own.indexOf(ask) + 1 : 0)
+      .findLast((m) => senderKey(m) === key && (m.handback || m.tag === "reply" || m.tag === "question")) ?? null;
+    cards.push({ key, node: nodes.get(key) ?? null, name: lanes.find((lane) => lane.key === key)?.name ?? null, parent, depth, count: own.length, ask, answer });
+    const rank = (child: string) => first.get(child) ?? Infinity;
+    [...(children.get(key) ?? [])].sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b))).forEach((child) => place(child, depth + 1));
+  };
+  (children.get(null) ?? []).forEach((key) => place(key, 0));
+
+  const talks = new Map<string, CommsFlowTalk>();
+  for (const m of messages) {
+    const [from, to] = [senderKey(m), receiverKey(m)];
+    if (from === to || parents.get(from) === to || parents.get(to) === from) continue;
+    const id = [from, to].sort().join("|");
+    const talk = talks.get(id);
+    if (talk) talk.messages.push(m);
+    else talks.set(id, { from, to, messages: [m] });
+  }
+  return { cards, talks: [...talks.values()] };
+}
+
+/** As mensagens entre `a` e `b` ou, sem `b`, todas as de `a`. */
+export const messagesOf = (messages: AgentMessage[], a: string, b?: string | null) => messages.filter((m) => {
+  const ends = [senderKey(m), receiverKey(m)];
+  return ends.includes(a) && (!b || ends.includes(b));
+});

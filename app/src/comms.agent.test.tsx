@@ -202,6 +202,34 @@ test("a opção Árvore inteira lista também as mensagens entre outros agents d
   expect(localStorage.getItem("av.commsScope")).toBe('"tree"');
 });
 
+test("a opção Raias mostra uma seta por mensagem, e clicar abre o texto", async () => {
+  setup();
+  vi.spyOn(api, "sessionComms").mockResolvedValue(sessionView);
+  vi.spyOn(api, "commsTree").mockResolvedValue(sessionTree);
+  renderAt("/sessions/claude_code/s1");
+  await openComms("Visualização da sessão");
+
+  const layout = await screen.findByRole("radiogroup", { name: "Como mostrar as mensagens" });
+  await act(async () => {
+    fireEvent.click(within(layout).getByRole("radio", { name: "Raias" }));
+  });
+  const diagram = screen.getByRole("group", { name: "Diagrama de sequência das mensagens" });
+  expect(within(diagram).getAllByRole("listitem")).toHaveLength(sessionView.messages.length);
+  const arrow = within(diagram).getByRole("button", { name: /Comece pelos testes de login/ });
+  expect(arrow.getAttribute("aria-label")).toContain("Não lida");
+  fireEvent.click(arrow);
+  expect(arrow.getAttribute("aria-expanded")).toBe("true");
+  expect(localStorage.getItem("av.commsLayout")).toBe('"lanes"');
+
+  // Esconder um agent tira a raia e as mensagens dele; Mostrar todos traz de volta.
+  const filter = screen.getByRole("group", { name: "Agents no diagrama" });
+  fireEvent.click(within(filter).getByRole("button", { name: /worker-x/ }));
+  expect(within(diagram).getAllByRole("listitem").length).toBeLessThan(sessionView.messages.length);
+  expect(within(diagram).queryByText("worker-x")).toBeNull();
+  fireEvent.click(within(filter).getByRole("button", { name: "Mostrar todos" }));
+  expect(within(diagram).getAllByRole("listitem")).toHaveLength(sessionView.messages.length);
+});
+
 test("na aba Conversa, as mensagens de agent teams aparecem como do agent, não do usuário", async () => {
   setup();
   vi.spyOn(api, "sessionConversation").mockResolvedValue([

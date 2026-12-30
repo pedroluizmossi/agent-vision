@@ -801,6 +801,7 @@ async fn comunicacao_mostra_instrucoes_aviso_pergunta_e_resposta_sem_turno_de_en
     let got: Vec<(Option<MessageTag>, bool, Option<String>)> =
         view.messages.iter().map(|m| (m.tag, m.handback, m.body.clone())).collect();
     assert_eq!(got, [
+        (Some(MessageTag::User), false, Some("pai".into())),
         (Some(MessageTag::Instruction), false, Some("a porta".into())),
         (Some(MessageTag::Notice), false, Some("comecei".into())),
         (Some(MessageTag::Question), false, Some("Pergunta: qual porta usar em a?".into())),

@@ -84,7 +84,9 @@ export function upsertTask(qc: QueryClient, task: Task) {
   // Subtarefa nova ou que mudou: quem mostra a árvore relê.
   if (task.root_id) {
     void qc.invalidateQueries({ queryKey: keys.tree(task.root_id) });
-    // A comunicação das tarefas vem da árvore de delegação: muda junto com ela.
+  }
+  // A comunicação vem da árvore de delegação e muda com ela; na raiz, a cada turno que abre ou acaba.
+  if (task.root_id || before?.status !== task.status || before?.turns !== task.turns) {
     void qc.invalidateQueries({ queryKey: [COMMS_KEY], predicate: (q) => String(q.queryKey[2]).startsWith("task:") });
   }
   // Etiquetas mudaram: a contagem das colunas filtradas por etiqueta e a lista de etiquetas mudam junto.
