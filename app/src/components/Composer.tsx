@@ -54,6 +54,7 @@ import { taskDraftScope, useDraftState } from "@/lib/drafts";
 import { useTaskDraft } from "@/lib/task-workspace";
 import { catalogName } from "@/lib/model-variants";
 import { answeredAsChosen, changedOptions, NO_OPTIONS, queuedEffort, type LastRequest, type TurnOptions } from "@/lib/task-chat";
+import { registerComposeFiles } from "@/lib/mcp-apps";
 import { ComposerLine, LineAutonomy } from "./ComposerLine";
 import {
   AttachButton,
@@ -159,6 +160,10 @@ export function Composer({
   const canContinue = running || canResume(task);
   const blocked = closed || !canContinue;
   const draft = useAttachmentDraft((file) => api.uploadAttachment(task.id, file), blocked, scope, { text, setText });
+  // O Navegador anexa por aqui a imagem do elemento que o usuário apontou.
+  const addFiles = useRef(draft.addFiles);
+  addFiles.current = draft.addFiles;
+  useEffect(() => (blocked ? undefined : registerComposeFiles(task.id, (files) => addFiles.current(files))), [task.id, blocked]);
   const keys = useHistoryKeys(history, text, setText);
   const project = projectOf(task.origin_dir ?? task.cwd, useProjects().data ?? []);
   const slash = useSlashCommands(task.agent, useMemo(() => commandsOf(messages), [messages]), text, setText, inputRef, TOOL_BUTTON);

@@ -18,6 +18,20 @@
       "type": "boolean",
       "default": true,
       "description": "Executa o navegador gerenciado em segundo plano sem abrir janela separada do sistema."
+    },
+    {
+      "key": "history",
+      "label": "Guardar histórico",
+      "type": "boolean",
+      "default": true,
+      "description": "Guarda neste computador as páginas abertas, para a tela inicial e as sugestões da barra de endereço."
+    },
+    {
+      "key": "show_pointer",
+      "label": "Mostrar o que o agent faz",
+      "type": "boolean",
+      "default": true,
+      "description": "Na aba que você está vendo, um ponteiro mostra onde o agent clica, digita e rola."
     }
   ]
 }

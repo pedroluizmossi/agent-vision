@@ -6,7 +6,7 @@ import { SubagentScope } from "@/components/SubagentScope";
 import { Transcript } from "@/components/Transcript";
 import i18n from "@/lib/i18n";
 import {
-  ANY_ITEM, getActiveCompose, McpAppConversation, publishMcpAppToolResult, subscribePluginWindowOpen, useMcpAppConversation, usePluginPanel, usePluginUnseen,
+  getActiveCompose, McpAppConversation, publishMcpAppToolResult, subscribePluginWindowOpen, useMcpAppConversation, usePluginPanel, usePluginUnseen,
 } from "@/lib/mcp-apps";
 import { UserSettingsContext } from "@/lib/settings-context";
 import { createTranscript } from "@/lib/transcript";
@@ -219,11 +219,9 @@ test("a linha diz se o item já está no painel, e o plugin mexido com o painel 
   const panel = renderHook((props: { item?: string }) => usePluginPanel("quadro", props.item), { initialProps: { item: "b2" as string } });
   expect(mark.result.current).toBe(false);
   expect(screen.getByRole("button", { name: "Ver: Quadro b1" })).toBeTruthy();
-  for (const item of ["b1", ANY_ITEM]) {
-    panel.rerender({ item });
-    expect(screen.queryByRole("button", { name: /Quadro b1/ })).toBeNull();
-    expect(screen.getByText("1 ação · no painel")).toBeTruthy();
-  }
+  panel.rerender({ item: "b1" });
+  expect(screen.queryByRole("button", { name: /Quadro b1/ })).toBeNull();
+  expect(screen.getByText("1 ação · no painel")).toBeTruthy();
   panel.unmount();
   expect(screen.getByRole("button", { name: "Abrir: Quadro b1" })).toBeTruthy();
 });

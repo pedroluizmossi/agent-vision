@@ -1,6 +1,6 @@
 # 0085. A interface de um plugin fica no painel, e a conversa mostra uma linha
 
-- **Estado:** aceita e implementada (completa a [0074](0074-integracoes-locais-como-oficiais.md) e a [0083](0083-navegador-na-janela-do-app.md))
+- **Estado:** aceita e implementada; o painel do navegador no item 3 mudou na [0087](0087-uma-aba-do-navegador-por-tarefa.md) (completa a [0074](0074-integracoes-locais-como-oficiais.md) e a [0083](0083-navegador-na-janela-do-app.md))
 - **Data:** 2026-12-30
 
 ## Contexto

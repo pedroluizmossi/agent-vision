@@ -107,7 +107,8 @@ interface Listener {
   taskId?: string;
   uri?: string;
   item?: string;
-  deliver: (toolResult: Record<string, unknown>) => void;
+  /** `from`: a tarefa da ferramenta que acabou de terminar. Sem ela, foi o usuário quem abriu o item. */
+  deliver: (toolResult: Record<string, unknown>, from?: string) => void;
 }
 const listeners = new Map<string, Set<Listener>>();
 
@@ -142,7 +143,7 @@ export function publishMcpAppToolResult(taskId: string, name: string, input: unk
   const own = (card: Listener) => card.taskId === taskId && !!card.item && card.item === item.id && (!uri || card.uri === uri);
   for (const kind of ["plugin", "connection"] as const) {
     for (const listener of listenersOf(kind, source)) {
-      if (listener.panel || own(listener)) listener.deliver(result);
+      if (listener.panel || own(listener)) listener.deliver(result, taskId);
     }
   }
 }
@@ -161,10 +162,8 @@ export type McpAppControlRef = { current: McpAppControl | null };
 // ---------------- O que o painel de cada plugin mostra ----------------
 
 /**
- * O painel aberto de cada plugin e o item que está nele. `ANY_ITEM`: o painel acompanha sozinho o que o agent faz, como o do
- * navegador, em que a aba ativa é uma só. Sem `item`, ele ainda não disse o que mostra.
+ * O painel aberto de cada plugin e o item que está nele. Sem `item`, ele ainda não disse o que mostra.
  */
-export const ANY_ITEM = "*";
 const panels = new Map<string, { item?: string }>();
 /** Os plugins em que um agent mexeu com o painel fechado. */
 const unseen = new Set<string>();
@@ -203,7 +202,7 @@ export function useItemPlace(pluginId: string, item: string | undefined): "here"
   return useSyncExternalStore(subscribePanels, () => {
     const panel = panels.get(pluginId);
     if (!panel) return "closed";
-    return panel.item === ANY_ITEM || (!!item && panel.item === item) ? "here" : "other";
+    return !!item && panel.item === item ? "here" : "other";
   });
 }
 
@@ -247,6 +246,25 @@ export function consumePendingSidePanelPayload(pluginId: string): Record<string,
 
 export interface ActiveCompose {
   insert: (text: string) => void;
+  /** A conversa do rascunho. */
+  taskId?: string;
+}
+
+const fileTargets = new Map<string, (files: File[]) => void>();
+
+/** O campo da conversa passa a receber arquivos de fora dele. */
+export function registerComposeFiles(taskId: string, attach: (files: File[]) => void): () => void {
+  fileTargets.set(taskId, attach);
+  return () => {
+    if (fileTargets.get(taskId) === attach) fileTargets.delete(taskId);
+  };
+}
+
+/** Anexa ao rascunho de uma conversa. `false`: o campo dela não está aberto. */
+export function attachToCompose(compose: ActiveCompose, files: File[]): boolean {
+  const attach = compose.taskId ? fileTargets.get(compose.taskId) : undefined;
+  attach?.(files);
+  return !!attach;
 }
 
 const composeStack: ActiveCompose[] = [];
@@ -278,7 +296,7 @@ export function useMcpAppConversation(task: Task, insert: ((text: string) => voi
   const latest = useRef(insert);
   latest.current = insert;
   const open = !!insert;
-  const compose = useMemo<ActiveCompose | null>(() => (open ? { insert: (text) => latest.current?.(text) } : null), [open]);
+  const compose = useMemo<ActiveCompose | null>(() => (open ? { taskId: task.id, insert: (text) => latest.current?.(text) } : null), [open, task.id]);
   useEffect(() => (compose ? registerActiveCompose(compose) : undefined), [compose]);
   return useMemo(() => ({ projectId, compose }), [projectId, compose]);
 }

@@ -10,7 +10,11 @@ description = "Os plugins oficiais (GitHub, Azure DevOps, ai-memory, Code Index,
 # (`docs/referencia/provedores.md`). O compilador garante.
 [dependencies]
 av-plugin-sdk = { workspace = true }
+base64 = "0.23"
 chrono = "0.4"
+# A gravação do Navegador (`src/browser/recorder.rs`): lê as capturas em JPEG e escreve o GIF.
+gif = "0.14"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 serde = "1"
 serde_json = "1"
 toml = { workspace = true }
