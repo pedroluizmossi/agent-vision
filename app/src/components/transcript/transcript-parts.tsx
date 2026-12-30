@@ -1,10 +1,12 @@
 // Tipos e peças que várias partes da conversa usam.
 
 import { createContext, type CSSProperties } from "react";
+import { useTranslation } from "react-i18next";
 import type { MessagePart, UIMessage } from "@tanstack/ai";
 import type { NodeRef } from "@/api";
 import { participantColor } from "@/lib/comms";
 import { timeOfDay } from "@/lib/format";
+import { metadataOf } from "@/lib/transcript";
 
 export type ToolCall = Extract<MessagePart, { type: "tool-call" }>;
 export type ToolResult = Extract<MessagePart, { type: "tool-result" }>;
@@ -24,10 +26,15 @@ export type AgentLink = (name: string) => NodeRef | null;
 /** Cor do agent pelo nome, a mesma da aba Comunicação. */
 export const agentColor = (name: string) => ({ "--chat": participantColor(name) }) as CSSProperties;
 
-/** Horário da mensagem, discreto. */
+/** A hora da mensagem. A da resposta é a do fim dela; a dica diz quando começou. */
 export function MessageTime({ message }: { message: UIMessage }) {
-  const at = message.createdAt ? new Date(message.createdAt) : null;
+  const { t } = useTranslation();
+  const start = message.createdAt ? new Date(message.createdAt) : null;
+  const turn = message.role === "assistant" ? metadataOf(message)?.turn : undefined;
+  const end = turn?.endedAt ?? turn?.lastAt;
+  const at = end ? new Date(end) : start;
   if (!at || !Number.isFinite(at.getTime())) return null;
   const iso = at.toISOString();
-  return <time dateTime={iso} className="text-muted-fg text-xs tabular-nums">{timeOfDay(iso)}</time>;
+  const began = end && start && Number.isFinite(start.getTime()) ? t("transcript.startedAt", { time: timeOfDay(start.toISOString()) }) : undefined;
+  return <time dateTime={iso} title={began} className="text-muted-fg text-xs tabular-nums">{timeOfDay(iso)}</time>;
 }

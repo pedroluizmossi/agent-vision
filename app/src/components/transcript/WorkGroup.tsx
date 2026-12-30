@@ -9,6 +9,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import type { AgentToolCall } from "@/lib/agent-messages";
 import { cx } from "@/lib/cx";
 import { useUserSettings } from "@/lib/settings-context";
+import { CallInStatusLine } from "@/lib/turn-status";
 import type { ToolPatch } from "@/bindings/core";
 import { elapsed } from "@/lib/format";
 import { toolPreview } from "@/lib/permissions";
@@ -17,6 +18,7 @@ import { changePath, fileChanges, sumFileChangeLines, workCounts, type FileChang
 import { ChangedFilesList, ChangedFilesTotals, ChangeRoots } from "@/components/ChangedFiles";
 import { isEditPreview, ToolEdit } from "@/components/EditPreview";
 import { FileLineCounts } from "@/components/FileLineCounts";
+import { ToolImages, type ToolShots } from "@/components/ToolImages";
 import { NewDivider } from "./rows";
 import type { ToolCall, ToolResult } from "./transcript-parts";
 
@@ -86,8 +88,10 @@ export type PartItem = {
   alone?: React.ReactNode;
   /** Abriu um subagente: o bloco é desenhado depois, com o trabalho dele dentro. */
   spawn?: { call: ToolCall; spawn: Extract<AgentToolCall, { kind: "spawn" }>; result?: ToolResult };
-  /** Imagens que a ferramenta devolveu, à vista abaixo dela (ou do bloco em que ela entrou), mesmo fechado. */
+  /** O que fica à vista abaixo da ferramenta (ou do bloco em que ela entrou), mesmo fechado: a edição, o rascunho de serviço. */
   pictures?: React.ReactNode;
+  /** Imagens que a ferramenta devolveu, também à vista: as de um bloco ficam juntas, lado a lado. */
+  shots?: ToolShots;
   /** A interface (`ui://`) da chamada, abaixo dela ou do bloco. A chave é só dela: ver [`groupWork`]. */
   card?: { key: string; node: React.ReactNode };
 };
@@ -102,19 +106,25 @@ export function PartSlot({ at, children }: { at: number; children: React.ReactNo
 
 /**
  * Junta as partes de trabalho seguidas (duas ou mais) num [`WorkGroup`], para o texto do agent não se perder
- * entre as chamadas. `liveEnd`: a mensagem está rodando e o último bloco é o trabalho atual. `titles`: o que faz cada script. `newPart`: a linha de
- * novidade entra antes desta parte, e separa em dois o bloco que ela corta.
+ * entre as chamadas. `liveEnd`: a mensagem está rodando e o último bloco é o trabalho atual. `titles`: o que faz cada script.
+ * `newPart`: a linha de novidade entra antes desta parte, e separa em dois o bloco que ela corta. `taskId`: de onde vêm as imagens.
  *
  * O `card` sai ao lado da chamada ou do bloco, nunca dentro: a chamada muda de caixa ao entrar num bloco, e a interface, que é um
  * iframe, recomeçaria do zero.
  */
-export function groupWork(items: PartItem[], liveEnd: boolean, titles?: Record<string, string>, newPart?: number): React.ReactNode[] {
+export function groupWork(items: PartItem[], { liveEnd, taskId, titles, newPart }: {
+  liveEnd: boolean;
+  taskId?: string;
+  titles?: Record<string, string>;
+  newPart?: number;
+}): React.ReactNode[] {
   const out: React.ReactNode[] = [];
   let run: WorkItem[] = [];
   let marked = newPart === undefined;
-  const push = (item: PartItem, cards = item.card ? [item.card] : []) => {
-    if (item.at === undefined) out.push(item.node, item.pictures);
-    else out.push(<PartSlot key={item.key} at={item.at}>{item.node}{item.pictures}</PartSlot>);
+  const push = (item: PartItem, cards = item.card ? [item.card] : [], shots = item.shots ? [item.shots] : []) => {
+    const images = taskId && shots.length > 0 ? <ToolImages key={`images-${item.key}`} taskId={taskId} shots={shots} /> : undefined;
+    if (item.at === undefined) out.push(item.node, item.pictures, images);
+    else out.push(<PartSlot key={item.key} at={item.at}>{item.node}{item.pictures}{images}</PartSlot>);
     for (const { key, node } of cards) {
       out.push(item.at === undefined ? <Fragment key={key}>{node}</Fragment> : <PartSlot key={key} at={item.at}>{node}</PartSlot>);
     }
@@ -127,7 +137,7 @@ export function groupWork(items: PartItem[], liveEnd: boolean, titles?: Record<s
         at: run.at(-1)!.at,
         node: <WorkGroup key={key} items={run} live={live} titles={titles} />,
         pictures: run.some((item) => item.pictures) ? run.map((item) => item.pictures) : undefined,
-      }, run.flatMap((item) => item.card ?? []));
+      }, run.flatMap((item) => item.card ?? []), run.flatMap((item) => item.shots ?? []));
     } else {
       run.forEach((item) => push({ ...item, node: item.alone ?? item.node }));
     }
@@ -135,7 +145,7 @@ export function groupWork(items: PartItem[], liveEnd: boolean, titles?: Record<s
   };
   for (const item of items) {
     if (item.work === "skip") continue;
-    if (!item.node && !item.pictures) {
+    if (!item.node && !item.pictures && !item.shots) {
       flush(false);
       continue;
     }
@@ -235,6 +245,12 @@ function EditedFiles({ calls }: { calls: WorkInfo[] }) {
   return <Fold head={<><FilesIcon aria-hidden /><ChangedFilesTotals changes={changes} /></>}>{rows}</Fold>;
 }
 
+/** As chamadas em andamento, sem a que a linha acima do campo já mostra: o comando e o sinal dela não se repetem aqui. */
+function usePendingHere(items: WorkItem[]): WorkInfo[] {
+  const inLine = useContext(CallInStatusLine);
+  return items.filter((item) => item.work.pending && item.key !== inLine).map((item) => item.work);
+}
+
 /** As chamadas, com os comandos que só mudam nos argumentos numa linha só. */
 function Calls({ items }: { items: WorkItem[] }) {
   const roots = useContext(ChangeRoots);
@@ -265,12 +281,13 @@ function ScriptStep({ step }: { step: Step<{ item: WorkItem }> }) {
   const { t } = useTranslation();
   const summary = useWorkSummary();
   const items = step.items.map(({ item }) => item);
+  const pending = usePendingHere(items);
   const calls = items.map((item) => item.work);
   return (
     <Fold
       head={
         <>
-          {calls.some((call) => call.pending) ? <Spinner /> : <ScrollTextIcon aria-hidden />}
+          {pending.length > 0 ? <Spinner /> : <ScrollTextIcon aria-hidden />}
           <span className="text-fg/80 min-w-0 truncate" title={step.title}>{step.title ?? summary(calls)}</span>
           <Failed calls={calls} />
           <span className="ms-auto shrink-0 tabular-nums">{t("transcript.step.calls", { count: calls.length })}</span>
@@ -298,9 +315,10 @@ function WorkGroup({ items, live, titles }: { items: WorkItem[]; live: boolean; 
   const parts = stepsOf(items.map((item) => ({ item, script: item.work.script })), titles);
   const steps = parts.filter(isStep);
   const only = parts.length === 1 ? steps[0] : undefined;
-  const now = live ? calls.findLast((call) => call.pending) ?? calls.at(-1) : undefined;
+  const pending = usePendingHere(items);
+  const now = live ? pending.at(-1) ?? calls.findLast((call) => call.pending) ?? calls.at(-1) : undefined;
   const title = now ? steps.find((step) => step.id === now.script)?.title : only?.title;
-  const detail = now?.pending ? now.command ?? now.files?.[0] : undefined;
+  const detail = now && pending.includes(now) ? now.command ?? now.files?.[0] : undefined;
   const lines = sumFileChangeLines(fileChanges(editCalls(calls)));
   const time = live ? null : spent(calls);
   const loose = parts.flatMap((part) => (isStep(part) ? [] : [part.item]));
@@ -311,7 +329,7 @@ function WorkGroup({ items, live, titles }: { items: WorkItem[]; live: boolean; 
       head={
         <>
           {/* Sem chamada pendente, quem diz que o turno segue é o "Trabalhando…" abaixo do bloco. */}
-          {calls.some((call) => call.pending) ? <Spinner /> : <WrenchIcon aria-hidden />}
+          {pending.length > 0 ? <Spinner /> : <WrenchIcon aria-hidden />}
           <span className={cx("text-fg/80 truncate font-medium", detail && !title ? "min-w-0 shrink-0 max-w-[60%]" : "min-w-0")} title={title}>
             {title ?? summary(calls)}
           </span>

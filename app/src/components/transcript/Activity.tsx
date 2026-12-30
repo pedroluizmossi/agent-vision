@@ -12,6 +12,7 @@ import { CodeBlock } from "@/components/Content";
 import { ToolImages } from "@/components/ToolImages";
 import { isEditPreview, ToolEdit } from "@/components/EditPreview";
 import { runsCommand, toolPreview } from "@/lib/permissions";
+import { CallInStatusLine } from "@/lib/turn-status";
 import { shortDetail } from "@/lib/work-steps";
 import { ChangeRoots } from "@/components/ChangedFiles";
 import type { ToolCall, ToolResult } from "./transcript-parts";
@@ -99,6 +100,7 @@ export function ToolActivity({
   const { t } = useTranslation();
   const name = call?.name;
   const roots = useContext(ChangeRoots);
+  const inLine = useContext(CallInStatusLine);
   const preview = call ? toolPreview(call.name, call.input, patch) : null;
   const edit = preview && isEditPreview(preview) ? preview : null;
   const Icon = (name && TOOL_ICONS[name]) || WrenchIcon;
@@ -112,7 +114,8 @@ export function ToolActivity({
       icon={<Icon />}
       title={name ?? t("transcript.toolResult")}
       detail={shortDetail(summary, roots)}
-      tone={failed ? "error" : running && call && !result ? "running" : undefined}
+      // A chamada que a linha acima do campo mostra andando fica parada aqui: um sinal só.
+      tone={failed ? "error" : running && call && !result && call.id !== inLine ? "running" : undefined}
       compact
     >
       {edit ? (
@@ -136,7 +139,7 @@ export function ToolActivity({
       ) : (
         <p className="text-muted-fg text-xs">{t(running ? "transcript.waitingOutput" : "transcript.noOutput")}</p>
       )}
-      {imagesInside && taskId && images?.length ? <ToolImages taskId={taskId} images={images} tool={name} /> : null}
+      {imagesInside && taskId && images?.length ? <ToolImages taskId={taskId} shots={[{ images, tool: name }]} /> : null}
     </Activity>
   );
 }

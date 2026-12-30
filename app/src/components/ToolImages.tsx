@@ -8,6 +8,7 @@ import { ChevronLeftIcon, ChevronRightIcon, ImageOffIcon, ZoomInIcon, ZoomOutIco
 import type { ToolImage } from "@/api";
 import { attachmentLabel, useAttachment } from "@/lib/attachments";
 import { cx } from "@/lib/cx";
+import { basename } from "@/lib/format";
 import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { GifImage } from "./GifImage";
 
@@ -37,16 +38,26 @@ export function ToolImageGallery({ taskId, names, children }: {
   );
 }
 
+/** As imagens que uma chamada devolveu. `file`: o arquivo que ela leu, se a entrada disse. */
+export interface ToolShots {
+  images: ToolImage[];
+  tool?: string;
+  file?: string;
+}
+
 /**
- * As imagens de uma chamada de ferramenta, em miniatura. Cada uma abre o visualizador, que passa pelas outras e
+ * As imagens das ferramentas, em miniatura e lado a lado, com o nome do arquivo de onde vieram. Cada uma abre o visualizador, que passa pelas outras e
  * alterna entre caber na tela e o tamanho real (com rolagem para andar pela imagem). Os arquivos vêm da pasta de
  * anexos da tarefa, com o token, como os anexos do usuário.
  */
-export function ToolImages({ taskId, images, tool }: { taskId: string; images: ToolImage[]; tool?: string }) {
+export function ToolImages({ taskId, shots }: { taskId: string; shots: ToolShots[] }) {
   const { t } = useTranslation();
   const openInGallery = useContext(ToolImageGalleryContext);
   const [open, setOpen] = useState<number | null>(null);
+  const images = shots.flatMap(({ images: own, file }) => own.map((image) => ({ ...image, file })));
   if (images.length === 0) return null;
+  const tools = [...new Set(shots.map((shot) => shot.tool))];
+  const tool = tools.length === 1 ? tools[0] : undefined;
   const openAt = (i: number) => {
     if (openInGallery?.(images[i]!.name)) return;
     setOpen(i);
@@ -56,9 +67,14 @@ export function ToolImages({ taskId, images, tool }: { taskId: string; images: T
       <ul aria-label={tool ? t("transcript.toolImages.label", { name: tool }) : t("transcript.toolImages.labelPlain")}
         className="flex flex-wrap items-start gap-2">
         {images.map((image, i) => (
-          <li key={`${i}:${image.name}`}>
-            <Thumbnail taskId={taskId} image={image}
-              label={t("transcript.toolImages.open", { n: i + 1, count: images.length })} onOpen={() => openAt(i)} />
+          <li key={`${i}:${image.name}`} className="flex max-w-full min-w-20 flex-col gap-1">
+            <Thumbnail taskId={taskId} image={image} small={images.length > 1}
+              label={image.file
+                ? t("transcript.toolImages.openFile", { file: basename(image.file), n: i + 1, count: images.length })
+                : t("transcript.toolImages.open", { n: i + 1, count: images.length })}
+              onOpen={() => openAt(i)} />
+            {/* `w-0 min-w-full`: o nome comprido corta na largura da imagem, em vez de alargá-la. */}
+            {image.file && <span className="text-muted-fg w-0 min-w-full truncate text-xs" title={image.file}>{basename(image.file)}</span>}
           </li>
         ))}
       </ul>
@@ -87,7 +103,7 @@ export function ImageViewer({ taskId, names, at, onMove }: {
   );
 }
 
-function Thumbnail({ taskId, image, label, onOpen }: { taskId: string; image: ToolImage; label: string; onOpen: () => void }) {
+function Thumbnail({ taskId, image, small, label, onOpen }: { taskId: string; image: ToolImage; small: boolean; label: string; onOpen: () => void }) {
   const { t } = useTranslation();
   const { url, failed, blob } = useAttachment(taskId, image.name);
   const [broken, setBroken] = useState(false);
@@ -112,7 +128,7 @@ function Thumbnail({ taskId, image, label, onOpen }: { taskId: string; image: To
         decoding="async"
         onError={() => setBroken(true)}
         wrapperClassName="border-line hover:border-fg/30 inline-block overflow-hidden rounded-md border align-top transition-colors"
-        className="block h-auto max-h-72 w-auto max-w-full object-contain"
+        className={cx("block h-auto w-auto max-w-full object-contain", small ? "max-h-40" : "max-h-72")}
         renderTrigger={(media) => (
           <button type="button" aria-label={label} title={label} onClick={onOpen} className="block cursor-zoom-in">
             {media}

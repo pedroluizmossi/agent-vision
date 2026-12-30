@@ -42,3 +42,10 @@ test("pensando, escrevendo, a ferramenta que ainda não respondeu, ou só trabal
   expect(turnStatus(running, [assistant(codex)])).toEqual({ kind: "working" });
   expect(turnStatus(running, [assistant(parts.slice(0, 2))])).toEqual({ kind: "working" });
 });
+
+test("a ferramenta diz desde quando roda e quantas outras rodam junto", () => {
+  const start = "2026-12-22T12:00:00Z";
+  const parts = ["c1", "c2", "c3"].map((id) => ({ type: "tool-call", id, name: "Bash", input: { command: id }, state: "input-complete" })) as UIMessage["parts"];
+  expect(turnStatus({ status: "running", waiting: null }, [assistant(parts, { spans: { c3: { start } } })]))
+    .toEqual({ kind: "tool", id: "c3", name: "Bash", detail: "c3", since: start, more: 2 });
+});

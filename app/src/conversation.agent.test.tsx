@@ -613,7 +613,7 @@ test("um bloco é uma linha só: abre os arquivos somados e os passos de cada sc
   await waitFor(() => expect(screen.getAllByRole("button").filter((row) => /^Bash bin\/final --bench 400 \d$/.test(row.textContent ?? ""))).toHaveLength(3));
 });
 
-test("enquanto o agent trabalha, o bloco fica numa linha com o passo e o comando de agora", async () => {
+test("enquanto o agent trabalha, o bloco fica numa linha com o passo, e o comando de agora na linha acima do campo", async () => {
   const script = "msg_1";
   const work = [
     { type: "user_message", text: "meça" },
@@ -628,7 +628,9 @@ test("enquanto o agent trabalha, o bloco fica numa linha com o passo e o comando
   setup(running);
   renderTask(running);
 
-  const block = await screen.findByRole("button", { name: /Measure rain and fog\s*echo dois/ });
+  const block = await screen.findByRole("button", { name: /Measure rain and fog\s*Rodou 2 comandos/ });
+  expect(block.textContent).not.toContain("echo dois");
+  expect(screen.getByText("Rodando Bash").closest("[role=status]")!.textContent).toContain("echo dois");
   expect(block.getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByRole("button", { name: /^Bash/ })).toBeNull();
 });

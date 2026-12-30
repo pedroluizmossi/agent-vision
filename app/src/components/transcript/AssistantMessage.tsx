@@ -1,4 +1,4 @@
-import { Fragment, createContext, lazy, memo, Suspense, useContext, useRef } from "react";
+import { createContext, lazy, memo, Suspense, useContext, useRef } from "react";
 import type { UIMessage } from "@tanstack/ai";
 import { useTranslation } from "react-i18next";
 import { AlertTriangleIcon, BrainIcon, CheckCircle2Icon, LoaderCircleIcon, PanelRightOpenIcon, XCircleIcon } from "lucide-react";
@@ -15,7 +15,6 @@ import { Markdown } from "@/components/Content";
 import { MessageButtons } from "@/components/PluginSurfaces";
 import { CopyButton } from "@/components/CopyButton";
 import { PermissionBlock } from "@/components/PermissionCard";
-import { ToolImages } from "@/components/ToolImages";
 import { isServiceProposal, proposalOf } from "@/lib/service-proposal";
 import { isEditPreview, ToolEdit } from "@/components/EditPreview";
 import { ProposalFolder, ServiceProposal } from "@/components/ServiceProposal";
@@ -101,18 +100,16 @@ export const AssistantMessage = memo(function AssistantMessage({
     return isEditPreview(preview) && preview.kind !== "files" ? <ToolEdit key={`edit-${key}`} preview={preview} collapsed /> : undefined;
   };
   // À vista, abaixo da ferramenta (ou do bloco em que ela entrou): as imagens e, com `edits`, a linha de cada edição.
-  const pictures = (id: string, key: string, tool?: string, call?: ToolCall, edits = false) => {
+  const outside = (id: string, key: string, tool?: string, call?: ToolCall, edits = false): Pick<PartItem, "pictures" | "shots"> => {
     const images = toolImages[id];
-    const shown = !imagesInside && taskId && images?.length
-      ? <ToolImages key={`pictures-${key}`} taskId={taskId} images={images} tool={tool} />
-      : undefined;
+    const files = call ? inputFiles(call.input) : [];
+    const shots = !imagesInside && images?.length ? { images, tool, file: files.length === 1 ? files[0] : undefined } : undefined;
     const edit = call && edits ? editRow(call, key) : undefined;
     // O rascunho de serviço que o daemon conferiu (ADR 0032): o cartão leva ao diálogo preenchido.
     const done = results.get(id);
     const proposal = call && (taskId || folder) && isServiceProposal(call.name, call.input) && done?.state === "complete" ? proposalOf(typeof done.content === "string" ? done.content : undefined) : null;
-    if (proposal) return <ServiceProposal key={`proposal-${key}`} proposal={proposal} taskId={taskId} cwd={folder} />;
-    if (inlineApps.has(id)) return undefined;
-    return edit && shown ? <Fragment key={`outside-${key}`}>{edit}{shown}</Fragment> : edit ?? shown;
+    if (proposal) return { pictures: <ServiceProposal key={`proposal-${key}`} proposal={proposal} taskId={taskId} cwd={folder} /> };
+    return inlineApps.has(id) ? {} : { pictures: edit, shots };
   };
   // A interface (`ui://`) da chamada, ou a linha que diz onde ela está.
   const cardOf = (id: string): PartItem["card"] => {
@@ -218,7 +215,7 @@ export const AssistantMessage = memo(function AssistantMessage({
                 <ToolActivity call={part} result={done} running={running} fullChars={fullChars[part.id]} {...imageProps(part.id)} diffInside={diffsInside} patch={patches[part.id]} />
               </PermissionBlock>
             ),
-            pictures: pictures(part.id, key, part.name, part, true),
+            ...outside(part.id, key, part.name, part, true),
             card: cardOf(part.id),
           };
         }
@@ -242,7 +239,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           node: <ToolActivity key={key} call={part} result={done} running={running} fullChars={fullChars[part.id]} {...imageProps(part.id)} diffInside={!each} patch={patches[part.id]} />,
           // Sozinha, a edição já é uma linha: a da ferramenta em cima dela só repetiria o arquivo.
           alone: each || !done ? undefined : editRow(part, key),
-          pictures: pictures(part.id, key, part.name, part, each),
+          ...outside(part.id, key, part.name, part, each),
           card: cardOf(part.id),
         };
       }
@@ -254,7 +251,7 @@ export const AssistantMessage = memo(function AssistantMessage({
             key,
             work: { name: t("transcript.toolResult"), kind: "other", failed: part.state === "error", pending: false, orphan: true },
             node: <ToolActivity key={key} result={part} running={false} {...imageProps(part.toolCallId)} />,
-            pictures: pictures(part.toolCallId, key),
+            ...outside(part.toolCallId, key),
           };
       default:
         return { key };
@@ -281,7 +278,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       at: item.at,
       node: (
         <SpawnActivity key={item.key} {...item.spawn} running={running} agentLink={agentLink}>
-          {own.length > 0 && <div className="border-line ml-2 flex flex-col gap-1 border-l pl-4">{groupWork(own, working, scriptTitles)}</div>}
+          {own.length > 0 && <div className="border-line ml-2 flex flex-col gap-1 border-l pl-4">{groupWork(own, { liveEnd: working, taskId, titles: scriptTitles })}</div>}
         </SpawnActivity>
       ),
     };
@@ -297,7 +294,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   return (
     <div className="group flex flex-col gap-2.5">
       {[
-        ...groupWork(items, running && !liveText, scriptTitles, newPart),
+        ...groupWork(items, { liveEnd: running && !liveText, taskId, titles: scriptTitles, newPart }),
         liveText && newPart === message.parts.length ? <NewDivider key="new" inside /> : null,
         liveText,
       ]}
@@ -360,7 +357,8 @@ export const AssistantMessage = memo(function AssistantMessage({
       )}
       {!turn?.outcome && <TurnChanges changes={changes} />}
 
-      {(copyText || message.createdAt) && !streaming && (
+      {/* Só no fim: com o agent trabalhando, a hora e o Copiar pareceriam de uma resposta pronta. */}
+      {(copyText || message.createdAt) && !streaming && (!running || turn?.outcome) && (
         <div className="text-muted-fg flex items-center gap-2 opacity-70 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
           <MessageTime message={message} />
           {copyText && <MessageButtons text={copyText} />}

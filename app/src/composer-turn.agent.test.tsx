@@ -34,6 +34,8 @@ const working = [
   { type: "tool_call", id: "c1", name: "Bash", input: { command: "cargo test" } },
 ].map((e, i) => ({ ...e, task_id: base.id, seq: i + 1, ts }) as TaskEvent);
 
+const numbered = (events: object[]) => events.map((e, i) => ({ task_id: base.id, seq: i + 1, ts, ...e }) as TaskEvent);
+
 const queue = [
   { id: "q1", text: "depois rode o clippy", created_at: ts },
   { id: "q2", text: "veja este log", attachments: [{ name: "log.txt", path: "/tmp/log.txt", mime: "text/plain" }], created_at: ts },
@@ -99,6 +101,74 @@ test("a linha de estado diz o que o turno faz, e Parar devolve a fila à caixa a
   expect(unqueue).toHaveBeenCalledTimes(1);
   expect(unqueue).toHaveBeenCalledWith(task.id, "q1");
   expect(field().value).toBe("depois rode o clippy");
+});
+
+test("com o agent trabalhando, o comando aparece uma vez só, com o tempo dele, e a resposta não tem hora nem Copiar", async () => {
+  const started = new Date(Date.now() - 80_000).toISOString();
+  setup(base, numbered([
+    { type: "user_message", text: "rode os testes" },
+    { type: "message", text: "Vou rodar." },
+    { type: "tool_call", id: "c1", name: "Read", input: { file_path: "a.ts" } },
+    { type: "tool_result", id: "c1", output: "ok", is_error: false },
+    { type: "tool_call", id: "c2", name: "Bash", input: { command: "cargo test" }, ts: started },
+  ]));
+  renderTask(base);
+  const status = (await screen.findByText("Rodando Bash")).closest("[role=status]")!;
+  expect(status.textContent).toContain("cargo test");
+  expect(screen.getByRole("timer").textContent).toMatch(/^1 min 2\d s$/);
+  // O bloco fica só com o resumo.
+  expect(screen.getByRole("button", { name: /^Leu 1 arquivo, rodou 1 comando/ }).textContent).not.toContain("cargo test");
+  expect(screen.queryByRole("button", { name: "Copiar resposta" })).toBeNull();
+});
+
+test("a resposta pronta mostra a hora em que acabou, com ou sem o resultado do turno", async () => {
+  const at = (minute: number) => `2026-12-01T00:0${minute}:00.000Z`;
+  const events = [
+    { type: "user_message", text: "rode os testes", ts: at(0) },
+    { type: "message", text: "Vou rodar.", ts: at(1) },
+    { type: "message", text: "Passou.", ts: at(4) },
+  ];
+  const ended = { type: "result", text: "Passou.", is_error: false, cost_usd: null, duration_ms: null, ts: at(5) };
+  for (const [log, end] of [[[...events, ended], at(5)], [events, at(4)]] as const) {
+    const task: Task = { ...base, status: "completed", finished_at: ts };
+    setup(task, numbered([...log]));
+    renderTask(task);
+    const copy = (await screen.findAllByRole("button", { name: "Copiar resposta" })).at(-1)!;
+    const time = copy.parentElement!.querySelector("time")!;
+    expect(time.dateTime).toBe(end);
+    expect(time.title).toMatch(/^Começou às /);
+    cleanup();
+  }
+});
+
+test("duas chamadas juntas: a linha mostra a última e o bloco, a outra", async () => {
+  setup(base, numbered([
+    { type: "user_message", text: "rode os testes" },
+    { type: "tool_call", id: "c1", name: "Bash", input: { command: "pnpm test" } },
+    { type: "tool_call", id: "c2", name: "Bash", input: { command: "cargo test" } },
+  ]));
+  renderTask(base);
+  const status = (await screen.findByText("Rodando Bash")).closest("[role=status]")!;
+  expect(status.textContent).toBe("Rodando Bashcargo test+1");
+  const block = screen.getByRole("button", { name: /^Rodou 2 comandos/ });
+  expect(block.textContent).toContain("pnpm test");
+  expect(block.textContent).not.toContain("cargo test");
+});
+
+test("com um plano, o que o agent faz agora fica na faixa dele", async () => {
+  setup(base, numbered([
+    { type: "user_message", text: "troque o tema" },
+    { type: "tool_call", id: "p", name: "mcp__agent_vision__update_plan", input: { steps: ["Ler o tema", "Trocar as cores"] } },
+    { type: "tool_result", id: "p", output: "ok", is_error: false },
+    { type: "tool_call", id: "c2", name: "Bash", input: { command: "cargo test" } },
+  ]));
+  renderTask(base);
+  const status = (await screen.findByText("Rodando Bash")).closest("[role=status]")!;
+  const strip = status.closest("[data-plan]") as HTMLElement;
+  expect(within(strip).getByRole("list", { name: "Plano do agent" })).toBeTruthy();
+  // Recolher o plano não esconde o que roda.
+  fireEvent.click(within(strip).getByRole("button", { name: /^Plano/ }));
+  expect(within(strip).getByText("Rodando Bash")).toBeTruthy();
 });
 
 test("Esc no campo para o turno; Editar traz a mensagem da fila de volta para a caixa", async () => {
@@ -336,12 +406,14 @@ test("só um sinal de trabalho por vez: a ferramenta que roda ou, entre uma e ou
     ...(done ? [{ type: "tool_result", id, output: "ok", is_error: false }] : []),
   ];
   const log = (...items: object[]) => items.map((e, i) => ({ ...e, task_id: base.id, seq: i + 1, ts }) as TaskEvent);
-  const spinning = () => screen.getByRole("button", { name: /^Leu 2 arquivos|^Usou/ }).querySelector(".animate-spin");
+  const spinning = () => document.querySelectorAll("[data-scope=conversation] .animate-spin").length;
   for (const pending of [true, false]) {
     setup(base, log({ type: "user_message", text: "leia" }, ...call("a", true), ...call("b", !pending)));
     renderTask(base);
     await screen.findByRole("button", { name: /^Leu 2 arquivos|^Usou/ });
-    expect(spinning() !== null).toBe(pending);
+    // Rodando, quem gira é a linha acima do campo; o bloco fica parado.
+    expect(screen.getByRole("button", { name: /^Leu 2 arquivos|^Usou/ }).querySelector(".animate-spin")).toBeNull();
+    expect(spinning()).toBe(pending ? 1 : 0);
     expect(screen.queryAllByText("Trabalhando…")).toHaveLength(pending ? 0 : 1);
     if (!pending) expect(screen.getByText("Trabalhando…").closest("[role=status]")).toBeTruthy();
     cleanup();

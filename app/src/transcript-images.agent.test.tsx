@@ -40,8 +40,8 @@ test("imagens da ferramenta ficam à vista com o bloco fechado e abrem no visual
   show();
   // O bloco das duas ferramentas está fechado, mas as miniaturas estão na conversa.
   const list = await screen.findByRole("list", { name: "Imagens de Read" });
-  const first = await within(list).findByRole("button", { name: "Ver imagem 1 de 2" });
-  expect(within(list).getByRole("button", { name: "Ver imagem 2 de 2" })).toBeTruthy();
+  const first = await within(list).findByRole("button", { name: "Ver tela.png, imagem 1 de 2" });
+  expect(within(list).getByRole("button", { name: "Ver tela.png, imagem 2 de 2" })).toBeTruthy();
   expect(blob).toHaveBeenCalledWith("t1", shot.name);
   expect(blob).toHaveBeenCalledWith("t1", page.name);
 
@@ -80,8 +80,11 @@ test("imagens de chamadas separadas na conversa permitem avançar e voltar no vi
     </QueryClientProvider>,
   );
 
-  await waitFor(() => expect(screen.getAllByRole("button", { name: "Ver imagem 1 de 1" })).toHaveLength(3));
-  const thumbs = screen.getAllByRole("button", { name: "Ver imagem 1 de 1" });
+  // As três chamadas são um bloco só: as imagens delas ficam numa lista só, cada uma com o arquivo de onde veio.
+  const list = await screen.findByRole("list", { name: "Imagens de Read" });
+  await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(3));
+  expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["a.png", "b.png", "c.png"]);
+  const thumbs = [1, 2, 3].map((n) => within(list).getByRole("button", { name: `Ver ${"abc"[n - 1]}.png, imagem ${n} de 3` }));
   fireEvent.click(thumbs[0]!);
   const viewer = await screen.findByRole("dialog", { name: "Imagem 1 de 3" });
   fireEvent.click(within(viewer).getByRole("button", { name: "Próxima imagem" }));

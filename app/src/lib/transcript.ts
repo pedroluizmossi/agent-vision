@@ -61,6 +61,8 @@ export interface TurnMetadata {
   startedAt: string;
   /** A hora do resultado do turno. */
   endedAt?: string;
+  /** A hora do último evento: o fim do turno que não trouxe resultado (interrompido, ou sessão local). */
+  lastAt?: string;
   /** Havia algo em segundo plano no fim do turno: ainda rodando, ou já acabado sem abrir outro turno. */
   background?: "running" | "ended";
   /** O trabalho foi cancelado ou falhou depois do resultado do turno. */
@@ -191,6 +193,7 @@ export function createTranscript() {
       assistant = { id: `a-${e.seq}`, role: "assistant", parts: [], createdAt: new Date(e.ts), metadata: { turn } };
       push(assistant);
     }
+    turn!.lastAt = e.ts;
     touched.add(assistant);
     return { message: assistant, meta: turn! };
   };

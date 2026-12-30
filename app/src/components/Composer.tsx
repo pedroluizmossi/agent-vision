@@ -49,7 +49,8 @@ import { cx } from "@/lib/cx";
 import { shortDetail } from "@/lib/work-steps";
 import { taskRoots } from "./ChangedFiles";
 import { shiftImageMarks } from "@/lib/image-marks";
-import { basename, timeOfDay } from "@/lib/format";
+import { useNow } from "@/hooks/use-now";
+import { basename, count, elapsed, timeOfDay } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import { useFlip } from "@/lib/use-flip";
 import type { Startup } from "@/lib/agent-startup";
@@ -330,6 +331,17 @@ export function Composer({
   const ownMode = isDirectOrchestration(task);
   const changeMode = !running && !blocked && !permission && !ownMode;
 
+  // Com um plano à vista, a linha fica dentro da faixa dele: passo e comando dizem juntos onde o agent está.
+  const statusLine = status && status.kind !== "working" ? (
+    <TurnStatusLine
+      background={background}
+      status={status}
+      question={permission?.tool === QUESTION_TOOL}
+      action={status.kind === "tool" && runsCommand(status.name) && has(task.agent, "to_background")
+        ? <ToBackgroundButton key={status.id} taskId={task.id} /> : null}
+    />
+  ) : null;
+
   return (
     <form
       ref={formRef}
@@ -346,9 +358,9 @@ export function Composer({
       onDrop={draft.onDrop}
     >
       <div className={cx("mx-auto flex max-w-4xl flex-col gap-2", columnWidth != null && "px-4 md:px-8")}>
-        {startup && <StartupHelp key={task.id} agent={task.agent} startup={startup} />}
+        {startup && <StartupHelp key={`startup-${task.id}`} agent={task.agent} startup={startup} />}
         {shownPlan && <PlanBox key={task.id} plan={shownPlan} running={running} task={task}
-          onDismissed={() => formRef.current?.querySelector("textarea")?.focus()} />}
+          onDismissed={() => formRef.current?.querySelector("textarea")?.focus()}>{statusLine}</PlanBox>}
         {showsAssistantActions(task) && <AssistantActions task={task} prepare={(draft = t("orch.recover")) => {
           if (!textRef.current.includes(draft)) appendText(draft);
           requestAnimationFrame(() => formRef.current?.querySelector("textarea")?.focus());
@@ -373,11 +385,7 @@ export function Composer({
             </label>
           </div>
         )}
-        {status && status.kind !== "working" && <TurnStatusLine background={background}
-            status={status} question={permission?.tool === QUESTION_TOOL}
-            action={status.kind === "tool" && runsCommand(status.name) && has(task.agent, "to_background")
-              ? <ToBackgroundButton key={status.id} taskId={task.id} /> : null}
-          />}
+        {!shownPlan && statusLine}
         {failedTurn && lastRequest && canContinue && !closed && (
           <div>
             <Button
@@ -587,6 +595,19 @@ function ToBackgroundButton({ taskId }: { taskId: string }) {
   );
 }
 
+/** Há quanto tempo a chamada roda. Fora do `role="status"`: o leitor de tela não fala cada segundo. */
+function RunningFor({ since }: { since: string }) {
+  const { t } = useTranslation();
+  const seconds = Math.floor((useNow(1000) - Date.parse(since)) / 1000);
+  // Também esconde a espera de um daemon com o relógio adiantado.
+  if (!(seconds >= 1)) return null;
+  return (
+    <span role="timer" title={t("task.turn.since", { time: timeOfDay(since) })} className="text-muted-fg shrink-0 text-xs tabular-nums">
+      {elapsed(seconds * 1000)}
+    </span>
+  );
+}
+
 function TurnStatusLine({ status, question = false, action = null, background }: { status: TurnStatus; question?: boolean; action?: React.ReactNode; background: "command" | "subagent" | "both" }) {
   const { t } = useTranslation();
   const spin = "animate-spin motion-reduce:animate-none";
@@ -599,12 +620,19 @@ function TurnStatusLine({ status, question = false, action = null, background }:
     : status.kind === "tool" ? [<LoaderCircleIcon key="i" className={spin} />, t("task.turn.tool", { tool: status.name }), status.detail, "text-muted-fg"]
     : [<LoaderCircleIcon key="i" className={spin} />, t("task.turn.working"), null, "text-muted-fg"];
   return (
-    <div className="flex min-w-0 items-center gap-2 [&_svg]:size-3.5 [&_svg]:shrink-0">
-      <p role="status" className={cx("flex min-w-0 items-center gap-2 text-xs", tone)}>
-        <span aria-hidden className="flex">{icon}</span>
-        <span className="shrink-0">{text}</span>
-        {detail && <span className="min-w-0 truncate font-mono" title={detail}>{detail}</span>}
-      </p>
+    // O botão desce para outra linha antes de espremer o comando, que só aparece aqui.
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 [&_svg]:size-3.5 [&_svg]:shrink-0">
+      <div className="flex min-w-[min(100%,22rem)] flex-1 items-center gap-2">
+        <p role="status" className={cx("flex min-w-0 items-center gap-2 text-xs", tone)}>
+          <span aria-hidden className="flex">{icon}</span>
+          <span className="shrink-0">{text}</span>
+          {detail && <span className="min-w-0 truncate font-mono" title={detail}>{detail}</span>}
+          {status.kind === "tool" && status.more && (
+            <span className="shrink-0" title={t("task.turn.moreHint", { count: status.more })}>+{count(status.more)}</span>
+          )}
+        </p>
+        {status.kind === "tool" && status.since && <RunningFor key={status.id} since={status.since} />}
+      </div>
       {action}
     </div>
   );

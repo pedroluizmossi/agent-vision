@@ -52,7 +52,7 @@ mostrar nada. Para desligar, use `AV_CODEX_REASONING_SUMMARY=0` ([Variáveis de 
 ## Conversa, linha do tempo e comunicação
 
 - **Conversa**: o chat da tarefa. Enviar mensagem continua a conversa na mesma sessão. A resposta do
-  agent aparece enquanto é escrita. Cada resposta tem o horário e **Copiar resposta**; os arquivos anexados aparecem no pedido.
+  agent aparece enquanto é escrita. Ao terminar, cada resposta mostra a hora em que acabou (a dica diz quando começou) e **Copiar resposta**; os arquivos anexados aparecem no pedido.
   O texto que chega com a conversa aberta entra palavra a palavra, sem nunca ficar mais de ~0,3 s atrás
   do que já chegou; o histórico aparece parado, e a resposta ao vivo vira o texto gravado sem piscar.
   Ao terminar a animação de entrada, os blocos liberam a rolagem manual e as ações de copiar e baixar.
@@ -61,8 +61,8 @@ mostrar nada. Para desligar, use `AV_CODEX_REASONING_SUMMARY=0` ([Variáveis de 
   desligam, e **Reduzir animações** desliga os dois. O mesmo vale para a conversa das sessões locais.
   Chamadas de ferramenta seguidas (e o raciocínio entre elas) viram um bloco de uma linha, com o que fizeram, as linhas
   a mais e a menos, quantas falharam e quanto levaram ("Rodou 18 comandos, editou 3 arquivos +12 −4 · 8 com erro · 2 min"),
-  para o texto do agent se destacar. Edições e leituras contam arquivos diferentes. Enquanto a tarefa roda, a linha do
-  trabalho atual diz o comando de agora. **Ferramentas na conversa**, em Configurações → Conversa, deixa os blocos
+  para o texto do agent se destacar. Edições e leituras contam arquivos diferentes. Enquanto a tarefa roda, o
+  comando de agora fica na [linha acima do campo](#campo-da-conversa); o bloco só mostra um comando se outro rodar junto. **Ferramentas na conversa**, em Configurações → Conversa, deixa os blocos
   fechados, abre só o do trabalho atual ou abre todos.
   Aberto, o bloco mostra primeiro os arquivos mudados, cada um com os diffs dele (ver
   [Chat](chat.md#no-campo-da-conversa)), e depois as chamadas. No
@@ -71,9 +71,9 @@ mostrar nada. Para desligar, use `AV_CODEX_REASONING_SUMMARY=0` ([Variáveis de 
   linha baixa com o comando sem o embrulho do shell (`zsh -lc "..."`) e sem o caminho da pasta da tarefa, e abre a
   entrada inteira e a saída; uma chamada que falhou leva só uma marca de erro.
   Imagens que uma ferramenta devolve (um print de MCP, um PNG que o agent leu) aparecem em miniatura abaixo dela,
-  mesmo com o bloco fechado, e nunca como texto. Clicar abre o visualizador: **Tamanho real** (ou clicar na
+  mesmo com o bloco fechado, e nunca como texto. As de um bloco ficam lado a lado, cada uma com o nome do arquivo que a ferramenta leu, quando ela diz. Clicar abre o visualizador: **Tamanho real** (ou clicar na
   imagem) alterna com caber na tela, com rolagem para andar pela imagem, e as setas ou os botões passam para as
-  outras imagens da mesma chamada. **Imagens das ferramentas** (Configurações → Conversa) as põe só dentro da
+  outras imagens da conversa. **Imagens das ferramentas** (Configurações → Conversa) as põe só dentro da
   ferramenta aberta. Valem as imagens em PNG, JPEG, GIF, WebP, AVIF e SVG de até 10 MB (SVG até 5 MB), até 8 por
   chamada (a sobra vira uma nota na saída), no Claude Code, no Codex (ferramentas de MCP), no Oh My Pi e no Antigravity. O Antigravity só
   informa o caminho do arquivo que leu: o daemon copia a imagem na hora, se ela estiver na pasta da tarefa ou na pasta
@@ -191,7 +191,7 @@ quando há espaço (Automático) ou desliga.
   mandar outra mensagem, usar **Enviar agora** ou tirar as da fila. A fila é do daemon: fechar o app não a perde.
 - Quando só falta um comando em segundo plano, a mensagem da fila sai na hora, com as imagens, e o comando continua. A que
   pede para reabrir a CLI, como voltar ao esforço **Padrão**, espera e mostra **Sai no fim deste turno**.
-- Com o agent trabalhando, uma linha acima do campo diz o que ele faz agora: **Rodando Bash** com o comando,
+- Com o agent trabalhando, uma linha acima do campo diz o que ele faz agora: **Rodando Bash** com o comando e há quanto tempo ele roda (**+1** se outra ferramenta roda junto),
   **Pensando…**, **Escrevendo…**, **Um comando roda em segundo plano** (ou **Um subagente trabalha em segundo plano**), **O provedor do modelo falhou; tentativa 2 de 10** com o motivo
   (o aviso some quando o modelo volta), **Esperando você aprovar uma ferramenta** ou **Esperando você responder às perguntas do agent**.
 - **Mandar para o segundo plano** aparece nessa linha quando um comando passa de 3 segundos. O comando continua, e o agent
@@ -200,7 +200,7 @@ quando há espaço (Automático) ou desliga.
   sozinha em até 10 segundos ([o que muda em cada CLI](../../conceitos/ciclo-da-tarefa.md#soltar-o-agent-de-um-comando)).
 - **/** no campo vazio abre os comandos de barra da CLI, e **Alt+M** troca o modo da próxima mensagem (ver
   [Chat](chat.md#no-campo-da-conversa)).
-- O [plano do agent](#plano-do-agent), quando ele monta um, fica numa faixa acima do campo.
+- O [plano do agent](#plano-do-agent), quando ele monta um, fica numa faixa acima do campo, com essa linha dentro dela.
 - **Parar** (o quadrado ao lado de Enviar, ou **Esc** no campo) para o turno. As mensagens da fila voltam para a
   caixa sem ir ao agent, para você rever; a que tem anexo fica na fila, porque o anexo não volta para o campo. Com
   subtarefas ativas, parar também as cancelaria: o campo não oferece, e o cabeçalho (ou o topo do chat) mostra

@@ -1,3 +1,4 @@
+import { createContext } from "react";
 import type { MessagePart, UIMessage } from "@tanstack/ai";
 import type { ProviderRetry } from "@/bindings/core";
 import type { Task } from "@/api";
@@ -14,7 +15,8 @@ export type TurnStatus =
   | { kind: "retry"; retry: ProviderRetry }
   | { kind: "thinking" }
   | { kind: "writing" }
-  | { kind: "tool"; id: string; name: string; detail: string }
+  /** `since`: quando a chamada começou. `more`: quantas outras ainda rodam junto. */
+  | { kind: "tool"; id: string; name: string; detail: string; since?: string; more?: number }
   | { kind: "working" };
 
 type ToolCall = Extract<MessagePart, { type: "tool-call" }>;
@@ -38,8 +40,21 @@ export function turnStatus(
   if (streaming) return { kind: "writing" };
   const answered = new Set(last.parts.flatMap((p) => (p.type === "tool-result" ? [p.toolCallId] : [])));
   // Nas conversas gravadas até a 0.24, `file_change` e `web_search` do Codex nunca recebem resultado.
-  const pending = last.parts.findLast((p): p is ToolCall =>
+  const open = last.parts.filter((p): p is ToolCall =>
     p.type === "tool-call" && !answered.has(p.id) && p.name !== "file_change" && p.name !== "web_search");
-  if (pending) return { kind: "tool", id: pending.id, name: pending.name, detail: toolSummary(pending.input) };
+  const pending = open.at(-1);
+  if (pending) {
+    const since = metadataOf(last)?.spans?.[pending.id]?.start;
+    return {
+      kind: "tool", id: pending.id, name: pending.name, detail: toolSummary(pending.input),
+      ...(since && { since }), ...(open.length > 1 && { more: open.length - 1 }),
+    };
+  }
   return { kind: "working" };
 }
+
+/**
+ * A chamada que a linha acima do campo já mostra, com o comando e o tempo: a conversa não repete o comando nem o sinal de
+ * andamento dela. `null` onde não há essa linha (sessão local, subagente).
+ */
+export const CallInStatusLine = createContext<string | null>(null);

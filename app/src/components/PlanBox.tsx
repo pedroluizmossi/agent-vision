@@ -1,5 +1,5 @@
 // O plano que o agent mantém enquanto trabalha (ADR 0030), acima do campo da conversa.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckCircle2Icon, ChevronRightIcon, CircleDotIcon, CircleIcon, ListChecksIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -15,7 +15,14 @@ import type { AgentPlan } from "@/lib/plan";
  * que o agent trabalha é a conversa. O plano encerrado (`ended`) recolhe e
  * só diz quantos o agent marcou: o app não sabe se os outros foram feitos.
  */
-export function PlanBox({ plan, running, task, onDismissed }: { plan: AgentPlan; running: boolean; task: Pick<Task, "id">; onDismissed?: () => void }) {
+export function PlanBox({ plan, running, task, onDismissed, children }: {
+  plan: AgentPlan;
+  running: boolean;
+  task: Pick<Task, "id">;
+  onDismissed?: () => void;
+  /** O que o turno faz agora, na mesma faixa, abaixo dos passos. */
+  children?: ReactNode;
+}) {
   const { t } = useTranslation();
   const annotate = useAnnotateTask();
   const { items } = plan;
@@ -39,7 +46,7 @@ export function PlanBox({ plan, running, task, onDismissed }: { plan: AgentPlan;
     );
   };
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="border-line rounded-lg border">
+    <Collapsible open={open} onOpenChange={setOpen} data-plan="" className="border-line rounded-lg border">
       <div className="flex items-center">
         <CollapsibleTrigger className="text-muted-fg hover:text-fg group flex h-auto min-w-0 flex-1 items-center gap-2 border-0 bg-transparent px-3 py-2 text-start text-xs">
           <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
@@ -78,6 +85,7 @@ export function PlanBox({ plan, running, task, onDismissed }: { plan: AgentPlan;
           })}
         </ol>
       </CollapsiblePanel>
+      {children && <div className="border-line border-t px-3 py-1.5">{children}</div>}
     </Collapsible>
   );
 }
