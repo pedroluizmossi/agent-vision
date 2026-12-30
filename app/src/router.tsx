@@ -20,7 +20,7 @@ import {
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
-import { NetworkIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon, WorkflowIcon } from "lucide-react";
+import { NetworkIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon, StoreIcon, WorkflowIcon } from "lucide-react";
 import { DAEMON_ADDR } from "@/api";
 import { PluginActionHost } from "@/components/PluginActions";
 import { TitleTooltip } from "@/components/TitleTooltip";
@@ -34,6 +34,10 @@ import { WorkItemActionHost } from "@/components/WorkItemActionHost";
 import { LinkActionHost } from "@/components/LinkActionHost";
 import { ConnectionActionHost } from "@/components/ConnectionActionHost";
 import { SkillActionHost } from "@/components/SkillActionHost";
+import { PackageActionHost } from "@/components/store/PackageActionHost";
+import { TrialBar } from "@/components/store/TrialBar";
+import { PackageArtContext } from "@/lib/package-art";
+import { PackageShellContext, usePackageLook, usePackageUpdates } from "@/lib/packages";
 import { PluginAdminActionHost } from "@/components/PluginAdminActionHost";
 import { ApiTokenActionHost } from "@/components/ApiTokenActionHost";
 import { ServiceActionHost } from "@/components/ServiceActionHost";
@@ -78,7 +82,7 @@ import { useNativeBrowserLink } from "@/lib/native-browser";
 import { usePlugins } from "@/lib/plugins";
 import { applyAppearance, loadUserSettings, saveUserSettings, type UserSettings } from "@/lib/user-settings";
 import { getSidebarState, setLastLocation } from "@/lib/sidebar-state";
-import { tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, validateTaskTableSearch } from "@/router-search";
+import { tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, validateStoreSearch, validateTaskTableSearch } from "@/router-search";
 import { validateBoardSearch } from "@/lib/board-view-search";
 import { BOT_TABS, type BotTab } from "@/lib/bots";
 import { useDocumentTitle } from "@/hooks/use-document-title";
@@ -125,6 +129,7 @@ const BotScreen = lazyScreen(() => import("@/components/bots/BotScreen").then((m
 const LinksScreen = lazyScreen(() => import("@/components/bots/LinksScreen").then((m) => m.LinksScreen));
 const AgentsScreen = lazyScreen(() => import("@/components/bots/AgentsScreen").then((m) => m.AgentsScreen));
 const SchedulesScreen = lazyScreen(() => import("@/components/bots/SchedulesScreen").then((m) => m.SchedulesScreen));
+const StoreScreen = lazyScreen(() => import("@/components/store/StoreScreen").then((m) => m.StoreScreen));
 const WorkflowsScreen = lazyScreen(() => import("@/components/workflows/WorkflowsScreen").then((m) => m.WorkflowsScreen));
 const WorkflowEditor = lazyScreen(() => import("@/components/workflows/WorkflowEditor").then((m) => m.WorkflowEditor));
 
@@ -140,11 +145,14 @@ function ScreenLoading() {
 function AppShell() {
   const { t } = useTranslation();
   const [local, setLocal] = useState(loadUserSettings);
-  const settings = useSettingsWithRunDefaults(local);
+  const { settings, art, shell } = usePackageLook(useSettingsWithRunDefaults(local));
+  const stopTrial = shell.stop;
   const saveRunDefaults = useSaveRunDefaults().mutate;
   // Funcional: duas mudanças no mesmo instante (um controle que grava dois campos) não se perdem.
   const updateSettings = useCallback((patch: Partial<UserSettings>) => {
     const { run, local: own } = splitSettings(patch);
+    // Escolher outro tema, visual ou companheiro encerra a prévia da loja: ela cobriria a escolha.
+    if (["preset", "liveSkin", "companion"].some((key) => key in own)) stopTrial();
     if (run) saveRunDefaults(run, { onError: (e) => toast.error(t("settings.runDefaultsError"), { description: e.message }) });
     if (Object.keys(own).length === 0) return;
     setLocal((current) => {
@@ -152,7 +160,7 @@ function AppShell() {
       saveUserSettings(next);
       return next;
     });
-  }, [saveRunDefaults, t]);
+  }, [saveRunDefaults, stopTrial, t]);
   useGlassWallpaper(settings);
   useLayoutEffect(() => applyAppearance(document.documentElement, settings), [settings]);
   useLayoutEffect(() => {
@@ -168,6 +176,7 @@ function AppShell() {
   useSummaryReminder(settings);
   const connection = useDaemonSync();
   useProviders();
+  const storeUpdates = usePackageUpdates(settings, connection === "online");
   const layout = useLayout();
   const pluginWindows = usePluginWindows(settings, updateSettings);
   const pluginNavDrag = usePluginNavDrag((key) => pluginWindows.navigation.find((a) => a.key === key)?.nav);
@@ -201,6 +210,8 @@ function AppShell() {
   useDialogAction("tasks.presets", () => void navigate({ to: "/agents", search: (s) => validateRootSearch(s) }));
   return (
     <UserSettingsContext value={settings}>
+    <PackageArtContext value={art}>
+    <PackageShellContext value={shell}>
     <TitleTooltip />
     <PluginNavGhost />
     <div className="relative flex h-dvh flex-col overflow-clip">
@@ -250,8 +261,13 @@ function AppShell() {
               <span className={settings.workbenchTabs
                 ? "sr-only"
                 : cx("max-sm:sr-only", to !== "/orchestration" && "lg:max-[1320px]:sr-only",
-                  (to === "/schedules" || to === "/usage" || to === "/bots" || to === "/workflows") && "lg:max-[1560px]:sr-only")}>{t(key)}</span>
+                  (to === "/schedules" || to === "/usage" || to === "/store" || to === "/bots" || to === "/workflows") && "lg:max-[1560px]:sr-only")}>{t(key)}</span>
               {to === "/orchestration" && <span className={settings.workbenchTabs ? "absolute -end-1 -top-1 flex" : "contents"}><PlanPulse /></span>}
+              {to === "/store" && storeUpdates > 0 && (
+                <span title={t("store.updatesBadge", { count: storeUpdates })} className={cx("bg-primary size-2 shrink-0 rounded-pill", settings.workbenchTabs && "absolute end-0.5 top-0.5")}>
+                  <span className="sr-only">{t("store.updatesBadge", { count: storeUpdates })}</span>
+                </span>
+              )}
             </Button>
           ))}
           {pluginWindows.navigation.map((a) => <PluginNavMenu key={a.key} item={a.nav}><Button data-plugin-link={a.key}
@@ -303,8 +319,9 @@ function AppShell() {
         </p>
       )}
 
+      <UpdateUserSettingsContext value={updateSettings}>
+      <TrialBar />
       <main className="flex min-h-0 flex-1">
-        <UpdateUserSettingsContext value={updateSettings}>
         <TaskWorkspaceProvider>
           <PluginStripes value={pluginWindows.stripes}>
           <Workbench
@@ -346,15 +363,18 @@ function AppShell() {
           <ConnectionActionHost />
           <SkillActionHost />
           <PluginAdminActionHost />
+          <PackageActionHost />
           <ApiTokenActionHost />
           <ServiceActionHost />
           <PresetActionHost />
           <CliLinkActionHost />
           <JobActionHost />
         </TaskWorkspaceProvider>
-        </UpdateUserSettingsContext>
       </main>
+      </UpdateUserSettingsContext>
     </div>
+    </PackageShellContext>
+    </PackageArtContext>
     </UserSettingsContext>
   );
 }
@@ -369,6 +389,7 @@ const DESTINATIONS = [
   ["/workflows", "nav.workflows", WorkflowIcon],
   ["/schedules", "nav.agenda", CalendarClockIcon],
   ["/usage", "nav.usage", ChartColumnIcon],
+  ["/store", "nav.store", StoreIcon],
 ] as const;
 
 const NAV_LINK =
@@ -714,6 +735,17 @@ const workflowsRoute = createRoute({
   },
 });
 
+const storeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/store",
+  validateSearch: validateStoreSearch,
+  component: function StorePage() {
+    const navigate = storeRoute.useNavigate();
+    return <StoreScreen {...storeRoute.useSearch()}
+      onNavigate={(next) => void navigate({ search: (s) => ({ ...validateRootSearch(s), ...validateStoreSearch({ ...next }) }) })} />;
+  },
+});
+
 const workflowRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/workflows/$name",
@@ -748,6 +780,7 @@ const routeTree = rootRoute.addChildren([
   agentsRoute,
   linksRoute,
   schedulesRoute,
+  storeRoute,
   workflowsRoute,
   workflowRoute,
 ]);

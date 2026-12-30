@@ -6,7 +6,7 @@ import { AGENT_LABEL, isAgentKind, type AgentKind } from "@/api";
 import { AUTONOMIES } from "@/lib/autonomy";
 import { count } from "@/lib/format";
 import i18n from "@/lib/i18n";
-import { DEFAULT_SKIN, skinName, SKINS } from "@/lib/skins";
+import { DEFAULT_SKIN, skinChoices } from "@/lib/skins";
 import { timeoutLabel } from "@/lib/timeout";
 import {
   GLASS_LEVELS,
@@ -51,7 +51,7 @@ export const SETTINGS_AREAS = [
   { id: "tools", topics: ["terminal", "editor", "services", "browser"] },
   { id: "appearance", topics: ["theme", "fonts", "layout", "sidebar"] },
   { id: "general", topics: ["general", "notifications", "shortcuts"] },
-  { id: "extensions", topics: ["plugins", "connections", "skills", "providers", "benchmarks"] },
+  { id: "extensions", topics: ["plugins", "connections", "skills", "providers", "benchmarks", "store"] },
   { id: "security", topics: ["vault", "tokens", "assistant"] },
   { id: "system", topics: ["diagnostics", "updates", "limits", "maintenance"] },
 ] as const;
@@ -401,9 +401,9 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("liveJobs", { section: "work", topic: "monitoring", block: "monitoring", label: "settings.liveJobs", description: "settings.liveJobsDescription" }),
   {
     id: "liveSkin", kind: "choice", keys: ["liveSkin"], section: "work", topic: "monitoring", block: "monitoring", label: "settings.liveSkin", description: "settings.liveSkinDescription",
-    options: () => SKINS.map((id) => [id, skinName(id, i18n.language)]),
-    get: (s) => (SKINS.includes(s.liveSkin) ? s.liveSkin : DEFAULT_SKIN),
-    set: (v) => (SKINS.includes(v) ? { liveSkin: v } : null),
+    options: () => skinChoices(i18n.language),
+    get: (s) => (skinChoices(i18n.language).some(([id]) => id === s.liveSkin) ? s.liveSkin : DEFAULT_SKIN),
+    set: (v) => (skinChoices(i18n.language).some(([id]) => id === v) ? { liveSkin: v } : null),
   },
   choice("liveSessionMinutes", LIVE_SESSION_MINUTES, minutes, {
     section: "work", topic: "monitoring", block: "monitoring", label: "settings.liveSessionMinutes", description: "settings.liveSessionMinutesDescription",
@@ -512,6 +512,9 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "extensions", topic: "benchmarks", block: "benchmarks", label: "settings.showModelBenchmarks", description: "settings.showModelBenchmarksDescription",
   }),
   { id: "benchmarks", kind: "panel", section: "extensions", topic: "benchmarks", block: "benchmarks", label: "benchmarks.title", description: "benchmarks.description" },
+
+  onOff("storeCheck", { section: "extensions", topic: "store", block: "store", label: "settings.storeCheck", description: "settings.storeCheckDescription" }),
+  onOff("storeAutoUpdate", { section: "extensions", topic: "store", block: "store", label: "settings.storeAutoUpdate", description: "settings.storeAutoUpdateDescription" }),
 
   { id: "vault", kind: "panel", section: "security", topic: "vault", label: "vault.title", description: "vault.description" },
   { id: "apiTokens", kind: "panel", section: "security", topic: "tokens", label: "apiTokens.title", description: "apiTokens.description" },

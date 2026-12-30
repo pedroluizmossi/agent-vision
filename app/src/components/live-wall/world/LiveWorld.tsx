@@ -6,7 +6,6 @@ import { Panel, ReactFlow, ReactFlowProvider, useReactFlow, useViewportStore, Vi
 import "@xyflow/react/dist/base.css";
 import { LayoutGridIcon, MinusIcon, PlusIcon, ScanIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import type { Service } from "@/api";
 import { needsUser } from "@/components/WaitReason";
 import { usePersistentState } from "@/hooks/use-persistent-state";
@@ -16,12 +15,14 @@ import { useProjects } from "@/lib/daemon";
 import { bestView, landsOf, liveWorld, worldLayout, type Box, type WorldPlot } from "@/lib/live-world";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { projectOf } from "@/lib/projects";
-import { inLand, skinName, skinOf, SKINS, terrainFor } from "@/lib/skins";
+import { useSkin } from "@/lib/package-art";
+import { inLand, terrainFor } from "@/lib/skins";
 import type { LiveCanvasProps } from "../LiveCanvas";
 import { Beam } from "./Beam";
 import { Home, HomeSigns } from "./Home";
 import type { HomeNode, HomeSignsNode, PlotNode, SignNode } from "./nodes";
 import { Plot } from "./Plot";
+import { SkinPicker } from "./SkinPicker";
 import { Sign, SIGN_GROWS, SIGN_HEIGHT, SIGN_LIFT } from "./Sign";
 import { Water } from "./Water";
 
@@ -64,9 +65,9 @@ function World({ teams, sessions, finished, helpers, opened, onOpen, onHelper, f
   /** Os painéis por cima do palco, em cima à esquerda. */
   panels: RefObject<HTMLElement | null>;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const flow = useReactFlow();
-  const skin = skinOf(useUserSettings().liveSkin);
+  const skin = useSkin(useUserSettings().liveSkin);
   const update = useUpdateUserSettings();
   // Quanto cada terreno foi arrastado do lugar dele. Vale para todo pacote: trocar a arte não desarruma.
   const [moved, setMoved] = usePersistentState<Record<string, { x: number; y: number }>>("av.live.world", {}, 300);
@@ -214,14 +215,7 @@ function World({ teams, sessions, finished, helpers, opened, onOpen, onHelper, f
         ))}
         {Object.keys(moved).length > 0 && <Button onClick={() => setMoved({})} className="text-xs"><LayoutGridIcon aria-hidden className="size-4" /> {t("live.board.tidy")}</Button>}
       </Panel>
-      {SKINS.length > 1 && (
-        <Panel position="bottom-right">
-          <SegmentedControl aria-label={t("settings.liveSkin")} value={skin.id} onValueChange={(id) => id && update({ liveSkin: id })} className="text-xs">
-            <SegmentedControlIndicator />
-            {SKINS.map((id) => <SegmentedControlItem key={id} value={id}>{skinName(id, i18n.language)}</SegmentedControlItem>)}
-          </SegmentedControl>
-        </Panel>
-      )}
+      <Panel position="bottom-right"><SkinPicker value={skin.id} onChange={(liveSkin) => update({ liveSkin })} /></Panel>
     </ReactFlow>
     </div>
   );

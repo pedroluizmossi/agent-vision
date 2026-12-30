@@ -4,11 +4,13 @@ import { Match } from "./SettingTools";
 import { UpdateChannel } from "./UpdateChannel";
 import { UpdateNow } from "./UpdateNow";
 import { DetailOptions } from "../DetailOptions";
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { use, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { BellIcon, CheckIcon } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { BellIcon, CheckIcon, StoreIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
+import { DialogClose } from "@ui-sdk/react/dialog";
 import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
@@ -24,11 +26,15 @@ import { KeymapSettings } from "@/components/KeymapSettings";
 import { DndButton } from "@/components/DndButton";
 import { useAgents, usePresets } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
+import { PackageArtContext } from "@/lib/package-art";
+import { isPackageItem } from "@/lib/package-id";
+import { localized } from "@/lib/packages";
+import { validateRootSearch, type StoreType } from "@/router-search";
 import { notifyTest, requestSystemPermission, systemPermission, type SystemPermission } from "@/lib/notify";
 import { coordinatorPreset } from "@/lib/delegate-form";
 import {
   ACCENTS, ACCENT_PLACES, CODE_FONTS, COMPANIONS, DEFAULT_COORDINATOR, DEFAULT_MAIN_SURFACE_COLOR, FIGURE_FONTS, MAIN_SURFACES, MASCOTS, MAX_FONT_NAME, PRESETS, TEXT_FONTS, TITLE_FONTS, UI_FONTS,
-  fontName, hexColor, isOneOf, surfaceTone, type MainSurface as MainSurfaceOption, type UserSettings,
+  fontName, hexColor, isOneOf, surfaceTone, type CompanionChoice, type Mascot, type MainSurface as MainSurfaceOption, type UserSettings,
 } from "@/lib/user-settings";
 
 export type CustomProps = {
@@ -128,13 +134,14 @@ function ThemePreview({ preset }: { preset: string }) {
 }
 
 function Preset({ settings, update, label }: CustomProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const themes = use(PackageArtContext).choices.theme;
   return (
     <Field className="@container min-w-0">
       <FieldLabel><Match text={label} /></FieldLabel>
       <RadioGroup
         value={settings.preset}
-        onValueChange={(v) => isOneOf(PRESETS, v) && update({ preset: v })}
+        onValueChange={(v) => (isOneOf(PRESETS, v) || isPackageItem(v)) && update({ preset: v })}
         className="flex flex-col gap-3"
       >
         {PRESET_GROUPS.map((group) => (
@@ -142,26 +149,43 @@ function Preset({ settings, update, label }: CustomProps) {
             <span className="text-muted-fg text-xs font-medium">{t(`settings.presetGroup.${group.id}`)}</span>
             <div className="grid grid-cols-2 gap-2 @md:grid-cols-3 @2xl:grid-cols-4">
               {group.presets.map((preset) => (
-                <label
-                  key={preset}
-                  className="border-line flex flex-col gap-2 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary"
-                >
-                  <ThemePreview preset={preset} />
-                  <span className="flex items-center gap-2">
-                    <Radio value={preset}>
-                      <RadioIndicator />
-                    </Radio>
-                    {PRESET_LABEL[preset] ? t(PRESET_LABEL[preset]) : preset[0]!.toUpperCase() + preset.slice(1)}
-                  </span>
-                </label>
+                <PresetCard key={preset} preset={preset} name={PRESET_LABEL[preset] ? t(PRESET_LABEL[preset]) : preset[0]!.toUpperCase() + preset.slice(1)} />
               ))}
             </div>
           </div>
         ))}
+        {themes.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-muted-fg text-xs font-medium">{t("settings.presetGroup.store")}</span>
+            <div className="grid grid-cols-2 gap-2 @md:grid-cols-3 @2xl:grid-cols-4">
+              {themes.map(({ id, name }) => <PresetCard key={id} preset={id} name={localized(name, i18n.language)} />)}
+            </div>
+          </div>
+        )}
       </RadioGroup>
+      <StoreLink type="theme" label={t("store.moreThemes")} />
     </Field>
   );
 }
+
+const PresetCard = ({ preset, name }: { preset: string; name: string }) => (
+  <label className="border-line flex flex-col gap-2 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary">
+    <ThemePreview preset={preset} />
+    <span className="flex items-center gap-2">
+      <Radio value={preset}>
+        <RadioIndicator />
+      </Radio>
+      {name}
+    </span>
+  </label>
+);
+
+/** Fecha as Configurações e abre a loja no tipo pedido. */
+const StoreLink = ({ type, label }: { type: StoreType; label: string }) => (
+  <DialogClose className="mt-1 w-fit text-xs no-underline" render={<Link to="/store" search={(s) => ({ ...validateRootSearch(s), type })} />}>
+    <StoreIcon aria-hidden className="size-3.5" /> {label}
+  </DialogClose>
+);
 
 function Accent({ settings, update, label }: CustomProps) {
   const { t } = useTranslation();
@@ -607,17 +631,22 @@ function CliFaces({ settings, update, label, description }: CustomProps) {
 }
 
 function CompanionPicker({ settings, update, label, description }: CustomProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const mascots = use(PackageArtContext).choices.mascot;
+  const choices: [CompanionChoice, string][] = [
+    ...COMPANIONS.map((choice): [CompanionChoice, string] => [choice, t(`settings.companion.${choice}`)]),
+    ...mascots.map(({ id, name }): [CompanionChoice, string] => [id, localized(name, i18n.language)]),
+  ];
   return (
     <Field className="@container min-w-0">
       <FieldLabel><Match text={label} /></FieldLabel>
       {description && <FieldDescription className="text-[13px]"><Match text={description} /></FieldDescription>}
       <RadioGroup
         value={settings.companion}
-        onValueChange={(v) => isOneOf(COMPANIONS, v) && update({ companion: v })}
+        onValueChange={(v) => (isOneOf(COMPANIONS, v) || isPackageItem(v)) && update({ companion: v })}
         className="grid grid-cols-2 gap-2 @sm:grid-cols-3"
       >
-        {COMPANIONS.map((choice) => (
+        {choices.map(([choice, name]) => (
           <label
             key={choice}
             className="border-line flex flex-col gap-1.5 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary"
@@ -630,18 +659,23 @@ function CompanionPicker({ settings, update, label, description }: CustomProps) 
               <Radio value={choice}>
                 <RadioIndicator />
               </Radio>
-              <span className="truncate">{t(`settings.companion.${choice}`)}</span>
+              <span className="truncate">{name}</span>
             </span>
           </label>
         ))}
       </RadioGroup>
+      <StoreLink type="mascot" label={t("store.moreMascots")} />
     </Field>
   );
 }
 
 function CliMascotsPicker({ settings, update, label, description }: CustomProps) {
-  const { t } = useTranslation();
-  const items = MASCOTS.map((value) => ({ value, label: t(`settings.companion.${value}`) }));
+  const { t, i18n } = useTranslation();
+  const mascots = use(PackageArtContext).choices.mascot;
+  const items: { value: Mascot; label: string }[] = [
+    ...MASCOTS.map((value) => ({ value, label: t(`settings.companion.${value}`) })),
+    ...mascots.map(({ id, name }) => ({ value: id, label: localized(name, i18n.language) })),
+  ];
   return (
     <FieldSet disabled={settings.companion !== "off" && settings.companion !== "cli"} className="@container min-w-0">
       <FieldLegend><Match text={label} /></FieldLegend>

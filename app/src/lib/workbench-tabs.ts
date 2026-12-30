@@ -40,6 +40,7 @@ const PRIMARY_NAV_KEYS = new Set([
   "/links",
   "/schedules",
   "/workflows",
+  "/store",
   "/usage",
 ]);
 

@@ -9,6 +9,7 @@ import { cx } from "@/lib/cx";
 import { useTaskActivity } from "@/lib/daemon";
 import { partyEnd, type WorldActor } from "@/lib/live-world";
 import type { Skin, Spot } from "@/lib/skins";
+import { useWorldMascots } from "@/lib/package-art";
 import { hitBox, WorldMascot } from "./WorldMascot";
 
 /** Verdadeiro logo depois de a tarefa acabar bem. O que acabou há mais tempo, ao abrir a tela, já descansa. */
@@ -40,7 +41,8 @@ export function Actor({ skin, actor, from, at, selected, faded, onOpen, onPoint 
   const events = useTaskActivity(actor.task?.id ?? "", actor.mood == null && actor.task != null).data;
   const party = useParty(actor.task);
   const mood: CompanionMood = party ? "done" : actor.mood ?? activityMood(events);
-  const hit = hitBox(skin, at);
+  const look = useWorldMascots(skin)(actor.agent);
+  const hit = hitBox(look.sheet, at);
   const label = [actor.name || t("session.untitled"), AGENT_SHORT_LABEL[actor.agent], t(`live.world.mood.${mood}`), from && t("live.world.from", { name: from })].filter(Boolean).join(" · ");
   const face = (
     <PlainButton
@@ -50,7 +52,7 @@ export function Actor({ skin, actor, from, at, selected, faded, onOpen, onPoint 
       style={hit.button}
       className={cx("nodrag absolute cursor-pointer rounded-md transition-opacity", selected && "ring-primary ring-2", faded && "opacity-45")}
     >
-      <span className="pointer-events-none absolute" style={hit.figure}><WorldMascot skin={skin} agent={actor.agent} mood={mood} /></span>
+      <span className="pointer-events-none absolute" style={hit.figure}><WorldMascot look={look} agent={actor.agent} mood={mood} /></span>
     </PlainButton>
   );
   return actor.task ? <TaskMenu task={actor.task}>{face}</TaskMenu> : face;

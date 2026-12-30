@@ -1,4 +1,5 @@
 import type { AgentKind, TaskStatus } from "@/api";
+import { PACKAGE_TYPES, type PackageType } from "@/lib/package-id";
 import { TABLE_AGENTS, TABLE_PERIODS, TABLE_STATUSES, type TableFilters, type TablePeriod } from "@/lib/task-table";
 
 export const FILTERS = ["active", "yours", "all", "failed"] as const;
@@ -62,3 +63,20 @@ export function tableSearchFromFilters(f: TableFilters): TaskTableSearch {
 
 export const validateTaskTableSearch = (search: Record<string, unknown>): TaskTableSearch =>
   tableSearchFromFilters(tableFiltersFromSearch(search));
+
+export type StoreType = PackageType | "all" | "plugin";
+/** A aba, o tipo e o pacote abertos em `#/store`. Descobrir e tudo são o padrão, e não entram na URL. */
+export interface StoreSearch {
+  tab?: "discover" | "installed";
+  type?: StoreType;
+  item?: string;
+}
+
+export function validateStoreSearch({ tab, type, item }: Record<string, unknown>): StoreSearch {
+  const kind = [...PACKAGE_TYPES, "plugin" as const].find((value) => value === type);
+  return {
+    ...(tab === "installed" && { tab }),
+    ...(kind && { type: kind }),
+    ...(typeof item === "string" && item && { item }),
+  };
+}

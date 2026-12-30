@@ -10,6 +10,7 @@ import type { LinkTarget } from "@/lib/actions/links";
 import type { ConnectionTarget } from "@/lib/actions/connections";
 import type { SkillTarget } from "@/lib/actions/skills";
 import type { OfficialPluginTarget, PluginTarget } from "@/lib/actions/plugins";
+import type { PackageTarget } from "@/lib/actions/packages";
 import type { ApiTokenTarget } from "@/lib/actions/api-tokens";
 import type { PresetTarget, TemplateTarget } from "@/lib/actions/presets";
 import type { CliLinkTarget } from "@/lib/actions/cli-links";
@@ -31,6 +32,7 @@ export type ActionTarget =
   | SkillTarget
   | PluginTarget
   | OfficialPluginTarget
+  | PackageTarget
   | ApiTokenTarget
   | PresetTarget
   | TemplateTarget

@@ -10,6 +10,7 @@ import { COMMS_KEY } from "@/lib/comms";
 import { invalidateSessions } from "@/lib/session-sync";
 import { codexFileChanges } from "@/lib/work-summary";
 import { upsertJob, useJobTransitions } from "@/lib/jobs";
+import { PACKAGES_KEY, STORE_KEY } from "@/lib/packages";
 import { PLUGIN_USAGE_KEY, PLUGINS_KEY } from "@/lib/plugins";
 import { publishMcpAppToolResult } from "@/lib/mcp-apps";
 import { applyWorkWatch, changeText } from "@/lib/work-watch";
@@ -357,6 +358,10 @@ export function useDaemonSync(): Connection {
           void qc.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
           void qc.invalidateQueries({ queryKey: PLUGIN_USAGE_KEY });
           invalidateProviders(qc);
+        }
+        else if (bus.kind === "packages_changed") {
+          void qc.invalidateQueries({ queryKey: PACKAGES_KEY });
+          void qc.invalidateQueries({ queryKey: STORE_KEY });
         }
         else if (bus.kind === "workflows_changed") void qc.invalidateQueries({ queryKey: WORKFLOWS_KEY });
         else if (bus.kind === "workflow_run_changed") {

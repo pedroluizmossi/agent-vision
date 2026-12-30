@@ -2,27 +2,29 @@ import type { AgentKind } from "@/api";
 import { Companion } from "@/components/companion/Companion";
 import { onSheet, SheetMascot } from "@/components/companion/SheetMascot";
 import { AGENT_BRAND } from "@/lib/brands";
-import { mascotOf, type CompanionMood } from "@/lib/companion";
-import { useUserSettings } from "@/lib/settings-context";
-import type { Skin, Spot } from "@/lib/skins";
+import type { CompanionMood } from "@/lib/companion";
+import { moodOn, type MascotLook } from "@/lib/package-art";
+import { isPackageItem } from "@/lib/package-id";
+import type { MascotSheet, Spot } from "@/lib/skins";
 
 /** A altura de um mascote em SVG no terreno; o da folha tem a do próprio desenho. */
 const VECTOR = 112;
 const SMALL = 0.45;
 
-/** O tamanho e o pé do mascote no pacote. */
-export function mascotBox({ mascots }: Skin, small = false) {
-  const full = mascots ? { width: mascots.width, height: mascots.height, foot: mascots.foot } : { width: (VECTOR * 110) / 90, height: VECTOR, foot: [(VECTOR * 44) / 90, (VECTOR * 88) / 90] as const };
+/** O tamanho e o pé do mascote no terreno, pela folha de onde ele sai. */
+export function mascotBox(sheet: MascotSheet | null, small = false) {
+  const full = sheet ? { width: sheet.width, height: sheet.height, foot: sheet.foot } : { width: (VECTOR * 110) / 90, height: VECTOR, foot: [(VECTOR * 44) / 90, (VECTOR * 88) / 90] as const };
   const zoom = small ? SMALL : 1;
   return { width: full.width * zoom, height: full.height * zoom, foot: [full.foot[0] * zoom, full.foot[1] * zoom] as const };
 }
 
-/** Um mascote no Mundo: o da folha do pacote, ou o companheiro em SVG se o pacote não traz a dele. */
-export function WorldMascot({ skin, agent, mood, small = false }: { skin: Skin; agent: AgentKind; mood: CompanionMood; small?: boolean }) {
-  const { companion, cliMascots } = useUserSettings();
-  const mascot = mascotOf(companion === "off" ? "cli" : companion, agent, cliMascots);
-  if (onSheet(skin.mascots, mascot, mood)) return <SheetMascot sheet={skin.mascots} mascot={mascot} mood={mood} zoom={small ? SMALL : 1} />;
-  const { width, height } = mascotBox(skin, small);
+/** Um mascote no Mundo: o da folha, ou o companheiro em SVG se ela não o traz. */
+export function WorldMascot({ look, agent, mood, small = false }: { look: MascotLook; agent: AgentKind; mood: CompanionMood; small?: boolean }) {
+  const { mascot, sheet, pending } = look;
+  const shown = moodOn(look, mood);
+  if (onSheet(sheet, mascot, shown)) return <SheetMascot sheet={sheet} mascot={mascot} mood={shown} zoom={small ? SMALL : 1} />;
+  if (pending || isPackageItem(mascot)) return null;
+  const { width, height } = mascotBox(sheet, small);
   return (
     <span aria-hidden data-brand={AGENT_BRAND[agent]} className="av-vector block" style={{ width, height }}>
       <Companion mascot={mascot} mood={mood} />
@@ -34,10 +36,10 @@ export function WorldMascot({ skin, agent, mood, small = false }: { skin: Skin; 
 const BODY = { width: 60, height: 98 };
 
 /** Onde fica o botão de um mascote, do tamanho do corpo, e onde a figura inteira cai dentro dele. */
-export function hitBox(skin: Skin, [x, y]: Spot, small = false) {
+export function hitBox(sheet: MascotSheet | null, [x, y]: Spot, small = false) {
   const zoom = small ? 0.45 : 1;
   const [width, height] = [BODY.width * zoom, BODY.height * zoom];
-  const { foot } = mascotBox(skin, small);
+  const { foot } = mascotBox(sheet, small);
   return {
     button: { left: x - width / 2, top: y - height, width, height },
     figure: { left: width / 2 - foot[0], top: height - foot[1] },

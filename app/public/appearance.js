@@ -78,6 +78,33 @@
         document.documentElement.style.setProperty("--av-main-bg", hex);
       }
     }
+    // Um tema da loja: as cores ficam guardadas à parte (`BOOT_THEME`, em `src/lib/package-themes.ts`), porque o app só as pede ao
+    // daemon depois de montar. Só números entram, pela mesma regra de `themeVars`.
+    var theme = JSON.parse(localStorage.getItem("av.theme") || "null");
+    if (theme && theme.id === saved.preset && /^pkg:[a-z0-9-]+\/[a-z0-9-]+$/.test(theme.id)) {
+      var colors = {
+        background: "--ui-background",
+        foreground: "--ui-foreground",
+        muted: "--ui-muted",
+        "muted-foreground": "--ui-muted-foreground",
+        border: "--ui-border",
+        input: "--ui-input",
+        surface: "--av-surface",
+        primary: "--av-preset-primary",
+        "primary-foreground": "--av-preset-primary-foreground",
+        ring: "--av-preset-ring",
+      };
+      var rules = [];
+      for (var color in colors) {
+        var pair = theme.colors[color];
+        if (!pair.every(function (c) { return /^oklch\([\d.]{1,8} [\d.]{1,8} [\d.]{1,8}\)$/.test(c); })) throw new Error(color);
+        rules.push(colors[color] + ":light-dark(" + pair[0] + ", " + pair[1] + ")");
+      }
+      var style = document.createElement("style");
+      style.id = "av-package-themes";
+      style.textContent = ':root[data-av-preset="' + theme.id + '"]{' + rules.join(";") + "}";
+      document.head.appendChild(style);
+    }
   } catch {
     // Preferência ilegível: fica o padrão do CSS até o app montar.
   }

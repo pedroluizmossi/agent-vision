@@ -30,6 +30,7 @@ import {
   XIcon,
   type LucideIcon,
   WorkflowIcon,
+  StoreIcon,
 } from "lucide-react";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@ui-sdk/react/command";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
@@ -85,6 +86,7 @@ const STATIC_ROUTES: Record<string, { labelKey: string; Icon: LucideIcon }> = {
   "/links": { labelKey: "links.action.open", Icon: LinkIcon },
   "/schedules": { labelKey: "nav.agenda", Icon: CalendarClockIcon },
   "/workflows": { labelKey: "nav.workflows", Icon: WorkflowIcon },
+  "/store": { labelKey: "nav.store", Icon: StoreIcon },
   "/search": { labelKey: "search.title", Icon: SearchIcon },
   "/compare": { labelKey: "compare.title", Icon: Columns2Icon },
   "/sessions": { labelKey: "palette.sessions", Icon: HistoryIcon },

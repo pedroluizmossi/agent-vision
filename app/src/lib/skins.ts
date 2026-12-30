@@ -1,8 +1,9 @@
 // Os pacotes visuais do Mundo (Ao vivo): uma pasta em `src/skins/` com um `skin.json` e as artes. Pasta nova aparece sozinha nas
 // opções. O pacote é só dado: posição, clique e texto são do palco (`components/live-wall/world/`), e o que acontece, de
-// `lib/live-world.ts`. Como montar um: docs/contribuir/pacotes-visuais.md.
+// `lib/live-world.ts`. Como montar um: docs/contribuir/pacotes-visuais.md. Os da loja usam o mesmo formato e chegam por
+// `lib/packages.ts`.
 import type { CompanionMood } from "@/lib/companion";
-import type { Mascot } from "@/lib/user-settings";
+import type { BuiltinMascot } from "@/lib/user-settings";
 
 export type Spot = readonly [x: number, y: number];
 /** A cor no modo claro (dia) e no escuro (noite). */
@@ -45,7 +46,15 @@ interface HomeSpec extends PieceSpec {
  * aparecem.
  */
 interface SheetSpec extends Omit<PieceSpec, "art" | "night"> {
-  art: Readonly<Partial<Record<Mascot, string>>>;
+  art: Readonly<Partial<Record<BuiltinMascot, string>>>;
+  moods: readonly CompanionMood[];
+}
+
+/** Um mascote da loja: uma folha só dele, com a própria escala. */
+export interface MascotSpec extends Omit<PieceSpec, "night" | "light" | "seats"> {
+  scale?: number;
+  density?: number;
+  pixelated?: boolean;
   moods: readonly CompanionMood[];
 }
 
@@ -101,8 +110,23 @@ export interface Skin {
   home: Art & Pick<HomeSpec, "places">;
   terrains: readonly Terrain[];
   pieces: Record<PieceName, Piece>;
-  mascots: (Omit<Art, "url" | "nightUrl" | "nightFilter"> & Pick<SheetSpec, "moods"> & { urls: Readonly<Partial<Record<Mascot, string>>> }) | null;
+  mascots: MascotSheet | null;
 }
+
+/** Uma folha de mascotes pronta para a tela: o endereço da imagem de cada mascote que ela traz. */
+export interface MascotSheet extends Omit<Art, "url" | "nightUrl" | "nightFilter">, Pick<SheetSpec, "moods"> {
+  urls: Readonly<Partial<Record<string, string>>>;
+}
+
+/** As medidas em pixels de tela, pela escala do pacote. */
+function measure(piece: Omit<PieceSpec, "art" | "night">, { scale = 1, density = 1, pixelated = false }: Pick<SkinSpec, "scale" | "density" | "pixelated">) {
+  return {
+    pixelated, dense: density > 1, scale, width: piece.size[0] * scale, height: piece.size[1] * scale,
+    foot: [(piece.foot?.[0] ?? piece.size[0] / 2) * scale, (piece.foot?.[1] ?? piece.size[1]) * scale] as const, frames: piece.frames ?? 1, seconds: piece.seconds ?? 1,
+  };
+}
+
+export const buildMascot = (id: string, spec: MascotSpec, url: string): MascotSheet => ({ ...measure(spec, spec), moods: spec.moods, urls: { [id]: url } });
 
 const folder = (path: string) => path.split("/").at(-2)!;
 export const SKIN_SPECS: Readonly<Record<string, SkinSpec>> = Object.fromEntries(
@@ -134,11 +158,7 @@ export function buildSkin(id: string, specs = SKIN_SPECS, art = ART, seen: reado
   const look = (piece: Pick<PieceSpec, "art" | "night">) => ({
     url: file(piece.art), nightUrl: piece.night ? file(piece.night) : null, nightFilter: piece.night ? null : spec.night ?? null,
   });
-  const measure = (piece: Omit<PieceSpec, "art" | "night">) => ({
-    pixelated: spec.pixelated ?? false, dense: (spec.density ?? 1) > 1, scale, width: piece.size[0] * scale, height: piece.size[1] * scale,
-    foot: at(piece.foot ?? [piece.size[0] / 2, piece.size[1]]), frames: piece.frames ?? 1, seconds: piece.seconds ?? 1,
-  });
-  const build = (piece: PieceSpec): Art => ({ ...look(piece), ...measure(piece) });
+  const build = (piece: PieceSpec): Art => ({ ...look(piece), ...measure(piece, spec) });
   const need = <T>(value: T | null | undefined, what: string): T => {
     if (value == null) throw new Error(`o pacote ${id} não tem ${what}, nem uma base que tenha`);
     return value;
@@ -156,7 +176,7 @@ export function buildSkin(id: string, specs = SKIN_SPECS, art = ART, seen: reado
       return [name, need(own ? { ...build(own), light: own.light ? at(own.light) : null, seats: (own.seats ?? []).map(at) } : base?.pieces[name], name)];
     })) as Record<PieceName, Piece>,
     mascots: spec.mascots ? {
-      ...measure(spec.mascots), moods: spec.mascots.moods, urls: Object.fromEntries(Object.entries(spec.mascots.art).map(([mascot, art]) => [mascot, file(art)])),
+      ...measure(spec.mascots, spec), moods: spec.mascots.moods, urls: Object.fromEntries(Object.entries(spec.mascots.art).map(([mascot, art]) => [mascot, file(art)])),
     } : base?.mascots ?? null,
   };
 }
@@ -169,6 +189,20 @@ export function skinOf(id: string): Skin {
   built.set(known, skin);
   return skin;
 }
+
+/** Um visual da loja: o manifesto dele, com os endereços das imagens pelo nome. O que faltar vem do visual do app que ele escolheu. */
+export const buildPackageSkin = (id: string, spec: SkinSpec, urls: Readonly<Record<string, string>>): Skin =>
+  buildSkin(id, { ...SKIN_SPECS, [id]: spec }, { ...ART, ...Object.fromEntries(Object.entries(urls).map(([name, url]) => [`${id}/${name}`, url])) });
+
+type SkinChoice = readonly [id: string, name: string];
+let fromStore: readonly { id: string; name: { en: string; pt: string } }[] = [];
+/** Os visuais da loja instalados. Quem os lê fora de um componente é o registro das Configurações. */
+export const setPackageSkins = (skins: typeof fromStore) => void (fromStore = skins);
+/** Os visuais que dá para escolher: os do app e os instalados pela loja. */
+export const skinChoices = (language: string): SkinChoice[] => [
+  ...SKINS.map((id): SkinChoice => [id, skinName(id, language)]),
+  ...fromStore.map(({ id, name }): SkinChoice => [id, name[language.startsWith("pt") ? "pt" : "en"]]),
+];
 
 /** O menor terreno em que cabem `count` mascotes; passando do maior, os outros viram um número. */
 export const terrainFor = (skin: Skin, count: number): Terrain => skin.terrains.find((terrain) => terrain.spots.length >= count) ?? skin.terrains.at(-1)!;

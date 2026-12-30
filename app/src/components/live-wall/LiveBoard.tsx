@@ -23,6 +23,7 @@ import { messageLine } from "@/lib/comms";
 import { questionsForUser } from "@/lib/asked-question";
 import type { AnswerKind } from "@/lib/attention";
 import { foldDone, justFinished, liveAnswers, liveTeams, sessionHelpers, taskHelpers, type LiveHelper, type LiveTeam } from "@/lib/live-board";
+import { LIVE_LAYOUT_KEY, type LiveLayout } from "@/lib/live-layout";
 import { projectOf } from "@/lib/projects";
 import { hasProcess, useResourceUsage, useServices } from "@/lib/services";
 import { useActiveSessions } from "@/lib/sessions";
@@ -53,8 +54,6 @@ import { sessionNow } from "./session-now";
 // O React Flow só carrega para quem vê o fluxo.
 const LiveCanvas = lazy(() => import("./LiveCanvas"));
 const LiveWorld = lazy(() => import("./world/LiveWorld"));
-
-type Layout = "canvas" | "world" | "list";
 
 const NO_TASKS: Task[] = [];
 const FINISHED_ROWS = 5;
@@ -88,7 +87,7 @@ export function LiveBoard() {
   const sessionsQuery = useActiveSessions(Number(settings.liveSessionMinutes));
   const [dismissed, setDismissed] = useDismissedAttention();
   const [opened, setOpened] = useState<Opened>(null);
-  const [layout, setLayout] = usePersistentState<Layout>("av.live.layout", "canvas");
+  const [layout, setLayout] = usePersistentState<LiveLayout>(LIVE_LAYOUT_KEY, "canvas");
   const panels = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
 
@@ -129,7 +128,7 @@ export function LiveBoard() {
   const open = (next: NonNullable<Opened>) => setOpened(opened?.id === next.id ? null : next);
 
   const layouts = (
-    <SegmentedControl aria-label={t("live.view")} value={layout} onValueChange={(v) => v && setLayout(v as Layout)} className="text-xs">
+    <SegmentedControl aria-label={t("live.view")} value={layout} onValueChange={(v) => v && setLayout(v as LiveLayout)} className="text-xs">
       <SegmentedControlIndicator />
       <SegmentedControlItem value="canvas">{t("live.board.canvas")}</SegmentedControlItem>
       <SegmentedControlItem value="world">{t("live.board.world")}</SegmentedControlItem>

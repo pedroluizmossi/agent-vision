@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, expect, test } from "vitest";
+import { BOOT_THEME, saveBootTheme, themeCss, THEME_VARS, type ThemeColors } from "./package-themes";
 import { ACCENTS, APPEARANCE, applyAppearance, DEFAULT_SETTINGS, fontName, FONT_FAMILIES, FONT_ROLES, parseUserSettings, INSTALLED_FONTS, PRESETS, saveUserSettings } from "./user-settings";
 
 // O vitest roda com a raiz em `app/`.
@@ -97,4 +98,33 @@ test("as janelas seguem o tema por padrão: só o vidro separa sem o usuário pe
   const css = readFileSync("src/index.css", "utf8");
   expect(css).toContain(':root[data-av-panes="separated"]:not([data-av-preset^="glass"]),\n:root:not([data-av-panes="joined"])[data-av-preset="glass"] {');
   expect(css).not.toContain(':root:not([data-av-panes="joined"]):not([data-av-preset^="glass"])');
+});
+
+const themeColors: ThemeColors = Object.fromEntries(Object.keys(THEME_VARS).map((name, i) => [name, [`oklch(0.9${i} 0.01 240)`, `oklch(0.2${i} 0.02 250)`]]));
+const themeRule = () => document.getElementById("av-package-themes")?.textContent;
+
+test("o tema da loja em uso entra antes da pintura, com as mesmas cores que o app põe", () => {
+  const id = "pkg:snow-theme/snow";
+  saveUserSettings({ ...DEFAULT_SETTINGS, preset: id });
+  saveBootTheme({ id, colors: themeColors });
+  boot();
+  expect(root.getAttribute("data-av-preset")).toBe(id);
+  // O app escreve também a miniatura das Configurações; as variáveis são as mesmas.
+  const vars = (css: string) => /\{(.*)\}/.exec(css)![1];
+  expect(themeRule()).toContain(`:root[data-av-preset="${id}"]{`);
+  expect(vars(themeRule()!)).toBe(vars(themeCss([{ id, colors: themeColors }])));
+  document.getElementById("av-package-themes")!.remove();
+});
+
+test.each([
+  ["é de outro tema", { id: "pkg:other-theme/other", colors: themeColors }],
+  ["tem uma cor que não é cor", { id: "pkg:snow-theme/snow", colors: { ...themeColors, ring: ["oklch(0 0 0)}*{color:red", "oklch(0 0 0)"] } }],
+  ["está sem uma cor", { id: "pkg:snow-theme/snow", colors: {} }],
+])("o script de abertura ignora o tema guardado quando ele %s", (_, theme) => {
+  saveUserSettings({ ...DEFAULT_SETTINGS, preset: "pkg:snow-theme/snow" });
+  localStorage.setItem(BOOT_THEME, JSON.stringify(theme));
+  boot();
+  expect(themeRule()).toBeUndefined();
+  // O resto da aparência entra do mesmo jeito.
+  expect(root.getAttribute("data-av-density")).toBe(DEFAULT_SETTINGS.density);
 });

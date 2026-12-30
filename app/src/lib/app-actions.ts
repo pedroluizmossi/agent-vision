@@ -52,6 +52,7 @@ import {
   WandSparklesIcon,
   XIcon,
   WorkflowIcon,
+  StoreIcon,
 } from "lucide-react";
 import { dndUntil, nextMorning, setDnd } from "@/lib/dnd";
 import { defineActions, runAction, type ActionContext, type ActionDef } from "@/lib/actions";
@@ -68,6 +69,7 @@ import { WORK_ITEM_ACTIONS } from "@/lib/actions/work-items";
 import { LINK_ACTIONS } from "@/lib/actions/links";
 import { CONNECTION_ACTIONS } from "@/lib/actions/connections";
 import { SKILL_ACTIONS } from "@/lib/actions/skills";
+import { PACKAGE_ACTIONS } from "@/lib/actions/packages";
 import { PLUGIN_ACTIONS } from "@/lib/actions/plugins";
 import { API_TOKEN_ACTIONS } from "@/lib/actions/api-tokens";
 import { SERVICE_ACTIONS } from "@/lib/actions/services";
@@ -145,6 +147,7 @@ export const APP_ACTIONS: ActionDef[] = [
     keys: ["mod+s"],
     allowIn: ["input", "editor"],
   },
+  go("go.store", "/store", { title: "store.action.open", icon: StoreIcon, keywords: ["store", "loja", "temas", "themes", "mascotes", "visuais", "marketplace"] }),
   go("go.sessions", "/sessions", { title: "palette.sessions", description: "shortcuts.sessions", icon: HistoryIcon, keys: ["g s"] }),
   {
     // O chat como porta de entrada, na tela principal; a pasta começa no projeto da rota, quando ela diz qual é.
@@ -617,4 +620,4 @@ export const APP_ACTIONS: ActionDef[] = [
 ];
 
 defineActions([...APP_ACTIONS, ...TASK_ACTIONS, ...SESSION_ACTIONS, ...PROJECT_ACTIONS, ...SCHEDULE_ACTIONS, ...BOT_ACTIONS, ...PLANNED_ACTIONS, ...WORK_ITEM_ACTIONS,
-  ...LINK_ACTIONS, ...CONNECTION_ACTIONS, ...SKILL_ACTIONS, ...PLUGIN_ACTIONS, ...API_TOKEN_ACTIONS, ...SERVICE_ACTIONS, ...PRESET_ACTIONS, ...CLI_LINK_ACTIONS, ...JOB_ACTIONS]);
+  ...LINK_ACTIONS, ...CONNECTION_ACTIONS, ...SKILL_ACTIONS, ...PLUGIN_ACTIONS, ...PACKAGE_ACTIONS, ...API_TOKEN_ACTIONS, ...SERVICE_ACTIONS, ...PRESET_ACTIONS, ...CLI_LINK_ACTIONS, ...JOB_ACTIONS]);

@@ -1,0 +1,198 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { api, ApiError, type InstalledPackage, type PackageItem, type StorePackage, type StoreView } from "@/api";
+import { THEME_VARS } from "@/lib/package-themes";
+import { createAppRouter } from "@/router";
+import { resetSettingsTest, saved, setupDaemon } from "@/test/settings-app";
+
+const both = (pt: string, en = pt) => ({ pt, en });
+const colors = Object.fromEntries(Object.keys(THEME_VARS).map((key) => [key, ["oklch(0.9 0.01 240)", "oklch(0.2 0.02 250)"]])) as Record<string, [string, string]>;
+const about = { version: "1.0.0", author: "agent-vision", license: "MIT" };
+const snowItems: PackageItem[] = [{ id: "snow", name: both("Neve", "Snow"), type: "theme", colors }];
+const axoItems: PackageItem[] = [{ id: "axolotl", name: both("Axolote", "Axolotl"), type: "mascot", path: "", spec: { art: "axo.png", size: [162, 162], frames: 2, moods: ["resting", "working"] } }];
+const listed = { size: 10_263, needs_app: null, installed: null, update: false };
+const snow: StorePackage = { ...about, ...listed, id: "snow-theme", sha256: "s1", name: both("Neve", "Snow"), summary: both("Azul bem claro."), items: snowItems };
+const axolotl: StorePackage = { ...about, ...listed, id: "axolotl-mascot", sha256: "a1", name: both("Axolote", "Axolotl"), summary: both("Um axolote de cachecol."), items: axoItems };
+const view = (packages: StorePackage[], extra: Partial<StoreView> = {}): StoreView => ({ state: "ready", packages, generated_at: "2026-12-30T12:00:00Z", checked_at: "2026-12-30T12:00:00Z", error: null, ...extra });
+const asInstalled = ({ id, version, sha256, name, summary, author, license, items }: StorePackage): InstalledPackage =>
+  ({ id, version, sha256, name, summary, author, license, items, installed_at: "2026-12-30T12:00:00Z" });
+
+let here: InstalledPackage[];
+let store: StoreView;
+
+beforeEach(() => {
+  setupDaemon();
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:arte" }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  here = [];
+  store = view([snow, axolotl]);
+  vi.spyOn(api, "store").mockImplementation(async () => ({
+    ...store, packages: store.packages.map((pkg) => ({ ...pkg, installed: here.find((other) => other.id === pkg.id)?.version ?? null })),
+  }));
+  vi.spyOn(api, "packages").mockImplementation(async () => here);
+  vi.spyOn(api, "pluginCatalog").mockResolvedValue({ contract: 1, plugins: [{ id: "av.github", name: "GitHub", version: "1.0.0", description: "Pull requests e issues.", runtime: "builtin" }] } as never);
+  vi.spyOn(api, "plugins").mockResolvedValue([]);
+  const content = { version: "1.0.0", files: { "axo.png": { mime: "image/png", data: btoa("x") } } };
+  vi.spyOn(api, "tryPackage").mockImplementation(async ({ id }) => ({ ...content, id, items: id === axolotl.id ? axoItems : snowItems }));
+  vi.spyOn(api, "packageContent").mockImplementation(async (id) => ({ ...content, id, items: id === axolotl.id ? axoItems : snowItems }));
+  vi.spyOn(api, "installPackage").mockImplementation(async ({ id }) => {
+    const pkg = asInstalled(store.packages.find((other) => other.id === id)!);
+    here = [...here.filter((other) => other.id !== id), pkg];
+    return pkg;
+  });
+  vi.spyOn(api, "removePackage").mockImplementation(async (id) => { here = here.filter((other) => other.id !== id); });
+});
+afterEach(() => {
+  resetSettingsTest();
+  document.getElementById("av-package-themes")?.remove();
+});
+
+function open(path = "/store") {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  return router;
+}
+const card = (name: string) => screen.findByRole("listitem", { name });
+const press = (within_: HTMLElement, name: string) => fireEvent.click(within(within_).getByRole("button", { name }));
+const preset = () => document.documentElement.getAttribute("data-av-preset");
+const rules = () => document.getElementById("av-package-themes")?.textContent ?? "";
+
+test("experimentar um tema muda o app inteiro sem instalar nem gravar, e desfazer devolve o de antes", async () => {
+  open();
+  press(await card("Neve"), "Experimentar");
+  const bar = await screen.findByRole("region", { name: "Prévia da loja" });
+  expect(bar.textContent).toContain("Experimentando Neve. Nada foi instalado.");
+  expect(preset()).toBe("pkg:snow-theme/snow");
+  expect(rules()).toContain('data-av-preset="pkg:snow-theme/snow"');
+  expect(saved().preset).toBeUndefined();
+  expect(api.installPackage).not.toHaveBeenCalled();
+
+  press(bar, "Desfazer");
+  expect(screen.queryByRole("region", { name: "Prévia da loja" })).toBeNull();
+  expect(preset()).toBe("carbon");
+});
+
+test("manter instala o que a pessoa viu, põe em uso e guarda as cores para a próxima abertura", async () => {
+  open();
+  press(await card("Neve"), "Experimentar");
+  press(await screen.findByRole("region", { name: "Prévia da loja" }), "Manter");
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Prévia da loja" })).toBeNull());
+  expect(api.installPackage).toHaveBeenCalledWith({ id: "snow-theme", sha256: "s1" });
+  expect(preset()).toBe("pkg:snow-theme/snow");
+  expect(saved().preset).toBe("pkg:snow-theme/snow");
+  await waitFor(() => expect(JSON.parse(localStorage.getItem("av.theme")!)).toMatchObject({ id: "pkg:snow-theme/snow", colors }));
+  expect(within(await card("Neve")).getByText("Em uso")).toBeTruthy();
+});
+
+test("se a instalação falha, a prévia fica e diz por quê", async () => {
+  vi.mocked(api.installPackage).mockRejectedValue(new ApiError("o pacote baixado não é o do catálogo", 502));
+  open();
+  press(await card("Neve"), "Experimentar");
+  const bar = await screen.findByRole("region", { name: "Prévia da loja" });
+  press(bar, "Manter");
+  expect((await within(bar).findByRole("alert")).textContent).toContain("o pacote baixado não é o do catálogo");
+  expect(saved().preset).toBeUndefined();
+});
+
+test("remover o que está em uso avisa antes e volta ao padrão", async () => {
+  here = [asInstalled(snow)];
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", preset: "pkg:snow-theme/snow" }));
+  open("/store?tab=installed");
+  await waitFor(() => expect(preset()).toBe("pkg:snow-theme/snow"));
+  press(await card("Neve"), "Remover");
+  const dialog = await screen.findByRole("alertdialog", { name: "Remover Neve?" });
+  expect(dialog.textContent).toContain("Ele está em uso: o app volta ao padrão no lugar dele.");
+  press(dialog, "Remover");
+  expect(await screen.findByText(/Nada instalado ainda/)).toBeTruthy();
+  await waitFor(() => expect(preset()).toBe("carbon"));
+  expect(saved().preset).toBe("carbon");
+  expect(localStorage.getItem("av.theme")).toBeNull();
+});
+
+test("um tema instalado que a loja tirou do ar deixa de valer, com o motivo", async () => {
+  here = [{ ...asInstalled(snow), revoked: { action: "disable", reason: both("cores ilegíveis") } }];
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", preset: "pkg:snow-theme/snow" }));
+  open("/store?tab=installed");
+  expect(await screen.findByText("A loja tirou do ar, e ele foi desligado aqui: cores ilegíveis")).toBeTruthy();
+  expect(preset()).toBe("carbon");
+  expect(within(await card("Neve")).queryByRole("button", { name: "Usar" })).toBeNull();
+});
+
+test("o filtro e a busca acham por tipo e por palavra, e os plugins oficiais ficam na mesma tela", async () => {
+  const router = open();
+  await card("Neve");
+  expect(await screen.findByRole("listitem", { name: "GitHub" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("radio", { name: "Mascotes" }));
+  await waitFor(() => expect(screen.queryByRole("listitem", { name: "Neve" })).toBeNull());
+  expect(router.state.location.search).toMatchObject({ type: "mascot" });
+  expect(await card("Axolote")).toBeTruthy();
+  expect(screen.queryByRole("listitem", { name: "GitHub" })).toBeNull();
+  fireEvent.click(screen.getByRole("radio", { name: "Tudo" }));
+  await card("Neve");
+  fireEvent.change(screen.getByRole("searchbox", { name: "Buscar na loja" }), { target: { value: "cachecol" } });
+  await waitFor(() => expect(screen.queryByRole("listitem", { name: "Neve" })).toBeNull());
+  expect(await card("Axolote")).toBeTruthy();
+});
+
+test.each([
+  ["ainda não publicada", { state: "unpublished", packages: [] }, /A loja ainda não abriu/],
+  ["desligada", { state: "off", packages: [] }, /A loja está desligada neste computador/],
+  ["sem internet", { error: "sem conexão" }, /A loja não respondeu. Este é o catálogo de/],
+  ["sem internet nem catálogo guardado", { error: "sem conexão", generated_at: null, packages: [] }, /A loja não respondeu: sem conexão/],
+] as const)("com a loja %s, a tela diz o que houve", async (_, extra, text) => {
+  store = view([snow], extra as Partial<StoreView>);
+  open();
+  expect(await screen.findByText(text)).toBeTruthy();
+  expect(await screen.findByRole("listitem", { name: "GitHub" })).toBeTruthy();
+});
+
+test("um pacote que pede um app mais novo mostra a versão no lugar dos botões", async () => {
+  store = view([{ ...axolotl, needs_app: "0.99.0" }]);
+  open();
+  const item = await card("Axolote");
+  expect(item.textContent).toContain("Pede o agent-vision 0.99.0 ou mais novo.");
+  expect(within(item).queryByRole("button", { name: "Instalar" })).toBeNull();
+  expect(api.tryPackage).not.toHaveBeenCalled();
+});
+
+test("um mascote instalado aparece nas Configurações ao lado dos do app e pode ser o companheiro", async () => {
+  here = [asInstalled(axolotl)];
+  open("/store?tab=installed");
+  press(await card("Axolote"), "Usar");
+  expect(saved().companion).toBe("pkg:axolotl-mascot/axolotl");
+  expect(within(await card("Axolote")).getByText("Em uso")).toBeTruthy();
+});
+
+test("com a opção ligada, a versão nova entra sozinha; sem ela, a loja só avisa", async () => {
+  here = [asInstalled(snow)];
+  store = view([{ ...snow, version: "1.1.0", sha256: "s2", update: true }]);
+  open("/store?tab=installed");
+  expect(await screen.findByText("1 pacote tem versão nova.")).toBeTruthy();
+  expect(screen.getByText("1 atualização na loja")).toBeTruthy();
+  expect(api.installPackage).not.toHaveBeenCalled();
+  press(await card("Neve"), "Atualizar");
+  await waitFor(() => expect(api.installPackage).toHaveBeenCalledWith({ id: "snow-theme", sha256: "s2" }));
+});
+
+test("a atualização automática instala cada versão uma vez, mesmo quando falha", async () => {
+  here = [asInstalled(snow)];
+  store = view([{ ...snow, version: "1.1.0", sha256: "s2", update: true }]);
+  vi.mocked(api.installPackage).mockRejectedValue(new Error("sem espaço"));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", storeAutoUpdate: true }));
+  open("/store");
+  await waitFor(() => expect(api.installPackage).toHaveBeenCalledWith({ id: "snow-theme", sha256: "s2" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Consultar a loja de novo" }));
+  await waitFor(() => expect(api.store).toHaveBeenCalledWith(true));
+  await card("Neve");
+  expect(api.installPackage).toHaveBeenCalledTimes(1);
+});
+
+test("sem nada instalado, o app não consulta a loja por conta própria", async () => {
+  open("/usage");
+  await waitFor(() => expect(api.packages).toHaveBeenCalled());
+  await screen.findAllByRole("link", { name: "Loja" });
+  expect(api.store).not.toHaveBeenCalled();
+});

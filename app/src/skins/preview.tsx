@@ -9,6 +9,7 @@ import { mascotBox, WorldMascot } from "@/components/live-wall/world/WorldMascot
 import { SkinCompanion } from "@/components/companion/SkinCompanion";
 import type { CompanionMood } from "@/lib/companion";
 import { MASCOTS } from "@/lib/user-settings";
+import { useWorldMascots } from "@/lib/package-art";
 import { PIECES, skinOf, SKINS, type Skin, type Spot } from "@/lib/skins";
 
 const MOODS: CompanionMood[] = ["resting", "working", "thinking", "writing", "reading", "command", "asking", "background", "retry", "done", "failed", "stalled"];
@@ -21,14 +22,15 @@ const Mark = ({ at: [x, y], text }: { at: Spot; text: string }) => (
 );
 
 function Preview({ skin }: { skin: Skin }) {
-  const { foot } = mascotBox(skin);
+  const { foot } = mascotBox(skin.mascots);
+  const mascot = useWorldMascots(skin);
   return (
     <div className="flex flex-wrap items-end gap-8 p-6">
       {[skin.home, ...skin.terrains].map((terrain, i) => (
         <figure key={i} className="relative" style={{ width: terrain.width, height: terrain.height }}>
           <PieceArt art={terrain} />
           {"spots" in terrain && terrain.spots.map((spot, n) => (
-            <span key={n} className="absolute" style={{ left: spot[0] - foot[0], top: spot[1] - foot[1] }}><WorldMascot skin={skin} agent={AGENTS[n % AGENTS.length]!} mood="resting" /></span>
+            <span key={n} className="absolute" style={{ left: spot[0] - foot[0], top: spot[1] - foot[1] }}><WorldMascot look={mascot(AGENTS[n % AGENTS.length]!)} agent={AGENTS[n % AGENTS.length]!} mood="resting" /></span>
           ))}
           {"spots" in terrain
             ? terrain.spots.map((spot, n) => <Mark key={n} at={spot} text={`${n + 1}`} />)

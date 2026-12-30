@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import * as vault from "./vault";
 import * as workflows from "./workflows";
+import * as store from "./store";
 import { expect, test } from "vitest";
 import * as foundation from "./foundation";
 import * as home from "./home";
@@ -11,7 +12,7 @@ import * as bots from "./bots";
 import official from "@/bindings/providers.json";
 import { BOT_TEMPLATES } from "@/lib/bots";
 
-const files = { vault, workflows, foundation, home, projects, task, botLinks, bots };
+const files = { store, vault, workflows, foundation, home, projects, task, botLinks, bots };
 
 // O i18n junta os arquivos num dicionário só: uma chave repetida em dois arquivos faz um texto
 // sobrescrever o outro sem erro nenhum (o título do Resumo do dia já virou "Resumo" assim).

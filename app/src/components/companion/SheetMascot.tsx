@@ -1,9 +1,7 @@
 import type { CSSProperties } from "react";
 import type { CompanionMood } from "@/lib/companion";
-import type { Skin } from "@/lib/skins";
+import type { MascotSheet as Sheet } from "@/lib/skins";
 import type { Mascot } from "@/lib/user-settings";
-
-type Sheet = NonNullable<Skin["mascots"]>;
 
 /** Se a folha do pacote tem este mascote neste gesto. */
 export const onSheet = (sheet: Sheet | null, mascot: Mascot, mood: CompanionMood): sheet is Sheet =>

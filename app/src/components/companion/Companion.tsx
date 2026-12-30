@@ -2,7 +2,7 @@
 // animações ficam em `styles/companion.css`.
 import type { CSSProperties } from "react";
 import type { CompanionMood } from "@/lib/companion";
-import type { Mascot } from "@/lib/user-settings";
+import type { BuiltinMascot } from "@/lib/user-settings";
 import { BODIES, type Body } from "./mascots";
 import { EYE, MOUTH, POSES, type Point } from "./poses";
 
@@ -19,7 +19,7 @@ function Limb({ from: [fx, fy], to: [x, y], limb }: { from: Point; to: Point; li
   );
 }
 
-export function Companion({ mascot, mood, small = false }: { mascot: Mascot; mood: CompanionMood; small?: boolean }) {
+export function Companion({ mascot, mood, small = false }: { mascot: BuiltinMascot; mood: CompanionMood; small?: boolean }) {
   const { eyes, mouth, left = REST[0], right = REST[1], motion, held, scene } = POSES[mood];
   const body = BODIES[mascot];
   const [leftShoulder, rightShoulder] = body.shoulders;

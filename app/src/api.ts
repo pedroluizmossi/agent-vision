@@ -189,6 +189,8 @@ import type {
   WorktreeState,
 } from "@/bindings/core";
 import type { BenchmarkCache, ModelBenchmark } from "@/bindings/core";
+import type { InstalledPackage, Localized, PackageContent, PackageItem, PackageRef, StorePackage, StoreView } from "@/bindings/core";
+export type { InstalledPackage, Localized, PackageContent, PackageItem, PackageRef, StorePackage, StoreView };
 export type { BenchmarkCache, ModelBenchmark, UsageRecalculated };
 import type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
 export type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage };
@@ -1719,6 +1721,14 @@ export const api = {
     request<PluginPanelData>(`/plugins/${encodeURIComponent(plugin)}/actions/${encodeURIComponent(action)}`, {
       method: "POST", body: JSON.stringify({ task_id, screen, interaction, ...context }),
     }),
+  /** A loja, vista por este app. Sem `refresh`, a resposta que o daemon guardou serve por algumas horas. */
+  store: (refresh = false) => request<StoreView>(`/store${refresh ? "?refresh=true" : ""}`),
+  /** Baixa e confere um pacote sem instalar. */
+  tryPackage: (wanted: PackageRef) => request<PackageContent>("/store/try", { method: "POST", body: JSON.stringify(wanted) }),
+  installPackage: (wanted: PackageRef) => request<InstalledPackage>("/store/install", { method: "POST", body: JSON.stringify(wanted) }),
+  packages: () => request<InstalledPackage[]>("/packages"),
+  packageContent: (id: string) => request<PackageContent>(`/packages/${encodeURIComponent(id)}/content`),
+  removePackage: (id: string) => request<void>(`/packages/${encodeURIComponent(id)}`, { method: "DELETE" }),
   pluginCatalog: () => request<{ version: number; plugins: { id: string; name: string; version: string; description: string; runtime: string }[] }>("/plugins/catalog"),
   installOfficialPlugin: (id: string) => request<PluginInfo>(`/plugins/catalog/${encodeURIComponent(id)}/install`, { method: "POST" }),
   plugins: () => request<PluginInfo[]>("/plugins"),
