@@ -10,6 +10,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { useActionKeysLabel } from "@/components/ActionKeys";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cx } from "@/lib/cx";
+import { usePluginUnseen } from "@/lib/mcp-apps";
 import { ongoingCount } from "@/api";
 import { runAction } from "@/lib/actions";
 import { useTaskCounts } from "@/lib/daemon";
@@ -138,6 +139,7 @@ function StripeButton({ id, layout, anchor, plugin, items }: { plugin?: PluginSt
   const ui = TOOL_WINDOW_UI[id];
   const keys = useActionKeysLabel(ui?.action ?? "");
   const own = useBadgeCount(id);
+  const unseen = usePluginUnseen(plugin?.key.split("/")[0]);
   const fromPlugin = usePluginBadge(plugin?.badge ? plugin.key : undefined);
   const count = plugin ? fromPlugin : own;
   const draggedId = useDraggedId();
@@ -157,7 +159,7 @@ function StripeButton({ id, layout, anchor, plugin, items }: { plugin?: PluginSt
   });
   if (!ui) return null;
   const Icon = plugin?.icon ?? ui.icon;
-  const label = plugin ? (count > 0 ? `${plugin.label}: ${badgeText(count)}` : plugin.label) : count > 0 ? `${t(ui.label)}: ${t(BADGE_LABEL[id], { count })}` : t(ui.label);
+  const label = plugin ? (unseen && count === 0 ? t("plugins.mcpApp.unseen", { plugin: plugin.label }) : count > 0 ? `${plugin.label}: ${badgeText(count)}` : plugin.label) : count > 0 ? `${t(ui.label)}: ${t(BADGE_LABEL[id], { count })}` : t(ui.label);
   const visible = isVisible(layout, id) && (!plugin || plugin.selected);
   const restore = id === "console" && layout.maximized === id;
   const hint = id !== "console" ? label : restore ? t("panel.restoreHint") : visible ? t("panel.hide") : t("panel.openHint");
@@ -189,6 +191,7 @@ function StripeButton({ id, layout, anchor, plugin, items }: { plugin?: PluginSt
               {badgeText(count)}
             </span>
           )}
+          {unseen && count === 0 && <span aria-hidden data-unseen="" className="bg-primary rounded-pill absolute end-0.5 top-0.5 size-2" />}
         </TooltipTrigger>
         {/* No arraste, o rótulo já vai junto do ponteiro. */}
         {draggedId === null && (

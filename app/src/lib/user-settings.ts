@@ -48,6 +48,8 @@ export const TOOL_GROUPS = ["collapsed", "live", "expanded"] as const;
 /** Onde ficam as imagens que uma ferramenta devolve: abaixo dela, à vista, ou só dentro da ferramenta aberta. */
 export const TOOL_IMAGES = ["inline", "inside"] as const;
 /** Altura das imagens que aparecem juntas na conversa. */
+/** `line`: uma linha, com a interface no painel do plugin. `full`: a interface dentro da conversa. `off`: só a linha da ferramenta. */
+export const MCP_APPS = ["line", "full", "off"] as const;
 export const TOOL_IMAGE_SIZES = ["small", "large"] as const;
 /** O antigo `inline` (uma linha por edição, o padrão até a 0.35) não vale mais: quem não escolheu passa para `block`. */
 export const TOOL_DIFFS = ["block", "each", "inside"] as const;
@@ -224,7 +226,7 @@ export type UserSettings = {
   /** As telas de plugin que o usuário pôs no menu do topo (`true`) ou tirou dele, por `<plugin>/<tela>`; as outras seguem o manifesto. */
   pluginNav: Readonly<Record<string, boolean>>;
   /** As telas interativas (`ui://`) que plugins e servidores MCP devolvem, dentro da conversa. */
-  mcpApps: boolean;
+  mcpApps: (typeof MCP_APPS)[number];
   /** No app desktop, o Navegador abre as páginas na própria janela, e os agents usam as mesmas abas. */
   nativeBrowser: boolean;
   /** O diff das edições: somado no bloco, uma linha por edição à vista na conversa, ou só dentro da ferramenta. */
@@ -443,7 +445,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   toolImages: "inline",
   toolImageSize: "small",
   pluginNav: {},
-  mcpApps: true,
+  mcpApps: "line",
   nativeBrowser: true,
   toolDiffs: "block",
   messageDuringTurn: "enter",
@@ -642,7 +644,8 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     toolDiffs: oneOf(TOOL_DIFFS, values.toolDiffs, d.toolDiffs),
     conversationIndex: oneOf(CONVERSATION_INDEX, values.conversationIndex, d.conversationIndex),
     quoteSelection: bool(values.quoteSelection, d.quoteSelection),
-    mcpApps: bool(values.mcpApps, d.mcpApps),
+    // Até a 0.39.0 era só ligado ou desligado.
+    mcpApps: values.mcpApps === false ? "off" : oneOf(MCP_APPS, values.mcpApps, d.mcpApps),
     nativeBrowser: bool(values.nativeBrowser, d.nativeBrowser),
     newMessagesLine: bool(values.newMessagesLine, d.newMessagesLine),
     subtaskOpen: oneOf(SUBTASK_OPENS, values.subtaskOpen, d.subtaskOpen),

@@ -12,6 +12,7 @@ html, body, #root {
 }
 
 .av-shell {
+  position: relative;
   display: flex;
   width: 100%;
   height: 100%;
@@ -118,8 +119,10 @@ html, body, #root {
   font-weight: 600;
   padding: 3px 6px;
   border-radius: var(--ui-radius, 6px);
-  min-width: 140px;
+  flex: 1 1 140px;
+  min-width: 60px;
   max-width: 280px;
+  text-overflow: ellipsis;
 }
 
 .av-title-input:focus {
@@ -138,6 +141,11 @@ html, body, #root {
   font: inherit;
   font-size: 12px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .av-btn:hover {
@@ -156,6 +164,7 @@ html, body, #root {
 
 .av-status {
   margin-left: auto;
+  white-space: nowrap;
   font-size: 11px;
   color: var(--ui-muted-foreground, #64748b);
 }
@@ -165,4 +174,21 @@ html, body, #root {
   min-height: 0;
   width: 100%;
   position: relative;
+}
+
+/* No painel estreito, a barra fica só com os ícones, e a lista de quadros passa por cima do desenho. */
+.av-main { container-type: inline-size; }
+@container (max-width: 640px) {
+  .av-label { display: none; }
+  .av-btn { padding: 6px; }
+}
+@media (max-width: 640px) {
+  .av-sidebar {
+    position: absolute;
+    z-index: 20;
+    top: 41px;
+    bottom: 0;
+    left: 0;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 30%);
+  }
 }

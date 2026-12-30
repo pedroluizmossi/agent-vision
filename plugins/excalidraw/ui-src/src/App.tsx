@@ -91,6 +91,24 @@ async function sendFile(id: string, file: EditorFile) {
   }
 }
 
+/** Abaixo desta largura a lista de quadros fica por cima do desenho. A mesma medida está em `app.css`. */
+const NARROW = 640;
+
+const ICONS = {
+  boards: "M3 4h18v16H3zM9 4v16",
+  fit: "M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5",
+  refresh: "M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6",
+  send: "M21 14a2 2 0 0 1-2 2H8l-5 4V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM12 7v6M9 10h6",
+};
+const Icon = ({ name }: { name: keyof typeof ICONS }) => (
+  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={ICONS[name]} /></svg>
+);
+
+const view = (editor: ExcalidrawImperativeAPI) => {
+  const { scrollX, scrollY, zoom } = editor.getAppState();
+  return [scrollX, scrollY, zoom.value].map((n) => n.toFixed(2)).join();
+};
+
 export function App() {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
@@ -105,7 +123,8 @@ export function App() {
   const texts = useRef(t);
   texts.current = t;
   const [inlineMode, setInlineMode] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  // Num painel estreito a lista cobriria o quadro: ela começa fechada e abre por cima dele.
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= NARROW);
   const [boards, setBoards] = useState<BoardMeta[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
@@ -129,6 +148,28 @@ export function App() {
   const pointerDown = useRef(false);
   const snapshotTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const onGone = useRef<(id: string) => void>(() => {});
+
+  /**
+   * A vista que o enquadramento deixou. Enquanto ela for a da tela, o quadro acompanha o que o agent desenha; depois que o usuário
+   * rola ou muda o zoom, a vista é dele. `null`: ainda não foi enquadrado (sem desenho, ou com o painel escondido).
+   */
+  const framed = useRef<string | null>(null);
+  const canvasHost = useRef<HTMLDivElement>(null);
+  const frame = useCallback(() => {
+    const editor = apiRef.current;
+    const elements = editor?.getSceneElements() ?? [];
+    const { width = 0, height = 0 } = canvasHost.current?.getBoundingClientRect() ?? {};
+    if (!editor || !elements.length || width < 50 || height < 50 || (framed.current && framed.current !== view(editor))) return;
+    editor.scrollToContent(elements, { fitToViewport: true, viewportZoomFactor: 0.9, animate: false });
+    // O editor aplica a vista no próximo desenho.
+    requestAnimationFrame(() => { framed.current = view(editor); });
+  }, []);
+  useEffect(() => {
+    if (!canvasHost.current) return;
+    const observer = new ResizeObserver(() => setTimeout(frame, 60));
+    observer.observe(canvasHost.current);
+    return () => observer.disconnect();
+  }, [frame]);
 
   const fail = useCallback((error: unknown) => setStatus(texts.current.error(message(error))), []);
 
@@ -205,12 +246,10 @@ export function App() {
         lastRoughness.current = roughness;
         editor.addFiles(files);
         lastSaved.current = signature(editor.getSceneElementsIncludingDeleted(), background, editor.getFiles());
-        if (!same) {
-          editor.history.clear();
-          setTimeout(() => {
-            if (elements.some((e) => !e.isDeleted)) editor.scrollToContent(editor.getSceneElements(), { fitToViewport: true, animate: false });
-          }, 60);
-        }
+        if (!same) editor.history.clear();
+        if (!same) framed.current = null;
+        setTimeout(frame, 60);
+        rpcNotify("ui/notifications/agent-vision/item", { id: meta.id });
         if (meta.snapshot_at !== meta.updated_at) scheduleSnapshot();
       },
       idle: async () => {
@@ -450,7 +489,10 @@ export function App() {
               <div className="av-board-row" key={b.id}>
                 <button
                   className={`av-board-item ${b.id === activeId ? "active" : ""}`}
-                  onClick={() => void openBoard(b.id)}
+                  onClick={() => {
+                    if (window.innerWidth < NARROW) setSidebarOpen(false);
+                    void openBoard(b.id);
+                  }}
                 >
                   <span className="av-board-title">{b.title}</span>
                   <span className="av-board-count">{b.element_count}</span>
@@ -474,8 +516,8 @@ export function App() {
       <main className="av-main">
         <div className="av-topbar">
           {!inlineMode && (
-            <button className="av-btn" onClick={() => setSidebarOpen((v) => !v)}>
-              {sidebarOpen ? t.hideBoards : t.boards}
+            <button className="av-btn" title={sidebarOpen ? t.hideBoards : t.boards} aria-label={sidebarOpen ? t.hideBoards : t.boards} aria-expanded={sidebarOpen} onClick={() => setSidebarOpen((v) => !v)}>
+              <Icon name="boards" /><span className="av-label">{t.boards}</span>
             </button>
           )}
           <input
@@ -489,6 +531,8 @@ export function App() {
           />
           <button
             className="av-btn"
+            title={t.fit}
+            aria-label={t.fit}
             onClick={() => {
               const current = apiRef.current;
               if (current) {
@@ -497,15 +541,16 @@ export function App() {
               }
             }}
           >
-            {t.fit}
+            <Icon name="fit" /><span className="av-label">{t.fit}</span>
           </button>
-          <button className="av-btn" onClick={() => void refreshBoards(false).catch(fail)}>
-            {t.refresh}
+          <button className="av-btn" title={t.refresh} aria-label={t.refresh} onClick={() => void refreshBoards(false).catch(fail)}>
+            <Icon name="refresh" /><span className="av-label">{t.refresh}</span>
           </button>
           {activeId && (
             <button
               className="av-btn"
               title={t.sendHint}
+              aria-label={t.send}
               onClick={() => {
                 const count = apiRef.current?.getSceneElements().filter((e) => !e.isDeleted).length ?? 0;
                 void rpcRequest("ui/message", {
@@ -514,12 +559,12 @@ export function App() {
                 }).catch(fail);
               }}
             >
-              {t.send}
+              <Icon name="send" /><span className="av-label">{t.send}</span>
             </button>
           )}
           <span className="av-status">{status}</span>
         </div>
-        <div className="av-canvas-host">
+        <div className="av-canvas-host" ref={canvasHost}>
           <Excalidraw
             excalidrawAPI={setApi}
             theme={theme}

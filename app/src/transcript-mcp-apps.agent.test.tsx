@@ -5,7 +5,9 @@ import { api, type Task } from "@/api";
 import { SubagentScope } from "@/components/SubagentScope";
 import { Transcript } from "@/components/Transcript";
 import i18n from "@/lib/i18n";
-import { getActiveCompose, McpAppConversation, useMcpAppConversation } from "@/lib/mcp-apps";
+import {
+  ANY_ITEM, getActiveCompose, McpAppConversation, publishMcpAppToolResult, subscribePluginWindowOpen, useMcpAppConversation, usePluginPanel, usePluginUnseen,
+} from "@/lib/mcp-apps";
 import { UserSettingsContext } from "@/lib/settings-context";
 import { createTranscript } from "@/lib/transcript";
 import { DEFAULT_SETTINGS } from "@/lib/user-settings";
@@ -31,7 +33,7 @@ beforeEach(async () => {
 });
 
 /** Uma conversa em que os eventos chegam aos poucos. */
-function conversation(options: { mcpApps?: boolean; moved?: string } = {}) {
+function conversation(options: { mcpApps?: (typeof DEFAULT_SETTINGS)["mcpApps"]; moved?: string } = {}) {
   const transcript = createTranscript();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const events: Event[] = [{ type: "user_message", text: "oi" }];
@@ -39,7 +41,7 @@ function conversation(options: { mcpApps?: boolean; moved?: string } = {}) {
     const messages = transcript.update(events.map((event, i) => ({ seq: i + 1, ts, task_id: "t1", ...event })) as never);
     return (
       <QueryClientProvider client={client}>
-        <UserSettingsContext value={{ ...DEFAULT_SETTINGS, mcpApps: options.mcpApps ?? true }}>
+        <UserSettingsContext value={{ ...DEFAULT_SETTINGS, mcpApps: options.mcpApps ?? "full" }}>
           <SubagentScope scope={{ list: [], rows: [], open: () => {} }} moved={options.moved}>
             <McpAppConversation value={{ projectId: "p1", compose: null }}>
               <Transcript messages={messages} running taskId="t1" />
@@ -144,7 +146,7 @@ test("as chamadas do cartão levam o projeto da conversa", async () => {
 });
 
 test("com a preferência desligada não há interface nem pedido do catálogo", async () => {
-  const chat = conversation({ mcpApps: false });
+  const chat = conversation({ mcpApps: "off" });
   chat.add(...call("c1", board("b1")));
   await act(async () => {});
   expect(frames()).toHaveLength(0);
@@ -174,4 +176,54 @@ test("o rascunho do painel é o da última conversa aberta, sem trocar quando ou
   expect(first).not.toHaveBeenCalled();
   a.unmount();
   expect(getActiveCompose()).toBeNull();
+});
+
+/** O plugin do quadro com janela própria, e a conexão, que não tem. */
+const withWindow = () => vi.spyOn(api, "plugins").mockResolvedValue([
+  { id: "quadro", status: "enabled", actions: [{ id: "tela", label: "Quadros", location: "screen", window: true }] },
+] as never);
+
+test("em uma linha: uma por item e resposta, com a contagem, e a interface da conexão continua na conversa", async () => {
+  withWindow();
+  const opened = vi.fn();
+  const stop = subscribePluginWindowOpen(opened);
+  const chat = conversation({ mcpApps: "line" });
+  chat.add(...call("c1", board("b1")), ...call("c2", board("b1")), text("Outro."), ...call("c3", board("b2")), text("Volto."), ...call("c4", board("b1")));
+  await waitFor(() => expect(screen.getAllByText("Quadro b1")).toHaveLength(1));
+  expect(screen.getByText("3 ações")).toBeTruthy();
+  expect(screen.getByText("1 ação")).toBeTruthy();
+  expect(frames()).toHaveLength(0);
+  screen.getByRole("button", { name: "Abrir: Quadro b1" }).click();
+  expect(opened).toHaveBeenCalledExactlyOnceWith("quadro");
+  stop();
+  chat.add(...call("c5", "Paris", "mapa__show"));
+  await waitFor(() => expect(frames()).toHaveLength(1));
+});
+
+test("em uma linha, o plugin sem janela própria mostra a interface na conversa", async () => {
+  vi.spyOn(api, "plugins").mockResolvedValue([{ id: "quadro", status: "enabled", actions: [] }] as never);
+  const chat = conversation({ mcpApps: "line" });
+  chat.add(...call("c1", board("b1")));
+  await screen.findByTitle("Quadro b1");
+});
+
+test("a linha diz se o item já está no painel, e o plugin mexido com o painel fechado ganha a marca até ele abrir", async () => {
+  withWindow();
+  const chat = conversation({ mcpApps: "line" });
+  chat.add(...call("c1", board("b1")));
+  await screen.findByRole("button", { name: "Abrir: Quadro b1" });
+  const mark = renderHook(() => usePluginUnseen("quadro"));
+  expect(mark.result.current).toBe(false);
+  act(() => publishMcpAppToolResult("t1", "quadro__get", {}, board("b1"), [{ name: "quadro__get", source: "plugin:quadro", ui_uri: "ui://quadro/a" }]));
+  expect(mark.result.current).toBe(true);
+  const panel = renderHook((props: { item?: string }) => usePluginPanel("quadro", props.item), { initialProps: { item: "b2" as string } });
+  expect(mark.result.current).toBe(false);
+  expect(screen.getByRole("button", { name: "Ver: Quadro b1" })).toBeTruthy();
+  for (const item of ["b1", ANY_ITEM]) {
+    panel.rerender({ item });
+    expect(screen.queryByRole("button", { name: /Quadro b1/ })).toBeNull();
+    expect(screen.getByText("1 ação · no painel")).toBeTruthy();
+  }
+  panel.unmount();
+  expect(screen.getByRole("button", { name: "Abrir: Quadro b1" })).toBeTruthy();
 });

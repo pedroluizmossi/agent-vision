@@ -16,6 +16,7 @@ import {
   openMcpAppInSidePanel,
   resultItem,
   subscribeMcpAppUpdates,
+  usePluginPanel,
 } from "@/lib/mcp-apps";
 
 const TOKENS = [
@@ -153,6 +154,9 @@ export function McpAppHost({
   const [pendingLink, setPendingLink] = useState<string | null>(null);
   const [pendingFullscreen, setPendingFullscreen] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
+  // O item que o app do painel diz mostrar (`ui/notifications/agent-vision/item`), para a conversa saber se ele já está à vista.
+  const [panelItem, setPanelItem] = useState<string>();
+  usePluginPanel(fullBleed && kind === "plugin" ? sourceId : undefined, panelItem);
 
   const resource = useQuery({
     queryKey: ["mcp-app-resource", kind, sourceId, uri, reloadNonce],
@@ -297,6 +301,11 @@ export function McpAppHost({
       if (typeof data.method !== "string") {
         // Um erro também serve: é um app que não trata a despedida.
         if (data.id === TEARDOWN_ID) leaving.current?.done();
+        return;
+      }
+      if (data.method === "ui/notifications/agent-vision/item") {
+        const item = (data.params as Record<string, unknown> | undefined)?.id;
+        setPanelItem(typeof item === "string" ? item.slice(0, 64) : undefined);
         return;
       }
       const id = data.id;

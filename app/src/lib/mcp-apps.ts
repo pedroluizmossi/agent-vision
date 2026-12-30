@@ -1,4 +1,4 @@
-import { createContext, useEffect, useMemo, useRef } from "react";
+import { createContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { Task, ToolsReport } from "@/api";
 import { useProjects } from "./daemon/projects";
 import { projectOf } from "./projects";
@@ -131,7 +131,9 @@ export function subscribeMcpAppUpdates(kind: Kind, sourceId: string, listener: L
  */
 export function publishMcpAppToolResult(taskId: string, name: string, input: unknown, content: unknown, tools?: ToolsReport["tools"]) {
   const source = toolSource(name, input);
-  if (!source || !listeners.size) return;
+  if (!source) return;
+  if (!panels.has(source) && inlineMcpAppOf(name, input, content, tools)?.kind === "plugin") setUnseen(source, true);
+  if (!listeners.size) return;
   const text = typeof content === "string" ? content : "";
   const item = itemOf(text);
   const result = shownResult(text, item);
@@ -155,6 +157,60 @@ export interface McpAppControl {
   teardown: () => Promise<void>;
 }
 export type McpAppControlRef = { current: McpAppControl | null };
+
+// ---------------- O que o painel de cada plugin mostra ----------------
+
+/**
+ * O painel aberto de cada plugin e o item que está nele. `ANY_ITEM`: o painel acompanha sozinho o que o agent faz, como o do
+ * navegador, em que a aba ativa é uma só. Sem `item`, ele ainda não disse o que mostra.
+ */
+export const ANY_ITEM = "*";
+const panels = new Map<string, { item?: string }>();
+/** Os plugins em que um agent mexeu com o painel fechado. */
+const unseen = new Set<string>();
+const panelListeners = new Set<() => void>();
+const panelsChanged = () => panelListeners.forEach((listener) => listener());
+const subscribePanels = (listener: () => void) => {
+  panelListeners.add(listener);
+  return () => void panelListeners.delete(listener);
+};
+
+function setUnseen(pluginId: string, on: boolean) {
+  if (unseen.has(pluginId) === on) return;
+  if (on) unseen.add(pluginId);
+  else unseen.delete(pluginId);
+  panelsChanged();
+}
+
+/** Diz que o painel do plugin está na tela. */
+export function usePluginPanel(pluginId: string | undefined, item?: string) {
+  useEffect(() => {
+    if (!pluginId) return;
+    const panel = { item };
+    panels.set(pluginId, panel);
+    unseen.delete(pluginId);
+    panelsChanged();
+    return () => {
+      if (panels.get(pluginId) !== panel) return;
+      panels.delete(pluginId);
+      panelsChanged();
+    };
+  }, [pluginId, item]);
+}
+
+/** Onde o usuário vê o item: já no painel, no painel em outro item, ou com o painel fechado. */
+export function useItemPlace(pluginId: string, item: string | undefined): "here" | "other" | "closed" {
+  return useSyncExternalStore(subscribePanels, () => {
+    const panel = panels.get(pluginId);
+    if (!panel) return "closed";
+    return panel.item === ANY_ITEM || (!!item && panel.item === item) ? "here" : "other";
+  });
+}
+
+/** Um agent mexeu no plugin e o painel dele não estava aberto. */
+export function usePluginUnseen(pluginId: string | undefined): boolean {
+  return useSyncExternalStore(subscribePanels, () => !!pluginId && unseen.has(pluginId));
+}
 
 // ---------------- Abrir no painel lateral ----------------
 

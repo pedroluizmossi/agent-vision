@@ -5,15 +5,17 @@ import { check, openSettings, openTab, resetSettingsTest } from "@/test/settings
 
 afterEach(resetSettingsTest);
 
-test("interfaces de MCP Apps e Navegador na janela: ligados por padrão, desligados pela aba Conversa e validados na leitura", async () => {
+test("interfaces de ferramentas e Navegador na janela: padrão, mudança pela aba Conversa e leitura do que versões antigas gravaram", async () => {
   await openSettings();
-  expect(loadUserSettings()).toMatchObject({ mcpApps: true, nativeBrowser: true });
+  expect(loadUserSettings()).toMatchObject({ mcpApps: "line", nativeBrowser: true });
   openTab("Conversa");
-  await screen.findByRole("switch", { name: "Mostrar interfaces de MCP Apps" });
-  await check("Mostrar interfaces de MCP Apps", false);
-  await waitFor(() => expect(loadUserSettings()).toMatchObject({ mcpApps: false, nativeBrowser: true }));
+  await screen.findByRole("switch", { name: "Navegador dentro da janela" });
+  expect(screen.getByText("Interfaces de ferramentas")).toBeTruthy();
   await check("Navegador dentro da janela", false);
-  await waitFor(() => expect(loadUserSettings()).toMatchObject({ mcpApps: false, nativeBrowser: false }));
-  localStorage.setItem("av.settings", JSON.stringify({ mcpApps: "sim", nativeBrowser: 1 }));
-  expect(loadUserSettings()).toMatchObject({ mcpApps: true, nativeBrowser: true });
+  await waitFor(() => expect(loadUserSettings()).toMatchObject({ mcpApps: "line", nativeBrowser: false }));
+  // Até a 0.39.0 a preferência era ligada ou desligada: quem desligou continua sem nada.
+  for (const [saved, now] of [[false, "off"], [true, "line"], ["full", "full"], ["sim", "line"]]) {
+    localStorage.setItem("av.settings", JSON.stringify({ mcpApps: saved, nativeBrowser: 1 }));
+    expect(loadUserSettings()).toMatchObject({ mcpApps: now, nativeBrowser: true });
+  }
 });

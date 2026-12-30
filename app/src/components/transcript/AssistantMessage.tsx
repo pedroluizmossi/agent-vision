@@ -29,6 +29,7 @@ import { SentMessage, SpawnActivity } from "./AgentMessages";
 import { Activity, ToolActivity } from "./Activity";
 import { groupWork, type PartItem, PartSlot, TurnChanges } from "./WorkGroup";
 import type { InlineApps } from "./inline-mcp-apps";
+import { McpAppLine } from "./McpAppLine";
 
 const McpAppHost = lazy(() => import("@/components/mcp-apps/McpAppHost"));
 
@@ -115,7 +116,8 @@ export const AssistantMessage = memo(function AssistantMessage({
   const cardOf = (id: string): PartItem["card"] => {
     const inline = inlineApps.get(id);
     if (!inline || inline.state === "merged") return undefined;
-    const { app, input, state, control } = inline;
+    const { app, input, state, count, control } = inline;
+    if (state === "line") return { key: `mcp-app-line-${id}`, node: <McpAppLine app={app} count={count} /> };
     if (state !== "shown") {
       return {
         key: `mcp-app-compact-${id}`,

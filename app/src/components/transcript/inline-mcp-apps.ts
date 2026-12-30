@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMovedWork } from "@/components/SubagentScope";
 import { useTaskTools } from "@/lib/connections";
 import { inlineMcpAppOf, type InlineMcpApp, type McpAppControlRef, toolSource } from "@/lib/mcp-apps";
+import { usePlugins } from "@/lib/plugins";
 import { useUserSettings } from "@/lib/settings-context";
 import { metadataOf, type TranscriptMessage } from "@/lib/transcript";
 
@@ -10,6 +11,7 @@ interface Call {
   name: string;
   input: unknown;
   content: unknown;
+  message: string;
   /** O trecho da mensagem em que ela está: entre dois textos, dentro do mesmo subagente. */
   spot: string;
 }
@@ -20,9 +22,11 @@ export interface InlineCard {
   input: unknown;
   /**
    * `shown`: a interface. `below` e `above`: uma linha que diz para que lado ela está. `merged`: nada, porque o cartão do mesmo
-   * trecho já mostra o resultado dela.
+   * trecho já mostra o resultado dela. `line`: a linha que leva ao painel do plugin, no lugar da interface.
    */
-  state: "shown" | "below" | "above" | "merged";
+  state: "shown" | "below" | "above" | "merged" | "line";
+  /** Quantas chamadas a linha resume. */
+  count: number;
   control: McpAppControlRef;
 }
 export type InlineApps = ReadonlyMap<string, InlineCard>;
@@ -46,7 +50,7 @@ function callsOf(message: TranscriptMessage): Call[] {
     for (const p of message.parts) {
       if (p.type === "text") texts += 1;
       if (p.type === "tool-call" && done.has(p.id) && toolSource(p.name, p.input)) {
-        calls.push({ id: p.id, name: p.name, input: p.input, content: done.get(p.id), spot: `${message.id}:${texts}:${parents[p.id] ?? ""}` });
+        calls.push({ id: p.id, name: p.name, input: p.input, content: done.get(p.id), message: message.id, spot: `${message.id}:${texts}:${parents[p.id] ?? ""}` });
       }
     }
   }
@@ -65,7 +69,8 @@ function callsOf(message: TranscriptMessage): Call[] {
 export function useInlineMcpApps(messages: readonly TranscriptMessage[], taskId: string | undefined): InlineApps {
   const { mcpApps } = useUserSettings();
   const movedWork = useMovedWork();
-  const calls = mcpApps
+  const plugins = usePlugins().data;
+  const calls = mcpApps !== "off"
     ? messages.flatMap((message) => callsOf(message).filter((call) => !movedWork(call.id, metadataOf(message)?.parents ?? {})))
     : [];
   const tools = useTaskTools(taskId ?? "", !!taskId && calls.length > 0).data?.tools;
@@ -81,14 +86,26 @@ export function useInlineMcpApps(messages: readonly TranscriptMessage[], taskId:
     const out = new Map<string, InlineCard>();
     const cards = new Map<string, InlineCard>();
     const places = new Map<string, string[]>();
+    const lines = new Map<string, string>();
+    // Sem janela própria, a linha não teria aonde levar.
+    const hasPanel = (id: string) => plugins?.find((p) => p.id === id)?.actions?.some((a) => a.location === "screen" && a.window) ?? !plugins;
     for (const call of calls) {
       const app = inlineMcpAppOf(call.name, call.input, call.content, tools, call.id);
       if (!app) continue;
       const key = app.dedupeKey;
+      if (mcpApps === "line" && app.kind === "plugin" && hasPanel(app.sourceId)) {
+        // Uma linha por item e por resposta, na chamada mais recente.
+        const before = lines.get(`${key}\n${call.message}`);
+        const old = before ? out.get(before)! : undefined;
+        if (old) old.state = "merged";
+        out.set(call.id, { app: { ...app, title: app.title ?? old?.app.title }, input: call.input, state: "line", count: (old?.count ?? 0) + 1, control: { current: null } });
+        lines.set(`${key}\n${call.message}`, call.id);
+        continue;
+      }
       const control = controls.current.get(key) ?? { current: null };
       controls.current.set(key, control);
       const same = cards.get(`${key}\n${call.spot}`);
-      const card: InlineCard = { app, input: call.input, state: same ? "merged" : "shown", control };
+      const card: InlineCard = { app, input: call.input, state: same ? "merged" : "shown", count: 1, control };
       out.set(call.id, card);
       if (same) Object.assign(same, { app, input: call.input });
       else {
@@ -105,7 +122,7 @@ export function useInlineMcpApps(messages: readonly TranscriptMessage[], taskId:
     return out;
     // Uma chamada concluída não muda mais: os ids dizem se há outra.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ids, tools, released]);
+  }, [ids, tools, released, mcpApps, plugins]);
 
   useEffect(() => {
     let waiting = new Map<string, InlineCard>();

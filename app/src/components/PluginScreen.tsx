@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api";
+import { ANY_ITEM, usePluginPanel } from "@/lib/mcp-apps";
 import { usePlugins } from "@/lib/plugins";
 import { tauri } from "@/lib/tauri";
 import { useUserSettings } from "@/lib/settings-context";
@@ -23,6 +24,7 @@ export function PluginScreen({ pluginId, screenId }: { pluginId: string; screenI
   const isBrowserScreen = !!(plugin?.embedded && screen?.native_browser);
   const native = !!(nativeBrowser && isBrowserScreen && tauri());
   const webBrowser = isBrowserScreen && !native;
+  usePluginPanel(isBrowserScreen ? pluginId : undefined, ANY_ITEM);
   const panel = useQuery({
     queryKey: ["plugin-screen", pluginId, screenId],
     enabled: !!screen && !native && !webBrowser,

@@ -23,7 +23,7 @@ import {
   LIMIT_WARN_PERCENTS,
   LIVE_SESSION_MINUTES,
   LIVE_CARD_LINES,
-  COMMAND_RESULTS, COMMAND_RESULTS_WHEN, CONVERSATION_INDEX, MESSAGES_DURING_TURN, MOTIONS, SUBTASK_OPENS, TEXT_ANIMATIONS, TOOL_DIFFS, TOOL_GROUPS, TOOL_IMAGE_SIZES, TOOL_IMAGES, TRANSCRIPT_LEVELS,
+  COMMAND_RESULTS, COMMAND_RESULTS_WHEN, CONVERSATION_INDEX, MESSAGES_DURING_TURN, MOTIONS, SUBTASK_OPENS, TEXT_ANIMATIONS, TOOL_DIFFS, TOOL_GROUPS, MCP_APPS, TOOL_IMAGE_SIZES, TOOL_IMAGES, TRANSCRIPT_LEVELS,
   NOTIFY_CHANNELS,
   RADII,
   REPO_STATUS_REFRESH_MINUTES,
@@ -396,7 +396,9 @@ export const SETTINGS: readonly SettingDef[] = [
   }),
   onOff("newMessagesLine", { section: "conversation", block: "conversation", label: "settings.newMessagesLine", description: "settings.newMessagesLineDescription" }),
   onOff("quoteSelection", { section: "conversation", block: "conversation", label: "settings.quoteSelection", description: "settings.quoteSelectionDescription" }),
-  onOff("mcpApps", { section: "conversation", block: "conversation", label: "settings.mcpApps", description: "settings.mcpAppsDescription" }),
+  choice("mcpApps", MCP_APPS, (v, t) => t(`settings.mcpApps.${v}`), {
+    section: "conversation", block: "conversation", label: "settings.mcpApps", description: "settings.mcpAppsDescription",
+  }),
   onOff("nativeBrowser", { section: "conversation", block: "conversation", label: "settings.nativeBrowser", description: "settings.nativeBrowserDescription" }),
   {
     // A largura vem do arrasto da borda do painel: restaurar volta as duas.
