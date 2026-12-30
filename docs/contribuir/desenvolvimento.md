@@ -146,7 +146,7 @@ Guias para mudanças comuns:
   `en` e `pt`. Toda chave nova vai nos dois idiomas; plurais em pt precisam de `_one`, `_many` e
   `_other`. Nada de texto visível fixo em componente. Datas, números e moeda passam por
   `app/src/lib/format.ts`.
-- **ui-sdk**: antes de usar, siga a skill `ui-sdk` (`.claude/skills/ui-sdk`) e leia
+- **ui-sdk**: antes de usar, siga a skill `ui-sdk` (`.claude/skills/ui-sdk`, com cópia em `.agents/skills/ui-sdk`) e leia
   `app/node_modules/@ui-sdk/react/docs/llms.txt`.
 - **Tokens de tema**: cores pelos tokens (`text-muted-fg`, `border-line`, `bg-muted`, `text-failed`,
   `primary`...), nunca cores fixas, porque tema e cor de destaque são configuráveis. Cantos com as

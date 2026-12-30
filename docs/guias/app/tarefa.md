@@ -557,7 +557,7 @@ O vínculo também pode substituir um PR fechado. Vincular não publica mudança
 Se a consulta não encontrar um PR e a tarefa ainda não tiver vínculo, **Abrir pull request** mostra o
 título e a descrição para você revisar e editar. Ao confirmar, o app publica o que a tarefa mudou numa branch nova e abre
 o PR com esse texto, com a worktree ainda aberta. O daemon repete a consulta antes de criar o PR. Depois disso o bloco mostra o PR com o
-mesmo resumo de [**PRs e issues**](#prs-e-issues-da-conversa) (o que falta para mesclar, os checks que falharam e o tamanho), com **Enviar falhas do CI ao agent** (continua a conversa com o que falhou), **Atualizar pull
+mesmo resumo de [**PRs e issues**](#prs-e-issues-da-conversa) (o que falta para mesclar, se entrou com o CI passando, os checks que falharam e o tamanho), com **Enviar falhas do CI ao agent** (continua a conversa com o que falhou), **Atualizar pull
 request** (publica a correção, sem mexer no título nem na descrição), **Editar título e descrição** e **Consultar o pull request agora**. As mesmas ações estão no menu da tarefa.
 **Editar título e descrição** parte do texto que está no serviço, inclusive o que outra pessoa editou lá, e **Usar o
 resultado atual da tarefa** troca a descrição pela resposta mais recente do agent. Se o texto mudar no serviço enquanto
@@ -577,9 +577,10 @@ repositório. No fim de cada turno, o agent-vision vincula sozinho:
 - as issues que um PR criado na conversa fecha.
 
 Cada linha mostra o número, o título, o estado e o repositório; clique para abrir no navegador. Num PR aberto, ela também diz o que
-falta para mesclar: conflito com a branch de destino, o CI (com os checks que falharam, cada um com o seu link) e a revisão. Todo PR mostra ainda o tamanho, em linhas e arquivos. O que o
+falta para mesclar: conflito com a branch de destino, o CI (com os checks que falharam, cada um com o seu link) e a revisão. Num PR mesclado, ela diz se ele entrou com o
+CI passando, falhando ou ainda rodando, com os mesmos links; vale o CI do último commit do PR, e não o da branch de destino. Todo PR mostra ainda o tamanho, em linhas e arquivos. O que o
 provedor não informa fica de fora. Passe o mouse no título para ver o repositório completo e o motivo do vínculo. O estado vem do
-[provedor](../../referencia/provedores.md) e se atualiza de tempos em tempos enquanto o PR ou a issue está em aberto. **Consultar agora** atualiza na hora.
+[provedor](../../referencia/provedores.md) e se atualiza de tempos em tempos enquanto o PR ou a issue está em aberto, ou até o CI de um PR mesclado terminar. **Consultar agora** atualiza na hora.
 
 Use o **X** para tirar um da conversa: ele não volta sozinho. **Vincular outro** inclui um pelo endereço. A seção só aparece quando
 há algum vínculo, só lê do provedor e não muda o item de origem. O PR da worktree continua em **Ambiente**.

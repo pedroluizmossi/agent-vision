@@ -3,14 +3,17 @@
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type PluginInfo } from "@/api";
+import type { BrowserTab, DeviceSize } from "@/lib/browser-plugin";
 import { tauri } from "@/lib/tauri";
 
-export interface NativeTab {
-  id: string;
-  title: string;
-  url: string;
-  active: boolean;
+export interface NativeTab extends BrowserTab {
   loading: boolean;
+  /** Só a aba ativa diz. */
+  can_back: boolean;
+  can_forward: boolean;
+  tasks: string[];
+  icon: string | null;
+  device: DeviceSize | null;
 }
 
 /** O lugar do painel na janela, em pixels físicos. */
@@ -33,8 +36,10 @@ function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> 
 
 export const nativeBrowser = {
   place: (place: NativePlace | null) => invoke<void>("browser_place", { place }),
+  raise: () => invoke<void>("browser_raise"),
+  devtools: (id: string) => invoke<void>("browser_devtools", { id }),
   open: (url?: string) => invoke<string>("browser_open", { url: url ?? null }),
-  go: (target: { url: string } | { action: "back" | "forward" | "reload" }) =>
+  go: (target: { url: string } | { action: "back" | "forward" | "reload" | "stop" }) =>
     invoke<void>("browser_go", { url: null, action: null, ...target }),
   select: (id: string) => invoke<void>("browser_select", { id }),
   close: (id: string) => invoke<void>("browser_close", { id }),

@@ -5,6 +5,7 @@ import {
   type TransferLists,
   type TransferMessage,
 } from "@ui-sdk/core";
+import { findMove } from "./find-move";
 
 export type BlocksOptions = {
   lists?: TransferLists;
@@ -48,7 +49,17 @@ export const blocks = definePrimitive({
       listLabel: (list) => context.options().listLabel?.(list),
       message: (message) => context.options().message?.(message) ?? "",
     });
-    return { transfer };
+    const items = () => Object.values(context.store.get().lists).flat()
+      .map((key) => ({ value: key, label: context.options().itemLabel?.(key) ?? key }));
+    /** Leva um bloco para o começo de outra lista, sem arrastar. */
+    const moveItem = (item: string, list: string) => {
+      const { key, to } = findMove(context.store.get().lists, item, list, {
+        item: context.options().itemLabel, list: context.options().listLabel,
+      });
+      transfer.move(key, to, 0);
+      return `Asked to move "${item}" to "${list}".`;
+    };
+    return { transfer, items, moveItem };
   },
   slots: (slot) => ({
     root: slot<{}, { lists: TransferLists; moving: string | null }>({
@@ -87,5 +98,5 @@ export const blocks = definePrimitive({
       bind: (el, { api, key }) => api.transfer.bindItem(el, key),
     }),
   }),
-  agent: { actions: [] },
+  agent: { actions: ["moveItem"], items: (api) => api.items() },
 });

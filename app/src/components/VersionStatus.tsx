@@ -7,6 +7,7 @@ import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { useUserSettings } from "@/lib/settings-context";
 import { useUpdate, useVersions } from "@/lib/update";
+import { PlainButton } from "@/components/PlainButton";
 
 /** O nome do app no cabeçalho, com a versão. O ponto continua ali com a versão pulada. */
 export function Brand() {
@@ -35,13 +36,13 @@ export function VersionLine({ onOpen }: { onOpen: () => void }) {
   const update = useUpdate(useUserSettings().updateCheck);
   const news = update.app || update.daemon;
   return (
-    <button type="button" onClick={onOpen}
+    <PlainButton onClick={onOpen}
       className="border-line hover:bg-muted/60 -mx-3 -mb-3 flex shrink-0 items-baseline justify-between gap-2 border-t px-5 py-2.5 text-start text-xs">
       <span className="tabular-nums">agent-vision {app}</span>{" "}
       <span className={cx("truncate", news ? "text-running font-medium" : "text-muted-fg")}>
         {news ? t("news.available", { version: update.latest }) : update.latest ? t("news.current") : t("news.title")}
       </span>
-    </button>
+    </PlainButton>
   );
 }
 

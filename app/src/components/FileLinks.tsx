@@ -7,6 +7,7 @@ import type { Project, Task } from "@/api";
 import { conversationRoute } from "@/lib/chats";
 import { insideRoots, selectedFile } from "@/lib/file-links";
 import { openProjectFile, openWorkspaceFile, useWorkspaceStore } from "@/lib/task-workspace";
+import { PlainButton } from "@/components/PlainButton";
 
 interface Opener {
   roots: readonly string[];
@@ -70,10 +71,10 @@ export function FileLink(props: Record<string, unknown>) {
   const title = path && (line ? `${path}:${line}` : path);
   if (!opener || !inside) return <span title={title}>{children}</span>;
   return (
-    <button type="button" title={title} aria-description={t("content.openFile")}
+    <PlainButton title={title} aria-description={t("content.openFile")}
       className="text-primary wrap-anywhere text-start font-medium underline"
       onClick={() => opener.open(inside, line)}>
       {children}
-    </button>
+    </PlainButton>
   );
 }

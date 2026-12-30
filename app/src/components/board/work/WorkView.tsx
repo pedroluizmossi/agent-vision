@@ -38,6 +38,7 @@ import { SprintPanel } from "./SprintPanel";
 import { useBring, useInbox } from "./use-inbox";
 import { WorkCard } from "./WorkCard";
 import { CreatePlannedWorkDialog } from "@/components/PlannedWorkEditor";
+import { PlainButton } from "@/components/PlainButton";
 
 /** Preferências da visão, guardadas no navegador (`av.boardWork`). */
 interface WorkPrefs {
@@ -470,7 +471,7 @@ function Lanes({ lists, lanes, open, onOpen, totals, collapsed, onToggleColumn, 
                 </Button>
                 <h3 className="min-w-0 truncate text-sm font-semibold">
                   {feature ? (
-                    <button type="button" className="cursor-pointer hover:underline" onClick={() => rest.onItem(feature.id)}>{name}</button>
+                    <PlainButton className="cursor-pointer hover:underline" onClick={() => rest.onItem(feature.id)}>{name}</PlainButton>
                   ) : name}
                 </h3>
                 {lane.total > 0 && (

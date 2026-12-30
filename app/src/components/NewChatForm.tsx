@@ -24,6 +24,7 @@ import { LineAccount } from "./AccountPicker";
 import { ComposerLine, LineAutonomy, LineSelect } from "./ComposerLine";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys, useOpeningBot } from "./ComposerParts";
 import { AgentFace } from "./TaskFace";
+import { PlainButton } from "@/components/PlainButton";
 
 export interface Folder {
   key: string;
@@ -276,9 +277,8 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
           <div className="border-line flex flex-wrap items-center gap-1.5 border-t pt-2 text-xs">
             <span className="text-muted-fg me-1 font-medium">{t("orch.profiles.active")}:</span>
             {orchProfiles.map((p) => (
-              <button
+              <PlainButton
                 key={p.id}
-                type="button"
                 aria-pressed={chosenProfile?.id === p.id}
                 onClick={() => setProfileId(p.id)}
                 title={p.description || p.name}
@@ -290,7 +290,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
                 )}
               >
                 {p.name}
-              </button>
+              </PlainButton>
             ))}
           </div>
         )}

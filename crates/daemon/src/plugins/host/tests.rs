@@ -365,19 +365,26 @@ while IFS= read -r line; do
 done"#;
     d.install("teste", &manifesto_sh("teste", &script.lines().map(str::trim).collect::<Vec<_>>().join(" ")), None);
     d.enable("teste").await;
+    // Sem política, os dois pedidos são recusados. A espera fixa a conta: gravar a política reinicia o plugin, que às vezes
+    // já tinha pedido e às vezes não.
+    d.wait_log("teste", 10, |line| line.contains("api.outro.com não está liberado")).await;
     let source = json!({ "from": "command", "command": ["/bin/echo", "segredo_teste"] });
     let policy = json!({ "http": [{ "host": "api.liberado.com", "auth": { "source": source } }] });
     let (code, value) = d.call(Method::PUT, "/api/plugins/teste/extensions", Some(policy)).await;
     assert_eq!(code, 200, "{value}");
     d.wait_log("teste", 10, |line| line.contains("resposta_do_servico")).await;
-    d.wait_log("teste", 10, |line| line.contains("api.outro.com não está liberado")).await;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while d.log("teste").iter().filter(|line| line.contains("api.outro.com não está liberado")).count() < 2 {
+        assert!(Instant::now() < deadline, "a segunda recusa não chegou: {:#?}", d.log("teste"));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     let log = d.log("teste").join("\n");
     assert!(!log.contains("Bearer") && !log.contains("segredo_teste"), "{log}");
     // Sem uma linha de código para isso, o plugin é medido; o domínio fora da lista não ganha nome.
     let used = usage_of(&d, "teste").await;
-    assert_eq!(used["http_requests"], 2, "{used}");
+    assert_eq!(used["http_requests"], 4, "{used}");
     let (_, state) = d.call(Method::GET, "/api/plugins/teste/diagnostics", None).await;
-    assert_eq!((&state["http"]["api.liberado.com"]["errors"], &state["http"][""]["errors"], &state["life"]["start"]), (&json!(0), &json!(1), &json!(1)), "{state}");
+    assert_eq!((&state["http"]["api.liberado.com"]["errors"], &state["http"][""]["errors"], &state["life"]["start"]), (&json!(0), &json!(3), &json!(2)), "{state}");
     assert_eq!(*sent.lock().unwrap(), [("https://api.liberado.com/x".to_owned(), Some("Bearer segredo_teste".to_owned()))]);
     d.hosts.shutdown().await;
 }
@@ -1341,7 +1348,7 @@ async fn a_ferramenta_recebe_a_imagem_da_pasta_da_tarefa_e_nada_de_fora() {
     }
     let d = Daemon::new(HostOptions { timings: fast(), ..HostOptions::default() });
     // Devolve o pedido que recebeu, dentro de um texto.
-    let script = r#"while read -r l; do id=$(printf '%s' "$l" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p'); case "$l" in *'"initialize"'*) echo '{"jsonrpc":"2.0","id":'"$id"',"result":{}}' ;; *'"tools/list"'*) echo '{"jsonrpc":"2.0","id":'"$id"',"result":{"tools":[{"name":"ver","inputSchema":{"type":"object","properties":{"foto":{"type":"string","x-av-image":true},"nota":{"type":"string"}}}}]}}' ;; *'"tools/call"'*) echo '{"jsonrpc":"2.0","id":'"$id"',"result":{"content":[],"recebido":'"$l"'}}' ;; *'"shutdown"'*) exit 0 ;; esac; done"#;
+    let script = r#"while read -r l; do id=$(printf '%s' "$l" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p'); case "$l" in *'"initialize"'*) echo '{"jsonrpc":"2.0","id":'"$id"',"result":{}}' ;; *'"tools/list"'*) echo '{"jsonrpc":"2.0","id":'"$id"',"result":{"tools":[{"name":"ver","inputSchema":{"type":"object","properties":{"foto":{"type":"string","x-av-image":true},"nota":{"type":"string"},"doc":{"type":"string","x-av-file":true}}}}]}}' ;; *'"tools/call"'*) echo '{"jsonrpc":"2.0","id":'"$id"',"result":{"content":[],"recebido":'"$l"'}}' ;; *'"shutdown"'*) exit 0 ;; esac; done"#;
     d.install("fotos", &format!("{}\n[contributes]\ntools = true\n", manifesto_sh("fotos", script)), None);
     d.enable("fotos").await;
     let (status, body) = d.call(Method::PUT, "/api/plugins/fotos/extensions", Some(json!({ "tools_without_preset": true }))).await;
@@ -1358,6 +1365,9 @@ async fn a_ferramenta_recebe_a_imagem_da_pasta_da_tarefa_e_nada_de_fora() {
         let hosts = d.hosts.clone();
         async move { hosts.call_tool("fotos", "ver", &arguments, &context).await }
     };
+    // Um arquivo qualquer é só para os oficiais: pedir com a marca não basta.
+    let got = ver(json!({ "doc": "a.txt" }), context.clone()).await.unwrap();
+    assert!(got["recebido"]["params"]["context"]["files"].is_null(), "{got}");
     let got = ver(json!({ "foto": "a.png", "nota": "a.png" }), context.clone()).await.unwrap();
     let params = &got["recebido"]["params"];
     assert_eq!(params["context"]["images"], json!({ "foto": { "mime_type": "image/png", "data": "iVBORw0KGgphYmM=" } }));

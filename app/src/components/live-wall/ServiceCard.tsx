@@ -10,6 +10,7 @@ import { toolWindows } from "@/lib/tool-windows";
 import { elapsed } from "@/lib/format";
 import { cx } from "@/lib/cx";
 import { CARD, cardButton, type CardFrame, cardSize, FocusButton, useStickToEnd } from "./card";
+import { PlainButton } from "@/components/PlainButton";
 
 const LEVEL_CLASS: Record<NonNullable<TailEntry["level"]>, string> = {
   error: "text-failed font-medium",
@@ -98,14 +99,13 @@ export function ServiceCard({
             {t(`services.status.${service.status}`)}
           </span>
           {service.port != null && (
-            <button
-              type="button"
+            <PlainButton
               className="hover:text-fg flex shrink-0 items-center gap-1 font-mono underline-offset-2 hover:underline"
               aria-label={t("services.openPort", { port: service.port })}
               onClick={() => void openExternal(portUrl(service.port!))}
             >
               :{service.port} <ExternalLinkIcon aria-hidden className="size-3" />
-            </button>
+            </PlainButton>
           )}
           {Number.isFinite(started) && <span>{t("services.uptime", { duration: elapsed(now - started) })}</span>}
           {resources.length > 0 && <span title={t("services.usage")}>{resources.join(" · ")}</span>}

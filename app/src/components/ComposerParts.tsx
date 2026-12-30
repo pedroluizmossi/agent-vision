@@ -36,6 +36,7 @@ import type { ContextDraft } from "./ContextChips";
 import { ContextPicker } from "./ContextPicker";
 import { AgentFace } from "./TaskFace";
 import { ImageGallery, useViewerImage } from "./ImageViewer";
+import { PlainButton } from "@/components/PlainButton";
 
 /**
  * Peças do campo de mensagem, usadas na conversa (`Composer`) e nas primeiras mensagens (novo chat e
@@ -207,9 +208,9 @@ function PendingThumb({ item, number, onRemove }: { item: PendingAttachment; /**
     >
       {image ? (
         url && (
-          <button type="button" onClick={open} aria-label={t("transcript.viewAttachment", { name })} className="block size-full cursor-zoom-in">
+          <PlainButton onClick={open} aria-label={t("transcript.viewAttachment", { name })} className="block size-full cursor-zoom-in">
             <img src={url} alt={name} onError={() => setBroken(true)} className="size-full object-cover" />
-          </button>
+          </PlainButton>
         )
       ) : (
         <>
@@ -219,14 +220,13 @@ function PendingThumb({ item, number, onRemove }: { item: PendingAttachment; /**
       )}
       {number > 0 && <ImageNumber number={number} />}
       {!item.saved && <span className="sr-only">{t("task.composer.uploading")}</span>}
-      <button
-        type="button"
+      <PlainButton
         onClick={onRemove}
         aria-label={t("task.composer.removeAttachment", { name })}
         className="bg-bg/80 text-fg absolute top-0.5 right-0.5 rounded-pill p-0.5"
       >
         <XIcon aria-hidden className="size-3" />
-      </button>
+      </PlainButton>
     </li>
   );
 }

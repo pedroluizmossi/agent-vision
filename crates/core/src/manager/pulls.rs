@@ -33,7 +33,7 @@
 
 use std::path::Path;
 
-use chrono::Utc;
+use chrono::{Duration, Utc};
 use uuid::Uuid;
 
 use crate::bots::PublishedState;
@@ -565,15 +565,12 @@ impl Manager {
         blocking_op(move || mgr.send_message_with(id, message, MessageOptions::default())).await
     }
 
-    /// As tarefas com pull request aberto e a worktree de pé: as que a vigia do daemon consulta.
-    pub fn tasks_with_open_pull(&self) -> Result<Vec<Uuid>> {
-        Ok(self
-            .inner
-            .store
-            .tasks_with_open_worktree()?
-            .into_iter()
-            .filter(|task| task.pull.as_ref().is_some_and(|pull| pull.state == PublishedState::Open))
-            .map(|task| task.id)
-            .collect())
+    /// As tarefas que a vigia do daemon consulta: com pull request aberto e a worktree de pé, ou com ele mesclado e o CI ainda
+    /// rodando. Nesse caso a worktree pode já ter sido encerrada, e um check que nunca termina sai da vigia pelo tempo.
+    pub fn tasks_with_moving_pull(&self) -> Result<Vec<Uuid>> {
+        let mut tasks = self.inner.store.tasks_with_open_worktree()?;
+        tasks.retain(|task| task.pull.as_ref().is_some_and(|pull| pull.state == PublishedState::Open));
+        tasks.extend(self.inner.store.tasks_merged_with_running_checks(Utc::now() - Duration::days(super::conversation_links::WATCH_DAYS))?);
+        Ok(tasks.into_iter().map(|task| task.id).collect())
     }
 }

@@ -1,5 +1,7 @@
 import { useTranslation } from "react-i18next";
+import { Progress } from "@ui-sdk/react/progress";
 import type { PlanState } from "@/api";
+import { PlainButton } from "@/components/PlainButton";
 import { cx } from "@/lib/cx";
 
 type PlanItem = PlanState["items"][number];
@@ -47,44 +49,39 @@ export function SegmentedProgress({
   const tasks = plan.items.filter((item) => item.kind === "task");
   if (!tasks.length) return null;
   const accepted = tasks.filter((item) => item.status === "accepted").length;
+  const bar = cx("flex w-full min-w-0 items-center gap-1", compact ? "h-1.5" : "h-2.5");
+  const progress = { "aria-label": t("orch.progress"), value: accepted, max: tasks.length };
+  const segments = tasks.map((item) => {
+    const state = itemVisualState(plan, item);
+    return { id: item.id, tone: SEGMENT_TONE[state], label: `${item.title} · ${itemStageLabel(plan, item, t)}` };
+  });
+  if (!onSelect) {
+    return (
+      <Progress {...progress} className={bar}>
+        {segments.map(({ id, tone, label }) => <span key={id} title={label} className={cx("h-full flex-1 rounded-pill", tone)} />)}
+      </Progress>
+    );
+  }
+  // Os botões ficam fora da barra: o leitor de tela não anuncia o que está dentro de um `progressbar`.
   return (
-    <div
-      role="progressbar"
-      aria-label={t("orch.progress")}
-      aria-valuemin={0}
-      aria-valuemax={tasks.length}
-      aria-valuenow={accepted}
-      className={cx("flex w-full items-center gap-1", compact ? "h-1.5" : "h-2.5")}
-    >
-      {tasks.map((item) => {
-        const state = itemVisualState(plan, item);
-        const label = `${item.title} · ${itemStageLabel(plan, item, t)}`;
-        const selected = selectedId === item.id;
-        if (onSelect) {
-          return (
-            <button
-              key={item.id}
-              type="button"
-              title={label}
-              aria-label={label}
-              aria-pressed={selected}
-              onClick={() => onSelect(item.id)}
-              className={cx(
-                "h-full flex-1 cursor-pointer rounded-pill transition-all",
-                SEGMENT_TONE[state],
-                selected ? "ring-primary ring-offset-surface ring-2 ring-offset-1" : "hover:brightness-110",
-              )}
-            />
-          );
-        }
-        return (
-          <span
-            key={item.id}
+    <div className="relative w-full">
+      <Progress {...progress} className="sr-only min-w-0" />
+      <div role="group" aria-label={t("orch.progressItems")} className={bar}>
+        {segments.map(({ id, tone, label }) => (
+          <PlainButton
+            key={id}
             title={label}
-            className={cx("h-full flex-1 rounded-pill", SEGMENT_TONE[state])}
+            aria-label={label}
+            aria-pressed={selectedId === id}
+            onClick={() => onSelect(id)}
+            className={cx(
+              "h-full flex-1 cursor-pointer rounded-pill transition-all",
+              tone,
+              selectedId === id ? "ring-primary ring-offset-surface ring-2 ring-offset-1" : "hover:brightness-110",
+            )}
           />
-        );
-      })}
+        ))}
+      </div>
     </div>
   );
 }

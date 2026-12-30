@@ -33,6 +33,7 @@ import { useNow } from "@/hooks/use-now";
 import { cx } from "@/lib/cx";
 import { AgentFace } from "../TaskFace";
 import { itemStageLabel, itemVisualState } from "./SegmentedProgress";
+import { PlainButton } from "@/components/PlainButton";
 import "./orchestration.css";
 
 export const LEAD_NODE_ID = "__lead__";
@@ -113,8 +114,7 @@ function LeadNode({ data }: NodeProps<LeadNodeType>) {
     >
       <Handle type="source" position={Position.Right} id="out" isConnectable={false} />
       <span aria-hidden className={cx("orch-accent", leader ? "bg-brand" : "bg-primary")} data-brand={leader ? AGENT_BRAND[leader.agent] : undefined} />
-      <button
-        type="button"
+      <PlainButton
         onClick={onSelect}
         aria-pressed={selected}
         className="nodrag flex w-full cursor-pointer flex-col gap-2 p-3 ps-4 text-start"
@@ -139,7 +139,7 @@ function LeadNode({ data }: NodeProps<LeadNodeType>) {
           </span>
           <span>{money(plan.spent)}</span>
         </div>
-      </button>
+      </PlainButton>
     </div>
   );
 }
@@ -162,8 +162,7 @@ function ItemNode({ data }: NodeProps<ItemNodeType>) {
       <Handle type="target" position={Position.Left} id="in" isConnectable={false} />
       <Handle type="source" position={Position.Right} id="out" isConnectable={false} />
       <span aria-hidden className={cx("orch-accent", STATE_ACCENT[state])} />
-      <button
-        type="button"
+      <PlainButton
         onClick={onSelect}
         aria-pressed={selected}
         className="nodrag flex w-full cursor-pointer flex-col gap-1.5 p-3 ps-4 text-start"
@@ -189,7 +188,7 @@ function ItemNode({ data }: NodeProps<ItemNodeType>) {
           </span>
           {owner?.cost != null && <span>{money(owner.cost)}</span>}
         </div>
-      </button>
+      </PlainButton>
     </div>
   );
 }
@@ -209,8 +208,7 @@ function FinishNode({ data }: NodeProps<FinishNodeType>) {
       <Handle type="target" position={Position.Left} id="in" isConnectable={false} />
       <Handle type="source" position={Position.Right} id="out" isConnectable={false} />
       <span aria-hidden className={cx("orch-accent", STATE_ACCENT[state])} />
-      <button
-        type="button"
+      <PlainButton
         onClick={onSelect}
         aria-pressed={selected}
         className="nodrag flex w-full cursor-pointer flex-col gap-1.5 p-3 ps-4 text-start"
@@ -223,7 +221,7 @@ function FinishNode({ data }: NodeProps<FinishNodeType>) {
           <BotIcon aria-hidden className="text-primary size-3.5 shrink-0" />
         </div>
         <strong className="text-fg line-clamp-2 text-xs leading-snug font-semibold">{run.label}</strong>
-      </button>
+      </PlainButton>
     </div>
   );
 }
@@ -364,15 +362,15 @@ function CanvasControls() {
   const { zoomIn, zoomOut, fitView } = useReactFlow();
   return (
     <div className="orch-tools">
-      <button type="button" aria-label={t("arch.less")} title={t("arch.less")} onClick={() => void zoomOut()}>
+      <PlainButton aria-label={t("arch.less")} title={t("arch.less")} onClick={() => void zoomOut()}>
         <MinusIcon aria-hidden className="size-3.5" />
-      </button>
-      <button type="button" aria-label={t("arch.more")} title={t("arch.more")} onClick={() => void zoomIn()}>
+      </PlainButton>
+      <PlainButton aria-label={t("arch.more")} title={t("arch.more")} onClick={() => void zoomIn()}>
         <PlusIcon aria-hidden className="size-3.5" />
-      </button>
-      <button type="button" aria-label={t("arch.fit")} title={t("arch.fit")} onClick={() => void fitView(FIT_OPTIONS)}>
+      </PlainButton>
+      <PlainButton aria-label={t("arch.fit")} title={t("arch.fit")} onClick={() => void fitView(FIT_OPTIONS)}>
         <ScanIcon aria-hidden className="size-3.5" />
-      </button>
+      </PlainButton>
     </div>
   );
 }

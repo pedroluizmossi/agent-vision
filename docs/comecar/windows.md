@@ -87,6 +87,7 @@ encerra também os descendentes, rode `cargo test --locked -p av-core --test pro
 
 ## Pendentes conhecidos
 
+- No [Navegador](../guias/integracoes/navegador.md#acompanhar-o-agent), não foi conferido se o clique de um agent tira o foco do campo em que você está.
 - O [resultado que o agent recebe](../guias/app/terminais.md#o-agent-recebe-o-resultado) de um comando da conversa não foi conferido no
   Windows com o PowerShell. No `cmd` ele não existe: o comando aparece sempre como **rodando**, sem código nem saída.
 - O **Antigravity** (`agy`) não foi conferido no Windows: invocação, sessão viva (`av agy-hub`), hooks de sessão, ponte do MCP (`av mcp task`), sessões

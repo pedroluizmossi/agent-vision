@@ -34,6 +34,7 @@ import { StatusBadge } from "../StatusBadge";
 import { PlanTimelineRail } from "./PlanTimelineRail";
 import { itemStageLabel, itemVisualState } from "./SegmentedProgress";
 import { FINISH_NODE_PREFIX, LEAD_NODE_ID } from "./PlanTopology";
+import { PlainButton } from "@/components/PlainButton";
 
 const BADGE_TONE = {
   accepted: "bg-completed/15 text-completed border-completed/30",
@@ -175,14 +176,13 @@ export function PlanInspector({
     return (
       <aside aria-label={selectedFinish.label} className="bg-surface border-line flex min-h-0 flex-col gap-4 overflow-y-auto rounded-xl border p-4 text-xs">
         <div className="space-y-2">
-          <button
-            type="button"
+          <PlainButton
             onClick={() => onSelect(LEAD_NODE_ID)}
             className="text-muted-fg hover:text-fg inline-flex cursor-pointer items-center gap-1 text-xs"
           >
             <ArrowLeftIcon aria-hidden className="size-3.5" />
             {t("orch.detail.overview")}
-          </button>
+          </PlainButton>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <h3 className="text-fg flex items-center gap-1.5 text-sm font-semibold">
               <BotIcon aria-hidden className="text-primary size-4" />
@@ -231,14 +231,13 @@ export function PlanInspector({
     return (
       <aside aria-label={selectedItem.title} className="bg-surface border-line flex min-h-0 flex-col gap-4 overflow-y-auto rounded-xl border p-4">
         <div className="space-y-2">
-          <button
-            type="button"
+          <PlainButton
             onClick={() => onSelect(LEAD_NODE_ID)}
             className="text-muted-fg hover:text-fg inline-flex cursor-pointer items-center gap-1 text-xs"
           >
             <ArrowLeftIcon aria-hidden className="size-3.5" />
             {t("orch.detail.overview")}
-          </button>
+          </PlainButton>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <h3 className="text-fg text-sm leading-snug font-semibold">{selectedItem.title}</h3>
             <span className={cx("rounded-pill border px-2 py-0.5 text-[11px] font-medium", BADGE_TONE[state])}>
@@ -304,14 +303,13 @@ export function PlanInspector({
               {selectedItem.dependencies.map((depId) => {
                 const dep = plan.items.find((i) => i.id === depId);
                 return (
-                  <button
+                  <PlainButton
                     key={depId}
-                    type="button"
                     onClick={() => dep && onSelect(dep.id)}
                     className="border-line bg-muted/40 hover:border-primary text-fg cursor-pointer rounded-md border px-2 py-1 text-[11px] transition-colors"
                   >
                     {dep?.title ?? depId.slice(0, 8)}
-                  </button>
+                  </PlainButton>
                 );
               })}
             </div>

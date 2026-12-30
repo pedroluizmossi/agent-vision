@@ -7,6 +7,7 @@ import { FlowCanvas } from "./FlowCanvas";
 import { Inspector } from "./Inspector";
 import { graph, vertices, views } from "./model";
 import { LiveMetrics } from "../LiveMetrics";
+import { PlainButton } from "@/components/PlainButton";
 
 type Mode = "explore" | "live";
 const modes = { explore: Compass, live: Radio };
@@ -80,9 +81,9 @@ export default function Architecture() {
         <div className="arch-modes">
           {(Object.keys(modes) as Mode[]).map((m) => {
             const Icon = modes[m];
-            return <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>
+            return <PlainButton key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>
               <Icon aria-hidden size={15} />{t(`arch.${m}`)}
-            </button>;
+            </PlainButton>;
           })}
         </div>
         <select aria-label={t("arch.inspect")} value={selected} onChange={(e) => setSelected(e.target.value)}>
@@ -97,8 +98,8 @@ export default function Architecture() {
       </div>
       <div className="arch-nav">
         <nav aria-label={t("arch.view")}>
-          {trail.map((id, i) => <button key={id} aria-current={i === trail.length - 1 ? "page" : undefined}
-            onClick={() => enter(id)}>{i > 0 && <ChevronRight aria-hidden size={13} />}{views[id][lang]}</button>)}
+          {trail.map((id, i) => <PlainButton key={id} aria-current={i === trail.length - 1 ? "page" : undefined}
+            onClick={() => enter(id)}>{i > 0 && <ChevronRight aria-hidden size={13} />}{views[id][lang]}</PlainButton>)}
         </nav>
         <div className="arch-key">
           {["client", "daemon", "core", "execution", "data"].map((key) =>

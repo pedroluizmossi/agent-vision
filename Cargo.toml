@@ -30,3 +30,11 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# Sem otimizar, juntar a gravação do Navegador em GIF leva dezenas de segundos.
+[profile.dev.package.gif]
+opt-level = 3
+[profile.dev.package.color_quant]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3

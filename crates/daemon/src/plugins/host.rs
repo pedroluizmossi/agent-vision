@@ -75,9 +75,35 @@ pub const CHANGES_BATCH: usize = 100;
 const STDERR_LINE: usize = 16 * 1024;
 /// Validade do catálogo de ferramentas de um plugin rodando.
 const CATALOG_TTL: Duration = Duration::from_secs(60);
+/// O tipo que um navegador daria a um arquivo pelo nome.
+fn mime_by_name(name: &str) -> &'static str {
+    match name.rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).as_deref() {
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("svg") => "image/svg+xml",
+        Some("pdf") => "application/pdf",
+        Some("txt" | "log") => "text/plain",
+        Some("md") => "text/markdown",
+        Some("csv") => "text/csv",
+        Some("html" | "htm") => "text/html",
+        Some("json") => "application/json",
+        Some("xml") => "text/xml",
+        Some("zip") => "application/zip",
+        Some("mp3") => "audio/mpeg",
+        Some("mp4") => "video/mp4",
+        Some("xlsx") => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        Some("docx") => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        _ => "application/octet-stream",
+    }
+}
+
 /// Imagens que uma chamada entrega ao plugin (`x-av-image`), e o tamanho de cada uma.
 const MAX_TOOL_IMAGES: usize = 4;
 const MAX_TOOL_IMAGE_BYTES: usize = 4 * 1024 * 1024;
+/// Um arquivo que uma chamada entrega a um plugin oficial (`x-av-file`).
+const MAX_TOOL_FILE_BYTES: usize = 5 * 1024 * 1024;
 /// Prefixo da chave do cursor do feed em `settings`.
 pub(super) const CURSOR_KEY: &str = "plugin-cursor:";
 
@@ -1500,6 +1526,10 @@ impl Hosts {
         if !images.is_empty() {
             context["images"] = Value::Object(images);
         }
+        let files = self.task_files(&host, id, tool, arguments, &context).await?;
+        if !files.is_empty() {
+            context["files"] = Value::Object(files);
+        }
         let mut arguments = arguments.clone();
         // O que sai para um site passa pelo filtro de segredos, como o texto de um pull request.
         if super::embedded::get(id).is_some_and(|e| e.official.server.is_none()) {
@@ -1514,12 +1544,7 @@ impl Hosts {
     /// da tarefa, e o plugin, que não lê o disco, recebe o conteúdo. Quem escolhe a imagem é o agent, e só ela vai.
     async fn task_images(self: &Arc<Self>, host: &Arc<Host>, tool: &str, arguments: &Value, context: &Value) -> Result<Map<String, Value>, CallError> {
         let mut out = Map::new();
-        // Sem tarefa (um passo de workflow) não há pasta de onde tirar a imagem: a ferramenta diz que ela não chegou.
-        let Some(task) = context["task_id"].as_str().and_then(|id| id.parse::<uuid::Uuid>().ok()) else { return Ok(out) };
-        let catalog = self.listed(host, context).await?;
-        let schema = catalog.tools.iter().find(|t| t["name"] == tool).map(|t| &t["inputSchema"]["properties"]);
-        let marked = schema.and_then(Value::as_object).into_iter().flatten().filter(|(_, field)| field["x-av-image"] == true);
-        let wanted: Vec<_> = marked.filter_map(|(name, _)| Some((name.clone(), arguments[name].as_str()?.to_owned()))).collect();
+        let Some((task, wanted)) = self.marked_paths(host, tool, arguments, context, "x-av-image").await? else { return Ok(out) };
         if wanted.len() > MAX_TOOL_IMAGES {
             return Err(format!("uma chamada leva até {MAX_TOOL_IMAGES} imagens").into());
         }
@@ -1530,6 +1555,37 @@ impl Hosts {
             out.insert(name, json!({ "mime_type": mime, "data": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes) }));
         }
         Ok(out)
+    }
+
+    /// Um arquivo qualquer da pasta da tarefa, nos argumentos marcados com `x-av-file`. **Só para os oficiais:** de um plugin de fora,
+    /// o agent entregaria o conteúdo de qualquer arquivo do projeto a um código que o usuário não conhece.
+    async fn task_files(self: &Arc<Self>, host: &Arc<Host>, id: &str, tool: &str, arguments: &Value, context: &Value) -> Result<Map<String, Value>, CallError> {
+        let mut out = Map::new();
+        if super::embedded::get(id).is_none() {
+            return Ok(out);
+        }
+        let Some((task, wanted)) = self.marked_paths(host, tool, arguments, context, "x-av-file").await? else { return Ok(out) };
+        for (field, path) in wanted {
+            let (manager, wanted) = (self.manager.clone(), path.clone());
+            let read = tokio::task::spawn_blocking(move || manager.task_file(task, &wanted, MAX_TOOL_FILE_BYTES));
+            let bytes = read.await.map_err(|e| e.to_string())??;
+            let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
+            let data = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes);
+            out.insert(field, json!({ "name": name, "mime_type": mime_by_name(name), "data": data }));
+        }
+        Ok(out)
+    }
+
+    /// A tarefa e os caminhos que o agent pôs nos argumentos de texto com a marca. `None`: sem tarefa (um passo de workflow) não há pasta
+    /// de onde tirar, e a ferramenta diz que o conteúdo não chegou.
+    async fn marked_paths(
+        self: &Arc<Self>, host: &Arc<Host>, tool: &str, arguments: &Value, context: &Value, mark: &str,
+    ) -> Result<Option<(uuid::Uuid, Vec<(String, String)>)>, CallError> {
+        let Some(task) = context["task_id"].as_str().and_then(|id| id.parse::<uuid::Uuid>().ok()) else { return Ok(None) };
+        let catalog = self.listed(host, context).await?;
+        let schema = catalog.tools.iter().find(|t| t["name"] == tool).map(|t| &t["inputSchema"]["properties"]);
+        let marked = schema.and_then(Value::as_object).into_iter().flatten().filter(|(_, field)| field[mark] == true);
+        Ok(Some((task, marked.filter_map(|(name, _)| Some((name.clone(), arguments[name].as_str()?.to_owned()))).collect())))
     }
 
     /// Lê um recurso `ui://` de um plugin (`resources/read`), suportando texto inline ou arquivo relativo dentro da

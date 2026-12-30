@@ -275,6 +275,8 @@ Peças próprias do app que devem ser reaproveitadas:
 
 | Peça | Onde | Para quê |
 | --- | --- | --- |
+| `PlainButton` | `components/PlainButton.tsx` | botão do ui-sdk sem o estilo do tema, para linhas e cartões clicáveis; não use `<button>` puro |
+| `Disclosure` | `components/Disclosure.tsx` | seção que abre e fecha; não use `<details>` |
 | `StatusBadge` | `components/StatusBadge.tsx` | estado de uma tarefa |
 | `AgentChip`, `BrandDot` | `components/StatusBadge.tsx` | agent, provedor ou modelo |
 | `StallBadge`, `WaitReason` | `components/` | tarefa parada ou esperando algo |

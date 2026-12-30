@@ -17,6 +17,7 @@ import { useFlip } from "@/lib/use-flip";
 import { TaskFace, TaskCli } from "@/components/TaskFace";
 import { waitText } from "@/components/WaitReason";
 import { ActivityList } from "./ActivityList";
+import { PlainButton } from "@/components/PlainButton";
 
 /** Uma subtarefa que terminou segue na faixa da tarefa mãe por este tempo. */
 export const SUBTASK_LINGER_MS = 5 * 60_000;
@@ -56,8 +57,7 @@ export function HelperStrip({ label, states, children }: { label: string; states
   const Chevron = open ? ChevronDownIcon : ChevronRightIcon;
   return (
     <div className="border-line border-b text-xs">
-      <button
-        type="button"
+      <PlainButton
         aria-expanded={open}
         aria-label={label}
         onClick={() => setOpen(!open)}
@@ -71,7 +71,7 @@ export function HelperStrip({ label, states, children }: { label: string; states
           ))}
           {states.length > HELPER_DOTS && <span>+{states.length - HELPER_DOTS}</span>}
         </span>
-      </button>
+      </PlainButton>
       {open && <ul ref={flip} aria-label={label} className="max-h-32 overflow-y-auto pb-1.5">{children}</ul>}
     </div>
   );

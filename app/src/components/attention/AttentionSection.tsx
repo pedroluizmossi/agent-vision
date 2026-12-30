@@ -1,6 +1,7 @@
 import { useId, useState, Children, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { count } from "@/lib/format";
+import { PlainButton } from "@/components/PlainButton";
 
 const link = "text-muted-fg hover:text-fg shrink-0 cursor-pointer text-xs hover:underline";
 const LIMIT = 10;
@@ -26,13 +27,13 @@ export function AttentionSection({ title, total, actions, onDismissAll, children
         </h3>
         {actions}
         {onDismissAll && total > 1 && (
-          <button type="button" onClick={onDismissAll} aria-label={t("attention.dismissSection", { section: title })} className={link}>
+          <PlainButton onClick={onDismissAll} aria-label={t("attention.dismissSection", { section: title })} className={link}>
             {t("home.dismissAll")}
-          </button>
+          </PlainButton>
         )}
       </div>
       <ul className="flex flex-col">{rest > 0 ? rows.slice(0, LIMIT) : rows}</ul>
-      {rest > 0 && <button type="button" onClick={() => setAll(true)} className={`${link} self-start px-2`}>{t("attention.more", { count: rest })}</button>}
+      {rest > 0 && <PlainButton onClick={() => setAll(true)} className={`${link} self-start px-2`}>{t("attention.more", { count: rest })}</PlainButton>}
     </section>
   );
 }

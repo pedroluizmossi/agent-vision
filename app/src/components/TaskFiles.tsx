@@ -29,6 +29,7 @@ import {
 import type { CodeEditorHandle } from "./CodeEditor";
 import { FilePatch } from "./FilePatch";
 import { joinPath, samePath } from "@/lib/paths";
+import { PlainButton } from "@/components/PlainButton";
 
 // O Monaco só é baixado quando o primeiro arquivo abre.
 const CodeEditor = lazy(() => import("./CodeEditor").then((m) => ({ default: m.CodeEditor })));
@@ -352,54 +353,52 @@ function OpenFiles({ files }: { files: FilesContext }) {
   };
   return (
     <section aria-label={t("editor.title")} className="bg-bg flex min-h-0 min-w-0 flex-col">
-      <div role="tablist" aria-label={t("editor.tabs")} className={cx(TAB_BAR_CLASS, "gap-0.5 overflow-x-auto")}>
-        {tabs.map((tab, index) => {
-          const name = tab.path.slice(tab.path.lastIndexOf("/") + 1);
-          const selected = tab.path === current?.path;
-          const others = tabs.filter((other) => other.path !== tab.path).map((other) => other.path);
-          const right = tabs.slice(index + 1).map((other) => other.path);
-          const target = {
-            ...fileActions(files, tab.path),
-            open: () => update((state) => ({ ...state, active: tab.path })),
-            close: () => close(tab.path),
-            closeOthers: others.length > 0 ? () => closeMany(others) : undefined,
-            closeRight: right.length > 0 ? () => closeMany(right) : undefined,
-          };
-          return (
-            <ActionMenu key={tab.path} extra={<ExternalEditor scope={files.scope} />} target={target}>
-              <div className={TAB_WRAP_CLASS}>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  title={tab.path}
-                  {...targetAction(target, "open").button}
-                  {...middleClickClose(() => close(tab.path))}
-                  className={cx(TAB_BUTTON_CLASS, "font-mono")}
-                >
-                  <FileIcon aria-hidden className="size-3.5 shrink-0" />
-                  <span className="truncate">{name}</span>
-                  {tab.mode === "diff" && <span className="text-muted-fg shrink-0">{t("editor.diffTag")}</span>}
-                </button>
-                <button
-                  type="button"
-                  aria-label={t("editor.close", { name })}
-                  title={t("editor.close", { name })}
-                  {...targetAction(target, "close").button}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    targetAction(target, "close").button.onClick();
-                  }}
-                  className={TAB_CLOSE_CLASS}
-                >
-                  <XIcon aria-hidden className="size-3" />
-                </button>
-              </div>
-            </ActionMenu>
-          );
-        })}
-      </div>
-      {current && <OpenFile key={current.path} files={files} tab={current} />}
+      <Tabs value={current?.path ?? null} activation="manual" className="min-h-0 min-w-0 flex-1"
+        onValueChange={(path) => path && update((state) => ({ ...state, active: path }))}>
+        <TabsList aria-label={t("editor.tabs")} className={cx(TAB_BAR_CLASS, "gap-0.5 overflow-x-auto")}>
+          {tabs.map((tab, index) => {
+            const name = tab.path.slice(tab.path.lastIndexOf("/") + 1);
+              const others = tabs.filter((other) => other.path !== tab.path).map((other) => other.path);
+            const right = tabs.slice(index + 1).map((other) => other.path);
+            const target = {
+              ...fileActions(files, tab.path),
+              open: () => update((state) => ({ ...state, active: tab.path })),
+              close: () => close(tab.path),
+              closeOthers: others.length > 0 ? () => closeMany(others) : undefined,
+              closeRight: right.length > 0 ? () => closeMany(right) : undefined,
+            };
+            return (
+              <ActionMenu key={tab.path} extra={<ExternalEditor scope={files.scope} />} target={target}>
+                <div className={TAB_WRAP_CLASS}>
+                  <TabsTab
+                    value={tab.path}
+                    title={tab.path}
+                    {...middleClickClose(() => close(tab.path))}
+                    className={cx(TAB_BUTTON_CLASS, "mb-0 h-auto border-0 font-mono font-normal")}
+                  >
+                    <FileIcon aria-hidden className="size-3.5 shrink-0" />
+                    <span className="truncate">{name}</span>
+                    {tab.mode === "diff" && <span className="text-muted-fg shrink-0">{t("editor.diffTag")}</span>}
+                  </TabsTab>
+                  <PlainButton
+                    aria-label={t("editor.close", { name })}
+                    title={t("editor.close", { name })}
+                    {...targetAction(target, "close").button}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      targetAction(target, "close").button.onClick();
+                    }}
+                    className={TAB_CLOSE_CLASS}
+                  >
+                    <XIcon aria-hidden className="size-3" />
+                  </PlainButton>
+                </div>
+              </ActionMenu>
+            );
+          })}
+        </TabsList>
+        {current && <OpenFile key={current.path} files={files} tab={current} />}
+      </Tabs>
     </section>
   );
 }
@@ -500,7 +499,7 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
   }
 
   return (
-    <div ref={ref} role="tabpanel" aria-label={path} className="flex min-h-0 flex-1 flex-col">
+    <TabsPanel ref={ref} value={path} className="flex min-h-0 flex-1 flex-col p-0">
       <ActionMenu target={fileTarget} extra={<>
         <ExternalEditor scope={scope} />
       </>}><div className="border-line flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
@@ -523,7 +522,7 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
       <div className="relative min-h-0 flex-1">
         <Suspense fallback={<Loading />}>{body}</Suspense>
       </div>
-    </div>
+    </TabsPanel>
   );
 }
 

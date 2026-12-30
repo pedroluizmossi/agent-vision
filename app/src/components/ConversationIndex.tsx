@@ -8,6 +8,7 @@ import { entryPreview, type IndexEntry } from "@/lib/conversation-index";
 import { cx } from "@/lib/cx";
 import { dateTimeShort } from "@/lib/format";
 import { STATUS_BG, StatusDot } from "./StatusBadge";
+import { PlainButton } from "@/components/PlainButton";
 
 /** Espaço ao lado da coluna em que a lista cabe sem espremer os nomes, e a largura máxima dela, em px. */
 const LIST_MIN = 216;
@@ -280,8 +281,7 @@ export function ConversationIndex({ viewport, compact, messages, ...props }: Pro
         close(0);
       }}
     >
-      <button
-        type="button"
+      <PlainButton
         aria-label={label}
         aria-expanded={phase === "open"}
         onClick={() => open(0)}
@@ -295,7 +295,7 @@ export function ConversationIndex({ viewport, compact, messages, ...props }: Pro
             <Tick entry={entry} current={index === current} found={hits(entry, found) > 0} />
           </span>
         ))}
-      </button>
+      </PlainButton>
       {shown && (
         <div className={cx("absolute inset-0 transition-opacity duration-150 starting:opacity-0", phase === "closing" && "opacity-0")}>
           {over.covers && (

@@ -16,6 +16,7 @@ import {
 import { useCostDisplay } from "@/lib/cost";
 import { compact, formatMetric, hoursText } from "@/lib/usage-format";
 import { cx } from "@/lib/cx";
+import { PlainButton } from "@/components/PlainButton";
 
 type SortKey = "name" | "intelligence" | "tasks" | "failed" | "cost" | "avg" | "tokens" | "hours" | "api" | "share";
 
@@ -96,11 +97,11 @@ export function UsageTable({ groups, totals, group, metric, period, countLabel, 
     const active = sort.key === key;
     return (
       <th aria-sort={active ? (sort.desc ? "descending" : "ascending") : "none"} className={cx("py-2 font-medium", align === "right" && "text-right")}>
-        <button type="button" onClick={() => setSort({ key, desc: active ? !sort.desc : key !== "name" })}
+        <PlainButton onClick={() => setSort({ key, desc: active ? !sort.desc : key !== "name" })}
           className={cx("hover:text-fg inline-flex items-center gap-1", active && "text-fg")}>
           {text}
           {active && (sort.desc ? <ArrowDownIcon aria-hidden className="size-3" /> : <ArrowUpIcon aria-hidden className="size-3" />)}
-        </button>
+        </PlainButton>
       </th>
     );
   };

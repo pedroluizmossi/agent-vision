@@ -8,6 +8,7 @@ import { dateTime, timeOfDay } from "@/lib/format";
 import { liveLines, toolAction, toolDetail } from "@/lib/live";
 import { taskTitle } from "@/lib/task-actions";
 import { plainText } from "@/lib/work-item-list";
+import { PlainButton } from "@/components/PlainButton";
 
 export function LiveTimeline({ tasks, sessions, focus }: {
   tasks: Task[];
@@ -59,7 +60,7 @@ export function LiveTimeline({ tasks, sessions, focus }: {
       <ol className="divide-line divide-y">
         {entries.map(({ key, at, label, title, agent, task, index }) => (
           <li key={`${key}:${at}:${index}`}>
-            <button type="button" onClick={() => focus(key)} className="hover:bg-muted flex w-full gap-3 rounded-md p-2 text-start text-xs">
+            <PlainButton onClick={() => focus(key)} className="hover:bg-muted flex w-full gap-3 rounded-md p-2 text-start text-xs">
               <time className="text-muted-fg shrink-0 tabular-nums" dateTime={at} title={dateTime(at)}>{timeOfDay(at)}</time>
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{label}</span>
@@ -70,7 +71,7 @@ export function LiveTimeline({ tasks, sessions, focus }: {
                   <span className="min-w-0 truncate">{title}</span>
                 </span>
               </span>
-            </button>
+            </PlainButton>
           </li>
         ))}
       </ol>

@@ -13,6 +13,7 @@ import { MODEL_LEVELS } from "@/lib/daemon/model-levels";
 import {
   fieldText, isGraph, moveStep, needsOf, references, removeStep, renameStep, setNeeds, setStep, setStepInput, stepsBefore, type StepDoc, type WorkflowDoc,
 } from "@/lib/workflow-doc";
+import { PlainButton } from "@/components/PlainButton";
 
 /** Uma mudança no YAML: recebe o texto de agora e devolve o novo. */
 export type Edit = (source: string) => string;
@@ -120,7 +121,7 @@ export function StepInspector({ doc, step, onEdit, onSelect, onReveal }: {
             {onlyYaml.length > 0 && (
               <p className="text-muted-fg text-xs">
                 {t("workflows.editor.onlyYaml", { fields: onlyYaml.join(", ") })}{" "}
-                <button type="button" className="text-primary underline" onClick={() => onReveal(step.line)}>{t("workflows.editor.seeYaml")}</button>
+                <PlainButton className="text-primary underline" onClick={() => onReveal(step.line)}>{t("workflows.editor.seeYaml")}</PlainButton>
               </p>
             )}
           </div>

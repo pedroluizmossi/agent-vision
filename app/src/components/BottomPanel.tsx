@@ -37,6 +37,7 @@ import { TerminalMenu, terminalActions } from "./menus/TerminalMenu";
 import { TerminalScreen } from "./TerminalView";
 import { TAB_BAR_CLASS, TAB_BUTTON_CLASS, TAB_CLOSE_CLASS, TAB_WRAP_CLASS, middleClickClose } from "./TabStrip";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
+import { PlainButton } from "@/components/PlainButton";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
@@ -120,8 +121,7 @@ export function BottomPanel() {
                     >
                       <TabLabel tab={tab} />
                     </TabsTab>
-                    <button
-                      type="button"
+                    <PlainButton
                       aria-label={t("panel.closeTab")}
                       title={t("panel.closeTab")}
                       {...targetAction(target, "close").button}
@@ -132,7 +132,7 @@ export function BottomPanel() {
                       className={TAB_CLOSE_CLASS}
                     >
                       <XIcon aria-hidden className="size-3" />
-                    </button>
+                    </PlainButton>
                   </div>
                 );
                 return tab.kind === "chat" && tab.taskId

@@ -46,6 +46,18 @@ impl Manager {
         Ok((bytes, mime))
     }
 
+    /// Um arquivo qualquer que o agent entrega à ferramenta de um plugin oficial, pelas mesmas regras de [`Self::task_image`], menos o tipo.
+    pub fn task_file(&self, task: uuid::Uuid, path: &str, max_bytes: usize) -> std::result::Result<Vec<u8>, String> {
+        let task = self.get_task(task).map_err(|e| e.to_string())?;
+        let full = if crate::paths::is_absolute(path) { path.to_owned() } else { Path::new(task.run_dir()).join(path).display().to_string() };
+        let bytes = read_inside(&full, &self.image_roots(&task))
+            .ok_or_else(|| format!("não deu para ler `{path}`: ele precisa ser um arquivo dentro da pasta da tarefa, até {} MB", max_bytes / 1024 / 1024))?;
+        if bytes.len() > max_bytes {
+            return Err(format!("`{path}` tem {} KB, e o limite é {} KB", bytes.len() / 1024, max_bytes / 1024));
+        }
+        Ok(bytes)
+    }
+
     fn image_roots(&self, task: &Task) -> Vec<PathBuf> {
         let mut roots = vec![PathBuf::from(task.run_dir()), PathBuf::from(&task.spec.cwd)];
         roots.extend(task.worktree.as_ref().map(|w| PathBuf::from(&w.path)));

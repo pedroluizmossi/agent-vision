@@ -17,6 +17,7 @@ import { attentionTaskKey, attentionTaskStamp, isTaskDismissed } from "@/lib/hom
 import { projectOf } from "@/lib/projects";
 import { useScope } from "@/lib/workspaces";
 import { WORKFLOW_RUN_META } from "@/lib/workflows";
+import { PlainButton } from "@/components/PlainButton";
 
 const OPEN_RUNS = { open: true };
 const NO_RUNS: WorkflowRunItem[] = [];
@@ -121,9 +122,9 @@ export function AttentionButton() {
           </div>
         )}
         {hidden.length > 0 && (
-          <button type="button" onClick={restore} className="text-muted-fg hover:text-fg cursor-pointer self-start px-1 text-xs hover:underline">
+          <PlainButton onClick={restore} className="text-muted-fg hover:text-fg cursor-pointer self-start px-1 text-xs hover:underline">
             {t("home.restoreDismissed", { count: hidden.length })}
-          </button>
+          </PlainButton>
         )}
       </PopoverContent>
     </Popover>

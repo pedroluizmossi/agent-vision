@@ -442,7 +442,7 @@ test("a borda do painel da subtarefa ajusta só a largura dele", async () => {
   fireEvent.click(await nav.findByRole("button", { name: /Conduza o code review/ }));
   const panel = await screen.findByRole("complementary", { name: /^Subtarefa/ });
   expect(panel.style.width).toBe("576px");
-  fireEvent.keyDown(within(panel).getByRole("button", { name: "Redimensionar subtarefa" }), { key: "ArrowLeft" });
+  fireEvent.keyDown(within(panel).getByRole("separator", { name: "Redimensionar subtarefa" }), { key: "ArrowLeft" });
   await waitFor(() => expect(panel.style.width).toBe("584px"));
   expect(loadUserSettings()).toMatchObject({ subtaskWidth: 584, detailWidth: 352 });
 });

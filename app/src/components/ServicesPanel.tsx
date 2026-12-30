@@ -78,6 +78,7 @@ import { ServicePicker } from "./ServicePicker";
 import { SuggestionDetail, SuggestionList } from "./ServiceSuggestionPane";
 import { ThemedTerminalScreen, type OutputTransform, type TerminalLink } from "./TerminalView";
 import { ToolWindowMenu, useToolWindow } from "./workbench/ToolWindowMenu";
+import { PlainButton } from "@/components/PlainButton";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
@@ -404,15 +405,14 @@ export function ServicesPanel() {
               // Com outro projeto para escolher, a seção vale mesmo sem sugestões neste.
               (projects.length > 1 || !!suggestions?.length) && (
                 <div className="border-line mt-1 border-t py-1">
-                  <button
-                    type="button"
+                  <PlainButton
                     aria-expanded={suggestionsOpen}
                     onClick={() => setSuggestionsOpen(!suggestionsOpen)}
                     className="text-muted-fg hover:text-fg focus-visible:outline-primary flex w-full items-center gap-1 px-2 py-1 text-start text-xs font-medium focus-visible:outline-2"
                   >
                     <ChevronRightIcon aria-hidden className={cx("size-3.5 shrink-0", suggestionsOpen && "rotate-90")} />
                     {suggestions ? t("services.suggestionsCount", { total: suggestions.length }) : t("services.suggestionsShort")}
-                  </button>
+                  </PlainButton>
                   {suggestionsOpen && suggestionList}
                 </div>
               )
@@ -521,8 +521,7 @@ function ServiceRow({
           selected && "bg-[var(--av-surface,var(--ui-muted))] shadow-[inset_2px_0_var(--ui-primary)]",
         )}
       >
-        <button
-          type="button"
+        <PlainButton
           aria-current={selected || undefined}
           onClick={onSelect}
           title={service.command}
@@ -535,7 +534,7 @@ function ServiceRow({
           <span className="text-muted-fg max-w-full truncate ps-4 text-xs tabular-nums">
             {[status, ...meta].join(" · ")}
           </span>
-        </button>
+        </PlainButton>
         <div className="flex shrink-0 items-center">
           {service.started_by && live && <StartedBy taskId={service.started_by} />}
           {service.port != null && (
