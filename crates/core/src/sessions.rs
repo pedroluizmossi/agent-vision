@@ -848,7 +848,7 @@ impl<'a> ConversationParser<'a> {
                         let kind = match part["type"].as_str() {
                             Some("text") => part["text"].as_str().and_then(|text| message_text(text, role == Some("user"))),
                             // Como na conversa ao vivo: é a fala do agent no meio do turno.
-                            Some("thinking") if crate::adapters::claude::shows_updates(row) => part["thinking"].as_str().and_then(|text| message_text(text, false)),
+                            Some("thinking") if crate::adapters::claude::is_speech(row, part) => part["thinking"].as_str().and_then(|text| message_text(text, false)),
                             Some("thinking") => part["thinking"].as_str().map(|text| ConversationKind::Thinking { text: text.to_owned() }),
                             Some("tool_use") => tool_call(part, "id", "input").map(|kind| claude_scripts::with_script(kind, row)),
                             Some("tool_result") => tool_result(part, "tool_use_id", "content", "is_error")
@@ -2163,6 +2163,25 @@ mod tests {
         assert_eq!(kinds, [
             serde_json::json!({ "type": "message", "text": "Achei a causa." }),
             serde_json::json!({ "type": "thinking", "text": "pensando" }),
+        ]);
+    }
+
+    #[test]
+    fn a_fala_do_claude_aparece_com_o_resumo_do_raciocinio_ligado() {
+        let line = |signature: &str, text: &str| serde_json::json!({
+            "type": "assistant", "sessionId": "c1", "thinkingDisplay": "summarized",
+            "message": { "role": "assistant", "content": [{ "type": "thinking", "thinking": text, "signature": signature }] }
+        }).to_string();
+        // O começo de assinaturas reais (2.1.358).
+        let log = [
+            line("CAQS6AYKEAgkGAI4AUIIdGhpbmtpbmcSDEzDdJ84OAbPifqYEBoMI6kktQth", "pensando"),
+            line("CAQS9goKEQgkGAI4AUIJbmFycmF0aW9uEgz4plySIOgRk8RGmzsaDP0I9nKh", "Quase pronto."),
+        ].join("\n");
+        let events = parse_conversation(log.as_bytes(), Agent::ClaudeCode, "c1", false).unwrap();
+        let kinds: Vec<Value> = events.iter().map(|e| serde_json::to_value(&e.kind).unwrap()).collect();
+        assert_eq!(kinds, [
+            serde_json::json!({ "type": "thinking", "text": "pensando" }),
+            serde_json::json!({ "type": "message", "text": "Quase pronto." }),
         ]);
     }
 

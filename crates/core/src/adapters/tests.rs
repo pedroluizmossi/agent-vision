@@ -735,6 +735,23 @@ mod token_tests {
     }
 
     #[test]
+    fn a_fala_do_claude_com_o_resumo_do_raciocinio_ligado_vira_mensagem() {
+        // O começo de assinaturas reais (2.1.358).
+        const THINKING: &str = "CAQS6AYKEAgkGAI4AUIIdGhpbmtpbmcSDEzDdJ84OAbPifqYEBoMI6kktQth";
+        const NARRATION: &str = "CAQS9goKEQgkGAI4AUIJbmFycmF0aW9uEgz4plySIOgRk8RGmzsaDP0I9nKh";
+        let parse = |signature: &str, parent: Option<&str>| parse_line(AgentKind::ClaudeCode, &json!({
+            "type": "assistant", "parent_tool_use_id": parent, "thinking_display": "summarized",
+            "message": { "content": [{ "type": "thinking", "thinking": "Quase pronto.", "signature": signature }] }
+        }).to_string(), &mut ParseState::default());
+        assert_eq!(parse(NARRATION, None), [EventKind::Message { text: "Quase pronto.".into() }]);
+        assert!(parse(NARRATION, Some("t1")).is_empty());
+        // Sem a marca, ou com uma assinatura que não se lê, é raciocínio.
+        for signature in [THINKING, "", "x", "não é base64, nem de longe"] {
+            assert_eq!(parse(signature, None), [EventKind::Thinking { text: "Quase pronto.".into() }], "{signature}");
+        }
+    }
+
+    #[test]
     fn claude_pede_e_le_os_pedacos_da_resposta() {
         let inv = build_invocation(&spec(AgentKind::ClaudeCode), "claude".into(), &Turn::first(&spec(AgentKind::ClaudeCode)));
         assert!(inv.args.contains(&"--include-partial-messages".to_string()));

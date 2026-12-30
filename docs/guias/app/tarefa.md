@@ -39,7 +39,8 @@ Configurações → Conversa):
 
 O Claude Code mostra um resumo do raciocínio, em geral em inglês. Sozinha, a CLI o manda vazio, então o agent-vision pede o
 resumo (`--thinking-display summarized`). O modelo decide quando pensar: entre uma ferramenta e outra pode não haver nada, e a
-conversa segue em **Trabalhando…**. Para desligar, use `AV_CLAUDE_THINKING_SUMMARY=0`
+conversa segue em **Trabalhando…**. O que o agent diz a você no meio do turno, como a resposta a "falta muito?", aparece
+como mensagem, fora do raciocínio. Para desligar o resumo, use `AV_CLAUDE_THINKING_SUMMARY=0`
 ([Variáveis de ambiente](../../referencia/ambiente.md)).
 
 ### Raciocínio do Codex

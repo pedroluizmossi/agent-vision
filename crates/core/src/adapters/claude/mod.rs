@@ -318,7 +318,7 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                     // A fala do subagente chega ao pai como resultado da chamada que o abriu.
                     Some("text") | Some("thinking") if parent.is_some() => {}
                     Some("text") => push_text(&mut out, block["text"].as_str(), false),
-                    Some("thinking") => push_text(&mut out, block["thinking"].as_str(), !shows_updates(v)),
+                    Some("thinking") => push_text(&mut out, block["thinking"].as_str(), !is_speech(v, block)),
                     Some("tool_use") => out.push(EventKind::ToolCall {
                         id: str_field(&block["id"]),
                         name: block["name"].as_str().unwrap_or("tool").to_string(),
@@ -419,6 +419,24 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
 /// vazio (conferido com a 2.1.358). É o modo da CLI sem o pedido do resumo ([`super::claude_thinking_summary`]). `thinking_display` no stream e `thinkingDisplay` no arquivo da sessão.
 pub(crate) fn shows_updates(line: &Value) -> bool {
     line["thinking_display"] == "updates" || line["thinkingDisplay"] == "updates"
+}
+
+/// Este bloco `thinking` de `line` é uma fala ao usuário: pelo modo da linha ([`shows_updates`]) ou, com o resumo do
+/// raciocínio pedido, pela assinatura, a única coisa que separa os dois ali.
+pub(crate) fn is_speech(line: &Value, block: &Value) -> bool {
+    shows_updates(line) || block["signature"].as_str().is_some_and(signed_as_narration)
+}
+
+/// O começo da assinatura diz o tipo do bloco: `narration` na fala, `thinking` no raciocínio (conferido com a 2.1.358). O
+/// formato não é documentado: o que não se reconhece continua sendo raciocínio.
+fn signed_as_narration(signature: &str) -> bool {
+    use base64::Engine;
+    // O tipo é um campo protobuf: a marca, o tamanho e o nome.
+    const KIND: &[u8] = b"\x42\x09narration";
+    let head = signature.len().min(64) / 4 * 4;
+    signature.get(..head)
+        .and_then(|head| base64::engine::general_purpose::STANDARD.decode(head).ok())
+        .is_some_and(|bytes| bytes.windows(KIND.len()).any(|w| w == KIND))
 }
 
 /// `usage` do Claude Code: a entrada soma o que foi lido e gravado no cache.
