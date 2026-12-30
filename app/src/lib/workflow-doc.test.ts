@@ -52,7 +52,7 @@ describe("leitura", () => {
   });
 
   test("o que um passo pode citar: entradas, saídas anteriores, os campos do JSON e o item do laço", () => {
-    const doc = readWorkflow(readFileSync(join(templates, "pt/split-work.yaml"), "utf8"));
+    const doc = readWorkflow(readFileSync(join(templates, "pt/orchestrate-fast.yaml"), "utf8"));
     expect(references(doc, 0)).toEqual(["inputs.pedido"]);
     expect(references(doc, 2)).toEqual(["item", "inputs.pedido", "steps.dividir.output", "steps.dividir.json.resumo", "steps.dividir.json.partes"]);
     expect(references(doc, 3)).toContain("steps.executar.outputs.result");
