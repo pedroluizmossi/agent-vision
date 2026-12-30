@@ -6,7 +6,7 @@ import type { UIMessage } from "@tanstack/ai";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@ui-sdk/react/toast";
-import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ListPlusIcon, PencilIcon, RotateCcwIcon, SendHorizontalIcon, SquareIcon, XIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, CheckIcon, FolderIcon, GitBranchIcon, ListPlusIcon, PencilIcon, RotateCcwIcon, SendHorizontalIcon, SquareIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
@@ -30,6 +30,7 @@ import type { BotContinuation } from "./BotRequestCards";
 import { MODE_EVENT, STOP_EVENT } from "@/lib/app-actions";
 import { planOf, visiblePlan } from "@/lib/plan";
 import { ConversationUsage } from "./ConversationUsage";
+import { useFolderGit } from "./DetailSections";
 import { commandsOf, isCommand } from "@/lib/slash-commands";
 import { useUserSettings } from "@/lib/settings-context";
 import { useSlashCommands } from "./SlashCommandPicker";
@@ -57,8 +58,7 @@ import { answeredAsChosen, changedOptions, NO_OPTIONS, queuedEffort, type LastRe
 import { registerComposeFiles } from "@/lib/mcp-apps";
 import { ComposerLine, LineAutonomy } from "./ComposerLine";
 import {
-  AttachButton,
-  TOOL_BUTTON,
+  AddMenu,
   MESSAGE_FIELD,
   MessageBox,
   SendButton,
@@ -76,7 +76,7 @@ import { AgentFace } from "./TaskFace";
  * turno depois da etapa atual (ou espera o fim dele, por `messageDuringTurn`); parada, vai na hora, com as opções do turno (modelo e esforço no botão, autonomia na linha). O
  * texto só sai do campo quando o envio dá certo. ↑ e ↓ com o campo vazio (ou mostrando o histórico)
  * percorrem os pedidos anteriores. Arquivos de qualquer tipo entram por colar, arrastar ou pelo
- * botão; `@` (ou o botão **Arquivo**) cita um arquivo do projeto.
+ * menu `+`, que também abre o `@` (cita um arquivo do projeto) e a `/`.
  */
 export function Composer({
   task,
@@ -166,7 +166,8 @@ export function Composer({
   useEffect(() => (blocked ? undefined : registerComposeFiles(task.id, (files) => addFiles.current(files))), [task.id, blocked]);
   const keys = useHistoryKeys(history, text, setText);
   const project = projectOf(task.origin_dir ?? task.cwd, useProjects().data ?? []);
-  const slash = useSlashCommands(task.agent, useMemo(() => commandsOf(messages), [messages]), text, setText, inputRef, TOOL_BUTTON);
+  const [addButton, setAddButton] = useState<HTMLButtonElement | null>(null);
+  const slash = useSlashCommands(task.agent, useMemo(() => commandsOf(messages), [messages]), text, setText, inputRef, addButton);
   // `@bot` (issue #57): a mensagem que começa com a menção vira pedido ao bot, aberto como subtarefa desta conversa.
   const bots = useBots(!blocked).data;
   const runBot = useRunBot();
@@ -190,7 +191,7 @@ export function Composer({
   // Bot, assistente e comando da CLI têm outro destino: não respondem a pergunta.
   const answering = blocked || mentioned || toAssistant != null || isCommand(text) ? undefined : target;
   const context = useContextDraft(project?.id, task.id, scope);
-  const mention = useFileMention(project?.id, text, setText, slash.ref, bots, context);
+  const mention = useFileMention(project?.id, text, setText, slash.ref, bots, context, addButton);
   // O resultado dos comandos que o usuário executou pela conversa: o daemon o junta à próxima mensagem.
   const due = useDueCommands(task.id);
   const queryClient = useQueryClient();
@@ -318,7 +319,7 @@ export function Composer({
         ? t(answering.asked.options.length ? "question.fieldPlaceholder" : "question.answerPlaceholder")
       : running
         ? t(enters ? "task.composer.enterPlaceholder" : "task.composer.queuePlaceholder")
-        : t("task.composer.placeholder");
+        : t(slash.show ? "task.composer.placeholder" : "task.composer.placeholderNoCommands");
   // O comando da CLI espera o fim do turno mesmo assim.
   const queues = running && (!enters || isCommand(text));
   const sendLabel = queues ? "task.composer.queue" : running ? "task.composer.enter" : "task.composer.send";
@@ -409,36 +410,34 @@ export function Composer({
           draft={draft}
           label={t("task.composer.label")}
           error={shownError}
+          text={text}
           start={
             <>
-              <AttachButton draft={draft} />
+              <AddMenu draft={draft} trigger={setAddButton} disabled={blocked} onReference={mention.show} onCommands={slash.show} />
               {!blocked && mention.picker}
               {!blocked && slash.picker}
             </>
           }
           end={
             <>
-              {!blocked && (!running || has(task.agent, "live_effort")) && (
-                <TurnOptionsButton agent={task.agent} account={task.account} base={turnBase} options={running ? { effort: options.effort } : options} effortOnly={running}
-                  setOptions={running ? ({ effort }) => setOptions({ ...options, effort }) : chooseOptions} />
-              )}
-              {running && stopper.can && (
+              {running && stopper.can && !canSubmit ? (
                 <Button
                   aria-label={t("task.composer.stop")}
                   title={t("task.composer.stopHint")}
                   onClick={() => void stopper.stop()} disabled={stopper.busy}
-                  className="text-failed size-8 shrink-0 p-0"
+                  className="text-failed size-8 shrink-0 rounded-md p-0"
                 >
                   <SquareIcon aria-hidden className="size-3.5 fill-current" />
                 </Button>
+              ) : (
+                <SendButton
+                  disabled={!canSubmit}
+                  label={t(sendLabel)}
+                  title={t(running ? sendLabel : "task.composer.sendHint")}
+                  confirm={t("task.composer.sendConfirm")}
+                  icon={queues ? <ListPlusIcon aria-hidden className="size-4" /> : undefined}
+                />
               )}
-              <SendButton
-                disabled={!canSubmit}
-                label={t(sendLabel)}
-                title={t(running ? sendLabel : "task.composer.sendHint")}
-                confirm={t("task.composer.sendConfirm")}
-                icon={queues ? <ListPlusIcon aria-hidden className="size-4" /> : undefined}
-              />
             </>
           }
         >
@@ -483,6 +482,10 @@ export function Composer({
           folder={project?.name ?? basename(task.cwd)}
           autonomy={running || ownMode ? task.autonomy : options.autonomy ?? task.autonomy}
           onAutonomy={running || blocked || ownMode ? undefined : (autonomy) => setOptions({ ...options, autonomy })}
+          model={!blocked && !permission && (!running || has(task.agent, "live_effort")) && (
+            <TurnOptionsButton line agent={task.agent} account={task.account} base={turnBase} options={running ? { effort: options.effort } : options} effortOnly={running}
+              setOptions={running ? ({ effort }) => setOptions({ ...options, effort }) : chooseOptions} />
+          )}
         />
       </div>
       <ModelSwitchConfirm
@@ -571,27 +574,40 @@ function ModelSwitchConfirm({ open, onClose }: { open: boolean; onClose: (confir
 }
 
 /**
- * O que vale na conversa: agent e pasta (fixos), autonomia do próximo envio e o anel de uso
- * ({@link ConversationUsage}). O modelo que respondeu só aparece se não for o escolhido.
+ * O que vale na conversa: pasta e branch (fixos) e autonomia do próximo envio; à direita, o modelo com o ícone do
+ * agent e o anel de uso ({@link ConversationUsage}). O modelo que respondeu só aparece se não for o escolhido.
  */
-function ConversationLine({ task, folder, autonomy, onAutonomy }: {
+function ConversationLine({ task, folder, autonomy, onAutonomy, model }: {
   task: Task;
   folder: string;
   autonomy: Autonomy;
   onAutonomy?: (value: Autonomy) => void;
+  /** O menu do modelo; sem ele (encerrada, ou rodando numa CLI que não troca o esforço), fica só o agent. */
+  model: React.ReactNode;
 }) {
   const { t } = useTranslation();
+  const { git } = useFolderGit(task.cwd, task.worktree ?? null);
+  const branch = task.worktree?.branch ?? git?.branch;
   const known = useModels(task.agent, false, task.account).data ?? [];
   const answered = task.model_used && !answeredAsChosen(known, task.model ?? null, task.model_used)
     ? catalogName(known, task.model_used) ?? task.model_used
     : null;
   return (
     <ComposerLine>
-      <span className="inline-flex items-center gap-1"><AgentFace agent={task.agent} size="xs" />{AGENT_LABEL[task.agent]}</span>
-      <span className="max-w-64 min-w-0 truncate" title={task.cwd}>{folder}</span>
+      <span className="inline-flex max-w-64 min-w-0 items-center gap-1" title={task.cwd}>
+        <FolderIcon aria-hidden className="size-3.5 shrink-0" /><span className="min-w-0 truncate">{folder}</span>
+      </span>
+      {branch && (
+        <span className="inline-flex max-w-64 min-w-0 items-center gap-1" title={`${t("chat.branch")}: ${branch}`}>
+          <GitBranchIcon aria-hidden className="size-3.5 shrink-0" /><span className="min-w-0 truncate">{branch}</span>
+        </span>
+      )}
       <LineAutonomy value={autonomy} changed={autonomy !== task.autonomy} onChange={onAutonomy} />
-      {answered && <span title={t("task.context.modelHint")}>{t("task.context.answered", { model: answered })}</span>}
-      <ConversationUsage task={task} />
+      <span className="ms-auto inline-flex min-w-0 items-center gap-1">
+        {answered && <span title={t("task.context.modelHint")}>{t("task.context.answered", { model: answered })}</span>}
+        {model || <span className="inline-flex items-center gap-1 px-1"><AgentFace agent={task.agent} size="xs" />{AGENT_LABEL[task.agent]}</span>}
+        <ConversationUsage task={task} />
+      </span>
     </ComposerLine>
   );
 }

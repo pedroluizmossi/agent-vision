@@ -167,7 +167,7 @@ tarefa** leva a árvore inteira para a lista de tarefas.
 
 ## No campo da conversa
 
-- **/** no campo vazio (ou o botão **/**) abre os comandos de barra e as skills que a CLI do agent informou na sessão. O
+- **/** no campo vazio (ou **+ → Comandos de barra**) abre os comandos de barra e as skills que a CLI do agent informou na sessão. O
   escolhido vai no começo da mensagem, e quem o executa é a CLI. Os que só funcionam na TUI ficam de fora, e antes do
   primeiro turno o menu não aparece. Os que você escolheu por último com aquela CLI vêm no topo, depois os comandos e as
   skills, cada um com a descrição que a CLI dá. O que cada CLI oferece:

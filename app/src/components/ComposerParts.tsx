@@ -1,7 +1,7 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
-import { ArrowUpIcon, ChevronDownIcon, ChevronRightIcon, FileTextIcon, PaperclipIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, AtSignIcon, ChevronDownIcon, ChevronRightIcon, FileTextIcon, PaperclipIcon, PlusIcon, SlashIcon, XIcon } from "lucide-react";
 import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Button } from "@ui-sdk/react/button";
 import {
@@ -231,6 +231,22 @@ function PendingThumb({ item, number, onRemove }: { item: PendingAttachment; /**
   );
 }
 
+/** O seletor de arquivos escondido, aberto por quem tem o `input`. */
+function AttachInput({ draft, input }: { draft: AttachmentDraft; input: Ref<HTMLInputElement> }) {
+  return (
+    <input
+      ref={input}
+      type="file"
+      multiple
+      hidden
+      onChange={(e) => {
+        draft.addFiles(attachableFiles(e.currentTarget.files), e.currentTarget.closest("form")?.querySelector<HTMLTextAreaElement>(MESSAGE_INPUT));
+        e.currentTarget.value = "";
+      }}
+    />
+  );
+}
+
 /** Botão **Anexar arquivo**, com o seletor de arquivos escondido. */
 export function AttachButton({ draft, className, children }: {
   draft: AttachmentDraft;
@@ -242,16 +258,7 @@ export function AttachButton({ draft, className, children }: {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
-      <input
-        ref={input}
-        type="file"
-        multiple
-        hidden
-        onChange={(e) => {
-          draft.addFiles(attachableFiles(e.currentTarget.files), e.currentTarget.closest("form")?.querySelector<HTMLTextAreaElement>(MESSAGE_INPUT));
-          e.currentTarget.value = "";
-        }}
-      />
+      <AttachInput draft={draft} input={input} />
       <Button
         aria-label={t("task.composer.attach")}
         title={t("task.composer.attach")}
@@ -261,6 +268,45 @@ export function AttachButton({ draft, className, children }: {
         <PaperclipIcon aria-hidden className={children ? "size-3.5" : "size-4"} />
         {children && <span>{children}</span>}
       </Button>
+    </>
+  );
+}
+
+/** O `+` do campo da conversa: anexar, `@` e comandos de barra num menu só. */
+export function AddMenu({ draft, trigger, disabled, onReference, onCommands }: {
+  draft: AttachmentDraft;
+  /** Os menus do `@` e da `/` abrem neste botão. */
+  trigger: Ref<HTMLButtonElement>;
+  disabled: boolean;
+  onReference?: () => void;
+  /** Sem ele, a CLI ainda não informou comandos. */
+  onCommands?: () => void;
+}) {
+  const { t } = useTranslation();
+  const input = useRef<HTMLInputElement>(null);
+  // O menu devolve o foco ao botão ao fechar: o outro abre depois, para não perder o foco para ele.
+  const after = (open: () => void) => () => setTimeout(open);
+  return (
+    <>
+      <AttachInput draft={draft} input={input} />
+      <Menu>
+        <MenuTrigger ref={trigger} render={<Button />} disabled={disabled} aria-label={t("composer.add")} title={t("composer.add")} className={TOOL_BUTTON}>
+          <PlusIcon aria-hidden className="size-4.5" />
+        </MenuTrigger>
+        <MenuContent>
+          <MenuItem disabled={draft.disabled} onSelect={() => input.current?.click()}>
+            <PaperclipIcon aria-hidden className="size-4" /> {t("task.composer.attach")}
+          </MenuItem>
+          <MenuItem disabled={!onReference} onSelect={onReference && after(onReference)}>
+            <AtSignIcon aria-hidden className="size-4" /> {t("delegate.insertReference")}
+          </MenuItem>
+          {onCommands && (
+            <MenuItem onSelect={after(onCommands)}>
+              <SlashIcon aria-hidden className="size-4" /> {t("composer.commands")}
+            </MenuItem>
+          )}
+        </MenuContent>
+      </Menu>
     </>
   );
 }
@@ -309,11 +355,32 @@ export const MESSAGE_FIELD =
 export const TOOL_BUTTON = "text-muted-fg hover:text-fg size-8 shrink-0 border-transparent bg-transparent p-0 shadow-none";
 
 /**
- * Caixa de mensagem dos apps de chat: uma borda só, com os arquivos anexados no alto, o texto no meio e,
- * embaixo, a faixa de ferramentas (`start`: anexar, `@`) e de ações (`end`: modelo, enviar). A borda
- * escurece quando algo dentro dela tem foco.
+ * O texto passou de uma linha ao lado dos botões: ele ganha a largura toda e os botões descem. Com mais largura o
+ * mesmo texto pode caber numa linha, então a volta não olha a altura (a caixa ficaria trocando a cada tecla): vale
+ * quando o texto fica menor do que era ao quebrar.
  */
-export function MessageBox({ draft, label, error, start, end, prominent = false, children }: {
+function useWrapped(row: RefObject<HTMLDivElement | null>, text: string): boolean {
+  const [since, setSince] = useState<number | null>(null);
+  const back = since != null && text.length < since && !text.includes("\n");
+  if (back) setSince(null);
+  const wrapped = since != null && !back;
+  useLayoutEffect(() => {
+    const field = row.current?.querySelector("textarea");
+    if (wrapped || !text || !field) return;
+    const style = getComputedStyle(field);
+    const height = field.scrollHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    if (text.includes("\n") || height > parseFloat(style.lineHeight) * 1.5) setSince(text.length);
+  }, [row, text, wrapped]);
+  return wrapped;
+}
+
+/**
+ * Caixa de mensagem dos apps de chat: uma borda só, com os arquivos anexados no alto e, numa linha, as
+ * ferramentas (`start`: anexar, `@`), o texto e as ações (`end`: modelo, enviar). O texto longo cresce para
+ * cima e os botões ficam embaixo. Na caixa estreita e na `prominent`, os botões vão para uma faixa sob o
+ * texto. A borda não muda com o foco: o cursor já o mostra.
+ */
+export function MessageBox({ draft, label, error, start, end, prominent = false, text, children }: {
   draft: AttachmentDraft;
   label: string;
   error: string | null;
@@ -321,17 +388,21 @@ export function MessageBox({ draft, label, error, start, end, prominent = false,
   end?: ReactNode;
   /** Em telas centradas (como o novo chat), usa a superfície elevada do tema e cantos maiores. */
   prominent?: boolean;
+  /** O texto do campo. Com ele, tudo fica numa linha em qualquer largura até o texto quebrar ({@link useWrapped}). */
+  text?: string;
   children: ReactNode;
 }) {
+  const row = useRef<HTMLDivElement>(null);
+  const wrapped = useWrapped(row, text ?? "");
   return (
     <Field invalid={error != null} className="flex flex-col gap-1">
       <FieldLabel className="sr-only">{label}</FieldLabel>
       <div
         className={cx(
-          "av-message-box border-line flex flex-col border transition-colors",
+          "av-message-box border-line flex flex-col border",
           prominent
-            ? "focus-within:border-primary/60 rounded-xl"
-            : "bg-[var(--av-surface,var(--ui-background))] focus-within:border-muted-fg rounded-lg",
+            ? "rounded-xl"
+            : "bg-[var(--av-surface,var(--ui-background))] rounded-lg",
         )}
       >
         {draft.pending.length > 0 && (
@@ -339,18 +410,38 @@ export function MessageBox({ draft, label, error, start, end, prominent = false,
             <AttachmentStrip draft={draft} />
           </div>
         )}
-        {children}
-        <div className={cx("flex items-center gap-0.5", prominent ? "px-2 pb-2" : "px-1.5 pb-1.5")}>
-          {start}
-          <div className="ms-auto flex min-w-0 items-center gap-1">{end}</div>
-        </div>
+        {prominent ? (
+          <>
+            {children}
+            <div className="flex items-center gap-0.5 px-2 pb-2">
+              {start}
+              <div className="ms-auto flex min-w-0 items-center gap-1">{end}</div>
+            </div>
+          </>
+        ) : text != null ? (
+          // A ordem muda só no CSS: o campo é o mesmo, sem perder o foco nem o cursor.
+          <div ref={row} data-wrapped={wrapped || undefined} className={cx("flex items-end px-1.5 py-1", wrapped && "flex-wrap")}>
+            <div className={cx("flex min-w-0 flex-col", wrapped ? "basis-full" : "order-2 flex-1")}>{children}</div>
+            <div className={cx("flex shrink-0 items-center py-1", !wrapped && "order-1")}>{start}</div>
+            <div className={cx("ms-auto flex shrink-0 items-center py-1", !wrapped && "order-3")}>{end}</div>
+          </div>
+        ) : (
+          // O texto vem primeiro no DOM, para o Tab continuar indo do campo às ferramentas.
+          <div className="@container">
+            <div className="flex flex-wrap items-end px-1.5 pb-1.5 @lg:flex-nowrap @lg:py-1">
+              <div className="flex min-w-0 basis-full flex-col @lg:order-2 @lg:flex-1 @lg:basis-0">{children}</div>
+              <div className="flex shrink-0 items-center gap-0.5 @lg:order-1 @lg:py-1">{start}</div>
+              <div className="ms-auto flex min-w-0 items-center gap-1 @lg:order-3 @lg:shrink-0 @lg:py-1">{end}</div>
+            </div>
+          </div>
+        )}
       </div>
       {error && <FieldError match>{error}</FieldError>}
     </Field>
   );
 }
 
-/** Enviar: botão redondo na cor de destaque, que só acende quando há o que mandar. */
+/** Enviar: botão na cor de destaque, com o canto do tema, que só acende quando há o que mandar. */
 export function SendButton({ label, title, disabled, icon, confirm }: {
   label: string;
   title?: string;
@@ -366,7 +457,7 @@ export function SendButton({ label, title, disabled, icon, confirm }: {
       aria-label={label}
       title={title ?? label}
       data-agent-confirm={confirm}
-      className="bg-primary text-primary-fg border-primary rounded-pill size-8 shrink-0 p-0 disabled:opacity-40"
+      className="bg-primary text-primary-fg border-primary size-8 shrink-0 rounded-md p-0 disabled:opacity-40"
     >
       {icon ?? <ArrowUpIcon aria-hidden className="size-4" />}
     </Button>
@@ -389,7 +480,7 @@ export interface TurnBase {
  * `others` traz os outros agents, cada um num submenu: escolher um modelo ali troca também o agent
  * (`onAgentChange`). Os catálogos são adiantados: o do agent no mouse ou foco, os outros com o menu aberto.
  */
-export function TurnOptionsButton({ agent, account, base, options, setOptions, onOpen, others = [], onAgentChange, effortOnly = false, field }: {
+export function TurnOptionsButton({ agent, account, base, options, setOptions, onOpen, others = [], onAgentChange, effortOnly = false, line = false, field }: {
   agent: AgentKind | null;
   /** Conta do Claude Code de quem é o catálogo; sem ela, a principal. */
   account?: string | null;
@@ -401,6 +492,8 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
   onAgentChange?: (agent: AgentKind, options: TurnOptions) => void;
   /** Com o agent trabalhando, só o esforço muda na próxima mensagem. */
   effortOnly?: boolean;
+  /** Na linha embaixo do campo: mais baixo e com o ícone do agent (ou o nome, com os rostos desligados). */
+  line?: boolean;
   /** Num formulário, e não no campo de mensagem: o nome do campo. O botão ganha a forma de campo e mostra a CLI. */
   field?: string;
 }) {
@@ -463,11 +556,13 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
         aria-label={field ? `${field}: ${agent ? `${AGENT_LABEL[agent]} · ` : ""}${summary}` : t(changed ? "task.composer.optionsChangedNamed" : "task.composer.optionsNamed", { summary })}
         title={field ? undefined : t(changed ? "task.composer.optionsChangedNamed" : "task.composer.optionsNamed", { summary })}
         className={field ? "w-72 max-w-full gap-2 font-normal" : cx(
-          "h-8 max-w-56 gap-1 border-transparent bg-transparent px-2 text-xs shadow-none",
+          "gap-1 border-transparent bg-transparent text-xs shadow-none",
+          line ? "h-6 max-w-64 min-w-0 px-1" : "h-8 max-w-56 px-2",
           changed ? "text-primary" : "text-muted-fg hover:text-fg",
         )}
       >
         {field && agent && <><AgentFace agent={agent} size="xs" /><span className="shrink-0">{AGENT_LABEL[agent]}</span></>}
+        {line && agent && <AgentFace agent={agent} size="xs" fallback={<span className="shrink-0">{AGENT_LABEL[agent]}</span>} />}
         <span className={cx("min-w-0 truncate", field && "text-muted-fg flex-1 text-start")}>{summary}</span>
         <ChevronDownIcon aria-hidden className="size-3.5 shrink-0" />
       </MenuTrigger>
@@ -633,6 +728,8 @@ export function useFileMention(
   /** Os bots que o `@` também lista (a conversa, issue #57): escolher um põe `@<bot>` no começo da mensagem. */
   bots?: Bot[],
   context?: ContextDraft,
+  /** O botão que abre o menu, quando não é o `@` próprio (o `+` da conversa). */
+  anchor?: HTMLElement | null,
 ) {
   const field = useRef<HTMLTextAreaElement | null>(null);
   const [open, setOpen] = useState(false);
@@ -665,8 +762,11 @@ export function useFileMention(
     onBlur: (e: FocusEvent<HTMLTextAreaElement>) => {
       caret.current = e.currentTarget.selectionStart;
     },
+    show: projectId || bots ? () => setOpen(true) : undefined,
     picker: (
       <ContextPicker
+        anchor={anchor}
+        finalFocus={anchor === undefined ? undefined : () => field.current}
         projectId={projectId}
         iconOnly
         className={TOOL_BUTTON}

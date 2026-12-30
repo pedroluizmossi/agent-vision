@@ -206,10 +206,12 @@ quando há espaço (Automático) ou desliga.
 - **/** no campo vazio abre os comandos de barra da CLI, e **Alt+M** troca o modo da próxima mensagem (ver
   [Chat](chat.md#no-campo-da-conversa)).
 - O [plano do agent](#plano-do-agent), quando ele monta um, fica numa faixa acima do campo, com essa linha dentro dela.
-- **Parar** (o quadrado ao lado de Enviar, ou **Esc** no campo) para o turno. As mensagens da fila voltam para a
+- **Parar** (o quadrado no lugar de Enviar enquanto o campo está vazio, ou **Esc** no campo) para o turno. As mensagens da fila voltam para a
   caixa sem ir ao agent, para você rever; a que tem anexo fica na fila, porque o anexo não volta para o campo. Com
   subtarefas ativas, parar também as cancelaria: o campo não oferece, e o cabeçalho (ou o topo do chat) mostra
   **Cancelar tudo**, que pergunta antes. O atalho muda em Configurações → Atalhos.
+- O **+** à esquerda do texto junta **Anexar arquivo**, **Inserir referência** (o `@`) e **Comandos de barra** (a `/`). Quando o texto passa de
+  uma linha, ele ocupa a largura toda, e os botões descem.
 - **Anexar arquivo** (ou colar, ou arrastar para o campo): qualquer arquivo não vazio de até 10 MB. Cada imagem deixa
   no texto, onde está o cursor, um marcador como `[Imagem 1]`, com o mesmo número da miniatura; tirar uma imagem
   renumera as outras. O Codex recebe as imagens PNG, JPEG, GIF e WebP direto,
@@ -221,7 +223,7 @@ quando há espaço (Automático) ou desliga.
   cartão que baixa o arquivo. Vale o conteúdo: um JPEG com nome `.png` aparece como imagem, e um `.png` que não é imagem vira cartão para baixar.
 - **@** cita [arquivos e pastas](delegar.md) ou inclui [contexto do Git, tarefas e conversas](chat.md#contexto-na-mensagem). Para pedir ajuda a um
   [bot](bots.md), escolha o nome dele no mesmo menu.
-- **Modelo e esforço**: o botão ao lado de enviar mostra o que vale ("Sonnet 5.5 ·
+- **Modelo e esforço**: o botão embaixo do campo, com o ícone do agent, mostra o que vale ("Sonnet 5.5 ·
   Alto", ou **Padrão** quando é o da CLI). O menu dele escolhe o **modelo** e, num submenu, o **esforço**
   da próxima mensagem em diante, sem criar outra tarefa. Os níveis de esforço seguem o
   modelo escolhido, com o padrão dele marcado, como no Delegar; escolha diferente da tarefa deixa o botão
@@ -233,7 +235,7 @@ quando há espaço (Automático) ou desliga.
   a troca não interrompe o que está rodando.
 - No Claude Code, começar a digitar numa tarefa parada já abre a [sessão viva](../../conceitos/ciclo-da-tarefa.md#sessão-viva)
   dela, para a resposta não esperar a CLI subir. Não chama o modelo nem muda a tarefa, e uma falha não aparece.
-- Embaixo do campo ficam o agent, a pasta, a **autonomia** e o **contexto** ocupado, com a porcentagem até o
+- Embaixo do campo ficam a pasta, a branch, a **autonomia**, o modelo com o ícone do agent e o **contexto** ocupado, com a porcentagem até o
   [limite de compactação](#limite-de-compactação) ou, sem ele, até a janela que a CLI informa. Com o agent parado, a autonomia (**Somente leitura** ou **Total**) é um menu
   que vale da próxima mensagem em diante. Numa subtarefa, ela não passa da de quem a delegou. O
   modelo que respondeu só aparece quando não é o escolhido. No Codex ele é lido ao fim de cada turno.

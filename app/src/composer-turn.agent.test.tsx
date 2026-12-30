@@ -92,8 +92,19 @@ test("a linha de estado diz o que o turno faz, e Parar devolve a fila à caixa a
 
   const status = await screen.findByText("Rodando Bash");
   expect(status.parentElement!.textContent).toContain("cargo test");
-  // Parar fica ao lado de Enviar; o cabeçalho não repete o botão quando não há subtarefas.
+  // Rodando com o campo vazio, Parar toma o lugar de Enviar; digitar troca de volta para o envio do turno.
   expect(screen.queryByRole("button", { name: "Cancelar" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Enviar para este turno" })).toBeNull();
+  fireEvent.input(field(), { target: { value: "oi" } });
+  expect(screen.getByRole("button", { name: "Enviar para este turno" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Parar" })).toBeNull();
+  // Com quebra de linha, o texto ganha a largura toda e os botões descem; de volta a uma linha, sobem.
+  const wrapped = () => field().closest("[data-wrapped]");
+  expect(wrapped()).toBeNull();
+  fireEvent.input(field(), { target: { value: "oi\nvocê" } });
+  expect(wrapped()).toBeTruthy();
+  fireEvent.input(field(), { target: { value: "" } });
+  expect(wrapped()).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Parar" }));
 
   await waitFor(() => expect(cancel).toHaveBeenCalledWith(task.id));
@@ -502,7 +513,7 @@ test("a primeira mensagem cancelada antes de a CLI abrir a sessão não trava o 
   setup(task, [working[0]!]);
   const send = vi.spyOn(api, "sendMessage").mockResolvedValue({ ...task, status: "queued", turns: 2 });
   renderTask(task);
-  const input = await screen.findByPlaceholderText<HTMLTextAreaElement>("Mensagem para o agent");
+  const input = await screen.findByPlaceholderText<HTMLTextAreaElement>("Digite @ para citar");
   expect(input.disabled).toBe(false);
   fireEvent.input(input, { target: { value: "agora vai" } });
   fireEvent.click(screen.getByRole("button", { name: "Enviar ao agent" }));

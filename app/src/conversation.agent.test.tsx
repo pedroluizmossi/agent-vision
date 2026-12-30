@@ -703,13 +703,20 @@ test("a barra abre os comandos em grupos, com a descrição, e o escolhido vira 
   const listed = { type: "session_started", session_id: "s1", commands: ["compact", "pdf"], command_details, task_id: base.id, seq: 9, ts: "2026-11-24T00:00:02Z" } as unknown as TaskEvent;
   vi.spyOn(api, "events").mockResolvedValue([...events, listed]);
   renderTask(base);
-  await screen.findByRole("button", { name: "Comandos de barra" });
+  const add = await screen.findByRole("button", { name: "Adicionar à mensagem" });
+  // Os comandos chegam com os eventos: a `/` só abre o menu depois deles.
+  fireEvent.click(add);
+  await screen.findByRole("menuitem", { name: "Comandos de barra" });
+  expect(field().placeholder).toBe("Digite @ para citar ou / para comandos");
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   fireEvent.input(field(), { target: { value: "/" } });
   expect(await screen.findByText("Skills")).toBeTruthy();
   expect(screen.getByText("Lê PDFs")).toBeTruthy();
   fireEvent.click(screen.getByText("/pdf"));
   await waitFor(() => expect(field().value).toBe("/pdf "));
-  fireEvent.click(screen.getByRole("button", { name: "Comandos de barra" }));
+  fireEvent.click(add);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Comandos de barra" }));
   expect(await screen.findByText("Recentes")).toBeTruthy();
   expect(screen.getAllByText("/pdf", { selector: "span" })).toHaveLength(1);
   expect(screen.queryByText("Skills")).toBeNull();
