@@ -7,6 +7,7 @@ import {
   commsFlow,
   commsLanes,
   commsTeams,
+  filterByAgents,
   continuesPrevious,
   direction,
   initials,
@@ -158,4 +159,15 @@ test("o fluxo junta o pedido e a entrega de cada agent e separa a conversa entre
     [k("b"), 2, "3", undefined],
   ]);
   expect(talks.map((talk) => [talk.from, talk.to, talk.messages.length])).toEqual([[k("a"), k("b"), 2]]);
+});
+
+test("o filtro mostra tudo de um agent, ou só o que os marcados trocaram", () => {
+  const list = [
+    msg({ id: "1", tag: "user", to: s("a") }),
+    msg({ id: "2", from: s("a"), to: s("b") }),
+    msg({ id: "3", from: s("b"), to: s("c") }),
+  ];
+  const ids = (...keys: string[]) => filterByAgents(list, new Set(keys)).map((m) => m.id);
+  const k = (id: string) => `session:codex:${id}`;
+  expect([ids(), ids(k("b")), ids(k("a"), k("b")), ids("user", k("a")), ids(k("a"), k("c"))]).toEqual([["1", "2", "3"], ["2", "3"], ["2"], ["1"], []]);
 });

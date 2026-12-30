@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { cloneElement, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Background, BackgroundVariant, ConnectionMode, Handle, MarkerType, Panel, Position, ReactFlow, ReactFlowProvider, useReactFlow,
@@ -6,13 +6,13 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
 import type { TFunction } from "i18next";
-import { BrainIcon, CircleXIcon, CornerDownRightIcon, GitMergeIcon, MessageSquareIcon, RepeatIcon, ShieldAlertIcon, ShieldCheckIcon, ShieldQuestionIcon, WrenchIcon, FileCheckIcon, MessageCircleQuestionIcon, MessagesSquareIcon, MinusIcon, PlusIcon, ScanIcon, UserIcon } from "lucide-react";
+import { BrainIcon, CircleXIcon, CornerDownRightIcon, GitMergeIcon, MessageSquareIcon, RepeatIcon, ShieldAlertIcon, ShieldCheckIcon, ShieldQuestionIcon, SquareArrowOutUpRightIcon, WrenchIcon, FileCheckIcon, MessageCircleQuestionIcon, MessagesSquareIcon, MinusIcon, PlusIcon, ScanIcon, UserIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { AGENT_SHORT_LABEL, type AgentMessage, type Task } from "@/api";
 import type { CommsReview } from "@/bindings/core";
 import { useNow } from "@/hooks/use-now";
 import { useElementWidth } from "@/hooks/use-element-width";
-import { commsFlow, messageLine, messagesOf, USER_KEY, type CommsFlowCard, type CommsTreeItem } from "@/lib/comms";
+import { commsFlow, messageLine, messagesOf, sameNode, USER_KEY, type CommsFlowCard, type CommsTreeItem } from "@/lib/comms";
 import { cx } from "@/lib/cx";
 import { costText, taskParts, useCostDisplay, type CostDisplay } from "@/lib/cost";
 import { questionsForUser } from "@/lib/asked-question";
@@ -21,7 +21,7 @@ import { useTaskActivity, useTaskReview } from "@/lib/daemon";
 import { count, duration, elapsed } from "@/lib/format";
 import { AnswerQuestion } from "./AnswerQuestion";
 import { LiveQuestion } from "./attention/AnswerRows";
-import { waitsForYou, waitText } from "./WaitReason";
+import { needsUser, waitsForYou, waitText } from "./WaitReason";
 import { CommsExpand } from "./CommsExpand";
 import { laneColor, laneLabels, type LaneNames } from "./CommsLanes";
 import { PlainButton } from "./PlainButton";
@@ -49,6 +49,8 @@ const THEME = { colorScheme: "inherit", "--xy-background-color": "transparent" }
 
 type CardNode = Node<{
   card: CommsFlowCard;
+  /** Abre a tarefa ou a sessão dele; ausente no que já está aberto e no usuário. */
+  link: ReturnType<LaneNames["link"]> | null;
   label: string;
   cli: string | null;
   task: Task | null;
@@ -75,9 +77,6 @@ function CardLine({ message, empty, icon, narrow }: { message: AgentMessage | nu
     </span>
   );
 }
-
-/** O agent parou à espera do usuário: uma permissão no meio do turno ou uma pergunta. */
-const needsUser = (task: Task) => waitsForYou(task) || questionsForUser(task).length > 0;
 
 const ACTIVITY_ICON = { tool: WrenchIcon, thinking: BrainIcon, message: MessageSquareIcon } as const;
 
@@ -109,7 +108,7 @@ function CardMarks({ card, task, review }: { card: CommsFlowCard; task: Task; re
   const running = task.status === "running";
   const diff = useTaskReview(task.id, !!state && state !== "discarded", 30_000, running && state === "active" ? 30_000 : false).data;
   return (
-    <span className="flex w-full min-w-0 items-center gap-1.5 overflow-hidden text-xs whitespace-nowrap tabular-nums">
+    <span className="flex w-full min-w-0 items-center gap-1.5 overflow-hidden pe-6 text-xs whitespace-nowrap tabular-nums">
       {diff && (diff.additions > 0 || diff.deletions > 0) && (
         <span title={t("board.files", { count: diff.files.length + diff.omitted })}>
           <span className="text-completed">+{count(diff.additions)}</span> <span className="text-failed">−{count(diff.deletions)}</span>
@@ -145,13 +144,13 @@ function CardMeta({ task, teamCost }: { task: Task; teamCost: string | null }) {
   const price = costText(taskParts(task), useCostDisplay());
   const parts = [task.started_at && duration(task, now), price, teamCost && t("comms.flow.teamCost", { cost: teamCost })].filter(Boolean);
   return (
-    <span className="text-muted-fg mt-auto flex w-full flex-wrap gap-x-2 text-xs tabular-nums">
+    <span className="text-muted-fg mt-auto flex w-full flex-wrap gap-x-2 pe-6 text-xs tabular-nums">
       {parts.map((part) => <span key={part} className="whitespace-nowrap">{part}</span>)}
     </span>
   );
 }
 
-function AgentCard({ data: { card, label, cli, task, width, narrow, height, teamCost, review, selected, onSelect } }: NodeProps<CardNode>) {
+function AgentCard({ data: { card, link, label, cli, task, width, narrow, height, teamCost, review, selected, onSelect } }: NodeProps<CardNode>) {
   const { t } = useTranslation();
   const user = isUser(card);
   const waits = !!task && needsUser(task);
@@ -204,6 +203,10 @@ function AgentCard({ data: { card, label, cli, task, width, narrow, height, team
           </>
         )}
       </PlainButton>
+      {link && cloneElement(link, {
+        className: "nodrag text-muted-fg hover:text-fg pointer-events-auto absolute end-2 bottom-2",
+        title: t("comms.open", { name: label }),
+      }, <><SquareArrowOutUpRightIcon aria-hidden className="size-3.5" /><span className="sr-only">{t("comms.open", { name: label })}</span></>)}
       {waits && (
         // Fora do botão do cartão: um botão não pode ficar dentro do outro.
         <Button onClick={onSelect} className="nodrag border-waiting pointer-events-auto absolute end-2 h-7 px-2 text-xs" style={{ top: narrow ? 56 : 72 }}>
@@ -305,7 +308,8 @@ function Chart({ cards, talks, names, reviews, narrow, width, selection, onSelec
       draggable: false,
       selectable: false,
       data: {
-        card, label: labels[i]!, width: cardWidth, narrow,
+        card, label: labels[i]!,
+        link: card.node && !sameNode(card.node, names.current) ? names.link(card.node) : null, width: cardWidth, narrow,
         height: heightOf(card, narrow) + (narrow && marked(card) ? MARKS_HEIGHT : 0),
         teamCost: isUser(card) ? null : teamCost(cards, card, taskOf, mode),
         review: lastReview(reviews, card),

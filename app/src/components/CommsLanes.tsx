@@ -29,11 +29,16 @@ const TEXT = "text-[color-mix(in_oklab,var(--chat)_75%,var(--color-fg))]";
  * As mensagens como um diagrama de sequência: uma raia por agent e uma seta por mensagem, de cima para baixo no
  * tempo. Seta tracejada ainda não foi lida; vermelha falhou. Clicar abre o texto inteiro embaixo dela.
  */
-export function CommsLanes({ messages, names, root }: { messages: AgentMessage[]; names: LaneNames; root: CommsTreeItem | null }) {
+export function CommsLanes({ messages, names, root, filter }: {
+  messages: AgentMessage[];
+  names: LaneNames;
+  root: CommsTreeItem | null;
+  /** A árvore que filtra as mensagens: na aba ela fica acima, e em tela grande vem ao lado. */
+  filter?: ReactNode;
+}) {
   const { t } = useTranslation();
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
   const { order, teams } = useMemo(() => commsTeams(root), [root]);
-  const all = useMemo(() => commsLanes(messages, order).lanes, [messages, order]);
   const toggleTeam = (team: CommsTeam) => {
     const closed = team.members.every((key) => hidden.has(key));
     setHidden(new Set(closed ? [...hidden].filter((key) => !team.members.includes(key)) : [...hidden, ...team.members]));
@@ -43,54 +48,14 @@ export function CommsLanes({ messages, names, root }: { messages: AgentMessage[]
     () => messages.filter((m) => !hidden.has(senderKey(m)) && !hidden.has(receiverKey(m))),
     [messages, hidden],
   );
-  const labels = laneLabels(all, names, t);
-  const toggle = (key: string) => {
-    const next = new Set(hidden);
-    if (!next.delete(key)) next.add(key);
-    setHidden(next);
-  };
-  const omitted = messages.length - shown.length;
-  // Com duas raias não há o que esconder.
-  const filter = all.length > 2 && (
-    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t("comms.lanes.filter")}>
-      {all.map((lane, i) => {
-        const on = !hidden.has(lane.key);
-        const agent = lane.node && names.agent(lane.node);
-        // Dois agents com o mesmo papel só se distinguem pela CLI.
-        const twin = labels.filter((other) => other === labels[i]).length > 1;
-        return (
-          <button
-            key={lane.key}
-            type="button"
-            aria-pressed={on}
-            onClick={() => toggle(lane.key)}
-            style={laneColor(lane)}
-            className={cx(
-              "inline-flex max-w-full items-center gap-1.5 rounded-pill border px-2 py-0.5 text-xs",
-              on ? "border-[color-mix(in_oklab,var(--chat)_45%,transparent)]" : "border-line text-muted-fg border-dashed line-through",
-            )}
-          >
-            <span aria-hidden className={cx("size-2 shrink-0 rounded-pill", on ? "bg-[var(--chat)]" : "bg-muted-fg opacity-40")} />
-            <span className="truncate">{twin && agent ? `${labels[i]} · ${AGENT_SHORT_LABEL[agent]}` : labels[i]}</span>
-          </button>
-        );
-      })}
-      {hidden.size > 0 && (
-        <>
-          <button type="button" onClick={() => setHidden(new Set())} className="px-1 text-xs underline">{t("comms.lanes.showAll")}</button>
-          {omitted > 0 && <span className="text-muted-fg text-xs">{t("comms.lanes.omitted", { count: omitted })}</span>}
-        </>
-      )}
-    </div>
-  );
   return (
     <CommsExpand title={t("comms.lanes")}>
-      {(expanded) => (
-        <>
-          {filter}
-          <Lanes messages={shown} {...layout} className={expanded ? "min-h-0 flex-1" : "max-h-[40rem]"} />
-        </>
-      )}
+      {(expanded) => expanded ? (
+        <div className="flex min-h-0 flex-1 gap-3">
+          {filter && <div className="w-80 shrink-0 overflow-y-auto">{filter}</div>}
+          <Lanes messages={shown} {...layout} className="min-h-0 min-w-0 flex-1" />
+        </div>
+      ) : <Lanes messages={shown} {...layout} className="max-h-[40rem]" />}
     </CommsExpand>
   );
 }

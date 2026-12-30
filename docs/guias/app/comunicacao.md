@@ -17,9 +17,9 @@ feita pelo próprio av está em [Orquestração](../orquestracao.md).
 A aba **Comunicação** fica na [sessão local](sessoes.md), ao lado de **Conversa**, e na
 [tarefa](tarefa.md). Ela mostra:
 
-- quem criou aquele agent;
-- a árvore inteira, com o agent de cada nó e quantas mensagens ele trocou: os subagentes, os teammates (agent teams do
-  Claude Code) e as subtarefas. Na tarefa, o nome de um [subagente da CLI](tarefa.md#subagentes-da-cli) abre a conversa dele; as
+- quem criou aquele agent, se alguém criou;
+- os **Agents** da árvore: os subagentes, os teammates (agent teams do Claude Code) e as subtarefas, com quantas mensagens
+  cada um trocou e o estado. Eles [filtram as mensagens](#filtrar-por-agent). Na tarefa, o nome de um [subagente da CLI](tarefa.md#subagentes-da-cli) abre a conversa dele; as
   mensagens entre os dois não aparecem no fio;
 - em **Criou**, só os filhos que ainda não estão na árvore, como um subagente que o app não indexou;
 - as mensagens, em uma de três formas: **Lista**, **Fluxo** ou **Raias**.
@@ -29,7 +29,19 @@ uma subtarefa. Você aparece como **você**. O histórico não registra quem esc
 mandou também aparece assim.
 
 Uma tarefa com subtarefas abre no **Fluxo**, e o resto, na **Lista**. O app lembra a última forma escolhida.
+No Fluxo, quem criou o agent e a lista de agents somem, porque os cartões já mostram os dois.
 **Ampliar** abre o Fluxo ou as Raias em tela grande.
+
+### Filtrar por agent
+
+Na Lista e nas Raias, marque agents para escolher as mensagens:
+
+- nenhum marcado: todas, inclusive as trocadas entre outros agents (**Entre outros**, na Lista);
+- um marcado: tudo o que ele mandou e recebeu;
+- dois ou mais: só o que eles trocaram entre si. Marque dois teammates, por exemplo, para ler a conversa deles.
+
+Uma subtarefa ou um subagente abre com ele mesmo marcado. **Mostrar todos** desmarca. O ícone no fim da linha abre a tarefa
+ou a sessão do agent. A escolha vale enquanto a tela está aberta.
 
 ### Fluxo
 
@@ -48,7 +60,7 @@ O agent parado à espera de você fica destacado, com **Responder**: a pergunta 
 
 A linha cheia liga quem delegou a quem recebeu; fica azul enquanto a subtarefa roda e vermelha se falhou. A tracejada é uma conversa fora da
 hierarquia, entre duas subtarefas ou sua com uma delas, com o número de mensagens. Clique num cartão para ler as mensagens
-dele, ou na linha tracejada para ler só as dos dois.
+dele, ou na linha tracejada para ler só as dos dois. O ícone no canto do cartão abre a tarefa ou a sessão.
 
 No painel estreito os cartões formam uma árvore com recuo. Em tela larga viram um organograma, com zoom, e mais de cinco
 filhos do mesmo agent ocupam duas fileiras.
@@ -60,7 +72,6 @@ mais novas.
 
 - Clique numa seta para ler a mensagem inteira. A tracejada ainda não foi lida, e a vermelha falhou.
 - Pausas de um minuto ou mais aparecem entre as setas.
-- Os botões acima escondem um agent e as mensagens dele; **Mostrar todos** desfaz.
 - Um agent que também delegou forma uma equipe com os dele. Clique em **equipe de** para recolhê-la.
 
 ### Lista
@@ -78,10 +89,6 @@ O fio das mensagens como um chat em grupo, em ordem de horário.
 - **Relatório final** é a resposta de um subagente a quem o criou.
 - **Conteúdo cifrado pelo Codex** não é erro: o Codex grava cifrado o que o pai manda ao filho, então o
   texto não pode ser lido.
-
-Na Lista e nas Raias, **Só deste agent | Árvore inteira** escolhe entre as mensagens do agent aberto e as
-de toda a árvore, inclusive as trocadas entre outros agents (marcadas **Entre outros**), como a
-conversa entre dois teammates vista da sessão do líder. A escolha fica lembrada.
 
 As mensagens que falharam ou não chegaram também aparecem no bloco **Mensagens pendentes entre agents**
 da [visão geral](visao-geral.md#mensagens-pendentes-entre-agents).

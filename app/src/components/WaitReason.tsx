@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { HourglassIcon, PlayIcon, ShieldQuestionIcon } from "lucide-react";
 import { type Task } from "@/api";
+import { questionsForUser } from "@/lib/asked-question";
 import type { ProviderRetry, WaitReason as WaitReasonKind } from "@/bindings/core";
 import { dateTime, shortId } from "@/lib/format";
 import { cx } from "@/lib/cx";
@@ -40,6 +41,9 @@ export function waitText(task: WaitingTask, t: TFunction): string | null {
 
 /** A tarefa está parada esperando o usuário responder um pedido de permissão (ADR 0028). */
 export const waitsForYou = (task: Pick<Task, "status" | "waiting">) => task.status === "running" && task.waiting === "permission";
+
+/** O agent parou à espera do usuário: uma permissão no meio do turno ou uma pergunta. */
+export const needsUser = (task: Task) => waitsForYou(task) || questionsForUser(task).length > 0;
 
 export function WaitReason({ task, className }: { task: WaitingTask; className?: string }) {
   const { t } = useTranslation();

@@ -383,3 +383,10 @@ export const messagesOf = (messages: AgentMessage[], a: string, b?: string | nul
   const ends = [senderKey(m), receiverKey(m)];
   return ends.includes(a) && (!b || ends.includes(b));
 });
+
+/** Só as mensagens dos agents escolhidos: com um, todas as dele; com mais, as trocadas entre eles; sem nenhum, todas. */
+export function filterByAgents(messages: AgentMessage[], picked: ReadonlySet<string>): AgentMessage[] {
+  if (picked.size === 0) return messages;
+  const has = (key: string) => picked.has(key);
+  return messages.filter((m) => (picked.size === 1 ? has(senderKey(m)) || has(receiverKey(m)) : has(senderKey(m)) && has(receiverKey(m))));
+}

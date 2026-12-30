@@ -142,15 +142,15 @@ test("a aba Comunicação da sessão mostra o pai, os filhos, a árvore e o fio 
   expect(items[0].textContent).toContain("Filho ainda não indexado");
   expect(items[0].textContent).toContain("Conteúdo cifrado pelo Codex");
 
-  const treeView = await screen.findByRole("tree", { name: "Árvore de comunicação" });
+  const treeView = await screen.findByRole("tree", { name: "Filtrar mensagens por agent" });
   const nodes = within(treeView).getAllByRole("treeitem");
   expect(nodes).toHaveLength(3);
   expect(within(treeView).getByText("Sessão principal")).toBeTruthy();
-  expect(nodes[1].textContent).toContain("5 mensagens");
-  expect(nodes[2].textContent).toContain("3 mensagens");
-  // O nó aberto é uma sessão: a árvore marca "esta sessão", não "esta tarefa".
-  expect(within(treeView).getByText("esta sessão")).toBeTruthy();
-  expect(within(treeView).queryByText("esta tarefa")).toBeNull();
+  expect(within(nodes[1]).getAllByTitle("5 mensagens")).toHaveLength(1);
+  expect(within(nodes[2]).getAllByTitle("3 mensagens")).toHaveLength(1);
+  // Um agent do meio da árvore abre marcado: a lista mostra o que é dele.
+  expect(nodes.map((n) => n.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
+  expect(within(nodes[1]).getByText("este agent")).toBeTruthy();
 
   const thread = screen.getByRole("region", { name: /Mensagens/ });
   const messages = within(thread).getAllByRole("listitem");
@@ -176,7 +176,7 @@ test("a aba Comunicação da sessão mostra o pai, os filhos, a árvore e o fio 
   await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/claude_code/s2"));
 });
 
-test("a opção Árvore inteira lista também as mensagens entre outros agents da árvore", async () => {
+test("marcar agents na árvore filtra: um mostra as dele, dois as trocadas entre eles, nenhum mostra todas", async () => {
   setup();
   vi.spyOn(api, "sessionComms").mockResolvedValue(sessionView);
   const between = message({
@@ -184,21 +184,25 @@ test("a opção Árvore inteira lista também as mensagens entre outros agents d
     status: "read", sent_at: "2026-11-25T03:40:00Z", delivered_at: "2026-11-25T03:40:00Z", read_at: "2026-11-25T03:40:01Z",
   });
   vi.spyOn(api, "commsTree").mockResolvedValue({ ...sessionTree, messages: [...sessionTree.messages, between] });
-  renderAt("/sessions/claude_code/s1");
+  const router = renderAt("/sessions/claude_code/s1");
   await openComms("Visualização da sessão");
 
-  const thread = await screen.findByRole("region", { name: /Mensagens/ });
-  const scope = within(thread).getByRole("radiogroup", { name: "Quais mensagens mostrar" });
-  expect(within(scope).getByRole("radio", { name: "Só deste agent" }).getAttribute("aria-checked")).toBe("true");
+  const treeView = await screen.findByRole("tree", { name: "Filtrar mensagens por agent" });
+  const thread = screen.getByRole("region", { name: /Mensagens/ });
   expect(within(thread).queryByText("Terminei os testes.")).toBeNull();
 
-  await act(async () => {
-    fireEvent.click(within(scope).getByRole("radio", { name: "Árvore inteira" }));
-  });
+  fireEvent.click(screen.getByRole("button", { name: "Mostrar todos" }));
   const item = within(thread).getByText("Terminei os testes.").closest("li")!;
   expect(item.getAttribute("aria-label")).toBe("Entre outros");
   expect(within(thread).getAllByRole("listitem")).toHaveLength(sessionView.messages.length + 1);
-  expect(localStorage.getItem("av.commsScope")).toBe('"tree"');
+
+  fireEvent.click(within(treeView).getByText("Sessão principal"));
+  fireEvent.click(within(treeView).getByText("Rodar os testes"));
+  expect(within(thread).getAllByRole("listitem").map((m) => m.textContent)).toEqual([expect.stringContaining("Terminei os testes.")]);
+
+  // O ícone abre a sessão, sem mexer no filtro.
+  fireEvent.click(within(treeView).getByRole("link", { name: "Abrir Rodar os testes" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/claude_code/s2"));
 });
 
 test("a opção Raias mostra uma seta por mensagem, e clicar abre o texto", async () => {
@@ -220,13 +224,11 @@ test("a opção Raias mostra uma seta por mensagem, e clicar abre o texto", asyn
   expect(arrow.getAttribute("aria-expanded")).toBe("true");
   expect(localStorage.getItem("av.commsLayout")).toBe('"lanes"');
 
-  // Esconder um agent tira a raia e as mensagens dele; Mostrar todos traz de volta.
-  const filter = screen.getByRole("group", { name: "Agents no diagrama" });
-  fireEvent.click(within(filter).getByRole("button", { name: /worker-x/ }));
+  // O filtro da árvore vale também para as raias.
+  fireEvent.click(screen.getByRole("button", { name: "Mostrar todos" }));
+  const treeView = screen.getByRole("tree", { name: "Filtrar mensagens por agent" });
+  fireEvent.click(within(treeView).getByText("Rodar os testes"));
   expect(within(diagram).getAllByRole("listitem").length).toBeLessThan(sessionView.messages.length);
-  expect(within(diagram).queryByText("worker-x")).toBeNull();
-  fireEvent.click(within(filter).getByRole("button", { name: "Mostrar todos" }));
-  expect(within(diagram).getAllByRole("listitem")).toHaveLength(sessionView.messages.length);
 });
 
 test("na aba Conversa, as mensagens de agent teams aparecem como do agent, não do usuário", async () => {
@@ -365,7 +367,7 @@ test("a sessão sem comunicação mostra o estado vazio", async () => {
   renderAt("/sessions/claude_code/s1");
 
   expect(await screen.findByText("Nenhuma comunicação com outros agents")).toBeTruthy();
-  expect(screen.queryByRole("tree", { name: "Árvore de comunicação" })).toBeNull();
+  expect(screen.queryByRole("tree", { name: "Filtrar mensagens por agent" })).toBeNull();
 });
 
 const parent: Task = { ...taskDefaults,
@@ -424,17 +426,19 @@ test("a aba Comunicação da tarefa liga pai e filhos com o agent de cada nó", 
   await screen.findByRole("heading", { name: "organize o trabalho" });
   await openComms("Visualização da tarefa");
 
-  expect(await screen.findByText("Iniciado diretamente, sem agent pai.")).toBeTruthy();
+  await waitFor(() => expect(comms).toHaveBeenCalled());
+  expect(screen.queryByRole("region", { name: "Criado por" })).toBeNull();
   expect(comms).toHaveBeenCalledWith(parent.id);
-  const treeView = await screen.findByRole("tree", { name: "Árvore de comunicação" });
+  const treeView = await screen.findByRole("tree", { name: "Filtrar mensagens por agent" });
   // A subtarefa está na árvore: não se repete num bloco à parte.
   expect(screen.queryByRole("region", { name: /Criou/ })).toBeNull();
   expect(within(treeView).getByText("Codex")).toBeTruthy();
   expect(within(treeView).getByText("Claude Code")).toBeTruthy();
-  expect(within(treeView).getByText("esta tarefa")).toBeTruthy();
+  expect(within(treeView).getByText("este agent")).toBeTruthy();
   expect(screen.getByText("Nenhuma mensagem trocada com outros agents.")).toBeTruthy();
 
-  fireEvent.click(within(treeView).getByText("escreva os testes"));
+  // O nome é o papel, e abrir a tarefa é no ícone.
+  fireEvent.click(within(treeView).getByRole("link", { name: "Abrir testador" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${child.id}`));
 });
 
