@@ -11,7 +11,7 @@ import { WorkflowCard } from "@/components/workflows/WorkflowCard";
 import { WorkflowRuns } from "@/components/workflows/WorkflowRuns";
 import { useDialogAction } from "@/lib/actions";
 import { useWorkflowRuns, useWorkflows } from "@/lib/daemon/workflows";
-import { isOpenRun, workflowTitle } from "@/lib/workflows";
+import { isOpenRun, runStatus, workflowTitle } from "@/lib/workflows";
 
 export type WorkflowTab = "library" | "runs";
 
@@ -32,7 +32,7 @@ export function WorkflowsScreen({ tab, run, onNavigate }: {
   useDialogAction("workflows.new", () => setCreating({}));
   const list = [...(workflows.data ?? [])].sort((a, b) => workflowTitle(a).localeCompare(workflowTitle(b)));
   const open = (runs.data ?? []).filter((r) => isOpenRun(r.status));
-  const waiting = open.some((r) => r.status === "waiting_human");
+  const waiting = open.some((r) => runStatus(r) === "waiting_human");
 
   return (
     <AreaPage

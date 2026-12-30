@@ -154,12 +154,13 @@ impl Manager {
             Some(id) => self.presets()?.into_iter().find(|p| p.id == id),
             None => None,
         };
+        let profile = self.chosen_profile(conversation)?;
         Ok(json!({
             "project": project.id, "project_name": project.name, "cwd": project.path,
             "work_id": plan[0].id, "work_title": plan[0].fields.title,
             "plan": plan, "new_plan": true, "refs": refs, "referenced": referenced,
-            "max_active": self.limits().max_active,
-            "supervision": self.supervision_preview()?,
+            "max_active": self.plan_limits(profile.as_ref()).max_active,
+            "supervision": self.supervision_preview(profile.as_ref())?,
             "prompt": notes,
             "agent": conversation.spec.agent.as_str(),
             "agent_label": preset.map_or_else(|| conversation.spec.agent.label().to_owned(), |p| p.name),
@@ -187,11 +188,17 @@ impl Manager {
             return Err(invalid("o projeto está pausado"));
         }
         self.check_direct_reach(project.id, conversation.spec.delegates_to.as_deref())?;
-        self.check_plan_preview(arguments, &project)?;
+        let profile = self.chosen_profile(&conversation)?;
+        self.check_plan_preview(arguments, &project, profile.as_ref())?;
         let plan: Vec<WorkItem> = serde_json::from_value(arguments["plan"].clone()).map_err(|_| invalid("plano inválido"))?;
         let refs: Vec<(Uuid, i64)> = serde_json::from_value(arguments["refs"].clone()).map_err(|_| invalid("referências inválidas"))?;
-        let work = self.approve_plan_for(project.id, &plan, &refs, task)?;
+        let work = self.approve_plan_for(project.id, &plan, &refs, task, profile.as_ref())?;
         Ok(compact(&json!({ "id": task, "work_id": work, "project": project.name, "coordinates": "esta conversa" })))
+    }
+
+    /// O perfil escolhido no envio; o que foi apagado desde então deixa o plano sem nenhum.
+    fn chosen_profile(&self, conversation: &Task) -> Result<Option<crate::orchestration_profiles::OrchestrationProfile>> {
+        conversation.meta.get(direct::META_PROFILE).map_or(Ok(None), |id| self.orchestration_profile(id))
     }
 
     /// Abre a coordenação na conversa, já com o plano gravado: a mensagem sai agora ou, com um turno aberto, no fim dele.

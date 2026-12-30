@@ -60,9 +60,11 @@ pub enum ParamKind {
     Flag,
     Number,
     TextList,
+    /// Uma lista de objetos com estes campos. As ferramentas de [`TOOLS`] não a usam: a extensão do Oh My Pi não a conhece.
+    Objects(&'static [Param]),
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Param {
     pub name: &'static str,
     pub kind: ParamKind,
@@ -238,8 +240,11 @@ pub const BOT_TOOLS: &[Tool] = &[
 
 /// JSON Schema dos argumentos, no formato do `tools/list` do MCP.
 pub fn input_schema(tool: &Tool) -> Value {
-    let properties: serde_json::Map<String, Value> = tool
-        .params
+    object_schema(tool.params)
+}
+
+fn object_schema(params: &[Param]) -> Value {
+    let properties: serde_json::Map<String, Value> = params
         .iter()
         .map(|p| {
             let mut schema = match p.kind {
@@ -247,12 +252,13 @@ pub fn input_schema(tool: &Tool) -> Value {
                 ParamKind::Flag => json!({ "type": "boolean" }),
                 ParamKind::Number => json!({ "type": "number" }),
                 ParamKind::TextList => json!({ "type": "array", "items": { "type": "string" } }),
+                ParamKind::Objects(fields) => json!({ "type": "array", "items": object_schema(fields) }),
             };
             schema["description"] = p.doc.into();
             (p.name.to_owned(), schema)
         })
         .collect();
-    let required: Vec<&str> = tool.params.iter().filter(|p| p.required).map(|p| p.name).collect();
+    let required: Vec<&str> = params.iter().filter(|p| p.required).map(|p| p.name).collect();
     json!({ "type": "object", "properties": properties, "required": required })
 }
 
@@ -271,7 +277,7 @@ pub fn omp_extension_source() -> String {
                         ParamKind::Text => "text",
                         ParamKind::Flag => "flag",
                         ParamKind::Number => "number",
-                        ParamKind::TextList => "list",
+                        ParamKind::TextList | ParamKind::Objects(_) => "list",
                     };
                     json!({ "name": p.name, "kind": kind, "required": p.required, "doc": p.doc })
                 })
@@ -482,6 +488,9 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
                 off_runtime(|| mgr.mark_read(&caller.reader(), std::slice::from_ref(&task)))?;
             }
             let mut body = brief(&task, MAX_RESULT_SUMMARY);
+            if let Some(form) = off_runtime(|| mgr.review_form(&task)) {
+                body["review"] = json!(form);
+            }
             if task.summary.as_deref().is_some_and(|s| s.chars().count() > MAX_RESULT_SUMMARY) {
                 crate::cuts::note();
                 body["summary_truncated"] = json!(true);
@@ -1356,6 +1365,15 @@ mod tests {
         out.push_str(&format!("> {PARENT_INSTRUCTIONS}\n\n"));
         out.push_str(&tool_section(&NOTIFY_PARENT));
         out.push_str(
+            "## Ferramentas da revisão\n\n\
+             A tarefa que revisa a worktree de outra (a revisão automática ou a pedida com `review`) recebe a `changes`, com o \
+             diff, e a `finish_review`, que registra o resultado em campos. O daemon confere a ficha na hora e recusa a que falta \
+             algo. Quem delegou a vê em `review`, no `result`. Um passo de workflow recebe só a `changes`; quem revisa um \
+             passo recebe as duas. No Oh My Pi elas saem por `av_call`.\n\n",
+        );
+        out.push_str(&tool_section(&CHANGES));
+        out.push_str(&tool_section(&crate::review_form::FINISH_REVIEW));
+        out.push_str(
             "## Plano à vista\n\n\
              A tarefa do Claude Code que não é só leitura recebe a `update_plan`, sempre carregada, para manter o \
              [plano da conversa](../guias/app/tarefa.md#plano-do-agent), menos com `AV_AGENT_PLAN=0` ou \
@@ -1514,7 +1532,7 @@ mod tests {
         let crate_dir = std::env::var_os("CARGO_MANIFEST_DIR").expect("rode pelo cargo");
         let path = std::path::Path::new(&crate_dir).join("../../docs/referencia/mcp.md");
         let page = referencia_mcp();
-        for tool in TOOLS.iter().chain([&NOTIFY_PARENT]).chain(QUESTION_TOOLS).chain(WATCH_TOOLS).chain(SERVICE_TOOLS).chain(crate::assistant::TOOLS).chain(crate::direct::TOOLS).chain(BOT_TOOLS) {
+        for tool in TOOLS.iter().chain([&NOTIFY_PARENT, &CHANGES, &crate::review_form::FINISH_REVIEW]).chain(QUESTION_TOOLS).chain(WATCH_TOOLS).chain(SERVICE_TOOLS).chain(crate::assistant::TOOLS).chain(crate::direct::TOOLS).chain(BOT_TOOLS) {
             assert!(page.contains(&format!("### `{}`", tool.name)), "{}", tool.name);
         }
         // Sem CRLF: num checkout antigo do Windows (de antes do `eol=lf` do `.gitattributes`) só o fim de linha difere.

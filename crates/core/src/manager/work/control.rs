@@ -3,6 +3,9 @@
 use super::{
     Manager, Result, Task, Uuid, WorkItem, conflict, db, descends, invalid, verification as v,
 };
+use crate::orchestration_profiles::{
+    OrchestrationProfile, OrchestrationStage, PlanStageRun, PlanStageStatus, STAGE_ATTEMPTS, StageGate, StageState, builtin_profiles, next_stage,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -74,6 +77,66 @@ fn record(c: &Connection, id: Uuid, mut policy: Value, action: &str, value: &Val
     Ok(())
 }
 
+/// Põe o perfil num plano que acabou de ser aprovado.
+pub(super) fn set_profile(c: &Connection, id: Uuid, profile: &OrchestrationProfile) -> Result<()> {
+    let mut policy = v::control(c, id)?;
+    policy["profile"] = serde_json::to_value(profile).map_err(anyhow::Error::from)?;
+    record(c, id, policy, "profile", &json!(profile.id))
+}
+
+/// O perfil gravado no plano, uma cópia: mudar ou apagar o cadastrado não muda quem já o usa.
+fn profile_of(policy: &Value) -> Option<OrchestrationProfile> {
+    serde_json::from_value(policy["profile"].clone()).ok()
+}
+
+/// Quantas subtarefas um plano roda ao mesmo tempo, e quanto ele repete e corrige sozinho.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::manager) struct PlanLimits {
+    pub max_active: usize,
+    pub retries: u32,
+    pub corrections: u32,
+}
+
+fn parent_of(c: &Connection, id: Uuid) -> anyhow::Result<Option<Uuid>> {
+    let parent: Option<String> =
+        c.query_row("SELECT json_extract(data,'$.parent_id') FROM tasks WHERE id=?1", [id.to_string()], |r| r.get(0)).optional()?.flatten();
+    Ok(parent.map(|s| s.parse()).transpose()?)
+}
+
+/// A política do plano mais perto da tarefa `id`, dela para cima na árvore, que serve para `wanted`.
+fn nearest_policy(c: &Connection, id: Uuid, mut parent: Option<Uuid>, wanted: impl Fn(&Value) -> bool) -> anyhow::Result<Option<Value>> {
+    let mut id = Some(id);
+    let mut seen = std::collections::HashSet::new();
+    while let Some(key) = id {
+        if !seen.insert(key) {
+            anyhow::bail!("ciclo na árvore de tarefas")
+        }
+        if c.query_row("SELECT EXISTS(SELECT 1 FROM plan_controls WHERE lead=?1)", [key.to_string()], |r| r.get::<_, bool>(0))? {
+            let policy = v::control(c, key)?;
+            if wanted(&policy) {
+                return Ok(Some(policy));
+            }
+        }
+        id = parent;
+        parent = match id {
+            Some(p) => parent_of(c, p)?,
+            None => None,
+        };
+    }
+    Ok(None)
+}
+
+fn all_accepted(items: &[WorkItem]) -> bool {
+    !items.is_empty() && items.iter().all(|i| i.status == super::WorkStatus::Accepted)
+}
+
+fn set_stage(policy: &mut Value, stage: &str, run: Value) {
+    if !policy["finish_runs"].is_object() {
+        policy["finish_runs"] = json!({});
+    }
+    policy["finish_runs"][stage] = run;
+}
+
 /// Caracteres da pergunta que o estado do plano leva; o texto inteiro está na conversa da tarefa.
 const QUESTION_CHARS: usize = 600;
 
@@ -114,18 +177,29 @@ impl Manager {
                     }
                 }
                 let mut stages = serde_json::Map::new();
+                let mut reviews = serde_json::Map::new();
                 for item in &mut items {
+                    let review = match item.execution_id {
+                        Some(child) => v::proof(c, child, "review")?.filter(|(_, report)|
+                            tasks.iter().any(|t| t.id == child && report["target_turn"] == t.turns)),
+                        None => None,
+                    };
+                    // A ficha continua no painel depois de integrada a entrega.
+                    if let Some((_, report)) = &review
+                        && let Some(t) = tasks.iter().find(|t| report["reviewer"] == json!(t.id) && t.status.is_settled())
+                        && let Some(form) = v::form(c, t)?
+                    {
+                        reviews.insert(item.id.to_string(), json!({ "reviewer": t.id, "form": form }));
+                    }
                     if item.status == super::WorkStatus::InReview && v::pending_merge(c,item)? {
                         item.blocked = Some(crate::work::WorkBlock::PendingMerge);
-                        if let Some(child) = item.execution_id {
-                            let review = v::proof(c, child, "review")?.filter(|(_, report)|
-                                tasks.iter().any(|t| t.id == child && report["target_turn"] == t.turns));
+                        if item.execution_id.is_some() {
                             let stage = match review {
                                 Some((_, report)) => {
                                     let reviewer = tasks.iter().find(|t| report["reviewer"] == json!(t.id));
                                     match reviewer {
                                         Some(t) if !t.status.is_settled() => "reviewing",
-                                        Some(t) if v::approved(t, &report) => "integrating",
+                                        Some(t) if v::approved(c, t, &report)? => "integrating",
                                         _ => "changes",
                                     }
                                 }
@@ -198,57 +272,15 @@ impl Manager {
                     .filter(|r| r.event != super::outcomes::Event::Attempt && items.iter().any(|i| i.id == r.item))
                     .map(|r| json!({"at": r.at, "item": r.item, "event": r.event.as_str(), "agent": r.agent, "execution": r.execution}))
                     .collect();
-                let profile: crate::orchestration_profiles::OrchestrationProfile =
-                    serde_json::from_value(policy["profile"].clone()).unwrap_or_else(|_| {
-                        crate::orchestration_profiles::builtin_profiles()
-                            .into_iter()
-                            .find(|p| p.id == "standard")
-                            .expect("perfil padrão embutido")
-                    });
-                let all_tasks_done = !items.is_empty() && items.iter().all(|i| i.status == super::WorkStatus::Accepted);
-                let finish_runs: Vec<crate::orchestration_profiles::PlanStageRun> = profile
-                    .on_finish
-                    .iter()
-                    .map(|stage| {
-                        let saved = &policy["finish_runs"][&stage.id];
-                        let task_id = saved["task_id"].as_str().and_then(|s| Uuid::parse_str(s).ok());
-                        let mut status = match saved["status"].as_str() {
-                            Some("skipped") => crate::orchestration_profiles::PlanStageStatus::Skipped,
-                            Some("failed") => crate::orchestration_profiles::PlanStageStatus::Failed,
-                            Some("done") => crate::orchestration_profiles::PlanStageStatus::Done,
-                            Some("running") => crate::orchestration_profiles::PlanStageStatus::Running,
-                            _ if all_tasks_done && stage.gate == crate::orchestration_profiles::StageGate::Ask => {
-                                crate::orchestration_profiles::PlanStageStatus::WaitingApproval
-                            }
-                            _ => crate::orchestration_profiles::PlanStageStatus::Pending,
-                        };
-                        let mut error = saved["error"].as_str().map(str::to_owned);
-                        if let Some(tid) = task_id
-                            && let Ok(task) = self.get_task(tid)
-                        {
-                            status = if task.status.succeeded() {
-                                crate::orchestration_profiles::PlanStageStatus::Done
-                            } else if task.status == crate::TaskStatus::Failed || task.status == crate::TaskStatus::Cancelled {
-                                if error.is_none() {
-                                    error = task.summary.clone();
-                                }
-                                crate::orchestration_profiles::PlanStageStatus::Failed
-                            } else {
-                                crate::orchestration_profiles::PlanStageStatus::Running
-                            };
-                        }
-                        crate::orchestration_profiles::PlanStageRun {
-                            stage_id: stage.id.clone(),
-                            label: stage.label.clone(),
-                            status,
-                            task_id,
-                            error,
-                        }
-                    })
-                    .collect();
+                let profile = profile_of(&policy).unwrap_or_else(|| {
+                    builtin_profiles().into_iter().find(|p| p.id == "standard").expect("perfil padrão embutido")
+                });
+                let all_tasks_done = all_accepted(&items);
+                let finish_runs: Vec<PlanStageRun> =
+                    profile.on_finish.iter().map(|stage| self.stage_run(&policy, stage, all_tasks_done).0).collect();
                 Ok(
                     json!({"version":version,"policy":policy,"lead":lead,"items":items,"tasks":rows,"spent":spent,"outcomes":outcomes,
-                "unknown":unknown,"required":required,"verified":verified,"proof":proof,"history":history,"steps":steps,"next":next,"stages":stages,"decisions":decisions,"verifying":verifying,"profile":profile,"finish_runs":finish_runs}),
+                "unknown":unknown,"required":required,"verified":verified,"proof":proof,"history":history,"steps":steps,"next":next,"stages":stages,"reviews":reviews,"decisions":decisions,"verifying":verifying,"profile":profile,"finish_runs":finish_runs}),
                 )
             })())
         })?
@@ -263,7 +295,7 @@ impl Manager {
     ) -> Result<Value> {
         let claim = self.inner.claims.lock(id);
         let t = self.get_task(id)?;
-        let mut launch_stage: Option<(crate::orchestration_profiles::OrchestrationStage, super::WorkItem, Vec<super::WorkItem>)> = None;
+        let mut launch_stage: Option<(OrchestrationStage, super::WorkItem, Vec<super::WorkItem>)> = None;
         let resolved_profile = if action == "profile" {
             let pid = value.as_str().ok_or_else(|| invalid("informe o id do perfil"))?;
             Some(
@@ -295,16 +327,11 @@ impl Manager {
                 }
                 "skip_stage" => {
                     let stage_id = value.as_str().ok_or_else(|| invalid("informe o id da etapa"))?;
-                    if !policy["finish_runs"].is_object() {
-                        policy["finish_runs"] = json!({});
-                    }
-                    policy["finish_runs"][stage_id] = json!({"status": "skipped"});
+                    set_stage(&mut policy, stage_id, json!({"status": "skipped"}));
                 }
                 "run_stage" => {
                     let stage_id = value.as_str().ok_or_else(|| invalid("informe o id da etapa"))?;
-                    let profile: crate::orchestration_profiles::OrchestrationProfile =
-                        serde_json::from_value(policy["profile"].clone())
-                            .map_err(|_| invalid("o plano não tem um perfil com etapas de fechamento"))?;
+                    let profile = profile_of(&policy).ok_or_else(|| invalid("o plano não tem um perfil com etapas de fechamento"))?;
                     let stage = profile
                         .on_finish
                         .into_iter()
@@ -340,38 +367,7 @@ impl Manager {
             record(c, id, policy, action, &value)
         })?;
         if let Some((stage, lead, items)) = launch_stage {
-            let items_summary = items
-                .iter()
-                .filter(|i| i.kind == super::WorkKind::Task)
-                .map(|i| format!("- {} ({:?})", i.fields.title, i.status))
-                .collect::<Vec<_>>()
-                .join("\n");
-            let evidence_summary = items
-                .iter()
-                .flat_map(|i| {
-                    i.fields.criteria.iter().enumerate().map(move |(idx, crit)| {
-                        let ev = i.evidence.get(idx).map(String::as_str).unwrap_or("");
-                        format!("- [{}] {}: {}", i.fields.title, crit, if ev.is_empty() { "pendente" } else { ev })
-                    })
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
-            let task_id = self.launch_plan_stage(
-                &t,
-                lead.project_id,
-                &stage,
-                &lead.fields.title,
-                &items_summary,
-                &evidence_summary,
-            )?;
-            self.inner.store.write_work(|c| {
-                let mut policy = v::control(c, id)?;
-                if !policy["finish_runs"].is_object() {
-                    policy["finish_runs"] = json!({});
-                }
-                policy["finish_runs"][&stage.id] = json!({"status": "running", "task_id": task_id});
-                record(c, id, policy, action, &value)
-            })?;
+            self.open_stage(&t, &stage, &lead, &items)?;
         }
         if action == "redirect" {
             // A mesma trava cobre a versão e a entrega. Só registre o que entrou na fila ou abriu turno.
@@ -395,46 +391,191 @@ impl Manager {
         if action == "check" {
             self.resume_lead(id);
         }
+        if action == "profile" {
+            // O perfil novo pode deixar rodar mais ao mesmo tempo.
+            self.inner.subtask_slots.limit_changed();
+        }
+        if matches!(action, "resume" | "profile" | "skip_stage") {
+            self.advance_stages(id);
+        }
         self.publish(crate::BusMessage::TaskUpdated(self.get_task(id)?));
         self.plan_state(id)
     }
 
-    pub(in crate::manager) fn plan_paused(&self, t: &Task) -> bool {
-        self.inner
-            .store
-            .read_work(|c| {
-                let mut id = Some(t.id);
-                let mut parent = t.parent_id;
-                let mut seen = std::collections::HashSet::new();
-                while let Some(key) = id {
-                    if !seen.insert(key) {
-                        anyhow::bail!("ciclo na árvore de tarefas")
-                    }
-                    if c.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM plan_controls WHERE lead=?1)",
-                        [key.to_string()],
-                        |r| r.get::<_, bool>(0),
-                    )? {
-                        return Ok(v::control(c, key)?["paused"] == true);
-                    }
-                    id = parent;
-                    parent = match id {
-                        Some(p) => c
-                            .query_row(
-                                "SELECT json_extract(data,'$.parent_id') FROM tasks WHERE id=?1",
-                                [p.to_string()],
-                                |r| r.get::<_, Option<String>>(0),
-                            )
-                            .optional()?
-                            .flatten()
-                            .map(|s| s.parse())
-                            .transpose()?,
-                        None => None,
-                    };
-                }
-                Ok(false)
+    /// O estado de uma etapa final, pela tarefa que ela abriu, e o que a ordem delas precisa saber.
+    fn stage_run(&self, policy: &Value, stage: &OrchestrationStage, all_tasks_done: bool) -> (PlanStageRun, StageState) {
+        let saved = &policy["finish_runs"][&stage.id];
+        let task_id = saved["task_id"].as_str().and_then(|s| Uuid::parse_str(s).ok());
+        let mut status = match saved["status"].as_str() {
+            Some("skipped") => PlanStageStatus::Skipped,
+            Some("failed") => PlanStageStatus::Failed,
+            Some("done") => PlanStageStatus::Done,
+            Some("running") => PlanStageStatus::Running,
+            _ if all_tasks_done && stage.gate == StageGate::Ask => PlanStageStatus::WaitingApproval,
+            _ => PlanStageStatus::Pending,
+        };
+        let mut error = saved["error"].as_str().map(str::to_owned);
+        let mut cancelled = false;
+        let task = task_id.map(|id| self.get_task(id).ok());
+        if let Some(None) = task {
+            // Apagada: não dá para saber como acabou, e abrir outra poderia repetir o que ela fez.
+            (status, cancelled) = (PlanStageStatus::Failed, true);
+            error = Some("a tarefa desta etapa foi apagada".into());
+        } else if let Some(Some(task)) = task {
+            cancelled = task.status == crate::TaskStatus::Cancelled;
+            status = if cancelled || task.status == crate::TaskStatus::Failed {
+                error = error.or_else(|| task.summary.clone());
+                PlanStageStatus::Failed
+            } else if task.status.succeeded() && !task.asking {
+                PlanStageStatus::Done
+            } else {
+                // Quem terminou perguntando ainda espera a resposta.
+                PlanStageStatus::Running
+            };
+        }
+        let attempts = saved["attempts"].as_u64().unwrap_or(u64::from(task_id.is_some()));
+        (PlanStageRun { stage_id: stage.id.clone(), label: stage.label.clone(), status, task_id, error }, StageState { status, attempts, cancelled })
+    }
+
+    /// Abre a tarefa de uma etapa final e a grava no plano. Com `claims` da coordenadora na mão.
+    fn open_stage(&self, lead_task: &Task, stage: &OrchestrationStage, lead: &WorkItem, items: &[WorkItem]) -> Result<()> {
+        let items_summary = items
+            .iter()
+            .filter(|i| i.kind == super::WorkKind::Task)
+            .map(|i| {
+                let state = match i.status {
+                    super::WorkStatus::Accepted => "aceita",
+                    super::WorkStatus::InReview => "em revisão",
+                    _ => "em aberto",
+                };
+                format!("- {} ({state})", i.fields.title)
             })
-            .unwrap_or(true)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let evidence_summary = items
+            .iter()
+            .flat_map(|i| {
+                i.fields.criteria.iter().enumerate().map(move |(idx, crit)| {
+                    let ev = i.evidence.get(idx).map(String::as_str).unwrap_or("");
+                    format!("- [{}] {}: {}", i.fields.title, crit, if ev.is_empty() { "pendente" } else { ev })
+                })
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let task_id = self.launch_plan_stage(lead_task, lead.project_id, stage, &lead.fields.title, &items_summary, &evidence_summary)?;
+        self.inner.store.write_work(|c| {
+            let mut policy = v::control(c, lead_task.id)?;
+            let attempts = policy["finish_runs"][&stage.id]["attempts"].as_u64().unwrap_or(0) + 1;
+            set_stage(&mut policy, &stage.id, json!({"status": "running", "task_id": task_id, "attempts": attempts}));
+            record(c, lead_task.id, policy, "run_stage", &json!(stage.id))
+        })
+    }
+
+    /// Uma tarefa assentou: a coordenadora pode ter fechado o plano, e a tarefa de uma etapa final, liberado a seguinte.
+    pub(in crate::manager) fn stages_after(&self, task: Uuid) {
+        let leads = self.inner.store.read_work(|c| {
+            let mut stmt = c.prepare_cached(
+                "SELECT lead FROM plan_controls WHERE json_extract(data,'$.profile') IS NOT NULL AND (lead=?1 OR instr(data,?1)>0)",
+            )?;
+            let leads = stmt.query_map([task.to_string()], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(leads)
+        });
+        match leads {
+            Ok(leads) => leads.iter().filter_map(|id| id.parse().ok()).for_each(|id| self.advance_stages(id)),
+            Err(e) => tracing::warn!(%task, "as etapas finais do plano não foram lidas: {e}"),
+        }
+    }
+
+    /// Abre a próxima etapa final automática, se o plano está pronto: tudo aceito, a coordenação declarada e parada, sem
+    /// pausa. Sem trava na mão.
+    pub(in crate::manager) fn advance_stages(&self, id: Uuid) {
+        if self.stopping() {
+            return;
+        }
+        let opened = {
+            let _claim = self.inner.claims.lock(id);
+            self.try_advance_stages(id)
+        };
+        match opened {
+            Ok(None) => {}
+            Ok(Some((label, Ok(())))) => {
+                let _ = self.notice_idle(id, format!("O plano ficou pronto e a etapa final “{label}” começou."));
+            }
+            Ok(Some((label, Err(e)))) => {
+                let _ = self.notice_idle(id, format!("A etapa final “{label}” não abriu: {e}"));
+            }
+            Err(e) => tracing::warn!(lead = %id, "as etapas finais do plano não andaram: {e}"),
+        }
+    }
+
+    /// A etapa que abriu (ou não abriu, com o motivo já gravado).
+    fn try_advance_stages(&self, id: Uuid) -> Result<Option<(String, Result<()>)>> {
+        let task = self.get_task(id)?;
+        let state = self.inner.store.read_work(|c| match super::coordinated(c, id)? {
+            Some(_) => Ok(Some(snapshot(c, id))),
+            None => Ok(None),
+        })?;
+        let Some((_, policy, lead, items)) = state.transpose()? else { return Ok(None) };
+        let Some(profile) = profile_of(&policy).filter(|p| !p.on_finish.is_empty()) else { return Ok(None) };
+        let gone = task.worktree.as_ref().is_some_and(|w| w.state == crate::model::WorktreeState::Discarded);
+        let ready = all_accepted(&items)
+            && matches!(lead.status, super::WorkStatus::InReview | super::WorkStatus::Accepted)
+            && task.status.succeeded()
+            && !task.asking
+            && !gone
+            && policy["paused"] != true
+            && policy["cancelled"] != true;
+        if !ready {
+            return Ok(None);
+        }
+        let Some(stage) = next_stage(&profile.on_finish, |stage| self.stage_run(&policy, stage, true).1) else { return Ok(None) };
+        let opened = self.open_stage(&task, stage, &lead, &items);
+        if let Err(e) = &opened {
+            // Gravado como falha: a mesma recusa não se repete a cada turno, e o painel mostra o motivo.
+            self.inner.store.write_work(|c| {
+                let mut policy = v::control(c, id)?;
+                set_stage(&mut policy, &stage.id, json!({"status": "failed", "error": e.to_string(), "attempts": STAGE_ATTEMPTS}));
+                record(c, id, policy, "stage_failed", &json!(stage.id))
+            })?;
+        }
+        self.publish(crate::BusMessage::TaskUpdated(task));
+        Ok(Some((stage.label.clone(), opened)))
+    }
+
+    pub(in crate::manager) fn plan_paused(&self, t: &Task) -> bool {
+        self.inner.store.read_work(|c| Ok(nearest_policy(c, t.id, t.parent_id, |_| true)?.is_some_and(|policy| policy["paused"] == true))).unwrap_or(true)
+    }
+
+    /// Os limites do plano a que a tarefa pertence: os do perfil gravado nele mais perto, senão os do daemon.
+    pub(in crate::manager) fn plan_limits_of(&self, t: &Task) -> PlanLimits {
+        self.inner.store.read_work(|c| self.plan_limits_in(c, t.id, t.parent_id)).unwrap_or_else(|e| {
+            tracing::warn!(task = %t.id, "não deu para ler os limites do plano: {e:#}");
+            self.plan_limits(None)
+        })
+    }
+
+    /// As correções automáticas de quem coordena `lead`.
+    pub(super) fn corrections_of(&self, c: &Connection, lead: Uuid) -> anyhow::Result<u32> {
+        Ok(self.plan_limits_in(c, lead, parent_of(c, lead)?)?.corrections)
+    }
+
+    fn plan_limits_in(&self, c: &Connection, id: Uuid, parent: Option<Uuid>) -> anyhow::Result<PlanLimits> {
+        let policy = nearest_policy(c, id, parent, |policy| !policy["profile"].is_null())?;
+        Ok(self.plan_limits(policy.as_ref().and_then(profile_of).as_ref()))
+    }
+
+    /// Os limites de um plano com este perfil. Só o que a pessoa criou tem limites próprios: o embutido segue os do daemon, que
+    /// ela pode ter mudado. `AV_MAX_SUBTASKS` protege a máquina: o perfil o baixa, nunca o passa.
+    pub(in crate::manager) fn plan_limits(&self, profile: Option<&OrchestrationProfile>) -> PlanLimits {
+        let limits = self.limits();
+        match profile.filter(|p| !p.builtin) {
+            Some(p) => PlanLimits {
+                max_active: limits.max_active.min(usize::from(p.max_parallel.max(1))),
+                retries: p.retries.into(),
+                corrections: p.corrections.into(),
+            },
+            None => PlanLimits { max_active: limits.max_active, retries: limits.work_retries.into(), corrections: limits.work_corrections.into() },
+        }
     }
 }
 

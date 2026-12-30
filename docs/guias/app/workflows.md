@@ -26,7 +26,7 @@ Em **Workflows**, no cabeçalho, clique em **Novo workflow** e escolha por onde 
 | **Novo workflow** | um passo que só lê o projeto, para você completar |
 | **Propor, confirmar e aplicar** | um agent propõe, você confirma e outro passo aplica numa cópia isolada |
 | **Implementar, revisar e corrigir** | um agent implementa, outro revisa o diff e um último corrige, só se houver problema |
-| **Dividir e distribuir** | um modelo forte divide o trabalho, você confere, cada parte vai para o modelo que dá conta e um passo junta tudo |
+| **Orquestração rápida**, **padrão** e **rigorosa** | um modelo forte divide o trabalho, você confere, cada parte vai para o modelo que dá conta e um passo junta tudo; mudam as revisões. São as [receitas do Orquestrar](assistente.md#seguir-uma-receita) |
 | **Duas leituras em paralelo** | dois modelos analisam a mesma questão sem ver um ao outro, e um terceiro junta |
 | **Revisar as mudanças** | um agent lê o que ainda não foi commitado e aponta problemas |
 
@@ -45,7 +45,10 @@ campos dele; clique no fundo para mudar o que vale para o workflow inteiro (nome
 - **O que fazer:** o pedido. **Inserir** põe no cursor uma entrada ou a resposta de um passo anterior.
 - **Roda depois de:** sem mudar nada, cada passo espera o anterior. Passos que não esperam um pelo outro rodam ao mesmo
   tempo.
-- **Condições e mais:** rodar só se algo for verdade, repetir para cada item de uma lista e o que fazer se falhar.
+- **Quem revisa:** ninguém, só você, ou outro agent. Com outro agent, os problemas voltam a quem fez até a revisão aprovar;
+  se não se resolver, a decisão é sua. **Se aprovar** diz se o passo segue sozinho ou espera você.
+- **Condições e mais:** rodar só se algo for verdade, repetir para cada item de uma lista e o que fazer se falhar. No laço, cada
+  item pode ter um nome e [esperar outros](../../referencia/workflows.md#itens-que-esperam-outros).
 
 As **entradas** são o que o workflow pergunta ao rodar. Os problemas aparecem embaixo enquanto você edita, com a linha e
 como consertar. Dá para salvar um workflow com erro, mas ele só roda sem nenhum. `Ctrl+S` salva.
@@ -66,11 +69,21 @@ resposta que o passo revisa e escolha:
 - **Refazer:** escreva o que mudar. O agent recebe a resposta anterior e o seu comentário, e a pergunta volta depois.
 - **Rejeitar e parar:** a execução termina ali.
 
+Um passo com revisão pode perguntar do mesmo jeito, também para um item só de um laço. Aí **Refazer** manda o seu comentário à
+mesma conversa de quem fez, e os outros itens seguem enquanto você decide. **Abrir a revisão** leva à conversa de quem revisou.
+O que você escrever direto na conversa de quem fez também chega a quem revisa.
+
+Se um agent terminar com uma pergunta, a execução mostra **Espera você**, e **Responder** leva à conversa dele.
+
 O tempo parado não conta no prazo. Se os passos trabalharam numa cópia isolada, a execução termina com **Revisar e
 mesclar**: o projeto só muda depois disso.
 
-**Cancelar execução** para os passos em andamento. **Retomar** começa uma execução nova, que aproveita os passos que
-terminaram bem.
+**Cancelar execução** para os passos em andamento. **Retomar** começa uma execução nova, que aproveita os passos (e, num laço,
+os itens) que terminaram bem. Também serve para a que chegou ao fim sem uma parte: só ela roda de novo, em cima do trabalho que
+já estava junto.
+
+Na lateral, as tarefas de uma execução ficam numa linha só, com o começo do pedido. Clicar nela abre a execução, e a linha de
+baixo mostra as tarefas.
 
 ## Usar um plugin num passo
 

@@ -159,7 +159,7 @@ export function profileInstruction(profile: OrchestrationProfile): string {
     `Máximo em paralelo: ${profile.max_parallel}.`,
   ];
   if (profile.on_finish.length > 0) {
-    parts.push(`Etapas pós-plano configuradas: ${profile.on_finish.map((s) => s.label).join(" -> ")}.`);
+    parts.push(`Depois do plano, o agent-vision abre estas etapas: ${profile.on_finish.map((s) => s.label).join(" -> ")}. Não as execute nem as ponha no plano.`);
   }
   return parts.join(" ");
 }

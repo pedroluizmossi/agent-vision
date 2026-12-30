@@ -21,6 +21,8 @@ pub const META_NAMESPACE: &str = "orchestration";
 /// Na orquestração direta: [`ROLE_DIRECT`].
 pub const META_ROLE: &str = "orchestration.role";
 pub const ROLE_DIRECT: &str = "direct";
+/// O id do perfil escolhido no envio: a aprovação o copia para o plano.
+pub const META_PROFILE: &str = "orchestration.profile";
 /// A ferramenta que registra a proposta; é também o nome dela em `assistant_actions`.
 pub const PROPOSE: &str = "plan_propose";
 

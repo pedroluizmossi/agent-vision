@@ -14,7 +14,7 @@ export function PlanPulse() {
   if (!decisions && !running) return null;
   return decisions ? (
     <span role="status" aria-label={t("orch.pulse.decisions", { count: decisions })} title={t("orch.pulse.decisions", { count: decisions })}
-      className="bg-primary text-primary-fg rounded-pill px-1.5 text-[0.6875rem] leading-4 font-semibold tabular-nums">{count(decisions)}</span>
+      className="bg-primary text-primary-fg rounded-pill px-1 text-[0.625rem] leading-3.5 font-semibold tabular-nums">{count(decisions)}</span>
   ) : (
     <span role="status" aria-label={t("orch.pulse.running", { count: running })} title={t("orch.pulse.running", { count: running })}
       className="bg-running size-1.5 rounded-pill" />

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Background,
   BackgroundVariant,
@@ -42,6 +42,7 @@ export const FINISH_NODE_PREFIX = "finish:";
 type LeadNodeData = {
   plan: PlanState;
   selected: boolean;
+  vertical: boolean;
   onSelect: () => void;
 };
 
@@ -49,12 +50,14 @@ type ItemNodeData = {
   plan: PlanState;
   item: PlanState["items"][number];
   selected: boolean;
+  vertical: boolean;
   onSelect: () => void;
 };
 
 type FinishNodeData = {
   run: PlanStageRun;
   selected: boolean;
+  vertical: boolean;
   onSelect: () => void;
 };
 
@@ -112,7 +115,7 @@ function LeadNode({ data }: NodeProps<LeadNodeType>) {
       data-state={state}
       data-brand={leader ? AGENT_BRAND[leader.agent] : undefined}
     >
-      <Handle type="source" position={Position.Right} id="out" isConnectable={false} />
+      <Handle type="source" position={data.vertical ? Position.Bottom : Position.Right} id="out" isConnectable={false} />
       <span aria-hidden className={cx("orch-accent", leader ? "bg-brand" : "bg-primary")} data-brand={leader ? AGENT_BRAND[leader.agent] : undefined} />
       <PlainButton
         onClick={onSelect}
@@ -159,8 +162,8 @@ function ItemNode({ data }: NodeProps<ItemNodeType>) {
       data-state={state}
       data-brand={owner ? AGENT_BRAND[owner.agent] : undefined}
     >
-      <Handle type="target" position={Position.Left} id="in" isConnectable={false} />
-      <Handle type="source" position={Position.Right} id="out" isConnectable={false} />
+      <Handle type="target" position={data.vertical ? Position.Top : Position.Left} id="in" isConnectable={false} />
+      <Handle type="source" position={data.vertical ? Position.Bottom : Position.Right} id="out" isConnectable={false} />
       <span aria-hidden className={cx("orch-accent", STATE_ACCENT[state])} />
       <PlainButton
         onClick={onSelect}
@@ -205,8 +208,8 @@ function FinishNode({ data }: NodeProps<FinishNodeType>) {
   const Icon = STATE_ICON[state];
   return (
     <div className="orch-node" data-selected={selected} data-state={state}>
-      <Handle type="target" position={Position.Left} id="in" isConnectable={false} />
-      <Handle type="source" position={Position.Right} id="out" isConnectable={false} />
+      <Handle type="target" position={data.vertical ? Position.Top : Position.Left} id="in" isConnectable={false} />
+      <Handle type="source" position={data.vertical ? Position.Bottom : Position.Right} id="out" isConnectable={false} />
       <span aria-hidden className={cx("orch-accent", STATE_ACCENT[state])} />
       <PlainButton
         onClick={onSelect}
@@ -227,10 +230,11 @@ function FinishNode({ data }: NodeProps<FinishNodeType>) {
 }
 
 const nodeTypes = { lead: LeadNode, item: ItemNode, finish: FinishNode };
-const FIT_OPTIONS = { padding: 0.18, maxZoom: 1.15 } as const;
+// Embaixo, o espaço dos botões de zoom.
+const FIT_OPTIONS = { padding: { top: "20px", x: "20px", bottom: "60px" }, maxZoom: 1.15 } as const;
 
-/** Calcula camadas topológicas a partir das dependências das entregas para um layout limpo da esquerda para a direita. */
-function layoutPlan(plan: PlanState, selectedId: string, onSelect: (id: string) => void): { nodes: TopoNode[]; edges: Edge[] } {
+/** Calcula camadas topológicas a partir das dependências das entregas: da esquerda para a direita ou, numa coluna alta, de cima para baixo. */
+function layoutPlan(plan: PlanState, selectedId: string, onSelect: (id: string) => void, vertical: boolean): { nodes: TopoNode[]; edges: Edge[] } {
   const tasks = plan.items.filter((item) => item.kind === "task");
   const ids = new Set(tasks.map((t) => t.id));
   const depth = new Map<string, number>();
@@ -268,7 +272,7 @@ function layoutPlan(plan: PlanState, selectedId: string, onSelect: (id: string) 
       type: "lead",
       position: { x: 0, y: totalHeight / 2 },
       draggable: false,
-      data: { plan, selected: selectedId === LEAD_NODE_ID, onSelect: () => onSelect(LEAD_NODE_ID) },
+      data: { vertical, plan, selected: selectedId === LEAD_NODE_ID, onSelect: () => onSelect(LEAD_NODE_ID) },
     },
   ];
 
@@ -281,7 +285,7 @@ function layoutPlan(plan: PlanState, selectedId: string, onSelect: (id: string) 
         type: "item",
         position: { x: col * colGap + 24, y: startY + idx * rowGap },
         draggable: false,
-        data: { plan, item, selected: selectedId === item.id, onSelect: () => onSelect(item.id) },
+        data: { vertical, plan, item, selected: selectedId === item.id, onSelect: () => onSelect(item.id) },
       });
     });
   }
@@ -329,7 +333,7 @@ function layoutPlan(plan: PlanState, selectedId: string, onSelect: (id: string) 
         type: "finish",
         position: { x: (maxCol + 1 + idx) * colGap + 24, y: totalHeight / 2 },
         draggable: false,
-        data: { run, selected: selectedId === nodeId, onSelect: () => onSelect(nodeId) },
+        data: { vertical, run, selected: selectedId === nodeId, onSelect: () => onSelect(nodeId) },
       });
       const active = run.status === "running";
       const stroke = active
@@ -354,6 +358,13 @@ function layoutPlan(plan: PlanState, selectedId: string, onSelect: (id: string) 
     });
   }
 
+  if (vertical) {
+    // As camadas descem, e as entregas da mesma camada ficam lado a lado.
+    for (const node of nodes) {
+      const lead = node.type === "lead" ? 10 : 0; // O cartão do coordenador é mais largo.
+      node.position = { x: (node.position.y / rowGap) * 290 - lead, y: (node.position.x / colGap) * 160 };
+    }
+  }
   return { nodes, edges };
 }
 
@@ -385,24 +396,43 @@ function TopologyInner({
   onSelect: (id: string) => void;
 }) {
   const { fitView } = useReactFlow();
-  const { nodes, edges } = useMemo(() => layoutPlan(plan, selectedId, onSelect), [plan, selectedId, onSelect]);
+  const box = useRef<HTMLDivElement>(null);
+  const [vertical, setVertical] = useState(false);
+  const { nodes, edges } = useMemo(() => layoutPlan(plan, selectedId, onSelect, vertical), [plan, selectedId, onSelect, vertical]);
   const planId = plan.lead.id;
   const countKey = plan.items.length;
 
   useEffect(() => {
     const id = requestAnimationFrame(() => void fitView(FIT_OPTIONS));
     return () => cancelAnimationFrame(id);
-  }, [planId, countKey, fitView]);
+  }, [planId, countKey, vertical, fitView]);
+
+  // A coluna do mapa muda de largura com a janela e com os painéis: sem enquadrar de novo, ele abre cortado.
+  useEffect(() => {
+    if (!box.current || typeof ResizeObserver === "undefined") return;
+    let frame = 0;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry!.contentRect;
+      setVertical(width < height);
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => void fitView(FIT_OPTIONS));
+    });
+    observer.observe(box.current);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [fitView]);
 
   return (
-    <div className="orch-canvas h-full min-h-[22rem] w-full overflow-hidden rounded-xl border border-line">
+    <div ref={box} className="orch-canvas h-full min-h-[22rem] w-full overflow-hidden rounded-xl border border-line">
       <ReactFlow
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
         fitView
         fitViewOptions={FIT_OPTIONS}
-        minZoom={0.45}
+        minZoom={0.2}
         maxZoom={1.5}
         nodesDraggable={false}
         nodesConnectable={false}

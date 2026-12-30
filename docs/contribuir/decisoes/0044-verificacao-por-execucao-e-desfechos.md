@@ -32,7 +32,7 @@ desde o começo do turno; e a liberação é do usuário, não da coordenadora (
 diagnóstico espera). Uma mudança de arquivo depois do registro não é impedida, mas o fim do turno avisa no
 item.
 
-**Revisão automática com veredito.** A revisão termina com `AV_APPROVED` ou `AV_CHANGES`. O veredito vira aviso
+**Revisão automática com veredito** (hoje na ficha, [0089](0089-ficha-da-revisao-e-etapas-finais.md))**.** A revisão termina com `AV_APPROVED` ou `AV_CHANGES`. O veredito vira aviso
 na conversa revisada e entra no registro. Os achados não são reenviados ao agent: reenviar gasta sem o usuário
 decidir.
 

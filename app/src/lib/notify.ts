@@ -7,6 +7,7 @@ import { AGENT_LABEL, type Job, type Task, type WorkflowNotice, type WorkItemCha
 import { money } from "@/lib/format";
 import { loadUserSettings, type UserSettings } from "@/lib/user-settings";
 import { itemNumber } from "@/lib/work-item-sources";
+import { noticeText } from "@/lib/workflow-text";
 import { WORKFLOW_RUN_META } from "@/lib/workflows";
 
 /** Fim de tarefa que pode gerar aviso. `review`: concluída com a worktree aberta, à espera de merge. */
@@ -225,7 +226,7 @@ export function notifyWorkflow(run: string, notice: WorkflowNotice) {
     focused: document.hasFocus(),
     viewing: location.hash.includes(run),
   });
-  if (delivery) deliver(delivery, i18next.t(`notify.workflow.${notice.status}`, { name: notice.workflow }), notice.detail);
+  if (delivery) deliver(delivery, i18next.t(`notify.workflow.${notice.status}`, { name: notice.workflow }), noticeText(i18next.t, notice));
 }
 
 /** Dispara um aviso de exemplo com as escolhas do rascunho, ainda não salvas. */

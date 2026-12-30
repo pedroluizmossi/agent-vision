@@ -49,7 +49,7 @@ export function WorkflowCard({ workflow, last, onRun, onDuplicate, onOpenRun }: 
           onClick={() => onOpenRun(last.id)}
           className="text-muted-fg hover:text-fg h-auto w-fit justify-start gap-2 border-transparent bg-transparent p-0 text-xs font-normal shadow-none"
         >
-          <WorkflowRunStatusBadge status={last.status} /> <span>{relative(last.started_at, now)}</span>
+          <WorkflowRunStatusBadge run={last} /> <span>{relative(last.started_at, now)}</span>
         </Button>
       )}
       <div className="mt-auto flex items-center gap-2">

@@ -1,0 +1,96 @@
+version: 3
+name: modelo
+title: Orquestração rigorosa
+description: Como a padrão, e você também aprova cada parte. O trabalho junto passa por outra revisão.
+inputs:
+  - { id: pedido, prompt: O que precisa ser feito, type: text, required: true }
+limits: { max_duration: 480m, max_parallel: 3 }
+steps:
+  - id: dividir
+    name: Planejar e dividir
+    level: strong
+    permission: read-only
+    timeout: 30m
+    output:
+      format: json
+      schema:
+        type: object
+        required: [resumo, partes]
+        properties:
+          resumo: { type: string }
+          partes:
+            type: array
+            minItems: 1
+            maxItems: 8
+            items:
+              type: object
+              required: [nome, nivel, depende_de, pedido, pronto_quando]
+              properties:
+                nome: { type: string }
+                nivel: { enum: [light, standard, strong] }
+                depende_de: { type: array, items: { type: string } }
+                pedido: { type: string }
+                pronto_quando: { type: array, minItems: 1, items: { type: string } }
+    prompt: |
+      Leia o projeto e divida o pedido abaixo em até 8 partes. Você não edita nada. Um pedido pequeno é uma parte só.
+
+      {{ inputs.pedido }}
+
+      Regras:
+      - Cada parte roda numa cópia separada do projeto. Em `depende_de`, diga os nomes das partes que precisam terminar antes:
+        a parte começa com o trabalho delas. Sem dependência, use uma lista vazia.
+      - Duas partes que não dependem uma da outra não podem mexer no mesmo arquivo.
+      - Em `nome`, use de uma a quatro palavras, diferentes em cada parte.
+      - Quem executa começa sem o seu contexto: em `pedido`, diga os arquivos e o que fazer em cada um.
+      - Em `pronto_quando`, diga como conferir que a parte está pronta, de preferência com um comando.
+      - Em `nivel`, use o menor que dá conta. `light`: texto, renomear, mudança já descrita linha a linha. `standard`:
+        implementar e testar o que você descreveu. `strong`: só o que ainda exige decidir.
+  - id: confirmar
+    name: Você confere a divisão
+    type: confirm
+    message: Confira as partes. Aprovar executa todas; refazer pede outra divisão com o seu comentário.
+    reviews: dividir
+  - id: executar
+    name: Executar as partes
+    level: "{{ item.nivel }}" # o nível escolhido para cada parte
+    for_each: "{{ steps.dividir.json.partes }}"
+    max_items: 8
+    parallel: 3
+    item_id: nome
+    item_needs: depende_de # quem espera outra parte começa com o trabalho dela
+    on_item_error: continue # uma parte que falha não derruba as outras
+    permission: full
+    worktree: true # cada parte na própria cópia
+    timeout: 60m
+    prompt: |
+      Faça só a parte abaixo, confira o que está em "Pronto quando" e diga em até 10 linhas o que mudou e o que ficou pendente.
+
+      {{ item.pedido }}
+
+      Pronto quando:
+      {{ item.pronto_quando | json }}
+    review:
+      # outro agent confere, os problemas voltam a quem fez, e no fim você aprova
+      level: strong
+      rounds: 3
+      confirm: true
+      timeout: 30m
+  - id: juntar
+    name: Juntar e conferir
+    level: strong
+    permission: full
+    worktree: true # começa com o trabalho de todas as partes
+    timeout: 60m
+    prompt: |
+      Esta cópia do projeto já tem o trabalho de todas as partes do pedido abaixo. Rode os testes, conserte o que quebrou na
+      junção e diga o que mudou no conjunto e como conferir.
+
+      Pedido:
+      {{ inputs.pedido }}
+
+      O que cada parte disse, na ordem da divisão. `null` é uma parte que falhou: não a refaça, diga o que ficou de fora.
+      {{ steps.executar.outputs.result }}
+    review:
+      level: strong
+      prompt: Este é o trabalho de todas as partes junto. Procure o que só quebra na junção.
+      timeout: 30m

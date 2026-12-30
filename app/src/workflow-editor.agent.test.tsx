@@ -106,6 +106,39 @@ test("escolher quem faz tira as outras formas de dizer, e o menu insere o que o 
   expect(value.match(/\{\{ steps\.propor\.output \}\}/g)).toHaveLength(2);
 });
 
+test("o passo do desenho recebe o clique do mouse, mesmo com o nó parado", async () => {
+  await openEditor();
+  const card = await screen.findByRole("button", { name: /Aplicar/, pressed: false });
+  // O jsdom não calcula quem está por baixo do ponteiro: confere a causa, o nó sem eventos e o botão que os religa.
+  expect((card.closest(".react-flow__node") as HTMLElement).style.pointerEvents).toBe("none");
+  expect(card.className).toContain("pointer-events-auto");
+});
+
+test("a revisão escolhe quem confere, guarda o que já foi escrito e some do YAML", async () => {
+  await openEditor();
+  let fields = await openStep("Aplicar");
+  const choose = async (ref: string, value: string) => expect((await agent.act({ steps: [{ ref, action: "setValue", args: [value] }] })).ok).toBe(true);
+  // O YAML de agora, e de volta ao desenho.
+  const source = async () => {
+    const { value } = await yaml();
+    fireEvent.click(screen.getByRole("radio", { name: "Desenho" }));
+    // O passo continua escolhido.
+    fields = within(await screen.findByRole("region", { name: "Passo Aplicar" }));
+    return value;
+  };
+  await choose("Quem revisa", "me");
+  expect(await source()).toContain("confirm: true");
+  await choose("Quem revisa", "level:strong");
+  type(fields.getByRole("textbox", { name: "O que conferir" }), "Rode os testes");
+  await choose("Se aprovar", "me");
+  await choose("Se ainda houver problema", "fail");
+  await choose("Quem revisa", "level:light");
+  const value = await source();
+  for (const line of ["level: light", "prompt: Rode os testes", "confirm: true", "on_reject: fail"]) expect(value).toContain(line);
+  await choose("Quem revisa", "none");
+  expect(await source()).toBe(SOURCE);
+});
+
 test("acrescentar, renomear e tirar um passo", async () => {
   await openEditor();
   await openStep("Propor a mudança");

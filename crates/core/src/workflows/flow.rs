@@ -535,6 +535,47 @@ pub fn items(value: &Value) -> Result<Vec<Value>, String> {
     }
 }
 
+/// De quais itens da lista cada um depende, pelas posições (`item_id` e `item_needs` do laço). Sem `item_needs`, nenhum
+/// depende de outro. `Err`: nome que falta, repetido ou desconhecido, ou um ciclo.
+pub fn item_order(each: &super::ForEach, list: &[Value]) -> Result<Vec<Vec<usize>>, String> {
+    let (Some(id), Some(needs)) = (&each.item_id, &each.item_needs) else { return Ok(vec![Vec::new(); list.len()]) };
+    let mut names: Vec<String> = Vec::with_capacity(list.len());
+    for (k, item) in list.iter().enumerate() {
+        let name = item.get(id).filter(|v| v.is_string() || v.is_number()).map(text_of).unwrap_or_default().trim().to_owned();
+        if name.is_empty() {
+            return Err(format!("o item {k} não tem o nome em `{id}`"));
+        }
+        if names.contains(&name) {
+            return Err(format!("dois itens se chamam `{name}` em `{id}`"));
+        }
+        names.push(name);
+    }
+    let mut out = Vec::with_capacity(list.len());
+    for (k, item) in list.iter().enumerate() {
+        let cited = match item.get(needs) {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(list)) => list.iter().map(text_of).collect(),
+            Some(value @ (Value::String(_) | Value::Number(_))) => vec![text_of(value)],
+            Some(other) => return Err(format!("`{needs}` do item `{}` precisa ser uma lista de nomes, e é {}", names[k], show(other))),
+        };
+        let mut deps = Vec::new();
+        for name in cited.iter().map(|name| name.trim()).filter(|name| !name.is_empty()) {
+            let at = names.iter().position(|n| n == name).ok_or_else(|| format!("o item `{}` espera `{name}`, que não está na lista", names[k]))?;
+            if !deps.contains(&at) {
+                deps.push(at);
+            }
+        }
+        out.push(deps);
+    }
+    // Tira, a cada volta, quem só depende de quem já saiu; o que sobra está num ciclo.
+    let mut done = vec![false; out.len()];
+    while let Some(k) = (0..out.len()).find(|k| !done[*k] && out[*k].iter().all(|d| done[*d])) {
+        done[k] = true;
+    }
+    let stuck: Vec<&str> = (0..out.len()).filter(|k| !done[*k]).map(|k| names[k].as_str()).collect();
+    if stuck.is_empty() { Ok(out) } else { Err(format!("os itens esperam uns pelos outros em círculo: {}", stuck.join(", "))) }
+}
+
 /// O valor convertido para o tipo, ou o problema.
 pub fn coerce(value: Value, kind: ValueType, of: Option<ValueType>) -> Result<Value, String> {
     match kind {
@@ -770,6 +811,26 @@ mod tests {
         let collected = |p| collect_items(vec![Some(json!(1)), None, Some(json!(3))], p);
         assert_eq!(collected(ItemError::Continue), json!([1, null, 3]));
         assert_eq!(collected(ItemError::Drop), json!([1, 3]));
+    }
+
+    #[test]
+    fn a_ordem_dos_itens_sai_dos_nomes() {
+        let each = |needs: Option<&str>| super::super::ForEach {
+            from: String::new(), max_items: None, parallel: None, on_item_error: ItemError::Fail,
+            item_id: Some("n".into()), item_needs: needs.map(Into::into),
+        };
+        let order = |list: Value| item_order(&each(Some("d")), list.as_array().unwrap());
+        // Um nome só, uma lista, um número e o repetido.
+        let list = json!([{"n": "a", "d": "b"}, {"n": "b", "d": [3, " a ", "a"]}, {"n": 3}]);
+        assert_eq!(item_order(&each(None), list.as_array().unwrap()), Ok(vec![vec![]; 3]), "sem `item_needs`, os nomes nem são lidos");
+        assert_eq!(order(list).unwrap_err(), "os itens esperam uns pelos outros em círculo: a, b");
+        assert_eq!(order(json!([{"n": "a", "d": "b"}, {"n": "b", "d": [3, ""]}, {"n": 3, "d": null}])), Ok(vec![vec![1], vec![2], vec![]]));
+        for (list, why) in [
+            (json!(["a"]), "item 0"), (json!([{"n": ""}]), "item 0"), (json!([{"n": "a"}, {"n": "a"}]), "dois itens"),
+            (json!([{"n": "a", "d": ["x"]}]), "`x`"), (json!([{"n": "a", "d": ["a"]}]), "círculo"), (json!([{"n": "a", "d": true}]), "lista de nomes"),
+        ] {
+            assert!(order(list.clone()).unwrap_err().contains(why), "{list}");
+        }
     }
 
     #[test]

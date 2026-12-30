@@ -43,7 +43,7 @@ pub use interp::{Context, InterpError, SecretText, StepValue, Template, interpol
 pub use parse::{MAX_DEPTH, MAX_FILE_BYTES, MAX_NODES, parse, parse_size};
 pub use place::Place;
 pub use run::{
-    WorkflowAsk, WorkflowNotice, WorkflowProgress, WorkflowRun, WorkflowRunItem, WorkflowRunOrigin, WorkflowRunStatus, WorkflowStepRun,
+    AskReason, ReviewPhase, StepReview, WorkflowAsk, WorkflowCause, WorkflowNotice, WorkflowProgress, WorkflowRun, WorkflowRunItem, WorkflowRunOrigin, WorkflowRunStatus, WorkflowStepRun,
     WorkflowStepStatus,
 };
 pub use spec::*;

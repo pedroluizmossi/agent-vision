@@ -1,4 +1,4 @@
-# 0089. A configuração fica com o dono dela, e a janela se adapta à largura
+# 0091. A configuração fica com o dono dela, e a janela se adapta à largura
 
 - **Estado:** aceita e implementada nas nove áreas das Configurações
 - **Data:** 2026-12-30

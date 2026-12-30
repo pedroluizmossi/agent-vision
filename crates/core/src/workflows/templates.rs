@@ -1,7 +1,8 @@
 //! Os modelos de partida do «Novo workflow», em português e em inglês: arquivos YAML comuns, embutidos no binário.
 //!
 //! **Todo modelo roda como está** (o teste os valida): escolhe o modelo pelo nível, e nunca cita uma CLI ou um plugin que a
-//! pessoa pode não ter. O texto vira um arquivo dela na criação; daí em diante, mudar o modelo não muda o que ela tem.
+//! pessoa pode não ter. Os `orchestrate-*` são também as receitas do **Orquestrar** (`app/src/lib/recipes.ts`), que guarda a cópia
+//! com o id do modelo no nome. O texto vira um arquivo dela na criação; daí em diante, mudar o modelo não muda o que ela tem.
 
 use serde::{Deserialize, Serialize};
 
@@ -24,7 +25,9 @@ macro_rules! templates {
 }
 
 const TEMPLATES: &[(&str, &str, &str)] =
-    templates!["blank", "propose-apply", "build-review", "split-work", "two-readings", "review-changes"];
+    templates![
+    "blank", "propose-apply", "build-review", "orchestrate-fast", "orchestrate-standard", "orchestrate-strict", "two-readings", "review-changes",
+];
 
 /// Um modelo, como a tela mostra. Criar a partir dele é mandar o `source` com o nome escolhido.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]

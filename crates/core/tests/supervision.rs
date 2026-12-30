@@ -448,3 +448,35 @@ async fn redirecionamento_recusado_nao_altera_historico_nem_versao() {
     assert_eq!(before["version"], after["version"]);
     m.shutdown().await;
 }
+
+/// O perfil da pessoa manda no plano dela: quantas rodam juntas e quantas correções. Trocá-lo vale na hora, sem esperar a fila andar.
+#[tokio::test]
+async fn o_perfil_do_plano_limita_as_vagas_e_as_correcoes() {
+    let s = Scene::with(Limits::default());
+    let (project, parent, first) = plan(&s).await;
+    let feature = s.mgr.work_item(project, first).unwrap().fields.parent_id;
+    let second = s.mgr.create_work_item(project, WorkKind::Task, WorkFields { title: "Outra".into(), parent_id: feature, ..Default::default() }).unwrap().id;
+    let choose = |id: &str| {
+        let state = s.mgr.plan_state(parent).unwrap();
+        s.mgr.plan_command(parent, state["version"].as_str().unwrap(), "profile", serde_json::json!(id)).unwrap();
+    };
+    let input = serde_json::json!({ "name": "Um por vez", "max_parallel": 1, "corrections": 0 });
+    let mine = s.mgr.save_orchestration_profile(serde_json::from_value(input).unwrap()).unwrap();
+    choose(&mine.id);
+    let open = |item, name: &str| s.mgr.delegate(parent, Delegation { work_item: Some(item), ..delegation(name) }).unwrap().id;
+    let one = open(first, "filha");
+    s.opened(one).await;
+    let two = open(second, "outra");
+    s.until(two, |t| t.waiting.is_some()).await;
+    assert_eq!(s.mgr.queue_position(&s.mgr.get_task(two).unwrap()), Some(1), "só uma vaga");
+    choose("standard");
+    s.opened(two).await;
+    choose(&mine.id);
+    s.go("filha");
+    let child = s.at(one, 1, TaskStatus::Completed).await;
+    let refused = s.mgr.send_to_child(parent, &child, "ajuste".into()).unwrap_err().to_string();
+    assert!(refused.contains("limite de correções"), "{refused}");
+    s.go("outra");
+    s.at(two, 1, TaskStatus::Completed).await;
+    s.go("pai");
+}

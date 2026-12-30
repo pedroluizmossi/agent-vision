@@ -119,6 +119,28 @@ Avisa a tarefa que delegou você sem parar o seu trabalho: uma mudança que afet
 | `text` | string | sim | O aviso, curto (até 2.000 caracteres). |
 | `urgent` | boolean | não | Faz quem delegou ver o aviso na hora, se estiver esperando. Só para o que muda o trabalho dela agora; um a cada 5 minutos. |
 
+## Ferramentas da revisão
+
+A tarefa que revisa a worktree de outra (a revisão automática ou a pedida com `review`) recebe a `changes`, com o diff, e a `finish_review`, que registra o resultado em campos. O daemon confere a ficha na hora e recusa a que falta algo. Quem delegou a vê em `review`, no `result`. Um passo de workflow recebe só a `changes`; quem revisa um passo recebe as duas. No Oh My Pi elas saem por `av_call`.
+
+### `changes`
+
+O diff da worktree em que você está, desde o commit de onde ela partiu (com arquivos novos e mudanças sem commit): o que a tarefa que você revisa mudou ou, num passo de workflow, o que os passos anteriores mudaram. Sem `path`, a lista de arquivos e o diff de todos, cortado se for grande; com `path`, o diff só daquele arquivo.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `path` | string | não | Caminho de um arquivo, como aparece na lista. |
+
+### `finish_review`
+
+Registra o resultado da sua revisão. Chame uma vez, no fim, antes da resposta final: é isto que aprova a entrega ou a devolve. `approved` só sem problema grave nem médio. Para corrigir a ficha, chame de novo: vale a última. A resposta final continua em texto, para uma pessoa ler.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `approved` | boolean | sim | `true` se a entrega pode seguir como está. |
+| `findings` | array de object | não | Os problemas, um por item. Obrigatório quando `approved` é `false`. |
+| `checked` | array de string | sim | O que você conferiu de verdade: o comando que rodou e o resultado, ou os arquivos que leu. |
+
 ## Plano à vista
 
 A tarefa do Claude Code que não é só leitura recebe a `update_plan`, sempre carregada, para manter o [plano da conversa](../guias/app/tarefa.md#plano-do-agent), menos com `AV_AGENT_PLAN=0` ou `AV_CLAUDE_PLAN_TOOLS=0`. As outras CLIs usam a ferramenta delas.

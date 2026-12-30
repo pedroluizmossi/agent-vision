@@ -19,6 +19,8 @@ edita arquivos pela própria CLI, e delega o que é longo, paralelo ou merece re
 
 Há dois começos, e a execução do plano é a mesma nos dois:
 
+- **Um pedido com passos previsíveis:** use **Orquestrar** e escolha uma [receita](#seguir-uma-receita). O agent-vision segue os
+  mesmos passos toda vez.
 - **Um projeto, um chat só:** use **Orquestrar** ou **Planejar com agents**. A conversa propõe o plano e ela mesma o
   coordena.
 - **Vários projetos ou mais de uma orquestração:** [peça ao Assistente](#do-pedido-ao-plano). Cada plano aprovado vira
@@ -50,6 +52,47 @@ recebe mensagens se ele for reaberto.
 A conversa roda numa worktree própria, criada já na proposta, se o perfil pedir isolamento e o projeto for um repositório
 git com ao menos um commit. Senão, roda na pasta do projeto. Se você desistir do plano, descarte a worktree como a de
 qualquer tarefa. A decisão está no [ADR 0076](../../contribuir/decisoes/0076-orquestracao-direta.md).
+
+### Seguir uma receita
+
+Em **Orquestrar** e em **Planejar com agents**, a linha **Receita** troca a conversa por um [workflow](workflows.md) pronto. O pedido
+que você escreve vai para o primeiro passo, e a tela abre a execução.
+
+| Receita | O que acontece |
+| --- | --- |
+| **Rápido** | um agent divide o pedido, você confere a divisão, cada parte é feita numa cópia do projeto e um passo junta tudo |
+| **Padrão** | o mesmo, com um revisor em cada parte; os problemas voltam a quem fez |
+| **Rigoroso** | o mesmo, você também aprova cada parte, e o trabalho junto passa por outra revisão |
+
+Uma parte que depende de outra espera por ela e começa com o trabalho dela. Se uma parte falhar, as que dependem dela não abrem,
+as outras seguem, e o passo final diz o que ficou de fora. **Retomar** tenta de novo só o que faltou. O projeto só muda quando você mescla no fim.
+
+Cada receita vira um arquivo seu no primeiro uso, com o nome `orchestrate-fast`, `orchestrate-standard` ou `orchestrate-strict`. **Ver e
+editar os passos** o abre, e o que você mudar passa a valer no Orquestrar. Para voltar à receita original, apague o arquivo em
+**Workflows**. O modelo de cada passo sai dos [níveis de modelo](../niveis-de-modelo.md). Uma receita não recebe anexos.
+
+Escolha **Conversar e coordenar** quando o plano pode mudar no caminho: um agent propõe, coordena e refaz o plano com você. Os
+perfis que você criou aparecem na mesma linha.
+
+### Etapas depois do plano
+
+Um [perfil seu](../../contribuir/decisoes/0046-perfis-e-etapas-de-orquestracao.md) pode ter **etapas pós-plano**: um bot ou
+um preset que roda no fim, por exemplo para abrir o pull request. O perfil escolhido no envio fica gravado no plano quando
+você o aprova. Mudar ou apagar o perfil depois não muda esse plano; para trocar, use **Perfil do fluxo** no painel dele.
+
+- **Quando começam:** com todas as entregas aceitas e o coordenador parado, com o objetivo pronto para a sua revisão. Com o
+  plano pausado, elas esperam.
+- **Automático** abre sozinha. **Pedir clique antes** espera você no painel do plano.
+- **Uma por vez, em ordem.** A que roda, a que espera o clique e a que falhou seguram as seguintes. No painel dá para
+  executar de novo ou pular.
+- A etapa que você cancelou, ou que não abriu, não é repetida sozinha.
+
+Cada etapa que abre sozinha deixa um aviso na conversa do coordenador. Escolher um perfil com etapas automáticas num plano já
+pronto as abre na hora.
+
+O perfil que você cria também limita o plano: quantas tarefas rodam juntas, quantas novas tentativas automáticas e quantas
+correções por tarefa. O cartão da proposta já mostra esses números. O máximo em paralelo nunca passa do limite de subtarefas de
+**Configurações → Sistema**. Sem perfil seu, valem os [limites do daemon](../../referencia/ambiente.md).
 
 ### Central de orquestração
 

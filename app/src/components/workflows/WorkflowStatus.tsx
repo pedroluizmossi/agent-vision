@@ -1,11 +1,12 @@
 import { useTranslation } from "react-i18next";
-import type { TaskStatus, WorkflowDiagnostic, WorkflowRunStatus, WorkflowStepRun } from "@/api";
+import type { TaskStatus, WorkflowDiagnostic, WorkflowRun, WorkflowRunStatus, WorkflowStepRun } from "@/api";
 import { STATUS_TEXT, StatusDot } from "@/components/StatusBadge";
 import { cx } from "@/lib/cx";
+import { runStatus } from "@/lib/workflows";
 import { PlainButton } from "@/components/PlainButton";
 
 // A execução e os passos usam as cores e as formas dos estados das tarefas, com o texto do workflow.
-const RUN_LOOK: Record<WorkflowRunStatus, TaskStatus> = {
+export const RUN_LOOK: Record<WorkflowRunStatus, TaskStatus> = {
   running: "running",
   waiting_human: "waiting",
   succeeded: "completed",
@@ -29,15 +30,16 @@ function Status({ look, label }: { look: TaskStatus; label: string }) {
   );
 }
 
-export function WorkflowRunStatusBadge({ status }: { status: WorkflowRunStatus }) {
+export function WorkflowRunStatusBadge({ run }: { run: Pick<WorkflowRun, "status" | "waiting_since"> }) {
   const { t } = useTranslation();
+  const status = runStatus(run);
   return <Status look={RUN_LOOK[status]} label={t(`workflows.status.${status}`)} />;
 }
 
 /** O estado de um passo; o da confirmação diz se ela espera você ou o que você respondeu. */
-export function WorkflowStepStatusBadge({ step, confirm = false }: { step: Pick<WorkflowStepRun, "status" | "ask">; confirm?: boolean }) {
+export function WorkflowStepStatusBadge({ step, confirm = false }: { step: Pick<WorkflowStepRun, "status" | "ask" | "question">; confirm?: boolean }) {
   const { t } = useTranslation();
-  if (step.ask) return <Status look="waiting" label={t("workflows.step.waiting_human")} />;
+  if (step.ask || (step.question && step.status === "running")) return <Status look="waiting" label={t("workflows.step.waiting_human")} />;
   const answered = confirm && (step.status === "succeeded" || step.status === "failed");
   return <Status look={STEP_LOOK[step.status]} label={t(answered ? `workflows.confirm.${step.status}` : `workflows.step.${step.status}`)} />;
 }

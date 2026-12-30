@@ -74,6 +74,7 @@ export function StepInspector({ doc, step, onEdit, onSelect, onReveal }: {
       </header>
       <TextRow label={t("workflows.field.name")} value={field("name")} onChange={put("name")} />
       {step.type === "agent" && <AgentFields step={step} refs={refs} set={set} put={put} />}
+      {step.type === "agent" && <ReviewFields step={step} refs={refs} set={set} />}
       {step.type === "confirm" && (
         <>
           <AreaRow label={t("workflows.field.message")} rows={4} value={field("message")} references={refs} onChange={put("message")} />
@@ -103,12 +104,14 @@ export function StepInspector({ doc, step, onEdit, onSelect, onReveal }: {
               <>
                 <TextRow label={t("workflows.field.forEach")} value={field("for_each")} hint={t("workflows.field.forEachHint")}
                   onChange={(value) => set(value === ""
-                    ? { for_each: undefined, max_items: undefined, parallel: undefined, on_item_error: undefined }
+                    ? { for_each: undefined, max_items: undefined, parallel: undefined, on_item_error: undefined, item_id: undefined, item_needs: undefined }
                     : { for_each: value, max_items: step.fields.max_items ?? 10 })} />
                 {step.fields.for_each !== undefined && (
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-2 items-start gap-3">
                     <TextRow label={t("workflows.field.maxItems")} value={field("max_items")} onChange={(value) => set({ max_items: numberOr(value) })} />
                     <TextRow label={t("workflows.field.parallel")} value={field("parallel")} placeholder="1" onChange={(value) => set({ parallel: numberOr(value) })} />
+                    <TextRow label={t("workflows.field.itemId")} value={field("item_id")} hint={t("workflows.field.itemIdHint")} onChange={put("item_id")} />
+                    <TextRow label={t("workflows.field.itemNeeds")} value={field("item_needs")} hint={t("workflows.field.itemNeedsHint")} onChange={put("item_needs")} />
                   </div>
                 )}
               </>
@@ -190,6 +193,53 @@ function AgentFields({ step, refs, set, put }: { step: StepDoc; refs: readonly s
             onChange={(value) => set({ output: value === "json" ? { format: "json" } : undefined })} />
         )}
       </div>
+    </>
+  );
+}
+
+/** Quem confere o trabalho antes de o passo acabar: outro agent, você ou os dois. */
+function ReviewFields({ step, refs, set }: { step: StepDoc; refs: readonly string[]; set: Set }) {
+  const { t } = useTranslation();
+  const presets = usePresets().data ?? [];
+  const review = step.fields.review && typeof step.fields.review === "object" ? (step.fields.review as Record<string, unknown>) : undefined;
+  const field = (key: string) => (review ? fieldText(review, key) : undefined);
+  const [level, agent, preset] = [field("level"), field("agent"), field("preset")];
+  const kind = cliOf(agent);
+  const byAgent = Boolean(level || agent || preset);
+  const who = !review ? "none" : level ? `level:${level}` : agent ? `agent:${kind ? CLI_NAME[kind] : agent}` : preset ? `preset:${preset}` : "me";
+  const change = (fields: Record<string, unknown>) =>
+    set({ review: Object.fromEntries(Object.entries({ ...review, ...fields }).filter(([, value]) => value !== undefined)) });
+  const choices: Choice[] = [
+    { value: "none", label: t("workflows.review.none") },
+    { value: "me", label: t("workflows.review.me") },
+    ...(level?.includes("{{") ? [{ value: who, label: t("workflows.editor.levelByItem") }] : []),
+    ...MODEL_LEVELS.map((name: ModelLevel) => ({ value: `level:${name}`, label: t("workflows.who.level", { level: t(`levels.${name}`) }) })),
+    ...(Object.keys(CLI_NAME) as AgentKind[]).map((name) => ({ value: `agent:${CLI_NAME[name]}`, label: AGENT_LABEL[name] })),
+    ...presets.map((p) => ({ value: `preset:${p.name}`, label: t("workflows.who.preset", { name: p.name }) })),
+  ];
+  return (
+    <>
+      <ChoiceRow label={t("workflows.field.review")} value={who} choices={choices} hint={t(byAgent ? "workflows.review.agentHint" : "workflows.review.hint")}
+        onChange={(value) => {
+          if (value === "none") return set({ review: undefined });
+          if (value === "me") return set({ review: { confirm: true } });
+          const [key, ...rest] = value.split(":");
+          change({ level: undefined, agent: undefined, preset: undefined, model: undefined, effort: undefined, [key!]: rest.join(":"), confirm: byAgent ? review?.confirm : undefined });
+        }} />
+      {byAgent && (
+        <>
+          <ChoiceRow label={t("workflows.review.after")} value={field("confirm") === "true" ? "me" : "go"}
+            choices={["go", "me"].map((value) => ({ value, label: t(`workflows.review.after.${value}`) }))}
+            onChange={(value) => change({ confirm: value === "me" ? true : undefined })} />
+          <div className="grid grid-cols-2 items-start gap-3">
+            <TextRow label={t("workflows.review.max")} value={field("rounds") ?? ""} placeholder="2" onChange={(value) => change({ rounds: numberOr(value) })} />
+            <ChoiceRow label={t("workflows.review.stuck")} value={field("on_reject") ?? "ask"}
+              choices={["ask", "fail", "continue"].map((value) => ({ value, label: t(`workflows.review.stuck.${value}`) }))}
+              onChange={(value) => change({ on_reject: value === "ask" ? undefined : value })} />
+          </div>
+          <AreaRow label={t("workflows.review.prompt")} rows={3} value={field("prompt") ?? ""} references={refs} onChange={(value) => change({ prompt: value === "" ? undefined : value })} />
+        </>
+      )}
     </>
   );
 }

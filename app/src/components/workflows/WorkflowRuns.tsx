@@ -10,7 +10,7 @@ import { cx } from "@/lib/cx";
 import { useProjects } from "@/lib/daemon";
 import { duration, relative } from "@/lib/format";
 import { useScope } from "@/lib/workspaces";
-import { isOpenRun, runRatio, runTitle, sortRuns } from "@/lib/workflows";
+import { isOpenRun, runRatio, runStatus, runTitle, sortRuns } from "@/lib/workflows";
 import { PlainButton } from "@/components/PlainButton";
 
 /** As execuções (as que esperam você primeiro) e, ao lado, a escolhida. Segue o espaço de trabalho escolhido no cabeçalho. */
@@ -60,11 +60,11 @@ function RunRow({ run, project, selected, onSelect }: {
         className={cx("hover:bg-muted/60 flex w-full flex-col gap-1.5 p-3 text-start", selected && "bg-muted")}>
         <span className="flex items-center justify-between gap-2">
           <span className="truncate text-sm font-medium">{runTitle(run)}</span>
-          <WorkflowRunStatusBadge status={run.status} />
+          <WorkflowRunStatusBadge run={run} />
         </span>
         {open && progress.total > 0 && (
           <span aria-hidden className="bg-muted rounded-pill block h-1 overflow-hidden">
-            <span className={cx("av-bar rounded-pill block h-full", run.status === "waiting_human" ? "bg-waiting" : "bg-running")} style={{ width: `${runRatio(progress) * 100}%` }} />
+            <span className={cx("av-bar rounded-pill block h-full", runStatus(run) === "waiting_human" ? "bg-waiting" : "bg-running")} style={{ width: `${runRatio(progress) * 100}%` }} />
           </span>
         )}
         <span className="text-muted-fg flex flex-wrap gap-x-2 text-xs tabular-nums">

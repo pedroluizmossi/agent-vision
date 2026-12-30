@@ -191,7 +191,9 @@ fn ignora_mensagens_internas() {
 fn avisa_do_workflow_so_quem_le_e_sem_a_pergunta() {
     use av_core::workflows::{WorkflowNotice, WorkflowRunStatus};
     let run = uuid::Uuid::new_v4();
-    let notice = WorkflowNotice { workflow: "revisar".into(), status: WorkflowRunStatus::WaitingHuman, detail: "Pode?".into() };
+    // O motivo e o item também ficam de fora: é o conteúdo do trabalho.
+    let (about, ask) = (Some("Parte: API".into()), Some(av_core::workflows::AskReason::Approved));
+    let notice = WorkflowNotice { workflow: "revisar".into(), status: WorkflowRunStatus::WaitingHuman, detail: "Pode?".into(), about, ask, cause: None };
     let changed = |notice| av_core::BusMessage::WorkflowRunChanged { run, notice };
     let reads = ["workflows:read".to_owned()];
     let sent = event(changed(Some(notice.clone())), &reads).unwrap();

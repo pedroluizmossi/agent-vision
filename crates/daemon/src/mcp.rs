@@ -172,8 +172,9 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
             coordinates: coordinates.filter(|_| assigned && delegate).map(|item| item.id),
         }));
     }
-    if Manager::uses_review(&task) {
-        out.sources.push(Box::new(ReviewSource { manager: s.manager.clone(), task: id }));
+    let (changes, form) = (Manager::uses_review(&task), Manager::uses_review_form(&task));
+    if changes || form {
+        out.sources.push(Box::new(ReviewSource { manager: s.manager.clone(), task: id, changes, form }));
     }
     // A conversa do assistente (ADR 0039): a marca é do daemon e a tarefa não tem mãe.
     if Manager::uses_assistant_tools(&task) {
@@ -953,6 +954,16 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
         let diff = call(reader.id, "tools/call", json!({ "name": "changes", "arguments": {} })).await;
         let text = diff["result"]["content"][0]["text"].as_str().unwrap();
         assert!(text.contains("-antes") && text.contains("+depois"), "{diff}");
+        // O passo não é uma revisão: não registra ficha. Quem revisa recebe as duas, e o erro volta como resposta da ferramenta.
+        let refused = call(reader.id, "tools/call", json!({ "name": "finish_review", "arguments": {} })).await;
+        assert_eq!(refused["result"]["isError"], true, "{refused}");
+        let review = crate::tool_sources::ReviewSource { manager: manager.clone(), task: reader.id, changes: true, form: true };
+        let tools = review.catalog().await.unwrap().tools;
+        assert_eq!(tools.iter().map(|t| t["name"].as_str().unwrap()).collect::<Vec<_>>(), ["changes", "finish_review"]);
+        assert_eq!(tools[1]["inputSchema"]["properties"]["findings"]["items"]["required"], json!(["severity", "problem"]));
+        let incomplete = json!({ "approved": false, "checked": ["li"] });
+        let answer = review.call("finish_review", &incomplete).await.unwrap();
+        assert!(answer["isError"] == true && answer["content"][0]["text"].as_str().unwrap().contains("`findings`"), "{answer}");
         // Sem a marca do motor, a ferramenta nem existe.
         let other = step("read_only", None);
         let denied = call(other.id, "tools/call", json!({ "name": "changes", "arguments": {} })).await;

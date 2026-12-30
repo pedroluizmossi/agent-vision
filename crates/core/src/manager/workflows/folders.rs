@@ -16,7 +16,8 @@
 //! - **Refazer** um passo com worktree própria continua nela, com o que a versão anterior deixou. A tentativa nova do
 //!   `retry` e a retomada de um passo que falhou começam uma limpa.
 //! - **No fim sobra uma revisão por trabalho:** a execução que termina sem falhas encerra as worktrees cujo trabalho já
-//!   está inteiro na de outro passo ([`Manager::close_absorbed`]). Com falha, nada é encerrado: a retomada usa todas.
+//!   está inteiro na de outro passo ([`Manager::close_absorbed`]) e anota qual ([`META_ABSORBED`]). Com um passo que falhou, nada
+//!   é encerrado: a retomada usa todas. Com só um item de laço que falhou, encerra, e a retomada parte da que absorveu.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -34,6 +35,8 @@ use crate::workflows::{Place, WorkflowStepRun, WorkflowStepStatus, place};
 /// [`OWN_WORKTREE`]. É o que dá a ela a ferramenta `changes` ([`Manager::reviewed_task`]).
 pub(in crate::manager) const META_WORKTREE: &str = "workflow-run.worktree";
 pub(super) const OWN_WORKTREE: &str = "own";
+/// Chave de `meta` da tarefa cuja worktree foi encerrada porque o trabalho dela já está inteiro na de outra: o id desta.
+const META_ABSORBED: &str = "workflow-run.absorbed";
 /// De quanto em quanto tempo o passo que espera uma worktree ocupada olha de novo, em segundos.
 pub(super) const BUSY_WAIT_SECS: u64 = 2;
 
@@ -162,6 +165,18 @@ impl Manager {
         Ok(Folder::New { carry })
     }
 
+    /// A pasta com o trabalho de `from` junto. Só uma worktree nova recebe: numa pasta compartilhada ele já está lá.
+    pub(super) fn with_work_of(&self, folder: Folder, from: &[Uuid]) -> std::result::Result<Folder, String> {
+        let Folder::New { mut carry } = folder else { return Ok(folder) };
+        for owner in from {
+            self.worktree_left(*owner)?;
+            if !carry.contains(owner) {
+                carry.push(*owner);
+            }
+        }
+        Ok(Folder::New { carry })
+    }
+
     /// A worktree em que a tarefa `owner` deixou trabalho, aberta ou já mesclada. `Err`: foi descartada ou apagada.
     fn worktree_left(&self, owner: Uuid) -> std::result::Result<Option<TaskWorktree>, String> {
         let task = match off_runtime(|| self.inner.store.get_task(owner)) {
@@ -175,6 +190,37 @@ impl Manager {
             }
             wt => Ok(wt.clone()),
         }
+    }
+
+    fn note_absorbed(&self, source: Uuid, into: Uuid) {
+        tracing::info!(task = %source, into = %into, "worktree encerrada: o trabalho dela está na de outro passo");
+        let noted = off_runtime(|| {
+            self.inner.store.update_task(source, |task| {
+                task.meta.insert(META_ABSORBED.to_owned(), into.to_string());
+                true
+            })
+        });
+        if let Err(e) = noted {
+            tracing::warn!(task = %source, "não deu para anotar onde o trabalho ficou: {e:#}");
+        }
+    }
+
+    /// A linha com as worktrees em que o trabalho dela está agora: a que outro passo absorveu no fim vira a dele.
+    pub(super) fn with_live_work(&self, row: &WorkflowStepRun) -> WorkflowStepRun {
+        let mut worktrees: Vec<Uuid> = Vec::new();
+        for owner in &row.worktrees {
+            let mut at = *owner;
+            // Uma execução retomada mais de uma vez faz uma corrente; o limite só guarda contra um dado estragado.
+            for _ in 0..64 {
+                let task = off_runtime(|| self.inner.store.get_task(at)).ok().flatten();
+                let Some(into) = task.and_then(|t| t.meta.get(META_ABSORBED)?.parse().ok()) else { break };
+                at = into;
+            }
+            if !worktrees.contains(&at) {
+                worktrees.push(at);
+            }
+        }
+        WorkflowStepRun { worktrees, ..row.clone() }
     }
 
     /// Se o trabalho que o passo deixou ainda existe (a retomada só reaproveita o que dá para continuar).
@@ -301,8 +347,9 @@ impl Manager {
         handle.spawn(async move {
             for (source, into) in pairs {
                 let Some(inner) = mgr.upgrade() else { return };
-                match (Manager { inner }).absorb_worktree(source, into).await {
-                    Ok(_) => tracing::info!(task = %source, into = %into, "worktree encerrada: o trabalho dela está na de outro passo"),
+                let mgr = Manager { inner };
+                match mgr.absorb_worktree(source, into).await {
+                    Ok(_) => mgr.note_absorbed(source, into),
                     Err(e) => tracing::debug!(task = %source, into = %into, "a worktree do passo continua aberta: {e}"),
                 }
             }

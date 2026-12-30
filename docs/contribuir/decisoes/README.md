@@ -128,4 +128,6 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0086](0086-saida-do-comando-que-segura-o-agent.md) | A saída do comando que segura o agent | 2026-12-30 |
 | [0087](0087-uma-aba-do-navegador-por-tarefa.md) | Cada tarefa trabalha na própria aba do navegador | 2026-12-30 |
 | [0088](0088-o-que-os-agents-fazem-no-navegador.md) | O agent usa e depura a página, sem o protocolo inteiro nem o disco | 2026-12-30 |
-| [0089](0089-configuracao-fica-com-o-dono.md) | A configuração fica com o dono dela, e a janela se adapta à largura | 2026-12-30 |
+| [0089](0089-ficha-da-revisao-e-etapas-finais.md) | Ficha da revisão e etapas finais que rodam sozinhas | 2026-12-30 |
+| [0090](0090-revisao-e-ordem-nos-workflows.md) | Revisão dentro do passo e itens que esperam outros nos workflows | 2026-12-30 |
+| [0091](0091-configuracao-fica-com-o-dono.md) | A configuração fica com o dono dela, e a janela se adapta à largura | 2026-12-30 |

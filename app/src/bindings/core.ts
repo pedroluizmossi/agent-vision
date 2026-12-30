@@ -214,6 +214,11 @@ answer?: string,
 message?: string, created_at: string, };
 
 /**
+ * Por que o trabalho revisado espera a pessoa. A tela o diz no idioma dela; [`AskReason::text`] é o texto do daemon.
+ */
+export type AskReason = { "kind": "ready" } | { "kind": "approved" } | { "kind": "rejected", rounds: number, } | { "kind": "not_opened", detail: string, } | { "kind": "not_finished" } | { "kind": "no_verdict" } | { "kind": "deleted" } | { "kind": "fix_failed", detail: string, } | { "kind": "fix_not_sent", detail: string, };
+
+/**
  * Uma mudança que o assistente pediu: o registro do que ele fez, ou quis fazer, na conversa.
  */
 export type AssistantAction = { id: string, 
@@ -2638,6 +2643,31 @@ supported: boolean,
 active: boolean, };
 
 /**
+ * Um problema que o revisor achou.
+ */
+export type ReviewFinding = { severity: ReviewSeverity, problem: string, file: string | null, line: number | null, fix: string | null, };
+
+/**
+ * O resultado de uma revisão.
+ */
+export type ReviewForm = { approved: boolean, 
+/**
+ * Os mais graves primeiro.
+ */
+findings: Array<ReviewFinding>, 
+/**
+ * O que o revisor conferiu, nas palavras dele.
+ */
+checked: Array<string>, };
+
+/**
+ * Em que pé está a revisão de um passo (`review:`).
+ */
+export type ReviewPhase = "reviewing" | "fixing" | "asking" | "done";
+
+export type ReviewSeverity = "high" | "medium" | "low";
+
+/**
  * O que voltar a uma mensagem faria.
  */
 export type RewindPreview = { 
@@ -3097,6 +3127,31 @@ at: number, };
  * Situação do statusline de uma conta.
  */
 export type StatuslineState = "none" | "other" | "installed";
+
+/**
+ * A revisão do trabalho de um passo ou de um item do laço.
+ */
+export type StepReview = { phase: ReviewPhase, 
+/**
+ * A tarefa de quem revisa. Vazio quando só a pessoa revisa.
+ */
+task: string | null, 
+/**
+ * Correções já pedidas a quem fez.
+ */
+rounds: number, 
+/**
+ * A última ficha.
+ */
+form: ReviewForm | null, 
+/**
+ * A primeira conversa da revisão falhou, e esta é a segunda.
+ */
+reopened: boolean, 
+/**
+ * O que a pessoa mandou refazer, na ordem. Vale sobre o pedido original, e quem revisa precisa saber.
+ */
+asked?: Array<string>, };
 
 /**
  * Por que um turno parou antes de acabar.
@@ -4439,7 +4494,7 @@ changes: Array<WorkItemChange>,
 mentions: Array<WorkItemMention>, };
 
 /**
- * A pergunta aberta de um passo `confirm`.
+ * A pergunta aberta de um passo `confirm` ou de um trabalho revisado que a pessoa decide.
  */
 export type WorkflowAsk = { 
 /**
@@ -4447,9 +4502,19 @@ export type WorkflowAsk = {
  */
 message: string, 
 /**
+ * O motivo, no trabalho revisado; o passo `confirm` só tem a mensagem.
+ */
+reason?: AskReason, 
+/**
  * O passo cuja saída a pessoa revisa, e que ela pode mandar refazer.
  */
 reviews?: string | null, };
+
+/**
+ * Por que um passo ou uma execução acabou assim, nos casos do dia a dia. A tela o diz no idioma dela; [`WorkflowCause::text`] é o
+ * texto do daemon. O erro de quem escreve o workflow (referência, schema, condição) continua só em texto.
+ */
+export type WorkflowCause = { "kind": "task_failed", task: string, detail: string, } | { "kind": "task_cancelled", task: string, } | { "kind": "task_deleted" } | { "kind": "waited", name: string, } | { "kind": "item_failed", name: string, detail: string, } | { "kind": "rejected", comment: string | null, } | { "kind": "review", reason: AskReason, found: string, } | { "kind": "dependency", step: string, } | { "kind": "condition" } | { "kind": "cancelled_by_person" } | { "kind": "deadline" } | { "kind": "step_cancelled", step: string, } | { "kind": "step_failed", step: string, detail: string, } | { "kind": "step_rejected", step: string, comment: string | null, } | { "kind": "with_failures", names: Array<string>, };
 
 /**
  * Um problema do arquivo, com a posição e o caminho do campo.
@@ -4519,7 +4584,11 @@ status: WorkflowRunStatus,
 /**
  * O começo da pergunta, ou por que a execução falhou.
  */
-detail: string, };
+detail: string, 
+/**
+ * O passo ou item de que o aviso trata, e o motivo como dado, para a tela dizer no idioma dela.
+ */
+about?: string, ask?: AskReason, cause?: WorkflowCause, };
 
 /**
  * O teto de autonomia de um passo, nos dois níveis do agent-vision (ADR 0050). A tarefa nunca recebe mais que isso.
@@ -4582,6 +4651,10 @@ inputs: { [key in string]: string }, status: WorkflowRunStatus, started_at: stri
  */
 error: string | null, 
 /**
+ * O mesmo motivo como dado, quando a tela sabe dizê-lo no idioma dela.
+ */
+cause?: WorkflowCause, 
+/**
  * Segundos em que a execução ficou parada esperando uma pessoa (não contam no `max_duration`).
  */
 waited_secs: number, 
@@ -4636,6 +4709,10 @@ inputs: { [key in string]: string }, status: WorkflowRunStatus, started_at: stri
  * Por que falhou, foi cancelada ou parou.
  */
 error: string | null, 
+/**
+ * O mesmo motivo como dado, quando a tela sabe dizê-lo no idioma dela.
+ */
+cause?: WorkflowCause, 
 /**
  * Segundos em que a execução ficou parada esperando uma pessoa (não contam no `max_duration`).
  */
@@ -4700,6 +4777,10 @@ output_hash: string | null,
  */
 truncated: boolean, started_at: string | null, finished_at: string | null, error: string | null, 
 /**
+ * O motivo do `error` como dado, quando a tela sabe dizê-lo no idioma dela.
+ */
+cause?: WorkflowCause, 
+/**
  * Tentativas repetidas pelo `retry` até agora (0: a primeira).
  */
 attempt: number, 
@@ -4727,6 +4808,18 @@ previous?: string | null,
  * No passo `confirm`: a pergunta aberta para a pessoa. Vazio quando não espera ninguém.
  */
 ask: WorkflowAsk | null, 
+/**
+ * Como a pessoa conhece o item do laço (`item_id`, ou o próprio item se é um texto).
+ */
+label?: string | null, 
+/**
+ * A tarefa (de quem faz ou de quem revisa) que terminou perguntando à pessoa e espera a resposta na conversa dela.
+ */
+question?: string | null, 
+/**
+ * A revisão do trabalho, no passo com `review:`.
+ */
+review?: StepReview | null, 
 /**
  * A saída foi reaproveitada da execução retomada (o id dela).
  */

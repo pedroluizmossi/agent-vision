@@ -574,7 +574,7 @@ async fn for_each_com_parallel_on_item_error_e_reduce() {
     let run = s.start("laco-falha");
     s.finish(run, "doc[0]", TaskStatus::Failed, "quebrou");
     assert_eq!(s.status(run), WorkflowRunStatus::Failed);
-    assert!(s.row(run, "doc").error.unwrap().contains("o item 0 falhou"));
+    assert!(s.row(run, "doc").error.unwrap().contains(&format!("o item {run} falhou")), "o item se diz pelo nome: aqui, o próprio texto");
 }
 
 /// O pedido de um passo `http`/`command` que o daemon de mentira recebeu.

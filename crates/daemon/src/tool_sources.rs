@@ -36,6 +36,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use av_core::review_form::FINISH_REVIEW;
 use av_core::{Manager, McpServerRef};
 use futures_util::future::BoxFuture;
 use serde_json::{Map, Value, json};
@@ -572,10 +573,14 @@ impl ToolSource for TerminalOrchestration {
 
 // ------------------------------------------------------------------ revisão
 
-/// A ferramenta `changes`, para a tarefa que revisa a worktree de outra (`TaskSpec::review_of`).
+/// A ferramenta `changes`, para quem revisa a worktree de outra tarefa ou começa numa com o trabalho de outros passos.
 pub(crate) struct ReviewSource {
     pub manager: Manager,
     pub task: Uuid,
+    /// Há uma worktree de outro para ver: recebe a `changes`.
+    pub changes: bool,
+    /// É uma revisão: recebe a `finish_review`.
+    pub form: bool,
 }
 
 impl ToolSource for ReviewSource {
@@ -588,25 +593,28 @@ impl ToolSource for ReviewSource {
     }
 
     fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
-        Box::pin(async {
-            let tool = &av_core::orchestration::CHANGES;
-            Ok(SourceCatalog {
-                tools: vec![json!({
-                    "name": tool.name,
-                    "description": tool.doc,
-                    "inputSchema": av_core::orchestration::input_schema(tool),
-                })],
-                ..Default::default()
-            })
-        })
+        let changes = &av_core::orchestration::CHANGES;
+        let tools: Vec<Value> = self
+            .changes
+            .then_some(changes)
+            .into_iter()
+            .chain(self.form.then_some(&FINISH_REVIEW))
+            .map(|tool| json!({ "name": tool.name, "description": tool.doc, "inputSchema": av_core::orchestration::input_schema(tool) }))
+            .collect();
+        Box::pin(async move { Ok(SourceCatalog { tools, ..Default::default() }) })
     }
 
     fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, CallError>> {
         Box::pin(async move {
-            if tool != av_core::orchestration::CHANGES.name {
+            let outcome = if self.changes && tool == av_core::orchestration::CHANGES.name {
+                av_core::orchestration::changes(&self.manager, self.task, arguments).await
+            } else if self.form && tool == FINISH_REVIEW.name {
+                let (manager, task, arguments) = (self.manager.clone(), self.task, arguments.clone());
+                let done = crate::routes::off_runtime(move || manager.finish_review(task, &arguments)).await;
+                done.unwrap_or_else(|_| Err(av_core::ManagerError::Invalid("o registro foi interrompido: tente de novo".into()))).map_err(|e| e.to_string())
+            } else {
                 return Err(format!("ferramenta desconhecida: {tool}").into());
-            }
-            let outcome = av_core::orchestration::changes(&self.manager, self.task, arguments).await;
+            };
             let is_error = outcome.is_err();
             Ok(text_result(outcome.unwrap_or_else(|e| e), is_error))
         })

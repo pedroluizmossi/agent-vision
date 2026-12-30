@@ -6,6 +6,9 @@ import type { WorkflowInfo, WorkflowInput, WorkflowProgress, WorkflowRun, Workfl
 export const WORKFLOWS_KEY = ["workflows"] as const;
 export const WORKFLOW_RUNS_KEY = ["workflow-runs"] as const;
 
+/** A consulta das execuções abertas; uma só, para quem a usa dividir a mesma resposta. */
+export const OPEN_RUNS = { open: true };
+
 /** A `meta` com que o daemon marca a tarefa de um passo: a execução, o passo e o workflow. */
 export const WORKFLOW_RUN_META = "workflow-run.id";
 export const WORKFLOW_NAME_META = "workflow-run.name";
@@ -43,6 +46,10 @@ export function freeTitle(base: string, taken: readonly string[]): string {
 /** A execução ainda pode andar sozinha ou espera a pessoa. */
 export const isOpenRun = (status: WorkflowRunStatus) => status === "running" || status === "waiting_human";
 
+/** O estado para a pessoa: a que roda, mas parou numa pergunta de um agent, também espera por ela. */
+export const runStatus = (run: Pick<WorkflowRun, "status" | "waiting_since">): WorkflowRunStatus =>
+  run.status === "running" && run.waiting_since ? "waiting_human" : run.status;
+
 /** Retomar só vale para a que não terminou bem; a que terminou com avisos (`error`) também. */
 export const canResumeRun = (run: Pick<WorkflowRun, "status" | "error">) =>
   !isOpenRun(run.status) && (run.status !== "succeeded" || Boolean(run.error));
@@ -53,7 +60,7 @@ export const runRatio = ({ total, done, failed }: WorkflowProgress) => (total > 
 /** As que esperam a pessoa primeiro, depois as que rodam, depois as outras; em cada grupo, as mais novas. */
 export function sortRuns(runs: readonly WorkflowRunItem[]): WorkflowRunItem[] {
   const rank = (status: WorkflowRunStatus) => (status === "waiting_human" ? 0 : status === "running" ? 1 : 2);
-  return [...runs].sort((a, b) => rank(a.status) - rank(b.status) || Date.parse(b.started_at) - Date.parse(a.started_at));
+  return [...runs].sort((a, b) => rank(runStatus(a)) - rank(runStatus(b)) || Date.parse(b.started_at) - Date.parse(a.started_at));
 }
 
 /** O passo e os itens do laço dele (`passo[0]`, `passo[1]`...), na ordem. */

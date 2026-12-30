@@ -5,11 +5,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { NetworkIcon, ArrowUpRightIcon } from "lucide-react";
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { AGENT_LABEL, api, type AgentKind, type Autonomy, type Project, type Task } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { ASSISTANT_CONVERSATION, ASSISTANT_FOLDER, ASSISTANT_ROLE, DIRECT_ORCHESTRATION, ORCHESTRATION_ROLE, useAssistantSettings } from "@/lib/assistant";
+import { ASSISTANT_CONVERSATION, ASSISTANT_FOLDER, ASSISTANT_ROLE, DIRECT_ORCHESTRATION, ORCHESTRATION_PROFILE, ORCHESTRATION_ROLE, useAssistantSettings } from "@/lib/assistant";
 import { profileInstruction, useOrchestrationProfiles } from "@/lib/orchestration";
 import { cx } from "@/lib/cx";
 import { clearDraft, useDraftState, useDropEmptyDraft } from "@/lib/drafts";
@@ -24,7 +24,9 @@ import { LineAccount } from "./AccountPicker";
 import { ComposerLine, LineAutonomy, LineSelect } from "./ComposerLine";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys, useOpeningBot } from "./ComposerParts";
 import { AgentFace } from "./TaskFace";
-import { PlainButton } from "@/components/PlainButton";
+import { knownMode, OrchestrateMode, profileOf } from "./orchestration/OrchestrateMode";
+import { isRecipe, type Recipe, useStartRecipe } from "@/lib/recipes";
+import { validateRootSearch } from "@/router-search";
 
 export interface Folder {
   key: string;
@@ -122,9 +124,15 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   const picking = targets.find((f) => f.path === chosen);
   const folder = assistant ? undefined : picking ?? (coordinate && targets.length > 1 ? undefined : targets[0]);
   const projects = useEffectiveProjects();
-  const [profileId, setProfileId] = usePersistentState<string>("av.orchProfile", "standard");
+  // Uma receita (workflow) ou a conversa que coordena. `av.orchProfile`: o perfil de antes de haver as receitas.
+  const [savedMode, setMode] = usePersistentState<string | null>("av.orchMode", null);
+  const [oldProfile] = usePersistentState<string>("av.orchProfile", "standard");
   const orchProfiles = useOrchestrationProfiles(Boolean(coordinate)).data ?? [];
-  const chosenProfile = orchProfiles.find((p) => p.id === profileId) ?? orchProfiles[0];
+  const mode = knownMode(savedMode, oldProfile, orchProfiles);
+  const recipe = coordinate && isRecipe(mode) ? mode : null;
+  const startRecipe = useStartRecipe();
+  const navigate = useNavigate();
+  const chosenProfile = profileOf(mode, orchProfiles);
   const project = folder ? projectOf(folder.path, projects) : null;
   const choice = useRunChoice({ cwd: folder?.path, agent: chosenAgent });
   const agent = chosenAgent ?? choice?.agent ?? settings.agent;
@@ -162,7 +170,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   const mention = useFileMention(project?.id, prompt, setPrompt, undefined, withBots ? bot.bots : undefined, context);
   const agentOk = agents.some((a) => a.kind === agent);
   const [opening, setOpening] = useDraftState(scope, "opening", false);
-  const canSend = (assistant || !!folder) && agentOk && prompt.trim() !== "" && !context.busy && !submit.isPending && !opening && !sending && !draft.uploading;
+  const canSend = (assistant || !!folder) && agentOk && prompt.trim() !== "" && !context.busy && !submit.isPending && !startRecipe.isPending && !opening && !sending && !draft.uploading;
 
   /** A conversa abriu: o rascunho acabou, mesmo que o formulário já tenha saído da tela. */
   const finish = (task: Task) => {
@@ -195,11 +203,31 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
     }
   };
 
+  /** Uma receita não abre conversa: a execução é que mostra a divisão a conferir e o andamento. */
+  const sendToRecipe = async (recipe: Recipe, target: Project) => {
+    if (draft.ready.length > 0) return setError(t("orch.recipe.attachments"));
+    setSending(true);
+    try {
+      const request = context.hasItems ? await context.resolve(prompt.trim()) : prompt.trim();
+      const started = await startRecipe.mutateAsync({ recipe, project: target.id, request });
+      input?.clear?.(prompt);
+      context.clear();
+      if (scope) clearDraft(scope);
+      setPrompt("");
+      void navigate({ to: "/workflows", search: (s) => ({ ...validateRootSearch(s), tab: "runs", run: started.id }) });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSending(false);
+    }
+  };
+
   const send = async () => {
     if (!canSend) return;
     setError(null);
     if (assistant) return sendToAssistant();
     if (!folder) return;
+    if (recipe && project) return sendToRecipe(recipe, project);
     if (bot.asked && context.hasItems) {
       setError(t("context.bot"));
       return;
@@ -225,7 +253,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
         ...request,
         chat: true,
         // A autonomia quem decide é o daemon: só leitura até a aprovação do plano, completa depois.
-        ...(coordinate ? { autonomy: "full", isolated: chosenProfile?.isolated ?? true, meta: { [ORCHESTRATION_ROLE]: DIRECT_ORCHESTRATION } } : {}),
+        ...(coordinate ? { autonomy: "full", isolated: chosenProfile?.isolated ?? true, meta: { [ORCHESTRATION_ROLE]: DIRECT_ORCHESTRATION, ...(chosenProfile && { [ORCHESTRATION_PROFILE]: chosenProfile.id }) } } : {}),
       }));
       input?.clear?.(prompt);
       context.clear();
@@ -259,8 +287,8 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
         <div className="flex flex-wrap items-center gap-3">
           <span className="grid size-9 place-items-center rounded-md bg-primary/10 text-primary"><NetworkIcon className="size-5" aria-hidden /></span>
           <div className="min-w-40 flex-1">
-            <h2 className="text-sm font-semibold">{t(coordinate ? "orch.mode" : "orch.invite")}</h2>
-            <p className="text-xs text-muted-fg">{t(coordinate ? "orch.template" : "orch.hint")}</p>
+            <h2 className="text-sm font-semibold">{t(recipe ? "orch.recipe.title" : coordinate ? "orch.mode" : "orch.invite")}</h2>
+            <p className="text-xs text-muted-fg">{t(recipe ? "orch.recipe.about" : coordinate ? "orch.template" : "orch.hint")}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {onCoordinate && <Button type="button" disabled={opening || submit.isPending} onClick={(event) => {
@@ -273,27 +301,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
             </Link>
           </div>
         </div>
-        {coordinate && orchProfiles.length > 0 && (
-          <div className="border-line flex flex-wrap items-center gap-1.5 border-t pt-2 text-xs">
-            <span className="text-muted-fg me-1 font-medium">{t("orch.profiles.active")}:</span>
-            {orchProfiles.map((p) => (
-              <PlainButton
-                key={p.id}
-                aria-pressed={chosenProfile?.id === p.id}
-                onClick={() => setProfileId(p.id)}
-                title={p.description || p.name}
-                className={cx(
-                  "cursor-pointer rounded-pill border px-2.5 py-0.5 text-xs font-medium transition-colors",
-                  chosenProfile?.id === p.id
-                    ? "bg-primary text-primary-fg border-primary"
-                    : "border-line bg-muted/40 text-muted-fg hover:text-fg",
-                )}
-              >
-                {p.name}
-              </PlainButton>
-            ))}
-          </div>
-        )}
+        {coordinate && <OrchestrateMode mode={mode} profiles={orchProfiles} onChange={setMode} />}
       </div>}
       <MessageBox
         draft={draft}
@@ -308,7 +316,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
         }
         end={
           <>
-            {showOptions && <TurnOptionsButton
+            {showOptions && !recipe && <TurnOptionsButton
               agent={agentOk ? agent : null}
               account={run.account}
               base={{ autonomy, model: base?.model ?? null, effort: base?.effort ?? null }}
@@ -344,7 +352,8 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
       </MessageBox>
       {withBots && bot.hint}
       <ComposerLine>
-        <LineSelect
+        {/* Numa receita, cada passo diz o próprio modelo. */}
+        {!recipe && <LineSelect
           label={t("chat.agent")}
           value={agentOk ? agent : null}
           items={agents.map((a) => ({ value: a.kind, label: AGENT_LABEL[a.kind] }))}
@@ -356,8 +365,8 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
             // Modelo e esforço são do catálogo de cada CLI.
             setOptions({});
           }}
-        />
-        <LineAccount run={run} onChange={setAccount} />
+        />}
+        {!recipe && <LineAccount run={run} onChange={setAccount} />}
         {coordinate ? <LineSelect
           label={t("orch.project")}
           icon={<NetworkIcon aria-hidden className="size-3.5" />}
@@ -379,7 +388,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
       {assistant && assistantLevel && (
         <p className={cx("text-xs", assistantLevel === "full" ? "text-blocked" : "text-muted-fg")}>{t(`assistant.hint.${assistantLevel}`)}</p>
       )}
-      {coordinate && <p className="text-muted-fg text-xs">{t(folder ? "orch.access" : targets.length ? "orch.chooseProject" : "orch.noProject")}</p>}
+      {coordinate && <p className="text-muted-fg text-xs">{t(folder ? (recipe ? "orch.recipe.access" : "orch.access") : targets.length ? "orch.chooseProject" : "orch.noProject")}</p>}
     </form>
   );
 }

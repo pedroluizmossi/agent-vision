@@ -2,18 +2,24 @@ import { memo, useEffect, useMemo } from "react";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
+import { WorkflowIcon } from "lucide-react";
 import { isSettled, type Project, type Task } from "@/api";
 import { useTasks } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
 import { taskHeading, taskName } from "@/lib/task-name";
 import { setSubtasksOpen, useSidebarState } from "@/lib/sidebar-state";
-import { aggregateStatus, childProgress, nestSubtasks, type ChildProgress } from "@/lib/task-tree";
+import { aggregateStatus, childProgress, nestSubtasks, type ChildProgress, type NestedTask } from "@/lib/task-tree";
 import { TaskMenu } from "@/components/menus/TaskMenu";
 import { TaskDuration } from "@/components/LiveTime";
 import { SidebarRow } from "@/components/SidebarRow";
 import { StatusDot } from "@/components/StatusBadge";
+import { RUN_LOOK } from "@/components/workflows/WorkflowStatus";
 import { TaskCli, TaskMark } from "@/components/TaskFace";
+import { useWorkflowRuns } from "@/lib/daemon/workflows";
+import { groupRuns, runGroupKey } from "@/lib/run-groups";
+import { runStatus } from "@/lib/workflows";
+import { validateRootSearch } from "@/router-search";
 import { EntryMenu, NestedToggle, PinnedMark, ProjectShortcut, RowState, Section, ShowMore, SidebarDate, SubtaskMark, SUBTASKS_PREFIX, useLimited } from "./sidebar-parts";
 
 export function TaskItems({ project, tasks, filtered, label, stateKey }: { project?: Project; tasks: Task[]; filtered: boolean; label: string; stateKey: string }) {
@@ -32,15 +38,30 @@ export function TaskItems({ project, tasks, filtered, label, stateKey }: { proje
     () => nestSubtasks([...tasks].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))),
     [tasks],
   );
-  const selected = nested.findIndex((n) => n.task.id === current || n.subtasks.some((s) => s.id === current));
-  const selectedParent = selected >= 0 && nested[selected]!.task.id !== current ? nested[selected]!.task.id : undefined;
+  // As tarefas de uma execução de workflow ficam juntas numa linha: uma receita abre uma por parte e outra por revisão.
+  const entries = useMemo(() => groupRuns(nested), [nested]);
+  const holds = (n: NestedTask) => n.task.id === current || n.subtasks.some((s) => s.id === current);
+  const selected = entries.findIndex((entry) => entry.tasks.some(holds));
+  const holder = selected >= 0 ? entries[selected]!.tasks.find(holds)! : undefined;
+  const selectedParent = holder && holder.task.id !== current ? holder.task.id : undefined;
+  const selectedRun = selected >= 0 ? entries[selected]!.run : undefined;
   useEffect(() => {
     if (selectedParent) setSubtasksOpen(selectedParent, true);
-  }, [selectedParent]);
-  const page = useLimited(nested, selected);
+    if (selectedRun) setSubtasksOpen(runGroupKey(selectedRun), true);
+  }, [selectedParent, selectedRun]);
+  const page = useLimited(entries, selected);
+  const taskRows = ({ task, subtasks }: NestedTask, prefix?: string) => {
+    const open = !!expanded[task.id];
+    const items = [<TaskOption key={task.id} task={task} progress={progress.get(task.id)} nested={prefix !== undefined} prefix={prefix} />];
+    if (subtasks.length > 0) {
+      items.push(<SubtasksToggle key={`${SUBTASKS_PREFIX}${task.id}`} parent={task} subtasks={subtasks} open={open} />);
+      if (open) items.push(...subtasks.map((sub) => <TaskOption key={sub.id} task={sub} progress={progress.get(sub.id)} nested />));
+    }
+    return items;
+  };
 
   return (
-    <Section title={translate("sidebar.taskCount", { count: nested.length })} stateKey={stateKey} reveal={selected >= 0}
+    <Section title={translate("sidebar.taskCount", { count: entries.length })} stateKey={stateKey} reveal={selected >= 0}
       action={project && <ProjectShortcut project={project} />}>
         {tasks.length === 0 ? <p className="text-muted-fg px-1 text-xs">{translate(filtered ? "sidebar.noMatchingTasks" : "sidebar.noTasks")}</p> : (
           <Listbox
@@ -53,22 +74,64 @@ export function TaskItems({ project, tasks, filtered, label, stateKey }: { proje
               if (id.startsWith(SUBTASKS_PREFIX)) {
                 const parent = id.slice(SUBTASKS_PREFIX.length);
                 setSubtasksOpen(parent, !expanded[parent]);
+              } else if (id.startsWith(RUN_PREFIX)) {
+                navigate({ to: "/workflows", search: (s) => ({ ...validateRootSearch(s), tab: "runs", run: id.slice(RUN_PREFIX.length) }) });
               } else navigate({ to: "/tasks/$taskId", params: { taskId: id }, search: (s) => s });
             }}
           >
-            {page.visible.flatMap(({ task, subtasks }) => {
-              const open = !!expanded[task.id];
-              const items = [<TaskOption key={task.id} task={task} progress={progress.get(task.id)} />];
-              if (subtasks.length > 0) {
-                items.push(<SubtasksToggle key={`${SUBTASKS_PREFIX}${task.id}`} parent={task} subtasks={subtasks} open={open} />);
-                if (open) items.push(...subtasks.map((sub) => <TaskOption key={sub.id} task={sub} progress={progress.get(sub.id)} nested />));
-              }
-              return items;
+            {page.visible.flatMap(({ run, name, tasks: inside }) => {
+              if (!run) return inside.flatMap((n) => taskRows(n));
+              const key = runGroupKey(run);
+              const open = !!expanded[key];
+              return [
+                <RunOption key={RUN_PREFIX + run} run={run} name={name} tasks={inside.map((n) => n.task)} />,
+                <RunToggle key={SUBTASKS_PREFIX + key} value={SUBTASKS_PREFIX + key} tasks={inside.map((n) => n.task)} open={open} />,
+                ...(open ? inside.flatMap((n) => taskRows(n, `${name}: `)) : []),
+              ];
             })}
           </Listbox>
         )}
         <ShowMore {...page} />
     </Section>
+  );
+}
+
+const RUN_PREFIX = "run:";
+
+/** A execução de um workflow: abre a tela dela. Fora da lista (muito antiga), o estado é o das tarefas. */
+function RunOption({ run, name, tasks }: { run: string; name: string; tasks: Task[] }) {
+  const { t } = useTranslation();
+  const found = useWorkflowRuns().data?.find((item) => item.id === run);
+  const status = found ? RUN_LOOK[runStatus(found)] : aggregateStatus(tasks) ?? "completed";
+  const state = found ? t(`workflows.status.${runStatus(found)}`) : t(`task.status.${status}`);
+  // O que a pessoa pediu: é o que distingue duas execuções do mesmo workflow.
+  const request = Object.values(found?.inputs ?? {}).find((value) => value.trim())?.trim().split("\n", 1)[0];
+  return (
+    <div className="av-entry relative min-w-0">
+      <ListboxItem value={RUN_PREFIX + run} label={name} title={[t("sidebar.openRun", { name }), request].filter(Boolean).join("\n")}
+        className="av-enter av-sidebar-row group flex w-full min-w-0 flex-col rounded-md text-left">
+        <SidebarRow
+          mark={<WorkflowIcon aria-hidden className="text-muted-fg size-4" />}
+          title={name}
+          extra={request && <span className="text-muted-fg line-clamp-2 text-xs">{request}</span>}
+          meta={<>
+            <StatusDot status={status} title={state} />
+            <span className={cx(status === "waiting" ? "text-waiting" : "sr-only")}>{state}</span>
+            <span className="ml-auto shrink-0 tabular-nums"><SidebarDate iso={tasks.at(-1)!.created_at} /></span>
+          </>}
+        />
+      </ListboxItem>
+    </div>
+  );
+}
+
+function RunToggle({ value, tasks, open }: { value: string; tasks: Task[]; open: boolean }) {
+  const { t } = useTranslation();
+  const status = aggregateStatus(tasks) ?? "completed";
+  const state = t(`task.status.${status}`);
+  return (
+    <NestedToggle value={value} name={t(open ? "sidebar.hideRunTasks" : "sidebar.showRunTasks", { count: tasks.length, status: state })}
+      total={tasks.length} text={t("sidebar.runTaskCount", { count: tasks.length })} open={open} mark={<StatusDot status={status} title={state} />} />
   );
 }
 
@@ -89,8 +152,15 @@ function SubtasksToggle({ parent, subtasks, open }: { parent: Task; subtasks: Ta
   );
 }
 
-const TaskOption = memo(function TaskOption({ task: t, progress, nested = false }: { task: Task; progress?: ChildProgress; nested?: boolean }) {
+const TaskOption = memo(function TaskOption({ task: t, progress, nested = false, prefix }: {
+  task: Task;
+  progress?: ChildProgress;
+  nested?: boolean;
+  /** O começo do título que a linha de cima já diz. */
+  prefix?: string;
+}) {
   const { t: translate } = useTranslation();
+  const heading = taskHeading(t);
   return (
     <TaskMenu task={t}>
       <div className={cx("av-entry relative min-w-0", nested && "ms-4")}>
@@ -104,7 +174,7 @@ const TaskOption = memo(function TaskOption({ task: t, progress, nested = false 
         >
           <SidebarRow
             mark={<TaskMark task={t} metadata />}
-            title={<><PinnedMark task={t} />{taskHeading(t)}</>}
+            title={<><PinnedMark task={t} />{prefix && heading.startsWith(prefix) ? heading.slice(prefix.length) : heading}</>}
             extra={<>
               <RowState task={t} />
               {t.status === "waiting" && <WaitingProgress progress={progress} />}{" "}

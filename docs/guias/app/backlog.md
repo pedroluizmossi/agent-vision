@@ -142,7 +142,23 @@ continua sendo o que pega isso. A decisão está na
 
 Para verificar uma feature ou um épico, inicie a coordenação em uma worktree isolada. Use isolamento também nas tarefas. Num plano isolado, cada entrega precisa ser declarada, revisada (quando a tarefa exige) e integrada na worktree da coordenadora. A suíte do conjunto é opcional ([ADR 0046](../../contribuir/decisoes/0046-perfis-e-etapas-de-orquestracao.md)): sem ela, ou com ela falhando, o plano ainda pode ir para a sua revisão.
 
-Cada executora declara evidências por critério com `finish_work_item`. Quando a tarefa exige revisão, a coordenadora pede `delegate(review)` sobre a entrega parada. O revisor recebe o diff e os critérios e pode rodar os testes. Só a última linha `AV_APPROVED` em um turno bem-sucedido e sem pergunta libera essa revisão. A coordenadora consulta o resultado, devolve achados por `send` e integra por `merge` na própria worktree. O quadro só libera o aceite depois da integração. Quando o item não exige a sua revisão, o merge conclui a entrega automaticamente, inclusive com **Exigir integração antes do aceite** ligado: o merge é essa integração. As tarefas que dependiam dela ficam liberadas.
+Cada executora declara evidências por critério com `finish_work_item`. Quando a tarefa exige revisão, a coordenadora pede `delegate(review)` sobre a entrega parada. O revisor recebe o diff e os critérios, pode rodar os testes e termina com a [ficha da revisão](#ficha-da-revisão). Só uma ficha aprovada, num turno que acabou bem e sem pergunta, libera essa revisão. A coordenadora recebe os problemas junto com a entrega, devolve por `send` e integra por `merge` na própria worktree. O quadro só libera o aceite depois da integração. Quando o item não exige a sua revisão, o merge conclui a entrega automaticamente, inclusive com **Exigir integração antes do aceite** ligado: o merge é essa integração. As tarefas que dependiam dela ficam liberadas.
+
+### Ficha da revisão
+
+O revisor registra o resultado em campos, com a ferramenta `finish_review`:
+
+- se aprova ou não;
+- cada problema, com gravidade (**Grave**, **Média** ou **Leve**), arquivo, linha e como consertar;
+- o que ele conferiu.
+
+O daemon confere a ficha na hora e a devolve ao revisor quando falta algo. Com um problema grave ou médio, ela não pode ser
+aprovada; os leves entram como sugestão. A ficha aparece na conversa do revisor e, no plano, ao abrir a entrega na
+**Central de orquestração**. O revisor que não alcança a ferramenta ainda pode terminar a resposta com `AV_APPROVED` ou
+`AV_CHANGES` numa linha só. Com as duas coisas, vale a ficha. A decisão está no
+[ADR 0089](../../contribuir/decisoes/0089-ficha-da-revisao-e-etapas-finais.md).
+
+### Entrega sem alterações e relatório final
 
 Uma entrega que não alterou nenhum arquivo, como a de uma tarefa que só confere, também passa por `merge`: a worktree encerra como integrada, sem commit novo, e o item é liberado. A declaração e a revisão exigida continuam valendo. O `discard` dessa entrega faz o mesmo; sem a revisão exigida, ou com mudanças depois da declaração, ele só descarta, e o item continua esperando a integração.
 

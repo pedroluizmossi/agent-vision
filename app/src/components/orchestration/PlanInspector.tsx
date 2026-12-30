@@ -1,4 +1,5 @@
 import { PlanAnswer } from "@/components/orchestration/PlanAnswer";
+import { ReviewFormCard } from "@/components/ReviewFormCard";
 import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -286,6 +287,15 @@ export function PlanInspector({
             <ExternalLinkIcon aria-hidden className="size-3.5" />
           </Button>
         </div>
+
+        {plan.reviews?.[selectedItem.id] && (
+          <div className="space-y-1.5">
+            <ReviewFormCard form={plan.reviews[selectedItem.id]!.form} />
+            <Link to="/tasks/$taskId" params={{ taskId: plan.reviews[selectedItem.id]!.reviewer }} search={(s) => s} className="text-primary text-xs">
+              {t("review.form.open")}
+            </Link>
+          </div>
+        )}
 
         {selectedItem.note && (
           <div className="space-y-1 text-xs">

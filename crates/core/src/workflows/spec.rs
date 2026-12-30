@@ -325,6 +325,67 @@ pub struct ForEach {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parallel: Option<i64>,
     pub on_item_error: ItemError,
+    /// O campo do item que dá o nome dele, único na lista.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item_id: Option<String>,
+    /// O campo do item com os nomes dos itens que precisam terminar bem antes ([`super::flow::item_order`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item_needs: Option<String>,
+}
+
+/// Correções pedidas depois de uma revisão com problemas: o padrão e o maior `review.rounds`.
+pub const DEFAULT_REVIEW_ROUNDS: u32 = 2;
+pub const MAX_REVIEW_ROUNDS: u32 = 5;
+
+/// A revisão do trabalho de um passo de agent, antes de ele acabar: outro agent confere na mesma pasta e responde com a ficha
+/// ([`crate::review_form`]); os problemas voltam a quem fez, na mesma conversa, até `rounds` vezes.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct ReviewSpec {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// O que conferir, além do pedido original.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rounds: Option<i64>,
+    pub on_reject: ReviewReject,
+    /// A pessoa também aprova, depois do agent (ou sozinha, sem agent nenhum).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub confirm: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timeout_secs: Option<u64>,
+}
+
+impl ReviewSpec {
+    pub fn rounds(&self) -> u32 {
+        self.rounds.map_or(DEFAULT_REVIEW_ROUNDS, |n| n.clamp(0, i64::from(MAX_REVIEW_ROUNDS)) as u32)
+    }
+
+    /// Um agent revisa; sem ele, só a pessoa.
+    pub fn has_agent(&self) -> bool {
+        self.level.is_some() || self.agent.is_some() || self.preset.is_some()
+    }
+}
+
+/// O que acontece quando as correções acabam e a revisão ainda aponta problemas.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewReject {
+    /// A pessoa decide, com os problemas à vista (o padrão).
+    #[default]
+    Ask,
+    /// O passo (ou o item) falha.
+    Fail,
+    /// O trabalho segue como está.
+    Continue,
 }
 
 impl ForEach {
@@ -727,6 +788,8 @@ pub struct AgentStep {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree: Option<bool>,
     pub output: Output,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review: Option<ReviewSpec>,
 }
 
 /// O teto de autonomia de um passo, nos dois níveis do agent-vision (ADR 0050). A tarefa nunca recebe mais que isso.

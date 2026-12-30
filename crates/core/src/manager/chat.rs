@@ -487,6 +487,14 @@ impl Manager {
 
     /// Continua a conversa com as opções do turno (anexos, autonomia e modelo).
     pub fn send_message_with(&self, id: Uuid, text: String, mut options: MessageOptions) -> Result<Task> {
+        if options.from_user {
+            let asked = text.clone();
+            let text = options.with_note(text);
+            return self.with_step_request(id, &asked, || {
+                let _claim = self.inner.claims.lock(id);
+                self.send_locked(id, text, options, TurnOrigin::User)
+            });
+        }
         let text = options.with_note(text);
         let _claim = self.inner.claims.lock(id);
         self.send_locked(id, text, options, TurnOrigin::User)
@@ -697,6 +705,14 @@ impl Manager {
     /// [`Manager::queue_message`] com o que vale na fila: anexos, esforço e [`MessageOptions::enter_turn`]. Com ele, na
     /// sessão viva, a mensagem entra no turno em andamento sem interromper nada, na ordem da fila (ADR 0073).
     pub fn queue_message_opts(&self, id: Uuid, text: String, mut options: MessageOptions) -> Result<Task> {
+        if options.from_user {
+            let asked = text.clone();
+            let text = options.with_note(text);
+            return self.with_step_request(id, &asked, || {
+                let _claim = self.inner.claims.lock(id);
+                self.queue_locked(id, text, options)
+            });
+        }
         let text = options.with_note(text);
         let _claim = self.inner.claims.lock(id);
         self.queue_locked(id, text, options)
