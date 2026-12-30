@@ -54,6 +54,10 @@ pub struct WorkflowRun {
     /// Por que falhou, foi cancelada ou parou.
     #[serde(default)]
     pub error: Option<String>,
+    /// O mesmo motivo como dado, quando a tela sabe dizê-lo no idioma dela.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cause: Option<WorkflowCause>,
     /// Segundos em que a execução ficou parada esperando uma pessoa (não contam no `max_duration`).
     #[serde(default)]
     pub waited_secs: u32,
@@ -98,6 +102,7 @@ impl WorkflowRun {
             started_at: Utc::now(),
             finished_at: None,
             error: None,
+            cause: None,
             waited_secs: 0,
             waiting_since: None,
             resumed_from: None,
@@ -175,6 +180,16 @@ pub struct WorkflowNotice {
     pub status: WorkflowRunStatus,
     /// O começo da pergunta, ou por que a execução falhou.
     pub detail: String,
+    /// O passo ou item de que o aviso trata, e o motivo como dado, para a tela dizer no idioma dela.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub about: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub ask: Option<AskReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cause: Option<WorkflowCause>,
 }
 
 impl WorkflowNotice {
@@ -182,7 +197,7 @@ impl WorkflowNotice {
     const MAX_DETAIL: usize = 200;
 
     pub fn new(run: &WorkflowRun, status: WorkflowRunStatus, detail: &str) -> Self {
-        WorkflowNotice { workflow: run.label().to_owned(), status, detail: detail.chars().take(Self::MAX_DETAIL).collect() }
+        WorkflowNotice { workflow: run.label().to_owned(), status, detail: detail.chars().take(Self::MAX_DETAIL).collect(), about: None, ask: None, cause: None }
     }
 }
 
@@ -262,6 +277,10 @@ pub struct WorkflowStepRun {
     pub finished_at: Option<DateTime<Utc>>,
     #[serde(default)]
     pub error: Option<String>,
+    /// O motivo do `error` como dado, quando a tela sabe dizê-lo no idioma dela.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cause: Option<WorkflowCause>,
     /// Tentativas repetidas pelo `retry` até agora (0: a primeira).
     #[serde(default)]
     pub attempt: u32,
@@ -337,6 +356,61 @@ pub struct StepReview {
     pub asked: Vec<String>,
 }
 
+/// Por que um passo ou uma execução acabou assim, nos casos do dia a dia. A tela o diz no idioma dela; [`WorkflowCause::text`] é o
+/// texto do daemon. O erro de quem escreve o workflow (referência, schema, condição) continua só em texto.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum WorkflowCause {
+    /// A tarefa do passo falhou; `detail` é o que a CLI disse.
+    TaskFailed { task: String, detail: String },
+    TaskCancelled { task: String },
+    TaskDeleted,
+    /// O item esperava outro, que não terminou bem.
+    Waited { name: String },
+    ItemFailed { name: String, detail: String },
+    Rejected { comment: Option<String> },
+    /// A revisão não se resolveu; `found` são os problemas dela, já em linhas.
+    Review { reason: AskReason, found: String },
+    /// Pulado: a dependência não terminou bem.
+    Dependency { step: String },
+    /// Pulado: o `when` deu falso.
+    Condition,
+    CancelledByPerson,
+    Deadline,
+    StepCancelled { step: String },
+    StepFailed { step: String, detail: String },
+    StepRejected { step: String, comment: Option<String> },
+    /// Chegou ao fim com passos ou itens que falharam.
+    WithFailures { names: Vec<String> },
+}
+
+fn rejected(comment: &Option<String>) -> String {
+    comment.as_ref().map_or_else(|| "a pessoa rejeitou".to_owned(), |c| format!("a pessoa rejeitou: {c}"))
+}
+
+impl WorkflowCause {
+    pub fn text(&self) -> String {
+        match self {
+            Self::TaskFailed { task, detail } => format!("a tarefa {task} do passo falhou: {}", if detail.is_empty() { "sem resumo" } else { detail }),
+            Self::TaskCancelled { task } => format!("a tarefa {task} do passo foi cancelada"),
+            Self::TaskDeleted => "a tarefa do passo foi apagada".into(),
+            Self::Waited { name } => format!("esperava `{name}`, que não terminou bem"),
+            Self::ItemFailed { name, detail } => format!("o item {name} falhou: {detail}"),
+            Self::Rejected { comment } => rejected(comment),
+            Self::Review { reason, found } => format!("{}{found}", reason.text()),
+            Self::Dependency { step } => format!("a dependência `{step}` não terminou bem"),
+            Self::Condition => "a condição `when` deu falso".into(),
+            Self::CancelledByPerson => "cancelada pelo usuário".into(),
+            Self::Deadline => "passou do prazo da execução (`limits.max_duration`)".into(),
+            Self::StepCancelled { step } => format!("o passo `{step}` foi cancelado"),
+            Self::StepFailed { step, detail } => format!("o passo `{step}` falhou: {detail}"),
+            Self::StepRejected { step, comment } => format!("no passo `{step}`, {}", rejected(comment)),
+            Self::WithFailures { names } => format!("concluída com falhas: {}", names.join(", ")),
+        }
+    }
+}
+
 /// Por que o trabalho revisado espera a pessoa. A tela o diz no idioma dela; [`AskReason::text`] é o texto do daemon.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
@@ -406,6 +480,7 @@ impl WorkflowStepRun {
             started_at: None,
             finished_at: None,
             error: None,
+            cause: None,
             attempt: 0,
             corrections: 0,
             outputs: None,

@@ -4,21 +4,13 @@ import { CheckIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Textarea } from "@ui-sdk/react/textarea";
-import type { TFunction } from "i18next";
-import type { WorkflowAsk, WorkflowDecision, WorkflowStepRun } from "@/api";
+import type { WorkflowDecision, WorkflowStepRun } from "@/api";
 import { PRIMARY } from "@/components/bots/BotsArea";
 import { Markdown } from "@/components/Content";
 import { ReviewFormCard } from "@/components/ReviewFormCard";
 import { StepOutput } from "@/components/workflows/StepOutput";
 import { useAnswerWorkflow } from "@/lib/daemon/workflows";
-
-/** O trabalho revisado diz o motivo no idioma da tela; o passo de confirmação, o texto que a pessoa escreveu nele. */
-function askText(t: TFunction, ask: WorkflowAsk | null | undefined): string {
-  const reason = ask?.reason;
-  if (!reason) return ask?.message ?? "";
-  if (reason.kind === "rejected") return reason.rounds > 0 ? t("workflows.ask.rejected", { count: reason.rounds }) : t("workflows.ask.rejectedOnce");
-  return t(`workflows.ask.${reason.kind}`, { detail: "detail" in reason ? reason.detail : "" });
-}
+import { askText } from "@/lib/workflow-text";
 
 /**
  * A confirmação que a execução espera: a pergunta, a resposta a revisar e a decisão. Refazer só existe quando há um passo

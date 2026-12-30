@@ -65,7 +65,7 @@ que você escreve vai para o primeiro passo, e a tela abre a execução.
 | **Rigoroso** | o mesmo, você também aprova cada parte, e o trabalho junto passa por outra revisão |
 
 Uma parte que depende de outra espera por ela e começa com o trabalho dela. Se uma parte falhar, as que dependem dela não abrem,
-as outras seguem, e o passo final diz o que ficou de fora. O projeto só muda quando você mescla no fim.
+as outras seguem, e o passo final diz o que ficou de fora. **Retomar** tenta de novo só o que faltou. O projeto só muda quando você mescla no fim.
 
 Cada receita vira um arquivo seu no primeiro uso, com o nome `orchestrate-fast`, `orchestrate-standard` ou `orchestrate-strict`. **Ver e
 editar os passos** o abre, e o que você mudar passa a valer no Orquestrar. Para voltar à receita original, apague o arquivo em

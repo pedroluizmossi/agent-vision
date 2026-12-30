@@ -64,7 +64,7 @@ use crate::store::WorkflowRunFilter;
 use crate::workflows::flow::{self, Condition};
 use crate::workflows::{
     self, Context, Diagnostic, Graph, ItemError, OnError, OnReject, OutputFormat, Permission, Place, StepKind, StepValue,
-    ValueType, Workflow, WorkflowAsk, WorkflowNotice, WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus,
+    ValueType, Workflow, WorkflowAsk, WorkflowCause, WorkflowNotice, WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus,
 };
 use folders::{Folder, OWN_WORKTREE, folder_note};
 use library::name_mismatch;
@@ -260,9 +260,22 @@ pub(super) fn max_autonomy(w: &Workflow) -> Autonomy {
 enum Outcome {
     Succeeded { text: String, json: Option<serde_json::Value>, outputs: Option<serde_json::Value> },
     Failed(String),
-    Cancelled(String),
+    /// Falhou por um motivo que a tela sabe dizer no idioma dela.
+    Because(WorkflowCause),
+    Cancelled(WorkflowCause),
     /// Não rodou: condição falsa ou dependência que não terminou bem.
-    Skipped(String),
+    Skipped(WorkflowCause),
+}
+
+impl Outcome {
+    /// O texto da falha; `None` se não é uma.
+    fn failure(&self) -> Option<String> {
+        match self {
+            Outcome::Failed(error) => Some(error.clone()),
+            Outcome::Because(cause) => Some(cause.text()),
+            _ => None,
+        }
+    }
 }
 
 /// O que o avanço fez com um passo pronto.
@@ -514,11 +527,10 @@ fn check_list(active: &Active, step: &workflows::Step, outcome: Outcome) -> std:
 fn outcome(step: &workflows::Step, agent: &workflows::AgentStep, task: &Task) -> std::result::Result<Outcome, String> {
     Ok(match task.status {
         status if status.succeeded() => read_output(step, agent, task)?,
-        TaskStatus::Cancelled => Outcome::Cancelled(format!("a tarefa {} do passo foi cancelada", short_id(task.id))),
+        TaskStatus::Cancelled => Outcome::Cancelled(WorkflowCause::TaskCancelled { task: short_id(task.id) }),
         _ => {
-            let why = task.summary.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("sem resumo");
-            let why: String = why.chars().take(500).collect();
-            Outcome::Failed(format!("a tarefa {} do passo falhou: {why}", short_id(task.id)))
+            let detail = task.summary.as_deref().unwrap_or_default().trim().chars().take(500).collect();
+            Outcome::Because(WorkflowCause::TaskFailed { task: short_id(task.id), detail })
         }
     })
 }
@@ -718,7 +730,9 @@ impl Manager {
         run.origin = Some(request.origin.recorded());
         run.title = workflow.title.clone();
         let graph = Graph::build(&workflow);
-        let reused = previous.map(|p| reusable(&workflow, &graph, p, |row| self.work_remains(row))).unwrap_or_default();
+        // O trabalho que a junção da outra execução já recebeu está na worktree dela.
+        let previous = previous.map(|p| WorkflowRunDetail { run: p.run.clone(), steps: p.steps.iter().map(|r| self.with_live_work(r)).collect() });
+        let reused = previous.as_ref().map(|p| reusable(&workflow, &graph, p, |row| self.work_remains(row))).unwrap_or_default();
         let store = &self.inner.store;
         off_runtime(|| -> anyhow::Result<()> {
             store.save_workflow_run(&run)?;
@@ -786,7 +800,7 @@ impl Manager {
             if run.status.is_finished() {
                 return Err(ManagerError::Conflict(format!("a execução já terminou ({})", run.status.as_str())));
             }
-            self.finish_run_locked(id, WorkflowRunStatus::Cancelled, "cancelada pelo usuário")?
+            self.finish_run_because(id, WorkflowRunStatus::Cancelled, WorkflowCause::CancelledByPerson)?
         };
         self.cancel_step_tasks(&live);
         Ok(self.workflow_run(id)?.run)
@@ -904,7 +918,7 @@ impl Manager {
             let (WorkflowStepStatus::Running, Some(task_id)) = (row.status, row.task) else { continue };
             let task = off_runtime(|| store.get_task(task_id))?;
             let live = match task {
-                None => self.record_locked(&active, id, row, Outcome::Failed("a tarefa do passo foi apagada".into()))?,
+                None => self.record_locked(&active, id, row, Outcome::Because(WorkflowCause::TaskDeleted))?,
                 Some(task) if interrupted_by_restart(&task) => self.resume_step_task(&active, id, row, &task)?,
                 // A tarefa é de uma tentativa anterior: o passo esperava a próxima, que a queda não deixou abrir.
                 Some(task)
@@ -1040,7 +1054,7 @@ impl Manager {
         let live = if reviewer {
             self.reviewer_gone_locked(&active, run, row)?
         } else {
-            self.record_locked(&active, run, row, Outcome::Failed("a tarefa do passo foi apagada".into()))?
+            self.record_locked(&active, run, row, Outcome::Because(WorkflowCause::TaskDeleted))?
         };
         if !live.is_empty() || self.workflow_run(run)?.run.status.is_finished() {
             return Ok(live);
@@ -1123,7 +1137,7 @@ impl Manager {
                 })
             }
         };
-        if let (Outcome::Failed(error), Some(retry)) = (&outcome, &step.retry)
+        if let (Some(error), Some(retry)) = (outcome.failure(), &step.retry)
             && row.attempt < retry.max
             // Na correção pedida pela revisão, abrir de novo jogaria fora o trabalho que já existe.
             && row.review.is_none()
@@ -1142,7 +1156,9 @@ impl Manager {
         let fixing = row.review.as_ref().is_some_and(|r| r.phase == workflows::ReviewPhase::Fixing);
         let live = match outcome {
             done @ Outcome::Succeeded { .. } if agent.review.is_some() => self.review_work_locked(active, run, step, row, task, done)?,
-            Outcome::Failed(why) if fixing => self.fix_failed_locked(active, run, step, row, &why)?,
+            outcome if fixing && outcome.failure().is_some() => {
+                self.fix_failed_locked(active, run, step, row, &outcome.failure().unwrap_or_default())?
+            }
             outcome => self.record_locked(active, run, row, outcome)?,
         };
         if !advance || !live.is_empty() || self.workflow_run(run)?.run.status.is_finished() {
@@ -1194,6 +1210,11 @@ impl Manager {
     fn record_locked(&self, active: &Active, run: Uuid, mut row: WorkflowStepRun, outcome: Outcome) -> Result<Vec<Uuid>> {
         row.finished_at = Some(Utc::now());
         row.question = None;
+        let (outcome, cause) = match outcome {
+            Outcome::Because(cause) => (Outcome::Failed(cause.text()), Some(cause)),
+            other => (other, None),
+        };
+        row.cause = cause;
         let (id, item) = split_key(&row.step);
         let on_error = active.workflow.step(id).map_or(OnError::Fail, |s| s.on_error);
         match outcome {
@@ -1208,21 +1229,31 @@ impl Manager {
             Outcome::Skipped(why) => {
                 row.worktrees.clear();
                 row.status = WorkflowStepStatus::Skipped;
-                row.error = Some(why);
+                row.error = Some(why.text());
+                row.cause = Some(why);
                 self.save_step(&row)?;
                 Ok(Vec::new())
             }
-            Outcome::Failed(error) | Outcome::Cancelled(error) if item.is_some() => {
+            Outcome::Cancelled(why) if item.is_some() => {
+                row.status = WorkflowStepStatus::Failed;
+                row.error = Some(why.text());
+                row.cause = Some(why);
+                self.save_step(&row)?;
+                Ok(Vec::new())
+            }
+            Outcome::Because(_) => unreachable!("virou `Failed` acima"),
+            Outcome::Failed(error) if item.is_some() => {
                 row.status = WorkflowStepStatus::Failed;
                 row.error = Some(error);
                 self.save_step(&row)?;
                 Ok(Vec::new())
             }
-            Outcome::Cancelled(error) => {
+            Outcome::Cancelled(why) => {
                 row.status = WorkflowStepStatus::Cancelled;
-                row.error = Some(error);
+                row.error = Some(why.text());
+                row.cause = Some(why);
                 self.save_step(&row)?;
-                self.finish_run_locked(run, WorkflowRunStatus::Cancelled, &format!("o passo `{}` foi cancelado", row.step))
+                self.finish_run_because(run, WorkflowRunStatus::Cancelled, WorkflowCause::StepCancelled { step: row.step })
             }
             Outcome::Failed(error) => {
                 row.status = WorkflowStepStatus::Failed;
@@ -1237,7 +1268,7 @@ impl Manager {
                 self.save_step(&row)?;
                 match on_error {
                     OnError::Fail => {
-                        self.finish_run_locked(run, WorkflowRunStatus::Failed, &format!("o passo `{}` falhou: {error}", row.step))
+                        self.finish_run_because(run, WorkflowRunStatus::Failed, WorkflowCause::StepFailed { step: row.step, detail: error })
                     }
                     OnError::Continue | OnError::Default => Ok(Vec::new()),
                 }
@@ -1272,7 +1303,7 @@ impl Manager {
             return Ok(Vec::new());
         }
         if run.status == WorkflowRunStatus::Running && active.deadline(&run).is_some_and(|d| Utc::now() >= d) {
-            return self.finish_run_locked(run_id, WorkflowRunStatus::Failed, "passou do prazo da execução (`limits.max_duration`)");
+            return self.finish_run_because(run_id, WorkflowRunStatus::Failed, WorkflowCause::Deadline);
         }
         let w = &active.workflow;
         let parallel = w.limits.parallel();
@@ -1284,11 +1315,27 @@ impl Manager {
             let rows = self.rows(run_id)?;
             let status = |id: &str| rows.get(id).map_or(WorkflowStepStatus::Pending, |r| r.status);
             if w.steps.iter().all(|s| status(&s.id).is_finished()) {
-                let failed: Vec<&str> =
-                    w.steps.iter().filter(|s| status(&s.id) == WorkflowStepStatus::Failed).map(|s| s.id.as_str()).collect();
-                let note = if failed.is_empty() { String::new() } else { format!("concluída com falhas: {}", failed.join(", ")) };
-                self.finish_run_locked(run_id, WorkflowRunStatus::Succeeded, &note)?;
-                if failed.is_empty() {
+                let failed = |s: &&workflows::Step| status(&s.id) == WorkflowStepStatus::Failed;
+                let mut names: Vec<String> = w.steps.iter().filter(failed).map(|s| s.id.clone()).collect();
+                let whole = names.is_empty();
+                // Um item que falhou num laço com `on_item_error: continue` também se diz, e a retomada refaz só ele.
+                for step in w.steps.iter().filter(|s| status(&s.id) == WorkflowStepStatus::Succeeded) {
+                    let mut bad: Vec<(usize, &WorkflowStepRun)> = rows
+                        .values()
+                        .filter(|r| r.status == WorkflowStepStatus::Failed && rows.get(&step.id).is_some_and(|s| s.round == r.round))
+                        .filter_map(|r| match split_key(&r.step) {
+                            (id, Some(k)) if id == step.id => Some((k, r)),
+                            _ => None,
+                        })
+                        .collect();
+                    bad.sort_by_key(|(k, _)| *k);
+                    names.extend(bad.into_iter().map(|(_, r)| r.label.clone().unwrap_or_else(|| r.step.clone())));
+                }
+                match names.is_empty() {
+                    true => self.finish_run_locked(run_id, WorkflowRunStatus::Succeeded, "")?,
+                    false => self.finish_run_because(run_id, WorkflowRunStatus::Succeeded, WorkflowCause::WithFailures { names })?,
+                };
+                if whole {
                     self.close_absorbed(active, &rows);
                 }
                 return Ok(to_cancel);
@@ -1361,14 +1408,14 @@ impl Manager {
                 _ => false,
             };
             if !resolved && !when.as_ref().is_some_and(|c| c.mentions(&dep.id)) {
-                return self.done(active, run.id, row, Outcome::Skipped(format!("a dependência `{}` não terminou bem", dep.id)));
+                return self.done(active, run.id, row, Outcome::Skipped(WorkflowCause::Dependency { step: dep.id.clone() }));
             }
         }
         let ctx = self.context(active, run, rows);
         if let Some(when) = &when {
             match when.eval(&ctx, &states(w, rows)) {
                 Ok(true) => {}
-                Ok(false) => return self.done(active, run.id, row, Outcome::Skipped("a condição `when` deu falso".into())),
+                Ok(false) => return self.done(active, run.id, row, Outcome::Skipped(WorkflowCause::Condition)),
                 Err(e) => return self.done(active, run.id, row, Outcome::Failed(format!("a condição `when` não pôde ser avaliada: {e}"))),
             }
         }
@@ -1464,9 +1511,9 @@ impl Manager {
         let Some(round) = old.get(&steps[i].id).map(|r| r.round) else { return Ok(HashMap::new()) };
         let order = flow::item_order(each, list).unwrap_or_default();
         let mut kept: HashMap<usize, WorkflowStepRun> = (0..list.len())
-            .filter_map(|k| Some((k, old.get(&item_key(&steps[i].id, k))?)))
+            .filter_map(|k| Some((k, self.with_live_work(old.get(&item_key(&steps[i].id, k))?))))
             .filter(|(_, r)| r.round == round && r.status == WorkflowStepStatus::Succeeded && r.output_intact() && self.work_remains(r))
-            .map(|(k, r)| (k, WorkflowStepRun { run: run.id, round: 0, resumed_from: Some(previous), ..r.clone() }))
+            .map(|(k, r)| (k, WorkflowStepRun { run: run.id, round: 0, resumed_from: Some(previous), ..r }))
             .collect();
         loop {
             let orphan = kept.keys().copied().find(|k| order.get(*k).is_some_and(|needs| needs.iter().any(|n| !kept.contains_key(n))));
@@ -1495,7 +1542,8 @@ impl Manager {
         let failed = items.iter().find(|r| matches!(r.status, WorkflowStepStatus::Failed | WorkflowStepStatus::Cancelled));
         if let (Some(bad), ItemError::Fail) = (failed, each.on_item_error) {
             // O item que falhou derruba o passo: os outros itens param.
-            let error = format!("o item {} falhou: {}", split_key(&bad.step).1.unwrap_or_default(), bad.error.clone().unwrap_or_default());
+            let name = bad.label.clone().unwrap_or_else(|| split_key(&bad.step).1.unwrap_or_default().to_string());
+            let cause = WorkflowCause::ItemFailed { name, detail: bad.error.clone().unwrap_or_default() };
             let mut live = Vec::new();
             for item in &items {
                 match item.status {
@@ -1520,7 +1568,7 @@ impl Manager {
                     _ => {}
                 }
             }
-            let mut ended = self.record_locked(active, run.id, row, Outcome::Failed(error))?;
+            let mut ended = self.record_locked(active, run.id, row, Outcome::Because(cause))?;
             ended.extend(live);
             // O item que perguntava parou junto.
             self.question_answered(active, run.id)?;
@@ -1561,7 +1609,7 @@ impl Manager {
         }) {
             ctx.item = list.get(bad).cloned().map(|value| (bad, value));
             let name = review::item_name(step, &ctx).unwrap_or_default();
-            return self.done(active, run.id, (*item).clone(), Outcome::Failed(format!("esperava `{name}`, que não terminou bem")));
+            return self.done(active, run.id, (*item).clone(), Outcome::Because(WorkflowCause::Waited { name }));
         }
         let ready = |r: &&&WorkflowStepRun| r.status == WorkflowStepStatus::Pending && needs(r).iter().all(|k| state(k) == Some(WorkflowStepStatus::Succeeded));
         let Some(next) = items.iter().find(ready) else { return Ok(Ready::Waiting) };
@@ -1863,6 +1911,15 @@ impl Manager {
     /// Encerra a execução com `status`: os pendentes ficam `cancelled`. Devolve as tarefas vivas dos passos, que quem
     /// chamou cancela depois de soltar a trava.
     fn finish_run_locked(&self, run: Uuid, status: WorkflowRunStatus, error: &str) -> Result<Vec<Uuid>> {
+        self.finish_run_with(run, status, error, None)
+    }
+
+    /// [`Manager::finish_run_locked`] com o motivo como dado, para a tela dizer no idioma dela.
+    fn finish_run_because(&self, run: Uuid, status: WorkflowRunStatus, cause: WorkflowCause) -> Result<Vec<Uuid>> {
+        self.finish_run_with(run, status, &cause.text(), Some(cause.clone()))
+    }
+
+    fn finish_run_with(&self, run: Uuid, status: WorkflowRunStatus, error: &str, cause: Option<WorkflowCause>) -> Result<Vec<Uuid>> {
         let store = &self.inner.store;
         let now = Utc::now();
         let updated = off_runtime(|| {
@@ -1873,6 +1930,8 @@ impl Manager {
                 r.status = status;
                 r.finished_at = Some(now);
                 let warning = r.error.take().filter(|text| text.starts_with("aviso: "));
+                // Com um aviso junto, só o texto diz tudo.
+                r.cause = cause.clone().filter(|_| warning.is_none());
                 r.error = match (warning, error.is_empty()) {
                     (Some(warning), true) => Some(warning),
                     (Some(warning), false) => Some(format!("{warning}; {error}")),
@@ -1933,7 +1992,8 @@ impl Manager {
             port.cancel(run);
         }
         self.inner.workflows.active.lock().unwrap().remove(&run);
-        self.run_changed(run, Some(WorkflowNotice::new(&finished, status, finished.error.as_deref().unwrap_or_default())));
+        let notice = WorkflowNotice::new(&finished, status, finished.error.as_deref().unwrap_or_default());
+        self.run_changed(run, Some(WorkflowNotice { cause: finished.cause.clone(), ..notice }));
         tracing::info!(run = %run, status = status.as_str(), "execução de workflow terminou");
         Ok(live)
     }
@@ -1995,13 +2055,15 @@ impl Manager {
         };
         row.status = WorkflowStepStatus::Running;
         row.ask = Some(WorkflowAsk { message: message.clone(), reason: None, reviews: confirm.reviews.clone() });
-        self.wait_person(run, &row, &message)?;
+        self.wait_person(run, &row, &message, None)?;
         Ok(Ready::Done(Vec::new()))
     }
 
     /// Grava a pergunta na linha e põe a execução para esperar a pessoa.
-    fn wait_person(&self, run: &WorkflowRun, row: &WorkflowStepRun, message: &str) -> Result<()> {
-        let notice = WorkflowNotice::new(run, WorkflowRunStatus::WaitingHuman, message);
+    /// `about`: de que passo ou item é o trabalho revisado que espera.
+    fn wait_person(&self, run: &WorkflowRun, row: &WorkflowStepRun, message: &str, about: Option<String>) -> Result<()> {
+        let ask = row.ask.as_ref().and_then(|ask| ask.reason.clone());
+        let notice = WorkflowNotice { about, ask, ..WorkflowNotice::new(run, WorkflowRunStatus::WaitingHuman, message) };
         self.save_step(row)?;
         let now = Utc::now();
         off_runtime(|| {
@@ -2059,14 +2121,16 @@ impl Manager {
                 self.save_step(&row)?;
             }
             ConfirmAnswer::Reject(comment) => {
-                let why = comment.filter(|c| !c.trim().is_empty()).map_or_else(|| "a pessoa rejeitou".to_owned(), |c| format!("a pessoa rejeitou: {c}"));
+                let comment = comment.filter(|c| !c.trim().is_empty());
+                let why = WorkflowCause::Rejected { comment: comment.clone() };
                 row.status = WorkflowStepStatus::Failed;
                 row.ask = None;
-                row.error = Some(why.clone());
+                row.error = Some(why.text());
+                row.cause = Some(why);
                 row.finished_at = Some(now);
                 self.save_step(&row)?;
                 return match confirm.on_reject {
-                    OnReject::Fail => self.finish_run_locked(run_id, WorkflowRunStatus::Failed, &format!("no passo `{step}`, {why}")),
+                    OnReject::Fail => self.finish_run_because(run_id, WorkflowRunStatus::Failed, WorkflowCause::StepRejected { step: step.to_owned(), comment }),
                 };
             }
             ConfirmAnswer::Redo(comment) => self.redo_locked(&active, run_id, &row, confirm, comment)?,
@@ -2160,7 +2224,7 @@ impl Manager {
                 self.arm_deadline(run, deadline);
                 return;
             }
-            self.finish_run_locked(run, WorkflowRunStatus::Failed, "passou do prazo da execução (`limits.max_duration`)")
+            self.finish_run_because(run, WorkflowRunStatus::Failed, WorkflowCause::Deadline)
                 .unwrap_or_default()
         };
         self.cancel_step_tasks(&live);

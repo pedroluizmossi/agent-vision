@@ -235,10 +235,10 @@ function PlanWorkspace({
             className="ms-auto"
           >
             <SegmentedControlIndicator />
-            <SegmentedControlItem value="map">
+            <SegmentedControlItem value="map" className="gap-1.5">
               <WorkflowIcon aria-hidden className="size-3.5" /> {t("orch.view.map")}
             </SegmentedControlItem>
-            <SegmentedControlItem value="list">
+            <SegmentedControlItem value="list" className="gap-1.5">
               <LayoutListIcon aria-hidden className="size-3.5" /> {t("orch.view.list")}
             </SegmentedControlItem>
           </SegmentedControl>

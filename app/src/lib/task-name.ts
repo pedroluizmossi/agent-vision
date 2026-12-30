@@ -1,7 +1,8 @@
+import i18next from "i18next";
 import type { Task } from "@/api";
 import { itemNumber } from "./work-item-sources";
 
-type Named = Pick<Task, "prompt" | "title"> & Partial<Pick<Task, "source" | "parent_id">>;
+type Named = Pick<Task, "prompt" | "title"> & Partial<Pick<Task, "source" | "parent_id" | "meta">>;
 
 // A preferência vale para nomes montados fora dos componentes; quem a lê das configurações é o shell do app.
 let itemTitles = true;
@@ -15,12 +16,19 @@ export function itemTitle(task: Partial<Pick<Task, "source" | "parent_id">>): st
   return `${itemNumber(task.source.provider, task.source.id)} · ${task.source.title}`;
 }
 
+/** A revisão de um passo de workflow: o daemon a nomeia em português, e a tela diz no idioma dela. */
+const REVIEW_META = "workflow-run.review";
+const ownTitle = (task: Named) => {
+  const title = task.title?.trim();
+  return title && task.meta?.[REVIEW_META] ? title.replace(": revisão de ", `: ${i18next.t("workflows.review.titleOf")} `) : title;
+};
+
 /** Nome de uma tarefa: o que o usuário deu, o do item vinculado ou a primeira linha do pedido. */
 export function taskName(task: Named): string {
-  return task.title?.trim() || itemTitle(task) || (task.prompt.trim().split("\n")[0] ?? "");
+  return ownTitle(task) || itemTitle(task) || (task.prompt.trim().split("\n")[0] ?? "");
 }
 
 /** O nome onde cabem algumas linhas: sem nome próprio, o pedido inteiro. */
 export function taskHeading(task: Named): string {
-  return task.title?.trim() || itemTitle(task) || task.prompt;
+  return ownTitle(task) || itemTitle(task) || task.prompt;
 }

@@ -43,4 +43,7 @@ revisada e corrigida" nem "a tela espera a API".
 - O `review` era recusado como campo de outro formato. Agora vale no passo de agent.
 - Uma versão anterior do agent-vision recusa o arquivo que usa os campos novos.
 - A retomada aproveita os itens prontos do laço, se os passos de que ele depende também foram aproveitados: aí a lista é a mesma.
-- O motivo da pergunta vai como dado (`AskReason`), e a tela o diz no idioma dela.
+- A execução que terminou com um item que falhou diz qual e pode ser retomada. As worktrees das partes prontas já foram encerradas na da
+  junção, e o daemon anota em qual (`workflow-run.absorbed`): a retomada parte dela.
+- O motivo de uma pergunta (`AskReason`) e os fins do dia a dia (`WorkflowCause`) vão como dado, e a tela os diz no idioma dela. O erro de
+  quem escreve o workflow continua em texto, em português.

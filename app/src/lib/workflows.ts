@@ -6,6 +6,9 @@ import type { WorkflowInfo, WorkflowInput, WorkflowProgress, WorkflowRun, Workfl
 export const WORKFLOWS_KEY = ["workflows"] as const;
 export const WORKFLOW_RUNS_KEY = ["workflow-runs"] as const;
 
+/** A consulta das execuções abertas; uma só, para quem a usa dividir a mesma resposta. */
+export const OPEN_RUNS = { open: true };
+
 /** A `meta` com que o daemon marca a tarefa de um passo: a execução, o passo e o workflow. */
 export const WORKFLOW_RUN_META = "workflow-run.id";
 export const WORKFLOW_NAME_META = "workflow-run.name";

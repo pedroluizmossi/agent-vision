@@ -4,7 +4,7 @@
 //! do daemon no meio de uma execução.
 //!
 //! A CLI falsa responde `eco: <o que recebeu>`; com `ESPERE` no pedido, espera o arquivo `liberar` da pasta do teste;
-//! com `FALHE`, sai com erro; com `JSON`, responde `{"nota": 7}`; com `PERGUNTE`, termina perguntando;
+//! com `FALHE`, sai com erro; com `INSTAVEL`, também, até existir o arquivo `estavel`; com `JSON`, responde `{"nota": 7}`; com `PERGUNTE`, termina perguntando;
 //! `GRAVE:<arquivo>=<texto>` grava o arquivo na pasta em que ela roda, e `LISTE` responde os `.txt` dela. Com `ERRE`, a
 //! resposta não é JSON; pedida de novo, ela acerta, a menos que exista o arquivo `teimosa` na pasta do teste. Com `MUDO`,
 //! ela espera o `liberar` antes de dizer a sessão; com o arquivo `pausa`, espera no meio da correção.
@@ -34,6 +34,7 @@ fn fake_cli(dir: &Path) -> PathBuf {
     let paused = av_fake_cli::sh_path(&dir.join("pausa"));
     let verdicts = av_fake_cli::sh_path(&dir.join("vereditos"));
     let waits = av_fake_cli::sh_path(&dir.join("revisor-espera"));
+    let stable = av_fake_cli::sh_path(&dir.join("estavel"));
     let breaks = av_fake_cli::sh_path(&dir.join("conserto-falha"));
     let body = format!(
         r#"input=$(cat | tr -d '"\\' | tr '\n' ' ')
@@ -54,6 +55,7 @@ case "$input" in *"não serve para o próximo passo"*) if [ -f '{paused}' ]; the
 case "$input" in *ERRE*) say 'a nota é sete';; esac
 case "$input" in *LISTE*) say "arquivos: $(ls | grep 'txt$' | tr '\n' ' ')";; esac
 case "$input" in *ESPERE*) touch '{opened}'; while [ ! -f '{gate}' ]; do sleep 0.02; done;; esac
+case "$input" in *INSTAVEL*) if [ -f '{stable}' ]; then echo 1 > tela.txt; say 'agora foi'; else echo 'caiu' >&2; exit 3; fi;; esac
 case "$input" in *FALHE*) echo 'erro do passo' >&2; exit 3;; esac
 case "$input" in *PERGUNTE*) printf '%s\n' '{{"type":"result","subtype":"success","is_error":false,"result":"Pergunta: azul ou verde?\nA) Azul\nB) Verde"}}'; exit 0;; esac
 case "$input" in *JSON*) printf '%s\n' '{{"type":"result","subtype":"success","is_error":false,"result":"{{\"nota\": 7}}"}}'; exit 0;; esac
@@ -1181,4 +1183,31 @@ async fn a_retomada_do_laco_aproveita_os_itens_prontos() {
     assert_eq!(Scene::step(&detail, "fazer[0]").task, Scene::step(&before, "fazer[0]").task, "a conversa é a mesma");
     assert_eq!(s.tasks_of(again).len(), 2);
     assert_eq!(Scene::step(&detail, "fazer[2]").output.as_deref(), Some("arquivos: api.txt base.txt "));
+}
+
+/// Uma receita termina bem com uma parte que falhou. Retomar refaz só ela, em cima do que a junção já tinha, e junta de novo.
+#[tokio::test]
+async fn retomar_a_que_terminou_com_uma_parte_que_falhou_refaz_so_ela() {
+    let s = Scene::with_git();
+    let list = r#"[{"nome": "API", "pedido": "GRAVE:api.txt=1"}, {"nome": "Tela", "pedido": "INSTAVEL", "depois": ["API"]}]"#;
+    let join = writer("juntar", "LISTE {{ steps.fazer.outputs.result }}", ", worktree: true");
+    s.global("receita", &format!("{}\n{join}", parts(list, ", item_needs: depois, on_item_error: continue").trim_end()));
+    let run = s.start("receita");
+    let first = s.finished(run).await;
+    assert_eq!(first.run.status, WorkflowRunStatus::Succeeded, "{first:#?}");
+    assert_eq!(first.run.cause, Some(av_core::workflows::WorkflowCause::WithFailures { names: vec!["Tela".into()] }));
+    assert_eq!(first.run.error.as_deref(), Some("concluída com falhas: Tela"));
+    // A parte pronta foi absorvida pela junção: sobra uma revisão só.
+    let part = s.task(&first, "fazer[0]").id;
+    s.until("a parte ser absorvida", || s.mgr.get_task(part).unwrap().meta.contains_key("workflow-run.absorbed")).await;
+    std::fs::write(s.dir.path().join("estavel"), "").unwrap();
+    let again = s.mgr.resume_workflow_run(run, WorkflowOrigin::User).unwrap().id;
+    let detail = s.finished(again).await;
+    assert_eq!((detail.run.status, &detail.run.cause), (WorkflowRunStatus::Succeeded, &None), "{detail:#?}");
+    let api = Scene::step(&detail, "fazer[0]");
+    assert!(api.resumed_from.is_some() && api.task == Some(part));
+    assert_eq!(api.worktrees, Scene::step(&first, "juntar").worktrees, "o trabalho dela está na junção");
+    let joined = s.task(&detail, "juntar").id;
+    assert_eq!(s.reviewed(joined).await, ["api.txt", "tela.txt"]);
+    assert_eq!(s.tasks_of(again).len(), 2, "a parte que falhou e a junção");
 }

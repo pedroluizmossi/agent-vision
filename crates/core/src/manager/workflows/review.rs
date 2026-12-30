@@ -13,7 +13,7 @@
 
 use super::*;
 use crate::review_form::{self, ReviewForm};
-use crate::workflows::{AgentStep, AskReason, ReviewPhase, ReviewReject, ReviewSpec, Step};
+use crate::workflows::{AgentStep, AskReason, ReviewPhase, ReviewReject, ReviewSpec, Step, WorkflowCause};
 
 /// Chave de `meta` da tarefa que revisa um passo: o id da tarefa revisada.
 pub(in crate::manager) const META_REVIEW: &str = "workflow-run.review";
@@ -248,7 +248,7 @@ impl Manager {
             ReviewReject::Continue => self.reviewed_locked(active, run, row),
             ReviewReject::Fail => {
                 let found = review.form.as_ref().map(|form| form.problems(5)).unwrap_or_default();
-                self.end_reviewed_locked(active, run, row, Outcome::Failed(format!("{}{found}", stuck.text())))
+                self.end_reviewed_locked(active, run, row, Outcome::Because(WorkflowCause::Review { reason: stuck, found }))
             }
         }
     }
@@ -274,13 +274,11 @@ impl Manager {
         let name = step.name.as_deref().unwrap_or(&step.id);
         let item = self.item_context(active, &detail, step, &row.step).ok().and_then(|ctx| item_name(step, &ctx));
         // Fora da tela da execução, a notificação precisa dizer do que se trata.
-        let notice = match item {
-            Some(item) => format!("{name}: {item}. {why}"),
-            None => format!("{name}. {why}"),
-        };
+        let about = item.map_or_else(|| name.to_owned(), |item| format!("{name}: {item}"));
+        let notice = format!("{about}. {why}");
         row.review.get_or_insert_default().phase = ReviewPhase::Asking;
         row.ask = Some(WorkflowAsk { message: why, reason: Some(reason), reviews: Some(row.step.clone()) });
-        self.wait_person(&detail, &row, &notice)?;
+        self.wait_person(&detail, &row, &notice, Some(about))?;
         Ok(Vec::new())
     }
 
@@ -289,8 +287,8 @@ impl Manager {
         let live = match answer {
             ConfirmAnswer::Approve(_) => self.reviewed_locked(active, run, row)?,
             ConfirmAnswer::Reject(comment) => {
-                let why = comment.filter(|c| !c.trim().is_empty()).map_or_else(|| "a pessoa rejeitou".to_owned(), |c| format!("a pessoa rejeitou: {c}"));
-                self.end_reviewed_locked(active, run, row, Outcome::Failed(why))?
+                let comment = comment.filter(|c| !c.trim().is_empty());
+                self.end_reviewed_locked(active, run, row, Outcome::Because(WorkflowCause::Rejected { comment }))?
             }
             ConfirmAnswer::Redo(comment) => {
                 let worker = row.task.ok_or_else(|| invalid("o passo não tem mais a conversa de quem fez"))?;

@@ -251,7 +251,7 @@ function AppShell() {
                 ? "sr-only"
                 : cx("max-sm:sr-only", to !== "/orchestration" && "lg:max-[1320px]:sr-only",
                   (to === "/schedules" || to === "/usage" || to === "/bots" || to === "/workflows") && "lg:max-[1560px]:sr-only")}>{t(key)}</span>
-              {to === "/orchestration" && <PlanPulse />}
+              {to === "/orchestration" && <span className={settings.workbenchTabs ? "absolute -end-1 -top-1 flex" : "contents"}><PlanPulse /></span>}
             </Button>
           ))}
           {pluginWindows.navigation.map((a) => <PluginNavMenu key={a.key} item={a.nav}><Button data-plugin-link={a.key}

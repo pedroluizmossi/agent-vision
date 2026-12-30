@@ -78,8 +78,12 @@ Se um agent terminar com uma pergunta, a execução mostra **Espera você**, e *
 O tempo parado não conta no prazo. Se os passos trabalharam numa cópia isolada, a execução termina com **Revisar e
 mesclar**: o projeto só muda depois disso.
 
-**Cancelar execução** para os passos em andamento. **Retomar** começa uma execução nova, que aproveita os passos (e, num laço, os itens) que
-terminaram bem.
+**Cancelar execução** para os passos em andamento. **Retomar** começa uma execução nova, que aproveita os passos (e, num laço,
+os itens) que terminaram bem. Também serve para a que chegou ao fim sem uma parte: só ela roda de novo, em cima do trabalho que
+já estava junto.
+
+Na lateral, as tarefas de uma execução ficam numa linha só, com o começo do pedido. Clicar nela abre a execução, e a linha de
+baixo mostra as tarefas.
 
 ## Usar um plugin num passo
 

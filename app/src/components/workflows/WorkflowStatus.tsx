@@ -5,7 +5,7 @@ import { cx } from "@/lib/cx";
 import { runStatus } from "@/lib/workflows";
 
 // A execução e os passos usam as cores e as formas dos estados das tarefas, com o texto do workflow.
-const RUN_LOOK: Record<WorkflowRunStatus, TaskStatus> = {
+export const RUN_LOOK: Record<WorkflowRunStatus, TaskStatus> = {
   running: "running",
   waiting_human: "waiting",
   succeeded: "completed",

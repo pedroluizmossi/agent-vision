@@ -20,6 +20,7 @@ import { useProjects, useTask } from "@/lib/daemon";
 import { useCancelWorkflowRun, useResumeWorkflowRun, useWorkflowRun } from "@/lib/daemon/workflows";
 import { dateTime, duration, shortId } from "@/lib/format";
 import { readWorkflow } from "@/lib/workflow-doc";
+import { causeText } from "@/lib/workflow-text";
 import { canResumeRun, groupSteps, isOpenRun, runTitle } from "@/lib/workflows";
 import { validateRootSearch } from "@/router-search";
 
@@ -87,7 +88,7 @@ function Loaded({ detail: { run, steps }, onOpen }: { detail: Detail; onOpen: (i
           )}
         </div>
       </header>
-      {run.error && <p className={cx("text-sm wrap-anywhere", run.status === "succeeded" ? "text-cancelled" : "text-failed")}>{run.error}</p>}
+      {run.error && <p className={cx("text-sm wrap-anywhere", run.status === "succeeded" ? "text-cancelled" : "text-failed")}>{run.cause ? causeText(t, run.cause, (id) => names.get(id) ?? id) : run.error}</p>}
       {error && <p role="alert" className="text-failed text-sm">{error.message}</p>}
       {steps.filter((step) => step.ask).map((step) => (
         <ConfirmCard key={`${step.step}:${step.round}`} run={run.id} step={step} name={nameOf(step)}
@@ -184,7 +185,7 @@ function StepRow({ step, name, now, open = false, confirm = false }: { step: Wor
           </Link>
         </p>
       )}
-      {step.error && <p className={cx("text-xs wrap-anywhere", step.status === "failed" ? "text-failed" : "text-muted-fg")}>{step.error}</p>}
+      {step.error && <p className={cx("text-xs wrap-anywhere", step.status === "failed" ? "text-failed" : "text-muted-fg")}>{step.cause ? causeText(t, step.cause) : step.error}</p>}
       {!step.ask && step.review?.form && (expanded || !step.review.form.approved) && <ReviewFormCard form={step.review.form} />}
       {!confirm && !step.ask && step.output?.trim() && (
         <Collapsible open={expanded} onOpenChange={setExpanded}>

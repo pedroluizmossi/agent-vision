@@ -16,9 +16,8 @@ import { count } from "@/lib/format";
 import { attentionTaskKey, attentionTaskStamp, isTaskDismissed } from "@/lib/home-tasks";
 import { projectOf } from "@/lib/projects";
 import { useScope } from "@/lib/workspaces";
-import { WORKFLOW_RUN_META } from "@/lib/workflows";
+import { OPEN_RUNS, WORKFLOW_RUN_META } from "@/lib/workflows";
 
-const OPEN_RUNS = { open: true };
 const NO_RUNS: WorkflowRunItem[] = [];
 const NO_TASKS: Task[] = [];
 const NO_PROJECTS: Project[] = [];

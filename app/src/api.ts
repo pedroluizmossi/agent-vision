@@ -219,6 +219,7 @@ import type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder }
 export type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder };
 import type {
   WorkflowAsk,
+  WorkflowCause,
   WorkflowDiagnostic,
   WorkflowInfo,
   WorkflowInput,
@@ -237,6 +238,7 @@ import type {
 } from "@/bindings/core";
 export type {
   WorkflowAsk,
+  WorkflowCause,
   WorkflowDiagnostic,
   WorkflowInfo,
   WorkflowInput,

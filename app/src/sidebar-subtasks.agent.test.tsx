@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, type Project, type Task, type TaskCounts } from "@/api";
+import { api, type Project, type Task, type TaskCounts, type WorkflowRunItem } from "@/api";
 import { resetSidebarState } from "@/lib/sidebar-state";
 import type { LocalSession } from "@/lib/sessions";
 import { createAppRouter } from "@/router";
@@ -107,4 +107,29 @@ test("com as preferências, conta as subtarefas e lista a sessão da tarefa com 
   const owned = within(sessions).getByRole("option", { name: /sessão da tarefa/ });
   fireEvent.click(within(owned).getByRole("link", { name: "Abrir a tarefa do av dona desta sessão" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${mother.id}`));
+});
+
+test("as tarefas de uma execução de workflow ficam numa linha, que abre a execução e se expande sem repetir o nome", async () => {
+  const meta = { "workflow-run.id": "r1", "workflow-run.name": "Orquestração padrão" };
+  const part = makeTask("11111111-1111-3333-4444-555555555555", "parte", { title: "Orquestração padrão: API · Executar", meta });
+  const review = makeTask("22222222-1111-3333-4444-555555555555", "revise", { title: "Orquestração padrão: revisão de API", meta: { ...meta, "workflow-run.review": part.id } });
+  const alone = makeTask("33333333-1111-3333-4444-555555555555", "só uma", { title: "Outro: passo", meta: { ...meta, "workflow-run.id": "r2" } });
+  vi.mocked(api.tasks).mockResolvedValue([review, part, alone]);
+  const run = { id: "r1", workflow: "orchestrate-standard", project: "p1", status: "failed", inputs: { pedido: "Integrar a loja\ncom testes" } };
+  vi.spyOn(api, "workflowRuns").mockResolvedValue([run as unknown as WorkflowRunItem]);
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  vi.spyOn(api, "workflows").mockResolvedValue([]);
+  const router = renderApp();
+  const list = await screen.findByRole("listbox", { name: "Tarefas — meu app" });
+  await within(list).findByRole("option", { name: /^Orquestração padrão/ });
+  expect(options("Tarefas — meu app")).toHaveLength(3);
+  expect(within(list).queryByText("API · Executar")).toBeNull();
+  expect(await within(list).findByText("Integrar a loja"), "o pedido distingue as execuções").toBeTruthy();
+  expect(within(list).getByText("Falhou")).toBeTruthy();
+  expect(within(list).getByText("Outro: passo"), "a sozinha não vira grupo").toBeTruthy();
+  fireEvent.click(within(list).getByRole("option", { name: "Mostrar 2 tarefas da execução (Concluída)" }));
+  expect(await within(list).findByText("API · Executar")).toBeTruthy();
+  expect(within(list).getByText("revisão de API")).toBeTruthy();
+  fireEvent.click(within(list).getByRole("option", { name: /^Orquestração padrão/ }));
+  await waitFor(() => expect(router.state.location.href).toMatch(/\/workflows\?.*run=r1/));
 });

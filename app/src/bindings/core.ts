@@ -4511,6 +4511,12 @@ reason?: AskReason,
 reviews?: string | null, };
 
 /**
+ * Por que um passo ou uma execução acabou assim, nos casos do dia a dia. A tela o diz no idioma dela; [`WorkflowCause::text`] é o
+ * texto do daemon. O erro de quem escreve o workflow (referência, schema, condição) continua só em texto.
+ */
+export type WorkflowCause = { "kind": "task_failed", task: string, detail: string, } | { "kind": "task_cancelled", task: string, } | { "kind": "task_deleted" } | { "kind": "waited", name: string, } | { "kind": "item_failed", name: string, detail: string, } | { "kind": "rejected", comment: string | null, } | { "kind": "review", reason: AskReason, found: string, } | { "kind": "dependency", step: string, } | { "kind": "condition" } | { "kind": "cancelled_by_person" } | { "kind": "deadline" } | { "kind": "step_cancelled", step: string, } | { "kind": "step_failed", step: string, detail: string, } | { "kind": "step_rejected", step: string, comment: string | null, } | { "kind": "with_failures", names: Array<string>, };
+
+/**
  * Um problema do arquivo, com a posição e o caminho do campo.
  */
 export type WorkflowDiagnostic = { 
@@ -4578,7 +4584,11 @@ status: WorkflowRunStatus,
 /**
  * O começo da pergunta, ou por que a execução falhou.
  */
-detail: string, };
+detail: string, 
+/**
+ * O passo ou item de que o aviso trata, e o motivo como dado, para a tela dizer no idioma dela.
+ */
+about?: string, ask?: AskReason, cause?: WorkflowCause, };
 
 /**
  * O teto de autonomia de um passo, nos dois níveis do agent-vision (ADR 0050). A tarefa nunca recebe mais que isso.
@@ -4641,6 +4651,10 @@ inputs: { [key in string]: string }, status: WorkflowRunStatus, started_at: stri
  */
 error: string | null, 
 /**
+ * O mesmo motivo como dado, quando a tela sabe dizê-lo no idioma dela.
+ */
+cause?: WorkflowCause, 
+/**
  * Segundos em que a execução ficou parada esperando uma pessoa (não contam no `max_duration`).
  */
 waited_secs: number, 
@@ -4695,6 +4709,10 @@ inputs: { [key in string]: string }, status: WorkflowRunStatus, started_at: stri
  * Por que falhou, foi cancelada ou parou.
  */
 error: string | null, 
+/**
+ * O mesmo motivo como dado, quando a tela sabe dizê-lo no idioma dela.
+ */
+cause?: WorkflowCause, 
 /**
  * Segundos em que a execução ficou parada esperando uma pessoa (não contam no `max_duration`).
  */
@@ -4758,6 +4776,10 @@ output_hash: string | null,
  * A saída passou do teto e foi cortada.
  */
 truncated: boolean, started_at: string | null, finished_at: string | null, error: string | null, 
+/**
+ * O motivo do `error` como dado, quando a tela sabe dizê-lo no idioma dela.
+ */
+cause?: WorkflowCause, 
 /**
  * Tentativas repetidas pelo `retry` até agora (0: a primeira).
  */
