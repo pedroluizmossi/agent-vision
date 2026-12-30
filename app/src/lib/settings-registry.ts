@@ -5,6 +5,8 @@ import type { TFunction } from "i18next";
 import { AGENT_LABEL, isAgentKind, type AgentKind } from "@/api";
 import { AUTONOMIES } from "@/lib/autonomy";
 import { count } from "@/lib/format";
+import i18n from "@/lib/i18n";
+import { DEFAULT_SKIN, skinName, SKINS } from "@/lib/skins";
 import { timeoutLabel } from "@/lib/timeout";
 import {
   GLASS_LEVELS,
@@ -397,6 +399,12 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "work", topic: "monitoring", block: "monitoring", label: "settings.stallMinutes", description: "settings.stallMinutesDescription",
   }, "select"),
   onOff("liveJobs", { section: "work", topic: "monitoring", block: "monitoring", label: "settings.liveJobs", description: "settings.liveJobsDescription" }),
+  {
+    id: "liveSkin", kind: "choice", keys: ["liveSkin"], section: "work", topic: "monitoring", block: "monitoring", label: "settings.liveSkin", description: "settings.liveSkinDescription",
+    options: () => SKINS.map((id) => [id, skinName(id, i18n.language)]),
+    get: (s) => (SKINS.includes(s.liveSkin) ? s.liveSkin : DEFAULT_SKIN),
+    set: (v) => (SKINS.includes(v) ? { liveSkin: v } : null),
+  },
   choice("liveSessionMinutes", LIVE_SESSION_MINUTES, minutes, {
     section: "work", topic: "monitoring", block: "monitoring", label: "settings.liveSessionMinutes", description: "settings.liveSessionMinutesDescription",
   }, "select"),

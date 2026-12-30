@@ -92,6 +92,7 @@ está em [`diagramas/README.md`](diagramas/README.md).
 
 - [Desenvolvimento](contribuir/desenvolvimento.md) · [Pull requests](contribuir/pull-requests.md) · [Testes](contribuir/testes.md) · [Release](contribuir/release.md) ·
   [Consumo de CPU e memória](contribuir/consumo-de-recursos.md)
+- [Pacotes visuais do Mundo](contribuir/pacotes-visuais.md)
 - [Adicionar um agent](contribuir/adicionar-agent.md) ·
   [Adicionar um perfil de serviço](contribuir/adicionar-perfil-de-servico.md)
 - [Decisões de arquitetura (ADRs)](contribuir/decisoes/README.md)

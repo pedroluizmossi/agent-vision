@@ -13,6 +13,7 @@
 @import "./styles/main-surface.css";
 @import "./styles/avatars.css";
 @import "./styles/companion.css";
+@import "./styles/skins.css";
 
 @source "../node_modules/streamdown/dist/*.js";
 

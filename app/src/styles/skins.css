@@ -1,0 +1,23 @@
+/* As artes dos pacotes visuais do Mundo (`lib/skins.ts`). Os quadros andam em degraus: a tela só é redesenhada quando a figura
+   muda (docs/contribuir/consumo-de-recursos.md), e Reduzir animações para tudo. */
+.av-piece {
+  display: block;
+  background: var(--art) 0 0 / calc(var(--frames) * 100%) 100% no-repeat;
+  pointer-events: none;
+}
+.av-piece[data-animated] { animation: av-piece-frames var(--seconds) steps(var(--frames), jump-none) infinite; }
+@keyframes av-piece-frames { to { background-position-x: 100%; } }
+
+.av-sheet { background: var(--art) var(--x) var(--y) / var(--sheet-w) var(--sheet-h) no-repeat; }
+.av-sheet[data-animated] { animation: av-sheet-frames var(--seconds) steps(var(--frames), jump-end) infinite; }
+@keyframes av-sheet-frames { to { background-position-x: calc(var(--x) - var(--frames) * var(--w)); } }
+
+:is(.av-piece, .av-sheet)[data-pixelated] { image-rendering: pixelated; }
+.av-vector > svg { display: block; width: 100%; height: 100%; }
+
+@variant dark {
+  .av-piece { background-image: var(--art-night); filter: var(--art-filter); }
+}
+
+.av-world-trail { fill: none; stroke-linecap: round; stroke-width: 6; stroke-dasharray: 1 16; }
+.av-world-beam { fill: url(#av-world-beam); }

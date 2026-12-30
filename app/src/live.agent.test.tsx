@@ -18,7 +18,7 @@ const done: Task = { ...base, id: "cccccccc-2222-3333-4444-555555555555", prompt
 const ev = (task: string, seq: number, e: object) => ({ task_id: task, seq, ts: "2026-11-24T00:00:00Z", ...e }) as TaskEvent;
 
 /** A lista mostra o mesmo que o canvas, que só desenha com largura (o jsdom não mede). */
-function open(layout: "list" | "canvas" = "list", settings: object = {}) {
+function open(layout: "list" | "canvas" | "world" = "list", settings: object = {}) {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", ...settings }));
   localStorage.setItem("av.live.layout", JSON.stringify(layout));
 }
@@ -265,4 +265,33 @@ test("sem nada rodando, o canvas fica livre, sem aviso por cima", async () => {
   // Na lista, o convite continua.
   fireEvent.click(screen.getByRole("radio", { name: "Lista" }));
   expect(await screen.findByRole("heading", { name: "Nada rodando agora" })).toBeTruthy();
+});
+
+test("o Mundo mostra cada equipe no próprio terreno, abre a conversa e troca de visual sem perder nada", async () => {
+  open("world");
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 1200, height: 800, top: 0, left: 0, right: 1200, bottom: 800, x: 0, y: 0, toJSON: () => ({}) });
+  vi.spyOn(api, "recentEvents").mockImplementation(async (id) => id === base.id ? [ev(id, 1, { type: "tool_call", id: "a", name: "Bash", input: { command: "sqlx migrate run" } })] : []);
+  setup([{ ...base, questions: [{ number: 1, text: "Qual porta?", options: ["8080"], state: "open", created_at: base.created_at }] }, sub]);
+  const actor = (name: RegExp) => screen.findByRole("button", { name, hidden: true });
+  const world = () => document.querySelector("[data-skin]")!;
+  await actor(/^migrar o banco · Codex · esperando você$/);
+  await actor(/^revisar a migração · Codex · trabalhando$/);
+  // Quem espera o usuário ganha a luz do farol e a pergunta na placa.
+  const plot = world().querySelector("[data-state=waiting]")!;
+  expect(plot.textContent).toContain("Qual porta?");
+  expect(world().querySelectorAll("[data-beam]")).toHaveLength(1);
+
+  expect(world().getAttribute("data-skin")).toBe("island");
+  fireEvent.click(screen.getByRole("radio", { name: "Pixel art", hidden: true }));
+  await waitFor(() => expect(world().getAttribute("data-skin")).toBe("pixel"));
+  fireEvent.click(await actor(/^migrar o banco · /));
+  expect(await screen.findByRole("complementary", { name: "Conversa: migrar o banco" })).toBeTruthy();
+});
+
+test("sem nada rodando, o Mundo fica só com a casa do usuário, e o farol apagado", async () => {
+  open("world");
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 1200, height: 800, top: 0, left: 0, right: 1200, bottom: 800, x: 0, y: 0, toJSON: () => ({}) });
+  setup([]);
+  expect(await screen.findByText("você")).toBeTruthy();
+  expect(document.querySelectorAll("[data-state], [data-beam]")).toHaveLength(0);
 });

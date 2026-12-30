@@ -1,5 +1,5 @@
 import type { UIMessage } from "@tanstack/ai";
-import type { AgentKind, Task } from "@/api";
+import type { AgentKind, Task, TaskEvent } from "@/api";
 import { metadataOf } from "@/lib/transcript";
 import type { TurnStatus } from "@/lib/turn-status";
 import type { CompanionChoice, Mascot } from "@/lib/user-settings";
@@ -30,6 +30,17 @@ export function companionMood(status: Task["status"], line: TurnStatus | null, a
   }
   if (asking) return "asking";
   return status === "failed" ? "failed" : "resting";
+}
+
+/** O gesto de quem só se conhece pelos últimos eventos, como no Ao vivo: a última coisa que ele fez. */
+export function activityMood(events: readonly TaskEvent[] | undefined): CompanionMood {
+  for (const event of [...(events ?? [])].reverse()) {
+    if (event.type === "tool_call") return TOOL_MOOD[workKind(event.name)];
+    if (event.type === "message") return "writing";
+    if (event.type === "thinking") return "thinking";
+    if (event.type === "user_message") break;
+  }
+  return "working";
 }
 
 export interface CompanionBlock {

@@ -34,6 +34,8 @@ Interface web/desktop em React + Vite + TanStack Query/Router + `@ui-sdk/react` 
 - Plugins e tokens: a lista dos escopos vem do daemon (`useApiScopes`, `GET /api/scopes`); não copie a lista no app.
 - Mural ao vivo (`live-wall/LiveBoard.tsx`, regras em `lib/live-board.ts`): canvas e lista mostram o mesmo, então recurso novo
   entra nos dois. Subtarefa e subagente ficam embaixo de quem os abriu. Os cartões do canvas são os do Fluxo (`CommsFlow.tsx`).
+- Mundo (`live-wall/world/`, regras em `lib/live-world.ts`): o palco só sabe de terrenos, lugares e estados; a cara é do pacote em
+  `src/skins/<nome>/`, que é só dado. **Nada compara o nome de um pacote.** Como criar um: `docs/contribuir/pacotes-visuais.md`.
 - Tela de conversa (ADR 0072): `TaskView` serve a tarefa e o chat, e recurso novo entra nela; `ChatView` é a versão estreita do
   painel de baixo, da Ajuda e da conversa do projeto. Link para uma conversa sai de `conversationRoute` (`lib/chats.ts`), nunca
   de um `/tasks/` fixo. Lista ou número novo que junta tarefas segue `countChats` e pede `WITH_CHATS`. A sessão

@@ -13,9 +13,10 @@ routes: ["/live"]
 O **Mural ao vivo** (`#/live`, **Ao vivo** no cabeçalho) mostra o que está rodando agora e o que espera por você:
 tarefas, conversas, sessões das CLIs no terminal e serviços. Tudo se atualiza sozinho.
 
-A tela tem duas formas, e o app lembra a última (`av.live.layout`):
+A tela tem três formas, e o app lembra a última (`av.live.layout`):
 
 - **Canvas** (padrão): um desenho sem bordas, com você no topo e cada equipe embaixo de quem delegou;
+- **Mundo**: a mesma coisa como um arquipélago, com um mascote no lugar de cada agent;
 - **Lista**: o mesmo conteúdo em linhas, melhor em janela estreita e para usar só o teclado.
 
 O seletor de espaço ou projeto do cabeçalho vale aqui também.
@@ -39,6 +40,28 @@ subtarefa faz a quem a delegou não aparece, porque quem responde é esse agent.
   direito traz as ações da tarefa.
 - Os cartões e as linhas são os mesmos do [Fluxo](comunicacao.md#fluxo) da aba Comunicação: pedido, atividade, código,
   revisão, tempo e custo.
+
+## Mundo
+
+Cada equipe ou sessão do terminal tem um terreno, com uma placa que diz o nome e o que acontece ali. Os mascotes são os do
+[companheiro do campo](tarefa.md#companheiro-no-campo), com os mesmos gestos.
+
+| No desenho | O que quer dizer |
+| --- | --- |
+| Casa, no alto | você |
+| Luz do farol sobre um terreno | a equipe espera por você |
+| Nuvem com chuva | o provedor do modelo falhou e a CLI tenta de novo |
+| Barco | subagentes da CLI trabalhando |
+| Envelope | mensagem entre agents da equipe nos últimos 2 minutos |
+| Moinho | serviços com processo |
+| Barraca | sessão aberta no terminal |
+| Bandeira e caixas | o que terminou na última hora |
+
+- Clique num mascote para abrir a [conversa ao lado](#conversa-ao-lado). Passe o mouse para ver quem é e o que faz.
+- Arraste um terreno para mudá-lo de lugar. A posição fica em `av.live.world`, e **Arrumar** devolve todos.
+- Se a equipe não couber no terreno, a placa mostra quantos ficaram de fora. A Lista mostra todos.
+- O controle no canto troca o visual, entre **Ilha** e **Pixel art**; é a mesma opção de Configurações → Trabalho → Monitoramento.
+  No modo escuro, é noite. Para criar outro visual, veja [Pacotes visuais](../../contribuir/pacotes-visuais.md).
 
 ## Equipes
 

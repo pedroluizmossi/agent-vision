@@ -1,0 +1,268 @@
+{
+  "name": {
+    "en": "Pixel art",
+    "pt": "Pixel art"
+  },
+  "base": "island",
+  "scale": 3,
+  "pixelated": true,
+  "sea": [
+    "#4fb3e8",
+    "#16264a"
+  ],
+  "trail": [
+    "#fff2c4",
+    "#6f86b8"
+  ],
+  "night": "brightness(.6) saturate(.95)",
+  "home": {
+    "art": "home.png",
+    "size": [
+      140,
+      96
+    ],
+    "places": {
+      "house": [
+        44,
+        64
+      ],
+      "mill": [
+        78,
+        68
+      ],
+      "tower": [
+        110,
+        64
+      ]
+    }
+  },
+  "terrains": [
+    {
+      "art": "terrain-small.png",
+      "size": [
+        110,
+        72
+      ],
+      "spots": [
+        [
+          44,
+          46
+        ],
+        [
+          70,
+          48
+        ]
+      ],
+      "places": {
+        "corner": [
+          90,
+          42
+        ],
+        "sky": [
+          55,
+          18
+        ],
+        "dock": [
+          10,
+          68
+        ],
+        "mail": [
+          22,
+          44
+        ],
+        "flag": [
+          80,
+          38
+        ]
+      }
+    },
+    {
+      "art": "terrain-large.png",
+      "size": [
+        164,
+        92
+      ],
+      "spots": [
+        [
+          44,
+          48
+        ],
+        [
+          88,
+          48
+        ],
+        [
+          66,
+          66
+        ],
+        [
+          110,
+          66
+        ],
+        [
+          134,
+          60
+        ]
+      ],
+      "places": {
+        "corner": [
+          128,
+          56
+        ],
+        "sky": [
+          82,
+          18
+        ],
+        "dock": [
+          14,
+          90
+        ],
+        "mail": [
+          28,
+          54
+        ],
+        "flag": [
+          112,
+          38
+        ]
+      }
+    }
+  ],
+  "pieces": {
+    "house": {
+      "art": "house.png",
+      "night": "house-night.png",
+      "size": [
+        40,
+        40
+      ]
+    },
+    "tower": {
+      "art": "tower.png",
+      "night": "tower-night.png",
+      "size": [
+        24,
+        58
+      ],
+      "light": [
+        12,
+        10
+      ]
+    },
+    "mill": {
+      "art": "mill.png",
+      "size": [
+        32,
+        40
+      ],
+      "foot": [
+        16,
+        40
+      ],
+      "frames": 4,
+      "seconds": 1.2
+    },
+    "cloud": {
+      "art": "cloud.png",
+      "size": [
+        50,
+        36
+      ],
+      "foot": [
+        25,
+        24
+      ],
+      "frames": 3,
+      "seconds": 0.6
+    },
+    "flag": {
+      "art": "flag.png",
+      "size": [
+        22,
+        30
+      ],
+      "foot": [
+        2,
+        30
+      ],
+      "frames": 2,
+      "seconds": 1
+    },
+    "crates": {
+      "art": "crates.png",
+      "size": [
+        26,
+        24
+      ]
+    },
+    "tent": {
+      "art": "tent.png",
+      "size": [
+        32,
+        26
+      ]
+    },
+    "mail": {
+      "art": "mail.png",
+      "size": [
+        16,
+        16
+      ],
+      "frames": 2,
+      "seconds": 1
+    },
+    "boat": {
+      "art": "boat.png",
+      "size": [
+        36,
+        14
+      ],
+      "foot": [
+        18,
+        12
+      ],
+      "seats": [
+        [
+          11,
+          5
+        ],
+        [
+          25,
+          5
+        ]
+      ]
+    }
+  },
+  "mascots": {
+    "art": "mascots.png",
+    "size": [
+      44,
+      36
+    ],
+    "foot": [
+      18,
+      35
+    ],
+    "frames": 2,
+    "seconds": 0.8,
+    "mascots": [
+      "robot",
+      "cat",
+      "octopus",
+      "owl"
+    ],
+    "moods": [
+      "thinking",
+      "writing",
+      "reading",
+      "command",
+      "working",
+      "asking",
+      "background",
+      "retry",
+      "done",
+      "failed",
+      "resting"
+    ]
+  }
+}

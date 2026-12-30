@@ -398,5 +398,5 @@ altura máxima de `100dvh - 2rem` e rolagem. O modal só escolhe a largura, com 
 - Usar as cores de estado ou de marca como decoração.
 - Listener de `keydown` global: defina uma ação.
 - Guardar no app a coluna ou a ordem de um cartão do quadro: isso vem do daemon.
-- Ilustrações, gradientes ou animações decorativas fora dos temas que já os têm e do companheiro do campo da conversa
+- Ilustrações, gradientes ou animações decorativas fora dos temas que já os têm, do Mundo do Ao vivo (`src/skins/`) e do companheiro do campo da conversa
   (`components/companion/`), que vem desligado e só mostra estado de verdade.

@@ -1,0 +1,241 @@
+{
+  "name": {
+    "en": "Island",
+    "pt": "Ilha"
+  },
+  "sea": [
+    "#7ccbdc",
+    "#1f4259"
+  ],
+  "trail": [
+    "#f6e3b4",
+    "#b79a6c"
+  ],
+  "night": "brightness(.62) saturate(.9)",
+  "home": {
+    "art": "home.svg",
+    "size": [
+      420,
+      300
+    ],
+    "places": {
+      "house": [
+        128,
+        216
+      ],
+      "mill": [
+        226,
+        226
+      ],
+      "tower": [
+        318,
+        216
+      ]
+    }
+  },
+  "terrains": [
+    {
+      "art": "terrain-small.svg",
+      "size": [
+        330,
+        216
+      ],
+      "spots": [
+        [
+          134,
+          146
+        ],
+        [
+          214,
+          150
+        ]
+      ],
+      "places": {
+        "corner": [
+          258,
+          134
+        ],
+        "sky": [
+          165,
+          52
+        ],
+        "dock": [
+          30,
+          196
+        ],
+        "mail": [
+          96,
+          150
+        ],
+        "flag": [
+          290,
+          122
+        ]
+      }
+    },
+    {
+      "art": "terrain-large.svg",
+      "size": [
+        500,
+        272
+      ],
+      "spots": [
+        [
+          176,
+          160
+        ],
+        [
+          290,
+          150
+        ],
+        [
+          238,
+          208
+        ],
+        [
+          382,
+          184
+        ],
+        [
+          108,
+          196
+        ]
+      ],
+      "places": {
+        "corner": [
+          384,
+          196
+        ],
+        "sky": [
+          250,
+          54
+        ],
+        "dock": [
+          40,
+          250
+        ],
+        "mail": [
+          96,
+          176
+        ],
+        "flag": [
+          330,
+          106
+        ]
+      }
+    }
+  ],
+  "pieces": {
+    "house": {
+      "art": "house.svg",
+      "night": "house-night.svg",
+      "size": [
+        116,
+        118
+      ],
+      "foot": [
+        58,
+        110
+      ]
+    },
+    "tower": {
+      "art": "tower.svg",
+      "night": "tower-night.svg",
+      "size": [
+        64,
+        172
+      ],
+      "foot": [
+        32,
+        165
+      ],
+      "light": [
+        32,
+        32
+      ]
+    },
+    "mill": {
+      "art": "mill.svg",
+      "size": [
+        92,
+        118
+      ],
+      "foot": [
+        46,
+        111
+      ],
+      "frames": 4,
+      "seconds": 1.2
+    },
+    "cloud": {
+      "art": "cloud.svg",
+      "size": [
+        150,
+        112
+      ],
+      "foot": [
+        75,
+        72
+      ],
+      "frames": 3,
+      "seconds": 0.6
+    },
+    "flag": {
+      "art": "flag.svg",
+      "size": [
+        60,
+        92
+      ],
+      "foot": [
+        8,
+        88
+      ],
+      "frames": 2,
+      "seconds": 1.2
+    },
+    "crates": {
+      "art": "crates.svg",
+      "size": [
+        60,
+        58
+      ]
+    },
+    "tent": {
+      "art": "tent.svg",
+      "size": [
+        90,
+        78
+      ]
+    },
+    "boat": {
+      "art": "boat.svg",
+      "size": [
+        104,
+        46
+      ],
+      "foot": [
+        52,
+        40
+      ],
+      "seats": [
+        [
+          34,
+          16
+        ],
+        [
+          70,
+          16
+        ]
+      ]
+    },
+    "mail": {
+      "art": "mail.svg",
+      "size": [
+        44,
+        44
+      ],
+      "frames": 2,
+      "seconds": 1
+    }
+  }
+}

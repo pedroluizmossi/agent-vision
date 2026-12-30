@@ -338,6 +338,8 @@ export type UserSettings = {
   updateNews: boolean;
   /** Jobs em segundo plano rodando, numa faixa do mural Ao vivo. */
   liveJobs: boolean;
+  /** O pacote visual do Mundo: o nome de uma pasta de `src/skins`. Um que não existe mais cai no padrão (`skinOf`). */
+  liveSkin: string;
   sidebarDensity: Density;
   sidebarTitleLines: "1" | "2";
   sidebarDates: "relative" | "full" | "hidden";
@@ -522,6 +524,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   updateCheck: true,
   updateNews: true,
   liveJobs: true,
+  liveSkin: "island",
   sidebarDensity: "compact",
   sidebarTitleLines: "2",
   sidebarDates: "relative",
@@ -727,6 +730,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     updateCheck: bool(values.updateCheck, d.updateCheck),
     updateNews: bool(values.updateNews, d.updateNews),
     liveJobs: bool(values.liveJobs, d.liveJobs),
+    liveSkin: typeof values.liveSkin === "string" && /^[a-z0-9-]{1,40}$/.test(values.liveSkin) ? values.liveSkin : d.liveSkin,
     sidebarDensity: oneOf(DENSITIES, values.sidebarDensity, d.sidebarDensity),
     sidebarTitleLines: oneOf(["1", "2"] as const, values.sidebarTitleLines, d.sidebarTitleLines),
     sidebarDates: oneOf(["relative", "full", "hidden"] as const, values.sidebarDates, d.sidebarDates),
