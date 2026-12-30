@@ -4,7 +4,7 @@
     {
       "id": "excalidraw",
       "name": "Excalidraw",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "api": 1,
       "description": "Quadros visuais compatíveis com .excalidraw editáveis por você e pelos agents via MCP Apps.",
       "publisher": "agent-vision",
@@ -31,7 +31,7 @@
         },
         {
           "path": "THIRD_PARTY_NOTICES.txt",
-          "sha256": "061882136bcd63a05d32a289b4fcd2cf2803443c188000724828a82e3394eea6",
+          "sha256": "cf21bf42632f8947b63b010f87cbc1d8cfa72779570e647de363edd1bab26407",
           "executable": false
         },
         {
@@ -51,12 +51,12 @@
         },
         {
           "path": "package.json",
-          "sha256": "e6086baaceb0d0484319aeab3f9a24ced471805694f9148a17d3f0ea0ac5e4e1",
+          "sha256": "5cab09382f28df63a7cc99ee899452a7636ef08e52d82ff5d3d6e29e51f2290a",
           "executable": false
         },
         {
           "path": "plugin.toml",
-          "sha256": "b26de29f65f7312a30084c9bbc7fe43742f239eb33e8ad4556099c7ac14d53b3",
+          "sha256": "707ff3184aa166246190fc9ea5917ba1b785f9e69b41de692deacfa4cc14edbe",
           "executable": false
         },
         {
@@ -76,13 +76,14 @@
         },
         {
           "path": "ui/board.html",
-          "sha256": "b804dfdde2944c52f48f96efb5f6a49e0e6d7e005f9b16063d92c978cd6b04c4",
+          "sha256": "5961143426379071ab8708e26df8a060199546eeda4b09475b24ecf914af6a2d",
           "executable": false
         }
       ],
       "previous": [
         "sha256:7ae94d9a74d1d6005593d9e7388aa901a8eee00e463f3a77b642e2bab6b16306",
-        "sha256:b5d21966e20d90164a227310b4924c9b075f646d20748afa2f448bd86a623007"
+        "sha256:b5d21966e20d90164a227310b4924c9b075f646d20748afa2f448bd86a623007",
+        "sha256:c16f151fcdf562e0e6475395cdc3421db5cf220f4cefcb90410cb689bc08bbb0"
       ]
     },
     {
