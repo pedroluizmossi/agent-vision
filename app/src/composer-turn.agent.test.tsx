@@ -513,7 +513,7 @@ test("a primeira mensagem cancelada antes de a CLI abrir a sessão não trava o 
   setup(task, [working[0]!]);
   const send = vi.spyOn(api, "sendMessage").mockResolvedValue({ ...task, status: "queued", turns: 2 });
   renderTask(task);
-  const input = await screen.findByPlaceholderText<HTMLTextAreaElement>("Mensagem para o agent");
+  const input = await screen.findByPlaceholderText<HTMLTextAreaElement>("Digite @ para citar");
   expect(input.disabled).toBe(false);
   fireEvent.input(input, { target: { value: "agora vai" } });
   fireEvent.click(screen.getByRole("button", { name: "Enviar ao agent" }));

@@ -319,7 +319,7 @@ export function Composer({
         ? t(answering.asked.options.length ? "question.fieldPlaceholder" : "question.answerPlaceholder")
       : running
         ? t(enters ? "task.composer.enterPlaceholder" : "task.composer.queuePlaceholder")
-        : t("task.composer.placeholder");
+        : t(slash.show ? "task.composer.placeholder" : "task.composer.placeholderNoCommands");
   // O comando da CLI espera o fim do turno mesmo assim.
   const queues = running && (!enters || isCommand(text));
   const sendLabel = queues ? "task.composer.queue" : running ? "task.composer.enter" : "task.composer.send";

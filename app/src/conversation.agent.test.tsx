@@ -707,6 +707,7 @@ test("a barra abre os comandos em grupos, com a descrição, e o escolhido vira 
   // Os comandos chegam com os eventos: a `/` só abre o menu depois deles.
   fireEvent.click(add);
   await screen.findByRole("menuitem", { name: "Comandos de barra" });
+  expect(field().placeholder).toBe("Digite @ para citar ou / para comandos");
   fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   fireEvent.input(field(), { target: { value: "/" } });
