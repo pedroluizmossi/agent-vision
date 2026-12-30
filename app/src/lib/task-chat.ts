@@ -123,6 +123,8 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
 
   return {
     messages: visibleMessages,
+    /** O último evento que já está em `messages`. */
+    seq: events.at(-1)?.seq ?? 0,
     partialMode,
     startup: agentStartup(task, events, !!partialMode),
     /** Verdadeiro enquanto o envio otimista ainda aguarda o evento `user_message` voltar pelo WebSocket. */

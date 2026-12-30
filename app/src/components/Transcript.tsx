@@ -1,15 +1,16 @@
 import { Fragment, useMemo, useRef, type ReactNode } from "react";
 import type { UIMessage } from "@tanstack/ai";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { HourglassIcon, LoaderCircleIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
+import type { TaskEvent } from "@/api";
 import { placeByTime, type TimelineItem } from "@/lib/transcript-extras";
-import { cx } from "@/lib/cx";
 import { useTranscriptWindow } from "@/hooks/use-transcript-window";
 import type { NewPoint } from "@/lib/last-seen";
 import { useUserSettings } from "@/lib/settings-context";
 import type { TranscriptLevel } from "@/lib/user-settings";
-import { useTaskPartial } from "@/lib/daemon";
+import { keys, useTaskPartial } from "@/lib/daemon";
 import { resultPlace, withPartial, type TranscriptMessage, hasOpenPermission, metadataOf } from "@/lib/transcript";
 import { MarkdownComponents } from "./Content";
 import { CopyButton } from "./CopyButton";
@@ -23,6 +24,7 @@ import { RunFolder } from "./RunCommand";
 import { type AgentLink, MessageId, type TaskResult } from "./transcript/transcript-parts";
 import { CliTurnRow, DeliveryRow, NewDivider, PanelFixRow, SectionDivider, WatchedRow } from "./transcript/rows";
 import { ResultCard, TextPart } from "./transcript/ResultCard";
+import { TranscriptItem } from "./transcript/TranscriptItem";
 import { UserMessage } from "./transcript/UserMessage";
 import { AssistantMessage, InlineMcpApps } from "./transcript/AssistantMessage";
 import { useInlineMcpApps } from "./transcript/inline-mcp-apps";
@@ -77,13 +79,25 @@ interface Props {
   newFrom?: NewPoint;
 }
 
-/** Isola a atualização do texto ao vivo do restante da tela. */
-export function LiveTranscript({ messages, streaming, ...props }: Omit<Props, "messages"> & {
+/**
+ * Isola a atualização do texto ao vivo do restante da tela. `seq`: o último evento que está em `messages`.
+ *
+ * O texto ao vivo e os eventos são duas consultas. Quando um trecho termina, um aviso atrasado do texto pode redesenhar só isto aqui,
+ * com o texto já fora do cache e `messages` ainda sem o evento que o substitui: a conversa encolheria por um instante e daria um salto.
+ * Por isso o último texto fica até as mensagens alcançarem o cache.
+ */
+export function LiveTranscript({ messages, streaming, seq, ...props }: Omit<Props, "messages"> & {
   messages: TranscriptMessage[];
   taskId: string;
   streaming: boolean;
+  seq: number;
 }) {
-  const partial = useTaskPartial(props.taskId);
+  const client = useQueryClient();
+  const current = useTaskPartial(props.taskId);
+  const shown = useRef(current);
+  const behind = () => (client.getQueryData<TaskEvent[]>(keys.events(props.taskId))?.at(-1)?.seq ?? 0) > seq;
+  if (current || !behind()) shown.current = current;
+  const partial = shown.current;
   const visible = useMemo(() => withPartial(messages, streaming ? partial : null), [messages, streaming, partial]);
   return <Transcript {...props} messages={visible} />;
 }
@@ -142,14 +156,12 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
           ) : extrasAt(-1)}
           {messages.map((m, index) => index < start ? null : (
             <Fragment key={m.id}>
-              <li
-                data-message={m.id}
-                className={cx(
-                  metadataOf(m)?.terminal && "border-primary/60 border-s-2 ps-3",
-                  // A última mensagem e a resposta mais recente ficam fora do `content-visibility: auto`
-                  // para não atrasar o streaming, pedidos de permissão nem o `scrollIntoView` do resultado.
-                  index < messages.length - 1 && m.id !== last?.id && "av-transcript-item",
-                )}
+              <TranscriptItem
+                id={m.id}
+                // A última mensagem e a resposta mais recente ficam fora do `content-visibility: auto`
+                // para não atrasar o streaming, pedidos de permissão nem o `scrollIntoView` do resultado.
+                resting={index < messages.length - 1 && m.id !== last?.id}
+                className={metadataOf(m)?.terminal ? "border-primary/60 border-s-2 ps-3" : undefined}
               >
                 {m.id === newFrom?.id && newFrom.part === 0 && <NewDivider />}
                 {metadataOf(m)?.section && <SectionDivider section={metadataOf(m)!.section!} />}
@@ -180,7 +192,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
                   </RefusedPanels></MessageId>
                 )}
                 {metadataOf(m)?.rewound && <RewoundRow files={metadataOf(m)!.rewound!.files} />}
-              </li>
+              </TranscriptItem>
               {extrasAt(index)}
             </Fragment>
           ))}

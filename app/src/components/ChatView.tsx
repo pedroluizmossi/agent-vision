@@ -186,7 +186,7 @@ export function ChatView({ task, compact = false, details, subagent }: {
               <MessageActions key={task.id} task={compact ? undefined : task.id}>
                 <TaskFileLinks task={task}>
                   <SelectionActions task={task} />
-                  <LiveTranscript windowed openAt={reading.openAt} streaming={running} key={task.id} messages={chat.messages} running={liveRunning} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)} runDir={runDir(task)}
+                  <LiveTranscript windowed openAt={reading.openAt} streaming={running} seq={chat.seq} key={task.id} messages={chat.messages} running={liveRunning} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)} runDir={runDir(task)}
                     face={<TaskFaceLine task={task} />} taskFace={(id) => subtaskFace(tree, id)} extras={bots.extras} />
                 </TaskFileLinks>
               </MessageActions>

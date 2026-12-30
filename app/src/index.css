@@ -1314,10 +1314,12 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
   color: var(--ui-primary-foreground);
 }
 
-/* Mensagens antigas da conversa (`Transcript.tsx`): pulam layout e pintura fora da tela.
+/* Mensagens antigas da conversa (`TranscriptItem.tsx`): pulam layout e pintura fora da tela.
    A folga do recorte preserva sombras e anéis de foco sem mexer no layout (nem na borda de
-   mensagens do terminal). A última mensagem e a resposta ativa ficam sem a classe. */
-.av-transcript-item {
+   mensagens do terminal). A última mensagem e a resposta ativa ficam de fora. Com `data-resting`, a altura medida vem
+   no próprio elemento. */
+.av-transcript-item,
+[data-resting] {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 120px;
   overflow-clip-margin: 8px;

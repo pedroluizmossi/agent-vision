@@ -316,7 +316,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
                 <TaskFileLinks task={task}>
                   <SelectionActions task={task} onQuoted={focusComposer} />
                   <CallInStatusLine value={callInLine}>
-                  <LiveTranscript windowed newFrom={newFrom} openAt={reading.openAt} streaming={running} messages={chat.messages} running={liveRunning} result={result} taskId={task.id} roots={taskRoots(task)} runDir={runDir(task)}
+                  <LiveTranscript windowed newFrom={newFrom} openAt={reading.openAt} streaming={running} seq={chat.seq} messages={chat.messages} running={liveRunning} result={result} taskId={task.id} roots={taskRoots(task)} runDir={runDir(task)}
                     taskLabel={(id) => labels.get(id)} taskFace={(id) => subtaskFace(tree, id)} face={<TaskFaceLine task={task} />} awaiting={task.status === "waiting" ? pending : 0}
                     permissionDock={!archived} extras={bots.extras} />
                   </CallInStatusLine>
