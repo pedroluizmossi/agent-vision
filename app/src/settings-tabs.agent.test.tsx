@@ -359,7 +359,7 @@ test("modo e Opções do Delegar são preferências, e valor inválido volta ao 
   expect(loadUserSettings()).toMatchObject({ delegateMode: "review", delegateOptionsOpen: true });
 });
 
-test("a conta padrão da aba Contas é gravada no daemon, para valer em todo envio", async () => {
+test("a conta padrão, na página do Claude Code, é gravada no daemon, para valer em todo envio", async () => {
   setupDaemon();
   vi.spyOn(api, "agents").mockResolvedValue([
     { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true,
@@ -371,7 +371,8 @@ test("a conta padrão da aba Contas é gravada no daemon, para valer em todo env
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(dialog.getByRole("tab", { name: "Contas" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "CLIs" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Claude Code" }));
   await dialog.findByText("Conta das tarefas novas");
   {
     const result = await agent.act({ steps: [{ ref: "Conta das tarefas novas", action: "setValue", args: ["Trabalho"] }] });

@@ -13,6 +13,7 @@ import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from "@ui-
 import { Input } from "@ui-sdk/react/input";
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
 import { ModelPreference, SearchSelect } from "./PreferenceControls";
+import { SettingLine } from "./SettingsGroup";
 import { AGENT_LABEL, type AgentKind } from "@/api";
 import { AvatarButton } from "@/components/AvatarPicker";
 import { CLI_FACE } from "@/lib/agent-faces";
@@ -35,7 +36,7 @@ export type CustomProps = {
   description?: string;
 };
 
-/** Rótulo e descrição à esquerda, controle à direita; abaixo de `sm`, empilha. */
+/** Rótulo e descrição à esquerda, controle à direita; sem largura para os dois, empilha. */
 export function InlineField({ label, description, disabled, children }: {
   label: string;
   description?: string;
@@ -43,13 +44,15 @@ export function InlineField({ label, description, disabled, children }: {
   children: ReactNode;
 }) {
   return (
-    <Field disabled={disabled} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <FieldLabel><Match text={label} /></FieldLabel>
-        {description && <FieldDescription><Match text={description} /></FieldDescription>}
-      </div>
-      <div className="flex shrink-0 sm:justify-end">{children}</div>
-    </Field>
+    <div className="@container min-w-0">
+      <Field disabled={disabled} className="flex flex-col gap-2 @lg:flex-row @lg:items-center @lg:justify-between @lg:gap-6">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <FieldLabel><Match text={label} /></FieldLabel>
+          {description && <FieldDescription><Match text={description} /></FieldDescription>}
+        </div>
+        <div className="flex min-w-0 shrink-0 flex-wrap @lg:justify-end">{children}</div>
+      </Field>
+    </div>
   );
 }
 
@@ -374,19 +377,26 @@ function CodeFont(props: CustomProps) {
   return <FontChoice {...props} setting="codeFont" />;
 }
 
+/** O modelo padrão de um agent; vazio, vale o da CLI. */
+export function DefaultModel({ agent, settings, update, label }: Pick<CustomProps, "settings" | "update"> & { agent: AgentKind; label?: string }) {
+  return (
+    <ModelPreference agent={agent} label={label} value={settings.defaultModels[agent] ?? ""}
+      onChange={(input) => {
+        const models = { ...settings.defaultModels };
+        if (input.trim()) models[agent] = input.trim();
+        else delete models[agent];
+        update({ defaultModels: models });
+      }} />
+  );
+}
+
 function DefaultModels({ settings, update, label, description }: CustomProps) {
   return (
     <FieldSet className="flex flex-col gap-2">
       <FieldLegend><Match text={label} /></FieldLegend>
       <div className="grid gap-3 sm:grid-cols-2">
         {(Object.keys(AGENT_LABEL) as AgentKind[]).map((agent) => (
-          <ModelPreference key={agent} agent={agent} value={settings.defaultModels[agent] ?? ""}
-            onChange={(input) => {
-              const models = { ...settings.defaultModels };
-              if (input.trim()) models[agent] = input.trim();
-              else delete models[agent];
-              update({ defaultModels: models });
-            }} />
+          <DefaultModel key={agent} agent={agent} settings={settings} update={update} />
         ))}
       </div>
       {description && <FieldDescription><Match text={description} /></FieldDescription>}
@@ -535,7 +545,8 @@ function NotifyPermission({ settings, disabled, label, description }: CustomProp
 }
 
 /** Conta do Claude Code com que o Delegar começa. A lista vem do daemon; uma conta que sumiu continua visível. */
-function ClaudeAccount({ settings, update, disabled, label, description }: CustomProps) {
+/** A conta do Claude Code das tarefas novas, na linha da página do agent. */
+export function ClaudeAccount({ settings, update, label, description }: Pick<CustomProps, "settings" | "update" | "label" | "description">) {
   const { t } = useTranslation();
   const accounts = useAgents().data?.find((a) => a.kind === "claude_code")?.accounts ?? [];
   const [primary, ...others] = accounts;
@@ -547,22 +558,26 @@ function ClaudeAccount({ settings, update, disabled, label, description }: Custo
     options.push([settings.claudeAccount, t("settings.claudeAccountMissing", { name: settings.claudeAccount })]);
   }
   return (
-    <InlineField label={label} description={description} disabled={disabled || options.length < 2}>
-      <SearchSelect value={settings.claudeAccount} disabled={disabled || options.length < 2}
+    <SettingLine id="claudeAccount" label={label} hint={description} help={t("settings.claudeAccountHelp")}>
+      <SearchSelect value={settings.claudeAccount} label={label} disabled={options.length < 2}
         items={options.map(([value, text]) => ({ value: value!, label: text! }))}
         onChange={(value) => update({ claudeAccount: value })} />
-    </InlineField>
+    </SettingLine>
   );
 }
 
-/** O rosto de cada CLI (`lib/agent-faces.ts`): escolher grava em `cliFaces`; "Usar o padrão" volta à arte padrão. */
-function CliFaces({ settings, update, label, description }: CustomProps) {
-  const set = (agent: AgentKind, avatar: (typeof CLI_FACE)[AgentKind] | null) => {
+/** O rosto de uma CLI (`lib/agent-faces.ts`): escolher grava em `cliFaces`; "Usar o padrão" volta à arte padrão. */
+export function CliFace({ agent, settings, update }: Pick<CustomProps, "settings" | "update"> & { agent: AgentKind }) {
+  const set = (avatar: (typeof CLI_FACE)[AgentKind] | null) => {
     const next = { ...settings.cliFaces };
     if (avatar) next[agent] = avatar;
     else delete next[agent];
     update({ cliFaces: next });
   };
+  return <AvatarButton value={settings.cliFaces[agent] ?? CLI_FACE[agent]} onChange={set} name={AGENT_LABEL[agent]} size="md" />;
+}
+
+function CliFaces({ settings, update, label, description }: CustomProps) {
   return (
     <FieldSet disabled={!settings.agentFaces}>
       <FieldLegend><Match text={label} /></FieldLegend>
@@ -570,8 +585,7 @@ function CliFaces({ settings, update, label, description }: CustomProps) {
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         {(Object.keys(AGENT_LABEL) as AgentKind[]).map((agent) => (
           <div key={agent} className="border-line flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm">
-            <AvatarButton value={settings.cliFaces[agent] ?? CLI_FACE[agent]} onChange={(avatar) => set(agent, avatar)}
-              name={AGENT_LABEL[agent]} size="md" />
+            <CliFace agent={agent} settings={settings} update={update} />
             <span className="min-w-0 truncate">{AGENT_LABEL[agent]}</span>
           </div>
         ))}

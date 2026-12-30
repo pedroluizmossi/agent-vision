@@ -1,12 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
-import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
+import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
-import { FolderOpenIcon, GaugeIcon, PlusIcon, TimerIcon, TrashIcon } from "lucide-react";
+import { FolderOpenIcon, PlusIcon, TrashIcon } from "lucide-react";
 import type { CacheTtl, ClaudeAccount, ClaudeAccounts, ClaudeAccountsSetting } from "@/api";
+import { SettingLine, SettingsGroup } from "@/components/settings/SettingsGroup";
+import { cx } from "@/lib/cx";
 import { useClaudeAccounts, useSetClaudeAccounts, useSetClaudeCacheTtl, useSetClaudeStatusline } from "@/lib/daemon";
 import { basename, relative } from "@/lib/format";
 import { useNow } from "@/hooks/use-now";
@@ -33,11 +35,11 @@ const rowsOf = (data: ClaudeAccounts): Row[] =>
 /**
  * Contas do Claude Code: cada uma é uma pasta de configuração (`CLAUDE_CONFIG_DIR`). O daemon acha
  * sozinho `~/.claude` e `~/.claude-*`; aqui dá para escolher outras pastas e dar apelidos. `compact` (o
- * assistente de configuração) deixa só os apelidos: sem o título, a escolha das pastas e o statusline.
+ * assistente de configuração) deixa só os apelidos: sem o título, a escolha das pastas e o statusline. `children` são as linhas que abrem o grupo (a conta das tarefas novas).
  * Acrescentar e tirar pastas editam o formulário, que só vale ao salvar; o statusline e o prazo do cache são
  * controles da conta, com o erro ao lado: nenhum deles passa pelo catálogo de ações.
  */
-export function ClaudeAccountsSettings({ compact = false }: { compact?: boolean }) {
+export function ClaudeAccountsSettings({ compact = false, children }: { compact?: boolean; children?: ReactNode }) {
   const { t } = useTranslation();
   const saved = useClaudeAccounts();
   const save = useSetClaudeAccounts();
@@ -52,8 +54,18 @@ export function ClaudeAccountsSettings({ compact = false }: { compact?: boolean 
     }
   }, [saved.data, rows]);
 
-  if (saved.isError) return <p role="alert" className="text-failed text-sm">{t("claudeAccounts.loadError")}</p>;
-  if (!rows || !saved.data) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("claudeAccounts.loading")}</p>;
+  const group = (content: ReactNode) => (
+    <SettingsGroup id="claudeAccounts" title={t("settings.agents.accounts")} description={t("claudeAccounts.description")}>
+      {children}
+      {content}
+    </SettingsGroup>
+  );
+  if (saved.isError || !rows || !saved.data) {
+    const text = saved.isError
+      ? <p role="alert" className={cx("text-failed text-xs", !compact && "px-3 py-3")}>{t("claudeAccounts.loadError")}</p>
+      : <p role="status" className={cx("av-shimmer text-muted-fg text-xs", !compact && "px-3 py-3")}>{t("claudeAccounts.loading")}</p>;
+    return compact ? text : group(text);
+  }
 
   const setting = (): ClaudeAccountsSetting => ({
     automatic,
@@ -85,110 +97,93 @@ export function ClaudeAccountsSettings({ compact = false }: { compact?: boolean 
     }
   };
 
-  return (
-    <section aria-labelledby={compact ? undefined : "claude-accounts-title"} aria-label={compact ? t("claudeAccounts.title") : undefined}
-      className="flex flex-col gap-3">
-      {!compact && (
-        <div>
-          <h3 id="claude-accounts-title" className="text-sm font-medium">{t("claudeAccounts.title")}</h3>
-          <p className="text-muted-fg text-sm">{t("claudeAccounts.description")}</p>
-        </div>
-      )}
-
-      {!compact && <Field>
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex min-w-0 flex-col gap-1">
-            <FieldLabel>{t("claudeAccounts.automatic")}</FieldLabel>
-            <FieldDescription>{t("claudeAccounts.automaticHint")}</FieldDescription>
-          </div>
-          <Switch checked={automatic} onCheckedChange={(v) => { setAutomatic(v); setStatus(null); }}>
-            <SwitchThumb />
-          </Switch>
-        </div>
-      </Field>}
-
-      <ul aria-label={t("claudeAccounts.list")} className="flex flex-col gap-2">
-        {rows.map((row, index) => {
-          const name = accountName(row.path);
-          return (
-            <li key={row.path} aria-label={name} className="border-line flex flex-col gap-2 rounded-md border p-3">
-              <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
-                <span className="font-mono font-medium">{name}</span>
-                {row.primary && <span className="text-muted-fg text-xs">{t("claudeAccounts.primary")}</span>}
-                {!row.primary && row.detected && <span className="text-muted-fg text-xs">{t("claudeAccounts.detected")}</span>}
-                {row.hasSessions === false && <span className="text-cancelled text-xs">{t("claudeAccounts.noSessions")}</span>}
-              </div>
-              <p className="text-muted-fg font-mono text-xs break-all">{row.path}</p>
-              <div className="flex flex-wrap items-end gap-2">
-                {/* Sem Field: o rótulo visível é o mesmo em todas as linhas, o nome acessível diz de qual conta. */}
-                <label className="flex min-w-40 flex-1 flex-col gap-1 text-sm">
-                  <span className="font-medium">{t("claudeAccounts.label")}</span>
-                  <Input value={row.label} maxLength={40} placeholder={t("claudeAccounts.labelPlaceholder")}
-                    aria-label={t("claudeAccounts.labelOf", { name })}
-                    onChange={(e) => change(rows.map((r, i) => (i === index ? { ...r, label: e.currentTarget.value } : r)))} />
-                </label>
-                {!automatic && !row.primary && (
-                  <Button aria-label={t("claudeAccounts.remove", { name })} onClick={() => change(rows.filter((_, i) => i !== index))}>
-                    <TrashIcon aria-hidden="true" /> {t("claudeAccounts.removeShort")}
-                  </Button>
-                )}
-              </div>
-              {/* Só para contas já salvas: o daemon escreve no settings.json da pasta conhecida. */}
-              {(() => {
-                const account = saved.data.accounts.find((a) => a.path === row.path);
-                return account && !compact && (
-                  <>
-                    <StatuslineControl account={account} />
-                    <CacheTtlControl account={account} />
-                  </>
-                );
-              })()}
-            </li>
-          );
-        })}
-      </ul>
-
-      {compact ? null : automatic ? (
-        <p className="text-muted-fg text-sm">{t("claudeAccounts.automaticNote")}</p>
-      ) : (
-        <div className="flex flex-wrap items-end gap-2">
-          <Field className="min-w-48 flex-1">
-            <FieldLabel>{t("claudeAccounts.addFolder")}</FieldLabel>
-            <Input value={newPath} placeholder="~/.claude-work"
-              onChange={(e) => setNewPath(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  add(newPath);
-                }
-              }} />
-          </Field>
-          {canPickDirectory() && (
-            <Button onClick={async () => {
-              const picked = await pickDirectory(t("claudeAccounts.pick"));
-              if (picked) add(picked);
-            }}>
-              <FolderOpenIcon aria-hidden="true" /> {t("claudeAccounts.pickShort")}
-            </Button>
-          )}
-          <Button onClick={() => add(newPath)} disabled={!newPath.trim()}>
-            <PlusIcon aria-hidden="true" /> {t("claudeAccounts.add")}
-          </Button>
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Button onClick={() => void submit()} disabled={save.isPending || !dirty} className="bg-primary text-primary-fg border-primary">
+  const list = (
+    <ul aria-label={t("claudeAccounts.list")} className={cx("border-line divide-line flex flex-col divide-y", compact && "rounded-lg border")}>
+      {rows.map((row, index) => {
+        const name = accountName(row.path);
+        // Só para contas já salvas: o daemon escreve no settings.json da pasta conhecida.
+        const account = compact ? undefined : saved.data.accounts.find((a) => a.path === row.path);
+        return (
+          <li key={row.path} aria-label={name} className="flex flex-col py-1.5">
+            <SettingLine className="py-1.5" hint={<span className="font-mono break-all">{row.path}</span>} label={
+              <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                <span className="font-mono">{name}</span>
+                {row.primary && <span className="text-muted-fg text-xs font-normal">{t("claudeAccounts.primary")}</span>}
+                {!row.primary && row.detected && <span className="text-muted-fg text-xs font-normal">{t("claudeAccounts.detected")}</span>}
+                {row.hasSessions === false && <span className="text-cancelled text-xs font-normal">{t("claudeAccounts.noSessions")}</span>}
+              </span>
+            }>
+              {/* O rótulo visível é o mesmo em todas as linhas; o nome acessível diz de qual conta. */}
+              <label className="text-muted-fg flex items-center gap-2 text-xs">
+                <span>{t("claudeAccounts.label")}</span>
+                <Input value={row.label} maxLength={40} placeholder={t("claudeAccounts.labelPlaceholder")} className="text-fg w-48 max-w-full"
+                  aria-label={t("claudeAccounts.labelOf", { name })}
+                  onChange={(e) => change(rows.map((r, i) => (i === index ? { ...r, label: e.currentTarget.value } : r)))} />
+              </label>
+              {!automatic && !row.primary && (
+                <Button aria-label={t("claudeAccounts.remove", { name })} onClick={() => change(rows.filter((_, i) => i !== index))}>
+                  <TrashIcon aria-hidden="true" /> {t("claudeAccounts.removeShort")}
+                </Button>
+              )}
+            </SettingLine>
+            {account && <StatuslineControl account={account} />}
+            {account && <CacheTtlControl account={account} />}
+          </li>
+        );
+      })}
+    </ul>
+  );
+  const footer = (dirty || save.isPending || status) && (
+    <div className={cx("flex flex-wrap items-center gap-2", !compact && "px-3 py-3")}>
+      {(dirty || save.isPending) && (
+        <Button onClick={() => void submit()} disabled={save.isPending} className="bg-primary text-primary-fg border-primary">
           {t("claudeAccounts.save")}
         </Button>
-        {status && (
-          <p role={status.kind === "error" ? "alert" : "status"} className={status.kind === "error" ? "text-failed text-sm" : "text-muted-fg text-sm"}>
-            {status.text}
-          </p>
-        )}
-      </div>
-    </section>
+      )}
+      {status && (
+        <p role={status.kind === "error" ? "alert" : "status"} className={cx("text-xs", status.kind === "error" ? "text-failed" : "text-muted-fg")}>
+          {status.text}
+        </p>
+      )}
+    </div>
   );
+  if (compact) return <section aria-label={t("claudeAccounts.title")} className="flex flex-col gap-3">{list}{footer}</section>;
+
+  return group(<>
+    <SettingLine inline label={t("claudeAccounts.automatic")} hint={t("claudeAccounts.automaticHint")} help={t("claudeAccounts.automaticHelp")}>
+      <Switch aria-label={t("claudeAccounts.automatic")} checked={automatic} onCheckedChange={(v) => { setAutomatic(v); setStatus(null); }}>
+        <SwitchThumb />
+      </Switch>
+    </SettingLine>
+    {list}
+    {!automatic && (
+      <div className="flex flex-wrap items-end gap-2 px-3 py-3">
+        <Field className="min-w-48 flex-1">
+          <FieldLabel>{t("claudeAccounts.addFolder")}</FieldLabel>
+          <Input value={newPath} placeholder="~/.claude-work"
+            onChange={(e) => setNewPath(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                add(newPath);
+              }
+            }} />
+        </Field>
+        {canPickDirectory() && (
+          <Button onClick={async () => {
+            const picked = await pickDirectory(t("claudeAccounts.pick"));
+            if (picked) add(picked);
+          }}>
+            <FolderOpenIcon aria-hidden="true" /> {t("claudeAccounts.pickShort")}
+          </Button>
+        )}
+        <Button onClick={() => add(newPath)} disabled={!newPath.trim()}>
+          <PlusIcon aria-hidden="true" /> {t("claudeAccounts.add")}
+        </Button>
+      </div>
+    )}
+    {footer}
+  </>);
 }
 
 type TtlChoice = "default" | CacheTtl;
@@ -213,28 +208,23 @@ function CacheTtlControl({ account }: { account: ClaudeAccount }) {
     }
   };
   return (
-    <div className="border-line flex flex-col gap-1.5 border-t pt-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <TimerIcon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
-        <span className="min-w-0 flex-1 text-sm">{t("claudeAccounts.cacheTtl.label")}</span>
-        <SegmentedControl
-          aria-label={t("claudeAccounts.cacheTtl.labelOf", { name: account.name })}
-          value={value}
-          disabled={choose.isPending}
-          onValueChange={(next) => next && void run(next as TtlChoice)}
-          className="text-xs"
-        >
-          <SegmentedControlIndicator />
-          <SegmentedControlItem value="default">
-            {t("claudeAccounts.cacheTtl.default", { ttl: ttlName(account.cache_ttl_default) })}
-          </SegmentedControlItem>
-          <SegmentedControlItem value="5m">{ttlName("5m")}</SegmentedControlItem>
-          <SegmentedControlItem value="1h">{ttlName("1h")}</SegmentedControlItem>
-        </SegmentedControl>
-      </div>
-      <p className="text-muted-fg text-xs">{t("claudeAccounts.cacheTtl.hint")}</p>
-      {error && <p role="alert" className="text-failed text-xs">{error}</p>}
-    </div>
+    <SettingLine className="py-1.5" label={t("claudeAccounts.cacheTtl.label")} hint={t("claudeAccounts.cacheTtl.hint")} help={t("claudeAccounts.cacheTtl.help")}
+      detail={error && <p role="alert" className="text-failed text-xs">{error}</p>}>
+      <SegmentedControl
+        aria-label={t("claudeAccounts.cacheTtl.labelOf", { name: account.name })}
+        value={value}
+        disabled={choose.isPending}
+        onValueChange={(next) => next && void run(next as TtlChoice)}
+        className="text-xs"
+      >
+        <SegmentedControlIndicator />
+        <SegmentedControlItem value="default" aria-label={t("claudeAccounts.cacheTtl.default", { ttl: ttlName(account.cache_ttl_default) })}>
+          {t("claudeAccounts.cacheTtl.defaultShort", { ttl: ttlName(account.cache_ttl_default) })}
+        </SegmentedControlItem>
+        <SegmentedControlItem value="5m">{ttlName("5m")}</SegmentedControlItem>
+        <SegmentedControlItem value="1h">{ttlName("1h")}</SegmentedControlItem>
+      </SegmentedControl>
+    </SettingLine>
   );
 }
 
@@ -257,27 +247,19 @@ function StatuslineControl({ account }: { account: ClaudeAccount }) {
     }
   };
   return (
-    <div className="border-line flex flex-col gap-1.5 border-t pt-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <GaugeIcon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
-        <span className="min-w-0 flex-1 text-sm">
-          {installed
-            ? account.limits_at
-              ? t("claudeAccounts.statusline.on", { when: relative(account.limits_at, now) })
-              : t("claudeAccounts.statusline.waiting")
-            : t("claudeAccounts.statusline.off")}
-        </span>
-        <Button onClick={() => void run(!installed)} disabled={toggle.isPending}
-          aria-label={t(installed ? "claudeAccounts.statusline.removeOf" : "claudeAccounts.statusline.installOf", { name: account.name })}>
-          {t(installed ? "claudeAccounts.statusline.remove" : "claudeAccounts.statusline.install")}
-        </Button>
-      </div>
-      {!installed && (
-        <p className="text-muted-fg text-xs">
-          {t(account.statusline === "other" ? "claudeAccounts.statusline.hintOther" : "claudeAccounts.statusline.hintNone")}
-        </p>
-      )}
-      {error && <p role="alert" className="text-failed text-xs">{error}</p>}
-    </div>
+    <SettingLine className="py-1.5"
+      label={installed
+        ? account.limits_at
+          ? t("claudeAccounts.statusline.on", { when: relative(account.limits_at, now) })
+          : t("claudeAccounts.statusline.waiting")
+        : t("claudeAccounts.statusline.off")}
+      hint={!installed && t(account.statusline === "other" ? "claudeAccounts.statusline.hintOther" : "claudeAccounts.statusline.hintNone")}
+      help={installed ? undefined : t("claudeAccounts.statusline.help")}
+      detail={error && <p role="alert" className="text-failed text-xs">{error}</p>}>
+      <Button onClick={() => void run(!installed)} disabled={toggle.isPending}
+        aria-label={t(installed ? "claudeAccounts.statusline.removeOf" : "claudeAccounts.statusline.installOf", { name: account.name })}>
+        {t(installed ? "claudeAccounts.statusline.remove" : "claudeAccounts.statusline.install")}
+      </Button>
+    </SettingLine>
   );
 }

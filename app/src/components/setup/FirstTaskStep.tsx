@@ -81,7 +81,7 @@ export function FirstTaskStep({ project, onDelegate, onStep }: {
 
 /**
  * A CLI disse que não há login na conta que a tarefa vai usar: o aviso vem antes de delegar, com o comando e
- * o atalho para o passo Agents. Login não conferido, `unknown` ou sem comando de status (Oh My Pi): nada.
+ * o atalho para o passo CLIs. Login não conferido, `unknown` ou sem comando de status (Oh My Pi): nada.
  */
 function LoginWarning({ agent, account, onStep }: {
   agent: keyof typeof AGENT_LABEL;

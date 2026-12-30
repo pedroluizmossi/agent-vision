@@ -76,7 +76,7 @@ test("sem vínculos, o resumo avisa que os gatilhos de PR não têm o que acompa
     paused: true,
   };
   const sentences = botSentences(t, input, { projects, presets: [], links: [], schedules: [] });
-  expect(sentences).toContain("As execuções rodam no projeto que você escolher ao pedir, com o agent padrão do app.");
+  expect(sentences).toContain("As execuções rodam no projeto que você escolher ao pedir, com a CLI padrão do app.");
   expect(sentences).toContain("Quando um PR for aberto em um projeto vinculado, o bot Revisor abre uma tarefa com a missão dele.");
   expect(sentences).toContain("Sem vínculos, nenhum PR é acompanhado: adicione um vínculo para os gatilhos de PR funcionarem.");
   expect(sentences.at(-1)).toBe("Pausado: gatilhos e agendamentos esperam; só os seus pedidos rodam.");

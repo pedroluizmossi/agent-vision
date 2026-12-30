@@ -17,7 +17,7 @@ import { AgentFace } from "@/components/TaskFace";
 
 /**
  * Passo 2: as CLIs que o daemon encontra, a versão, as contas do Claude Code e o login de cada uma. Com mais
- * de uma conta, o apelido de cada uma e a conta com que o Delegar começa, como em Configurações → Contas.
+ * de uma conta, o apelido de cada uma e a conta com que o Delegar começa, como em Configurações → CLIs → Claude Code.
  */
 export function AgentsStep() {
   const { t } = useTranslation();

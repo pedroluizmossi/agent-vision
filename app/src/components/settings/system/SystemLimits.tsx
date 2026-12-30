@@ -4,13 +4,13 @@ import { useTranslation } from "react-i18next";
 import { RefreshCwIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
-import { AGENT_LABEL, api, type SubtaskLimit, type SubtaskLimits, type SystemInfo } from "@/api";
+import { AGENT_LABEL, api, type AgentKind, type SubtaskLimit, type SubtaskLimits, type SystemInfo } from "@/api";
 import { AgentFace } from "@/components/TaskFace";
 import { SystemRow, SystemRows } from "@/components/settings/system/SystemRow";
 import { useSaveSubtaskLimits } from "@/lib/daemon";
 import { count, shortId } from "@/lib/format";
 import { cacheFor, duration, every } from "@/lib/system-diagnostics";
-import { fieldLabel, systemField } from "@/lib/system-fields";
+import { SYSTEM_FIELDS, fieldLabel, systemField } from "@/lib/system-fields";
 
 /** Orquestração e fila: MCP, níveis e tetos das subtarefas e a fila por projeto. */
 export function OrchestrationRows({ info }: { info: SystemInfo }) {
@@ -138,24 +138,9 @@ export function SessionRows({ info }: { info: SystemInfo }) {
       {!liveOff && limits.live_idle_secs != null && <SystemRow id="liveIdle">{duration(limits.live_idle_secs)}</SystemRow>}
       {!liveOff && limits.live_background_secs != null && <SystemRow id="liveBackground">{duration(limits.live_background_secs)}</SystemRow>}
       {limits.permission_timeout_secs != null && <SystemRow id="permissionTimeout">{duration(limits.permission_timeout_secs)}</SystemRow>}
-      {info.claude_plan_tools != null && (
-        <SystemRow id="claudePlanTools">
-          {t(info.claude_plan_tools ? "settings.system.claudePlanToolsOn" : "settings.system.claudePlanToolsOff")}
-        </SystemRow>
-      )}
       {info.agent_plan != null && (
         <SystemRow id="agentPlan">
           {t(info.agent_plan ? "settings.system.agentPlanOn" : "settings.system.agentPlanOff")}
-        </SystemRow>
-      )}
-      {info.codex_reasoning_summary != null && (
-        <SystemRow id="codexReasoning">
-          {t(info.codex_reasoning_summary ? "settings.system.codexReasoningOn" : "settings.system.codexReasoningOff")}
-        </SystemRow>
-      )}
-      {info.claude_thinking_summary != null && (
-        <SystemRow id="claudeThinking">
-          {t(info.claude_thinking_summary ? "settings.system.claudeThinkingOn" : "settings.system.claudeThinkingOff")}
         </SystemRow>
       )}
       {info.conversation_links != null && (
@@ -178,12 +163,37 @@ export function SessionRows({ info }: { info: SystemInfo }) {
       )}
       {info.session_scan_secs != null && <SystemRow id="sessionScan">{every(t, info.session_scan_secs)}</SystemRow>}
       {info.session_watch_secs != null && <SystemRow id="sessionWatch">{every(t, info.session_watch_secs)}</SystemRow>}
-      {info.claude_homes && info.claude_homes.length > 0 && (
+      {info.limits_dir && <SystemRow id="limitsDir" mono copy={info.limits_dir}>{info.limits_dir}</SystemRow>}
+    </SystemRows>
+  );
+}
+
+/** O que o ambiente define para um agent só, na página dele em Agents. */
+export function AgentRows({ agent, info }: { agent: AgentKind; info: SystemInfo }) {
+  const { t } = useTranslation();
+  if (!SYSTEM_FIELDS.some((field) => field.agent === agent && field.group === "sessions")) return null;
+  return (
+    <SystemRows flush>
+      {agent === "claude_code" && info.claude_plan_tools != null && (
+        <SystemRow id="claudePlanTools">
+          {t(info.claude_plan_tools ? "settings.system.claudePlanToolsOn" : "settings.system.claudePlanToolsOff")}
+        </SystemRow>
+      )}
+      {agent === "claude_code" && info.claude_thinking_summary != null && (
+        <SystemRow id="claudeThinking">
+          {t(info.claude_thinking_summary ? "settings.system.claudeThinkingOn" : "settings.system.claudeThinkingOff")}
+        </SystemRow>
+      )}
+      {agent === "codex" && info.codex_reasoning_summary != null && (
+        <SystemRow id="codexReasoning">
+          {t(info.codex_reasoning_summary ? "settings.system.codexReasoningOn" : "settings.system.codexReasoningOff")}
+        </SystemRow>
+      )}
+      {agent === "claude_code" && info.claude_homes && info.claude_homes.length > 0 && (
         <SystemRow id="claudeHomes" mono copy={info.claude_homes.join("\n")}>
           <span className="flex flex-col">{info.claude_homes.map((home) => <span key={home}>{home}</span>)}</span>
         </SystemRow>
       )}
-      {info.limits_dir && <SystemRow id="limitsDir" mono copy={info.limits_dir}>{info.limits_dir}</SystemRow>}
     </SystemRows>
   );
 }

@@ -20,8 +20,8 @@ você diz num lugar só quem atende cada um.
 
 ## Configurar
 
-Em **Configurações → Agents e modelos → Níveis de modelo**, escolha a CLI, o modelo e o esforço de cada um e use
-**Salvar níveis**. Para usar modelos do OpenCode no nível leve, por exemplo, escolha **Oh My Pi** e um modelo dele. A
+Em **Configurações → CLIs → Níveis de modelo**, clique no seletor de cada um e escolha a CLI, o modelo e o
+esforço, como no chat. A escolha é gravada na hora. Para usar modelos do OpenCode no nível leve, por exemplo, escolha **Oh My Pi** e um modelo dele. A
 mudança vale para o que ainda não começou.
 
 Se a CLI de um nível não está instalada, a tela avisa, e as tarefas desse nível são recusadas.

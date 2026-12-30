@@ -121,7 +121,7 @@ mostrar nada. Para desligar, use `AV_CODEX_REASONING_SUMMARY=0` ([Variáveis de 
 Quando o contexto chega a um limite, a CLI resume a conversa sozinha e segue com o resumo. A
 [linha do tempo](#conversa-linha-do-tempo-e-comunicação) mostra **Contexto compactado** nesse ponto.
 
-**Por padrão, vale o que você já configurou em cada CLI.** Para mudar, abra **Configurações → Agents e modelos → Compactação da
+**Por padrão, vale o que você já configurou em cada CLI.** Para mudar, abra **Configurações → CLIs** → página da CLI → **Compactação da
 conversa** e escolha um valor para a CLI. É o único lugar: não há limite por projeto, preset ou conversa. A escolha vale para
 todos os modelos da CLI e também para as conversas abertas, a partir da próxima mensagem. **Herdar da CLI** desfaz.
 

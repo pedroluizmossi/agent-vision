@@ -44,7 +44,7 @@ import {
 
 export const SECTION_GROUPS = [
   { id: "app", sections: ["general", "appearance", "sidebar", "details", "shortcuts", "notifications"] },
-  { id: "ai", sections: ["models", "accounts", "autonomy", "tasks", "bots", "skills", "connections", "vault"] },
+  { id: "ai", sections: ["models", "autonomy", "tasks", "bots", "skills", "connections", "vault"] },
   { id: "work", sections: ["conversation", "editor", "terminal", "services", "planning", "monitoring", "comms"] },
   { id: "external", sections: ["integrations", "benchmarks", "plugins"] },
   { id: "daemon", sections: ["cost", "tokens", "maintenance", "system"] },
@@ -59,6 +59,8 @@ type Base = {
   section: SettingsSection;
   /** Entradas do mesmo bloco compartilham o cartão e o atalho na lateral. */
   block?: string;
+  /** Fica na página do agent: a de um só, ou a de cada um (`each`), que mostra só a parte dele. */
+  agent?: AgentKind | "each";
   /** Chaves do i18n. */
   label: string;
   description?: string;
@@ -214,7 +216,7 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "appearance", block: "faces", label: "settings.faceStatusRing", description: "settings.faceStatusRingDescription",
     disabledWhen: (s) => !s.agentFaces,
   }),
-  { id: "cliFaces", kind: "custom", keys: ["cliFaces"], layout: "stacked", section: "appearance", block: "faces", label: "settings.cliFaces", disabledWhen: (s) => !s.agentFaces, description: "settings.cliFacesDescription" },
+  { id: "cliFaces", kind: "custom", keys: ["cliFaces"], layout: "stacked", section: "models", agent: "each", label: "settings.cliFaces", disabledWhen: (s) => !s.agentFaces, description: "settings.cliFacesDescription" },
   { id: "detailLayout", kind: "custom", keys: ["detailLayout", "detailWidth"], layout: "stacked",
     section: "details", block: "details", label: "details.customize" },
   choice("detailDensity", ["inherit", ...DENSITIES], (v, t) => t(v === "inherit" ? "details.inherit" : "settings." + v), {
@@ -328,12 +330,12 @@ export const SETTINGS: readonly SettingDef[] = [
   }),
   {
     id: "defaultModels", kind: "custom", keys: ["defaultModels"], layout: "stacked",
-    section: "models", label: "settings.defaultModels", description: "settings.defaultModelsHint",
+    section: "models", agent: "each", label: "settings.defaultModels", description: "settings.defaultModelsHint",
   },
-  { id: "modelLevels", kind: "panel", manualSave: true, section: "models", label: "levels.title", description: "levels.description" },
-  { id: "compaction", kind: "panel", section: "models", label: "compaction.title", description: "compaction.description" },
-  { id: "codeMode", kind: "panel", section: "models", label: "codeMode.title", description: "codeMode.description" },
-  { id: "blockedModels", kind: "panel", section: "models", label: "blockedModels.title", description: "blockedModels.description" },
+  { id: "modelLevels", kind: "panel", section: "models", label: "levels.title", description: "levels.description" },
+  { id: "compaction", kind: "panel", section: "models", agent: "each", label: "compaction.title", description: "compaction.description" },
+  { id: "codeMode", kind: "panel", section: "models", agent: "claude_code", label: "codeMode.title", description: "codeMode.description" },
+  { id: "blockedModels", kind: "panel", section: "models", agent: "each", label: "blockedModels.title", description: "blockedModels.description" },
   {
     id: "coordinatorPreset", kind: "custom", keys: ["coordinatorPreset"], layout: "inline",
     section: "planning", block: "planning", label: "settings.coordinatorPreset", description: "settings.coordinatorPresetDescription",
@@ -429,10 +431,10 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("commsShowInferred", { section: "comms", block: "comms", label: "settings.commsShowInferred", description: "settings.commsShowInferredDescription" }),
   { id: "labelRules", kind: "panel", manualSave: true, section: "planning", label: "labelRules.title", description: "labelRules.description" },
 
-  { id: "claudeAccounts", kind: "panel", section: "accounts", label: "claudeAccounts.title", description: "claudeAccounts.description" },
+  { id: "claudeAccounts", kind: "panel", section: "models", agent: "claude_code", label: "claudeAccounts.title", description: "claudeAccounts.description" },
   {
     id: "claudeAccount", kind: "custom", keys: ["claudeAccount"], layout: "inline",
-    section: "accounts", block: "claudeDefault", label: "settings.claudeAccount", description: "settings.claudeAccountDescription",
+    section: "models", agent: "claude_code", label: "settings.claudeAccount", description: "settings.claudeAccountDescription",
   },
 
   {
@@ -499,6 +501,15 @@ export function findSetting(id: string): SettingDef | undefined {
   return SETTINGS.find((def) => def.id === id);
 }
 
+/** Onde a configuração mora: a seção, ou a página do agent (a do padrão, quando cada um tem a sua). */
+export function settingView(def: SettingDef, settings: UserSettings): string {
+  if (!def.agent) return def.section;
+  return agentView(def.agent === "each" ? settings.agent : def.agent);
+}
+
+/** A página de um agent, dentro da seção Agents. */
+export const agentView = (agent: AgentKind) => `models/${agent}`;
+
 export function normalizeSearch(text: string): string {
   return text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 }
@@ -510,7 +521,7 @@ const aliases: Record<string, string> = {
   theme: "cores colors colour claro escuro dark light",
   conversation: "chat conversa mensagens messages transcript",
   tasks: "delegação delegar tarefas tasks delegation",
-  models: "cli agentes modelos models",
+  models: "cli agentes modelos models contas accounts",
   autonomy: "permissões segurança sandbox isolation limits",
   taskTimeout: "timeout prazo limite",
   connections: "mcp servidores servers",

@@ -2,14 +2,10 @@ import { VaultPanel } from "@/components/settings/VaultPanel";
 import { AssistantSettings } from "@/components/AssistantSettings";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { BlockedModelsSettings } from "@/components/BlockedModelsSettings";
-import { ClaudeAccountsSettings } from "@/components/ClaudeAccountsSettings";
 import { LabelRulesSettings } from "@/components/LabelRulesSettings";
 import { MaintenancePanel } from "@/components/MaintenancePanel";
 import { ApiTokensPanel } from "@/components/settings/ApiTokensPanel";
 import { BenchmarksPanel } from "@/components/settings/BenchmarksPanel";
-import { CodeModePanel } from "@/components/settings/CodeModePanel";
-import { CompactionPanel } from "@/components/settings/CompactionPanel";
 import { ConversationPanels } from "@/components/settings/ConversationPanels";
 import { ConnectionsPanel } from "@/components/settings/ConnectionsPanel";
 import { SkillsPanel } from "@/components/settings/SkillsPanel";
@@ -25,16 +21,12 @@ import { DialogClose } from "@ui-sdk/react/dialog";
 import { WandSparklesIcon } from "lucide-react";
 import { runAction } from "@/lib/actions";
 
-/** O bloco de cada configuração `panel`; `target` é o campo que a busca pediu dentro dele (`system:<id>`). */
+/** O bloco de cada configuração `panel` que não é de um agent (as dele ficam na `AgentPage`); `target` é o campo que a busca pediu dentro dele (`system:<id>`). */
 export const SETTINGS_PANELS: Record<string, (props: { target?: string }) => ReactNode> = {
   labelRules: () => <LabelRulesSettings />,
   modelLevels: () => <ModelLevelsPanel />,
   agentPanels: () => <ConversationPanels />,
-  compaction: () => <CompactionPanel />,
-  codeMode: () => <CodeModePanel />,
-  blockedModels: () => <BlockedModelsSettings />,
   assistantLevel: () => <AssistantSettings />,
-  claudeAccounts: () => <ClaudeAccountsSettings />,
   bots: () => <BotsPanel />,
   connections: () => <ConnectionsPanel />,
   vault: () => <VaultPanel />,

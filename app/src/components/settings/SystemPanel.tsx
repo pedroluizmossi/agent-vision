@@ -4,14 +4,15 @@ import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDownIcon } from "lucide-react";
 import type { AgentInfo } from "@/api";
-import { CliLinksBlock } from "@/components/settings/CliLinksBlock";
-import { AgentsList, ToolsSection } from "@/components/settings/system/SystemAgents";
+import { ToolsSection } from "@/components/settings/system/SystemAgents";
 import { DiagnosticsExport, FormatsSection } from "@/components/settings/system/SystemDiagnostics";
 import { AutomationRows, BenchmarkRows, DaemonRows, ServiceRows } from "@/components/settings/system/SystemEnvironment";
 import { ConnectionRows, OrchestrationRows, SessionRows } from "@/components/settings/system/SystemLimits";
 import { SystemAttention, SystemOverview } from "@/components/settings/system/SystemOverview";
 import { PluginRows } from "@/components/settings/system/SystemPlugins";
 import { SystemRowContext } from "@/components/settings/system/SystemRow";
+import { useFieldHighlight } from "@/hooks/use-field-highlight";
+import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { keys } from "@/lib/daemon/cache";
 import { recheckAgentVersion, useAgentVersions, useAgents, useHealth, useSystem, useSystemTools } from "@/lib/daemon";
@@ -19,12 +20,12 @@ import { count } from "@/lib/format";
 import { PLUGIN_USAGE_KEY, PLUGINS_KEY, usePlugins, usePluginUsage } from "@/lib/plugins";
 import { useResourceUsage, usageParts } from "@/lib/services";
 import { connectionState, problemGroups, systemProblems, type Problem } from "@/lib/system-diagnostics";
-import { SYSTEM_GROUPS, systemField, systemTargetId, type SystemGroup } from "@/lib/system-fields";
+import { SYSTEM_GROUPS, systemField, systemTarget, systemTargetId, type SystemGroup } from "@/lib/system-fields";
 
 export { ToolsSection };
 
-/** Quanto tempo a linha achada (busca, "Atenção") fica destacada. */
-const HIGHLIGHT_MS = 1600;
+/** O problema de uma CLI de agent se resolve na página dela, em Agents. */
+const isHere = (problem: Problem) => !systemField(problem.field)?.agent;
 
 /**
  * Como o daemon está rodando: o estado da conexão e um resumo no topo, a lista "Atenção" com os problemas e
@@ -53,14 +54,14 @@ export function SystemPanel({ active, target }: { active: boolean; target?: stri
   const problems = systemProblems(problemInput);
   const byGroup = useMemo(() => {
     const map = new Map<SystemGroup, Problem[]>();
-    for (const problem of problems) map.set(problem.group, [...(map.get(problem.group) ?? []), problem]);
+    for (const problem of problems.filter(isHere)) map.set(problem.group, [...(map.get(problem.group) ?? []), problem]);
     return map;
   }, [problems]);
 
   // Grupo com problema abre sozinho, uma vez: quem o fechar não o vê abrir de novo a cada leitura.
   const [open, setOpen] = useState<string[]>([]);
   const opened = useRef(new Set<string>());
-  const troubled = problemGroups(problems).join(" ");
+  const troubled = problemGroups(problems.filter(isHere)).join(" ");
   useEffect(() => {
     const fresh = troubled.split(" ").filter((group) => group && !opened.current.has(group));
     if (fresh.length === 0) return;
@@ -80,31 +81,7 @@ export function SystemPanel({ active, target }: { active: boolean; target?: stri
     const id = systemTargetId(target);
     if (id) reveal(id);
   }, [target]);
-  useEffect(() => {
-    if (!focus) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let row: HTMLElement | null | undefined;
-    // A linha pode depender do dado que ainda chega: tenta de novo por alguns instantes.
-    const find = (attempt: number) => {
-      row = root.current?.querySelector<HTMLElement>(`[data-system-field="${focus}"]`);
-      if (!row) {
-        if (attempt < 30) timer = setTimeout(() => find(attempt + 1), 100);
-        else setFocus(undefined);
-        return;
-      }
-      row.scrollIntoView?.({ block: "center" });
-      row.setAttribute("data-highlight", "");
-      row.setAttribute("tabindex", "-1");
-      row.focus({ preventScroll: true });
-      timer = setTimeout(() => setFocus(undefined), HIGHLIGHT_MS);
-    };
-    const frame = requestAnimationFrame(() => find(0));
-    return () => {
-      cancelAnimationFrame(frame);
-      clearTimeout(timer);
-      row?.removeAttribute("data-highlight");
-    };
-  }, [focus]);
+  useFieldHighlight(root, focus, () => setFocus(undefined));
 
   const [checking, setChecking] = useState(false);
   const recheck = async () => {
@@ -125,13 +102,7 @@ export function SystemPanel({ active, target }: { active: boolean; target?: stri
   };
 
   const content: Record<SystemGroup, () => ReactNode> = {
-    clis: () => (
-      <div className="flex flex-col gap-4">
-        {agents.length > 0 && <AgentsList agents={agents} active={active} />}
-        <ToolsSection active={active} />
-        <CliLinksBlock />
-      </div>
-    ),
+    clis: () => <ToolsSection active={active} />,
     daemon: () => info && <DaemonRows info={info} health={health.data} />,
     orchestration: () => info && <OrchestrationRows info={info} />,
     sessions: () => info && <SessionRows info={info} />,
@@ -152,7 +123,8 @@ export function SystemPanel({ active, target }: { active: boolean; target?: stri
           tools={info && (
             <DiagnosticsExport input={() => ({ ...problemInput, versions, connection, problems, now: new Date() })} />
           )} />
-        <SystemAttention problems={problems} onOpen={(problem) => reveal(problem.field)} />
+        <SystemAttention problems={problems} onOpen={(problem) =>
+          isHere(problem) ? reveal(problem.field) : runAction("app.settings", { field: systemTarget(problem.field) })} />
         {info && (
           <Accordion multiple value={open} onValueChange={(value) => setOpen([...(value as string[])])} className="flex max-w-none flex-col gap-2 border-t-0">
             {SYSTEM_GROUPS.map((group) => {

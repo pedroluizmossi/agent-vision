@@ -5,7 +5,6 @@ import { RefreshCwIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { type AgentInfo, type BinarySource, type ToolCheck } from "@/api";
 import { CopyButton } from "@/components/CopyButton";
-import { AgentChip } from "@/components/StatusBadge";
 import { FieldMeta, HelpLink } from "@/components/settings/system/SystemRow";
 import { keys } from "@/lib/daemon/cache";
 import { recheckAgentVersion, useAgentVersion, useSystemTools } from "@/lib/daemon";
@@ -15,24 +14,11 @@ import { fieldLabel, systemField } from "@/lib/system-fields";
 
 type State = "ok" | "missing" | "problem" | "optional";
 
-/** As CLIs dos agents: estado, origem, caminho pedido e achado e a versão, com "Verificar novamente". */
-export function AgentsList({ agents, active }: { agents: readonly AgentInfo[]; active: boolean }) {
-  const { t } = useTranslation();
-  const id = useId();
-  return (
-    <section aria-labelledby={id} className="flex flex-col gap-2">
-      <h4 id={id} className="text-muted-fg text-xs font-medium">{t("settings.system.agents")}</h4>
-      <ul aria-labelledby={id} className="border-line divide-line flex flex-col divide-y rounded-lg border text-sm">
-        {agents.map((agent) => <AgentItem key={agent.kind} agent={agent} active={active} />)}
-      </ul>
-    </section>
-  );
-}
-
-function AgentItem({ agent, active }: { agent: AgentInfo; active: boolean }) {
+/** A CLI de um agent, na página dele: caminho pedido e achado, a variável e o erro, com "Verificar novamente". O estado e a versão estão na linha que abre isto. */
+export function AgentItem({ agent }: { agent: AgentInfo }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const version = useAgentVersion(agent.kind, active && agent.available);
+  const version = useAgentVersion(agent.kind, agent.available);
   const [checking, setChecking] = useState(false);
   const field = systemField(`cli.${agent.kind}`);
   const recheck = async () => {
@@ -43,30 +29,13 @@ function AgentItem({ agent, active }: { agent: AgentInfo; active: boolean }) {
     if (fresh?.available) await recheckAgentVersion(qc, agent.kind);
     setChecking(false);
   };
-  const state: State = !agent.available ? "missing" : version.isError ? "problem" : "ok";
   const label = t("settings.system.recheckOne", { name: agent.label });
   return (
-    <li data-system-field={`cli.${agent.kind}`} className="flex min-w-0 scroll-mt-4 items-start gap-3 px-3 py-2 data-highlight:bg-primary/10">
-      <StateDot state={state} />
+    <div data-system-field={`cli.${agent.kind}`} className="flex min-w-0 scroll-mt-4 items-start gap-3 px-3 py-3 data-highlight:bg-primary/10">
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex items-center gap-2">
-          <AgentChip agent={agent.kind} />
-          <Button aria-label={label} title={label} onClick={() => void recheck()} disabled={checking}
-            className="text-muted-fg ms-auto h-auto border-transparent bg-transparent p-0.5 shadow-none">
-            <RefreshCwIcon aria-hidden className={cx("size-3.5", checking && "animate-spin")} />
-          </Button>
-        </span>
         <BinaryLines binary={agent.binary} requested={agent.requested} source={agent.source} env={agent.env_var} path={agent.path} />
-        {agent.available ? (
-          <span className="text-xs">
-            {version.isPending || checking ? (
-              <span className="text-muted-fg">{t("settings.system.versionChecking")}</span>
-            ) : version.isError ? (
-              <span className="text-failed break-words">{t("settings.system.versionError", { error: version.error.message })}</span>
-            ) : (
-              <span className="text-muted-fg">{t("settings.system.versionOf", { version: version.data.version })}</span>
-            )}
-          </span>
+        {agent.available ? version.isError && !checking && (
+          <span className="text-failed text-xs break-words">{t("settings.system.versionError", { error: version.error.message })}</span>
         ) : (
           <HelpLink href={INSTALL_DOCS_URL} label={t("settings.system.installHelp")}>
             <span className="text-xs">{t("settings.system.installHelp")}</span>
@@ -74,7 +43,11 @@ function AgentItem({ agent, active }: { agent: AgentInfo; active: boolean }) {
         )}
         {field && <FieldMeta field={field} label={agent.label} />}
       </span>
-    </li>
+      <Button aria-label={label} title={label} onClick={() => void recheck()} disabled={checking}
+        className="text-muted-fg h-auto shrink-0 border-transparent bg-transparent p-1 shadow-none">
+        <RefreshCwIcon aria-hidden className={cx("size-3.5", checking && "animate-spin motion-reduce:animate-none")} />
+      </Button>
+    </div>
   );
 }
 

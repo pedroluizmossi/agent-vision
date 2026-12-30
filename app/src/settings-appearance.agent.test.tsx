@@ -192,11 +192,11 @@ test("rostos dos agents: ligados por padrão, o anel depende deles, o rosto de c
   fireEvent.click(dialog.getByRole("switch", { name: "Estado no rosto" }));
   await waitFor(() => expect(loadUserSettings().faceStatusRing).toBe(true));
 
-  for (const logo of ["claude", "codex", "omp"]) {
-    expect(dialog.getByText("Rostos das CLIs").closest("fieldset")?.querySelector(`[data-logo="logo-${logo}"]`)).toBeTruthy();
-  }
-  // O rosto do Codex: escolher uma arte grava só ele.
-  const codex = dialog.getByText("Codex", { selector: "span" }).parentElement!;
+  // O rosto de cada CLI fica na página do agent: escolher uma arte no Codex grava só ele.
+  fireEvent.click(dialog.getByRole("tab", { name: "CLIs" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Codex" }));
+  const codex = dialog.getByRole("region", { name: "Preferências" });
+  expect(codex.querySelector('[data-logo="logo-codex"]')).toBeTruthy();
   fireEvent.click(within(codex).getByRole("button", { name: "Trocar o avatar" }));
   fireEvent.click(await screen.findByRole("radio", { name: "Google Antigravity" }));
   await waitFor(() => expect(loadUserSettings().cliFaces).toEqual({ codex: { kind: "art", id: "logo-agy" } }));
@@ -207,10 +207,13 @@ test("rostos dos agents: ligados por padrão, o anel depende deles, o rosto de c
   fireEvent.click(await screen.findByRole("radio", { name: "Gato" }));
   await waitFor(() => expect(loadUserSettings().cliFaces).toEqual({ codex: { kind: "art", id: "cat" } }));
 
+  fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
   fireEvent.click(dialog.getByRole("switch", { name: "Mostrar os rostos dos agents" }));
   await waitFor(() => expect(loadUserSettings().agentFaces).toBe(false));
   expect(dialog.queryByRole("switch", { name: "Estado no rosto" })).toBeNull();
-  expect(dialog.queryByText("Rostos das CLIs")).toBeNull();
+  fireEvent.click(dialog.getByRole("tab", { name: "CLIs" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Codex" }));
+  expect(within(dialog.getByRole("region", { name: "Preferências" })).queryByRole("button", { name: "Trocar o avatar" })).toBeNull();
 
   localStorage.setItem("av.settings", JSON.stringify({
     agentFaces: "sim",

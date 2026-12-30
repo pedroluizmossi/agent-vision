@@ -103,8 +103,8 @@ test("a aparência vale na hora e, com os padrões de delegação, após reabrir
   const size = screen.getByRole("spinbutton", { name: "Tamanho da letra no código e no terminal" });
   fireEvent.change(size, { target: { value: "15" } });
   fireEvent.blur(size);
-  openTab("Agents e modelos");
-  await run(option("Agent padrão", "Oh My Pi"));
+  openTab("CLIs");
+  await run({ ref: "Definir padrão: Oh My Pi", action: "press" });
   openTab("Autonomia e permissões");
   await run(option("Autonomia padrão", "Somente leitura"));
   const appearance = {
@@ -171,19 +171,20 @@ test("a autonomia padrão muda e restaurar volta só a linha ou a seção", asyn
   fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
   expect(dialog.getByRole("tab", { name: "General" }).getAttribute("aria-selected")).toBe("true");
-  fireEvent.click(dialog.getByRole("tab", { name: "Agents and models" }));
-  expect(dialog.getByRole("radio", { name: "Codex" }).getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(dialog.getByRole("tab", { name: "CLIs" }));
+  // A CLI padrão não oferece o botão; as outras, sim.
+  expect(dialog.queryByRole("button", { name: "Set as default: Codex" })).toBeNull();
+  expect(dialog.getByRole("button", { name: "Set as default: Claude Code" })).toBeTruthy();
   openTab("Autonomy and permissions");
   // A chave antiga (`av.autonomy`) não vale com as preferências salvas.
   expect(dialog.getByRole("radio", { name: "Read-only" }).getAttribute("aria-checked")).toBe("true");
   fireEvent.click(dialog.getByRole("radio", { name: "Full" }));
   expect(loadUserSettings().autonomy).toBe("full");
   expect(dialog.queryByRole("textbox", { name: "Default directory" })).toBeNull();
-  openTab("Agents and models");
-  // Só a linha alterada mostra o restaurar.
-  expect(dialog.queryByRole("button", { name: "Restore default: Warn about repeated requests in Delegate" })).toBeNull();
-  fireEvent.click(dialog.getByRole("button", { name: "Restore default: Default agent" }));
-  await waitFor(() => expect(dialog.getByRole("radio", { name: "Claude Code" }).getAttribute("aria-checked")).toBe("true"));
+  openTab("CLIs");
+  // O agent padrão se escolhe na lista das CLIs, sem linha própria; quem desfaz é a seção.
+  fireEvent.click(dialog.getByRole("button", { name: "Restore section defaults" }));
+  await waitFor(() => expect(dialog.queryByRole("button", { name: "Set as default: Claude Code" })).toBeNull());
   await waitFor(async () => expect((await api.runDefaults()).defaults).toMatchObject({ agent: "claude_code" }));
   expect(loadUserSettings()).toMatchObject({ autonomy: "full", taskTimeout: "60" });
   openTab("Autonomy and permissions");
@@ -259,15 +260,20 @@ test("bloquear um modelo grava no daemon e desbloquear todos limpa a CLI", async
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
-  fireEvent.click(await screen.findByRole("tab", { name: "Agents e modelos" }));
-  const panel = await screen.findByRole("region", { name: "Modelos bloqueados" });
-  fireEvent.click(within(panel).getByRole("button", { name: /Claude Code/ }));
+  fireEvent.click(await screen.findByRole("tab", { name: "CLIs" }));
+  openTab("Claude Code");
+  const panel = await screen.findByRole("region", { name: "Preferências" });
+  fireEvent.click(within(panel).getByRole("button", { name: "Modelos bloqueados do Claude Code: Nenhum bloqueado" }));
   fireEvent.click(await within(panel).findByRole("checkbox", { name: "Haiku 5.5" }));
   await waitFor(() => expect(save).toHaveBeenCalledWith({ models: { claude_code: ["claude-haiku-5-5"] } }));
   expect(await within(panel).findByText("1 bloqueado")).toBeTruthy();
   fireEvent.click(within(panel).getByRole("button", { name: "Desbloquear claude-haiku-5-5" }));
   await waitFor(() => expect(save).toHaveBeenLastCalledWith({ models: {} }));
+  // Com um só, basta o X dele; "Desbloquear todos" vem a partir de dois.
   fireEvent.click(within(panel).getByRole("checkbox", { name: "Opus 5.5" }));
+  await within(panel).findByText("1 bloqueado");
+  expect(within(panel).queryByRole("button", { name: "Desbloquear todos" })).toBeNull();
+  fireEvent.click(within(panel).getByRole("checkbox", { name: "Haiku 5.5" }));
   fireEvent.click(await within(panel).findByRole("button", { name: "Desbloquear todos" }));
   await waitFor(() => expect(save).toHaveBeenLastCalledWith({ models: {} }));
 });
@@ -278,12 +284,13 @@ test("o campo de modelo consulta a CLI ao abrir e omite os modelos bloqueados", 
     { id: "beta", name: "Modelo Beta", description: null, provider: null, default: false, efforts: [], default_effort: null, blocked: true },
   ]);
   await openSettings();
-  openTab("Agents e modelos");
+  openTab("CLIs");
+  openTab("Codex");
   const dialog = within(screen.getByRole("dialog", { name: "Configurações" }));
   const trigger = await dialog.findByRole("button", { name: "Buscar modelos de Codex" });
   expect(models).not.toHaveBeenCalledWith("codex");
   fireEvent.click(trigger);
-  const item = await screen.findByRole("option", { name: /Modelo Alfa/ });
+  const item = await screen.findByRole("option", { name: /^Modelo Alfa/ });
   expect(screen.queryByRole("option", { name: /Modelo Beta/ })).toBeNull();
   fireEvent.click(item);
   await waitFor(async () => expect((await api.runDefaults()).defaults).toMatchObject({ models: { codex: "alpha" } }));

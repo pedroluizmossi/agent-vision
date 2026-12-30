@@ -10,9 +10,14 @@ import { fieldDoc, fieldLabel, fieldOrigin, systemField, type FieldOrigin, type 
 export const SystemRowContext = createContext<{ envSet?: readonly string[] }>({});
 
 /** O cartão que agrupa as linhas de um assunto; abaixo de ~32rem, rótulo e valor ficam empilhados. */
-export function SystemRows({ children, label }: { children: ReactNode; label?: string }) {
+export function SystemRows({ children, label, flush }: {
+  children: ReactNode;
+  label?: string;
+  /** Dentro de uma caixa que já tem borda. */
+  flush?: boolean;
+}) {
   return (
-    <dl aria-label={label} className="@container border-line divide-line flex flex-col divide-y rounded-lg border">
+    <dl aria-label={label} className={cx("@container border-line divide-line flex flex-col divide-y", !flush && "rounded-lg border")}>
       {children}
     </dl>
   );

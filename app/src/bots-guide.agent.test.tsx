@@ -235,11 +235,11 @@ test("todo modelo do seletor mostra título e texto, nunca a chave do texto", as
   expect(section.getByRole("button", { name: /^Triagem de itens/ })).toBeTruthy();
 });
 
-test("agendamento de tarefa com preset apagado avisa que o preset sumiu e que roda com o agent padrão", async () => {
+test("agendamento de tarefa com preset apagado avisa que o preset sumiu e que roda com a CLI padrão", async () => {
   setupDaemon({ list: [schedule({ id: "s9", name: "Com preset", target: { kind: "task", project_id: "p-api", preset_id: "sumiu", prompt: "x" } })] });
   renderApp("/schedules");
   const row = within(await screen.findByRole("listitem", { name: "Com preset" }));
-  const warning = await row.findByText("preset removido: usa o agent padrão");
+  const warning = await row.findByText("preset removido: usa a CLI padrão");
   expect(warning.className).toContain("text-cancelled");
 });
 

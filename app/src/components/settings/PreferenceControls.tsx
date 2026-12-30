@@ -1,10 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDownIcon, CircleHelpIcon } from "lucide-react";
 import {
-  Autocomplete, AutocompleteContent, AutocompleteEmpty, AutocompleteInput, AutocompleteItem,
-  AutocompleteLabel, AutocompleteList, AutocompleteTrigger,
-} from "@ui-sdk/react/autocomplete";
+  Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxLabel, ComboboxList, ComboboxTrigger,
+} from "@ui-sdk/react/combobox";
 import {
   Select, SelectContent, SelectEmpty, SelectInput, SelectItem, SelectList, SelectTrigger, SelectValue,
 } from "@ui-sdk/react/select";
@@ -15,7 +14,9 @@ import { AGENT_LABEL, type AgentKind } from "@/api";
 import { useAgents, useModels } from "@/lib/daemon";
 import { visibleModels } from "@/lib/model-visibility";
 
-export function SearchSelect<T extends string>({ value, items, onChange, disabled, sample }: {
+export function SearchSelect<T extends string>({ value, items, onChange, disabled, sample, label }: {
+  /** Nome acessível, para quando não há um `Field` em volta. */
+  label?: string;
   value: T;
   items: { value: T; label: string }[];
   onChange: (value: T) => void;
@@ -28,7 +29,7 @@ export function SearchSelect<T extends string>({ value, items, onChange, disable
       const item = items.find((item) => item.value === next);
       if (item) onChange(item.value);
     }}>
-      <SelectTrigger className="w-64 max-w-full justify-between gap-2">
+      <SelectTrigger aria-label={label} className="w-64 max-w-full justify-between gap-2">
         <SelectValue className="min-w-0 truncate" />
         {sample?.(value)}
       </SelectTrigger>
@@ -48,42 +49,58 @@ export function SearchSelect<T extends string>({ value, items, onChange, disable
   );
 }
 
-export function ModelPreference({ agent, value, onChange }: {
+export function ModelPreference({ agent, value, onChange, label }: {
+  /** Rótulo do campo, só para o leitor de tela: o texto já está na linha. Sem ele, o nome do agent e o estado da CLI, à vista. */
+  label?: string;
   agent: AgentKind; value: string; onChange: (value: string) => void;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  // Abrir o catálogo pode iniciar a CLI. Só consulte quando o usuário abrir as sugestões.
+  // O catálogo pode iniciar a CLI: só com a lista aberta ou com um modelo escolhido, para mostrar o nome dele.
   const cli = useAgents().data?.find((item) => item.kind === agent);
-  const models = useModels(agent, open && cli?.available === true);
+  const models = useModels(agent, (open || value !== "") && cli?.available === true);
   const entries = visibleModels(models.data ?? [], value);
+  // O campo guarda o texto que montou: com o catálogo chegando depois, remonta uma vez para trocar o id pelo nome.
+  const [named, setNamed] = useState(false);
+  const hadCatalog = useRef(models.data != null);
+  useEffect(() => {
+    if (models.data && !hadCatalog.current && !open && value) setNamed(true);
+    hadCatalog.current = models.data != null;
+  }, [models.data, open, value]);
+  const standard = models.data?.find((model) => model.default);
+  const standardLabel = standard ? t("settings.defaultModelCliNamed", { name: standard.name }) : t("settings.defaultModelCli");
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <Autocomplete open={open} onOpenChange={setOpen} value={value} onValueChange={onChange}>
-        <div className="flex items-center justify-between gap-2">
-          <AutocompleteLabel>{t("settings.defaultModelFor", { agent: AGENT_LABEL[agent] })}</AutocompleteLabel>
+      <Combobox key={String(named)} open={open} onOpenChange={setOpen} value={value} allowCustomValue autoHighlight="selected"
+        itemToLabel={(id) => models.data?.find((model) => model.id === id)?.name ?? String(id)}
+        onValueChange={(next) => onChange(typeof next === "string" ? next : "")}>
+        {label ? <ComboboxLabel className="sr-only">{label}</ComboboxLabel> : <div className="flex items-center justify-between gap-2">
+          <ComboboxLabel>{t("settings.defaultModelFor", { agent: AGENT_LABEL[agent] })}</ComboboxLabel>
           {cli && <span className={cli.available ? "text-completed text-xs" : "text-muted-fg text-xs"}>
             {t(cli.available ? "settings.cliReady" : "settings.cliMissing")}
           </span>}
-        </div>
-        <div className="flex gap-1">
-          <AutocompleteInput className="min-w-0 flex-1" placeholder={t("settings.defaultModelCli")} spellCheck={false} />
-          <AutocompleteTrigger disabled={!cli?.available} aria-label={t("settings.showModels", { agent: AGENT_LABEL[agent] })}>
+        </div>}
+        {/* Um logo depois do outro: é o que põe a seta dentro do campo. */}
+        <div>
+          <ComboboxInput placeholder={standardLabel} spellCheck={false} />
+          <ComboboxTrigger disabled={!cli?.available} aria-label={t("settings.showModels", { agent: AGENT_LABEL[agent] })}>
             <ChevronDownIcon aria-hidden />
-          </AutocompleteTrigger>
+          </ComboboxTrigger>
         </div>
-        <AutocompleteContent>
-          <AutocompleteEmpty>{t(!cli?.available ? "settings.cliMissing" : models.isFetching ? "delegate.loadingModels" : models.isError ? "delegate.modelCatalogError" : "delegate.noModels")}</AutocompleteEmpty>
-          <AutocompleteList className="max-h-56 overflow-y-auto">
+        <ComboboxContent>
+          <ComboboxEmpty>{t(!cli?.available ? "settings.cliMissing" : models.isFetching ? "delegate.loadingModels" : models.isError ? "delegate.modelCatalogError" : "delegate.noModels")}</ComboboxEmpty>
+          <ComboboxList className="max-h-72 overflow-y-auto">
+            {/* Só com o catálogo: antes dele pareceria a única opção. */}
+            {models.data && <ComboboxItem value="" label={standardLabel}>{standardLabel}</ComboboxItem>}
             {entries.map((model) => (
-              <AutocompleteItem key={model.id} value={model.id} label={model.id} className="flex flex-col items-start">
-                <span>{model.name}</span>
-                {model.name !== model.id && <span className="text-muted-fg text-xs">{model.id}</span>}
-              </AutocompleteItem>
+              <ComboboxItem key={model.id} value={model.id} label={model.name} keywords={[model.id]} className="flex items-center justify-between gap-4">
+                <span className="min-w-0 break-words">{model.name}</span>
+                {model.name !== model.id && <span className="text-muted-fg min-w-0 font-mono text-xs break-all">{model.id}</span>}
+              </ComboboxItem>
             ))}
-          </AutocompleteList>
-        </AutocompleteContent>
-      </Autocomplete>
+          </ComboboxList>
+        </ComboboxContent>
+      </Combobox>
     </div>
   );
 }
@@ -121,7 +138,7 @@ export function PreferenceHelp({ label, description }: { label: string; descript
   const { t } = useTranslation();
   return (
     <Tooltip>
-      <TooltipTrigger aria-label={t("settings.helpFor", { label })} className="text-muted-fg size-6 border-0 bg-transparent p-1 shadow-none">
+      <TooltipTrigger aria-label={t("settings.helpFor", { label })} className="text-muted-fg -my-1 size-6 shrink-0 border-0 bg-transparent p-1 shadow-none">
         <CircleHelpIcon aria-hidden className="size-4" />
       </TooltipTrigger>
       <TooltipContent className="max-w-xs text-xs">{description}</TooltipContent>

@@ -22,7 +22,7 @@ test("toda configuração tem rótulo e descrição nos dois idiomas, id único 
       if (def.block) expect(i18n.exists(`settings.block.${def.block}`, { lng }), `bloco ${def.block} (${lng})`).toBe(true);
     }
     if (def.kind === "custom") expect(CUSTOM_SETTINGS[def.id], def.id).toBeDefined();
-    if (def.kind === "panel") expect(SETTINGS_PANELS[def.id], def.id).toBeDefined();
+    if (def.kind === "panel" && !def.agent) expect(SETTINGS_PANELS[def.id], def.id).toBeDefined();
   }
 });
 

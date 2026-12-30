@@ -170,7 +170,7 @@ test("contas: o prazo do cache tem o padrão do Claude Code (com o que vale), 5 
   render(<QueryClientProvider client={client}><ClaudeAccountsSettings /></QueryClientProvider>);
   const control = within(await screen.findByRole("radiogroup", { name: "Prazo do cache de prompt de claude" }));
   expect(control.getByRole("radio", { name: "Padrão do Claude Code (1 hora)" }).getAttribute("aria-checked")).toBe("true");
-  expect(screen.getByText(/1 hora segura o cache em esperas longas/)).toBeTruthy();
+  expect(screen.getByText(/1 hora ajuda em esperas longas/)).toBeTruthy();
 
   fireEvent.click(control.getByRole("radio", { name: "5 minutos" }));
   await waitFor(() => expect(set).toHaveBeenCalledWith("claude", "5m"));

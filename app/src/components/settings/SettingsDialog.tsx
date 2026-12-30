@@ -1,11 +1,13 @@
 import { AgentFace } from "@/components/TaskFace";
-import { AGENT_LABEL } from "@/api";
+import { AGENT_LABEL, isAgentKind } from "@/api";
+import { AGENT_KINDS, AgentPage, AgentsOverview, DefaultBadge } from "@/components/settings/AgentPage";
 import { Match, SettingQuery } from "./SettingTools";
 import { Fragment, useEffect, useRef, useState, type ComponentType } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import {
   PanelRightIcon, BotIcon, ShieldCheckIcon, MessagesSquareIcon, CodeXmlIcon, SquareTerminalIcon, BoxesIcon, CalendarDaysIcon, ActivityIcon, NetworkIcon, ChartColumnIcon, WalletIcon,
-  BellIcon, ChevronRightIcon, ListFilterIcon,
+  BellIcon, ChevronLeftIcon, ChevronRightIcon, ListFilterIcon,
   BookCheckIcon,
   BookOpenIcon,
   CableIcon,
@@ -21,7 +23,6 @@ import {
   ServerIcon,
   SettingsIcon,
   SlidersHorizontalIcon,
-  UsersIcon,
   VaultIcon,
   WrenchIcon,
   XIcon,
@@ -47,15 +48,17 @@ import {
   SECTION_GROUPS,
   SETTINGS,
   SETTINGS_SECTIONS,
+  agentView,
   findSetting,
   isModified,
   resetPatch,
   searchSettings,
+  settingView,
   type SettingDef,
   type SettingsSection,
 } from "@/lib/settings-registry";
 import { isOneOf, type UserSettings } from "@/lib/user-settings";
-import { fieldLabel, searchSystemFields, systemTarget, type SystemField } from "@/lib/system-fields";
+import { fieldLabel, searchSystemFields, systemField, systemTarget, systemTargetId, type SystemField } from "@/lib/system-fields";
 
 const SECTION_ICON: Record<SettingsSection, ComponentType<{ className?: string; "aria-hidden"?: boolean }>> = {
   details: PanelRightIcon,
@@ -76,7 +79,6 @@ const SECTION_ICON: Record<SettingsSection, ComponentType<{ className?: string; 
   shortcuts: KeyboardIcon,
   notifications: BellIcon,
   tasks: ListTodoIcon,
-  accounts: UsersIcon,
   bots: BookCheckIcon,
   connections: CableIcon,
   vault: VaultIcon,
@@ -95,6 +97,10 @@ type Update = (patch: Partial<UserSettings>) => void;
 /**
  * Preferências do app valem e são gravadas na hora (`onChange` no `AppShell`). O que mora no daemon
  * (integrações, contas...) fica nos painéis, cada um com o próprio Salvar.
+ *
+ * O leiaute segue a largura da janela, que o usuário redimensiona, e não a da tela (`@container/settings`): larga, a lista
+ * das seções; média, uma faixa de ícones; estreita, uma página por vez, com voltar (`index` diz se a lista está à
+ * vista). `solo` abre só a página de um agent, a partir da conversa.
  */
 export function SettingsDialog({ settings, onChange }: { settings: UserSettings; onChange: Update }) {
   const { t } = useTranslation();
@@ -104,13 +110,17 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
   const [query, setQuery] = useState("");
   const [target, setTarget] = useState<string>();
   const [focus, setFocus] = useState<string | null>(null);
+  const [index, setIndex] = useState(false);
+  const [solo, setSolo] = useState(false);
   const content = useRef<HTMLDivElement>(null);
   const update: Update = onChange;
   const [section, block] = view.split("/");
   const tab = isOneOf(SETTINGS_SECTIONS, section) ? section : undefined;
   const group = SECTION_GROUPS.find((g) => tab && g.sections.some((key) => key === tab));
+  const agentPage = section === "models" && isAgentKind(block) ? block : undefined;
   const searching = !!query.trim();
-  const title = searching ? t("settings.searchResults") : block ? t(`settings.block.${block}`) : t(`settings.tab.${section}`);
+  const listing = index && !searching && !solo;
+  const title = searching ? t("settings.searchResults") : agentPage ? AGENT_LABEL[agentPage] : block ? t(`settings.block.${block}`) : t(`settings.tab.${section}`);
   const found = searching ? searchSettings(query, t)
     : view === "modified" ? SETTINGS.filter((def) => isModified(def, settings))
     : [];
@@ -118,7 +128,8 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
   // As linhas da aba Sistema (só leitura) entram na busca pelo registro delas, com a variável `AV_*`.
   const systemFound = searching ? searchSystemFields(query, t) : [];
 
-  function navigate(value: string, field?: string) {
+  /** Troca a seção sem sair da lista: na janela estreita as setas do teclado passam por ela, e só o clique abre a página. */
+  function select(value: string, field?: string) {
     setQuery("");
     setTarget(field);
     setFocus(field ?? null);
@@ -126,10 +137,22 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
     setView(value);
   }
 
+  function navigate(value: string, field?: string) {
+    setIndex(false);
+    select(value, field);
+  }
+
+  const openSystem = (field: SystemField) => navigate(field.agent ? agentView(field.agent) : "system", systemTarget(field.id));
+
   useDialogAction("app.settings", (payload) => {
-    const request = payload as { tab?: unknown; field?: unknown } | undefined;
-    const def = typeof request?.field === "string" ? findSetting(request.field) : undefined;
-    navigate(def?.section ?? (isOneOf(SETTINGS_SECTIONS, request?.tab) ? request.tab : view), def?.id);
+    const request = payload as { tab?: unknown; field?: unknown; agent?: unknown; solo?: unknown } | undefined;
+    const id = typeof request?.field === "string" ? request.field : undefined;
+    const def = id ? findSetting(id) : undefined;
+    const line = systemField(systemTargetId(id) ?? "");
+    if (line) openSystem(line);
+    else if (isAgentKind(request?.agent)) navigate(agentView(request.agent), def?.id);
+    else navigate(def ? settingView(def, settings) : isOneOf(SETTINGS_SECTIONS, request?.tab) ? request.tab : view, def?.id);
+    setSolo(request?.solo === true);
     setOpen(true);
   });
 
@@ -153,13 +176,21 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
     };
   }, [open, focus, view]);
 
-  const navClass = cx("me-0 h-8 shrink-0 gap-2 rounded-md border-0 px-2 text-left",
+  const showAll = () => {
+    // A largura que o usuário arrastou na janela pequena não serve para a completa.
+    content.current?.closest<HTMLElement>('[role="dialog"]')?.removeAttribute("style");
+    setSolo(false);
+  };
+
+  const navClass = cx("me-0 h-8 shrink-0 gap-2 rounded-md border-0 px-2 text-left", RAIL_CENTER,
     "data-selected:bg-muted data-selected:text-fg hover:bg-muted/60",
     searching && "data-selected:bg-transparent data-selected:text-muted-fg");
 
   return (
     <Dialog open={open} onOpenChange={(next) => {
       setOpen(next);
+      setIndex(next);
+      setSolo(false);
       setTarget(undefined);
       setQuery("");
       setFocus(null);
@@ -168,96 +199,143 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
         <SettingsIcon aria-hidden="true" />
       </DialogTrigger>
       <DialogBackdrop />
-      <DialogContent className="h-[min(54rem,calc(100dvh-2rem))] min-h-[min(26rem,90dvh)] w-[min(76rem,calc(100vw-2rem))] min-w-[min(48rem,95vw)] max-w-[calc(100vw-1rem)] resize gap-0 overflow-hidden p-0">
-        <Tabs value={view} onValueChange={(v) => typeof v === "string" && navigate(v)}
-          orientation="vertical" className="flex min-h-0 flex-1 overflow-clip max-sm:flex-col">
-          <div className="border-line flex w-64 shrink-0 flex-col gap-3 border-e p-3 max-sm:h-[42%] max-sm:w-full max-sm:border-b">
-            <DialogTitle className="px-1 text-base font-semibold">{t("settings.title")}</DialogTitle>
-            <DialogDescription className="sr-only">{t("settings.description")}</DialogDescription>
-            <div className="relative">
-              <SearchIcon aria-hidden className="text-muted-fg pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2" />
-              <Input type="search" aria-label={t("settings.search")} placeholder={t("settings.searchPlaceholder")}
-                value={query} onChange={(e) => { setFocus(null); setQuery(e.currentTarget.value); }}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape" && query) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setQuery("");
-                  }
-                }} className="w-full ps-8" />
-            </div>
-            <TabsList aria-label={t("settings.sections")} className="min-h-0 flex-1 gap-2 overflow-hidden border-0">
-              <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
-                {SECTION_GROUPS.map((group) => (
-                  <Fragment key={group.id}>
-                    <span aria-hidden="true" className="text-muted-fg px-2 pt-3 pb-1 text-[0.6875rem] font-medium tracking-wide uppercase">
-                      {t(`settings.group.${group.id}`)}
-                    </span>
-                    {group.sections.map((key) => {
-                      const Icon = SECTION_ICON[key];
-                      const blocks = subsections.get(key)!;
-                      return (
-                        <Fragment key={key}>
-                          <TabsTab value={key} className={cx(navClass, "justify-start")} onClick={() => {
-                            setQuery("");
-                            if (view === key) setExpanded(expanded === key ? undefined : key);
-                          }}>
-                            <TabsTabIcon><Icon aria-hidden className="size-4" /></TabsTabIcon>
-                            {t(`settings.tab.${key}`)}
-                            {blocks.length > 1 && <ChevronRightIcon aria-hidden className={cx("ms-auto size-3.5", expanded === key && "rotate-90")} />}
-                          </TabsTab>
-                          {expanded === key && blocks.length > 1 && blocks.map((id) => (
-                            <TabsTab key={id} value={`${key}/${id}`} onClick={() => setQuery("")}
-                              className={cx(navClass, "justify-start text-muted-fg h-7 ps-8 text-xs")}>
-                              {t(`settings.block.${id}`)}
-                            </TabsTab>
-                          ))}
-                        </Fragment>
-                      );
-                    })}
-                  </Fragment>
-                ))}
-              </div>
-              <div className="border-line grid shrink-0 grid-cols-3 gap-1 border-t pt-2">
-                {quickViews.map(([key, Icon]) => (
-                  <TabsTab key={key} value={key} aria-label={t(`settings.tab.${key}`)} title={t(`settings.tab.${key}`)}
-                    className={cx(navClass, "w-full justify-center")} onClick={() => setQuery("")}>
-                    <Icon aria-hidden className="size-4" />
-                  </TabsTab>
-                ))}
-              </div>
-            </TabsList>
-            <VersionLine onOpen={() => {
-              setOpen(false);
-              runAction("help.news");
-            }} />
-          </div>
-          <div ref={content} className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <header className="border-line flex shrink-0 items-center justify-between gap-2 border-b py-3 ps-5 pe-3">
-              <div className="min-w-0">
-                {!searching && group && (block || t(`settings.group.${group.id}`) !== title) && (
-                  <div className="text-muted-fg truncate text-xs">
-                    {t(`settings.group.${group.id}`)}{block && ` / ${t(`settings.tab.${tab}`)}`}
-                  </div>
+      <DialogContent className={cx("max-w-[calc(100vw-1rem)] resize gap-0 overflow-hidden p-0", solo
+        ? "h-[min(56rem,calc(100dvh-2rem))] min-h-[min(20rem,90dvh)] w-[min(48rem,calc(100vw-2rem))] min-w-[min(22rem,95vw)]"
+        : "h-[min(72rem,calc(100dvh-2rem))] min-h-[min(26rem,90dvh)] w-[min(96rem,calc(100vw-2rem))] min-w-[min(22rem,95vw)]")}>
+        <Tabs value={view} onValueChange={(v) => typeof v === "string" && select(v)} orientation="vertical"
+          className="@container/settings flex min-h-0 flex-1 flex-col overflow-clip">
+          <header className="border-line flex shrink-0 items-center gap-2 border-b py-2 ps-4 pe-3">
+            {!solo && !listing && (
+              <Button aria-label={t("settings.back")} title={t("settings.back")}
+                onClick={() => {
+                  if (searching) setQuery("");
+                  else if (agentPage) navigate("models");
+                  else setIndex(true);
+                }}
+                className={cx("text-muted-fg -ms-1 border-transparent bg-transparent px-1.5 shadow-none",
+                  !agentPage && !searching && "hidden @max-xl/settings:inline-flex")}>
+                <ChevronLeftIcon aria-hidden />
+              </Button>
+            )}
+            {agentPage && !searching && !listing && (
+              <span className={cx("flex shrink-0", !solo && "@max-xl/settings:hidden")}><AgentFace agent={agentPage} size="md" /></span>
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="text-muted-fg flex min-w-0 gap-1 text-xs whitespace-nowrap">
+                <DialogTitle className={cx("text-xs font-normal", listing && "@max-xl/settings:text-fg @max-xl/settings:text-lg @max-xl/settings:font-semibold")}>
+                  {t("settings.title")}
+                </DialogTitle>
+                {!searching && group && (
+                  <span className="truncate @max-xl/settings:hidden">
+                    / {t(`settings.group.${group.id}`)}{block && ` / ${t(`settings.tab.${tab}`)}`}
+                  </span>
                 )}
-                <h2 className="truncate text-lg font-semibold">{title}</h2>
               </div>
-              <div className="flex shrink-0 items-center gap-1">
-                {!searching && tab && !block && <SectionReset section={tab} settings={settings} update={update} />}
-                <DialogClose aria-label={t("settings.close")} title={t("settings.close")}
-                  className="text-muted-fg border-transparent bg-transparent px-1.5 shadow-none">
-                  <XIcon aria-hidden />
-                </DialogClose>
+              <h2 className={cx("truncate text-lg leading-6 font-semibold", listing && "@max-xl/settings:hidden")}>{title}</h2>
+            </div>
+            <DialogDescription className="sr-only">{t("settings.description")}</DialogDescription>
+            {!searching && agentPage === settings.agent && <span className="flex @max-xl/settings:hidden"><DefaultBadge /></span>}
+            <div className="flex shrink-0 items-center gap-1">
+              {!searching && tab && !block && (
+                <span className={cx("flex", listing && "@max-xl/settings:hidden")}><SectionReset section={tab} settings={settings} update={update} /></span>
+              )}
+              {solo ? (
+                <Button onClick={showAll} className="px-2 py-1 text-xs">{t("settings.showAll")}</Button>
+              ) : (
+                <div className="relative w-56 @max-3xl/settings:w-44 @max-xl/settings:w-36">
+                  <SearchIcon aria-hidden className="text-muted-fg pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2" />
+                  <Input type="search" aria-label={t("settings.search")} placeholder={t("settings.searchPlaceholder")}
+                    value={query} onChange={(e) => { setFocus(null); setQuery(e.currentTarget.value); }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape" && query) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setQuery("");
+                      }
+                    }} className="w-full ps-8" />
+                </div>
+              )}
+              <DialogClose aria-label={t("settings.close")} title={t("settings.close")}
+                className="text-muted-fg border-transparent bg-transparent px-1.5 shadow-none">
+                <XIcon aria-hidden />
+              </DialogClose>
+            </div>
+          </header>
+          <div className="flex min-h-0 flex-1">
+            {!solo && <div className={cx("border-line flex w-60 shrink-0 flex-col gap-3 border-e p-3 @max-3xl/settings:w-14 @max-3xl/settings:px-2 @max-xl/settings:w-full @max-xl/settings:border-e-0 @max-xl/settings:px-3",
+              !listing && "@max-xl/settings:hidden")}>
+              <TabsList aria-label={t("settings.sections")} className="min-h-0 flex-1 gap-2 overflow-hidden border-0">
+                <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+                  {SECTION_GROUPS.map((group) => (
+                    <Fragment key={group.id}>
+                      <span aria-hidden="true" className={cx("text-muted-fg px-2 pt-3 pb-1 text-[0.6875rem] font-medium tracking-wide uppercase first:pt-0", RAIL_HIDDEN)}>
+                        {t(`settings.group.${group.id}`)}
+                      </span>
+                      {group.sections.map((key) => {
+                        const Icon = SECTION_ICON[key];
+                        const pages = subsections(key, t);
+                        return (
+                          <Fragment key={key}>
+                            <TabsTab value={key} title={t(`settings.tab.${key}`)} className={cx(navClass, "justify-start",
+                              section === key && block && "@xl/settings:@max-3xl/settings:bg-muted @xl/settings:@max-3xl/settings:text-fg")} onClick={() => {
+                              setIndex(false);
+                              setQuery("");
+                              if (view === key) setExpanded(expanded === key ? undefined : key);
+                            }}>
+                              <TabsTabIcon><Icon aria-hidden className="size-4" /></TabsTabIcon>
+                              <span className={RAIL_SR}>{t(`settings.tab.${key}`)}</span>
+                              {pages.length > 1 && <ChevronRightIcon aria-hidden className={cx("ms-auto size-3.5", RAIL_HIDDEN, expanded === key && "rotate-90")} />}
+                            </TabsTab>
+                            {expanded === key && pages.length > 1 && pages.map(([id, label]) => (
+                              <TabsTab key={id} value={`${key}/${id}`} onClick={() => { setIndex(false); setQuery(""); }}
+                                className={cx(navClass, "justify-start text-muted-fg h-7 ps-8 text-xs", RAIL_HIDDEN)}>
+                                {label}
+                              </TabsTab>
+                            ))}
+                          </Fragment>
+                        );
+                      })}
+                    </Fragment>
+                  ))}
+                </div>
+                <div className="border-line grid shrink-0 gap-1 border-t pt-2">
+                  {quickViews.map(([key, Icon]) => (
+                    <TabsTab key={key} value={key} aria-label={t(`settings.tab.${key}`)} title={t(`settings.tab.${key}`)}
+                      className={cx(navClass, "w-full justify-start")} onClick={() => { setIndex(false); setQuery(""); }}>
+                      <Icon aria-hidden className="size-4" /> <span className={RAIL_SR}>{t(`settings.tab.${key}`)}</span>
+                    </TabsTab>
+                  ))}
+                </div>
+              </TabsList>
+              <div className={cx("flex flex-col", RAIL_HIDDEN)}>
+                <VersionLine onOpen={() => {
+                  setOpen(false);
+                  runAction("help.news");
+                }} />
               </div>
-            </header>
+            </div>}
+            <div ref={content} className={cx("flex min-h-0 min-w-0 flex-1 flex-col", listing && "@max-xl/settings:hidden")}>
+              {agentPage && !searching && !solo && (
+                <div role="group" aria-label={t("settings.agents.switch")} className="hidden shrink-0 gap-1 overflow-x-auto px-5 pt-3 @max-3xl/settings:flex @max-xl/settings:px-3">
+                  {AGENT_KINDS.map((agent) => (
+                    <Button key={agent} aria-pressed={agent === agentPage} onClick={() => navigate(agentView(agent))}
+                      className={cx("h-7 shrink-0 px-2 text-xs shadow-none", agent === agentPage ? "bg-muted" : "text-muted-fg border-transparent bg-transparent")}>
+                      {AGENT_LABEL[agent]}
+                    </Button>
+                  ))}
+                </div>
+              )}
             <SettingQuery.Provider value={query}>
-              <TabsPanel key={view} value={view} className="min-h-0 flex-1 scroll-pt-20 overflow-y-auto overscroll-y-contain p-5 max-sm:p-3">
+              <TabsPanel key={view} value={view} className="min-h-0 flex-1 scroll-pt-20 overflow-y-auto overscroll-y-contain p-5 @max-xl/settings:p-3">
                 {searching || view === "modified" ? (
                   <SearchResults found={found} system={systemFound} title={title} query={query} settings={settings} update={update}
-                    onOpen={(def) => navigate(def.section, def.id)} onOpenSystem={(field) => navigate("system", systemTarget(field.id))} />
-                ) : tab && <SectionView target={target} section={tab} block={block} settings={settings} update={update} />}
+                    onOpen={(def) => navigate(settingView(def, settings), def.id)} onOpenSystem={openSystem} />
+                ) : agentPage ? (
+                  <AgentPage key={`${agentPage}:${target}`} agent={agentPage} settings={settings} update={update} target={target} />
+                ) : tab && <SectionView target={target} section={tab} block={block} settings={settings} update={update} onOpen={navigate} />}
               </TabsPanel>
             </SettingQuery.Provider>
+            </div>
           </div>
         </Tabs>
       </DialogContent>
@@ -269,9 +347,20 @@ const quickViews = [
   ["modified", ListFilterIcon],
 ] as const;
 
-const subsections = new Map(SETTINGS_SECTIONS.map((section) => [
-  section, [...new Set(SETTINGS.flatMap((def) => def.section === section && def.block ? [def.block] : []))],
+// Entre 36rem e 48rem de janela, a lista vira uma faixa de ícones: o nome fica para o leitor de tela e para o `title`.
+const RAIL_HIDDEN = "@xl/settings:@max-3xl/settings:hidden";
+const RAIL_SR = "@xl/settings:@max-3xl/settings:sr-only";
+const RAIL_CENTER = "@xl/settings:@max-3xl/settings:justify-center";
+
+const BLOCKS = new Map(SETTINGS_SECTIONS.map((section) => [
+  section, [...new Set(SETTINGS.flatMap((def) => def.section === section && !def.agent && def.block ? [def.block] : []))],
 ]));
+
+/** O que se abre abaixo da seção na lista: os blocos dela ou, em Agents, a página de cada um. */
+function subsections(section: SettingsSection, t: TFunction): (readonly [id: string, label: string])[] {
+  if (section === "models") return AGENT_KINDS.map((agent) => [agent, AGENT_LABEL[agent]] as const);
+  return BLOCKS.get(section)!.map((id) => [id, t(`settings.block.${id}`)] as const);
+}
 
 type Chunk = { kind: "block"; block?: string; defs: SettingDef[] } | { kind: "panel"; def: Extract<SettingDef, { kind: "panel" }> };
 
@@ -288,7 +377,8 @@ function chunks(defs: readonly SettingDef[]): Chunk[] {
 
 function SectionReset({ section, settings, update }: { section: SettingsSection; settings: UserSettings; update: Update }) {
   const { t } = useTranslation();
-  const defs = SETTINGS.filter((def) => def.section === section);
+  // O que é de cada agent se desfaz na página dele, e não daqui.
+  const defs = SETTINGS.filter((def) => def.section === section && !def.agent);
   if (!defs.some((def) => def.kind !== "panel" && !def.keepOnReset)) return null;
   const modified = defs.filter((def) => isModified(def, settings));
   return (
@@ -297,14 +387,14 @@ function SectionReset({ section, settings, update }: { section: SettingsSection;
       className="text-muted-fg h-auto gap-1.5 border-transparent bg-transparent px-2 py-1 text-xs shadow-none"
     >
       <RotateCcwIcon aria-hidden className="size-3.5" />
-      <span>{t("settings.resetSection")}</span>
+      <span className="@max-3xl/settings:sr-only">{t("settings.resetSection")}</span>
     </Button>
   );
 }
 
-function SectionView({ section, block, settings, update, target }: { target?: string; block?: string; section: SettingsSection; settings: UserSettings; update: Update }) {
+function SectionView({ section, block, settings, update, target, onOpen }: { onOpen: (view: string) => void; target?: string; block?: string; section: SettingsSection; settings: UserSettings; update: Update }) {
   const { t } = useTranslation();
-  const defs = SETTINGS.filter((def) => def.section === section && (!block || def.block === block)
+  const defs = SETTINGS.filter((def) => def.section === section && !def.agent && (!block || def.block === block)
     && (def.id === target || !def.disabledWhen?.(settings)));
   return (
     <div className="flex flex-col gap-5">
@@ -324,7 +414,9 @@ function SectionView({ section, block, settings, update, target }: { target?: st
           <code className="bg-bg rounded-md px-2 py-1 font-mono text-[length:var(--av-code-font-size)] max-md:hidden">pnpm test</code>
         </div>
       )}
-      {chunks(defs).map((chunk) =>
+      {section === "models" && <AgentsOverview settings={settings} update={update} onOpen={(agent) => onOpen(agentView(agent))} />}
+      {/* O agent padrão se escolhe na lista das CLIs. */}
+      {chunks(defs.filter((def) => def.id !== "agent")).map((chunk) =>
         chunk.kind === "panel" ? (
           <div key={chunk.def.id} data-setting={chunk.def.id} className="flex flex-col gap-3 rounded-lg data-highlight:bg-primary/10">
             {chunk.def.manualSave && <div className="text-muted-fg text-xs">{t("settings.manualSave")}</div>}
@@ -422,13 +514,13 @@ function SearchResults({ found, system, title, query, settings, update, onOpen, 
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <span className="text-sm"><Match text={fieldLabel(field, t)} /></span>
                   <span className="text-muted-fg text-xs">
-                    {t(`settings.system.group.${field.group}`)}
+                    {field.agent ? AGENT_LABEL[field.agent] : t(`settings.system.group.${field.group}`)}
                     {field.env?.map((name) => <code key={name} className="ms-2 font-mono"><Match text={name} /></code>)}
                   </span>
                 </div>
                 <Button onClick={() => onOpenSystem(field)} className="shrink-0"
                   aria-label={t("settings.system.openField", { label: fieldLabel(field, t) })}>
-                  {t("settings.openSection", { section: t("settings.tab.system") })}
+                  {t("settings.openSection", { section: field.agent ? AGENT_LABEL[field.agent] : t("settings.tab.system") })}
                 </Button>
               </li>
             ))}

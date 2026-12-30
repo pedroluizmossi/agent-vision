@@ -57,7 +57,7 @@ Em **Bots** (no cabeçalho), **Novo bot**. O assistente vai em passos:
    - **Relatório diário**: um agendamento diário pede o relatório.
    - **Em branco**: você monta tudo.
 2. **Identidade**: nome (único), descrição e avatar.
-3. **Agent e missão**: o agent do bot (sem agent, o agent padrão do app), a missão e o projeto onde o bot roda.
+3. **Agent e missão**: o agent do bot (sem agent, a CLI padrão do app), a missão e o projeto onde o bot roda.
    Logo abaixo, um cartão resume o agent escolhido; **Editar agent** e **Novo agent** abrem o editor de agents por
    cima do assistente, sem perder o que já foi preenchido, e um agent novo salvo ali já vira o agent do bot. Um
    agent **Só leitura** não roda comandos como `git log`, `gh` ou testes, e o assistente avisa. A missão vai para
