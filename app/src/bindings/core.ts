@@ -2638,6 +2638,26 @@ supported: boolean,
 active: boolean, };
 
 /**
+ * Um problema que o revisor achou.
+ */
+export type ReviewFinding = { severity: ReviewSeverity, problem: string, file: string | null, line: number | null, fix: string | null, };
+
+/**
+ * O resultado de uma revisão.
+ */
+export type ReviewForm = { approved: boolean, 
+/**
+ * Os mais graves primeiro.
+ */
+findings: Array<ReviewFinding>, 
+/**
+ * O que o revisor conferiu, nas palavras dele.
+ */
+checked: Array<string>, };
+
+export type ReviewSeverity = "high" | "medium" | "low";
+
+/**
  * O que voltar a uma mensagem faria.
  */
 export type RewindPreview = { 

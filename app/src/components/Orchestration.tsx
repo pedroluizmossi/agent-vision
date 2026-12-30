@@ -154,7 +154,7 @@ function PlanWorkspace({
       {/* Cabeçalho hero do plano selecionado */}
       <div className="bg-surface border-line flex flex-col gap-3 rounded-xl border p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1 space-y-1">
+          <div className="min-w-[min(100%,18rem)] flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="text-muted-fg font-mono">{projectName}</span>
               <span className={cx("rounded-pill border px-2 py-0.5 text-[11px] font-medium", badge.tone)}>

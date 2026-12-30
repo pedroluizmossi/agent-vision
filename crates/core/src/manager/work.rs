@@ -787,7 +787,7 @@ impl Manager {
         })
     }
 
-    /// Uma revisão terminou: o veredito (última linha, `AV_APPROVED` ou `AV_CHANGES`) entra no registro de
+    /// Uma revisão terminou: o veredito (da ficha ou da última linha, `verification::verdict`) entra no registro de
     /// desfechos da entrega revisada. Na revisão automática, filha da própria tarefa, ele também vira aviso na
     /// conversa dela. Nada é reenviado ao agent: quem decide o que fazer com os achados é o usuário (ou a
     /// coordenadora, no plano).
@@ -795,10 +795,13 @@ impl Manager {
         let Some(target) = review.spec.review_of else { return };
         if !review.status.succeeded() || review.asking { return; }
         let automatic = review.parent_id == Some(target);
-        let last = review.summary.as_deref().and_then(|text| text.trim().lines().last()).map(str::trim);
-        let event = match last {
-            Some("AV_APPROVED") => Some(outcomes::Event::ReviewApproved),
-            Some("AV_CHANGES") => Some(outcomes::Event::ReviewChanges),
+        let verdict = self.inner.store.read_work(|conn| verification::verdict(conn, review)).unwrap_or_else(|e| {
+            tracing::warn!(task = %review.id, "o veredito da revisão não foi lido: {e}");
+            None
+        });
+        let event = match verdict {
+            Some(true) => Some(outcomes::Event::ReviewApproved),
+            Some(false) => Some(outcomes::Event::ReviewChanges),
             // No plano só a aprovação explícita vale (ADR 0043): o resto são achados.
             _ if !automatic => Some(outcomes::Event::ReviewChanges),
             _ => None,
@@ -809,12 +812,15 @@ impl Manager {
             tracing::warn!(task = %target, "o veredito da revisão não foi registrado: {e}");
         }
         if automatic {
+            let found = self.review_form(review).map(|form| form.problems(verification::MAX_LISTED)).unwrap_or_default();
             let text = match event {
-                Some(outcomes::Event::ReviewApproved) => "A revisão automática aprovou a entrega sem ressalvas.",
-                Some(_) => "A revisão automática pediu mudanças. Leia os achados na subtarefa de revisão e decida se devolve à tarefa.",
-                None => "A revisão automática terminou sem veredito. Leia a subtarefa de revisão.",
+                Some(outcomes::Event::ReviewApproved) if found.is_empty() => "A revisão automática aprovou a entrega sem ressalvas.".into(),
+                Some(outcomes::Event::ReviewApproved) => format!("A revisão automática aprovou a entrega e deixou sugestões:{found}"),
+                Some(_) if found.is_empty() => "A revisão automática pediu mudanças. Leia os achados na subtarefa de revisão e decida se devolve à tarefa.".into(),
+                Some(_) => format!("A revisão automática pediu mudanças. Decida se devolve à tarefa:{found}"),
+                None => "A revisão automática terminou sem veredito. Leia a subtarefa de revisão.".into(),
             };
-            let _ = self.notice_idle(target, text.into());
+            let _ = self.notice_idle(target, text);
         }
     }
 

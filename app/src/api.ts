@@ -118,6 +118,7 @@ import type {
   OrchestrationProfileInput,
   OrchestrationStage,
   PlanStageRun,
+  ReviewForm,
   PlanStageStatus,
   StageFailure,
   StageGate,
@@ -1471,6 +1472,8 @@ export interface PlanState {
   decisions?: string[];
   verifying?: boolean;
   stages?: Record<string, "delivered" | "reviewing" | "changes" | "integrating">;
+  /** A ficha da última revisão de cada item, se o revisor a registrou. */
+  reviews?: Record<string, { reviewer: string; form: ReviewForm }>;
   steps?: { at: string; action: "initial" | "retry" | "answer" | "correction" | "fallback"; item: string; agent: string }[];
   /** O que o registro de desfechos guarda sobre as tarefas do plano: entrega, aceite, devolução, suíte e revisão. */
   outcomes?: { at: string; item: string; agent: AgentKind | null; execution: string | null;

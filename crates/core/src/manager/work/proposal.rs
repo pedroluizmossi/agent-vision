@@ -7,6 +7,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::assistant::PlanEdit;
+use crate::orchestration_profiles::OrchestrationProfile;
 
 use super::{Manager, Result, Uuid, WorkFields, WorkItem, WorkKind, WorkStatus, MAX_WORK_DESCENDANTS, conflict, db, invalid, new_item, validate};
 
@@ -255,7 +256,7 @@ impl Manager {
     /// Grava o plano aprovado já com `execution`, uma conversa que existe, coordenando o objetivo (ADR 0076): numa
     /// transação só, para não sobrar um plano sem quem o conduza nem uma conversa liberada sem plano. Quem chama segura
     /// `claims` da conversa.
-    pub(in crate::manager) fn approve_plan_for(&self, project: Uuid, plan: &[WorkItem], refs: &[(Uuid, i64)], execution: Uuid) -> Result<Uuid> {
+    pub(in crate::manager) fn approve_plan_for(&self, project: Uuid, plan: &[WorkItem], refs: &[(Uuid, i64)], execution: Uuid, profile: Option<&OrchestrationProfile>) -> Result<Uuid> {
         let goal = plan.first().ok_or_else(|| invalid("plano vazio"))?.id;
         let _claim = self.inner.claims.lock(goal);
         self.inner.store.write_work(|tx| {
@@ -270,6 +271,9 @@ impl Manager {
             db::save(tx, &lead)?;
             db::adopt(tx, &lead, execution)?;
             super::watch_blocked(tx, &lead, execution)?;
+            if let Some(profile) = profile {
+                super::control::set_profile(tx, execution, profile)?;
+            }
             Ok(goal)
         })
     }

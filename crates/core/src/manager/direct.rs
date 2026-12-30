@@ -190,7 +190,12 @@ impl Manager {
         self.check_plan_preview(arguments, &project)?;
         let plan: Vec<WorkItem> = serde_json::from_value(arguments["plan"].clone()).map_err(|_| invalid("plano inválido"))?;
         let refs: Vec<(Uuid, i64)> = serde_json::from_value(arguments["refs"].clone()).map_err(|_| invalid("referências inválidas"))?;
-        let work = self.approve_plan_for(project.id, &plan, &refs, task)?;
+        // O perfil escolhido no envio; o que foi apagado desde então deixa o plano sem nenhum.
+        let profile = match conversation.meta.get(direct::META_PROFILE) {
+            Some(id) => self.orchestration_profile(id)?,
+            None => None,
+        };
+        let work = self.approve_plan_for(project.id, &plan, &refs, task, profile.as_ref())?;
         Ok(compact(&json!({ "id": task, "work_id": work, "project": project.name, "coordinates": "esta conversa" })))
     }
 

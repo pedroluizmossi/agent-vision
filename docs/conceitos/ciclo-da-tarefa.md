@@ -231,8 +231,8 @@ Com **Revisar ao concluir com** (`review_with`) e a tarefa isolada numa worktree
 worktree ainda está aberta o daemon cria uma **subtarefa** com o preset escolhido, na mesma
 worktree. O prompt leva o pedido original, o diff (cortado em 40 mil caracteres) e, se houver, os
 critérios de aceite para conferir um a um. A revisão roda com a autonomia do preset (em Total, roda os testes) e as
-instruções pedem que não edite arquivos. Ela fica na árvore da tarefa. Se
-o preset de revisão foi apagado, ela não é criada.
+instruções pedem que não edite arquivos. O resultado vem na [ficha da revisão](../guias/app/backlog.md#ficha-da-revisão).
+Ela fica na árvore da tarefa. Se o preset de revisão foi apagado, ela não é criada.
 
 ### Tentativa automática
 

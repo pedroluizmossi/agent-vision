@@ -247,10 +247,11 @@ impl Manager {
             format!("\n\nConfira cada critério de aceite (cumprido ou não, e por quê):\n{}", list.join("\n"))
         };
         let prompt = format!(
-            "Revise as mudanças que a tarefa anterior fez nesta worktree (branch {}). O pedido era:\n\n{}\n\nDiff:\n```diff\n{}\n```\n\nAponte bugs, riscos e o que falta; {}não edite arquivos.{}\n\nTermine com uma linha só: AV_APPROVED se aprova sem ressalvas, ou AV_CHANGES se algo precisa mudar antes de aceitar.",
+            "Revise as mudanças que a tarefa anterior fez nesta worktree (branch {}). O pedido era:\n\n{}\n\nDiff:\n```diff\n{}\n```\n\nAponte bugs, riscos e o que falta; {}não edite arquivos.{}\n\n{}",
             wt.branch, task.spec.prompt, diff,
             if preset.autonomy == Autonomy::ReadOnly { "" } else { "rode os testes e os comandos que ajudarem a confirmar, mas " },
-            criteria
+            criteria,
+            crate::review_form::how_to_finish()
         );
         let spec = TaskSpec {
             shared_dirs: Vec::new(),

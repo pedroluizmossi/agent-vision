@@ -438,3 +438,20 @@ async fn o_assistente_segue_pai_de_mais_de_uma_orquestracao() {
     }
     assert_eq!(s.mgr.assistant_actions(chat.id).unwrap().len(), 3);
 }
+
+/// O perfil escolhido no envio vai para o plano na aprovação, como uma cópia; sem escolha, o plano fica sem nenhum.
+#[tokio::test]
+async fn a_aprovacao_grava_no_plano_o_perfil_escolhido_no_envio() {
+    for (chosen, expected) in [(Some("meu"), json!("meu")), (Some("apagado"), json!(null)), (None, json!(null))] {
+        let s = scene();
+        s.mgr.save_orchestration_profile(serde_json::from_value(json!({ "name": "Meu" })).unwrap()).unwrap();
+        let mut meta = role();
+        meta.extend(chosen.map(|id| (av_core::direct::META_PROFILE.to_owned(), id.to_owned())));
+        let sent = s.mgr.submit_with(s.spec(json!({})), SubmitOptions { meta, ..Default::default() }).unwrap().0;
+        let chat = s.settled(sent.id).await;
+        let proposal = s.propose(chat.id).await;
+        assert_eq!(s.mgr.assistant_decide(chat.id, proposal.id, true).await.unwrap().state, ActionState::Done);
+        assert_eq!(s.mgr.plan_state(chat.id).unwrap()["policy"]["profile"]["id"], expected, "{chosen:?}");
+        s.settled(chat.id).await;
+    }
+}

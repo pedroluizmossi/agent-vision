@@ -168,7 +168,8 @@ export function NoticeRow({ notice }: { notice: NoticeLine }) {
   return (
     <p className="text-muted-fg flex items-start gap-2 text-xs">
       <InfoIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-      <span>
+      {/* O aviso com uma lista traz um item por linha. */}
+      <span className="min-w-0 break-words whitespace-pre-line">
         <span className="text-fg/80 font-medium">{t("transcript.notice")}</span> · {notice.text}
       </span>
     </p>

@@ -3344,7 +3344,7 @@ async fn revisao_automatica_cria_subtarefa_com_o_diff() {
     assert_eq!(review.spec.autonomy, Autonomy::ReadOnly);
     assert!(review.spec.prompt.contains("feito.txt"), "{}", review.spec.prompt);
     assert_eq!(review.spec.cwd, task.worktree.as_ref().unwrap().dir);
-    assert!(review.spec.prompt.contains("AV_APPROVED") && review.spec.prompt.contains("AV_CHANGES"));
+    assert!(["finish_review", "AV_APPROVED", "AV_CHANGES"].iter().all(|word| review.spec.prompt.contains(word)));
     wait_terminal(&mgr, review.id).await;
     // A resposta "ok" não traz veredito: a conversa revisada fica sabendo, e nada é reenviado ao agent.
     assert!(review_notice(&mgr, task.id).await.contains("sem veredito"));

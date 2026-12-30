@@ -162,6 +162,22 @@ test("central de orquestração mostra plano selecionado, barra segmentada, entr
   await waitFor(() => expect(section.getByText("Domínio e persistência (Rust)")).toBeTruthy());
 });
 
+test("a entrega mostra a ficha da última revisão, com os problemas e o caminho até ela", async () => {
+  vi.spyOn(api, "planState").mockResolvedValue({ ...plan, stages: { "w-2": "changes" }, reviews: { "w-2": { reviewer: "t-9", form: {
+    approved: false, checked: ["cargo test: 3 falhas"],
+    findings: [{ severity: "high", problem: "O filtro some ao recarregar", file: "src/filtro.ts", line: 42, fix: "Ler do endereço" }],
+  } } } });
+  renderOrchestration();
+  const section = within(await screen.findByRole("region", { name: "Central de orquestração" }));
+  fireEvent.click(await section.findByRole("button", { name: /Testes e regressões/ }));
+  const inspector = within(await section.findByRole("complementary", { name: "Testes e regressões" }));
+  const review = within(inspector.getByRole("region", { name: "Resultado da revisão" }));
+  for (const text of ["Precisa de mudanças", "· 1 problema", "Grave", "O filtro some ao recarregar", "src/filtro.ts:42", "Conserto: Ler do endereço", "cargo test: 3 falhas"]) {
+    expect(review.getByText(text)).toBeTruthy();
+  }
+  expect(inspector.getByRole("link", { name: "Abrir a revisão" }).getAttribute("href")).toContain("/tasks/t-9");
+});
+
 test("falha na lista mostra o erro com Tentar de novo, e não a central vazia", async () => {
   const overview = vi.spyOn(api, "plannedWorkOverview").mockRejectedValue(new Error("fora do ar"));
   renderOrchestration();

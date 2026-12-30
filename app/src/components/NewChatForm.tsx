@@ -9,7 +9,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { AGENT_LABEL, api, type AgentKind, type Autonomy, type Project, type Task } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { ASSISTANT_CONVERSATION, ASSISTANT_FOLDER, ASSISTANT_ROLE, DIRECT_ORCHESTRATION, ORCHESTRATION_ROLE, useAssistantSettings } from "@/lib/assistant";
+import { ASSISTANT_CONVERSATION, ASSISTANT_FOLDER, ASSISTANT_ROLE, DIRECT_ORCHESTRATION, ORCHESTRATION_PROFILE, ORCHESTRATION_ROLE, useAssistantSettings } from "@/lib/assistant";
 import { profileInstruction, useOrchestrationProfiles } from "@/lib/orchestration";
 import { cx } from "@/lib/cx";
 import { clearDraft, useDraftState, useDropEmptyDraft } from "@/lib/drafts";
@@ -224,7 +224,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
         ...request,
         chat: true,
         // A autonomia quem decide é o daemon: só leitura até a aprovação do plano, completa depois.
-        ...(coordinate ? { autonomy: "full", isolated: chosenProfile?.isolated ?? true, meta: { [ORCHESTRATION_ROLE]: DIRECT_ORCHESTRATION } } : {}),
+        ...(coordinate ? { autonomy: "full", isolated: chosenProfile?.isolated ?? true, meta: { [ORCHESTRATION_ROLE]: DIRECT_ORCHESTRATION, ...(chosenProfile && { [ORCHESTRATION_PROFILE]: chosenProfile.id }) } } : {}),
       }));
       input?.clear?.(prompt);
       context.clear();

@@ -16,6 +16,8 @@ export const PLAN_REQUEST = "assistant.coordinate";
 /** A meta que só o token mestre grava e que faz de um chat uma orquestração direta (ADR 0076). */
 export const ORCHESTRATION_ROLE = "orchestration.role";
 export const DIRECT_ORCHESTRATION = "direct";
+/** O perfil escolhido no envio: a aprovação o copia para o plano. */
+export const ORCHESTRATION_PROFILE = "orchestration.profile";
 /** As ferramentas que registram um plano: a do Assistente e a da orquestração direta. */
 const PLAN_PROPOSE = "plan_propose";
 const PLAN_TOOLS = ["task_delegate", PLAN_PROPOSE];

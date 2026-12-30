@@ -20,7 +20,9 @@ import { isEditPreview, ToolEdit } from "@/components/EditPreview";
 import { ProposalFolder, ServiceProposal } from "@/components/ServiceProposal";
 import { toolPreview } from "@/lib/permissions";
 import { panelsAsText } from "@/lib/agent-panel-text";
-import { McpAppConversation, openMcpAppInSidePanel } from "@/lib/mcp-apps";
+import { daemonTool, McpAppConversation, openMcpAppInSidePanel } from "@/lib/mcp-apps";
+import { reviewFormOf } from "@/lib/review-form";
+import { ReviewFormCard } from "@/components/ReviewFormCard";
 import { type AgentLink, MessageTime, type TaskResult, type ToolCall, type ToolResult } from "./transcript-parts";
 
 import { CallInStatusLine } from "@/lib/turn-status";
@@ -102,6 +104,9 @@ export const AssistantMessage = memo(function AssistantMessage({
     return isEditPreview(preview) && preview.kind !== "files" ? <ToolEdit key={`edit-${key}`} preview={preview} collapsed /> : undefined;
   };
   // À vista, abaixo da ferramenta (ou do bloco em que ela entrou): as imagens e, com `edits`, a linha de cada edição.
+  const lastReview = message.parts.findLast((p) =>
+    p.type === "tool-call" && results.get(p.id)?.state === "complete" && daemonTool(p.name, p.input) === "finish_review");
+  const lastReviewId = lastReview?.type === "tool-call" ? lastReview.id : undefined;
   const outside = (id: string, key: string, tool?: string, call?: ToolCall, edits = false): Pick<PartItem, "pictures" | "shots"> => {
     const images = toolImages[id];
     const files = call ? inputFiles(call.input) : [];
@@ -111,6 +116,9 @@ export const AssistantMessage = memo(function AssistantMessage({
     const done = results.get(id);
     const proposal = call && (taskId || folder) && isServiceProposal(call.name, call.input) && done?.state === "complete" ? proposalOf(typeof done.content === "string" ? done.content : undefined) : null;
     if (proposal) return { pictures: <ServiceProposal key={`proposal-${key}`} proposal={proposal} taskId={taskId} cwd={folder} /> };
+    // A ficha que o revisor registrou: só a última, que é a que vale.
+    const form = call && id === lastReviewId ? reviewFormOf(call.name, call.input) : null;
+    if (form) return { pictures: <ReviewFormCard key={`review-${key}`} form={form} /> };
     return inlineApps.has(id) ? {} : { pictures: edit, shots };
   };
   // A interface (`ui://`) da chamada, ou a linha que diz onde ela está.

@@ -1,6 +1,6 @@
 # 0046. Perfis e etapas extensíveis de orquestração
 
-- **Estado:** aceita
+- **Estado:** aceita (as etapas finais mudam na [0087](0087-ficha-da-revisao-e-etapas-finais.md))
 - **Data:** 2026-12-20
 
 ## Contexto

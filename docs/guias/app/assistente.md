@@ -51,6 +51,23 @@ A conversa roda numa worktree própria, criada já na proposta, se o perfil pedi
 git com ao menos um commit. Senão, roda na pasta do projeto. Se você desistir do plano, descarte a worktree como a de
 qualquer tarefa. A decisão está no [ADR 0076](../../contribuir/decisoes/0076-orquestracao-direta.md).
 
+### Etapas depois do plano
+
+Um [perfil seu](../../contribuir/decisoes/0046-perfis-e-etapas-de-orquestracao.md) pode ter **etapas pós-plano**: um bot ou
+um preset que roda no fim, por exemplo para abrir o pull request. O perfil escolhido no envio fica gravado no plano quando
+você o aprova. Mudar ou apagar o perfil depois não muda esse plano; para trocar, use **Perfil do fluxo** no painel dele.
+
+- **Quando começam:** com todas as entregas aceitas e o coordenador parado, com o objetivo pronto para a sua revisão. Com o
+  plano pausado, elas esperam.
+- **Automático** abre sozinha. **Pedir clique antes** espera você no painel do plano.
+- **Uma por vez, em ordem.** A que roda, a que espera o clique e a que falhou seguram as seguintes. No painel dá para
+  executar de novo ou pular.
+- A etapa que você cancelou, ou que não abriu, não é repetida sozinha.
+
+Cada etapa que abre sozinha deixa um aviso na conversa do coordenador. Escolher um perfil com etapas automáticas num plano já
+pronto as abre na hora. O máximo em paralelo, as repetições e as correções do perfil ainda não são impostos pelo daemon: o
+primeiro vai como pedido ao coordenador, e os outros seguem os [limites do daemon](../../referencia/ambiente.md).
+
 ### Central de orquestração
 
 A **Central de orquestração** reúne os planos com execução coordenadora dos projetos no escopo selecionado. A paleta de comandos também abre a central. O link para ela aparece na orquestração direta e na conversa do Assistente que tem um plano ou uma proposta. **Pedem atenção** inclui autorizações, revisões, bloqueios e correções. Planos pausados continuam em aberto. **Encerrados** mostra aceitos e cancelados. Se a lista ou um plano não puder ser lido, a central mostra o erro com **Tentar de novo**. Um plano que já estava na tela continua visível, com o aviso de que pode estar desatualizado.

@@ -289,6 +289,37 @@ pub fn validate_input(input: OrchestrationProfileInput) -> Result<OrchestrationP
     })
 }
 
+/// Vezes que uma etapa com [`StageFailure::Retry`] roda sozinha: a primeira e mais uma.
+pub const STAGE_ATTEMPTS: u64 = 2;
+
+/// O que a ordem das etapas finais precisa saber de cada uma.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StageState {
+    pub status: PlanStageStatus,
+    /// Vezes que ela já abriu.
+    pub attempts: u64,
+    /// O usuário cancelou a tarefa dela: não se tenta de novo sozinho.
+    pub cancelled: bool,
+}
+
+/// A etapa final que o daemon abre agora, com o plano pronto. Elas vão em ordem: a que roda, a que espera o clique e a que
+/// falhou sem conserto seguram as seguintes.
+pub fn next_stage(stages: &[OrchestrationStage], state: impl Fn(&OrchestrationStage) -> StageState) -> Option<&OrchestrationStage> {
+    for stage in stages {
+        let at = state(stage);
+        match at.status {
+            PlanStageStatus::Done | PlanStageStatus::Skipped => {}
+            PlanStageStatus::Failed if stage.on_failure == StageFailure::Skip && !at.cancelled => {}
+            PlanStageStatus::Failed => {
+                return (stage.on_failure == StageFailure::Retry && !at.cancelled && at.attempts < STAGE_ATTEMPTS).then_some(stage);
+            }
+            PlanStageStatus::Running => return None,
+            PlanStageStatus::Pending | PlanStageStatus::WaitingApproval => return (stage.gate == StageGate::Auto).then_some(stage),
+        }
+    }
+    None
+}
+
 /// Expande variáveis do plano num prompt de etapa `on_finish`.
 pub fn render_stage_prompt(
     template: &str,
@@ -361,6 +392,36 @@ mod tests {
             on_finish: Vec::new(),
         });
         assert!(err.is_err());
+    }
+
+    #[test]
+    fn as_etapas_finais_vao_em_ordem_e_so_as_automaticas_abrem_sozinhas() {
+        use PlanStageStatus::*;
+        let bot = || StageKind::Bot { bot_id: Uuid::nil(), prompt: None };
+        let stages = [
+            stage("a", "A", bot(), StageGate::Auto, StageFailure::Retry),
+            stage("b", "B", bot(), StageGate::Auto, StageFailure::Skip),
+            stage("c", "C", bot(), StageGate::Ask, StageFailure::Block),
+            stage("d", "D", bot(), StageGate::Auto, StageFailure::Block),
+        ];
+        let next = |states: [(PlanStageStatus, u64, bool); 4]| {
+            next_stage(&stages, |s| {
+                let (status, attempts, cancelled) = states[stages.iter().position(|o| o.id == s.id).unwrap()];
+                StageState { status, attempts, cancelled }
+            })
+            .map(|s| s.id.clone())
+        };
+        let new = (Pending, 0, false);
+        assert_eq!(next([new; 4]).as_deref(), Some("a"));
+        assert_eq!(next([(Running, 1, false), new, new, new]), None);
+        assert_eq!(next([(Failed, 1, false), new, new, new]).as_deref(), Some("a"), "uma nova tentativa");
+        assert_eq!(next([(Failed, 2, false), new, new, new]), None, "e só uma");
+        assert_eq!(next([(Failed, 1, true), new, new, new]), None, "a que o usuário cancelou não volta sozinha");
+        let done = (Done, 1, false);
+        assert_eq!(next([done, (Failed, 1, false), new, new]), None, "pulou a que falhou e parou na que pede o clique");
+        assert_eq!(next([done, done, (WaitingApproval, 0, false), new]), None);
+        assert_eq!(next([done, done, (Skipped, 0, false), new]).as_deref(), Some("d"));
+        assert_eq!(next([done; 4]), None);
     }
 
     #[test]
