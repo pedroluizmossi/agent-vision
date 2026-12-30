@@ -76,6 +76,9 @@ const realSetTimeout = globalThis.setTimeout;
 
 afterEach(async () => {
   cleanup();
+  // O que já foi visto fica em memória, e os testes de um arquivo repetem o id da tarefa. Só depois do `cleanup`: ao sair, a
+  // conversa grava até onde a pessoa viu, e a marca partiria em dois os blocos do teste seguinte.
+  forgetSeen();
   // Componentes que, ao desmontar, agendam um `setTimeout(0)` que ainda faz um `setState`: se o jsdom for desmontado antes dele (o último teste do arquivo, com a máquina carregada), o React
   // falha com "window is not defined" fora de qualquer teste e a suíte inteira sai com erro. Uma volta
   // do laço de eventos aqui deixa esses temporizadores rodarem com o ambiente ainda de pé.
@@ -88,6 +91,3 @@ afterEach(async () => {
 
 // O jsdom não mede trechos de texto (a busca na conversa e o botão Citar).
 Range.prototype.getBoundingClientRect ??= () => new DOMRect();
-
-// O que já foi visto fica em memória, e os testes de um arquivo repetem o id da tarefa.
-afterEach(forgetSeen);
