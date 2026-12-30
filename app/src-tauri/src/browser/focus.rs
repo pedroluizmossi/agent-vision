@@ -41,6 +41,8 @@ impl Quiet {
         Some(quiet)
     }
 
+    pub(super) fn end(self) {}
+
     fn focused(&self) -> x11_dl::xlib::Window {
         let (mut focused, mut revert) = (0, 0);
         // SAFETY: a conexão está aberta, e os ponteiros são de variáveis locais.
@@ -111,4 +113,6 @@ impl Quiet {
     pub(super) fn start(_: u64) -> Option<Self> {
         None
     }
+
+    pub(super) fn end(self) {}
 }

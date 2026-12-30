@@ -246,7 +246,9 @@ fn relay(browser: &Browser, tab: &Tab, socket: &mut WebSocket<TcpStream>, rx: &R
                 if method == "Input.dispatchMouseEvent" && asked["params"]["type"] == "mousePressed" {
                     let window = *window.get_or_insert_with(|| window_of(&tab.webview));
                     // O anterior acaba antes: o fim dele desfaria o aviso deste.
-                    drop(pressing.take());
+                    if let Some((_, quiet)) = pressing.take() {
+                        quiet.end();
+                    }
                     pressing = Quiet::start(window).map(|quiet| (id.into(), quiet));
                 }
                 let message = json!({ "id": id, "method": method, "params": on_drawing(method, asked["params"].clone(), browser.scale(&tab.id)) }).to_string();
