@@ -432,7 +432,7 @@ mod tests {
         let log = events(vec![
             says("a"), says("b"), says("c"),
             EventKind::Rewound { to: 1, files: Vec::new() },
-            says("d"), EventKind::Delivery { items: Vec::new() }, says("e"),
+            says("d"), EventKind::Delivery { items: Vec::new(), notes: Vec::new() }, says("e"),
         ]);
         let d = target(&log, 4).unwrap();
         assert_eq!((d.text.as_str(), d.later, d.last_id.as_deref()), ("d", 2, Some("e")));

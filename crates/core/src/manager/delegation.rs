@@ -339,6 +339,12 @@ impl Manager {
         Self::reports_to_parent(task)
     }
 
+    /// Quem delegou espera o resultado e recebe os achados no meio (`report_finding`, ADR 0093): toda subtarefa, e a revisão
+    /// que ele pediu. A automática não: ninguém a espera, e o veredito dela já volta sozinho.
+    pub fn uses_findings(task: &Task) -> bool {
+        task.parent_id.is_some() && task.spec.review_of != task.parent_id
+    }
+
     /// A tarefa recebe a `update_plan` pelo MCP do daemon ([`crate::adapters::Adapter::uses_av_plan`]). A só leitura não: ela
     /// ligaria o MCP só por isso.
     pub fn uses_plan_tool(task: &Task) -> bool {

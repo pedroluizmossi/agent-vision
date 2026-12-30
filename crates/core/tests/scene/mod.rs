@@ -188,7 +188,7 @@ pub fn delivered(mgr: &Manager, parent: Uuid) -> Vec<Vec<Uuid>> {
         .unwrap()
         .into_iter()
         .filter_map(|e| match e.kind {
-            EventKind::Delivery { items } => Some(items.iter().map(|i| i.child).collect()),
+            EventKind::Delivery { items, .. } => Some(items.iter().map(|i| i.child).collect()),
             _ => None,
         })
         .collect()

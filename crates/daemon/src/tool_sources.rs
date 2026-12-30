@@ -36,7 +36,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use av_core::review_form::FINISH_REVIEW;
+use av_core::review_form::{FINDING_INSTRUCTIONS, FINISH_REVIEW, REPORT_FINDING};
 use av_core::{Manager, McpServerRef};
 use futures_util::future::BoxFuture;
 use serde_json::{Map, Value, json};
@@ -623,10 +623,14 @@ impl ToolSource for ReviewSource {
 
 // ------------------------------------------------------------------ subtarefa
 
-/// A ferramenta `notify_parent`, para a tarefa delegada por outra (`Manager::uses_parent_tools`).
+/// O que a subtarefa conta a quem a delegou sem parar: a `notify_parent` e a `report_finding`.
 pub(crate) struct ParentSource {
     pub manager: Manager,
     pub task: Uuid,
+    /// `Manager::uses_parent_tools`: recebe a `notify_parent`.
+    pub notices: bool,
+    /// `Manager::uses_findings`: recebe a `report_finding`.
+    pub findings: bool,
 }
 
 impl ToolSource for ParentSource {
@@ -640,14 +644,16 @@ impl ToolSource for ParentSource {
 
     fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
         Box::pin(async {
-            let tool = &av_core::orchestration::NOTIFY_PARENT;
+            let offered = [
+                (self.notices, &av_core::orchestration::NOTIFY_PARENT, av_core::orchestration::PARENT_INSTRUCTIONS),
+                // Quem recebe as duas já é ensinado pelo prompt de sistema (`SUBTASK_GUIDE`).
+                (self.findings, &REPORT_FINDING, if self.notices { "" } else { FINDING_INSTRUCTIONS }),
+            ];
+            let offered: Vec<_> = offered.into_iter().filter(|(on, ..)| *on).collect();
+            let guide: Vec<&str> = offered.iter().map(|(.., guide)| *guide).filter(|guide| !guide.is_empty()).collect();
             Ok(SourceCatalog {
-                tools: vec![json!({
-                    "name": tool.name,
-                    "description": tool.doc,
-                    "inputSchema": av_core::orchestration::input_schema(tool),
-                })],
-                instructions: Some(av_core::orchestration::PARENT_INSTRUCTIONS.to_owned()),
+                tools: offered.iter().map(|(_, tool, _)| listed(tool)).collect(),
+                instructions: Some(guide.join(" ")),
                 ..Default::default()
             })
         })
@@ -655,10 +661,13 @@ impl ToolSource for ParentSource {
 
     fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, CallError>> {
         Box::pin(async move {
-            if tool != av_core::orchestration::NOTIFY_PARENT.name {
+            let outcome = if self.notices && tool == av_core::orchestration::NOTIFY_PARENT.name {
+                av_core::orchestration::notify_parent(&self.manager, self.task, arguments).await
+            } else if self.findings && tool == REPORT_FINDING.name {
+                av_core::orchestration::report_finding(&self.manager, self.task, arguments).await
+            } else {
                 return Err(format!("ferramenta desconhecida: {tool}").into());
-            }
-            let outcome = av_core::orchestration::notify_parent(&self.manager, self.task, arguments).await;
+            };
             let is_error = outcome.is_err();
             Ok(text_result(outcome.unwrap_or_else(|e| e), is_error))
         })

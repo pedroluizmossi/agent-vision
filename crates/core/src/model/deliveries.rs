@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{AgentKind, TaskStatus};
+use crate::review_form::ReviewSeverity;
 
 /// Uma entrega dentro do turno que a levou ao pai.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
@@ -15,6 +16,26 @@ pub struct DeliveryItem {
     /// `None`: a subtarefa foi apagada.
     pub status: Option<TaskStatus>,
     pub summary: Option<String>,
+}
+
+/// Um aviso ou achado de uma subtarefa dentro da mensagem que o levou ao pai.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct DeliveryNote {
+    pub note: Uuid,
+    pub child: Uuid,
+    pub text: String,
+    pub urgent: bool,
+    /// A gravidade, quando é um achado (`report_finding`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub severity: Option<ReviewSeverity>,
+}
+
+impl From<&TaskNote> for DeliveryNote {
+    fn from(note: &TaskNote) -> Self {
+        Self { note: note.id, child: note.child, text: note.text.clone(), urgent: note.urgent, severity: note.severity }
+    }
 }
 
 /// Onde está a entrega do resultado de uma subtarefa a quem a invocou.
@@ -80,7 +101,7 @@ impl DeliveryReason {
     }
 }
 
-/// Aviso de uma subtarefa para quem a delegou (`notify_parent`, ADR 0026).
+/// Aviso (`notify_parent`, ADR 0026) ou achado (`report_finding`, ADR 0093) de uma subtarefa para quem a delegou.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct TaskNote {
@@ -91,8 +112,12 @@ pub struct TaskNote {
     pub child: Uuid,
     pub text: String,
     pub urgent: bool,
+    /// A gravidade, quando é um achado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub severity: Option<ReviewSeverity>,
     pub created_at: DateTime<Utc>,
-    /// Quando o pai viu o aviso (`wait` ou turno de entrega). `None`: ainda não viu.
+    /// Quando o pai viu o aviso (`wait`, no meio do turno ou turno de entrega). `None`: ainda não viu.
     pub read_at: Option<DateTime<Utc>>,
 }
 

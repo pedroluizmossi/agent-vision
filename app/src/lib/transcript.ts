@@ -5,6 +5,7 @@ import type {
   CommandDetail,
   Attachment,
   DeliveryItem,
+  DeliveryNote,
   WatchItem,
   EventKind,
   PermissionBy,
@@ -81,6 +82,8 @@ export interface TranscriptMetadata {
   section?: "terminal" | "app";
   /** As entregas de subtarefas que abriram este turno (o daemon, não o usuário). */
   deliveries?: DeliveryItem[];
+  /** Os avisos e achados das subtarefas que vieram junto. */
+  deliveryNotes?: DeliveryNote[];
   /** O que a conversa acompanhava e aconteceu: foi o daemon que abriu este turno (ADR 0079). */
   watched?: WatchItem[];
   /** Chamadas feitas por subagentes: a chamada → a que abriu o subagente. */
@@ -238,7 +241,7 @@ export function createTranscript() {
         turn = null;
         pendingWithoutId = [];
         const { message } = ensureAssistant(e);
-        message.metadata = { ...message.metadata, deliveries: e.items };
+        message.metadata = { ...message.metadata, deliveries: e.items, ...(e.notes?.length && { deliveryNotes: e.notes }) };
         break;
       }
       case "watched": {

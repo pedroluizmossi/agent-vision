@@ -14,6 +14,7 @@ mod coordination;
 mod proposal;
 mod supervision;
 mod verification;
+pub(super) use verification::ReviewSeen;
 mod control;
 pub(super) mod continuous;
 pub(crate) mod outcomes;

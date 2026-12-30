@@ -8,6 +8,7 @@ import type {
   Delivery,
   DeliveryReason,
   DeliveryItem,
+  DeliveryNote,
   Watch,
   WatchItem,
   WatchOutcome,
@@ -330,6 +331,7 @@ export type {
   Delivery,
   DeliveryReason,
   DeliveryItem,
+  DeliveryNote,
   Watch,
   WatchItem,
   WatchOutcome,
@@ -636,6 +638,8 @@ export interface SystemInfo {
     tree_tasks_window_hours?: number;
     /** Esperas abertas por conversa (`AV_MAX_WATCHES`); 0 tira as ferramentas. */
     max_watches?: number;
+    /** Turnos que os achados graves de uma subtarefa abrem em quem a delegou (`AV_MAX_FINDING_WAKES`); 0 não abre. */
+    max_finding_wakes?: number;
     max_running: number | null;
     retry_delay_secs?: number;
     prune_days?: number | null;

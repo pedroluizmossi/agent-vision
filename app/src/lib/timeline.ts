@@ -255,8 +255,8 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
       }
       case "delivery":
         return step("delivery", event.seq, at, at, {
-          summary: oneLine(event.items.map((item) => item.summary ?? "").filter(Boolean).join(" · ")),
-          count: event.items.length,
+          summary: oneLine([...event.items.map((item) => item.summary ?? ""), ...(event.notes ?? []).map((note) => note.text)].filter(Boolean).join(" · ")),
+          count: new Set([...event.items, ...(event.notes ?? [])].map((from) => from.child)).size,
         });
       case "watched":
         return step("watched", event.seq, at, at, { summary: oneLine(event.items.map((item) => item.title).join(" · ")) });

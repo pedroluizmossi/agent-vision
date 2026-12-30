@@ -83,7 +83,7 @@ pub(crate) struct TurnStart {
     pub deliveries: Vec<Uuid>,
     /// Espera vaga na fila de subtarefas. Os turnos de entrega e os do usuário não esperam.
     pub gated: bool,
-    /// Avisos das subtarefas (`notify_parent`) que vão de carona no turno de entrega.
+    /// Avisos e achados das subtarefas que o turno leva.
     pub notes: Vec<Uuid>,
     /// Esperas (ADR 0079) cujo aviso o turno leva.
     pub watches: Vec<Uuid>,
@@ -193,7 +193,7 @@ impl Store {
         }
         super::notes::mark_sending(&tx, &start.notes)?;
         super::watches::turn_started(&tx, task, &start.watches, start.by_user)?;
-        if !start.deliveries.is_empty() {
+        if !start.deliveries.is_empty() || !start.notes.is_empty() {
             // O turno de entrega é o mesmo ciclo de trabalho: a declaração do anterior continua valendo.
             tx.execute(
                 "UPDATE work_declarations SET turn = ?2 WHERE execution_id = ?1 AND turn = ?2 - 1",
@@ -233,6 +233,22 @@ impl Store {
                 params![Uuid::new_v4().to_string(), parent.to_string(), task.id.to_string(), task.turns, now()],
             )?;
         }
+        Ok(())
+    }
+
+    /// A mensagem que entra no turno `turn` de `parent`, já aberto, leva estas entregas e notas (ADR 0093). Como no turno de
+    /// entrega, ficam `sending` até a CLI confirmar, e o fim do turno sem isso as devolve ([`Store::close_turn`]).
+    pub(crate) fn enter_turn(&self, parent: Uuid, turn: u32, deliveries: &[Uuid], notes: &[Uuid]) -> anyhow::Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        for id in deliveries {
+            tx.execute(
+                "UPDATE task_deliveries SET state = 'sending', sent_turn = ?3, updated_at = ?4 WHERE id = ?1 AND parent = ?2 AND state = 'ready'",
+                params![id.to_string(), parent.to_string(), turn, now()],
+            )?;
+        }
+        super::notes::mark_sending(&tx, notes)?;
+        tx.commit()?;
         Ok(())
     }
 

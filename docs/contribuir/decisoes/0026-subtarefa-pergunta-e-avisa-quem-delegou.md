@@ -1,7 +1,7 @@
 # 0026. A subtarefa pergunta pelo fim do turno e avisa por notas
 
 - **Estado:** aceita e implementada (`crates/core/src/store/notes.rs`, `manager/deliveries.rs`, `adapters/mod.rs`)
-- **Data:** 2026-12-02
+- **Data:** 2026-12-02. A [0093](0093-avisos-no-meio-do-turno.md) leva o aviso ao turno em andamento e deixa o achado grave abrir um.
 
 ## Contexto
 

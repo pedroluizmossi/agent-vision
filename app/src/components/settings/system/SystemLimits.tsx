@@ -59,6 +59,7 @@ export function OrchestrationRows({ info }: { info: SystemInfo }) {
         </SystemRow>
       )}
       {subtaskRow("maxWatches", "max_watches")}
+      {subtaskRow("maxFindingWakes", "max_finding_wakes")}
       <SystemRow id="maxRunning">{limits.max_running != null ? count(limits.max_running) : t("settings.system.noLimit")}</SystemRow>
       <SystemRow id="retryDelay">
         {limits.retry_delay_secs != null ? t("settings.system.retryDelayValue", { span: duration(limits.retry_delay_secs) }) : "—"}

@@ -102,12 +102,13 @@ export const systemInfoDefaults: SystemInfo = {
   db_path: "/dados/agent-vision.db",
   worktrees: "/dados/worktrees",
   mcp_url: "http://127.0.0.1:7317/mcp",
-  limits: { max_depth: 2, max_active: 10, max_tree_tasks: 50, max_watches: 5, max_running: null },
+  limits: { max_depth: 2, max_active: 10, max_tree_tasks: 50, max_watches: 5, max_finding_wakes: 3, max_running: null },
   subtask_limits: {
     max_active: { value: 10, saved: null, default: 10, min: 1, max: 100, env_var: "AV_MAX_SUBTASKS", locked: false },
     max_depth: { value: 2, saved: null, default: 2, min: 0, max: 10, env_var: "AV_MAX_DEPTH", locked: false },
     max_tree_tasks: { value: 50, saved: null, default: 50, min: 0, max: 1000, env_var: "AV_MAX_TREE_TASKS", locked: false },
     max_watches: { value: 5, saved: null, default: 5, min: 0, max: 50, env_var: "AV_MAX_WATCHES", locked: false },
+    max_finding_wakes: { value: 3, saved: null, default: 3, min: 0, max: 20, env_var: "AV_MAX_FINDING_WAKES", locked: false },
   },
   env_set: [],
 };

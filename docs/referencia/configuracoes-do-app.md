@@ -403,7 +403,7 @@ Vale para o que abrir depois de ligar; reinicie o que já estava rodando. O uso 
 
 ### Limites de subtarefas
 
-Em **Orquestração e fila** (daemon), quatro campos mudam quanto uma tarefa pode delegar e esperar. O valor é salvo no banco ao
+Em **Orquestração e fila** (daemon), cinco campos mudam quanto uma tarefa pode delegar, esperar e ser acordada. O valor é salvo no banco ao
 apertar Enter ou sair do campo e vale na hora, em todas as janelas.
 
 | Opção | Valores | Padrão | O que faz |
@@ -412,6 +412,7 @@ apertar Enter ou sair do campo e vale na hora, em todas as janelas.
 | **Subtarefas simultâneas** | 1 a 100 | 10 | quantas rodam ao mesmo tempo por árvore; as outras esperam na fila |
 | **Subtarefas por árvore** | 0 a 1000 | 50 | quantas podem ser criadas dentro da janela de `AV_TREE_TASKS_WINDOW_HOURS`; com 0, nenhuma tarefa delega |
 | **Esperas por conversa** | 0 a 50 | 5 | quantas tarefas que não delegou uma conversa pode [esperar](../guias/orquestracao.md#esperar-algo-que-não-foi-delegado) ao mesmo tempo; com 0, os agents não recebem as ferramentas |
+| **Turnos abertos por achados** | 0 a 20 | 3 | quantos turnos os [achados graves](../guias/orquestracao.md#avisos-e-achados-no-meio-do-trabalho) de uma subtarefa abrem na conversa parada que a delegou; com 0, o achado espera o próximo turno |
 
 Um campo alterado ganha o botão de restaurar o padrão. Se a variável do limite estiver definida com um valor válido, ela
 vale mais, e o campo aparece travado com o nome dela

@@ -1969,3 +1969,172 @@ async fn a_pergunta_no_meio_do_turno_avisa_quem_acompanha() {
     assert_eq!(s.mgr.get_task(waiter).unwrap().turns, 2);
     watching.abort();
 }
+
+/// O que chegou das subtarefas ao turno da tarefa (ADR 0093): `(resultados, avisos)` de cada mensagem.
+fn mail(s: &Live, id: Uuid) -> Vec<(usize, usize)> {
+    s.events(id).iter().filter_map(|e| match e { EventKind::Delivery { items, notes } => Some((items.len(), notes.len())), _ => None }).collect()
+}
+
+fn delegate(s: &Live, parent: Uuid, prompt: &str) -> Uuid {
+    s.mgr.delegate(parent, scene::delegation(prompt)).unwrap().id
+}
+
+fn received(s: &Live, text: &str) -> usize {
+    s.lines("messages").iter().filter(|l| l.contains(text)).count()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_aviso_da_subtarefa_entra_no_turno_de_quem_delegou() {
+    let s = Live::new(limits(4));
+    let options = av_core::manager::SubmitOptions { from_user: true, ..Default::default() };
+    let parent = s.mgr.submit_with(s.spec("etapas pai"), options).unwrap().0.id;
+    s.says(parent, "trabalhando").await;
+    let child = delegate(&s, parent, "espera filha");
+    s.says(child, "trabalhando").await;
+    s.mgr.notify_parent(child, "mudei a API de login", false).unwrap();
+    wait(|| received(&s, "mudei a API de login") == 1).await;
+    // Escrita, mas ainda não lida pelo modelo.
+    assert!(mail(&s, parent).is_empty() && s.mgr.task_notes(parent).unwrap()[0].read_at.is_none());
+    s.mark("etapa");
+    let task = until(&s.mgr, parent, |t| t.status == TaskStatus::Waiting).await;
+    assert_eq!((task.turns, mail(&s, parent)), (1, vec![(0, 1)]), "nenhum turno a mais");
+    assert!(s.mgr.task_notes(parent).unwrap()[0].read_at.is_some());
+    assert!(task.asked_by_user, "o turno continua sendo do usuário");
+    assert_eq!(s.user_messages(parent).len(), 1, "o aviso não é uma mensagem do usuário");
+    assert!(!s.lines("controls").contains(&"interrupt".to_string()));
+    s.mark("go");
+    s.turns(parent, 2).await;
+    assert_eq!((mail(&s, parent), received(&s, "mudei a API de login")), (vec![(0, 1), (1, 0)], 1), "o aviso lido não se repete");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_resultado_da_subtarefa_entra_no_turno_e_nao_abre_outro() {
+    let s = Live::new(limits(4));
+    let parent = s.submit("etapas pai");
+    s.says(parent, "trabalhando").await;
+    let child = delegate(&s, parent, "oi");
+    s.settled(child).await;
+    wait(|| received(&s, "Subtarefas que você delegou terminaram") == 1).await;
+    s.mark("etapa");
+    let task = s.settled(parent).await;
+    assert_eq!((task.status, task.turns, mail(&s, parent)), (TaskStatus::Completed, 1, vec![(1, 0)]));
+    assert_eq!(s.mgr.deliveries(parent).unwrap()[0].state, av_core::DeliveryState::Delivered);
+    // Já visto: o `wait` não o devolve de novo.
+    let (done, _) = s.mgr.wait_first(&av_core::manager::Reader::Task(parent), &[child], Duration::ZERO).await.unwrap();
+    assert!(done.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cancelar_o_turno_devolve_o_aviso_que_o_modelo_nao_leu() {
+    let s = Live::new(limits(4));
+    let parent = s.submit("etapas pai");
+    s.says(parent, "trabalhando").await;
+    let child = delegate(&s, parent, "espera filha");
+    s.says(child, "trabalhando").await;
+    s.mgr.notify_parent(child, "mudei a API", false).unwrap();
+    wait(|| received(&s, "mudei a API") == 1).await;
+    s.mgr.cancel(parent).unwrap();
+    assert_eq!(s.settled(parent).await.status, TaskStatus::Cancelled);
+    assert!(s.lines("controls").contains(&"cancel_async_message".to_string()));
+    assert!(mail(&s, parent).is_empty() && s.mgr.task_notes(parent).unwrap()[0].read_at.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn com_um_wait_aberto_o_achado_sai_nele_e_nao_tambem_no_turno() {
+    use av_core::orchestration::{call, report_finding};
+    let s = Live::new(limits(4));
+    let parent = s.submit("etapas pai");
+    s.says(parent, "trabalhando").await;
+    let child = delegate(&s, parent, "espera filha");
+    s.says(child, "trabalhando").await;
+    let waiting = {
+        let mgr = s.mgr.clone();
+        tokio::spawn(async move { call(&mgr, parent, "wait", &serde_json::json!({ "timeout_seconds": 60 })).await.unwrap() })
+    };
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let finding = serde_json::json!({ "severity": "medium", "problem": "divide por zero", "file": "a.rs", "line": 3 });
+    report_finding(&s.mgr, child, &finding).await.unwrap();
+    let read = tokio::time::timeout(Duration::from_secs(5), waiting).await.expect("o achado acorda o wait").unwrap();
+    assert!(read.contains("`a.rs:3` divide por zero") && read.contains(r#""finding":"medium""#), "{read}");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(received(&s, "divide por zero"), 0);
+    s.mgr.cancel(parent).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn esperando_so_o_segundo_plano_o_achado_grave_abre_uma_resposta_e_o_medio_nao() {
+    use av_core::orchestration::report_finding;
+    let s = Live::new(limits(4));
+    let parent = s.submit("segundo-plano");
+    let child = {
+        wait(|| s.events(parent).iter().any(|e| matches!(e, EventKind::BackgroundTasks { tasks } if !tasks.is_empty()))).await;
+        delegate(&s, parent, "espera filha")
+    };
+    until(&s.mgr, parent, |t| t.waiting == Some(WaitReason::Background)).await;
+    s.says(child, "trabalhando").await;
+    let report = |severity: &str| serde_json::json!({ "severity": severity, "problem": format!("problema {severity}") });
+    report_finding(&s.mgr, child, &report("medium")).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(received(&s, "problema medium"), 0);
+    report_finding(&s.mgr, child, &report("high")).await.unwrap();
+    wait(|| mail(&s, parent) == [(0, 2)]).await;
+    assert_eq!(s.mgr.get_task(parent).unwrap().turns, 1);
+    s.mgr.cancel(parent).unwrap();
+}
+
+/// O aviso entra no turno e o achado grave acorda o pai parado, com o Claude Code de verdade no pai e uma filha falsa.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "chama o Claude Code de verdade e gasta"]
+async fn fumaca_do_aviso_da_subtarefa_no_turno_do_pai() {
+    use av_core::orchestration::report_finding;
+    let dir = tempfile::tempdir().unwrap();
+    let bin = std::env::var_os("AV_CLAUDE_BIN").map(std::path::PathBuf::from).unwrap_or_else(|| "claude".into());
+    // Recusa a sessão viva na hora: sem isto a abertura dela só cairia no prazo, com o turno do pai já no fim.
+    let body = r#"case "$*" in *app-server*) exit 1 ;; esac
+echo '{"type":"thread.started","thread_id":"t"}'
+while [ ! -f "$ctl/go" ]; do pause 0.05; done
+echo '{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1}}'"#;
+    let child = av_fake_cli::sh(&dir.path().join("codex"), &scene::controlled(dir.path(), body));
+    let bins = HashMap::from([(AgentKind::ClaudeCode, bin), (AgentKind::Codex, child)]);
+    let mut limits = Limits { finding_group_ms: 500, ..limits(2) };
+    limits.live_idle_secs = 600;
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), bins, limits).unwrap();
+    let spec = serde_json::json!({
+        "agent": "claude_code", "cwd": dir.path(), "autonomy": "full", "model": "haiku",
+        "prompt": "Rode com o Bash, em primeiro plano, `sleep 12; echo ok`. Depois responda em uma frase curta, citando literalmente o \
+                   texto de qualquer aviso de subtarefa que tiver chegado.",
+    });
+    let parent = mgr.submit(serde_json::from_value(spec).unwrap()).unwrap().id;
+    let wait_for = |id: Uuid, ok: fn(&Task, &[EventKind]) -> bool| {
+        let mgr = mgr.clone();
+        async move {
+            let events = || mgr.events(id, None).unwrap().into_iter().map(|e| e.kind).collect::<Vec<_>>();
+            tokio::time::timeout(Duration::from_secs(90), async {
+                while !ok(&mgr.get_task(id).unwrap(), &events()) {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            })
+            .await
+            .unwrap_or_else(|_| panic!("{:?}", events()));
+            mgr.get_task(id).unwrap()
+        }
+    };
+    wait_for(parent, |_, events| events.iter().any(|e| matches!(e, EventKind::ToolCall { .. }))).await;
+    let child = mgr.delegate(parent, av_core::Delegation { agent: Some(AgentKind::Codex), ..scene::delegation("revise") }).unwrap().id;
+    wait_for(child, |t, _| t.status == TaskStatus::Running).await;
+    mgr.notify_parent(child, "o arquivo BANANA mudou de lugar", false).unwrap();
+    let task = wait_for(parent, |t, _| t.status == TaskStatus::Waiting).await;
+    let events = mgr.events(parent, None).unwrap();
+    assert_eq!(task.turns, 1);
+    assert!(task.summary.as_deref().unwrap_or_default().contains("BANANA"), "{:#?}",
+        events.iter().filter(|e| !matches!(e.kind, EventKind::SessionStarted { .. })).map(|e| format!("{} {:?}", e.ts.format("%T%.3f"), e.kind)).collect::<Vec<_>>());
+    let finding = serde_json::json!({ "severity": "high", "problem": "a função ABACAXI divide por zero", "file": "a.rs", "line": 3 });
+    let at = std::time::Instant::now();
+    report_finding(&mgr, child, &finding).await.unwrap();
+    let task = wait_for(parent, |t, _| t.turns == 2 && t.status == TaskStatus::Waiting).await;
+    println!("turno do achado: {:?}, resposta: {:?}", at.elapsed(), task.summary);
+    assert!(mgr.task_notes(parent).unwrap().iter().all(|n| n.read_at.is_some()));
+    std::fs::write(dir.path().join("go"), "").unwrap();
+    wait_for(parent, |t, _| t.turns == 3 && t.status.is_settled()).await;
+    mgr.shutdown().await;
+}

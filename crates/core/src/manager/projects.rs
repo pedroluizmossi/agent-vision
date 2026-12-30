@@ -287,7 +287,7 @@ impl Manager {
         .await
     }
 
-    fn worktree_of(&self, task: &Task) -> Result<TaskWorktree> {
+    pub(super) fn worktree_of(&self, task: &Task) -> Result<TaskWorktree> {
         let mut task = task.clone();
         // O PR publicado antes de os commits dele serem guardados.
         task.note_pull();

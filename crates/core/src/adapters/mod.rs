@@ -213,6 +213,8 @@ pub struct Turn {
     pub attachments: Vec<Attachment>,
     /// Entregas de subtarefas que este turno leva: foi o daemon que o abriu, não o usuário.
     pub deliveries: Vec<crate::model::DeliveryItem>,
+    /// Avisos e achados de subtarefas que este turno leva, com ou sem entrega.
+    pub notes: Vec<crate::model::DeliveryNote>,
     /// Avisos de esperas (ADR 0079) que este turno leva: também foi o daemon que o abriu.
     pub watches: Vec<crate::model::WatchItem>,
     /// Um painel da resposta anterior tem erro: foi o daemon que abriu este turno, para o agent corrigir.
@@ -241,6 +243,7 @@ impl Turn {
             orchestration: None,
             attachments: Vec::new(),
             deliveries: Vec::new(),
+            notes: Vec::new(),
             watches: Vec::new(),
             panel: None,
             code_mode: false,
@@ -253,7 +256,12 @@ impl Turn {
 
     /// Foi o daemon que abriu o turno, e não uma mensagem do usuário.
     pub fn by_daemon(&self) -> bool {
-        !self.deliveries.is_empty() || !self.watches.is_empty() || self.panel.is_some()
+        self.delivers() || !self.watches.is_empty() || self.panel.is_some()
+    }
+
+    /// O turno leva o que veio das subtarefas: resultado, aviso ou achado.
+    pub fn delivers(&self) -> bool {
+        !self.deliveries.is_empty() || !self.notes.is_empty()
     }
 
     /// O prompt com a lista dos anexos no fim, para as CLIs que leem o arquivo pelo caminho. Com
@@ -589,7 +597,8 @@ pub(crate) const SUBTASK_GUIDE: &str = "Outra tarefa do agent-vision delegou est
 resposta final. Se uma dúvida bloquear o trabalho e você não puder decidir com segurança, não chute: encerre o turno \
 com a pergunta no começo da resposta, começando por \"Pergunta:\". Quem delegou responde, e você continua esta mesma \
 conversa. O que dá para decidir sozinho, decida e conte na resposta final. Se tiver a ferramenta `notify_parent` do \
-agent-vision, use-a para avisar algo sem parar o trabalho.";
+agent-vision, use-a para avisar algo sem parar o trabalho. Se o trabalho é revisar ou procurar problemas e você tiver a \
+`report_finding`, mande cada um assim que o confirmar, sem juntar para o fim: quem delegou já começa a corrigir.";
 
 /// A ferramenta registra a pergunta mesmo quando ela bloqueia o trabalho. Se o MCP falhar
 /// depois da abertura da sessão, o prefixo ainda é reconhecido por [`crate::model::asks_question`].

@@ -325,6 +325,14 @@ struct Inner {
     force_wake: tokio::sync::Notify,
     /// Avisa os `wait` de que chegou uma nota urgente (`notify_parent`).
     urgent_notes: tokio::sync::Notify,
+    /// Chegou algo das subtarefas desta tarefa: o `Runner` da sessão viva dela confere (ADR 0093).
+    mail: broadcast::Sender<Uuid>,
+    /// Tarefas com um `wait` aberto, e quantos: o que chega sai na resposta dele, e não no meio do turno. Trava folha.
+    in_wait: Mutex<HashMap<Uuid, usize>>,
+    /// Pais parados com um achado grave esperando o prazo de juntar ([`Limits::finding_group_ms`]). Trava folha.
+    waking: Mutex<std::collections::HashSet<Uuid>>,
+    /// Os arquivos da worktree como cada revisor os leu ([`work`], `finish_review`). Trava folha.
+    review_seen: Mutex<HashMap<Uuid, work::ReviewSeen>>,
     /// Caminhos explícitos das CLIs (env `AV_CLAUDE_BIN` / `AV_CODEX_BIN` ou testes).
     binaries: HashMap<AgentKind, PathBuf>,
     /// Onde ficam as worktrees das tarefas.
@@ -522,6 +530,13 @@ pub struct Limits {
     /// Esperas abertas por conversa (`AV_MAX_WATCHES`, ADR 0079); `0` tira as ferramentas.
     #[serde(default)]
     pub max_watches: u32,
+    /// Turnos que os achados graves de uma subtarefa abrem em quem a delegou, se ele está parado
+    /// (`AV_MAX_FINDING_WAKES`, ADR 0093); `0` deixa o achado para o próximo turno.
+    #[serde(default)]
+    pub max_finding_wakes: u32,
+    /// Quanto o primeiro achado grave espera por outros antes de abrir o turno, em milissegundos.
+    #[serde(skip)]
+    pub finding_group_ms: u64,
     /// Supervisão das tarefas de um plano, por coordenadora e item.
     pub work_retries: u8,
     pub work_corrections: u8,
@@ -582,6 +597,8 @@ impl Default for Limits {
             max_tree_tasks: 50,
             tree_tasks_window_hours: TREE_TASKS_WINDOW_HOURS,
             max_watches: 5,
+            max_finding_wakes: 3,
+            finding_group_ms: 15_000,
             work_retries: 1,
             work_corrections: 2,
             work_timeout_secs: None,
@@ -615,12 +632,14 @@ impl Limits {
         let default = Self::default();
         let (max_depth, max_active, max_tree_tasks) = (parse(get("AV_MAX_DEPTH")), parse(get("AV_MAX_SUBTASKS")), parse(get("AV_MAX_TREE_TASKS")));
         let max_watches = parse(get("AV_MAX_WATCHES"));
+        let max_finding_wakes = parse(get("AV_MAX_FINDING_WAKES"));
         Self {
             pinned: PinnedLimits {
                 max_active: max_active.is_some(),
                 max_depth: max_depth.is_some(),
                 max_tree_tasks: max_tree_tasks.is_some(),
                 max_watches: max_watches.is_some(),
+                max_finding_wakes: max_finding_wakes.is_some(),
             },
             max_depth: max_depth.unwrap_or(default.max_depth),
             // Com 0 nenhuma subtarefa abriria: o mínimo é 1.
@@ -628,6 +647,8 @@ impl Limits {
             max_tree_tasks: max_tree_tasks.unwrap_or(default.max_tree_tasks),
             tree_tasks_window_hours: parse(get("AV_TREE_TASKS_WINDOW_HOURS")).unwrap_or(default.tree_tasks_window_hours),
             max_watches: max_watches.unwrap_or(default.max_watches),
+            max_finding_wakes: max_finding_wakes.unwrap_or(default.max_finding_wakes),
+            finding_group_ms: default.finding_group_ms,
             work_retries: parse(get("AV_WORK_RETRIES")).unwrap_or(default.work_retries),
             work_corrections: parse(get("AV_WORK_CORRECTIONS")).unwrap_or(default.work_corrections),
             work_timeout_secs: parse(get("AV_WORK_TIMEOUT_SECS")).filter(|n| (1..=86400).contains(n)),
@@ -821,6 +842,10 @@ impl Manager {
                 activity: Mutex::new(HashMap::new()),
                 force_wake: tokio::sync::Notify::new(),
                 urgent_notes: tokio::sync::Notify::new(),
+                mail: broadcast::channel(1024).0,
+                in_wait: Mutex::default(),
+                waking: Mutex::default(),
+                review_seen: Mutex::default(),
                 binaries,
                 clone_dirs: Default::default(),
                 skills_dir: std::sync::RwLock::new(

@@ -8,6 +8,8 @@ use crate::review_form::{self, ReviewForm};
 use crate::{git, model::WorktreeState, store::off_runtime};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::{process::Stdio, time::Duration};
 
 /// Problemas de uma revisão numa mensagem de erro ou num aviso; os outros ficam na ficha.
@@ -308,10 +310,64 @@ pub(super) fn approved(conn: &Connection, reviewer: &Task, record: &Value) -> an
     Ok(record["turn"] == reviewer.turns && verdict(conn, reviewer)? == Some(true))
 }
 
+/// Quantas vezes por turno a ficha volta porque a worktree mudou. Depois disso ela vale, com o aviso em `checked`.
+const MAX_STALE: u8 = 2;
+
+/// A worktree revisada como o revisor a leu neste turno (ADR 0093): com os achados chegando no meio, a correção pode mudar
+/// um arquivo que ele já conferiu. Fica na memória: sem ela (o daemon reiniciou), a ficha vale como antes.
+#[derive(Default)]
+pub(in crate::manager) struct ReviewSeen {
+    turn: u32,
+    /// O resumo do diff de cada arquivo.
+    files: BTreeMap<String, u64>,
+    refused: u8,
+}
+
+fn fingerprints(review: &git::TaskReview) -> BTreeMap<String, u64> {
+    let hash = |file: &git::FileDiff| {
+        let mut hasher = DefaultHasher::new();
+        (&file.patch, file.additions, file.deletions).hash(&mut hasher);
+        hasher.finish()
+    };
+    review.files.iter().map(|file| (file.path.clone(), hash(file))).collect()
+}
+
 impl Manager {
+    /// `reviewer` leu o diff: todo, ou só o de `path`. A versão que ele viu é a que o veredito dele cobre.
+    pub(crate) fn note_review_seen(&self, reviewer: &Task, review: &git::TaskReview, path: Option<&str>) {
+        if !Self::uses_review_form(reviewer) {
+            return;
+        }
+        let now = fingerprints(review);
+        let mut all = self.inner.review_seen.lock().unwrap();
+        let seen = all.entry(reviewer.id).or_default();
+        if seen.turn != reviewer.turns {
+            *seen = ReviewSeen { turn: reviewer.turns, files: now, refused: 0 };
+        } else if let Some((path, hash)) = path.and_then(|p| Some((p, now.get(p)?))) {
+            seen.files.insert(path.to_owned(), *hash);
+        } else {
+            seen.files = now;
+        }
+    }
+
+    /// Os arquivos que mudaram desde que `review` os leu, e que daqui em diante contam como vistos: quem a chama os mostra
+    /// ao revisor. `None`: nada mudou, ou não dá para saber.
+    fn changed_since_seen(&self, review: &Task) -> Option<Vec<String>> {
+        let wt = self.worktree_of(&self.get_task(Self::reviewed_task(review)?).ok()?).ok()?;
+        let now = fingerprints(&git::review(&wt).ok()?);
+        let mut all = self.inner.review_seen.lock().unwrap();
+        let seen = all.get_mut(&review.id).filter(|seen| seen.turn == review.turns)?;
+        let mut paths: Vec<String> = now.iter().filter(|(p, hash)| seen.files.get(*p) != Some(hash)).map(|(p, _)| p.clone()).collect();
+        paths.extend(seen.files.keys().filter(|p| !now.contains_key(*p)).cloned());
+        seen.files = now;
+        (!paths.is_empty()).then_some(paths)
+    }
+
     /// Executa [`review_form::FINISH_REVIEW`] em nome de `reviewer`: grava a ficha do turno em andamento.
+    ///
+    /// Se a worktree mudou depois de lida, a ficha volta com os arquivos que mudaram, até [`MAX_STALE`] vezes.
     pub fn finish_review(&self, reviewer: Uuid, args: &Value) -> Result<String> {
-        let form = review_form::read(args).map_err(|e| invalid(&e))?;
+        let mut form = review_form::read(args).map_err(|e| invalid(&e))?;
         let review = self.get_task(reviewer)?;
         if !Manager::uses_review_form(&review) {
             return Err(invalid("esta tarefa não revisa o trabalho de outra"));
@@ -319,6 +375,25 @@ impl Manager {
         if review.status != crate::TaskStatus::Running {
             return Err(conflict("a ficha só vale no turno da revisão"));
         }
+        if let Some(paths) = self.changed_since_seen(&review) {
+            let mut listed = paths.iter().take(MAX_LISTED).map(|p| format!("`{p}`")).collect::<Vec<_>>().join(", ");
+            if paths.len() > MAX_LISTED {
+                listed.push_str(&format!(" e mais {}", paths.len() - MAX_LISTED));
+            }
+            let refused = self.inner.review_seen.lock().unwrap().get_mut(&reviewer).is_some_and(|seen| {
+                let again = seen.refused < MAX_STALE;
+                seen.refused += u8::from(again);
+                again
+            });
+            if refused {
+                return Err(conflict(&format!(
+                    "a worktree mudou depois que você a leu, talvez com a correção de um achado seu: {listed}. Confira só isso com \
+                     `changes` e chame `finish_review` de novo, sem os problemas que já foram corrigidos"
+                )));
+            }
+            form.checked.push(format!("A worktree ainda mudava no fim da revisão: {listed}. O veredito pode não valer para a versão final."));
+        }
+        self.inner.review_seen.lock().unwrap().remove(&reviewer);
         self.inner.store.write_work(|c| Ok(save(c, reviewer, FORM, "", json!({ "turn": review.turns, "form": form }))?))?;
         Ok(if form.approved { "Registrada: aprovada." } else { "Registrada: precisa de mudanças." }.into())
     }
@@ -343,6 +418,10 @@ impl Manager {
             return Ok(String::new());
         };
         let child = self.get_task(target)?;
+        // Quem não chama a `changes` revisa a versão de agora.
+        if let Some(review_now) = self.worktree_of(&child).ok().and_then(|wt| git::review(&wt).ok()) {
+            self.note_review_seen(review, &review_now, None);
+        }
         // A revisão automática já leva isso no pedido.
         let alone = || if review.parent_id == Some(target) || review.turns > 1 { String::new() } else { format!("\n\n{}", review_form::how_to_finish()) };
         let Some(parent) = child.parent_id else {

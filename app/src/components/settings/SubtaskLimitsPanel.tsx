@@ -14,10 +14,11 @@ const ITEMS: readonly (readonly [id: string, field: keyof SubtaskLimits])[] = [
   ["maxActive", "max_active"],
   ["maxTreeTasks", "max_tree_tasks"],
   ["maxWatches", "max_watches"],
+  ["maxFindingWakes", "max_finding_wakes"],
 ];
 
 /**
- * Limites de orquestração editáveis no app (subtarefas e esperas). Salva ao sair do campo ou com Enter e
+ * Limites de orquestração editáveis no app (subtarefas, esperas e achados). Salva ao sair do campo ou com Enter e
  * o daemon aplica na hora; se a variável `AV_*` correspondente estiver definida, a linha fica travada.
  */
 export function SubtaskLimitsPanel() {

@@ -377,6 +377,8 @@ pub enum MessageTag {
     Notice,
     /// Aviso de `notify_parent` com `urgent`.
     UrgentNotice,
+    /// Achado de `report_finding`.
+    Finding,
 }
 
 /// Mensagem entre agents resolvida.
@@ -905,7 +907,7 @@ pub fn add_subagents_to_tree(tree: &mut CommsTree, task: Uuid, agent: AgentKind,
 pub fn delivery_messages(tree: &[Task], events: &[TaskEvent], deliveries: &[Delivery]) -> Vec<AgentMessage> {
     let mut out: Vec<AgentMessage> = Vec::new();
     for event in events {
-        let EventKind::Delivery { items } = &event.kind else { continue };
+        let EventKind::Delivery { items, .. } = &event.kind else { continue };
         for item in items {
             let state = deliveries.iter().find(|d| d.id == item.delivery).map(|d| d.state);
             let read = matches!(state, Some(DeliveryState::Delivered | DeliveryState::Read)).then_some(event.ts);
@@ -1022,7 +1024,11 @@ pub fn invocation_messages(events: &[TaskEvent], deliveries: &[Delivery], notes:
             status: status(false, true, note.read_at.is_some()),
             confidence: Confidence::Exact,
             handback: false,
-            tag: Some(if note.urgent { MessageTag::UrgentNotice } else { MessageTag::Notice }),
+            tag: Some(match note.severity {
+                Some(_) => MessageTag::Finding,
+                None if note.urgent => MessageTag::UrgentNotice,
+                None => MessageTag::Notice,
+            }),
             sent_at: Some(note.created_at),
             delivered_at: Some(note.created_at),
             read_at: note.read_at,

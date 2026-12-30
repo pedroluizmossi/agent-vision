@@ -810,3 +810,76 @@ async fn comunicacao_mostra_instrucoes_aviso_pergunta_e_resposta_sem_turno_de_en
     assert!(view.messages.iter().all(|m| m.read_at.is_some()), "o pai viu tudo pelo wait");
     assert_eq!(s.mgr.get_task(parent.id).unwrap().turns, 1, "sem turno de entrega");
 }
+
+async fn finding(s: &Scene, child: Uuid, severity: &str, problem: &str) {
+    let args = serde_json::json!({ "severity": severity, "problem": problem });
+    av_core::orchestration::report_finding(&s.mgr, child, &args).await.unwrap();
+}
+
+#[tokio::test]
+async fn achado_grave_acorda_o_pai_parado_e_os_proximos_vao_juntos() {
+    let s = Scene::with(Limits { finding_group_ms: 300, max_finding_wakes: 1, ..Limits::default() });
+    let parent = s.submit("pai").await;
+    let a = s.delegate(parent.id, "a");
+    s.until(a, |t| t.status == TaskStatus::Running).await;
+    s.go("pai");
+    s.at(parent.id, 1, TaskStatus::Waiting).await;
+    finding(&s, a, "medium", "nome confuso").await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(s.mgr.get_task(parent.id).unwrap().turns, 1, "o médio não abre turno");
+    finding(&s, a, "high", "perde dados").await;
+    finding(&s, a, "high", "trava ao abrir").await;
+    // Um turno só, e o pai volta a esperar o resultado.
+    s.at(parent.id, 2, TaskStatus::Waiting).await;
+    let prompts = s.prompts();
+    for text in ["[achado, gravidade média]: nome confuso", "[achado, gravidade grave]: perde dados", "trava ao abrir"] {
+        assert_eq!(prompts.matches(text).count(), 1, "{prompts}");
+    }
+    assert!(s.mgr.task_notes(parent.id).unwrap().iter().all(|n| n.read_at.is_some()));
+    // Passou do limite desta subtarefa: o próximo vai com o resultado.
+    finding(&s, a, "high", "outro grave").await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(s.mgr.get_task(parent.id).unwrap().turns, 2);
+    s.go("a");
+    s.at(parent.id, 3, TaskStatus::Completed).await;
+    assert_eq!(s.prompts().matches("outro grave").count(), 1);
+    assert_eq!(s.delivered(parent.id), [vec![], vec![a]]);
+}
+
+#[tokio::test]
+async fn achado_grave_nao_acorda_com_o_limite_zero_nem_quem_ja_nao_espera() {
+    let s = Scene::with(Limits { finding_group_ms: 10, max_finding_wakes: 0, ..Limits::default() });
+    let parent = s.submit("pai").await;
+    let a = s.delegate(parent.id, "a");
+    s.go("pai");
+    s.at(parent.id, 1, TaskStatus::Waiting).await;
+    finding(&s, a, "high", "perde dados").await;
+    s.quiet().await;
+    assert_eq!(s.mgr.get_task(parent.id).unwrap().turns, 1);
+    s.mgr.set_subtask_limits(serde_json::from_value(serde_json::json!({ "max_finding_wakes": 3 })).unwrap()).unwrap();
+    s.go("a");
+    s.at(parent.id, 2, TaskStatus::Completed).await;
+    // O usuário continua a subtarefa por conta própria: o pai não espera mais nada dela.
+    s.unmark("go-a");
+    s.mgr.send_message(a, "a mais".into()).unwrap();
+    s.until(a, |t| t.status == TaskStatus::Running).await;
+    finding(&s, a, "high", "outro").await;
+    s.quiet().await;
+    assert_eq!(s.mgr.get_task(parent.id).unwrap().turns, 2);
+    s.go("a");
+}
+
+#[tokio::test]
+async fn sem_a_sessao_viva_o_achado_grave_abre_o_turno_seguinte() {
+    let s = Scene::with(Limits { finding_group_ms: 10, ..Limits::default() });
+    let parent = s.submit("pai").await;
+    let a = s.delegate(parent.id, "a");
+    s.until(a, |t| t.status == TaskStatus::Running).await;
+    finding(&s, a, "high", "perde dados").await;
+    s.quiet().await;
+    assert_eq!(s.mgr.get_task(parent.id).unwrap().turns, 1);
+    s.go("pai");
+    s.at(parent.id, 2, TaskStatus::Waiting).await;
+    assert!(s.prompts().contains("perde dados"));
+    s.go("a");
+}

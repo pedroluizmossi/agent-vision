@@ -389,6 +389,24 @@ async fn a_mensagem_entra_sozinha_no_turno_em_andamento() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_aviso_da_subtarefa_entra_no_turno_em_andamento() {
+    for agent in [AgentKind::Codex, AgentKind::Omp, AgentKind::Agy] {
+        let s = Cli::new(agent);
+        let id = s.submit("espera");
+        s.says(id, "trabalhando").await;
+        let child = s.mgr.delegate(id, av_core::Delegation { agent: Some(agent), ..scene::delegation("espera") }).unwrap().id;
+        s.says(child, "trabalhando").await;
+        s.mgr.notify_parent(child, "mudei a API", false).unwrap();
+        let task = until(&s.mgr, id, |t| t.status == TaskStatus::Waiting).await;
+        assert_eq!((task.turns, task.summary.as_deref()), (1, Some("li no meio")), "{agent:?}");
+        let notes: usize = s.events(id).iter().map(|e| match e { EventKind::Delivery { notes, .. } => notes.len(), _ => 0 }).sum();
+        assert_eq!((notes, results(&s.events(id))), (1, 1), "{agent:?}");
+        assert!(s.mgr.task_notes(id).unwrap()[0].read_at.is_some(), "{agent:?}");
+        s.mgr.cancel(id).unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn sem_a_sessao_viva_a_fila_diz_que_a_mensagem_sai_no_fim_do_turno() {
     for live in [true, false] {
         let mut s = Cli::new(AgentKind::Omp);

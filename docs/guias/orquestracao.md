@@ -67,7 +67,8 @@ novo nele, pela mesma sessão, com uma mensagem que traz, de cada uma, o id, o i
 a branch da worktree e o começo da resposta. A mensagem começa com "[Aviso do agent-vision, não é uma mensagem
 do usuário]".
 
-- Cada resultado vem assim que fica pronto, sem esperar os das irmãs. Com o pai rodando, vem no fim do turno.
+- Cada resultado vem assim que fica pronto, sem esperar os das irmãs. Com o pai trabalhando, entra
+  [no meio do turno dele](#avisos-e-achados-no-meio-do-trabalho).
 - O que o pai já leu com `wait` ou `result` não volta.
 - Uma subtarefa que delegou e espera as dela ainda não terminou.
 - O turno aberto pela entrega é um turno comum: conta no custo. O que não
@@ -80,7 +81,8 @@ Os estados, as retidas e o que acontece num cancelamento ou reinício estão em
 
 Toda subtarefa sabe, pelo prompt de sistema, que a resposta final vai para quem a delegou
 ([ADR 0026](../contribuir/decisoes/0026-subtarefa-pergunta-e-avisa-quem-delegou.md)). A revisão (a automática ou
-a pedida por `review`) fica de fora: ela só devolve o parecer.
+a pedida por `review`) fica de fora: ela não pergunta nem avisa, só devolve o parecer e, na pedida, os
+[achados](#avisos-e-achados-no-meio-do-trabalho).
 
 - **Pergunta:** diante de uma dúvida que bloqueia, ela encerra o turno com a pergunta, começando por
   "Pergunta:". A pergunta chega ao pai como qualquer resultado, e ele responde com `send`; a subtarefa continua a
@@ -89,14 +91,42 @@ a pedida por `review`) fica de fora: ela só devolve o parecer.
   detalhe da tarefa mostra a pergunta.
 - **Aviso:** para avisar sem parar (uma mudança que afeta o pai, um problema fora do escopo), ela chama
   `notify_parent`, que chega a quem já recebe o MCP do daemon (a tarefa só leitura não o liga só por isso). O
-  aviso não abre turno: vai junto no próximo `wait` do pai, em `notes`, ou no próximo turno de
-  entrega. Com `urgent`, faz o `wait` em andamento voltar na hora (um a cada 5 minutos por subtarefa). No máximo
+  aviso não abre turno num pai parado: espera o próximo resultado. Com `urgent`, faz o `wait` em andamento voltar
+  na hora (um a cada 5 minutos por subtarefa). No máximo
   5 avisos sem ler por subtarefa, até 2.000 caracteres cada. Os avisos aparecem na aba Comunicação das duas
   tarefas, com a hora e se o pai já viu.
 
+### Avisos e achados no meio do trabalho
+
+Uma subtarefa que revisa ou procura problemas não precisa terminar para o pai começar a corrigir. Assim que confirma um
+problema, ela o manda com `report_finding`: a gravidade, o que acontece, o arquivo, a linha e o conserto sugerido
+([ADR 0093](../contribuir/decisoes/0093-avisos-no-meio-do-turno.md)). A resposta final continua completa.
+
+Quando o pai vê um aviso, um achado ou um resultado depende do que ele está fazendo:
+
+| O pai está | Aviso | Achado | Resultado |
+| --- | --- | --- | --- |
+| trabalhando, na [sessão viva](../conceitos/ciclo-da-tarefa.md#sessão-viva) | entra no turno, entre duas etapas | entra no turno | entra no turno |
+| trabalhando, sem a sessão viva | no próximo `wait` ou turno | no próximo `wait`; o grave abre um turno no fim deste | no fim do turno |
+| num `wait` | na resposta dele; o `urgent` o faz voltar | o grave e o médio fazem o `wait` voltar | faz o `wait` voltar |
+| parado, à espera da subtarefa | com o próximo resultado | o grave abre um turno; os outros vão com o próximo | abre um turno |
+
+- **Nada é interrompido.** Um comando em primeiro plano termina antes de o pai ler. Na conversa, uma linha mostra o que chegou e
+  de quem, e não uma mensagem sua.
+- **Custo:** o que entra no turno não abre outro. O achado grave que acorda um pai parado abre um turno pago. O agent-vision espera
+  15 segundos para juntar os que chegarem próximos, e cada subtarefa abre no máximo 3 turnos assim. Mude em **Configurações →
+  Sistema → Turnos abertos por achados** ou em `AV_MAX_FINDING_WAKES` (com 0, nenhum).
+- **Corrigir com a revisão em andamento:** o pai manda o conserto com `send` à subtarefa revisada. Se um arquivo muda depois que o
+  revisor o leu, o `finish_review` devolve a ficha com a lista do que mudou, para ele conferir só aquilo. Isso acontece até duas
+  vezes por turno. Depois, a ficha vale e diz que a worktree ainda mudava.
+- **Quem manda achados:** toda subtarefa que já recebe o MCP do daemon e a revisão pedida com `review`. A revisão automática não:
+  ninguém espera por ela, e o veredito volta sozinho. São até 30 achados por subtarefa.
+- **Num plano coordenado**, os avisos e achados entram no turno da coordenadora, e os resultados esperam o fim dele, com a
+  supervisão.
+
 Na aba **Comunicação** de uma árvore de tarefas, cada troca vira uma mensagem marcada: a instrução de cada
 `delegate` ou `send`, o relatório do fim de cada turno invocado (marcado como pergunta quando for o caso, e lido
-quando o pai o viu pelo `wait`, pelo `result` ou por um turno de entrega) e cada aviso.
+quando o pai o viu pelo `wait`, pelo `result`, no meio do turno ou por um turno de entrega), cada aviso e cada achado.
 
 ## Esperar algo que não foi delegado
 

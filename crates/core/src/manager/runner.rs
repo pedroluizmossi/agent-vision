@@ -102,6 +102,18 @@ async fn task_changed(bus: &mut broadcast::Receiver<BusMessage>, id: Uuid) {
     }
 }
 
+/// Espera chegar algo das subtarefas de `id`.
+async fn mail_for(mail: &mut broadcast::Receiver<Uuid>, id: Uuid) {
+    loop {
+        match mail.recv().await {
+            Ok(to) if to == id => return,
+            Ok(_) => {}
+            Err(broadcast::error::RecvError::Lagged(_)) => return,
+            Err(broadcast::error::RecvError::Closed) => std::future::pending::<()>().await,
+        }
+    }
+}
+
 /// Espera os projetos mudarem (pausar e retomar passam por aqui).
 async fn projects_changed(bus: &mut broadcast::Receiver<BusMessage>) {
     loop {
@@ -212,10 +224,26 @@ struct Steer {
     accepted: Option<bool>,
 }
 
-/// Uma mensagem da fila escrita no meio do turno, ainda na fila da tarefa.
+/// Uma mensagem escrita no meio do turno que o modelo ainda não leu.
 struct Entering {
     uuid: String,
-    item: QueuedMessage,
+    what: Entry,
+}
+
+enum Entry {
+    /// Da fila da tarefa, onde continua até ser lida.
+    Queued(QueuedMessage),
+    /// O que veio das subtarefas (ADR 0093), com o evento que a mostra na conversa.
+    Mail(EventKind),
+}
+
+impl Entering {
+    fn queued(&self) -> Option<&QueuedMessage> {
+        match &self.what {
+            Entry::Queued(item) => Some(item),
+            Entry::Mail(_) => None,
+        }
+    }
 }
 
 /// Uma mensagem da fila pronta para o processo aberto ([`Runner::fit`]).
@@ -347,7 +375,7 @@ impl Manager {
             work_done: false,
             before_fix: None,
             fix_failed: false,
-            unconfirmed: !start.deliveries.is_empty() || !start.watches.is_empty(),
+            unconfirmed: !start.deliveries.is_empty() || !start.notes.is_empty() || !start.watches.is_empty(),
             cli_turn,
             keeps_token: false,
             listed: false,
@@ -514,7 +542,7 @@ impl Runner {
         }
         // Encadeada: espera a tarefa anterior terminar bem; se ela falhar, esta nem roda.
         // O turno que leva entregas ou avisos de espera continua um trabalho que já esperou tudo isso.
-        let wake = !self.turn.deliveries.is_empty() || !self.turn.watches.is_empty();
+        let wake = self.turn.delivers() || !self.turn.watches.is_empty();
         let after = self.task.spec.after.filter(|_| !wake);
         if after.is_some() {
             self.set_waiting(Some(WaitReason::Dependency));
@@ -629,7 +657,7 @@ impl Runner {
             }
         }
         // Na fila: espera uma vaga do projeto (por ordem de chegada) ou o cancelamento.
-        let permit = match off_runtime(|| self.mgr.slot_for(&self.task)).filter(|_| self.turn.deliveries.is_empty() && !self.forced()) {
+        let permit = match off_runtime(|| self.mgr.slot_for(&self.task)).filter(|_| !self.turn.delivers() && !self.forced()) {
             Some(slot) if slot.available_permits() == 0 => {
                 self.set_waiting(Some(WaitReason::Slot));
                 loop {
@@ -904,7 +932,7 @@ impl Runner {
                 self.turn.message_id = Some(Uuid::new_v4().to_string());
             }
             self.emit(match self.turn.deliveries.clone() {
-                items if !items.is_empty() => EventKind::Delivery { items },
+                items if self.turn.delivers() => EventKind::Delivery { items, notes: self.turn.notes.clone() },
                 _ if !self.turn.watches.is_empty() => EventKind::Watched { items: self.turn.watches.clone() },
                 _ if self.turn.panel.is_some() => {
                     let crate::panels::Refused { problems, panels, attempt, max } = self.turn.panel.clone().expect("conferido acima");
@@ -1238,6 +1266,7 @@ impl Runner {
             lt.awaiting = true;
         }
         let mut bus = self.mgr.subscribe();
+        let mut mail = self.mgr.inner.mail.subscribe();
         let limit = self.task.spec.timeout_secs;
         let deadline = tokio::time::sleep(Duration::from_secs(u64::from(limit.unwrap_or(0))));
         tokio::pin!(deadline);
@@ -1270,15 +1299,9 @@ impl Runner {
                     if self.end_live(handle, &mut lt, Ending::Background) { break }
                 }
                 // Quieta com o segundo plano, a fila anda; no meio de um turno, só o que entra nele (ADRs 0030 e 0073).
-                _ = task_changed(&mut bus, id), if waits || lt.busy() => {
-                    if waits {
-                        self.pull_queue(handle, &mut lt, spec, program);
-                    } else if lt.resting {
-                        self.pull_resting(handle, &mut lt, spec, program);
-                    } else {
-                        self.pull_now(handle, &mut lt, spec, program);
-                    }
-                }
+                _ = task_changed(&mut bus, id), if waits || lt.busy() => self.pull(handle, &mut lt, spec, program),
+                // Chegou um resultado, um aviso ou um achado das subtarefas (ADR 0093).
+                _ = mail_for(&mut mail, id), if waits || lt.busy() => self.pull(handle, &mut lt, spec, program),
                 out = rx.recv() => {
                     let Some(out) = out else {
                         lt.exited.get_or_insert_with(|| "a sessão viva fechou".into());
@@ -1373,6 +1396,7 @@ impl Runner {
                     lt.steer = None;
                     lt.closed = false;
                     next_now = true;
+                    self.confirm_deliveries();
                 }
             }
             Some(Frame::Resting(resting)) => {
@@ -1608,6 +1632,76 @@ impl Runner {
         }
     }
 
+    /// O que espera para entrar na conversa, conforme o momento da CLI: a fila do usuário e, sem nada dela para mandar, o que
+    /// veio das subtarefas.
+    fn pull(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec, program: &Path) {
+        if lt.waits_background() {
+            self.pull_queue(handle, lt, spec, program);
+        } else if lt.resting {
+            self.pull_resting(handle, lt, spec, program);
+        } else {
+            self.pull_now(handle, lt, spec, program);
+        }
+    }
+
+    /// O resultado, os avisos e os achados das subtarefas (ADR 0093), numa mensagem do daemon e uma de cada vez. No meio do
+    /// turno ela entra entre duas etapas, sem interromper nada. Com a CLI quieta (`quiet`), abre uma resposta, e aí vale a
+    /// regra do pai parado ([`Manager::with_mail`]). `true`: escrita.
+    ///
+    /// No meio de um turno do usuário ela não tira a marca dele: o mesmo conteúdo já entrava ali pelo `wait`. A resposta que
+    /// ela abre é do daemon.
+    fn pull_mail(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec, quiet: bool) -> bool {
+        let id = self.task.id;
+        if lt.steer.is_some() || lt.entering.iter().any(|e| matches!(e.what, Entry::Mail(_))) {
+            return false;
+        }
+        let uuid = Uuid::new_v4().to_string();
+        let thread_id = handle.thread_id();
+        let steers = adapters::live::send_now(spec.agent) == SendNow::Steer && (!quiet || lt.resting);
+        let resume = self.turn.resume.clone().or_else(|| self.task.session_id.clone());
+        let mut sent = None;
+        let written = off_runtime(|| {
+            self.mgr.with_mail(id, quiet, |mail| {
+                let turn = Turn { prompt: mail.text.clone(), attachments: Vec::new(), resume, ..self.turn.clone() };
+                let line = if steers {
+                    adapters::live::steer_message(spec.agent, &turn, &uuid, thread_id.as_deref(), handle.turn_id().as_deref())
+                } else {
+                    Some(adapters::live::turn_message(spec.agent, spec, &turn, &uuid, thread_id.as_deref(), &handle.commands()))
+                };
+                let Some(line) = line else { return false };
+                if quiet && !self.mgr.set_asked_by_user(id, false) {
+                    return false;
+                }
+                sent = Some((turn, mail.event.clone()));
+                handle.write(line)
+            })
+        });
+        match written {
+            Ok(true) => {}
+            Ok(false) => return false,
+            Err(e) => {
+                tracing::warn!(task = %id, "não deu para levar o que veio das subtarefas ao turno: {e}");
+                return false;
+            }
+        }
+        let Some((turn, event)) = sent else { return false };
+        // No Claude Code, no meio do turno, ela só aparece na conversa quando o modelo a lê ([`Self::entered`]).
+        if !steers && !quiet {
+            lt.entering.push(Entering { uuid, what: Entry::Mail(event) });
+            return true;
+        }
+        if steers {
+            lt.steer = Some(Steer { uuid: uuid.clone(), turn, accepted: None });
+        }
+        self.emit(event);
+        self.unconfirmed = true;
+        lt.mine = Some(uuid);
+        lt.awaiting = true;
+        lt.started = false;
+        lt.closed = lt.closed && steers;
+        true
+    }
+
     /// Esperando o segundo plano depois de um `result` que acabou bem, a próxima mensagem da fila vai pelo stdin:
     /// no mesmo processo e no mesmo turno da tarefa, nunca duas sem um `result` entre elas (fora o "enviar agora",
     /// [`Self::pull_now`]). A que pede outra
@@ -1617,7 +1711,7 @@ impl Runner {
         if !lt.waits_background() || !matches!(lt.last, Some((false, _))) {
             return;
         }
-        if self.write_queued(handle, lt, spec, program, None).is_some() {
+        if self.write_queued(handle, lt, spec, program, None).is_some() || self.pull_mail(handle, lt, spec, true) {
             self.set_waiting(None);
         }
     }
@@ -1627,7 +1721,7 @@ impl Runner {
         if lt.ending.is_some() || !lt.asking.is_empty() || lt.steer.is_some() {
             return;
         }
-        if self.write_queued(handle, lt, spec, program, None).is_some() {
+        if self.write_queued(handle, lt, spec, program, None).is_some() || self.pull_mail(handle, lt, spec, true) {
             lt.resting = false;
             self.set_waiting(None);
         }
@@ -1640,7 +1734,7 @@ impl Runner {
         let id = self.task.id;
         let Some(queue) = off_runtime(|| self.mgr.get_task(id)).ok().map(|task| task.queue) else { return };
         // O usuário tirou da fila uma que já foi escrita: a CLI a esquece, se ainda não a leu.
-        for gone in lt.entering.extract_if(.., |e| !queue.iter().any(|q| q.id == e.item.id)) {
+        for gone in lt.entering.extract_if(.., |e| e.queued().is_some_and(|item| !queue.iter().any(|q| q.id == item.id))) {
             handle.send_control(Control::CancelMessage(gone.uuid.clone()));
             lt.dropped.push(gone);
         }
@@ -1658,7 +1752,7 @@ impl Runner {
             SendNow::Interrupt => {
                 for item in queue {
                     let now = wanted == Some(item.id);
-                    let written = lt.entering.iter().find(|e| e.item.id == item.id).map(|e| e.uuid.clone());
+                    let written = lt.entering.iter().find(|e| e.queued().is_some_and(|q| q.id == item.id)).map(|e| e.uuid.clone());
                     if written.is_none() && !now && !item.enter_turn {
                         break;
                     }
@@ -1671,13 +1765,14 @@ impl Runner {
                 }
             }
         }
+        self.pull_mail(handle, lt, spec, false);
     }
 
     /// Escreve `item` no meio do turno, na CLI que o lê sozinha entre duas etapas. Ele só sai da fila quando o modelo o lê
     /// ([`Self::entered`]): até lá o usuário ainda pode tirá-lo, e parar o turno não o perde. `None`: pede outro processo.
     fn enter_queued(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec, program: &Path, item: QueuedMessage) -> Option<String> {
         // O esforço que uma mensagem anterior já pediu, mesmo sem ter sido lida.
-        let before = lt.entering.iter().rev().find_map(|e| e.item.effort.clone());
+        let before = lt.entering.iter().rev().find_map(|e| e.queued()?.effort.clone());
         let effort = item.effort.clone().or(before).or_else(|| self.task.spec.effort.clone()).filter(|e| !e.is_empty());
         let Some(fit) = off_runtime(|| self.fit(handle, spec, program, &item, effort)) else {
             off_runtime(|| self.mgr.waits_turn_end(self.task.id, item.id));
@@ -1693,19 +1788,30 @@ impl Runner {
         if !handle.write(line) {
             return None;
         }
-        lt.entering.push(Entering { uuid: uuid.clone(), item });
+        lt.entering.push(Entering { uuid: uuid.clone(), what: Entry::Queued(item) });
         Some(uuid)
     }
 
     /// O modelo leu a mensagem `uuid`, escrita no meio do turno: ela sai da fila, entra na conversa e passa a ser a que o
     /// turno espera. A que o usuário tirou tarde demais também entra: o agent a leu.
     fn entered(&mut self, lt: &mut LiveTurn, uuid: &str) {
-        let Some(Entering { uuid, item }) = lt.take_entering(uuid) else { return };
-        off_runtime(|| self.mgr.remove_queued(self.task.id, item.id));
-        if let Some(effort) = &item.effort {
-            self.change_effort(Some(effort.clone()).filter(|e| !e.is_empty()));
+        let Some(Entering { uuid, what }) = lt.take_entering(uuid) else { return };
+        match what {
+            Entry::Queued(item) => {
+                off_runtime(|| self.mgr.remove_queued(self.task.id, item.id));
+                if let Some(effort) = &item.effort {
+                    self.change_effort(Some(effort.clone()).filter(|e| !e.is_empty()));
+                }
+                self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()) });
+            }
+            Entry::Mail(event) => {
+                self.emit(event);
+                self.unconfirmed = true;
+                self.confirm_deliveries();
+                // O que chegou enquanto esta esperava vai na próxima.
+                let _ = self.mgr.inner.mail.send(self.task.id);
+            }
         }
-        self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()) });
         lt.mine = Some(uuid);
         lt.awaiting = true;
         lt.started = false;

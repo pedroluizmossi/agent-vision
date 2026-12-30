@@ -139,8 +139,8 @@ pub(super) enum TurnOrigin {
     Recovery(Uuid, String),
     /// Uma sessão do terminal, por `send`.
     Terminal,
-    /// O daemon, com o resultado de subtarefas e os avisos que vão de carona.
-    Deliveries(Vec<crate::model::DeliveryItem>, Vec<Uuid>),
+    /// O daemon, com o resultado, os avisos e os achados de subtarefas.
+    Deliveries(Vec<crate::model::DeliveryItem>, Vec<crate::model::DeliveryNote>),
     /// O daemon, para o agent corrigir um painel (`manager/panels.rs`).
     Panel(crate::panels::Refused),
     /// O daemon, com o que aconteceu no que a conversa acompanhava (`manager/watches.rs`).
@@ -584,6 +584,10 @@ impl Manager {
                 TurnOrigin::Deliveries(items, _) => items.clone(),
                 _ => Vec::new(),
             },
+            notes: match &origin {
+                TurnOrigin::Deliveries(_, notes) => notes.clone(),
+                _ => Vec::new(),
+            },
             watches: match &origin {
                 TurnOrigin::Watches(items) => items.clone(),
                 _ => Vec::new(),
@@ -613,7 +617,7 @@ impl Manager {
             TurnOrigin::Invoked(parent) => TurnStart { invoked_by: Some(parent), gated: true, ..TurnStart::default() },
             TurnOrigin::Terminal => TurnStart { gated: true, ..TurnStart::default() },
             TurnOrigin::Deliveries(items, notes) => {
-                TurnStart { deliveries: items.iter().map(|i| i.delivery).collect(), notes, ..TurnStart::default() }
+                TurnStart { deliveries: items.iter().map(|i| i.delivery).collect(), notes: notes.iter().map(|n| n.note).collect(), ..TurnStart::default() }
             }
         };
         Ok(self.start(task, program, turn, seq, start)?)
@@ -680,6 +684,7 @@ impl Manager {
             orchestration: None,
             attachments: Vec::new(),
             deliveries: Vec::new(),
+            notes: Vec::new(),
             watches: Vec::new(),
             panel: None,
             code_mode: false,

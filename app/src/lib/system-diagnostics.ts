@@ -386,7 +386,7 @@ export function diagnosticReport(input: ReportInput, { hidePaths }: { hidePaths:
     const l = system.limits;
     for (const [key, value] of [
       ["max_depth", l.max_depth], ["max_active", l.max_active], ["max_tree_tasks", l.max_tree_tasks],
-      ["tree_tasks_window_hours", l.tree_tasks_window_hours], ["max_watches", l.max_watches], ["work_retries", l.work_retries],
+      ["tree_tasks_window_hours", l.tree_tasks_window_hours], ["max_watches", l.max_watches], ["max_finding_wakes", l.max_finding_wakes], ["work_retries", l.work_retries],
       ["work_corrections", l.work_corrections], ["work_timeout_secs", l.work_timeout_secs], ["work_fallback_preset", l.work_fallback_preset], ["max_running", l.max_running],
       ["retry_delay_secs", l.retry_delay_secs], ["prune_days", l.prune_days], ["resume_interrupted", l.resume_interrupted],
       ["repo_status_secs", l.repo_status_secs], ["live_sessions", l.live_sessions], ["live_idle_secs", l.live_idle_secs],

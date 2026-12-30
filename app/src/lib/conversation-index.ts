@@ -82,8 +82,8 @@ export function conversationIndex(
       };
       if (message.role === "user") Object.assign(entry, requestText(message));
       else if (meta?.deliveries) {
-        const from = new Set(meta.deliveries.map((item) => item.child));
-        entry.results = from.size;
+        const from = new Set([...meta.deliveries, ...(meta.deliveryNotes ?? [])].map((item) => item.child));
+        entry.results = new Set(meta.deliveries.map((item) => item.child)).size;
         entry.text = [...from].flatMap((id) => names.get(id) ?? []).join(", ");
       }
       turns.push(entry);

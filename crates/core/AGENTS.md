@@ -83,6 +83,8 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   O Antigravity, que só aceita MCP por arquivo, recebe o servidor pela pasta `<dados>/agy-mcp` (`--add-dir`), com a
   ponte stdio `av mcp task` (`crates/cli/src/mcp.rs`), que herda endereço e token do ambiente: nada de segredo no arquivo.
   Uma tarefa só alcança as próprias subtarefas; autonomia nunca maior que a do pai (`Manager::delegate`).
+- **O que vem das subtarefas entra no turno** (ADR 0093, `manager/deliveries.rs`): resultado, aviso e achado (`report_finding`) passam por
+  `Manager::with_mail`, nunca pela fila do usuário, e ficam `sending` até a CLI ler. Num pai parado, além do resultado, só o achado grave abre turno.
 - `questions.rs` + `manager/questions.rs` (ADR 0053): as perguntas que o agent deixa para o usuário (`question_*`), guardadas na
   tarefa como a fila. **Nenhuma ferramenta responde**: só a rota do token mestre, e a resposta é uma mensagem comum.
 - `store/watches.rs` + `manager/watches.rs` (ADR 0079): as esperas (`watch*`), uma conversa avisada do fim de uma tarefa que não delegou. **O banco

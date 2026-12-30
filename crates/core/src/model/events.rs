@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{AgentKind, AgentLimits, DeliveryItem, Task, TaskStatus, TokenUsage, UsageLimit, WatchItem, WorktreeState};
+use super::{AgentKind, AgentLimits, DeliveryItem, DeliveryNote, Task, TaskStatus, TokenUsage, UsageLimit, WatchItem, WorktreeState};
 
 /// Evento normalizado, independente da CLI que o produziu.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
@@ -70,9 +70,13 @@ pub enum EventKind {
         #[ts(optional, as = "Option<Vec<String>>")]
         files: Vec<String>,
     },
-    /// O turno foi aberto pelo daemon para entregar o resultado de subtarefas (ADR 0022).
+    /// O daemon levou à tarefa o resultado de subtarefas (ADR 0022) e os avisos e achados delas (ADR 0093): num turno
+    /// aberto para isso ou no meio do que estava em andamento.
     Delivery {
         items: Vec<DeliveryItem>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[ts(optional, as = "Option<Vec<DeliveryNote>>")]
+        notes: Vec<DeliveryNote>,
     },
     /// O turno foi aberto pelo daemon porque algo que a conversa acompanhava aconteceu (ADR 0079). Vai no lugar do
     /// `UserMessage`.

@@ -31,7 +31,16 @@ pub enum ReviewSeverity {
 }
 
 impl ReviewSeverity {
-    fn label(self) -> &'static str {
+    /// O valor no banco, igual ao do JSON.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::High => "high",
+            Self::Medium => "medium",
+            Self::Low => "low",
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::High => "grave",
             Self::Medium => "média",
@@ -52,6 +61,19 @@ pub struct ReviewFinding {
     pub line: Option<u32>,
     #[serde(default)]
     pub fix: Option<String>,
+}
+
+impl ReviewFinding {
+    /// O achado em texto, para quem delegou.
+    pub(crate) fn note(&self) -> String {
+        let place = match (&self.file, self.line) {
+            (Some(file), Some(line)) => format!("`{file}:{line}` "),
+            (Some(file), None) => format!("`{file}` "),
+            _ => String::new(),
+        };
+        let fix = self.fix.as_deref().map(|fix| format!("\nConserto sugerido: {fix}")).unwrap_or_default();
+        format!("{place}{}{fix}", self.problem)
+    }
 }
 
 /// O resultado de uma revisão.
@@ -77,13 +99,7 @@ pub const FINISH_REVIEW: Tool = Tool {
         Param { name: "approved", kind: ParamKind::Flag, required: true, doc: "`true` se a entrega pode seguir como está." },
         Param {
             name: "findings",
-            kind: ParamKind::Objects(&[
-                Param { name: "severity", kind: ParamKind::Text, required: true, doc: "`high` (quebra algo ou não faz o que foi pedido), `medium` (precisa de conserto) ou `low` (sugestão)." },
-                Param { name: "problem", kind: ParamKind::Text, required: true, doc: "O problema e quando ele aparece." },
-                Param { name: "file", kind: ParamKind::Text, required: false, doc: "O arquivo, a partir da raiz do projeto." },
-                Param { name: "line", kind: ParamKind::Number, required: false, doc: "A linha, na versão nova do arquivo." },
-                Param { name: "fix", kind: ParamKind::Text, required: false, doc: "Como consertar, em poucas palavras." },
-            ]),
+            kind: ParamKind::Objects(FINDING),
             required: false,
             doc: "Os problemas, um por item. Obrigatório quando `approved` é `false`.",
         },
@@ -95,6 +111,29 @@ pub const FINISH_REVIEW: Tool = Tool {
         },
     ],
 };
+
+/// Os campos de um achado.
+const FINDING: &[Param] = &[
+    Param { name: "severity", kind: ParamKind::Text, required: true, doc: "`high` (quebra algo ou não faz o que foi pedido), `medium` (precisa de conserto) ou `low` (sugestão)." },
+    Param { name: "problem", kind: ParamKind::Text, required: true, doc: "O problema e quando ele aparece." },
+    Param { name: "file", kind: ParamKind::Text, required: false, doc: "O arquivo, a partir da raiz do projeto." },
+    Param { name: "line", kind: ParamKind::Number, required: false, doc: "A linha, na versão nova do arquivo." },
+    Param { name: "fix", kind: ParamKind::Text, required: false, doc: "Como consertar, em poucas palavras." },
+];
+
+/// Um achado na hora em que é confirmado (ADR 0093), para a subtarefa cujo resultado alguém espera
+/// ([`crate::Manager::uses_findings`]).
+pub const REPORT_FINDING: Tool = Tool {
+    name: "report_finding",
+    doc: "Manda a quem delegou você um problema que você acabou de confirmar, sem parar o trabalho: ele começa a corrigir enquanto \
+          você continua. Numa revisão ou caça a bugs, chame uma vez por problema, assim que tiver certeza, sem juntar para o fim. \
+          Só o que você conferiu: suspeita não. O resultado final continua completo, com estes problemas também. Não espere resposta.",
+    params: FINDING,
+};
+
+/// Orientação do servidor MCP junto com [`REPORT_FINDING`].
+pub const FINDING_INSTRUCTIONS: &str = "Mande cada problema com `report_finding` assim que o confirmar, sem juntar para o fim: quem \
+delegou já começa a corrigir. Se um arquivo mudar enquanto você revisa, é a correção chegando: confira a versão nova.";
 
 /// O que o prompt de uma revisão diz sobre como terminar.
 pub fn how_to_finish() -> String {
@@ -108,6 +147,14 @@ pub fn how_to_finish() -> String {
 fn text(value: &Value, max: usize) -> Option<String> {
     let text = value.as_str()?.trim();
     (!text.is_empty()).then(|| text.chars().take(max).collect())
+}
+
+/// Lê um achado: um item de `findings` ou os argumentos de [`REPORT_FINDING`].
+pub fn finding(item: &Value) -> Result<ReviewFinding, String> {
+    let severity = serde_json::from_value(item["severity"].clone()).map_err(|_| "`severity` precisa ser `high`, `medium` ou `low`")?;
+    let problem = text(&item["problem"], MAX_TEXT).ok_or("falta `problem`")?;
+    let line = item["line"].as_f64().filter(|n| *n >= 1.0 && *n <= f64::from(u32::MAX)).map(|n| n as u32);
+    Ok(ReviewFinding { severity, problem, file: text(&item["file"], MAX_PATH), line, fix: text(&item["fix"], MAX_TEXT) })
 }
 
 /// Lê os argumentos de [`FINISH_REVIEW`]. O erro diz ao agent o que corrigir.
@@ -130,11 +177,7 @@ pub fn read(args: &Value) -> Result<ReviewForm, String> {
     }
     let mut findings = Vec::with_capacity(list.len());
     for (at, item) in list.iter().enumerate() {
-        let severity = serde_json::from_value(item["severity"].clone())
-            .map_err(|_| format!("findings[{at}]: `severity` precisa ser `high`, `medium` ou `low`"))?;
-        let problem = text(&item["problem"], MAX_TEXT).ok_or_else(|| format!("findings[{at}]: falta `problem`"))?;
-        let line = item["line"].as_f64().filter(|n| *n >= 1.0 && *n <= f64::from(u32::MAX)).map(|n| n as u32);
-        findings.push(ReviewFinding { severity, problem, file: text(&item["file"], MAX_PATH), line, fix: text(&item["fix"], MAX_TEXT) });
+        findings.push(finding(item).map_err(|e| format!("findings[{at}]: {e}"))?);
     }
     findings.sort_by_key(|f| f.severity);
     let checked: Vec<String> =

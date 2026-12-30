@@ -99,7 +99,7 @@ function useWording() {
   return (entry: IndexEntry) => {
     const tag = entry.note ? t(`conversationNav.note.${entry.note}`)
       : entry.kind === "subtask" ? t("conversationNav.subtaskTag")
-        : entry.kind === "delivery" && entry.text ? t("conversationNav.result", { count: entry.results ?? 1 }) : null;
+        : entry.kind === "delivery" && entry.text ? (entry.results === 0 ? t("comms.tag.notice") : t("conversationNav.result", { count: entry.results ?? 1 })) : null;
     return {
       tag,
       text: entry.text || t(`conversationNav.${entry.kind === "request" ? "attachment" : entry.kind === "subtask" ? "subtaskTag" : entry.kind}`),

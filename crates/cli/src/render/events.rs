@@ -125,9 +125,13 @@ pub fn event(ev: &TaskEvent) {
             .dimmed()
         ),
         EventKind::Message { text } => outln!("{time} {}", strip(&av_core::panels::to_text(text))),
-        EventKind::Delivery { items } => {
+        EventKind::Delivery { items, notes } => {
             for i in items {
                 outln!("{time} {}", delivery_line(i));
+            }
+            for n in notes {
+                let kind = if n.severity.is_some() { "achado:" } else { "aviso:" };
+                outln!("{time} {} {} {}", kind.magenta().bold(), short(n.child), one_line(&n.text, 200));
             }
         }
         EventKind::Watched { items } => {

@@ -163,7 +163,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
               >
                 {m.id === newFrom?.id && newFrom.part === 0 && <NewDivider />}
                 {metadataOf(m)?.section && <SectionDivider section={metadataOf(m)!.section!} />}
-                {metadataOf(m)?.deliveries && <DeliveryRow items={metadataOf(m)!.deliveries!} taskLabel={taskLabel} taskFace={taskFace} />}
+                {metadataOf(m)?.deliveries && <DeliveryRow items={metadataOf(m)!.deliveries!} notes={metadataOf(m)!.deliveryNotes} taskLabel={taskLabel} taskFace={taskFace} />}
                 {metadataOf(m)?.watched && <WatchedRow items={metadataOf(m)!.watched!} />}
                 {metadataOf(m)?.panelFix && <PanelFixRow fix={metadataOf(m)!.panelFix!} />}
                 {metadataOf(m)?.cliTurn && <CliTurnRow summary={metadataOf(m)!.cliTurn!.summary} />}

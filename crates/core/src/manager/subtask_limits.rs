@@ -1,5 +1,6 @@
 //! Os limites de orquestração que o usuário muda no app: subtarefas simultâneas (`max_active`), níveis (`max_depth`),
-//! criadas por árvore (`max_tree_tasks`) e esperas abertas por conversa (`max_watches`, ADR 0079).
+//! criadas por árvore (`max_tree_tasks`) e esperas abertas por conversa (`max_watches`, ADR 0079) e turnos que os achados
+//! de uma subtarefa abrem (`max_finding_wakes`, ADR 0093).
 //!
 //! - **Precedência:** ambiente, depois o salvo (chave [`KEY`] em `settings`), depois o padrão. Só conta como ambiente a
 //!   variável com valor válido ([`Limits::pinned`]). O campo dela recusa mudança, e o valor salvo antes fica guardado
@@ -30,6 +31,7 @@ pub struct PinnedLimits {
     pub max_depth: bool,
     pub max_tree_tasks: bool,
     pub max_watches: bool,
+    pub max_finding_wakes: bool,
 }
 
 /// O que se aceita salvar em cada limite. O ambiente não passa por aqui.
@@ -45,6 +47,7 @@ const ACTIVE: Rule = Rule { label: "subtarefas simultâneas", env_var: "AV_MAX_S
 const DEPTH: Rule = Rule { label: "níveis de subtarefas", env_var: "AV_MAX_DEPTH", min: 0, max: 10 };
 const TREE: Rule = Rule { label: "subtarefas por árvore", env_var: "AV_MAX_TREE_TASKS", min: 0, max: 1000 };
 const WATCHES: Rule = Rule { label: "esperas por conversa", env_var: "AV_MAX_WATCHES", min: 0, max: 50 };
+const WAKES: Rule = Rule { label: "turnos abertos por achados", env_var: "AV_MAX_FINDING_WAKES", min: 0, max: 20 };
 
 /// Um limite como o app o mostra.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
@@ -71,6 +74,7 @@ pub struct SubtaskLimits {
     pub max_depth: SubtaskLimit,
     pub max_tree_tasks: SubtaskLimit,
     pub max_watches: SubtaskLimit,
+    pub max_finding_wakes: SubtaskLimit,
 }
 
 /// O corpo de `PUT /api/subtask-limits`: campo ausente não muda, `null` volta ao padrão.
@@ -85,6 +89,8 @@ pub struct SubtaskLimitsPatch {
     pub max_tree_tasks: Option<Option<i64>>,
     #[serde(deserialize_with = "present")]
     pub max_watches: Option<Option<i64>>,
+    #[serde(deserialize_with = "present")]
+    pub max_finding_wakes: Option<Option<i64>>,
 }
 
 /// Distingue o `null` do campo ausente.
@@ -104,6 +110,8 @@ struct Saved {
     max_tree_tasks: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     max_watches: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_finding_wakes: Option<u32>,
 }
 
 impl Rule {
@@ -142,6 +150,7 @@ impl Saved {
             max_depth: saved.max_depth.filter(|n| DEPTH.accepts(*n)),
             max_tree_tasks: saved.max_tree_tasks.filter(|n| TREE.accepts(*n)),
             max_watches: saved.max_watches.filter(|n| WATCHES.accepts(*n)),
+            max_finding_wakes: saved.max_finding_wakes.filter(|n| WAKES.accepts(*n)),
         })
     }
 
@@ -153,6 +162,7 @@ impl Saved {
             max_depth: self.max_depth.filter(|_| !pinned.max_depth).unwrap_or(startup.max_depth),
             max_tree_tasks: self.max_tree_tasks.filter(|_| !pinned.max_tree_tasks).map_or(startup.max_tree_tasks, |n| n as usize),
             max_watches: self.max_watches.filter(|_| !pinned.max_watches).unwrap_or(startup.max_watches),
+            max_finding_wakes: self.max_finding_wakes.filter(|_| !pinned.max_finding_wakes).unwrap_or(startup.max_finding_wakes),
             ..startup
         }
     }
@@ -179,6 +189,7 @@ impl Manager {
         DEPTH.change(&mut saved.max_depth, patch.max_depth, pinned.max_depth)?;
         TREE.change(&mut saved.max_tree_tasks, patch.max_tree_tasks, pinned.max_tree_tasks)?;
         WATCHES.change(&mut saved.max_watches, patch.max_watches, pinned.max_watches)?;
+        WAKES.change(&mut saved.max_finding_wakes, patch.max_finding_wakes, pinned.max_finding_wakes)?;
         if saved != before {
             self.save_setting(KEY, &saved)?;
             *self.inner.limits.write().unwrap_or_else(|p| p.into_inner()) = saved.over(self.inner.startup_limits);
@@ -201,6 +212,9 @@ impl Manager {
                 small(now.max_tree_tasks), saved.max_tree_tasks, small(default.max_tree_tasks), pinned.max_tree_tasks,
             ),
             max_watches: WATCHES.describe(now.max_watches, saved.max_watches, default.max_watches, pinned.max_watches),
+            max_finding_wakes: WAKES.describe(
+                now.max_finding_wakes, saved.max_finding_wakes, default.max_finding_wakes, pinned.max_finding_wakes,
+            ),
         }
     }
 }
@@ -272,7 +286,7 @@ mod tests {
     fn zero_no_ambiente_segue_valendo_como_antes() {
         let l = env(&[("AV_MAX_SUBTASKS", "0"), ("AV_MAX_DEPTH", "0"), ("AV_MAX_TREE_TASKS", "0")]);
         assert_eq!((l.max_active, l.max_depth, l.max_tree_tasks), (1, 0, 0));
-        assert_eq!(l.pinned, PinnedLimits { max_active: true, max_depth: true, max_tree_tasks: true, max_watches: false });
+        assert_eq!(l.pinned, PinnedLimits { max_active: true, max_depth: true, max_tree_tasks: true, max_watches: false, max_finding_wakes: false });
     }
 
     #[test]

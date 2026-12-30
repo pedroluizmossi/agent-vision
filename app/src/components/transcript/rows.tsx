@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { BellIcon, BellRingIcon, ChevronRightIcon, MessageSquareIcon, InboxIcon, InfoIcon, TerminalIcon, WrenchIcon } from "lucide-react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
-import type { DeliveryItem, WatchItem } from "@/api";
+import type { DeliveryItem, DeliveryNote, WatchItem } from "@/api";
 import { OpenBeside } from "@/components/SubtaskPanel";
 import { cx } from "@/lib/cx";
 import { shortId, timeOfDay } from "@/lib/format";
@@ -40,16 +40,22 @@ export function NewDivider({ inside = false }: { inside?: boolean }) {
   );
 }
 
-/** Resultados de subtarefas que o daemon trouxe: uma linha que abre, nunca um balão do usuário. */
-export function DeliveryRow({ items, taskLabel, taskFace }: {
+/** Resultados, avisos e achados de subtarefas que o daemon trouxe: uma linha que abre, nunca um balão do usuário. */
+export function DeliveryRow({ items, notes = [], taskLabel, taskFace }: {
   items: DeliveryItem[];
+  notes?: DeliveryNote[];
   taskLabel?: (id: string) => string | undefined;
   taskFace?: (id: string) => ReactNode;
 }) {
   const { t } = useTranslation();
   const name = (id: string) => taskLabel?.(id) ?? shortId(id);
   // Quem entregou: até três rostos lado a lado no lugar do ícone da caixa de entrada.
-  const faces = taskFace ? [...new Set(items.map((item) => item.child))].slice(0, 3).map((id) => [id, taskFace(id)] as const).filter(([, node]) => node) : [];
+  const from = [...new Set([...items, ...notes].map((item) => item.child))];
+  const title = [
+    items.length > 0 && t("transcript.deliveries", { count: items.length }),
+    notes.length > 0 && t("transcript.deliveryNotes", { count: notes.length }),
+  ].filter(Boolean).join(" · ");
+  const faces = taskFace ? from.slice(0, 3).map((id) => [id, taskFace(id)] as const).filter(([, node]) => node) : [];
   return (
     <Collapsible className="border-line mb-3 rounded-lg border">
       <CollapsibleTrigger className="text-muted-fg hover:text-fg group flex h-auto w-full items-center gap-2 border-0 bg-transparent px-3 py-2 text-start text-xs">
@@ -58,8 +64,8 @@ export function DeliveryRow({ items, taskLabel, taskFace }: {
           <span className="flex shrink-0 -space-x-1.5">{faces.map(([id, node]) => <Fragment key={id}>{node}</Fragment>)}</span>
         ) : <InboxIcon aria-hidden className="size-3.5 shrink-0" />}
         <span className="min-w-0 truncate">
-          {t("transcript.deliveries", { count: items.length })}
-          {items.length === 1 && ` · ${name(items[0]!.child)}`}
+          {title}
+          {from.length === 1 && ` · ${name(from[0]!)}`}
         </span>
       </CollapsibleTrigger>
       <CollapsiblePanel>
@@ -79,6 +85,20 @@ export function DeliveryRow({ items, taskLabel, taskFace }: {
                 ) : <span className="text-muted-fg">{t("transcript.deliveryDeleted", { id: shortId(item.child) })}</span>}
               </span>
               {item.summary && <Markdown text={item.summary} className="text-muted-fg text-sm" />}
+            </li>
+          ))}
+          {notes.map((note) => (
+            <li key={note.note} className="flex min-w-0 flex-col gap-1.5 px-3 py-2">
+              <span className="flex min-w-0 items-center gap-2 text-sm">
+                {taskFace?.(note.child)}
+                <span className={cx("shrink-0 text-xs", note.severity === "high" || note.urgent ? "text-failed" : "text-muted-fg")}>
+                  {t(note.severity ? `transcript.finding.${note.severity}` : note.urgent ? "comms.tag.urgent_notice" : "comms.tag.notice")}
+                </span>
+                <Link to="/tasks/$taskId" params={{ taskId: note.child }} search={(s) => s} className="min-w-0 truncate">
+                  {name(note.child)}
+                </Link>
+              </span>
+              <Markdown text={note.text} className="text-muted-fg text-sm" />
             </li>
           ))}
         </ul>

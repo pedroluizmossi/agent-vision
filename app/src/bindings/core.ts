@@ -1176,6 +1176,15 @@ export type DeliveryItem = { delivery: string, child: string,
 status: TaskStatus | null, summary: string | null, };
 
 /**
+ * Um aviso ou achado de uma subtarefa dentro da mensagem que o levou ao pai.
+ */
+export type DeliveryNote = { note: string, child: string, text: string, urgent: boolean, 
+/**
+ * A gravidade, quando é um achado (`report_finding`).
+ */
+severity?: ReviewSeverity, };
+
+/**
  * Por que uma entrega foi retida ou descartada, ou a subtarefa dela não tem resultado. O que o código decide
  * sai daqui, nunca do texto em `reason`.
  */
@@ -1232,7 +1241,7 @@ message_id?: string, } | { "type": "rewound", to: number,
 /**
  * Os arquivos que voltaram junto.
  */
-files?: Array<string>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "watched", items: Array<WatchItem>, } | { "type": "panel_refused", problems: Array<string>, 
+files?: Array<string>, } | { "type": "delivery", items: Array<DeliveryItem>, notes?: Array<DeliveryNote>, } | { "type": "watched", items: Array<WatchItem>, } | { "type": "panel_refused", problems: Array<string>, 
 /**
  * Quais painéis da resposta anterior tinham erro (`panels::id`): o app os recolhe.
  */
@@ -1752,7 +1761,7 @@ export type MessageStatus = "failed" | "sent" | "delivered" | "read";
 /**
  * O papel de uma mensagem entre tarefas do av.
  */
-export type MessageTag = "instruction" | "question" | "notice" | "urgent_notice";
+export type MessageTag = "instruction" | "question" | "notice" | "urgent_notice" | "finding";
 
 /**
  * Métricas de qualidade, velocidade e preço de um modelo.
@@ -3198,7 +3207,7 @@ locked: boolean, };
 /**
  * Os limites (`subtask_limits` de `GET /api/system` e a resposta de `PUT /api/subtask-limits`).
  */
-export type SubtaskLimits = { max_active: SubtaskLimit, max_depth: SubtaskLimit, max_tree_tasks: SubtaskLimit, max_watches: SubtaskLimit, };
+export type SubtaskLimits = { max_active: SubtaskLimit, max_depth: SubtaskLimit, max_tree_tasks: SubtaskLimit, max_watches: SubtaskLimit, max_finding_wakes: SubtaskLimit, };
 
 /**
  * Os modos de permissão que uma sugestão liga: os que não mudam a autonomia da tarefa.
@@ -3552,7 +3561,7 @@ message_id?: string, } | { "type": "rewound", to: number,
 /**
  * Os arquivos que voltaram junto.
  */
-files?: Array<string>, } | { "type": "delivery", items: Array<DeliveryItem>, } | { "type": "watched", items: Array<WatchItem>, } | { "type": "panel_refused", problems: Array<string>, 
+files?: Array<string>, } | { "type": "delivery", items: Array<DeliveryItem>, notes?: Array<DeliveryNote>, } | { "type": "watched", items: Array<WatchItem>, } | { "type": "panel_refused", problems: Array<string>, 
 /**
  * Quais painéis da resposta anterior tinham erro (`panels::id`): o app os recolhe.
  */
@@ -3651,7 +3660,7 @@ stop?: StopReason,
 by_model?: Array<ModelTurn>, } | { "type": "stderr", line: string, } | { "type": "raw", line: string, } | { "type": "error", message: string, } | { "type": "rate_limit", limits: Array<UsageLimit>, } | { "type": "context", used: number | null, window: number | null, } | { "type": "retry", attempt?: number, max?: number, delay_ms?: number, reason?: string, } | { "type": "partial", thinking: boolean, text: string, });
 
 /**
- * Aviso de uma subtarefa para quem a delegou (`notify_parent`, ADR 0026).
+ * Aviso (`notify_parent`, ADR 0026) ou achado (`report_finding`, ADR 0093) de uma subtarefa para quem a delegou.
  */
 export type TaskNote = { id: string, 
 /**
@@ -3661,9 +3670,13 @@ parent: string,
 /**
  * Quem mandou.
  */
-child: string, text: string, urgent: boolean, created_at: string, 
+child: string, text: string, urgent: boolean, 
 /**
- * Quando o pai viu o aviso (`wait` ou turno de entrega). `None`: ainda não viu.
+ * A gravidade, quando é um achado.
+ */
+severity?: ReviewSeverity, created_at: string, 
+/**
+ * Quando o pai viu o aviso (`wait`, no meio do turno ou turno de entrega). `None`: ainda não viu.
  */
 read_at: string | null, };
 

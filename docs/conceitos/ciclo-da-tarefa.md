@@ -414,8 +414,8 @@ invocação é uma linha de `task_deliveries`, criada na mesma transação que g
 | Estado | Quando |
 | ------ | ------ |
 | `pending` | a subtarefa não assentou (em `waiting` ou `blocked` ela ainda trabalha) |
-| `ready` | assentou; espera a CLI de quem a invocou fechar, ou o projeto ser retomado |
-| `sending` | o turno que a leva foi aberto, e a CLI ainda não escreveu nada |
+| `ready` | assentou; espera entrar no turno de quem a invocou ou esse turno acabar, ou o projeto ser retomado |
+| `sending` | a mensagem que a leva saiu, num turno novo ou no que está em andamento, e a CLI ainda não a confirmou |
 | `delivered` | a CLI confirmou com o primeiro evento (na sessão viva do Claude Code, com o `command_lifecycle` ou o eco da mensagem que leva a entrega) |
 | `read` | quem a invocou leu o fim antes, por `wait` ou `result` |
 | `held` | não deu para abrir o turno; o motivo fica em `reason` (texto) e `reason_code` |
@@ -424,6 +424,9 @@ invocação é uma linha de `task_deliveries`, criada na mesma transação que g
 - **Não criam entrega** a revisão automática, o reenvio e a mensagem do usuário à subtarefa, nem as tarefas de
   um [terminal](../guias/conexoes.md). Se o usuário fala com uma subtarefa cuja entrega ainda não saiu, a mesma
   entrega espera ela assentar de novo.
+- **Com quem a invocou trabalhando** na sessão viva, a entrega entra no turno dele, com os avisos e achados
+  ([quando cada um chega](../guias/orquestracao.md#avisos-e-achados-no-meio-do-trabalho)). O turno que acaba sem lê-la a devolve a
+  `ready`.
 - O turno de entrega leva até 10 de uma vez, sem esperar as irmãs e antes da fila do usuário. Não disputa vaga
   nem refaz a espera por outra tarefa, mas respeita o projeto pausado. No log ele é um evento `delivery`, e não
   uma mensagem do usuário.

@@ -82,7 +82,7 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
                 let _ = writeln!(out, "---\n\n*{}*\n", if *open { "Continuado no terminal" } else { "De volta à conversa do app" });
                 last_speaker = "";
             }
-            EventKind::Delivery { items } => {
+            EventKind::Delivery { items, notes } => {
                 let _ = writeln!(out, "## Entrega de subtarefas\n");
                 for i in items {
                     let status = i.status.map_or("apagada", |s| s.as_str());
@@ -90,6 +90,10 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
                     for line in i.summary.iter().flat_map(|s| s.lines()) {
                         let _ = writeln!(out, "  {line}");
                     }
+                }
+                for n in notes {
+                    let kind = if n.severity.is_some() { "achado" } else { "aviso" };
+                    let _ = writeln!(out, "- `{}` ({kind}): {}", &n.child.simple().to_string()[..8], n.text.replace('\n', "\n  "));
                 }
                 let _ = writeln!(out);
                 last_speaker = "";

@@ -600,6 +600,14 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":10,"output_tokens":5}}}
     assert!(m.finish_review(child, &bad).is_err(), "quem não revisa não registra ficha");
     let form = json!({ "approved": false, "checked": ["li o diff"],
         "findings": [{ "severity": "high", "problem": "o arquivo está vazio", "file": "um", "line": 1 }] });
+    // A correção de um achado chegou no meio (ADR 0093): o revisor precisa ver a versão nova antes de decidir.
+    m.report_finding(review, &av_core::review_form::finding(&form["findings"][0]).unwrap()).unwrap();
+    let um = Path::new(m.get_task(child).unwrap().run_dir()).join("um");
+    std::fs::write(&um, "B").unwrap();
+    let moved = m.finish_review(review, &form).unwrap_err().to_string();
+    assert!(moved.contains("a worktree mudou") && moved.contains("`um`"), "{moved}");
+    std::fs::write(&um, "A").unwrap();
+    assert!(m.finish_review(review, &form).is_err(), "mudou de novo");
     m.finish_review(review, &form).unwrap();
     std::fs::write(s.dir.path().join("fim-revisao"), "").unwrap();
     s.until(review, |t| t.status.is_settled()).await;

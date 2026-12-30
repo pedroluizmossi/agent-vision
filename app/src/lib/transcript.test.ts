@@ -248,6 +248,17 @@ describe("entrega de subtarefas", () => {
     expect(messageText(messages[2])).toBe("recebi");
     expect(userHistory(messages)).toEqual(["delegue"]);
   });
+
+  test("o achado que chega no meio do trabalho vai com quem o mandou", () => {
+    seq = 0;
+    const notes = [{ note: "n1", child: "c1", text: "divide por zero", urgent: true, severity: "high" as const }];
+    const messages = eventsToMessages(task, [
+      ev({ type: "user_message", text: "delegue" }), ev({ type: "message", text: "seguindo" }),
+      ev({ type: "delivery", items: [], notes }), ev({ type: "message", text: "corrigindo" }),
+    ]);
+    expect(metadataOf(messages[2])).toMatchObject({ deliveries: [], deliveryNotes: notes });
+    expect(messageText(messages[2])).toBe("corrigindo");
+  });
 });
 
 describe("voltar a uma mensagem", () => {
