@@ -21,7 +21,8 @@ que executa código.
 - **Pacote de aparência é só dado.** Um tema são dez cores, sem CSS. Um visual e um mascote são imagens e medidas. Arquivo a mais, caminho
   para fora, imagem de outro tipo ou cor malformada recusam o pacote inteiro.
 - **A pessoa instala o que viu.** O pedido leva o `id` e o SHA-256 que estavam na tela. Se o catálogo mudou, o daemon responde 409.
-- **A pasta instalada é o registro**, sem tabela no banco. Instalar troca a pasta de uma vez, e uma queda no meio deixa a versão anterior.
+- **A pasta instalada é o registro**, sem tabela no banco. O pacote é montado ao lado e troca
+  de lugar com a versão anterior, que volta se a troca falhar.
 - **Experimentar não instala.** O daemon baixa e confere, o app aplica por cima das preferências, e nada é gravado até a pessoa manter.
 - **O daemon não consulta a loja sozinho.** Ele pergunta quando o app pede, e o pedido não leva nada de quem usa.
 - **A loja pode retirar uma versão.** `revoked` desliga (`disable`) ou só avisa (`warn`), sempre com o motivo. Nada é apagado do computador.
