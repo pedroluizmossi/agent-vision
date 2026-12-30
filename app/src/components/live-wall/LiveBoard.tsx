@@ -181,7 +181,6 @@ export function LiveBoard() {
             {jobStrip && <div className="border-line bg-bg shrink-0 rounded-lg border p-3 shadow-sm">{jobStrip}</div>}
             {running && <div className="border-line bg-bg shrink-0 rounded-lg border p-3 shadow-sm">{running}</div>}
           </div>
-          {empty && <div className="pointer-events-none absolute inset-0 flex items-center justify-center *:pointer-events-auto"><div className="border-line bg-bg rounded-lg border px-8"><LiveEmpty /></div></div>}
         </div>
         {aside}
       </div>

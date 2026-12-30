@@ -253,3 +253,16 @@ test("o canvas é o padrão: o usuário no topo, a equipe embaixo, e o clique nu
   fireEvent.click(await card(/^Revisor/));
   expect(await screen.findByRole("complementary", { name: /^Conversa: / })).toBeTruthy();
 });
+
+test("sem nada rodando, o canvas fica livre, sem aviso por cima", async () => {
+  open("canvas");
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 1200, height: 800, top: 0, left: 0, right: 1200, bottom: 800, x: 0, y: 0, toJSON: () => ({}) });
+  const { active } = setup([]);
+  expect(await screen.findByRole("button", { name: /^você/, hidden: true })).toBeTruthy();
+  await waitFor(() => expect(active).toHaveBeenCalled());
+  await act(async () => {});
+  expect(screen.queryByRole("heading", { name: "Nada rodando agora" })).toBeNull();
+  // Na lista, o convite continua.
+  fireEvent.click(screen.getByRole("radio", { name: "Lista" }));
+  expect(await screen.findByRole("heading", { name: "Nada rodando agora" })).toBeTruthy();
+});
