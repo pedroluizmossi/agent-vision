@@ -136,6 +136,16 @@ pub struct PullChecks {
     pub failing: Vec<PullCheck>,
 }
 
+/// O que um pull request mostra ainda muda: ele está aberto, ou foi mesclado com checks rodando.
+pub fn pull_moves(state: crate::bots::PublishedState, checks: Option<&PullChecks>) -> bool {
+    use crate::bots::PublishedState;
+    match state {
+        PublishedState::Open => true,
+        PublishedState::Merged => checks.is_some_and(|c| c.pending > 0),
+        PublishedState::Closed => false,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct PullCheck {

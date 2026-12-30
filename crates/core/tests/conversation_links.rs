@@ -119,6 +119,28 @@ async fn a_vigia_so_consulta_os_abertos_e_a_falha_do_provedor_nao_apaga() {
 }
 
 #[tokio::test]
+async fn o_mesclado_com_o_ci_rodando_e_consultado_ate_o_ci_terminar() {
+    let (_dir, fake, mgr, task) = setup();
+    let id = until(&mgr, task.id, all_known).await.id;
+    let merged = |pending: u32, failed: u32| {
+        let mut view = corrige("merged");
+        view["pull"]["checks"] = json!({ "passed": 1, "pending": pending, "failed": failed, "failing": [] });
+        view
+    };
+    let pulls = |fake: &Fake| fake.calls().iter().filter(|c| c.starts_with("pulls/view")).count();
+    fake.respond("pulls/view 2", merged(2, 0));
+    mgr.watch_links().await.unwrap();
+    // O CI acabou depois do merge: a volta seguinte vê, e a outra não pergunta mais.
+    fake.respond("pulls/view 2", merged(0, 1));
+    mgr.watch_links().await.unwrap();
+    let link = mgr.get_task(id).unwrap().links[1].clone();
+    assert_eq!((link.state, link.checks.map(|c| (c.pending, c.failed))), (Some(PublishedState::Merged), Some((0, 1))));
+    fake.clear_calls();
+    mgr.watch_links().await.unwrap();
+    assert_eq!(pulls(&fake), 0);
+}
+
+#[tokio::test]
 async fn vinculos_de_antes_do_provedor_continuam_lendo() {
     let mut task = serde_json::to_value(setup_task()).unwrap();
     task["links"] = json!([{ "kind": "pull", "owner": "acme", "repo": "app", "number": 2, "origin": "added" }]);

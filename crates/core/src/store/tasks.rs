@@ -453,6 +453,22 @@ impl Store {
             "SELECT data FROM tasks WHERE json_extract(data, '$.links') IS NOT NULL ORDER BY created_at DESC",
             [],
         )?;
-        Ok(tasks.into_iter().filter(|t| !t.status.is_idle() || t.finished_at.unwrap_or(t.created_at) >= since).collect())
+        Ok(tasks.into_iter().filter(|t| active_since(t, since)).collect())
     }
+
+    /// As tarefas com atividade desde `since` cujo pull request foi mesclado antes de os checks terminarem.
+    pub(crate) fn tasks_merged_with_running_checks(&self, since: DateTime<Utc>) -> anyhow::Result<Vec<Task>> {
+        let tasks: Vec<Task> = json_rows(
+            &self.read(),
+            "SELECT data FROM tasks WHERE json_extract(data, '$.pull.state') = 'merged' AND json_extract(data, '$.pull.checks.pending') > 0
+             ORDER BY created_at DESC",
+            [],
+        )?;
+        Ok(tasks.into_iter().filter(|t| active_since(t, since)).collect())
+    }
+}
+
+/// A tarefa trabalha, ou o último turno acabou desde `since`.
+fn active_since(task: &Task, since: DateTime<Utc>) -> bool {
+    !task.status.is_idle() || task.finished_at.unwrap_or(task.created_at) >= since
 }

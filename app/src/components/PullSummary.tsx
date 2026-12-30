@@ -20,18 +20,25 @@ export interface Fact {
 
 type Pull = Pick<TaskPull, "checks" | "standing" | "size" | "repo" | "owner"> & { state: NonNullable<TaskPull["state"]> };
 
-/** O estado e, num PR aberto, o que falta para mesclar: primeiro o que trava. */
+/** O CI do último commit do PR; nada, se o provedor não falou dele ou não há checks. */
+function ciFact(checks: Pull["checks"], t: TFunction): Fact[] {
+  if (checks?.failed) return [{ text: t("taskLinks.ci.failed"), tone: "text-failed" }];
+  if (checks?.pending) return [{ text: t("taskLinks.ci.pending") }];
+  return checks?.passed ? [{ text: t("taskLinks.ci.passed") }] : [];
+}
+
+/** O estado e, num PR aberto, o que falta para mesclar: primeiro o que trava. No mesclado, se ele entrou com o CI passando. */
 export function pullFacts({ state, checks, standing }: Pick<Pull, "state" | "checks" | "standing">, t: TFunction): [Fact, ...Fact[]] {
-  if (state !== "open") return [{ text: t(`pull.state.${state}`), tone: STATE_TONE[state] }];
+  if (state !== "open") {
+    return [{ text: t(`pull.state.${state}`), tone: STATE_TONE[state] }, ...(state === "merged" ? ciFact(checks, t) : [])];
+  }
   const facts: [Fact, ...Fact[]] = [
     standing?.draft ? { text: t("taskLinks.draft") }
       : standing?.merge === "ready" ? { text: t("taskLinks.ready"), tone: "text-completed" }
         : { text: t("pull.state.open"), tone: STATE_TONE.open },
   ];
   if (standing?.merge === "conflict") facts.push({ text: t("taskLinks.conflict"), tone: "text-failed" });
-  if (checks?.failed) facts.push({ text: t("taskLinks.ci.failed"), tone: "text-failed" });
-  else if (checks?.pending) facts.push({ text: t("taskLinks.ci.pending") });
-  else if (checks?.passed) facts.push({ text: t("taskLinks.ci.passed") });
+  facts.push(...ciFact(checks, t));
   if (standing?.review) facts.push({ text: t(`taskLinks.review.${standing.review}`), tone: standing.review === "changes_requested" ? "text-failed" : undefined });
   return facts;
 }
@@ -57,10 +64,10 @@ export function PullLine({ facts, owner, repo, size, children }: { facts: readon
   );
 }
 
-/** Os checks que falharam num PR aberto, cada um com o seu link. */
+/** Os checks que falharam num PR aberto ou mesclado, cada um com o seu link. */
 export function FailingChecks({ state, checks }: { state?: Pull["state"]; checks: Pull["checks"] }) {
   const { t } = useTranslation();
-  const failing = state === "open" ? checks?.failing ?? [] : [];
+  const failing = state === "open" || state === "merged" ? checks?.failing ?? [] : [];
   if (failing.length === 0) return null;
   const more = (checks?.failed ?? 0) - Math.min(failing.length, MAX_FAILING);
   return (

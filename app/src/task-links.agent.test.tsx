@@ -49,7 +49,23 @@ test("num PR aberto a linha diz o que falta para mesclar", () => {
   expect(facts({ standing: { draft: false, merge: "conflict", review: "changes_requested" } })).toBe("aberto · conflito com a branch de destino · mudanças pedidas · app");
   expect(facts({})).toBe("aberto · app");
   expect(facts({ size: { additions: 2119, deletions: 606, files: 30 } })).toBe("abertoapp · +2.119 −606 em 30 arquivos");
-  expect(facts({ state: "merged", checks: passed, standing: { draft: false, review: "approved" } })).toBe("mesclado · app");
+});
+
+test("o PR mesclado diz se entrou com o CI passando, e o fechado não", () => {
+  const facts = (extra: Partial<ConversationLink>) => {
+    const { container, unmount } = show(task({ links: [{ ...list[0]!, checks: undefined, state: "merged", ...extra }] }));
+    const text = container.querySelector("li")!.textContent!.replace("Pull request #202 Corrige o GIF", "");
+    unmount();
+    return text;
+  };
+  const passed = { passed: 2, failed: 0, pending: 0, failing: [] };
+  // A revisão e os conflitos já não importam depois do merge.
+  expect(facts({ checks: passed, standing: { draft: false, review: "approved" } })).toBe("mesclado · CI passou · app");
+  expect(facts({ checks: { ...passed, pending: 1 } })).toBe("mesclado · CI rodando · app");
+  expect(facts({ checks })).toBe("mesclado · CI falhou · appCI / test");
+  expect(facts({})).toBe("mesclado · app");
+  expect(facts({ checks: { passed: 0, failed: 0, pending: 0, failing: [] } })).toBe("mesclado · app");
+  expect(facts({ state: "closed", checks })).toBe("fechado · app");
 });
 
 test("os checks com falha têm teto na linha", () => {

@@ -25,12 +25,12 @@ use crate::conversation_links::{self, ConversationLink, LinkOrigin, LinkKey, Lin
 use crate::providers::pulls::{self, RepoId};
 use crate::providers::rules::FoundLink;
 use crate::providers::{Capability, LinkKind, Providers};
-use crate::model::{BusMessage, Task};
+use crate::model::{BusMessage, Task, pull_moves};
 
 /// Quantas consultas uma tarefa ou uma volta da vigia faz.
 const MAX_VIEWS: usize = 30;
-/// A vigia só acompanha conversas com atividade nestes dias.
-const WATCH_DAYS: i64 = 7;
+/// A vigia só acompanha conversas com atividade nestes dias. Também é o que encerra a consulta de um check que nunca termina.
+pub(super) const WATCH_DAYS: i64 = 7;
 
 /// Se o daemon liga sozinho os PRs e as issues da conversa. `AV_CONVERSATION_LINKS=0` desliga.
 pub fn links_enabled() -> bool {
@@ -77,8 +77,8 @@ impl Manager {
             }
             changed
         })?;
-        // Mesclado não muda mais; o resto pode ter mudado no turno.
-        let moving = task.links.iter().any(|l| !l.hidden && l.state != Some(PublishedState::Merged));
+        // Mesclado com os checks terminados não muda mais; o resto pode ter mudado no turno.
+        let moving = task.links.iter().any(|l| !l.hidden && (l.state != Some(PublishedState::Merged) || watched(l)));
         Ok(if moving { shown(&task) } else { Vec::new() })
     }
 
@@ -158,14 +158,15 @@ impl Manager {
         Ok(task)
     }
 
-    /// Uma volta da vigia: consulta os vínculos abertos das conversas recentes, uma vez cada um mesmo que esteja em várias.
+    /// Uma volta da vigia: consulta os vínculos abertos das conversas recentes, e os mesclados com o CI rodando, uma vez cada um
+    /// mesmo que esteja em várias.
     pub async fn watch_links(&self) -> Result<()> {
         if !links_enabled() {
             return Ok(());
         }
         let mgr = self.clone();
         let tasks = blocking_op(move || Ok(mgr.inner.store.tasks_with_links(Utc::now() - Duration::days(WATCH_DAYS))?)).await?;
-        let open = |link: &&ConversationLink| !link.hidden && link.state == Some(PublishedState::Open);
+        let open = |link: &&ConversationLink| !link.hidden && watched(link);
         let mut links: Vec<ConversationLink> = Vec::new();
         for link in tasks.iter().flat_map(|t| t.links.iter().filter(open)) {
             if links.len() < MAX_VIEWS && !links.iter().any(|l| l.key() == link.key()) {
@@ -182,6 +183,11 @@ impl Manager {
         }
         Ok(())
     }
+}
+
+/// O estado conhecido ainda vai mudar sozinho.
+fn watched(link: &ConversationLink) -> bool {
+    link.state.is_some_and(|state| pull_moves(state, link.checks.as_ref()))
 }
 
 fn shown(task: &Task) -> Vec<ConversationLink> {

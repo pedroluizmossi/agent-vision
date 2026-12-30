@@ -1,5 +1,5 @@
 //! A vigia dos pull requests das tarefas (ADR 0038): de tempos em tempos (`AV_TASK_PR_WATCH_SECS`), consulta no
-//! provedor o estado e os checks de cada tarefa com PR aberto e a worktree de pé
+//! provedor o estado e os checks de cada tarefa com PR aberto e a worktree de pé, ou mesclado com o CI ainda rodando
 //! (`Manager::refresh_task_pull`). O que mudou chega ao app pelo barramento, como qualquer mudança de tarefa. Na mesma
 //! volta, atualiza os PRs e as issues ligados às conversas recentes (`Manager::watch_links`, ADR 0069).
 //!
@@ -28,7 +28,7 @@ pub(crate) fn watch_interval_from(value: Option<&str>) -> u64 {
 
 async fn watch_once(manager: &Manager) {
     let listing = manager.clone();
-    let tasks = match tokio::task::spawn_blocking(move || listing.tasks_with_open_pull()).await {
+    let tasks = match tokio::task::spawn_blocking(move || listing.tasks_with_moving_pull()).await {
         Ok(Ok(tasks)) => tasks,
         Ok(Err(e)) => return tracing::warn!("vigia dos pull requests: {e}"),
         Err(e) => return tracing::warn!("vigia dos pull requests: {e}"),
