@@ -4,7 +4,7 @@
     {
       "id": "excalidraw",
       "name": "Excalidraw",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "api": 1,
       "description": "Quadros visuais compatíveis com .excalidraw editáveis por você e pelos agents via MCP Apps.",
       "publisher": "agent-vision",
@@ -26,7 +26,7 @@
         },
         {
           "path": "README.md",
-          "sha256": "1d185b16ec283a1c365cc6e7dbf813459defff7f1d864219db2dee6cdcba9a47",
+          "sha256": "7468036d761a451a94c0c9ae419495403b4ba95d2d4a16811a41e6a1d4f8d347",
           "executable": false
         },
         {
@@ -36,22 +36,27 @@
         },
         {
           "path": "av-plugin-sdk.ts",
-          "sha256": "ed13674b747b8648ff90e42cc198c22a01fb3e089dc0bb62b1c62d0bb708c5b3",
+          "sha256": "db60172bd5d356a588e807353d374740949bb78284f522e15bcdd980046091f0",
+          "executable": false
+        },
+        {
+          "path": "layout.ts",
+          "sha256": "62c0c4dc8308cc8f99a3aed607aa3fb707d9cb1361946c0030c53499367e9077",
           "executable": false
         },
         {
           "path": "main.ts",
-          "sha256": "4ad9e5f9feba3cae1bb53a33dda818f62165ea91a511e281f557a48bc52101e2",
+          "sha256": "27041656aed36c5e25d64455a78e6ec84ef740eef2004fea2d766e7714269af5",
           "executable": false
         },
         {
           "path": "package.json",
-          "sha256": "72da5ebd61525827553eb9f303eefa60e868ac30a29582bb0952134841748481",
+          "sha256": "e6086baaceb0d0484319aeab3f9a24ced471805694f9148a17d3f0ea0ac5e4e1",
           "executable": false
         },
         {
           "path": "plugin.toml",
-          "sha256": "c1385681eb37dc0e3057b53c690a889d0db5fdaf185aa0a96e39b1524904a553",
+          "sha256": "b26de29f65f7312a30084c9bbc7fe43742f239eb33e8ad4556099c7ac14d53b3",
           "executable": false
         },
         {
@@ -61,22 +66,23 @@
         },
         {
           "path": "store.ts",
-          "sha256": "665d65432dbea9d2e2204f4736cf28b5505d607e16a2d5c940f7f48c0e52a214",
+          "sha256": "2151cd7c2088b61ade3808f293c626cc5ffda89b213a673a5b8344f71eef9d4f",
           "executable": false
         },
         {
           "path": "tools.ts",
-          "sha256": "901836d4621a8c824c1144e81e2019af81f0eb450efda0e47545252085fa2957",
+          "sha256": "ed39ad6330ef22bb633640558485d438bdea8091ffcc66e9baae9b70e0e7a953",
           "executable": false
         },
         {
           "path": "ui/board.html",
-          "sha256": "9090508c60bff278581907653cc1d6a726efeb3ce7b850d639154192970123c6",
+          "sha256": "b804dfdde2944c52f48f96efb5f6a49e0e6d7e005f9b16063d92c978cd6b04c4",
           "executable": false
         }
       ],
       "previous": [
-        "sha256:7ae94d9a74d1d6005593d9e7388aa901a8eee00e463f3a77b642e2bab6b16306"
+        "sha256:7ae94d9a74d1d6005593d9e7388aa901a8eee00e463f3a77b642e2bab6b16306",
+        "sha256:b5d21966e20d90164a227310b4924c9b075f646d20748afa2f448bd86a623007"
       ]
     },
     {
@@ -108,7 +114,7 @@
         },
         {
           "path": "av-plugin-sdk.ts",
-          "sha256": "ed13674b747b8648ff90e42cc198c22a01fb3e089dc0bb62b1c62d0bb708c5b3",
+          "sha256": "db60172bd5d356a588e807353d374740949bb78284f522e15bcdd980046091f0",
           "executable": false
         },
         {
@@ -160,7 +166,8 @@
         "sha256:6a1110292ff80368def3fdb60d6cbe11a1a62e5d0625a4a7e983ba5cac8ae4ae",
         "sha256:8bfb191995226040ff2081c772c6604a6e67a007b9139220577912347fe471d9",
         "sha256:c260cbc0011d1ccfc48a188e3a86b79a0e1aa4a6a9be915301998de1578eb208",
-        "sha256:254acf91fe3546de766719badff68176ac8c02d7bcfc26f1205fd4ab36a02303"
+        "sha256:254acf91fe3546de766719badff68176ac8c02d7bcfc26f1205fd4ab36a02303",
+        "sha256:5b6d5f2aa2e7711bc72083302aa4caec409edb865e9a378e5e675e7bdf28443d"
       ]
     }
   ],

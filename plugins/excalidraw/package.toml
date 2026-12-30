@@ -2,4 +2,4 @@ category = "productivity"
 runtime = "TypeScript (Node.js)"
 license = "MIT"
 tags = ["excalidraw", "diagram", "whiteboard", "mcp-apps"]
-files = ["plugin.toml", "package.json", "settings.schema.json", "av-plugin-sdk.ts", "main.ts", "store.ts", "tools.ts", "ui/board.html", "LICENSE", "THIRD_PARTY_NOTICES.txt", "README.md"]
+files = ["plugin.toml", "package.json", "settings.schema.json", "av-plugin-sdk.ts", "main.ts", "store.ts", "layout.ts", "tools.ts", "ui/board.html", "LICENSE", "THIRD_PARTY_NOTICES.txt", "README.md"]

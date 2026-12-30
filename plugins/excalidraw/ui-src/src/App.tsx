@@ -113,6 +113,12 @@ export function App() {
   const [confirming, setConfirming] = useState<string | null>(null);
   const titleInput = useRef<HTMLInputElement>(null);
 
+  // O nome que um agent deu chega pela lista: o campo o acompanha, menos enquanto o usuário escreve nele.
+  const listedTitle = boards.find((b) => b.id === activeId)?.title;
+  useEffect(() => {
+    if (listedTitle !== undefined && document.activeElement !== titleInput.current) setTitle(listedTitle);
+  }, [listedTitle]);
+
   /** O cartão da conversa mostra um quadro só, também em tela cheia. O painel navega entre todos. */
   const card = useRef(false);
   /** O último quadro pedido, que pode ainda estar abrindo. */
@@ -305,13 +311,15 @@ export function App() {
         }
       } else if (msg.method === "ui/notifications/tool-result") {
         const params = (msg.params ?? {}) as { content?: { text?: string }[]; _meta?: Record<string, unknown> };
-        let result: { meta?: { id?: string; updated_at?: string }; deleted?: string } | null = null;
+        let result: { meta?: { id?: string; title?: string; updated_at?: string }; deleted?: string } | null = null;
         try {
           result = JSON.parse(params.content?.[0]?.text || "null");
         } catch {
           // Não é o resultado de um quadro.
         }
         const id = result?.meta?.id;
+        // Um agent mudou o título: o desenho é o mesmo, então a cena não é relida.
+        if (id && id === session.current?.id && result?.meta?.title && document.activeElement !== titleInput.current) setTitle(result.meta.title);
         if (typeof result?.deleted === "string") {
           onGone.current(result.deleted);
         } else if (id && (card.current || !target.current || params._meta?.["agent-vision/open"] === true)) {
@@ -420,7 +428,8 @@ export function App() {
   };
 
   const renameActive = () => {
-    if (!activeId || !title.trim()) return;
+    // Só passar pelo campo não renomeia: o nome dele pode ser mais velho que o do agent.
+    if (!activeId || !title.trim() || title.trim() === listedTitle) return;
     callTool<{ meta: BoardMeta }>("rename_board", { id: activeId, title: title.trim() }).then((res) => {
       setBoards((prev) => prev.map((b) => (b.id === res.meta.id ? res.meta : b)));
     }, fail);

@@ -10,6 +10,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
+import { arrange, arrowMiddle, imageSize, takeWants, type Wants } from "./layout.ts";
 
 export interface BoardMeta {
   id: string;
@@ -68,7 +69,11 @@ export interface ExcalidrawScene {
 }
 
 /** Os tipos que um agent cria. */
-const VALID_TYPES = new Set(["rectangle", "ellipse", "diamond", "text", "arrow", "line", "freedraw"]);
+const VALID_TYPES = new Set(["rectangle", "ellipse", "diamond", "text", "arrow", "line", "freedraw", "frame"]);
+const FILL_STYLES = ["solid", "hachure", "cross-hatch", "zigzag"];
+const STROKE_STYLES = ["solid", "dashed", "dotted"];
+/** O lado maior de uma imagem que o agent pôs sem dizer o tamanho. */
+const IMAGE_SIDE = 480;
 const DELETED_TTL_MS = 24 * 60 * 60 * 1000;
 /** Teto de um quadro em disco, com as imagens. */
 const MAX_SCENE_BYTES = 32 * 1024 * 1024;
@@ -136,12 +141,12 @@ export function normalizeElement(raw: Record<string, unknown>, defaultRoughness 
     angle: typeof raw.angle === "number" ? raw.angle : 0,
     strokeColor: typeof raw.strokeColor === "string" ? raw.strokeColor : "#1e1e1e",
     backgroundColor: typeof raw.backgroundColor === "string" ? raw.backgroundColor : "transparent",
-    fillStyle: typeof raw.fillStyle === "string" ? raw.fillStyle : "solid",
+    fillStyle: FILL_STYLES.includes(raw.fillStyle as string) ? raw.fillStyle as string : "solid",
     strokeWidth: typeof raw.strokeWidth === "number" ? raw.strokeWidth : 2,
-    strokeStyle: typeof raw.strokeStyle === "string" ? raw.strokeStyle : "solid",
+    strokeStyle: STROKE_STYLES.includes(raw.strokeStyle as string) ? raw.strokeStyle as string : "solid",
     roughness: typeof raw.roughness === "number" ? raw.roughness : defaultRoughness,
-    opacity: typeof raw.opacity === "number" ? raw.opacity : 100,
-    groupIds: Array.isArray(raw.groupIds) ? (raw.groupIds as string[]) : [],
+    opacity: typeof raw.opacity === "number" && Number.isFinite(raw.opacity) ? Math.min(100, Math.max(0, raw.opacity)) : 100,
+    groupIds: Array.isArray(raw.groupIds) ? raw.groupIds.filter((g): g is string => typeof g === "string") : [],
     frameId: typeof raw.frameId === "string" ? raw.frameId : null,
     roundness: raw.roundness !== undefined ? (raw.roundness as { type: number } | null) : (type === "rectangle" ? { type: 3 } : null),
     seed: typeof raw.seed === "number" ? raw.seed : makeSeed(),
@@ -165,6 +170,8 @@ export function normalizeElement(raw: Record<string, unknown>, defaultRoughness 
       fontFamily: typeof raw.fontFamily === "number" ? raw.fontFamily : 5,
     } : {}),
     ...(points !== undefined ? { points } : {}),
+    // A moldura não tem preenchimento nem traço à mão: é assim que o editor a cria.
+    ...(type === "frame" ? { name: typeof raw.name === "string" ? raw.name : text ?? null, backgroundColor: "transparent", fillStyle: "solid", roughness: 0, roundness: null } : {}),
     // Sem a pressão de cada ponto, o Excalidraw precisa simulá-la.
     ...(type === "freedraw" && !Array.isArray(raw.pressures) ? { pressures: [], simulatePressure: true } : {}),
   };
@@ -188,10 +195,13 @@ export function bindLabels(elements: ExcalidrawElement[], defaultRoughness = 1):
     const lines = text.split("\n");
     const width = Math.max(...lines.map((line) => line.length)) * fontSize * 0.6;
     const height = lines.length * fontSize * LINE_HEIGHT;
+    const middle = shape.type === "arrow" ? arrowMiddle(shape) : [shape.x + shape.width / 2, shape.y + shape.height / 2] as const;
     byId.set(shape.id, { ...plain, boundElements: label ? bound : [...bound, { id, type: "text" }] } as ExcalidrawElement);
     byId.set(id, normalizeElement({
       ...label, id, type: "text", text, originalText: text, fontSize, width, height, containerId: shape.id, textAlign: "center", verticalAlign: "middle",
-      x: shape.x + (shape.width - width) / 2, y: shape.y + (shape.height - height) / 2,
+      // Agrupado ou emoldurado, o rótulo vai com a forma.
+      groupIds: shape.groupIds, frameId: shape.frameId,
+      x: middle[0] - width / 2, y: middle[1] - height / 2,
       strokeColor: label?.strokeColor ?? shape.strokeColor, isDeleted: !text || shape.isDeleted, version: (label?.version ?? 0) + 1, versionNonce: undefined,
     }, defaultRoughness));
   }
@@ -203,14 +213,34 @@ const ALONG: Record<string, number> = { left: 0, top: 0, center: 0.5, middle: 0.
 /** O rótulo acompanha a forma que o agent moveu ou redimensionou. */
 function followShape(label: ExcalidrawElement, before: ExcalidrawElement, after: ExcalidrawElement): ExcalidrawElement {
   const line = after.type === "arrow";
-  const dx = after.x - before.x + (line ? 0 : (after.width - before.width) * (ALONG[label.textAlign ?? "center"] ?? 0.5));
-  const dy = after.y - before.y + (line ? 0 : (after.height - before.height) * (ALONG[label.verticalAlign ?? "middle"] ?? 0.5));
+  const [from, to] = line ? [arrowMiddle(before), arrowMiddle(after)] : [[before.x, before.y], [after.x, after.y]];
+  const dx = to[0]! - from[0]! + (line ? 0 : (after.width - before.width) * (ALONG[label.textAlign ?? "center"] ?? 0.5));
+  const dy = to[1]! - from[1]! + (line ? 0 : (after.height - before.height) * (ALONG[label.verticalAlign ?? "middle"] ?? 0.5));
   return dx || dy ? touch({ ...label, x: label.x + dx, y: label.y + dy }) : label;
 }
 
 /** Uma versão nova do elemento, que vence a que o editor tem aberta. */
 function touch(element: ExcalidrawElement): ExcalidrawElement {
   return { ...element, version: element.version + 1, versionNonce: makeSeed(), updated: Date.now() };
+}
+
+/** Junta a `byId` o que o agent criou e refaz setas e molduras. `wants`: o que ele pediu para os que já existiam. */
+function applyWants(
+  byId: Map<string, ExcalidrawElement>,
+  before: Map<string, ExcalidrawElement>,
+  add: Record<string, unknown>[],
+  wants: Map<string, Wants>,
+  patched: ReadonlySet<string>,
+  defaultRoughness: number,
+): ExcalidrawElement[] {
+  for (const raw of add) {
+    const { plain, wants: wanted } = takeWants(raw, raw.type);
+    const element = normalizeElement(plain, defaultRoughness);
+    byId.set(element.id, element);
+    if (wanted) wants.set(element.id, wanted);
+  }
+  arrange(byId, before, wants, patched, touch);
+  return [...byId.values()];
 }
 
 /** Um elemento do editor entra como veio. Sem `id`, `type` e `version`, não há como juntar as edições. */
@@ -378,7 +408,7 @@ export class BoardStore {
   ): { meta: BoardMeta; scene: ExcalidrawScene } {
     const id = makeId();
     const now = new Date().toISOString();
-    const normalized = bindLabels(elements.map((e) => normalizeElement(e, defaultRoughness)), defaultRoughness);
+    const normalized = bindLabels(applyWants(new Map(), new Map(), elements, new Map(), new Set(), defaultRoughness), defaultRoughness);
     const scene: ExcalidrawScene = {
       type: "excalidraw",
       version: 2,
@@ -464,7 +494,11 @@ export class BoardStore {
       for (const gone of [element, ...labelsOf(key)]) byId.set(gone.id, touch({ ...gone, isDeleted: true }));
     }
     const patched = new Set(ops.update?.map((patch) => patch.id));
-    for (const patch of ops.update ?? []) {
+    const wants = new Map<string, Wants>();
+    for (const raw of ops.update ?? []) {
+      const known = alive(raw.id);
+      const { plain: patch, wants: wanted } = known ? takeWants(raw, known.type) : { plain: raw };
+      if (known && wanted) wants.set(known.id, wanted);
       const prev = alive(patch.id);
       if (!prev) {
         ignored.push(String(patch.id));
@@ -477,11 +511,53 @@ export class BoardStore {
       byId.set(prev.id, next);
       for (const label of labelsOf(prev.id)) if (!patched.has(label.id)) byId.set(label.id, followShape(label, prev, next));
     }
-    const added = (ops.add ?? []).map((item) => normalizeElement(item, defaultRoughness));
-    const elements = [...byId.values(), ...added];
+    const before = new Map(found.scene.elements.map((e) => [e.id, e]));
+    const elements = applyWants(byId, before, ops.add ?? [], wants, new Set([...patched].map(String)), defaultRoughness);
     // Nada mudou: gravar faria a imagem do quadro passar por antiga.
-    if (!added.length && elements.every((e, i) => e === found.scene.elements[i])) return { ...found, ignored };
+    if (!ops.add?.length && elements.every((e, i) => e === found.scene.elements[i])) return { ...found, ignored };
     return { ...this.saveScene(id, { elements: bindLabels(elements, defaultRoughness) }), ignored };
+  }
+
+  /** Põe uma imagem no quadro. Sem tamanho, vale o do arquivo, com o lado maior em `IMAGE_SIDE`; com um lado só, a proporção. */
+  addImage(
+    id: string,
+    image: { mimeType: string; base64: string },
+    place: { x?: number; y?: number; width?: number; height?: number; frameId?: string },
+  ): { meta: BoardMeta; element: ExcalidrawElement } {
+    const found = this.get(id);
+    if (!found) throw new Error(`Quadro não encontrado: ${id}`);
+    const data = Buffer.from(image.base64, "base64");
+    const natural = imageSize(data, image.mimeType);
+    if (!natural && !(place.width && place.height)) throw new Error("Não deu para saber o tamanho da imagem: diga `width` e `height`.");
+    const { width: w, height: h } = natural ?? { width: place.width!, height: place.height! };
+    const scale = place.width ? place.width / w : place.height ? place.height / h : Math.min(1, IMAGE_SIDE / Math.max(w, h));
+    if (place.frameId && !found.scene.elements.some((e) => e.id === place.frameId && e.type === "frame" && !e.isDeleted)) {
+      throw new Error(`Não há moldura \`${place.frameId}\` no quadro.`);
+    }
+    // O mesmo arquivo duas vezes ocupa espaço uma vez só.
+    const fileId = createHash("sha1").update(data).digest("hex");
+    const element: ExcalidrawElement = {
+      ...normalizeElement({ x: place.x, y: place.y, width: place.width ?? w * scale, height: place.height ?? h * scale, frameId: place.frameId }, 0),
+      type: "image", roundness: null, strokeColor: "transparent", fileId, status: "saved", scale: [1, 1], crop: null,
+    };
+    const file = { id: fileId, mimeType: image.mimeType, dataURL: `data:${image.mimeType};base64,${image.base64}`, created: Date.now() };
+    const { meta } = this.saveScene(id, { elements: [...found.scene.elements, element], files: { [fileId]: file } });
+    return { meta, element };
+  }
+
+  /** Uma cópia do quadro, com as imagens. A foto vai junto se ainda mostra o desenho. */
+  duplicate(id: string, title?: string): BoardMeta {
+    const found = this.get(id);
+    if (!found) throw new Error(`Quadro não encontrado: ${id}`);
+    const { snapshot_at, ...meta } = found.meta;
+    const now = new Date().toISOString();
+    const png = snapshot_at === meta.updated_at ? this.getSnapshot(id) : null;
+    const name = title?.trim() || `${meta.title.slice(0, 112)} (cópia)`;
+    const copy: BoardMeta = { ...meta, id: makeId(), title: name.slice(0, 120), created_at: now, updated_at: now, ...(png && { snapshot_at: now }) };
+    this.#writeScene(copy.id, found.scene);
+    if (png) replaceFile(this.#snapshotPath(copy.id), Buffer.from(png, "base64"));
+    this.#writeIndex([...this.#readIndex(), copy]);
+    return copy;
   }
 
   rename(id: string, title: string): BoardMeta {

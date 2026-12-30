@@ -1,6 +1,6 @@
 id = "excalidraw"
 name = "Excalidraw"
-version = "0.1.0"
+version = "0.2.0"
 description = "Quadros visuais compatíveis com .excalidraw editáveis por você e pelos agents via MCP Apps."
 api = 1
 command = ["/usr/bin/node", "../main.ts"]

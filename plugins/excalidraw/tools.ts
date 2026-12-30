@@ -6,26 +6,48 @@ export const BOARD_UI_URI = "ui://excalidraw/board.html";
 /** O daemon recusa para o agent um resultado acima de 512 KiB, já escapado dentro da resposta. */
 const MAX_AGENT_BYTES = 480 * 1024;
 
+const ARROWHEADS = ["arrow", "triangle", "circle", "diamond", "bar", null];
+
+/** O que se pode mudar num elemento que já existe. */
+const FIELDS = {
+  x: { type: "number" },
+  y: { type: "number" },
+  width: { type: "number" },
+  height: { type: "number" },
+  text: { type: "string", description: "O texto, ou o rótulo no meio de uma forma ou seta." },
+  fontSize: { type: "number" },
+  strokeColor: { type: "string" },
+  backgroundColor: { type: "string" },
+  fillStyle: { type: "string", enum: ["solid", "hachure", "cross-hatch", "zigzag"] },
+  strokeStyle: { type: "string", enum: ["solid", "dashed", "dotted"] },
+  strokeWidth: { type: "number", description: "1 (fino), 2 (padrão) ou 4 (grosso)." },
+  opacity: { type: "number", minimum: 0, maximum: 100 },
+  link: { type: ["string", "null"], description: "Um endereço https que abre ao clicar no elemento." },
+  points: {
+    type: "array",
+    items: { type: "array", items: { type: "number" }, minItems: 2 },
+    description: "Pontos relativos a `x` e `y`, como [[0, 0], [40, 20]]. Obrigatório em `freedraw`, com 2 ou mais.",
+  },
+  from: { type: ["string", "null"], description: "Só em `arrow`: o id da forma de onde ela sai. A seta fica presa e acompanha a forma. `null` solta." },
+  to: { type: ["string", "null"], description: "Só em `arrow`: o id da forma aonde ela chega. Com `from` e `to`, não precisa de `x`, `y` nem `points`." },
+  startArrowhead: { enum: ARROWHEADS },
+  endArrowhead: { enum: ARROWHEADS },
+  groupIds: { type: "array", items: { type: "string" }, description: "Elementos com o mesmo id de grupo são selecionados e movidos juntos no editor." },
+  name: { type: "string", description: "Só em `frame`: o título da moldura." },
+  children: {
+    type: "array", items: { type: "string" },
+    description: "Só em `frame`: a lista completa dos ids que ficam dentro. Sem `x`, `y`, `width` e `height`, a moldura se ajusta a eles.",
+  },
+};
+
 const ELEMENT_SCHEMA = {
   type: "object",
   properties: {
-    id: { type: "string" },
-    type: { type: "string", enum: ["rectangle", "ellipse", "diamond", "text", "arrow", "line", "freedraw"] },
-    x: { type: "number" },
-    y: { type: "number" },
-    width: { type: "number" },
-    height: { type: "number" },
-    text: { type: "string", description: "O texto, ou o rótulo no meio de uma forma ou seta." },
-    fontSize: { type: "number" },
-    strokeColor: { type: "string" },
-    backgroundColor: { type: "string" },
-    points: {
-      type: "array",
-      items: { type: "array", items: { type: "number" }, minItems: 2 },
-      description: "Pontos relativos a `x` e `y`, como [[0, 0], [40, 20]]. Obrigatório em `freedraw`, com 2 ou mais.",
-    },
+    id: { type: "string", description: "Dê um id às formas que uma seta ou moldura da mesma chamada vai citar." },
+    type: { type: "string", enum: ["rectangle", "ellipse", "diamond", "text", "arrow", "line", "freedraw", "frame"] },
+    ...FIELDS,
   },
-  required: ["type", "x", "y"],
+  required: ["type"],
 };
 
 export function catalog(): Tool[] {
@@ -49,7 +71,7 @@ export function catalog(): Tool[] {
     },
     {
       name: "create_board",
-      description: "Cria um novo quadro Excalidraw (opcionalmente já com elementos iniciais: retângulos, elipses, losangos, textos, setas e linhas).",
+      description: "Cria um novo quadro Excalidraw (opcionalmente já com elementos iniciais: retângulos, elipses, losangos, textos, setas, linhas e molduras).",
       annotations: { readOnlyHint: false },
       _meta: { ui: { resourceUri: BOARD_UI_URI } },
       inputSchema: {
@@ -63,7 +85,7 @@ export function catalog(): Tool[] {
     },
     {
       name: "update_board",
-      description: "Adiciona, atualiza ou remove elementos de um quadro Excalidraw existente. O rótulo acompanha a forma movida ou removida. `ignored` lista os ids que não estão no quadro.",
+      description: "Adiciona, atualiza ou remove elementos de um quadro Excalidraw existente. O rótulo e as setas presas acompanham a forma movida, e o que está numa moldura anda com ela. `ignored` lista os ids que não estão no quadro.",
       annotations: { readOnlyHint: false },
       _meta: { ui: { resourceUri: BOARD_UI_URI } },
       inputSchema: {
@@ -71,10 +93,51 @@ export function catalog(): Tool[] {
         properties: {
           id: { type: "string", description: "ID do quadro." },
           add: { type: "array", items: ELEMENT_SCHEMA, description: "Novos elementos a adicionar." },
-          update: { type: "array", items: { type: "object", properties: { id: { type: "string" } }, required: ["id"] }, description: "Alterações parciais por id de elemento." },
+          update: { type: "array", items: { type: "object", properties: { id: { type: "string" }, ...FIELDS }, required: ["id"] }, description: "Alterações parciais por id de elemento." },
           remove: { type: "array", items: { type: "string" }, description: "IDs dos elementos a remover." },
         },
         required: ["id"],
+      },
+    },
+    {
+      name: "add_image",
+      description:
+        "Põe uma imagem da pasta da tarefa num quadro (PNG, JPEG, GIF, WebP, AVIF ou SVG, até 4 MB). Sem `width` e `height`, vale o tamanho do arquivo, reduzido a 480 no lado maior. Devolve o elemento criado, que `update_board` move ou remove pelo id.",
+      annotations: { readOnlyHint: false },
+      _meta: { ui: { resourceUri: BOARD_UI_URI, visibility: ["model"] } },
+      inputSchema: {
+        type: "object",
+        properties: {
+          id: { type: "string", description: "ID do quadro." },
+          path: { type: "string", "x-av-image": true, description: "Caminho da imagem: relativo à pasta da tarefa, ou absoluto dentro dela." },
+          x: { type: "number" },
+          y: { type: "number" },
+          width: { type: "number", exclusiveMinimum: 0 },
+          height: { type: "number", exclusiveMinimum: 0 },
+          frameId: { type: "string", description: "O id da moldura em que ela fica." },
+        },
+        required: ["id", "path", "x", "y"],
+      },
+    },
+    {
+      name: "duplicate_board",
+      description: "Cria uma cópia de um quadro, com as imagens, para mudar sem mexer no original.",
+      annotations: { readOnlyHint: false },
+      _meta: { ui: { resourceUri: BOARD_UI_URI } },
+      inputSchema: {
+        type: "object",
+        properties: { id: { type: "string", description: "ID do quadro." }, title: { type: "string", description: "Título da cópia." } },
+        required: ["id"],
+      },
+    },
+    {
+      name: "rename_board",
+      description: "Muda o título de um quadro.",
+      annotations: { readOnlyHint: false },
+      inputSchema: {
+        type: "object",
+        properties: { id: { type: "string" }, title: { type: "string" } },
+        required: ["id", "title"],
       },
     },
     {
@@ -156,17 +219,6 @@ export function catalog(): Tool[] {
         required: ["id", "scene"],
       },
     },
-    {
-      name: "rename_board",
-      description: "Renomeia um quadro Excalidraw a partir do editor visual.",
-      annotations: { readOnlyHint: false },
-      _meta: { ui: { visibility: ["app"] } },
-      inputSchema: {
-        type: "object",
-        properties: { id: { type: "string" }, title: { type: "string" } },
-        required: ["id", "title"],
-      },
-    },
   ];
 }
 
@@ -223,6 +275,23 @@ export function invoke(
           defaultRoughness,
         );
         return text(JSON.stringify({ meta: updated.meta, ...(updated.ignored.length ? { ignored: updated.ignored } : {}), _meta: { ui: { resourceUri: BOARD_UI_URI } } }));
+      }
+      case "add_image": {
+        const id = String(args.id ?? "");
+        const image = context.images?.path;
+        if (!image) return toolError("A imagem não chegou: esta ferramenta só funciona pelo agent de uma tarefa.");
+        const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
+        const size = (value: unknown) => { const n = number(value); return n !== undefined && n > 0 ? n : undefined; };
+        const { meta, element } = store.addImage(id, { mimeType: image.mime_type, base64: image.data }, {
+          x: number(args.x), y: number(args.y), width: size(args.width), height: size(args.height),
+          frameId: typeof args.frameId === "string" ? args.frameId : undefined,
+        });
+        const { x, y, width, height } = element;
+        return text(JSON.stringify({ meta, element: { id: element.id, x, y, width, height }, _meta: { ui: { resourceUri: BOARD_UI_URI } } }));
+      }
+      case "duplicate_board": {
+        const copy = store.duplicate(String(args.id ?? ""), typeof args.title === "string" ? args.title : undefined);
+        return text(JSON.stringify({ meta: copy, _meta: { ui: { resourceUri: BOARD_UI_URI } } }));
       }
       case "delete_board": {
         const id = String(args.id ?? "");
