@@ -102,6 +102,9 @@ fn token_at(chars: &[char], i: usize) -> Option<usize> {
     } else if starts("xapp-") {
         // `xapp-1-A0…`; `xapp-symbolic-icons` é um pacote.
         body.get(5).is_some_and(char::is_ascii_digit)
+    } else if starts("pypi-") {
+        // Os tokens do PyPI são `pypi-AgE…`; `pypi-proxy/simple` é o caminho de um espelho.
+        starts("pypi-AgE")
     } else if starts("eyJ") {
         // JWT: três partes. Só o começo é um JSON qualquer em base64.
         body.iter().filter(|c| **c == '.').count() >= 2
@@ -142,6 +145,13 @@ fn is_variable(value: &str) -> bool {
 
 /// Ler uma variável de ambiente no código (`process.env.TOKEN`, `os.environ["TOKEN"]`) não mostra o segredo.
 const ENV_READS: &[&str] = &["process.env.", "process.env[", "import.meta.env.", "Deno.env.", "os.environ[", "os.environ.", "ENV["];
+
+/// Entre aspas, um nome de tipo (`typeof token === "undefined"`) ou uma regra de campo do Laravel
+/// (`'password' => 'required|min:8'`), que não são o segredo.
+fn is_label(value: &str) -> bool {
+    const WORDS: &[&str] = &["string", "boolean", "number", "unknown", "object", "undefined", "function", "hashed", "encrypted", "required"];
+    WORDS.contains(&value.to_ascii_lowercase().as_str()) || ["required|", "nullable|", "sometimes|"].iter().any(|rule| value.starts_with(rule))
+}
 
 /// Código no lugar do valor, sempre sem aspas: um tipo (`token: String`) ou uma chamada (`token = getToken()`). `spaced`: há
 /// espaço junto do separador; sem ele, `PASSWORD=Abc(x)y` é um valor.
@@ -232,7 +242,7 @@ fn assignment_at(chars: &[char], i: usize) -> Option<(usize, usize)> {
     // Um texto já filtrado passa de novo sem mudar.
     let filtered = chars[start..].iter().take(REDACTED.chars().count()).copied().eq(REDACTED.chars());
     let code = |value: &str| is_code(value, &chars[start..], typed, spaced) || ENV_READS.iter().any(|read| value.starts_with(read));
-    let reference = filtered || is_variable(&value) || (quote.is_none() && code(&value)) || value.starts_with('<') || value == "null" || value == "true" || value == "false";
+    let reference = filtered || is_variable(&value) || (quote.is_none() && code(&value)) || (quote.is_some() && is_label(&value)) || value.starts_with('<') || value == "null" || value == "true" || value == "false";
     (end - start >= 6 && !reference).then_some((start, end))
 }
 
@@ -351,6 +361,20 @@ mod tests {
         for text in ["password => password.length > 0", "token := os.Getenv(name)", "token == expected"] {
             assert_eq!(redact(text), text);
         }
+    }
+
+    #[test]
+    fn filtro_deixa_nome_de_tipo_regra_e_endereco_que_parecem_segredo() {
+        for text in [
+            r#"if (typeof token === "undefined") {"#,
+            r#"typeof password === "string""#,
+            "'password' => 'hashed',",
+            "'password' => 'required|min:8',",
+            "https://nexus.corp/repository/pypi-proxy/simple",
+        ] {
+            assert_eq!(redact(text), text);
+        }
+        assert_eq!(redact("usa pypi-AgEIcHlwaS5vcmcCJGI0ZjE4 aqui"), "usa [segredo removido] aqui");
     }
 
     #[test]
