@@ -691,3 +691,6 @@ sessão com uma mensagem pedindo para seguir.
 
 **Começar agora**, na tela de uma tarefa que espera (horário, tarefa anterior, projeto pausado ou vaga
 na fila), abre a CLI já, fora da fila. O mesmo vale para `av start <id>`.
+
+A execução de um [item planejado](planejamento.md) que espera o aceite das dependências diz isso no motivo
+da espera e não pode ser adiantada: ela começa quando os itens de que depende forem aceitos.
