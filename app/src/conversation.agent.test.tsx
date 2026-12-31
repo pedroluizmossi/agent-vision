@@ -682,6 +682,37 @@ test("o detalhe da conversa esconde ou mostra o raciocínio e as linhas técnica
   expect(JSON.parse(localStorage.getItem("av.settings")!).transcriptLevel).toBe("normal");
 });
 
+test("no detalhe Normal, o raciocínio escondido não separa as ferramentas em volta dele", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", transcriptLevel: "normal" }));
+  vi.spyOn(api, "events").mockResolvedValue([
+    { type: "user_message", text: "veja" },
+    { type: "tool_call", id: "r1", name: "Read", input: { file_path: "a.ts" } },
+    { type: "tool_result", id: "r1", output: "a", is_error: false },
+    { type: "thinking", text: "Agora rodo os testes." },
+    { type: "tool_call", id: "b1", name: "Bash", input: { command: "pnpm test" } },
+    { type: "tool_result", id: "b1", output: "ok", is_error: false },
+    { type: "message", text: "Pronto." },
+  ].map((e, i) => ({ ...e, task_id: base.id, seq: i + 1, ts: "2026-11-24T00:00:01Z" }) as TaskEvent));
+  renderTask(base);
+  expect(await screen.findByRole("button", { name: /Leu 1 arquivo, rodou 1 comando/ })).toBeTruthy();
+  expect(screen.queryByText("Agora rodo os testes.")).toBeNull();
+});
+
+test("o arquivo mudado no turno abre no editor pelo resumo", async () => {
+  const read = vi.spyOn(api, "taskFile").mockResolvedValue({ text: "b", revision: "r1" } as never);
+  vi.spyOn(api, "events").mockResolvedValue([
+    { type: "user_message", text: "troque" },
+    { type: "tool_call", id: "e1", name: "Edit", input: { file_path: "/home/dev/projeto/src/titulo.ts", old_string: "a", new_string: "b" } },
+    { type: "tool_result", id: "e1", output: "ok", is_error: false },
+    { type: "message", text: "Pronto." },
+  ].map((e, i) => ({ ...e, task_id: base.id, seq: i + 1, ts: "2026-11-24T00:00:01Z" }) as TaskEvent));
+  renderTask(base);
+  const transcript = await screen.findByRole("list", { name: "Conversa com o agent" });
+  fireEvent.click(await within(transcript).findByRole("button", { name: /Mudou 1 arquivo/ }));
+  fireEvent.click(within(await within(transcript).findByRole("list", { name: "Arquivos mudados" })).getByRole("button", { name: "src/titulo.ts" }));
+  await waitFor(() => expect(read).toHaveBeenCalledWith(base.id, "src/titulo.ts"));
+});
+
 test("o anel de uso abre o contexto e só os limites da conta da conversa", async () => {
   const full: Task = { ...base, context: { used: 10, window: 100 } };
   const entry = { agent: "claude_code" as const, plan: "Max", updated_at: new Date().toISOString() };
