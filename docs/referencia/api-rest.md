@@ -858,7 +858,7 @@ result?, cancellable, cancel_requested}`:
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/ws` | WebSocket do barramento (para token com escopo, `events:read`): `task_updated`, `task_event`, `task_deleted`, `task_note`, `task_watches`, `projects_changed`, `presets_changed`, `bots_changed`, `limits_updated`, `sessions_changed`, `services_changed`, `service_suggestions_changed`, `job_changed` (só os jobs que o token alcança) e `resync`. Ver [WebSocket](websocket.md). |
+| GET | `/api/ws` | WebSocket do barramento (para token com escopo, `events:read`): `task_updated`, `task_event`, `task_partial`, `task_deleted`, `task_note`, `task_watches`, `projects_changed`, `presets_changed`, `job_changed` (só os jobs que o token alcança) e `resync`. Com `stats:read`, também `limits_updated` e `sessions_changed`; com `work_items:read`, `work_watch_changed`; com `workflows:read`, `workflows_changed` e `workflow_run_changed`. Os outros avisos são só do token mestre. Ver [WebSocket](websocket.md). |
 | POST | `/mcp/{task}` | Servidor MCP (Streamable HTTP sem sessão, só JSON-RPC por POST) de cada tarefa; o id no caminho identifica quem chama. Ver [MCP](mcp.md) e [Orquestração](../guias/orquestracao.md). |
 
 ## Extensões de plugins
