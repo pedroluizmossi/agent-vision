@@ -474,7 +474,7 @@ fn read_session(
     if session.title.is_none() {
         session.title = index.get(&session.id).and_then(|labels| labels.title.clone());
     }
-    if agent == Agent::ClaudeCode && let Some(name) = claude_title(path, id) {
+    if agent == Agent::ClaudeCode && let Some(name) = cached_title(path, id) {
         session.title = Some(name);
     }
     Ok(Some(session))
@@ -482,6 +482,31 @@ fn read_session(
 
 /// Quanto do fim do arquivo é lido atrás do nome da sessão.
 const TITLE_TAIL_BYTES: u64 = 64 * 1024;
+
+/// Nomes já lidos, pelo tamanho e horário do arquivo: a lista e o indexador passam por todas as sessões a cada volta, e só
+/// as que mudaram são abertas.
+type Titles = HashMap<PathBuf, (u64, Option<std::time::SystemTime>, Option<String>)>;
+static TITLES: Mutex<Option<Titles>> = Mutex::new(None);
+const MAX_TITLES: usize = 20_000;
+
+/// [`claude_title`], lido de novo só quando o arquivo muda.
+fn cached_title(path: &Path, id: &str) -> Option<String> {
+    let meta = path.metadata().ok()?;
+    let (len, modified) = (meta.len(), meta.modified().ok());
+    if let Some((l, m, title)) = TITLES.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|known| known.get(path))
+        && (*l, *m) == (len, modified)
+    {
+        return title.clone();
+    }
+    let title = claude_title(path, id);
+    let mut titles = TITLES.lock().unwrap_or_else(|e| e.into_inner());
+    let titles = titles.get_or_insert_default();
+    if titles.len() >= MAX_TITLES {
+        titles.clear();
+    }
+    titles.insert(path.to_owned(), (len, modified, title.clone()));
+    title
+}
 
 /// O nome da sessão no Claude Code: o que o usuário deu (`custom-title`) ou, sem ele, o que a CLI gerou (`ai-title`).
 fn claude_title(path: &Path, id: &str) -> Option<String> {
@@ -1968,6 +1993,18 @@ mod folder_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn nome_da_sessao_em_cache_segue_o_arquivo() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s1.jsonl");
+        let title = |name: &str| format!("{{\"type\":\"custom-title\",\"sessionId\":\"s1\",\"customTitle\":\"{name}\"}}\n");
+        std::fs::write(&path, title("antes")).unwrap();
+        assert_eq!(super::cached_title(&path, "s1").as_deref(), Some("antes"));
+        assert_eq!(super::cached_title(&path, "s1").as_deref(), Some("antes"));
+        std::fs::write(&path, title("antes") + &title("depois")).unwrap();
+        assert_eq!(super::cached_title(&path, "s1").as_deref(), Some("depois"));
+    }
+
     #[test]
     fn conversa_com_ultima_linha_cortada_no_meio_de_um_caractere() {
         let mut text = br#"{"type":"user","sessionId":"s","message":{"role":"user","content":"ol\u00e1"},"timestamp":"2026-01-01T00:00:00Z"}"#.to_vec();
