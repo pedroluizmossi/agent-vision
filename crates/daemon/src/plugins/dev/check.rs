@@ -323,8 +323,9 @@ fn tools_detail(id: &str, listed: &Value) -> (bool, String) {
         }
         names.push(manifest::clip(name, 64));
     }
-    if tools.len() > 64 {
-        problems.push(format!("{} ferramentas: o daemon aceita até 64", tools.len()));
+    let max = crate::tool_sources::MAX_TOOLS_PER_SOURCE;
+    if tools.len() > max {
+        problems.push(format!("{} ferramentas: o daemon aceita até {max}", tools.len()));
     }
     if problems.is_empty() {
         (true, format!("{} ferramenta(s): {}", names.len(), names.join(", ")))
@@ -357,5 +358,8 @@ mod tests {
         assert!(!ok);
         assert!(detail.contains("com espaço") && detail.contains("sem `name`") && detail.contains("inputSchema"), "{detail}");
         assert!(!tools_detail("ex", &json!({})).0);
+        let many = |n: usize| json!({ "tools": (0..n).map(|i| json!({ "name": format!("t{i}") })).collect::<Vec<_>>() });
+        assert!(tools_detail("ex", &many(crate::tool_sources::MAX_TOOLS_PER_SOURCE)).0, "o que o daemon aceita passa");
+        assert!(!tools_detail("ex", &many(crate::tool_sources::MAX_TOOLS_PER_SOURCE + 1)).0);
     }
 }

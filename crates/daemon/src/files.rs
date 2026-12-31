@@ -354,6 +354,8 @@ async fn run_response(
                 FileError::Text | FileError::Image => StatusCode::UNSUPPORTED_MEDIA_TYPE,
                 FileError::Conflict => StatusCode::CONFLICT,
                 FileError::Io(e) if e.kind() == io::ErrorKind::NotFound => StatusCode::NOT_FOUND,
+                FileError::Io(e) if e.kind() == io::ErrorKind::InvalidFilename => StatusCode::BAD_REQUEST,
+                FileError::Io(e) if matches!(e.kind(), io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded) => StatusCode::INSUFFICIENT_STORAGE,
                 FileError::Io(_) => StatusCode::FORBIDDEN,
             };
             error(status, &err.to_string())
@@ -400,7 +402,6 @@ fn split(path: &str) -> Result<(&str, &OsStr), FileError> {
 fn list_dir(root: &Path, path: &str) -> Result<Listing, FileError> {
     let dir = directory(root, path)?;
     let mut entries = Vec::new();
-    let mut truncated = false;
     for entry in dir.entries()? {
         let (name, kind) = entry?;
         let Some(name) = name.to_str() else {
@@ -412,16 +413,15 @@ fn list_dir(root: &Path, path: &str) -> Result<Listing, FileError> {
         if !matches!(kind, Kind::File | Kind::Dir) {
             continue;
         }
-        if entries.len() == MAX_ENTRIES {
-            truncated = true;
-            break;
-        }
         entries.push(Entry {
             name: name.to_owned(),
             directory: kind == Kind::Dir,
         });
     }
     entries.sort_unstable_by(|a, b| b.directory.cmp(&a.directory).then_with(|| a.name.cmp(&b.name)));
+    // O corte vem depois da ordem: o disco não devolve as pastas primeiro.
+    let truncated = entries.len() > MAX_ENTRIES;
+    entries.truncate(MAX_ENTRIES);
     Ok(Listing { entries, truncated })
 }
 
@@ -573,6 +573,22 @@ mod tests {
         for caminho in ["texto:fluxo", "a\\..\\texto", "C:texto"] {
             assert!(matches!(parent(root.path(), caminho).and_then(|(d, n)| read_text(&d, n, MAX_TEXT)), Err(FileError::Path)), "{caminho}");
         }
+    }
+
+    #[test]
+    fn pasta_cheia_mostra_as_subpastas_e_corta_os_ultimos_nomes() {
+        let root = tempfile::tempdir().unwrap();
+        for i in 0..MAX_ENTRIES + 20 {
+            std::fs::write(root.path().join(format!("f{i:05}")), "").unwrap();
+        }
+        for name in ["sub-a", "sub-b"] {
+            std::fs::create_dir(root.path().join(name)).unwrap();
+        }
+        let list = list_dir(root.path(), "").unwrap();
+        assert!(list.truncated && list.entries.len() == MAX_ENTRIES);
+        let names: Vec<_> = list.entries.iter().map(|e| e.name.clone()).collect();
+        assert_eq!(names[..3], ["sub-a", "sub-b", "f00000"]);
+        assert_eq!(names.last().unwrap(), &format!("f{:05}", MAX_ENTRIES - 3));
     }
 
     #[test]
