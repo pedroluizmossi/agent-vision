@@ -5,7 +5,7 @@ use global_hotkey::{
     hotkey::{Code, HotKey, Modifiers},
 };
 use std::cell::RefCell;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 thread_local! {
     static MANAGER: RefCell<Option<GlobalHotKeyManager>> = const { RefCell::new(None) };
