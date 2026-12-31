@@ -93,6 +93,10 @@ test("worktrees abertas mostram tamanho e descartam só depois de confirmar", as
   expect(dialog.getByText("/wt/av-velha")).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "Descartar a worktree av/aaaaaaaa" }));
   expect(discard).not.toHaveBeenCalled();
+  // Dá para voltar atrás.
+  fireEvent.click(dialog.getByRole("button", { name: "Cancelar" }));
+  expect(dialog.queryByRole("button", { name: "Descartar av/aaaaaaaa" })).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "Descartar a worktree av/aaaaaaaa" }));
   fireEvent.click(dialog.getByRole("button", { name: "Descartar av/aaaaaaaa" }));
   await waitFor(() => expect(discard).toHaveBeenCalledWith(task.id));
   expect(await dialog.findByText("Nenhuma tarefa tem worktree aberta.")).toBeTruthy();

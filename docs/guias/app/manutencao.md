@@ -35,6 +35,6 @@ importação junta com o que já existe estão em
 ## Worktrees abertas
 
 **Worktrees abertas** lista as worktrees que ainda existem (tarefa, branch, idade e espaço em disco),
-com um botão para descartar cada uma (pede confirmação). Também mostra as pastas da pasta de worktrees
+com um botão para descartar cada uma (pede confirmação, e **Cancelar** volta atrás). Também mostra as pastas da pasta de worktrees
 que não pertencem mais a nenhuma tarefa, para você apagar à mão. Ver
 [Worktrees](../../conceitos/worktrees.md).
