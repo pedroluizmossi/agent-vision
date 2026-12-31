@@ -205,7 +205,7 @@ impl Recurrence {
 
 /// O instante da hora local `local` no fuso: a que não existe (o relógio pulou) anda até a primeira válida; a que
 /// acontece duas vezes vale a primeira.
-fn resolve<Tz: TimeZone>(tz: &Tz, local: NaiveDateTime) -> Option<DateTime<Utc>> {
+pub fn resolve<Tz: TimeZone>(tz: &Tz, local: NaiveDateTime) -> Option<DateTime<Utc>> {
     // Um pulo de relógio passa de minutos a poucas horas; um dia inteiro é só o limite do laço.
     for step in 0..=24 * 60 {
         match tz.from_local_datetime(&(local + Duration::minutes(step))) {

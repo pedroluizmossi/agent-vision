@@ -133,7 +133,8 @@ av run claude "revise o dia" --at 22:00 --daily       # agenda e repete todo dia
 - `--after <id>`: a tarefa só começa quando a outra terminar com sucesso.
 - `--at`: horário local. Aceita `22:00` ou `22:00:00` (hoje, ou amanhã se já passou),
   `2026-11-25 22:00`, `2026-11-25T22:00`, `25/11/2026 22:00` (com segundos opcionais) e RFC 3339. Com `+`, conta
-  a partir de agora: `+30m`, `+1h30m`, `+2d`. Um horário com data que já passou é erro.
+  a partir de agora: `+30m`, `+1h30m`, `+2d`. Um horário com data que já passou é erro. A hora que o
+  horário de verão pulou vale como a primeira depois dela.
 - `--daily`: repete todo dia no mesmo horário; exige `--at`.
 
 As regras da fila e da agenda estão em [Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md).
