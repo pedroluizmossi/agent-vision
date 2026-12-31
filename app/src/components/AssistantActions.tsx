@@ -1,31 +1,21 @@
-// As mudanças que o assistente pediu, acima do campo da conversa dele (ADR 0039): o que espera o clique do
-// usuário, com aprovar e recusar, o nível desta conversa e o registro do que já foi feito. Quem decide o que
-// pede clique e quem executa é o daemon; aqui só se mostra a lista e se manda a resposta. A orquestração direta (ADR 0076)
-// usa o mesmo cartão para o plano dela, sem nível, e acompanha ali a execução, que é ela mesma. A execução de um bot também
-// (ADR 0109), quando pediu algo.
+// O que o assistente pediu e espera o clique do usuário, acima do campo da conversa dele (ADR 0039), com aprovar e recusar, e o
+// andamento dos planos. Sem nada disso a área some: o nível e o registro do que já foi feito ficam na linha embaixo do campo
+// (`AssistantLine`). Quem decide o que pede clique e quem executa é o daemon; aqui só se mostra a lista e se manda a resposta. A
+// orquestração direta (ADR 0076) usa o mesmo cartão para o plano dela e acompanha ali a execução, que é ela mesma. A execução de um
+// bot também (ADR 0109), quando pediu algo. Nessas e na conversa que só chamou o assistente, o registro fica aqui.
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
-import { toast } from "@ui-sdk/react/toast";
 import { Link } from "@tanstack/react-router";
 import { NetworkIcon, ChevronRightIcon } from "lucide-react";
-import type { AssistantAction, AssistantLevel, Task } from "@/api";
-import { proposalPhase, conversationLevel, isAssistantConversation, isBotRun, isDirectOrchestration, isPlanProposal, orchestrates, planLeads, useAssistantActions, useAssistantSettings, useDecideAssistantAction, useSetConversationLevel } from "@/lib/assistant";
+import type { AssistantAction, Task } from "@/api";
+import { proposalPhase, isAssistantConversation, isBotRun, isDirectOrchestration, isPlanProposal, orchestrates, planLeads, useAssistantActions, useDecideAssistantAction } from "@/lib/assistant";
 import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
 import { useMinimizedActions } from "@/lib/minimized-actions";
 import { PlanPanel } from "./PlanPanel";
 import { AssistantRequestCard } from "./AssistantRequestCard";
-
-const STATE_TONE: Record<AssistantAction["state"], string> = {
-  pending: "text-primary",
-  done: "text-completed",
-  failed: "text-failed",
-  denied: "text-muted-fg",
-  expired: "text-muted-fg",
-};
-const DEFAULT = "default";
+import { SettledActions } from "./AssistantLine";
 
 export function AssistantActions({ task, prepare }: { task: Task; /** Põe um pedido no campo da conversa, para o usuário completar e enviar. */ prepare: (draft?: string) => void }) {
   const { t } = useTranslation();
@@ -45,14 +35,16 @@ export function AssistantActions({ task, prepare }: { task: Task; /** Põe um pe
   const first = pending[0] && (planTitle(pending[0]) ?? pending[0].summary);
   // Sem altura para tudo, são os pedidos e o plano que rolam: o campo da conversa continua à vista.
   const scrolls = !minimized && pending.length + leads.length > 0;
-  // O bot quase sempre acaba sem pedir nada: aí não há o que mostrar.
-  if (bot && actions.length === 0) return null;
+  const plans = orchestrates(task, actions);
+  // Na conversa do assistente o registro fica na linha embaixo do campo.
+  const history = settled.length > 0 && !isAssistantConversation(task);
+  if (!pending.length && !leads.length && !phase && !plans && !history) return null;
   return (
     <Collapsible open={!minimized} onOpenChange={(open) => setMinimized(!open)} render={<section aria-label={title} />}
       className={cx("flex flex-col gap-1.5", minimized && "border-primary/45 rounded-lg border px-3 py-1.5",
         scrolls && "-mx-1 min-h-28 shrink! overflow-y-auto overscroll-y-contain px-1 *:shrink-0")}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {orchestrates(task, actions) && <Link to="/orchestration" search={s => s} className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline">
+        {plans && <Link to="/orchestration" search={s => s} className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline">
           <NetworkIcon aria-hidden className="size-4" />{t("orch.title")}
         </Link>}
         <h3 className={cx("text-muted-fg text-xs font-medium", pending.length > 0 && "min-w-64 flex-1")}>
@@ -65,8 +57,6 @@ export function AssistantActions({ task, prepare }: { task: Task; /** Põe um pe
             </CollapsibleTrigger>
           )}
         </h3>
-        {/* O nível é da conversa do assistente; na que só o chamou, ele se muda lá. */}
-        {isAssistantConversation(task) && <ConversationLevel task={task} />}
       </div>
       {/* Montado mesmo minimizado: o que estava sendo editado na proposta continua lá. */}
       <CollapsiblePanel keepMounted>
@@ -87,23 +77,14 @@ export function AssistantActions({ task, prepare }: { task: Task; /** Põe um pe
               ))}
             </ul>
           )}
-          {settled.length > 0 && (
+          {history && (
             <Collapsible>
               <CollapsibleTrigger className="group text-muted-fg hover:text-fg flex items-center gap-1 text-xs">
                 <ChevronRightIcon aria-hidden className="size-3 shrink-0 group-data-open:rotate-90" />
                 {t("assistant.actions.history", { count: settled.length, formatted: count(settled.length) })}
               </CollapsibleTrigger>
               <CollapsiblePanel>
-                <ul aria-label={t("assistant.actions.historyList")} className="flex flex-col gap-1 pt-1.5 text-xs">
-                  {settled.map((action) => (
-                    <li key={action.id} className="flex min-w-0 items-baseline gap-2" title={action.result ?? undefined}>
-                      <span className={cx("shrink-0 font-medium", STATE_TONE[action.state])}>
-                        {t(action.state === "done" && action.decided_by === "level" ? "assistant.state.auto" : `assistant.state.${action.state}`)}
-                      </span>
-                      <span className="min-w-0 truncate">{action.summary}</span>
-                    </li>
-                  ))}
-                </ul>
+                <SettledActions actions={settled} className="pt-1.5" />
               </CollapsiblePanel>
             </Collapsible>
           )}
@@ -118,37 +99,4 @@ function planTitle(action: AssistantAction): string | undefined {
   if (!isPlanProposal(action)) return undefined;
   const { plan } = action.arguments as { plan: { title: string; kind: string }[] };
   return (plan.find((item) => item.kind !== "task") ?? plan[0])?.title;
-}
-
-/** O nível só desta conversa: o padrão do daemon, perguntar ou total. */
-function ConversationLevel({ task }: { task: Task }) {
-  const { t } = useTranslation();
-  const fallback = useAssistantSettings().data?.level;
-  const own = conversationLevel(task);
-  const save = useSetConversationLevel(task.id);
-  const items = [
-    { value: DEFAULT, label: fallback ? t("assistant.level.default", { level: t(`assistant.level.${fallback}`) }) : t("assistant.level.defaultUnknown") },
-    { value: "full", label: t("assistant.level.full") },
-    { value: "ask", label: t("assistant.level.ask") },
-  ];
-  return (
-    <Select
-      value={own ?? DEFAULT}
-      items={items}
-      onValueChange={(value) => {
-        if (typeof value !== "string") return;
-        save.mutate(value === DEFAULT ? null : (value as AssistantLevel), {
-          onError: (e) => void toast.error(t("assistant.level.error"), { description: e.message }),
-        });
-      }}
-    >
-      <SelectTrigger aria-label={t("assistant.level.label")} title={t("assistant.level.label")} disabled={save.isPending}
-        className="text-muted-fg h-6 w-auto min-w-0 gap-1 border-transparent bg-transparent px-1.5 text-xs shadow-none hover:bg-muted">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {items.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
-      </SelectContent>
-    </Select>
-  );
 }

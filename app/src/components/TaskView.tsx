@@ -23,6 +23,7 @@ import { childProgress, openDeliveries } from "@/lib/task-tree";
 import { useDeliveries, useTaskTree } from "@/lib/daemon";
 import { terminalsQuery } from "@/lib/terminals";
 import { useTaskChat } from "@/lib/task-chat";
+import { splitScreen } from "@/lib/screen-line";
 import { taskHeading, taskName } from "@/lib/task-name";
 import { cx } from "@/lib/cx";
 import { CallInStatusLine } from "@/lib/turn-status";
@@ -217,7 +218,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
         top={<TaskWorkTrail task={task} />}
         lead={<span className="flex items-center gap-1.5"><TaskFace task={task} size="md" status={task.status} /><TaskCli task={task} /></span>}
         title={<>
-          <TaskMenu task={task}><h1 title={task.prompt} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
+          <TaskMenu task={task}><h1 title={splitScreen(task.prompt).text} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
             {taskHeading(task)}
           </h1></TaskMenu>
           <RenameTaskButton task={task} />

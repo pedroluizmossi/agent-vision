@@ -112,6 +112,20 @@ test("o texto que o daemon escreve vira rótulo e assunto, e os símbolos de ter
   expect(text("\uE0B0 \uF07C \u{F0A7D}\n\uF07C …/parkoon \uE0A0 main")).toEqual([undefined, "…/parkoon main"]);
 });
 
+test("a tela atual e o começo da resposta ficam fora da linha, da prévia e da busca", () => {
+  const chat = transcriptMessages([
+    event(0, { type: "user_message", text: "manda pra frente\n\n[Tela atual: conversa “loja nova”, id 071f8a51]" }), result(1),
+    event(2, { type: "user_message", text: 'Resposta à pergunta #4 ("Qual \"porta\"?"): A) a 7000\n\n[Tela atual: Início (/)]' }), result(3),
+    event(4, { type: "user_message", text: '[agent-vision] O usuário aprovou: Delegar X.\n\nResultado:\n{"status":"queued","project":"site","returns":"avisa"}' }),
+  ]);
+  const entries = conversationIndex(chat, task, [], false);
+  expect(entries.map((e) => e.text)).toEqual(["manda pra frente", "a 7000", "Delegar X"]);
+  expect(entries.map((e) => entryPreview(e, chat).request)).toEqual(["manda pra frente", "a 7000", "Delegar X"]);
+  for (const query of ["tela atual", "071f8a51", "loja nova", "Resposta à", "returns", "Resultado"]) expect(findMessages(chat, query)).toEqual([]);
+  expect(findMessages(chat, "porta")).toEqual([entries[1]!.message]);
+  expect(findMessages(chat, "site")).toEqual([entries[2]!.message]);
+});
+
 test("entregas seguidas viram uma linha com o nome das subtarefas", () => {
   const delivery = (minute: number, id: string) => [
     event(minute, { type: "delivery", items: [{ delivery: `d-${id}`, child: id, status: "completed", summary: null }] }),

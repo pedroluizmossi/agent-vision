@@ -660,6 +660,19 @@ test("o companheiro só aparece ligado, segue o turno e comemora só o fim que o
   await waitFor(() => expect(stage()?.getAttribute("data-companion")).toBe("resting"));
 });
 
+test("as ferramentas seguidas iguais dividem um bloco com o número, e a que falhou fica de fora", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, companion: "cat" }));
+  const calls = ["ok", "ok", "ok", "erro", "ok"].flatMap((result, i) => [
+    { type: "tool_call", id: `c${i}`, name: "Bash", input: { command: "ls" } },
+    { type: "tool_result", id: `c${i}`, output: result, is_error: result === "erro" },
+  ]);
+  setup(base, numbered([{ type: "user_message", text: "rode os testes" }, ...calls]));
+  renderTask(base);
+  await waitFor(() => expect([...document.querySelectorAll("[data-block]")].map((block) => [block.getAttribute("data-block"), block.textContent])).toEqual([
+    ["command", "3"], ["failed", ""], ["command", ""],
+  ]));
+});
+
 test("o companheiro segue o visual do Mundo", async () => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, companion: "cat", liveSkin: "pixel" }));
   setup(base, working);

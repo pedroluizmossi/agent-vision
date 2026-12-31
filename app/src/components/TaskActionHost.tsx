@@ -20,6 +20,7 @@ import { openExternal } from "@/lib/links";
 import { refreshTaskCommands } from "@/lib/command-results";
 import { followUpPrompt } from "@/lib/follow-up";
 import { useUserSettings } from "@/lib/settings-context";
+import { splitScreen } from "@/lib/screen-line";
 import { descendants } from "@/lib/task-tree";
 import { taskName } from "@/lib/task-name";
 import { taskTitle } from "@/lib/task-actions";
@@ -134,7 +135,7 @@ export function TaskActionHost() {
   handleData("task.copyChat", doExport("copy-chat"), "export");
   handleData("task.copyLink", doExport("link"), "export");
   handleData("task.copyId", (task) => copyText(task.id));
-  handle("task.copyPrompt", (task) => copyText(task.prompt));
+  handle("task.copyPrompt", (task) => copyText(splitScreen(task.prompt).text));
   handleData("task.openEditor", (task) => api.openTaskInEditor(task.id).then(
     (r) => void toast.success(t("editor.opened"), { description: r.opened }), error("editor.error")));
   handle("task.openTerminal", (task) => track(`terminal:${task.id}`, () => terminal.mutateAsync({

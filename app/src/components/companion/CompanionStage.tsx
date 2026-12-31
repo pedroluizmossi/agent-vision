@@ -4,7 +4,7 @@ import type { UIMessage } from "@tanstack/ai";
 import { FilePenIcon, FileTextIcon, GlobeIcon, SearchIcon, TerminalIcon, WrenchIcon, XIcon, type LucideIcon } from "lucide-react";
 import type { Task } from "@/api";
 import { AGENT_BRAND } from "@/lib/brands";
-import { companionMood, companionTrail, mascotOf } from "@/lib/companion";
+import { companionMood, companionTrail, groupTrail, mascotOf } from "@/lib/companion";
 import { count } from "@/lib/format";
 import { useUserSettings } from "@/lib/settings-context";
 import type { TurnStatus } from "@/lib/turn-status";
@@ -52,19 +52,18 @@ export function CompanionStage({ choice, task, line, messages, asking, helpers, 
   const mascot = mascotOf(choice, task.agent, cliMascots);
   const party = useParty(task);
   const mood = party ? "done" : companionMood(task.status, line, asking);
-  const trail = useMemo(() => companionTrail(messages, task.started_at), [messages, task.started_at]);
-  const hidden = trail.length - BLOCKS;
+  const { groups, hidden } = useMemo(() => groupTrail(companionTrail(messages, task.started_at), BLOCKS), [messages, task.started_at]);
   return (
     <div className="@container -mb-2" data-companion={mood}>
       <div data-brand={AGENT_BRAND[task.agent]} className="flex min-h-13 items-end gap-2">
-        {trail.length > 0 && (
+        {groups.length > 0 && (
           <div aria-hidden className="hidden shrink-0 items-end gap-0.5 @2xl:flex">
             {hidden > 0 && <span className="text-muted-fg me-1 text-xs leading-5 tabular-nums">+{count(hidden)}</span>}
-            {trail.slice(-BLOCKS).map((block) => {
+            {groups.map((block) => {
               const Icon = block.failed ? XIcon : BLOCK_ICON[block.kind];
               return (
-                <span key={block.id} data-block={block.failed ? "failed" : block.kind} className="av-companion-block flex size-5 items-center justify-center rounded-sm border">
-                  <Icon className="size-3" />
+                <span key={block.id} data-block={block.failed ? "failed" : block.kind} className="av-companion-block flex h-5 min-w-5 items-center justify-center gap-0.5 rounded-sm border px-[3px] text-[11px] tabular-nums">
+                  <Icon className="size-3 shrink-0" />{block.count > 1 && count(block.count)}
                 </span>
               );
             })}

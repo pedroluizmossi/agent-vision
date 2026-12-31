@@ -1,6 +1,6 @@
 import type { UIMessage } from "@tanstack/ai";
 import { expect, test } from "vitest";
-import { companionMood, companionTrail, mascotOf } from "@/lib/companion";
+import { companionMood, companionTrail, groupTrail, mascotOf } from "@/lib/companion";
 import type { TurnStatus } from "@/lib/turn-status";
 
 const tool = (name: string): TurnStatus => ({ kind: "tool", id: "c", message: "m", name, detail: "" });
@@ -54,4 +54,19 @@ test("os blocos são as ferramentas deste turno, com o erro marcado e sem as dos
   ]);
   expect(companionTrail(messages, null).map((block) => block.id)).toEqual(["c3"]);
   expect(companionTrail([], at(2))).toEqual([]);
+});
+
+test("blocos seguidos iguais viram um, a falha fica à parte e o que passa do limite conta por ferramenta", () => {
+  const trail = (kinds: string) => [...kinds].map((k, i) => ({
+    id: `b${i}`, kind: k.toLowerCase() === "c" ? "command" as const : "read" as const, failed: k !== k.toLowerCase() }));
+  // Maiúscula é falha: ela parte a sequência em duas, e duas falhas seguidas são um bloco só.
+  expect(groupTrail(trail("ccCCcr"), 8)).toEqual({ hidden: 0, groups: [
+    { id: "b0", kind: "command", failed: false, count: 2 }, { id: "b2", kind: "command", failed: true, count: 2 },
+    { id: "b4", kind: "command", failed: false, count: 1 }, { id: "b5", kind: "read", failed: false, count: 1 },
+  ] });
+  // Dez iguais cabem num bloco: nada fica de fora.
+  expect(groupTrail(trail("cccccccccc"), 2)).toMatchObject({ hidden: 0, groups: [{ count: 10 }] });
+  // Os três grupos mais antigos somam cinco ferramentas.
+  expect(groupTrail(trail("cccrCrrc"), 2)).toMatchObject({ hidden: 5, groups: [{ kind: "read", count: 2 }, { kind: "command", count: 1 }] });
+  expect(groupTrail([], 8)).toEqual({ hidden: 0, groups: [] });
 });

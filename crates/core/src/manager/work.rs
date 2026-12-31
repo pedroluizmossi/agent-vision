@@ -648,9 +648,6 @@ impl Manager {
     pub fn send_to_child(&self, caller: Uuid, child: &Task, message: String) -> Result<Task> {
         // No meio do turno dela, sem devolver o item: ele ainda está andando.
         if self.engaged(child.id) {
-            if self.work_for_execution(child.id)?.is_some() {
-                self.check_plan_running(child)?;
-            }
             return self.send_running(caller, child.id, message);
         }
         let item = self.work_for_execution(child.id)?;

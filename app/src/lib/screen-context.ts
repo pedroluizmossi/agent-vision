@@ -4,9 +4,16 @@ import { useParams, useRouterState } from "@tanstack/react-router";
 import { useProjects, useTask } from "@/lib/daemon";
 import { taskName } from "@/lib/task-name";
 
-const TITLES: Record<string, string> = {
+/** As telas que a mensagem cita pelo nome, pelo começo do caminho. */
+export const SCREENS = {
   "/": "nav.home", "/chat": "nav.chat", "/orchestration": "orch.nav", "/board": "nav.board", "/live": "nav.live", "/bots": "nav.bots",
   "/workflows": "nav.workflows", "/schedules": "nav.agenda", "/usage": "nav.usage", "/store": "nav.store",
+} as const;
+
+/** A tela de um caminho (`/workflows/x` é a de workflows), ou `null` se o app não a tem. */
+export const screenAt = (path: string): keyof typeof SCREENS | null => {
+  const base = "/" + (path.split("/")[1] ?? "");
+  return Object.hasOwn(SCREENS, base) ? base as keyof typeof SCREENS : null;
 };
 
 export interface ScreenContext {
@@ -36,7 +43,7 @@ export function useScreenContext(exclude?: string | null): ScreenContext | null 
     const label = plain(project.name);
     return { kind: "project", label, line: t("help.screen.project", { label, id: project.id }) };
   }
-  const base = "/" + (path.split("/")[1] ?? "");
-  const title = TITLES[base];
+  const at = screenAt(path);
+  const title = at && SCREENS[at];
   return title ? { kind: "screen", label: t(title), line: t("help.screen.page", { label: t(title), path }) } : null;
 }

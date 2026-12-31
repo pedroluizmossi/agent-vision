@@ -38,8 +38,24 @@ subtarefa faz a quem a delegou não aparece, porque quem responde é esse agent.
   **Arrumar** devolve todos ao lugar.
 - Clique num cartão para abrir a [conversa ao lado](#conversa-ao-lado). O ícone no canto do cartão abre a tarefa ou a sessão, e o botão
   direito traz as ações da tarefa.
+- A cor da faixa e da borda do cartão diz o estado, a mesma do ponto no canto dele:
+
+  | Cor | Estado |
+  | --- | --- |
+  | Azul | rodando |
+  | Azul-petróleo | aguardando subtarefas; com a borda inteira nessa cor, o agent espera por você ou está **parado** sem dar sinal, e isso vence o estado |
+  | Cinza | na fila |
+  | Magenta | entrega retida |
+  | Cor de destaque do tema | para revisar |
+  | Verde | concluída |
+  | Vermelho | falhou |
+  | Âmbar | cancelada |
+  | Neutra, apagada | você, o resumo dos terminados, e a sessão do terminal ou o subagente sem atividade |
+
+  Quem já terminou fica mais apagado do que quem trabalha. Sessão ou subagente com atividade usa a cor de rodando.
+- A linha tracejada entre dois agents, sem cor, são as mensagens trocadas de lado, fora da delegação.
 - Os cartões e as linhas são os mesmos do [Fluxo](comunicacao.md#fluxo) da aba Comunicação: pedido, atividade, código,
-  revisão, tempo e custo.
+  revisão, tempo e custo. Lá, a cor é a de cada participante.
 
 ## Mundo
 

@@ -16,6 +16,7 @@ import { clearDraft, useDraftState, useDropEmptyDraft } from "@/lib/drafts";
 import { useAgents, useChats, usePrefetchModels, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
 import { basename } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
+import { splitScreen } from "@/lib/screen-line";
 import { useRunAccount, useRunChoice } from "@/lib/run-choice";
 import { useUserSettings } from "@/lib/settings-context";
 import { NO_OPTIONS } from "@/lib/task-chat";
@@ -117,7 +118,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file), false, scope, { text: prompt, setText: setPrompt });
   // O ↑ traz os pedidos dos chats recentes.
   const recent = useChats(true, useScope().param).data;
-  const history = useMemo(() => [...new Set((recent ?? []).map((chat) => chat.prompt.trim()).filter(Boolean))], [recent]);
+  const history = useMemo(() => [...new Set((recent ?? []).map((chat) => splitScreen(chat.prompt).text.trim()).filter(Boolean))], [recent]);
   const keys = useHistoryKeys(history, prompt, setPrompt);
   // O assistente (ADR 0039): escolhido no seletor de pasta, ou a única saída quando não há projeto nenhum.
   // A conversa ligada a um espaço nunca vira o assistente.

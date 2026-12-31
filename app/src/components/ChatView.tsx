@@ -26,7 +26,10 @@ import { useScrollToEnd } from "@/hooks/use-scroll-to-end";
 import { useCallInLine, useTurnLine } from "@/hooks/use-turn-line";
 import { CallInStatusLine } from "@/lib/turn-status";
 import { conversationRoute } from "@/lib/chats";
+import { toldScreen } from "@/lib/own-text";
+import { splitScreen } from "@/lib/screen-line";
 import { useTaskChat } from "@/lib/task-chat";
+import { messageText } from "@/lib/transcript";
 import { taskName } from "@/lib/task-name";
 import { TaskFileLinks } from "@/components/FileLinks";
 import { useTaskWorkspaceUpdate } from "@/lib/task-workspace";
@@ -61,13 +64,11 @@ const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-
  * Conversa de uma tarefa: transcript ao vivo e campo para continuar. `compact` (o painel do assistente) tira
  * a pasta e a autonomia da barra e aperta as margens. O rascunho é o mesmo da tela da tarefa.
  */
-export function ChatView({ task, compact = false, details, subagent, decorate, onDecorationLost }: {
+export function ChatView({ task, compact = false, details, subagent, decorate }: {
   task: Task;
   compact?: boolean;
-  /** O que acompanha a mensagem, como a tela em que o usuário está. Não vale para um comando nem para a resposta a uma pergunta. */
-  decorate?: (text: string) => string;
-  /** O envio com o que `decorate` juntou não saiu: quem só junta uma vez precisa juntar de novo na próxima tentativa. */
-  onDecorationLost?: () => void;
+  /** O que acompanha a mensagem, como a tela em que o usuário está. `told`: a última que o agent recebeu. Não vale para um comando nem para a resposta a uma pergunta. */
+  decorate?: (text: string, told: string | null) => string;
   /** O subagente aberto na URL, na tela de chat. */
   subagent?: SubagentRoute;
   /** Na tela de chat: o painel de detalhes ao lado, com o botão que o abre e fecha no cabeçalho. */
@@ -111,7 +112,7 @@ export function ChatView({ task, compact = false, details, subagent, decorate, o
         lead={<span className="flex items-center gap-1.5"><TaskFace task={task} metadata showName size="sm" status={task.status} /><TaskCli task={task} /></span>}
         title={!compact && (
           <span className="text-fg flex min-w-0 items-center gap-0.5">
-            <TaskMenu task={task}><span className="truncate font-medium" title={task.prompt}>{taskName(task)}</span></TaskMenu>
+            <TaskMenu task={task}><span className="truncate font-medium" title={splitScreen(task.prompt).text}>{taskName(task)}</span></TaskMenu>
             <RenameTaskButton task={task} />
           </span>
         )}
@@ -233,12 +234,9 @@ export function ChatView({ task, compact = false, details, subagent, decorate, o
         onSend={(...args) => {
           scrollToEnd();
           const [text, attachments, options, question] = args;
-          const plain = !decorate || question !== undefined || text.trimStart().startsWith("/");
-          const sent = plain ? text : decorate(text);
-          return chat.send(sent, attachments, options, question).catch((error: unknown) => {
-            if (sent !== text) onDecorationLost?.();
-            throw error;
-          });
+          return chat.send(text, attachments, options, question, decorate && ((own) => decorate(own, toldScreen([
+            ...chat.messages.filter((m) => m.role === "user").map(messageText), ...(task.queue ?? []).map((item) => item.text),
+          ]))));
         }}
         messages={chat.messages}
         continuing={bots.continuing}

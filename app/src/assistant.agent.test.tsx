@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { toast } from "@ui-sdk/react/toast";
 import { api, type AssistantAction, type Preset, type Task } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
@@ -179,18 +180,82 @@ test("o pedido pendente aparece na conversa e aprovar manda a resposta ao daemon
   expect(requests.getByText("1 pedido esperando você")).toBeTruthy();
   // Sem plano na conversa, não há atalho para a central.
   expect(requests.queryByRole("link", { name: "Central de orquestração" })).toBeNull();
-  // O nível desta conversa segue o padrão do daemon até o usuário escolher outro.
-  expect(requests.getByRole("combobox", { name: "Nível do assistente nesta conversa" }).textContent).toContain("Padrão (Total)");
+  // O nível e o que já foi feito ficam na linha embaixo do campo, e não junto dos pedidos.
+  expect(requests.queryByRole("combobox", { name: "Nível do assistente nesta conversa" })).toBeNull();
+  expect(requests.queryByRole("button", { name: /Histórico/ })).toBeNull();
+  expect(screen.getByRole("combobox", { name: "Nível do assistente nesta conversa" }).textContent).toContain("Padrão (Total)");
+  const field = screen.getByRole("textbox", { name: "Continuar a conversa" });
+  expect(screen.getByRole("region", { name: "Mudanças do assistente" }).compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByRole("button", { name: "1 mudança" })).toBeTruthy();
 
   fireEvent.click(pending.getByRole("button", { name: "Aprovar: Cadastrar o projeto Loja em /home/dev/loja" }));
   await waitFor(() => expect(decide).toHaveBeenCalledWith(chat.id, action.id, true));
-  // Respondido, sai dos pendentes e fica no histórico, ao lado do que executou sem perguntar.
-  await waitFor(() => expect(requests.queryByRole("list", { name: "Pedidos esperando você" })).toBeNull());
-  fireEvent.click(requests.getByRole("button", { name: /Histórico \(2 mudanças\)/ }));
-  const history = within(await requests.findByRole("list", { name: "Mudanças já respondidas" }));
+  // Respondido, a área de cima some e ele fica na lista da linha de baixo, ao lado do que executou sem perguntar.
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Mudanças do assistente" })).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "2 mudanças" }));
+  const history = within(await screen.findByRole("list", { name: "Mudanças já respondidas" }));
   expect(history.getByText("aprovado")).toBeTruthy();
   expect(history.getByText("feito")).toBeTruthy();
   expect(list).toHaveBeenCalledWith(chat.id);
+});
+
+test("sem nada esperando, a área some e o nível se troca embaixo do campo", async () => {
+  vi.spyOn(api, "assistantActions").mockResolvedValue([]);
+  let current = chat;
+  vi.spyOn(api, "task").mockImplementation(async () => current);
+  vi.spyOn(api, "tasks").mockImplementation(async () => [current]);
+  let save = () => {};
+  const level = vi.spyOn(api, "setAssistantConversationLevel").mockImplementation(() => new Promise((resolve) => {
+    save = () => resolve((current = { ...chat, meta: { ...chat.meta, "assistant.level": "ask" } }));
+  }));
+  renderApp(`/chat/${chat.id}`);
+  const select = await screen.findByRole<HTMLButtonElement>("combobox", { name: "Nível do assistente nesta conversa" });
+  await waitFor(() => expect(select.textContent).toContain("Padrão (Total)"));
+  const field = screen.getByRole("textbox", { name: "Continuar a conversa" });
+  expect(field.compareDocumentPosition(select) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Mudanças do assistente" })).toBeNull();
+  // Sem mudança respondida não há o que listar.
+  expect(screen.queryByRole("button", { name: /mudança/ })).toBeNull();
+
+  fireEvent.click(select);
+  for (const name of ["Padrão (Total)", "Total", "Perguntar"]) expect(await screen.findByRole("option", { name })).toBeTruthy();
+  fireEvent.click(screen.getByRole("option", { name: "Perguntar" }));
+  await waitFor(() => expect(level).toHaveBeenCalledWith(chat.id, "ask"));
+  await waitFor(() => expect(select.disabled).toBe(true));
+  save();
+  await waitFor(() => expect(select.disabled).toBe(false));
+  await waitFor(() => expect(select.textContent).toContain("Perguntar"));
+
+  const failed = vi.spyOn(toast, "error");
+  level.mockRejectedValue(new Error("sem rede"));
+  await choose("Nível do assistente nesta conversa", "Total");
+  await waitFor(() => expect(failed).toHaveBeenCalledWith("Não deu para mudar o nível", { description: "sem rede" }));
+  expect(select.textContent).toContain("Perguntar");
+});
+
+test("a lista de mudanças abre pelo teclado, mostra a que falhou, e o Escape fecha sem parar o turno", async () => {
+  const running: Task = { ...chat, status: "running", finished_at: null };
+  vi.spyOn(api, "task").mockResolvedValue(running);
+  vi.spyOn(api, "tasks").mockResolvedValue([running]);
+  const cancel = vi.spyOn(api, "cancel");
+  vi.spyOn(api, "assistantActions").mockResolvedValue([
+    { ...action, state: "done", decided_by: "level", summary: "Delegar em App: Corrija o login" },
+    { ...action, id: "aaaaaaaa-0000-0000-0000-000000000002", state: "failed", summary: "Mandar mensagem à conversa do site", result: "a tarefa não existe" },
+  ]);
+  renderApp(`/chat/${chat.id}`);
+  const trigger = await screen.findByRole("button", { name: "2 mudanças" });
+  // O Enter num botão chega como um clique sem ponteiro (`detail` 0).
+  trigger.focus();
+  fireEvent.click(trigger, { detail: 0 });
+  const list = await screen.findByRole("list", { name: "Mudanças já respondidas" });
+  expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+    "falhouMandar mensagem à conversa do site", "feitoDelegar em App: Corrija o login"]);
+  // Com o foco na lista, as setas a rolam.
+  await waitFor(() => expect(document.activeElement).toBe(list));
+  fireEvent.keyDown(list, { key: "Escape", code: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("list", { name: "Mudanças já respondidas" })).toBeNull());
+  expect(document.activeElement).toBe(trigger);
+  expect(cancel).not.toHaveBeenCalled();
 });
 
 test("uma conversa comum não mostra os pedidos do assistente", async () => {
@@ -268,13 +333,16 @@ test("a conversa que chamou o assistente mostra os pedidos dele e responde na co
   const helperId = "99999999-2222-3333-4444-555555555555";
   const outside: AssistantAction = { ...action, task_id: helperId, tool: "task_delegate",
     summary: "Delegar em Site (Codex, edit): Mude o site", reason: "fica fora do projeto da conversa que chamou o assistente" };
-  vi.spyOn(api, "assistantActions").mockResolvedValue([outside]);
+  vi.spyOn(api, "assistantActions").mockResolvedValue([outside, { ...outside, id: "aaaaaaaa-0000-0000-0000-000000000002", state: "failed", summary: "Delegar em Outro" }]);
   const decide = vi.spyOn(api, "decideAssistantAction").mockResolvedValue({ ...outside, state: "done", decided_by: "user" });
   renderApp(`/chat/${asked.id}`);
   const requests = within(await screen.findByRole("region", { name: "Mudanças do assistente" }));
   expect(await requests.findByText("Por que pergunta: fica fora do projeto da conversa que chamou o assistente")).toBeTruthy();
-  // O nível é da conversa do assistente: aqui não há o seletor.
-  expect(requests.queryByRole("combobox", { name: "Nível do assistente nesta conversa" })).toBeNull();
+  // O nível é da conversa do assistente: aqui não há o seletor, e o histórico continua junto dos pedidos.
+  expect(screen.queryByRole("combobox", { name: "Nível do assistente nesta conversa" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "1 mudança" })).toBeNull();
+  fireEvent.click(requests.getByRole("button", { name: "Histórico (1 mudança)" }));
+  expect((await requests.findByRole("list", { name: "Mudanças já respondidas" })).textContent).toBe("falhouDelegar em Outro");
   fireEvent.click(requests.getByRole("button", { name: "Aprovar: Delegar em Site (Codex, edit): Mude o site" }));
   await waitFor(() => expect(decide).toHaveBeenCalledWith(helperId, outside.id, true));
 });
@@ -649,6 +717,7 @@ test("o fim de um pedido aprovado é uma linha que abre, e não o texto cru do d
   const row = await screen.findByRole("button", { name: /Aprovado · Cadastrar o projeto Loja/ });
   expect(screen.queryByText(/Resultado:/)).toBeNull();
   fireEvent.click(row);
-  expect(await screen.findByText(/"id":"abc"/)).toBeTruthy();
+  expect(await screen.findByText("Cadastrar o projeto Loja em /home/dev/loja", { selector: "p" })).toBeTruthy();
+  expect(screen.queryByText(/"id"/)).toBeNull();
   expect(screen.queryByText(/\[agent-vision\]/)).toBeNull();
 });

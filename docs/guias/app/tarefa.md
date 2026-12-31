@@ -265,8 +265,9 @@ Ele troca o ícone da linha de estado por um gesto; o texto, o tempo e os botõe
   enquanto algo roda em segundo plano e fica tonto quando o provedor falha.
 - **Esperando você:** acena com um **?**, num pedido de permissão ou numa pergunta aberta.
 - **Fim do turno:** comemora uma vez, se você viu o turno rodar, e descansa. Se a tarefa falhou, fica triste.
-- **Blocos:** cada ferramenta do turno vira um bloco ao lado dele, até oito; as anteriores viram um número. A que deu erro fica
-  vermelha, com um X. Numa coluna estreita os blocos somem.
+- **Blocos:** cada ferramenta do turno vira um bloco ao lado dele. As seguidas do mesmo tipo dividem um bloco, com o ícone e o
+  número. Cabem oito blocos; **+N** conta as ferramentas anteriores. A que deu erro fica vermelha, com um X, e nunca entra no
+  bloco das que deram certo. Numa coluna estreita os blocos somem.
 - **Mascotes menores:** um por subagente da CLI trabalhando, até três.
 
 O companheiro usa o mesmo visual do [Mundo](ao-vivo.md#mundo): em **Pixel art**, ele também aparece em pixel art. A opção é **Visual do
@@ -306,6 +307,8 @@ Três ações mexem na conversa sem ser uma mensagem comum. Cada uma aparece só
 
 **Voltar para antes de uma mensagem.** Passe o mouse sobre uma mensagem sua e clique na seta de voltar. Ela e tudo o que veio
 depois saem da conversa, e o agent não lembra mais delas. O texto volta para o campo, pronto para você editar e mandar de novo.
+Se a mensagem levava a [tela atual](assistente.md#ao-lado-de-qualquer-tela), o campo não a mostra, mas o reenvio a leva; apagar tudo e
+escrever outra mensagem a tira. A resposta a uma pergunta volta com a pergunta, para o agent saber o que você respondeu.
 A tarefa precisa estar parada e sem mensagens na fila. A primeira mensagem não tem a seta: para mudá-la, use
 **Editar e reenviar**.
 
@@ -368,6 +371,7 @@ da conversa, com o contexto, as opções e o motivo da recomendação. Podem ser
   Comandos (`/compact`) e pedidos a um bot ou ao assistente não contam como resposta.
 - **Você responde quando quiser.** Com o agent trabalhando, a resposta entra na [fila](#campo-da-conversa) e sai no fim do
   turno. Se ele a ler antes pela ferramenta, ela só chega de novo se tiver anexo, esforço próprio ou texto muito longo.
+- **Na conversa**, a sua resposta aparece com a pergunta citada acima dela. Copiar leva só a resposta.
 - **Se ele terminar com perguntas abertas**, a tarefa mostra que fez uma pergunta, e a sua resposta abre outro turno.
 - O agent pode mudar a recomendação ou desistir da pergunta, mas nunca responder por você.
 

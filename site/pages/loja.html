@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Loja do agent-vision</title>
+{{head}}
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="icone.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600;800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+:root{color-scheme:light dark;--sky:light-dark(#abdcff,#16294d);--sky2:light-dark(#d8efff,#24477a);--onsky:light-dark(#0f1830,#f7eedb);--h1:light-dark(#8cc6ee,#1e3a68);--cream:light-dark(#f7eedb,#131a2e);--paper:light-dark(#fffaf0,#1e2745);--ink:light-dark(#141c33,#f7eedb);--soft:light-dark(#4a5470,#b9c0d4);--line:light-dark(#dccfb3,#364264);--bark:light-dark(#7a4f36,#6b4836);--orange:#ff9f45;--night:#121829;--code:light-dark(#efe3c8,#131a2e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--cream);color:var(--ink);font:17px/1.6 Geist,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,h4{font-family:Gabarito,"Trebuchet MS",sans-serif;line-height:1.15;margin:0;text-wrap:balance}p{margin:0}a{color:inherit;text-underline-offset:3px}img,svg{display:block;max-width:100%}ul{margin:0;padding:0;list-style:none}
+code,pre{font-family:"Geist Mono",ui-monospace,monospace}.in{max-width:1000px;margin:auto;position:relative}
+button,input{font:600 16px Geist,system-ui,sans-serif;min-height:46px;border-radius:12px;border:2px solid var(--line);background:var(--paper);color:var(--ink);padding:0 18px}button{cursor:pointer}input{font-weight:400;width:min(100%,360px)}
+:focus-visible{outline:3px solid var(--orange);outline-offset:3px}[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="stylesheet" href="store.css">
+</head>
+<body>
+<style>
+.hero{background:linear-gradient(var(--sky),var(--sky2));color:var(--onsky);padding:0 max(5vw,18px);position:relative;overflow:clip}.hero .land{position:absolute;inset:auto 0 0;width:100%;height:55%;max-width:none}
+nav{display:flex;align-items:center;gap:4px 22px;padding:14px 0;font-weight:500;font-size:16px}nav a{text-decoration:none;min-height:44px;display:inline-flex;align-items:center}nav a:hover{text-decoration:underline}nav .logo{font:800 23px Gabarito,sans-serif;margin-right:auto;gap:8px}
+.top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:end}.top>div{padding:clamp(20px,4vw,48px) 0 clamp(36px,5vw,60px)}.top h1{font-size:clamp(38px,6vw,64px);font-weight:800;line-height:1.05;letter-spacing:-.015em}.top p{font-size:clamp(17px,1.7vw,20px);margin-top:14px;max-width:44ch}.top img{width:clamp(130px,23vw,250px);height:auto;margin-bottom:-14px}
+@media(max-width:480px){nav .hide{display:none}.top img{width:118px}}
+</style>
+<style>
+.in{max-width:1180px}.hero .top>div{padding-bottom:clamp(56px,7vw,90px)}#cast{display:flex;align-items:flex-end;align-self:end;gap:6px;padding-bottom:26px}#cast .masc{height:clamp(62px,9vw,112px)}
+@media(max-width:700px){.top{grid-template-columns:1fr}.hero .top>div{padding-bottom:0}.hero .top>#cast{padding:0 0 30px}}
+</style>
+<header class="hero"><svg class="land" viewBox="0 0 1600 300" preserveAspectRatio="none" aria-hidden="true"><path d="M0 170Q260 40 620 130T1180 100T1600 150V300H0z" fill="var(--h1)"/></svg>
+<div class="in"><nav aria-label="Principal"><a class="logo" href="index.html"><img src="icone.png" alt="" width="38" height="38">agent-vision</a><a class="hide" href="index.html">Início</a><a href="docs/index.html">Docs</a><a href="novidades.html">Novidades</a><a class="hide" href="index.html#instalar">Instalar</a><a class="hide" href="https://github.com/pedroluizmossi/agent-vision">GitHub</a></nav>
+<div class="top"><div><h1>Loja</h1><p>Temas, mascotes, plugins e agents prontos para o agent-vision. Você instala com um clique, dentro do app, sem esperar uma versão nova dele.</p></div><div id="cast" aria-hidden="true"></div></div></div></header>
+
+<style>
+main{padding:0 max(5vw,18px) 90px}main section{margin-top:clamp(52px,7vw,88px)}main h2{font-size:clamp(30px,4.2vw,44px);font-weight:800;letter-spacing:-.015em}.lead{color:var(--soft);margin-top:10px;max-width:62ch}#shop>section:first-child{margin-top:40px}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin-top:28px}.cl{background:var(--paper);border-radius:20px;padding:clamp(20px,3vw,30px);box-shadow:8px 9px 0 light-dark(#0a102014,#00000045)}.cl h3{font-size:26px}.cl>p{color:var(--soft);margin-top:6px}
+.cl ul{margin-top:14px}.cl li{border-top:2px solid var(--line)}.cl li a{display:grid;grid-template-columns:104px minmax(0,1fr);gap:16px;align-items:center;padding:12px 0;text-decoration:none}.cl li:last-child a{padding-bottom:0}.cl .cv{aspect-ratio:16/10;border-radius:8px;--z:.13}.cl li b{display:block;font-weight:600}.cl li a:hover b{text-decoration:underline}.cl .why{color:var(--soft);font-size:16px;line-height:1.4;display:block}
+.bar{display:flex;flex-wrap:wrap;gap:10px;margin-top:24px}.bar button{padding:0 16px}.bar [aria-pressed=true]{background:var(--ink);color:var(--cream);border-color:var(--ink)}.bar button small{font:inherit;font-weight:400;opacity:.75;margin-left:6px}
+#what{color:var(--soft);min-height:1.6em;margin:16px 0 22px}#all{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}.find{margin-top:20px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}.find label{font-weight:600}
+.how{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px clamp(24px,4vw,52px);margin-top:28px}.how h3{font-size:23px;margin-bottom:8px}.how p{color:var(--soft)}
+.btn{display:inline-flex;align-items:center;min-height:50px;padding:0 24px;border-radius:14px;font-weight:600;text-decoration:none;background:var(--orange);color:#141c33;box-shadow:0 4px 0 #b9641a}.btn:hover{background:#ffb066}.go{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;margin-top:30px}
+.msg{font-size:19px;padding-top:40px}
+dialog{border:0;padding:0;margin:auto;width:min(880px,calc(100% - 24px));max-height:calc(100dvh - 32px);border-radius:22px;background:var(--paper);color:var(--ink);overflow:auto}dialog::backdrop{background:#0a1020b3}html:has(dialog[open]){overflow:hidden}
+.page .cv{aspect-ratio:21/9}.page .tx{padding:clamp(20px,4vw,38px)}.page h2{font-size:clamp(30px,5vw,42px);font-weight:800}.page .meta{color:var(--soft);margin-top:4px}.page h3{font-size:21px;margin:28px 0 8px}.page .tx>p{max-width:66ch}.page .about{margin-top:16px;font-size:18px}
+.page ul{list-style:disc;padding-left:22px}.page li{margin-top:5px}.page blockquote{margin:0;display:grid;gap:10px}.page blockquote p{border-radius:16px;padding:12px 18px;white-space:pre-line;overflow-wrap:anywhere}.page blockquote p:first-child{background:var(--orange);color:#141c33;justify-self:end;border-bottom-right-radius:4px}.page blockquote p:last-child{background:var(--code);justify-self:start;border-bottom-left-radius:4px}
+.page .shots{display:grid;gap:14px;margin-top:28px}.page .shots img{width:100%;height:auto;border-radius:12px;border:1px solid var(--line)}.page code{background:var(--code);border-radius:5px;padding:1px 6px;font-size:.88em}.page details{margin-top:10px}.page summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+.close{position:sticky;top:12px;z-index:2;float:right;margin:12px 12px -58px 0}
+@media(max-width:960px){#all{grid-template-columns:1fr 1fr}.cols{grid-template-columns:1fr}}@media(max-width:700px){.how{grid-template-columns:1fr}}@media(max-width:560px){#all{grid-template-columns:1fr}.page .cv{aspect-ratio:16/9}}
+</style>
+<main><div class="awning" aria-hidden="true"></div><div class="in">
+<p class="msg" id="msg">Carregando o catálogo. Se demorar, <a href="https://github.com/pedroluizmossi/agent-vision-store#o-que-já-tem">veja os pacotes no GitHub</a>.</p>
+<div id="shop" hidden>
+<section aria-label="Destaques"><div class="feat" id="feat"></div></section>
+<section><h2>Coleções</h2><p class="lead">Pacotes que funcionam bem juntos. No app, você desmarca o que não quer e instala o resto de uma vez.</p><div class="cols" id="cols"></div></section>
+<section id="tudo"><h2>Tudo o que tem na Loja</h2><p class="lead" id="sum"></p>
+<div class="find"><label for="q">Buscar</label><input id="q" type="search" placeholder="git, tema, documentação"></div>
+<div class="bar" id="bar" role="group" aria-label="Tipo de pacote"></div><p id="what" aria-live="polite"></p><div id="all"></div></section>
+</div>
+<section><h2>Como instalar</h2><p class="lead">A Loja fica dentro do app, no botão <b>Loja</b> do cabeçalho. Esta página só mostra o que há nela.</p>
+<div class="how"><div><h3>Experimente antes</h3><p>Num tema, mascote ou visual do Mundo, <b>Experimentar</b> muda o app inteiro na hora, sem instalar nada. Gostou, clique em <b>Manter</b>.</p></div>
+<div><h3>Leia o que entra</h3><p>Antes de instalar, você lê o texto que os agents vão seguir e vê o que um plugin pede: rede, permissões e o comando que ele roda.</p></div>
+<div><h3>Nada age sozinho</h3><p>Plugins e servidores MCP chegam desligados, e você liga quando quiser. Um plugin é um programa: no Linux ele roda isolado do resto do sistema; no Windows, sem esse isolamento.</p></div></div>
+<p class="lead" style="margin-top:26px">Por enquanto, a Loja só tem pacotes publicados pelo projeto. O catálogo é assinado, e o app recusa um arquivo diferente do que foi publicado.</p>
+<div class="go"><a class="btn" href="index.html#instalar">Instalar o agent-vision</a><a href="docs/guias/app/loja.html">Guia da Loja</a></div></section>
+</div></main>
+<dialog id="page" class="page" aria-labelledby="pname"></dialog>
+<style>footer{background:var(--night);color:#b9c0d4;padding:26px max(5vw,18px) 36px}footer .in{display:flex;flex-wrap:wrap;gap:4px 26px;align-items:center;font-size:16px}footer a{min-height:44px;display:inline-flex;align-items:center}footer span{margin-right:auto}</style>
+<footer><div class="in"><span>Lido direto do catálogo que o app usa</span><a href="https://github.com/pedroluizmossi/agent-vision-store">Código dos pacotes</a><a href="index.html">Voltar ao início</a></div></footer>
+<script src="store.js"></script>
+<script>
+{
+const { make, pt, cover, card, TYPES, typeLine, latest } = LOJA;
+const $ = id => document.getElementById(id);
+const day = iso => new Date(iso + 'T12:00:00').toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
+const list = items => make('ul', {}, ...items.map(i => make('li', {}, ...[i].flat())));
+const code = text => make('code', { textContent: text });
+
+const page = pkg => {
+  const p = pkg.page ?? {}, version = latest(pkg), plugin = pkg.items.find(i => i.type === 'plugin');
+  const author = /^[A-Za-z0-9-]+$/.test(pkg.author) ? make('a', { href: 'https://github.com/' + pkg.author, textContent: pkg.author }) : pkg.author;
+  const title = text => make('h3', { textContent: text });
+  const box = make('div', { className: 'tx' },
+    make('h2', { id: 'pname', textContent: pt(pkg.name) }),
+    make('p', { className: 'meta' }, typeLine(pkg) + ', versão ' + pkg.latest + ', por ', author),
+    make('p', { className: 'about', textContent: pt(p.about) || pt(pkg.summary) }));
+  if (p.shots?.length) box.append(make('div', { className: 'shots' }, ...p.shots.map(LOJA.shot)));
+  if (p.uses?.length) box.append(title('Para que serve'), list(p.uses.map(pt)));
+  if (p.example) box.append(title('Um exemplo'), make('blockquote', {}, make('p', { textContent: pt(p.example.ask) }), make('p', { textContent: pt(p.example.answer) })));
+  if (plugin) {
+    const { asks, needs } = plugin, scopes = asks.scopes.flatMap((s, i) => [i ? ', ' : '', code(s)]);
+    box.append(title('O que ele pede'), list([asks.network ? 'Acesso à rede.' : 'Não pede acesso à rede.',
+      scopes.length ? ['Permissões no agent-vision: ', ...scopes, '.'] : 'Nenhuma permissão no agent-vision.', ...(needs ? ['No computador: ' + pt(needs) + '.'] : [])]));
+  }
+  box.append(title('Instalar'), make('p', {}, 'No app, abra a ', make('b', { textContent: 'Loja' }), ' e procure por “' + pt(pkg.name) + '”. Pede o agent-vision ' + version.min_app + ' ou mais novo.'),
+    make('div', { className: 'go' }, make('a', { className: 'btn', href: 'index.html#instalar', textContent: 'Ainda não tenho o app' }), make('a', { href: LOJA.repo + '/tree/main/packages/' + pkg.id, textContent: 'Ver os arquivos' })));
+  if (p.changes?.length) box.append(make('details', {}, make('summary', { textContent: 'O que mudou em cada versão' }),
+    ...p.changes.flatMap(c => [title(c.version + ', ' + day(c.date)), list(c.notes.map(pt))])));
+  return [make('button', { type: 'button', className: 'close', textContent: 'Fechar', onclick: () => $('page').close() }), p.shots?.length ? '' : cover(pkg), box];
+};
+
+LOJA.load().then(({ packages, featured, collections }) => {
+  $('feat').append(...featured.slice(0, 3).map(({ pkg, title, text }, i) => card(pkg, { title, text, big: !i })));
+  $('feat').parentElement.hidden = !featured.length;
+  $('cols').append(...collections.map(c => make('article', { className: 'cl', id: 'colecao-' + c.id }, make('h3', { textContent: pt(c.name) }), make('p', { textContent: pt(c.about) }),
+    make('ul', {}, ...c.packages.map(({ pkg, why }) => make('li', {}, make('a', { href: '#' + pkg.id }, cover(pkg), make('span', {}, make('b', { textContent: pt(pkg.name) }), make('span', { className: 'why', textContent: why }))))))))) ;
+  $('cols').parentElement.hidden = !collections.length;
+  $('sum').textContent = packages.length + ' pacotes. Um pacote pode trazer mais de um tipo, como uma skill e o preset que a usa.';
+  $('cast').append(...packages.filter(p => p.types.includes('mascot')).slice(0, 4).map((p, i) => LOJA.mascot(p, ['working', 'done', 'thinking', 'reading'][i])));
+
+  const cards = packages.map(pkg => Object.assign(card(pkg), { pkg, hay: [pt(pkg.name), pt(pkg.summary), pt(pkg.page?.about), pkg.author, typeLine(pkg)].join(' ').toLowerCase() }));
+  $('all').append(...cards);
+  let type = '';
+  const draw = () => {
+    const words = $('q').value.trim().toLowerCase().split(/\s+/);
+    let hits = 0;
+    for (const c of cards) { c.hidden = !((!type || c.pkg.types.includes(type)) && words.every(w => c.hay.includes(w))); hits += !c.hidden; }
+    $('what').textContent = hits ? (type ? TYPES[type][2] : '') : 'Nenhum pacote com isso.';
+    for (const b of $('bar').children) b.setAttribute('aria-pressed', b.dataset.type === type);
+  };
+  const types = Object.keys(TYPES).filter(t => packages.some(p => p.types.includes(t)));
+  $('bar').append(...['', ...types].map(t => {
+    const b = make('button', { type: 'button', onclick: () => { type = t; draw(); } }, t ? TYPES[t][1][0].toUpperCase() + TYPES[t][1].slice(1) : 'Tudo', make('small', { textContent: packages.filter(p => !t || p.types.includes(t)).length }));
+    b.dataset.type = t;
+    return b;
+  }));
+  $('q').oninput = draw;
+  draw();
+  $('msg').hidden = true;
+  $('shop').hidden = false;
+
+  // O endereço guarda o pacote aberto, então dá para mandar o link de um.
+  const dialog = $('page');
+  const go = () => {
+    const pkg = packages.find(p => '#' + p.id === location.hash);
+    if (!pkg) { dialog.close(); if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView(); return; }
+    dialog.replaceChildren(...page(pkg));
+    if (!dialog.open) dialog.showModal();
+    dialog.scrollTop = 0;
+  };
+  dialog.addEventListener('close', () => { if (packages.some(p => '#' + p.id === location.hash)) history.replaceState(null, '', location.pathname + location.search); });
+  dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
+  addEventListener('hashchange', go);
+  go();
+}).catch(() => {
+  $('msg').replaceChildren('Não consegui ler o catálogo agora. ', make('a', { href: LOJA.repo + '#o-que-já-tem', textContent: 'Veja os pacotes no GitHub' }), '.');
+});
+}
+</script>
+</body></html>

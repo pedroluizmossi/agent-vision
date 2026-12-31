@@ -480,9 +480,10 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "task_message",
-        doc: "Manda uma mensagem a uma tarefa, como o usuário faria na conversa dela: continua o trabalho, pede um \
-              ajuste. Numa tarefa que esta conversa delegou segue o nível; em qualquer outra, espera o usuário \
-              aprovar.",
+        doc: "Manda uma mensagem a uma tarefa, parada ou rodando, como o usuário faria na conversa dela: continua o \
+              trabalho, pede um ajuste. `delivery` diz onde ela ficou: `new_turn` (abriu um turno), `enters_turn` (o agent a lê \
+              no turno em andamento) ou `queued` (espera o turno acabar). Nenhum deles quer dizer que ela já foi lida. Numa \
+              tarefa que esta conversa delegou segue o nível; em qualquer outra, espera o usuário aprovar.",
         params: &[
             param("id", ParamKind::Text, true, "O id da tarefa, ou o começo dele."),
             param("text", ParamKind::Text, true, "A mensagem completa."),

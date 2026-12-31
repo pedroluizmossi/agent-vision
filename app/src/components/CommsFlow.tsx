@@ -8,7 +8,7 @@ import "@xyflow/react/dist/base.css";
 import type { TFunction } from "i18next";
 import { CircleXIcon, CornerDownRightIcon, GitMergeIcon, RepeatIcon, ShieldAlertIcon, ShieldCheckIcon, ShieldQuestionIcon, SquareArrowOutUpRightIcon, FileCheckIcon, MessageCircleQuestionIcon, MessagesSquareIcon, MinusIcon, PlusIcon, ScanIcon, UserIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { AGENT_SHORT_LABEL, isSettled, type AgentMessage, type Task } from "@/api";
+import { AGENT_SHORT_LABEL, isSettled, type AgentMessage, type Task, type TaskStatus } from "@/api";
 import type { CommsReview } from "@/bindings/core";
 import { useNow } from "@/hooks/use-now";
 import { useElementWidth } from "@/hooks/use-element-width";
@@ -28,7 +28,7 @@ import { CommsExpand } from "./CommsExpand";
 import { laneColor, laneLabels, type LaneNames } from "./CommsLanes";
 import { Ago } from "./LiveTime";
 import { PlainButton } from "./PlainButton";
-import { StatusDot } from "./StatusBadge";
+import { STATUS_COLOR, StatusDot } from "./StatusBadge";
 import { TaskFace } from "./TaskFace";
 
 // Tela larga: organograma de cima para baixo.
@@ -62,6 +62,10 @@ type CardNode = Node<{
   height: number;
   /** No canvas do Ao vivo o cartão se arrasta por qualquer parte. */
   movable: boolean;
+  /** A cor da faixa e da borda, em `--chat`: a do participante ou, no Ao vivo, a do estado. */
+  tone: CSSProperties;
+  /** No Ao vivo, quem terminou ou não tem estado chama menos atenção do que quem trabalha. */
+  calm: boolean;
   /** Sem dar sinal há mais tempo que o limite de tarefa parada. */
   stalled: boolean;
   teamCost: string | null;
@@ -70,6 +74,11 @@ type CardNode = Node<{
   selected: boolean;
   onSelect: () => void;
 }, "agent">;
+
+const NEUTRAL_LINE = "color-mix(in oklab, var(--color-fg) 35%, var(--color-line))";
+
+/** O estado que dá a cor do cartão no Ao vivo. Uma sessão ou um subagente da CLI só diz se está ativo; o usuário e o resumo não têm estado. */
+const stateOf = (card: CommsFlowCard, task: Task | null): TaskStatus | null => task?.status ?? (card.live?.active ? "running" : null);
 
 const isUser = (card: CommsFlowCard) => card.key === USER_KEY;
 const heightOf = (card: CommsFlowCard, narrow: boolean) => (isUser(card) || card.note ? USER_HEIGHT : narrow ? NARROW_HEIGHT : HEIGHT);
@@ -136,7 +145,7 @@ function CardMeta({ task, teamCost }: { task: Task; teamCost: string | null }) {
   );
 }
 
-function AgentCard({ data: { card, link, label, cli, task, width, narrow, height, movable, stalled, teamCost, review, selected, onSelect } }: NodeProps<CardNode>) {
+function AgentCard({ data: { card, link, label, cli, task, width, narrow, height, movable, tone, calm, stalled, teamCost, review, selected, onSelect } }: NodeProps<CardNode>) {
   const { t } = useTranslation();
   const user = isUser(card);
   const slim = user || !!card.note;
@@ -190,8 +199,15 @@ function AgentCard({ data: { card, link, label, cli, task, width, narrow, height
   );
   return (
     <div
-      style={{ ...laneColor(card), width, height }}
-      className={cx("relative overflow-hidden rounded-lg border border-s-4 border-[color-mix(in_oklab,var(--chat)_40%,var(--color-line))] border-s-[var(--chat)]", waits ? "border-waiting border-s-waiting bg-[color-mix(in_oklab,var(--color-waiting)_16%,var(--color-bg))]" : stalled ? "border-waiting border-s-waiting bg-bg" : "bg-bg", selected && "outline-primary outline-2")}
+      style={{ ...tone, width, height }}
+      className={cx(
+        "relative overflow-hidden rounded-lg border border-s-4",
+        calm
+          ? "border-[color-mix(in_oklab,var(--chat)_15%,var(--color-line))] border-s-[color-mix(in_oklab,var(--chat)_60%,var(--color-line))]"
+          : "border-[color-mix(in_oklab,var(--chat)_40%,var(--color-line))] border-s-[var(--chat)]",
+        waits ? "border-waiting border-s-waiting bg-[color-mix(in_oklab,var(--color-waiting)_16%,var(--color-bg))]" : stalled ? "border-waiting border-s-waiting bg-bg" : "bg-bg",
+        selected && "outline-primary outline-2",
+      )}
     >
       <Handle id="top" type="source" position={Position.Top} isConnectable={false} className="opacity-0" />
       <Handle id="bottom" type="source" position={Position.Bottom} isConnectable={false} className="opacity-0" />
@@ -284,11 +300,13 @@ interface FlowInput extends ReturnType<typeof commsFlow> {
 }
 
 /** Os cartões e as linhas do React Flow, com cada cartão na posição de `at`. */
-export function flowElements({ cards, talks, names, reviews, selection, onSelect, narrow, width, at, movable, stalled, mode, t }: FlowInput & {
+export function flowElements({ cards, talks, names, reviews, selection, onSelect, narrow, width, at, movable, byState = false, stalled, mode, t }: FlowInput & {
   narrow: boolean;
   width: number;
   at: ReadonlyMap<string, { x: number; y: number }>;
   movable: boolean;
+  /** No Ao vivo a cor diz o estado; no Fluxo, quem é o participante, como nas mensagens e nas Raias. */
+  byState?: boolean;
   stalled?: (task: Task) => boolean;
   mode: CostDisplay;
   t: TFunction;
@@ -300,6 +318,7 @@ export function flowElements({ cards, talks, names, reviews, selection, onSelect
   const labels = laneLabels(cards, names, t);
   const nodes: CardNode[] = cards.map((card, i) => {
     const agent = card.node && names.agent(card.node);
+    const state = stateOf(card, taskOf(card));
     return {
       id: card.key,
       type: "agent",
@@ -311,6 +330,8 @@ export function flowElements({ cards, talks, names, reviews, selection, onSelect
       data: {
         card, label: labels[i]!,
         link: card.node && !sameNode(card.node, names.current) ? names.link(card.node) : null, width: cardWidth, narrow, movable,
+        tone: byState ? { "--chat": state ? STATUS_COLOR[state] : "var(--color-muted-fg)" } as CSSProperties : laneColor(card),
+        calm: byState && (!state || isSettled(state)),
         stalled: !!stalled && !!taskOf(card) && stalled(taskOf(card)!),
         height: heightOf(card, narrow) + (narrow && marked(card) ? MARKS_HEIGHT : 0),
         teamCost: isUser(card) ? null : teamCost(cards, card, taskOf, mode),
@@ -326,7 +347,7 @@ export function flowElements({ cards, talks, names, reviews, selection, onSelect
     ...cards.filter((card) => card.parent !== null).map((card): Edge => {
       const task = taskOf(card);
       const status = task?.status;
-      const stroke = task && needsUser(task) ? "var(--color-waiting)" : status === "running" ? "var(--color-running)" : status === "failed" ? "var(--color-failed)" : "color-mix(in oklab, var(--color-fg) 35%, var(--color-line))";
+      const stroke = task && needsUser(task) ? "var(--color-waiting)" : status === "running" ? "var(--color-running)" : status === "failed" ? "var(--color-failed)" : NEUTRAL_LINE;
       return {
         id: `tree:${card.key}`, source: card.parent!, target: card.key, type: "smoothstep",
         sourceHandle: narrow ? "stem" : "bottom", targetHandle: narrow ? "left" : "top",
@@ -353,7 +374,7 @@ export function flowElements({ cards, talks, names, reviews, selection, onSelect
       }];
     }),
     ...talks.map(({ from, to, messages }): Edge => {
-      const stroke = laneColor(cards.find((card) => card.key === from)!)["--chat" as keyof CSSProperties] as string;
+      const stroke = byState ? NEUTRAL_LINE : laneColor(cards.find((card) => card.key === from)!)["--chat" as keyof CSSProperties] as string;
       const both = new Set(messages.map((m) => m.from && JSON.stringify(m.from))).size > 1;
       const arrow = { type: MarkerType.ArrowClosed, color: stroke };
       // De lado no painel; no organograma, por baixo dos dois, ou direto do usuário para o topo do cartão.
