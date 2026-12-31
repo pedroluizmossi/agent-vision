@@ -233,8 +233,8 @@ export function ChatView({ task, compact = false, details, subagent, decorate }:
         closed={closed}
         onSend={(...args) => {
           scrollToEnd();
-          const [text, attachments, options, question] = args;
-          return chat.send(text, attachments, options, question, decorate && ((own) => decorate(own, toldScreen([
+          const [text, attachments, options, question, resend] = args;
+          return chat.send(text, attachments, options, question, resend, decorate && ((own) => decorate(own, toldScreen([
             ...chat.messages.filter((m) => m.role === "user").map(messageText), ...(task.queue ?? []).map((item) => item.text),
           ]))));
         }}

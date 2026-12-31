@@ -2,7 +2,7 @@ import { cloneElement, Fragment, lazy, Suspense, useMemo, useRef, useState, type
 import { useQueries } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, CircleXIcon, ClockIcon, NetworkIcon, RadioIcon, SquareArrowOutUpRightIcon, XIcon } from "lucide-react";
+import { CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, CircleXIcon, ClockIcon, MessagesSquareIcon, NetworkIcon, RadioIcon, SquareArrowOutUpRightIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { AGENT_LABEL, isSettled, type CliSubagent, type ActiveSession, type Task } from "@/api";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
@@ -19,10 +19,10 @@ import { useChats, useChatSubtasks, useProjects, useRunningActivity, useTaskActi
 import { useDismissedAttention } from "@/lib/dismissed-attention";
 import { basename, count, elapsed, relative } from "@/lib/format";
 import { panelsAsText } from "@/lib/agent-panel-text";
-import { messageLine } from "@/lib/comms";
+import { messageLine, nodeKey, receiverKey, senderKey, useCommsTrees } from "@/lib/comms";
 import { questionsForUser } from "@/lib/asked-question";
 import type { AnswerKind } from "@/lib/attention";
-import { foldDone, justFinished, liveAnswers, liveTeams, sessionHelpers, taskHelpers, type LiveHelper, type LiveTeam } from "@/lib/live-board";
+import { foldDone, justFinished, liveAnswers, liveTalks, liveTeams, sessionHelpers, taskHelpers, type LiveHelper, type LiveTeam } from "@/lib/live-board";
 import { LIVE_LAYOUT_KEY, openInFlow, type LiveLayout } from "@/lib/live-layout";
 import { projectOf } from "@/lib/projects";
 import { hasProcess, useResourceUsage, useServices } from "@/lib/services";
@@ -123,6 +123,11 @@ export function LiveBoard() {
     ? navigate({ to: conversationRoute(helper.task), params: { taskId: helper.task.id }, search: { subagent: helper.id } })
     : navigate({ to: "/sessions/$agent/$sessionId", params: { agent: helper.agent, sessionId: helper.id } }));
 
+  // Na lista, a linha tracejada do canvas é uma linha de texto em cada equipe que fala com outro agent da tela.
+  const list = layout === "list";
+  const trees = useCommsTrees(list ? [...teams.map(({ root }) => root.id), ...finished.map((task) => task.id)] : []);
+  const talks = useTalks(list, teams, finished, sessions, trees);
+
   const working = ordered.length + sessions.length;
   const task = opened?.kind === "task" ? tasks.find((other) => other.id === opened.id) : undefined;
   const session = opened?.kind === "session" ? sessions.find((other) => other.id === opened.id) : undefined;
@@ -210,7 +215,8 @@ export function LiveBoard() {
               <ul className="flex flex-col gap-3">
                 {ordered.map((team) => (
                   <TeamCard key={team.root.id} team={team} project={projectName(team.root.origin_dir ?? team.root.cwd)}
-                    stalled={stalled} helpers={helpers} opened={opened?.id ?? null} onOpen={(id) => open({ kind: "task", id })} />
+                    stalled={stalled} helpers={helpers} opened={opened?.id ?? null} onOpen={(id) => open({ kind: "task", id })}
+                    talks={talks.filter(({ ends }) => [team.root, ...team.members.map((m) => m.task)].some((task) => ends.includes(taskKey(task))))} onTalk={open} />
                 ))}
                 {sessions.map((item) => (
                   <SessionRow key={`${item.agent}:${item.id}`} session={item} project={projectName(item.cwd)} now={now} helpers={helpers}
@@ -234,6 +240,38 @@ export function LiveBoard() {
       {aside}
     </div>
   );
+}
+
+const taskKey = (task: Pick<Task, "id">) => nodeKey({ kind: "task", id: task.id });
+
+/** Uma conversa de lado na lista: quem fala com quem, quantas mensagens e o que o clique abre (quem recebeu a última). */
+interface TalkLine {
+  ends: string[];
+  from: string;
+  to: string;
+  both: boolean;
+  total: number;
+  open: NonNullable<Opened>;
+}
+
+function useTalks(on: boolean, teams: LiveTeam[], finished: Task[], sessions: ActiveSession[], trees: ReturnType<typeof useCommsTrees>): TalkLine[] {
+  const { t } = useTranslation();
+  if (!on) return [];
+  const agents = new Map<string, { key: string; parent: string | null; name: string; open: NonNullable<Opened> }>();
+  const add = (task: Task, name: string, parent: string | null) => agents.set(taskKey(task), { key: taskKey(task), parent, name, open: { kind: "task", id: task.id } });
+  for (const { root, members } of teams) {
+    add(root, taskName(root), null);
+    for (const { task } of members) add(task, task.role || taskName(task), taskKey({ id: task.parent_id ?? root.id }));
+  }
+  for (const task of finished) add(task, taskName(task), null);
+  for (const session of sessions) {
+    const key = nodeKey({ kind: "session", agent: session.agent, id: session.id });
+    agents.set(key, { key, parent: null, name: session.title || t("session.untitled"), open: { kind: "session", id: session.id } });
+  }
+  return liveTalks([...agents.values()], Object.values(trees)).map(({ from, to, messages }) => ({
+    ends: [from, to], from: agents.get(from)!.name, to: agents.get(to)!.name, both: new Set(messages.map(senderKey)).size > 1, total: messages.length,
+    open: agents.get(receiverKey(messages.at(-1)!))!.open,
+  }));
 }
 
 function Section({ title, total, tone, children }: { title: string; total?: number; tone?: string; children: ReactNode }) {
@@ -306,8 +344,10 @@ function AskRow({ task, kind, root, startOpen, onLocate, onDismiss }: {
   );
 }
 
-function TeamCard({ team: { root, members }, project, stalled, helpers, opened, onOpen }: {
+function TeamCard({ team: { root, members }, project, stalled, helpers, opened, onOpen, talks, onTalk }: {
   team: LiveTeam;
+  talks: TalkLine[];
+  onTalk: (opened: NonNullable<Opened>) => void;
   helpers: LiveHelper[];
   project: string | null;
   stalled: (task: Task) => boolean;
@@ -371,6 +411,15 @@ function TeamCard({ team: { root, members }, project, stalled, helpers, opened, 
             </PlainButton>
           </li>
         )}
+        {talks.map((talk) => (
+          <li key={talk.ends.join("|")}>
+            <PlainButton onClick={() => onTalk(talk.open)} className="text-muted-fg hover:bg-muted/60 hover:text-fg flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-start text-xs">
+              <MessagesSquareIcon aria-hidden className="size-3.5 shrink-0" />
+              <span className="min-w-0 truncate">{talk.from} {talk.both ? "↔" : "→"} {talk.to}</span>
+              <span className="shrink-0 tabular-nums">{t("comms.treeMessages", { count: talk.total })}</span>
+            </PlainButton>
+          </li>
+        ))}
       </ul>
     </li>
   );

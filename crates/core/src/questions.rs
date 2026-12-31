@@ -56,6 +56,10 @@ pub struct AgentQuestion {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub answer: Option<String>,
+    /// Quem escreveu a resposta, se não foi o usuário (ADR 0114).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub author: Option<crate::model::MessageAuthor>,
     /// A mensagem da fila que leva a resposta, se ela não saiu na hora e não tem nada além do que está em `answer`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -131,6 +135,7 @@ impl AgentQuestion {
             reason: None,
             state: QuestionState::Open,
             answer: None,
+            author: None,
             message: None,
             created_at: Utc::now(),
         };

@@ -200,7 +200,11 @@ handback: boolean,
 /**
  * O que a mensagem é numa árvore de tarefas do av (ADR 0026); `None` no resto.
  */
-tag?: MessageTag, sent_at: string | null, delivered_at: string | null, read_at: string | null, };
+tag?: MessageTag, 
+/**
+ * O assistente ou o bot que a escreveu em nome do usuário (ADR 0114). `from` é a conversa dele, que pode ser de outra árvore.
+ */
+author?: MessageAuthor, sent_at: string | null, delivered_at: string | null, read_at: string | null, };
 
 /**
  * Uma pergunta do agent ao usuário. As opções são as letras A, B, C..., na ordem.
@@ -226,6 +230,10 @@ reason?: string, state: QuestionState,
  * A resposta do usuário, ou o motivo de o agent ter desistido.
  */
 answer?: string, 
+/**
+ * Quem escreveu a resposta, se não foi o usuário (ADR 0114).
+ */
+author?: MessageAuthor, 
 /**
  * A mensagem da fila que leva a resposta, se ela não saiu na hora e não tem nada além do que está em `answer`.
  */
@@ -300,6 +308,8 @@ path: string,
  * texto UTF-8 é `application/octet-stream`, só para baixar.
  */
 mime: string, };
+
+export type AuthorKind = "assistant" | "bot" | "other";
 
 /**
  * Quanto o agent pode agir sozinho (ADR 0050). Cada adapter traduz para as flags da sua CLI. A ordem das variantes
@@ -1296,7 +1306,11 @@ message_id?: string,
 /**
  * A tarefa que delegou esta a mandou no meio do turno (`send`, ADR 0094). Ausente: quem abriu o turno a escreveu.
  */
-from?: string, } | { "type": "turn_notes", notes: Array<TurnNote>, } | { "type": "rewound", to: number, 
+from?: string, 
+/**
+ * Quem a escreveu, se não foi o usuário nem quem delegou a tarefa. Ausente nas de antes da ADR 0114: não se sabe.
+ */
+author?: MessageAuthor, } | { "type": "turn_notes", notes: Array<TurnNote>, } | { "type": "rewound", to: number, 
 /**
  * Os arquivos que voltaram junto.
  */
@@ -1876,6 +1890,23 @@ conflicts: Array<string>,
  * Arquivos com mudança local no projeto que o merge sobrescreveria.
  */
 local_changes: Array<string>, };
+
+/**
+ * Quem escreveu uma mensagem em nome do usuário (ADR 0114). **Só diz a autoria:** entrega, alcance e aprovação não a leem.
+ */
+export type MessageAuthor = { kind: AuthorKind, 
+/**
+ * A conversa do assistente ou a execução do bot que a mandou. Pode ter sido apagada depois.
+ */
+task: string, 
+/**
+ * O nome dele na hora do envio.
+ */
+name: string, 
+/**
+ * O usuário aprovou o envio com um clique. `false`: o nível do assistente bastou.
+ */
+approved?: boolean, };
 
 /**
  * Estado de uma mensagem, do mais fraco ao mais forte.
@@ -2928,7 +2959,11 @@ enter_turn?: boolean,
 /**
  * A tarefa que delegou esta a mandou com `send` (ADR 0094). O turno que ela abrir, se não couber no de agora, é dela.
  */
-from?: string, };
+from?: string, 
+/**
+ * Quem a escreveu, se não foi o usuário ([`MessageAuthor`]). Não decide nada: só diz de quem é o texto.
+ */
+author?: MessageAuthor, };
 
 /**
  * Uma execução recente de um bot, só o que a lista mostra.
@@ -3191,7 +3226,11 @@ kind: string,
 /**
  * Trecho com o que casou entre `\u{2}` e `\u{3}`.
  */
-snippet: string, };
+snippet: string, 
+/**
+ * Numa mensagem do assistente ou de um bot, o nome de quem a escreveu (ADR 0114).
+ */
+author?: string, };
 
 /**
  * Uma tarefa encontrada pela busca (`GET /api/search`), com os trechos que casaram.
@@ -4043,7 +4082,11 @@ message_id?: string,
 /**
  * A tarefa que delegou esta a mandou no meio do turno (`send`, ADR 0094). Ausente: quem abriu o turno a escreveu.
  */
-from?: string, } | { "type": "turn_notes", notes: Array<TurnNote>, } | { "type": "rewound", to: number, 
+from?: string, 
+/**
+ * Quem a escreveu, se não foi o usuário nem quem delegou a tarefa. Ausente nas de antes da ADR 0114: não se sabe.
+ */
+author?: MessageAuthor, } | { "type": "turn_notes", notes: Array<TurnNote>, } | { "type": "rewound", to: number, 
 /**
  * Os arquivos que voltaram junto.
  */

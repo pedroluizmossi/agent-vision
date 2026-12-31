@@ -6,6 +6,7 @@ import type { Task, Watch } from "@/api";
 import { useCancelWatch, useWatches } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import { dateTimeShort } from "@/lib/format";
+import { openExternal } from "@/lib/links";
 import { validateRootSearch } from "@/router-search";
 
 /**
@@ -31,7 +32,7 @@ export function Watches({ task }: { task: Task }) {
       <ul className="flex flex-col">
         {open.map((watch) => (
           <li key={watch.id} className="flex min-w-0 items-center gap-2">
-            {watch.pull ? <a href={watch.pull} target="_blank" rel="noreferrer" className="min-w-0 truncate">{watch.title}</a>
+            {watch.pull ? <a href={watch.pull} target="_blank" rel="noreferrer" onClick={(e) => { e.preventDefault(); void openExternal(watch.pull!); }} className="min-w-0 truncate">{watch.title}</a>
               : watch.workflow ? <Link to="/workflows" search={(s) => ({ ...validateRootSearch(s), tab: "runs", run: watch.target })} className="min-w-0 truncate">{watch.title}</Link>
               : watch.service || watch.outcome === "deleted" ? <span className="min-w-0 truncate">{watch.title}</span> : (
               <Link to="/tasks/$taskId" params={{ taskId: watch.target }} search={(s) => s} className="min-w-0 truncate">{watch.title}</Link>

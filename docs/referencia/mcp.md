@@ -221,7 +221,7 @@ Põe ou troca a recomendação de uma pergunta sua ainda aberta.
 
 ### `question_status`
 
-Mostra as suas perguntas, com a resposta das respondidas; com `id`, só aquela. A resposta que você lê aqui não chega de novo como mensagem.
+Mostra as suas perguntas, com a resposta das respondidas; com `id`, só aquela. A resposta que você lê aqui não chega de novo como mensagem. `answered_by` só aparece quando não foi o usuário quem a escreveu.
 
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|

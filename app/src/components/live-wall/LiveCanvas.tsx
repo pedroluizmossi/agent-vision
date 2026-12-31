@@ -16,7 +16,7 @@ import { useCostDisplay } from "@/lib/cost";
 import { canvasPositions, DONE_KEY, liveFlow, type LiveHelper, type LiveTeam } from "@/lib/live-board";
 import { taskName } from "@/lib/task-name";
 import { sessionNow } from "./session-now";
-import { CARD, chartPositions, COLUMN, flowElements, nodeTypes as cardTypes, ROW } from "../CommsFlow";
+import { CARD, chartPositions, COLUMN, edgeTypes, flowElements, nodeTypes as cardTypes, ROW } from "../CommsFlow";
 import type { LaneNames } from "../CommsLanes";
 import { STATUS_COLOR } from "../StatusBadge";
 
@@ -56,12 +56,8 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set());
   // Quanto cada cartão foi arrastado do lugar dele. Os de baixo somam o de quem está em cima, e a equipe anda junta.
   const [moved, setMoved] = usePersistentState<Record<string, { x: number; y: number }>>("av.live.moved", {}, 300);
-  const trees = useCommsTrees(teams.map(({ root }) => root.id));
+  const trees = useCommsTrees([...teams.map(({ root }) => root.id), ...finished.map((task) => task.id)]);
   const { cards, talks, reviews, zone } = useMemo(() => {
-    const main = liveFlow(teams, new Map(Object.entries(trees)), {
-      open: unfolded,
-      label: (done, failed) => [done > 0 && t("live.board.done", { count: done }), failed > 0 && t("live.board.failed", { count: failed })].filter(Boolean).join(" · "),
-    });
     const blank: Omit<CommsFlowCard, "key"> = { node: null, name: null, parent: null, depth: 1, count: 0, rounds: 0, ask: null, answer: null };
     const terminals = sessions.map((session): CommsFlowCard => ({
       ...blank, key: sessionKey(session), node: { kind: "session", agent: session.agent, id: session.id }, name: session.title || t("session.untitled"), parent: USER_KEY,
@@ -70,12 +66,16 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
         source: session.desktop ? "Claude Desktop" : t("live.badgeSession"),
       },
     }));
+    const zone = finished.map((task): CommsFlowCard => ({ ...blank, key: `task:${task.id}`, node: { kind: "task", id: task.id }, name: taskName(task), depth: 0 }));
+    const main = liveFlow(teams, new Map(Object.entries(trees)), {
+      open: unfolded,
+      label: (done, failed) => [done > 0 && t("live.board.done", { count: done }), failed > 0 && t("live.board.failed", { count: failed })].filter(Boolean).join(" · "),
+    }, [...terminals, ...zone]);
     const known = new Set([...main.cards, ...terminals].map((card) => card.key));
     const subs = helpers.filter((helper) => known.has(helper.parent)).map((helper): CommsFlowCard => ({
       ...blank, key: helper.key, node: { kind: "session", agent: helper.agent, id: helper.id }, name: helper.title ?? t("session.untitled"), parent: helper.parent, depth: 3,
       live: { text: helper.text ?? t("live.noLines"), at: helper.at, active: helper.active, source: t("comms.kind.subagent") },
     }));
-    const zone = finished.map((task): CommsFlowCard => ({ ...blank, key: `task:${task.id}`, node: { kind: "task", id: task.id }, name: taskName(task), depth: 0 }));
     return { ...main, cards: [...main.cards, ...terminals, ...subs], zone };
   }, [teams, trees, unfolded, sessions, helpers, finished, t]);
 
@@ -110,7 +110,7 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
 
   const selected = opened && all.find((card) => card.node?.id === opened.id)?.key;
   const { nodes, edges } = flowElements({
-    cards: all, talks, reviews, names, narrow: false, width: 0, at, movable: true, byState: true, stalled, mode, t,
+    cards: all, talks, reviews, names, narrow: false, width: 0, at, movable: true, byState: true, avoid: zone.length > 0 ? [{ ...base.label, width: 160, height: 20 }] : [], stalled, mode, t,
     selection: selected ? { a: selected } : null,
     onSelect: (next) => {
       const key = next?.a ?? selected;
@@ -163,11 +163,11 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
   return (
     <div ref={area} className="h-full w-full">
     <ReactFlow
-      style={THEME} nodes={[...nodes, ...label]} edges={edges} nodeTypes={nodeTypes} connectionMode={ConnectionMode.Loose} onNodesChange={move}
+      style={THEME} nodes={[...nodes, ...label]} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} connectionMode={ConnectionMode.Loose} onNodesChange={move}
       fitView fitViewOptions={covered ? { ...FIRST_FIT, padding: { ...FIRST_FIT.padding, x: undefined, left: "430px", right: "40px" } } : FIRST_FIT} minZoom={0.1} maxZoom={2} nodeDragThreshold={4}
       nodesConnectable={false} nodesFocusable={false} edgesFocusable={false} deleteKeyCode={null}
       onEdgeClick={(_, edge) => {
-        const node = all.find((card) => card.key === edge.data?.from)?.node;
+        const node = all.find((card) => card.key === (edge.data?.open ?? edge.data?.from))?.node;
         if (node) onOpen({ kind: node.kind, id: node.id });
       }}
       aria-label={t("live.title")} proOptions={{ hideAttribution: true }}

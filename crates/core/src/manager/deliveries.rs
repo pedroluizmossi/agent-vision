@@ -30,8 +30,8 @@ use uuid::Uuid;
 use super::chat::TurnOrigin;
 use super::{KeyGuard, Manager, ManagerError, MessageOptions, Result};
 use crate::model::{
-    BusMessage, CancelledBy, Delivery, DeliveryItem, DeliveryNote, DeliveryReason, EventKind, QueuedMessage, Task, TaskNote, TaskStatus, WaitReason,
-    WorktreeState,
+    BusMessage, CancelledBy, Delivery, DeliveryItem, DeliveryNote, DeliveryReason, EventKind, MessageAuthor, QueuedMessage, Task, TaskNote, TaskStatus,
+    WaitReason, WorktreeState,
 };
 use crate::review_form::ReviewSeverity;
 use crate::store::events::TurnAnswer;
@@ -329,8 +329,7 @@ impl Manager {
             tracing::warn!(task = %task.id, "não deu para ler a resposta de antes da queda: {e:#}");
             None
         });
-        // Sem o fim da resposta nem um comando na lista, era só uma fala no meio do trabalho.
-        answer.filter(|a| a.closed || !a.commands.is_empty()).map(|a| a.text)
+        answer.filter(|a| answered(task, a)).map(|a| a.text)
     }
 
     /// A resposta já dada por `task`, que só espera um comando em segundo plano. `None`: ela ainda trabalha, ou já terminou.
@@ -342,7 +341,7 @@ impl Manager {
             tracing::warn!(task = %task.id, "não deu para ler a resposta da subtarefa: {e:#}");
             None
         });
-        answer.filter(|a| a.quiet && !a.commands.is_empty())
+        answer.filter(|a| a.quiet && !a.commands.is_empty() && answered(task, a))
     }
 
     /// `force`: o usuário pediu, então tenta também num pai que falhou.
@@ -460,16 +459,17 @@ impl Manager {
     /// ([`Manager::deliver_from_parent`]).
     pub(super) fn send_running(&self, parent: Uuid, child: Uuid, message: String) -> Result<Task> {
         let _parent_claim = self.claim_invoker(parent)?;
-        Ok(self.send_or_queue_from(parent, child, message)?.0)
+        Ok(self.send_or_queue_from(parent, child, message, None)?.0)
     }
 
     /// A instrução de `parent`, parado ou não, a uma subtarefa parada ou rodando, com o resultado para ele. Quem chama segura
-    /// `claims` dele. Devolve a subtarefa e a mensagem, se ela foi para a fila.
-    pub(super) fn send_or_queue_from(&self, parent: Uuid, child: Uuid, message: String) -> Result<(Task, Option<QueuedMessage>)> {
+    /// `claims` dele. Devolve a subtarefa e a mensagem, se ela foi para a fila. `author`: quem delegou é o assistente ou um bot.
+    pub(super) fn send_or_queue_from(&self, parent: Uuid, child: Uuid, message: String, author: Option<MessageAuthor>) -> Result<(Task, Option<QueuedMessage>)> {
         let _claim = self.inner.claims.lock(child);
         let task = self.get_task(child)?;
         if task.status.is_idle() && !self.engaged(child) {
-            return Ok((self.send_locked(child, message, MessageOptions::default(), TurnOrigin::Invoked(parent))?, None));
+            let options = MessageOptions { author, ..Default::default() };
+            return Ok((self.send_locked(child, message, options, TurnOrigin::Invoked(parent))?, None));
         }
         if self.work_for_execution(child)?.is_some() {
             self.check_plan_running(&task)?;
@@ -478,7 +478,7 @@ impl Manager {
         if !self.inner.running.lock().unwrap().contains_key(&child) || self.inner.terminal_turns.lock().unwrap().contains_key(&child) {
             return Err(ManagerError::Busy(child));
         }
-        let queued = self.queue_locked(child, message, MessageOptions { enter_turn: true, from: Some(parent), ..Default::default() })?;
+        let queued = self.queue_locked(child, message, MessageOptions { enter_turn: true, from: Some(parent), author, ..Default::default() })?;
         self.inner.store.expect_result(parent, child, task.turns)?;
         let item = queued.queue.last().cloned();
         Ok((queued, item))
@@ -709,6 +709,11 @@ fn note_text(text: &str) -> Result<&str> {
     Ok(text)
 }
 
+/// `answer` é uma resposta, e não uma fala no meio do trabalho: a CLI a fechou, ou é das que esperam um comando sem fechá-la.
+fn answered(task: &Task, answer: &TurnAnswer) -> bool {
+    answer.closed || (crate::adapters::live::rests_mid_turn(task.spec.agent) && !answer.commands.is_empty())
+}
+
 /// Os caracteres que cabem a cada uma das `n` respostas de uma mensagem.
 fn answer_room(n: usize) -> usize {
     (ANSWERS / n.max(1)).clamp(SUMMARY, ANSWER)
@@ -851,6 +856,56 @@ mod tests {
             "parent_id": parent, "root_id": parent,
         }))
         .unwrap()
+    }
+
+    /// Uma tarefa de `agent` com este log, na ordem.
+    fn logged(mgr: &Manager, agent: &str, status: TaskStatus, log: &[serde_json::Value]) -> Task {
+        let mut task = task(status, None);
+        task.spec.agent = agent.parse().unwrap();
+        mgr.inner.store.save_task(&task).unwrap();
+        for (seq, kind) in (1..).zip(log) {
+            let kind = serde_json::from_value(kind.clone()).unwrap();
+            mgr.inner.store.append_event(&crate::model::TaskEvent { task_id: task.id, seq, ts: chrono::Utc::now(), kind }).unwrap();
+        }
+        task
+    }
+
+    #[test]
+    fn a_fala_no_meio_do_trabalho_so_e_resposta_na_cli_que_nao_a_fecha() {
+        use serde_json::json;
+        let mgr = manager();
+        let log = [
+            json!({ "type": "status", "status": "running" }),
+            json!({ "type": "background_tasks", "tasks": [{ "task_id": "b", "description": "servidor" }] }),
+            json!({ "type": "message", "text": "Agora vou editar o arquivo" }),
+            json!({ "type": "interrupted" }),
+            json!({ "type": "status", "status": "failed" }),
+        ];
+        for (agent, kept) in [("claude", false), ("codex", false), ("agy", false), ("omp", true)] {
+            let mut cut = logged(&mgr, agent, TaskStatus::Failed, &log);
+            cut.summary = Some(super::super::INTERRUPTED_SUMMARY.into());
+            assert_eq!(mgr.partial_answer(&cut).is_some(), kept, "{agent}");
+            let mut waits = logged(&mgr, agent, TaskStatus::Running, &log[..3]);
+            waits.waiting = Some(WaitReason::Background);
+            assert_eq!(mgr.only_waits(&waits).is_some(), kept, "{agent}");
+        }
+    }
+
+    #[test]
+    fn o_que_o_subagente_em_segundo_plano_faz_nao_esconde_a_resposta() {
+        use serde_json::json;
+        let mgr = manager();
+        let call = |parent: Option<&str>| json!({ "type": "tool_call", "id": "c", "name": "Bash", "input": {}, "parent": parent });
+        for (parent, waits) in [(Some("agente"), true), (None, false)] {
+            let mut task = logged(&mgr, "claude", TaskStatus::Running, &[
+                json!({ "type": "status", "status": "running" }),
+                json!({ "type": "background_tasks", "tasks": [{ "task_id": "agente", "kind": "local_agent" }] }),
+                json!({ "type": "result", "text": "a pesquisa está rodando", "is_error": false }),
+                call(parent),
+            ]);
+            task.waiting = Some(WaitReason::Background);
+            assert_eq!(mgr.only_waits(&task).is_some(), waits, "{parent:?}");
+        }
     }
 
     /// Um pai em `waiting` e a filha que ele invocou, rodando.

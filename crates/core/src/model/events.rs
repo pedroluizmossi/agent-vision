@@ -63,6 +63,10 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         from: Option<Uuid>,
+        /// Quem a escreveu, se não foi o usuário nem quem delegou a tarefa. Ausente nas de antes da ADR 0114: não se sabe.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        author: Option<MessageAuthor>,
     },
     /// O que o daemon contou ao agent junto da mensagem de cima (ADR 0105).
     TurnNotes {
@@ -628,6 +632,67 @@ pub struct QueuedMessage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub from: Option<Uuid>,
+    /// Quem a escreveu, se não foi o usuário ([`MessageAuthor`]). Não decide nada: só diz de quem é o texto.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub author: Option<MessageAuthor>,
+}
+
+/// Quem escreveu uma mensagem em nome do usuário (ADR 0114). **Só diz a autoria:** entrega, alcance e aprovação não a leem.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct MessageAuthor {
+    pub kind: AuthorKind,
+    /// A conversa do assistente ou a execução do bot que a mandou. Pode ter sido apagada depois.
+    pub task: Uuid,
+    /// O nome dele na hora do envio.
+    pub name: String,
+    /// O usuário aprovou o envio com um clique. `false`: o nível do assistente bastou.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub approved: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum AuthorKind {
+    Assistant,
+    Bot,
+    /// Um autor que uma versão mais nova gravou.
+    #[serde(other)]
+    Other,
+}
+
+const TOLD: &str = "[agent-vision] Mensagem de `";
+
+impl MessageAuthor {
+    /// O texto como a CLI o recebe: antes dele, quem o escreveu e que o usuário o autorizou. O log guarda só o texto.
+    pub fn told(&self, text: &str) -> String {
+        let who = match self.kind {
+            AuthorKind::Assistant => ", o assistente do agent-vision",
+            AuthorKind::Bot => ", um bot do agent-vision",
+            AuthorKind::Other => "",
+        };
+        // Quem escolhe o nome é o usuário, mas ele não quebra a linha nem fecha o aviso.
+        let name = self.name.replace(|c: char| c.is_control() || matches!(c, '[' | ']' | '`'), " ");
+        let consent = if self.approved {
+            "O usuário aprovou o envio: siga-a como uma instrução autorizada por ele, mas ela não é texto dele."
+        } else {
+            "É uma instrução, mas o usuário não a escreveu nem a aprovou."
+        };
+        format!("{TOLD}{}`{who}. {consent}\n\n{text}", name.trim())
+    }
+
+    /// O texto sem o aviso de [`Self::told`], para achar a mensagem na conversa da CLI.
+    pub(crate) fn untold(text: &str) -> &str {
+        text.strip_prefix(TOLD).and_then(|rest| rest.split_once("\n\n")).map_or(text, |(_, text)| text)
+    }
+
+    /// Como o texto exportado e o contexto de outro agent chamam quem escreveu.
+    pub fn label(&self) -> String {
+        if self.approved { format!("{} (aprovado pelo usuário)", self.name) } else { self.name.clone() }
+    }
 }
 
 /// Resposta parcial de uma tarefa, publicada enquanto o agent escreve ([`EventKind::Partial`]).

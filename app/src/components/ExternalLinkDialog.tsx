@@ -1,5 +1,5 @@
 // A confirmação antes de abrir um link do Markdown (o texto é do agent ou de quem escreveu o item). Fica no lugar da do
-// Streamdown, que abre com `window.open`: no app desktop, isso cria uma janela do próprio app em vez de ir ao navegador.
+// Streamdown, que abre com `window.open`: no app desktop, isso cria uma janela do próprio app em vez de ir a um navegador.
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -21,7 +21,7 @@ function ExternalLinkDialog({ url, onClose }: Pick<LinkSafetyModalProps, "url" |
   return createPortal(
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogBackdrop />
-      <DialogContent>
+      <DialogContent data-link-confirm="">
         <DialogTitle>{t("content.markdown.openExternalLink")}</DialogTitle>
         <DialogDescription>{t("content.markdown.externalLinkWarning")}</DialogDescription>
         <p className="border-line bg-muted max-h-40 overflow-y-auto rounded-md border px-3 py-2 font-mono text-xs wrap-anywhere select-text">{url}</p>

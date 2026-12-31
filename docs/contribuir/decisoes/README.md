@@ -153,3 +153,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0111](0111-o-assistente-opera-o-que-ja-existe.md) | O assistente opera serviços, workflows, agendamentos e perguntas | 2026-12-31 |
 | [0112](0112-o-app-abre-o-daemon-num-processo-proprio.md) | O app abre o daemon num processo próprio, que pode continuar sem a janela | 2026-12-31 |
 | [0113](0113-esperas-que-nao-prendem.md) | Um comando esquecido não prende quem espera (só a fase 1 aceita; 2 e 3 são proposta) | 2026-12-31 |
+| [0114](0114-a-mensagem-diz-quem-a-escreveu.md) | A mensagem do assistente e do bot diz quem a escreveu | 2026-12-31 |

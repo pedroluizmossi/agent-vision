@@ -66,6 +66,8 @@ pub(super) struct MessageBody {
     /// Com `queue` e um turno em andamento, entra nele em vez de esperar o fim (ADR 0073).
     #[serde(default)]
     enter_turn: bool,
+    /// O `seq` da mensagem que esta repete, com o mesmo texto: ela continua sendo de quem a escreveu (ADR 0114).
+    resend: Option<u64>,
 }
 
 /// Um comando da CLI (`/compact`), que só vale sozinho. Um caminho (`/home/ana`) não é um.
@@ -101,13 +103,17 @@ pub(super) async fn send_message(
         let attachments = m.resolve_attachments(id, &body.attachments)?;
         let before = if body.panel.is_some() { m.get_task(id)?.queue.last().map(|q| q.id) } else { None };
         // Só uma mensagem do próprio usuário leva o resultado dos comandos que ele executou pela conversa (ADR 0068).
+        // O autor sai do log, nunca do cliente.
+        let author = body.resend.map(|seq| m.author_of(id, seq, &body.text)).transpose()?.flatten();
+        // Repetir o que o assistente escreveu não torna o pedido do usuário (`asked_by_user`), como no envio original.
+        let from_user = from_user && author.is_none();
         let taken = if from_user && body.panel.is_none() && !is_cli_command(&body.text) { pending.take(id) } else { None };
         let note = taken.as_ref().map(Taken::note);
         let mut task = if body.queue {
-            let options = av_core::MessageOptions { attachments, effort: body.effort, enter_turn: body.enter_turn, note, from_user, ..Default::default() };
+            let options = av_core::MessageOptions { attachments, effort: body.effort, enter_turn: body.enter_turn, note, from_user, author, ..Default::default() };
             m.queue_message_opts(id, body.text, options)?
         } else {
-            let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note, from_user, from: None };
+            let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note, from_user, from: None, author };
             m.send_message_with(id, body.text, options)?
         };
         match taken {
@@ -237,7 +243,7 @@ pub(super) async fn answer_question(
         let taken = pending.take(id);
         let note = taken.as_ref().map(Taken::note);
         let attachments = m.resolve_attachments(id, &body.attachments)?;
-        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note, from_user: true, from: None };
+        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note, from_user: true, from: None, author: None };
         let task = m.answer_question_with(id, number, &body.answer, options)?;
         match taken {
             Some(taken) => taken.sent(&task.queue),

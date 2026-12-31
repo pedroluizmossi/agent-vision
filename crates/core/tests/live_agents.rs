@@ -809,6 +809,8 @@ async fn o_aviso_de_uma_espera_entra_na_pausa_de_cada_cli() {
             assert_eq!(told(), 0, "{agent:?}: a pergunta espera o usuário");
             s.mgr.cancel(waiter).unwrap();
         } else {
+            // Só o Oh My Pi espera sem fechar a resposta (`adapters::live::rests_mid_turn`).
+            assert_eq!(results(&s.events(waiter)) > 0, agent != AgentKind::Omp, "{agent:?}");
             s.wait(|_| told() == 1).await;
             s.says(waiter, if agent == AgentKind::Omp { "li parado" } else { "resposta 2" }).await;
             let task = until(&s.mgr, waiter, |t| t.waiting == Some(WaitReason::Background)).await;

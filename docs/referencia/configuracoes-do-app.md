@@ -329,8 +329,10 @@ reabrir. Desligar a última opção desmarca as conversas que iam continuar.
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Navegador dentro da janela** | Ligado, Desligado | Ligado | no app desktop, o [Navegador](../guias/integracoes/navegador.md) abre as páginas na janela, e os agents usam as mesmas abas; desligado, um Chrome sem janela mostrado em imagens |
+| **Abrir links no Navegador** | Todos, Só desta máquina, Nenhum | Todos | no app desktop, que links do app [abrem no Navegador](../guias/integracoes/navegador.md#abrir-os-links-do-app-aqui); os outros vão para o navegador do sistema, e **Ctrl** + clique inverte |
+| **Abas do navegador** | Em cima, Na lateral, Na lateral, só ícones | Em cima | onde ficam as [abas do Navegador](../guias/integracoes/navegador.md#organizar-as-abas); na lateral, cada tarefa tem o seu grupo |
 | **Acompanhar o agent no navegador** | Ligado, Desligado | Ligado | quando o agent da conversa aberta abre uma página, o painel do [Navegador](../guias/integracoes/navegador.md#acompanhar-o-agent) vai para a aba dele; desligado, a aba só aparece na lista |
-| **Mostrar o agent trabalhando no navegador** | Ligado, Desligado | Ligado | um halo pulsa em volta da página enquanto um agent a usa, e uma faixa diz qual agent e qual tarefa, com o botão **Parar** |
+| **Mostrar o agent trabalhando no navegador** | Ligado, Desligado | Ligado | um halo pulsa em volta da página enquanto um agent a usa, e a barra de endereço diz qual agent, com o botão **Parar** |
 | **Buscador do navegador** | Google, DuckDuckGo, Bing, Brave Search | Google | onde a barra de endereço do Navegador busca o que não é um endereço |
 
 ### Comunicação

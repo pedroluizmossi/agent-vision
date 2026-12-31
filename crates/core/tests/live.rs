@@ -2260,14 +2260,14 @@ async fn cada_aviso_na_pausa_conta_no_teto_e_a_mensagem_do_usuario_recomeca() {
 }
 
 /// O daemon caiu e subiu de novo com o mesmo banco.
-async fn restarted(s: Live) -> Live {
+async fn restarted(s: Live, limits: Limits) -> Live {
     s.mgr.shutdown().await;
     let Live { dir, mgr } = s;
     drop(mgr);
     let bins = HashMap::from([(AgentKind::ClaudeCode, av_fake_cli::program(&dir.path().join("claude")))]);
     // O `Runner` ainda segura a trava do banco por um instante.
     wait(|| Store::open(&dir.path().join("av.db")).is_ok()).await;
-    let mgr = Manager::with_limits(Store::open(&dir.path().join("av.db")).unwrap(), bins, limits(4)).unwrap();
+    let mgr = Manager::with_limits(Store::open(&dir.path().join("av.db")).unwrap(), bins, limits).unwrap();
     Live { dir, mgr }
 }
 
@@ -2285,7 +2285,7 @@ async fn a_queda_do_daemon_nao_perde_o_que_a_subtarefa_ja_tinha_respondido() {
             s.mark("go");
             until(&s.mgr, parent, |t| t.status == TaskStatus::Waiting).await;
         }
-        let s = restarted(s).await;
+        let s = restarted(s, limits(4)).await;
         let child = s.mgr.get_task(answered).unwrap();
         assert_eq!((child.status, child.summary.as_deref()), (TaskStatus::Failed, Some("interrompida: o daemon foi reiniciado")));
         s.mark("go");
@@ -2308,6 +2308,33 @@ async fn a_queda_do_daemon_nao_perde_o_que_a_subtarefa_ja_tinha_respondido() {
         assert!(!read.contains("partial_answer"), "{read}");
         s.mgr.shutdown().await;
     }
+}
+
+/// O pedido que ainda esperava vaga na segunda queda não teve resposta: a do turno anterior não é dele.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_segunda_queda_nao_traz_a_resposta_do_turno_anterior() {
+    use av_core::orchestration::call;
+    let s = Live::new(limits(4));
+    let parent = s.submit("espera pai");
+    s.says(parent, "trabalhando").await;
+    let child = delegate(&s, parent, "segundo-plano relata");
+    paused(&s, child).await;
+    let one = Limits { max_active: 1, ..limits(4) };
+    let s = restarted(s, one).await;
+    let read = async |s: &Live| call(&s.mgr, parent, "result", &serde_json::json!({ "id": child })).await.unwrap();
+    assert!(read(&s).await.contains("achei três falhas"));
+    s.mgr.send_message(parent, "espera de novo".into()).unwrap();
+    s.says_times(parent, "trabalhando", 2).await;
+    let busy = delegate(&s, parent, "espera irmã");
+    s.says(busy, "trabalhando").await;
+    call(&s.mgr, parent, "send", &serde_json::json!({ "id": child, "message": "outro pedido" })).await.unwrap();
+    assert_eq!(s.mgr.get_task(child).unwrap().status, TaskStatus::Queued);
+    let s = restarted(s, one).await;
+    let task = s.mgr.get_task(child).unwrap();
+    assert_eq!((task.turns, task.summary.as_deref()), (2, Some("interrompida: o daemon foi reiniciado")));
+    let read = read(&s).await;
+    assert!(!read.contains("partial_answer") && !read.contains("achei três falhas"), "{read}");
+    s.mgr.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -2577,6 +2604,12 @@ async fn a_mensagem_do_assistente_entra_no_turno_de_uma_tarefa_rodando() {
         let task = s.settled(id).await;
         assert_eq!((task.status, task.turns, task.queue.len()), (TaskStatus::Completed, 1, 0), "{own}");
         assert_eq!(s.user_messages(id), ["etapas", "olha isto"], "{own}");
+        // Quem escreveu fica no log. A CLI lê isso antes do texto, menos na tarefa que a conversa delegou, que já responde a ela.
+        let (from, author) = s.events(id).into_iter().rev().find_map(|e| match e { EventKind::UserMessage { from, author, .. } => Some((from, author)), _ => None }).unwrap();
+        let author = author.unwrap();
+        assert_eq!((from, author.task, author.approved), (own.then_some(chat), chat, !own));
+        let read = s.lines("messages").into_iter().find(|m| m.contains("olha isto")).unwrap();
+        assert_eq!(read.contains("O usuário aprovou o envio"), !own, "{read}");
         assistant_got(&s, chat, id, own).await;
     }
 }

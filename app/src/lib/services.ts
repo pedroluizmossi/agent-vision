@@ -135,7 +135,7 @@ export function onServiceSelected(listener: (id: string) => void) {
   return () => window.removeEventListener(SELECT_EVENT, handle);
 }
 
-/** Endereço que a porta anunciada abre no navegador do sistema. */
+/** Endereço que a porta anunciada abre. */
 export const portUrl = (port: number) => `http://localhost:${port}`;
 
 /** Sugestões dos perfis de linguagem para um projeto (o daemon lê os arquivos de build). */

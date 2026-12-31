@@ -282,6 +282,11 @@ só falta um comando em segundo plano, o agent a lê logo, e o comando continua.
 turno, entra no de agora ou ficou na fila. Se o turno falhar ou for interrompido antes de o agent a ler, a mensagem a uma
 tarefa que ele não delegou continua na fila, e a de uma que ele delegou é descartada: o assistente recebe o fim e decide.
 
+Na conversa que a recebe, a mensagem aparece com o nome do Assistente, o link da conversa dele e, se você clicou para enviar, **aprovado por
+você**. O agent também fica sabendo: antes do texto, ele lê que foi o Assistente quem escreveu e que você aprovou o envio. Vale o mesmo para a
+mensagem que um [bot](bots.md) pediu para mandar, e para a resposta que o Assistente leva a uma pergunta. Se você voltar a conversa até uma
+mensagem dessas e a reenviar sem mexer no texto, ela continua sendo de quem a escreveu; editada, passa a ser sua.
+
 A tarefa que ele delega fica ligada à conversa, como subtarefa dela: aparece debaixo da conversa, mostra de onde
 veio, e o resultado volta sozinho para o assistente quando ela termina, sem ele ficar esperando. A pausa e os
 tetos do projeto valem. Cancelar a conversa cancela o que ela delegou.

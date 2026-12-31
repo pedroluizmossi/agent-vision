@@ -105,8 +105,12 @@ export function NativeBrowser({ pluginId }: { pluginId: string }) {
       error={error || (tabs.isError ? tabs.error?.message : "")}
       onError={setError}
       onSelect={(id) => run(nativeBrowser.select(id))}
-      onClose={(id) => run(nativeBrowser.close(id))}
-      onNewTab={() => run(nativeBrowser.open())}
+      onClose={(ids, next) => run((async () => {
+        // Antes de fechar: o shell escolheria a vizinha pela ordem dele, e não pela da tela.
+        if (next) await nativeBrowser.select(next);
+        for (const id of ids) await nativeBrowser.close(id);
+      })())}
+      onNewTab={(url) => run(nativeBrowser.open(url))}
       onNavigate={(target) => run(nativeBrowser.go(target))}
       onDevtools={(id) => run(nativeBrowser.devtools(id))}
     >
@@ -344,8 +348,11 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
       onError={setError}
       error={error || streamError}
       onSelect={(id) => void act(() => callBrowser<WebState>(pluginId, "app_tab_select", { id }), true)}
-      onClose={(id) => void act(() => callBrowser<WebState>(pluginId, "app_tab_close", { id }), true)}
-      onNewTab={() => void act(() => callBrowser<WebState>(pluginId, "app_tab_new"), true)}
+      onClose={(ids, next) => void act(async () => {
+        if (next) await callBrowser(pluginId, "app_tab_select", { id: next });
+        for (const id of ids) await callBrowser(pluginId, "app_tab_close", { id });
+      }, true)}
+      onNewTab={(url) => void act(() => callBrowser<WebState>(pluginId, "app_tab_new", url ? { url } : {}), true)}
       onNavigate={(target) => void navigate(target)}
     >
       {noticeOpen && (

@@ -12,8 +12,9 @@ import { type NativeTab, useNativeBrowserLink } from "@/lib/native-browser";
 import { publishMcpAppToolResult, registerActiveCompose, registerComposeFiles } from "@/lib/mcp-apps";
 import "@/lib/app-actions";
 import { type ActionContext, useActionHandler } from "@/lib/actions";
-import { UserSettingsContext } from "@/lib/settings-context";
+import { UpdateUserSettingsContext, UserSettingsContext } from "@/lib/settings-context";
 import { DEFAULT_SETTINGS } from "@/lib/user-settings";
+import { browserTabs } from "@/lib/browser-tabs";
 import { createBridge } from "@/plugin-kit/bridge";
 import view from "../../crates/official-plugins/browser/view.html?raw";
 
@@ -28,6 +29,7 @@ let plugin: Record<string, (args: Record<string, unknown>) => Record<string, unk
 const asked = (tool: string) => vi.mocked(api.mcpAppCall).mock.calls.filter((call) => call[2] === tool).map((call) => call[3]);
 beforeEach(async () => {
   await i18n.changeLanguage("pt-BR");
+  browserTabs.reset();
   tabs = [tab("a", { active: true, can_back: true }), tab("b")];
   vi.spyOn(api, "services").mockResolvedValue([]);
   vi.spyOn(api, "projects").mockResolvedValue([]);
@@ -38,7 +40,7 @@ beforeEach(async () => {
   Object.assign(window, { __TAURI__: { core: { invoke } } });
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 20, 300, 200));
   // O jsdom não desenha: na frente está o que o teste disser, ou o espaço da página.
-  document.elementFromPoint = () => front ?? document.querySelector("section > div:last-child > div:last-child");
+  document.elementFromPoint = () => front ?? document.querySelector("[data-slot=browser-page] > div:last-child");
 });
 afterEach(() => {
   delete (window as { __TAURI__?: unknown }).__TAURI__;
@@ -65,7 +67,7 @@ test("a página fica no espaço reservado, sai quando um menu passa na frente e 
 
 test("em dois painéis a página fica no último, e volta ao primeiro quando ele fecha", async () => {
   show();
-  await screen.findByRole("button", { name: "a" });
+  await screen.findByRole("tab", { name: "a" });
   const second = show();
   expect(await screen.findByText("O navegador está aberto em outro painel.")).toBeTruthy();
   second.unmount();
@@ -77,7 +79,7 @@ test("a barra troca, fecha e navega, e cita a página na conversa", async () => 
   const insert = vi.fn();
   const stop = registerActiveCompose({ insert });
   show();
-  fireEvent.click(await screen.findByRole("button", { name: "b" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "b" }));
   fireEvent.click(screen.getByRole("button", { name: "Fechar b" }));
   fireEvent.click(screen.getByRole("button", { name: "Voltar" }));
   const address = screen.getByLabelText("Endereço");
@@ -247,7 +249,7 @@ const go = (text: string) => {
 
 test("o que não é endereço vira busca, no buscador escolhido", async () => {
   inQuery(<UserSettingsContext.Provider value={{ ...DEFAULT_SETTINGS, browserSearch: "duckduckgo" }}><NativeBrowser pluginId="browser" /></UserSettingsContext.Provider>);
-  await screen.findByRole("button", { name: "a" });
+  await screen.findByRole("tab", { name: "a" });
   go("react hooks");
   expect(sent("browser_go")).toEqual([{ url: "https://duckduckgo.com/?q=react%20hooks", action: null }]);
 });
@@ -256,7 +258,7 @@ test("digitar sugere os serviços no ar e as páginas visitadas, e escolher abre
   vi.mocked(api.services).mockResolvedValue([{ id: "s", name: "Loja", port: 3000, status: "ready", project_id: "p" }] as Service[]);
   plugin.app_history = ({ query }) => ({ pages: query === "lo" ? [{ url: "https://lojas.com/", title: "Lojas" }] : [] });
   show();
-  await screen.findByRole("button", { name: "a" });
+  await screen.findByRole("tab", { name: "a" });
   const address = screen.getByLabelText("Endereço");
   address.focus();
   fireEvent.input(address, { target: { value: "lo" } });
@@ -308,7 +310,7 @@ test("o elemento apontado vai para o rascunho com o comentário e a imagem, sem 
   URL.createObjectURL ??= () => "blob:x";
   URL.revokeObjectURL ??= () => {};
   show();
-  await screen.findByRole("button", { name: "a" });
+  await screen.findByRole("tab", { name: "a" });
   fireEvent.click(screen.getByRole("button", { name: "Apontar um elemento" }));
   const comment = await screen.findByLabelText("O que mudar aqui?");
   fireEvent.change(comment, { target: { value: "Está torto" } });
@@ -330,7 +332,7 @@ test("sem conversa que receba, citar a página e apontar um elemento avisam em v
   URL.createObjectURL ??= () => "blob:x";
   URL.revokeObjectURL ??= () => {};
   show();
-  await screen.findByRole("button", { name: "a" });
+  await screen.findByRole("tab", { name: "a" });
   await more("Citar esta página na conversa");
   await waitFor(() => expect(error).toHaveBeenCalledWith(expect.stringContaining("Abra uma conversa para citar")));
 
@@ -347,7 +349,7 @@ test("sem conversa que receba, citar a página e apontar um elemento avisam em v
 test("desistir de apontar tira a camada da página", async () => {
   plugin.app_pick = () => ({ state: "waiting" });
   show();
-  await screen.findByRole("button", { name: "a" });
+  await screen.findByRole("tab", { name: "a" });
   const pick = screen.getByRole("button", { name: "Apontar um elemento" });
   fireEvent.click(pick);
   await waitFor(() => expect(asked("app_pick")).toContainEqual({ id: "a", action: "poll" }));
@@ -388,7 +390,7 @@ test("um clique na interface devolve a página para a frente, e com ela fora da 
   expect(sent("browser_raise")).toHaveLength(2);
 });
 
-test("com o agent trabalhando na aba, um halo e a faixa dizem quem é; parado, a faixa continua e o halo sai", async () => {
+test("com o agent trabalhando na aba, um halo e o aviso no endereço dizem quem é; parado, o aviso continua e o halo sai", async () => {
   tabs = [tab("a", { active: true, tasks: ["t1"] })];
   const task = (status: string) => ({ id: "t1", title: "Buscas", agent: "claude_code", status }) as Task;
   const get = vi.spyOn(api, "task").mockResolvedValue(task("running"));
@@ -412,7 +414,7 @@ test("com o agent trabalhando na aba, um halo e a faixa dizem quem é; parado, a
   expect(screen.queryByRole("button", { name: "Parar" })).toBeNull();
 });
 
-test("desligado nas configurações, nem halo nem faixa", async () => {
+test("desligado nas configurações, nem halo nem aviso", async () => {
   tabs = [tab("a", { active: true, tasks: ["t1"] })];
   vi.spyOn(api, "task").mockResolvedValue({ id: "t1", title: "Buscas", agent: "codex", status: "running" } as Task);
   const { container } = inQuery(<UserSettingsContext.Provider value={{ ...DEFAULT_SETTINGS, browserPresence: false }}><NativeBrowser pluginId="browser" /></UserSettingsContext.Provider>);
@@ -429,7 +431,7 @@ test("a gravação chega em pedaços e vai para o rascunho da conversa", async (
   URL.createObjectURL ??= () => "blob:x";
   URL.revokeObjectURL ??= () => {};
   show();
-  await screen.findByRole("button", { name: "a" });
+  await screen.findByRole("tab", { name: "a" });
   await more("Gravar esta aba em GIF");
   fireEvent.click(await screen.findByRole("button", { name: "Parar a gravação" }));
   fireEvent.click(await screen.findByRole("button", { name: "Pôr na mensagem" }));
@@ -458,12 +460,12 @@ test("o painel que volta à tela ainda para a gravação que deixou, e termina a
 test("um ícone que não é uma imagem não derruba o painel", async () => {
   tabs = [tab("a", { active: true, icon: "data:image/png;base64,!!!invalido!!!" })];
   show();
-  expect(await screen.findByRole("button", { name: "a" })).toBeTruthy();
+  expect(await screen.findByRole("tab", { name: "a" })).toBeTruthy();
 });
 
 test("as DevTools são da aba à vista, e só na janela do app", async () => {
   show();
-  await screen.findByRole("button", { name: "a" });
+  await screen.findByRole("tab", { name: "a" });
   await more("Abrir as DevTools");
   expect(sent("browser_devtools")).toEqual([{ id: "a" }]);
   webPlugin(frame);
@@ -496,4 +498,81 @@ test("a conversa aberta que não recebe arquivos não pede para abrir uma conver
   fireEvent.click(send);
   expect(screen.getByRole("alert").textContent).toMatch(/^A conversa aberta não recebe arquivos agora/);
   stop();
+});
+
+const names = () => screen.getAllByRole("tab").map((item) => item.getAttribute("aria-label"));
+const option = async (of: string, item: string) => {
+  fireEvent.contextMenu(screen.getByRole("tab", { name: of }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: item }));
+};
+
+test("as abas dos agents ficam depois das suas, e a ordem e as fixadas são de quem usa", async () => {
+  tabs = [tab("x", { tasks: ["t1"] }), tab("a", { active: true }), tab("b"), tab("c")];
+  vi.spyOn(api, "task").mockImplementation(async (id) => ({ id, title: "Tarefa " + id }) as Task);
+  show();
+  await screen.findByRole("tab", { name: "a" });
+  expect(names()).toEqual(["a", "b", "c", "x"]);
+  await option("c", "Mover para a esquerda");
+  expect(names()).toEqual(["a", "c", "b", "x"]);
+  await option("b", "Fixar aba");
+  expect(names()).toEqual(["b", "a", "c", "x"]);
+  expect(screen.queryByRole("button", { name: "Fechar b" })).toBeNull();
+});
+
+test("fechar a aba à vista mostra a seguinte da tela, e a fechada reabre no endereço dela", async () => {
+  tabs = [tab("a", { active: true }), tab("b"), tab("c")];
+  show();
+  await screen.findByRole("tab", { name: "a" });
+  await option("c", "Mover para a esquerda");
+  fireEvent(screen.getByRole("tab", { name: "a" }), new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+  await waitFor(() => expect(sent("browser_close")).toEqual([{ id: "a" }]));
+  expect(sent("browser_select")).toEqual([{ id: "c" }]);
+  await option("b", "Reabrir aba fechada");
+  expect(sent("browser_open")).toEqual([{ url: "https://a.com/" }]);
+});
+
+test("na lateral, cada tarefa tem o seu grupo, e trocar o lugar das abas não remonta a página", async () => {
+  tabs = [tab("a", { active: true }), tab("x", { tasks: ["t1"] })];
+  vi.spyOn(api, "task").mockImplementation(async (id) => ({ id, title: "Tarefa " + id }) as Task);
+  const update = vi.fn();
+  const client = new QueryClient();
+  const at = (place: "top" | "side") => (
+    <QueryClientProvider client={client}><UpdateUserSettingsContext.Provider value={update}>
+      <UserSettingsContext.Provider value={{ ...DEFAULT_SETTINGS, browserTabs: place }}><NativeBrowser pluginId="browser" /></UserSettingsContext.Provider>
+    </UpdateUserSettingsContext.Provider></QueryClientProvider>
+  );
+  const { container, rerender } = render(at("top"));
+  await screen.findByRole("tab", { name: "a" });
+  const page = container.querySelector("[data-slot=browser-page]");
+  await more("Abas na lateral");
+  expect(update).toHaveBeenLastCalledWith({ browserTabs: "side" });
+  rerender(at("side"));
+  expect(screen.getByRole("tablist").getAttribute("aria-orientation")).toBe("vertical");
+  expect(screen.getByText("Suas")).toBeTruthy();
+  expect(await screen.findByText("Tarefa t1")).toBeTruthy();
+  expect(container.querySelector("[data-slot=browser-page]")).toBe(page);
+  fireEvent.click(screen.getByRole("button", { name: "Mostrar só os ícones" }));
+  expect(update).toHaveBeenLastCalledWith({ browserTabs: "icons" });
+});
+
+test("a lista mostra todas as abas e leva à escolhida", async () => {
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Todas as abas" }));
+  fireEvent.click(await screen.findByRole("option", { name: "b" }));
+  await waitFor(() => expect(sent("browser_select")).toEqual([{ id: "b" }]));
+});
+
+test("parado, o endereço mostra só o site e o caminho; com o foco, o endereço completo", async () => {
+  tabs = [tab("a", { active: true, url: "https://a.com/entrar?x=1" })];
+  const { container } = show();
+  await screen.findByRole("tab", { name: "a" });
+  const short = () => container.querySelector("[data-slot=browser-address]");
+  expect(short()!.textContent).toBe("a.com/entrar?x=1");
+  const address = screen.getByLabelText("Endereço");
+  fireEvent.focus(address);
+  expect(short()).toBeNull();
+  expect(address).toHaveProperty("value", "https://a.com/entrar?x=1");
+  expect(address.className).not.toContain("text-transparent");
+  fireEvent.blur(address);
+  expect(short()).not.toBeNull();
 });
