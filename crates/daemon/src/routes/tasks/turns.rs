@@ -79,6 +79,10 @@ pub(super) async fn send_message(
     Path(id): Path<Uuid>,
     Json(body): Json<MessageBody>,
 ) -> ApiResult {
+    // Como ao criar a tarefa: o anexo é arquivo gravado pelo daemon, e só o token mestre o usa.
+    if !body.attachments.is_empty() && !caller.is_master() {
+        return Err(crate::scopes::forbidden("só o token mestre anexa arquivos").into());
+    }
     if let Some(denied) = plugin_limits_for_task(&s, &caller, id).await {
         return Err(denied.into());
     }
