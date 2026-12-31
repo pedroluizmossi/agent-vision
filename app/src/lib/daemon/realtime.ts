@@ -346,8 +346,11 @@ export function useDaemonSync(): Connection {
             }
           }
           if (mayCloseRequest(before, bus.data, qc.getQueryData(APPROVALS_KEY))) void qc.invalidateQueries({ queryKey: APPROVALS_KEY });
-          // Só avisa a transição que este cliente viu acontecer, não o que já estava parado.
-          if (before && !isSettled(before.status)) notifyTaskFinished(bus.data);
+          // Só avisa a transição que este cliente viu acontecer: o fim do trabalho ou do turno. Sem isso, uma tarefa rodando com
+          // uma pergunta aberta avisaria de novo a cada atualização dela.
+          if (before && !isSettled(before.status) && (isSettled(bus.data.status) || (isIdle(bus.data.status) && !isIdle(before.status)))) {
+            notifyTaskFinished(bus.data);
+          }
           if (before) notifyCostAlert(bus.data, before);
           // O pedido de permissão que este cliente viu abrir (ADR 0028): o agent está parado esperando o usuário.
           if (before && before.waiting !== "permission" && bus.data.waiting === "permission") notifyApproval(bus.data);
