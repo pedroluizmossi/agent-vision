@@ -394,3 +394,30 @@ test("preset apagado: a tela avisa e pausar manda o bot sem a referência que su
   expect("preset_id" in input).toBe(false);
   expect(input.home_project).toBe("p-api");
 });
+
+test("bot novo: editar o agendamento que falhou o mantém em rascunho, e ele é criado uma vez só", async () => {
+  setupDaemon({ bots: [] });
+  vi.spyOn(api, "createBot").mockImplementation(async (input) => ({ ...bot, ...input, id: "b3" } as Bot));
+  vi.spyOn(api, "updateBot").mockImplementation(async (id, input) => ({ ...bot, ...input, id } as Bot));
+  const schedule = vi.spyOn(api, "createSchedule").mockRejectedValueOnce(new ApiError("falhou", 500))
+    .mockImplementation(async (input) => ({ ...input, id: "s1" }) as Schedule);
+  const router = renderApp("/bots");
+  fireEvent.click(await screen.findByRole("button", { name: /^Relatório diário/ }));
+  const wizard = within(await screen.findByRole("dialog", { name: "Novo bot" }));
+  for (let i = 0; i < 4; i++) fireEvent.click(await wizard.findByRole("button", { name: "Continuar" }));
+  fireEvent.click(await wizard.findByRole("button", { name: "Criar bot" }));
+  expect(await wizard.findByText("falhou")).toBeTruthy();
+
+  fireEvent.click(wizard.getByRole("button", { name: /Gatilhos/ }));
+  fireEvent.click(await wizard.findByRole("button", { name: /^Editar / }));
+  const editor = within(await screen.findByRole("dialog", { name: "Novo agendamento" }));
+  fireEvent.input(editor.getByRole("textbox", { name: "Nome" }), { target: { value: "Resumo" } });
+  fireEvent.click(editor.getByRole("button", { name: "Adicionar" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Novo agendamento" })).toBeNull());
+  expect(schedule).toHaveBeenCalledTimes(1);
+  fireEvent.click(wizard.getByRole("button", { name: "Continuar" }));
+  fireEvent.click(await wizard.findByRole("button", { name: "Criar bot" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/bots/b3"));
+  expect(schedule).toHaveBeenCalledTimes(2);
+  expect(schedule.mock.calls[1]![0]).toMatchObject({ name: "Resumo", target: { bot_id: "b3" } });
+});

@@ -95,7 +95,9 @@ function WeekAgenda({ schedules }: { schedules: readonly Schedule[] }) {
       </h2>
       {agenda.isLoadingError ? (
         <p role="alert" className="text-failed text-sm">{t("agenda.week.error", { message: agenda.error.message })}</p>
-      ) : agenda.isSuccess && days.length === 0 ? (
+      ) : agenda.isPending ? (
+        <p role="status" className="av-shimmer text-muted-fg text-sm">{t("botLinks.loading")}</p>
+      ) : days.length === 0 ? (
         <p className="text-muted-fg text-sm">{t("agenda.week.empty")}</p>
       ) : (
         <ol aria-label={t("agenda.week.title")} className="grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(12rem,1fr))]">
