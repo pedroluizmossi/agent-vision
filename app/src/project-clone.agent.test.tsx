@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type Job, type Project } from "@/api";
 import { AddProjectForm } from "@/components/AddProjectDialog";
+import { ProjectStep } from "@/components/setup/ProjectStep";
 import { PROJECT_ACTIONS } from "@/lib/actions/projects";
 import { upsertJob } from "@/lib/jobs";
 import { pullDetail } from "@/lib/project-clone";
@@ -70,4 +71,41 @@ test("o resultado da busca diz por que a branch não mudou", () => {
   expect(detail({ branch: "main", updated: false, kept: "local_changes", ahead: 0, behind: 2 }))
     .toBe("2 commits novos em origin/main. main não mudou porque há mudanças locais");
   expect(pullDetail({ kind: "sessions.scan", status: "done", result: {} })).toBeUndefined();
+});
+
+async function fillClone(onAdded = vi.fn()) {
+  const view = show(<AddProjectForm onAdded={onAdded} />);
+  fireEvent.click(screen.getByRole("radio", { name: "Git" }));
+  fireEvent.input(screen.getByLabelText("Endereço do repositório"), { target: { value: "https://github.com/acme/app" } });
+  return { view, onAdded };
+}
+
+test("um segundo clique antes de o job nascer não pede outro clone", async () => {
+  const clone = vi.spyOn(api, "cloneProject").mockReturnValue(new Promise(() => {}));
+  await fillClone();
+  const button = screen.getByRole("button", { name: "Clonar" });
+  fireEvent.click(button);
+  fireEvent.click(button);
+  expect(clone).toHaveBeenCalledTimes(1);
+});
+
+test("o fim de um clone cujo formulário já fechou não mexe na tela de quem o pediu", async () => {
+  vi.spyOn(api, "cloneProject").mockResolvedValue(job());
+  const projects = vi.spyOn(api, "projects").mockResolvedValue([cloned]);
+  const { view, onAdded } = await fillClone();
+  fireEvent.click(screen.getByRole("button", { name: "Clonar" }));
+  await screen.findByRole("status");
+  view.unmount();
+  projects.mockClear();
+  upsertJob(qc, job({ status: "done", result: { project_id: "p1", path: cloned.path } }));
+  await waitFor(() => expect(projects).toHaveBeenCalled());
+  await Promise.resolve();
+  expect(onAdded).not.toHaveBeenCalled();
+});
+
+test("no assistente, não conseguir ler as fontes não vira projeto sem remoto", async () => {
+  vi.spyOn(api, "projects").mockResolvedValue([plain]);
+  vi.spyOn(api, "projectIntegrations").mockRejectedValue(new Error("fora do ar"));
+  show(<ProjectStep chosen={plain} onChoose={() => {}} />);
+  expect(await screen.findByText("Não deu para ler as fontes do projeto.")).toBeTruthy();
 });
