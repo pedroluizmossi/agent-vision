@@ -719,6 +719,30 @@ async fn teto_por_hora_barra_as_execucoes_por_evento_e_nao_o_pedido_direto() {
     let _ = manual;
 }
 
+/// O CI intermitente: a cada commit falha, alguém reexecuta e ele passa. O gatilho não conta essas falhas como seguidas, nem abre outra
+/// tarefa quando o mesmo commit falha de novo.
+#[tokio::test]
+async fn o_ci_que_passa_ao_ser_reexecutado_nao_para_o_gatilho() {
+    let (mgr, t) = triggered();
+    let bot = ci_bot(&mgr, &t, &[TriggerEvent::ChecksFailed]);
+    let round = async |sha: char, checks: [u32; 3]| {
+        pulls_with_checks(&t.fake, &[(1, sha, checks)]);
+        mgr.bot_watch_pulls(bot.id).await.unwrap().len()
+    };
+    assert_eq!(round('0', [1, 0, 0]).await, 0);
+    for sha in ['1', '2', '3', '4', '5'] {
+        assert_eq!(round(sha, [0, 1, 0]).await, 1, "{sha}");
+        assert_eq!((round(sha, [0, 0, 1]).await, round(sha, [0, 1, 0]).await, round(sha, [1, 0, 0]).await), (0, 0, 0), "{sha}");
+    }
+    let runs = mgr.bot_runs(bot.id, 10).unwrap();
+    assert_eq!(runs.len(), 5);
+    let stopped = mgr.bot_events(bot.id, 50).unwrap().iter().filter(|e| e.text.contains("parou neste PR")).count();
+    assert_eq!(stopped, 0);
+    for run in runs {
+        wait_settled(&mgr, run.id).await;
+    }
+}
+
 /// Os PRs abertos, cada um com o commit e os checks (com sucesso, com falha, rodando).
 fn pulls_with_checks(fake: &Fake, pulls: &[(u32, char, [u32; 3])]) {
     open_pulls(fake, &pulls.iter().map(|(n, sha, _)| (*n, *sha)).collect::<Vec<_>>());
@@ -768,7 +792,7 @@ async fn o_ci_de_um_pr_dispara_uma_vez_por_commit_e_so_se_consulta_o_que_ainda_p
     assert_eq!(fired(&mgr.bot_watch_pulls(bot.id).await.unwrap()), vec![(ChecksPassed, 2)]);
     views(&t.fake);
     assert!(mgr.bot_watch_pulls(bot.id).await.unwrap().is_empty());
-    assert_eq!(views(&t.fake), ["pulls/view 1"], "o vermelho recente ainda pode ficar verde; o que já disparou, não");
+    assert_eq!(views(&t.fake), ["pulls/view 1", "pulls/view 2"], "por duas horas, o resultado do commit ainda pode mudar");
 
     // Commit novo no PR que estava vermelho desde antes: agora é notícia.
     pulls_with_checks(&t.fake, &[(1, 'c', [0, 1, 0]), (2, 'b', [2, 0, 0])]);

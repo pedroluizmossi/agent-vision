@@ -11,9 +11,9 @@
 //!   disparou fica lembrado.
 //! - **CI** ([`plan_checks`], `checks_failed` e `checks_passed`): dispara uma vez por commit, quando os checks do último commit de um PR
 //!   aberto acabam do jeito do gatilho; a primeira falha já conta. Um PR antigo com o CI vermelho há dias não dispara: o que já tinha
-//!   acabado na primeira volta só fica lembrado. Só se consulta o que ainda pode disparar ([`checks_due`]).
+//!   acabado na primeira volta só fica lembrado. Só se consulta o que ainda pode disparar ou zerar a conta das falhas ([`checks_due`]).
 //! - **Um bot que conserta o CI não vira laço**: depois de [`MAX_FAILED_IN_A_ROW`] falhas seguidas do mesmo PR, com ou sem commit do bot no
-//!   meio, o gatilho para até o CI dele passar.
+//!   meio, o gatilho para até o CI dele passar. Passar numa nova execução do mesmo commit também conta: a falha era intermitente.
 //! - O número de um PR nunca volta a ser de outro PR no mesmo repositório: o lembrado não é apagado quando sai da
 //!   lista (ela tem teto, [`MAX_PULLS`]), só quando o gatilho é desligado ou o bot pausado.
 //! - Título e endereço vêm do provedor (texto de terceiros): o título vai com teto e sem caracteres de controle, e o
@@ -120,7 +120,7 @@ pub struct Plan {
 pub const MAX_FAILED_IN_A_ROW: u32 = 3;
 /// Por quanto tempo se consultam os checks de um commit que não acabam: um PR sem CI nunca os tem.
 const CHECKS_PENDING: chrono::Duration = chrono::Duration::hours(24);
-/// Por quanto tempo o outro resultado ainda pode virar o do gatilho no mesmo commit: alguém reexecuta, ou um check aparece depois.
+/// Por quanto tempo o resultado de um commit ainda pode virar outro: alguém reexecuta, ou um check aparece depois.
 const CHECKS_RERUN: chrono::Duration = chrono::Duration::hours(2);
 
 /// A volta de um gatilho num repositório: `open` e `merged` são as listas do provedor (a de mesclados só importa para
@@ -164,12 +164,15 @@ pub fn plan(event: TriggerEvent, primed: Option<DateTime<Utc>>, seen: &[Seen], o
     out
 }
 
-/// Os checks do commit `head_sha` ainda podem disparar o gatilho, e vale consultá-los. `seen`: o que ele lembra do PR, e desde quando.
+/// Os checks do commit `head_sha` ainda podem disparar o gatilho, ou zerar a conta das falhas dele, e vale consultá-los. `seen`: o que ele
+/// lembra do PR, e desde quando.
 pub fn checks_due(event: TriggerEvent, seen: Option<(&Seen, DateTime<Utc>)>, head_sha: &str, now: DateTime<Utc>) -> bool {
     let Some((seen, at)) = seen.filter(|(seen, _)| seen.head_sha.eq_ignore_ascii_case(head_sha)) else { return true };
     match seen.state {
         SeenState::Open => now - at < CHECKS_PENDING,
-        state => Some(state) != SeenState::wanted(event) && now - at < CHECKS_RERUN,
+        // Já disparou, e não há conta de falhas a zerar.
+        SeenState::ChecksPassed if event == TriggerEvent::ChecksPassed => false,
+        _ => now - at < CHECKS_RERUN,
     }
 }
 
@@ -185,7 +188,9 @@ pub fn plan_checks(event: TriggerEvent, primed: Option<DateTime<Utc>>, seen: &[S
             None => SeenState::Open,
         };
         let before = seen.iter().find(|s| s.number == number);
-        if before.is_some_and(|s| s.state == state && s.head_sha.eq_ignore_ascii_case(&pull.head_sha)) {
+        // Neste commit, nada mudou. O que já disparou e está sendo reexecutado também espera: só outro resultado conta.
+        let rerunning = |s: &Seen| state == SeenState::Open && Some(s.state) == SeenState::wanted(event);
+        if before.is_some_and(|s| s.head_sha.eq_ignore_ascii_case(&pull.head_sha) && (s.state == state || rerunning(s))) {
             continue;
         }
         // Nunca visto e aberto antes da primeira volta: o resultado pode ser de dias atrás.
@@ -721,6 +726,25 @@ mod tests {
     }
 
     #[test]
+    fn a_falha_que_passa_na_reexecucao_do_mesmo_commit_nao_conta_como_seguida() {
+        let primed = Some(Utc::now());
+        let mut seen = vec![known(1, '0', SeenState::ChecksPassed, 0)];
+        let mut run = |sha: char, checks: PullChecks| {
+            let out = plan_checks(TriggerEvent::ChecksFailed, primed, &seen, &[pr(1, sha)], &HashMap::from([(1, checks)]));
+            if !out.remember.is_empty() {
+                seen = out.remember.clone();
+            }
+            (out.fire.len(), out.stuck.len())
+        };
+        for sha in ['a', 'b', 'c', 'd', 'e'] {
+            assert_eq!(run(sha, ran(1, 1, 0)), (1, 0), "{sha}: há verde entre uma falha e a outra");
+            // Reexecutando, e vermelho de novo no mesmo commit: não é outra falha.
+            assert_eq!((run(sha, ran(1, 0, 1)), run(sha, ran(1, 1, 0))), ((0, 0), (0, 0)), "{sha}");
+            assert_eq!(run(sha, ran(2, 0, 0)), (0, 0), "{sha}");
+        }
+    }
+
+    #[test]
     fn so_se_consulta_o_ci_que_ainda_pode_disparar() {
         let now = Utc::now();
         let ago = |hours: i64| now - chrono::Duration::hours(hours);
@@ -730,11 +754,13 @@ mod tests {
             (TriggerEvent::ChecksFailed, SeenState::Open, 23, 'a', true),
             // Sem CI nenhum, os checks nunca acabam.
             (TriggerEvent::ChecksFailed, SeenState::Open, 25, 'a', false),
-            // Já disparou neste commit.
-            (TriggerEvent::ChecksFailed, SeenState::ChecksFailed, 0, 'a', false),
-            // Reexecutado há pouco, o vermelho pode ficar verde no mesmo commit.
+            // Reexecutado há pouco, o vermelho pode ficar verde no mesmo commit: dispara um gatilho e zera a conta do outro.
             (TriggerEvent::ChecksPassed, SeenState::ChecksFailed, 1, 'a', true),
             (TriggerEvent::ChecksPassed, SeenState::ChecksFailed, 3, 'a', false),
+            (TriggerEvent::ChecksFailed, SeenState::ChecksFailed, 1, 'a', true),
+            (TriggerEvent::ChecksFailed, SeenState::ChecksFailed, 3, 'a', false),
+            // Já disparou neste commit, e nada mais muda para ele.
+            (TriggerEvent::ChecksPassed, SeenState::ChecksPassed, 0, 'a', false),
             (TriggerEvent::ChecksFailed, SeenState::ChecksFailed, 99, 'b', true),
         ] {
             assert_eq!(due(event, state, hours, sha), expected, "{event:?} {state:?} {hours} h {sha}");

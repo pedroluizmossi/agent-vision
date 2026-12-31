@@ -200,11 +200,12 @@ um gatilho, os PRs que já estavam abertos **não** disparam: a primeira volta s
 visto fica gravado, e reiniciar o daemon não repete nada. A mesma combinação de bot, gatilho, PR e commit abre uma
 tarefa só. Precisa de um provedor de [pull requests](../../referencia/provedores.md#capacidades) ligado, como o [GitHub](../integracoes/github.md) ou o [Azure DevOps](../integracoes/azure-devops.md).
 
-**CI de um PR.** Na mesma volta, a vigia lê os checks dos PRs em que o gatilho ainda pode disparar, e ele dispara uma vez por commit: a
+**CI de um PR.** Na mesma volta, a vigia lê os checks dos PRs em que o resultado ainda pode mudar, e o gatilho dispara uma vez por commit: a
 primeira falha já conta, e o CI só passa com todos os checks prontos. O que já estava vermelho ao ligar o gatilho não dispara até vir um
 commit novo. Se alguém reexecuta os checks no mesmo commit, o resultado novo vale por duas horas. Depois de três falhas seguidas do mesmo
-PR, o gatilho para nele até o CI passar, para um bot que tenta consertar não gastar em laço; o **Histórico** avisa. O nome e o endereço de cada
-check que falhou vão no pedido, como dado. Um login que não pode ler os checks também é dito no **Histórico**.
+PR, o gatilho para nele até o CI passar, para um bot que tenta consertar não gastar em laço; o **Histórico** avisa. A falha que passa ao
+ser reexecutada não entra nessa conta. O nome e o endereço de cada check que falhou vão no pedido, como dado. Um login que não pode ler os
+checks também é dito no **Histórico**.
 
 **Tarefa que falhou.** O daemon acompanha as tarefas em andamento e dispara quando uma delas falha; a que já tinha
 falhado antes (e que você fixa ou renomeia depois) não dispara, nem a interrompida pela parada do daemon. Com
