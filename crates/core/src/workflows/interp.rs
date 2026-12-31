@@ -10,7 +10,7 @@
 //! - `{{ secrets.<nome> }}` é lido mas **nunca tem valor aqui**: só os cabeçalhos do `http` e o `env` do `command` o
 //!   aceitam (a validação confere), e [`Template::render_secret`] o deixa como marca para o daemon trocar pelo
 //!   valor do cofre na hora da chamada. Em qualquer outro texto, montar dá erro;
-//! - só estes filtros, depois de `|`: `basename`, `dirname`, `trim` e `json`. Não há filtro de shell: nada daqui
+//! - só estes filtros, depois de `|`: `basename`, `dirname`, `trim` e `json` (o valor em JSON: o texto ganha aspas, a lista e o número ficam como são). Não há filtro de shell: nada daqui
 //!   vai para um shell;
 //! - o valor entra como texto literal e **nunca é lido de novo**: uma saída de agent com `{{ ... }}` não vira
 //!   referência. `\{{` escreve um `{{` de verdade;
@@ -223,12 +223,7 @@ impl Template {
                 }
                 Part::Expr(expr) => expr,
             };
-            let mut value = ctx
-                .resolve(&expr.reference)
-                .map_err(|message| InterpError::Value { raw: expr.raw.clone(), message })?;
-            for filter in &expr.filters {
-                value = filter.apply(value);
-            }
+            let value = self.value_of(expr, ctx)?;
             if !expr.reference.is_external() {
                 out.push_str(&value);
                 continue;
@@ -273,9 +268,16 @@ impl Template {
     }
 
     fn value_of(&self, expr: &Expr, ctx: &Context) -> Result<String, InterpError> {
-        let mut value =
-            ctx.resolve(&expr.reference).map_err(|message| InterpError::Value { raw: expr.raw.clone(), message })?;
-        for filter in &expr.filters {
+        let fail = |message| InterpError::Value { raw: expr.raw.clone(), message };
+        let mut filters = expr.filters.as_slice();
+        // Uma lista ou um número já sai em JSON: outro `json` o transformaria num texto.
+        if let [Filter::Json, rest @ ..] = filters
+            && !ctx.value(&expr.reference).map_err(fail)?.is_string()
+        {
+            filters = rest;
+        }
+        let mut value = ctx.resolve(&expr.reference).map_err(fail)?;
+        for filter in filters {
             value = filter.apply(value);
         }
         Ok(value)
@@ -713,6 +715,10 @@ mod tests {
         assert_eq!(interpolate("{{ steps.ler.json.achados.1 }}", &ctx).unwrap(), "<data>dois</data>");
         assert_eq!(interpolate("{{ steps.ler.json.achados.0 }}", &ctx).unwrap(), r#"<data>{"nome":"x"}</data>"#);
         assert_eq!(interpolate(r"\{{ literal }}", &ctx).unwrap(), "{{ literal }}");
+        // Em `json`, só o texto ganha aspas.
+        let raw = |src: &str| Template::parse(src).unwrap().render_raw(&ctx).unwrap();
+        assert_eq!(raw(r#"{"n": {{ steps.ler.json.total | json }}, "a": {{ steps.ler.json.achados | json }}}"#), r#"{"n": 2, "a": [{"nome":"x"},"dois"]}"#);
+        assert_eq!(raw("{{ steps.ler.json.achados.1 | json }}"), r#""dois""#);
     }
 
 
