@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from "react";
+import type { TabDrop } from "./tab-drag";
 
 /**
  * Abas da área central do workbench (`av.workbenchTabs` no localStorage).
- * Guarda só as rotas abertas e quais estão fixadas — nunca dados de tarefas, projetos ou histórico.
+ * Guarda só as rotas abertas, quais estão fixadas e os grupos — nunca dados de tarefas, projetos ou histórico.
  */
 export interface WorkbenchTab {
   /** Caminho da tela atual sem busca nem fragmento, usado também no painel dividido. */
@@ -11,10 +12,27 @@ export interface WorkbenchTab {
   href: string;
   /** Abas fixadas ficam agrupadas à esquerda e não fecham em "Fechar outras" / "Fechar todas". */
   pinned?: boolean;
+  /** O grupo da aba. As abas de um grupo ficam sempre juntas, e uma fixada não tem grupo. */
+  group?: string;
+}
+
+/** Na ordem em que os grupos novos as recebem. São nomes: o tom de cada uma é o do tema. */
+export const GROUP_COLORS = ["blue", "green", "amber", "pink", "violet", "cyan", "indigo", "neutral"] as const;
+export type GroupColor = (typeof GROUP_COLORS)[number];
+
+export interface TabGroup {
+  id: string;
+  /** Vazio: o grupo aparece só pela cor. */
+  title: string;
+  color: GroupColor;
+  /** Recolhido, só o nome fica na barra, com a aba que está na tela. */
+  collapsed?: boolean;
 }
 
 export interface WorkbenchTabsState {
   tabs: readonly WorkbenchTab[];
+  /** Inclui os que só têm abas fechadas, para "Reabrir aba fechada" devolvê-las ao grupo. */
+  groups: readonly TabGroup[];
   activeKey: string | null;
   /** Aba aberta lado a lado no painel dividido do workbench (`null` quando sem divisão). */
   splitKey: string | null;
@@ -25,8 +43,9 @@ export interface WorkbenchTabsState {
 const KEY = "av.workbenchTabs";
 const MAX_TABS = 30;
 const MAX_CLOSED = 10;
+const MAX_TITLE = 40;
 
-const EMPTY: WorkbenchTabsState = { tabs: [], activeKey: null, splitKey: null, closed: [] };
+const EMPTY: WorkbenchTabsState = { tabs: [], groups: [], activeKey: null, splitKey: null, closed: [] };
 
 /** Telas principais que já têm botão fixo no cabeçalho e não viram abas. */
 const PRIMARY_NAV_KEYS = new Set([
@@ -75,10 +94,35 @@ function normalizeHref(href: string): string {
   return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
 }
 
-function sortPinnedFirst(tabs: WorkbenchTab[]): WorkbenchTab[] {
-  const pinned = tabs.filter((t) => t.pinned);
+/** Fixadas primeiro, e as de um mesmo grupo juntas, onde está a primeira delas. */
+function arrange(tabs: readonly WorkbenchTab[]): WorkbenchTab[] {
   const regular = tabs.filter((t) => !t.pinned);
-  return [...pinned, ...regular];
+  return [
+    ...tabs.filter((t) => t.pinned),
+    ...regular.flatMap((t, i) => {
+      if (!t.group) return [t];
+      return regular.findIndex((o) => o.group === t.group) === i ? regular.filter((o) => o.group === t.group) : [];
+    }),
+  ];
+}
+
+/** A aba sem `group` nem `pinned`, ou só no grupo dado. */
+function plain({ key, href }: WorkbenchTab, group?: string): WorkbenchTab {
+  return group ? { key, href, group } : { key, href };
+}
+
+/** Tira `key` de onde está e a põe logo depois da última aba de `group`. */
+function placeAfter(tabs: readonly WorkbenchTab[], group: string, tab: WorkbenchTab): WorkbenchTab[] {
+  const rest = tabs.filter((t) => t.key !== tab.key);
+  const last = rest.findLastIndex((t) => t.group === group);
+  return last === -1 ? arrange([...rest, tab]) : [...rest.slice(0, last + 1), tab, ...rest.slice(last + 1)];
+}
+
+/** As abas que aparecem na barra: num grupo recolhido, só a que está na tela (na principal ou ao lado). */
+export function visibleTabs({ tabs, groups, activeKey, splitKey }: Pick<WorkbenchTabsState, "tabs" | "groups" | "activeKey" | "splitKey">): readonly WorkbenchTab[] {
+  const collapsed = new Set(groups.filter((g) => g.collapsed).map((g) => g.id));
+  if (collapsed.size === 0) return tabs;
+  return tabs.filter((t) => !t.group || !collapsed.has(t.group) || t.key === activeKey || t.key === splitKey);
 }
 
 /** No teto, sai a aba não fixada mais antiga que não está em `keep` (a que abre agora e a do painel dividido). */
@@ -88,7 +132,22 @@ function withinLimit(tabs: WorkbenchTab[], ...keep: (string | null)[]): Workbenc
   return oldest === -1 ? tabs : tabs.filter((_, i) => i !== oldest);
 }
 
-function readTabs(raw: unknown, active: string | null): WorkbenchTab[] {
+function readGroups(raw: unknown): TabGroup[] {
+  if (!Array.isArray(raw)) return [];
+  const out: TabGroup[] = [];
+  for (const item of raw as (Partial<Record<keyof TabGroup, unknown>> | null)[]) {
+    if (typeof item?.id !== "string" || !item.id || out.some((g) => g.id === item.id)) continue;
+    out.push({
+      id: item.id,
+      title: typeof item.title === "string" ? item.title.slice(0, MAX_TITLE) : "",
+      color: GROUP_COLORS.find((c) => c === item.color) ?? "neutral",
+      ...(item.collapsed === true && { collapsed: true }),
+    });
+  }
+  return out;
+}
+
+function readTabs(raw: unknown, active: string | null, groups: readonly TabGroup[]): WorkbenchTab[] {
   if (!Array.isArray(raw)) return [];
   const out: WorkbenchTab[] = [];
   for (const item of raw) {
@@ -100,14 +159,24 @@ function readTabs(raw: unknown, active: string | null): WorkbenchTab[] {
     const pinned = (item as { pinned?: unknown }).pinned === true;
     const existing = out.find((tab) => identity(tab.key) === identity(key));
     if (existing) {
-      if (pinned) existing.pinned = true;
+      if (pinned) {
+        existing.pinned = true;
+        delete existing.group;
+      }
       if (key === active) Object.assign(existing, { key, href });
       continue;
     }
-    out.push(pinned ? { key, href, pinned: true } : { key, href });
+    const group = groups.find((g) => g.id === (item as { group?: unknown }).group)?.id;
+    out.push(pinned ? { key, href, pinned: true } : plain({ key, href }, group));
     if (out.length >= MAX_TABS) break;
   }
-  return sortPinnedFirst(out);
+  return arrange(out);
+}
+
+/** Só os grupos que ainda têm alguma das abas dadas. */
+function usedGroups(groups: readonly TabGroup[], tabs: readonly WorkbenchTab[]): readonly TabGroup[] {
+  const used = new Set(tabs.map((t) => t.group));
+  return groups.every((g) => used.has(g.id)) ? groups : groups.filter((g) => used.has(g.id));
 }
 
 function load(): WorkbenchTabsState {
@@ -117,7 +186,8 @@ function load(): WorkbenchTabsState {
     const savedActive = typeof (saved as { activeKey?: unknown }).activeKey === "string"
       ? (saved as { activeKey: string }).activeKey
       : null;
-    const tabs = readTabs(saved.tabs, savedActive);
+    const groups = readGroups(saved.groups);
+    const tabs = readTabs(saved.tabs, savedActive, groups);
     const activeKey = savedActive && tabs.some((t) => t.key === savedActive)
       ? savedActive
       : (tabs[0]?.key ?? null);
@@ -127,7 +197,7 @@ function load(): WorkbenchTabsState {
     const splitKey = savedSplit && savedSplit !== activeKey && tabs.some((t) => t.key === savedSplit)
       ? savedSplit
       : null;
-    return { tabs, activeKey, splitKey, closed: [] };
+    return { tabs, groups: usedGroups(groups, tabs), activeKey, splitKey, closed: [] };
   } catch {
     return EMPTY;
   }
@@ -142,7 +212,7 @@ function persist(next: WorkbenchTabsState) {
     const splitKey = next.splitKey && next.splitKey !== activeKey && tabs.some((t) => t.key === next.splitKey)
       ? next.splitKey
       : null;
-    localStorage.setItem(KEY, JSON.stringify({ tabs, activeKey, splitKey }));
+    localStorage.setItem(KEY, JSON.stringify({ tabs, groups: usedGroups(next.groups, tabs), activeKey, splitKey }));
   } catch {
     // Armazenamento indisponível (janela privada): segue só em memória.
   }
@@ -155,8 +225,9 @@ function current(): WorkbenchTabsState {
   return (state ??= load());
 }
 
-function commit(next: WorkbenchTabsState) {
-  if (next === state) return;
+function commit(change: WorkbenchTabsState) {
+  if (change === state) return;
+  const next = { ...change, groups: usedGroups(change.groups, [...change.tabs, ...change.closed]) };
   state = next;
   persist(next);
   listeners.forEach((listener) => listener());
@@ -174,10 +245,40 @@ function pushClosed(closed: readonly WorkbenchTab[], removed: WorkbenchTab[]): W
   return [...closed.filter((t) => !keys.has(identity(t.key))), ...keep].slice(-MAX_CLOSED);
 }
 
-function neighborHref(tabs: readonly WorkbenchTab[], removedIndex: number): string {
-  if (tabs.length === 0) return "/";
-  const next = tabs[Math.min(removedIndex, tabs.length - 1)];
+/** A aba que assume quando a de `removedIndex` fecha: a seguinte ou a anterior, de preferência fora de um grupo recolhido. */
+function neighborHref(tabs: readonly WorkbenchTab[], removedIndex: number, groups: readonly TabGroup[]): string {
+  const shown = new Set(visibleTabs({ tabs, groups, activeKey: null, splitKey: null }));
+  const next = tabs.slice(removedIndex).find((t) => shown.has(t))
+    ?? tabs.slice(0, removedIndex).findLast((t) => shown.has(t))
+    ?? tabs[Math.min(removedIndex, tabs.length - 1)];
   return next?.href ?? "/";
+}
+
+/** O grupo da aba que acabou de parar em `index`: entre duas do mesmo grupo, entra nele; longe das do seu, sai. */
+function groupAt(tabs: readonly WorkbenchTab[], index: number): string | undefined {
+  const own = tabs[index]!.group;
+  const left = tabs[index - 1]?.group;
+  const right = tabs[index + 1]?.group;
+  if (left && left === right) return left;
+  const alone = tabs.filter((t) => t.group === own).length === 1;
+  return own && (alone || left === own || right === own) ? own : undefined;
+}
+
+/** As peças entre as quais um grupo anda: cada aba solta e cada grupo inteiro, sem as fixadas. */
+function blocksOf(tabs: readonly WorkbenchTab[]): WorkbenchTab[][] {
+  const blocks: WorkbenchTab[][] = [];
+  for (const tab of tabs) {
+    if (tab.pinned) continue;
+    if (tab.group && blocks.at(-1)?.[0]!.group === tab.group) blocks.at(-1)!.push(tab);
+    else blocks.push([tab]);
+  }
+  return blocks;
+}
+
+export function canShiftGroup(tabs: readonly WorkbenchTab[], id: string, delta: 1 | -1): boolean {
+  const blocks = blocksOf(tabs);
+  const from = blocks.findIndex(([first]) => first!.group === id);
+  return from !== -1 && blocks[from + delta] !== undefined;
 }
 
 /** A vizinha com quem `key` troca de lugar ao andar `delta`, ou `null` na ponta do grupo dela. */
@@ -238,7 +339,7 @@ export const workbenchTabs = {
     const remaining = s.tabs.filter((t) => t.key !== key);
     const closed = pushClosed(s.closed, [target]);
     if (remaining.length === 0) {
-      commit({ tabs: [], activeKey: null, splitKey: null, closed });
+      commit({ ...s, tabs: [], activeKey: null, splitKey: null, closed });
       return s.activeKey === key ? "/" : null;
     }
     const splitKey = s.splitKey && s.splitKey !== key && remaining.some((t) => t.key === s.splitKey) ? s.splitKey : null;
@@ -246,9 +347,9 @@ export const workbenchTabs = {
       commit({ ...s, tabs: remaining, splitKey, closed });
       return null;
     }
-    const nextHref = neighborHref(remaining, index);
+    const nextHref = neighborHref(remaining, index, s.groups);
     const nextActive = tabKeyOf(nextHref);
-    commit({ tabs: remaining, activeKey: nextActive, splitKey: splitKey === nextActive ? null : splitKey, closed });
+    commit({ ...s, tabs: remaining, activeKey: nextActive, splitKey: splitKey === nextActive ? null : splitKey, closed });
     return nextHref;
   },
 
@@ -269,7 +370,7 @@ export const workbenchTabs = {
       return null;
     }
     const target = remaining.find((t) => t.key === key) ?? remaining[0]!;
-    commit({ tabs: remaining, activeKey: target.key, splitKey, closed });
+    commit({ ...s, tabs: remaining, activeKey: target.key, splitKey, closed });
     return target.href;
   },
 
@@ -291,7 +392,7 @@ export const workbenchTabs = {
       commit({ ...s, tabs: remaining, splitKey, closed });
       return null;
     }
-    commit({ tabs: remaining, activeKey: target.key, splitKey, closed });
+    commit({ ...s, tabs: remaining, activeKey: target.key, splitKey, closed });
     return target.href;
   },
 
@@ -306,11 +407,11 @@ export const workbenchTabs = {
       const activeStillOpen = s.activeKey == null || pinned.some((t) => t.key === s.activeKey);
       const nextActive = activeStillOpen ? s.activeKey : pinned[0]!.key;
       const splitKey = s.splitKey && s.splitKey !== nextActive && pinned.some((t) => t.key === s.splitKey) ? s.splitKey : null;
-      commit({ tabs: pinned, activeKey: nextActive, splitKey, closed });
+      commit({ ...s, tabs: pinned, activeKey: nextActive, splitKey, closed });
       return activeStillOpen ? null : pinned[0]!.href;
     }
     const wasActive = s.activeKey !== null;
-    commit({ tabs: [], activeKey: null, splitKey: null, closed });
+    commit({ ...s, tabs: [], activeKey: null, splitKey: null, closed });
     return wasActive ? "/" : null;
   },
 
@@ -320,12 +421,12 @@ export const workbenchTabs = {
     if (!s.tabs.some((t) => t.key === key)) return;
     const updated = s.tabs.map((t) => {
       if (t.key !== key) return t;
-      return t.pinned ? { key: t.key, href: t.href } : { ...t, pinned: true };
+      return t.pinned ? plain(t) : { ...plain(t), pinned: true };
     });
-    commit({ ...s, tabs: sortPinnedFirst(updated) });
+    commit({ ...s, tabs: arrange(updated) });
   },
 
-  /** Reordena arrastando `fromKey` para a posição de `toKey`, respeitando o grupo fixado/normal. */
+  /** Leva `fromKey` para a posição de `toKey`, sem misturar fixadas e normais. O lugar novo decide o grupo dela. */
   move(fromKey: string, toKey: string) {
     if (fromKey === toKey) return;
     const s = current();
@@ -338,12 +439,35 @@ export const workbenchTabs = {
     const tabs = [...s.tabs];
     tabs.splice(fromIndex, 1);
     tabs.splice(toIndex, 0, from);
+    if (!from.pinned) tabs[toIndex] = plain(from, groupAt(tabs, toIndex));
     commit({ ...s, tabs });
+  },
+
+  /** Põe a aba onde ela foi solta na barra: a posição e o grupo que o arraste mostrava. */
+  drop(key: string, { after, group }: TabDrop) {
+    const s = current();
+    const from = s.tabs.findIndex((t) => t.key === key);
+    if (from === -1) return;
+    const tab = s.tabs[from]!;
+    const rest = s.tabs.filter((t) => t.key !== key);
+    let at: number;
+    if (!after) at = tab.pinned ? 0 : rest.filter((t) => t.pinned).length;
+    else if ("tab" in after) at = rest.findIndex((t) => t.key === after.tab) + 1;
+    else {
+      const first = rest.findIndex((t) => t.group === after.chip);
+      // Sem outra aba, o grupo era só dela: o lugar é o mesmo.
+      at = first === -1 ? from : group === after.chip && !after.collapsed ? first : rest.findLastIndex((t) => t.group === after.chip) + 1;
+    }
+    // Fora do grupo, ela não pode ficar entre as abas recolhidas dele.
+    const inside = rest[at - 1]?.group;
+    if (inside && inside !== group && rest[at]?.group === inside) at = rest.findLastIndex((t) => t.group === inside) + 1;
+    rest.splice(at, 0, tab.pinned ? tab : plain(tab, group));
+    commit({ ...s, tabs: rest });
   },
 
   /** Troca a aba de lugar com a vizinha do mesmo grupo (fixadas ou não). `false` se ela já está na ponta. */
   shift(key: string, delta: 1 | -1): boolean {
-    const target = shiftTarget(current().tabs, key, delta);
+    const target = shiftTarget(visibleTabs(current()), key, delta);
     if (!target) return false;
     workbenchTabs.move(key, target);
     return true;
@@ -352,11 +476,11 @@ export const workbenchTabs = {
   /** Devolve a aba seguinte ou anterior em relação à ativa (dando a volta); sem aba ativa, a primeira ou a última. */
   step(delta: 1 | -1): WorkbenchTab | null {
     const s = current();
-    const index = s.tabs.findIndex((t) => t.key === s.activeKey);
-    if (index === -1) return s.tabs.at(delta === 1 ? 0 : -1) ?? null;
-    if (s.tabs.length <= 1) return null;
-    const nextIndex = (index + delta + s.tabs.length) % s.tabs.length;
-    return s.tabs[nextIndex] ?? null;
+    const tabs = visibleTabs(s);
+    const index = tabs.findIndex((t) => t.key === s.activeKey);
+    if (index === -1) return tabs.at(delta === 1 ? 0 : -1) ?? null;
+    if (tabs.length <= 1) return null;
+    return tabs[(index + delta + tabs.length) % tabs.length] ?? null;
   },
 
   /** Reabre a última aba fechada (se houver) e devolve o destino. */
@@ -370,10 +494,78 @@ export const workbenchTabs = {
       commit({ ...s, activeKey: existing.key, splitKey: s.splitKey === existing.key ? null : s.splitKey, closed });
       return existing;
     }
-    const restored: WorkbenchTab = { key: last.key, href: last.href };
-    const tabs = withinLimit([...s.tabs, restored], restored.key, s.splitKey);
-    commit({ tabs, activeKey: restored.key, splitKey: s.splitKey, closed });
+    const restored = plain(last, last.group);
+    const reopened = last.group ? placeAfter(s.tabs, last.group, restored) : [...s.tabs, restored];
+    const tabs = withinLimit(reopened, restored.key, s.splitKey);
+    commit({ ...s, tabs, activeKey: restored.key, splitKey: s.splitKey, closed });
     return restored;
+  },
+
+  /** Põe a aba num grupo novo, com a primeira cor livre, e devolve o id dele. */
+  createGroup(key: string): string | null {
+    const s = current();
+    const tab = s.tabs.find((t) => t.key === key);
+    if (!tab) return null;
+    const id = `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    const inUse = new Set(usedGroups(s.groups, s.tabs).map((g) => g.color));
+    const color = GROUP_COLORS.find((c) => !inUse.has(c)) ?? GROUP_COLORS[s.groups.length % GROUP_COLORS.length]!;
+    const moved = plain(tab, id);
+    // Dentro de outro grupo, a aba o partiria em dois: ela vai para depois dele.
+    const tabs = tab.group ? placeAfter(s.tabs, tab.group, moved) : arrange(s.tabs.map((t) => (t === tab ? moved : t)));
+    commit({ ...s, tabs, groups: [...s.groups, { id, title: "", color }] });
+    return id;
+  },
+
+  /** Leva a aba para o fim do grupo `id`; com `null`, tira do grupo em que está e a deixa logo depois dele. */
+  setGroup(key: string, id: string | null) {
+    const s = current();
+    const tab = s.tabs.find((t) => t.key === key);
+    if (!tab || (tab.group ?? null) === id || (id && !s.tabs.some((t) => t.group === id))) return;
+    commit({ ...s, tabs: placeAfter(s.tabs, id ?? tab.group!, plain(tab, id ?? undefined)) });
+  },
+
+  updateGroup(id: string, change: Partial<Pick<TabGroup, "title" | "color" | "collapsed">>) {
+    const s = current();
+    const title = change.title?.slice(0, MAX_TITLE);
+    commit({ ...s, groups: s.groups.map((g) => (g.id === id ? { ...g, ...change, title: title ?? g.title } : g)) });
+  },
+
+  /** Desfaz o grupo: as abas ficam onde estão. */
+  ungroup(id: string) {
+    const s = current();
+    const free = (t: WorkbenchTab) => (t.group === id ? plain(t) : t);
+    commit({ ...s, tabs: s.tabs.map(free), closed: s.closed.map(free) });
+  },
+
+  /** Fecha as abas do grupo. Devolve o `href` de destino se a ativa era uma delas. */
+  closeGroup(id: string): string | null {
+    const s = current();
+    const index = s.tabs.findIndex((t) => t.group === id);
+    if (index === -1) return null;
+    const remaining = s.tabs.filter((t) => t.group !== id);
+    const closed = pushClosed(s.closed, s.tabs.filter((t) => t.group === id));
+    const has = (key: string | null) => remaining.some((t) => t.key === key);
+    const leaves = s.activeKey !== null && !has(s.activeKey);
+    const href = leaves ? neighborHref(remaining, index, s.groups) : null;
+    const activeKey = !leaves ? s.activeKey : remaining.length ? tabKeyOf(href!) : null;
+    commit({ ...s, tabs: remaining, closed, activeKey, splitKey: has(s.splitKey) && s.splitKey !== activeKey ? s.splitKey : null });
+    return href;
+  },
+
+  /** Leva o grupo inteiro para a posição `to` entre as abas soltas e os outros grupos. */
+  moveGroup(id: string, to: number) {
+    const s = current();
+    const blocks = blocksOf(s.tabs);
+    const from = blocks.findIndex(([first]) => first!.group === id);
+    if (from === -1 || to === from || !blocks[to]) return;
+    blocks.splice(to, 0, ...blocks.splice(from, 1));
+    commit({ ...s, tabs: [...s.tabs.filter((t) => t.pinned), ...blocks.flat()] });
+  },
+
+  /** Troca o grupo inteiro de lugar com o vizinho, que pode ser outro grupo. */
+  shiftGroup(id: string, delta: 1 | -1) {
+    const from = blocksOf(current().tabs).findIndex(([first]) => first!.group === id);
+    if (from !== -1) workbenchTabs.moveGroup(id, from + delta);
   },
 
   /** Abre a aba `key` no painel dividido ao lado (ou fecha se já estiver ali). */

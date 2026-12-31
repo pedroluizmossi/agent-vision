@@ -17,7 +17,7 @@ import { browserTabs, groupTabs, nextAfter, ownerOf, type TabGroup, useBrowserAr
 import { cx } from "@/lib/cx";
 import { useTask } from "@/lib/daemon";
 import { useUserSettings } from "@/lib/settings-context";
-import { startTabDrag, type TabDrag } from "@/lib/tab-drag";
+import { startOrderDrag, type TabDrag } from "@/lib/tab-drag";
 import { taskTitle } from "@/lib/task-actions";
 import { useFlip } from "@/lib/use-flip";
 import { usePointerDrag } from "@/lib/use-pointer-drag";
@@ -82,7 +82,7 @@ export function BrowserTabs({ pluginId, tabs, loading, place, onPlace, onSelect,
   };
 
   const dragging = useRef<TabDrag | null>(null);
-  const finish = (commit: ((target: string) => void) | null) => {
+  const finish = (commit: boolean) => {
     dragging.current?.end(commit);
     dragging.current = null;
   };
@@ -95,11 +95,12 @@ export function BrowserTabs({ pluginId, tabs, loading, place, onPlace, onSelect,
     start: (id, point) => {
       // Cada aba anda só no próprio grupo: de quem ela é não muda com o arraste.
       const peers = groups.find((group) => group.tabs.some((tab) => tab.id === id))?.tabs.map((tab) => tab.id) ?? [];
-      dragging.current = bar.current && startTabDrag(bar.current, id, peers, side ? point.fromY : point.fromX, side ? "y" : "x");
+      dragging.current = bar.current && startOrderDrag(bar.current, id, peers, side ? point.fromY : point.fromX, side ? "y" : "x",
+        (target) => browserTabs.move(ids, id, target));
     },
     move: (_, point) => dragging.current?.move(side ? point.y : point.x),
-    drop: (id) => finish((target) => browserTabs.move(ids, id, target)),
-    cancel: () => finish(null),
+    drop: () => finish(true),
+    cancel: () => finish(false),
   });
   // Uma aba abriu, fechou ou mudou de grupo no meio do arraste: as medidas não valem mais.
   const layout = place + "\n" + groups.map((group) => group.key + ":" + group.tabs.map((tab) => tab.id).join()).join("\n");
