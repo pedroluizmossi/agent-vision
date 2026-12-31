@@ -329,7 +329,13 @@ async fn start(server: Arc<Server>, label: String) {
     .await;
     let state = match started {
         Ok(Ok(catalog)) => State::Ready(catalog),
-        Ok(Err(e)) => failed(format!("{label} não subiu: {e}{}", server.stderr_note())),
+        Ok(Err(e)) => {
+            if peer.is_closed() {
+                // Como nas chamadas: a saída de erro vem por outro pipe.
+                tokio::time::sleep(STDERR_WAIT).await;
+            }
+            failed(format!("{label} não subiu: {e}{}", server.stderr_note()))
+        }
         Err(_) => failed(format!("{label} não respondeu em {} s ao subir", STARTUP_TIMEOUT.as_secs())),
     };
     if matches!(state, State::Failed { .. }) {
@@ -597,6 +603,10 @@ done"#;
         let spec = Spec { command: vec![quits.display().to_string()], env: BTreeMap::new(), cwd: None, secret: None };
         let error = pool.catalog("sai", spec, Duration::from_secs(10)).await.unwrap_err();
         assert!(error.contains("não subiu"), "{error}");
+        // A saída fecha antes de o motivo chegar.
+        let late = av_fake_cli::sh(&dir.path().join("tarde"), "exec 0<&- 1>&-\nsleep 0.02\necho 'falta a chave' >&2\nexit 1");
+        let error = pool.catalog("tarde", plain_spec(late), Duration::from_secs(10)).await.unwrap_err();
+        assert!(error.contains("falta a chave"), "{error}");
     }
 
     fn plain_spec(script: std::path::PathBuf) -> Spec {

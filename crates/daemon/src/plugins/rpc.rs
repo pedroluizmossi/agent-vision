@@ -352,7 +352,8 @@ fn dispatch(text: &str, peer: &Peer, handler: &Arc<dyn Handler>, incoming: &Arc<
         (Some(_), _) => Err(Dispatch::Invalid("método ou id com tipo errado")),
         (None, Some(Value::Number(id))) => {
             let Some(id) = id.as_u64() else { return Err(Dispatch::Invalid("id de resposta fora do formato")) };
-            let result = match (msg.remove("result"), msg.remove("error")) {
+            // Há quem mande `"error": null` junto do `result`.
+            let result = match (msg.remove("result"), msg.remove("error").filter(|e| !e.is_null())) {
                 (Some(result), None) => Ok(result),
                 (None, Some(error)) => Err(RpcError::new(
                     error["code"].as_i64().unwrap_or(INTERNAL),
@@ -498,6 +499,16 @@ mod tests {
         let erro = c.peer.request("depois", json!(null), Duration::from_secs(1)).await.unwrap_err();
         assert_eq!(erro.code, CLOSED);
         assert!(c.peer.notify("depois", json!(null)).is_err());
+    }
+
+    #[tokio::test]
+    async fn resposta_com_error_nulo_vale_pelo_result() {
+        let mut c = conectar();
+        let peer = c.peer.clone();
+        let pedido = tokio::spawn(async move { peer.request("x", json!(null), Duration::from_secs(5)).await });
+        let id = c.receber().await["id"].clone();
+        c.enviar(json!({ "jsonrpc": "2.0", "id": id, "result": { "ok": 1 }, "error": null })).await;
+        assert_eq!(pedido.await.unwrap().unwrap()["ok"], 1);
     }
 
     #[tokio::test]

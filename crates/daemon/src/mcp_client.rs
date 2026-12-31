@@ -279,7 +279,7 @@ impl McpClient {
                 McpError::new(ErrorKind::Protocol, format!("{} não respondeu ao pedido {method}", endpoint.label))
             })?
         };
-        if let Some(error) = reply.get("error") {
+        if let Some(error) = reply.get("error").filter(|e| !e.is_null()) {
             let text = error["message"].as_str().unwrap_or("erro sem mensagem");
             let text: String = text.chars().take(300).collect();
             return Err(McpError::new(ErrorKind::Rpc, format!("{} recusou a chamada: {text}", endpoint.label)));
@@ -392,14 +392,18 @@ struct SseParser {
 impl SseParser {
     /// Acrescenta bytes e devolve o `data` de cada evento que fechou.
     fn push(&mut self, bytes: &[u8]) -> Vec<String> {
+        // O que ficou da vez anterior não tem fim de linha: a busca começa no que chegou agora.
+        let mut from = self.pending.len();
+        let mut start = 0;
         self.pending.extend_from_slice(bytes);
         let mut events = Vec::new();
-        while let Some(end) = self.pending.iter().position(|b| *b == b'\n') {
-            let line: Vec<u8> = self.pending.drain(..=end).collect();
-            let line = String::from_utf8_lossy(&line);
-            let line = line.trim_end_matches(['\n', '\r']);
-            self.line(line, &mut events);
+        while let Some(found) = self.pending[from..].iter().position(|b| *b == b'\n') {
+            let line = String::from_utf8_lossy(&self.pending[start..from + found]).into_owned();
+            self.line(line.trim_end_matches('\r'), &mut events);
+            start = from + found + 1;
+            from = start;
         }
+        self.pending.drain(..start);
         events
     }
 
@@ -481,7 +485,8 @@ mod tests {
                         },
                         _ => json!({}),
                     };
-                    let reply = json!({ "jsonrpc": "2.0", "id": m["id"], "result": result });
+                    // Há servidores que mandam o `error` nulo junto do `result`.
+                    let reply = json!({ "jsonrpc": "2.0", "id": m["id"], "result": result, "error": null });
                     let mut resp: Response = match mode {
                         Mode::Json => Json(reply).into_response(),
                         Mode::Sse => {
@@ -567,6 +572,8 @@ mod tests {
         let mut parser = SseParser::default();
         assert!(parser.push(b"data: {\"a\":\r\n").is_empty());
         assert_eq!(parser.push(b"data: 1}\r\n\r\n: comentario\n"), vec!["{\"a\":\n1}".to_owned()]);
+        assert_eq!(parser.push(b"data: a\n\ndata: b\n\nda"), vec!["a".to_owned(), "b".to_owned()]);
+        assert_eq!(parser.push(b"ta: c\n\n"), vec!["c".to_owned()]);
         assert!(parser.push(b"data:2").is_empty());
         assert_eq!(parser.finish(), vec!["2".to_owned()]);
         assert_eq!(find_reply(json!([{ "id": 3, "result": 1 }, { "id": 4, "result": 2 }]), 4).unwrap()["result"], 2);
