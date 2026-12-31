@@ -180,6 +180,34 @@ impl Failure {
     }
 }
 
+/// Uma mensagem do navegador. Um texto que a página cortou no meio de um emoji chega com meia letra (`\ud83d`), que o JSON do Rust
+/// recusa: ela vira `\ufffd`, em vez de a resposta se perder e o comando parecer sem resposta.
+pub(super) fn message(text: &str) -> Option<Value> {
+    serde_json::from_str(text).ok().or_else(|| serde_json::from_str(&whole_letters(text)).ok())
+}
+
+/// Troca por `\ufffd` as metades de um par substituto que ficaram sozinhas.
+fn whole_letters(json: &str) -> String {
+    let unit = |at: usize| json.get(at..at + 6)?.strip_prefix("\\u").and_then(|hex| u16::from_str_radix(hex, 16).ok());
+    let (mut out, mut copied, mut at) = (String::with_capacity(json.len()), 0, 0);
+    while let Some(next) = json.get(at..).and_then(|rest| rest.find('\\')) {
+        at += next;
+        match unit(at) {
+            Some(0xD800..=0xDBFF) if matches!(unit(at + 6), Some(0xDC00..=0xDFFF)) => at += 12,
+            Some(0xD800..=0xDFFF) => {
+                out.push_str(&json[copied..at]);
+                out.push_str("\\ufffd");
+                at += 6;
+                copied = at;
+            }
+            // Outro escape, como `\\` ou `\"`: os dois bytes dele vão juntos.
+            _ => at += 2,
+        }
+    }
+    out.push_str(&json[copied..]);
+    out
+}
+
 /// A conexão com uma aba.
 pub(super) struct Session {
     pub(super) tab: String,
@@ -232,7 +260,7 @@ impl Session {
                 Err(tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => return Err(late()),
                 Err(e) => return Err(Failure::Lost(format!("a conexão com a aba caiu: {e}"))),
             };
-            let Ok(message) = serde_json::from_str::<Value>(&text) else { continue };
+            let Some(message) = self::message(&text) else { continue };
             if message["method"] == "Page.javascriptDialogOpening" {
                 let params = &message["params"];
                 let text = params["message"].as_str().unwrap_or_default().chars().take(500).collect();
