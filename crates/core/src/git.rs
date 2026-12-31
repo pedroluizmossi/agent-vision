@@ -1131,19 +1131,57 @@ fn merge_commit(
 /// Leva a pasta de `repo` da árvore `ours` (a do HEAD) para `target`, sem sobrescrever nada que só exista na pasta.
 /// `Err` de dentro: o que impediu, com a pasta como estava.
 fn checkout(repo: &Repository, ours: &Tree<'_>, target: &Tree<'_>) -> Result<Result<(), String>, git2::Error> {
-    let blocked = untracked_in_the_way(repo, ours, &repo.diff_tree_to_tree(Some(ours), Some(target), None)?);
+    let diff = repo.diff_tree_to_tree(Some(ours), Some(target), None)?;
+    let blocked = untracked_in_the_way(repo, ours, &diff);
     if !blocked.is_empty() {
         return Ok(Err(blocked.join(", ")));
     }
-    // `safe` sozinho protege o arquivo novo, mas troca o ignorado. A conferência acima já o recusa; o
-    // `overwrite_ignored` cobre o que surgir entre ela e aqui.
-    let mut options = CheckoutBuilder::new();
-    options.safe().overwrite_ignored(false);
-    match repo.checkout_tree(target.as_object(), Some(&mut options)) {
-        Ok(()) => Ok(Ok(())),
-        Err(e) if e.code() == ErrorCode::Conflict => Ok(Err(e.message().to_owned())),
-        Err(e) => Err(e),
+    // O que o sparse checkout deixa fora da pasta muda só no índice: para a libgit2, a falta dele é uma mudança local e
+    // recusaria o merge. Com mudança no índice, é local mesmo.
+    let sparse = Sparse::new(repo);
+    let root = repo.workdir().unwrap_or(Path::new(""));
+    let index = repo.index()?;
+    let (outside, inside): (Vec<Vec<u8>>, Vec<Vec<u8>>) =
+        diff.deltas().filter_map(|delta| delta.new_file().path_bytes().map(<[u8]>::to_vec)).partition(|path| {
+            let name = String::from_utf8_lossy(path);
+            let file = Path::new(&*name);
+            sparse.skips(path)
+                && root.join(file).symlink_metadata().is_err()
+                && index.get_path(file, 0).map(|entry| entry.id) == ours.get_path(file).ok().map(|entry| entry.id())
+        });
+    if outside.is_empty() || !inside.is_empty() {
+        // `safe` sozinho protege o arquivo novo, mas troca o ignorado. A conferência acima já o recusa; o
+        // `overwrite_ignored` cobre o que surgir entre ela e aqui.
+        let mut options = CheckoutBuilder::new();
+        options.safe().overwrite_ignored(false);
+        if !outside.is_empty() {
+            options.disable_pathspec_match(true);
+            for path in inside {
+                options.path(path)?;
+            }
+        }
+        match repo.checkout_tree(target.as_object(), Some(&mut options)) {
+            Ok(()) => {}
+            Err(e) if e.code() == ErrorCode::Conflict => return Ok(Err(e.message().to_owned())),
+            Err(e) => return Err(e),
+        }
     }
+    if !outside.is_empty() {
+        let mut index = repo.index()?;
+        for path in outside {
+            let name = String::from_utf8_lossy(&path).into_owned();
+            let Some(mut entry) = index.get_path(Path::new(&name), 0) else { continue };
+            match target.get_path(Path::new(&name)) {
+                Ok(new) => {
+                    (entry.id, entry.mode) = (new.id(), new.filemode() as u32);
+                    index.add(&entry)?;
+                }
+                Err(_) => index.remove_path(Path::new(&name))?,
+            }
+        }
+        index.write()?;
+    }
+    Ok(Ok(()))
 }
 
 /// O que está na pasta de `repo` sem estar em `ours` (arquivo novo ou ignorado), no lugar de algo que `diff` escreveria.
@@ -1226,9 +1264,11 @@ pub fn merge_check(wt: &TaskWorktree) -> Result<MergeCheck, GitError> {
         .collect();
     let mut options = status_options();
     options.include_untracked(true).recurse_untracked_dirs(true).include_ignored(false).no_refresh(true);
+    let sparse = Sparse::new(&project);
     for status in project.statuses(Some(&mut options))?.iter() {
         if let Ok(path) = status.path()
             && touched.contains(Path::new(path))
+            && !sparse.status(&status).is_empty()
         {
             check.local_changes.push(path.to_owned());
         }
@@ -2181,6 +2221,29 @@ mod tests {
 
     fn saida(dir: &str, args: &[&str]) -> String {
         String::from_utf8_lossy(&run_git(dir, args).stdout).into_owned()
+    }
+
+    #[test]
+    fn mescla_o_que_a_tarefa_mudou_fora_do_sparse_checkout_do_projeto() {
+        let (dir, repo) = duas_pastas("esparso-mescla");
+        let path = dir.display().to_string();
+        git(&path, &["sparse-checkout", "set", "--cone", "dentro"]);
+        let wt = create_worktree(&dir, &temp_dir("wt").join("sm1"), "sm1").unwrap();
+        fs::write(Path::new(&wt.path).join("fora/x.txt"), "mudou fora\n").unwrap();
+        fs::write(Path::new(&wt.path).join("dentro/x.txt"), "mudou dentro\n").unwrap();
+        fs::remove_file(Path::new(&wt.path).join("fora/y.txt")).unwrap();
+
+        assert_eq!(merge_check(&wt).unwrap().local_changes, Vec::<String>::new());
+        merge(&wt, "nas duas pastas").unwrap();
+
+        assert_eq!(fs::read_to_string(dir.join("dentro/x.txt")).unwrap(), "mudou dentro\n");
+        assert!(!dir.join("fora").exists(), "o que está fora do sparse checkout continua fora da pasta");
+        assert_eq!(saida(&path, &["show", "HEAD:fora/x.txt"]), "mudou fora\n");
+        assert_eq!(saida(&path, &["ls-files", "-v", "fora"]), "S fora/x.txt\n");
+        assert_eq!(saida(&path, &["status", "--porcelain"]), "");
+        remove_worktree(&wt).unwrap();
+        drop(repo);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
