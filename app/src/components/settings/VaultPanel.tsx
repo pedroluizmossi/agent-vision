@@ -66,7 +66,7 @@ export function VaultPanel() {
         </div>
       )}
 
-      {vault.isError ? (
+      {vault.isLoadingError ? (
         <p role="alert" className="text-failed text-sm">{vault.error.message}</p>
       ) : vault.isPending ? (
         <p role="status" className="av-shimmer text-muted-fg text-sm">{t("vault.loading")}</p>

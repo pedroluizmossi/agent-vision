@@ -30,7 +30,7 @@ os agents fazem, e você [lê antes de instalar](#servidores-mcp-skills-presets-
 ## Achar o que serve para você
 
 **Descobrir** abre com os destaques, as coleções, o que chegou por último e, embaixo, a loja inteira. Os botões do alto deixam só um tipo, e a busca procura pelo
-nome, pelo resumo e pelo autor.
+nome, pelo resumo, pelo autor e pelo tipo, com as palavras em qualquer ordem.
 
 Clique na imagem de um pacote para abrir a página dele: para que serve, os prints, um exemplo do resultado, o que ele pede e o que cada versão mudou. Num
 plugin, **Aparece em** diz em que lugares do app ele entra, como uma faixa na conversa ou uma página nas Configurações. **Voltar** leva para onde você estava.

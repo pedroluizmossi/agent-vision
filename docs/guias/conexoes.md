@@ -132,6 +132,7 @@ que o servidor reservou ao modelo.
 A biblioteca fica na pasta `skills` ao lado do banco (`AV_SKILLS_DIR`), uma subpasta por skill com o
 `SKILL.md` (até 256 KiB) e os arquivos dela. O nome é a pasta (letras minúsculas, números, `.`, `-` e `_`,
 até 64); a descrição vem do cabeçalho do `SKILL.md` (`description:` entre as linhas `---`).
+Com oito ou mais skills, **Configurações → Skills** ganha uma busca por nome e descrição.
 
 Uma tarefa com skills recebe, sem prefixo:
 

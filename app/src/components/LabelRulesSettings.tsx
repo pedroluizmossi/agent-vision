@@ -26,7 +26,7 @@ export function LabelRulesSettings() {
     if (saved.data && !saved.isFetching && draft === null) setDraft(saved.data);
   }, [saved.data, saved.isFetching, draft]);
 
-  if (saved.isError) return <p role="alert" className="text-failed text-sm">{t("labelRules.loadError")}</p>;
+  if (saved.isLoadingError) return <p role="alert" className="text-failed text-sm">{t("labelRules.loadError")}</p>;
   if (!draft) return null;
   const update = (index: number, patch: Partial<LabelRule>) => {
     setDraft(draft.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)));

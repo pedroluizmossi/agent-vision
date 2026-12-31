@@ -70,6 +70,9 @@ function draftOf(input: ConnectionInput | null): Draft {
   };
 }
 
+/** Os campos que dizem qual é o servidor. */
+const SERVER_FIELDS: ReadonlySet<keyof Draft> = new Set(["url", "command", "env", "cwd"]);
+
 /** O que vai para o daemon (ele valida e normaliza). */
 function inputOf(d: Draft, note: string | null = null): ConnectionInput {
   let credential: Credential | null = null;
@@ -132,7 +135,11 @@ function ConnectionDialogForm({ editing, onClose }: { editing: Connection | null
   const blocked = draft.cred === "vault" && (!draft.credVault || approved !== destination);
   const [tested, setTested] = useState<ConnectionTestResult | null>(null);
 
-  const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
+  const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
+    setDraft((d) => ({ ...d, [key]: value }));
+    // As ferramentas testadas são do servidor de antes: marcá-las gravaria nomes que o novo não tem.
+    if (SERVER_FIELDS.has(key)) setTested(null);
+  };
   // Uma credencial que veio sem segredo na importação perde o aviso quando o usuário define uma.
   const note = editing?.note && draft.cred === "none" ? editing.note : null;
 
@@ -232,6 +239,7 @@ function ConnectionDialogForm({ editing, onClose }: { editing: Connection | null
             onValueChange={(v) => {
               if (v !== "http" && v !== "stdio") return;
               setDraft((d) => ({ ...d, kind: v, target: v === "stdio" ? "env" : d.target === "env" ? "bearer" : d.target }));
+              setTested(null);
             }}
             className="w-full"
           >

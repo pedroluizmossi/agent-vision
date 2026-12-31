@@ -59,7 +59,7 @@ export function ConnectionsPanel() {
 
       <CliLinksBlock />
 
-      {connections.isError ? (
+      {connections.isLoadingError ? (
         <p role="alert" className="text-failed text-sm">{connections.error.message}</p>
       ) : connections.isPending ? (
         <p role="status" className="av-shimmer text-muted-fg text-sm">{t("connections.loading")}</p>
@@ -240,11 +240,13 @@ export function ConnectionImportDialog({ open, onClose, existing }: { open: bool
   }, [open]);
   const key = (c: ConnectionCandidate) => `${c.origin}\n${c.source_name}`;
   const importable = (candidates.data ?? []).filter((c) => !c.duplicate_of && !existing.some((e) => e.name === c.connection.name));
+  // Depois de uma falha, as que já entraram saem da conta: o botão diz só o que ainda vai importar.
+  const chosen = importable.filter((c) => picked.includes(key(c)));
 
   const run = async () => {
     setBusy(true);
     const failed: string[] = [];
-    for (const c of importable.filter((c) => picked.includes(key(c)))) {
+    for (const c of chosen) {
       try {
         await api.createConnection(c.connection);
       } catch (e) {
@@ -275,7 +277,7 @@ export function ConnectionImportDialog({ open, onClose, existing }: { open: bool
         <ul aria-label={t("connections.importList")} className="flex flex-col gap-2">
           {(candidates.data ?? []).map((c) => {
             const done = c.duplicate_of ?? (existing.some((e) => e.name === c.connection.name) ? c.connection.name : null);
-            const checked = picked.includes(key(c));
+            const checked = done === null && picked.includes(key(c));
             return (
               <li key={key(c)} className="border-line flex items-start gap-2 rounded-lg border p-2 text-sm">
                 <Checkbox
@@ -312,10 +314,10 @@ export function ConnectionImportDialog({ open, onClose, existing }: { open: bool
         <div className="flex justify-end gap-2">
           <DialogClose>{t("connections.cancel")}</DialogClose>
           <Button
-            onClick={() => void run()} disabled={busy || picked.length === 0}
+            onClick={() => void run()} disabled={busy || chosen.length === 0}
             className="bg-primary text-primary-fg border-primary"
           >
-            {t("connections.importPicked", { count: picked.length })}
+            {t("connections.importPicked", { count: chosen.length })}
           </Button>
         </div>
       </DialogContent>
