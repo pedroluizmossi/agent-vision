@@ -23,7 +23,9 @@ pub fn parse_at<Tz: TimeZone>(input: &str, now: &DateTime<Tz>) -> anyhow::Result
     }
     let tz = now.timezone();
     let local = |naive: NaiveDateTime| {
-        av_core::schedules::resolve(&tz, naive).ok_or_else(|| anyhow::anyhow!("`{input}` não existe no fuso local"))
+        // Um pulo de relógio passa de minutos a poucas horas; um dia inteiro é só o limite.
+        let first = (0..=24 * 60).find_map(|step| tz.from_local_datetime(&(naive + chrono::Duration::minutes(step))).earliest());
+        first.map(|d| d.to_utc()).ok_or_else(|| anyhow::anyhow!("`{input}` não existe no fuso local"))
     };
     if let Some(naive) = DATE_TIME_FORMATS.iter().find_map(|f| NaiveDateTime::parse_from_str(input, f).ok()) {
         return future(local(naive)?, now, input);
