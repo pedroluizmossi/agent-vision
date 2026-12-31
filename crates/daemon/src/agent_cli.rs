@@ -195,6 +195,8 @@ exit 1"#;
         assert!(error.contains("entre na conta"), "{error}");
     }
 
+    /// Só no Unix: no Windows, o lançador da CLI falsa segura a saída aberta até o script acabar.
+    #[cfg(unix)]
     #[tokio::test]
     async fn cli_que_responde_e_nao_sai_nao_prende_a_resposta() {
         let script = r#"cat > /dev/null
