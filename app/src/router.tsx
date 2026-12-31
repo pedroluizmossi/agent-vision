@@ -501,7 +501,17 @@ function RouteError({ error }: { error: unknown }) {
   );
 }
 
-const rootRoute = createRootRoute({ component: AppShell, validateSearch: validateRootSearch });
+const rootRoute = createRootRoute({
+  component: AppShell,
+  validateSearch: validateRootSearch,
+  // O filtro da lateral vale em todas as telas: um link que não diz nada dele não o apaga.
+  search: {
+    middlewares: [({ search, next }) => {
+      const result = next(search);
+      return search.filter && !("filter" in result) ? { ...result, filter: search.filter } : result;
+    }],
+  },
+});
 
 const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: Home });
 

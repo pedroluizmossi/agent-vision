@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@ui-sdk/react/textarea";
 import { PlainButton } from "@/components/PlainButton";
 import { cx } from "@/lib/cx";
+import { sameLines } from "./fields";
 import { MODEL_LEVELS } from "@/lib/daemon/model-levels";
 import { fieldLabel, itemName, itemNeeds, withoutItem, type ListItem, type StepList } from "@/lib/workflow-list";
 
@@ -136,7 +137,9 @@ function TextField({ name, value, rows, onChange }: { name: string; value: strin
 /** Uma lista de textos, um por linha. A linha vazia fica enquanto se escreve e não vai na lista. */
 function LinesField({ name, value, onChange }: { name: string; value: string[]; onChange: (value: string[]) => void }) {
   const { t } = useTranslation();
-  const [text, setText] = useState(() => value.join("\n"));
+  const [draft, setText] = useState(() => value.join("\n"));
+  // "Desfazer" muda a lista por fora: o que foi digitado só vale enquanto diz o mesmo que ela.
+  const text = sameLines(draft, value.join("\n")) ? draft : value.join("\n");
   return (
     <Field>
       <FieldLabel>{t("workflows.parts.lines", { name: fieldLabel(name) })}</FieldLabel>

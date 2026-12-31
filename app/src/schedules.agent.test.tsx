@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
+import { toast } from "@ui-sdk/react/toast";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Bot, type Project, type Schedule, type Task, type WorkflowInfo, type WorkflowRunItem } from "@/api";
 import { runAction } from "@/lib/actions";
@@ -257,4 +258,27 @@ test("agendar um workflow pede as entradas, e a linha mostra a última execuçã
   fireEvent.change(dialog.getByRole("textbox", { name: "O que revisar" }), { target: { value: "src" } });
   fireEvent.click(dialog.getByRole("button", { name: "Salvar agendamento" }));
   await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: "Semanal", target })));
+});
+
+test("uma releitura que falha não troca a Agenda e os Bots carregados pelo erro", async () => {
+  setupDaemon();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/schedules"] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  await screen.findByRole("listitem", { name: "Relatório da manhã" });
+  vi.mocked(api.schedules).mockRejectedValue(new Error("fora do ar"));
+  await act(() => client.refetchQueries({ queryKey: ["schedules"] }));
+  expect(client.getQueryState(["schedules"])?.status).toBe("error");
+  expect(screen.getByRole("listitem", { name: "Relatório da manhã" })).toBeTruthy();
+  expect(screen.queryByText("fora do ar")).toBeNull();
+});
+
+test("editar um agendamento com o daemon fora do ar avisa em vez de não fazer nada", async () => {
+  setupDaemon();
+  renderApp("/schedules");
+  const error = vi.spyOn(toast, "error");
+  await screen.findByRole("listitem", { name: "Relatório da manhã" });
+  vi.mocked(api.schedules).mockRejectedValue(new Error("fora do ar"));
+  act(() => void runAction("schedules.new", { scheduleId: "s1" }));
+  await waitFor(() => expect(error).toHaveBeenCalledWith("fora do ar"));
 });
