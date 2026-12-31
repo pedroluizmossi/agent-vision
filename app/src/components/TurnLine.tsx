@@ -57,11 +57,13 @@ export function TurnLine({ task, status, question = false, background, plain = f
   const has = useAgentFeature();
   const { commandOutput } = useUserSettings();
   const spin = "animate-spin motion-reduce:animate-none";
-  const call = status.kind === "tool" ? status : null;
+  const free = status.kind === "background";
+  const call: (RunningCall & { ended?: boolean }) | null = status.kind === "tool" ? status : free ? status.call ?? null : null;
+  const others = status.kind === "tool" || free ? status.others : undefined;
   const command = call != null && runsCommand(call.name);
   const [icon, text, tone] =
     status.kind === "permission" ? [<ShieldQuestionIcon key="i" />, t(question ? "task.turn.question" : "task.turn.permission"), "text-waiting font-medium"]
-    : status.kind === "background" ? [<HourglassIcon key="i" />, t(`task.turn.background.${background}`), "text-running"]
+    : free ? [<HourglassIcon key="i" />, call ? callText(call, t) : t(`task.turn.background.${background}`), "text-muted-fg"]
     : status.kind === "retry" ? [<RotateCcwIcon key="i" className={spin} />, retryLine(status.retry, t), "text-waiting"]
     : status.kind === "thinking" ? [<BrainIcon key="i" className="animate-pulse motion-reduce:animate-none" />, t("task.turn.thinking"), "text-muted-fg"]
     : status.kind === "writing" ? [<LoaderCircleIcon key="i" className={spin} />, t("task.turn.writing"), "text-muted-fg"]
@@ -69,8 +71,10 @@ export function TurnLine({ task, status, question = false, background, plain = f
   const detail = call ? shortDetail(call.detail, taskRoots(task)) : status.kind === "retry" ? status.retry.reason : null;
   const said = (
     <>
-      {!plain && <span aria-hidden className="flex">{icon}</span>}
-      <span className={call ? "shrink-0" : "min-w-0 truncate"}>{text}</span>
+      {!plain && <span aria-hidden className={cx("flex", free && "text-running")}>{icon}</span>}
+      {free && <><span className="text-running shrink-0 font-medium">{t("task.turn.free")}</span><span aria-hidden>·</span></>}
+      {/* Na coluna estreita, o que roda diz mais que o nome da ferramenta. */}
+      <span className={cx(call ? "shrink-0" : "min-w-0 truncate", free && detail && "hidden @2xl:inline")}>{text}</span>
       {detail && <span className="min-w-0 truncate font-mono">{detail}</span>}
     </>
   );
@@ -90,8 +94,8 @@ export function TurnLine({ task, status, question = false, background, plain = f
         </p>
         {command && commandOutput && <OutputTail key={call.id} task={task} call={call} />}
         <span className="ms-auto flex shrink-0 items-center gap-2">
-          {command && has(task.agent, "to_background") && <ToBackgroundButton key={`background-${call.id}`} taskId={task.id} ended={call.ended} />}
-          {call?.others && <OtherCalls task={task} calls={call.others} />}
+          {command && !free && has(task.agent, "to_background") && <ToBackgroundButton key={`background-${call.id}`} taskId={task.id} ended={call.ended} />}
+          {others && <OtherCalls task={task} calls={others} />}
           {call?.since && <RunningFor key={`time-${call.id}`} since={call.since} />}
           {task.started_at && <TurnTime task={task} compact={call != null} />}
         </span>

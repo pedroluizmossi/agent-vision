@@ -12,7 +12,8 @@ import { metadataOf } from "@/lib/transcript";
  */
 export type TurnStatus =
   | { kind: "permission" }
-  | { kind: "background" }
+  /** O agent está livre: só espera o que deixou rodando. `call`: o turno segue aberto por ela. */
+  | { kind: "background"; call?: RunningCall; others?: RunningCall[] }
   | { kind: "retry"; retry: ProviderRetry }
   | { kind: "thinking" }
   | { kind: "writing" }
@@ -39,13 +40,20 @@ type ToolCall = Extract<MessagePart, { type: "tool-call" }>;
 export type PartialMode = "thinking" | "writing" | null;
 
 export function turnStatus(
-  task: Pick<Task, "status" | "waiting" | "retry">,
+  task: Pick<Task, "status" | "waiting" | "retry"> & Partial<Pick<Task, "started_at">>,
   messages: ReadonlyArray<UIMessage>,
   partialMode?: PartialMode,
 ): TurnStatus | null {
   if (task.status !== "running") return null;
   if (task.waiting === "permission") return { kind: "permission" };
-  if (task.waiting === "background") return { kind: "background" };
+  if (task.waiting === "background") {
+    // Uma pergunta no meio da espera abre outra resposta, e o comando ficou na de antes. Sem passar do turno: o que uma
+    // tarefa cancelada deixou sem resultado não roda mais.
+    const started = task.started_at ? Date.parse(task.started_at) : 0;
+    const { shown, others } = messages.toReversed().map(openCalls)
+      .find(({ shown: call }, back) => call && (back === 0 || Date.parse(call.since ?? "") >= started)) ?? { others: [] };
+    return { kind: "background", ...(shown && { call: shown }), ...(others.length > 0 && { others }) };
+  }
   if (task.retry) return { kind: "retry", retry: task.retry };
   if (partialMode) return { kind: partialMode };
   const last = messages.at(-1);
@@ -53,6 +61,14 @@ export function turnStatus(
   const streaming = metadataOf(last)?.streaming;
   if (streaming?.thinking) return { kind: "thinking" };
   if (streaming) return { kind: "writing" };
+  const { shown, others } = openCalls(last);
+  if (!shown) return { kind: "working" };
+  return { kind: "tool", ...shown, ...(others.length > 0 && { others }) };
+}
+
+/** As chamadas da resposta que ainda não acabaram: a que a linha mostra e as que rodam junto. */
+function openCalls(last: UIMessage | undefined): { shown?: RunningCall; others: RunningCall[] } {
+  if (last?.role !== "assistant") return { others: [] };
   const answered = new Set(last.parts.flatMap((p) => (p.type === "tool-result" ? [p.toolCallId] : [])));
   // Nas conversas gravadas até a 0.24, `file_change` e `web_search` do Codex nunca recebem resultado.
   const open = last.parts.filter((p): p is ToolCall =>
@@ -65,9 +81,7 @@ export function turnStatus(
     ...(spans?.[call.id]?.start && { since: spans[call.id]!.start }), ...(parents?.[call.id] && { parent: parents[call.id] }),
   }));
   const shown = holding(calls);
-  if (!shown) return { kind: "working" };
-  const others = calls.filter((call) => call !== shown);
-  return { kind: "tool", ...shown, ...(others.length > 0 && { others }) };
+  return { shown, others: calls.filter((call) => call !== shown) };
 }
 
 /**

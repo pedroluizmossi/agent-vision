@@ -76,6 +76,11 @@ struct Runner {
 
 /// Linhas da CLI já disponíveis que entram numa mesma transação.
 const EVENT_BATCH: usize = 64;
+/// Quanto uma chamada de script roda antes de a tarefa dizer que o agent está livre: as curtas acabam antes, e o estado
+/// piscaria.
+const SCRIPT_CALL_LONG: Duration = Duration::from_secs(3);
+/// De quanto em quanto tempo o histórico é relido enquanto uma dessas chamadas roda.
+const SCRIPT_CHECK: Duration = Duration::from_secs(2);
 
 /// Maior linha que o `Runner` guarda da saída de uma CLI. O que passa disso é lido e descartado, sem
 /// ficar na memória; nenhum evento legítimo chega perto (uma imagem em base64 fica em poucos MB).
@@ -213,6 +218,12 @@ struct LiveTurn {
     closed: bool,
     /// O agent parou e só espera um comando em segundo plano, com o turno da CLI aberto ([`Frame::Resting`]).
     resting: bool,
+    /// As chamadas abertas que um script do Code Mode fez, com a hora em que começaram.
+    script_calls: Vec<(String, tokio::time::Instant)>,
+    /// Quando conferir se o agent só espera os scripts dele ([`Runner::check_scripts`]).
+    scripts_at: Option<tokio::time::Instant>,
+    /// Ele só espera: a tarefa está com [`WaitReason::Background`] por isso.
+    waits_scripts: bool,
 }
 
 /// Uma mensagem do meio do turno, na CLI que a recebe por um pedido próprio.
@@ -1299,6 +1310,7 @@ impl Runner {
                 _ = tokio::time::sleep_until(background.unwrap_or_else(never)), if background.is_some() => {
                     if self.end_live(handle, &mut lt, Ending::Background) { break }
                 }
+                _ = tokio::time::sleep_until(lt.scripts_at.unwrap_or_else(never)), if lt.scripts_at.is_some() => self.check_scripts(&mut lt),
                 // Quieta com o segundo plano, a fila anda; no meio de um turno, só o que entra nele (ADRs 0030 e 0073).
                 _ = task_changed(&mut bus, id), if waits || lt.busy() => self.pull(handle, &mut lt, spec, program),
                 // Chegou um resultado, um aviso ou um achado das subtarefas (ADR 0093).
@@ -1499,6 +1511,7 @@ impl Runner {
                     lt.after_end = lt.last;
                 }
             }
+            self.follow_scripts(&ev, lt);
             self.emit_asking(ev, lt);
         }
         if stopped_settles {
@@ -1943,6 +1956,70 @@ impl Runner {
                     Some((false, _)) => (TaskStatus::Completed, None, None),
                 }
             }
+        }
+    }
+
+    /// Acompanha as chamadas abertas dos scripts do Code Mode. O que o próprio agent faz (pensar, responder, chamar uma
+    /// ferramenta, escrever outro script) diz que ele voltou a trabalhar.
+    fn follow_scripts(&mut self, ev: &EventKind, lt: &mut LiveTurn) {
+        let now = tokio::time::Instant::now();
+        let acted = match ev {
+            EventKind::ToolCall { parent: Some(_), .. } => false,
+            EventKind::ToolCall { id: Some(id), script: Some(script), .. } => {
+                lt.script_calls.push((id.clone(), now));
+                !self.scripts_seen.contains(script)
+            }
+            EventKind::ToolResult { id: Some(id), .. } => {
+                lt.script_calls.retain(|(call, _)| call != id);
+                false
+            }
+            EventKind::Result { .. } => {
+                lt.script_calls.clear();
+                true
+            }
+            EventKind::ToolCall { .. } | EventKind::Message { .. } | EventKind::Thinking { .. } | EventKind::Partial { .. } => true,
+            _ => return,
+        };
+        if acted || lt.script_calls.is_empty() {
+            self.agent_works(lt);
+        }
+        lt.scripts_at = match lt.script_calls.iter().map(|(_, at)| *at + SCRIPT_CALL_LONG).min() {
+            Some(due) if acted => Some(due.max(now + SCRIPT_CHECK)),
+            Some(due) => Some(lt.scripts_at.unwrap_or(due)),
+            None => None,
+        };
+    }
+
+    /// Um comando de script demora: o agent só espera por ele, e responde a uma mensagem na hora? A CLI não o conta no
+    /// stream; quem sabe é o histórico ([`crate::sessions::waits_scripts`]).
+    fn check_scripts(&mut self, lt: &mut LiveTurn) {
+        let now = tokio::time::Instant::now();
+        lt.scripts_at = None;
+        let Some(due) = lt.script_calls.iter().map(|(_, at)| *at + SCRIPT_CALL_LONG).min() else { return };
+        if due > now {
+            self.agent_works(lt);
+            lt.scripts_at = Some(due);
+            return;
+        }
+        lt.scripts_at = Some(now + SCRIPT_CHECK);
+        let waits = off_runtime(|| {
+            let path = self.mgr.terminal_file(&self.task, self.task.session_id.as_deref()?)?;
+            crate::sessions::waits_scripts(&path)
+        });
+        match waits {
+            Some(true) if self.task.waiting.is_none() && lt.asking.is_empty() && lt.ending.is_none() => {
+                lt.waits_scripts = true;
+                self.set_waiting(Some(WaitReason::Background));
+            }
+            Some(false) => self.agent_works(lt),
+            _ => {}
+        }
+    }
+
+    /// O agent não está mais só esperando os scripts dele.
+    fn agent_works(&mut self, lt: &mut LiveTurn) {
+        if std::mem::take(&mut lt.waits_scripts) && self.task.waiting == Some(WaitReason::Background) {
+            self.set_waiting(None);
         }
     }
 

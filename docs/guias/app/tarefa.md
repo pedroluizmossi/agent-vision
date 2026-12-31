@@ -192,8 +192,10 @@ quando há espaço (Automático) ou desliga.
 - Quando só falta um comando em segundo plano, a mensagem da fila sai na hora, com as imagens, e o comando continua. A que
   pede para reabrir a CLI, como voltar ao esforço **Padrão**, espera e mostra **Sai no fim deste turno**.
 - Com o agent trabalhando, uma linha acima do campo diz o que ele faz agora: **Rodando Bash** com o comando, há quanto tempo ele roda e há quanto tempo o **turno** está aberto.
-  Ela também diz **Pensando…**, **Escrevendo…**, **Um comando roda em segundo plano** (ou **Um subagente trabalha em segundo plano**), **O provedor do modelo falhou; tentativa 2 de 10** com o motivo
+  Ela também diz **Pensando…**, **Escrevendo…**, **O provedor do modelo falhou; tentativa 2 de 10** com o motivo
   (o aviso some quando o modelo volta), **Esperando você aprovar uma ferramenta** ou **Esperando você responder às perguntas do agent**.
+  - **Livre para conversar**, com uma ampulheta: o agent só espera o que deixou rodando, e responde assim que você mandar uma mensagem. O comando
+    aparece ao lado e continua. O campo diz o mesmo. No Claude Code isso vale também para o comando de um script que passa de 3 segundos.
   - A linha fica até o fim do turno: entre um comando e outro ela mantém o último por um segundo e depois diz **Trabalhando…**.
   - Com várias ferramentas ao mesmo tempo, ela mostra o comando que segura o agent. **+1** abre a lista das outras.
   - **Subagente:** na frente do nome diz que a ferramenta é de um subagente.

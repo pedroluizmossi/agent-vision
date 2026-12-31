@@ -40,6 +40,10 @@ Com o Claude Code 2.1.358 (Haiku), no Linux, e um `sleep` em primeiro plano:
 ## Consequências
 
 - Com um comando demorado em primeiro plano, a mensagem espera por ele. **Mandar para o segundo plano** e **Enviar agora** o soltam.
+- A exceção é o comando de um script do Claude Code (Code Mode): o agent fica livre, e a mensagem é lida na hora. O stream não
+  conta isso. Conferido na 2.1.358: enquanto só espera, o histórico acaba numa chamada `Poll` sem resultado ou no script já devolvido, sem
+  outro pedido ao modelo. O daemon procura isso ali quando o comando passa de 3 segundos (`waits_scripts`). O formato é interno
+  da CLI: se mudar, a tela volta a dizer que o agent trabalha, sem perder a mensagem.
 - No Codex, no Oh My Pi e no Antigravity a mensagem sai da fila ao ser escrita: parar o turno antes de o agent a ler a deixa na
   conversa sem resposta.
 - Sem a sessão viva, a mensagem espera o fim do turno, e a fila diz isso.

@@ -701,8 +701,9 @@ pub enum WaitReason {
     Paused,
     /// Subtarefa esperando vaga na árvore, ou tarefa de terminal no projeto (`AV_MAX_SUBTASKS`).
     Subtask,
-    /// Rodando: o turno da CLI acabou, mas um comando em segundo plano que ela abriu continua vivo, e o
-    /// trabalho só assenta quando ele acabar (sessão viva do Claude Code, ADR 0028).
+    /// Rodando: o agent está livre e só espera o que deixou rodando. Ou o turno da CLI acabou com um comando em segundo
+    /// plano vivo, e o trabalho só assenta quando ele acabar (ADR 0028), ou o turno segue aberto e o agent não faz mais
+    /// nada até o comando acabar (Oh My Pi, scripts do Claude Code).
     Background,
     /// Rodando: a CLI espera a resposta do usuário a uma pergunta (ADR 0030). O tempo máximo do
     /// turno (`timeout_secs`) não corre enquanto isso.

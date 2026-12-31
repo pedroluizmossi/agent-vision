@@ -60,6 +60,20 @@ test("uma leitura ao lado não tira da linha o comando que segura o agent", () =
   expect(turnStatus(busy, [assistant([call("c0", "Glob", { pattern: "*" }), parts[1]!])])).toMatchObject({ id: "c2" });
 });
 
+test("com o agent livre, a linha diz o que ainda roda", () => {
+  const free = { status: "running", waiting: "background" } as const;
+  const parts = [call("c1", "Bash", { command: "gh pr checks" }), call("c2", "Bash", { command: "cargo test" })];
+  expect(turnStatus(free, [assistant(parts, { spans: { c1: { start } } })])).toMatchObject({
+    kind: "background", call: { id: "c1", detail: "gh pr checks", since: start }, others: [{ id: "c2" }],
+  });
+  // O turno da CLI já acabou: nenhuma chamada aberta.
+  expect(turnStatus(free, [user])).toEqual({ kind: "background" });
+  // Uma pergunta no meio abre outra resposta, e o comando segue na de antes. O de um turno que passou não roda mais.
+  const asked = [assistant(parts.slice(0, 1), { spans: { c1: { start } } }), user, assistant([])];
+  expect(turnStatus({ ...free, started_at: start }, asked)).toMatchObject({ call: { id: "c1", message: "a" } });
+  expect(turnStatus({ ...free, started_at: "2026-12-22T13:00:00Z" }, asked)).toEqual({ kind: "background" });
+});
+
 test("a ferramenta do subagente diz de quem é, e a chamada que o abriu não conta como outra", () => {
   const spawn = call("s", "Agent", { description: "Procurar usos" });
   const nested = call("n", "Bash", { command: "rg usos" });

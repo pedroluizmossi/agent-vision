@@ -314,6 +314,9 @@ export function Composer({
     });
   };
 
+  // O agent só espera o que deixou rodando. Com o turno dele já fechado, a fila sai na hora (ADR 0028).
+  const free = running && task.waiting === "background";
+  const waitsInQueue = running && !enters && !(free && !(line?.kind === "background" && line.call));
   const failedTurn = !running && (task.status === "failed" || task.status === "cancelled");
   const placeholder = closed
     ? t("task.composer.worktreeClosed")
@@ -321,11 +324,13 @@ export function Composer({
       ? t("task.composer.noSession")
       : answering
         ? t(answering.asked.options.length ? "question.fieldPlaceholder" : "question.answerPlaceholder")
+      : free
+        ? t(waitsInQueue ? "task.composer.freeQueuePlaceholder" : "task.composer.freePlaceholder")
       : running
         ? t(enters ? "task.composer.enterPlaceholder" : "task.composer.queuePlaceholder")
         : t(slash.show ? "task.composer.placeholder" : "task.composer.placeholderNoCommands");
   // O comando da CLI espera o fim do turno mesmo assim.
-  const queues = running && (!enters || isCommand(text));
+  const queues = waitsInQueue || (running && isCommand(text));
   const sendLabel = queues ? "task.composer.queue" : running ? "task.composer.enter" : "task.composer.send";
   const shownError = error ?? draft.error;
   // Na orquestração direta é a aprovação do plano que muda a autonomia (ADR 0076).
