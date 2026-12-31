@@ -17,14 +17,15 @@ use super::{Localized, PackageError, PackageItem, RevokedAction, valid_id};
 /// O catálogo oficial. A assinatura fica ao lado, com `.minisig`.
 pub const URL: &str = "https://pedroluizmossi.github.io/agent-vision-store/index.json";
 
-/// As chaves públicas do catálogo, no formato do arquivo `.pub` do minisign. Vazia, a loja aparece como ainda não publicada e
-/// ninguém consulta a rede. As privadas são do dono do repositório (`docs/publicacao.md`, no `agent-vision-store`).
-pub const PUBLIC_KEYS: &[&str] = &[];
+/// As chaves públicas do catálogo: a em uso e a de reserva (`store.pub` e `store-reserva.pub`, no `agent-vision-store`). As privadas são do
+/// dono do repositório (`docs/publicacao.md`, lá). Vazia, a loja aparece como ainda não publicada e ninguém consulta a rede.
+pub const PUBLIC_KEYS: &[&str] = &["U0z8u8j65EaSVq0YxI6g640iPiuv54Jqdvckv6nG4IY1EnrPFi0oU15M", "U0wzM9KOBw5JAmLAXcZkHFIOuDIz4INCP9lhb7L6nnkCVbNbHFdU1GeI"];
 
 const CONTRACT: u64 = 1;
 /// Maior índice aceito.
 pub const MAX_INDEX_BYTES: usize = 8 << 20;
-pub const MAX_SIGNATURE_BYTES: usize = 4 << 10;
+/// Maior assinatura aceita. A do minisign 2 (SLH-DSA) tem uns 10 KiB em base64.
+pub const MAX_SIGNATURE_BYTES: usize = 32 << 10;
 
 #[derive(Debug, Clone)]
 pub struct Catalog {
@@ -199,6 +200,22 @@ mod tests {
         changed[at] = b'5';
         assert!(matches!(Catalog::open(&changed, SIGNATURE, &[KEY]), Err(PackageError::Signature(_))));
         assert!(matches!(Catalog::open(INDEX, "nada", &[KEY]), Err(PackageError::Signature(_))));
+    }
+
+    /// As chaves de verdade são do minisign 2 (`U0...`); a dos outros testes é Ed25519.
+    #[test]
+    fn a_assinatura_do_minisign_2_vale_e_cabe_no_limite() {
+        const SIGNATURE: &str = include_str!("fixtures/index-sl.json.minisig");
+        let key = include_str!("fixtures/teste-sl.pub");
+        assert!(SIGNATURE.len() > 4 << 10 && SIGNATURE.len() <= MAX_SIGNATURE_BYTES);
+        assert!(Catalog::open(INDEX, SIGNATURE, &[KEY, key]).is_ok());
+        let mut changed = INDEX.to_vec();
+        changed[40] ^= 1;
+        assert!(matches!(Catalog::open(&changed, SIGNATURE, &[key]), Err(PackageError::Signature(_))));
+        for key in PUBLIC_KEYS {
+            assert!(minisign_verify::PublicKey::from_base64(key).is_ok(), "{key}");
+            assert!(matches!(Catalog::open(INDEX, SIGNATURE, &[key]), Err(PackageError::Signature(_))));
+        }
     }
 
     #[test]

@@ -66,7 +66,6 @@ Um ponto no botão da Loja, no cabeçalho, avisa que há versão nova de algo qu
 
 | O que aparece | O que quer dizer |
 | --- | --- |
-| **A loja ainda não abriu** | esta versão do app ainda não traz a chave que confere o catálogo. Os plugins oficiais funcionam |
 | **A loja não respondeu** | sem internet, ou o GitHub fora do ar. A tela mostra o último catálogo que recebeu, e o que está instalado funciona |
 | **o pacote recebido não é o do catálogo** | o arquivo baixado não é o que foi publicado. Nada foi instalado; tente de novo mais tarde |
 | **Pede o agent-vision 0.42.0 ou mais novo** | o pacote usa algo que a sua versão não tem. [Atualize o app](atualizar.md) |
