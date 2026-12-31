@@ -637,8 +637,12 @@ fn check_command(root: &Path, command: &[String]) -> Result<PathBuf, String> {
         }
         return Ok(resolved);
     }
-    let resolved = inside(root, program, "command")?;
-    Ok(resolved)
+    // O mesmo pacote serve aos dois sistemas: `bin/nome` é o programa do Linux, e `bin/nome.exe`, o do Windows.
+    #[cfg(windows)]
+    if let Ok(windows) = inside(root, &format!("{program}.exe"), "command") {
+        return Ok(windows);
+    }
+    inside(root, program, "command")
 }
 
 /// Resolve `relative` dentro de `root` (já canônico) e confere que continua lá depois de seguir os
