@@ -3,7 +3,7 @@
 //!
 //! Um `impl Manager` por assunto: `runner` (o `Runner`: esperas, execução da CLI, eventos e fim do
 //! turno), `live` (o processo vivo do Claude Code, ADR 0028), `tasks` (ciclo de vida),`task_data` (consulta e manutenção), `delegation`, `projects` (e
-//! worktrees), `presets` (e modelos de tarefa), `services` (configurações da janela Serviços), `accounts`, `sessions` (indexação e comms), `limits`,
+//! worktrees), `presets`, `services` (configurações da janela Serviços), `accounts`, `sessions` (indexação e comms), `limits`,
 //! `login` (login das CLIs, a pedido do assistente), `settings`, `subtask_limits` (os limites de subtarefas que o usuário
 //! muda) e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
 //!
@@ -195,8 +195,6 @@ pub enum ManagerError {
     ProjectNotFound(Uuid),
     #[error("preset não encontrado: {0}")]
     PresetNotFound(Uuid),
-    #[error("modelo de tarefa não encontrado: {0}")]
-    TemplateNotFound(Uuid),
     #[error("serviço não encontrado: {0}")]
     ServiceNotFound(Uuid),
     #[error("conexão não encontrada: {0}")]
@@ -249,7 +247,6 @@ impl ManagerError {
             ManagerError::Busy(_) => "task_busy",
             ManagerError::ProjectNotFound(_) => "project_not_found",
             ManagerError::PresetNotFound(_) => "preset_not_found",
-            ManagerError::TemplateNotFound(_) => "template_not_found",
             ManagerError::ServiceNotFound(_) => "service_not_found",
             ManagerError::ConnectionNotFound(_) => "connection_not_found",
             ManagerError::SkillNotFound(_) => "skill_not_found",

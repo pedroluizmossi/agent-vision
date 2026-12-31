@@ -41,7 +41,6 @@ export const keys = {
   task: (id: string) => ["task", id] as const,
   counts: ["task-counts"] as const,
   worktreeChecks: ["worktree-checks"] as const,
-  templates: ["templates"] as const,
   usage: (days: number, source: UsageSource = "tasks") => ["usage", days, source] as const,
   projects: ["projects"] as const,
   sessionFolders: ["session-folders"] as const,

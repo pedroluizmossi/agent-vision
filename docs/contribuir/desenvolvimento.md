@@ -201,8 +201,7 @@ resolvem por ele se a ação vale para o alvo, o que confirmar e quem executa.
   montar tem a vez): `planned.open` leva ao Plano do projeto, mas com o quadro aberto o `Board` abre o
   detalhe ali, na visão atual. Com duas telas iguais abertas (a tela dividida), o último parâmetro, `mine`, diz qual
   delas está com o foco e tem a vez. Uma tela que fica montada fechada registra só enquanto está à vista (`id` nulo
-  no resto do tempo): o editor de presets e o diálogo de modelos assumem as ações de preset e de modelo para
-  escolher o próximo, abrir a cópia ou fechar ao rodar.
+  no resto do tempo): o editor de presets assume as ações de preset para escolher o próximo ou abrir a cópia.
 - **Na tela.** Use `ActionButton` (botão; aceita `children`, `label`, `hint`, `pressed`, `variant`,
   `noIcon`), `ActionMenuItem` (item de um menu da tela, como o "Mais") e `ActionMenu`/`MenuItems` (o menu
   de contexto do alvo, que junta as ações com `menu` daquele tipo e as dos plugins). Para disparar por

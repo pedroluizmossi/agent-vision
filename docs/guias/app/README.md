@@ -67,7 +67,7 @@ Janelas e assuntos com página própria fora desta pasta:
   [GitHub](../integracoes/github.md).
 - **Ajuda**: o assistente somente leitura que responde perguntas sobre o código.
 - Statusline do Claude Code: [Statusline](../statusline.md).
-- Presets e modelos de tarefa: [Presets e modelos](../presets-e-modelos.md).
+- Presets: [Presets](../presets-e-modelos.md).
 - Webhook de fim de tarefa: [Webhook](../integracoes/webhook.md).
 - Todas as preferências da janela **Configurações**, aba por aba:
   [Configurações do app](../../referencia/configuracoes-do-app.md).

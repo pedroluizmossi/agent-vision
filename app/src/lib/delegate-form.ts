@@ -1,6 +1,6 @@
 // Regras puras do formulário do Delegar: os campos, o que cada escolha preenche e o pedido que
 // vai para o daemon. O estado mora em `useDelegateForm` (`components/delegate/use-delegate-form.ts`).
-import { isSettled, type AgentKind, type Autonomy, type Preset, type Project, type Task, type TaskSpecInput, type TaskTemplate, type TemplateInput, type WorkItemRef } from "@/api";
+import { isSettled, type AgentKind, type Autonomy, type Preset, type Project, type Task, type TaskSpecInput, type WorkItemRef } from "@/api";
 import { projectOf } from "@/lib/projects";
 import { DEFAULT_COORDINATOR, type UserSettings } from "@/lib/user-settings";
 
@@ -199,20 +199,6 @@ export function switchProjectPatch(
   return { ...reset, ...projectDefaultsPatch(next, presets, defaults.defaultModels) };
 }
 
-/** Usar um modelo: o prompt vai à parte (é o rascunho guardado). */
-export function templatePatch(template: TaskTemplate, presets: Preset[], projects: Project[]): Partial<DelegateFields> {
-  const templatePreset = presets.find((p) => p.id === template.preset_id);
-  return {
-    role: templatePreset?.name ?? template.role ?? "",
-    agent: template.agent,
-    model: template.model,
-    effort: template.effort,
-    autonomy: template.autonomy,
-    presetIsolate: template.isolated,
-    ...(template.project_id && projects.some((p) => p.id === template.project_id) ? { projectId: template.project_id } : {}),
-  };
-}
-
 /** Editar e reenviar: o formulário começa com a tarefa de origem (o prompt vai à parte). */
 export function taskPatch(task: Task, presets: Preset[], projects: Project[]): Partial<DelegateFields> {
   const taskPreset = presets.find((p) => p.id === task.preset_id);
@@ -325,24 +311,4 @@ export function compareSpecs(fields: DelegateFields, prompt: string, cwd: string
     );
     return spec;
   });
-}
-
-/** Salvar como modelo: o formulário atual com o nome dado. */
-export function templateInput(
-  name: string,
-  fields: DelegateFields,
-  { prompt, projectId, preset, isolated }: { prompt: string; projectId: string | null; preset: Preset | undefined; isolated: boolean },
-): TemplateInput {
-  return {
-    name: name.trim(),
-    agent: fields.agent,
-    prompt,
-    project_id: projectId,
-    preset_id: preset?.id ?? null,
-    role: preset ? null : fields.role.trim() || null,
-    model: fields.model?.trim() || null,
-    effort: fields.effort,
-    autonomy: fields.autonomy,
-    isolated,
-  };
 }

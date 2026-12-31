@@ -29,7 +29,6 @@ import {
   HouseIcon,
   KeyboardIcon,
   LinkIcon,
-  LayoutTemplateIcon,
   MessageSquareIcon,
   MessageSquarePlusIcon,
   MessagesSquareIcon,
@@ -116,7 +115,6 @@ const acceptsBot = ({ payload }: ActionContext) => payload === undefined || isTa
 
 /** Ações do app; as do quadro só valem com ele montado (`Board` registra quem trata). */
 export const APP_ACTIONS: ActionDef[] = [
-  { id: "templates.variables", title: "templates.varsTitle", category: "tasks", contextual: true },
   go("go.home", "/", { title: "palette.home", description: "shortcuts.home", icon: HouseIcon, keys: ["g h"] }),
   go("go.orchestration", "/orchestration", { title: "orch.title", icon: NetworkIcon, keywords: ["planos", "agents", "plans", "assistente"] }),
   go("go.board", "/board", { title: "palette.board", description: "shortcuts.board", icon: SquareKanbanIcon, keys: ["g b"] }),
@@ -251,13 +249,6 @@ export const APP_ACTIONS: ActionDef[] = [
     icon: OctagonXIcon,
     category: "tasks",
     keywords: ["stop", "parar", "cancel", "cancelar"],
-  },
-  {
-    id: "tasks.templates",
-    title: "templates.title",
-    icon: LayoutTemplateIcon,
-    category: "tasks",
-    keywords: ["template", "modelo"],
   },
   { id: "tasks.presets", title: "presets.title", icon: BotIcon, category: "tasks", keywords: ["preset"] },
   {

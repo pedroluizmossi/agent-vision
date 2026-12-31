@@ -88,11 +88,6 @@ export {
   useSavePreset,
   useDeletePreset,
   useDuplicatePreset,
-  useTemplates,
-  useSaveTemplate,
-  useDeleteTemplate,
-  useDuplicateTemplate,
-  useRunTemplate,
 } from "./daemon/presets";
 export {
   useContinueSession,

@@ -86,7 +86,6 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `workspace_projects` | `workspace_id`, `project_id` | Vínculos e indicação da única origem de padrões por projeto. |
 | `projects` | `id`, `path` (único), `data` | As pastas que você cadastrou como projetos. |
 | `presets` | `id`, `name` (único, sem diferenciar maiúsculas), `data` | Os presets de agent. |
-| `templates` | `id`, `name` (único, sem diferenciar maiúsculas), `data` | Os modelos de tarefa. |
 | `services` | `id`, `project_id`, `name`, `data` | As configurações da janela Serviços, com nome único por projeto. Remover o projeto apaga os serviços dele. O estado de execução fica só na memória do daemon. |
 | `settings` | `key`, `data` | Configurações do daemon em JSON, uma por chave (ver abaixo). |
 | `api_tokens` | `id`, `name`, `hash` (único), `scopes`, `created_at`, `last_used_at` | Os tokens com escopo da API, para sistemas externos. Só o SHA-256 do valor (`hash`), nunca o valor; `scopes` é uma lista JSON; `last_used_at` é gravado no máximo uma vez por minuto por token. Ver [Segurança](seguranca.md#token-da-api). |
@@ -362,6 +361,6 @@ ser recalculado, uma vez por banco (`store/usage/cumulative.rs`). O daemon não 
 
 ## Tabelas de funcionalidades removidas
 
-Um banco criado por uma versão até a 0.42 pode ter `work_continuous` e `work_continuous_seen`, do trabalho contínuo
-([ADR 0045](../contribuir/decisoes/0045-trabalho-continuo-por-projeto.md), revogada). O daemon não as lê, não as muda e
+Um banco criado por uma versão até a 0.42 pode ter `templates`, dos modelos de tarefa, e `work_continuous` e
+`work_continuous_seen`, do trabalho contínuo ([ADR 0045](../contribuir/decisoes/0045-trabalho-continuo-por-projeto.md), revogada). O daemon não as lê, não as muda e
 não as cria num banco novo. Elas ficam para quem voltar a uma versão anterior.

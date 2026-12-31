@@ -9,13 +9,14 @@ use uuid::Uuid;
 
 /// As tabelas removidas, como a 0.42 as criava.
 const OLD_TABLES: &str = "
+    CREATE TABLE templates (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, data TEXT NOT NULL);
     CREATE TABLE work_continuous (project_id TEXT PRIMARY KEY, data TEXT NOT NULL);
     CREATE TABLE work_continuous_seen (
         project_id TEXT NOT NULL, origin TEXT NOT NULL, version TEXT NOT NULL, title TEXT NOT NULL,
         at TEXT NOT NULL, outcome TEXT NOT NULL, task TEXT, detail TEXT,
         PRIMARY KEY (project_id, origin, version)
     );";
-const NAMES: [&str; 2] = ["work_continuous", "work_continuous_seen"];
+const NAMES: [&str; 3] = ["templates", "work_continuous", "work_continuous_seen"];
 
 fn folder() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("av-old-db-{}", Uuid::new_v4()));
@@ -63,6 +64,8 @@ async fn banco_antigo_com_funcionalidades_removidas_abre_e_deixa_remover_o_proje
     }
     conn.execute_batch(OLD_TABLES).unwrap();
     let (project_id, origin) = (project.id.to_string(), format!("local:{}", item.id));
+    let template = serde_json::json!({ "id": Uuid::new_v4(), "name": "Rodar testes", "agent": "codex", "prompt": "rode", "project_id": project_id });
+    conn.execute("INSERT INTO templates VALUES (?1, 'Rodar testes', ?2)", [&Uuid::new_v4().to_string(), &template.to_string()]).unwrap();
     conn.execute("INSERT INTO work_continuous VALUES (?1, '{\"mode\":\"active\"}')", [&project_id]).unwrap();
     conn.execute(
         "INSERT INTO work_continuous_seen VALUES (?1, ?2, 'v1', 'Antiga', '2026-12-20T00:00:00Z', 'started', ?3, NULL)",

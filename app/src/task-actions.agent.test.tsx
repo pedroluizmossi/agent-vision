@@ -55,7 +55,6 @@ beforeEach(() => {
   vi.spyOn(api, "events").mockResolvedValue([]);
   vi.spyOn(api, "terminals").mockResolvedValue([]);
   vi.spyOn(api, "presets").mockResolvedValue([]);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "usage").mockResolvedValue([]);
 });
 

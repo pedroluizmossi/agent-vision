@@ -190,7 +190,7 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 - `handoff.rs` (ADR 0049): continuar a conversa em outra CLI. O que passa de uma para a outra vai nas instruções
   da tarefa nova, **como dado entre `<data>` e com teto de tamanho**.
 - `benchmarks.rs` (+ `benchmarks.rs` do daemon): benchmarks e preços do Artificial Analysis, com a chave do próprio usuário e só a pedido dele. **Nunca embuta um snapshot desses dados no código ou no repositório**, e a chave nunca vai para log, banco, argv ou resposta.
-- Outros: `catalog.rs` (modelos e preços), `cost.rs` (regra única de custo), `process.rs` (`CappedLines`, `spawn`/`spawn_agent` e `Tree`), `template_vars.rs` (o app repete em `lib/template-vars.ts`), `bundle.rs`, `export.rs`.
+- Outros: `catalog.rs` (modelos e preços), `cost.rs` (regra única de custo), `process.rs` (`CappedLines`, `spawn`/`spawn_agent` e `Tree`), `bundle.rs`, `export.rs`.
 
 ## Armazenamento (SQLite)
 

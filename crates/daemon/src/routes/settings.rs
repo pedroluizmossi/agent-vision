@@ -70,7 +70,7 @@ async fn set_claude_cache_ttl(State(s): State<AppState>, Path(account): Path<Str
     respond(blocking(&s.manager, move |m| m.set_claude_cache_ttl(&account, body.ttl)).await)
 }
 
-/// Presets e modelos num JSON portátil (referências por nome e caminho).
+/// Presets, projetos, bots e outras configurações num JSON portátil (referências por nome e caminho).
 async fn export_config(State(s): State<AppState>) -> Response {
     respond(av_core::bundle::export(&s.manager))
 }

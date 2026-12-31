@@ -15,7 +15,7 @@ Valem em qualquer posição da linha de comando.
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `--addr <ADDR>` | `127.0.0.1:7317` | Endereço do daemon. Variável de ambiente: `AV_ADDR`. |
-| `--json` | - | Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, kill, start, rm, send, retry, merge, discard, watch, usage, agents, presets, models, templates, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config import, favorites, bot, schedule, plugin). |
+| `--json` | - | Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, kill, start, rm, send, retry, merge, discard, watch, usage, agents, presets, models, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config import, favorites, bot, schedule, plugin). |
 
 ## Comandos
 
@@ -34,7 +34,6 @@ Valem em qualquer posição da linha de comando.
 - [`av ps`](#av-ps): Lista tarefas.
 - [`av watch`](#av-watch): Acompanha ao vivo as tarefas ativas (ou as recentes com -a). Sai com Ctrl+C.
 - [`av usage`](#av-usage): Custo, tarefas, falhas e tempo dos últimos dias, agrupados por projeto, agent ou modelo.
-- [`av templates`](#av-templates): Lista os modelos de tarefa salvos (criados no app) ou roda um deles.
 - [`av bot`](#av-bot): Bots (agents com missão, cadastrados no app): lista, pede e mostra as execuções.
 - [`av schedule`](#av-schedule): Agendamentos do app (de bots e de tarefas): lista, roda agora, liga e desliga.
 - [`av models`](#av-models): Lista os modelos que a CLI de um agent aceita em `--model`.
@@ -59,7 +58,7 @@ Valem em qualquer posição da linha de comando.
 - [`av label`](#av-label): Mostra as etiquetas; `+bug -refactor` adiciona e remove; nomes sem sinal substituem a lista.
 - [`av comment`](#av-comment): Comenta na issue ou work item de onde a tarefa saiu. Sem texto, manda o resultado, a branch e o custo da tarefa.
 - [`av source-state`](#av-source-state): Mostra os estados da issue ou work item de onde a tarefa saiu (o atual com `*`); com um estado, muda o item para ele na origem.
-- [`av config`](#av-config): Exporta ou importa presets e modelos de tarefa (para levar a outra máquina).
+- [`av config`](#av-config): Exporta ou importa presets, projetos, bots e outras configurações (para levar a outra máquina).
 - [`av favorites`](#av-favorites): Lista os prompts favoritos; `add` acrescenta e `rm <número>` tira.
 - [`av token`](#av-token): Token mestre da API do daemon (arquivo `token` ao lado do banco, modo 0600) e tokens com escopo, para sistemas externos.
 - [`av mcp`](#av-mcp): Servidor MCP das sessões do terminal: o Claude Code, o Codex, o Oh My Pi e o Antigravity abrem `av mcp` e recebem as conexões e skills marcadas para o terminal e as do projeto da pasta. `install` liga as CLIs.
@@ -315,35 +314,6 @@ av usage [opções]
 | `--csv` | - | Exporta observações e tentativas do histórico em CSV, para planilhas. |
 | `--sep <SEP>` | `,` | Separador do CSV: `,` (decimal com ponto) ou `;` (decimal com vírgula, Excel em pt-BR). |
 | `--source <SOURCE>` | `tasks` | Origem do uso. Valores: `tasks`, `sessions`, `all`. |
-
-### `av templates`
-
-Lista os modelos de tarefa salvos (criados no app) ou roda um deles.
-
-```sh
-av templates [subcomando]
-```
-
-Subcomandos: `av templates run`.
-
-### `av templates run`
-
-Roda um modelo de tarefa como tarefa nova.
-
-```sh
-av templates run [opções] <TEMPLATE>
-```
-
-| Argumento | Obrigatório | Descrição |
-|---|---|---|
-| `<TEMPLATE>` | sim | Nome do modelo ou prefixo do id. |
-
-| Opção | Padrão | Descrição |
-|---|---|---|
-| `-C, --cwd <CWD>` | - | Roda no projeto que contém esta pasta. |
-| `-p, --project <PROJECT>` | - | Roda neste projeto (nome, pasta, prefixo do id ou `.`). Padrão: o do modelo, ou o da pasta atual. |
-| `-f, --follow` | - | Acompanha a saída até a tarefa terminar. |
-| `--var <NOME=VALOR>` | - | Valor de uma variável `{{nome}}` do prompt do modelo; repita para cada variável. |
 
 ### `av bot`
 
@@ -775,7 +745,7 @@ av source-state <ID> [STATE]
 
 ### `av config`
 
-Exporta ou importa presets e modelos de tarefa (para levar a outra máquina).
+Exporta ou importa presets, projetos, bots e outras configurações (para levar a outra máquina).
 
 ```sh
 av config <subcomando>
@@ -785,7 +755,7 @@ Subcomandos: `av config export`, `av config import`.
 
 ### `av config export`
 
-Imprime presets e modelos de tarefa em JSON (`av config export > av.json`).
+Imprime presets, projetos, bots e outras configurações em JSON (`av config export > av.json`).
 
 ```sh
 av config export [opções]
@@ -797,7 +767,7 @@ av config export [opções]
 
 ### `av config import`
 
-Importa um arquivo gerado por `av config export` (`-` lê da entrada padrão). Presets e modelos com o mesmo nome são atualizados.
+Importa um arquivo gerado por `av config export` (`-` lê da entrada padrão). Presets, bots e agendamentos com o mesmo nome são atualizados.
 
 ```sh
 av config import <FILE>

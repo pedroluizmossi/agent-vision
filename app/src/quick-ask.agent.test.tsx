@@ -31,7 +31,6 @@ test("pergunta rápida cria tarefa só leitura e mostra a resposta na visão do 
     { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z", defaults: { agent: "codex" } },
   ]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "presets").mockResolvedValue([]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "usage").mockResolvedValue([]);

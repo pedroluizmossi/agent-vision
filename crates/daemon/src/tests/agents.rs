@@ -156,15 +156,6 @@ async fn duplicar_preset_e_modelo_pela_api() {
     assert_eq!(call(&app, Method::POST, &uri, None).await.1["name"], "Poeta (cópia 2)");
     let missing = format!("/api/presets/{}/duplicate", Uuid::new_v4());
     assert_eq!(call(&app, Method::POST, &missing, None).await.0, StatusCode::NOT_FOUND);
-
-    let body = json!({ "name": "Rodar testes", "agent": "codex", "prompt": "rode os testes" });
-    let (_, template) = call(&app, Method::POST, "/api/templates", Some(body)).await;
-    let uri = format!("/api/templates/{}/duplicate", template["id"].as_str().unwrap());
-    let (status, copy) = call(&app, Method::POST, &uri, None).await;
-    assert_eq!(status, StatusCode::CREATED, "{copy}");
-    assert_eq!((&copy["name"], &copy["prompt"]), (&json!("Rodar testes (cópia)"), &json!("rode os testes")));
-    let missing = format!("/api/templates/{}/duplicate", Uuid::new_v4());
-    assert_eq!(call(&app, Method::POST, &missing, None).await.0, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

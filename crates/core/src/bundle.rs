@@ -1,4 +1,4 @@
-//! Exporta e importa presets e modelos de tarefa num JSON portátil: referências por nome
+//! Exporta e importa presets, projetos e bots num JSON portátil: referências por nome
 //! (presets) e por caminho (projetos), não por id, para valer em outra máquina.
 //!
 //! Conexões e skills (decisão 0013) vão junto, sem segredo (a credencial é só a referência). **O que vem
@@ -32,7 +32,7 @@ use uuid::Uuid;
 use crate::connections::ConnectionInput;
 use crate::bots::{BotInput, BotLinkInput, BotTriggerInput, LinkEdit, TriggerAction, TriggerEvent};
 use crate::manager::{Manager, ManagerError, Result};
-use crate::model::{AgentKind, Autonomy, Avatar, LabelRule, PresetInput, Project, TemplateInput};
+use crate::model::{AgentKind, Autonomy, Avatar, LabelRule, PresetInput, Project};
 use crate::schedules::{Recurrence, ScheduleInput, ScheduleTarget};
 
 /// Limites que o `Manager` aplica às listas guardadas em `settings`.
@@ -47,8 +47,10 @@ pub struct Bundle {
     pub version: u32,
     #[serde(default)]
     pub presets: Vec<BundlePreset>,
-    #[serde(default)]
-    pub templates: Vec<BundleTemplate>,
+    /// Modelos de tarefa de um arquivo da 0.42 ou anterior, que o app não tem mais: só contam para o aviso da importação.
+    /// O conteúdo não é conferido, e o pacote novo sai sem a chave.
+    #[serde(default, skip_serializing)]
+    pub templates: Vec<serde_json::Value>,
     /// Instruções e padrões dos projetos, pelo caminho; só valem onde o projeto já existe.
     #[serde(default)]
     pub projects: Vec<BundleProject>,
@@ -230,35 +232,12 @@ pub struct BundlePreset {
     pub delegates_to_names: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct BundleTemplate {
-    pub name: String,
-    pub agent: AgentKind,
-    pub prompt: String,
-    #[serde(default)]
-    pub project_path: Option<String>,
-    #[serde(default)]
-    pub preset: Option<String>,
-    #[serde(default)]
-    pub role: Option<String>,
-    #[serde(default)]
-    pub model: Option<String>,
-    #[serde(default)]
-    pub effort: Option<String>,
-    #[serde(default)]
-    pub autonomy: Autonomy,
-    #[serde(default)]
-    pub isolated: bool,
-}
-
 /// O que a importação fez.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct ImportReport {
     pub presets_created: usize,
     pub presets_updated: usize,
-    pub templates_created: usize,
-    pub templates_updated: usize,
     #[serde(default)]
     pub projects_updated: usize,
     #[serde(default)]
@@ -315,22 +294,7 @@ pub fn export(mgr: &Manager) -> Result<Bundle> {
                 delegates_to_names: p.delegates_to.iter().filter_map(name_of).collect(),
             })
             .collect(),
-        templates: mgr
-            .templates()?
-            .into_iter()
-            .map(|t| BundleTemplate {
-                name: t.input.name,
-                agent: t.input.agent,
-                prompt: t.input.prompt,
-                project_path: t.input.project_id.and_then(|id| projects.iter().find(|p| p.id == id).map(|p| p.path.clone())),
-                preset: t.input.preset_id.as_ref().and_then(name_of),
-                role: t.input.role,
-                model: t.input.model,
-                effort: t.input.effort,
-                autonomy: t.input.autonomy,
-                isolated: t.input.isolated,
-            })
-            .collect(),
+        templates: Vec::new(),
         projects: projects
             .iter()
             .filter(|p| !p.instructions.is_empty() || !p.defaults.is_empty() || !p.connections.is_empty() || !p.skills.is_empty())
@@ -527,7 +491,7 @@ fn drop_new_skills(list: &mut Vec<String>, new_skills: &[String], owner: &str, r
     });
 }
 
-/// Cria ou atualiza (pelo nome, sem diferenciar maiúsculas) os presets e modelos do pacote.
+/// Cria ou atualiza (pelo nome, sem diferenciar maiúsculas) os presets, bots e agendamentos do pacote.
 pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
     if bundle.version != VERSION {
         return Err(ManagerError::Invalid(format!("versão do arquivo não suportada: {}", bundle.version)));
@@ -600,46 +564,11 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
         mgr.update_preset(target.id, input)?;
     }
     let projects = mgr.projects()?;
-    for template in bundle.templates {
-        let project_id = match &template.project_path {
-            Some(path) => match projects.iter().find(|p| p.path == *path) {
-                Some(p) => Some(p.id),
-                None => {
-                    report.warnings.push(format!("modelo {}: o projeto {path} não está cadastrado aqui", template.name));
-                    None
-                }
-            },
-            None => None,
-        };
-        let preset_id = match &template.preset {
-            Some(name) => match all.iter().find(|p| same(&p.name, name)) {
-                Some(p) => Some(p.id),
-                None => {
-                    report.warnings.push(format!("modelo {}: preset {name} desconhecido", template.name));
-                    None
-                }
-            },
-            None => None,
-        };
-        let input = TemplateInput {
-            name: template.name.clone(),
-            agent: template.agent,
-            prompt: template.prompt,
-            project_id,
-            preset_id,
-            role: template.role,
-            model: template.model,
-            effort: template.effort,
-            autonomy: template.autonomy,
-            isolated: template.isolated,
-        };
-        let existing = mgr.templates()?.into_iter().find(|t| same(&t.input.name, &template.name));
-        mgr.save_template(existing.as_ref().map(|t| t.id), input)?;
-        if existing.is_some() {
-            report.templates_updated += 1;
-        } else {
-            report.templates_created += 1;
-        }
+    if !bundle.templates.is_empty() {
+        report.warnings.push(format!(
+            "{} modelo(s) de tarefa do arquivo ficaram de fora: eles não existem mais no agent-vision; para um envio que se repete, use um workflow",
+            bundle.templates.len()
+        ));
     }
     for mut item in bundle.projects {
         let Some(project) = projects.iter().find(|p| p.path == item.path) else {

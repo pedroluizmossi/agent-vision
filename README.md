@@ -175,7 +175,7 @@ começar, conforme o que você quer:
 | Instalar e rodar a primeira tarefa | [Instalação](docs/comecar/instalacao.md), [Primeira tarefa](docs/comecar/primeira-tarefa.md) |
 | Conhecer as telas do app | [App desktop](docs/guias/app/README.md) |
 | Usar só o terminal | [Guia da CLI](docs/guias/cli.md), [referência da CLI](docs/referencia/cli.md) |
-| Guardar um agent já configurado para reusar | [Presets e modelos](docs/guias/presets-e-modelos.md) |
+| Guardar um agent já configurado para reusar | [Presets](docs/guias/presets-e-modelos.md) |
 | Fazer agents trabalharem juntos | [Orquestração](docs/guias/orquestracao.md) |
 | Subir os servidores do projeto pelo app | [Serviços](docs/guias/servicos.md) |
 | Entender custos e limites | [Custos e limites](docs/conceitos/custos-e-limites.md) |

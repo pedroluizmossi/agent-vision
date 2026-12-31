@@ -12,7 +12,7 @@ import type { SkillTarget } from "@/lib/actions/skills";
 import type { PluginTarget } from "@/lib/actions/plugins";
 import type { PackageTarget } from "@/lib/actions/packages";
 import type { ApiTokenTarget } from "@/lib/actions/api-tokens";
-import type { PresetTarget, TemplateTarget } from "@/lib/actions/presets";
+import type { PresetTarget } from "@/lib/actions/presets";
 import type { CliLinkTarget } from "@/lib/actions/cli-links";
 import type { JobTarget } from "@/lib/actions/jobs";
 
@@ -34,7 +34,6 @@ export type ActionTarget =
   | PackageTarget
   | ApiTokenTarget
   | PresetTarget
-  | TemplateTarget
   | CliLinkTarget
   | JobTarget
   | ({ kind: "file"; path: string; scope: { kind: "task" | "project"; id: string }; view?: () => void; diff?: () => void; ask?: () => void; reference?: () => void; close?: () => void; closeOthers?: () => void; closeRight?: () => void } & Open & Copy)

@@ -21,7 +21,6 @@ test("instruções do projeto são salvas no daemon pela visão do projeto", asy
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "usage").mockResolvedValue([]);
   vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [], unreadable: 0 });

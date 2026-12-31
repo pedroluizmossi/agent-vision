@@ -46,7 +46,6 @@ test("editar e reenviar abre o Delegar com a tarefa de origem", async () => {
     { id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" },
   ]);
   vi.spyOn(api, "presets").mockResolvedValue([]);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "projectIntegrations").mockResolvedValue([]);
   vi.spyOn(api, "models").mockResolvedValue([]);

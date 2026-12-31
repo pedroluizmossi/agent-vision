@@ -27,7 +27,6 @@ test("a visão do projeto junta git, tarefas, custo e sessões, e abre pela late
   vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, queued: 1, running: 1, waiting: 1, blocked: 1, completed: 1, failed: 2, review: 3 });
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "projectGit").mockResolvedValue({
     root: project.path, branch: "main", head: { id: "a", short_id: "a", summary: "último commit", author: "x", time: "" }, upstream: null,
     ahead: 1, behind: 0, staged: 1, unstaged: 1, untracked: 0, conflicted: 0,
@@ -81,7 +80,6 @@ test("a visão do projeto exporta as tarefas dele em CSV com ponto e vírgula", 
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "usage").mockResolvedValue([]);
   vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [], unreadable: 0 });
@@ -107,7 +105,6 @@ test("Arquivos abre o plugin que mostra os do projeto e, sem ele, os plugins da 
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "usage").mockResolvedValue([]);
   vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [], unreadable: 0 });

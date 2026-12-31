@@ -31,7 +31,6 @@ beforeEach(() => {
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "presets").mockResolvedValue([reviewer, builder]);
   vi.spyOn(api, "presetUsage").mockResolvedValue([]);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "models").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "bots").mockResolvedValue([]);

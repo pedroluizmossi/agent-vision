@@ -662,7 +662,6 @@ pub enum BusMessage {
     TaskDeleted(Uuid),
     ProjectsChanged,
     PresetsChanged,
-    TemplatesChanged,
     /// Um agent informou novos limites de uso.
     LimitsUpdated(AgentLimits),
     /// A opção de painéis mudou (`PUT /api/panels`).

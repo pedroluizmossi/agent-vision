@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
-import { AGENT_LABEL, api, type AgentKind, type Autonomy, type Task, type TaskSpecInput, type TaskTemplate, type WorkItem, type WorkItemRef } from "@/api";
+import { AGENT_LABEL, api, type AgentKind, type Autonomy, type Task, type TaskSpecInput, type WorkItem, type WorkItemRef } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { projectIntegrationsQuery, workItemQuery, useAgents, usePresets, useProjectGit, useSubmitTask, useTask, useTasks } from "@/lib/daemon";
 import { recentPrompts } from "@/lib/prompt-history";
@@ -28,8 +28,6 @@ import {
   projectDefaultsPatch,
   switchProjectPatch,
   taskPatch,
-  templateInput,
-  templatePatch,
   waitableTasks,
   type DelegateFields,
   type Schedule,
@@ -371,17 +369,6 @@ export function useDelegateForm(defaults: UserSettings) {
     }
   };
 
-  const applyTemplate = (template: TaskTemplate) => {
-    cancelSourceCheck();
-    setOptionsOpen(true);
-    dispatch({ type: "patch", patch: { ...templatePatch(template, presets, projects), reviewWith: null } });
-    setPrompt(template.prompt);
-    setDraftItem(null);
-  };
-  /** O modelo a salvar com o nome dado. */
-  const templateFor = (name: string) =>
-    templateInput(name, fields, { prompt, projectId: project?.id ?? null, preset, isolated });
-
   const onOpenChange = (next: boolean, targetId?: string) => {
     setPrefill(null);
     // Os anexos acompanham o rascunho; os de um item planejado saem com ele.
@@ -525,8 +512,6 @@ export function useDelegateForm(defaults: UserSettings) {
     linkCited,
     linking,
     removeRelated,
-    applyTemplate,
-    templateFor,
     applyPrefill,
     applyTask,
     applyWorkItem,

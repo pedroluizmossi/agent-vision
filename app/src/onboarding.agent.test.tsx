@@ -82,7 +82,6 @@ function setup({ projects = [] as Project[], logins = loggedIn, presets = [] as 
   vi.spyOn(api, "connections").mockResolvedValue([]);
   vi.spyOn(api, "systemTools").mockResolvedValue({ integrations: [], editor: { command: "code", path: null } });
   vi.spyOn(api, "presets").mockResolvedValue(presets);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "models").mockResolvedValue([]);
   vi.spyOn(api, "claudeAccounts").mockResolvedValue(accounts);
   vi.stubGlobal("WebSocket", class {

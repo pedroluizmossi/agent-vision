@@ -278,7 +278,6 @@ const reviewer: Preset = {
 test("o preset escolhe conexões e skills pelo nome", async () => {
   setupDaemon();
   vi.spyOn(api, "presets").mockResolvedValue([reviewer]);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "models").mockResolvedValue([]);
   vi.spyOn(api, "presetUsage").mockResolvedValue([]);
   vi.spyOn(api, "connections").mockResolvedValue([docs]);

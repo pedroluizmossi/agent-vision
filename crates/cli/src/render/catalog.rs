@@ -1,10 +1,10 @@
-//! Cadastros: agents, modelos, projetos, presets, modelos de tarefa, favoritos, tokens, conexões, skills e CLIs ligadas.
+//! Cadastros: agents, modelos, projetos, presets, favoritos, tokens, conexões, skills e CLIs ligadas.
 
 use av_core::AgentInfo;
 use chrono::{DateTime, Local, Utc};
 use owo_colors::OwoColorize;
 
-use super::{one_line, paint, short, table};
+use super::{short, table};
 
 pub fn agent(a: &AgentInfo) {
     let mark = if a.available {
@@ -24,8 +24,8 @@ pub fn agent(a: &AgentInfo) {
 /// Relatório de `av config import`: o que foi criado e atualizado, mais os avisos.
 pub fn import_text(r: &av_core::bundle::ImportReport) -> String {
     let mut out = format!(
-        "presets: {} criado(s), {} atualizado(s)\nmodelos de tarefa: {} criado(s), {} atualizado(s)\n",
-        r.presets_created, r.presets_updated, r.templates_created, r.templates_updated
+        "presets: {} criado(s), {} atualizado(s)\n",
+        r.presets_created, r.presets_updated
     );
     out.push_str(&format!(
         "projetos: {} atualizado(s)\nregras de etiqueta: {} adicionada(s)\nprompts favoritos: {} adicionado(s)\n",
@@ -320,40 +320,4 @@ pub fn preset(p: &av_core::Preset) {
     if !p.description.is_empty() {
         outln!("  {}", p.description);
     }
-}
-
-/// Lista de modelos de tarefa: nome, agent (com preset ou modelo), projeto padrão, id e prompt.
-pub fn templates_text(
-    templates: &[av_core::TaskTemplate],
-    projects: &[av_core::Project],
-    presets: &[av_core::Preset],
-    color: bool,
-) -> String {
-    if templates.is_empty() {
-        let empty = "nenhum modelo de tarefa (crie um pelo app, no Delegar)";
-        return format!("{}\n", paint(color, empty, |s| s.dimmed().to_string()));
-    }
-    let rows: Vec<Vec<String>> = templates
-        .iter()
-        .map(|t| {
-            let input = &t.input;
-            let preset = input.preset_id.and_then(|id| presets.iter().find(|p| p.id == id));
-            let mut agent = input.agent.label().to_string();
-            if let Some(p) = preset {
-                agent.push_str(&format!(" · {}", p.name));
-            } else if let Some(m) = &input.model {
-                agent.push_str(&format!(" · {m}"));
-            }
-            let project = match input.project_id {
-                Some(id) => projects.iter().find(|p| p.id == id).map_or_else(|| "(apagado)".into(), |p| p.name.clone()),
-                None => "-".into(),
-            };
-            vec![input.name.clone(), agent, project, short(t.id), one_line(&input.prompt, 60)]
-        })
-        .collect();
-    table(
-        &[("NOME", false), ("AGENT", false), ("PROJETO", false), ("ID", false), ("PROMPT", false)],
-        &rows,
-        color,
-    )
 }

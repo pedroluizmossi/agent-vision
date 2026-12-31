@@ -41,8 +41,8 @@ pub const ALL: &[(&str, &str)] = &[
     ("files:write", "Criar arquivos vazios e pastas, renomear, mover e mandar para a lixeira nos projetos"),
     ("files:search", "Pesquisar no texto dos arquivos dos projetos e ler as linhas encontradas, menos nos que o git ignora"),
     ("files:replace", "Trocar texto dentro dos arquivos dos projetos, a partir de uma pesquisa"),
-    ("presets:read", "Ler presets e modelos de tarefa"),
-    ("presets:write", "Criar, mudar, duplicar e apagar presets e modelos de tarefa"),
+    ("presets:read", "Ler presets"),
+    ("presets:write", "Criar, mudar, duplicar e apagar presets"),
     ("events:read", "Seguir o feed de mudanças (/api/changes), o WebSocket do barramento e ver os jobs dos escopos que o token tem"),
     ("work_items:read", "Ler as fontes, a lista e o detalhe dos work items de um projeto"),
     ("work_items:write", "Comentar na issue ou work item de origem de uma tarefa e mudar o estado de um item"),
@@ -110,7 +110,6 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("POST", "/api/tasks/{id}/close", "tasks:write"),
     ("POST", "/api/tasks/{id}/promote", "tasks:write"),
     ("PUT", "/api/tasks/{id}/meta", "tasks:write"),
-    ("POST", "/api/templates/{id}/run", "tasks:write"),
     ("POST", "/api/sessions/{agent}/{id}/continue", "tasks:write"),
     // tasks:delete
     ("DELETE", "/api/tasks/{id}", "tasks:delete"),
@@ -151,16 +150,11 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("POST", "/api/projects/{id}/replace", "files:replace"),
     // presets:read
     ("GET", "/api/presets", "presets:read"),
-    ("GET", "/api/templates", "presets:read"),
     // presets:write
     ("POST", "/api/presets", "presets:write"),
     ("PUT", "/api/presets/{id}", "presets:write"),
     ("DELETE", "/api/presets/{id}", "presets:write"),
     ("POST", "/api/presets/{id}/duplicate", "presets:write"),
-    ("POST", "/api/templates", "presets:write"),
-    ("PUT", "/api/templates/{id}", "presets:write"),
-    ("DELETE", "/api/templates/{id}", "presets:write"),
-    ("POST", "/api/templates/{id}/duplicate", "presets:write"),
     // events:read
     ("GET", "/api/changes", "events:read"),
     ("GET", "/api/ws", "events:read"),

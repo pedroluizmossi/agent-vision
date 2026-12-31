@@ -106,10 +106,10 @@ test("importa presets, modelos e bots de um arquivo JSON e mostra os avisos", as
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "worktrees").mockResolvedValue({ open: [], orphans: [] });
   const imported = vi.spyOn(api, "importConfig").mockResolvedValue({
-    presets_created: 1, presets_updated: 1, templates_created: 1, templates_updated: 0, projects_updated: 1,
+    presets_created: 1, presets_updated: 1, projects_updated: 1,
     label_rules_added: 2, favorites_added: 3, connections_created: 0, skills_created: 0,
     links_created: 1, links_updated: 0, bots_created: 1, bots_updated: 1, schedules_created: 2, schedules_updated: 0,
-    warnings: ["modelo Rodar testes: o projeto /x não está cadastrado aqui", "vínculo API → portal: o projeto /docs não está cadastrado aqui; ficou de fora"],
+    warnings: ["projeto /x: não está cadastrado aqui", "vínculo API → portal: o projeto /docs não está cadastrado aqui; ficou de fora"],
   });
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
@@ -126,12 +126,12 @@ test("importa presets, modelos e bots de um arquivo JSON e mostra os avisos", as
   fireEvent.click(dialog.getByRole("tab", { name: "Custo e manutenção" }));
   await dialog.findByRole("button", { name: "Importar arquivo" });
   const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
-  const file = new File([JSON.stringify({ version: 1, presets: [], templates: [] })], "config.json", { type: "application/json" });
+  const file = new File([JSON.stringify({ version: 1, presets: [] })], "config.json", { type: "application/json" });
   fireEvent.change(input, { target: { files: [file] } });
-  await waitFor(() => expect(imported).toHaveBeenCalledWith({ version: 1, presets: [], templates: [] }));
-  expect(await dialog.findByText(/Importados 2 presets, 1 modelos e as configurações de 1 projetos\./)).toBeTruthy();
+  await waitFor(() => expect(imported).toHaveBeenCalledWith({ version: 1, presets: [] }));
+  expect(await dialog.findByText(/Importados 2 presets e as configurações de 1 projetos\./)).toBeTruthy();
   expect(dialog.getByText(/Acrescentadas 2 regras de etiqueta automática e 3 prompts favoritos\./)).toBeTruthy();
-  expect(dialog.getByText(/o projeto \/x não está cadastrado/)).toBeTruthy();
+  expect(dialog.getByText(/projeto \/x: não está cadastrado/)).toBeTruthy();
   expect(dialog.getByText(/Importados 2 bots, 1 vínculos e 2 agendamentos\./)).toBeTruthy();
   expect(dialog.getByText(/Os 2 agendamentos novos chegaram desligados/)).toBeTruthy();
   expect(dialog.getByText(/o projeto \/docs não está cadastrado aqui; ficou de fora/)).toBeTruthy();

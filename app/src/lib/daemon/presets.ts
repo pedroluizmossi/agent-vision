@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type PresetInput, type TemplateInput } from "@/api";
+import { api, type PresetInput } from "@/api";
 import { keys } from "./cache";
-import { addTask } from "./task-sync";
 
 export function useFavoritePrompts() {
   return useQuery({ queryKey: keys.favorites, queryFn: () => api.favoritePrompts() });
@@ -52,48 +51,5 @@ export function useDuplicatePreset() {
       qc.setQueryData(keys.presets, (list: (typeof copy)[] | undefined) => (list ? [...list, copy] : list));
       void qc.invalidateQueries({ queryKey: keys.presets });
     },
-  });
-}
-
-export function useTemplates() {
-  return useQuery({ queryKey: keys.templates, queryFn: () => api.templates() });
-}
-
-/** Cria (sem `id`) ou atualiza um modelo de tarefa. */
-export function useSaveTemplate() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, input }: { id: string | null; input: TemplateInput }) =>
-      id ? api.updateTemplate(id, input) : api.createTemplate(input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.templates }),
-  });
-}
-
-export function useDeleteTemplate() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => api.deleteTemplate(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.templates }),
-  });
-}
-
-/** Cria uma cópia do modelo no daemon ("<nome> (cópia)") e a põe no cache. */
-export function useDuplicateTemplate() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => api.duplicateTemplate(id),
-    onSuccess: (copy) => {
-      qc.setQueryData(keys.templates, (list: (typeof copy)[] | undefined) => (list ? [...list, copy] : list));
-      void qc.invalidateQueries({ queryKey: keys.templates });
-    },
-  });
-}
-
-export function useRunTemplate() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, projectId, vars }: { id: string; projectId?: string | null; vars?: Record<string, string> }) =>
-      api.runTemplate(id, projectId, vars),
-    onSuccess: (task) => addTask(qc, task),
   });
 }

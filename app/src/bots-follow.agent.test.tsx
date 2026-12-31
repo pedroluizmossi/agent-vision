@@ -83,7 +83,6 @@ function setupDaemon({ tasks = [fromPull, fromSchedule, plain], bots = [revisor,
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue(projects);
   vi.spyOn(api, "presets").mockResolvedValue([]);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "jobs").mockResolvedValue([]);
   vi.spyOn(api, "models").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([

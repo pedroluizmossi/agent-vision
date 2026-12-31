@@ -363,8 +363,6 @@ fn importacao_lista_contagens_e_avisos() {
     let report = av_core::bundle::ImportReport {
         presets_created: 2,
         presets_updated: 1,
-        templates_created: 0,
-        templates_updated: 3,
         projects_updated: 1,
         label_rules_added: 4,
         favorites_added: 2,
@@ -375,7 +373,7 @@ fn importacao_lista_contagens_e_avisos() {
     };
     assert_eq!(
         import_text(&report),
-        "presets: 2 criado(s), 1 atualizado(s)\nmodelos de tarefa: 0 criado(s), 3 atualizado(s)\n\
+        "presets: 2 criado(s), 1 atualizado(s)\n\
          projetos: 1 atualizado(s)\nregras de etiqueta: 4 adicionada(s)\nprompts favoritos: 2 adicionado(s)\n\
          aviso: projeto /x não existe aqui\n"
     );

@@ -391,7 +391,7 @@ Em **Extensões → Loja**. Ver [Loja](../guias/app/loja.md).
 ## Manutenção
 
 Sem preferências: ações sobre o banco do daemon (apagar tarefas antigas, exportar e importar presets,
-modelos e configurações, worktrees abertas). Ver [Manutenção](../guias/app/manutencao.md).
+bots e configurações, worktrees abertas). Ver [Manutenção](../guias/app/manutencao.md).
 
 ## Sistema
 

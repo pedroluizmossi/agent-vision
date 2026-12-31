@@ -23,7 +23,6 @@ test("duplicar cria uma cópia editável e usar agora abre o Delegar com o prese
   vi.spyOn(api, "projects").mockResolvedValue([{ id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" }]);
   const presets = [reviewer];
   vi.spyOn(api, "presets").mockImplementation(async () => [...presets]);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "projectIntegrations").mockResolvedValue([]);
   vi.spyOn(api, "models").mockResolvedValue([]);
@@ -77,7 +76,6 @@ test("escolher um preset na lista do Delegar preenche só o nome e liga o preset
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([{ id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" }]);
   vi.spyOn(api, "presets").mockResolvedValue([reviewer]);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "projectIntegrations").mockResolvedValue([]);
   vi.spyOn(api, "models").mockResolvedValue([]);

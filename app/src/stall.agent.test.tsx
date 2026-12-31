@@ -30,7 +30,6 @@ test("tarefa rodando sem evento além do limite mostra o aviso de parada", async
   vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [], unreadable: 0 });
   vi.spyOn(api, "presets").mockResolvedValue([]);
   vi.spyOn(api, "activity").mockResolvedValue([{ id: done.id, last_event_at: new Date(Date.now() - 15 * 60_000).toISOString() }]);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
     constructor() { queueMicrotask(() => this.onopen?.()); }

@@ -29,7 +29,6 @@ test("continuar em tarefa nova abre o Delegar com o contexto da anterior", async
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [], unreadable: 0 });
   vi.spyOn(api, "presets").mockResolvedValue([]);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
     constructor() { queueMicrotask(() => this.onopen?.()); }

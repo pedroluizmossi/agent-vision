@@ -28,7 +28,6 @@ function setup(path: string, tasks: Task[] = []) {
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "agents").mockResolvedValue([omp]);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "usage").mockResolvedValue([]);
   vi.spyOn(api, "projectCommits").mockResolvedValue(null);

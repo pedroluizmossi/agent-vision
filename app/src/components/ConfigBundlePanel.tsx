@@ -7,7 +7,7 @@ import { DownloadIcon, UploadIcon } from "lucide-react";
 import { api, type ImportReport } from "@/api";
 import { keys } from "@/lib/daemon";
 
-/** Leva presets, modelos de tarefa, bots, vínculos e agendamentos para outra máquina (JSON com referências por
+/** Leva presets, bots, vínculos e agendamentos para outra máquina (JSON com referências por
  * nome e pela pasta). Agendamentos e gatilhos de PR importados chegam desligados (o daemon avisa em `warnings`). */
 export function ConfigBundlePanel() {
   const { t } = useTranslation();
@@ -44,7 +44,6 @@ export function ConfigBundlePanel() {
       }
       setReport(await api.importConfig(bundle));
       void qc.invalidateQueries({ queryKey: ["presets"] });
-      void qc.invalidateQueries({ queryKey: ["templates"] });
       void qc.invalidateQueries({ queryKey: keys.bots });
       void qc.invalidateQueries({ queryKey: keys.links });
       void qc.invalidateQueries({ queryKey: keys.schedules });
@@ -75,7 +74,6 @@ export function ConfigBundlePanel() {
       <div role="status" className="text-sm">
         {report && t("bundle.done", {
           presets: report.presets_created + report.presets_updated,
-          templates: report.templates_created + report.templates_updated,
           projects: report.projects_updated ?? 0,
         })}
         {report && (report.label_rules_added !== undefined || report.favorites_added !== undefined) && (

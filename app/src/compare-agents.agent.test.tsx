@@ -20,7 +20,6 @@ test("comparar agents manda o mesmo pedido isolado para cada CLI e abre a compar
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([{ id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" }]);
   vi.spyOn(api, "presets").mockResolvedValue([]);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "projectGit").mockResolvedValue({
     root: "/projetos/meu app", branch: "main", head: { id: "abc", summary: "x", author: "a", time: 0 } as never, upstream: null,
     ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0,

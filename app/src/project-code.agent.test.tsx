@@ -57,7 +57,6 @@ beforeEach(() => {
     { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
   ]);
   vi.spyOn(api, "models").mockResolvedValue([]);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "projectCommits").mockResolvedValue(null);
   vi.spyOn(api, "usage").mockResolvedValue([]);

@@ -25,12 +25,12 @@ máquina e lista as worktrees que ainda ocupam disco.
 - Na CLI: `av prune -d 30` (`-n` só conta). A limpeza automática do daemon é `AV_PRUNE_DAYS` (ver
   [Ambiente](../../referencia/ambiente.md)).
 
-## Presets, modelos e configurações
+## Presets, bots e configurações
 
-**Presets, modelos, bots e configurações** exporta os presets, os modelos, as configurações dos projetos, os
+**Presets, bots e configurações** exporta os presets, as configurações dos projetos, os
 bots, os vínculos e os agendamentos num JSON (`agent-vision-config.json`) e importa um arquivo desses em outra máquina. O que vai no arquivo e como a
 importação junta com o que já existe estão em
-[Presets e modelos](../presets-e-modelos.md#exportar-e-importar).
+[Presets](../presets-e-modelos.md#exportar-e-importar).
 
 ## Worktrees abertas
 

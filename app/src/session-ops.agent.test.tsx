@@ -36,7 +36,6 @@ function setup(features: Feature[] | undefined, task: Task = chat, events = log)
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
   vi.spyOn(api, "agents").mockResolvedValue([agent]);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "usage").mockResolvedValue([]);
   vi.spyOn(api, "projectCommits").mockResolvedValue(null);

@@ -114,8 +114,8 @@ Os mesmos dos tokens com escopo; a tabela de rotas de cada um está na
 | `files:write` | Criar, renomear, mover e mandar para a lixeira arquivos e pastas dos projetos. Junto de `files:search`, só cria. |
 | `files:search` | Pesquisar no texto dos arquivos dos projetos e ler as linhas encontradas, menos nos que o git ignora. |
 | `files:replace` | Trocar texto dentro dos arquivos dos projetos, a partir de uma pesquisa, menos no `.gitignore`. |
-| `presets:read` | Ler presets e modelos de tarefa. |
-| `presets:write` | Criar, editar e apagar presets e modelos. |
+| `presets:read` | Ler presets. |
+| `presets:write` | Criar, editar e apagar presets. |
 | `events:read` | Seguir o feed de mudanças das tarefas (`GET /api/changes`). O pedido `changes` não depende dele. |
 | `work_items:read` | Ler os work items das integrações. |
 | `work_items:write` | Comentar e mudar work items. |
@@ -381,7 +381,7 @@ identidade é o canal que o daemon abriu.
 ### Tarefas criadas por um plugin
 
 Nas rotas que criam ou continuam uma tarefa (`POST /api/tasks`, `/api/tasks/{id}/retry`,
-`/api/tasks/{id}/messages`, `/api/templates/{id}/run`, `/api/sessions/{agent}/{id}/continue`):
+`/api/tasks/{id}/messages`, `/api/sessions/{agent}/{id}/continue`):
 
 - **A autonomia não passa de `max_autonomy`**: pedir mais responde `403` (`code: "forbidden"`). Vale
   também para reenviar ou mandar mensagem a uma tarefa que já está acima do teto (criada pelo usuário,

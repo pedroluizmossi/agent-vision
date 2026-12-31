@@ -18,7 +18,7 @@ comandos) junta num lugar o estado de um projeto e as configurações que valem 
 ## O que a tela mostra
 
 - O estado do git, quantas tarefas rodam, aguardam revisão e falharam, e o custo dos últimos 30 dias.
-- As tarefas e os chats ativos e os terminados há pouco, as sessões locais e os modelos de tarefa ligados ao
+- As tarefas e os chats ativos, os terminados há pouco e as sessões locais do
   projeto, com atalhos para o quadro e para delegar ali.
 - **Commits recentes**: o histórico da branch atual, marcando os commits que vieram de tarefas
   mescladas, com link para cada tarefa.

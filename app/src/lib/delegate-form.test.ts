@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { Preset, Project, Task, TaskTemplate } from "@/api";
+import type { Preset, Project, Task } from "@/api";
 import {
   SUBMITTED_PATCH,
   buildSpec,
@@ -15,8 +15,6 @@ import {
   projectDefaultsPatch,
   switchProjectPatch,
   taskPatch,
-  templateInput,
-  templatePatch,
   waitableTasks,
   type DelegateDefaults,
   type DelegateFields,
@@ -150,17 +148,6 @@ test("trocar para um projeto sem padrões remove o preset herdado e preserva aju
     .toMatchObject({ role: "", autonomy: "full", presetIsolate: false });
 });
 
-test("modelo: usa o nome do preset e só troca o projeto se ele existe", () => {
-  const template: TaskTemplate = {
-    id: "tpl", created_at: "", updated_at: "", name: "Testes", agent: "codex", prompt: "rode", project_id: "sumiu",
-    preset_id: "p1", role: "x", model: null, effort: null, autonomy: "full", isolated: false,
-  };
-  const patch = templatePatch(template, [preset()], [project()]);
-  expect(patch).toMatchObject({ role: "Revisor", autonomy: "full", presetIsolate: false });
-  expect("projectId" in patch).toBe(false);
-  expect(templatePatch({ ...template, project_id: "proj" }, [], [project()])).toMatchObject({ role: "x", projectId: "proj" });
-});
-
 test("editar e reenviar copia a tarefa e acha o projeto pela pasta", () => {
   const patch = taskPatch(task({ cwd: "/home/dev/projeto/sub", account: "claude-work", autonomy: "full" }), [], [project()]);
   expect(patch).toMatchObject({ projectId: "proj", account: "claude-work", autonomy: "full", presetIsolate: false, role: "" });
@@ -258,21 +245,6 @@ test("comparar manda o mesmo pedido aos outros agents, sempre na worktree", () =
     { agent: "codex", prompt: "rode", cwd: "/p", role: "x", autonomy: "full", isolated: true, source: null, timeout_secs: 1800 },
     { agent: "omp", prompt: "rode", cwd: "/p", role: "x", autonomy: "full", isolated: true, source: null, timeout_secs: 1800 },
   ]);
-});
-
-test("salvar como modelo", () => {
-  expect(templateInput(" Testes ", fields({ role: "Revisor" }), { prompt: "rode", projectId: "proj", preset: preset(), isolated: true })).toEqual({
-    name: "Testes",
-    agent: "claude_code",
-    prompt: "rode",
-    project_id: "proj",
-    preset_id: "p1",
-    role: null,
-    model: null,
-    effort: null,
-    autonomy: "full",
-    isolated: true,
-  });
 });
 
 test("depois de enviar, a conta, a autonomia e os limites ficam", () => {

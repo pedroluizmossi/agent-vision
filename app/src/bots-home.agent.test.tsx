@@ -83,7 +83,6 @@ function setupDaemon({ bots = [bot], list = schedules, all = tasks }: { bots?: B
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "repoStatus").mockResolvedValue([]);
   vi.spyOn(api, "presets").mockResolvedValue([]);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "jobs").mockResolvedValue([]);
   vi.spyOn(api, "events").mockResolvedValue([]);
   vi.spyOn(api, "terminals").mockResolvedValue([]);

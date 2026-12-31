@@ -1,9 +1,9 @@
-//! Presets de agent e modelos de tarefa.
+//! Presets de agent.
 
 use chrono::Utc;
 use uuid::Uuid;
 
-use crate::model::{AgentKind, BusMessage, Preset, PresetInput, Task, TaskSpec, TaskTemplate, TemplateInput};
+use crate::model::{AgentKind, BusMessage, Preset, PresetInput};
 
 use super::{Manager, ManagerError, Result};
 
@@ -317,69 +317,6 @@ impl Manager {
         })
     }
 
-    pub fn templates(&self) -> Result<Vec<TaskTemplate>> {
-        Ok(self.inner.store.list_templates()?)
-    }
-
-    /// Cria o modelo ou, com `id`, substitui o que existe.
-    pub fn save_template(&self, id: Option<Uuid>, input: TemplateInput) -> Result<TaskTemplate> {
-        let existing = match id {
-            Some(id) => Some(
-                self.templates()?
-                    .into_iter()
-                    .find(|t| t.id == id)
-                    .ok_or(ManagerError::TemplateNotFound(id))?,
-            ),
-            None => None,
-        };
-        let name = input.name.trim().to_owned();
-        if name.is_empty() || name.chars().count() > 60 {
-            return Err(ManagerError::Invalid("o nome do modelo precisa ter de 1 a 60 caracteres".into()));
-        }
-        if input.prompt.trim().is_empty() {
-            return Err(ManagerError::Invalid("o modelo precisa de instruções".into()));
-        }
-        let text = |value: Option<String>| value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
-        let effort = text(input.effort);
-        if effort.as_deref().is_some_and(|e| !crate::model::valid_effort(e)) {
-            return Err(ManagerError::Invalid("esforço inválido".into()));
-        }
-        let now = Utc::now();
-        let template = TaskTemplate {
-            id: id.unwrap_or_else(Uuid::new_v4),
-            input: TemplateInput {
-                name,
-                role: text(input.role),
-                model: text(input.model),
-                effort,
-                ..input
-            },
-            created_at: existing.map_or(now, |t| t.created_at),
-            updated_at: now,
-        };
-        if !self.inner.store.save_template(&template)? {
-            return Err(ManagerError::Conflict(format!("já existe um modelo chamado {}", template.input.name)));
-        }
-        self.publish(BusMessage::TemplatesChanged);
-        Ok(template)
-    }
-
-    pub fn delete_template(&self, id: Uuid) -> Result<()> {
-        if !self.inner.store.delete_template(id)? {
-            return Err(ManagerError::TemplateNotFound(id));
-        }
-        self.publish(BusMessage::TemplatesChanged);
-        Ok(())
-    }
-
-    /// Cria uma cópia do modelo com um nome livre ("<nome> (cópia)", "<nome> (cópia 2)"...).
-    pub fn duplicate_template(&self, id: Uuid) -> Result<TaskTemplate> {
-        let all = self.templates()?;
-        let original = all.iter().find(|t| t.id == id).ok_or(ManagerError::TemplateNotFound(id))?;
-        let name = Self::copy_name(&original.input.name, all.iter().map(|t| t.input.name.as_str()), 60);
-        self.save_template(None, TemplateInput { name, ..original.input.clone() })
-    }
-
     /// Primeiro nome "<nome> (cópia)", "<nome> (cópia 2)"... que não está em `taken` (sem
     /// diferenciar maiúsculas), encurtando `name` para caber em `max` caracteres.
     pub(super) fn copy_name<'a>(name: &str, taken: impl Iterator<Item = &'a str>, max: usize) -> String {
@@ -393,78 +330,5 @@ impl Manager {
             })
             .find(|candidate| !taken.contains(&candidate.to_lowercase()))
             .expect("sempre há um número livre")
-    }
-
-    /// Envia uma tarefa a partir do modelo, no projeto dele ou em `project`.
-    pub fn run_template(
-        &self,
-        id: Uuid,
-        project: Option<Uuid>,
-        vars: &std::collections::HashMap<String, String>,
-    ) -> Result<Task> {
-        self.run_template_with(id, project, vars, crate::SubmitOptions::default(), |_| Ok(()))
-    }
-
-    /// Como [`Manager::run_template`], com o `meta` inicial de `options` e uma conferência `check` da
-    /// especificação montada, antes do envio (o daemon aplica ali o teto de autonomia de um plugin).
-    pub fn run_template_with(
-        &self,
-        id: Uuid,
-        project: Option<Uuid>,
-        vars: &std::collections::HashMap<String, String>,
-        options: crate::SubmitOptions,
-        check: impl FnOnce(&TaskSpec) -> Result<()>,
-    ) -> Result<Task> {
-        let template = self
-            .templates()?
-            .into_iter()
-            .find(|t| t.id == id)
-            .ok_or(ManagerError::TemplateNotFound(id))?;
-        let mut input = template.input;
-        input.prompt = crate::template_vars::fill(&input.prompt, vars).map_err(|missing| {
-            ManagerError::Invalid(format!("faltam valores para: {}", missing.join(", ")))
-        })?;
-        let project_id = project
-            .or(input.project_id)
-            .ok_or_else(|| ManagerError::Invalid("escolha um projeto para rodar o modelo".into()))?;
-        let project = self.project(project_id)?;
-        // Preset apagado depois de salvar o modelo: segue sem ele, com a função livre.
-        let preset_id = input.preset_id.filter(|id| self.presets().is_ok_and(|all| all.iter().any(|p| p.id == *id)));
-        let spec = TaskSpec {
-            shared_dirs: Vec::new(),
-            panels: false,
-            agent: input.agent,
-            prompt: input.prompt,
-            cwd: project.path,
-            role: if preset_id.is_some() { None } else { input.role },
-            // O modelo de tarefa guarda a escolha feita: vazio é o padrão da CLI.
-            model: Some(input.model.unwrap_or_default()),
-            effort: Some(input.effort.unwrap_or_default()),
-            autonomy: input.autonomy,
-            isolated: input.isolated,
-            source: None,
-            related: Vec::new(),
-            preset_id,
-            instructions: None,
-            delegates_to: None,
-            after: None,
-            start_at: None,
-            repeat_daily: false,
-            auto_retry: 0,
-            review_with: None,
-            review_of: None,
-            criteria: Vec::new(),
-            timeout_secs: None,
-            chat: false,
-            chat_kind: Default::default(),
-            mcp_servers: Vec::new(),
-            plugin_tools: Vec::new(),
-            connections: None,
-            skills: None,
-            account: None,
-            chosen_by: None,
-        };
-        check(&spec)?;
-        self.submit_with(spec, options).map(|(task, _)| task)
     }
 }

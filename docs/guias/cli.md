@@ -17,7 +17,7 @@ mostram a ajuda de cada comando.
 - **Endereço do daemon:** `--addr` ou `AV_ADDR`, padrão `127.0.0.1:7317`. Um daemon desta máquina é chamado
   direto, sem o proxy de `http_proxy`.
 - **Daemon:** `av daemon` sobe o daemon em primeiro plano; `av daemon stop`, `status` e `restart` cuidam
-  do que já roda. `av run` e `av templates run` sobem o daemon sozinhos se ele não responder; os outros
+  do que já roda. `av run` sobe o daemon sozinho se ele não responder; os outros
   comandos pedem para rodar `av daemon`. Detalhes em
   [Daemon e app](../comecar/daemon-e-app.md).
 - **Cores** só quando a saída vai para um terminal: `av diff > x.patch` sai em texto puro. `NO_COLOR` com
@@ -28,11 +28,11 @@ mostram a ajuda de cada comando.
 `--json` é global e vale em qualquer posição (`av --json ps` ou `av ps --json`). Ele muda a saída de:
 
 `run`, `ps`, `show`, `wait`, `tree`, `diff`, `logs`, `kill`, `start`, `rm`, `send`, `retry`, `merge`,
-`discard`, `watch`, `usage`, `agents`, `presets`, `models`, `templates`
-(inclusive `templates run`), `projects`, `pause`, `resume`, `prune`, `search`, `pin`, `unpin`, `note`,
+`discard`, `watch`, `usage`, `agents`, `presets`, `models`,
+`projects`, `pause`, `resume`, `prune`, `search`, `pin`, `unpin`, `note`,
 `label`, `comment`, `config import`, `favorites` e `plugin`.
 
-- `av logs`, `av run`, `av send`, `av retry` e `av templates run` com `-f --json` saem em JSONL: um evento
+- `av logs`, `av run`, `av send` e `av retry` com `-f --json` saem em JSONL: um evento
   por linha até a tarefa terminar.
 - `av send` e `av retry` sem `-f` imprimem a tarefa.
 - `av kill`, `av start` e `av rm` confirmam com o ID completo: `{"id", "cancel_requested": true}`,
@@ -53,12 +53,11 @@ av agents                # CLIs suportadas e se estão instaladas
 av models claude         # modelos aceitos em --model e níveis de --effort
 av models codex -r       # consulta a CLI de novo em vez de usar o catálogo guardado pelo daemon
 av presets               # presets de agent que dá para usar em `av run`
-av templates             # modelos de tarefa salvos no app
 av projects              # projetos cadastrados: começo do id, nome, pasta e estado de pausa
 ```
 
-Em `av models`, o nível de esforço padrão do modelo aparece com `*`. Presets e modelos de tarefa são
-criados no app: veja [Presets e modelos](presets-e-modelos.md). Projetos também são cadastrados pelo
+Em `av models`, o nível de esforço padrão do modelo aparece com `*`. Presets são criados no app: veja
+[Presets](presets-e-modelos.md). Projetos também são cadastrados pelo
 app; a CLI não adiciona projeto.
 
 ## Enviar uma tarefa
@@ -123,23 +122,6 @@ av run revisor -C ~/projeto "revise o último commit" -f
 Quando o primeiro argumento não é `claude`, `codex` nem `omp`, o `av` procura um preset com esse nome
 (sem diferenciar maiúsculas). O preset define agent, modelo, esforço, autonomia e worktree; as opções
 da linha de comando ganham do preset.
-
-### Rodar um modelo de tarefa
-
-```sh
-av templates run revisão -C ~/projeto -f
-av templates run revisão --project meu-app
-av templates run correção --var ticket=AB-12 --var modulo=core   # variáveis {{nome}} do prompt
-```
-
-O modelo é achado pelo nome ou por prefixo do id. O projeto vem de `-p`/`--project` (nome, pasta, prefixo
-do id ou `.`) ou de `-C` (o projeto cadastrado que contém a pasta), que não combinam entre si. Sem nenhum dos
-dois, vale o projeto do modelo, ou o da pasta atual.
-
-Se o prompt do modelo tem variáveis `{{nome}}`, passe um `--var nome=valor` para cada uma (o valor pode
-ter `=`). A CLI confere antes de enviar: variável sem valor, repetida ou que o modelo não tem é erro, e a
-mensagem lista as variáveis do modelo. As regras das variáveis estão em
-[Presets e modelos](presets-e-modelos.md#variáveis-no-prompt).
 
 ### Agendar e encadear
 
@@ -373,15 +355,15 @@ worktree com arquivo de outro usuário) é pulada, e o comando diz quantas foram
 ## Levar a configuração para outra máquina
 
 ```sh
-av config export > av-config.json        # presets e modelos de tarefa em JSON
+av config export > av-config.json        # presets, projetos, bots e outras configurações em JSON
 av config export -o av-config.json       # o mesmo, gravando no arquivo
 av config import av-config.json          # importa e mostra o relatório e os avisos
 av config import - < av-config.json      # lê da entrada padrão
 ```
 
-Na importação, presets e modelos com o mesmo nome são atualizados. Um arquivo que não veio de
+Na importação, presets, bots e agendamentos com o mesmo nome são atualizados. Um arquivo que não veio de
 `av config export` dá erro antes de chegar ao daemon. O que o arquivo leva está em
-[Presets e modelos](presets-e-modelos.md#exportar-e-importar).
+[Presets](presets-e-modelos.md#exportar-e-importar).
 
 ## Atualizar o av
 

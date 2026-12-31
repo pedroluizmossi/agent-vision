@@ -135,7 +135,6 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
         ManagerError::NotFound(_)
         | ManagerError::ProjectNotFound(_)
         | ManagerError::PresetNotFound(_)
-        | ManagerError::TemplateNotFound(_)
         | ManagerError::ServiceNotFound(_)
         | ManagerError::JobNotFound(_)
         | ManagerError::ConnectionNotFound(_)

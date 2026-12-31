@@ -2,7 +2,7 @@ use crate::render::*;
 use av_core::{EventKind, TaskEvent};
 
 use crate::render::events::permission_decision;
-use av_core::{AgentKind, Project, TaskTemplate, TemplateInput, UsageRow};
+use av_core::{AgentKind, Project, UsageRow};
 use std::collections::HashMap;
 
 fn task(n: u128, parent: Option<u128>, status: TaskStatus, prompt: &str, minutes_ago: i64) -> Task {
@@ -210,35 +210,6 @@ fn texto_de_uso_tem_totais_tabela_e_barras() {
     assert_eq!(lines[5], "grátis   US$ 0.0000        1       0     0s");
     assert_eq!(strip(&usage_text(&groups, 30, UsageBy::Project, true)), text);
     assert!(usage_text(&[], 1, UsageBy::Agent, false).starts_with("Hoje: US$ 0.0000 · 0 tarefa(s)"));
-}
-
-#[test]
-fn lista_de_modelos_mostra_agent_projeto_e_prompt() {
-    let projects = [project(1, "mono", "/w/mono")];
-    let tpl = |n: u128, name: &str, project_id: Option<u128>, model: Option<&str>| TaskTemplate {
-        id: Uuid::from_u128(n << 96),
-        input: TemplateInput {
-            name: name.into(),
-            agent: AgentKind::Codex,
-            prompt: "rode os\ntestes".into(),
-            project_id: project_id.map(Uuid::from_u128),
-            preset_id: None,
-            role: None,
-            model: model.map(Into::into),
-            effort: None,
-            autonomy: Default::default(),
-            isolated: false,
-        },
-        created_at: Utc::now(),
-        updated_at: Utc::now(),
-    };
-    let list = [tpl(0xab, "testes", Some(1), Some("gpt-5")), tpl(0xcd, "x", Some(9), None)];
-    let text = templates_text(&list, &projects, &[], false);
-    let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines[0], "NOME    AGENT          PROJETO    ID        PROMPT");
-    assert_eq!(lines[1], "testes  Codex · gpt-5  mono       000000ab  rode os testes");
-    assert_eq!(lines[2], "x       Codex          (apagado)  000000cd  rode os testes");
-    assert!(templates_text(&[], &[], &[], false).starts_with("nenhum modelo"));
 }
 
 #[test]

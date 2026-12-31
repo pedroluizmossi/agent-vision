@@ -33,7 +33,7 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 ### Recursos
 
 - [CLI `av`](guias/cli.md): os comandos organizados por fluxo de uso.
-- [Presets e modelos de tarefa](guias/presets-e-modelos.md)
+- [Presets](guias/presets-e-modelos.md)
 - [Conexões e skills](guias/conexoes.md): servidores MCP e skills cadastrados uma vez no agent-vision, para
   as tarefas e para as sessões do terminal (`av mcp`).
 - [Orquestração entre agents](guias/orquestracao.md): uma tarefa delegando subtarefas por MCP.

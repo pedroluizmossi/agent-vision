@@ -1,11 +1,11 @@
-//! Cadastros do usuário: projetos, presets, modelos de tarefa, serviços, conexões e tokens da API.
+//! Cadastros do usuário: projetos, presets, serviços, conexões e tokens da API.
 
 use chrono::{DateTime, Utc};
 use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
 use crate::connections::{Connection as McpConnection, ConnectionToolUsage, ToolCallRecord, ToolOutcome, ToolOutcomeCount, waits_on_purpose};
-use crate::model::{Preset, Project, ServiceConfig, TaskTemplate};
+use crate::model::{Preset, Project, ServiceConfig};
 use super::{Store, json_row, json_rows, workspaces};
 
 /// Token com escopo da API, para um sistema externo (tabela `api_tokens`). O banco guarda só o hash
@@ -289,23 +289,6 @@ impl Store {
 
     pub fn delete_preset(&self, id: Uuid) -> anyhow::Result<bool> {
         Ok(self.conn().execute("DELETE FROM presets WHERE id = ?1", [id.to_string()])? > 0)
-    }
-
-    pub fn list_templates(&self) -> anyhow::Result<Vec<TaskTemplate>> {
-        json_rows(&self.read(), "SELECT data FROM templates ORDER BY name COLLATE NOCASE", [])
-    }
-
-    /// Grava o modelo. Retorna `false` se outro modelo já usa o nome.
-    pub fn save_template(&self, template: &TaskTemplate) -> anyhow::Result<bool> {
-        inserted_unless_taken(self.conn().execute(
-            "INSERT INTO templates (id, name, data) VALUES (?1, ?2, ?3)
-             ON CONFLICT(id) DO UPDATE SET name = excluded.name, data = excluded.data",
-            params![template.id.to_string(), template.input.name, serde_json::to_string(template)?],
-        ))
-    }
-
-    pub fn delete_template(&self, id: Uuid) -> anyhow::Result<bool> {
-        Ok(self.conn().execute("DELETE FROM templates WHERE id = ?1", [id.to_string()])? > 0)
     }
 }
 

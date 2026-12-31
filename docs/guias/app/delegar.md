@@ -35,7 +35,7 @@ proposta antiga não o substitui. **Salvar item de trabalho** grava o item e seu
 uma vez, sem delegar execuções nem publicar o backlog. A conversa usa a CLI selecionada e pode
 consumir o plano ou gerar custo. Ao fechar o formulário, a conversa continua no histórico de chats.
 
-Os presets e modelos de tarefa estão em [Presets e modelos](../presets-e-modelos.md); escolher um item
+Os presets estão em [Presets](../presets-e-modelos.md); escolher um item
 de issue ou work item, em [GitHub](../integracoes/github.md) e [Azure DevOps](../integracoes/azure-devops.md).
 
 ## Modos
@@ -56,8 +56,8 @@ O diálogo abre curto: projeto, **Modo**, instruções e anexos. O modo preenche
 - Um item planejado só oferece os modos que cabem nele: feature e épico, Coordenado; tarefa, Direto e Com
   revisão; tarefa que exige integração, só Com revisão. Em **Opções**, ainda dá para mudar à mão.
 - **Opções** guarda o resto (preset, item, critérios, agent, execução, ferramentas, limites e prévia), com um
-  resumo numa linha. Fechar não perde nada do que foi escolhido. Ela abre expandida ao editar e reenviar, usar
-  um modelo de tarefa ou partir de um item. O que impede o envio aparece mesmo com ela fechada.
+  resumo numa linha. Fechar não perde nada do que foi escolhido. Ela abre expandida ao editar e reenviar ou partir
+  de um item. O que impede o envio aparece mesmo com ela fechada.
 - Em **Configurações → Delegação**, **Modo padrão do Delegar** escolhe com qual ele abre (**Nenhum** fica com
   os seus padrões; padrão), **Isolar as tarefas numa worktree** decide se ele começa com a worktree ligada, e
   **Abrir o Delegar com as Opções expandidas** pula o resumo. Mudar a chave da worktree no Delegar vale só

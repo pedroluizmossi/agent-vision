@@ -41,8 +41,6 @@ import { ProjectField } from "./delegate/ProjectField";
 import { PromptField } from "./delegate/PromptField";
 import { RoleField } from "./delegate/RoleField";
 import { RunSection } from "./delegate/RunSection";
-import { SaveTemplatePopover } from "./delegate/SaveTemplatePopover";
-import { TemplateMenu } from "./delegate/TemplateMenu";
 
 const MemoWorkItemPicker = memo(WorkItemPicker);
 const MemoEstimateHint = memo(EstimateHint);
@@ -132,7 +130,6 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                 {t("delegate.description")}
               </DialogDescription>
             </div>
-            {!form.planned && <TemplateMenu onPick={form.applyTemplate} />}
           </header>
 
           <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-5">
@@ -216,7 +213,6 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
 
           <footer className="border-line flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-t px-6 py-3">
             <EmbeddedDaemonHint enabled={defaults.embeddedDaemonHint} />
-            {!form.planned && <SaveTemplatePopover prompt={prompt} template={form.templateFor} />}
             <div className="ms-auto flex min-w-56 flex-1 flex-col items-end">
               <MemoEstimateHint enabled={open} timeoutSecs={fields.timeout * 60} query={form.estimateQuery} />
               <LimitWarning agent={fields.agent} account={fields.account} />

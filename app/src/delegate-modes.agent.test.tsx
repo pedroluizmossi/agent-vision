@@ -29,7 +29,6 @@ beforeEach(() => {
   vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, queued: 1 });
   vi.spyOn(api, "projects").mockImplementation(async () => [{ id: "p1", name: "app", path: "/projetos/app", created_at: "2026-11-24T00:00:00Z", defaults }]);
   vi.spyOn(api, "presets").mockResolvedValue([reviewer, lead]);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "projectGit").mockResolvedValue({ branch: "main", head: "abc", files: [] } as never);
   vi.spyOn(api, "projectIntegrations").mockResolvedValue([]);
   vi.spyOn(api, "models").mockResolvedValue([]);

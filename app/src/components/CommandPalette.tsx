@@ -26,7 +26,6 @@ import {
   BookOpenIcon,
   FolderIcon,
   HashIcon,
-  PlayIcon,
   SearchIcon,
   SlidersHorizontalIcon,
 } from "lucide-react";
@@ -35,12 +34,11 @@ import { AGENT_LABEL, api, isSettled, type Task } from "@/api";
 import { taskName } from "@/lib/task-name";
 import { StatusBadge } from "@/components/StatusBadge";
 import { conversationRoute, isUserChat } from "@/lib/chats";
-import { useActiveChats, useChats, useProjects, useTasks, useTemplates } from "@/lib/daemon";
+import { useActiveChats, useChats, useProjects, useTasks } from "@/lib/daemon";
 import { useWorkIndex } from "@/lib/planned-work";
 import { useUserSettings } from "@/lib/settings-context";
 import { cx } from "@/lib/cx";
 import { WORK_KIND_ICON, WORK_STATUS_TEXT } from "@/components/WorkTrail";
-import { TemplatesDialog, useLaunchTemplate } from "@/components/TemplatesDialog";
 import { StopAllButton } from "@/components/StopAllButton";
 import { Button } from "@ui-sdk/react/button";
 import {
@@ -91,10 +89,8 @@ export function CommandPalette() {
   const [query, setQuery] = useState("");
   const projects = useProjects().data ?? [];
   const tasks = useTasks().data ?? [];
-  const templates = useTemplates().data ?? [];
   const showWork = useUserSettings().workInPalette;
   const work = useWorkIndex(showWork && open).items;
-  const { launch } = useLaunchTemplate();
   const idQuery = taskIdQuery(query);
   const chats = useChats(open).data;
   const activeChats = useActiveChats().data ?? [];
@@ -127,10 +123,7 @@ export function CommandPalette() {
       const [projectId, item] = id.split("/");
       if (projectId && item) void navigate({ to: "/board/$projectId", params: { projectId }, search: (s) => ({ ...s, view: "plan", item }) });
     }
-    else if (kind === "template") {
-      const template = templates.find((tpl) => tpl.id === id);
-      if (template) void launch(template);
-    } else if (kind === "setting") setTimeout(() => runAction("app.settings", { field: id }), 0);
+    else if (kind === "setting") setTimeout(() => runAction("app.settings", { field: id }), 0);
     else if (kind === "doc") setTimeout(() => runAction("help.docs", id, "palette"), 0);
     else if (kind === "search") void navigate({ to: "/search", search: query.trim() ? { q: query.trim() } : {} });
     else if (kind === "open-id") {
@@ -200,19 +193,6 @@ export function CommandPalette() {
                 <CommandGroupLabel>{t("palette.group.actions")}</CommandGroupLabel>
                 {actions.map(item)}
               </CommandGroup>
-              {templates.length > 0 && <CommandSeparator />}
-              {templates.length > 0 && (
-                <CommandGroup>
-                  <CommandGroupLabel>{t("templates.group")}</CommandGroupLabel>
-                  {templates.map((template) => (
-                    <CommandItem key={template.id} value={`template:${template.id}`} label={template.name}
-                      keywords={[template.prompt.slice(0, 200)]}>
-                      <CommandItemIcon><PlayIcon aria-hidden /></CommandItemIcon>
-                      <span className="min-w-0 flex-1 truncate">{t("templates.runItem", { name: template.name })}</span>
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              )}
               {projects.length > 0 && <CommandSeparator />}
               {projects.length > 0 && (
                 <CommandGroup>
@@ -297,7 +277,6 @@ export function CommandPalette() {
           </Command>
         </DialogContent>
       </Dialog>
-      <TemplatesDialog />
       <StopAllButton active={[...tasks, ...activeChats].filter((task) => !task.parent_id && !isSettled(task.status)).length} />
       <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
     </>

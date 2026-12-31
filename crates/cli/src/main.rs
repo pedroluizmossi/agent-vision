@@ -17,7 +17,7 @@ mod watch;
 use std::process::ExitCode;
 
 use anyhow::{Context, bail};
-use av_core::{AgentKind, Autonomy, Project, TaskSpec, TaskStatus, TaskTemplate};
+use av_core::{AgentKind, Autonomy, TaskSpec, TaskStatus};
 use clap::{Parser, Subcommand};
 
 use crate::client::{Client, TaskQuery};
@@ -31,7 +31,7 @@ struct Cli {
     addr: String,
 
     /// Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, kill, start, rm, send, retry, merge,
-    /// discard, watch, usage, agents, presets, models, templates, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config
+    /// discard, watch, usage, agents, presets, models, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config
     /// import, favorites, bot, schedule, plugin).
     #[arg(long, global = true)]
     json: bool,
@@ -240,11 +240,6 @@ enum Command {
         #[arg(long, default_value = "tasks", value_parser = ["tasks", "sessions", "all"])]
         source: String,
     },
-    /// Lista os modelos de tarefa salvos (criados no app) ou roda um deles.
-    Templates {
-        #[command(subcommand)]
-        action: Option<TemplatesAction>,
-    },
     /// Bots (agents com missão, cadastrados no app): lista, pede e mostra as execuções.
     Bot {
         #[command(subcommand)]
@@ -441,7 +436,7 @@ enum Command {
         /// Estado novo: um dos que o comando lista sem este argumento.
         state: Option<String>,
     },
-    /// Exporta ou importa presets e modelos de tarefa (para levar a outra máquina).
+    /// Exporta ou importa presets, projetos, bots e outras configurações (para levar a outra máquina).
     Config {
         #[command(subcommand)]
         action: ConfigAction,
@@ -659,14 +654,14 @@ enum FavoritesAction {
 
 #[derive(Subcommand)]
 enum ConfigAction {
-    /// Imprime presets e modelos de tarefa em JSON (`av config export > av.json`).
+    /// Imprime presets, projetos, bots e outras configurações em JSON (`av config export > av.json`).
     Export {
         /// Grava num arquivo em vez de imprimir.
         #[arg(short, long)]
         output: Option<std::path::PathBuf>,
     },
     /// Importa um arquivo gerado por `av config export` (`-` lê da entrada padrão).
-    /// Presets e modelos com o mesmo nome são atualizados.
+    /// Presets, bots e agendamentos com o mesmo nome são atualizados.
     Import {
         /// Arquivo JSON, ou `-` para a entrada padrão.
         file: std::path::PathBuf,
@@ -703,27 +698,6 @@ impl Cli {
         }
         Ok(self)
     }
-}
-
-#[derive(Subcommand)]
-enum TemplatesAction {
-    /// Roda um modelo de tarefa como tarefa nova.
-    Run {
-        /// Nome do modelo ou prefixo do id.
-        template: String,
-        /// Roda no projeto que contém esta pasta.
-        #[arg(short = 'C', long, conflicts_with = "project")]
-        cwd: Option<String>,
-        /// Roda neste projeto (nome, pasta, prefixo do id ou `.`). Padrão: o do modelo, ou o da pasta atual.
-        #[arg(short, long)]
-        project: Option<String>,
-        /// Acompanha a saída até a tarefa terminar.
-        #[arg(short, long)]
-        follow: bool,
-        /// Valor de uma variável `{{nome}}` do prompt do modelo; repita para cada variável.
-        #[arg(long = "var", value_name = "NOME=VALOR", value_parser = args::parse_var)]
-        vars: Vec<(String, String)>,
-    },
 }
 
 fn main() -> ExitCode {
@@ -1023,44 +997,6 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 print_json(&serde_json::json!({ "days": days, "by": by, "total": total, "groups": groups }))?;
             } else {
                 print!("{}", render::usage_text(&groups, days, by, color()));
-            }
-        }
-        Command::Templates { action: None } => {
-            let templates = client.templates().await?;
-            if cli.json {
-                print_json(&templates)?;
-            } else {
-                let (projects, presets) = (client.projects().await?, client.presets().await?);
-                print!("{}", render::templates_text(&templates, &projects, &presets, color()));
-            }
-        }
-        Command::Templates { action: Some(TemplatesAction::Run { template, cwd, project, follow, vars }) } => {
-            client.ensure_daemon().await?;
-            let templates = client.templates().await?;
-            let template = find_template(&templates, &template)?;
-            let projects = client.projects().await?;
-            let project_id = match (project, cwd) {
-                (Some(query), _) => {
-                    let cwd = std::env::current_dir()?.display().to_string();
-                    Some(args::find_project(&projects, &query, &cwd)?.id)
-                }
-                (None, Some(dir)) => Some(project_in(&projects, &dir)?.id),
-                // Sem projeto no modelo: tenta o da pasta atual antes de deixar o daemon reclamar.
-                (None, None) if template.input.project_id.is_none() => project_in(&projects, ".").ok().map(|p| p.id),
-                (None, None) => None,
-            };
-            let values = args::template_values(&template.input.prompt, &vars)?;
-            let task = client.run_template(template.id, project_id, &values).await?;
-            if cli.json {
-                if follow {
-                    return follow_jsonl(&client, task.id, None).await;
-                }
-                print_json(&task)?;
-            } else {
-                render::created(&task);
-                if follow {
-                    return follow_task(&client, task.id, None).await;
-                }
             }
         }
         Command::Bot { action: BotAction::Ls } => {
@@ -1962,26 +1898,6 @@ async fn follow_jsonl(client: &Client, id: uuid::Uuid, tail: Option<usize>) -> a
     Ok(exit_for(status))
 }
 
-/// Acha um modelo de tarefa pelo nome (sem diferenciar maiúsculas) ou por um prefixo único do id.
-fn find_template<'a>(templates: &'a [TaskTemplate], query: &str) -> anyhow::Result<&'a TaskTemplate> {
-    if let Some(t) = templates.iter().find(|t| t.input.name.to_lowercase() == query.to_lowercase()) {
-        return Ok(t);
-    }
-    let matches: Vec<&TaskTemplate> = templates.iter().filter(|t| args::id_prefix(t.id, query)).collect();
-    match matches.as_slice() {
-        [t] => Ok(t),
-        [] => bail!("nenhum modelo de tarefa chamado `{query}` (veja `av templates`)"),
-        _ => bail!("prefixo `{query}` é ambíguo ({} modelos)", matches.len()),
-    }
-}
-
-/// O projeto cadastrado mais específico que contém a pasta.
-fn project_in<'a>(projects: &'a [Project], dir: &str) -> anyhow::Result<&'a Project> {
-    let path = av_core::paths::canonicalize(dir).with_context(|| format!("pasta `{dir}` não encontrada"))?;
-    render::project_for(&path.to_string_lossy(), projects)
-        .with_context(|| format!("{} não está em nenhum projeto cadastrado (adicione pelo app)", path.display()))
-}
-
 fn exit_for(status: TaskStatus) -> ExitCode {
     if status.succeeded() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
@@ -2184,32 +2100,6 @@ mod tests {
     }
 
     #[test]
-    fn templates_lista_ou_roda_com_projeto_ou_pasta() {
-        assert!(matches!(parse(&["templates", "--json"]).unwrap().command, Command::Templates { action: None }));
-        let cli = parse(&["templates", "run", "revisao", "--project", "web", "-f"]).unwrap();
-        assert!(matches!(
-            cli.command,
-            Command::Templates {
-                action: Some(TemplatesAction::Run { ref template, cwd: None, project: Some(ref p), follow: true, .. })
-            } if template == "revisao" && p == "web"
-        ));
-        let cli = parse(&["templates", "run", "ab12", "-C", "/w/mono"]).unwrap();
-        assert!(matches!(
-            cli.command,
-            Command::Templates { action: Some(TemplatesAction::Run { cwd: Some(_), project: None, follow: false, .. }) }
-        ));
-        assert!(parse(&["templates", "run", "x", "-C", ".", "--project", "web"]).is_err());
-        let cli = parse(&["templates", "run", "revisao", "--var", "ticket=AB-12", "--var", "filtro=a=b"]).unwrap();
-        assert!(matches!(
-            cli.command,
-            Command::Templates { action: Some(TemplatesAction::Run { ref vars, .. }) }
-                if vars == &[("ticket".to_owned(), "AB-12".to_owned()), ("filtro".to_owned(), "a=b".to_owned())]
-        ));
-        assert!(parse(&["templates", "run", "revisao", "--var", "sem-valor"]).is_err());
-        assert!(parse(&["templates", "run"]).is_err());
-    }
-
-    #[test]
     fn bot_lista_pede_e_mostra_execucoes() {
         assert!(matches!(parse(&["bot", "ls", "--json"]).unwrap().command, Command::Bot { action: BotAction::Ls }));
         let cli = parse(&["bot", "run", "revisor", "revise", "o", "PR", "12", "--project", "web", "--wait"]).unwrap();
@@ -2256,23 +2146,6 @@ mod tests {
         ));
         assert!(parse(&["schedule", "on"]).is_err());
         assert!(parse(&["schedule", "toggle", "x"]).is_err());
-    }
-
-    fn template(n: u128, name: &str) -> TaskTemplate {
-        serde_json::from_value(serde_json::json!({
-            "id": uuid::Uuid::from_u128(n << 96), "name": name, "agent": "codex", "prompt": "p",
-            "created_at": "2026-11-24T00:00:00Z", "updated_at": "2026-11-24T00:00:00Z"
-        }))
-        .unwrap()
-    }
-
-    #[test]
-    fn modelo_e_achado_por_nome_ou_prefixo_do_id() {
-        let list = [template(0xab12, "Revisão"), template(0xab34, "testes")];
-        assert_eq!(find_template(&list, "REVISÃO").unwrap().input.name, "Revisão");
-        assert_eq!(find_template(&list, "0000ab3").unwrap().input.name, "testes");
-        assert!(find_template(&list, "0000ab").unwrap_err().to_string().contains("ambíguo"));
-        assert!(find_template(&list, "nada").unwrap_err().to_string().contains("av templates"));
     }
 
     #[test]

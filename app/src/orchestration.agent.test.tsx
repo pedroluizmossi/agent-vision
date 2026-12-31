@@ -120,7 +120,6 @@ beforeEach(() => {
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "terminals").mockResolvedValue([]);
   vi.spyOn(api, "presets").mockResolvedValue([]);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.spyOn(api, "plannedWorkOverview").mockResolvedValue({ items: [lead, item1, item2], executions: [], links: [] });
   vi.spyOn(api, "planState").mockResolvedValue(plan);
 });

@@ -1,4 +1,3 @@
-use av_core::TaskFilter;
 use serde_json::json;
 
 use crate::scopes::Caller;
@@ -105,19 +104,6 @@ async fn plugin_tem_teto_de_autonomia_pasta_de_projeto_e_meta_no_namespace() {
     // Fora de projeto, também não.
     let solta = manager.submit(serde_json::from_value(spec("read_only", &tmp.path().join("fora"))).unwrap()).unwrap();
     recusa(&api("POST", format!("/api/tasks/{}/retry", solta.id), json!(null)).await, "projeto cadastrado");
-
-    // Modelo com autonomia acima do teto: recusado antes de criar a tarefa.
-    let project = manager.projects().unwrap()[0].id;
-    let modelo = manager
-        .save_template(
-            None,
-            serde_json::from_value(json!({ "name": "m", "agent": "claude_code", "prompt": "p", "project_id": project, "autonomy": "full" }))
-                .unwrap(),
-        )
-        .unwrap();
-    let antes = manager.list_tasks(100, None, &TaskFilter::default()).unwrap().len();
-    recusa(&api("POST", format!("/api/templates/{}/run", modelo.id), json!({})).await, "autonomia até read_only");
-    assert_eq!(manager.list_tasks(100, None, &TaskFilter::default()).unwrap().len(), antes);
 }
 
 /// Só o token mestre fala pelo usuário: é o que libera o cadastro de serviços pela conversa (ADR 0082).

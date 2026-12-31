@@ -2141,63 +2141,6 @@ printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","tot
 }
 
 #[tokio::test]
-async fn modelo_de_tarefa_salva_e_roda_no_projeto() {
-    let bin = fake_claude(
-        r#"read prompt
-echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"feito: $prompt\"}""#,
-    );
-    let mgr = manager(bin);
-    let dir = std::env::temp_dir().join(format!("av-tpl-{}", Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let project = mgr.add_project(&dir.display().to_string(), None).unwrap();
-    let input = av_core::TemplateInput {
-        name: "  Rodar testes ".into(),
-        agent: AgentKind::ClaudeCode,
-        prompt: "rode os testes".into(),
-        project_id: None,
-        preset_id: Some(Uuid::new_v4()),
-        role: Some(" testador ".into()),
-        model: Some("".into()),
-        effort: None,
-        autonomy: Autonomy::ReadOnly,
-        isolated: false,
-    };
-    let mut rx = mgr.subscribe();
-    let template = mgr.save_template(None, input.clone()).unwrap();
-    assert!(matches!(rx.recv().await.unwrap(), BusMessage::TemplatesChanged));
-    assert_eq!(template.input.name, "Rodar testes");
-    assert_eq!(template.input.role.as_deref(), Some("testador"));
-    assert_eq!(template.input.model, None);
-    assert!(matches!(
-        mgr.save_template(None, av_core::TemplateInput { name: "rodar TESTES".into(), ..input.clone() }),
-        Err(av_core::ManagerError::Conflict(_))
-    ));
-    assert!(matches!(
-        mgr.save_template(None, av_core::TemplateInput { prompt: " ".into(), name: "x".into(), ..input.clone() }),
-        Err(av_core::ManagerError::Invalid(_))
-    ));
-
-    // Sem projeto no modelo nem no pedido, não roda.
-    assert!(matches!(mgr.run_template(template.id, None, &HashMap::new()), Err(av_core::ManagerError::Invalid(_))));
-    let task = mgr.run_template(template.id, Some(project.id), &HashMap::new()).unwrap();
-    assert_eq!(task.spec.cwd, project.path);
-    // O preset sumiu: a tarefa segue com a função livre.
-    assert_eq!(task.spec.preset_id, None);
-    assert_eq!(task.spec.role.as_deref(), Some("testador"));
-    assert_eq!(wait_terminal(&mgr, task.id).await.summary.as_deref(), Some("feito: rode os testes"));
-
-    let updated = mgr
-        .save_template(Some(template.id), av_core::TemplateInput { project_id: Some(project.id), ..input })
-        .unwrap();
-    assert_eq!(updated.created_at, template.created_at);
-    assert_eq!(mgr.run_template(template.id, None, &HashMap::new()).unwrap().spec.cwd, project.path);
-    mgr.delete_template(template.id).unwrap();
-    assert!(mgr.templates().unwrap().is_empty());
-    assert!(matches!(mgr.run_template(template.id, None, &HashMap::new()), Err(av_core::ManagerError::TemplateNotFound(_))));
-    cleanup(dir);
-}
-
-#[tokio::test]
 async fn fila_por_projeto_segura_a_segunda_tarefa_ate_liberar_a_vaga() {
     let bin = fake_claude(
         r#"read prompt
@@ -2905,7 +2848,7 @@ fn manager_with_store(store: Store, bin: PathBuf) -> Manager {
 }
 
 #[tokio::test]
-async fn exporta_e_importa_presets_e_modelos_por_nome() {
+async fn exporta_e_importa_presets_e_projetos_por_nome() {
     let source = manager(fake_claude("true"));
     let dir = std::env::temp_dir().join(format!("av-bundle-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -2919,31 +2862,19 @@ async fn exporta_e_importa_presets_e_modelos_por_nome() {
     source
         .create_preset(av_core::PresetInput { delegates_to: vec![worker.id], ..preset_input("Gerente") })
         .unwrap();
-    source
-        .save_template(None, av_core::TemplateInput {
-            name: "Rodar testes".into(),
-            agent: AgentKind::ClaudeCode,
-            prompt: "rode".into(),
-            project_id: Some(project.id),
-            preset_id: Some(worker.id),
-            role: None,
-            model: None,
-            effort: None,
-            autonomy: Autonomy::ReadOnly,
-            isolated: false,
-        })
-        .unwrap();
+    source.update_project(project.id, None, Some("Use pnpm.".into()), None).unwrap();
     let bundle = av_core::bundle::export(&source).unwrap();
     let json = serde_json::to_string(&bundle).unwrap();
     assert!(json.contains("\"delegates_to_names\":[\"Operário\"]"));
-    assert!(json.contains(&format!("\"project_path\":{}", serde_json::to_string(&project.path).unwrap())));
+    assert!(json.contains(&format!("\"path\":{}", serde_json::to_string(&project.path).unwrap())));
+    assert!(!json.contains("\"templates\""), "o pacote novo não leva a chave dos modelos de tarefa");
 
     // Outra máquina: sem o projeto; o Gerente chega antes do Operário no arquivo.
     let target = manager(fake_claude("true"));
     let mut bundle: av_core::bundle::Bundle = serde_json::from_str(&json).unwrap();
     bundle.presets.sort_by(|a, b| a.input.name.cmp(&b.input.name));
     let report = av_core::bundle::import(&target, bundle.clone()).unwrap();
-    assert_eq!((report.presets_created, report.templates_created), (2, 1));
+    assert_eq!(report.presets_created, 2);
     assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
     let presets = target.presets().unwrap();
     let gerente = presets.iter().find(|p| p.name == "Gerente").unwrap();
@@ -2955,15 +2886,12 @@ async fn exporta_e_importa_presets_e_modelos_por_nome() {
     assert_eq!(operario.connections, ["jira"]);
     assert!(gerente.connections.is_empty());
     assert!(!target.connection("jira").unwrap().enabled);
-    let template = &target.templates().unwrap()[0];
-    assert_eq!(template.input.preset_id, Some(operario.id));
-    assert_eq!(template.input.project_id, None);
 
     // Importar de novo atualiza, não duplica.
     let total = bundle.presets.len();
     let again = av_core::bundle::import(&target, bundle).unwrap();
     // Os presets de exemplo de um banco novo vêm no arquivo e já existem no destino.
-    assert_eq!((again.presets_updated, again.templates_updated, again.presets_created), (total, 1, 0));
+    assert_eq!((again.presets_updated, again.presets_created), (total, 0));
     assert_eq!(target.presets().unwrap().len(), presets.len());
     cleanup(dir);
 }
@@ -3455,34 +3383,6 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
 }
 
 #[tokio::test]
-async fn modelo_com_variaveis_pede_os_valores_ao_rodar() {
-    let mgr = manager(fake_claude("read prompt\ntrue"));
-    let dir = std::env::temp_dir().join(format!("av-vars-{}", Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let project = mgr.add_project(&dir.display().to_string(), None).unwrap();
-    let template = mgr
-        .save_template(None, av_core::TemplateInput {
-            name: "Revisar arquivo".into(),
-            agent: AgentKind::ClaudeCode,
-            prompt: "Revise {{arquivo}} com foco em {{foco}}".into(),
-            project_id: Some(project.id),
-            preset_id: None,
-            role: None,
-            model: None,
-            effort: None,
-            autonomy: Autonomy::ReadOnly,
-            isolated: false,
-        })
-        .unwrap();
-    let err = mgr.run_template(template.id, None, &HashMap::new()).unwrap_err().to_string();
-    assert!(err.contains("arquivo, foco"), "{err}");
-    let vars = HashMap::from([("arquivo".to_owned(), "src/a.rs".to_owned()), ("foco".to_owned(), "erros".to_owned())]);
-    let task = mgr.run_template(template.id, None, &vars).unwrap();
-    assert_eq!(task.spec.prompt, "Revise src/a.rs com foco em erros");
-    cleanup(dir);
-}
-
-#[tokio::test]
 async fn tarefa_interrompida_pelo_reinicio_fica_marcada_e_continua() {
     let store = Store::in_memory().unwrap();
     let running: av_core::Task = serde_json::from_value(serde_json::json!({
@@ -3854,38 +3754,6 @@ async fn duplicar_preset_copia_tudo_com_nome_livre() {
     assert!(copy.name.ends_with(" (cópia)"));
 
     assert!(matches!(mgr.duplicate_preset(Uuid::new_v4()), Err(av_core::ManagerError::PresetNotFound(_))));
-}
-
-#[tokio::test]
-async fn duplicar_modelo_de_tarefa_copia_tudo_com_nome_livre() {
-    let mgr = manager(fake_claude("true"));
-    let input = av_core::TemplateInput {
-        name: "Rodar testes".into(),
-        agent: AgentKind::Codex,
-        prompt: "rode os testes de {{pasta}}".into(),
-        project_id: None,
-        preset_id: None,
-        role: Some("testador".into()),
-        model: Some("gpt-5".into()),
-        effort: Some("high".into()),
-        autonomy: Autonomy::Full,
-        isolated: true,
-    };
-    let original = mgr.save_template(None, input).unwrap();
-    let mut rx = mgr.subscribe();
-    let first = mgr.duplicate_template(original.id).unwrap();
-    assert!(matches!(rx.recv().await.unwrap(), BusMessage::TemplatesChanged));
-    assert_ne!(first.id, original.id);
-    assert_eq!(first.input.name, "Rodar testes (cópia)");
-    assert_eq!(
-        av_core::TemplateInput { name: original.input.name.clone(), ..first.input.clone() },
-        original.input
-    );
-    assert_eq!(mgr.duplicate_template(original.id).unwrap().input.name, "Rodar testes (cópia 2)");
-    // Duplicar a cópia parte do nome dela.
-    assert_eq!(mgr.duplicate_template(first.id).unwrap().input.name, "Rodar testes (cópia) (cópia)");
-    assert_eq!(mgr.templates().unwrap().len(), 4);
-    assert!(matches!(mgr.duplicate_template(Uuid::new_v4()), Err(av_core::ManagerError::TemplateNotFound(_))));
 }
 
 #[tokio::test]

@@ -7,7 +7,7 @@ import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
 import { ListTreeIcon, MessagesSquareIcon, PauseIcon, PlayIcon, PlusIcon, SquareKanbanIcon } from "lucide-react";
 import { activeCount, isSettled, type Task } from "@/api";
-import { useActiveChats, useBoardCounts, useChatSubtasks, useProjectChats, useProjectGit, useProjects, useTasks, useTemplates, useUsage } from "@/lib/daemon";
+import { useActiveChats, useBoardCounts, useChatSubtasks, useProjectChats, useProjectGit, useProjects, useTasks, useUsage } from "@/lib/daemon";
 import { useRepoStatus } from "@/lib/repo-status";
 import { sessionKey, useProjectSessions, useSessionStatsMap } from "@/lib/sessions";
 import { SessionCost } from "@/components/SessionStats";
@@ -39,7 +39,7 @@ import { ProjectBots } from "./bots/ProjectBots";
 const NONE: Task[] = [];
 
 /**
- * Tudo de um projeto num lugar: git, tarefas abertas, custo do mês, sessões e modelos. Os arquivos e o histórico
+ * Tudo de um projeto num lugar: git, tarefas abertas, custo do mês, sessões. Os arquivos e o histórico
  * completo do git são dos plugins da Loja; um arquivo aberto aparece no editor do centro (`CenterEditorSplit`).
  */
 export function ProjectView({ projectId }: { projectId: string }) {
@@ -61,7 +61,6 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const usage = useUsage(30).data ?? [];
   const sessions = useProjectSessions().data?.sessions ?? [];
   const sessionStats = useSessionStatsMap().data;
-  const templates = useTemplates().data ?? [];
   const now = Date.now();
   const costMode = useCostDisplay();
 
@@ -73,7 +72,6 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const recent = mine.filter((task) => isSettled(task.status) && !task.parent_id).slice(0, 8);
   const monthCost = usage.filter((row) => projectOf(row.cwd, projects)?.id === projectId).reduce((sum, row) => sum + rowCost(row, costMode), 0);
   const projectSessions = sessions.filter((s) => s.cwd && projectOf(s.cwd, projects)?.id === projectId).slice(0, 6);
-  const projectTemplates = templates.filter((tpl) => tpl.project_id === projectId);
 
   if (!project) return <p className="text-muted-fg p-8 text-sm">{t("projectView.notFound")}</p>;
   return (
@@ -151,19 +149,6 @@ export function ProjectView({ projectId }: { projectId: string }) {
                   </Link></SessionMenu>
                   <SessionCost stats={sessionStats?.get(sessionKey(s.agent, s.id))} className="text-xs" />
                   <span className="text-muted-fg text-xs">{relative(new Date(s.updated_at_ms).toISOString(), now)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-        <section aria-labelledby="pv-templates" className="flex flex-col gap-2">
-          <h2 id="pv-templates" className="text-sm font-medium">{t("templates.title")}</h2>
-          {projectTemplates.length === 0 ? <p className="text-muted-fg text-sm">{t("projectView.noTemplates")}</p> : (
-            <ul className="flex flex-col gap-1 text-sm">
-              {projectTemplates.map((tpl) => (
-                <li key={tpl.id} className="flex items-center gap-2">
-                  <AgentChip agent={tpl.agent} />
-                  <span className="min-w-0 flex-1 truncate">{tpl.name}</span>
                 </li>
               ))}
             </ul>

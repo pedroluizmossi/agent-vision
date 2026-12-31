@@ -1,7 +1,7 @@
-# Presets e modelos de tarefa
+# Presets
 
-Presets são agents já configurados para um papel; modelos guardam um envio que se repete. Esta página
-explica como criar e usar os dois, o que a tarefa copia deles e como levá-los para outra máquina.
+Presets são agents já configurados para um papel. Esta página explica como criar e usar um, o que a tarefa
+copia dele e como levá-los para outra máquina.
 
 ## Presets de agent
 
@@ -92,41 +92,19 @@ conexões ao abrir o banco, e o preset passou a citá-las
 
 Um preset também pode listar plugins (`plugin_tools`, uma lista de ids, até 8) cujas ferramentas as tarefas
 dele recebem, como `<id do plugin>__<ferramenta>`. Vale só para plugins ligados com `contributes.tools`; o
-daemon sobe o plugin na primeira chamada. Por enquanto o campo é definido pela API (`POST`/`PUT
-/api/presets`) ou importando presets: o diálogo de presets do app ainda não tem o seletor. Uma tarefa
-enviada sem preset não escolhe plugins. Ver [Plugins](plugins.md#ferramentas-para-os-agents).
+daemon sobe o plugin na primeira chamada. No editor de presets, marque-os em **Ferramentas de plugins**, que só
+aparece quando há um plugin assim ligado ou o preset já cita algum. Um plugin citado que foi desligado ou removido continua
+na lista, com aviso, para você tirar. Uma tarefa enviada sem preset não escolhe plugins. Ver [Plugins](plugins.md#ferramentas-para-os-agents).
 
-## Modelos de tarefa
+## Um envio que se repete
 
-Um modelo guarda um envio que se repete (rodar os testes, revisar o último commit): prompt, agent ou
-preset, modelo, esforço, autonomia, worktree e projeto. Os modelos ficam no banco do daemon (tabela
-`templates`).
-
-- Em **Delegar tarefa**, **Salvar como modelo** grava o formulário com um nome (o mesmo nome substitui o
-  modelo), e **Usar modelo** preenche o formulário a partir de um modelo para ajustar antes de enviar.
-- Na paleta de comandos (`Ctrl+K`), **Rodar "…"** envia o modelo com um clique, no projeto dele ou, se
-  ele não fixar um, no último projeto usado. **Modelos de tarefa** lista, roda e exclui
-  (pede confirmação).
-- Na CLI, `av templates` lista e `av templates run <nome ou prefixo do id>` roda (`-C <pasta>` ou
-  `--project <nome>` escolhe o projeto; sem nenhum dos dois, vale o do modelo ou o da pasta atual; `-f`
-  acompanha a saída). Ver [CLI](cli.md).
-- Um preset apagado depois de salvar o modelo deixa de ser usado: o modelo roda sem ele.
-
-### Variáveis no prompt
-
-O prompt de um modelo pode ter variáveis `{{nome}}`, por exemplo `Revise {{arquivo}}`. Ao rodar, o app
-pede os valores antes de enviar.
-
-- Um nome tem até 40 caracteres: letras, números, `_` e `-`. Espaços dentro das chaves são ignorados
-  (`{{ arquivo }}` é `arquivo`). Outro texto entre chaves (`{{não é nome!}}`) fica como está.
-- A mesma variável repetida pede um valor só e é trocada em todos os lugares.
-- O valor entra sem os espaços das pontas. Uma variável sem valor (ou só com espaços) faz o daemon recusar
-  o envio com "faltam valores para: …".
-- Na CLI, os valores vão em `--var nome=valor`, um por variável (`av templates run revisão --var arquivo=src/main.rs`).
+Para guardar um pedido e rodá-lo de novo, use um [workflow](app/workflows.md): ele pode ter um passo só, pergunta as
+entradas que mudam a cada vez e roda por um clique, por um agendamento ou por um gatilho de bot. Para reaproveitar só o
+texto do pedido, use os [prompts favoritos](app/delegar.md#instruções).
 
 ## Exportar e importar
 
-Em **Configurações → Manutenção**, **Presets, modelos, bots e configurações** exporta os presets, os modelos e os bots num
+Em **Configurações → Manutenção**, **Presets, bots e configurações** exporta os presets, os bots e as configurações num
 JSON (`agent-vision-config.json`) e importa um arquivo desses em outra máquina.
 
 - As referências vão por nome (presets) e por caminho (projetos), não por id.
@@ -156,6 +134,8 @@ JSON (`agent-vision-config.json`) e importa um arquivo desses em outra máquina.
     casa que não existe lá vira aviso e fica vazio. O avatar segue a regra do preset.
   - **Nada importado começa a agir sozinho:** gatilhos de PR novos e agendamentos novos chegam desligados, com
     aviso. Num bot ou agendamento que já existia, o que você ligou continua ligado.
+- Um arquivo da 0.42 ou anterior pode trazer modelos de tarefa, que o app não tem mais: eles ficam de fora, com aviso, e o
+  resto é importado.
 - Um arquivo de outra versão do formato é recusado.
 
 Na CLI, `av config export` e `av config import` (ver [CLI](cli.md)).

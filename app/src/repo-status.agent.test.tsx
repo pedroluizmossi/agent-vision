@@ -41,7 +41,6 @@ beforeEach(() => {
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "projectCommits").mockResolvedValue(null);
   vi.spyOn(api, "usage").mockResolvedValue([]);
-  vi.spyOn(api, "templates").mockResolvedValue([]);
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
     constructor() { queueMicrotask(() => this.onopen?.()); }

@@ -61,7 +61,6 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Salvar o workflow | `Ctrl+S` | Tarefas | campo de texto, editor | sim | `workflows.save` |
 | Delegar tarefa | `N` | Tarefas | - | sim | `tasks.delegate` |
 | Parar todas as tarefas | - | Tarefas | - | sim | `tasks.stopAll` |
-| Modelos de tarefa | - | Tarefas | - | sim | `tasks.templates` |
 | Agents | - | Tarefas | - | sim | `tasks.presets` |
 | Novo bot | - | Tarefas | - | sim | `bots.new` |
 | Pedir ao bot… | - | Tarefas | - | sim | `bots.run` |

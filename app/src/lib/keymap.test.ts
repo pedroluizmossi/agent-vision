@@ -70,6 +70,13 @@ test("o keymap salvo é conferido e normalizado", () => {
   expect(readKeymap({ a: ["Ctrl+J", "ctrl+j", 3, ""], b: "x", c: [] })).toEqual({ a: ["mod+j"], c: [] });
 });
 
+test("o atalho salvo de uma ação que saiu do app é ignorado", async () => {
+  const { APP_ACTIONS } = await import("./app-actions");
+  const saved = readKeymap({ "tasks.templates": ["mod+shift+m"], "tasks.delegate": ["mod+shift+m"] });
+  const bindings = bindingsFor(APP_ACTIONS, saved).filter((binding) => binding.sequence.join(" ") === "mod+shift+m");
+  expect(bindings.map((binding) => binding.action)).toEqual(["tasks.delegate"]);
+});
+
 test("os atalhos padrão do app não brigam entre si", async () => {
   const { APP_ACTIONS } = await import("./app-actions");
   expect(findConflicts(bindingsFor(APP_ACTIONS, {})).map(([a, b]) => [a.action, b.action])).toEqual([]);

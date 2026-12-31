@@ -69,15 +69,15 @@ Um daemon anterior à 0.4.1 não manda o cabeçalho e aparece como "numa versão
 
 ## A CLI sobe o daemon se preciso
 
-`av run` e `av templates run` conferem se o daemon responde em `GET /api/health`. Se não responder:
+`av run` confere se o daemon responde em `GET /api/health`. Se não responder:
 
-1. sobem `av --addr <endereço> daemon` em segundo plano, num grupo de processos próprio (um `Ctrl+C`
+1. sobe `av --addr <endereço> daemon` em segundo plano, num grupo de processos próprio (um `Ctrl+C`
    no terminal não o derruba; no Windows, também sem console, então fechar o terminal não o derruba);
-2. gravam a saída em `<pasta de dados>/agent-vision/daemon.log` e avisam
+2. grava a saída em `<pasta de dados>/agent-vision/daemon.log` e avisa
    `daemon iniciado em segundo plano (log: ...)`. Se o arquivo passou de 5 MB, ele vira `daemon.log.1`
    (o `.1` anterior é apagado) e o daemon novo começa um arquivo limpo;
-3. esperam até 5 s pela resposta. Se o daemon anterior ainda está soltando o banco, sobem o novo de novo, até cinco
-   vezes. Se ele não subir, saem com erro, com o motivo que ele deu e o caminho do log.
+3. espera até 5 s pela resposta. Se o daemon anterior ainda está soltando o banco, sobe o novo de novo, até cinco
+   vezes. Se ele não subir, sai com erro, com o motivo que ele deu e o caminho do log.
 
 Os outros comandos não sobem o daemon: sem ele, saem com
 `não foi possível falar com o daemon em 127.0.0.1:7317 (rode `av daemon`)`.

@@ -9,7 +9,7 @@ use anyhow::{Context, bail};
 use av_core::jobs::Job;
 use av_core::{
     AgentInfo, AgentKind, BusMessage, EventKind, ModelInfo, Project, PruneReport, SearchResult, Task, TaskEvent, TaskReview, TaskSpec,
-    TaskStatus, TaskTemplate, UsageRow,
+    TaskStatus, UsageRow,
 };
 use futures_util::{SinkExt, Stream, StreamExt};
 use reqwest::header::HeaderMap;
@@ -413,7 +413,7 @@ impl Client {
         self.post(&format!("/projects/{project}/work-items/{}/state", encode(item)), Some(&body)).await
     }
 
-    /// Presets e modelos de tarefa num JSON portátil.
+    /// Presets, projetos, bots e outras configurações num JSON portátil.
     pub async fn config_export(&self) -> anyhow::Result<serde_json::Value> {
         self.get("/config/export").await
     }
@@ -612,22 +612,6 @@ impl Client {
             .append_pair("tz_offset", &tz_offset.to_string()).append_pair("source", source).append_pair("sep", &sep.to_string());
         let resp = self.http().get(url).send().await.map_err(|e| self.connect_error(e))?;
         Ok(check(resp).await?.text().await?)
-    }
-
-    pub async fn templates(&self) -> anyhow::Result<Vec<TaskTemplate>> {
-        self.get("/templates").await
-    }
-
-    /// Roda um modelo de tarefa; sem `project`, no projeto salvo no modelo. `vars` preenche as
-    /// variáveis `{{nome}}` do prompt.
-    pub async fn run_template(
-        &self,
-        id: Uuid,
-        project: Option<Uuid>,
-        vars: &std::collections::HashMap<String, String>,
-    ) -> anyhow::Result<Task> {
-        let body = serde_json::json!({ "project_id": project, "vars": vars });
-        self.post(&format!("/templates/{id}/run"), Some(&body)).await
     }
 
     /// Os bots com o estado para a lista (execuções rodando, última execução, próximo agendamento).

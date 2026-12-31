@@ -1,4 +1,4 @@
-//! O que o usuário cadastra: presets, modelos de tarefa, serviços, projetos e espaços de trabalho.
+//! O que o usuário cadastra: presets, serviços, projetos e espaços de trabalho.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -153,44 +153,6 @@ pub fn validate_plugin_tools(ids: &[String]) -> Result<Vec<String>, String> {
         }
     }
     Ok(out)
-}
-
-/// Modelo de tarefa: um envio que se repete (prompt, agent ou preset, projeto e opções), salvo
-/// para rodar de novo com um clique.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export, export_to = "core.ts")]
-pub struct TaskTemplate {
-    pub id: Uuid,
-    /// Inclui o nome, único sem diferenciar maiúsculas.
-    #[serde(flatten)]
-    pub input: TemplateInput,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-/// O que o usuário edita num modelo de tarefa.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export, export_to = "core.ts")]
-pub struct TemplateInput {
-    #[serde(default)]
-    pub name: String,
-    pub agent: AgentKind,
-    pub prompt: String,
-    /// Projeto padrão; rodar o modelo pode escolher outro.
-    #[serde(default)]
-    pub project_id: Option<Uuid>,
-    #[serde(default)]
-    pub preset_id: Option<Uuid>,
-    #[serde(default)]
-    pub role: Option<String>,
-    #[serde(default)]
-    pub model: Option<String>,
-    #[serde(default)]
-    pub effort: Option<String>,
-    #[serde(default)]
-    pub autonomy: Autonomy,
-    #[serde(default)]
-    pub isolated: bool,
 }
 
 /// O que um projeto escolheu sobre os serviços (ADR 0082).

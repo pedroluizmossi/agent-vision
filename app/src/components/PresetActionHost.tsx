@@ -5,16 +5,14 @@ import { useBusyKeys, useTargetHandler } from "@/lib/action-host";
 import { runAction } from "@/lib/actions";
 import { presetOf } from "@/lib/actions/presets";
 import { useDeletePreset, useDuplicatePreset } from "@/lib/daemon";
-import { useTemplateHandlers } from "./TemplatesDialog";
 
 /**
- * Quem executa as ações de preset e de modelo (`lib/actions/presets.ts`) em qualquer lugar, montado uma vez no
- * shell. O editor de presets e o diálogo de modelos registram os mesmos handlers enquanto abertos, com o que fazer
- * depois (abrir a cópia, escolher o próximo, fechar o diálogo): o último a montar tem a vez.
+ * Quem executa as ações de preset (`lib/actions/presets.ts`) em qualquer lugar, montado uma vez no shell. O editor de
+ * presets registra os mesmos handlers enquanto aberto, com o que fazer depois (abrir a cópia, escolher o próximo): o
+ * último a montar tem a vez.
  */
 export function PresetActionHost() {
   usePresetHandlers();
-  useTemplateHandlers();
   return null;
 }
 

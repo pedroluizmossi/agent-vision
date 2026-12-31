@@ -163,12 +163,10 @@ import type {
   TaskReview,
   TaskSpec,
   TaskStatus,
-  TaskTemplate,
   ConversationLink,
   PullDraft,
   TaskPull,
   TaskWorktree,
-  TemplateInput,
   TokenUsage,
   Provider,
   ToolCheck,
@@ -470,12 +468,10 @@ export type {
   TaskReview,
   TaskSpec,
   TaskStatus,
-  TaskTemplate,
   ConversationLink,
   PullDraft,
   TaskPull,
   TaskWorktree,
-  TemplateInput,
   TokenUsage,
   Provider,
   ToolCheck,
@@ -1191,8 +1187,8 @@ export interface TaskMetaChange {
   unset?: string[];
 }
 
-/** Pacote portátil de presets e modelos (`GET /config/export`); o daemon valida na importação. */
-export type ConfigBundle = { version: number; presets: unknown[]; templates: unknown[] };
+/** Pacote portátil de presets e configurações (`GET /config/export`); o daemon valida na importação. */
+export type ConfigBundle = { version: number; presets: unknown[] };
 
 /** Filtros da estimativa; vazios ficam de fora. */
 export interface EstimateQuery {
@@ -1268,7 +1264,6 @@ const ERROR_CODES = new Set([
   "permission_not_open",
   "project_not_found",
   "preset_not_found",
-  "template_not_found",
   "service_not_found",
   "job_not_found",
   "unauthorized",
@@ -1654,16 +1649,6 @@ export const api = {
     }),
   search: (q: string, limit = 50, signal?: AbortSignal, project?: string) =>
     request<SearchResult[]>(`/search?${new URLSearchParams({ q, limit: String(limit), ...(project ? { project } : {}) })}`, { signal }),
-  templates: () => request<TaskTemplate[]>("/templates"),
-  createTemplate: (input: TemplateInput) =>
-    request<TaskTemplate>("/templates", { method: "POST", body: JSON.stringify(input) }),
-  updateTemplate: (id: string, input: TemplateInput) =>
-    request<TaskTemplate>(`/templates/${id}`, { method: "PUT", body: JSON.stringify(input) }),
-  deleteTemplate: (id: string) => request<void>(`/templates/${id}`, { method: "DELETE" }),
-  duplicateTemplate: (id: string) => request<TaskTemplate>(`/templates/${id}/duplicate`, { method: "POST" }),
-  /** Roda o modelo no projeto dele ou em `projectId`. */
-  runTemplate: (id: string, projectId?: string | null, vars: Record<string, string> = {}) =>
-    request<Task>(`/templates/${id}/run`, { method: "POST", body: JSON.stringify({ project_id: projectId ?? null, vars }) }),
   /** Apaga (ou, com `dryRun`, conta) tarefas encerradas há mais de `days` dias. */
   prune: (days: number, includeReview: boolean, dryRun: boolean) =>
     request<PruneReport>("/tasks/prune", {

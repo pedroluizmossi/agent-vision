@@ -342,7 +342,6 @@ export function useDaemonSync(): Connection {
           void qc.invalidateQueries({ queryKey: ["run-defaults"] });
           void qc.invalidateQueries({ queryKey: ["run-choice"] });
         }
-        else if (bus.kind === "templates_changed") void qc.invalidateQueries({ queryKey: keys.templates });
         else if (bus.kind === "limits_updated") {
           qc.setQueryData<AgentLimits[]>(keys.limits, (list) =>
             list ? upsertLimits(list, bus.data) : list);

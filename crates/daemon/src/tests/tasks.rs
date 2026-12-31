@@ -93,7 +93,7 @@ async fn limpeza_automatica_apaga_as_tarefas_antigas_ao_subir() {
 }
 
 #[tokio::test]
-async fn rotas_de_busca_uso_modelos_limpeza_e_exportacao() {
+async fn rotas_de_busca_uso_limpeza_e_exportacao() {
     let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
     let config = Config::for_tests();
     let app = router(manager, &config);
@@ -111,7 +111,6 @@ async fn rotas_de_busca_uso_modelos_limpeza_e_exportacao() {
     assert_eq!((scan["kind"].as_str(), scan["status"].as_str()), (Some("sessions.scan"), Some("done")));
     assert_eq!(scan["result"], json!({ "files": 0, "updated": 0 }));
     assert_eq!(call(&app, Method::GET, "/api/sessions/codex/x/stats", None).await.0, StatusCode::NOT_FOUND);
-    assert_eq!(call(&app, Method::GET, "/api/templates", None).await, (StatusCode::OK, json!([])));
     assert_eq!(call(&app, Method::GET, "/api/stats/tools?days=7", None).await, (StatusCode::OK, json!([])));
     assert_eq!(call(&app, Method::GET, "/api/stats/tools?days=7&source=all", None).await, (StatusCode::OK, json!([])));
     assert_eq!(call(&app, Method::GET, "/api/stats/tools?source=x", None).await.0, StatusCode::BAD_REQUEST);
@@ -124,8 +123,6 @@ async fn rotas_de_busca_uso_modelos_limpeza_e_exportacao() {
     let (status, body) = call(&app, Method::GET, "/api/stats/estimate?agent=codex&model=gpt-5", None).await;
     assert_eq!((status, &body["basis"], &body["samples"]), (StatusCode::OK, &json!("agent"), &json!(0)));
     assert_eq!(call(&app, Method::GET, "/api/stats/estimate", None).await.0, StatusCode::BAD_REQUEST);
-    let (status, body) = call(&app, Method::POST, "/api/templates", Some(json!({ "name": "", "agent": "codex", "prompt": "x" }))).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     let (status, report) = call(&app, Method::POST, "/api/tasks/prune", Some(json!({ "days": 30, "dry_run": true }))).await;
     assert_eq!((status, report["tasks"].clone()), (StatusCode::OK, json!(0)));
     let unknown = format!("/api/tasks/{}/export", Uuid::new_v4());
@@ -158,8 +155,6 @@ async fn rotas_de_busca_uso_modelos_limpeza_e_exportacao() {
     assert_eq!(status, StatusCode::OK, "{report}");
     let (status, _) = call(&app, Method::POST, "/api/config/import", Some(json!({ "version": 9 }))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    let run = format!("/api/templates/{}/run", Uuid::new_v4());
-    assert_eq!(call(&app, Method::POST, &run, None).await.0, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
