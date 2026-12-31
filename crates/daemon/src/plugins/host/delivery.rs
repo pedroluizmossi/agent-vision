@@ -7,16 +7,35 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
 
-pub(crate) fn cron(expr: &str) -> Option<cron::Schedule> {
+/// Uma expressão de cinco campos, em UTC. São duas agendas quando o dia do mês e o da semana valem um ou outro.
+pub(crate) struct Cron(Vec<cron::Schedule>);
+
+impl Cron {
+    /// Os disparos depois de `now`, em ordem.
+    pub(crate) fn after(&self, now: &DateTime<Utc>) -> impl Iterator<Item = DateTime<Utc>> + '_ {
+        let next = |at: &DateTime<Utc>| self.0.iter().filter_map(|s| s.after(at).next()).min();
+        std::iter::successors(next(now), move |at| next(at))
+    }
+}
+
+pub(crate) fn cron(expr: &str) -> Option<Cron> {
     let fields: Vec<&str> = expr.split_whitespace().collect();
     if expr.len() > 128 || fields.len() != 5 {
         return None;
     }
-    let weekday = unix_weekdays(fields[4])?;
-    let expr = format!("0 {} {weekday}", fields[..4].join(" "));
-    let schedule = expr.parse::<cron::Schedule>().ok()?;
-    schedule.upcoming(Utc).next()?;
-    Some(schedule)
+    let [minute, hour, day, month, week] = [fields[0], fields[1], fields[2], fields[3], fields[4]];
+    let weekday = unix_weekdays(week)?;
+    // Como no cron do Unix: com o dia do mês e o da semana preenchidos (nenhum começa com `*`), basta um deles. A
+    // biblioteca `cron` exige os dois.
+    let filled = |field: &str| !field.starts_with(['*', '?']);
+    let days = if filled(day) && filled(week) { vec![(day, "*"), ("*", weekday.as_str())] } else { vec![(day, weekday.as_str())] };
+    let schedules = days
+        .into_iter()
+        .map(|(day, weekday)| format!("0 {minute} {hour} {day} {month} {weekday}").parse::<cron::Schedule>().ok())
+        .collect::<Option<Vec<_>>>()?;
+    let cron = Cron(schedules);
+    cron.after(&Utc::now()).next()?;
+    Some(cron)
 }
 
 /// O dia da semana com números do cron do Unix (0 ou 7 = domingo, 1 = segunda...) trocados pelos nomes: a
@@ -428,5 +447,18 @@ mod cron_tests {
         for refused in ["0 9 * * 5-1", "0 9 * * 1-8", "0 9 * * 1-5/0"] {
             assert!(cron(refused).is_none(), "{refused}");
         }
+    }
+
+    #[test]
+    fn dia_do_mes_e_dia_da_semana_somam_como_no_cron_do_unix() {
+        // 13/12/2026 é domingo.
+        let dias = |expr: &str, n: usize| cron(expr).unwrap().after(&Utc.with_ymd_and_hms(2026, 12, 13, 12, 0, 0).unwrap()).take(n).map(|at| at.day()).collect::<Vec<_>>();
+        assert_eq!(dias("0 9 15 * 1", 3), [14, 15, 21], "dia 15 ou segunda");
+        // Com `*` (ou `*/n`) num dos dois, os dois precisam bater.
+        assert_eq!(dias("0 9 */2 * 1", 2), [21, 11]);
+        assert_eq!(dias("0 9 15 * *", 2), [15, 15]);
+        assert_eq!(dias("0 9 * * 1", 2), [14, 21]);
+        // Um dia que o mês não tem não impede o dia da semana.
+        assert_eq!(dias("0 9 31 2 1", 1), [1]);
     }
 }
