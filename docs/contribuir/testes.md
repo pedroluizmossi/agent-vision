@@ -127,7 +127,11 @@ pôr nenhuma à mão, e uma troca manual dessas labels é desfeita. As outras la
 | `área: ...` | A área com mais linhas e as que somam 10% ou mais: `app`, `desktop`, `core`, `daemon`, `cli`, `plugins`, `site`, `docs` e `infra` (o resto). |
 
 Lockfiles, tipos gerados, imagens e fixtures só contam quando o PR não muda mais nada. As faixas e as pastas de cada área
-ficam no topo de `scripts/pr_labels.py`. O workflow roda com a versão da `master`: uma mudança nele só vale depois do merge.
+ficam no topo de `scripts/pr_labels.py`.
+
+Em PR de fork o GitHub só dá permissão de leitura ao workflow. O check falha até um mantenedor pôr as labels com
+`GH_REPO=pedroluizmossi/agent-vision python3 scripts/pr_labels.py <número>`. Depois disso ele só confere se elas existem;
+para refazer a conta após um push grande, rode o comando de novo.
 
 ### Análise de segurança (CodeQL)
 

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Põe em um PR as labels de tamanho e de área, calculadas pelos arquivos alterados.
 
-    GH_REPO=dono/repositorio python3 scripts/pr_labels.py <número> [--dry-run]
+    GH_REPO=dono/repositorio python3 scripts/pr_labels.py <número> [--dry-run | --check]
 
-Roda em `.github/workflows/pr-labels.yml` com permissão de escrita, também em PR de fork: lê a lista de arquivos pela API e
-nunca baixa nem executa o código do PR. Só mexe nas labels `tamanho:` e `área:`; as outras ficam como estão.
+Roda em `.github/workflows/pr-labels.yml`. Em PR de fork, que só tem permissão de leitura, o workflow usa `--check`: confere se
+as labels existem, e um mantenedor as põe rodando este script. Só mexe em `tamanho:` e `área:`; as outras ficam como estão.
 """
 import json
 import os
@@ -61,6 +61,12 @@ def changes(current, wanted):
     return [n for n in wanted if n not in current], [n for n in managed if n not in wanted]
 
 
+def complete(current):
+    """Se há exatamente um tamanho e pelo menos uma área."""
+    sizes, areas = (sum(name.startswith(prefix) for name in current) for prefix in PREFIXES)
+    return sizes == 1 and areas > 0
+
+
 def gh(*args, body=None):
     done = subprocess.run(["gh", "api", *args], input=body, stdout=subprocess.PIPE, text=True, check=True)
     return done.stdout
@@ -78,6 +84,11 @@ def main(argv):
     print(f"#{number}: {', '.join(wanted) or 'nenhum arquivo alterado'}")
     if "--dry-run" in argv:
         return 0
+    if "--check" in argv:
+        if complete(current()):
+            return 0
+        print(f"::error::Faltam as labels de tamanho e de área. Um mantenedor as põe com: GH_REPO={repo} python3 scripts/pr_labels.py {number}")
+        return 1
     add, remove = changes(current(), wanted)
     if add:
         gh("-X", "POST", issue, "--input", "-", body=json.dumps({"labels": add}))

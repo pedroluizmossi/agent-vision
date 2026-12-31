@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from pr_labels import area, changes, labels  # noqa: E402
+from pr_labels import area, changes, complete, labels  # noqa: E402
 
 
 class Labels(unittest.TestCase):
@@ -36,6 +36,11 @@ class Labels(unittest.TestCase):
     def test_troca_so_as_labels_daqui(self):
         add, remove = changes(["bug", "tamanho: P", "área: docs"], ["tamanho: M", "área: docs"])
         self.assertEqual((add, remove), (["tamanho: M"], ["tamanho: P"]))
+
+    def test_o_check_pede_um_tamanho_e_uma_area(self):
+        self.assertTrue(complete(["bug", "tamanho: P", "área: docs", "área: app"]))
+        for current in ([], ["tamanho: P"], ["área: docs"], ["tamanho: P", "tamanho: M", "área: docs"]):
+            self.assertFalse(complete(current), current)
 
 
 if __name__ == "__main__":
