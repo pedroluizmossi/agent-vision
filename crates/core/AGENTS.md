@@ -110,6 +110,9 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   mudar passa pelo nível, e o que não tem volta, sai para fora ou grava um comando (`Guarded`) pede o clique em
   qualquer nível. **Sem o clique, só o que uma rota com linha na tabela de escopos já faz**, e **todo pedido tem
   um fim só**. O que ele delega é subtarefa da conversa, e o que uma leitura traz de fora é texto de terceiros.
+- `problems.rs` + `manager/problems.rs` (ADR 0105): o que não está bem e o que resolve. **A regra mora só ali**: a aba Sistema, o cabeçalho, o painel do
+  assistente e o `av doctor` leem a mesma lista. Fato que o core não conhece chega por `problems::Host`; o comando de login sai do adapter
+  (`login_args`). Ler não abre processo, só `check`. **Nada de útil mora só no assistente**: a peça nova sai com um cliente fora dele.
 - `direct.rs` + `manager/direct.rs` (ADR 0076): a orquestração direta, a conversa raiz que propõe o plano e o coordena ela mesma. **Sem
   plano aprovado ela é só leitura e não abre subtarefa por caminho nenhum** (`awaiting_plan`), nunca recebe as ferramentas do
   assistente, e só o token mestre aprova. Caminho novo que crie subtarefa passa por `check_tree_room`.

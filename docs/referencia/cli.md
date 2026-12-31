@@ -15,7 +15,7 @@ Valem em qualquer posição da linha de comando.
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `--addr <ADDR>` | `127.0.0.1:7317` | Endereço do daemon. Variável de ambiente: `AV_ADDR`. |
-| `--json` | - | Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, kill, start, rm, send, retry, merge, discard, watch, usage, agents, presets, models, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config import, favorites, bot, schedule, plugin). |
+| `--json` | - | Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, kill, start, rm, send, retry, merge, discard, watch, usage, doctor, agents, presets, models, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config import, favorites, bot, schedule, plugin). |
 
 ## Comandos
 
@@ -28,6 +28,7 @@ Valem em qualquer posição da linha de comando.
 - [`av clone`](#av-clone): Clona um repositório e cadastra a pasta como projeto. Usa o login do git ou o do provedor do endereço, nesta máquina.
 - [`av fetch`](#av-fetch): Busca do remoto as novidades de um projeto clonado pelo agent-vision. Nunca mexe em trabalho local.
 - [`av deliveries`](#av-deliveries): Mostra o desfecho das entregas planejadas de um projeto, por agent e modelo: entregues, aceitas, de primeira, devolvidas, suíte na primeira rodada, revisões aprovadas e custo por aceita.
+- [`av doctor`](#av-doctor): Confere o que não está bem e o que resolve: CLIs e logins, serviços, plugins e tarefas que falharam. Sai com 1 se há algum erro; aviso não muda o código de saída.
 - [`av diagnostics`](#av-diagnostics): Diagnóstico de plugins e ferramentas para mandar junto de um relato de problema, sem nomes de projeto, conexão ou endereço da empresa.
 - [`av pause`](#av-pause): Pausa um projeto: tarefas novas esperam na fila até retomar. Aceita nome, pasta, prefixo do id ou `.` (o projeto da pasta atual).
 - [`av resume`](#av-resume): Retoma um projeto pausado.
@@ -218,6 +219,14 @@ av deliveries [opções] [PROJECT]
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `--days <DAYS>` | `30` | Tamanho do período, em dias. |
+
+### `av doctor`
+
+Confere o que não está bem e o que resolve: CLIs e logins, serviços, plugins e tarefas que falharam. Sai com 1 se há algum erro; aviso não muda o código de saída.
+
+```sh
+av doctor
+```
 
 ### `av diagnostics`
 

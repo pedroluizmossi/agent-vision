@@ -1,4 +1,4 @@
-//! Saúde do daemon, o pedido para ele parar (`av daemon stop`), informações do sistema, consumo de memória e CPU (`crate::usage`) e as CLIs dos
+//! Saúde do daemon, o que não está bem (`/api/problems`), o pedido para ele parar (`av daemon stop`), informações do sistema, consumo de memória e CPU (`crate::usage`) e as CLIs dos
 //! agents (versão, modelos e login).
 //!
 //! - `GET /api/system` é o que quase não muda desde a subida (a aba Sistema lê ao abrir e a pedido);
@@ -27,6 +27,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/shutdown", post(shutdown))
         .route("/api/system", get(system))
         .route("/api/system/tools", get(system_tools))
+        .route("/api/problems", get(problems))
         .route("/api/resource-limits", get(resource_limits).put(set_resource_limits))
         .route("/api/subtask-limits", put(set_subtask_limits))
         .route("/api/system/live-sessions", get(live_sessions))
@@ -77,6 +78,18 @@ async fn shutdown(State(s): State<AppState>) -> Response {
         }
         None => error(StatusCode::CONFLICT, "este daemon é do app e termina quando o app fecha"),
     }
+}
+
+#[derive(Deserialize)]
+struct ProblemsQuery {
+    #[serde(default)]
+    check: bool,
+}
+
+/// O que não está bem agora e o que resolve ([`av_core::problems`]). Barato; `?check=true` confere antes a versão e o login das
+/// CLIs e dos serviços, e aí abre processos e leva segundos.
+async fn problems(State(s): State<AppState>, Query(q): Query<ProblemsQuery>) -> Response {
+    respond(s.manager.problems(q.check).await)
 }
 
 async fn live_sessions(State(s): State<AppState>) -> Json<serde_json::Value> {
@@ -133,7 +146,7 @@ impl Binary {
 /// Confere as ferramentas externas de verdade: a CLI que guarda o login de cada provedor (versão e conta) e o
 /// editor.
 async fn system_tools(State(s): State<AppState>) -> Json<serde_json::Value> {
-    let integrations = crate::plugins::providers::check_logins(&s.plugin_hosts).await;
+    let integrations = s.tool_checks.run(|| crate::plugins::providers::check_logins(&s.plugin_hosts)).await;
     let program = s.system.editor.first().cloned().unwrap_or_default();
     let mut editor = Binary::resolve("AV_EDITOR", Some(program), "");
     editor.source = editor_source();

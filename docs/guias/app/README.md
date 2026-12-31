@@ -252,7 +252,7 @@ conta as revisões. Com um espaço de trabalho escolhido, valem só os projetos 
 A lista tem três partes:
 
 - **Responder**: perguntas dos agents, entregas retidas, workflows parados numa confirmação e aprovações do assistente.
-- **Falharam**: mostra o motivo, e **Reenviar** manda a tarefa de novo. A que já foi reenviada não aparece.
+- **Falharam**: mostra o motivo e [o que resolve](tarefa.md#falhas), como **Reenviar** ou **Fazer login**. A que já foi reenviada não aparece.
 - **Para revisar**: as worktrees que terminaram, com as linhas mudadas e o que impede o merge. **Revisar** abre as mudanças, e
   **Abrir Revisão** leva à [janela Revisão](revisao.md). As tarefas do mesmo lote ficam num grupo: as do mesmo projeto com o
   mesmo começo de título (`Melhoria no app: a câmera`) ou as que a mesma conversa delegou. Com mais de cinco revisões, os

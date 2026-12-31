@@ -9,13 +9,13 @@ import { usePersistentState } from "@/hooks/use-persistent-state";
 import { runAction } from "@/lib/actions";
 import { ASSISTANT_CONVERSATION, ASSISTANT_LEVEL, ASSISTANT_ROLE } from "@/lib/assistant";
 import { cx } from "@/lib/cx";
-import { useAgents, useSubmitTask, useTask } from "@/lib/daemon";
+import { useAgents, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
 import { clearDraft, useDraftState, useDropEmptyDraft } from "@/lib/drafts";
 import { useRunChoice } from "@/lib/run-choice";
 import { useScreenContext, type ScreenContext } from "@/lib/screen-context";
 import { useUserSettings } from "@/lib/settings-context";
-import type { Problem } from "@/lib/system-diagnostics";
-import { systemTarget } from "@/lib/system-fields";
+import { problemTarget, problemText } from "@/lib/problems";
+import { useRunInTerminal } from "@/lib/terminals";
 import { useSystemProblems } from "@/lib/use-system-problems";
 import { ChatView } from "./ChatView";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, useAttachmentDraft } from "./ComposerParts";
@@ -280,15 +280,17 @@ function NewQuestion({ screen, decorate, onFailed, onStarted }: {
 /** A saúde do agent-vision, conferida sem agent: o que está errado, onde se resolve e, se houver quem responda, a pergunta pronta. */
 function Health({ onAsk }: { onAsk?: (text: string) => void }) {
   const { t } = useTranslation();
-  const { problems, connection, checking } = useSystemProblems(true);
+  const { problems, connection, checking, unchecked } = useSystemProblems(true);
+  const runInTerminal = useRunInTerminal("");
+  // Um terminal só abre numa pasta que o daemon conhece; o login não depende de qual.
+  const folder = useProjects().data?.[0]?.path;
   // Com o daemon respondendo pela metade, os problemas achados ainda valem mais do que o aviso da conexão.
   const offline = connection.state === "offline" || connection.state === "denied" || (connection.state === "degraded" && problems.length === 0);
-  const settle = (problem: Problem) => runAction("app.settings", { field: systemTarget(problem.field) });
-  if (offline || (checking && problems.length === 0)) {
+  if (offline || ((checking || unchecked) && problems.length === 0)) {
     return (
       <p role="status" className="border-line text-muted-fg flex items-center gap-2 rounded-md border px-3 py-2 text-xs">
-        {offline
-          ? <><CircleAlertIcon aria-hidden className="text-failed size-4 shrink-0" />{t("settings.system.connection." + connection.state)}</>
+        {offline || !checking
+          ? <><CircleAlertIcon aria-hidden className="text-failed size-4 shrink-0" />{t(offline ? "settings.system.connection." + connection.state : "help.health.unchecked")}</>
           : <><LoaderIcon aria-hidden className="size-4 shrink-0 animate-spin" />{t("help.health.checking")}</>}
       </p>
     );
@@ -304,7 +306,8 @@ function Health({ onAsk }: { onAsk?: (text: string) => void }) {
     <section aria-label={t("help.health.title")} className="border-line rounded-md border">
       <ul className="divide-line flex flex-col divide-y">
         {problems.slice(0, PROBLEMS_SHOWN).map((problem) => {
-          const text = t(problem.key, problem.values ?? {});
+          const text = problemText(t, problem);
+          const login = problem.remedies.find((remedy) => remedy.action === "login")?.command;
           const Icon = problem.severity === "error" ? CircleAlertIcon : AlertTriangleIcon;
           return (
             <li key={problem.id} className="flex flex-col gap-1 px-3 py-2 text-xs">
@@ -313,7 +316,11 @@ function Health({ onAsk }: { onAsk?: (text: string) => void }) {
                 <span className="min-w-0 break-words">{text}</span>
               </span>
               <span className="flex gap-3 ps-5.5">
-                <PlainButton className="text-primary hover:underline" onClick={() => settle(problem)}>{t("help.health.open")}</PlainButton>
+                {login && folder && (
+                  <PlainButton className="text-primary font-medium hover:underline" title={t("failure.loginHint", { command: login })}
+                    onClick={() => void runInTerminal(folder, login)}>{t("failure.login")}</PlainButton>
+                )}
+                <PlainButton className="text-primary hover:underline" onClick={() => runAction("app.settings", problemTarget(problem))}>{t("help.health.open")}</PlainButton>
                 {onAsk && <PlainButton className="text-primary hover:underline" onClick={() => onAsk(t("help.health.question", { problem: text }))}>{t("help.health.ask")}</PlainButton>}
               </span>
             </li>

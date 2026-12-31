@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, type AgentInfo, type Preset, type SystemTools, type Task } from "@/api";
+import { api, type AgentInfo, type Preset, type Problem, type Task } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
@@ -11,7 +11,8 @@ const claude: AgentInfo = { kind: "claude_code", label: "Claude Code", binary: "
 const preset = { id: "preset-assistente", name: "Assistente", agent: "claude_code", model: null, autonomy: "full" } as unknown as Preset;
 const chat = { ...taskDefaults, id: "chat-1", agent: "claude_code", prompt: "oi", cwd: "/dados/assistant", status: "completed", chat: true,
   meta: { "assistant.role": "conversation", "assistant.level": "ask" } } as unknown as Task;
-const tools = { integrations: [], editor: { command: "code", path: "/bin/code", requested: "code", source: "path", env_var: "AV_EDITOR" } } as unknown as SystemTools;
+const report = (...problems: Partial<Problem>[]) =>
+  ({ problems: problems.map((p) => ({ id: p.kind, severity: "warning", text: "", remedies: [], ...p }) as Problem), checked_at: "2026-12-31T00:00:00Z" });
 
 beforeEach(() => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
@@ -32,7 +33,7 @@ beforeEach(() => {
   vi.spyOn(api, "plugins").mockResolvedValue([]);
   vi.spyOn(api, "system").mockResolvedValue({ version: "0.42.0" } as never);
   vi.spyOn(api, "health").mockResolvedValue({ ok: true, version: "0.42.0", uptime_secs: 60, db_bytes: 1, subscribers: 1, bus_lagged: 0, unknown_lines: 0, tasks: { running: 0, queued: 0, processes: 0 } } as never);
-  vi.spyOn(api, "systemTools").mockResolvedValue(tools);
+  vi.spyOn(api, "problems").mockResolvedValue(report());
   vi.spyOn(api, "assistant").mockResolvedValue({ level: "full", actions_per_hour: 30 });
   vi.spyOn(api, "assistantActions").mockResolvedValue([]);
   vi.spyOn(api, "openAssistant").mockResolvedValue({ preset, cwd: "/dados/assistant", settings: { level: "full", actions_per_hour: 30 } });
@@ -92,6 +93,7 @@ test("desligada, a tela não vai na mensagem, e a escolha fica guardada", async 
 
 test("sem nenhuma CLI, o painel ainda mostra o que está errado e não deixa perguntar", async () => {
   vi.spyOn(api, "agents").mockResolvedValue([{ ...claude, path: null, available: false }]);
+  vi.spyOn(api, "problems").mockResolvedValue(report({ kind: "no_cli", severity: "error" }));
   renderAt("/");
   const { panel } = await openPanel();
   const health = within(await panel.findByRole("region", { name: "O que pede atenção" }));
@@ -103,13 +105,37 @@ test("sem nenhuma CLI, o painel ainda mostra o que está errado e não deixa per
 });
 
 test("com tudo certo, o painel diz isso", async () => {
+  // Uma tarefa que falhou não é um problema do agent-vision: ela tem o lugar dela.
+  const problems = vi.spyOn(api, "problems").mockResolvedValue(report({ kind: "task_failed", task: "t", title: "Loja", agent: "codex", cause: null, interrupted: false }));
   renderAt("/");
   expect(await (await openPanel()).panel.findByText("Tudo funcionando")).toBeTruthy();
+  expect(problems).toHaveBeenCalledWith(true);
+});
+
+test("sem conseguir conferir, o painel não diz que está tudo certo", async () => {
+  vi.spyOn(api, "problems").mockRejectedValue(new Error("fora"));
+  renderAt("/");
+  const { panel } = await openPanel();
+  expect(await panel.findByText("Não deu para conferir o agent-vision")).toBeTruthy();
+  expect(panel.queryByText("Tudo funcionando")).toBeNull();
+});
+
+test("a CLI sem login se resolve num terminal aberto dali", async () => {
+  vi.spyOn(api, "problems").mockResolvedValue(report({ kind: "cli_login", agent: "codex", name: "Codex", remedies: [{ action: "login", command: "codex login" }] }));
+  const run = vi.spyOn(api, "runInTerminal").mockRejectedValue(new Error("sem terminal no teste"));
+  renderAt("/");
+  const { panel } = await openPanel();
+  const health = within(await panel.findByRole("region", { name: "O que pede atenção" }));
+  expect(health.getByText("Codex está sem login")).toBeTruthy();
+  fireEvent.click(health.getByRole("button", { name: "Fazer login" }));
+  // Sem conversa: a saída do login não vai a agent nenhum.
+  await waitFor(() => expect(run).toHaveBeenCalledWith(expect.objectContaining({ cwd: "/projetos/pedidos", command: "codex login" })));
+  expect(run.mock.calls[0]![0]).not.toHaveProperty("report");
 });
 
 test("um aviso da saúde vira pergunta pronta", async () => {
   const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
-  vi.spyOn(api, "systemTools").mockResolvedValue({ ...tools, editor: { ...tools.editor, path: null } });
+  vi.spyOn(api, "problems").mockResolvedValue(report({ kind: "editor_missing", command: "code" }));
   renderAt("/");
   const { panel } = await openPanel();
   const health = within(await panel.findByRole("region", { name: "O que pede atenção" }));

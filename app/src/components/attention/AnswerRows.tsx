@@ -3,8 +3,8 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import { CircleAlertIcon, MessageCircleQuestionIcon, ShieldQuestionIcon, WorkflowIcon } from "lucide-react";
 import type { AssistantAction, Task, WorkflowRunItem } from "@/api";
-import { ActionButton } from "@/components/ActionButton";
 import { AnswerQuestion } from "@/components/AnswerQuestion";
+import { FailureActions } from "@/components/FailureActions";
 import { Ago } from "@/components/LiveTime";
 import { PermissionCard } from "@/components/PermissionCard";
 import { TaskFace } from "@/components/TaskFace";
@@ -129,7 +129,9 @@ export function FailedRow({ task, onOpen, onDismiss }: { task: Task; onOpen: () 
   const open = useOpenTask(onOpen);
   const project = useTaskProject(task);
   const title = taskName(task);
-  const reason = task.summary ? panelsAsText(task.summary).trim().split("\n")[0] : "";
+  const detail = task.summary ? panelsAsText(task.summary).trim().split("\n")[0] : "";
+  // A causa conhecida diz mais que a primeira linha do erro da CLI, que fica na dica.
+  const reason = task.failure ? t(`failure.${task.failure}.title`) : detail;
   return (
     <li>
       <AttentionLine
@@ -140,12 +142,10 @@ export function FailedRow({ task, onOpen, onDismiss }: { task: Task; onOpen: () 
         meta={<>
           <span className="shrink-0"><Ago iso={task.finished_at ?? task.created_at} /></span>
           {project && <><Dot /><span className="max-w-32 shrink-0 truncate">{project.name}</span></>}
-          {reason && <><Dot /><span title={reason} className="text-failed truncate">{reason}</span></>}
+          {reason && <><Dot /><span title={detail || reason} className="text-failed truncate">{reason}</span></>}
         </>}
       >
-        <ActionButton id="task.retry" target={{ kind: "task", task }} aria-label={t("home.retry", { title })} className="h-auto shrink-0 px-2 py-1 text-xs">
-          <span>{t("home.retryAction")}</span>
-        </ActionButton>
+        <FailureActions task={task} compact title={title} className="h-auto shrink-0 px-2 py-1 text-xs [&>svg]:hidden" />
         <DismissButton label={t("attention.dismiss", { title })} onDismiss={onDismiss} />
       </AttentionLine>
     </li>

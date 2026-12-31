@@ -1,8 +1,17 @@
-import { queryOptions, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { api, type AgentInfo, type AgentKind, type AgentLogin, type Feature, type SystemInfo } from "@/api";
 import { catalogName } from "@/lib/model-variants";
 import { keys } from "./cache";
+
+/** O daemon anota o que cada conferência encontrou: quem mostra a lista de problemas a relê, tenha ela dado certo ou não. */
+async function noted<T>(client: QueryClient, check: Promise<T>) {
+  try {
+    return await check;
+  } finally {
+    void client.invalidateQueries({ queryKey: keys.problems });
+  }
+}
 
 export const agentsQuery = queryOptions({ queryKey: keys.agents, queryFn: () => api.agents() });
 
@@ -85,7 +94,7 @@ export function useHealth(enabled: boolean) {
 
 /** Confere as CLIs dos plugins e o editor de verdade (chama cada uma): só quando a aba abre ou ao pedir. */
 export function useSystemTools(enabled: boolean) {
-  return useQuery({ queryKey: ["system-tools"], queryFn: () => api.systemTools(), enabled, retry: false, staleTime: 5 * 60_000 });
+  return useQuery({ queryKey: ["system-tools"], queryFn: ({ client }) => noted(client, api.systemTools()), enabled, retry: false, staleTime: 5 * 60_000 });
 }
 
 /** Nome amigável de um modelo, se o catálogo da CLI já estiver em cache (não dispara a consulta). */
@@ -127,7 +136,7 @@ export function usePrefetchModels() {
 const agentVersionQuery = (kind: AgentKind) =>
   queryOptions({
     queryKey: ["agent-version", kind],
-    queryFn: () => api.agentVersion(kind),
+    queryFn: ({ client }) => noted(client, api.agentVersion(kind)),
     staleTime: 10 * 60_000,
     retryOnMount: false,
     retry: false,
@@ -148,9 +157,9 @@ export function useAgentVersions(kinds: readonly AgentKind[], enabled: boolean) 
 }
 
 /** Pede `--version` de novo, sem cache no daemon; o erro fica no estado da consulta. */
-export function recheckAgentVersion(qc: ReturnType<typeof useQueryClient>, kind: AgentKind) {
+export function recheckAgentVersion(qc: QueryClient, kind: AgentKind) {
   return qc
-    .fetchQuery({ queryKey: ["agent-version", kind], queryFn: () => api.agentVersion(kind, true), staleTime: 0 })
+    .fetchQuery({ queryKey: ["agent-version", kind], queryFn: () => noted(qc, api.agentVersion(kind, true)), staleTime: 0 })
     .then(() => undefined, () => undefined);
 }
 
@@ -160,7 +169,7 @@ export function recheckAgentVersion(qc: ReturnType<typeof useQueryClient>, kind:
  * resposta. "Conferir de novo" (passo CLIs) busca de novo com `staleTime: 0`.
  */
 export const agentLoginQuery = (kind: AgentKind) =>
-  queryOptions({ queryKey: ["agent-login", kind], queryFn: () => api.agentLogin(kind), retry: false, staleTime: 5 * 60_000 });
+  queryOptions({ queryKey: ["agent-login", kind], queryFn: ({ client }) => noted(client, api.agentLogin(kind)), retry: false, staleTime: 5 * 60_000 });
 
 export function useAgentLogin(kind: AgentKind, enabled: boolean) {
   return useQuery({ ...agentLoginQuery(kind), enabled });

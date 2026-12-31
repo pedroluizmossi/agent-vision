@@ -28,7 +28,7 @@ mostram a ajuda de cada comando.
 `--json` é global e vale em qualquer posição (`av --json ps` ou `av ps --json`). Ele muda a saída de:
 
 `run`, `ps`, `show`, `wait`, `tree`, `diff`, `logs`, `kill`, `start`, `rm`, `send`, `retry`, `merge`,
-`discard`, `watch`, `usage`, `agents`, `presets`, `models`,
+`discard`, `watch`, `usage`, `agents`, `doctor`, `presets`, `models`,
 `projects`, `pause`, `resume`, `prune`, `search`, `pin`, `unpin`, `note`,
 `label`, `comment`, `config import`, `favorites` e `plugin`.
 
@@ -50,11 +50,14 @@ av logs 1f81 -f --json | jq .type
 
 ```sh
 av agents                # CLIs suportadas e se estão instaladas
+av doctor                # o que não está bem (CLIs, logins, plugins, tarefas que falharam) e o que resolve
 av models claude         # modelos aceitos em --model e níveis de --effort
 av models codex -r       # consulta a CLI de novo em vez de usar o catálogo guardado pelo daemon
 av presets               # presets de agent que dá para usar em `av run`
 av projects              # projetos cadastrados: começo do id, nome, pasta e estado de pausa
 ```
+
+`av doctor` confere tudo na hora e sai com 1 se há algum erro; só avisos, 0.
 
 Em `av models`, o nível de esforço padrão do modelo aparece com `*`. Presets são criados no app: veja
 [Presets](presets-e-modelos.md). Projetos também são cadastrados pelo

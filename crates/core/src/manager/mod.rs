@@ -4,7 +4,7 @@
 //! Um `impl Manager` por assunto: `runner` (o `Runner`: esperas, execução da CLI, eventos e fim do
 //! turno), `live` (o processo vivo do Claude Code, ADR 0028), `tasks` (ciclo de vida),`task_data` (consulta e manutenção), `delegation`, `projects` (e
 //! worktrees), `presets`, `services` (configurações da janela Serviços), `accounts`, `sessions` (indexação e comms), `limits`,
-//! `login` (login das CLIs, a pedido do assistente), `settings`, `subtask_limits` (os limites de subtarefas que o usuário
+//! `login` (login das CLIs, a pedido), `problems` (o que não está bem, ADR 0105), `settings`, `subtask_limits` (os limites de subtarefas que o usuário
 //! muda) e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
 //!
 //! # Regras das tarefas
@@ -116,6 +116,7 @@ mod packages;
 mod panels;
 mod plugin_usage;
 mod presets;
+mod problems;
 mod project_clone;
 mod projects;
 mod questions;
@@ -350,6 +351,8 @@ struct Inner {
     models: TtlCache<(AgentKind, Option<String>), Vec<crate::ModelInfo>>,
     /// `<cli> --version`: abrir a CLI demora e a versão muda raramente.
     versions: TtlCache<AgentKind, String>,
+    /// O que as conferências das CLIs acharam e a porta dos fatos do daemon ([`Manager::problems`]).
+    problems: problems::State,
     /// Status de repositórios grandes demora; várias janelas pedem o mesmo projeto.
     git: TtlCache<Uuid, Option<crate::GitInfo>>,
     /// Quem atende as capacidades (issues, PRs, CI...): os plugins, que o daemon registra.
@@ -864,6 +867,7 @@ impl Manager {
                 worktrees,
                 models: TtlCache::new(MODELS_TTL),
                 versions: TtlCache::new(MODELS_TTL),
+                problems: Default::default(),
                 git: TtlCache::new(GIT_TTL),
                 integrations: Arc::new(Integrations::new(providers.clone())),
                 providers,
@@ -1055,9 +1059,11 @@ impl Manager {
     /// Versão que a CLI informa em `--version` (primeira linha), para diagnosticar falhas.
     pub async fn agent_version(&self, kind: AgentKind, refresh: bool) -> Result<String> {
         let program = self.program_for(kind)?;
-        self.inner
+        let version = self
+            .inner
             .versions
-            .get(kind, refresh, || async {
+            // Duas telas que conferem ao mesmo tempo dividem o processo.
+            .get_coalescing(kind, refresh, |_| true, || async {
                 let mut cmd = Command::from(crate::process::agent_command(&program));
                 cmd.arg("--version")
                     .stdin(Stdio::null())
@@ -1079,7 +1085,9 @@ impl Manager {
                 }
                 Ok(line)
             })
-            .await
+            .await;
+        self.note_cli(kind, |cli| cli.broken = version.is_err());
+        version
     }
 
     /// Catálogo já consultado, sem abrir a CLI; vazio se ninguém pediu ainda.

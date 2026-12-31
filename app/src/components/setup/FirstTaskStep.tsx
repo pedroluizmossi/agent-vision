@@ -8,7 +8,8 @@ import { AGENT_LABEL, type Project } from "@/api";
 import { CopyButton } from "@/components/CopyButton";
 import { useAgentLogin, useAgents, useClaudeAccounts, usePresets } from "@/lib/daemon";
 import { useUserSettings } from "@/lib/settings-context";
-import { STARTER_PROMPTS, loggedOut, loginCommand, type SetupStep } from "@/lib/setup-wizard";
+import { LOGIN_COMMANDS } from "@/lib/remedies";
+import { STARTER_PROMPTS, loggedOut, type SetupStep } from "@/lib/setup-wizard";
 
 /**
  * Passo 6: pedidos prontos só leitura que abrem o Delegar já preenchido com o projeto do passo Projeto, ou o
@@ -91,9 +92,9 @@ function LoginWarning({ agent, account, onStep }: {
   const { t } = useTranslation();
   const login = useAgentLogin(agent, true);
   const missing = loggedOut(login.data, account);
-  const path = useClaudeAccounts(missing && account !== null).data?.accounts.find((a) => a.name === account)?.path;
+  const accounts = useClaudeAccounts(missing && account !== null).data?.accounts;
   if (!missing) return null;
-  const command = loginCommand(agent, path);
+  const command = accounts?.find((a) => a.name === account)?.login ?? LOGIN_COMMANDS[agent];
   return (
     <div role="note" aria-label={t("setup.task.loginTitle")} className="border-cancelled/40 bg-cancelled/10 flex flex-col gap-2 rounded-lg border p-3 text-sm">
       <p className="flex items-start gap-2">

@@ -444,13 +444,14 @@ deles leva a **Configurar**.
   sem as tarefas), *acesso negado* (o daemon recusou o token), *daemon indisponível* (nem o `/api/health`
   responde) e, quando a última leitura falhou, o aviso de que a tela mostra a anterior. Ao lado, um resumo
   (versão, tempo no ar, tarefas rodando e na fila, processos de CLI, memória e CPU), **Verificar novamente**
-  (relê tudo e pede `--version` de novo às CLIs) e **Copiar diagnóstico**.
+  (relê tudo e pergunta de novo a versão e o login às CLIs) e **Copiar diagnóstico**.
 - **Atenção**: cada problema encontrado, os erros primeiro, com **Ver**, que abre o grupo, ou a página da CLI, e destaca a linha.
   Entram: CLI com `AV_*_BIN` apontando para um caminho que não existe (a CLI que só falta no PATH não é
-  problema, a não ser que falte todas), CLI que não responde a `--version`, `gh`/`az` sem login ou com
+  problema, a não ser que falte todas), CLI que não responde a `--version` ou está sem login na conta principal, `gh`/`az` sem login ou com
   caminho errado, editor não encontrado, sandbox dos plugins
   indisponível (menos no sistema sem sandbox), plugins com falha ou bloqueados, atualizações perdidas,
-  linhas de log desconhecidas e benchmarks desatualizados.
+  linhas de log desconhecidas e benchmarks desatualizados. O login que falta vem com o comando para copiar. Quem monta a lista é o
+  daemon (`GET /api/problems`): o painel do [assistente](../guias/app/assistente.md#ao-lado-de-qualquer-tela) e o `av doctor` mostram a mesma.
 - **Grupos**, que abrem e fecham (pelo teclado também: o título é um botão). Um grupo com problema abre
   sozinho uma vez. Cada linha mostra o valor em uso, a variável `AV_*` que o define (com copiar), se o valor
   é o padrão, foi salvo no app (nos limites de subtarefas) ou foi definido no ambiente (`env_set` de `GET /api/system`; o app não presume padrão quando

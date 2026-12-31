@@ -602,6 +602,10 @@ detected: boolean,
  */
 has_sessions: boolean, 
 /**
+ * O comando que entra nesta conta, para um terminal desta máquina.
+ */
+login: string, 
+/**
  * O statusline da conta repassa os limites do plano ao av ([`crate::statusline`]).
  */
 statusline: StatuslineState, 
@@ -2519,6 +2523,37 @@ export type PresetUsage = { preset_id: string, tasks: number, failed: number, co
  */
 api_equivalent_usd: number, };
 
+export type Problem = { 
+/**
+ * Único na lista, e o mesmo de uma leitura para a outra.
+ */
+id: string, severity: ProblemSeverity, 
+/**
+ * O problema em português, para quem não traduz o tipo.
+ */
+text: string, 
+/**
+ * O que resolve, o mais indicado primeiro. Vazio: a saída está no texto.
+ */
+remedies: Array<Remedy>, } & ({ "kind": "no_cli" } | { "kind": "cli_configured", agent: AgentKind, name: string, env: string, path: string, } | { "kind": "cli_version", agent: AgentKind, name: string, } | { "kind": "cli_login", agent: AgentKind, name: string, } | { "kind": "tool_configured", provider: IntegrationProvider, name: string, env: string, path: string, } | { "kind": "tool_login", provider: IntegrationProvider, name: string, } | { "kind": "editor_missing", command: string, } | { "kind": "sandbox" } | { "kind": "plugins_failed", plugins: Array<string>, } | { "kind": "plugins_blocked", plugins: Array<string>, } | { "kind": "plugin_usage", plugin: string, name: string, problem: PluginProblem, } | { "kind": "bus_lagged", count: number, } | { "kind": "unknown_lines", count: number, } | { "kind": "benchmarks_stale" } | { "kind": "task_failed", task: string, title: string, agent: AgentKind, cause: FailureKind | null, interrupted: boolean, });
+
+export type ProblemKind = { "kind": "no_cli" } | { "kind": "cli_configured", agent: AgentKind, name: string, env: string, path: string, } | { "kind": "cli_version", agent: AgentKind, name: string, } | { "kind": "cli_login", agent: AgentKind, name: string, } | { "kind": "tool_configured", provider: IntegrationProvider, name: string, env: string, path: string, } | { "kind": "tool_login", provider: IntegrationProvider, name: string, } | { "kind": "editor_missing", command: string, } | { "kind": "sandbox" } | { "kind": "plugins_failed", plugins: Array<string>, } | { "kind": "plugins_blocked", plugins: Array<string>, } | { "kind": "plugin_usage", plugin: string, name: string, problem: PluginProblem, } | { "kind": "bus_lagged", count: number, } | { "kind": "unknown_lines", count: number, } | { "kind": "benchmarks_stale" } | { "kind": "task_failed", task: string, title: string, agent: AgentKind, cause: FailureKind | null, interrupted: boolean, };
+
+/**
+ * A resposta de `GET /api/problems`.
+ */
+export type ProblemReport = { 
+/**
+ * Os erros primeiro; as tarefas que falharam, no fim.
+ */
+problems: Array<Problem>, 
+/**
+ * Quando as CLIs e os logins foram conferidos. `None`: ainda não foram, e a lista não fala deles.
+ */
+checked_at: string | null, };
+
+export type ProblemSeverity = "error" | "warning";
+
 /**
  * O que o app precisa saber de um perfil (`GET /api/service-profiles`).
  */
@@ -2859,6 +2894,17 @@ url: string,
  * As notas, em Markdown.
  */
 notes: string, };
+
+export type Remedy = { action: RemedyAction, 
+/**
+ * O comando de `login`, já na conta certa.
+ */
+command?: string, };
+
+/**
+ * O que um cliente pode oferecer. Quem executa é a ação que ele já tem para isso.
+ */
+export type RemedyAction = "login" | "retry" | "edit_retry" | "fresh" | "handoff";
 
 /**
  * O remote do git de um repositório.
@@ -4221,7 +4267,11 @@ export type TaskSummary = { id: string, status: TaskStatus, created_at: string, 
 /**
  * Conversa do Chat: o app abre a tela dela em `/chat`.
  */
-chat?: boolean, role: string | null, source: WorkItemRef | null, preset_id: string | null, after?: string | null, start_at?: string | null, };
+chat?: boolean, role: string | null, source: WorkItemRef | null, preset_id: string | null, 
+/**
+ * Conta do Claude Code em que rodou: se faltou login, é nela que o usuário entra.
+ */
+account?: string | null, after?: string | null, start_at?: string | null, };
 
 /**
  * Cópia de trabalho isolada de uma tarefa (`git worktree` numa branch `av/…`).

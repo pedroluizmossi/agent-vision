@@ -400,6 +400,11 @@ pub trait Adapter: Sync {
         self.after_turn(probe).and_then(|extras| extras.session_tokens)
     }
 
+    /// Argumentos do comando com que o usuário entra na conta, num terminal ([`crate::problems::login_command`]).
+    fn login_args(&self) -> &'static [&'static str] {
+        &["login"]
+    }
+
     /// Argumentos de um comando de status que diz se há login, local e sem efeito colateral
     /// (`Manager::agent_login`); `None`: a CLI não tem um, e o app mostra só binário e versão.
     fn login_status_args(&self) -> Option<&'static [&'static str]> {

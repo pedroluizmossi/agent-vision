@@ -42,6 +42,36 @@ test("falha por limite de uso explica e reenvia", async () => {
   await waitFor(() => expect(retry).toHaveBeenCalledWith(queued.id));
 });
 
+test("falha por login abre o terminal na conta em que a tarefa rodou", async () => {
+  const loggedOut = { ...queued, failure: "auth", account: "claude-work", session_id: "s1", worktree: null } as Task;
+  vi.spyOn(api, "tasks").mockResolvedValue([loggedOut]);
+  vi.spyOn(api, "task").mockResolvedValue(loggedOut);
+  vi.spyOn(api, "events").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, failed: 1 });
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  const account = { detected: true, has_sessions: true, statusline: "none", cache_ttl_effective: "5m", cache_ttl_default: "5m" } as const;
+  vi.spyOn(api, "claudeAccounts").mockResolvedValue({ automatic: true, accounts: [
+    { ...account, name: "claude", path: "/home/ana/.claude", login: "claude auth login", primary: true },
+    { ...account, name: "claude-work", path: "/home/ana/.claude-work", login: "CLAUDE_CONFIG_DIR=/home/ana/.claude-work claude auth login", primary: false },
+  ] });
+  const run = vi.spyOn(api, "runInTerminal").mockRejectedValue(new Error("sem terminal no teste"));
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [`/tasks/${loggedOut.id}`] }))} /></QueryClientProvider>);
+  const hint = within(await screen.findByRole("status", { name: "Por que a tarefa falhou" }));
+  expect(await hint.findByText("CLAUDE_CONFIG_DIR=/home/ana/.claude-work claude auth login")).toBeTruthy();
+  // O mais indicado vem primeiro.
+  expect(hint.getAllByRole("button").map((b) => b.textContent?.trim())).toEqual(["", "Fazer login", "Reenviar", "Continuar com outro agent"]);
+  fireEvent.click(hint.getByRole("button", { name: "Fazer login" }));
+  await waitFor(() => expect(run).toHaveBeenCalledWith(expect.objectContaining({ cwd: loggedOut.cwd, command: "CLAUDE_CONFIG_DIR=/home/ana/.claude-work claude auth login" })));
+});
+
 test("falha por tempo máximo oferece editar e reenviar", async () => {
   const timedOut = { ...queued, failure: "timeout" } as Task;
   vi.spyOn(api, "tasks").mockResolvedValue([timedOut]);

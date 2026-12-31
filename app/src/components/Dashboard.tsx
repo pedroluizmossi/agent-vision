@@ -78,6 +78,7 @@ import { plainText } from "@/lib/work-item-list";
 import type { DelegatePrefill } from "@/lib/ask-agent";
 import { BlocksItem, BlocksList, BlocksRoot } from "./board/blocks-parts";
 import { ActionButton } from "./ActionButton";
+import { FailureActions } from "./FailureActions";
 import { AgentChip, BrandDot, StatusBadge, StatusDot } from "./StatusBadge";
 import { AgentFace, TaskCli, TaskMark } from "./TaskFace";
 import { PlainButton } from "@/components/PlainButton";
@@ -173,9 +174,7 @@ export function Dashboard() {
                   <GitBranchIcon aria-hidden /> <span>{t("home.inspect")}</span>
                 </ActionButton>
               ) : failed ? (
-                <ActionButton id="task.retry" target={{ kind: "task", task, summary: true }} aria-label={t("home.retry", { title })}>
-                  <RotateCcwIcon aria-hidden /> <span>{t("home.retryAction")}</span>
-                </ActionButton>
+                <FailureActions task={task} compact title={title} />
               ) : (
                 <Button render={<Link to={conversationRoute(task)} params={{ taskId: task.id }} search={(s) => s} />} className="no-underline">
                   {t(waitsForYou(task) ? "home.permission" : asks(task) ? "home.reply" : "home.inspect")}

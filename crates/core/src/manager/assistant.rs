@@ -49,6 +49,7 @@ use crate::integrations::{ProjectRef, ProviderId};
 use crate::assistant::{self, ActionClass, ActionState, AssistantAction, AssistantLevel, AssistantSettings, DecidedBy, Reach};
 use crate::cuts;
 use crate::orchestration_profiles::OrchestrationProfile;
+use crate::problems::{ProblemKind, Remedy};
 use crate::providers::Capability;
 use crate::task_pull::PullText;
 use crate::work::WorkItem;
@@ -454,6 +455,7 @@ impl Manager {
     pub async fn assistant_call(&self, task: Uuid, tool: &str, arguments: &Value) -> Result<String> {
         match assistant::class_of(tool).ok_or_else(|| invalid(format!("ferramenta desconhecida: {tool}")))? {
             ActionClass::Read if tool == "task_wait" => self.assistant_wait(task, arguments).await,
+            ActionClass::Read if tool == "problems" => self.assistant_problems(task).await,
             ActionClass::Read if matches!(tool, "integrations" | "work_items" | "work_item") => self.assistant_integrations(task, tool, arguments).await,
             ActionClass::Read if tool == "plan_proposal" => {
                 let mgr = self.clone();
@@ -481,6 +483,28 @@ impl Manager {
             }
             ActionClass::Change | ActionClass::Guarded => self.assistant_change(task, tool, arguments).await,
         }
+    }
+
+    /// O que não está bem agora. Confere as CLIs: uma leitura velha aqui viraria um conselho errado.
+    async fn assistant_problems(&self, task: Uuid) -> Result<String> {
+        let mgr = self.clone();
+        super::blocking_op(move || mgr.assistant_conversation(task).map(drop)).await?;
+        let rows: Vec<Value> = self
+            .problems(true)
+            .await?
+            .problems
+            .iter()
+            .map(|problem| {
+                let fixes: Vec<String> = problem.remedies.iter().map(Remedy::text).collect();
+                let mut row = json!({ "severity": problem.severity, "problem": problem.text, "fixes": fixes });
+                if let ProblemKind::TaskFailed { task, .. } = &problem.kind {
+                    row["task"] = json!(task);
+                }
+                row
+            })
+            .collect();
+        let note = rows.is_empty().then_some("nada errado agora");
+        Ok(compact(&json!({ "problems": rows, "note": note })))
     }
 
     /// As leituras das integrações: consultam o provedor, com o login que ele já tem. O que vem de um item é texto de
@@ -816,7 +840,7 @@ impl Manager {
             // Valem para todos os projetos, ou criam um novo.
             "project_add" | "workspace_create" | "preset_create" => outside(None),
             "task_delegate" => outside(prepared["project"].as_str().and_then(|id| id.parse().ok())),
-            "task_message" | "task_cancel" | "pull_publish" => {
+            "task_message" | "task_cancel" | "task_retry" | "pull_publish" => {
                 let target = self.assistant_target(arguments)?;
                 outside(project_of_task(&target)?)
             }
@@ -857,6 +881,11 @@ impl Manager {
                 if target.status.is_settled() {
                     return Err(invalid("a tarefa já terminou: não há o que cancelar"));
                 }
+                (json!({ "id": target.id, "title": task_title(&target) }), if own(&target) { None } else { foreign() })
+            }
+            "task_retry" => {
+                let target = self.assistant_target(arguments)?;
+                self.check_retry(&target)?;
                 (json!({ "id": target.id, "title": task_title(&target) }), if own(&target) { None } else { foreign() })
             }
             "workspace_create" => {
@@ -936,6 +965,16 @@ impl Manager {
             return Err(invalid("uma conversa do assistente não é alvo destas ferramentas"));
         }
         Ok(target)
+    }
+
+    fn check_retry(&self, target: &Task) -> Result<()> {
+        if !matches!(target.status, crate::TaskStatus::Failed | crate::TaskStatus::Cancelled) {
+            return Err(invalid("só se reenvia uma tarefa que falhou ou foi cancelada"));
+        }
+        if self.inner.store.was_retried(target.id)? {
+            return Err(invalid("a tarefa já foi reenviada"));
+        }
+        Ok(())
     }
 
     fn assistant_prepare_preset(&self, conversation: &Task, arguments: &Value) -> Result<Value> {
@@ -1269,6 +1308,18 @@ impl Manager {
                 let id = uuid("id")?;
                 self.cancel_by(id, crate::model::CancelledBy::Assistant)?;
                 Ok(compact(&json!({ "id": id, "cancelled": true })))
+            }
+            "task_retry" => {
+                let target = self.get_task(uuid("id")?)?;
+                // O usuário pode ter reenviado enquanto o pedido esperava o clique.
+                self.check_retry(&target)?;
+                // A subtarefa desta conversa continua sendo dela, e o resultado volta sozinho.
+                let own = target.parent_id == Some(conversation.id);
+                let task = self.retry_asked(target.id, BTreeMap::new(), own, false)?;
+                if own {
+                    self.deliver(conversation.id);
+                }
+                Ok(compact(&json!({ "id": task.id, "status": task.status, "retry_of": target.id })))
             }
             "workspace_create" => {
                 let projects: Vec<Uuid> = arguments["projects"].as_array().map(|list| list.iter().filter_map(|id| id.as_str()?.parse().ok()).collect()).unwrap_or_default();

@@ -259,6 +259,12 @@ impl Store {
         Ok(rows)
     }
 
+    /// Há um reenvio desta tarefa.
+    pub fn was_retried(&self, id: Uuid) -> anyhow::Result<bool> {
+        let sql = "SELECT EXISTS(SELECT 1 FROM tasks WHERE json_extract(data, '$.retry_of') = ?1)";
+        Ok(self.read().query_row(sql, [id.to_string()], |row| row.get(0))?)
+    }
+
     pub(super) fn dashboard_sql() -> String {
         format!(
             "WITH recentes AS (

@@ -16,7 +16,7 @@
 //! - **Sem o clique, só o que uma rota com linha na tabela de escopos do daemon já faz.** O que é só do token
 //!   mestre (cadastrar um serviço) só entra na classe que sempre pede o clique: quem
 //!   executa, então, é a resposta do usuário, numa rota do token mestre.
-//! - **Mensagem e cancelamento sem clique só nas tarefas que a conversa criou** ([`META_FROM`]); nas outras,
+//! - **Mensagem, cancelamento e reenvio sem clique só nas tarefas que a conversa criou** ([`META_FROM`]); nas outras,
 //!   pedem o clique.
 //! - **O nível nunca é mudado por ferramenta.** O padrão do daemon (`settings`) e o da conversa
 //!   ([`META_LEVEL`]) só mudam com o token mestre.
@@ -379,6 +379,13 @@ pub const TOOLS: &[Tool] = &[
         ],
     },
     Tool {
+        name: "problems",
+        doc: "O que não está bem no agent-vision agora: CLI que não responde ou sem login, serviço sem login, plugin com falha e as \
+              tarefas que falharam e ninguém reenviou, cada um com a causa e o que resolve. Confere as CLIs na hora: demora alguns \
+              segundos.",
+        params: &[],
+    },
+    Tool {
         name: "task_wait",
         doc: "Espera tarefas terminarem e devolve o estado e a resposta de cada uma. Volta antes se todas terminarem; \
               no fim do prazo devolve como estão.",
@@ -441,6 +448,13 @@ pub const TOOLS: &[Tool] = &[
         name: "task_cancel",
         doc: "Interrompe uma tarefa que está rodando ou na fila, com as subtarefas dela. Numa tarefa que esta \
               conversa delegou segue o nível; em qualquer outra, espera o usuário aprovar.",
+        params: &[param("id", ParamKind::Text, true, "O id da tarefa, ou o começo dele.")],
+    },
+    Tool {
+        name: "task_retry",
+        doc: "Reenvia uma tarefa que falhou ou foi cancelada, com o mesmo pedido, como uma tarefa nova. Antes, resolva a causa \
+              (`problems` diz qual é): sem login ou com o limite esgotado, ela falha de novo. Numa tarefa que esta conversa delegou \
+              segue o nível; em qualquer outra, espera o usuário aprovar.",
         params: &[param("id", ParamKind::Text, true, "O id da tarefa, ou o começo dele.")],
     },
     Tool {
@@ -526,9 +540,9 @@ pub const TOOLS: &[Tool] = &[
 pub fn class_of(tool: &str) -> Option<ActionClass> {
     match tool {
         "projects" | "workspaces" | "presets" | "conversations" | "conversation" | "task_wait" | "list_services" | "bots" | "schedules" | "integrations"
-        | "work_items" | "work_item" | "plan_proposal" | "guide_search" | "guide_page" => Some(ActionClass::Read),
+        | "work_items" | "work_item" | "plan_proposal" | "guide_search" | "guide_page" | "problems" => Some(ActionClass::Read),
         "plan_revise" => Some(ActionClass::Draft),
-        "project_add" | "task_delegate" | "task_message" | "task_cancel" | "workspace_create" | "preset_create" | "pull_publish" => Some(ActionClass::Change),
+        "project_add" | "task_delegate" | "task_message" | "task_cancel" | "task_retry" | "workspace_create" | "preset_create" | "pull_publish" => Some(ActionClass::Change),
         "service_create" | "worktree_merge" | "worktree_discard" | "task_delete" | "project_remove" => Some(ActionClass::Guarded),
         _ => None,
     }
@@ -536,19 +550,21 @@ pub fn class_of(tool: &str) -> Option<ActionClass> {
 
 /// O que o servidor MCP diz ao assistente junto com [`TOOLS`].
 pub const INSTRUCTIONS: &str = "Você controla o agent-vision por estas ferramentas. `projects`, `workspaces`, \
-`presets`, `conversations`, `conversation`, `task_wait`, `list_services`, `bots`, `schedules`, `integrations`, `work_items`, `work_item`, `plan_proposal`, `guide_search` e `guide_page` \
-só leem: use-as para responder antes de perguntar ao usuário. Numa pergunta sobre o próprio agent-vision, procure em `guide_search` e \
+`presets`, `conversations`, `conversation`, `task_wait`, `list_services`, `bots`, `schedules`, `integrations`, `work_items`, `work_item`, `plan_proposal`, `guide_search`, `guide_page` e `problems` \
+só leem: use-as para responder antes de perguntar ao usuário. Quando algo não funciona, ou ele perguntar se está tudo certo, leia \
+`problems` antes de responder: cada linha traz a causa e o que resolve. O login é sempre do usuário: mostre o comando num bloco \
+```sh e, depois que ele entrar, reenvie a tarefa com `task_retry`. Numa pergunta sobre o próprio agent-vision, procure em `guide_search` e \
 responda pelo que está lá, em poucos passos e com os nomes que aparecem na tela; se não achar, diga que não achou. Termine com os links que \
 ajudam, em Markdown e com o endereço como veio: `[Abrir Agendamentos](av:open/schedules)` leva à tela e `[Agendamentos](av:docs/...)`, à \
 documentação. A mensagem pode terminar com uma linha `[Tela atual: ...]` (ou `[Current screen: ...]`), escrita pelo \
 app: é onde o usuário está, e é a ela que \"esta tela\", \"esta tarefa\" ou \"este projeto\" se refere. Quando ele pedir algo a um agent pelo nome, \
 procure primeiro em `conversations` com `active` e em `presets`: se já há uma conversa dele sobre o assunto, use `task_message`; senão, \
-`task_delegate`; com mais de uma possível, pergunte qual. `project_add`, `task_delegate`, `task_message`, `task_cancel`, \
+`task_delegate`; com mais de uma possível, pergunte qual. `project_add`, `task_delegate`, `task_message`, `task_cancel`, `task_retry`, \
 `workspace_create` e `preset_create` mudam o agent-vision: conforme o nível que o usuário escolheu, executam na hora \
 ou ficam pendentes até ele aprovar na conversa. `pull_publish` também segue o nível, mas a \
 configuração do plugin pode pedir a aprovação: ao abrir, mande `title` e `body` no modelo do projeto. `service_create`, \
 `worktree_merge`, `worktree_discard`, `task_delete` e `project_remove` sempre esperam a aprovação dele, e mensagem, \
-cancelamento ou pull request de uma tarefa que você não delegou também. Quando a resposta for \"pendente\", diga ao usuário o que está esperando a \
+cancelamento, reenvio ou pull request de uma tarefa que você não delegou também. Quando a resposta for \"pendente\", diga ao usuário o que está esperando a \
 aprovação dele e pare: o resultado chega numa mensagem, e repetir a chamada só cria outro pedido. Só peça o que não \
 tem volta quando o usuário pediu isso com clareza. No nível total a sua própria sessão roda comandos e edita arquivos: faça direto o que é rápido. No nível perguntar \
 ela é só leitura. Para trabalho longo, em paralelo ou no código de um projeto, cadastre o projeto se preciso e \
@@ -660,6 +676,7 @@ pub fn summarize(tool: &str, arguments: &Value) -> String {
             format!("Mandar mensagem à tarefa {}: {first}", text("title"))
         }
         "task_cancel" => format!("Cancelar a tarefa {}", text("title")),
+        "task_retry" => format!("Reenviar a tarefa {}", text("title")),
         "workspace_create" => {
             let names: Vec<&str> = arguments["project_names"].as_array().map(|list| list.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
             match names.as_slice() {

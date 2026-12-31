@@ -15,18 +15,21 @@ import { useFieldHighlight } from "@/hooks/use-field-highlight";
 import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { keys } from "@/lib/daemon/cache";
-import { recheckAgentVersion } from "@/lib/daemon";
+import { recheckAgentVersion, useAgents, useAgentVersions, useSystemTools } from "@/lib/daemon";
 import { count } from "@/lib/format";
-import { PLUGIN_USAGE_KEY, PLUGINS_KEY } from "@/lib/plugins";
+import { PLUGINS_KEY, usePlugins } from "@/lib/plugins";
+import { problemField, problemGroup, problemGroups, problemTarget, type SystemProblem } from "@/lib/problems";
 import { useResourceUsage, usageParts } from "@/lib/services";
-import { problemGroups, type Problem } from "@/lib/system-diagnostics";
 import { useSystemProblems } from "@/lib/use-system-problems";
-import { SYSTEM_GROUPS, systemField, systemTarget, systemTargetId, type SystemGroup } from "@/lib/system-fields";
+import { SYSTEM_GROUPS, systemField, systemTargetId, type SystemGroup } from "@/lib/system-fields";
 
 export { ToolsSection };
 
 /** O problema de uma CLI de agent se resolve na página dela, em Agents. */
-const isHere = (problem: Problem) => !systemField(problem.field)?.agent;
+const isHere = (problem: SystemProblem) => {
+  const field = systemField(problemField(problem));
+  return !!field && !field.agent;
+};
 
 /**
  * Como o daemon está rodando: o estado da conexão e um resumo no topo, a lista "Atenção" com os problemas e
@@ -37,11 +40,14 @@ export function SystemPanel({ active, target }: { active: boolean; target?: stri
   const { t } = useTranslation();
   const qc = useQueryClient();
   const usage = usageParts(t, useResourceUsage(active).data?.daemon);
-  const { input: problemInput, versions, connection, problems } = useSystemProblems(active);
-  const { system: info, health, plugins } = problemInput;
+  const { system: info, health, connection, problems } = useSystemProblems(active);
+  const agents = useAgents().data ?? [];
+  const tools = useSystemTools(active).data;
+  const plugins = usePlugins(active).data;
+  const { versions, errors: versionErrors } = useAgentVersions(agents.filter((agent) => agent.available).map((agent) => agent.kind), active);
   const byGroup = useMemo(() => {
-    const map = new Map<SystemGroup, Problem[]>();
-    for (const problem of problems.filter(isHere)) map.set(problem.group, [...(map.get(problem.group) ?? []), problem]);
+    const map = new Map<SystemGroup, SystemProblem[]>();
+    for (const problem of problems.filter(isHere)) map.set(problemGroup(problem), [...(map.get(problemGroup(problem)) ?? []), problem]);
     return map;
   }, [problems]);
 
@@ -73,18 +79,19 @@ export function SystemPanel({ active, target }: { active: boolean; target?: stri
   const [checking, setChecking] = useState(false);
   const recheck = async () => {
     setChecking(true);
+    // Primeiro quais CLIs existem. O resto vai junto: o daemon abre cada CLI uma vez para as três consultas que a pedem.
+    await qc.refetchQueries({ queryKey: keys.agents });
+    const fresh = qc.getQueryData<AgentInfo[]>(keys.agents) ?? [];
     await Promise.all([
       qc.refetchQueries({ queryKey: ["system"], exact: true }),
       qc.refetchQueries({ queryKey: ["health"], exact: true }),
-      qc.refetchQueries({ queryKey: keys.agents }),
+      qc.refetchQueries({ queryKey: keys.problemsCheck }),
       qc.refetchQueries({ queryKey: ["system-tools"] }),
+      ...fresh.filter((agent) => agent.available).map((agent) => recheckAgentVersion(qc, agent.kind)),
       qc.refetchQueries({ queryKey: PLUGINS_KEY, exact: true }),
-      qc.refetchQueries({ queryKey: PLUGIN_USAGE_KEY }),
       qc.refetchQueries({ queryKey: ["resource-usage"] }),
       qc.refetchQueries({ queryKey: ["app-memory-breakdown"] }),
     ]);
-    const fresh = qc.getQueryData<AgentInfo[]>(keys.agents) ?? [];
-    await Promise.all(fresh.filter((agent) => agent.available).map((agent) => recheckAgentVersion(qc, agent.kind)));
     setChecking(false);
   };
 
@@ -108,10 +115,10 @@ export function SystemPanel({ active, target }: { active: boolean; target?: stri
         <SystemOverview connection={connection} info={info} health={health} usage={usage} checking={checking}
           onRecheck={() => void recheck()}
           tools={info && (
-            <DiagnosticsExport input={() => ({ ...problemInput, versions, connection, problems, now: new Date() })} />
+            <DiagnosticsExport input={() => ({ system: info, health, agents, tools, plugins, versions, versionErrors, connection, problems, now: new Date() })} />
           )} />
         <SystemAttention problems={problems} onOpen={(problem) =>
-          isHere(problem) ? reveal(problem.field) : runAction("app.settings", { field: systemTarget(problem.field) })} />
+          isHere(problem) ? reveal(problemField(problem)) : runAction("app.settings", problemTarget(problem))} />
         {info && (
           <Accordion multiple value={open} onValueChange={(value) => setOpen([...(value as string[])])} className="flex max-w-none flex-col gap-2 border-t-0">
             {SYSTEM_GROUPS.map((group) => {

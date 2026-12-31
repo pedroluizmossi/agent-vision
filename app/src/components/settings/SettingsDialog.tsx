@@ -1,5 +1,5 @@
 import { AgentFace } from "@/components/TaskFace";
-import { AGENT_LABEL, isAgentKind } from "@/api";
+import { AGENT_LABEL, isAgentKind, type ProblemSeverity } from "@/api";
 import { AGENT_KINDS, AgentPage, AgentsOverview, DefaultBadge } from "@/components/settings/AgentPage";
 import { Match, SettingQuery } from "./SettingTools";
 import { Fragment, useEffect, useRef, useState, type ComponentType } from "react";
@@ -67,8 +67,8 @@ import { runAction, useDialogAction } from "@/lib/actions";
 import { VersionLine } from "@/components/VersionStatus";
 import { useCliLinks } from "@/lib/connections";
 import { cx } from "@/lib/cx";
-import { useAgentVersions, useAgents, useHealth, useSystem, useSystemTools } from "@/lib/daemon";
-import { usePlugins, usePluginUsage } from "@/lib/plugins";
+import { useAgents } from "@/lib/daemon";
+import { usePlugins } from "@/lib/plugins";
 import {
   SETTINGS,
   SETTINGS_AREAS,
@@ -87,7 +87,8 @@ import {
   type SettingsSection,
   type SettingsTopic,
 } from "@/lib/settings-registry";
-import { settingsAttention, type Severity } from "@/lib/system-diagnostics";
+import { settingsAttention } from "@/lib/problems";
+import { useProblems } from "@/lib/use-system-problems";
 import { isOneOf, type UserSettings } from "@/lib/user-settings";
 import { fieldLabel, searchSystemFields, systemField, systemTarget, systemTargetId, type SystemField } from "@/lib/system-fields";
 
@@ -200,22 +201,15 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
   // As linhas da aba Sistema (só leitura) entram na busca pelo registro delas, com a variável `AV_*`.
   const systemFound = searching ? searchSystemFields(query, t) : [];
 
-  // Lê o que já está no cache (sem disparar subprocessos nem `/system` antes da aba abrir) para sinalizar problemas.
+  // A lista barata do daemon: ele não abre processo para responder, e as conferências de outras telas já estão nela.
   const agents = useAgents().data;
-  const installedAgents = (agents ?? []).filter((a) => a.available).map((a) => a.kind);
-  const { errors: versionErrors } = useAgentVersions(installedAgents, false);
   const plugins = usePlugins().data;
-  const cliLinks = useCliLinks(open).data?.clis;
   const attention = settingsAttention({
+    problems: useProblems().data?.problems,
     defaultAgent: settings.agent,
     agents,
-    versionErrors,
-    cliLinks,
+    cliLinks: useCliLinks(open).data?.clis,
     plugins,
-    pluginUsage: usePluginUsage(false).data,
-    tools: useSystemTools(false).data,
-    system: useSystem(false).data,
-    health: useHealth(false).data,
   });
   const triggerTitle = attention.header
     ? t("settings.attentionTitle", { count: attention.header.count })
@@ -566,8 +560,8 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
 const RAIL_HIDDEN = "@xl/settings:@max-3xl/settings:hidden";
 const RAIL_SR = "@xl/settings:@max-3xl/settings:sr-only";
 const RAIL_CENTER = "@xl/settings:@max-3xl/settings:justify-center";
-const attentionDot = (severity: Severity) => (severity === "error" ? "bg-failed" : "bg-cancelled");
-const attentionText = (severity: Severity) => (severity === "error" ? "text-failed" : "text-cancelled");
+const attentionDot = (severity: ProblemSeverity) => (severity === "error" ? "bg-failed" : "bg-cancelled");
+const attentionText = (severity: ProblemSeverity) => (severity === "error" ? "text-failed" : "text-cancelled");
 
 /** O que se abre abaixo da área na lista: em CLIs, cada agent; nas outras, os tópicos dela. */
 function subsections(section: SettingsSection, t: TFunction): (readonly [id: string, label: string])[] {

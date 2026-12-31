@@ -31,7 +31,7 @@ struct Cli {
     addr: String,
 
     /// Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, kill, start, rm, send, retry, merge,
-    /// discard, watch, usage, agents, presets, models, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config
+    /// discard, watch, usage, doctor, agents, presets, models, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config
     /// import, favorites, bot, schedule, plugin).
     #[arg(long, global = true)]
     json: bool,
@@ -164,6 +164,9 @@ enum Command {
         #[arg(long, default_value_t = 30)]
         days: u32,
     },
+    /// Confere o que não está bem e o que resolve: CLIs e logins, serviços, plugins e tarefas que falharam. Sai com 1 se há
+    /// algum erro; aviso não muda o código de saída.
+    Doctor,
     /// Diagnóstico de plugins e ferramentas para mandar junto de um relato de problema, sem nomes de projeto, conexão ou
     /// endereço da empresa.
     Diagnostics {
@@ -1125,6 +1128,17 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 println!("{}: {}", target.name, render::pull_text(&report));
             }
         }
+        Command::Doctor => {
+            let report = client.problems(true).await?;
+            if cli.json {
+                print_json(&report)?;
+            } else {
+                render::doctor(&report);
+            }
+            if report.problems.iter().any(|problem| problem.severity == av_core::problems::Severity::Error) {
+                std::process::exit(1);
+            }
+        }
         Command::Diagnostics { command: DiagnosticsCommand::Export { output } } => {
             let report = serde_json::to_string_pretty(&client.diagnostics().await?)?;
             match output {
@@ -1259,7 +1273,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             } else {
                 for task in &tasks {
                     match task.failure.filter(|_| task.status == av_core::TaskStatus::Failed) {
-                        Some(kind) => println!("{} {} ({})", render::short(task.id), task.status.as_str(), render::failure_hint(kind)),
+                        Some(kind) => println!("{} {} ({})", render::short(task.id), task.status.as_str(), av_core::problems::failure_text(kind)),
                         None => println!("{} {}", render::short(task.id), task.status.as_str()),
                     }
                 }

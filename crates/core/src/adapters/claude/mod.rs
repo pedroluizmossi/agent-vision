@@ -56,6 +56,10 @@ impl Adapter for ClaudeCode {
         vec![("CLAUDE_CONFIG_DIR", crate::sessions::claude_config_env(home).map(Into::into))]
     }
 
+    fn login_args(&self) -> &'static [&'static str] {
+        &["auth", "login"]
+    }
+
     fn login_status_args(&self) -> Option<&'static [&'static str]> {
         Some(&["auth", "status", "--json"])
     }

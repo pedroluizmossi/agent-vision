@@ -21,7 +21,8 @@ edita arquivos pela própria CLI, e delega o que é longo, paralelo ou merece re
 descobrir por que algo não funciona ou pedir que ele cuide de uma tarefa ou conversa: "pede pro Revisor conferir o README".
 
 - **Saúde:** antes da primeira pergunta, o painel mostra o que não está bem no app, com o botão que leva ao conserto e o que pergunta ao
-  assistente. Isso funciona mesmo sem nenhuma CLI de agent instalada.
+  assistente. Se falta só o login de uma CLI, **Fazer login** abre um terminal com o comando. Isso funciona mesmo sem nenhuma CLI de agent
+  instalada, e a lista é a mesma da [aba Sistema](../../referencia/configuracoes-do-app.md#o-que-a-aba-mostra) e do `av doctor`.
 - **A tela atual:** a mensagem leva o nome da tela, da tarefa ou do projeto aberto, para "esta tarefa" fazer sentido. O topo do painel mostra o
   que vai, e um clique ali desliga.
 - **Respostas pela documentação:** ele procura na documentação da sua versão e termina com links que abrem a tela ou a seção certa.
@@ -229,6 +230,8 @@ Um bot chamado "assistente" vem antes: aí `@assistente` pede ao bot.
 | `projects`, `workspaces`, `presets` | Lista os projetos, os espaços de trabalho e os agents | sempre |
 | `conversations`, `conversation` | Pesquisa tarefas, chats e sessões locais e abre uma conversa | sempre |
 | `task_wait` | Espera uma ou mais tarefas terminarem | sempre |
+| `problems` | Confere o que não está bem (CLIs, logins, plugins, tarefas que falharam) e o que resolve cada um | sempre |
+| `guide_search`, `guide_page` | Procura e lê a documentação da sua versão | sempre |
 | `list_services`, `bots`, `schedules` | Lista os serviços cadastrados, os bots (se estão pausados e o que os dispara) e os agendamentos | sempre |
 | `integrations` | Mostra os provedores ligados, o que cada um atende e as fontes de itens do projeto | sempre |
 | `work_items`, `work_item` | Lista os itens de trabalho de uma fonte de um projeto e abre um deles, com a descrição e os comentários | sempre |
@@ -238,6 +241,7 @@ Um bot chamado "assistente" vem antes: aí `@assistente` pede ao bot.
 | `plan_proposal` | Lê a proposta de plano que espera você e o que você já aceitou nela | sempre |
 | `plan_revise` | Muda, acrescenta ou tira itens não aceitos dessa proposta | sempre: ela continua esperando o seu clique |
 | `task_message`, `task_cancel` | Manda mensagem a uma tarefa, ou a interrompe | conforme o nível nas tarefas que ele delegou; nas outras, só com o seu clique |
+| `task_retry` | Reenvia uma tarefa que falhou ou foi interrompida, igual ou com um complemento no pedido | conforme o nível nas tarefas que ele delegou; nas outras, só com o seu clique |
 | `workspace_create` | Cria um espaço de trabalho com os projetos dados | conforme o nível |
 | `preset_create` | Cria um agent (preset), com `read_only` ou `full` | conforme o nível |
 | `service_create` | Cadastra um serviço (um comando de shell) num projeto, com o arquivo `.env` e a preparação, se houver | só com o seu clique |

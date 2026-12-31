@@ -356,6 +356,7 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "plugins_changed") {
           void qc.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
           void qc.invalidateQueries({ queryKey: PLUGIN_USAGE_KEY });
+          void qc.invalidateQueries({ queryKey: keys.problems });
           invalidateProviders(qc);
         }
         else if (bus.kind === "packages_changed") {

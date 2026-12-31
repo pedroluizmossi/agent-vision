@@ -349,6 +349,32 @@ test("a falha mostra o motivo e reenvia dali, e a que já foi reenviada não apa
   await screen.findByText("Nada aguardando sua ação agora.");
 });
 
+test("cada falha traz o conserto da causa dela: login no terminal, ou o pedido de volta para mudar", async () => {
+  const loggedOut: Task = { ...base, status: "failed", asking: false, summary: "401", failure: "auth" };
+  const late: Task = { ...loggedOut, id: "44444444-2222-3333-4444-555555555555", prompt: "gerar o relatório", failure: "timeout" };
+  tasks = [loggedOut, late];
+  // O Delegar só abre com um projeto.
+  vi.spyOn(api, "projects").mockResolvedValue([{ id: "p1", name: "loja", path: "/dev/loja", created_at: ts }]);
+  vi.spyOn(api, "projectGit").mockResolvedValue(null);
+  vi.spyOn(api, "projectIntegrations").mockResolvedValue([]);
+  vi.spyOn(api, "models").mockResolvedValue([]);
+  const run = vi.spyOn(api, "runInTerminal").mockRejectedValue(new Error("sem terminal no teste"));
+  const retry = vi.spyOn(api, "retry");
+  renderAt();
+  await openInbox("2 aguardando você");
+  const item = await row("migrar o banco");
+  expect(item.getByRole("button", { name: "Reenviar migrar o banco" })).toBeTruthy();
+  fireEvent.click(item.getByRole("button", { name: "Fazer login: migrar o banco" }));
+  await waitFor(() => expect(run).toHaveBeenCalledWith(expect.objectContaining({ cwd: "/dev/loja", command: "codex login" })));
+  // Reenviar igual bateria no mesmo prazo: o pedido abre para editar.
+  const other = await row("gerar o relatório");
+  expect(other.queryByRole("button", { name: /^Reenviar/ })).toBeNull();
+  fireEvent.click(other.getByRole("button", { name: "Editar e reenviar: gerar o relatório" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
+  await waitFor(() => expect(dialog.getByRole<HTMLTextAreaElement>("textbox", { name: "Instruções" }).value).toBe("gerar o relatório"));
+  expect(retry).not.toHaveBeenCalled();
+});
+
 test("dispensar tudo vale para as revisões e nunca leva uma pergunta junto", async () => {
   tasks = [base, reviewed(1, "uma"), reviewed(2, "outra")];
   vi.spyOn(api, "worktreeChecks").mockResolvedValue([]);

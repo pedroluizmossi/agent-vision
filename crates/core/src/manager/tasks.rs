@@ -157,9 +157,14 @@ impl Manager {
     /// Como [`Manager::retry`], acrescentando `extra` ao `meta` copiado da original (o daemon marca ali
     /// o reenvio pedido por um plugin). `from_user`: quem reenvia é o usuário; o pedido só conta como dele se já era.
     pub fn retry_with(&self, id: Uuid, extra: BTreeMap<String, String>, from_user: bool) -> Result<Task> {
+        self.retry_asked(id, extra, false, from_user)
+    }
+
+    /// O reenvio que alguém pediu. `invoked`: quem pediu foi a tarefa mãe, e o resultado volta a ela.
+    pub(super) fn retry_asked(&self, id: Uuid, extra: BTreeMap<String, String>, invoked: bool, from_user: bool) -> Result<Task> {
         // O reenvio pedido toma o lugar do automático que ainda ia sair, também para quem acompanha a tarefa.
         let pending = self.inner.retrying.lock().unwrap().remove(&id);
-        let retried = self.retry_inner(id, false, extra, None, false, from_user);
+        let retried = self.retry_inner(id, false, extra, None, invoked, from_user);
         if pending {
             self.retry_settled(id, retried.as_ref().ok().map(|task| task.id));
         }

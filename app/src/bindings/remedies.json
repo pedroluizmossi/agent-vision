@@ -1,0 +1,28 @@
+{
+  "failures": {
+    "rate_limit": [
+      "retry",
+      "handoff"
+    ],
+    "auth": [
+      "login",
+      "retry",
+      "handoff"
+    ],
+    "network": [
+      "retry"
+    ],
+    "context": [
+      "fresh"
+    ],
+    "timeout": [
+      "edit_retry"
+    ]
+  },
+  "login": {
+    "claude_code": "claude auth login",
+    "codex": "codex login",
+    "omp": "omp login",
+    "agy": "agy login"
+  }
+}

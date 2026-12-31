@@ -618,13 +618,15 @@ de uso, login, rede, contexto ou tempo máximo). A tela da tarefa explica e ofer
 
 | Causa | Ação oferecida |
 | --- | --- |
-| limite de uso, rede | **Reenviar** |
-| login | o comando de login da CLI para copiar (`claude /login`, `codex login`, `omp`) e **Reenviar** |
+| limite de uso | **Reenviar** ou [**Continuar com outro agent**](sessoes.md#continuar-com-outro-agent) |
+| rede | **Reenviar** |
+| login | **Fazer login**, que abre um terminal com o comando da CLI já na conta da tarefa (também dá para copiar), e depois **Reenviar** |
 | contexto acabou | **Nova tarefa com resumo** |
 | tempo máximo | **Editar e reenviar** (reenviar igual repetiria o mesmo limite) |
 
-A causa também aparece no cartão do quadro, na lateral, na tela Tarefas, na comparação, em **Precisa de
-atenção** (visão geral), na notificação, no webhook e na CLI (`av ps`, `av show`, `av wait`).
+A causa também aparece no cartão do quadro, na lateral, na tela Tarefas, na comparação, na notificação, no webhook e na CLI (`av ps`,
+`av show`, `av wait`). **Sua atenção**, no Início, e [**Aguardando você**](README.md#aguardando-você) trazem os mesmos botões, e o
+`av doctor` lista as falhas sem reenvio com o que resolve cada uma.
 
 ### Interrompida
 

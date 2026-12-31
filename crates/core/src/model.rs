@@ -394,6 +394,10 @@ pub struct TaskSummary {
     pub source: Option<WorkItemRef>,
     #[serde(default)]
     pub preset_id: Option<Uuid>,
+    /// Conta do Claude Code em que rodou: se faltou login, é nela que o usuário entra.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub account: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

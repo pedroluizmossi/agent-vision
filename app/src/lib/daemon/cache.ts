@@ -41,6 +41,10 @@ export const keys = {
   task: (id: string) => ["task", id] as const,
   counts: ["task-counts"] as const,
   worktreeChecks: ["worktree-checks"] as const,
+  /** O que não está bem agora, sem abrir processo (`GET /api/problems`). */
+  problems: ["problems"] as const,
+  /** A conferência de verdade, que abre as CLIs: ao abrir a tela e ao pedir. */
+  problemsCheck: ["problems-check"] as const,
   usage: (days: number, source: UsageSource = "tasks") => ["usage", days, source] as const,
   projects: ["projects"] as const,
   sessionFolders: ["session-folders"] as const,

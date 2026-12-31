@@ -48,6 +48,7 @@ pub mod panels;
 pub mod paths;
 pub mod process;
 pub mod plugin_usage;
+pub mod problems;
 pub mod providers;
 pub mod questions;
 pub mod schedules;
@@ -71,6 +72,7 @@ pub mod work;
 pub mod work_watch;
 pub mod workflows;
 
+pub use cache::LastCheck;
 pub use git::{FileChange, FileDiff, GitCommit, GitInfo, TaskReview};
 pub use manager::{BOT_RUNS_PER_HOUR, Delegation, Health, Limits, MAX_TITLE_CHARS, Manager, ManagerError, MessageOptions, PermissionAnswer, ProjectRepoStatus, RESUME_MESSAGE, SubmitOptions, TaskServices, TerminalTurn};
 pub use model::*;

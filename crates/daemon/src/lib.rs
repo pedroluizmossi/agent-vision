@@ -39,6 +39,7 @@ pub mod update;
 mod tool_calls;
 mod tool_sources;
 mod origin;
+mod problem_facts;
 mod usage;
 mod vault;
 mod workflow_steps;
@@ -498,6 +499,8 @@ struct AppState {
     usage: std::sync::Arc<usage::Usage>,
     /// Plugins: manifestos e estado (`routes/plugins.rs`).
     plugins: std::sync::Arc<plugins::Registry>,
+    /// A última conferência das CLIs que guardam o login dos serviços (`problem_facts.rs`).
+    tool_checks: std::sync::Arc<problem_facts::ToolChecks>,
     /// Hospedeiro dos plugins: processos, estado de execução, logs e ferramentas (`plugins/host.rs`).
     plugin_hosts: std::sync::Arc<plugins::host::Hosts>,
     /// Aviso que `POST /api/shutdown` dá ao `serve`. `None` quando [`Config::api_shutdown`] é falso.
@@ -625,12 +628,15 @@ pub(crate) fn router_parts(
         packages: packages::Packages::from_env(&config.db_path, store_plugins, store_library),
         usage: std::sync::Arc::default(),
         plugins: registry,
+        tool_checks: std::sync::Arc::default(),
         plugin_hosts: plugin_hosts.clone(),
         api_stop: api_stop.clone(),
         work_sync: std::sync::Arc::default(),
         work_watch: std::sync::Arc::new(work_watch::WorkWatch::new(config.work_watch_secs)),
         vault,
     };
+    // Os fatos que faltam ao core para dizer o que não está bem.
+    state.manager.set_problem_host(problem_facts::DaemonFacts::new(&state));
     let origins: Vec<HeaderValue> = config
         .allowed_origins
         .iter()

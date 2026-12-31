@@ -730,6 +730,11 @@ impl Client {
         self.post("/skills/import", Some(&serde_json::json!({ "origin": origin, "name": name }))).await
     }
 
+    /// O que não está bem agora. `check` confere antes as CLIs e os logins.
+    pub async fn problems(&self, check: bool) -> anyhow::Result<av_core::problems::ProblemReport> {
+        self.get(&format!("/problems?check={check}")).await
+    }
+
     /// `GET /api/diagnostics`.
     pub async fn diagnostics(&self) -> anyhow::Result<av_core::diagnostics::Diagnostics> {
         self.get("/diagnostics").await
