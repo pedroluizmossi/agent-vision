@@ -52,6 +52,11 @@ test("a busca aceita as palavras fora de ordem, sem acento, e a etiqueta; ontem 
   expect(ids("", "yesterday")).toEqual(["a"]);
 });
 
+test("o filtro escrito à mão no endereço vale também quando é um número", () => {
+  expect(validateTaskTableSearch({ q: 404, label: 2026, period: "yesterday" })).toEqual({ q: "404", label: "2026", period: "yesterday" });
+  expect(validateTaskTableSearch({ q: {}, label: null })).toEqual({});
+});
+
 test("ordena o estado pela vida da tarefa, da fila ao fim", () => {
   const tasks = (["cancelled", "completed", "running", "blocked", "queued"] as const).map((status) => t(status, { status }));
   expect(sortTasks(tasks, { key: "status", dir: "asc" }, 0).map((x) => x.id)).toEqual(["queued", "running", "blocked", "completed", "cancelled"]);

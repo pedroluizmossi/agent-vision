@@ -83,7 +83,7 @@ import { useNativeBrowserLink } from "@/lib/native-browser";
 import { usePlugins } from "@/lib/plugins";
 import { applyAppearance, loadUserSettings, saveUserSettings, type UserSettings } from "@/lib/user-settings";
 import { getSidebarState, setLastLocation } from "@/lib/sidebar-state";
-import { tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, validateStoreSearch, validateTaskTableSearch } from "@/router-search";
+import { searchText, tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, validateStoreSearch, validateTaskTableSearch } from "@/router-search";
 import { validateBoardSearch } from "@/lib/board-view-search";
 import { BOT_TABS, type BotTab } from "@/lib/bots";
 import { useDocumentTitle } from "@/hooks/use-document-title";
@@ -158,7 +158,11 @@ function AppShell() {
     if (Object.keys(own).length === 0) return;
     setLocal((current) => {
       const next = { ...current, ...own };
-      saveUserSettings(next);
+      try {
+        saveUserSettings(next);
+      } catch {
+        // Sem espaço no navegador: a mudança vale até fechar o app, em vez de derrubar a tela.
+      }
       return next;
     });
   }, [saveRunDefaults, stopTrial, t]);
@@ -558,8 +562,10 @@ const chatRoute = createRoute({
 const searchRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/search",
-  validateSearch: (search: Record<string, unknown>): { q?: string } =>
-    typeof search.q === "string" && search.q ? { q: search.q } : {},
+  validateSearch: (search: Record<string, unknown>): { q?: string } => {
+    const q = searchText(search.q);
+    return q ? { q } : {};
+  },
   component: function SearchPage() {
     const { q } = searchRoute.useSearch();
     return <SearchView q={q ?? ""} />;
