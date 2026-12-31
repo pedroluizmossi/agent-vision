@@ -37,8 +37,8 @@ Com `--exit-on-eof`, também para quando a entrada padrão fecha (para quem sobe
 termine junto). Em todos ele para antes os serviços e as CLIs das tarefas em andamento, pela árvore de
 processos (o grupo no Linux, o Job Object no Windows), para nada do que abriu continuar rodando sem ele; as
 tarefas ficam como [interrompidas](../conceitos/ciclo-da-tarefa.md#interrompidas-na-subida-do-daemon) na
-próxima subida. Um `kill -9` não dá essa chance (no Windows, os jobs fecham com o daemon e levam tudo junto;
-ver [Windows](windows.md#o-que-muda-em-relação-ao-linux)). É a forma de manter os agents vivos
+próxima subida. Um `kill -9` não dá essa chance: no Linux, a subida seguinte encerra as CLIs que sobraram; no
+Windows, os jobs fecham com o daemon e levam tudo junto ([Windows](windows.md#o-que-muda-em-relação-ao-linux)). É a forma de manter os agents vivos
 independentemente do app: com um daemon já rodando, o app só se conecta a ele.
 
 ## Parar, ver e reiniciar: `av daemon stop`, `status` e `restart`
@@ -79,7 +79,8 @@ Um daemon anterior à 0.4.1 não manda o cabeçalho e aparece como "numa versão
 2. grava a saída em `<pasta de dados>/agent-vision/daemon.log` e avisa
    `daemon iniciado em segundo plano (log: ...)`. Se o arquivo passou de 5 MB, ele vira `daemon.log.1`
    (o `.1` anterior é apagado) e o daemon novo começa um arquivo limpo;
-3. espera até 5 s pela resposta. Se o daemon anterior ainda está soltando o banco, sobe o novo de novo, até cinco
+3. espera até 12 s pela resposta (depois de uma queda, a subida leva uns segundos encerrando as CLIs que
+   sobraram). Se o daemon anterior ainda está soltando o banco, sobe o novo de novo, até cinco
    vezes. Se ele não subir, sai com erro, com o motivo que ele deu e o caminho do log.
 
 Os outros comandos não sobem o daemon: sem ele, saem com
