@@ -116,6 +116,23 @@ conferem a documentação rodam sempre, no Rust do Linux e no app. Na `master` n
 | **Tauri (shell do app)** | Instala `libgtk-4-dev` e `libx11-dev` e roda `cargo clippy --locked -p agent-vision-app --all-targets` e `cargo test --locked -p agent-vision-app` com o `dist` do frontend (o `generate_context!` embute o frontend). |
 | **Tauri (shell do app, Windows)** | `cargo clippy` e `cargo test` do `agent-vision-app` no Windows, que compila o daemon embutido junto. |
 
+### Labels do PR
+
+`.github/workflows/pr-labels.yml` põe as labels de tamanho e de área em cada PR e as refaz a cada push. Não é preciso
+pôr nenhuma à mão, e uma troca manual dessas labels é desfeita. As outras labels ficam como estão.
+
+| Label | Como é calculada |
+| --- | --- |
+| `size: S`, `M`, `L` ou `XL` | Linhas adicionadas mais removidas: até 100, até 500, até 1500 e acima disso. |
+| `area: ...` | A área com mais linhas e as que somam 10% ou mais: `app`, `desktop`, `core`, `daemon`, `cli`, `plugins`, `site`, `docs` e `infra` (o resto). |
+
+Lockfiles, tipos gerados, imagens e fixtures só contam quando o PR não muda mais nada. As faixas e as pastas de cada área
+ficam no topo de `scripts/pr_labels.py`.
+
+Em PR de fork o GitHub só dá permissão de leitura ao workflow. O check falha até um mantenedor pôr as labels com
+`GH_REPO=pedroluizmossi/agent-vision python3 scripts/pr_labels.py <número>`. Depois disso ele só confere se elas existem;
+para refazer a conta após um push grande, rode o comando de novo.
+
 ### Análise de segurança (CodeQL)
 
 `.github/workflows/codeql.yml` procura falhas de segurança e mostra os alertas na aba **Security** do GitHub.
