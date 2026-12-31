@@ -88,7 +88,12 @@ function PreferenceRow({ item }: { item: Preference }) {
     remove.mutate(item.id, {
       onSuccess: () => void toast.success(t("agentPreferences.removed"), {
         description: item.text,
-        action: { label: t("agentPreferences.undo"), onAction: () => restore.mutate({ text: item.text }) },
+        // A linha já saiu da tela quando se clica: só a promessa traz a recusa.
+        action: {
+          label: t("agentPreferences.undo"),
+          onAction: () => void restore.mutateAsync({ text: item.text })
+            .catch((e: Error) => void toast.error(t("agentPreferences.restoreError"), { description: e.message })),
+        },
       }),
       onError: (e) => void toast.error(t("agentPreferences.removeError"), { description: e.message }),
     });
