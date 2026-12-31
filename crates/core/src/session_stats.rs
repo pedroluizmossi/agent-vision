@@ -723,32 +723,51 @@ fn index(
     task_sessions: &std::collections::HashSet<String>,
     pricing: &crate::store::SessionPricing,
 ) -> anyhow::Result<ScanOutput> {
-    use std::io::{Read, Seek, SeekFrom};
-
-    let mut report = ScanReport::default();
-    let mut limits: HashMap<LimitKey, LimitReading> = HashMap::new();
-    let mut tallies: HashMap<AgentKind, crate::formats::Tally> = HashMap::new();
+    let mut run = Indexing { store, task_sessions, pricing, report: ScanReport::default(), limits: HashMap::new(), tallies: HashMap::new() };
     for (session, root) in sessions {
-        report.files += 1;
-        let Ok(meta) = std::fs::metadata(&session.path) else { continue };
+        run.report.files += 1;
+        if let Err(e) = run.file(&session, root) {
+            // Um arquivo sem permissão ou trocado no meio da leitura fica para a próxima passada, sem parar as outras.
+            if e.downcast_ref::<std::io::Error>().is_none() {
+                return Err(e);
+            }
+            tracing::warn!("não deu para ler a sessão {}: {e}", session.path.display());
+        }
+    }
+    Ok((run.report, run.limits, run.tallies))
+}
+
+/// Uma passada do indexador em andamento.
+struct Indexing<'a> {
+    store: &'a crate::Store,
+    task_sessions: &'a std::collections::HashSet<String>,
+    pricing: &'a crate::store::SessionPricing,
+    report: ScanReport,
+    limits: HashMap<LimitKey, LimitReading>,
+    tallies: HashMap<AgentKind, crate::formats::Tally>,
+}
+
+impl Indexing<'_> {
+    fn file(&mut self, session: &crate::sessions::IndexableSession, root: Option<String>) -> anyhow::Result<()> {
+        use std::io::{Read, Seek, SeekFrom};
+
+        let Ok(meta) = std::fs::metadata(&session.path) else { return Ok(()) };
         let size = meta.len();
         let mtime = mtime_secs(&meta);
         let path = session.path.display().to_string();
         // O subagente (e o neto) de uma tarefa do av já conta na tarefa, como ela.
         let skipped = [Some(&session.id), session.parent.as_ref(), root.as_ref()]
             .into_iter()
-            .any(|id| id.is_some_and(|id| task_sessions.contains(id)));
+            .any(|id| id.is_some_and(|id| self.task_sessions.contains(id)));
         let parent = session.parent.clone();
-        let previous = store.session_file(session.agent, &session.id)?;
+        let previous = self.store.session_file(session.agent, &session.id)?;
         let unchanged = |p: &SessionFile| p.path == path && p.size == size && p.mtime == mtime && p.skipped == skipped && p.parent == parent;
         if previous.as_ref().is_some_and(|p| unchanged(p) && p.root == root) {
-            continue;
+            return Ok(());
         }
-        // Só a raiz mudou (o pai apareceu ou sumiu da lista): regrava a linha sem reler o arquivo.
-        let root_only = previous.as_ref().is_some_and(unchanged);
         let (cwd, title) = (session.cwd.as_deref(), session.title.as_deref());
         let mut handle = std::fs::File::open(&session.path)?;
-        let cursor = store.history_session_cursor(session.agent, &session.id)?;
+        let cursor = self.store.history_session_cursor(session.agent, &session.id)?;
         let mut history_offset = cursor.as_ref().map_or(0, |c| c.offset);
         let mut history_valid = history_offset <= size;
         let mut legacy_baseline = None;
@@ -771,7 +790,7 @@ fn index(
         // Prefixo que não confere (log truncado ou reescrito): o que foi gravado fica, e o cursor
         // recomeça do início com um piso de horário (`floor`), que vale para esta e as próximas leituras.
         if !history_valid && cursor.is_some() {
-            store.rebase_history_session_cursor(session.agent, &session.id)?;
+            self.store.rebase_history_session_cursor(session.agent, &session.id)?;
             history_offset = 0;
             history_valid = true;
             legacy_baseline = None;
@@ -803,19 +822,19 @@ fn index(
             // A posição refere-se a bytes do arquivo, não ao texto após substituição de UTF-8 inválido.
             let valid_utf8 = matches!(text, std::borrow::Cow::Borrowed(_));
             let mut parsed = parse_lines(session.agent, &text, &mut file.state);
-            tallies.entry(session.agent).or_default().merge(std::mem::take(&mut parsed.tally));
+            self.tallies.entry(session.agent).or_default().merge(std::mem::take(&mut parsed.tally));
             talked |= skipped && parent.is_none() && parsed.comms.iter().any(|e| e.between_sessions(session.agent));
             let chunk_at = file.offset;
             file.offset += (end + 1) as u64;
             sidecar.append(&mut parsed.comms);
             let update = if history_valid && file.offset > history_offset {
-                Some((pricing, crate::store::SessionUpdate { expected_offset: history_offset, fingerprint: fingerprint(&handle, file.offset)?,
+                Some((self.pricing, crate::store::SessionUpdate { expected_offset: history_offset, fingerprint: fingerprint(&handle, file.offset)?,
                     after_legacy: legacy_baseline, reject_legacy, chunk_at, samples: if valid_utf8 { &parsed.usage } else { &[] } }))
             } else {
                 None
             };
             let updated_history = update.is_some();
-            store.save_indexed_session_chunk(session.agent, &session.id, cwd, title, &file, reset, &parsed.buckets, &sidecar, update)?;
+            self.store.save_indexed_session_chunk(session.agent, &session.id, cwd, title, &file, reset, &parsed.buckets, &sidecar, update)?;
             if updated_history {
                 history_offset = file.offset;
                 legacy_baseline = None;
@@ -828,22 +847,22 @@ fn index(
             if let Some(reading) = parsed.limits {
                 let account = (session.agent == AgentKind::ClaudeCode).then(|| crate::sessions::claude_account_of(&session.path)).flatten();
                 let key = (session.agent, account);
-                if limits.get(&key).is_none_or(|old| old.at < reading.at) {
-                    limits.insert(key, reading);
+                if self.limits.get(&key).is_none_or(|old| old.at < reading.at) {
+                    self.limits.insert(key, reading);
                 }
             }
         }
-        if reset || !sidecar.is_empty() || (root_only && !saved) {
-            // Nada completo para ler ainda; registra o arquivo para não começar de novo (ou a raiz nova).
-            store.save_session_chunk(session.agent, &session.id, cwd, title, &file, reset, &HashMap::new(), &sidecar)?;
+        if !saved {
+            // Nada completo para ler ainda; registra o arquivo (ou a raiz nova) para a próxima passada não o abrir de novo.
+            self.store.save_session_chunk(session.agent, &session.id, cwd, title, &file, reset, &HashMap::new(), &sidecar)?;
         }
         // A sessão de execução tem histórico próprio e só produz aviso quando troca mensagem com outra.
-        report.updated += usize::from(!skipped);
+        self.report.updated += usize::from(!skipped);
         if talked || (!skipped && (saved || news)) {
-            report.changed.push(crate::model::SessionRef { agent: session.agent, id: session.id.clone(), root: file.root.clone() });
+            self.report.changed.push(crate::model::SessionRef { agent: session.agent, id: session.id.clone(), root: file.root.clone() });
         }
+        Ok(())
     }
-    Ok((report, limits, tallies))
 }
 
 /// Lê `buf` inteiro a partir de `offset` sem mexer na posição de leitura de `handle`: quem chama
@@ -1182,6 +1201,33 @@ mod tests {
         let (hot, _, _) = scan_hot(&store, &projects, 0, || Ok(tasks.clone())).unwrap();
         assert_eq!((hot.updated, hot.changed.len()), (1, 0), "um pedaço de linha não vira aviso");
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn um_arquivo_ilegivel_nao_para_a_passada_e_a_linha_pela_metade_nao_reabre_o_arquivo() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::Store::in_memory().unwrap();
+        let session = |id: &str| crate::sessions::IndexableSession {
+            agent: AgentKind::ClaudeCode, id: id.into(), path: dir.path().join(id), cwd: Some("/proj".into()), title: None, parent: None,
+        };
+        // Uma pasta no lugar do arquivo: existe, mas a leitura falha, como a de um arquivo sem permissão.
+        std::fs::create_dir(dir.path().join("ruim")).unwrap();
+        let line = r#"{"type":"assistant","timestamp":"2026-11-24T10:00:00Z","message":{"id":"m1","model":"claude-opus-5-5","content":[],"usage":{"input_tokens":2,"output_tokens":1}}}"#;
+        std::fs::write(dir.path().join("boa"), format!("{line}\n")).unwrap();
+        let pricing = store.history_session_pricing().unwrap();
+        let pass = || index(&store, [(session("ruim"), None), (session("boa"), None)], &Default::default(), &pricing).unwrap().0;
+        assert_eq!(pass().changed.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["boa"]);
+
+        // A CLI ainda escreve a linha seguinte: o tamanho visto fica gravado, e a posição continua no fim da última inteira.
+        std::fs::write(dir.path().join("boa"), format!("{line}\n{{\"type\"")).unwrap();
+        pass();
+        let saved = store.session_file(AgentKind::ClaudeCode, "boa").unwrap().unwrap();
+        assert_eq!((saved.size, saved.offset), (line.len() as u64 + 8, line.len() as u64 + 1));
+        assert_eq!(pass().updated, 0);
+        std::fs::write(dir.path().join("boa"), format!("{line}\n{}\n", line.replace("m1", "m2"))).unwrap();
+        pass();
+        let rows = store.session_stat_rows(Some((AgentKind::ClaudeCode, "boa"))).unwrap();
+        assert_eq!(rows.iter().map(|r| r.messages).sum::<u64>(), 2);
     }
 
     #[test]
