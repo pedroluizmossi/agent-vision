@@ -138,10 +138,13 @@ pub fn connection_name(raw: &str) -> String {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
         .collect();
-    while name.contains("__") {
-        name = name.replace("__", "_");
+    for (pair, one) in [("__", "_"), ("--", "-")] {
+        while name.contains(pair) {
+            name = name.replace(pair, one);
+        }
     }
-    let mut name: String = name.trim_start_matches(['-', '_']).chars().take(32).collect();
+    let name: String = name.trim_start_matches(['-', '_']).chars().take(32).collect();
+    let mut name = name.trim_end_matches(['-', '_']).to_owned();
     if name.is_empty() {
         name = "mcp".into();
     }
@@ -523,7 +526,7 @@ mod tests {
         let fixo = by("fixo");
         assert!(fixo.connection.credential.is_none());
         assert_eq!(fixo.warnings.len(), 2);
-        assert_eq!(by("Nome Estranho!").connection.name, "nome-estranho-");
+        assert_eq!(by("Nome Estranho!").connection.name, "nome-estranho");
     }
 
     #[test]
