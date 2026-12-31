@@ -968,7 +968,10 @@ impl<'a> ConversationParser<'a> {
                 let message = &row["message"];
                 let role = message["role"].as_str();
                 if role == Some("toolResult") {
-                    if let Some(kind) = tool_result(message, "toolCallId", "content", "isError") {
+                    if let Some(mut kind) = tool_result(message, "toolCallId", "content", "isError") {
+                        if let ConversationKind::ToolResult { patch, is_error: false, .. } = &mut kind && message["toolName"] == "edit" {
+                            *patch = crate::adapters::omp::edit_patch(&message["details"]);
+                        }
                         self.events.push(timestamp(kind));
                     }
                     return;
@@ -2440,6 +2443,16 @@ mod tests {
         assert!(images[0].image.data.is_some());
         assert!(codex_generated_images(root.path(), "../t1", turn).is_empty());
         assert!(codex_generated_images(root.path(), "outra", turn).is_empty());
+    }
+
+    #[test]
+    fn a_conversa_guardada_do_omp_leva_o_diff_da_edicao() {
+        let row = r#"{"type":"message","timestamp":"2026-11-23T02:00:00Z","message":{"role":"toolResult","toolCallId":"e1","toolName":"edit","content":[{"type":"text","text":"[a.txt#13A4]"}],"details":{"diff":" 1|antes\n+2|nova","path":"/projeto/a.txt","op":"update"},"isError":false}}"#;
+        let events = parse_conversation(row.as_bytes(), Agent::Omp, "s", false).unwrap();
+        let [ConversationKind::ToolResult { patch: Some(patch), .. }] = events.iter().map(|e| &e.kind).collect::<Vec<_>>()[..] else {
+            panic!("sem o diff da edição")
+        };
+        assert_eq!((patch.added, patch.removed, patch.diff.as_str()), (1, 0, " antes\n+nova"));
     }
 
     #[test]

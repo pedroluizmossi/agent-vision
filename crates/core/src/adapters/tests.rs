@@ -894,6 +894,20 @@ mod captured {
     }
 
     #[test]
+    fn a_edicao_do_omp_leva_o_diff_que_a_cli_mandou() {
+        let events = events(AgentKind::Omp, include_str!("fixtures/omp1.jsonl"));
+        let patches: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                EventKind::ToolResult { patch: Some(patch), .. } => Some((patch.added, patch.removed, patch.diff.as_str())),
+                _ => None,
+            })
+            .collect();
+        // O número de cada linha (`-1|`) sai: o app mostra o diff como o das outras CLIs.
+        assert_eq!(patches, [(1, 1, "-linha um\n+linha 1\n linha dois")]);
+    }
+
+    #[test]
     fn saida_cortada_diz_o_tamanho_que_tinha() {
         let limit = tool_output_chars();
         assert_eq!(truncate("curta"), ("curta".into(), None));
