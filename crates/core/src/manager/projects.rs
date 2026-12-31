@@ -343,8 +343,9 @@ impl Manager {
             else {
                 continue;
             };
-            // Sem conseguir conferir, conta como trabalho pendente: descartar a de lá sempre dá.
-            if git::contains_work(&claimed.1, based).ok().flatten().is_none() {
+            // Sem conseguir conferir, conta como trabalho pendente: descartar a de lá sempre dá. A que não mudou nada não
+            // tem o que perder, mesmo que o commit de onde partiu tenha sido reescrito aqui.
+            if git::contains_work(&claimed.1, based).ok().flatten().is_none() && !git::untouched(based).unwrap_or(false) {
                 return Err(ManagerError::Invalid(format!(
                     "a tarefa {} tem uma worktree criada a partir desta, com mudanças por mesclar; mescle ou descarte a dela antes",
                     &other.id.simple().to_string()[..8]

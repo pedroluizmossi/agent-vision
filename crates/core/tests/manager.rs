@@ -6357,3 +6357,46 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#,
     assert_eq!(std::fs::read_to_string(dir.join("filha.txt")).unwrap(), "trabalho da filha\n");
     cleanup(dir);
 }
+
+/// A subtarefa que não mudou nada não prende a de cima, mesmo quando esta reescreve o commit de onde a outra partiu.
+#[tokio::test]
+async fn subtarefa_sem_mudanca_nao_segura_a_worktree_de_cima() {
+    let dir = git_project();
+    let mgr = manager(fake_claude(
+        r#"while [ ! -f liberar ]; do sleep 0.02; done
+echo '{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}'
+echo '{"type":"result","subtype":"success","result":"ok"}'"#,
+    ));
+    let lead = mgr
+        .submit(TaskSpec { cwd: dir.display().to_string(), autonomy: Autonomy::Full, isolated: true, ..spec() })
+        .unwrap();
+    running(&mgr, lead.id).await;
+    let lead_dir = PathBuf::from(&mgr.get_task(lead.id).unwrap().worktree.unwrap().dir);
+    let commit = |args: &[&str]| {
+        let identity = ["-c", "user.name=Teste", "-c", "user.email=teste@example.com"];
+        let done = std::process::Command::new("git").arg("-C").arg(&lead_dir).args(identity).args(args).status().unwrap();
+        assert!(done.success(), "{args:?}");
+    };
+    std::fs::write(lead_dir.join("mae.txt"), "um\n").unwrap();
+    commit(&["add", "mae.txt"]);
+    commit(&["commit", "-q", "-m", "primeiro"]);
+
+    let child = mgr.delegate(lead.id, av_core::Delegation { isolated: Some(true), ..delegation("leia") }).unwrap();
+    running(&mgr, child.id).await;
+    let child_dir = PathBuf::from(&mgr.get_task(child.id).unwrap().worktree.unwrap().dir);
+    std::fs::write(child_dir.join("liberar"), "").unwrap();
+    wait_terminal(&mgr, child.id).await;
+    std::fs::remove_file(child_dir.join("liberar")).unwrap();
+
+    std::fs::write(lead_dir.join("mae.txt"), "um\ndois\n").unwrap();
+    commit(&["commit", "-q", "-a", "--amend", "-m", "reescrito"]);
+    std::fs::write(lead_dir.join("liberar"), "").unwrap();
+    wait_terminal(&mgr, lead.id).await;
+
+    mgr.merge_worktree(lead.id).await.unwrap();
+    assert_eq!(std::fs::read_to_string(dir.join("mae.txt")).unwrap(), "um\ndois\n");
+    // A que sobrou, sem nada próprio, ainda se descarta.
+    mgr.discard_worktree(child.id).await.unwrap();
+    assert!(!child_dir.exists());
+    cleanup(dir);
+}
