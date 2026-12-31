@@ -1348,7 +1348,8 @@ pub fn file_index(path: &Path) -> anyhow::Result<(Vec<String>, bool)> {
         // Só interessa o que há na pasta: sem isto, a libgit2 também compara o índice com a árvore do último commit.
         .show(git2::StatusShow::Workdir);
     if !prefix.is_empty() {
-        options.pathspec(&prefix)?;
+        // O nome da pasta vale como está escrito: `[`, `*` e `?` nele não são curingas.
+        options.pathspec(&prefix)?.disable_pathspec_match(true);
     }
     for status in repo.statuses(Some(&mut options))?.iter() {
         if status.status().contains(git2::Status::WT_NEW)
@@ -2268,6 +2269,16 @@ mod tests {
         assert_eq!(saida(&path, &["ls-tree", "-r", "--name-only", "HEAD", "fora"]), "fora/x.txt\nfora/y.txt\n");
         remove_worktree(&wt).unwrap();
         drop(repo);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn pasta_com_colchetes_no_nome_lista_os_arquivos_novos() {
+        let (dir, _repo) = repo_with_commit("colchetes");
+        let folder = dir.join("rotas [1]");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("nova.ts"), "x\n").unwrap();
+        assert_eq!(file_index(&folder).unwrap().0, ["nova.ts"]);
         fs::remove_dir_all(dir).unwrap();
     }
 
