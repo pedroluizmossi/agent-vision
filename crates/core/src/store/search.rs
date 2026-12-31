@@ -27,9 +27,9 @@ fn event_text() -> String {
 }
 
 const TASK_TEXT: &str = "json_extract(NEW.data, '$.prompt') || ' ' || ifnull(json_extract(NEW.data, '$.role'), '')
-    || ' ' || ifnull(json_extract(NEW.data, '$.summary'), '')";
+    || ' ' || ifnull(json_extract(NEW.data, '$.summary'), '') || ' ' || ifnull(json_extract(NEW.data, '$.title'), '')";
 
-/// Índice FTS5 de tarefas (seq 0: prompt, função e resultado) e eventos, mantido por triggers.
+/// Índice FTS5 de tarefas (seq 0: prompt, função, resultado e título) e eventos, mantido por triggers.
 /// Num banco antigo, a tabela nasce e é preenchida com o que já existe.
 pub(super) fn init_search(conn: &Connection) -> anyhow::Result<()> {
     let exists = has_table(conn, "search")?;
@@ -54,7 +54,7 @@ pub(super) fn init_search(conn: &Connection) -> anyhow::Result<()> {
         [&changed], |row| row.get(0),
     )?;
     if !conditional {
-        tx.execute_batch("DROP TRIGGER IF EXISTS search_task_update")?;
+        tx.execute_batch("DROP TRIGGER IF EXISTS search_task_update; DROP TRIGGER IF EXISTS search_task_insert;")?;
     }
     tx.execute_batch(&format!(
         "CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
@@ -90,6 +90,14 @@ pub(super) fn init_search(conn: &Connection) -> anyhow::Result<()> {
             old(TASK_TEXT),
             old(&event_text),
             old(&event_text),
+        ))?;
+    } else if !conditional {
+        // Um banco de antes de o título entrar no índice: refaz só a linha das tarefas que têm um.
+        let titled = "ifnull(json_extract(data, '$.title'), '') <> ''";
+        tx.execute_batch(&format!(
+            "DELETE FROM search WHERE seq = 0 AND task_id IN (SELECT id FROM tasks WHERE {titled});
+             INSERT INTO search (task_id, seq, kind, text) SELECT id, 0, 'task', {} FROM tasks WHERE {titled};",
+            TASK_TEXT.replace("NEW.", ""),
         ))?;
     }
     tx.commit()?;

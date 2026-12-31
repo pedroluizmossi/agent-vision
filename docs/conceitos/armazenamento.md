@@ -197,7 +197,7 @@ Num banco de antes do feed, a tabela nasce vazia no `open`: o histórico começa
 A tabela virtual `search` é um índice FTS5 (`tokenize = 'unicode61 remove_diacritics 2'`, então a busca
 ignora acentos e maiúsculas) com:
 
-- uma linha por tarefa (`seq` 0): prompt, função e resultado;
+- uma linha por tarefa (`seq` 0): prompt, função, resultado e título;
 - uma linha por evento legível: mensagem do usuário e do agent, resultado, erro e chamada de ferramenta
   (nome e os primeiros 2.000 caracteres da entrada). Raciocínio, stderr e linhas cruas ficam de fora.
 
