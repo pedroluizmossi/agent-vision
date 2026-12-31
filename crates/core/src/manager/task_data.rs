@@ -257,7 +257,10 @@ impl Manager {
         // Sem isto o arquivo do banco nunca encolhe: o SQLite só reaproveita o espaço.
         if report.tasks > 0 {
             match self.inner.store.compact() {
-                Ok(freed) => tracing::info!("limpeza: o banco devolveu {freed} bytes ao disco"),
+                Ok(freed) => {
+                    report.freed_bytes = freed;
+                    tracing::info!("limpeza: o banco devolveu {freed} bytes ao disco");
+                }
                 Err(e) => tracing::warn!("a limpeza apagou as tarefas, mas não deu para compactar o banco: {e:#}"),
             }
         }
@@ -695,6 +698,20 @@ mod tests {
         let ids = [mgr.changes(0, 1).unwrap().changes[0].task_id];
         let (waited, ()) = tokio::join!(mgr.wait_tasks(&ids, Duration::from_millis(200)), start);
         assert_eq!(waited.unwrap()[0].status, TaskStatus::Running);
+    }
+
+    #[test]
+    fn a_limpeza_diz_quanto_o_banco_encolheu() {
+        let dir = tempfile::tempdir().unwrap();
+        let mgr = Manager::with_limits(Store::open(&dir.path().join("av.db")).unwrap(), Default::default(), Default::default()).unwrap();
+        let mut old = task();
+        old.status = TaskStatus::Completed;
+        old.finished_at = Some(Utc::now() - chrono::Duration::days(60));
+        old.spec.prompt = "palavra ".repeat(100_000);
+        mgr.inner.store.save_task(&old).unwrap();
+        assert_eq!(mgr.prune(30, false, true).unwrap().freed_bytes, 0, "contar não apaga");
+        let report = mgr.prune(30, false, false).unwrap();
+        assert!(report.tasks == 1 && report.freed_bytes > 500_000, "{report:?}");
     }
 
     #[test]

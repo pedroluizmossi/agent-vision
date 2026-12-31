@@ -221,7 +221,7 @@ inválido responde 400.
 | DELETE | `/api/tasks/{id}/watches/{watch}` | Retira uma espera e devolve as que ficaram; 409 se ela não está mais aberta. |
 | POST | `/api/tasks/{id}/deliveries/retry` | Solta as entregas retidas (`held`), tenta de novo e devolve a lista; 409 com a CLI aberta. Só o token mestre. |
 | POST | `/api/tasks/cancel-all` | Cancela tudo o que não terminou (`queued`, `running`, `waiting` e `blocked`) `{project?}`, inclusive as subtarefas de uma tarefa que já terminou, que fica como está. O projeto de uma subtarefa é o da raiz. → `{cancelled}`, em quantas árvores algo parou. |
-| POST | `/api/tasks/prune` | Apaga as tarefas do usuário encerradas há mais de `days` dias, com subtarefas, eventos e worktrees. Corpo `{days, include_review?, dry_run?}` → `{tasks, subtasks, skipped, dry_run}`. |
+| POST | `/api/tasks/prune` | Apaga as tarefas do usuário encerradas há mais de `days` dias, com subtarefas, eventos e worktrees. Corpo `{days, include_review?, dry_run?}` → `{tasks, subtasks, skipped, dry_run, freed_bytes}` (`freed_bytes`: quanto o arquivo do banco encolheu). |
 
 #### Corpo de `POST /api/tasks`
 

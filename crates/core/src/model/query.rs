@@ -93,6 +93,10 @@ pub struct PruneReport {
     /// Pularam porque não deu para apagar agora: subtarefa ou revisor rodando, worktree que não saiu.
     pub skipped: usize,
     pub dry_run: bool,
+    /// Quanto o arquivo do banco encolheu, em bytes.
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub freed_bytes: u64,
 }
 
 /// Uma tarefa encontrada pela busca (`GET /api/search`), com os trechos que casaram.
