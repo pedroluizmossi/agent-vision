@@ -340,7 +340,7 @@ fn shell_que_nao_fica_pronto_avisa_e_nao_executa_depois() {
     let slow = av_fake_cli::sh(&desk.dir.path().join("zsh"), "sleep 1\nread -r -t 1 linha\necho \"$linha\" > lido.txt\nsleep 20");
     let shell = Shell { program: slow, kind: ShellKind::Posix };
     let task = Uuid::new_v4();
-    let request = RunRequest { report: Some(ReportTo { task_id: task, max_chars: None, auto: false, enter_turn: false }), ..desk.request("echo a", Vec::new()) };
+    let request = RunRequest { report: Some(ReportTo { task_id: task, ..Default::default() }), ..desk.request("echo a", Vec::new()) };
     let (info, _) = desk.terms.run_in(&shell, request, desk.env(), Duration::from_millis(400)).unwrap();
     desk.wait(info.id, "o aviso", || desk.output(info.id).contains("o comando não foi executado"));
     assert_eq!(desk.terms.reports.list(task)[0].state, State::NotRun);
@@ -377,7 +377,7 @@ fn dash_de_verdade_roda_uma_vez_e_nao_e_reaproveitado() {
 /// O que a conversa recebe de `command`, quando ele acaba.
 fn told(desk: &Desk, command: &str, terminals: Vec<Uuid>) -> (Uuid, crate::terminal::report::PendingReport) {
     let task = Uuid::new_v4();
-    let request = RunRequest { report: Some(ReportTo { task_id: task, max_chars: None, auto: false, enter_turn: false }), ..desk.request(command, terminals) };
+    let request = RunRequest { report: Some(ReportTo { task_id: task, ..Default::default() }), ..desk.request(command, terminals) };
     let (info, opened) = desk.terms.run_in(&desk.shell, request, desk.env(), START_MAX).unwrap();
     if opened {
         desk.answer(info.id);
@@ -462,7 +462,7 @@ fn sem_fim_fica_rodando_e_interromper_fechar_ou_sair_encerra() {
         let name = desk.shell.program.display().to_string();
         let start = |command: &str| {
             let task = Uuid::new_v4();
-            let request = RunRequest { report: Some(ReportTo { task_id: task, max_chars: None, auto: false, enter_turn: false }), ..desk.request(command, Vec::new()) };
+            let request = RunRequest { report: Some(ReportTo { task_id: task, ..Default::default() }), ..desk.request(command, Vec::new()) };
             let id = desk.terms.run_in(&desk.shell, request, desk.env(), START_MAX).unwrap().0.id;
             (id, move |terms: &Terminals| terms.reports.list(task).remove(0))
         };
@@ -490,5 +490,92 @@ fn sem_fim_fica_rodando_e_interromper_fechar_ou_sair_encerra() {
         let (id, seen) = start("sleep 60");
         assert!(desk.terms.close(id));
         assert_eq!(seen(&desk.terms).state, State::Closed, "{name}");
+    }
+}
+
+/// Um comando acompanhado, num terminal que ninguém mostra: a tarefa, o terminal e o comando na lista.
+fn hidden<'a>(desk: &'a Desk, command: &str) -> (Uuid, Uuid, impl Fn() -> crate::terminal::report::PendingReport + use<'a>) {
+    let task = Uuid::new_v4();
+    let request = RunRequest { report: Some(ReportTo { task_id: task, auto: true, ..Default::default() }), ..desk.request(command, Vec::new()) };
+    let id = desk.terms.run_in(&desk.shell, request, desk.env(), START_MAX).unwrap().0.id;
+    (task, id, move || desk.terms.commands(task).remove(0))
+}
+
+#[test]
+fn diz_quando_o_comando_espera_uma_senha_ou_ocupa_a_tela() {
+    use crate::terminal::report::Needs;
+    for desk in desks(&["bash", "zsh"]) {
+        // Como o `sudo`: outro programa desliga o eco e lê uma linha.
+        let ask = av_fake_cli::sh(&desk.dir.path().join("pede"), "stty -echo\nprintf 'senha: '\nread -r x\nstty echo\necho \"li $x\"");
+        let (_, id, seen) = hidden(&desk, &ask.display().to_string());
+        desk.wait(id, "a senha", || seen().needs == Some(Needs::Password));
+        desk.press(id, "segredo\r");
+        desk.wait(id, "o fim", || seen().state == State::Done);
+        assert_eq!((seen().needs, seen().output.contains("li segredo")), (None, true), "{:?}", seen().output);
+
+        let (_, id, seen) = hidden(&desk, "printf '\\033[?1049h'; sleep 1; printf '\\033[?1049l'; sleep 1; echo fim");
+        desk.wait(id, "a tela cheia", || seen().needs == Some(Needs::Screen));
+        desk.wait(id, "a saída dela", || seen().state == State::Running && seen().needs.is_none());
+        desk.wait(id, "o fim", || seen().state == State::Done);
+        assert!(seen().elapsed_ms >= 2_000, "{}", seen().elapsed_ms);
+        // Um comando comum não espera nada.
+        let (_, id, seen) = hidden(&desk, "sleep 0.6");
+        desk.wait(id, "o começo", || !desk.terms.get(id).unwrap().pty.shell_in_front());
+        assert_eq!(seen().needs, None);
+    }
+}
+
+#[test]
+fn parar_pela_conversa_interrompe_so_o_comando_dela_e_nao_o_envia() {
+    for desk in desks(&["bash", "zsh"]) {
+        let (task, id, seen) = hidden(&desk, "echo antes; sleep 60");
+        desk.wait(id, "o sleep", || seen().output.contains("antes") && !desk.terms.get(id).unwrap().pty.shell_in_front());
+        assert!(!desk.terms.stop_command(Uuid::new_v4(), seen().id), "a conversa errada");
+        assert!(desk.terms.stop_command(task, seen().id));
+        desk.wait(id, "o fim", || seen().state == State::Done);
+        assert_eq!((seen().exit_code, seen().stopped, seen().held), (Some(130), true, true));
+        assert!(desk.terms.reports.take(task).is_none());
+        // Já acabou: o Ctrl+C não cai no que o usuário fizer depois.
+        assert!(!desk.terms.stop_command(task, seen().id));
+        desk.wait_free(id);
+    }
+}
+
+#[test]
+fn terminal_escondido_fecha_parado_e_o_que_alguem_viu_fica() {
+    for desk in desks(&["bash", "zsh"]) {
+        let (_, idle, seen) = hidden(&desk, "true");
+        desk.wait(idle, "o fim", || seen().state == State::Done);
+        desk.wait_free(idle);
+        let shown = desk.open();
+        desk.terms.close_forgotten(Duration::from_secs(60));
+        assert_eq!(desk.terms.list().len(), 2, "ainda não passou o prazo");
+        assert_eq!(desk.run_preferring("sleep 60", vec![shown]).0, shown);
+        let (_, busy, running) = hidden(&desk, "sleep 60");
+        assert_eq!(busy, idle, "o escondido é reaproveitado");
+        desk.wait(busy, "o sleep", || !desk.terms.get(busy).unwrap().pty.shell_in_front());
+        desk.terms.close_forgotten(Duration::ZERO);
+        assert_eq!((desk.terms.list().len(), running().state), (2, State::Running), "com um comando rodando ele não fecha");
+        desk.press(busy, "\x03");
+        desk.wait_free(busy);
+        desk.terms.close_forgotten(Duration::ZERO);
+        assert_eq!(desk.terms.list().iter().map(|t| t.id).collect::<Vec<_>>(), [shown], "o aberto pelo usuário fica");
+        let (_, seen_by_user, _) = hidden(&desk, "true");
+        desk.terms.get(seen_by_user).unwrap().shown();
+        desk.wait_free(seen_by_user);
+        desk.terms.close_forgotten(Duration::ZERO);
+        assert_eq!(desk.terms.list().len(), 2);
+    }
+}
+
+/// O fish faz esta pergunta a cada prompt, e esperaria 10 s por ela num terminal que ninguém mostra.
+#[test]
+fn sem_cliente_o_daemon_responde_quem_e_o_terminal() {
+    for desk in desks(&["bash", "zsh"]) {
+        let ask = av_fake_cli::sh(&desk.dir.path().join("pergunta"), "stty raw -echo min 0 time 30\nprintf 'a\\033[0cb'\nx=$(dd bs=7 count=1 2>/dev/null | od -An -c)\nstty sane\necho \"veio $x\"");
+        let (_, id, seen) = hidden(&desk, &ask.display().to_string());
+        desk.wait(id, "o fim", || seen().state == State::Done);
+        assert!(seen().output.contains("? 1 ; 2 c") || seen().output.contains("?   1   ;   2   c"), "{:?}", seen().output);
+        assert!(!desk.output(id).contains("\x1b[0c"), "quem se conectar depois não responde de novo");
     }
 }

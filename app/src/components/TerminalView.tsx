@@ -383,6 +383,7 @@ export function TerminalScreen({
     <div
       ref={root}
       data-scope={interactive ? TERMINAL_SCOPE : undefined}
+      data-terminal={interactive ? id : undefined}
       className={cx("flex min-h-0 min-w-0 flex-col overflow-hidden", !fullBleed && "px-3 py-2")}
     >
       {interactive && searching && (

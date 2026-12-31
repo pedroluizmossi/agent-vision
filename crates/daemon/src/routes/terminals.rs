@@ -26,7 +26,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/terminals", get(list_terminals).post(create_terminal))
         .route("/api/terminals/run", post(run_command))
         .route("/api/tasks/{id}/commands", get(list_reports))
-        .route("/api/tasks/{id}/commands/{command}", delete(dismiss_report))
+        .route("/api/tasks/{id}/commands/{command}", delete(dismiss_report).put(send_report))
+        .route("/api/tasks/{id}/commands/{command}/stop", post(stop_command))
         .route("/api/terminals/{id}/close", post(close_terminal))
         .route("/api/terminals/{id}/ws", get(terminal_ws))
 }
@@ -77,13 +78,13 @@ async fn create_terminal(State(s): State<AppState>, Json(mut spec): Json<Termina
     spawn_response(s.terminals.clone(), program, spec, |_| {}).await
 }
 
-/// "Executar no terminal" (ADR 0068): roda o comando num shell livre que já está nesta pasta (200) ou num novo (201).
+/// "Executar" da conversa (ADR 0068): roda o comando num shell livre que já está nesta pasta (200) ou num novo (201).
 async fn run_command(State(s): State<AppState>, Json(request): Json<RunRequest>) -> ApiResult {
     if !known_dir(&s.manager, &request.cwd)? {
         return Err(error(StatusCode::FORBIDDEN, "o terminal só abre em pastas de projetos ou de tarefas").into());
     }
-    if let Some(report) = request.report {
-        blocking(&s.manager, move |m| m.get_task(report.task_id)).await?;
+    if let Some(task) = request.report.as_ref().map(|report| report.task_id) {
+        blocking(&s.manager, move |m| m.get_task(task)).await?;
     }
     let terminals = s.terminals.clone();
     match off_runtime(move || terminals.run(request)).await? {
@@ -92,10 +93,34 @@ async fn run_command(State(s): State<AppState>, Json(request): Json<RunRequest>)
     }
 }
 
-/// Os comandos executados pela conversa que ainda não foram ao agent, com o resultado até aqui.
+/// Os comandos executados pela conversa, com o resultado até aqui. Os que o agent já recebeu vêm com `sent`.
 async fn list_reports(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
-    let reports = s.terminals.reports.clone();
-    Ok(Json(off_runtime(move || reports.list(id)).await?).into_response())
+    let terminals = s.terminals.clone();
+    Ok(Json(off_runtime(move || terminals.commands(id)).await?).into_response())
+}
+
+#[derive(Deserialize)]
+struct SendReport {
+    send: bool,
+}
+
+/// O usuário decide se o agent recebe este: `true` manda assim que puder, `false` segura.
+async fn send_report(State(s): State<AppState>, Path((id, command)): Path<(Uuid, Uuid)>, Json(body): Json<SendReport>) -> Response {
+    if s.terminals.reports.set_send(id, command, body.send) {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        error(StatusCode::NOT_FOUND, "o comando não está mais esperando")
+    }
+}
+
+/// Ctrl+C num comando da conversa que ainda roda.
+async fn stop_command(State(s): State<AppState>, Path((id, command)): Path<(Uuid, Uuid)>) -> ApiResult {
+    let terminals = s.terminals.clone();
+    if off_runtime(move || terminals.stop_command(id, command)).await? {
+        Ok(StatusCode::NO_CONTENT.into_response())
+    } else {
+        Err(error(StatusCode::CONFLICT, "o comando não está rodando").into())
+    }
 }
 
 /// O usuário não quer que o agent receba este.
@@ -227,7 +252,10 @@ async fn close_terminal(State(s): State<AppState>, Path(id): Path<Uuid>) -> Resp
 
 async fn terminal_ws(State(s): State<AppState>, Path(id): Path<Uuid>, ws: WebSocketUpgrade) -> Response {
     match s.terminals.get(id) {
-        Some(term) => ws.protocols([crate::WS_PROTOCOL]).on_upgrade(move |socket| pipe_pty(socket, term.pty())),
+        Some(term) => {
+            term.shown();
+            ws.protocols([crate::WS_PROTOCOL]).on_upgrade(move |socket| pipe_pty(socket, term.pty()))
+        }
         None => error(StatusCode::NOT_FOUND, "terminal não encontrado"),
     }
 }

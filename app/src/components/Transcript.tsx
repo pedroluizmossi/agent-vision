@@ -22,7 +22,8 @@ import { ChangeRoots } from "./ChangedFiles";
 import { RefusedPanels } from "@/lib/agent-panel";
 import { panelsAsText } from "@/lib/agent-panel-text";
 import { AgentImageTask, agentMarkdownComponents } from "./AgentImage";
-import { RunFolder } from "./RunCommand";
+import { toldResults } from "@/lib/command-results";
+import { RunFolder, ToldCommands } from "./RunCommand";
 import { type AgentLink, MessageId, type TaskResult } from "./transcript/transcript-parts";
 import { CliTurnRow, DeliveryRow, NewDivider, PanelFixRow, SectionDivider, WatchedRow } from "./transcript/rows";
 import { ResultCard, TextPart } from "./transcript/ResultCard";
@@ -59,7 +60,7 @@ interface Props {
   animateNew?: boolean;
   /** As pastas conhecidas (worktree, repositório, pasta da tarefa ou da sessão): os arquivos mudados aparecem relativos a elas. */
   roots?: ReadonlyArray<string | null | undefined>;
-  /** Onde o agent roda: os blocos de comando das respostas ganham **Executar no terminal**, nesta pasta. */
+  /** Onde o agent roda: os blocos de comando das respostas ganham **Executar**, nesta pasta. */
   runDir?: string;
   /** Rosto e nome de quem responde (`TaskFaceLine`), acima de cada resposta. Fica no `li`: a mensagem não muda por ele. */
   face?: ReactNode;
@@ -136,10 +137,16 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
   const placed = useMemo(() => placeByTime(messages.map((m) => m.createdAt), extras ?? []), [messages, extras]);
   const images = useMemo(() => (taskId ? messages.flatMap((m) => messageImages(taskId, m)) : []), [messages, taskId]);
   const inlineApps = useInlineMcpApps(messages, taskId);
+  // Só muda com um pedido novo: a cada pedaço da resposta, os blocos de comando não se refazem.
+  const lastRequest = messages.findLast((m) => m.role === "user")?.id;
+  const latest = useRef(messages);
+  latest.current = messages;
+  const told = useMemo(() => toldResults(latest.current), [lastRequest]);
   const extrasAt = (index: number) => placed.get(index)?.map((item) => <li key={item.key}>{item.node}</li>);
   return (
     <AgentImageTask value={taskId ?? null}>
       <ImageGallery images={images}>
+      <ToldCommands value={told}>
       <RunFolder value={runDir ?? null}>
       <ChangeRoots value={roots}>
       <InlineMcpApps value={inlineApps}>
@@ -224,6 +231,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
       </InlineMcpApps>
       </ChangeRoots>
       </RunFolder>
+      </ToldCommands>
       </ImageGallery>
     </AgentImageTask>
   );

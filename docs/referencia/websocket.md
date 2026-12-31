@@ -63,6 +63,7 @@ Cada mensagem tem `kind` e, quando há dados, `data`:
 | `task_deleted` | o id da tarefa | A tarefa foi apagada. |
 | `task_note` | `{parent, child}` | Uma subtarefa avisou quem a delegou (`notify_parent` ou `report_finding`). O cliente relê `GET /api/tasks/{id}/notes` das duas. |
 | `task_watches` | `{task_id}` | As [esperas](../guias/orquestracao.md#esperar-algo-que-não-foi-delegado) de uma conversa mudaram. O cliente relê `GET /api/tasks/{id}/watches`. Um turno que abre ou acaba também as muda, e aí só vem o `task_updated`. |
+| `task_commands` | `{task_id}` | Um [comando executado pela conversa](../guias/app/terminais.md#executar-um-comando-da-conversa) andou: saída nova, fim, envio. No máximo a cada 80 ms. O cliente relê `GET /api/tasks/{id}/commands`. Só para o token mestre. |
 | `workflows_changed` | (nenhum) | Um workflow foi criado, salvo ou apagado. Só a quem tem `workflows:read`. |
 | `workflow_run_changed` | `{run, notice?}` | Uma execução de workflow andou. `notice` (`{workflow, status, detail}`) vem quando ela espera uma resposta ou acaba. Só a quem tem `workflows:read`. |
 | `projects_changed` | (nenhum) | Projetos cadastrados, editados, pausados ou removidos. |

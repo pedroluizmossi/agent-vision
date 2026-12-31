@@ -1137,6 +1137,29 @@ export interface TaskCommand {
   told: boolean;
   /** Vai sozinho quando acabar; os outros esperam a próxima mensagem. */
   auto: boolean;
+  /** O agent já o recebeu inteiro. */
+  sent: boolean;
+  /** Não vai ao agent, a menos que o usuário peça. */
+  held: boolean;
+  /** Interrompido pelo botão da conversa. */
+  stopped: boolean;
+  /** O bloco de onde ele saiu, no nome que o app deu ao executar. */
+  block: string | null;
+  elapsed_ms: number;
+  /** Acabou e vai sozinho daqui a este tempo. */
+  sends_in_ms: number | null;
+  /** O que ele espera do usuário no terminal: uma senha, ou a tela toda (`vim`). */
+  needs: "password" | "screen" | null;
+}
+
+/** Quem recebe o resultado de um comando executado pela conversa, e como. */
+export interface CommandReport {
+  task_id: string;
+  max_chars: number;
+  auto: boolean;
+  enter_turn: boolean;
+  hold: boolean;
+  block: string;
 }
 
 /** A mensagem que continua uma sessão local (`POST /sessions/{agent}/{id}/continue`). */
@@ -2111,14 +2134,18 @@ export const api = {
     request<TerminalInfo>("/terminals", { method: "POST", body: JSON.stringify(target) }),
   /**
    * Roda `command` num shell livre em `cwd`, a começar por `terminals`, ou num novo. Devolve o terminal usado. Com `report`, o
-   * resultado espera em `taskCommands` a próxima mensagem da conversa ou, com `auto`, só o fim do comando.
+   * resultado aparece em `taskCommands` e espera a próxima mensagem da conversa ou, com `auto`, só o fim do comando. Com
+   * `hold`, ele não vai ao agent.
    */
-  runInTerminal: (body: { cwd: string; command: string; terminals: string[]; cols: number; rows: number; report?: { task_id: string; max_chars: number; auto: boolean; enter_turn: boolean } }) =>
+  runInTerminal: (body: { cwd: string; command: string; terminals: string[]; cols: number; rows: number; report?: CommandReport }) =>
     request<TerminalInfo>("/terminals/run", { method: "POST", body: JSON.stringify(body) }),
-  /** Os comandos executados pela conversa que o agent ainda não recebeu. */
+  /** Os comandos executados pela conversa, com o resultado até aqui. */
   taskCommands: (id: string) => request<TaskCommand[]>(`/tasks/${id}/commands`),
-  /** Tira um deles: o agent não o recebe. */
-  dismissTaskCommand: (id: string, command: string) => request<void>(`/tasks/${id}/commands/${command}`, { method: "DELETE" }),
+  /** Decide se o agent recebe o resultado: `true` manda já, `false` segura. */
+  sendTaskCommand: (id: string, command: string, send: boolean) =>
+    request<void>(`/tasks/${id}/commands/${command}`, { method: "PUT", body: JSON.stringify({ send }) }),
+  /** Ctrl+C num comando que ainda roda. */
+  stopTaskCommand: (id: string, command: string) => request<void>(`/tasks/${id}/commands/${command}/stop`, { method: "POST" }),
   closeTerminal: (id: string) => request<void>(`/terminals/${id}/close`, { method: "POST" }),
   terminalWsUrl: (id: string) => `${wsBase()}/terminals/${id}/ws`,
   services: () => request<Service[]>("/services"),

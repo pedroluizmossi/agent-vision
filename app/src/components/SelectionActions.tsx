@@ -14,7 +14,7 @@ import { ActionButton } from "./ActionButton";
 import { copyText, MenuItems } from "./menus/ActionMenu";
 import { useOpenFile } from "./FileLinks";
 import { ChatFromMessage, useCaptureItems, useMessageDraft } from "./PluginSurfaces";
-import { RUN_BLOCK } from "./RunCommand";
+import { RUN_BLOCK } from "./CommandRun";
 
 const HEIGHT = 32;
 const ITEM = "h-full rounded-none border-0 bg-transparent px-2.5 py-0 text-xs shadow-none hover:bg-muted";

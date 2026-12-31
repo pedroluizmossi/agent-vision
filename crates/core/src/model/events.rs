@@ -694,6 +694,9 @@ pub enum BusMessage {
     TaskNote { parent: Uuid, child: Uuid },
     /// As esperas de uma conversa mudaram (ADR 0079). Só o id: o cliente relê a lista (`GET /api/tasks/{id}/watches`).
     TaskWatches { task_id: Uuid },
+    /// Um comando que o usuário executou pela conversa andou: saída nova, fim, envio ao agent (ADR 0068). Só o id: o cliente relê
+    /// `GET /api/tasks/{id}/commands`. O daemon avisa por [`crate::Manager::notify_task_commands`] e só repassa ao token mestre.
+    TaskCommands { task_id: Uuid },
     /// As mudanças que o assistente pediu numa conversa mudaram (ADR 0039): um pedido novo, uma resposta, uma
     /// execução. Só o id: o cliente relê a lista (`GET /api/tasks/{id}/assistant/actions`). O daemon só repassa
     /// ao token mestre.

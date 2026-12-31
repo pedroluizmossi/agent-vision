@@ -107,8 +107,8 @@ projetos cadastrados ou de worktrees de tarefas (ver [Segurança](../../conceito
 
 ## Executar um comando da conversa
 
-Quando o agent responde com um bloco de comando, o botão **Executar no terminal**, ao lado de copiar e baixar, roda o
-comando sem você copiar e colar. Por exemplo, numa resposta com dois blocos:
+Quando o agent responde com um bloco de comando, o botão **Executar** (▷), ao lado de copiar, roda o comando sem você copiar e
+colar. Por exemplo, numa resposta com dois blocos:
 
 ```bash
 export PORTA=3000
@@ -118,16 +118,27 @@ export PORTA=3000
 pnpm dev --port $PORTA
 ```
 
-O primeiro clique mostra o [painel inferior](painel-inferior.md) e roda o `export` num terminal. O segundo usa o **mesmo
-terminal**, por isso a variável ainda existe. A conversa continua na tela, e o terminal é seu: leia a saída, responda a um `sudo`
-ou digite o próximo comando.
+O primeiro clique roda o `export` num terminal escondido, e embaixo do bloco aparece **Sem saída**. O segundo usa o **mesmo
+terminal**, por isso a variável ainda existe, e a saída do servidor aparece ali, ao vivo. A conversa não sai do lugar, e o cursor
+continua no campo da mensagem.
 
-- **Em que terminal roda:** na aba ativa do painel; se ela não servir, no último terminal que esta conversa usou; depois, em
-  outro já aberto na mesma pasta. Se nenhum estiver livre, abre uma aba.
+- **O que aparece embaixo do bloco:** as últimas linhas da saída, quanto levou e como acabou (**Terminou**, **Falhou com código 1**,
+  **Interrompido**). **Mostrar tudo** abre a saída inteira. O quadrado (**Parar o comando**) manda um Ctrl+C.
+- **Mostrar no terminal** (`>_`) abre o terminal do comando no [painel inferior](painel-inferior.md). Dali em diante ele é seu:
+  digite o próximo comando nele, se quiser.
+- **O terminal abre sozinho** quando o comando pede uma senha, como o `sudo`, ou ocupa a tela toda, como o `vim`. No fim, o painel se
+  esconde e o cursor volta para onde estava. Se o painel já estava aberto, ele continua. Uma pergunta comum, como `[S/n]`, não o abre:
+  ela aparece na saída, e você responde por **Mostrar no terminal**.
+- **Para ver o terminal em todo comando**, ligue **Configurações → Terminal → Abrir o terminal ao executar um comando**.
+- **Em que terminal roda:** no da aba ativa do painel; se ela não servir, no último que esta conversa usou; depois, em outro já
+  aberto na mesma pasta. Se nenhum estiver livre, abre um novo.
+- **Um terminal que você não abriu fecha sozinho** depois de 30 minutos sem comando nenhum. As variáveis dele se perdem, e o próximo
+  comando abre outro. Com um comando rodando ele não fecha.
 - **O que é um terminal livre:** um shell parado no prompt, sem nada digitado e na pasta em que o agent trabalha (a worktree,
   quando a tarefa tem uma; a dica do botão mostra o caminho). Com um comando rodando, um editor aberto, um texto que você não
   enviou ou depois de um `cd` para outra pasta, ele não recebe nada. A TUI de um agent nunca recebe.
 - **O que roda:** o texto do bloco, sem mudar nada. Um `$ ` no começo da linha, por exemplo, vai junto e dá erro.
+- **Dois blocos iguais na mesma resposta** mostram o mesmo resultado.
 - **Quando roda:** só no clique. Reabrir ou duplicar a aba abre um shell vazio, e recarregar o app não repete o comando.
 - **Quais blocos:** os marcados como `bash`, `sh`, `zsh`, `shell` ou `shellscript`. No Windows, também `powershell`, `pwsh` e
   `ps1`, ou `cmd` e `bat`, conforme o shell do daemon. O botão espera o bloco chegar inteiro.
@@ -138,22 +149,24 @@ ou digite o próximo comando.
   programas que o app não conhece. Isso só vale com um shell POSIX no daemon, não com o PowerShell ou o `cmd`.
 - **Se não rodar:** o app recusa um texto com caracteres que não aparecem na tela e diz qual é o caractere. Se a pasta não
   existe mais (a worktree foi encerrada, por exemplo), aparece **Não deu para abrir o terminal**. Se um shell novo não chegar ao
-  prompt em 15 segundos, o próprio terminal avisa que o comando não foi executado.
+  prompt em 15 segundos, embaixo do bloco aparece **Não rodou**.
 
 ### O agent recebe o resultado
 
 O agent recebe o resultado assim que o comando termina, sem você mandar outra mensagem. Por exemplo, ele sugere `cargo test`, você
 executa, e o comando falha:
 
-1. Acima do campo da mensagem aparece `cargo test` com **rodando, vai ao agent no fim**. Clique nele para ver a pasta e a saída até
-   ali, ou no **×** para o agent não receber nada.
-2. Uns 3 segundos depois do fim, o agent recebe o comando, a pasta, o código de saída e a saída, e continua. Outros comandos que
+1. Embaixo do bloco aparece **Falhou com código 101** e **vai ao agent em 3 s**. **Não enviar** segura o resultado, e **Enviar ao
+   agent** o manda depois, se você mudar de ideia.
+2. Passados os 3 segundos, o agent recebe o comando, a pasta, o código de saída e a saída, e continua. Outros comandos que
    terminarem nesse meio tempo vão juntos.
-3. A conversa mostra o que ele recebeu: clique no comando para abrir. O índice, a linha do tempo e o mural mostram os comandos.
+3. O bloco diz **enviado ao agent**, e a conversa mostra o que ele recebeu: clique no comando para abrir. O índice, a linha do tempo
+   e o mural mostram os comandos.
 
 - **O agent parado começa um turno, o que gasta tokens.** Trabalhando, ele recebe o resultado como receberia uma mensagem sua: no
   turno em andamento ou na fila, sem interromper.
-- **Não vai sozinho** o comando que você interrompeu com Ctrl+C, o do terminal que você fechou e o que não chegou a rodar. O mesmo
+- **O que você parou pelo botão da conversa não vai**, nem com a próxima mensagem, até você pedir.
+- **Não vai sozinho** o comando que você interrompeu com Ctrl+C no terminal, o do terminal que você fechou e o que não chegou a rodar. O mesmo
   vale se a tarefa foi cancelada, falhou ou foi encerrada, ou se há uma pergunta do agent aberta. O resultado fica acima do campo e vai com a
   sua próxima mensagem ou resposta.
 - **Para conferir antes de mandar**, mude **Configurações → Terminal → Quando mandar o resultado** para **Com a próxima mensagem**.
@@ -165,9 +178,10 @@ executa, e o comando falha:
   vai com a mensagem.
 - **Tirar a mensagem da fila** (editar, remover ou parar o turno) devolve o resultado à lista acima do campo, para a próxima mensagem. Se o daemon
   reiniciou depois do envio, ele não volta: execute o comando de novo.
+- **Depois de reiniciar o daemon**, o bloco mostra só o que o agent chegou a receber.
 - **Várias linhas:** o código é o do último comando, como no shell.
 - **Saída longa:** ficam o começo e o fim, até 16 mil caracteres. Mude o tamanho, ou desligue, em **Configurações → Terminal →
-  Contar ao agent o resultado dos comandos**.
+  Contar ao agent o resultado dos comandos**. Desligado, o resultado aparece só para você, com **Enviar ao agent** embaixo do bloco.
 - **Segredos:** o que parece token, senha ou chave privada vira `[segredo removido]`. O filtro não reconhece tudo, e no envio
   automático a saída vai sem você a conferir. Antes do envio ela fica só na memória do daemon; depois, faz parte da conversa gravada.
 - **Quem não recebe:** uma sessão local que ainda não virou tarefa, um comando da CLI (`/compact`), a resposta de um painel e um
@@ -175,7 +189,7 @@ executa, e o comando falha:
 
 Um `exit` no bloco, ou um `set -e` seguido de um erro, encerra o shell, como se você tivesse digitado. A saída continua na aba.
 
-### Quando abre outra aba sem parecer preciso
+### Quando abre outro terminal sem parecer preciso
 
 O daemon só reaproveita um terminal quando tem certeza de que ele está livre. Ele abre outro, por exemplo:
 

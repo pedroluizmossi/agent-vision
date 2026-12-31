@@ -128,6 +128,11 @@ impl Manager {
         self.publish(BusMessage::ServicesChanged);
     }
 
+    /// Avisa que um comando executado pela conversa mudou. O daemon é o dono dos terminais.
+    pub fn notify_task_commands(&self, task_id: Uuid) {
+        self.publish(BusMessage::TaskCommands { task_id });
+    }
+
     /// Avisa que as sugestões precisam reler os arquivos de um projeto após uma preparação.
     pub fn notify_service_suggestions_changed(&self, project_id: Uuid) {
         self.publish(BusMessage::ServiceSuggestionsChanged { project_id });

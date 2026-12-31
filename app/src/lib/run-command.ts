@@ -1,4 +1,4 @@
-// "Executar no terminal" nos blocos de comando da conversa: em que blocos ele vale e quando o texto pode rodar.
+// "Executar" nos blocos de comando da conversa: em que blocos ele vale e quando o texto pode rodar.
 import type { ShellKind } from "@/api";
 
 export const SHELL_LANGUAGES = ["bash", "sh", "zsh", "shell", "shellscript"];

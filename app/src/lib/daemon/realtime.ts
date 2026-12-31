@@ -6,6 +6,7 @@ import { QueryClient, notifyManager, queryOptions, skipToken, useQuery, useQuery
 import { notifyApproval, notifyCostAlert, notifyTaskFinished, notifyWorkflow, notifyWorkItemChanges } from "@/lib/notify";
 import { api, isIdle, isSettled, type BusMessage, type Task, type TaskEvent, type TaskPartial, type ToolsReport } from "@/api";
 import { openQuestions } from "@/lib/asked-question";
+import { refreshTaskCommands } from "@/lib/command-results";
 import { COMMS_KEY } from "@/lib/comms";
 import { invalidateSessions } from "@/lib/session-sync";
 import { codexFileChanges } from "@/lib/work-summary";
@@ -329,6 +330,7 @@ export function useDaemonSync(): Connection {
         // Os avisos aparecem na comunicação das tarefas.
         else if (bus.kind === "task_note") void qc.invalidateQueries({ queryKey: [COMMS_KEY], predicate: (q) => String(q.queryKey[2]).startsWith("task:") });
         else if (bus.kind === "task_watches") void qc.invalidateQueries({ queryKey: keys.watches(bus.data.task_id) });
+        else if (bus.kind === "task_commands") void refreshTaskCommands(qc, bus.data.task_id);
         else if (bus.kind === "assistant_actions") void invalidateAssistantActions(qc, bus.data.task_id);
         else if (bus.kind === "projects_changed") {
           void invalidateProjects(qc);

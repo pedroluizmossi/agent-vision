@@ -265,6 +265,7 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("commandResultsWhen", COMMAND_RESULTS_WHEN, (v, t) => t(`settings.commandResultsWhen.${v}`), {
     section: "tools", topic: "terminal", block: "terminal", impact: "terminal", label: "settings.commandResultsWhen", description: "settings.commandResultsWhenDescription",
   }),
+  onOff("openTerminalOnRun", { section: "tools", topic: "terminal", block: "terminal", impact: "terminal", label: "settings.openTerminalOnRun", description: "settings.openTerminalOnRunDescription" }),
   onOff("terminalFullBleed", { section: "tools", topic: "terminal", block: "terminal", impact: "terminal", label: "settings.terminalFullBleed", description: "settings.terminalFullBleedDescription" }),
   onOff("terminalGpu", { section: "tools", topic: "terminal", block: "terminal", impact: "terminal", label: "settings.terminalGpu", description: "settings.terminalGpuDescription" }),
 

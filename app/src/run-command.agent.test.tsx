@@ -13,7 +13,7 @@ import { createTranscript, withPartial, type TranscriptMessage } from "@/lib/tra
 
 const folder = "/w/1/app";
 const terminal: TerminalInfo = { id: "t1", agent: null, cwd: folder, session_id: null, exit_code: null, task_id: null };
-const NAME = "Executar no terminal";
+const NAME = "Executar";
 
 const answer = (text: string) => createTranscript().update([{ seq: 1, ts: "2026-12-01T00:00:00Z", type: "message", text }]);
 const fence = (language: string, code: string) => `\`\`\`${language}\n${code}\n\`\`\``;
@@ -39,15 +39,15 @@ let open: MockInstance<typeof api.runInTerminal>;
 beforeEach(async () => {
   await i18n.changeLanguage("pt-BR");
   open = vi.spyOn(api, "runInTerminal").mockResolvedValue(terminal);
+  vi.spyOn(api, "taskCommands").mockResolvedValue([]);
 });
 
-test("um clique mostra a aba do terminal usado e manda o texto exato, na pasta de execução, e nada roda antes dele", async () => {
+test("sem uma conversa que mostre o resultado, um clique mostra a aba do terminal usado e manda o texto exato, na pasta de execução, e nada roda antes dele", async () => {
   const code = "# instala\ncd \"minha pasta\" && echo '$HOME'\ncat <<'EOF'\n\tação 🚀\nEOF\n$ ls";
   const { rerender } = render(view(answer(fence("bash", code))));
   const button = await screen.findByRole<HTMLButtonElement>("button", { name: NAME });
-  expect(button.title).toBe(`${NAME}, em ${folder}`);
+  expect(button.title).toBe(`${NAME} em ${folder}`);
   expect(screen.getByRole("button", { name: "Copiar código" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Baixar arquivo" })).toBeTruthy();
   rerender(view(answer(fence("bash", code))));
   expect(open).not.toHaveBeenCalled();
 
@@ -70,7 +70,8 @@ test("prefere a aba ativa e depois o último terminal da conversa, sem repetir a
   await waitFor(() => expect(button.getAttribute("aria-busy")).toBeNull());
   act(() => panel.openTerminal("outro"));
   expect(await click(3)).toEqual(["outro", "t1"]);
-  await waitFor(() => expect(screen.getByLabelText("abas").textContent).toBe("t1*,outro"));
+  await waitFor(() => expect(button.getAttribute("aria-busy")).toBeNull());
+  expect(screen.getByLabelText("abas").textContent).toBe("outro*");
   act(() => panel.newChat());
   await waitFor(() => expect(button.getAttribute("aria-busy")).toBeNull());
   expect(await click(4)).toEqual(["t1"]);
@@ -127,7 +128,7 @@ test("com um pedaço do comando selecionado, o menu copia o pedaço e executa o 
   const text = document.createTreeWalker(code, NodeFilter.SHOW_TEXT).nextNode()!;
   window.getSelection()!.setBaseAndExtent(text, 0, text, 5);
   fireEvent.contextMenu(code);
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Executar o bloco no terminal" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Executar o bloco inteiro" }));
   await waitFor(() => expect(open).toHaveBeenCalledOnce());
   expect(open.mock.calls[0]![0].command).toBe("rm -rf ./build/cache\n");
 
@@ -135,7 +136,7 @@ test("com um pedaço do comando selecionado, o menu copia o pedaço e executa o 
   window.getSelection()!.selectAllChildren(outside);
   fireEvent.contextMenu(outside);
   await screen.findByRole("menuitem", { name: "Delegar a outro agent" });
-  expect(screen.queryByRole("menuitem", { name: "Executar o bloco no terminal" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "Executar o bloco inteiro" })).toBeNull();
 });
 
 test("clique duplo faz um pedido só, com o botão ocupado enquanto abre", async () => {
@@ -203,16 +204,17 @@ test("o bloco sem linguagem que é um comando tem o botão e roda o texto exato;
   await waitFor(() => expect(open.mock.calls[0]![0].command).toBe(`${plain}\n`));
 });
 
-test("o bloco sem linguagem aparece como no resto do app, com um botão a mais", async () => {
+test("o bloco sem linguagem que não é um comando aparece como no resto do app", async () => {
   system("posix");
   const text = `${fence("", "nada de comando")}\n\n${fence("", plain)}`;
   render(<><div data-testid="resposta">{view(answer(text))}</div><div data-testid="fora"><Markdown text={text} /></div></>);
   const button = await screen.findByRole("button", { name: NAME });
   expect(screen.getByTestId("fora").contains(button)).toBe(false);
-  button.remove();
   const html = (id: string) => [...screen.getByTestId(id).querySelectorAll('[data-streamdown="code-block"]')].map((block) => block.outerHTML);
   expect(html("fora")).toHaveLength(2);
-  expect(html("resposta")).toEqual(html("fora"));
+  expect(html("resposta")[0]).toEqual(html("fora")[0]);
+  // O comando não oferece baixar: é para executar ou copiar.
+  expect(within(button.closest<HTMLElement>('[data-streamdown="code-block"]')!).queryByRole("button", { name: "Baixar arquivo" })).toBeNull();
 });
 
 test.each([undefined, "powershell"] as const)("sem um shell POSIX no daemon (%s), o bloco sem linguagem não é adivinhado", async (kind) => {
@@ -224,7 +226,7 @@ test.each([undefined, "powershell"] as const)("sem um shell POSIX no daemon (%s)
   expect(buttons()).toHaveLength(1);
 });
 
-test("enquanto o bloco sem linguagem chega, o botão só aparece no fim, uma vez, sem remontar o bloco", async () => {
+test("enquanto o bloco sem linguagem chega, o botão só aparece no fim, uma vez, e só aí o bloco muda", async () => {
   system("posix");
   // A resposta ao vivo é o texto parcial; no fim, o texto gravado a substitui.
   const text = `Rode:\n\n${fence("", "git pull\n```bash\ncargo test")}\n\n${fence("", "git pull\ncargo test")}\n`;
@@ -242,7 +244,7 @@ test("enquanto o bloco sem linguagem chega, o botão só aparece no fim, uma vez
     await act(async () => {});
     seen.push(buttons().length);
     const first = document.querySelector('[data-streamdown="code-block"]');
-    if (block) expect(first).toBe(block);
+    if (block && buttons().length === 0) expect(first).toBe(block);
     block = first;
   }
   await waitFor(() => expect(buttons()).toHaveLength(1));

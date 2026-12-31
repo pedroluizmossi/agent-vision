@@ -57,7 +57,7 @@ mostrar nada. Para desligar, use `AV_CODEX_REASONING_SUMMARY=0` ([Variáveis de 
   O texto que chega com a conversa aberta entra palavra a palavra, sem nunca ficar mais de ~0,3 s atrás
   do que já chegou; o histórico aparece parado, e a resposta ao vivo vira o texto gravado sem piscar.
   Ao terminar a animação de entrada, os blocos liberam a rolagem manual e as ações de copiar e baixar.
-  Um bloco de comando também tem [Executar no terminal](terminais.md#executar-um-comando-da-conversa).
+  Um bloco de comando também tem [Executar](terminais.md#executar-um-comando-da-conversa), e o resultado aparece embaixo dele.
   **Entrada do texto** e **Cursor ao escrever** (Configurações → Aparência) mudam o efeito ou o
   desligam, e **Reduzir animações** desliga os dois. O mesmo vale para a conversa das sessões locais.
   Chamadas de ferramenta seguidas (e o raciocínio entre elas) viram um bloco de uma linha, com o que fizeram, as linhas
@@ -171,7 +171,7 @@ quando há espaço (Automático) ou desliga.
   põe no campo como citação e **Perguntar em paralelo** abre a pergunta com ele, nas CLIs que têm esse recurso. O botão
   direito no trecho traz as mesmas ações, **Continuar em novo chat**, **Delegar a outro agent** e as ações que os plugins
   oferecem para mensagens. Num caminho das pastas da conversa, como `src/main.ts:42`, traz **Abrir arquivo**. Dentro de um
-  bloco de comando, traz **Executar o bloco no terminal**, que roda o bloco inteiro, e não só o pedaço selecionado. **Barra ao
+  bloco de comando, traz **Executar o bloco inteiro**, que roda o bloco inteiro, e não só o pedaço selecionado. **Barra ao
   selecionar texto** (Configurações → Conversa) desliga a barra; o menu continua.
 
 ## Campo da conversa
