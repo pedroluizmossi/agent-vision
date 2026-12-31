@@ -51,6 +51,10 @@ fn valid_path(path: &str) -> bool {
         && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
 }
 
+fn too_many() -> PublishError {
+    PublishError::Stale(format!("a edição muda mais de {MAX_FILES} arquivos"))
+}
+
 /// Os arquivos que a tarefa mudou em relação a `start`, o commit de onde ela parte (`git::start_point`). Worktree ativa: a pasta, com
 /// arquivos novos e mudanças sem commit; mesclada: o commit mesclado. Descartada: erro.
 pub fn changed_files(wt: &TaskWorktree, start: Oid) -> Result<Vec<ChangedFile>, PublishError> {
@@ -120,12 +124,17 @@ pub fn changed_files(wt: &TaskWorktree, start: Oid) -> Result<Vec<ChangedFile>, 
         }
         let content = if root.is_some() { as_stored(&repo, &path, content)? } else { content };
         files.push(ChangedFile { path, content: Some(content), executable });
+        // Já para aqui: não lê o resto de uma edição que não vai sair.
         if files.len() > MAX_FILES {
-            return Err(PublishError::Stale(format!("a edição muda mais de {MAX_FILES} arquivos")));
+            return Err(too_many());
         }
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));
     files.dedup_by(|a, b| a.path == b.path);
+    // Os apagados pulam a conta do laço.
+    if files.len() > MAX_FILES {
+        return Err(too_many());
+    }
     Ok(files)
 }
 
@@ -164,6 +173,31 @@ fn read_nofollow(root: &crate::nofollow::Dir, path: &str) -> Result<Vec<u8>, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// O teto de arquivos (ADR 0038) vale também para os apagados, que antes passavam sem conta.
+    #[test]
+    fn apagar_mais_arquivos_que_o_teto_recusa_a_publicacao() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::paths::canonicalize(dir.path()).unwrap().join("repo");
+        let repo = Repository::init(&root).unwrap();
+        let mut index = repo.index().unwrap();
+        for i in 0..=MAX_FILES {
+            let name = format!("{i}.txt");
+            std::fs::write(root.join(&name), "x\n").unwrap();
+            index.add_path(Path::new(&name)).unwrap();
+        }
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let who = git2::Signature::now("Teste", "teste@example.com").unwrap();
+        let start = repo.commit(Some("HEAD"), &who, &who, "início", &tree, &[]).unwrap();
+
+        let wt = crate::git::create_worktree(&root, &dir.path().join("wt"), "abcd1234").unwrap();
+        for i in 0..=MAX_FILES {
+            std::fs::remove_file(Path::new(&wt.path).join(format!("{i}.txt"))).unwrap();
+        }
+        let refused = changed_files(&wt, start).unwrap_err().to_string();
+        assert!(refused.contains("mais de 100 arquivos"), "{refused}");
+    }
 
     #[test]
     fn a_pasta_com_crlf_publica_o_conteudo_que_o_git_guarda() {
