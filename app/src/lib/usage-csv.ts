@@ -26,9 +26,15 @@ export function csvNumber(value: number, separator: CsvSeparator): string {
   return String(Object.is(rounded, -0) ? 0 : rounded).replace(".", FORMAT[separator].decimal);
 }
 
-/** Célula segundo a RFC 4180: entre aspas quando tem separador, aspas ou quebra de linha. */
+/** Texto que a planilha leria como fórmula: um pedido que é uma lista, um título com `=`. A mesma regra de `csv_text`, no core. */
+const FORMULA = /^ *[=+\-@\t\r\n]/;
+
+/**
+ * Célula segundo a RFC 4180: entre aspas quando tem separador, aspas ou quebra de linha. O texto que a planilha
+ * calcularia sai com o apóstrofo, que diz que é texto.
+ */
 export function csvCell(value: string | number, separator: CsvSeparator): string {
-  const text = typeof value === "number" ? csvNumber(value, separator) : value;
+  const text = typeof value === "number" ? csvNumber(value, separator) : FORMULA.test(value) ? `'${value}` : value;
   return /["\r\n]/.test(text) || text.includes(FORMAT[separator].sep) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
