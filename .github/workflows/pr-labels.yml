@@ -1,0 +1,38 @@
+name: Labels do PR
+
+# Põe as labels de tamanho e de área em cada PR (`scripts/pr_labels.py`). O check é obrigatório na `master`: não mude o nome do job.
+#
+# `pull_request_target` dá a permissão de escrita também em PR de fork, com o workflow e o script da `master`.
+# Nunca baixe nem rode aqui o código do PR.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled]
+  # Na fila de merge as labels já foram conferidas; o check só precisa existir.
+  merge_group:
+
+permissions: {}
+
+concurrency:
+  group: labels-${{ github.event.pull_request.number || github.ref }}
+
+jobs:
+  labels:
+    name: Labels do PR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # Sem `ref`: é a branch principal, não o PR.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request_target'
+        with:
+          persist-credentials: false
+      - name: Pôr e conferir as labels
+        if: github.event_name == 'pull_request_target'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: python3 scripts/pr_labels.py "$NUMBER"
