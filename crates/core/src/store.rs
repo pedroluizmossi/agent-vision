@@ -157,6 +157,9 @@ impl Store {
              CREATE INDEX IF NOT EXISTS tasks_links ON tasks(created_at)
                  WHERE json_extract(data, '$.links') IS NOT NULL;
              CREATE INDEX IF NOT EXISTS tasks_related ON tasks(json_array_length(data, '$.related'));
+             CREATE INDEX IF NOT EXISTS tasks_open_worktree ON tasks(created_at) WHERE json_extract(data, '$.worktree.state') = 'active';
+             CREATE INDEX IF NOT EXISTS tasks_worktree_cleanup ON tasks(created_at) WHERE json_extract(data, '$.worktree.cleanup_pending') = 1;
+             CREATE INDEX IF NOT EXISTS tasks_merge_commit ON tasks(json_extract(data, '$.worktree.commit'));
              -- Envio idempotente: um `client_ref` só aparece numa tarefa, também sob concorrência.
              CREATE UNIQUE INDEX IF NOT EXISTS tasks_client_ref ON tasks(json_extract(data, '$.client_ref'))
                  WHERE json_extract(data, '$.client_ref') IS NOT NULL;
