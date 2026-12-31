@@ -747,7 +747,9 @@ fn a_simulacao_muda_so_o_que_veio_e_o_reset_desfaz_tudo() {
     assert_eq!(network, [true, false]);
     assert_eq!((fake.count("Fetch.enable"), fake.count("Fetch.disable")), (1, 1));
     let wrong = fake.call(&[("simulate", json!({ "network": "offline", "mocks": [{ "url": "*", "status": 99 }] }))]).remove(0);
-    assert_eq!((wrong["isError"].clone(), fake.count("Network.emulateNetworkConditions")), (json!(true), 2), "um pedido errado não muda nada");
+    // Só os que desligam a rede: ao fim de cada sessão a escuta manda desfazer, sem hora certa.
+    let offline = fake.params("Network.emulateNetworkConditions").iter().filter(|p| p["offline"] == true).count();
+    assert_eq!((wrong["isError"].clone(), offline), (json!(true), 1), "um pedido errado não muda nada");
 }
 
 #[test]
