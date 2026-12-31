@@ -45,7 +45,7 @@ mod codex_edits;
 pub use agy::{agy_home, agy_turn};
 mod desktop;
 pub use desktop::ClaudeDesktop;
-pub(crate) use claude_scripts::script_title;
+pub(crate) use claude_scripts::{script_title, waits_scripts};
 pub(crate) use codex_edits::{annotate_codex_edits, has_codex_edits};
 pub mod subagents;
 

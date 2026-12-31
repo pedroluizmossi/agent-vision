@@ -1,5 +1,6 @@
 //! Uma conversa é avisada do fim de uma tarefa que ela não delegou (ADR 0079).
 
+mod provider;
 mod scene;
 
 use std::collections::BTreeMap;
@@ -733,5 +734,71 @@ async fn a_queda_de_um_servico_abre_um_turno_uma_vez_e_o_apagado_tambem_avisa() 
         }
         s.at(a.id, turn, TaskStatus::Completed).await;
         assert_eq!(told(&s.mgr, a.id).last().unwrap()[0].text(), "foi apagado do cadastro");
+    }
+}
+
+/// Um PR com estes checks, como o provedor o devolve.
+fn pull_with(state: &str, checks: Value) -> Value {
+    let mut pull = provider::pull(7, "feat/x", &"a".repeat(40));
+    pull["state"] = json!(state);
+    pull["checks"] = checks;
+    json!({ "pull": pull })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn os_checks_de_um_pull_request_abrem_um_turno_quando_terminam_ou_na_primeira_falha() {
+    let s = Scene::new();
+    let fake = provider::Fake::new();
+    s.mgr.providers().set_host(std::sync::Arc::new(fake.clone()));
+    s.go("a");
+    let a = s.submit("a").await;
+    s.at(a.id, 1, TaskStatus::Completed).await;
+    let url = "https://github.com/acme/app/pull/7";
+    let args = json!({ "id": url });
+    let ask = || orchestration::watch_any(&s.mgr, a.id, "watch", &args);
+    let answer = |text: Result<String, String>| -> Value { serde_json::from_str(&text.unwrap()).unwrap() };
+
+    fake.respond("pulls/view 7", pull_with("open", json!({ "passed": 1, "pending": 2, "failed": 0 })));
+    let reply = answer(ask().await);
+    assert_eq!((&reply["state"], &reply["pull"]), (&json!("waiting"), &json!(url)));
+    // Pedir de novo é a mesma espera, e com os checks rodando nada acontece.
+    assert_eq!(answer(ask().await)["id"], reply["id"]);
+    s.mgr.check_pull_watches().await.unwrap();
+    // O provedor fora do ar também não encerra a espera.
+    fake.fail("pulls/view 7", av_core::integrations::IntegrationError::Service("fora do ar".into()));
+    s.mgr.check_pull_watches().await.unwrap();
+    s.quiet().await;
+    assert_eq!((s.mgr.get_task(a.id).unwrap().turns, s.mgr.watches(a.id).unwrap().len()), (1, 1));
+
+    let failing = json!([{ "name": "Linux", "url": "https://ci/1" }]);
+    fake.respond("pulls/view 7", pull_with("open", json!({ "passed": 1, "pending": 1, "failed": 1, "failing": failing })));
+    s.mgr.check_pull_watches().await.unwrap();
+    s.at(a.id, 2, TaskStatus::Completed).await;
+    let item = told(&s.mgr, a.id).concat().remove(0);
+    assert_eq!((item.outcome, item.pull.as_deref(), item.text().as_str()), (WatchOutcome::Failed, Some(url), "há check que falhou"));
+    assert!(item.title.starts_with("acme/app#7"), "{}", item.title);
+    let prompts = s.prompts();
+    assert!(prompts.contains(&format!("- pull request {url}")) && prompts.contains("- Linux: https://ci/1"), "{prompts}");
+    // Avisa uma vez só, e sem espera aberta o provedor não é consultado.
+    fake.clear_calls();
+    s.mgr.check_pull_watches().await.unwrap();
+    assert!(fake.calls().is_empty());
+
+    // O que já terminou volta na hora, sem espera.
+    fake.respond("pulls/view 7", pull_with("open", json!({ "passed": 3, "pending": 0, "failed": 0 })));
+    let reply = answer(ask().await);
+    assert_eq!((&reply["state"], &reply["outcome"]), (&json!("already"), &json!("finished")));
+    // Recém-enviado, o commit ainda não tem check nenhum: isso não é o fim.
+    fake.respond("pulls/view 7", pull_with("open", json!({ "passed": 0, "pending": 0, "failed": 0 })));
+    assert_eq!(answer(ask().await)["state"], "waiting");
+    s.mgr.check_pull_watches().await.unwrap();
+    assert_eq!(s.mgr.watches(a.id).unwrap().len(), 1);
+    fake.respond("pulls/view 7", pull_with("closed", json!({ "passed": 0, "pending": 0, "failed": 0 })));
+    s.mgr.check_pull_watches().await.unwrap();
+    s.at(a.id, 3, TaskStatus::Completed).await;
+    assert_eq!(told(&s.mgr, a.id)[1][0].text(), "foi fechado sem merge");
+
+    for wrong in ["https://github.com/acme/app/issues/7", "https://example.com/x"] {
+        assert!(orchestration::watch_any(&s.mgr, a.id, "watch", &json!({ "id": wrong })).await.is_err(), "{wrong}");
     }
 }

@@ -327,6 +327,11 @@ limite a lista de ferramentas dela. O tamanho é em bytes do texto, e não em to
 O log do daemon avisa de cada um desses problemas do catálogo uma vez, e de novo só quando o motivo muda. Quando uma
 fonte fora do ar volta, ele registra a volta. A lista acima mostra sempre o estado atual.
 
+A lista de ferramentas de uma conexão HTTP vale por 5 minutos, e uma falha, por 30 segundos. Depois disso o daemon pergunta de novo, mas só
+segura a conversa por 1 segundo: se o servidor demorar mais, vale o que já se sabia, e a resposta nova serve para a próxima. Por isso uma conversa
+aberta logo depois de o servidor voltar pode começar sem as ferramentas dele; a próxima já as tem. O prazo inteiro, de 9 segundos, só vale no
+primeiro contato depois de abrir o daemon.
+
 Para o terminal, o mesmo em `av mcp status` (`GET /api/hub/status`).
 
 ## Uso
@@ -339,7 +344,7 @@ agent-vision** (delegar, serviços, perguntas...).
 | ------ | ------------ |
 | Erros | Quantas não deram certo. As causas vêm embaixo do nome: erro da ferramenta, recusada, login, demora, conexão, grande demais ou desistência. |
 | ms em média, ms no máximo | Só o tempo da chamada. As que esperam de propósito, como o `wait`, não mostram tempo. |
-| ms do catálogo | Quanto a lista de ferramentas de todas as fontes segurou a chamada. Uma conexão lenta atrasa também as outras. |
+| ms do catálogo | Quanto a lista de ferramentas segurou a chamada. Só conta a da fonte dona da ferramenta: uma conexão lenta não atrasa as chamadas das outras. |
 | Tamanho médio | O que entra no contexto do agent a cada chamada. Passe o mouse para ver o maior. |
 | Do terminal, Última chamada | Quantas vieram das sessões do terminal, e quando foi a última. |
 

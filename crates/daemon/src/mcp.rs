@@ -61,6 +61,14 @@ pub(crate) struct Assembled {
 }
 
 impl Assembled {
+    /// Só com as fontes que podem ser donas da ferramenta que `method` chama: uma chamada não espera o catálogo das outras.
+    fn for_call(mut self, method: &str, params: &Value) -> Self {
+        if let ("tools/call", Some(name)) = (method, params["name"].as_str()) {
+            self.sources = crate::tool_sources::owners(self.sources, name);
+        }
+        self
+    }
+
     pub(crate) async fn toolbox(self) -> (Toolbox, bool) {
         let delegate = self.delegate;
         (Toolbox::assemble(self.sources).await.with_skipped(self.skipped), delegate)
@@ -326,7 +334,7 @@ pub(crate) async fn post(
         "initialize" | "tools/list" | "tools/call" => {
             let measure = (method == "tools/call").then(|| Measure::start(&s.manager, "task", Some(task)));
             let token = crate::bearer(&headers).map(str::to_owned);
-            let (toolbox, delegate) = sources(&s, task, token).await.toolbox().await;
+            let (toolbox, delegate) = sources(&s, task, token).await.for_call(method, params).toolbox().await;
             serve(method, params, &toolbox, delegate, measure).await
         }
         other => Err((-32601, format!("método não suportado: {other}"))),
@@ -434,7 +442,7 @@ pub(crate) async fn hub(State(s): State<AppState>, Query(query): Query<HubQuery>
         }
         "tools/list" | "tools/call" => {
             let measure = (method == "tools/call").then(|| Measure::start(&s.manager, "terminal", None));
-            let (toolbox, _) = terminal_sources(&s, &query).await.0.toolbox().await;
+            let (toolbox, _) = terminal_sources(&s, &query).await.0.for_call(method, params).toolbox().await;
             serve(method, params, &toolbox, true, measure).await
         }
         "prompts/list" | "prompts/get" => hub_prompts(&s, cwd, method == "prompts/get", params).await,

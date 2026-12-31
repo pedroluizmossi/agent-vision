@@ -22,6 +22,8 @@ A aba **Comunicação** fica na [sessão local](sessoes.md), ao lado de **Conver
   cada um trocou e o estado. Eles [filtram as mensagens](#filtrar-por-agent). Na tarefa, o nome de um [subagente da CLI](tarefa.md#subagentes-da-cli) abre a conversa dele; as
   mensagens entre os dois não aparecem no fio;
 - em **Criou**, só os filhos que ainda não estão na árvore, como um subagente que o app não indexou;
+- o que uma conversa do Claude Code mandou a outra conversa ou sessão com a ferramenta `SendMessage`, nas duas pontas, com o estado
+  (enviada, entregue ou lida). A mensagem aparece alguns segundos depois do envio, quando o app relê o histórico da CLI;
 - as mensagens, em uma de três formas: **Lista**, **Fluxo** ou **Raias**.
 
 Numa tarefa, o que você escreveu e o que o agent respondeu a você também contam, inclusive quando você fala direto com

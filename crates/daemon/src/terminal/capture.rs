@@ -5,7 +5,7 @@
 //! - O texto sai limpo ([`plain_text`]), sem o que parece segredo (`av_core::redaction`) e cortado no meio até o limite pedido.
 
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use av_core::redaction::redact;
 use serde::Serialize;
@@ -13,6 +13,9 @@ use tokio::sync::Notify;
 
 const HEAD_BYTES: usize = 64 << 10;
 const TAIL_BYTES: usize = 256 << 10;
+/// Entrar e sair da tela cheia; o maior pedaço que pode chegar partido entre duas leituras é o tamanho da marca menos um.
+const SCREEN_ON: &[u8] = b"\x1b[?1049h";
+const SCREEN_OFF: &[u8] = b"\x1b[?1049l";
 const CUT: &str = "\n[… parte da saída cortada …]\n";
 
 pub type Shared = Arc<Mutex<Capture>>;
@@ -44,6 +47,10 @@ pub struct Snapshot {
     pub exit_code: Option<i32>,
     pub output: String,
     pub truncated: bool,
+    /// Quanto o comando levou, ou leva até aqui.
+    pub elapsed: Duration,
+    /// Um programa de tela cheia está desenhando: a saída não o mostra.
+    pub full_screen: bool,
 }
 
 pub struct Capture {
@@ -58,26 +65,63 @@ pub struct Capture {
     /// O que veio depois desse aviso: o prompt, ou a saída da linha seguinte.
     after: Vec<u8>,
     done: Option<(Snapshot, Instant)>,
-    /// Avisado quando o comando acaba.
-    wake: Arc<Notify>,
+    since: Instant,
+    full_screen: bool,
+    /// O fim da última leitura, para achar uma marca de tela cheia partida.
+    edge: Vec<u8>,
+    /// Mudou desde o último [`Capture::take_news`].
+    news: bool,
+    signals: Signals,
+}
+
+/// Quem espera por um comando.
+#[derive(Clone, Default)]
+pub struct Signals {
+    /// O comando acabou.
+    pub ended: Arc<Notify>,
+    /// Começou, escreveu ou acabou.
+    pub changed: Arc<Notify>,
 }
 
 impl Capture {
-    pub fn shared(max_chars: usize, wake: Arc<Notify>) -> Shared {
+    pub fn shared(max_chars: usize, signals: Signals) -> Shared {
         Arc::new(Mutex::new(Capture {
-            max_chars, started: false, head: Vec::new(), tail: Vec::new(), cut: false, code: None, after: Vec::new(), done: None, wake,
+            max_chars, started: false, head: Vec::new(), tail: Vec::new(), cut: false, code: None, after: Vec::new(), done: None,
+            since: Instant::now(), full_screen: false, edge: Vec::new(), news: false, signals,
         }))
     }
 
     pub fn push(&mut self, bytes: &[u8]) {
-        if !self.started || self.done.is_some() {
+        if !self.started || self.done.is_some() || bytes.is_empty() {
             return;
         }
+        self.watch_screen(bytes);
+        self.changed();
         if self.code.is_some() && self.after.len() < TAIL_BYTES {
             self.after.extend_from_slice(bytes);
         } else {
             self.keep(bytes);
         }
+    }
+
+    fn watch_screen(&mut self, bytes: &[u8]) {
+        self.edge.extend_from_slice(bytes);
+        let last = |mark: &[u8]| self.edge.windows(mark.len()).rposition(|w| w == mark);
+        match (last(SCREEN_ON), last(SCREEN_OFF)) {
+            (None, None) => {}
+            (on, off) => self.full_screen = on > off,
+        }
+        self.edge.drain(..self.edge.len().saturating_sub(SCREEN_ON.len() - 1));
+    }
+
+    fn changed(&mut self) {
+        self.news = true;
+        self.signals.changed.notify_one();
+    }
+
+    /// Mudou desde a última pergunta?
+    pub fn take_news(&mut self) -> bool {
+        std::mem::take(&mut self.news)
     }
 
     fn keep(&mut self, bytes: &[u8]) {
@@ -97,12 +141,15 @@ impl Capture {
 
     /// O editor de linha soltou o teclado: o que vem agora é do comando.
     pub fn started(&mut self) {
-        self.started = true;
+        if !self.started {
+            (self.started, self.since) = (true, Instant::now());
+            self.changed();
+        }
     }
 
     /// O comando começa aqui: o que veio antes era do script que o entrega.
     pub fn restarted(&mut self) {
-        (self.started, self.cut, self.code) = (true, false, None);
+        (self.started, self.cut, self.code, self.since) = (true, false, None, Instant::now());
         self.head.clear();
         self.tail.clear();
         self.after.clear();
@@ -145,9 +192,11 @@ impl Capture {
             End::NotRun => (State::NotRun, None),
         };
         let (output, truncated) = self.text();
-        self.done = Some((Snapshot { state, exit_code, output, truncated }, Instant::now()));
+        let snapshot = Snapshot { state, exit_code, output, truncated, elapsed: self.since.elapsed(), full_screen: false };
+        self.done = Some((snapshot, Instant::now()));
         (self.head, self.tail) = (Vec::new(), Vec::new());
-        self.wake.notify_one();
+        self.signals.ended.notify_one();
+        self.changed();
     }
 
     pub fn ended(&self) -> bool {
@@ -163,7 +212,7 @@ impl Capture {
     pub fn snapshot(&self) -> Snapshot {
         self.done.as_ref().map(|(done, _)| done.clone()).unwrap_or_else(|| {
             let (output, truncated) = self.text();
-            Snapshot { state: State::Running, exit_code: None, output, truncated }
+            Snapshot { state: State::Running, exit_code: None, output, truncated, elapsed: self.since.elapsed(), full_screen: self.full_screen }
         })
     }
 
@@ -324,7 +373,7 @@ mod tests {
         let public = "abc\n-----END CERTIFICATE-----\nfim";
         assert_eq!(without_cut_key(public), public);
 
-        let capture = Capture::shared(1000, Arc::default());
+        let capture = Capture::shared(1000, Signals::default());
         let mut run = capture.lock().unwrap();
         run.cut = true;
         run.head = b"inicio\n".to_vec();
@@ -335,7 +384,7 @@ mod tests {
 
     #[test]
     fn saida_longa_perde_o_meio_e_segredo_nao_sai() {
-        let capture = Capture::shared(100, Arc::default());
+        let capture = Capture::shared(100, Signals::default());
         let mut run = capture.lock().unwrap();
         run.push(b"eco do comando\r\n");
         run.started();

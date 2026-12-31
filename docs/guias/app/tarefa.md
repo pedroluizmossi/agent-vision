@@ -57,7 +57,7 @@ mostrar nada. Para desligar, use `AV_CODEX_REASONING_SUMMARY=0` ([Variáveis de 
   O texto que chega com a conversa aberta entra palavra a palavra, sem nunca ficar mais de ~0,3 s atrás
   do que já chegou; o histórico aparece parado, e a resposta ao vivo vira o texto gravado sem piscar.
   Ao terminar a animação de entrada, os blocos liberam a rolagem manual e as ações de copiar e baixar.
-  Um bloco de comando também tem [Executar no terminal](terminais.md#executar-um-comando-da-conversa).
+  Um bloco de comando também tem [Executar](terminais.md#executar-um-comando-da-conversa), e o resultado aparece embaixo dele.
   **Entrada do texto** e **Cursor ao escrever** (Configurações → Aparência) mudam o efeito ou o
   desligam, e **Reduzir animações** desliga os dois. O mesmo vale para a conversa das sessões locais.
   Chamadas de ferramenta seguidas (e o raciocínio entre elas) viram um bloco de uma linha, com o que fizeram, as linhas
@@ -171,7 +171,7 @@ quando há espaço (Automático) ou desliga.
   põe no campo como citação e **Perguntar em paralelo** abre a pergunta com ele, nas CLIs que têm esse recurso. O botão
   direito no trecho traz as mesmas ações, **Continuar em novo chat**, **Delegar a outro agent** e as ações que os plugins
   oferecem para mensagens. Num caminho das pastas da conversa, como `src/main.ts:42`, traz **Abrir arquivo**. Dentro de um
-  bloco de comando, traz **Executar o bloco no terminal**, que roda o bloco inteiro, e não só o pedaço selecionado. **Barra ao
+  bloco de comando, traz **Executar o bloco inteiro**, que roda o bloco inteiro, e não só o pedaço selecionado. **Barra ao
   selecionar texto** (Configurações → Conversa) desliga a barra; o menu continua.
 
 ## Campo da conversa
@@ -192,8 +192,10 @@ quando há espaço (Automático) ou desliga.
 - Quando só falta um comando em segundo plano, a mensagem da fila sai na hora, com as imagens, e o comando continua. A que
   pede para reabrir a CLI, como voltar ao esforço **Padrão**, espera e mostra **Sai no fim deste turno**.
 - Com o agent trabalhando, uma linha acima do campo diz o que ele faz agora: **Rodando Bash** com o comando, há quanto tempo ele roda e há quanto tempo o **turno** está aberto.
-  Ela também diz **Pensando…**, **Escrevendo…**, **Um comando roda em segundo plano** (ou **Um subagente trabalha em segundo plano**), **O provedor do modelo falhou; tentativa 2 de 10** com o motivo
+  Ela também diz **Pensando…**, **Escrevendo…**, **O provedor do modelo falhou; tentativa 2 de 10** com o motivo
   (o aviso some quando o modelo volta), **Esperando você aprovar uma ferramenta** ou **Esperando você responder às perguntas do agent**.
+  - **Livre para conversar**, com uma ampulheta: o agent só espera o que deixou rodando, e responde assim que você mandar uma mensagem. O comando
+    aparece ao lado e continua. O campo diz o mesmo, o botão dele volta a ser **Enviar**, e **Parar** passa para o fim da linha. No Claude Code isso vale também para o comando de um script que passa de 3 segundos.
   - A linha fica até o fim do turno: entre um comando e outro ela mantém o último por um segundo e depois diz **Trabalhando…**.
   - Com várias ferramentas ao mesmo tempo, ela mostra o comando que segura o agent. **+1** abre a lista das outras.
   - **Subagente:** na frente do nome diz que a ferramenta é de um subagente.
@@ -207,7 +209,7 @@ quando há espaço (Automático) ou desliga.
 - **/** no campo vazio abre os comandos de barra da CLI, e **Alt+M** troca o modo da próxima mensagem (ver
   [Chat](chat.md#no-campo-da-conversa)).
 - O [plano do agent](#plano-do-agent), quando ele monta um, fica numa faixa acima do campo, com essa linha dentro dela.
-- **Parar** (o quadrado no lugar de Enviar enquanto o campo está vazio, ou **Esc** no campo) para o turno. As mensagens da fila voltam para a
+- **Parar** (o quadrado no lugar de Enviar enquanto o campo está vazio, o do fim da linha com o agent livre, ou **Esc** no campo) para o turno. As mensagens da fila voltam para a
   caixa sem ir ao agent, para você rever; a que tem anexo fica na fila, porque o anexo não volta para o campo. Com
   subtarefas ativas, parar também as cancelaria: o campo não oferece, e o cabeçalho (ou o topo do chat) mostra
   **Cancelar tudo**, que pergunta antes. O atalho muda em Configurações → Atalhos.

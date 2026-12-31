@@ -132,6 +132,44 @@ test("com o agent trabalhando, o comando aparece uma vez só, com o tempo dele, 
   expect(screen.queryByRole("button", { name: "Copiar resposta" })).toBeNull();
 });
 
+test("com o agent só esperando um comando, a linha e o campo dizem que dá para perguntar", async () => {
+  const task: Task = { ...base, waiting: "background" };
+  setup(task, numbered([
+    { type: "user_message", text: "espere o CI" },
+    { type: "tool_call", id: "c1", name: "Bash", input: { command: "gh pr checks" }, script: "s1", ts: new Date(Date.now() - 80_000).toISOString() },
+  ]));
+  renderTask(task);
+  const status = (await screen.findByText("Livre para conversar")).closest("[role=status]")!;
+  expect(status.textContent).toContain("Rodando Bash");
+  expect(status.textContent).toContain("gh pr checks");
+  expect(screen.getByRole("timer").textContent).toMatch(/^1 min 2\d s$/);
+  expect(field().placeholder).toBe("Pode perguntar: o agent responde agora");
+  // O botão do campo é para conversar; Parar fica na linha, ao lado do que ele interrompe.
+  expect(screen.getByRole("button", { name: "Enviar ao agent" })).toBeTruthy();
+  const cancel = vi.spyOn(api, "cancel").mockResolvedValue();
+  fireEvent.click(within(status.parentElement!).getByRole("button", { name: "Parar" }));
+  await waitFor(() => expect(cancel).toHaveBeenCalledWith(task.id));
+  // O agent já está solto do comando, e a conversa não diz o contrário da linha.
+  expect(screen.queryByRole("button", { name: "Mandar para o segundo plano", hidden: true })).toBeNull();
+  expect(screen.queryByText("Trabalhando…")).toBeNull();
+});
+
+test("na fila, o campo só promete resposta agora quando a mensagem sai agora", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, messageDuringTurn: "queue" }));
+  const task: Task = { ...base, waiting: "background" };
+  setup(task, working);
+  renderTask(task);
+  await screen.findByText("Livre para conversar");
+  expect(field().placeholder).toBe("A mensagem espera na fila; Enviar agora a entrega já");
+  cleanup();
+
+  // O turno da CLI acabou e só o segundo plano o segura: a fila anda na hora.
+  setup(task, numbered([{ type: "user_message", text: "suba o servidor" }, { type: "message", text: "Subi." }]));
+  renderTask(task);
+  expect((await screen.findByText("Livre para conversar")).closest("[role=status]")!.textContent).toContain("Um comando roda em segundo plano");
+  expect(field().placeholder).toContain("o agent responde agora");
+});
+
 test("a resposta pronta mostra a hora em que acabou, com ou sem o resultado do turno", async () => {
   const at = (minute: number) => `2026-12-01T00:0${minute}:00.000Z`;
   const events = [

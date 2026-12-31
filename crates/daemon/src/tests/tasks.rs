@@ -451,16 +451,26 @@ async fn comando_da_conversa_vai_com_a_proxima_mensagem() {
     let events = call(&app, Method::GET, &format!("/api/tasks/{}/events", task.id), None).await.1.to_string();
     assert!(events.contains("<command-results>") && events.contains("saida-do-comando"), "{events}");
 
-    // Uma vez só, e nunca o que o usuário tirou.
-    assert_eq!(call(&app, Method::GET, &commands, None).await.1, json!([]));
+    // Uma vez só, e nunca o que o usuário tirou ou segurou.
+    let list = call(&app, Method::GET, &commands, None).await.1;
+    assert_eq!((list.as_array().unwrap().len(), &list[0]["sent"]), (1, &json!(true)), "o que foi continua à vista: {list}");
+    let sent = format!("{commands}/{}", list[0]["id"].as_str().unwrap());
+    assert_eq!(call(&app, Method::PUT, &sent, Some(json!({ "send": false }))).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(call(&app, Method::POST, &format!("{sent}/stop"), None).await.0, StatusCode::CONFLICT);
+    assert_eq!(call(&app, Method::DELETE, &sent, None).await.0, StatusCode::NO_CONTENT);
+    call(&app, Method::POST, "/api/terminals/run", Some(run("echo segurado", task.id))).await;
+    let list = call(&app, Method::GET, &commands, None).await.1;
+    let held = format!("{commands}/{}", list[0]["id"].as_str().unwrap());
+    assert_eq!(call(&app, Method::PUT, &held, Some(json!({ "send": false }))).await.0, StatusCode::NO_CONTENT);
     call(&app, Method::POST, "/api/terminals/run", Some(run("echo tirado", task.id))).await;
     let list = call(&app, Method::GET, &commands, None).await.1;
-    let item = format!("{commands}/{}", list[0]["id"].as_str().unwrap());
+    let item = format!("{commands}/{}", list[1]["id"].as_str().unwrap());
     assert_eq!(call(&app, Method::DELETE, &item, None).await.0, StatusCode::NO_CONTENT);
     assert_eq!(call(&app, Method::DELETE, &item, None).await.0, StatusCode::NOT_FOUND);
     call(&app, Method::POST, &messages, Some(json!({ "text": "de novo" }))).await;
     idle().await;
     assert_eq!(last().trim(), "de novo");
+    assert_eq!(call(&app, Method::DELETE, &held, None).await.0, StatusCode::NO_CONTENT);
 
     // Tirada da fila, a mensagem devolve o resultado que levava.
     std::fs::write(&hold, "").unwrap();
@@ -521,7 +531,8 @@ async fn comando_da_conversa_vai_sozinho_quando_acaba() {
     let got = std::fs::read_to_string(&received).unwrap();
     let last = got.trim_end().trim_end_matches("=== fim").rsplit("=== fim").next().unwrap();
     assert!(last.trim_start().starts_with("<command-results>") && last.contains("\"exit_code\": 3") && last.contains("segundo"), "{last}");
-    assert_eq!(call(&app, Method::GET, &commands, None).await.1, json!([]));
+    let list = call(&app, Method::GET, &commands, None).await.1;
+    assert!(list.as_array().unwrap().iter().all(|item| item["sent"] == true && item["sends_in_ms"].is_null()), "{list}");
 
     // Trabalhando: espera na fila, sem interromper, e sai no fim do turno.
     std::fs::write(&hold, "").unwrap();
@@ -543,6 +554,7 @@ async fn comando_da_conversa_vai_sozinho_quando_acaba() {
     let mut list = json!([]);
     for _ in 0..500 {
         list = call(&app, Method::GET, &commands, None).await.1;
+        list = list.as_array().unwrap().iter().filter(|item| item["sent"] == false).cloned().collect();
         if list[0]["auto"] == false { break }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }

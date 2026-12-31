@@ -7,6 +7,8 @@
 //! - **Nada daqui entra no estado da conversa** (`Task.status`): o alvo não é trabalho dela.
 //! - **O alvo pode ser a execução de um serviço** (`service = 1`, ADR 0082): o estado dela é só do daemon, que avisa a queda
 //!   por [`Store::service_ended`]. A queda é um fato: subir o serviço de novo não devolve a espera.
+//! - **O alvo pode ser um pull request** (`pull` com o endereço dele): quem consulta o provedor é o `Manager`, que conta o fim
+//!   dos checks por [`Store::pull_ended`]. Também é um fato: um commit novo depois do aviso pede outra espera.
 //! - `woken` conta os turnos abertos por avisos desde a última mensagem do usuário ([`Store::watch_chain`]).
 
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -33,6 +35,7 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
              sent_turn  INTEGER,
              woken      INTEGER NOT NULL DEFAULT 0,
              service    INTEGER NOT NULL DEFAULT 0,
+             pull       TEXT,
              created_at TEXT NOT NULL,
              updated_at TEXT NOT NULL
          );
@@ -44,6 +47,10 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
     let has_service: bool = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('task_watches') WHERE name = 'service'", [], |r| r.get(0))?;
     if !has_service {
         conn.execute("ALTER TABLE task_watches ADD COLUMN service INTEGER NOT NULL DEFAULT 0", [])?;
+    }
+    let has_pull: bool = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('task_watches') WHERE name = 'pull'", [], |r| r.get(0))?;
+    if !has_pull {
+        conn.execute("ALTER TABLE task_watches ADD COLUMN pull TEXT", [])?;
     }
     Ok(())
 }
@@ -57,7 +64,7 @@ fn now() -> String {
     text(Utc::now())
 }
 
-const COLUMNS: &str = "id, waiter, target, title, state, outcome, deadline, reason, created_at, updated_at, service";
+const COLUMNS: &str = "id, waiter, target, title, state, outcome, deadline, reason, created_at, updated_at, service, pull";
 
 fn watch(r: &Row<'_>) -> rusqlite::Result<Watch> {
     let uuid = |i: usize| r.get::<_, String>(i).map(|s| s.parse().unwrap_or_default());
@@ -74,6 +81,7 @@ fn watch(r: &Row<'_>) -> rusqlite::Result<Watch> {
         created_at: date(8)?,
         updated_at: date(9)?,
         service: r.get(10)?,
+        pull: r.get(11)?,
     })
 }
 
@@ -170,8 +178,16 @@ pub(crate) enum Added {
     Gone,
 }
 
+/// O que é o alvo de uma espera nova.
+#[derive(Clone, Copy)]
+enum Kind<'a> {
+    Task,
+    Service,
+    Pull(&'a str),
+}
+
 /// A espera de `w` por `t`: a que já existe só ganha o prazo novo. `None`: já há `max` abertas.
-fn open(tx: &Connection, w: &str, t: &str, title: &str, deadline: DateTime<Utc>, max: u32, service: bool) -> anyhow::Result<Option<Watch>> {
+fn open(tx: &Connection, w: &str, t: &str, title: &str, deadline: DateTime<Utc>, max: u32, kind: Kind<'_>) -> anyhow::Result<Option<Watch>> {
     let same: Option<String> = tx
         .query_row("SELECT id FROM task_watches WHERE waiter = ?1 AND target = ?2 AND state = 'waiting'", [w, t], |r| r.get(0))
         .optional()?;
@@ -188,9 +204,9 @@ fn open(tx: &Connection, w: &str, t: &str, title: &str, deadline: DateTime<Utc>,
             }
             let id = Uuid::new_v4().to_string();
             tx.execute(
-                "INSERT INTO task_watches (id, waiter, target, title, state, deadline, created_at, updated_at, service)
-                 VALUES (?1, ?2, ?3, ?4, 'waiting', ?5, ?6, ?6, ?7)",
-                params![id, w, t, title, text(deadline), now(), service],
+                "INSERT INTO task_watches (id, waiter, target, title, state, deadline, created_at, updated_at, service, pull)
+                 VALUES (?1, ?2, ?3, ?4, 'waiting', ?5, ?6, ?6, ?7, ?8)",
+                params![id, w, t, title, text(deadline), now(), matches!(kind, Kind::Service), if let Kind::Pull(url) = kind { Some(url) } else { None }],
             )?;
             id
         }
@@ -217,7 +233,7 @@ impl Store {
         if mutual {
             return Ok(Added::Mutual);
         }
-        let Some(saved) = open(&tx, &w, &t, title, deadline, max, false)? else { return Ok(Added::TooMany) };
+        let Some(saved) = open(&tx, &w, &t, title, deadline, max, Kind::Task)? else { return Ok(Added::TooMany) };
         tx.commit()?;
         Ok(Added::Watching(saved))
     }
@@ -226,7 +242,7 @@ impl Store {
     pub(crate) fn add_service_watch(&self, waiter: Uuid, run: Uuid, title: &str, deadline: DateTime<Utc>, max: u32) -> anyhow::Result<Option<Watch>> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        let saved = open(&tx, &waiter.to_string(), &run.to_string(), title, deadline, max, true)?;
+        let saved = open(&tx, &waiter.to_string(), &run.to_string(), title, deadline, max, Kind::Service)?;
         tx.commit()?;
         Ok(saved)
     }
@@ -237,6 +253,34 @@ impl Store {
             "UPDATE task_watches SET state = 'ready', outcome = ?2, reason = ?3, updated_at = ?4
              WHERE target = ?1 AND service AND state = 'waiting'",
             params![run.to_string(), outcome.as_str(), detail, now()],
+        )?;
+        Ok(())
+    }
+
+    /// Grava a espera de `waiter` pelos checks do pull request em `url`. `None`: já há `max` esperas abertas.
+    pub(crate) fn add_pull_watch(&self, waiter: Uuid, target: Uuid, url: &str, title: &str, deadline: DateTime<Utc>, max: u32) -> anyhow::Result<Option<Watch>> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let saved = open(&tx, &waiter.to_string(), &target.to_string(), title, deadline, max, Kind::Pull(url))?;
+        tx.commit()?;
+        Ok(saved)
+    }
+
+    /// Os pull requests que alguém ainda espera, com a hora em que a espera mais nova por ele começou.
+    pub(crate) fn waited_pulls(&self) -> anyhow::Result<Vec<(String, DateTime<Utc>)>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT pull, MAX(created_at) FROM task_watches WHERE state = 'waiting' AND pull IS NOT NULL GROUP BY pull ORDER BY MIN(created_at)",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, utc(Some(r.get(1)?)).unwrap_or_default())))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Os checks do pull request em `url` chegaram a um fim: as esperas por ele ficam prontas. `detail` vai no aviso.
+    pub(crate) fn pull_ended(&self, url: &str, outcome: WatchOutcome, detail: &str) -> anyhow::Result<()> {
+        self.conn().execute(
+            "UPDATE task_watches SET state = 'ready', outcome = ?2, reason = ?3, updated_at = ?4 WHERE pull = ?1 AND state = 'waiting'",
+            params![url, outcome.as_str(), detail, now()],
         )?;
         Ok(())
     }

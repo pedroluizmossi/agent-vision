@@ -20,7 +20,7 @@
 //!     linha de comando crua: o `/s` tira a primeira e a última aspa e roda o resto como foi escrito).
 //!   - O perfil do PowerShell e o AutoRun do cmd carregam, como o shell de login no Unix (PATH, `fnm`,
 //!     `sdkman`...). Nada de `-ExecutionPolicy`: vale a política do usuário, como no terminal dele.
-//! - **Comando no terminal interativo** (o "Executar no terminal" da conversa, ADR 0068): roda no próprio shell aberto, para
+//! - **Comando no terminal interativo** (o "Executar" da conversa, ADR 0068): roda no próprio shell aberto, para
 //!   o `cd`, o `export` e o ambiente ativado continuarem valendo.
 //!   - bash, zsh e fish recebem o texto como veio, colado de uma vez, quando o editor de linha não o muda e dá para saber que
 //!     ele está completo ([`Shell::pastes_as_is`]). Senão (comentário no zsh, `!` do histórico, heredoc, aspas entre linhas), o

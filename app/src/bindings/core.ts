@@ -537,7 +537,7 @@ export type BotTriggerInput = { id?: string, event: TriggerEvent, enabled?: bool
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "run_defaults_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "packages_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "task_watches", "data": { task_id: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "run_defaults_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "packages_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "task_watches", "data": { task_id: string, } } | { "kind": "task_commands", "data": { task_id: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
 
 /**
  * Prazo do cache de prompt de uma conta do Claude Code (ADR 0028), passado à CLI por
@@ -4648,7 +4648,7 @@ export type WaitReason = "schedule" | "dependency" | "slot" | "paused" | "subtas
 export type WarmOutcome = "opened" | "already_open" | "no_slot" | "busy" | "no_session" | "unsupported" | "failed";
 
 /**
- * Uma espera de uma conversa por uma tarefa, um chat ou a queda de um serviço.
+ * Uma espera de uma conversa por uma tarefa, um chat, a queda de um serviço ou os checks de um pull request.
  */
 export type Watch = { id: string, 
 /**
@@ -4663,6 +4663,10 @@ target: string,
  * O alvo é a execução de um serviço.
  */
 service: boolean, 
+/**
+ * O endereço do pull request, se o alvo são os checks dele; `target` é só um id tirado do endereço.
+ */
+pull: string | null, 
 /**
  * O nome do alvo quando a espera foi pedida: vale também depois de ele ser apagado.
  */
@@ -4681,11 +4685,15 @@ export type WatchItem = { watch: string, target: string, title: string, outcome:
  */
 service: boolean, 
 /**
- * O estado do alvo na hora do aviso. `null`: foi apagado, ou é um serviço.
+ * O endereço do pull request, se a espera era pelos checks dele.
+ */
+pull?: string, 
+/**
+ * O estado do alvo na hora do aviso. `null`: foi apagado, ou é um serviço ou um pull request.
  */
 status: TaskStatus | null, 
 /**
- * O começo da resposta final do alvo; num serviço, com que código ele saiu.
+ * O começo da resposta final do alvo; num serviço, com que código ele saiu; num pull request, a conta dos checks.
  */
 summary: string | null, };
 

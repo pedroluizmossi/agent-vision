@@ -147,6 +147,14 @@ turn() {
     say '{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":0,"cache_creation_input_tokens":null,"cache_read_input_tokens":null,"output_tokens":0}}}'
     say '{"type":"assistant","message":{"model":"fake","content":[{"type":"text","text":"script rodando"}]}}' ;;
   esac
+  # Um script com um comando demorado: o agent só espera por ele, e volta a falar no meio com `pensa`.
+  case "$2" in *aguarda*)
+    say '{"type":"assistant","message":{"id":"msg-s","model":"fake","content":[{"type":"tool_use","id":"toolu_cc_1","name":"Bash","input":{"command":"npm test"}}]}}'
+    while [ ! -f "$ctl/pensa" ]; do pause 0.02; done
+    say '{"type":"assistant","message":{"model":"fake","content":[{"type":"text","text":"pensei"}]}}'
+    while [ ! -f "$ctl/go" ]; do pause 0.02; done
+    say '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_cc_1","content":"ok"}]}}' ;;
+  esac
   case "$2" in *pede*) ask "$u" ;; esac
   case "$2" in *pergunta*) question "$u" ;; esac
   case "$2" in *segundo-plano*)
@@ -421,6 +429,49 @@ async fn cancelar_no_meio_de_um_script_nao_zera_o_contexto() {
     assert_eq!((task.status, used(task)), (TaskStatus::Cancelled, Some(1000)));
     let history: Vec<_> = s.events(id).into_iter().filter_map(|e| match e { EventKind::Context { used, .. } => Some(used), _ => None }).collect();
     assert_eq!(history, [Some(1000)]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn esperando_so_o_comando_do_script_o_agent_esta_livre() {
+    let s = Live::new(limits(4));
+    with_account(&s);
+    let dir = s.dir.path().join("claude-home/projects/-cwd");
+    std::fs::create_dir_all(&dir).unwrap();
+    // O histórico que a CLI grava: `calls` `Poll`s, todas respondidas menos a última quando `open`.
+    let history = |calls: usize, open: bool| {
+        let rows: String = (1..=calls)
+            .map(|n| {
+                let call = format!("{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"tool_use\",\"id\":\"poll-{n}\",\"name\":\"Poll\",\"input\":{{}}}}]}}}}\n");
+                let answer = format!("{{\"type\":\"user\",\"message\":{{\"content\":[{{\"type\":\"tool_result\",\"tool_use_id\":\"poll-{n}\"}}]}}}}\n");
+                if open && n == calls { call } else { call + &answer }
+            })
+            .collect();
+        std::fs::write(dir.join("sessao-viva.jsonl"), rows).unwrap();
+    };
+    let waiting = |id| s.mgr.get_task(id).unwrap().waiting;
+
+    // Com a espera respondida, o agent ainda trabalha, mesmo com o comando rodando há mais de 3 segundos.
+    history(1, false);
+    let id = s.submit("aguarda");
+    wait(|| s.events(id).iter().any(|e| matches!(e, EventKind::ToolCall { script: Some(_), .. }))).await;
+    tokio::time::sleep(Duration::from_millis(3500)).await;
+    assert_eq!(waiting(id), None);
+
+    history(2, true);
+    let task = until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+    assert_eq!(task.status, TaskStatus::Running);
+
+    // Ele voltou a falar: o estado sai na hora, e volta quando ele espera de novo.
+    history(2, false);
+    s.mark("pensa");
+    s.says(id, "pensei").await;
+    until(&s.mgr, id, |t| t.waiting.is_none()).await;
+    history(3, true);
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+
+    s.mark("go");
+    let task = s.settled(id).await;
+    assert_eq!((task.status, task.waiting), (TaskStatus::Completed, None));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

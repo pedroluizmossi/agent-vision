@@ -50,7 +50,7 @@ Resumo; os parâmetros e os padrões de cada uma estão em [MCP](../referencia/m
 | `list_agents` | lista os presets liberados para a tarefa, os [níveis de modelo](niveis-de-modelo.md) e os agents instalados |
 | `delegate`    | cria uma subtarefa, por preset, por nível de modelo ou por agent, e devolve o id na hora; com `review`, ela roda na worktree de outra subtarefa parada e recebe `changes`, que devolve o diff |
 | `wait`        | espera a primeira subtarefa terminar; devolve as que terminaram e ainda não foram vistas, as pendentes e os avisos (`notes`) |
-| `result`      | devolve a resposta final da subtarefa e, se isolada, o diff da worktree     |
+| `result`      | devolve a resposta final da subtarefa e, se isolada, a lista dos arquivos que mudaram; com `diff`, também o diff |
 | `send`        | manda uma nova instrução para uma subtarefa parada; é também como se responde a uma pergunta dela |
 | `cancel`      | cancela uma subtarefa em execução (e as que ela delegou)                    |
 | `merge`       | leva o trabalho de uma subtarefa isolada para a pasta de quem delegou       |
@@ -64,7 +64,8 @@ o estado do momento; o agent chama de novo para continuar esperando.
 O resultado de toda subtarefa criada ou retomada por `delegate` e `send` chega a quem a invocou assim que ela
 termina. O pai pode encerrar o turno em vez de esperar: ele fica em `waiting`, e o agent-vision abre um turno
 novo nele, pela mesma sessão, com uma mensagem que traz, de cada uma, o id, o id da entrega, a função, o estado,
-a branch da worktree e o começo da resposta. A mensagem começa com "[Aviso do agent-vision, não é uma mensagem
+a branch da worktree e a resposta, inteira até 6.000 caracteres (com mais de quatro juntas, elas dividem 24.000). A que foi cortada
+diz isso, e o resto sai pelo `result`. A mensagem começa com "[Aviso do agent-vision, não é uma mensagem
 do usuário]".
 
 - Cada resultado vem assim que fica pronto, sem esperar os das irmãs. Com o pai trabalhando, entra
@@ -159,7 +160,7 @@ quando acontecer ([ADR 0079](../contribuir/decisoes/0079-esperas-por-tarefas-de-
 
 | Ferramenta     | O que faz                                                                  |
 | -------------- | -------------------------------------------------------------------------- |
-| `watch`        | registra a espera por um id, com `timeout_minutes` opcional (padrão de um dia, no máximo sete) |
+| `watch`        | registra a espera por um id ou pelo endereço de um pull request, com `timeout_minutes` opcional (padrão de um dia, no máximo sete) |
 | `watch_list`   | mostra as esperas abertas e as tarefas e chats em andamento que dá para acompanhar |
 | `watch_cancel` | retira uma espera                                                          |
 
@@ -173,6 +174,9 @@ quando acontecer ([ADR 0079](../contribuir/decisoes/0079-esperas-por-tarefas-de-
 - **O que dá para acompanhar:** as tarefas e os chats do mesmo projeto, dos projetos do [espaço de
   trabalho](app/README.md#conversa-no-espaço) cujas pastas a conversa recebeu e da própria árvore. A conversa do
   [assistente](app/assistente.md) acompanha qualquer projeto. Um id fora disso é recusado como um que não existe.
+- **Pull requests:** com o endereço de um PR, `watch` espera os checks (o CI) dele. Avisa quando todos terminam, na primeira falha
+  (com o nome e o endereço do check) ou se o PR for fechado sem merge. O agent-vision consulta o provedor ligado a cada 20 segundos, só enquanto há
+  uma espera aberta. Um PR sem nenhum check só conta como terminado depois de 3 minutos, porque o commit recém-enviado ainda não os tem.
 - **Serviços:** a queda de um serviço se espera com [`service_watch`](servicos.md#aviso-de-queda), com as mesmas regras.
 - **Quem pode esperar:** a conversa que fala com você. Subtarefas, revisões e passos de workflow não recebem as ferramentas,
   porque o resultado deles já saiu no fim do turno.

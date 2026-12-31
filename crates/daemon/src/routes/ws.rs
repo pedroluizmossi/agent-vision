@@ -54,7 +54,8 @@ fn wanted(caller: &Caller, watching: Option<&HashSet<Uuid>>, msg: &BusMessage) -
     match (watching, msg) {
         (_, BusMessage::JobChanged(job)) => super::jobs::visible(caller, job),
         (_, BusMessage::ServiceSuggestionsChanged { .. } | BusMessage::ServicesChanged | BusMessage::PluginsChanged | BusMessage::PackagesChanged
-            | BusMessage::SubtaskLimitsChanged | BusMessage::RunDefaultsChanged | BusMessage::PanelsChanged) => {
+            | BusMessage::SubtaskLimitsChanged | BusMessage::RunDefaultsChanged | BusMessage::PanelsChanged
+            | BusMessage::TaskCommands { .. }) => {
             caller.is_master()
         }
         // As mudanças do assistente seguem as rotas delas: só o token mestre (ADR 0039).
@@ -220,7 +221,7 @@ mod tests {
             assert!(wanted(&reader("stats:read"), None, &event));
             assert!(!wanted(&reader("events:read"), None, &event));
         }
-        for event in [BusMessage::PluginsChanged, BusMessage::PackagesChanged, BusMessage::ServicesChanged, BusMessage::SubtaskLimitsChanged, BusMessage::RunDefaultsChanged, BusMessage::PanelsChanged] {
+        for event in [BusMessage::PluginsChanged, BusMessage::PackagesChanged, BusMessage::ServicesChanged, BusMessage::SubtaskLimitsChanged, BusMessage::RunDefaultsChanged, BusMessage::PanelsChanged, BusMessage::TaskCommands { task_id: Uuid::new_v4() }] {
             assert!(wanted(&Caller::Master, None, &event));
             assert!(!wanted(&reader("events:read"), None, &event));
             assert!(!wanted(&reader("stats:read"), None, &event));

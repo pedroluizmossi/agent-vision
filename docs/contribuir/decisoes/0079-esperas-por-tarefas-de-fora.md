@@ -45,6 +45,18 @@ parou numa pergunta.
 - Uma origem nova (execução de workflow, serviço, PR, comando da conversa) entra na mesma tabela, com o tipo do alvo e a condição
   dela.
 
+## Atualização de 2026-12-31: os checks de um pull request
+
+No histórico de um usuário, os agents passaram perto de 13 horas presos em `gh pr checks --watch`, `gh run watch` e `sleep`, cada um
+ocupando uma sessão viva. O `watch` passou a aceitar o endereço de um pull request:
+
+- **A mesma ferramenta, e não outra.** O esquema de cada ferramenta ocupa contexto, e o que muda é só o alvo.
+- **Quem decide é o `Manager`**, que lê o PR pela capacidade `links` do provedor a cada 20 segundos, só com espera aberta. O banco não tem
+  como saber do CI. A espera continua na mesma tabela (coluna `pull`) e segue as mesmas regras de vez, prazo e limite.
+- **A primeira falha já avisa.** Esperar os outros checks atrasaria a correção.
+- **Nenhum check não é o fim** nos primeiros 3 minutos: o commit recém-enviado ainda não tem nenhum.
+- **O provedor fora do ar não encerra a espera**: quem a encerra é o prazo.
+
 ## Alternativas consideradas
 
 - **Usar `task_deliveries`.** O estado de quem espera sai das entregas abertas, e a espera seguraria a conversa.

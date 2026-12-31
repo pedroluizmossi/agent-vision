@@ -1,4 +1,4 @@
-//! "Executar no terminal" de ponta a ponta pela API: o shell do daemon roda o comando uma vez, na pasta pedida, e segue
+//! "Executar" da conversa de ponta a ponta pela API: o shell do daemon roda o comando uma vez, na pasta pedida, e segue
 //! vivo. A escolha do terminal é testada em `terminal/run/tests.rs`. Fica fora dos testes de unidade do daemon para rodar também no CI do Windows, com o PowerShell.
 
 use std::time::{Duration, Instant};

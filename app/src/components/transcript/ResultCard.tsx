@@ -38,7 +38,7 @@ export function ResultCard({ result, shown }: { result: TaskResult; shown?: stri
   );
 }
 
-/** O Markdown da resposta: o único lugar em que um bloco `spec` vira painel e um de comando ganha **Executar no terminal**. */
+/** O Markdown da resposta: o único lugar em que um bloco `spec` vira painel e um de comando ganha **Executar**. */
 function AgentText(props: { text: string; live?: boolean; caret?: boolean; arriving?: boolean }) {
   return <PanelPlace value={useContext(MessageId)}><AnswerMarkdown {...props} /></PanelPlace>;
 }

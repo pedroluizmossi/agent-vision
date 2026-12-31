@@ -70,7 +70,7 @@ pub enum WatchState {
     Cancelled,
 }
 
-/// Uma espera de uma conversa por uma tarefa, um chat ou a queda de um serviço.
+/// Uma espera de uma conversa por uma tarefa, um chat, a queda de um serviço ou os checks de um pull request.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct Watch {
@@ -81,6 +81,8 @@ pub struct Watch {
     pub target: Uuid,
     /// O alvo é a execução de um serviço.
     pub service: bool,
+    /// O endereço do pull request, se o alvo são os checks dele; `target` é só um id tirado do endereço.
+    pub pull: Option<String>,
     /// O nome do alvo quando a espera foi pedida: vale também depois de ele ser apagado.
     pub title: String,
     pub state: WatchState,
@@ -103,9 +105,13 @@ pub struct WatchItem {
     /// O alvo é a execução de um serviço. Os avisos gravados antes disso são de tarefas.
     #[serde(default)]
     pub service: bool,
-    /// O estado do alvo na hora do aviso. `null`: foi apagado, ou é um serviço.
+    /// O endereço do pull request, se a espera era pelos checks dele.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pull: Option<String>,
+    /// O estado do alvo na hora do aviso. `null`: foi apagado, ou é um serviço ou um pull request.
     pub status: Option<TaskStatus>,
-    /// O começo da resposta final do alvo; num serviço, com que código ele saiu.
+    /// O começo da resposta final do alvo; num serviço, com que código ele saiu; num pull request, a conta dos checks.
     pub summary: Option<String>,
 }
 
@@ -113,6 +119,10 @@ impl WatchItem {
     /// O que aconteceu, para o agent e para a leitura em texto.
     pub fn text(&self) -> String {
         match (self.outcome, self.status) {
+            (WatchOutcome::Finished, _) if self.pull.is_some() => "os checks terminaram sem falha".into(),
+            (WatchOutcome::Failed, _) if self.pull.is_some() => "há check que falhou".into(),
+            (WatchOutcome::Cancelled, _) if self.pull.is_some() => "foi fechado sem merge".into(),
+            (WatchOutcome::Expired, _) if self.pull.is_some() => "o prazo acabou com os checks sem terminar".into(),
             (WatchOutcome::Finished, _) => "terminou bem".into(),
             (WatchOutcome::Failed, _) => "falhou".into(),
             (WatchOutcome::Cancelled, _) => "foi cancelada".into(),

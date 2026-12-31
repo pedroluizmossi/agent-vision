@@ -29,9 +29,10 @@ projeto no disco do Windows (`C:\...`).
 - **Shell.** Os terminais soltos e os comandos dos serviços usam o `pwsh` (PowerShell 7), se estiver no
   `PATH`, senão o `powershell` (5.1), senão o `cmd`; `AV_SHELL` escolhe outro. Os comandos dos serviços são
   escritos para esse shell ([O shell que roda o comando](../guias/servicos.md#o-shell-que-roda-o-comando)).
-- **Executar no terminal.** O [comando da conversa](../guias/app/terminais.md#executar-um-comando-da-conversa) abre uma aba nova a
-  cada clique: no Windows o daemon ainda não sabe dizer se um terminal aberto está livre. No PowerShell, o comando roda sem
-  aparecer antes da saída. O `cmd` só recebe um comando de uma linha e sem tabs.
+- **Executar um comando da conversa.** O [comando](../guias/app/terminais.md#executar-um-comando-da-conversa) usa um terminal novo a
+  cada clique: no Windows o daemon ainda não sabe dizer se um terminal aberto está livre, nem se o comando espera uma senha, e por
+  isso o painel não abre sozinho para ela. No PowerShell, o comando roda sem aparecer antes da saída. O `cmd` só recebe um comando de
+  uma linha e sem tabs, e com ele o terminal sempre aparece.
 - **Saída do comando ao vivo.** A [última linha de um comando demorado](../guias/app/tarefa.md#campo-da-conversa) do Claude Code não foi conferida no
   Windows: se a CLI gravar a saída em outra pasta, a linha só não aparece.
 - **Encerrar é à força.** Cada CLI, ferramenta e serviço roda num Job Object, e encerrar mata a árvore

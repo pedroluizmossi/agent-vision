@@ -276,6 +276,8 @@ export type UserSettings = {
   commandResults: (typeof COMMAND_RESULTS)[number];
   /** Quando ele vai: assim que o comando acaba (`done`) ou com a próxima mensagem. */
   commandResultsWhen: (typeof COMMAND_RESULTS_WHEN)[number];
+  /** Todo comando executado pela conversa mostra o terminal. Desligado, só o que pede uma senha ou ocupa a tela toda. */
+  openTerminalOnRun: boolean;
   /** Terminal ocupando a área inteira da tela ou janela, sem margem nem cantos arredondados. */
   terminalFullBleed: boolean;
   /** Desenhar o terminal pela GPU (WebGL). Desligado, usa o renderizador do navegador (DOM), mais lento e mais compatível. */
@@ -499,6 +501,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   codeFontSize: "13",
   commandResults: "16000",
   commandResultsWhen: "done",
+  openTerminalOnRun: false,
   terminalFullBleed: false,
   terminalGpu: true,
   serviceLogColors: true,
@@ -708,6 +711,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),
     commandResults: oneOf(COMMAND_RESULTS, values.commandResults, d.commandResults),
     commandResultsWhen: oneOf(COMMAND_RESULTS_WHEN, values.commandResultsWhen, d.commandResultsWhen),
+    openTerminalOnRun: bool(values.openTerminalOnRun, d.openTerminalOnRun),
     terminalFullBleed: bool(values.terminalFullBleed, d.terminalFullBleed),
     terminalGpu: bool(values.terminalGpu, d.terminalGpu),
     serviceLogColors: bool(values.serviceLogColors, d.serviceLogColors),

@@ -79,8 +79,9 @@ original: criam uma tarefa nova, ligada à anterior por `retry_of`.
 Enquanto está em `queued`, a tarefa diz por que ainda não começou em `waiting` (`WaitReason`):
 `schedule` (horário), `dependency` (outra tarefa), `paused` (projeto pausado), `subtask` (fila de subtarefas) ou
 `slot` (vaga). O campo
-é limpo quando a CLI abre. Em `running`, `background` diz que o turno da CLI acabou mas um comando que ela
-deixou em segundo plano continua vivo, e a tarefa só assenta quando ele acabar ([sessão viva](#sessão-viva));
+é limpo quando a CLI abre. Em `running`, `background` diz que o agent está livre e só espera o que deixou rodando
+([sessão viva](#sessão-viva)): o turno da CLI acabou com um comando em segundo plano vivo, e a tarefa só assenta quando ele
+acabar, ou o turno segue aberto e o agent não faz mais nada até lá;
 `permission` diz que a CLI espera você responder uma pergunta ([resposta](#esperando-uma-resposta)).
 
 ## Envio
@@ -318,6 +319,9 @@ diante só não paga a abertura da CLI. As regras estão no `//!` de `crates/cor
   depois de um `result` que acabou bem, ela já vai, no mesmo turno da tarefa (sem somar em `turns`), com os anexos e o
   esforço dela. A que pede outro processo (voltar ao esforço padrão) espera o fim do turno, com `at_turn_end`. No Oh My Pi
   o turno da CLI fica aberto enquanto o comando roda, e a mensagem entra nele.
+- **Scripts do Claude Code (Code Mode).** O agent escreve um script e espera o resultado com o turno aberto. A CLI não conta essa
+  espera ao daemon, que a lê no histórico da sessão quando um comando do script passa de 3 segundos: a tarefa fica com
+  `waiting = background`, e a mensagem que entra no turno acaba a espera na hora. A que está na fila continua nela.
 - **No Codex**, o comando que passa do fim do turno também segura a tarefa, com a mesma lista e o mesmo botão de parar.
   A CLI não volta a falar quando ele acaba: acabado o último, o turno assenta.
 - **Cancelar interrompe:** o daemon pede à CLI para parar o turno (e os comandos em segundo plano), o turno
@@ -329,7 +333,7 @@ diante só não paga a abertura da CLI. As regras estão no `//!` de `crates/cor
   persona, MCP, uma autonomia que troca as ferramentas e voltar ao esforço padrão fecham o processo, e o turno abre outro
   com `--resume`.
 - **Quando o processo fecha:** sem turno por `AV_LIVE_IDLE_SECS` (padrão 10 min); quando há mais de
-  `AV_LIVE_SESSIONS` (padrão 4; sai o ocioso mais antigo, e com todos ocupados o turno roda no modo por turno);
+  `AV_LIVE_SESSIONS` (padrão 10; sai o ocioso mais antigo, e com todos ocupados o turno roda no modo por turno);
   ao abrir o terminal da tarefa (antes do PTY: nunca duas CLIs na mesma sessão); ao mesclar ou descartar a
   worktree; ao apagar a tarefa; e no desligamento do daemon. O fechamento pede `end_session`, fecha o stdin e
   encerra a árvore se ela não sair em 5 s. `AV_LIVE_SESSIONS=0` volta ao processo por turno.
