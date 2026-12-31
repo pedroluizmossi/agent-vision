@@ -12,7 +12,7 @@ export function ComposerLine({ children }: { children: ReactNode }) {
 }
 
 /** Escolha da linha: um menu com cara de texto. Item desabilitado mostra o motivo no `detail`. */
-export function LineSelect({ label, title, value, items, onChange, placeholder, tone, icon }: {
+export function LineSelect({ label, title, value, items, onChange, placeholder, tone, icon, disabled }: {
   label: string;
   title?: string;
   value: string | null;
@@ -21,6 +21,7 @@ export function LineSelect({ label, title, value, items, onChange, placeholder, 
   placeholder?: string;
   tone?: "warning" | "changed";
   icon?: ReactNode;
+  disabled?: boolean;
 }) {
   return (
     <Select
@@ -32,6 +33,7 @@ export function LineSelect({ label, title, value, items, onChange, placeholder, 
       <SelectTrigger
         aria-label={label}
         title={title}
+        disabled={disabled}
         className={cx(
           "h-6 max-w-64 min-w-0 justify-start gap-1 border-transparent bg-transparent px-0 text-xs shadow-none",
           tone === "warning" ? "text-cancelled" : tone === "changed" ? "text-primary" : "text-muted-fg hover:text-fg focus-visible:text-fg",

@@ -1,4 +1,5 @@
 import { AssistantActions } from "./AssistantActions";
+import { AssistantLine } from "./AssistantLine";
 import { canResume } from "@/lib/bulk";
 import { assistantMention, isAssistantConversation, isDirectOrchestration, showsAssistantActions } from "@/lib/assistant";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -607,7 +608,7 @@ function ModelSwitchConfirm({ open, onClose }: { open: boolean; onClose: (confir
 }
 
 /**
- * O que vale na conversa: pasta e branch (fixos) e autonomia do próximo envio; à direita, o modelo com o ícone do
+ * O que vale na conversa: pasta e branch (fixos) e autonomia do próximo envio (ou o nível e o registro do assistente); à direita, o modelo com o ícone do
  * agent e o anel de uso ({@link ConversationUsage}). O modelo que respondeu só aparece se não for o escolhido.
  */
 function ConversationLine({ task, folder, autonomy, onAutonomy, model }: {
@@ -635,8 +636,8 @@ function ConversationLine({ task, folder, autonomy, onAutonomy, model }: {
           <GitBranchIcon aria-hidden className="size-3.5 shrink-0" /><span className="min-w-0 truncate">{branch}</span>
         </span>
       )}
-      {/* Na conversa do assistente o acesso vem do nível, que está logo acima do campo. */}
-      {!isAssistantConversation(task) && <LineAutonomy value={autonomy} changed={autonomy !== task.autonomy} onChange={onAutonomy} />}
+      {/* Na conversa do assistente o acesso vem do nível. */}
+      {isAssistantConversation(task) ? <AssistantLine task={task} /> : <LineAutonomy value={autonomy} changed={autonomy !== task.autonomy} onChange={onAutonomy} />}
       <span className="ms-auto inline-flex min-w-0 items-center gap-1">
         {answered && <span title={t("task.context.modelHint")}>{t("task.context.answered", { model: answered })}</span>}
         {model || <span className="inline-flex items-center gap-1 px-1"><AgentFace agent={task.agent} size="xs" />{AGENT_LABEL[task.agent]}</span>}

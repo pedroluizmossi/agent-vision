@@ -354,9 +354,9 @@ Quem decide a autonomia da conversa é o nível, não o preset nem quem a abriu,
 seguinte em diante. Chamado com `@assistente`, ele roda no máximo com a autonomia da conversa que o chamou, e o
 que ele delega dali também: a menção não serve para subir a autonomia de uma conversa.
 
-O padrão fica em **Configurações → Autonomia → Assistente**. Cada conversa pode ter o seu: escolha ao abrir ou depois, no seletor ao lado
-de **Mudanças do assistente**. **Padrão** devolve a conversa ao nível das Configurações. O nível substitui as permissões da mensagem, que por
-isso não aparecem embaixo do campo. O assistente não tem ferramenta para mudar o nível.
+O padrão fica em **Configurações → Autonomia → Assistente**. Cada conversa pode ter o seu: escolha ao abrir ou depois, no seletor
+embaixo do campo. **Padrão** devolve a conversa ao nível das Configurações. O nível fica no lugar das permissões da mensagem, que
+ele substitui. O assistente não tem ferramenta para mudar o nível.
 
 Mesmo no nível total:
 
@@ -387,9 +387,12 @@ um pedido seu, no painel da tarefa.
 
 ## O registro
 
-**Mudanças do assistente**, acima do campo da conversa, mostra o que espera você e, em **Histórico**, tudo o
-que ele já fez ou tentou: `feito` (executou sem perguntar), `aprovado`, `recusado`, `falhou` e `venceu`. Passe o
-ponteiro numa linha para ver o que a execução devolveu.
+Na conversa do assistente, o item **5 mudanças**, embaixo do campo e ao lado do nível, abre a lista do que ele já fez ou tentou:
+`feito` (executou sem perguntar), `aprovado`, `recusado`, `falhou` e `venceu`. Passe o ponteiro numa linha para ver o que a
+execução devolveu. O item só aparece depois da primeira mudança respondida.
+
+**Mudanças do assistente**, acima do campo, aparece só quando há um pedido esperando você ou um plano para acompanhar. Na conversa
+que chamou o `@assistente`, na orquestração direta e na execução de um bot, a lista fica ali em cima, em **Histórico**.
 
 ## O que ainda não faz
 

@@ -265,8 +265,9 @@ Ele troca o ícone da linha de estado por um gesto; o texto, o tempo e os botõe
   enquanto algo roda em segundo plano e fica tonto quando o provedor falha.
 - **Esperando você:** acena com um **?**, num pedido de permissão ou numa pergunta aberta.
 - **Fim do turno:** comemora uma vez, se você viu o turno rodar, e descansa. Se a tarefa falhou, fica triste.
-- **Blocos:** cada ferramenta do turno vira um bloco ao lado dele, até oito; as anteriores viram um número. A que deu erro fica
-  vermelha, com um X. Numa coluna estreita os blocos somem.
+- **Blocos:** cada ferramenta do turno vira um bloco ao lado dele. As seguidas do mesmo tipo dividem um bloco, com o ícone e o
+  número. Cabem oito blocos; **+N** conta as ferramentas anteriores. A que deu erro fica vermelha, com um X, e nunca entra no
+  bloco das que deram certo. Numa coluna estreita os blocos somem.
 - **Mascotes menores:** um por subagente da CLI trabalhando, até três.
 
 O companheiro usa o mesmo visual do [Mundo](ao-vivo.md#mundo): em **Pixel art**, ele também aparece em pixel art. A opção é **Visual do

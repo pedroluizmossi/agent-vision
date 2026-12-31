@@ -74,3 +74,20 @@ export function companionTrail(messages: ReadonlyArray<UIMessage>, startedAt: st
   }
   return turns.flat();
 }
+
+/** Blocos seguidos do mesmo tipo e com o mesmo resultado, num só. */
+export interface CompanionGroup extends CompanionBlock {
+  count: number;
+}
+
+/** Os últimos `limit` grupos do turno, e quantas ferramentas ficaram antes deles. */
+export function groupTrail(trail: readonly CompanionBlock[], limit: number): { groups: CompanionGroup[]; hidden: number } {
+  const all: CompanionGroup[] = [];
+  for (const block of trail) {
+    const last = all.at(-1);
+    if (last && last.kind === block.kind && last.failed === block.failed) last.count++;
+    else all.push({ ...block, count: 1 });
+  }
+  const groups = all.slice(-limit);
+  return { groups, hidden: trail.length - groups.reduce((sum, group) => sum + group.count, 0) };
+}
