@@ -14,7 +14,7 @@ import { fullTaskOf, isTaskTarget, taskOf, type TaskData } from "@/lib/actions/t
 import { MAX_COMPARE, compareCandidates } from "@/lib/compare";
 import {
   useAnnotateTask, useCancelTask, useCloseTask, useMergeWorktree, usePromoteChat, useRetryDeliveries, useRetryTask,
-  useAgentFeature, useDeleteTask, useTaskPull, useTaskTree, useTasks,
+  useAgentFeature, useDeleteTask, useTask, useTaskPull, useTaskTree, useTasks,
 } from "@/lib/daemon";
 import { openExternal } from "@/lib/links";
 import { refreshTaskCommands } from "@/lib/command-results";
@@ -189,8 +189,7 @@ export function TaskActionHost() {
   const dismiss = () => setModal(undefined);
   return <>
     {commenting?.source && <SourceCommentDialog key={commenting.id} task={commenting} controller={comment} />}
-    <Suspense>{modal?.kind === "review" && modal.task.worktree &&
-      <ReviewDialog task={modal.task} worktree={modal.task.worktree} open onOpenChange={(next) => { if (!next) dismiss(); }} />}</Suspense>
+    <Suspense>{modal?.kind === "review" && <MenuReview task={modal.task} close={dismiss} />}</Suspense>
     {modal?.kind === "rename" && <Dialog open onOpenChange={(next) => { if (!next) dismiss(); }}>
       <DialogBackdrop />
       <DialogContent className="modal-sm">
@@ -246,6 +245,13 @@ export function TaskActionHost() {
       </AlertDialogContent>
     </AlertDialog>}
   </>;
+}
+
+/** A revisão aberta por um menu segue a tarefa ao vivo: a linha do menu só entrega o retrato do clique. */
+function MenuReview({ task, close }: { task: TaskData; close: () => void }) {
+  const live = useTask(task.id).data ?? task;
+  const worktree = live.worktree ?? task.worktree;
+  return worktree && <ReviewDialog task={live} worktree={worktree} open onOpenChange={(next) => { if (!next) close(); }} />;
 }
 
 function RemoveDialog({ task, close }: { task: Task; close: () => void }) {
