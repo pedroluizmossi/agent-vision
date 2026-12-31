@@ -189,8 +189,8 @@ As skills (**Configurações → Skills → Importar das CLIs**, ou `av skills i
 | Antigravity | `~/.gemini/config/skills` |
 | Pasta compartilhada | `~/.agents/skills` (lida pelo Codex e pelo Oh My Pi) e `.agents/skills` dos projetos cadastrados |
 
-Importar copia a pasta para a biblioteca, sem links simbólicos, até 200 arquivos e 5 MiB, e guarda de onde
-ela veio. O diálogo separa as skills por provider e compara cada uma com a biblioteca pelo conteúdo (o
+Importar copia a pasta para a biblioteca, sem links simbólicos (um `SKILL.md` que é link é recusado), até 200
+arquivos e 5 MiB, e guarda de onde ela veio. O diálogo separa as skills por provider e compara cada uma com a biblioteca pelo conteúdo (o
 mesmo hash para os mesmos arquivos):
 
 - **Já importada de ..., idêntica**: a biblioteca já tem essa skill, igual, vinda deste ou de outro
