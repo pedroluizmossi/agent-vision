@@ -8,14 +8,14 @@
 //!   segunda deixa um arquivo na pasta de dados ([`ask_to_show`]), que a primeira só procura enquanto está escondida.
 //! - **O D-Bus daqui é bloqueante e roda fora do tokio** ([`on_thread`]): numa thread do runtime ele entra em pânico. O prazo é para uma
 //!   barra travada não prender o fechamento.
-//! - "Sair" passa pela mesma pergunta de fechar: tarefas e serviços do daemon embutido ainda pedem confirmação.
+//! - **"Sair" é que fecha o app**, e segue a escolha de fechar: se houver uma pergunta, a janela volta para ela.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{Menu, MenuEvent, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 
@@ -84,11 +84,6 @@ fn build(app: &AppHandle, show_label: &str, quit_label: &str) -> tauri::Result<T
         .tooltip("agent-vision")
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            SHOW => show(app),
-            QUIT => crate::ask_to_close(app, true),
-            _ => {}
-        })
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
                 show(tray.app_handle());
@@ -98,6 +93,16 @@ fn build(app: &AppHandle, show_label: &str, quit_label: &str) -> tauri::Result<T
         builder = builder.icon(icon.clone());
     }
     builder.build(app)
+}
+
+/// A escolha no menu do ícone. O `main.rs` a registra uma vez: o Tauri nunca tira o ouvinte de um ícone, e com um por ícone refeito (ao
+/// trocar o idioma), um "Sair" viraria dois pedidos de fechar, e o segundo fecha sem perguntar.
+pub fn menu_event(app: &AppHandle, event: MenuEvent) {
+    match event.id().as_ref() {
+        SHOW => show(app),
+        QUIT => crate::ask_to_close(app, true),
+        _ => {}
+    }
 }
 
 /// Esconde a janela. `false`: não há ícone à vista, e a interface segue para o fechamento normal.

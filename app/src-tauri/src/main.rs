@@ -214,6 +214,7 @@ fn run() -> ExitCode {
             browser::browser_go, browser::browser_select, browser::browser_close
         ]))
         .on_web_content_process_terminate(logs::page_ended)
+        .on_menu_event(tray::menu_event)
         .on_window_event(|window, event| {
             let WindowEvent::CloseRequested { api, .. } = event else {
                 return;
