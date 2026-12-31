@@ -517,7 +517,7 @@ impl Validator<'_> {
             (OnError::Default, None) => {
                 self.push(DEFAULTS_MISSING, &format!("{path}.on_error"), "`on_error: default` sem `defaults`");
             }
-            (OnError::Default, Some(defaults)) if !step.outputs.is_empty() => {
+            (OnError::Default, Some(defaults)) if !step.output_names().is_empty() => {
                 let names = step.output_names();
                 for key in defaults.keys().filter(|k| !names.contains(&k.as_str())) {
                     self.push(DEFAULT_UNKNOWN, &format!("{path}.defaults"), format!("o passo `{}` não tem a saída `{key}`", step.id));
@@ -1312,6 +1312,23 @@ mod tests {
         assert_eq!(codes(&wf("", "nota")), [("no_outputs", 6)], "a nota é de cada item");
         assert_eq!(codes(&wf(", on_error: default, defaults: {result: []}", "result")), []);
         assert_eq!(codes(&wf(", on_error: default, defaults: {nota: 0}", "result")), [("default_unknown", 5)]);
+    }
+
+    #[test]
+    fn padrao_desconhecido_vale_para_saidas_que_o_passo_nao_declara() {
+        // `reduce` e o laço têm saídas sem `outputs`: o erro de digitação em `defaults` não passa calado.
+        let reduce = |defaults: &str| {
+            format!("{BASE}inputs: [{{id: l}}]\nsteps:\n  - {{id: r, type: reduce, op: count, from: \"{{{{ inputs.l }}}}\", on_error: default, defaults: {defaults}}}\n")
+        };
+        assert_eq!(codes(&reduce("{result: 0}")), []);
+        assert_eq!(codes(&reduce("{resultado: 0}")), [("default_unknown", 5)]);
+        let each = format!(
+            "{BASE}inputs: [{{id: l}}]\nsteps:\n  - {{id: a, agent: codex, prompt: x, for_each: \"{{{{ inputs.l }}}}\", max_items: 2, on_error: default, defaults: {{resultado: []}}}}\n"
+        );
+        assert_eq!(codes(&each), [("default_unknown", 5)]);
+        // Sem saídas próprias, os `defaults` são livres (lidos por `json.<campo>`).
+        let free = format!("{BASE}steps:\n  - {{id: a, agent: codex, prompt: x, on_error: default, defaults: {{nota: 0}}}}\n");
+        assert_eq!(codes(&free), []);
     }
 
     #[test]
