@@ -136,6 +136,8 @@ export function useAttachmentDraft(
     pending,
     disabled,
     error,
+    /** O aviso de um arquivo recusado sai; os arquivos ficam. */
+    dismissError: () => setError(null),
     uploading: pending.some((p) => !p.saved),
     ready: pending.flatMap((p) => (p.saved ? [p.saved] : [])),
     addFiles,

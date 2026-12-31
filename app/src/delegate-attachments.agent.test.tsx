@@ -128,6 +128,17 @@ test("arquivo recusado mostra o motivo", async () => {
   expect((await dialog.findByRole("alert")).textContent).toContain("anexo vazio");
 });
 
+test("o aviso de um arquivo recusado não volta ao reabrir o diálogo", async () => {
+  uploads.mockRejectedValueOnce(new Error("anexo vazio"));
+  const { dialog, prompt } = await openWithPrompt();
+  fireEvent.paste(prompt, { clipboardData: { files: [file] } });
+  await dialog.findByRole("alert");
+  fireEvent.click(dialog.getByRole("button", { name: "Cancelar" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const again = within(await openDialog());
+  expect(again.queryByRole("alert")).toBeNull();
+});
+
 test("na comparação cada tarefa leva a própria cópia", async () => {
   const submit = vi.spyOn(api, "submit").mockResolvedValue(task);
   const { dialog, prompt } = await openWithPrompt();
