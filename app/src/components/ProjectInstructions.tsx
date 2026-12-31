@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
+import { cx } from "@/lib/cx";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Textarea } from "@ui-sdk/react/textarea";
 import type { Project } from "@/api";
@@ -11,16 +12,24 @@ export function ProjectInstructions({ project }: { project: Project }) {
   const { t } = useTranslation();
   const saved = project.instructions ?? "";
   const [draft, setDraft] = useState(saved);
-  const [status, setStatus] = useState<string | null>(null);
+  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const update = useUpdateProject();
-  useEffect(() => setDraft(saved), [saved]);
+  // Um texto novo no daemon (o que acabou de ser salvo, ou outra janela) só entra se a pessoa não digitou por cima.
+  const [base, setBase] = useState(saved);
+  if (base !== saved) {
+    setBase(saved);
+    if (draft.trim() === base.trim()) setDraft(saved);
+  }
+  const typed = useRef(draft);
+  typed.current = draft;
   const save = async () => {
     setStatus(null);
     try {
       await update.mutateAsync({ id: project.id, instructions: draft });
-      setStatus(t("projectInstructions.saved"));
+      // Quem continuou digitando ainda tem o que salvar.
+      if (typed.current === draft) setStatus({ ok: true, text: t("projectInstructions.saved") });
     } catch (e) {
-      setStatus(e instanceof Error ? e.message : t("projectInstructions.error"));
+      setStatus({ ok: false, text: e instanceof Error ? e.message : t("projectInstructions.error") });
     }
   };
   return (
@@ -45,7 +54,9 @@ export function ProjectInstructions({ project }: { project: Project }) {
           className="bg-primary text-primary-fg border-primary">
           {t("projectInstructions.save")}
         </Button>
-        {status && <p role="status" className="text-muted-fg text-sm">{status}</p>}
+        {status && (
+          <p role={status.ok ? "status" : "alert"} className={cx("text-sm", status.ok ? "text-muted-fg" : "text-failed")}>{status.text}</p>
+        )}
       </div>
     </section>
   );

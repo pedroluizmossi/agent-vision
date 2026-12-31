@@ -110,6 +110,23 @@ test("o erro ao salvar aparece no formulário, que continua aberto", async () =>
   expect(dialog.queryByRole("alert")).toBeNull();
 });
 
+test("dá para apagar o número e digitar outro, e só um inteiro na faixa é salvo", async () => {
+  const save = daemonSave();
+  const dialog = await open();
+  fireEvent.click(await dialog.findByRole("button", { name: "Editar o perfil Meu fluxo" }));
+  const parallel = dialog.getAllByRole<HTMLInputElement>("spinbutton")[0]!;
+  const type = (value: string) => fireEvent.input(parallel, { target: { value } });
+  type("");
+  expect(parallel.value).toBe("");
+  type("8");
+  expect(parallel.value).toBe("8");
+  type("2.5");
+  fireEvent.blur(parallel);
+  expect(parallel.value).toBe("2");
+  fireEvent.click(dialog.getByRole("button", { name: "Salvar perfil" }));
+  await waitFor(() => expect(save.mock.calls[0]![0]).toMatchObject({ max_parallel: 2 }));
+});
+
 test("em inglês, o embutido e a cópia saem traduzidos, e o perfil gravado fica como está", async () => {
   await i18n.changeLanguage("en");
   const save = daemonSave();

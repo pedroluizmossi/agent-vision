@@ -62,7 +62,8 @@ av update --restart   # e reinicia o daemon
 ```
 
 Se você roda o daemon à parte (`av daemon`), ele continua na versão antiga até reiniciar, o que encerra as tarefas em
-andamento. Por isso o `av update` só reinicia com `--restart`. Com o app e o daemon em versões diferentes,
+andamento. Por isso o `av update` só reinicia com `--restart`, e nunca troca um
+daemon mais novo que o `av` (o do app no canal beta). Com o app e o daemon em versões diferentes,
 uma faixa no topo do app diz quais são e como resolver. Num daemon
 mantido pelo systemd, use `av update` e reinicie a unidade.
 

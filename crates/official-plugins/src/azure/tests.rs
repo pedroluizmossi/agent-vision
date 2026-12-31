@@ -33,6 +33,9 @@ fn o_recorte_vem_da_configuracao_do_link_ou_do_remote() {
     let only_project = json!({ "board": "https://dev.azure.com/org/P/_workitems", "team": "Outro" });
     assert_eq!(of(only_project, Value::Null), expected(ORG, "P", Some("Outro")), "o que o link não diz sai do campo");
     assert_eq!(of(json!({ "organization": "org", "project": "P" }), Value::Null), expected(ORG, "P", None));
+    for (typed, org) in [("org.visualstudio.com", "https://org.visualstudio.com"), ("dev.azure.com/org/", ORG)] {
+        assert_eq!(of(json!({ "organization": typed, "project": "P" }), Value::Null), expected(org, "P", None), "sem o https://: {typed}");
+    }
     let remote = |host: &str, owner: &str| json!({ "provider": "azure_devops", "host": host, "owner": owner, "repo": "r" });
     assert_eq!(of(json!({}), remote("dev.azure.com", "org/P")), expected(ORG, "P", None));
     assert_eq!(of(json!({}), remote("org.visualstudio.com", "P")), expected("https://org.visualstudio.com", "P", None));
@@ -104,6 +107,16 @@ fn a_lista_segue_a_ordem_da_consulta_e_traz_o_pai() {
     assert_eq!(items.iter().map(|i| i["id"].as_str().unwrap()).collect::<Vec<_>>(), ["2", "1"], "{out}");
     assert_eq!(items[1]["parent"], json!({ "id": "9", "title": "Item 9", "kind": "Feature", "state": "Active", "url": format!("{ORG}/Meu%20Projeto/_workitems/edit/9") }));
     assert!(sent[0].1.starts_with(&format!("{ORG}/Meu%20Projeto/Time%20A/_apis/work/teamsettings/teamfieldvalues")), "{}", sent[0].1);
+}
+
+#[test]
+fn o_pai_que_esta_na_propria_lista_nao_e_pedido_de_novo() {
+    let mut base = service(true);
+    let (out, sent) = ask(&OFFICIAL, "work_items/list", json!({ "config": config(json!({})), "project": {} }), move |verb, url, body| {
+        if url.contains("/wiql") { (200, json!({ "workItems": [{ "id": 9 }, { "id": 1 }] })) } else { base(verb, url, body) }
+    });
+    assert_eq!(out["items"][1]["parent"]["title"], "Item 9", "{out}");
+    assert_eq!(sent.iter().filter(|s| s.1.contains("workitemsbatch")).count(), 1);
 }
 
 #[test]
@@ -234,6 +247,7 @@ fn as_ferramentas_usam_o_board_do_projeto_e_so_as_que_gravam_o_dizem() {
     let (reply, sent) = call("item_set_state", json!({ "number": 7, "state": "Closed" }));
     assert_eq!(reply["structuredContent"], json!({ "number": "7", "state": "Closed" }), "{reply}");
     assert_eq!((sent[0].0.as_str(), sent[0].1.split('?').next().unwrap()), ("PATCH", "https://dev.azure.com/org/_apis/wit/workitems/7"));
+    assert_eq!(item_id(&json!({ "number": "!12" })), Ok("12".into()), "o pull request como o Azure DevOps o cita");
     let (refused, sent) = call("comment", json!({ "number": 7 }));
     assert_eq!((refused["isError"] == true, sent.len()), (true, 0), "sem texto não há comentário");
 }

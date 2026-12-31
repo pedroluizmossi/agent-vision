@@ -21,7 +21,9 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/run-choice", get(run_choice))
         .route("/api/compaction", get(compaction_settings))
         .route("/api/compaction/{agent}", put(set_compaction))
+        .route("/api/agent-helpers", get(agent_helpers).put(set_agent_helpers))
         .route("/api/claude-code-mode", get(code_mode).put(set_code_mode))
+        .route("/api/worktree-include", get(worktree_include).put(set_worktree_include))
         .route("/api/accounts/claude", get(claude_accounts).put(set_claude_accounts))
         .route("/api/accounts/claude/{account}/statusline", post(install_claude_statusline).delete(remove_claude_statusline))
         .route("/api/accounts/claude/{account}/cache-ttl", put(set_claude_cache_ttl))
@@ -43,6 +45,15 @@ async fn set_compaction(State(s): State<AppState>, Path(agent): Path<av_core::Ag
     respond(blocking(&s.manager, move |m| m.set_compaction(agent, body.tokens)).await)
 }
 
+/// As ajudas ao agent (avisos, volta depois do limite, sugestões e fecho): só do token mestre (sem linha em `scopes::ROUTES`).
+async fn agent_helpers(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| Ok(m.agent_helpers())).await)
+}
+
+async fn set_agent_helpers(State(s): State<AppState>, Json(patch): Json<av_core::manager::AgentHelpersPatch>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_agent_helpers(patch)).await)
+}
+
 /// O Code Mode das sessões novas do Claude Code: só do token mestre (sem linha em `scopes::ROUTES`).
 async fn code_mode(State(s): State<AppState>) -> Response {
     respond(blocking(&s.manager, |m| m.code_mode()).await)
@@ -56,6 +67,15 @@ struct CodeModeBody {
 
 async fn set_code_mode(State(s): State<AppState>, Json(body): Json<CodeModeBody>) -> Response {
     respond(blocking(&s.manager, move |m| m.set_code_mode(body.enabled)).await)
+}
+
+/// Se as worktrees novas recebem os arquivos do `.worktreeinclude`: só do token mestre (sem linha em `scopes::ROUTES`).
+async fn worktree_include(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| m.worktree_include()).await)
+}
+
+async fn set_worktree_include(State(s): State<AppState>, Json(body): Json<av_core::model::WorktreeIncludeSetting>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_worktree_include(body.enabled)).await)
 }
 
 #[derive(serde::Deserialize)]
@@ -72,11 +92,11 @@ async fn set_claude_cache_ttl(State(s): State<AppState>, Path(account): Path<Str
 
 /// Presets, projetos, bots e outras configurações num JSON portátil (referências por nome e caminho).
 async fn export_config(State(s): State<AppState>) -> Response {
-    respond(av_core::bundle::export(&s.manager))
+    respond(blocking(&s.manager, av_core::bundle::export).await)
 }
 
 async fn import_config(State(s): State<AppState>, Json(bundle): Json<av_core::bundle::Bundle>) -> Response {
-    respond(av_core::bundle::import(&s.manager, bundle))
+    respond(blocking(&s.manager, move |m| av_core::bundle::import(m, bundle)).await)
 }
 
 /// Últimos limites de uso dos planos por assinatura, por agent.
@@ -86,11 +106,11 @@ async fn usage_limits(State(s): State<AppState>) -> Json<Vec<av_core::AgentLimit
 
 /// Modelos bloqueados: configuração do daemon, só do token mestre (sem linha em `scopes::ROUTES`).
 async fn blocked_models(State(s): State<AppState>) -> Response {
-    respond(s.manager.blocked_models())
+    respond(blocking(&s.manager, |m| m.blocked_models()).await)
 }
 
 async fn set_blocked_models(State(s): State<AppState>, Json(blocked): Json<av_core::BlockedModels>) -> Response {
-    respond(s.manager.set_blocked_models(blocked))
+    respond(blocking(&s.manager, move |m| m.set_blocked_models(blocked)).await)
 }
 
 /// Quem atende cada nível de modelo (ADR 0051): configuração do daemon, só do token mestre (sem linha em `scopes::ROUTES`).
@@ -138,11 +158,11 @@ async fn run_choice(State(s): State<AppState>, Query(q): Query<RunChoiceQuery>) 
 }
 
 async fn label_rules(State(s): State<AppState>) -> Response {
-    respond(s.manager.label_rules())
+    respond(blocking(&s.manager, |m| m.label_rules()).await)
 }
 
 async fn set_label_rules(State(s): State<AppState>, Json(list): Json<Vec<av_core::LabelRule>>) -> Response {
-    respond(s.manager.set_label_rules(list))
+    respond(blocking(&s.manager, move |m| m.set_label_rules(list)).await)
 }
 
 async fn claude_accounts(State(s): State<AppState>) -> Response {
@@ -174,9 +194,9 @@ async fn remove_claude_statusline(State(s): State<AppState>, Path(account): Path
 }
 
 async fn favorite_prompts(State(s): State<AppState>) -> Response {
-    respond(s.manager.favorite_prompts())
+    respond(blocking(&s.manager, |m| m.favorite_prompts()).await)
 }
 
 async fn set_favorite_prompts(State(s): State<AppState>, Json(list): Json<Vec<String>>) -> Response {
-    respond(s.manager.set_favorite_prompts(list))
+    respond(blocking(&s.manager, move |m| m.set_favorite_prompts(list)).await)
 }

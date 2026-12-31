@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
+import { cx } from "@/lib/cx";
 import type { Project } from "@/api";
 import { ConnectionChoices, SkillChoices } from "@/components/ToolChoices";
 import { useUpdateProject } from "@/lib/daemon";
@@ -13,21 +14,26 @@ export function ProjectTools({ project }: { project: Project }) {
   const saved = { connections: project.connections ?? [], skills: project.skills ?? [] };
   const key = `${saved.connections.join(",")}|${saved.skills.join(",")}`;
   const [edits, setEdits] = useState<{ key: string; connections: string[]; skills: string[] } | null>(null);
-  const [status, setStatus] = useState<string | null>(null);
+  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const update = useUpdateProject();
   const active = edits?.key === key ? edits : null;
   const connections = active?.connections ?? saved.connections;
   const skills = active?.skills ?? saved.skills;
-  const setConnections = (next: string[]) => setEdits({ key, connections: next, skills });
-  const setSkills = (next: string[]) => setEdits({ key, connections, skills: next });
+  // O "salvo" de antes não vale para o que acabou de mudar.
+  const edit = (next: { connections: string[]; skills: string[] }) => {
+    setEdits({ key, ...next });
+    setStatus(null);
+  };
+  const setConnections = (next: string[]) => edit({ connections: next, skills });
+  const setSkills = (next: string[]) => edit({ connections, skills: next });
   const dirty = !same(connections, saved.connections) || !same(skills, saved.skills);
   const save = async () => {
     setStatus(null);
     try {
       await update.mutateAsync({ id: project.id, connections, skills });
-      setStatus(t("projectTools.saved"));
+      setStatus({ ok: true, text: t("projectTools.saved") });
     } catch (e) {
-      setStatus(e instanceof Error ? e.message : t("projectTools.error"));
+      setStatus({ ok: false, text: e instanceof Error ? e.message : t("projectTools.error") });
     }
   };
   return (
@@ -44,7 +50,9 @@ export function ProjectTools({ project }: { project: Project }) {
         <Button onClick={() => void save()} disabled={update.isPending || !dirty} className="bg-primary text-primary-fg border-primary">
           {t("projectTools.save")}
         </Button>
-        {status && <p role="status" className="text-muted-fg text-sm">{status}</p>}
+        {status && (
+          <p role={status.ok ? "status" : "alert"} className={cx("text-sm", status.ok ? "text-muted-fg" : "text-failed")}>{status.text}</p>
+        )}
       </div>
     </section>
   );

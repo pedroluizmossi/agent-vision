@@ -4,7 +4,7 @@
 //!   comparações (`==`, `!=`, `<`, `<=`, `>`, `>=`, `in`), lógica (`and`, `or`, `not`), parênteses, literais (texto
 //!   entre aspas, número, `true`, `false`, `null`, lista `[a, b]`), referências sem chaves (`inputs.x`,
 //!   `steps.x.outputs.y.caminho`, `steps.x.error`, `item`, `item_index`, `run.id`...) e só as funções
-//!   `contains(a, b)`, `exists(ref)`, `failed('id')`, `succeeded('id')` e `skipped('id')`. Até
+//!   `contains(a, b)`, `exists(ref)`, `length(a)`, `lower(a)`, `failed('id')`, `succeeded('id')` e `skipped('id')`. Até
 //!   [`MAX_CONDITION_CHARS`] caracteres e [`MAX_DEPTH`] níveis.
 //! - [`read_outputs`]: as saídas tipadas (`outputs:`) de uma resposta, conferidas pelo tipo (e pelo schema, no `json`).
 //! - [`items`]: a lista de um `for_each`; [`single_ref`]: a referência única de `for_each` e do `from` do `reduce`.
@@ -23,7 +23,13 @@ use super::spec::{ItemError, MAX_CONDITION_CHARS, OutputDecl, ReduceOp, ReduceSt
 /// Níveis de aninhamento de uma condição.
 pub const MAX_DEPTH: usize = 32;
 /// As funções da linguagem e quantos argumentos cada uma pede.
-const FUNCS: [(&str, usize); 5] = [("contains", 2), ("exists", 1), ("failed", 1), ("succeeded", 1), ("skipped", 1)];
+const FUNCS: [(&str, usize); 7] =
+    [("contains", 2), ("exists", 1), ("length", 1), ("lower", 1), ("failed", 1), ("succeeded", 1), ("skipped", 1)];
+
+/// As que falam do estado de um passo, pelo id entre aspas.
+fn reads_state(name: &str) -> bool {
+    matches!(name, "failed" | "succeeded" | "skipped")
+}
 
 /// O estado de um passo, como as funções `failed`, `succeeded` e `skipped` o veem.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,8 +118,7 @@ impl Condition {
         let mut out = Vec::new();
         visit(&self.root, &mut |n| {
             if let Node::Call { at, name, args } = n
-                && *name != "contains"
-                && *name != "exists"
+                && reads_state(name)
                 && let Some(Node::Lit(Value::String(id))) = args.first()
             {
                 out.push((*at, id.clone()));
@@ -127,7 +132,7 @@ impl Condition {
         let mut out = Vec::new();
         visit(&self.root, &mut |n| match n {
             Node::Ref { at, reference, .. } => out.extend(reference.step().map(|s| (*at, s.to_owned()))),
-            Node::Call { at, name, args } if *name != "contains" && *name != "exists" => {
+            Node::Call { at, name, args } if reads_state(name) => {
                 if let Some(Node::Lit(Value::String(id))) = args.first() {
                     out.push((*at, id.clone()));
                 }
@@ -425,6 +430,16 @@ fn eval(node: &Node, ctx: &Context, states: &HashMap<String, StepState>) -> Resu
                 Value::Bool(ctx.value(reference).is_ok_and(|v| !v.is_null()))
             }
             "contains" => Value::Bool(contains(*at, &eval(&args[0], ctx, states)?, &eval(&args[1], ctx, states)?)?),
+            "length" => match eval(&args[0], ctx, states)? {
+                Value::String(s) => Value::from(s.chars().count()),
+                Value::Array(items) => Value::from(items.len()),
+                Value::Object(map) => Value::from(map.len()),
+                other => return err(*at, format!("`length` pede um texto, uma lista ou um objeto, e recebeu {}", show(&other))),
+            },
+            "lower" => match eval(&args[0], ctx, states)? {
+                Value::String(s) => Value::String(s.to_lowercase()),
+                other => return err(*at, format!("`lower` pede um texto, e recebeu {}", show(&other))),
+            },
             state => {
                 let Node::Lit(Value::String(id)) = &args[0] else { unreachable!("conferido na leitura") };
                 let now = states.get(id).copied().unwrap_or(StepState::Other);
@@ -735,6 +750,10 @@ mod tests {
         assert_eq!(check("contains(steps.doc.error, 'quebr')"), Ok(true));
         assert_eq!(check("exists(steps.rev.outputs.falta) or (1 < 2)"), Ok(true));
         assert_eq!(check("steps.rev.outputs.itens == ['a', 'b']"), Ok(true));
+        assert_eq!(check("length(steps.rev.outputs.itens) == 2 and length('ação') == 4 and length([]) < 1"), Ok(true));
+        assert_eq!(check("lower(steps.rev.output) == 'ok' and contains(lower('SIM, Aprovado'), 'sim')"), Ok(true));
+        assert!(check("length(steps.rev.outputs.nota) > 1").unwrap_err().contains("`length` pede"));
+        assert!(Condition::parse("length('rev') > 1").unwrap().steps().is_empty(), "o texto não é o id de um passo");
         // `or` não lê o outro lado quando o primeiro já decide.
         assert_eq!(check("true or steps.rev.outputs.falta == 1"), Ok(true));
     }

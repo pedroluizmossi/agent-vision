@@ -165,21 +165,21 @@
     new ResizeObserver(() => syncViewportSize()).observe(wrap);
   }
 
-  // O diálogo da página que o último gesto abriu e o plugin cancelou. Fica na barra de baixo até o próximo gesto.
-  let dialog = "";
+  // O que o último gesto deixou a dizer: o motivo da falha ou o diálogo que o plugin cancelou. Fica na barra de baixo até o próximo.
+  let notice = "";
 
   // Um gesto que falha vira texto na barra de baixo, sem derrubar o painel.
   async function act(work, resetSeq = false) {
-    dialog = "";
+    notice = "";
     try {
       const done = await work();
       if (typeof done?.dismissed_dialog === "string") {
-        dialog = `A página pediu uma confirmação, que foi cancelada: “${done.dismissed_dialog}”`;
-        statusText.textContent = dialog;
+        notice = `A página pediu uma confirmação, que foi cancelada: “${done.dismissed_dialog}”`;
+        statusText.textContent = notice;
       }
       if (resetSeq) lastSeq = 0;
     } catch (e) {
-      statusText.textContent = e.message;
+      statusText.textContent = notice = e.message;
     }
   }
 
@@ -230,7 +230,7 @@
     }
     dimText.textContent = next.running ? `${Math.round(state.width)}×${Math.round(state.height)}` : "";
     if (next.running) showPage(state.title, state.url);
-    statusText.textContent = next.running ? dialog || "Conectado" : "Navegador fechado";
+    statusText.textContent = next.running ? notice || "Conectado" : "Navegador fechado";
   }
 
   function showPage(title, url) {
@@ -337,8 +337,10 @@
   let typing = Promise.resolve();
   wrap.addEventListener("keydown", (e) => {
     // Os atalhos continuam do app, e Shift+Tab sai da página.
-    if (isInline || e.ctrlKey || e.metaKey || e.altKey || (e.key === "Tab" && e.shiftKey)) return;
-    if (["Shift", "Control", "Alt", "Meta", "CapsLock", "Dead", "Process", "Unidentified"].includes(e.key) || /^F\d+$/.test(e.key)) return;
+    // No Windows o AltGr chega como Ctrl+Alt, e é com ele que se escreve "@" e "€".
+    const shortcut = (e.ctrlKey || e.metaKey || e.altKey) && !e.getModifierState("AltGraph");
+    if (isInline || shortcut || (e.key === "Tab" && e.shiftKey)) return;
+    if (["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "Dead", "Process", "Unidentified"].includes(e.key) || /^F\d+$/.test(e.key)) return;
     e.preventDefault();
     typing = typing.then(() => act(() => av.call("app_key", { key: e.key })));
   });

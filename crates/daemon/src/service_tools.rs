@@ -34,7 +34,7 @@
 //!   da tarefa. No máximo [`MAX_LINES`] linhas e [`MAX_LOG_BYTES`] bytes (mantendo o fim do log).
 //! - As operações seguem as travas das rotas (`Services::lifecycle`, um start/stop por serviço).
 //! - A conversa do assistente não tem projeto e segue um nível: ela tem as ferramentas dela, que chegam aqui por [`UserServices`],
-//!   em nome do usuário (ADR 0106).
+//!   em nome do usuário (ADR 0111).
 
 use std::path::PathBuf;
 

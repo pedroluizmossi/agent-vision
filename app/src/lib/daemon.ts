@@ -107,6 +107,8 @@ export {
   useTaskTree,
   useAnswerQuestion, useSendMessage,
   useMoveToBackground,
+  useResolveSuggestion,
+  useCancelLimitResume,
   useUnqueueMessage,
   useQueueAction,
   useAnswerPermission,

@@ -9,6 +9,7 @@
 //! - a `notify_parent` e a `report_finding`, se a tarefa foi delegada por outra (`Manager::uses_parent_tools` e
 //!   `Manager::uses_findings`: a revisão pedida só recebe a segunda), com as que falam com as irmãs (`Manager::uses_sibling_tools`);
 //! - as `question_*`, se ela fala com o usuário (`Manager::asks_user`);
+//! - a `suggest_task` e a `wrap_up`, se ela fala com o usuário e ele deixou cada uma ligada (`Manager::closing_tools`);
 //! - as `watch*`, se ela pode acompanhar tarefas que não delegou (`Manager::uses_watches`, ADR 0079);
 //! - as de propor o plano, se é uma orquestração direta sem plano aprovado (`Manager::uses_direct_tools`, ADR 0076);
 //! - a `approval_request`, se é a execução de um bot que ninguém pediu (`Manager::uses_approval_requests`, ADR 0109);
@@ -46,7 +47,7 @@ use crate::tool_calls::{Measure, UNKNOWN, json_bytes};
 use crate::service_tools::ServicesSource;
 use crate::routes::{ApiResult, blocking, off_runtime};
 use crate::connections::{ConnectionSource, SkillsSource};
-use crate::tool_sources::{HttpServer, Orchestration, ParentSource, PlanSource, PluginTools, QuestionSource, ReviewSource, Skipped, TerminalOrchestration, ToolSource, Toolbox, WatchSource, text_result};
+use crate::tool_sources::{ClosingSource, HttpServer, Orchestration, ParentSource, PlanSource, PluginTools, QuestionSource, ReviewSource, Skipped, TerminalOrchestration, ToolSource, Toolbox, WatchSource, text_result};
 
 /// Revisão do protocolo usada quando o cliente não diz qual quer.
 const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -133,6 +134,8 @@ struct TaskRead {
     /// Orquestração direta à espera da aprovação do plano.
     direct: bool,
     watches: bool,
+    /// `Manager::closing_tools`.
+    closing: (bool, bool),
     /// As conexões que a tarefa usa, com a definição de agora.
     connections: Result<Vec<Connection>, av_core::ManagerError>,
     /// O projeto da pasta da tarefa, dono dos serviços que ela alcança (ADR 0032).
@@ -149,6 +152,7 @@ fn read_task(manager: &Manager, id: Uuid) -> Result<TaskRead, av_core::ManagerEr
         delegate: manager.can_delegate(&task),
         direct: manager.uses_direct_tools(&task),
         watches: manager.uses_watches(&task),
+        closing: manager.closing_tools(&task),
         connections: read_connections(manager, names),
         project: manager.project_for_dir(&task.spec.cwd).ok().flatten().map(|p| p.id),
         task,
@@ -171,7 +175,7 @@ pub(crate) async fn sources(s: &AppState, id: Uuid, token: Option<String>) -> As
 
 /// Monta as fontes a partir do que [`read_task`] leu.
 fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> Assembled {
-    let TaskRead { task, work_scope, coordinates, delegate, direct, watches, connections, project } = read;
+    let TaskRead { task, work_scope, coordinates, delegate, direct, watches, closing, connections, project } = read;
     let mut out = Assembled { sources: Vec::new(), delegate, skipped: Vec::new() };
     if delegate {
         out.sources.push(Box::new(Orchestration { manager: s.manager.clone(), task: id }));
@@ -204,6 +208,11 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
     }
     if Manager::asks_user(&task) {
         out.sources.push(Box::new(QuestionSource { manager: s.manager.clone(), task: id }));
+    }
+    if let (suggest, wrap_up) = closing
+        && (suggest || wrap_up)
+    {
+        out.sources.push(Box::new(ClosingSource { manager: s.manager.clone(), task: id, suggest, wrap_up }));
     }
     if watches {
         out.sources.push(Box::new(WatchSource { manager: s.manager.clone(), task: id }));
@@ -843,6 +852,45 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
         assert_eq!(manager.get_task(run.id).unwrap().questions[0].answer.as_deref(), Some("B) 9090"));
     }
 
+    /// A tarefa sugerida e o fecho: o agent só os registra, e as opções tiram as ferramentas da lista.
+    #[tokio::test]
+    async fn sugestao_e_fecho_pelo_mcp_so_registram() {
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(),
+            [(av_core::AgentKind::ClaudeCode, std::env::current_exe().unwrap())].into()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        let run = manager.submit(serde_json::from_value(json!({
+            "agent": "claude_code", "prompt": "avulsa", "cwd": dir.path(), "autonomy": "full",
+            "start_at": chrono::Utc::now() + chrono::Duration::days(1)
+        })).unwrap()).unwrap();
+        let (uri, token) = (format!("/mcp/{}", run.id), manager.issue_task_token_for_tests(run.id));
+        let closing = || async {
+            let listed = rpc(&app, &uri, &token, "tools/list", json!({})).await;
+            listed["result"]["tools"].as_array().unwrap().iter()
+                .filter_map(|t| Some((t["name"].as_str()?.to_owned(), t["_meta"]["anthropic/alwaysLoad"] == true)))
+                .filter(|(name, _)| name == "suggest_task" || name == "wrap_up")
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(closing().await, [("suggest_task".to_owned(), false), ("wrap_up".to_owned(), true)]);
+        let suggestion = json!({ "title": "Trocar o parser", "reason": "Falha com aspas.", "prompt": "Troque o parser de src/a.rs." });
+        for (name, arguments, error) in [
+            ("suggest_task", suggestion.clone(), false),
+            ("suggest_task", suggestion, true),
+            ("wrap_up", json!({ "summary": "Os testes passam.", "next_steps": ["Abra o PR"] }), false),
+        ] {
+            let done = rpc(&app, &uri, &token, "tools/call", json!({ "name": name, "arguments": arguments })).await;
+            assert_eq!(done["result"]["isError"], error, "{done}");
+        }
+        let task = manager.get_task(run.id).unwrap();
+        assert!(task.suggestions.len() == 1 && task.suggestions[0].is_open(), "{:?}", task.suggestions);
+        assert_eq!(task.wrap_up.unwrap().next_steps, ["Abra o PR"]);
+        assert!(task.suggestions[0].task.is_none(), "sugerir não abre tarefa");
+
+        let off = av_core::manager::AgentHelpersPatch { suggest_tasks: Some(false), wrap_up: Some(false), ..Default::default() };
+        manager.set_agent_helpers(off).unwrap();
+        assert!(closing().await.is_empty());
+    }
+
     #[tokio::test]
     async fn planejado_mcp_le_backlog_do_projeto_sem_autorizar_escrita_avulsa() {
         use av_core::work::{WorkFields, WorkKind};
@@ -930,7 +978,7 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
         let init = rpc(&app, &uri, &token, "initialize", json!({})).await;
         assert!(init["result"]["instructions"].as_str().unwrap().contains("Ferramentas docs__*"));
         let list = rpc(&app, &uri, &token, "tools/list", json!({})).await;
-        let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).filter(|n| !n.starts_with("question_") && !n.starts_with("watch") && *n != "update_plan").collect();
+        let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).filter(|n| !n.starts_with("question_") && !n.starts_with("watch") && !["update_plan", "suggest_task", "wrap_up"].contains(n)).collect();
         // O servidor fora do ar não derruba os outros; nome inválido fica de fora; com prefixo, `delegate`
         // não colide com a orquestração (que esta tarefa nem recebe).
         assert_eq!(names, ["docs__buscar", "docs__delegate"]);
@@ -1142,7 +1190,7 @@ done"#;
         let mut names: Vec<String> = Vec::new();
         for _ in 0..50 {
             let list = rpc(&app, &uri, &token, "tools/list", json!({})).await;
-            names = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).filter(|n| !n.starts_with("question_") && !n.starts_with("watch")).collect();
+            names = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).filter(|n| !n.starts_with("question_") && !n.starts_with("watch") && n != "suggest_task" && n != "wrap_up").collect();
             if names.iter().any(|n| n.starts_with("fake__")) {
                 break;
             }

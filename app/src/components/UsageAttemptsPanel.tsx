@@ -33,8 +33,9 @@ export function UsageAttemptsPanel({ source, days }: { source: UsageHistoryScope
     <Disclosure className="border-line rounded-lg border p-3" onOpenChange={setOpen}
       triggerClassName="p-0 text-sm font-semibold" summary={t("usage.attempts.title")}>
       <p className="text-muted-fg mt-1 text-xs">{t("usage.attempts.hint")}</p>
-      {query.isError ? (
-        <p role="alert" className="text-failed mt-2 text-sm">{t("usage.attempts.error")}</p>
+      {query.isError && <p role="alert" className="text-failed mt-2 text-sm">{t("usage.attempts.error")}</p>}
+      {query.isLoading ? (
+        <p role="status" className="text-muted-fg mt-2 text-sm">{t("usage.loading")}</p>
       ) : query.isSuccess && attempts.length === 0 ? (
         <p className="text-muted-fg mt-2 text-sm">{t("usage.attempts.empty")}</p>
       ) : attempts.length > 0 && (

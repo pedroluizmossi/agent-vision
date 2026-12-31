@@ -7,6 +7,15 @@ type Node = { type?: string; url?: string; value?: string; identifier?: string; 
 export const anchorOf = (title: string) =>
   title.trim().toLowerCase().replace(/[^\p{L}\p{N}\p{M}_\- ]/gu, "").replaceAll(" ", "-");
 
+/** Onde está a âncora entre as dos títulos: o GitHub põe `-1`, `-2` nos que repetem o nome de um anterior. */
+export function anchorIndex(titles: readonly string[], anchor: string): number {
+  const exact = titles.indexOf(anchor);
+  const [, base, nth] = /^(.*)-(\d+)$/.exec(anchor) ?? [];
+  if (exact >= 0 || base === undefined) return exact;
+  let left = Number(nth);
+  return titles.findIndex((title) => title === base && left-- === 0);
+}
+
 /** O texto a mostrar: sem a marca de ordem de bytes e com o cabeçalho YAML num bloco de código. */
 export const markdownPage = (text: string) =>
   text.replace(/^\uFEFF/, "").replace(/^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/, "~~~~yaml\n$1\n~~~~\n\n");

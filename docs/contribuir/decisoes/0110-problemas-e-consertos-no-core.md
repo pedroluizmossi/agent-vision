@@ -1,4 +1,4 @@
-# 0105. O assistente é só mais um cliente, e os problemas saem do core
+# 0110. O assistente é só mais um cliente, e os problemas saem do core
 
 - **Status:** aceita
 - **Data:** 2026-12-31

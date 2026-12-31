@@ -16,10 +16,20 @@ export function lazyScreen<P extends object>(
   let ready: ComponentType<P> | null = null;
   const fetchScreen = async () => (ready = await load());
   if (preload) waiting.push(fetchScreen);
-  const Lazy = lazy(async () => ({ default: await fetchScreen() }));
+  // O `lazy` guarda a falha para sempre: um novo entra no lugar, para "Tentar de novo" carregar outra vez.
+  const makeLazy = () => lazy(async () => {
+    try {
+      return { default: await fetchScreen() };
+    } catch (error) {
+      current = makeLazy();
+      throw error;
+    }
+  });
+  let current = makeLazy();
   return function Screen(props: P) {
     // Decidido na montagem: a tela que abriu carregando não é remontada quando o código chega.
     const [Ready] = useState(() => ready);
+    const [Lazy] = useState(() => current);
     if (Ready) return <Ready {...props} />;
     return (
       <Suspense fallback={fallback}>

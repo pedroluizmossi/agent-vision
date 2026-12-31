@@ -4,7 +4,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { api, type IntegrationProvider, type WorkItemChange, type WorkWatchStatus } from "@/api";
-import { dayMonth } from "@/lib/format";
+import { dayMonth, dueInstant } from "@/lib/format";
 import { itemHome } from "@/lib/providers";
 
 export const WORK_WATCH_KEY = ["work-watch"] as const;
@@ -65,7 +65,7 @@ export function changeText(change: WorkItemChange, t: TFunction): string {
     case "commented":
       return t("workWatch.change.commented", { count: Number(change.to ?? 1) });
     case "due":
-      return t("workWatch.change.due", { to: change.to ? dayMonth(change.to) : t("workWatch.none") });
+      return t("workWatch.change.due", { to: change.to ? dayMonth(dueInstant(change.to)) : t("workWatch.none") });
     case "blocked":
       return t(change.to === "true" ? "workWatch.change.blocked" : "workWatch.change.unblocked");
     case "state":

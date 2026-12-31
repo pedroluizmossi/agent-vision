@@ -1,4 +1,5 @@
 import { Suspense, lazy, useRef, useState } from "react";
+import { toast } from "@ui-sdk/react/toast";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, type Bot, type Schedule } from "@/api";
 import type { BotTemplateId } from "@/lib/bots";
@@ -47,6 +48,9 @@ export function BotDialogs() {
   const fetchBot = (id: string) => qc.fetchQuery({ queryKey: keys.bot(id), queryFn: () => api.bot(id) });
   const fetchSchedules = () => qc.fetchQuery({ queryKey: keys.schedules, queryFn: () => api.schedules() });
 
+  // Sem aviso, o clique em Editar pareceria não ter feito nada.
+  const failed = (error: Error) => void toast.error(error.message);
+
   useDialogAction("bots.new", (payload) => {
     const botId = field(payload, "botId");
     const template = BOT_TEMPLATES.find((id) => id === field(payload, "template"));
@@ -56,7 +60,7 @@ export function BotDialogs() {
       setWizard({ n, bot: null, template, projectId: field(payload, "projectId"), presetId: field(payload, "presetId") });
       return;
     }
-    void fetchBot(botId).then((bot) => setWizard({ n, bot, step }), () => undefined);
+    void fetchBot(botId).then((bot) => setWizard({ n, bot, step }), failed);
   });
   useDialogAction("bots.run", (payload) =>
     setAsk({
@@ -79,7 +83,7 @@ export function BotDialogs() {
     void fetchSchedules().then((list) => {
       const found = list.find((s) => s.id === scheduleId);
       if (found) setSchedule({ n, editing: found });
-    }, () => undefined);
+    }, failed);
   });
 
   return (

@@ -279,6 +279,26 @@ test("a aba solta à direita da tela abre ao lado, e no resto da tela só muda a
   await waitFor(() => expect(names()).toEqual(["Refatorar API", "Corrigir login"]));
 });
 
+test("a tela dividida mostra o nome da sessão e do quadro, como a aba", async () => {
+  vi.spyOn(api, "sessions").mockResolvedValue({
+    sessions: [{ id: "0a1b2c3d-sessao", agent: "codex", title: "Investigar a lentidão", cwd: project.path, updated_at_ms: 1, project_id: "p1" }], unreadable: 0,
+  } as never);
+  vi.spyOn(api, "sessionConversation").mockResolvedValue([]);
+  renderApp(["/tasks/task-a"]);
+  await screen.findByRole("heading", { name: "Corrigir login" });
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(min-width: 720px)", media: query, addEventListener() {}, removeEventListener() {} }));
+  const beside = (key: string) => act(() => {
+    workbenchTabs.syncRoute(key);
+    workbenchTabs.syncRoute("/tasks/task-a");
+    workbenchTabs.openSplit(key);
+  });
+  beside("/sessions/codex/0a1b2c3d-sessao");
+  const header = async () => (await screen.findByRole("region", { name: "Abrir ao lado" })).querySelector("header")!;
+  await waitFor(async () => expect((await header()).textContent).toContain("Investigar a lentidão"));
+  beside("/board/p1");
+  await waitFor(async () => expect((await header()).textContent).toContain("meu app · Quadro"));
+});
+
 test("com a tela dividida, Ctrl+F busca na conversa que tem o foco", async () => {
   renderApp(["/tasks/task-a"]);
   await screen.findByRole("heading", { name: "Corrigir login" });

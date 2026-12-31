@@ -126,7 +126,7 @@ async fn workspace_source(State(s): State<AppState>, Path(id): Path<Uuid>, Json(
 }
 
 async fn list_projects(State(s): State<AppState>) -> Response {
-    respond(s.manager.projects())
+    respond(blocking(&s.manager, |m| m.projects()).await)
 }
 
 #[derive(Deserialize)]
@@ -155,11 +155,14 @@ async fn update_project(
     if let Some(denied) = super::tools_need_master(&caller, tools) {
         return denied;
     }
-    let updated = s.manager.update_project(id, body.name, body.instructions, body.defaults);
-    match updated {
-        Ok(_) if tools => respond(s.manager.set_project_tools(id, body.connections, body.skills)),
-        other => respond(other),
-    }
+    respond(blocking(&s.manager, move |m| {
+        // Antes de gravar o resto: uma lista recusada não pode deixar a mudança pela metade.
+        let invalid = av_core::ManagerError::Invalid;
+        body.connections.as_deref().map(|list| av_core::connections::validate_names(list, "conexões do projeto")).transpose().map_err(invalid)?;
+        body.skills.as_deref().map(|list| av_core::skills::validate_names(list, "skills do projeto")).transpose().map_err(invalid)?;
+        let updated = m.update_project(id, body.name, body.instructions, body.defaults)?;
+        if tools { m.set_project_tools(id, body.connections, body.skills) } else { Ok(updated) }
+    }).await)
 }
 
 #[derive(Deserialize)]
@@ -197,7 +200,7 @@ async fn fetch_project(State(s): State<AppState>, caller: Caller, Path(id): Path
 }
 
 async fn create_project(State(s): State<AppState>, Json(body): Json<ProjectBody>) -> ApiResult {
-    let project = s.manager.add_project(&body.path, body.name)?;
+    let project = blocking(&s.manager, move |m| m.add_project(&body.path, body.name)).await?;
     Ok((StatusCode::CREATED, Json(project)).into_response())
 }
 
@@ -345,7 +348,7 @@ async fn project_check(State(s): State<AppState>, Path(id): Path<Uuid>, Json(bod
 }
 
 async fn pause_project(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<PauseBody>) -> Response {
-    respond(s.manager.set_project_paused(id, body.paused))
+    respond(blocking(&s.manager, move |m| m.set_project_paused(id, body.paused)).await)
 }
 
 async fn project_changes(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {

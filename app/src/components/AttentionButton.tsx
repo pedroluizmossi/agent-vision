@@ -35,14 +35,23 @@ export function AttentionButton() {
   const [open, setOpen] = useState(false);
   const scope = useScope();
   const { includes } = scope;
-  const { data: tasks = NO_TASKS } = useTasks(true, scope.param);
-  const { data: chats = NO_TASKS } = useChats(true, scope.param);
-  const { data: delegated = NO_TASKS } = useChatSubtasks();
+  const tasksQuery = useTasks(true, scope.param);
+  const chatsQuery = useChats(true, scope.param);
+  const delegatedQuery = useChatSubtasks();
+  const runsQuery = useWorkflowRuns(OPEN_RUNS);
+  const { data: tasks = NO_TASKS } = tasksQuery;
+  const { data: chats = NO_TASKS } = chatsQuery;
+  const { data: delegated = NO_TASKS } = delegatedQuery;
+  const { data: openRuns = NO_RUNS } = runsQuery;
+  const approvalsQuery = usePendingApprovals();
+  const { data: pending = NO_APPROVALS } = approvalsQuery;
+  // "Nada aguardando" só com as listas em mãos. Os workflows têm o próprio aviso: sem eles, as tarefas foram conferidas.
+  const lists = [tasksQuery, chatsQuery, delegatedQuery, approvalsQuery];
+  const unread = lists.find((query) => query.isLoadingError)?.error;
+  const loading = [...lists, runsQuery].some((query) => query.isPending);
   const { data: projects = NO_PROJECTS } = useProjects();
-  const { data: openRuns = NO_RUNS } = useWorkflowRuns(OPEN_RUNS);
   const [dismissed, setDismissed] = useDismissedAttention();
   const waiting = openRuns.filter((run) => run.status === "waiting_human" && scope.includes(run.project));
-  const { data: pending = NO_APPROVALS } = usePendingApprovals();
 
   const inScope = useCallback((task: Task) => includes(projectOf(task.origin_dir ?? task.cwd, projects)?.id), [includes, projects]);
   const known = useMemo(
@@ -109,8 +118,12 @@ export function AttentionButton() {
       </PopoverTrigger>
       <PopoverContent className="flex w-[30rem] max-w-[94vw] flex-col gap-2">
         <PopoverTitle className="px-1">{t("attention.title")}</PopoverTitle>
-        {total === 0 ? (
-          <p className="text-muted-fg px-1 py-2 text-xs">{t("attention.empty")}</p>
+        {unread && <p role="alert" className="text-failed px-1 text-xs wrap-anywhere">{t("attention.error", { message: unread.message })}</p>}
+        {runsQuery.isLoadingError && <p role="alert" className="text-failed px-1 text-xs wrap-anywhere">{t("attention.workflowsError", { message: runsQuery.error.message })}</p>}
+        {total === 0 ? !unread && (
+          <p role={loading ? "status" : undefined} className={cx("text-muted-fg px-1 py-2 text-xs", loading && "av-shimmer")}>
+            {t(loading ? "attention.loading" : "attention.empty")}
+          </p>
         ) : (
           <div className="-mx-1 flex max-h-[70vh] flex-col gap-3 overflow-y-auto px-1">
             {answers > 0 && (

@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, ApiError, type Bot, type Project, type Schedule, type Task } from "@/api";
+import { keys } from "@/lib/daemon/cache";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
@@ -257,4 +258,16 @@ test("bot apagado: o selo leva às tarefas dele, e a tela do bot diz que ele foi
   expect(screen.getByRole("link", { name: "Todos os bots" }).getAttribute("href")).toBe("/bots");
   expect(screen.getByRole("link", { name: "Ver as tarefas dele" }).getAttribute("href")).toBe("/tasks?bot=b1");
   expect(api.botRuns).not.toHaveBeenCalledWith("b1");
+});
+
+test("bot apagado com a tela dele aberta: a releitura para de pedir as execuções", async () => {
+  setupDaemon();
+  const read = vi.spyOn(api, "bot").mockResolvedValue(revisor);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/bots/b1"] }))} /></QueryClientProvider>);
+  await waitFor(() => expect(client.getQueryCache().find({ queryKey: keys.botRuns("b1") })?.isActive()).toBe(true));
+  read.mockRejectedValue(new ApiError("bot não encontrado", 404, "bot_not_found"));
+  await act(() => client.refetchQueries({ queryKey: keys.bot("b1") }));
+  expect(await screen.findByRole("heading", { name: "Este bot foi apagado" })).toBeTruthy();
+  expect(client.getQueryCache().find({ queryKey: keys.botRuns("b1") })?.isActive()).toBe(false);
 });

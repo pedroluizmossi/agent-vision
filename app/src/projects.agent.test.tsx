@@ -513,3 +513,18 @@ test("renomear pela lateral usa a tarefa clicada e só grava ao salvar", async (
   expect(result.ok, result.error?.message).toBe(true);
   await waitFor(() => expect(save).toHaveBeenCalledWith(task.id, { title: "Entrega" }));
 });
+
+test("com a tarefa aberta no meio da lista, não sobra um Mostrar menos que não recolhe nada", async () => {
+  const all = Array.from({ length: SIDEBAR_PAGE * 2 }, (_, i) => makeTask(i));
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
+  vi.spyOn(api, "tasks").mockImplementation(async (_limit, _before, filter) => (filter?.chat ? [] : all));
+  vi.spyOn(api, "task").mockImplementation(async (id) => all.find((task) => task.id === id)!);
+  renderApp();
+  const list = await screen.findByRole("listbox", { name: "Tarefas — app" });
+  fireEvent.click(screen.getByRole("button", { name: `Mostrar mais ${SIDEBAR_PAGE}` }));
+  fireEvent.click(within(list).getAllByRole("option")[14]!);
+  await waitFor(() => expect(within(list).getAllByRole("option")[14]!.getAttribute("aria-selected")).toBe("true"));
+  fireEvent.click(screen.getByRole("button", { name: "Mostrar menos" }));
+  expect(within(list).getAllByRole("option")).toHaveLength(15);
+  expect(screen.queryByRole("button", { name: "Mostrar menos" })).toBeNull();
+});

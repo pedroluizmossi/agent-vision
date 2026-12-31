@@ -71,7 +71,7 @@ export function agentNotes(text: string): AgentNote[] | null {
     return body ? [{ kind: "message", from: "coordinator", body }] : null;
   }
   if (hasOwnText(text)) return null;
-  const notes: AgentNote[] = [];
+  const found: { at: number; note: AgentNote }[] = [];
   for (const { tag, name } of ENVELOPES) {
     for (const match of text.matchAll(envelopePattern(tag))) {
       const open = match[1] ?? "";
@@ -79,13 +79,15 @@ export function agentNotes(text: string): AgentNote[] | null {
       const body = match[2].trim();
       const encrypted = attribute(open, "encrypted") === "true";
       const idle = idleSummary(body);
-      if (idle) notes.push({ kind: "idle", from: idle.from ?? from, summary: idle.summary });
+      const at = match.index;
+      if (idle) found.push({ at, note: { kind: "idle", from: idle.from ?? from, summary: idle.summary } });
       else if (body || encrypted) {
-        notes.push({ kind: "message", from, body, report: attribute(open, "kind") === "report", encrypted });
+        found.push({ at, note: { kind: "message", from, body, report: attribute(open, "kind") === "report", encrypted } });
       }
     }
   }
-  return notes.length > 0 ? notes : null;
+  // Envelopes de tipos diferentes no mesmo texto saem na ordem em que chegaram.
+  return found.length > 0 ? found.sort((a, b) => a.at - b.at).map(({ note }) => note) : null;
 }
 
 /** Ferramenta com que um agent fala com outro ou cria outro, lida dos argumentos de cada CLI. */

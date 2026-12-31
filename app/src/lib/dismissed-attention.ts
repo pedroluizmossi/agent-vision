@@ -31,10 +31,11 @@ function read(): DismissedAttention {
 function set(next: DismissedAttention) {
   value = next;
   try {
-    raw = JSON.stringify(next);
-    localStorage.setItem(KEY, raw);
+    const text = JSON.stringify(next);
+    localStorage.setItem(KEY, text);
+    raw = text;
   } catch {
-    // Segue só em memória.
+    // Segue só em memória: `raw` continua igual ao gravado, para a próxima leitura não trazer o antigo de volta.
   }
   listeners.forEach((listener) => listener());
 }

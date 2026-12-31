@@ -119,11 +119,27 @@
   function point(target) {
     const first = find(target);
     if (first.error) return first;
+    const was = [scrollX, scrollY];
     first.el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
     // Rolar muda o deslocamento dos quadros.
     const { el, place } = find(target);
     const r = el.getBoundingClientRect();
-    return { x: place.dx + r.left + r.width / 2, y: place.dy + r.top + r.height / 2 };
+    return {
+      x: place.dx + r.left + r.width / 2, y: place.dy + r.top + r.height / 2,
+      // Na página, para um recorte da captura.
+      rect: { x: place.dx + r.left + scrollX, y: place.dy + r.top + scrollY, width: r.width, height: r.height },
+      was, scroll: [scrollX, scrollY], viewport: [innerWidth, innerHeight],
+    };
+  }
+
+  // Seleciona o que o campo focado tem, para ser apagado.
+  function grab() {
+    let el = document.activeElement;
+    for (let inner = el; inner; inner = el.shadowRoot?.activeElement ?? el.contentDocument?.activeElement) el = inner;
+    if (el?.isContentEditable) (el.ownerDocument.defaultView ?? window).getSelection().selectAllChildren(el);
+    else if (["input", "textarea"].includes(el?.localName) && !el.readOnly && !el.disabled) el.select();
+    else return { error: "nenhum campo de texto está com o foco: indique `ref` ou `selector`" };
+    return { ok: true };
   }
 
   function announce(el) {
@@ -348,5 +364,5 @@
     };
   }
 
-  return { read, point, choose, attach, check, inspect, measure };
+  return { read, point, grab, choose, attach, check, inspect, measure };
 })()

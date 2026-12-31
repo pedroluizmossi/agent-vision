@@ -24,6 +24,19 @@ export type Group = {
 /** A session counts as active with an open terminal or when its history changed recently. */
 export const RECENT_SESSION_MS = 5 * 60_000;
 
+/** Mantém o objeto do grupo que não mudou: com ele igual, o projeto dele não é redesenhado (`memo`). */
+export function reuseGroups(previous: readonly Group[], next: Group[]): Group[] {
+  const old = new Map(previous.map((group) => [group.key, group]));
+  const same = <T,>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((item, i) => item === b[i]);
+  return next.map((group) => {
+    const before = old.get(group.key);
+    return before && before.project === group.project && before.cwd === group.cwd
+      && before.activeTasks === group.activeTasks && before.activeSessions === group.activeSessions
+      && same(before.tasks, group.tasks) && same(before.sessions, group.sessions) && same(before.hiddenBy ?? [], group.hiddenBy ?? [])
+      ? before : group;
+  });
+}
+
 export function groups(
   projects: Project[],
   tasks: Task[],

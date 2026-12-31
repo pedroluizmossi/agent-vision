@@ -60,6 +60,13 @@ pub struct TaskWorktree {
     pub cleanup_pending: bool,
 }
 
+/// Se a worktree de uma tarefa nova recebe os arquivos do `.worktreeinclude` do projeto (`Manager::worktree_include`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct WorktreeIncludeSetting {
+    pub enabled: bool,
+}
+
 /// Um ponto do histórico de uma worktree em que a base dela foi conferida (`TaskWorktree.trail`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]

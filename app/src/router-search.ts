@@ -31,7 +31,13 @@ function list<T extends string>(value: unknown, allowed: readonly T[]): T[] {
   return allowed.filter((a) => parts.some((p) => typeof p === "string" && p.trim() === a));
 }
 
-const text = (value: unknown) => (typeof value === "string" && value.trim() ? value : undefined);
+/** O texto de um parâmetro. O router lê `?q=404` e `?label=true`, escritos à mão, como número e booleano. */
+export const searchText = (value: unknown): string =>
+  typeof value === "string" ? value : typeof value === "number" || typeof value === "boolean" ? String(value) : "";
+
+const text = (value: unknown) => (searchText(value).trim() ? searchText(value) : undefined);
+/** Um id nunca é só um número. */
+const idText = (value: unknown) => (typeof value === "string" ? text(value) : undefined);
 
 export function tableFiltersFromSearch(search: Record<string, unknown>): TableFilters {
   const period = TABLE_PERIODS.find((p) => p === search.period) ?? "all";
@@ -39,11 +45,11 @@ export function tableFiltersFromSearch(search: Record<string, unknown>): TableFi
     status: list<TaskStatus>(search.status, TABLE_STATUSES),
     agent: list<AgentKind>(search.agent, TABLE_AGENTS),
     model: text(search.model),
-    project: text(search.project),
+    project: idText(search.project),
     label: text(search.label),
-    bot: text(search.bot),
+    bot: idText(search.bot),
     period,
-    text: typeof search.q === "string" ? search.q : "",
+    text: searchText(search.q),
   };
 }
 

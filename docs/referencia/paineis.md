@@ -36,6 +36,7 @@ Ao clicar num botão de enviar, o que você preencheu vai para o agent como uma 
   correção”, e o corrigido aparece abaixo. Abra a linha para ver os problemas e o painel recusado. São até duas correções seguidas, e `AV_PANEL_FIXES` [muda esse limite](ambiente.md).
 - **A moldura só aparece quando ajuda.** Um cartão, uma tabela, uma prévia ou uma grade só deles aparece com a própria borda, sem
   outra em volta. Acima do painel, uma linha avisa quando ele está **chegando** ou já foi **respondido**; pronto, ele não tem barra.
+- **Tabela vai para a planilha.** Passe o mouse (ou o foco) na tabela e use **Copiar tabela**: ela cola já separada em células.
 - **Painel respondido fica travado**, com o que você preencheu, também depois de fechar o app. Abas e botões que só mudam o
   que aparece continuam funcionando. Para mandar outra resposta, use
   **Responder de novo**. Se a resposta ainda está na fila e você a tira de lá, o painel volta a valer.

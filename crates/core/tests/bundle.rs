@@ -364,6 +364,44 @@ fn bundle_antigo_sem_bots_vinculos_e_agendamentos_continua_importando() {
 }
 
 #[test]
+fn item_que_esta_versao_recusa_vira_aviso_e_o_resto_do_pacote_entra() {
+    let target = manager();
+    let here = folder();
+    let api = project(&target, &here, "api");
+    let kept = target.create_preset(preset_input("Fica")).unwrap();
+    let mut bundle = Bundle::empty();
+    let preset = |name: &str, effort: Option<&str>| bundle::BundlePreset {
+        input: PresetInput { effort: effort.map(Into::into), ..preset_input(name) },
+        delegates_to_names: vec!["Bom".into()],
+    };
+    bundle.presets = vec![preset(&"x".repeat(41), None), preset("Fica", Some("muito alto")), preset("Bom", None)];
+    bundle.presets[2].delegates_to_names.clear();
+    bundle.projects = vec![serde_json::from_value(serde_json::json!({ "path": api.path, "instructions": "x".repeat(20_001) })).unwrap()];
+    bundle.favorite_prompts = vec!["revise o PR".into()];
+    let report = bundle::import(&target, bundle).unwrap();
+    assert_eq!((report.presets_created, report.presets_updated, report.projects_updated, report.favorites_added), (1, 0, 0, 1));
+    assert_eq!(report.warnings.len(), 3, "{:?}", report.warnings);
+    let after = target.presets().unwrap();
+    assert!(after.iter().any(|p| p.name == "Bom"));
+    assert!(after.iter().find(|p| p.id == kept.id).unwrap().delegates_to.is_empty(), "o recusado não muda pela metade");
+}
+
+#[test]
+fn bot_com_acento_em_outra_caixa_e_o_mesmo_bot() {
+    let target = manager();
+    let bot = |name: &str| bundle::BundleBot {
+        name: name.into(), description: String::new(), avatar: None, preset: None, instructions: "Cuide.".into(), home_project: None,
+        paused: true, links: Vec::new(), triggers: Vec::new(),
+    };
+    let mut bundle = Bundle::empty();
+    bundle.bots = vec![bot("Revisão")];
+    assert_eq!(bundle::import(&target, bundle.clone()).unwrap().bots_created, 1);
+    bundle.bots = vec![bot("REVISÃO")];
+    let report = bundle::import(&target, bundle).unwrap();
+    assert_eq!((report.bots_updated, report.warnings.len()), (1, 0), "{:?}", report.warnings);
+}
+
+#[test]
 fn bundle_antigo_com_modelos_de_tarefa_importa_o_resto_e_avisa() {
     // Um arquivo da 0.42: o primeiro modelo é o que ela exportava; o segundo está incompleto e não derruba a importação.
     let old: Bundle = serde_json::from_str(
@@ -414,4 +452,14 @@ fn cofre_importar_nao_autoriza_o_destino() {
     assert_eq!(report.connections_created, 1);
     let connection = mgr.connections().unwrap().pop().unwrap();
     assert!(!connection.enabled && connection.credential.is_none());
+}
+
+#[test]
+fn bundle_acha_o_bot_daqui_com_acento_em_outra_caixa() {
+    let target = manager();
+    let bot = |name: &str| serde_json::json!({ "version": 1, "bots": [{ "name": name, "instructions": "Leia o PR." }] });
+    bundle::import(&target, serde_json::from_value(bot("Revisão de PR")).unwrap()).unwrap();
+    let report = bundle::import(&target, serde_json::from_value(bot("REVISÃO DE PR")).unwrap()).unwrap();
+    assert_eq!((report.bots_updated, report.bots_created, report.warnings), (1, 0, Vec::<String>::new()));
+    assert_eq!(target.bots().unwrap().len(), 1);
 }

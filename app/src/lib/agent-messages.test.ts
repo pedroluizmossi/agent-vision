@@ -51,3 +51,8 @@ test("ferramentas de comunicação de cada CLI", () => {
     .toMatchObject({ kind: "spawn", names: ["LlmQueue", "SemanticUi"] });
   expect(agentToolCall("bash", { command: "ls" })).toBeNull();
 });
+
+test("mensagens de envelopes diferentes saem na ordem do texto", () => {
+  const text = "<irc from=\"parent\" agent=\"Main\">\nprimeira\n</irc>\n<agent-message from=\"/root/eco\" kind=\"message\">\nsegunda\n</agent-message>";
+  expect(agentNotes(text)?.map((note) => note.kind === "message" && note.body)).toEqual(["primeira", "segunda"]);
+});

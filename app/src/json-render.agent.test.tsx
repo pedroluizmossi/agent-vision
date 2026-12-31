@@ -89,6 +89,24 @@ test.each([
   expect(panel.querySelector(".border")!.contains(text)).toBe(true);
 });
 
+test("o cartão de tarefa só diz que ela não existe depois da resposta do daemon", async () => {
+  let fail = (_: Error) => {};
+  vi.spyOn(api, "task").mockImplementation(() => new Promise((_, reject) => { fail = reject; }));
+  show(fence([add("/root", "r"), add("/elements/r", el("TaskCard", { id: task1 }))].join("\n")));
+  expect(await screen.findByRole("status", { name: /Carregando a tarefa/ })).toBeTruthy();
+  expect(screen.queryByText(/não encontrada/)).toBeNull();
+  fail(new Error("não existe"));
+  expect(await screen.findByText(/não encontrada/)).toBeTruthy();
+});
+
+test("copiar a tabela do painel leva as células separadas por tabulação", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  show(fence([add("/root", "r"), add("/elements/r", el("Table", { columns: ["Nome", "Total"], rows: [["a\nb", 2], ["c", 3.5]] }))].join("\n")));
+  fireEvent.click(await screen.findByRole("button", { name: "Copiar tabela" }));
+  expect(writeText).toHaveBeenCalledWith("Nome\tTotal\na b\t2\nc\t3.5");
+});
+
 test("sem moldura, o cartão respondido ainda diz o estado e reabre", async () => {
   const code = [add("/root", "r"), add("/elements/r", el("Card", { title: "Escolha" }, ["b"])),
     add("/elements/b", el("Button", { label: "Enviar" }, [], { on: { press: { action: "reply", params: { text: "vai" } } } }))].join("\n");

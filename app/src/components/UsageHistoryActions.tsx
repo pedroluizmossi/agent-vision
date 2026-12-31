@@ -5,6 +5,7 @@ import { Button } from "@ui-sdk/react/button";
 import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@ui-sdk/react/alert-dialog";
 import { DownloadIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 import { api, type UsageHistoryScope, type UsageRecalculated } from "@/api";
+import { saveCsv } from "@/lib/usage-csv";
 import { count, dateTime, money } from "@/lib/format";
 import { trackStartedJob, waitForJob } from "@/lib/jobs";
 import { useUsageHistorySummary } from "@/lib/usage-history";
@@ -95,12 +96,7 @@ export function UsageHistoryActions({ source, days }: { source: UsageHistoryScop
       )}
       <Button onClick={() => perform(async () => {
         const csv = await api.exportUsageHistory(range());
-        const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = "agent-vision-usage-history.csv";
-        link.click();
-        URL.revokeObjectURL(url);
+        saveCsv(csv, "agent-vision-usage-history.csv");
       })} disabled={busy}>
         <DownloadIcon aria-hidden /> {t("usage.history.export")}
       </Button>

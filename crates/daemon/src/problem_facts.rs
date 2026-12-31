@@ -1,4 +1,4 @@
-//! O que só o daemon sabe para a lista de problemas ([`av_core::problems`], ADR 0105): plugins, logins dos serviços, editor,
+//! O que só o daemon sabe para a lista de problemas ([`av_core::problems`], ADR 0110): plugins, logins dos serviços, editor,
 //! sandbox e benchmarks.
 //!
 //! - **A regra não mora aqui.** Este arquivo conta o que vê, e [`av_core::problems::find`] decide o que é problema.

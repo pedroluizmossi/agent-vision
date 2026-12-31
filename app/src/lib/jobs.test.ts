@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
-import { expect, test } from "vitest";
-import type { Job } from "@/api";
+import { expect, test, vi } from "vitest";
+import { api, type Job } from "@/api";
 import { JOBS_KEY, upsertJob, waitForJob } from "@/lib/jobs";
 
 const job = (patch: Partial<Job>): Job => ({
@@ -30,4 +30,21 @@ test("esperar um job resolve no fim e rejeita com o motivo da falha", async () =
   const bad = waitForJob(qc, "ruim");
   upsertJob(qc, job({ id: "ruim", status: "failed", error: "sem chave" }));
   await expect(bad).rejects.toThrow("sem chave");
+});
+
+test("o job que o daemon perdeu ao reiniciar rejeita, e o que só faltou numa leitura antiga continua", async () => {
+  const qc = new QueryClient();
+  const jobs = vi.spyOn(api, "jobs").mockResolvedValue([job({ id: "vivo" })]);
+  upsertJob(qc, job({ id: "vivo" }));
+  const alive = waitForJob(qc, "vivo");
+  qc.setQueryData<Job[]>(JOBS_KEY, []);
+  await vi.waitFor(() => expect(qc.getQueryData<Job[]>(JOBS_KEY)).toHaveLength(1));
+  upsertJob(qc, job({ id: "vivo", status: "done" }));
+  expect((await alive).status).toBe("done");
+
+  jobs.mockResolvedValue([]);
+  upsertJob(qc, job({ id: "perdido" }));
+  const lost = waitForJob(qc, "perdido");
+  qc.setQueryData<Job[]>(JOBS_KEY, []);
+  await expect(lost).rejects.toThrow("The daemon restarted");
 });

@@ -93,6 +93,8 @@ pub(crate) struct TurnStart {
     pub asked_by_user: bool,
     /// Dependências liberadas que esta coordenadora vai tratar.
     pub targets: Vec<Uuid>,
+    /// O aviso do que o `.worktreeinclude` levou para a worktree, criada antes do turno.
+    pub included: Option<String>,
 }
 
 fn now() -> String {
@@ -374,11 +376,7 @@ impl Store {
             });
             events
         };
-        let mut notes = Vec::new();
-        for task in tree {
-            notes.extend(self.task_notes(task.id)?.into_iter().filter(|n| n.parent == task.id));
-        }
-        Ok((events, notes))
+        Ok((events, self.notes_received(&ids)?))
     }
 
     /// As prontas para `parent`, com a filha (`None`: apagada).

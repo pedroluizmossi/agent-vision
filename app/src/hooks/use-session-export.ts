@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
 import { api } from "@/api";
+import { saveBlob } from "@/lib/image-actions";
 import type { LocalSession } from "@/lib/sessions";
 import { sessionMarkdown } from "@/lib/session-markdown";
 
@@ -19,12 +20,7 @@ export function useSessionExport() {
         folder: t("export.folder"),
       });
       if (action === "download") {
-        const url = URL.createObjectURL(new Blob([md], { type: "text/markdown" }));
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `${t("export.sessionFile")}-${session.id.slice(0, 8)}.md`;
-        link.click();
-        URL.revokeObjectURL(url);
+        saveBlob(new Blob([md], { type: "text/markdown" }), `${t("export.sessionFile")}-${session.id.slice(0, 8)}.md`);
       } else {
         await navigator.clipboard.writeText(md);
         toast.success(t("export.copied"));

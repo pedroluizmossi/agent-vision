@@ -306,6 +306,7 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
          CREATE INDEX IF NOT EXISTS usage_project_at ON usage_observations(project, at);
          CREATE INDEX IF NOT EXISTS usage_logical ON usage_observations(logical_id);
          CREATE INDEX IF NOT EXISTS usage_session_root ON usage_observations(agent, session_root) WHERE source = 'sessions';
+         CREATE INDEX IF NOT EXISTS usage_session_parent ON usage_observations(agent, session_parent) WHERE source = 'sessions';
          CREATE TABLE IF NOT EXISTS usage_attempts (
              task_id TEXT PRIMARY KEY, logical_id TEXT NOT NULL, project TEXT, agent TEXT NOT NULL,
              preset TEXT, result TEXT NOT NULL, at INTEGER, data TEXT NOT NULL
@@ -399,10 +400,11 @@ fn attempt_context(conn: &Connection, task: &Task, reconstructed: bool) -> anyho
 fn purged_by(conn: &Connection, source: HistorySource, project: Option<Uuid>, at: Option<DateTime<Utc>>, observed_at: Option<DateTime<Utc>>) -> anyhow::Result<bool> {
     let at = timestamp(at);
     let observed_at = timestamp(observed_at.or_else(|| datetime(at)));
-    Ok(conn.query_row(
+    Ok(conn.prepare_cached(
         "SELECT EXISTS (SELECT 1 FROM usage_purges WHERE (source = ?1 OR source = 'all')
           AND (project IS NULL OR project = ?2) AND ((?3 IS NULL AND undated = 1)
             OR (?3 >= from_at AND ?3 < to_at AND ?4 <= cut)))",
+    )?.query_row(
         params![source.as_str(), project.map(|id| id.to_string()), at, observed_at], |r| r.get(0),
     )?)
 }
@@ -438,7 +440,9 @@ pub(super) fn claim_session(conn: &Connection, task: &Task, new_session: bool) -
     let agent = task.spec.agent.as_str();
     conn.execute("INSERT INTO usage_claimed_hours VALUES (?1, ?2, ?3, ?4)
         ON CONFLICT(agent,id,since) DO UPDATE SET until = max(until, excluded.until)", params![agent, id, since, until])?;
-    let predicate = "source = 'sessions' AND agent = ?1 AND (subject = ?2 OR session_parent = ?2 OR session_root = ?2) AND at BETWEEN ?3 AND ?4";
+    // Uma busca por índice em cada coluna. Com `OR`, o SQLite percorre o intervalo de `at`, que numa sessão nova é o histórico inteiro.
+    let of = |column: &str| format!("SELECT rowid FROM usage_observations WHERE source = 'sessions' AND agent = ?1 AND {column} = ?2");
+    let predicate = format!("at BETWEEN ?3 AND ?4 AND rowid IN ({} UNION ALL {} UNION ALL {})", of("subject"), of("session_parent"), of("session_root"));
     conn.execute(&format!("INSERT OR IGNORE INTO usage_overlap SELECT agent, subject, at, project FROM usage_observations WHERE {predicate}"), params![agent, id, since, until])?;
     conn.execute(&format!("DELETE FROM usage_observations WHERE {predicate}"), params![agent, id, since, until])?;
     Ok(())
@@ -642,8 +646,9 @@ impl SessionPricing {
 }
 
 fn claimed(conn: &Connection, agent: AgentKind, id: &str, parent: Option<&str>, root: Option<&str>, at: DateTime<Utc>) -> anyhow::Result<bool> {
-    Ok(conn.query_row(
+    Ok(conn.prepare_cached(
         "SELECT EXISTS (SELECT 1 FROM usage_claimed_hours WHERE agent = ?1 AND id IN (?2, ?3, ?4) AND ?5 BETWEEN since AND until)",
+    )?.query_row(
         params![agent.as_str(), id, parent, root, at.timestamp_micros()], |r| r.get(0),
     )?)
 }

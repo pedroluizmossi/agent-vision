@@ -40,6 +40,9 @@ pub(crate) struct CliReply {
 /// De quanto em quanto tempo o pedido de cancelamento é conferido.
 const CANCEL_POLL: Duration = Duration::from_millis(500);
 
+/// Quanto esperar a CLI sair depois de fechar a saída; passado isso, ela é encerrada e a resposta vale.
+const EXIT_WAIT: Duration = Duration::from_secs(5);
+
 /// Teto de uma linha da saída da CLI; o que passa é descartado.
 const MAX_LINE_BYTES: usize = 8 << 20;
 
@@ -115,8 +118,12 @@ pub(crate) async fn ask(manager: &Manager, ask: Ask<'_>, cancelled: impl Fn() ->
     // A escrita e a leitura correm juntas e dentro do prazo: uma CLI que não lê a entrada não prende o daemon.
     let run = async {
         let (written, read) = tokio::join!(write, read);
-        written?;
-        read
+        let reply = read?;
+        // A CLI que sai sem ler o pedido fecha a entrada: se ela disse o motivo, ele vale mais que o "Broken pipe".
+        if reply.0.is_none() && reply.3.is_none() {
+            written?;
+        }
+        anyhow::Ok(reply)
     };
     let watch_cancel = async {
         loop {
@@ -139,7 +146,9 @@ pub(crate) async fn ask(manager: &Manager, ask: Ask<'_>, cancelled: impl Fn() ->
         anyhow::bail!("{what} passou de {}s", timeout.as_secs());
     };
     let (text, cost_usd, tokens, error) = outcome?;
-    let _ = child.wait().await;
+    if tokio::time::timeout(EXIT_WAIT, child.wait()).await.is_err() {
+        child.terminate(Duration::from_secs(2)).await;
+    }
     if let Some(error) = error {
         anyhow::bail!("{what} falhou: {}", av_core::redaction::clip(&error, 300));
     }
@@ -153,4 +162,48 @@ pub(crate) async fn ask(manager: &Manager, ask: Ask<'_>, cancelled: impl Fn() ->
         _ => None,
     };
     Ok(CliReply { text, cost_usd })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn ask_script(script: &str, prompt: &str) -> anyhow::Result<CliReply> {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = av_fake_cli::sh(&dir.path().join("claude"), script);
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap();
+        let question = Ask {
+            agent: AgentKind::ClaudeCode,
+            model: None,
+            effort: None,
+            account: None,
+            cwd: dir.path(),
+            prompt,
+            timeout: Duration::from_secs(30),
+            what: "a CLI do teste",
+        };
+        ask(&manager, question, || false).await
+    }
+
+    #[tokio::test]
+    async fn cli_que_sai_sem_ler_o_pedido_mostra_o_motivo_dela() {
+        let script = r#"exec 0<&-
+echo '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"entre na conta"}'
+exit 1"#;
+        // Maior que o buffer do pipe: a escrita só acaba com o erro.
+        let error = ask_script(script, &"x".repeat(1 << 20)).await.err().unwrap().to_string();
+        assert!(error.contains("entre na conta"), "{error}");
+    }
+
+    /// Só no Unix: no Windows, o lançador da CLI falsa segura a saída aberta até o script acabar.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn cli_que_responde_e_nao_sai_nao_prende_a_resposta() {
+        let script = r#"cat > /dev/null
+echo '{"type":"result","subtype":"success","is_error":false,"result":"pronto"}'
+exec 1>&-
+sleep 60"#;
+        let reply = tokio::time::timeout(Duration::from_secs(20), ask_script(script, "oi")).await.expect("a CLI prendeu a resposta").unwrap();
+        assert_eq!(reply.text, "pronto");
+    }
 }

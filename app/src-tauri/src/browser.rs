@@ -51,11 +51,30 @@ struct Tab {
     tasks: Vec<String>,
     /// Foi um agent que a abriu.
     agent: bool,
-    /// O ícone do site, em `data:`, e o endereço de onde ele veio.
-    icon: Option<(String, String)>,
+    site: Site,
     /// O tamanho de tela escolhido, em pixels CSS, e o que a página já recebeu, com a escala do desenho.
     device: Option<(u32, u32)>,
     sized: Option<(u32, u32, f64)>,
+}
+
+/// O que a barra mostra da página em que a aba está.
+#[derive(Clone, Default)]
+struct Site {
+    /// Quantas páginas a aba já começou a abrir.
+    visit: u64,
+    /// O ícone do site, em `data:`, e o endereço de onde ele veio.
+    icon: Option<(String, String)>,
+}
+
+impl Site {
+    /// Guarda o ícone, a não ser que a aba já esteja noutra página: a busca leva segundos num site lento.
+    fn keep(&mut self, visit: u64, icon: Option<(String, String)>) -> bool {
+        let current = self.visit == visit;
+        if current {
+            self.icon = icon;
+        }
+        current
+    }
 }
 
 /// Onde a UI reservou o espaço, em pixels físicos da janela.
@@ -294,15 +313,15 @@ impl Browser {
     }
 
     /// O que a UI e o servidor mostram. Pergunta o endereço à thread principal: não chame de um aviso do CEF.
-    fn tabs(&self) -> Vec<TabState> {
+    /// `bar`: também se dá para voltar e avançar, outra pergunta a ela, que só a barra da aba ativa usa.
+    fn tabs(&self, bar: bool) -> Vec<TabState> {
         let (tabs, active) = {
             let inner = self.lock();
             (inner.tabs.clone(), inner.active.clone())
         };
         let state = |tab: Tab| {
             let active = Some(&tab.id) == active.as_ref();
-            // Só a barra da aba ativa usa.
-            let (can_back, can_forward) = if active { ways(&tab.webview) } else { (false, false) };
+            let (can_back, can_forward) = if bar && active { ways(&tab.webview) } else { (false, false) };
             TabState {
                 url: tab.webview.url().map(String::from).unwrap_or_default(),
                 active,
@@ -310,7 +329,7 @@ impl Browser {
                 can_forward,
                 tasks: tab.tasks,
                 agent: tab.agent,
-                icon: tab.icon.map(|(_, icon)| icon),
+                icon: tab.site.icon.map(|(_, icon)| icon),
                 device: tab.device,
                 id: tab.id,
                 title: tab.title,
@@ -410,7 +429,7 @@ fn fetch_icon(app: &AppHandle, id: &str) {
     let Some(tab) = browser.tab(id) else { return };
     let href = ask(&tab, ICON_HREF, false);
     let href = href.filter(|href| href.len() <= MAX_ICON && Url::parse(href).is_ok_and(|url| may_open(&url)));
-    if href.is_some() && href.as_deref() == tab.icon.as_ref().map(|(from, _)| from.as_str()) {
+    if href.is_some() && href.as_deref() == tab.site.icon.as_ref().map(|(from, _)| from.as_str()) {
         return;
     }
     let icon = href.and_then(|href| {
@@ -418,8 +437,11 @@ fn fetch_icon(app: &AppHandle, id: &str) {
         let read = || ask(&tab, av_official_plugins::browser::ICON, true).filter(|icon| icon.starts_with("data:image/") && icon.len() <= 3 * MAX_ICON);
         download_icon(&tab.webview, &href).or_else(read).map(|icon| (href, icon))
     });
-    browser.update(id, |tab| tab.icon = icon);
-    changed(app);
+    let mut kept = false;
+    browser.update(id, |now| kept = now.site.keep(tab.site.visit, icon));
+    if kept {
+        changed(app);
+    }
 }
 
 fn download_icon(webview: &Webview, href: &str) -> Option<String> {
@@ -510,7 +532,10 @@ fn open(app: &AppHandle, url: Option<Url>, from: Origin) -> Result<String, Strin
         .on_page_load(move |_, load| {
             let (app, id) = &loads;
             let loading = matches!(load.event(), PageLoadEvent::Started);
-            app.state::<Browser>().update(id, |tab| tab.loading = loading);
+            app.state::<Browser>().update(id, |tab| {
+                tab.loading = loading;
+                tab.site.visit += u64::from(loading);
+            });
             changed(app);
             if !loading {
                 // Noutra thread: a resposta da página chega por esta.
@@ -550,7 +575,7 @@ fn open(app: &AppHandle, url: Option<Url>, from: Origin) -> Result<String, Strin
             Origin::Page(_) => inner.active.is_none() || behind == inner.active,
         };
         inner.tabs.push(Tab {
-            id: id.clone(), webview: webview.clone(), title: String::new(), loading: false, listeners, tasks, agent, icon: None, device: None, sized: None,
+            id: id.clone(), webview: webview.clone(), title: String::new(), loading: false, listeners, tasks, agent, site: Site::default(), device: None, sized: None,
         });
         if front {
             inner.active = Some(id.clone());
@@ -590,7 +615,7 @@ pub fn browser_endpoint(app: AppHandle, browser: tauri::State<'_, Browser>) -> R
 
 #[tauri::command(async)]
 pub fn browser_tabs(browser: tauri::State<'_, Browser>) -> Vec<TabState> {
-    browser.tabs()
+    browser.tabs(true)
 }
 
 /// `None`: o painel saiu da tela, ou algo da UI passou por cima dele.
@@ -672,6 +697,16 @@ mod tests {
         }
         assert_eq!(read_url(" localhost:3000 ").unwrap().as_str(), "http://localhost:3000/");
         assert!(read_url("tauri.localhost").is_err());
+    }
+
+    #[test]
+    fn o_icone_de_uma_pagina_que_ja_saiu_nao_troca_o_da_atual() {
+        let icon = |name: &str| Some((format!("https://{name}/favicon.ico"), name.to_owned()));
+        let mut site = Site { visit: 2, icon: None };
+        assert!(site.keep(2, icon("novo")));
+        // A busca da página anterior, lenta, termina depois.
+        assert!(!site.keep(1, icon("velho")) && !site.keep(1, None));
+        assert_eq!(site.icon, icon("novo"));
     }
 
     /// A capacidade por janela valeria para as abas, que moram na mesma janela.

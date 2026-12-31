@@ -65,15 +65,22 @@ pub fn templates(language: TemplateLanguage) -> Vec<WorkflowTemplate> {
 /// Troca o `name:` do topo do YAML por `name`, ou o acrescenta depois do `version:`. Só mexe em linha sem recuo; o texto
 /// sem nenhum dos dois fica como está, e a validação aponta.
 pub fn with_name(source: &str, name: &str) -> String {
-    let eol = if source.contains("\r\n") { "\r\n" } else { "\n" };
-    let mut lines: Vec<String> = source.split(eol).map(str::to_owned).collect();
-    let top = |line: &str, key: &str| line.strip_prefix(key).is_some_and(|rest| rest.starts_with(':'));
+    // Cada linha com o próprio fim: um arquivo editado em dois sistemas mistura os dois.
+    let mut lines: Vec<String> = source.split_inclusive('\n').map(str::to_owned).collect();
+    let bom = |line: &str| if line.starts_with('\u{feff}') { "\u{feff}" } else { "" };
+    let end = |line: &str| if line.ends_with("\r\n") { "\r\n" } else if line.ends_with('\n') { "\n" } else { "" };
+    let top = |line: &str, key: &str| line.trim_start_matches('\u{feff}').strip_prefix(key).is_some_and(|rest| rest.starts_with(':'));
     if let Some(line) = lines.iter_mut().find(|l| top(l, "name")) {
-        *line = format!("name: {name}");
+        *line = format!("{}name: {name}{}", bom(line), end(line));
     } else if let Some(at) = lines.iter().position(|l| top(l, "version")) {
-        lines.insert(at + 1, format!("name: {name}"));
+        let eol = end(&lines[at]);
+        if eol.is_empty() {
+            lines.push(format!("\nname: {name}"));
+        } else {
+            lines.insert(at + 1, format!("name: {name}{eol}"));
+        }
     }
-    lines.join(eol)
+    lines.concat()
 }
 
 #[cfg(test)]
@@ -103,6 +110,9 @@ mod tests {
         assert_eq!(with_name(src, "novo"), "version: 3\nname: novo\nsteps:\n  - id: a\n    name: passo\n");
         assert_eq!(with_name("version: 3\nsteps: []\n", "novo"), "version: 3\nname: novo\nsteps: []\n");
         assert_eq!(with_name("version: 3\r\nname: x\r\n", "y"), "version: 3\r\nname: y\r\n");
+        assert_eq!(with_name("version: 3\nname: x\nsteps: []\r\n", "y"), "version: 3\nname: y\nsteps: []\r\n", "fins de linha misturados");
+        assert_eq!(with_name("\u{feff}name: x\nversion: 3", "y"), "\u{feff}name: y\nversion: 3");
+        assert_eq!(with_name("steps: []\nversion: 3", "y"), "steps: []\nversion: 3\nname: y");
         assert_eq!(with_name("steps: []\n", "y"), "steps: []\n", "sem topo conhecido, nada muda");
         assert_eq!(with_name("names: 1\nversion: 3\n", "y"), "names: 1\nversion: 3\nname: y\n");
     }

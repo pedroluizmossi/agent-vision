@@ -46,7 +46,7 @@ export function UsageTable({ groups, totals, group, metric, period, countLabel, 
   label: (key: string, text: string) => string;
 }) {
   const { t } = useTranslation();
-  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "share", desc: true });
+  const [picked, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "share", desc: true });
   const costMode = useCostDisplay();
   const showBenchmarks = useUserSettings().showModelBenchmarks;
   const benchmarks = useBenchmarks(group === "model" && showBenchmarks);
@@ -64,6 +64,9 @@ export function UsageTable({ groups, totals, group, metric, period, countLabel, 
   const whole = totalValue(totals, metric, costMode);
   const showApi = totals.apiEquivalent > 0;
   const showTokens = totals.tokensIn + totals.tokensOut > 0;
+  // A coluna escolhida pode sair da tabela (Sessões não têm falhas): sem ela, vale a ordem de início.
+  const gone = { failed: !showFailures, intelligence: !showBenchmark, tokens: !showTokens, api: !showApi } as Partial<Record<SortKey, boolean>>;
+  const sort = gone[picked.key] ? { key: "share" as const, desc: true } : picked;
   const value = (g: UsageGroupRow, key: SortKey): number | string => {
     switch (key) {
       case "name": return label(g.key, g.label).toLocaleLowerCase();

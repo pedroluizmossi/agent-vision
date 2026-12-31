@@ -51,7 +51,7 @@ export function SchedulesScreen() {
         </Button>
       )}
     >
-      {schedules.isError ? (
+      {schedules.isLoadingError ? (
         <p role="alert" className="text-failed text-sm">{schedules.error.message}</p>
       ) : schedules.isPending ? (
         <p role="status" className="av-shimmer text-muted-fg text-sm">{t("botLinks.loading")}</p>
@@ -93,9 +93,11 @@ function WeekAgenda({ schedules }: { schedules: readonly Schedule[] }) {
       <h2 id="agenda-week" className="text-muted-fg flex items-center gap-2 text-xs font-semibold tracking-wide uppercase">
         <CalendarDaysIcon aria-hidden className="size-3.5" /> {t("agenda.week.title")}
       </h2>
-      {agenda.isError ? (
+      {agenda.isLoadingError ? (
         <p role="alert" className="text-failed text-sm">{t("agenda.week.error", { message: agenda.error.message })}</p>
-      ) : agenda.isSuccess && days.length === 0 ? (
+      ) : agenda.isPending ? (
+        <p role="status" className="av-shimmer text-muted-fg text-sm">{t("botLinks.loading")}</p>
+      ) : days.length === 0 ? (
         <p className="text-muted-fg text-sm">{t("agenda.week.empty")}</p>
       ) : (
         <ol aria-label={t("agenda.week.title")} className="grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(12rem,1fr))]">
@@ -228,7 +230,7 @@ function ScheduleHistory({ schedule }: { schedule: Schedule }) {
   const { t } = useTranslation();
   const runs = useScheduleRuns(schedule.id, true, HISTORY_LIMIT);
   const list = runs.data ?? [];
-  if (runs.isError) return <p role="alert" className="text-failed text-xs">{runs.error.message}</p>;
+  if (runs.isLoadingError) return <p role="alert" className="text-failed text-xs">{runs.error.message}</p>;
   if (runs.isPending) return <p role="status" className="av-shimmer text-muted-fg text-xs">{t("botLinks.loading")}</p>;
   if (list.length === 0) return <p className="text-muted-fg text-xs">{t("schedules.history.empty")}</p>;
   return (
@@ -242,7 +244,7 @@ function ScheduleHistory({ schedule }: { schedule: Schedule }) {
 function WorkflowHistory({ schedule }: { schedule: Schedule }) {
   const { t } = useTranslation();
   const runs = useOriginRuns(schedule.id, HISTORY_LIMIT);
-  if (runs.isError) return <p role="alert" className="text-failed text-xs">{runs.error.message}</p>;
+  if (runs.isLoadingError) return <p role="alert" className="text-failed text-xs">{runs.error.message}</p>;
   if (runs.isPending) return <p role="status" className="av-shimmer text-muted-fg text-xs">{t("botLinks.loading")}</p>;
   if (runs.data.length === 0) return <p className="text-muted-fg text-xs">{t("schedules.history.empty")}</p>;
   return (

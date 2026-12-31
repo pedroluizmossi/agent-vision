@@ -28,6 +28,13 @@ test("a busca põe os que começam com o texto antes dos que só o contêm", () 
   expect(names("")).toEqual(["review", "code-review", "compact", "context"]);
 });
 
+test("a busca só olha a descrição quando nenhum nome casa: o Enter não troca a skill por um comando que a cita", () => {
+  const all = [{ name: "pr-comments", skill: false, description: "Mostra o status do deploy e faz a revisão" }, { name: "deploy", skill: true }, { name: "compact", skill: false }];
+  expect(groupCommands(all, [], "deploy")).toMatchObject({ commands: [], skills: [{ name: "deploy" }] });
+  expect(rankCommands(all, "revisao").map((c) => c.name)).toEqual(["pr-comments"]);
+  expect(rankCommands(all, "resumir", (c) => (c.name === "compact" ? "Resumir a conversa" : "")).map((c) => c.name)).toEqual(["compact"]);
+});
+
 test("os recentes desta CLI abrem o menu e somem na busca, sem repetir nem cortar a lista", () => {
   const all = Array.from({ length: 70 }, (_, i) => ({ name: `c${i}`, skill: i >= 10 }));
   for (const name of ["c1", "c2", "sumiu", "c30", "c1"]) rememberCommand("codex", name);
@@ -44,4 +51,9 @@ test("escolher o comando troca a barra digitada e mantém o resto", () => {
   expect(withCommand("/", "compact")).toBe("/compact ");
   expect(withCommand("/rev o login", "code-review")).toBe("/code-review o login");
   expect(withCommand("o login", "code-review")).toBe("/code-review o login");
+  expect(withCommand("/ o login", "code-review")).toBe("/code-review o login");
+});
+
+test("o caminho no começo do texto não é comando: escolher um não o apaga", () => {
+  expect(withCommand("/home/ana/app explica", "code-review")).toBe("/code-review /home/ana/app explica");
 });

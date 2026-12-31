@@ -9,7 +9,7 @@ import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
 import { taskHeading, taskName } from "@/lib/task-name";
 import { setSubtasksOpen, useSidebarState } from "@/lib/sidebar-state";
-import { aggregateStatus, childProgress, nestSubtasks, type ChildProgress, type NestedTask } from "@/lib/task-tree";
+import { aggregateStatus, childProgress, nestSubtasks, type NestedTask } from "@/lib/task-tree";
 import { TaskMenu } from "@/components/menus/TaskMenu";
 import { TaskDuration } from "@/components/LiveTime";
 import { SidebarRow } from "@/components/SidebarRow";
@@ -29,9 +29,6 @@ export function TaskItems({ project, tasks, filtered, label, stateKey }: { proje
   const navigate = useNavigate();
   const flip = useFlip<HTMLDivElement>({ enter: false });
   const expanded = useSidebarState((s) => s.subtasks);
-  // De todas as carregadas, não só das filtradas: em Ativas, as filhas que acabaram saem da lista e contam.
-  const loaded = useTasks().data;
-  const progress = useMemo(() => childProgress(loaded ?? []), [loaded]);
   // Fixadas primeiro; dentro de cada grupo, a ordem do daemon (mais novas antes). As subtarefas
   // ficam dentro da tarefa principal da árvore delas.
   const nested = useMemo(
@@ -52,10 +49,10 @@ export function TaskItems({ project, tasks, filtered, label, stateKey }: { proje
   const page = useLimited(entries, selected);
   const taskRows = ({ task, subtasks }: NestedTask, prefix?: string) => {
     const open = !!expanded[task.id];
-    const items = [<TaskOption key={task.id} task={task} progress={progress.get(task.id)} nested={prefix !== undefined} prefix={prefix} />];
+    const items = [<TaskOption key={task.id} task={task} nested={prefix !== undefined} prefix={prefix} />];
     if (subtasks.length > 0) {
       items.push(<SubtasksToggle key={`${SUBTASKS_PREFIX}${task.id}`} parent={task} subtasks={subtasks} open={open} />);
-      if (open) items.push(...subtasks.map((sub) => <TaskOption key={sub.id} task={sub} progress={progress.get(sub.id)} nested />));
+      if (open) items.push(...subtasks.map((sub) => <TaskOption key={sub.id} task={sub} nested />));
     }
     return items;
   };
@@ -152,9 +149,8 @@ function SubtasksToggle({ parent, subtasks, open }: { parent: Task; subtasks: Ta
   );
 }
 
-const TaskOption = memo(function TaskOption({ task: t, progress, nested = false, prefix }: {
+const TaskOption = memo(function TaskOption({ task: t, nested = false, prefix }: {
   task: Task;
-  progress?: ChildProgress;
   nested?: boolean;
   /** O começo do título que a linha de cima já diz. */
   prefix?: string;
@@ -177,7 +173,7 @@ const TaskOption = memo(function TaskOption({ task: t, progress, nested = false,
             title={<><PinnedMark task={t} />{prefix && heading.startsWith(prefix) ? heading.slice(prefix.length) : heading}</>}
             extra={<>
               <RowState task={t} />
-              {t.status === "waiting" && <WaitingProgress progress={progress} />}{" "}
+              {t.status === "waiting" && <WaitingProgress id={t.id} />}{" "}
             </>}
             meta={<>
               <StatusDot status={t.status} title={translate(`task.status.${t.status}`)} />
@@ -200,8 +196,12 @@ const TaskOption = memo(function TaskOption({ task: t, progress, nested = false,
 });
 
 /** "Aguardando subtarefas · 3/10", a barra e quantas rodam e esperam na fila. */
-function WaitingProgress({ progress }: { progress?: ChildProgress }) {
+function WaitingProgress({ id }: { id: string }) {
   const { t } = useTranslation();
+  // De todas as carregadas, não só das filtradas: em Ativas, as filhas que acabaram saem da lista e contam. Só a linha
+  // que espera acompanha a lista inteira; as outras não são refeitas a cada mudança de uma tarefa qualquer.
+  const loaded = useTasks().data;
+  const progress = useMemo(() => childProgress((loaded ?? []).filter((task) => task.parent_id === id)).get(id), [loaded, id]);
   const label = t("task.status.waiting");
   if (!progress) return <span className="text-waiting ps-4 text-xs">{label} </span>;
   const { total, settled, running, queued } = progress;

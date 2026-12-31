@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckIcon } from "lucide-react";
@@ -34,19 +34,32 @@ export function CloneProjectForm({ onAdded, actions, autoFocus }: {
   const [started, setStarted] = useState<Job | null>(null);
   const jobs = useJobs().data;
   const job = started ? jobs?.find((item) => item.id === started.id) ?? started : undefined;
-  const cloning = !!job && isRunning(job);
+  // Desde o clique: até o job nascer, um segundo clique pediria outro clone.
+  const [asking, setAsking] = useState(false);
+  const cloning = asking || (!!job && isRunning(job));
+  // O fim de um clone cujo diálogo já fechou não mexe em outro que a pessoa abriu depois.
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => { shown.current = false; };
+  }, []);
 
   const clone = async () => {
     setError(null);
+    setAsking(true);
     try {
       const job = await api.cloneProject({ url, name, branch, into, recent });
       trackStartedJob(qc, job);
       setStarted(job);
       const id = clonedProjectId(await waitForJob(qc, job.id));
       const project = (await api.projects()).find((item) => item.id === id);
-      if (project) onAdded?.(project);
+      if (project && shown.current) onAdded?.(project);
     } catch (e) {
+      // Um job que o daemon perdeu continuaria "clonando" aqui, com o formulário preso.
+      setStarted(null);
       setError(e instanceof Error ? e.message : "");
+    } finally {
+      setAsking(false);
     }
   };
 
@@ -90,7 +103,7 @@ export function CloneProjectForm({ onAdded, actions, autoFocus }: {
           <span className="text-muted-fg text-xs">{t("projects.clone.recentHint")}</span>
         </span>
       </label>
-      {cloning && <JobStatusLine job={job} text={t("projects.clone.running")} />}
+      {cloning && job && <JobStatusLine job={job} text={t("projects.clone.running")} />}
       <div className="flex justify-end gap-2">
         {actions}
         <Button type="submit" disabled={!url.trim() || cloning} className="bg-primary text-primary-fg border-primary">

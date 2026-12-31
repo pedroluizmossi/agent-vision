@@ -239,13 +239,16 @@ impl Worker {
         if !self.policy.restricted() {
             return extensions::event(msg, &self.scopes);
         }
-        if !matches!(
-            &msg,
-            av_core::BusMessage::TaskEvent(_) | av_core::BusMessage::WorkWatchChanged { .. }
-        ) {
+        // Sem copiar a mensagem: ela pode ser a saída inteira de uma ferramenta, e quase nenhuma vira evento.
+        use av_core::EventKind as E;
+        let (relevant, scope) = match &msg {
+            av_core::BusMessage::TaskEvent(e) => (matches!(e.kind, E::Result { .. } | E::PermissionRequest { .. } | E::PermissionDecision { .. }), "tasks:read"),
+            av_core::BusMessage::WorkWatchChanged { changes } => (!changes.is_empty(), "work_items:read"),
+            _ => return None,
+        };
+        if !relevant || !self.scopes.iter().any(|s| s == scope) {
             return None;
         }
-        extensions::event(msg.clone(), &self.scopes)?;
         let (m, p, scopes) = (
             self.manager.clone(),
             self.policy.clone(),

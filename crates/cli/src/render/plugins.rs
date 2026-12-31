@@ -97,6 +97,8 @@ fn capability_text(name: &str) -> &str {
         "pulls" => "pull requests e CI",
         "repo_status" => "estado do repositório",
         "links" => "vínculos da conversa",
+        "git_auth" => "login do git",
+        "code_insights" => "análise do código",
         "account" => "teste de conexão",
         "models" => "benchmarks e preços de modelos",
         other => other,
@@ -198,6 +200,13 @@ fn plugin_location_text(location: &str) -> &str {
         "project" => "menu do projeto",
         "file" => "menu do arquivo",
         "session" => "menu da sessão",
+        "task_details" => "detalhes da tarefa",
+        "composer_toolbar" => "barra do campo de mensagem",
+        "composer_chip" => "acima do campo de mensagem",
+        "chat_header" => "cabeçalho da conversa",
+        "chat_banner" => "faixa no topo da conversa",
+        "turn_footer" => "rodapé de cada resposta",
+        "settings_section" => "página nas configurações",
         other => other,
     }
 }

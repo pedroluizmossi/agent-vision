@@ -166,7 +166,7 @@ export function PlanInspector({
       {
         onSuccess: () => {
           // Só o envio esvazia a orientação; retomar ou pausar deixa o que está sendo escrito.
-          if (action === "redirect") setMessage("");
+          if (action === "redirect") setMessage((now) => (now === value ? "" : now));
           setConfirmCancel(false);
         },
       },

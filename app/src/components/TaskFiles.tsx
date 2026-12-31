@@ -36,7 +36,7 @@ import {
 import { getActiveCompose } from "@/lib/mcp-apps";
 import type { CodeEditorHandle } from "./CodeEditor";
 import { FilePatch } from "./FilePatch";
-import { isWindowsPath, joinPath, relativeTo, samePath } from "@/lib/paths";
+import { basename, folderHints, isWindowsPath, joinPath, relativeTo, samePath } from "@/lib/paths";
 import { conversationEdits, type EditedFile } from "@/lib/work-summary";
 import { FileLineCounts } from "./FileLineCounts";
 import { PlainButton } from "@/components/PlainButton";
@@ -314,6 +314,12 @@ export function FilesPanel({ files, onClose }: { files: TaskFilesContext; onClos
               {review.isPending && <p role="status" className="av-shimmer">{t("review.loading")}</p>}
               {review.isError && <p role="alert" className="text-failed text-sm">{review.error.message}</p>}
               {review.data?.files.length === 0 && <p className="text-muted-fg text-sm">{"empty" in changes && changes.empty}</p>}
+              {!!review.data?.files.length && (
+                <p className="text-muted-fg px-2 pb-1 text-xs">
+                  {t("review.summary", { count: review.data.files.length + review.data.omitted })}{" "}
+                  <FileLineCounts added={review.data.additions} removed={review.data.deletions} />
+                </p>
+              )}
               <ul>
                 {review.data?.files.map((file) => {
                   const target = {
@@ -462,6 +468,7 @@ function OpenFiles({ files }: { files: FilesContext }) {
     setAsking(paths.filter(dirty));
   };
   const close = (path: string) => closeMany([path]);
+  const folders = useMemo(() => folderHints(tabs.map((tab) => tab.path)), [tabs]);
   const use = (event: { currentTarget: Element }) => { lastFiles = event.currentTarget; };
   return (
     <section onFocusCapture={use} onPointerDownCapture={use} aria-label={t("editor.title")} data-scope={FILES_SCOPE} className="bg-bg flex min-h-0 min-w-0 flex-col">
@@ -469,8 +476,9 @@ function OpenFiles({ files }: { files: FilesContext }) {
         onValueChange={(path) => path && update((state) => ({ ...state, active: path }))}>
         <TabsList ref={wheelSideways} aria-label={t("editor.tabs")} className={cx(TAB_BAR_CLASS, "gap-0.5 overflow-x-auto")}>
           {tabs.map((tab, index) => {
-            const name = tab.path.slice(tab.path.lastIndexOf("/") + 1);
-              const others = tabs.filter((other) => other.path !== tab.path).map((other) => other.path);
+            const folder = folders.get(tab.path);
+            const name = basename(tab.path);
+            const others = tabs.filter((other) => other.path !== tab.path).map((other) => other.path);
             const right = tabs.slice(index + 1).map((other) => other.path);
             const target = {
               ...fileActions(files, tab.path),
@@ -489,12 +497,12 @@ function OpenFiles({ files }: { files: FilesContext }) {
                     className={cx(TAB_BUTTON_CLASS, "mb-0 h-auto border-0 font-mono font-normal")}
                   >
                     <FileIcon aria-hidden className="size-3.5 shrink-0" />
-                    <span className="truncate">{name}</span>
+                    <span className="truncate">{name}{folder && <span className="text-muted-fg"> {folder}</span>}</span>
                     {dirty(tab.path) && <span role="img" aria-label={t("taskFiles.unsaved")} title={t("taskFiles.unsaved")} className="bg-primary rounded-pill size-2 shrink-0" />}
                     {tab.mode === "diff" && <span className="text-muted-fg shrink-0">{t("editor.diffTag")}</span>}
                   </TabsTab>
                   <PlainButton
-                    aria-label={t("editor.close", { name })}
+                    aria-label={t("editor.close", { name: folder ? `${name} ${folder}` : name })}
                     title={t("editor.close", { name })}
                     {...targetAction(target, "close").button}
                     onClick={(e) => {
@@ -551,7 +559,8 @@ function CloseDraftsDialog({ files, paths, onClose, onDiscard }: {
         {save.isError && <p role="alert" className="text-failed text-sm">{save.error.message}</p>}
         <div className="flex flex-wrap justify-end gap-2">
           <AlertDialogClose>{t("task.cancel")}</AlertDialogClose>
-          <Button className="text-failed" onClick={() => { paths.forEach(onDiscard); close(); }}>{t("taskFiles.discard")}</Button>
+          {/* Com a gravação em curso, descartar não a desfaria: o arquivo iria ao disco assim mesmo. */}
+          <Button className="text-failed" disabled={save.isPending} onClick={() => { paths.forEach(onDiscard); close(); }}>{t("taskFiles.discard")}</Button>
           {files.available && (
             <Button className="bg-primary text-primary-fg border-primary" disabled={save.isPending} onClick={() => save.mutate()}>{t("taskFiles.saveShort")}</Button>
           )}

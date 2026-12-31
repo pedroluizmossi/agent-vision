@@ -88,6 +88,24 @@ background_subagents?: number | null, desktop?: ClaudeDesktop | null, };
  */
 export type AgendaEntry = { schedule_id: string, at: string, };
 
+export type AgentHelpers = { 
+/**
+ * Avisa o agent do que mudou em volta da conversa ([`crate::turn_notes`]).
+ */
+turn_notes: boolean, 
+/**
+ * Continua sozinho a conversa que parou no limite do plano, quando ele renova. Gasta do plano sem um pedido na hora.
+ */
+resume_on_limit: boolean, 
+/**
+ * O agent pode sugerir uma tarefa fora do pedido (`suggest_task`).
+ */
+suggest_tasks: boolean, 
+/**
+ * O agent fecha um trabalho de várias etapas com o resumo e os próximos passos (`wrap_up`).
+ */
+wrap_up: boolean, };
+
 export type AgentInfo = { kind: AgentKind, label: string, binary: string, 
 /**
  * O que o daemon procura: o valor de `env_var`, quando definida, ou o nome padrão (`binary`). Fica
@@ -296,6 +314,26 @@ export type Autonomy = "read_only" | "full";
  * Rosto de um preset ou de um bot. Sem avatar, o app sorteia uma arte pelo nome (sempre a mesma).
  */
 export type Avatar = { "kind": "art", id: string, } | { "kind": "icon", icon: string, color: string, } | { "kind": "image", id: string, };
+
+/**
+ * A escolha do usuário (chave `awake` em `settings`).
+ */
+export type AwakeSettings = { enabled: boolean, 
+/**
+ * Também com a bateria descarregando.
+ */
+on_battery: boolean, };
+
+export type AwakeState = "holding" | "idle" | "battery" | "off" | "unavailable";
+
+/**
+ * `GET /api/awake`.
+ */
+export type AwakeStatus = { settings: AwakeSettings, state: AwakeState, 
+/**
+ * O motivo de `unavailable`, quando o sistema deu um.
+ */
+reason: string | null, };
 
 /**
  * Um comando em segundo plano visto por dentro (`GET /api/tasks/{id}/background/{task_id}`).
@@ -1075,6 +1113,10 @@ closed_by?: number, title?: string,
  */
 state?: PublishedState, checks?: PullChecks, 
 /**
+ * A branch de onde o PR sai.
+ */
+branch?: string, 
+/**
  * Só de um PR, e só se o provedor diz.
  */
 standing?: PullStanding, size?: PullSize, 
@@ -1254,7 +1296,7 @@ message_id?: string,
 /**
  * A tarefa que delegou esta a mandou no meio do turno (`send`, ADR 0094). Ausente: quem abriu o turno a escreveu.
  */
-from?: string, } | { "type": "rewound", to: number, 
+from?: string, } | { "type": "turn_notes", notes: Array<TurnNote>, } | { "type": "rewound", to: number, 
 /**
  * Os arquivos que voltaram junto.
  */
@@ -1709,6 +1751,15 @@ path: string | null, line: number | null, };
 export type LimitDiagnostic = { host: string, limit: number, remaining: number, };
 
 /**
+ * A volta marcada de uma conversa que parou no limite do plano.
+ */
+export type LimitResume = { at: string, 
+/**
+ * Qual volta seguida esta é, sem uma mensagem do usuário no meio, e quantas cabem.
+ */
+attempt: number, max: number, };
+
+/**
  * Situação de uma janela de limite de uso.
  */
 export type LimitStatus = "allowed" | "warning" | "rejected";
@@ -1978,6 +2029,14 @@ turns: number, };
  * Uma sessão de agent ou uma tarefa do av.
  */
 export type NodeRef = { "kind": "session", agent: AgentKind, id: string, } | { "kind": "task", id: string, };
+
+export type NotedServer = { name: string, 
+/**
+ * Nas palavras da CLI, sem segredos.
+ */
+error?: string, };
+
+export type NotedTask = { id: string, title: string, };
 
 /**
  * Worktree aberta de uma tarefa, com o espaço que ocupa (`GET /api/worktrees`).
@@ -2744,7 +2803,11 @@ subtasks: number,
 /**
  * Pularam porque não deu para apagar agora: subtarefa ou revisor rodando, worktree que não saiu.
  */
-skipped: number, dry_run: boolean, };
+skipped: number, dry_run: boolean, 
+/**
+ * Quanto o arquivo do banco encolheu, em bytes.
+ */
+freed_bytes: number, };
 
 export type PublishedState = "open" | "merged" | "closed";
 
@@ -3385,7 +3448,11 @@ presets?: Array<string>,
 /**
  * Projetos que citam a skill (nomes).
  */
-projects?: Array<string>, };
+projects?: Array<string>, 
+/**
+ * Espaços de trabalho que citam a skill (nomes).
+ */
+workspaces?: Array<string>, };
 
 /**
  * Uma skill achada na pasta de uma CLI, que pode ser importada.
@@ -3607,6 +3674,13 @@ export type SubtaskLimits = { max_active: SubtaskLimit, max_depth: SubtaskLimit,
 export type SuggestedMode = "default" | "accept_edits";
 
 /**
+ * O que o usuário faz com uma sugestão aberta.
+ */
+export type SuggestionAction = "start" | "here" | "save" | "dismiss";
+
+export type SuggestionState = "open" | "started" | "here" | "saved" | "dismissed";
+
+/**
  * Aviso de uma sugestão; o app traduz pelo `kind`.
  */
 export type SuggestionWarning = { "kind": "jdk_missing", required: number, found: number | null, };
@@ -3664,6 +3738,14 @@ tokens?: TokenUsage | null,
  * cálculo de `cost_usd`/`api_equivalent_usd` (ver [`crate::cost`]). Vazio nas tarefas antigas.
  */
 usage_by_model?: Array<ModelUsage>, context?: ContextUse, meter?: SessionMeter, 
+/**
+ * Parou no limite do plano e continua sozinha quando ele renovar (ADR 0106).
+ */
+limit_resume?: LimitResume, 
+/**
+ * O que os avisos ao agent comparam e já disseram (ADR 0105).
+ */
+marks?: TurnMarks, 
 /**
  * O provedor do modelo falhou e a CLI está tentando de novo. Some quando o trabalho continua ou o turno acaba.
  */
@@ -3724,6 +3806,14 @@ queue?: Array<QueuedMessage>,
  * [`crate::Store::update_task`], como a fila.
  */
 questions?: Array<AgentQuestion>, 
+/**
+ * As tarefas que o agent sugeriu ao usuário (`suggest_task`). Gravadas só por [`crate::Store::update_task`].
+ */
+suggestions?: Array<TaskSuggestion>, 
+/**
+ * O fecho do último trabalho (`wrap_up`). Gravado só por [`crate::Store::update_task`].
+ */
+wrap_up?: WrapUp, 
 /**
  * Os painéis que o usuário já respondeu, para o app os mostrar travados. Gravados só por [`crate::Store::update_task`].
  */
@@ -3953,7 +4043,7 @@ message_id?: string,
 /**
  * A tarefa que delegou esta a mandou no meio do turno (`send`, ADR 0094). Ausente: quem abriu o turno a escreveu.
  */
-from?: string, } | { "type": "rewound", to: number, 
+from?: string, } | { "type": "turn_notes", notes: Array<TurnNote>, } | { "type": "rewound", to: number, 
 /**
  * Os arquivos que voltaram junto.
  */
@@ -4280,6 +4370,31 @@ panels?: boolean, };
 export type TaskStatus = "queued" | "running" | "waiting" | "blocked" | "review" | "completed" | "failed" | "cancelled";
 
 /**
+ * Uma tarefa fora do pedido, que o agent notou no caminho.
+ */
+export type TaskSuggestion = { 
+/**
+ * Por tarefa, a partir de 1, sem repetir.
+ */
+number: number, title: string, 
+/**
+ * Por que vale a pena.
+ */
+reason: string, 
+/**
+ * O pedido completo, para quem não viu esta conversa.
+ */
+prompt: string, state: SuggestionState, 
+/**
+ * A tarefa que nasceu dela.
+ */
+task?: string, 
+/**
+ * O item do planejamento que nasceu dela.
+ */
+item?: string, created_at: string, };
+
+/**
  * Projeção de leitura do Início. Desserializada diretamente do JSON de uma tarefa,
  * sem carregar instruções, anexos, fila de mensagens ou histórico de consumo.
  */
@@ -4456,6 +4571,48 @@ export type TriggerAction = "run" | "workflow";
  * Quando um gatilho dispara.
  */
 export type TriggerEvent = "pull_opened" | "pull_updated" | "pull_merged" | "checks_failed" | "checks_passed" | "task_failed" | "work_item_added" | "plugin_event";
+
+/**
+ * O que a tarefa lembra entre os turnos, para comparar e para não repetir um aviso. Grava quem grava o andamento.
+ */
+export type TurnMarks = { 
+/**
+ * A última branch da pasta que o agent conhece.
+ */
+branch?: string, 
+/**
+ * Os pull requests mesclados já avisados (`host/dono/repo#número`).
+ */
+pulls: Array<string>, 
+/**
+ * Com quem a pasta estava dividida no último aviso.
+ */
+sharing: Array<string>, 
+/**
+ * Os servidores MCP fora do ar já avisados.
+ */
+mcp: Array<string>, 
+/**
+ * Quantas vezes seguidas a conversa voltou sozinha depois do limite do plano (ADR 0106).
+ */
+limit_resumes: number, 
+/**
+ * O último turno foi cortado por uma queda, e o agent ainda não sabe.
+ */
+interrupted: boolean, };
+
+/**
+ * Um aviso, no log e no app.
+ */
+export type TurnNote = { "kind": "pull_merged", 
+/**
+ * `dono/repo`.
+ */
+repo: string, number: number, branch: string, 
+/**
+ * A branch é a da worktree da tarefa, que o agent-vision controla.
+ */
+worktree: boolean, } | { "kind": "branch_changed", from: string, to: string, } | { "kind": "shared_folder", tasks: Array<NotedTask>, } | { "kind": "interrupted", commands: Array<string>, } | { "kind": "mcp_down", servers: Array<NotedServer>, };
 
 export type TurnSetting = "model" | "effort" | "autonomy";
 
@@ -5339,8 +5496,30 @@ repo: string, check: MergeCheck | null,
 error: string | null, };
 
 /**
+ * Se a worktree de uma tarefa nova recebe os arquivos do `.worktreeinclude` do projeto (`Manager::worktree_include`).
+ */
+export type WorktreeIncludeSetting = { enabled: boolean, };
+
+/**
  * Worktrees abertas e pastas na pasta de worktrees que nenhuma tarefa usa mais.
  */
 export type WorktreeReport = { open: Array<OpenWorktree>, orphans: Array<string>, };
 
 export type WorktreeState = "active" | "merged" | "discarded";
+
+/**
+ * O fecho de um trabalho de várias etapas.
+ */
+export type WrapUp = { 
+/**
+ * O que ficou pronto, em uma frase.
+ */
+summary: string, 
+/**
+ * O que o usuário pode pedir em seguida, já escrito como pedido dele.
+ */
+next_steps: Array<string>, 
+/**
+ * O turno que ele fecha (`Task.turns`): o app só o mostra enquanto for o último.
+ */
+turn: number, };

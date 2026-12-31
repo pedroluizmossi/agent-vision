@@ -53,7 +53,7 @@ export function WorkflowsScreen({ tab, run, onNavigate }: {
           </TabsTab>
         </TabsList>
         <TabsPanel value="library">
-          {workflows.isError ? (
+          {workflows.isLoadingError ? (
             <p role="alert" className="text-failed text-sm">{workflows.error.message}</p>
           ) : workflows.isPending ? (
             <p role="status" className="av-shimmer text-muted-fg text-sm">{t("workflows.loading")}</p>

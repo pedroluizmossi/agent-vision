@@ -167,15 +167,7 @@ pub fn clip_words(text: &str, max: usize) -> String {
 pub fn branch_name(task: &Task) -> String {
     let mut slug = String::new();
     for c in title(task).chars() {
-        let c = match c.to_ascii_lowercase() {
-            'á' | 'à' | 'â' | 'ã' | 'ä' | 'Á' | 'À' | 'Â' | 'Ã' => 'a',
-            'é' | 'ê' | 'è' | 'É' | 'Ê' => 'e',
-            'í' | 'Í' => 'i',
-            'ó' | 'ô' | 'õ' | 'Ó' | 'Ô' | 'Õ' => 'o',
-            'ú' | 'ü' | 'Ú' => 'u',
-            'ç' | 'Ç' => 'c',
-            other => other,
-        };
+        let c = crate::sessions::fold(c);
         if c.is_ascii_alphanumeric() {
             slug.push(c);
         } else if !slug.ends_with('-') && !slug.is_empty() {
@@ -214,7 +206,27 @@ pub fn body(task: &Task) -> String {
 /// A resposta final do agent, como pode sair daqui.
 fn result(task: &Task) -> Option<String> {
     let summary = task.summary.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
-    Some(no_mentions(&clip(&local_paths::hide(&crate::panels::to_text(summary), task), MAX_SUMMARY_CHARS)))
+    Some(no_mentions(&close_fence(clip(&local_paths::hide(&crate::panels::to_text(summary), task), MAX_SUMMARY_CHARS))))
+}
+
+/// Fecha o bloco de código que o corte deixou aberto: o que vem depois da resposta (a origem, o modelo) ficaria dentro dele.
+fn close_fence(mut text: String) -> String {
+    let mut open: Option<&str> = None;
+    for line in text.lines().map(str::trim) {
+        let mark = line.chars().next().filter(|c| matches!(c, '`' | '~'));
+        let run = mark.map_or("", |mark| &line[..line.len() - line.trim_start_matches(mark).len()]);
+        match open {
+            None if run.len() >= 3 && !line[run.len()..].contains('`') => open = Some(run),
+            // Fecha com o mesmo sinal, pelo menos tão comprido e sem mais nada na linha.
+            Some(fence) if run.starts_with(fence) && run == line => open = None,
+            _ => {}
+        }
+    }
+    if let Some(fence) = open.map(str::to_owned) {
+        text.push('\n');
+        text.push_str(&fence);
+    }
+    text
 }
 
 /// Uma descrição pronta para revisar, com a origem no fim.
@@ -354,6 +366,7 @@ mod tests {
     fn branch_legivel_pelo_titulo_e_estavel_pelo_id() {
         let t = task(Some("Serviços rodam na worktree: porta própria!"), "x");
         assert_eq!(branch_name(&t), "av/servicos-rodam-na-worktree-porta-propria-6f9619ff");
+        assert_eq!(branch_name(&task(Some("AÑO NOVO, ÜBER MENÜ"), "x")), "av/ano-novo-uber-menu-6f9619ff");
         assert_eq!(branch_name(&task(None, "\n# Objetivo\n\nMelhorar")), "av/objetivo-6f9619ff");
         assert_eq!(branch_name(&task(None, "日本語")), "av/6f9619ff");
         let long = branch_name(&task(Some(&"palavra ".repeat(30)), "x"));
@@ -370,6 +383,12 @@ mod tests {
             assert!(!text.contains(leaked), "{leaked}: {text}");
         }
         assert!(text.contains("@\u{200b}fulano"), "{text}");
+        // O corte no meio de um bloco de código não leva a origem para dentro dele.
+        t.summary = Some(format!("Log:\n\n```text\n{}\n```\nfim", "linha\n".repeat(MAX_SUMMARY_CHARS)));
+        let cut = body(&t);
+        assert!(cut.contains("…\n```\n\n---\n"), "{}", &cut[cut.len() - 200..]);
+        t.summary = Some("```sh\nls\n```".into());
+        assert_eq!(body(&t).matches("```").count(), 2);
         // Sem resposta do agent, só a origem.
         t.summary = None;
         assert!(body(&t).starts_with("Aberto pelo agent-vision"), "{}", body(&t));

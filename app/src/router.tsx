@@ -20,7 +20,7 @@ import {
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
-import { NetworkIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon, StoreIcon, WorkflowIcon } from "lucide-react";
+import { NetworkIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RotateCwIcon, SquareKanbanIcon, SquareTerminalIcon, StoreIcon, WorkflowIcon } from "lucide-react";
 import { DAEMON_ADDR } from "@/api";
 import { PluginActionHost } from "@/components/PluginActions";
 import { TitleTooltip } from "@/components/TitleTooltip";
@@ -83,7 +83,7 @@ import { useNativeBrowserLink } from "@/lib/native-browser";
 import { usePlugins } from "@/lib/plugins";
 import { applyAppearance, loadUserSettings, saveUserSettings, type UserSettings } from "@/lib/user-settings";
 import { getSidebarState, setLastLocation } from "@/lib/sidebar-state";
-import { tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, validateStoreSearch, validateTaskTableSearch } from "@/router-search";
+import { searchText, tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, validateStoreSearch, validateTaskTableSearch } from "@/router-search";
 import { validateBoardSearch } from "@/lib/board-view-search";
 import { BOT_TABS, type BotTab } from "@/lib/bots";
 import { useDocumentTitle } from "@/hooks/use-document-title";
@@ -158,7 +158,11 @@ function AppShell() {
     if (Object.keys(own).length === 0) return;
     setLocal((current) => {
       const next = { ...current, ...own };
-      saveUserSettings(next);
+      try {
+        saveUserSettings(next);
+      } catch {
+        // Sem espaço no navegador: a mudança vale até fechar o app, em vez de derrubar a tela.
+      }
       return next;
     });
   }, [saveRunDefaults, stopTrial, t]);
@@ -483,12 +487,13 @@ function PageNotFound() {
   return <p className="text-muted-fg p-8 text-sm">{t("router.pageNotFound")}</p>;
 }
 
-function RouteError({ error }: { error: unknown }) {
+function RouteError({ error, reset }: { error: unknown; reset: () => void }) {
   const { t } = useTranslation();
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : null;
   return (
     <section className="space-y-2 p-8 text-sm">
       <p role="alert">{t("router.error")}</p>
+      <Button onClick={reset}><RotateCwIcon aria-hidden /> {t("router.retry")}</Button>
       {message && (
         <Collapsible defaultOpen={import.meta.env.DEV}>
           <CollapsibleTrigger>{t("router.errorDetails")}</CollapsibleTrigger>
@@ -501,7 +506,17 @@ function RouteError({ error }: { error: unknown }) {
   );
 }
 
-const rootRoute = createRootRoute({ component: AppShell, validateSearch: validateRootSearch });
+const rootRoute = createRootRoute({
+  component: AppShell,
+  validateSearch: validateRootSearch,
+  // O filtro da lateral vale em todas as telas: um link que não diz nada dele não o apaga.
+  search: {
+    middlewares: [({ search, next }) => {
+      const result = next(search);
+      return search.filter && !("filter" in result) ? { ...result, filter: search.filter } : result;
+    }],
+  },
+});
 
 const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: Home });
 
@@ -557,8 +572,10 @@ const chatRoute = createRoute({
 const searchRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/search",
-  validateSearch: (search: Record<string, unknown>): { q?: string } =>
-    typeof search.q === "string" && search.q ? { q: search.q } : {},
+  validateSearch: (search: Record<string, unknown>): { q?: string } => {
+    const q = searchText(search.q);
+    return q ? { q } : {};
+  },
   component: function SearchPage() {
     const { q } = searchRoute.useSearch();
     return <SearchView q={q ?? ""} />;

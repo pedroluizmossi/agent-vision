@@ -64,6 +64,10 @@ pub enum EventKind {
         #[ts(optional)]
         from: Option<Uuid>,
     },
+    /// O que o daemon contou ao agent junto da mensagem de cima (ADR 0105).
+    TurnNotes {
+        notes: Vec<crate::turn_notes::TurnNote>,
+    },
     /// A conversa voltou a antes da mensagem `to` (ADR 0059): ela e o que veio depois, até aqui, saíram do contexto do
     /// agent. Os eventos ficam no log.
     Rewound {

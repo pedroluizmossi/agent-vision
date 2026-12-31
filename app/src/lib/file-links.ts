@@ -8,8 +8,8 @@ export interface FileLink {
   line?: number;
 }
 
-/** `mod.rs:12` ou `mod.rs:12-20`: parece um esquema de URL, mas é arquivo e linha. */
-const NAME_AND_LINE = /^[^/\\:]+\.\w+:\d+(?::\d+)?(?:-\d+(?::\d+)?)?$/;
+/** `mod.rs:12` ou `mod.rs:12-20`: parece um esquema de URL, mas é arquivo e linha. `127.0.0.1:3000` é endereço. */
+const NAME_AND_LINE = /^(?!(?:\d+\.){3}\d+:)[^/\\:]+\.\w+:\d+(?::\d+)?(?:-\d+(?::\d+)?)?$/i;
 
 /**
  * O arquivo que o endereço cita, ou `null` se ele não é um arquivo da máquina. `file://` e o caminho do Windows sempre

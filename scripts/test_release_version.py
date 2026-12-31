@@ -1,6 +1,9 @@
 """Testes da preparação de versão em uma cópia descartável dos manifestos."""
+import os
 import runpy
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -33,6 +36,15 @@ class Versao(unittest.TestCase):
         self.assertTrue(lock.read_text().endswith(extra))
         with self.assertRaises(ValueError):
             prepare(self.root, tag="v" + self.old)
+
+    def test_preserva_os_acentos_onde_o_sistema_nao_usa_utf8(self):
+        cargo = self.root / "Cargo.toml"
+        before = cargo.read_bytes()
+        code = "import pathlib, runpy, sys; runpy.run_path(sys.argv[1])['prepare'](pathlib.Path(sys.argv[2]), sys.argv[3])"
+        # Como no Windows, onde o Python até a 3.14 lê os arquivos na página de código do sistema.
+        env = {**os.environ, "LC_ALL": "C", "PYTHONCOERCECLOCALE": "0", "PYTHONUTF8": "0"}
+        subprocess.run([sys.executable, "-c", code, ROOT / "scripts/release-version.py", self.root, self.new], env=env, check=True)
+        self.assertEqual(cargo.read_bytes(), before.replace(f'version = "{self.old}"'.encode(), f'version = "{self.new}"'.encode(), 1))
 
     def test_recusa_versoes_invalidas_e_retrocessos(self):
         for version in ("0.0.0", self.old, "v2.0.0", "1.2", "01.2.3", "1.2.3\n"):

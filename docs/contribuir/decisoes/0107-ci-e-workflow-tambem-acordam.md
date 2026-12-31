@@ -7,7 +7,7 @@
 
 Um [bot](0034-bots-genericos-vinculos-e-agendamentos.md) reagia ao PR aberto, atualizado e mesclado, mas não ao CI dele, que é o que mais pede trabalho. Uma conversa
 esperava uma [tarefa](0079-esperas-por-tarefas-de-fora.md), um serviço ou os checks de um PR, mas não uma execução de workflow: o
-[assistente](0106-o-assistente-opera-o-que-ja-existe.md) rodava um workflow e não tinha como contar como ele acabou.
+[assistente](0111-o-assistente-opera-o-que-ja-existe.md) rodava um workflow e não tinha como contar como ele acabou.
 
 As vigias, por sua vez, liam tudo no mesmo ritmo com ou sem alguém no app. Numa medição de 49 horas, elas fizeram 16.828 pedidos ao GitHub, e 68% foram para reler
 issues ligadas a conversas, que quase nunca mudam.

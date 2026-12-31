@@ -12,8 +12,8 @@ mostram a ajuda de cada comando.
 - **IDs aceitam prefixo.** `av logs 1f81` procura por esse começo de ID em todas as tarefas da lista
   padrão. Se houver mais de uma correspondência, use um prefixo mais longo. Chats do painel podem ser
   acessados pelo UUID completo.
-- **Tempo** em `--timeout` e `--since`: `90s`, `30m`, `2h`, ou só o número (minutos). Entre 1 segundo e
-  24 horas; `--since` também aceita dias (`7d`), até 365.
+- **Tempo** em `--timeout` e `--since`: `90s`, `30m`, `2h`, `1h30m`, ou só o número (minutos). Entre 1 segundo e
+  24 horas; `--since` também aceita dias (`7d`, `1d12h`), até 365.
 - **Endereço do daemon:** `--addr` ou `AV_ADDR`, padrão `127.0.0.1:7317`. Um daemon desta máquina é chamado
   direto, sem o proxy de `http_proxy`.
 - **Daemon:** `av daemon` sobe o daemon em primeiro plano; `av daemon stop`, `status` e `restart` cuidam
@@ -135,8 +135,9 @@ av run claude "revise o dia" --at 22:00 --daily       # agenda e repete todo dia
 
 - `--after <id>`: a tarefa só começa quando a outra terminar com sucesso.
 - `--at`: horário local. Aceita `22:00` ou `22:00:00` (hoje, ou amanhã se já passou),
-  `2026-11-25 22:00`, `2026-11-25T22:00`, `25/11/2026 22:00` (com segundos opcionais) e RFC 3339. Um
-  horário com data que já passou é erro.
+  `2026-11-25 22:00`, `2026-11-25T22:00`, `25/11/2026 22:00` (com segundos opcionais) e RFC 3339. Com `+`, conta
+  a partir de agora: `+30m`, `+1h30m`, `+2d`. Um horário com data que já passou é erro. A hora que o
+  horário de verão pulou vale como a primeira depois dela.
 - `--daily`: repete todo dia no mesmo horário; exige `--at`.
 
 As regras da fila e da agenda estão em [Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md).

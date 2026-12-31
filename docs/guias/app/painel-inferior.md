@@ -47,6 +47,7 @@ O chat daqui é a versão estreita da [tela de chat](chat.md): para ter os arqui
 ## Fechar
 
 - Fechar a aba de um terminal encerra o processo; a de um chat só sai da tela.
+- A aba de um terminal cujo processo acabou mostra **encerrado**; a saída continua lá, e **Reabrir terminal** começa outro.
 - Esconder o painel não encerra nada.
 - As abas abertas ficam salvas (`av.layout.panel`).
 

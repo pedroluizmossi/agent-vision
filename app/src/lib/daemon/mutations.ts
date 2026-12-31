@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, isSettled, type AgentKind, type AnnotateBody, type ContinueSessionInput, type ConversationLink, type IntegrationProvider, type Task, type TaskSummary, type MessageOptions, type PermissionAnswer, type TaskSubmission } from "@/api";
+import { api, ApiError, isSettled, type AgentKind, type AnnotateBody, type ContinueSessionInput, type ConversationLink, type IntegrationProvider, type Task, type TaskSummary, type MessageOptions, type PermissionAnswer, type SuggestionAction, type TaskSubmission } from "@/api";
 import { refreshTaskCommands } from "@/lib/command-results";
 import { clearDraft, taskDraftScope } from "@/lib/drafts";
 import { forgetDrafts } from "@/lib/file-drafts";
@@ -172,6 +172,24 @@ export function useAnswerQuestion() {
       void refreshTaskCommands(qc, id);
     },
   });
+}
+
+/** O que fazer com uma tarefa que o agent sugeriu. "Fazer aqui" é uma mensagem: os comandos pendentes vão com ela. */
+export function useResolveSuggestion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, number, action }: { id: string; number: number; action: SuggestionAction }) => api.resolveSuggestion(id, number, action),
+    onSuccess: (task, { id }) => {
+      upsertTask(qc, task);
+      void refreshTaskCommands(qc, id);
+    },
+  });
+}
+
+/** A conversa parada no limite do plano não continua mais sozinha. */
+export function useCancelLimitResume() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (id: string) => api.cancelLimitResume(id), onSuccess: (task) => upsertTask(qc, task) });
 }
 
 export function useUnqueueMessage() {

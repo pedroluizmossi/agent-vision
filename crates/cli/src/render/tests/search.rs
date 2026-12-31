@@ -36,7 +36,7 @@ fn busca_mostra_tarefa_e_trechos_destacados() {
 
 #[test]
 fn limpeza_diz_o_que_foi_ou_seria_apagado() {
-    let report = av_core::PruneReport { tasks: 3, subtasks: 2, skipped: 1, dry_run: true };
+    let report = av_core::PruneReport { tasks: 3, subtasks: 2, skipped: 1, dry_run: true, freed_bytes: 0 };
     assert_eq!(
         prune_text(&report, 30),
         "3 tarefa(s) com mais de 30 dia(s) seriam apagadas, mais 2 subtarefa(s); 1 pulada(s) porque não deu para apagar agora"

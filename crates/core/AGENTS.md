@@ -89,6 +89,12 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   O `send` a uma subtarefa rodando (ADR 0094) vai pela fila dela com `QueuedMessage::from`; o aviso entre irmãs é uma nota e nunca abre turno.
 - `questions.rs` + `manager/questions.rs` (ADR 0053): as perguntas que o agent deixa para o usuário (`question_*`), guardadas na
   tarefa como a fila. **Nenhuma ferramenta responde**: só a rota do token mestre, e a resposta é uma mensagem comum.
+- `turn_notes.rs` + `manager/turn_notes.rs` (ADR 0105): o que mudou em volta da conversa, contado ao agent junto da mensagem do usuário. **Nunca abre
+  turno, e cada fato sai uma vez** (`Task::marks`). Aviso novo é um caso de `TurnNote`: o texto do modelo fica ali, e o do usuário, em `app/src/lib/turn-notes.ts`.
+- `manager/limit_resume.rs` (ADR 0106): a conversa parada no limite do plano continua na mesma sessão. Desligada por padrão e **só com a hora da
+  renovação conhecida**.
+- `suggestions.rs` + `manager/suggestions.rs`: a tarefa sugerida (`suggest_task`) e o fecho (`wrap_up`). **Nenhuma ferramenta executa uma
+  sugestão**: só a rota do token mestre. As opções destes três ficam em `manager/agent_helpers.rs`.
 - `store/watches.rs` + `manager/watches.rs` (ADR 0079 e 0107): as esperas (`watch*`), uma conversa avisada do fim de uma tarefa que não delegou ou de uma execução de workflow. **O banco
   decide que aconteceu, na transação do alvo, e a espera nunca muda o estado de quem espera.** O alvo passa pelo alcance (`Scope`), e o
   inexistente e o fora do alcance dão o mesmo erro.
@@ -109,10 +115,10 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   (`reach_of`), e o namespace `assistant.*` é do daemon. Só o token mestre fala com uma conversa dessas, chama o
   assistente ou muda o nível. Ferramenta nova entra em `assistant::TOOLS` com a classe decidida: ler executa,
   mudar passa pelo nível, e o que não tem volta, sai para fora ou grava um comando (`Guarded`) pede o clique em
-  qualquer nível. Serviço, workflow, agendamento, bot, pergunta e preferência ficam em `manager/assistant/operations.rs` (ADR 0106), que **só confere e chama** a função
+  qualquer nível. Serviço, workflow, agendamento, bot, pergunta e preferência ficam em `manager/assistant/operations.rs` (ADR 0111), que **só confere e chama** a função
   que já atende os outros. O que um bot pede ao usuário fica em `manager/assistant/requests.rs` (ADR 0109): **nunca executa**, só o que está em `ASKABLE` e só onde o bot alcança. **Sem o clique, só o que uma rota com linha na tabela de escopos já faz, e o que uma conversa de projeto já faz**, e **todo pedido tem
   um fim só**. O que ele delega é subtarefa da conversa, e o que uma leitura traz de fora é texto de terceiros.
-- `problems.rs` + `manager/problems.rs` (ADR 0105): o que não está bem e o que resolve. **A regra mora só ali**: a aba Sistema, o cabeçalho, o painel do
+- `problems.rs` + `manager/problems.rs` (ADR 0110): o que não está bem e o que resolve. **A regra mora só ali**: a aba Sistema, o cabeçalho, o painel do
   assistente e o `av doctor` leem a mesma lista. Fato que o core não conhece chega por `problems::Host`; o comando de login sai do adapter
   (`login_args`). Ler não abre processo, só `check`. **Nada de útil mora só no assistente**: a peça nova sai com um cliente fora dele.
 - `direct.rs` + `manager/direct.rs` (ADR 0076): a orquestração direta, a conversa raiz que propõe o plano e o coordena ela mesma. **Sem
@@ -132,6 +138,8 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 - `compaction.rs` + `manager/compaction.rs` (ADR 0075): até onde a conversa cresce antes de a CLI compactar. **Só duas camadas, o valor do
   agent-vision para a CLI ou o que ela já tem**: não crie um por projeto, preset ou conversa. O que o daemon ajusta no processo além do
   pedido da tarefa (isto e o prazo do cache) vai por `adapters::Tuning`, lido uma vez por turno.
+- `awake.rs` + `manager/awake.rs`: o computador não dorme com um agent trabalhando. **Um pedido só ao sistema, ligado apenas pelo `serve`**, atrás
+  da porta `SleepPort` (falsa nos testes), e quem trabalha sai do barramento, não do banco. O inibidor abre fora do `process::spawn` de propósito.
 - `limits.rs` (ADR 0048): o limite opcional de CPU e memória, um cgroup só para a soma do que o daemon abre (Linux com
   systemd). O processo entra por `limits::confine`, que `process::spawn`, `Tree::adopt` e o terminal já chamam. Falha aberta.
 - `sessions.rs`, `session_stats.rs`: sessões locais das CLIs, **só dentro dos projetos cadastrados e somente

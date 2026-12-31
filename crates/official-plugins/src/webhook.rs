@@ -143,9 +143,11 @@ fn text(event: &str, brief: &Value) -> String {
     if let Some(cost) = brief["cost_usd"].as_f64() {
         out.push_str(&format!(" (US$ {cost:.2})"));
     }
-    let summary: String = part("summary").trim().chars().take(SUMMARY_CHARS).collect();
+    let summary = part("summary").trim();
     if !summary.is_empty() {
-        out.push_str(&format!("\n{summary}"));
+        let kept: String = summary.chars().take(SUMMARY_CHARS).collect();
+        let more = if kept.len() < summary.len() { "…" } else { "" };
+        out.push_str(&format!("\n{}{more}", kept.trim_end()));
     }
     out
 }
@@ -156,7 +158,7 @@ fn payload(event: &str, brief: &Value, format: &str) -> (&'static str, String) {
     if format == "text" {
         return ("text/plain; charset=utf-8", message);
     }
-    let keys = ["id", "agent", "role", "prompt", "cwd", "cost_usd", "summary", "branch"];
+    let keys = ["id", "agent", "title", "role", "prompt", "cwd", "labels", "parent_id", "failure", "cost_usd", "summary", "branch"];
     let mut task: Map<String, Value> = keys.into_iter().map(|key| (key.to_owned(), brief[key].clone())).collect();
     // O estado é o da mudança: a tarefa pode ter andado depois dela.
     task.insert("status".into(), json!(event));
@@ -219,7 +221,19 @@ impl Webhook {
         let brief = match ctx.get(&format!("/api/tasks/{task}/brief")) {
             Ok(reply) if reply.is_success() => reply.body,
             // A tarefa foi apagada: não há o que contar.
-            Ok(_) => return Step::Done,
+            Ok(reply) if reply.status == 404 => return Step::Done,
+            // O daemon não conseguiu ler agora (o banco ocupado): o aviso espera, sem segurar os seguintes para sempre.
+            Ok(reply) => {
+                let seq = change["seq"].as_u64().unwrap_or_default();
+                let now = Instant::now();
+                let state = retry.take().filter(|r| r.seq == seq).unwrap_or(Retry { seq, failed: 0, since: now, at: now });
+                if reply.status < 500 || state.since.elapsed() >= self.pace.notice {
+                    ctx.warn(format!("aviso da tarefa {task} não saiu: o daemon respondeu {}", reply.status));
+                    return Step::Done;
+                }
+                *retry = Some(state);
+                return Step::Later;
+            }
             Err(e) => {
                 ctx.warn(format!("tarefa {task}: {}", e.message));
                 return Step::Later;
@@ -269,7 +283,7 @@ fn sample() -> Value {
     json!({
         "id": "00000000-0000-0000-0000-000000000000", "agent": "claude_code", "agent_label": "Claude Code", "title": "teste", "role": "teste",
         "prompt": "Teste do webhook do agent-vision", "cwd": "/", "cost_usd": 0.01,
-        "summary": "Se você está lendo isto, o webhook funciona.", "branch": null, "failure": null,
+        "summary": "Se você está lendo isto, o webhook funciona.", "branch": null, "failure": null, "labels": [], "parent_id": null,
     })
 }
 

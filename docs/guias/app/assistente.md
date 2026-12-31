@@ -298,7 +298,7 @@ apaga.
 **Aprovar vale para o que o cartão mostrou.** Se você mudar o agendamento ou a preferência enquanto o pedido espera, ou se o workflow ou o bot
 passar a ter mais acesso, o clique é recusado e nada muda: ele precisa pedir de novo.
 
-A decisão está no [ADR 0106](../../contribuir/decisoes/0106-o-assistente-opera-o-que-ja-existe.md).
+A decisão está no [ADR 0111](../../contribuir/decisoes/0111-o-assistente-opera-o-que-ja-existe.md).
 
 ## Preferências
 

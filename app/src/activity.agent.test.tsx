@@ -204,3 +204,12 @@ test("com as faixas, a contagem fica no botão da janela e o resumo dentro dela,
   const panel = within(await screen.findByRole("region", { name: "Atividade" }));
   expect(panel.getByRole("link", { name: "Executando 1" }).getAttribute("href")).toContain("status=running");
 });
+
+test("clicar num serviço da Atividade abre a janela Serviços nele", async () => {
+  vi.mocked(api.services).mockResolvedValue([service, { ...service, id: "s2", name: "Web" }]);
+  localStorage.setItem("av.layout.windows", JSON.stringify({ v: 1, windows: {}, visible: { left: "projects", right: "activity", bottom: null }, floating: [] }));
+  renderApp();
+  const panel = within(await screen.findByRole("region", { name: "Atividade" }));
+  fireEvent.click(within(await panel.findByRole("region", { name: /^Serviços/ })).getByRole("button", { name: /Web/ }));
+  expect(JSON.parse(localStorage.getItem("av.services.selected")!)).toBe("s2");
+});

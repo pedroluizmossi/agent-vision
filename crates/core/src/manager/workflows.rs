@@ -199,7 +199,7 @@ pub enum WorkflowOrigin {
     Schedule(Uuid),
     /// O gatilho de um bot, com o teto do que ele pode fazer sem ninguém olhando.
     Bot(Uuid, Autonomy),
-    /// Uma conversa do assistente, em nome da pessoa (ADR 0106): o nível dela, ou o clique, já decidiu, até o acesso que o pedido mostrou.
+    /// Uma conversa do assistente, em nome da pessoa (ADR 0111): o nível dela, ou o clique, já decidiu, até o acesso que o pedido mostrou.
     Assistant(Uuid, Autonomy),
 }
 

@@ -1,4 +1,4 @@
-# 0106. O assistente opera serviços, workflows, agendamentos e perguntas
+# 0111. O assistente opera serviços, workflows, agendamentos e perguntas
 
 - **Status:** aceita
 - **Data:** 2026-12-31
@@ -11,7 +11,7 @@ subia serviços, o app já rodava workflows e respondia aos agents, e cada um fa
 ## Decisão
 
 1. **As ferramentas novas só conferem e chamam** a função que já atende o app, a CLI e os bots
-   ([ADR 0105](0105-problemas-e-consertos-no-core.md)). Os serviços rodam no daemon, então o core pede por uma porta (`ServiceRunner`).
+   ([ADR 0110](0110-problemas-e-consertos-no-core.md)). Os serviços rodam no daemon, então o core pede por uma porta (`ServiceRunner`).
 2. **O risco decide o clique.** Subir ou parar um serviço, rodar um workflow e pedir a um bot seguem o nível. Criar, mudar, ligar, desligar ou apagar um
    agendamento sempre pede o clique, porque ele roda depois sem ninguém olhando.
 3. **Quem responde a um agent continua sendo o usuário** ([ADR 0053](0053-perguntas-ao-usuario.md)). O assistente leva a resposta com as palavras dele, e

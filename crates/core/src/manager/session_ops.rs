@@ -82,6 +82,13 @@ fn refused(what: &str) -> impl FnOnce(String) -> ManagerError + '_ {
     move |reason| ManagerError::Invalid(format!("{what}: {reason}"))
 }
 
+/// Os servidores MCP do processo. Só nas CLIs que os contam ([`Feature::McpStatus`]).
+pub(super) async fn mcp_of(handle: &LiveHandle) -> std::result::Result<Vec<McpServer>, String> {
+    let (agent, thread) = (handle.agent(), handle.thread_id());
+    let answer = handle.query(move |rid| ops::mcp_line(agent, rid, thread.as_deref()).unwrap_or_default(), QUERY_TIMEOUT).await?;
+    Ok(ops::mcp_servers(agent, &answer))
+}
+
 impl Manager {
     /// `agent` atende `feature` neste daemon.
     pub(super) fn has_feature(&self, agent: AgentKind, feature: Feature) -> bool {
@@ -113,13 +120,7 @@ impl Manager {
     pub async fn task_mcp(&self, id: Uuid) -> Result<Vec<McpServer>> {
         let task = off_runtime(|| self.get_task(id))?;
         self.need(&task, Feature::McpStatus)?;
-        let handle = self.session_handle(id).await?;
-        let (agent, thread) = (task.spec.agent, handle.thread_id());
-        let answer = handle
-            .query(move |rid| ops::mcp_line(agent, rid, thread.as_deref()).unwrap_or_default(), QUERY_TIMEOUT)
-            .await
-            .map_err(refused("a CLI não disse o estado dos servidores"))?;
-        Ok(ops::mcp_servers(agent, &answer))
+        mcp_of(&self.session_handle(id).await?).await.map_err(refused("a CLI não disse o estado dos servidores"))
     }
 
     /// Responde `question` com o contexto da conversa, sem entrar nela nem parar o turno em andamento.
@@ -279,7 +280,8 @@ impl Manager {
         if !task.queue.is_empty() {
             return Err(ManagerError::Invalid("há mensagens na fila desta conversa; tire-as antes de voltar".into()));
         }
-        let target = target(&off_runtime(|| self.inner.store.events(id, None))?, seq)?;
+        let events = off_runtime(|| self.inner.store.events(id, None))?;
+        let target = target(&events, seq)?;
         let agent = task.spec.agent;
         let gone = || ManagerError::Invalid("a sessão da CLI fechou; tente de novo".into());
         let busy = self.live_occupy(id).ok_or_else(gone)?;
@@ -289,8 +291,13 @@ impl Manager {
         self.close_live(id, Close::Rewound);
         let (changed, session) = outcome?;
         off_runtime(|| {
-            if let Some(session) = session {
-                task.session_id = Some(session);
+            let marks = task.marks.clone();
+            task.marks.forget_told(&events[events.partition_point(|e| e.seq < seq)..]);
+            // A volta depois do limite continuaria um pedido que saiu da conversa.
+            let unscheduled = task.limit_resume.take().is_some();
+            let moved = session.is_some();
+            task.session_id = session.or(task.session_id.take());
+            if moved || unscheduled || task.marks != marks {
                 self.inner.store.save_task_state(&mut task)?;
                 self.publish(BusMessage::TaskUpdated(task.clone()));
             }

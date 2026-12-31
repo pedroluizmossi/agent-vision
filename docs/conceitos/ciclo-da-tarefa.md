@@ -249,6 +249,13 @@ Um reenvio (automático ou não) limpa o horário, a repetição e a dependênci
 original; um reenvio de subtarefa continua no mesmo lugar da árvore; se o preset da original foi
 apagado, ele usa o que a tarefa tinha copiado.
 
+### Volta depois do limite do plano
+
+Com a opção ligada ([Ajudas ao agent](../referencia/configuracoes-do-app.md#ajudas-ao-agent)), uma tarefa do usuário que falha com `rate_limit` guarda em
+`limit_resume` a hora em que o plano renova, com uma folga de 30 segundos a quatro minutos e meio. Na hora, o daemon manda uma mensagem pela
+mesma sessão. Quem ainda tem tentativa automática segue por ela. As regras estão na
+[ADR 0106](../contribuir/decisoes/0106-continuar-depois-do-limite-do-plano.md).
+
 ## Continuar a conversa
 
 Uma tarefa parada pode receber outra instrução (`POST /api/tasks/{id}/messages`, `av send`, o campo de
@@ -266,6 +273,10 @@ mensagem no chat da tarefa). O daemon:
 Se a tarefa falhou ou foi cancelada antes de a CLI registrar a sessão (a primeira mensagem parada logo no começo,
 por exemplo), a mensagem abre uma sessão nova, na mesma tarefa. O que já tinha sido pedido vai junto, com os
 anexos, e o log mostra só o que você escreveu.
+
+Antes de mandar a mensagem, o daemon confere o que mudou em volta da conversa e junta os [avisos ao agent](../guias/app/tarefa.md#avisos-ao-agent) no
+fim dela ([ADR 0105](../contribuir/decisoes/0105-avisos-ao-agent-junto-da-mensagem.md)). O log guarda a mensagem como você a escreveu e, em seguida,
+o evento `turn_notes`.
 
 O turno usa o processo que ficou aberto ([sessão viva](#sessão-viva)); no modo por turno, cada um é um processo
 novo. Custo e tokens são somados por turno.
@@ -465,7 +476,7 @@ a [trava do banco](armazenamento.md#um-daemon-por-banco); um segundo daemon não
 ## Campos do usuário
 
 `pinned` (fixada), `notes` (anotações, que não vão para o agent), `labels` (etiquetas), `meta`, `title`
-(nome dado pelo usuário), `queue` (fila da conversa), `source` (item de origem), `related` (itens de referência), `commented_at` (comentou na origem), `dismissed_plan` (plano do agent dispensado na conversa) e `closed_at` (concluída pelo
+(nome dado pelo usuário), `queue` (fila da conversa), `suggestions` e `wrap_up` (as [sugestões e o resumo](../guias/app/tarefa.md#sugestões-do-agent) do agent), `source` (item de origem), `related` (itens de referência), `commented_at` (comentou na origem), `dismissed_plan` (plano do agent dispensado na conversa) e `closed_at` (concluída pelo
 usuário) são do usuário e podem mudar enquanto a tarefa roda. `closed_at` não muda o estado: pedido durante o
 trabalho, vale se ele acabar em `completed`; um turno novo o limpa.
 

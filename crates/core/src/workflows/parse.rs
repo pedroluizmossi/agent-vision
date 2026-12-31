@@ -778,7 +778,7 @@ impl Parser {
         if let Some(v) = f.get("defaults") {
             let at = join(path, "defaults");
             match &v.value {
-                Node::Map(_) => step.defaults = to_json(&v.value).as_object().cloned(),
+                Node::Map(_) => step.defaults = self.json(v, &at).as_object().cloned(),
                 other => {
                     let message = format!("`defaults` precisa ser um mapa (nome da saída: valor), e é {}", describe(other));
                     self.err(NOT_A_MAP, pos(v), &at, message);
@@ -876,7 +876,7 @@ impl Parser {
             decl.from = self.field_text(&f, &at, "from");
             if let Some(v) = f.get("schema") {
                 if matches!(v.value, Node::Map(_)) {
-                    decl.schema = Some(to_json(&v.value));
+                    decl.schema = Some(self.json(v, &join(&at, "schema")));
                 } else {
                     let message = format!("o JSON Schema precisa ser um mapa, e é {}", describe(&v.value));
                     self.err(NOT_A_MAP, pos(v), &join(&at, "schema"), message);
@@ -909,7 +909,7 @@ impl Parser {
         step
     }
 
-    /// O tipo do passo: o `type` escrito ou, sem ele, o que os campos dizem (`agent`, `preset` ou `prompt` é passo de
+    /// O tipo do passo: o `type` escrito ou, sem ele, o que os campos dizem (`agent`, `preset`, `level`, `model` ou `prompt` é passo de
     /// agent; `message`, confirmação; `op`, redutor; `tool`, ferramenta de plugin).
     fn step_kind(&mut self, item: &Item, path: &str) -> Option<Kind> {
         let Node::Map(entries) = &item.value else {
@@ -922,7 +922,7 @@ impl Parser {
             let at = join(path, "type");
             return self.word(ty, &at, STEP_TYPES, STEP_TYPES_UNSUPPORTED, UNSUPPORTED_VALUE);
         }
-        if ["agent", "preset", "prompt"].iter().any(|k| value(k).is_some()) {
+        if ["agent", "preset", "level", "model", "prompt"].iter().any(|k| value(k).is_some()) {
             return Some(Kind::Agent);
         }
         if value("message").is_some() {
@@ -1024,7 +1024,7 @@ impl Parser {
         }
         if let Some(v) = f.get("body") {
             step.body = match &v.value {
-                Node::Map(_) | Node::List(_) => Some(HttpBody::Json(to_json(&v.value))),
+                Node::Map(_) | Node::List(_) => Some(HttpBody::Json(self.json(v, &join(path, "body")))),
                 _ => self.text(v, &join(path, "body")).map(HttpBody::Text),
             };
         }
@@ -1154,7 +1154,7 @@ impl Parser {
         if let Some(v) = f.get("schema") {
             let at = join(path, "schema");
             if matches!(v.value, Node::Map(_)) {
-                output.schema = Some(to_json(&v.value));
+                output.schema = Some(self.json(v, &at));
             } else {
                 let message = format!("o JSON Schema precisa ser um mapa, e é {}", describe(&v.value));
                 self.err(NOT_A_MAP, pos(v), &at, message);
@@ -1200,7 +1200,7 @@ impl Parser {
                 self.positions.insert(field.clone(), pos(value));
                 let json = match &value.value {
                     Node::Text(s) => serde_json::Value::String(s.clone()),
-                    Node::Int(_) | Node::Float(_) | Node::Bool(_) => to_json(&value.value),
+                    Node::Int(_) | Node::Float(_) | Node::Bool(_) => self.json(value, &field),
                     other => {
                         let message = format!("a entrada precisa ser texto, número ou booleano, e é {}", describe(other));
                         self.err(WRONG_TYPE, pos(value), &field, message);
@@ -1211,6 +1211,30 @@ impl Parser {
             }
         }
         step
+    }
+
+    /// Um valor do YAML como JSON. A chave repetida é erro, como nos campos do próprio formato.
+    fn json(&mut self, item: &Item, path: &str) -> serde_json::Value {
+        use serde_json::Value;
+        match &item.value {
+            Node::Null => Value::Null,
+            Node::Bool(b) => Value::Bool(*b),
+            Node::Int(n) => Value::from(*n),
+            Node::Float(x) => serde_json::Number::from_f64(*x).map(Value::Number).unwrap_or(Value::Null),
+            Node::Text(s) => Value::String(s.clone()),
+            Node::List(items) => Value::Array(items.iter().enumerate().map(|(i, item)| self.json(item, &format!("{path}[{i}]"))).collect()),
+            Node::Map(entries) => {
+                let mut map = serde_json::Map::new();
+                for (key, value) in entries {
+                    let at = join(path, &key.value);
+                    let value = self.json(value, &at);
+                    if map.insert(key.value.clone(), value).is_some() {
+                        self.err(DUPLICATE_FIELD, pos_of(&key.referenced), &at, format!("campo `{}` repetido", key.value));
+                    }
+                }
+                Value::Object(map)
+            }
+        }
     }
 
     fn confirm_step(&mut self, f: &Fields, path: &str) -> ConfirmStep {
@@ -1225,20 +1249,6 @@ impl Parser {
             step.on_reject = self.word(v, &at, ON_REJECT, &["escalate"], UNSUPPORTED_VALUE).unwrap_or_default();
         }
         step
-    }
-}
-
-/// Um valor do YAML como JSON (o `output.schema`).
-fn to_json(node: &Node) -> serde_json::Value {
-    use serde_json::Value;
-    match node {
-        Node::Null => Value::Null,
-        Node::Bool(b) => Value::Bool(*b),
-        Node::Int(n) => Value::from(*n),
-        Node::Float(x) => serde_json::Number::from_f64(*x).map(Value::Number).unwrap_or(Value::Null),
-        Node::Text(s) => Value::String(s.clone()),
-        Node::List(items) => Value::Array(items.iter().map(|i| to_json(&i.value)).collect()),
-        Node::Map(entries) => Value::Object(entries.iter().map(|(k, v)| (k.value.clone(), to_json(&v.value))).collect()),
     }
 }
 
@@ -1568,9 +1578,15 @@ steps:
         let d = um_erro("version: 3\nname: x\nname: y\nsteps: []\n");
         assert_eq!((d.code, d.line), ("duplicate_field", 3));
 
+        let schema = "version: 3\nname: x\nsteps:\n  - id: a\n    prompt: oi\n    output:\n      format: json\n      schema:\n        properties:\n          nota: {type: number}\n          nota: {type: string}\n";
+        let d = um_erro(schema);
+        assert_eq!((d.code, d.line, d.path.as_str()), ("duplicate_field", 11, "steps[0].output.schema.properties.nota"));
+
         assert_eq!(um_erro("").code, "empty_file");
         assert_eq!(um_erro("version: 3\nname: x\nsteps:\n  - id: a\n").code, "step_without_kind");
-        assert_eq!(um_erro("version: 3\nname: x\nsteps:\n  - id: a\n    agent: codex\n").code, "missing_field");
+        for campo in ["agent: codex", "level: strong"] {
+            assert_eq!(um_erro(&format!("version: 3\nname: x\nsteps:\n  - id: a\n    {campo}\n")).code, "missing_field", "{campo}");
+        }
     }
 
     #[test]

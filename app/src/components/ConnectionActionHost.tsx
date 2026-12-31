@@ -7,7 +7,7 @@ import type { Connection } from "@/api";
 import { ConnectionDialog } from "@/components/settings/ConnectionDialog";
 import { useBusyKeys, useTargetHandler } from "@/lib/action-host";
 import { connectionOf } from "@/lib/actions/connections";
-import { useDeleteConnection, useSaveConnection } from "@/lib/connections";
+import { useConnectionRefs, useDeleteConnection, useSaveConnection } from "@/lib/connections";
 
 /** Quem executa as ações de conexão (`lib/actions/connections.ts`), montado uma vez no shell. */
 export function ConnectionActionHost() {
@@ -33,13 +33,17 @@ export function ConnectionActionHost() {
 function DeleteConnection({ connection, close }: { connection: Connection; close: () => void }) {
   const { t } = useTranslation();
   const remove = useDeleteConnection();
+  const refs = useConnectionRefs(connection.name);
+  const usedBy = [...refs.presets, ...refs.projects, ...refs.workspaces];
   const title = t("connections.deleteTitle", { name: connection.name });
   return (
     <AlertDialog open onOpenChange={(open) => { if (!open) close(); }}>
       <AlertDialogBackdrop />
       <AlertDialogContent className="modal-confirm">
         <AlertDialogTitle className="text-lg font-semibold">{title}</AlertDialogTitle>
-        <AlertDialogDescription className="text-muted-fg text-sm">{t("connections.deleteHint")}</AlertDialogDescription>
+        <AlertDialogDescription className="text-muted-fg text-sm">
+          {usedBy.length > 0 ? t("skills.deleteRefs", { names: usedBy.join(", ") }) : t("connections.deleteHint")}
+        </AlertDialogDescription>
         {remove.error && <p role="alert" className="text-failed text-sm">{remove.error.message}</p>}
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("connections.cancel")}</AlertDialogClose>

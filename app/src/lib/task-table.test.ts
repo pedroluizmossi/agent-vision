@@ -36,6 +36,32 @@ test("filtra por texto e período", async () => {
   expect(filterTasks(tasks, "de", "all", now).map((x) => x.id)).toEqual(["def"]);
 });
 
+test("a busca aceita as palavras fora de ordem, sem acento, e a etiqueta; ontem vai de uma meia-noite à outra", async () => {
+  const { filterTasks } = await import("@/lib/task-table");
+  const now = new Date(2026, 10, 24, 12);
+  const at = (day: number, hour: number, minute = 0) => new Date(2026, 10, day, hour, minute).toISOString();
+  const tasks = [
+    t("a", { prompt: "Revisar a migração\ndo banco", labels: ["urgência"], created_at: at(23, 23, 59) }),
+    t("b", { prompt: "banco de horas", created_at: at(24, 0) }),
+    t("c", { prompt: "outra", created_at: at(22, 23, 59) }),
+  ];
+  const ids = (text: string, period: "all" | "yesterday" = "all") => filterTasks(tasks, text, period, now).map((x) => x.id);
+  expect(ids("banco migracao")).toEqual(["a"]);
+  expect(ids("URGENCIA banco")).toEqual(["a"]);
+  expect(ids("banco")).toEqual(["a", "b"]);
+  expect(ids("", "yesterday")).toEqual(["a"]);
+});
+
+test("o filtro escrito à mão no endereço vale também quando é um número", () => {
+  expect(validateTaskTableSearch({ q: 404, label: 2026, period: "yesterday" })).toEqual({ q: "404", label: "2026", period: "yesterday" });
+  expect(validateTaskTableSearch({ q: {}, label: null })).toEqual({});
+});
+
+test("ordena o estado pela vida da tarefa, da fila ao fim", () => {
+  const tasks = (["cancelled", "completed", "running", "blocked", "queued"] as const).map((status) => t(status, { status }));
+  expect(sortTasks(tasks, { key: "status", dir: "asc" }, 0).map((x) => x.id)).toEqual(["queued", "running", "blocked", "completed", "cancelled"]);
+});
+
 const projects: Project[] = [{ id: "p1", path: "/proj", name: "Proj" } as Project];
 
 test("filtra por estado, agent, modelo, projeto e etiqueta", () => {

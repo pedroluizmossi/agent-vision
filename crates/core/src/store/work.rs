@@ -278,6 +278,13 @@ pub(crate) fn release_target(conn: &Connection, target: Uuid, ready: bool) -> an
     Ok(id.map(|id| Uuid::parse_str(&id)).transpose()?)
 }
 
+/// A coordenadora que espera por `target`, já liberado e ainda não avisado.
+pub(crate) fn released_lead(conn: &Connection, target: Uuid) -> anyhow::Result<Option<Uuid>> {
+    let id = conn.query_row("SELECT execution_id FROM work_resumptions WHERE target=?1 AND pending=1 AND sent_turn IS NULL",
+        [target.to_string()], |row| row.get::<_, String>(0)).optional()?;
+    Ok(id.map(|id| Uuid::parse_str(&id)).transpose()?)
+}
+
 pub(crate) fn pending_leads(conn: &Connection) -> anyhow::Result<Vec<Uuid>> {
     let mut stmt = conn.prepare("SELECT execution_id FROM work_resumptions WHERE pending=1
          UNION SELECT lead FROM plan_controls WHERE json_extract(data,'$.check') IS NOT NULL

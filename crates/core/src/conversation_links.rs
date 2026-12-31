@@ -67,6 +67,10 @@ pub struct ConversationLink {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub checks: Option<PullChecks>,
+    /// A branch de onde o PR sai.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub branch: Option<String>,
     /// Só de um PR, e só se o provedor diz.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -99,7 +103,7 @@ impl ConversationLink {
 
     pub fn new(found: FoundLink, origin: LinkOrigin) -> Self {
         let FoundLink { provider, kind, host, owner, repo, number } = found;
-        Self { kind, provider, host, owner, repo, number, origin, closed_by: None, title: None, state: None, checks: None, standing: None, size: None, hidden: false }
+        Self { kind, provider, host, owner, repo, number, origin, closed_by: None, title: None, state: None, checks: None, branch: None, standing: None, size: None, hidden: false }
     }
 }
 
@@ -109,6 +113,7 @@ pub struct LinkView {
     pub title: Option<String>,
     pub state: PublishedState,
     pub checks: Option<PullChecks>,
+    pub branch: Option<String>,
     pub standing: Option<PullStanding>,
     pub size: Option<PullSize>,
     /// As issues que o PR fecha.
@@ -209,6 +214,7 @@ pub fn apply(link: &mut ConversationLink, view: &LinkView) -> bool {
     link.title = view.title.clone().or_else(|| link.title.take());
     link.state = Some(view.state);
     link.checks = view.checks.clone();
+    link.branch = view.branch.clone().or_else(|| link.branch.take());
     link.standing = view.standing;
     // O tamanho que uma resposta não trouxe não deixou de existir.
     link.size = view.size.or(link.size);
@@ -289,7 +295,7 @@ mod tests {
     #[test]
     fn o_estado_entra_no_vinculo_uma_vez() {
         let mut link = links_in("https://github.com/acme/app/pull/2", LinkOrigin::Created).remove(0);
-        let view = LinkView { title: Some("Corrige".into()), state: PublishedState::Open, checks: None, standing: None, size: None, closes: Vec::new() };
+        let view = LinkView { title: Some("Corrige".into()), state: PublishedState::Open, checks: None, branch: None, standing: None, size: None, closes: Vec::new() };
         assert!(apply(&mut link, &view) && !apply(&mut link, &view));
         assert!(!apply(&mut link, &LinkView { title: None, ..view }), "sem título, fica o de antes");
     }

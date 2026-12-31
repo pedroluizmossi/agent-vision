@@ -72,10 +72,11 @@ mostra os itens do projeto escolhido (o da tela de projeto aberta, se houver) ag
 board, ou pelo estado nas issues.
 
 - Os botões **Atribuídos a mim** e **Sprint atual** (só com time do Azure DevOps configurado) trocam os
-  filtros da configuração só na janela. **Tipo** e **Tag** filtram o que já veio da fonte.
+  filtros da configuração só na janela. **Tipo** e **Tag** filtram o que já veio da fonte, e **Só o
+  que mudou** aparece quando há itens com mudança que você ainda não viu.
 - **Agrupar por** coluna, tipo ou execução (esperando você, rodando, sem tarefa, falhou ou foi cancelada,
   concluída). Na coluna, o que não é de nenhuma do board fica em **Fora do board**. Os grupos recolhem, e
-  durante uma busca todos abrem. As escolhas ficam em `av.workItems`, menos tipo e tag.
+  durante uma busca todos abrem. As escolhas ficam em `av.workItems`, menos tipo, tag e só o que mudou, que valem só para aquele projeto e aquela fonte.
 - O item mostra o tipo, a prioridade, o pai, o prazo, os comentários, o bloqueio, há quanto tempo está no estado
   atual (ou, sem esse dado, há quanto tempo mudou), as tags e, sem **Atribuídos a mim**, o responsável. Os
   `[colchetes]` e códigos do começo do título vão para a linha de baixo, e o prefixo que a maioria repete

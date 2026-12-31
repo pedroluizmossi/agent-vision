@@ -15,6 +15,7 @@ import { StoreLink } from "@/components/settings/custom";
 import {
   joinCommand,
   useConnectionCandidates,
+  useConnectionRefs,
   useConnectionUsage,
   useConnections,
 } from "@/lib/connections";
@@ -59,7 +60,8 @@ export function ConnectionsPanel() {
 
       <CliLinksBlock />
 
-      {connections.isError ? (
+      {connections.isRefetchError && <p role="alert" className="text-failed text-sm">{connections.error.message}</p>}
+      {connections.isLoadingError ? (
         <p role="alert" className="text-failed text-sm">{connections.error.message}</p>
       ) : connections.isPending ? (
         <p role="status" className="av-shimmer text-muted-fg text-sm">{t("connections.loading")}</p>
@@ -107,6 +109,13 @@ function ConnectionCard({ connection: c, usage, running }: {
     c.transport.kind === "stdio" && running && t("connections.pill.running"),
   ].filter((p): p is string => !!p);
 
+  const refs = useConnectionRefs(c.name);
+  const usedBy = [
+    refs.presets.length > 0 && t("skills.usedPresets", { names: refs.presets.join(", ") }),
+    refs.projects.length > 0 && t("skills.usedProjects", { names: refs.projects.join(", ") }),
+    refs.workspaces.length > 0 && t("skills.usedWorkspaces", { names: refs.workspaces.join(", ") }),
+  ].filter(Boolean).join(" · ");
+
   const edit = t("connections.edit", { name: c.name });
   const remove = t("connections.delete", { name: c.name });
   return (
@@ -149,6 +158,7 @@ function ConnectionCard({ connection: c, usage, running }: {
           <span>{c.note}</span>
         </p>
       )}
+      {usedBy && <p className="text-muted-fg text-xs">{usedBy}</p>}
       {calls > 0 && (
         <p className="text-muted-fg text-xs tabular-nums">
           {t("connections.usageLine", { calls: count(calls), days: USAGE_DAYS })}
@@ -240,11 +250,13 @@ export function ConnectionImportDialog({ open, onClose, existing }: { open: bool
   }, [open]);
   const key = (c: ConnectionCandidate) => `${c.origin}\n${c.source_name}`;
   const importable = (candidates.data ?? []).filter((c) => !c.duplicate_of && !existing.some((e) => e.name === c.connection.name));
+  // Depois de uma falha, as que já entraram saem da conta: o botão diz só o que ainda vai importar.
+  const chosen = importable.filter((c) => picked.includes(key(c)));
 
   const run = async () => {
     setBusy(true);
     const failed: string[] = [];
-    for (const c of importable.filter((c) => picked.includes(key(c)))) {
+    for (const c of chosen) {
       try {
         await api.createConnection(c.connection);
       } catch (e) {
@@ -275,7 +287,7 @@ export function ConnectionImportDialog({ open, onClose, existing }: { open: bool
         <ul aria-label={t("connections.importList")} className="flex flex-col gap-2">
           {(candidates.data ?? []).map((c) => {
             const done = c.duplicate_of ?? (existing.some((e) => e.name === c.connection.name) ? c.connection.name : null);
-            const checked = picked.includes(key(c));
+            const checked = done === null && picked.includes(key(c));
             return (
               <li key={key(c)} className="border-line flex items-start gap-2 rounded-lg border p-2 text-sm">
                 <Checkbox
@@ -312,10 +324,10 @@ export function ConnectionImportDialog({ open, onClose, existing }: { open: bool
         <div className="flex justify-end gap-2">
           <DialogClose>{t("connections.cancel")}</DialogClose>
           <Button
-            onClick={() => void run()} disabled={busy || picked.length === 0}
+            onClick={() => void run()} disabled={busy || chosen.length === 0}
             className="bg-primary text-primary-fg border-primary"
           >
-            {t("connections.importPicked", { count: picked.length })}
+            {t("connections.importPicked", { count: chosen.length })}
           </Button>
         </div>
       </DialogContent>

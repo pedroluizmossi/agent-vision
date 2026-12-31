@@ -214,7 +214,7 @@ test("skills: separadas por provider, liga no terminal e importa sem repetir", a
 
 test("skill importada: atualiza da CLI, mostra onde é usada e confirma a exclusão", async () => {
   setupDaemon();
-  const deploy: Skill = { ...revisar, name: "deploy", source: fromClaude, edited: true, upstream: "changed", presets: ["Revisor"], projects: ["site"] };
+  const deploy: Skill = { ...revisar, name: "deploy", source: fromClaude, edited: true, upstream: "changed", presets: ["Revisor"], projects: ["site"], workspaces: ["Loja"] };
   vi.spyOn(api, "skills").mockResolvedValue([deploy]);
   const imported = vi.spyOn(api, "importSkill").mockResolvedValue(deploy);
   const remove = vi.spyOn(api, "deleteSkill").mockResolvedValue();
@@ -222,7 +222,7 @@ test("skill importada: atualiza da CLI, mostra onde é usada e confirma a exclus
 
   const card = await within(dialog).findByRole("listitem", { name: "deploy" });
   expect(within(card).getByText("editada")).toBeTruthy();
-  expect(within(card).getByText("Presets: Revisor · Projetos: site")).toBeTruthy();
+  expect(within(card).getByText("Presets: Revisor · Projetos: site · Espaços: Loja")).toBeTruthy();
   expect(within(card).getByText("Versão nova em Claude Code")).toBeTruthy();
   // Editada na biblioteca: atualizar pede confirmação antes de trocar.
   fireEvent.click(within(card).getByRole("button", { name: "Atualizar" }));
@@ -232,7 +232,7 @@ test("skill importada: atualiza da CLI, mostra onde é usada e confirma a exclus
 
   fireEvent.click(within(card).getByRole("button", { name: "Apagar deploy" }));
   const confirm = await screen.findByRole("alertdialog", { name: "Apagar deploy?" });
-  expect(within(confirm).getByText("Apagar também a tira de: Revisor, site.")).toBeTruthy();
+  expect(within(confirm).getByText("Apagar também a tira de: Revisor, site, Loja.")).toBeTruthy();
   fireEvent.click(within(confirm).getByRole("button", { name: "Cancelar" }));
   await waitFor(() => expect(screen.queryByRole("alertdialog", { name: "Apagar deploy?" })).toBeNull());
   expect(remove).not.toHaveBeenCalled();
@@ -303,6 +303,22 @@ test("o preset escolhe conexões e skills pelo nome", async () => {
 const toolUsage = {
   calls: 0, errors: 0, failures: [], avg_ms: 0, max_ms: 0, waits: false, avg_catalog_ms: 0, avg_bytes: null, max_bytes: null, cut_calls: 0, last_at: now, terminal_calls: 0,
 };
+
+test("a conexão mostra quem a usa, no cartão e ao apagar", async () => {
+  setupDaemon();
+  vi.spyOn(api, "connections").mockResolvedValue([docs]);
+  vi.spyOn(api, "cliLinks").mockResolvedValue(links);
+  vi.spyOn(api, "presets").mockResolvedValue([{ ...reviewer, connections: ["docs"] }]);
+  vi.spyOn(api, "workspaces").mockResolvedValue([{
+    id: "w1", name: "Loja", instructions: "", defaults: {}, connections: ["docs"], skills: [], paused: false, projects: [], shared_folders: false, primary_for: [], revision: 0,
+  }]);
+  const dialog = await openSection("Conexões");
+  const card = await within(dialog).findByRole("listitem", { name: "docs" });
+  expect(await within(card).findByText(`Presets: ${reviewer.name} · Espaços: Loja`)).toBeTruthy();
+  fireEvent.click(within(card).getByRole("button", { name: "Apagar docs" }));
+  const confirm = await screen.findByRole("alertdialog", { name: "Apagar docs?" });
+  expect(within(confirm).getByText(`Apagar também a tira de: ${reviewer.name}, Loja.`)).toBeTruthy();
+});
 
 test("o uso das conexões mostra as chamadas vindas do terminal e a última chamada", async () => {
   setupDaemon();
@@ -484,4 +500,50 @@ test("SKILL.md que não abre mostra o motivo e não deixa salvar por cima", asyn
   expect(content.disabled).toBe(true);
   fireEvent.input(content, { target: { value: "por engano" } });
   expect(screen.getByRole("button", { name: "Salvar" })).toHaveProperty("disabled", true);
+});
+
+test("uma importação que falha em parte deixa no botão só o que falta", async () => {
+  setupDaemon();
+  const list = vi.spyOn(api, "connections").mockResolvedValue([]);
+  vi.spyOn(api, "cliLinks").mockResolvedValue(links);
+  const second = { ...ado, source_name: "jira", connection: { ...ado.connection, name: "jira" } };
+  vi.spyOn(api, "connectionCandidates").mockResolvedValue([ado, second]);
+  vi.spyOn(api, "createConnection").mockImplementation(async (input) => {
+    if (input.name === "jira") throw new Error("recusada");
+    list.mockResolvedValue([{ ...input, created_at: now, updated_at: now }]);
+    return { ...input, created_at: now, updated_at: now };
+  });
+  const dialog = await openSection("Conexões");
+  fireEvent.click(await within(dialog).findByRole("button", { name: "Importar das CLIs" }));
+  const importing = within(await screen.findByRole("dialog", { name: "Importar das CLIs" }));
+  fireEvent.click(await importing.findByRole("checkbox", { name: "ado" }));
+  fireEvent.click(importing.getByRole("checkbox", { name: "jira" }));
+  fireEvent.click(importing.getByRole("button", { name: "Importar 2" }));
+  expect(await importing.findByText("jira: recusada")).toBeTruthy();
+  expect(await importing.findByRole("button", { name: "Importar 1" })).toBeTruthy();
+});
+
+test("mudar o endereço esconde as ferramentas do servidor testado antes", async () => {
+  await i18n.changeLanguage("pt-BR");
+  setupDaemon();
+  vi.spyOn(api, "plugins").mockResolvedValue([]);
+  vi.spyOn(api, "testConnection").mockResolvedValue({ ok: true, tools: [{ name: "buscar", description: "", read_only_hint: true }] } as Awaited<ReturnType<typeof api.testConnection>>);
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ConnectionDialog open editing={{ ...docs, credential: null }} onClose={() => {}} /></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Testar" }));
+  expect(await screen.findByText("buscar")).toBeTruthy();
+  fireEvent.change(screen.getByDisplayValue("https://docs.exemplo.com/mcp"), { target: { value: "https://outro.exemplo.com/mcp" } });
+  expect(screen.queryByText("buscar")).toBeNull();
+});
+
+test("com muitas skills, a busca acha pelo nome ou pela descrição", async () => {
+  setupDaemon();
+  const names = ["a", "b", "c", "d", "e", "f", "g", "revisar"];
+  vi.spyOn(api, "skills").mockResolvedValue(names.map((name) => ({ name, description: name === "g" ? "Migra o banco" : "", everywhere: false, terminal: false } as Skill)));
+  const dialog = within(await openSection("Skills"));
+  const search = await dialog.findByRole("searchbox", { name: "Buscar skill por nome ou descrição" });
+  fireEvent.change(search, { target: { value: "banco migra" } });
+  await waitFor(() => expect(dialog.queryByRole("listitem", { name: "revisar" })).toBeNull());
+  expect(dialog.getByRole("listitem", { name: "g" })).toBeTruthy();
+  fireEvent.change(search, { target: { value: "nada disso" } });
+  expect(await dialog.findByText("Nenhuma skill combina com isso.")).toBeTruthy();
 });

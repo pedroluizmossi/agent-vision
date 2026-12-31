@@ -63,7 +63,7 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
   const { cards, talks, reviews, zone } = useMemo(() => {
     const main = liveFlow(teams, new Map(Object.entries(trees)), {
       open: unfolded,
-      label: (done, failed) => [t("live.board.done", { count: done }), failed > 0 && t("live.board.failed", { count: failed })].filter(Boolean).join(" · "),
+      label: (done, failed) => [done > 0 && t("live.board.done", { count: done }), failed > 0 && t("live.board.failed", { count: failed })].filter(Boolean).join(" · "),
     });
     const blank: Omit<CommsFlowCard, "key"> = { node: null, name: null, parent: null, depth: 1, count: 0, rounds: 0, ask: null, answer: null };
     const terminals = sessions.map((session): CommsFlowCard => ({

@@ -157,3 +157,31 @@ test("busca mostra as sessões locais das CLIs e leva à sessão", async () => {
   fireEvent.click(await section.findByRole("link"));
   await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/claude_code/sessao-1"));
 });
+
+test("o que se digita enquanto a busca anterior entra na URL não se perde", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "search").mockResolvedValue([]);
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/search"] }));
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  const box = await screen.findByRole<HTMLInputElement>("searchbox", { name: "Buscar em tarefas e conversas" });
+  fireEvent.change(box, { target: { value: "log" } });
+  // A tecla seguinte cai entre a navegação pedida e a tela que a mostra.
+  const unsubscribe = router.subscribe("onBeforeNavigate", () => {
+    unsubscribe();
+    fireEvent.change(box, { target: { value: "login" } });
+  });
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ q: "log" }));
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ q: "login" }));
+  expect(box.value).toBe("login");
+  // Uma busca que vem de fora (a paleta) ainda troca o texto.
+  await act(() => router.navigate({ to: "/search", search: { q: "senha" } }));
+  await waitFor(() => expect(box.value).toBe("senha"));
+});

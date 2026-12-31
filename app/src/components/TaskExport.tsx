@@ -5,6 +5,7 @@ import { toast } from "@ui-sdk/react/toast";
 import type { TFunction } from "i18next";
 import { FileTextIcon } from "lucide-react";
 import { api, type Task } from "@/api";
+import { saveBlob } from "@/lib/image-actions";
 import { shortId } from "@/lib/format";
 import { ActionMenuItem } from "./ActionButton";
 
@@ -29,12 +30,7 @@ export async function exportTask(task: Pick<Task, "id">, action: ExportAction, t
     }
     const markdown = await api.exportTask(task.id, action !== "copy-chat");
     if (action === "download") {
-      const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `tarefa-${shortId(task.id)}.md`;
-      link.click();
-      URL.revokeObjectURL(url);
+      saveBlob(new Blob([markdown], { type: "text/markdown" }), `${t("export.taskFile")}-${shortId(task.id)}.md`);
     } else {
       await navigator.clipboard.writeText(markdown);
       toast.success(t("export.copied"));

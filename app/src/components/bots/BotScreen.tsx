@@ -51,14 +51,16 @@ export function BotScreen({ botId, tab, onNavigate }: {
 }) {
   const { t } = useTranslation();
   const bot = useBot(botId);
-  // As consultas do bot esperam ele existir: um bot apagado não fica respondendo 404 a cada volta do intervalo.
-  const runs = useBotRuns(botId, bot.isSuccess);
+  const deleted = bot.error instanceof ApiError && bot.error.status === 404;
+  // As consultas do bot esperam ele existir: um bot apagado, mesmo com a tela aberta, não fica respondendo 404 a cada volta
+  // do intervalo.
+  const runs = useBotRuns(botId, bot.data !== undefined && !deleted);
   const running = (runs.data ?? []).filter((task) => !isSettled(task.status)).length;
 
-  if (bot.isError) {
-    return bot.error instanceof ApiError && bot.error.status === 404
-      ? <DeletedBot botId={botId} />
-      : <p role="alert" className="text-failed p-8 text-sm">{bot.error.message}</p>;
+  if (deleted) return <DeletedBot botId={botId} />;
+  // Com o bot na tela, uma releitura que falha não a troca pelo erro: a próxima tenta de novo.
+  if (bot.isLoadingError) {
+    return <p role="alert" className="text-failed p-8 text-sm">{bot.error.message}</p>;
   }
   if (!bot.data) return <p role="status" className="av-shimmer text-muted-fg p-8 text-sm">{t("botLinks.loading")}</p>;
   const current = tab;
@@ -281,7 +283,7 @@ function Runs({ botId }: { botId: string; onRequests?: () => void }) {
   const runs = useBotRuns(botId);
   // As execuções de workflow que os gatilhos dele abriram entram na mesma linha do tempo.
   const workflows = useOriginRuns(botId).data ?? [];
-  if (runs.isError) return <p role="alert" className="text-failed text-sm">{runs.error.message}</p>;
+  if (runs.isLoadingError) return <p role="alert" className="text-failed text-sm">{runs.error.message}</p>;
   if (runs.isPending) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("botLinks.loading")}</p>;
   const list = [
     ...(runs.data ?? []).map((task) => ({ at: task.created_at, row: <RunRow key={task.id} task={task} /> })),
@@ -300,7 +302,7 @@ function History({ botId }: { botId: string }) {
   const events = useBotEvents(botId);
   const detailed = showsEventText(i18n.language);
   const list = events.data ?? [];
-  if (events.isError) return <p role="alert" className="text-failed text-sm">{events.error.message}</p>;
+  if (events.isLoadingError) return <p role="alert" className="text-failed text-sm">{events.error.message}</p>;
   if (events.isPending) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("botLinks.loading")}</p>;
   if (list.length === 0) return <p className="text-muted-fg text-sm">{t("botLinks.report.noHistory")}</p>;
   return (

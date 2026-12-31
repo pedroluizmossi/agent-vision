@@ -128,13 +128,21 @@ async fn connection_resource(
     if mime != "text/html;profile=mcp-app" && mime != "text/html" {
         return Err(super::error(StatusCode::BAD_GATEWAY, "tipo de recurso ui:// não suportado").into());
     }
-    let html = item["text"]
-        .as_str()
-        .ok_or_else(|| super::error(StatusCode::BAD_GATEWAY, "recurso ui:// sem conteúdo HTML"))?;
+    let html = resource_html(item).ok_or_else(|| super::error(StatusCode::BAD_GATEWAY, "recurso ui:// sem conteúdo HTML"))?;
     if html.len() > crate::plugins::panels::MAX_UI_BYTES {
         return Err(super::error(StatusCode::PAYLOAD_TOO_LARGE, "recurso ui:// passou do limite").into());
     }
     Ok(Json(json!({ "uri": q.uri, "mimeType": "text/html;profile=mcp-app", "html": html })))
+}
+
+/// O HTML de um recurso: `text` ou, como o MCP também permite, `blob` em base64.
+fn resource_html(item: &Value) -> Option<std::borrow::Cow<'_, str>> {
+    use base64::Engine;
+    if let Some(text) = item["text"].as_str() {
+        return Some(text.into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD.decode(item["blob"].as_str()?).ok()?;
+    String::from_utf8(bytes).ok().map(Into::into)
 }
 
 async fn connection_call(
@@ -166,6 +174,13 @@ mod tests {
 
     use super::*;
     use crate::{Config, router};
+
+    #[test]
+    fn interface_vem_em_texto_ou_em_base64() {
+        assert_eq!(resource_html(&json!({ "text": "<p>oi</p>" })).as_deref(), Some("<p>oi</p>"));
+        assert_eq!(resource_html(&json!({ "blob": "PHA+b2k8L3A+" })).as_deref(), Some("<p>oi</p>"));
+        assert!(resource_html(&json!({ "blob": "/w==" })).is_none() && resource_html(&json!({})).is_none());
+    }
 
     async fn status_of(app: &Router, method: Method, uri: &str) -> StatusCode {
         let req = Request::builder()

@@ -5,6 +5,8 @@
 export interface TerminalOps {
   find: () => void;
   clear: () => void;
+  /** Limpar apagaria por baixo de uma TUI, que ficaria quebrada: aí não há o que limpar. */
+  canClear: () => boolean;
 }
 
 export const TERMINAL_SCOPE = "terminal";

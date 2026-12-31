@@ -30,6 +30,8 @@ const MANAGERS: &[(&str, &str)] = &[
     ("npm", "npm-shrinkwrap.json"),
     ("pnpm", "pnpm-lock.yaml"),
     ("yarn", "yarn.lock"),
+    ("bun", "bun.lock"),
+    ("bun", "bun.lockb"),
 ];
 
 pub struct NodeProfile;
@@ -80,7 +82,7 @@ impl LanguageProfile for NodeProfile {
     }
 
     fn port_markers(&self) -> &'static [PortMarker] {
-        &[PortMarker::Url("Local:")]
+        &[PortMarker::Url("Local:"), PortMarker::Url("Server listening at")]
     }
 
     fn stack_frame(&self) -> Option<StackFramePattern> {
@@ -126,7 +128,8 @@ fn manager(files: &ProjectFiles, dir: &str, declared: Option<&str>) -> Option<&'
             .iter()
             .filter_map(|(manager, lock)| files.is_file(&join(folder, lock)).then_some(*manager));
         if let Some(first) = found.next() {
-            return found.all(|other| other == first).then_some(first);
+            // O `bun.lock` ao lado de outro é de quem só experimentou o Bun: vale o outro.
+            return found.all(|other| other == first || other == "bun").then_some(first);
         }
     }
     Some("npm")
@@ -162,10 +165,17 @@ mod tests {
                 r#"{"packageManager":"bun@1","scripts":{"dev":"runner"}}"#,
             ),
             (
+                "packages/outro/package.json",
+                r#"{"packageManager":"outro@1","scripts":{"dev":"runner"}}"#,
+            ),
+            ("nested/solo/package.json", r#"{"scripts":{"dev":"runner"}}"#),
+            ("nested/solo/bun.lock", "{}"),
+            (
                 "nested/npm/package.json",
                 r#"{"scripts":{"start":"node index.js"}}"#,
             ),
             ("nested/npm/package-lock.json", "{}"),
+            ("nested/npm/bun.lock", "{}"),
         ] {
             let path = root.join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -180,7 +190,9 @@ mod tests {
             commands,
             [
                 ("nested/npm", "npm run start"),
+                ("nested/solo", "bun run dev"),
                 ("packages/api", "yarn run start"),
+                ("packages/bun", "bun run dev"),
                 ("packages/web", "pnpm run dev")
             ]
         );

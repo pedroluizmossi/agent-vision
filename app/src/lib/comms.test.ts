@@ -117,6 +117,8 @@ test("as raias seguem a ordem em que cada agent aparece e marcam o silêncio lon
 test("a linha da seta tira o Markdown e encurta os hashes", () => {
   expect(messageLine("\n**Ganhei por 2 x 0.**\n\n- Rodada 1")).toBe("Ganhei por 2 x 0.");
   expect(messageLine("R2 LACRE 79893d5370edc7faf888294d4caf89a30ed7628a3b10ac61755f40d7de9f2084")).toBe("R2 LACRE 79893d…");
+  expect(messageLine("## Corrige a issue #12 em `src/*.ts` com *cuidado*")).toBe("Corrige a issue #12 em src/*.ts com cuidado");
+  expect(messageLine("Programa em C# e C++")).toBe("Programa em C# e C++");
 });
 
 test("com avô, pais e filhos, as raias seguem a árvore e cada pai forma uma equipe", () => {

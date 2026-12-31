@@ -118,6 +118,8 @@ fn pull_request_traz_checks_de_todas_as_paginas_e_as_issues_que_fecha() {
     let (out, sent) = ask(&OFFICIAL, "pulls/view", json!({ "repo": repo(), "number": 12 }), |_, _, body| page(&body["variables"]["after"]));
     let pull = &out["pull"];
     assert_eq!(sent.len(), 2);
+    let asked = |at: usize, what: &str| sent[at].2["query"].as_str().unwrap().contains(what);
+    assert!(asked(0, "closingIssuesReferences") && asked(0, "mergeable") && !asked(1, "closingIssuesReferences") && !asked(1, "mergeable"), "a segunda página é só dos checks");
     assert_eq!((&pull["state"], &pull["branch"], &pull["same_repo"]), (&json!("open"), &json!("av/x"), &json!(true)));
     assert_eq!(pull["checks"], json!({ "passed": 2, "pending": 2, "failed": 2, "failing": [
         { "name": "CI / test", "url": "https://ci/1" }, { "name": "cobertura", "url": "https://ci/2" }] }));
@@ -196,6 +198,33 @@ fn publica_por_referencia_e_abre_o_pull_request_contra_o_branch_padrao() {
     assert_eq!(body("/git/trees")["tree"], json!([
         { "path": "a.sh", "mode": "100755", "type": "blob", "sha": "b".repeat(40) }, { "path": "b", "mode": "100644", "type": "blob", "sha": null }]));
     assert_eq!(body("/pulls"), json!({ "title": "Título com quebra", "body": "corpo", "head": "av/x", "base": "main" }));
+}
+
+#[test]
+fn os_arquivos_enviados_juntos_continuam_na_ordem_e_o_titulo_vai_ate_o_teto_do_github() {
+    let files: Vec<Value> = (0..9).map(|at| json!({ "path": format!("p{at}"), "executable": false, "file": format!("f{at}") })).collect();
+    let mut api = git_api(None);
+    let (_, sent) = ask(&OFFICIAL, "pulls/publish", publish(json!({ "files": files, "title": "t".repeat(300) })), move |verb, url, body| match body["content"]["$file"].as_str() {
+        Some(file) => (201, json!({ "sha": file[1..].repeat(40) })),
+        None => api(verb, url, body),
+    });
+    let of = |path: &str| sent.iter().find(|(verb, url, _)| verb == "POST" && url.ends_with(path)).unwrap().2.clone();
+    let tree: Vec<Value> = (0..9).map(|at| json!({ "path": format!("p{at}"), "mode": "100644", "type": "blob", "sha": at.to_string().repeat(40) })).collect();
+    assert_eq!(of("/git/trees")["tree"], json!(tree));
+    assert_eq!(of("/pulls")["title"].as_str().unwrap().chars().count(), MAX_TITLE);
+}
+
+#[test]
+fn o_primeiro_envio_que_falha_para_os_outros() {
+    let files: Vec<Value> = (0..60).map(|at| json!({ "path": format!("p{at}"), "executable": false, "file": format!("f{at}") })).collect();
+    let mut api = git_api(None);
+    let (out, sent) = ask(&OFFICIAL, "pulls/publish", publish(json!({ "files": files })), move |verb, url, body| {
+        if url.ends_with("/git/blobs") { (403, json!({ "message": "secondary rate limit" })) } else { api(verb, url, body) }
+    });
+    assert!(out["error"]["message"].as_str().unwrap().contains("rate limit"), "{out}");
+    let blobs = sent.iter().filter(|(_, url, _)| url.ends_with("/git/blobs")).count();
+    assert!(blobs <= 2 * UPLOADS, "{blobs} envios depois do primeiro erro");
+    assert!(!sent.iter().any(|(_, url, _)| url.ends_with("/git/trees")));
 }
 
 #[test]
@@ -306,6 +335,8 @@ fn a_conta_vale_se_um_dos_hosts_responder() {
             if ok.iter().any(|host| url.contains(host)) { (200, json!({ "login": "ana" })) } else { (401, json!({})) }
         }).0
     };
+    let (twice, sent) = ask(&OFFICIAL, "account/test", json!({ "config": { "hosts": "github.com, https://github.com/" } }), |_, _, _| (200, json!({ "login": "ana" })));
+    assert_eq!((twice, sent.len()), (json!({ "account": "ana" }), 1), "o github.com escrito é o mesmo");
     assert_eq!(test(&["api.github.com", "git.empresa.com"]), json!({ "account": "ana, ana (git.empresa.com)" }));
     assert_eq!(test(&["git.empresa.com"]), json!({ "account": "ana (git.empresa.com)" }));
     let half = test(&["api.github.com"]);

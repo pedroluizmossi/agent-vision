@@ -78,17 +78,30 @@ export function useAttachmentDraft(
     return () => void (mounted.current = false);
   }, []);
 
+  // Duas mudanças antes do próximo desenho (dois envios que falham juntos): a segunda parte do que a primeira deixou.
+  const setMarks = (text: string) => {
+    const { field } = latest.current;
+    if (!field) return;
+    latest.current.field = { ...field, text };
+    field.setText(text);
+  };
+  const changePending = (change: (list: PendingAttachment[]) => PendingAttachment[]) => {
+    latest.current.pending = change(latest.current.pending);
+    setPending(change);
+  };
+
   const remove = (key: string) => {
     const { pending, field } = latest.current;
     const at = imagesOf(pending).findIndex((p) => p.key === key);
-    if (field && mounted.current && at >= 0) field.setText(dropImageMark(field.text, at + 1));
-    setPending((list) => list.filter((p) => p.key !== key));
+    if (field && mounted.current && at >= 0) setMarks(dropImageMark(field.text, at + 1));
+    changePending((list) => list.filter((p) => p.key !== key));
   };
 
   /** `input` é o campo de texto: diz onde o marcador entra. Sem ele, no fim. */
   const addFiles = (files: File[], input?: HTMLTextAreaElement | null) => {
     if (disabled || !files.length) return;
     setError(null);
+    const { pending, field } = latest.current;
     const first = imagesOf(pending).length + 1;
     const marks = files
       .filter((file) => file.size <= MAX_ATTACHMENT_BYTES && isImage(file.type))
@@ -96,7 +109,7 @@ export function useAttachmentDraft(
     if (field && marks.length) {
       const end = field.text.length;
       const next = insertImageMarks(field.text, marks, input?.selectionStart ?? end, input?.selectionEnd ?? end);
-      field.setText(next.text);
+      setMarks(next.text);
       requestAnimationFrame(() => {
         input?.focus();
         input?.setSelectionRange(next.caret, next.caret);
@@ -108,7 +121,7 @@ export function useAttachmentDraft(
         continue;
       }
       const key = `${file.name}:${file.size}:${Math.random()}`;
-      setPending((list) => [...list, { key, file, saved: null }]);
+      changePending((list) => [...list, { key, file, saved: null }]);
       upload(file).then(
         (saved) => setPending((list) => list.map((p) => (p.key === key ? { ...p, saved } : p))),
         (e: Error) => {
@@ -325,10 +338,12 @@ export function useHistoryKeys(entries: string[], text: string, setText: (text: 
       if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
       const browsing = at >= 0 && text === history[at];
       if (!browsing && text !== "") return;
-      if (e.key === "ArrowUp" && e.currentTarget.selectionStart === 0 && at + 1 < history.length) {
+      // Fora do histórico (outro chat no mesmo campo, texto limpo por fora), a posição guardada não vale mais.
+      const next = browsing ? at + 1 : 0;
+      if (e.key === "ArrowUp" && e.currentTarget.selectionStart === 0 && next < history.length) {
         e.preventDefault();
-        setAt(at + 1);
-        setText(history[at + 1]);
+        setAt(next);
+        setText(history[next]);
       } else if (e.key === "ArrowDown" && browsing) {
         e.preventDefault();
         setAt(at - 1);

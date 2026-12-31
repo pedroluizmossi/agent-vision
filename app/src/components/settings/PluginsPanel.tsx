@@ -62,7 +62,8 @@ export function PluginsPanel() {
       <SandboxStatus />
       <StoreLink type="plugin" label={t("store.morePlugins")} />
 
-      {plugins.isError ? (
+      {plugins.isRefetchError && <p role="alert" className="text-failed text-sm">{plugins.error.message}</p>}
+      {plugins.isLoadingError ? (
         <p role="alert" className="text-failed text-sm">{plugins.error.message || t("plugins.loadError")}</p>
       ) : plugins.isPending ? (
         <p role="status" className="av-shimmer text-muted-fg text-sm">{t("plugins.loading")}</p>
@@ -496,7 +497,7 @@ function PluginLogs({ id, name }: { id: string; name: string }) {
   const lines = logs.data ?? [];
   return (
     <section aria-label={t("plugins.logsOf", { name })} className="border-line flex flex-col gap-2 border-t pt-3">
-      {logs.isError ? (
+      {logs.isLoadingError ? (
         <p role="alert" className="text-failed text-sm">{logs.error.message}</p>
       ) : logs.isPending ? (
         <p role="status" className="av-shimmer text-muted-fg text-sm">{t("plugins.loading")}</p>

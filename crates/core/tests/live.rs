@@ -244,6 +244,7 @@ while IFS= read -r line; do
           fi
           reply "$rid" '{}' ;;
         stop_task) touch "$st/stop"; reply "$rid" '{}' ;;
+        mcp_status) if [ -f "$ctl/mcp" ]; then reply "$rid" "$(cat "$ctl/mcp")"; else reply "$rid" '{}'; fi ;;
         background_tasks)
           if [ -f "$st/holding" ]; then
             # A lista sai antes de soltar o turno: o `result` não pode passar na frente dela.
@@ -287,6 +288,8 @@ impl Live {
         let cli = av_fake_cli::sh(&dir.path().join("claude"), &scene::controlled(dir.path(), CLI));
         let bins = HashMap::from([(AgentKind::ClaudeCode, cli)]);
         let mgr = Manager::with_limits(Store::open(&dir.path().join("av.db")).unwrap(), bins, limits).unwrap();
+        // A CLI falsa age pelas palavras da mensagem, e o aviso da pasta dividida cita o título das outras tarefas.
+        mgr.set_agent_helpers(av_core::manager::AgentHelpersPatch { turn_notes: Some(false), ..Default::default() }).unwrap();
         Self { dir, mgr }
     }
 
@@ -384,6 +387,26 @@ async fn wait(ok: impl Fn() -> bool) {
     })
     .await
     .expect("a condição não chegou a tempo");
+}
+
+/// O servidor MCP que não abriu é contado na mensagem seguinte, uma vez, e o que só pede login não (ADR 0105).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn servidor_mcp_que_nao_abriu_vai_na_mensagem_seguinte() {
+    let s = Live::new(limits(4));
+    s.mgr.set_agent_helpers(av_core::manager::AgentHelpersPatch { turn_notes: Some(true), ..Default::default() }).unwrap();
+    std::fs::write(s.dir.path().join("mcp"), r#"{"mcpServers":[{"name":"notas","status":"failed","error":"fetch failed"},{"name":"agenda","status":"needs-auth"},{"name":"av","status":"connected"}]}"#).unwrap();
+    let id = s.submit("oi");
+    s.settled(id).await;
+    wait(|| s.lines("controls").iter().any(|c| c == "mcp_status")).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    for text in ["e agora", "de novo"] {
+        s.mgr.send_message(id, text.into()).unwrap();
+        s.settled(id).await;
+    }
+    let notes: Vec<_> = s.events(id).into_iter().filter_map(|e| if let EventKind::TurnNotes { notes } = e { Some(notes) } else { None }).collect();
+    let server = av_core::turn_notes::NotedServer { name: "notas".into(), error: Some("fetch failed".into()) };
+    assert_eq!(notes, [[av_core::turn_notes::TurnNote::McpDown { servers: vec![server] }]]);
+    assert!(s.lines("messages").iter().any(|m| m.contains("e agora") && m.contains("fetch failed")));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

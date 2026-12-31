@@ -13,10 +13,10 @@ pub fn clip(text: &str, max: usize) -> String {
 
 const REDACTED: &str = "[segredo removido]";
 
-/// Prefixos de tokens conhecidos (OpenAI, Anthropic, GitHub, GitLab, Slack, AWS, Google...).
+/// Prefixos de tokens conhecidos (OpenAI, Anthropic, GitHub, GitLab, Slack, AWS, Google, Docker, Atlassian...).
 const TOKEN_PREFIXES: &[&str] = &[
-    "sk-", "sk_live_", "sk_test_", "rk_live_", "ghp_", "gho_", "ghs_", "ghu_", "ghr_", "github_pat_", "glpat-",
-    "xoxb-", "xoxp-", "xoxa-", "xoxs-", "AKIA", "ASIA", "AIza", "ya29.", "hf_", "npm_", "pypi-", "eyJ",
+    "sk-", "sk_live_", "sk_test_", "rk_live_", "rk_test_", "whsec_", "gsk_", "ghp_", "gho_", "ghs_", "ghu_", "ghr_", "github_pat_", "glpat-",
+    "glrt-", "dckr_pat_", "dop_v1_", "lin_api_", "shpat_", "tskey-", "ATATT3", "xapp-", "xoxb-", "xoxp-", "xoxa-", "xoxs-", "AKIA", "ASIA", "AIza", "ya29.", "hf_", "npm_", "pypi-", "eyJ",
 ];
 
 /// Nomes de campos cujo valor é segredo (`password=...`, `"api_key": "..."`).
@@ -67,16 +67,25 @@ pub fn redact(text: &str) -> String {
     out
 }
 
+/// `chars` começa por `prefix` (ASCII).
+fn starts_with(chars: &[char], prefix: &str, any_case: bool) -> bool {
+    let same = |c: char, p: u8| c == p as char || (any_case && c.eq_ignore_ascii_case(&(p as char)));
+    let prefix = prefix.as_bytes();
+    // Quase nada passa da primeira letra.
+    chars.len() >= prefix.len() && same(chars[0], prefix[0]) && chars.iter().zip(prefix).all(|(c, p)| same(*c, *p))
+}
+
 /// Fim de um token com prefixo conhecido (ou depois de `Bearer `) que começa em `i`.
 fn token_at(chars: &[char], i: usize) -> Option<usize> {
-    let rest: String = chars[i..chars.len().min(i + 16)].iter().collect();
-    let start = if rest.to_ascii_lowercase().starts_with("bearer ") {
+    // Sem montar texto: isto roda em cada começo de palavra.
+    let starts = |prefix: &str| starts_with(&chars[i..], prefix, false);
+    let start = if starts_with(&chars[i..], "bearer ", true) {
         let mut j = i + 7;
         while j < chars.len() && chars[j] == ' ' {
             j += 1;
         }
         j
-    } else if TOKEN_PREFIXES.iter().any(|prefix| rest.starts_with(prefix)) {
+    } else if TOKEN_PREFIXES.iter().any(|prefix| starts(prefix)) {
         i
     } else {
         return None;
@@ -86,12 +95,18 @@ fn token_at(chars: &[char], i: usize) -> Option<usize> {
         end += 1;
     }
     let body = &chars[start..end];
-    let real = match rest.as_str() {
-        // Os tokens do npm e do Hugging Face não têm `_` no miolo; as variáveis deles (`npm_config_registry`) têm.
-        r if r.starts_with("npm_") || r.starts_with("hf_") => body.iter().filter(|c| **c == '_').count() == 1 && body.iter().any(char::is_ascii_digit),
+    let real = if starts("npm_") || starts("hf_") || starts("gsk_") {
+        // Os tokens do npm, do Hugging Face e do Groq não têm `_` no miolo; as variáveis e funções de mesmo começo
+        // (`npm_config_registry`, `gsk_render_node_unref` do GTK) têm.
+        body.iter().filter(|c| **c == '_').count() == 1 && body.iter().any(char::is_ascii_digit)
+    } else if starts("xapp-") {
+        // `xapp-1-A0…`; `xapp-symbolic-icons` é um pacote.
+        body.get(5).is_some_and(char::is_ascii_digit)
+    } else if starts("eyJ") {
         // JWT: três partes. Só o começo é um JSON qualquer em base64.
-        r if r.starts_with("eyJ") => body.iter().filter(|c| **c == '.').count() >= 2,
-        _ => true,
+        body.iter().filter(|c| **c == '.').count() >= 2
+    } else {
+        true
     };
     (real && end - start >= 16).then_some(end)
 }
@@ -141,10 +156,9 @@ fn is_code(value: &str, after: &[char], typed: bool, spaced: bool) -> bool {
 
 /// Um campo de segredo em `i` (`token = abc`, `"password": "abc"`): devolve onde o valor começa e acaba.
 fn assignment_at(chars: &[char], i: usize) -> Option<(usize, usize)> {
-    let lower: String = chars[i..chars.len().min(i + 24)].iter().collect::<String>().to_lowercase();
     // O nome pode continuar depois de `_` ou `-` (`token_value`), mas não colado (`tokenizer`).
     let key = SECRET_KEYS.iter().find(|key| {
-        lower.starts_with(*key) && !chars.get(i + key.len()).is_some_and(char::is_ascii_alphanumeric)
+        starts_with(&chars[i..], key, true) && !chars.get(i + key.len()).is_some_and(char::is_ascii_alphanumeric)
     })?;
     // Sozinho, `pwd` é a pasta atual.
     if *key == "pwd" && !(i > 0 && matches!(chars[i - 1], '_' | '-')) {
@@ -298,12 +312,20 @@ mod tests {
     }
 
     #[test]
+    fn filtro_conhece_os_tokens_de_outros_servicos() {
+        for prefix in ["rk_test_", "whsec_", "gsk_", "glrt-", "dckr_pat_", "dop_v1_", "lin_api_", "shpat_", "tskey-", "ATATT3", "xapp-"] {
+            assert_eq!(redact(&format!("usa {prefix}0123456789abcdef aqui")), "usa [segredo removido] aqui", "{prefix}");
+        }
+    }
+
+    #[test]
     fn filtro_deixa_codigo_referencias_e_texto() {
         for text in [
             "fn login(token: String, password: string)",
             "const token = getToken()",
             r#"token: env.get("X")"#,
             "npm_config_user_agent e hf_hub_enable_hf_transfer=1",
+            "gsk_render_node_unref(node) e xapp-symbolic-icons",
             r#"token="" outro="abcdefghij""#,
             "senha: obrigatória",
             "PWD=/home/ana/projeto pwd=/home/ana/projeto",

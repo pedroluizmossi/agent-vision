@@ -48,7 +48,8 @@ export function PluginConfigForm({ id, name, active, provider }: {
   const fields = (config.data?.schema?.fields ?? []).filter((field) => !field.project_only);
   const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
 
-  if (config.isError) return <p role="alert" className="text-failed text-sm">{config.error.message}</p>;
+  // Sem nada digitado, os valores de antes não servem de base: salvar mandaria todos eles de volta.
+  if (config.isError && draft === null) return <p role="alert" className="text-failed text-sm">{config.error.message}</p>;
   if (!config.data) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("plugins.loading")}</p>;
 
   const set = (key: string, value: unknown) => {

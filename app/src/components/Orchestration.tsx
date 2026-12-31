@@ -252,7 +252,8 @@ function PlanWorkspace({
         ) : (
           <PlanDeliverablesGrid plan={plan} selectedId={selectedNode} onSelect={setSelectedNode} />
         )}
-        <PlanInspector planId={planId} plan={plan} selectedId={selectedNode} onSelect={setSelectedNode} />
+        {/* Outro plano recomeça: a orientação escrita e a confirmação de cancelar são do plano em que foram feitas. */}
+        <PlanInspector key={planId} planId={planId} plan={plan} selectedId={selectedNode} onSelect={setSelectedNode} />
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 import { useScope } from "@/lib/workspaces";
 import { projectOf } from "@/lib/projects";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import {
@@ -45,6 +45,7 @@ import {
   dailyCsv,
   defaultCsvSeparator,
   detailedCsv,
+  saveCsv,
   type CsvSeparator,
 } from "@/lib/usage-csv";
 import { cx } from "@/lib/cx";
@@ -70,6 +71,7 @@ type UsagePrefs = {
 };
 const DEFAULT_PREFS: UsagePrefs = { period: 30, group: "project", metric: "cost", source: "tasks" };
 const EMPTY: UsageRow[] = [];
+const NO_PROJECTS: Project[] = [];
 
 function validPrefs(value: Partial<UsagePrefs>): UsagePrefs {
   return {
@@ -86,8 +88,8 @@ export function UsageView() {
   const [saved, setSaved] = usePersistentState<Partial<UsagePrefs>>("av.usage", DEFAULT_PREFS);
   const prefs = validPrefs(saved ?? {});
   const settings = useUserSettings();
-  // Séries escondidas e em destaque pela legenda; valem para o agrupamento atual.
-  const [hidden, setHidden] = useState<ReadonlySet<number>>(new Set());
+  // Grupos escondidos pela legenda, pela chave: a posição no ranking muda quando chega uso novo.
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [focus, setFocus] = useState<number | null>(null);
   const set = (patch: Partial<UsagePrefs>) => {
     if (patch.group !== undefined || patch.source !== undefined || patch.period !== undefined || patch.metric !== undefined) {
@@ -102,10 +104,17 @@ export function UsageView() {
   const countLabel = t(`usage.count.${prefs.source}`);
   // Sessões não têm falhas; só as tarefas abrem uma tela própria.
   const sessionsOnly = prefs.source === "sessions";
-  const projects = useProjects().data ?? [];
+  const projects = useProjects().data ?? NO_PROJECTS;
   const scope = useScope();
   const global = !scope.param;
-  const all = scope.param ? (usage.data ?? EMPTY).filter(row => scope.includes(projectOf(row.cwd, projects)?.id)) : usage.data ?? EMPTY;
+  // Sem dado ainda, zeros e "nada rodou" seriam mentira; ao trocar a origem, o que está na tela é da anterior.
+  const loaded = usage.data !== undefined;
+  const loading = usage.isPending || usage.isPlaceholderData;
+  const { param: scoped, includes } = scope;
+  const all = useMemo(
+    () => (scoped ? (usage.data ?? EMPTY).filter((row) => includes(projectOf(row.cwd, projects)?.id)) : usage.data ?? EMPTY),
+    [usage.data, scoped, includes, projects],
+  );
   const costMode = useCostDisplay();
   const { current, previous, summary, calendar } = useMemo(() => {
     const today = new Date();
@@ -122,17 +131,20 @@ export function UsageView() {
       : key === NO_PROJECT ? t("usage.noProject")
       : isDefaultModel(key) ? (text ? t("usage.defaultModelOf", { agent: text }) : t("usage.defaultModel"))
       : text;
-  const metricText = (value: number) => formatMetric(value, prefs.metric, t);
+  const metricText = useCallback((value: number) => formatMetric(value, prefs.metric, t), [prefs.metric, t]);
   const { totals } = summary;
   const unpriced = useMemo(() => unpricedModels(current), [current]);
-  const dayFormat = new Intl.DateTimeFormat(i18n.resolvedLanguage, { day: "numeric", month: "short" });
-  const dayLabel = (day: string) => dayFormat.format(new Date(`${day}T12:00:00`));
+  const language = i18n.resolvedLanguage;
+  const dayLabel = useMemo(() => {
+    const format = new Intl.DateTimeFormat(language, { day: "numeric", month: "short" });
+    return (day: string) => format.format(new Date(`${day}T12:00:00`));
+  }, [language]);
   const vs = (now: number, before: number) => changeText(change(now, before));
   const failureRate = (x: UsageTotals) => (x.tasks ? x.failed / x.tasks : 0);
   const tokens = (x: UsageTotals) => x.tokensIn + x.tokensOut;
-  const toggle = (series: number) => setHidden((old) => {
+  const toggle = (key: string) => setHidden((old) => {
     const next = new Set(old);
-    if (!next.delete(series)) next.add(series);
+    if (!next.delete(key)) next.add(key);
     return next;
   });
 
@@ -158,12 +170,13 @@ export function UsageView() {
             options={USAGE_PERIODS.map((p) => [String(p), t("usage.days", { count: p })])}
             onChange={(v) => set({ period: Number(v) as UsagePeriod })} />
           <CsvMenu rows={current} projects={projects} group={prefs.group} period={prefs.period} label={label}
-            separator={prefs.csvSeparator ?? defaultCsvSeparator(i18n.resolvedLanguage)}
+            separator={prefs.csvSeparator ?? defaultCsvSeparator(i18n.resolvedLanguage)} countLabel={countLabel}
             onSeparatorChange={(csvSeparator) => set({ csvSeparator })} />
         </div>
       </header>
 
       {usage.isError && <p role="alert" className="text-failed text-sm">{t("usage.error")}</p>}
+      {loading && <p role="status" className="text-muted-fg text-sm">{t("usage.loading")}</p>}
       {scan.failed && <p role="alert" className="text-failed text-sm">{t("usage.scanError")}</p>}
 
       {totals.unpricedTokens > 0 && (
@@ -178,7 +191,7 @@ export function UsageView() {
         </p>
       )}
 
-      <dl aria-label={t("usage.totals")} className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-3">
+      {loaded && <dl aria-label={t("usage.totals")} aria-busy={loading} className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-3">
         {/* O custo segue Configurações → Geral → Custo mostrado: com o equivalente em API, soma as assinaturas. */}
         <Stat label={t("usage.totalCost")}
           value={`${shownTotalApprox(totals, costMode) ? "~" : ""}${money(shownTotal(totals, costMode))}`}
@@ -206,11 +219,11 @@ export function UsageView() {
           <Stat label={t("usage.apiEquivalent")} value={t("usage.apiEquivalentValue", { cost: money(totals.apiEquivalent) })}
             change={vs(totals.apiEquivalent, previous.apiEquivalent)} days={prefs.period} />
         )}
-      </dl>
+      </dl>}
 
       {/* Em telas largas o gráfico estica até a altura da coluna ao lado (limites de várias contas). */}
       <div className={cx("grid gap-6", global && "xl:grid-cols-[minmax(0,1fr)_22rem]")}>
-      <UsageChart summary={summary} metric={prefs.metric} hidden={hidden} focus={focus} onFocus={setFocus} onToggle={toggle}
+      {loaded && <UsageChart summary={summary} metric={prefs.metric} hidden={hidden} focus={focus} onFocus={setFocus} onToggle={toggle}
         label={label} dayLabel={dayLabel}
         title={t(`usage.chart.${prefs.metric}`, { unit: countLabel })}
         controls={(
@@ -231,7 +244,7 @@ export function UsageView() {
                 onChange={(v) => set({ metric: v as UsageMetric })} />
             </span>
           </>
-        )} />
+        )} />}
 
       {/* Ao lado do gráfico em telas largas; embaixo dele nas estreitas. */}
       {global && <aside aria-label={t("usage.planLimits")} className="flex min-w-0 flex-col gap-4">
@@ -282,11 +295,13 @@ function pointsText(diff: number, t: TFunction): string {
 
 type CsvKind = "daily" | "detailed";
 
-function CsvMenu({ rows, projects, group, period, separator, label, onSeparatorChange }: {
+function CsvMenu({ rows, projects, group, period, countLabel, separator, label, onSeparatorChange }: {
   rows: UsageRow[];
   projects: Project[];
   group: UsageGroup;
   period: UsagePeriod;
+  /** O que as linhas contam: tarefas, sessões ou as duas. */
+  countLabel: string;
   separator: CsvSeparator;
   label: (key: string, text: string) => string;
   onSeparatorChange: (separator: CsvSeparator) => void;
@@ -300,16 +315,11 @@ function CsvMenu({ rows, projects, group, period, separator, label, onSeparatorC
       : dailyCsv(rows, {
         projects, group, period, today, separator, label, costMode,
         headers: {
-          day: t("usage.csv.day"), group: t(`usage.group.${group}`), tasks: t("usage.metric.tasks"),
+          day: t("usage.csv.day"), group: t(`usage.group.${group}`), tasks: countLabel,
           failed: t("usage.failed"), cost: t("usage.csv.cost"), hours: t("usage.csv.hours"),
         },
       });
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = csvFileName(today);
-    link.click();
-    URL.revokeObjectURL(url);
+    saveCsv(csv, csvFileName(today));
   };
   return (
     <Menu onAction={(value) => download(value as CsvKind)}>

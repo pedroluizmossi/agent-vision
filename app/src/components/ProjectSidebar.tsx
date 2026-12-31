@@ -1,6 +1,6 @@
 import { useScope } from "@/lib/workspaces";
 import { ToolWindowMenu } from "@/components/workbench/ToolWindowMenu";
-import { memo, useMemo, type ReactNode } from "react";
+import { memo, useMemo, useRef, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -25,7 +25,7 @@ import { useUserSettings } from "@/lib/settings-context";
 import { FILTERS, type Filter } from "@/router-search";
 import { AddProjectDialog } from "./AddProjectDialog";
 import { applyFilter, filterCount, isFiltered } from "./sidebar/filters";
-import { type Group, groups, RECENT_SESSION_MS } from "./sidebar/groups";
+import { type Group, groups, RECENT_SESSION_MS, reuseGroups } from "./sidebar/groups";
 import { FolderGroup, ProjectGroup } from "./sidebar/ProjectGroups";
 import { HiddenFolders } from "./sidebar/HiddenFolders";
 import { SidebarJobs } from "./sidebar/SidebarJobs";
@@ -95,6 +95,7 @@ export const ProjectSidebar = memo(function ProjectSidebar({
   );
   const inScope = scope.includes;
   const hidden = useSidebarState((s) => s.hidden);
+  const drawnGroups = useRef<Group[]>([]);
   const [list, hiddenFolders] = useMemo(() => {
     const live = new Set(
       (terminals.data ?? []).filter((term) => term.exit_code == null && term.session_id).map((term) => `${term.agent}:${term.session_id}`),
@@ -102,8 +103,8 @@ export const ProjectSidebar = memo(function ProjectSidebar({
     const isSessionActive = (s: LocalSession) =>
       live.has(`${s.agent}:${s.id}`) ||
       (sessionActivity === "recent" && !s.archived && now - s.updated_at_ms < RECENT_SESSION_MS);
-    const all = groups(projects.data ?? [], tasks.data ?? [], filter, extra, local, isSessionActive, i18n.resolvedLanguage, settings.countSubtasks,
-      settings.countChats ? activeChats : undefined, hidden)
+    const all = drawnGroups.current = reuseGroups(drawnGroups.current, groups(projects.data ?? [], tasks.data ?? [], filter, extra, local, isSessionActive, i18n.resolvedLanguage, settings.countSubtasks,
+      settings.countChats ? activeChats : undefined, hidden))
       .filter((group) => inScope(group.project?.id));
     return [all.filter((group) => !group.hiddenBy), [...new Set(all.flatMap((group) => group.hiddenBy ?? []))]];
   }, [projects.data, tasks.data, filter, extra, local, terminals.data, sessionActivity, now, i18n.resolvedLanguage, settings.countSubtasks, settings.countChats, activeChats, inScope, hidden]);

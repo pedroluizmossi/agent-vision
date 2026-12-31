@@ -117,6 +117,13 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
                 let _ = writeln!(out);
                 last_speaker = "";
             }
+            EventKind::TurnNotes { notes } => {
+                let _ = writeln!(out, "> _O agent-vision avisou o agent:_");
+                for note in notes {
+                    let _ = writeln!(out, "> - {}", note.text());
+                }
+                let _ = writeln!(out);
+            }
             EventKind::Rewound { .. } => {
                 let _ = writeln!(out, "> _A conversa voltou a uma mensagem anterior: o que veio depois dela, até aqui, saiu do contexto do agent._\n");
                 last_speaker = "";

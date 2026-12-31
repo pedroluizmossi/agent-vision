@@ -73,9 +73,13 @@ def tool_error(value):
     return result
 
 
-def tool(name, description, input_schema):
-    """Uma ferramenta MCP (o nome final é ``<id do plugin>__<name>``)."""
-    return {"name": name, "description": description, "inputSchema": input_schema}
+def tool(name, description, input_schema, read_only=None):
+    """Uma ferramenta MCP (o nome final é ``<id do plugin>__<name>``). ``read_only`` diz se ela só consulta: a que diz
+    ``False`` não chega à tarefa que só lê."""
+    made = {"name": name, "description": description, "inputSchema": input_schema}
+    if read_only is not None:
+        made["annotations"] = {"readOnlyHint": read_only}
+    return made
 
 
 class Plugin:
@@ -280,8 +284,9 @@ def _dispatch(plugin, ctx, method, params):
         ctx.data_dir = params.get("data_dir")
         info = plugin.initialize(ctx, params)
         reply = dict(info) if isinstance(info, dict) else {}
-        if params.get("protocol", {}).get("version") == "1.1":
-            reply.setdefault("protocol", params["protocol"])
+        protocol = params.get("protocol")
+        if isinstance(protocol, dict) and protocol.get("version") == "1.1":
+            reply.setdefault("protocol", protocol)
         return reply
     if method in ("event", "schedule"):
         plugin.notify(ctx, method, params)

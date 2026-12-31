@@ -4,7 +4,8 @@
 //! Um `impl Manager` por assunto: `runner` (o `Runner`: esperas, execução da CLI, eventos e fim do
 //! turno), `live` (o processo vivo do Claude Code, ADR 0028), `tasks` (ciclo de vida),`task_data` (consulta e manutenção), `delegation`, `projects` (e
 //! worktrees), `presets`, `services` (configurações da janela Serviços), `accounts`, `sessions` (indexação e comms), `limits`,
-//! `login` (login das CLIs, a pedido), `problems` (o que não está bem, ADR 0105), `settings`, `subtask_limits` (os limites de subtarefas que o usuário
+//! `awake` (o computador não dorme com um agent trabalhando), `login` (login das CLIs, a pedido), `problems` (o que não está bem, ADR 0110), `settings`,
+//! `subtask_limits` (os limites de subtarefas que o usuário
 //! muda) e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
 //!
 //! # Regras das tarefas
@@ -91,7 +92,10 @@
 //!   `resume_interrupted` (manda `RESUME_MESSAGE` pela sessão).
 
 mod accounts;
+mod agent_helpers;
+pub use agent_helpers::{AgentHelpers, AgentHelpersPatch};
 mod avatars;
+pub mod awake;
 mod bots;
 mod browse;
 mod chat;
@@ -107,6 +111,8 @@ mod bot_registry;
 pub mod hub;
 mod conversation_links;
 mod jobs;
+mod limit_resume;
+pub use limit_resume::LIMIT_MESSAGE;
 mod limits;
 mod live;
 mod local_images;
@@ -136,16 +142,20 @@ mod settings;
 mod slots;
 mod stats;
 mod subtask_limits;
+mod suggestions;
+pub use suggestions::SUGGESTED_META;
 pub use subtask_limits::{PinnedLimits, SubtaskLimit, SubtaskLimits, SubtaskLimitsPatch};
 mod task_data;
 mod tasks;
 mod terminal;
+mod turn_notes;
 mod vault;
 mod service_prefs;
 mod watches;
 pub use watches::{Watching, title as watch_title};
 mod work;
 mod workflows;
+mod worktree_include;
 
 pub use deliveries::Reader;
 pub use live::PermissionAnswer;
@@ -329,6 +339,8 @@ struct Inner {
     cancelled_by: Mutex<HashMap<Uuid, crate::model::CancelledBy>>,
     /// Hora do último evento de cada tarefa com a CLI aberta (para achar agent parado).
     activity: Mutex<HashMap<Uuid, chrono::DateTime<Utc>>>,
+    /// Os servidores MCP que não abriram no processo vivo de cada tarefa ([`turn_notes`]). Trava folha.
+    mcp_down: Mutex<HashMap<Uuid, Vec<crate::turn_notes::NotedServer>>>,
     force_wake: tokio::sync::Notify,
     /// Avisa os `wait` de que chegou uma nota urgente (`notify_parent`).
     urgent_notes: tokio::sync::Notify,
@@ -336,6 +348,8 @@ struct Inner {
     mail: broadcast::Sender<Uuid>,
     /// Tarefas com um `wait` aberto, e quantos: o que chega sai na resposta dele, e não no meio do turno. Trava folha.
     in_wait: Mutex<HashMap<Uuid, usize>>,
+    /// O pedido para o computador não dormir ([`awake`]).
+    awake: awake::Shared,
     /// Pais parados com um achado grave esperando o prazo de juntar ([`Limits::finding_group_ms`]). Trava folha.
     waking: Mutex<std::collections::HashSet<Uuid>>,
     /// Os arquivos da worktree como cada revisor os leu ([`work`], `finish_review`). Trava folha.
@@ -858,6 +872,7 @@ impl Manager {
                 urgent_notes: tokio::sync::Notify::new(),
                 mail: broadcast::channel(1024).0,
                 in_wait: Mutex::default(),
+                awake: Default::default(),
                 waking: Mutex::default(),
                 review_seen: Mutex::default(),
                 binaries,
@@ -908,6 +923,7 @@ impl Manager {
                 claims: KeyLocks::default(),
                 verifying: KeyLocks::default(),
                 send_now: Mutex::default(),
+                mcp_down: Mutex::default(),
                 cancelled_by: Mutex::default(),
                 merging: Mutex::default(),
                 subtask_slots: Default::default(),

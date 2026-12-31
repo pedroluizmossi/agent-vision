@@ -7,6 +7,8 @@
 //! - **Segredo escrito na configuração não é copiado.** Uma referência (`${VAR}`, `bearer_token_env_var`,
 //!   `env_http_headers`) vira credencial por variável do daemon; um valor literal numa variável ou cabeçalho
 //!   que parece segredo ([`looks_secret`]) fica de fora, com um aviso e a nota na conexão.
+//! - O mesmo vale para os argumentos do comando ([`arguments`]): a conexão roda sem shell, então `${VAR:-padrão}` vira o padrão
+//!   e `${VAR}` fica como está, com aviso.
 //! - Cabeçalhos fixos que não são segredo também ficam de fora (a conexão não guarda cabeçalhos), com aviso.
 //! - O servidor do próprio agent-vision (`agent-vision`, `agent_vision`) não é candidato.
 //! - O nome vira um nome de conexão válido ([`connection_name`]).
@@ -67,6 +69,78 @@ fn env_reference(value: &str) -> Option<String> {
     crate::model::valid_env_name(name).then(|| name.to_owned())
 }
 
+/// `--api-key`, `--githubToken`: a opção leva um segredo. Só o fim do nome conta (`--token-file` e `--auth-type` não levam).
+/// `key` só com o que a faz segredo (`--api-key`): `--sort-key` e `--partition-key` são nomes de campo.
+fn secret_flag(flag: &str) -> bool {
+    let name = flag.trim_start_matches('-').to_ascii_lowercase();
+    let last = name.rsplit(['-', '_', '.']).next().unwrap_or_default();
+    let joined = name.replace(['-', '_', '.'], "");
+    flag.starts_with('-')
+        && (["token", "secret", "password", "passwd"].iter().any(|w| last.ends_with(w))
+            || ["pat", "pass"].contains(&last)
+            || joined == "key"
+            || ["apikey", "accesskey", "secretkey", "privatekey", "authkey"].iter().any(|w| joined.ends_with(w)))
+}
+
+/// Um caminho ou um endereço diz onde o segredo está, não o segredo (`--key ~/.ssh/id_rsa`).
+fn is_place(value: &str) -> bool {
+    ["/", "./", "../", "~", ".\\"].iter().any(|start| value.starts_with(start)) || value.contains("://") || value.get(1..3).is_some_and(|s| s == ":\\" || s == ":/")
+}
+
+/// Os argumentos do comando como a conexão os roda: sem segredo escrito e com o padrão no lugar de `${VAR:-padrão}`.
+/// Avisa em `warnings` o que mudou e devolve se algum segredo ficou de fora.
+fn arguments(command: &[String], warnings: &mut Vec<String>) -> (Vec<String>, bool) {
+    let mut out: Vec<String> = Vec::with_capacity(command.len());
+    let mut dropped = false;
+    for (i, raw) in command.iter().enumerate() {
+        let (arg, missing) = expand_defaults(raw);
+        let previous = out.last().filter(|_| i > 1).cloned().unwrap_or_default();
+        let (flag, value) = arg.split_once('=').filter(|(flag, _)| flag.starts_with('-')).unwrap_or((&previous, &arg));
+        let separate = flag == previous;
+        let written = !value.is_empty() && !value.starts_with('-') && missing.is_empty();
+        if i > 0 && written && ((secret_flag(flag) && !is_place(value)) || crate::redaction::redact(&arg) != arg) {
+            dropped = true;
+            // A opção sem o valor dela engoliria o argumento seguinte.
+            let named = secret_flag(flag) || (separate && ["--header", "-H", "--env", "-e"].contains(&flag));
+            if named {
+                warnings.push(format!("o valor de {flag} está escrito na configuração e não foi copiado"));
+                if separate {
+                    out.pop();
+                }
+            } else {
+                warnings.push("um argumento com segredo está escrito na configuração e não foi copiado".into());
+            }
+            continue;
+        }
+        for var in missing {
+            warnings.push(format!("o comando cita ${var}, que a conexão não troca pelo valor: ajuste o argumento"));
+        }
+        out.push(arg);
+    }
+    (out, dropped)
+}
+
+/// Troca cada `${VAR:-padrão}` pelo padrão. Devolve também as variáveis citadas sem padrão.
+fn expand_defaults(text: &str) -> (String, Vec<String>) {
+    let (mut out, mut missing) = (String::new(), Vec::new());
+    let mut rest = text;
+    while let Some(start) = rest.find("${") {
+        let Some(len) = rest[start..].find('}') else { break };
+        let reference = &rest[start..=start + len];
+        out.push_str(&rest[..start]);
+        match (env_reference(reference), env_default(reference)) {
+            (Some(_), Some(default)) => out.push_str(&default),
+            (var, _) => {
+                out.push_str(reference);
+                missing.extend(var);
+            }
+        }
+        rest = &rest[start + len + 1..];
+    }
+    out.push_str(rest);
+    (out, missing)
+}
+
 /// Um nome de conexão válido a partir do nome na CLI.
 pub fn connection_name(raw: &str) -> String {
     let mut name: String = raw
@@ -75,10 +149,13 @@ pub fn connection_name(raw: &str) -> String {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
         .collect();
-    while name.contains("__") {
-        name = name.replace("__", "_");
+    for (pair, one) in [("__", "_"), ("--", "-")] {
+        while name.contains(pair) {
+            name = name.replace(pair, one);
+        }
     }
-    let mut name: String = name.trim_start_matches(['-', '_']).chars().take(32).collect();
+    let name: String = name.trim_start_matches(['-', '_']).chars().take(32).collect();
+    let mut name = name.trim_end_matches(['-', '_']).to_owned();
     if name.is_empty() {
         name = "mcp".into();
     }
@@ -115,7 +192,6 @@ fn candidate(origin: &str, raw: Raw) -> Option<ConnectionCandidate> {
     let mut warnings = Vec::new();
     let mut credential: Option<Credential> = None;
     let mut secret_dropped = false;
-    let http = raw.url.is_some();
     if raw.kind.as_deref() == Some("sse") {
         warnings.push("o servidor usa o transporte SSE antigo; a conexão tenta Streamable HTTP na mesma URL".into());
     }
@@ -177,11 +253,16 @@ fn candidate(origin: &str, raw: Raw) -> Option<ConnectionCandidate> {
                 None => warnings.push(format!("a variável {key} tem um nome que a conexão não aceita")),
             }
         }
-        ConnectionTransport::Stdio { command: raw.command.clone(), env, cwd: raw.cwd.clone() }
+        let (command, dropped) = arguments(&raw.command, &mut warnings);
+        secret_dropped |= dropped;
+        ConnectionTransport::Stdio { command, env, cwd: raw.cwd.clone() }
     } else {
         return None;
     };
-    let _ = http;
+    // O Claude Code troca `${VAR}` também no endereço; a conexão leva o texto como está.
+    if let Some(part) = raw.url.iter().find(|part| part.split_once("${").is_some_and(|(_, rest)| rest.contains('}'))) {
+        warnings.push(format!("`{part}` cita uma variável, que a conexão não troca pelo valor: edite-a antes de usar"));
+    }
     let note = secret_dropped
         .then(|| format!("Importada do {origin} sem o segredo: defina a credencial (variável do daemon ou comando)."));
     let input = ConnectionInput {
@@ -309,7 +390,7 @@ impl Sources {
                 claude_files.push(file);
             }
         }
-        let codex_home = std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| home.join(".codex"));
+        let codex_home = std::env::var_os("CODEX_HOME").filter(|dir| !dir.is_empty()).map(std::path::PathBuf::from).unwrap_or_else(|| home.join(".codex"));
         Self {
             claude_files,
             codex_config: Some(codex_home.join("config.toml")),
@@ -329,6 +410,20 @@ fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
+/// Os servidores de um projeto. O Claude Code os abre na pasta dele, e a conexão, na pasta do usuário: o que cita um
+/// arquivo do projeto pelo caminho relativo (`./tools/mcp.js`) leva a pasta junto.
+fn from_project(project: &str, servers: &Value) -> Vec<ConnectionCandidate> {
+    let mut found = from_mcp_servers(&format!("claude:{project}"), servers);
+    for candidate in &mut found {
+        if let ConnectionTransport::Stdio { command, cwd: cwd @ None, .. } = &mut candidate.connection.transport
+            && command.iter().any(|part| !part.is_empty() && !crate::paths::is_absolute(part) && Path::new(project).join(part).exists())
+        {
+            *cwd = Some(project.to_owned());
+        }
+    }
+    found
+}
+
 /// Todos os candidatos, sem repetir o mesmo servidor (vale o primeiro achado).
 pub fn discover(sources: &Sources) -> Vec<ConnectionCandidate> {
     let mut out: Vec<ConnectionCandidate> = Vec::new();
@@ -336,12 +431,12 @@ pub fn discover(sources: &Sources) -> Vec<ConnectionCandidate> {
         let Some(doc) = read_json(file) else { continue };
         out.extend(from_mcp_servers("claude", &doc["mcpServers"]));
         for project in &sources.projects {
-            out.extend(from_mcp_servers(&format!("claude:{project}"), &doc["projects"][project]["mcpServers"]));
+            out.extend(from_project(project, &doc["projects"][project]["mcpServers"]));
         }
     }
     for project in &sources.projects {
         if let Some(doc) = read_json(&Path::new(project).join(".mcp.json")) {
-            out.extend(from_mcp_servers(&format!("claude:{project}"), &doc["mcpServers"]));
+            out.extend(from_project(project, &doc["mcpServers"]));
         }
     }
     if let Some(path) = &sources.codex_config
@@ -392,6 +487,34 @@ mod tests {
     }
 
     #[test]
+    fn segredo_escrito_nos_argumentos_nao_e_copiado() {
+        let import = |args: Value| {
+            let found = from_mcp_servers("claude", &json!({ "s": { "command": "npx", "args": args } })).remove(0);
+            let ConnectionTransport::Stdio { command, .. } = found.connection.transport else { panic!() };
+            (command[1..].join(" "), found.warnings.len(), found.connection.note.is_some())
+        };
+        let kept = |text: &str| (text.to_owned(), 0, false);
+        assert_eq!(import(json!(["-y", "srv", "--api-key", "abc123", "--verbose"])), ("-y srv --verbose".into(), 1, true));
+        assert_eq!(import(json!(["srv", "--githubToken=abc123"])), ("srv".into(), 1, true));
+        assert_eq!(import(json!(["-y", "ghp_0123456789abcdefghij", "org"])), ("-y org".into(), 1, true));
+        assert_eq!(import(json!(["mcp-remote", "https://s.com/mcp", "--header", "Authorization: Bearer 0123456789abcdef"])), ("mcp-remote https://s.com/mcp".into(), 1, true));
+        assert_eq!(import(json!(["srv", "--token-file", "/tmp/t", "--auth-type", "oauth", "--key", "--porta=80"])), kept("srv --token-file /tmp/t --auth-type oauth --key --porta=80"));
+        for text in ["ssh-mcp --user=root --key=/home/eu/.ssh/id_ed25519", "srv --private-key ~/.ssh/id_rsa", "srv --sort-key nome --partition-key=cliente", "srv --use-token https://x.com/mcp"] {
+            assert_eq!(import(json!(text.split(' ').collect::<Vec<_>>())), kept(text));
+        }
+    }
+
+    #[test]
+    fn variavel_nos_argumentos_vira_o_padrao_ou_um_aviso() {
+        let servers = json!({ "s": { "command": "srv", "args": ["--url=http://${HOST:-localhost}:${PORTA:-80}/x", "--token", "${TOKEN}"] } });
+        let found = from_mcp_servers("claude", &servers);
+        let ConnectionTransport::Stdio { command, .. } = &found[0].connection.transport else { panic!() };
+        assert_eq!(command, &["srv", "--url=http://localhost:80/x", "--token", "${TOKEN}"]);
+        assert!(found[0].warnings.len() == 1 && found[0].warnings[0].contains("$TOKEN"), "{:?}", found[0].warnings);
+        assert!(found[0].connection.note.is_none());
+    }
+
+    #[test]
     fn claude_http_com_bearer_por_variavel_e_stdio_com_segredo_literal() {
         let servers = json!({
             "docs": { "type": "http", "url": "https://docs.exemplo.com/mcp", "headers": { "Authorization": "Bearer ${DOCS_TOKEN}" } },
@@ -433,7 +556,7 @@ mod tests {
         let fixo = by("fixo");
         assert!(fixo.connection.credential.is_none());
         assert_eq!(fixo.warnings.len(), 2);
-        assert_eq!(by("Nome Estranho!").connection.name, "nome-estranho-");
+        assert_eq!(by("Nome Estranho!").connection.name, "nome-estranho");
     }
 
     #[test]
@@ -507,6 +630,33 @@ MODE = "dev"
         let found = discover(&sources);
         let names: Vec<_> = found.iter().map(|c| (c.origin.as_str(), c.source_name.as_str())).collect();
         assert_eq!(names, [("claude", "docs"), (format!("claude:{project_path}").as_str(), "proj"), ("omp", "omp-srv")]);
+    }
+
+    #[test]
+    fn servidor_do_projeto_com_caminho_relativo_leva_a_pasta_dele() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("tools")).unwrap();
+        std::fs::write(dir.path().join("tools/mcp.js"), "").unwrap();
+        let project = dir.path().display().to_string();
+        let servers = json!({ "mcpServers": {
+            "daqui": { "command": "node", "args": ["./tools/mcp.js"] },
+            "de-fora": { "command": "npx", "args": ["-y", "pacote"] },
+        } });
+        std::fs::write(dir.path().join(".mcp.json"), servers.to_string()).unwrap();
+        let found = discover(&Sources { projects: vec![project.clone()], ..Default::default() });
+        let cwd = |name: &str| match &found.iter().find(|c| c.source_name == name).unwrap().connection.transport {
+            ConnectionTransport::Stdio { cwd, .. } => cwd.clone(),
+            ConnectionTransport::Http { .. } => panic!(),
+        };
+        assert_eq!((cwd("daqui"), cwd("de-fora")), (Some(project), None));
+    }
+
+    #[test]
+    fn variavel_no_endereco_vira_aviso() {
+        let servers = json!({ "s": { "type": "http", "url": "https://s.com/${ORG}/mcp" }, "ok": { "command": "srv", "args": ["{x}"] } });
+        let found = from_mcp_servers("claude", &servers);
+        let warned = |name: &str| found.iter().find(|c| c.source_name == name).unwrap().warnings.iter().any(|w| w.contains("${ORG}"));
+        assert!(warned("s") && !warned("ok"));
     }
 
     #[test]

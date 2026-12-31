@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Menu, MenuContent, MenuItem, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@ui-sdk/react/menu";
+import { toast } from "@ui-sdk/react/toast";
 import { type BrowserTab, callBrowser, type DeviceSize, isBlank, usePicker, useImageUrl, useRecorder, useVisits } from "@/lib/browser-plugin";
 import { AGENT_SHORT_LABEL } from "@/api";
 import { ActionButton } from "@/components/ActionButton";
@@ -78,7 +79,10 @@ export function BrowserChrome(props: BrowserChromeProps) {
 
   const go = (url: string) => onNavigate({ url });
   const send = () => {
-    if (active) getActiveCompose()?.insert(t("nativeBrowser.reference", { title: name(active), url: active.url, tab: active.id }));
+    if (!active) return;
+    const compose = getActiveCompose();
+    if (compose) compose.insert(t("nativeBrowser.reference", { title: name(active), url: active.url, tab: active.id }));
+    else toast.error(t("nativeBrowser.noConversationPage"));
   };
   const step = (action: BrowserStep, Icon: typeof XIcon, enabled: boolean) => (
     <Button aria-label={t(`nativeBrowser.${action}`)} title={t(`nativeBrowser.${action}`)} disabled={!enabled} className="px-1.5" onClick={() => onNavigate({ action })}>

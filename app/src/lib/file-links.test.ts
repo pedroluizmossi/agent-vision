@@ -32,10 +32,11 @@ test("um trecho selecionado só é arquivo quando tem cara de caminho", () => {
   expect(selectedFile(" src/main.ts:42 ")).toEqual({ path: "src/main.ts", line: 42 });
   expect(selectedFile("`crates/core/src/a.rs:10:5`,")).toEqual({ path: "crates/core/src/a.rs", line: 10 });
   expect(selectedFile("a.rs:12")).toEqual({ path: "a.rs", line: 12 });
+  expect(selectedFile("git.1:20")).toEqual({ path: "git.1", line: 20 });
   expect(selectedFile("a.rs:12-20")).toEqual({ path: "a.rs", line: 12 });
   expect(selectedFile("src/a.rs:12-20")).toEqual({ path: "src/a.rs", line: 12 });
   expect(fileLink("README.md:10-20", true)).toEqual({ path: "README.md", line: 10 });
   expect(selectedFile("C:\\p\\a.rs")).toEqual({ path: "C:\\p\\a.rs" });
   expect(selectedFile("(/p/a.rs).")).toEqual({ path: "/p/a.rs" });
-  for (const text of ["", "Node.js", "e/ou", "veja src/main.ts", "https://a.com/b.js", "src/"]) expect(selectedFile(text)).toBeNull();
+  for (const text of ["", "Node.js", "e/ou", "veja src/main.ts", "https://a.com/b.js", "src/", "127.0.0.1:3000"]) expect(selectedFile(text)).toBeNull();
 });

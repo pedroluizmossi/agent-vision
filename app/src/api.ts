@@ -29,6 +29,13 @@ import type {
   PlannedWorkExternalLink as CorePlannedWorkExternalLink,
   PlannedWorkSyncDirection as CorePlannedWorkSyncDirection,
   AccountInfo,
+  AwakeSettings,
+  AwakeStatus,
+  AgentHelpers,
+  SuggestionAction,
+  TaskSuggestion,
+  TurnNote,
+  WrapUp,
   ActiveLine,
   ActiveLineKind,
   ActiveSession,
@@ -215,6 +222,8 @@ export type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, T
 import type { CacheTtl, WarmOutcome } from "@/bindings/core";
 import type { CodeModeSetting, CompactionLimit, CompactionSetting, InheritedLimit } from "@/bindings/core";
 export type { CodeModeSetting, CompactionLimit, CompactionSetting, InheritedLimit };
+import type { WorktreeIncludeSetting } from "@/bindings/core";
+export type { WorktreeIncludeSetting };
 export type { CacheTtl, WarmOutcome };
 import type { ChoiceSource, RunChoice, RunDefaults, SavedRunDefaults } from "@/bindings/core";
 export type { ChoiceSource, RunChoice, RunDefaults, SavedRunDefaults };
@@ -329,6 +338,13 @@ export type { Job, JobProgress, JobStatus, UsageAttempt };
 
 export type {
   AccountInfo,
+  AwakeSettings,
+  AwakeStatus,
+  AgentHelpers,
+  SuggestionAction,
+  TaskSuggestion,
+  TurnNote,
+  WrapUp,
   Attachment,
   Delivery,
   DeliveryReason,
@@ -1996,6 +2012,11 @@ export const api = {
     request<Task>(`/tasks/${id}/questions/${number}/answer`, { method: "POST", body: JSON.stringify(answer) }),
   sendMessage: (id: string, text: string, options: MessageOptions = {}) =>
     request<Task>(`/tasks/${id}/messages`, { method: "POST", body: JSON.stringify({ text, ...options }) }),
+  /** O clique numa tarefa que o agent sugeriu (`suggest_task`). Devolve a tarefa da conversa. */
+  resolveSuggestion: (id: string, number: number, action: SuggestionAction) =>
+    request<Task>(`/tasks/${id}/suggestions/${number}`, { method: "POST", body: JSON.stringify({ action }) }),
+  /** Desmarca a volta sozinha depois do limite do plano (ADR 0106). */
+  cancelLimitResume: (id: string) => request<Task>(`/tasks/${id}/limit-resume`, { method: "DELETE" }),
   /** Tira uma mensagem da fila da conversa sem enviá-la. */
   unqueueMessage: (id: string, item: string) => request<Task>(`/tasks/${id}/queue/${item}`, { method: "DELETE" }),
   /**
@@ -2178,6 +2199,12 @@ export const api = {
     request<TaskService>(`/tasks/${taskId}/services/${serviceId}/${action}`, { method: "POST" }),
   /** Sugestões dos perfis de linguagem para o projeto, menos as já cadastradas. Só sugere. */
   resourceLimits: () => request<ResourceLimitsStatus>("/resource-limits"),
+  /** Não deixar o computador dormir com um agent trabalhando: a escolha e o estado de agora. */
+  agentHelpers: () => request<AgentHelpers>("/agent-helpers"),
+  /** Só o que veio muda. */
+  saveAgentHelpers: (change: Partial<AgentHelpers>) => request<AgentHelpers>("/agent-helpers", { method: "PUT", body: JSON.stringify(change) }),
+  awake: () => request<AwakeStatus>("/awake"),
+  saveAwake: (settings: AwakeSettings) => request<AwakeStatus>("/awake", { method: "PUT", body: JSON.stringify(settings) }),
   /** Se saiu uma versão nova. O daemon guarda a resposta por horas; `refresh` consulta de novo. */
   update: (refresh = false) => request<UpdateStatus>(`/update${refresh ? "?refresh=true" : ""}`),
   /** O canal de atualização desta máquina. Não consulta nada de fora. */
@@ -2277,6 +2304,10 @@ export const api = {
   codeMode: () => request<CodeModeSetting>("/claude-code-mode"),
   setCodeMode: (enabled: boolean) =>
     request<CodeModeSetting>("/claude-code-mode", { method: "PUT", body: JSON.stringify({ enabled }) }),
+  /** Se as worktrees novas recebem os arquivos do `.worktreeinclude` do projeto. */
+  worktreeInclude: () => request<WorktreeIncludeSetting>("/worktree-include"),
+  setWorktreeInclude: (enabled: boolean) =>
+    request<WorktreeIncludeSetting>("/worktree-include", { method: "PUT", body: JSON.stringify({ enabled }) }),
   /** O limite de compactação de cada CLI (ADR 0075); `null` herda dela. */
   compaction: () => request<CompactionSetting[]>("/compaction"),
   setCompaction: (agent: AgentKind, tokens: number | null) =>

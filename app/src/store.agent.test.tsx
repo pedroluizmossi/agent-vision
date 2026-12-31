@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, ApiError, type InstalledPackage, type PackageItem, type PluginInfo, type StorePackage, type StoreView } from "@/api";
+import { toast } from "@ui-sdk/react/toast";
 import { THEME_VARS } from "@/lib/package-themes";
 import { createAppRouter } from "@/router";
 import { check, openTab, resetSettingsTest, run, saved, setupDaemon } from "@/test/settings-app";
@@ -307,4 +308,30 @@ test("sem nada instalado, o app não consulta a loja por conta própria", async 
   await waitFor(() => expect(api.packages).toHaveBeenCalled());
   await screen.findAllByRole("link", { name: "Loja" });
   expect(api.store).not.toHaveBeenCalled();
+});
+
+test("a busca aceita as palavras fora de ordem e o tipo, e Recarregar diz quando não deu", async () => {
+  open();
+  await card("Neve");
+  const search = screen.getByRole("searchbox", { name: "Buscar na loja" });
+  fireEvent.change(search, { target: { value: "claro tema" } });
+  await waitFor(() => expect(screen.queryByRole("listitem", { name: "Axolote" })).toBeNull());
+  expect(await card("Neve")).toBeTruthy();
+  vi.mocked(api.store).mockRejectedValue(new Error("daemon parado"));
+  const warn = vi.spyOn(toast, "error");
+  fireEvent.click(screen.getByRole("button", { name: "Consultar a loja de novo" }));
+  await waitFor(() => expect(warn).toHaveBeenCalledWith("A loja não respondeu: daemon parado"));
+  expect(await card("Neve")).toBeTruthy();
+});
+
+test("o plugin instalado cuja aprovação não dá para ler não vira uma falha de instalação", async () => {
+  const ok = vi.spyOn(toast, "success");
+  const bad = vi.spyOn(toast, "error");
+  store = view([todo]);
+  open();
+  const item = await card("My TODO");
+  vi.mocked(api.plugins).mockRejectedValue(new Error("fora do ar"));
+  press(item, "Instalar");
+  await waitFor(() => expect(ok).toHaveBeenCalledWith("My TODO está instalado", { description: "Não deu para conferir se ele está ligado. Veja em Instalados." }));
+  expect(bad).not.toHaveBeenCalled();
 });

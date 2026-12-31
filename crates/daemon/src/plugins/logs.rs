@@ -88,7 +88,10 @@ impl PluginLog {
 
     pub fn protect(&self, values: Vec<String>) {
         // Uma credencial vazia (variável definida sem valor) trocaria o "nada" entre cada caractere.
-        *self.secrets.lock().unwrap() = values.into_iter().filter(|v| !v.is_empty()).collect();
+        let mut values: Vec<String> = values.into_iter().filter(|v| !v.is_empty()).collect();
+        // Do maior para o menor: trocada antes, a credencial que é o começo de outra deixaria o resto dela à mostra.
+        values.sort_by_key(|v| std::cmp::Reverse(v.len()));
+        *self.secrets.lock().unwrap() = values;
     }
 
     pub fn redact(&self, text: &str) -> String {
@@ -149,6 +152,13 @@ mod tests {
         let log = PluginLog::new(None, "x");
         log.protect(vec![String::new(), "segredo".into()]);
         assert_eq!(log.redact("abc segredo"), "abc …");
+    }
+
+    #[test]
+    fn credencial_que_comeca_outra_nao_deixa_o_resto_a_mostra() {
+        let log = PluginLog::new(None, "x");
+        log.protect(vec!["chave".into(), "chave-longa".into()]);
+        assert_eq!(log.redact("a=chave b=chave-longa"), "a=… b=…");
     }
 
     use super::*;

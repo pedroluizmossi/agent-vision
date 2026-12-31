@@ -214,3 +214,13 @@ test("a lateral aplica as preferências salvas sem esconder o estado das tarefas
   expect(within(sidebar).queryByRole("button", { name: "Filtros adicionais de tarefas" })).toBeNull();
   expect(within(sidebar).queryByText(app.path)).toBeNull();
 });
+
+test("um link que não fala do filtro da lateral não o apaga", async () => {
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/?filter=active"] }));
+  await router.navigate({ to: "/usage" });
+  expect(router.state.location.search).toEqual({ filter: "active" });
+  // Voltar a Todas continua limpando.
+  await router.navigate({ to: ".", search: { filter: "all" } });
+  await router.navigate({ to: "/bots" });
+  expect((router.state.location.search as { filter?: string }).filter ?? "all").toBe("all");
+});

@@ -1,4 +1,4 @@
-//! O que o assistente opera além das tarefas: serviços, workflows, agendamentos, bots, as perguntas dos agents (ADR 0106) e as
+//! O que o assistente opera além das tarefas: serviços, workflows, agendamentos, bots, as perguntas dos agents (ADR 0111) e as
 //! preferências do usuário (ADR 0108).
 //!
 //! - **Aqui só se confere e se chama.** Quem executa é a função que já atende o app, a CLI e os bots: nada existe só para ele.

@@ -39,7 +39,7 @@ export function BotsHomeBlock({ tasks }: { tasks: readonly Task[] }) {
   const upcoming = upcomingSchedules(schedules.data ?? []);
   const runs = botRuns(tasks);
   // Só com os dois: com um só, "nenhum bot" ou "bot removido" seriam palpite.
-  const loaded = summaries.isSuccess && schedules.isSuccess;
+  const loaded = summaries.data !== undefined && schedules.data !== undefined;
   const empty = loaded && bots.length === 0 && (schedules.data ?? []).length === 0;
 
   return (
@@ -62,7 +62,7 @@ export function BotsHomeBlock({ tasks }: { tasks: readonly Task[] }) {
           </div>
         )}
       </div>
-      {summaries.isError || schedules.isError ? (
+      {summaries.isLoadingError || schedules.isLoadingError ? (
         <p role="alert" className="text-failed mt-2 text-sm">{t("home.bots.error")}</p>
       ) : !loaded ? (
         <p role="status" className="av-shimmer text-muted-fg mt-2 text-sm">{t("home.bots.loading")}</p>
@@ -82,7 +82,7 @@ export function BotsHomeBlock({ tasks }: { tasks: readonly Task[] }) {
             <ul aria-label={t("home.bots.upcoming")} className="mt-1.5 flex flex-col gap-1.5">
               {upcoming.map((schedule) => (
                 <li key={schedule.id} aria-label={schedule.name} className="border-line hover:bg-muted relative flex items-center gap-3 rounded-lg border px-3 py-2">
-                  <UpcomingSchedule schedule={schedule} bots={summaries.isSuccess ? byId : undefined} projects={projects} presets={presets} now={now} />
+                  <UpcomingSchedule schedule={schedule} bots={summaries.data ? byId : undefined} projects={projects} presets={presets} now={now} />
                 </li>
               ))}
             </ul>

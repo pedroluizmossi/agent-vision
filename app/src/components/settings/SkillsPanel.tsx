@@ -34,6 +34,8 @@ import { useQueryClient } from "@tanstack/react-query";
 
 const TEMPLATE = "---\nname: \ndescription: \n---\n\n";
 const SKILL_MD = "SKILL.md";
+/** Com poucas, a biblioteca inteira cabe à vista: a busca só ocuparia espaço. */
+const SEARCH_FROM = 8;
 
 /** O nome de uma origem (`claude`, `agents`...), com o plugin ou projeto quando houver. */
 function useOriginLabel() {
@@ -65,6 +67,13 @@ export function SkillsPanel() {
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const list = skills.data ?? [];
+  const [query, setQuery] = useState("");
+  const searching = list.length >= SEARCH_FROM;
+  const words = searching ? query.toLowerCase().split(/\s+/).filter(Boolean) : [];
+  const shown = list.filter((skill) => {
+    const text = `${skill.name} ${skill.description}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
 
   return (
     <section aria-labelledby="skills-title" className="flex flex-col gap-4">
@@ -85,14 +94,21 @@ export function SkillsPanel() {
         </div>
       </div>
 
-      {skills.isError ? (
+      {searching && (
+        <Input type="search" value={query} onChange={(e) => setQuery(e.currentTarget.value)}
+          aria-label={t("skills.search")} placeholder={t("skills.search")} spellCheck={false} />
+      )}
+      {skills.isRefetchError && <p role="alert" className="text-failed text-sm">{skills.error.message}</p>}
+      {skills.isLoadingError ? (
         <p role="alert" className="text-failed text-sm">{skills.error.message}</p>
       ) : skills.isPending ? (
         <p role="status" className="av-shimmer text-muted-fg text-sm">{t("skills.loading")}</p>
       ) : list.length === 0 ? (
         <p className="text-muted-fg text-sm">{t("skills.empty")}</p>
+      ) : shown.length === 0 ? (
+        <p role="status" className="text-muted-fg text-sm">{t("skills.noMatch")}</p>
       ) : (
-        groupByOrigin(list, skillOrigin).map((group) => (
+        groupByOrigin(shown, skillOrigin).map((group) => (
           <section key={group.origin} aria-labelledby={`skills-group-${group.origin}`} className="flex flex-col gap-2">
             <OriginHeading id={`skills-group-${group.origin}`} origin={group.origin} total={group.items.length} />
             <ul aria-labelledby={`skills-group-${group.origin}`} className="flex flex-col gap-2">
@@ -124,7 +140,7 @@ function SkillCard({ skill }: { skill: Skill }) {
     void save.mutateAsync({ name: skill.name, [key]: value }).catch(failed);
   };
   const source = skill.source;
-  const usedBy = [...(skill.presets ?? []), ...(skill.projects ?? [])];
+  const usedBy = [...(skill.presets ?? []), ...(skill.projects ?? []), ...(skill.workspaces ?? [])];
 
   const update = async () => {
     if (!source) return;
@@ -191,6 +207,7 @@ function SkillCard({ skill }: { skill: Skill }) {
           {[
             (skill.presets?.length ?? 0) > 0 && t("skills.usedPresets", { names: skill.presets?.join(", ") }),
             (skill.projects?.length ?? 0) > 0 && t("skills.usedProjects", { names: skill.projects?.join(", ") }),
+            (skill.workspaces?.length ?? 0) > 0 && t("skills.usedWorkspaces", { names: skill.workspaces?.join(", ") }),
           ]
             .filter(Boolean)
             .join(" · ")}

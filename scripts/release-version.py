@@ -16,7 +16,7 @@ VERSION = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 
 def prepare(root, new=None, tag=None, beta=None):
     cargo = root / "Cargo.toml"
-    manifest = tomllib.loads(cargo.read_text())["workspace"]
+    manifest = tomllib.loads(cargo.read_text(encoding="utf-8"))["workspace"]
     old = manifest["package"]["version"]
     if not re.fullmatch(VERSION, old) or (tag is not None and tag != f"v{old}"):
         raise ValueError(f"versão {old} incompatível com a tag {tag}")
@@ -36,18 +36,18 @@ def prepare(root, new=None, tag=None, beta=None):
             raise ValueError(f"versão ausente ou divergente em {path.name}")
         return text
 
-    updates[cargo] = replace(cargo, cargo.read_text(), r'(^\[workspace\.package\]\s+version = ")')
+    updates[cargo] = replace(cargo, cargo.read_text(encoding="utf-8"), r'(^\[workspace\.package\]\s+version = ")')
     for path in [root / "app/package.json", root / "app/src-tauri/tauri.conf.json"]:
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         if json.loads(text)["version"] != old:
             raise ValueError(f"versão divergente em {path.name}")
         updates[path] = replace(path, text, r'(^  "version": ")')
 
     lock = root / "Cargo.lock"
-    text = lock.read_text()
+    text = lock.read_text(encoding="utf-8")
     for pattern in manifest["members"]:
         for path in root.glob(pattern + "/Cargo.toml"):
-            package = tomllib.loads(path.read_text())["package"]
+            package = tomllib.loads(path.read_text(encoding="utf-8"))["package"]
             if package.get("version") == {"workspace": True}:
                 name = re.escape(package["name"])
                 text = replace(lock, text, rf'(^\[\[package\]\]\nname = "{name}"\nversion = ")')

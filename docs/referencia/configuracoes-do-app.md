@@ -39,6 +39,28 @@ O bloco **Renderização gráfica (Linux)** aparece apenas no app desktop Linux 
 O bloco **Assistente de configuração** reabre o assistente da primeira abertura (idioma, tema e avisos, agents,
 projeto, padrões de delegação, ligações e primeira tarefa; ver [App desktop](../guias/app/README.md#primeiros-passos)).
 
+### Sono do computador
+
+O bloco **Sono do computador** (guardado pelo daemon, vale na hora) impede que o computador durma por inatividade no meio de um turno e
+mostra se ele está segurando agora.
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Não deixar o computador dormir com agent trabalhando** | Ligado, Desligado | Ligado | segura enquanto houver uma tarefa trabalhando, também com comandos em segundo plano, e solta alguns segundos depois da última |
+| **Também na bateria** | Ligado, Desligado | Desligado | desligado, o computador pode dormir enquanto a bateria descarrega; ao ligar na tomada, volta a segurar em até 30 segundos |
+
+- **O que não conta:** tarefa parada, na fila (horário, limite, vaga), esperando a sua resposta ou esperando uma subtarefa, que conta por si. A tarefa
+  [aberta no terminal](../guias/app/terminais.md) conta até 15 minutos depois da última coisa que a CLI escreveu na conversa.
+- **O que ainda faz dormir:** fechar a tampa ou suspender à mão pode suspender mesmo assim. Em alguns sistemas Linux acontece o
+  contrário, e o pedido de suspender é recusado enquanto o agent trabalha.
+- **A tela** apaga e bloqueia como sempre. A exceção é o Linux que recusa segurar o sono (uma sessão remota, por exemplo): ali o agent-vision
+  segura só a inatividade, e alguns ambientes usam esse sinal para apagar ou bloquear a tela.
+- **Requisitos:** no Linux, o `systemd-inhibit` (do systemd); no Windows, nada. Sem ele, ou se o sistema recusar, o bloco mostra
+  **Não disponível neste sistema** com o motivo, e o daemon só tenta de novo ao reiniciar ou quando você muda a opção. Se o
+  sistema só demorou a responder, ele tenta outra vez a cada 30 segundos enquanto houver trabalho.
+
+Para conferir por fora: `systemd-inhibit --list` no Linux, `powercfg /requests` (como administrador) no Windows.
+
 ## Uso e custos
 
 | Opção | Valores | Padrão | O que faz |
@@ -241,6 +263,7 @@ aparecem no Claude Code. O limite na barra do contexto da conversa (**Mudar**) a
 | **Abrir o Delegar com as Opções expandidas** | Ligado, Desligado | Desligado | mostra logo agent, modelo, execução e limites, em vez de só o resumo |
 | **Avisar de pedido repetido no Delegar** | Ligado, Desligado | Ligado | aponta uma tarefa parecida do mesmo projeto na fila, rodando ou concluída nas últimas 24 h |
 | **Avisar no Delegar quando as tarefas param com o app** | Ligado, Desligado | Ligado | com o [daemon embutido](../comecar/daemon-e-app.md#daemon-embutido-no-app), o Delegar lembra que fechar o app para as tarefas |
+| **Copiar os arquivos do .worktreeinclude para as worktrees** | Ligado, Desligado | Ligado | as tarefas isoladas novas recebem os [arquivos ignorados que o projeto lista](../conceitos/worktrees.md#arquivos-que-o-git-ignora); fica no daemon |
 | **Preferências para os agents** **(daemon)** | até 20 frases de até 300 caracteres | nenhuma | vão nas instruções de toda tarefa nova, de qualquer agent ([Delegar](../guias/app/delegar.md#preferências-para-os-agents)) |
 
 ### Monitoramento
@@ -274,6 +297,20 @@ para todo o sistema, nas tarefas e conversas novas. Veja [Painéis montados pelo
 | **Interfaces de ferramentas** | Uma linha, Interface inteira, Nada | Uma linha | o que a conversa mostra quando um agent usa uma ferramenta com [interface própria](../guias/app/tarefa.md#interfaces-de-ferramentas). Quem tinha desligado **Mostrar interfaces de MCP Apps** fica com **Nada** |
 | **Abrir subtarefa do índice** | Ao lado, Na tela inteira | Ao lado | onde abre a subtarefa clicada no índice; restaurar o padrão volta também a largura do painel |
 | **Detalhe da conversa** | Normal, Pensamento, Detalhado | Pensamento | o que a conversa mostra: respostas e ferramentas; mais o raciocínio do modelo; ou também as linhas técnicas da CLI. O cabeçalho da conversa muda a mesma opção |
+
+#### Ajudas ao agent
+
+Guardadas pelo daemon, valem para todo o sistema.
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Avisar o agent do que mudou em volta da conversa** | Ligado, Desligado | Ligado | junta à sua mensagem os [avisos ao agent](../guias/app/tarefa.md#avisos-ao-agent): pull request mesclado, outra branch, outra tarefa na pasta, turno cortado e servidor MCP que não abriu |
+| **Deixar o agent sugerir tarefas** | Ligado, Desligado | Ligado | mostra as [tarefas que ele sugere](../guias/app/tarefa.md#sugestões-do-agent) num cartão da conversa |
+| **Fechar o trabalho com resumo e próximos passos** | Ligado, Desligado | Ligado | o [cartão do fim do trabalho](../guias/app/tarefa.md#resumo-e-próximos-passos) |
+| **Continuar quando o limite do plano renovar** | Ligado, Desligado | Desligado | a conversa parada no limite [continua sozinha](../guias/app/tarefa.md#continuar-quando-o-limite-renovar) e gasta do plano sem perguntar na hora |
+
+Uma sessão que já está aberta fica com as ferramentas que recebeu ao abrir. Nela, a mudança nas sugestões e no resumo aparece quando a CLI
+reabrir. Desligar a última opção desmarca as conversas que iam continuar.
 
 ### Editor
 

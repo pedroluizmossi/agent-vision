@@ -28,6 +28,8 @@ enum Mode {
 }
 
 const ACTIVITY_TAIL: usize = 200;
+/// Tarefas cuja atividade é lida ao mesmo tempo na abertura.
+const ACTIVITY_READS: usize = 8;
 
 /// Espera antes de reconectar: dobra a cada tentativa que falha, até o teto.
 const RETRY_MIN: Duration = Duration::from_millis(500);
@@ -184,19 +186,14 @@ impl<W: Write> Watch<W> {
         let limit = if self.all { self.limit } else { 1000 };
         let tasks = client.tasks(limit, &TaskQuery { active: !self.all, ..Default::default() }).await?;
         let mut state = State::default();
-        for task in tasks {
-            if self.mode == Mode::Screen {
-                let activity = match self.state.activity.get(&task.id) {
-                    Some(known) => Some(known.clone()),
-                    None if !task.status.is_idle() => load_activity(client, task.id).await,
-                    None => None,
-                };
-                if let Some(activity) = activity {
-                    state.activity.insert(task.id, activity);
-                }
-            }
-            state.tasks.insert(task.id, task);
+        if self.mode == Mode::Screen {
+            let working = tasks.iter().filter(|task| !task.status.is_idle()).map(|task| async {
+                let known = self.state.activity.get(&task.id).cloned();
+                Some((task.id, if known.is_some() { known } else { load_activity(client, task.id).await }?))
+            });
+            state.activity = futures_util::stream::iter(working).buffer_unordered(ACTIVITY_READS).filter_map(std::future::ready).collect().await;
         }
+        state.tasks = tasks.into_iter().map(|task| (task.id, task)).collect();
         // As linhas e o JSON contam o fim de cada tarefa: a que acabou no intervalo não vem na lista das ativas.
         if self.mode != Mode::Screen {
             for (id, task) in &self.state.tasks {
@@ -286,9 +283,14 @@ impl<W: Write> Watch<W> {
                 self.forget_old();
             }
             BusMessage::TaskEvent(ev) if self.mode == Mode::Screen => {
-                if let Some(a) = render::activity(&ev.kind) {
-                    self.state.activity.insert(ev.task_id, a);
+                // De um chat do painel, ou atrasado de uma tarefa parada, não há linha que o mostre. Um texto que chega aos poucos
+                // repete a atividade: redesenhar a cada pedaço só gastaria o terminal.
+                let works = self.state.tasks.get(&ev.task_id).is_some_and(|task| !task.status.is_idle());
+                let Some(activity) = render::activity(&ev.kind).filter(|_| works) else { return Ok(()) };
+                if self.state.activity.get(&ev.task_id) == Some(&activity) {
+                    return Ok(());
                 }
+                self.state.activity.insert(ev.task_id, activity);
             }
             BusMessage::TaskDeleted(id) => {
                 self.state.tasks.remove(&id);
@@ -533,6 +535,25 @@ mod tests {
             ("nova".to_owned(), TaskStatus::Running),
             ("segue".to_owned(), TaskStatus::Failed),
         ]);
+    }
+
+    #[test]
+    fn so_a_atividade_nova_de_uma_tarefa_da_lista_redesenha() {
+        let (works, waits, chat) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        let mut watch = Watch { all: false, limit: 20, mode: Mode::Screen, out: Vec::new(), state: State::default() };
+        for (id, status) in [(works, "running"), (waits, "waiting")] {
+            watch.state.tasks.insert(id, task_fixture(id, status));
+        }
+        let mut drawn = |id: Uuid, text: &str| {
+            watch.out.clear();
+            watch.handle(BusMessage::TaskEvent(event_fixture(id, 1, EventKind::Message { text: text.into() }))).unwrap();
+            (!watch.out.is_empty(), watch.state.activity.len())
+        };
+        assert_eq!(drawn(works, "lendo"), (true, 1));
+        assert_eq!(drawn(works, "lendo"), (false, 1), "o mesmo de novo");
+        assert_eq!(drawn(works, "gravando"), (true, 1));
+        assert_eq!(drawn(chat, "oi"), (false, 1), "um chat do painel não está na lista");
+        assert_eq!(drawn(waits, "tarde"), (false, 1), "quem espera não tem atividade");
     }
 
     #[tokio::test]

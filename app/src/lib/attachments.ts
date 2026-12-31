@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { toast } from "@ui-sdk/react/toast";
 import { api } from "@/api";
 import i18n from "@/lib/i18n";
-import { saveFromUrl } from "@/lib/image-actions";
+import { saveBlob } from "@/lib/image-actions";
 
 /** Maior anexo que o daemon aceita (`MAX_ATTACHMENT_BYTES`). Conferido aqui para o aviso sair antes do envio. */
 export const MAX_ATTACHMENT_BYTES = 10 << 20;
@@ -71,10 +71,7 @@ export function useAttachment(taskId: string, name: string, enabled = true): { u
 /** Busca o anexo no daemon e o salva com o nome que o usuário reconhece. */
 export async function downloadAttachment(taskId: string, name: string): Promise<void> {
   try {
-    const url = URL.createObjectURL(await api.attachmentBlob(taskId, name));
-    saveFromUrl(url, attachmentLabel(name));
-    // O navegador lê a URL depois do clique: soltar na hora cancelaria o download.
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    saveBlob(await api.attachmentBlob(taskId, name), attachmentLabel(name));
   } catch (error) {
     toast.error(i18n.t("transcript.downloadError"), { description: error instanceof Error ? error.message : String(error) });
   }

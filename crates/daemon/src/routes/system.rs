@@ -29,6 +29,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/system/tools", get(system_tools))
         .route("/api/problems", get(problems))
         .route("/api/resource-limits", get(resource_limits).put(set_resource_limits))
+        .route("/api/awake", get(awake).put(set_awake))
         .route("/api/subtask-limits", put(set_subtask_limits))
         .route("/api/system/live-sessions", get(live_sessions))
         .route("/api/system/live-sessions/close-idle", post(close_idle_live_sessions))
@@ -292,6 +293,15 @@ async fn set_resource_limits(State(s): State<AppState>, Json(settings): Json<av_
     respond(blocking(&s.manager, move |m| m.set_resource_limits(settings)).await)
 }
 
+/// Não deixar o computador dormir com um agent trabalhando (`av_core::awake`): só do token mestre (sem linha em `scopes::ROUTES`).
+async fn awake(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| m.awake()).await)
+}
+
+async fn set_awake(State(s): State<AppState>, Json(settings): Json<av_core::awake::AwakeSettings>) -> Response {
+    respond(s.manager.set_awake(settings).await)
+}
+
 /// Os limites de subtarefas (`av_core::manager::SubtaskLimits`), aplicados sem reiniciar. Só o token mestre: um agent não
 /// aumenta o próprio teto.
 async fn set_subtask_limits(State(s): State<AppState>, Json(change): Json<av_core::manager::SubtaskLimitsPatch>) -> Response {
@@ -537,6 +547,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn computador_acordado_nasce_ligado_so_na_tomada_e_so_o_token_mestre_muda() {
+        let manager = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let uri = "/api/awake";
+        // Sem o `serve`, ninguém pede nada ao sistema.
+        let fresh = json!({ "settings": { "enabled": true, "on_battery": false }, "state": "unavailable", "reason": null });
+        assert_eq!(call(&app, uri).await, (200.try_into().unwrap(), fresh));
+        let (status, body) = send(&app, Method::PUT, uri, json!({ "enabled": false, "on_battery": true }), TEST_TOKEN).await;
+        assert_eq!((status, &body["state"], &body["settings"]["on_battery"]), (200, &json!("off"), &json!(true)));
+        assert_eq!(call(&app, uri).await.1, body);
+
+        let every: Vec<&str> = crate::scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (_, created) = send(&app, Method::POST, "/api/tokens", json!({ "name": "tudo", "scopes": every }), TEST_TOKEN).await;
+        let (status, _) = send(&app, Method::PUT, uri, json!({ "enabled": true }), created["token"].as_str().unwrap()).await;
+        assert_eq!(status, 403);
+    }
+
+    #[tokio::test]
     async fn code_mode_nasce_desligado_e_so_o_token_mestre_muda() {
         let manager = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
         let app = router(manager, &Config::for_tests());
@@ -549,6 +577,46 @@ mod tests {
         let every: Vec<&str> = crate::scopes::ALL.iter().map(|(name, _)| *name).collect();
         let (_, created) = send(&app, Method::POST, "/api/tokens", json!({ "name": "tudo", "scopes": every }), TEST_TOKEN).await;
         let (status, _) = send(&app, Method::PUT, uri, json!({ "enabled": false }), created["token"].as_str().unwrap()).await;
+        assert_eq!(status, 403);
+    }
+
+    #[tokio::test]
+    async fn ajudas_ao_agent_mudam_uma_a_uma_e_so_pelo_token_mestre() {
+        let manager = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let uri = "/api/agent-helpers";
+        let fresh = json!({ "turn_notes": true, "resume_on_limit": false, "suggest_tasks": true, "wrap_up": true });
+        assert_eq!(call(&app, uri).await, (200.try_into().unwrap(), fresh));
+        let changed = json!({ "turn_notes": true, "resume_on_limit": true, "suggest_tasks": true, "wrap_up": true });
+        assert_eq!(send(&app, Method::PUT, uri, json!({ "resume_on_limit": true }), TEST_TOKEN).await, (200.try_into().unwrap(), changed.clone()));
+        assert_eq!(call(&app, uri).await.1, changed);
+        assert_eq!(send(&app, Method::PUT, uri, json!({ "outra": true }), TEST_TOKEN).await.0, 422);
+
+        let every: Vec<&str> = crate::scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (_, created) = send(&app, Method::POST, "/api/tokens", json!({ "name": "tudo", "scopes": every }), TEST_TOKEN).await;
+        let token = created["token"].as_str().unwrap();
+        let task = uuid::Uuid::new_v4();
+        assert_eq!(send(&app, Method::PUT, uri, json!({ "wrap_up": false }), token).await.0, 403);
+        assert_eq!(send(&app, Method::POST, &format!("/api/tasks/{task}/suggestions/1"), json!({ "action": "start" }), token).await.0, 403);
+        assert_eq!(send(&app, Method::DELETE, &format!("/api/tasks/{task}/limit-resume"), json!({}), token).await.0, 403);
+        // A tarefa não existe, mas a rota chega ao core.
+        assert_eq!(send(&app, Method::POST, &format!("/api/tasks/{task}/suggestions/1"), json!({ "action": "start" }), TEST_TOKEN).await.0, 404);
+        assert_eq!(send(&app, Method::DELETE, &format!("/api/tasks/{task}/limit-resume"), json!({}), TEST_TOKEN).await.0, 404);
+    }
+
+    #[tokio::test]
+    async fn worktreeinclude_nasce_ligado_e_so_o_token_mestre_muda() {
+        let manager = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let uri = "/api/worktree-include";
+        assert_eq!(call(&app, uri).await, (200.try_into().unwrap(), json!({ "enabled": true })));
+        let (status, body) = send(&app, Method::PUT, uri, json!({ "enabled": false }), TEST_TOKEN).await;
+        assert_eq!((status, body), (200.try_into().unwrap(), json!({ "enabled": false })));
+        assert_eq!(call(&app, uri).await.1["enabled"], false);
+
+        let every: Vec<&str> = crate::scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (_, created) = send(&app, Method::POST, "/api/tokens", json!({ "name": "tudo", "scopes": every }), TEST_TOKEN).await;
+        let (status, _) = send(&app, Method::PUT, uri, json!({ "enabled": true }), created["token"].as_str().unwrap()).await;
         assert_eq!(status, 403);
     }
 

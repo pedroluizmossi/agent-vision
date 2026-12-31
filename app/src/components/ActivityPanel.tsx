@@ -16,10 +16,12 @@ import { useBoardColumn, useBots, usePresets, useProjects, useSchedules } from "
 import { basename, relative } from "@/lib/format";
 import { openExternal } from "@/lib/links";
 import { isRunning, useJobs } from "@/lib/jobs";
-import { SERVICE_DOT, hasProcess, useServices } from "@/lib/services";
+import { SERVICE_DOT, hasProcess, selectService, useServices } from "@/lib/services";
 import { taskName } from "@/lib/task-name";
 import { terminalsQuery } from "@/lib/terminals";
 import { toolWindows } from "@/lib/tool-windows";
+import { useProviders } from "@/lib/providers";
+import { itemNumber } from "@/lib/work-item-sources";
 import { selectWorkItem } from "@/lib/work-items";
 import { unseenMention, useWorkWatch } from "@/lib/work-watch";
 import { useNow } from "@/hooks/use-now";
@@ -88,7 +90,7 @@ export function ActivityPanel() {
         <Group id="activity-services" title={t("activity.services")} count={services.length} hidden={services.length === 0}>
           {services.map((service) => (
             <li key={service.id}>
-              <PlainButton onClick={() => toolWindows.show("services", { focus: true })}
+              <PlainButton onClick={() => { selectService(service.id); toolWindows.show("services", { focus: true }); }}
                 className={cx(ROW, "hover:bg-muted/60 w-full cursor-pointer text-start")}>
                 <span className="flex min-w-0 items-center gap-2 text-sm">
                   <span aria-hidden className={cx("size-2 shrink-0 rounded-pill", SERVICE_DOT[service.status])} />
@@ -180,6 +182,8 @@ function TaskRow({ task }: { task: Task }) {
 /** Uma menção: abre o item na janela Work Items, ou no navegador quando nenhum projeto vê o board. */
 function MentionRow({ mention, now, fresh }: { mention: WorkItemMention; now: number; fresh: boolean }) {
   const { t } = useTranslation();
+  // O número segue a fonte (`#12` ou `PROJ-12`), que só se conhece com os provedores lidos.
+  useProviders();
   const projectId = mention.projects[0];
   const open = () => {
     if (projectId) {
@@ -200,7 +204,7 @@ function MentionRow({ mention, now, fresh }: { mention: WorkItemMention; now: nu
             </span>
           )}
           <span className="min-w-0 flex-1 truncate">
-            <span className="text-muted-fg tabular-nums">#{mention.id}</span> {mention.title}
+            <span className="text-muted-fg tabular-nums">{itemNumber(mention.provider, mention.id)}</span> {mention.title}
           </span>
         </span>
         <span className="text-muted-fg flex gap-2 text-xs">

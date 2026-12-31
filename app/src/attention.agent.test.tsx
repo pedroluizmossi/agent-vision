@@ -360,7 +360,7 @@ test("o pedido de uma execução encerrada ou apagada em outra janela sai da cai
   };
   // A execução do bot só está na lista de pedidos: esta janela não a abriu.
   await open();
-  await leaves({ kind: "task_updated", data: { ...botRun, closed_at: ts } });
+  await leaves({ kind: "task_updated", data: { ...botRun, status: "completed", closed_at: ts } });
   cleanup();
   await open();
   // Uma mudança que não encerra nada não relê a lista.

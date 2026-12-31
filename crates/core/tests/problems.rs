@@ -1,4 +1,4 @@
-//! Os problemas do agent-vision (ADR 0105) com uma CLI falsa sem login: o que uma leitura barata sabe, o que a conferência
+//! Os problemas do agent-vision (ADR 0110) com uma CLI falsa sem login: o que uma leitura barata sabe, o que a conferência
 //! acha e o que o assistente vê e reenvia.
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;

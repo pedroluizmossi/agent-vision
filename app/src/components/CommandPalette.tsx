@@ -52,9 +52,12 @@ import { GLOBAL_SCOPE, keysOf } from "@/lib/keymap";
 import { ActionKeys, BindingList } from "@/components/ActionKeys";
 import { shortId } from "@/lib/format";
 import { SETTINGS } from "@/lib/settings-registry";
+import { FILES_SCOPE } from "@/lib/task-workspace";
+import { TERMINAL_SCOPE } from "@/lib/terminal-target";
 import { TaskMark } from "./TaskFace";
 
 const RECENT_TASKS = 30;
+const NO_TASKS: Task[] = [];
 
 /**
  * O texto digitado como id de tarefa: 8 ou mais dígitos hexadecimais, com ou sem hífens.
@@ -81,27 +84,58 @@ async function findTaskById(hex: string, loaded: readonly Task[]): Promise<Task 
 }
 
 export function CommandPalette() {
-  const { t, i18n } = useTranslation();
-  const language = i18n.resolvedLanguage?.startsWith("pt") ? "pt" : "en";
-  const navigate = useNavigate();
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const projects = useProjects().data ?? [];
-  const tasks = useTasks().data ?? [];
-  const showWork = useUserSettings().workInPalette;
-  const work = useWorkIndex(showWork && open).items;
-  const idQuery = taskIdQuery(query);
-  const chats = useChats(open).data;
-  const activeChats = useActiveChats().data ?? [];
-  const recent = useMemo(() => [...tasks.filter((task) => !task.parent_id), ...(chats ?? []).filter(isUserChat)]
-    .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, RECENT_TASKS), [tasks, chats]);
-
   useDialogAction("help.shortcuts", () => setHelpOpen(true));
   useDialogAction("palette.open", () => {
     if (!open) setQuery("");
     setOpen(!open);
   });
+  return (
+    <>
+      <Dialog open={open} onOpenChange={(next) => {
+        if (next) setQuery("");
+        setOpen(next);
+      }}>
+        <DialogTrigger aria-label={t("palette.open")} title={t("palette.open")}
+          className="text-muted-fg hover:text-fg gap-2 border-transparent bg-transparent px-2 shadow-none">
+          <SearchIcon aria-hidden />
+          <ActionKeys id="palette.open" first className="hidden opacity-70 2xl:flex" />
+        </DialogTrigger>
+        <DialogBackdrop />
+        <DialogContent className="modal-md mt-[10vh] max-h-[min(36rem,calc(100dvh-4rem))] gap-0 self-start overflow-hidden p-0">
+          <DialogTitle className="sr-only">{t("palette.title")}</DialogTitle>
+          <PaletteCommands query={query} onQueryChange={setQuery} onClose={() => setOpen(false)} />
+        </DialogContent>
+      </Dialog>
+      <StopAll />
+      <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
+    </>
+  );
+}
+
+function StopAll() {
+  const tasks = useTasks().data ?? [];
+  const chats = useActiveChats().data ?? [];
+  return <StopAllButton active={[...tasks, ...chats].filter((task) => !task.parent_id && !isSettled(task.status)).length} />;
+}
+
+/** O conteúdo da paleta, montado só com ela aberta: fechada, nada aqui acompanha as tarefas. */
+function PaletteCommands({ query, onQueryChange: setQuery, onClose }: { query: string; onQueryChange: (query: string) => void; onClose: () => void }) {
+  const { t, i18n } = useTranslation();
+  const language = i18n.resolvedLanguage?.startsWith("pt") ? "pt" : "en";
+  const navigate = useNavigate();
+  const projects = useProjects().data ?? [];
+  const tasks = useTasks().data ?? NO_TASKS;
+  const showWork = useUserSettings().workInPalette;
+  const work = useWorkIndex(showWork).items;
+  const idQuery = taskIdQuery(query);
+  const chats = useChats().data;
+  const recent = useMemo(() => [...tasks.filter((task) => !task.parent_id), ...(chats ?? []).filter(isUserChat)]
+    .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, RECENT_TASKS), [tasks, chats]);
+
   const catalog = useActionCatalog();
   const { keymap, enabled: keyboardShortcuts } = useShortcutConfig();
   const available = catalog.filter((def) => isActionEnabled(def.id, undefined, "palette"));
@@ -109,7 +143,7 @@ export function CommandPalette() {
   const actions = available.filter((def) => def.category !== "go" && def.category !== "board");
 
   const run = (value: string) => {
-    setOpen(false);
+    onClose();
     const [kind, id] = [value.slice(0, value.indexOf(":")), value.slice(value.indexOf(":") + 1)];
     if (kind === "action") {
       // O diálogo da paleta precisa fechar antes que outro diálogo modal abra.
@@ -127,7 +161,7 @@ export function CommandPalette() {
     else if (kind === "doc") setTimeout(() => runAction("help.docs", id, "palette"), 0);
     else if (kind === "search") void navigate({ to: "/search", search: query.trim() ? { q: query.trim() } : {} });
     else if (kind === "open-id") {
-      void findTaskById(id, tasks).then((task) => {
+      void findTaskById(id, [...tasks, ...(chats ?? [])]).then((task) => {
         if (task) void navigate({ to: conversationRoute(task), params: { taskId: task.id } });
         else toast.error(t("palette.taskNotFound", { id: query.trim() }));
       });
@@ -147,145 +181,136 @@ export function CommandPalette() {
   };
 
   return (
-    <>
-      <Dialog open={open} onOpenChange={(next) => {
-        if (next) setQuery("");
-        setOpen(next);
-      }}>
-        <DialogTrigger aria-label={t("palette.open")} title={t("palette.open")}
-          className="text-muted-fg hover:text-fg gap-2 border-transparent bg-transparent px-2 shadow-none">
-          <SearchIcon aria-hidden />
-          <ActionKeys id="palette.open" first className="hidden opacity-70 2xl:flex" />
-        </DialogTrigger>
-        <DialogBackdrop />
-        <DialogContent className="modal-md mt-[10vh] max-h-[min(36rem,calc(100dvh-4rem))] gap-0 self-start overflow-hidden p-0">
-          <DialogTitle className="sr-only">{t("palette.title")}</DialogTitle>
-          <Command onAction={run} query={query} onQueryChange={setQuery}>
-            <div className="px-4">
-              <SearchIcon aria-hidden />
-              <CommandInput aria-label={t("palette.input")} placeholder={t("palette.placeholder")} className="h-12" />
-            </div>
-            {/* O CommandEmpty fica no DOM (região aria-live) mesmo vazio: o espaço só entra com o texto. */}
-            <CommandEmpty className="text-center not-empty:py-6">{t("palette.empty")}</CommandEmpty>
-            <CommandList className="p-2">
-              {idQuery && (
-                <CommandGroup>
-                  <CommandItem value={`open-id:${idQuery}`} label={query} keywords={[query]}>
-                    <CommandItemIcon><HashIcon aria-hidden /></CommandItemIcon>
-                    <span className="min-w-0 flex-1 truncate">{t("palette.openTaskId", { id: query.trim() })}</span>
-                  </CommandItem>
-                </CommandGroup>
-              )}
-              {query.trim() && (
-                <CommandGroup>
-                  <CommandItem value="search:" label={query} keywords={[query]}>
-                    <CommandItemIcon><SearchIcon aria-hidden /></CommandItemIcon>
-                    <span className="min-w-0 flex-1 truncate">{t("palette.searchAll", { query: query.trim() })}</span>
-                  </CommandItem>
-                </CommandGroup>
-              )}
-              <CommandGroup>
-                <CommandGroupLabel>{t("palette.group.go")}</CommandGroupLabel>
-                {go.map(item)}
-              </CommandGroup>
-              <CommandSeparator />
-              <CommandGroup>
-                <CommandGroupLabel>{t("palette.group.actions")}</CommandGroupLabel>
-                {actions.map(item)}
-              </CommandGroup>
-              {projects.length > 0 && <CommandSeparator />}
-              {projects.length > 0 && (
-                <CommandGroup>
-                  <CommandGroupLabel>{t("palette.group.projectPages")}</CommandGroupLabel>
-                  {projects.map((project) => (
-                    <CommandItem key={project.id} value={`project:${project.id}`} label={project.name} keywords={[project.path]}>
-                      <CommandItemIcon><FolderIcon aria-hidden /></CommandItemIcon>
-                      <span className="min-w-0 flex-1 truncate">{project.name}</span>
-                      <span className="text-muted-fg truncate text-xs">{project.path}</span>
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              )}
-              {recent.length > 0 && <CommandSeparator />}
-              {recent.length > 0 && (
-                <CommandGroup>
-                  <CommandGroupLabel>{t("palette.group.tasks")}</CommandGroupLabel>
-                  {recent.map((task) => (
-                    <CommandItem key={task.id} value={`task:${task.id}`} label={taskName(task)}
-                      keywords={[task.id, AGENT_LABEL[task.agent], task.role ?? ""].filter(Boolean)}>
-                      <TaskMark task={task} />
-                      <span className="min-w-0 flex-1 truncate">{taskName(task)}</span>
-                      <span className="text-muted-fg font-mono text-xs">{shortId(task.id)}</span>
-                      <StatusBadge status={task.status} />
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              )}
-              {/* Itens planejados só com texto digitado, como as configurações: a lista pode ser longa. */}
-              {query.trim() && work.length > 0 && <CommandSeparator />}
-              {query.trim() && work.length > 0 && (
-                <CommandGroup>
-                  <CommandGroupLabel>{t("palette.group.plannedWork")}</CommandGroupLabel>
-                  {work.map((entry) => {
-                    const Icon = WORK_KIND_ICON[entry.kind];
-                    const project = projects.find((p) => p.id === entry.project_id);
-                    return (
-                      <CommandItem key={entry.id} value={`work:${entry.project_id}/${entry.id}`} label={entry.title}
-                        keywords={[t(`plannedWork.kind.${entry.kind}`), project?.name ?? "", entry.description].filter(Boolean)}>
-                        <CommandItemIcon><Icon aria-hidden /></CommandItemIcon>
-                        <span className="min-w-0 flex-1 truncate">{entry.title}</span>
-                        {project && <span className="text-muted-fg truncate text-xs">{project.name}</span>}
-                        <span className={cx("shrink-0 text-xs", WORK_STATUS_TEXT[entry.status])}>{t(`plannedWork.status.${entry.status}`)}</span>
-                      </CommandItem>
-                    );
-                  })}
-                </CommandGroup>
-              )}
-              {/* Só com texto digitado: são dezenas de linhas, que encheriam a paleta vazia. */}
-              {query.trim() && <CommandSeparator />}
-              {query.trim() && (
-                <CommandGroup>
-                  <CommandGroupLabel>{t("palette.group.settings")}</CommandGroupLabel>
-                  {SETTINGS.map((def) => {
-                    const label = t(def.label);
-                    const section = t(`settings.tab.${def.section}`);
-                    return (
-                      <CommandItem key={def.id} value={`setting:${def.id}`} label={label}
-                        keywords={[section, def.description ? t(def.description) : ""].filter(Boolean)}>
-                        <CommandItemIcon><SlidersHorizontalIcon aria-hidden /></CommandItemIcon>
-                        <span className="min-w-0 flex-1 truncate">{label}</span>
-                        <span className="text-muted-fg truncate text-xs">{section}</span>
-                      </CommandItem>
-                    );
-                  })}
-                </CommandGroup>
-              )}
-              {query.trim() && (
-                <CommandGroup>
-                  <CommandGroupLabel>{t("docs.title")}</CommandGroupLabel>
-                  {pages.map((page) => (
-                    <CommandItem key={page.id} value={`doc:${page.id}`} label={page[language]}
-                      keywords={[page.pt, page.en, categories[page.category][language], ...page.keywords]}>
-                      <CommandItemIcon><BookOpenIcon aria-hidden /></CommandItemIcon>
-                      <span className="min-w-0 flex-1 truncate">{page[language]}</span>
-                      <span className="text-muted-fg text-xs">{t("docs.title")}</span>
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              )}
-            </CommandList>
-          </Command>
-        </DialogContent>
-      </Dialog>
-      <StopAllButton active={[...tasks, ...activeChats].filter((task) => !task.parent_id && !isSettled(task.status)).length} />
-      <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
-    </>
+    <Command onAction={run} query={query} onQueryChange={setQuery}>
+      <div className="px-4">
+        <SearchIcon aria-hidden />
+        <CommandInput aria-label={t("palette.input")} placeholder={t("palette.placeholder")} className="h-12" />
+      </div>
+      {/* O CommandEmpty fica no DOM (região aria-live) mesmo vazio: o espaço só entra com o texto. */}
+      <CommandEmpty className="text-center not-empty:py-6">{t("palette.empty")}</CommandEmpty>
+      <CommandList className="p-2">
+        {idQuery && (
+          <CommandGroup>
+            <CommandItem value={`open-id:${idQuery}`} label={query} keywords={[query]}>
+              <CommandItemIcon><HashIcon aria-hidden /></CommandItemIcon>
+              <span className="min-w-0 flex-1 truncate">{t("palette.openTaskId", { id: query.trim() })}</span>
+            </CommandItem>
+          </CommandGroup>
+        )}
+        {query.trim() && (
+          <CommandGroup>
+            <CommandItem value="search:" label={query} keywords={[query]}>
+              <CommandItemIcon><SearchIcon aria-hidden /></CommandItemIcon>
+              <span className="min-w-0 flex-1 truncate">{t("palette.searchAll", { query: query.trim() })}</span>
+            </CommandItem>
+          </CommandGroup>
+        )}
+        <CommandGroup>
+          <CommandGroupLabel>{t("palette.group.go")}</CommandGroupLabel>
+          {go.map(item)}
+        </CommandGroup>
+        <CommandSeparator />
+        <CommandGroup>
+          <CommandGroupLabel>{t("palette.group.actions")}</CommandGroupLabel>
+          {actions.map(item)}
+        </CommandGroup>
+        {projects.length > 0 && <CommandSeparator />}
+        {projects.length > 0 && (
+          <CommandGroup>
+            <CommandGroupLabel>{t("palette.group.projectPages")}</CommandGroupLabel>
+            {projects.map((project) => (
+              <CommandItem key={project.id} value={`project:${project.id}`} label={project.name} keywords={[project.path]}>
+                <CommandItemIcon><FolderIcon aria-hidden /></CommandItemIcon>
+                <span className="min-w-0 flex-1 truncate">{project.name}</span>
+                <span className="text-muted-fg truncate text-xs">{project.path}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {recent.length > 0 && <CommandSeparator />}
+        {recent.length > 0 && (
+          <CommandGroup>
+            <CommandGroupLabel>{t("palette.group.tasks")}</CommandGroupLabel>
+            {recent.map((task) => (
+              <CommandItem key={task.id} value={`task:${task.id}`} label={taskName(task)}
+                keywords={[task.id, AGENT_LABEL[task.agent], task.role ?? ""].filter(Boolean)}>
+                <TaskMark task={task} />
+                <span className="min-w-0 flex-1 truncate">{taskName(task)}</span>
+                <span className="text-muted-fg font-mono text-xs">{shortId(task.id)}</span>
+                <StatusBadge status={task.status} />
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {/* Itens planejados só com texto digitado, como as configurações: a lista pode ser longa. */}
+        {query.trim() && work.length > 0 && <CommandSeparator />}
+        {query.trim() && work.length > 0 && (
+          <CommandGroup>
+            <CommandGroupLabel>{t("palette.group.plannedWork")}</CommandGroupLabel>
+            {work.map((entry) => {
+              const Icon = WORK_KIND_ICON[entry.kind];
+              const project = projects.find((p) => p.id === entry.project_id);
+              return (
+                <CommandItem key={entry.id} value={`work:${entry.project_id}/${entry.id}`} label={entry.title}
+                  keywords={[t(`plannedWork.kind.${entry.kind}`), project?.name ?? "", entry.description].filter(Boolean)}>
+                  <CommandItemIcon><Icon aria-hidden /></CommandItemIcon>
+                  <span className="min-w-0 flex-1 truncate">{entry.title}</span>
+                  {project && <span className="text-muted-fg truncate text-xs">{project.name}</span>}
+                  <span className={cx("shrink-0 text-xs", WORK_STATUS_TEXT[entry.status])}>{t(`plannedWork.status.${entry.status}`)}</span>
+                </CommandItem>
+              );
+            })}
+          </CommandGroup>
+        )}
+        {/* Só com texto digitado: são dezenas de linhas, que encheriam a paleta vazia. */}
+        {query.trim() && <CommandSeparator />}
+        {query.trim() && (
+          <CommandGroup>
+            <CommandGroupLabel>{t("palette.group.settings")}</CommandGroupLabel>
+            {SETTINGS.map((def) => {
+              const label = t(def.label);
+              const section = t(`settings.tab.${def.section}`);
+              return (
+                <CommandItem key={def.id} value={`setting:${def.id}`} label={label}
+                  keywords={[section, def.description ? t(def.description) : ""].filter(Boolean)}>
+                  <CommandItemIcon><SlidersHorizontalIcon aria-hidden /></CommandItemIcon>
+                  <span className="min-w-0 flex-1 truncate">{label}</span>
+                  <span className="text-muted-fg truncate text-xs">{section}</span>
+                </CommandItem>
+              );
+            })}
+          </CommandGroup>
+        )}
+        {query.trim() && (
+          <CommandGroup>
+            <CommandGroupLabel>{t("docs.title")}</CommandGroupLabel>
+            {pages.map((page) => (
+              <CommandItem key={page.id} value={`doc:${page.id}`} label={page[language]}
+                keywords={[page.pt, page.en, categories[page.category][language], ...page.keywords]}>
+                <CommandItemIcon><BookOpenIcon aria-hidden /></CommandItemIcon>
+                <span className="min-w-0 flex-1 truncate">{page[language]}</span>
+                <span className="text-muted-fg text-xs">{t("docs.title")}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+      </CommandList>
+    </Command>
   );
 }
 
+/** Os atalhos que só valem num lugar, na ordem da ajuda. */
+const SCOPE_SECTIONS = [
+  ["board", "shortcuts.boardSection"],
+  ["conversation", "shortcuts.conversationSection"],
+  [FILES_SCOPE, "shortcuts.filesSection"],
+  [TERMINAL_SCOPE, "shortcuts.terminalSection"],
+  ["tool:services", "shortcuts.servicesSection"],
+] as const;
+
 function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { t } = useTranslation();
-  const boardHeading = useId();
+  const heading = useId();
   const catalog = useActionCatalog();
   const { keymap, enabled } = useShortcutConfig();
   const bound = catalog.filter((def) => keysOf(def, keymap).length > 0);
@@ -311,12 +336,15 @@ function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
           </DialogDescription>
         </div>
         {list(bound.filter((def) => (def.scope ?? GLOBAL_SCOPE) === GLOBAL_SCOPE))}
-        {scoped.some((def) => def.scope === "board") && (
-          <section aria-labelledby={boardHeading} className="space-y-2">
-            <h3 id={boardHeading} className="text-sm font-semibold">{t("shortcuts.boardSection")}</h3>
-            {list(scoped.filter((def) => def.scope === "board"))}
-          </section>
-        )}
+        {SCOPE_SECTIONS.map(([scope, title]) => {
+          const defs = scoped.filter((def) => def.scope === scope);
+          return defs.length > 0 && (
+            <section key={scope} aria-labelledby={`${heading}-${scope}`} className="space-y-2">
+              <h3 id={`${heading}-${scope}`} className="text-sm font-semibold">{t(title)}</h3>
+              {list(defs)}
+            </section>
+          );
+        })}
         <div className="flex justify-end gap-2">
           <Button onClick={() => {
             onOpenChange(false);

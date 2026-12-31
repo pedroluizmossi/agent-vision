@@ -53,22 +53,19 @@ pub(crate) async fn test_provider(State(s): State<AppState>, Path(id): Path<Prov
 }
 
 /// O projeto (id, pasta e nome), ou a resposta de erro pronta.
-fn project_ref(s: &AppState, id: Uuid) -> ApiResult<ProjectRef> {
-    let p = s.manager.project(id)?;
+async fn project_ref(s: &AppState, id: Uuid) -> ApiResult<ProjectRef> {
+    let p = blocking(&s.manager, move |m| m.project(id)).await?;
     Ok(ProjectRef { id: Some(p.id), path: PathBuf::from(p.path), name: p.name })
 }
 
-/// O projeto cadastrado que contém a pasta (o mais específico); fora deles, só a pasta (valem só as
-/// fontes que saem do remote).
-fn project_for_dir(s: &AppState, dir: &str) -> ApiResult<ProjectRef> {
-    let projects = s.manager.projects()?;
-    let path = std::path::Path::new(dir);
-    Ok(projects
-        .into_iter()
-        .filter(|p| path.starts_with(&p.path))
-        .max_by_key(|p| p.path.len())
-        .map(|p| ProjectRef { id: Some(p.id), path: PathBuf::from(dir), name: p.name })
-        .unwrap_or_else(|| PathBuf::from(dir).into()))
+/// O projeto da tarefa, também quando ela roda na worktree de outra; fora dos cadastrados, só a pasta (valem só as fontes que
+/// saem do remote).
+fn project_of(m: &av_core::Manager, task: &av_core::Task) -> Result<ProjectRef, av_core::ManagerError> {
+    let path = PathBuf::from(&task.spec.cwd);
+    Ok(match m.project_for_dir(task.origin())? {
+        Some(p) => ProjectRef { id: Some(p.id), path, name: p.name },
+        None => path.into(),
+    })
 }
 
 pub(crate) fn integration_error(e: IntegrationError) -> Response {
@@ -97,7 +94,7 @@ pub(crate) fn integration_error(e: IntegrationError) -> Response {
 
 /// Fontes de itens que valem para o projeto (pode haver mais de uma).
 pub(crate) async fn project_sources(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
-    let project = project_ref(&s, id)?;
+    let project = project_ref(&s, id).await?;
     Ok(Json(s.integrations.sources(project).await?).into_response())
 }
 
@@ -127,7 +124,7 @@ pub(crate) async fn work_items(
     Path(id): Path<Uuid>,
     Query(q): Query<WorkItemsQuery>,
 ) -> ApiResult {
-    let project = project_ref(&s, id)?;
+    let project = project_ref(&s, id).await?;
     let filters = Filters { mine: q.mine, sprint: q.sprint };
     let provider = q.provider.clone();
     let items = s.integrations.list(project, q.provider, filters, q.q.as_deref(), q.refresh).await?;
@@ -150,7 +147,7 @@ pub(crate) async fn work_item_columns(
     Path(id): Path<Uuid>,
     Query(q): Query<ProviderQuery>,
 ) -> ApiResult {
-    let project = project_ref(&s, id)?;
+    let project = project_ref(&s, id).await?;
     Ok(Json(s.integrations.columns(project, q.provider).await?).into_response())
 }
 
@@ -159,7 +156,7 @@ pub(crate) async fn work_item(
     Path((id, item)): Path<(Uuid, String)>,
     Query(q): Query<ProviderQuery>,
 ) -> ApiResult {
-    let project = project_ref(&s, id)?;
+    let project = project_ref(&s, id).await?;
     Ok(Json(s.integrations.get(project, q.provider, &item).await?).into_response())
 }
 
@@ -176,7 +173,7 @@ pub(crate) async fn work_item_image(
     Path((id, item)): Path<(Uuid, String)>,
     Query(q): Query<ImageQuery>,
 ) -> ApiResult {
-    let project = project_ref(&s, id)?;
+    let project = project_ref(&s, id).await?;
     // Só o que está no item. Anexo da fonte sai por ela, com o login; imagem de fora, direto.
     let text = s.integrations.item_text(project.clone(), q.provider.clone(), &item).await?;
     if !crate::remote_image::mentions(&text, &q.url) {
@@ -207,7 +204,7 @@ pub(crate) async fn work_item_states(
     Path((id, item)): Path<(Uuid, String)>,
     Query(q): Query<ProviderQuery>,
 ) -> ApiResult {
-    let project = project_ref(&s, id)?;
+    let project = project_ref(&s, id).await?;
     Ok(Json(s.integrations.states(project, q.provider, &item).await?).into_response())
 }
 
@@ -224,7 +221,7 @@ pub(crate) async fn set_work_item_state(
     Path((id, item)): Path<(Uuid, String)>,
     Json(body): Json<StateBody>,
 ) -> ApiResult {
-    let project = project_ref(&s, id)?;
+    let project = project_ref(&s, id).await?;
     s.integrations.set_state(project, body.provider.clone(), &item, &body.state).await?;
     s.work_watch.note_state(&body.provider, Some(id), &item, body.state.trim());
     Ok(Json(json!({ "ok": true })).into_response())
@@ -249,8 +246,7 @@ pub(crate) async fn set_task_source(
 
 /// O item como a fonte do projeto da tarefa o descreve.
 async fn read_item(s: &AppState, id: Uuid, body: SourceBody) -> ApiResult<WorkItemRef> {
-    let task = s.manager.get_task(id)?;
-    let project = project_for_dir(s, &task.spec.cwd)?;
+    let project = blocking(&s.manager, move |m| project_of(m, &m.get_task(id)?)).await?;
     let item = s.integrations.get(project, body.provider, &body.id).await?;
     Ok(WorkItemRef { provider: item.provider, id: item.id, title: item.title, url: item.url })
 }
@@ -291,12 +287,16 @@ pub(crate) async fn comment_on_source(
     Path(id): Path<Uuid>,
     Json(body): Json<CommentBody>,
 ) -> ApiResult {
-    let task = s.manager.get_task(id)?;
+    // A fonte vale para a pasta do projeto: a mesma regra de quando o item foi escolhido.
+    let (task, project) = blocking(&s.manager, move |m| {
+        let task = m.get_task(id)?;
+        let project = project_of(m, &task)?;
+        Ok((task, project))
+    })
+    .await?;
     let Some(source) = task.spec.source.clone() else {
         return Err(error(StatusCode::BAD_REQUEST, "a tarefa não saiu de uma issue nem de um work item").into());
     };
-    // A fonte vale para a pasta do projeto: a mesma regra de quando o item foi escolhido.
-    let project = project_for_dir(&s, &task.spec.cwd)?;
     let project_id = project.id;
     s.integrations.comment(project, source.provider.clone(), &source.id, &body.body).await?;
     s.work_watch.note_comment(&source.provider, project_id, &source.id);
@@ -306,4 +306,28 @@ pub(crate) async fn comment_on_source(
         tracing::warn!(task = %id, "comentário publicado, mas não registrado: {e}");
     }
     Ok(Json(json!({ "ok": true, "url": source.url })).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tarefa_na_worktree_de_outra_continua_no_projeto() {
+        let dir = tempfile::tempdir().unwrap();
+        let [app, worktree] = ["app", "wt"].map(|name| {
+            std::fs::create_dir(dir.path().join(name)).unwrap();
+            dir.path().join(name)
+        });
+        let manager = av_core::Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let project = manager.add_project(app.to_str().unwrap(), Some("loja".into())).unwrap();
+        let task: av_core::Task = serde_json::from_value(json!({
+            "id": Uuid::new_v4(), "agent": "codex", "prompt": "p", "cwd": worktree, "origin_dir": project.path, "role": null,
+            "model": null, "effort": null, "autonomy": "full", "isolated": false, "source": null, "status": "completed",
+            "created_at": "2026-11-24T10:00:00Z", "started_at": null, "finished_at": null, "exit_code": 0,
+            "session_id": null, "cost_usd": null, "summary": null, "retry_of": null,
+        })).unwrap();
+        let found = project_of(&manager, &task).unwrap();
+        assert_eq!((found.id, found.name.as_str()), (Some(project.id), "loja"));
+    }
 }

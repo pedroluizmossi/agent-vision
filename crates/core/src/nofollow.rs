@@ -1,8 +1,8 @@
 //! Pastas abertas sem seguir links, para ler, gravar e mudar nomes dentro de uma raiz
 //! que um agent pode estar mexendo ao mesmo tempo.
 //!
-//! Quem usa: a leitura dos perfis de serviço (`service_profiles::ProjectFiles`) e os arquivos do
-//! editor do daemon (`av-daemon`, `files.rs`). Regras:
+//! Quem usa: a leitura dos perfis de serviço (`service_profiles::ProjectFiles`), a cópia do
+//! `.worktreeinclude` (`git::include`) e os arquivos do editor do daemon (`av-daemon`, `files.rs`). Regras:
 //!
 //! - **Nada segue link.** Um link (no Windows, também junção) no caminho é erro; na listagem, um
 //!   link aparece como [`Kind::Other`]; [`Dir::open_regular`] devolve `None` para ele.
@@ -187,6 +187,12 @@ mod imp {
         /// Dá a `file` as permissões (`rwx` de dono, grupo e outros) de `like`.
         pub fn copy_permissions(file: &File, like: &Metadata) -> io::Result<()> {
             file.set_permissions(std::fs::Permissions::from_mode(like.permissions().mode() & 0o777))
+        }
+
+        /// Dá a esta pasta as permissões de `like`, sem tirar as do dono: ele ainda precisa gravar nela e apagá-la.
+        pub fn copy_dir_permissions(&self, like: &Self) -> io::Result<()> {
+            let mode = Mode::from_raw_mode(fs::fstat(&like.0)?.st_mode & 0o777);
+            Ok(fs::fchmod(&self.0, mode | Mode::RWXU)?)
         }
 
         /// Põe `from` no lugar de `to`, os dois nesta pasta, de uma vez só.
@@ -376,6 +382,11 @@ mod imp {
 
         /// No Windows não há bits de permissão a copiar; o arquivo novo herda a ACL da pasta.
         pub fn copy_permissions(_file: &File, _like: &Metadata) -> io::Result<()> {
+            Ok(())
+        }
+
+        /// Como em [`Self::copy_permissions`]: a pasta nova herda a ACL da de cima.
+        pub fn copy_dir_permissions(&self, _like: &Self) -> io::Result<()> {
             Ok(())
         }
 

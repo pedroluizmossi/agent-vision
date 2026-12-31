@@ -1,4 +1,4 @@
-//! O que não está bem agora ([`Manager::problems`], ADR 0105): junta os fatos e aplica as regras de [`crate::problems`].
+//! O que não está bem agora ([`Manager::problems`], ADR 0110): junta os fatos e aplica as regras de [`crate::problems`].
 //!
 //! - **Uma conferência vale para todos.** `agent_version` e `agent_login` anotam aqui o que acharam, seja qual for a tela que
 //!   pediu; ler os problemas sem `check` usa a última e não abre processo.
@@ -94,12 +94,13 @@ impl Manager {
         })
     }
 
-    /// As tarefas que falharam e ninguém reenviou, como o Início as conta.
+    /// As tarefas que falharam e ninguém reenviou, como o Início as conta. A que parou no limite do plano e vai continuar sozinha não pede nada.
     fn failed_tasks(&self) -> Result<Vec<Problem>> {
         let recent = self.inner.store.dashboard_tasks()?;
         let ids = recent.iter().filter(|task| task.status == TaskStatus::Failed).take(MAX_FAILED).map(|task| task.id);
         // Apagada entre as duas leituras: fica de fora.
-        Ok(ids.filter_map(|id| self.task_problem(&self.get_task(id).ok()?)).collect())
+        let tasks = ids.filter_map(|id| self.get_task(id).ok()).filter(|task| task.limit_resume.is_none());
+        Ok(tasks.filter_map(|task| self.task_problem(&task)).collect())
     }
 
     /// Por que a tarefa falhou e o que resolve; `None` se ela não falhou.

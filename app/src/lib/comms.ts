@@ -297,7 +297,11 @@ export function commsLanes(messages: AgentMessage[], order?: ReadonlyMap<string,
 /** A primeira linha de uma mensagem para caber na seta: sem as marcas do Markdown e com os hashes encurtados. */
 export function messageLine(body: string): string {
   const line = body.split("\n").find((l) => l.trim()) ?? "";
-  return line.replace(/[*`#]+/g, "").replace(/\b[0-9a-f]{24,}\b/gi, (hash) => `${hash.slice(0, 6)}…`).trim();
+  return line
+    .replace(/^\s*(?:#{1,6}|\*)\s+/, "")
+    .replace(/`+|\*{2,}/g, "")
+    .replace(/\*(\S(?:[^*]*\S)?)\*/g, "$1")
+    .replace(/\b[0-9a-f]{24,}\b/gi, (hash) => `${hash.slice(0, 6)}…`).trim();
 }
 
 /** Uma equipe do diagrama: quem delegou (`lead`) e todos os que descendem dele. */

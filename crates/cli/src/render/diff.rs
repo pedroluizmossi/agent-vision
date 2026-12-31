@@ -38,7 +38,8 @@ fn review_summary(r: &TaskReview, color: bool) -> String {
 
 fn omitted_note(out: &mut String, r: &TaskReview, color: bool) {
     if r.omitted > 0 {
-        let note = format!("… {} arquivos ficaram de fora do diff", r.omitted);
+        let what = if r.omitted == 1 { "arquivo ficou" } else { "arquivos ficaram" };
+        let note = format!("… {} {what} de fora do diff", r.omitted);
         push_line(out, paint(color, &note, |s| s.yellow().to_string()));
     }
 }
@@ -116,8 +117,10 @@ pub fn diff_stat(r: &TaskReview, color: bool) -> String {
             let total = f.additions + f.deletions;
             // Escala a barra só quando algum arquivo passa da largura.
             let (plus, minus) = if biggest > BAR {
-                let plus = (f.additions * BAR).div_ceil(biggest);
-                (plus, (total * BAR).div_ceil(biggest).saturating_sub(plus))
+                let (bar, plus) = ((total * BAR).div_ceil(biggest), (f.additions * BAR).div_ceil(biggest));
+                // Uma linha tirada entre muitas novas ainda aparece, e o contrário também.
+                let (bar, plus) = if f.additions > 0 && f.deletions > 0 { (bar.max(2), plus.min(bar.max(2) - 1)) } else { (bar, plus) };
+                (plus, bar.saturating_sub(plus))
             } else {
                 (f.additions, f.deletions)
             };
@@ -132,4 +135,21 @@ pub fn diff_stat(r: &TaskReview, color: bool) -> String {
     omitted_note(&mut out, r, color);
     out.push_str(&review_summary(r, color));
     out
+}
+
+#[test]
+fn a_barra_mostra_os_dois_lados_e_um_arquivo_de_fora_vai_no_singular() {
+    let file = |path: &str, additions: usize, deletions: usize| -> FileDiff {
+        serde_json::from_value(serde_json::json!({
+            "path": path, "old_path": null, "change": "modified", "additions": additions, "deletions": deletions, "binary": false, "truncated": false, "patch": "",
+        })).unwrap()
+    };
+    let review: TaskReview = serde_json::from_value(serde_json::json!({
+        "files": [file("a", 99, 1), file("b", 1, 1), file("c", 1, 99), file("d", 100, 0)], "omitted": 1, "additions": 201, "deletions": 101,
+        "target_branch": "main", "commits_ahead": 0, "uncommitted": false,
+    })).unwrap();
+    let text = diff_stat(&review, false);
+    let bars: Vec<&str> = text.lines().take(4).map(|l| l.rsplit(' ').next().unwrap()).collect();
+    assert_eq!(bars, ["+".repeat(39) + "-", "+-".into(), "+".to_owned() + &"-".repeat(39), "+".repeat(40)]);
+    assert!(text.contains("… 1 arquivo ficou de fora do diff"), "{text}");
 }

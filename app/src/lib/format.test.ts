@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import i18n from "@/lib/i18n";
-import { bytes, cost, fromNow, money, percent, perMillion, span, toolSummary } from "@/lib/format";
+import { bytes, cost, elapsed, fromNow, money, percent, perMillion, span, toolSummary } from "@/lib/format";
 
 const plain = (text: string | null) => text?.replace(/ /g, " ");
 
@@ -96,4 +96,11 @@ test("duração em segundos sai na maior unidade, sem zeros, no idioma ativo", a
   await i18n.changeLanguage("en");
   expect(plain(span(300))).toBe("5 min");
   expect(plain(span(45))).toBe("45 sec");
+});
+
+test("a duração arredonda antes de escolher a unidade", async () => {
+  await i18n.changeLanguage("en");
+  expect(elapsed(4100)).toBe("4.1s");
+  expect(elapsed(999.6)).toBe("1s");
+  expect(elapsed(-5)).toBe("0ms");
 });

@@ -2,6 +2,7 @@
 //! persistência e o gerenciador de ciclo de vida das tarefas.
 
 pub mod adapters;
+pub mod awake;
 pub mod benchmarks;
 pub mod bundle;
 mod cache;
@@ -68,6 +69,8 @@ pub mod skills;
 pub mod statusline;
 pub mod presets;
 pub mod store;
+pub mod suggestions;
+pub mod turn_notes;
 pub mod update;
 pub mod work;
 pub mod work_watch;

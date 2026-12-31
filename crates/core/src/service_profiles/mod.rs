@@ -345,7 +345,7 @@ pub fn port_after(line: &str, markers: &[PortMarker]) -> Option<u16> {
                 let (_, rest) = line.split_once(mark)?;
                 let url = rest.split_whitespace().next()?;
                 let address = url.strip_prefix("http://").or_else(|| url.strip_prefix("https://"))?;
-                let authority = address.split(['/', '?', '#']).next()?;
+                let authority = address.split(['/', '?', '#', '"']).next()?;
                 authority.rsplit_once(':')?.1
             }
             PortMarker::Address(mark) => {
@@ -802,6 +802,9 @@ mod tests {
             ("Starting development server at http://127.0.0.1:8001/", Some(8001)),
             ("[GIN-debug] Listening and serving HTTP on :3000", Some(3000)),
             ("http server started on 127.0.0.1:4100", Some(4100)),
+            (" * Running on http://127.0.0.1:5000", Some(5000)),
+            ("[2026-12-24 10:00:00 +0000] [12] [INFO] Listening at: http://0.0.0.0:8002 (12)", Some(8002)),
+            (r#"{"level":30,"msg":"Server listening at http://127.0.0.1:3001"}"#, Some(3001)),
             ("Local: http://localhost:90000/", None),
             ("Local: http://localhost", None),
             ("INFO: Uvicorn started process 1234", None),

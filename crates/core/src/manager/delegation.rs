@@ -269,8 +269,8 @@ impl Manager {
     }
 
     /// O que se confere de novo quando a subtarefa sai da fila. Devolve a worktree, criada agora a partir do
-    /// commit atual, ou o estado e o motivo com que ela termina sem abrir a CLI.
-    pub(super) fn open_subtask(&self, task: &Task) -> std::result::Result<Option<crate::model::TaskWorktree>, (TaskStatus, String)> {
+    /// commit atual, com o aviso do que ela recebeu do projeto, ou o estado e o motivo com que ela termina sem abrir a CLI.
+    pub(super) fn open_subtask(&self, task: &Task) -> std::result::Result<Option<super::tasks::NewWorktree>, (TaskStatus, String)> {
         let failed = |e: ManagerError| (TaskStatus::Failed, e.to_string());
         if let Some(target) = task.spec.review_of {
             let target = self.get_task(target).map_err(failed)?;

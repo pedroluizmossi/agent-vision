@@ -113,7 +113,7 @@ JSON (`agent-vision-config.json`) e importa um arquivo desses em outra máquina.
 - **Pode delegar para** é ligado pelos nomes depois de importar todos os presets. Num preset que já
   existia, a lista atual só é trocada se o arquivo trouxer uma.
 - As **conexões** e as **skills** vão junto, com a credencial só como referência (nunca o valor). Na
-  outra máquina, as que não existem são criadas desligadas, para você revisar (ver
+  outra máquina, as que não existem são criadas desligadas, para você revisar, e o resultado diz quantas (ver
   [Kits](conexoes.md#kits)).
 - O arquivo também leva as instruções e os padrões de delegação de cada projeto,
   pela pasta. Ao importar, valem para os projetos com a mesma pasta já cadastrados. O que o arquivo traz vazio

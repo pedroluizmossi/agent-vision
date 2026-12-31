@@ -1,6 +1,7 @@
 // Como a janela Work Items apresenta a lista: título curto, bloqueio, grupos e filtros. Só apresentação: o item
 // não muda, e nada aqui fala com o daemon.
 import { isSettled, type WorkItem } from "@/api";
+import { dueInstant } from "@/lib/format";
 import { groupWorkItems, orderColumns, type SourceTasksSummary, type WorkItemsGrouping } from "./work-items";
 
 export interface ShortTitle {
@@ -67,7 +68,7 @@ export function plainText(markdown: string): string {
 
 /** O prazo vale até o fim do dia dele; `soon` são os próximos três dias. */
 export function dueState(due: string, now: number): "late" | "soon" | "later" {
-  const end = new Date(due);
+  const end = new Date(dueInstant(due));
   end.setHours(23, 59, 59, 999);
   const left = end.getTime() - now;
   return left < 0 ? "late" : left < 3 * 86_400_000 ? "soon" : "later";
@@ -126,11 +127,14 @@ export function groupList(
 export interface ListFilters {
   kinds: string[];
   labels: string[];
+  /** Só o que mudou desde que a pessoa viu. */
+  fresh?: boolean;
 }
 export const NO_FILTERS: ListFilters = { kinds: [], labels: [] };
 
-export function filterList(items: readonly WorkItem[], { kinds, labels }: ListFilters): WorkItem[] {
+export function filterList(items: readonly WorkItem[], { kinds, labels, fresh }: ListFilters, isFresh: (id: string) => boolean = () => false): WorkItem[] {
   return items.filter((item) =>
     (kinds.length === 0 || (item.kind !== null && kinds.includes(item.kind)))
-    && (labels.length === 0 || item.labels.some((label) => labels.includes(label))));
+    && (labels.length === 0 || item.labels.some((label) => labels.includes(label)))
+    && (!fresh || isFresh(item.id)));
 }

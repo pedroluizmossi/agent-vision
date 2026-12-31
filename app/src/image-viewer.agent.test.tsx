@@ -81,6 +81,16 @@ test("sozinha, a imagem não tem setas nem contagem; copia, salva e fecha, e o c
   expect(moved).toHaveBeenCalledExactlyOnceWith(null);
 });
 
+test("a imagem sem nome é salva com a extensão do que ela é", async () => {
+  const saved: string[] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download); });
+  render(<QueryClientProvider client={new QueryClient()}><ImageViewer images={[{ key: "a", blob: new Blob(["x"], { type: "image/jpeg" }) }]} at={0} onMove={() => {}} /></QueryClientProvider>);
+  const save = await screen.findByRole("button", { name: "Salvar imagem…" });
+  await waitFor(() => expect(save).toHaveProperty("disabled", false));
+  fireEvent.click(save);
+  expect(saved).toEqual(["imagem.jpg"]);
+});
+
 test("fora de uma galeria a imagem abre sozinha; dentro dela, com as outras", async () => {
   function Thumb({ name }: { name: string }) {
     const { open, viewerKey, viewer } = useViewerImage({ name });

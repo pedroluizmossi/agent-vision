@@ -2,6 +2,7 @@ import type { Project, Task } from "@/api";
 import { taskName } from "@/lib/task-name";
 import { isUserChat } from "@/lib/chats";
 import { projectOf } from "@/lib/projects";
+import { taskMatcher } from "@/lib/text-search";
 
 /** Opção de tarefa ou chat exibida no seletor de contexto `@`. */
 export interface TaskOption {
@@ -21,7 +22,7 @@ export function taskOptions(
 ): TaskOption[] {
   if (!projectId) return [];
   const projectList = [...projects];
-  const q = query.trim().toLowerCase();
+  const matches = taskMatcher(query);
 
   const options = new Map<string, TaskOption>();
   const counts = { chat: 0, task: 0 };
@@ -31,7 +32,7 @@ export function taskOptions(
     const kind = task.chat ? "chat" : "task";
     if (counts[kind] >= MAX_PER_KIND || projectOf(task.origin_dir ?? task.cwd, projectList)?.id !== projectId) continue;
     const label = taskName(task).split("\n", 1)[0].trim() || task.id.slice(0, 8);
-    if (q && !label.toLowerCase().includes(q) && !task.prompt.toLowerCase().includes(q) && !task.id.toLowerCase().startsWith(q)) continue;
+    if (!matches(task, label)) continue;
     options.set(task.id, { id: task.id, label: label.slice(0, 120), chat: !!task.chat });
     counts[kind]++;
   }

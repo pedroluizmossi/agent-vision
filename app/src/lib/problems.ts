@@ -1,4 +1,4 @@
-// O que não está bem, como o daemon diz (`GET /api/problems`). As regras ficam no core (`crates/core/src/problems.rs`, ADR 0105).
+// O que não está bem, como o daemon diz (`GET /api/problems`). As regras ficam no core (`crates/core/src/problems.rs`, ADR 0110).
 // Aqui só fica onde cada problema aparece no app: a linha da aba Sistema, a página das Configurações e o que vale um aviso no
 // botão do cabeçalho.
 import type { TFunction } from "i18next";

@@ -38,3 +38,13 @@ test("no fim da conversa não guarda mensagem, e a volta não mexe na rolagem", 
   restoreReading("t2", el);
   expect(el.scrollTop).toBe(7);
 });
+
+test("a conversa em uso não é esquecida quando outras 50 passam pela tela", () => {
+  const el = area({ a: 300, b: 200 });
+  rememberReading("em-uso", el);
+  for (let i = 0; i < 49; i++) rememberReading(`outra-${i}`, el);
+  rememberReading("em-uso", el);
+  rememberReading("outra-49", el);
+  expect(readingMessage("em-uso")).toBe("a");
+  expect(readingMessage("outra-0")).toBeUndefined();
+});

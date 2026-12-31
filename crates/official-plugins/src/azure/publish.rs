@@ -12,6 +12,7 @@
 //!   comentário, e não na descrição: ali, a próxima atualização acharia que alguém editou o texto.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
 
 use av_plugin_sdk::{Context, Error, HttpRequest, codes};
 use serde_json::{Value, json};
@@ -58,13 +59,13 @@ impl Entry {
 struct Trees<'a> {
     ctx: &'a Context,
     repo: &'a Repo,
-    read: HashMap<String, BTreeMap<String, Entry>>,
+    read: HashMap<String, Rc<BTreeMap<String, Entry>>>,
 }
 
 impl Trees<'_> {
-    fn folder(&mut self, id: &str) -> Result<BTreeMap<String, Entry>, Error> {
+    fn folder(&mut self, id: &str) -> Result<Rc<BTreeMap<String, Entry>>, Error> {
         if let Some(known) = self.read.get(id) {
-            return Ok(known.clone());
+            return Ok(Rc::clone(known));
         }
         if self.read.len() >= MAX_TREES {
             return Err(invalid("a mudança passa por pastas demais para publicar no Azure DevOps"));
@@ -75,7 +76,8 @@ impl Trees<'_> {
             let entry = Entry { id: sha(&e["objectId"], "arquivo").ok()?, mode: e["mode"].as_str()?.to_owned(), tree: e["gitObjectType"] == "tree" };
             Some((e["relativePath"].as_str()?.to_owned(), entry))
         }).collect();
-        self.read.insert(id.to_owned(), entries.clone());
+        let entries = Rc::new(entries);
+        self.read.insert(id.to_owned(), Rc::clone(&entries));
         Ok(entries)
     }
 
@@ -84,7 +86,7 @@ impl Trees<'_> {
         let mut folder = root.to_owned();
         let mut parts = path.split('/').peekable();
         while let Some(part) = parts.next() {
-            let entry = self.folder(&folder)?.remove(part);
+            let entry = self.folder(&folder)?.get(part).cloned();
             match (entry, parts.peek()) {
                 (Some(entry), None) if !entry.tree => return Ok(Some(entry)),
                 (Some(entry), Some(_)) if entry.tree => folder = entry.id,

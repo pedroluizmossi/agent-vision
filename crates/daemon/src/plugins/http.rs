@@ -282,12 +282,14 @@ async fn send(call: Call) -> Result<Answer, Failure> {
     }
     let client = builder.build().map_err(|_| failed(UsageOutcome::Network, "não deu para abrir a conexão".to_owned()))?;
     let mut url = call.url;
+    // Repetir num redirecionamento reaproveita os bytes: o corpo pode levar os arquivos de um PR.
+    let body = call.body.map(axum::body::Bytes::from);
     for hop in 0..=MAX_HOPS {
         let mut request = client.request(call.method.clone(), url.clone()).header(reqwest::header::USER_AGENT, "agent-vision");
         for (name, value) in &call.headers {
             request = request.header(name, value);
         }
-        if let Some(body) = &call.body {
+        if let Some(body) = &body {
             request = request.body(body.clone());
         }
         let mut response = request.send().await.map_err(|e| {

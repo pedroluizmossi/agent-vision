@@ -44,7 +44,8 @@ export function WorkItemList({ projectId, provider, items, filters, onClearFilte
   const fresh = unseenItems(useWorkWatch().data, provider, projectId);
   // Da lista inteira, para o título não mudar de tamanho ao filtrar.
   const common = commonPrefix(items.map((item) => item.title));
-  const shown = filterList(items, filters);
+  // O item aberto deixa de ser novo na hora, mas não some da lista enquanto está à vista.
+  const shown = filterList(items, filters, (id) => fresh.has(id) || id === selected);
   const groups = groupList(shown, view.grouping, columns, summaries);
 
   const rows = () => [...(nav.current?.querySelectorAll<HTMLElement>("[data-work-item]") ?? [])];

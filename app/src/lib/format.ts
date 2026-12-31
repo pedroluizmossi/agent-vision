@@ -73,8 +73,9 @@ export function duration(task: Pick<Task, "started_at" | "finished_at">, now: nu
 /** Intervalo em milissegundos, com décimos de segundo abaixo de 10 s (passos da linha do tempo). */
 export function elapsed(ms: number): string {
   const { hours, minutes, seconds, fractionalSeconds, milliseconds } = getFormatters();
-  const value = Math.max(0, ms);
-  if (value < 1000) return milliseconds.format(Math.round(value));
+  // Arredonda antes de escolher a unidade: 999,6 ms é 1 s, não "1.000 ms".
+  const value = Math.max(0, Math.round(ms));
+  if (value < 1000) return milliseconds.format(value);
   if (value < 10_000) return fractionalSeconds.format(Math.floor(value / 100) / 10);
   const s = Math.floor(value / 1000);
   if (s < 60) return seconds.format(s);
@@ -181,6 +182,15 @@ export function dateTimeShort(iso: string): string {
   return Number.isFinite(timestamp)
     ? new Intl.DateTimeFormat(i18n.resolvedLanguage, { dateStyle: "medium", timeStyle: "short" }).format(timestamp)
     : "—";
+}
+
+/**
+ * O instante local de um prazo. O que tem só o dia chega como meia-noite UTC (`2026-12-31T00:00:00Z`), que no Brasil
+ * ainda é a véspera: vale o dia escrito.
+ */
+export function dueInstant(iso: string): string {
+  const day = /^(\d{4})-(\d{2})-(\d{2})(?:T00:00:00(?:\.0+)?Z)?$/.exec(iso);
+  return day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])).toISOString() : iso;
 }
 
 /** O dia local de um instante ("30/09/2026"); data inválida fica vazia. */

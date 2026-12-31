@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
+import { cx } from "@/lib/cx";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { AGENT_LABEL, isAgentKind, type Project, type ProjectDefaults } from "@/api";
@@ -27,13 +28,18 @@ export function ProjectDefaultsForm({ project, onDraft }: {
   const accountName = (name: string) => accounts.find((a) => a.name === name)?.label || name;
   const saved = project.defaults ?? {};
   const [draft, setDraft] = useState<ProjectDefaults>(saved);
-  const [status, setStatus] = useState<string | null>(null);
+  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => {
     setDraft(project.defaults ?? {});
   }, [project.defaults]);
   useEffect(() => {
     onDraft?.(normalize(draft));
   }, [draft, onDraft]);
+  // O "salvo" de antes não vale para o que acabou de mudar.
+  const change = (next: (current: ProjectDefaults) => ProjectDefaults) => {
+    setDraft(next);
+    setStatus(null);
+  };
   const dirty = JSON.stringify(normalize(draft)) !== JSON.stringify(normalize(saved));
 
   const choose = (label: string, value: string, options: [string, string][], onChange: (v: string) => void) => (
@@ -51,9 +57,9 @@ export function ProjectDefaultsForm({ project, onDraft }: {
     setStatus(null);
     try {
       await update.mutateAsync({ id: project.id, defaults: normalize(draft) });
-      setStatus(t("projectDefaults.saved"));
+      setStatus({ ok: true, text: t("projectDefaults.saved") });
     } catch (e) {
-      setStatus(e instanceof Error ? e.message : t("projectDefaults.error"));
+      setStatus({ ok: false, text: e instanceof Error ? e.message : t("projectDefaults.error") });
     }
   };
 
@@ -64,16 +70,16 @@ export function ProjectDefaultsForm({ project, onDraft }: {
       <div className="grid gap-3 sm:grid-cols-2">
         {choose(t("projectDefaults.preset"), draft.preset_id ?? ANY,
           [[ANY, fallback(inheritedPreset?.name, "projectDefaults.none")], ...presets.map((p) => [p.id, p.name] as [string, string])],
-          (v) => setDraft((d) => ({ ...d, preset_id: v === ANY ? null : v })))}
+          (v) => change((d) => ({ ...d, preset_id: v === ANY ? null : v })))}
         {choose(t("projectDefaults.agent"), draft.agent ?? ANY,
           [[ANY, fallback(inherited?.agent ? AGENT_LABEL[inherited.agent] : undefined)], ...Object.entries(AGENT_LABEL)],
-          (v) => setDraft((d) => ({ ...d, agent: isAgentKind(v) ? v : null })))}
+          (v) => change((d) => ({ ...d, agent: isAgentKind(v) ? v : null })))}
         {choose(t("projectDefaults.autonomy"), draft.autonomy ?? ANY,
           [[ANY, fallback(inherited?.autonomy ? t(`delegate.autonomy.${inherited.autonomy}`) : undefined)], ["read_only", t("delegate.autonomy.read_only")], ["full", t("delegate.autonomy.full")]],
-          (v) => setDraft((d) => ({ ...d, autonomy: v === "read_only" || v === "full" ? v : null })))}
+          (v) => change((d) => ({ ...d, autonomy: v === "read_only" || v === "full" ? v : null })))}
         {choose(t("projectDefaults.worktree"), draft.isolated == null ? ANY : draft.isolated ? "yes" : "no",
           [[ANY, fallback(inherited?.isolated == null ? undefined : t(inherited.isolated ? "projectDefaults.yes" : "projectDefaults.no"))], ["yes", t("projectDefaults.yes")], ["no", t("projectDefaults.no")]],
-          (v) => setDraft((d) => ({ ...d, isolated: v === ANY ? null : v === "yes" })))}
+          (v) => change((d) => ({ ...d, isolated: v === ANY ? null : v === "yes" })))}
         {(accounts.length > 0 || draft.account) && choose(t("delegate.account"), draft.account ?? ANY,
           [
             [ANY, fallback(inherited?.account ? accountName(inherited.account) : undefined)],
@@ -82,13 +88,15 @@ export function ProjectDefaultsForm({ project, onDraft }: {
             ...(draft.account && !accounts.some((a) => a.name === draft.account)
               ? [[draft.account, t("settings.claudeAccountMissing", { name: draft.account })] as [string, string]] : []),
           ],
-          (v) => setDraft((d) => ({ ...d, account: v === ANY ? undefined : v })))}
+          (v) => change((d) => ({ ...d, account: v === ANY ? undefined : v })))}
       </div>
       {!onDraft && <div className="flex items-center gap-3">
         <Button onClick={() => void save()} disabled={!dirty || update.isPending} className="bg-primary text-primary-fg border-primary">
           {t("projectDefaults.save")}
         </Button>
-        {status && <p role="status" className="text-muted-fg text-sm">{status}</p>}
+        {status && (
+          <p role={status.ok ? "status" : "alert"} className={cx("text-sm", status.ok ? "text-muted-fg" : "text-failed")}>{status.text}</p>
+        )}
       </div>}
     </section>
   );

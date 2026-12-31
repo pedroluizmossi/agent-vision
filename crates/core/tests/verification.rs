@@ -759,3 +759,35 @@ async fn o_plano_pausado_segura_a_etapa_final() {
     let task = m.get_task(state["finish_runs"][0]["task_id"].as_str().unwrap().parse().unwrap()).unwrap();
     assert_eq!(task.spec.cwd, m.get_task(lead).unwrap().run_dir(), "a etapa roda na worktree da coordenação");
 }
+
+/// A tarefa de uma feature espera por uma de outra, que roda solta e é aceita sozinha no fim do turno.
+#[tokio::test(flavor = "multi_thread")]
+async fn aceite_automatico_acorda_a_coordenadora_de_outro_plano() {
+    let s = Scene::new();
+    let m = &s.mgr;
+    let project = m.add_project(&s.spec("x").cwd, None).unwrap().id;
+    let create = |kind, title: &str, parent_id, dependencies| {
+        m.create_work_item(project, kind, WorkFields { title: title.into(), parent_id, dependencies, ..Default::default() }).unwrap().id
+    };
+    let other = create(WorkKind::Feature, "Outra", None, vec![]);
+    let base = create(WorkKind::Task, "Base", Some(other), vec![]);
+    let feature = create(WorkKind::Feature, "Feature", None, vec![]);
+    let next = create(WorkKind::Task, "Seguinte", Some(feature), vec![base]);
+    let run = |prompt: &str, work_id| {
+        m.submit_with(s.spec(prompt), SubmitOptions { work_id: Some(work_id), ..Default::default() }).unwrap().0.id
+    };
+    let lead = run("pai", feature);
+    s.go("pai");
+    s.at(lead, 1, TaskStatus::Completed).await;
+
+    let alone = run("solta", base);
+    s.opened(alone).await;
+    m.report_work(alone, &m.issue_task_token_for_tests(alone), None, Some(vec!["feito".into()])).unwrap();
+    s.go("solta");
+    s.until(alone, |t| t.status.is_settled()).await;
+    let item = m.work_item(project, base).unwrap();
+    assert_eq!((item.status, item.accepted_by), (WorkStatus::Accepted, Some(WorkAcceptor::Auto)));
+    let woken = tokio::time::timeout(Duration::from_secs(10), s.at(lead, 2, TaskStatus::Completed)).await;
+    assert!(woken.is_ok(), "a coordenadora não foi avisada");
+    assert!(serde_json::to_string(&m.events(lead, None).unwrap()).unwrap().contains(&next.to_string()));
+}

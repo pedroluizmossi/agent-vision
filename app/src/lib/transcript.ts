@@ -15,6 +15,7 @@ import type {
   TaskEvent,
   TaskPartial,
   ToolImage,
+  TurnNote,
   PlanItem,
 } from "@/api";
 import type { ToolPatch } from "@/bindings/core";
@@ -110,6 +111,8 @@ export interface TranscriptMetadata {
   permissions?: PermissionEntry[];
   /** Avisos do daemon no turno. */
   notices?: NoticeLine[];
+  /** O que o agent-vision contou ao agent junto da mensagem que abriu o turno (ADR 0105). */
+  turnNotes?: TurnNote[];
   /** O turno foi aberto pelo daemon para o agent corrigir um painel da resposta anterior. */
   panelFix?: Omit<PanelRefusal, "panels">;
   /** O turno foi aberto para corrigir um painel da resposta anterior: o resultado da tarefa continua sendo o dela. */
@@ -293,6 +296,11 @@ export function createTranscript() {
         const { message } = ensureAssistant(e);
         const notice: NoticeLine = { seq: e.seq, ts: e.ts, text: e.text, at: message.parts.length };
         message.metadata = { ...message.metadata, notices: [...(message.metadata?.notices ?? []), notice] };
+        break;
+      }
+      case "turn_notes": {
+        const { message } = ensureAssistant(e);
+        message.metadata = { ...message.metadata, turnNotes: [...(message.metadata?.turnNotes ?? []), ...e.notes] };
         break;
       }
       case "permission_request": {

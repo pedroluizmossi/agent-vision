@@ -31,6 +31,10 @@ struct UserFields {
     #[serde(default)]
     questions: Vec<crate::questions::AgentQuestion>,
     #[serde(default)]
+    suggestions: Vec<crate::suggestions::TaskSuggestion>,
+    #[serde(default)]
+    wrap_up: Option<crate::suggestions::WrapUp>,
+    #[serde(default)]
     panel_answers: Vec<crate::panels::PanelAnswer>,
     /// Do daemon e do usuário, por fora do turno.
     #[serde(default)]
@@ -78,6 +82,8 @@ pub(super) fn keep_user_fields(conn: &Connection, task: &mut Task) -> anyhow::Re
         task.title = user.title;
         task.queue = user.queue;
         task.questions = user.questions;
+        task.suggestions = user.suggestions;
+        task.wrap_up = user.wrap_up;
         task.panel_answers = user.panel_answers;
         task.links = user.links;
         task.spec.source = user.source;
@@ -432,6 +438,11 @@ impl Store {
 
     pub fn tasks_with_status(&self, status: TaskStatus) -> anyhow::Result<Vec<Task>> {
         json_rows(&self.read(), "SELECT data FROM tasks WHERE status = ?1", [status.as_str()])
+    }
+
+    /// As conversas paradas no limite do plano com a volta marcada (ADR 0106).
+    pub(crate) fn tasks_with_limit_resume(&self) -> anyhow::Result<Vec<Task>> {
+        json_rows(&self.read(), "SELECT data FROM tasks WHERE status = 'failed' AND json_extract(data, '$.limit_resume') IS NOT NULL", [])
     }
 
     /// Tarefas com a worktree encerrada cuja pasta ou branch ainda não saiu.

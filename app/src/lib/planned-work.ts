@@ -67,16 +67,17 @@ export function indexWork(overview: PlannedWorkOverview | undefined): WorkIndex 
     if (list) list.push(execution_id);
     else executionsOf.set(item_id, [execution_id]);
   }
+  const byId = new Map(overview.items.map((item) => [item.id, item]));
   return {
     items: overview.items,
-    byId: new Map(overview.items.map((item) => [item.id, item])),
+    byId,
     byExecution: new Map(overview.executions.map((link) => [link.execution_id, link.item_id])),
     executionsOf,
     links: new Map(overview.links.map((link) => [link.item_id, link])),
     linkedUrls: new Set(overview.links.flatMap((link) => (link.url ? [link.url] : []))),
     // Fonte sem página (plugin): o item se reconhece pelo id, dentro do projeto.
     linkedIds: new Set(overview.links.flatMap((link) => {
-      const item = overview.items.find(({ id }) => id === link.item_id);
+      const item = byId.get(link.item_id);
       return item ? [linkKey(item.project_id, link.provider, link.item)] : [];
     })),
   };

@@ -565,7 +565,12 @@ impl Manager {
         if !matches!(origin, TurnOrigin::Panel(_)) {
             task.summary = None;
         }
-        task.interrupted = false;
+        task.marks.interrupted |= std::mem::take(&mut task.interrupted);
+        if task.limit_resume.take().is_some() && text == super::LIMIT_MESSAGE {
+            task.marks.limit_resumes += 1;
+        } else if matches!(origin, TurnOrigin::User) {
+            task.marks.limit_resumes = 0;
+        }
         task.turns += 1;
         let mut seq = self.inner.store.last_seq(id)?;
         let changes = setting_changes(&before, &task.spec);

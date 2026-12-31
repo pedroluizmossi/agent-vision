@@ -58,7 +58,7 @@ export function UsageLimitsPanel({ alertsOnly = false }: { alertsOnly?: boolean 
   return (
     <section aria-label={t("limits.title")} className="min-w-0">
       <h2 className="text-sm font-semibold">{t("limits.title")}</h2>
-      {limits.isError ? (
+      {limits.isLoadingError ? (
         <p role="alert" className="text-failed mt-2 text-sm">
           {t("limits.error")}
         </p>

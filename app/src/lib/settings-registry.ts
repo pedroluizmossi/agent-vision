@@ -154,6 +154,7 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "general", topic: "general", block: "window", impact: "header", label: "settings.reviewFailures", description: "settings.reviewFailuresDescription",
   }),
   onOff("helpBot", { section: "general", topic: "general", block: "window", impact: "header", label: "settings.helpBot", description: "settings.helpBotDescription" }),
+  { id: "awake", kind: "panel", section: "general", topic: "general", label: "awake.title", description: "awake.description" },
   { id: "cefRenderer", kind: "panel", section: "general", topic: "general", label: "settings.cefRenderer", description: "settings.cefRendererDescription" },
   { id: "setupWizard", kind: "panel", section: "general", topic: "general", label: "setup.settingsTitle", description: "setup.settingsDescription" },
 
@@ -373,6 +374,7 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("delegateOptionsOpen", { section: "work", topic: "delegate", block: "delegate", label: "settings.delegateOptionsOpen", description: "settings.delegateOptionsOpenDescription" }),
   onOff("warnDuplicatePrompt", { section: "work", topic: "delegate", block: "delegate", label: "settings.warnDuplicatePrompt", description: "settings.warnDuplicatePromptDescription" }),
   onOff("embeddedDaemonHint", { section: "work", topic: "delegate", block: "delegate", label: "settings.embeddedDaemonHint", description: "settings.embeddedDaemonHintDescription" }),
+  { id: "worktreeInclude", kind: "panel", section: "work", topic: "delegate", label: "worktreeInclude.enable", description: "worktreeInclude.description" },
 
   { id: "agentPreferences", kind: "panel", section: "work", topic: "delegate", label: "agentPreferences.title", description: "agentPreferences.description" },
 
@@ -425,6 +427,7 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.messageDuringTurn", description: "settings.messageDuringTurnDescription",
   }),
   { id: "agentPanels", kind: "panel", section: "conversation", topic: "messages", impact: "conversation", label: "agentPanels.title", description: "agentPanels.description" },
+  { id: "agentHelpers", kind: "panel", section: "conversation", topic: "messages", impact: "conversation", label: "agentHelpers.title", description: "agentHelpers.description" },
   choice("toolGroups", TOOL_GROUPS, (v, t) => t(`settings.toolGroups.${v}`), {
     section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.toolGroups", description: "settings.toolGroupsDescription",
   }),
@@ -679,7 +682,10 @@ const aliases: Record<string, string> = {
   updateNews: "changelog novidades notas versão release what's new",
   updateChannel: "canal channel beta estável stable release atualização teste preview",
   updateNow: "atualizar atualização nova versão upgrade update release",
+  agentHelpers: "avisos avisar sugestão sugerir limite plano renovar continuar próximos passos resumo mcp branch notes suggest limit resume wrap",
+  awake: "dormir suspender suspensão hibernar energia bateria tomada tampa sleep suspend battery power inhibit caffeine",
   resourceLimits: "travando lento engasgo ram processador desempenho performance cgroup slow memory limites limits",
+  worktreeInclude: "env gitignore ignorados ignored segredos secrets",
   subtaskLimits: "subtarefas esperas delegar fila limites limits subtasks watches",
 };
 

@@ -12,7 +12,8 @@ libgit2 em vez do binário `git`. O código está em `crates/core/src/git.rs` e
 tempo sem se atropelar, e nada chega à sua pasta até você revisar e mesclar.
 
 Exige um repositório git com pelo menos um commit. Mudanças sem commit do projeto e arquivos ignorados
-(como `node_modules`) **não vão junto**: a worktree parte do `HEAD`.
+(como `node_modules`) **não vão junto**: a worktree parte do `HEAD`. Para levar o `.env` e outros arquivos que o
+projeto precisa para rodar, use o [`.worktreeinclude`](#arquivos-que-o-git-ignora).
 
 ## Como é criada
 
@@ -27,6 +28,41 @@ No envio da tarefa, antes de abrir a CLI, o daemon:
 O agent roda na pasta da worktree **equivalente** à pasta da tarefa: se você delegou em
 `repo/app/web`, ele roda em `<worktree>/app/web`. Essa subpasta é criada se não existir (ela pode não
 ter nada rastreado). Fora de um repositório, ou num repositório sem commits, o envio é recusado.
+
+### Arquivos que o Git ignora
+
+Crie um `.worktreeinclude` na raiz do repositório, com a sintaxe do `.gitignore`, para dizer quais arquivos ignorados
+cada worktree nova recebe. É a mesma convenção do Claude Code:
+
+```gitignore
+# Variáveis de ambiente, em qualquer pasta
+.env
+.env.local
+# Uma pasta inteira
+certificados/
+# Dentro de uma pasta que o Git ignora, dê o caminho
+config/chaves/*.pem
+```
+
+Ao criar a worktree, o daemon copia do checkout de onde a tarefa parte os arquivos que casam com um padrão **e** que o Git
+ignora ali. O que é versionado já está na worktree, e o que não é ignorado não vai. Sem o arquivo, nada é copiado. A
+conversa mostra os nomes do que foi copiado e do que ficou de fora, com o motivo. Uma falha na cópia não impede a tarefa.
+
+- **Vale para toda worktree de tarefa**: a sua, a de um bot, a de um passo de workflow e a de uma subtarefa. A subtarefa de
+  um agent isolado copia da worktree dele, então versione o `.worktreeinclude` (ou liste-o nele mesmo).
+- **Um padrão sem caminho não entra em pasta ignorada**: `.env` não procura em `node_modules`.
+- **Limites**: 10 MiB por arquivo, 100 MiB e mil arquivos por worktree, e a busca para depois de 50 mil entradas.
+- **Links simbólicos** não são seguidos nem copiados, nada sai de `.git`, e um arquivo que já está na worktree não é
+  trocado. No Linux, as permissões são mantidas: um `.env` só seu continua só seu.
+- **A cópia é da tarefa**: o que o agent mudar nela não volta para o projeto e se perde com a worktree.
+
+O que foi copiado não entra no diff, no merge nem no pull request, mesmo que o agent mude o `.gitignore`. Se ele puser um
+desses arquivos num commit, o merge é recusado até o commit ser refeito sem o arquivo, e o pull request sai sem ele. A
+proteção vale para o caminho copiado: uma cópia que o agent faça com outro nome (`cp .env outro.txt`) entra como trabalho dele, e um
+`git push` feito por ele não passa por essa conferência.
+
+Para desligar a cópia em todos os projetos, use **Configurações → Trabalho → Delegação → Copiar os arquivos do
+.worktreeinclude para as worktrees**.
 
 ### Onde ficam
 
@@ -103,6 +139,7 @@ O merge **não mexe em nada** quando:
 - o projeto tem mudanças locais em arquivos que a tarefa alterou (faça commit ou guarde-as antes);
 - o agent parou com um conflito não resolvido ou um rebase pela metade na worktree (peça a ele para terminar ou desfazer).
   Um `git merge` já resolvido, só sem o commit, entra normalmente;
+- um commit da tarefa tem um arquivo [copiado do projeto](#arquivos-que-o-git-ignora);
 - um submódulo inicializado na worktree tem mudanças sem commit, ou um commit que nenhuma branch do remoto dele tem: o
   repositório do submódulo sai junto com a worktree, e esse trabalho se perderia. Faça o commit e o push dentro dele.
 

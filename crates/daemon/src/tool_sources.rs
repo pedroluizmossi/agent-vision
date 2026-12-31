@@ -495,7 +495,7 @@ impl Toolbox {
 /// As ferramentas que o Claude Code recebe carregadas, sem passar pelo `ToolSearch`: as que têm uma concorrente à mão (a
 /// `Agent`, o servidor subido pelo `Bash`) ou que quase toda conversa usa. O esquema delas ocupa contexto em toda tarefa que as
 /// recebe: não ponha aqui a que só serve depois de outra (`result`, `merge`, `service_logs`).
-const ALWAYS_LOADED: [&str; 7] = ["update_plan", av_core::direct::PROPOSE, "delegate", "list_agents", "services", "service_start", "question_create"];
+const ALWAYS_LOADED: [&str; 8] = ["update_plan", av_core::direct::PROPOSE, "delegate", "list_agents", "services", "service_start", "question_create", "wrap_up"];
 
 /// Uma ferramenta da tabela do core no formato do `tools/list`.
 pub(crate) fn listed(tool: &av_core::orchestration::Tool) -> Value {
@@ -767,6 +767,48 @@ impl ToolSource for QuestionSource {
     }
 }
 
+// ---------------------------------------------------------- sugestões e fecho
+
+/// A `suggest_task` e a `wrap_up`, para a conversa que fala com o usuário (`Manager::closing_tools`).
+pub(crate) struct ClosingSource {
+    pub manager: Manager,
+    pub task: Uuid,
+    pub suggest: bool,
+    pub wrap_up: bool,
+}
+
+impl ClosingSource {
+    fn offered(&self) -> impl Iterator<Item = &'static av_core::orchestration::Tool> {
+        use av_core::orchestration::{SUGGEST_TASK, WRAP_UP};
+        [(self.suggest, &SUGGEST_TASK), (self.wrap_up, &WRAP_UP)].into_iter().filter(|(on, _)| *on).map(|(_, tool)| tool)
+    }
+}
+
+impl ToolSource for ClosingSource {
+    fn id(&self) -> String {
+        "closing".into()
+    }
+
+    fn trusted(&self) -> bool {
+        true
+    }
+
+    fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
+        Box::pin(async { Ok(SourceCatalog { tools: self.offered().map(listed).collect(), ..Default::default() }) })
+    }
+
+    fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, CallError>> {
+        Box::pin(async move {
+            if !self.offered().any(|t| t.name == tool) {
+                return Err(format!("ferramenta desconhecida: {tool}").into());
+            }
+            let outcome = av_core::orchestration::closing(&self.manager, self.task, tool, arguments);
+            let is_error = outcome.is_err();
+            Ok(text_result(outcome.unwrap_or_else(|e| e), is_error))
+        })
+    }
+}
+
 // ------------------------------------------------------------------ esperas
 
 /// As ferramentas `watch*`, para a conversa que pode acompanhar outras (`Manager::uses_watches`, ADR 0079).
@@ -909,9 +951,13 @@ impl CatalogCache {
     /// Como [`catalog`](Self::catalog), para quem vai usar a sessão: a falha antiga não responde por um servidor que pode ter
     /// voltado.
     async fn session(&self, client: &McpClient, key: &str, endpoint: &Endpoint) -> Result<Session, McpError> {
-        let known = self.state.lock().unwrap().entries.get(key).and_then(|entry| entry.known().ok());
+        // Só a sessão: o catálogo de um servidor grande tem centenas de KB, e isto roda a cada chamada.
+        let known = match self.state.lock().unwrap().entries.get(key) {
+            Some(Entry::Ready { session, .. }) => Some(session.clone()),
+            _ => None,
+        };
         match known {
-            Some((session, _)) => Ok(session),
+            Some(session) => Ok(session),
             None => match self.get(key) {
                 Some(cached) => cached.map(|(session, _)| session).map_err(|message| McpError { kind: ErrorKind::Transport, status: None, message }),
                 None => self.fetch(client, key, endpoint).await.map(|(session, _)| session),

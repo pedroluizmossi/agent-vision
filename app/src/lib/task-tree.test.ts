@@ -120,6 +120,11 @@ describe("nestSubtasks", () => {
     expect(nestSubtasks([a, a1]).map((n) => [n.task.id, n.subtasks.map((t) => t.id)])).toEqual([["a", ["a1"]]]);
     expect(nestSubtasks([b, a1]).map((n) => n.task.id)).toEqual(["b", "a1"]);
   });
+
+  test("sem a raiz, o bisneto fica com o ancestral mais alto da lista, e não some", () => {
+    const deep = { ...a1, id: "a11", parent_id: "a1" };
+    expect(nestSubtasks([deep, a, a1]).map((n) => [n.task.id, n.subtasks.map((t) => t.id)])).toEqual([["a", ["a11", "a1"]]]);
+  });
 });
 
 test("o andamento conta as filhas diretas que já acabaram, rodam ou esperam", () => {

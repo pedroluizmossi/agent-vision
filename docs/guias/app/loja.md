@@ -30,7 +30,7 @@ os agents fazem, e você [lê antes de instalar](#servidores-mcp-skills-presets-
 ## Achar o que serve para você
 
 **Descobrir** abre com os destaques, as coleções, o que chegou por último e, embaixo, a loja inteira. Os botões do alto deixam só um tipo, e a busca procura pelo
-nome, pelo resumo e pelo autor.
+nome, pelo resumo, pelo autor e pelo tipo, com as palavras em qualquer ordem.
 
 Clique na imagem de um pacote para abrir a página dele: para que serve, os prints, um exemplo do resultado, o que ele pede e o que cada versão mudou. Num
 plugin, **Aparece em** diz em que lugares do app ele entra, como uma faixa na conversa ou uma página nas Configurações. **Voltar** leva para onde você estava.
@@ -67,7 +67,8 @@ Um plugin não tem **Experimentar**, porque isso rodaria o código dele antes de
 1. Clique na imagem do plugin. **O que ele pede** mostra, antes de baixar, se ele usa a rede, que permissões quer na API, o comando que executa e o que
    precisa estar no seu computador, como o Node.js.
 2. Clique em **Instalar**. Ele entra desligado, e a aprovação abre em seguida.
-3. Confira e ligue. Se fechar a aprovação, ele fica instalado e desligado, e **Ligar** continua em **Instalados** e na página dele.
+3. Confira e ligue. Se fechar a aprovação, ele fica instalado e desligado, e **Ligar** continua em **Instalados** e na página dele. O mesmo vale
+   se a aprovação não puder ser aberta na hora: o aviso diz para olhar em **Instalados**.
 
 Ali também aparece se ele está ligado, com **Desligar** e **Configurar**, que leva às Configurações, onde ficam as opções e os logs.
 
@@ -86,7 +87,7 @@ ele fala, e a chave que ele pede. Só depois o botão **Instalar** da leitura cr
 O que chega fica junto do que você já tem, e se edita do mesmo jeito. Nada age sozinho:
 
 - **Servidor MCP:** entra desligado, e a conexão abre em seguida. Escolha de onde vem a chave (o [cofre](../conexoes.md#cofre) ou uma variável do daemon), clique em
-  **Testar** e ligue. A loja nunca traz uma chave.
+  **Testar** e ligue. A loja nunca traz uma chave. Se não der para abrir a conexão na hora, o aviso diz onde ligá-la.
 - **Skill:** não vale em lugar nenhum. Na própria leitura, ou depois em **Configurações → Skills**, marque **Toda tarefa** ou **Terminal**.
 - **Preset:** aparece na lista e só roda quando você o escolhe. A CLI e o modelo são os do [nível](../niveis-de-modelo.md) que o trabalho pede.
 - **Workflow:** entra na sua biblioteca, parado.

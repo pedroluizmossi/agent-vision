@@ -147,9 +147,10 @@ Entre `{{ }}`, num texto do passo:
 | `project.dir`, `run.id` | a pasta do projeto e a execução |
 
 A resposta de um passo entra no pedido do seguinte como dado, entre `<data>` e `</data>`. Os filtros são `basename`,
-`dirname`, `trim` e `json`.
+`dirname`, `trim` e `json` (o valor em JSON: o texto ganha aspas; a lista e o número ficam como são).
 
 `when` usa as mesmas referências sem as chaves, com `==`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `and`, `or`, `not` e as funções
-`contains`, `exists`, `failed('id')`, `succeeded('id')` e `skipped('id')`. Uma entrada `bool` já é verdadeira ou falsa:
+`contains`, `exists`, `length` (o tamanho de um texto ou de uma lista), `lower` (o texto em minúsculas), `failed('id')`,
+`succeeded('id')` e `skipped('id')`: `when: length(steps.dividir.json.partes) > 1`. Uma entrada `bool` já é verdadeira ou falsa:
 `when: inputs.testar` ou `when: inputs.testar == false`. Sozinha num argumento de `tool`, ela também vai como booleano, e
 não como o texto `"true"`; para mandar o texto, declare a entrada como `text`.

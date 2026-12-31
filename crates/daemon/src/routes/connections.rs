@@ -175,6 +175,10 @@ struct SkillUpdate {
 async fn update_skill(State(s): State<AppState>, Path(name): Path<String>, Json(body): Json<SkillUpdate>) -> Response {
     respond(
         blocking(&s.manager, move |m| {
+            // Antes de renomear: o conteúdo recusado não pode deixar só o nome novo gravado.
+            if let Some(content) = &body.content {
+                av_core::skills::check_content(content).map_err(|e| av_core::ManagerError::Invalid(e.to_string()))?;
+            }
             let name = match body.rename.as_deref().map(str::trim).filter(|n| *n != name) {
                 Some(to) => m.rename_skill(&name, to)?.name,
                 None => name,
