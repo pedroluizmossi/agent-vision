@@ -47,8 +47,8 @@ struct BaseQuery {
 }
 
 /// Pastas dos projetos cadastrados: só sessões dentro delas são lidas.
-fn project_paths(s: &AppState) -> Result<Vec<String>, ManagerError> {
-    Ok(s.manager.projects()?.into_iter().map(|p| p.path).collect())
+async fn project_paths(s: &AppState) -> Result<Vec<String>, ManagerError> {
+    blocking(&s.manager, |m| Ok(m.projects()?.into_iter().map(|p| p.path).collect())).await
 }
 
 // ------------------------------------------------------------------- helpers

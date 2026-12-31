@@ -12,6 +12,7 @@ const TIME_FORMATS: [&str; 2] = ["%H:%M", "%H:%M:%S"];
 
 /// Converte o `--at` em instante UTC. Aceita RFC 3339, data e hora locais
 /// (`2026-11-25 22:00`, `25/11/2026 22:00`), só a hora (`22:00`: hoje, ou amanhã se já passou) ou daqui a um tempo (`+30m`).
+/// A hora que o horário de verão pulou vira a primeira válida depois dela, como nos agendamentos ([`av_core::schedules`]).
 pub fn parse_at<Tz: TimeZone>(input: &str, now: &DateTime<Tz>) -> anyhow::Result<DateTime<Utc>> {
     let input = input.trim();
     if let Ok(at) = DateTime::parse_from_rfc3339(input) {
@@ -22,10 +23,9 @@ pub fn parse_at<Tz: TimeZone>(input: &str, now: &DateTime<Tz>) -> anyhow::Result
     }
     let tz = now.timezone();
     let local = |naive: NaiveDateTime| {
-        tz.from_local_datetime(&naive)
-            .earliest()
-            .map(|d| d.to_utc())
-            .ok_or_else(|| anyhow::anyhow!("`{input}` não existe no fuso local (mudança de horário de verão)"))
+        // Um pulo de relógio passa de minutos a poucas horas; um dia inteiro é só o limite.
+        let first = (0..=24 * 60).find_map(|step| tz.from_local_datetime(&(naive + chrono::Duration::minutes(step))).earliest());
+        first.map(|d| d.to_utc()).ok_or_else(|| anyhow::anyhow!("`{input}` não existe no fuso local"))
     };
     if let Some(naive) = DATE_TIME_FORMATS.iter().find_map(|f| NaiveDateTime::parse_from_str(input, f).ok()) {
         return future(local(naive)?, now, input);
@@ -442,6 +442,50 @@ mod tests {
         assert_eq!(parse_at(" 09:15 ", &now()).unwrap(), utc("2026-11-25T12:15:00Z"));
         // A hora exata de agora já passou: fica para amanhã.
         assert_eq!(parse_at("15:30", &now()).unwrap(), utc("2026-11-25T18:30:00Z"));
+    }
+
+    /// Fuso que em 25/11/2026 pula das 02:00 para as 03:00 (de UTC-3 para UTC-2).
+    #[derive(Clone, Copy, Debug)]
+    struct Pulo;
+
+    impl TimeZone for Pulo {
+        type Offset = FixedOffset;
+
+        fn from_offset(_: &FixedOffset) -> Self {
+            Pulo
+        }
+
+        fn offset_from_local_date(&self, local: &NaiveDate) -> chrono::LocalResult<FixedOffset> {
+            self.offset_from_local_datetime(&local.and_hms_opt(12, 0, 0).unwrap())
+        }
+
+        fn offset_from_local_datetime(&self, local: &NaiveDateTime) -> chrono::LocalResult<FixedOffset> {
+            let fits = |hours: i32| {
+                let offset = FixedOffset::west_opt(hours * 3600).unwrap();
+                let utc = *local + chrono::Duration::hours(hours.into());
+                (self.offset_from_utc_datetime(&utc) == offset).then_some(offset)
+            };
+            fits(3).or_else(|| fits(2)).map_or(chrono::LocalResult::None, chrono::LocalResult::Single)
+        }
+
+        fn offset_from_utc_date(&self, utc: &NaiveDate) -> FixedOffset {
+            self.offset_from_utc_datetime(&utc.and_hms_opt(0, 0, 0).unwrap())
+        }
+
+        fn offset_from_utc_datetime(&self, utc: &NaiveDateTime) -> FixedOffset {
+            let jump = NaiveDate::from_ymd_opt(2026, 11, 25).unwrap().and_hms_opt(5, 0, 0).unwrap();
+            FixedOffset::west_opt(if *utc < jump { 3 } else { 2 } * 3600).unwrap()
+        }
+    }
+
+    #[test]
+    fn at_na_hora_que_o_relogio_pula_vale_a_primeira_depois_dela() {
+        let now = Pulo.from_utc_datetime(&utc("2026-11-24T18:30:00Z").naive_utc());
+        for at in ["2026-11-25 02:30", "02:30"] {
+            assert_eq!(parse_at(at, &now).unwrap(), utc("2026-11-25T05:00:00Z"), "{at}");
+        }
+        assert_eq!(parse_at("2026-11-25 01:59", &now).unwrap(), utc("2026-11-25T04:59:00Z"));
+        assert_eq!(parse_at("2026-11-25 03:30", &now).unwrap(), utc("2026-11-25T05:30:00Z"));
     }
 
     #[test]

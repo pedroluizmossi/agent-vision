@@ -92,6 +92,8 @@ pub fn busy_folder<'a>(spec: &TaskSpec, tasks: &'a [Task], now: chrono::DateTime
     tasks.iter().find(|t| {
         let dir = real(&t.spec.cwd);
         !t.status.is_settled()
+            // A subtarefa isolada na fila ainda não tem a worktree, que só nasce quando ela abre.
+            && !t.spec.isolated
             && t.worktree.is_none()
             && t.spec.autonomy != Autonomy::ReadOnly
             && spec.after != Some(t.id)
@@ -178,6 +180,7 @@ mod tests {
             json!({ "status": "completed" }),
             json!({ "autonomy": "read_only" }),
             json!({ "cwd": "/nao/existe/app2" }),
+            json!({ "status": "queued", "started_at": null, "isolated": true }),
             json!({ "status": "queued", "started_at": null, "start_at": now + chrono::Duration::hours(1) }),
             json!({ "worktree": { "repo": "/nao/existe/app", "path": "/w", "dir": "/w", "branch": "av/x", "base": "abc", "name": "av-x", "state": "active" } }),
         ] {

@@ -53,8 +53,8 @@ pub(crate) async fn test_provider(State(s): State<AppState>, Path(id): Path<Prov
 }
 
 /// O projeto (id, pasta e nome), ou a resposta de erro pronta.
-fn project_ref(s: &AppState, id: Uuid) -> ApiResult<ProjectRef> {
-    let p = s.manager.project(id)?;
+async fn project_ref(s: &AppState, id: Uuid) -> ApiResult<ProjectRef> {
+    let p = blocking(&s.manager, move |m| m.project(id)).await?;
     Ok(ProjectRef { id: Some(p.id), path: PathBuf::from(p.path), name: p.name })
 }
 
@@ -94,7 +94,7 @@ pub(crate) fn integration_error(e: IntegrationError) -> Response {
 
 /// Fontes de itens que valem para o projeto (pode haver mais de uma).
 pub(crate) async fn project_sources(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
-    let project = project_ref(&s, id)?;
+    let project = project_ref(&s, id).await?;
     Ok(Json(s.integrations.sources(project).await?).into_response())
 }
 
@@ -124,7 +124,7 @@ pub(crate) async fn work_items(
     Path(id): Path<Uuid>,
     Query(q): Query<WorkItemsQuery>,
 ) -> ApiResult {
-    let project = project_ref(&s, id)?;
+    let project = project_ref(&s, id).await?;
     let filters = Filters { mine: q.mine, sprint: q.sprint };
     let provider = q.provider.clone();
     let items = s.integrations.list(project, q.provider, filters, q.q.as_deref(), q.refresh).await?;
@@ -147,7 +147,7 @@ pub(crate) async fn work_item_columns(
     Path(id): Path<Uuid>,
     Query(q): Query<ProviderQuery>,
 ) -> ApiResult {
-    let project = project_ref(&s, id)?;
+    let project = project_ref(&s, id).await?;
     Ok(Json(s.integrations.columns(project, q.provider).await?).into_response())
 }
 
@@ -156,7 +156,7 @@ pub(crate) async fn work_item(
     Path((id, item)): Path<(Uuid, String)>,
     Query(q): Query<ProviderQuery>,
 ) -> ApiResult {
-    let project = project_ref(&s, id)?;
+    let project = project_ref(&s, id).await?;
     Ok(Json(s.integrations.get(project, q.provider, &item).await?).into_response())
 }
 
@@ -173,7 +173,7 @@ pub(crate) async fn work_item_image(
     Path((id, item)): Path<(Uuid, String)>,
     Query(q): Query<ImageQuery>,
 ) -> ApiResult {
-    let project = project_ref(&s, id)?;
+    let project = project_ref(&s, id).await?;
     // Só o que está no item. Anexo da fonte sai por ela, com o login; imagem de fora, direto.
     let text = s.integrations.item_text(project.clone(), q.provider.clone(), &item).await?;
     if !crate::remote_image::mentions(&text, &q.url) {
@@ -204,7 +204,7 @@ pub(crate) async fn work_item_states(
     Path((id, item)): Path<(Uuid, String)>,
     Query(q): Query<ProviderQuery>,
 ) -> ApiResult {
-    let project = project_ref(&s, id)?;
+    let project = project_ref(&s, id).await?;
     Ok(Json(s.integrations.states(project, q.provider, &item).await?).into_response())
 }
 
@@ -221,7 +221,7 @@ pub(crate) async fn set_work_item_state(
     Path((id, item)): Path<(Uuid, String)>,
     Json(body): Json<StateBody>,
 ) -> ApiResult {
-    let project = project_ref(&s, id)?;
+    let project = project_ref(&s, id).await?;
     s.integrations.set_state(project, body.provider.clone(), &item, &body.state).await?;
     s.work_watch.note_state(&body.provider, Some(id), &item, body.state.trim());
     Ok(Json(json!({ "ok": true })).into_response())

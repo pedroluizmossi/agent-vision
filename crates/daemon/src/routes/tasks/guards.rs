@@ -4,6 +4,7 @@ use axum::response::Response;
 use uuid::Uuid;
 
 use crate::AppState;
+use crate::routes::blocking;
 use crate::scopes::{Caller, forbidden};
 
 /// Se o namespace de `meta` é de um plugin instalado: um token externo não grava nele (o plugin grava
@@ -63,7 +64,7 @@ pub(crate) fn origin_meta(caller: &Caller) -> Option<(String, String)> {
 /// (`max_autonomy`) e a pasta fica dentro de um projeto cadastrado. Vale no envio, no reenvio, na
 /// mensagem que continua uma tarefa, no modelo e na sessão continuada. Para as outras identidades,
 /// nada muda. Devolve a recusa (403).
-pub(crate) fn plugin_task_limits(s: &AppState, caller: &Caller, autonomy: av_core::Autonomy, cwd: &str) -> Option<Response> {
+pub(crate) async fn plugin_task_limits(s: &AppState, caller: &Caller, autonomy: av_core::Autonomy, cwd: &str) -> Option<Response> {
     let Caller::Plugin { id, max_autonomy, .. } = caller else { return None };
     if autonomy > *max_autonomy {
         return Some(forbidden(&format!(
@@ -72,7 +73,8 @@ pub(crate) fn plugin_task_limits(s: &AppState, caller: &Caller, autonomy: av_cor
             autonomy_name(autonomy)
         )));
     }
-    if !inside_project(s, cwd) {
+    let dir = cwd.to_owned();
+    if !blocking(&s.manager, move |m| Ok(inside_project(m, &dir))).await.unwrap_or(false) {
         return Some(forbidden(&format!("o plugin {id} só cria ou continua tarefas dentro de um projeto cadastrado")));
     }
     None
@@ -86,12 +88,12 @@ fn autonomy_name(autonomy: av_core::Autonomy) -> &'static str {
 }
 
 /// `cwd` (caminho absoluto, seguido até o fim) fica dentro de um projeto cadastrado?
-fn inside_project(s: &AppState, cwd: &str) -> bool {
+fn inside_project(manager: &av_core::Manager, cwd: &str) -> bool {
     let path = std::path::Path::new(cwd);
     let Ok(cwd) = path.canonicalize().map_err(|_| ()).and_then(|p| if path.is_absolute() { Ok(p) } else { Err(()) }) else {
         return false;
     };
-    s.manager.projects().is_ok_and(|projects| {
+    manager.projects().is_ok_and(|projects| {
         projects
             .iter()
             .filter_map(|p| std::path::Path::new(&p.path).canonicalize().ok())
@@ -105,11 +107,11 @@ fn inside_project(s: &AppState, cwd: &str) -> bool {
 /// A conversa do assistente (ADR 0039) só é continuada pelo token mestre: quem fala com ela dirige um agent que
 /// muda o agent-vision, então um token com `tasks:write` não manda mensagem, não reenvia nem fura a fila dela. A orquestração
 /// direta (ADR 0076) segue a mesma regra: a autonomia dela sobe com a aprovação, e não com o teto de quem escreve.
-pub(super) fn plugin_limits_for_task(s: &AppState, caller: &Caller, id: Uuid) -> Option<Response> {
+pub(super) async fn plugin_limits_for_task(s: &AppState, caller: &Caller, id: Uuid) -> Option<Response> {
     if caller.is_master() {
         return None;
     }
-    let task = s.manager.get_task(id).ok()?;
+    let task = blocking(&s.manager, move |m| m.get_task(id)).await.ok()?;
     if av_core::Manager::uses_assistant_tools(&task) {
         return Some(forbidden("a conversa do assistente só é continuada pelo token mestre"));
     }
@@ -119,7 +121,7 @@ pub(super) fn plugin_limits_for_task(s: &AppState, caller: &Caller, id: Uuid) ->
     if !matches!(caller, Caller::Plugin { .. }) {
         return None;
     }
-    plugin_task_limits(s, caller, task.spec.autonomy, &task.spec.cwd)
+    plugin_task_limits(s, caller, task.spec.autonomy, &task.spec.cwd).await
 }
 
 fn forbidden_meta(key: &str) -> Response {

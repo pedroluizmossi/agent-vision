@@ -1489,7 +1489,7 @@ fn find_file(root: &Path, depth: u8, matches: &dyn Fn(&str) -> bool) -> Option<P
 }
 
 /// Arquivo da sessão `id` da CLI: no Claude Code, `<pasta da conta>/projects/<pasta>/<id>.jsonl` (na conta
-/// `claude_home`, ou em qualquer uma); no Codex, `sessions/AAAA/MM/DD/rollout-...-<id>.jsonl`; no Oh My Pi,
+/// `claude_home`, ou em qualquer uma); no Codex, `sessions/AAAA/MM/DD/rollout-...-<id>.jsonl` ou, arquivada, em `archived_sessions/`; no Oh My Pi,
 /// `sessions/<pasta>/<data>_<id>.jsonl`. Só lê nomes de pastas; `None` se não achar.
 pub fn session_file(homes: &Homes, agent: Agent, id: &str, claude_home: Option<&Path>) -> Option<PathBuf> {
     if id.is_empty() || id.contains(['/', '\\']) || id.starts_with('.') {
@@ -1504,7 +1504,8 @@ pub fn session_file(homes: &Homes, agent: Agent, id: &str, claude_home: Option<&
             };
             homes.into_iter().find_map(|home| find_file(&home.join("projects"), 1, &|n| n == wanted))
         }
-        Agent::Codex => find_file(&homes.codex.join("sessions"), 3, &codex_rollout(id)),
+        // Arquivar move o arquivo: sem olhar lá, a sessão que a lista mostra não teria arquivo.
+        Agent::Codex => ["sessions", "archived_sessions"].iter().find_map(|dir| find_file(&homes.codex.join(dir), 3, &codex_rollout(id))),
         Agent::Omp => {
             let suffix = format!("_{id}.jsonl");
             find_file(&homes.omp.join("sessions"), 1, &|n| n.ends_with(&suffix))
@@ -2280,6 +2281,11 @@ mod tests {
         assert_eq!(read(), Some((Some("plus".into()), Some(7000))));
         let homes = Homes { claude: vec![], codex: root.path().into(), omp: root.path().join("x"), agy: root.path().join("x") };
         assert!(session_file(&homes, Agent::Codex, "t1", None).unwrap().ends_with("rollout-2026-11-24T09-00-00-t1_r3.jsonl"));
+        // Arquivada, ela sai da pasta das datas; a que ainda está lá vale mais.
+        write("../archived_sessions", "rollout-2026-11-25T09-00-00-t1.jsonl", 1);
+        write("../archived_sessions", "rollout-2026-11-25T09-00-00-t2.jsonl", 1);
+        assert!(session_file(&homes, Agent::Codex, "t1", None).unwrap().ends_with("rollout-2026-11-24T09-00-00-t1_r3.jsonl"));
+        assert!(session_file(&homes, Agent::Codex, "t2", None).is_some_and(|path| path.ends_with("rollout-2026-11-25T09-00-00-t2.jsonl")));
         // O id de outra sessão, ou o do rollout, não é o desta.
         assert!(codex_turn(root.path(), "r3").is_none() && codex_turn(root.path(), "1").is_none());
     }

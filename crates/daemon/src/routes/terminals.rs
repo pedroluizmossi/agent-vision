@@ -54,7 +54,7 @@ async fn create_terminal(State(s): State<AppState>, Json(mut spec): Json<Termina
     if spec.agent == Some(AgentKind::ClaudeCode)
         && let Some(id) = spec.session_id.clone().filter(|id| !id.trim().is_empty())
     {
-        let projects = project_paths(&s)?;
+        let projects = project_paths(&s).await?;
         let reader = s.sessions.clone();
         let account = off_runtime(move || reader.session_place(projects, AgentKind::ClaudeCode, id.trim()))
             .await
@@ -65,10 +65,11 @@ async fn create_terminal(State(s): State<AppState>, Json(mut spec): Json<Termina
     }
     let program = match spec.agent {
         Some(agent) => agent_program(&s.manager, agent)
+            .await?
             .ok_or_else(|| error(StatusCode::BAD_REQUEST, &format!("{} não encontrado no PATH", agent.binary())))?,
         // Um shell solto roda qualquer comando: só em pastas que o daemon conhece.
         None => {
-            if !known_dir(&s.manager, &spec.cwd)? {
+            if !known_dir(&s.manager, &spec.cwd).await? {
                 return Err(error(StatusCode::FORBIDDEN, "o terminal só abre em pastas de projetos ou de tarefas").into());
             }
             terminal::shell_program()
@@ -80,7 +81,7 @@ async fn create_terminal(State(s): State<AppState>, Json(mut spec): Json<Termina
 
 /// "Executar" da conversa (ADR 0068): roda o comando num shell livre que já está nesta pasta (200) ou num novo (201).
 async fn run_command(State(s): State<AppState>, Json(request): Json<RunRequest>) -> ApiResult {
-    if !known_dir(&s.manager, &request.cwd)? {
+    if !known_dir(&s.manager, &request.cwd).await? {
         return Err(error(StatusCode::FORBIDDEN, "o terminal só abre em pastas de projetos ou de tarefas").into());
     }
     if let Some(task) = request.report.as_ref().map(|report| report.task_id) {
@@ -149,7 +150,7 @@ async fn keep_code_mode(s: &AppState, spec: &mut TerminalSpec) {
 /// (item entregue, worktree encerrada), abre só a sessão.
 async fn task_terminal(s: AppState, mut spec: TerminalSpec, task_id: Uuid) -> ApiResult {
     let Some(agent) = spec.agent else { return Err(error(StatusCode::BAD_REQUEST, "tarefa sem agent").into()) };
-    let Some(program) = agent_program(&s.manager, agent) else {
+    let Some(program) = agent_program(&s.manager, agent).await? else {
         return Err(error(StatusCode::BAD_REQUEST, &format!("{} não encontrado no PATH", agent.binary())).into());
     };
     let turn = match blocking(&s.manager, move |m| m.begin_terminal_turn(task_id)).await {
@@ -225,21 +226,21 @@ fn terminal_error(failed: TerminalError) -> super::ApiError {
 }
 
 /// A pasta é de um projeto cadastrado (ou está dentro de um) ou de uma worktree de tarefa.
-fn known_dir(manager: &Manager, cwd: &str) -> Result<bool, ManagerError> {
-    // Caminho canônico sem a forma estendida do Windows, como o da pasta do projeto (`av_core::paths`).
-    let Ok(dir) = av_core::paths::canonicalize(cwd) else { return Ok(false) };
-    let worktrees = av_core::paths::canonicalize(manager.worktrees_dir()).ok();
-    Ok(worktrees.is_some_and(|w| av_core::paths::path_within(&dir, &w))
-        || manager.projects()?.iter().any(|p| av_core::paths::path_within(&dir, std::path::Path::new(&p.path))))
+async fn known_dir(manager: &Manager, cwd: &str) -> Result<bool, ManagerError> {
+    let cwd = cwd.to_owned();
+    blocking(manager, move |manager| {
+        // Caminho canônico sem a forma estendida do Windows, como o da pasta do projeto (`av_core::paths`).
+        let Ok(dir) = av_core::paths::canonicalize(&cwd) else { return Ok(false) };
+        let worktrees = av_core::paths::canonicalize(manager.worktrees_dir()).ok();
+        Ok(worktrees.is_some_and(|w| av_core::paths::path_within(&dir, &w))
+            || manager.projects()?.iter().any(|p| av_core::paths::path_within(&dir, std::path::Path::new(&p.path))))
+    })
+    .await
 }
 
-fn agent_program(manager: &Manager, kind: AgentKind) -> Option<PathBuf> {
-    manager
-        .agents()
-        .into_iter()
-        .find(|a| a.kind == kind)
-        .and_then(|a| a.path)
-        .map(PathBuf::from)
+/// O programa da CLI, procurado no `PATH`.
+async fn agent_program(manager: &Manager, kind: AgentKind) -> Result<Option<PathBuf>, ManagerError> {
+    blocking(manager, move |m| Ok(m.agents().into_iter().find(|a| a.kind == kind).and_then(|a| a.path).map(PathBuf::from))).await
 }
 
 async fn close_terminal(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {

@@ -3,7 +3,7 @@
 //! No Linux, lê `/proc/<pid>/smaps_rollup` da árvore de processos do próprio executável (excluindo
 //! plugins, agents e serviços iniciados pelo daemon embutido) para somar o PSS real sem contar
 //! `libcef.so` e drivers compartilhados várias vezes. No Windows, usa `process_family` + `process_usage`
-//! (`WorkingSet`). Só é chamado sob demanda pela aba **Configurações → Sistema**.
+//! (`WorkingSet`), com o mesmo filtro pelo executável. Só é chamado sob demanda pela aba **Configurações → Sistema**.
 
 use serde::Serialize;
 
@@ -128,12 +128,19 @@ fn collect(embedded_daemon: bool) -> AppMemoryBreakdown {
     linux::collect(embedded_daemon)
 }
 
+/// Os processos da árvore com o executável do app: os outros são plugins, agents e serviços do daemon embutido.
+#[cfg(any(windows, test))]
+fn own_processes(root: u32, family: impl IntoIterator<Item = u32>, exe: impl Fn(u32) -> Option<std::path::PathBuf>) -> Vec<u32> {
+    let own = exe(root);
+    family.into_iter().filter(|pid| *pid == root || own.is_none() || exe(*pid) == own).collect()
+}
+
 #[cfg(windows)]
 fn collect(embedded_daemon: bool) -> AppMemoryBreakdown {
-    use av_core::process::{process_family, process_usage};
+    use av_core::process::{process_exe, process_family, process_usage};
     let root = std::process::id();
     let mut samples = Vec::new();
-    for (pid, _) in process_family(&[root]) {
+    for pid in own_processes(root, process_family(&[root]).into_iter().map(|(pid, _)| pid), process_exe) {
         let Some((rss_bytes, _)) = process_usage(pid) else { continue };
         let kind = if pid == root { BucketKind::Main } else { BucketKind::Helper };
         samples.push(Sample {
@@ -309,6 +316,17 @@ mod tests {
         assert_eq!(report.buckets[2].kind, "helper");
         assert_eq!(report.buckets[2].processes, 2);
         assert_eq!(report.buckets[2].pss_bytes, 35);
+    }
+
+    #[test]
+    fn agents_e_servicos_do_daemon_embutido_nao_sao_memoria_do_app() {
+        let exe = |pid| match pid {
+            1 | 2 => Some("app.exe".into()),
+            3 => Some("node.exe".into()),
+            _ => None,
+        };
+        assert_eq!(own_processes(1, [1, 2, 3, 4], exe), [1, 2]);
+        assert_eq!(own_processes(1, [1, 2], |_| None), [1, 2], "sem saber o do app, nada é tirado");
     }
 
     #[cfg(target_os = "linux")]

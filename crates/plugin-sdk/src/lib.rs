@@ -1027,6 +1027,17 @@ mod tests {
     }
 
     #[test]
+    fn protocol_nulo_nao_derruba_o_initialize_e_o_1_1_volta_como_veio() {
+        for (protocol, expected) in [(Value::Null, Value::Null), (json!({ "version": "1.1", "capabilities": [] }), json!({ "version": "1.1", "capabilities": [] }))] {
+            let mut d = Daemon::start(Teimoso);
+            let mut params = init();
+            params["protocol"] = protocol;
+            let reply = d.request(1, "initialize", params);
+            assert!(reply["result"].is_object() && reply["result"]["protocol"] == expected, "{reply}");
+        }
+    }
+
+    #[test]
     fn manipulador_em_panico_responde_com_erro_e_o_laco_continua() {
         let mut d = Daemon::start(Exemplo { seen: Mutex::new(Vec::new()) });
         d.request(1, "initialize", init());

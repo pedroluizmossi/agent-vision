@@ -336,8 +336,10 @@ mod tests {
 
     fn fake_cli(dir: &Path, name: &str) -> PathBuf {
         let log = av_fake_cli::sh_path(&dir.join(format!("{name}.log")));
-        // Grava a pasta da conta antes dos argumentos: `-` quando a variável não chega.
-        av_fake_cli::sh(&dir.join(name), &format!("echo \"${{CLAUDE_CONFIG_DIR:--}} $@\" >> '{log}'"))
+        // No Claude Code, grava a pasta da conta antes dos argumentos: `-` quando a variável não chega. As outras CLIs herdam
+        // a do ambiente de quem roda o teste, que não diz nada delas.
+        let account = if name == "claude" { "${CLAUDE_CONFIG_DIR:--} " } else { "" };
+        av_fake_cli::sh(&dir.join(name), &format!("echo \"{account}$@\" >> '{log}'"))
     }
 
     #[test]
@@ -364,13 +366,13 @@ mod tests {
         // O Antigravity pelo `agy mcp add`, que atualiza a entrada sem tirar antes; sem a entrada, desligar não roda a CLI.
         link(AgentKind::Agy, &places, Some(&agy), av).unwrap();
         unlink(AgentKind::Agy, &places, Some(&agy)).unwrap();
-        assert_eq!(std::fs::read_to_string(dir.path().join("agy.log")).unwrap().trim(), "- mcp add agent-vision -- /usr/local/bin/av mcp");
+        assert_eq!(std::fs::read_to_string(dir.path().join("agy.log")).unwrap().trim(), "mcp add agent-vision -- /usr/local/bin/av mcp");
         std::fs::create_dir_all(dir.path().join("gemini/config")).unwrap();
         std::fs::write(&places.agy_mcp, r#"{"mcpServers":{"agent-vision":{"command":"/usr/local/bin/av","args":["mcp"]}}}"#).unwrap();
         let agy_link = status(&places, &|_| None).into_iter().find(|l| l.agent == AgentKind::Agy).unwrap();
         assert!(agy_link.linked && agy_link.command.as_deref() == Some("/usr/local/bin/av mcp"));
         unlink(AgentKind::Agy, &places, Some(&agy)).unwrap();
-        assert!(std::fs::read_to_string(dir.path().join("agy.log")).unwrap().ends_with("- mcp remove agent-vision\n"));
+        assert!(std::fs::read_to_string(dir.path().join("agy.log")).unwrap().ends_with("\nmcp remove agent-vision\n"));
         let claude_log = std::fs::read_to_string(dir.path().join("claude.log")).unwrap();
         assert!(claude_log.contains("mcp add --scope user agent-vision -- /usr/local/bin/av mcp"), "{claude_log}");
         assert!(claude_log.starts_with("- mcp remove"), "troca a entrada que existir, na pasta padrão: {claude_log}");

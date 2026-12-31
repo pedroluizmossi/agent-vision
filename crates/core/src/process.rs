@@ -681,7 +681,7 @@ pub fn parent_process() -> Option<(u32, u64)> {
 }
 
 #[cfg(windows)]
-pub use win::{process_family, process_usage};
+pub use win::{process_exe, process_family, process_usage};
 
 #[cfg(windows)]
 mod win {
@@ -704,7 +704,7 @@ mod win {
     };
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, GetCurrentProcessId, GetProcessTimes, OpenProcess, OpenThread, PROCESS_QUERY_LIMITED_INFORMATION,
-        PROCESS_SET_QUOTA, PROCESS_TERMINATE, ResumeThread, THREAD_SUSPEND_RESUME,
+        PROCESS_SET_QUOTA, PROCESS_TERMINATE, QueryFullProcessImageNameW, ResumeThread, THREAD_SUSPEND_RESUME,
     };
 
     /// Direito de consultar um job (`JOB_OBJECT_QUERY`), que o `windows-sys` não traz.
@@ -916,6 +916,20 @@ mod win {
             }
         }
         family.into_iter().collect()
+    }
+
+    /// O caminho do executável de um processo.
+    pub fn process_exe(pid: u32) -> Option<std::path::PathBuf> {
+        use std::os::windows::ffi::OsStringExt;
+        // Caminhos longos passam de `MAX_PATH`: 32767 é o maior que o sistema aceita.
+        let mut name = vec![0u16; 32_768];
+        let mut len = name.len() as u32;
+        // SAFETY: o handle é nosso, e o buffer tem o tamanho informado em `len`.
+        unsafe {
+            let process = owned(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)).ok()?;
+            check(QueryFullProcessImageNameW(process.0, 0, name.as_mut_ptr(), &mut len)).ok()?;
+        }
+        Some(std::ffi::OsString::from_wide(&name[..len as usize]).into())
     }
 
     /// Memória residente em bytes e CPU acumulada (usuário + kernel) em microssegundos.

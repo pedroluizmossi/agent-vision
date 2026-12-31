@@ -54,6 +54,17 @@ test("throw síncrono em configChanged e shutdown não derruba e shutdown respon
   assert.ok(exited);
 });
 
+test("protocol nulo não derruba o initialize e o 1.1 volta como veio", async () => {
+  const offered = { version: "1.1", capabilities: [] };
+  const { out } = await session({}, [
+    { jsonrpc: "2.0", id: 1, method: "initialize", params: { api: 1, protocol: null } },
+    { jsonrpc: "2.0", id: 2, method: "initialize", params: { api: 1, protocol: offered } },
+  ]);
+  const result = (id: number) => out.find((m) => m.id === id).result;
+  assert.deepEqual(result(1), {});
+  assert.deepEqual(result(2), { protocol: offered });
+});
+
 test("work_items recebe a config do projeto", async () => {
   const { out } = await session({ listWorkItems: (_c, project) => [{ id: "1", title: String(project.config?.board) }] as never }, [
     { jsonrpc: "2.0", id: 4, method: "work_items/list", params: { project: { id: "p" }, config: { board: "b" }, query: null } },
