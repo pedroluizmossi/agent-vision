@@ -32,10 +32,11 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::io::Read;
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::command_results::own_text;
 use crate::model::{AgentKind as Agent, ToolPatch};
 use crate::store::{MARK_END, MARK_START};
 
@@ -169,10 +170,11 @@ struct Labels {
 }
 
 fn records(path: &Path) -> io::Result<impl Iterator<Item = Value>> {
+    // Em bytes: a linha com UTF-8 inválido só fica de fora. `lines()` devolveria erro, e o resto do arquivo se perderia.
     Ok(BufReader::new(File::open(path)?)
-        .lines()
+        .split(b'\n')
         .map_while(Result::ok)
-        .filter_map(|line| serde_json::from_str(&line).ok()))
+        .filter_map(|line| serde_json::from_slice(&line).ok()))
 }
 
 /// Converte só metadados de sessão. Não interpreta URIs em caminhos fornecidos ao
@@ -297,13 +299,22 @@ fn read_index(path: &Path, agent: Agent, roots: &Roots, unreadable: &mut usize) 
 }
 
 fn preview(text: &str) -> Option<String> {
-    let text = text.trim();
+    let text = own_text(text).trim();
     if text.is_empty() || text.starts_with('<') {
         return None;
     }
-    let mut chars = text.chars();
-    let mut result: String = chars.by_ref().take(160).collect();
-    if chars.next().is_some() {
+    // Um pedido de várias linhas vira um título de uma linha só.
+    let mut words = text.split_whitespace();
+    let mut result = words.next().unwrap_or_default().to_owned();
+    for word in words {
+        result.push(' ');
+        result.push_str(word);
+        if result.len() > 160 * 4 {
+            break;
+        }
+    }
+    if let Some((end, _)) = result.char_indices().nth(160) {
+        result.truncate(end);
         result.push('…');
     }
     Some(result)
@@ -372,12 +383,9 @@ fn read_session(
     };
     let id = match agent {
         Agent::ClaudeCode => stem,
-        Agent::Codex => match stem
-            .strip_prefix("rollout-")
-            .and_then(|name| name.get("YYYY-MM-DDTHH-MM-SS-".len()..))
-        {
-            Some(id) if !id.is_empty() => id,
-            _ => return Ok(None),
+        Agent::Codex => match codex_id(stem) {
+            Some(id) => id,
+            None => return Ok(None),
         },
         Agent::Omp => match stem.split_once('_') {
             Some((_, id)) if !id.is_empty() => id,
@@ -386,98 +394,132 @@ fn read_session(
         // A lista do Antigravity vem do banco dele (`agy::sessions`), não dos arquivos.
         Agent::Agy => return Ok(None),
     };
-    let updated_at_ms = path
-        .metadata()?
-        .modified()?
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64;
+    let labels = index.get(id).filter(|_| agent == Agent::ClaudeCode);
+    let (head, modified) = session_head(path, agent, id, labels.is_some_and(|l| l.cwd.is_some()), roots)?;
+    let updated_at_ms = modified.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
 
-    let mut session = Session {
-        id: id.to_owned(),
+    let id = head.id.unwrap_or_else(|| id.to_owned());
+    let cwd = labels.and_then(|l| l.cwd.clone()).or(head.cwd);
+    if !cwd.as_deref().is_some_and(|cwd| roots.contains(cwd)) {
+        return Ok(None);
+    }
+    // O nome que a CLI guarda na conversa, o do índice dela e, sem os dois, o primeiro pedido.
+    let indexed = index.get(&id).and_then(|labels| labels.title.clone());
+    Ok(Some(Session {
+        title: head.name.or(indexed).or(head.prompt),
+        id,
         agent,
-        title: None,
-        cwd: None,
+        cwd,
         updated_at_ms,
         archived,
         desktop: None,
         task_id: None,
         account: None,
-        parent: None,
-    };
-    if agent == Agent::ClaudeCode && let Some(labels) = index.get(id) {
-        session.title.clone_from(&labels.title);
-        session.cwd.clone_from(&labels.cwd);
+        parent: head.parent,
+    }))
+}
+
+/// O que o começo (e, no Claude Code, o fim) do arquivo diz da sessão, sem os índices das CLIs.
+#[derive(Clone, Default)]
+struct Head {
+    id: Option<String>,
+    cwd: Option<String>,
+    /// O nome que a CLI gravou na conversa.
+    name: Option<String>,
+    /// O primeiro pedido do usuário.
+    prompt: Option<String>,
+    parent: Option<String>,
+    /// A sessão está fora dos projetos: só a pasta foi lida.
+    outside: bool,
+}
+
+/// Quantos arquivos [`session_head`] lembra antes de recomeçar.
+const MAX_HEADS: usize = 50_000;
+
+/// O tamanho e o horário do arquivo quando foi lido, e o que saiu dele.
+type ReadHead = ((u64, SystemTime), Head);
+
+/// O começo do arquivo e o horário dele. A lista é relida a cada tela e a cada passada do indexador, e quase nenhum arquivo
+/// mudou: só é aberto o que tem outro tamanho ou horário. `labeled`: o índice da CLI já diz a pasta, dentro de um projeto.
+fn session_head(path: &Path, agent: Agent, id: &str, labeled: bool, roots: &Roots) -> io::Result<(Head, SystemTime)> {
+    static HEADS: LazyLock<Mutex<HashMap<PathBuf, ReadHead>>> = LazyLock::new(Mutex::default);
+    let meta = path.metadata()?;
+    let modified = meta.modified()?;
+    let stamp = (meta.len(), modified);
+    let known = HEADS.lock().unwrap_or_else(|e| e.into_inner()).get(path).filter(|(at, _)| *at == stamp).map(|(_, head)| head.clone());
+    // Um projeto novo pode incluir a sessão de que só a pasta tinha sido lida.
+    if let Some(head) = known.filter(|h| !h.outside || !(labeled || h.cwd.as_deref().is_some_and(|cwd| roots.contains(cwd)))) {
+        return Ok((head, modified));
     }
+    let head = read_head(path, agent, id, labeled, roots)?;
+    let mut heads = HEADS.lock().unwrap_or_else(|e| e.into_inner());
+    if heads.len() >= MAX_HEADS {
+        heads.clear();
+    }
+    heads.insert(path.to_owned(), (stamp, head.clone()));
+    Ok((head, modified))
+}
+
+fn read_head(path: &Path, agent: Agent, id: &str, labeled: bool, roots: &Roots) -> io::Result<Head> {
+    let mut head = Head::default();
     for row in records(path)?.take(64) {
         match agent {
             Agent::ClaudeCode => {
                 if row["sessionId"].as_str() != Some(id) || row["isSidechain"].as_bool() == Some(true) {
                     continue;
                 }
-                if session.cwd.is_none() {
-                    session.cwd = row["cwd"].as_str().map(session_cwd);
+                if head.cwd.is_none() {
+                    head.cwd = row["cwd"].as_str().map(session_cwd);
                 }
-                if session.title.is_none() && row["type"] == "user" && row["isMeta"] != true {
-                    session.title = first_text(&row["message"]["content"]);
+                if head.prompt.is_none() && row["type"] == "user" && row["isMeta"] != true {
+                    head.prompt = first_text(&row["message"]["content"]);
                 }
             }
             Agent::Codex => {
                 let payload = &row["payload"];
                 if row["type"] == "session_meta" {
                     // Só o primeiro é o desta sessão: um fork traz os da origem junto com o histórico copiado.
-                    if session.cwd.is_some() {
+                    if head.cwd.is_some() {
                         continue;
                     }
-                    if let Some(id) = payload["id"].as_str().or_else(|| payload["session_id"].as_str()) {
-                        session.id = id.to_owned();
+                    head.id = payload["id"].as_str().or_else(|| payload["session_id"].as_str()).map(str::to_owned);
+                    head.cwd = payload["cwd"].as_str().map(session_cwd);
+                    if head.cwd.is_none() {
+                        break;
                     }
-                    session.cwd = payload["cwd"].as_str().map(session_cwd);
-                    if !session.cwd.as_deref().is_some_and(|cwd| roots.contains(cwd)) {
-                        return Ok(None);
-                    }
-                    session.parent = crate::comms::codex::owner(payload);
-                    session.title = index.get(&session.id).and_then(|labels| labels.title.clone());
-                } else if session.title.is_none() && row["type"] == "event_msg" && payload["type"] == "user_message" {
-                    session.title = payload["message"].as_str().and_then(preview);
+                    head.parent = crate::comms::codex::owner(payload);
+                } else if head.prompt.is_none() && row["type"] == "event_msg" && payload["type"] == "user_message" {
+                    head.prompt = payload["message"].as_str().and_then(preview);
                 }
             }
             Agent::Omp => match row["type"].as_str() {
-                Some("title" | "title_change") => {
-                    if let Some(title) = row["title"].as_str().and_then(omp_title) {
-                        session.title = Some(title);
-                    }
-                }
+                Some("title" | "title_change") => head.name = row["title"].as_str().and_then(omp_title).or(head.name),
                 Some("session") => {
-                    if let Some(id) = row["id"].as_str() {
-                        session.id = id.to_owned();
-                    }
-                    session.cwd = row["cwd"].as_str().map(session_cwd);
-                    if !session.cwd.as_deref().is_some_and(|cwd| roots.contains(cwd)) {
-                        return Ok(None);
+                    head.id = row["id"].as_str().map(str::to_owned);
+                    head.cwd = row["cwd"].as_str().map(session_cwd);
+                    if head.cwd.is_none() {
+                        break;
                     }
                 }
-                Some("message") if session.title.is_none() && row["message"]["role"] == "user" => {
-                    session.title = first_text(&row["message"]["content"]);
+                Some("message") if head.prompt.is_none() && row["message"]["role"] == "user" => {
+                    head.prompt = first_text(&row["message"]["content"]);
                 }
                 _ => {}
             },
             Agent::Agy => {}
         }
-        if session.cwd.is_some() && session.title.is_some() {
+        let Some(cwd) = &head.cwd else { continue };
+        if !labeled && !roots.contains(cwd) {
+            return Ok(Head { cwd: head.cwd, outside: true, ..Head::default() });
+        }
+        if head.name.is_some() || head.prompt.is_some() {
             break;
         }
     }
-    if !session.cwd.as_deref().is_some_and(|cwd| roots.contains(cwd)) {
-        return Ok(None);
+    if agent == Agent::ClaudeCode {
+        head.name = claude_title(path, id);
     }
-    if session.title.is_none() {
-        session.title = index.get(&session.id).and_then(|labels| labels.title.clone());
-    }
-    if agent == Agent::ClaudeCode && let Some(name) = claude_title(path, id) {
-        session.title = Some(name);
-    }
-    Ok(Some(session))
+    Ok(head)
 }
 
 /// Quanto do fim do arquivo é lido atrás do nome da sessão.
@@ -655,7 +697,7 @@ fn active_line(event: ConversationEvent) -> Option<crate::session_stats::ActiveL
     use crate::session_stats::{ActiveLine, ActiveLineKind as Kind};
     let (kind, text) = match event.kind {
         ConversationKind::UserMessage { text } => {
-            let text = text.trim();
+            let text = own_text(&text).trim();
             if let Some(rest) = text.strip_prefix("<agent-message from=\"") {
                 let (from, rest) = rest.split_once('"')?;
                 let body = rest.split_once('>')?.1.trim_end().trim_end_matches("</agent-message>");
@@ -687,8 +729,11 @@ fn active_line(event: ConversationEvent) -> Option<crate::session_stats::ActiveL
 
 /// Argumento principal de uma ferramenta (comando, arquivo, padrão...), se houver um óbvio.
 fn tool_summary(input: &Value) -> Option<String> {
-    const KEYS: [&str; 12] =
-        ["command", "cmd", "file_path", "path", "pattern", "query", "url", "description", "prompt", "message", "name", "to"];
+    // Os com maiúscula são do Antigravity.
+    const KEYS: [&str; 17] = [
+        "command", "cmd", "CommandLine", "file_path", "TargetFile", "AbsolutePath", "Path", "path", "pattern", "Query", "query", "url",
+        "description", "prompt", "message", "name", "to",
+    ];
     let value = match input {
         Value::String(_) => input,
         Value::Object(map) => KEYS.iter().find_map(|key| map.get(*key).filter(|v| !v.is_null()))?,
@@ -843,6 +888,9 @@ impl<'a> ConversationParser<'a> {
                     self.events.push(timestamp(text));
                 }
                 if let Some(parts) = content.as_array() {
+                    if role == Some("user") {
+                        self.events.extend(only_images(parts, |p| p["type"] == "image", |_| false).map(timestamp));
+                    }
                     for part in parts {
                         self.events.extend(claude_scripts::script_of(part).map(timestamp));
                         let kind = match part["type"].as_str() {
@@ -872,22 +920,34 @@ impl<'a> ConversationParser<'a> {
                         }
                         if let Some(parts) = payload["content"].as_array() {
                             for part in parts {
-                                let Some(text) = part["text"].as_str() else { continue };
-                                if user && ["<environment_context>", "<recommended_plugins>", "<user_memory>"]
-                                    .iter().any(|prefix| text.trim_start().starts_with(prefix))
-                                {
-                                    continue;
-                                }
+                                let Some(text) = part["text"].as_str().filter(|text| !(user && codex_injected(text))) else { continue };
                                 if let Some(kind) = message_text(text, user) {
                                     self.events.push(timestamp(kind));
                                 }
+                            }
+                            if user {
+                                self.events.extend(only_images(parts, |p| p["type"] == "input_image", codex_injected).map(timestamp));
                             }
                         }
                         return;
                     }
                     Some("function_call") => tool_call(payload, "call_id", "arguments"),
                     Some("custom_tool_call") => tool_call(payload, "call_id", "input"),
-                    Some("function_call_output" | "custom_tool_call_output") => tool_result(payload, "call_id", "output", "is_error"),
+                    Some("function_call_output" | "custom_tool_call_output") => tool_result(payload, "call_id", "output", "is_error").map(codex_failure),
+                    // O resumo do raciocínio, quando pedido: sem ele, a linha só tem o conteúdo cifrado.
+                    Some("reasoning") => {
+                        let summary: Vec<&str> = payload["summary"].as_array().into_iter().flatten().filter_map(|part| part["text"].as_str()).collect();
+                        Some(summary.join("\n")).filter(|text| !text.trim().is_empty()).map(|text| ConversationKind::Thinking { text })
+                    }
+                    // A busca que o próprio modelo faz vem numa linha só, sem id de chamada nem resultado.
+                    Some("web_search_call") => {
+                        let action = &payload["action"];
+                        let Some(query) = ["query", "url"].iter().find_map(|key| action[*key].as_str()).filter(|q| !q.trim().is_empty()) else { return };
+                        let id = payload["id"].as_str().map_or_else(|| format!("web-{}", self.events.len()), str::to_owned);
+                        let input = serde_json::json!({ "query": query });
+                        self.events.push(timestamp(ConversationKind::ToolCall { id: id.clone(), name: "web_search".into(), input, script: None }));
+                        Some(ConversationKind::ToolResult { id, output: String::new(), is_error: payload["status"] == "failed", patch: None })
+                    }
                     _ => None,
                 };
                 if let Some(kind) = kind {
@@ -915,7 +975,11 @@ impl<'a> ConversationParser<'a> {
                 if let Some(kind) = message["content"].as_str().and_then(|text| message_text(text, user)) {
                     self.events.push(timestamp(kind));
                 }
-                for part in message["content"].as_array().into_iter().flatten() {
+                let parts = message["content"].as_array().map(Vec::as_slice).unwrap_or_default();
+                if user {
+                    self.events.extend(only_images(parts, |p| p["type"] == "image", |_| false).map(timestamp));
+                }
+                for part in parts {
                     let kind = match part["type"].as_str() {
                         Some("text") => part["text"].as_str().and_then(|text| message_text(text, user)),
                         Some("thinking") => part["thinking"].as_str()
@@ -936,6 +1000,36 @@ impl<'a> ConversationParser<'a> {
             }
             _ => {}
         }
+    }
+}
+
+/// Um texto que o Codex grava no papel do usuário e a pessoa não escreveu: o ambiente, o AGENTS.md do projeto, a skill citada e
+/// as marcas em volta de uma imagem.
+fn codex_injected(text: &str) -> bool {
+    const TAGS: [&str; 6] =
+        ["<environment_context>", "<recommended_plugins>", "<user_memory>", "<user_instructions>", "<turn_aborted>", "<skill>"];
+    let text = text.trim();
+    TAGS.iter().any(|tag| text.starts_with(tag))
+        || (text.starts_with("# AGENTS.md instructions") && text.contains("<INSTRUCTIONS>"))
+        || (text.starts_with("<image name=") && text.ends_with('>') && !text.contains('\n'))
+        || text == "</image>"
+}
+
+/// A mensagem do usuário que só tem imagens: sem isto ela sumiria da conversa. `aside`: o texto que não é da pessoa.
+fn only_images(parts: &[Value], image: impl Fn(&Value) -> bool, aside: impl Fn(&str) -> bool) -> Option<ConversationKind> {
+    let written = parts.iter().filter_map(|part| part["text"].as_str()).any(|text| !text.trim().is_empty() && !aside(text));
+    let count = parts.iter().filter(|part| image(part)).count();
+    (count > 0 && !written).then(|| ConversationKind::UserMessage { text: vec!["[imagem]"; count].join(" ") })
+}
+
+/// O Codex não marca a falha de uma ferramenta: ela só está na primeira linha da saída (`Script failed`).
+fn codex_failure(kind: ConversationKind) -> ConversationKind {
+    match kind {
+        ConversationKind::ToolResult { id, output, is_error, patch } => {
+            let is_error = is_error || output.starts_with("Script failed");
+            ConversationKind::ToolResult { id, output, is_error, patch }
+        }
+        kind => kind,
     }
 }
 
@@ -1014,20 +1108,24 @@ fn virtual_output(result: &Value) -> String {
     }
 }
 
+/// Quanto do fim da conversa é lido antes de percorrê-la inteira atrás do modo.
+const MODE_TAIL_BYTES: u64 = 1024 * 1024;
+
 /// A sessão do Claude Code em `path` está em Code Mode: vale a última linha `repl-mode`.
 pub(crate) fn claude_code_mode(path: &Path) -> bool {
-    let Ok(file) = fs::File::open(path) else { return false };
-    let mut on = false;
-    for line in io::BufReader::new(file).split(b'\n') {
-        let Ok(line) = line else { break };
-        // As linhas do modo são curtas e começam pelo tipo; as outras nem passam pelo JSON.
-        if line.starts_with(br#"{"type":"repl-mode""#)
-            && let Ok(row) = serde_json::from_slice::<Value>(&line)
-        {
-            on = row["replMode"] == true;
-        }
+    // As linhas do modo são curtas e começam pelo tipo; as outras nem passam pelo JSON.
+    let mode = |line: &[u8]| {
+        let row: Value = line.starts_with(br#"{"type":"repl-mode""#).then(|| serde_json::from_slice(line).ok()).flatten()?;
+        Some(row["replMode"] == true)
+    };
+    // A CLI repete o modo a cada turno: quase sempre a última linha está no fim, e a conversa pode ter centenas de megabytes.
+    if let Ok(tail) = read_tail(path, MODE_TAIL_BYTES)
+        && let Some(on) = tail.split(|b| *b == b'\n').rev().find_map(mode)
+    {
+        return on;
     }
-    on
+    let Ok(file) = fs::File::open(path) else { return false };
+    io::BufReader::new(file).split(b'\n').map_while(Result::ok).filter_map(|line| mode(&line)).last().unwrap_or(false)
 }
 
 /// Limites da busca nas sessões: só as mais recentes, só o começo de arquivos enormes e um
@@ -1073,10 +1171,10 @@ fn search_terms(query: &str) -> Vec<Vec<char>> {
         .collect()
 }
 
-/// Intervalos (em caracteres) onde alguma palavra aparece, ordenados e sem sobreposição.
-fn matches(folded: &[char], terms: &[Vec<char>]) -> Vec<(usize, usize)> {
+/// Intervalos (em caracteres) onde alguma palavra aparece, ordenados e sem sobreposição. Marca em `found` as que apareceram.
+fn matches(folded: &[char], terms: &[Vec<char>], found: &mut [bool]) -> Vec<(usize, usize)> {
     let mut ranges = Vec::new();
-    for term in terms {
+    for (term, found) in terms.iter().zip(found) {
         if term.is_empty() || term.len() > folded.len() {
             continue;
         }
@@ -1084,6 +1182,7 @@ fn matches(folded: &[char], terms: &[Vec<char>]) -> Vec<(usize, usize)> {
         while i + term.len() <= folded.len() {
             if folded[i..i + term.len()] == term[..] {
                 ranges.push((i, i + term.len()));
+                *found = true;
                 i += term.len();
             } else {
                 i += 1;
@@ -1131,7 +1230,8 @@ fn snippet(text: &[char], ranges: &[(usize, usize)]) -> String {
 /// das ferramentas usadas.
 fn searchable_texts(events: Vec<ConversationEvent>) -> impl Iterator<Item = String> {
     events.into_iter().filter_map(|event| match event.kind {
-        ConversationKind::UserMessage { text } | ConversationKind::Message { text } => Some(text),
+        ConversationKind::UserMessage { text } => Some(own_text(&text).to_owned()),
+        ConversationKind::Message { text } => Some(text),
         ConversationKind::ToolCall { name, .. } => Some(name),
         _ => None,
     })
@@ -1143,18 +1243,15 @@ fn search_session(session: &Session, path: &Path, terms: &[Vec<char>]) -> io::Re
     let mut found = vec![false; terms.len()];
     let mut snippets = Vec::new();
     for text in session.title.clone().into_iter().chain(searchable_texts(events)) {
-        let original: Vec<char> = text.chars().collect();
-        let folded: Vec<char> = original.iter().copied().map(fold).collect();
-        let ranges = matches(&folded, terms);
+        let folded: Vec<char> = text.chars().map(fold).collect();
+        let ranges = matches(&folded, terms, &mut found);
         if ranges.is_empty() {
             continue;
         }
-        for (term, found) in terms.iter().zip(found.iter_mut()) {
-            *found = *found || folded.windows(term.len()).any(|w| w == &term[..]);
-        }
         if snippets.len() < MAX_SNIPPETS {
             // O título costuma repetir o primeiro prompt: trecho igual só aparece uma vez.
-            let text = snippet(&original, &ranges);
+            // Numa linha só, como o título.
+            let text = snippet(&text.chars().collect::<Vec<char>>(), &ranges).split_whitespace().collect::<Vec<_>>().join(" ");
             if !snippets.contains(&text) {
                 snippets.push(text);
             }
@@ -1164,6 +1261,12 @@ fn search_session(session: &Session, path: &Path, terms: &[Vec<char>]) -> io::Re
         }
     }
     Ok(found.iter().all(|f| *f).then_some(snippets))
+}
+
+/// O id da conversa no nome de um arquivo do Codex, sem o da volta ([`codex_rollout`]).
+fn codex_id(stem: &str) -> Option<&str> {
+    let id = stem.strip_prefix("rollout-")?.get("YYYY-MM-DDTHH-MM-SS-".len()..)?;
+    id.split('_').next().filter(|id| !id.is_empty())
 }
 
 /// Nome do arquivo da sessão `id` do Codex: `rollout-<data>-<id>.jsonl`, ou `rollout-<data>-<id>_<rollout>.jsonl`, que ele
@@ -1435,7 +1538,7 @@ pub(crate) fn process_session(homes: &Homes, agent: Agent, pid: u32, claude_home
             let Ok(path) = fs::read_link(fd.path()) else { continue };
             let Some(stem) = path.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".jsonl")) else { continue };
             if !path.starts_with(&root) { continue }
-            let id = if agent == Agent::Codex { stem.len().checked_sub(36).and_then(|at| stem.get(at..)) } else { stem.rsplit_once('_').map(|(_, id)| id) };
+            let id = if agent == Agent::Codex { codex_id(stem) } else { stem.rsplit_once('_').map(|(_, id)| id) };
             if let Some(id) = id { return Some(id.to_owned()) }
         }
         let children = fs::read_to_string(format!("/proc/{pid}/task/{pid}/children")).unwrap_or_default();
@@ -2310,6 +2413,131 @@ mod tests {
     }
 
     #[test]
+    fn titulo_de_um_pedido_de_varias_linhas_fica_numa_so() {
+        assert_eq!(preview(" Corrija:\n\n- o  teste\n- o mural\n").as_deref(), Some("Corrija: - o teste - o mural"));
+        let long = preview(&"é ".repeat(200)).unwrap();
+        assert_eq!((long.chars().count(), long.ends_with('…')), (161, true));
+        let root = tempfile::tempdir().unwrap();
+        let line = serde_json::json!({ "type": "user", "sessionId": "c1", "cwd": "/projeto", "message": { "content": "Corrija\no alvo" } }).to_string();
+        let hits = claude_reader(root.path(), &[("-projeto", "c1", line)]).search(vec!["/projeto".into()], "alvo", 5);
+        assert_eq!(hits[0].snippets.len(), 1, "o título e o pedido são o mesmo trecho: {:?}", hits[0].snippets);
+    }
+
+    #[test]
+    fn o_mural_mostra_o_comando_do_antigravity() {
+        assert_eq!(tool_summary(&serde_json::json!({ "WaitMsBeforeAsync": 5, "CommandLine": "cargo test" })).as_deref(), Some("cargo test"));
+        assert_eq!(tool_summary(&serde_json::json!({ "AbsolutePath": "/p/a.rs", "StartLine": 1 })).as_deref(), Some("/p/a.rs"));
+    }
+
+    /// O bloco que o daemon junta à mensagem (ADR 0068) não é do usuário: nem título, nem mural, nem busca.
+    #[test]
+    fn o_resultado_dos_comandos_fica_fora_do_titulo_do_mural_e_da_busca() {
+        let root = tempfile::tempdir().unwrap();
+        let text = "Arrume isto\n\n<command-results>\nO usuário executou comandos.\n[{\"output\": \"zebra\"}]\n</command-results>";
+        let line = serde_json::json!({ "type": "user", "sessionId": "c1", "cwd": "/projeto", "message": { "content": text } }).to_string() + "\n";
+        let reader = claude_reader(root.path(), &[("-projeto", "c1", line.clone())]);
+        let projects = vec!["/projeto".to_owned()];
+        assert_eq!(reader.list(projects.clone()).sessions[0].title.as_deref(), Some("Arrume isto"));
+        assert!(reader.search(projects.clone(), "zebra", 5).is_empty());
+        assert_eq!(reader.search(projects.clone(), "arrume", 5).len(), 1);
+        let lines = recent_lines(&root.path().join("claude/projects/-projeto/c1.jsonl"), Agent::ClaudeCode, "c1", Some("/projeto"), &projects);
+        assert_eq!(lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["Arrume isto"]);
+    }
+
+    #[test]
+    fn code_mode_ligado_antes_do_fim_lido_ainda_vale() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("c1.jsonl");
+        let filler = format!("{{\"type\":\"user\",\"message\":\"{}\"}}\n", "x".repeat(MODE_TAIL_BYTES as usize));
+        fs::write(&path, format!("{{\"type\":\"repl-mode\",\"replMode\":true,\"sessionId\":\"s\"}}\n{filler}")).unwrap();
+        assert!(claude_code_mode(&path));
+    }
+
+    #[test]
+    fn uma_linha_estragada_no_indice_do_codex_nao_esconde_os_nomes_seguintes() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("indice.jsonl");
+        fs::write(&path, b"{\"id\":\"a\"}\n{\"id\":\"\xff\"}\n{\"id\":\"b\"}\n").unwrap();
+        let ids: Vec<String> = records(&path).unwrap().filter_map(|row| row["id"].as_str().map(str::to_owned)).collect();
+        assert_eq!(ids, ["a", "b"]);
+    }
+
+    /// O que o Codex injeta no papel do usuário (formatos de sessões reais) não é fala da pessoa.
+    #[test]
+    fn conversa_do_codex_esconde_o_que_a_cli_injeta_e_mostra_a_mensagem_so_com_imagem() {
+        let user = |content: Value| serde_json::json!({ "type": "response_item", "payload": { "type": "message", "role": "user", "content": content } }).to_string();
+        let text = |text: &str| serde_json::json!({ "type": "input_text", "text": text });
+        let image = serde_json::json!({ "type": "input_image", "image_url": "data:image/png;base64,AAAA" });
+        let rows = [
+            user(serde_json::json!([text("# AGENTS.md instructions for /projeto\n\n<INSTRUCTIONS>\nregras\n</INSTRUCTIONS>"), text("<environment_context>x</environment_context>")])),
+            user(serde_json::json!([text("<turn_aborted>\nO turno parou.\n</turn_aborted>")])),
+            user(serde_json::json!([text("<image name=[Image #1] path=\"/tmp/a.png\">"), image, text("</image>"), text("O que é isto?")])),
+            user(serde_json::json!([text("<image name=[Image #1] path=\"/tmp/a.png\">"), image, text("</image>")])),
+            user(serde_json::json!([text("# AGENTS.md instructions precisam mudar")])),
+        ].join("\n");
+        assert_eq!(texts(parse_conversation(rows.as_bytes(), Agent::Codex, "x", false).unwrap()), ["O que é isto?", "[imagem]", "# AGENTS.md instructions precisam mudar"]);
+
+        let claude = r#"{"type":"user","sessionId":"c","message":{"role":"user","content":[{"type":"image","source":{}},{"type":"image","source":{}}]}}"#;
+        assert_eq!(texts(parse_conversation(claude.as_bytes(), Agent::ClaudeCode, "c", false).unwrap()), ["[imagem] [imagem]"]);
+    }
+
+    #[test]
+    fn conversa_do_codex_mostra_falha_raciocinio_e_busca_na_web() {
+        let rows = [
+            r#"{"type":"response_item","payload":{"type":"reasoning","summary":[{"type":"summary_text","text":"Vou procurar."}],"encrypted_content":"gAAA"}}"#,
+            r#"{"type":"response_item","payload":{"type":"reasoning","summary":[],"encrypted_content":"gAAA"}}"#,
+            r#"{"type":"response_item","payload":{"type":"web_search_call","status":"completed","action":{"type":"search","query":"axum 0.9"}}}"#,
+            r#"{"type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"c1","output":[{"type":"input_text","text":"Script failed\nWall time 0.1 seconds"}]}}"#,
+            r#"{"type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"c2","output":[{"type":"input_text","text":"Script completed\nScript failed"}]}}"#,
+        ].join("\n");
+        let events = parse_conversation(rows.as_bytes(), Agent::Codex, "x", false).unwrap();
+        let kinds: Vec<String> = events.iter().map(|e| match &e.kind {
+            ConversationKind::Thinking { text } => format!("pensa {text}"),
+            ConversationKind::ToolCall { name, input, .. } => format!("{name} {}", input["query"]),
+            ConversationKind::ToolResult { is_error, .. } => format!("erro {is_error}"),
+            _ => "outro".into(),
+        }).collect();
+        assert_eq!(kinds, ["pensa Vou procurar.", "web_search \"axum 0.9\"", "erro false", "erro true", "erro false"]);
+    }
+
+    /// `codex resume` grava em `<conversa>_<volta>`: o processo está na conversa, e não na volta.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn processo_do_codex_que_voltou_a_uma_sessao_e_achado_pelo_id_da_conversa() {
+        let root = tempfile::tempdir().unwrap();
+        let homes = Homes { claude: vec![], codex: root.path().join("codex"), omp: root.path().join("omp"), agy: root.path().join("agy") };
+        let dir = homes.codex.join("sessions/2026/12/22");
+        fs::create_dir_all(&dir).unwrap();
+        let id = "019a0000-1234-7321-8765-111111111111";
+        let _open = File::create(dir.join(format!("rollout-2026-12-22T10-00-00-{id}_019a0000-aaaa-7bbb-8ccc-222222222222.jsonl"))).unwrap();
+        assert_eq!(process_session(&homes, Agent::Codex, std::process::id(), None).as_deref(), Some(id));
+    }
+
+    #[test]
+    fn a_lista_ve_a_sessao_que_mudou_e_a_de_um_projeto_novo() {
+        let root = tempfile::tempdir().unwrap();
+        let reader = claude_reader(root.path(), &[("-projeto", "c1", claude_line("c1", "/projeto"))]);
+        let day = root.path().join("codex/sessions/2026/12/22");
+        fs::create_dir_all(&day).unwrap();
+        let codex = [
+            r#"{"type":"session_meta","payload":{"id":"c2","cwd":"/outro"}}"#,
+            r#"{"type":"event_msg","payload":{"type":"user_message","message":"Pedido ao Codex"}}"#,
+        ].join("\n");
+        fs::write(day.join("rollout-2026-12-22T10-00-00-c2.jsonl"), codex).unwrap();
+        let titles = |projects: &[&str]| {
+            let mut titles: Vec<_> = reader.list(projects.iter().map(|p| (*p).to_owned()).collect()).sessions.into_iter().filter_map(|s| s.title).collect();
+            titles.sort();
+            titles
+        };
+        assert_eq!(titles(&["/projeto"]), ["Primeiro pedido"]);
+        let named = claude_line("c1", "/projeto") + "{\"type\":\"custom-title\",\"customTitle\":\"Com nome\",\"sessionId\":\"c1\"}\n";
+        fs::write(root.path().join("claude/projects/-projeto/c1.jsonl"), named).unwrap();
+        assert_eq!(titles(&["/projeto"]), ["Com nome"]);
+        assert_eq!(titles(&["/projeto", "/outro"]), ["Com nome", "Pedido ao Codex"]);
+        assert_eq!(titles(&["/outro"]), ["Pedido ao Codex"]);
+    }
+
+    #[test]
     fn code_mode_vale_o_ultimo_modo_da_sessao() {
         let path = std::env::temp_dir().join(format!("av-code-mode-{}.jsonl", uuid::Uuid::new_v4()));
         let mode = |on: bool| format!("{{\"type\":\"repl-mode\",\"replMode\":{on},\"sessionId\":\"s\"}}\n");
@@ -2561,7 +2789,7 @@ mod tests {
     fn trecho_longo_e_cortado_em_volta_do_resultado() {
         let text: Vec<char> = format!("{}alvo{}", "x".repeat(80), "y".repeat(200)).chars().collect();
         let folded: Vec<char> = text.iter().copied().map(fold).collect();
-        let ranges = matches(&folded, &search_terms("ALVO"));
+        let ranges = matches(&folded, &search_terms("ALVO"), &mut [false]);
         let out = snippet(&text, &ranges);
         assert!(out.starts_with('…') && out.ends_with('…'));
         assert!(out.contains("\u{2}alvo\u{3}"));

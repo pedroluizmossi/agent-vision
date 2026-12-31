@@ -230,11 +230,12 @@ pasta `src-gen` sem esse `pom.xml` usa o mais alto acima dele.
 ### Node.js
 
 - Um `package.json` com script `dev` ou `start` gera uma sugestão. Se os dois existem, prefere `dev`.
-  Usa npm, pnpm ou Yarn pelo campo `packageManager` ou pelo lockfile mais próximo no projeto.
+  Usa npm, pnpm, Yarn ou Bun pelo campo `packageManager` ou pelo lockfile mais próximo no projeto.
   Sem indicação, usa npm. Com gerenciador não reconhecido ou lockfiles conflitantes, configure o comando
   manualmente. Pacotes de workspaces são reconhecidos dentro do limite da busca.
 - O daemon só sugere a chamada (por exemplo, `pnpm run dev`). Instale as dependências do projeto antes
-  de iniciar. A detecção de porta lê a URL `Local:` anunciada por servidores como Vite e Next.js.
+  de iniciar. A detecção de porta lê a URL `Local:` anunciada por servidores como Vite e Next.js,
+  e a do Fastify.
 
 ### Python
 
@@ -243,7 +244,7 @@ pasta `src-gen` sem esse `pom.xml` usa o mais alto acima dele.
   e sugere `python -m uvicorn <módulo>:<objeto>`.
 - Com `uv.lock`, usa `uv run --no-sync python` e espera que o ambiente já tenha sido sincronizado.
   Também reconhece um `.venv` local ou ancestral pelo `pyvenv.cfg`, ou usa `python3`.
-  A detecção de porta lê os anúncios de Uvicorn e Django.
+  A detecção de porta lê os anúncios de Uvicorn, Django, Flask, Hypercorn e Gunicorn.
 
 ### Go
 

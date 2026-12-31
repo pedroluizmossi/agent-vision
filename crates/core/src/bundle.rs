@@ -501,6 +501,7 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
     // Antes dos presets e projetos, que citam conexões e skills pelo nome.
     let new_skills = import_tools(mgr, bundle.connections, bundle.skills, &mut report)?;
     // Primeiro sem delegação (os alvos podem vir depois no arquivo), depois liga os nomes.
+    let mut refused: Vec<String> = Vec::new();
     for preset in &bundle.presets {
         let existing = mgr.presets()?.into_iter().find(|p| same(&p.name, &preset.input.name));
         let mut input = PresetInput { delegates_to: Vec::new(), ..preset.input.clone() };
@@ -518,20 +519,23 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
         {
             input.avatar = None;
         }
-        match existing {
-            Some(p) => {
-                let keep = PresetInput { delegates_to: p.delegates_to.clone(), ..input };
-                mgr.update_preset(p.id, keep)?;
-                report.presets_updated += 1;
-            }
-            None => {
-                mgr.create_preset(input)?;
-                report.presets_created += 1;
+        // Um preset que esta versão recusa (nome longo, esforço inválido) fica de fora: o que veio antes já foi gravado, e
+        // parar aqui deixaria o resto sem importar e sem dizer nada.
+        let name = input.name.clone();
+        let (saved, count) = match existing {
+            Some(p) => (mgr.update_preset(p.id, PresetInput { delegates_to: p.delegates_to.clone(), ..input }), &mut report.presets_updated),
+            None => (mgr.create_preset(input), &mut report.presets_created),
+        };
+        match saved {
+            Ok(_) => *count += 1,
+            Err(e) => {
+                report.warnings.push(format!("preset {name}: {e}"));
+                refused.push(name);
             }
         }
     }
     let all = mgr.presets()?;
-    for preset in &bundle.presets {
+    for preset in bundle.presets.iter().filter(|p| !refused.contains(&p.input.name)) {
         let Some(target) = all.iter().find(|p| same(&p.name, &preset.input.name)) else { continue };
         // As referências a outros presets nas instruções voltam a ser por id, agora que todos existem.
         let instructions = crate::presets::swap_refs(&target.instructions, &all, true);
@@ -595,7 +599,11 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
             // A conta é desta máquina: o arquivo não a traz, e importar não a apaga.
             account: project.defaults.account.clone(),
         };
-        mgr.update_project(project.id, None, Some(item.instructions).filter(|text| !text.trim().is_empty()), Some(defaults))?;
+        let instructions = Some(item.instructions).filter(|text| !text.trim().is_empty());
+        if let Err(e) = mgr.update_project(project.id, None, instructions, Some(defaults)) {
+            report.warnings.push(format!("projeto {}: {e}", item.path));
+            continue;
+        }
         drop_new_skills(&mut item.skills, &new_skills, &format!("projeto {}", item.path), &mut report);
         // Lista vazia no arquivo não apaga a daqui: só troca a lista que veio.
         let connections = (!item.connections.is_empty()).then_some(item.connections);
@@ -613,8 +621,9 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
     Ok(report)
 }
 
+/// A mesma regra de quem grava bots e vínculos: `REVISÃO` e `Revisão` são o mesmo nome.
 fn same_name(a: &str, b: &str) -> bool {
-    a.trim().eq_ignore_ascii_case(b.trim())
+    a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 
 /// O id do preset pelo nome; o que não existe aqui vira aviso e fica vazio.

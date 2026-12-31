@@ -720,7 +720,7 @@ fn is_inside(path: &str) -> bool {
 /// O que a prévia tenta buscar fora do arquivo: nada disso carrega.
 fn fetches(html: &str) -> Option<&'static str> {
     let html = html.to_ascii_lowercase();
-    let known = ["<script src", "<link", "@import", "url(http", "src=\"http", "src='http", "fetch(", "import("];
+    let known = ["<script src", "<link", "@import", "url(http", "url(\"http", "url('http", "src=\"http", "src='http", "fetch(", "import("];
     // `prefetch(` ou `refetch(` são nomes do próprio arquivo.
     let whole = |at: usize| !html[..at].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '.'));
     known.into_iter().find(|part| html.match_indices(part).any(|(at, _)| !part.ends_with('(') || part.starts_with("url") || whole(at)))
@@ -770,6 +770,9 @@ mod tests {
     fn a_previa_recusa_a_rede_e_nao_o_nome_parecido() {
         assert_eq!(fetches("<script>fetch('/a')</script>"), Some("fetch("));
         assert_eq!(fetches("<style>a{background:url(https://x)}</style>"), Some("url(http"));
+        assert_eq!(fetches("<style>a{background:url('https://x')}</style>"), Some("url('http"));
+        assert_eq!(fetches("<style>a{background:url(\"https://x\")}</style>"), Some("url(\"http"));
+        assert_eq!(fetches("<style>a{background:url('data:image/png')}</style>"), None);
         assert_eq!(fetches("<script>function refetch(){} refetch(); app.prefetch()</script>"), None);
     }
 

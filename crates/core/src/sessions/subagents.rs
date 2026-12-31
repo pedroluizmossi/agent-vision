@@ -334,8 +334,10 @@ fn read_entry(agent: Agent, entry: Entry, cache: &mut Cache) -> Option<Found> {
 
 fn summarize(path: &Path, agent: Agent, id: &str) -> Summary {
     let tail = read_tail(path, ACTIVE_TAIL_BYTES).unwrap_or_default();
-    let events = parse_conversation(io::Cursor::new(&tail), agent, id, is_child_file(agent, path)).unwrap_or_default();
     let rows: Vec<Value> = tail.split(|b| *b == b'\n').filter_map(|line| serde_json::from_slice(line).ok()).collect();
+    let mut parser = ConversationParser::new(agent, id, is_child_file(agent, path));
+    rows.iter().for_each(|row| parser.push(row));
+    let events = parser.finish();
     Summary {
         started_at: head_timestamp(path),
         last_event_at: events.iter().rev().find_map(|e| Some(DateTime::parse_from_rfc3339(e.ts.as_deref()?).ok()?.with_timezone(&Utc))),
