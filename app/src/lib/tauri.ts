@@ -2,7 +2,10 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 
 // A API global do Tauri (`withGlobalTauri`), presente só no app desktop.
 interface TauriGlobal {
-  core: { invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> };
+  core: {
+    invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
+    addPluginListener?<T>(plugin: string, event: string, handler: (payload: T) => void): Promise<{ unregister(): Promise<void> }>;
+  };
   event?: {
     listen<T>(event: string, handler: (event: { payload: T }) => void): Promise<() => void>;
   };

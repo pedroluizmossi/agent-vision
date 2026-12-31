@@ -2395,6 +2395,12 @@ async fn a_mensagem_do_assistente_entra_no_turno_de_uma_tarefa_rodando() {
         let task = s.settled(id).await;
         assert_eq!((task.status, task.turns, task.queue.len()), (TaskStatus::Completed, 1, 0), "{own}");
         assert_eq!(s.user_messages(id), ["etapas", "olha isto"], "{own}");
+        // Quem escreveu fica no log. A CLI lê isso antes do texto, menos na tarefa que a conversa delegou, que já responde a ela.
+        let (from, author) = s.events(id).into_iter().rev().find_map(|e| match e { EventKind::UserMessage { from, author, .. } => Some((from, author)), _ => None }).unwrap();
+        let author = author.unwrap();
+        assert_eq!((from, author.task, author.approved), (own.then_some(chat), chat, !own));
+        let read = s.lines("messages").into_iter().find(|m| m.contains("olha isto")).unwrap();
+        assert_eq!(read.contains("O usuário aprovou o envio"), !own, "{read}");
         assistant_got(&s, chat, id, own).await;
     }
 }

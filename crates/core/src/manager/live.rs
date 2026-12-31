@@ -792,6 +792,7 @@ impl Manager {
             message_id: None,
             orchestration: self.orchestration_for(&task),
             attachments: Vec::new(),
+            author: None,
             deliveries: Vec::new(),
             notes: Vec::new(),
             watches: Vec::new(),
@@ -1975,7 +1976,7 @@ done"#;
         let dummy_spec: crate::model::TaskSpec = serde_json::from_value(serde_json::json!({
             "agent": "claude_code", "prompt": "p", "cwd": std::env::temp_dir(),
         })).unwrap();
-        let dummy_turn = adapters::Turn { prompt: String::new(), resume: None, fork: false, message_id: None, orchestration: None, attachments: Vec::new(), deliveries: Vec::new(), notes: Vec::new(), watches: Vec::new(), panel: None, code_mode: false, subtask: false, asks_user: false, images_dir: None, rules_dir: None };
+        let dummy_turn = adapters::Turn { prompt: String::new(), resume: None, fork: false, message_id: None, orchestration: None, attachments: Vec::new(), author: None, deliveries: Vec::new(), notes: Vec::new(), watches: Vec::new(), panel: None, code_mode: false, subtask: false, asks_user: false, images_dir: None, rules_dir: None };
         let (handle, rx, claim) = mgr.live_open(id, AgentKind::ClaudeCode, cmd, inv, &dummy_spec, &dummy_turn).await.unwrap();
         handle.detach(rx, claim);
         // O dono sai do laço e fecha, com o processo ainda no mapa (como entre achar o processo e mandar a resposta).
@@ -2009,7 +2010,7 @@ done"#;
         let dummy_spec: crate::model::TaskSpec = serde_json::from_value(serde_json::json!({
             "agent": "claude_code", "prompt": "p", "cwd": std::env::temp_dir(),
         })).unwrap();
-        let dummy_turn = adapters::Turn { prompt: String::new(), resume: None, fork: false, message_id: None, orchestration: None, attachments: Vec::new(), deliveries: Vec::new(), notes: Vec::new(), watches: Vec::new(), panel: None, code_mode: false, subtask: false, asks_user: false, images_dir: None, rules_dir: None };
+        let dummy_turn = adapters::Turn { prompt: String::new(), resume: None, fork: false, message_id: None, orchestration: None, attachments: Vec::new(), author: None, deliveries: Vec::new(), notes: Vec::new(), watches: Vec::new(), panel: None, code_mode: false, subtask: false, asks_user: false, images_dir: None, rules_dir: None };
         let (handle, rx, first) = mgr.live_open(id, AgentKind::ClaudeCode, cmd, inv, &dummy_spec, &dummy_turn).await.unwrap();
 
         // A ordem ruim, sem depender de carga: o turno seguinte ocupa o processo antes de o fim do primeiro chegar

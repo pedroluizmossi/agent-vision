@@ -89,11 +89,11 @@ test("com a conversa à vista no painel, o fim do turno não vira aviso", async 
   renderAt("/");
   const { panel } = await openPanel();
   await panel.findByRole("button", { name: "Nova conversa" });
-  notifyTaskFinished(chat);
+  notifyTaskFinished(new QueryClient(), chat);
   expect(notice).not.toHaveBeenCalled();
   fireEvent.click(panel.getByRole("button", { name: "Fechar o assistente" }));
   await waitFor(() => expect(screen.queryByRole("region", { name: "Assistente" })).toBeNull());
-  notifyTaskFinished(chat);
+  notifyTaskFinished(new QueryClient(), chat);
   expect(notice).toHaveBeenCalledTimes(1);
 });
 

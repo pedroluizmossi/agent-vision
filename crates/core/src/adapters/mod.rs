@@ -217,6 +217,8 @@ pub struct Turn {
     /// `image` da mensagem (ADR 0030); o resto (SVG e AVIF também) vai pelo caminho no fim do prompt (lido pela
     /// ferramenta de leitura da CLI), com a pasta liberada no Claude.
     pub attachments: Vec<Attachment>,
+    /// Quem escreveu a mensagem, se não foi o usuário: vai ao log, e o `Runner` o diz à CLI antes do texto.
+    pub author: Option<crate::model::MessageAuthor>,
     /// Entregas de subtarefas que este turno leva: foi o daemon que o abriu, não o usuário.
     pub deliveries: Vec<crate::model::DeliveryItem>,
     /// Avisos e achados de subtarefas que este turno leva, com ou sem entrega.
@@ -248,6 +250,7 @@ impl Turn {
             message_id: None,
             orchestration: None,
             attachments: Vec::new(),
+            author: None,
             deliveries: Vec::new(),
             notes: Vec::new(),
             watches: Vec::new(),

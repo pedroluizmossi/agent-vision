@@ -411,7 +411,7 @@ test("o pedido novo de um bot avisa uma vez, com o nome do bot; o do assistente 
   approvals = [{ task: botRun, actions: [botRequest] }, ...approvals];
   bus({ kind: "assistant_actions", data: { task_id: botRun.id } });
   bus({ kind: "assistant_actions", data: { task_id: botRun.id } });
-  await waitFor(() => expect(notice).toHaveBeenCalledWith("O Cuida do CI espera a sua resposta", { description: botRequest.summary }));
+  await waitFor(() => expect(notice).toHaveBeenCalledWith(expect.stringMatching(/^Cuida do CI pede aprovação/), expect.objectContaining({ description: botRequest.summary })));
   await act(() => new Promise((done) => setTimeout(done, 50)));
   expect(notice).toHaveBeenCalledTimes(1);
 });

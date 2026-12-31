@@ -170,7 +170,7 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
     if (settles(event)) open.clear();
     switch (event.type) {
       case "user_message":
-        return step("user", event.seq, at, next, { summary: oneLine(requestSummary(event.text)) });
+        return step("user", event.seq, at, next, { summary: oneLine(requestSummary(event.text)), ...(event.author && { name: event.author.name }) });
       case "message":
         return step("message", event.seq, at, next, { summary: oneLine(panelsAsText(event.text)) });
       case "thinking":

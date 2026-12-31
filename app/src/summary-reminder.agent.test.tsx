@@ -38,6 +38,8 @@ test("no horário escolhido o app avisa uma vez com o resumo do dia", async () =
   const info = vi.spyOn(toast, "info").mockReturnValue("t" as never);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory())} /></QueryClientProvider>);
-  await waitFor(() => expect(info).toHaveBeenCalledWith("Hoje no agent-vision", { description: expect.stringContaining("1 tarefa") }));
+  await waitFor(() => expect(info).toHaveBeenCalledWith("Hoje no agent-vision", expect.objectContaining({
+    description: expect.stringContaining("1 tarefa"), data: expect.objectContaining({ open: { kind: "home" } }),
+  })));
   expect(localStorage.getItem("av.summarySent")).toBe("2026-11-24");
 });

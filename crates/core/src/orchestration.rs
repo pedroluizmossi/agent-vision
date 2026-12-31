@@ -903,7 +903,7 @@ pub const QUESTION_TOOLS: &[Tool] = &[
     Tool {
         name: "question_status",
         doc: "Mostra as suas perguntas, com a resposta das respondidas; com `id`, só aquela. A resposta que você lê aqui não \
-              chega de novo como mensagem.",
+              chega de novo como mensagem. `answered_by` só aparece quando não foi o usuário quem a escreveu.",
         params: &[param("id", ParamKind::Number, false, "O número da pergunta. Vazio: todas.")],
     },
     Tool {
@@ -1173,8 +1173,9 @@ pub async fn report_finding(mgr: &Manager, caller: Uuid, args: &Value) -> Result
 }
 
 fn question_json(question: &AgentQuestion) -> Value {
+    let by = question.author.as_ref().filter(|_| question.state == QuestionState::Answered);
     let followed = question.recommended.as_ref().zip(question.answer.as_ref()).filter(|_| question.state == QuestionState::Answered);
-    json!({
+    let mut out = json!({
         "id": question.number,
         "question": question.text,
         "options": question.options,
@@ -1182,7 +1183,12 @@ fn question_json(question: &AgentQuestion) -> Value {
         "state": question.state,
         "answer": question.answer,
         "followed_recommendation": followed.map(|(letter, answer)| answer.starts_with(&format!("{letter}) "))),
-    })
+    });
+    // Só quando não foi o usuário: a resposta não se passa por texto dele (ADR 0114).
+    if let Some(by) = by {
+        out["answered_by"] = by.label().into();
+    }
+    out
 }
 
 /// O número que veio como número ou como texto (`2`, `"2"`, `"#2"`).

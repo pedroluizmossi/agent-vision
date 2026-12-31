@@ -60,6 +60,7 @@ import { Onboarding } from "@/components/Onboarding";
 import { useSummaryReminder } from "@/lib/summary-reminder";
 import type { SubagentRoute } from "@/components/SubagentScope";
 import { conversationRoute } from "@/lib/chats";
+import { useNoticeOpener } from "@/lib/notice-open";
 import { lazyScreen as createLazyScreen } from "@/lib/lazy-screen";
 import {
   useDaemonSync,
@@ -187,6 +188,7 @@ function AppShell() {
   useDocumentTitle(settings.titleCounts, settings);
   useSummaryReminder(settings);
   const connection = useDaemonSync();
+  useNoticeOpener();
   useProviders();
   const storeUpdates = usePackageUpdates(settings, connection === "online");
   const layout = useLayout();

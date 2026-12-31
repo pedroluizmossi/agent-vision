@@ -22,6 +22,7 @@ import { attachmentImage, ImageViewer, useGallery } from "@/components/ImageView
 import { GifImage } from "@/components/GifImage";
 import { type AgentLink, MessageTime } from "./transcript-parts";
 import { AgentNoteView } from "./AgentMessages";
+import { AuthoredMessage } from "./AuthoredMessage";
 import { OutcomeRow } from "./rows";
 import { ScreenLink } from "./ScreenLink";
 import { PlainButton } from "@/components/PlainButton";
@@ -35,6 +36,8 @@ export const UserMessage = memo(function UserMessage({ message, agentLink, taskI
     return { ...splitScreen(sent), results };
   }, [whole]);
   const attachments = metadataOf(message)?.attachments ?? [];
+  const author = metadataOf(message)?.author;
+  if (author) return <AuthoredMessage message={message} author={author} text={text} />;
   // Mensagem de outro agent gravada como se fosse do usuário: aparece como do agent que mandou.
   const notes = agentNotes(text);
   if (notes) {

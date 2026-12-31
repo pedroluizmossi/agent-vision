@@ -27,8 +27,9 @@ A aba **Comunicação** fica na [sessão local](sessoes.md), ao lado de **Conver
 - as mensagens, em uma de três formas: **Lista**, **Fluxo** ou **Raias**.
 
 Numa tarefa, o que você escreveu e o que o agent respondeu a você também contam, inclusive quando você fala direto com
-uma subtarefa. Você aparece como **você**. O histórico não registra quem escreveu: o que um bot, um agendamento ou a API
-mandou também aparece assim.
+uma subtarefa. Você aparece como **você**. O que o [Assistente](assistente.md) ou um [bot](bots.md) escreveu a uma tarefa aparece com o
+nome dele e, se você clicou para enviar, com **aprovado por você**. O que um agendamento ou a API mandou aparece como **você**, e
+também as mensagens do Assistente e dos bots de antes da versão que passou a guardar o autor.
 
 Uma tarefa com subtarefas abre no **Fluxo**, e o resto, na **Lista**. O app lembra a última forma escolhida.
 No Fluxo, quem criou o agent e a lista de agents somem, porque os cartões já mostram os dois.
@@ -61,7 +62,7 @@ Use para ver quem fez o quê. Cada agent é um cartão, ligado a quem o chamou, 
 O agent parado à espera de você fica destacado, com **Responder**: a pergunta abre ao lado e você responde ali.
 
 A linha cheia liga quem delegou a quem recebeu; fica azul enquanto a subtarefa roda e vermelha se falhou. A tracejada é uma conversa fora da
-hierarquia, entre duas subtarefas ou sua com uma delas, com o número de mensagens. Clique num cartão para ler as mensagens
+hierarquia, com o número de mensagens: entre duas subtarefas, sua com uma delas, ou do Assistente com uma tarefa que ele não delegou. A seta aponta para quem recebeu. Clique num cartão para ler as mensagens
 dele, ou na linha tracejada para ler só as dos dois. O ícone no canto do cartão abre a tarefa ou a sessão.
 
 No painel estreito os cartões formam uma árvore com recuo. Em tela larga viram um organograma, com zoom, e mais de cinco

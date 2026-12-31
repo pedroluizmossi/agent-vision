@@ -53,7 +53,9 @@ subtarefa faz a quem a delegou não aparece, porque quem responde é esse agent.
   | Neutra, apagada | você, o resumo dos terminados, e a sessão do terminal ou o subagente sem atividade |
 
   Quem já terminou fica mais apagado do que quem trabalha. Sessão ou subagente com atividade usa a cor de rodando.
-- A linha tracejada entre dois agents, sem cor, são as mensagens trocadas de lado, fora da delegação.
+- A linha tracejada entre dois cartões, sem cor, são as mensagens trocadas fora da delegação, também entre equipes diferentes: por
+  exemplo, o Assistente que escreveu a uma conversa sua. Ela mostra quantas foram, e a seta aponta para quem recebeu. Só aparece com os dois
+  cartões na tela, e desvia dos outros. Clique nela para abrir a conversa de quem recebeu a última.
 - Os cartões e as linhas são os mesmos do [Fluxo](comunicacao.md#fluxo) da aba Comunicação: pedido, atividade, código,
   revisão, tempo e custo. Lá, a cor é a de cada participante.
 
@@ -100,6 +102,7 @@ mostra o que faz agora e há quanto tempo.
   Na Lista, a equipe dele sobe.
 - Com mais de três terminados, eles viram um resumo, como **10 concluídos · 1 falhou**. Clique para ver todos.
 - Na Lista, **Fluxo** abre a conversa da equipe já no desenho dela.
+- Na Lista, a linha tracejada do Canvas é uma linha no pé da equipe, como **Coordenar a entrega → Montar a página · 2 mensagens**.
 
 ### Conversa ao lado
 

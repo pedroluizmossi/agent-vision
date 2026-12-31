@@ -14,7 +14,7 @@ use crate::adapters::claude::session::{self, Control, Frame, Lifecycle, Reconcil
 use crate::adapters::live::SendNow;
 use crate::adapters::{self, Invocation, ParseState, Turn};
 use crate::process::{CappedLines, Line, Spawned};
-use crate::model::{BusMessage, EventKind, PermissionBy, QueuedMessage, SettingChange, Task, TaskEvent, TaskSpec, TaskStatus, TurnSetting, WaitReason};
+use crate::model::{BusMessage, EventKind, MessageAuthor, PermissionBy, QueuedMessage, SettingChange, Task, TaskEvent, TaskSpec, TaskStatus, TurnSetting, WaitReason};
 
 use super::Manager;
 use super::live::{self, Close, LiveHandle, Out, Reserve};
@@ -230,6 +230,15 @@ struct LiveTurn {
     scripts_at: Option<tokio::time::Instant>,
     /// Ele só espera: a tarefa está com [`WaitReason::Background`] por isso.
     waits_scripts: bool,
+}
+
+/// O texto de `author` como a CLI o recebe. O de quem delegou a tarefa (`parent`) vai como sempre foi, e um comando da CLI só vale
+/// sozinho.
+fn told(author: &MessageAuthor, parent: Option<Uuid>, text: &str) -> String {
+    if parent == Some(author.task) || adapters::live::split_command(text).is_some() {
+        return text.to_owned();
+    }
+    author.told(text)
 }
 
 /// Uma mensagem do meio do turno, na CLI que a recebe por um pedido próprio.
@@ -971,9 +980,12 @@ impl Runner {
                 }
                 _ => EventKind::UserMessage {
                     text: self.turn.prompt.clone(), attachments: self.turn.attachments.clone(), message_id: self.turn.message_id.clone(),
-                    from: None,
+                    from: None, author: self.turn.author.clone(),
                 },
             });
+            if let Some(author) = &self.turn.author {
+                self.turn.prompt = told(author, self.task.parent_id, &self.turn.prompt);
+            }
         }
         if let Some(text) = self.included.take() {
             self.emit(EventKind::Notice { text });
@@ -1855,7 +1867,7 @@ impl Runner {
                 if let Some(effort) = &item.effort {
                     self.change_effort(Some(effort.clone()).filter(|e| !e.is_empty()));
                 }
-                self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()), from: item.from });
+                self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()), from: item.from, author: item.author });
             }
             Entry::Mail(event) => {
                 self.emit(event);
@@ -1884,7 +1896,8 @@ impl Runner {
     fn fit(&self, handle: &LiveHandle, spec: &TaskSpec, program: &Path, item: &QueuedMessage, effort: Option<String>) -> Option<Fit> {
         // A conversa já começou: na CLI em que a função e as instruções vão na primeira mensagem, elas não se repetem.
         let resume = self.turn.resume.clone().or_else(|| self.task.session_id.clone());
-        let turn = Turn { prompt: item.text.clone(), attachments: item.attachments.clone(), resume, ..self.turn.clone() };
+        let prompt = item.author.as_ref().map_or_else(|| item.text.clone(), |author| told(author, self.task.parent_id, &item.text));
+        let turn = Turn { prompt, attachments: item.attachments.clone(), resume, ..self.turn.clone() };
         let spec = TaskSpec { effort, ..spec.clone() };
         let next = self.mgr.live_invocation(self.task.id, &spec, program.to_path_buf(), &turn, &self.tuning);
         match adapters::live::reconcile(spec.agent, &handle.current(), &next) {
@@ -1973,7 +1986,7 @@ impl Runner {
             lt.steer = Some(Steer { uuid: uuid.clone(), turn, accepted: None });
         }
         self.change_effort(effort);
-        self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()), from: item.from });
+        self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()), from: item.from, author: item.author });
         if noted {
             self.told = Some(marks);
         }
@@ -2266,6 +2279,11 @@ impl Runner {
             _ => {}
         }
 
+        // A resposta que uma ferramenta leu entra logo depois do resultado dela e, no máximo, antes do fim do turno.
+        let answers_after = matches!(kind, EventKind::ToolResult { .. });
+        if matches!(kind, EventKind::Result { .. }) {
+            self.log_read_answers();
+        }
         self.seq += 1;
         self.pending.push(TaskEvent {
             task_id: self.task.id,
@@ -2273,6 +2291,9 @@ impl Runner {
             ts: at,
             kind,
         });
+        if answers_after {
+            self.log_read_answers();
+        }
         if !measured.is_empty() {
             self.save_usage(self.turn_usage.len(), &measured);
             self.turn_usage.extend(measured);
@@ -2286,6 +2307,13 @@ impl Runner {
             self.save();
         } else if !self.batching {
             self.flush_events();
+        }
+    }
+
+    fn log_read_answers(&mut self) {
+        for kind in self.mgr.take_read_answers(self.task.id) {
+            self.seq += 1;
+            self.pending.push(TaskEvent { task_id: self.task.id, seq: self.seq, ts: Utc::now(), kind });
         }
     }
 
@@ -2407,6 +2435,7 @@ impl Runner {
         };
         self.task.waiting = None;
         self.task.retry = None;
+        self.log_read_answers();
         // O contexto deste turno, uma vez só: `Task.context` guarda só o último.
         if let Some(c) = self.task.context.filter(|_| std::mem::take(&mut self.context_seen)) {
             self.seq += 1;

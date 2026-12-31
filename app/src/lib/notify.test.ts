@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { QueryClient } from "@tanstack/react-query";
 import { toast } from "@ui-sdk/react/toast";
 import type { Task } from "@/api";
 import { beep, notifyTest, planApprovalNotification, planJobNotification, planNotification, planTestNotification, taskEvent } from "@/lib/notify";
@@ -6,6 +7,7 @@ import { DEFAULT_SETTINGS, loadUserSettings, type UserSettings } from "@/lib/use
 
 type Finished = Pick<Task, "status" | "parent_id">;
 
+const qc = new QueryClient();
 const completed: Finished = { status: "completed", parent_id: null };
 const away = { focused: false, viewing: false };
 const elsewhere = { focused: true, viewing: false };
@@ -162,20 +164,20 @@ test("alerta de custo só dispara na passagem do limite e respeita o canal", asy
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
   localStorage.setItem("av.settings", JSON.stringify({ costAlertUsd: 1, notifyChannel: "app" }));
   const task = { id: "t", agent: "codex", prompt: "migrar o banco", role: null, cost_usd: 1.25 } as never;
-  notifyCostAlert(task, { cost_usd: 0.8 });
+  notifyCostAlert(qc, task, { cost_usd: 0.8 });
   expect(info).toHaveBeenCalledTimes(1);
-  expect(info.mock.calls[0][1]).toEqual({ description: "migrar o banco" });
-  notifyCostAlert(task, { cost_usd: 1.1 });
+  expect(info.mock.calls[0]![0]).toMatch(/^migrar o banco .*1[.,]25/);
+  notifyCostAlert(qc, task, { cost_usd: 1.1 });
   expect(info).toHaveBeenCalledTimes(1);
   // Assinatura: sem gasto, o equivalente em API passa do limite e avisa; com "só gasto real", não.
   const plan = { id: "p", agent: "claude_code", prompt: "plano", role: null, cost_usd: null, api_equivalent_usd: 1.5 } as never;
-  notifyCostAlert(plan, { cost_usd: null, api_equivalent_usd: 0.5 });
+  notifyCostAlert(qc, plan, { cost_usd: null, api_equivalent_usd: 0.5 });
   expect(info).toHaveBeenCalledTimes(2);
   localStorage.setItem("av.settings", JSON.stringify({ costAlertUsd: 1, notifyChannel: "app", costDisplay: "spent" }));
-  notifyCostAlert(plan, { cost_usd: null, api_equivalent_usd: 0.5 });
+  notifyCostAlert(qc, plan, { cost_usd: null, api_equivalent_usd: 0.5 });
   expect(info).toHaveBeenCalledTimes(2);
   localStorage.setItem("av.settings", JSON.stringify({ costAlertUsd: 1, notifications: false }));
-  notifyCostAlert(task, { cost_usd: 0.2 });
+  notifyCostAlert(qc, task, { cost_usd: 0.2 });
   expect(info).toHaveBeenCalledTimes(2);
   localStorage.clear();
 });
@@ -185,8 +187,8 @@ test("o aviso usa o nome dado à tarefa, e o item de fonte com id próprio não 
   const info = vi.spyOn(toast, "info").mockClear();
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
   localStorage.setItem("av.settings", JSON.stringify({ costAlertUsd: 1, notifyChannel: "app", notifyWorkItems: true }));
-  notifyCostAlert({ id: "t", agent: "codex", title: "Trocar o banco", prompt: "migrar", role: "Dev", cost_usd: 2 } as never, { cost_usd: 0 });
-  expect(info.mock.calls[0]![1]).toEqual({ description: "Trocar o banco" });
+  notifyCostAlert(qc, { id: "t", agent: "codex", title: "Trocar o banco", prompt: "migrar", role: "Dev", cost_usd: 2 } as never, { cost_usd: 0 });
+  expect(info.mock.calls[0]![0]).toMatch(/^Trocar o banco /);
   const change = (provider: string, id: string) => ({ provider, id, title: "Erro no login" }) as never;
   notifyWorkItemChanges([change("jira", "PROJ-12"), change("github", "7")], () => "mudou");
   expect(info.mock.calls.slice(1).map(([title]) => title)).toEqual(["PROJ-12 Erro no login", "#7 Erro no login"]);

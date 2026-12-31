@@ -128,8 +128,9 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
                 let _ = writeln!(out, "> _A conversa voltou a uma mensagem anterior: o que veio depois dela, até aqui, saiu do contexto do agent._\n");
                 last_speaker = "";
             }
-            EventKind::UserMessage { text, attachments, .. } => {
-                let _ = writeln!(out, "## Você\n\n{}\n", text.trim());
+            EventKind::UserMessage { text, attachments, author, .. } => {
+                let who = author.as_ref().map_or_else(|| "Você".to_owned(), |author| author.label());
+                let _ = writeln!(out, "## {who}\n\n{}\n", text.trim());
                 for a in attachments {
                     let _ = writeln!(out, "- anexo: `{}`\n", a.name);
                 }
