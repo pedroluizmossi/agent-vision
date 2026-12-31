@@ -210,3 +210,15 @@ test("o painel redimensiona pela alça e guarda o tamanho; a preferência escond
   await screen.findByRole("button", { name: "Configurações" });
   expect(screen.queryByRole("button", { name: "Perguntar ao assistente" })).toBeNull();
 });
+
+test("clicar numa sugestão não apaga a pergunta que estava sendo escrita", async () => {
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
+  renderAt("/");
+  const { panel } = await openPanel();
+  fireEvent.input(panel.getByRole("textbox", { name: "Pergunta" }), { target: { value: "por que a minha tarefa parou" } });
+  const list = panel.getByRole("list", { name: "Sugestões" });
+  fireEvent.click(within(list).getAllByRole("button")[0]!);
+  await waitFor(() => expect(submit).toHaveBeenCalled());
+  fireEvent.click(await panel.findByRole("button", { name: "Nova conversa" }));
+  expect((panel.getByRole("textbox", { name: "Pergunta" }) as HTMLTextAreaElement).value).toBe("por que a minha tarefa parou");
+});
