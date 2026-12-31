@@ -69,7 +69,7 @@ impl UsageBucket {
 /// tarefas (`shell`, `file_change`, `web_search`), para as duas origens somarem juntas.
 fn codex_tool(kind: &str, name: Option<&str>) -> String {
     match (kind, name) {
-        ("local_shell_call", _) | (_, Some("exec" | "shell" | "exec_command" | "local_shell")) => "shell".into(),
+        ("local_shell_call", _) | (_, Some("exec" | "shell" | "shell_command" | "exec_command" | "local_shell" | "container.exec")) => "shell".into(),
         (_, Some("apply_patch")) => "file_change".into(),
         ("web_search_call", _) => "web_search".into(),
         (_, Some(name)) if !name.is_empty() => name.into(),
@@ -397,6 +397,14 @@ fn codex_row(row: &Value, at: Option<DateTime<Utc>>, state: &mut ParseState, out
         }
         (Some("event_msg"), Some("exec_command_end")) => {
             if payload["exit_code"].as_i64().is_some_and(|c| c != 0) {
+                let model = state.model.clone();
+                out.bucket(at?, model.as_deref()).tool_errors += 1;
+            }
+        }
+        // O formato atual: o comando, a edição ou a chamada de MCP que acabou vem como item, com o estado.
+        (Some("event_msg"), Some("item_completed")) => {
+            let item = &payload["item"];
+            if item["status"] == "failed" && matches!(item["type"].as_str(), Some("CommandExecution" | "FileChange" | "McpToolCall")) {
                 let model = state.model.clone();
                 out.bucket(at?, model.as_deref()).tool_errors += 1;
             }
@@ -747,7 +755,15 @@ fn index(
         // Só a raiz mudou (o pai apareceu ou sumiu da lista): regrava a linha sem reler o arquivo.
         let root_only = previous.as_ref().is_some_and(unchanged);
         let (cwd, title) = (session.cwd.as_deref(), session.title.as_deref());
-        let mut handle = std::fs::File::open(&session.path)?;
+        // Um arquivo que não dá para ler (de outro usuário, num disco que caiu) não para a leitura dos outros.
+        let unreadable = |e: std::io::Error| tracing::debug!(path = %session.path.display(), "sessão fora da leitura: {e}");
+        let mut handle = match std::fs::File::open(&session.path) {
+            Ok(handle) => handle,
+            Err(e) => {
+                unreadable(e);
+                continue;
+            }
+        };
         let cursor = store.history_session_cursor(session.agent, &session.id)?;
         let mut history_offset = cursor.as_ref().map_or(0, |c| c.offset);
         let mut history_valid = history_offset <= size;
@@ -755,7 +771,13 @@ fn index(
         let mut reject_legacy = false;
         if let Some(c) = cursor.as_ref().filter(|c| c.offset > 0 && history_valid) {
             if let Some(expected) = &c.fingerprint {
-                history_valid = &fingerprint(&handle, c.offset)? == expected;
+                history_valid = match fingerprint(&handle, c.offset) {
+                    Ok(found) => &found == expected,
+                    Err(e) => {
+                        unreadable(e);
+                        continue;
+                    }
+                };
             } else if previous.as_ref().is_none_or(|p| p.path != path || p.offset != c.offset || p.size > size) {
                 // O índice legado não guardava o digest. Só aceita horários posteriores ao último
                 // conhecido se a identidade do trecho antigo não puder ser confirmada pelo índice.
@@ -791,8 +813,16 @@ fn index(
         let mut buf = vec![0; CHUNK_BYTES];
         let mut saved = false;
         let mut talked = false;
+        let mut failed = false;
         loop {
-            let read = handle.read(&mut buf)?;
+            let read = match handle.read(&mut buf) {
+                Ok(read) => read,
+                Err(e) => {
+                    unreadable(e);
+                    failed = true;
+                    break;
+                }
+            };
             if read == 0 {
                 break;
             }
@@ -832,6 +862,9 @@ fn index(
                     limits.insert(key, reading);
                 }
             }
+        }
+        if failed && !saved {
+            continue;
         }
         if reset || !sidecar.is_empty() || (root_only && !saved) {
             // Nada completo para ler ainda; registra o arquivo para não começar de novo (ou a raiz nova).
@@ -1182,6 +1215,46 @@ mod tests {
         let (hot, _, _) = scan_hot(&store, &projects, 0, || Ok(tasks.clone())).unwrap();
         assert_eq!((hot.updated, hot.changed.len()), (1, 0), "um pedaço de linha não vira aviso");
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn um_arquivo_ilegivel_nao_para_a_leitura_dos_outros() {
+        let (root, _) = claude_home();
+        let store = crate::Store::in_memory().unwrap();
+        // Uma pasta no lugar do arquivo do subagente: abre (ou nem isso, no Windows) e não se lê.
+        let child = root.join("claude/projects/-av-comms-proj/aaaa/subagents/agent-a1b2.jsonl");
+        let text = std::fs::read(&child).unwrap();
+        std::fs::remove_file(&child).unwrap();
+        let session = |id: &str, path: std::path::PathBuf| crate::sessions::IndexableSession {
+            agent: AgentKind::ClaudeCode, id: id.into(), path, title: None, cwd: Some("/av-comms/proj".into()), parent: None,
+        };
+        std::fs::create_dir(&child).unwrap();
+        let main = root.join("claude/projects/-av-comms-proj/aaaa.jsonl");
+        let list = || [(session("a1b2", child.clone()), None), (session("aaaa", main.clone()), None)];
+        let (report, _, _) = index(&store, list(), &Default::default(), &store.history_session_pricing().unwrap()).unwrap();
+        let ids = |report: &ScanReport| report.changed.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&report), ["aaaa"]);
+        // Quando volta a dar para ler, entra.
+        std::fs::remove_dir(&child).unwrap();
+        std::fs::write(&child, text).unwrap();
+        assert_eq!(ids(&index(&store, list(), &Default::default(), &store.history_session_pricing().unwrap()).unwrap().0), ["a1b2"]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn codex_atual_conta_a_falha_do_item_e_o_shell_command_como_shell() {
+        let text = [
+            r#"{"timestamp":"2026-12-24T10:00:00Z","type":"turn_context","payload":{"model":"gpt-6.2-sol"}}"#,
+            r#"{"timestamp":"2026-12-24T10:00:01Z","type":"response_item","payload":{"type":"function_call","call_id":"c1","name":"shell_command"}}"#,
+            r#"{"timestamp":"2026-12-24T10:00:02Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","status":"failed","exit_code":1}}}"#,
+            r#"{"timestamp":"2026-12-24T10:00:03Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","status":"completed","exit_code":0}}}"#,
+            r#"{"timestamp":"2026-12-24T10:00:04Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage"}}}"#,
+        ].join("\n");
+        let parsed = parse_lines(AgentKind::Codex, &text, &mut ParseState::default());
+        let sum = total(&parsed);
+        assert_eq!((sum.tool_calls, sum.tool_errors), (1, 1));
+        assert!(parsed.buckets.values().any(|b| b.tools.contains_key("shell")));
+        assert!(unknown(&parsed).is_empty());
     }
 
     #[test]
