@@ -166,3 +166,36 @@ test("um agent recusado na comparação não faz a tarefa principal ser criada d
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Delegar tarefa" })).toBeNull());
   expect(submit.mock.calls.map(([spec]) => spec.agent)).toEqual(["claude_code", "codex"]);
 });
+
+test("depois de citar um arquivo num pedido do histórico, ↑ não apaga o que foi escrito", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue([{ ...task, id: "t1", prompt: "pedido novo" }, { ...task, id: "t2", prompt: "pedido velho" }]);
+  vi.spyOn(api, "projectFileIndex").mockResolvedValue({ files: ["src/a.ts"], truncated: false } as never);
+  render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={createAppRouter(createMemoryHistory())} /></QueryClientProvider>);
+  const dialog = within(await openDialog());
+  const prompt = dialog.getByRole("textbox", { name: "Instruções" }) as HTMLTextAreaElement;
+  await waitFor(() => {
+    fireEvent.keyDown(prompt, { key: "ArrowUp" });
+    expect(prompt.value).toBe("pedido novo");
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Inserir referência" }));
+  fireEvent.click(await screen.findByText("src/a.ts"));
+  await waitFor(() => expect(prompt.value).toContain("src/a.ts"));
+  const edited = prompt.value;
+  fireEvent.keyDown(prompt, { key: "ArrowUp" });
+  expect(prompt.value).toBe(edited);
+});
+
+test("a skill escolhida num pedido abandonado não vai no próximo", async () => {
+  vi.spyOn(api, "connections").mockResolvedValue([]);
+  vi.spyOn(api, "skills").mockResolvedValue([{ name: "pdf", description: "Lê PDFs", everywhere: false }] as never);
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(task);
+  const { dialog } = await openWithPrompt();
+  fireEvent.click(await dialog.findByRole("button", { name: "pdf" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Cancelar" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const again = within(await openDialog());
+  expect((await again.findByRole("button", { name: "pdf" })).getAttribute("aria-pressed")).toBe("false");
+  await send(again);
+  await waitFor(() => expect(submit).toHaveBeenCalled());
+  expect(submit.mock.calls[0]![0]).not.toHaveProperty("skills");
+});

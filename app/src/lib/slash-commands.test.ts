@@ -44,4 +44,9 @@ test("escolher o comando troca a barra digitada e mantém o resto", () => {
   expect(withCommand("/", "compact")).toBe("/compact ");
   expect(withCommand("/rev o login", "code-review")).toBe("/code-review o login");
   expect(withCommand("o login", "code-review")).toBe("/code-review o login");
+  expect(withCommand("/ o login", "code-review")).toBe("/code-review o login");
+});
+
+test("o caminho no começo do texto não é comando: escolher um não o apaga", () => {
+  expect(withCommand("/home/ana/app explica", "code-review")).toBe("/code-review /home/ana/app explica");
 });

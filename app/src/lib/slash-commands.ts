@@ -71,6 +71,8 @@ export function rankCommands(commands: readonly CommandDetail[], query: string):
 
 /** O texto com o comando no começo: troca a `/` digitada (ou o que já havia de comando) e mantém o resto. */
 export function withCommand(text: string, command: string): string {
-  const rest = /^\/\S*\s?/.test(text) ? text.replace(/^\/\S*\s?/, "") : text;
+  const typed = text.trimStart();
+  // Um caminho (`/home/ana/x explica`) não é comando: fica inteiro no pedido.
+  const rest = isCommand(typed) || /^\/(\s|$)/.test(typed) ? typed.replace(/^\/\S*\s?/, "") : text;
   return `/${command} ${rest}`;
 }
