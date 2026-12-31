@@ -790,6 +790,7 @@ fn index(
         let mut pending: Vec<u8> = Vec::new();
         let mut buf = vec![0; CHUNK_BYTES];
         let mut saved = false;
+        let mut talked = false;
         loop {
             let read = handle.read(&mut buf)?;
             if read == 0 {
@@ -803,6 +804,7 @@ fn index(
             let valid_utf8 = matches!(text, std::borrow::Cow::Borrowed(_));
             let mut parsed = parse_lines(session.agent, &text, &mut file.state);
             tallies.entry(session.agent).or_default().merge(std::mem::take(&mut parsed.tally));
+            talked |= skipped && parent.is_none() && parsed.comms.iter().any(|e| e.between_sessions(session.agent));
             let chunk_at = file.offset;
             file.offset += (end + 1) as u64;
             sidecar.append(&mut parsed.comms);
@@ -835,9 +837,9 @@ fn index(
             // Nada completo para ler ainda; registra o arquivo para não começar de novo (ou a raiz nova).
             store.save_session_chunk(session.agent, &session.id, cwd, title, &file, reset, &HashMap::new(), &sidecar)?;
         }
-        // A sessão de execução tem histórico próprio e não produz avisos de navegação da CLI.
+        // A sessão de execução tem histórico próprio e só produz aviso quando troca mensagem com outra.
         report.updated += usize::from(!skipped);
-        if !skipped && (saved || news) {
+        if talked || (!skipped && (saved || news)) {
             report.changed.push(crate::model::SessionRef { agent: session.agent, id: session.id.clone(), root: file.root.clone() });
         }
     }
@@ -1179,6 +1181,41 @@ mod tests {
         assert!(hot.changed.is_empty());
         let (hot, _, _) = scan_hot(&store, &projects, 0, || Ok(tasks.clone())).unwrap();
         assert_eq!((hot.updated, hot.changed.len()), (1, 0), "um pedaço de linha não vira aviso");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn mensagem_entre_conversas_do_av_entra_no_indice_sem_o_uso_nem_os_subagentes() {
+        use crate::comms::{MessageStatus, NodeRef};
+        let (root, homes) = claude_home();
+        let store = crate::Store::in_memory().unwrap();
+        let tasks = std::collections::HashSet::from(["aaaa".to_owned(), "bbbb".to_owned()]);
+        let (report, _, _) = scan(&store, &homes, vec!["/av-comms/proj".to_owned()], &tasks).unwrap();
+        // A tela precisa saber que a mensagem chegou.
+        let mut changed: Vec<_> = report.changed.iter().map(|s| s.id.as_str()).collect();
+        changed.sort_unstable();
+        assert_eq!(changed, ["aaaa", "bbbb"]);
+
+        let mut a = crate::comms::session_view(&store, AgentKind::ClaudeCode, "aaaa").unwrap();
+        assert!(a.children.is_empty(), "o subagente já vem do log da tarefa");
+        let task = uuid::Uuid::new_v4();
+        crate::comms::own_by_tasks(&mut a.messages, &HashMap::from([("bbbb".to_owned(), task.to_string())]));
+        let [sent] = &a.messages[..] else { panic!("{:?}", a.messages) };
+        assert_eq!((sent.from.clone(), sent.to.clone()), (Some(NodeRef::Session { agent: AgentKind::ClaudeCode, id: "aaaa".into() }), Some(NodeRef::Task { id: task })));
+        assert_eq!((sent.status, sent.body.as_deref()), (MessageStatus::Read, Some("Pode revisar?")));
+        let b = crate::comms::session_view(&store, AgentKind::ClaudeCode, "bbbb").unwrap();
+        assert_eq!((b.messages.len(), b.messages[0].id.as_str()), (1, "msg-1"));
+
+        // O laço curto vigia as duas, e a leitura seguinte não apaga nem repete o que já entrou.
+        let hot: Vec<_> = store.hot_session_files(0).unwrap().into_iter().map(|f| f.id).collect();
+        assert!(hot.contains(&"aaaa".to_owned()) && hot.contains(&"bbbb".to_owned()) && !hot.contains(&"a1b2".to_owned()), "{hot:?}");
+        let path = root.join("claude/projects/-av-comms-proj/aaaa.jsonl");
+        let more = r#"{"sessionId":"aaaa","cwd":"/av-comms/proj","type":"user","timestamp":"2026-11-25T01:05:00Z","message":{"role":"user","content":"siga"}}"#;
+        std::fs::write(&path, std::fs::read_to_string(&path).unwrap() + more + "\n").unwrap();
+        let (report, _, _) = scan_hot(&store, &["/av-comms/proj".to_owned()], 0, || Ok(tasks.clone())).unwrap();
+        assert!(report.changed.is_empty(), "sem mensagem nova não há aviso: {:?}", report.changed);
+        assert_eq!(crate::comms::session_view(&store, AgentKind::ClaudeCode, "aaaa").unwrap().messages.len(), 1);
+        assert!(store.session_stat_rows(Some((AgentKind::ClaudeCode, "aaaa"))).unwrap().is_empty());
         std::fs::remove_dir_all(root).unwrap();
     }
 

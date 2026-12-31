@@ -9,8 +9,9 @@
 //!    (`msg_id` e `toolUseId` do Claude), que ficam em arquivos diferentes lidos em momentos
 //!    diferentes. As consultas são por chave indexada, então nunca percorrem a base inteira.
 //!
-//! As tarefas do av não passam pela extração: `parent_id`/`root_id` já estão na tabela `tasks`, e a
-//! resolução junta as duas origens no mesmo modelo.
+//! As tarefas do av só passam pela extração no que trocam com outras sessões ([`CommsEvent::between_sessions`]): o resto,
+//! como `parent_id`/`root_id`, já está na tabela `tasks`, e a resolução junta as duas origens no mesmo modelo. A sessão de uma
+//! tarefa aparece como a tarefa ([`own_by_tasks`]).
 //!
 //! **Entrega de subtarefas (ADR 0022):** o turno que o daemon abre não é um pedido do usuário. Na tarefa, cada
 //! item do `EventKind::Delivery` do log é o relatório final da filha para o pai ([`delivery_messages`]). No
@@ -62,7 +63,7 @@ const MAX_BODY: usize = 4000;
 const MAX_PENDING: usize = 64;
 /// Versão do índice de comunicação. Mudar o que os extratores gravam exige subir este número: o
 /// `Store::open` apaga o índice de sessões quando ela muda, e o indexador relê tudo.
-pub const INDEX_VERSION: u32 = 8;
+pub const INDEX_VERSION: u32 = 9;
 /// Começo do prompt do turno que entrega resultados de subtarefas (`Manager::deliver`).
 pub const DELIVERY_PREFIX: &str = "[Aviso do agent-vision, não é uma mensagem do usuário]";
 /// Quem assina uma entrega sem a filha conhecida.
@@ -208,6 +209,18 @@ impl CommsEvent {
             Self::Bound { .. } => "bound",
             Self::Notice { .. } => "notice",
         }
+    }
+
+    /// Uma mensagem entre sessões independentes, com a chave nativa que liga as pontas: só o `SendMessage` do Claude Code. Na
+    /// sessão de uma tarefa é só isto que o índice guarda.
+    pub fn between_sessions(&self, agent: AgentKind) -> bool {
+        agent == AgentKind::ClaudeCode
+            && match self {
+                Self::Sent { key, .. } => key.is_some(),
+                Self::Received { key, handback, .. } => key.is_some() && !handback,
+                Self::Read { .. } => true,
+                _ => false,
+            }
     }
 
     /// Chave usada para ligar as pontas (coluna `key`, indexada e única por sessão e tipo).
@@ -868,6 +881,17 @@ pub fn task_view(task: &Task, tree: &[Task], mut messages: Vec<AgentMessage>) ->
         .unwrap_or_default();
     let children = tree.iter().filter(|t| t.parent_id == Some(task.id)).map(|c| task_link(task, c)).collect();
     CommsView { node, parents, children, messages }
+}
+
+/// Troca, nas pontas das mensagens, a sessão de uma tarefa pela própria tarefa (`owners`: sessão → tarefa).
+pub fn own_by_tasks(messages: &mut [AgentMessage], owners: &HashMap<String, String>) {
+    for end in messages.iter_mut().flat_map(|m| [&mut m.from, &mut m.to]).flatten() {
+        if let NodeRef::Session { id, .. } = end
+            && let Some(task) = owners.get(id).and_then(|task| task.parse().ok())
+        {
+            *end = NodeRef::Task { id: task };
+        }
+    }
 }
 
 /// Põe na comunicação de uma tarefa os subagentes que a CLI dela abriu, depois das subtarefas. Os que outro subagente

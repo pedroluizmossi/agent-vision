@@ -46,7 +46,9 @@ export function invalidateSessions(qc: QueryClient, sessions: SessionRef[]) {
     queryKey: [COMMS_KEY],
     predicate: (q) => {
       const [, kind, node] = q.queryKey as [string, string, string];
-      return (kind === "view" && nodes.has(node)) || (kind === "tree" && String(node).startsWith("session:"));
+      return (kind === "view" && nodes.has(node)) || (kind === "tree" && String(node).startsWith("session:"))
+        // A conversa troca mensagens com sessões e com outras conversas, e o aviso traz o id da sessão, não o dela.
+        || String(node).startsWith("task:");
     },
   });
   invalidateSlow(qc);

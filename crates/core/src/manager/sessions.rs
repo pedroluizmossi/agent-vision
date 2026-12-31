@@ -339,14 +339,38 @@ impl Manager {
 
     /// Comunicação de uma sessão local: quem a criou, os subagentes dela e as mensagens trocadas.
     pub fn session_comms(&self, agent: AgentKind, id: &str) -> Result<crate::comms::CommsView> {
-        Ok(crate::comms::session_view(&self.inner.store, agent, id)?)
+        let mut view = crate::comms::session_view(&self.inner.store, agent, id)?;
+        if !view.messages.is_empty() {
+            crate::comms::own_by_tasks(&mut view.messages, &self.inner.store.session_task_ids()?);
+        }
+        Ok(view)
+    }
+
+    /// O que as sessões destas tarefas trocaram com outras sessões e conversas (o `SendMessage` do Claude Code). Entre duas
+    /// delas, a mensagem vem uma vez.
+    fn peer_messages(&self, tasks: &[crate::model::Task]) -> Result<Vec<crate::comms::AgentMessage>> {
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for task in tasks.iter().filter(|t| t.spec.agent == AgentKind::ClaudeCode) {
+            let Some(session) = &task.session_id else { continue };
+            // Duas tarefas podem ter continuado a mesma sessão.
+            if seen.insert(session.clone()) {
+                out.extend(crate::comms::session_view(&self.inner.store, task.spec.agent, session)?.messages);
+            }
+        }
+        out.retain(|m| seen.insert(m.id.clone()));
+        if !out.is_empty() {
+            crate::comms::own_by_tasks(&mut out, &self.inner.store.session_task_ids()?);
+        }
+        Ok(out)
     }
 
     /// Comunicação de uma tarefa do av: a tarefa que a delegou, as subtarefas e os subagentes da CLI.
     pub fn task_comms(&self, id: Uuid) -> Result<crate::comms::CommsView> {
         let task = self.get_task(id)?;
         let tree = self.inner.store.tree(task.root())?;
-        let messages = self.delivery_messages(&tree)?;
+        let mut messages = self.delivery_messages(&tree)?;
+        messages.extend(self.peer_messages(std::slice::from_ref(&task))?);
         let mut view = crate::comms::task_view(&task, &tree, messages);
         crate::comms::add_subagents(&mut view, task.spec.agent, &self.cli_subagents(id)?);
         Ok(view)
@@ -385,7 +409,10 @@ impl Manager {
         match node {
             NodeRef::Task { id } => {
                 let tasks = self.tree(*id)?;
-                let mut tree = crate::comms::task_tree(&tasks, self.delivery_messages(&tasks)?).ok_or(ManagerError::NotFound(*id))?;
+                let mut messages = self.delivery_messages(&tasks)?;
+                messages.extend(self.peer_messages(&tasks)?);
+                messages.sort_by_key(|m| m.sent_at.or(m.delivered_at));
+                let mut tree = crate::comms::task_tree(&tasks, messages).ok_or(ManagerError::NotFound(*id))?;
                 for task in &tasks {
                     crate::comms::add_subagents_to_tree(&mut tree, task.id, task.spec.agent, &self.cli_subagents(task.id)?);
                 }
@@ -422,6 +449,9 @@ impl Manager {
             }
         }
         out.sort_by_key(|m| std::cmp::Reverse(m.sent_at.or(m.delivered_at)));
+        if !out.is_empty() {
+            crate::comms::own_by_tasks(&mut out, &self.inner.store.session_task_ids()?);
+        }
         Ok(out)
     }
 
