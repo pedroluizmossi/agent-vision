@@ -127,6 +127,24 @@ test("a segunda pergunta avisa no mesmo cartão, e respondida ela devolve a prim
   expect(said).toHaveBeenCalledTimes(2);
 });
 
+test("escolher onde a regra vale, no aviso, não abre a conversa nem fecha o aviso", async () => {
+  const keep = vi.spyOn(api, "addPreference").mockResolvedValue({ id: "r1", text: "Refaça sempre.", source: "user", created_at: ts, owner: { kind: "project", id: "p1" } });
+  const answer = vi.spyOn(api, "answerQuestion").mockResolvedValue({ ...running, questions: [question(18, { state: "answered" })] });
+  const { router } = await open();
+  update(running);
+  update({ ...running, questions: [question(18, { rule: "Refaça sempre." })] });
+  const notice = await card("Qual caminho sigo no passo 18?");
+  fireEvent.click(notice.getByRole("button", { name: "Responder" }));
+  fireEvent.click(await notice.findByRole("checkbox", { name: /Valer sempre/ }));
+  fireEvent.click(notice.getByRole("combobox", { name: "Onde" }));
+  fireEvent.click(await screen.findByRole("option", { name: "só no loja" }));
+  expect(router.state.location.pathname).toBe("/usage");
+  expect(shown()).toBe(1);
+  fireEvent.click(notice.getByRole("button", { name: /Refazer/ }));
+  await waitFor(() => expect(answer).toHaveBeenCalledWith(running.id, 18, { option: "A" }));
+  expect(keep).toHaveBeenCalledWith({ text: "Refaça sempre.", owner: { kind: "project", id: "p1" }, said: "Refazer", task_id: running.id });
+});
+
 test("a pergunta do fim do turno avisa quando ele acaba", async () => {
   await open();
   const said = vi.spyOn(toast, "info");

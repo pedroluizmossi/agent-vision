@@ -256,7 +256,7 @@ fn strings(value: &serde_json::Value, out: &mut String) {
 }
 
 /// O usuário escreveu `said` no turno em andamento, e ela pede para lembrar. `events`: o log da conversa. `by_others`: a mensagem
-/// que saiu com um clique dele, mas com o texto de um agent. A frase que o agent já tinha escrito também não é dele.
+/// que saiu com um clique dele, mas com o texto de um agent; a do Assistente e a de um bot já dizem o autor (ADR 0114). A frase que o agent já tinha escrito também não é dele.
 pub fn asked_by_writing(events: &[TaskEvent], questions: &[AgentQuestion], by_others: impl Fn(&str) -> bool, said: &str) -> bool {
     let wanted = words(said);
     if wanted.split_whitespace().count() < MIN_SAID_WORDS || !asks_to_remember(said) {
@@ -270,12 +270,12 @@ pub fn asked_by_writing(events: &[TaskEvent], questions: &[AgentQuestion], by_ot
     };
     let turn = events.iter().rposition(ended).map_or(0, |at| at + 1);
     let written = events[turn..].iter().position(|e| match &e.kind {
-        EventKind::UserMessage { text, from: None, .. } => !by_others(text) && words(&typed(text, questions)).contains(&wanted),
+        EventKind::UserMessage { text, from: None, author: None, .. } => !by_others(text) && words(&typed(text, questions)).contains(&wanted),
         _ => false,
     });
     written.is_some_and(|at| {
         !events[..turn + at].iter().any(|e| match &e.kind {
-            EventKind::Message { text, .. } => words(&text.replace("\\n", " ")).contains(&wanted),
+            EventKind::Message { text, .. } | EventKind::UserMessage { text, author: Some(_), .. } => words(&text.replace("\\n", " ")).contains(&wanted),
             EventKind::ToolCall { input, .. } => {
                 let mut said = String::new();
                 strings(input, &mut said);
@@ -395,6 +395,10 @@ mod tests {
         let agent = json(serde_json::json!({ "type": "message", "text": format!("{{\"label\":\"OK\",\"text\":\"{SAID}\"}}") }));
         assert!(!asked(vec![agent.clone(), user(SAID)]));
         assert!(asked(vec![user(SAID), agent]), "o agent repetiu depois dele");
+        // A do Assistente ou de um bot, aprovada com um clique, e o que o usuário copia dela.
+        let author = crate::model::MessageAuthor { kind: crate::model::AuthorKind::Assistant, task: Uuid::nil(), name: "Assistente".into(), approved: true };
+        let written = EventKind::UserMessage { text: SAID.into(), attachments: Vec::new(), message_id: None, from: None, author: Some(author) };
+        assert!(!asked(vec![written.clone()]) && !asked(vec![written, user(SAID)]));
         // O que o agent escreveu num argumento de ferramenta, com quebra de linha e dentro de outro JSON.
         let input = serde_json::json!({ "arguments": format!("{{\"text\":\"Pronto\\n{SAID}\"}}") });
         let tool = json(serde_json::json!({ "type": "tool_call", "id": "t", "name": "av_call", "input": input }));

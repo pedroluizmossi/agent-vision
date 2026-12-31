@@ -15,7 +15,7 @@ de um bot ou do Assistente. E o usuário precisava lembrar de guardar: a mesma c
    um. A lista gravada antes continua valendo em tudo. Projeto ou bot apagado leva as regras dele.
 2. **A regra guarda de onde veio:** quem a escreveu, a frase do usuário e a conversa.
 3. **O agent só sugere** (`rule_suggest`, ou o `rule` de uma pergunta). A sugestão espera o clique, e a descartada não volta. A exceção é o pedido por escrito
-   ("lembra que…"), num turno do usuário e fora de um bot. O daemon procura a frase no texto que ele digitou. Opção marcada, painel, tarefa sugerida, item de
+   ("lembra que…"), num turno do usuário e fora de um bot. O daemon procura a frase no texto que ele digitou. Mensagem do Assistente ou de um bot ([0114](0114-a-mensagem-diz-quem-a-escreveu.md)), opção marcada, painel, tarefa sugerida, item de
    fora, citação, texto do app, mensagem de mais de 600 caracteres e frase que o agent já tinha escrito não contam. Cada frase guarda uma regra só.
 4. **As regras vão nas instruções da CLI**, como antes: o agent as tem desde a primeira mensagem, e elas sobrevivem ao resumo da conversa. O pedido e as regras
    do projeto vêm antes.
