@@ -71,6 +71,8 @@ pub struct Capture {
     edge: Vec<u8>,
     /// Mudou desde o último [`Capture::take_news`].
     news: bool,
+    /// O último [`Capture::text`], enquanto nada chega: a conversa relê todos os comandos quando um deles escreve.
+    text: Option<(String, bool)>,
     signals: Signals,
 }
 
@@ -87,7 +89,7 @@ impl Capture {
     pub fn shared(max_chars: usize, signals: Signals) -> Shared {
         Arc::new(Mutex::new(Capture {
             max_chars, started: false, head: Vec::new(), tail: Vec::new(), cut: false, code: None, after: Vec::new(), done: None,
-            since: Instant::now(), full_screen: false, edge: Vec::new(), news: false, signals,
+            since: Instant::now(), full_screen: false, edge: Vec::new(), news: false, text: None, signals,
         }))
     }
 
@@ -96,6 +98,7 @@ impl Capture {
             return;
         }
         self.watch_screen(bytes);
+        self.text = None;
         self.changed();
         if self.code.is_some() && self.after.len() < TAIL_BYTES {
             self.after.extend_from_slice(bytes);
@@ -153,6 +156,7 @@ impl Capture {
         self.head.clear();
         self.tail.clear();
         self.after.clear();
+        self.text = None;
     }
 
     /// O shell avisou o fim de um comando.
@@ -177,6 +181,7 @@ impl Capture {
             && front()
         {
             self.after.clear();
+            self.text = None;
             self.finish(End::Exit(code));
         }
     }
@@ -191,7 +196,7 @@ impl Capture {
             End::Closed => (State::Closed, None),
             End::NotRun => (State::NotRun, None),
         };
-        let (output, truncated) = self.text();
+        let (output, truncated) = self.text.take().unwrap_or_else(|| self.text());
         let snapshot = Snapshot { state, exit_code, output, truncated, elapsed: self.since.elapsed(), full_screen: false };
         self.done = Some((snapshot, Instant::now()));
         (self.head, self.tail) = (Vec::new(), Vec::new());
@@ -209,11 +214,13 @@ impl Capture {
     }
 
     /// O resultado, ou como o comando está até aqui.
-    pub fn snapshot(&self) -> Snapshot {
-        self.done.as_ref().map(|(done, _)| done.clone()).unwrap_or_else(|| {
-            let (output, truncated) = self.text();
-            Snapshot { state: State::Running, exit_code: None, output, truncated, elapsed: self.since.elapsed(), full_screen: self.full_screen }
-        })
+    pub fn snapshot(&mut self) -> Snapshot {
+        if let Some((done, _)) = &self.done {
+            return done.clone();
+        }
+        let (output, truncated) = self.text.take().unwrap_or_else(|| self.text());
+        self.text = Some((output.clone(), truncated));
+        Snapshot { state: State::Running, exit_code: None, output, truncated, elapsed: self.since.elapsed(), full_screen: self.full_screen }
     }
 
     fn text(&self) -> (String, bool) {
@@ -380,6 +387,29 @@ mod tests {
         run.tail = format!("partida\r\nMIIEmiolo\r\n{end}\r\nfim\r\n").into_bytes();
         let output = run.snapshot().output;
         assert!(output.starts_with("inicio") && output.ends_with("fim") && !output.contains("miolo"), "{output}");
+    }
+
+    #[test]
+    fn a_limpeza_so_se_repete_quando_chega_saida() {
+        let capture = Capture::shared(1000, Signals::default());
+        let mut run = capture.lock().unwrap();
+        run.started();
+        run.push(b"um\r\n");
+        assert_eq!(run.snapshot().output, "um");
+        // Por fora do `push`: só uma limpeza nova o veria.
+        run.head = b"outro\r\n".to_vec();
+        assert_eq!(run.snapshot().output, "um", "nada chegou: vale a limpeza anterior");
+        run.push(b"dois\r\n");
+        assert_eq!(run.snapshot().output, "outro\ndois");
+        run.command_ended(Some(0));
+        run.push(b"$ ");
+        assert_eq!(run.snapshot().output, "outro\ndois\n$");
+        // O prompt não é saída do comando: o fim não pode aproveitar a leitura que o mostrou.
+        run.prompt(|| true);
+        assert_eq!(run.snapshot().output, "outro\ndois");
+        run.done = None;
+        run.restarted();
+        assert_eq!(run.snapshot().output, "");
     }
 
     #[test]
