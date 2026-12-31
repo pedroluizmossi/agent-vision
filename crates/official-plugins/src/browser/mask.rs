@@ -18,7 +18,10 @@ fn secret(name: &str) -> bool {
 pub(super) fn headers(headers: &Value) -> Value {
     let list = headers.as_object().into_iter().flatten().take(60);
     list.map(|(name, value)| {
-        let shown = if secret(name) { HIDDEN.into() } else { jwt(&value.as_str().unwrap_or_default().chars().take(500).collect::<String>()) };
+        let value: String = value.as_str().unwrap_or_default().chars().take(500).collect();
+        // O login por redirecionamento leva o token no endereço.
+        let address = ["location", "referer"].iter().any(|address| name.eq_ignore_ascii_case(address));
+        let shown = if secret(name) { HIDDEN.into() } else if address { jwt(&url(&value)) } else { jwt(&value) };
         (name.clone(), json!(shown))
     }).collect::<Map<_, _>>().into()
 }
@@ -67,9 +70,9 @@ fn pairs(query: &str) -> String {
 }
 
 pub(super) fn url(url: &str) -> String {
-    let Some((path, rest)) = url.split_once('?') else { return url.to_owned() };
-    let (query, hash) = rest.split_once('#').map_or((rest, None), |(query, hash)| (query, Some(hash)));
-    let mut out = format!("{path}?{}", pairs(query));
+    // O `?` depois do `#` já é do fragmento.
+    let (address, hash) = url.split_once('#').map_or((url, None), |(address, hash)| (address, Some(hash)));
+    let mut out = address.split_once('?').map_or_else(|| address.to_owned(), |(path, query)| format!("{path}?{}", pairs(query)));
     if let Some(hash) = hash {
         out += &format!("#{}", pairs(hash));
     }
@@ -104,4 +107,7 @@ fn credenciais_somem_e_o_resto_fica() {
     assert_eq!(text("<p>a=1 & b</p>"), "<p>a=1 & b</p>");
     assert_eq!(url("https://a.com/x?q=1&token=abc#access_token=z"), format!("https://a.com/x?q=1&token={HIDDEN}#access_token={HIDDEN}"));
     assert_eq!(url("https://a.com/x"), "https://a.com/x");
+    assert_eq!(url("https://a.com/cb#access_token=z&n=1"), format!("https://a.com/cb#access_token={HIDDEN}&n=1"));
+    let redirect = headers(&json!({ "Location": "https://a.com/cb?code=x&state=1", "referer": "https://a.com/#token=y" }));
+    assert_eq!(redirect, json!({ "Location": format!("https://a.com/cb?code={HIDDEN}&state=1"), "referer": format!("https://a.com/#token={HIDDEN}") }));
 }
