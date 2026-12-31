@@ -233,3 +233,21 @@ it("só o que o painel ao lado sabe mostrar pode ir para ele", () => {
   expect(["/tasks/a", "/chat/a", "/projects/a", "/board/a", "/sessions/codex/a"].every(canSplit)).toBe(true);
   expect(["/terminals/a", "/projects/a/conversation", "/workflows/a", "/sessions", "/plugins/a/b"].some(canSplit)).toBe(false);
 });
+
+it("no teto de abas, a do painel dividido e as fixadas ficam", () => {
+  for (let i = 0; i < 30; i++) workbenchTabs.syncRoute(`/tasks/t${i}`);
+  workbenchTabs.openSplit("/tasks/t0");
+  workbenchTabs.syncRoute("/tasks/nova");
+  expect(workbenchTabs.get().tabs.map((t) => t.key).slice(0, 2)).toEqual(["/tasks/t0", "/tasks/t2"]);
+  expect(workbenchTabs.get().splitKey).toBe("/tasks/t0");
+
+  // Reabrir a fechada também respeita o teto, e a fixada volta com o app.
+  workbenchTabs.closeSplit();
+  workbenchTabs.togglePin("/tasks/t0");
+  workbenchTabs.close("/tasks/t5");
+  workbenchTabs.syncRoute("/tasks/outra");
+  workbenchTabs.reopenClosed();
+  expect(workbenchTabs.get().tabs).toHaveLength(30);
+  workbenchTabs.reset();
+  expect(workbenchTabs.get().tabs[0]).toMatchObject({ key: "/tasks/t0", pinned: true });
+});

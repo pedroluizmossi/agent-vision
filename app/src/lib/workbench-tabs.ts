@@ -81,6 +81,13 @@ function sortPinnedFirst(tabs: WorkbenchTab[]): WorkbenchTab[] {
   return [...pinned, ...regular];
 }
 
+/** No teto, sai a aba não fixada mais antiga que não está em `keep` (a que abre agora e a do painel dividido). */
+function withinLimit(tabs: WorkbenchTab[], ...keep: (string | null)[]): WorkbenchTab[] {
+  if (tabs.length <= MAX_TABS) return tabs;
+  const oldest = tabs.findIndex((t) => !t.pinned && !keep.includes(t.key));
+  return oldest === -1 ? tabs : tabs.filter((_, i) => i !== oldest);
+}
+
 function readTabs(raw: unknown, active: string | null): WorkbenchTab[] {
   if (!Array.isArray(raw)) return [];
   const out: WorkbenchTab[] = [];
@@ -128,7 +135,7 @@ function load(): WorkbenchTabsState {
 
 function persist(next: WorkbenchTabsState) {
   try {
-    const tabs = next.tabs.filter((t) => !isEphemeral(t.key)).slice(-MAX_TABS);
+    const tabs = next.tabs.filter((t) => !isEphemeral(t.key)).slice(0, MAX_TABS);
     const activeKey = next.activeKey && tabs.some((t) => t.key === next.activeKey)
       ? next.activeKey
       : (tabs[0]?.key ?? null);
@@ -206,13 +213,7 @@ export const workbenchTabs = {
       commit({ ...s, tabs, activeKey: key, splitKey: nextSplit });
       return;
     }
-    let tabs: WorkbenchTab[] = [...s.tabs, { key, href }];
-    if (tabs.length > MAX_TABS) {
-      // Ao atingir o teto, descarta a aba não fixada mais antiga.
-      const dropIndex = tabs.findIndex((t) => !t.pinned && t.key !== key);
-      if (dropIndex !== -1) tabs.splice(dropIndex, 1);
-    }
-    commit({ ...s, tabs, activeKey: key });
+    commit({ ...s, tabs: withinLimit([...s.tabs, { key, href }], key, s.splitKey), activeKey: key });
   },
 
   /** A tela da aba ativa virou outra (a sessão que passou a ser um chat): a aba segue com o endereço novo, no lugar dela. */
@@ -370,7 +371,7 @@ export const workbenchTabs = {
       return existing;
     }
     const restored: WorkbenchTab = { key: last.key, href: last.href };
-    const tabs = [...s.tabs, restored];
+    const tabs = withinLimit([...s.tabs, restored], restored.key, s.splitKey);
     commit({ tabs, activeKey: restored.key, splitKey: s.splitKey, closed });
     return restored;
   },
