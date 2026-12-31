@@ -841,6 +841,9 @@ impl<'a> ConversationParser<'a> {
                     self.events.push(timestamp(text));
                 }
                 if let Some(parts) = content.as_array() {
+                    if role == Some("user") {
+                        self.events.extend(only_images(parts, |p| p["type"] == "image", |_| false).map(timestamp));
+                    }
                     for part in parts {
                         self.events.extend(claude_scripts::script_of(part).map(timestamp));
                         let kind = match part["type"].as_str() {
@@ -870,22 +873,34 @@ impl<'a> ConversationParser<'a> {
                         }
                         if let Some(parts) = payload["content"].as_array() {
                             for part in parts {
-                                let Some(text) = part["text"].as_str() else { continue };
-                                if user && ["<environment_context>", "<recommended_plugins>", "<user_memory>"]
-                                    .iter().any(|prefix| text.trim_start().starts_with(prefix))
-                                {
-                                    continue;
-                                }
+                                let Some(text) = part["text"].as_str().filter(|text| !(user && codex_injected(text))) else { continue };
                                 if let Some(kind) = message_text(text, user) {
                                     self.events.push(timestamp(kind));
                                 }
+                            }
+                            if user {
+                                self.events.extend(only_images(parts, |p| p["type"] == "input_image", codex_injected).map(timestamp));
                             }
                         }
                         return;
                     }
                     Some("function_call") => tool_call(payload, "call_id", "arguments"),
                     Some("custom_tool_call") => tool_call(payload, "call_id", "input"),
-                    Some("function_call_output" | "custom_tool_call_output") => tool_result(payload, "call_id", "output", "is_error"),
+                    Some("function_call_output" | "custom_tool_call_output") => tool_result(payload, "call_id", "output", "is_error").map(codex_failure),
+                    // O resumo do raciocínio, quando pedido: sem ele, a linha só tem o conteúdo cifrado.
+                    Some("reasoning") => {
+                        let summary: Vec<&str> = payload["summary"].as_array().into_iter().flatten().filter_map(|part| part["text"].as_str()).collect();
+                        Some(summary.join("\n")).filter(|text| !text.trim().is_empty()).map(|text| ConversationKind::Thinking { text })
+                    }
+                    // A busca que o próprio modelo faz vem numa linha só, sem id de chamada nem resultado.
+                    Some("web_search_call") => {
+                        let action = &payload["action"];
+                        let Some(query) = ["query", "url"].iter().find_map(|key| action[*key].as_str()).filter(|q| !q.trim().is_empty()) else { return };
+                        let id = payload["id"].as_str().map_or_else(|| format!("web-{}", self.events.len()), str::to_owned);
+                        let input = serde_json::json!({ "query": query });
+                        self.events.push(timestamp(ConversationKind::ToolCall { id: id.clone(), name: "web_search".into(), input, script: None }));
+                        Some(ConversationKind::ToolResult { id, output: String::new(), is_error: payload["status"] == "failed", patch: None })
+                    }
                     _ => None,
                 };
                 if let Some(kind) = kind {
@@ -913,7 +928,11 @@ impl<'a> ConversationParser<'a> {
                 if let Some(kind) = message["content"].as_str().and_then(|text| message_text(text, user)) {
                     self.events.push(timestamp(kind));
                 }
-                for part in message["content"].as_array().into_iter().flatten() {
+                let parts = message["content"].as_array().map(Vec::as_slice).unwrap_or_default();
+                if user {
+                    self.events.extend(only_images(parts, |p| p["type"] == "image", |_| false).map(timestamp));
+                }
+                for part in parts {
                     let kind = match part["type"].as_str() {
                         Some("text") => part["text"].as_str().and_then(|text| message_text(text, user)),
                         Some("thinking") => part["thinking"].as_str()
@@ -934,6 +953,36 @@ impl<'a> ConversationParser<'a> {
             }
             _ => {}
         }
+    }
+}
+
+/// Um texto que o Codex grava no papel do usuário e a pessoa não escreveu: o ambiente, o AGENTS.md do projeto, a skill citada e
+/// as marcas em volta de uma imagem.
+fn codex_injected(text: &str) -> bool {
+    const TAGS: [&str; 6] =
+        ["<environment_context>", "<recommended_plugins>", "<user_memory>", "<user_instructions>", "<turn_aborted>", "<skill>"];
+    let text = text.trim();
+    TAGS.iter().any(|tag| text.starts_with(tag))
+        || (text.starts_with("# AGENTS.md instructions") && text.contains("<INSTRUCTIONS>"))
+        || (text.starts_with("<image name=") && text.ends_with('>') && !text.contains('\n'))
+        || text == "</image>"
+}
+
+/// A mensagem do usuário que só tem imagens: sem isto ela sumiria da conversa. `aside`: o texto que não é da pessoa.
+fn only_images(parts: &[Value], image: impl Fn(&Value) -> bool, aside: impl Fn(&str) -> bool) -> Option<ConversationKind> {
+    let written = parts.iter().filter_map(|part| part["text"].as_str()).any(|text| !text.trim().is_empty() && !aside(text));
+    let count = parts.iter().filter(|part| image(part)).count();
+    (count > 0 && !written).then(|| ConversationKind::UserMessage { text: vec!["[imagem]"; count].join(" ") })
+}
+
+/// O Codex não marca a falha de uma ferramenta: ela só está na primeira linha da saída (`Script failed`).
+fn codex_failure(kind: ConversationKind) -> ConversationKind {
+    match kind {
+        ConversationKind::ToolResult { id, output, is_error, patch } => {
+            let is_error = is_error || output.starts_with("Script failed");
+            ConversationKind::ToolResult { id, output, is_error, patch }
+        }
+        kind => kind,
     }
 }
 
@@ -2320,6 +2369,44 @@ mod tests {
         fs::write(&path, b"{\"id\":\"a\"}\n{\"id\":\"\xff\"}\n{\"id\":\"b\"}\n").unwrap();
         let ids: Vec<String> = records(&path).unwrap().filter_map(|row| row["id"].as_str().map(str::to_owned)).collect();
         assert_eq!(ids, ["a", "b"]);
+    }
+
+    /// O que o Codex injeta no papel do usuário (formatos de sessões reais) não é fala da pessoa.
+    #[test]
+    fn conversa_do_codex_esconde_o_que_a_cli_injeta_e_mostra_a_mensagem_so_com_imagem() {
+        let user = |content: Value| serde_json::json!({ "type": "response_item", "payload": { "type": "message", "role": "user", "content": content } }).to_string();
+        let text = |text: &str| serde_json::json!({ "type": "input_text", "text": text });
+        let image = serde_json::json!({ "type": "input_image", "image_url": "data:image/png;base64,AAAA" });
+        let rows = [
+            user(serde_json::json!([text("# AGENTS.md instructions for /projeto\n\n<INSTRUCTIONS>\nregras\n</INSTRUCTIONS>"), text("<environment_context>x</environment_context>")])),
+            user(serde_json::json!([text("<turn_aborted>\nO turno parou.\n</turn_aborted>")])),
+            user(serde_json::json!([text("<image name=[Image #1] path=\"/tmp/a.png\">"), image, text("</image>"), text("O que é isto?")])),
+            user(serde_json::json!([text("<image name=[Image #1] path=\"/tmp/a.png\">"), image, text("</image>")])),
+            user(serde_json::json!([text("# AGENTS.md instructions precisam mudar")])),
+        ].join("\n");
+        assert_eq!(texts(parse_conversation(rows.as_bytes(), Agent::Codex, "x", false).unwrap()), ["O que é isto?", "[imagem]", "# AGENTS.md instructions precisam mudar"]);
+
+        let claude = r#"{"type":"user","sessionId":"c","message":{"role":"user","content":[{"type":"image","source":{}},{"type":"image","source":{}}]}}"#;
+        assert_eq!(texts(parse_conversation(claude.as_bytes(), Agent::ClaudeCode, "c", false).unwrap()), ["[imagem] [imagem]"]);
+    }
+
+    #[test]
+    fn conversa_do_codex_mostra_falha_raciocinio_e_busca_na_web() {
+        let rows = [
+            r#"{"type":"response_item","payload":{"type":"reasoning","summary":[{"type":"summary_text","text":"Vou procurar."}],"encrypted_content":"gAAA"}}"#,
+            r#"{"type":"response_item","payload":{"type":"reasoning","summary":[],"encrypted_content":"gAAA"}}"#,
+            r#"{"type":"response_item","payload":{"type":"web_search_call","status":"completed","action":{"type":"search","query":"axum 0.9"}}}"#,
+            r#"{"type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"c1","output":[{"type":"input_text","text":"Script failed\nWall time 0.1 seconds"}]}}"#,
+            r#"{"type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"c2","output":[{"type":"input_text","text":"Script completed\nScript failed"}]}}"#,
+        ].join("\n");
+        let events = parse_conversation(rows.as_bytes(), Agent::Codex, "x", false).unwrap();
+        let kinds: Vec<String> = events.iter().map(|e| match &e.kind {
+            ConversationKind::Thinking { text } => format!("pensa {text}"),
+            ConversationKind::ToolCall { name, input, .. } => format!("{name} {}", input["query"]),
+            ConversationKind::ToolResult { is_error, .. } => format!("erro {is_error}"),
+            _ => "outro".into(),
+        }).collect();
+        assert_eq!(kinds, ["pensa Vou procurar.", "web_search \"axum 0.9\"", "erro false", "erro true", "erro false"]);
     }
 
     /// `codex resume` grava em `<conversa>_<volta>`: o processo está na conversa, e não na volta.
