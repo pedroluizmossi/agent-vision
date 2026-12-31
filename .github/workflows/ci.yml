@@ -66,6 +66,7 @@ jobs:
           python3 scripts/test_beta_channel.py
           python3 scripts/test_pr_labels.py
           python3 scripts/test_prune_caches.py
+          python3 crates/plugin-sdk/python/test_av_plugin_sdk.py
       # Sandbox dos plugins (`crates/daemon/src/sandbox/`): bubblewrap, com user namespaces sem
       # privilégio liberados (o AppArmor do Ubuntu 24.04 bloqueia por padrão; sem o sysctl, segue).
       - name: Bubblewrap para os testes do sandbox
