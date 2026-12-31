@@ -22,8 +22,8 @@ custo. Os [chats](chat.md) entram nela com uma marca
 - Ordenável por coluna (a ordem fica em `av.taskTable`), com as subtarefas opcionais e "carregar mais"
   para as antigas.
 - A barra de filtros recorta por estado e agent (vários de cada), modelo, projeto (ou fora de
-  projetos), etiqueta, período (hoje, 7 dias, 30 dias, tudo) e texto do título, do prompt, função ou id, mostrando
-  "N de M tarefas". O filtro vale para as tarefas já carregadas.
+  projetos), etiqueta, período (hoje, ontem, 7 dias, 30 dias, tudo) e texto do título, do prompt, função, etiqueta ou id (todas
+  as palavras, sem diferenciar maiúsculas nem acentos), mostrando "N de M tarefas". O filtro vale para as tarefas já carregadas.
 - Os filtros ficam na URL, então o link pode ser compartilhado e o histórico volta ao recorte anterior:
 
 ```text

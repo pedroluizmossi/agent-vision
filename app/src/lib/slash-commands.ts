@@ -3,6 +3,7 @@
 // CLI é o daemon. Sem lista, o menu não aparece.
 import type { UIMessage } from "@tanstack/ai";
 import type { AgentKind, CommandDetail } from "@/api";
+import { textMatcher } from "@/lib/text-search";
 
 /** Os comandos do turno mais recente que trouxe a lista, com a descrição mais recente que a CLI deu deles. */
 export function commandsOf(messages: ReadonlyArray<UIMessage>): CommandDetail[] {
@@ -20,8 +21,10 @@ export function commandsOf(messages: ReadonlyArray<UIMessage>): CommandDetail[] 
 export type CommandGroups = { recent: CommandDetail[]; commands: CommandDetail[]; skills: CommandDetail[] };
 
 /** O menu: sem busca, os usados há pouco vêm antes; com busca, só os que casam, cada um no seu grupo. */
-export function groupCommands(all: readonly CommandDetail[], recent: readonly string[], query: string): CommandGroups {
-  const matches = rankCommands(all, query);
+export function groupCommands(
+  all: readonly CommandDetail[], recent: readonly string[], query: string, describe?: (command: CommandDetail) => string,
+): CommandGroups {
+  const matches = rankCommands(all, query, describe);
   const used = query.trim().replace(/^\//, "") ? [] : recent.flatMap((name) => all.find((c) => c.name === name) ?? []);
   const rest = matches.filter((c) => !used.includes(c));
   return { recent: used, commands: rest.filter((c) => !c.skill), skills: rest.filter((c) => c.skill) };
@@ -60,13 +63,17 @@ export const isCommand = (text: string): boolean => /^\/[\p{L}\p{N}_:.-]+(\s|$)/
 /** O campo vazio ganhou uma `/`: abre o menu, como o `@` abre o de arquivos. */
 export const typedSlash = (before: string, after: string): boolean => before === "" && after === "/";
 
-/** Os que casam com a busca: primeiro os que começam com ela, depois os que a contêm; na ordem da CLI. */
-export function rankCommands(commands: readonly CommandDetail[], query: string): CommandDetail[] {
+/** Os que casam com a busca: os que começam com ela, os que a contêm e os que a têm na descrição; na ordem da CLI. */
+export function rankCommands(
+  commands: readonly CommandDetail[], query: string, describe = (c: CommandDetail) => c.description ?? "",
+): CommandDetail[] {
   const q = query.trim().replace(/^\//, "").toLowerCase();
   if (!q) return [...commands];
   const starts = commands.filter((c) => c.name.toLowerCase().startsWith(q));
   const contains = commands.filter((c) => !starts.includes(c) && c.name.toLowerCase().includes(q));
-  return [...starts, ...contains];
+  const matches = textMatcher(q);
+  const described = commands.filter((c) => !starts.includes(c) && !contains.includes(c) && matches(describe(c)));
+  return [...starts, ...contains, ...described];
 }
 
 /** O texto com o comando no começo: troca a `/` digitada (ou o que já havia de comando) e mantém o resto. */

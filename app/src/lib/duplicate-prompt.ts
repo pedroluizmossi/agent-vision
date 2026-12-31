@@ -25,9 +25,10 @@ function similar(x: string, y: string): boolean {
   return short.length >= MIN_CONTAINED && long.includes(short);
 }
 
-// A comparação roda a cada pausa na digitação, com todas as tarefas; o pedido de cada uma não muda.
 const normalized = new WeakMap<Task, string>();
-function normalizedPrompt(task: Task): string {
+
+/** O pedido da tarefa normalizado, guardado: a comparação e as buscas rodam a cada tecla, e ele não muda. */
+export function normalizedPrompt(task: Task): string {
   let text = normalized.get(task);
   if (text === undefined) normalized.set(task, (text = normalizePrompt(task.prompt)));
   return text;
