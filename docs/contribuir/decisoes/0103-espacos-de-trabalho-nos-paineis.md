@@ -1,4 +1,4 @@
-# 0100. Espaços de trabalho nos painéis de arquivos e no formato do VS Code
+# 0103. Espaços de trabalho nos painéis de arquivos e no formato do VS Code
 
 - **Estado:** aceita e implementada
 - **Data:** 2026-12-30

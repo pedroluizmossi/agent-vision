@@ -142,3 +142,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0100](0100-plugins-pela-loja.md) | A loja entrega plugins, e o registro de sempre os instala e aprova | 2026-12-31 |
 | [0101](0101-a-loja-entrega-e-o-dono-guarda.md) | Servidor MCP, skill, preset e workflow da loja ficam com quem já cuida deles | 2026-12-31 |
 | [0102](0102-a-vitrine-fica-fora-do-pacote.md) | A vitrine da loja vem no catálogo, fora dos pacotes, e só informa | 2026-12-31 |
+| [0103](0103-espacos-de-trabalho-nos-paineis.md) | Espaços de trabalho nos painéis de arquivos e no formato do VS Code | 2026-12-30 |
