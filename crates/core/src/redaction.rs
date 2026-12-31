@@ -183,6 +183,14 @@ fn assignment_at(chars: &[char], i: usize) -> Option<(usize, usize)> {
     let quoted_name = chars[name_end..j].iter().any(|c| matches!(c, '"' | '\''));
     let mut spaced = chars[j - 1] == ' ';
     j += 1;
+    // `=>`, `:=` e `==` antes de um valor entre aspas (Ruby, PHP, Go). Sem aspas, o que vem depois é código.
+    let mut after_operator = j;
+    skip(&mut after_operator, &['=', '>']);
+    let mut value_at = after_operator;
+    skip(&mut value_at, &[' ', '\\']);
+    if chars.get(value_at).is_some_and(|c| matches!(c, '"' | '\'')) {
+        j = after_operator;
+    }
     spaced |= chars.get(j) == Some(&' ');
     skip(&mut j, &[' ', '\\']);
     let quote = chars.get(j).copied().filter(|c| matches!(c, '"' | '\''));
@@ -321,6 +329,23 @@ mod tests {
             let clean = redact(&format!("Authorization: {scheme} MTk4NjIyNDgzNDcxOTI1MjQ4 fim"));
             assert_eq!(clean, format!("Authorization: {scheme} [segredo removido] fim"));
             assert_eq!(redact(&clean), clean, "filtrar de novo não muda");
+        }
+    }
+
+    #[test]
+    fn filtro_pega_o_valor_depois_de_seta_ou_dois_pontos_e_igual() {
+        for (text, clean) in [
+            (r#"'password' => 'hunter2hunter',"#, r#"'password' => '[segredo removido]',"#),
+            (r#"{"password"=>"hunter2hunter"}"#, r#"{"password"=>"[segredo removido]"}"#),
+            (r#"password := "hunter2hunter""#, r#"password := "[segredo removido]""#),
+            (r#"if password == "hunter2hunter" {"#, r#"if password == "[segredo removido]" {"#),
+        ] {
+            assert_eq!(redact(text), clean);
+            assert_eq!(redact(clean), clean, "filtrar de novo não muda");
+        }
+        // Sem aspas, o que vem depois da seta é código.
+        for text in ["password => password.length > 0", "token := os.Getenv(name)", "token == expected"] {
+            assert_eq!(redact(text), text);
         }
     }
 
