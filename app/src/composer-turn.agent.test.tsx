@@ -144,6 +144,11 @@ test("com o agent só esperando um comando, a linha e o campo dizem que dá para
   expect(status.textContent).toContain("gh pr checks");
   expect(screen.getByRole("timer").textContent).toMatch(/^1 min 2\d s$/);
   expect(field().placeholder).toBe("Pode perguntar: o agent responde agora");
+  // O botão do campo é para conversar; Parar fica na linha, ao lado do que ele interrompe.
+  expect(screen.getByRole("button", { name: "Enviar ao agent" })).toBeTruthy();
+  const cancel = vi.spyOn(api, "cancel").mockResolvedValue();
+  fireEvent.click(within(status.parentElement!).getByRole("button", { name: "Parar" }));
+  await waitFor(() => expect(cancel).toHaveBeenCalledWith(task.id));
   // O agent já está solto do comando, e a conversa não diz o contrário da linha.
   expect(screen.queryByRole("button", { name: "Mandar para o segundo plano", hidden: true })).toBeNull();
   expect(screen.queryByText("Trabalhando…")).toBeNull();

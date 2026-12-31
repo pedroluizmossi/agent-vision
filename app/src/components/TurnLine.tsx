@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { BrainIcon, CornerRightDownIcon, HourglassIcon, LoaderCircleIcon, RotateCcwIcon, ShieldQuestionIcon } from "lucide-react";
+import { BrainIcon, CornerRightDownIcon, HourglassIcon, LoaderCircleIcon, RotateCcwIcon, ShieldQuestionIcon, SquareIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { toast } from "@ui-sdk/react/toast";
@@ -45,13 +45,15 @@ function callText(call: RunningCall, t: TFunction) {
  * Uma linha só, de altura fixa: o que muda nela (o comando, o tempo, o botão que chega depois) não mexe no campo nem na conversa.
  * O agent esperando você vem em destaque.
  */
-export function TurnLine({ task, status, question = false, background, plain = false }: {
+export function TurnLine({ task, status, question = false, background, plain = false, stop }: {
   task: Task;
   status: TurnStatus;
   question?: boolean;
   background: "command" | "subagent" | "both";
   /** Sem o ícone: quem mostra o estado é o companheiro ao lado. */
   plain?: boolean;
+  /** Parar o turno, com o agent livre: o botão do campo fica para conversar, e este ao lado do que ele interrompe. */
+  stop?: { busy: boolean; onStop: () => void };
 }) {
   const { t } = useTranslation();
   const has = useAgentFeature();
@@ -97,7 +99,18 @@ export function TurnLine({ task, status, question = false, background, plain = f
           {command && !free && has(task.agent, "to_background") && <ToBackgroundButton key={`background-${call.id}`} taskId={task.id} ended={call.ended} />}
           {others && <OtherCalls task={task} calls={others} />}
           {call?.since && <RunningFor key={`time-${call.id}`} since={call.since} />}
-          {task.started_at && <TurnTime task={task} compact={call != null} />}
+          {task.started_at && <TurnTime task={task} compact={call != null} narrow={free && stop != null} />}
+          {free && stop && (
+            <Button
+              aria-label={t("task.composer.stop")}
+              title={t("task.composer.stopHint")}
+              disabled={stop.busy}
+              onClick={stop.onStop}
+              className="text-muted-fg hover:text-failed size-6 shrink-0 border-transparent bg-transparent p-0 shadow-none"
+            >
+              <SquareIcon aria-hidden className="size-3! fill-current" />
+            </Button>
+          )}
         </span>
       </div>
     </div>
@@ -147,11 +160,11 @@ function RunningFor({ since }: { since: string }) {
 }
 
 /** Há quanto tempo o turno está aberto. Na coluna estreita, com uma chamada na linha, só o tempo dela cabe. */
-function TurnTime({ task, compact }: { task: Task; compact: boolean }) {
+function TurnTime({ task, compact, narrow }: { task: Task; compact: boolean; narrow: boolean }) {
   const { t } = useTranslation();
   const time = duration(task, useNow(1000));
   return (
-    <span title={t("task.turn.totalHint", { time: timeOfDay(task.started_at!) })} className={cx("text-muted-fg shrink-0 tabular-nums", compact && "hidden @md:inline")}>
+    <span title={t("task.turn.totalHint", { time: timeOfDay(task.started_at!) })} className={cx("text-muted-fg shrink-0 tabular-nums", compact && (narrow ? "hidden @2xl:inline" : "hidden @md:inline"))}>
       {t("task.turn.total", { time })}
     </span>
   );

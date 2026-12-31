@@ -331,14 +331,15 @@ export function Composer({
         : t(slash.show ? "task.composer.placeholder" : "task.composer.placeholderNoCommands");
   // O comando da CLI espera o fim do turno mesmo assim.
   const queues = waitsInQueue || (running && isCommand(text));
-  const sendLabel = queues ? "task.composer.queue" : running ? "task.composer.enter" : "task.composer.send";
+  const sendLabel = queues ? "task.composer.queue" : running && !free ? "task.composer.enter" : "task.composer.send";
   const shownError = error ?? draft.error;
   // Na orquestração direta é a aprovação do plano que muda a autonomia (ADR 0076).
   const ownMode = isDirectOrchestration(task);
   const changeMode = !running && !blocked && !permission && !ownMode;
 
   // Com um plano à vista, a linha fica dentro da faixa dele: passo e comando dizem juntos onde o agent está.
-  const statusLine = line && <TurnLine task={task} status={line} background={background} question={permission?.tool === QUESTION_TOOL} plain={companion !== "off" && !shownPlan} />;
+  const statusLine = line && <TurnLine task={task} status={line} background={background} question={permission?.tool === QUESTION_TOOL} plain={companion !== "off" && !shownPlan}
+    stop={stopper.can ? { busy: stopper.busy, onStop: () => void stopper.stop() } : undefined} />;
 
   return (
     <form
@@ -437,7 +438,7 @@ export function Composer({
           }
           end={
             <>
-              {running && stopper.can && !canSubmit ? (
+              {running && !free && stopper.can && !canSubmit ? (
                 <Button
                   aria-label={t("task.composer.stop")}
                   title={t("task.composer.stopHint")}
@@ -450,7 +451,7 @@ export function Composer({
                 <SendButton
                   disabled={!canSubmit}
                   label={t(sendLabel)}
-                  title={t(running ? sendLabel : "task.composer.sendHint")}
+                  title={t(sendLabel === "task.composer.send" ? "task.composer.sendHint" : sendLabel)}
                   confirm={t("task.composer.sendConfirm")}
                   icon={queues ? <ListPlusIcon aria-hidden className="size-4" /> : undefined}
                 />

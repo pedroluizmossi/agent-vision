@@ -195,7 +195,7 @@ quando há espaço (Automático) ou desliga.
   Ela também diz **Pensando…**, **Escrevendo…**, **O provedor do modelo falhou; tentativa 2 de 10** com o motivo
   (o aviso some quando o modelo volta), **Esperando você aprovar uma ferramenta** ou **Esperando você responder às perguntas do agent**.
   - **Livre para conversar**, com uma ampulheta: o agent só espera o que deixou rodando, e responde assim que você mandar uma mensagem. O comando
-    aparece ao lado e continua. O campo diz o mesmo. No Claude Code isso vale também para o comando de um script que passa de 3 segundos.
+    aparece ao lado e continua. O campo diz o mesmo, o botão dele volta a ser **Enviar**, e **Parar** passa para o fim da linha. No Claude Code isso vale também para o comando de um script que passa de 3 segundos.
   - A linha fica até o fim do turno: entre um comando e outro ela mantém o último por um segundo e depois diz **Trabalhando…**.
   - Com várias ferramentas ao mesmo tempo, ela mostra o comando que segura o agent. **+1** abre a lista das outras.
   - **Subagente:** na frente do nome diz que a ferramenta é de um subagente.
@@ -209,7 +209,7 @@ quando há espaço (Automático) ou desliga.
 - **/** no campo vazio abre os comandos de barra da CLI, e **Alt+M** troca o modo da próxima mensagem (ver
   [Chat](chat.md#no-campo-da-conversa)).
 - O [plano do agent](#plano-do-agent), quando ele monta um, fica numa faixa acima do campo, com essa linha dentro dela.
-- **Parar** (o quadrado no lugar de Enviar enquanto o campo está vazio, ou **Esc** no campo) para o turno. As mensagens da fila voltam para a
+- **Parar** (o quadrado no lugar de Enviar enquanto o campo está vazio, o do fim da linha com o agent livre, ou **Esc** no campo) para o turno. As mensagens da fila voltam para a
   caixa sem ir ao agent, para você rever; a que tem anexo fica na fila, porque o anexo não volta para o campo. Com
   subtarefas ativas, parar também as cancelaria: o campo não oferece, e o cabeçalho (ou o topo do chat) mostra
   **Cancelar tudo**, que pergunta antes. O atalho muda em Configurações → Atalhos.
