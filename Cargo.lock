@@ -42,7 +42,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
- "tracing-subscriber",
  "tungstenite 0.29.0",
  "x11-dl",
 ]
@@ -363,7 +362,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-tungstenite 0.30.0",
- "tracing-subscriber",
+ "tracing",
  "uuid",
  "zip",
 ]
@@ -434,6 +433,7 @@ dependencies = [
  "tower",
  "tower-http 0.7.1",
  "tracing",
+ "tracing-subscriber",
  "trash",
  "uuid",
  "which",

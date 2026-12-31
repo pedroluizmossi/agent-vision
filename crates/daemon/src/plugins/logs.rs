@@ -6,83 +6,39 @@
 //! o arquivo vira `<id>.log.1` (o anterior é apagado) e um novo começa. Banco em memória (testes): só a
 //! memória.
 //!
-//! O arquivo fica aberto entre as linhas, com o tamanho contado na memória: só ao bater o teto ele é
-//! fechado, girado e aberto de novo. Uma falha de escrita fecha o arquivo, e a próxima linha o reabre.
+//! Quem grava e gira o arquivo é o [`Rotating`], o mesmo do log do daemon.
 //!
 //! O texto vem do plugin (stderr, o método `log`) e não é confiável: cada linha é cortada em
 //! [`MAX_LINE_CHARS`] caracteres e perde os caracteres de controle.
 
 use std::collections::VecDeque;
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 
 use chrono::Utc;
 
 use super::LogLine;
+use crate::logging::Rotating;
 
 /// Linhas guardadas na memória por plugin.
 pub const MEMORY_LINES: usize = 500;
 /// Teto do arquivo de log antes de girar.
 pub const FILE_MAX_BYTES: u64 = 1024 * 1024;
+/// O atual e o anterior.
+const FILES: usize = 2;
 /// Caracteres de uma linha (o resto é cortado).
 pub const MAX_LINE_CHARS: usize = 2000;
 
 pub struct PluginLog {
     secrets: Mutex<Vec<String>>,
     lines: Mutex<VecDeque<LogLine>>,
-    file: Option<Mutex<LogFile>>,
-}
-
-/// O arquivo de log aberto e o tamanho dele.
-struct LogFile {
-    path: PathBuf,
-    open: Option<(std::fs::File, u64)>,
-}
-
-impl LogFile {
-    fn write(&mut self, entry: &LogLine) {
-        if self.open.is_none() {
-            self.open = open_file(&self.path);
-        }
-        // Bateu o teto (nesta execução ou numa anterior): gira e começa outro.
-        if self.open.as_ref().is_some_and(|(_, size)| *size >= FILE_MAX_BYTES) {
-            self.open = None;
-            let _ = std::fs::rename(&self.path, self.path.with_extension("log.1"));
-            self.open = open_file(&self.path);
-        }
-        let Some((file, size)) = &mut self.open else { return };
-        let level = entry.level.as_deref().map(|l| format!(" {l}")).unwrap_or_default();
-        let line = format!("{} [{}]{level} {}\n", entry.at.to_rfc3339(), entry.stream, entry.line);
-        match file.write_all(line.as_bytes()) {
-            Ok(()) => *size += line.len() as u64,
-            Err(_) => self.open = None,
-        }
-    }
-}
-
-/// Abre (ou cria, com modo 0600) o arquivo para acrescentar; devolve com o tamanho atual.
-fn open_file(path: &Path) -> Option<(std::fs::File, u64)> {
-    let mut options = std::fs::OpenOptions::new();
-    options.create(true).append(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let file = options.open(path).ok()?;
-    let size = file.metadata().ok()?.len();
-    Some((file, size))
+    file: Option<Mutex<Rotating>>,
 }
 
 impl PluginLog {
     /// Log do plugin `id`, com o arquivo em `dir` (criada com modo 0700 se faltar).
     pub fn new(dir: Option<&Path>, id: &str) -> Self {
-        let file = dir.and_then(|dir| {
-            let mut builder = std::fs::DirBuilder::new();
-            builder.recursive(true);
-            #[cfg(unix)]
-            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-            builder.create(dir).ok()?;
-            Some(Mutex::new(LogFile { path: dir.join(format!("{id}.log")), open: None }))
-        });
+        let file = dir.map(|dir| Mutex::new(Rotating::new(dir.join(format!("{id}.log")), FILE_MAX_BYTES, FILES)));
         Self { secrets: Mutex::default(), lines: Mutex::new(VecDeque::new()), file }
     }
 
@@ -108,7 +64,9 @@ impl PluginLog {
         let level = level.map(clean_level);
         let entry = LogLine { at: Utc::now(), stream: stream.to_owned(), level, line };
         if let Some(file) = &self.file {
-            file.lock().unwrap().write(&entry);
+            let level = entry.level.as_deref().map(|l| format!(" {l}")).unwrap_or_default();
+            let line = format!("{} [{}]{level} {}\n", entry.at.to_rfc3339(), entry.stream, entry.line);
+            file.lock().unwrap().write(line.as_bytes());
         }
         let mut lines = self.lines.lock().unwrap();
         if lines.len() == MEMORY_LINES {

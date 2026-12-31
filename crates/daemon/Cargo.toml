@@ -34,6 +34,8 @@ tokio-util = { version = "0.7", features = ["io-util"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7", features = ["cors", "trace"] }
 tracing = "0.1"
+# O log em arquivo (`logging.rs`), do daemon e do app.
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 # `av plugin install <arquivo.tar.gz>` (`plugins/dev/archive.rs`): a extração é feita entrada a entrada, sem o
 # `unpack` do tar, que recusa link, caminho absoluto e `..`.

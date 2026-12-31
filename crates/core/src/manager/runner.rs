@@ -747,6 +747,7 @@ impl Runner {
         self.task.finished_at = Some(Utc::now());
         if status == TaskStatus::Failed {
             self.task.failure = self.failure_kind();
+            self.log_failure(None);
         }
         self.mark_branch();
         // O agent provavelmente mexeu nos arquivos: o próximo pedido relê o git.
@@ -2310,6 +2311,20 @@ impl Runner {
         }
     }
 
+    /// A falha no log do daemon, com o que a CLI e o daemon disseram dela. O pedido e a resposta ficam só na conversa.
+    fn log_failure(&self, reason: Option<&str>) {
+        let task = &self.task;
+        let said = match reason {
+            Some(reason) => reason.to_owned(),
+            None => off_runtime(|| self.mgr.inner.store.tail_events(task.id, 50)).map(|events| failure_text(&events)).unwrap_or_default(),
+        };
+        let secs = task.started_at.map(|at| (Utc::now() - at).num_seconds());
+        tracing::warn!(
+            task = %task.id, agent = task.spec.agent.as_str(), kind = task.failure.map(tracing::field::debug), exit = task.exit_code, secs,
+            "a tarefa falhou: {}", crate::redaction::clip(&crate::redaction::redact(if said.is_empty() { "a CLI não disse o motivo" } else { &said }), 600)
+        );
+    }
+
     /// Procura a causa da falha nos erros deste turno (stderr, erros e o resultado com erro).
     fn failure_kind(&self) -> Option<crate::model::FailureKind> {
         let events = off_runtime(|| self.mgr.inner.store.tail_events(self.task.id, 200)).ok()?;
@@ -2371,6 +2386,9 @@ impl Runner {
 
     /// A tarefa termina sem abrir a CLI (cancelada ou falha numa das esperas), com o motivo no resumo.
     fn end_waiting(&mut self, status: TaskStatus, summary: Option<String>) {
+        if status == TaskStatus::Failed {
+            self.log_failure(summary.as_deref());
+        }
         self.task.finished_at = Some(Utc::now());
         if summary.is_some() {
             self.task.summary = summary;
@@ -2469,6 +2487,26 @@ impl Runner {
     }
 }
 
+/// Os últimos erros do turno, para o log: o que a CLI escreveu no stderr ou devolveu como erro, e o que o daemon anotou.
+fn failure_text(events: &[TaskEvent]) -> String {
+    const LINES: usize = 4;
+    let mut lines: Vec<&str> = events
+        .iter()
+        .rev()
+        .take_while(|event| !matches!(event.kind, EventKind::UserMessage { .. } | EventKind::Delivery { .. } | EventKind::Watched { .. }))
+        .filter_map(|event| match &event.kind {
+            EventKind::Stderr { line } => Some(line.as_str()),
+            EventKind::Error { message } => Some(message.as_str()),
+            EventKind::Result { text: Some(text), is_error: true, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .filter(|line| !line.trim().is_empty())
+        .take(LINES)
+        .collect();
+    lines.reverse();
+    lines.join(" | ")
+}
+
 /// Encerra a árvore da CLI (ela costuma ter filhos): no Unix, SIGTERM no grupo e SIGKILL ao que restar após 5s; no
 /// Windows, o Job Object na hora.
 async fn terminate(child: &mut Spawned) {
@@ -2487,6 +2525,23 @@ mod tests {
         // O `init` dele é o turno da CLI, e o `result` fecha.
         let daemon = LiveTurn::new(false);
         assert!(!daemon.busy());
+    }
+
+    #[test]
+    fn a_falha_no_log_leva_so_os_erros_do_turno() {
+        let id = Uuid::new_v4();
+        let kinds = vec![
+            EventKind::Stderr { line: "erro do turno anterior".into() },
+            serde_json::from_value(serde_json::json!({ "type": "user_message", "text": "o pedido da pessoa" })).unwrap(),
+            serde_json::from_value(serde_json::json!({ "type": "message", "text": "a resposta do agent" })).unwrap(),
+            EventKind::Stderr { line: "Error: ECONNREFUSED".into() },
+            EventKind::Stderr { line: "  ".into() },
+            EventKind::Error { message: "processo terminou com exit status: 1".into() },
+        ];
+        let events: Vec<TaskEvent> =
+            kinds.into_iter().enumerate().map(|(seq, kind)| TaskEvent { task_id: id, seq: seq as u64, ts: Utc::now(), kind }).collect();
+        assert_eq!(failure_text(&events), "Error: ECONNREFUSED | processo terminou com exit status: 1");
+        assert_eq!(failure_text(&events[..3]), "");
     }
 
     #[tokio::test]

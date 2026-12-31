@@ -13,6 +13,7 @@ mod files;
 mod mcp;
 mod mcp_client;
 mod integrations;
+pub mod logging;
 mod packages;
 pub(crate) mod plugins;
 /// Para quem hospeda o daemon (app e CLI) chamar no começo do `main`.
@@ -131,9 +132,7 @@ impl Config {
         let addr = std::env::var("AV_ADDR")
             .unwrap_or_else(|_| DEFAULT_ADDR.into())
             .parse()?;
-        let db_path = std::env::var_os("AV_DB")
-            .map(PathBuf::from)
-            .unwrap_or_else(default_db_path);
+        let db_path = token::client_db_path();
         let mut allowed_origins: Vec<String> =
             DEFAULT_ORIGINS.iter().map(|s| s.to_string()).collect();
         if let Ok(extra) = std::env::var("AV_ALLOWED_ORIGINS") {
@@ -716,6 +715,7 @@ pub(crate) fn router_parts(
         .layer(cors)
         // Por fora de tudo: vale também para o `401` do `guard` e para o `404`.
         .layer(middleware::map_response(version_header))
+        .layer(middleware::from_fn(logging::requests::layer))
         .with_state(state.clone());
     plugin_hosts.set_router(app.clone());
     (app, plugin_hosts, api_stop, connections, state)

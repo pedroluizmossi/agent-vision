@@ -13,6 +13,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
+        "create": false,
         "title": "agent-vision",
         "width": 1280,
         "height": 820,

@@ -12,6 +12,10 @@ import { cx } from "@/lib/cx";
 import { count, dateTime } from "@/lib/format";
 import { diagnosticReport, type ReportInput } from "@/lib/system-diagnostics";
 
+/** Os últimos erros e avisos do app e do daemon, que podem estar em arquivos diferentes. */
+const recentErrors = async (): Promise<ReportInput["logs"]> =>
+  Promise.all((["app", "daemon"] as const).map(async (file) => ({ file, entries: (await api.logs({ file, level: "warn", limit: 25 })).entries })));
+
 /**
  * O relatório de `diagnosticReport` (lista fechada de campos, sem token nem credencial), mostrado inteiro antes de sair: quem
  * manda confere o texto que vai. A pasta do usuário vira `~` enquanto "Esconder caminhos pessoais" estiver ligado.
@@ -23,7 +27,8 @@ export function DiagnosticsExport({ input }: { input: () => ReportInput }) {
   // O que se confere é o que sai: o relatório fica parado enquanto o diálogo está aberto.
   const [base, setBase] = useState<ReportInput | null>(null);
   const usage = useQuery({ queryKey: ["diagnostics"], queryFn: api.diagnostics, enabled: open, retry: false, staleTime: Infinity, gcTime: 0 });
-  const report = base && !usage.isPending ? diagnosticReport({ ...base, usage: usage.data }, { hidePaths }) : null;
+  const logs = useQuery({ queryKey: ["logs", "diagnostics"], queryFn: recentErrors, enabled: open, retry: false, staleTime: Infinity, gcTime: 0 });
+  const report = base && !usage.isPending && !logs.isPending ? diagnosticReport({ ...base, usage: usage.data, logs: logs.data }, { hidePaths }) : null;
   const show = (next: boolean) => {
     if (next) setBase(input());
     setOpen(next);

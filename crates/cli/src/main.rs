@@ -18,6 +18,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context, bail};
 use av_core::{AgentKind, Autonomy, TaskSpec, TaskStatus};
+use av_daemon::logging::read::Filter;
 use clap::{Parser, Subcommand};
 
 use crate::client::{Client, TaskQuery};
@@ -51,7 +52,7 @@ enum Command {
     /// A ponte da sessão viva do Antigravity, que o daemon abre por tarefa (`agy_hub`).
     #[command(hide = true)]
     AgyHub(agy_hub::Options),
-    /// Sobe o daemon em primeiro plano. Com `stop`, `status` ou `restart`, cuida do daemon que já roda.
+    /// Sobe o daemon em primeiro plano. Com `stop`, `status` ou `restart`, cuida do daemon que já roda; com `logs`, mostra o log dele.
     #[command(args_conflicts_with_subcommands = true)]
     Daemon {
         /// Para o daemon quando a entrada padrão fecha: quem o sobe como processo filho e segura a
@@ -605,9 +606,29 @@ enum DaemonAction {
     /// Mostra se o daemon está no ar, a versão dele (e se bate com a da CLI), há quanto tempo roda e o que
     /// está em andamento. Sai com código 1 se o daemon estiver parado.
     Status,
-    /// Para o daemon, se estiver no ar, e sobe outro em segundo plano, com log em `daemon.log`. Use depois
-    /// de atualizar o `av`, para o daemon ficar na mesma versão da CLI.
+    /// Para o daemon, se estiver no ar, e sobe outro em segundo plano, com log em `logs/daemon.log`. Use
+    /// depois de atualizar o `av`, para o daemon ficar na mesma versão da CLI.
     Restart,
+    /// Mostra o fim do log do agent-vision, com as falhas do daemon e do app. Lê o arquivo direto, então serve com o daemon
+    /// parado. O andamento de uma tarefa está em `av logs`.
+    Logs {
+        /// De quem é o log: `app` (o app desktop, com o daemon que ele sobe), `daemon` (o `av daemon`) ou `cef` (o Chromium do
+        /// app). Sem a opção, o do app ou o do daemon, o que foi escrito por último.
+        #[arg(long, value_parser = av_daemon::logging::FILES)]
+        file: Option<String>,
+        /// Deste nível para cima: `error`, `warn`, `info`, `debug` ou `trace`.
+        #[arg(long, default_value = "info")]
+        level: av_daemon::logging::read::Level,
+        /// Só os registros com este texto, sem diferenciar maiúsculas.
+        #[arg(long)]
+        search: Option<String>,
+        /// Quantos registros mostrar.
+        #[arg(long, short = 'n', default_value_t = 50)]
+        lines: usize,
+        /// Continua mostrando os que chegarem, até o `Ctrl+C`.
+        #[arg(long, short)]
+        follow: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -781,15 +802,16 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             }
             client.ensure_daemon().await?;
         }
+        Command::Daemon { action: Some(DaemonAction::Logs { file, level, search, lines, follow }), .. } => {
+            daemon_logs(file, Filter { level, text: search.unwrap_or_default(), limit: lines }, follow, cli.json).await?;
+        }
         Command::Daemon { exit_on_eof, action: None } => {
-            tracing_subscriber::fmt()
-                .with_env_filter(
-                    tracing_subscriber::EnvFilter::try_from_default_env()
-                        .unwrap_or_else(|_| "info".into()),
-                )
-                .init();
-            let mut config = av_daemon::Config::from_env()?;
-            config.addr = cli.addr.parse().context("endereço inválido")?;
+            av_daemon::logging::init(av_daemon::logging::DAEMON);
+            let config = av_daemon::Config::from_env().and_then(|mut config| {
+                config.addr = cli.addr.parse().context("endereço inválido")?;
+                Ok(config)
+            });
+            let mut config = config.inspect_err(|e| tracing::error!("o daemon não subiu: {e:#}"))?;
             // Com `--exit-on-eof` o daemon tem dono (quem segura a entrada padrão), que é quem o desliga.
             config.api_shutdown = !exit_on_eof;
             let shutdown = async move {
@@ -798,7 +820,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                     _ = stdin_closed(), if exit_on_eof => {}
                 }
             };
-            av_daemon::serve(config, shutdown).await?;
+            av_daemon::serve(config, shutdown).await.inspect_err(|e| tracing::error!("o daemon parou com erro: {e:#}"))?;
         }
         Command::Agents => {
             let agents = client.agents().await?;
@@ -1910,6 +1932,40 @@ fn csv_separator(value: &str) -> Result<char, String> {
     }
 }
 
+/// `av daemon logs`: o fim do arquivo e, com `follow`, o que chegar. O caminho vai no stderr, para o stdout ser só o log.
+async fn daemon_logs(file: Option<String>, filter: Filter, follow: bool, json: bool) -> anyhow::Result<()> {
+    use av_daemon::logging::{self, read};
+    let dir = logging::dir();
+    let name = file.or_else(|| read::latest(&read::files(&dir))).with_context(|| format!("ainda não há log em {}", dir.display()))?;
+    let path = logging::file_in(&dir, &name);
+    if !follow && !path.exists() {
+        anyhow::bail!("ainda não há log em {}", path.display());
+    }
+    let print = |entry: &read::Entry| -> anyhow::Result<()> {
+        if json {
+            println!("{}", serde_json::to_string(entry)?);
+        } else {
+            render::out(&render::log_entry(entry));
+        }
+        Ok(())
+    };
+    eprintln!("{}", path.display());
+    // Antes de ler: o que chegar no meio aparece duas vezes, em vez de sumir.
+    let mut new = read::Follow::from_end(&path);
+    let entries = read::tail(&path, &filter);
+    if json && !follow {
+        return print_json(&entries);
+    }
+    entries.iter().try_for_each(print)?;
+    if !follow {
+        return Ok(());
+    }
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        new.read_new().iter().filter(|entry| filter.accepts(entry)).try_for_each(print)?;
+    }
+}
+
 fn print_json(value: &impl serde::Serialize) -> anyhow::Result<()> {
     println!("{}", serde_json::to_string_pretty(value)?);
     Ok(())
@@ -2266,6 +2322,9 @@ mod tests {
         let cli = parse(&["daemon", "status", "--json"]).unwrap();
         assert!(cli.json);
         assert!(matches!(cli.command, Command::Daemon { action: Some(DaemonAction::Status), .. }));
+        assert!(matches!(parse(&["daemon", "logs", "--file", "cef", "--level", "warn", "-f"]).unwrap().command, Command::Daemon { action: Some(DaemonAction::Logs { follow: true, .. }), .. }));
+        assert!(parse(&["daemon", "logs", "--file", "../token"]).is_err(), "só os arquivos da pasta dos logs");
+        assert!(parse(&["daemon", "logs", "--level", "tudo"]).is_err());
         assert!(matches!(parse(&["daemon", "restart"]).unwrap().command, Command::Daemon { action: Some(DaemonAction::Restart), .. }));
         // A opção só vale para subir em primeiro plano.
         assert!(parse(&["daemon", "--exit-on-eof", "stop"]).is_err());
