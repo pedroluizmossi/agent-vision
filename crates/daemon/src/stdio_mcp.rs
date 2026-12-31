@@ -243,9 +243,11 @@ impl Handler for ServerHandler {
 /// O erro de um pedido da subida ou da lista, sem as palavras do protocolo dos plugins.
 fn reason(e: RpcError) -> String {
     match e.code {
-        rpc::CLOSED if e.message.ends_with("fechou a saída") => "o processo fechou a conexão".into(),
         // Quem fechou foi o daemon (log no stdout, linha grande demais): o motivo é a pista de quem escreve o servidor.
-        rpc::CLOSED => e.message.rsplit_once("conectado: ").map_or(e.message.as_str(), |(_, why)| why).replace("plugin", "servidor"),
+        rpc::CLOSED if e.message.contains("linhas inválidas") => {
+            e.message.rsplit_once("conectado: ").map_or(e.message.as_str(), |(_, why)| why).replace("plugin", "servidor")
+        }
+        rpc::CLOSED => "o processo fechou a conexão".into(),
         rpc::TIMEOUT => "não respondeu a tempo".into(),
         _ => e.message,
     }
