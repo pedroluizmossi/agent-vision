@@ -28,9 +28,12 @@ import { saveBlob } from "@/lib/image-actions";
 import { canResume } from "@/lib/bulk";
 import { refreshTaskCommands } from "@/lib/command-results";
 import { isStartUnknown, keys, useDiscardWorktree, useMergeWorktree, useTaskReview } from "@/lib/daemon";
+import { taskDraftScope, useDraftState } from "@/lib/drafts";
 import { FilePatch, type PatchComments } from "./FilePatch";
 import { reviewMessage, type ReviewComment } from "@/lib/review-comments";
 import { PlainButton } from "@/components/PlainButton";
+
+const NO_COMMENTS: ReviewComment[] = [];
 
 /**
  * Revisão da worktree de uma tarefa. Sem `open`, tem o próprio botão; com `open` e
@@ -77,8 +80,9 @@ export function ReviewDialog({
   const settled = isSettled(task.status);
   const busy = merge.isPending || discard.isPending;
   const target = (whole ?? data)?.target_branch;
-  // Comentários por linha: ficam só na memória até virarem uma mensagem para o agent.
-  const [comments, setComments] = useState<ReviewComment[]>([]);
+  // Comentários por linha: ficam só na memória até virarem uma mensagem para o agent. No rascunho da tarefa,
+  // porque a revisão aberta por um menu ou pela fila é desmontada ao fechar.
+  const [comments, setComments] = useDraftState(taskDraftScope(task.id), "reviewComments", NO_COMMENTS);
   const [sending, setSending] = useState(false);
   const canComment = active && canResume(task);
   const downloadPatch = async () => {
@@ -94,7 +98,11 @@ export function ReviewDialog({
     try {
       await api.sendMessage(task.id, reviewMessage(comments, t("review.commentsIntro"), t("review.removedLine")));
       void refreshTaskCommands(queryClient, task.id);
-      setComments([]);
+      // Sai o que foi enviado: o que se comentou enquanto o envio corria fica para o próximo.
+      setComments((current) => {
+        const left = current.filter((c) => !comments.includes(c));
+        return left.length ? left : NO_COMMENTS;
+      });
       setOpen(false);
       toast.success(t("review.commentsSent", { count: comments.length }));
     } catch (e) {

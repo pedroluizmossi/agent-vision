@@ -113,3 +113,26 @@ test("a revisão aberta por um menu durante o turno libera o merge quando a tare
   finish();
   await waitFor(() => expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Mesclar em main" }).disabled).toBe(false));
 });
+
+test("os comentários das linhas continuam lá depois de fechar a revisão aberta por um menu", async () => {
+  vi.mocked(api.tasks).mockResolvedValue([done]);
+  vi.mocked(api.task).mockResolvedValue(done);
+  vi.spyOn(api, "taskReview").mockResolvedValue(review("src/a.ts"));
+  renderApp();
+  await screen.findByRole("heading", { name: "troque o título" });
+  const open = async () => {
+    act(() => void runAction("task.review", { kind: "task", task: done }, "menu"));
+    return within(await screen.findByRole("dialog", { name: "Mudanças desta tarefa" }));
+  };
+
+  let dialog = await open();
+  fireEvent.click(await dialog.findByRole("button", { name: "Comentar a linha 1" }));
+  fireEvent.input(dialog.getByRole("textbox", { name: "Comentário em src/a.ts:1" }), { target: { value: "faltou o título" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Adicionar comentário" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Fechar" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Mudanças desta tarefa" })).toBeNull());
+
+  dialog = await open();
+  expect(await dialog.findByText("faltou o título")).toBeTruthy();
+  expect(dialog.getByRole("button", { name: "Enviar 1 comentário ao agent" })).toBeTruthy();
+});
