@@ -441,11 +441,16 @@ fn import_tools(
 ) -> Result<Vec<String>> {
     let existing = mgr.connections()?;
     for mut input in connections {
+        let here = existing.iter().find(|c| c.name == input.name.trim());
+        // Reimportar onde o arquivo saiu: a daqui já usa essa credencial do cofre, não há o que escolher nem avisar.
+        if here.is_some_and(|c| crate::connections::same_server(&c.input(), &input)) {
+            continue;
+        }
         if matches!(input.credential.as_ref().map(|c| &c.source), Some(crate::connections::CredentialSource::Vault { .. })) {
             input.credential = None;
             report.warnings.push(format!("conexão {}: escolha a credencial do cofre local antes de ativar", input.name));
         }
-        if let Some(same) = existing.iter().find(|c| c.name == input.name.trim()) {
+        if let Some(same) = here {
             if !crate::connections::same_server(&same.input(), &input) {
                 report.warnings.push(format!("conexão {}: já existe aqui com outra configuração; ficou a daqui", same.name));
             }

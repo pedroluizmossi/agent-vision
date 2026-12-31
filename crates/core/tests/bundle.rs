@@ -513,3 +513,16 @@ fn preset_com_servidor_mcp_antigo_invalido_vira_aviso_e_a_importacao_segue() {
     assert_eq!(report.presets_created, 2);
     assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
 }
+
+#[test]
+fn reimportar_onde_a_conexao_ja_usa_o_cofre_nao_avisa_nada() {
+    let mgr = manager();
+    mgr.save_connection(None, serde_json::from_value(serde_json::json!({
+        "name": "jira",
+        "transport": {"kind":"http", "url":"https://jira.example.com/mcp"},
+        "credential": {"source":{"from":"vault","name":"jira"}, "target":{"to":"bearer"}}
+    })).unwrap()).unwrap();
+    let report = bundle::import(&mgr, bundle::export(&mgr).unwrap()).unwrap();
+    assert_eq!((report.connections_created, report.warnings), (0, Vec::<String>::new()));
+    assert!(mgr.connections().unwrap()[0].credential.is_some());
+}
