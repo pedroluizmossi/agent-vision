@@ -19,7 +19,7 @@ import { useProjects, useRefreshWorkItems } from "@/lib/daemon";
 import { toolWindows } from "@/lib/tool-windows";
 import { NO_FILTERS, type ListFilters } from "@/lib/work-item-list";
 import { sourceBrand, sourceName } from "@/lib/work-item-sources";
-import { onWorkItemSelected, peekPendingWorkItem, useWorkItemsView } from "@/lib/work-items";
+import { onWorkItemSelected, peekPendingWorkItem, useWorkItemsView, type WorkItemSelection } from "@/lib/work-items";
 import { relative } from "@/lib/format";
 import { boardCheck, unseenItems, useWorkWatch } from "@/lib/work-watch";
 import { useDebounced } from "./WorkItems";
@@ -59,16 +59,22 @@ export function WorkItemsPanel() {
 
   // A Entrada e o painel da sprint do quadro abrem um item aqui; fechada, a janela lê a escolha ao montar (só olha no
   // render, que pode ser refeito; consome no efeito).
-  const [selected, setSelected] = useState<string | null>(() => peekPendingWorkItem()?.id ?? null);
-  useEffect(() => onWorkItemSelected((selection) => setSelected(selection.id)), []);
+  const [chosen, setChosen] = useState<WorkItemSelection | null>(peekPendingWorkItem);
+  useEffect(() => onWorkItemSelected(setChosen), []);
+  // Vale só no lugar onde foi aberto: o projeto também muda com a tela, e o mesmo número noutro repositório é outro item.
+  const selected = chosen && chosen.projectId === projectId && chosen.provider === provider ? chosen.id : null;
+  const setSelected = (id: string | null) => setChosen(id && projectId ? { projectId, provider, id } : null);
   // Com espaço, a lista fica ao lado do item aberto; sem ele (ou sem medida), o item toma o lugar dela.
   const [body, wide] = useElementAtLeast<HTMLDivElement>(SPLIT_WIDTH, false);
   const showDetail = selected !== null && projectId !== null && source?.available === true;
   const beside = wide && showDetail;
   // Ao fechar o detalhe, o foco volta para o item de onde ele saiu.
   const [returnTo, setReturnTo] = useState<string | null>(null);
-  // Tipos e tags são de cada fonte: trocar de projeto ou de fonte zera.
-  const [local, setLocal] = useState<ListFilters>(NO_FILTERS);
+  // Tipos e tags são de cada fonte: não seguem para outro projeto nem outra fonte.
+  const place = `${projectId} ${provider}`;
+  const [filtered, setFiltered] = useState({ place, filters: NO_FILTERS });
+  const local = filtered.place === place ? filtered.filters : NO_FILTERS;
+  const setLocal = (filters: ListFilters) => setFiltered({ place, filters });
 
   return (
     <section
@@ -160,6 +166,7 @@ export function WorkItemsPanel() {
                     hasSprint={!!source?.sprint}
                     items={list}
                     filters={local}
+                    hasFresh={fresh > 0}
                     onFilters={setLocal}
                   />
                 )}
@@ -227,7 +234,7 @@ export function WorkItemsPanel() {
                 {showDetail && (
                   <div className={cx("min-h-0 min-w-0 flex-1 overflow-y-auto", beside && "border-line border-s")}>
                     <WorkItemDetail
-                      key={selected}
+                      key={`${place} ${selected}`}
                       projectId={projectId}
                       provider={provider}
                       id={selected}

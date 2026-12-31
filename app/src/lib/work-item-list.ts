@@ -126,11 +126,14 @@ export function groupList(
 export interface ListFilters {
   kinds: string[];
   labels: string[];
+  /** Só o que mudou desde que a pessoa viu. */
+  fresh?: boolean;
 }
 export const NO_FILTERS: ListFilters = { kinds: [], labels: [] };
 
-export function filterList(items: readonly WorkItem[], { kinds, labels }: ListFilters): WorkItem[] {
+export function filterList(items: readonly WorkItem[], { kinds, labels, fresh }: ListFilters, isFresh: (id: string) => boolean = () => false): WorkItem[] {
   return items.filter((item) =>
     (kinds.length === 0 || (item.kind !== null && kinds.includes(item.kind)))
-    && (labels.length === 0 || item.labels.some((label) => labels.includes(label))));
+    && (labels.length === 0 || item.labels.some((label) => labels.includes(label)))
+    && (!fresh || isFresh(item.id)));
 }
