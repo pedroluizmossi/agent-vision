@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "@/lib/i18n";
 import { calendarWeeks } from "@/lib/usage-calendar";
@@ -12,7 +13,7 @@ function weekdayName(index: number): string {
 }
 
 /** Calendário do último ano: uma coluna por semana, uma linha por dia, com meses, dias da semana e escala. */
-export function UsageCalendar({ days, format, dayLabel }: {
+export const UsageCalendar = memo(function UsageCalendar({ days, format, dayLabel }: {
   days: { day: string; total: number }[];
   format: (value: number) => string;
   dayLabel: (day: string) => string;
@@ -64,4 +65,4 @@ export function UsageCalendar({ days, format, dayLabel }: {
       </p>
     </figure>
   );
-}
+});

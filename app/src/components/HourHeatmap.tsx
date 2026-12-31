@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import type { UsageSource } from "@/api";
 import i18n from "@/lib/i18n";
@@ -16,7 +17,7 @@ function weekdayName(weekday: number): string {
 }
 
 /** Mapa de calor dia da semana × hora local: quando os agents mais trabalham. */
-export function HourHeatmap({ days, source }: { days: number; source: UsageSource }) {
+export const HourHeatmap = memo(function HourHeatmap({ days, source }: { days: number; source: UsageSource }) {
   const { t } = useTranslation();
   const rows = useHourActivity(days, source).data ?? [];
   if (rows.length === 0) return null;
@@ -56,4 +57,4 @@ export function HourHeatmap({ days, source }: { days: number; source: UsageSourc
       </div>
     </figure>
   );
-}
+});
