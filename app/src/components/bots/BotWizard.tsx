@@ -121,7 +121,8 @@ export function BotWizard({ open, bot, template, projectId, presetId, initialSte
   }, [projectId, projects.data]);
   // Algo preenchido (ou um modelo escolhido aqui): fechar pergunta antes de descartar.
   const comparable = (input: BotInput) => JSON.stringify({ ...input, home_project: input.home_project === defaultHome(projects.data) ? undefined : input.home_project });
-  const dirty = chosen !== template || comparable(draft) !== comparable(initial.draft) || JSON.stringify(drafts) !== JSON.stringify(initial.drafts);
+  // O bot que ficou sem parte dos agendamentos também: fechar em silêncio esconderia o que faltou.
+  const dirty = savedBot !== null || chosen !== template || comparable(draft) !== comparable(initial.draft) || JSON.stringify(drafts) !== JSON.stringify(initial.drafts);
   const current = savedBot ?? bot;
   const known = { presets: presets.data, projects: projects.data };
   const others = (bots.data ?? []).filter((b) => b.id !== current?.id).map((b) => b.name);
@@ -185,6 +186,12 @@ export function BotWizard({ open, bot, template, projectId, presetId, initialSte
     setError(null);
     if (identityProblem) {
       go("identity");
+      return;
+    }
+    const unset = (draft.triggers ?? []).findIndex((trigger) => trigger.action === "workflow" && !trigger.workflow?.name);
+    if (unset >= 0) {
+      go("triggers");
+      setError(t("bots.wizard.triggerWorkflow", { n: unset + 1 }));
       return;
     }
     // Os rascunhos são conferidos antes de gravar o bot, para uma data que passou não deixar o bot pela metade.
@@ -331,15 +338,15 @@ export function BotWizard({ open, bot, template, projectId, presetId, initialSte
       <AlertDialog open={discarding} onOpenChange={(o) => !o && setDiscarding(false)}>
         <AlertDialogBackdrop />
         <AlertDialogContent className="modal-confirm">
-          <AlertDialogTitle className="text-lg font-semibold">{t("bots.wizard.discardTitle")}</AlertDialogTitle>
-          <AlertDialogDescription className="text-muted-fg text-sm">{t("bots.wizard.discardHint")}</AlertDialogDescription>
+          <AlertDialogTitle className="text-lg font-semibold">{savedBot ? t("bots.wizard.leaveTitle", { name: savedBot.name }) : t("bots.wizard.discardTitle")}</AlertDialogTitle>
+          <AlertDialogDescription className="text-muted-fg text-sm">{t(savedBot ? "bots.wizard.leaveHint" : "bots.wizard.discardHint")}</AlertDialogDescription>
           <div className="flex justify-end gap-2">
             <AlertDialogClose>{t("bots.wizard.keepEditing")}</AlertDialogClose>
             <Button className="text-failed" onClick={() => {
               setDiscarding(false);
               onClose();
             }}>
-              {t("bots.wizard.discardConfirm")}
+              {t(savedBot ? "bots.wizard.leaveConfirm" : "bots.wizard.discardConfirm")}
             </Button>
           </div>
         </AlertDialogContent>

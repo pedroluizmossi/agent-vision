@@ -65,7 +65,7 @@ Em **Bots** (no cabeçalho), **Novo bot**. O assistente vai em passos:
 4. **Vínculos**: escolha os vínculos que o bot usa, ou crie um ali mesmo.
 5. **Gatilhos**: escolha os [eventos](#eventos) e escreva o pedido de cada tarefa. Use `{{bot.name}}`,
    `{{project.name}}` e as variáveis do evento. No mesmo passo, crie os agendamentos do bot. Eles são criados junto com o bot: se um falhar, continua em
-   rascunho para você ajustar e tentar de novo.
+   rascunho para você ajustar e tentar de novo. O bot já criado continua na lista se você sair.
 6. **Revisão**: o resumo, em frases, do que o bot vai fazer e quando.
 
 ## Pedir ao bot
