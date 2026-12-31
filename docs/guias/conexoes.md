@@ -102,6 +102,7 @@ servidor recebe `notifications/cancelled` e pode parar o trabalho.
 ### Servidores HTTP
 
 Quando o servidor recusa um pedido com um erro HTTP, a mensagem traz o código e o motivo que ele mandou, sem a credencial.
+A chamada que passa do prazo ou é largada também manda `notifications/cancelled` ao servidor.
 
 ## Onde vale
 
