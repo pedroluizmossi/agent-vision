@@ -27,12 +27,22 @@ fn walk(value: &mut Value) {
     match value {
         Value::Object(fields) => {
             for (name, value) in fields {
-                if secret(name) && (value.is_string() || value.is_number()) { *value = json!(HIDDEN) } else { walk(value) }
+                if secret(name) { hide(value) } else { walk(value) }
             }
         }
         Value::Array(items) => items.iter_mut().for_each(walk),
         Value::String(text) => *text = jwt(text),
         _ => {}
+    }
+}
+
+/// Tudo o que está sob um nome de credencial (`{"tokens":{"access":"x"}}`): somem os valores e ficam os nomes.
+fn hide(value: &mut Value) {
+    match value {
+        Value::Object(fields) => fields.values_mut().for_each(hide),
+        Value::Array(items) => items.iter_mut().for_each(hide),
+        Value::String(_) | Value::Number(_) => *value = json!(HIDDEN),
+        Value::Bool(_) | Value::Null => {}
     }
 }
 
@@ -87,6 +97,9 @@ fn credenciais_somem_e_o_resto_fica() {
     assert_eq!(shown, json!({ "Authorization": HIDDEN, "Set-Cookie": HIDDEN, "X-Api-Key": HIDDEN, "Accept": "text/html", "X-Nota": format!("v {HIDDEN} fim") }));
     let body = text(r#"{"user":"ana","password":"123","lista":[{"access_token":"x","n":1}]}"#);
     assert_eq!(serde_json::from_str::<Value>(&body).unwrap(), json!({ "user": "ana", "password": HIDDEN, "lista": [{ "access_token": HIDDEN, "n": 1 }] }));
+    let nested = text(r#"{"tokens":{"access":"x","outros":["y",{"z":7}],"valido":true},"n":1}"#);
+    let expected = json!({ "tokens": { "access": HIDDEN, "outros": [HIDDEN, { "z": HIDDEN }], "valido": true }, "n": 1 });
+    assert_eq!(serde_json::from_str::<Value>(&nested).unwrap(), expected);
     assert_eq!(text("user=ana&senha=123"), format!("user=ana&senha={HIDDEN}"));
     assert_eq!(text("<p>a=1 & b</p>"), "<p>a=1 & b</p>");
     assert_eq!(url("https://a.com/x?q=1&token=abc#access_token=z"), format!("https://a.com/x?q=1&token={HIDDEN}#access_token={HIDDEN}"));
