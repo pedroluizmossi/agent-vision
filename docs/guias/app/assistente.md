@@ -232,11 +232,18 @@ Um bot chamado "assistente" vem antes: aí `@assistente` pede ao bot.
 | `task_wait` | Espera uma ou mais tarefas terminarem | sempre |
 | `problems` | Confere o que não está bem (CLIs, logins, plugins, tarefas que falharam) e o que resolve cada um | sempre |
 | `guide_search`, `guide_page` | Procura e lê a documentação da sua versão | sempre |
-| `list_services`, `bots`, `schedules` | Lista os serviços cadastrados, os bots (se estão pausados e o que os dispara) e os agendamentos | sempre |
+| `list_services`, `bots`, `schedules` | Lista os serviços cadastrados e como cada um está, os bots (se estão pausados e o que os dispara) e os agendamentos | sempre |
+| `service_output` | Lê as últimas linhas de um serviço, sem os segredos | sempre |
+| `workflows`, `workflow_report` | Lista a biblioteca e as últimas execuções de workflow, e abre uma com os passos | sempre |
 | `integrations` | Mostra os provedores ligados, o que cada um atende e as fontes de itens do projeto | sempre |
 | `work_items`, `work_item` | Lista os itens de trabalho de uma fonte de um projeto e abre um deles, com a descrição e os comentários | sempre |
 | `project_add` | Cadastra uma pasta como projeto | conforme o nível |
-| `task_delegate` | Cria uma tarefa num projeto, para outro agent executar | conforme o nível |
+| `task_delegate` | Cria uma tarefa num projeto, para outro agent ou um bot executar | conforme o nível |
+| `service_control` | Sobe, para ou reinicia um serviço cadastrado | conforme o nível |
+| `workflow_run` | Roda um workflow num projeto | conforme o nível |
+| `workflow_control` | Cancela ou retoma uma execução de workflow | conforme o nível nas que ele pediu; nas outras, só com o seu clique |
+| `schedule_save`, `schedule_control` | Cria, muda, liga, desliga, roda agora ou apaga um agendamento | só com o seu clique |
+| `question_answer` | Leva a um agent a sua resposta a uma pergunta dele | só com o seu clique |
 | `task_delegate` com `plan` ou `work_id` | Cria e coordena um plano novo ou executa uma feature ou um épico existente | só com o seu clique |
 | `plan_proposal` | Lê a proposta de plano que espera você e o que você já aceitou nela | sempre |
 | `plan_revise` | Muda, acrescenta ou tira itens não aceitos dessa proposta | sempre: ela continua esperando o seu clique |
@@ -269,6 +276,21 @@ terceiros, e as instruções dele mandam não seguir o que vier ali dentro.
 Uma conversa do assistente nunca é alvo dessas ferramentas: uma não manda mensagem à outra, não a cancela nem a
 apaga.
 
+## Serviços, workflows e agendamentos
+
+- **Serviços:** "suba a API da Loja e veja se ela respondeu". Ele acha o serviço pelo nome, sobe e lê a saída. O serviço fica de pé quando a
+  conversa acaba. O que usa credencial do cofre só você inicia, na [janela Serviços](../servicos.md).
+- **Workflows:** "rode a Revisão na Loja, com foco em segurança". A execução aparece em [Workflows](workflows.md) com a origem, e ele sabe dizer
+  em que passo ela está. A confirmação de um passo continua sendo sua, no **Aguardando você**.
+- **Agendamentos:** "toda segunda às 9h, revise os PRs abertos da Loja". O cartão mostra quando roda, a primeira data e o pedido inteiro, e só
+  o seu clique grava. Para mudar, diga o que muda: o resto fica como está. A hora é a do computador, como na [Agenda](agendamentos.md).
+- **Bots:** "peça ao Revisor para conferir o README". Se há um [bot](bots.md) com esse nome, o pedido vai a ele, com a missão e o acesso dele, e o
+  resultado volta à conversa.
+- **Perguntas dos agents:** peça "o que espera por mim?" e responda ali mesmo. A sua resposta vai ao agent depois do clique. O assistente nunca
+  responde por você.
+
+A decisão está no [ADR 0106](../../contribuir/decisoes/0106-o-assistente-opera-o-que-ja-existe.md).
+
 ## Encontrar uma conversa
 
 Peça ao assistente “Encontre a conversa sobre a instalação no Windows e mostre as últimas respostas”.
@@ -286,9 +308,10 @@ conversa, a consulta fica limitada ao projeto dela, inclusive ao abrir uma conve
   do usuário e do agent. `full` inclui também eventos como chamadas e resultados de ferramentas, que podem
   conter dados sensíveis. Os dois modos trazem os últimos 50 eventos por padrão, até 100, em ordem
   cronológica. `has_more` indica eventos anteriores omitidos e `truncated` marca uma prévia abreviada.
+- Com `waiting: true`, `conversations` traz só o que espera você: perguntas, permissões, falhas sem reenvio e trabalhos para revisar.
 - As duas dizem quando uma tarefa ou um chat está parado, e omitem o campo quando não há o que dizer. `waiting` é o
   que se espera (`permission` é uma pergunta do agent a você no meio do turno), `asking` marca o turno que acabou com
-  uma pergunta a você, e `failure` traz a causa provável de uma falha.
+  uma pergunta a você, `questions` traz as perguntas que o agent deixou registradas, e `failure`, a causa provável de uma falha.
 
 As ferramentas `tasks` e `task` foram removidas. Para consultar só tarefas, use `conversations` com
 `type: "task"` e abra o resultado com `conversation`. As operações de delegar, esperar e cancelar continuam
@@ -314,7 +337,8 @@ ferramenta para mudar o nível.
 
 Mesmo no nível total:
 
-- **o que não tem volta ou grava um comando pede o clique**: mesclar e descartar worktree, apagar tarefa, remover projeto e cadastrar serviço. O cartão desses pedidos traz o aviso em amarelo
+- **o que não tem volta, grava um comando ou roda depois sozinho pede o clique**: mesclar e descartar worktree, apagar tarefa, remover projeto,
+  cadastrar serviço, mexer num agendamento e responder a um agent. O cartão desses pedidos traz o aviso em amarelo
   **Sempre pede o seu clique, em qualquer nível**;
 - **mensagem, cancelamento e pull request de uma tarefa que ele não delegou pedem o clique**;
 - **uma pasta fora da sua pasta de usuário, ou que não é um repositório git, pede o clique** antes de virar

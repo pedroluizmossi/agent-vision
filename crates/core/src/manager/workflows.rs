@@ -199,6 +199,8 @@ pub enum WorkflowOrigin {
     Schedule(Uuid),
     /// O gatilho de um bot, com o teto do que ele pode fazer sem ninguém olhando.
     Bot(Uuid, Autonomy),
+    /// Uma conversa do assistente (ADR 0106): o nível dela, ou o clique, já decidiu.
+    Assistant(Uuid),
 }
 
 impl WorkflowOrigin {
@@ -211,13 +213,14 @@ impl WorkflowOrigin {
             WorkflowOrigin::Plugin(_) => workflows::WorkflowRunOrigin::Plugin,
             WorkflowOrigin::Schedule(_) => workflows::WorkflowRunOrigin::Schedule,
             WorkflowOrigin::Bot(..) => workflows::WorkflowRunOrigin::Bot,
+            WorkflowOrigin::Assistant(_) => workflows::WorkflowRunOrigin::Assistant,
         }
     }
 
-    /// O agendamento ou o bot que pediu.
+    /// O agendamento, o bot ou a conversa do assistente que pediu.
     fn asker(self) -> Option<Uuid> {
         match self {
-            WorkflowOrigin::Schedule(id) | WorkflowOrigin::Bot(id, _) => Some(id),
+            WorkflowOrigin::Schedule(id) | WorkflowOrigin::Bot(id, _) | WorkflowOrigin::Assistant(id) => Some(id),
             _ => None,
         }
     }
@@ -760,7 +763,7 @@ impl Manager {
     /// As conferências e o começo de uma execução; com `previous`, a retomada dela.
     fn start_run(&self, request: WorkflowRequest, previous: Option<&WorkflowRunDetail>) -> Result<WorkflowRun> {
         let ceiling = match request.origin {
-            WorkflowOrigin::User | WorkflowOrigin::Schedule(_) => None,
+            WorkflowOrigin::User | WorkflowOrigin::Schedule(_) | WorkflowOrigin::Assistant(_) => None,
             WorkflowOrigin::Task(task) => {
                 if let Some(run) = self.workflow_of_task(task)? {
                     return Err(invalid(format!(

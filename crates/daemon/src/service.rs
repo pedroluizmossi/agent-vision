@@ -326,7 +326,21 @@ struct Inner {
     ports: Mutex<HashMap<(Uuid, Uuid), u16>>,
 }
 
+/// Um [`Services`] que não o segura: ele guarda um `Manager`, e o que o `Manager` guarda não pode guardá-lo de volta.
+#[derive(Clone)]
+pub(crate) struct WeakServices(std::sync::Weak<Inner>);
+
+impl WeakServices {
+    pub(crate) fn upgrade(&self) -> Option<Services> {
+        self.0.upgrade().map(|inner| Services { inner })
+    }
+}
+
 impl Services {
+    pub(crate) fn downgrade(&self) -> WeakServices {
+        WeakServices(Arc::downgrade(&self.inner))
+    }
+
     pub(crate) fn set_vault(&self, vault: Arc<crate::vault::Vault>) { self.inner.vault.set(vault).ok(); }
     pub fn new(manager: Manager, stop_timeout: Duration, health_every: Duration) -> Self {
         Services {

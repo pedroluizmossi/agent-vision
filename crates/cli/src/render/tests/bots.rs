@@ -93,22 +93,6 @@ fn execucoes_do_bot_mostram_origem_e_titulo() {
 }
 
 #[test]
-fn recorrencia_em_frase() {
-    let daily = |days: Vec<u8>| Recurrence::Daily { time: "09:00".into(), weekdays: days };
-    assert_eq!(recurrence_text(&daily(vec![])), "todo dia às 09:00");
-    assert_eq!(recurrence_text(&daily(vec![5, 4, 3, 2, 1])), "dias úteis às 09:00");
-    assert_eq!(recurrence_text(&daily(vec![6, 7])), "fins de semana às 09:00");
-    assert_eq!(recurrence_text(&daily(vec![1, 3, 5])), "seg, qua, sex às 09:00");
-    assert_eq!(recurrence_text(&Recurrence::Interval { minutes: 30 }), "a cada 30 min");
-    assert_eq!(recurrence_text(&Recurrence::Interval { minutes: 120 }), "a cada 2 h");
-    assert_eq!(recurrence_text(&Recurrence::Interval { minutes: 2 * 24 * 60 }), "a cada 2 d");
-    assert_eq!(recurrence_text(&Recurrence::Monthly { day: 5, time: "18:30".into() }), "todo dia 5 às 18:30");
-    let at = now();
-    let expected = format!("uma vez, {}", at.with_timezone(&Local).format("%d/%m/%Y %H:%M"));
-    assert_eq!(recurrence_text(&Recurrence::Once { at }), expected);
-}
-
-#[test]
 fn agendamentos_mostram_alvo_proxima_e_erro() {
     let bots = [bot(0xab, "Revisor", false)];
     let projects = [av_core::Project {

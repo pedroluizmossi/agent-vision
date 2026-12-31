@@ -13,6 +13,7 @@ mod render;
 mod session_hook;
 mod update;
 mod watch;
+mod workflow;
 
 use std::process::ExitCode;
 
@@ -30,9 +31,9 @@ struct Cli {
     #[arg(long, global = true, env = "AV_ADDR", default_value = av_daemon::DEFAULT_ADDR)]
     addr: String,
 
-    /// Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, kill, start, rm, send, retry, merge,
+    /// Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, kill, start, rm, send, answer, retry, merge,
     /// discard, watch, usage, doctor, agents, presets, models, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config
-    /// import, favorites, bot, schedule, plugin).
+    /// import, favorites, bot, schedule, workflow, plugin).
     #[arg(long, global = true)]
     json: bool,
 
@@ -253,6 +254,11 @@ enum Command {
         #[command(subcommand)]
         action: ScheduleAction,
     },
+    /// Workflows da biblioteca: lista, roda, mostra as execuções, cancela e retoma.
+    Workflow {
+        #[command(subcommand)]
+        action: workflow::WorkflowAction,
+    },
     /// Lista os modelos que a CLI de um agent aceita em `--model`.
     Models {
         /// claude, codex, omp ou agy.
@@ -383,6 +389,16 @@ enum Command {
         /// Acompanha a saída até a tarefa terminar.
         #[arg(short, long)]
         follow: bool,
+    },
+    /// Responde a uma pergunta que o agent deixou. Sem resposta, mostra as que estão abertas.
+    Answer {
+        /// Id da tarefa (ou o começo dele).
+        id: String,
+        /// A letra ou o texto de uma opção, ou uma resposta escrita.
+        answer: Vec<String>,
+        /// O número da pergunta, se houver mais de uma aberta.
+        #[arg(short, long)]
+        question: Option<u32>,
     },
     /// Reenvia uma tarefa com a mesma especificação.
     Retry {
@@ -1091,6 +1107,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 println!("{}", render::schedule_toggled(&updated, chrono::Utc::now()));
             }
         }
+        Command::Workflow { action } => return workflow::run(&client, action, cli.json).await,
         Command::Projects => {
             let projects = client.projects().await?;
             if cli.json {
@@ -1401,6 +1418,31 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             println!("mensagem enviada ({}º turno)", task.turns);
             if follow {
                 return follow_task(&client, id, None).await;
+            }
+        }
+        Command::Answer { id, answer, question } => {
+            let task = client.task(client.resolve(&id).await?).await?;
+            let open: Vec<_> = task.questions.iter().filter(|q| q.is_open()).collect();
+            let said = answer.join(" ");
+            if said.trim().is_empty() {
+                if cli.json {
+                    print_json(&open)?;
+                } else {
+                    render::questions(&open);
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
+            let asked = match (question, open.as_slice()) {
+                (Some(number), open) => open.iter().find(|q| q.number == number).with_context(|| format!("a pergunta #{number} não está aberta"))?,
+                (None, [one]) => one,
+                (None, []) => bail!("a tarefa não tem pergunta aberta; se ela terminou com uma, responda com `av send`"),
+                (None, _) => bail!("há mais de uma pergunta aberta: diga qual com --question (veja `av answer {id}`)"),
+            };
+            let task = client.answer_question(task.id, asked.number, &asked.answer_from(&said)).await?;
+            if cli.json {
+                print_json(&task)?;
+            } else {
+                println!("resposta enviada à pergunta #{}", asked.number);
             }
         }
         Command::Retry { id, follow } => {
@@ -2160,6 +2202,26 @@ mod tests {
         ));
         assert!(parse(&["schedule", "on"]).is_err());
         assert!(parse(&["schedule", "toggle", "x"]).is_err());
+    }
+
+    #[test]
+    fn workflow_e_answer_entendem_entradas_projeto_e_pergunta() {
+        use crate::workflow::WorkflowAction;
+        assert!(matches!(
+            parse(&["workflow", "run", "revisar", "alvo=main", "foco=a=b", "-C", "loja", "-w"]).unwrap().command,
+            Command::Workflow { action: WorkflowAction::Run { ref workflow, ref inputs, ref project, wait: true } }
+                if workflow == "revisar" && project == "loja" && inputs[1] == ("foco".to_owned(), "a=b".to_owned())
+        ));
+        assert!(parse(&["workflow", "run", "revisar", "alvo"]).is_err());
+        assert!(matches!(
+            parse(&["workflow", "runs", "--open", "--json"]).unwrap().command,
+            Command::Workflow { action: WorkflowAction::Runs { project: None, open: true, limit: 20 } }
+        ));
+        assert!(matches!(parse(&["answer", "ab"]).unwrap().command, Command::Answer { ref answer, question: None, .. } if answer.is_empty()));
+        assert!(matches!(
+            parse(&["answer", "ab", "-q", "2", "só", "depois"]).unwrap().command,
+            Command::Answer { ref answer, question: Some(2), .. } if answer.join(" ") == "só depois"
+        ));
     }
 
     #[test]

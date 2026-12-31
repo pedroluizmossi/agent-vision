@@ -460,7 +460,10 @@ impl Manager {
             if parent.status == crate::model::TaskStatus::Cancelled {
                 return Err(invalid("a tarefa que pede foi cancelada: o resultado não teria para onde voltar".to_owned()));
             }
-            autonomy = autonomy.min(parent.spec.autonomy);
+            // A do assistente é a exceção: ela só lê no nível perguntar, e o que pede já passou pelo nível ou pelo clique.
+            if crate::assistant::reach_of(parent) != Some(crate::assistant::Reach::All) {
+                autonomy = autonomy.min(parent.spec.autonomy);
+            }
         }
         // Sem escolha do preset ou do projeto: worktree se puder escrever e a pasta for um repositório com commits.
         let isolated = preset.as_ref().map(|p| p.isolated).or(project.defaults.isolated);

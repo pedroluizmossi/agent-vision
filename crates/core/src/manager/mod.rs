@@ -153,7 +153,7 @@ pub use workflows::{
     ConfirmAnswer, ExternalRequest, ExternalResult, ExternalStep, Opened, WorkflowFile, WorkflowInfo, WorkflowOrigin, WorkflowRequest,
     WorkflowRunDetail, WorkflowSteps, WorkflowWait,
 };
-pub use services::TaskServices;
+pub use services::{ServiceReply, ServiceRunner, TaskServices};
 pub use code_workspace::WorkspaceImport;
 pub use browse::{DirEntry, DirListing, FoundProject, ProjectDiscovery};
 pub use stats::EstimateQuery;
@@ -353,6 +353,8 @@ struct Inner {
     versions: TtlCache<AgentKind, String>,
     /// O que as conferências das CLIs acharam e a porta dos fatos do daemon ([`Manager::problems`]).
     problems: problems::State,
+    /// Quem roda os serviços: o daemon.
+    service_runner: OnceLock<Arc<dyn ServiceRunner>>,
     /// Status de repositórios grandes demora; várias janelas pedem o mesmo projeto.
     git: TtlCache<Uuid, Option<crate::GitInfo>>,
     /// Quem atende as capacidades (issues, PRs, CI...): os plugins, que o daemon registra.
@@ -868,6 +870,7 @@ impl Manager {
                 models: TtlCache::new(MODELS_TTL),
                 versions: TtlCache::new(MODELS_TTL),
                 problems: Default::default(),
+                service_runner: OnceLock::new(),
                 git: TtlCache::new(GIT_TTL),
                 integrations: Arc::new(Integrations::new(providers.clone())),
                 providers,

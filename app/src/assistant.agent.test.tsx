@@ -470,6 +470,21 @@ test("a aprovação do pull request mostra o título e a descrição que vão sa
   expect(within(second).getByText("O título e a descrição ficam como estão.")).toBeTruthy();
 });
 
+test("o pedido que vai a um agent aparece inteiro, e o agendamento diz a primeira vez", async () => {
+  const schedule = { ...action, tool: "schedule_save", guarded: true, summary: "Criar o agendamento PRs (seg às 09:00): tarefa em App: Revise os PRs.",
+    arguments: { name: "PRs", prompt: "Revise os PRs.\nListe os parados.", next_run: "2027-01-04T12:00:00Z" } };
+  const short = { ...action, id: "aaaaaaaa-0000-0000-0000-000000000002", tool: "task_message", summary: "Mandar mensagem à tarefa X: siga",
+    arguments: { id: "t1", text: "siga" } };
+  vi.spyOn(api, "assistantActions").mockResolvedValue([schedule, short]);
+  renderApp(`/chat/${chat.id}`);
+  const [first, second] = within(await screen.findByRole("list", { name: "Pedidos esperando você" })).getAllByRole("listitem");
+  expect(within(first).getByRole("region", { name: "Pedido inteiro" }).textContent).toBe("Revise os PRs.\nListe os parados.");
+  expect(within(first).getByText(/^Primeira vez: /).textContent).toContain("4 de jan. de 2027");
+  expect(within(first).getByText("Sempre pede o seu clique, em qualquer nível")).toBeTruthy();
+  // O que já coube no resumo não se repete.
+  expect(within(second).queryByRole("region")).toBeNull();
+});
+
 test("o fim de um pedido aprovado é uma linha que abre, e não o texto cru do daemon num balão do usuário", async () => {
   const text = '[agent-vision] O usuário aprovou: Cadastrar o projeto Loja em /home/dev/loja.\n\nResultado:\n{"id":"abc"}';
   vi.spyOn(api, "events").mockResolvedValue([

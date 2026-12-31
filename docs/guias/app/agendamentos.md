@@ -38,6 +38,9 @@ três passos e começa aberto enquanto não há agendamento.
 - **Pular se a anterior ainda roda** (ligado por padrão): não abre outra execução em cima da anterior; a lista
   mostra que pulou.
 
+Também dá para pedir ao [Assistente](assistente.md#serviços-workflows-e-agendamentos), como "toda segunda às 9h, revise os PRs abertos": ele monta
+o agendamento, e você confere e aprova.
+
 Enquanto você edita, o diálogo mostra as **próximas 5 execuções**, já no seu fuso. No horário de verão, a hora
 que não existe passa para a próxima válida, e a hora repetida roda uma vez.
 

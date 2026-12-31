@@ -145,3 +145,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0103](0103-espacos-de-trabalho-nos-paineis.md) | Espaços de trabalho nos painéis de arquivos e no formato do VS Code | 2026-12-30 |
 | [0104](0104-a-ajuda-e-o-assistente.md) | A Ajuda é o assistente ao lado de qualquer tela | 2026-12-31 |
 | [0105](0105-problemas-e-consertos-no-core.md) | O assistente é só mais um cliente, e os problemas saem do core | 2026-12-31 |
+| [0106](0106-o-assistente-opera-o-que-ja-existe.md) | O assistente opera serviços, workflows, agendamentos e perguntas | 2026-12-31 |

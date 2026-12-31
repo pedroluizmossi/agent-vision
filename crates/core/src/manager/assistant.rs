@@ -8,7 +8,8 @@
 //!   vira um pedido pendente (`assistant_actions`) e a ferramenta devolve "pendente" na hora: a chamada não fica
 //!   esperando o clique. No nível total ela executa, e o registro fica do mesmo jeito.
 //! - **O que não tem volta, sai para fora ou grava um comando pede o clique em qualquer nível**
-//!   (`ActionClass::Guarded`): mesclar e descartar worktree, apagar tarefa, remover projeto e cadastrar serviço.
+//!   (`ActionClass::Guarded`): mesclar e descartar worktree, apagar tarefa, remover projeto e cadastrar serviço. O que roda depois
+//!   sem ninguém olhando (agendamento) e a resposta a uma pergunta de um agent também: o resto está em [`operations`].
 //!   Publicar um pull request segue o nível, se a configuração do plugin permite (`ProviderInfo::auto_pulls`). Mensagem, cancelamento e pull request sem clique só nas tarefas que a conversa delegou
 //!   (`assistant.from`); nas outras, pedem o clique também. Uma conversa do assistente nunca é alvo de outra.
 //! - **A execução roda fora da trava da conversa**: o pedido é gravado (pendente, ou já decidido pelo nível, que é
@@ -58,6 +59,7 @@ use crate::model::{AgentKind, Autonomy, BusMessage, Preset, PresetInput, Project
 use super::{Manager, ManagerError, MessageOptions, Result, SubmitOptions};
 
 mod conversations;
+mod operations;
 
 const MAX_TASKS: usize = 50;
 const DEFAULT_WAIT_SECS: u64 = 60;
@@ -184,6 +186,15 @@ fn with_state(mut row: Value, task: &Task) -> Value {
     }
     if let Some(failure) = task.failure {
         row["failure"] = json!(failure);
+    }
+    let open: Vec<Value> = task
+        .questions
+        .iter()
+        .filter(|q| q.is_open())
+        .map(|q| json!({ "number": q.number, "text": q.text, "context": q.context, "options": q.options, "recommended": q.recommended }))
+        .collect();
+    if !open.is_empty() {
+        row["questions"] = open.into();
     }
     row
 }
@@ -456,6 +467,7 @@ impl Manager {
         match assistant::class_of(tool).ok_or_else(|| invalid(format!("ferramenta desconhecida: {tool}")))? {
             ActionClass::Read if tool == "task_wait" => self.assistant_wait(task, arguments).await,
             ActionClass::Read if tool == "problems" => self.assistant_problems(task).await,
+            ActionClass::Read if tool == "service_output" => self.assistant_service_output(task, arguments).await,
             ActionClass::Read if matches!(tool, "integrations" | "work_items" | "work_item") => self.assistant_integrations(task, tool, arguments).await,
             ActionClass::Read if tool == "plan_proposal" => {
                 let mgr = self.clone();
@@ -631,11 +643,13 @@ impl Manager {
                                 "id": s.id, "name": s.input.name, "command": s.input.command, "cwd": s.input.cwd,
                                 "health_url": s.input.health_url,
                                 "project": projects.iter().find(|p| p.id == s.project_id).map(|p| p.name.as_str()),
+                                "now": self.service_state(s),
                             })
                         })
                         .collect(),
                 )
             }
+            "workflows" | "workflow_report" => self.read_workflows(&projects, tool, arguments)?,
             "guide_search" => {
                 let limit = arguments.get("limit").and_then(Value::as_u64).unwrap_or(6).clamp(1, 12) as usize;
                 let hits = crate::guide::search(required(arguments, "query")?, limit);
@@ -663,13 +677,14 @@ impl Manager {
                 self.schedules()?
                     .iter()
                     .map(|s| {
-                        json!({
-                            "id": s.id, "name": s.name, "enabled": s.enabled, "recurrence": s.recurrence,
+                        Ok(json!({
+                            "id": s.id, "name": s.name, "enabled": s.enabled, "when": s.recurrence.text(),
+                            "what": self.schedule_what(&projects, &s.target)?,
                             "next_run": s.next_run, "last_run": s.last_run, "last_status": s.last_status,
                             "last_error": s.last_error,
-                        })
+                        }))
                     })
-                    .collect(),
+                    .collect::<Result<_>>()?,
             ),
             other => return Err(invalid(format!("ferramenta desconhecida: {other}"))),
         }))
@@ -834,6 +849,10 @@ impl Manager {
             _ => None,
         };
         let project_of_task = |target: &Task| -> Result<Option<Uuid>> { Ok(self.project_for_dir(&target.spec.cwd)?.map(|p| p.id)) };
+        if matches!(tool, "service_control" | "workflow_run" | "workflow_control" | "question_answer" | "schedule_save" | "schedule_control") {
+            let (prepared, forced, project) = self.prepare_operation(conversation, tool, arguments)?;
+            return Ok((prepared, forced.or_else(|| outside(project))));
+        }
         let (prepared, forced) = self.assistant_prepare_tool(conversation, tool, arguments, &own, &foreign)?;
         // O motivo próprio da ferramenta vem antes; sem ele, o do alcance.
         let scope = match tool {
@@ -865,7 +884,10 @@ impl Manager {
             }
             "task_delegate" => {
                 let prepared = self.assistant_prepare_delegate(conversation, arguments)?;
-                let reason = prepared["work_id"].is_string().then(|| "coordenar um item do plano exige aprovação".to_owned());
+                let reason = match &prepared["bot"] {
+                    Value::Null => prepared["work_id"].is_string().then(|| "coordenar um item do plano exige aprovação".to_owned()),
+                    _ => self.bot_needs_click(&prepared)?,
+                };
                 (prepared, reason)
             }
             "task_message" => {
@@ -1072,6 +1094,9 @@ impl Manager {
         if prompt.chars().count() > MAX_PROMPT_CHARS {
             return Err(invalid(format!("o pedido passa de {MAX_PROMPT_CHARS} caracteres")));
         }
+        if let Some(bot) = text(arguments, "bot") {
+            return self.assistant_prepare_bot(project, bot, prompt, arguments);
+        }
         let preset = match text(arguments, "preset") {
             None => None,
             Some(wanted) => {
@@ -1176,6 +1201,7 @@ impl Manager {
         match tool {
             "worktree_merge" => self.merge_worktree(id()?).await.map(closed),
             "worktree_discard" => self.discard_worktree(id()?).await.map(closed),
+            "service_control" => self.assistant_run_service(arguments).await,
             "pull_publish" => {
                 let given = PullText { title: text(arguments, "pull_title").map(str::to_owned), body: text(arguments, "pull_body").map(str::to_owned) };
                 // O texto aprovado era para abrir, ou para outro PR: publicá-lo agora trocaria o que ninguém revisou.
@@ -1208,6 +1234,13 @@ impl Manager {
             "task_delegate" => {
                 // O projeto pode ter saído do cadastro entre o pedido e o clique.
                 let project = self.project(uuid("project")?)?;
+                if arguments["bot"].is_string() {
+                    let task = self.assistant_ask_bot(conversation, project.id, uuid("bot")?, required(arguments, "prompt")?)?;
+                    return Ok(compact(&json!({
+                        "id": task.id, "status": task.status, "project": project.name, "autonomy": task.spec.autonomy,
+                        "returns": "o resultado chega a esta conversa sozinho quando o bot terminar",
+                    })));
+                }
                 let mut spec = json!({
                     "agent": arguments["agent"],
                     "prompt": arguments["prompt"],
@@ -1359,7 +1392,7 @@ impl Manager {
                 self.remove_project(id)?;
                 Ok(compact(&json!({ "id": id, "removed": true })))
             }
-            other => Err(invalid(format!("ferramenta desconhecida: {other}"))),
+            other => self.execute_operation(conversation, other, arguments),
         }
     }
 

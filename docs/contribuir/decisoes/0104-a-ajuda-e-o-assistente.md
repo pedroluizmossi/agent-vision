@@ -35,4 +35,4 @@ isso, mas só na tela de chat, longe da tela em que a dúvida aparece.
 - O preset "Assistente de ajuda" de quem já o tem continua na lista, como um preset comum, e pode ser apagado.
 - As conversas antigas da Ajuda continuam no histórico. O tipo `help` de `chat_kind` segue existindo por causa delas.
 - O binário cresce com o texto da documentação.
-- O assistente ainda não cria agendamentos nem opera serviços. Isso é um passo seguinte.
+- O que ele faz por você cresceu na [ADR 0106](0106-o-assistente-opera-o-que-ja-existe.md).

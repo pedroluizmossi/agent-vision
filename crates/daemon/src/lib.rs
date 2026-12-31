@@ -635,6 +635,8 @@ pub(crate) fn router_parts(
         work_watch: std::sync::Arc::new(work_watch::WorkWatch::new(config.work_watch_secs)),
         vault,
     };
+    // O assistente opera os serviços pelo core, e quem os roda é o daemon.
+    state.manager.set_service_runner(std::sync::Arc::new(service_tools::UserServices(state.services.downgrade())));
     // Os fatos que faltam ao core para dizer o que não está bem.
     state.manager.set_problem_host(problem_facts::DaemonFacts::new(&state));
     let origins: Vec<HeaderValue> = config

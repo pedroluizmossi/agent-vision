@@ -93,6 +93,9 @@ execução anterior.
 Na lateral, as tarefas de uma execução ficam numa linha só, com o começo do pedido. Clicar nela abre a execução, e a linha de
 baixo mostra as tarefas.
 
+No terminal, `av workflow run revisar alvo=main -w` roda e acompanha, e `av workflow show <id>` mostra os passos
+([CLI](../cli.md#workflows)). O [Assistente](assistente.md#serviços-workflows-e-agendamentos) também roda um workflow a pedido.
+
 ## Rodar sozinho
 
 - **Numa hora marcada:** crie um [agendamento](agendamentos.md) com **Um workflow** e preencha as entradas.

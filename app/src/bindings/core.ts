@@ -5074,7 +5074,7 @@ resumed_from: string | null,
  */
 origin?: WorkflowRunOrigin | null, 
 /**
- * O agendamento ou o bot que pediu, nas origens `schedule` e `bot`.
+ * O agendamento, o bot ou a conversa do assistente que pediu, nas origens `schedule`, `bot` e `assistant`.
  */
 origin_id?: string, 
 /**
@@ -5145,7 +5145,7 @@ resumed_from: string | null,
  */
 origin?: WorkflowRunOrigin | null, 
 /**
- * O agendamento ou o bot que pediu, nas origens `schedule` e `bot`.
+ * O agendamento, o bot ou a conversa do assistente que pediu, nas origens `schedule`, `bot` e `assistant`.
  */
 origin_id?: string, 
 /**
@@ -5156,7 +5156,7 @@ attachments?: Array<Attachment>, };
 /**
  * Quem pediu uma execução, para a lista e o histórico mostrarem.
  */
-export type WorkflowRunOrigin = "user" | "task" | "terminal" | "plugin" | "schedule" | "bot";
+export type WorkflowRunOrigin = "user" | "task" | "terminal" | "plugin" | "schedule" | "bot" | "assistant";
 
 export type WorkflowRunStatus = "running" | "succeeded" | "failed" | "cancelled" | "waiting_human";
 

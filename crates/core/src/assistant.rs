@@ -293,7 +293,8 @@ pub const TOOLS: &[Tool] = &[
         name: "conversations",
         doc: "Lista tarefas, chats e sessões locais dos projetos cadastrados. Em all, prefere a tarefa ou chat à sessão vinculada. Use o id retornado em conversation. \
               Tarefas e chats trazem, só quando houver, `waiting` (o que se espera; `permission` é uma pergunta do agent ao \
-              usuário no meio do turno), `asking` (o turno acabou com uma pergunta ao usuário) e `failure` (a causa provável da falha).",
+              usuário no meio do turno), `asking` (o turno acabou com uma pergunta ao usuário), `questions` (as perguntas registradas \
+              em aberto) e `failure` (a causa provável da falha).",
         params: &[
             param("type", ParamKind::Text, false, "all (padrão), task (inclui subtarefas), chat ou session."),
             param("project", ParamKind::Text, false, "Projeto pelo id ou nome. Quando chamado de um projeto, o assistente fica restrito a ele."),
@@ -301,6 +302,7 @@ pub const TOOLS: &[Tool] = &[
             param("search", ParamKind::Text, false, "Busca no conteúdo das tarefas, chats e sessões locais."),
             param("status", ParamKind::Text, false, "Estado da tarefa ou chat. Exclui sessões locais."),
             param("active", ParamKind::Flag, false, "Se true, só tarefas e chats em andamento e sessões ativas nos últimos cinco minutos."),
+            param("waiting", ParamKind::Flag, false, "Se true, só o que espera o usuário: perguntas, permissões, falhas sem reenvio e trabalhos para revisar. Não combina com os outros filtros, menos project."),
             param("limit", ParamKind::Number, false, "Quantidade de conversas (padrão 20, máximo 50)."),
         ],
     },
@@ -318,8 +320,27 @@ pub const TOOLS: &[Tool] = &[
         // O nome services já pertence às ferramentas de serviços do projeto.
         name: "list_services",
         doc: "Lista os serviços cadastrados (servidores de desenvolvimento e afins): nome, comando, pasta, URL de \
-              saúde e projeto.",
+              saúde, projeto e como cada um está agora (`now`: estado, porta e endereço).",
         params: &[param("project", ParamKind::Text, false, "Só os deste projeto: o id ou o nome.")],
+    },
+    Tool {
+        name: "service_output",
+        doc: "As últimas linhas da saída de um serviço, sem os segredos: para ver por que ele não subiu ou o que respondeu.",
+        params: &[
+            param("name", ParamKind::Text, true, "O nome do serviço, de `list_services`."),
+            param("project", ParamKind::Text, false, "O projeto dele, se o nome se repetir."),
+            param("lines", ParamKind::Number, false, "Quantas linhas (padrão 200, máximo 1000)."),
+        ],
+    },
+    Tool {
+        name: "workflows",
+        doc: "Os workflows da biblioteca, com as entradas de cada um (`required` diz as obrigatórias), e as últimas execuções.",
+        params: &[param("project", ParamKind::Text, false, "Só as execuções deste projeto: o id ou o nome.")],
+    },
+    Tool {
+        name: "workflow_report",
+        doc: "Uma execução de workflow: o estado, os passos com a saída de cada um, o que falhou e o que espera o usuário.",
+        params: &[param("id", ParamKind::Text, true, "O id da execução, de `workflows` ou de `workflow_run`.")],
     },
     Tool {
         name: "bots",
@@ -330,7 +351,8 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "schedules",
-        doc: "Lista os agendamentos: nome, se está ligado, recorrência, a próxima e a última execução e o último erro.",
+        doc: "Lista os agendamentos: nome, se está ligado, quando roda (`when`), o que abre (`what`), a próxima e a última execução e \
+              o último erro.",
         params: &[],
     },
     Tool {
@@ -415,6 +437,7 @@ pub const TOOLS: &[Tool] = &[
             param("plan", ParamKind::Text, false, r#"Para um plano novo, envie texto JSON com kind (feature ou epic), title, description, criteria (lista de textos) e children. Cada filho repete o formato. Épico contém features, feature contém tarefas de kind task. Tarefas aceitam dependencies (títulos únicos do plano ou UUIDs locais), review_required e integration_required. Exige aprovação para criar e executar. Não combine com work_id."#),
             param("work_id", ParamKind::Text, false, "UUID de feature ou épico já planejado no projeto. Coordena as tarefas e retoma após aceites. Sempre exige aprovação. Use apenas o ID fornecido pelo usuário."),
             param("preset", ParamKind::Text, false, "O agent (preset) pelo nome ou id, de `presets`. Sem ele, a mesma CLI desta conversa."),
+            param("bot", ParamKind::Text, false, "Em vez de um preset, o bot pelo nome ou id, de `bots`: ele roda com a missão, o agent e a autonomia dele. Não combina com os outros opcionais."),
             param("autonomy", ParamKind::Text, false, "read_only (só lê, sem rodar comandos) ou full (edita arquivos e roda comandos: testes, builds, instalações). Padrão: o do preset; sem preset, full. Vale o teto que o usuário gravou para o projeto, se gravou."),
             param("isolated", ParamKind::Flag, false, "Roda numa worktree própria, para o usuário revisar antes de mesclar. Padrão: o do preset; sem preset, ligado quando a tarefa pode editar."),
         ],
@@ -456,6 +479,76 @@ pub const TOOLS: &[Tool] = &[
               (`problems` diz qual é): sem login ou com o limite esgotado, ela falha de novo. Numa tarefa que esta conversa delegou \
               segue o nível; em qualquer outra, espera o usuário aprovar.",
         params: &[param("id", ParamKind::Text, true, "O id da tarefa, ou o começo dele.")],
+    },
+    Tool {
+        name: "question_answer",
+        doc: "Leva ao agent a resposta do usuário a uma pergunta registrada (`questions` em `conversation`). Use só com o que o usuário \
+              respondeu, nas palavras dele, nunca por conta própria: sempre espera ele aprovar.",
+        params: &[
+            param("id", ParamKind::Text, true, "O id da tarefa que perguntou, ou o começo dele."),
+            param("answer", ParamKind::Text, true, "A letra ou o texto de uma opção, ou uma resposta escrita."),
+            param("question", ParamKind::Number, false, "O número da pergunta. Só é preciso se houver mais de uma aberta."),
+        ],
+    },
+    Tool {
+        name: "service_control",
+        doc: "Sobe, para ou reinicia um serviço cadastrado, na pasta do projeto. Conforme o nível, executa na hora ou espera o usuário \
+              aprovar. Depois de subir, confira em `service_output`.",
+        params: &[
+            param("name", ParamKind::Text, true, "O nome do serviço, de `list_services`."),
+            param("action", ParamKind::Text, true, "start, stop ou restart."),
+            param("project", ParamKind::Text, false, "O projeto dele, se o nome se repetir."),
+        ],
+    },
+    Tool {
+        name: "workflow_run",
+        doc: "Roda um workflow da biblioteca num projeto. Os passos rodam com o acesso que o workflow pede. Conforme o nível, executa na \
+              hora ou espera o usuário aprovar.",
+        params: &[
+            param("workflow", ParamKind::Text, true, "O nome ou o título, de `workflows`."),
+            param("project", ParamKind::Text, true, "O projeto: o id ou o nome."),
+            param("inputs", ParamKind::TextList, false, "As entradas, cada uma como `id=valor`."),
+        ],
+    },
+    Tool {
+        name: "workflow_control",
+        doc: "Cancela uma execução de workflow, ou retoma uma que não terminou bem, reaproveitando os passos prontos. Numa execução que \
+              esta conversa pediu segue o nível; em qualquer outra, espera o usuário aprovar.",
+        params: &[
+            param("id", ParamKind::Text, true, "O id da execução."),
+            param("action", ParamKind::Text, true, "cancel ou resume."),
+        ],
+    },
+    Tool {
+        name: "schedule_save",
+        doc: "Cria um agendamento, ou muda o `schedule` dado: o que não vier fica como está. Ele abre uma tarefa num projeto, um pedido a \
+              um bot ou um workflow. Roda depois, sem ninguém olhando: sempre espera o usuário aprovar.",
+        params: &[
+            param("schedule", ParamKind::Text, false, "Para mudar um que existe: o nome ou o id, de `schedules`."),
+            param("name", ParamKind::Text, false, "O nome. Obrigatório num novo."),
+            param("every", ParamKind::Text, false, "once (uma vez), interval, daily ou monthly. Obrigatório num novo."),
+            param("at", ParamKind::Text, false, "Com once: AAAA-MM-DDTHH:MM na hora do computador, ou +90m, +2h, +1d a partir de agora."),
+            param("minutes", ParamKind::Number, false, "Com interval: de 15 a 10080."),
+            param("time", ParamKind::Text, false, "Com daily ou monthly: a hora, HH:MM."),
+            param("weekdays", ParamKind::TextList, false, "Com daily: seg, ter, qua, qui, sex, sáb, dom. Sem eles, todo dia."),
+            param("day", ParamKind::Number, false, "Com monthly: o dia, de 1 a 28."),
+            param("project", ParamKind::Text, false, "Onde a tarefa ou o workflow roda: o id ou o nome."),
+            param("prompt", ParamKind::Text, false, "O pedido completo da tarefa ou ao bot: quem o recebe não vê esta conversa."),
+            param("preset", ParamKind::Text, false, "O agent (preset) da tarefa. Sem ele, os padrões do projeto."),
+            param("bot", ParamKind::Text, false, "Em vez de uma tarefa, um pedido a este bot."),
+            param("workflow", ParamKind::Text, false, "Em vez de uma tarefa, este workflow."),
+            param("inputs", ParamKind::TextList, false, "As entradas do workflow, cada uma como `id=valor`."),
+            param("catch_up", ParamKind::Flag, false, "Se a hora passar com o computador desligado, roda uma vez ao voltar."),
+            param("skip_if_running", ParamKind::Flag, false, "Pula a vez se a anterior ainda roda (padrão: sim)."),
+        ],
+    },
+    Tool {
+        name: "schedule_control",
+        doc: "Liga, desliga, apaga ou roda agora um agendamento: sempre espera o usuário aprovar.",
+        params: &[
+            param("schedule", ParamKind::Text, true, "O nome ou o id, de `schedules`."),
+            param("action", ParamKind::Text, true, "on, off, run ou delete."),
+        ],
     },
     Tool {
         name: "workspace_create",
@@ -540,31 +633,35 @@ pub const TOOLS: &[Tool] = &[
 pub fn class_of(tool: &str) -> Option<ActionClass> {
     match tool {
         "projects" | "workspaces" | "presets" | "conversations" | "conversation" | "task_wait" | "list_services" | "bots" | "schedules" | "integrations"
-        | "work_items" | "work_item" | "plan_proposal" | "guide_search" | "guide_page" | "problems" => Some(ActionClass::Read),
+        | "work_items" | "work_item" | "plan_proposal" | "guide_search" | "guide_page" | "problems" | "service_output" | "workflows"
+        | "workflow_report" => Some(ActionClass::Read),
         "plan_revise" => Some(ActionClass::Draft),
-        "project_add" | "task_delegate" | "task_message" | "task_cancel" | "task_retry" | "workspace_create" | "preset_create" | "pull_publish" => Some(ActionClass::Change),
-        "service_create" | "worktree_merge" | "worktree_discard" | "task_delete" | "project_remove" => Some(ActionClass::Guarded),
+        "project_add" | "task_delegate" | "task_message" | "task_cancel" | "task_retry" | "workspace_create" | "preset_create" | "pull_publish"
+        | "service_control" | "workflow_run" | "workflow_control" => Some(ActionClass::Change),
+        "service_create" | "worktree_merge" | "worktree_discard" | "task_delete" | "project_remove" | "question_answer" | "schedule_save"
+        | "schedule_control" => Some(ActionClass::Guarded),
         _ => None,
     }
 }
 
 /// O que o servidor MCP diz ao assistente junto com [`TOOLS`].
 pub const INSTRUCTIONS: &str = "Você controla o agent-vision por estas ferramentas. `projects`, `workspaces`, \
-`presets`, `conversations`, `conversation`, `task_wait`, `list_services`, `bots`, `schedules`, `integrations`, `work_items`, `work_item`, `plan_proposal`, `guide_search`, `guide_page` e `problems` \
-só leem: use-as para responder antes de perguntar ao usuário. Quando algo não funciona, ou ele perguntar se está tudo certo, leia \
+`presets`, `conversations`, `conversation`, `task_wait`, `list_services`, `bots`, `schedules`, `integrations`, `work_items`, `work_item`, `plan_proposal`, `guide_search`, `guide_page`, `problems`, `service_output`, `workflows` e `workflow_report` \
+só leem: use-as para responder antes de perguntar ao usuário. Para dizer o que espera por ele, use `conversations` com `waiting`. Quando algo não funciona, ou ele perguntar se está tudo certo, leia \
 `problems` antes de responder: cada linha traz a causa e o que resolve. O login é sempre do usuário: mostre o comando num bloco \
 ```sh e, depois que ele entrar, reenvie a tarefa com `task_retry`. Numa pergunta sobre o próprio agent-vision, procure em `guide_search` e \
 responda pelo que está lá, em poucos passos e com os nomes que aparecem na tela; se não achar, diga que não achou. Termine com os links que \
 ajudam, em Markdown e com o endereço como veio: `[Abrir Agendamentos](av:open/schedules)` leva à tela e `[Agendamentos](av:docs/...)`, à \
 documentação. A mensagem pode terminar com uma linha `[Tela atual: ...]` (ou `[Current screen: ...]`), escrita pelo \
 app: é onde o usuário está, e é a ela que \"esta tela\", \"esta tarefa\" ou \"este projeto\" se refere. Quando ele pedir algo a um agent pelo nome, \
-procure primeiro em `conversations` com `active` e em `presets`: se já há uma conversa dele sobre o assunto, use `task_message`; senão, \
-`task_delegate`; com mais de uma possível, pergunte qual. `project_add`, `task_delegate`, `task_message`, `task_cancel`, `task_retry`, \
-`workspace_create` e `preset_create` mudam o agent-vision: conforme o nível que o usuário escolheu, executam na hora \
+procure primeiro em `conversations` com `active`, em `presets` e em `bots`: se já há uma conversa dele sobre o assunto, use `task_message`; senão, \
+`task_delegate`, com `preset` ou `bot`; com mais de uma possível, pergunte qual. `project_add`, `task_delegate`, `task_message`, `task_cancel`, `task_retry`, \
+`service_control`, `workflow_run`, `workflow_control`, `workspace_create` e `preset_create` mudam o agent-vision: conforme o nível que o usuário escolheu, executam na hora \
 ou ficam pendentes até ele aprovar na conversa. `pull_publish` também segue o nível, mas a \
 configuração do plugin pode pedir a aprovação: ao abrir, mande `title` e `body` no modelo do projeto. `service_create`, \
-`worktree_merge`, `worktree_discard`, `task_delete` e `project_remove` sempre esperam a aprovação dele, e mensagem, \
-cancelamento, reenvio ou pull request de uma tarefa que você não delegou também. Quando a resposta for \"pendente\", diga ao usuário o que está esperando a \
+`schedule_save`, `schedule_control`, `question_answer`, `worktree_merge`, `worktree_discard`, `task_delete` e `project_remove` sempre esperam a aprovação dele, e mensagem, \
+cancelamento, reenvio ou pull request de uma tarefa que você não delegou também. As perguntas dos agents são do usuário: mostre-as a ele e só leve \
+com `question_answer` o que ele responder. Quando a resposta for \"pendente\", diga ao usuário o que está esperando a \
 aprovação dele e pare: o resultado chega numa mensagem, e repetir a chamada só cria outro pedido. Só peça o que não \
 tem volta quando o usuário pediu isso com clareza. No nível total a sua própria sessão roda comandos e edita arquivos: faça direto o que é rápido. No nível perguntar \
 ela é só leitura. Para trabalho longo, em paralelo ou no código de um projeto, cadastre o projeto se preciso e \
@@ -677,6 +774,40 @@ pub fn summarize(tool: &str, arguments: &Value) -> String {
         }
         "task_cancel" => format!("Cancelar a tarefa {}", text("title")),
         "task_retry" => format!("Reenviar a tarefa {}", text("title")),
+        "question_answer" => format!("Responder a {} (“{}”): {}", text("title"), text("question"), text("answer")),
+        "service_control" => {
+            let verb = match text("action") {
+                "start" => "Subir",
+                "stop" => "Parar",
+                _ => "Reiniciar",
+            };
+            format!("{verb} o serviço {} de {}", text("name"), text("project_name"))
+        }
+        "workflow_run" => {
+            let inputs: Vec<String> = arguments["inputs"]
+                .as_object()
+                .map(|inputs| inputs.iter().map(|(id, value)| format!("{id}: {}", clip(value.as_str().unwrap_or_default(), 60))).collect())
+                .unwrap_or_default();
+            let inputs = if inputs.is_empty() { String::new() } else { format!(" ({})", inputs.join(", ")) };
+            format!("Rodar o workflow {} em {}{inputs}", text("title"), text("project_name"))
+        }
+        "workflow_control" => {
+            let verb = if text("action") == "resume" { "Retomar" } else { "Cancelar" };
+            format!("{verb} a execução do workflow {} em {}", text("title"), text("project_name"))
+        }
+        "schedule_save" => {
+            let verb = if arguments["schedule"].is_null() { "Criar" } else { "Mudar" };
+            format!("{verb} o agendamento {} ({}): {}", text("name"), text("when"), text("what"))
+        }
+        "schedule_control" => {
+            let verb = match text("action") {
+                "on" => "Ligar",
+                "off" => "Desligar",
+                "delete" => "Apagar",
+                _ => "Rodar agora",
+            };
+            format!("{verb} o agendamento {}", text("name"))
+        }
         "workspace_create" => {
             let names: Vec<&str> = arguments["project_names"].as_array().map(|list| list.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
             match names.as_slice() {

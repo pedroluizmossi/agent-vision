@@ -521,6 +521,12 @@ impl Client {
         .await
     }
 
+    /// Responde a uma pergunta que o agent deixou.
+    pub async fn answer_question(&self, id: Uuid, number: u32, answer: &av_core::questions::QuestionAnswer) -> anyhow::Result<Task> {
+        let body = serde_json::json!({ "option": answer.option, "text": answer.text });
+        self.post(&format!("/tasks/{id}/questions/{number}/answer"), Some(&body)).await
+    }
+
     pub async fn retry(&self, id: Uuid) -> anyhow::Result<Task> {
         self.post(&format!("/tasks/{id}/retry"), None::<&()>).await
     }
@@ -652,6 +658,35 @@ impl Client {
     /// O mesmo num agendamento de workflow: devolve a execução.
     pub async fn run_schedule_workflow(&self, id: Uuid) -> anyhow::Result<av_core::workflows::WorkflowRun> {
         self.post(&format!("/schedules/{id}/run"), None::<&()>).await
+    }
+
+    /// A biblioteca de workflows, como o daemon a mostra.
+    pub async fn workflows(&self) -> anyhow::Result<serde_json::Value> {
+        self.get("/workflows").await
+    }
+
+    pub async fn run_workflow(&self, name: &str, project: Uuid, inputs: std::collections::BTreeMap<String, String>) -> anyhow::Result<av_core::workflows::WorkflowRun> {
+        let body = serde_json::json!({ "project": project, "inputs": inputs });
+        self.post(&format!("/workflows/{}/run", encode(name)), Some(&body)).await
+    }
+
+    /// As execuções mais recentes.
+    pub async fn workflow_runs(&self, project: Option<Uuid>, open: bool, limit: u32) -> anyhow::Result<Vec<av_core::workflows::WorkflowRun>> {
+        let project = project.map(|id| format!("&project={id}")).unwrap_or_default();
+        self.get(&format!("/workflow-runs?limit={limit}&open={open}{project}")).await
+    }
+
+    /// A execução com os passos, como o daemon a mostra.
+    pub async fn workflow_detail(&self, id: Uuid) -> anyhow::Result<serde_json::Value> {
+        self.get(&format!("/workflow-runs/{id}")).await
+    }
+
+    pub async fn cancel_workflow(&self, id: Uuid) -> anyhow::Result<av_core::workflows::WorkflowRun> {
+        self.post(&format!("/workflow-runs/{id}/cancel"), None::<&()>).await
+    }
+
+    pub async fn resume_workflow(&self, id: Uuid) -> anyhow::Result<av_core::workflows::WorkflowRun> {
+        self.post(&format!("/workflow-runs/{id}/resume"), None::<&()>).await
     }
 
     pub async fn workflow_run(&self, id: Uuid) -> anyhow::Result<av_core::workflows::WorkflowRun> {

@@ -5,6 +5,7 @@ mod bots;
 mod plugins;
 mod search;
 mod watch_usage;
+mod workflows;
 
 use crate::render::diff::NO_CHANGES;
 use crate::render::events::delivery_line;

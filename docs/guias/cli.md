@@ -27,10 +27,10 @@ mostram a ajuda de cada comando.
 
 `--json` é global e vale em qualquer posição (`av --json ps` ou `av ps --json`). Ele muda a saída de:
 
-`run`, `ps`, `show`, `wait`, `tree`, `diff`, `logs`, `kill`, `start`, `rm`, `send`, `retry`, `merge`,
+`run`, `ps`, `show`, `wait`, `tree`, `diff`, `logs`, `kill`, `start`, `rm`, `send`, `answer`, `retry`, `merge`,
 `discard`, `watch`, `usage`, `agents`, `doctor`, `presets`, `models`,
 `projects`, `pause`, `resume`, `prune`, `search`, `pin`, `unpin`, `note`,
-`label`, `comment`, `config import`, `favorites` e `plugin`.
+`label`, `comment`, `config import`, `favorites`, `workflow` e `plugin`.
 
 - `av logs`, `av run`, `av send` e `av retry` com `-f --json` saem em JSONL: um evento
   por linha até a tarefa terminar.
@@ -242,12 +242,27 @@ Espera as tarefas terminarem e imprime o status de cada uma. Código de saída:
 
 Serve para scripts: `av wait 1f81 && av merge 1f81`.
 
+## Workflows
+
+```sh
+av workflow ls                               # a biblioteca, com as entradas de cada um (* nas obrigatórias)
+av workflow run revisar alvo=main -C loja -w # roda no projeto e acompanha até o fim
+av workflow runs --open                      # as execuções que ainda não acabaram
+av workflow show 3c9e                        # os passos, o que falhou e o que espera você
+av workflow resume 3c9e                      # tenta de novo, reaproveitando os passos prontos
+```
+
+Sem `-C`, vale o projeto da pasta atual. Criar e editar um workflow é no app, e é lá que você responde a uma confirmação
+([Workflows](app/workflows.md)).
+
 ## Mexer numa tarefa
 
 ```sh
 av kill 1f81                             # cancela uma tarefa em execução
 av start 1f81                            # tarefa na fila começa já
 av send 1f81 "agora rode os testes" -f   # continua a conversa (retoma a sessão)
+av answer 1f81                           # mostra as perguntas que o agent deixou
+av answer 1f81 b                         # responde com a opção B (ou escreva a resposta)
 av retry 1f81 -f                         # reenvia como tarefa nova, com a mesma especificação
 av rm 1f81                               # apaga uma tarefa parada e o histórico dela
 ```

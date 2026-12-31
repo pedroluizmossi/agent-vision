@@ -17,6 +17,7 @@ import { useMinimizedActions } from "@/lib/minimized-actions";
 import { PlanPanel } from "./PlanPanel";
 import { AssistantPlanPreview } from "./AssistantPlanPreview";
 import { AssistantPullPreview } from "./AssistantPullPreview";
+import { AssistantRequestPreview } from "./AssistantRequestPreview";
 
 const STATE_TONE: Record<AssistantAction["state"], string> = {
   pending: "text-primary",
@@ -107,6 +108,7 @@ export function AssistantActions({ task, prepare }: { task: Task; /** Põe um pe
                     )}
                     <AssistantPlanPreview action={action} />
                     <AssistantPullPreview action={action} />
+                    <AssistantRequestPreview action={action} />
                     <div className={cx("flex flex-wrap items-center justify-between gap-2", !isPlan && "ps-6")}>
                       <div className={"min-w-44 flex-1 space-y-0.5 text-xs"}>
                         {items && <p role="status" className="font-medium">{t("assistant.plan.progress", {
