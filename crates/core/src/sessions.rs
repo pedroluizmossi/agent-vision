@@ -1068,6 +1068,7 @@ const SNIPPET_AFTER: usize = 110;
 pub(crate) fn fold(c: char) -> char {
     let c = c.to_lowercase().next().unwrap_or(c);
     match c {
+        c if c.is_whitespace() => ' ',
         'à'..='å' | 'ā' | 'ă' | 'ą' => 'a',
         'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => 'c',
         'ď' | 'đ' => 'd',
@@ -1087,14 +1088,23 @@ pub(crate) fn fold(c: char) -> char {
     }
 }
 
-/// Palavras da busca já normalizadas; vazio se não sobrar nenhuma.
+/// Palavras e frases entre aspas da busca, já normalizadas; vazio se não sobrar nenhuma.
 fn search_terms(query: &str) -> Vec<Vec<char>> {
-    query
-        .split(|c: char| !c.is_alphanumeric() && c != '_')
-        .filter(|w| !w.is_empty())
-        .take(12)
-        .map(|w| w.chars().map(fold).collect())
-        .collect()
+    let mut terms: Vec<Vec<char>> = Vec::new();
+    for part in crate::store::phrases(query) {
+        match part {
+            crate::store::Quoted::Phrase(phrase) if phrase.contains(char::is_alphanumeric) => {
+                terms.push(phrase.split_whitespace().collect::<Vec<_>>().join(" ").chars().map(fold).collect());
+            }
+            crate::store::Quoted::Phrase(_) => {}
+            crate::store::Quoted::Loose(text) => {
+                let words = text.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|w| !w.is_empty());
+                terms.extend(words.map(|w| w.chars().map(fold).collect()));
+            }
+        }
+    }
+    terms.truncate(12);
+    terms
 }
 
 /// Intervalos (em caracteres) onde alguma palavra aparece, ordenados e sem sobreposição.
@@ -2617,6 +2627,9 @@ mod tests {
     fn trecho_longo_e_cortado_em_volta_do_resultado() {
         let text: Vec<char> = format!("{}alvo{}", "x".repeat(80), "y".repeat(200)).chars().collect();
         let folded: Vec<char> = text.iter().copied().map(fold).collect();
+        let words = |query: &str| search_terms(query).iter().map(|t| t.iter().collect::<String>()).collect::<Vec<_>>();
+        assert_eq!(words("Olá \"Erro  de Login\" \"\" fim"), ["ola", "erro de login", "fim"]);
+        assert_eq!(words("sem \"par"), ["sem", "par"]);
         let ranges = matches(&folded, &search_terms("ALVO"));
         let out = snippet(&text, &ranges);
         assert!(out.starts_with('…') && out.ends_with('…'));

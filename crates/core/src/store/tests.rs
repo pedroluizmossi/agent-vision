@@ -524,6 +524,21 @@ fn busca_ignora_o_resultado_dos_comandos_da_mensagem() {
 }
 
 #[test]
+fn busca_entre_aspas_acha_a_frase_na_ordem() {
+    let store = Store::in_memory().unwrap();
+    for prompt in ["erro de login na tela", "o login deu erro de rede", "tela de loginhos com erro"] {
+        let mut t = task("2026-11-24T10:00:00Z", "codex", None, "completed", 0.0);
+        t.spec.prompt = prompt.into();
+        store.save_task(&t).unwrap();
+    }
+    let found = |query: &str| store.search(query, 10).unwrap().len();
+    assert_eq!((found("erro login"), found("\"erro de login\""), found("\"login\" erro")), (3, 1, 2));
+    // Aspa sem par, ou sem nada dentro, não muda a busca.
+    assert_eq!((found("\"erro de login"), found("\"\" erro"), found("\"\"")), (3, 3, 0));
+    assert_eq!(fts_query("a \"b-c d\" e"), Some("\"a\"* \"b c d\" \"e\"*".into()));
+}
+
+#[test]
 fn busca_acha_prompt_resultado_e_eventos_sem_acento() {
     let store = Store::in_memory().unwrap();
     let mut a = task("2026-11-24T10:00:00Z", "claude_code", None, "running", 0.0);

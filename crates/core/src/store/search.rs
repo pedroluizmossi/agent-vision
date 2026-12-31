@@ -105,15 +105,40 @@ pub(super) fn init_search(conn: &Connection) -> anyhow::Result<()> {
 }
 
 /// Transforma o que a pessoa digitou numa consulta FTS5 segura: cada palavra vira um prefixo
-/// entre aspas, todas obrigatórias. `None` se não sobrar palavra.
+/// entre aspas, todas obrigatórias, e o que a pessoa pôs entre aspas, uma frase nessa ordem. `None` se não sobrar palavra.
 pub fn fts_query(text: &str) -> Option<String> {
-    let terms: Vec<String> = text
-        .split(|c: char| !c.is_alphanumeric() && c != '_')
-        .filter(|w| !w.is_empty())
-        .take(12)
-        .map(|w| format!("\"{w}\"*"))
-        .collect();
+    let words = |text: &str| -> Vec<String> {
+        text.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|w| !w.is_empty()).take(12).map(str::to_owned).collect()
+    };
+    let mut terms: Vec<String> = Vec::new();
+    for part in phrases(text) {
+        match part {
+            Quoted::Phrase(phrase) => terms.extend(Some(words(phrase)).filter(|w| !w.is_empty()).map(|w| format!("\"{}\"", w.join(" ")))),
+            Quoted::Loose(text) => terms.extend(words(text).into_iter().map(|w| format!("\"{w}\"*"))),
+        }
+    }
+    terms.truncate(12);
     (!terms.is_empty()).then(|| terms.join(" "))
+}
+
+/// Um pedaço do que a pessoa digitou na busca.
+pub(crate) enum Quoted<'a> {
+    Loose(&'a str),
+    /// Entre aspas, que fecham.
+    Phrase(&'a str),
+}
+
+/// Separa as frases entre aspas do resto; a aspa sem par é texto comum.
+pub(crate) fn phrases(text: &str) -> Vec<Quoted<'_>> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some((before, (phrase, after))) = rest.split_once('"').and_then(|(before, tail)| Some((before, tail.split_once('"')?))) {
+        out.push(Quoted::Loose(before));
+        out.push(Quoted::Phrase(phrase));
+        rest = after;
+    }
+    out.push(Quoted::Loose(rest));
+    out
 }
 
 /// Marcadores do trecho encontrado em [`SearchHit::snippet`]: o app destaca o que fica entre eles.

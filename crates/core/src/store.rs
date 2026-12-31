@@ -41,6 +41,7 @@ pub use catalog::ApiToken;
 pub use changes::{CHANGES_KEEP_DAYS, CHANGES_MAX_ROWS};
 pub use filter::{StoreFilter, StoreSource};
 pub use search::{MARK_END, MARK_START, fts_query};
+pub(crate) use search::{Quoted, phrases};
 pub use sessions::{HotSessionFile, IndexedSession, SessionFile, SessionStatRow};
 pub use usage::{HistoryFilter, HistorySource, UsageAttribution, UsageHistory, UsageProject, UsagePurge, UsagePurged, UsageRecalculated};
 pub use vault::{MAX_VAULT_EVENTS, VaultAction, VaultEvent, VaultName};
