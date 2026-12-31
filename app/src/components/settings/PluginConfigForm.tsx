@@ -136,19 +136,27 @@ function ConfigField({ plugin, field, value, onChange }: { plugin: string; field
   }
   if (field.type === "projects") return <ProjectsField label={label} description={description} value={strings(value)} onChange={onChange} />;
   if (field.type === "labels") return <LabelsField label={label} description={description} value={strings(value)} onChange={onChange} />;
-  const number = field.type === "number";
+  if (field.type === "number") return <NumberField label={label} description={description} value={value} onChange={onChange} />;
   return (
     <InlineField label={label} description={description}>
-      <Input
-        className={number ? "w-44" : "w-64 max-w-full"}
-        type={number ? "number" : "text"}
-        value={value == null ? "" : String(value)}
+      <Input className="w-64 max-w-full" type="text" value={value == null ? "" : String(value)} onChange={(e) => onChange(e.currentTarget.value)} />
+    </InlineField>
+  );
+}
+
+const toNumber = (text: string) => (text.trim() === "" || Number.isNaN(Number(text)) ? null : Number(text));
+
+/** O texto fica como foi digitado enquanto disser o mesmo número: refazê-lo do número apagaria o zero de "1.0" a caminho de "1.05". */
+function NumberField({ label, description, value, onChange }: { label: string; description?: string; value: unknown; onChange: (v: unknown) => void }) {
+  const [text, setText] = useState<string | null>(null);
+  const typed = text !== null && toNumber(text) === (value ?? null) ? text : null;
+  return (
+    <InlineField label={label} description={description}>
+      <Input className="w-44" type="number" value={typed ?? (value == null ? "" : String(value))}
         onChange={(e) => {
-          const text = e.currentTarget.value;
-          if (!number) onChange(text);
-          else onChange(text.trim() === "" || Number.isNaN(Number(text)) ? null : Number(text));
-        }}
-      />
+          setText(e.currentTarget.value);
+          onChange(toNumber(e.currentTarget.value));
+        }} />
     </InlineField>
   );
 }
