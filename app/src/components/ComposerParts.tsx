@@ -144,6 +144,8 @@ export function useAttachmentDraft(
     take: () => {
       const kept = pending;
       setPending([]);
+      // O aviso de um arquivo recusado era desta mensagem: ela saiu sem ele.
+      setError(null);
       return kept;
     },
     /** Os que voltam entram antes dos anexados enquanto o envio corria. */
