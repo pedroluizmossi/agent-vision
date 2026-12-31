@@ -199,6 +199,9 @@ pub struct Pty {
 /// Quanto quem está num terminal fechado tem para sair com o `SIGHUP`.
 #[cfg(unix)]
 const CLOSE_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Quanto esperar, num terminal, a saída que o processo deixou ao sair.
+const EXIT_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
 /// Menor linha de um segredo que é escondida também sozinha: mais curta, ela apareceria em qualquer texto.
 const MIN_SECRET_LINE: usize = 8;
 
@@ -280,10 +283,11 @@ impl Pty {
         observe: Option<Observer>,
         protected: Vec<crate::vault::Secret>,
     ) -> anyhow::Result<Arc<Pty>> {
-        Self::open(cmd, cols, rows, label, on_exit, observe, protected, None)
+        Self::open(cmd, cols, rows, label, on_exit, observe, protected, None, None)
     }
 
-    /// `dialect`: o shell interativo que `cmd` abre, para acompanhar o prompt dele.
+    /// `dialect`: o shell interativo que `cmd` abre, para acompanhar o prompt dele. `drain`: até quando esperar o fim da
+    /// saída depois de o processo sair; sem ele, até ela fechar.
     #[allow(clippy::too_many_arguments)]
     fn open(
         cmd: CommandBuilder,
@@ -294,6 +298,7 @@ impl Pty {
         mut observe: Option<Observer>,
         protected: Vec<crate::vault::Secret>,
         dialect: Option<Dialect>,
+        drain: Option<std::time::Duration>,
     ) -> anyhow::Result<Arc<Pty>> {
         let pair = native_pty_system().openpty(size(cols, rows))?;
         let mut child = pair.slave.spawn_command(cmd)?;
@@ -318,11 +323,14 @@ impl Pty {
             }),
         });
 
-        let reading = {
+        // Fecha quando o leitor termina.
+        let (reading, read_all) = std::sync::mpsc::channel::<()>();
+        {
             let pty = pty.clone();
             std::thread::Builder::new()
                 .name(format!("pty-read-{label}"))
                 .spawn(move || {
+                    let _reading = reading;
                     let mut buf = [0u8; 16 * 1024];
                     let mut startup = StartupQuery::new();
                     let mut pending = Vec::new();
@@ -363,8 +371,8 @@ impl Pty {
                     }
                     // O que ficou segurando a pergunta que não veio.
                     push(startup.pending.take().unwrap_or_default());
-                })?
-        };
+                })?;
+        }
 
         {
             let pty = pty.clone();
@@ -384,7 +392,11 @@ impl Pty {
                     #[cfg(windows)]
                     drop(pty.master.lock().unwrap().take());
                     // A saída final precisa estar no scrollback antes de anunciar o fim.
-                    let _ = reading.join();
+                    // Quem ficou em segundo plano segura o PTY aberto e pode nunca sair: num terminal, não se espera por ele.
+                    let _ = match drain {
+                        Some(limit) => read_all.recv_timeout(limit).is_ok(),
+                        None => read_all.recv().is_ok(),
+                    };
                     pty.line.lock().unwrap().stop_following(capture::End::Exit(Some(code)));
                     {
                         let mut out = pty.output.lock().unwrap();
@@ -678,7 +690,9 @@ pub enum TerminalError {
 
 impl Terminals {
     pub fn list(&self) -> Vec<TerminalInfo> {
-        self.inner.lock().unwrap().values().map(|t| t.info()).collect()
+        let mut open: Vec<_> = self.inner.lock().unwrap().values().cloned().collect();
+        open.sort_by_key(|t| t.opened);
+        open.iter().map(|t| t.info()).collect()
     }
 
     pub fn get(&self, id: Uuid) -> Option<Arc<Terminal>> {
@@ -792,7 +806,7 @@ impl Terminals {
 
         let id = Uuid::new_v4();
         let dialect = if spec.agent.is_none() { shell.dialect() } else { None };
-        let pty = Pty::open(cmd, spec.cols, spec.rows, &id.to_string(), on_exit, None, Vec::new(), dialect)
+        let pty = Pty::open(cmd, spec.cols, spec.rows, &id.to_string(), on_exit, None, Vec::new(), dialect, Some(EXIT_DRAIN))
             // O erro do PTY no Windows traz a linha de comando, que no PowerShell tem o comando do usuário.
             .map_err(|e| if starting { anyhow::anyhow!("o shell não abriu em {}", spec.cwd) } else { e })?;
         let tree = match task_tree(&pty, spec.task_id.is_some()) {
@@ -1101,6 +1115,19 @@ printf 'recebi:%s\n' "$line"
             },
         );
         assert!(matches!(err, Err(TerminalError::Invalid(_))));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn comando_em_segundo_plano_nao_esconde_o_fim_do_terminal() {
+        let mut cmd = CommandBuilder::new("/bin/bash");
+        // O `set -m` dá ao comando o próprio grupo, como num shell interativo.
+        cmd.args(["--norc", "-c", "set -m; sleep 20 & echo ate logo; exit 3"]);
+        let (told, exit) = std::sync::mpsc::channel();
+        let pty = Pty::open(cmd, 80, 24, "fundo", move |code| told.send(code).unwrap(), None, Vec::new(), None, Some(EXIT_DRAIN)).unwrap();
+        assert_eq!(exit.recv_timeout(std::time::Duration::from_secs(10)), Ok(3));
+        let Attach::Exited(output, 3) = pty.attach() else { panic!("o terminal ainda aparece aberto") };
+        assert!(String::from_utf8_lossy(&output).contains("ate logo"));
     }
 
     #[cfg(unix)]
