@@ -107,7 +107,7 @@ test("importa presets, modelos e bots de um arquivo JSON e mostra os avisos", as
   vi.spyOn(api, "worktrees").mockResolvedValue({ open: [], orphans: [] });
   const imported = vi.spyOn(api, "importConfig").mockResolvedValue({
     presets_created: 1, presets_updated: 1, projects_updated: 1,
-    label_rules_added: 2, favorites_added: 3, connections_created: 0, skills_created: 0,
+    label_rules_added: 2, favorites_added: 3, connections_created: 2, skills_created: 1,
     links_created: 1, links_updated: 0, bots_created: 1, bots_updated: 1, schedules_created: 2, schedules_updated: 0,
     warnings: ["projeto /x: não está cadastrado aqui", "vínculo API → portal: o projeto /docs não está cadastrado aqui; ficou de fora"],
   });
@@ -131,6 +131,7 @@ test("importa presets, modelos e bots de um arquivo JSON e mostra os avisos", as
   await waitFor(() => expect(imported).toHaveBeenCalledWith({ version: 1, presets: [] }));
   expect(await dialog.findByText(/Importados 2 presets e as configurações de 1 projetos\./)).toBeTruthy();
   expect(dialog.getByText(/Acrescentadas 2 regras de etiqueta automática e 3 prompts favoritos\./)).toBeTruthy();
+  expect(dialog.getByText(/Criadas 2 conexões, desligadas até você revisar, e 1 skills\./)).toBeTruthy();
   expect(dialog.getByText(/projeto \/x: não está cadastrado/)).toBeTruthy();
   expect(dialog.getByText(/Importados 2 bots, 1 vínculos e 2 agendamentos\./)).toBeTruthy();
   expect(dialog.getByText(/Os 2 agendamentos novos chegaram desligados/)).toBeTruthy();
@@ -149,6 +150,8 @@ test("trocar as opções durante a contagem não muda o que o Apagar apaga", asy
   fireEvent.click(screen.getByRole("radio", { name: "7 dias" }));
   fireEvent.click(screen.getByRole("checkbox", { name: /aguardam revisão/ }));
   counted({ tasks: 3, subtasks: 0, skipped: 0, dry_run: true });
-  fireEvent.click(await screen.findByRole("button", { name: "Apagar 3 tarefas" }));
+  // A tela já mostra 7 dias: o resultado diz de que prazo ele é.
+  expect(await screen.findByText("Encerradas há mais de 180 dias: 3 tarefas seriam apagadas, mais 0 subtarefas.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Apagar 3 tarefas" }));
   await waitFor(() => expect(prune).toHaveBeenLastCalledWith(180, false, false));
 });

@@ -15,7 +15,7 @@ máquina e lista as worktrees que ainda ocupam disco.
 
 1. Escolha a idade em **Encerradas há mais de**: 7, 30, 90 ou 180 dias, contados a partir do fim da
    tarefa (padrão 30).
-2. **Contar tarefas antigas** mostra quantas tarefas (e subtarefas) seriam apagadas.
+2. **Contar tarefas antigas** mostra quantas tarefas (e subtarefas) seriam apagadas, e de qual idade é a contagem.
 3. O botão **Apagar** aparece com o total e remove as tarefas do usuário, as subtarefas, o histórico e as
    worktrees.
 

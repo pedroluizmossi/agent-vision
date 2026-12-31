@@ -96,9 +96,10 @@ export function MaintenancePanel() {
         )}
       </div>
       <div role="status" className="text-sm">
-        {preview && (preview.tasks === 0
+        {/* As opções podem ter mudado durante a contagem: o resultado diz de quais ele é. */}
+        {preview && `${t(preview.includeReview ? "maintenance.countedWithReview" : "maintenance.counted", { count: preview.days })} ${preview.tasks === 0
           ? t("maintenance.nothing")
-          : t("maintenance.preview", { count: preview.tasks, subtasks: preview.subtasks }))}
+          : t("maintenance.preview", { count: preview.tasks, subtasks: preview.subtasks })}`}
         {done && t("maintenance.done", { count: done.tasks, subtasks: done.subtasks })}
         {done && done.skipped > 0 && ` ${t("maintenance.skipped", { count: done.skipped })}`}
       </div>
