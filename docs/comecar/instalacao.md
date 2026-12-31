@@ -102,8 +102,8 @@ Para compilar só o binário do app pelo Cargo:
 cargo build -p agent-vision-app
 ```
 
-O app usa um daemon que já esteja rodando ou sobe um embutido, que termina quando o app fecha. A
-diferença está em [Daemon e app](daemon-e-app.md).
+O app usa um daemon que já esteja rodando ou abre o dele, que pode continuar com a janela fechada
+([O daemon do app](daemon-e-app.md#o-daemon-do-app)).
 
 ## Binários prontos (GitHub Release)
 

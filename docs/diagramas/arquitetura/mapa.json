@@ -246,8 +246,8 @@
       "layer": "client",
       "icon": "AppWindow",
       "label": "Tauri",
-      "pt": "Usa o daemon existente ou inicia um embutido, que para ao fechar o app.",
-      "en": "Uses an existing daemon or starts an embedded one that stops with the app."
+      "pt": "Usa o daemon existente ou abre um num processo próprio, que pode continuar sem a janela.",
+      "en": "Uses an existing daemon or starts one in its own process, which can go on without the window."
     },
     "daemon": {
       "layer": "daemon",

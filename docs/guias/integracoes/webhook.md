@@ -23,8 +23,8 @@ Em **Configurações → Integrações → Webhook → Configurações**:
 - **Testar conexão** manda um aviso de exemplo com o que está na tela, antes de salvar.
 - Com os avisos ligados, a URL precisa começar com `http://` ou `https://`; senão a configuração é recusada.
 - A URL é a senha do seu canal: quem a tem pode publicar nele. Ela fica no banco do daemon, e não aparece no log.
-- O aviso sai do daemon, então chega mesmo com o app fechado, desde que o daemon siga rodando (`av daemon`; o embutido
-  termina com o app).
+- O aviso sai do daemon, então chega mesmo com o app fechado, desde que o daemon
+  [siga rodando](../../comecar/daemon-e-app.md#ao-fechar-a-janela).
 
 Quem usava o webhook antes de ele virar plugin não precisa fazer nada: a configuração passa para o plugin ao atualizar.
 

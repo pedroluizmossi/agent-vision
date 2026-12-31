@@ -73,7 +73,7 @@ Decisão: [ADR 0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-iden
 - **`GET /api/mcp-app-frame` é livre**, pelo mesmo motivo: é a casca fixa em que a interface de um plugin ou servidor MCP
   (`ui://`) roda, sem rede, sem armazenamento e sem o token. A interface só chama ferramentas da fonte que a serviu, e só as que a
   fonte não reservou ao modelo. Um link ou uma mensagem que ela proponha espera o seu clique.
-- **`GET /api/health` é livre**: sem o token, só responde `ok` e a versão; com ele, o resto.
+- **`GET /api/health` é livre**: sem o token, só responde `ok`, a versão e, enquanto o daemon para, `stopping`; com ele, o resto.
 - **Token por tarefa no MCP.** `/mcp/{task}` só aceita o token daquela tarefa, criado quando o turno
   abre e descartado quando ele acaba (e no desligamento), só em memória. A tarefa aberta no terminal
   também abre um turno: o token vale enquanto o processo do terminal estiver vivo e cai quando ele sai
@@ -103,7 +103,7 @@ daemon para garantir isso.
 | Quem | Credencial | Alcance |
 | ---- | ---------- | ------- |
 | Usuário (app, CLI `av`) | Token mestre | Tudo. |
-| Sistema externo | Token com escopo (`avt_...`) | Só as rotas dos escopos dele e `GET /api/health` (que, sem o mestre, mostra só `ok` e a versão). |
+| Sistema externo | Token com escopo (`avt_...`) | Só as rotas dos escopos dele e `GET /api/health` (que, sem o mestre, mostra só o básico). |
 | Tarefa (a CLI do agent) | Token da tarefa | Só `/mcp/{id daquela tarefa}`. |
 | Plugin | Nenhum segredo: o hospedeiro de plugins chama o roteador dentro do processo | Só as rotas dos escopos aprovados ao ligar, com teto de autonomia nas tarefas (ver [abaixo](#o-que-um-plugin-alcança)). |
 

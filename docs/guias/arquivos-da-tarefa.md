@@ -127,6 +127,5 @@ navegador ou app: elas não chegam ao daemon nem ao agent até você salvar.
 
 ## Fechar o app
 
-O desktop pede confirmação se fechar o daemon embutido interromper tarefas ou serviços.
-Com o daemon externo, os processos continuam. Veja
-[Daemon e app](../comecar/daemon-e-app.md).
+Com tarefas ou serviços rodando, o desktop pergunta se eles continuam ou param. Veja
+[Ao fechar a janela](../comecar/daemon-e-app.md#ao-fechar-a-janela).

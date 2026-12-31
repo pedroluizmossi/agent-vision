@@ -65,9 +65,11 @@ O app desktop inteiro, com o Vite em modo dev (`beforeDevCommand` do `tauri.conf
 cd app && pnpm tauri dev
 ```
 
-O app usa um daemon que já esteja rodando ou sobe um embutido, que termina junto com ele. Para não
-perder as tarefas ao recompilar o app, deixe um `av daemon` rodando à parte (ver
-[Daemon e app](../comecar/daemon-e-app.md)).
+O app usa um daemon que já esteja rodando. Sem um, o `pnpm tauri` o roda
+[dentro do app](../comecar/daemon-e-app.md#daemon-embutido-no-app) (`AV_EMBEDDED_DAEMON=1`), e ele termina junto: num
+processo próprio, continuaria com o código antigo depois de recompilar. Para não perder as tarefas ao
+recompilar o app, deixe um `av daemon` rodando à parte. Para testar o processo próprio, como no app instalado, use
+`AV_EMBEDDED_DAEMON=0 pnpm tauri dev`.
 
 ### Instância isolada (usar o agent-vision para desenvolver nele)
 
@@ -104,7 +106,7 @@ crates/daemon  (av-daemon)  axum: REST + WebSocket em 127.0.0.1:7317, terminais 
 crates/cli     (av)         CLI; `av daemon` sobe o daemon
 crates/official-plugins (av-official-plugins) GitHub e Azure DevOps como plugins compilados com o daemon
 app/                        React + Vite (UI)
-app/src-tauri               shell Tauri; sobe um daemon embutido
+app/src-tauri               shell Tauri; o mesmo executável roda o daemon
 ```
 
 O daemon é o dono dos processos: tarefas, terminais e serviços rodam nele. A explicação de cada

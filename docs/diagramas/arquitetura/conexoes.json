@@ -192,8 +192,8 @@
   },
   "tauri-daemon": {
     "label": "local",
-    "pt": "O desktop pode iniciar o daemon embutido.",
-    "en": "The desktop may start the embedded daemon."
+    "pt": "O desktop abre o daemon num processo próprio, se não houver outro.",
+    "en": "The desktop starts the daemon in its own process if there is none."
   },
   "save": {
     "label": "save",

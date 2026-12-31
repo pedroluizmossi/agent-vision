@@ -15,8 +15,8 @@ keywords: ["daemon", "backend", "WebSocket", "métricas", "SQLite", "MCP", "work
 
 O agent-vision coordena as CLIs de agents que você usa no seu computador. Depois de enviar
 uma tarefa, você pode fechar o navegador e voltar mais tarde. O **daemon** continua
-executando o trabalho, o **SQLite** conserva o histórico e o app recupera a conversa. Se o daemon
-estiver embutido na janela desktop, fechar essa janela também encerra o daemon.
+executando o trabalho, o **SQLite** conserva o histórico e o app recupera a conversa. No app desktop,
+o daemon é um processo à parte: ao fechar a janela com algo rodando, você escolhe se ele continua.
 
 <!-- av:static -->
 
@@ -48,7 +48,7 @@ a hora de recebimento das seis mensagens mais recentes observadas enquanto esse 
 | Daemon | `crates/daemon` (`av-daemon`) | Expõe o `Manager` por HTTP (REST) e WebSocket em `127.0.0.1:7317` (axum). Também roda os terminais PTY, os serviços, o servidor MCP de orquestração e os plugins. **É o dono dos processos.** |
 | CLI | `crates/cli` (`av`) | Cliente HTTP + WebSocket do daemon. `av daemon` sobe o daemon; `av run` sobe um em segundo plano se nenhum responder. |
 | App | `app/` | Frontend React + Vite. Fala com o daemon por HTTP e WebSocket, no desktop ou no navegador. |
-| Shell Tauri | `app/src-tauri` | Janela desktop do app. Usa um daemon que já esteja rodando ou sobe um embutido, que termina junto com o app. |
+| Shell Tauri | `app/src-tauri` | Janela desktop do app. Usa um daemon que já esteja rodando ou abre um num processo próprio, com o mesmo executável. |
 
 ### Do cache até a conversa
 
@@ -145,7 +145,7 @@ cadastrados sem modificar os arquivos das sessões.
 ## O daemon é o dono dos processos
 
 A pergunta decisiva é **quem iniciou o daemon?** Uma janela desktop pode se conectar a um
-daemon existente ou iniciar um embutido. Compare o que ocorre com uma tarefa em execução.
+daemon existente ou abrir o dela, e só encerra o que ela abriu. Compare o que ocorre com uma tarefa em execução.
 
 <!-- av:interactive processos -->
 

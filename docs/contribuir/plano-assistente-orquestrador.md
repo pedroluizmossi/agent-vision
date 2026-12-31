@@ -8,7 +8,7 @@ a evolução pretendida e não alteram os níveis atuais do Assistente.
 
 O usuário pede “Implemente login com Google, revise e deixe pronto para testar”. O Assistente identifica o projeto, verifica se já existe trabalho equivalente, explicita o escopo e pergunta apenas por decisões que mudam a entrega. Com autorização para executar, cria ou reutiliza o plano, coordena especialistas, verifica a entrega integrada e volta com evidências, custo, pendências e instruções de teste. Se faltar uma credencial, informa onde configurá-la sem pedir o segredo no chat. Continua o que puder em paralelo.
 
-A unidade de acompanhamento é um **objetivo** vinculado a um projeto, com uma conversa de origem e uma execução coordenadora por vez. O usuário pode fechar a interface, acompanhar pelo quadro ou voltar à conversa. Com o daemon embutido, sair do app encerra os processos. A continuidade nesse caso depende da recuperação na próxima inicialização.
+A unidade de acompanhamento é um **objetivo** vinculado a um projeto, com uma conversa de origem e uma execução coordenadora por vez. O usuário pode fechar a interface, acompanhar pelo quadro ou voltar à conversa. Se ele fechar o app parando tudo, a continuidade depende da recuperação na próxima inicialização.
 
 ## Decisões de arquitetura propostas
 

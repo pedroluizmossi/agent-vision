@@ -143,8 +143,8 @@ A decisão está no [ADR 0108](../../contribuir/decisoes/0108-preferencias-em-to
   **Configurações → Delegação → Avisar de pedido repetido no Delegar**.
 - Se a tarefa vai escrever direto na pasta e outra tarefa ativa já escreve nela sem worktree, um aviso com
   link para a outra aparece, sem impedir o envio.
-- Com o [daemon embutido](../../comecar/daemon-e-app.md#daemon-embutido-no-app) (o que o app subiu e
-  termina com ele), uma linha no rodapé lembra que fechar o app para as tarefas. Desligue em
+- Com o [daemon embutido](../../comecar/daemon-e-app.md#daemon-embutido-no-app) (a reserva que roda dentro do
+  app e termina com ele), uma linha no rodapé lembra que fechar o app para as tarefas. Desligue em
   **Configurações → Delegação → Avisar no Delegar quando as tarefas param com o app**.
 - O Delegar avisa quando o agent escolhido passou da porcentagem de **Avisar dos limites do plano**
   (Configurações → Monitoramento; padrão 80%) ou já está bloqueado.

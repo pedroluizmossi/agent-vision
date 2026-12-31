@@ -53,9 +53,9 @@ atualização de benchmarks, a varredura e o recálculo não aceitam cancelar.
 
 ## Fechar o app ou trocar de tela
 
-Um job roda no daemon, não na tela que o pediu: trocar de tela ou fechar o app não o interrompe (a não ser com o
-[daemon embutido](../../comecar/daemon-e-app.md#daemon-embutido-no-app), que termina com o app), e ao
-voltar a tela mostra o andamento. Quando ele termina, o app relê o que mudou (os benchmarks, o
+Um job roda no daemon, não na tela que o pediu: trocar de tela não o interrompe, e ao voltar a tela mostra o
+andamento. Fechar o app só o interrompe se o daemon parar junto
+([Ao fechar a janela](../../comecar/daemon-e-app.md#ao-fechar-a-janela)). Quando ele termina, o app relê o que mudou (os benchmarks, o
 uso) e avisa pelo canal das [notificações](notificacoes.md#fim-de-tarefa), com **Avisar quando um job em
 segundo plano terminar**. Reiniciar o daemon interrompe os jobs que estavam rodando.
 

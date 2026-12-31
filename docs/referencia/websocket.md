@@ -157,6 +157,12 @@ na sequência aciona a mesma busca pelo cursor. Se ela falhar ou devolver uma se
 o app tenta reler a conversa inteira. As mensagens perdidas somam em `bus_lagged` de `GET /api/health` (**Atualizações
 perdidas** na aba **Sistema**).
 
+### Fim da conexão
+
+O daemon que para a pedido (`av daemon stop`, `SIGTERM`, `POST /api/shutdown`) encerra as tarefas e os serviços e só então fecha a
+conexão, com o código `1001`. Sem ele, o daemon caiu ou a conexão se perdeu. O app usa a diferença para abrir de novo, sozinho, só o
+[daemon dele que caiu](../comecar/daemon-e-app.md#se-o-daemon-cair).
+
 ## Terminais e serviços
 
 `GET /api/terminals/{id}/ws` (um terminal) e `GET /api/services/{id}/ws` (o log de um serviço) falam

@@ -37,14 +37,14 @@ crates/plugin-sdk       (av-plugin-sdk)       SDKs dos plugins (Rust, `ts/`, `py
 crates/official-plugins (av-official-plugins) GitHub, Azure DevOps, ai-memory, Code Index, webhook, benchmarks e Navegador, compilados com o daemon
 crates/fake-cli         (av-fake-cli)         CLI falsa dos testes (só de teste)
 app/                                          React + Vite (UI)
-app/src-tauri                                 shell Tauri; sobe um daemon embutido
+app/src-tauri                                 shell Tauri; o mesmo executável, sem a janela, é o daemon do app
 site/                                         site do GitHub Pages; o build lê `docs/` e as artes do app
 ```
 
 ### Invariantes globais
 
 - **O daemon é o dono dos processos.** Tarefas e terminais rodam nele. Fechar a CLI ou a UI não
-  encerra os agents (exceto o daemon embutido do app, que termina junto com ele).
+  encerra os agents: ao fechar, o app pergunta se o daemon que ele abriu continua (ADR 0112).
 - `cargo build` na raiz ignora o crate Tauri (`default-members`), que no Linux usa GTK4 + CEF (Tauri 3).
   Use `cargo build -p agent-vision-app` ou `pnpm tauri build`.
 - **Plugins da loja**: o código do My TODO, do Excalidraw, do Explorador, do Git e do Pesquisar fica no

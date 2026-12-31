@@ -34,10 +34,6 @@ as notas e leva à página do GitHub.
    - **Quando as tarefas terminarem**: o app espera e faz isso sozinho assim que nada estiver rodando. Aparece quando há
      tarefas em andamento que a troca interromperia.
 
-Por exemplo: com duas tarefas rodando, o diálogo diz "2 tarefas em andamento serão interrompidas". Escolha **Quando as tarefas
-terminarem**, feche o diálogo e siga a conversa. As tarefas agendadas para mais tarde não seguram a espera. Os serviços ligados
-param com o app, e o diálogo avisa quantos são.
-
 **Pular esta versão** esconde o botão até sair a seguinte. Ela continua disponível em **Novidades**. Se a instalação falhar, por exemplo porque você cancelou a senha, o
 app continua aberto na versão atual e mostra o motivo.
 
@@ -47,6 +43,19 @@ app continua aberto na versão atual e mostra o motivo.
 | AppImage | o próprio arquivo é trocado, no mesmo lugar e com o mesmo nome |
 | `.deb` ou `.rpm` | o sistema pede a senha de administrador |
 | Compilado do código | o app não consegue se trocar: o diálogo abre a página da release |
+
+### O que acontece com as tarefas
+
+Depende de [quem abriu o daemon](../../comecar/daemon-e-app.md#o-daemon-do-app):
+
+| Daemon | Ao atualizar o app |
+| --- | --- |
+| Do app, no Linux | As tarefas continuam enquanto o app reabre. O daemon troca de versão sozinho quando não há tarefa, serviço nem terminal rodando. Até lá, uma faixa no topo mostra as duas versões, com **Trocar agora**, que diz o que vai parar antes de você confirmar. |
+| Do app, no Windows, ou [embutido](../../comecar/daemon-e-app.md#daemon-embutido-no-app) | As tarefas e os serviços param com a troca. O diálogo diz quantos são. |
+| Separado (`av daemon`) | As tarefas continuam, e o daemon fica na versão antiga até você o [reiniciar](#pela-cli). |
+
+Por exemplo: no Windows, com duas tarefas rodando, o diálogo diz "2 tarefas em andamento serão interrompidas". Escolha **Quando as
+tarefas terminarem**, feche o diálogo e siga a conversa. As tarefas agendadas para mais tarde não seguram a espera.
 
 A primeira versão com esse aviso é a 0.28.0. Quem usa uma anterior baixa essa pela
 [página de releases](https://github.com/pedroluizmossi/agent-vision/releases/latest).
@@ -63,7 +72,7 @@ av update --restart   # e reinicia o daemon
 
 Se você roda o daemon à parte (`av daemon`), ele continua na versão antiga até reiniciar, o que encerra as tarefas em
 andamento. Por isso o `av update` só reinicia com `--restart`, e nunca troca um
-daemon mais novo que o `av` (o do app no canal beta). Com o app e o daemon em versões diferentes,
+daemon mais novo que o `av` (o do app no canal beta). Com o app e esse daemon em versões diferentes,
 uma faixa no topo do app diz quais são e como resolver. Num daemon
 mantido pelo systemd, use `av update` e reinicie a unidade.
 

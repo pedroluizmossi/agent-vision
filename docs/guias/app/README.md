@@ -11,12 +11,12 @@ panels: ["help"]
 # App desktop
 
 Guias de cada tela e janela do app (Tauri + React) e os conceitos comuns da interface: projetos,
-lateral, cabeçalho e janelas de ferramentas. Para subir o app, o daemon embutido e a UI no navegador,
-veja [Daemon e app](../../comecar/daemon-e-app.md).
+lateral, cabeçalho e janelas de ferramentas. Para o daemon do app e a UI no navegador, veja
+[Daemon e app](../../comecar/daemon-e-app.md).
 
 Como compilar e abrir o app está em [Instalação](../../comecar/instalacao.md#app-desktop). O app usa um
-daemon que já esteja rodando ou sobe um embutido, que termina quando o app fecha; para que os agents
-sobrevivam ao app, rode `av daemon` separadamente.
+daemon que já esteja rodando ou abre o dele. Ao fechar a janela com algo rodando, você escolhe se os
+agents continuam ([O daemon do app](../../comecar/daemon-e-app.md#o-daemon-do-app)).
 
 ## Documentação no app
 
@@ -335,7 +335,7 @@ um modal no centro da tela com o app esmaecido atrás. São seis passos, e todo 
    **Gerenciar presets**.
 5. **Ligações** (opcional): ligar as CLIs ao agent-vision, importar os servidores MCP delas como conexões e o
    estado das integrações. Nada acontece sem clique. Sem a CLI `av` no `PATH` do daemon
-   (o caso comum com o daemon embutido do app), o bloco explica como instalá-la e tem **Conferir de novo**.
+   (o caso comum de quem só instalou o app), o bloco explica como instalá-la e tem **Conferir de novo**.
 6. **Primeira tarefa**: pedidos prontos só leitura que abrem o Delegar preenchido com o projeto do passo 3,
    ou **Escrever o meu**. **Quem faz** escolhe a CLI padrão ou um dos presets. Se a CLI disse que o agent
    escolhido está sem login, o passo avisa antes, com o comando de login e **Ir ao passo CLIs**; login não
@@ -377,5 +377,5 @@ o crash `Error 71` do WebKitGTK em Wayland + NVIDIA ou manter a fluidez em monit
 - O app define `RESOURCE_NAME` e `prgname` como `agent-vision-app` antes do GTK iniciar, para casar
   o `WM_CLASS` da janela com o arquivo `.desktop`.
 - As duas mudanças valem só para o app: terminais, serviços, agents e o editor abertos pelo daemon
-  embutido, e o navegador que abre os links, recebem `GDK_BACKEND` e `RESOURCE_NAME` como estavam quando o
+  do app, e o navegador que abre os links, recebem `GDK_BACKEND` e `RESOURCE_NAME` como estavam quando o
   app abriu. Um programa gráfico rodado num terminal do app continua no Wayland e com o próprio ícone na barra.

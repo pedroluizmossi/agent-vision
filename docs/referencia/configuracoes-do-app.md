@@ -24,6 +24,7 @@ continua encontrando essas opções. Ao reativar a preferência, o app recupera 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Idioma** | Inglês, Português (Brasil), Sistema | Sistema | idioma da interface; **Sistema** segue o idioma do navegador ou do sistema (português se for `pt*`, senão inglês), também quando ele muda com o app aberto |
+| **Ao fechar o app** | Perguntar, Deixar rodando, Parar tudo | Perguntar | o que acontece com [o daemon que o app abriu](../comecar/daemon-e-app.md#ao-fechar-a-janela). **Perguntar** só aparece com algo rodando ou programado; sem nada, ele encerra junto |
 | **Contagem no título da janela** | Ligado, Desligado | Ligado | tarefas em execução (inclusive aguardando subtarefas ou com entrega retida) e falhas não vistas no título, como `(2 ▶ · 1 ✕) agent-vision` |
 | **Gasto de hoje na Atividade** | Ligado, Desligado | Ligado | soma o que as tarefas e as sessões locais das CLIs consumiram hoje (fuso local), como a tela Uso |
 | **Janela do assistente** | Ligado, Desligado | Ligado | a janela **Assistente**, ao lado de qualquer tela (`Alt+3`) |

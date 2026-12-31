@@ -200,9 +200,8 @@ Cancelar uma tarefa cancela junto tudo o que ainda não terminou abaixo
 dela. As que estão em `waiting` ou `blocked` não têm CLI aberta: passam a `cancelled` na hora, antes de as
 subtarefas serem encerradas, e o fim de uma filha não abre turno num pai cancelado.
 
-Quando o daemon desliga (`Ctrl+C`, `av daemon stop`, `SIGTERM` ou `SIGHUP` no Linux, ou o app fechando
-o embutido), ele encerra do
-mesmo jeito as CLIs de todas as tarefas em andamento, mas não muda o estado delas: ficam `running` no
+Quando o daemon desliga (`Ctrl+C`, `av daemon stop`, `SIGTERM` ou `SIGHUP` no Linux, ou o app fechando com
+**Parar tudo e fechar**), ele encerra do mesmo jeito as CLIs de todas as tarefas em andamento, mas não muda o estado delas: ficam `running` no
 banco e a próxima subida as trata como [interrompidas](#interrompidas-na-subida-do-daemon).
 
 Continuar uma tarefa e delegar conferem o estado e agem sob uma trava (por tarefa e por árvore): dois

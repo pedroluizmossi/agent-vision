@@ -114,7 +114,7 @@ conferem a documentação rodam sempre, no Rust do Linux e no app. Na `master` n
 | **Rust no Windows** (quatro partes) | No `windows-latest`, com a CLI falsa pelo `sh` do Git e sem `AV_REQUIRE_SANDBOX` (o sandbox só existe no Linux). As partes rodam em paralelo: clippy com o teste de ponta a ponta, testes unitários, e os arquivos de `tests/` divididos pela primeira letra do nome (a-l e o resto). Um arquivo novo entra sozinho em uma delas. |
 | **Rust (core, daemon, cli, Windows)** | Não roda nada, só exige o sucesso das quatro partes. O `release.yml` espera este check pelo nome: não o renomeie. |
 | **Tauri (shell do app)** | Instala `libgtk-4-dev` e `libx11-dev` e roda `cargo clippy --locked -p agent-vision-app --all-targets` e `cargo test --locked -p agent-vision-app` com o `dist` do frontend (o `generate_context!` embute o frontend). |
-| **Tauri (shell do app, Windows)** | `cargo clippy` e `cargo test` do `agent-vision-app` no Windows, que compila o daemon embutido junto. |
+| **Tauri (shell do app, Windows)** | `cargo clippy` e `cargo test` do `agent-vision-app` no Windows, que compila o daemon junto e o abre sem a janela (`tests/daemon.rs`). |
 
 ### Labels do PR
 

@@ -59,9 +59,9 @@ Interface web/desktop em React + Vite + TanStack Query/Router + `@ui-sdk/react` 
 
 ## `app/src-tauri`
 
-`main.rs` usa um daemon já rodando ou sobe o embutido (o `serve` do `av-daemon` numa task do runtime do
-Tauri, no Linux e no Windows) e o desliga no `RunEvent::Exit`, que para os serviços e as CLIs pela árvore de
-processos. `browser.rs` (ADR 0083) põe as abas do Navegador na janela como webviews filhas e as entrega ao plugin: **uma aba é um site, e nenhum
+`daemon.rs` (ADR 0112) usa um daemon já rodando ou abre outro: **este mesmo executável com o argumento `daemon`**, num processo próprio que
+segue sem a janela. O embutido (o `serve` numa task do runtime do Tauri, desligado no `RunEvent::Exit`) é a reserva, e o que o `pnpm tauri` usa
+(`AV_EMBEDDED_DAEMON=1`). Na UI, `lib/daemon/process.ts` o abre, encerra e troca de versão, **e nunca mexe num daemon que o app não abriu** (`useOwnDaemon`). `browser.rs` (ADR 0083) põe as abas do Navegador na janela como webviews filhas e as entrega ao plugin: **uma aba é um site, e nenhum
 comando novo pode atendê-la** (o `only_ui` no `main.rs` e a capacidade por webview cuidam disso). `logs.rs` põe no `app.log` os erros da interface (`src/lib/ui-log.ts`), as quedas e o consumo: **o console só entra até a interface abrir**, porque uma biblioteca pode escrever nele a conversa. `startup.rs` confere o display X11 antes do Tauri e conta por que o app não abriu. `links.rs`
 (`open_url`) abre só `https://` (e `http://` em host local).
 

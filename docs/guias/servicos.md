@@ -142,8 +142,8 @@ houver processo depois de `AV_SERVICE_STOP_SECS` (padrão 10 s). Vale também pa
 deixou filhos no grupo: parar os encerra, e subir de novo não deixa os dois lado a lado. Um processo que saiu do grupo de
 propósito (`setsid`) escapa. Desligar o daemon para todos.
 
-O app com o daemon embutido para os serviços ao fechar: o aviso de fechamento conta os serviços com
-processo, e o app espera até `AV_SERVICE_STOP_SECS` (mais 5 s de folga) para eles saírem.
+Ao fechar o app com um serviço rodando, você escolhe entre deixá-lo de pé e parar tudo
+([Ao fechar a janela](../comecar/daemon-e-app.md#ao-fechar-a-janela)).
 
 As variáveis estão em [Ambiente](../referencia/ambiente.md).
 

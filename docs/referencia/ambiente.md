@@ -1,8 +1,8 @@
 # Ambiente e configuração
 
 As variáveis de ambiente que o daemon, a CLI e o app leem, com o padrão de cada uma, e onde ficam as
-preferências do app. O daemon lê as variáveis só ao subir: mudou uma, reinicie o daemon (ou o app,
-se ele usa o daemon embutido).
+preferências do app. O daemon lê as variáveis só ao subir: mudou uma, reinicie o daemon.
+[O que o app abre](../comecar/daemon-e-app.md#o-daemon-do-app) usa as do app.
 
 ## Preferências do app
 
@@ -117,7 +117,7 @@ O processo da CLI que fica aberto entre os turnos de uma tarefa (ver
 | Variável | Padrão | Descrição | Na aba Sistema |
 | -------- | ------ | --------- | -------------- |
 | `AV_SHELL` | no Linux, `$SHELL` ou `/bin/sh`; no Windows, `pwsh` no PATH, senão `powershell`, senão `%COMSPEC%` | Shell dos terminais soltos e dos comandos dos [serviços](../guias/servicos.md#o-shell-que-roda-o-comando). A sintaxe sai do nome: no Linux sempre POSIX (`-l`, `-lc`); no Windows, `pwsh`/`powershell` são PowerShell, `cmd` é o cmd e qualquer outro (o `bash` do Git) é POSIX. No Windows, um nome sem pasta é procurado no PATH (`shell` e `shell_kind` de `GET /api/system`). | sim |
-| `AV_SERVICE_STOP_SECS` | `10` | Segundos entre o `SIGTERM` e o `SIGKILL` ao parar um serviço (`service_stop_secs` de `GET /api/system`). O app desktop espera esse tempo mais 8 s ao fechar o daemon embutido. | sim |
+| `AV_SERVICE_STOP_SECS` | `10` | Segundos entre o `SIGTERM` e o `SIGKILL` ao parar um serviço (`service_stop_secs` de `GET /api/system`). O daemon do app tem esse tempo mais 8 s para terminar. | sim |
 | `AV_SERVICE_HEALTH_SECS` | `5` | Segundos entre consultas à `health_url` de um serviço rodando; mínimo 1 (`0` vale o padrão) (`service_health_secs` de `GET /api/system`). | sim |
 | `AV_TASK_SERVICES_MAX` | `8` | Quantos serviços de tarefas (os que rodam na [worktree de uma tarefa](../guias/servicos.md#na-worktree-de-uma-tarefa)) ficam de pé ao mesmo tempo; os do projeto não contam (`task_services_max` de `GET /api/system`). | sim |
 | `AV_JDK_DIRS` | vazio | Pastas extras, separadas por `:` (`;` no Windows), onde as sugestões de serviço procuram JDKs; cada uma pode ser um JDK ou uma pasta de JDKs. Somam-se a `/usr/lib/jvm`, `~/.sdkman/candidates/java`, `~/.jdks`, `~/.local/share/*` e afins; no Windows, também às pastas dos instaladores em `%ProgramFiles%` (`Java`, `Eclipse Adoptium`, `Microsoft`, `Zulu`, `Amazon Corretto`, `BellSoft`, `Semeru`) (`jdk_dirs` de `GET /api/system`). | sim |
@@ -177,6 +177,7 @@ O processo de um plugin não recebe nenhuma variável do daemon: só `PATH`, `HO
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Conta principal do Claude Code, a que as tarefas usam. |
 | `CODEX_HOME` | `~/.codex` | Pasta do Codex, de onde o daemon lê as sessões e os limites (só leitura). |
 | `VITE_AV_ADDR` (UI) | `127.0.0.1:7317` | Endereço do daemon que a UI usa, lido pelo Vite no `pnpm dev` e no build do frontend. Só para a UI no navegador: a CSP do app desktop libera apenas `127.0.0.1:7317`. |
+| `AV_EMBEDDED_DAEMON` (app desktop) | desligado | Com `1` (ou `true`, `yes`, `on`), o app roda o daemon [dentro dele](../comecar/daemon-e-app.md#daemon-embutido-no-app), e não num processo próprio. O `pnpm tauri` define `1`. |
 | `AV_LOG_USAGE_SECS` (app desktop) | `60` | De quantos em quantos segundos a memória e a CPU dos processos do app vão para o [log](../comecar/daemon-e-app.md#logs). `0` desliga. |
 | `AV_CEF_RENDERER` (app desktop, Linux) | `auto` | Modo de renderização do CEF embutido no Linux (`auto`, `vulkan`, `max` ou `default`). Sobrescreve a escolha de [Configurações → Geral](configuracoes-do-app.md#geral) (`<dados>/cef-renderer`): `auto` desliga o VSync da GPU em sessão Wayland (XWayland), com Vulkan ou, no driver da NVIDIA, OpenGL, e mantém o padrão do CEF no X11 puro; `vulkan` força Vulkan em qualquer sessão Linux; `max` desliga o VSync em qualquer sessão, com a mesma escolha entre Vulkan e OpenGL, e, no XWayland, desenha na taxa do [monitor mais rápido](configuracoes-do-app.md#geral); `default` mantém o padrão puro do CEF. |
 
