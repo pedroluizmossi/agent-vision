@@ -6253,3 +6253,44 @@ sleep 20"#,
     assert_eq!(states, [("certo".into(), Completed), ("falhou".into(), Failed), ("lancado".into(), Running), ("retomado".into(), Running)]);
     mgr.cancel(task.id).unwrap();
 }
+
+/// A subtarefa isolada de quem roda numa worktree parte dela: tirar a de cima com a de baixo por mesclar a deixaria sem
+/// para onde ir.
+#[tokio::test]
+async fn worktree_nao_sai_enquanto_outra_que_parte_dela_tem_trabalho_por_mesclar() {
+    let dir = git_project();
+    let mgr = manager(fake_claude(
+        r#"while [ ! -f liberar ]; do sleep 0.02; done
+echo '{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}'
+echo '{"type":"result","subtype":"success","result":"ok"}'"#,
+    ));
+    let lead = mgr
+        .submit(TaskSpec { cwd: dir.display().to_string(), autonomy: Autonomy::Full, isolated: true, ..spec() })
+        .unwrap();
+    running(&mgr, lead.id).await;
+    let lead = mgr.get_task(lead.id).unwrap();
+    let lead_dir = PathBuf::from(&lead.worktree.as_ref().unwrap().dir);
+
+    let child = mgr.delegate(lead.id, av_core::Delegation { isolated: Some(true), ..delegation("escreva") }).unwrap();
+    running(&mgr, child.id).await;
+    let child_dir = PathBuf::from(&mgr.get_task(child.id).unwrap().worktree.unwrap().dir);
+    std::fs::write(child_dir.join("filha.txt"), "trabalho da filha\n").unwrap();
+    std::fs::write(child_dir.join("liberar"), "").unwrap();
+    wait_terminal(&mgr, child.id).await;
+    // Só o arquivo que soltou a CLI falsa: o da mãe tem o mesmo nome.
+    std::fs::remove_file(child_dir.join("liberar")).unwrap();
+
+    std::fs::write(lead_dir.join("mae.txt"), "trabalho da mãe\n").unwrap();
+    std::fs::write(lead_dir.join("liberar"), "").unwrap();
+    wait_terminal(&mgr, lead.id).await;
+
+    for refused in [mgr.merge_worktree(lead.id).await, mgr.discard_worktree(lead.id).await] {
+        let why = refused.expect_err("a subtarefa ainda não foi mesclada").to_string();
+        assert!(why.contains(&child.id.simple().to_string()[..8]), "{why}");
+    }
+    // Resolvida a de baixo, a de cima sai.
+    mgr.merge_worktree(child.id).await.unwrap();
+    mgr.merge_worktree(lead.id).await.unwrap();
+    assert_eq!(std::fs::read_to_string(dir.join("filha.txt")).unwrap(), "trabalho da filha\n");
+    cleanup(dir);
+}

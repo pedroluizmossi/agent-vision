@@ -150,7 +150,9 @@ revisão (a automática ou a pedida com `review`) estiver na fila ou rodando, me
 "um revisor ainda roda nesta worktree"; espere ela terminar ou cancele-a. Apagar a tarefa, que leva a worktree
 junto, é recusado do mesmo jeito, e uma revisão não abre numa worktree que está sendo mesclada, descartada ou
 publicada. O mesmo vale enquanto um passo de workflow ou outra conversa (um ramo dela, uma subtarefa que você
-retomou) trabalha nela. Depois de mesclar ou descartar, a
+retomou) trabalha nela. A worktree de uma subtarefa de um
+agent isolado parte da dele: enquanto ela tiver mudanças que só existem lá, mesclar e descartar a de cima são recusados
+("mescle ou descarte a dela antes"). Depois de mesclar ou descartar, a
 worktree deixa de existir e a conversa não pode ser retomada; reenvie como tarefa nova.
 
 Antes de remover a pasta, o daemon fecha as sessões paradas que ainda estão nela, a da tarefa e as de quem a
