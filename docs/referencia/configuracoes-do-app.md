@@ -39,6 +39,27 @@ O bloco **Renderização gráfica (Linux)** aparece apenas no app desktop Linux 
 O bloco **Assistente de configuração** reabre o assistente da primeira abertura (idioma, tema e avisos, agents,
 projeto, padrões de delegação, ligações e primeira tarefa; ver [App desktop](../guias/app/README.md#primeiros-passos)).
 
+### Sono do computador
+
+O bloco **Sono do computador** (guardado pelo daemon, vale na hora) impede que o computador durma por inatividade no meio de um turno e
+mostra se ele está segurando agora.
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Não deixar o computador dormir com agent trabalhando** | Ligado, Desligado | Ligado | segura enquanto houver uma tarefa trabalhando, também com comandos em segundo plano, e solta alguns segundos depois da última |
+| **Também na bateria** | Ligado, Desligado | Desligado | desligado, o computador pode dormir enquanto a bateria descarrega; ao ligar na tomada, volta a segurar em até 30 segundos |
+
+- **O que não conta:** tarefa parada, na fila (horário, limite, vaga) ou esperando a sua resposta. A tarefa
+  [aberta no terminal](../guias/app/terminais.md) conta até 15 minutos depois da última coisa que a CLI escreveu na conversa.
+- **O que ainda faz dormir:** fechar a tampa ou suspender à mão pode suspender mesmo assim. Em alguns sistemas Linux acontece o
+  contrário, e o pedido de suspender é recusado enquanto o agent trabalha.
+- **A tela** não é mantida ligada pelo agent-vision. No Linux, porém, o pedido também segura a inatividade da sessão, e alguns ambientes
+  usam esse sinal para apagar ou bloquear a tela: neles, bloqueie à mão ao sair de perto.
+- **Requisitos:** no Linux, o `systemd-inhibit` (do systemd); no Windows, nada. Sem ele, ou se o sistema recusar, o bloco mostra
+  **Não disponível neste sistema** com o motivo, e o daemon só tenta de novo ao reiniciar ou quando você muda a opção.
+
+Para conferir por fora: `systemd-inhibit --list` no Linux, `powercfg /requests` (como administrador) no Windows.
+
 ## Uso e custos
 
 | Opção | Valores | Padrão | O que faz |

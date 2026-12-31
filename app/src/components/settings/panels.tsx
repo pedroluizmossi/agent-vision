@@ -10,6 +10,7 @@ import { ConversationPanels } from "@/components/settings/ConversationPanels";
 import { ConnectionsPanel } from "@/components/settings/ConnectionsPanel";
 import { SkillsPanel } from "@/components/settings/SkillsPanel";
 import { ModelLevelsPanel } from "@/components/settings/ModelLevelsPanel";
+import { AwakePanel } from "@/components/settings/AwakePanel";
 import { ResourceLimitsPanel } from "@/components/settings/ResourceLimitsPanel";
 import { SubtaskLimitsPanel } from "@/components/settings/SubtaskLimitsPanel";
 import { PluginsPanel } from "@/components/settings/PluginsPanel";
@@ -36,6 +37,7 @@ export const SETTINGS_PANELS: Record<string, (props: { target?: string }) => Rea
   benchmarks: () => <BenchmarksPanel />,
   apiTokens: () => <ApiTokensPanel />,
   plugins: () => <PluginsPanel />,
+  awake: () => <AwakePanel />,
   resourceLimits: () => <ResourceLimitsPanel />,
   subtaskLimits: () => <SubtaskLimitsPanel />,
   maintenance: () => <MaintenancePanel />,

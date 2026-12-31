@@ -28,6 +28,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/system", get(system))
         .route("/api/system/tools", get(system_tools))
         .route("/api/resource-limits", get(resource_limits).put(set_resource_limits))
+        .route("/api/awake", get(awake).put(set_awake))
         .route("/api/subtask-limits", put(set_subtask_limits))
         .route("/api/system/live-sessions", get(live_sessions))
         .route("/api/system/live-sessions/close-idle", post(close_idle_live_sessions))
@@ -277,6 +278,15 @@ async fn set_resource_limits(State(s): State<AppState>, Json(settings): Json<av_
     respond(blocking(&s.manager, move |m| m.set_resource_limits(settings)).await)
 }
 
+/// Não deixar o computador dormir com um agent trabalhando (`av_core::awake`): só do token mestre (sem linha em `scopes::ROUTES`).
+async fn awake(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| m.awake()).await)
+}
+
+async fn set_awake(State(s): State<AppState>, Json(settings): Json<av_core::awake::AwakeSettings>) -> Response {
+    respond(s.manager.set_awake(settings).await)
+}
+
 /// Os limites de subtarefas (`av_core::manager::SubtaskLimits`), aplicados sem reiniciar. Só o token mestre: um agent não
 /// aumenta o próprio teto.
 async fn set_subtask_limits(State(s): State<AppState>, Json(change): Json<av_core::manager::SubtaskLimitsPatch>) -> Response {
@@ -517,6 +527,24 @@ mod tests {
         let every: Vec<&str> = crate::scopes::ALL.iter().map(|(name, _)| *name).collect();
         let (_, created) = send(&app, Method::POST, "/api/tokens", json!({ "name": "tudo", "scopes": every }), TEST_TOKEN).await;
         let (status, _) = send(&app, Method::PUT, uri, json!({ "tokens": 200_000 }), created["token"].as_str().unwrap()).await;
+        assert_eq!(status, 403);
+    }
+
+    #[tokio::test]
+    async fn computador_acordado_nasce_ligado_so_na_tomada_e_so_o_token_mestre_muda() {
+        let manager = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let uri = "/api/awake";
+        // Sem o `serve`, ninguém pede nada ao sistema.
+        let fresh = json!({ "settings": { "enabled": true, "on_battery": false }, "state": "unavailable", "reason": null });
+        assert_eq!(call(&app, uri).await, (200.try_into().unwrap(), fresh));
+        let (status, body) = send(&app, Method::PUT, uri, json!({ "enabled": false, "on_battery": true }), TEST_TOKEN).await;
+        assert_eq!((status, &body["state"], &body["settings"]["on_battery"]), (200, &json!("off"), &json!(true)));
+        assert_eq!(call(&app, uri).await.1, body);
+
+        let every: Vec<&str> = crate::scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (_, created) = send(&app, Method::POST, "/api/tokens", json!({ "name": "tudo", "scopes": every }), TEST_TOKEN).await;
+        let (status, _) = send(&app, Method::PUT, uri, json!({ "enabled": true }), created["token"].as_str().unwrap()).await;
         assert_eq!(status, 403);
     }
 

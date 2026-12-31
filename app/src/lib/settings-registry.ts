@@ -154,6 +154,7 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "general", topic: "general", block: "window", impact: "header", label: "settings.reviewFailures", description: "settings.reviewFailuresDescription",
   }),
   onOff("helpBot", { section: "general", topic: "general", block: "window", impact: "header", label: "settings.helpBot", description: "settings.helpBotDescription" }),
+  { id: "awake", kind: "panel", section: "general", topic: "general", label: "awake.title", description: "awake.description" },
   { id: "cefRenderer", kind: "panel", section: "general", topic: "general", label: "settings.cefRenderer", description: "settings.cefRendererDescription" },
   { id: "setupWizard", kind: "panel", section: "general", topic: "general", label: "setup.settingsTitle", description: "setup.settingsDescription" },
 
@@ -677,6 +678,7 @@ const aliases: Record<string, string> = {
   updateNews: "changelog novidades notas versão release what's new",
   updateChannel: "canal channel beta estável stable release atualização teste preview",
   updateNow: "atualizar atualização nova versão upgrade update release",
+  awake: "dormir suspender suspensão hibernar energia bateria tomada tampa sleep suspend battery power inhibit caffeine",
   resourceLimits: "travando lento engasgo ram processador desempenho performance cgroup slow memory limites limits",
   subtaskLimits: "subtarefas esperas delegar fila limites limits subtasks watches",
 };

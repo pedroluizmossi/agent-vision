@@ -29,6 +29,8 @@ import type {
   PlannedWorkExternalLink as CorePlannedWorkExternalLink,
   PlannedWorkSyncDirection as CorePlannedWorkSyncDirection,
   AccountInfo,
+  AwakeSettings,
+  AwakeStatus,
   ActiveLine,
   ActiveLineKind,
   ActiveSession,
@@ -325,6 +327,8 @@ export type { Job, JobProgress, JobStatus, UsageAttempt };
 
 export type {
   AccountInfo,
+  AwakeSettings,
+  AwakeStatus,
   Attachment,
   Delivery,
   DeliveryReason,
@@ -2169,6 +2173,9 @@ export const api = {
     request<TaskService>(`/tasks/${taskId}/services/${serviceId}/${action}`, { method: "POST" }),
   /** Sugestões dos perfis de linguagem para o projeto, menos as já cadastradas. Só sugere. */
   resourceLimits: () => request<ResourceLimitsStatus>("/resource-limits"),
+  /** Não deixar o computador dormir com um agent trabalhando: a escolha e o estado de agora. */
+  awake: () => request<AwakeStatus>("/awake"),
+  saveAwake: (settings: AwakeSettings) => request<AwakeStatus>("/awake", { method: "PUT", body: JSON.stringify(settings) }),
   /** Se saiu uma versão nova. O daemon guarda a resposta por horas; `refresh` consulta de novo. */
   update: (refresh = false) => request<UpdateStatus>(`/update${refresh ? "?refresh=true" : ""}`),
   /** O canal de atualização desta máquina. Não consulta nada de fora. */

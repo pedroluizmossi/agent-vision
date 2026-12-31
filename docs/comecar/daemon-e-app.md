@@ -18,6 +18,9 @@ flowchart LR
     d --> db[("SQLite")]
 ```
 
+Enquanto um agent trabalha, o daemon não deixa o computador dormir por inatividade
+([Sono do computador](../referencia/configuracoes-do-app.md#sono-do-computador)).
+
 O endereço padrão vale para todos os lados e muda com `AV_ADDR` (ou `--addr` na CLI); veja
 [Ambiente](../referencia/ambiente.md). A visão geral dos componentes está em
 [Arquitetura](../conceitos/arquitetura.md).
