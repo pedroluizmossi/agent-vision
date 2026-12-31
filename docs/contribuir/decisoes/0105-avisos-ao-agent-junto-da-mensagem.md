@@ -14,7 +14,7 @@ O daemon já sabe de tudo isso, ou pode saber sem perguntar a ninguém.
 
 ## Decisão
 
-- **O aviso vai com a próxima mensagem do usuário, no começo dela, e nunca abre um turno.** Um turno custa, e nenhum desses fatos pede ação
+- **O aviso vai com a próxima mensagem do usuário, depois do texto dele, e nunca abre um turno.** Um turno custa, e nenhum desses fatos pede ação
   antes de o usuário voltar.
 - **Só numa mensagem que abre uma resposta.** A que entra no meio do turno, o comando de barra (que tomaria o texto como argumento) e o turno
   que o próprio daemon abre ficam sem avisos.

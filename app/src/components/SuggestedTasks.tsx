@@ -17,18 +17,17 @@ function Suggestion({ task, suggestion }: { task: Task; suggestion: TaskSuggesti
   const { t } = useTranslation();
   const navigate = useNavigate();
   const resolve = useResolveSuggestion();
-  const act = (action: SuggestionAction) =>
-    resolve.mutate({ id: task.id, number: suggestion.number, action }, {
-      onSuccess: (updated) => {
-        const made = updated.suggestions?.find((other) => other.number === suggestion.number)?.task;
-        if (action === "save") toast.success(t("suggestion.saved", { title: suggestion.title }));
-        if (action === "start" && made) {
-          toast.success(t("suggestion.started", { title: suggestion.title }), {
-            action: { label: t("suggestion.see"), onAction: () => void navigate({ to: "/tasks/$taskId", params: { taskId: made }, search: (s) => s }) },
-          });
-        }
-      },
-    });
+  // O cartão sai da tela assim que a tarefa muda no cache, e o `onSuccess` do `mutate` não rodaria mais.
+  const act = async (action: SuggestionAction) => {
+    const updated = await resolve.mutateAsync({ id: task.id, number: suggestion.number, action }).catch(() => null);
+    const made = updated?.suggestions?.find((other) => other.number === suggestion.number)?.task;
+    if (updated && action === "save") toast.success(t("suggestion.saved", { title: suggestion.title }));
+    if (made && action === "start") {
+      toast.success(t("suggestion.started", { title: suggestion.title }), {
+        action: { label: t("suggestion.see"), onAction: () => void navigate({ to: "/tasks/$taskId", params: { taskId: made }, search: (s) => s }) },
+      });
+    }
+  };
   return (
     <section aria-label={t("suggestion.label", { title: suggestion.title })} className="border-line flex flex-col gap-1.5 rounded-md border p-2">
       <div className="flex items-start gap-2">
@@ -38,7 +37,7 @@ function Suggestion({ task, suggestion }: { task: Task; suggestion: TaskSuggesti
           <p className="text-sm font-medium break-words">{suggestion.title}</p>
           <p className="text-muted-fg text-xs break-words">{suggestion.reason}</p>
         </div>
-        <Button aria-label={t("suggestion.dismiss")} title={t("suggestion.dismiss")} disabled={resolve.isPending} onClick={() => act("dismiss")}
+        <Button aria-label={t("suggestion.dismiss")} title={t("suggestion.dismiss")} disabled={resolve.isPending} onClick={() => void act("dismiss")}
           className="text-muted-fg hover:text-fg h-6 shrink-0 border-transparent bg-transparent px-1 shadow-none">
           <XIcon aria-hidden className="size-3.5" />
         </Button>
@@ -47,13 +46,13 @@ function Suggestion({ task, suggestion }: { task: Task; suggestion: TaskSuggesti
         <p className="text-muted-fg max-h-40 overflow-y-auto break-words whitespace-pre-line">{suggestion.prompt}</p>
       </Disclosure>
       <div className="flex flex-wrap items-center gap-1.5">
-        <Button disabled={resolve.isPending} title={t("suggestion.startHint")} onClick={() => act("start")} className="h-7 px-2 text-xs">
+        <Button disabled={resolve.isPending} title={t("suggestion.startHint")} onClick={() => void act("start")} className="h-7 px-2 text-xs">
           <SquareArrowOutUpRightIcon aria-hidden className="size-3.5" /> {t("suggestion.start")}
         </Button>
-        <Button disabled={resolve.isPending} title={t("suggestion.hereHint")} onClick={() => act("here")} className="h-7 px-2 text-xs">
+        <Button disabled={resolve.isPending} title={t("suggestion.hereHint")} onClick={() => void act("here")} className="h-7 px-2 text-xs">
           <CornerDownLeftIcon aria-hidden className="size-3.5" /> {t("suggestion.here")}
         </Button>
-        <Button disabled={resolve.isPending} title={t("suggestion.saveHint")} onClick={() => act("save")} className="h-7 px-2 text-xs">
+        <Button disabled={resolve.isPending} title={t("suggestion.saveHint")} onClick={() => void act("save")} className="h-7 px-2 text-xs">
           <ArchiveIcon aria-hidden className="size-3.5" /> {t("suggestion.save")}
         </Button>
       </div>

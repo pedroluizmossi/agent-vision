@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { toast } from "@ui-sdk/react/toast";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type SystemInfo, type Task, type TaskEvent, type TaskSuggestion } from "@/api";
 import { createAppRouter } from "@/router";
@@ -65,6 +66,7 @@ test("a conversa mostra o que o agent foi avisado", async () => {
 });
 
 test("a tarefa sugerida só anda com um clique, e o cartão sai depois dele", async () => {
+  const said = vi.spyOn(toast, "success");
   const resolve = vi.spyOn(api, "resolveSuggestion").mockResolvedValue({ ...task, suggestions: [{ ...suggestion, state: "saved" }] });
   open({ ...task, suggestions: [suggestion, { ...suggestion, number: 2, title: "Já dispensada", state: "dismissed" }] });
   const card = await screen.findByRole("region", { name: "Tarefa sugerida: Trocar o parser antigo" });
@@ -76,6 +78,18 @@ test("a tarefa sugerida só anda com um clique, e o cartão sai depois dele", as
   fireEvent.click(within(card).getByRole("button", { name: "Guardar no backlog" }));
   await waitFor(() => expect(resolve).toHaveBeenCalledWith(task.id, 1, "save"));
   await waitFor(() => expect(screen.queryByRole("region", { name: /Tarefa sugerida/ })).toBeNull());
+  await waitFor(() => expect(said).toHaveBeenCalledWith("Guardada no backlog: Trocar o parser antigo"));
+});
+
+test("abrir a tarefa sugerida avisa e leva até ela", async () => {
+  const said = vi.spyOn(toast, "success");
+  const opened = "99999999-2222-3333-4444-555555555555";
+  vi.spyOn(api, "resolveSuggestion").mockResolvedValue({ ...task, suggestions: [{ ...suggestion, state: "started", task: opened }] });
+  open({ ...task, suggestions: [suggestion] });
+  fireEvent.click(await screen.findByRole("button", { name: "Abrir tarefa" }));
+  // O cartão já saiu da tela quando a resposta chega, e o aviso aparece mesmo assim.
+  await waitFor(() => expect(said).toHaveBeenCalledWith("Tarefa aberta: Trocar o parser antigo",
+    { action: expect.objectContaining({ label: "Ir para a tarefa" }) }));
 });
 
 test("o erro ao resolver fica no cartão, que continua aberto", async () => {
@@ -112,7 +126,7 @@ test("a volta do limite diz a hora e dá para cancelar", async () => {
   const cancel = vi.spyOn(api, "cancelLimitResume").mockResolvedValue({ ...stopped, limit_resume: undefined });
   open(stopped);
   const hint = await screen.findByRole("status", { name: "Por que a tarefa falhou" });
-  expect(hint.textContent).toMatch(/continua sozinha às 23:59/);
+  expect(hint.textContent).toMatch(/continua sozinha às 23:59, na mesma/);
   fireEvent.click(within(hint).getByRole("button", { name: "Cancelar" }));
   await waitFor(() => expect(cancel).toHaveBeenCalledWith(task.id));
   await waitFor(() => expect(hint.textContent).toContain("Reenvie mais tarde"));

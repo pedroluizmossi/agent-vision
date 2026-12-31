@@ -5,14 +5,13 @@ import { AlertTriangleIcon, ArrowRightLeftIcon, CopyIcon, MessageSquarePlusIcon,
 import type { AgentKind, Task } from "@/api";
 import { runAction } from "@/lib/actions";
 import { useCancelLimitResume } from "@/lib/daemon";
-import { dateTimeShort, timeOfDay } from "@/lib/format";
+import { dayMonth, shortTime } from "@/lib/format";
 import { openHandoff } from "@/lib/handoff";
 import { ActionButton } from "./ActionButton";
 
 const LOGIN: Record<AgentKind, string> = { claude_code: "claude /login", codex: "codex login", omp: "omp", agy: "agy login" };
 
-/** Só a hora, se for hoje. */
-const resumeTime = (at: string) => (new Date(at).toDateString() === new Date().toDateString() ? timeOfDay(at) : dateTimeShort(at));
+const isToday = (at: string) => new Date(at).toDateString() === new Date().toDateString();
 
 /** Numa tarefa que falhou por um motivo reconhecido (limite, login, rede, contexto), diz o que fazer. */
 export function FailureHint({ task }: { task: Task }) {
@@ -30,9 +29,9 @@ export function FailureHint({ task }: { task: Task }) {
   return (
     <div role="status" aria-label={t("failure.label")} className="border-failed/40 bg-muted flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2 text-sm">
       <AlertTriangleIcon aria-hidden className="text-failed size-4 shrink-0" />
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-[1_1_16rem]">
         <strong>{t(`failure.${kind}.title`)}</strong>{" "}
-        {back ? t("limitResume.at", { time: resumeTime(back.at) }) : t(`failure.${kind}.hint`)}
+        {back ? t(isToday(back.at) ? "limitResume.at" : "limitResume.on", { date: dayMonth(back.at), time: shortTime(back.at) }) : t(`failure.${kind}.hint`)}
         {cancel.isError && <span role="alert" className="text-failed block text-xs">{cancel.error.message}</span>}
       </span>
       {back && (

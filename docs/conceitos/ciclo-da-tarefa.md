@@ -275,7 +275,7 @@ por exemplo), a mensagem abre uma sessão nova, na mesma tarefa. O que já tinha
 anexos, e o log mostra só o que você escreveu.
 
 Antes de mandar a mensagem, o daemon confere o que mudou em volta da conversa e junta os [avisos ao agent](../guias/app/tarefa.md#avisos-ao-agent) no
-começo dela ([ADR 0105](../contribuir/decisoes/0105-avisos-ao-agent-junto-da-mensagem.md)). O log guarda a mensagem como você a escreveu e, em seguida,
+fim dela ([ADR 0105](../contribuir/decisoes/0105-avisos-ao-agent-junto-da-mensagem.md)). O log guarda a mensagem como você a escreveu e, em seguida,
 o evento `turn_notes`.
 
 O turno usa o processo que ficou aberto ([sessão viva](#sessão-viva)); no modo por turno, cada um é um processo
