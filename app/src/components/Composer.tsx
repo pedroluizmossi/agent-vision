@@ -416,7 +416,7 @@ export function Composer({
             )} />
           </section>
         ))}
-        {!blocked && <SuggestedTasks task={task} />}
+        <SuggestedTasks task={task} closed={blocked} />
         {wrapUp && !blocked && <WrapUpCard wrapUp={wrapUp} onPick={(step) => {
           if (!textRef.current.includes(step)) appendText(step);
           requestAnimationFrame(() => formRef.current?.querySelector<HTMLTextAreaElement>(".av-message-box textarea")?.focus());

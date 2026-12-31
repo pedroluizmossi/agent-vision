@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { toast } from "@ui-sdk/react/toast";
@@ -26,13 +26,22 @@ const log = [
   { type: "message", text: "Pronto." },
 ].map((e, i) => ({ ...e, task_id: task.id, seq: i + 1, ts }) as TaskEvent);
 
+/** WebSocket falso que guarda a última conexão, para o teste publicar a tarefa como o daemon. */
+class FakeSocket {
+  static last: FakeSocket | null = null;
+  onopen?: () => void;
+  onmessage?: (m: { data: string }) => void;
+  constructor() {
+    FakeSocket.last = this;
+    queueMicrotask(() => this.onopen?.());
+  }
+  close() {}
+}
+const publish = (data: Task) => act(async () => FakeSocket.last?.onmessage?.({ data: JSON.stringify({ kind: "task_updated", data }) }));
+
 beforeEach(() => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false }));
-  vi.stubGlobal("WebSocket", class {
-    onopen?: () => void;
-    constructor() { queueMicrotask(() => this.onopen?.()); }
-    close() {}
-  });
+  vi.stubGlobal("WebSocket", FakeSocket);
   vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, completed: 1 });
   vi.spyOn(api, "presets").mockResolvedValue([]);
   vi.spyOn(api, "projects").mockResolvedValue([]);
@@ -92,12 +101,29 @@ test("abrir a tarefa sugerida avisa e leva até ela", async () => {
     { action: expect.objectContaining({ label: "Ir para a tarefa" }) }));
 });
 
-test("o erro ao resolver fica no cartão, que continua aberto", async () => {
-  vi.spyOn(api, "resolveSuggestion").mockRejectedValue(new ApiError("esta pasta não é de um projeto cadastrado", 400));
-  open({ ...task, suggestions: [suggestion] });
+test("o erro ao resolver aparece mesmo com o cartão trocado no meio, e a sugestão continua aberta", async () => {
+  const said = vi.spyOn(toast, "error");
+  let refuse = (_: Error) => {};
+  vi.spyOn(api, "resolveSuggestion").mockReturnValue(new Promise((_, reject) => { refuse = reject; }));
+  const shown = { ...task, suggestions: [suggestion] };
+  open(shown);
+  fireEvent.click(await screen.findByRole("button", { name: "Guardar no backlog" }));
+  // Como o daemon faz antes de responder com o erro: resolvida e, em seguida, aberta de novo.
+  await publish({ ...task, suggestions: [{ ...suggestion, state: "saved" }] });
+  await waitFor(() => expect(screen.queryByRole("region", { name: /Tarefa sugerida/ })).toBeNull());
+  await publish(shown);
+  await act(async () => refuse(new ApiError("esta pasta não é de um projeto cadastrado", 400)));
+  await waitFor(() => expect(said).toHaveBeenCalledWith("Não deu para resolver a sugestão: Trocar o parser antigo",
+    { description: "esta pasta não é de um projeto cadastrado" }));
+  expect(await screen.findByRole("button", { name: "Guardar no backlog" })).toBeTruthy();
+});
+
+test("com a worktree mesclada a sugestão continua à mão, menos fazer aqui", async () => {
+  const worktree = { path: "/wt", dir: "/wt", repo: "/home/dev/projeto", branch: "av/1", base: "abc", state: "merged" } as Task["worktree"];
+  open({ ...task, worktree, suggestions: [suggestion] });
   const card = await screen.findByRole("region", { name: /Tarefa sugerida/ });
-  fireEvent.click(within(card).getByRole("button", { name: "Abrir tarefa" }));
-  expect((await within(card).findByRole("alert")).textContent).toContain("não é de um projeto cadastrado");
+  expect(within(card).getByRole("button", { name: "Abrir tarefa" })).toBeTruthy();
+  expect(within(card).queryByRole("button", { name: "Fazer aqui" })).toBeNull();
 });
 
 test("um próximo passo vai para o campo sem ser enviado", async () => {

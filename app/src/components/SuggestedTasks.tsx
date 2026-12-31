@@ -9,17 +9,25 @@ import { useResolveSuggestion } from "@/lib/daemon";
 import { openSuggestions } from "@/lib/suggestions";
 
 /** As tarefas que o agent sugeriu (`suggest_task`): nada acontece sem um clique. */
-export function SuggestedTasks({ task }: { task: Task }) {
-  return openSuggestions(task).map((suggestion) => <Suggestion key={suggestion.number} task={task} suggestion={suggestion} />);
+export function SuggestedTasks({ task, closed }: {
+  task: Task;
+  /** A conversa não recebe mais mensagens (a worktree foi mesclada, por exemplo): sobra o que não depende dela. */
+  closed: boolean;
+}) {
+  return openSuggestions(task).map((suggestion) => <Suggestion key={suggestion.number} task={task} suggestion={suggestion} closed={closed} />);
 }
 
-function Suggestion({ task, suggestion }: { task: Task; suggestion: TaskSuggestion }) {
+function Suggestion({ task, suggestion, closed }: { task: Task; suggestion: TaskSuggestion; closed: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const resolve = useResolveSuggestion();
-  // O cartão sai da tela assim que a tarefa muda no cache, e o `onSuccess` do `mutate` não rodaria mais.
+  // O cartão sai da tela assim que a tarefa muda no cache, também quando a ação falha: o daemon publica a sugestão resolvida
+  // e, em seguida, aberta de novo. Por isso o resultado sai num aviso, e não no cartão nem no `onSuccess` do `mutate`.
   const act = async (action: SuggestionAction) => {
-    const updated = await resolve.mutateAsync({ id: task.id, number: suggestion.number, action }).catch(() => null);
+    const updated = await resolve.mutateAsync({ id: task.id, number: suggestion.number, action }).catch((e: Error) => {
+      toast.error(t("suggestion.error", { title: suggestion.title }), { description: e.message });
+      return null;
+    });
     const made = updated?.suggestions?.find((other) => other.number === suggestion.number)?.task;
     if (updated && action === "save") toast.success(t("suggestion.saved", { title: suggestion.title }));
     if (made && action === "start") {
@@ -49,14 +57,13 @@ function Suggestion({ task, suggestion }: { task: Task; suggestion: TaskSuggesti
         <Button disabled={resolve.isPending} title={t("suggestion.startHint")} onClick={() => void act("start")} className="h-7 px-2 text-xs">
           <SquareArrowOutUpRightIcon aria-hidden className="size-3.5" /> {t("suggestion.start")}
         </Button>
-        <Button disabled={resolve.isPending} title={t("suggestion.hereHint")} onClick={() => void act("here")} className="h-7 px-2 text-xs">
+        {!closed && <Button disabled={resolve.isPending} title={t("suggestion.hereHint")} onClick={() => void act("here")} className="h-7 px-2 text-xs">
           <CornerDownLeftIcon aria-hidden className="size-3.5" /> {t("suggestion.here")}
-        </Button>
+        </Button>}
         <Button disabled={resolve.isPending} title={t("suggestion.saveHint")} onClick={() => void act("save")} className="h-7 px-2 text-xs">
           <ArchiveIcon aria-hidden className="size-3.5" /> {t("suggestion.save")}
         </Button>
       </div>
-      {resolve.isError && <p role="alert" className="text-failed text-xs">{resolve.error.message}</p>}
     </section>
   );
 }

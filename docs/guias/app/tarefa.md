@@ -405,7 +405,8 @@ cartão acima do campo com o motivo e o pedido completo. Nada começa sem o seu 
 - **Guardar no backlog**: cria um item no [planejamento](backlog.md) do projeto.
 - O **X** dispensa a sugestão. O agent não pode repetir uma que você já resolveu.
 
-Ficam no máximo três abertas por conversa.
+Ficam no máximo três abertas por conversa. Com a worktree já mesclada ou descartada, o cartão fica sem **Fazer aqui**, porque a conversa não recebe
+mais mensagens. Numa conversa concluída, ele volta quando você a reabre.
 
 ### Resumo e próximos passos
 
