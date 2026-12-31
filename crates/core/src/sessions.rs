@@ -613,9 +613,10 @@ fn collect_sessions(claude: &[PathBuf], codex: &Path, omp: &Path, agy: &Path, ro
     (list, paths)
 }
 
-/// Subagente do Claude: as linhas trazem o `sessionId` do pai e `isSidechain`; o arquivo é só dele.
+/// Subagente do Claude: as linhas trazem o `sessionId` do pai e `isSidechain`; o arquivo é só dele. Os de um workflow
+/// ficam dois níveis abaixo, em `subagents/workflows/wf_<execução>/`.
 fn is_child_file(agent: Agent, path: &Path) -> bool {
-    agent == Agent::ClaudeCode && path.parent().and_then(Path::file_name).is_some_and(|n| n == "subagents")
+    agent == Agent::ClaudeCode && path.ancestors().skip(1).take(3).any(|dir| dir.file_name().is_some_and(|n| n == "subagents"))
 }
 
 fn conversation(path: &Path, agent: Agent, id: &str) -> io::Result<Vec<ConversationEvent>> {
@@ -1665,13 +1666,17 @@ pub fn indexable_sessions(homes: &Homes, projects: Vec<String>) -> Vec<Indexable
     out
 }
 
-/// Subagentes de uma sessão do Claude Code: `<projeto>/<sessão>/subagents/agent-<agentId>.jsonl`.
-/// O id da sessão filha é o `agentId`; o título vem do `description` do `.meta.json`.
+/// Subagentes de uma sessão do Claude Code: `<projeto>/<sessão>/subagents/agent-<agentId>.jsonl` e, os de um workflow,
+/// `subagents/workflows/wf_<execução>/agent-<agentId>.jsonl`. O id da sessão filha é o `agentId`; o título vem do
+/// `description` do `.meta.json`.
 fn claude_subagents(transcript: &Path, parent: &str, cwd: Option<&str>) -> Vec<IndexableSession> {
     let dir = transcript.with_extension("").join("subagents");
     let mut unreadable = 0;
-    let mut found: Vec<IndexableSession> = directories(&dir, &mut unreadable)
-        .into_iter()
+    let mut folders = vec![dir.clone()];
+    folders.extend(directories(&dir.join("workflows"), &mut unreadable).into_iter().filter(|(_, kind)| kind.is_dir()).map(|(path, _)| path));
+    let mut found: Vec<IndexableSession> = folders
+        .iter()
+        .flat_map(|folder| directories(folder, &mut unreadable))
         .filter(|(path, kind)| kind.is_file() && path.extension().is_some_and(|ext| ext == "jsonl"))
         .filter_map(|(path, _)| {
             let id = path.file_stem()?.to_str()?.strip_prefix("agent-")?.to_owned();

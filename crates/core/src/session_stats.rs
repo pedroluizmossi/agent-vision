@@ -1105,6 +1105,21 @@ mod tests {
     }
 
     #[test]
+    fn scan_soma_o_uso_dos_agents_de_um_workflow_do_claude() {
+        let (root, homes) = claude_home();
+        let run = root.join("claude/projects/-av-comms-proj/aaaa/subagents/workflows/wf_0a1b2c3d");
+        std::fs::create_dir_all(&run).unwrap();
+        let line = r#"{"sessionId":"aaaa","agentId":"c3d4","isSidechain":true,"type":"assistant","timestamp":"2026-11-25T01:00:07Z","message":{"id":"w1","model":"claude-haiku-5-5","content":[],"usage":{"input_tokens":1000,"output_tokens":1}}}"#;
+        std::fs::write(run.join("agent-c3d4.jsonl"), format!("{line}\n")).unwrap();
+        let store = crate::Store::in_memory().unwrap();
+        scan(&store, &homes, vec!["/av-comms/proj".to_owned()], &Default::default()).unwrap();
+        let stats = store.session_stat_rows(Some((AgentKind::ClaudeCode, "aaaa"))).unwrap();
+        let tokens: u64 = stats.iter().map(|r| r.tokens.input).sum();
+        assert_eq!(tokens, 1120);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn scan_liga_subagente_e_mensagem_entre_sessoes_do_claude() {
         use crate::comms::{Confidence, MessageStatus, NodeRef};
         let (root, homes) = claude_home();
