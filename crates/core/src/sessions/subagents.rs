@@ -93,7 +93,7 @@ pub struct CodexChild {
     parent: String,
     path: Option<String>,
     role: Option<String>,
-    /// Daqui e não do começo do arquivo: a primeira linha leva as instruções e passa do trecho que [`head_timestamp`] lê.
+    /// Guardado com o resto da primeira linha, para não abrir o arquivo de novo.
     started_at: Option<DateTime<Utc>>,
 }
 

@@ -68,6 +68,9 @@ pub struct Skill {
     /// Projetos que citam a skill (nomes).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<String>,
+    /// Espaços de trabalho que citam a skill (nomes).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workspaces: Vec<String>,
 }
 
 /// Onde cada skill vale (`settings`, chave `skills`).
@@ -357,6 +360,7 @@ impl SkillLibrary {
                 upstream: None,
                 presets: Vec::new(),
                 projects: Vec::new(),
+                workspaces: Vec::new(),
             });
         }
         out.sort_by(|a, b| a.name.cmp(&b.name));

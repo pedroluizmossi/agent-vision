@@ -20,8 +20,8 @@ test("manutenção conta antes de apagar tarefas antigas", async () => {
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   const prune = vi.spyOn(api, "prune")
-    .mockResolvedValueOnce({ tasks: 4, subtasks: 2, skipped: 0, dry_run: true })
-    .mockResolvedValueOnce({ tasks: 3, subtasks: 2, skipped: 1, dry_run: false });
+    .mockResolvedValueOnce({ tasks: 4, subtasks: 2, skipped: 0, dry_run: true, freed_bytes: 0 })
+    .mockResolvedValueOnce({ tasks: 3, subtasks: 2, skipped: 1, dry_run: false, freed_bytes: 0 });
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
     constructor() { queueMicrotask(() => this.onopen?.()); }
@@ -147,15 +147,16 @@ test("trocar as opções durante a contagem não muda o que o Apagar apaga", asy
   vi.spyOn(api, "worktrees").mockResolvedValue({ open: [], orphans: [] });
   let counted!: (report: PruneReport) => void;
   const prune = vi.spyOn(api, "prune").mockReturnValueOnce(new Promise((resolve) => { counted = resolve; }))
-    .mockResolvedValue({ tasks: 3, subtasks: 0, skipped: 0, dry_run: false });
+    .mockResolvedValue({ tasks: 3, subtasks: 0, skipped: 0, dry_run: false, freed_bytes: 12_000_000 });
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MaintenancePanel /></QueryClientProvider>);
   fireEvent.click(screen.getByRole("radio", { name: "180 dias" }));
   fireEvent.click(screen.getByRole("button", { name: "Contar tarefas antigas" }));
   fireEvent.click(screen.getByRole("radio", { name: "7 dias" }));
   fireEvent.click(screen.getByRole("checkbox", { name: /aguardam revisão/ }));
-  counted({ tasks: 3, subtasks: 0, skipped: 0, dry_run: true });
+  counted({ tasks: 3, subtasks: 0, skipped: 0, dry_run: true, freed_bytes: 0 });
   // A tela já mostra 7 dias: o resultado diz de que prazo ele é.
   expect(await screen.findByText("Encerradas há mais de 180 dias: 3 tarefas seriam apagadas, mais 0 subtarefas.")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Apagar 3 tarefas" }));
   await waitFor(() => expect(prune).toHaveBeenLastCalledWith(180, false, false));
+  expect(await screen.findByText(/O banco devolveu 12 MB de disco\./)).toBeTruthy();
 });

@@ -195,6 +195,9 @@ impl Manager {
             }
             self.deliver(parent);
         }
+        if work_done {
+            self.resume_released(task);
+        }
     }
 
     /// A instrução de quem delegou que ainda está na fila abre o turno seguinte de `id`, com o resultado para ele. Num turno que

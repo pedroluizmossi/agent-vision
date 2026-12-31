@@ -41,7 +41,8 @@ custo. Os [chats](chat.md) entram nela com uma marca
 
 A **Busca** (`#/search?q=`, ou digitar na paleta de comandos e escolher **Buscar "…" em tarefas e
 conversas**) procura nos prompts, funções, resultados e no que você e os agents escreveram, inclusive
-nomes e argumentos de ferramentas, sem diferenciar acentos.
+nomes e argumentos de ferramentas, sem diferenciar acentos. Todas as palavras precisam aparecer; entre aspas
+(`"erro de login"`), as palavras aparecem juntas e nessa ordem, também nas sessões locais.
 
 - Cada resultado mostra o nome da tarefa (o título que você deu ou, sem ele, o do item vinculado ou a primeira linha do
   pedido) e até três trechos com o termo destacado, e abre a tarefa.

@@ -15,6 +15,7 @@ import { StoreLink } from "@/components/settings/custom";
 import {
   joinCommand,
   useConnectionCandidates,
+  useConnectionRefs,
   useConnectionUsage,
   useConnections,
 } from "@/lib/connections";
@@ -108,6 +109,13 @@ function ConnectionCard({ connection: c, usage, running }: {
     c.transport.kind === "stdio" && running && t("connections.pill.running"),
   ].filter((p): p is string => !!p);
 
+  const refs = useConnectionRefs(c.name);
+  const usedBy = [
+    refs.presets.length > 0 && t("skills.usedPresets", { names: refs.presets.join(", ") }),
+    refs.projects.length > 0 && t("skills.usedProjects", { names: refs.projects.join(", ") }),
+    refs.workspaces.length > 0 && t("skills.usedWorkspaces", { names: refs.workspaces.join(", ") }),
+  ].filter(Boolean).join(" · ");
+
   const edit = t("connections.edit", { name: c.name });
   const remove = t("connections.delete", { name: c.name });
   return (
@@ -150,6 +158,7 @@ function ConnectionCard({ connection: c, usage, running }: {
           <span>{c.note}</span>
         </p>
       )}
+      {usedBy && <p className="text-muted-fg text-xs">{usedBy}</p>}
       {calls > 0 && (
         <p className="text-muted-fg text-xs tabular-nums">
           {t("connections.usageLine", { calls: count(calls), days: USAGE_DAYS })}

@@ -374,11 +374,7 @@ impl Store {
             });
             events
         };
-        let mut notes = Vec::new();
-        for task in tree {
-            notes.extend(self.task_notes(task.id)?.into_iter().filter(|n| n.parent == task.id));
-        }
-        Ok((events, notes))
+        Ok((events, self.notes_received(&ids)?))
     }
 
     /// As prontas para `parent`, com a filha (`None`: apagada).

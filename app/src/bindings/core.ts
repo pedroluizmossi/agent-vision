@@ -2689,7 +2689,11 @@ subtasks: number,
 /**
  * Pularam porque não deu para apagar agora: subtarefa ou revisor rodando, worktree que não saiu.
  */
-skipped: number, dry_run: boolean, };
+skipped: number, dry_run: boolean, 
+/**
+ * Quanto o arquivo do banco encolheu, em bytes.
+ */
+freed_bytes: number, };
 
 export type PublishedState = "open" | "merged" | "closed";
 
@@ -3319,7 +3323,11 @@ presets?: Array<string>,
 /**
  * Projetos que citam a skill (nomes).
  */
-projects?: Array<string>, };
+projects?: Array<string>, 
+/**
+ * Espaços de trabalho que citam a skill (nomes).
+ */
+workspaces?: Array<string>, };
 
 /**
  * Uma skill achada na pasta de uma CLI, que pode ser importada.

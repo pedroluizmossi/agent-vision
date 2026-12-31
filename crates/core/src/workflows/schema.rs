@@ -2,7 +2,7 @@
 //! ([`check`]).
 //!
 //! O agent costuma cercar o JSON com um bloco de código ou uma frase; o JSON vale se a resposta inteira for JSON, senão
-//! o último bloco ` ```json ` (ou ` ``` `) que for JSON, senão o trecho do primeiro `{` (ou `[`) ao último `}` (ou `]`).
+//! o último bloco ` ```json ` (ou ` ``` `) que for JSON, primeiro com a cerca em começo de linha, senão o trecho do primeiro `{` (ou `[`) ao último `}` (ou `]`).
 //!
 //! O schema é um **subconjunto** do JSON Schema, sem rede nem referência (`$ref` não é seguido): `type` (um ou uma
 //! lista; `integer` aceita número sem parte decimal), `enum`, `const`, `properties`, `required`,
@@ -21,7 +21,8 @@ pub fn extract_json(text: &str) -> Option<Value> {
     if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
         return Some(value);
     }
-    if let Some(value) = fenced(trimmed) {
+    // A cerca no meio da linha só vale como segunda tentativa: `- Resultado: ` antes dela é comum.
+    if let Some(value) = fenced(trimmed, fence).or_else(|| fenced(trimmed, |text| text.find("```"))) {
         return Some(value);
     }
     let mut pairs = [('{', '}'), ('[', ']')];
@@ -37,15 +38,23 @@ pub fn extract_json(text: &str) -> Option<Value> {
     None
 }
 
+/// Onde começa a próxima cerca ``` que abre uma linha (com recuo ou não). No meio da frase ela é só texto.
+fn fence(text: &str) -> Option<usize> {
+    text.match_indices("```").map(|(at, _)| at).find(|at| {
+        let line = text[..*at].rfind('\n').map_or(0, |n| n + 1);
+        text[line..*at].trim().is_empty()
+    })
+}
+
 /// O último bloco de código que é JSON.
-fn fenced(text: &str) -> Option<Value> {
+fn fenced(text: &str, fence: impl Fn(&str) -> Option<usize>) -> Option<Value> {
     let mut found = None;
     let mut rest = text;
-    while let Some(start) = rest.find("```") {
+    while let Some(start) = fence(rest) {
         let after = &rest[start + 3..];
         let body_start = after.find('\n').map_or(after.len(), |n| n + 1);
         let body = &after[body_start..];
-        let Some(end) = body.find("```") else { break };
+        let Some(end) = fence(body) else { break };
         if let Ok(value) = serde_json::from_str::<Value>(body[..end].trim()) {
             found = Some(value);
         }
@@ -76,12 +85,12 @@ fn walk(schema: &Value, value: &Value, at: &str, depth: usize) -> Result<(), Str
         }
     }
     if let Some(options) = schema.get("enum").and_then(Value::as_array)
-        && !options.contains(value)
+        && !options.iter().any(|option| same(option, value))
     {
         return fail(format!("{} não é um dos valores aceitos", short(value)));
     }
     if let Some(expected) = schema.get("const")
-        && expected != value
+        && !same(expected, value)
     {
         return fail(format!("precisa ser {}", short(expected)));
     }
@@ -155,6 +164,16 @@ fn number(schema: &serde_json::Map<String, Value>, key: &str) -> Option<f64> {
     schema.get(key).and_then(Value::as_f64)
 }
 
+/// Os dois valores são iguais para o JSON Schema: `1` e `1.0` são o mesmo número.
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x == y || (x.is_f64() || y.is_f64()) && x.as_f64() == y.as_f64(),
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same(x, y)),
+        (Value::Object(x), Value::Object(y)) => x.len() == y.len() && x.iter().all(|(k, x)| y.get(k).is_some_and(|y| same(x, y))),
+        _ => a == b,
+    }
+}
+
 fn is_type(value: &Value, expected: &str) -> bool {
     match expected {
         "object" => value.is_object(),
@@ -201,6 +220,26 @@ mod tests {
         assert_eq!(extract_json("Resultado: [{\"id\": 1}] pronto."), Some(json!([{"id": 1}])));
         assert_eq!(extract_json("Resultado: {\"itens\": [1, 2]} pronto."), Some(json!({"itens": [1, 2]})));
         assert_eq!(extract_json("nada aqui"), None);
+        // A cerca no meio da frase não abre bloco: antes ela trocava o dentro pelo fora, e nada era lido.
+        let inline = "Troque ```a``` por b.\n```json\n{\"n\": 1}\n```\nA versão final:\n```json\n{\"n\": 2}\n```";
+        assert_eq!(extract_json(inline), Some(json!({"n": 2})));
+        for text in [
+            "Antes: ```json\n{\"n\": 1}\n```\nDepois: ```json\n{\"n\": 2}\n```",
+            "- Resultado: ```json\n{\"n\": 2}\n```\nTroque {chave} depois.",
+            "```json\n{\"n\": 2}``` e {chave}",
+        ] {
+            assert_eq!(extract_json(text), Some(json!({"n": 2})), "{text}");
+        }
+        let text = "```json\n{\"dica\": \"use ```sh```\"}\n```\nfim }";
+        assert_eq!(extract_json(text), Some(json!({"dica": "use ```sh```"})));
+    }
+
+    #[test]
+    fn enum_e_const_comparam_numero_pelo_valor() {
+        assert_eq!(check(&json!({"enum": [1, 2]}), &json!(1.0)), Ok(()));
+        assert_eq!(check(&json!({"const": {"nota": 5.0}}), &json!({"nota": 5})), Ok(()));
+        assert!(check(&json!({"enum": [1, 2]}), &json!(1.5)).is_err());
+        assert!(check(&json!({"const": 1}), &json!("1")).is_err());
     }
 
     #[test]

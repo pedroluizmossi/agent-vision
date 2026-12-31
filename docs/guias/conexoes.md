@@ -38,6 +38,8 @@ decisão está na [ADR 0013](../contribuir/decisoes/0013-conexoes-e-skills-no-da
 | Toda tarefa, Terminal | Onde a conexão vale ([abaixo](#onde-vale)). |
 | Ligada | Desligada, não chega a ninguém. |
 
+Cada conexão mostra os presets, projetos e espaços de trabalho que a usam, que também aparecem ao apagar.
+
 Até 64 conexões. Pela CLI: `av connections` lista e `av connections test <nome>` fala com uma.
 
 ## Cofre
@@ -116,7 +118,7 @@ Uma conexão (ou skill) chega a uma tarefa por qualquer destas camadas, nesta or
 No envio, a tarefa guarda a **lista de nomes** resolvida ([Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md)):
 editar um preset ou projeto depois não muda tarefas existentes. A definição de cada conexão vem do
 cadastro na hora da chamada, como a credencial. Um reenvio tira os nomes que não existem mais. Renomear ou
-apagar uma conexão ou skill atualiza os presets e projetos que a citam.
+apagar uma conexão ou skill atualiza os presets, projetos e espaços que a citam.
 
 O **terminal** recebe as marcadas para o terminal mais as do projeto da pasta da sessão.
 
@@ -158,7 +160,7 @@ no fim. Cada cartão mostra:
 - **editada**, quando o conteúdo mudou na biblioteca depois da importação;
 - **Versão nova em ...**, quando a pasta de onde ela veio mudou: **Atualizar** copia de novo (e, se ela
   foi editada, pede confirmação, porque a edição se perde);
-- os presets e projetos que usam a skill, que também aparecem ao apagar: apagar a tira deles.
+- os presets, projetos e espaços de trabalho que usam a skill, que também aparecem ao apagar: apagar a tira deles.
 
 O editor muda o nome da skill (os presets e projetos que a citam passam a usar o nome novo), abre os outros
 arquivos de texto dela e avisa quando o cabeçalho do `SKILL.md` não tem `description:` ou traz um `name:`
@@ -185,6 +187,8 @@ O que vira o quê:
   `--header "Authorization: Bearer abc"`).
 - Nos argumentos, `${VAR:-padrão}` vira o padrão; `${VAR}` fica como está, com aviso, porque a conexão roda sem shell.
 - Cabeçalhos fixos que não são segredo também ficam de fora, com aviso.
+- Um servidor de projeto que cita um arquivo dele pelo caminho relativo (`./tools/mcp.js`) entra com a pasta do
+  projeto. Uma `${VAR}` no endereço ou nos argumentos não é trocada pelo valor, e vira aviso.
 - O servidor `agent-vision` (o próprio `av mcp`) não aparece; um servidor igual a uma conexão existente
   aparece marcado; um nome reservado ganha o sufixo `-mcp`.
 

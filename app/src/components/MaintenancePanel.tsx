@@ -7,6 +7,7 @@ import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { CheckIcon, Trash2Icon } from "lucide-react";
 import { api, type PruneReport } from "@/api";
+import { bytes } from "@/lib/format";
 import { WorktreesPanel } from "./WorktreesPanel";
 import { ConfigBundlePanel } from "./ConfigBundlePanel";
 
@@ -102,6 +103,7 @@ export function MaintenancePanel() {
           : t("maintenance.preview", { count: preview.tasks, subtasks: preview.subtasks })}`}
         {done && t("maintenance.done", { count: done.tasks, subtasks: done.subtasks })}
         {done && done.skipped > 0 && ` ${t("maintenance.skipped", { count: done.skipped })}`}
+        {done && done.freed_bytes > 0 && ` ${t("maintenance.freed", { size: bytes(done.freed_bytes) })}`}
       </div>
       {error !== null && <p role="alert" className="text-failed text-sm">{error || t("maintenance.error")}</p>}
       <WorktreesPanel />

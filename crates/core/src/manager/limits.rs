@@ -56,10 +56,14 @@ impl Manager {
             if old.is_some_and(|old| old.updated_at >= reading.at) {
                 return;
             }
-            let mut limits: Vec<_> = old
-                .map(|o| o.limits.iter().filter(|l| !reading.limits.iter().any(|n| n.window == l.window)).cloned().collect())
-                .unwrap_or_default();
-            limits.extend(reading.limits);
+            // Cada janela fica no lugar dela: com a ordem trocada, a mesma leitura pareceria outra (`store_limits`).
+            let mut limits = old.map(|o| o.limits.clone()).unwrap_or_default();
+            for new in reading.limits {
+                match limits.iter_mut().find(|l| l.window == new.window) {
+                    Some(old) => *old = new,
+                    None => limits.push(new),
+                }
+            }
             crate::model::AgentLimits { agent, account, limits, plan: reading.plan.or_else(|| old.and_then(|o| o.plan.clone())), updated_at: reading.at }
         };
         self.store_limits(merged);
@@ -175,5 +179,25 @@ impl Manager {
         Some(crate::adapters::SessionProbe {
             session: task.session_id.clone()?, started: task.created_at, turn_started: task.started_at, codex_home: self.inner.codex_home.get().cloned(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{LimitStatus, UsageLimit};
+
+    #[test]
+    fn a_mesma_janela_lida_de_novo_nao_troca_a_ordem_nem_avisa() {
+        let mgr = Manager::new(crate::Store::in_memory().unwrap()).unwrap();
+        let limit = |window: &str| UsageLimit { window: window.into(), used_percent: Some(10.0), resets_at: None, status: LimitStatus::Allowed };
+        mgr.record_limits(AgentKind::ClaudeCode, Some("claude".into()), vec![limit("five_hour"), limit("weekly")], None);
+        let mut bus = mgr.subscribe();
+        for _ in 0..2 {
+            mgr.record_limits(AgentKind::ClaudeCode, Some("claude".into()), vec![limit("five_hour")], None);
+        }
+        let windows: Vec<_> = mgr.usage_limits()[0].limits.iter().map(|l| l.window.clone()).collect();
+        assert_eq!(windows, ["five_hour", "weekly"]);
+        assert!(bus.try_recv().is_err(), "nada mudou");
     }
 }

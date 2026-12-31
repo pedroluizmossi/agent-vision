@@ -655,7 +655,7 @@ pub fn recent_lines(
     lines
 }
 
-/// Horário da primeira linha com `timestamp` no começo do arquivo (até 16 KiB), para sessões que o
+/// Horário da primeira linha com `timestamp` no começo do arquivo (até [`FOLDER_HEAD`]: a do Codex leva as instruções inteiras), para sessões que o
 /// índice ainda não tem uso. Fora dos projetos cadastrados devolve `None`.
 pub fn first_timestamp(path: &Path, cwd: Option<&str>, projects: &[String]) -> Option<chrono::DateTime<chrono::Utc>> {
     if !cwd.is_some_and(|cwd| inside_projects(cwd, projects)) {
@@ -665,10 +665,9 @@ pub fn first_timestamp(path: &Path, cwd: Option<&str>, projects: &[String]) -> O
 }
 
 fn head_timestamp(path: &Path) -> Option<chrono::DateTime<chrono::Utc>> {
-    let mut head = Vec::new();
-    File::open(path).ok()?.take(16 * 1024).read_to_end(&mut head).ok()?;
-    head.split(|b| *b == b'\n').find_map(|line| {
-        let row: Value = serde_json::from_slice(line).ok()?;
+    let reader = BufReader::new(File::open(path).ok()?.take(FOLDER_HEAD));
+    reader.split(b'\n').map_while(Result::ok).find_map(|line| {
+        let row: Value = serde_json::from_slice(&line).ok()?;
         let ts = row["timestamp"].as_str().or_else(|| row["created_at"].as_str())?;
         chrono::DateTime::parse_from_rfc3339(ts).ok().map(|t| t.with_timezone(&chrono::Utc))
     })
@@ -1140,9 +1139,10 @@ const SNIPPET_AFTER: usize = 110;
 
 /// Minúscula e sem acento, sempre um caractere por caractere (as posições continuam valendo
 /// no texto original).
-fn fold(c: char) -> char {
+pub(crate) fn fold(c: char) -> char {
     let c = c.to_lowercase().next().unwrap_or(c);
     match c {
+        c if c.is_whitespace() => ' ',
         'à'..='å' | 'ā' | 'ă' | 'ą' => 'a',
         'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => 'c',
         'ď' | 'đ' => 'd',
@@ -1162,14 +1162,23 @@ fn fold(c: char) -> char {
     }
 }
 
-/// Palavras da busca já normalizadas; vazio se não sobrar nenhuma.
+/// Palavras e frases entre aspas da busca, já normalizadas; vazio se não sobrar nenhuma.
 fn search_terms(query: &str) -> Vec<Vec<char>> {
-    query
-        .split(|c: char| !c.is_alphanumeric() && c != '_')
-        .filter(|w| !w.is_empty())
-        .take(12)
-        .map(|w| w.chars().map(fold).collect())
-        .collect()
+    let mut terms: Vec<Vec<char>> = Vec::new();
+    for part in crate::store::phrases(query) {
+        match part {
+            crate::store::Quoted::Phrase(phrase) if phrase.contains(char::is_alphanumeric) => {
+                terms.push(phrase.split_whitespace().collect::<Vec<_>>().join(" ").chars().map(fold).collect());
+            }
+            crate::store::Quoted::Phrase(_) => {}
+            crate::store::Quoted::Loose(text) => {
+                let words = text.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|w| !w.is_empty());
+                terms.extend(words.map(|w| w.chars().map(fold).collect()));
+            }
+        }
+    }
+    terms.truncate(12);
+    terms
 }
 
 /// Intervalos (em caracteres) onde alguma palavra aparece, ordenados e sem sobreposição. Marca em `found` as que apareceram.
@@ -1502,6 +1511,13 @@ pub fn session_file(homes: &Homes, agent: Agent, id: &str, claude_home: Option<&
         }
         Agent::Agy => Some(agy::transcript(&homes.agy, id)).filter(|path| path.is_file()),
     }
+}
+
+/// Um comando local do Claude Code sem argumentos (`/clear`, `/model`), ou a saída dele, gravado como mensagem do usuário.
+pub(crate) fn is_local_command(text: &str) -> bool {
+    let text = text.trim_start();
+    let args = text.split_once("<command-args>").and_then(|(_, rest)| rest.split("</command-args>").next()).unwrap_or_default();
+    text.starts_with("<local-command-") || (["<command-name>", "<command-message>"].iter().any(|p| text.starts_with(p)) && args.trim().is_empty())
 }
 
 /// Eventos de um trecho da sessão `id`, para a conversa da tarefa aberta no terminal. Os comandos locais
@@ -1868,8 +1884,9 @@ pub fn session_folders(homes: &Homes, skip: &[String], home: Option<&Path>, limi
     // (`~/Projetos`) não engole as de baixo: cada projeto continua aparecendo.
     let mut kept: Vec<(String, (Vec<Agent>, u64))> = Vec::new();
     for (path, (agents, at)) in paths {
-        let root = repo_root(&path).unwrap_or(path);
-        if inside_projects(&root, skip) || is_home(&root) {
+        // A pasta pessoal versionada (`dotfiles`) não é o projeto de tudo o que está dentro dela.
+        let root = repo_root(&path).filter(|root| !is_home(root)).unwrap_or(path);
+        if inside_projects(&root, skip) {
             continue;
         }
         match kept.iter_mut().find(|(known, _)| *known == root) {
@@ -2053,6 +2070,13 @@ mod folder_tests {
         assert_eq!(app_folder.agents, vec![Agent::ClaudeCode, Agent::Codex]);
         assert!(app_folder.last_used_at.timestamp_millis() > 1000);
         assert_eq!(session_folders(&homes, &[], None, 1).len(), 1);
+
+        // A pasta pessoal é um repositório: a que está dentro dela, sem um próprio, continua aparecendo.
+        dir("casa/.git");
+        let notas = dir("casa/notas");
+        fs::write(homes.claude[0].join("history.jsonl"), format!(r#"{{"display":"x","project":{},"timestamp":1}}"#, j(&notas))).unwrap();
+        let folders = session_folders(&homes, &[], Some(Path::new(&home)), 10);
+        assert!(folders.iter().any(|f| f.path == notas) && folders.iter().all(|f| f.path != home), "{folders:?}");
     }
 }
 
@@ -2195,6 +2219,11 @@ mod tests {
         assert!(recent_lines(&root.join("nao-existe.jsonl"), Agent::ClaudeCode, "c1", Some("/projeto"), &projects).is_empty());
         assert_eq!(first_timestamp(&path, Some("/projeto"), &projects).unwrap().to_rfc3339(), "2026-11-25T09:00:00+00:00");
         assert_eq!(first_timestamp(&path, Some("/outro"), &projects), None);
+        // O Codex põe as instruções dele na primeira linha: ela sozinha passa de 16 KiB.
+        let codex_path = root.join("longa.jsonl");
+        let meta = serde_json::json!({ "timestamp": "2026-11-25T08:00:00Z", "type": "session_meta", "payload": { "id": "x0", "base_instructions": "x".repeat(20 * 1024) } });
+        fs::write(&codex_path, format!("{meta}\n")).unwrap();
+        assert_eq!(first_timestamp(&codex_path, Some("/projeto"), &projects).unwrap().to_rfc3339(), "2026-11-25T08:00:00+00:00");
 
         // Codex: `shell` com argv, `exec_command`, `apply_patch` (texto) e mensagem de outro agent.
         let long = "x".repeat(ACTIVE_TEXT_CHARS + 200);
@@ -2800,6 +2829,9 @@ mod tests {
     fn trecho_longo_e_cortado_em_volta_do_resultado() {
         let text: Vec<char> = format!("{}alvo{}", "x".repeat(80), "y".repeat(200)).chars().collect();
         let folded: Vec<char> = text.iter().copied().map(fold).collect();
+        let words = |query: &str| search_terms(query).iter().map(|t| t.iter().collect::<String>()).collect::<Vec<_>>();
+        assert_eq!(words("Olá \"Erro  de Login\" \"\" fim"), ["ola", "erro de login", "fim"]);
+        assert_eq!(words("sem \"par"), ["sem", "par"]);
         let ranges = matches(&folded, &search_terms("ALVO"), &mut [false]);
         let out = snippet(&text, &ranges);
         assert!(out.starts_with('…') && out.ends_with('…'));

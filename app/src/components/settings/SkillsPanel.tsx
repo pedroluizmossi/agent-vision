@@ -140,7 +140,7 @@ function SkillCard({ skill }: { skill: Skill }) {
     void save.mutateAsync({ name: skill.name, [key]: value }).catch(failed);
   };
   const source = skill.source;
-  const usedBy = [...(skill.presets ?? []), ...(skill.projects ?? [])];
+  const usedBy = [...(skill.presets ?? []), ...(skill.projects ?? []), ...(skill.workspaces ?? [])];
 
   const update = async () => {
     if (!source) return;
@@ -207,6 +207,7 @@ function SkillCard({ skill }: { skill: Skill }) {
           {[
             (skill.presets?.length ?? 0) > 0 && t("skills.usedPresets", { names: skill.presets?.join(", ") }),
             (skill.projects?.length ?? 0) > 0 && t("skills.usedProjects", { names: skill.projects?.join(", ") }),
+            (skill.workspaces?.length ?? 0) > 0 && t("skills.usedWorkspaces", { names: skill.workspaces?.join(", ") }),
           ]
             .filter(Boolean)
             .join(" · ")}

@@ -101,6 +101,8 @@ fn too_big(name: &str) -> ManagerError {
 
 /// Grava `source` em `path` de uma vez: quem lê vê o texto antigo inteiro ou o novo inteiro.
 fn write_file(path: &Path, source: &str) -> Result<()> {
+    // Num link, troca o arquivo de destino, e o link continua lá.
+    let path = &crate::paths::canonicalize(path).unwrap_or_else(|_| path.to_owned());
     let temp = path.with_file_name(format!(".av-{}.tmp", Uuid::new_v4()));
     let written = std::fs::write(&temp, source).and_then(|()| std::fs::rename(&temp, path));
     if written.is_err() {
@@ -120,7 +122,8 @@ impl Manager {
         };
         let mut names: Vec<String> = entries
             .filter_map(|e| e.ok())
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+            // Pelo destino: o arquivo pode ser um link (dotfiles), que roda como os outros.
+            .filter(|e| std::fs::metadata(e.path()).is_ok_and(|m| m.is_file()))
             .filter_map(|e| workflow_stem(e.file_name().to_str()?))
             .collect();
         names.sort();
@@ -301,6 +304,22 @@ mod tests {
         assert!(matches!(mgr.delete_workflow("ler"), Err(ManagerError::WorkflowNotFound(_))));
         let left: Vec<_> = std::fs::read_dir(dir.path().join("workflows")).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(left, ["meu-fluxo.yaml"], "sem arquivo temporário para trás");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn o_link_para_um_workflow_aparece_na_lista_e_continua_link_ao_gravar() {
+        let (mgr, dir) = manager();
+        let folder = dir.path().join("workflows");
+        std::fs::create_dir(&folder).unwrap();
+        let target = dir.path().join("dotfiles.yaml");
+        std::fs::write(&target, YAML).unwrap();
+        std::os::unix::fs::symlink(&target, folder.join("ler.yaml")).unwrap();
+        assert_eq!(mgr.workflows().unwrap().len(), 1);
+        let changed = YAML.replace("leia", "releia");
+        mgr.save_workflow("ler", &changed, None).unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), changed);
+        assert!(folder.join("ler.yaml").symlink_metadata().unwrap().is_symlink());
     }
 
     #[test]
