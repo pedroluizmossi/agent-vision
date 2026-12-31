@@ -55,6 +55,8 @@ const FOLLOW_RETRIES: u32 = 3;
 const FOLLOW_DELAY: Duration = if cfg!(test) { Duration::from_millis(20) } else { Duration::from_secs(1) };
 /// Prazo da resposta a uma pergunta paralela, e de quanto em quanto a ponte olha se ela chegou.
 const SIDE_TIMEOUT: Duration = Duration::from_secs(170);
+/// Quanto a saída espera o que ainda falta dizer ao daemon.
+const FLUSH_LIMIT: Duration = if cfg!(test) { Duration::from_millis(100) } else { Duration::from_secs(2) };
 const SIDE_POLL: Duration = if cfg!(test) { Duration::from_millis(20) } else { Duration::from_millis(400) };
 /// Maior mensagem do stream que a ponte aceita.
 const MAX_FRAME: usize = 64 << 20;
@@ -863,8 +865,6 @@ pub async fn serve(options: Options) -> anyhow::Result<()> {
     let translator = Translator::new(id.clone(), options.read_only, options.ask, names);
     let exited = async { child.wait().await.map_or_else(|e| e.to_string(), |s| s.to_string()) };
     let outcome = talk(hub.clone(), session, translator, BufReader::new(tokio::io::stdin()), out, exited).await;
-    // O que a ponte já disse sai antes de ela sair.
-    let _ = writer.await;
     // Fechando no meio de um turno, nada segue rodando.
     if child.try_wait().ok().flatten().is_none() {
         let body = json!({ "conversationId": id });
@@ -872,7 +872,14 @@ pub async fn serve(options: Options) -> anyhow::Result<()> {
         let _ = child.start_kill();
         let _ = tokio::time::timeout(Duration::from_secs(1), child.wait()).await;
     }
+    flushed(writer).await;
     outcome
+}
+
+/// O que a ponte já disse sai antes de ela sair. Um pedido ainda sem resposta (uma pergunta paralela leva até alguns minutos)
+/// também segura a saída, e o daemon já foi embora: ele não a prende além de [`FLUSH_LIMIT`].
+async fn flushed(writer: tokio::task::JoinHandle<()>) {
+    let _ = tokio::time::timeout(FLUSH_LIMIT, writer).await;
 }
 
 #[cfg(test)]
