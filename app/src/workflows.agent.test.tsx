@@ -422,3 +422,11 @@ test("desfazer com uma parte em edição volta também o que o campo mostra", as
   fireEvent.click(card.getByRole("button", { name: "Desfazer as minhas mudanças" }));
   expect(lines.value).toBe("cargo test");
 });
+
+test("novo workflow diz que carrega enquanto os modelos não chegam", async () => {
+  vi.spyOn(api, "workflowTemplates").mockReturnValue(new Promise(() => {}));
+  renderApp("/workflows");
+  fireEvent.click(await screen.findByRole("button", { name: "Novo workflow" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Novo workflow" }));
+  expect(dialog.getByRole("status").textContent).toBe("Carregando…");
+});

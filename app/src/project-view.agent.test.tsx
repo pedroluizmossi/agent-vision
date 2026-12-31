@@ -142,3 +142,28 @@ test("Arquivos abre o plugin que mostra os do projeto e, sem ele, os plugins da 
   fireEvent.click(await screen.findByTitle("Instalar um explorador de arquivos pela Loja"));
   await waitFor(() => expect(router.state.location).toMatchObject({ pathname: "/store", search: { type: "plugin" } }));
 });
+
+test("sem as contagens, a visão do projeto não mostra zero nem diz que não há tarefas", async () => {
+  const pending = new Promise<never>(() => {});
+  vi.spyOn(api, "tasks").mockReturnValue(pending);
+  vi.spyOn(api, "taskCounts").mockReturnValue(pending);
+  vi.spyOn(api, "usage").mockReturnValue(pending);
+  vi.spyOn(api, "sessions").mockReturnValue(pending);
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "projectGit").mockResolvedValue(null);
+  vi.spyOn(api, "projectCommits").mockResolvedValue(null);
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/projects/p1"] }))} /></QueryClientProvider>);
+  await screen.findByRole("heading", { name: "meu app" });
+  const value = (label: string) => screen.getByText(label, { selector: "dt" }).nextElementSibling?.textContent;
+  for (const label of ["Ativas", "Aguardando revisão", "Falhas", "Custo (30 dias)"]) expect(value(label)).toBe("—");
+  expect(within(screen.getByRole("region", { name: "Tarefas ativas" })).getByText("Carregando…")).toBeTruthy();
+  expect(screen.queryByText("Nenhuma sessão local das CLIs nesta pasta.")).toBeNull();
+});

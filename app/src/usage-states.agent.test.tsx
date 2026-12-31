@@ -102,3 +102,18 @@ test("com um projeto no recorte, passar pela legenda não refaz as contas do ano
   for (const button of legend.getAllByRole("button")) fireEvent.mouseEnter(button);
   expect(summarized.calls).toBe(calls);
 });
+
+test("em Sessões, a tabela ordenada por falhas volta à ordem da fatia", async () => {
+  const of = (agent: "claude_code" | "codex", cost: number, failed: number) => ({ ...row(agent, cost), failed });
+  vi.spyOn(api, "usage").mockImplementation(async (days) => (days === 365 ? [of("claude_code", 1, 3), of("codex", 9, 0)] : []));
+  open();
+  const table = within(await screen.findByRole("table", { name: /Agent/i }));
+  const first = () => table.getAllByRole("row")[1]!.textContent;
+  fireEvent.click(table.getByRole("button", { name: "Falhas" }));
+  expect(first()).toMatch(/^Claude Code/);
+  fireEvent.click(screen.getByRole("radio", { name: "Sessões" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Falhas" })).toBeNull());
+  const after = within(screen.getByRole("table", { name: /Agent/i }));
+  expect(after.getAllByRole("row")[1]!.textContent).toMatch(/^Codex/);
+  expect(after.getAllByRole("columnheader").filter((th) => th.getAttribute("aria-sort") === "descending")).toHaveLength(1);
+});

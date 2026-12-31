@@ -57,6 +57,8 @@ export function NewWorkflowDialog({ from, taken, onClose }: { from?: WorkflowInf
         <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
           {!from && (templates.isError ? (
             <p role="alert" className="text-failed text-sm">{templates.error.message}</p>
+          ) : templates.isPending ? (
+            <p role="status" className="av-shimmer text-muted-fg text-sm">{t("workflows.loading")}</p>
           ) : (
             <RadioGroup aria-label={t("workflows.startFrom")} value={picked} onValueChange={(value) => typeof value === "string" && setPicked(value)}
               className="grid gap-2 sm:grid-cols-2">
