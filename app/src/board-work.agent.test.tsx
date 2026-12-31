@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type IntegrationInfo, type PlannedWorkItem, type Project, type Task, type ListedWorkItem } from "@/api";
 import { dropAction, inboxEntries, listId, workLanes, type InboxEntry } from "@/components/board/work/model";
 import { indexWork } from "@/lib/planned-work";
+import { setProjectScope } from "@/lib/workspaces";
 import { createAppRouter } from "@/router";
 import { integrationInfoDefaults, taskCountsDefaults, taskDefaults, workItemDefaults } from "@/test/fixtures";
 
@@ -470,4 +471,21 @@ test("no Plano, o título da próxima tarefa digitado durante a criação não s
   fireEvent.input(field, { target: { value: "Segunda" } });
   await act(async () => finish());
   expect(field.value).toBe("Segunda");
+});
+
+test("por feature, o recorte da lateral também vale para as faixas", async () => {
+  vi.mocked(api.projects).mockResolvedValue([loja, api2]);
+  vi.mocked(api.plannedWorkOverview).mockResolvedValue({
+    ...overview,
+    items: [...items, planned("f9", "Feature da api", { kind: "feature", status: "in_progress", project_id: "p2" })],
+  });
+  localStorage.setItem("av.boardWork", JSON.stringify({ grouping: "feature" }));
+  setProjectScope("project:p1");
+  try {
+    renderApp();
+    expect(await column("Checkout novo")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Feature da api" })).toBeNull();
+  } finally {
+    setProjectScope("all");
+  }
 });
