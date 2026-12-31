@@ -79,7 +79,8 @@ export function LiveBoard() {
   const { includes } = scope;
   const navigate = useNavigate();
   const projects = useProjects().data;
-  const { data: board = NO_TASKS } = useTasks(true, scope.param);
+  const tasksQuery = useTasks(true, scope.param);
+  const { data: board = NO_TASKS } = tasksQuery;
   const { data: chats = NO_TASKS } = useChats(true, scope.param);
   const { data: delegated = NO_TASKS } = useChatSubtasks();
   const now = useNow(10_000);
@@ -163,8 +164,12 @@ export function LiveBoard() {
       </ul>
     </Section>
   );
-  const broken = sessionsQuery.isError && <p role="alert" className="text-failed text-sm">{t("live.sessionsError")}</p>;
-  const empty = working === 0 && answers.length === 0 && !sessionsQuery.isPending;
+  const broken = (tasksQuery.isLoadingError || sessionsQuery.isError) && (
+    <p role="alert" className="text-failed text-sm">{tasksQuery.isLoadingError ? tasksQuery.error.message : t("live.sessionsError")}</p>
+  );
+  const idle = working === 0 && answers.length === 0;
+  const loading = idle && (tasksQuery.isPending || sessionsQuery.isPending);
+  const empty = idle && !loading && !tasksQuery.isLoadingError;
   const aside = task ? <SubtaskPanel key={task.id} task={task} label={t("live.board.chat", { name: taskHeading(task) })} onClose={() => setOpened(null)} />
     : session ? <SessionLog key={session.id} session={session} onClose={() => setOpened(null)} /> : null;
 
@@ -214,6 +219,7 @@ export function LiveBoard() {
               </ul>
             </Section>
           )}
+          {loading && <p role="status" className="av-shimmer text-muted-fg text-sm">{t("live.loading")}</p>}
           {empty && <LiveEmpty />}
           {finished.length > 0 && (
             <Section title={t("live.board.finished")} total={finished.length}>
@@ -360,7 +366,7 @@ function TeamCard({ team: { root, members }, project, stalled, helpers, opened, 
             <PlainButton aria-expanded={showDone} onClick={() => setShowDone(!showDone)}
               className="text-muted-fg hover:bg-muted/60 hover:text-fg flex w-full cursor-pointer items-center gap-2 px-3 py-2 ps-7 text-start text-xs">
               <Chevron aria-hidden className="size-3.5" />
-              {t("live.board.done", { count: done.length - failed })}
+              {done.length > failed && t("live.board.done", { count: done.length - failed })}
               {failed > 0 && <span className="text-failed">{t("live.board.failed", { count: failed })}</span>}
             </PlainButton>
           </li>

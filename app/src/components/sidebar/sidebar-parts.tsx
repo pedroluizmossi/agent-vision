@@ -24,12 +24,14 @@ export const SIDEBAR_PAGE = 10;
  */
 export function useLimited<T>(items: T[], selectedIndex: number, least = 0) {
   const [limit, setLimit] = useState(SIDEBAR_PAGE);
-  const shown = Math.min(items.length, Math.max(limit, selectedIndex + 1, least));
+  // O que não dá para esconder: a primeira página, o item aberto e os `least` primeiros.
+  const floor = Math.max(SIDEBAR_PAGE, selectedIndex + 1, least);
+  const shown = Math.min(items.length, Math.max(limit, floor));
   return {
     visible: items.slice(0, shown),
     remaining: items.length - shown,
     more: () => setLimit(shown + SIDEBAR_PAGE * 2),
-    less: shown > Math.max(SIDEBAR_PAGE, least) ? () => setLimit(SIDEBAR_PAGE) : undefined,
+    less: shown > floor ? () => setLimit(SIDEBAR_PAGE) : undefined,
   };
 }
 

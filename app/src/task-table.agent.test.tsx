@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
+import * as taskActions from "@/lib/task-actions";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
@@ -77,4 +78,40 @@ test("a tabela traz os chats, com a marca e o link deles, e recebe o novo pelo W
   // A que já está na lista é trocada no lugar.
   act(() => socket.onmessage?.({ data: JSON.stringify({ kind: "task_updated", data: { ...all[1]!, title: "outro nome" } }) }));
   expect(await table.findByRole("link", { name: /^Chat:\s*outro nome$/ })).toBeTruthy();
+});
+
+async function openTable(tasks: () => Promise<Task[]>) {
+  vi.spyOn(api, "tasks").mockImplementation(tasks);
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/tasks"] }))} /></QueryClientProvider>);
+  await screen.findByRole("table", { name: "Todas as tarefas" });
+}
+
+test("com o daemon fora do ar, a tabela diz o motivo em vez de que não há tarefas", async () => {
+  await openTable(async () => { throw new Error("sem conexão"); });
+  expect((await screen.findAllByRole("alert")).some((alert) => alert.textContent === "sem conexão")).toBe(true);
+  expect(screen.queryByText("Nenhuma tarefa ainda.")).toBeNull();
+});
+
+test("a tabela soma o custo e o tempo do recorte, e digitar na busca não redesenha as linhas que ficam", async () => {
+  const at = { started_at: "2026-11-24T00:00:00Z", finished_at: "2026-11-24T00:01:00Z" };
+  await openTable(async () => [t("aaaaaaaa-1", "pagar frete", { ...at, cost_usd: 1.5 }), t("bbbbbbbb-1", "pagar taxa", { ...at, cost_usd: 2 })]);
+  const total = await screen.findByTitle("Custo e tempo somados das tarefas à vista");
+  expect(total.textContent!.replace(/\s/g, " ")).toBe("US$ 3,50 · 2 min 0 s");
+  const title = vi.spyOn(taskActions, "taskTitle");
+  const search = screen.getByRole("searchbox", { name: /Buscar/ });
+  fireEvent.change(search, { target: { value: "pagar" } });
+  await waitFor(() => expect((search as HTMLInputElement).value).toBe("pagar"));
+  expect(title).not.toHaveBeenCalled();
+  fireEvent.change(search, { target: { value: "taxa" } });
+  await waitFor(() => expect(total.textContent!.replace(/\s/g, " ")).toBe("US$ 2,00 · 1 min 0 s"));
 });

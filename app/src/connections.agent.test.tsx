@@ -485,3 +485,49 @@ test("SKILL.md que não abre mostra o motivo e não deixa salvar por cima", asyn
   fireEvent.input(content, { target: { value: "por engano" } });
   expect(screen.getByRole("button", { name: "Salvar" })).toHaveProperty("disabled", true);
 });
+
+test("uma importação que falha em parte deixa no botão só o que falta", async () => {
+  setupDaemon();
+  const list = vi.spyOn(api, "connections").mockResolvedValue([]);
+  vi.spyOn(api, "cliLinks").mockResolvedValue(links);
+  const second = { ...ado, source_name: "jira", connection: { ...ado.connection, name: "jira" } };
+  vi.spyOn(api, "connectionCandidates").mockResolvedValue([ado, second]);
+  vi.spyOn(api, "createConnection").mockImplementation(async (input) => {
+    if (input.name === "jira") throw new Error("recusada");
+    list.mockResolvedValue([{ ...input, created_at: now, updated_at: now }]);
+    return { ...input, created_at: now, updated_at: now };
+  });
+  const dialog = await openSection("Conexões");
+  fireEvent.click(await within(dialog).findByRole("button", { name: "Importar das CLIs" }));
+  const importing = within(await screen.findByRole("dialog", { name: "Importar das CLIs" }));
+  fireEvent.click(await importing.findByRole("checkbox", { name: "ado" }));
+  fireEvent.click(importing.getByRole("checkbox", { name: "jira" }));
+  fireEvent.click(importing.getByRole("button", { name: "Importar 2" }));
+  expect(await importing.findByText("jira: recusada")).toBeTruthy();
+  expect(await importing.findByRole("button", { name: "Importar 1" })).toBeTruthy();
+});
+
+test("mudar o endereço esconde as ferramentas do servidor testado antes", async () => {
+  await i18n.changeLanguage("pt-BR");
+  setupDaemon();
+  vi.spyOn(api, "plugins").mockResolvedValue([]);
+  vi.spyOn(api, "testConnection").mockResolvedValue({ ok: true, tools: [{ name: "buscar", description: "", read_only_hint: true }] } as Awaited<ReturnType<typeof api.testConnection>>);
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ConnectionDialog open editing={{ ...docs, credential: null }} onClose={() => {}} /></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Testar" }));
+  expect(await screen.findByText("buscar")).toBeTruthy();
+  fireEvent.change(screen.getByDisplayValue("https://docs.exemplo.com/mcp"), { target: { value: "https://outro.exemplo.com/mcp" } });
+  expect(screen.queryByText("buscar")).toBeNull();
+});
+
+test("com muitas skills, a busca acha pelo nome ou pela descrição", async () => {
+  setupDaemon();
+  const names = ["a", "b", "c", "d", "e", "f", "g", "revisar"];
+  vi.spyOn(api, "skills").mockResolvedValue(names.map((name) => ({ name, description: name === "g" ? "Migra o banco" : "", everywhere: false, terminal: false } as Skill)));
+  const dialog = within(await openSection("Skills"));
+  const search = await dialog.findByRole("searchbox", { name: "Buscar skill por nome ou descrição" });
+  fireEvent.change(search, { target: { value: "banco migra" } });
+  await waitFor(() => expect(dialog.queryByRole("listitem", { name: "revisar" })).toBeNull());
+  expect(dialog.getByRole("listitem", { name: "g" })).toBeTruthy();
+  fireEvent.change(search, { target: { value: "nada disso" } });
+  expect(await dialog.findByText("Nenhuma skill combina com isso.")).toBeTruthy();
+});

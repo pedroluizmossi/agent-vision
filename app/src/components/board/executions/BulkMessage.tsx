@@ -23,6 +23,8 @@ export function BulkMessage({ tasks, disabled, onDone }: { tasks: Task[]; disabl
     try {
       const result = await send(text, tasks);
       onDone(result.done.map((task) => task.id));
+      // Com alguma falha, o texto fica para tentar de novo nas que continuam marcadas.
+      if (result.failed.length > 0) return;
       setText("");
       setOpen(false);
     } finally {

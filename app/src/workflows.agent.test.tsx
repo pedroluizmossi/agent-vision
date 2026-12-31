@@ -410,3 +410,15 @@ test("a execução mostra o gasto por passo e no total, e roda de novo com o que
   fireEvent.click(dialog.getByRole("button", { name: "Rodar" }));
   await waitFor(() => expect(run).toHaveBeenCalledWith("propor", "p-loja", { pedido: "Cobrar frete" }, ["nova-tela.txt"]));
 });
+
+test("desfazer com uma parte em edição volta também o que o campo mostra", async () => {
+  runs = [splitRun()];
+  renderApp("/workflows?tab=runs");
+  const card = within(await screen.findByRole("region", { name: "Confirmação: Você confirma" }));
+  fireEvent.click(card.getByRole("button", { name: "Mudar API" }));
+  const lines = card.getByRole<HTMLTextAreaElement>("textbox", { name: "Pronto quando (um por linha)" });
+  fireEvent.change(lines, { target: { value: "cargo test\ncargo clippy\n" } });
+  expect(lines.value).toBe("cargo test\ncargo clippy\n");
+  fireEvent.click(card.getByRole("button", { name: "Desfazer as minhas mudanças" }));
+  expect(lines.value).toBe("cargo test");
+});

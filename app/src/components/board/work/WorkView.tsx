@@ -2,6 +2,7 @@ import { useScope } from "@/lib/workspaces";
 // O Trabalho: a Entrada e as tarefas planejadas pelo estado, com a execução dentro do cartão. O estado é
 // do daemon: arrastar só pede a ação (`dropAction`), e o cartão muda quando o panorama chega.
 import { useEffect, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Menu, MenuContent, MenuContextTrigger, MenuItem } from "@ui-sdk/react/menu";
@@ -148,8 +149,13 @@ export function WorkView({ projectId, q, itemId, onItem }: BoardScreenProps) {
     index, projects, runs: inbox.runs, busy: bring.busy, targets: prefs.targets, common: inboxPrefix(inbox.entries),
     onBring: request, onTarget: remember,
   };
+  const isOpen = (lane: WorkLane) => prefs.lanes[lane.key] ?? lane.feature?.status !== "accepted";
   const goTo = (section: string) => {
-    const target = document.querySelector<HTMLElement>(`[data-board-section="${section}"]`);
+    // Agrupado, a coluna se repete em cada faixa: vai à primeira que tem cartão nela, abrindo-a se preciso.
+    const lane = grouping === "none" ? undefined : lanes.find((lane) => lane.items.some((item) => columnOf(item) === section));
+    if (lane && !isOpen(lane)) flushSync(() => update({ lanes: { ...prefs.lanes, [lane.key]: true } }));
+    const id = lane ? listId(lane.key, section as WorkColumn) : section;
+    const target = document.querySelector<HTMLElement>(`[data-board-section="${id}"]`);
     target?.focus({ preventScroll: true });
     target?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   };
@@ -217,7 +223,7 @@ export function WorkView({ projectId, q, itemId, onItem }: BoardScreenProps) {
           <Lanes
             lists={state.lists}
             lanes={lanes}
-            open={(lane) => prefs.lanes[lane.key] ?? lane.feature?.status !== "accepted"}
+            open={isOpen}
             onOpen={(lane, open) => update({ lanes: { ...prefs.lanes, [lane.key]: open } })}
             {...shared}
           />
@@ -495,7 +501,7 @@ function Lanes({ lists, lanes, open, onOpen, totals, collapsed, onToggleColumn, 
               {shown && (
                 <div className="border-line grid gap-2 border-t p-2" style={grid}>
                   {WORK_VIEW_COLUMNS.map((column) => (
-                    <div key={column} className="group/col bg-muted/40 flex min-w-0 flex-col rounded-lg">
+                    <div key={column} data-board-section={listId(lane.key, column)} tabIndex={-1} className="group/col bg-muted/40 flex min-w-0 flex-col rounded-lg outline-none">
                       <DropHint column={column} />
                       <Cards lists={lists} lane={lane} column={column} folded={collapsed.includes(column)} {...rest} className="max-h-96 min-h-16" />
                     </div>

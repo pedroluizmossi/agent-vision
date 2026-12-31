@@ -4,6 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type Project, type Task } from "@/api";
+import { upsertTask } from "@/lib/daemon";
 import { resetSidebarState } from "@/lib/sidebar-state";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
@@ -14,6 +15,9 @@ vi.mock("@/components/SidebarRow", async (original) => {
   const { SidebarRow } = await original<typeof import("@/components/SidebarRow")>();
   return { SidebarRow: (props: Parameters<typeof SidebarRow>[0]) => { drawn.push((props.mark as ReactElement<{ task?: Task }>).props.task?.prompt); return <SidebarRow {...props} />; } };
 });
+
+const groupsDrawn = vi.hoisted(() => [] as string[]);
+vi.mock("@/components/ProjectIcon", () => ({ ProjectIcon: ({ name }: { name: string }) => { groupsDrawn.push(name); return null; } }));
 
 const app: Project = { id: "p1", name: "app", path: "/app", created_at: "2026-11-24T00:00:00Z" };
 const at = "2026-12-01T00:00:00Z";
@@ -68,4 +72,24 @@ test("trocar de conversa só redesenha a linha que deixou de ser a atual e a que
   await act(() => router.navigate({ to: "/chat/$taskId", params: { taskId: "c2" } }));
   await waitFor(() => expect(current()).toEqual(["conversa dois"]));
   expect([...new Set(drawn)].sort()).toEqual(["conversa dois", "conversa um"]);
+});
+
+test("uma tarefa que muda só redesenha o projeto dela", async () => {
+  const site: Project = { ...app, id: "p2", name: "site", path: "/site" };
+  const other = make("t2", "outra tarefa", { cwd: site.path, status: "running", finished_at: null });
+  vi.spyOn(api, "projects").mockResolvedValue([app, site]);
+  vi.spyOn(api, "tasks").mockImplementation(async (_limit, _before, filter) => (filter?.chat ? [] : [task, other]));
+  localStorage.setItem("av.sidebar", JSON.stringify({ open: { p1: true, p2: true } }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: ["/settings-nada"] }))} />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("option", { name: /outra tarefa/ });
+  await screen.findByRole("option", { name: /uma tarefa/ });
+  groupsDrawn.length = 0;
+  act(() => upsertTask(client, { ...other, turns: 2 }));
+  await waitFor(() => expect(groupsDrawn).toContain("site"));
+  expect(groupsDrawn).not.toContain("app");
 });

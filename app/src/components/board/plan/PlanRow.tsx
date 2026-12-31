@@ -171,8 +171,9 @@ function AddTask({ feature, level }: { feature: PlannedWorkItem; level: number }
   const trigger = useRef<HTMLButtonElement>(null);
   const create = useMutation({
     mutationFn: (value: string) => api.createPlannedWork(feature.project_id, { kind: "task", title: value, parent_id: feature.id }),
-    onSuccess: (item) => {
-      setTitle("");
+    onSuccess: (item, sent) => {
+      // O título da próxima tarefa pode já estar digitado.
+      setTitle((current) => (current.trim() === sent ? "" : current));
       return saveWork(client, item);
     },
   });

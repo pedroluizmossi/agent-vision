@@ -54,7 +54,7 @@ export function BotsScreen() {
         </Button>
       )}
     >
-      {summaries.isError ? (
+      {summaries.isLoadingError ? (
         <p role="alert" className="text-failed text-sm">{summaries.error.message}</p>
       ) : summaries.isPending ? (
         <p role="status" className="av-shimmer text-muted-fg text-sm">{t("botLinks.loading")}</p>

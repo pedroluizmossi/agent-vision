@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
+import { DailySummaryDialog } from "@/components/DailySummaryDialog";
 import * as summaries from "@/lib/daily-summary";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
@@ -136,4 +137,29 @@ test("resumo do dia agrupa por projeto e copia o Markdown", async () => {
   expect(reopened.getByRole("radio", { name: "Ontem" }).getAttribute("aria-checked")).toBe("true");
   fireEvent.click(reopened.getByRole("button", { name: "Copiar Markdown" }));
   await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(reopened.getByLabelText("Prévia do resumo").textContent));
+});
+
+test("enquanto as tarefas não chegam o resumo não diz que não houve nenhuma, e depois mostra um projeto só", async () => {
+  const task = (id: string, cwd: string): Task => ({ ...taskDefaults, id, agent: "codex", prompt: id, cwd, status: "completed", created_at: new Date().toISOString(), turns: 1 } as Task);
+  let deliver!: (tasks: Task[]) => void;
+  vi.spyOn(summaries, "summaryTasks").mockReturnValue(new Promise((resolve) => { deliver = resolve; }));
+  vi.spyOn(api, "tasks").mockResolvedValue([]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
+  vi.spyOn(api, "projects").mockResolvedValue([{ id: "p1", name: "loja", path: "/loja", created_at: "2026-11-24T00:00:00Z" }]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><DailySummaryDialog /></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Resumo" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "O que os agents fizeram" }));
+  const preview = dialog.getByLabelText("Prévia do resumo");
+  expect(preview.textContent).not.toContain("Nenhuma tarefa neste período.");
+  expect(dialog.getByRole("button", { name: "Copiar Markdown" })).toHaveProperty("disabled", true);
+
+  await act(async () => deliver([task("vender", "/loja/api"), task("passear", "/fora")]));
+  await waitFor(() => expect(preview.textContent).toContain("passear"));
+  fireEvent.click(dialog.getByRole("combobox", { name: "Projeto" }));
+  fireEvent.click(await screen.findByRole("option", { name: "loja" }));
+  await waitFor(() => expect(preview.textContent).not.toContain("passear"));
+  expect(preview.textContent).toContain("vender");
 });

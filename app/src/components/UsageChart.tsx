@@ -9,12 +9,12 @@ import { PlainButton } from "@/components/PlainButton";
 export function UsageChart({ summary, metric, hidden, focus, onFocus, onToggle, label, dayLabel, title, controls }: {
   summary: UsageSummary;
   metric: UsageMetric;
-  /** Séries escondidas pela legenda. */
-  hidden: ReadonlySet<number>;
+  /** Chaves dos grupos escondidos pela legenda. */
+  hidden: ReadonlySet<string>;
   /** Série em destaque (mouse sobre a legenda ou a tabela). */
   focus: number | null;
   onFocus: (series: number | null) => void;
-  onToggle: (series: number) => void;
+  onToggle: (key: string) => void;
   label: (key: string, text: string) => string;
   dayLabel: (day: string) => string;
   title: string;
@@ -22,13 +22,14 @@ export function UsageChart({ summary, metric, hidden, focus, onFocus, onToggle, 
 }) {
   const { t } = useTranslation();
   const [hover, setHover] = useState<number | null>(null);
-  const visible = (day: UsageDay) => day.parts.reduce((sum, part, i) => (hidden.has(i + 1) ? sum : sum + part), 0);
+  // A legenda vem na ordem das séries: a série `n` é `legend[n - 1]`.
+  const isHidden = (series: number) => hidden.has(summary.legend[series - 1]?.key ?? "");
+  const visible = (day: UsageDay) => day.parts.reduce((sum, part, i) => (isHidden(i + 1) ? sum : sum + part), 0);
   const totals = summary.days.map(visible);
   const max = Math.max(0, ...totals);
   const average = totals.reduce((a, b) => a + b, 0) / Math.max(1, totals.length);
   const text = (value: number) => formatMetric(value, metric, t);
   const ticks = new Set(axisTicks(summary.days.map((d) => d.day)));
-  // A legenda vem na ordem das séries: a série `n` é `legend[n - 1]`.
   const nameOf = (series: number) => {
     const entry = summary.legend[series - 1];
     return entry ? label(entry.key, entry.label) : "";
@@ -69,7 +70,7 @@ export function UsageChart({ summary, metric, hidden, focus, onFocus, onToggle, 
                     onMouseEnter={() => setHover(i)}>
                     <div className={cx("flex flex-col-reverse overflow-hidden rounded-t-sm", hover === i && "ring-fg/40 ring-1")}
                       style={{ height: max > 0 ? `${(total / max) * 100}%` : 0 }}>
-                      {day.parts.map((part, s) => part > 0 && !hidden.has(s + 1) && (
+                      {day.parts.map((part, s) => part > 0 && !isHidden(s + 1) && (
                         <span key={s}
                           className={cx("bg-series block transition-opacity", focus != null && focus !== s + 1 && "opacity-25")}
                           style={{ ...paint(s + 1), height: `${(part / total) * 100}%` }} />
@@ -88,7 +89,7 @@ export function UsageChart({ summary, metric, hidden, focus, onFocus, onToggle, 
                   <span className="tabular-nums">{text(totals[hover!])}</span>
                 </p>
                 <ul className="flex flex-col gap-0.5">
-                  {hovered.parts.map((part, s) => part > 0 && !hidden.has(s + 1) && (
+                  {hovered.parts.map((part, s) => part > 0 && !isHidden(s + 1) && (
                     <li key={s} className="flex items-center justify-between gap-4">
                       <span className="flex min-w-0 items-center gap-1.5">
                         <span aria-hidden style={paint(s + 1)} className="bg-series size-2 shrink-0 rounded-pill" />
@@ -110,11 +111,11 @@ export function UsageChart({ summary, metric, hidden, focus, onFocus, onToggle, 
           </div>
           <ul aria-label={t("usage.legend")} className="flex flex-wrap gap-x-1 gap-y-1 text-xs" onMouseLeave={() => onFocus(null)}>
             {summary.legend.map((entry) => {
-              const off = hidden.has(entry.series);
+              const off = hidden.has(entry.key);
               return (
                 <li key={entry.key}>
                   <PlainButton aria-pressed={!off} title={t("usage.legendHint")}
-                    onClick={() => onToggle(entry.series)}
+                    onClick={() => onToggle(entry.key)}
                     onMouseEnter={() => onFocus(entry.series)} onFocus={() => onFocus(entry.series)} onBlur={() => onFocus(null)}
                     className={cx("hover:bg-muted flex items-center gap-1.5 rounded-md px-1.5 py-0.5", off && "text-muted-fg line-through")}>
                     <span aria-hidden style={paint(entry.series)} className={cx("bg-series size-2.5 rounded-pill", off && "opacity-30")} />

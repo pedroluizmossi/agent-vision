@@ -2,7 +2,7 @@ import { useScope } from "@/lib/workspaces";
 import { SessionMenu } from "@/components/menus/SessionMenu";
 import { TaskMenu } from "@/components/menus/TaskMenu";
 import { DesktopBadge } from "./DesktopBadge";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Input } from "@ui-sdk/react/input";
@@ -23,11 +23,20 @@ export function SearchView({ q }: { q: string }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [text, setText] = useState(q);
-  useEffect(() => setText(q), [q]);
+  // O que esta tela mesma pôs na URL: a resposta chega depois e não pode apagar o que se digitou no meio-tempo.
+  const sent = useRef(q);
+  useEffect(() => {
+    if (q === sent.current) return;
+    sent.current = q;
+    setText(q);
+  }, [q]);
   // Espera a digitação pausar antes de mudar a URL (e consultar o daemon).
   useEffect(() => {
     if (text === q) return;
-    const timer = setTimeout(() => void navigate({ to: "/search", search: text.trim() ? { q: text } : {}, replace: true }), 250);
+    const timer = setTimeout(() => {
+      sent.current = text.trim() ? text : "";
+      void navigate({ to: "/search", search: text.trim() ? { q: text } : {}, replace: true });
+    }, 250);
     return () => clearTimeout(timer);
   }, [text, q, navigate]);
   const scope = useScope();
@@ -54,6 +63,7 @@ export function SearchView({ q }: { q: string }) {
         />
       </label>
       {!q.trim() && <p className="text-muted-fg text-sm">{t("search.hint")}</p>}
+      {search.isLoading && <p role="status" className="text-muted-fg text-sm">{t("search.searching")}</p>}
       {search.isError && <p role="alert" className="text-failed text-sm">{t("search.error")}</p>}
       {q.trim() && search.isSuccess && (
         <p role="status" className="text-muted-fg text-sm">{t("search.count", { count: results.length })}</p>
@@ -92,6 +102,7 @@ export function SearchView({ q }: { q: string }) {
         <section aria-labelledby="search-sessions" className="flex flex-col gap-2">
           <h2 id="search-sessions" className="text-base font-semibold">{t("search.sessions.title")}</h2>
           <p className="text-muted-fg text-xs">{t("search.sessions.hint")}</p>
+          {sessionSearch.isLoading && <p role="status" className="text-muted-fg text-sm">{t("search.searching")}</p>}
           {sessionSearch.isError && <p role="alert" className="text-failed text-sm">{t("search.sessions.error")}</p>}
           {sessionSearch.isSuccess && (
             <p role="status" className="text-muted-fg text-sm">{t("search.sessions.count", { count: sessionHits.length })}</p>

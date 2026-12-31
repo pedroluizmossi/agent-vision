@@ -42,7 +42,7 @@ export function BenchmarksPanel() {
   const [filter, setFilter] = useState("");
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean } | null>(null);
 
-  if (benchmarks.isError) {
+  if (benchmarks.isLoadingError) {
     return <p role="alert" className="text-failed text-sm">{t("benchmarks.loadError")}</p>;
   }
   const data = benchmarks.data;

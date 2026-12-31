@@ -43,7 +43,8 @@ const NONE: Task[] = [];
  */
 export function ProjectView({ projectId }: { projectId: string }) {
   const { t } = useTranslation();
-  const projects = useProjects().data ?? [];
+  const registered = useProjects();
+  const projects = registered.data ?? [];
   const project = projects.find((p) => p.id === projectId);
   const { countChats } = useUserSettings();
   const git = useProjectGit(project?.id).data;
@@ -72,6 +73,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const monthCost = usage.filter((row) => projectOf(row.cwd, projects)?.id === projectId).reduce((sum, row) => sum + rowCost(row, costMode), 0);
   const projectSessions = sessions.filter((s) => s.cwd && projectOf(s.cwd, projects)?.id === projectId).slice(0, 6);
 
+  if (registered.isPending) return <p role="status" className="av-shimmer text-muted-fg p-8 text-sm">{t("projectView.loading")}</p>;
+  if (registered.isLoadingError) return <p role="alert" className="text-failed p-8 text-sm">{registered.error.message}</p>;
   if (!project) return <p className="text-muted-fg p-8 text-sm">{t("projectView.notFound")}</p>;
   return (
     <section className="flex min-h-0 flex-col gap-6 overflow-y-auto px-4 py-6 md:px-8">
