@@ -269,6 +269,19 @@ async fn depois_do_limite_a_conversa_volta_na_mesma_sessao_ate_o_teto() {
 }
 
 #[tokio::test]
+async fn parar_tudo_desmarca_a_volta_depois_do_limite() {
+    let s = Scene::new();
+    s.mgr.set_agent_helpers(AgentHelpersPatch { resume_on_limit: Some(true), ..Default::default() }).unwrap();
+    s.mark("limite", &(Utc::now() + chrono::Duration::hours(1)).timestamp().to_string());
+    let id = s.submit("oi");
+    assert!(s.settled(id, 1).await.limit_resume.is_some());
+
+    assert_eq!(s.mgr.cancel_all(None).unwrap(), 1);
+    assert!(s.mgr.get_task(id).unwrap().limit_resume.is_none());
+    assert_eq!(s.mgr.resume_limited(Utc::now() + chrono::Duration::hours(100)), 0);
+}
+
+#[tokio::test]
 async fn a_janela_esgotada_de_outro_modelo_nao_adia_a_volta() {
     let s = Scene::new();
     s.mgr.set_agent_helpers(AgentHelpersPatch { resume_on_limit: Some(true), ..Default::default() }).unwrap();

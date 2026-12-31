@@ -402,6 +402,15 @@ impl Manager {
             None => None,
         };
         let inside = |cwd: &str| dir.as_deref().is_none_or(|d| crate::paths::is_within(cwd, d));
+        let mut pending = std::collections::HashSet::new();
+        // As que esperam o plano renovar também param. Antes de ler o que está ativo: uma volta que saiu neste meio
+        // tempo já aparece rodando (a volta e o cancelamento dividem a trava da tarefa).
+        for task in self.inner.store.tasks_with_limit_resume()? {
+            if inside(task.origin()) {
+                self.cancel_limit_resume(task.id)?;
+                pending.insert(task.root());
+            }
+        }
         let mut roots = std::collections::HashSet::new();
         for status in [TaskStatus::Queued, TaskStatus::Running, TaskStatus::Waiting, TaskStatus::Blocked] {
             roots.extend(self.inner.store.tasks_with_status(status)?.iter().map(Task::root));
@@ -420,7 +429,6 @@ impl Manager {
         }
         // As que falharam e ainda iam sair de novo sozinhas também param.
         let retrying: Vec<Uuid> = self.inner.retrying.lock().unwrap().iter().copied().collect();
-        let mut pending = std::collections::HashSet::new();
         for id in retrying {
             if let Some(task) = self.inner.store.get_task(id)?.filter(|t| inside(t.origin()))
                 && self.inner.retrying.lock().unwrap().remove(&id)
