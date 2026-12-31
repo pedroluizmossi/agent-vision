@@ -13,7 +13,7 @@ import { externalHttpsUrl, openExternal } from "@/lib/links";
 import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { Markdown } from "./Content";
 import { GifImage } from "./GifImage";
-import { ImageGallery, useViewerImage } from "./ImageViewer";
+import { ImageGallery, unnamedImage, useViewerImage } from "./ImageViewer";
 import { PlainButton } from "@/components/PlainButton";
 
 /** O item de onde o texto veio: com ele, o daemon busca as imagens. */
@@ -98,7 +98,7 @@ function AttachedImage({ source, url, alt }: { source: WorkItemImageSource; url:
 export function LoadedImage({ src, blob, url, path, alt }: { src: string; blob?: Blob | null; url?: string; path?: string; alt: string }) {
   const { t } = useTranslation();
   const [failed, setFailed] = useState(false);
-  const filename = (path?.split(/[\\/]/).pop() || url?.split("/").pop()?.split(/[?#]/)[0] || alt || "imagem.png").trim();
+  const filename = (path?.split(/[\\/]/).pop() || url?.split("/").pop()?.split(/[?#]/)[0] || alt || unnamedImage(t("image.defaultName"), blob)).trim();
   const { open, viewerKey, viewer } = useViewerImage({ name: alt || filename, blob, url, path });
   if (failed) return <ImageCard url={url} alt={alt} note={t("workItems.image.error")} failed />;
   const label = t("workItems.image.enlarge", { alt: alt || t("workItems.image.alt") });
