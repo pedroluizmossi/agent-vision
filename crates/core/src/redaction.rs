@@ -140,6 +140,9 @@ fn is_variable(value: &str) -> bool {
     })
 }
 
+/// Ler uma variável de ambiente no código (`process.env.TOKEN`, `os.environ["TOKEN"]`) não mostra o segredo.
+const ENV_READS: &[&str] = &["process.env.", "process.env[", "import.meta.env.", "Deno.env.", "os.environ[", "os.environ.", "ENV["];
+
 /// Código no lugar do valor, sempre sem aspas: um tipo (`token: String`) ou uma chamada (`token = getToken()`). `spaced`: há
 /// espaço junto do separador; sem ele, `PASSWORD=Abc(x)y` é um valor.
 fn is_code(value: &str, after: &[char], typed: bool, spaced: bool) -> bool {
@@ -228,7 +231,8 @@ fn assignment_at(chars: &[char], i: usize) -> Option<(usize, usize)> {
     let value: String = chars[start..end].iter().collect();
     // Um texto já filtrado passa de novo sem mudar.
     let filtered = chars[start..].iter().take(REDACTED.chars().count()).copied().eq(REDACTED.chars());
-    let reference = filtered || is_variable(&value) || (quote.is_none() && is_code(&value, &chars[start..], typed, spaced)) || value.starts_with('<') || value == "null" || value == "true" || value == "false";
+    let code = |value: &str| is_code(value, &chars[start..], typed, spaced) || ENV_READS.iter().any(|read| value.starts_with(read));
+    let reference = filtered || is_variable(&value) || (quote.is_none() && code(&value)) || value.starts_with('<') || value == "null" || value == "true" || value == "false";
     (end - start >= 6 && !reference).then_some((start, end))
 }
 
@@ -373,6 +377,21 @@ mod tests {
         ] {
             assert_eq!(redact(text), text);
         }
+    }
+
+    #[test]
+    fn filtro_deixa_a_leitura_de_variavel_de_ambiente_no_codigo() {
+        for text in [
+            "const token = process.env.GITHUB_TOKEN;",
+            r#"apiKey: process.env["API_KEY"],"#,
+            "const password = import.meta.env.VITE_PASSWORD",
+            r#"token = os.environ["GITHUB_TOKEN"]"#,
+            r#"password = ENV["DB_PASSWORD"]"#,
+        ] {
+            assert_eq!(redact(text), text);
+        }
+        // Um literal de reserva ao lado continua sendo tratado como antes.
+        assert_eq!(redact("token = segredo123456"), "token = [segredo removido]");
     }
 
     #[test]
