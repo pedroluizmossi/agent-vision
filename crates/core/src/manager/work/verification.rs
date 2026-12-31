@@ -813,6 +813,7 @@ impl Manager {
             }
         }
         let mut child = crate::process::spawn_agent(&mut cmd).map_err(anyhow::Error::from)?;
+        self.note_process(t.id, &child);
         let stop = Stop(child.tree().clone());
         let limit = Duration::from_secs(t.spec.timeout_secs.unwrap_or(600) as u64);
         let deadline = tokio::time::sleep(limit);

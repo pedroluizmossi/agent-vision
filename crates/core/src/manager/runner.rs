@@ -1030,6 +1030,7 @@ impl Runner {
         let mut cmd = self.mgr.agent_command(&spec, &inv)?;
         // Árvore própria (grupo de processos, ou Job Object dentro do job das tarefas no Windows).
         let mut child = crate::process::spawn_agent(&mut cmd)?;
+        self.mgr.note_process(self.task.id, &child);
         self.mgr.inner.children.lock().unwrap().insert(self.task.id, child.tree().clone());
         // O `shutdown` liga `stopping` antes de ler `children`: ou ele viu esta árvore, ou aqui se vê o desligamento.
         // Sem isso, a CLI aberta no meio do desligamento ficava viva depois dele (e o banco, com dono).

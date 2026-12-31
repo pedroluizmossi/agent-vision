@@ -37,8 +37,8 @@ Com `--exit-on-eof`, também para quando a entrada padrão fecha (para quem sobe
 termine junto). Em todos ele para antes os serviços e as CLIs das tarefas em andamento, pela árvore de
 processos (o grupo no Linux, o Job Object no Windows), para nada do que abriu continuar rodando sem ele; as
 tarefas ficam como [interrompidas](../conceitos/ciclo-da-tarefa.md#interrompidas-na-subida-do-daemon) na
-próxima subida. Um `kill -9` não dá essa chance (no Windows, os jobs fecham com o daemon e levam tudo junto;
-ver [Windows](windows.md#o-que-muda-em-relação-ao-linux)). É a forma de manter os agents vivos
+próxima subida. Um `kill -9` não dá essa chance: no Linux, a subida seguinte encerra as CLIs que sobraram; no
+Windows, os jobs fecham com o daemon e levam tudo junto ([Windows](windows.md#o-que-muda-em-relação-ao-linux)). É a forma de manter os agents vivos
 independentemente do app: com um daemon já rodando, o app só se conecta a ele.
 
 ## Parar, ver e reiniciar: `av daemon stop`, `status` e `restart`
@@ -77,7 +77,8 @@ Um daemon anterior à 0.4.1 não manda o cabeçalho e aparece como "numa versão
 1. sobe `av --addr <endereço> daemon` em segundo plano, num grupo de processos próprio (um `Ctrl+C`
    no terminal não o derruba; no Windows, também sem console, então fechar o terminal não o derruba);
 2. avisa `daemon iniciado em segundo plano (log: ...)`, com o caminho do [`daemon.log`](#logs);
-3. espera até 5 s pela resposta. Se o daemon anterior ainda está soltando o banco, sobe o novo de novo, até cinco
+3. espera até 12 s pela resposta (depois de uma queda, a subida leva uns segundos encerrando as CLIs que
+   sobraram). Se o daemon anterior ainda está soltando o banco, sobe o novo de novo, até cinco
    vezes. Se ele não subir, sai com erro, com o motivo que ele deu e o caminho do log.
 
 Os outros comandos não sobem o daemon: sem ele, saem com
@@ -117,6 +118,10 @@ encerradas na hora pelo Job Object, e os serviços recebem um Ctrl+C antes
 ([Windows](windows.md#o-que-muda-em-relação-ao-linux)). O app espera no máximo o prazo dos serviços mais
 8 s e fecha assim mesmo.
 
+Se o app cair sem passar por esse desligamento, no Linux as CLIs das tarefas seguem trabalhando sozinhas até o fim
+do turno. O próximo daemon que subir encerra as que ainda rodarem
+[antes de continuar qualquer tarefa](../conceitos/ciclo-da-tarefa.md#interrompidas-na-subida-do-daemon).
+
 ### Fechar para a bandeja
 
 Com **Fechar para a bandeja** ligado em [Configurações → Geral](../referencia/configuracoes-do-app.md#geral), fechar a janela só a
@@ -131,8 +136,9 @@ app segue ocupando memória.
 ### O que acontece ao abrir
 
 A janela aparece quando a página já tem as cores do seu tema, ou no máximo 1,5 s depois de criada. Enquanto o código da interface
-carrega, as linhas do cabeçalho, das faixas e dos painéis se desenham onde eles estavam (paradas, com **Reduzir animações**), e o app já pede ao daemon os projetos e as tarefas, e mostra a tela inicial com eles. Se o daemon demora, entram as linhas de
-carregamento.
+carrega, as linhas do cabeçalho, das faixas e dos painéis se desenham onde eles estavam (paradas, com **Reduzir animações**). Nesse
+meio tempo o app já pede ao daemon os projetos e as tarefas, e mostra a tela inicial com eles. Se o daemon demora, entram as linhas
+de carregamento.
 
 Na primeira abertura depois de atualizar, o daemon embutido [copia o banco](../conceitos/armazenamento.md#cópia-antes-de-trocar-de-versão)
 antes de atender. Com um banco grande isso leva alguns segundos, e o app mostra **Preparando a atualização**.

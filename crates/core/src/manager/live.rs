@@ -942,6 +942,7 @@ impl Manager {
                 return Err(format!("a CLI não abriu: {}", crate::process::spawn_error(&inv.program, &e)));
             }
         };
+        self.note_process(id, &child);
         let (Some(stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
             self.live_unreserve();
             child.terminate(TERMINATE_GRACE).await;

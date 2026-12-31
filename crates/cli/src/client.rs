@@ -1047,8 +1047,9 @@ fn with_hyphens(prefix: &str) -> String {
     out
 }
 
-/// Quanto `ensure_daemon` espera o daemon responder, e quantas vezes o sobe de novo com o banco ainda travado pelo anterior.
-const START_WAIT: Duration = Duration::from_secs(5);
+/// Quanto `ensure_daemon` espera o daemon responder, e quantas vezes o sobe de novo com o banco ainda travado pelo anterior. Depois de
+/// uma queda, a subida leva até uns 6 s encerrando as CLIs que sobraram (`Manager::stop_leftovers`).
+const START_WAIT: Duration = Duration::from_secs(12);
 const MAX_RESTARTS: u32 = 5;
 /// Trecho do erro da trava do banco (`av_core::Store`); `daemon_restart_com_pedido_longo_aberto` confere.
 const DB_BUSY: &str = "em uso por outro daemon";

@@ -269,6 +269,11 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         .await
         .map_err(|e| anyhow::anyhow!("não deu para ouvir em {}: {e}", config.addr))?;
     let manager = Manager::open_with_limits(&config.db_path, config.limits)?;
+    // Antes de religar qualquer tarefa: uma CLI que sobreviveu à queda do daemon trabalharia na mesma pasta da que vai continuar.
+    match manager.stop_leftovers().await {
+        0 => {}
+        n => tracing::warn!("{n} CLI(s) da execução anterior ainda rodavam e foram encerradas"),
+    }
     if config.token.is_empty() {
         config.token = token::load_or_create(&config.db_path)?;
     }

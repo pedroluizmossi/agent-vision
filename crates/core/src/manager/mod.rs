@@ -88,8 +88,9 @@
 //!   processos (`process::Tree`: o grupo no Unix, o Job Object no Windows) e liga `stopping`; o
 //!   `Runner` para sem gravar o fim do turno, e a tarefa fica `running` para a subida seguinte.
 //! - **Subida do daemon:** `build` marca como falha (`interrupted`) o que rodava quando ele caiu, menos as
-//!   agendadas que não começaram; `serve` chama `resume_scheduled`, `resume_deliveries` e, com `Limits.resume_interrupted`,
-//!   `resume_interrupted` (manda `RESUME_MESSAGE` pela sessão).
+//!   agendadas que não começaram; `serve` encerra as CLIs que sobraram (`stop_leftovers`, em `manager/leftovers.rs`) e só então chama
+//!   `resume_scheduled`, `resume_deliveries` e, com `Limits.resume_interrupted`, `resume_interrupted` (manda `RESUME_MESSAGE` pela
+//!   sessão).
 
 mod accounts;
 mod agent_helpers;
@@ -111,6 +112,7 @@ mod bot_registry;
 pub mod hub;
 mod conversation_links;
 mod jobs;
+mod leftovers;
 mod limit_resume;
 pub use limit_resume::LIMIT_MESSAGE;
 mod limits;
@@ -790,7 +792,7 @@ impl Manager {
         limits: Limits,
     ) -> anyhow::Result<Self> {
         let providers = Arc::new(crate::providers::Providers::default());
-        // Processos de uma execução anterior do daemon morreram com ele.
+        // Nenhuma CLI de uma execução anterior do daemon responde mais: as que ele deixou caem em `stop_leftovers`.
         store.reset_sending()?;
         let (mut interrupted, mut stranded) = (Vec::new(), Vec::new());
         for mut task in store.tasks_with_status(TaskStatus::Running)?
