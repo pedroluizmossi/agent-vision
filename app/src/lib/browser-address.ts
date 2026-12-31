@@ -3,6 +3,14 @@
 export const BROWSER_SEARCHES = ["google", "duckduckgo", "bing", "brave"] as const;
 export type BrowserSearch = (typeof BROWSER_SEARCHES)[number];
 
+/** Onde ficam as abas: em cima, numa coluna ao lado, ou nela só com os ícones. */
+export const BROWSER_TABS = ["top", "side", "icons"] as const;
+export type BrowserTabsPlace = (typeof BROWSER_TABS)[number];
+
+/** Que links do app abrem no Navegador: todos, só os desta máquina (as portas dos serviços) ou nenhum. */
+export const BROWSER_LINKS = ["all", "local", "system"] as const;
+export type BrowserLinks = (typeof BROWSER_LINKS)[number];
+
 export const SEARCH_LABEL: Record<BrowserSearch, string> = { google: "Google", duckduckgo: "DuckDuckGo", bing: "Bing", brave: "Brave Search" };
 const SEARCH_URL: Record<BrowserSearch, string> = {
   google: "https://www.google.com/search?q=",
@@ -32,3 +40,15 @@ export const resolveAddress = (text: string, search: BrowserSearch) => (isAddres
 
 /** O endereço sem o que só ocupa espaço numa lista. */
 export const shortUrl = (url: string) => url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
+
+/** O endereço como a barra o mostra parada: o site em destaque e o resto apagado. O `http://` de um site de fora continua à vista. */
+export function addressParts(address: string): { before: string; host: string; after: string } | null {
+  try {
+    const { protocol, host, hostname, pathname, search, hash } = new URL(address);
+    if (!host || !/^https?:$/.test(protocol)) return null;
+    const local = /^(localhost|127\.|\[::1\])/.test(hostname) || hostname.endsWith(".localhost");
+    return { before: protocol === "http:" && !local ? "http://" : "", host, after: (pathname === "/" ? "" : pathname) + search + hash };
+  } catch {
+    return null;
+  }
+}

@@ -1,6 +1,6 @@
 // Fonte única das configurações do app: cada entrada vira uma linha na seção certa, entra na busca do
 // diálogo e da paleta, e sabe dizer se está diferente do padrão e como voltar a ele.
-import { BROWSER_SEARCHES, SEARCH_LABEL } from "@/lib/browser-address";
+import { BROWSER_LINKS, BROWSER_SEARCHES, BROWSER_TABS, SEARCH_LABEL } from "@/lib/browser-address";
 import type { TFunction } from "i18next";
 import { AGENT_LABEL, isAgentKind, type AgentKind } from "@/api";
 import { AUTONOMIES } from "@/lib/autonomy";
@@ -492,6 +492,12 @@ export const SETTINGS: readonly SettingDef[] = [
     label: "settings.fileAssociations", description: "settings.fileAssociationsDescription",
   },
   onOff("nativeBrowser", { section: "tools", topic: "browser", block: "browser", label: "settings.nativeBrowser", description: "settings.nativeBrowserDescription" }),
+  choice("browserLinks", BROWSER_LINKS, (v, t) => t(`settings.browserLinks.${v}`), {
+    section: "tools", topic: "browser", block: "browser", label: "settings.browserLinks", description: "settings.browserLinksDescription",
+  }),
+  choice("browserTabs", BROWSER_TABS, (v, t) => t(`settings.browserTabs.${v}`), {
+    section: "tools", topic: "browser", block: "browser", label: "settings.browserTabs", description: "settings.browserTabsDescription",
+  }),
   onOff("browserFollow", { section: "tools", topic: "browser", block: "browser", label: "settings.browserFollow", description: "settings.browserFollowDescription" }),
   onOff("browserPresence", { section: "tools", topic: "browser", block: "browser", label: "settings.browserPresence", description: "settings.browserPresenceDescription" }),
   choice("browserSearch", BROWSER_SEARCHES, (v) => SEARCH_LABEL[v], {

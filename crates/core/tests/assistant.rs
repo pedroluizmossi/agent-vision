@@ -1665,6 +1665,21 @@ async fn a_resposta_do_assistente_a_uma_pergunta_diz_quem_a_escreveu() {
     assert_eq!(authors(&mgr, theirs.id), [Some(("Assistente".into(), true))]);
 }
 
+/// Reabre o banco de um daemon encerrado. O `Runner` e as tarefas de fundo ainda seguram a trava por um instante
+/// depois do `drop` (no Windows, mais demorado): tenta de novo até 5 s.
+async fn reopen(db: &std::path::Path) -> Store {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match Store::open(db) {
+                Ok(store) => break store,
+                Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+            }
+        }
+    })
+    .await
+    .expect("o banco não foi solto")
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn o_autor_sobrevive_a_fila_e_ao_reinicio_do_daemon() {
     let dir = folder();
@@ -1679,12 +1694,13 @@ echo '{{"type":"result","subtype":"success","result":"Certo."}}'"#,
             av_fake_cli::sh_path(&slow)
         ),
     );
-    let open = || {
+    let db = dir.join("av.db");
+    let open = |store: Store| {
         let limits = Limits { live_sessions: 0, ..Limits::default() };
-        Manager::with_limits(Store::open(&dir.join("av.db")).unwrap(), HashMap::from([(AgentKind::ClaudeCode, claude.clone())]), limits).unwrap()
+        Manager::with_limits(store, HashMap::from([(AgentKind::ClaudeCode, claude.clone())]), limits).unwrap()
     };
     let (chat, id) = {
-        let mgr = open();
+        let mgr = open(Store::open(&db).unwrap());
         std::fs::remove_file(&slow).unwrap();
         let chat = conversation(&mgr, None).await.id;
         std::fs::write(&slow, "").unwrap();
@@ -1697,7 +1713,7 @@ echo '{{"type":"result","subtype":"success","result":"Certo."}}'"#,
         mgr.shutdown().await;
         (chat, id)
     };
-    let mgr = open();
+    let mgr = open(reopen(&db).await);
     let queued = mgr.get_task(id).unwrap().queue.remove(0);
     assert_eq!(queued.author.as_ref().map(|a| (a.task, a.approved)), Some((chat, true)));
     mgr.send_queued_now(id, queued.id).unwrap();

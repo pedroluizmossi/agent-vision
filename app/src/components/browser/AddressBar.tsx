@@ -2,9 +2,10 @@ import { useDeferredValue, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { GlobeIcon, SearchIcon, ServerIcon } from "lucide-react";
 import { Autocomplete, AutocompleteContent, AutocompleteInput, AutocompleteItem, AutocompleteItemIcon, AutocompleteList } from "@ui-sdk/react/autocomplete";
-import { isAddress, resolveAddress, SEARCH_LABEL, searchUrl, shortUrl } from "@/lib/browser-address";
+import { addressParts, isAddress, resolveAddress, SEARCH_LABEL, searchUrl, shortUrl } from "@/lib/browser-address";
 import { useBrowserHistory } from "@/lib/browser-plugin";
 import { hasProcess, portUrl, useServices } from "@/lib/services";
+import { cx } from "@/lib/cx";
 import { useUserSettings } from "@/lib/settings-context";
 
 /**
@@ -16,6 +17,7 @@ export function AddressBar({ pluginId, address, onGo }: { pluginId: string; addr
   const { browserSearch } = useUserSettings();
   const [draft, setDraft] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const [focused, setFocused] = useState(false);
   const typed = useDeferredValue(draft?.trim() ?? "");
   const typing = draft !== null && typed !== "";
   const pages = useBrowserHistory(pluginId, typed, 6, typing).data ?? [];
@@ -30,10 +32,12 @@ export function AddressBar({ pluginId, address, onGo }: { pluginId: string; addr
     onGo(resolveAddress(text, browserSearch));
   };
   const search = searchUrl(typed, browserSearch);
+  // Pelo estado, e não por `:focus`: com a janela sem foco o CSS diz que o campo não o tem, e o endereço sumiria.
+  const parts = draft === null && !focused ? addressParts(address) : null;
   const known = new Set(running.map((s) => portUrl(s.port!)));
 
   return (
-    <form className="min-w-0 flex-1" onSubmit={(e) => {
+    <form className="relative min-w-0 flex-1" onSubmit={(e) => {
       e.preventDefault();
       go(draft ?? address);
     }}>
@@ -56,14 +60,24 @@ export function AddressBar({ pluginId, address, onGo }: { pluginId: string; addr
         <AutocompleteInput
           aria-label={t("nativeBrowser.address")}
           placeholder={t("nativeBrowser.addressHint", { search: SEARCH_LABEL[browserSearch] })}
-          className="w-full focus-visible:outline-1 focus-visible:-outline-offset-1"
+          // Quem mostra o foco é a moldura, que também tem o aviso do agent.
+          className={cx("h-7 w-full border-0 bg-transparent px-2.5 text-sm shadow-none outline-none focus-visible:outline-none", parts && "text-transparent")}
           spellCheck={false}
-          onFocus={(e) => e.target.select()}
+          onFocus={(e) => {
+            setFocused(true);
+            e.target.select();
+          }}
           onBlur={() => {
+            setFocused(false);
             setDraft(null);
             setOpen(false);
           }}
         />
+        {parts && (
+          <span aria-hidden data-slot="browser-address" className="text-muted-fg pointer-events-none absolute inset-0 truncate px-2.5 text-sm leading-7">
+            {parts.before}<span className="text-fg">{parts.host}</span>{parts.after}
+          </span>
+        )}
         <AutocompleteContent className="max-w-[min(44rem,90vw)]">
           <AutocompleteList className="max-h-72 overflow-y-auto">
             {running.map((s) => (
