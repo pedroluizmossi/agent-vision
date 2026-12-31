@@ -64,14 +64,14 @@ async fn entram_em_toda_tarefa_nova_depois_do_projeto_e_o_reenvio_leva_as_de_ago
     assert!(at("Você é revisor.") < at("Use pnpm.") && at("Use pnpm.") < at("- PR sempre com imagens"));
 
     // Mudou a lista: a tarefa que existe fica como estava, e o reenvio troca o bloco em vez de juntar outro.
-    mgr.edit_preference(old.id, "PR com imagens de antes e depois").unwrap();
+    mgr.edit_preference(old.id, "PR com imagens de antes e depois", None).unwrap();
     assert_eq!(mgr.get_task(task.id).unwrap().spec.instructions.as_deref(), Some(first.as_str()));
     let again = settled(&mgr, mgr.retry(task.id).unwrap().id).await.spec.instructions.unwrap();
     assert!(again.contains("- PR com imagens de antes e depois") && !again.contains("PR sempre com imagens"), "{again}");
     assert_eq!((again.matches("av:preferences").count(), again.matches("Você é revisor.").count()), (2, 1), "{again}");
 
     // Sem nenhuma, o reenvio sai limpo.
-    mgr.remove_preference(old.id).unwrap();
+    mgr.remove_preference(old.id, None).unwrap();
     let clean = settled(&mgr, mgr.retry(task.id).unwrap().id).await.spec.instructions.unwrap();
     assert_eq!(clean, "Você é revisor.\n\nInstruções do projeto Loja:\nUse pnpm.");
 }
@@ -86,14 +86,14 @@ fn a_lista_e_curta_sem_repetidas_e_avisa_quem_esta_olhando() {
         assert!(matches!(refused, Err(ManagerError::Invalid(_))), "{refused:?}");
     }
     // Trocar só a caixa ou o ponto do próprio item vale.
-    assert_eq!(mgr.edit_preference(first.id, "Responda em Português.").unwrap().text, "Responda em Português.");
+    assert_eq!(mgr.edit_preference(first.id, "Responda em Português.", None).unwrap().text, "Responda em Português.");
     for at in 1..MAX_ITEMS {
         mgr.add_preference(&format!("Regra {at}"), PreferenceSource::User).unwrap();
     }
     let full = mgr.add_preference("Mais uma", PreferenceSource::User).unwrap_err().to_string();
     assert!(full.contains("no máximo 20"), "{full}");
-    assert_eq!(mgr.edit_preference(Uuid::nil(), "x").unwrap_err().code(), "preference_not_found");
-    assert_eq!(mgr.remove_preference(Uuid::nil()).unwrap_err().code(), "preference_not_found");
+    assert_eq!(mgr.edit_preference(Uuid::nil(), "x", None).unwrap_err().code(), "preference_not_found");
+    assert_eq!(mgr.remove_preference(Uuid::nil(), None).unwrap_err().code(), "preference_not_found");
     assert_eq!(mgr.preferences().unwrap().len(), MAX_ITEMS);
 }
 

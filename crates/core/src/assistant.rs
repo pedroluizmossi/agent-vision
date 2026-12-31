@@ -861,8 +861,8 @@ pub fn summarize(tool: &str, arguments: &Value) -> String {
                 .as_object()
                 .map(|inputs| inputs.iter().map(|(id, value)| format!("{id}: {}", clip(value.as_str().unwrap_or_default(), 60))).collect())
                 .unwrap_or_default();
-            let inputs = if inputs.is_empty() { String::new() } else { format!(" ({})", inputs.join(", ")) };
-            format!("Rodar o workflow {} em {}{inputs}", text("title"), text("project_name"))
+            let inputs = if inputs.is_empty() { String::new() } else { format!(", {}", inputs.join(", ")) };
+            format!("Rodar o workflow {} em {} ({}{inputs})", text("title"), text("project_name"), text("autonomy"))
         }
         "workflow_control" => {
             let verb = if text("action") == "resume" { "Retomar" } else { "Cancelar" };

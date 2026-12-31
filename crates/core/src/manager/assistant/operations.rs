@@ -4,27 +4,40 @@
 //! - **Aqui só se confere e se chama.** Quem executa é a função que já atende o app, a CLI e os bots: nada existe só para ele.
 //! - **Serviço, workflow e pedido a um bot seguem o nível.** O agendamento roda depois sem ninguém olhando, e a resposta a uma
 //!   pergunta fala pelo usuário (ADR 0053): os dois pedem o clique em qualquer nível, e é o clique que os executa.
-//! - **O cartão mostra o que vai rodar**: o alvo achado pelo nome, a primeira data e o pedido inteiro.
+//! - **Chamado de uma conversa só leitura**, o que escreve ou mexe num serviço pede o clique: a menção não sobe o acesso dela.
+//! - **O cartão mostra o que vai rodar**: o alvo achado pelo nome, o acesso, a primeira data e o pedido inteiro. O que mudou depois do pedido
+//!   (o agendamento, a preferência, o acesso do workflow ou do bot) recusa o clique, em vez de desfazer o que o usuário fez.
 
 use chrono::{DateTime, Local, NaiveDateTime, TimeZone};
 
 use super::*;
 use crate::bots::{Bot, BotRunInput, RunSource};
+use crate::manager::bot_registry::conflict;
 use crate::manager::hub::find_by_name;
 use crate::manager::watches::Watching;
-use crate::manager::workflows::{Opened, WorkflowInfo, WorkflowOrigin, WorkflowRequest};
+use crate::manager::workflows::{Opened, WorkflowInfo, WorkflowOrigin, WorkflowRequest, max_autonomy};
 use crate::model::ServiceConfig;
 use crate::preferences::{self, Preference, PreferenceSource};
 use crate::questions::{AgentQuestion, QuestionAnswer};
 use crate::schedules::{self, Recurrence, Schedule, ScheduleInput, ScheduleTarget};
 use crate::store::WorkflowRunFilter;
-use crate::workflows::{WorkflowRun, WorkflowRunOrigin};
+use crate::workflows::{self, WorkflowRun};
 
 /// Execuções que `workflows` mostra junto com a biblioteca.
 const MAX_RUNS: usize = 10;
 /// Passos e caracteres de cada saída em `workflow_report`.
 const MAX_STEPS: usize = 60;
 const MAX_STEP_CHARS: usize = 1_500;
+
+/// O motivo do clique para o que passa do acesso da conversa que chamou o assistente.
+fn above_caller(conversation: &Task, needed: Autonomy, what: &str) -> Option<String> {
+    (within_caller(conversation, needed) < needed).then(|| format!("{what} mais acesso do que esta conversa tem"))
+}
+
+/// O acesso que o pedido mostrou ao usuário.
+fn shown_access(arguments: &Value) -> Autonomy {
+    serde_json::from_value(arguments["autonomy"].clone()).unwrap_or(Autonomy::ReadOnly)
+}
 
 fn first_line(prompt: &str) -> &str {
     prompt.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default()
@@ -237,8 +250,18 @@ impl Manager {
         Ok(json!({ "workflows": library, "runs": runs.iter().map(|run| run_row(run, projects)).collect::<Vec<_>>() }))
     }
 
+    /// O acesso com que o bot atende esta conversa ([`Manager::bot_run`]): o do agent dele ou o do projeto, sem passar do de quem chamou o
+    /// assistente.
+    fn assistant_bot_access(&self, conversation: &Task, bot: &Bot, project: &Project) -> Result<Autonomy> {
+        let preset = match bot.preset_id {
+            Some(id) => self.presets()?.into_iter().find(|p| p.id == id).map(|p| p.autonomy),
+            None => None,
+        };
+        Ok(within_caller(conversation, preset.or(project.defaults.autonomy).unwrap_or_default()))
+    }
+
     /// O pedido a um bot: o agent, a autonomia e a worktree são os dele.
-    pub(super) fn assistant_prepare_bot(&self, project: &Project, wanted: &str, prompt: &str, arguments: &Value) -> Result<Value> {
+    pub(super) fn assistant_prepare_bot(&self, conversation: &Task, project: &Project, wanted: &str, prompt: &str, arguments: &Value) -> Result<Value> {
         if let Some(field) = ["preset", "plan", "work_id", "autonomy", "isolated"].into_iter().find(|field| !arguments[*field].is_null()) {
             return Err(invalid(format!("`{field}` não combina com `bot`: o bot já tem o agent, a autonomia e a worktree dele")));
         }
@@ -246,29 +269,27 @@ impl Manager {
         if !bot.reaches(project.id) {
             return Err(invalid(format!("o bot {} não alcança o projeto {}: ele roda no projeto da casa e nos dos vínculos dele", bot.name, project.name)));
         }
-        let preset = match bot.preset_id {
-            Some(id) => self.presets()?.into_iter().find(|p| p.id == id).map(|p| p.autonomy),
-            None => None,
-        };
-        let autonomy = preset.or(project.defaults.autonomy).unwrap_or_default();
         Ok(json!({
             "project": project.id, "project_name": project.name, "cwd": project.path, "prompt": prompt,
-            "bot": bot.id, "agent_label": format!("bot {}", bot.name), "autonomy": autonomy,
+            "bot": bot.id, "agent_label": format!("bot {}", bot.name), "autonomy": self.assistant_bot_access(conversation, &bot, project)?,
         }))
     }
 
     /// Por que o pedido a um bot espera o clique: ele roda com o acesso dele, que pode passar do que vale ali.
     pub(super) fn bot_needs_click(&self, prepared: &Value) -> Result<Option<String>> {
-        let autonomy: Autonomy = serde_json::from_value(prepared["autonomy"].clone()).unwrap_or_default();
+        let autonomy = shown_access(prepared);
         let project = prepared["project"].as_str().and_then(|id| id.parse().ok());
         let ceiling = project.map(|id| self.terminal_ceiling_chosen(id)).transpose()?.flatten();
         Ok(ceiling.filter(|ceiling| autonomy > *ceiling).map(|_| "o bot roda com mais acesso que o teto do projeto".to_owned()))
     }
 
-    pub(super) fn assistant_ask_bot(&self, conversation: &Task, project: Uuid, bot: Uuid, prompt: &str) -> Result<Task> {
+    pub(super) fn assistant_ask_bot(&self, conversation: &Task, project: &Project, bot: Uuid, arguments: &Value) -> Result<Task> {
+        if self.assistant_bot_access(conversation, &self.bot(bot)?, project)? > shown_access(arguments) {
+            return Err(conflict("o bot passou a ter mais acesso desde o pedido: peça de novo"));
+        }
         let input = BotRunInput {
-            prompt: prompt.to_owned(),
-            project_id: Some(project),
+            prompt: required(arguments, "prompt")?.to_owned(),
+            project_id: Some(project.id),
             source: RunSource::Manual,
             parent_id: Some(conversation.id),
             ..BotRunInput::default()
@@ -293,7 +314,9 @@ impl Manager {
                 if action != "stop" && service.input.vault_env.is_some() {
                     return Err(invalid(format!("o serviço {} usa credenciais do cofre: só o usuário o inicia, na janela Serviços", service.input.name)));
                 }
-                (json!({ "name": service.input.name, "project": project.id, "project_name": project.name, "action": action }), None, Some(project.id))
+                // Subir ou parar um servidor não é leitura, como nas ferramentas das outras conversas.
+                let above = above_caller(conversation, Autonomy::Full, "mexer num serviço pede");
+                (json!({ "name": service.input.name, "project": project.id, "project_name": project.name, "action": action }), above, Some(project.id))
             }
             "workflow_run" => {
                 let projects = self.projects()?;
@@ -301,13 +324,11 @@ impl Manager {
                 let workflow = self.assistant_workflow(required(arguments, "workflow")?)?;
                 let inputs = pairs(arguments, "inputs")?;
                 let autonomy = self.check_workflow_call(&workflow.name, &inputs)?;
-                // Chamado de outra conversa, o que ele roda não passa do acesso dela, como no que ele delega.
-                let above = matches!(assistant::reach_of(conversation), Some(Reach::Project(_))) && autonomy > conversation.spec.autonomy;
                 let prepared = json!({
                     "workflow": workflow.name, "title": workflow.title.as_deref().unwrap_or(&workflow.name), "project": project.id,
                     "project_name": project.name, "inputs": inputs, "autonomy": autonomy,
                 });
-                (prepared, above.then(|| "o workflow pede mais acesso que esta conversa tem".to_owned()), Some(project.id))
+                (prepared, above_caller(conversation, autonomy, "o workflow pede"), Some(project.id))
             }
             "workflow_control" => {
                 let id: Uuid = required(arguments, "id")?.parse().map_err(|_| invalid("`id` é o id da execução, de `workflows`"))?;
@@ -319,10 +340,16 @@ impl Manager {
                     ("cancel" | "resume", _) => {}
                     _ => return Err(invalid("`action` é cancel ou resume")),
                 }
-                let own = run.origin == Some(WorkflowRunOrigin::Assistant) && run.origin_id == Some(conversation.id);
                 let project = self.project(run.project)?;
-                let prepared = json!({ "id": run.id, "title": run.label(), "project_name": project.name, "action": action });
-                (prepared, (!own).then(|| "a execução não foi pedida por esta conversa".to_owned()), Some(run.project))
+                // Retomar roda de novo a definição que a execução guardou.
+                let autonomy = workflows::load(&run.source).map_or(Autonomy::Full, |(workflow, _)| max_autonomy(&workflow));
+                let prepared = json!({ "id": run.id, "title": run.label(), "project_name": project.name, "action": action, "autonomy": autonomy });
+                let why = match run.origin_id == Some(conversation.id) {
+                    false => Some("a execução não foi pedida por esta conversa".to_owned()),
+                    true if action == "resume" => above_caller(conversation, autonomy, "o workflow pede"),
+                    true => None,
+                };
+                (prepared, why, Some(run.project))
             }
             "question_answer" => {
                 let target = self.assistant_target(arguments)?;
@@ -401,9 +428,16 @@ impl Manager {
             skip_if_running: arguments["skip_if_running"].as_bool(),
         };
         let input = self.checked_schedule(input, before.as_ref(), now)?;
+        let mut what = self.schedule_what(&projects, &input.target)?;
+        if let ScheduleTarget::Workflow { workflow, inputs, .. } = &input.target
+            && let Ok(autonomy) = self.check_workflow_call(workflow, inputs)
+        {
+            what = format!("{what} ({})", autonomy_name(autonomy));
+        }
         Ok(json!({
-            "schedule": before.as_ref().map(|s| s.id), "name": input.name, "when": input.recurrence.text(), "what": self.schedule_what(&projects, &input.target)?,
+            "schedule": before.as_ref().map(|s| s.id), "name": input.name, "when": input.recurrence.text(), "what": what,
             "next_run": schedules::next_after(&input.recurrence, now, &Local), "prompt": input.target.prompt(), "input": input,
+            "before": before.as_ref().map(Schedule::input),
         }))
     }
 
@@ -478,7 +512,7 @@ impl Manager {
     /// Executa as mudanças deste arquivo que não esperam o daemon.
     pub(super) fn execute_operation(&self, conversation: &Task, tool: &str, arguments: &Value) -> Result<String> {
         let uuid = |field: &str| arguments[field].as_str().and_then(|id| id.parse::<Uuid>().ok()).ok_or_else(|| invalid(format!("pedido sem `{field}`")));
-        let origin = WorkflowOrigin::Assistant(conversation.id);
+        let origin = WorkflowOrigin::Assistant(conversation.id, shown_access(arguments));
         // Quem pediu quer saber como acabou: a conversa já fica esperando (ADR 0107). Sem vaga para outra espera, diz onde olhar.
         let wait = |id: Uuid| match self.watch(conversation.id, &id.to_string(), None) {
             Ok(Watching::Waiting(_)) => "o fim chega a esta conversa sozinho: conte ao usuário que começou e encerre o turno".to_owned(),
@@ -503,9 +537,11 @@ impl Manager {
                 json!({ "id": task.id, "status": task.status, "answered": number })
             }
             "schedule_save" => {
-                let input: ScheduleInput = serde_json::from_value(arguments["input"].clone()).map_err(|e| invalid(format!("agendamento fora do formato: {e}")))?;
-                let id = text(arguments, "schedule").map(str::parse).transpose().map_err(|_| invalid("agendamento inválido"))?;
-                let saved = self.save_schedule(id, input)?;
+                let read = |field: &str| serde_json::from_value::<ScheduleInput>(arguments[field].clone()).map_err(|e| invalid(format!("agendamento fora do formato: {e}")));
+                let saved = match arguments["schedule"].is_string() {
+                    true => self.save_seen_schedule(uuid("schedule")?, read("input")?, &read("before")?)?,
+                    false => self.save_schedule(None, read("input")?)?,
+                };
                 json!({ "id": saved.id, "name": saved.name, "enabled": saved.enabled, "next_run": saved.next_run })
             }
             "preference_save" if arguments["project"].is_string() => {
@@ -515,14 +551,14 @@ impl Manager {
             "preference_save" => {
                 let line = required(arguments, "text")?;
                 let saved = match arguments["preference"].is_string() {
-                    true => self.edit_preference(uuid("preference")?, line)?,
+                    true => self.edit_preference(uuid("preference")?, line, text(arguments, "before"))?,
                     false => self.add_preference(line, PreferenceSource::Assistant)?,
                 };
                 json!({ "preference": saved.id, "text": saved.text, "note": "vale para as tarefas novas; as que já existem ficam como estão" })
             }
             "preference_remove" => {
                 let id = uuid("preference")?;
-                self.remove_preference(id)?;
+                self.remove_preference(id, text(arguments, "text"))?;
                 json!({ "preference": id, "deleted": true })
             }
             "schedule_control" => {
@@ -537,14 +573,7 @@ impl Manager {
                         json!({ "id": schedule.id, "deleted": true })
                     }
                     action => {
-                        let input = ScheduleInput {
-                            name: schedule.name,
-                            enabled: Some(action == "on"),
-                            recurrence: schedule.recurrence,
-                            target: schedule.target,
-                            catch_up: None,
-                            skip_if_running: None,
-                        };
+                        let input = ScheduleInput { enabled: Some(action == "on"), ..schedule.input() };
                         let saved = self.save_schedule(Some(schedule.id), input)?;
                         json!({ "id": saved.id, "name": saved.name, "enabled": saved.enabled, "next_run": saved.next_run })
                     }

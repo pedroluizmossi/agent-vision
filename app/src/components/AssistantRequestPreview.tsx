@@ -10,29 +10,37 @@ const TEXT_FIELD: Record<string, string> = {
 /** O resumo do cartão traz só o começo do texto (`MAX_SUMMARY_TEXT`, no core) e de cada entrada de um workflow. */
 const SHOWN_IN_SUMMARY = 100;
 const SHOWN_OF_INPUT = 60;
-const cut = (text: string, max: number) => text.includes("\n") || text.length > max;
+
+const trimmed = (value: unknown) => String(value ?? "").trim();
+const agentText = (action: AssistantAction) => trimmed((action.arguments as Record<string, unknown>)[TEXT_FIELD[action.tool] ?? ""]);
 
 /** O texto inteiro da mudança, se o resumo não o traz todo. */
 function hiddenText(action: AssistantAction): string | null {
   const values = action.arguments as Record<string, unknown>;
+  // O resumo também é cortado no fim, com reticências: o que sobrou de fora pode ser qualquer parte.
+  const cut = (text: string, max: number) => text.includes("\n") || text.length > max || action.summary.endsWith("…");
   if (action.tool === "service_create") {
     // Os dois comandos que vão rodar na máquina.
-    const commands = [values.prepare, values.command].map((command) => String(command ?? "").trim()).filter(Boolean);
+    const commands = [values.prepare, values.command].map(trimmed).filter(Boolean);
     return commands.some((command) => cut(command, SHOWN_IN_SUMMARY)) ? commands.join("\n\n") : null;
   }
-  if (action.tool === "workflow_run") {
-    const inputs = Object.entries((values.inputs ?? {}) as Record<string, unknown>).map(([id, value]) => [id, String(value ?? "").trim()] as const);
-    return inputs.some(([, value]) => cut(value, SHOWN_OF_INPUT)) ? inputs.map(([id, value]) => `${id}: ${value}`).join("\n\n") : null;
+  // O resumo não traz as instruções do agent novo nem as entradas do workflow agendado: aqui elas aparecem sempre.
+  if (action.tool === "preset_create") return trimmed(values.instructions) || null;
+  const target = (values.input as { target?: { inputs?: object } } | undefined)?.target;
+  const inputs = Object.entries((action.tool === "workflow_run" ? values.inputs : target?.inputs) ?? {}).map(([id, value]) => [id, trimmed(value)] as const);
+  if (inputs.length > 0) {
+    const hidden = action.tool !== "workflow_run" || inputs.some(([, value]) => cut(value, SHOWN_OF_INPUT));
+    return hidden ? inputs.map(([id, value]) => `${id}: ${value}`).join("\n\n") : null;
   }
-  const text = String(values[TEXT_FIELD[action.tool] ?? ""] ?? "").trim();
+  const text = agentText(action);
   // A proposta de um plano já mostra o pedido dela na prévia. Sem plano, o daemon manda a lista vazia.
-  return !isPlanProposal(action) && cut(text, SHOWN_IN_SUMMARY) ? text : null;
+  return text && !isPlanProposal(action) && cut(text, SHOWN_IN_SUMMARY) ? text : null;
 }
 
 /** O resumo, sem o começo do texto que o cartão mostra inteiro logo abaixo. */
 export function requestTitle(action: AssistantAction): string {
-  if (!TEXT_FIELD[action.tool]) return action.summary;
-  const start = hiddenText(action)?.split("\n", 1)[0]?.trim().slice(0, 40);
+  const text = agentText(action);
+  const start = text && hiddenText(action) === text ? text.split("\n", 1)[0].trim().slice(0, 40) : "";
   const at = start ? action.summary.lastIndexOf(start) : -1;
   return at > 0 ? action.summary.slice(0, at).replace(/[\s:]+$/, "") : action.summary;
 }

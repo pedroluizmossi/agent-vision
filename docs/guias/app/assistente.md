@@ -221,6 +221,9 @@ Ler continua livre. O que sai desse alcance pede o seu clique em qualquer nível
 outro projeto, cadastrar um projeto, criar um espaço de trabalho ou um agent (que valem para todos). Esses
 pedidos aparecem em **Mudanças do assistente** na própria conversa de onde você chamou.
 
+**Ele também não passa do acesso dela.** Chamado de uma conversa só leitura, o que ele delega e o bot a que ele pede só leem, e subir um
+serviço ou rodar um workflow que escreve espera o seu clique.
+
 Um bot chamado "assistente" vem antes: aí `@assistente` pede ao bot.
 
 ## O que ele faz
@@ -282,14 +285,18 @@ apaga.
 
 - **Serviços:** "suba a API da Loja e veja se ela respondeu". Ele acha o serviço pelo nome, sobe e lê a saída. O serviço fica de pé quando a
   conversa acaba. O que usa credencial do cofre só você inicia, na [janela Serviços](../servicos.md).
-- **Workflows:** "rode a Revisão na Loja, com foco em segurança". A execução aparece em [Workflows](workflows.md) com a origem, e ele sabe dizer
-  em que passo ela está. Quando ela acaba, ele volta sozinho e conta o resultado. A confirmação de um passo continua sendo sua, no **Aguardando você**.
+- **Workflows:** "rode a Revisão na Loja, com foco em segurança". O cartão diz o acesso (`read_only` ou `full`) e as entradas. A execução
+  aparece em [Workflows](workflows.md) com o link da conversa, e ele sabe dizer em que passo ela está. Quando ela acaba, ele volta sozinho e
+  conta o resultado. A confirmação de um passo continua sendo sua, no **Aguardando você**.
 - **Agendamentos:** "toda segunda às 9h, revise os PRs abertos da Loja". O cartão mostra quando roda, a primeira data e o pedido inteiro, e só
   o seu clique grava. Para mudar, diga o que muda: o resto fica como está. A hora é a do computador, como na [Agenda](agendamentos.md).
 - **Bots:** "peça ao Revisor para conferir o README". Se há um [bot](bots.md) com esse nome, o pedido vai a ele, com a missão e o acesso dele, e o
   resultado volta à conversa.
 - **Perguntas dos agents:** peça "o que espera por mim?" e responda ali mesmo. A sua resposta vai ao agent depois do clique. O assistente nunca
   responde por você.
+
+**Aprovar vale para o que o cartão mostrou.** Se você mudar o agendamento ou a preferência enquanto o pedido espera, ou se o workflow ou o bot
+passar a ter mais acesso, o clique é recusado e nada muda: ele precisa pedir de novo.
 
 A decisão está no [ADR 0106](../../contribuir/decisoes/0106-o-assistente-opera-o-que-ja-existe.md).
 

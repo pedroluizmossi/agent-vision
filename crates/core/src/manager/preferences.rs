@@ -37,21 +37,22 @@ impl Manager {
         })
     }
 
-    pub fn edit_preference(&self, id: Uuid, text: &str) -> Result<Preference> {
+    /// `seen`, aqui e em [`Self::remove_preference`]: o texto que quem pediu viu. Se a preferência já diz outra coisa, nada muda.
+    pub fn edit_preference(&self, id: Uuid, text: &str, seen: Option<&str>) -> Result<Preference> {
         let text = preferences::clean(text).map_err(ManagerError::Invalid)?;
         self.change_preferences(|list| {
+            let at = position(list, id, seen)?;
             check(list, &text, Some(id))?;
-            let found = list.iter_mut().find(|p| p.id == id).ok_or(ManagerError::PreferenceNotFound(id))?;
-            found.text = text;
-            Ok(found.clone())
+            list[at].text = text;
+            Ok(list[at].clone())
         })
     }
 
-    pub fn remove_preference(&self, id: Uuid) -> Result<()> {
+    pub fn remove_preference(&self, id: Uuid, seen: Option<&str>) -> Result<()> {
         self.change_preferences(|list| {
-            let before = list.len();
-            list.retain(|p| p.id != id);
-            if list.len() == before { Err(ManagerError::PreferenceNotFound(id)) } else { Ok(()) }
+            let at = position(list, id, seen)?;
+            list.remove(at);
+            Ok(())
         })
     }
 
@@ -64,6 +65,14 @@ impl Manager {
         }
         let own = project.instructions.trim_end();
         self.update_project(id, None, Some(if own.is_empty() { format!("- {text}") } else { format!("{own}\n- {text}") }), None)
+    }
+}
+
+fn position(list: &[Preference], id: Uuid, seen: Option<&str>) -> Result<usize> {
+    let at = list.iter().position(|p| p.id == id).ok_or(ManagerError::PreferenceNotFound(id))?;
+    match seen {
+        Some(seen) if seen != list[at].text => Err(ManagerError::Conflict("a preferência mudou desde o pedido: peça de novo".into())),
+        _ => Ok(at),
     }
 }
 

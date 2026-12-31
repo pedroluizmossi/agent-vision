@@ -19,17 +19,24 @@ subia serviços, o app já rodava workflows e respondia aos agents, e cada um fa
 4. **O que ele abre é dele.** A execução de workflow guarda a conversa que a pediu, e a execução de um bot nasce como subtarefa dela. Parar ou retomar o que
    outra pessoa ou automação abriu pede o clique.
 5. **O serviço que ele sobe é do usuário**, e continua de pé quando a conversa acaba.
-6. **O cartão mostra o pedido inteiro** e, num agendamento, a primeira data. Antes, só o começo do texto aparecia.
-7. **O terminal ganha o mesmo:** `av workflow` e `av answer`.
+6. **O cartão mostra o pedido inteiro** e, num agendamento, a primeira data. O de um workflow diz o acesso e todas as entradas. Antes, só o começo do
+   texto aparecia.
+7. **O clique vale para o que o cartão mostrou.** O pedido guarda como estava o agendamento ou a preferência que ele muda, e o acesso do workflow ou do bot.
+   Se isso mudou enquanto ele esperava, aprovar é recusado, em vez de desfazer o que o usuário fez ou rodar com mais acesso.
+8. **O `@assistente` não sobe o acesso de quem o chamou.** De uma conversa só leitura, mexer num serviço e rodar um workflow que escreve pedem o clique, e o
+   bot só lê.
+9. **O terminal ganha o mesmo:** `av workflow` e `av answer`.
 
 ## Alternativas descartadas
 
 - **Dar ao assistente as ferramentas de serviço das conversas de projeto:** elas não passam pelo nível nem pelo registro de mudanças.
 - **Agendar sem clique no nível total:** o erro só apareceria dias depois, e rodando sozinho.
 - **Deixar o assistente responder pelas regras que já conhece:** uma resposta errada em nome do usuário custa mais que um clique.
+- **Aplicar o pedido antigo sobre o agendamento de agora:** o cartão já não descreveria o que o clique grava.
 
 ## Consequências
 
 - A conversa do assistente recebe mais nove ferramentas, que ocupam contexto em todo turno.
 - Serviço com credencial do cofre continua sendo iniciado só pelo usuário, na janela Serviços.
-- Execuções abertas pelo assistente têm a origem `assistant`, que uma versão anterior do app não conhece.
+- A execução que ele abre fica como pedida pelo usuário, com o id da conversa em `origin_id`. Uma origem própria impediria a versão anterior de ler a lista de
+  execuções.

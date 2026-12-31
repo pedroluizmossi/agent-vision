@@ -70,7 +70,7 @@ pub struct WorkflowRun {
     /// Quem pediu a execução; `None` nas gravadas antes deste campo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<WorkflowRunOrigin>,
-    /// O agendamento, o bot ou a conversa do assistente que pediu, nas origens `schedule`, `bot` e `assistant`.
+    /// O agendamento ou o bot que pediu, nas origens `schedule` e `bot`; na `user`, a conversa do assistente que pediu em nome da pessoa.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub origin_id: Option<Uuid>,
@@ -97,8 +97,6 @@ pub enum WorkflowRunOrigin {
     Schedule,
     /// O gatilho de um bot, com o teto de autonomia dele.
     Bot,
-    /// Uma conversa do assistente, a pedido da pessoa.
-    Assistant,
 }
 
 impl WorkflowRun {

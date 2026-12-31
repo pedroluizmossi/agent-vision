@@ -78,6 +78,20 @@ pub struct Schedule {
     pub updated_at: DateTime<Utc>,
 }
 
+impl Schedule {
+    /// O que o usuário escolheu, sem o que o relógio anota (a próxima vez, a última tarefa).
+    pub fn input(&self) -> ScheduleInput {
+        ScheduleInput {
+            name: self.name.clone(),
+            enabled: Some(self.enabled),
+            recurrence: self.recurrence.clone(),
+            target: self.target.clone(),
+            catch_up: Some(self.catch_up),
+            skip_if_running: Some(self.skip_if_running),
+        }
+    }
+}
+
 /// Quando um agendamento roda.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]

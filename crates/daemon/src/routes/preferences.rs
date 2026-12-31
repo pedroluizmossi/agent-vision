@@ -35,11 +35,11 @@ async fn create(State(s): State<AppState>, Json(body): Json<PreferenceBody>) -> 
 }
 
 async fn update(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<PreferenceBody>) -> ApiResult<Json<Preference>> {
-    Ok(Json(blocking(&s.manager, move |m| m.edit_preference(id, &body.text)).await?))
+    Ok(Json(blocking(&s.manager, move |m| m.edit_preference(id, &body.text, None)).await?))
 }
 
 async fn remove(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
-    blocking(&s.manager, move |m| m.remove_preference(id)).await?;
+    blocking(&s.manager, move |m| m.remove_preference(id, None)).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 

@@ -1270,8 +1270,9 @@ async fn o_workflow_roda_em_nome_da_conversa_e_so_a_execucao_dela_para_sem_cliqu
     assert!(started["next"].as_str().unwrap().contains("sozinho"), "{started}");
     assert_eq!(mgr.watches(chat.id).unwrap().iter().map(|w| (w.target, w.workflow)).collect::<Vec<_>>(), [(id, true)]);
     let made = mgr.workflow_run(id).unwrap().run;
-    assert_eq!((made.origin, made.origin_id, made.project), (Some(av_core::workflows::WorkflowRunOrigin::Assistant), Some(chat.id), project.id));
-    assert_eq!(mgr.assistant_actions(chat.id).unwrap()[0].summary, "Rodar o workflow Revisão em App (alvo: a branch x)");
+    // Em nome da pessoa, como a versão anterior também entende; o id leva à conversa.
+    assert_eq!((made.origin, made.origin_id, made.project), (Some(av_core::workflows::WorkflowRunOrigin::User), Some(chat.id), project.id));
+    assert_eq!(mgr.assistant_actions(chat.id).unwrap()[0].summary, "Rodar o workflow Revisão em App (read_only, alvo: a branch x)");
 
     let list = parsed(&mgr.assistant_call(chat.id, "workflows", &json!({ "project": "App" })).await.unwrap());
     assert_eq!((&list["workflows"][0]["inputs"][0]["required"], &list["runs"][0]["status"]), (&json!(true), &json!("waiting_human")), "{list}");
@@ -1343,6 +1344,132 @@ async fn o_agendamento_sempre_pede_o_clique_e_mudar_guarda_o_que_nao_veio() {
         let error = mgr.assistant_call(chat.id, "schedule_save", &args).await.unwrap_err().to_string();
         assert!(error.contains(says), "{args}: {error}");
     }
+}
+
+/// O `@assistente` de uma conversa só leitura não sobe o acesso dela: o serviço e o workflow que escreve pedem o clique, e o bot só lê.
+#[tokio::test]
+async fn a_mencao_numa_conversa_so_leitura_nao_sobe_o_acesso_dela() {
+    let mgr = manager(Limits::default());
+    mgr.set_workflows_dir(folder());
+    let runner = std::sync::Arc::new(Runner::default());
+    mgr.set_service_runner(runner.clone());
+    let app = mgr.add_project(folder().to_str().unwrap(), Some("App".into())).unwrap();
+    mgr.create_service(app.id, serde_json::from_value(json!({ "name": "API", "command": "x" })).unwrap()).unwrap();
+    mgr.save_bot(None, serde_json::from_value(json!({ "name": "Revisor", "instructions": "Revise.", "home_project": app.id })).unwrap()).unwrap();
+    let source = |permission: &str| format!("version: 3\nname: x\nsteps:\n  - {{id: a, agent: claude, prompt: oi, permission: {permission}}}\n");
+    mgr.create_workflow("ler", &source("read-only")).unwrap();
+    // A confirmação segura a execução: ela ainda não acabou quando é cancelada.
+    mgr.create_workflow("mexer", "version: 3\nname: mexer\nsteps:\n  - {id: ok, type: confirm, message: \"Mexo?\"}\n  - {id: a, agent: claude, prompt: oi, permission: edit}\n").unwrap();
+    let mother = settled(&mgr, mgr.submit(TaskSpec { cwd: app.path.clone(), ..spec(&folder(), "oi") }).unwrap().id).await;
+    let helper = settled(&mgr, mgr.assistant_ask(mother.id, "suba a API").unwrap().id).await;
+    assert_eq!(helper.spec.autonomy, Autonomy::ReadOnly);
+    const ABOVE: &str = "mais acesso do que esta conversa tem";
+
+    for action in ["start", "stop", "restart"] {
+        let reply = mgr.assistant_call(helper.id, "service_control", &json!({ "name": "API", "action": action })).await.unwrap();
+        assert!(reply.starts_with("pendente") && reply.contains(ABOVE), "{action}: {reply}");
+    }
+    assert!(runner.0.lock().unwrap().is_empty(), "nada roda antes do clique");
+    let asked = pending(&mgr, helper.id);
+    assert_eq!(mgr.assistant_decide(helper.id, asked.id, true).await.unwrap().state, ActionState::Done);
+    assert_eq!(*runner.0.lock().unwrap(), ["service_restart API"]);
+
+    let run = |workflow: &str| json!({ "workflow": workflow, "project": "App" });
+    let reply = mgr.assistant_call(helper.id, "workflow_run", &run("mexer")).await.unwrap();
+    assert!(reply.starts_with("pendente") && reply.contains(ABOVE), "{reply}");
+    let asked = pending(&mgr, helper.id);
+    assert_eq!(asked.summary, "Rodar o workflow mexer em App (full)", "o cartão diz o acesso");
+    let done = mgr.assistant_decide(helper.id, asked.id, true).await.unwrap();
+    let id: Uuid = parsed(done.result.as_deref().unwrap())["run"].as_str().unwrap().parse().unwrap();
+    // Cancelar a dela não sobe nada. Retomar roda de novo o que escreve: outro clique. O que só lê segue o nível.
+    let control = |action: &str| json!({ "id": id, "action": action });
+    assert_eq!(parsed(&mgr.assistant_call(helper.id, "workflow_control", &control("cancel")).await.unwrap())["status"], "cancelled");
+    let reply = mgr.assistant_call(helper.id, "workflow_control", &control("resume")).await.unwrap();
+    assert!(reply.starts_with("pendente") && reply.contains(ABOVE), "{reply}");
+    assert!(parsed(&mgr.assistant_call(helper.id, "workflow_run", &run("ler")).await.unwrap())["run"].is_string());
+
+    // O bot atende sem clique porque não passa do acesso da conversa, e o registro diz com qual ele roda.
+    let ask = json!({ "project": "App", "prompt": "Confira o README", "bot": "revisor" });
+    let id: Uuid = parsed(&mgr.assistant_call(helper.id, "task_delegate", &ask).await.unwrap())["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(settled(&mgr, id).await.spec.autonomy, Autonomy::ReadOnly);
+    assert_eq!(mgr.assistant_actions(helper.id).unwrap().last().unwrap().summary, "Delegar em App (bot Revisor, read_only): Confira o README");
+}
+
+/// O clique vale para o que o cartão mostrou: o que mudou depois do pedido o recusa, em vez de ser desfeito.
+#[tokio::test]
+async fn aprovar_nao_desfaz_o_que_o_usuario_mudou_depois_do_pedido() {
+    use av_core::preferences::PreferenceSource;
+    use av_core::schedules::{ScheduleInput, ScheduleTarget};
+    let mgr = manager(Limits::default());
+    mgr.set_workflows_dir(folder());
+    let app = mgr.add_project(folder().to_str().unwrap(), Some("App".into())).unwrap();
+    let chat = conversation(&mgr, Some("ask")).await;
+    let ask = async |tool: &str, args: Value| {
+        assert!(mgr.assistant_call(chat.id, tool, &args).await.unwrap().starts_with("pendente"));
+        pending(&mgr, chat.id).id
+    };
+    let refused = async |action: Uuid| {
+        let done = mgr.assistant_decide(chat.id, action, true).await.unwrap();
+        assert_eq!(done.state, ActionState::Failed, "{done:?}");
+        assert!(done.result.as_deref().unwrap().contains("desde o pedido: peça de novo"), "{done:?}");
+    };
+
+    // O usuário desliga o agendamento e corrige o texto enquanto o pedido de mudar a hora espera.
+    let target = |prompt: &str| ScheduleTarget::Task { project_id: app.id, preset_id: None, prompt: prompt.into() };
+    let daily = json!({ "name": "PRs", "recurrence": { "every": "daily", "time": "09:00", "weekdays": [] }, "target": target("Revise os PRs") });
+    let made = mgr.save_schedule(None, serde_json::from_value(daily).unwrap()).unwrap();
+    let later = json!({ "schedule": "PRs", "every": "daily", "time": "14:00" });
+    let asked = ask("schedule_save", later.clone()).await;
+    let edited = mgr.save_schedule(Some(made.id), ScheduleInput { enabled: Some(false), target: target("Revise só os parados"), ..made.input() }).unwrap();
+    refused(asked).await;
+    assert_eq!(mgr.schedule(made.id).unwrap().input(), edited.input());
+    // O que o relógio anota não conta como mudança.
+    mgr.save_schedule(Some(made.id), made.input()).unwrap();
+    let asked = ask("schedule_save", later).await;
+    mgr.run_schedule_now(made.id).unwrap();
+    assert_eq!(mgr.assistant_decide(chat.id, asked, true).await.unwrap().state, ActionState::Done);
+    assert_eq!(mgr.schedule(made.id).unwrap().recurrence.text(), "todo dia às 14:00");
+
+    let kept = mgr.add_preference("PR com imagens", PreferenceSource::User).unwrap();
+    for (tool, args) in [("preference_save", json!({ "preference": kept.id, "text": "PR sem imagens" })), ("preference_remove", json!({ "preference": kept.id }))] {
+        let before = mgr.preferences().unwrap()[0].text.clone();
+        let asked = ask(tool, args).await;
+        mgr.edit_preference(kept.id, &format!("{before}, de antes e depois"), None).unwrap();
+        refused(asked).await;
+        assert_eq!(mgr.preferences().unwrap()[0].text, format!("{before}, de antes e depois"), "{tool}");
+    }
+
+    // O workflow e o bot que ganharam acesso não rodam com mais do que o cartão disse.
+    let source = |permission: &str| format!("version: 3\nname: ler\nsteps:\n  - {{id: a, agent: claude, prompt: oi, permission: {permission}}}\n");
+    mgr.create_workflow("ler", &source("read-only")).unwrap();
+    let asked = ask("workflow_run", json!({ "workflow": "ler", "project": "App" })).await;
+    mgr.save_workflow("ler", &source("edit"), None).unwrap();
+    refused(asked).await;
+    assert!(mgr.workflow_runs(&Default::default()).unwrap().is_empty());
+    let preset = |autonomy: &str| serde_json::from_value::<av_core::PresetInput>(json!({ "name": "Leitor", "agent": "claude_code", "autonomy": autonomy })).unwrap();
+    let reader = mgr.create_preset(preset("read_only")).unwrap();
+    let bot = json!({ "name": "Revisor", "instructions": "Revise.", "home_project": app.id, "preset_id": reader.id });
+    mgr.save_bot(None, serde_json::from_value(bot).unwrap()).unwrap();
+    let asked = ask("task_delegate", json!({ "project": "App", "prompt": "Confira", "bot": "Revisor" })).await;
+    mgr.update_preset(reader.id, preset("full")).unwrap();
+    refused(asked).await;
+    assert!(mgr.bot_runs(mgr.bots().unwrap()[0].id, 10).unwrap().is_empty());
+}
+
+/// Quem agenda um workflow vê o acesso e as entradas com que ele vai rodar sozinho.
+#[tokio::test]
+async fn agendar_um_workflow_diz_o_acesso_e_leva_as_entradas_ao_cartao() {
+    let mgr = manager(Limits::default());
+    mgr.set_workflows_dir(folder());
+    mgr.add_project(folder().to_str().unwrap(), Some("App".into())).unwrap();
+    let source = "version: 3\nname: limpar\ninputs: [{id: alvo, required: true}]\nsteps:\n  - {id: a, agent: claude, prompt: \"{{ inputs.alvo }}\", permission: edit}\n";
+    mgr.create_workflow("limpar", source).unwrap();
+    let chat = conversation(&mgr, None).await;
+    let args = json!({ "name": "Faxina", "every": "daily", "time": "03:00", "workflow": "limpar", "project": "App", "inputs": ["alvo=main"] });
+    assert!(mgr.assistant_call(chat.id, "schedule_save", &args).await.unwrap().starts_with("pendente"));
+    let asked = pending(&mgr, chat.id);
+    assert_eq!(asked.summary, "Criar o agendamento Faxina (todo dia às 03:00): workflow limpar em App (full)");
+    assert_eq!(asked.arguments["input"]["target"]["inputs"], json!({ "alvo": "main" }));
 }
 
 #[tokio::test]

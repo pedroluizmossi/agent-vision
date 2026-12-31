@@ -518,7 +518,13 @@ test("nada que vai a um agent ou roda na máquina fica escondido pelo corte do r
     { tool: "service_create", arguments: { name: "API", command: long, prepare: "pnpm i" }, shown: `pnpm i\n\n${long}` },
     { tool: "task_delegate", arguments: { prompt: `${long}\nfim`, plan: [] }, shown: `${long}\nfim` },
     { tool: "workflow_run", arguments: { workflow: "revisao", inputs: { alvo: "a branch x" } }, shown: null },
-  ].map((ask, i) => ({ ...ask, action: { ...action, id: `aaaaaaaa-0000-0000-0000-00000000010${i}`, tool: ask.tool, arguments: ask.arguments, summary: `Pedido ${i}` } as AssistantAction }));
+    // Entradas curtas, mas tantas que o resumo inteiro foi cortado no fim.
+    { tool: "workflow_run", arguments: { workflow: "revisao", inputs: { alvo: "main", modo: "rápido" } }, clipped: true, shown: "alvo: main\n\nmodo: rápido" },
+    { tool: "task_message", arguments: { id: "t1", text: "Pode seguir" }, clipped: true, shown: "Pode seguir" },
+    // O resumo não traz as entradas de um workflow agendado nem as instruções de um agent novo.
+    { tool: "schedule_save", arguments: { name: "Faxina", prompt: "", input: { target: { type: "workflow", inputs: { alvo: "main" } } } }, shown: "alvo: main" },
+    { tool: "preset_create", arguments: { name: "Tradutor", instructions: "Traduza." }, shown: "Traduza." },
+  ].map((ask, i) => ({ ...ask, action: { ...action, id: `aaaaaaaa-0000-0000-0000-00000000010${i}`, tool: ask.tool, arguments: ask.arguments, summary: `Pedido ${i}${ask.clipped ? "…" : ""}` } as AssistantAction }));
   vi.spyOn(api, "assistantActions").mockResolvedValue(asks.map((ask) => ask.action));
   renderApp(`/chat/${chat.id}`);
   const cards = within(await screen.findByRole("list", { name: "Pedidos esperando você" })).getAllByRole("listitem");
@@ -532,6 +538,7 @@ test("o título do pedido não repete o texto que aparece inteiro logo abaixo", 
     { tool: "task_message", arguments: { id: "t1", text: long }, summary: `Mandar mensagem à tarefa Corrija o login e rode os testes. Já!: ${long.slice(0, 100)}…`, title: "Mandar mensagem à tarefa Corrija o login e rode os testes. Já!" },
     { tool: "task_delegate", arguments: { prompt: `${long}\nfim`, plan: [] }, summary: `Delegar em Loja (Codex, full, isolada): ${long.slice(0, 100)}…`, title: "Delegar em Loja (Codex, full, isolada)" },
     { tool: "task_message", arguments: { id: "t1", text: "Pode seguir" }, summary: "Mandar mensagem à tarefa Login: Pode seguir", title: "Mandar mensagem à tarefa Login: Pode seguir" },
+    { tool: "schedule_save", arguments: { prompt: "", input: { target: { inputs: { App: "main" } } } }, summary: "Criar o agendamento Faxina (todo dia às 03:00): workflow limpar em App: main (full)", title: "Criar o agendamento Faxina (todo dia às 03:00): workflow limpar em App: main (full)" },
   ].map((ask, i) => ({ ...ask, action: { ...action, id: `aaaaaaaa-0000-0000-0000-00000000020${i}`, tool: ask.tool, arguments: ask.arguments, summary: ask.summary } as AssistantAction }));
   vi.spyOn(api, "assistantActions").mockResolvedValue(asks.map((ask) => ask.action));
   renderApp(`/chat/${chat.id}`);

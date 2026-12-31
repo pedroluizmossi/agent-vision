@@ -172,6 +172,14 @@ pub(super) fn compact(value: &Value) -> String {
     value.to_string()
 }
 
+/// Chamado de outra conversa (`@assistente`), o que ele faz não passa do acesso dela: a menção não serve para subi-lo.
+fn within_caller(conversation: &Task, wanted: Autonomy) -> Autonomy {
+    match assistant::reach_of(conversation) {
+        Some(Reach::Project(_)) => wanted.min(conversation.spec.autonomy),
+        _ => wanted,
+    }
+}
+
 /// A autonomia como a API a escreve (`read_only`, `full`).
 fn autonomy_name(autonomy: Autonomy) -> String {
     serde_json::to_value(autonomy).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
@@ -1111,7 +1119,7 @@ impl Manager {
             return Err(invalid(format!("o pedido passa de {MAX_PROMPT_CHARS} caracteres")));
         }
         if let Some(bot) = text(arguments, "bot") {
-            return self.assistant_prepare_bot(project, bot, prompt, arguments);
+            return self.assistant_prepare_bot(conversation, project, bot, prompt, arguments);
         }
         let preset = match text(arguments, "preset") {
             None => None,
@@ -1131,12 +1139,7 @@ impl Manager {
         };
         // Sem pedido nem preset, `full`. O teto é o que o usuário gravou para o projeto, se gravou um.
         let wanted = asked.or(preset.as_ref().map(|p| p.autonomy)).unwrap_or(Autonomy::Full);
-        // Chamado de outra conversa (`@assistente`), o que ele delega não passa da autonomia dele, que já é no
-        // máximo a de quem chamou: a menção não serve para subir a autonomia de uma conversa.
-        let wanted = match assistant::reach_of(conversation) {
-            Some(Reach::Project(_)) => wanted.min(conversation.spec.autonomy),
-            _ => wanted,
-        };
+        let wanted = within_caller(conversation, wanted);
         let autonomy = match self.terminal_ceiling_chosen(project.id)? {
             Some(ceiling) if wanted > ceiling => {
                 if asked.is_some() {
@@ -1251,7 +1254,7 @@ impl Manager {
                 // O projeto pode ter saído do cadastro entre o pedido e o clique.
                 let project = self.project(uuid("project")?)?;
                 if arguments["bot"].is_string() {
-                    let task = self.assistant_ask_bot(conversation, project.id, uuid("bot")?, required(arguments, "prompt")?)?;
+                    let task = self.assistant_ask_bot(conversation, &project, uuid("bot")?, arguments)?;
                     return Ok(compact(&json!({
                         "id": task.id, "status": task.status, "project": project.name, "autonomy": task.spec.autonomy,
                         "returns": "o resultado chega a esta conversa sozinho quando o bot terminar",

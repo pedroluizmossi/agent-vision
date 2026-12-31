@@ -185,10 +185,24 @@ impl Manager {
 
     /// Cria (`id` vazio) ou altera um agendamento.
     pub fn save_schedule(&self, id: Option<Uuid>, input: ScheduleInput) -> Result<Schedule> {
+        self.save_schedule_over(id, input, None)
+    }
+
+    /// Altera o agendamento só se ele ainda é o `seen`: aprovar um pedido do assistente não desfaz o que o usuário mudou depois dele.
+    pub(super) fn save_seen_schedule(&self, id: Uuid, input: ScheduleInput, seen: &ScheduleInput) -> Result<Schedule> {
+        self.save_schedule_over(Some(id), input, Some(seen))
+    }
+
+    fn save_schedule_over(&self, id: Option<Uuid>, input: ScheduleInput, seen: Option<&ScheduleInput>) -> Result<Schedule> {
         // Com a trava, ninguém dispara nem grava no meio: `existing` é o estado de agora.
         let _claim = id.map(|id| self.inner.claims.lock(id));
         let now = Utc::now();
         let existing = id.map(|id| self.schedule(id)).transpose()?;
+        if let (Some(seen), Some(existing)) = (seen, &existing)
+            && existing.input() != *seen
+        {
+            return Err(ManagerError::Conflict("o agendamento mudou desde o pedido: peça de novo".into()));
+        }
         let ScheduleInput { name, enabled, recurrence, target, catch_up, skip_if_running } = self.checked_schedule(input, existing.as_ref(), now)?;
         let enabled = enabled.unwrap_or(true);
         let apply = |schedule: &mut Schedule| {
