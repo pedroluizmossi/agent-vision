@@ -392,14 +392,10 @@ const ANTHROPIC_PRICES: &[(&str, f64, f64, f64, f64)] = &[
     ("claude-haiku-4-5", 1.00, 0.10, 1.25, 5.00),
 ];
 
-/// Preço embutido de um modelo do Claude. Aceita o id com data (`claude-haiku-4-5-20251001`) e o
-/// sufixo de contexto longo (`claude-opus-5-5[1m]`), que custam o mesmo.
+/// Preço embutido de um modelo do Claude. Aceita o id com data (`claude-haiku-4-5-20251001`), o sufixo de contexto longo
+/// (`claude-opus-5-5[1m]`) e os ids do Bedrock e do Vertex, que têm o mesmo preço de lista.
 pub fn builtin_anthropic_price(model: &str) -> Option<ModelPrice> {
-    let model = model.split('[').next().unwrap_or(model);
-    let base = match model.rsplit_once('-') {
-        Some((base, date)) if date.len() == 8 && date.bytes().all(|b| b.is_ascii_digit()) => base,
-        _ => model,
-    };
+    let base = crate::benchmarks::strip_model_decorations(model);
     ANTHROPIC_PRICES
         .iter()
         .find(|(id, ..)| *id == base)
@@ -479,6 +475,8 @@ mod tests {
         assert_eq!(builtin_anthropic_price("claude-opus-5-6"), Some(opus));
         assert_eq!(builtin_anthropic_price("claude-sonnet-5-6"), builtin_anthropic_price("claude-sonnet-5-5"));
         assert_eq!(builtin_anthropic_price("claude-haiku-4-5-20251001").map(|p| p.input), Some(1.0));
+        assert_eq!(builtin_anthropic_price("eu.anthropic.claude-haiku-4-5-20251001-v1:0").map(|p| p.input), Some(1.0));
+        assert_eq!(builtin_anthropic_price("claude-haiku-4-5@20251001").map(|p| p.input), Some(1.0));
         // `claude-opus-4` não pode casar com `claude-opus-4-8` nem o contrário.
         assert_eq!(builtin_anthropic_price("claude-opus-4").map(|p| p.input), Some(15.0));
         assert_eq!(builtin_anthropic_price("claude-opus-4-8").map(|p| p.input), Some(5.0));
