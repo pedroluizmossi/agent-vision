@@ -566,3 +566,33 @@ async fn parar_tudo_conta_cada_arvore_uma_vez_e_nada_acorda() {
     assert!(s.delivered(one.id).is_empty());
     assert!(s.states(one.id).iter().all(|(_, state)| *state == DeliveryState::Dropped));
 }
+
+/// O que o usuário pediu e a CLI não chegou a receber fica na conversa: sem isso o pedido sumia da tela e
+/// «Repetir a última mensagem» mandava a anterior.
+#[tokio::test]
+async fn mensagem_cancelada_antes_de_a_cli_abrir_fica_na_conversa() {
+    let s = Scene::new();
+    let project = s.mgr.add_project(s.dir.path().join("cwd").to_str().unwrap(), None).unwrap();
+    s.mgr.set_project_paused(project.id, true).unwrap();
+    let held = async |id| {
+        s.until(id, |t| t.waiting == Some(WaitReason::Paused)).await;
+        s.mgr.cancel(id).unwrap();
+        s.until(id, |t| t.status == TaskStatus::Cancelled).await;
+    };
+    let task = s.mgr.submit(s.spec("primeira")).unwrap();
+    held(task.id).await;
+    s.mgr.send_message(task.id, "segunda".into()).unwrap();
+    held(task.id).await;
+    let said: Vec<String> = s
+        .mgr
+        .events(task.id, None)
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| match e.kind {
+            av_core::EventKind::UserMessage { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(said, ["primeira", "segunda"]);
+    assert!(s.prompts().is_empty(), "nada chegou à CLI");
+}

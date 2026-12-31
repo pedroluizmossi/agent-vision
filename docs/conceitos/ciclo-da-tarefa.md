@@ -155,7 +155,8 @@ flowchart LR
 todas as esperas que ainda faltam, inclusive a fila (roda fora dela, sem ocupar vaga).
 
 Cancelar durante qualquer espera leva a tarefa a `cancelled` sem abrir a CLI, com o motivo no resumo
-(por exemplo "cancelada enquanto esperava na fila").
+(por exemplo "cancelada enquanto esperava na fila"). A mensagem que esperava fica na conversa, para você
+ler ou mandar de novo, mesmo sem o agent tê-la recebido.
 
 ### Fila de subtarefas
 
