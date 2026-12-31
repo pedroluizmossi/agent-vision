@@ -71,6 +71,8 @@ pub enum EffectiveRenderer {
     Default,
 }
 
+/// Só o Linux monta as flags; no Windows, sem este `cfg`, seria código sem uso.
+#[cfg(any(target_os = "linux", test))]
 impl EffectiveRenderer {
     const fn vulkan(self) -> bool {
         matches!(self, Self::Vulkan | Self::Max)
