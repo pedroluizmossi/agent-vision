@@ -50,7 +50,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const git = useProjectGit(project?.id).data;
   const repoStatus = useRepoStatus().data?.find(({ project }) => project.id === projectId);
   const counts = useBoardCounts({ project: projectId, period: "all", chats: countChats }, !!project).data;
-  const loaded = useTasks().data ?? NONE;
+  const taskList = useTasks();
+  const loaded = taskList.data ?? NONE;
   const chats = useProjectChats(projectId).data ?? NONE;
   const delegated = useChatSubtasks().data ?? NONE;
   const activeChats = useActiveChats().data;
@@ -58,8 +59,9 @@ export function ProjectView({ projectId }: { projectId: string }) {
     () => countChats ? [...loaded, ...chats.filter(isUserChat), ...delegated].sort((a, b) => b.created_at.localeCompare(a.created_at)) : loaded,
     [countChats, loaded, chats, delegated],
   );
-  const usage = useUsage(30).data ?? [];
-  const sessions = useProjectSessions().data?.sessions ?? [];
+  const usage = useUsage(30).data;
+  const sessionList = useProjectSessions();
+  const sessions = sessionList.data?.sessions ?? [];
   const sessionStats = useSessionStatsMap().data;
   const now = Date.now();
   const costMode = useCostDisplay();
@@ -70,7 +72,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
   );
   const active = mine.filter((task) => !isSettled(task.status));
   const recent = mine.filter((task) => isSettled(task.status) && !task.parent_id).slice(0, 8);
-  const monthCost = usage.filter((row) => projectOf(row.cwd, projects)?.id === projectId).reduce((sum, row) => sum + rowCost(row, costMode), 0);
+  const monthCost = usage?.filter((row) => projectOf(row.cwd, projects)?.id === projectId).reduce((sum, row) => sum + rowCost(row, costMode), 0);
   const projectSessions = sessions.filter((s) => s.cwd && projectOf(s.cwd, projects)?.id === projectId).slice(0, 6);
 
   if (registered.isPending) return <p role="status" className="av-shimmer text-muted-fg p-8 text-sm">{t("projectView.loading")}</p>;
@@ -112,10 +114,10 @@ export function ProjectView({ projectId }: { projectId: string }) {
       </header>
 
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label={t("projectView.active")} value={count(activeCount(counts))} />
-        <Stat label={t("projectView.review")} value={count(counts?.review ?? 0)} />
-        <Stat label={t("projectView.failed")} value={count(counts?.failed ?? 0)} />
-        <Stat label={t("projectView.cost30")} value={money(monthCost)} />
+        <Stat label={t("projectView.active")} value={counts && count(activeCount(counts))} />
+        <Stat label={t("projectView.review")} value={counts && count(counts.review)} />
+        <Stat label={t("projectView.failed")} value={counts && count(counts.failed)} />
+        <Stat label={t("projectView.cost30")} value={monthCost === undefined ? undefined : money(monthCost)} />
       </dl>
 
       <ProjectCode project={project} />
@@ -135,11 +137,11 @@ export function ProjectView({ projectId }: { projectId: string }) {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <ProjectBots project={project} />
-        <TaskList title={t("projectView.activeTasks")} empty={t("projectView.noActive")} tasks={active} now={now} />
-        <TaskList title={t("projectView.recentTasks")} empty={t("projectView.noRecent")} tasks={recent} now={now} />
+        <TaskList title={t("projectView.activeTasks")} empty={t(taskList.isPending ? "projectView.loadingList" : "projectView.noActive")} tasks={active} now={now} />
+        <TaskList title={t("projectView.recentTasks")} empty={t(taskList.isPending ? "projectView.loadingList" : "projectView.noRecent")} tasks={recent} now={now} />
         <section aria-labelledby="pv-sessions" className="flex flex-col gap-2">
           <h2 id="pv-sessions" className="text-sm font-medium">{t("projectView.sessions")}</h2>
-          {projectSessions.length === 0 ? <p className="text-muted-fg text-sm">{t("projectView.noSessions")}</p> : (
+          {projectSessions.length === 0 ? <p className="text-muted-fg text-sm">{t(sessionList.isPending ? "projectView.loadingList" : "projectView.noSessions")}</p> : (
             <ul className="flex flex-col gap-1 text-sm">
               {projectSessions.map((s) => (
                 <li key={`${s.agent}:${s.id}`} className="flex items-center gap-2">
@@ -159,7 +161,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+/** Sem `value`, o número ainda não chegou: um zero diria que não há nada. */
+function Stat({ label, value = "—" }: { label: string; value?: string }) {
   return (
     <div className="border-line rounded-lg border px-4 py-3">
       <dt className="text-muted-fg text-xs">{label}</dt>

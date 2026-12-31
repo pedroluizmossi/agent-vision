@@ -151,3 +151,35 @@ test("a Agenda mostra os próximos 7 dias, com as horas de cada agendamento", as
   expect(tomorrow.getByText("Relatório da manhã")).toBeTruthy();
   expect(tomorrow.getByText("09:00")).toBeTruthy();
 });
+
+test("a semana da Agenda diz que carrega enquanto as execuções não chegam", async () => {
+  setup();
+  vi.spyOn(api, "scheduleAgenda").mockReturnValue(new Promise(() => {}));
+  renderApp("/schedules");
+  const week = within((await screen.findByRole("heading", { name: "Próximos 7 dias" })).closest("section")!);
+  expect(week.getByRole("status").textContent).toBe("Carregando…");
+});
+
+test("o bot criado a partir de um agent continua com ele depois de escolher o modelo", async () => {
+  setup();
+  const create = vi.spyOn(api, "createBot").mockImplementation(async (input) => ({ ...bot, ...input, id: "b9" }) as Bot);
+  renderApp("/agents?preset=inv");
+  fireEvent.click(await screen.findByRole("button", { name: "Criar bot com este agent" }));
+  const wizard = within(await screen.findByRole("dialog", { name: "Novo bot" }));
+  fireEvent.click(await wizard.findByRole("button", { name: /^Investigador de falhas/ }));
+  fireEvent.click(await wizard.findByRole("button", { name: "Continuar" }));
+  expect(await wizard.findByLabelText("Investigador")).toBeTruthy();
+  for (let i = 0; i < 3; i++) fireEvent.click(await wizard.findByRole("button", { name: "Continuar" }));
+  fireEvent.click(await wizard.findByRole("button", { name: "Criar bot" }));
+  await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({ preset_id: "inv" })));
+});
+
+test("a falha ao ler os vínculos aparece no assistente, em vez de dizer que não há nenhum", async () => {
+  setup();
+  vi.spyOn(api, "links").mockRejectedValue(new Error("fora do ar"));
+  renderApp("/bots/b1");
+  fireEvent.click(await screen.findByRole("button", { name: "Editar" }));
+  const wizard = within(await screen.findByRole("dialog", { name: "Editar Relatório diário" }));
+  fireEvent.click(wizard.getByRole("button", { name: /Vínculos/ }));
+  expect((await wizard.findByRole("alert")).textContent).toBe("fora do ar");
+});

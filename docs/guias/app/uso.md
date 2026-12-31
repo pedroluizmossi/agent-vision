@@ -51,7 +51,7 @@ próprio cartão.
 
 A tabela ordena por qualquer coluna (tarefas, falhas, custo, média, tokens, horas, equivalente em API e
 a fatia da métrica). Cada grupo leva à tela [Todas as tarefas](tarefas.md#todas-as-tarefas) filtrada (as
-falhas, às que falharam).
+falhas, às que falharam). Se a coluna da ordem sai da tabela (**Sessões** não têm falhas), a ordem volta a ser pela fatia.
 
 ## Embaixo
 

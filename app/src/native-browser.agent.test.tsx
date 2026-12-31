@@ -6,6 +6,8 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@te
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { api, type PluginInfo, type Service, type Task } from "@/api";
 import NativeBrowser, { visiblePlace, WebBrowser } from "@/components/NativeBrowser";
+import { RecordingBar } from "@/components/browser/RecordingBar";
+import type { Recording } from "@/lib/browser-plugin";
 import { type NativeTab, useNativeBrowserLink } from "@/lib/native-browser";
 import { publishMcpAppToolResult, registerActiveCompose, registerComposeFiles } from "@/lib/mcp-apps";
 import "@/lib/app-actions";
@@ -470,4 +472,28 @@ test("as DevTools são da aba à vista, e só na janela do app", async () => {
   fireEvent.click(within(web.container).getByRole("button", { name: "Mais opções do navegador" }));
   expect(await screen.findByRole("menuitem", { name: "Gravar esta aba em GIF" })).toBeTruthy();
   expect(screen.queryByRole("menuitem", { name: "Abrir as DevTools" })).toBeNull();
+});
+
+test("no modo web, o AltGr do Windows escreve e os atalhos continuam do app", async () => {
+  const plugin = webPlugin(() => frame(1));
+  inQuery(<WebBrowser pluginId="browser" />);
+  const page = (await screen.findByRole("img", { name: "Navegador" })).parentElement!;
+  fireEvent.keyDown(page, { key: "@", ctrlKey: true, altKey: true, modifierAltGraph: true });
+  fireEvent.keyDown(page, { key: "AltGraph", modifierAltGraph: true });
+  fireEvent.keyDown(page, { key: "k", ctrlKey: true });
+  fireEvent.keyDown(page, { key: "a" });
+  await waitFor(() => expect(plugin.of("app_key")).toEqual([{ key: "@" }, { key: "a" }]));
+});
+
+test("a conversa aberta que não recebe arquivos não pede para abrir uma conversa", async () => {
+  URL.createObjectURL ??= () => "blob:x";
+  URL.revokeObjectURL ??= () => {};
+  render(<RecordingBar recording={{ name: "navegador-1.gif", seconds: 4, kb: 5 } as Recording} gif={new Blob(["GIF"])} onDone={vi.fn()} />);
+  const send = screen.getByRole("button", { name: "Pôr na mensagem" });
+  fireEvent.click(send);
+  expect(screen.getByRole("alert").textContent).toBe("Abra uma conversa para anexar a gravação, ou salve o arquivo.");
+  const stop = registerActiveCompose({ insert: vi.fn(), taskId: "t1" });
+  fireEvent.click(send);
+  expect(screen.getByRole("alert").textContent).toMatch(/^A conversa aberta não recebe arquivos agora/);
+  stop();
 });

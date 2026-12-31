@@ -50,7 +50,7 @@ execuções de todos os bots que o usam.
 
 Em **Bots** (no cabeçalho), **Novo bot**. O assistente vai em passos:
 
-1. **Ponto de partida**: escolha um modelo.
+1. **Ponto de partida**: escolha um modelo. O agent já escolhido, como o de **Criar bot com este agent**, continua.
    - **Revisor de PR**: cada PR aberto vira uma tarefa de revisão.
    - **Investigador de falhas**: cada tarefa que falha vira uma investigação da causa, sem editar.
    - **Triagem de itens**: cada work item novo vira uma triagem (resumo, estimativa e próximo passo).
@@ -64,7 +64,8 @@ Em **Bots** (no cabeçalho), **Novo bot**. O assistente vai em passos:
    toda execução, depois das instruções do agent e do projeto.
 4. **Vínculos**: escolha os vínculos que o bot usa, ou crie um ali mesmo.
 5. **Gatilhos**: escolha os [eventos](#eventos) e escreva o pedido de cada tarefa. Use `{{bot.name}}`,
-   `{{project.name}}` e as variáveis do evento. No mesmo passo, crie os agendamentos do bot.
+   `{{project.name}}` e as variáveis do evento. No mesmo passo, crie os agendamentos do bot. Eles são criados junto com o bot: se um falhar, continua em
+   rascunho para você ajustar e tentar de novo. O bot já criado continua na lista se você sair.
 6. **Revisão**: o resumo, em frases, do que o bot vai fazer e quando.
 
 ## Pedir ao bot

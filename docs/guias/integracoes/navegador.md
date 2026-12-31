@@ -119,7 +119,8 @@ navegador** em **Configurações → Conversa**.
 
 1. Clique em **Mais → Gravar esta aba em GIF**.
 2. Use a página, ou deixe o agent usar, e clique em **Parar a gravação**. O limite é de 2 minutos.
-3. Escolha **Pôr na mensagem** para anexar à conversa aberta, ou salve o arquivo.
+3. Escolha **Pôr na mensagem** para anexar à conversa aberta, ou salve o arquivo. Se a conversa não puder receber arquivos, o aviso diz isso e a
+   gravação continua ali para salvar.
 
 O ponteiro do agent aparece na gravação. O agent também grava, se você pedir, e recebe o caminho do arquivo. As 20 últimas gravações ficam
 neste computador.

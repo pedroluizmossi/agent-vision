@@ -373,8 +373,10 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
         tabIndex={0}
         className="bg-bg text-muted-fg relative flex min-h-0 flex-1 items-center justify-center overflow-hidden outline-none"
         onKeyDown={(e) => {
-          if (e.ctrlKey || e.metaKey || e.altKey || (e.key === "Tab" && e.shiftKey)) return;
-          if (["Shift", "Control", "Alt", "Meta", "CapsLock", "Dead", "Process", "Unidentified"].includes(e.key) || /^F\d+$/.test(e.key)) return;
+          // No Windows o AltGr chega como Ctrl+Alt, e é com ele que se escreve "@" e "€".
+          const shortcut = (e.ctrlKey || e.metaKey || e.altKey) && !e.getModifierState("AltGraph");
+          if (shortcut || (e.key === "Tab" && e.shiftKey)) return;
+          if (["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "Dead", "Process", "Unidentified"].includes(e.key) || /^F\d+$/.test(e.key)) return;
           e.preventDefault();
           const key = e.key;
           typingRef.current = typingRef.current.then(() => act(() => callBrowser<WebState>(pluginId, "app_key", { key })));

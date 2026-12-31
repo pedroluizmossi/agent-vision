@@ -101,3 +101,15 @@ test("o pedido da imagem leva o token no cabeçalho, nunca na URL", async () => 
   request.mockImplementation(async () => new Response(JSON.stringify({ error: "não deu" }), { status: 502 }));
   await waitFor(() => expect(api.workItemImage("p1", "azure_devops", "345", attachment)).rejects.toThrow("não deu"));
 });
+
+test("imagem sem nome é salva no idioma do app, com a extensão do que ela é", async () => {
+  await i18n.changeLanguage("en");
+  vi.spyOn(api, "workItemImage").mockResolvedValue(new Blob(["x"], { type: "image/webp" }));
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+  const clicked = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  show("![](https://suporte.example/a/)");
+  fireEvent.contextMenu(await screen.findByRole("button", { name: /^Enlarge/ }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Save image…" }));
+  await waitFor(() => expect(clicked).toHaveBeenCalled());
+  expect((clicked.mock.contexts[0] as HTMLAnchorElement).download).toBe("image.webp");
+});

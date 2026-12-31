@@ -323,3 +323,15 @@ test("a busca aceita as palavras fora de ordem e o tipo, e Recarregar diz quando
   await waitFor(() => expect(warn).toHaveBeenCalledWith("A loja não respondeu: daemon parado"));
   expect(await card("Neve")).toBeTruthy();
 });
+
+test("o plugin instalado cuja aprovação não dá para ler não vira uma falha de instalação", async () => {
+  const ok = vi.spyOn(toast, "success");
+  const bad = vi.spyOn(toast, "error");
+  store = view([todo]);
+  open();
+  const item = await card("My TODO");
+  vi.mocked(api.plugins).mockRejectedValue(new Error("fora do ar"));
+  press(item, "Instalar");
+  await waitFor(() => expect(ok).toHaveBeenCalledWith("My TODO está instalado", { description: "Não deu para conferir se ele está ligado. Veja em Instalados." }));
+  expect(bad).not.toHaveBeenCalled();
+});

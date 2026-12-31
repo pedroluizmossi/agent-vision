@@ -36,7 +36,9 @@ export function PackageActionHost() {
   const get = async (pkg: PackageView) => {
     await install.mutateAsync({ id: pkg.id, sha256: pkg.sha256, language: storeLanguage(i18n.language), replace: [] });
     const item = pluginItem(pkg);
-    if (item) return approve(item.id, !pkg.installed);
+    // A instalação já deu certo: uma releitura que falha não pode dizer o contrário.
+    if (item) return approve(item.id, !pkg.installed).catch(() => void toast.success(
+      t(pkg.installed ? "store.updated" : "store.installed", { name: localized(pkg.name, i18n.language) }), { description: t("store.pluginUnread") }));
     // A prévia do mesmo pacote já cumpriu o papel dela.
     if (shell.trial?.some((part) => part.id === pkg.id)) shell.stop();
   };
@@ -53,8 +55,11 @@ export function PackageActionHost() {
     const target = record.placed?.find((placed) => placed.item === first.id)?.target;
     if (pkg.installed || !target) return void toast.success(t(pkg.installed ? "store.updated" : "store.installed", { name }));
     if (first.type === "connection") {
-      const connection = (await qc.fetchQuery({ queryKey: ["connections"], queryFn: api.connections })).find((other) => other.name === target);
+      const found = await qc.fetchQuery({ queryKey: ["connections"], queryFn: api.connections }).catch(() => []);
+      const connection = found.find((other) => other.name === target);
       if (connection) runAction("connection.edit", { kind: "connection", connection });
+      // Instalado, mas sem a conexão para abrir: a pessoa precisa saber que ela existe e está desligada.
+      else toast.success(t("store.installed", { name }), { description: t("store.connectionUnread") });
       return;
     }
     const type = first.type as GuideType;

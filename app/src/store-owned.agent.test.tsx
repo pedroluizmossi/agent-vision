@@ -140,3 +140,14 @@ test("o filtro só tem os tipos que a loja traz", async () => {
   await waitFor(() => expect(screen.queryByRole("listitem", { name: "Um MCP" })).toBeNull());
   expect(await card("Decisões")).toBeTruthy();
 });
+
+test("o servidor instalado cuja conexão não dá para ler avisa onde ligar", async () => {
+  plan = [planned("um", { files: [{ path: "", before: null, after: "npx -y um@1.0.0" }] })];
+  open();
+  press(await card("Um MCP"), "Instalar");
+  const review = await screen.findByRole("dialog", { name: "Instalar Um MCP?" });
+  await within(review).findByText("npx -y um@1.0.0");
+  vi.mocked(api.connections).mockRejectedValue(new Error("fora do ar"));
+  press(review, "Instalar");
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Um MCP está instalado", { description: expect.stringContaining("Configurações → Conexões") }));
+});

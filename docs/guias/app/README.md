@@ -248,7 +248,8 @@ mensagem mostram o trecho para revisão antes do envio ao plugin.
 
 A caixa de entrada do cabeçalho reúne o que espera por você, das tarefas, dos chats e do que eles delegaram. O número
 colorido conta o que pede ação (respostas e falhas) e fica vermelho com uma falha ou uma entrega retida. O número cinza
-conta as revisões. Com um espaço de trabalho escolhido, valem só os projetos dele.
+conta as revisões. Com um espaço de trabalho escolhido, valem só os projetos dele. Enquanto as listas carregam, ou se uma delas falha, a
+caixa diz isso em vez de mostrar que nada espera você.
 
 A lista tem três partes:
 

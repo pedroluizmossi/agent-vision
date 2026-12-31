@@ -70,12 +70,15 @@ export function WorktreesPanel() {
                     {size_bytes == null ? t("worktrees.missing") : `${size_partial ? "≥ " : ""}${bytes(size_bytes)}`}
                   </span>
                   {confirming === task.id ? (
+                    <>
+                    <Button onClick={() => setConfirming(null)}>{t("task.cancel")}</Button>
                     <Button
                       className="text-failed"
                       onClick={() => void remove(task.id)} data-agent-confirm={t("worktrees.confirm", { branch: task.worktree?.branch })}
                     >
                       <Trash2Icon aria-hidden /> {t("worktrees.confirm", { branch: task.worktree?.branch })}
                     </Button>
+                    </>
                   ) : (
                     <Button
                       title={isSettled(task.status) ? undefined : t(isIdle(task.status) ? "review.unsettled" : "review.running")}
