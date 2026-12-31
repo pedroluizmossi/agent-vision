@@ -409,3 +409,21 @@ test("permite dispensar itens de atenção individualmente ou todos e restaurar"
   const restored = within(await screen.findByRole("region", { name: "Sua atenção" }));
   expect(restored.getAllByRole("listitem")).toHaveLength(2);
 });
+
+// Cada linha lê o diff da própria tarefa: com todas desenhadas, a abertura fazia um pedido por tarefa à espera.
+test("Sua atenção mostra 20 de início, conta todas e traz o resto por um botão", async () => {
+  const failed = Array.from({ length: 45 }, (_, i): Task => ({
+    ...created, id: `falha-${i}`, title: `Tarefa ${i}`, status: "failed", finished_at: "2026-11-24T00:00:00Z",
+  }));
+  vi.spyOn(api, "dashboardTasks").mockResolvedValue(failed);
+  renderApp();
+  const attention = within(await screen.findByRole("region", { name: "Sua atenção" }));
+  const rows = () => attention.getAllByRole("link", { name: /Tarefa \d+/ }).length;
+  expect(rows()).toBe(20);
+  expect(attention.getByText("45")).toBeTruthy();
+  fireEvent.click(attention.getByRole("button", { name: "Mostrar mais 20" }));
+  expect(rows()).toBe(40);
+  fireEvent.click(attention.getByRole("button", { name: "Mostrar mais 5" }));
+  expect(rows()).toBe(45);
+  expect(attention.queryByRole("button", { name: /Mostrar mais/ })).toBeNull();
+});

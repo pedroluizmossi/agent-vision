@@ -79,6 +79,7 @@ Cada mensagem tem `kind` e, quando há dados, `data`:
 | `workflow_run_changed` | `{run, notice?}` | Uma execução de workflow andou. `notice` (`{workflow, status, detail}`) vem quando ela espera uma resposta ou acaba. Só a quem tem `workflows:read`. |
 | `projects_changed` | (nenhum) | Projetos cadastrados, editados, pausados ou removidos. |
 | `presets_changed` | (nenhum) | Presets criados, editados ou apagados. |
+| `bots_changed` | (nenhum) | Um [bot](../guias/app/bots.md) ou um vínculo foi criado, editado ou apagado, por qualquer cliente. O cliente relê `GET /api/bots`. |
 | `limits_updated` | `AgentLimits` `{agent, account?, limits, plan?, updated_at}` | Um agent informou novos limites de uso do plano. |
 | `panels_changed` | (nenhum) | A opção de [painéis](paineis.md) mudou. O cliente relê `GET /api/system`. Só para o token mestre. |
 | `preferences_changed` | (nenhum) | As [preferências para os agents](../guias/app/delegar.md#preferências-para-os-agents) mudaram. O cliente relê `GET /api/preferences`. Só para o token mestre. |

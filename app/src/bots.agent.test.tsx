@@ -5,6 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, ApiError, type Bot, type BotLink, type BotSummary, type LinkSummary, type PluginInfo, type Project, type Schedule, type ScheduleInput, type Task } from "@/api";
 import { runAction } from "@/lib/actions";
+import { keys } from "@/lib/daemon";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
@@ -253,6 +254,40 @@ test("pedir ao bot abre a tarefa da execução", async () => {
   fireEvent.click(dialog.getByRole("button", { name: "Pedir" }));
   await waitFor(() => expect(runBot).toHaveBeenCalledWith("b1", { prompt: "Revise o PR 42", source: "manual", client_ref: expect.stringMatching(/^ask-[0-9a-f-]+$/) }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/tasks/t9"));
+});
+
+test("o bot criado fora do app, com ele aberto, já abre o pedido nele em vez de “Escolha um bot”", async () => {
+  const known = [bot, { ...bot, id: "b2", name: "Relatório" }];
+  setupDaemon({ bots: known });
+  let receive: ((m: { data: string }) => void) | undefined;
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    onmessage?: (m: { data: string }) => void;
+    constructor() {
+      queueMicrotask(() => this.onopen?.());
+      receive = (m) => this.onmessage?.(m);
+    }
+    send() {}
+    close() {}
+  });
+  // Como no app: a lista lida não vence sozinha, só com um aviso do daemon.
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  client.setQueryData(keys.bots, known);
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/bots"] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  await screen.findByRole("button", { name: "Pedir a Relatório" });
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+
+  const all = [...known, { ...bot, id: "b3", name: "Release AV", links: [], link_ids: [] }];
+  vi.mocked(api.bots).mockResolvedValue(all);
+  vi.mocked(api.botSummaries).mockResolvedValue(all.map((b): BotSummary => ({ bot: b, running: 0, last_run: null, next_schedule: null, recent: [] })));
+  // A lista já lida, sem o bot novo: a do `@` da conversa e a do diálogo.
+  act(() => { client.setQueryData(keys.bots, known); });
+  act(() => receive?.({ data: JSON.stringify({ kind: "bots_changed" }) }));
+
+  fireEvent.click(await screen.findByRole("button", { name: "Pedir a Release AV" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Pedir a Release AV" }));
+  expect(dialog.getByRole("button", { name: "Pedir" })).toHaveProperty("disabled", false);
 });
 
 test("pela paleta, Pedir ao bot… pergunta qual bot quando há mais de um", async () => {

@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{Manager, ManagerError, Result};
 use crate::bots::{Bot, BotEvent, BotEventKind, BotInput, BotTrigger, MAX_BOT_NAME, MAX_GLOBS, MAX_LINKS, MAX_TRIGGERS, PullRef, TriggerAction, TriggerEvent};
-use crate::model::Project;
+use crate::model::{BusMessage, Project};
 use crate::providers::pulls::RepoId;
 use crate::providers::{Capability, Providers};
 use crate::store::bots as db;
@@ -159,7 +159,7 @@ impl Manager {
             });
         }
         let now = Utc::now();
-        self.inner.store.write_bots(|tx| {
+        let saved = self.inner.store.write_bots(|tx| {
             let existing = match id {
                 Some(id) => Some(db::bot(tx, id)?.ok_or(ManagerError::BotNotFound(id))?),
                 None => None,
@@ -211,7 +211,9 @@ impl Manager {
             db::forget_item_seen(tx, bot.id, &keep)?;
             let bot = db::bot(tx, bot.id)?.ok_or(ManagerError::BotNotFound(bot.id))?;
             Ok(bot)
-        })
+        })?;
+        self.publish(BusMessage::BotsChanged);
+        Ok(saved)
     }
 
     /// Apaga o bot e o histórico de gatilhos. As tarefas ficam.
@@ -221,6 +223,7 @@ impl Manager {
             return Err(ManagerError::BotNotFound(id));
         }
         self.drop_from_schedules(super::schedules::DeletedTarget::Bot(id));
+        self.publish(BusMessage::BotsChanged);
         Ok(())
     }
 

@@ -18,6 +18,8 @@ export const CLOSE_REQUESTED = "av://close-requested";
 export interface CloseRequest {
   /** O daemon roda dentro do app e termina com ele. */
   embedded: boolean;
+  /** Veio do "Sair" da bandeja: fecha mesmo, em vez de voltar para ela. */
+  quit?: boolean;
 }
 
 /**

@@ -26,7 +26,7 @@ export function lazyScreen<P extends object>(
     }
   });
   let current = makeLazy();
-  return function Screen(props: P) {
+  function Screen(props: P) {
     // Decidido na montagem: a tela que abriu carregando não é remontada quando o código chega.
     const [Ready] = useState(() => ready);
     const [Lazy] = useState(() => current);
@@ -36,7 +36,12 @@ export function lazyScreen<P extends object>(
         <Lazy {...(props as P & JSX.IntrinsicAttributes)} />
       </Suspense>
     );
+  }
+  // Para quem sabe que vai abri-la: com o código pronto antes da montagem, o `fallback` não aparece.
+  Screen.load = async () => {
+    if (!ready) await fetchScreen();
   };
+  return Screen;
 }
 
 /** Espera o app ficar ocioso; o prazo garante a vez mesmo com um agent escrevendo sem parar. */

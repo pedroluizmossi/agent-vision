@@ -976,6 +976,50 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
 }
 
 /* Texto de "carregando": um brilho passa da esquerda para a direita. */
+/* A abertura do app desktop (`public/boot.js`): a página espera os primeiros dados na cor do tema. Não é `visibility`, que
+   impediria o foco do campo de texto. */
+:root[data-av-opening] #root { opacity: 0; }
+#root { transition: opacity 160ms var(--av-ease-out); }
+
+/* As linhas da interface, desenhadas enquanto ela carrega. Cada área é uma janela que desliza e revela a moldura, parada porque
+   desliza o mesmo tanto para o outro lado: os cantos não se deformam, e `transform` anda sem a página. */
+.av-opening {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  transition: opacity 160ms var(--av-ease-out);
+
+  & > div {
+    position: absolute;
+    overflow: clip;
+    animation: av-opening-area 420ms var(--av-ease-out) calc(var(--av-order) * 40ms) both;
+
+    & > div {
+      height: 100%;
+      box-sizing: border-box;
+      /* Mais forte que a borda de verdade: sozinha na tela, a do tema mal aparece. Ela assenta no fade para a tela pronta. */
+      border: 0 solid color-mix(in oklch, var(--ui-foreground) 32%, transparent);
+      animation: av-opening-edge 420ms var(--av-ease-out) calc(var(--av-order) * 40ms) both;
+    }
+
+    &[data-down], &[data-down] > div { --av-from-x: 0; --av-from-y: 1; }
+  }
+}
+:root:not([data-av-opening]) .av-opening { opacity: 0; }
+/* Com as animações reduzidas, as linhas aparecem todas de uma vez. */
+:root[data-av-motion="always"] .av-opening * { animation-delay: 0s; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-av-motion="never"]) .av-opening * { animation-delay: 0s; animation-duration: 0.01ms; }
+}
+
+@keyframes av-opening-area {
+  from { transform: translate(calc(var(--av-from-x, 1) * -100%), calc(var(--av-from-y, 0) * -100%)); }
+}
+
+@keyframes av-opening-edge {
+  from { transform: translate(calc(var(--av-from-x, 1) * 100%), calc(var(--av-from-y, 0) * 100%)); }
+}
+
 @keyframes av-shimmer {
   from { background-position: 100% 0; }
   to { background-position: 0 0; }

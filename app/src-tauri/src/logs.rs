@@ -46,16 +46,24 @@ pub fn cef_file() -> std::path::PathBuf {
 }
 
 /// A janela do app, a do `tauri.conf.json` (com `create: false`), com o console à vista até a interface abrir.
-pub fn ui_window(app: &App) -> tauri::Result<WebviewWindow> {
+/// `color`: a do tema (`look.rs`), para ela não nascer branca.
+pub fn ui_window(app: &App, color: Option<tauri::window::Color>) -> tauri::Result<WebviewWindow> {
     let config = app.config().app.windows.first().ok_or(tauri::Error::WindowNotFound)?;
-    WebviewWindowBuilder::from_config(app, config)?
+    let mut builder = WebviewWindowBuilder::from_config(app, config)?;
+    if let Some(color) = color {
+        builder = builder.background_color(color);
+    }
+    let window = builder
+        .visible(false)
         .on_console_message(|message| {
             let failed = matches!(message.level, ConsoleMessageLevel::Error | ConsoleMessageLevel::Fatal);
             if failed && !UI_READY.load(Ordering::Relaxed) {
                 tracing::error!(source = %message.source, line = message.line, "erro antes de a interface abrir: {}", safe(&message.message));
             }
         })
-        .build()
+        .build()?;
+    crate::look::show_when_ready(&window);
+    Ok(window)
 }
 
 fn safe(text: &str) -> String {

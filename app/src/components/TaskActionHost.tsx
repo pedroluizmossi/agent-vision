@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { openHandoff } from "@/lib/handoff";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
@@ -27,11 +27,14 @@ import { useOpenTerminal } from "@/lib/terminals";
 import { RenameForm } from "./ConversationActions";
 import { copyText } from "./menus/ActionMenu";
 import { PullTextDialog } from "./PullTextDialog";
-import { ReviewDialog } from "./ReviewDialog";
-import { AsideDialog, ForkDialog } from "./SessionDialogs";
 import { SourceCommentDialog } from "./SourceCommentDialog";
 import { exportTask, type ExportAction } from "./TaskExport";
 import { taskSearch } from "./board/executions/list-view";
+
+// Os que mostram diff e conversa trazem o Markdown e o realce de código: só carregam quando abrem.
+const ReviewDialog = lazy(() => import("./ReviewDialog").then((m) => ({ default: m.ReviewDialog })));
+const AsideDialog = lazy(() => import("./SessionDialogs").then((m) => ({ default: m.AsideDialog })));
+const ForkDialog = lazy(() => import("./SessionDialogs").then((m) => ({ default: m.ForkDialog })));
 
 type Modal = { kind: "cancel" | "review"; task: TaskData } | { kind: "delete" | "rename" | "fork" | "pull"; task: Task }
   | { kind: "aside"; task: Task; quote?: string };
@@ -186,19 +189,19 @@ export function TaskActionHost() {
   const dismiss = () => setModal(undefined);
   return <>
     {commenting?.source && <SourceCommentDialog key={commenting.id} task={commenting} controller={comment} />}
-    {modal?.kind === "review" && modal.task.worktree &&
-      <ReviewDialog task={modal.task} worktree={modal.task.worktree} open onOpenChange={(next) => { if (!next) dismiss(); }} />}
+    <Suspense>{modal?.kind === "review" && modal.task.worktree &&
+      <ReviewDialog task={modal.task} worktree={modal.task.worktree} open onOpenChange={(next) => { if (!next) dismiss(); }} />}</Suspense>
     {modal?.kind === "rename" && <Dialog open onOpenChange={(next) => { if (!next) dismiss(); }}>
       <DialogBackdrop />
       <DialogContent className="modal-sm">
         <RenameForm task={modal.task} close={dismiss} heading={<DialogTitle>{t("task.rename")}</DialogTitle>} />
       </DialogContent>
     </Dialog>}
-    {modal?.kind === "aside" && <AsideDialog task={modal.task} quote={modal.quote} close={dismiss} />}
-    {modal?.kind === "fork" && <ForkDialog task={modal.task} close={dismiss} opened={(next) => {
+    <Suspense>{modal?.kind === "aside" && <AsideDialog task={modal.task} quote={modal.quote} close={dismiss} />}</Suspense>
+    <Suspense>{modal?.kind === "fork" && <ForkDialog task={modal.task} close={dismiss} opened={(next) => {
       dismiss();
       open(next);
-    }} />}
+    }} />}</Suspense>
     {modal?.kind === "pull" && <PullTextDialog task={modal.task} close={dismiss} save={({ title, body }, seen) => track(`pull:${modal.task.id}`, async () => {
       if (!modal.task.pull) {
         const saved = await pull.publish(modal.task.id, { title, body });

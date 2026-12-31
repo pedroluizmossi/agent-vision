@@ -666,6 +666,8 @@ pub enum BusMessage {
     TaskDeleted(Uuid),
     ProjectsChanged,
     PresetsChanged,
+    /// Um bot ou um vínculo foi criado, editado ou apagado, por qualquer cliente. O cliente relê `GET /api/bots`.
+    BotsChanged,
     /// Um agent informou novos limites de uso.
     LimitsUpdated(AgentLimits),
     /// A opção de painéis mudou (`PUT /api/panels`).

@@ -5,6 +5,7 @@ import i18next from "i18next";
 import { QueryClient, notifyManager, queryOptions, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { notifyApproval, notifyCostAlert, notifyTaskFinished, notifyWorkflow, notifyWorkItemChanges } from "@/lib/notify";
 import { api, isIdle, isSettled, type BusMessage, type PendingApproval, type Task, type TaskEvent, type TaskPartial, type ToolsReport } from "@/api";
+import { takeEarlySocket } from "@/lib/early";
 import { openQuestions } from "@/lib/asked-question";
 import { refreshTaskCommands } from "@/lib/command-results";
 import { COMMS_KEY } from "@/lib/comms";
@@ -320,8 +321,9 @@ export function useDaemonSync(): Connection {
 
     const connect = () => {
       retry = undefined;
-      ws = new WebSocket(api.wsUrl(), api.wsProtocols());
-      ws.onopen = () => {
+      const early = takeEarlySocket();
+      ws = early?.socket ?? new WebSocket(api.wsUrl(), api.wsProtocols());
+      const opened = () => {
         attempt = 0;
         open = true;
         openingUntil = 0;
@@ -330,9 +332,12 @@ export function useDaemonSync(): Connection {
         watch();
         tellPresence(presence.looking());
         setConnection("online");
+      };
+      ws.onopen = () => {
+        opened();
         invalidateBusQueries(qc);
       };
-      ws.onmessage = (msg) => {
+      const receive = (msg: MessageEvent<string>) => {
         const bus = JSON.parse(msg.data) as BusMessage;
         if (qc.getQueryData(trafficKey)) {
           qc.setQueryData<Receipt[]>(trafficKey, (old) =>
@@ -383,6 +388,11 @@ export function useDaemonSync(): Connection {
           void qc.invalidateQueries({ queryKey: keys.presets });
           void qc.invalidateQueries({ queryKey: ["run-choice"] });
         }
+        // Criado pela CLI, por um agent ou em outra janela: sem isto, o diálogo e o `@` da conversa não o achariam.
+        else if (bus.kind === "bots_changed") {
+          void qc.invalidateQueries({ queryKey: keys.bots });
+          void qc.invalidateQueries({ queryKey: keys.links });
+        }
         else if (bus.kind === "run_defaults_changed") {
           void qc.invalidateQueries({ queryKey: ["run-defaults"] });
           void qc.invalidateQueries({ queryKey: ["run-choice"] });
@@ -427,6 +437,7 @@ export function useDaemonSync(): Connection {
         }
         else invalidateBusQueries(qc);
       };
+      ws.onmessage = receive;
       ws.onclose = (event?: CloseEvent) => {
         if (disposed) return;
         // As tentativas que falham também caem aqui: só a conexão que existia diz como o daemon saiu.
@@ -436,6 +447,11 @@ export function useDaemonSync(): Connection {
         if (!opening) setConnection("offline");
         retry = setTimeout(connect, opening ? OPENING_RETRY_MS : Math.min(1000 * 2 ** attempt++, 10_000));
       };
+      // Já aberta pelo `public/boot.js`, antes do primeiro pedido: nada mudou sem passar por ela, e não há o que reler.
+      if (early && ws.readyState === 1) {
+        opened();
+        early.messages.forEach(receive);
+      }
     };
     connect();
     const stopListening = daemonProcess.onOpened(() => {

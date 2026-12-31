@@ -183,12 +183,19 @@ pub fn daemon_token(daemon: tauri::State<'_, Daemon>) -> String {
     daemon.0.token.clone()
 }
 
-/// A UI pergunta se o daemon é o embutido: as tarefas dele param quando o app fecha, e a UI avisa antes da hora de fechar. Espera o app
-/// decidir, então só muda depois de um [`daemon_start`].
+/// A UI pergunta se o daemon é o embutido: as tarefas dele param quando o app fecha, e a UI avisa antes da hora de fechar. Só responde
+/// quando o daemon atende ou o app desistiu de abri-lo, e a página espera isto para conectar. Dali em diante, só muda depois de um
+/// [`daemon_start`].
 #[tauri::command]
 pub async fn daemon_embedded() -> bool {
     let _ = SETTLED.subscribe().wait_for(|settled| *settled).await;
     embedded()
+}
+
+/// O daemon ainda copia o banco antes de atender (troca de versão): a UI diz o que está esperando.
+#[tauri::command(async)]
+pub fn daemon_preparing(daemon: tauri::State<'_, Daemon>) -> bool {
+    av_core::store::copying(&daemon.0.db_path)
 }
 
 /// Abre o daemon de novo: ele caiu, ou a UI o encerrou para trocar de versão. Com um no ar, não faz nada. Devolve se ficou o embutido.

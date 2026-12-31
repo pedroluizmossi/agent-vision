@@ -123,6 +123,33 @@ fn is_invalid<T: std::fmt::Debug>(result: Result<T, ManagerError>) -> bool {
 }
 
 #[test]
+fn criar_editar_e_apagar_bot_ou_vinculo_avisa_quem_esta_olhando() {
+    let Setup { mgr, source, docs, bot } = setup();
+    let mut bus = mgr.subscribe();
+    let mut told = || {
+        let mut count = 0;
+        while let Ok(msg) = bus.try_recv() {
+            count += usize::from(matches!(msg, av_core::BusMessage::BotsChanged));
+        }
+        count
+    };
+    let other = mgr.save_bot(None, input(&mgr, "Release", vec![])).unwrap();
+    assert_eq!(told(), 1, "criar");
+    assert!(mgr.save_bot(None, input(&mgr, "Release", vec![])).is_err());
+    assert_eq!(told(), 0, "o recusado não muda nada");
+    mgr.save_bot(Some(other.id), BotInput { home_project: Some(docs.id), ..input(&mgr, "Release AV", vec![]) }).unwrap();
+    assert_eq!(told(), 1, "editar");
+    let free = mgr.save_link(None, link(docs.id, source.id)).unwrap();
+    assert_eq!(told(), 1, "criar vínculo");
+    mgr.delete_link(free.id).unwrap();
+    assert_eq!(told(), 1, "apagar vínculo");
+    mgr.remove_project(docs.id).unwrap();
+    assert_eq!(told(), 1, "o projeto da casa sumiu do bot");
+    mgr.delete_bot(bot.id).unwrap();
+    assert_eq!(told(), 1, "apagar");
+}
+
+#[test]
 fn cadastro_do_bot_confere_nome_presets_projetos_vinculos_e_padroes() {
     let Setup { mgr, source, docs, bot } = setup();
     assert_eq!(mgr.bots().unwrap(), vec![bot.clone()]);

@@ -147,6 +147,7 @@ export const ProjectSidebar = memo(function ProjectSidebar({
       {node.items.map(renderGroup)}
     </>
   );
+  const loading = projects.isPending || tasks.isPending;
   const noProjects = projects.isSuccess && projects.data.length === 0;
 
   const activeFilters = Number(pinnedOnly) + Number(!!label);
@@ -264,12 +265,13 @@ export const ProjectSidebar = memo(function ProjectSidebar({
             <p>{t("sidebar.noProjects")}</p>
           </div>
         )}
-        {sessions.isLoading && <p role="status" className="av-shimmer text-muted-fg p-2 text-xs">{t("sidebar.loadingSessions")}</p>}
+        {loading && <ProjectsSkeleton label={t("sidebar.loadingProjects")} />}
+        {!loading && sessions.isLoading && <p role="status" className="av-shimmer text-muted-fg p-2 text-xs">{t("sidebar.loadingSessions")}</p>}
         {sessions.isError && <p role="alert" className="text-failed p-2 text-xs">{t("sidebar.sessionsError")}</p>}
         {!!sessions.data?.unreadable && (
           <p role="status" className="text-muted-fg p-2 text-xs">{t("sidebar.unreadableSessions", { count: sessions.data.unreadable })}</p>
         )}
-        {list.length === 0 && !noProjects && !sessions.isLoading && (
+        {list.length === 0 && !noProjects && !loading && !sessions.isLoading && (
           <p className="text-muted-fg p-4 text-center text-sm">{t("sidebar.noMatchingProjects")}</p>
         )}
         {settings.sidebarJobs && <SidebarJobs />}
@@ -288,6 +290,17 @@ export const ProjectSidebar = memo(function ProjectSidebar({
     </aside>
   );
 });
+
+/** O lugar dos projetos enquanto o daemon não responde: "nenhum projeto" só com a lista na mão. */
+function ProjectsSkeleton({ label }: { label: string }) {
+  return (
+    <div role="status" aria-label={label} className="flex flex-col gap-3 p-2">
+      {["w-1/2", "w-4/5", "w-2/3", "w-1/2", "w-3/4", "w-3/5"].map((width, i) => (
+        <span key={i} aria-hidden className={cx("bg-muted h-3.5 rounded-sm motion-safe:animate-pulse", width)} />
+      ))}
+    </div>
+  );
+}
 
 /** Até quantos projetos as pastas começam abertas; acima disso, o usuário abre as que usa. */
 const OPEN_FOLDERS_UP_TO = 12;

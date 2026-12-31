@@ -58,7 +58,6 @@ import { AttentionButton } from "@/components/AttentionButton";
 import { DndButton } from "@/components/DndButton";
 import { Onboarding } from "@/components/Onboarding";
 import { useSummaryReminder } from "@/lib/summary-reminder";
-import { ConversationScreen } from "@/components/ConversationScreen";
 import type { SubagentRoute } from "@/components/SubagentScope";
 import { conversationRoute } from "@/lib/chats";
 import { lazyScreen as createLazyScreen } from "@/lib/lazy-screen";
@@ -91,6 +90,10 @@ import { useProviders } from "@/lib/providers";
 import { TaskWorkspaceProvider } from "@/lib/task-workspace";
 import { CloseGuard } from "@/components/CloseGuard";
 import { DaemonOffline } from "@/components/DaemonBanner";
+import { PreparingNotice } from "@/components/PreparingNotice";
+import { useTray } from "@/lib/tray";
+import { useOpeningLines } from "@/lib/opening-lines";
+import { useWindowColor } from "@/lib/window-color";
 import { UpdateButton, UpdateHost } from "@/components/UpdateDialog";
 import { NewsHost } from "@/components/NewsDialog";
 import { Brand, VersionMismatch } from "@/components/VersionStatus";
@@ -113,6 +116,7 @@ const ActivityPanel = lazy(() => import("@/components/ActivityPanel").then((m) =
 const ReviewPanel = lazy(() => import("@/components/ReviewPanel").then((m) => ({ default: m.ReviewPanel })));
 const WorkItemsPanel = lazy(() => import("@/components/WorkItemsPanel").then((m) => ({ default: m.WorkItemsPanel })));
 const HelpPanel = lazy(() => import("@/components/HelpPanel").then((m) => ({ default: m.HelpPanel })));
+const ConversationScreen = lazyScreen(() => import("@/components/ConversationScreen").then((m) => m.ConversationScreen));
 const Orchestration = lazyScreen(() => import("@/components/Orchestration").then((m) => m.Orchestration));
 const Board = lazyScreen(() => import("@/components/Board").then((m) => m.Board));
 const SearchView = lazyScreen(() => import("@/components/SearchView").then((m) => m.SearchView));
@@ -168,6 +172,9 @@ function AppShell() {
   }, [saveRunDefaults, stopTrial, t]);
   useGlassWallpaper(settings);
   useLayoutEffect(() => applyAppearance(document.documentElement, settings), [settings]);
+  useWindowColor(settings);
+  useOpeningLines();
+  useTray(settings.closeToTray, settings.language);
   useLayoutEffect(() => {
     const update = () => applyLanguage(settings.language);
     update();
@@ -309,6 +316,7 @@ function AppShell() {
         </div>
       </header>
 
+      {connection === "connecting" && <PreparingNotice />}
       {connection === "online" && <VersionMismatch />}
       {connection === "offline" && <DaemonOffline />}
 
@@ -798,6 +806,28 @@ export function createAppRouter(history: RouterHistory) {
     defaultNotFoundComponent: PageNotFound,
     defaultErrorComponent: RouteError,
   });
+}
+
+/** Põe a última tela no endereço antes de o roteador ler: a inicial não aparece no caminho até ela. */
+function openAtLastLocation() {
+  const last = lastLocationFor(window.location.hash.slice(1) || "/");
+  if (last) window.history.replaceState(window.history.state, "", `#${last}`);
+}
+openAtLastLocation();
+
+/** As telas em que se costuma parar, pelo começo do endereço. */
+const OPENING_SCREENS: readonly (readonly [RegExp, { load: () => Promise<void> }])[] = [
+  [/^\/(tasks|chat)\/[^/?]/, ConversationScreen],
+  [/^\/sessions\/[^/?]/, SessionView],
+  [/^\/projects\/[^/?]/, ProjectView],
+  [/^\/board/, Board],
+  [/^\/live/, LiveBoard],
+  [/^\/orchestration/, Orchestration],
+];
+
+/** O código da tela que vai abrir. Uma falha fica para a própria tela, que mostra o erro e tenta de novo. */
+export async function loadOpeningScreen(path = window.location.hash.slice(1)) {
+  await OPENING_SCREENS.find(([at]) => at.test(path))?.[1].load().catch(() => {});
 }
 
 // Hash history: o webview do Tauri serve só o index.html, sem fallback de rotas.

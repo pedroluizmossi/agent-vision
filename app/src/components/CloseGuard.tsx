@@ -16,6 +16,7 @@ import { api, type DaemonHealth } from "@/api";
 import { hasProcess } from "@/lib/services";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { CLOSE_REQUESTED, tauri, type CloseRequest } from "@/lib/tauri";
+import { hideToTray } from "@/lib/tray";
 import { useWorkspaceStore } from "@/lib/task-workspace";
 
 /** Um daemon travado não segura a janela: sem resposta, ela fecha e ele fica como está. */
@@ -59,13 +60,13 @@ const leave = () => void tauri()?.core.invoke("confirm_close");
 export function CloseGuard() {
   const { t } = useTranslation();
   const store = useWorkspaceStore();
-  const { closeDaemon } = useUserSettings();
+  const { closeDaemon, closeToTray } = useUserSettings();
   const updateSettings = useUpdateUserSettings();
   const [pending, setPending] = useState<Pending | null>(null);
   const [remember, setRemember] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const choice = useRef(closeDaemon);
-  choice.current = closeDaemon;
+  const choice = useRef({ closeDaemon, closeToTray });
+  choice.current = { closeDaemon, closeToTray };
 
   useEffect(() => {
     const desktop = tauri();
@@ -74,33 +75,40 @@ export function CloseGuard() {
     let stop: (() => void) | undefined;
     let disposed = false;
 
-    const embedded = async () => {
+    const embedded = async (ask: (found: Pending) => void) => {
       const [running, services] = await Promise.all([activeTasks(), liveServices()]);
       if (running === 0 && services === 0) leave();
-      else setPending({ running, services, automations: null });
+      else ask({ running, services, automations: null });
     };
-    const own = async (daemon: DaemonHealth) => {
-      if (choice.current === "keep") return leave();
+    const own = async (daemon: DaemonHealth, ask: (found: Pending) => void) => {
+      const answer = choice.current.closeDaemon;
+      if (answer === "keep") return leave();
       const { running = 0, queued = 0 } = daemon.tasks ?? {};
       const found = { running: running + queued, services: daemon.services ?? 0, automations: daemon.automations ?? 0 };
-      if (choice.current === "ask" && found.running + found.services + found.automations > 0) return setPending(found);
+      if (answer === "ask" && found.running + found.services + found.automations > 0) return ask(found);
       // Um terminal aberto não vale uma pergunta, mas encerrar perderia o que está nele. Sem saber das automações, também não.
-      if (choice.current === "ask" && (daemon.terminals || daemon.automations == null)) return leave();
+      if (answer === "ask" && (daemon.terminals || daemon.automations == null)) return leave();
       try {
         await api.shutdown();
         leave();
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
-        setPending(found);
+        ask(found);
       }
     };
     void events.listen<CloseRequest>(CLOSE_REQUESTED, async ({ payload }) => {
       void desktop.core.invoke("close_ack");
       store.flush();
+      if (choice.current.closeToTray && !payload.quit && await hideToTray()) return;
       setError(null);
-      if (payload.embedded) return embedded();
+      const ask = (found: Pending) => {
+        // O "Sair" da bandeja vem com a janela escondida, e a pergunta aparece nela.
+        if (payload.quit) void desktop.core.invoke("show_window");
+        setPending(found);
+      };
+      if (payload.embedded) return embedded(ask);
       const daemon = await ownDaemon();
-      return daemon ? own(daemon) : leave();
+      return daemon ? own(daemon, ask) : leave();
     }).then((unlisten) => {
       if (disposed) unlisten();
       else stop = unlisten;

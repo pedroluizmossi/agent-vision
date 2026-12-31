@@ -4,12 +4,12 @@ import { Button } from "@ui-sdk/react/button";
 import { ExternalLinkIcon } from "lucide-react";
 import type { ReleaseNotes as Release } from "@/api";
 import { openExternal } from "@/lib/links";
-import { WorkItemMarkdown } from "./WorkItemMarkdown";
+import { LazyMarkdown } from "./LazyMarkdown";
 
 /** O texto é de fora: as imagens viram cartões com o link, como nos work items. */
 export function ReleaseText({ release }: { release: Release }) {
   const { t } = useTranslation();
-  return release.notes.trim() ? <WorkItemMarkdown text={release.notes} /> : <p className="text-muted-fg text-sm">{t("news.noNotes")}</p>;
+  return release.notes.trim() ? <LazyMarkdown text={release.notes} /> : <p className="text-muted-fg text-sm">{t("news.noNotes")}</p>;
 }
 
 export function OnGitHub({ url }: { url: string }) {

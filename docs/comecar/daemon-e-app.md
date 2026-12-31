@@ -159,6 +159,27 @@ espera ele parar por no máximo o prazo dos serviços mais 8 s.
 
 Para usar sempre o embutido, abra o app com `AV_EMBEDDED_DAEMON=1`. O `pnpm tauri` faz isso.
 
+### Fechar para a bandeja
+
+Com **Fechar para a bandeja** ligado em [Configurações → Geral](../referencia/configuracoes-do-app.md#geral), fechar a janela só a
+esconde. O app, o daemon embutido e as tarefas continuam, e a janela reabre na hora, sem carregar de novo. Vem desligado porque o
+app segue ocupando memória.
+
+- **Para reabrir**, clique no ícone da bandeja, escolha **Abrir o agent-vision** no menu dele ou abra o app outra vez.
+- **Para encerrar**, use **Sair** no menu do ícone. O app ainda pede confirmação se houver tarefas ou serviços rodando.
+- No Linux o ícone usa o StatusNotifierItem. **Sem uma bandeja na sessão** (o GNOME precisa de uma extensão), a janela fecha como
+  sempre, e o app avisa quando você liga a opção.
+
+### O que acontece ao abrir
+
+A janela aparece quando a página já tem as cores do seu tema, ou no máximo 1,5 s depois de criada. Enquanto o código da interface
+carrega, as linhas do cabeçalho, das faixas e dos painéis se desenham onde eles estavam (paradas, com **Reduzir animações**). Nesse
+meio tempo o app já pede ao daemon os projetos e as tarefas, e mostra a tela inicial com eles. Se o daemon demora, entram as linhas
+de carregamento.
+
+Na primeira abertura depois de atualizar, o daemon embutido [copia o banco](../conceitos/armazenamento.md#cópia-antes-de-trocar-de-versão)
+antes de atender. Com um banco grande isso leva alguns segundos, e o app mostra **Preparando a atualização**.
+
 ## Logs
 
 O app e o daemon gravam o que deu errado e o que é útil para achar um problema em `<pasta de dados>/agent-vision/logs`
