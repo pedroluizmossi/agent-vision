@@ -30,6 +30,8 @@ const MANAGERS: &[(&str, &str)] = &[
     ("npm", "npm-shrinkwrap.json"),
     ("pnpm", "pnpm-lock.yaml"),
     ("yarn", "yarn.lock"),
+    ("bun", "bun.lock"),
+    ("bun", "bun.lockb"),
 ];
 
 pub struct NodeProfile;
@@ -80,7 +82,7 @@ impl LanguageProfile for NodeProfile {
     }
 
     fn port_markers(&self) -> &'static [PortMarker] {
-        &[PortMarker::Url("Local:")]
+        &[PortMarker::Url("Local:"), PortMarker::Url("Server listening at")]
     }
 
     fn stack_frame(&self) -> Option<StackFramePattern> {
@@ -162,6 +164,12 @@ mod tests {
                 r#"{"packageManager":"bun@1","scripts":{"dev":"runner"}}"#,
             ),
             (
+                "packages/outro/package.json",
+                r#"{"packageManager":"outro@1","scripts":{"dev":"runner"}}"#,
+            ),
+            ("nested/solo/package.json", r#"{"scripts":{"dev":"runner"}}"#),
+            ("nested/solo/bun.lock", "{}"),
+            (
                 "nested/npm/package.json",
                 r#"{"scripts":{"start":"node index.js"}}"#,
             ),
@@ -180,7 +188,9 @@ mod tests {
             commands,
             [
                 ("nested/npm", "npm run start"),
+                ("nested/solo", "bun run dev"),
                 ("packages/api", "yarn run start"),
+                ("packages/bun", "bun run dev"),
                 ("packages/web", "pnpm run dev")
             ]
         );
