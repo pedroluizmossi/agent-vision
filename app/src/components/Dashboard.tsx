@@ -503,7 +503,7 @@ function HomeComposer({ projects, offline }: { projects: Project[]; offline: boo
       <div className="flex flex-wrap items-center justify-between gap-2">
         <SegmentedControl aria-label={t("home.mode")} value={mode} onValueChange={(v) => v && setMode(v)}>
           <SegmentedControlIndicator />
-          <SegmentedControlItem value="ask">{t("quickAsk.ask")}</SegmentedControlItem>
+          <SegmentedControlItem value="ask">{t("home.mode.ask")}</SegmentedControlItem>
           <SegmentedControlItem value="delegate">{t("delegate.submit")}</SegmentedControlItem>
           <SegmentedControlItem value="coordinate">{t("orch.short")}</SegmentedControlItem>
         </SegmentedControl>

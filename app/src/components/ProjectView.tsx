@@ -23,7 +23,6 @@ import { ActionButton } from "./ActionButton";
 import { StopAllButton } from "./StopAllButton";
 import { ProjectInstructions } from "./ProjectInstructions";
 import { ProjectTools } from "./ProjectTools";
-import { QuickAsk } from "./QuickAsk";
 import { ProjectDefaultsForm } from "./ProjectDefaultsForm";
 import { ProjectServices } from "./ProjectServices";
 import { ProjectTerminalDelegation } from "./ProjectTerminalDelegation";
@@ -122,8 +121,6 @@ export function ProjectView({ projectId }: { projectId: string }) {
       <ProjectServices project={project} />
 
       <ProjectDeliveries project={project} />
-
-      <QuickAsk project={project} />
 
       <div id="project-settings"><ProjectInstructions project={project} /></div>
       <ProjectTools project={project} />

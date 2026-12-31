@@ -90,11 +90,6 @@ entrega aceita. A CLI consulta os mesmos dados com `av deliveries`.
 
 Escolha a [suíte que confere cada entrega](backlog.md#verificação-da-entrega) nessa seção.
 
-## Pergunta rápida sobre o projeto
-
-**Pergunta rápida sobre o projeto** manda a pergunta como tarefa só leitura para a CLI padrão (a do
-projeto, se houver) e mostra a resposta ali mesmo quando ela fica pronta.
-
 ## Padrões ao delegar
 
 **Padrões ao delegar** guarda o preset, o agent, a autonomia e se isola em worktree para aquele
