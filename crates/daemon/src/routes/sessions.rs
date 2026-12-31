@@ -232,16 +232,15 @@ async fn session_conversation(
 ) -> ApiResult {
     let projects = project_paths(&s)?;
     let reader = s.sessions.clone();
-    let manager = s.manager.clone();
     // Sessão filha (fora da lista): o arquivo vem do índice do daemon, nunca do cliente.
-    let read = move || match reader.conversation(projects.clone(), agent, &id)? {
-        Some(events) => Ok(Some(events)),
-        None => match indexed_in_projects(&manager, agent, &id, &projects).ok().flatten() {
+    let read = move |m: &Manager| match reader.conversation(projects.clone(), agent, &id) {
+        Ok(None) => Ok(match indexed_in_projects(m, agent, &id, &projects)? {
             Some(found) => av_core::sessions::indexed_conversation(std::path::Path::new(&found.path), agent, &id).map(Some),
             None => Ok(None),
-        },
+        }),
+        listed => Ok(listed),
     };
-    Ok(match off_runtime(read).await? {
+    Ok(match blocking(&s.manager, read).await? {
         Ok(Some(events)) => Json(events).into_response(),
         Ok(None) => error(StatusCode::NOT_FOUND, "sessão não encontrada no histórico local"),
         Err(err) => error(StatusCode::FORBIDDEN, &format!("não foi possível ler a sessão: {err}")),

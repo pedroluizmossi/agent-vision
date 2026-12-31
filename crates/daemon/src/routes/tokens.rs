@@ -22,7 +22,7 @@ use sha2::Digest;
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use super::{ApiResult, error, respond};
+use super::{ApiResult, blocking, error, respond};
 use crate::AppState;
 use crate::scopes::Caller;
 
@@ -119,7 +119,7 @@ pub(crate) fn resolve(state: &AppState, token: &str) -> Option<Caller> {
 }
 
 async fn list(State(s): State<AppState>) -> Response {
-    respond(s.manager.api_tokens())
+    respond(blocking(&s.manager, |m| m.api_tokens()).await)
 }
 
 #[derive(Deserialize)]
@@ -138,7 +138,8 @@ async fn create(State(s): State<AppState>, Json(body): Json<CreateBody>) -> ApiR
         .into());
     }
     let token = format!("{PREFIX}{}", av_core::secret::random_token());
-    let created = s.manager.create_api_token(&body.name, body.scopes, &hash(&token))?;
+    let digest = hash(&token);
+    let created = blocking(&s.manager, move |m| m.create_api_token(&body.name, body.scopes, &digest)).await?;
     Ok((
         StatusCode::CREATED,
         Json(json!({
@@ -153,7 +154,7 @@ async fn create(State(s): State<AppState>, Json(body): Json<CreateBody>) -> ApiR
 }
 
 async fn revoke(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
-    if !s.manager.revoke_api_token(id)? {
+    if !blocking(&s.manager, move |m| m.revoke_api_token(id)).await? {
         return Ok((
             StatusCode::NOT_FOUND,
             Json(json!({ "error": format!("token não encontrado: {id}"), "code": "token_not_found" })),
