@@ -45,6 +45,19 @@ Uma tag com sufixo, como as do [canal beta](#canal-beta), não dispara a release
 
 Escolha um único disparo por versão.
 
+## Notas da versão
+
+O GitHub monta as notas com os PRs mesclados desde a última versão estável, agrupados por `.github/release.yml` conforme as
+[labels de cada PR](testes.md#labels-do-pr). Manutenção (`type: maintenance`) fica de fora, a não ser que quebre compatibilidade.
+Se um `refactor` ou `chore` muda algo para quem usa, dê ao PR um título `feat:` ou `fix:`, ou marque a quebra com `!`.
+
+Para ver as notas antes de publicar:
+
+```sh
+gh api repos/pedroluizmossi/agent-vision/releases/generate-notes \
+  -f tag_name=v0.99.0 -f target_commitish=master -f previous_tag_name=v0.43.0 --jq .body
+```
+
 ## Cache
 
 Sem o cache Rust, o app do Windows compila em 15 minutos, em vez de 5. Três regras o mantêm pronto:

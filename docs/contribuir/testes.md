@@ -118,13 +118,18 @@ conferem a documentação rodam sempre, no Rust do Linux e no app. Na `master` n
 
 ### Labels do PR
 
-`.github/workflows/pr-labels.yml` põe as labels de tamanho e de área em cada PR e as refaz a cada push. Não é preciso
+`.github/workflows/pr-labels.yml` põe as labels de tamanho, de área e de tipo em cada PR e as refaz a cada push. Não é preciso
 pôr nenhuma à mão, e uma troca manual dessas labels é desfeita. As outras labels ficam como estão.
 
 | Label | Como é calculada |
 | --- | --- |
 | `size: S`, `M`, `L` ou `XL` | Linhas adicionadas mais removidas: até 100, até 500, até 1500 e acima disso. |
 | `area: ...` | A área com mais linhas e as que somam 10% ou mais: `app`, `desktop`, `core`, `daemon`, `cli`, `plugins`, `site`, `docs` e `infra` (o resto). |
+| `type: ...` | O começo do título: `feat` vira `feature`, `fix` vira `fix`, `perf` vira `performance` e `docs` vira `docs`. `chore`, `refactor`, `ci`, `test`, `build`, `style` e `revert` viram `maintenance`. |
+| `breaking change` | Um `!` antes dos dois-pontos do título, como em `feat(plugins)!: ...`. |
+
+Um título fora desse padrão reprova o check. Basta corrigir o título: o check roda de novo sozinho. O tipo também decide onde o
+PR aparece nas [notas da versão](release.md#notas-da-versão).
 
 Lockfiles, tipos gerados, imagens e fixtures só contam quando o PR não muda mais nada. As faixas e as pastas de cada área
 ficam no topo de `scripts/pr_labels.py`.
