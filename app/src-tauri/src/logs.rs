@@ -164,7 +164,7 @@ impl Meter {
             let (at, times) = before.as_ref()?;
             let spent = p.cpu_micros.checked_sub(times.get(&p.pid).copied().unwrap_or(0))?;
             let wall = now.duration_since(*at).as_micros() as f64;
-            (wall > 0.0).then(|| spent as f64 / wall * 100.0)
+            (wall > 0.0).then_some(spent as f64 / wall * 100.0)
         };
         processes.sort_by_key(|p| std::cmp::Reverse(p.rss_bytes));
         let text = |bytes: u64, cpu: Option<f64>| match cpu {

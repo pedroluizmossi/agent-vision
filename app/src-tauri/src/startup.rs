@@ -16,7 +16,8 @@
 
 use std::process::ExitCode;
 
-/// Onde está o detalhe, para quem abriu o app sem um terminal.
+/// Onde está o detalhe, para a notificação.
+#[cfg(target_os = "linux")]
 fn log_hint() -> String {
     av_daemon::logging::active().map(|log| format!(" O detalhe está em {}.", log.path.display())).unwrap_or_default()
 }
