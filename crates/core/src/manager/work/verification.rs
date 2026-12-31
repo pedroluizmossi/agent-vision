@@ -681,7 +681,8 @@ impl Manager {
                 Some(line)
             }
             Some(name) if suite(name).is_none() => {
-                return Err(invalid("suíte desconhecida: use cargo, python, go, node ou custom"));
+                let names = suites().map(|(name, ..)| name).collect::<Vec<_>>().join(", ");
+                return Err(invalid(&format!("suíte desconhecida: use {names} ou {CUSTOM}")));
             }
             _ => None,
         };
