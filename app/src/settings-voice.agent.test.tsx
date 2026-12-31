@@ -18,7 +18,7 @@ test("o ditado é opcional e aparece na busca por voz", () => {
   expect(searchSettings("voz", i18n.getFixedT("pt-BR")).map(item => item.id)).toContain("voiceInput");
 });
 
-function setup() {
+function setup(live = false, hold = false) {
   const stop = vi.fn();
   const track = { stop };
   const getUserMedia = vi.fn(async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }));
@@ -42,9 +42,18 @@ function setup() {
     }
   });
   const insert = vi.fn();
-  const view = render(<VoiceInput insert={insert} />);
-  fireEvent.click(screen.getByRole("button", { name: "Ditar em português" }));
-  return { insert, emit, terminate, stop, getUserMedia, port, view };
+  const send = vi.fn(async () => true);
+  const view = render(<VoiceInput insert={insert} send={send} />);
+  if (hold) {
+    const button = screen.getByRole("button", { name: "Ditar em português" });
+    Object.defineProperty(button.parentElement!, "getClientRects", { value: () => [new DOMRect()] });
+    fireEvent.keyDown(window, { code: "Space", ctrlKey: true, shiftKey: true });
+  } else if (live) {
+    fireEvent.click(screen.getByRole("button", { name: "Opções de voz" }));
+    fireEvent.click(screen.getByRole("button", { name: "Iniciar conversa e enviar após pausas" }));
+  } else
+    fireEvent.click(screen.getByRole("button", { name: "Ditar em português" }));
+  return { send, insert, emit, terminate, stop, getUserMedia, port, view };
 }
 
 test("a prévia fica fora do rascunho e só o resultado final entra uma vez", async () => {
@@ -90,4 +99,45 @@ test("silêncio não altera a mensagem", async () => {
   await emit("done", "");
   expect(screen.getByRole("alert").textContent).toContain("Nenhuma fala reconhecida");
   expect(insert).not.toHaveBeenCalled();
+});
+
+test("conversa contínua envia dois turnos e interrompe a leitura ao ouvir nova fala", async () => {
+  const cancel = vi.fn();
+  vi.stubGlobal("speechSynthesis", { cancel, speaking: true });
+  const { send, emit, insert } = setup(true);
+  await emit("ready");
+  await emit("turn", "Primeiro.");
+  cancel.mockClear();
+  await emit("partial", "Segundo");
+  expect(cancel).toHaveBeenCalled();
+  await emit("turn", "Segundo.");
+  expect(send.mock.calls).toEqual([["Primeiro."], ["Segundo."]]);
+  expect(insert).not.toHaveBeenCalled();
+});
+
+test("um comando reconhecido fica para revisão e encerra o envio automático", async () => {
+  const { send, emit, insert, stop } = setup(true);
+  await emit("ready");
+  await emit("turn", "/clear");
+  expect(send).not.toHaveBeenCalled();
+  expect(insert).toHaveBeenCalledWith("/clear");
+  expect(stop).toHaveBeenCalled();
+});
+
+test("soltar o atalho conclui o ditado sem enviar", async () => {
+  const { emit, insert, port, send } = setup(false, true);
+  await emit("ready");
+  fireEvent.keyUp(window, { code: "Space" });
+  expect(port.postMessage).toHaveBeenCalledWith("flush");
+  await emit("done", "Mensagem");
+  expect(insert).toHaveBeenCalledWith("Mensagem");
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("soltar enquanto carrega impede abrir o microfone depois", async () => {
+  const { emit, getUserMedia, terminate } = setup(false, true);
+  fireEvent.keyUp(window, { code: "Space" });
+  await emit("ready");
+  expect(terminate).toHaveBeenCalled();
+  expect(getUserMedia).not.toHaveBeenCalled();
 });

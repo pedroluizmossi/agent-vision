@@ -1,3 +1,4 @@
+import { speak } from "@/lib/voice/speech";
 import i18next from "i18next";
 import { costText, taskCost, taskParts } from "@/lib/cost";
 import { questionText } from "@/lib/asked-question";
@@ -123,7 +124,8 @@ function deliver(delivery: Delivery, title: string, body: string) {
       : toast.success;
     show(title, { description: body });
   }
-  if (delivery.sound) beep();
+  const read = loadUserSettings().voiceNotify && !document.querySelector("[data-voice-active]") && speak(title, i18next.language);
+  if (!read && delivery.sound) beep();
 }
 
 const TITLE_KEY: Record<NotifyEvent, string> = {

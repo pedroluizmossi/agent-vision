@@ -262,6 +262,11 @@ export type UserSettings = {
   /** O diff das edições: somado no bloco, uma linha por edição à vista na conversa, ou só dentro da ferramenta. */
   toolDiffs: ToolDiffs;
   voiceInput: boolean;
+  voiceLanguage: "pt" | "en" | "es" | "it" | "auto";
+  voiceClean: boolean;
+  voiceSpeak: boolean;
+  voiceNotify: boolean;
+  voiceGlobal: boolean;
   /** Mensagem mandada com o agent trabalhando (ADR 0073). */
   messageDuringTurn: (typeof MESSAGES_DURING_TURN)[number];
   /**
@@ -506,6 +511,11 @@ export const DEFAULT_SETTINGS: UserSettings = {
   browserPresence: true,
   toolDiffs: "block",
   voiceInput: false,
+  voiceLanguage: "pt",
+  voiceClean: false,
+  voiceSpeak: false,
+  voiceNotify: false,
+  voiceGlobal: false,
   messageDuringTurn: "enter",
   transcriptLevel: "thinking",
   conversationIndex: "compact",
@@ -726,6 +736,11 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     subtaskOpen: oneOf(SUBTASK_OPENS, values.subtaskOpen, d.subtaskOpen),
     subtaskWidth: typeof values.subtaskWidth === "number" && Number.isFinite(values.subtaskWidth) ? subtaskWidth(values.subtaskWidth) : d.subtaskWidth,
     voiceInput: bool(values.voiceInput, d.voiceInput),
+    voiceLanguage: oneOf(["pt", "en", "es", "it", "auto"] as const, values.voiceLanguage, d.voiceLanguage),
+    voiceClean: bool(values.voiceClean, d.voiceClean),
+    voiceSpeak: bool(values.voiceSpeak, d.voiceSpeak),
+    voiceNotify: bool(values.voiceNotify, d.voiceNotify),
+    voiceGlobal: bool(values.voiceGlobal, d.voiceGlobal),
     messageDuringTurn: oneOf(MESSAGES_DURING_TURN, values.messageDuringTurn, d.messageDuringTurn),
     transcriptLevel: oneOf(TRANSCRIPT_LEVELS, values.transcriptLevel, d.transcriptLevel),
     codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),

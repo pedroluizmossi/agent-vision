@@ -429,6 +429,11 @@ export const SETTINGS: readonly SettingDef[] = [
   { id: "bots", kind: "panel", section: "work", topic: "bots", label: "botLinks.settings.title", description: "botLinks.settings.description" },
 
   onOff("voiceInput", { section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.voiceInput", description: "settings.voiceInputDescription" }),
+  choice("voiceLanguage", ["pt", "en", "es", "it", "auto"], (v, t) => t(`voice.lang.${v}`), { section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.voiceLanguage", description: "settings.voiceLanguageDescription" }),
+  onOff("voiceClean", { section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.voiceClean", description: "settings.voiceCleanDescription" }),
+  onOff("voiceSpeak", { section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.voiceSpeak", description: "settings.voiceSpeakDescription" }),
+  onOff("voiceNotify", { section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.voiceNotify", description: "settings.voiceNotifyDescription" }),
+  onOff("voiceGlobal", { section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.voiceGlobal", description: "settings.voiceGlobalDescription" }),
   choice("messageDuringTurn", MESSAGES_DURING_TURN, (v, t) => t(`settings.messageDuringTurn.${v}`), {
     section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.messageDuringTurn", description: "settings.messageDuringTurnDescription",
   }),

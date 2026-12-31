@@ -17,14 +17,48 @@ abrir no editor ou no terminal. Os arquivos da tarefa (painel de arquivos e edit
 
 ## Ditar uma mensagem
 
-Em **Configurações**, procure **Ditado por voz** e ative a opção. Na conversa, clique no microfone
-ao lado do botão de anexos. No primeiro uso, o app baixa cerca de 34 MB do GitHub para o
-[TinyASR](https://github.com/dkaraush/tinyasr) e pede acesso ao microfone. O áudio é processado
-no dispositivo. Enquanto os arquivos estiverem no cache, o ditado funciona sem internet.
+Em **Configurações**, ative **Ditado por voz**. Clique no microfone junto aos anexos ou segure
+**Ctrl + Shift + Espaço** com a conversa aberta. Espere a indicação **Ouvindo** antes de falar.
+No primeiro uso, permita o acesso ao microfone. Acompanhe a prévia e o nível de áudio. Clique
+na marca de confirmação ou solte o atalho para acrescentar o texto ao rascunho. **Esc** descarta a gravação.
 
-Fale em português e acompanhe a prévia. Clique no quadrado para acrescentar a transcrição ao
-rascunho. Revise o texto antes de enviar. Para descartar a gravação, pressione **Esc** ou clique
-no **X**. Se o microfone estiver indisponível, confira as permissões do sistema e do navegador.
+No desktop, **Atalho global de ditado** muda o comportamento dessa combinação. Com uma conversa
+disponível, pressione uma vez para trazer a janela à frente e começar, outra vez para parar.
+No Linux, o atalho global precisa do X11. Se outro programa já usa a combinação, desative essa opção.
+
+### Idioma, microfone e vocabulário
+
+- **Idioma do ditado** aceita português, inglês, espanhol e italiano. **Automático** usa os primeiros
+  segundos de cada fala para escolher um desses idiomas. Em falas curtas, prefira selecionar o idioma.
+  Termos em inglês podem aparecer no ditado em português, mas a identificação não alterna modelos no meio da frase.
+- Abra a seta junto ao microfone para selecionar a entrada. Alguns navegadores só listam os nomes
+  depois de concedida a permissão. Nessa mesma área, escreva um termo por linha no vocabulário do projeto.
+  Para ensinar uma grafia, use `cargo toml = Cargo.toml`. O app também consulta os nomes de arquivos indexados no projeto.
+- **Limpar o ditado** remove hesitações e palavras repetidas. Confira nomes, caminhos e comandos antes de enviar.
+- Para revisar com o agent, use o botão de brilho ao lado do microfone depois de ditar. Ao confirmar,
+  o app envia o texto ditado para uma nova tarefa somente leitura com o agent da conversa.
+  A revisão pode gerar custo e fica no histórico. O resultado substitui o trecho ditado se o rascunho
+  continuar igual. Encerrar a conversa não cancela a tarefa de revisão.
+
+### Conversar sem usar as mãos
+
+Com o rascunho vazio, abra a seta ao lado do microfone e escolha **Iniciar conversa e enviar após pausas**.
+Use fones para evitar que a resposta volte pelo microfone. **Cada pausa de cerca de 1,5 segundo
+pode enviar uma mensagem sem revisão** à conversa aberta. Valem as permissões e a autonomia da tarefa.
+Fale durante a leitura para interrompê-la. A marca de confirmação encerra o modo e deixa o trecho
+pendente no rascunho. **Esc** encerra e descarta a fala pendente. Mensagens já enviadas continuam na tarefa.
+
+A conversa contínua lê um trecho da resposta. Para ouvir também fora desse modo, ative **Ler respostas
+em voz alta** ou escolha **Ler última resposta** no menu de voz. **Ler notificações em voz alta**
+lê os títulos dos avisos, inclusive em segundo plano. A leitura exige uma voz local do idioma
+disponível no navegador ou no sistema. Se não houver voz compatível, a conversa continua em texto.
+
+### Downloads e privacidade
+
+O [TinyASR](https://github.com/dkaraush/tinyasr) processa o áudio no dispositivo.
+O primeiro uso baixa do GitHub cerca de 34 MB para português ou 72 MB no modo automático.
+A transcrição funciona sem rede enquanto o navegador mantiver os modelos em cache.
+Os envios ao agent, inclusive a revisão opcional, seguem as regras do provedor configurado.
 
 ## Cabeçalho e painel
 
