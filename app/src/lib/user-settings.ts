@@ -261,6 +261,7 @@ export type UserSettings = {
   browserPresence: boolean;
   /** O diff das edições: somado no bloco, uma linha por edição à vista na conversa, ou só dentro da ferramenta. */
   toolDiffs: ToolDiffs;
+  voiceInput: boolean;
   /** Mensagem mandada com o agent trabalhando (ADR 0073). */
   messageDuringTurn: (typeof MESSAGES_DURING_TURN)[number];
   /**
@@ -504,6 +505,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   browserFollow: true,
   browserPresence: true,
   toolDiffs: "block",
+  voiceInput: false,
   messageDuringTurn: "enter",
   transcriptLevel: "thinking",
   conversationIndex: "compact",
@@ -723,6 +725,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     newMessagesLine: bool(values.newMessagesLine, d.newMessagesLine),
     subtaskOpen: oneOf(SUBTASK_OPENS, values.subtaskOpen, d.subtaskOpen),
     subtaskWidth: typeof values.subtaskWidth === "number" && Number.isFinite(values.subtaskWidth) ? subtaskWidth(values.subtaskWidth) : d.subtaskWidth,
+    voiceInput: bool(values.voiceInput, d.voiceInput),
     messageDuringTurn: oneOf(MESSAGES_DURING_TURN, values.messageDuringTurn, d.messageDuringTurn),
     transcriptLevel: oneOf(TRANSCRIPT_LEVELS, values.transcriptLevel, d.transcriptLevel),
     codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),

@@ -15,6 +15,17 @@ com outros agents, os detalhes e as ações: revisar e mesclar o diff, reenviar,
 abrir no editor ou no terminal. Os arquivos da tarefa (painel de arquivos e editor) estão em
 [Arquivos da tarefa](../arquivos-da-tarefa.md).
 
+## Ditar uma mensagem
+
+Em **Configurações**, procure **Ditado por voz** e ative a opção. Na conversa, clique no microfone
+ao lado do botão de anexos. No primeiro uso, o app baixa cerca de 34 MB do GitHub para o
+[TinyASR](https://github.com/dkaraush/tinyasr) e pede acesso ao microfone. O áudio é processado
+no dispositivo. Enquanto os arquivos estiverem no cache, o ditado funciona sem internet.
+
+Fale em português e acompanhe a prévia. Clique no quadrado para acrescentar a transcrição ao
+rascunho. Revise o texto antes de enviar. Para descartar a gravação, pressione **Esc** ou clique
+no **X**. Se o microfone estiver indisponível, confira as permissões do sistema e do navegador.
+
 ## Cabeçalho e painel
 
 O cabeçalho é uma linha só: o título, o estado e as ações. À direita ficam **Detalhe da conversa**, **Arquivos** e o

@@ -428,6 +428,7 @@ export const SETTINGS: readonly SettingDef[] = [
 
   { id: "bots", kind: "panel", section: "work", topic: "bots", label: "botLinks.settings.title", description: "botLinks.settings.description" },
 
+  onOff("voiceInput", { section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.voiceInput", description: "settings.voiceInputDescription" }),
   choice("messageDuringTurn", MESSAGES_DURING_TURN, (v, t) => t(`settings.messageDuringTurn.${v}`), {
     section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.messageDuringTurn", description: "settings.messageDuringTurnDescription",
   }),

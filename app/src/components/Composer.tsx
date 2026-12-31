@@ -25,6 +25,7 @@ import { nextMode } from "@/lib/autonomy";
 import { useAgentFeature, useBots, useCancelTask, useClaudeAccounts, useModels, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage, useTaskEvents } from "@/lib/daemon";
 import { botMention } from "@/lib/bot-mention";
 import { useContextDraft } from "./ContextChips";
+import { VoiceInput } from "./VoiceInput";
 import { PluginComposerChips, PluginComposerToolbar } from "./PluginSurfaces";
 import { DueCommands, useDueCommands } from "./CommandResults";
 import { refreshTaskCommands, splitCommandResults } from "@/lib/command-results";
@@ -123,7 +124,7 @@ export function Composer({
 }) {
   const { t } = useTranslation();
   const running = !isIdle(task.status);
-  const { messageDuringTurn, companion } = useUserSettings();
+  const { messageDuringTurn, companion, voiceInput } = useUserSettings();
   const enters = messageDuringTurn === "enter";
   const { text, setText } = useTaskDraft(task);
   const scope = taskDraftScope(task.id);
@@ -446,6 +447,7 @@ export function Composer({
           start={
             <>
               <AddMenu draft={draft} trigger={setAddButton} disabled={blocked} onReference={mention.show} onCommands={slash.show} />
+              {!blocked && voiceInput && <VoiceInput key={task.id} insert={appendText} />}
               {!blocked && <PluginComposerToolbar task={task.id} project={project?.id}
                 insert={(value) => setText([textRef.current, value].filter(Boolean).join("\n\n"))}
                 submit={(value) => onSend(value, [], {})} />}
