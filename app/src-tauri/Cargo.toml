@@ -34,7 +34,9 @@ tauri-plugin-updater = { version = "3.0.0-alpha.3", default-features = false, fe
 
 [target.'cfg(target_os = "linux")'.dependencies]
 glib-sys = "0.22"
+# Encerra os processos auxiliares do CEF com o app (`src/helpers.rs`).
+libc = "0.2"
 # Confere o display e avisa que o app não abriu (`src/startup.rs`). Já vinham com o `tauri-runtime-cef` e o
-# `tauri-plugin-notification`.
+# `tauri-plugin-notification`. O `x11-dl` também escolhe o monitor do Máximo (`src/monitor.rs`).
 notify-rust = "4"
 x11-dl = "2"

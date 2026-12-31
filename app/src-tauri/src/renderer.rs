@@ -31,7 +31,7 @@ pub enum RendererMode {
     Auto,
     /// Força ANGLE/Vulkan + sem VSync da GPU em qualquer sessão Linux.
     Vulkan,
-    /// Sem VSync da GPU em qualquer sessão, com Vulkan ou, na NVIDIA, OpenGL, mais `--disable-frame-rate-limit`: mais fluido em monitores de alta frequência, com alto consumo de CPU/GPU.
+    /// Sem VSync da GPU em qualquer sessão, com Vulkan ou, na NVIDIA, OpenGL, e na taxa do monitor mais rápido (`monitor.rs`).
     Max,
     /// Mantém o padrão puro do CEF (escape para drivers sem Vulkan ou com problema gráfico).
     Default,
@@ -64,9 +64,9 @@ pub enum EffectiveRenderer {
     Vulkan,
     /// OpenGL sem VSync da GPU.
     Gl,
-    /// Vulkan sem limite de quadros.
+    /// Vulkan na taxa do monitor mais rápido.
     Max,
-    /// OpenGL sem VSync da GPU nem limite de quadros.
+    /// OpenGL sem VSync da GPU, na taxa do monitor mais rápido.
     MaxGl,
     Default,
 }
@@ -78,7 +78,7 @@ impl EffectiveRenderer {
         matches!(self, Self::Vulkan | Self::Max)
     }
 
-    const fn unlimited(self) -> bool {
+    const fn fastest_monitor(self) -> bool {
         matches!(self, Self::Max | Self::MaxGl)
     }
 }
@@ -147,10 +147,13 @@ impl RendererState {
                 .command_line_arg("--use-angle", Some("vulkan"))
                 .enable_features(["Vulkan", "VulkanFromANGLE", "DefaultANGLEVulkan"]);
         }
-        if self.active.unlimited() {
-            cef = cef.command_line_arg("--disable-frame-rate-limit", None::<String>);
-        }
         cef
+    }
+
+    /// No X11 puro, o monitor principal é do ambiente do usuário, e não do app.
+    #[cfg(target_os = "linux")]
+    pub fn follows_fastest_monitor(&self) -> bool {
+        self.wayland && self.active.fastest_monitor()
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -265,7 +268,7 @@ mod tests {
         }
         assert_eq!(resolve(RendererMode::Auto, true, true), EffectiveRenderer::Gl);
         assert_eq!(resolve(RendererMode::Auto, false, true), EffectiveRenderer::Default);
-        assert!(EffectiveRenderer::MaxGl.unlimited());
+        assert!(EffectiveRenderer::MaxGl.fastest_monitor() && !EffectiveRenderer::Gl.fastest_monitor());
     }
 
     #[test]
