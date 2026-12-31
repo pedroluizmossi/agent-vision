@@ -211,7 +211,8 @@ fn fence(line: &str) -> Option<(char, usize, &str)> {
     let line = line.trim();
     let mark = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
     let size = line.chars().take_while(|c| *c == mark).count();
-    (size >= 3).then(|| (mark, size, line[size..].trim()))
+    // Como no Markdown: depois de uma cerca de crases não vem crase. Senão é código no meio da frase.
+    (size >= 3 && !(mark == '`' && line[size..].contains('`'))).then(|| (mark, size, line[size..].trim()))
 }
 
 fn starts_like_panel(body: &str) -> bool {
@@ -812,6 +813,13 @@ mod tests {
     fn only(code: &str, part: &str) {
         let problems = check(code, None);
         assert!(problems.len() == 1 && problems[0].contains(part), "{problems:#?}");
+    }
+
+    /// No Markdown, a linha com crases depois da marca é código no meio da frase, e não abre um bloco.
+    #[test]
+    fn codigo_no_comeco_da_linha_nao_esconde_o_painel_seguinte() {
+        let text = "```cargo test``` passou.\n\n```spec\n{\"root\":\"r\"}\n```\n";
+        assert_eq!(blocks(text), ["{\"root\":\"r\"}\n"]);
     }
 
     #[test]
