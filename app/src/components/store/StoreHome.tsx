@@ -19,7 +19,7 @@ function FeaturedCard({ one, pkg, large, onOpen }: { one: Featured; pkg: Package
   const open = t("store.open", { name });
   return (
     <article aria-label={title} className="border-line flex min-w-0 flex-col overflow-hidden rounded-lg border bg-[var(--av-surface)]">
-      <PlainButton aria-label={open} title={open} onClick={onOpen} className={`border-line relative block cursor-pointer border-b ${large ? "aspect-[15/8]" : "min-h-28 flex-1"}`}>
+      <PlainButton aria-label={open} title={open} onClick={onOpen} className={`border-line relative block cursor-pointer border-b ${large ? "aspect-[15/8] max-h-80" : "min-h-28 flex-1"}`}>
         <span className="absolute inset-0"><PackageCover pkg={pkg} size={large ? "page" : "card"} /></span>
       </PlainButton>
       <div className={`flex flex-wrap items-center justify-between gap-3 p-4 ${large ? "flex-1" : ""}`}>
@@ -38,10 +38,10 @@ export function CollectionList({ collections, onOpen }: { collections: readonly 
   const { t } = useTranslation();
   if (collections.length === 0) return null;
   return (
-    <section aria-label={t("store.tab.collections")}>
+    <section aria-label={t("store.tab.collections")} className="@container">
       <h2 className="font-semibold">{t("store.tab.collections")}</h2>
       <p className="text-muted-fg mb-3 text-sm">{t("store.collection.intro")}</p>
-      <ul aria-label={t("store.tab.collections")} className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(14rem,100%),1fr))]">{collections.map((one) => <CollectionCard key={one.id} collection={one} onOpen={() => onOpen(one.id)} />)}</ul>
+      <ul aria-label={t("store.tab.collections")} className="grid gap-4 @md:grid-cols-2 @4xl:grid-cols-4">{collections.map((one) => <CollectionCard key={one.id} collection={one} onOpen={() => onOpen(one.id)} />)}</ul>
     </section>
   );
 }
@@ -62,7 +62,7 @@ export function StoreHome({ list, featured, collections, onItem, onCollection }:
   return (
     <>
       {first && (
-        <section aria-label={t("store.featured")} className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(26rem,100%),1fr))]">
+        <section aria-label={t("store.featured")} className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(22rem,100%),1fr))]">
           <FeaturedCard {...first} large onOpen={() => onItem(first.pkg.id)} />
           {rest.length > 0 && <div className="grid min-w-0 auto-rows-fr gap-4">{rest.map((one) => <FeaturedCard key={one.pkg.id} {...one} large={false} onOpen={() => onItem(one.pkg.id)} />)}</div>}
         </section>
