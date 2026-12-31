@@ -154,14 +154,15 @@ quando o pai o viu pelo `wait`, pelo `result`, no meio do turno ou por um turno 
 
 ## Esperar algo que não foi delegado
 
-Uma conversa também pode ser chamada de volta quando uma tarefa ou um chat que ela **não** delegou parar. Peça, por exemplo,
+Uma conversa também pode ser chamada de volta quando uma tarefa ou um chat que ela **não** delegou parar, ou quando uma execução de
+[workflow](app/workflows.md) acabar. Peça, por exemplo,
 "instale o beta quando a tarefa do pacote terminar": o agent chama `watch` com o id, encerra o turno, e o agent-vision abre outro
 quando acontecer ([ADR 0079](../contribuir/decisoes/0079-esperas-por-tarefas-de-fora.md)).
 
 | Ferramenta     | O que faz                                                                  |
 | -------------- | -------------------------------------------------------------------------- |
-| `watch`        | registra a espera por um id ou pelo endereço de um pull request, com `timeout_minutes` opcional (padrão de um dia, no máximo sete) |
-| `watch_list`   | mostra as esperas abertas e as tarefas e chats em andamento que dá para acompanhar |
+| `watch`        | registra a espera por um id (tarefa, chat ou execução de workflow) ou pelo endereço de um pull request, com `timeout_minutes` opcional (padrão de um dia, no máximo sete) |
+| `watch_list`   | mostra as esperas abertas e as tarefas, os chats e as execuções de workflow em andamento que dá para acompanhar |
 | `watch_cancel` | retira uma espera                                                          |
 
 - **Quando avisa:** o alvo terminou, falhou, foi cancelado, foi apagado ou parou numa pergunta, ou o prazo acabou. O aviso diz qual
@@ -177,6 +178,9 @@ quando acontecer ([ADR 0079](../contribuir/decisoes/0079-esperas-por-tarefas-de-
 - **Pull requests:** com o endereço de um PR, `watch` espera os checks (o CI) dele. Avisa quando todos terminam, na primeira falha
   (com o nome e o endereço do check) ou se o PR for fechado sem merge. O agent-vision consulta o provedor ligado a cada 20 segundos, só enquanto há
   uma espera aberta. Um PR sem nenhum check só conta como terminado depois de 3 minutos, porque o commit recém-enviado ainda não os tem.
+- **Workflows:** com o id de uma execução, `watch` avisa quando ela acaba: como terminou cada passo, por que parou e a última saída. A
+  confirmação que ela pede a você não acorda a conversa. O [assistente](app/assistente.md#serviços-workflows-e-agendamentos) espera sozinho
+  pelo workflow que ele roda ([ADR 0107](../contribuir/decisoes/0107-ci-e-workflow-tambem-acordam.md)).
 - **Serviços:** a queda de um serviço se espera com [`service_watch`](servicos.md#aviso-de-queda), com as mesmas regras.
 - **Quem pode esperar:** a conversa que fala com você. Subtarefas, revisões e passos de workflow não recebem as ferramentas,
   porque o resultado deles já saiu no fim do turno.

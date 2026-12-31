@@ -1,5 +1,6 @@
 //! WebSocket do barramento (`/api/ws`): repassa as `BusMessage` do `Manager` ao cliente. O cliente
-//! pode dizer de quais tarefas quer os eventos (`watch`), para não receber o log de todas.
+//! pode dizer de quais tarefas quer os eventos (`watch`), para não receber o log de todas, e se alguém está olhando a
+//! janela dele (`presence`), que dá o ritmo das vigias.
 
 use std::collections::{HashMap, HashSet};
 
@@ -45,6 +46,17 @@ fn parse_watch(text: &str) -> Option<HashSet<Uuid>> {
     }
     let watch: Watch = serde_json::from_str(text).ok()?;
     (watch.kind == "watch").then(|| watch.tasks.iter().filter_map(|id| id.parse().ok()).collect())
+}
+
+/// O que o cliente disse com `{"kind":"presence","looking":...}`. `None` se a mensagem não é uma `presence` válida.
+fn parse_presence(text: &str) -> Option<bool> {
+    #[derive(serde::Deserialize)]
+    struct Presence {
+        kind: String,
+        looking: bool,
+    }
+    let presence: Presence = serde_json::from_str(text).ok()?;
+    (presence.kind == "presence").then_some(presence.looking)
 }
 
 /// Um job só vai a quem tem o escopo dele ([`super::jobs::visible`]); os avisos de sugestões de serviço e dos
@@ -102,6 +114,8 @@ async fn stream_bus(mut socket: WebSocket, state: AppState, caller: Caller) {
         return;
     }
     let mut watching: Option<HashSet<Uuid>> = None;
+    // Só o app do dono: um token de fora não muda o ritmo das consultas.
+    let mut viewer = caller.is_master().then(|| state.presence.viewer());
     loop {
         tokio::select! {
             // Antes do barramento: revogado, nem o que já estava na fila sai.
@@ -130,6 +144,9 @@ async fn stream_bus(mut socket: WebSocket, state: AppState, caller: Caller) {
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
                 Some(Ok(Message::Text(text))) => {
+                    if let (Some(looking), Some(viewer)) = (parse_presence(&text), viewer.as_mut()) {
+                        viewer.set(looking);
+                    }
                     let Some(tasks) = parse_watch(&text) else { continue };
                     let added: Vec<Uuid> = match &watching {
                         Some(old) => tasks.difference(old).copied().collect(),
@@ -186,6 +203,8 @@ mod tests {
         let mixed = parse_watch(&format!(r#"{{"kind":"watch","tasks":["","nao-e-id","{mine}"]}}"#));
         assert_eq!(mixed, Some(HashSet::from([mine])));
         assert!(parse_watch("ping").is_none());
+        let said = [r#"{"kind":"presence","looking":true}"#, r#"{"kind":"presence"}"#, r#"{"kind":"watch","tasks":[],"looking":true}"#].map(parse_presence);
+        assert_eq!(said, [Some(true), None, None]);
     }
 
     #[test]

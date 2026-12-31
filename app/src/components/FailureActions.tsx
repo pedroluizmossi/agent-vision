@@ -35,7 +35,7 @@ export function FailureActions({ task, compact = false, title = "", className }:
     (e: Error) => toast.error(t("failure.retryError"), { description: e.message }),
   );
   const run: Record<Exclude<RemedyAction, "retry">, () => unknown> = {
-    login: () => runInTerminal(task.cwd, login),
+    login: () => runInTerminal(task.cwd, login, { block: "login", reveal: true }),
     edit_retry: edit,
     fresh: () => runAction("tasks.delegate", {
       kind: "prefill",

@@ -135,6 +135,7 @@ export const SYSTEM_FIELDS: readonly SystemField[] = [
   f("automations", "workWatch", "workWatch", "AV_WORK_WATCH_SECS", { keywords: "work items" }),
   f("automations", "botPrWatch", "botPrWatch", "AV_BOT_PR_WATCH_SECS", { keywords: "bots pr pull request" }),
   f("automations", "taskPrWatch", "taskPrWatch", "AV_TASK_PR_WATCH_SECS", { keywords: "pull request pr" }),
+  f("automations", "idleWatch", "idleWatch", "AV_IDLE_WATCH_FACTOR", { keywords: "vigia watch ausente away github" }),
   f("automations", "repoStatusCache", "repoStatusCache", "AV_REPO_STATUS_SECS", { keywords: "github cache" }),
 
   f("benchmarks", "benchmarks", "benchmarks", ["AV_BENCHMARKS_TTL_HOURS"], {

@@ -692,6 +692,8 @@ export interface SystemInfo {
   bot_pr_watch_secs?: number;
   /** Intervalo da vigia dos pull requests das tarefas (`AV_TASK_PR_WATCH_SECS`); 0 é desligada. */
   task_pr_watch_secs?: number;
+  /** Quantas vezes menos as vigias leem sem ninguém olhando o app (`AV_IDLE_WATCH_FACTOR`); 1 é o mesmo ritmo. */
+  idle_watch_factor?: number;
   /** Relógio dos agendamentos (`AV_SCHEDULES`): desligado, nada roda sozinho na hora marcada. */
   schedules_enabled?: boolean;
   /** Benchmarks e preços de modelos (`AV_BENCHMARKS_TTL_HOURS`, cache local). */

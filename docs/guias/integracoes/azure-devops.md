@@ -73,7 +73,8 @@ Azure DevOps já guarda em Markdown não é convertido. É esse Markdown que vai
 
 O daemon relê de tempos em tempos a lista de cada board, com o seu login (padrão: a cada 5 min,
 `AV_WORK_WATCH_SECS`). Projetos que usam o mesmo board dividem a leitura. A mesma vigia vale para os repositórios
-do GitHub e para as fontes dos outros plugins ligados. Comparando com a leitura anterior, ela avisa:
+do GitHub e para as fontes dos outros plugins ligados. Sem ninguém usando o app há 10 minutos, ela lê cinco vezes menos
+(`AV_IDLE_WATCH_FACTOR`), a menos que um [bot](../app/bots.md#eventos) espere itens novos; ao voltar, a lista é relida na hora. Comparando com a leitura anterior, ela avisa:
 
 - item que entrou na lista (novo no board ou atribuído a você) ou que saiu dela (fechado, reatribuído, movido de
   área ou apagado);

@@ -104,6 +104,8 @@ test("tarefa que falha e item novo valem nos projetos que o bot alcança, só ro
   expect(alone).not.toContain("Sem vínculos, nenhum PR é acompanhado: adicione um vínculo para os gatilhos de PR funcionarem.");
   expect(triggerVariables("task_failed")).toEqual(["{{task.title}}", "{{task.id}}", "{{task.error}}", "{{bot.name}}", "{{project.name}}"]);
   expect(triggerVariables("work_item_added")).toContain("{{item.provider}}");
+  // Só os eventos do CI leem os checks.
+  expect([triggerVariables("checks_failed"), triggerVariables("pull_opened")].map((vars) => vars.includes("{{pull.checks}}"))).toEqual([true, false]);
 });
 
 test("as permissões do vínculo em linguagem simples", async () => {
@@ -140,6 +142,9 @@ test("os modelos já trazem os gatilhos e, no relatório, o agendamento em rascu
   expect(failures.input.name).toBe("Investigador de falhas");
   expect(failures.input.triggers?.map((tr) => [tr.event, tr.action, tr.prompt]))
     .toEqual([["task_failed", "run", "Investigue por que a tarefa falhou e proponha a correção, sem editar."]]);
+  const ci = templateDraft(t, "ci_fixer");
+  expect(ci.input.triggers?.map((tr) => [tr.event, tr.prompt]))
+    .toEqual([["checks_failed", "Descubra por que o CI de {{pull.url}} falhou e proponha a correção: {{pull.checks}}."]]);
   const triage = templateDraft(t, "item_triage");
   expect(triage.input.triggers?.map((tr) => [tr.event, tr.action, tr.prompt]))
     .toEqual([["work_item_added", "run", "Faça a triagem do item: resuma, estime e sugira o próximo passo."]]);
@@ -150,6 +155,8 @@ test("gatilho em frase curta e a origem de uma execução", async () => {
   expect(runSource({ meta: { "bot.source": "schedule" } })).toBe("schedule");
   expect(runSource({ meta: { "bot.source": "task_failed" } })).toBe("task_failed");
   expect(runSource({ meta: { "bot.source": "work_item_added" } })).toBe("work_item_added");
+  expect(runSource({ meta: { "bot.source": "checks_failed" } })).toBe("checks_failed");
+  expect(triggerText(t, { id: "t", event: "checks_failed", enabled: true, action: "run", prompt: "" })).toBe("O CI de um PR falha: roda a missão");
   expect(triggerText(t, { id: "t", event: "task_failed", enabled: true, action: "run", prompt: "" })).toBe("Uma tarefa falha: roda a missão");
   expect(runSource({ meta: {} })).toBe("manual");
   expect(runSource({})).toBe("manual");

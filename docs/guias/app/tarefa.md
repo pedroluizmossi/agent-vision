@@ -606,7 +606,8 @@ Cada linha mostra o número, o título, o estado e o repositório; clique para a
 falta para mesclar: conflito com a branch de destino, o CI (com os checks que falharam, cada um com o seu link) e a revisão. Num PR mesclado, ela diz se ele entrou com o
 CI passando, falhando ou ainda rodando, com os mesmos links; vale o CI do último commit do PR, e não o da branch de destino. Todo PR mostra ainda o tamanho, em linhas e arquivos. O que o
 provedor não informa fica de fora. Passe o mouse no título para ver o repositório completo e o motivo do vínculo. O estado vem do
-[provedor](../../referencia/provedores.md) e se atualiza de tempos em tempos enquanto o PR ou a issue está em aberto, ou até o CI de um PR mesclado terminar. **Consultar agora** atualiza na hora.
+[provedor](../../referencia/provedores.md) e se atualiza de tempos em tempos enquanto o PR ou a issue está em aberto, ou até o CI de um PR mesclado terminar. As
+issues são relidas menos vezes que os PRs, e tudo fica mais espaçado [sem ninguém usando o app](../../referencia/ambiente.md). **Consultar agora** atualiza na hora.
 
 Use o **X** para tirar um da conversa: ele não volta sozinho. **Vincular outro** inclui um pelo endereço. A seção só aparece quando
 há algum vínculo, só lê do provedor e não muda o item de origem. O PR da worktree continua em **Ambiente**.

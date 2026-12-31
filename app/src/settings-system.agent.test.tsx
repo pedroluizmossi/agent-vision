@@ -66,6 +66,7 @@ test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores p
     session_watch_secs: 3,
     credential_ttl_secs: 0,
     stdio_idle_secs: 600,
+    idle_watch_factor: 5,
     schedules_enabled: true,
     benchmarks: { ttl_hours: 24, provider: "artificial-analysis", key_configured: true, cached_models: 3, fetched_at: null, stale: false },
     formats: [
@@ -175,6 +176,7 @@ test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores p
   fireEvent.click(group("Automações e agendamentos"));
   expect(await value("Cache do estado dos repositórios")).toBe("Consultar a cada uso");
   expect(await value("Relógio dos agendamentos")).toBe("a cada 15 s");
+  expect(await value("Vigias sem ninguém olhando")).toBe("5 vezes mais raras");
 
   // Benchmarks: a origem da chave, nunca o valor.
   fireEvent.click(group("Benchmarks"));

@@ -71,7 +71,7 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   `manager/workflows/folders.rs`): o passo nunca cai na pasta do projeto no lugar da worktree que chegaria a ele.
 - `manager/bots.rs` (ADR 0034): bots genéricos. **A execução de um bot é uma tarefa comum** (`bot_run`, com `meta`
   `bot.*`); com a autonomia do preset. **Nenhum evento dispara pelo passado**
-  (a primeira volta só registra), execução de bot nunca dispara `task_failed`, e há teto por hora por bot
+  (a primeira volta só registra), execução de bot nunca dispara `task_failed`, o CI que falha seguido no mesmo PR para o gatilho (ADR 0107), e há teto por hora por bot
   (`AV_BOT_RUNS_PER_HOUR`). Vínculo em uso não se apaga (`link_in_use`). Meta `bot.*`/`schedule.*` e `client_ref`
   `bot:`/`schedule:` são só do daemon.
 - `schedules.rs` + `manager/schedules.rs` + `store/schedules.rs` (ADR 0034): agendamentos do app (bot ou tarefa).
@@ -88,7 +88,7 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   O `send` a uma subtarefa rodando (ADR 0094) vai pela fila dela com `QueuedMessage::from`; o aviso entre irmãs é uma nota e nunca abre turno.
 - `questions.rs` + `manager/questions.rs` (ADR 0053): as perguntas que o agent deixa para o usuário (`question_*`), guardadas na
   tarefa como a fila. **Nenhuma ferramenta responde**: só a rota do token mestre, e a resposta é uma mensagem comum.
-- `store/watches.rs` + `manager/watches.rs` (ADR 0079): as esperas (`watch*`), uma conversa avisada do fim de uma tarefa que não delegou. **O banco
+- `store/watches.rs` + `manager/watches.rs` (ADR 0079 e 0107): as esperas (`watch*`), uma conversa avisada do fim de uma tarefa que não delegou ou de uma execução de workflow. **O banco
   decide que aconteceu, na transação do alvo, e a espera nunca muda o estado de quem espera.** O alvo passa pelo alcance (`Scope`), e o
   inexistente e o fora do alcance dão o mesmo erro.
 - `manager/subtask_limits.rs` (ADR 0060): os limites de subtarefas e de esperas que mudam pelo app sem reiniciar (ambiente, depois

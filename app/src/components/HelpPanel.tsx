@@ -318,7 +318,7 @@ function Health({ onAsk }: { onAsk?: (text: string) => void }) {
               <span className="flex gap-3 ps-5.5">
                 {login && folder && (
                   <PlainButton className="text-primary font-medium hover:underline" title={t("failure.loginHint", { command: login })}
-                    onClick={() => void runInTerminal(folder, login)}>{t("failure.login")}</PlainButton>
+                    onClick={() => void runInTerminal(folder, login, { block: "login", reveal: true })}>{t("failure.login")}</PlainButton>
                 )}
                 <PlainButton className="text-primary hover:underline" onClick={() => runAction("app.settings", problemTarget(problem))}>{t("help.health.open")}</PlainButton>
                 {onAsk && <PlainButton className="text-primary hover:underline" onClick={() => onAsk(t("help.health.question", { problem: text }))}>{t("help.health.ask")}</PlainButton>}

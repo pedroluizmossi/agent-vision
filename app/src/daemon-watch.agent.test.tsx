@@ -16,6 +16,8 @@ class Socket {
   static last: Socket;
   readyState = 1;
   sent: { kind: string; tasks: string[] }[] = [];
+  /** O que o app disse sobre haver alguém olhando a janela (ADR 0107). */
+  looking: boolean[] = [];
   onopen: (() => void) | null = null;
   onmessage: ((m: { data: string }) => void) | null = null;
   onclose: (() => void) | null = null;
@@ -24,7 +26,9 @@ class Socket {
     queueMicrotask(() => this.onopen?.());
   }
   send(text: string) {
-    this.sent.push(JSON.parse(text));
+    const message = JSON.parse(text);
+    if (message.kind === "presence") this.looking.push(message.looking);
+    else this.sent.push(message);
   }
   close() {}
   receive(kind: string, data: unknown) {
@@ -60,6 +64,23 @@ test("o app pede ao daemon só os eventos das conversas em cache e completa o qu
   // A conversa saiu do cache: sai da lista.
   qc.removeQueries({ queryKey: ["events", "b"] });
   await waitFor(() => expect(Socket.last.sent.at(-1)).toEqual({ kind: "watch", tasks: ["a"] }));
+});
+
+test("o app diz se alguém olha a janela ao conectar, quando muda e de novo ao reconectar", async () => {
+  daemonSync();
+  await waitFor(() => expect(Socket.last.looking).toEqual([true]));
+  let visibility: DocumentVisibilityState = "hidden";
+  vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(Socket.last.looking).toEqual([true, false]);
+  // A conexão nova começa sem saber de nada: escondida, a janela diz que ninguém olha.
+  const first = Socket.last;
+  first.onclose?.();
+  await waitFor(() => expect(Socket.last).not.toBe(first), { timeout: 3_000 });
+  await waitFor(() => expect(Socket.last.looking).toEqual([false]));
+  visibility = "visible";
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(Socket.last.looking).toEqual([false, true]);
 });
 
 test("uma consulta sem tarefa ainda não entra na lista das conversas acompanhadas", async () => {

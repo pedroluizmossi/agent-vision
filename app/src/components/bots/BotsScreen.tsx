@@ -3,7 +3,7 @@ import { MenuItem } from "@ui-sdk/react/menu";
 import { ActionMenu } from "../menus/ActionMenu";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
-import { BugIcon, CalendarClockIcon, GitCommitHorizontalIcon, GitMergeIcon, GitPullRequestIcon, InboxIcon, MessageSquarePlusIcon, PuzzleIcon, PlusIcon, SparklesIcon } from "lucide-react";
+import { BugIcon, CalendarClockIcon, CircleCheckIcon, CircleXIcon, GitCommitHorizontalIcon, GitMergeIcon, GitPullRequestIcon, InboxIcon, MessageSquarePlusIcon, PuzzleIcon, PlusIcon, SparklesIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import type { BotSummary, Preset, Schedule } from "@/api";
 import { RecentRuns } from "@/components/bots/BotRuns";
@@ -21,6 +21,7 @@ import { useNow } from "@/hooks/use-now";
 
 const TEMPLATE_ICON: Record<BotTemplateId, typeof PlusIcon> = {
   pr_review: GitPullRequestIcon,
+  ci_fixer: CircleXIcon,
   failure_investigator: BugIcon,
   item_triage: InboxIcon,
   daily_report: CalendarClockIcon,
@@ -31,6 +32,8 @@ const CHIP_ICON: Record<TriggerChip["kind"], typeof PlusIcon> = {
   pull_opened: GitPullRequestIcon,
   pull_updated: GitCommitHorizontalIcon,
   pull_merged: GitMergeIcon,
+  checks_failed: CircleXIcon,
+  checks_passed: CircleCheckIcon,
   task_failed: BugIcon,
   work_item_added: InboxIcon,
   plugin_event: PuzzleIcon,

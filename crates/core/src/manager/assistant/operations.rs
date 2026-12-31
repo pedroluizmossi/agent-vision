@@ -10,6 +10,7 @@ use chrono::{DateTime, Local, NaiveDateTime, TimeZone};
 use super::*;
 use crate::bots::{Bot, BotRunInput, RunSource};
 use crate::manager::hub::find_by_name;
+use crate::manager::watches::Watching;
 use crate::manager::workflows::{Opened, WorkflowInfo, WorkflowOrigin, WorkflowRequest};
 use crate::model::ServiceConfig;
 use crate::questions::{AgentQuestion, QuestionAnswer};
@@ -450,7 +451,13 @@ impl Manager {
     pub(super) fn execute_operation(&self, conversation: &Task, tool: &str, arguments: &Value) -> Result<String> {
         let uuid = |field: &str| arguments[field].as_str().and_then(|id| id.parse::<Uuid>().ok()).ok_or_else(|| invalid(format!("pedido sem `{field}`")));
         let origin = WorkflowOrigin::Assistant(conversation.id);
-        let started = |run: &WorkflowRun| json!({ "run": run.id, "workflow": run.label(), "status": run.status, "next": "veja os passos em `workflow_report`" });
+        // Quem pediu quer saber como acabou: a conversa já fica esperando (ADR 0107). Sem vaga para outra espera, diz onde olhar.
+        let wait = |id: Uuid| match self.watch(conversation.id, &id.to_string(), None) {
+            Ok(Watching::Waiting(_)) => "o fim chega a esta conversa sozinho: conte ao usuário que começou e encerre o turno".to_owned(),
+            Ok(Watching::Already(item)) => format!("já acabou: {}", item.text()),
+            Err(e) => format!("acompanhe pelo id, porque o fim não vai chegar sozinho: {e}"),
+        };
+        let started = |run: &WorkflowRun| json!({ "run": run.id, "workflow": run.label(), "status": run.status, "next": wait(run.id) });
         Ok(compact(&match tool {
             "workflow_run" => {
                 let inputs = serde_json::from_value(arguments["inputs"].clone()).map_err(|_| invalid("entradas fora do formato"))?;
@@ -478,7 +485,7 @@ impl Manager {
                 match required(arguments, "action")? {
                     "run" => match self.run_schedule_now(schedule.id)? {
                         Opened::Workflow(run) => started(&run),
-                        Opened::Task(task) => json!({ "task": task.id, "status": task.status }),
+                        Opened::Task(task) => json!({ "task": task.id, "status": task.status, "next": wait(task.id) }),
                     },
                     "delete" => {
                         self.delete_schedule(schedule.id)?;

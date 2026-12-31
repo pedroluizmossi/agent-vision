@@ -14,6 +14,7 @@ import { upsertJob, useJobTransitions } from "@/lib/jobs";
 import { PACKAGES_KEY, STORE_KEY } from "@/lib/packages";
 import { PLUGIN_USAGE_KEY, PLUGINS_KEY } from "@/lib/plugins";
 import { publishMcpAppToolResult } from "@/lib/mcp-apps";
+import { watchPresence } from "@/lib/presence";
 import { applyWorkWatch, changeText } from "@/lib/work-watch";
 import { SERVICES_KEY, SERVICE_PREFS_KEY, invalidateServiceSuggestions } from "@/lib/services";
 import { WORKFLOWS_KEY } from "@/lib/workflows";
@@ -277,6 +278,10 @@ export function useDaemonSync(): Connection {
       watched = next;
       ws.send(JSON.stringify({ kind: "watch", tasks }));
     };
+    const tellPresence = (looking: boolean) => {
+      if (ws?.readyState === 1) ws.send(JSON.stringify({ kind: "presence", looking }));
+    };
+    const presence = watchPresence(tellPresence);
     // Uma conversa entrou no cache ou saiu dele: a lista muda.
     const unwatch = qc.getQueryCache().subscribe((event) => {
       if (event.type !== "added" && event.type !== "removed") return;
@@ -290,6 +295,7 @@ export function useDaemonSync(): Connection {
         attempt = 0;
         watched = null;
         watch();
+        tellPresence(presence.looking());
         setConnection("online");
         invalidateBusQueries(qc);
       };
@@ -394,6 +400,7 @@ export function useDaemonSync(): Connection {
       disposed = true;
       partials.cancel();
       unwatch();
+      presence.stop();
       clearTimeout(retry);
       ws?.close();
     };

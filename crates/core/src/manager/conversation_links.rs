@@ -25,12 +25,36 @@ use crate::conversation_links::{self, ConversationLink, LinkOrigin, LinkKey, Lin
 use crate::providers::pulls::{self, RepoId};
 use crate::providers::rules::FoundLink;
 use crate::providers::{Capability, LinkKind, Providers};
-use crate::model::{BusMessage, Task, pull_moves};
+use crate::model::{BusMessage, PullChecks, Task, pull_moves};
 
 /// Quantas consultas uma tarefa ou uma volta da vigia faz.
 const MAX_VIEWS: usize = 30;
 /// A vigia só acompanha conversas com atividade nestes dias. Também é o que encerra a consulta de um check que nunca termina.
 pub(super) const WATCH_DAYS: i64 = 7;
+
+/// O que uma volta da vigia consulta além dos pull requests com um check rodando, que vão em todas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PullRound {
+    /// Os pull requests abertos com o CI parado: mudam quando alguém os revisa, mescla ou envia um commit.
+    pub settled: bool,
+    pub issues: bool,
+}
+
+impl PullRound {
+    pub const ALL: Self = Self { settled: true, issues: true };
+
+    fn reads(self, link: &ConversationLink) -> bool {
+        match link.kind {
+            LinkKind::Issue => self.issues,
+            LinkKind::Pull => self.settled || runs(link.checks.as_ref()),
+        }
+    }
+}
+
+/// Um check ainda roda, ou ninguém leu os checks ainda.
+pub(super) fn runs(checks: Option<&PullChecks>) -> bool {
+    checks.is_none_or(|checks| checks.pending > 0)
+}
 
 /// Se o daemon liga sozinho os PRs e as issues da conversa. `AV_CONVERSATION_LINKS=0` desliga.
 pub fn links_enabled() -> bool {
@@ -158,15 +182,15 @@ impl Manager {
         Ok(task)
     }
 
-    /// Uma volta da vigia: consulta os vínculos abertos das conversas recentes, e os mesclados com o CI rodando, uma vez cada um
-    /// mesmo que esteja em várias.
-    pub async fn watch_links(&self) -> Result<()> {
+    /// Uma volta da vigia: consulta os vínculos abertos das conversas recentes que cabem em `round`, e os mesclados com o CI rodando, uma
+    /// vez cada um mesmo que esteja em várias.
+    pub async fn watch_links(&self, round: PullRound) -> Result<()> {
         if !links_enabled() {
             return Ok(());
         }
         let mgr = self.clone();
         let tasks = blocking_op(move || Ok(mgr.inner.store.tasks_with_links(Utc::now() - Duration::days(WATCH_DAYS))?)).await?;
-        let open = |link: &&ConversationLink| !link.hidden && watched(link);
+        let open = |link: &&ConversationLink| !link.hidden && watched(link) && round.reads(link);
         let mut links: Vec<ConversationLink> = Vec::new();
         for link in tasks.iter().flat_map(|t| t.links.iter().filter(open)) {
             if links.len() < MAX_VIEWS && !links.iter().any(|l| l.key() == link.key()) {

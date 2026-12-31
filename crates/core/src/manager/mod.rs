@@ -158,7 +158,7 @@ pub use code_workspace::WorkspaceImport;
 pub use browse::{DirEntry, DirListing, FoundProject, ProjectDiscovery};
 pub use stats::EstimateQuery;
 pub use avatars::MAX_AVATAR_BYTES;
-pub use conversation_links::links_enabled;
+pub use conversation_links::{PullRound, links_enabled};
 pub use project_clone::{CLONE_JOB, CLONE_SCOPE, CloneOptions, FETCH_JOB};
 pub use connections::TOOL_CALLS_DAYS;
 pub use packages::{Delivery, PackageState};

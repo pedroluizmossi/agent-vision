@@ -186,6 +186,8 @@ pub enum RunSource {
     PullOpened,
     PullUpdated,
     PullMerged,
+    ChecksFailed,
+    ChecksPassed,
     /// Uma tarefa falhou num projeto que o bot alcança.
     TaskFailed,
     /// A vigia dos work items viu um item novo num board de um projeto que o bot alcança.
@@ -202,6 +204,8 @@ impl RunSource {
             Self::PullOpened => "pull_opened",
             Self::PullUpdated => "pull_updated",
             Self::PullMerged => "pull_merged",
+            Self::ChecksFailed => "checks_failed",
+            Self::ChecksPassed => "checks_passed",
             Self::TaskFailed => "task_failed",
             Self::WorkItemAdded => "work_item_added",
             Self::PluginEvent => "plugin_event",
@@ -220,6 +224,8 @@ impl RunSource {
             Self::PullOpened => Some(TriggerEvent::PullOpened),
             Self::PullUpdated => Some(TriggerEvent::PullUpdated),
             Self::PullMerged => Some(TriggerEvent::PullMerged),
+            Self::ChecksFailed => Some(TriggerEvent::ChecksFailed),
+            Self::ChecksPassed => Some(TriggerEvent::ChecksPassed),
             Self::TaskFailed => Some(TriggerEvent::TaskFailed),
             Self::WorkItemAdded => Some(TriggerEvent::WorkItemAdded),
             Self::PluginEvent => Some(TriggerEvent::PluginEvent),
@@ -233,6 +239,8 @@ impl From<TriggerEvent> for RunSource {
             TriggerEvent::PullOpened => Self::PullOpened,
             TriggerEvent::PullUpdated => Self::PullUpdated,
             TriggerEvent::PullMerged => Self::PullMerged,
+            TriggerEvent::ChecksFailed => Self::ChecksFailed,
+            TriggerEvent::ChecksPassed => Self::ChecksPassed,
             TriggerEvent::TaskFailed => Self::TaskFailed,
             TriggerEvent::WorkItemAdded => Self::WorkItemAdded,
             TriggerEvent::PluginEvent => Self::PluginEvent,
@@ -332,6 +340,10 @@ pub enum TriggerEvent {
     PullUpdated,
     /// PR acompanhado foi mesclado.
     PullMerged,
+    /// Os checks (o CI) do último commit de um PR aberto falharam.
+    ChecksFailed,
+    /// Os checks do último commit de um PR aberto terminaram sem falha.
+    ChecksPassed,
     /// Uma tarefa terminou com falha num projeto que o bot alcança ([`Bot::reaches`]). Nunca a tarefa aberta por um
     /// bot nem uma subtarefa.
     TaskFailed,
@@ -363,9 +375,19 @@ impl PluginTrigger {
 }
 
 impl TriggerEvent {
+    /// Todos: o banco só devolve os gatilhos de um evento que está aqui.
+    pub const ALL: [Self; 8] = [
+        Self::PullOpened, Self::PullUpdated, Self::PullMerged, Self::ChecksFailed, Self::ChecksPassed, Self::TaskFailed, Self::WorkItemAdded, Self::PluginEvent,
+    ];
+
     /// Evento de PR (a vigia dos PRs dos provedores).
     pub fn is_pull(self) -> bool {
-        matches!(self, Self::PullOpened | Self::PullUpdated | Self::PullMerged)
+        self.is_checks() || matches!(self, Self::PullOpened | Self::PullUpdated | Self::PullMerged)
+    }
+
+    /// Evento do CI de um PR: além da lista, a vigia consulta os checks de cada um.
+    pub fn is_checks(self) -> bool {
+        matches!(self, Self::ChecksFailed | Self::ChecksPassed)
     }
 }
 
@@ -394,7 +416,7 @@ pub struct BotTrigger {
     pub enabled: bool,
     pub action: TriggerAction,
     /// Pedido da execução (ação `run`); aceita `{{bot.name}}` e `{{project.name}}` e as variáveis do evento: de PR,
-    /// `{{pull.url}}`, `{{pull.title}}`, `{{pull.number}}` e `{{pull.repo}}`; de tarefa que falhou, `{{task.title}}`,
+    /// `{{pull.url}}`, `{{pull.title}}`, `{{pull.number}}` e `{{pull.repo}}`, e nos do CI `{{pull.checks}}`; de tarefa que falhou, `{{task.title}}`,
     /// `{{task.id}}` e `{{task.error}}`; de item novo, `{{item.title}}`, `{{item.url}}`, `{{item.id}}` e
     /// `{{item.provider}}`; do de um plugin, `{{event.name}}`, `{{event.title}}`, `{{event.url}}` e `{{event.body}}`
     /// (`events::expand*`). Vazio: a missão basta.

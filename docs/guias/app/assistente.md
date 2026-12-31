@@ -281,7 +281,7 @@ apaga.
 - **Serviços:** "suba a API da Loja e veja se ela respondeu". Ele acha o serviço pelo nome, sobe e lê a saída. O serviço fica de pé quando a
   conversa acaba. O que usa credencial do cofre só você inicia, na [janela Serviços](../servicos.md).
 - **Workflows:** "rode a Revisão na Loja, com foco em segurança". A execução aparece em [Workflows](workflows.md) com a origem, e ele sabe dizer
-  em que passo ela está. A confirmação de um passo continua sendo sua, no **Aguardando você**.
+  em que passo ela está. Quando ela acaba, ele volta sozinho e conta o resultado. A confirmação de um passo continua sendo sua, no **Aguardando você**.
 - **Agendamentos:** "toda segunda às 9h, revise os PRs abertos da Loja". O cartão mostra quando roda, a primeira data e o pedido inteiro, e só
   o seu clique grava. Para mudar, diga o que muda: o resto fica como está. A hora é a do computador, como na [Agenda](agendamentos.md).
 - **Bots:** "peça ao Revisor para conferir o README". Se há um [bot](bots.md) com esse nome, o pedido vai a ele, com a missão e o acesso dele, e o

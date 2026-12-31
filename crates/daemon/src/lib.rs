@@ -39,6 +39,7 @@ pub mod update;
 mod tool_calls;
 mod tool_sources;
 mod origin;
+mod presence;
 mod problem_facts;
 mod usage;
 mod vault;
@@ -113,6 +114,8 @@ pub struct Config {
     pub bot_pr_watch_secs: u64,
     /// Intervalo da vigia dos pull requests das tarefas (`AV_TASK_PR_WATCH_SECS`, padrão 120; 0 desliga).
     pub task_pr_watch_secs: u64,
+    /// Quantas vezes menos as vigias que só alimentam a tela leem sem ninguém olhando (`AV_IDLE_WATCH_FACTOR`, padrão 5; 1 não muda nada).
+    pub idle_watch_factor: u32,
     /// Relógio dos agendamentos (`AV_SCHEDULES`, padrão ligado; `0` desliga).
     pub schedules: bool,
     /// Validade em horas do cache local de benchmarks (`AV_BENCHMARKS_TTL_HOURS`,
@@ -193,6 +196,7 @@ impl Config {
             work_watch_secs: work_watch::interval_from(std::env::var("AV_WORK_WATCH_SECS").ok().as_deref()),
             bot_pr_watch_secs: bots::watch_interval_from(std::env::var("AV_BOT_PR_WATCH_SECS").ok().as_deref()),
             task_pr_watch_secs: task_pulls::watch_interval_from(std::env::var("AV_TASK_PR_WATCH_SECS").ok().as_deref()),
+            idle_watch_factor: presence::factor_from(std::env::var("AV_IDLE_WATCH_FACTOR").ok().as_deref()),
             schedules: scheduler::enabled_from(std::env::var("AV_SCHEDULES").ok().as_deref()),
             benchmarks_ttl_hours: std::env::var("AV_BENCHMARKS_TTL_HOURS")
                 .ok()
@@ -224,6 +228,7 @@ impl Config {
             work_watch_secs: 0,
             bot_pr_watch_secs: 0,
             task_pr_watch_secs: 0,
+            idle_watch_factor: presence::DEFAULT_FACTOR,
             schedules: false,
             benchmarks_ttl_hours: benchmarks::DEFAULT_TTL_HOURS,
         }
@@ -329,7 +334,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     let command_results = terminal::auto_send::spawn(manager.clone(), state.terminals.reports.clone());
     let command_news = terminal::watch::spawn(manager.clone(), state.terminals.clone());
     let bot_pr_watch = bots::spawn_watch(manager.clone(), config.bot_pr_watch_secs);
-    let pull_watch = task_pulls::spawn_watch(manager.clone(), config.task_pr_watch_secs);
+    let pull_watch = task_pulls::spawn_watch(manager.clone(), config.task_pr_watch_secs, state.presence.clone());
     let scheduler = scheduler::spawn(manager.clone(), config.schedules);
     let work_sync = routes::work_sync::spawn(state);
     // Ao receber o sinal, para os serviços, os plugins e as CLIs das tarefas pelo grupo de processos
@@ -509,6 +514,8 @@ struct AppState {
     work_sync: std::sync::Arc<tokio::sync::Mutex<()>>,
     /// Vigia dos work items (`work_watch.rs`).
     work_watch: std::sync::Arc<work_watch::WorkWatch>,
+    /// Quem está olhando o app (`presence.rs`).
+    presence: std::sync::Arc<presence::Presence>,
     /// O cofre de segredos com o registro dos nomes (`vault.rs`, rotas em `routes/vault.rs`).
     vault: std::sync::Arc<vault::Vault>,
 }
@@ -525,6 +532,7 @@ struct SystemStatic {
     stdio_idle_secs: u64,
     bot_pr_watch_secs: u64,
     task_pr_watch_secs: u64,
+    idle_watch_factor: u32,
     schedules: bool,
     addr: SocketAddr,
     db_path: PathBuf,
@@ -618,6 +626,7 @@ pub(crate) fn router_parts(
             stdio_idle_secs: config.stdio_idle_secs,
             bot_pr_watch_secs: config.bot_pr_watch_secs,
             task_pr_watch_secs: config.task_pr_watch_secs,
+            idle_watch_factor: config.idle_watch_factor,
             schedules: config.schedules,
             addr: config.addr,
             db_path: config.db_path.clone(),
@@ -634,6 +643,7 @@ pub(crate) fn router_parts(
         api_stop: api_stop.clone(),
         work_sync: std::sync::Arc::default(),
         work_watch: std::sync::Arc::new(work_watch::WorkWatch::new(config.work_watch_secs)),
+        presence: presence::Presence::new(config.idle_watch_factor),
         vault,
     };
     // O assistente opera os serviços pelo core, e quem os roda é o daemon.

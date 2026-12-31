@@ -514,7 +514,7 @@ recent: Array<RecentRun>, };
 export type BotTrigger = { id: string, event: TriggerEvent, enabled: boolean, action: TriggerAction, 
 /**
  * Pedido da execução (ação `run`); aceita `{{bot.name}}` e `{{project.name}}` e as variáveis do evento: de PR,
- * `{{pull.url}}`, `{{pull.title}}`, `{{pull.number}}` e `{{pull.repo}}`; de tarefa que falhou, `{{task.title}}`,
+ * `{{pull.url}}`, `{{pull.title}}`, `{{pull.number}}` e `{{pull.repo}}`, e nos do CI `{{pull.checks}}`; de tarefa que falhou, `{{task.title}}`,
  * `{{task.id}}` e `{{task.error}}`; de item novo, `{{item.title}}`, `{{item.url}}`, `{{item.id}}` e
  * `{{item.provider}}`; do de um plugin, `{{event.name}}`, `{{event.title}}`, `{{event.url}}` e `{{event.body}}`
  * (`events::expand*`). Vazio: a missão basta.
@@ -3035,7 +3035,7 @@ account: string | null, };
 /**
  * De onde veio uma execução do bot ([`BotRunInput`]); vai em `meta` `bot.source`.
  */
-export type RunSource = "manual" | "schedule" | "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added" | "plugin_event";
+export type RunSource = "manual" | "schedule" | "pull_opened" | "pull_updated" | "pull_merged" | "checks_failed" | "checks_passed" | "task_failed" | "work_item_added" | "plugin_event";
 
 /**
  * `GET /api/run-defaults`. `saved: false`: o usuário ainda não gravou nenhum (o app manda os que tinha guardado).
@@ -4435,7 +4435,7 @@ export type TriggerAction = "run" | "workflow";
 /**
  * Quando um gatilho dispara.
  */
-export type TriggerEvent = "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added" | "plugin_event";
+export type TriggerEvent = "pull_opened" | "pull_updated" | "pull_merged" | "checks_failed" | "checks_passed" | "task_failed" | "work_item_added" | "plugin_event";
 
 export type TurnSetting = "model" | "effort" | "autonomy";
 
@@ -4648,7 +4648,7 @@ export type WaitReason = "schedule" | "dependency" | "slot" | "paused" | "subtas
 export type WarmOutcome = "opened" | "already_open" | "no_slot" | "busy" | "no_session" | "unsupported" | "failed";
 
 /**
- * Uma espera de uma conversa por uma tarefa, um chat, a queda de um serviço ou os checks de um pull request.
+ * Uma espera de uma conversa por uma tarefa, um chat, uma execução de workflow, a queda de um serviço ou os checks de um pull request.
  */
 export type Watch = { id: string, 
 /**
@@ -4656,13 +4656,17 @@ export type Watch = { id: string,
  */
 waiter: string, 
 /**
- * A tarefa; num serviço, a execução dele.
+ * A tarefa; num serviço ou num workflow, a execução dele.
  */
 target: string, 
 /**
  * O alvo é a execução de um serviço.
  */
 service: boolean, 
+/**
+ * O alvo é a execução de um workflow.
+ */
+workflow: boolean, 
 /**
  * O endereço do pull request, se o alvo são os checks dele; `target` é só um id tirado do endereço.
  */
@@ -4685,15 +4689,20 @@ export type WatchItem = { watch: string, target: string, title: string, outcome:
  */
 service: boolean, 
 /**
+ * O alvo é a execução de um workflow.
+ */
+workflow: boolean, 
+/**
  * O endereço do pull request, se a espera era pelos checks dele.
  */
 pull?: string, 
 /**
- * O estado do alvo na hora do aviso. `null`: foi apagado, ou é um serviço ou um pull request.
+ * O estado do alvo na hora do aviso. `null`: foi apagado, ou não é uma tarefa.
  */
 status: TaskStatus | null, 
 /**
- * O começo da resposta final do alvo; num serviço, com que código ele saiu; num pull request, a conta dos checks.
+ * O começo da resposta final do alvo; num workflow, como acabou cada passo e a última saída; num serviço, com que código ele saiu;
+ * num pull request, a conta dos checks.
  */
 summary: string | null, };
 

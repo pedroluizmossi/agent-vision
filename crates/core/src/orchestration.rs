@@ -934,10 +934,16 @@ pub const WATCH_TOOLS: &[Tool] = &[
         doc: "Pede para ser avisado quando uma tarefa ou um chat que você não delegou terminar, falhar, for cancelado ou parar \
               numa pergunta. Depois encerre o turno: o agent-vision abre outro em você quando acontecer ou quando o prazo \
               acabar. Use em vez de consultar de tempos em tempos ou de deixar um comando esperando. Se o alvo já parou, a \
-              resposta traz o resultado na hora. Cada pedido avisa uma vez só. O que você delegou já chega sozinho. Com o endereço de \
-              um pull request, espera os checks (o CI) dele: avisa quando todos terminarem ou na primeira falha.",
+              resposta traz o resultado na hora. Cada pedido avisa uma vez só. O que você delegou já chega sozinho. Com o id de uma \
+              execução de workflow, espera o fim dela. Com o endereço de um pull request, espera os checks (o CI) dele: avisa quando \
+              todos terminarem ou na primeira falha.",
         params: &[
-            param("id", ParamKind::Text, true, "Id da tarefa ou do chat (ou o começo dele), ou o endereço de um pull request. `watch_list` mostra os que você alcança."),
+            param(
+                "id",
+                ParamKind::Text,
+                true,
+                "Id da tarefa, do chat ou da execução de workflow (ou o começo dele), ou o endereço de um pull request. `watch_list` mostra os que você alcança.",
+            ),
             param(
                 "timeout_minutes",
                 ParamKind::Number,
@@ -948,8 +954,8 @@ pub const WATCH_TOOLS: &[Tool] = &[
     },
     Tool {
         name: "watch_list",
-        doc: "Mostra as suas esperas abertas (em `watches`) e as tarefas e os chats em andamento que você pode acompanhar (em \
-              `can_watch`).",
+        doc: "Mostra as suas esperas abertas (em `watches`) e as tarefas, os chats e as execuções de workflow (`workflow`) em andamento \
+              que você pode acompanhar (em `can_watch`).",
         params: &[],
     },
     Tool {
@@ -960,8 +966,8 @@ pub const WATCH_TOOLS: &[Tool] = &[
 ];
 
 /// Orientação que o servidor MCP entrega junto com [`WATCH_TOOLS`].
-pub const WATCH_INSTRUCTIONS: &str = "Para continuar só depois que uma tarefa ou um chat que você não delegou parar, chame \
-`watch` com o id e encerre o turno: o agent-vision abre outro com o que aconteceu. Para esperar o CI de um pull request, passe o \
+pub const WATCH_INSTRUCTIONS: &str = "Para continuar só depois que uma tarefa ou um chat que você não delegou parar, ou uma execução de \
+workflow acabar, chame `watch` com o id e encerre o turno: o agent-vision abre outro com o que aconteceu. Para esperar o CI de um pull request, passe o \
 endereço dele ao `watch`, em vez de `gh pr checks --watch` ou `sleep`.";
 
 const SERVICE_NAME: Param = param("name", ParamKind::Text, true, "O nome do serviço, como `services` lista.");
@@ -1194,7 +1200,10 @@ pub async fn question(mgr: &Manager, caller: Uuid, tool: &str, args: &Value) -> 
 }
 
 fn watch_json(watch: &Watch) -> Value {
-    json!({ "id": watch.id, "target": watch.target, "service": watch.service, "pull": watch.pull, "title": watch.title, "state": watch.state, "outcome": watch.outcome, "deadline": watch.deadline })
+    json!({
+        "id": watch.id, "target": watch.target, "service": watch.service, "workflow": watch.workflow, "pull": watch.pull, "title": watch.title,
+        "state": watch.state, "outcome": watch.outcome, "deadline": watch.deadline,
+    })
 }
 
 fn watch_minutes(args: &Value) -> Result<Option<f64>, ManagerError> {
@@ -1239,7 +1248,7 @@ pub fn watch(mgr: &Manager, caller: Uuid, tool: &str, args: &Value) -> Result<St
                 watching_json(&mgr.watch(caller, required(args, "id")?, watch_minutes(args)?)?)
             }
             "watch_list" => {
-                let tasks: Vec<Value> = mgr
+                let mut open: Vec<Value> = mgr
                     .watchable(caller)?
                     .iter()
                     .map(|(task, project)| {
@@ -1253,7 +1262,10 @@ pub fn watch(mgr: &Manager, caller: Uuid, tool: &str, args: &Value) -> Result<St
                         })
                     })
                     .collect();
-                json!({ "watches": mgr.watches(caller)?.iter().map(watch_json).collect::<Vec<_>>(), "can_watch": tasks })
+                open.extend(mgr.watchable_runs(caller)?.iter().map(|(run, project)| {
+                    json!({ "id": run.id, "title": run.label(), "project": project, "workflow": true, "status": run.status })
+                }));
+                json!({ "watches": mgr.watches(caller)?.iter().map(watch_json).collect::<Vec<_>>(), "can_watch": open })
             }
             "watch_cancel" => {
                 let id = required(args, "id")?.to_ascii_lowercase();

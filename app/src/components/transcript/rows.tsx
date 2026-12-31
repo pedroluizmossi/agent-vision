@@ -14,6 +14,7 @@ import type { NoticeLine, TechnicalLine } from "@/lib/transcript";
 import { Markdown } from "@/components/Content";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Disclosure } from "@/components/Disclosure";
+import { validateRootSearch } from "@/router-search";
 
 /** Onde a conversa continuou: o que vem abaixo foi escrito no terminal, ou voltou a ser do app. */
 export function SectionDivider({ section }: { section: "terminal" | "app" }) {
@@ -148,6 +149,7 @@ export function WatchedRow({ items }: { items: WatchItem[] }) {
                 {item.status ? (
                   <Link to="/tasks/$taskId" params={{ taskId: item.target }} search={(s) => s} className="min-w-0 truncate">{item.title}</Link>
                 ) : item.pull ? <a href={item.pull} target="_blank" rel="noreferrer" className="min-w-0 truncate">{item.title}</a>
+                  : item.workflow ? <Link to="/workflows" search={(s) => ({ ...validateRootSearch(s), tab: "runs", run: item.target })} className="min-w-0 truncate">{item.title}</Link>
                   : <span className="min-w-0 truncate">{item.title}</span>}
                 <span className="text-muted-fg shrink-0 text-xs">{t(`watch.outcome.${item.outcome}`)}</span>
               </span>

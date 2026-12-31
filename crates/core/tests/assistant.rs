@@ -1266,6 +1266,9 @@ async fn o_workflow_roda_em_nome_da_conversa_e_so_a_execucao_dela_para_sem_cliqu
     assert!(mgr.assistant_actions(chat.id).unwrap().is_empty());
     let started = parsed(&mgr.assistant_call(chat.id, "workflow_run", &run(json!(["alvo=a branch x"]))).await.unwrap());
     let id: Uuid = started["run"].as_str().unwrap().parse().unwrap();
+    // O fim volta sozinho para a conversa que pediu.
+    assert!(started["next"].as_str().unwrap().contains("sozinho"), "{started}");
+    assert_eq!(mgr.watches(chat.id).unwrap().iter().map(|w| (w.target, w.workflow)).collect::<Vec<_>>(), [(id, true)]);
     let made = mgr.workflow_run(id).unwrap().run;
     assert_eq!((made.origin, made.origin_id, made.project), (Some(av_core::workflows::WorkflowRunOrigin::Assistant), Some(chat.id), project.id));
     assert_eq!(mgr.assistant_actions(chat.id).unwrap()[0].summary, "Rodar o workflow Revisão em App (alvo: a branch x)");

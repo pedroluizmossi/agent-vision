@@ -518,7 +518,7 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"feito: '"
         let refused = watch(id.to_string()).await;
         assert_eq!(refused["isError"], true, "{refused}");
         let text = refused["content"][0]["text"].as_str().unwrap();
-        assert!(text.contains(&format!("nenhuma tarefa ou chat com id `{id}` ao seu alcance")), "{text}");
+        assert!(text.contains(&format!("nenhuma tarefa, chat ou execução de workflow com id `{id}` ao seu alcance")), "{text}");
     }
 
     for id in [near, other] {

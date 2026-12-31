@@ -193,7 +193,7 @@ export function diagnosticReport(input: ReportInput, { hidePaths }: { hidePaths:
       ["db_backup", system.db_backup],
       ["session_scan_secs", system.session_scan_secs], ["session_watch_secs", system.session_watch_secs],
       ["work_watch_secs", system.work_watch_secs], ["bot_pr_watch_secs", system.bot_pr_watch_secs],
-      ["task_pr_watch_secs", system.task_pr_watch_secs], ["schedules_enabled", system.schedules_enabled],
+      ["task_pr_watch_secs", system.task_pr_watch_secs], ["idle_watch_factor", system.idle_watch_factor], ["schedules_enabled", system.schedules_enabled],
       ["service_stop_secs", system.service_stop_secs], ["service_health_secs", system.service_health_secs],
       ["task_services_max", system.task_services_max], ["credential_ttl_secs", system.credential_ttl_secs],
       ["stdio_idle_secs", system.stdio_idle_secs], ["tool_output_chars", system.tool_output_chars],

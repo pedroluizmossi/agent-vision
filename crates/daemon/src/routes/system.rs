@@ -181,7 +181,7 @@ const PANEL_ENV: &[&str] = &[
     "AV_LIVE_SESSIONS", "AV_LIVE_IDLE_SECS", "AV_LIVE_BACKGROUND_SECS", "AV_PERMISSION_TIMEOUT_SECS",
     "AV_BOT_RUNS_PER_HOUR", "AV_ASSISTANT_ACTIONS_PER_HOUR",
     "AV_SESSION_SCAN_SECS", "AV_SESSION_WATCH_SECS", "AV_WORK_WATCH_SECS", "AV_BOT_PR_WATCH_SECS",
-    "AV_TASK_PR_WATCH_SECS", "AV_SCHEDULES",
+    "AV_TASK_PR_WATCH_SECS", "AV_IDLE_WATCH_FACTOR", "AV_SCHEDULES",
     "AV_SERVICE_STOP_SECS", "AV_SERVICE_HEALTH_SECS", "AV_TASK_SERVICES_MAX", "AV_JDK_DIRS",
     "AV_CREDENTIAL_TTL_SECS", "AV_STDIO_IDLE_SECS", "AV_TOOL_OUTPUT_CHARS", "AV_CLAUDE_PLAN_TOOLS", "AV_AGENT_PLAN", "AV_SIBLING_NOTES", "AV_CODEX_REASONING_SUMMARY", "AV_CLAUDE_THINKING_SUMMARY", "AV_AGENT_QUESTIONS", "AV_CONVERSATION_LINKS", "AV_PANEL_FIXES",
     "AV_CLAUDE_HOMES", "AV_LIMITS_DIR",
@@ -233,6 +233,8 @@ struct SystemInfo {
     /// Vigia de PRs dos bots (`AV_BOT_PR_WATCH_SECS`): relê os PRs acompanhados.
     bot_pr_watch_secs: u64,
     task_pr_watch_secs: u64,
+    /// Quantas vezes menos as vigias leem sem ninguém olhando (`AV_IDLE_WATCH_FACTOR`).
+    idle_watch_factor: u32,
     /// Relógio dos agendamentos (`AV_SCHEDULES`): desligado, nada roda sozinho na hora marcada.
     schedules_enabled: bool,
     benchmarks: serde_json::Value,
@@ -336,6 +338,7 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         work_watch_secs: s.work_watch.status().interval_secs,
         bot_pr_watch_secs: s.system.bot_pr_watch_secs,
         task_pr_watch_secs: s.system.task_pr_watch_secs,
+        idle_watch_factor: s.system.idle_watch_factor,
         schedules_enabled: s.system.schedules,
         benchmarks: s.benchmarks.system_info(&s.manager).await,
         shell: shell.program.display().to_string(),
