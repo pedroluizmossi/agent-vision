@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { DownloadIcon, GitBranchIcon, GitMergeIcon, SendIcon, Trash2Icon, XIcon } from "lucide-react";
@@ -27,7 +27,7 @@ import { api, isIdle, isSettled, type FileDiff, type Task, type TaskWorktree } f
 import { saveBlob } from "@/lib/image-actions";
 import { canResume } from "@/lib/bulk";
 import { refreshTaskCommands } from "@/lib/command-results";
-import { isStartUnknown, useDiscardWorktree, useMergeWorktree, useTaskReview } from "@/lib/daemon";
+import { isStartUnknown, keys, useDiscardWorktree, useMergeWorktree, useTaskReview } from "@/lib/daemon";
 import { FilePatch, type PatchComments } from "./FilePatch";
 import { reviewMessage, type ReviewComment } from "@/lib/review-comments";
 import { PlainButton } from "@/components/PlainButton";
@@ -61,6 +61,13 @@ export function ReviewDialog({
   // O merge segue o histórico do git e não depende da base: sem o diff, ele continua valendo, como no daemon.
   const blind = isStartUnknown(all.error);
   const queryClient = useQueryClient();
+  // O turno acabou (ou outro começou) com a revisão montada: a pasta mudou, e o merge levaria o que a tela não mostrou.
+  const seenStatus = useRef(task.status);
+  useEffect(() => {
+    if (seenStatus.current === task.status) return;
+    seenStatus.current = task.status;
+    void queryClient.invalidateQueries({ queryKey: keys.review(task.id) });
+  }, [queryClient, task.id, task.status]);
   const merge = useMergeWorktree();
   const discard = useDiscardWorktree();
   const data = review.data;
