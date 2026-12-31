@@ -59,15 +59,61 @@ function place(points: readonly Point[], width: number, taken: readonly Box[]): 
   return spots.find(free) ?? spots[0] ?? { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 };
 }
 
+/** O que custa tocar um cartão: mais do que qualquer volta. E cada canto, para a linha não dobrar à toa. */
+const CROSSED = 100_000;
+const CORNER = 20;
+
+/** O caminho mais barato entre `a` e `b`, saindo e entrando por cima ou por baixo. `channels` são os vãos por onde ele pode descer. */
+function cheapest(a: Box, b: Box, ax: number, bx: number, lane: number, channels: readonly number[], all: readonly Box[]): Point[] {
+  const exits = (box: Box, x: number) => [[box.y + box.height, lane], [box.y, -lane]].map(([y, out]) => [[x, y!], [x, y! + out!]] as const);
+  const detour = (x: number) => Math.abs(x - ax) + Math.abs(x - bx);
+  // Do desvio menor ao maior: achado um caminho, os vãos mais longe já custam mais do que ele e ninguém os confere.
+  const near = [...new Set(channels)].filter((x) => x !== ax && x !== bx).sort((one, other) => detour(one) - detour(other));
+  let best: { points: Point[]; cost: number } | null = null;
+  const consider = (points: Point[], base: number) => {
+    let cost = base;
+    for (let n = 1; n < points.length; n += 1) for (const box of all) {
+      if (!hits(box, points[n - 1]!, points[n]!)) continue;
+      cost += CROSSED;
+      if (best && cost >= best.cost) return;
+    }
+    if (!best || cost < best.cost) best = { points, cost };
+  };
+  for (const [start, leave] of exits(a, ax)) {
+    for (const [end, enter] of exits(b, bx)) {
+      const path = (x: number) => corners([start, leave, [x, leave[1]], [x, enter[1]], enter, end]);
+      for (const x of [ax, bx]) {
+        const points = path(x);
+        consider(points, length(points) + points.length * CORNER);
+      }
+      // O que qualquer vão paga nesta saída e nesta entrada: os cartões que os dois trechos fixos já tocam e a altura.
+      const fixed = all.filter((box) => hits(box, start, leave) || hits(box, enter, end)).length * CROSSED
+        + 2 * lane + Math.abs(leave[1] - enter[1]) + (leave[1] === enter[1] ? 4 : 6) * CORNER;
+      for (const x of near) {
+        if (fixed + detour(x) >= best!.cost) break;
+        const points = path(x);
+        consider(points, length(points) + points.length * CORNER);
+      }
+    }
+  }
+  return best!.points;
+}
+
+/** O último desenho: a tela se refaz por muito mais do que a posição dos cartões. */
+let last: { key: string; routes: Route[] } | null = null;
+
 /**
  * Uma linha por par de `pairs`: sai de cima ou de baixo de um cartão, corre deitada até um vão, desce por ele e entra no
  * outro. Vale a mais curta que não toca nenhum cartão; se todas tocam (cartões arrastados uns sobre os outros), a que toca menos.
  * `lines` são os trechos das linhas da árvore que a contagem não cobre.
  */
 export function routeEdges(boxes: ReadonlyMap<string, Box>, pairs: readonly { from: string; to: string; label: number }[], avoid: readonly Box[] = [], lines: readonly Box[] = []): Route[] {
+  if (pairs.length === 0) return [];
+  const key = JSON.stringify([[...boxes], pairs, avoid, lines]);
+  if (last?.key === key) return last.routes;
   const all = [...boxes.values(), ...avoid];
   const labels: Box[] = [];
-  return pairs.map(({ from, to, label }, i) => {
+  const routes = pairs.map(({ from, to, label }, i) => {
     const [a, b] = [boxes.get(from)!, boxes.get(to)!];
     // Linhas diferentes correm lado a lado, sem se cobrir.
     const lane = LANE + (i % 4) * STEP;
@@ -76,22 +122,12 @@ export function routeEdges(boxes: ReadonlyMap<string, Box>, pairs: readonly { fr
     // Fora do meio do cartão, por onde passa a linha da árvore.
     const side = Math.sign(middle(b) - middle(a)) || 1;
     const port = (box: Box, way: number) => middle(box) + way * (40 + (i % 4) * 14);
-    const exits = (box: Box, x: number) => [[box.y + box.height, lane], [box.y, -lane]].map(([y, out]) => [[x, y!], [x, y! + out!]] as const);
-    const channels = [port(a, side), port(b, -side), ...all.flatMap((box) => [box.x - GAP + shift, box.x + box.width + GAP + shift])];
-    let best: { points: Point[]; cost: number } | null = null;
-    for (const [start, leave] of exits(a, port(a, side))) {
-      for (const [end, enter] of exits(b, port(b, -side))) {
-        for (const x of channels) {
-          const points = corners([start, leave, [x, leave[1]], [x, enter[1]], enter, end]);
-          const crossed = points.slice(1).reduce((sum, point, n) => sum + all.filter((box) => hits(box, points[n]!, point)).length, 0);
-          const cost = crossed * 100_000 + length(points) + points.length * 20;
-          if (!best || cost < best.cost) best = { points, cost };
-        }
-      }
-    }
-    const { points } = best!;
+    const channels = all.flatMap((box) => [box.x - GAP + shift, box.x + box.width + GAP + shift]);
+    const points = cheapest(a, b, port(a, side), port(b, -side), lane, channels, all);
     const spot = place(points, label, [...all, ...lines, ...labels]);
     labels.push({ x: spot.x - label / 2, y: spot.y - LABEL_HEIGHT / 2, width: label, height: LABEL_HEIGHT });
     return { path: draw(points), label: spot };
   });
+  last = { key, routes };
+  return routes;
 }

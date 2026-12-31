@@ -2279,6 +2279,11 @@ impl Runner {
             _ => {}
         }
 
+        // A resposta que uma ferramenta leu entra logo depois do resultado dela e, no máximo, antes do fim do turno.
+        let answers_after = matches!(kind, EventKind::ToolResult { .. });
+        if matches!(kind, EventKind::Result { .. }) {
+            self.log_read_answers();
+        }
         self.seq += 1;
         self.pending.push(TaskEvent {
             task_id: self.task.id,
@@ -2286,6 +2291,9 @@ impl Runner {
             ts: at,
             kind,
         });
+        if answers_after {
+            self.log_read_answers();
+        }
         if !measured.is_empty() {
             self.save_usage(self.turn_usage.len(), &measured);
             self.turn_usage.extend(measured);
@@ -2299,6 +2307,13 @@ impl Runner {
             self.save();
         } else if !self.batching {
             self.flush_events();
+        }
+    }
+
+    fn log_read_answers(&mut self) {
+        for kind in self.mgr.take_read_answers(self.task.id) {
+            self.seq += 1;
+            self.pending.push(TaskEvent { task_id: self.task.id, seq: self.seq, ts: Utc::now(), kind });
         }
     }
 
@@ -2420,6 +2435,7 @@ impl Runner {
         };
         self.task.waiting = None;
         self.task.retry = None;
+        self.log_read_answers();
         // O contexto deste turno, uma vez só: `Task.context` guarda só o último.
         if let Some(c) = self.task.context.filter(|_| std::mem::take(&mut self.context_seen)) {
             self.seq += 1;

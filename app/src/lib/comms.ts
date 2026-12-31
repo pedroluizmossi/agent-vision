@@ -1,4 +1,4 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery, type QueryClient } from "@tanstack/react-query";
 import { api, type AgentKind, type AgentMessage, type CommsTree, type CommsView, type MessageStatus, type NodeRef, type Task } from "@/api";
 import { hueColor, nameHash } from "@/lib/project-color";
 
@@ -32,6 +32,16 @@ const treeQuery = (node: NodeRef) => ({
   staleTime: node.kind === "session" ? SESSION_STALE : Infinity,
   refetchInterval: node.kind === "session" ? SESSION_REFRESH : (false as const),
   retry: false,
+});
+
+/** Algo mudou nestas tarefas: refaz a comunicação delas. A árvore inteira, já lida, em que nenhuma está continua valendo. */
+export const refreshComms = (qc: QueryClient, ids: readonly (string | null | undefined)[]) => qc.invalidateQueries({
+  queryKey: [COMMS_KEY],
+  predicate: ({ queryKey, state }) => {
+    if (!String(queryKey[2]).startsWith("task:")) return false;
+    const tree = queryKey[1] === "tree" ? state.data as CommsTree | undefined : undefined;
+    return !tree || tree.truncated || tree.nodes.some(({ node }) => ids.includes(node.id));
+  },
 });
 
 export function useCommsTree(node: NodeRef, enabled = true) {

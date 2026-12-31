@@ -162,7 +162,8 @@ pub(super) fn search_sql(query: String, scope: &StoreFilter) -> (String, Vec<Val
                  SELECT hit, score, ROW_NUMBER() OVER (PARTITION BY task_id ORDER BY score, hit) AS n FROM hits
              ) WHERE n <= 3 ORDER BY score, hit LIMIT 500
          )
-         SELECT s.task_id, s.seq, s.kind, snippet(search, 3, ?, ?, '…', 16), t.data
+         SELECT s.task_id, s.seq, s.kind, snippet(search, 3, ?, ?, '…', 16), t.data,
+             CASE WHEN s.kind = 'user_message' THEN (SELECT json_extract(e.data, '$.author.name') FROM events e WHERE e.task_id = s.task_id AND e.seq = s.seq) END
          FROM search s CROSS JOIN best ON best.hit = s.rowid JOIN tasks t ON t.id = s.task_id
          WHERE search MATCH ?1 ORDER BY best.score, best.hit",
     );
@@ -193,13 +194,14 @@ impl Store {
                     r.get::<_, String>(2)?,
                     r.get::<_, String>(3)?,
                     r.get::<_, String>(4)?,
+                    r.get::<_, Option<String>>(5)?,
                 ))
             },
         )?;
         let mut out: Vec<SearchResult> = Vec::new();
         for row in rows {
-            let (task_id, seq, kind, snippet, data) = row?;
-            let hit = SearchHit { seq: seq as u64, kind, snippet };
+            let (task_id, seq, kind, snippet, data, author) = row?;
+            let hit = SearchHit { seq: seq as u64, kind, snippet, author };
             if let Some(result) = out.iter_mut().find(|r| r.task.id.to_string() == task_id) {
                 if result.hits.len() < 3 {
                     result.hits.push(hit);

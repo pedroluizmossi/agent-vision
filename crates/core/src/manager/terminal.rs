@@ -334,6 +334,9 @@ impl Manager {
                 };
                 mark.push(task.id, at, kind);
             }
+            for kind in self.take_read_answers(task.id) {
+                mark.push(task.id, Utc::now(), kind);
+            }
         }
         self.flush_terminal(mark);
     }

@@ -105,7 +105,9 @@ pub(super) async fn send_message(
         // Só uma mensagem do próprio usuário leva o resultado dos comandos que ele executou pela conversa (ADR 0068).
         // O autor sai do log, nunca do cliente.
         let author = body.resend.map(|seq| m.author_of(id, seq, &body.text)).transpose()?.flatten();
-        let taken = if from_user && author.is_none() && body.panel.is_none() && !is_cli_command(&body.text) { pending.take(id) } else { None };
+        // Repetir o que o assistente escreveu não torna o pedido do usuário (`asked_by_user`), como no envio original.
+        let from_user = from_user && author.is_none();
+        let taken = if from_user && body.panel.is_none() && !is_cli_command(&body.text) { pending.take(id) } else { None };
         let note = taken.as_ref().map(Taken::note);
         let mut task = if body.queue {
             let options = av_core::MessageOptions { attachments, effort: body.effort, enter_turn: body.enter_turn, note, from_user, author, ..Default::default() };

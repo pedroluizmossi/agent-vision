@@ -4,7 +4,8 @@
 //!   provado pelo token da tarefa no MCP. **Nenhuma ferramenta responde**: responder é a rota do token mestre.
 //! - **A resposta é uma mensagem comum**: abre um turno na tarefa parada ou entra na fila da que está rodando.
 //! - Se o agent a lê antes, por `question_status` ou `question_wait`, ela sai da fila, para não chegar duas vezes. A que
-//!   leva mais do que a ferramenta mostra (anexo, esforço, texto cortado) fica na fila.
+//!   leva mais do que a ferramenta mostra (anexo, esforço, texto cortado) fica na fila. A do assistente ou de um bot lida
+//!   assim entra na conversa mesmo assim, com o autor, no meio do turno ([`Manager::take_read_answers`], ADR 0114).
 //! - O turno que acaba com pergunta aberta deixa a tarefa em `asking`, como o que termina com "Pergunta:": o trabalho não
 //!   acabou.
 //! - Tudo sob `claims`, como a fila.
@@ -15,7 +16,7 @@ use uuid::Uuid;
 
 use super::chat::{MessageOptions, TurnOrigin};
 use super::{Manager, ManagerError, Result};
-use crate::model::{BusMessage, Task, TaskStatus};
+use crate::model::{BusMessage, EventKind, Task, TaskStatus};
 use crate::questions::{AgentQuestion, MAX_KEPT, MAX_OPEN, QuestionAnswer, QuestionInput, QuestionState};
 use crate::store::off_runtime;
 
@@ -148,6 +149,7 @@ impl Manager {
             Err(_) if !options.attachments.is_empty() && answer.option.is_none() => "veja o anexo".to_owned(),
             text => text.map_err(ManagerError::Invalid)?,
         };
+        let author = options.author.clone();
         let extra = !options.attachments.is_empty() || options.effort.is_some() || options.note.is_some();
         let prompt = options.with_note(format!("Resposta à pergunta #{number} (\"{}\"): {text}", question.text));
         let sent = if before.status.is_idle() && !self.engaged(id) {
@@ -161,6 +163,7 @@ impl Manager {
         self.change_questions(id, |task| {
             if let Some(question) = task.questions.iter_mut().find(|q| q.number == number) {
                 let whole = question.answered(&text);
+                question.author = author;
                 question.message = message.filter(|_| whole && !extra);
             }
         })
@@ -177,14 +180,27 @@ impl Manager {
         let wanted = |q: &AgentQuestion| number.is_none_or(|n| n == q.number);
         let read: Vec<Uuid> = task.questions.iter().filter(|q| wanted(q) && unread(&task, q)).filter_map(|q| q.message).collect();
         if !read.is_empty() {
+            // Sem isto, nada na conversa diria que não foi o usuário quem respondeu.
+            let authored: Vec<EventKind> = task.queue.iter().filter(|q| read.contains(&q.id) && q.author.is_some()).map(|q| EventKind::UserMessage {
+                text: q.text.clone(), attachments: Vec::new(), message_id: None, from: q.from, author: q.author.clone(),
+            }).collect();
             read.iter().for_each(|item| self.forget_send_now(id, *item));
             task = self.change_questions(id, |task| {
                 // A resposta entra no turno agora, como uma mensagem.
                 task.asked_by_user &= task.queue.iter().all(|q| q.from_user || !read.contains(&q.id));
                 task.queue.retain(|q| !read.contains(&q.id));
             })?;
+            if !authored.is_empty() {
+                self.inner.read_answers.lock().unwrap().entry(id).or_default().extend(authored);
+            }
         }
         Ok(task.questions.into_iter().filter(wanted).collect())
+    }
+
+    /// As respostas de outro autor que o agent leu por uma ferramenta e ainda não estão no log. Quem as grava é quem numera os
+    /// eventos do turno.
+    pub(super) fn take_read_answers(&self, id: Uuid) -> Vec<EventKind> {
+        self.inner.read_answers.lock().unwrap().remove(&id).unwrap_or_default()
     }
 
     /// Espera uma resposta (da `number`, ou de qualquer uma que o agent ainda não leu) até `wait`, no máximo [`MAX_WAIT`].

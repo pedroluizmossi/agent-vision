@@ -409,10 +409,11 @@ export function flowElements({ cards, talks, names, reviews, selection, onSelect
       const last = messages.at(-1);
       const name = (key: string) => labels[cards.findIndex((card) => card.key === key)]!;
       const arrow = { type: MarkerType.ArrowClosed, color: stroke };
+      const title = `${name(from)} ${both ? "↔" : "→"} ${name(to)}: ${talkText({ messages })}`;
       return {
         id: `talk:${from}|${to}`, source: from, target: to, type: narrow ? "smoothstep" : "talk",
         // `open`: quem recebeu a última, para a tela que abre uma conversa em vez da troca.
-        data: { from, to, open: last ? receiverKey(last) : to, title: `${name(from)} ${both ? "↔" : "→"} ${name(to)}: ${talkText({ messages })}`, route: routes[i] },
+        data: { from, to, open: last ? receiverKey(last) : to, title, route: routes[i] }, ariaLabel: title,
         sourceHandle: narrow ? "right" : "bottom", targetHandle: narrow ? "right" : "bottom",
         label: narrow ? count(messages.length) : talkText({ messages }),
         labelStyle: { fill: "var(--color-fg)", fontSize: 11 },

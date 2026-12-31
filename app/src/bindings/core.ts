@@ -231,6 +231,10 @@ reason?: string, state: QuestionState,
  */
 answer?: string, 
 /**
+ * Quem escreveu a resposta, se não foi o usuário (ADR 0114).
+ */
+author?: MessageAuthor, 
+/**
  * A mensagem da fila que leva a resposta, se ela não saiu na hora e não tem nada além do que está em `answer`.
  */
 message?: string, created_at: string, };
@@ -3222,7 +3226,11 @@ kind: string,
 /**
  * Trecho com o que casou entre `\u{2}` e `\u{3}`.
  */
-snippet: string, };
+snippet: string, 
+/**
+ * Numa mensagem do assistente ou de um bot, o nome de quem a escreveu (ADR 0114).
+ */
+author?: string, };
 
 /**
  * Uma tarefa encontrada pela busca (`GET /api/search`), com os trechos que casaram.

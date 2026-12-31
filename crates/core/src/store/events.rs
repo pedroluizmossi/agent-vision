@@ -13,6 +13,15 @@ pub(super) fn insert_event(conn: &Connection, event: &TaskEvent) -> anyhow::Resu
     Ok(())
 }
 
+/// Só as mensagens com autor (ADR 0114), que são poucas: achar as de uma conversa em outras tarefas não lê o log delas.
+/// A condição não interpreta o JSON, para o índice nascer rápido num log grande; a consulta precisa repeti-la igual.
+pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS events_author ON events(json_extract(data, '$.author.task')) WHERE instr(data, '\"author\":{') > 0;",
+    )?;
+    Ok(())
+}
+
 impl Store {
     pub fn append_event(&self, event: &TaskEvent) -> anyhow::Result<()> {
         self.append_events(std::slice::from_ref(event))

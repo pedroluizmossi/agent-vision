@@ -379,23 +379,19 @@ impl Store {
         Ok((events, self.notes_received(&ids)?))
     }
 
-    /// O que o assistente e os bots da árvore escreveram a tarefas de outras: o log só o guarda no destino, e o registro dos
-    /// pedidos deles diz qual é.
+    /// O que o assistente e os bots da árvore escreveram a tarefas de outras: o log só o guarda no destino.
     pub(crate) fn authored_elsewhere(&self, tree: &[Task]) -> anyhow::Result<Vec<TaskEvent>> {
         let ids = serde_json::to_string(&tree.iter().map(|t| t.id).collect::<Vec<_>>())?;
-        let conn = self.read();
-        let mut stmt = conn.prepare(
+        // Sai do índice `events_author`.
+        let mut events: Vec<TaskEvent> = super::json_rows(
+            &self.read(),
             "SELECT e.data FROM events e
-             WHERE e.task_id IN (
-                     SELECT json_extract(a.arguments, '$.id') FROM assistant_actions a
-                     WHERE a.task_id IN (SELECT value FROM json_each(?1)) AND a.tool IN ('task_message', 'question_answer') AND a.state = 'done')
+             WHERE instr(data, '\"author\":{') > 0 AND json_extract(data, '$.author.task') IN (SELECT value FROM json_each(?1))
                AND e.task_id NOT IN (SELECT value FROM json_each(?1))
-               AND e.data LIKE '%\"type\":\"user_message\"%' AND e.data LIKE '%\"author\":%'
              ORDER BY e.task_id, e.seq",
+            [&ids],
         )?;
-        let rows = stmt.query_map([&ids], |r| r.get::<_, String>(0))?;
-        let mut events: Vec<TaskEvent> = rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect::<anyhow::Result<_>>()?;
-        events.retain(|e| matches!(&e.kind, EventKind::UserMessage { author: Some(author), .. } if tree.iter().any(|t| t.id == author.task)));
+        events.retain(|e| matches!(&e.kind, EventKind::UserMessage { author: Some(_), .. }));
         Ok(events)
     }
 

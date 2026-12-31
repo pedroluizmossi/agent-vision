@@ -85,3 +85,17 @@ test("na fila, a do assistente diz de quem é, e Parar não a leva para o campo"
   await waitFor(() => expect(unqueue).toHaveBeenCalledTimes(1));
   expect(unqueue).toHaveBeenCalledWith(site.id, "q2");
 });
+
+test("voltar a uma mensagem do assistente e reenviá-la sem edição mantém o autor; editada, ela é do usuário", async () => {
+  const send = vi.spyOn(api, "sendMessage").mockResolvedValue({ ...site, status: "completed", finished_at: ts });
+  const list = [...events(), { task_id: site.id, seq: 4, ts, type: "rewound", to: 3 } as unknown as TaskEvent];
+  open({ ...site, status: "completed", finished_at: ts }, list);
+  await screen.findByText("Montado.");
+  const field = document.querySelector("form textarea") as HTMLTextAreaElement;
+  fireEvent.input(field, { target: { value: "mescle o site" } });
+  fireEvent.submit(field.closest("form")!);
+  await waitFor(() => expect(send).toHaveBeenLastCalledWith(site.id, "mescle o site", { resend: 3 }));
+  fireEvent.input(field, { target: { value: "mescle o site amanhã" } });
+  fireEvent.submit(field.closest("form")!);
+  await waitFor(() => expect(send).toHaveBeenLastCalledWith(site.id, "mescle o site amanhã", {}));
+});

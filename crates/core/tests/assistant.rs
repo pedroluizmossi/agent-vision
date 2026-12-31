@@ -1647,6 +1647,8 @@ echo '{{"type":"result","subtype":"success","result":"Certo."}}'"#,
     let seq = mgr.events(theirs.id, None).unwrap().into_iter().rev().find(|e| matches!(e.kind, EventKind::UserMessage { .. })).unwrap().seq;
     assert!(mgr.author_of(theirs.id, seq, "Mescle o site").unwrap().is_some());
     assert!(mgr.author_of(theirs.id, seq, "Outra coisa").unwrap().is_none());
+    let found = mgr.search("Mescle", 5, None).unwrap();
+    assert!(found.iter().flat_map(|r| &r.hits).any(|h| h.kind == "user_message" && h.author.as_deref() == Some("Assistente")), "{found:?}");
     // O contexto que outro agent recebe também não a põe na boca do usuário.
     let context = av_core::bots::conversation_context(&mgr.events(theirs.id, None).unwrap()).unwrap();
     assert!(context.contains("**Assistente (aprovado pelo usuário):** Mescle o site") && context.contains("**Usuário:** Do usuário"), "{context}");
@@ -1663,6 +1665,69 @@ async fn a_resposta_do_assistente_a_uma_pergunta_diz_quem_a_escreveu() {
     mgr.assistant_decide(chat.id, pending(&mgr, chat.id).id, true).await.unwrap();
     settled(&mgr, theirs.id).await;
     assert_eq!(authors(&mgr, theirs.id), [Some(("Assistente".into(), true))]);
+}
+
+/// A resposta lida por uma ferramenta não abre turno: o autor vai na própria ferramenta e na conversa, no meio do turno.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resposta_do_assistente_lida_no_meio_do_turno_mantem_o_autor() {
+    use av_core::comms::NodeRef;
+    let dir = folder();
+    let (hold, step) = (dir.join("segura"), dir.join("passo"));
+    let claude = av_fake_cli::sh(
+        &dir.join("claude"),
+        &format!(
+            r#"echo '{{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}}'
+echo '{{"type":"assistant","message":{{"content":[{{"type":"tool_use","id":"t1","name":"mcp__agent_vision__question_wait","input":{{}}}}]}}}}'
+while [ -f '{}' ]; do sleep 0.05; done
+echo '{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id":"t1","content":"ok"}}]}}}}'
+while [ -f '{}' ]; do sleep 0.05; done
+echo '{{"type":"result","subtype":"success","result":"Certo."}}'"#,
+            av_fake_cli::sh_path(&hold), av_fake_cli::sh_path(&step)
+        ),
+    );
+    let limits = Limits { live_sessions: 0, ..Limits::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, claude)]), limits).unwrap();
+    let chat = conversation(&mgr, None).await;
+    std::fs::write(&hold, "").unwrap();
+    std::fs::write(&step, "").unwrap();
+    let id = mgr.submit(spec(&folder(), "Do usuário")).unwrap().id;
+    let until = async |done: &dyn Fn() -> bool| {
+        for _ in 0..500 {
+            if done() { return }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("não chegou");
+    };
+    until(&|| mgr.events(id, None).unwrap().iter().any(|e| matches!(e.kind, EventKind::ToolCall { .. }))).await;
+    let ask = |text: &str| mgr.create_question(id, av_core::questions::QuestionInput { text: text.into(), ..Default::default() }).unwrap();
+    ask("Qual porta?");
+    ask("Qual banco?");
+    mgr.assistant_call(chat.id, "question_answer", &json!({ "id": id, "question": 1, "answer": "8080" })).await.unwrap();
+    mgr.assistant_decide(chat.id, pending(&mgr, chat.id).id, true).await.unwrap();
+    // A do próprio usuário segue sem autor, e fora da conversa quando é lida assim.
+    mgr.answer_question(id, 2, &av_core::questions::QuestionAnswer { option: None, text: Some("SQLite".into()) }).unwrap();
+
+    let read: Value = serde_json::from_str(&av_core::orchestration::question(&mgr, id, "question_status", &json!({})).await.unwrap()).unwrap();
+    assert_eq!((&read["questions"][0]["answer"], &read["questions"][0]["answered_by"]), (&json!("8080"), &json!("Assistente (aprovado pelo usuário)")));
+    assert_eq!((&read["questions"][1]["answer"], &read["questions"][1]["answered_by"]), (&json!("SQLite"), &Value::Null));
+    assert!(mgr.get_task(id).unwrap().queue.is_empty());
+    std::fs::remove_file(&hold).unwrap();
+    until(&|| !authors(&mgr, id).is_empty()).await;
+    // Ainda rodando: a conversa e a comunicação já dizem quem respondeu.
+    assert!(!mgr.get_task(id).unwrap().status.is_idle());
+    assert_eq!(authors(&mgr, id), [Some(("Assistente".into(), true))]);
+    for side in [chat.id, id] {
+        let messages = mgr.comms_tree(&NodeRef::Task { id: side }).unwrap().messages;
+        assert_eq!(messages.iter().filter(|m| m.author.is_some() && m.from == Some(NodeRef::Task { id: chat.id })).count(), 1);
+    }
+    let kinds: Vec<_> = mgr.events(id, None).unwrap().into_iter().filter(|e| matches!(e.kind, EventKind::ToolResult { .. } | EventKind::UserMessage { .. })).skip(1).collect();
+    assert!(matches!(kinds[0].kind, EventKind::ToolResult { .. }) && matches!(kinds[1].kind, EventKind::UserMessage { .. }), "{kinds:?}");
+    std::fs::remove_file(&step).unwrap();
+    settled(&mgr, id).await;
+    // Lida de novo, não se repete na conversa.
+    let again: Value = serde_json::from_str(&av_core::orchestration::question(&mgr, id, "question_status", &json!({ "id": 1 })).await.unwrap()).unwrap();
+    assert_eq!(again["questions"][0]["answered_by"], "Assistente (aprovado pelo usuário)");
+    assert_eq!(authors(&mgr, id).len(), 1);
 }
 
 /// Reabre o banco de um daemon encerrado. O `Runner` e as tarefas de fundo ainda seguram a trava por um instante

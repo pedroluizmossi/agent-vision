@@ -25,7 +25,7 @@ fn busca_mostra_tarefa_e_trechos_destacados() {
     .unwrap();
     let results = vec![av_core::SearchResult {
         task,
-        hits: vec![av_core::SearchHit { seq: 1, kind: "message".into(), snippet: "o \u{2}login\u{3} quebrou".into() }],
+        hits: vec![av_core::SearchHit { seq: 1, kind: "message".into(), snippet: "o \u{2}login\u{3} quebrou".into(), author: None }],
     }];
     let text = search_text(&results, false);
     assert!(text.starts_with(&format!("abcdef12  {:<21}  {:<11}  corrigir login\n", "concluída", "Codex")));

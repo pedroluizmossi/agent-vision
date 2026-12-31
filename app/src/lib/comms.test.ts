@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import { QueryClient } from "@tanstack/react-query";
 import type { AgentMessage, NodeRef } from "@/api";
 import { contrast } from "@/test/contrast";
 import {
@@ -15,6 +16,7 @@ import {
   participantColor,
   participantNames,
   pendingReason,
+  refreshComms,
   sortMessages,
   stages,
   treeSize,
@@ -185,4 +187,12 @@ test("no fluxo, quem escreveu de outra árvore fica no topo, ligado pela convers
     ["user", null, null, undefined, 0], [k("site"), "user", null, "2", 0], [k("chat"), null, "Assistente", undefined, 0],
   ]);
   expect(talks.map((talk) => [talk.from, talk.to])).toEqual([[k("chat"), k("site")]]);
+});
+
+test("uma mensagem só refaz as árvores em que está quem a recebeu ou quem a escreveu", async () => {
+  const qc = new QueryClient();
+  const tree = (id: string) => ({ root: { kind: "task", id }, nodes: [{ node: { kind: "task", id }, parent: null, label: null, depth: 0 }], messages: [], truncated: false });
+  for (const id of ["a", "b", "c"]) qc.setQueryData(["comms", "tree", `task:${id}`], tree(id));
+  await refreshComms(qc, ["a", "b"]);
+  expect(["a", "b", "c"].map((id) => qc.getQueryState(["comms", "tree", `task:${id}`])!.isInvalidated)).toEqual([true, true, false]);
 });

@@ -373,6 +373,7 @@ impl Store {
         migrate_review(&conn)?;
         vault::init(&conn)?;
         workspaces::init(&conn)?;
+        events::init(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.
         conn.execute_batch("PRAGMA optimize = 0x10002;")?;
         Ok(Self {

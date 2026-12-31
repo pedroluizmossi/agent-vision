@@ -85,6 +85,17 @@ export interface LastRequest {
   resend?: Resend;
 }
 
+/**
+ * A mensagem do assistente ou de um bot que a conversa acabou de tirar ao voltar até ela, com o texto dela no campo: mandada
+ * sem edição, ela continua de quem a escreveu.
+ */
+export function rewoundMessage(events: readonly TaskEvent[] | undefined): { text: string; resend: Resend } | null {
+  const back = events?.findLast((event) => event.type === "rewound" || event.type === "user_message");
+  if (back?.type !== "rewound") return null;
+  const said = events!.find((event) => event.seq === back.to);
+  return said?.type === "user_message" && said.author ? { text: said.text, resend: { seq: said.seq, author: said.author } } : null;
+}
+
 export interface Resend {
   seq: number;
   author: MessageAuthor;

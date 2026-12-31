@@ -284,7 +284,8 @@ tarefa que ele não delegou continua na fila, e a de uma que ele delegou é desc
 
 Na conversa que a recebe, a mensagem aparece com o nome do Assistente, o link da conversa dele e, se você clicou para enviar, **aprovado por
 você**. O agent também fica sabendo: antes do texto, ele lê que foi o Assistente quem escreveu e que você aprovou o envio. Vale o mesmo para a
-mensagem que um [bot](bots.md) pediu para mandar.
+mensagem que um [bot](bots.md) pediu para mandar, e para a resposta que o Assistente leva a uma pergunta. Se você voltar a conversa até uma
+mensagem dessas e a reenviar sem mexer no texto, ela continua sendo de quem a escreveu; editada, passa a ser sua.
 
 A tarefa que ele delega fica ligada à conversa, como subtarefa dela: aparece debaixo da conversa, mostra de onde
 veio, e o resultado volta sozinho para o assistente quando ela termina, sem ele ficar esperando. A pausa e os

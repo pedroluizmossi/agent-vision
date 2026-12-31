@@ -422,6 +422,8 @@ async fn a_mensagem_repetida_continua_de_quem_a_escreveu() {
         assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
         idle().await;
         assert_eq!(last()["author"], expected);
+        // Só o que o usuário escreveu conta como pedido dele, que é o que libera cadastrar um serviço.
+        assert_eq!(manager.get_task(id).unwrap().asked_by_user, expected.is_null());
     }
 }
 

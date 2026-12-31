@@ -61,7 +61,7 @@ import { WrapUpCard } from "./WrapUpCard";
 import { returnToDraft, useTaskDraft, useTaskWorkspaceUpdate } from "@/lib/task-workspace";
 import { catalogName } from "@/lib/model-variants";
 import { ownText, returnedText } from "@/lib/own-text";
-import { answeredAsChosen, changedOptions, NO_OPTIONS, queuedEffort, type LastRequest, type Resend, type TurnOptions } from "@/lib/task-chat";
+import { answeredAsChosen, changedOptions, NO_OPTIONS, queuedEffort, rewoundMessage, type LastRequest, type Resend, type TurnOptions } from "@/lib/task-chat";
 import { registerComposeFiles } from "@/lib/mcp-apps";
 import { ComposerLine, LineAutonomy } from "./ComposerLine";
 import {
@@ -318,10 +318,13 @@ export function Composer({
     const kept = draft.take();
     setText("");
     keys.reset();
-    void deliver(value, ready, turn, () => {
+    // De volta ao campo e sem edição, a mensagem do assistente ou do bot continua dele; mudada, passa a ser do usuário.
+    const back = rewoundMessage(events);
+    const same = back && !answering && !ready.length && !context.hasItems && back.text.trim() === value ? back : null;
+    void deliver(same?.text ?? value, ready, turn, () => {
       giveBack(value, imagesOf(kept).length);
       draft.restore(kept);
-    }, context.hasItems, answering?.number).then((sent) => {
+    }, context.hasItems, answering?.number, same?.resend).then((sent) => {
       if (sent) setOptions(running ? ({ effort: _, ...rest }) => rest : NO_OPTIONS);
     });
   };

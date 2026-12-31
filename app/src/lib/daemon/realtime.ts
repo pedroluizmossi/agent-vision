@@ -8,7 +8,7 @@ import { api, isIdle, isSettled, type BusMessage, type PendingApproval, type Tas
 import { takeEarlySocket } from "@/lib/early";
 import { openQuestions } from "@/lib/asked-question";
 import { refreshTaskCommands } from "@/lib/command-results";
-import { COMMS_KEY } from "@/lib/comms";
+import { COMMS_KEY, refreshComms } from "@/lib/comms";
 import { invalidateSessions } from "@/lib/session-sync";
 import { codexFileChanges } from "@/lib/work-summary";
 import { upsertJob, useJobTransitions } from "@/lib/jobs";
@@ -361,7 +361,7 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "task_event") {
           appendEvent(qc, partials, bus.data, recover);
           // A mensagem que entra no meio do turno não muda a tarefa, e a comunicação a mostra.
-          if (bus.data.type === "user_message") void qc.invalidateQueries({ queryKey: [COMMS_KEY], predicate: (q) => String(q.queryKey[2]).startsWith("task:") });
+          if (bus.data.type === "user_message") void refreshComms(qc, [bus.data.task_id, bus.data.author?.task]);
         }
         else if (bus.kind === "task_partial") partials.push(bus.data);
         else if (bus.kind === "task_deleted") {
