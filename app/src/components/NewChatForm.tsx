@@ -7,9 +7,9 @@ import { Button } from "@ui-sdk/react/button";
 import { NetworkIcon, ArrowUpRightIcon } from "lucide-react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Textarea } from "@ui-sdk/react/textarea";
-import { AGENT_LABEL, api, type AgentKind, type Autonomy, type Project, type Task } from "@/api";
+import { AGENT_LABEL, api, type AgentKind, type AssistantLevel, type Autonomy, type Project, type Task } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { ASSISTANT_CONVERSATION, ASSISTANT_FOLDER, ASSISTANT_ROLE, DIRECT_ORCHESTRATION, ORCHESTRATION_PROFILE, ORCHESTRATION_ROLE, useAssistantSettings } from "@/lib/assistant";
+import { ASSISTANT_CONVERSATION, ASSISTANT_FOLDER, ASSISTANT_LEVEL, ASSISTANT_LEVELS, ASSISTANT_ROLE, DIRECT_ORCHESTRATION, ORCHESTRATION_PROFILE, ORCHESTRATION_ROLE, useAssistantSettings } from "@/lib/assistant";
 import { profileInstruction, useOrchestrationProfiles } from "@/lib/orchestration";
 import { cx } from "@/lib/cx";
 import { clearDraft, useDraftState, useDropEmptyDraft } from "@/lib/drafts";
@@ -56,16 +56,18 @@ export function useFolders(keep?: { id?: string; path?: string | null }): Folder
   return folders;
 }
 
-export interface NewChatHeadingContext {
+export interface NewChatContext {
   agent: AgentKind;
   agentOk: boolean;
   project: Project | null;
   folder: Folder | undefined;
+  /** A conversa vai ao assistente, sem projeto. */
+  assistant: boolean;
 }
 
 export type OwnChatInput = { agent: AgentKind; prompt: string; cwd: string; autonomy: Autonomy; model?: string; effort?: string; account?: string; attachments?: string[] };
 
-export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projectId, heading, className, showOptions = true, prominent = false, input, own }: {
+export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projectId, heading, footer, className, showOptions = true, prominent = false, input, own }: {
   /** Onde o rascunho fica (`lib/drafts.ts`) ao trocar de aba; sem ele, some com o formulário. */
   scope?: string;
   /** O envio abre uma orquestração direta (ADR 0076): a conversa propõe o plano no projeto e, aprovada, o coordena. */
@@ -75,7 +77,9 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   /** O projeto em foco (a rota de onde o chat foi aberto): vale até você escolher outra pasta. */
   projectId?: string;
   /** Título acima do campo; sem ele, uma dica de como começar. */
-  heading?: ReactNode | ((ctx: NewChatHeadingContext) => ReactNode);
+  heading?: ReactNode | ((ctx: NewChatContext) => ReactNode);
+  /** O que vem depois do formulário e depende de com quem se fala, como as sugestões. */
+  footer?: (ctx: NewChatContext) => ReactNode;
   className?: string;
   showOptions?: boolean;
   /** Destaque do campo quando o formulário é o centro da tela (ex.: `#/chat`). */
@@ -118,7 +122,10 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   // O assistente (ADR 0039): escolhido no seletor de pasta, ou a única saída quando não há projeto nenhum.
   // A conversa ligada a um espaço nunca vira o assistente.
   const assistant = !own && !coordinate && (chosen === ASSISTANT_FOLDER || folders.length === 0);
-  const assistantLevel = useAssistantSettings(assistant).data?.level;
+  // `null`: o padrão das Configurações. A escolha vale só para a conversa que nasce daqui.
+  const [chosenLevel, setLevel] = useDraftState<AssistantLevel | null>(scope, "assistantLevel", null);
+  const defaultLevel = useAssistantSettings(assistant).data?.level;
+  const assistantLevel = chosenLevel ?? defaultLevel;
   // Orquestrar pede um projeto: com mais de um e nenhum escolhido, a pessoa diz qual antes de enviar.
   const targets = coordinate ? folders.filter((f) => f.key !== "task") : folders;
   const picking = targets.find((f) => f.path === chosen);
@@ -190,7 +197,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
         autonomy: preset.autonomy,
         preset_id: preset.id,
         chat: true,
-        meta: { [ASSISTANT_ROLE]: ASSISTANT_CONVERSATION },
+        meta: { [ASSISTANT_ROLE]: ASSISTANT_CONVERSATION, ...(chosenLevel && { [ASSISTANT_LEVEL]: chosenLevel }) },
         ...ownChoice,
         ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
       });
@@ -265,8 +272,9 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
     }
   };
   const shownError = error ?? draft.error;
+  const about: NewChatContext = { agent, agentOk, project: project ?? null, folder, assistant };
 
-  return (
+  return <>
     <form
       aria-label={t("panel.newChat")}
       className={cx("mx-auto flex w-full flex-col gap-2", className ?? "h-full max-w-4xl overflow-y-auto p-4")}
@@ -280,9 +288,9 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
       onDrop={draft.onDrop}
     >
       {typeof heading === "function"
-        ? heading({ agent, agentOk, project: project ?? null, folder })
-        : (heading ?? <p className="text-muted-fg my-auto text-center text-xs">{t("panel.chatHint")}</p>)}
-      {(prominent || coordinate) && !own && <div className="flex flex-col gap-2.5 rounded-lg border border-primary/30 bg-surface px-3 py-2.5">
+        ? heading(about)
+        : (heading ?? <p className="text-muted-fg my-auto text-center text-xs">{t(assistant ? "assistant.new.hint" : "panel.chatHint")}</p>)}
+      {(prominent || coordinate) && !own && !assistant && <div className="flex flex-col gap-2.5 rounded-lg border border-primary/30 bg-surface px-3 py-2.5">
         <div className="flex flex-wrap items-center gap-3">
           <span className="grid size-9 place-items-center rounded-md bg-primary/10 text-primary"><NetworkIcon className="size-5" aria-hidden /></span>
           <div className="min-w-40 flex-1">
@@ -345,7 +353,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
           onBlur={mention.onBlur}
           onKeyDown={keys.onKeyDown}
           onPaste={draft.onPaste}
-          placeholder={t(coordinate ? "orch.placeholder" : "panel.chatPlaceholder")}
+          placeholder={t(coordinate ? "orch.placeholder" : assistant ? "help.placeholder" : "panel.chatPlaceholder")}
           className={cx(MESSAGE_FIELD, prominent && "min-h-16 px-4 pt-3.5 pb-1.5")}
         />
       </MessageBox>
@@ -383,12 +391,20 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
           onChange={setChosen}
         />}
         {!assistant && !coordinate && <LineAutonomy value={autonomy} onChange={setAutonomy} />}
+        {assistant && assistantLevel && <LineSelect
+          label={t("assistant.level.label")}
+          title={t("assistant.level.label")}
+          value={assistantLevel}
+          items={ASSISTANT_LEVELS.map((level) => ({ value: level, label: t(`assistant.level.${level}`) }))}
+          onChange={(next) => setLevel(next as AssistantLevel)}
+        />}
       </ComposerLine>
       {assistant && assistantLevel && (
         <p className={cx("text-xs", assistantLevel === "full" ? "text-blocked" : "text-muted-fg")}>{t(`assistant.hint.${assistantLevel}`)}</p>
       )}
       {coordinate && <p className="text-muted-fg text-xs">{t(folder ? (recipe ? "orch.recipe.access" : "orch.access") : targets.length ? "orch.chooseProject" : "orch.noProject")}</p>}
     </form>
-  );
+    {footer?.(about)}
+  </>;
 }
 

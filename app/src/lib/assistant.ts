@@ -11,6 +11,7 @@ import { upsertTask } from "@/lib/daemon/task-sync";
 export const ASSISTANT_ROLE = "assistant.role";
 export const ASSISTANT_CONVERSATION = "conversation";
 export const ASSISTANT_LEVEL = "assistant.level";
+export const ASSISTANT_LEVELS: AssistantLevel[] = ["full", "ask"];
 /** Valor do seletor de pasta do novo chat que abre o assistente, sem projeto. */
 export const ASSISTANT_FOLDER = "@assistant";
 /** O pedido de plano ao Assistente, de antes da orquestração direta. As conversas que já o têm continuam valendo. */

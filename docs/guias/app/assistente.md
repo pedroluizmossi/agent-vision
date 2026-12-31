@@ -142,6 +142,14 @@ A barra conta tarefas aceitas, sem contar a feature e o épico como tarefas extr
 No [chat](chat.md) novo, escolha **Assistente (sem projeto)** em **Onde o chat roda**. Sem nenhum projeto
 cadastrado, o chat já abre com ele. **Quem responde** continua sendo a CLI que você escolher ali.
 
+Com ele escolhido, a tela muda:
+
+- **Saúde:** é a mesma do [painel](#ao-lado-de-qualquer-tela), com o que não está bem no app e como resolver.
+- **Sugestões:** são sobre o agent-vision, como o que espera por você, o que falhou, uma rotina ou um plano. Elas só preenchem o campo: complete e envie.
+- **Conversas recentes:** mostra só as que você teve com ele, se houver alguma.
+- **Nível:** ao lado da pasta, escolha entre **Total** e **Perguntar** para a conversa que vai abrir. Sem escolher, vale o [padrão das Configurações](#níveis). O
+  painel do `Alt+3` começa sempre em **Perguntar**.
+
 A conversa é um chat comum (custo, sessão viva, fila e continuação como os outros), numa pasta vazia do daemon
 (`assistant`, ao lado do banco). O que a torna a conversa do assistente é uma marca que só o app grava: copiar o
 preset **Assistente** para outra tarefa, ou ser subtarefa da conversa, não dá as ferramentas dele. Só o app
@@ -346,9 +354,9 @@ Quem decide a autonomia da conversa é o nível, não o preset nem quem a abriu,
 seguinte em diante. Chamado com `@assistente`, ele roda no máximo com a autonomia da conversa que o chamou, e o
 que ele delega dali também: a menção não serve para subir a autonomia de uma conversa.
 
-O padrão fica em **Configurações → Autonomia → Assistente**. Cada conversa pode ter o seu, no seletor ao lado
-de **Mudanças do assistente**; **Padrão** devolve a conversa ao nível das Configurações. O assistente não tem
-ferramenta para mudar o nível.
+O padrão fica em **Configurações → Autonomia → Assistente**. Cada conversa pode ter o seu: escolha ao abrir ou depois, no seletor ao lado
+de **Mudanças do assistente**. **Padrão** devolve a conversa ao nível das Configurações. O nível substitui as permissões da mensagem, que por
+isso não aparecem embaixo do campo. O assistente não tem ferramenta para mudar o nível.
 
 Mesmo no nível total:
 

@@ -2,24 +2,21 @@ import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type Pointe
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
-import { AlertTriangleIcon, CircleAlertIcon, CircleCheckIcon, EyeIcon, EyeOffIcon, LoaderIcon, PlusIcon, SparklesIcon, XIcon } from "lucide-react";
+import { EyeIcon, EyeOffIcon, PlusIcon, SparklesIcon, XIcon } from "lucide-react";
 import { api } from "@/api";
 import { PlainButton } from "@/components/PlainButton";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { runAction } from "@/lib/actions";
 import { ASSISTANT_CONVERSATION, ASSISTANT_LEVEL, ASSISTANT_ROLE } from "@/lib/assistant";
 import { cx } from "@/lib/cx";
-import { useAgents, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
+import { useAgents, useSubmitTask, useTask } from "@/lib/daemon";
 import { clearDraft, useDraftState, useDropEmptyDraft } from "@/lib/drafts";
 import { useRunChoice } from "@/lib/run-choice";
 import { useScreenContext, type ScreenContext } from "@/lib/screen-context";
 import { useUserSettings } from "@/lib/settings-context";
 import { useShownConversation } from "@/lib/shown-conversation";
-import { problemTarget, problemText } from "@/lib/problems";
-import { useRunInTerminal } from "@/lib/terminals";
-import { useSystemProblems } from "@/lib/use-system-problems";
 import { ChatView } from "./ChatView";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, useAttachmentDraft } from "./ComposerParts";
+import { SystemHealth } from "./SystemHealth";
 import { ToolWindowMenu, useToolWindow } from "./workbench/ToolWindowMenu";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
@@ -32,8 +29,6 @@ interface Size {
 const DEFAULT_SIZE: Size = { w: 416, h: 608 };
 const MIN_SIZE: Size = { w: 320, h: 360 };
 const STEP = 32;
-/** Quantos problemas aparecem antes de "ver mais". */
-const PROBLEMS_SHOWN = 3;
 
 function clampSize(value: unknown): Size {
   const v = value as Partial<Size> | null;
@@ -239,7 +234,7 @@ function NewQuestion({ screen, decorate, onFailed, onStarted }: {
       onDragOver={draft.onDragOver}
       onDrop={draft.onDrop}
     >
-      <Health onAsk={ready && !sending ? (text) => void send(text) : undefined} />
+      <SystemHealth onAsk={ready && !sending ? (text) => void send(text) : undefined} />
       <div className="flex flex-col gap-2">
         <p className="px-1 text-sm">{t(ready ? "help.greeting" : "help.noAgent")}</p>
         {ready && (
@@ -276,65 +271,5 @@ function NewQuestion({ screen, decorate, onFailed, onStarted }: {
         <p className="text-muted-fg px-1 text-xs">{t("help.askFirst")}</p>
       </div>
     </form>
-  );
-}
-
-/** A saúde do agent-vision, conferida sem agent: o que está errado, onde se resolve e, se houver quem responda, a pergunta pronta. */
-function Health({ onAsk }: { onAsk?: (text: string) => void }) {
-  const { t } = useTranslation();
-  const { problems, connection, checking, unchecked } = useSystemProblems(true);
-  const runInTerminal = useRunInTerminal("");
-  // Um terminal só abre numa pasta que o daemon conhece; o login não depende de qual.
-  const folder = useProjects().data?.[0]?.path;
-  // Com o daemon respondendo pela metade, os problemas achados ainda valem mais do que o aviso da conexão.
-  const offline = connection.state === "offline" || connection.state === "denied" || (connection.state === "degraded" && problems.length === 0);
-  if (offline || ((checking || unchecked) && problems.length === 0)) {
-    return (
-      <p role="status" className="border-line text-muted-fg flex items-center gap-2 rounded-md border px-3 py-2 text-xs">
-        {offline || !checking
-          ? <><CircleAlertIcon aria-hidden className="text-failed size-4 shrink-0" />{t(offline ? "settings.system.connection." + connection.state : "help.health.unchecked")}</>
-          : <><LoaderIcon aria-hidden className="size-4 shrink-0 animate-spin" />{t("help.health.checking")}</>}
-      </p>
-    );
-  }
-  if (problems.length === 0) {
-    return (
-      <p role="status" className="border-line text-muted-fg flex items-center gap-2 rounded-md border px-3 py-2 text-xs">
-        <CircleCheckIcon aria-hidden className="text-completed size-4 shrink-0" />{t("help.health.ok")}
-      </p>
-    );
-  }
-  return (
-    <section aria-label={t("help.health.title")} className="border-line rounded-md border">
-      <ul className="divide-line flex flex-col divide-y">
-        {problems.slice(0, PROBLEMS_SHOWN).map((problem) => {
-          const text = problemText(t, problem);
-          const login = problem.remedies.find((remedy) => remedy.action === "login")?.command;
-          const Icon = problem.severity === "error" ? CircleAlertIcon : AlertTriangleIcon;
-          return (
-            <li key={problem.id} className="flex flex-col gap-1 px-3 py-2 text-xs">
-              <span className="flex min-w-0 items-start gap-2">
-                <Icon aria-hidden className={cx("mt-px size-3.5 shrink-0", problem.severity === "error" ? "text-failed" : "text-queued")} />
-                <span className="min-w-0 break-words">{text}</span>
-              </span>
-              <span className="flex gap-3 ps-5.5">
-                {login && folder && (
-                  <PlainButton className="text-primary font-medium hover:underline" title={t("failure.loginHint", { command: login })}
-                    onClick={() => void runInTerminal(folder, login, { block: "login", reveal: true })}>{t("failure.login")}</PlainButton>
-                )}
-                <PlainButton className="text-primary hover:underline" onClick={() => runAction("app.settings", problemTarget(problem))}>{t("help.health.open")}</PlainButton>
-                {onAsk && <PlainButton className="text-primary hover:underline" onClick={() => onAsk(t("help.health.question", { problem: text }))}>{t("help.health.ask")}</PlainButton>}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-      {problems.length > PROBLEMS_SHOWN && (
-        <PlainButton className="border-line text-muted-fg hover:text-fg w-full border-t px-3 py-1.5 text-start text-xs"
-          onClick={() => runAction("app.settings", { tab: "system" })}>
-          {t("help.health.more", { count: problems.length - PROBLEMS_SHOWN })}
-        </PlainButton>
-      )}
-    </section>
   );
 }

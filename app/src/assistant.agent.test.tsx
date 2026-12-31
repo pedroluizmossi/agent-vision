@@ -69,8 +69,97 @@ test("sem projeto, o novo chat abre com o assistente e avisa o que o nível tota
   // A conversa nasce como um chat na pasta do assistente, com o preset e a marca que só o token mestre grava.
   expect(submit.mock.calls[0][0]).toMatchObject({
     agent: "claude_code", prompt: "cadastra a loja", cwd: "/dados/assistant", autonomy: "read_only", chat: true,
-    preset_id: "preset-assistente", meta: { "assistant.role": "conversation" },
+    preset_id: "preset-assistente",
   });
+  // Sem escolher um nível ali, a conversa segue o das Configurações.
+  expect(submit.mock.calls[0][0].meta).toEqual({ "assistant.role": "conversation" });
+});
+
+/** Uma opção de um menu da linha embaixo do campo. */
+async function choose(menu: string, option: string) {
+  fireEvent.click(await screen.findByRole("combobox", { name: menu }));
+  fireEvent.click(await screen.findByRole("option", { name: option }));
+}
+
+test("com o assistente escolhido, o chat novo é dele: saúde, sugestões e conversas", async () => {
+  const project = { id: "p1", name: "Loja", path: "/home/dev/loja", created_at: "2026-12-14T00:00:00Z" };
+  const ofProject: Task = { ...chat, id: "22222222-2222-3333-4444-555555555555", prompt: "corrige o frete", cwd: project.path, meta: {} };
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
+  vi.spyOn(api, "tasks").mockResolvedValue([ofProject, chat]);
+  vi.spyOn(api, "system").mockResolvedValue({ version: "0.45.0" } as never);
+  vi.spyOn(api, "health").mockResolvedValue({ ok: true, version: "0.45.0", uptime_secs: 60, db_bytes: 1, subscribers: 1, bus_lagged: 0, unknown_lines: 0, tasks: { running: 0, queued: 0, processes: 0 } } as never);
+  vi.spyOn(api, "problems").mockResolvedValue({ checked_at: "2026-12-31T00:00:00Z",
+    problems: [{ kind: "cli_login", id: "cli_login.codex", severity: "warning", text: "", remedies: [], agent: "codex", name: "Codex" } as never] });
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
+  renderApp("/chat");
+  const recent = async () => within(await screen.findByRole("region", { name: "Conversas recentes" })).getAllByRole("link").map((link) => link.textContent);
+  expect(await screen.findByRole("heading", { name: "Em que vamos trabalhar?" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Planejar com agents" })).toBeTruthy();
+  await waitFor(async () => expect(await recent()).toHaveLength(2));
+
+  await choose("Onde o chat roda", "Assistente (sem projeto)");
+  expect(await screen.findByRole("heading", { name: "Peça ao Assistente" })).toBeTruthy();
+  // Planejar com agents e revisar mudanças locais pedem um projeto: não aparecem.
+  expect(screen.queryByRole("button", { name: "Planejar com agents" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Revise mudanças locais" })).toBeNull();
+  const titles = await recent();
+  expect(titles).toHaveLength(1);
+  expect(titles[0]).toContain("cadastra a loja");
+
+  // A sugestão e o aviso só preenchem o campo: quem envia é o usuário.
+  const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Mensagem" });
+  expect(field.placeholder).toBe("Pergunte ou peça algo…");
+  fireEvent.click(screen.getByRole("button", { name: "O que espera por mim" }));
+  expect(field.value).toBe("O que está rodando e o que espera por mim?");
+  const health = within(await screen.findByRole("region", { name: "O que pede atenção" }));
+  fireEvent.click(health.getByRole("button", { name: "Perguntar ao assistente" }));
+  expect(field.value).toMatch(/^Apareceu este aviso: “Codex está sem login”/);
+  expect(submit).not.toHaveBeenCalled();
+
+  await choose("Onde o chat roda", "Loja");
+  expect(await screen.findByRole("heading", { name: "Em que vamos trabalhar?" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Revise mudanças locais" })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "O que pede atenção" })).toBeNull();
+});
+
+test("o nível escolhido no chat novo vale só para a conversa que nasce dali", async () => {
+  vi.spyOn(api, "openAssistant").mockResolvedValue({ preset, cwd: "/dados/assistant", settings: { level: "full", actions_per_hour: 30 } });
+  const setDefault = vi.spyOn(api, "setAssistantLevel");
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
+  renderApp("/chat");
+  expect((await screen.findByRole("combobox", { name: "Nível do assistente nesta conversa" })).textContent).toContain("Total");
+  await choose("Nível do assistente nesta conversa", "Perguntar");
+  expect(await screen.findByText("O assistente pede a sua aprovação antes de cada mudança.")).toBeTruthy();
+  fireEvent.input(screen.getByRole("textbox", { name: "Mensagem" }), { target: { value: "cadastra a loja" } });
+  fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+  await waitFor(() => expect(submit).toHaveBeenCalled());
+  expect(submit.mock.calls[0][0].meta).toEqual({ "assistant.role": "conversation", "assistant.level": "ask" });
+  expect(setDefault).not.toHaveBeenCalled();
+});
+
+test("na conversa do assistente quem manda é o nível: não há permissão da mensagem para escolher", async () => {
+  vi.spyOn(api, "assistantActions").mockResolvedValue([]);
+  const send = vi.spyOn(api, "sendMessage").mockResolvedValue(chat);
+  renderApp(`/chat/${chat.id}`);
+  const field = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Continuar a conversa" });
+  expect(await screen.findByRole("combobox", { name: "Nível do assistente nesta conversa" })).toBeTruthy();
+  // Nem como texto: a autonomia da tarefa é a do último turno, e o nível pode ter mudado depois dele.
+  expect(within(field.closest("form")!).queryByText(/Somente leitura/)).toBeNull();
+  // O atalho que troca a permissão também não vale aqui: iria na mensagem uma escolha que o daemon ignora.
+  await waitFor(() => expect(field.disabled).toBe(false));
+  field.focus();
+  fireEvent.keyDown(field, { key: "m", code: "KeyM", altKey: true });
+  fireEvent.input(field, { target: { value: "e agora?" } });
+  fireEvent.click(screen.getByRole("button", { name: "Enviar ao agent" }));
+  await waitFor(() => expect(send).toHaveBeenCalled());
+  expect(JSON.stringify(send.mock.calls[0])).not.toContain("autonomy");
+  cleanup();
+
+  // Numa conversa de projeto ela continua lá.
+  vi.spyOn(api, "task").mockResolvedValue({ ...chat, meta: {} });
+  vi.spyOn(api, "tasks").mockResolvedValue([{ ...chat, meta: {} }]);
+  renderApp(`/chat/${chat.id}`);
+  expect(await screen.findByRole("combobox", { name: "Permissões da mensagem" })).toBeTruthy();
 });
 
 test("o pedido pendente aparece na conversa e aprovar manda a resposta ao daemon", async () => {

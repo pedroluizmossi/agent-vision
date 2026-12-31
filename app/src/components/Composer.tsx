@@ -340,8 +340,8 @@ export function Composer({
   const queues = waitsInQueue || (running && isCommand(text));
   const sendLabel = queues ? "task.composer.queue" : running && !free ? "task.composer.enter" : "task.composer.send";
   const shownError = error ?? draft.error;
-  // Na orquestração direta é a aprovação do plano que muda a autonomia (ADR 0076).
-  const ownMode = isDirectOrchestration(task);
+  // Quem muda o acesso não é a mensagem: na orquestração direta é a aprovação do plano (ADR 0076); com o assistente, o nível (ADR 0039).
+  const ownMode = isDirectOrchestration(task) || isAssistantConversation(task);
   const changeMode = !running && !blocked && !permission && !ownMode;
 
   // Com um plano à vista, a linha fica dentro da faixa dele: passo e comando dizem juntos onde o agent está.
@@ -635,7 +635,8 @@ function ConversationLine({ task, folder, autonomy, onAutonomy, model }: {
           <GitBranchIcon aria-hidden className="size-3.5 shrink-0" /><span className="min-w-0 truncate">{branch}</span>
         </span>
       )}
-      <LineAutonomy value={autonomy} changed={autonomy !== task.autonomy} onChange={onAutonomy} />
+      {/* Na conversa do assistente o acesso vem do nível, que está logo acima do campo. */}
+      {!isAssistantConversation(task) && <LineAutonomy value={autonomy} changed={autonomy !== task.autonomy} onChange={onAutonomy} />}
       <span className="ms-auto inline-flex min-w-0 items-center gap-1">
         {answered && <span title={t("task.context.modelHint")}>{t("task.context.answered", { model: answered })}</span>}
         {model || <span className="inline-flex items-center gap-1 px-1"><AgentFace agent={task.agent} size="xs" />{AGENT_LABEL[task.agent]}</span>}

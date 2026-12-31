@@ -22,6 +22,8 @@ uma marca de chat. **Virar tarefa**, no menu **Mais**, o tira das conversas e o 
   quadro de um projeto, a pasta já começa nele (`#/chat?project=<id>`); senão, na última usada.
 - **Planejar com agents** transforma o rascunho numa [orquestração](assistente.md#orquestração-direta): a conversa propõe um
   plano e, aprovado, coordena os agents nela mesma.
+- **Assistente (sem projeto)**, em **Onde o chat roda**, abre a conversa com quem cuida do próprio agent-vision. A tela passa a mostrar a saúde
+  do app, as sugestões e o nível [dele](assistente.md#onde-começa).
 - O bloco **Novo chat** da [Visão geral](visao-geral.md) é o mesmo começo, sem sair da tela inicial.
 - **+ → Novo chat no painel** abre a conversa ao lado da tela atual, no [painel inferior](painel-inferior.md).
 
