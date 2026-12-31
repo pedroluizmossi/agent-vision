@@ -1,9 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type CliLinks, type Connection, type ConnectionCandidate, type Preset, type Skill, type SkillCandidate } from "@/api";
+import { api, type CliLinks, type Connection, type ConnectionCandidate, type ConnectionTestResult, type Preset, type Skill, type SkillCandidate } from "@/api";
 import { runAction } from "@/lib/actions";
 import { ConnectionDialog } from "@/components/settings/ConnectionDialog";
 import { SkillDialog } from "@/components/settings/SkillsPanel";
@@ -546,4 +546,22 @@ test("com muitas skills, a busca acha pelo nome ou pela descrição", async () =
   expect(dialog.getByRole("listitem", { name: "g" })).toBeTruthy();
   fireEvent.change(search, { target: { value: "nada disso" } });
   expect(await dialog.findByText("Nenhuma skill combina com isso.")).toBeTruthy();
+});
+
+test("conexão: o teste do servidor de antes não lista as ferramentas sob o endereço novo", async () => {
+  await i18n.changeLanguage("pt-BR");
+  vi.spyOn(api, "plugins").mockResolvedValue([]);
+  let finish!: (result: ConnectionTestResult) => void;
+  const run = vi.spyOn(api, "testConnection").mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <ConnectionDialog open editing={docs} onClose={() => {}} />
+  </QueryClientProvider>);
+  const form = await screen.findByRole("dialog", { name: "Conexão docs" });
+  fireEvent.click(within(form).getByRole("button", { name: "Testar" }));
+  await waitFor(() => expect(run).toHaveBeenCalled());
+  // O servidor demora a subir, e o usuário troca o endereço nesse meio-tempo.
+  fireEvent.input(within(form).getByRole("textbox", { name: "URL" }), { target: { value: "https://outro.exemplo.com/mcp" } });
+  await act(async () => finish({ ok: true, tools: [{ name: "antiga", read_only_hint: true, read_only: true, offered: true }] }));
+  await waitFor(() => expect(within(form).getByRole("button", { name: "Testar" })).toHaveProperty("disabled", false));
+  expect(within(form).queryByRole("checkbox", { name: "Oferecer: antiga" })).toBeNull();
 });
