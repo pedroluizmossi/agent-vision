@@ -14,7 +14,6 @@ pub mod cli_skill;
 pub mod comms;
 pub mod compaction;
 pub mod connections;
-pub mod continuous;
 #[cfg(test)]
 mod core_ts;
 pub mod cost;

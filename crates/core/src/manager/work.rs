@@ -16,7 +16,6 @@ mod supervision;
 mod verification;
 pub(super) use verification::ReviewSeen;
 mod control;
-pub(super) mod continuous;
 pub(crate) mod outcomes;
 
 use chrono::Utc;
@@ -442,7 +441,6 @@ impl Manager {
             reopen_ancestors(tx, &item)?;
             Ok(shown(tx, item)?)
         })?;
-        self.continuous_kick(project);
         Ok(item)
     }
 
@@ -458,7 +456,6 @@ impl Manager {
             db::save_external(tx, item.id, &link)?;
             Ok(shown(tx, item)?)
         })?;
-        self.continuous_kick(project);
         Ok(item)
     }
 
@@ -515,7 +512,6 @@ impl Manager {
             reopen_ancestors(tx, &item)?;
             Ok(shown(tx, item)?)
         })?;
-        self.continuous_kick(project);
         Ok(item)
     }
 
@@ -1063,7 +1059,7 @@ impl Manager {
     pub fn set_work_external(&self, project: Uuid, id: Uuid, link: Option<crate::work::ExternalWork>) -> Result<Option<crate::work::ExternalWork>> {
         self.check_work_project(project)?;
         self.inner.store.write_work(|conn| {
-            let item = get(conn, project, id)?;
+            get(conn, project, id)?;
             let before = db::external(conn, id).ok().flatten();
             if let Some(link) = &link {
                 if !before.as_ref().is_some_and(|c| c.provider == link.provider && c.item == link.item && c.url == link.url) {
@@ -1073,7 +1069,6 @@ impl Manager {
             } else {
                 conn.execute("DELETE FROM work_external WHERE item_id=?1", [id.to_string()]).map_err(anyhow::Error::from)?;
             }
-            continuous::follow_link(conn, &item, before.as_ref(), link.as_ref())?;
             Ok(link)
         })
     }

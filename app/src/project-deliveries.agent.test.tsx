@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type ContinuousState, type DeliveryGroup } from "@/api";
+import { api, type DeliveryGroup } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults } from "@/test/fixtures";
 
@@ -14,11 +14,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const policy = { mode: "off" as const, preset_id: null, sources: ["local"], days: [], from_hour: 0, to_hour: 0, per_hour: 2, quiet_secs: 120 };
-const continuousOff: ContinuousState = { policy, cap: 6, paused: false, clock: true, decisions: [], runs: [] };
-
-function setup(data: { deliveries: DeliveryGroup[] }, continuous: ContinuousState = continuousOff) {
-  vi.spyOn(api, "continuousWork").mockResolvedValue(continuous);
+function setup(data: { deliveries: DeliveryGroup[] }) {
   vi.spyOn(api, "presets").mockResolvedValue([]);
   vi.spyOn(api, "system").mockResolvedValue({ check_suites: [{ value: "cargo", label: "cargo test --locked" }] } as Awaited<ReturnType<typeof api.system>>);
   vi.spyOn(api, "tasks").mockResolvedValue([]);
@@ -71,49 +67,4 @@ test("as entregas planejadas mostram o desfecho por agent e a suíte do projeto 
   fireEvent.input(command, { target: { value: " pnpm test " } });
   fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
   await waitFor(() => expect(check).toHaveBeenLastCalledWith("p1", "custom", "pnpm test"));
-});
-
-test("o trabalho contínuo mostra o que iniciaria e por quê, e a política só é gravada no Salvar", async () => {
-  const decision = (title: string, reason: ContinuousState["decisions"][number]["reason"]) => ({
-    item: title, title, source: "local", origin: `local:${title}`, version: "v1", start: reason === "ready", reason,
-  });
-  const simulating: ContinuousState = {
-    policy: { ...policy, mode: "simulate" }, cap: 6, paused: false, clock: false,
-    decisions: [decision("Tela nova", "ready"), decision("Legado", "baseline"), { ...decision("Bug do board", "source"), source: "github" }],
-    runs: [{ origin: "local:x", version: "v0", title: "Corrigir login", at: new Date().toISOString(), outcome: "started", task: "11111111-2222-3333-4444-555555555555" }],
-  };
-  setup({ deliveries: [] }, simulating);
-  const save = vi.spyOn(api, "setContinuousWork").mockResolvedValue({ ...simulating, policy: { ...simulating.policy, mode: "active" } });
-  const list = within(await screen.findByRole("list", { name: "Decisões do trabalho contínuo" }));
-  expect(list.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-    "Tela novainicia", "Legadojá existia antes da política", "Bug do boardfonte não autorizada",
-  ]);
-  expect(screen.getByText("Iniciaria 1 tarefa agora")).toBeTruthy();
-  // O relógio desligado aparece: ativo ou em simulação, nada inicia sem ele.
-  expect(screen.getByText(/relógio do daemon está desligado/)).toBeTruthy();
-  expect(within(screen.getByRole("list", { name: "Iniciadas pelo trabalho contínuo" })).getByRole("link", { name: "Corrigir login" })).toBeTruthy();
-  // A fonte que aparece no plano entra na lista, desmarcada.
-  const github = screen.getByRole("checkbox", { name: "github" });
-  expect(github.getAttribute("aria-checked")).toBe("false");
-
-  const button = screen.getByRole("button", { name: "Salvar política" });
-  expect(button).toHaveProperty("disabled", true);
-  fireEvent.click(github);
-  fireEvent.click(screen.getByRole("combobox", { name: "Modo" }));
-  fireEvent.click(await screen.findByRole("option", { name: "Ativo" }));
-  expect(save).not.toHaveBeenCalled();
-  fireEvent.click(button);
-  await waitFor(() => expect(save).toHaveBeenCalledWith("p1", { ...policy, mode: "active", sources: ["local", "github"] }));
-});
-
-test("no trabalho contínuo, o último dia marcado não sai: lista vazia seria todo dia", async () => {
-  setup({ deliveries: [] }, { policy: { ...policy, days: [1] }, cap: 6, paused: false, clock: true, decisions: [], runs: [] });
-  const days = within(await screen.findByRole("group", { name: "Dias" }));
-  const marked = () => days.getAllByRole("checkbox").flatMap((box, day) => (box.getAttribute("aria-checked") === "true" ? [day] : []));
-  expect(marked()).toEqual([1]);
-  fireEvent.click(days.getAllByRole("checkbox")[1]!);
-  expect(marked()).toEqual([1]);
-  fireEvent.click(days.getAllByRole("checkbox")[3]!);
-  fireEvent.click(days.getAllByRole("checkbox")[1]!);
-  expect(marked()).toEqual([3]);
 });

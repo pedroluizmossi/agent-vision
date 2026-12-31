@@ -204,8 +204,6 @@ export type { ProjectOrigin, PullReport };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
 import type { DeliveryGroup, PlannedWorkCheck } from "@/bindings/core";
 export type { DeliveryGroup, PlannedWorkCheck };
-import type { ContinuousDecision, ContinuousMode, ContinuousPolicy, ContinuousReason, ContinuousRun, ContinuousState } from "@/bindings/core";
-export type { ContinuousDecision, ContinuousMode, ContinuousPolicy, ContinuousReason, ContinuousRun, ContinuousState };
 import type { CancelledBy, SettingChange } from "@/bindings/core";
 export type { CancelledBy, SettingChange };
 import type { ServiceDraft } from "@/bindings/core";
@@ -1870,10 +1868,6 @@ export const api = {
   /** A suíte que o daemon roda antes de aceitar a entrega de uma tarefa planejada; `null` desliga. Só o token mestre. */
   setProjectCheck: (id: string, check: string | null, command?: string) =>
     request<Project>(`/projects/${id}/check`, { method: "PUT", body: JSON.stringify({ check, command }) }),
-  /** Trabalho contínuo do projeto: a política, o que seria iniciado agora e o que já foi aberto. */
-  continuousWork: (id: string) => request<ContinuousState>(`/projects/${id}/work/continuous`),
-  setContinuousWork: (id: string, policy: ContinuousPolicy) =>
-    request<ContinuousState>(`/projects/${id}/work/continuous`, { method: "PUT", body: JSON.stringify(policy) }),
   /** `files` apaga também a pasta que o agent-vision clonou; o daemon recusa se algo nela falta no remoto. */
   removeProject: (id: string, files = false) => request<void>(`/projects/${id}${files ? "?files=true" : ""}`, { method: "DELETE" }),
   /** Clona um repositório e o cadastra: o job (`projects.clone`) termina com `project_id` em `result`. */

@@ -47,8 +47,6 @@ export {
   useDirectoryListing,
   useAddProject, useAddProjects, useDiscoverProjects,
   useSetProjectCheck,
-  useContinuousWork,
-  useSetContinuousWork,
   useUpdateProject,
   useRemoveProject,
 } from "./daemon/projects";

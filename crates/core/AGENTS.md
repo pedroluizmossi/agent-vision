@@ -183,10 +183,6 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   `packages/showcase.rs` (ADR 0102): a vitrine, que só informa. Um problema nela nunca tira o pacote, e nenhuma decisão sai dela.
   `packages/library.rs` + `manager/packages.rs` (ADR 0101): servidor MCP, skill, preset e workflow. **Nada age ao chegar, e o que a pessoa mudou só troca se ela
   pedir.** Campo novo que ela possa escolher segue a loja só enquanto estiver como a loja o deixou (`follow`).
-- `continuous.rs` + `manager/work/continuous.rs` (ADR 0045): o trabalho contínuo por projeto. A regra que decide
-  se o daemon inicia uma tarefa planejada sozinho é pura e fica no core. **Só o que a política autorizou, e nada
-  retroativo**: o que já existia quando ela foi ligada nunca dispara, e uma versão da demanda que já abriu
-  execução não abre outra. Em `simulate`, nada inicia.
 - `orchestration_profiles.rs` (ADR 0046): perfis e etapas da orquestração (`per_task` e `on_finish`).
 - `panels.rs` + `manager/panels.rs` (ADR 0066): os painéis que o agent monta na resposta. O catálogo é o do app
   (`app/src/components/json-render/catalog.ts`): mudou? Rode, em `app/`, `UPDATE_PANEL_CATALOG=1 pnpm vitest run src/json-render-catalog.test.ts`

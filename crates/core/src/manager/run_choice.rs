@@ -79,7 +79,7 @@ impl Manager {
         Ok(None)
     }
 
-    /// A CLI de uma tarefa que ninguém disse qual é (bots, agendamentos, trabalho contínuo).
+    /// A CLI de uma tarefa que ninguém disse qual é (bots, agendamentos).
     pub(super) fn pick_agent(&self, preset: Option<&Preset>, project: &Project) -> Result<AgentKind> {
         Ok(self.layers(preset, Some(project), None)?.agent(None, self.installed_agent()).0)
     }

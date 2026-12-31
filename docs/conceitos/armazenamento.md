@@ -360,7 +360,8 @@ ser recalculado, uma vez por banco (`store/usage/cumulative.rs`). O daemon não 
 
 `work_outcomes` guarda o desfecho das entregas das tarefas planejadas: uma linha por execução que assume o item, entrega declarada, aceite (com o custo de todas as tentativas), devolução, reabertura, primeira rodada da suíte e veredito de revisão, com a CLI e o modelo copiados na hora (apagar a tarefa não apaga o histórico). A tabela de entregas planejadas lê essa tabela; nada escolhe agent por ela. `plan_controls` guarda por coordenadora a versão da política, pausa, cancelamento, teto e suíte autorizada. `plan_proofs` guarda por execução e tipo a última declaração vinculada ao código, revisão, verificação ou aviso de retomada. `plan_history` registra comandos, início das revisões e resultados das verificações em sequência. A saída bruta da suíte fica fora dessas tabelas. Consulte a [ADR 0043](../contribuir/decisoes/0043-verificacao-do-plano.md).
 
-`work_continuous` guarda a política de trabalho contínuo de cada projeto, e `work_continuous_seen` o que o
-daemon já viu: uma linha por projeto, origem e versão da demanda, com o desfecho (`baseline`, `observed`,
-`started` ou `failed`), a data e a tarefa aberta. É essa tabela que impede o disparo retroativo e a segunda
-execução da mesma demanda ([ADR 0045](../contribuir/decisoes/0045-trabalho-continuo-por-projeto.md)).
+## Tabelas de funcionalidades removidas
+
+Um banco criado por uma versão até a 0.42 pode ter `work_continuous` e `work_continuous_seen`, do trabalho contínuo
+([ADR 0045](../contribuir/decisoes/0045-trabalho-continuo-por-projeto.md), revogada). O daemon não as lê, não as muda e
+não as cria num banco novo. Elas ficam para quem voltar a uma versão anterior.

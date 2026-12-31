@@ -27,7 +27,6 @@ import { QuickAsk } from "./QuickAsk";
 import { ProjectDefaultsForm } from "./ProjectDefaultsForm";
 import { ProjectServices } from "./ProjectServices";
 import { ProjectTerminalDelegation } from "./ProjectTerminalDelegation";
-import { ContinuousWork } from "./ContinuousWork";
 import { ProjectDeliveries } from "./ProjectDeliveries";
 import { ProjectCommits } from "./ProjectCommits";
 import { ProjectCode } from "./ProjectCode";
@@ -125,7 +124,6 @@ export function ProjectView({ projectId }: { projectId: string }) {
       <ProjectServices project={project} />
 
       <ProjectDeliveries project={project} />
-      <ContinuousWork project={project} />
 
       <QuickAsk project={project} />
 

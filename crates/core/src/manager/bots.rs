@@ -979,12 +979,6 @@ impl Manager {
                     if old.is_some_and(|t| events::served(&change.provider, t.meta.get("bot.item_url").map(String::as_str), &change.url)) {
                         continue;
                     }
-                    // Uma demanda, um caminho: o item que o trabalho contínuo (ADR 0045) já iniciou não abre outra execução.
-                    if self.inner.store.read_work(|conn| super::work::continuous::continuous_started(conn, &change.provider, &change.id, &change.url))? {
-                        let text = format!("{} ({}): o trabalho contínuo já iniciou este item", event_text(trigger.event), events::item_label(&change));
-                        self.bot_event_fire(bot.id, BotEventKind::TriggerFailed, &text);
-                        continue;
-                    }
                     let input = BotRunInput {
                         prompt: events::expand_item(&trigger.prompt, &change, &bot.name),
                         project_id: Some(project),

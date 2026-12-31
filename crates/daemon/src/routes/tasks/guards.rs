@@ -21,7 +21,8 @@ pub(crate) fn reserved_namespace(state: &AppState, namespace: &str) -> bool {
 /// Namespaces de `meta` que só o daemon (e o token mestre) grava: a origem das execuções de bots e agendamentos, o passo
 /// de workflow que a tarefa executa (e a worktree cujo diff ela lê), e o papel, o nível e a origem das conversas do
 /// assistente (ADR 0039), que é o que dá a uma tarefa o poder de mudar o agent-vision. O papel da orquestração direta (ADR
-/// 0076) entra pelo mesmo motivo: tirá-lo soltaria a conversa antes de o usuário aprovar o plano.
+/// 0076) entra pelo mesmo motivo: tirá-lo soltaria a conversa antes de o usuário aprovar o plano. `continuous` é a origem que o
+/// trabalho contínuo gravava (ADR 0045, revogada): nada mais a escreve, mas as tarefas antigas ainda a têm.
 const DAEMON_META_NAMESPACES: [&str; 6] =
     ["bot", "schedule", "continuous", "workflow-run", av_core::assistant::META_NAMESPACE, av_core::direct::META_NAMESPACE];
 

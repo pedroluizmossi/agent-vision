@@ -1,7 +1,9 @@
 # 0045. Trabalho contínuo por projeto
 
-- **Estado** aceita
-- **Data** 2026-12-18
+- **Estado:** revogada. Registro histórico de uma funcionalidade removida.
+- **Data:** 2026-12-18
+- **Motivo da remoção:** ninguém usava, e os agendamentos e os gatilhos de bot já disparam workflows sozinhos
+  ([0092](0092-workflows-que-rodam-sozinhos.md)).
 
 ## Contexto
 

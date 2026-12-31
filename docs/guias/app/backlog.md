@@ -179,51 +179,6 @@ mostra que nenhum teste rodou: essa rodada não vale como prova, mesmo com códi
 
 Com uma suíte autorizada e as entregas aceitas e integradas, a coordenadora pode chamar `verify_plan` sem argumentos. Se o teste falhar, ela recebe o trecho final da saída filtrada para pedir a correção, integrar e testar de novo. Mudanças no código, inclusive sem commit, podem invalidar a prova. Arquivos ignorados e dependências externas ficam fora da comparação Git. Confira a cobertura da suíte e o resumo antes de aceitar. O aceite do objetivo continua sendo seu.
 
-## Trabalho contínuo
-
-Na página do projeto, **Trabalho contínuo** deixa o daemon iniciar sozinho as tarefas planejadas do
-projeto. Começa desligado. São três modos:
-
-- **Desligado.** Nada inicia sozinho.
-- **Simulação.** O daemon calcula as mesmas decisões e mostra o que iniciaria e por quê, sem abrir nada.
-- **Ativo.** O que a decisão autoriza é iniciado, uma execução por tarefa.
-
-A política diz o que está autorizado:
-
-- **Quem executa.** Um preset, ou os padrões do projeto. A execução roda sem ninguém olhando: a autonomia é a
-  do preset (sem um, Total), e nunca passa da que o projeto permite aos terminais.
-- **Fontes.** **Criadas aqui** são os itens feitos no agent-vision. Cada provedor de um item trazido de fora
-  aparece na lista quando há um item dele no plano, e vem desmarcado.
-- **Dias e horário.** Na hora do computador. Início e fim iguais valem o dia inteiro, e a janela pode virar a
-  meia-noite. A madrugada é do dia em que a janela abriu: de segunda a sexta, das 22h às 6h, a noite de sexta vai até
-  sábado às 6h, e a madrugada de segunda fica de fora. Pelo menos um dia fica marcado: para parar, use o modo **Desligado**.
-- **Teto por hora.** Quantas execuções o projeto abre por hora, até o teto do daemon
-  ([`AV_BOT_RUNS_PER_HOUR`](../../referencia/ambiente.md)).
-
-O que nunca dispara:
-
-- **O que já existia.** Ligar a política, ou autorizar uma fonte, marca como anterior todo item daquela fonte
-  que já está no plano. Só uma tarefa criada ou editada depois é iniciada. Reiniciar o daemon não muda isso.
-- **A mesma demanda duas vezes.** A chave é o projeto, a origem e a versão do pedido (título, descrição,
-  critérios e dependências). Uma versão que já abriu execução não abre outra, nem depois de falhar. Editar o
-  pedido é uma versão nova.
-- **Feature e épico.** Só tarefas iniciam sozinhas. Uma tarefa de uma feature com coordenadora rodando fica com
-  ela.
-- **Tarefa com dependência sem aceite**, projeto pausado, fora da janela ou acima do teto.
-- **Item de fora que um bot já atendeu** pelo gatilho de item novo, mesmo que ele só tenha comentado ou triado: para
-  seguir com o item, execute-o você. O contrário também vale: o
-  gatilho pula o item que o trabalho contínuo já iniciou, e o histórico do bot registra.
-
-Uma tarefa nova espera dois minutos sem mudar antes de iniciar, para a execução não abrir enquanto você ainda
-escreve o item. Se o pedido mudar com alguém trabalhando nele, a lista mostra a sobreposição e nada é aberto.
-
-A lista de decisões traz o motivo de cada item, e **Iniciadas pelo trabalho contínuo** liga para as execuções
-abertas. Uma abertura que falha fica marcada e não se repete. O trabalho contínuo usa o relógio dos
-agendamentos: com `AV_SCHEDULES=0` nada inicia, e a tela avisa. Passar de simulação para ativo inicia o que a
-simulação estava mostrando.
-
-Ligar e mudar a política é só do token mestre: plugins e tokens com escopo não alcançam.
-
 ## O pai acompanha os filhos
 
 - Uma tarefa que começa põe a feature em andamento.

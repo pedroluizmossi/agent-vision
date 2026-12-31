@@ -93,7 +93,7 @@ Reutilizar bots, agenda e vigias. Começar em simulação, mostrando o que seria
 
 **Teste de saída.** Um evento repetido e uma agenda simultânea para o mesmo item geram um objetivo. Reiniciar o daemon não dispara o backlog antigo. Desativar a política impede novas execuções.
 
-**Estado.** Implementada para tarefas planejadas ([ADR 0045](decisoes/0045-trabalho-continuo-por-projeto.md)). Feature e épico continuam iniciando pelo assistente.
+**Estado.** Retirada. Chegou a ser implementada para tarefas planejadas ([ADR 0045](decisoes/0045-trabalho-continuo-por-projeto.md), revogada) e saiu por falta de uso. O que precisa rodar sozinho usa um workflow disparado por agendamento ou gatilho de bot ([ADR 0092](decisoes/0092-workflows-que-rodam-sozinhos.md)).
 
 ### 7. Melhorar escolha de agentes e memória
 
@@ -107,4 +107,4 @@ Cada etapa pode ser dividida em PRs de core, daemon e app, com uma entrega funci
 
 Validar regras puras no core, integração com CLI falsa e reinícios sobre SQLite em disco, autorização no daemon e fluxos de interface com Vitest. Antes de liberar execução desassistida, repetir em repositório descartável com CLIs reais em Linux e Windows, incluindo falhas durante integração. Medir duplicações, retomadas sem intervenção, bloqueios sem explicação, custo por entrega aceita e regressões após integração. Exigir zero despachos duplicados ou fora de autorização nos cenários de falha. Comparar os demais indicadores com o modo Coordenado atual antes de mudar padrões.
 
-**Primeira entrega útil** após as etapas 1 e 2, do pedido à execução supervisionada com retomada automática. **Piloto autônomo** após as etapas 3 a 5, limitado a objetivos explícitos em um projeto. **Operação contínua** após validar a etapa 6. A etapa 7 aprimora seleção e continuidade com dados reais.
+**Primeira entrega útil** após as etapas 1 e 2, do pedido à execução supervisionada com retomada automática. **Piloto autônomo** após as etapas 3 a 5, limitado a objetivos explícitos em um projeto. A etapa 7 aprimora seleção e continuidade com dados reais.

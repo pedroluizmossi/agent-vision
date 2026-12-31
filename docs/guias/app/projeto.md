@@ -88,8 +88,7 @@ A tabela mostra os últimos 30 dias por agent e modelo. Ela reúne as tarefas en
 aceitas na primeira tentativa e devolvidas, além dos resultados da suíte e da revisão e do custo por
 entrega aceita. A CLI consulta os mesmos dados com `av deliveries`.
 
-Escolha a [suíte que confere cada entrega](backlog.md#verificação-da-entrega) nessa seção. O painel
-**Trabalho contínuo** permite simular ou ativar a execução automática do backlog.
+Escolha a [suíte que confere cada entrega](backlog.md#verificação-da-entrega) nessa seção.
 
 ## Pergunta rápida sobre o projeto
 
