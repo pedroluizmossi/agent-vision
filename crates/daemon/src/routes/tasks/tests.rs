@@ -156,3 +156,66 @@ async fn so_o_token_mestre_marca_o_pedido_como_do_usuario() {
     assert_eq!(from, [true, false, false], "{task}");
     manager.cancel_all(None).unwrap();
 }
+
+/// Tirar ou reordenar uma mensagem da fila também é mexer na conversa: na do assistente e na orquestração direta, só o token mestre.
+#[tokio::test]
+async fn fila_da_orquestracao_direta_nao_se_mexe_de_fora() {
+    use crate::plugins::bridge;
+    use tower::ServiceExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let projeto = tmp.path().canonicalize().unwrap();
+    let claude = av_fake_cli::sh(&projeto.join("claude"), "sleep 30");
+    let manager = av_core::Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(av_core::AgentKind::ClaudeCode, claude)].into()).unwrap();
+    manager.add_project(projeto.to_str().unwrap(), None).unwrap();
+    let app = crate::router(manager.clone(), &crate::Config::for_tests());
+    let http = |token: String, method: &'static str, path: String, body: serde_json::Value| {
+        let req = axum::http::Request::builder()
+            .method(method)
+            .uri(path)
+            .header("host", "127.0.0.1:7317")
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {token}"))
+            .body(axum::body::Body::from(body.to_string()))
+            .unwrap();
+        let app = app.clone();
+        async move {
+            let response = app.oneshot(req).await.unwrap();
+            let status = response.status().as_u16();
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            (status, serde_json::from_slice::<serde_json::Value>(&body).unwrap_or_default())
+        }
+    };
+    let master = crate::TEST_TOKEN.to_owned();
+    let (_, created) = http(master.clone(), "POST", "/api/tokens".into(), json!({ "name": "ci", "scopes": ["tasks:write"] })).await;
+    let external = created["token"].as_str().unwrap().to_owned();
+    let spec = json!({ "agent": "claude_code", "prompt": "x", "cwd": projeto, "autonomy": "full", "meta": { "orchestration.role": "direct" } });
+    let (status, task) = http(master.clone(), "POST", "/api/tasks".into(), spec).await;
+    assert_eq!(status, 201, "{task}");
+    let base = format!("/api/tasks/{}", task["id"].as_str().unwrap());
+    let mut queue = serde_json::Value::Null;
+    for text in ["primeira", "segunda"] {
+        let (status, body) = http(master.clone(), "POST", format!("{base}/messages"), json!({ "text": text, "queue": true })).await;
+        assert_eq!(status, 202, "{body}");
+        queue = body["queue"].clone();
+    }
+    let last = queue[1]["id"].as_str().unwrap().to_owned();
+
+    let (status, body) = http(external.clone(), "POST", format!("{base}/queue/{last}/move"), json!({ "to": 0 })).await;
+    assert_eq!(status, 403, "{body}");
+    let (status, body) = http(external, "DELETE", format!("{base}/queue/{last}"), json!(null)).await;
+    assert_eq!(status, 403, "{body}");
+    let caller = Caller::Plugin { id: "fluxo".into(), scopes: vec!["tasks:write".into()], max_autonomy: av_core::Autonomy::Full };
+    for params in [
+        json!({ "method": "POST", "path": format!("{base}/queue/{last}/move"), "body": { "to": 0 } }),
+        json!({ "method": "DELETE", "path": format!("{base}/queue/{last}") }),
+    ] {
+        let reply = bridge::call(app.clone(), caller.clone(), params, bridge::Limits::default()).await.unwrap();
+        assert_eq!(reply["status"], 403, "{reply}");
+    }
+    let (_, now) = http(master.clone(), "GET", base.clone(), json!(null)).await;
+    assert_eq!(now["queue"], queue, "a fila do usuário mudou");
+    // O mestre segue podendo.
+    assert_eq!(http(master.clone(), "POST", format!("{base}/queue/{last}/move"), json!({ "to": 0 })).await.0, 200);
+    assert_eq!(http(master, "DELETE", format!("{base}/queue/{last}"), json!(null)).await.0, 200);
+    manager.cancel_all(None).unwrap();
+}

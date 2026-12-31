@@ -305,13 +305,17 @@ pub(super) async fn stop_background(State(s): State<AppState>, Path((id, task_id
 }
 
 /// Tira uma mensagem da fila da tarefa sem enviá-la. O resultado dos comandos que ia com ela volta a esperar a próxima.
-pub(super) async fn unqueue_message(State(s): State<AppState>, Path((id, item)): Path<(Uuid, Uuid)>) -> Response {
+/// Mexer na fila é mexer na conversa: um plugin segue o teto dele, como ao mandar mensagem.
+pub(super) async fn unqueue_message(State(s): State<AppState>, caller: Caller, Path((id, item)): Path<(Uuid, Uuid)>) -> ApiResult {
+    if let Some(denied) = plugin_limits_for_task(&s, &caller, id).await {
+        return Err(denied.into());
+    }
     let reports = s.terminals.reports.clone();
-    respond(blocking(&s.manager, move |m| {
+    Ok(respond(blocking(&s.manager, move |m| {
         let task = m.unqueue_message(id, item)?;
         reports.unsent(id, item);
         Ok(task)
-    }).await)
+    }).await))
 }
 
 /// "Enviar agora" de uma mensagem da fila (ADR 0030): parada, a tarefa recebe já; no meio de um turno, ela vai para o
@@ -330,7 +334,10 @@ pub(super) struct MoveBody {
     to: usize,
 }
 
-/// Muda a posição de uma mensagem na fila.
-pub(super) async fn move_queued(State(s): State<AppState>, Path((id, item)): Path<(Uuid, Uuid)>, Json(body): Json<MoveBody>) -> Response {
-    respond(blocking(&s.manager, move |m| m.move_queued(id, item, body.to)).await)
+/// Muda a posição de uma mensagem na fila. Um plugin segue o teto dele, como ao mandar mensagem.
+pub(super) async fn move_queued(State(s): State<AppState>, caller: Caller, Path((id, item)): Path<(Uuid, Uuid)>, Json(body): Json<MoveBody>) -> ApiResult {
+    if let Some(denied) = plugin_limits_for_task(&s, &caller, id).await {
+        return Err(denied.into());
+    }
+    Ok(respond(blocking(&s.manager, move |m| m.move_queued(id, item, body.to)).await))
 }
