@@ -909,9 +909,13 @@ impl CatalogCache {
     /// Como [`catalog`](Self::catalog), para quem vai usar a sessão: a falha antiga não responde por um servidor que pode ter
     /// voltado.
     async fn session(&self, client: &McpClient, key: &str, endpoint: &Endpoint) -> Result<Session, McpError> {
-        let known = self.state.lock().unwrap().entries.get(key).and_then(|entry| entry.known().ok());
+        // Só a sessão: o catálogo de um servidor grande tem centenas de KB, e isto roda a cada chamada.
+        let known = match self.state.lock().unwrap().entries.get(key) {
+            Some(Entry::Ready { session, .. }) => Some(session.clone()),
+            _ => None,
+        };
         match known {
-            Some((session, _)) => Ok(session),
+            Some(session) => Ok(session),
             None => match self.get(key) {
                 Some(cached) => cached.map(|(session, _)| session).map_err(|message| McpError { kind: ErrorKind::Transport, status: None, message }),
                 None => self.fetch(client, key, endpoint).await.map(|(session, _)| session),
