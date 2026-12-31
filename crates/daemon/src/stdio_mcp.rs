@@ -243,7 +243,9 @@ impl Handler for ServerHandler {
 /// O erro de um pedido da subida ou da lista, sem as palavras do protocolo dos plugins.
 fn reason(e: RpcError) -> String {
     match e.code {
-        rpc::CLOSED => "o processo fechou a conexão".into(),
+        rpc::CLOSED if e.message.ends_with("fechou a saída") => "o processo fechou a conexão".into(),
+        // Quem fechou foi o daemon (log no stdout, linha grande demais): o motivo é a pista de quem escreve o servidor.
+        rpc::CLOSED => e.message.rsplit_once("conectado: ").map_or(e.message.as_str(), |(_, why)| why).replace("plugin", "servidor"),
         rpc::TIMEOUT => "não respondeu a tempo".into(),
         _ => e.message,
     }
@@ -641,6 +643,10 @@ done"#;
         let late = av_fake_cli::sh(&dir.path().join("tarde"), "exec 0<&- 1>&-\nsleep 0.02\necho 'falta a chave' >&2\nexit 1");
         let error = pool.catalog("tarde", plain_spec(late), Duration::from_secs(10)).await.unwrap_err();
         assert!(error.contains("falta a chave"), "{error}");
+        // Log no stdout: quem fecha é o daemon.
+        let noisy = av_fake_cli::sh(&dir.path().join("log"), "i=0\nwhile [ $i -lt 25 ]; do echo iniciando; i=$((i+1)); done\nsleep 5");
+        let error = pool.catalog("log", plain_spec(noisy), Duration::from_secs(10)).await.unwrap_err();
+        assert!(error.contains("linhas inválidas seguidas na saída do servidor"), "{error}");
     }
 
     fn plain_spec(script: std::path::PathBuf) -> Spec {

@@ -496,10 +496,15 @@ fn publish(ctx: &Context, repo: &Repo, params: &Value) -> Result<Value, Error> {
         Err(e) => return Err(e),
     };
     let files = params["files"].as_array().map(Vec::as_slice).unwrap_or_default();
+    // O primeiro erro para os envios seguintes: insistir num limite de uso o prolonga. Quem ficou para trás não chega à árvore.
+    let failed = std::sync::atomic::AtomicBool::new(false);
     let uploaded = spread(files, UPLOADS, |file| {
-        let Some(id) = file["file"].as_str() else { return Ok(None) };
+        use std::sync::atomic::Ordering::Relaxed;
+        let Some(id) = file["file"].as_str().filter(|_| !failed.load(Relaxed)) else { return Ok(None) };
         let body = json!({ "content": { "$file": id }, "encoding": "base64" });
-        sha(&rest(ctx, repo, "POST", "git/blobs", Some(body))?["sha"], file["path"].as_str().unwrap_or_default()).map(Some)
+        rest(ctx, repo, "POST", "git/blobs", Some(body))
+            .and_then(|blob| sha(&blob["sha"], file["path"].as_str().unwrap_or_default()).map(Some))
+            .inspect_err(|_| failed.store(true, Relaxed))
     });
     let mut entries = Vec::new();
     for (file, blob) in files.iter().zip(uploaded) {

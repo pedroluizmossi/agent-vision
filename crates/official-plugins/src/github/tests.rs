@@ -215,6 +215,19 @@ fn os_arquivos_enviados_juntos_continuam_na_ordem_e_o_titulo_vai_ate_o_teto_do_g
 }
 
 #[test]
+fn o_primeiro_envio_que_falha_para_os_outros() {
+    let files: Vec<Value> = (0..60).map(|at| json!({ "path": format!("p{at}"), "executable": false, "file": format!("f{at}") })).collect();
+    let mut api = git_api(None);
+    let (out, sent) = ask(&OFFICIAL, "pulls/publish", publish(json!({ "files": files })), move |verb, url, body| {
+        if url.ends_with("/git/blobs") { (403, json!({ "message": "secondary rate limit" })) } else { api(verb, url, body) }
+    });
+    assert!(out["error"]["message"].as_str().unwrap().contains("rate limit"), "{out}");
+    let blobs = sent.iter().filter(|(_, url, _)| url.ends_with("/git/blobs")).count();
+    assert!(blobs <= 2 * UPLOADS, "{blobs} envios depois do primeiro erro");
+    assert!(!sent.iter().any(|(_, url, _)| url.ends_with("/git/trees")));
+}
+
+#[test]
 fn branch_com_commit_de_fora_nao_e_sobrescrita() {
     let mine = "cccccccccccccccccccccccccccccccccccccccc";
     let (out, sent) = ask(&OFFICIAL, "pulls/publish", publish(json!({ "number": 5, "expected": mine })), git_api(Some("dddddddddddddddddddddddddddddddddddddddd")));
