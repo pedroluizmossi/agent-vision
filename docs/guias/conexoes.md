@@ -172,7 +172,9 @@ O que vira o quê:
   variável do daemon. Só uma por conexão; as outras viram aviso.
 - **Segredo escrito no arquivo não é copiado**: uma variável ou cabeçalho que parece segredo (o nome tem
   `TOKEN`, `KEY`, `SECRET`, `PASSWORD`, `PAT`, `AUTH`...) fica de fora, e a conexão entra com uma nota
-  pedindo para definir a credencial.
+  pedindo para definir a credencial. Vale também para os argumentos do comando (`--api-key abc`,
+  `--header "Authorization: Bearer abc"`).
+- Nos argumentos, `${VAR:-padrão}` vira o padrão; `${VAR}` fica como está, com aviso, porque a conexão roda sem shell.
 - Cabeçalhos fixos que não são segredo também ficam de fora, com aviso.
 - O servidor `agent-vision` (o próprio `av mcp`) não aparece; um servidor igual a uma conexão existente
   aparece marcado; um nome reservado ganha o sufixo `-mcp`.
