@@ -471,7 +471,7 @@ fn read_head(path: &Path, agent: Agent, id: &str, labeled: bool, roots: &Roots) 
                 if head.cwd.is_none() {
                     head.cwd = row["cwd"].as_str().map(session_cwd);
                 }
-                if head.prompt.is_none() && row["type"] == "user" && row["isMeta"] != true {
+                if head.prompt.is_none() && row["type"] == "user" && row["isMeta"] != true && row["isCompactSummary"] != true {
                     head.prompt = first_text(&row["message"]["content"]);
                 }
             }
@@ -876,7 +876,11 @@ impl<'a> ConversationParser<'a> {
             Agent::ClaudeCode => {
                 // `isMeta` de outro agent (outra sessão, o pai do subagente) é mensagem; as demais são internas.
                 let from_agent = matches!(row["origin"]["kind"].as_str(), Some("peer" | "coordinator"));
-                if (!child && (row["sessionId"] != id || row["isSidechain"] == true)) || (row["isMeta"] == true && !from_agent) {
+                // `isCompactSummary`: o resumo que a compactação grava no papel do usuário, que a própria CLI esconde.
+                if (!child && (row["sessionId"] != id || row["isSidechain"] == true))
+                    || (row["isMeta"] == true && !from_agent)
+                    || row["isCompactSummary"] == true
+                {
                     return;
                 }
                 let role = row["type"].as_str();
@@ -2308,6 +2312,20 @@ mod tests {
             serde_json::json!({ "type": "message", "text": "Achei a causa." }),
             serde_json::json!({ "type": "thinking", "text": "pensando" }),
         ]);
+    }
+
+    #[test]
+    fn o_resumo_da_compactacao_do_claude_nao_e_mensagem_do_usuario() {
+        // Linhas reais (encurtadas, 2.1.358): depois do `compact_boundary` a CLI grava o resumo no papel do usuário.
+        let summary = r#"{"type":"user","sessionId":"c1","cwd":"/projeto","isSidechain":false,"isVisibleInTranscriptOnly":true,"isCompactSummary":true,"message":{"role":"user","content":"This session is being continued from a previous conversation that ran out of context."}}"#;
+        let asked = claude_line("c1", "/projeto");
+        let log = format!("{}{summary}\n", asked.replace(r#""type":"user""#, r#""type":"user","isSidechain":false"#));
+        assert_eq!(texts(parse_conversation(log.as_bytes(), Agent::ClaudeCode, "c1", false).unwrap()), ["Primeiro pedido"]);
+
+        // A sessão que começa pelo resumo (continuada num arquivo novo) não leva ele no título.
+        let root = tempfile::tempdir().unwrap();
+        let reader = claude_reader(root.path(), &[("-projeto", "c1", format!("{summary}\n{asked}"))]);
+        assert_eq!(reader.list(vec!["/projeto".into()]).sessions[0].title.as_deref(), Some("Primeiro pedido"));
     }
 
     #[test]
