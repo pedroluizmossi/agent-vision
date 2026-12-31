@@ -408,7 +408,7 @@ fn status_options() -> StatusOptions {
 
 /// Os arquivos que um sparse checkout deixa fora da pasta (`skip-worktree` no índice). A libgit2 não olha a marca e os dá por
 /// apagados.
-struct Sparse<'r> {
+pub(crate) struct Sparse<'r> {
     repo: &'r Repository,
     /// Só lido quando algum arquivo falta na pasta.
     paths: OnceCell<HashSet<Vec<u8>>>,
@@ -418,7 +418,7 @@ impl<'r> Sparse<'r> {
     /// `GIT_INDEX_ENTRY_SKIP_WORKTREE`.
     const SKIP_WORKTREE: u16 = 1 << 14;
 
-    fn new(repo: &'r Repository) -> Self {
+    pub(crate) fn new(repo: &'r Repository) -> Self {
         Self { repo, paths: OnceCell::new() }
     }
 
@@ -430,7 +430,7 @@ impl<'r> Sparse<'r> {
     }
 
     /// A falta de `delta` é só do sparse checkout.
-    fn hides(&self, delta: &git2::DiffDelta<'_>) -> bool {
+    pub(crate) fn hides(&self, delta: &git2::DiffDelta<'_>) -> bool {
         delta.status() == Delta::Deleted && delta.old_file().path_bytes().is_some_and(|path| self.skips(path))
     }
 
@@ -1094,6 +1094,15 @@ pub(crate) fn contains_work(into: &TaskWorktree, from: &TaskWorktree) -> Result<
     check_ready(&repo, from, &Repository::open(&into.path)?)?;
     let head = repo.head()?.peel_to_commit()?.id();
     Ok(contains_commit(&into.path, &head.to_string())?.then_some(head))
+}
+
+/// Se a worktree não tem trabalho próprio: nada solto na pasta, e o último commit ainda é o de onde ela partiu.
+pub(crate) fn untouched(wt: &TaskWorktree) -> Result<bool, GitError> {
+    let start = start_point(wt)?;
+    let repo = include::open_from(&wt.path, start)?;
+    let mut options = status_options();
+    options.include_untracked(true).include_ignored(false).no_refresh(true);
+    Ok(!has_changes(&repo, &mut options)? && repo.head()?.peel_to_commit()?.id() == start)
 }
 
 /// A branch em que `repo` está, que recebe o merge.
