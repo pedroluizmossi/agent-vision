@@ -1409,6 +1409,13 @@ pre code {
     background-color: var(--av-border-subtle);
   }
 
+  /* Painéis redimensionáveis: `clip`, e não o `hidden` do ui-sdk. O `hidden` só esconde a barra: um `scrollIntoView` ou um
+     foco ainda rola o painel, e a tela inteira sobe, sem barra para voltar. O que passa da altura é invisível (os `sr-only` de
+     uma lista comprida), então basta um deles para dar o que rolar. `resizable-clip.test.ts` confere. */
+  :is([data-slot="resizable"], [data-slot="resizable-panel"]) {
+    overflow: clip;
+  }
+
   /* Alça redimensionável: mantém a área de cursor (`::before`, 4px de cada lado) estritamente dentro do
      `hitSize.fine` (4,5px de cada lado no ui-sdk), evitando pixels mortos onde o cursor muda mas não arrasta,
      e aplica atraso no hover (180ms) para não piscar ao cruzar o mouse pela borda. */
