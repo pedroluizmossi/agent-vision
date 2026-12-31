@@ -19,10 +19,12 @@ issues ligadas a conversas, que quase nunca mudam.
 2. **O assistente espera sozinho** pelo workflow que roda e pelo agendamento que dispara. O resultado volta à conversa sem o usuário pedir.
 3. **O CI é evento de bot**: `checks_failed`, já na primeira falha, e `checks_passed`, com todos os checks prontos. Dispara uma vez por commit, e o que já estava
    vermelho quando o gatilho foi ligado não conta. Como todo evento de bot, ele também pode rodar um workflow.
-4. **Consertar o CI não vira laço.** Depois de três falhas seguidas do mesmo PR, o gatilho para nele até o CI passar, e o histórico do bot diz isso.
+4. **Consertar o CI não vira laço.** Depois de três falhas seguidas do mesmo PR, o gatilho para nele até o CI passar, e o histórico do bot diz isso. Um CI
+   intermitente não conta: por duas horas o commit vermelho é relido, e passar numa reexecução também zera a conta.
 5. **O app diz se alguém está olhando** (`presence`, no WebSocket): a janela visível e usada nos últimos 10 minutos. Sem ninguém, as vigias que só alimentam a tela
    leem cinco vezes menos (`AV_IDLE_WATCH_FACTOR`). Quem volta vê o estado de agora, porque a volta atrasada sai na hora.
-6. **O que alguém espera não desacelera:** gatilhos de bots, esperas de conversas e PRs com um check rodando.
+6. **O que alguém espera não desacelera:** gatilhos de bots, esperas de conversas e PRs com um check rodando. Um PR sem check nenhum, nos primeiros 15 minutos
+   depois do envio, também: o provedor demora um pouco para registrar o CI.
 7. **As issues vão a cada cinco voltas**, também com alguém olhando.
 
 ## Alternativas descartadas
@@ -36,6 +38,6 @@ issues ligadas a conversas, que quase nunca mudam.
 ## Consequências
 
 - Sem ninguém no app, a mudança num item pode levar até 25 minutos para virar notificação, em vez de 5. `AV_IDLE_WATCH_FACTOR=1` volta ao ritmo de antes.
-- Os checks são lidos um PR por vez: a primeira volta de um gatilho de CI faz até 30 consultas por repositório. Depois, só os PRs em que ele ainda pode disparar.
+- Os checks são lidos um PR por vez: a primeira volta de um gatilho de CI faz até 30 consultas por repositório. Depois, só os PRs em que o resultado ainda pode mudar.
 - Até a 0.44, um gatilho com evento desconhecido impede de ler os bots. Quem for voltar a ela precisa apagar antes os gatilhos de CI. Desta versão em diante, o gatilho
   desconhecido fica guardado e não dispara.

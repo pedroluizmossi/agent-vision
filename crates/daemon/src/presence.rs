@@ -85,9 +85,8 @@ impl Pace {
                 _ = self.tick.tick() => true,
                 Ok(()) = self.changes.changed() => false,
             };
-            let now = self.presence.looking();
-            let returned = now && !std::mem::replace(&mut self.looking, now);
-            if ticked || returned {
+            let before = std::mem::replace(&mut self.looking, self.presence.looking());
+            if ticked || (self.looking && !before) {
                 return;
             }
         }
@@ -140,8 +139,14 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(5), pace.next()).await.expect("quem voltou não acordou a vigia");
         assert!(pace.due(ago(100), 1, false) && !pace.due(ago(20), 1, false));
         assert!(!pace.due(ago(100), 5, false) && pace.due(ago(500), 5, false), "o que muda pouco é lido a cada cinco voltas");
-        // Deixar de olhar não pede uma volta.
-        viewer.set(false);
-        assert!(tokio::time::timeout(Duration::from_millis(100), pace.next()).await.is_err());
+        // Deixar de olhar não pede uma volta, e o ritmo volta a cair. Quem olha outra vez acorda a vigia de novo.
+        for _ in 0..2 {
+            viewer.set(false);
+            assert!(tokio::time::timeout(Duration::from_millis(100), pace.next()).await.is_err());
+            assert!(!pace.due(ago(100), 1, false) && pace.due(ago(500), 1, false));
+            viewer.set(true);
+            tokio::time::timeout(Duration::from_secs(5), pace.next()).await.expect("quem voltou não acordou a vigia");
+            assert!(pace.due(ago(100), 1, false));
+        }
     }
 }

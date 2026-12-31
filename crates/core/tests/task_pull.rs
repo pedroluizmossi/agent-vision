@@ -151,6 +151,9 @@ async fn tarefa_em_revisao_vira_pr_e_segue_aberta_para_as_correcoes_do_ci() {
     assert_eq!(mgr.get_task(task.id).unwrap().pull.unwrap().checks, Some(checks));
     fake.respond("pulls/view 7", json!({ "pull": failing }));
     assert_eq!(mgr.tasks_with_moving_pull(PullRound::ALL).unwrap(), vec![task.id]);
+    // A volta curta só leva o que ainda anda: os checks deste acabaram.
+    let short = PullRound { settled: false, issues: false };
+    assert!(mgr.tasks_with_moving_pull(short).unwrap().is_empty());
 
     // As falhas vão ao agent como mais um turno da conversa; depois dele, a tarefa volta à revisão com o PR.
     let fixing = mgr.fix_task_pull(task.id).await.unwrap();
@@ -167,6 +170,13 @@ async fn tarefa_em_revisao_vira_pr_e_segue_aberta_para_as_correcoes_do_ci() {
     fake.respond("pulls/publish", published(&second, 7));
     let pull = mgr.publish_task(task.id, false).await.unwrap().pull.unwrap();
     assert_eq!((pull.number, pull.commit.as_str(), pull.checks), (7, second.as_str(), None));
+    // Recém-publicado, sem nenhum check registrado ainda: o CI vai começar, e ele segue em toda volta.
+    let mut quiet = provider::pull(7, &branch, &second);
+    quiet["checks"] = json!({ "passed": 0, "pending": 0, "failed": 0, "failing": [] });
+    fake.respond("pulls/view 7", json!({ "pull": quiet }));
+    assert_eq!(mgr.refresh_task_pull(task.id).await.unwrap().pull.unwrap().checks.map(|c| c.pending), Some(0));
+    assert_eq!(mgr.tasks_with_moving_pull(short).unwrap(), vec![task.id]);
+    open(&fake, 7, &branch, &first);
     let sent = fake.last("pulls/publish");
     assert_eq!((&sent["parent"], &sent["expected"], &sent["number"], &sent["rebuild"]), (&json!(first), &json!(first), &json!(7), &json!(false)));
 

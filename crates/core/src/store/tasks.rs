@@ -459,7 +459,7 @@ impl Store {
             "SELECT data FROM tasks WHERE json_extract(data, '$.links') IS NOT NULL ORDER BY created_at DESC",
             [],
         )?;
-        Ok(tasks.into_iter().filter(|t| active_since(t, since)).collect())
+        Ok(tasks.into_iter().filter(|t| t.active_since(since)).collect())
     }
 
     /// As tarefas com atividade desde `since` cujo pull request foi mesclado antes de os checks terminarem.
@@ -470,11 +470,6 @@ impl Store {
              ORDER BY created_at DESC",
             [],
         )?;
-        Ok(tasks.into_iter().filter(|t| active_since(t, since)).collect())
+        Ok(tasks.into_iter().filter(|t| t.active_since(since)).collect())
     }
-}
-
-/// A tarefa trabalha, ou o último turno acabou desde `since`.
-fn active_since(task: &Task, since: DateTime<Utc>) -> bool {
-    !task.status.is_idle() || task.finished_at.unwrap_or(task.created_at) >= since
 }

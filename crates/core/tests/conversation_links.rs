@@ -141,7 +141,12 @@ async fn a_volta_curta_so_consulta_o_que_tem_check_rodando() {
     fake.respond("pulls/view 2", settled);
     assert_eq!(asked(short).await, ["pulls/view 2"]);
     assert!(asked(short).await.is_empty());
+    // Um commit novo: os checks dele ainda não apareceram, e a conversa acabou de trabalhar. O CI vai começar.
+    let mut fresh = corrige("open");
+    fresh["pull"]["checks"] = json!({ "passed": 0, "pending": 0, "failed": 0, "failing": [] });
+    fake.respond("pulls/view 2", fresh);
     assert_eq!(asked(PullRound { settled: true, ..short }).await, ["pulls/view 2"]);
+    assert_eq!(asked(short).await, ["pulls/view 2"]);
 }
 
 #[tokio::test]

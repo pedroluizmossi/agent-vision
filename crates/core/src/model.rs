@@ -592,6 +592,11 @@ fn is_option(line: &str, letter: char) -> bool {
 }
 
 impl Task {
+    /// A tarefa trabalha, ou o último turno acabou desde `since`.
+    pub(crate) fn active_since(&self, since: DateTime<Utc>) -> bool {
+        !self.status.is_idle() || self.finished_at.unwrap_or(self.created_at) >= since
+    }
+
     /// O que o agent espera saber do usuário, com o turno acabado: a pergunta aberta mais antiga ou o fim que é a pergunta.
     pub fn asked(&self) -> Option<&str> {
         let summary = self.summary.as_deref().filter(|s| asks_question(s));
