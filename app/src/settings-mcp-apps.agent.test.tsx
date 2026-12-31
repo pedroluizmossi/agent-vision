@@ -24,6 +24,8 @@ test("interfaces de ferramentas e Navegador na janela: padrão, mudança nas Con
   await waitFor(() => expect(loadUserSettings()).toMatchObject({ browserFollow: false }));
   await run(option("Abas do navegador", "Na lateral"));
   await waitFor(() => expect(loadUserSettings()).toMatchObject({ browserTabs: "side" }));
-  localStorage.setItem("av.settings", JSON.stringify({ browserFollow: 0, browserSearch: "altavista", browserTabs: "embaixo" }));
-  expect(loadUserSettings()).toMatchObject({ browserFollow: true, browserSearch: "google", browserTabs: "top" });
+  await run(option("Abrir links no Navegador", "Só desta máquina"));
+  await waitFor(() => expect(loadUserSettings()).toMatchObject({ browserLinks: "local" }));
+  localStorage.setItem("av.settings", JSON.stringify({ browserFollow: 0, browserSearch: "altavista", browserTabs: "embaixo", browserLinks: true }));
+  expect(loadUserSettings()).toMatchObject({ browserFollow: true, browserSearch: "google", browserTabs: "top", browserLinks: "all" });
 });

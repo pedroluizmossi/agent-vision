@@ -1,4 +1,4 @@
-import { BROWSER_SEARCHES, BROWSER_TABS, type BrowserSearch, type BrowserTabsPlace } from "@/lib/browser-address";
+import { BROWSER_LINKS, BROWSER_SEARCHES, BROWSER_TABS, type BrowserLinks, type BrowserSearch, type BrowserTabsPlace } from "@/lib/browser-address";
 import { detailWidth, readDetailLayout, subtaskWidth, type DetailLayout } from "./detail-layout";
 import { readKeymap, type Keymap } from "@/lib/keymap";
 import { isPackageItem, type PackageItemId } from "@/lib/package-id";
@@ -251,6 +251,8 @@ export type UserSettings = {
   nativeBrowser: boolean;
   /** O buscador da barra de endereço do Navegador. */
   browserSearch: BrowserSearch;
+  /** Que links do app abrem no Navegador, no app desktop. */
+  browserLinks: BrowserLinks;
   /** Onde ficam as abas do Navegador. */
   browserTabs: BrowserTabsPlace;
   /** O Navegador mostra a aba que o agent da conversa aberta acabou de abrir. */
@@ -497,6 +499,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   mcpApps: "line",
   nativeBrowser: true,
   browserSearch: "google",
+  browserLinks: "all",
   browserTabs: "top",
   browserFollow: true,
   browserPresence: true,
@@ -713,6 +716,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     mcpApps: values.mcpApps === false ? "off" : oneOf(MCP_APPS, values.mcpApps, d.mcpApps),
     nativeBrowser: bool(values.nativeBrowser, d.nativeBrowser),
     browserSearch: oneOf(BROWSER_SEARCHES, values.browserSearch, d.browserSearch),
+    browserLinks: oneOf(BROWSER_LINKS, values.browserLinks, d.browserLinks),
     browserTabs: oneOf(BROWSER_TABS, values.browserTabs, d.browserTabs),
     browserFollow: bool(values.browserFollow, d.browserFollow),
     browserPresence: bool(values.browserPresence, d.browserPresence),

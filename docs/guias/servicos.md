@@ -297,7 +297,7 @@ worktree dela**, ao lado dos que você tem de pé (decisão
   mesclada ou descartada.
 
 Quem sobe é o agent, pelas ferramentas de sempre, ou você, em **Versão desta tarefa**, na seção Servidores dos
-[detalhes da tarefa](app/tarefa.md#detalhes): o botão com a porta abre o endereço no navegador.
+[detalhes da tarefa](app/tarefa.md#detalhes): o botão com a porta abre o endereço no [Navegador](integracoes/navegador.md#abrir-os-links-do-app-aqui).
 
 ## Credenciais do cofre
 
@@ -379,8 +379,8 @@ Os serviços aparecem agrupados por projeto, dentro das mesmas pastas da lateral
 - o tempo no ar, a memória e a CPU do grupo de processos (ver
   [Consumo de recursos](../referencia/consumo-de-recursos.md)), o PID e o código de saída da última
   execução;
-- a porta, quando o serviço a anuncia no log: `:8080` abre `http://localhost:8080` no navegador do
-  sistema.
+- a porta, quando o serviço a anuncia no log: `:8080` abre `http://localhost:8080` no
+  [Navegador](integracoes/navegador.md#abrir-os-links-do-app-aqui), ou no navegador do sistema.
 - o ícone de robô, quando a execução foi subida por uma conversa ou tarefa pelas ferramentas do agent: ele diz
   qual e leva a ela. O serviço para quando essa conversa é encerrada; rodar ou reiniciar pela janela o faz seu.
 

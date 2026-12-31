@@ -19,6 +19,19 @@ Parada, a barra de endereço destaca o site. Clique nela para ver e editar o end
 
 **Mais → Citar esta página na conversa** põe a página no rascunho, e você decide se manda.
 
+## Abrir os links do app aqui
+
+No app desktop, os links da conversa, dos PRs e dos itens, e as portas dos serviços, abrem numa aba sua do Navegador, e o painel aparece. Se
+você já tem uma aba nesse endereço, ela volta à frente. A confirmação dos links escritos por um agent continua.
+
+- **Ctrl + clique** abre no navegador do sistema.
+- Em **Configurações → Ferramentas → Navegador**, **Abrir links no Navegador** aceita **Todos**, **Só desta máquina** (as portas dos
+  serviços e outros endereços `localhost`) ou **Nenhum**. Com **Nenhum**, é o **Ctrl + clique** que abre aqui.
+
+Na primeira vez num site, entre na sua conta: os [logins são separados](#seus-logins) dos do seu navegador. Vão sempre para o navegador do
+sistema os links clicados dentro de um diálogo aberto, e todos eles com **Navegador dentro da janela** ou o plugin desligado, ou com o
+daemon fora do ar. Na interface no navegador, um link abre uma aba comum.
+
 ## Organizar as abas
 
 As suas abas vêm primeiro, e as dos agents depois. Quando não cabem, elas encolhem até o ícone do site.

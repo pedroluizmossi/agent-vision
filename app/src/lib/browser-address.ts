@@ -7,6 +7,10 @@ export type BrowserSearch = (typeof BROWSER_SEARCHES)[number];
 export const BROWSER_TABS = ["top", "side", "icons"] as const;
 export type BrowserTabsPlace = (typeof BROWSER_TABS)[number];
 
+/** Que links do app abrem no Navegador: todos, só os desta máquina (as portas dos serviços) ou nenhum. */
+export const BROWSER_LINKS = ["all", "local", "system"] as const;
+export type BrowserLinks = (typeof BROWSER_LINKS)[number];
+
 export const SEARCH_LABEL: Record<BrowserSearch, string> = { google: "Google", duckduckgo: "DuckDuckGo", bing: "Bing", brave: "Brave Search" };
 const SEARCH_URL: Record<BrowserSearch, string> = {
   google: "https://www.google.com/search?q=",
