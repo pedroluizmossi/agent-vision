@@ -125,3 +125,14 @@ test("a edição do Oh My Pi, que diz o arquivo no cabeçalho do patch, entra no
   // Um `input` de texto qualquer não é um patch.
   expect(inputFiles({ input: "resuma [isto#1234] para mim" })).toEqual([]);
 });
+
+test("o apply_patch das sessões do Codex, que vem como texto, entra nos arquivos alterados", () => {
+  // Como o daemon lê a sessão local (`custom_tool_call`): a entrada é o próprio texto do patch.
+  const patch = "*** Begin Patch\n*** Update File: src/a.rs\n*** Move to: src/b.rs\n@@\n-x\n+y\n*** Add File: c.md\n+z\n*** Delete File: velho.rs\n*** End Patch";
+  expect(inputFiles(patch)).toEqual(["src/b.rs", "c.md", "velho.rs"]);
+  expect(inputFiles({ input: patch })).toEqual(["src/b.rs", "c.md", "velho.rs"]);
+  expect(fileChanges([{ name: "apply_patch", input: "*** Begin Patch\n*** Update File: README.md\n@@\n-a\n+b\n*** End Patch", failed: false }]))
+    .toEqual([{ path: "README.md", added: null, removed: null }]);
+  // Um script que só cita um patch não edita por esta entrada.
+  expect(inputFiles("text(await tools.apply_patch(x))\n*** Update File: nada.rs")).toEqual([]);
+});

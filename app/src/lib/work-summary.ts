@@ -71,22 +71,25 @@ export function workCounts(calls: WorkCall[]): { kind: WorkKind; count: number }
   });
 }
 
-/** Os caminhos que a entrada de uma ferramenta de arquivo cita (`file_path`, `path`, o `Path` do Antigravity ou a lista do Codex). */
 /**
- * Os arquivos de um patch do `edit` do Oh My Pi: cada trecho começa com `[caminho#TAG]`, e `MV` diz o nome novo. As linhas de
- * conteúdo começam com `+`, então não se confundem com os cabeçalhos.
+ * Os arquivos de um patch em texto: o do `edit` do Oh My Pi (`[caminho#TAG]`, com `MV` para o nome novo) ou o do `apply_patch`
+ * do Codex (`*** Update File:`, com `*** Move to:`). As linhas de conteúdo começam com `+`, `-` ou espaço e não se confundem
+ * com os cabeçalhos.
  */
 function patchFiles(patch: string): string[] {
+  const apply = patch.trimStart().startsWith("*** Begin Patch");
   const files: string[] = [];
   for (const line of patch.split("\n")) {
-    const header = /^\[(.+)#[0-9A-Fa-f]{4}\]\s*$/.exec(line);
+    const header = /^\[(.+)#[0-9A-Fa-f]{4}\]\s*$/.exec(line)
+      ?? (apply ? /^\*\*\* (?:Add|Update|Delete) File: (.+?)\s*$/.exec(line) : null);
     if (header) files.push(header[1]!);
-    const moved = /^MV\s+(.+?)\s*$/.exec(line);
+    const moved = /^(?:MV|\*\*\* Move to:)\s+(.+?)\s*$/.exec(line);
     if (moved && files.length) files[files.length - 1] = moved[1]!.replace(/^"(.*)"$/, "$1");
   }
   return files;
 }
 
+/** Os caminhos que a entrada de uma ferramenta de arquivo cita (`file_path`, `path`, o `Path` do Antigravity ou a lista do Codex). */
 export function inputFiles(input: unknown): string[] {
   const one = (value: unknown): string[] => {
     if (!value || typeof value !== "object") return [];
@@ -97,6 +100,8 @@ export function inputFiles(input: unknown): string[] {
     if (Array.isArray(record.changes)) return record.changes.flatMap(one);
     return typeof record.input === "string" ? patchFiles(record.input) : [];
   };
+  // A sessão local do Codex guarda o `apply_patch` como o texto do patch, sem um objeto em volta.
+  if (typeof input === "string") return patchFiles(input);
   return Array.isArray(input) ? input.flatMap(one) : one(input);
 }
 
