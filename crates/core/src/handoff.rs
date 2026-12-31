@@ -25,8 +25,10 @@ const PATH_KEYS: [&str; 3] = ["file_path", "notebook_path", "path"];
 
 /// As instruções da tarefa que continua a conversa de `from` (`title` é o nome da sessão, quando há).
 pub fn handoff_instructions(from: AgentKind, title: Option<&str>, events: &[ConversationKind]) -> String {
+    // Um comando da CLI (`/clear`, `/model`) antes do pedido não é o pedido.
+    let said = |text: &str| !text.trim().is_empty() && !crate::sessions::is_local_command(text);
     let first = events.iter().find_map(|event| match event {
-        ConversationKind::UserMessage { text } if !text.trim().is_empty() => Some(text.as_str()),
+        ConversationKind::UserMessage { text } if said(text) => Some(text.as_str()),
         _ => None,
     });
     let files = touched_files(events);
@@ -59,7 +61,7 @@ pub fn handoff_instructions(from: AgentKind, title: Option<&str>, events: &[Conv
     let mut used = 0;
     for event in events.iter().rev() {
         let (who, text) = match event {
-            ConversationKind::UserMessage { text } => ("Usuário", text),
+            ConversationKind::UserMessage { text } if said(text) => ("Usuário", text),
             ConversationKind::Message { text } => (from.label(), text),
             _ => continue,
         };
@@ -163,6 +165,21 @@ mod tests {
         assert!(text.chars().count() <= HANDOFF_MAX_CHARS, "{}", text.chars().count());
         assert!(text.contains("resposta 199"));
         assert!(!text.contains("resposta 0 "));
+    }
+
+    #[test]
+    fn comando_da_cli_nao_vira_o_pedido_original() {
+        let events = vec![
+            user("<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>"),
+            user("<local-command-stdout></local-command-stdout>"),
+            user("corrija o login"),
+            reply("Corrigi."),
+        ];
+        let text = handoff_instructions(AgentKind::ClaudeCode, None, &events);
+        assert!(text.contains("## Pedido original\n\ncorrija o login") && !text.contains("command"), "{text}");
+        // Com argumentos, o comando é um pedido da pessoa.
+        let events = [user("<command-message>revisar</command-message>\n<command-name>/revisar</command-name>\n<command-args>o PR 12</command-args>")];
+        assert!(handoff_instructions(AgentKind::ClaudeCode, None, &events).contains("o PR 12"));
     }
 
     #[test]
