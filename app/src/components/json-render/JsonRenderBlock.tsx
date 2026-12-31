@@ -5,7 +5,7 @@ import { Component, createContext, useContext, useLayoutEffect, useMemo, useRef,
 import { useTranslation } from "react-i18next";
 import { defineRegistry, JSONUIProvider, Renderer, useBoundProp } from "@json-render/react";
 import type { CustomRendererProps } from "streamdown";
-import { CheckIcon, SparklesIcon, WrenchIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, SparklesIcon, WrenchIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Input } from "@ui-sdk/react/input";
@@ -19,7 +19,9 @@ import { AgentImageTask, TaskImage } from "@/components/AgentImage";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useSendMessage, useTask } from "@/lib/daemon";
 import { isInside, PanelPlace, RefusedPanels } from "@/lib/agent-panel";
+import { conversationRoute } from "@/lib/chats";
 import { cx } from "@/lib/cx";
+import { copyText } from "@/components/menus/ActionMenu";
 import { count, shortId } from "@/lib/format";
 import { catalog } from "./catalog";
 import { ChartHover, LineChart } from "./LineChart";
@@ -38,13 +40,27 @@ const columns = { 1: "", 2: "@md:grid-cols-2", 3: "@md:grid-cols-3", 4: "@md:gri
 
 function LiveTask({ id }: { id: string }) {
   const { t } = useTranslation();
-  const { data } = useTask(id);
+  const { data, isPending } = useTask(id);
+  if (!data && isPending) return <div role="status" aria-label={t("agentPanel.taskLoading", { id: shortId(id) })} className="av-shimmer bg-muted h-10 rounded-md" />;
   if (!data) return <p className="text-muted-fg text-sm">{t("agentPanel.taskMissing", { id: shortId(id) })}</p>;
   return (
-    <a href={`#/tasks/${data.id}`} className="border-line hover:bg-muted flex items-center gap-3 rounded-md border px-3 py-2 text-sm">
+    <a href={`#${conversationRoute(data).replace("$taskId", data.id)}`} className="border-line hover:bg-muted flex items-center gap-3 rounded-md border px-3 py-2 text-sm">
       <span className="min-w-0 flex-1 truncate">{data.title || data.prompt}</span>
       <StatusBadge status={data.status} />
     </a>
+  );
+}
+
+/** Copia a tabela com tabulações, que uma planilha cola já separada em células. */
+function CopyTable({ columns, rows }: { columns: string[]; rows: (string | number)[][] }) {
+  const { t } = useTranslation();
+  const cell = (value: string | number) => String(value).replace(/\s+/g, " ").trim();
+  return (
+    <Button aria-label={t("agentPanel.copyTable")} title={t("agentPanel.copyTable")}
+      className="bg-surface absolute top-1 right-1 z-10 h-6 px-1.5 opacity-0 group-hover/table:opacity-100 focus-visible:opacity-100"
+      onClick={() => void copyText([columns, ...rows].map((row) => row.map(cell).join("\t")).join("\n"))}>
+      <CopyIcon aria-hidden className="size-3" />
+    </Button>
   );
 }
 
@@ -93,13 +109,14 @@ const { registry } = defineRegistry(catalog, {
       </div>
     ),
     Table: ({ props }) => (
-      <div className="border-line overflow-x-auto rounded-md border">
-        <table className="w-full text-left text-sm">
+      <div className="group/table border-line relative rounded-md border">
+        <CopyTable columns={props.columns ?? []} rows={props.rows ?? []} />
+        <div className="overflow-x-auto rounded-[inherit]"><table className="w-full text-left text-sm">
           <thead className="bg-muted"><tr>{(props.columns ?? []).map((c, i) => <th key={i} scope="col" className="px-3 py-1.5 font-medium">{c}</th>)}</tr></thead>
           <tbody>{(props.rows ?? []).map((row, i) => (
             <tr key={i} className="border-line border-t">{row.map((cell, j) => <td key={j} className="px-3 py-1.5 tabular-nums">{cell}</td>)}</tr>
           ))}</tbody>
-        </table>
+        </table></div>
       </div>
     ),
     BarChart: ({ props }) => {

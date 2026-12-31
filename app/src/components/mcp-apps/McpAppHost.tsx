@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Maximize2Icon, Minimize2Icon, PanelRightOpenIcon, RefreshCwIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
+import { copyText } from "@/components/menus/ActionMenu";
 import { api } from "@/api";
 import type { PanelFolder } from "@/lib/panel-folder";
 import { frameFontCss } from "@/lib/frame-fonts";
@@ -590,8 +591,10 @@ export function McpAppHost({
             )}
             <Button
               onClick={() => {
-                void navigator.clipboard?.writeText(pendingMessage);
-                setPendingMessage(null);
+                void copyText(pendingMessage).then((copied) => {
+                  // Sem copiar, a mensagem fica: é a única cópia dela. Outra pode ter chegado nesse meio-tempo.
+                  if (copied) setPendingMessage((now) => (now === pendingMessage ? null : now));
+                });
               }}
             >
               {t("plugins.mcpApp.copy")}

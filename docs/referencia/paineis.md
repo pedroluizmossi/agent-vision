@@ -77,7 +77,7 @@ Escreva antes uma ou duas frases com a conclusão. Depois, o bloco: um objeto JS
 Todo elemento tem type, props e children. Todo filho citado precisa existir. Componentes (só estes; `?` é opcional; tone é neutral, info, success, warning ou danger):
 - Com filhos: Stack {direction?: vertical|horizontal}, Grid {columns: 1 a 4}, Card {title?, description?, tone?}
 - Text {text, muted?}, Badge {label, tone?}, Metric {label, value, detail?, tone?}
-- Table {columns: [texto], rows: [[texto ou número]]}, BarChart {label, points: [{label, value}]}, Progress {label, value, max}
+- Table {columns: [texto], rows: [[texto ou número]]} (o usuário pode copiá-la para uma planilha), BarChart {label, points: [{label, value}]}, Progress {label, value, max}
 - TaskCard {id}: uma tarefa do agent-vision, com o estado ao vivo, pelo UUID completo
 - Input {label, value, placeholder?, multiline?}, Select {label, value, options: [{value, label}]}, Checkbox {label, checked}: ligue value ou checked ao estado com {"$bindState":"/campo"} e ponha o valor inicial em /state
 - Image {path, alt, caption?}: imagem da pasta da tarefa, por caminho relativo a ela
