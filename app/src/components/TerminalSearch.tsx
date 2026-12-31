@@ -104,6 +104,8 @@ export function TerminalSearch({
           find("next", text, true);
         }}
         onKeyDown={(event) => {
+          // O Esc e o Enter que encerram uma composição (IME) são dela, não da busca.
+          if (event.nativeEvent.isComposing) return;
           if (event.key === "Escape") {
             // Marcar como tratado impede que o Esc global (devolver o foco à tela) também aja.
             event.preventDefault();

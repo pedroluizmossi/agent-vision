@@ -95,6 +95,14 @@ test("Ctrl+Shift+F busca só no terminal em foco e Esc devolve o foco a ele", as
   expect(document.activeElement).toBe(a!.textarea);
 });
 
+test("o Esc que cancela uma composição (IME) não fecha a busca do terminal", async () => {
+  const [a] = await open();
+  press(a!.textarea, "F");
+  const field = await within(screen.getByTestId("a")).findByRole("textbox", { name: "Buscar no terminal" });
+  fireEvent.keyDown(field, { key: "Escape", isComposing: true });
+  expect(screen.getByRole("search")).toBeTruthy();
+});
+
 test("Ctrl+Shift+K limpa só o shell em foco e nunca uma TUI", async () => {
   const [a, b, agent] = await open();
   press(b!.textarea, "K");
