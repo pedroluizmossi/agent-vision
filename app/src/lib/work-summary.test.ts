@@ -136,3 +136,8 @@ test("o apply_patch das sessões do Codex, que vem como texto, entra nos arquivo
   // Um script que só cita um patch não edita por esta entrada.
   expect(inputFiles("text(await tools.apply_patch(x))\n*** Update File: nada.rs")).toEqual([]);
 });
+
+test("o glob do Oh My Pi conta como busca, como o Glob do Claude Code", () => {
+  // O omp roda em só leitura com `--tools=read,grep,glob` (`adapters/omp.rs`).
+  expect(["read", "grep", "glob"].map(workKind)).toEqual(["read", "search", "search"]);
+});

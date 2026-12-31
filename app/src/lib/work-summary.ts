@@ -36,6 +36,7 @@ const KINDS: Record<string, WorkKind> = {
   Grep: "search",
   LS: "search",
   grep: "search",
+  glob: "search",
   find: "search",
   ls: "search",
   WebFetch: "web",
