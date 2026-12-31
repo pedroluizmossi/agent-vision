@@ -202,8 +202,10 @@ impl Packages {
             return known;
         }
         let url = self.source.url.clone().unwrap_or_default();
+        let downloaded = self.download(&url, known.catalog.as_ref().map(|catalog| catalog.sequence)).await;
+        // Só depois da resposta: se quem pediu desistir no meio, a próxima leitura consulta de novo.
         known.checked = Some((Instant::now(), Utc::now()));
-        match self.download(&url, known.catalog.as_ref().map(|catalog| catalog.sequence)).await {
+        match downloaded {
             Ok((stored, catalog)) => {
                 let images: HashSet<String> = catalog.images().map(|(sha256, _)| sha256.to_owned()).collect();
                 known.catalog = Some(Arc::new(catalog));

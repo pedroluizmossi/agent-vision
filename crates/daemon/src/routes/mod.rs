@@ -73,6 +73,13 @@ pub(crate) async fn off_runtime<T: Send + 'static>(f: impl FnOnce() -> T + Send 
         .map_err(|e| error(StatusCode::INTERNAL_SERVER_ERROR, &format!("consulta interrompida: {e}")).into())
 }
 
+/// Roda `work` até o fim mesmo se o cliente fechar a conexão, para o que não pode parar no meio.
+pub(crate) async fn to_the_end<T: Send + 'static>(work: impl Future<Output = T> + Send + 'static) -> Result<T, ApiError> {
+    tokio::spawn(av_core::origin::carry(work))
+        .await
+        .map_err(|e| error(StatusCode::INTERNAL_SERVER_ERROR, &format!("a operação falhou: {e}")).into())
+}
+
 /// Erro de um handler, já como a resposta que vai ao cliente: deixa os handlers usarem `?`. Cada `From`
 /// usa o mapeamento de sempre ([`manager_error`], [`crate::integrations::integration_error`]...), então
 /// status, corpo e `code` são os mesmos de antes.
@@ -172,4 +179,20 @@ pub(crate) fn error(status: StatusCode, message: &str) -> Response {
 /// não pode servir de atalho para isso. `touches` diz se o pedido escolhe alguma.
 pub(crate) fn tools_need_master(caller: &crate::scopes::Caller, touches: bool) -> Option<Response> {
     (touches && !caller.is_master()).then(|| crate::scopes::forbidden("só o token mestre escolhe conexões, skills e a recusa de provedor externo"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn quem_desconecta_no_meio_nao_interrompe_a_operacao() {
+        let (done, finished) = tokio::sync::oneshot::channel();
+        let work = to_the_end(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            done.send(()).unwrap();
+        });
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(10), work).await.is_err());
+        tokio::time::timeout(std::time::Duration::from_secs(5), finished).await.unwrap().expect("a operação parou no meio");
+    }
 }
