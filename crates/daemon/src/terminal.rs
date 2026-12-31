@@ -18,6 +18,9 @@
 //!   o atalho padrão do npm abre pelo Node ou executável. Outros lotes só aceitam argumentos simples
 //!   (`av_core::process::check_pty_args`): o `cmd.exe` leria aspas, `&` e `%` como sintaxe, e o PTY não
 //!   tem as proteções do `Command` do Rust.
+//! - **Perguntas ao terminal:** quem reconecta recebe o scrollback sem as perguntas que outro cliente já recebeu (posição
+//!   do cursor, cor do fundo, quem é o terminal...): o xterm as responderia de novo, e a resposta entraria no programa
+//!   como digitação ([`without_queries`]). A que ninguém recebeu ainda vai inteira.
 //! - **ConPTY (Windows):** o console novo pergunta a posição do cursor e não anda até ter resposta; o [`Pty`]
 //!   responde e tira a pergunta da saída ([`CURSOR_QUERY`]), senão um serviço sem cliente ficaria parado e um
 //!   cliente que relê o scrollback responderia de novo. E a saída só acaba quando o pseudoconsole fecha:
@@ -98,6 +101,8 @@ pub enum Chunk {
 
 struct Output {
     scrollback: Vec<u8>,
+    /// Até onde do scrollback algum cliente já recebeu.
+    seen: usize,
     exit_code: Option<i32>,
     tx: broadcast::Sender<Chunk>,
 }
@@ -117,6 +122,54 @@ const STARTUP_WINDOW: usize = 256;
 /// de novo, como entrada do shell.
 const DEVICE_QUERY: [&[u8]; 2] = [b"\x1b[c", b"\x1b[0c"];
 const DEVICE_REPLY: &[u8] = b"\x1b[?1;2c";
+
+/// O tamanho da pergunta que o xterm responde e que começa `bytes`: quem é o terminal (`CSI c`), o estado e a posição do
+/// cursor (`CSI n`), um modo (`CSI $ p`), uma configuração (`DCS $ q`) ou uma cor (`OSC 4`, `10`, `11` e `12` com `?`).
+fn query_len(bytes: &[u8]) -> Option<usize> {
+    match bytes {
+        [0x1b, b'[', rest @ ..] => {
+            let params = rest.iter().take_while(|b| (0x30..=0x3f).contains(*b)).count();
+            let inter = rest[params..].iter().take_while(|b| (0x20..=0x2f).contains(*b)).count();
+            let asks = match (&rest[params..params + inter], rest.get(params + inter)?) {
+                (b"", b'c') => matches!(&rest[..params], b"" | b"0" | b">" | b">0"),
+                (b"", b'n') => matches!(&rest[..params], b"5" | b"6" | b"?6"),
+                (b"$", b'p') => true,
+                _ => false,
+            };
+            asks.then_some(2 + params + inter + 1)
+        }
+        [0x1b, b']', rest @ ..] => {
+            let end = rest.iter().position(|b| matches!(b, 0x07 | 0x1b))?;
+            let terminator = match (rest[end], rest.get(end + 1)) {
+                (0x07, _) => 1,
+                (_, Some(b'\\')) => 2,
+                _ => return None,
+            };
+            let mut fields = rest[..end].split(|b| *b == b';');
+            let color = matches!(fields.next()?, b"4" | b"10" | b"11" | b"12");
+            (color && fields.any(|field| field == b"?")).then_some(2 + end + terminator)
+        }
+        [0x1b, b'P', b'$', b'q', rest @ ..] => rest.windows(2).position(|end| end == b"\x1b\\").map(|end| 4 + end + 2),
+        _ => None,
+    }
+}
+
+/// `bytes` sem as perguntas ao terminal ([`query_len`]): um cliente já as recebeu e respondeu, e a resposta repetida
+/// entraria no programa como digitação.
+fn without_queries(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        match query_len(&bytes[at..]) {
+            Some(len) => at += len,
+            None => {
+                out.push(bytes[at]);
+                at += 1;
+            }
+        }
+    }
+    out
+}
 
 /// `chunk` sem as [`DEVICE_QUERY`] e quantas havia.
 fn without_device_query(chunk: Vec<u8>) -> (Vec<u8>, usize) {
@@ -318,6 +371,7 @@ impl Pty {
             line: Mutex::new(Line::new(dialect, child.process_id())),
             output: Mutex::new(Output {
                 scrollback: Vec::new(),
+                seen: 0,
                 exit_code: None,
                 tx: broadcast::channel(1024).0,
             }),
@@ -417,20 +471,35 @@ impl Pty {
 
     pub fn attach(&self) -> Attach {
         // Snapshot e inscrição sob o mesmo lock: nenhum byte se perde nem se repete.
-        let out = self.output.lock().unwrap();
+        let mut out = self.output.lock().unwrap();
+        // O que outro cliente já recebeu vai sem as perguntas ao terminal; o resto, como saiu do programa.
+        let (seen, unseen) = out.scrollback.split_at(out.seen.min(out.scrollback.len()));
+        let mut scrollback = without_queries(seen);
+        scrollback.extend_from_slice(unseen);
+        out.seen = out.scrollback.len();
         match out.exit_code {
-            Some(code) => Attach::Exited(out.scrollback.clone(), code),
-            None => Attach::Running(out.scrollback.clone(), out.tx.subscribe()),
+            Some(code) => Attach::Exited(scrollback, code),
+            None => Attach::Running(scrollback, out.tx.subscribe()),
         }
+    }
+
+    /// A saída guardada, para o daemon ler. Quem a mostra num terminal usa [`Pty::attach`].
+    pub fn scrollback(&self) -> Vec<u8> {
+        self.output.lock().unwrap().scrollback.clone()
     }
 
     /// Põe `chunk` no scrollback e manda a quem está conectado.
     fn push(&self, chunk: Vec<u8>) {
         let mut out = self.output.lock().unwrap();
         out.scrollback.extend_from_slice(&chunk);
+        // Quem está ligado recebe o pedaço agora.
+        if out.tx.receiver_count() > 0 {
+            out.seen = out.scrollback.len();
+        }
         if out.scrollback.len() > SCROLLBACK_MAX {
             let excess = out.scrollback.len() - SCROLLBACK_KEEP;
             out.scrollback.drain(..excess);
+            out.seen = out.seen.saturating_sub(excess);
         }
         let _ = out.tx.send(Chunk::Data(Bytes::from(chunk)));
     }
@@ -1128,6 +1197,52 @@ printf 'recebi:%s\n' "$line"
         assert_eq!(exit.recv_timeout(std::time::Duration::from_secs(10)), Ok(3));
         let Attach::Exited(output, 3) = pty.attach() else { panic!("o terminal ainda aparece aberto") };
         assert!(String::from_utf8_lossy(&output).contains("ate logo"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pergunta_ja_respondida_nao_volta_para_quem_reconecta() {
+        let wait = |ready: &mut dyn FnMut() -> bool| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while !ready() {
+                assert!(std::time::Instant::now() < deadline, "a saída não chegou");
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        };
+        // Quem é o terminal, a cor do fundo, a posição do cursor e um modo: o xterm responde às quatro.
+        let ask = "printf 'a\\033[c\\033]11;?\\033\\\\b\\033[6n\\033[?2004$p\\033[31mfim'";
+        let asked = "a\x1b[c\x1b]11;?\x1b\\b\x1b[6n\x1b[?2004$p\x1b[31mfim";
+        let spawn = |script: String| {
+            let mut cmd = CommandBuilder::new("/bin/sh");
+            cmd.args(["-c", &script]);
+            Pty::spawn_observed(cmd, 80, 24, "pergunta", |_| {}, None, Vec::new()).unwrap()
+        };
+        let text = |attach: Attach| match attach {
+            Attach::Running(bytes, _) | Attach::Exited(bytes, _) => String::from_utf8_lossy(&bytes).into_owned(),
+        };
+
+        // Com um cliente ligado, as perguntas chegam a ele; quem reconecta não as recebe de novo.
+        let pty = spawn(format!("read _; {ask}; read _"));
+        let Attach::Running(_, mut rx) = pty.attach() else { panic!("o programa saiu cedo") };
+        pty.send(b"\n").unwrap();
+        let mut live = String::new();
+        wait(&mut || {
+            while let Ok(Chunk::Data(bytes)) = rx.try_recv() {
+                live.push_str(&String::from_utf8_lossy(&bytes));
+            }
+            live.contains("fim")
+        });
+        assert!(live.contains(asked), "{live:?}");
+        let replay = text(pty.attach());
+        assert!(replay.contains("ab\x1b[31mfim"), "{replay:?}");
+        pty.kill();
+
+        // Sem ninguém ligado, a pergunta espera o primeiro cliente, e só ele.
+        let pty = spawn(format!("{ask}; read _"));
+        wait(&mut || String::from_utf8_lossy(&pty.output.lock().unwrap().scrollback).contains("fim"));
+        assert!(text(pty.attach()).contains(asked));
+        assert!(text(pty.attach()).contains("ab\x1b[31mfim"));
+        pty.kill();
     }
 
     #[cfg(unix)]

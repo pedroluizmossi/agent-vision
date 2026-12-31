@@ -470,10 +470,7 @@ impl Services {
     /// As últimas `lines` linhas da saída da execução atual (ou da última), sem as sequências do terminal. `None`:
     /// o serviço não rodou desde que o daemon subiu.
     pub fn tail(&self, id: Uuid, lines: usize) -> Option<String> {
-        let bytes = match self.pty(id)?.attach() {
-            terminal::Attach::Running(bytes, _) | terminal::Attach::Exited(bytes, _) => bytes,
-        };
-        let all = service_profiles::plain_lines(&bytes);
+        let all = service_profiles::plain_lines(&self.pty(id)?.scrollback());
         Some(all[all.len().saturating_sub(lines)..].join("\n"))
     }
 
