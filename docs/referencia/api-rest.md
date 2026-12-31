@@ -136,7 +136,7 @@ Pasta: `crates/daemon/src/routes/tasks/` (mais as rotas de arquivos, editor e or
 | GET | `/api/tasks?limit=&before=` | Tarefas, mais recentes primeiro. `limit` padrão 200, máximo 1000; `before` é o id da última tarefa da página anterior (paginação por cursor). Aceita os [filtros](#filtros-de-tarefas). |
 | GET | `/api/tasks/dashboard` | Resumos (`TaskSummary[]`) de tarefas ativas, revisões, perguntas, falhas sem reenvio e as cinco últimas concluídas sem pergunta. Inclui as conversas do usuário e o que elas delegaram, com `chat: true`; as da Ajuda e as do planejamento ficam de fora. |
 | GET | `/api/tasks/counts` | Quantidade por status (`queued`, `running`, `waiting`, `blocked`, `review`, `completed`, `failed`, `cancelled`); cada tarefa conta num só. Aceita os filtros, exceto `status` e `active`. |
-| GET | `/api/tasks/export.csv?sep=&limit=` | As tarefas do filtro (os mesmos de `/api/tasks`, até 5000) em CSV com BOM. `sep` é `,` (padrão) ou `;` (com vírgula decimal); outro valor responde 400. |
+| GET | `/api/tasks/export.csv?sep=&limit=` | As tarefas do filtro (os mesmos de `/api/tasks`, até 5000) em CSV com BOM. `sep` é `,` (padrão) ou `;` (com vírgula decimal); outro valor responde 400. Texto que a planilha leria como fórmula (começa por `=`, `+`, `-` ou `@`) sai com um apóstrofo na frente. |
 | GET | `/api/tasks/activity` | `[{id, last_event_at}]` das tarefas com a CLI aberta agora. |
 | GET | `/api/search?q=&limit=&project=` | Busca de texto (FTS5, sem diferenciar acentos, prefixo por palavra) nos prompts, funções, resultados e na conversa: `[{task, hits: [{seq, kind, snippet}]}]`, com o que casou entre `\u0002` e `\u0003`. `limit` padrão 50; `project` usa os mesmos escopos das tarefas antes de aplicar o limite. |
 
