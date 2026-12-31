@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type DaemonHealth } from "@/api";
 import { createAppRouter } from "@/router";
 import { CLOSE_REQUESTED, type CloseRequest } from "@/lib/tauri";
+import { APP_VERSION } from "@/lib/version";
 
 let handler: ((event: { payload: CloseRequest }) => void) | null = null;
 const invoke = vi.fn(async (_command: string): Promise<unknown> => undefined);
@@ -33,7 +34,7 @@ beforeEach(() => {
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "services").mockResolvedValue([]);
-  vi.spyOn(api, "health").mockResolvedValue({ ok: true, version: "0.44.0", started_by: "cli" });
+  vi.spyOn(api, "health").mockResolvedValue({ ok: true, version: APP_VERSION, started_by: "cli" });
 });
 
 afterEach(() => {
@@ -110,8 +111,9 @@ test("com o daemon embutido, conta os serviços com processo", async () => {
 
 /** O daemon que o app abriu num processo próprio, com o que está acontecendo nele. */
 function own(change: Partial<DaemonHealth> = {}) {
+  // Com outra versão, o app trocaria o daemon sozinho e também chamaria o `shutdown`.
   vi.mocked(api.health).mockResolvedValue({
-    ok: true, version: "0.44.0", started_by: "app", tasks: { running: 0, queued: 0, processes: 0 }, services: 0, terminals: 0, automations: 0, ...change,
+    ok: true, version: APP_VERSION, started_by: "app", tasks: { running: 0, queued: 0, processes: 0 }, services: 0, terminals: 0, automations: 0, ...change,
   });
   return vi.spyOn(api, "shutdown").mockResolvedValue({ ok: true });
 }
