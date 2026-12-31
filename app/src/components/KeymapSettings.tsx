@@ -4,7 +4,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { useActionCatalog, type ActionCategory, type ActionDef } from "@/lib/actions";
-import { bindingsFor, chordOf, findConflicts, isModified, keysOf, wheelChordOf, type Chord, type Keymap } from "@/lib/keymap";
+import { bindingsFor, chordOf, findConflicts, formatBinding, isApple, isModified, keysOf, wheelChordOf, type Chord, type Keymap } from "@/lib/keymap";
 import { BindingList } from "./ActionKeys";
 
 const CATEGORIES: ActionCategory[] = ["go", "view", "window", "tasks", "services", "terminal", "help", "board"];
@@ -30,9 +30,13 @@ export function KeymapSettings({ value, onChange }: { value: Keymap; onChange: (
     const def = catalog.find((d) => d.id === id);
     return def ? def.label ?? t(def.description ?? def.title) : id;
   };
+  // A tecla se procura como aparece na lista ("Ctrl+F", "ctrl f"), e não só como é guardada ("mod+f").
   const query = filter.trim().toLocaleLowerCase();
+  const typedKeys = query.replace(/[\s+]+/g, " ").trim();
+  const apple = isApple();
   const visible = catalog.filter((def) => !query || title(def.id).toLocaleLowerCase().includes(query) ||
-    keysOf(def, value).some((k) => k.includes(query)));
+    keysOf(def, value).some((k) => k.includes(query)
+      || (typedKeys !== "" && formatBinding(k, apple).join(" ").replace(/\+/g, " ").toLocaleLowerCase().includes(typedKeys))));
 
   return (
     <div className="flex flex-col gap-4">

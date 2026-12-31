@@ -4,6 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
+import { KeymapSettings } from "@/components/KeymapSettings";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
@@ -196,4 +197,44 @@ test("a paleta encontra o guia pelos termos do cabeçalho mesmo fora da tela de 
   fireEvent.click(await palette.findByRole("option", { name: /Arquitetura/ }));
   const docs = within(await screen.findByRole("dialog", { name: "Documentação" }));
   expect(await docs.findByRole("heading", { name: "Arquitetura" })).toBeTruthy();
+});
+
+test("o começo do id acha também um chat antigo, fora da lista de recentes", async () => {
+  setupDaemon();
+  const chats = Array.from({ length: 31 }, (_, i): Task => ({
+    ...task, id: `c0ffee${String(i).padStart(2, "0")}-2222-3333-4444-555555555555`, prompt: `chat ${i}`, chat: true,
+    created_at: `2026-11-${String(30 - Math.floor(i / 2)).padStart(2, "0")}T${i % 2 ? "01" : "02"}:00:00Z`,
+  }));
+  const oldest = chats[30]!;
+  vi.spyOn(api, "tasks").mockImplementation(async (_limit, _before, filter) => (filter?.chat ? chats : []));
+  vi.spyOn(api, "task").mockResolvedValue(oldest);
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const router = renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Paleta de comandos" }));
+  const palette = within(await screen.findByRole("dialog", { name: "Paleta de comandos" }));
+  await palette.findByRole("option", { name: /chat 0/ });
+  fireEvent.change(palette.getByRole("combobox"), { target: { value: oldest.id.slice(0, 8) } });
+  fireEvent.click(await palette.findByRole("option", { name: /Abrir/ }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/chat/${oldest.id}`));
+});
+
+test("a ajuda de atalhos lista também os que só valem na conversa, no arquivo e no terminal", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  renderApp();
+  await screen.findByRole("button", { name: "Paleta de comandos" });
+  fireEvent.keyDown(document.body, { key: "?" });
+  const help = within(await screen.findByRole("dialog", { name: "Atalhos de teclado" }));
+  expect(within(help.getByRole("region", { name: "Num terminal" })).getByText("Buscar no terminal")).toBeTruthy();
+  expect(help.getByRole("region", { name: "Na conversa" })).toBeTruthy();
+  expect(help.getByRole("region", { name: "Num arquivo aberto" })).toBeTruthy();
+});
+
+test("o filtro dos atalhos acha a tecla como ela aparece, Ctrl e não mod", async () => {
+  render(<KeymapSettings value={{}} onChange={() => {}} />);
+  const field = screen.getByRole("textbox");
+  fireEvent.input(field, { target: { value: "ctrl+shift+f" } });
+  expect(screen.getByText("Buscar no terminal")).toBeTruthy();
+  fireEvent.input(field, { target: { value: "ctrl shift f" } });
+  expect(screen.getByText("Buscar no terminal")).toBeTruthy();
 });
