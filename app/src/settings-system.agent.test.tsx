@@ -428,6 +428,35 @@ test("os limites de subtarefas são salvos no campo, voltam ao padrão e mostram
   expect(reset()).toBeNull();
 });
 
+test("o limite digitado enquanto o anterior ainda grava também é salvo", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const base = systemInfoDefaults.subtask_limits!;
+  let limits = base;
+  vi.spyOn(api, "system").mockImplementation(async () => ({ ...systemInfoDefaults, subtask_limits: limits }));
+  const done: (() => void)[] = [];
+  const save = vi.spyOn(api, "saveSubtaskLimits").mockImplementation(({ max_active }) => new Promise((resolve) => {
+    done.push(() => {
+      limits = { ...base, max_active: { ...base.max_active, value: max_active!, saved: max_active! } };
+      resolve(limits);
+    });
+  }));
+  const { dialog } = await openSystem();
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Limites" }));
+  const field = await within(dialog).findByRole<HTMLInputElement>("spinbutton", { name: "Subtarefas simultâneas" });
+  const type = (value: string) => {
+    fireEvent.change(field, { target: { value } });
+    fireEvent.blur(field);
+  };
+  type("6");
+  await waitFor(() => expect(done).toHaveLength(1));
+  type("8");
+  await act(async () => done[0]!());
+  await waitFor(() => expect(save).toHaveBeenLastCalledWith({ max_active: 8 }, expect.anything()));
+  await act(async () => done[1]!());
+  await waitFor(() => expect(field.value).toBe("8"));
+});
+
 test("um daemon que ainda não conhece as esperas salva os outros limites sem acusar erro", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
