@@ -33,6 +33,7 @@ describe("CefRendererPanel", () => {
       active: "default",
       envOverride: null,
       wayland: false,
+      nvidia: false,
     } satisfies CefRendererStatus));
     const { container: winContainer } = renderPanel();
     await waitFor(() => expect(winContainer.textContent).toBe(""));
@@ -48,6 +49,7 @@ describe("CefRendererPanel", () => {
         active: "vulkan",
         envOverride: null,
         wayland: true,
+        nvidia: false,
       } satisfies CefRendererStatus;
     });
     mockTauri(invoke);
@@ -70,6 +72,7 @@ describe("CefRendererPanel", () => {
         active: "vulkan",
         envOverride: null,
         wayland: true,
+        nvidia: false,
       } satisfies CefRendererStatus;
     });
     mockTauri(invoke);
@@ -88,9 +91,34 @@ describe("CefRendererPanel", () => {
       active: "default",
       envOverride: "default",
       wayland: true,
+      nvidia: false,
     } satisfies CefRendererStatus));
 
     renderPanel();
     expect(await screen.findByText(/AV_CEF_RENDERER=default/)).toBeTruthy();
+  });
+
+  test("na NVIDIA, Máximo já roda em OpenGL e só o Vulkan escolhido à mão avisa do risco", async () => {
+    let saved: CefRendererStatus["saved"] = "max";
+    mockTauri(async (cmd, args) => {
+      if (cmd === "set_cef_renderer") saved = args!.mode as CefRendererStatus["saved"];
+      return {
+        supported: true,
+        saved,
+        active: "maxgl",
+        envOverride: null,
+        wayland: true,
+        nvidia: true,
+      } satisfies CefRendererStatus;
+    });
+
+    renderPanel();
+    expect(await screen.findByText(/OpenGL \((sem limite de quadros|no frame-rate limit)\)/)).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByText(/janela cinza|window gray/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Vulkan" }));
+    expect(await screen.findByText(/janela cinza|window gray/)).toBeTruthy();
+    expect(screen.getByRole("status")).toBeTruthy();
   });
 });

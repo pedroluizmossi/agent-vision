@@ -73,7 +73,7 @@ export async function appMemoryBreakdown(): Promise<AppMemoryBreakdown | null> {
 }
 
 export type CefRendererMode = "auto" | "vulkan" | "max" | "default";
-export type EffectiveCefRenderer = "vulkan" | "max" | "default";
+export type EffectiveCefRenderer = "vulkan" | "gl" | "max" | "maxgl" | "default";
 
 export interface CefRendererStatus {
   supported: boolean;
@@ -81,13 +81,19 @@ export interface CefRendererStatus {
   active: EffectiveCefRenderer;
   envOverride: CefRendererMode | null;
   wayland: boolean;
+  /** Driver da NVIDIA carregado: `auto` e `max` usam OpenGL, porque o Vulkan derruba o processo de GPU. */
+  nvidia: boolean;
 }
 
-export function effectiveCefRenderer(mode: CefRendererMode, wayland: boolean): EffectiveCefRenderer {
+export function effectiveCefRenderer(
+  mode: CefRendererMode,
+  { wayland, nvidia }: Pick<CefRendererStatus, "wayland" | "nvidia">,
+): EffectiveCefRenderer {
   if (mode === "vulkan") return "vulkan";
-  if (mode === "max") return "max";
+  if (mode === "max") return nvidia ? "maxgl" : "max";
   if (mode === "default") return "default";
-  return wayland ? "vulkan" : "default";
+  if (!wayland) return "default";
+  return nvidia ? "gl" : "vulkan";
 }
 
 /** Estado da renderização do CEF no app desktop (só suportado no Linux). */

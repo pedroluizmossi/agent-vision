@@ -2,7 +2,14 @@
 //!
 //! No Linux, o `tauri-runtime-cef` roda sobre X11/XWayland. Em sessões Wayland (sobretudo com NVIDIA e monitores
 //! de alta frequência), o caminho GLX padrão com VSync do XWayland pode derrubar o FPS; ANGLE/Vulkan com
-//! `--disable-gpu-vsync` evita esse gargalo. A escolha é lida no início do `main`, antes de o CEF subir, então uma
+//! `--disable-gpu-vsync` evita esse gargalo.
+//!
+//! **Com o driver da NVIDIA, `auto` e `max` ficam no OpenGL**, também sem VSync. Com a feature `Vulkan`, o Skia compila os
+//! shaders direto no driver, e o compilador dele (`libnvidia-glvkspirv`, visto no 620.85.02 com o CEF 156) derruba o processo
+//! de GPU. Na terceira queda o Chromium desiste do Vulkan e a janela pode ficar cinza até reabrir. Só o modo `vulkan`,
+//! escolhido à mão, ainda força esse caminho.
+//!
+//! A escolha é lida no início do `main`, antes de o CEF subir, então uma
 //! troca na UI passa a valer ao reabrir o app. No Windows o CEF já usa D3D11 nativo e o ajuste não se aplica.
 
 use std::path::{Path, PathBuf};
@@ -14,14 +21,17 @@ pub const ENV_VAR: &str = "AV_CEF_RENDERER";
 
 const FILE_NAME: &str = "cef-renderer";
 
+/// Existe quando o módulo da NVIDIA (fechado ou aberto) está carregado; o nouveau não o cria.
+const NVIDIA_DRIVER: &str = "/proc/driver/nvidia/version";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RendererMode {
-    /// Vulkan + sem VSync da GPU em sessão Wayland (XWayland); padrão do CEF em X11 puro.
+    /// Sem VSync da GPU em sessão Wayland (XWayland), com Vulkan ou, na NVIDIA, OpenGL; padrão do CEF em X11 puro.
     Auto,
     /// Força ANGLE/Vulkan + sem VSync da GPU em qualquer sessão Linux.
     Vulkan,
-    /// Como `vulkan`, mais `--disable-frame-rate-limit`: mais fluido em monitores de alta frequência, com alto consumo de CPU/GPU.
+    /// Sem VSync da GPU em qualquer sessão, com Vulkan ou, na NVIDIA, OpenGL, mais `--disable-frame-rate-limit`: mais fluido em monitores de alta frequência, com alto consumo de CPU/GPU.
     Max,
     /// Mantém o padrão puro do CEF (escape para drivers sem Vulkan ou com problema gráfico).
     Default,
@@ -52,8 +62,23 @@ impl RendererMode {
 #[serde(rename_all = "lowercase")]
 pub enum EffectiveRenderer {
     Vulkan,
+    /// OpenGL sem VSync da GPU.
+    Gl,
+    /// Vulkan sem limite de quadros.
     Max,
+    /// OpenGL sem VSync da GPU nem limite de quadros.
+    MaxGl,
     Default,
+}
+
+impl EffectiveRenderer {
+    const fn vulkan(self) -> bool {
+        matches!(self, Self::Vulkan | Self::Max)
+    }
+
+    const fn unlimited(self) -> bool {
+        matches!(self, Self::Max | Self::MaxGl)
+    }
 }
 
 /// Estado devolvido à UI (`cef_renderer_status`).
@@ -66,6 +91,8 @@ pub struct RendererStatus {
     pub active: EffectiveRenderer,
     pub env_override: Option<RendererMode>,
     pub wayland: bool,
+    /// Driver da NVIDIA carregado: `auto` e `max` evitam o Vulkan.
+    pub nvidia: bool,
 }
 
 /// Estado guardado no `tauri::App` após o CEF subir.
@@ -74,6 +101,7 @@ pub struct RendererState {
     active: EffectiveRenderer,
     env_override: Option<RendererMode>,
     wayland: bool,
+    nvidia: bool,
 }
 
 impl RendererState {
@@ -82,15 +110,16 @@ impl RendererState {
         let file = data_dir.join(FILE_NAME);
         let wayland = cfg!(target_os = "linux")
             && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
+        let nvidia = cfg!(target_os = "linux") && Path::new(NVIDIA_DRIVER).exists();
         let env_override = read_env();
         let saved = read_saved(&file).unwrap_or(RendererMode::Auto);
         let chosen = env_override.unwrap_or(saved);
         let active = if cfg!(target_os = "linux") {
-            resolve(chosen, wayland)
+            resolve(chosen, wayland, nvidia)
         } else {
             EffectiveRenderer::Default
         };
-        Self { file, active, env_override, wayland }
+        Self { file, active, env_override, wayland, nvidia }
     }
 
     /// Aplica as flags de GPU/Vulkan ao builder do CEF quando ativo no Linux.
@@ -99,25 +128,27 @@ impl RendererState {
         if self.active == EffectiveRenderer::Default {
             return cef;
         }
-        let max = self.active == EffectiveRenderer::Max;
         tracing::info!(
             wayland = self.wayland,
-            max_fps = max,
-            "CEF no Linux: usando ANGLE/Vulkan sem VSync da GPU"
+            nvidia = self.nvidia,
+            renderer = ?self.active,
+            "CEF no Linux: sem VSync da GPU"
         );
-        let cef = cef
+        let mut cef = cef
             .command_line_arg("--ignore-gpu-blocklist", None::<String>)
             .command_line_arg("--use-gl", Some("angle"))
-            .command_line_arg("--use-angle", Some("vulkan"))
-            .enable_features(["Vulkan", "VulkanFromANGLE", "DefaultANGLEVulkan"])
             .command_line_arg("--enable-gpu-rasterization", None::<String>)
             .command_line_arg("--enable-zero-copy", None::<String>)
             .command_line_arg("--disable-gpu-vsync", None::<String>);
-        if max {
-            cef.command_line_arg("--disable-frame-rate-limit", None::<String>)
-        } else {
-            cef
+        if self.active.vulkan() {
+            cef = cef
+                .command_line_arg("--use-angle", Some("vulkan"))
+                .enable_features(["Vulkan", "VulkanFromANGLE", "DefaultANGLEVulkan"]);
         }
+        if self.active.unlimited() {
+            cef = cef.command_line_arg("--disable-frame-rate-limit", None::<String>);
+        }
+        cef
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -132,6 +163,7 @@ impl RendererState {
             active: self.active,
             env_override: self.env_override,
             wayland: self.wayland,
+            nvidia: self.nvidia,
         }
     }
 
@@ -144,16 +176,17 @@ impl RendererState {
     }
 }
 
-pub fn resolve(mode: RendererMode, wayland: bool) -> EffectiveRenderer {
+pub fn resolve(mode: RendererMode, wayland: bool, nvidia: bool) -> EffectiveRenderer {
     match mode {
         RendererMode::Vulkan => EffectiveRenderer::Vulkan,
+        RendererMode::Max if nvidia => EffectiveRenderer::MaxGl,
         RendererMode::Max => EffectiveRenderer::Max,
         RendererMode::Default => EffectiveRenderer::Default,
         RendererMode::Auto => {
-            if wayland {
-                EffectiveRenderer::Vulkan
-            } else {
-                EffectiveRenderer::Default
+            match (wayland, nvidia) {
+                (true, true) => EffectiveRenderer::Gl,
+                (true, false) => EffectiveRenderer::Vulkan,
+                (false, _) => EffectiveRenderer::Default,
             }
         }
     }
@@ -212,11 +245,25 @@ mod tests {
 
     #[test]
     fn resolve_auto_liga_vulkan_so_no_wayland() {
-        assert_eq!(resolve(RendererMode::Auto, true), EffectiveRenderer::Vulkan);
-        assert_eq!(resolve(RendererMode::Auto, false), EffectiveRenderer::Default);
-        assert_eq!(resolve(RendererMode::Vulkan, false), EffectiveRenderer::Vulkan);
-        assert_eq!(resolve(RendererMode::Max, false), EffectiveRenderer::Max);
-        assert_eq!(resolve(RendererMode::Default, true), EffectiveRenderer::Default);
+        assert_eq!(resolve(RendererMode::Auto, true, false), EffectiveRenderer::Vulkan);
+        assert_eq!(resolve(RendererMode::Auto, false, false), EffectiveRenderer::Default);
+        assert_eq!(resolve(RendererMode::Vulkan, false, false), EffectiveRenderer::Vulkan);
+        assert_eq!(resolve(RendererMode::Max, false, false), EffectiveRenderer::Max);
+        assert_eq!(resolve(RendererMode::Default, true, false), EffectiveRenderer::Default);
+    }
+
+    #[test]
+    fn na_nvidia_so_a_escolha_explicita_usa_vulkan() {
+        for wayland in [true, false] {
+            for mode in [RendererMode::Auto, RendererMode::Max, RendererMode::Default] {
+                assert!(!resolve(mode, wayland, true).vulkan(), "{mode:?}, wayland={wayland}");
+            }
+            assert_eq!(resolve(RendererMode::Vulkan, wayland, true), EffectiveRenderer::Vulkan);
+            assert_eq!(resolve(RendererMode::Max, wayland, true), EffectiveRenderer::MaxGl);
+        }
+        assert_eq!(resolve(RendererMode::Auto, true, true), EffectiveRenderer::Gl);
+        assert_eq!(resolve(RendererMode::Auto, false, true), EffectiveRenderer::Default);
+        assert!(EffectiveRenderer::MaxGl.unlimited());
     }
 
     #[test]

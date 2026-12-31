@@ -174,7 +174,7 @@ O processo de um plugin não recebe nenhuma variável do daemon: só `PATH`, `HO
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Conta principal do Claude Code, a que as tarefas usam. |
 | `CODEX_HOME` | `~/.codex` | Pasta do Codex, de onde o daemon lê as sessões e os limites (só leitura). |
 | `VITE_AV_ADDR` (UI) | `127.0.0.1:7317` | Endereço do daemon que a UI usa, lido pelo Vite no `pnpm dev` e no build do frontend. Só para a UI no navegador: a CSP do app desktop libera apenas `127.0.0.1:7317`. |
-| `AV_CEF_RENDERER` (app desktop, Linux) | `auto` | Modo de renderização do CEF embutido no Linux (`auto`, `vulkan`, `max` ou `default`). Sobrescreve a escolha de [Configurações → Geral](configuracoes-do-app.md#geral) (`<dados>/cef-renderer`): `auto` usa ANGLE/Vulkan sem VSync da GPU em sessão Wayland (XWayland) e mantém o padrão do CEF no X11 puro; `vulkan` força Vulkan em qualquer sessão Linux; `max` soma `--disable-frame-rate-limit` (mais fluido em monitores de alta frequência, com alto uso de CPU e GPU); `default` mantém o padrão puro do CEF. |
+| `AV_CEF_RENDERER` (app desktop, Linux) | `auto` | Modo de renderização do CEF embutido no Linux (`auto`, `vulkan`, `max` ou `default`). Sobrescreve a escolha de [Configurações → Geral](configuracoes-do-app.md#geral) (`<dados>/cef-renderer`): `auto` desliga o VSync da GPU em sessão Wayland (XWayland), com Vulkan ou, no driver da NVIDIA, OpenGL, e mantém o padrão do CEF no X11 puro; `vulkan` força Vulkan em qualquer sessão Linux; `max` desliga o VSync em qualquer sessão, com a mesma escolha entre Vulkan e OpenGL, e soma `--disable-frame-rate-limit` (mais fluido em monitores de alta frequência, com alto uso de CPU e GPU); `default` mantém o padrão puro do CEF. |
 
 ## O que aparece na aba Sistema
 

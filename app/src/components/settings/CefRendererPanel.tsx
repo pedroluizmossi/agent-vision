@@ -12,10 +12,19 @@ import {
   effectiveCefRenderer,
   setCefRenderer,
   type CefRendererMode,
+  type EffectiveCefRenderer,
 } from "@/lib/tauri";
 import { SettingLine, SettingsGroup } from "@/components/settings/SettingsGroup";
 
 const MODES: readonly CefRendererMode[] = ["auto", "vulkan", "max", "default"];
+
+const ACTIVE_LABEL = {
+  vulkan: "settings.cefRenderer.activeVulkan",
+  gl: "settings.cefRenderer.activeGl",
+  max: "settings.cefRenderer.activeMax",
+  maxgl: "settings.cefRenderer.activeMaxGl",
+  default: "settings.cefRenderer.activeDefault",
+} as const satisfies Record<EffectiveCefRenderer, string>;
 
 export function CefRendererPanel() {
   const { t } = useTranslation();
@@ -35,15 +44,9 @@ export function CefRendererPanel() {
 
   const value = status.envOverride ?? status.saved;
   const locked = status.envOverride !== null;
-  const nextEffective = effectiveCefRenderer(value, status.wayland);
+  const nextEffective = effectiveCefRenderer(value, status);
   const needsRestart = !locked && nextEffective !== status.active;
-  const activeLabel = t(
-    status.active === "max"
-      ? "settings.cefRenderer.activeMax"
-      : status.active === "vulkan"
-        ? "settings.cefRenderer.activeVulkan"
-        : "settings.cefRenderer.activeDefault",
-  );
+  const activeLabel = t(ACTIVE_LABEL[status.active]);
 
   return (
     <SettingsGroup title={t("settings.cefRenderer")}>
@@ -57,6 +60,12 @@ export function CefRendererPanel() {
               <p className="text-waiting flex items-start gap-1.5 text-xs">
                 <TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
                 <span>{t("settings.cefRenderer.maxWarning")}</span>
+              </p>
+            )}
+            {value === "vulkan" && status.nvidia && (
+              <p className="text-waiting flex items-start gap-1.5 text-xs">
+                <TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+                <span>{t("settings.cefRenderer.nvidiaWarning")}</span>
               </p>
             )}
             {locked && (

@@ -34,7 +34,7 @@ continua encontrando essas opções. Ao reativar a preferência, o app recupera 
 | **Subtarefas como cartões no quadro** | Ligado, Desligado | Desligado | cada subtarefa ganha cartão próprio; desligado, ficam resumidas no cartão da mãe |
 | **Painel da sprint no quadro** | Ligado, Desligado | Desligado | o board da fonte, só leitura, embaixo da visão Trabalho ([Quadro](../guias/app/quadro.md#painel-da-sprint)) |
 
-O bloco **Renderização gráfica (Linux)** aparece apenas no app desktop Linux (salvo em `<dados>/cef-renderer`; vale ao reabrir o app e pode ser sobrescrito por [`AV_CEF_RENDERER`](ambiente.md#outras-variáveis)): **Automático** (padrão; usa ANGLE/Vulkan sem VSync da GPU no Wayland/XWayland e o padrão do CEF no X11 puro), **Vulkan**, **Máximo** (remove também o limite de quadros do Chromium, com alto uso de CPU e GPU) ou **Padrão do CEF**.
+O bloco **Renderização gráfica (Linux)** aparece apenas no app desktop Linux (salvo em `<dados>/cef-renderer`; vale ao reabrir o app e pode ser sobrescrito por [`AV_CEF_RENDERER`](ambiente.md#outras-variáveis)): **Automático** (padrão; sem VSync da GPU no Wayland/XWayland, com Vulkan ou, no driver da NVIDIA, OpenGL, e o padrão do CEF no X11 puro), **Vulkan** (na NVIDIA pode derrubar a renderização e deixar a janela cinza), **Máximo** (escolhe entre Vulkan e OpenGL do mesmo jeito e remove também o limite de quadros do Chromium, com alto uso de CPU e GPU) ou **Padrão do CEF**.
 
 O bloco **Assistente de configuração** reabre o assistente da primeira abertura (idioma, tema e avisos, agents,
 projeto, padrões de delegação, ligações e primeira tarefa; ver [App desktop](../guias/app/README.md#primeiros-passos)).
