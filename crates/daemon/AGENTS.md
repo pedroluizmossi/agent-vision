@@ -69,7 +69,7 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
   serviços que o usuário cadastrou**: nada ali cria ou edita um (`service_propose` só confere e devolve um rascunho), e o log passa pelo filtro de segredos.
 - `service_assist.rs` (+ `av_core::service_assist`): o "Configurar com IA" do diálogo de serviço, um job que pergunta a uma CLI só leitura e devolve um rascunho; **nada é salvo nem executado**. `agent_cli.rs` roda essa pergunta única.
 - `task_pulls.rs` (ADR 0038): vigia dos pull requests das tarefas (`AV_TASK_PR_WATCH_SECS`); só consulta.
-- `routes/code.rs` (+ `av_core::providers::code`): visão do código de um projeto (capacidade `code_insights`) e assistente de ajuda.
+- `routes/code.rs` (+ `av_core::providers::code`): visão do código de um projeto (capacidade `code_insights`).
 - `work_watch.rs` (+ `av_core::work_watch`): vigia dos work items (`AV_WORK_WATCH_SECS`); **tudo só em memória**.
 - `bots.rs` + `routes/bots.rs` (ADR 0034): recebem os gatilhos e expõem o cadastro de bots e vínculos (`AV_BOT_PR_WATCH_SECS`). Rotas só do token mestre.
 - `scheduler.rs` + `routes/schedules.rs` (ADR 0034): relógio dos agendamentos (a cada 15 s, `AV_SCHEDULES`). `routes/avatars.rs`: envio e leitura de avatares, só do token mestre.

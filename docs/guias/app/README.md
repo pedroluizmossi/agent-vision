@@ -65,7 +65,6 @@ Janelas e assuntos com página própria fora desta pasta:
 - **Serviços**: [Serviços](../servicos.md).
 - **Work items** e o board do Azure DevOps ou do GitHub: [Azure DevOps](../integracoes/azure-devops.md) e
   [GitHub](../integracoes/github.md).
-- **Ajuda**: o assistente somente leitura que responde perguntas sobre o código.
 - Statusline do Claude Code: [Statusline](../statusline.md).
 - Presets: [Presets](../presets-e-modelos.md).
 - Webhook de fim de tarefa: [Webhook](../integracoes/webhook.md).
@@ -281,7 +280,7 @@ ferramentas** ficam em volta da tela atual:
 | --- | --- | --- |
 | **Projetos** | a lateral | `Alt+1` (ou `[`) |
 | **Chats e terminais** | o [painel inferior](painel-inferior.md) | `Alt+2` (ou `Ctrl+J`) |
-| **Ajuda** | o assistente que responde sobre o código | `Alt+3` |
+| **Assistente** | o [assistente](assistente.md#ao-lado-de-qualquer-tela), ao lado da tela em que você está | `Alt+3` |
 | **Serviços** | ver [Serviços](../servicos.md) | `Alt+4` |
 | **Work items** | ver [Azure DevOps](../integracoes/azure-devops.md) | `Alt+5` |
 
@@ -298,7 +297,7 @@ ferramentas** ficam em volta da tela atual:
 - O menu ⋮ também tem **Ocupar a tela** (a janela toma o lugar da tela atual, que continua aberta por
   baixo), **Flutuar**/**Encaixar** (a Ajuda) e **Ocultar**.
 - Abrir ou fechar uma janela nunca recarrega a tela atual.
-- `Shift+Esc` esconde a janela em foco; `Esc` devolve o foco à tela atual (e fecha a Ajuda flutuante);
+- `Shift+Esc` esconde a janela em foco; `Esc` devolve o foco à tela atual (e fecha o Assistente flutuante);
   `Ctrl+Shift+F12` esconde todas e, de novo, restaura.
 - **Restaurar o layout padrão das janelas** fica na [paleta de comandos](atalhos-e-paleta.md).
 - As faixas somem em **Configurações → Aparência → Barras das janelas de ferramentas**; os botões do

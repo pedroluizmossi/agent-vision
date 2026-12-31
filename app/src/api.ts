@@ -1778,10 +1778,6 @@ export const api = {
   deleteBenchmarkKey: () => request<void>("/benchmarks/key", { method: "DELETE" }),
   refreshBenchmarks: () => request<Job>("/benchmarks/refresh", { method: "POST" }),
   clearBenchmarkCache: () => request<void>("/benchmarks/cache", { method: "DELETE" }),
-  /** Há um índice de código para o assistente de ajuda consultar. */
-  helpReady: () => request<{ ready: boolean }>("/help/assistant"),
-  /** O assistente de ajuda (o preset que existe ou um novo) e a pasta das conversas sem projeto. */
-  helpAssistant: () => request<{ preset: Preset; cwd: string }>("/help/assistant", { method: "POST" }),
   /** O que um índice de código sabe do repositório do projeto. */
   projectCode: (id: string, refresh = false) =>
     request<ProjectCode>(`/projects/${id}/code${refresh ? "?refresh=true" : ""}`),

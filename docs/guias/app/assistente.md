@@ -15,6 +15,21 @@ cadastra um projeto e delega trabalho a outros agents. No nível total ele tamb�
 edita arquivos pela própria CLI, e delega o que é longo, paralelo ou merece revisão numa worktree. As decisões estão no
 [ADR 0039](../../contribuir/decisoes/0039-assistente-que-controla-o-agent-vision.md).
 
+## Ao lado de qualquer tela
+
+`Alt+3` abre a janela **Assistente** ao lado da tela em que você está. Ela serve para perguntar como se faz algo no agent-vision,
+descobrir por que algo não funciona ou pedir que ele cuide de uma tarefa ou conversa: "pede pro Revisor conferir o README".
+
+- **Saúde:** antes da primeira pergunta, o painel mostra o que não está bem no app, com o botão que leva ao conserto e o que pergunta ao
+  assistente. Isso funciona mesmo sem nenhuma CLI de agent instalada.
+- **A tela atual:** a mensagem leva o nome da tela, da tarefa ou do projeto aberto, para "esta tarefa" fazer sentido. O topo do painel mostra o
+  que vai, e um clique ali desliga.
+- **Respostas pela documentação:** ele procura na documentação da sua versão e termina com links que abrem a tela ou a seção certa.
+- **Toda mudança espera o seu clique:** a conversa aberta por aqui começa no nível [**Perguntar**](#níveis), mesmo que o padrão das
+  Configurações seja o total. Você muda o nível na própria conversa.
+
+O motivo de ser uma coisa só está no [ADR 0104](../../contribuir/decisoes/0104-a-ajuda-e-o-assistente.md).
+
 ## Orquestrar uma entrega
 
 Há dois começos, e a execução do plano é a mesma nos dois:

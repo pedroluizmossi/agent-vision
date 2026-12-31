@@ -375,7 +375,7 @@ export const APP_ACTIONS: ActionDef[] = [
     title: "help.palette",
     icon: SparklesIcon,
     category: "help",
-    keywords: ["ajuda", "help", "code-index", "pergunta", "question"],
+    keywords: ["ajuda", "help", "assistente", "assistant", "pergunta", "question"],
     keys: ["alt+3"],
     allowIn: ["input", "editor", "terminal"],
     run: () => toolWindows.toggle("help", { focus: true }),

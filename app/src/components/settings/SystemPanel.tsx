@@ -15,11 +15,12 @@ import { useFieldHighlight } from "@/hooks/use-field-highlight";
 import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { keys } from "@/lib/daemon/cache";
-import { recheckAgentVersion, useAgentVersions, useAgents, useHealth, useSystem, useSystemTools } from "@/lib/daemon";
+import { recheckAgentVersion } from "@/lib/daemon";
 import { count } from "@/lib/format";
-import { PLUGIN_USAGE_KEY, PLUGINS_KEY, usePlugins, usePluginUsage } from "@/lib/plugins";
+import { PLUGIN_USAGE_KEY, PLUGINS_KEY } from "@/lib/plugins";
 import { useResourceUsage, usageParts } from "@/lib/services";
-import { connectionState, problemGroups, systemProblems, type Problem } from "@/lib/system-diagnostics";
+import { problemGroups, type Problem } from "@/lib/system-diagnostics";
+import { useSystemProblems } from "@/lib/use-system-problems";
 import { SYSTEM_GROUPS, systemField, systemTarget, systemTargetId, type SystemGroup } from "@/lib/system-fields";
 
 export { ToolsSection };
@@ -35,23 +36,9 @@ const isHere = (problem: Problem) => !systemField(problem.field)?.agent;
 export function SystemPanel({ active, target }: { active: boolean; target?: string }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const system = useSystem(active);
-  const health = useHealth(active);
   const usage = usageParts(t, useResourceUsage(active).data?.daemon);
-  const agents = useAgents().data ?? [];
-  const tools = useSystemTools(active);
-  const plugins = usePlugins(active).data;
-  const installed = agents.filter((agent) => agent.available).map((agent) => agent.kind);
-  const { versions, errors: versionErrors } = useAgentVersions(installed, active);
-  const info = system.data;
-
-  const connection = connectionState(
-    { data: system.data, error: system.error ?? undefined, updatedAt: system.dataUpdatedAt },
-    { data: health.data, error: health.error ?? undefined, updatedAt: health.dataUpdatedAt },
-  );
-  const pluginUsage = usePluginUsage().data;
-  const problemInput = { system: info, health: health.data, agents, versionErrors, tools: tools.data, plugins, pluginUsage };
-  const problems = systemProblems(problemInput);
+  const { input: problemInput, versions, connection, problems } = useSystemProblems(active);
+  const { system: info, health, plugins } = problemInput;
   const byGroup = useMemo(() => {
     const map = new Map<SystemGroup, Problem[]>();
     for (const problem of problems.filter(isHere)) map.set(problem.group, [...(map.get(problem.group) ?? []), problem]);
@@ -103,22 +90,22 @@ export function SystemPanel({ active, target }: { active: boolean; target?: stri
 
   const content: Record<SystemGroup, () => ReactNode> = {
     clis: () => <ToolsSection active={active} />,
-    daemon: () => info && <DaemonRows info={info} health={health.data} />,
+    daemon: () => info && <DaemonRows info={info} health={health} />,
     orchestration: () => info && <OrchestrationRows info={info} />,
     sessions: () => info && <SessionRows info={info} />,
     connections: () => info && <ConnectionRows info={info} />,
     plugins: () => info && <PluginRows info={info} plugins={plugins} />,
-    services: () => info && <ServiceRows info={info} health={health.data} />,
+    services: () => info && <ServiceRows info={info} health={health} />,
     automations: () => info && <AutomationRows info={info} />,
     benchmarks: () => info && <BenchmarkRows info={info} />,
-    formats: () => <FormatsSection formats={health.data?.formats ?? info?.formats ?? []} />,
+    formats: () => <FormatsSection formats={health?.formats ?? info?.formats ?? []} />,
   };
 
   return (
     <SystemRowContext.Provider value={{ envSet: info?.env_set }}>
       <div ref={root} className="flex flex-col gap-4">
         <p className="text-muted-fg text-xs">{t("settings.system.description")}</p>
-        <SystemOverview connection={connection} info={info} health={health.data} usage={usage} checking={checking}
+        <SystemOverview connection={connection} info={info} health={health} usage={usage} checking={checking}
           onRecheck={() => void recheck()}
           tools={info && (
             <DiagnosticsExport input={() => ({ ...problemInput, versions, connection, problems, now: new Date() })} />

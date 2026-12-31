@@ -58,12 +58,14 @@ import { useBotRequests } from "./BotRequestCards";
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
 /**
- * Conversa de uma tarefa: transcript ao vivo e campo para continuar. `compact` (o bot de ajuda) tira
+ * Conversa de uma tarefa: transcript ao vivo e campo para continuar. `compact` (o painel do assistente) tira
  * a pasta e a autonomia da barra e aperta as margens. O rascunho é o mesmo da tela da tarefa.
  */
-export function ChatView({ task, compact = false, details, subagent }: {
+export function ChatView({ task, compact = false, details, subagent, decorate }: {
   task: Task;
   compact?: boolean;
+  /** O que acompanha a mensagem, como a tela em que o usuário está. Não vale para um comando nem para a resposta a uma pergunta. */
+  decorate?: (text: string) => string;
   /** O subagente aberto na URL, na tela de chat. */
   subagent?: SubagentRoute;
   /** Na tela de chat: o painel de detalhes ao lado, com o botão que o abre e fecha no cabeçalho. */
@@ -227,7 +229,9 @@ export function ChatView({ task, compact = false, details, subagent }: {
         closed={closed}
         onSend={(...args) => {
           scrollToEnd();
-          return chat.send(...args);
+          const [text, attachments, options, question] = args;
+          const plain = !decorate || question !== undefined || text.trimStart().startsWith("/");
+          return chat.send(plain ? text : decorate(text), attachments, options, question);
         }}
         messages={chat.messages}
         continuing={bots.continuing}

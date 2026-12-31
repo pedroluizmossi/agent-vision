@@ -48,7 +48,7 @@ com `work_items`, que vale para todo projeto. Um manifesto usa uma das duas. Pas
 | `repo_status` | `repos/status` | Resumo dos repositórios |
 | `links` | `pulls/view`, `issues/view` | PRs e issues da conversa |
 | `account` | `account/test` | **Testar conexão** |
-| `code_insights` | `code/overview` | [A visão do código](#código) no projeto e o assistente de ajuda |
+| `code_insights` | `code/overview` | [A visão do código](#código) no projeto |
 | `models` | `models/list` | [Benchmarks e preços de modelos](#modelos), no seletor de modelos e no custo |
 | `git_auth` | nenhum | Login do git ao clonar. Só nos plugins que vêm com o app: é um comando fora do sandbox. |
 

@@ -51,7 +51,7 @@ export function AssistantActions({ task, prepare }: { task: Task; /** Põe um pe
         {orchestrates(task, actions) && <Link to="/orchestration" search={s => s} className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline">
           <NetworkIcon aria-hidden className="size-4" />{t("orch.title")}
         </Link>}
-        <h3 className={cx("text-muted-fg text-xs font-medium", pending.length > 0 && "min-w-48 flex-1")}>
+        <h3 className={cx("text-muted-fg text-xs font-medium", pending.length > 0 && "min-w-64 flex-1")}>
           {pending.length === 0 ? title : (
             <CollapsibleTrigger className="group hover:text-fg flex h-auto min-h-6 w-full min-w-0 items-center gap-1.5 rounded-md border-0 bg-transparent px-1.5 py-0 text-start text-xs">
               <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
@@ -108,7 +108,7 @@ export function AssistantActions({ task, prepare }: { task: Task; /** Põe um pe
                     <AssistantPlanPreview action={action} />
                     <AssistantPullPreview action={action} />
                     <div className={cx("flex flex-wrap items-center justify-between gap-2", !isPlan && "ps-6")}>
-                      <div className={cx("flex-1 space-y-0.5 text-xs", isPlan ? "min-w-44" : "min-w-0")}>
+                      <div className={"min-w-44 flex-1 space-y-0.5 text-xs"}>
                         {items && <p role="status" className="font-medium">{t("assistant.plan.progress", {
                           accepted: count(items.total - items.missing.length), total: count(items.total) })}</p>}
                         {action.guarded && !direct && (

@@ -286,6 +286,7 @@ chaves com o prefixo `av.`:
 | `lib/layout.ts` | `av.layout.*` | Tamanhos dos painéis, detalhes da sessão e blocos da visão geral. |
 | `lib/slash-commands.ts` | `av.commands.recent` | Os últimos comandos escolhidos no menu `/`, por CLI. |
 | `lib/dismissed-attention.ts` | `av.attention.dismissed` | O que você dispensou de **Sua atenção** e de **Aguardando você**, com o estado de cada item na hora. |
+| `components/HelpPanel.tsx` | `av.help.chat`, `av.help.screen` | A conversa aberta na janela Assistente e se a mensagem leva a tela atual. |
 | `lib/tool-windows.ts` | `av.layout.windows` | Posição, visibilidade, flutuar e tela cheia das janelas de ferramentas. |
 | `components/PluginWindows.tsx` | `av.layout.pluginWindows` | As telas de plugin abertas em cada lado. |
 | `lib/bottom-panel.ts` | `av.layout.panel` | Abas abertas do painel inferior. |

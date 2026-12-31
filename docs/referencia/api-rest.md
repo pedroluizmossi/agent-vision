@@ -154,7 +154,7 @@ inválido responde 400.
 - `chat`: os chats do painel inferior ficam de fora sem o parâmetro (ou com `false`); `true` traz só
   os chats, `all` traz chats e tarefas.
 - `chat_kind`: com `chat=true` ou `all`, só os chats desta origem (com `all` e `panel`, as tarefas comuns seguem na lista): `panel` (as conversas do usuário: painel, tela de chat
-  e sessões continuadas), `help` (o bot de ajuda) ou `planning` (o assistente do planejamento).
+  e sessões continuadas), `help` (o antigo bot de ajuda) ou `planning` (o assistente do planejamento).
 - `roots`: `true` só as tarefas principais (sem pai); `false` só as subtarefas.
 - `active`: `true` só as tarefas cujo trabalho não acabou (`queued`, `running`, `waiting` ou `blocked`;
   `review` já acabou).
@@ -665,15 +665,13 @@ Sem `refresh=true`, a rota reaproveita o estado remoto enquanto o cache estiver 
 (`AV_REPO_STATUS_SECS`, padrão 180 s). Em caso de falha geral, o próximo `GET` pode tentar a
 consulta de novo.
 
-## Código, ajuda e assistente
+## Código e assistente
 
 Handlers em `crates/daemon/src/routes/code.rs` e `routes/assistant.rs`. Atendidos por plugins com a capacidade `code_insights`.
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/projects/{id}/code?refresh=` | O que um plugin com a capacidade `code_insights` sabe do repositório do projeto: `status` `disabled`, `not_configured` (`{provider, problem}`), `no_remote`, `not_indexed` (`{provider, remote}`) ou `indexed` (com `provider`, `repo`, `local`, `central_files`, `docs`, `used_by`, `outdated`, `vulnerabilities`, `partial`...). Guardado por 5 min; `refresh=true` consulta de novo. Só com o token mestre. |
-| GET | `/api/help/assistant` | `{ready}`: há um índice de código para o assistente de ajuda consultar. Só olha a máquina, sem perguntar ao serviço. |
-| POST | `/api/help/assistant` | `{preset, cwd}`: o preset **Assistente de ajuda** (o existente, pela marca `builtin`, ou um novo; `400` se não existe e nenhum índice está configurado) e a pasta das conversas sem projeto (`help` ao lado do banco, criada aqui). |
 | GET, PUT | `/api/assistant` | <a id="assistente"></a>O nível padrão do [assistente](../guias/app/assistente.md) e o teto por hora: `{level, actions_per_hour}`, com `level` `full` (o padrão) ou `ask`. O PUT recebe `{level}`. Só com o token mestre, como as outras rotas do assistente. |
 | POST | `/api/assistant/open` | `{preset, cwd, settings}`: o preset **Assistente** (o existente, pela marca `builtin`, ou um novo, criado com `{agent?, model?}` do corpo) e a pasta vazia onde a conversa roda (`assistant`, ao lado do banco). A conversa é um chat enviado por `POST /api/tasks` com `preset_id`, esse `cwd` e a meta `assistant.role: "conversation"`. Só com o token mestre. |
 | GET | `/api/tasks/{id}/assistant/actions` | As mudanças que a conversa do assistente pediu, da mais antiga para a mais nova: `{id, task_id, tool, summary, arguments, state, reason?, result?, decided_by?, created_at, decided_at?}`, com `state` `pending`, `done`, `failed`, `denied` ou `expired` e `decided_by` `user`, `level` ou `timeout`. Numa conversa que chamou o assistente com `@assistente`, lista os pedidos das conversas dele que ela abriu. Numa orquestração direta (a raiz enviada por `POST /api/tasks` com `meta` `{"orchestration.role": "direct"}`, também só com o token mestre), lista as propostas de plano dela, com `tool` `plan_propose`. 400 se a tarefa não é uma dessas conversas. Só com o token mestre. |

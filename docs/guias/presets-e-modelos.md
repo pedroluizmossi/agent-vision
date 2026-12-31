@@ -42,7 +42,7 @@ fica quando você edita ou renomeia o preset, e uma cópia feita com **Duplicar*
 - **Prontos para trabalhar**: Tech lead, Implementador, Revisor e Investigador vêm com autonomia
   **Total** e, no Windows, as integrações nativas. No Linux os plugins são opcionais. O Revisor e o
   Investigador rodam comandos para conferir (testes, `git log`, `gh`, `az`), mas as instruções pedem que não
-  alterem arquivos. O Assistente de ajuda, continua só leitura.
+  alterem arquivos.
 - **Referências**: nas instruções, `{{preset:<id>}}` cita outro preset e vira o nome atual dele no envio, então
   renomear não quebra o texto. Num bundle a referência vai pelo nome e volta a ser id ao importar.
 - **Revisão**: o Tech lead delega ao Revisor com `review`, e ele acha o diff sozinho (ver

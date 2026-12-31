@@ -612,6 +612,16 @@ impl Manager {
                         .collect(),
                 )
             }
+            "guide_search" => {
+                let limit = arguments.get("limit").and_then(Value::as_u64).unwrap_or(6).clamp(1, 12) as usize;
+                let hits = crate::guide::search(required(arguments, "query")?, limit);
+                if hits.is_empty() {
+                    json!({ "results": [], "note": "nada na documentação com essas palavras: tente outras, ou diga ao usuário que não achou" })
+                } else {
+                    json!({ "results": hits })
+                }
+            }
+            "guide_page" => json!(crate::guide::read(required(arguments, "page")?, text(arguments, "section")).map_err(invalid)?),
             "bots" => Value::Array(
                 self.bots()?
                     .iter()

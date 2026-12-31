@@ -90,36 +90,6 @@ impl Manager {
         Ok(preset)
     }
 
-    /// Se o agent de ajuda já existe (o daemon só cria um com um índice de código configurado).
-    pub fn has_help_assistant(&self) -> Result<bool> {
-        let key = crate::presets::HELP_ASSISTANT;
-        Ok(self.presets()?.iter().any(|p| p.builtin.as_deref() == Some(key)))
-    }
-
-    /// O agent de ajuda do app ([`crate::presets::HELP_ASSISTANT`]): devolve o preset com essa
-    /// marca, se existir (mesmo editado ou renomeado), ou o cria, com os plugins que conhecem o código dos projetos.
-    pub fn ensure_help_assistant(&self) -> Result<Preset> {
-        let key = crate::presets::HELP_ASSISTANT;
-        if let Some(found) = self.presets()?.into_iter().find(|p| p.builtin.as_deref() == Some(key)) {
-            return Ok(found);
-        }
-        let definition = crate::presets::definition(key, |_| None).expect("chave conhecida");
-        let mut input = definition.input;
-        input.agent = crate::presets::pick_agent(definition.agents, |agent| self.resolve_binary(agent).is_some());
-        input.model = crate::presets::default_model(key, input.agent);
-        input.plugin_tools = self.providers().with(crate::providers::Capability::CodeInsights).into_iter().map(|p| p.plugin).collect();
-        // Um preset do usuário com o mesmo nome não impede a ajuda de existir.
-        let taken: Vec<String> = self.presets()?.into_iter().map(|p| p.name).collect();
-        if taken.iter().any(|name| name.eq_ignore_ascii_case(&input.name)) {
-            input.name = Self::copy_name(&input.name, taken.iter().map(String::as_str), 40);
-        }
-        let mut preset = self.create_preset(input)?;
-        preset.builtin = Some(key.to_owned());
-        self.inner.store.save_preset(&preset)?;
-        self.publish(BusMessage::PresetsChanged);
-        Ok(preset)
-    }
-
     /// Uma vez por banco: os presets padrão criados antes dos avatares ganham a arte deles. Não sobe
     /// [`crate::presets::VERSION`], que reaplicaria as definições (instruções, descrição) por cima do que o
     /// usuário mudou; e um avatar já escolhido fica.
@@ -209,7 +179,7 @@ impl Manager {
                 }
                 // Apagado pelo usuário: não volta.
                 None if !fresh => continue,
-                // Depende de um índice de código, que só o daemon sabe se está configurado: nasce sob demanda.
+                // O painel de ajuda virou o do assistente (ADR 0104): quem já tem o preset fica com ele, e ninguém o ganha.
                 None if key == crate::presets::HELP_ASSISTANT => continue,
                 None => {
                     let input = definition.input;

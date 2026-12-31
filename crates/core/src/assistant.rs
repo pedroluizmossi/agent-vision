@@ -361,6 +361,24 @@ pub const TOOLS: &[Tool] = &[
         ],
     },
     Tool {
+        name: "guide_search",
+        doc: "Procura na documentação do agent-vision, a da versão que está rodando. Use para toda pergunta sobre como o app \
+              funciona, onde fica algo ou o que uma configuração faz. Cada resultado traz `link` (a seção da documentação) e, \
+              se houver, `open` (a tela do assunto).",
+        params: &[
+            param("query", ParamKind::Text, true, "O assunto em poucas palavras, em português: a documentação está em português."),
+            param("limit", ParamKind::Number, false, "Quantos trechos (padrão 6, máximo 12)."),
+        ],
+    },
+    Tool {
+        name: "guide_page",
+        doc: "Lê uma página da documentação, ou uma seção dela, quando o trecho de `guide_search` não basta.",
+        params: &[
+            param("page", ParamKind::Text, true, "O `page` ou o `link` devolvido por `guide_search`."),
+            param("section", ParamKind::Text, false, "Só esta seção, pelo título."),
+        ],
+    },
+    Tool {
         name: "task_wait",
         doc: "Espera tarefas terminarem e devolve o estado e a resposta de cada uma. Volta antes se todas terminarem; \
               no fim do prazo devolve como estão.",
@@ -508,7 +526,7 @@ pub const TOOLS: &[Tool] = &[
 pub fn class_of(tool: &str) -> Option<ActionClass> {
     match tool {
         "projects" | "workspaces" | "presets" | "conversations" | "conversation" | "task_wait" | "list_services" | "bots" | "schedules" | "integrations"
-        | "work_items" | "work_item" | "plan_proposal" => Some(ActionClass::Read),
+        | "work_items" | "work_item" | "plan_proposal" | "guide_search" | "guide_page" => Some(ActionClass::Read),
         "plan_revise" => Some(ActionClass::Draft),
         "project_add" | "task_delegate" | "task_message" | "task_cancel" | "workspace_create" | "preset_create" | "pull_publish" => Some(ActionClass::Change),
         "service_create" | "worktree_merge" | "worktree_discard" | "task_delete" | "project_remove" => Some(ActionClass::Guarded),
@@ -518,8 +536,14 @@ pub fn class_of(tool: &str) -> Option<ActionClass> {
 
 /// O que o servidor MCP diz ao assistente junto com [`TOOLS`].
 pub const INSTRUCTIONS: &str = "Você controla o agent-vision por estas ferramentas. `projects`, `workspaces`, \
-`presets`, `conversations`, `conversation`, `task_wait`, `list_services`, `bots`, `schedules`, `integrations`, `work_items`, `work_item` e `plan_proposal` \
-só leem: use-as para responder antes de perguntar ao usuário. `project_add`, `task_delegate`, `task_message`, `task_cancel`, \
+`presets`, `conversations`, `conversation`, `task_wait`, `list_services`, `bots`, `schedules`, `integrations`, `work_items`, `work_item`, `plan_proposal`, `guide_search` e `guide_page` \
+só leem: use-as para responder antes de perguntar ao usuário. Numa pergunta sobre o próprio agent-vision, procure em `guide_search` e \
+responda pelo que está lá, em poucos passos e com os nomes que aparecem na tela; se não achar, diga que não achou. Termine com os links que \
+ajudam, em Markdown e com o endereço como veio: `[Abrir Agendamentos](av:open/schedules)` leva à tela e `[Agendamentos](av:docs/...)`, à \
+documentação. A mensagem pode terminar com uma linha `[Tela atual: ...]` (ou `[Current screen: ...]`), escrita pelo \
+app: é onde o usuário está, e é a ela que \"esta tela\", \"esta tarefa\" ou \"este projeto\" se refere. Quando ele pedir algo a um agent pelo nome, \
+procure primeiro em `conversations` com `active` e em `presets`: se já há uma conversa dele sobre o assunto, use `task_message`; senão, \
+`task_delegate`; com mais de uma possível, pergunte qual. `project_add`, `task_delegate`, `task_message`, `task_cancel`, \
 `workspace_create` e `preset_create` mudam o agent-vision: conforme o nível que o usuário escolheu, executam na hora \
 ou ficam pendentes até ele aprovar na conversa. `pull_publish` também segue o nível, mas a \
 configuração do plugin pode pedir a aprovação: ao abrir, mande `title` e `body` no modelo do projeto. `service_create`, \

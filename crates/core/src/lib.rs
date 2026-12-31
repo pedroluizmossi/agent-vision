@@ -27,6 +27,7 @@ pub mod git;
 pub mod git_remote;
 pub mod conversation_links;
 pub mod handoff;
+pub mod guide;
 pub mod images;
 pub mod integrations;
 pub mod jobs;

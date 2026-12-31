@@ -1,11 +1,11 @@
-//! O que os plugins sabem do código (capacidade `code_insights`, ADR 0074): a visão do projeto e o assistente de ajuda.
+//! O que os plugins sabem do código (capacidade `code_insights`, ADR 0074): a visão do projeto.
 //!
 //! O core confere a resposta (`av_core::providers::code`). Aqui ficam a escolha do provedor, o cache de [`TTL`] por projeto
 //! (`?refresh=true` ignora) e o que muda sem o índice mudar, calculado a cada pedido e sem rede: a distância entre o HEAD local e o
 //! commit indexado, e quais dependentes são projetos daqui. Só o token mestre.
 
 use std::collections::HashMap;
-use std::path::{Path as FsPath, PathBuf};
+use std::path::Path as FsPath;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -18,7 +18,6 @@ use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::Deserialize;
-use serde_json::json;
 use uuid::Uuid;
 
 use super::{ApiResult, blocking, error, off_runtime};
@@ -27,7 +26,7 @@ use crate::AppState;
 const TTL: Duration = Duration::from_secs(5 * 60);
 
 pub(crate) fn routes() -> Router<AppState> {
-    Router::new().route("/api/projects/{id}/code", get(project)).route("/api/help/assistant", get(assistant_ready).post(assistant))
+    Router::new().route("/api/projects/{id}/code", get(project))
 }
 
 /// Projeto, provedor, configuração dele e repositório.
@@ -108,38 +107,4 @@ async fn local(s: &AppState, project: ProjectRef, mut overview: CodeOverview) ->
         overview
     })
     .await
-}
-
-fn index_ready(s: &AppState) -> bool {
-    s.manager.providers().with(Capability::CodeInsights).iter().any(|p| s.plugin_hosts.ready(&p.plugin))
-}
-
-/// Há um índice de código para a ajuda consultar? Só olha a máquina, sem perguntar ao serviço.
-async fn assistant_ready(State(s): State<AppState>) -> ApiResult<Json<serde_json::Value>> {
-    let ready = off_runtime(move || index_ready(&s)).await?;
-    Ok(Json(json!({ "ready": ready })))
-}
-
-/// O agent de ajuda: devolve o que existe ou cria, se há um índice de código para ele consultar.
-///
-/// Junto vai `cwd`, a pasta do assistente quando a conversa não é sobre um projeto: vazia, ao lado do banco, criada aqui.
-async fn assistant(State(s): State<AppState>) -> ApiResult<Json<serde_json::Value>> {
-    let dir = help_dir(&s.system.db_path);
-    let state = s.clone();
-    let ready = off_runtime(move || index_ready(&state)).await?;
-    let bad = |message: String| error(StatusCode::BAD_REQUEST, &message);
-    let folder = dir.clone();
-    let made = off_runtime(move || std::fs::create_dir_all(&folder)).await?;
-    made.map_err(|e| bad(format!("não foi possível criar {}: {e}", dir.display())))?;
-    let preset = blocking(&s.manager, move |m| Ok(if ready || m.has_help_assistant()? { Some(m.ensure_help_assistant()?) } else { None })).await?;
-    let preset = preset.ok_or_else(|| bad("nenhum índice de código está configurado".into()))?;
-    Ok(Json(json!({ "preset": preset, "cwd": dir })))
-}
-
-/// Pasta das conversas do assistente sem projeto: `help` ao lado do banco.
-fn help_dir(db_path: &FsPath) -> PathBuf {
-    match db_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        Some(parent) => parent.join("help"),
-        None => std::env::temp_dir().join("agent-vision-help"),
-    }
 }
