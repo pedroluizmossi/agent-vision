@@ -1,33 +1,59 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import {
   Background, BackgroundVariant, ConnectionMode, MiniMap, Panel, ReactFlow, ReactFlowProvider, useReactFlow,
-  type Node, type NodeProps, type OnNodesChange,
+  type FitViewOptions, type Node, type NodeProps, type OnNodesChange,
 } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
 import { LayoutGridIcon, MinusIcon, PlusIcon, ScanIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { type ActiveSession, type NodeRef, type Task } from "@/api";
+import { isSettled, type ActiveSession, type NodeRef, type Task } from "@/api";
+import { useElementAtLeast } from "@/hooks/use-element-width";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { conversationRoute } from "@/lib/chats";
-import { nodeKey, useCommsTrees, USER_KEY, type CommsFlowCard } from "@/lib/comms";
+import { nodeKey, participantColor, useCommsTrees, USER_KEY, type CommsFlowCard } from "@/lib/comms";
 import { useCostDisplay } from "@/lib/cost";
 import { canvasPositions, DONE_KEY, liveFlow, type LiveHelper, type LiveTeam } from "@/lib/live-board";
+import { cardHeight, columnPositions, fieldRows, sidePositions, stateColumns, teamColumns, type Arrange, type CardState } from "@/lib/live-view";
 import { taskName } from "@/lib/task-name";
 import { sessionNow } from "./session-now";
-import { CARD, chartPositions, COLUMN, edgeTypes, flowElements, nodeTypes as cardTypes, ROW } from "../CommsFlow";
-import type { LaneNames } from "../CommsLanes";
+import { CARD, chartPositions, COLUMN, edgeTypes, flowElements, lookHeight, nodeTypes as cardTypes, ROW_GAP } from "../CommsFlow";
+import { laneColor, type LaneNames } from "../CommsLanes";
 import { STATUS_COLOR } from "../StatusBadge";
+import { needsUser } from "../WaitReason";
+import { useLiveView } from "./use-live-view";
+import { ViewControls } from "./ViewControls";
 
 const NOBODY: NodeRef = { kind: "task", id: "" };
 const THEME = { colorScheme: "inherit", "--xy-background-color": "transparent" } as CSSProperties;
 // O primeiro enquadramento não encolhe até sumir: o que não couber fica fora da vista, e o minimapa mostra.
-const FIRST_FIT = { padding: { x: "40px", top: "56px", bottom: "72px" }, minZoom: 0.65, maxZoom: 1 } as const;
+const FIRST_FIT = { padding: { x: "40px", top: "88px", bottom: "72px" }, minZoom: 0.65, maxZoom: 1 } as const;
 const FIT = { ...FIRST_FIT, minZoom: 0.1 } as const;
 
+/** Entre um nível e o seguinte, no arranjo para o lado. */
+const SIDE_COLUMN = CARD + 72;
+const LINKS = { down: "down", right: "right", team: "stem", state: "none" } as const;
+type Moves = Record<string, { x: number; y: number }>;
+const STILL: Moves = {};
+
+/** A coluna de um cartão no arranjo por estado. */
+function cardState(card: CommsFlowCard, task: Task | null): CardState {
+  if (!task) return card.live?.active ? "running" : card.note ? "done" : "idle";
+  if (needsUser(task) || task.status === "blocked" || task.status === "review") return "you";
+  return isSettled(task.status) ? "done" : task.status === "running" || task.status === "waiting" ? task.status : "queued";
+}
+
+/** Quanto cada cartão foi arrastado, em cada arranjo. No por estado quem decide o lugar é o estado, e ninguém se arrasta. */
+function useMoves(arrange: Arrange): [Moves, (next: Moves) => void] {
+  const [down, setDown] = usePersistentState<Moves>("av.live.moved", {}, 300);
+  const [others, setOthers] = usePersistentState<Partial<Record<Arrange, Moves>>>("av.live.movedBy", {}, 300);
+  if (arrange === "state") return [STILL, () => {}];
+  return arrange === "down" ? [down, setDown] : [others[arrange] ?? STILL, (next) => setOthers({ ...others, [arrange]: next })];
+}
+
 type LabelNode = Node<{ text: string }, "label">;
-const Label = ({ data }: NodeProps<LabelNode>) => <h2 className="text-muted-fg text-sm font-semibold whitespace-nowrap">{data.text}</h2>;
+const Label = ({ data }: NodeProps<LabelNode>) => <h2 className="text-muted-fg w-66 truncate text-sm font-semibold">{data.text}</h2>;
 const nodeTypes = { ...cardTypes, label: Label };
 
 export interface LiveCanvasProps {
@@ -54,8 +80,11 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
   const mode = useCostDisplay();
   // As equipes com os terminados à vista.
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set());
-  // Quanto cada cartão foi arrastado do lugar dele. Os de baixo somam o de quem está em cima, e a equipe anda junta.
-  const [moved, setMoved] = usePersistentState<Record<string, { x: number; y: number }>>("av.live.moved", {}, 300);
+  const look = useLiveView();
+  const { view } = look;
+  const { arrange } = view;
+  // Os de baixo somam o de quem está em cima, e a equipe anda junta.
+  const [moved, setMoved] = useMoves(arrange);
   const trees = useCommsTrees([...teams.map(({ root }) => root.id), ...finished.map((task) => task.id)]);
   const { cards, talks, reviews, zone } = useMemo(() => {
     const blank: Omit<CommsFlowCard, "key"> = { node: null, name: null, parent: null, depth: 1, count: 0, rounds: 0, ask: null, answer: null };
@@ -66,7 +95,7 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
         source: session.desktop ? "Claude Desktop" : t("live.badgeSession"),
       },
     }));
-    const zone = finished.map((task): CommsFlowCard => ({ ...blank, key: `task:${task.id}`, node: { kind: "task", id: task.id }, name: taskName(task), depth: 0 }));
+    const zone = (view.finished ? finished : []).map((task): CommsFlowCard => ({ ...blank, key: `task:${task.id}`, node: { kind: "task", id: task.id }, name: taskName(task), depth: 0 }));
     const main = liveFlow(teams, new Map(Object.entries(trees)), {
       open: unfolded,
       label: (done, failed) => [done > 0 && t("live.board.done", { count: done }), failed > 0 && t("live.board.failed", { count: failed })].filter(Boolean).join(" · "),
@@ -77,7 +106,7 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
       live: { text: helper.text ?? t("live.noLines"), at: helper.at, active: helper.active, source: t("comms.kind.subagent") },
     }));
     return { ...main, cards: [...main.cards, ...terminals, ...subs], zone };
-  }, [teams, trees, unfolded, sessions, helpers, finished, t]);
+  }, [teams, trees, unfolded, sessions, helpers, finished, view.finished, t]);
 
   const names = useMemo<LaneNames>(() => {
     const tasks = new Map([...teams.flatMap(({ root, members }) => [root, ...members.map(({ task }) => task)]), ...finished].map((task) => [task.id, task]));
@@ -94,11 +123,25 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
     };
   }, [teams, finished, helpers, helperLink]);
 
-  const base = useMemo(() => canvasPositions(chartPositions(cards), zone, COLUMN, ROW), [cards, zone]);
+  const rows = useMemo(() => fieldRows(view), [view]);
   const all = useMemo(() => [...cards, ...zone], [cards, zone]);
+  const base = useMemo((): { at: ReadonlyMap<string, { x: number; y: number }>; labels: { id: string; text: string; x: number; y: number }[] } => {
+    const taskOf = (card: CommsFlowCard) => card.node && names.task(card.node);
+    const height = (card: CommsFlowCard) => lookHeight(card, taskOf(card), rows);
+    if (arrange === "team" || arrange === "state") {
+      const columns = arrange === "team" ? teamColumns(cards, zone) : stateColumns(all, (card) => cardState(card, taskOf(card)));
+      const { at, labels } = columnPositions(columns, height, CARD);
+      const text = (id: string) => arrange === "state" ? t(`live.look.state.${id}`)
+        : id === "solo" ? t("live.look.solo") : id === "finished" ? t("live.board.finished") : cards.find((card) => card.key === id)?.name ?? "";
+      return { at, labels: labels.map((label) => ({ ...label, text: text(label.id) })) };
+    }
+    const tall = cardHeight(rows);
+    const { at, label } = canvasPositions(arrange === "right" ? sidePositions(cards, height, SIDE_COLUMN) : chartPositions(cards, tall), zone, COLUMN, tall + ROW_GAP);
+    return { at, labels: zone.length > 0 ? [{ id: "finished", text: t("live.board.finished"), ...label }] : [] };
+  }, [arrange, all, cards, zone, rows, names, t]);
   const at = useMemo(() => {
     const parents = new Map(all.map((card) => [card.key, card.parent]));
-    return new Map(all.map((card) => {
+    return new Map(all.filter((card) => base.at.has(card.key)).map((card) => {
       const spot = { ...base.at.get(card.key)! };
       for (let key: string | null = card.key; key; key = parents.get(key) ?? null) {
         spot.x += moved[key]?.x ?? 0;
@@ -109,8 +152,23 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
   }, [all, base, moved]);
 
   const selected = opened && all.find((card) => card.node?.id === opened.id)?.key;
+  const rootOf = (card: CommsFlowCard): CommsFlowCard => {
+    const parent = card.parent && card.parent !== USER_KEY ? all.find((other) => other.key === card.parent) : null;
+    return parent ? rootOf(parent) : card;
+  };
+  const links = LINKS[arrange];
+  // Nas colunas, a conversa de lado e a revisão cruzariam os cartões das outras.
+  const crossing = links === "down" || links === "right";
   const { nodes, edges } = flowElements({
-    cards: all, talks, reviews, names, narrow: false, width: 0, at, movable: true, byState: true, avoid: zone.length > 0 ? [{ ...base.label, width: 160, height: 20 }] : [], stalled, mode, t,
+    cards: all, talks: crossing ? talks : [], reviews: crossing ? reviews : [], names,
+    look: {
+      rows, messages: view.messages, highlight: view.highlight, links, curved: view.lines === "curve", draggable: arrange !== "state",
+      color: view.color === "state" ? undefined
+        : view.color === "none" ? () => "var(--color-line)"
+          : view.color === "team" ? (card) => participantColor(rootOf(card).key)
+            : (card) => laneColor(card)["--chat" as keyof CSSProperties] as string,
+    }, narrow: false, width: 0, at, movable: true, byState: true,
+    avoid: base.labels.map(({ x, y }) => ({ x, y, width: 160, height: 20 })), stalled, mode, t,
     selection: selected ? { a: selected } : null,
     onSelect: (next) => {
       const key = next?.a ?? selected;
@@ -121,8 +179,8 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
       if (node) onOpen({ kind: node.kind, id: node.id });
     },
   });
-  const label: LabelNode[] = zone.length > 0
-    ? [{ id: "label:finished", type: "label", position: base.label, data: { text: t("live.board.finished") }, draggable: false, selectable: false, initialWidth: 160, initialHeight: 20 }] : [];
+  const label = base.labels.map(({ id, text, x, y }): LabelNode =>
+    ({ id: `label:${id}`, type: "label", position: { x, y }, data: { text }, draggable: false, selectable: false, initialWidth: CARD, initialHeight: 20 }));
 
   const move: OnNodesChange<(typeof nodes)[number] | LabelNode> = (changes) => {
     // O que saiu da tela não volta para o mesmo lugar: guardar a posição dele só faria a lista crescer.
@@ -140,13 +198,20 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
 
   useEffect(() => {
     const spot = focus && at.get(`task:${focus.id}`);
-    if (spot) void flow.setCenter(spot.x + 132, spot.y + 88, { zoom: 1, duration: 300 });
+    if (spot) void flow.setCenter(spot.x + CARD / 2, spot.y + cardHeight(rows) / 2, { zoom: 1, duration: 300 });
     // Só quando alguém pede: a posição muda enquanto se arrasta.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus]);
 
   // A conversa ao lado estreita o canvas: se ela cobriu o cartão clicado, a vista anda só o que falta para ele aparecer.
   const area = useRef<HTMLDivElement>(null);
+  const [wideRef, wide] = useElementAtLeast<HTMLDivElement>(820, true);
+  const [roomyRef, roomy] = useElementAtLeast<HTMLDivElement>(1180, false);
+  const measure = useCallback((element: HTMLDivElement) => {
+    area.current = element;
+    const stop = [wideRef(element), roomyRef(element)];
+    return () => stop.forEach((end) => end?.());
+  }, [wideRef, roomyRef]);
   useEffect(() => {
     const spot = selected && at.get(selected);
     if (!spot) return;
@@ -160,11 +225,23 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
 
+  // Outro arranjo é outro desenho: a vista de antes mostraria um canto dele.
+  const firstFit: FitViewOptions = covered ? { ...FIRST_FIT, padding: { ...FIRST_FIT.padding, x: undefined, left: "430px", right: "40px" } } : FIRST_FIT;
+  const arranged = useRef(arrange);
+  useEffect(() => {
+    if (arranged.current === arrange) return;
+    arranged.current = arrange;
+    const frame = requestAnimationFrame(() => void flow.fitView({ ...firstFit, duration: 300 }));
+    return () => cancelAnimationFrame(frame);
+    // Só na troca: depois, andar pelo canvas é de quem usa.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arrange]);
+
   return (
-    <div ref={area} className="h-full w-full">
+    <div ref={measure} className="h-full w-full">
     <ReactFlow
       style={THEME} nodes={[...nodes, ...label]} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} connectionMode={ConnectionMode.Loose} onNodesChange={move}
-      fitView fitViewOptions={covered ? { ...FIRST_FIT, padding: { ...FIRST_FIT.padding, x: undefined, left: "430px", right: "40px" } } : FIRST_FIT} minZoom={0.1} maxZoom={2} nodeDragThreshold={4}
+      fitView fitViewOptions={firstFit} minZoom={0.1} maxZoom={2} nodeDragThreshold={4}
       nodesConnectable={false} nodesFocusable={false} edgesFocusable={false} deleteKeyCode={null}
       onEdgeClick={(_, edge) => {
         const node = all.find((card) => card.key === (edge.data?.open ?? edge.data?.from))?.node;
@@ -172,7 +249,10 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
       }}
       aria-label={t("live.title")} proOptions={{ hideAttribution: true }}
     >
-      <Background variant={BackgroundVariant.Dots} gap={22} size={1.5} color="color-mix(in oklab, var(--color-fg) 22%, transparent)" />
+      {view.background === "dots" && <Background variant={BackgroundVariant.Dots} gap={22} size={1.5} color="color-mix(in oklab, var(--color-fg) 22%, transparent)" />}
+      {view.background === "grid" && <Background variant={BackgroundVariant.Lines} gap={28} color="color-mix(in oklab, var(--color-fg) 8%, transparent)" />}
+      {/* Em pouco espaço, o alto é do título e do que espera o usuário: as vistas descem para cima do minimapa. */}
+      <Panel position={wide ? "top-right" : "bottom-right"} style={wide ? undefined : { marginBottom: 138 }}><ViewControls state={look} roomy={roomy} /></Panel>
       <Panel position="bottom-left" className="flex gap-1">
         {([["zoomOut", MinusIcon, () => flow.zoomOut()], ["zoomIn", PlusIcon, () => flow.zoomIn()], ["fit", ScanIcon, () => flow.fitView({ ...FIT, duration: 300 })]] as const).map(([key, Icon, act]) => (
           <Button key={key} aria-label={t(`workflows.editor.${key}`)} title={t(`workflows.editor.${key}`)} onClick={() => void act()}><Icon aria-hidden className="size-4" /></Button>
