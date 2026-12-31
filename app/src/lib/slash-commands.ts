@@ -63,7 +63,7 @@ export const isCommand = (text: string): boolean => /^\/[\p{L}\p{N}_:.-]+(\s|$)/
 /** O campo vazio ganhou uma `/`: abre o menu, como o `@` abre o de arquivos. */
 export const typedSlash = (before: string, after: string): boolean => before === "" && after === "/";
 
-/** Os que casam com a busca: os que começam com ela, os que a contêm e os que a têm na descrição; na ordem da CLI. */
+/** Os que casam com a busca: os que começam com ela e os que a contêm; sem nenhum, os que a têm na descrição. Na ordem da CLI. */
 export function rankCommands(
   commands: readonly CommandDetail[], query: string, describe = (c: CommandDetail) => c.description ?? "",
 ): CommandDetail[] {
@@ -71,9 +71,10 @@ export function rankCommands(
   if (!q) return [...commands];
   const starts = commands.filter((c) => c.name.toLowerCase().startsWith(q));
   const contains = commands.filter((c) => !starts.includes(c) && c.name.toLowerCase().includes(q));
+  // Só quando nenhum nome casa: o menu separa comandos de skills, e o Enter pegaria um comando que só cita o nome da skill.
+  if (starts.length + contains.length > 0) return [...starts, ...contains];
   const matches = textMatcher(q);
-  const described = commands.filter((c) => !starts.includes(c) && !contains.includes(c) && matches(describe(c)));
-  return [...starts, ...contains, ...described];
+  return commands.filter((c) => matches(describe(c)));
 }
 
 /** O texto com o comando no começo: troca a `/` digitada (ou o que já havia de comando) e mantém o resto. */

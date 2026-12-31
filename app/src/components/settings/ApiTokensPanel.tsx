@@ -45,6 +45,7 @@ export function ApiTokensPanel() {
         </Button>
       </div>
 
+      {tokens.isRefetchError && <p role="alert" className="text-failed text-sm">{tokens.error.message}</p>}
       {tokens.isLoadingError ? (
         <p role="alert" className="text-failed text-sm">{tokens.error.message || t("apiTokens.loadError")}</p>
       ) : tokens.isPending ? (

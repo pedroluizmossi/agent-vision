@@ -98,6 +98,7 @@ export function SkillsPanel() {
         <Input type="search" value={query} onChange={(e) => setQuery(e.currentTarget.value)}
           aria-label={t("skills.search")} placeholder={t("skills.search")} spellCheck={false} />
       )}
+      {skills.isRefetchError && <p role="alert" className="text-failed text-sm">{skills.error.message}</p>}
       {skills.isLoadingError ? (
         <p role="alert" className="text-failed text-sm">{skills.error.message}</p>
       ) : skills.isPending ? (

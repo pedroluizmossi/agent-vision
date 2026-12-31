@@ -28,9 +28,10 @@ test("a busca põe os que começam com o texto antes dos que só o contêm", () 
   expect(names("")).toEqual(["review", "code-review", "compact", "context"]);
 });
 
-test("a busca também acha pela descrição, depois dos que casam pelo nome", () => {
-  const all = [{ name: "simplify", skill: true, description: "Faz a revisão do código" }, { name: "revisao", skill: false }, { name: "compact", skill: false }];
-  expect(rankCommands(all, "revisao").map((c) => c.name)).toEqual(["revisao", "simplify"]);
+test("a busca só olha a descrição quando nenhum nome casa: o Enter não troca a skill por um comando que a cita", () => {
+  const all = [{ name: "pr-comments", skill: false, description: "Mostra o status do deploy e faz a revisão" }, { name: "deploy", skill: true }, { name: "compact", skill: false }];
+  expect(groupCommands(all, [], "deploy")).toMatchObject({ commands: [], skills: [{ name: "deploy" }] });
+  expect(rankCommands(all, "revisao").map((c) => c.name)).toEqual(["pr-comments"]);
   expect(rankCommands(all, "resumir", (c) => (c.name === "compact" ? "Resumir a conversa" : "")).map((c) => c.name)).toEqual(["compact"]);
 });
 

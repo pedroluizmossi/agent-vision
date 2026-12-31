@@ -268,6 +268,8 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
 
 const Row = memo(function Row({ task, now, costMode }: { task: Task; now: number; costMode: CostDisplay }) {
   const { t } = useTranslation();
+  // O título segue uma preferência que `taskTitle` lê por fora do React.
+  useUserSettings();
   return (
     <tr data-flip-id={task.id} className="border-line hover:bg-muted/40 border-b transition-colors">
       <td className="max-w-80 py-1.5">

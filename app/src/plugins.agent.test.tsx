@@ -842,3 +842,14 @@ test("desligar a medição tira o estado do cartão", async () => {
   await waitFor(() => expect(save).toHaveBeenCalledWith(0));
   await waitFor(() => expect(view.queryByRole("group", { name: "Estado do plugin" })).toBeNull());
 });
+
+test("recarregar os plugins com o daemon fora do ar diz o motivo e mantém a lista", async () => {
+  setupDaemon();
+  vi.spyOn(api, "plugins").mockResolvedValue([disabled]);
+  const dialog = await openPlugins();
+  const list = await within(dialog).findByRole("list", { name: /plugins/i });
+  vi.mocked(api.plugins).mockRejectedValue(new Error("daemon fora do ar"));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Recarregar plugins" }));
+  expect(await within(dialog).findByText("daemon fora do ar")).toBeTruthy();
+  expect(list.isConnected).toBe(true);
+});

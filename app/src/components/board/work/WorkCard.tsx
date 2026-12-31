@@ -6,6 +6,7 @@ import { WORK_KIND_ICON } from "@/components/WorkTrail";
 import { cx } from "@/lib/cx";
 import { openExternal } from "@/lib/links";
 import type { WorkIndex } from "@/lib/planned-work";
+import { useProviders } from "@/lib/providers";
 import { itemNumber, sourceBrand } from "@/lib/work-item-sources";
 import { BoardCard } from "../board-parts";
 import { WorkActions, WorkMenu } from "../plan/WorkActions";
@@ -20,6 +21,7 @@ export const CARD = cx(
 /** O número do item externo, com link para a página dele. */
 export function ExternalNumber({ provider, id, url, label }: { provider: string; id: string; url: string; label?: string }) {
   const { t } = useTranslation();
+  useProviders();
   const number = label ?? itemNumber(provider, id);
   if (!url) return <span className="relative tabular-nums">{number}</span>;
   return (

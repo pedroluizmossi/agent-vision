@@ -128,3 +128,14 @@ test("as regras e os favoritos que vieram num arquivo importado não somem ao sa
   fireEvent.click(section.getByRole("button", { name: "Salvar regras" }));
   await waitFor(() => expect(save).toHaveBeenCalledWith([{ label: "importada", agent: "codex" }]));
 });
+
+test("sem conseguir reler as regras, a seção diz o erro em vez de abrir as de antes para salvar", async () => {
+  setupDaemon([]);
+  vi.spyOn(api, "labelRules").mockRejectedValue(new Error("fora do ar"));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["label-rules"], [{ label: "antiga", agent: "codex" }], { updatedAt: 1 });
+  // Sem as regras a região não abre: sobra o erro no lugar dela.
+  await openSection(client).catch(() => undefined);
+  expect(screen.getByText("Não deu para carregar as regras de etiqueta automática.")).toBeTruthy();
+  expect(screen.queryByDisplayValue("antiga")).toBeNull();
+});

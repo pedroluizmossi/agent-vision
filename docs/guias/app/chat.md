@@ -170,7 +170,7 @@ tarefa** leva a árvore inteira para a lista de tarefas.
 - **/** no campo vazio (ou **+ → Comandos de barra**) abre os comandos de barra e as skills que a CLI do agent informou na sessão. O
   escolhido vai no começo da mensagem, e quem o executa é a CLI. Os que só funcionam na TUI ficam de fora, e antes do
   primeiro turno o menu não aparece. Os que você escolheu por último com aquela CLI vêm no topo, depois os comandos e as
-  skills, cada um com a descrição que a CLI dá, em que a busca também procura. O que cada CLI oferece:
+  skills, cada um com a descrição que a CLI dá, em que a busca procura quando nenhum nome casa. O que cada CLI oferece:
   - **Claude Code**: os embutidos, os do projeto e as skills (`/compact`, `/code-review`...).
   - **Codex**: `/compact`, `/review` (as mudanças sem commit, ou o que você escrever depois dele) e as skills.
   - **Oh My Pi**: `/compact`, `/context`, `/usage`, as skills (`/skill:nome`), os comandos em arquivo e os prompts de MCP.

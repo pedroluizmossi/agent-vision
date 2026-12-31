@@ -51,11 +51,13 @@ export function BotScreen({ botId, tab, onNavigate }: {
 }) {
   const { t } = useTranslation();
   const bot = useBot(botId);
-  // As consultas do bot esperam ele existir: um bot apagado não fica respondendo 404 a cada volta do intervalo.
-  const runs = useBotRuns(botId, bot.data !== undefined);
+  const deleted = bot.error instanceof ApiError && bot.error.status === 404;
+  // As consultas do bot esperam ele existir: um bot apagado, mesmo com a tela aberta, não fica respondendo 404 a cada volta
+  // do intervalo.
+  const runs = useBotRuns(botId, bot.data !== undefined && !deleted);
   const running = (runs.data ?? []).filter((task) => !isSettled(task.status)).length;
 
-  if (bot.error instanceof ApiError && bot.error.status === 404) return <DeletedBot botId={botId} />;
+  if (deleted) return <DeletedBot botId={botId} />;
   // Com o bot na tela, uma releitura que falha não a troca pelo erro: a próxima tenta de novo.
   if (bot.isLoadingError) {
     return <p role="alert" className="text-failed p-8 text-sm">{bot.error.message}</p>;

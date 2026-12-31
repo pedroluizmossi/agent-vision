@@ -62,6 +62,7 @@ export function PluginsPanel() {
       <SandboxStatus />
       <StoreLink type="plugin" label={t("store.morePlugins")} />
 
+      {plugins.isRefetchError && <p role="alert" className="text-failed text-sm">{plugins.error.message}</p>}
       {plugins.isLoadingError ? (
         <p role="alert" className="text-failed text-sm">{plugins.error.message || t("plugins.loadError")}</p>
       ) : plugins.isPending ? (

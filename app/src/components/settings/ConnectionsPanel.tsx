@@ -59,6 +59,7 @@ export function ConnectionsPanel() {
 
       <CliLinksBlock />
 
+      {connections.isRefetchError && <p role="alert" className="text-failed text-sm">{connections.error.message}</p>}
       {connections.isLoadingError ? (
         <p role="alert" className="text-failed text-sm">{connections.error.message}</p>
       ) : connections.isPending ? (

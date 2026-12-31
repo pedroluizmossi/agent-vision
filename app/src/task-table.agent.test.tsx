@@ -1,8 +1,13 @@
+import { useState } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task } from "@/api";
+import { TaskTable } from "@/components/TaskTable";
+import { UserSettingsContext } from "@/lib/settings-context";
+import { setItemTitles } from "@/lib/task-name";
+import { DEFAULT_SETTINGS } from "@/lib/user-settings";
 import * as taskActions from "@/lib/task-actions";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
@@ -114,4 +119,23 @@ test("a tabela soma o custo e o tempo do recorte, e digitar na busca não redese
   expect(title).not.toHaveBeenCalled();
   fireEvent.change(search, { target: { value: "taxa" } });
   await waitFor(() => expect(total.textContent!.replace(/\s/g, " ")).toBe("US$ 2,00 · 1 min 0 s"));
+});
+
+test("mudar o nome pelo item vinculado troca os títulos já desenhados", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue([t("aaaaaaaa-1", "pagar frete", { source: { provider: "github", id: "12", url: "https://github.com/a/b/issues/12", title: "Frete errado" } })]);
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  let change!: (on: boolean) => void;
+  function Screen() {
+    const [on, setOn] = useState(true);
+    change = setOn;
+    setItemTitles(on);
+    return <UserSettingsContext.Provider value={{ ...DEFAULT_SETTINGS, taskItemTitle: on }}><TaskTable /></UserSettingsContext.Provider>;
+  }
+  const router = createRouter({ routeTree: createRootRoute({ component: Screen }), history: createMemoryHistory() });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={router as never} /></QueryClientProvider>);
+  expect((await screen.findByRole("link", { name: /Frete errado/ })).textContent).not.toContain("pagar frete");
+  act(() => change(false));
+  expect(screen.getByRole("link", { name: "pagar frete" })).toBeTruthy();
+  setItemTitles(true);
 });

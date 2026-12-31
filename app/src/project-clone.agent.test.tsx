@@ -115,3 +115,14 @@ test("no assistente, não conseguir ler as fontes não vira projeto sem remoto",
   show(<ProjectStep chosen={plain} onChoose={() => {}} />);
   expect(await screen.findByText("Não deu para ler as fontes do projeto.")).toBeTruthy();
 });
+
+test("o clone que o daemon perdeu mostra o motivo e solta o formulário", async () => {
+  startClone();
+  await fillClone();
+  fireEvent.click(screen.getByRole("button", { name: "Clonar" }));
+  await screen.findByRole("status");
+  vi.mocked(api.jobs).mockResolvedValue([]);
+  qc.setQueryData(["jobs"], []);
+  expect(await screen.findByText(/perdeu esta operação/)).toBeTruthy();
+  await waitFor(() => expect((screen.getByRole("button", { name: "Clonar" }) as HTMLButtonElement).disabled).toBe(false));
+});

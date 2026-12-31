@@ -55,6 +55,8 @@ export function CloneProjectForm({ onAdded, actions, autoFocus }: {
       const project = (await api.projects()).find((item) => item.id === id);
       if (project && shown.current) onAdded?.(project);
     } catch (e) {
+      // Um job que o daemon perdeu continuaria "clonando" aqui, com o formulário preso.
+      setStarted(null);
       setError(e instanceof Error ? e.message : "");
     } finally {
       setAsking(false);
