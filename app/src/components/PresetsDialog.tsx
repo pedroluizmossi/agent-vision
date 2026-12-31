@@ -209,6 +209,8 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
         id: current?.id ?? null,
         input: {
           ...draft,
+          // O formulário pode ser de antes de um preset ser apagado: ele já não tem caixa para desmarcar, e o daemon recusaria.
+          delegates_to: draft.delegates_to.filter((id) => presets.some((p) => p.id === id)),
           model: draft.model?.trim() || null,
           effort: draft.effort?.trim() || null,
         },

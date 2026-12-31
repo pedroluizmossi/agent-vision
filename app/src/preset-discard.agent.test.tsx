@@ -194,3 +194,20 @@ test("usar agora no diálogo, com edição pendente, pergunta antes de fechar", 
   await answer("Descartar");
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
 });
+
+test("depois de apagar um preset, salvar o que delegava para ele não manda o apagado de volta", async () => {
+  let saved: Preset[] = [reviewer, { ...builder, delegates_to: ["rev"] }];
+  vi.spyOn(api, "presets").mockImplementation(async () => saved);
+  // O daemon tira o apagado de quem delegava para ele, e recusa quem o mandar de volta.
+  vi.spyOn(api, "deletePreset").mockImplementation(async (id) => {
+    saved = saved.filter((p) => p.id !== id).map((p) => ({ ...p, delegates_to: p.delegates_to.filter((d) => d !== id) }));
+  });
+  const update = vi.spyOn(api, "updatePreset").mockImplementation(async (id, input) => ({ ...builder, ...input, id }));
+  await renderScreen("/");
+  fireEvent.click(screen.getByRole("button", { name: "Apagar" }));
+  await waitFor(() => expect(name().value).toBe("Implementador"));
+  type("Implementador sênior");
+  fireEvent.click(screen.getByRole("button", { name: "Salvar preset" }));
+  await waitFor(() => expect(update).toHaveBeenCalled());
+  expect(update.mock.calls[0]![1].delegates_to).toEqual([]);
+});
