@@ -143,7 +143,7 @@ async fn close_task(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body):
 
 /// Transforma um chat do painel numa tarefa comum (aparece no quadro e nas listas).
 async fn promote_chat(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    respond(s.manager.promote_chat(id))
+    respond(blocking(&s.manager, move |m| m.promote_chat(id)).await)
 }
 
 async fn annotate_task(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<AnnotateBody>) -> Response {
@@ -187,12 +187,12 @@ async fn wait_tasks(State(s): State<AppState>, Json(body): Json<WaitBody>) -> Re
 }
 
 async fn delete_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
-    s.manager.delete_task(id)?;
+    blocking(&s.manager, move |m| m.delete_task(id)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn preview_task(State(s): State<AppState>, Json(spec): Json<TaskSpec>) -> Response {
-    respond(s.manager.preview(spec))
+    respond(blocking(&s.manager, move |m| m.preview(spec)).await)
 }
 
 /// Um campo opcional do corpo de `POST /api/tasks`, fora do `TaskSpec`: ausente ou `null` vira `None`;
@@ -283,12 +283,12 @@ async fn set_meta(
 }
 
 async fn get_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    respond(s.manager.get_task(id))
+    respond(blocking(&s.manager, move |m| m.get_task(id)).await)
 }
 
 /// A tarefa do usuário e todas as subtarefas delegadas a partir dela.
 async fn task_tree(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    respond(s.manager.tree(id))
+    respond(blocking(&s.manager, move |m| m.tree(id)).await)
 }
 
 #[derive(Deserialize)]

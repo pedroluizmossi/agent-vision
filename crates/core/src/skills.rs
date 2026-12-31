@@ -243,6 +243,13 @@ pub fn validate_names(names: &[String], what: &str) -> Result<Vec<String>, Strin
     rules.check(names, what, |name| name.trim().to_owned())
 }
 
+/// Recusa o `SKILL.md` vazio ou grande demais.
+pub fn check_content(content: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(content.len() as u64 <= MAX_SKILL_BYTES, "o SKILL.md passa de {MAX_SKILL_BYTES} bytes");
+    anyhow::ensure!(!content.trim().is_empty(), "o SKILL.md não pode ficar vazio");
+    Ok(())
+}
+
 /// A descrição do cabeçalho do `SKILL.md` (`description:` entre as linhas `---`), sem as aspas do YAML.
 pub fn description_of(text: &str) -> String {
     let mut lines = text.trim_start_matches('\u{feff}').lines();
@@ -377,8 +384,7 @@ impl SkillLibrary {
 
     /// Cria ou troca o `SKILL.md` (os outros arquivos ficam).
     pub fn write(&self, name: &str, content: &str) -> anyhow::Result<()> {
-        anyhow::ensure!(content.len() as u64 <= MAX_SKILL_BYTES, "o SKILL.md passa de {MAX_SKILL_BYTES} bytes");
-        anyhow::ensure!(!content.trim().is_empty(), "o SKILL.md não pode ficar vazio");
+        check_content(content)?;
         let dir = self.skill_dir(name)?;
         std::fs::create_dir_all(&dir)?;
         let tmp = dir.join(".SKILL.md.tmp");

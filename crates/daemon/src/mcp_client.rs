@@ -29,6 +29,8 @@ pub(crate) const PROTOCOL_VERSION: &str = "2025-06-18";
 
 /// Teto da resposta de um pedido (JSON ou o stream SSE inteiro até a resposta).
 pub(crate) const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+/// Teto do corpo de um HTTP de erro, lido só pelo motivo.
+const MAX_ERROR_BYTES: usize = 64 * 1024;
 
 /// Quantos redirecionamentos (no mesmo host) o cliente segue.
 const MAX_REDIRECTS: usize = 3;
@@ -244,12 +246,16 @@ impl McpClient {
         let status = resp.status();
         if !status.is_success() {
             let code = status.as_u16();
+            let header_secret = if let Auth::Header { value, .. } = &endpoint.auth { Some(value.as_str()) } else { None };
             let (kind, message) = match code {
                 404 if session.id.is_some() => (ErrorKind::SessionExpired, format!("{} encerrou a sessão MCP", endpoint.label)),
                 401 => (ErrorKind::Http, format!("{} recusou o token (HTTP 401)", endpoint.label)),
                 403 => (ErrorKind::Http, format!("{} negou o acesso (HTTP 403)", endpoint.label)),
                 300..=399 => (ErrorKind::Http, format!("{} redirecionou para outro endereço (HTTP {code}); o daemon não segue", endpoint.label)),
-                _ => (ErrorKind::Http, format!("{} respondeu HTTP {code}", endpoint.label)),
+                _ => {
+                    let reason = refusal(&mut resp, [token.as_deref(), header_secret]).await;
+                    (ErrorKind::Http, format!("{} respondeu HTTP {code}{reason}", endpoint.label))
+                }
             };
             return Err(McpError { kind, status: Some(code), message });
         }
@@ -279,13 +285,26 @@ impl McpClient {
                 McpError::new(ErrorKind::Protocol, format!("{} não respondeu ao pedido {method}", endpoint.label))
             })?
         };
-        if let Some(error) = reply.get("error") {
+        if let Some(error) = reply.get("error").filter(|e| !e.is_null()) {
             let text = error["message"].as_str().unwrap_or("erro sem mensagem");
             let text: String = text.chars().take(300).collect();
             return Err(McpError::new(ErrorKind::Rpc, format!("{} recusou a chamada: {text}", endpoint.label)));
         }
         Ok((reply.get("result").cloned().unwrap_or(Value::Null), session_id))
     }
+}
+
+/// O motivo que veio com um HTTP de erro (`error.message` do JSON-RPC, ou `message`), sem as credenciais; vazio sem ele.
+async fn refusal(resp: &mut reqwest::Response, secrets: [Option<&str>; 2]) -> String {
+    let Ok(body) = read_body(resp, MAX_ERROR_BYTES).await else { return String::new() };
+    let Ok(value) = serde_json::from_slice::<Value>(&body) else { return String::new() };
+    let Some(text) = value["error"]["message"].as_str().or_else(|| value["message"].as_str()) else { return String::new() };
+    let mut text = av_core::redaction::redact(text);
+    for secret in secrets.into_iter().flatten().filter(|s| !s.trim().is_empty()) {
+        text = text.replace(secret.trim(), "…");
+    }
+    let text: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).take(300).collect();
+    if text.trim().is_empty() { String::new() } else { format!(": {}", text.trim()) }
 }
 
 fn transport_error(endpoint: &Endpoint, e: &reqwest::Error) -> McpError {
@@ -392,14 +411,18 @@ struct SseParser {
 impl SseParser {
     /// Acrescenta bytes e devolve o `data` de cada evento que fechou.
     fn push(&mut self, bytes: &[u8]) -> Vec<String> {
+        // O que ficou da vez anterior não tem fim de linha: a busca começa no que chegou agora.
+        let mut from = self.pending.len();
+        let mut start = 0;
         self.pending.extend_from_slice(bytes);
         let mut events = Vec::new();
-        while let Some(end) = self.pending.iter().position(|b| *b == b'\n') {
-            let line: Vec<u8> = self.pending.drain(..=end).collect();
-            let line = String::from_utf8_lossy(&line);
-            let line = line.trim_end_matches(['\n', '\r']);
-            self.line(line, &mut events);
+        while let Some(found) = self.pending[from..].iter().position(|b| *b == b'\n') {
+            let line = String::from_utf8_lossy(&self.pending[start..from + found]).into_owned();
+            self.line(line.trim_end_matches('\r'), &mut events);
+            start = from + found + 1;
+            from = start;
         }
+        self.pending.drain(..start);
         events
     }
 
@@ -481,7 +504,8 @@ mod tests {
                         },
                         _ => json!({}),
                     };
-                    let reply = json!({ "jsonrpc": "2.0", "id": m["id"], "result": result });
+                    // Há servidores que mandam o `error` nulo junto do `result`.
+                    let reply = json!({ "jsonrpc": "2.0", "id": m["id"], "result": result, "error": null });
                     let mut resp: Response = match mode {
                         Mode::Json => Json(reply).into_response(),
                         Mode::Sse => {
@@ -510,6 +534,22 @@ mod tests {
     }
 
     const T: Duration = Duration::from_secs(5);
+
+    #[tokio::test]
+    async fn http_de_erro_conta_o_motivo_sem_a_credencial() {
+        let app = axum::Router::new()
+            .route("/rpc", post(|| async { (StatusCode::BAD_REQUEST, Json(json!({ "error": { "code": -1, "message": "projeto inexistente para segredo-9" } }))) }))
+            .route("/html", post(|| async { (StatusCode::BAD_GATEWAY, "<h1>fora do ar</h1>") }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        for (path, expected) in [("rpc", "x respondeu HTTP 400: projeto inexistente para …"), ("html", "x respondeu HTTP 502")] {
+            for auth in [Auth::Bearer("segredo-9".into()), Auth::Header { name: "X-Api-Key".into(), value: "segredo-9".into() }] {
+                let endpoint = Endpoint { url: format!("{base}/{path}"), auth, label: "x".into() };
+                assert_eq!(McpClient::default().initialize(&endpoint, T).await.unwrap_err().message, expected);
+            }
+        }
+    }
 
     #[tokio::test]
     async fn fala_com_servidor_em_json_e_em_sse_reenviando_a_sessao() {
@@ -567,6 +607,8 @@ mod tests {
         let mut parser = SseParser::default();
         assert!(parser.push(b"data: {\"a\":\r\n").is_empty());
         assert_eq!(parser.push(b"data: 1}\r\n\r\n: comentario\n"), vec!["{\"a\":\n1}".to_owned()]);
+        assert_eq!(parser.push(b"data: a\n\ndata: b\n\nda"), vec!["a".to_owned(), "b".to_owned()]);
+        assert_eq!(parser.push(b"ta: c\n\n"), vec!["c".to_owned()]);
         assert!(parser.push(b"data:2").is_empty());
         assert_eq!(parser.finish(), vec!["2".to_owned()]);
         assert_eq!(find_reply(json!([{ "id": 3, "result": 1 }, { "id": 4, "result": 2 }]), 4).unwrap()["result"], 2);

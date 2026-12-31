@@ -90,9 +90,10 @@ pub(super) async fn unlink(State(s): State<AppState>, Path((project, id)): ItemP
 #[derive(Default, Deserialize)]
 pub(super) struct SyncRequest { direction: Option<SyncDirection> }
 
-pub(super) async fn sync(State(s): State<AppState>, Path((project, id)): ItemPath, body: Option<Json<SyncRequest>>) -> Response {
+pub(super) async fn sync(State(s): State<AppState>, Path((project, id)): ItemPath, body: Option<Json<SyncRequest>>) -> super::ApiResult {
     let direction = body.and_then(|Json(body)| body.direction);
-    respond(reconcile(&s, project, id, false, direction).await)
+    // Publicado o estado, o vínculo tem de ser gravado: sem isso, a próxima sincronização acusa um conflito que não houve.
+    Ok(respond(super::to_the_end(async move { reconcile(&s, project, id, false, direction).await }).await?))
 }
 
 async fn context(s: &AppState, id: Uuid) -> Result<ProjectRef> {

@@ -243,3 +243,24 @@ async fn registro_estragado_e_sobra_de_queda_ficam_fora_da_lista() {
     std::fs::write(&path, text.replacen("oklch(", "url(", 1)).unwrap();
     assert!(packages.installed().await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn consulta_largada_no_meio_nao_conta_como_feita() {
+    let shop = Shop::new();
+    let net = shop.net.clone();
+    let slow = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let first = slow.clone();
+    let fetch: Fetch = Arc::new(move |url, _| {
+        let (found, wait) = (net.lock().unwrap().get(&url).cloned(), first.swap(false, std::sync::atomic::Ordering::SeqCst));
+        Box::pin(async move {
+            if wait {
+                std::future::pending::<()>().await;
+            }
+            found.ok_or_else(|| anyhow::anyhow!("sem rede"))
+        })
+    });
+    let source = Source { url: Some(URL.into()), keys: vec![KEY.into()] };
+    let packages = Packages::new(Some(shop.dir.path().join("packages")), source, semver::Version::parse("0.41.0").unwrap(), fetch, None, None);
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(50), packages.view(false)).await.is_err(), "quem pediu desistiu");
+    assert!(!packages.view(false).await.unwrap().packages.is_empty(), "a leitura seguinte consulta a loja");
+}

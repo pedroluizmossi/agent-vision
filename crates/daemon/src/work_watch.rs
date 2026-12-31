@@ -121,9 +121,9 @@ impl WorkWatch {
             .values()
             .flat_map(|b| b.mentions.iter().flatten().map(|item| WorkItemMention::new(item, b.projects.clone())))
             .collect();
-        // O `dedup_by` só junta vizinhos: o desempate por provedor e id põe as cópias lado a lado.
-        mentions.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| (&a.provider, &a.id).cmp(&(&b.provider, &b.id))));
-        mentions.dedup_by(|a, b| a.provider == b.provider && a.id == b.id);
+        // O `dedup_by` só junta vizinhos: o desempate por provedor, id e endereço põe as cópias lado a lado.
+        mentions.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| (&a.provider, &a.id, &a.url).cmp(&(&b.provider, &b.id, &b.url))));
+        mentions.dedup_by(|a, b| a.provider == b.provider && a.id == b.id && same_place(&a.provider, &a.url, &b.url));
         WorkWatchStatus { interval_secs: self.secs, boards, changes: state.changes.iter().cloned().collect(), mentions }
     }
 
@@ -440,6 +440,19 @@ mod tests {
         assert_eq!(status.changes.len(), 2);
         assert_eq!(status.mentions.len(), 1);
         assert!(status.boards[0].checked_at.is_some());
+    }
+
+    #[test]
+    fn citacoes_com_o_mesmo_numero_em_lugares_diferentes_ficam_as_duas() {
+        let watch = WorkWatch::new(300);
+        let project = |name: &str| ProjectRef { id: Some(Uuid::new_v4()), path: PathBuf::from("/").join(name), name: name.into() };
+        let found = ["a", "b", "c"].map(|k| (k.to_owned(), (azure(), format!("org/{k}"), vec![project(k)])));
+        watch.plan(HashMap::from(found), &HashMap::new());
+        let other = WorkItem { url: "https://dev.azure.com/outra/p/_workitems/edit/12".into(), ..item("12", "Active") };
+        for (key, item) in [("a", item("12", "Active")), ("b", other), ("c", item("12", "Active"))] {
+            watch.record(key, Ok((vec![], Some(vec![item]))));
+        }
+        assert_eq!(watch.status().mentions.len(), 2, "o mesmo item em dois quadros conta uma vez");
     }
 
     #[test]

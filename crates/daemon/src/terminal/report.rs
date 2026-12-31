@@ -268,7 +268,9 @@ impl Reports {
             all.remove(oldest);
         }
         if all.len() > MAX_TOTAL {
-            all.remove(0);
+            // Antes dos que ainda esperam: o resultado deles não chegou ao agent.
+            let oldest = all.iter().position(|r| r.gone).unwrap_or(0);
+            all.remove(oldest);
         }
         drop(all);
         // Um comando rápido acaba antes de entrar aqui.
@@ -485,6 +487,18 @@ mod tests {
         assert!(text.contains("\"status\": \"failed\"") && text.contains("\"exit_code\": 130"), "{text}");
         taken.sent(&[]);
         assert!(waiting(&reports, task).is_empty());
+    }
+
+    #[test]
+    fn o_teto_do_daemon_tira_antes_o_que_ja_foi() {
+        let (reports, waits) = (Reports::default(), Uuid::new_v4());
+        end(&add(&reports, waits, "cargo test", false), End::Exit(Some(1)));
+        for _ in 0..MAX_TOTAL {
+            let task = Uuid::new_v4();
+            end(&add(&reports, task, "ls", false), End::Exit(Some(0)));
+            reports.take(task).unwrap().sent(&[]);
+        }
+        assert_eq!(waiting(&reports, waits).len(), 1);
     }
 
     #[test]

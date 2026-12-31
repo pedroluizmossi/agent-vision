@@ -175,6 +175,10 @@ impl Updates {
             }
             Err(e) => {
                 tracing::info!("consulta de versão nova: {e:#}");
+                // A versão que já se conhecia deste endereço continua existindo.
+                if let Some((_, _, known)) = last.take().filter(|(_, from, _)| *from == url) {
+                    (status.latest, status.available, status.notes_url) = (known.latest, known.available, known.notes_url);
+                }
                 status.error = Some(format!("{e:#}"));
             }
         }
@@ -268,6 +272,23 @@ mod tests {
         assert!(status.error.unwrap().contains("HTTPS"));
         let off = Updates::new(Some("0".into()), Path::new(""), None).status(true).await;
         assert!(!off.enabled && off.checked_at.is_none() && off.error.is_none());
+    }
+
+    #[tokio::test]
+    async fn falha_nao_esconde_a_versao_nova_ja_conhecida() {
+        let first = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let app = Router::new().route("/latest.json", get(move || {
+            let body = if first.swap(false, Ordering::Relaxed) { r#"{"version":"999.0.0","platforms":{}}"# } else { "fora do ar" };
+            async move { body }
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/latest.json", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let updates = Updates::new(Some(url), Path::new(""), None);
+        updates.status(false).await;
+        let failed = updates.status(true).await;
+        assert!(failed.error.is_some() && failed.available && failed.notes_url.is_some());
+        assert_eq!(failed.latest.as_deref(), Some("999.0.0"));
     }
 
     #[tokio::test]

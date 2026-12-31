@@ -72,11 +72,11 @@ async fn set_claude_cache_ttl(State(s): State<AppState>, Path(account): Path<Str
 
 /// Presets, projetos, bots e outras configurações num JSON portátil (referências por nome e caminho).
 async fn export_config(State(s): State<AppState>) -> Response {
-    respond(av_core::bundle::export(&s.manager))
+    respond(blocking(&s.manager, av_core::bundle::export).await)
 }
 
 async fn import_config(State(s): State<AppState>, Json(bundle): Json<av_core::bundle::Bundle>) -> Response {
-    respond(av_core::bundle::import(&s.manager, bundle))
+    respond(blocking(&s.manager, move |m| av_core::bundle::import(m, bundle)).await)
 }
 
 /// Últimos limites de uso dos planos por assinatura, por agent.
@@ -86,11 +86,11 @@ async fn usage_limits(State(s): State<AppState>) -> Json<Vec<av_core::AgentLimit
 
 /// Modelos bloqueados: configuração do daemon, só do token mestre (sem linha em `scopes::ROUTES`).
 async fn blocked_models(State(s): State<AppState>) -> Response {
-    respond(s.manager.blocked_models())
+    respond(blocking(&s.manager, |m| m.blocked_models()).await)
 }
 
 async fn set_blocked_models(State(s): State<AppState>, Json(blocked): Json<av_core::BlockedModels>) -> Response {
-    respond(s.manager.set_blocked_models(blocked))
+    respond(blocking(&s.manager, move |m| m.set_blocked_models(blocked)).await)
 }
 
 /// Quem atende cada nível de modelo (ADR 0051): configuração do daemon, só do token mestre (sem linha em `scopes::ROUTES`).
@@ -138,11 +138,11 @@ async fn run_choice(State(s): State<AppState>, Query(q): Query<RunChoiceQuery>) 
 }
 
 async fn label_rules(State(s): State<AppState>) -> Response {
-    respond(s.manager.label_rules())
+    respond(blocking(&s.manager, |m| m.label_rules()).await)
 }
 
 async fn set_label_rules(State(s): State<AppState>, Json(list): Json<Vec<av_core::LabelRule>>) -> Response {
-    respond(s.manager.set_label_rules(list))
+    respond(blocking(&s.manager, move |m| m.set_label_rules(list)).await)
 }
 
 async fn claude_accounts(State(s): State<AppState>) -> Response {
@@ -174,9 +174,9 @@ async fn remove_claude_statusline(State(s): State<AppState>, Path(account): Path
 }
 
 async fn favorite_prompts(State(s): State<AppState>) -> Response {
-    respond(s.manager.favorite_prompts())
+    respond(blocking(&s.manager, |m| m.favorite_prompts()).await)
 }
 
 async fn set_favorite_prompts(State(s): State<AppState>, Json(list): Json<Vec<String>>) -> Response {
-    respond(s.manager.set_favorite_prompts(list))
+    respond(blocking(&s.manager, move |m| m.set_favorite_prompts(list)).await)
 }
