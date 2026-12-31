@@ -136,3 +136,39 @@ test("os comentários das linhas continuam lá depois de fechar a revisão abert
   expect(await dialog.findByText("faltou o título")).toBeTruthy();
   expect(dialog.getByRole("button", { name: "Enviar 1 comentário ao agent" })).toBeTruthy();
 });
+
+test("o comentário continua à vista quando o turno seguinte muda ou tira a linha dele", async () => {
+  vi.mocked(api.tasks).mockResolvedValue([done]);
+  vi.mocked(api.task).mockResolvedValue(done);
+  const patch = (body: string): TaskReview => ({ ...review("src/a.ts"), files: [{ ...file("src/a.ts"), patch: `diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n${body}` }] });
+  const read = vi.spyOn(api, "taskReview").mockResolvedValue(patch("@@ -0,0 +1 @@\n+linha\n"));
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Revisar mudanças" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Mudanças desta tarefa" }));
+  fireEvent.click(await dialog.findByRole("button", { name: "Comentar a linha 1" }));
+  fireEvent.input(dialog.getByRole("textbox", { name: "Comentário em src/a.ts:1" }), { target: { value: "renomeie isto" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Adicionar comentário" }));
+
+  /** Outro turno passa e o diff é relido. */
+  const turn = async (body: string, shown: string) => {
+    read.mockResolvedValue(patch(body));
+    for (const next of [{ ...done, status: "running" as const }, done]) {
+      vi.mocked(api.task).mockResolvedValue(next);
+      // O cache avisa a tela no tique seguinte: sem esperar, o "executando" nem chega a ser visto.
+      await act(async () => {
+        socket.onmessage?.({ data: JSON.stringify({ kind: "task_updated", data: next }) });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    }
+    await dialog.findByText(shown, { normalizer: (text) => text.trim() });
+  };
+
+  // A linha desceu: o comentário vai com ela.
+  await turn("@@ -0,0 +1,2 @@\n+nova\n+linha\n", "+nova");
+  expect(dialog.getByText("renomeie isto")).toBeTruthy();
+  // A linha saiu: o comentário ainda será enviado, então precisa aparecer para poder ser tirado.
+  await turn("@@ -0,0 +1 @@\n+outra\n", "+outra");
+  expect(dialog.getByText("renomeie isto")).toBeTruthy();
+  fireEvent.click(dialog.getByRole("button", { name: "Remover o comentário da linha 1" }));
+  expect(dialog.queryByText("renomeie isto")).toBeNull();
+});
