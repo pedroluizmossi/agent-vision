@@ -155,11 +155,14 @@ async fn update_project(
     if let Some(denied) = super::tools_need_master(&caller, tools) {
         return denied;
     }
-    let updated = s.manager.update_project(id, body.name, body.instructions, body.defaults);
-    match updated {
-        Ok(_) if tools => respond(s.manager.set_project_tools(id, body.connections, body.skills)),
-        other => respond(other),
-    }
+    respond(blocking(&s.manager, move |m| {
+        // Antes de gravar o resto: uma lista recusada não pode deixar a mudança pela metade.
+        let invalid = av_core::ManagerError::Invalid;
+        body.connections.as_deref().map(|list| av_core::connections::validate_names(list, "conexões do projeto")).transpose().map_err(invalid)?;
+        body.skills.as_deref().map(|list| av_core::skills::validate_names(list, "skills do projeto")).transpose().map_err(invalid)?;
+        let updated = m.update_project(id, body.name, body.instructions, body.defaults)?;
+        if tools { m.set_project_tools(id, body.connections, body.skills) } else { Ok(updated) }
+    }).await)
 }
 
 #[derive(Deserialize)]

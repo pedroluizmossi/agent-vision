@@ -613,3 +613,28 @@ async fn gravar_e_so_do_mestre_e_a_pesquisa_tem_escopos_proprios() {
     let bad = json!({ "search": { "text": "(", "regex": true } });
     assert_eq!(call_with(&app, Method::POST, &at("search"), Some(bad), Some(&searcher)).await.0, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn pedido_recusado_nao_grava_a_metade_que_valia() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("app");
+    std::fs::create_dir(&folder).unwrap();
+    let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+    manager.set_skills_dir(dir.path().join("skills"));
+    let project = manager.add_project(folder.to_str().unwrap(), Some("loja".into())).unwrap();
+    let app = router(manager.clone(), &Config::for_tests());
+
+    let body = json!({ "name": "outro", "connections": ["nome inválido!"] });
+    let (status, _) = call(&app, Method::PUT, &format!("/api/projects/{}", project.id), Some(body)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(manager.project(project.id).unwrap().name, "loja");
+
+    manager.save_skill("revisar", Some("# Revisar"), None).unwrap();
+    let (status, _) = call(&app, Method::PUT, "/api/skills/revisar", Some(json!({ "rename": "conferir", "content": " " }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(manager.skill("revisar").is_ok(), "a skill mudou de nome num pedido recusado");
+
+    // Nome que o sistema de arquivos não aceita não é falta de permissão.
+    let (status, answer) = call(&app, Method::GET, &format!("/api/projects/{}/file?path={}", project.id, "n".repeat(300)), None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+}
