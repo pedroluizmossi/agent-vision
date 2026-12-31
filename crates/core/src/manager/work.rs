@@ -18,6 +18,8 @@ pub(super) use verification::ReviewSeen;
 mod control;
 pub(crate) mod outcomes;
 
+use std::collections::{HashMap, HashSet};
+
 use chrono::Utc;
 use rusqlite::{Connection, Transaction};
 use uuid::Uuid;
@@ -196,23 +198,50 @@ fn has_pending_task(items: &[WorkItem], item: &WorkItem) -> bool {
     tasks_below(items, item).iter().any(|task| task.status != WorkStatus::Accepted)
 }
 
+/// Os itens de um projeto, lidos uma vez, para o bloqueio de cada um.
+struct Plan<'a> {
+    by_id: HashMap<Uuid, &'a WorkItem>,
+    /// Quem tem tarefa sem aceite abaixo.
+    pending: HashSet<Uuid>,
+}
+
+impl<'a> Plan<'a> {
+    fn new(items: &'a [WorkItem]) -> Self {
+        let by_id: HashMap<Uuid, &WorkItem> = items.iter().map(|i| (i.id, i)).collect();
+        let mut pending = HashSet::new();
+        for task in items.iter().filter(|i| i.kind == WorkKind::Task && i.status != WorkStatus::Accepted) {
+            let mut above = task.fields.parent_id;
+            // Quem já entrou levou os de cima dele junto.
+            while let Some(id) = above.filter(|id| pending.insert(*id)) {
+                above = by_id.get(&id).and_then(|i| i.fields.parent_id);
+            }
+        }
+        Self { by_id, pending }
+    }
+
+    fn ready(&self, item: &WorkItem) -> bool {
+        item.fields.dependencies.iter().all(|id| self.by_id.get(id).is_some_and(|dep| dep.status == WorkStatus::Accepted))
+    }
+}
+
 /// Por que o item não aceita execução agora. O envio confere em [`bindable`], com uma diferença: lá a
 /// dependência pendente não recusa, porque o `Runner` espera por ela antes de começar.
-fn block(conn: &Connection, items: &[WorkItem], item: &WorkItem) -> anyhow::Result<Option<WorkBlock>> {
+fn block(conn: &Connection, plan: &Plan, item: &WorkItem) -> anyhow::Result<Option<WorkBlock>> {
     Ok(match item.status {
         WorkStatus::Accepted => Some(WorkBlock::Accepted),
         WorkStatus::InReview if verification::pending_merge(conn, item)? => Some(WorkBlock::PendingMerge),
         WorkStatus::InReview => Some(WorkBlock::InReview),
         _ if item.execution_id.map(|e| active(conn, e)).transpose()?.unwrap_or(false) => Some(WorkBlock::Active),
-        _ if !ready(conn, item)? => Some(WorkBlock::Dependencies),
-        _ if item.kind != WorkKind::Task && !has_pending_task(items, item) => Some(WorkBlock::NoPendingTasks),
+        _ if !plan.ready(item) => Some(WorkBlock::Dependencies),
+        _ if item.kind != WorkKind::Task && !plan.pending.contains(&item.id) => Some(WorkBlock::NoPendingTasks),
         _ => None,
     })
 }
 
 /// Preenche `blocked` nos itens de um projeto.
 fn fill_blocks(conn: &Connection, items: &mut [WorkItem]) -> anyhow::Result<()> {
-    let blocks = items.iter().map(|item| block(conn, items, item)).collect::<anyhow::Result<Vec<_>>>()?;
+    let plan = Plan::new(items);
+    let blocks = items.iter().map(|item| block(conn, &plan, item)).collect::<anyhow::Result<Vec<_>>>()?;
     for (item, blocked) in items.iter_mut().zip(blocks) {
         item.blocked = blocked;
         item.check = verification::last_check(conn, item)?;
@@ -223,7 +252,7 @@ fn fill_blocks(conn: &Connection, items: &mut [WorkItem]) -> anyhow::Result<()> 
 
 /// O item como a API o devolve, com o bloqueio calculado.
 fn shown(conn: &Connection, mut item: WorkItem) -> anyhow::Result<WorkItem> {
-    item.blocked = block(conn, &db::list(conn, item.project_id)?, &item)?;
+    item.blocked = block(conn, &Plan::new(&db::list(conn, item.project_id)?), &item)?;
     item.check = verification::last_check(conn, &item)?;
     item.integrated = verification::integrated(conn, &item)?;
     Ok(item)
@@ -889,8 +918,32 @@ impl Manager {
             coordination::update_targets(conn, &item, WorkAction::Accept)?;
             Ok(true)
         })?;
-        if changed { self.resume_lead(parent); }
+        if changed {
+            self.resume_lead(parent);
+            self.resume_released(task);
+        }
         Ok(())
+    }
+
+    /// O aceite automático do item de `task` também libera quem esperava por ele em outro plano. A coordenadora da própria
+    /// tarefa fica de fora: ela já recebe a entrega. Sem trava na mão.
+    pub(super) fn resume_released(&self, task: &Task) {
+        let leads = self.inner.store.read_work(|conn| {
+            let Some(item) = db::execution_item_id(conn, task.id)?.map(|id| db::get(conn, id)).transpose()?.flatten() else { return Ok(Vec::new()) };
+            if item.status != WorkStatus::Accepted || item.execution_id != Some(task.id) { return Ok(Vec::new()); }
+            let mut leads: Vec<Uuid> = Vec::new();
+            for target in db::list(conn, item.project_id)?.iter().filter(|t| t.fields.dependencies.contains(&item.id)) {
+                leads.extend(db::released_lead(conn, target.id)?);
+            }
+            leads.extend(ancestors(conn, &item)?.iter().filter_map(|a| a.execution_id));
+            leads.sort();
+            leads.dedup();
+            Ok(leads)
+        });
+        match leads {
+            Ok(leads) => leads.into_iter().filter(|lead| Some(*lead) != task.parent_id).for_each(|lead| self.resume_lead(lead)),
+            Err(e) => tracing::warn!(task = %task.id, "não deu para ver quem esperava pelo item aceito: {e}"),
+        }
     }
 
     /// O turno da execução responsável começou: o item que esperava resposta, ou que foi reaberto, volta a andar.
@@ -1001,6 +1054,8 @@ impl Manager {
                 accept(conn, &mut item, WorkAcceptor::Auto)?;
             }
             db::save(conn, &item)?;
+            // Quem é liberado é avisado depois, sem trava (`resume_released`).
+            if item.status == WorkStatus::Accepted { coordination::update_targets(conn, &item, WorkAction::Accept)?; }
             Ok(true)
         }))
     }
