@@ -95,6 +95,14 @@ conexão fica de fora com o motivo "ainda está subindo", e o pedido seguinte j�
 falhou vale por 30 s, para um servidor quebrado não atrasar toda chamada de ferramenta; editar a
 conexão tenta na hora.
 
+Quando o servidor não sobe ou fecha no meio de uma chamada, a mensagem traz as últimas linhas da saída de erro dele e os
+erros que ele avisou pelo protocolo (`notifications/message`). Se uma chamada passa do prazo ou o agent desiste dela, o
+servidor recebe `notifications/cancelled` e pode parar o trabalho.
+
+### Servidores HTTP
+
+Quando o servidor recusa um pedido com um erro HTTP, a mensagem traz o código e o motivo que ele mandou, sem a credencial.
+
 ## Onde vale
 
 Uma conexão (ou skill) chega a uma tarefa por qualquer destas camadas, nesta ordem e sem repetir:
@@ -125,7 +133,7 @@ cada ferramenta é a própria CLI.
 Um servidor que segue a extensão MCP Apps (`io.modelcontextprotocol/ui`) pode devolver uma interface junto com a ferramenta. O
 agent-vision anuncia o suporte ao conectar, e a interface aparece na conversa da tarefa
 ([Interfaces de ferramentas](app/tarefa.md#interfaces-de-ferramentas)). Ela só chama as ferramentas liberadas naquela conexão, menos as
-que o servidor reservou ao modelo.
+que o servidor reservou ao modelo. O HTML da interface pode vir em `text` ou em `blob` (base64).
 
 ## Skills
 

@@ -81,6 +81,14 @@ struct Server {
     calls: AtomicUsize,
 }
 
+fn push_line(buffer: &Mutex<VecDeque<String>>, line: &str) {
+    let mut buffer = buffer.lock().unwrap();
+    if buffer.len() == STDERR_LINES {
+        buffer.pop_front();
+    }
+    buffer.push_back(line.chars().take(500).collect());
+}
+
 /// Uma chamada em andamento: enquanto existe, o servidor não é recolhido.
 struct InUse(Arc<Server>);
 
@@ -156,6 +164,10 @@ impl Server {
         self.peer.lock().unwrap().clone().filter(|p| !p.is_closed())
     }
 
+    fn note(&self, line: String) {
+        push_line(&self.stderr, &line);
+    }
+
     /// As últimas linhas da saída de erro, para o fim de uma mensagem; vazio sem nenhuma.
     fn stderr_note(&self) -> String {
         let lines = self.stderr.lock().unwrap();
@@ -205,11 +217,16 @@ impl Handler for ServerHandler {
         })
     }
 
-    fn notification(&self, method: String, _params: Value) {
-        if method == "notifications/tools/list_changed"
-            && let Some(server) = self.server.lock().unwrap().upgrade()
-        {
-            server.relist();
+    fn notification(&self, method: String, params: Value) {
+        let Some(server) = self.server.lock().unwrap().upgrade() else { return };
+        match method.as_str() {
+            "notifications/tools/list_changed" => server.relist(),
+            // O erro que o servidor conta pelo protocolo explica uma falha tanto quanto o da saída de erro.
+            "notifications/message" if matches!(params["level"].as_str(), Some("error" | "critical" | "alert" | "emergency")) => {
+                let data = &params["data"];
+                server.note(data.as_str().or_else(|| data["message"].as_str()).map_or_else(|| data.to_string(), str::to_owned));
+            }
+            _ => {}
         }
     }
 
@@ -291,11 +308,7 @@ async fn start(server: Arc<Server>, label: String) {
                     Line::Text(line) => line,
                     Line::TooLong(bytes) => format!("(linha de {bytes} bytes)"),
                 };
-                let mut buffer = buffer.lock().unwrap();
-                if buffer.len() == STDERR_LINES {
-                    buffer.pop_front();
-                }
-                buffer.push_back(line.chars().take(500).collect());
+                push_line(&buffer, &line);
             }
         });
     }
@@ -422,22 +435,30 @@ impl StdioPool {
 
     /// O catálogo do servidor (espera a subida até `timeout`).
     pub(crate) async fn catalog(self: &Arc<Self>, name: &str, spec: Spec, timeout: Duration) -> Result<SourceCatalog, String> {
+        self.ready(name, spec, timeout, SourceCatalog::clone).await
+    }
+
+    /// Espera a subida até `timeout` e devolve o que `read` tira do catálogo: uma chamada não precisa da cópia dele.
+    async fn ready<T>(self: &Arc<Self>, name: &str, spec: Spec, timeout: Duration, read: impl Fn(&SourceCatalog) -> T) -> Result<T, String> {
         let server = self.server(name, spec);
         let mut rx = server.state.subscribe();
         // Num bloco: a referência do `watch` não pode atravessar o `stop().await` lá embaixo.
-        let state = {
+        let failure = {
             let waited = tokio::time::timeout(timeout, rx.wait_for(|s| !matches!(s, State::Starting))).await;
             match waited {
-                Ok(Ok(state)) => state.clone(),
-                Ok(Err(_)) => State::Failed { error: "o servidor foi encerrado".into(), until: None },
+                Ok(Ok(state)) => match &*state {
+                    State::Ready(catalog) => return Ok(read(catalog)),
+                    State::Failed { error, until } => (error.clone(), until.is_some()),
+                    State::Starting => unreachable!("esperou sair de Starting"),
+                },
+                Ok(Err(_)) => ("o servidor foi encerrado".to_owned(), false),
                 Err(_) => return Err(format!("o servidor MCP {name} ainda está subindo; tente de novo em instantes")),
             }
         };
-        match state {
-            State::Ready(catalog) => Ok(catalog),
+        match failure {
             // A subida que falhou já parou o processo, e fica guardada até o prazo dela.
-            State::Failed { error, until: Some(_) } => Err(error),
-            State::Failed { error, until: None } => {
+            (error, true) => Err(error),
+            (error, false) => {
                 // A próxima tentativa abre outro processo. Só sai do mapa se ainda for este servidor (outra chamada
                 // pode já ter posto um novo), e é parado: a falha pode vir de uma releitura com o processo vivo.
                 let removed = {
@@ -452,7 +473,6 @@ impl StdioPool {
                 }
                 Err(error)
             }
-            State::Starting => unreachable!("esperou sair de Starting"),
         }
     }
 
@@ -466,11 +486,11 @@ impl StdioPool {
         timeout: Duration,
     ) -> Result<Value, CallError> {
         let closed = |message| CallError::new(ToolOutcome::Transport, message);
-        self.catalog(name, spec.clone(), timeout).await.map_err(closed)?;
+        self.ready(name, spec.clone(), timeout, |_| ()).await.map_err(closed)?;
         let server = self.server(name, spec);
         let Some(peer) = server.peer() else { return Err(closed(format!("o servidor MCP {name} não está mais aberto"))) };
         let _in_use = InUse::new(server.clone());
-        let e = match peer.request("tools/call", json!({ "name": tool, "arguments": arguments }), timeout).await {
+        let e = match peer.request_cancellable("tools/call", json!({ "name": tool, "arguments": arguments }), timeout).await {
             Ok(result) => return Ok(result),
             Err(e) => e,
         };
@@ -495,11 +515,11 @@ impl StdioPool {
         timeout: Duration,
     ) -> Result<Value, CallError> {
         let closed = |message| CallError::new(ToolOutcome::Transport, message);
-        self.catalog(name, spec.clone(), timeout).await.map_err(closed)?;
+        self.ready(name, spec.clone(), timeout, |_| ()).await.map_err(closed)?;
         let server = self.server(name, spec);
         let Some(peer) = server.peer() else { return Err(closed(format!("o servidor MCP {name} não está mais aberto"))) };
         let _in_use = InUse::new(server.clone());
-        let e = match peer.request("resources/read", json!({ "uri": uri }), timeout).await {
+        let e = match peer.request_cancellable("resources/read", json!({ "uri": uri }), timeout).await {
             Ok(result) => return Ok(result),
             Err(e) => e,
         };
@@ -674,6 +694,43 @@ done"#;
         let pool = Arc::new(StdioPool::new(Duration::from_secs(600)));
         let error = pool.call("x", spec, "ler", &json!({}), Duration::from_secs(10)).await.unwrap_err().message;
         assert!(error.contains("fechou durante a chamada") && error.contains("sem memoria"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn chamada_que_vence_ou_e_largada_avisa_o_servidor() {
+        let dir = tempfile::tempdir().unwrap();
+        let seen = av_fake_cli::sh_path(&dir.path().join("visto"));
+        // Não responde: guarda a próxima linha que chegar.
+        let spec = slow_call(dir.path(), &format!("IFS= read -r line; printf '%s\\n' \"$line\" >> '{seen}'; continue;"));
+        let pool = Arc::new(StdioPool::new(Duration::from_secs(600)));
+        pool.catalog("x", spec.clone(), Duration::from_secs(10)).await.unwrap();
+        pool.call("x", spec.clone(), "ler", &json!({}), Duration::from_millis(200)).await.unwrap_err();
+        let none = json!({});
+        let dropped = pool.call("x", spec, "ler", &none, Duration::from_secs(30));
+        assert!(tokio::time::timeout(Duration::from_millis(200), dropped).await.is_err());
+        let lines = || std::fs::read_to_string(dir.path().join("visto")).unwrap_or_default();
+        for _ in 0..200 {
+            if lines().lines().count() == 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let told = lines();
+        let ids: Vec<Value> = told.lines().map(|line| {
+            let message: Value = serde_json::from_str(line).unwrap();
+            assert_eq!(message["method"], "notifications/cancelled", "{message}");
+            message["params"]["requestId"].clone()
+        }).collect();
+        assert!(ids.len() == 2 && ids[0].is_u64() && ids[0] != ids[1], "{ids:?}");
+    }
+
+    #[tokio::test]
+    async fn erro_que_o_servidor_avisa_entra_no_motivo_da_falha() {
+        let dir = tempfile::tempdir().unwrap();
+        let warn = r#"printf '%s\n' '{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"error","data":{"message":"cota esgotada"}}}'; exit 1;"#;
+        let pool = Arc::new(StdioPool::new(Duration::from_secs(600)));
+        let error = pool.call("x", slow_call(dir.path(), warn), "ler", &json!({}), Duration::from_secs(10)).await.unwrap_err().message;
+        assert!(error.contains("cota esgotada"), "{error}");
     }
 
     #[tokio::test]

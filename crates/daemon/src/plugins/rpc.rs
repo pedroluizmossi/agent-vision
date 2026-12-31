@@ -121,18 +121,24 @@ impl Peer {
     /// Pede `method` ao plugin e espera a resposta até `timeout`.
     pub async fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, RpcError> {
         let span = self.usage.as_ref().map(|usage| usage.request(method));
-        let reply = self.send_request(method, params, timeout).await;
+        let reply = self.send_request(method, params, timeout, false).await;
         if let Some(span) = span {
             span.finish(&reply);
         }
         reply
     }
 
+    /// Como [`request`](Self::request), para um servidor MCP: se o prazo vence ou quem pediu desiste, ele recebe
+    /// `notifications/cancelled` e pode parar o trabalho.
+    pub(crate) async fn request_cancellable(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, RpcError> {
+        self.send_request(method, params, timeout, true).await
+    }
+
     pub fn supports(&self, name: &str) -> bool {
         self.protocol["capabilities"].as_array().is_some_and(|c|c.iter().any(|v|v==name))
     }
 
-    async fn send_request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, RpcError> {
+    async fn send_request(&self, method: &str, params: Value, timeout: Duration, tell: bool) -> Result<Value, RpcError> {
         let id = self.shared.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         {
@@ -144,13 +150,16 @@ impl Peer {
         struct Forget<'a> {
             peer: &'a Peer,
             id: u64,
+            tell: bool,
         }
         impl Drop for Forget<'_> {
             fn drop(&mut self) {
-                self.peer.forget(self.id);
+                if self.peer.forget(self.id) && self.tell {
+                    let _ = self.peer.notify("notifications/cancelled", json!({ "requestId": self.id, "reason": "sem resposta a tempo ou pedido largado" }));
+                }
             }
         }
-        let _guard = Forget { peer: self, id };
+        let _guard = Forget { peer: self, id, tell };
         let line = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }).to_string();
         // O prazo inclui o envio. Um processo que parou de ler não pode travar a fila.
         let wait = async {
@@ -211,10 +220,9 @@ impl Peer {
         }
     }
 
-    fn forget(&self, id: u64) {
-        if let Some(map) = self.shared.pending.lock().unwrap().as_mut() {
-            map.remove(&id);
-        }
+    /// `true` se o pedido ainda esperava a resposta.
+    fn forget(&self, id: u64) -> bool {
+        self.shared.pending.lock().unwrap().as_mut().is_some_and(|map| map.remove(&id).is_some())
     }
 
     fn closed_error(&self) -> RpcError {
