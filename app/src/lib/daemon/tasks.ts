@@ -20,10 +20,18 @@ export const tasksQuery = infiniteQueryOptions({
     last.more ? pages.findLast((p) => p.tasks.length > 0)?.tasks.at(-1)?.id : undefined,
 });
 
+// Cada componente que usa a lista refaz o `select` quando ela muda: a primeira conta serve a todos.
+const flat = new WeakMap<TaskPages, Task[]>();
+
 function flatten(data: TaskPages): Task[] {
-  const seen = new Map<string, Task>();
-  for (const page of data.pages) for (const task of page.tasks) seen.set(task.id, task);
-  return [...seen.values()].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  let tasks = flat.get(data);
+  if (!tasks) {
+    const seen = new Map<string, Task>();
+    for (const page of data.pages) for (const task of page.tasks) seen.set(task.id, task);
+    tasks = [...seen.values()].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    flat.set(data, tasks);
+  }
+  return tasks;
 }
 
 // O WebSocket já preserva as referências dos eventos anteriores. Evita comparar
