@@ -40,6 +40,14 @@ export async function copyImageFromUrl(src: string): Promise<void> {
   }
 }
 
+/** Baixa um arquivo montado no app. */
+export function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  saveFromUrl(url, filename);
+  // O navegador lê a URL depois do clique: soltar na hora cancelaria o download.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 /** Salva o que está numa URL local (`blob:`) com o nome dado. */
 export function saveFromUrl(src: string, filename: string): void {
   const link = document.createElement("a");

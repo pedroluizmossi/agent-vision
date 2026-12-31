@@ -1,6 +1,7 @@
 // Os temas que vêm da loja: dez cores que viram as variáveis do tema, e nada mais. A cor é conferida de novo aqui, porque entra no CSS da
 // página. `public/appearance.js` repete a conferência para o tema em uso entrar antes da primeira pintura.
 import type { CSSProperties } from "react";
+import { saveBlob } from "@/lib/image-actions";
 
 export type ThemeColors = Readonly<Record<string, readonly [light: string, dark: string]>>;
 
@@ -64,8 +65,12 @@ export function applyPackageThemes(css: string) {
 }
 
 export function saveBootTheme(theme: PackageTheme | null) {
-  if (theme) localStorage.setItem(BOOT_THEME, JSON.stringify(theme));
-  else localStorage.removeItem(BOOT_THEME);
+  try {
+    if (theme) localStorage.setItem(BOOT_THEME, JSON.stringify(theme));
+    else localStorage.removeItem(BOOT_THEME);
+  } catch {
+    // Sem espaço: o tema vale agora e só não entra antes da primeira pintura.
+  }
 }
 
 /** `oklch(0.968 0.009 240)` do que o navegador calculou, com a precisão dos temas da loja. */
@@ -96,9 +101,5 @@ export function currentColors(): ThemeColors {
 /** Baixa as cores de agora como um tema: é o arquivo que um pacote da loja pede. */
 export function exportTheme() {
   const lines = Object.entries(currentColors()).map(([name, [light, dark]]) => `    "${name}": ["${light}", "${dark}"]`);
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([`{\n  "colors": {\n${lines.join(",\n")}\n  }\n}\n`], { type: "application/json" }));
-  link.download = "theme.json";
-  link.click();
-  URL.revokeObjectURL(link.href);
+  saveBlob(new Blob([`{\n  "colors": {\n${lines.join(",\n")}\n  }\n}\n`], { type: "application/json" }), "theme.json");
 }
