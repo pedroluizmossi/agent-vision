@@ -28,6 +28,7 @@
 
 use serde::Serialize;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader};
@@ -692,7 +693,7 @@ fn read_tail(path: &Path, max: u64) -> io::Result<Vec<u8>> {
 }
 
 /// Evento da conversa como linha curta do mural; raciocínio, resultados sem erro e avisos internos
-/// (texto do usuário que começa com uma tag, como `<command-name>`) ficam de fora.
+/// (texto do usuário que começa com uma tag, como `<task-notification>`) ficam de fora.
 fn active_line(event: ConversationEvent) -> Option<crate::session_stats::ActiveLine> {
     use crate::session_stats::{ActiveLine, ActiveLineKind as Kind};
     let (kind, text) = match event.kind {
@@ -888,7 +889,11 @@ impl<'a> ConversationParser<'a> {
                 if !matches!(role, Some("user" | "assistant")) {
                     return;
                 }
-                if let Some(text) = content.as_str().and_then(|text| message_text(text, role == Some("user"))) {
+                let said = |text: &str| match role {
+                    Some("user") => claude_typed(text).and_then(|typed| message_text(&typed, true)),
+                    _ => message_text(text, false),
+                };
+                if let Some(text) = content.as_str().and_then(said) {
                     self.events.push(timestamp(text));
                 }
                 if let Some(parts) = content.as_array() {
@@ -898,7 +903,7 @@ impl<'a> ConversationParser<'a> {
                     for part in parts {
                         self.events.extend(claude_scripts::script_of(part).map(timestamp));
                         let kind = match part["type"].as_str() {
-                            Some("text") => part["text"].as_str().and_then(|text| message_text(text, role == Some("user"))),
+                            Some("text") => part["text"].as_str().and_then(said),
                             // Como na conversa ao vivo: é a fala do agent no meio do turno.
                             Some("thinking") if crate::adapters::claude::is_speech(row, part) => part["thinking"].as_str().and_then(|text| message_text(text, false)),
                             Some("thinking") => part["thinking"].as_str().map(|text| ConversationKind::Thinking { text: text.to_owned() }),
@@ -1039,6 +1044,30 @@ fn codex_failure(kind: ConversationKind) -> ConversationKind {
         }
         kind => kind,
     }
+}
+
+/// Uma mensagem do usuário do Claude Code como a pessoa a digitou. Um comando de barra fica gravado em marcas
+/// (`<command-name>`, `<command-args>`): vira `/nome argumentos`. `None`: a saída de um comando local, ou um comando local
+/// sem argumentos (`/clear`, `/model`), que não é um pedido. O de uma skill ou comando do projeto começa pelo
+/// `<command-message>` e fica mesmo sem argumentos (`/init`).
+fn claude_typed(text: &str) -> Option<Cow<'_, str>> {
+    let marks = text.trim_start();
+    if marks.starts_with("<local-command-") {
+        return None;
+    }
+    let local = marks.starts_with("<command-name>");
+    let tag = |name: &str| {
+        let (_, rest) = marks.split_once(&format!("<{name}>"))?;
+        rest.split_once(&format!("</{name}>")).map(|(value, _)| value.trim())
+    };
+    let command = tag("command-name").filter(|c| !c.is_empty() && (local || marks.starts_with("<command-message>")));
+    let Some(command) = command else { return Some(Cow::Borrowed(text)) };
+    let args = tag("command-args").unwrap_or_default();
+    if local && args.is_empty() {
+        return None;
+    }
+    let slash = if command.starts_with('/') { "" } else { "/" };
+    Some(Cow::Owned(format!("{slash}{command} {args}").trim_end().to_owned()))
 }
 
 fn message_text(text: &str, user: bool) -> Option<ConversationKind> {
@@ -1529,13 +1558,9 @@ pub(crate) fn is_local_command(text: &str) -> bool {
     text.starts_with("<local-command-") || (["<command-name>", "<command-message>"].iter().any(|p| text.starts_with(p)) && args.trim().is_empty())
 }
 
-/// Eventos de um trecho da sessão `id`, para a conversa da tarefa aberta no terminal. Os comandos locais
-/// da CLI (`/mcp`, `/clear`) são gravados como mensagens do usuário e ficam de fora.
+/// Eventos de um trecho da sessão `id`, para a conversa da tarefa aberta no terminal.
 pub(crate) fn chunk_events(agent: Agent, id: &str, text: &str) -> Vec<ConversationEvent> {
-    let mut events = parse_conversation(io::Cursor::new(text.as_bytes()), agent, id, false).unwrap_or_default();
-    events.retain(|e| !matches!(&e.kind, ConversationKind::UserMessage { text }
-        if ["<command-name>", "<command-message>", "<local-command-"].iter().any(|p| text.trim_start().starts_with(p))));
-    events
+    parse_conversation(io::Cursor::new(text.as_bytes()), agent, id, false).unwrap_or_default()
 }
 
 #[cfg(windows)]
@@ -2329,6 +2354,23 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let reader = claude_reader(root.path(), &[("-projeto", "c1", format!("{summary}\n{asked}"))]);
         assert_eq!(reader.list(vec!["/projeto".into()]).sessions[0].title.as_deref(), Some("Primeiro pedido"));
+    }
+
+    #[test]
+    fn comandos_de_barra_do_claude_aparecem_como_foram_digitados() {
+        let row = |content: &str| serde_json::json!({ "type": "user", "sessionId": "c1", "message": { "role": "user", "content": content } }).to_string() + "\n";
+        let log = [
+            row("<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args></command-args>"),
+            row("<local-command-stdout>Set model to opus</local-command-stdout>"),
+            row("<command-message>revisar</command-message>\n<command-name>/revisar</command-name>\n<command-args>o PR 12</command-args>"),
+            row("<command-message>init</command-message>\n<command-name>/init</command-name>"),
+            row("corrija o login"),
+        ]
+        .concat();
+        let typed = ["/revisar o PR 12", "/init", "corrija o login"];
+        assert_eq!(texts(parse_conversation(log.as_bytes(), Agent::ClaudeCode, "c1", false).unwrap()), typed);
+        // A conversa da tarefa no terminal também: a resposta não fica sem a pergunta.
+        assert_eq!(texts(chunk_events(Agent::ClaudeCode, "c1", &log)), typed);
     }
 
     #[test]
