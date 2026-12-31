@@ -184,6 +184,11 @@ export interface ToolContext {
   images?: Record<string, { mime_type: string; data: string }>;
 }
 
+/** Uma ferramenta. `readOnly` diz se ela só consulta: a que diz `false` não chega à tarefa que só lê. */
+export function tool(name: string, description: string, inputSchema: Record<string, unknown>, readOnly?: boolean): Tool {
+  return { name, description, inputSchema, ...(readOnly === undefined ? {} : { annotations: { readOnlyHint: readOnly } }) };
+}
+
 export interface ToolList {
   tools: Tool[];
   instructions?: string;
@@ -361,7 +366,14 @@ export class Context {
           else resolve(reply.result as ApiResponse);
         },
       });
-      this.send({ jsonrpc: "2.0", id, method, params });
+      try {
+        this.send({ jsonrpc: "2.0", id, method, params });
+      } catch (e) {
+        // Parâmetros que não viram JSON: ninguém vai responder, e o prazo seguraria o pedido e o processo.
+        this.#pending.delete(id);
+        clearTimeout(timer);
+        reject(e);
+      }
     });
   }
 
