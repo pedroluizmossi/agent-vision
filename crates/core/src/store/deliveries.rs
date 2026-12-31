@@ -93,6 +93,8 @@ pub(crate) struct TurnStart {
     pub asked_by_user: bool,
     /// Dependências liberadas que esta coordenadora vai tratar.
     pub targets: Vec<Uuid>,
+    /// O aviso do que o `.worktreeinclude` levou para a worktree, criada antes do turno.
+    pub included: Option<String>,
 }
 
 fn now() -> String {

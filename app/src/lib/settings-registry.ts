@@ -373,6 +373,7 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("delegateOptionsOpen", { section: "work", topic: "delegate", block: "delegate", label: "settings.delegateOptionsOpen", description: "settings.delegateOptionsOpenDescription" }),
   onOff("warnDuplicatePrompt", { section: "work", topic: "delegate", block: "delegate", label: "settings.warnDuplicatePrompt", description: "settings.warnDuplicatePromptDescription" }),
   onOff("embeddedDaemonHint", { section: "work", topic: "delegate", block: "delegate", label: "settings.embeddedDaemonHint", description: "settings.embeddedDaemonHintDescription" }),
+  { id: "worktreeInclude", kind: "panel", section: "work", topic: "delegate", label: "worktreeInclude.enable", description: "worktreeInclude.description" },
 
   onOff("boardTreeCost", { section: "work", topic: "planning", block: "board", impact: "board", label: "settings.boardTreeCost", description: "settings.boardTreeCostDescription" }),
   onOff("boardSubtasks", { section: "work", topic: "planning", block: "board", impact: "board", label: "settings.boardSubtasks", description: "settings.boardSubtasksDescription" }),
@@ -678,6 +679,7 @@ const aliases: Record<string, string> = {
   updateChannel: "canal channel beta estável stable release atualização teste preview",
   updateNow: "atualizar atualização nova versão upgrade update release",
   resourceLimits: "travando lento engasgo ram processador desempenho performance cgroup slow memory limites limits",
+  worktreeInclude: "env gitignore ignorados ignored segredos secrets",
   subtaskLimits: "subtarefas esperas delegar fila limites limits subtasks watches",
 };
 

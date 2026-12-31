@@ -144,6 +144,7 @@ mod watches;
 pub use watches::{Watching, title as watch_title};
 mod work;
 mod workflows;
+mod worktree_include;
 
 pub use deliveries::Reader;
 pub use live::PermissionAnswer;

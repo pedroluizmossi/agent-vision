@@ -57,7 +57,7 @@ pub fn changed_files(wt: &TaskWorktree, start: Oid) -> Result<Vec<ChangedFile>, 
     let mut options = crate::git::diff_options();
     options.include_untracked(true).recurse_untracked_dirs(true);
     let (repo, merged) = match wt.state {
-        WorktreeState::Active => (Repository::open(&wt.path).context("abrir a worktree da tarefa")?, None),
+        WorktreeState::Active => (crate::git::include::open_from(&wt.path, start).context("abrir a worktree da tarefa")?, None),
         WorktreeState::Merged => {
             let commit = wt.commit.as_deref().ok_or_else(|| anyhow!("a tarefa foi mesclada sem registrar o commit"))?;
             (Repository::open(&wt.repo).context("abrir o repositório do destino")?, Some(Oid::from_str(commit).context("commit mesclado inválido")?))

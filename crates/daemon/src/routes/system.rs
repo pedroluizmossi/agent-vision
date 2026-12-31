@@ -537,6 +537,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn worktreeinclude_nasce_ligado_e_so_o_token_mestre_muda() {
+        let manager = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let uri = "/api/worktree-include";
+        assert_eq!(call(&app, uri).await, (200.try_into().unwrap(), json!({ "enabled": true })));
+        let (status, body) = send(&app, Method::PUT, uri, json!({ "enabled": false }), TEST_TOKEN).await;
+        assert_eq!((status, body), (200.try_into().unwrap(), json!({ "enabled": false })));
+        assert_eq!(call(&app, uri).await.1["enabled"], false);
+
+        let every: Vec<&str> = crate::scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (_, created) = send(&app, Method::POST, "/api/tokens", json!({ "name": "tudo", "scopes": every }), TEST_TOKEN).await;
+        let (status, _) = send(&app, Method::PUT, uri, json!({ "enabled": true }), created["token"].as_str().unwrap()).await;
+        assert_eq!(status, 403);
+    }
+
+    #[tokio::test]
     async fn canal_de_atualizacao_e_salvo_so_pelo_token_mestre() {
         use av_core::update::UpdateChannel;
         if av_core::update::url_override().is_some() {

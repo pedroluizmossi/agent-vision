@@ -1057,6 +1057,65 @@ async fn tarefa_isolada_roda_na_worktree_e_o_merge_traz_o_resultado() {
     cleanup(project);
 }
 
+/// O projeto de [`git_project`] com um `.env` ignorado e pedido pelo `.worktreeinclude`.
+fn project_with_env() -> PathBuf {
+    let project = git_project();
+    for (name, text) in [(".gitignore", ".env\n.worktreeinclude\n"), (".worktreeinclude", ".worktreeinclude\n.env\n"), (".env", "SEGREDO=1\n")] {
+        std::fs::write(project.join(name), text).unwrap();
+    }
+    project
+}
+
+fn notices(mgr: &Manager, id: Uuid) -> Vec<String> {
+    mgr.events(id, None).unwrap().into_iter()
+        .filter_map(|e| match e.kind { EventKind::Notice { text } => Some(text), _ => None })
+        .collect()
+}
+
+#[tokio::test]
+async fn worktree_recebe_o_worktreeinclude_e_a_conversa_conta() {
+    let project = project_with_env();
+    let mgr = manager(fake_claude("read prompt\ncat .env > lido.txt\necho '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}'"));
+    let isolated = TaskSpec { cwd: project.display().to_string(), isolated: true, ..spec() };
+    let task = mgr.submit(isolated.clone()).unwrap();
+    assert_eq!(wait_terminal(&mgr, task.id).await.status, TaskStatus::Review);
+    let told = notices(&mgr, task.id);
+    assert!(told.len() == 1 && told[0].contains(".env, .worktreeinclude") && !told[0].contains("SEGREDO"), "{told:?}");
+    // O agent leu o arquivo, e o diff só traz o que ele escreveu.
+    let review = mgr.task_review(task.id).await.unwrap();
+    assert_eq!(review.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["lido.txt"]);
+    assert!(review.files[0].patch.contains("+SEGREDO=1"));
+
+    assert!(!mgr.set_worktree_include(false).unwrap().enabled);
+    let task = mgr.submit(isolated).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    assert!(notices(&mgr, task.id).is_empty());
+    assert!(!PathBuf::from(task.worktree.unwrap().path).join(".env").exists());
+    cleanup(project);
+}
+
+#[tokio::test]
+async fn subtarefa_isolada_recebe_o_worktreeinclude_da_pasta_do_pai() {
+    use av_core::orchestration::call;
+    use serde_json::json;
+
+    let project = project_with_env();
+    let mgr = manager(fake_claude(ORCHESTRATED));
+    let parent = mgr
+        .submit(TaskSpec { prompt: "espera".into(), cwd: project.display().to_string(), autonomy: Autonomy::Full, isolated: true, ..spec() })
+        .unwrap();
+    let created = call(&mgr, parent.id, "delegate", &json!({ "agent": "claude", "prompt": "da subtarefa" })).await.unwrap();
+    let created: serde_json::Value = serde_json::from_str(&created).unwrap();
+    call(&mgr, parent.id, "wait", &json!({ "timeout_seconds": 10 })).await.unwrap();
+    let child = mgr.get_task(created["id"].as_str().unwrap().parse().unwrap()).unwrap();
+    let path = PathBuf::from(child.worktree.unwrap().path);
+    assert_eq!(std::fs::read_to_string(path.join(".env")).unwrap(), "SEGREDO=1\n");
+    assert_eq!(notices(&mgr, child.id).len(), 1);
+    mgr.cancel(parent.id).unwrap();
+    wait_terminal(&mgr, parent.id).await;
+    cleanup(project);
+}
+
 /// A limpeza que falha depois do merge não desfaz o registro dele, e o daemon a repete. A branch em uso por outra
 /// worktree faz a remoção falhar em qualquer sistema.
 #[tokio::test]

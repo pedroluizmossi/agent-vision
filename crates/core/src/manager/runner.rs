@@ -44,6 +44,8 @@ struct Runner {
     ticket: Option<super::slots::Ticket>,
     /// Passou pela fila de subtarefas.
     gated: bool,
+    /// O aviso do que o `.worktreeinclude` levou para a worktree, ainda fora do log.
+    included: Option<String>,
     /// O item planejado aceitou o fim do turno (`finish_work`).
     work_done: bool,
     /// Num turno que corrige um painel, o resultado que a tarefa já tinha.
@@ -383,6 +385,7 @@ impl Manager {
             partial: None,
             ticket,
             gated: start.gated,
+            included: start.included,
             work_done: false,
             before_fix: None,
             fix_failed: false,
@@ -954,6 +957,9 @@ impl Runner {
                     from: None,
                 },
             });
+        }
+        if let Some(text) = self.included.take() {
+            self.emit(EventKind::Notice { text });
         }
         // Depois do log, que guarda só o que o usuário escreveu. Um comando da CLI tomaria o texto como argumento.
         if self.task.turns > 1 && self.turn.resume.is_none() && !self.cli_turn && !self.missing_session
@@ -2372,9 +2378,10 @@ impl Runner {
         }
         let (mgr, task) = (self.mgr.clone(), self.task.clone());
         let opened = tokio::task::spawn_blocking(move || mgr.open_subtask(&task)).await;
-        let worktree = opened.unwrap_or_else(|e| Err((TaskStatus::Failed, e.to_string())))?;
-        if worktree.is_some() {
-            self.task.worktree = worktree;
+        let opened = opened.unwrap_or_else(|e| Err((TaskStatus::Failed, e.to_string())))?;
+        if let Some((worktree, included)) = opened {
+            self.task.worktree = Some(worktree);
+            self.included = included;
             self.save();
         }
         Ok(())
