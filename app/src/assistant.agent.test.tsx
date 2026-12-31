@@ -510,6 +510,21 @@ test("o pedido que vai a um agent aparece inteiro, e o agendamento diz a primeir
   expect(within(second).queryByRole("region")).toBeNull();
 });
 
+test("nada que vai a um agent ou roda na máquina fica escondido pelo corte do resumo", async () => {
+  const long = "x".repeat(140);
+  const asks = [
+    { tool: "question_answer", arguments: { id: "t1", question: "Qual?", answer: long }, shown: long },
+    { tool: "workflow_run", arguments: { workflow: "revisao", inputs: { alvo: "a branch x", pedido: long } }, shown: `alvo: a branch x\n\npedido: ${long}` },
+    { tool: "service_create", arguments: { name: "API", command: long, prepare: "pnpm i" }, shown: `pnpm i\n\n${long}` },
+    { tool: "task_delegate", arguments: { prompt: `${long}\nfim`, plan: [] }, shown: `${long}\nfim` },
+    { tool: "workflow_run", arguments: { workflow: "revisao", inputs: { alvo: "a branch x" } }, shown: null },
+  ].map((ask, i) => ({ ...ask, action: { ...action, id: `aaaaaaaa-0000-0000-0000-00000000010${i}`, tool: ask.tool, arguments: ask.arguments, summary: `Pedido ${i}` } as AssistantAction }));
+  vi.spyOn(api, "assistantActions").mockResolvedValue(asks.map((ask) => ask.action));
+  renderApp(`/chat/${chat.id}`);
+  const cards = within(await screen.findByRole("list", { name: "Pedidos esperando você" })).getAllByRole("listitem");
+  asks.forEach(({ shown }, i) => expect(within(cards[i]).queryByRole("region", { name: "Pedido inteiro" })?.textContent ?? null).toBe(shown));
+});
+
 test("o fim de um pedido aprovado é uma linha que abre, e não o texto cru do daemon num balão do usuário", async () => {
   const text = '[agent-vision] O usuário aprovou: Cadastrar o projeto Loja em /home/dev/loja.\n\nResultado:\n{"id":"abc"}';
   vi.spyOn(api, "events").mockResolvedValue([

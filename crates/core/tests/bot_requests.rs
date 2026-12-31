@@ -191,6 +191,34 @@ async fn o_trabalho_do_bot_so_sai_depois_que_ele_para() {
     assert!(Path::new(&s.api.path).join("feito.txt").exists());
 }
 
+/// O usuário também mescla pela Revisão e reenvia pela caixa. O pedido que esperava a mesma coisa não fica para trás.
+#[tokio::test(flavor = "multi_thread")]
+async fn o_que_ja_aconteceu_por_outro_caminho_sai_da_caixa_sozinho() {
+    let s = setup(Autonomy::Full);
+    let run = s.run().await;
+    s.mgr.request_approval(run.id, &json!({ "action": "worktree_merge", "why": "Está pronto." })).unwrap();
+    assert_eq!(s.waiting().len(), 1);
+    s.mgr.merge_worktree(run.id).await.unwrap();
+    assert!(s.waiting().is_empty());
+
+    let failed = s.failed(&s.api.path).await;
+    s.mgr.request_approval(run.id, &json!({ "action": "task_retry", "why": "Foi a rede.", "id": failed.id })).unwrap();
+    assert_eq!(s.waiting().len(), 1);
+    s.mgr.retry(failed.id).unwrap();
+    assert!(s.waiting().is_empty());
+
+    let actions = s.mgr.assistant_actions(run.id).unwrap();
+    let ends: Vec<_> = actions.iter().map(|a| (a.state, a.result.as_deref().unwrap_or_default())).collect();
+    assert_eq!(ends, [(ActionState::Expired, "o trabalho já foi mesclado"), (ActionState::Expired, "a tarefa já foi reenviada")]);
+    assert!(refused(s.mgr.assistant_decide(run.id, actions[0].id, true).await).contains("já foi respondido"));
+
+    // Apagada, a tarefa leva o pedido sobre ela.
+    let gone = s.failed(&s.api.path).await;
+    s.mgr.request_approval(run.id, &json!({ "action": "task_retry", "why": "Foi a rede.", "id": gone.id })).unwrap();
+    s.mgr.delete_task(gone.id).unwrap();
+    assert!(s.waiting().is_empty());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn so_o_que_o_bot_alcanca_e_so_o_que_faz_o_trabalho_andar() {
     let s = setup(Autonomy::ReadOnly);

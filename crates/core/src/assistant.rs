@@ -65,6 +65,8 @@ pub fn action_ttl() -> Duration {
     Duration::hours(24)
 }
 const MAX_SUMMARY_CHARS: usize = 300;
+/// Quanto do texto que vai a um agent cabe no resumo. Passou disto, o cartão do app o mostra inteiro (`AssistantRequestPreview.tsx`).
+const MAX_SUMMARY_TEXT: usize = 100;
 const MAX_RESULT_CHARS: usize = 4_000;
 
 /// Quanto o assistente faz sem perguntar.
@@ -821,15 +823,15 @@ pub fn plan_drift(arguments: &Value) -> String {
 /// Uma linha sobre o que a mudança faz, para o cartão e o registro. Os argumentos já estão conferidos.
 pub fn summarize(tool: &str, arguments: &Value) -> String {
     let text = |field: &str| arguments[field].as_str().unwrap_or_default();
+    let brief = |field: &str| clip(text(field).lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default(), MAX_SUMMARY_TEXT);
     let line = match tool {
         "project_add" => match text("name") {
             "" => format!("Cadastrar o projeto em {}", text("path")),
             name => format!("Cadastrar o projeto {name} em {}", text("path")),
         },
         "task_delegate" => {
-            let first = text("prompt").lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default();
             format!(
-                "{} em {} ({}, {}{}): {first}",
+                "{} em {} ({}, {}{}): {}",
                 if arguments["new_plan"] == true { format!("Criar e coordenar {}", text("work_title")) }
                 else if text("work_id").is_empty() { "Delegar".to_owned() }
                 else { format!("Coordenar {} com retomada automática", text("work_title")) },
@@ -837,16 +839,14 @@ pub fn summarize(tool: &str, arguments: &Value) -> String {
                 text("agent_label"),
                 text("autonomy"),
                 if arguments["isolated"].as_bool() == Some(true) { ", isolada" } else { "" },
+                brief("prompt"),
             )
         }
         crate::direct::PROPOSE => format!("Criar e coordenar aqui {}", text("work_title")),
-        "task_message" => {
-            let first = text("text").lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default();
-            format!("Mandar mensagem à tarefa {}: {first}", text("title"))
-        }
+        "task_message" => format!("Mandar mensagem à tarefa {}: {}", text("title"), brief("text")),
         "task_cancel" => format!("Cancelar a tarefa {}", text("title")),
         "task_retry" => format!("Reenviar a tarefa {}", text("title")),
-        "question_answer" => format!("Responder a {} (“{}”): {}", text("title"), text("question"), text("answer")),
+        "question_answer" => format!("Responder a {} (“{}”): {}", text("title"), brief("question"), brief("answer")),
         "service_control" => {
             let verb = match text("action") {
                 "start" => "Subir",
@@ -869,7 +869,7 @@ pub fn summarize(tool: &str, arguments: &Value) -> String {
         }
         "schedule_save" => {
             let verb = if arguments["schedule"].is_null() { "Criar" } else { "Mudar" };
-            format!("{verb} o agendamento {} ({}): {}", text("name"), text("when"), text("what"))
+            format!("{verb} o agendamento {} ({}): {}", text("name"), text("when"), clip(text("what"), 2 * MAX_SUMMARY_TEXT))
         }
         "schedule_control" => {
             let verb = match text("action") {
@@ -881,9 +881,9 @@ pub fn summarize(tool: &str, arguments: &Value) -> String {
             format!("{verb} o agendamento {}", text("name"))
         }
         "preference_save" => match (text("project_name"), text("before")) {
-            ("", "") => format!("Guardar para toda tarefa nova: {}", text("text")),
-            ("", before) => format!("Trocar a preferência “{}” por: {}", clip(before, 80), text("text")),
-            (project, _) => format!("Acrescentar às instruções do projeto {project}: {}", text("text")),
+            ("", "") => format!("Guardar para toda tarefa nova: {}", brief("text")),
+            ("", before) => format!("Trocar a preferência “{}” por: {}", clip(before, 80), brief("text")),
+            (project, _) => format!("Acrescentar às instruções do projeto {project}: {}", brief("text")),
         },
         "preference_remove" => format!("Apagar a preferência: {}", text("text")),
         "workspace_create" => {
@@ -950,7 +950,8 @@ pub fn outcome_message(action: &AssistantAction) -> String {
         ActionState::Done => format!("[agent-vision] O usuário aprovou: {}.\n\nResultado:\n{result}", action.summary),
         ActionState::Failed => format!("[agent-vision] O usuário aprovou, mas a execução falhou: {}.\n\nErro: {result}", action.summary),
         ActionState::Denied => format!("[agent-vision] O usuário recusou: {}. Não tente de novo sem ele pedir.", action.summary),
-        ActionState::Expired => format!("[agent-vision] O pedido venceu sem resposta do usuário: {}.", action.summary),
+        ActionState::Expired if result.is_empty() => format!("[agent-vision] O pedido venceu sem resposta do usuário: {}.", action.summary),
+        ActionState::Expired => format!("[agent-vision] O pedido deixou de valer: {}.\n\nMotivo: {result}", action.summary),
         ActionState::Pending => format!("[agent-vision] Ainda esperando o usuário: {}.", action.summary),
     };
     let edited = edited_items(&action.arguments);
@@ -1085,7 +1086,11 @@ mod tests {
             "prompt": "\n  Corrija o login\nsegunda linha",
         }));
         assert_eq!(delegate, "Delegar em App (Codex, full, isolada): Corrija o login");
-        assert!(summarize("task_delegate", &json!({ "prompt": "x".repeat(900) })).chars().count() <= MAX_SUMMARY_CHARS + 1);
+        // O texto que vai a um agent só começa no resumo: o cartão o mostra inteiro.
+        for (tool, field) in [("task_delegate", "prompt"), ("task_message", "text"), ("question_answer", "answer"), ("preference_save", "text")] {
+            let line = summarize(tool, &json!({ field: format!("{}\nresto", "x".repeat(900)) }));
+            assert_eq!((line.matches('x').count(), line.ends_with('…')), (MAX_SUMMARY_TEXT, true), "{tool}: {line}");
+        }
         assert_eq!(summarize("service_create", &json!({ "project_name": "App", "name": "Web", "command": "pnpm dev" })), "Cadastrar em App o serviço Web: pnpm dev");
         let prepared = json!({ "project_name": "App", "name": "Web", "command": "x".repeat(900), "prepare": "pnpm install" });
         assert!(summarize("service_create", &prepared).starts_with("Cadastrar em App o serviço Web (preparação: pnpm install): xxx"));
@@ -1098,6 +1103,12 @@ mod tests {
             created_at: Utc::now() - Duration::hours(25), decided_at: None, expires_at: None,
         };
         assert!(outcome_message(&action).contains("recusou"));
+        action.state = ActionState::Expired;
+        assert!(outcome_message(&action).contains("venceu sem resposta"));
+        action.result = Some("o trabalho já foi mesclado".into());
+        let settled = outcome_message(&action);
+        assert!(settled.contains("deixou de valer") && settled.ends_with("Motivo: o trabalho já foi mesclado"), "{settled}");
+        action.result = None;
         action.state = ActionState::Pending;
         assert!(action.overdue(Utc::now()));
         action.created_at = Utc::now();

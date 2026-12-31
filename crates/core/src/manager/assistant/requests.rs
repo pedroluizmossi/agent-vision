@@ -8,6 +8,8 @@
 //! - **A resposta não abre um turno do bot**: ele já acabou, e cada clique custaria uma execução. O que ele mandou delegar volta a ele
 //!   como toda subtarefa.
 //! - **O trabalho da própria execução só sai depois que ela para**: antes disso o clique é recusado, e o pedido continua lá.
+//! - **O que já aconteceu por outro caminho não espera mais ninguém** ([`Manager::request_settled`]): o usuário mescla pela Revisão ou reenvia
+//!   pela caixa, e o pedido, de um bot ou do assistente, fecha sozinho.
 
 use super::*;
 use crate::assistant::{ASKABLE, PendingApproval};
@@ -124,6 +126,27 @@ impl Manager {
             }
         };
         Ok(self.assistant_prepare(run, tool, &asked)?.0)
+    }
+
+    /// O que o pedido queria já aconteceu, ou não dá mais: o motivo, para fechá-lo sem gastar o clique do usuário.
+    pub(super) fn request_settled(&self, action: &AssistantAction) -> Option<&'static str> {
+        use crate::model::WorktreeState;
+        if !matches!(action.tool.as_str(), "worktree_merge" | "worktree_discard" | "pull_publish" | "task_retry") {
+            return None;
+        }
+        let target = match self.get_task(action.arguments["id"].as_str()?.parse().ok()?) {
+            Ok(target) => target,
+            Err(ManagerError::NotFound(_)) => return Some("a tarefa foi apagada"),
+            Err(_) => return None,
+        };
+        if action.tool == "task_retry" {
+            return self.inner.store.was_retried(target.id).unwrap_or(false).then_some("a tarefa já foi reenviada");
+        }
+        match target.worktree?.state {
+            WorktreeState::Merged => Some("o trabalho já foi mesclado"),
+            WorktreeState::Discarded => Some("o trabalho já foi descartado"),
+            WorktreeState::Active => None,
+        }
     }
 
     /// Recusa o clique que sairia com o trabalho pela metade. O pedido continua esperando.

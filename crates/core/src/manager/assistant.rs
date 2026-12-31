@@ -449,11 +449,16 @@ impl Manager {
         }
         actions.sort_by_key(|action| action.created_at);
         let mut expired = Vec::new();
-        for action in actions.iter_mut().filter(|action| action.overdue(now)) {
-            if self.inner.store.close_assistant_action(action.id, ActionState::Expired, DecidedBy::Timeout, None, now)? {
+        for action in actions.iter_mut().filter(|action| action.state == ActionState::Pending) {
+            let settled = self.request_settled(action);
+            if settled.is_none() && !action.overdue(now) {
+                continue;
+            }
+            if self.inner.store.close_assistant_action(action.id, ActionState::Expired, DecidedBy::Timeout, settled, now)? {
                 action.state = ActionState::Expired;
                 action.decided_by = Some(DecidedBy::Timeout);
                 action.decided_at = Some(now);
+                action.result = settled.map(str::to_owned);
                 expired.push(action.clone());
             }
         }

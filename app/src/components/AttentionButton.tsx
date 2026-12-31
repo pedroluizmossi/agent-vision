@@ -7,7 +7,7 @@ import { AnswerRow, ApprovalRow, FailedRow, WorkflowRow } from "@/components/att
 import { AttentionSection } from "@/components/attention/AttentionSection";
 import { ReviewSection } from "@/components/attention/ReviewSection";
 import { attentionKind, attentionSections } from "@/lib/attention";
-import { usePendingApprovals } from "@/lib/assistant";
+import { coveredByRequests, usePendingApprovals } from "@/lib/assistant";
 import { cx } from "@/lib/cx";
 import { useChats, useChatSubtasks, useProjects, useTasks } from "@/lib/daemon";
 import { useWorkflowRuns } from "@/lib/daemon/workflows";
@@ -58,8 +58,7 @@ export function AttentionButton() {
     const running = new Set(openRuns.map((run) => run.id));
     // A falha que já foi reenviada não espera mais nada, como na visão geral.
     const retried = new Set(known.map((task) => task.retry_of));
-    // A entrega de quem pediu algo já está à vista na linha do pedido.
-    const asking = new Set(approvals.map(({ task }) => task.id));
+    const asking = coveredByRequests(approvals);
     return known.filter((task) => {
       const kind = attentionKind(task);
       if (!kind || (kind === "failed" && retried.has(task.id)) || (kind === "review" && asking.has(task.id))) return false;

@@ -98,7 +98,7 @@ export function ApprovalRow({ task, actions, onOpen }: { task: Task; actions: As
       {shown.length > 0 && (
         <ul aria-label={t("attention.requestsOf", { title })} className="flex flex-col gap-2 px-2 pb-2">
           {shown.map((action) => (
-            <AssistantRequestCard key={action.id} action={action} task={task} busy={decide.isPending}
+            <AssistantRequestCard key={action.id} action={action} task={task} busy={decide.isPending} onReview={onOpen}
               onAnswer={(approve) => decide.mutate({ action, approve })} />
           ))}
         </ul>

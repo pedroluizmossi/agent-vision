@@ -2,16 +2,34 @@
 // você** (ADR 0109), para a pessoa decidir vendo a mesma coisa nos dois lugares. Quem executa é o daemon.
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
-import { CheckIcon, MessageSquareTextIcon, ShieldQuestionIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { CheckIcon, GitBranchIcon, MessageSquareTextIcon, ShieldQuestionIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { isIdle, type AssistantAction, type Task } from "@/api";
-import { isBotRun, isDirectOrchestration, isOpenProposal, isPlanProposal, proposalItems } from "@/lib/assistant";
+import { isBotRun, isDirectOrchestration, isOpenProposal, isPlanProposal, proposalItems, requestedWorktree } from "@/lib/assistant";
 import { cx } from "@/lib/cx";
+import { useTask } from "@/lib/daemon";
 import { count } from "@/lib/format";
+import { taskName } from "@/lib/task-name";
+import { ActionButton } from "./ActionButton";
 import { AssistantPlanPreview } from "./AssistantPlanPreview";
 import { AssistantPullPreview } from "./AssistantPullPreview";
 import { AssistantRequestPreview } from "./AssistantRequestPreview";
 
-export function AssistantRequestCard({ action, task, busy, onAnswer, prepare }: {
+/** As mudanças da worktree que o pedido mescla, publica ou joga fora, para ver antes de responder. */
+function RequestChanges({ id, onOpen }: { id: string; onOpen?: () => void }) {
+  const { t } = useTranslation();
+  const { data: task } = useTask(id);
+  if (!task?.worktree || task.worktree.state === "discarded") return null;
+  return (
+    <span className="contents" onClick={onOpen}>
+      <ActionButton id="task.review" target={{ kind: "task", task }} aria-label={t("home.review", { title: taskName(task) })} className="h-7 gap-1 px-2.5 text-xs">
+        <GitBranchIcon aria-hidden className="size-3.5" />
+        <span>{t("home.inspect")}</span>
+      </ActionButton>
+    </span>
+  );
+}
+
+export function AssistantRequestCard({ action, task, busy, onAnswer, prepare, onReview }: {
   action: AssistantAction;
   /** A conversa em que o pedido aparece. */
   task: Task;
@@ -20,16 +38,25 @@ export function AssistantRequestCard({ action, task, busy, onAnswer, prepare }: 
   onAnswer: (approve: boolean) => void;
   /** Só na conversa: põe no campo o pedido de ajuste da proposta de um plano. */
   prepare?: (draft: string) => void;
+  /** O diálogo das mudanças vai abrir por cima: a caixa sai da frente. */
+  onReview?: () => void;
 }) {
   const { t } = useTranslation();
   const bot = isBotRun(task);
   const isPlan = isPlanProposal(action);
+  const worktree = requestedWorktree(action);
   const items = prepare && isOpenProposal(action) && action.task_id === task.id ? proposalItems(action) : null;
   // Com parte aceita, o próximo passo é pedir os ajustes: aprovar passa a dizer que leva todos.
   const partial = !!items?.accepted.size && items.missing.length > 0;
   const approve = partial ? "assistant.plan.approveAll" : "assistant.actions.approve";
   // O trabalho da própria execução só sai depois que ela para. O daemon também recusa antes disso.
   const working = bot && !isIdle(task.status) && (action.arguments as { id?: string } | null)?.id === task.id;
+  // O motivo vem antes do texto inteiro: no pedido de um bot, é a única explicação que a pessoa tem ali.
+  const why = action.reason && (
+    <p className={cx("text-muted-fg text-xs break-words", !isPlan && "ps-6")}>
+      {t(bot ? "bots.requests.reason" : "assistant.actions.reason", { reason: action.reason })}
+    </p>
+  );
   return (
     <li
       className={cx(
@@ -51,11 +78,13 @@ export function AssistantRequestCard({ action, task, busy, onAnswer, prepare }: 
           <p className="min-w-0 flex-1 break-words">{action.summary}</p>
         </div>
       )}
+      {!isPlan && why}
       <AssistantPlanPreview action={action} />
       <AssistantPullPreview action={action} />
       <AssistantRequestPreview action={action} />
-      <div className={cx("flex flex-wrap items-center justify-between gap-2", !isPlan && "ps-6")}>
-        <div className={"min-w-44 flex-1 space-y-0.5 text-xs"}>
+      {isPlan && why}
+      <div className={cx("flex flex-wrap items-center gap-2", !isPlan && "ps-6")}>
+        <div className="min-w-0 flex-1 space-y-0.5 text-xs">
           {items && <p role="status" className="font-medium">{t("assistant.plan.progress", {
             accepted: count(items.total - items.missing.length), total: count(items.total) })}</p>}
           {/* Todo pedido de um bot espera o clique, e a orquestração direta só tem o plano: neles não há nível a citar. */}
@@ -65,10 +94,9 @@ export function AssistantRequestCard({ action, task, busy, onAnswer, prepare }: 
               {t("assistant.actions.guarded")}
             </p>
           )}
-          {action.reason && <p className="text-muted-fg break-words">{t(bot ? "bots.requests.reason" : "assistant.actions.reason", { reason: action.reason })}</p>}
           {working && <p className="font-medium">{t("bots.requests.working")}</p>}
         </div>
-        <div className="flex max-w-full flex-wrap gap-1.5">
+        <div className="ms-auto flex max-w-full flex-wrap gap-1.5">
           {prepare && !!items?.missing.length && (
             <Button title={t("assistant.plan.reviseHint")}
               className={cx("h-7 gap-1 px-2.5 text-xs", partial && "bg-primary text-primary-fg border-primary")}
@@ -77,6 +105,7 @@ export function AssistantRequestCard({ action, task, busy, onAnswer, prepare }: 
               <span>{t("assistant.plan.revise")}</span>
             </Button>
           )}
+          {worktree && <RequestChanges id={worktree} onOpen={onReview} />}
           <Button disabled={busy || working} onClick={() => onAnswer(true)}
             className={cx("h-7 gap-1 px-2.5 text-xs", !partial && "bg-primary text-primary-fg border-primary")}
             aria-label={t(partial ? "assistant.plan.approveAllNamed" : "assistant.actions.approveNamed", { summary: action.summary })}>

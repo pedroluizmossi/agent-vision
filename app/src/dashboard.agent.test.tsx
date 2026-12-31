@@ -284,6 +284,27 @@ test("precisa de atenção mostra falhas e revisões pendentes com o motivo e a 
   await waitFor(() => expect(reviewSpy).toHaveBeenCalledWith(review.id));
 });
 
+test("o pedido de um bot vem primeiro em Sua atenção, e a entrega dele não aparece duas vezes", async () => {
+  const run: Task = { ...created, id: "11111111-2222-3333-4444-555555555555", status: "review", cwd: "/home/dev/app", title: "Cuida do CI: app#12",
+    summary: "Achei a causa.", finished_at: "2026-11-24T00:10:00Z", meta: { "bot.id": "b1", "bot.name": "Cuida do CI" },
+    worktree: { path: "/wt", branch: "av/11111111", state: "active" } as Task["worktree"] };
+  const failed: Task = { ...created, id: "22222222-2222-3333-4444-555555555555", status: "failed", title: "Migrar o banco", finished_at: "2026-11-24T00:20:00Z" };
+  vi.spyOn(api, "dashboardTasks").mockResolvedValue([failed, run]);
+  vi.spyOn(api, "approvals").mockResolvedValue([{ task: run, actions: [{ id: "a1", task_id: run.id, tool: "task_delegate", summary: "Delegar em app: Corrija o login",
+    arguments: {}, state: "pending", guarded: false, created_at: "2026-11-24T00:09:00Z" }] }]);
+  renderApp();
+  const now = within(await screen.findByRole("region", { name: "Agora" }));
+  const row = within((await now.findByText("Delegar em app: Corrija o login")).closest("li")!);
+  expect(row.getByText("Espera a sua aprovação")).toBeTruthy();
+  expect(row.getByRole("link", { name: "Ver pedido" }).getAttribute("href")).toContain(run.id);
+  // Uma linha por tarefa, com o pedido antes da falha, e nada a dispensar nele.
+  expect(now.getAllByRole("link", { name: /^Abrir/ }).map((link) => link.textContent)).toEqual(["Cuida do CI: app#12", "Migrar o banco"]);
+  expect(row.queryByRole("button", { name: /Dispensar/ })).toBeNull();
+  fireEvent.click(now.getByRole("button", { name: "Dispensar tudo" }));
+  await waitFor(() => expect(now.queryByText("Migrar o banco")).toBeNull());
+  expect(now.getByText("Delegar em app: Corrija o login")).toBeTruthy();
+});
+
 test("a entrada conserva o texto ao trocar de modo e esconde as opções extras", async () => {
   renderApp();
   const box = within(await screen.findByRole("region", { name: "Em que vamos trabalhar?" }));

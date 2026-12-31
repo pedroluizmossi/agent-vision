@@ -6,7 +6,7 @@ const NOTES: readonly [DaemonNote, RegExp][] = [
   ["approved", /^\[agent-vision\] O usuário aprovou: (.+?)\.?(?:\n|$)/],
   ["approvedFailed", /^\[agent-vision\] O usuário aprovou, mas a execução falhou: (.+?)\.?(?:\n|$)/],
   ["denied", /^\[agent-vision\] O usuário recusou: (.+?)\.(?: Não tente de novo sem ele pedir\.)?(?:\n|$)/],
-  ["expired", /^\[agent-vision\] O pedido venceu sem resposta do usuário: (.+?)\.?(?:\n|$)/],
+  ["expired", /^\[agent-vision\] O pedido (?:venceu sem resposta do usuário|deixou de valer): (.+?)\.?(?:\n|$)/],
   ["answer", /^Resposta à pergunta #\d+ \("[\s\S]*?"\): ([\s\S]+)/],
 ];
 

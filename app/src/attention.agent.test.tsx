@@ -286,7 +286,9 @@ const botRun: Task = { ...base, id: "99999999-2222-3333-4444-555555555555", stat
   title: "Cuida do CI: loja#12", meta: { "bot.id": "b1", "bot.name": "Cuida do CI", "bot.source": "checks_failed" } };
 const fix = "Na branch corrige-login do loja#12, ajuste o fuso do teste de expiração.\n\nRode a suíte de login antes de publicar.";
 const botRequest: AssistantAction = {
-  id: "b-a1", task_id: botRun.id, tool: "task_delegate", summary: "Delegar em Loja: Na branch corrige-login do loja#12", arguments: { prompt: fix },
+  id: "b-a1", task_id: botRun.id, tool: "task_delegate", summary: "Delegar em Loja: Na branch corrige-login do loja#12",
+  // Como o daemon manda: sem plano, a lista vem vazia.
+  arguments: { project: "p-loja", prompt: fix, plan: [], new_plan: false, refs: [], work_id: null, autonomy: "full" },
   reason: "O teste de expiração falha depois das 21h.", state: "pending", guarded: false, created_at: ts, expires_at: ts,
 };
 
@@ -342,6 +344,32 @@ test("o trabalho do próprio bot só se aprova depois que ele para, e a conversa
   tasks = [botRun];
   bus({ kind: "task_updated", data: botRun });
   await waitFor(() => expect(approve(publish.summary).disabled).toBe(false));
+});
+
+test("o pedido de mesclar mostra as mudanças antes, e o trabalho não aparece de novo para revisar", async () => {
+  const fixed: Task = { ...botRun, id: "aaaaaaaa-2222-3333-4444-555555555555", title: "Corrige o frete", meta: {}, parent_id: botRun.id, root_id: botRun.id,
+    worktree: { repo: "/dev/loja", name: "av-1", path: "/tmp/wt", dir: "/tmp/wt", branch: "av/1", base: "abc", commit: null, state: "active" } };
+  tasks = [botRun, fixed];
+  const merge: AssistantAction = { ...botRequest, id: "b-a3", tool: "worktree_merge", guarded: true, summary: "Mesclar no projeto o trabalho da tarefa Corrige o frete.",
+    arguments: { id: fixed.id, title: "Corrige o frete" }, reason: "Os 2 testes passam." };
+  approvals = [{ task: botRun, actions: [merge] }];
+  vi.spyOn(api, "taskReview").mockResolvedValue({ files: [], omitted: 0, additions: 1, deletions: 1, target_branch: "main" });
+  renderAt();
+  await openInbox("1 aguardando você");
+  const list = within(await screen.findByRole("list", { name: "Pedidos de Cuida do CI: loja#12" }));
+  expect(screen.queryByRole("region", { name: /Para revisar/ })).toBeNull();
+  fireEvent.click(await list.findByRole("button", { name: "Revisar mudanças de Corrige o frete" }));
+  expect(await screen.findByRole("dialog", { name: "Mudanças desta tarefa" })).toBeTruthy();
+  expect(api.taskReview).toHaveBeenCalledWith(fixed.id);
+
+  // Mesclada por ali mesmo: o daemon fecha o pedido, e a caixa o relê.
+  approvals = [];
+  const merged: Task = { ...fixed, status: "completed", worktree: { ...fixed.worktree!, state: "merged" } };
+  tasks = [{ ...botRun, status: "completed" }, merged];
+  bus({ kind: "task_updated", data: tasks[0] });
+  bus({ kind: "task_updated", data: merged });
+  await waitFor(() => expect(document.querySelector("[aria-label='1 aguardando você']")).toBeNull());
+  expect(document.querySelector("[aria-label='Aguardando você']")).toBeTruthy();
 });
 
 test("o pedido novo de um bot avisa uma vez, com o nome do bot; o do assistente não", async () => {

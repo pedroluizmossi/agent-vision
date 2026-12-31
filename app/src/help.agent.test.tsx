@@ -1,8 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { toast } from "@ui-sdk/react/toast";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type AgentInfo, type Preset, type Problem, type Task } from "@/api";
+import { notifyTaskFinished } from "@/lib/notify";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
@@ -77,6 +79,22 @@ test("a pergunta abre a conversa do assistente, que pede o clique, e leva a tela
   // A conversa aberta fica guardada e o painel mostra o chat.
   await waitFor(() => expect(JSON.parse(localStorage.getItem("av.help.chat") ?? "null")).toBe("chat-1"));
   expect(await panel.findByRole("button", { name: "Nova conversa" })).toBeTruthy();
+});
+
+test("com a conversa à vista no painel, o fim do turno não vira aviso", async () => {
+  localStorage.setItem("av.help.chat", JSON.stringify(chat.id));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, notifyChannel: "app" }));
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const notice = vi.spyOn(toast, "success");
+  renderAt("/");
+  const { panel } = await openPanel();
+  await panel.findByRole("button", { name: "Nova conversa" });
+  notifyTaskFinished(chat);
+  expect(notice).not.toHaveBeenCalled();
+  fireEvent.click(panel.getByRole("button", { name: "Fechar o assistente" }));
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Assistente" })).toBeNull());
+  notifyTaskFinished(chat);
+  expect(notice).toHaveBeenCalledTimes(1);
 });
 
 test("desligada, a tela não vai na mensagem, e a escolha fica guardada", async () => {

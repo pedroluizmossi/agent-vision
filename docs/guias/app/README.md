@@ -266,7 +266,8 @@ Como cada item funciona:
   várias, também com o agent trabalhando. A pergunta de uma subtarefa só abre a conversa, porque quem responde é a tarefa que a delegou.
 - **Aprovação**: um pedido do [assistente](assistente.md) ou de um [bot](bots.md#pedidos-de-aprovação), de qualquer conversa aberta. O cartão traz o
   motivo e tudo o que vai sair, e **Aprovar** e **Recusar** valem ali mesmo. A proposta de um plano só abre a conversa, onde dá para lê-la inteira e editá-la.
-  O item sai quando você responde ou o pedido vence, e não se dispensa. Até lá, a worktree de quem pediu não aparece em **Para revisar**.
+  Se o pedido é mesclar ou publicar o trabalho de uma tarefa, **Revisar** mostra as mudanças antes. O item sai quando você responde, quando o pedido vence ou
+  quando você já fez aquilo por outro caminho, como mesclar pela Revisão. Ele não se dispensa. Até lá, essa worktree e a de quem pediu não aparecem em **Para revisar**.
 - O nome abre a tarefa ou o chat, e o **X** dispensa o item ou o grupo, também de **Sua atenção** na
   [visão geral](visao-geral.md). Ele volta se a tarefa mudar. **Dispensar tudo** limpa só a parte em que está, e **Mostrar
   dispensados**, no fim, traz tudo de volta. A pergunta com o agent parado no meio do turno não se

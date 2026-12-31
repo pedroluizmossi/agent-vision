@@ -326,6 +326,8 @@ export function useDaemonSync(): Connection {
               void refreshCodexEdits(qc, bus.data.id).catch(() => {});
             }
           }
+          // O que um pedido queria pode ter acontecido por outro caminho: mesclar pela Revisão, reenviar. O daemon diz se ele ainda vale.
+          if (before ? before.worktree?.state !== bus.data.worktree?.state : bus.data.retry_of) void qc.invalidateQueries({ queryKey: APPROVALS_KEY });
           // Só avisa a transição que este cliente viu acontecer, não o que já estava parado.
           if (before && !isSettled(before.status)) notifyTaskFinished(bus.data);
           if (before) notifyCostAlert(bus.data, before);

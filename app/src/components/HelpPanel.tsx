@@ -14,6 +14,7 @@ import { clearDraft, useDraftState, useDropEmptyDraft } from "@/lib/drafts";
 import { useRunChoice } from "@/lib/run-choice";
 import { useScreenContext, type ScreenContext } from "@/lib/screen-context";
 import { useUserSettings } from "@/lib/settings-context";
+import { useShownConversation } from "@/lib/shown-conversation";
 import { problemTarget, problemText } from "@/lib/problems";
 import { useRunInTerminal } from "@/lib/terminals";
 import { useSystemProblems } from "@/lib/use-system-problems";
@@ -54,6 +55,7 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
   const size = clampSize(saved);
   const chat = useTask(chatId ?? "");
   const conversation = chatId && chat.data ? chat.data : null;
+  useShownConversation(conversation?.id);
   const screen = useScreenContext(chatId);
   // A mesma tela não se repete a cada mensagem: só vai de novo quando muda.
   const told = useRef<string | null>(null);

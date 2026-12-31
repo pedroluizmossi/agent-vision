@@ -140,6 +140,17 @@ export function usePendingApprovals() {
   });
 }
 
+/** As mudanças que mexem no trabalho de uma tarefa isolada. */
+const WORKTREE_TOOLS = ["worktree_merge", "worktree_discard", "pull_publish"];
+
+/** A tarefa cuja worktree o pedido mescla, publica ou joga fora. */
+export const requestedWorktree = (action: AssistantAction): string | null =>
+  WORKTREE_TOOLS.includes(action.tool) ? (action.arguments as { id?: string } | null)?.id ?? null : null;
+
+/** As tarefas que já têm a linha de um pedido: quem pediu e a dona da worktree. A entrega delas não aparece de novo para revisar. */
+export const coveredByRequests = (approvals: PendingApproval[]) =>
+  new Set(approvals.flatMap(({ task, actions }) => [task.id, ...actions.flatMap((action) => requestedWorktree(action) ?? [])]));
+
 /** O aviso do barramento (`assistant_actions`) relê a lista da conversa e a do que espera o usuário. */
 export const invalidateAssistantActions = (qc: QueryClient, taskId: string) => Promise.all([
   qc.invalidateQueries({ queryKey: assistantActionsKey(taskId) }),
