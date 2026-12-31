@@ -36,6 +36,7 @@ use std::sync::{LazyLock, Mutex};
 use std::io::Read;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::command_results::own_text;
 use crate::model::{AgentKind as Agent, ToolPatch};
 use crate::store::{MARK_END, MARK_START};
 
@@ -298,7 +299,7 @@ fn read_index(path: &Path, agent: Agent, roots: &Roots, unreadable: &mut usize) 
 }
 
 fn preview(text: &str) -> Option<String> {
-    let text = text.trim();
+    let text = own_text(text).trim();
     if text.is_empty() || text.starts_with('<') {
         return None;
     }
@@ -687,7 +688,7 @@ fn active_line(event: ConversationEvent) -> Option<crate::session_stats::ActiveL
     use crate::session_stats::{ActiveLine, ActiveLineKind as Kind};
     let (kind, text) = match event.kind {
         ConversationKind::UserMessage { text } => {
-            let text = text.trim();
+            let text = own_text(&text).trim();
             if let Some(rest) = text.strip_prefix("<agent-message from=\"") {
                 let (from, rest) = rest.split_once('"')?;
                 let body = rest.split_once('>')?.1.trim_end().trim_end_matches("</agent-message>");
@@ -719,8 +720,11 @@ fn active_line(event: ConversationEvent) -> Option<crate::session_stats::ActiveL
 
 /// Argumento principal de uma ferramenta (comando, arquivo, padrão...), se houver um óbvio.
 fn tool_summary(input: &Value) -> Option<String> {
-    const KEYS: [&str; 12] =
-        ["command", "cmd", "file_path", "path", "pattern", "query", "url", "description", "prompt", "message", "name", "to"];
+    // Os com maiúscula são do Antigravity.
+    const KEYS: [&str; 17] = [
+        "command", "cmd", "CommandLine", "file_path", "TargetFile", "AbsolutePath", "Path", "path", "pattern", "Query", "query", "url",
+        "description", "prompt", "message", "name", "to",
+    ];
     let value = match input {
         Value::String(_) => input,
         Value::Object(map) => KEYS.iter().find_map(|key| map.get(*key).filter(|v| !v.is_null()))?,
@@ -1217,7 +1221,8 @@ fn snippet(text: &[char], ranges: &[(usize, usize)]) -> String {
 /// das ferramentas usadas.
 fn searchable_texts(events: Vec<ConversationEvent>) -> impl Iterator<Item = String> {
     events.into_iter().filter_map(|event| match event.kind {
-        ConversationKind::UserMessage { text } | ConversationKind::Message { text } => Some(text),
+        ConversationKind::UserMessage { text } => Some(own_text(&text).to_owned()),
+        ConversationKind::Message { text } => Some(text),
         ConversationKind::ToolCall { name, .. } => Some(name),
         _ => None,
     })
@@ -2395,6 +2400,27 @@ mod tests {
             ("erro", "Exit code 2", true),
             ("normal", "", false),
         ]);
+    }
+
+    #[test]
+    fn o_mural_mostra_o_comando_do_antigravity() {
+        assert_eq!(tool_summary(&serde_json::json!({ "WaitMsBeforeAsync": 5, "CommandLine": "cargo test" })).as_deref(), Some("cargo test"));
+        assert_eq!(tool_summary(&serde_json::json!({ "AbsolutePath": "/p/a.rs", "StartLine": 1 })).as_deref(), Some("/p/a.rs"));
+    }
+
+    /// O bloco que o daemon junta à mensagem (ADR 0068) não é do usuário: nem título, nem mural, nem busca.
+    #[test]
+    fn o_resultado_dos_comandos_fica_fora_do_titulo_do_mural_e_da_busca() {
+        let root = tempfile::tempdir().unwrap();
+        let text = "Arrume isto\n\n<command-results>\nO usuário executou comandos.\n[{\"output\": \"zebra\"}]\n</command-results>";
+        let line = serde_json::json!({ "type": "user", "sessionId": "c1", "cwd": "/projeto", "message": { "content": text } }).to_string() + "\n";
+        let reader = claude_reader(root.path(), &[("-projeto", "c1", line.clone())]);
+        let projects = vec!["/projeto".to_owned()];
+        assert_eq!(reader.list(projects.clone()).sessions[0].title.as_deref(), Some("Arrume isto"));
+        assert!(reader.search(projects.clone(), "zebra", 5).is_empty());
+        assert_eq!(reader.search(projects.clone(), "arrume", 5).len(), 1);
+        let lines = recent_lines(&root.path().join("claude/projects/-projeto/c1.jsonl"), Agent::ClaudeCode, "c1", Some("/projeto"), &projects);
+        assert_eq!(lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["Arrume isto"]);
     }
 
     #[test]
