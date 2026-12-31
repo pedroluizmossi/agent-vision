@@ -640,6 +640,37 @@ function filterParams(filter: TaskFilter, params = new URLSearchParams()) {
 /** Sintaxe do shell do daemon (`av_core::shell::ShellKind`). */
 export type ShellKind = "posix" | "powershell" | "cmd";
 
+/** Os arquivos de log do agent-vision: o app (com o daemon embutido), o `av daemon` e o Chromium. */
+export type LogName = "app" | "daemon" | "cef";
+export type LogLevel = "trace" | "debug" | "info" | "warn" | "error";
+
+export interface LogsQuery {
+  file?: LogName;
+  /** Deste nível para cima. */
+  level?: LogLevel;
+  q?: string;
+  limit?: number;
+}
+
+export interface LogEntry {
+  /** `null` nos do Chromium, que não grava o ano. */
+  at: string | null;
+  level: LogLevel;
+  target: string;
+  text: string;
+  /** Quantos iguais e seguidos este representa. */
+  count: number;
+}
+
+/** `GET /api/logs`: do mais velho para o mais novo. */
+export interface LogsPage {
+  dir: string;
+  /** `null`: o do app e o do daemon, juntos pela hora. */
+  file: LogName | null;
+  files: { name: LogName; bytes: number; modified_at: string | null }[];
+  entries: LogEntry[];
+}
+
 export interface SystemInfo {
   version: string;
   addr: string;
@@ -696,6 +727,10 @@ export interface SystemInfo {
   editor_source?: BinarySource;
   /** Quais variáveis `AV_*` da aba Sistema estão definidas no ambiente do daemon (só os nomes). */
   env_set?: string[];
+  /** O log do processo do daemon: o arquivo, o filtro (`AV_LOG`) e o teto em MB (`AV_LOG_MB`). */
+  log_path?: string | null;
+  log_filter?: string | null;
+  log_max_mb?: number | null;
   /** Pasta do usuário do daemon; o "Copiar diagnóstico" a troca por `~`. */
   home?: string | null;
   /** Intervalo da indexação das sessões locais, em segundos; 0 = desligada. */
@@ -1628,6 +1663,14 @@ export const api = {
   /** O que não está bem agora. `check` confere antes as CLIs e os logins: abre processos e leva segundos. */
   problems: (check = false) => request<ProblemReport>(check ? "/problems?check=true" : "/problems"),
   system: () => request<SystemInfo>("/system"),
+  logs: ({ file, level, q, limit }: LogsQuery = {}) => {
+    const params = new URLSearchParams();
+    if (file) params.set("file", file);
+    if (level) params.set("level", level);
+    if (q?.trim()) params.set("q", q.trim());
+    if (limit) params.set("limit", String(limit));
+    return request<LogsPage>(`/logs?${params}`);
+  },
   liveSessions: () => request<LiveSessionsResponse>("/system/live-sessions"),
   closeLiveSession: (id: string) => request<{ closed: boolean }>(`/system/live-sessions/${id}/close`, { method: "POST" }),
   closeIdleLiveSessions: () => request<{ closed: number }>("/system/live-sessions/close-idle", { method: "POST" }),

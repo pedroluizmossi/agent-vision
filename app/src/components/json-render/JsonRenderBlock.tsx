@@ -207,6 +207,8 @@ const { registry } = defineRegistry(catalog, {
 
 /** Um componente com erro não pode derrubar a conversa. Chegou mais um trecho: tenta de novo, sem refazer o que já está na tela. */
 class Guard extends Component<{ code: string; fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  /** O painel vem do agent: um defeito nele não é do app, e o erro cita o conteúdo (`lib/ui-log.ts`). */
+  static expectsErrors = true;
   override state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
   override componentDidUpdate(before: { code: string }) {

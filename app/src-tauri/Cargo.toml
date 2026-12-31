@@ -20,7 +20,6 @@ tauri-plugin-dialog = { version = "3.0.0-alpha.4", default-features = false, fea
 tauri-plugin-notification = "3.0.0-alpha.3"
 tokio = { version = "1", features = ["sync"] }
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # O daemon embutido (`start_daemon` em `src/main.rs`), no Linux e no Windows.
 av-core = { workspace = true }
 av-daemon = { workspace = true }

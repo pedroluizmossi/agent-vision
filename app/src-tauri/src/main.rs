@@ -7,6 +7,7 @@ mod cef_poll;
 #[cfg(target_os = "linux")]
 mod helpers;
 mod links;
+mod logs;
 mod memory;
 #[cfg(target_os = "linux")]
 mod monitor;
@@ -202,6 +203,7 @@ fn set_linux_app_id() {
 fn cef(renderer: &renderer::RendererState) -> tauri_runtime_cef::Cef {
     use tauri_runtime_cef::cef::{ContentSettingTypes, ContentSettingValues};
     let cef = tauri_runtime_cef::Cef::default()
+        .log_file(logs::cef_file())
         .default_content_setting(ContentSettingTypes::LOOPBACK_NETWORK, ContentSettingValues::ALLOW);
     renderer.apply(cef)
 }
@@ -246,11 +248,7 @@ fn run() -> ExitCode {
     #[cfg(target_os = "linux")]
     set_linux_app_id();
 
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
-        )
-        .init();
+    av_daemon::logging::init(av_daemon::logging::APP);
 
     #[cfg(target_os = "linux")]
     let display = match startup::check_display() {
@@ -260,8 +258,7 @@ fn run() -> ExitCode {
     let config = match daemon_config() {
         Ok(config) => config,
         Err(e) => {
-            let reason = "A configuração do daemon não pôde ser lida. Abra o app por um terminal para ver o detalhe.";
-            return startup::fail(reason, Some(&e));
+            return startup::fail("A configuração do daemon não pôde ser lida.", Some(&e));
         }
     };
 
@@ -283,13 +280,14 @@ fn run() -> ExitCode {
         .manage(update::Pending::default())
         .manage(renderer)
         .invoke_handler(browser::only_ui(tauri::generate_handler![
-            links::open_url, close_ack, confirm_close, daemon_token, daemon_embedded,
+            links::open_url, logs::ui_report, logs::open_logs, close_ack, confirm_close, daemon_token, daemon_embedded,
             memory::app_memory_breakdown,
             renderer::cef_renderer_status, renderer::set_cef_renderer,
             update::update_support, update::update_download, update::update_install,
             browser::browser_endpoint, browser::browser_tabs, browser::browser_place, browser::browser_raise, browser::browser_devtools, browser::browser_open,
             browser::browser_go, browser::browser_select, browser::browser_close
         ]))
+        .on_web_content_process_terminate(logs::page_ended)
         .on_window_event(|window, event| {
             let WindowEvent::CloseRequested { api, .. } = event else {
                 return;
@@ -310,11 +308,10 @@ fn run() -> ExitCode {
             cef_poll::install();
             let token = start_daemon(config);
             app.manage(DaemonToken(token));
-            for window in app.webview_windows().values() {
-                if let Err(e) = allow_loopback(window) {
-                    tracing::warn!("não deu para liberar o acesso da janela ao daemon: {e}");
-                }
+            if let Err(e) = allow_loopback(&logs::ui_window(app)?) {
+                tracing::warn!("não deu para liberar o acesso da janela ao daemon: {e}");
             }
+            logs::watch_usage();
             Ok(())
         })
         .build(tauri::generate_context!());
@@ -328,10 +325,11 @@ fn run() -> ExitCode {
             tracing::info!("o app já está aberto");
             return ExitCode::SUCCESS;
         }
-        Err(e) => return startup::fail("A interface não iniciou. Abra o app por um terminal para ver o detalhe.", Some(&e)),
+        Err(e) => return startup::fail("A interface não iniciou.", Some(&e)),
     };
     app.run(|_app, event| {
         if let RunEvent::Exit = event {
+            logs::closing();
             stop_own_daemon();
             #[cfg(target_os = "linux")]
             monitor::restore();

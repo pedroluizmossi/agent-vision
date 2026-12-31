@@ -382,6 +382,12 @@ impl Registry {
         if !same || new.version != version {
             return Err(PluginError::Invalid("o plugin não é o que a loja mostrou: nada foi instalado".into()));
         }
+        // O pacote não leva a permissão dos arquivos: só o programa do `command`, que a tela mostrou, vira executável.
+        #[cfg(unix)]
+        if source.canonicalize().is_ok_and(|root| new.program.starts_with(root)) {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&new.program, std::fs::Permissions::from_mode(0o755)).map_err(|e| PluginError::Io(e.to_string()))?;
+        }
         if std::fs::symlink_metadata(&target).is_err() {
             return self.place(manager, id, &source, &target);
         }
@@ -1392,6 +1398,27 @@ max_autonomy = "full"
         assert!(auto(&m)["github"] && auto(&m)["azure-devops"]);
         registry.set_config(&m, "github", Map::from_iter([("auto_pulls".into(), false.into())])).unwrap();
         assert!(!auto(&m)["github"] && auto(&m)["azure-devops"], "cada plugin tem a sua");
+    }
+
+    /// O pacote da loja não diz quais arquivos rodam: só o programa do `command` vira executável.
+    #[test]
+    fn o_programa_do_pacote_da_loja_vira_executavel() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (registry, m) = (Registry::new(Some(tmp.path().to_owned())), manager());
+        let toml = b"id = \"notas\"\nname = \"Notas\"\nversion = \"1.0.0\"\napi = 1\ncommand = [\"bin/notas\"]\n".to_vec();
+        let files = [("plugin.toml", toml), ("bin/notas", b"linux".to_vec()), ("bin/notas.exe", b"windows".to_vec())].map(|(path, bytes)| (path.to_owned(), bytes));
+        let asks = av_core::packages::plugin::PluginAsks { network: false, scopes: vec![], max_autonomy: None, command: vec!["bin/notas".into()] };
+        let info = registry.install_from_store(&m, "notas", "1.0.0", &files.into(), &asks, None).unwrap();
+        let dir = tmp.path().join("notas");
+        assert_eq!(info.digest, digest_of(&dir), "a loja guarda o resumo da pasta já como ela fica");
+        let program = registry.manifest(&dir).unwrap().program;
+        assert_eq!(std::fs::read_to_string(&program).unwrap(), if cfg!(windows) { "windows" } else { "linux" });
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let runs = |path: &str| std::fs::metadata(dir.join(path)).unwrap().permissions().mode() & 0o111 != 0;
+            assert!(runs("bin/notas") && !runs("bin/notas.exe") && !runs("plugin.toml"));
+        }
     }
 
     #[test]

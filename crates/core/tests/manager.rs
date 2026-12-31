@@ -2500,6 +2500,17 @@ async fn indice_de_arquivos_respeita_o_gitignore_e_inclui_novos() {
     assert!(!truncated);
     assert_eq!(files, vec![".gitignore", "a.txt", "src/ui/botao.tsx"]);
 
+    // Vale o que está na pasta, seja qual for o estado no índice: novo já adicionado, tirado dele (e agora ignorado) e apagado.
+    let git = |args: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&dir).args(args).output().unwrap().status.success());
+    std::fs::write(dir.join("novo.txt"), "x").unwrap();
+    std::fs::write(dir.join("sai.txt"), "x").unwrap();
+    git(&["add", "novo.txt", "src", "sai.txt"]);
+    std::fs::remove_file(dir.join("sai.txt")).unwrap();
+    git(&["rm", "-q", "--cached", "a.txt"]);
+    assert_eq!(mgr.project_file_index(project.id).await.unwrap().0, vec![".gitignore", "a.txt", "novo.txt", "src/ui/botao.tsx"]);
+    std::fs::write(dir.join(".gitignore"), "segredo.txt\nbuild/\na.txt\n").unwrap();
+    assert_eq!(mgr.project_file_index(project.id).await.unwrap().0, vec![".gitignore", "novo.txt", "src/ui/botao.tsx"]);
+
     // Fora de um repositório: varredura que pula pastas ocultas e de dependências.
     let plain = std::env::temp_dir().join(format!("av-plain-{}", Uuid::new_v4()));
     std::fs::create_dir_all(plain.join("node_modules/x")).unwrap();

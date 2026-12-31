@@ -519,6 +519,9 @@ deles leva a **Configurar**.
     e o cache do estado dos repositórios.
   - **Benchmarks**: modelos em cache, plano, validade, de onde vem a chave (nunca o valor) e quando foram
     buscados.
+  - **Logs**: os últimos registros do app e do daemon juntos, do mais novo para o mais antigo, com filtro por arquivo, por nível e
+    busca, **Copiar** e, no app desktop, **Abrir pasta dos logs**. Embaixo, a pasta, o que é registrado (`AV_LOG`) e o tamanho máximo
+    (`AV_LOG_MB`). O que vai para cada arquivo está em [Logs](../comecar/daemon-e-app.md#logs).
   - **Compatibilidade dos logs**: por agent, as linhas JSON que o daemon leu desde que subiu, na saída das
     tarefas e nos logs das sessões locais, e quantas nenhum parser reconheceu, com os tipos mais frequentes.
     Os tipos que não trazem uso ficam numa lista de ignorados com o motivo de cada um (`session_stats.rs` e
@@ -533,7 +536,9 @@ diagnóstico** ou **Salvar em arquivo**. Ele tem só uma lista fechada de campos
 `app/src/lib/system-diagnostics.ts`): nunca token, credencial, conta logada ou valor de variável de ambiente (das variáveis,
 só os nomes das definidas). Com **Esconder caminhos pessoais** (ligado ao abrir), a pasta do usuário vira `~`. O uso de plugins
 e ferramentas vai com apelidos no lugar do que você nomeou: `conexão 1`, `ferramenta 1`, `plugin 1` e `domínio 1`. Só os plugins
-que vêm com o app e os domínios públicos deles saem pelo nome. No terminal, `av diagnostics export` mostra essa parte do uso em
+que vêm com o app e os domínios públicos deles saem pelo nome. No fim vão os últimos erros e avisos
+dos [logs](../comecar/daemon-e-app.md#logs) do app e do daemon. Eles saem como foram registrados, só com os segredos de formato conhecido
+mascarados: leia antes de mandar. No terminal, `av diagnostics export` mostra essa parte do uso em
 JSON, e `--output` a grava num arquivo.
 
 A busca da central de Configurações também acha as linhas do Sistema, pelo rótulo, pelo nome da variável

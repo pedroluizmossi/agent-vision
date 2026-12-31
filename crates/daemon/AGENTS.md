@@ -60,6 +60,8 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
 
 ## Terminais, serviços e vigias
 
+- `logging.rs` + `logging/`: o log em arquivo do daemon e do app, a leitura dele e o registro dos pedidos recusados. **Mensagem da
+  conversa, conteúdo de arquivo e a busca de um pedido nunca vão para o log**; texto que vem de uma CLI passa por `redaction::redact` antes.
 - `editor.rs`: só abre pastas de tarefas e projetos que o daemon conhece, nunca um caminho vindo do cliente.
 - `terminal.rs`: shell solto só em pastas que `known_dir` aceita (projetos e worktrees). O "Executar" da conversa (`terminal/run.rs`,
   ADR 0068) escreve num shell livre: **conferir e escrever é uma operação só (`Pty::type_if`), e na dúvida ele não está livre**

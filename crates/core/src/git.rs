@@ -1275,7 +1275,9 @@ pub fn file_index(path: &Path) -> anyhow::Result<(Vec<String>, bool)> {
         .include_untracked(true)
         .recurse_untracked_dirs(true)
         .include_ignored(false)
-        .exclude_submodules(true);
+        .exclude_submodules(true)
+        // Só interessa o que há na pasta: sem isto, a libgit2 também compara o índice com a árvore do último commit.
+        .show(git2::StatusShow::Workdir);
     if !prefix.is_empty() {
         options.pathspec(&prefix)?;
     }

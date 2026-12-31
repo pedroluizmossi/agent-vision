@@ -16,6 +16,12 @@
 
 use std::process::ExitCode;
 
+/// Onde está o detalhe, para a notificação.
+#[cfg(target_os = "linux")]
+fn log_hint() -> String {
+    av_daemon::logging::active().map(|log| format!(" O detalhe está em {}.", log.path.display())).unwrap_or_default()
+}
+
 /// Conta que o app não abriu e devolve o código de saída. `reason` é a frase para a pessoa; `detail`, o erro técnico.
 pub fn fail(reason: &str, detail: Option<&dyn std::fmt::Debug>) -> ExitCode {
     eprintln!("erro: o agent-vision não abriu. {reason}");
@@ -27,7 +33,7 @@ pub fn fail(reason: &str, detail: Option<&dyn std::fmt::Debug>) -> ExitCode {
         None => tracing::error!("o app não abriu: {reason}"),
     }
     #[cfg(target_os = "linux")]
-    if let Err(e) = linux::notify("O agent-vision não abriu", reason) {
+    if let Err(e) = linux::notify("O agent-vision não abriu", &format!("{reason}{}", detail.map(|_| log_hint()).unwrap_or_default())) {
         tracing::warn!("não deu para mostrar a notificação do erro: {e}");
     }
     ExitCode::FAILURE
@@ -46,7 +52,7 @@ pub fn already_open(error: &tauri::Error) -> bool {
 pub fn daemon_failed(error: &anyhow::Error) {
     tracing::error!("daemon embutido falhou: {error:#}");
     #[cfg(target_os = "linux")]
-    if let Err(e) = linux::notify("O daemon do agent-vision não subiu", &format!("{error:#}")) {
+    if let Err(e) = linux::notify("O daemon do agent-vision não subiu", &format!("{error:#}.{}", log_hint())) {
         tracing::warn!("não deu para mostrar a notificação do erro: {e}");
     }
 }

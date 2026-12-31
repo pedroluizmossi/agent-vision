@@ -6,6 +6,7 @@ import { ChevronDownIcon } from "lucide-react";
 import type { AgentInfo } from "@/api";
 import { ToolsSection } from "@/components/settings/system/SystemAgents";
 import { DiagnosticsExport, FormatsSection } from "@/components/settings/system/SystemDiagnostics";
+import { LogsSection } from "@/components/settings/system/SystemLogs";
 import { AutomationRows, BenchmarkRows, DaemonRows, ServiceRows } from "@/components/settings/system/SystemEnvironment";
 import { ConnectionRows, OrchestrationRows, SessionRows } from "@/components/settings/system/SystemLimits";
 import { SystemAttention, SystemOverview } from "@/components/settings/system/SystemOverview";
@@ -105,6 +106,7 @@ export function SystemPanel({ active, target }: { active: boolean; target?: stri
     services: () => info && <ServiceRows info={info} health={health} />,
     automations: () => info && <AutomationRows info={info} />,
     benchmarks: () => info && <BenchmarkRows info={info} />,
+    logs: () => info && <LogsSection info={info} active={active && open.includes("logs")} />,
     formats: () => <FormatsSection formats={health?.formats ?? info?.formats ?? []} />,
   };
 

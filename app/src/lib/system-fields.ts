@@ -7,7 +7,7 @@ import { matchesWords, normalizeSearch, searchWords } from "@/lib/settings-regis
 
 /** Os grupos da aba, na ordem em que aparecem. */
 export const SYSTEM_GROUPS = [
-  "clis", "daemon", "orchestration", "sessions", "connections", "plugins", "services", "automations", "benchmarks", "formats",
+  "clis", "daemon", "orchestration", "sessions", "connections", "plugins", "services", "automations", "benchmarks", "logs", "formats",
 ] as const;
 export type SystemGroup = (typeof SYSTEM_GROUPS)[number];
 
@@ -45,6 +45,7 @@ export const GROUP_DOC: Record<SystemGroup, string> = {
   services: `${ENV}#serviços`,
   automations: `${ENV}#programas-externos`,
   benchmarks: `${ENV}#programas-externos`,
+  logs: "comecar/daemon-e-app.md#logs",
   formats: "referencia/configuracoes-do-app.md#sistema",
 };
 
@@ -141,6 +142,11 @@ export const SYSTEM_FIELDS: readonly SystemField[] = [
   f("benchmarks", "benchmarks", "benchmarks", ["AV_BENCHMARKS_TTL_HOURS"], {
     keywords: "artificial analysis", saved: true, doc: `${ENV}#programas-externos`,
   }),
+
+  f("logs", "logs", "logs.recent", undefined, { keywords: "log registro erro error falha crash travou freeze depurar debug suporte" }),
+  f("logs", "logDir", "logDir", undefined, { keywords: "log pasta folder arquivo file" }),
+  f("logs", "logFilter", "logFilter", "AV_LOG", { keywords: "log nível level debug depurar RUST_LOG" }),
+  f("logs", "logMax", "logMax", "AV_LOG_MB", { keywords: "log tamanho size rotação rotation" }),
 
   f("formats", "formats", "formats", undefined, { keywords: "log parser jsonl unknown desconhecidas" }),
 ];

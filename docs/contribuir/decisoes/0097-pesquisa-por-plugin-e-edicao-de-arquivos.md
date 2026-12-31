@@ -28,6 +28,8 @@ Monaco existiu e saiu no #113, para simplificar. Com o Explorador e a pesquisa, 
 ## Alternativas descartadas
 
 - **Rodar o `ripgrep`.** Seria mais um binário a instalar ou a embutir, e ele abre os caminhos por nome, seguindo o que um agent trocar no meio.
+- **Usar a `grep-searcher`, o motor do `ripgrep` como biblioteca.** Medida em 2026-12-31 em 17 mil arquivos, empatou com a busca daqui na maioria dos
+  casos e ganhou até 40 ms em outros. Em troca, traz mais dependências e perde ocorrências com `\z` ou com um `\r` no meio da linha.
 - **Dar ao plugin a leitura e a gravação de um arquivo inteiro.** Serviria à pesquisa, e a qualquer outra coisa também.
 - **Abrir todo arquivo já em edição.** O arquivo acompanha o agent enquanto ninguém digita. Quem prefere assim liga **Abrir arquivos prontos
   para editar**.

@@ -331,6 +331,8 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   lê o que há ali, menos `<plugin>/data`, que ele cria com modo `0700` ao ligar o plugin (a única pasta em
   que o plugin grava) e nunca apaga ([Plugins](../guias/plugins.md)). O log de cada plugin fica fora dessa
   pasta, em `plugin-logs/<id>.log` ao lado do banco (até 1 MiB; o anterior vira `<id>.log.1`).
+- **Logs** do app e do daemon: pasta `logs` ao lado do banco, com modo `0700`
+  ([Logs](../comecar/daemon-e-app.md#logs)).
 - `plugin-data/<id>/`, ao lado do banco, é a pasta de dados de um plugin que vem com o app. Só o Navegador a usa: `profile/` é o
   perfil do Chrome sem janela, com os logins das páginas, `history.json` guarda até 500 páginas visitadas, `recordings/` tem as 20 últimas gravações em GIF, e `app-endpoint` é o endereço das abas do app desktop. O perfil dessas
   abas fica em `browser/`, no cache do CEF. Apagar as pastas com o app fechado desfaz os logins.

@@ -747,6 +747,7 @@ impl Runner {
         self.task.finished_at = Some(Utc::now());
         if status == TaskStatus::Failed {
             self.task.failure = self.failure_kind();
+            self.log_failure(None);
         }
         self.mark_branch();
         // O agent provavelmente mexeu nos arquivos: o próximo pedido relê o git.
@@ -2311,6 +2312,20 @@ impl Runner {
         }
     }
 
+    /// A falha no log do daemon, com o que a CLI e o daemon disseram dela. O pedido e a resposta ficam só na conversa ([`failure_text`]).
+    fn log_failure(&self, reason: Option<&str>) {
+        let task = &self.task;
+        let said = match reason {
+            Some(reason) => reason.to_owned(),
+            None => off_runtime(|| self.mgr.inner.store.tail_events(task.id, 50)).map(|events| failure_text(&events)).unwrap_or_default(),
+        };
+        let secs = task.started_at.map(|at| (Utc::now() - at).num_seconds());
+        tracing::warn!(
+            task = %task.id, agent = task.spec.agent.as_str(), kind = task.failure.map(tracing::field::debug), exit = task.exit_code, secs,
+            "a tarefa falhou: {}", crate::redaction::clip(&crate::redaction::redact(if said.is_empty() { "o motivo está na conversa" } else { &said }), 600)
+        );
+    }
+
     /// Procura a causa da falha nos erros deste turno (stderr, erros e o resultado com erro).
     fn failure_kind(&self) -> Option<crate::model::FailureKind> {
         let events = off_runtime(|| self.mgr.inner.store.tail_events(self.task.id, 200)).ok()?;
@@ -2372,6 +2387,9 @@ impl Runner {
 
     /// A tarefa termina sem abrir a CLI (cancelada ou falha numa das esperas), com o motivo no resumo.
     fn end_waiting(&mut self, status: TaskStatus, summary: Option<String>) {
+        if status == TaskStatus::Failed {
+            self.log_failure(summary.as_deref());
+        }
         self.task.finished_at = Some(Utc::now());
         if summary.is_some() {
             self.task.summary = summary;
@@ -2470,6 +2488,34 @@ impl Runner {
     }
 }
 
+/// Os últimos erros do turno, para o log. Só o que não pode ser conversa nem arquivo:
+/// - o que o daemon anotou e o erro que a CLI manda à parte (`Error`), menos o do `apply_patch`, que cita linhas do arquivo;
+/// - a linha do stderr com cara de erro;
+/// - do `Result`, só o erro da API que o Claude Code marca no começo. O texto dele também pode ser a **resposta do agent**: o
+///   Antigravity, o Codex e o Oh My Pi a põem ali quando a CLI não manda um erro.
+fn failure_text(events: &[TaskEvent]) -> String {
+    const LINES: usize = 4;
+    let in_stderr = |line: &str| {
+        let line = line.to_lowercase();
+        ["error", "erro:", "fatal", "failed", "denied", "refused", "panic", "not found"].iter().any(|word| line.contains(word))
+    };
+    let mut lines: Vec<&str> = events
+        .iter()
+        .rev()
+        .take_while(|event| !matches!(event.kind, EventKind::UserMessage { .. } | EventKind::Delivery { .. } | EventKind::Watched { .. }))
+        .filter_map(|event| match &event.kind {
+            EventKind::Stderr { line } => Some(line.as_str()).filter(|line| in_stderr(line)),
+            EventKind::Error { message } => Some(message.as_str()),
+            EventKind::Result { text: Some(text), is_error: true, .. } => text.lines().next().filter(|line| line.starts_with("API Error")),
+            _ => None,
+        })
+        .filter(|line| !line.contains("apply_patch") && !line.trim().is_empty())
+        .take(LINES)
+        .collect();
+    lines.reverse();
+    lines.join(" | ")
+}
+
 /// Encerra a árvore da CLI (ela costuma ter filhos): no Unix, SIGTERM no grupo e SIGKILL ao que restar após 5s; no
 /// Windows, o Job Object na hora.
 async fn terminate(child: &mut Spawned) {
@@ -2488,6 +2534,48 @@ mod tests {
         // O `init` dele é o turno da CLI, e o `result` fecha.
         let daemon = LiveTurn::new(false);
         assert!(!daemon.busy());
+    }
+
+    #[test]
+    fn a_falha_no_log_leva_so_os_erros_do_turno() {
+        let id = Uuid::new_v4();
+        let kinds = vec![
+            EventKind::Stderr { line: "erro do turno anterior".into() },
+            serde_json::from_value(serde_json::json!({ "type": "user_message", "text": "o pedido da pessoa" })).unwrap(),
+            serde_json::from_value(serde_json::json!({ "type": "message", "text": "a resposta do agent" })).unwrap(),
+            EventKind::Stderr { line: "Error: ECONNREFUSED".into() },
+            EventKind::Stderr { line: "  ".into() },
+            EventKind::Error { message: "processo terminou com exit status: 1".into() },
+        ];
+        let events: Vec<TaskEvent> =
+            kinds.into_iter().enumerate().map(|(seq, kind)| TaskEvent { task_id: id, seq: seq as u64, ts: Utc::now(), kind }).collect();
+        assert_eq!(failure_text(&events), "Error: ECONNREFUSED | processo terminou com exit status: 1");
+        assert_eq!(failure_text(&events[..3]), "");
+    }
+
+    /// Cada CLI põe a resposta do agent no resultado que falhou, quando não tem um erro para pôr.
+    #[test]
+    fn a_resposta_do_agent_nunca_vai_para_o_log_da_falha() {
+        use crate::model::AgentKind;
+        let answer = "RESPOSTA: o contrato da Maria";
+        let turn = |agent, lines: &[serde_json::Value]| {
+            let mut state = adapters::ParseState::default();
+            let kinds = lines.iter().flat_map(|line| adapters::parse_line(agent, &line.to_string(), &mut state)).collect::<Vec<_>>();
+            assert!(kinds.iter().any(|kind| matches!(kind, EventKind::Result { is_error: true, text: Some(text), .. } if text.contains(answer))), "{agent:?}: {kinds:?}");
+            kinds.into_iter().enumerate().map(|(seq, kind)| TaskEvent { task_id: Uuid::nil(), seq: seq as u64, ts: Utc::now(), kind }).collect::<Vec<_>>()
+        };
+        let agy = serde_json::json!({ "event": "result", "result": { "status": "ERROR", "response": answer, "error": { "message": "quota exceeded" } } });
+        let omp = serde_json::json!({ "type": "agent_end", "messages": [{ "role": "assistant", "stopReason": "error", "content": [{ "type": "text", "text": answer }] }] });
+        let said = serde_json::json!({ "type": "message_end", "message": { "role": "assistant", "content": [{ "type": "text", "text": answer }] } });
+        let claude = serde_json::json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "result": answer });
+        for (agent, lines) in [(AgentKind::Agy, vec![agy]), (AgentKind::Omp, vec![said, omp]), (AgentKind::ClaudeCode, vec![claude])] {
+            assert_eq!(failure_text(&turn(agent, &lines)), "", "{agent:?}");
+        }
+        let api = serde_json::json!({ "type": "result", "subtype": "success", "is_error": true, "result": format!("API Error: 529 Overloaded\n{answer}") });
+        assert_eq!(failure_text(&turn(AgentKind::ClaudeCode, &[api])), "API Error: 529 Overloaded");
+        let patch = vec![EventKind::Error { message: "apply_patch verification failed: Failed to find expected lines: let senha = 1;".into() }];
+        let patch: Vec<_> = patch.into_iter().map(|kind| TaskEvent { task_id: Uuid::nil(), seq: 0, ts: Utc::now(), kind }).collect();
+        assert_eq!(failure_text(&patch), "");
     }
 
     #[tokio::test]

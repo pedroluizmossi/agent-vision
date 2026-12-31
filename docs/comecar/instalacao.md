@@ -134,7 +134,6 @@ O daemon guarda tarefas, eventos, projetos e configurações num SQLite em
 | Linux | `~/.local/share/agent-vision/agent-vision.db` (ou `$XDG_DATA_HOME/agent-vision/...`) |
 | Windows | `%APPDATA%\agent-vision\agent-vision.db` |
 
-`AV_DB` troca o caminho (veja [Ambiente](../referencia/ambiente.md)). Quando a CLI sobe o daemon
-sozinha, o log vai para `<pasta de dados>/agent-vision/daemon.log`, mesmo com `AV_DB` apontando para
-outro lugar. O que cada tabela guarda está em
+`AV_DB` troca o caminho (veja [Ambiente](../referencia/ambiente.md)). Os [logs](daemon-e-app.md#logs) ficam
+na pasta `logs`, ao lado do banco. O que cada tabela guarda está em
 [Armazenamento](../conceitos/armazenamento.md).

@@ -53,6 +53,7 @@ import { PluginNavBadge, PluginStripes, usePluginWindows } from "@/components/Pl
 import { CenterEditorSplit } from "@/components/CenterEditorSplit";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
+import { OpenLogsButton } from "@/components/settings/system/SystemLogs";
 import { ActivityButton } from "@/components/ActivityButton";
 import { AttentionButton } from "@/components/AttentionButton";
 import { DndButton } from "@/components/DndButton";
@@ -320,7 +321,8 @@ function AppShell() {
               commandCode: <code className="font-mono" />,
             }}
           />{" "}
-          <span className="text-muted-fg">{t("news.appVersion", { version: APP_VERSION })}</span>
+          <span className="text-muted-fg">{t("news.appVersion", { version: APP_VERSION })}</span>{" "}
+          <OpenLogsButton className="ms-1 align-middle" />
         </p>
       )}
 

@@ -19,6 +19,7 @@ use serde_json::json;
 
 use super::{ApiResult, blocking, error, off_runtime, respond};
 use crate::AppState;
+use crate::logging::{self, read::{Filter, Level}};
 use crate::scopes::Caller;
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -27,6 +28,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/shutdown", post(shutdown))
         .route("/api/system", get(system))
         .route("/api/system/tools", get(system_tools))
+        .route("/api/logs", get(logs))
         .route("/api/problems", get(problems))
         .route("/api/resource-limits", get(resource_limits).put(set_resource_limits))
         .route("/api/awake", get(awake).put(set_awake))
@@ -187,6 +189,7 @@ const PANEL_ENV: &[&str] = &[
     "AV_CREDENTIAL_TTL_SECS", "AV_STDIO_IDLE_SECS", "AV_TOOL_OUTPUT_CHARS", "AV_CLAUDE_PLAN_TOOLS", "AV_AGENT_PLAN", "AV_SIBLING_NOTES", "AV_CODEX_REASONING_SUMMARY", "AV_CLAUDE_THINKING_SUMMARY", "AV_AGENT_QUESTIONS", "AV_CONVERSATION_LINKS", "AV_PANEL_FIXES",
     "AV_CLAUDE_HOMES", "AV_LIMITS_DIR",
     "AV_BENCHMARKS_TTL_HOURS",
+    "AV_LOG", "AV_LOG_MB",
 ];
 
 /// O sandbox dos plugins como a aba Sistema o mostra.
@@ -280,8 +283,47 @@ struct SystemInfo {
     formats: Vec<av_core::formats::FormatStats>,
     /// Quais das variáveis de [`PANEL_ENV`] estão definidas (não vazias) no ambiente do daemon.
     env_set: Vec<&'static str>,
+    /// O log deste processo (`crate::logging`): o arquivo, o filtro (`AV_LOG`) e o teto em MB (`AV_LOG_MB`).
+    log_path: Option<String>,
+    log_filter: Option<String>,
+    log_max_mb: Option<u64>,
     /// A pasta do usuário do daemon (`av_core::paths::home`): o "Copiar diagnóstico" troca por `~`.
     home: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct LogsQuery {
+    /// `app`, `daemon` ou `cef`. Sem ele, o do app e o do daemon juntos.
+    file: Option<String>,
+    /// Deste nível para cima.
+    level: Option<Level>,
+    #[serde(default)]
+    q: String,
+    limit: Option<usize>,
+}
+
+const DEFAULT_LOG_LINES: usize = 200;
+const MAX_LOG_LINES: usize = 1000;
+
+/// Os últimos registros dos logs do agent-vision ([`crate::logging`]). Lê os arquivos, e não a memória: o do app aparece também com o
+/// daemon separado. Só o token mestre: um agent não precisa dos caminhos e das falhas das outras tarefas.
+async fn logs(State(s): State<AppState>, Query(q): Query<LogsQuery>) -> ApiResult {
+    let Some(dir) = logging::dir_for(&s.system.db_path) else {
+        return Err(error(StatusCode::NOT_FOUND, "este daemon não grava log em arquivo").into());
+    };
+    if let Some(name) = &q.file && !logging::FILES.contains(&name.as_str()) {
+        return Err(error(StatusCode::BAD_REQUEST, "arquivo de log desconhecido: use app, daemon ou cef").into());
+    }
+    let filter = Filter { level: q.level.unwrap_or(Level::Info), text: q.q, limit: q.limit.unwrap_or(DEFAULT_LOG_LINES).clamp(1, MAX_LOG_LINES) };
+    let read = move || {
+        let files = logging::read::files(&dir);
+        let entries = match &q.file {
+            Some(name) => logging::read::tail(&logging::file_in(&dir, name), &filter),
+            None => logging::read::tail_both(&dir, &filter),
+        };
+        json!({ "dir": dir.display().to_string(), "file": q.file, "files": files, "entries": entries })
+    };
+    Ok(Json(off_runtime(read).await?).into_response())
 }
 
 /// O limite de CPU e memória (`av_core::limits`). Só o token mestre: um agent não muda o próprio teto.
@@ -377,6 +419,9 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         limits_dir: s.manager.limits_dir().map(|p| p.display().to_string()),
         formats: s.manager.formats(),
         env_set: PANEL_ENV.iter().copied().filter(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty())).collect(),
+        log_path: logging::active().map(|log| log.path.display().to_string()),
+        log_filter: logging::active().map(|log| log.filter.clone()),
+        log_max_mb: logging::active().map(|log| log.max_mb),
         home: av_core::paths::home().map(|p| p.display().to_string()),
     }))
 }

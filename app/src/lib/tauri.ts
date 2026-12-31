@@ -72,6 +72,11 @@ export async function appMemoryBreakdown(): Promise<AppMemoryBreakdown | null> {
   }
 }
 
+/** Abre a pasta dos logs no gerenciador de arquivos. Não passa pelo daemon. */
+export async function openLogs(): Promise<void> {
+  await tauri()?.core.invoke("open_logs");
+}
+
 export type CefRendererMode = "auto" | "vulkan" | "max" | "default";
 export type EffectiveCefRenderer = "vulkan" | "gl" | "max" | "maxgl" | "default";
 

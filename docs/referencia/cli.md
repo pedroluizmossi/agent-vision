@@ -19,7 +19,7 @@ Valem em qualquer posição da linha de comando.
 
 ## Comandos
 
-- [`av daemon`](#av-daemon): Sobe o daemon em primeiro plano. Com `stop`, `status` ou `restart`, cuida do daemon que já roda.
+- [`av daemon`](#av-daemon): Sobe o daemon em primeiro plano. Com `stop`, `status` ou `restart`, cuida do daemon que já roda; com `logs`, mostra o log dele.
 - [`av update`](#av-update): Atualiza o `av` para a versão mais recente, conferindo a assinatura. O app desktop se atualiza por ele mesmo.
 - [`av agents`](#av-agents): Lista as CLIs de agents suportadas e se estão instaladas.
 - [`av run`](#av-run): Delega uma tarefa a um agent.
@@ -72,7 +72,7 @@ Valem em qualquer posição da linha de comando.
 
 ### `av daemon`
 
-Sobe o daemon em primeiro plano. Com `stop`, `status` ou `restart`, cuida do daemon que já roda.
+Sobe o daemon em primeiro plano. Com `stop`, `status` ou `restart`, cuida do daemon que já roda; com `logs`, mostra o log dele.
 
 ```sh
 av daemon [opções] [subcomando]
@@ -82,7 +82,7 @@ av daemon [opções] [subcomando]
 |---|---|---|
 | `--exit-on-eof` | - | Para o daemon quando a entrada padrão fecha: quem o sobe como processo filho e segura a entrada faz ele terminar junto; um daemon assim recusa `av daemon stop`. |
 
-Subcomandos: `av daemon stop`, `av daemon status`, `av daemon restart`.
+Subcomandos: `av daemon stop`, `av daemon status`, `av daemon restart`, `av daemon logs`.
 
 ### `av daemon stop`
 
@@ -102,11 +102,27 @@ av daemon status
 
 ### `av daemon restart`
 
-Para o daemon, se estiver no ar, e sobe outro em segundo plano, com log em `daemon.log`. Use depois de atualizar o `av`, para o daemon ficar na mesma versão da CLI.
+Para o daemon, se estiver no ar, e sobe outro em segundo plano, com log em `logs/daemon.log`. Use depois de atualizar o `av`, para o daemon ficar na mesma versão da CLI.
 
 ```sh
 av daemon restart
 ```
+
+### `av daemon logs`
+
+Mostra o fim do log do agent-vision, com as falhas do daemon e do app. Lê o arquivo direto, então serve com o daemon parado. O andamento de uma tarefa está em `av logs`.
+
+```sh
+av daemon logs [opções]
+```
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--file <FILE>` | - | De quem é o log: `app` (o app desktop, com o daemon que ele sobe), `daemon` (o `av daemon`) ou `cef` (o Chromium do app). Sem a opção, o do app e o do daemon juntos, pela hora. Valores: `app`, `daemon`, `cef`. |
+| `--level <LEVEL>` | `info` | Deste nível para cima: `error`, `warn`, `info`, `debug` ou `trace`. |
+| `--search <SEARCH>` | - | Só os registros com este texto, sem diferenciar maiúsculas. |
+| `-n, --lines <LINES>` | `50` | Quantos registros mostrar. |
+| `-f, --follow` | - | Continua mostrando os que chegarem, até o `Ctrl+C`. |
 
 ### `av update`
 

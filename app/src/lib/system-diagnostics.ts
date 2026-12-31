@@ -7,6 +7,7 @@ import {
   type AgentKind,
   type DaemonHealth,
   type Diagnostics,
+  type LogEntry,
   type PluginInfo,
   type SystemInfo,
   type SystemTools,
@@ -115,7 +116,17 @@ export interface ReportInput {
   usage?: Diagnostics;
   /** Versão que cada CLI informou. */
   versions?: Partial<Record<AgentKind, string>>;
+  /** Os últimos erros e avisos dos logs do agent-vision (`GET /logs`). */
+  logs?: readonly LogEntry[];
   now: Date;
+}
+
+/** Teto de um registro no relatório: o rastro de um erro cabe, um despejo não. */
+const MAX_LOG_TEXT = 1_500;
+
+/** Um registro do log em texto, para colar. */
+export function formatLogEntry({ at, level, target, text, count }: LogEntry): string {
+  return `${at ? `${at} ` : ""}${level.toUpperCase()}${count > 1 ? ` (${count}x)` : ""} ${target}: ${text}`;
 }
 
 /** Troca a pasta do usuário por `~` (e, sem ela, os padrões comuns de pasta de usuário). */
@@ -143,11 +154,12 @@ function reportValues(problem: SystemProblem): Record<string, string | number> {
 
 /**
  * Relatório em texto para colar numa issue. Só sai o que está nesta função, campo a campo: nunca token,
- * credencial, conta logada, valor de variável de ambiente ou o objeto inteiro de uma resposta. Com
+ * credencial, conta logada, valor de variável de ambiente ou o objeto inteiro de uma resposta. Os logs já vêm
+ * sem os segredos conhecidos, mas podem citar pastas e o erro de uma CLI: por isso a pessoa lê antes de mandar. Com
  * `hidePaths`, a pasta do usuário vira `~`.
  */
 export function diagnosticReport(input: ReportInput, { hidePaths }: { hidePaths: boolean }): string {
-  const { system, health, agents, versions, versionErrors, tools, plugins, connection, problems, usage, now } = input;
+  const { system, health, agents, versions, versionErrors, tools, plugins, connection, problems, usage, logs, now } = input;
   const p = (value: string | null | undefined) => (value == null ? "—" : hidePaths ? hideHome(value, system?.home) : value);
   const v = (value: string | number | boolean | null | undefined) => (value == null || value === "" ? "—" : String(value));
   const lines: string[] = ["# agent-vision diagnostics", `generated_at: ${now.toISOString()}`];
@@ -266,6 +278,15 @@ export function diagnosticReport(input: ReportInput, { hidePaths }: { hidePaths:
   for (const problem of listed) {
     const values = Object.entries(reportValues(problem)).map(([k, value]) => `${k}=${typeof value === "string" ? p(value) : value}`).join(" ");
     lines.push(`- ${problem.severity} ${problem.kind}${values ? ` (${values})` : ""}`);
+  }
+
+  if (logs) {
+    section("log (last errors and warnings)");
+    if (logs.length === 0) lines.push("—");
+    for (const entry of logs) {
+      const text = p(formatLogEntry(entry));
+      lines.push(text.length > MAX_LOG_TEXT ? `${text.slice(0, MAX_LOG_TEXT)}…` : text);
+    }
   }
   return `${lines.join("\n")}\n`;
 }

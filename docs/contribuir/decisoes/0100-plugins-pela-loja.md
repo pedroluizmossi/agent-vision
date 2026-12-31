@@ -34,5 +34,6 @@ já tem um catálogo assinado, mas só entregava aparência, que não executa na
   não cresce.
 - Instalar um deles passa a pedir internet, e o app não os atualiza mais ao subir: atualizar é um clique na loja, como nos outros.
 - `av plugin catalog` e `av plugin install-official` usam a loja.
-- O comando começa por um interpretador do sistema. Plugin com binário próprio pediria um pacote por sistema, que a loja ainda não tem.
+- O comando começa por um interpretador do sistema ou, desde a 0.45, é um programa do pacote. O pacote é um só e leva os dois, `bin/nome` (Linux) e
+  `bin/nome.exe` (Windows). O daemon marca como executável só o que o `command` cita, e a CI da loja recompila o código e exige os mesmos bytes.
 - Os oficiais compilados (GitHub, Azure DevOps e os outros) continuam no app: eles rodam no processo do daemon, e a loja não os troca.

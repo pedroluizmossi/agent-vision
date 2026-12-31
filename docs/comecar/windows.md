@@ -20,7 +20,7 @@ Linux; o resto da documentação vale igual.
    o alvo MSVC e o Visual Studio Build Tools com o C++ (o libgit2 e o SQLite são compilados junto).
 4. Confira com `av agents`, que mostra as CLIs que o daemon encontrou.
 
-Os dados (banco, `token`, `daemon.log`) ficam em `%APPDATA%\agent-vision`
+Os dados (banco, `token`, `logs`) ficam em `%APPDATA%\agent-vision`
 ([Onde ficam os dados](instalacao.md#onde-ficam-os-dados)). No seletor de pasta do app, escolha a pasta do
 projeto no disco do Windows (`C:\...`).
 
