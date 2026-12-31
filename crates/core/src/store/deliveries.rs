@@ -379,6 +379,22 @@ impl Store {
         Ok((events, self.notes_received(&ids)?))
     }
 
+    /// O que o assistente e os bots da árvore escreveram a tarefas de outras: o log só o guarda no destino.
+    pub(crate) fn authored_elsewhere(&self, tree: &[Task]) -> anyhow::Result<Vec<TaskEvent>> {
+        let ids = serde_json::to_string(&tree.iter().map(|t| t.id).collect::<Vec<_>>())?;
+        // Sai do índice `events_author`.
+        let mut events: Vec<TaskEvent> = super::json_rows(
+            &self.read(),
+            "SELECT e.data FROM events e
+             WHERE instr(data, '\"author\":{') > 0 AND json_extract(data, '$.author.task') IN (SELECT value FROM json_each(?1))
+               AND e.task_id NOT IN (SELECT value FROM json_each(?1))
+             ORDER BY e.task_id, e.seq",
+            [&ids],
+        )?;
+        events.retain(|e| matches!(&e.kind, EventKind::UserMessage { author: Some(_), .. }));
+        Ok(events)
+    }
+
     /// As prontas para `parent`, com a filha (`None`: apagada).
     pub(crate) fn ready_deliveries(&self, parent: Uuid, limit: usize) -> anyhow::Result<Vec<(Delivery, Option<Task>)>> {
         let conn = self.read();

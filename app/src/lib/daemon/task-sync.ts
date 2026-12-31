@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { isIdle, type Project, type SearchResult, type Task, type TaskFilter, type TaskSummary } from "@/api";
 import { refreshSoon } from "@/lib/task-invalidations";
-import { COMMS_KEY } from "@/lib/comms";
+import { refreshComms } from "@/lib/comms";
 import { itemRefs } from "@/lib/work-items";
 import { columnOf, matchesBoard } from "@/lib/board";
 import { isProjectConversation } from "@/lib/project-conversation";
@@ -87,7 +87,7 @@ export function upsertTask(qc: QueryClient, task: Task) {
   }
   // A comunicação vem da árvore de delegação e muda com ela; na raiz, a cada turno que abre ou acaba.
   if (task.root_id || before?.status !== task.status || before?.turns !== task.turns) {
-    void qc.invalidateQueries({ queryKey: [COMMS_KEY], predicate: (q) => String(q.queryKey[2]).startsWith("task:") });
+    void refreshComms(qc, [task.id, task.parent_id, task.root_id]);
   }
   // Etiquetas mudaram: a contagem das colunas filtradas por etiqueta e a lista de etiquetas mudam junto.
   const relabeled = !!before && (before.labels ?? []).join("\n") !== (task.labels ?? []).join("\n");

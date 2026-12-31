@@ -53,7 +53,7 @@ pub fn ask_to_show(data_dir: &Path) {
 }
 
 /// Roda numa thread própria e espera até o prazo; `None` se ela não respondeu.
-fn on_thread<T: Send + 'static>(run: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+pub fn on_thread<T: Send + 'static>(run: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new().name("bandeja-dbus".into()).spawn(move || { let _ = tx.send(run()); }).ok()?;
     rx.recv_timeout(BUS_LIMIT).ok()

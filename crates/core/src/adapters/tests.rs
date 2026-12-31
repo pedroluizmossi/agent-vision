@@ -78,6 +78,9 @@ pub(crate) mod tests {
             // A subtarefa pergunta a quem a delegou, e só a ele.
             let sub = text(&Turn { subtask: true, asks_user: true, ..Turn::first(&spec) });
             assert!(sub.contains(SUBTASK_GUIDE) && !sub.contains(USER_GUIDE), "{agent:?}");
+            // E o que um comando vivo faz com a entrega dela. O Antigravity solta sozinho o demorado: ali ela espera por ele.
+            assert!(sub.contains("Não vigie o CI") && !user.contains("Não vigie o CI"), "{agent:?}: {sub}");
+            assert_eq!(sub.contains("não termine antes dele"), agent == AgentKind::Agy, "{agent:?}: {sub}");
             assert!(!text(&Turn::first(&spec)).contains("Pergunta:"), "{agent:?}");
         }
         // A conexão pode falhar mesmo com o servidor configurado na abertura.
@@ -369,6 +372,7 @@ pub(crate) mod tests {
             resume: Some("sess-9".into()),
             orchestration: None,
             attachments: vec![],
+            author: None,
             deliveries: Vec::new(),
             notes: Vec::new(),
             watches: Vec::new(),
@@ -642,6 +646,7 @@ mod token_tests {
                 Attachment { name: "a.png".into(), path: "/dados/attachments/t/a.png".into(), mime: "image/png".into() },
                 Attachment { name: "b.jpg".into(), path: "/dados/attachments/t/b.jpg".into(), mime: "image/jpeg".into() },
             ],
+            author: None,
             deliveries: Vec::new(),
             notes: Vec::new(),
             watches: Vec::new(),

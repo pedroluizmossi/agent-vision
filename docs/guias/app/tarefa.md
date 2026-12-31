@@ -334,7 +334,7 @@ lugar do campo da conversa: cada uma com as opções (uma só, ou várias quando
 **Outra resposta**, para escrever a sua. **Enviar respostas** só vale com todas respondidas; **Pular** (ou **Esc**)
 avisa o agent que você preferiu não responder, e ele segue sem. O cartão diz até que horas espera
 (`AV_PERMISSION_TIMEOUT_SECS`, padrão 30 min). Enquanto isso, o cabeçalho da tarefa e os cartões do quadro e do Ao vivo
-dizem **esperando a sua resposta**, e o app [avisa](notificacoes.md#fim-de-tarefa) se você estiver em outra tela. Depois, a conversa mostra cada pergunta com a resposta dada.
+dizem **esperando a sua resposta**, e o app [avisa](notificacoes.md#quando-o-app-avisa) se você estiver em outra tela. Depois, a conversa mostra cada pergunta com a resposta dada.
 
 Nas outras tarefas (subtarefas, revisões, agendadas, repetições, Oh My Pi e o modo por turno) essa ferramenta não
 existe ou é negada na hora, e vale a pergunta no fim do turno.
@@ -354,7 +354,7 @@ Pergunta: Manter a coluna antiga?
 
 - **Na conversa**, cada opção é um botão acima do campo. Para outra resposta, escreva no campo.
 - **Em qualquer tela**, a pergunta aparece em [**Aguardando você**](README.md#aguardando-você), e dá para responder ali.
-- O app avisa com o texto da pergunta, pela opção **Espera a sua resposta** das [notificações](notificacoes.md#fim-de-tarefa).
+- O app avisa com o texto da pergunta, pela opção **Espera a sua resposta** das [notificações](notificacoes.md#quando-o-app-avisa).
 - A resposta é uma mensagem comum: abre outro turno na mesma sessão. Uma tarefa encadeada a esta espera por ele.
 
 ### Pergunta sem parar o trabalho

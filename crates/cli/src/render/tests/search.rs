@@ -25,7 +25,7 @@ fn busca_mostra_tarefa_e_trechos_destacados() {
     .unwrap();
     let results = vec![av_core::SearchResult {
         task,
-        hits: vec![av_core::SearchHit { seq: 1, kind: "message".into(), snippet: "o \u{2}login\u{3} quebrou".into() }],
+        hits: vec![av_core::SearchHit { seq: 1, kind: "message".into(), snippet: "o \u{2}login\u{3} quebrou".into(), author: None }],
     }];
     let text = search_text(&results, false);
     assert!(text.starts_with(&format!("abcdef12  {:<21}  {:<11}  corrigir login\n", "concluída", "Codex")));
@@ -45,10 +45,16 @@ fn busca_tira_as_sequencias_de_terminal_do_trecho_e_do_prompt() {
     }))
     .unwrap();
     let snippet = "\u{1b}]0;x\u{7}\u{1b}[31mfalha no \u{2}login\u{3}\u{1b}[0m".to_owned();
-    let results = vec![av_core::SearchResult { task, hits: vec![av_core::SearchHit { seq: 1, kind: "error".into(), snippet }] }];
+    // O nome de quem escreveu também é texto de fora (o de um bot, por exemplo).
+    let author = Some("Cuida\u{1b}[2J do CI".to_owned());
+    let results = vec![av_core::SearchResult { task, hits: vec![
+        av_core::SearchHit { seq: 1, kind: "error".into(), snippet, author: None },
+        av_core::SearchHit { seq: 2, kind: "user".into(), snippet: "rode".into(), author },
+    ] }];
     let text = search_text(&results, false);
     assert!(!text.contains(|c: char| c.is_control() && c != '\n'), "{text:?}");
     assert!(text.contains("ver login\n") && text.contains("erro        falha no login\n"), "{text:?}");
+    assert!(text.contains("Cuida do CI rode\n"), "{text:?}");
     assert!(search_text(&results, true).contains("falha no \x1b[1;33mlogin\x1b[0m\n"));
 }
 

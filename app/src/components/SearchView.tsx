@@ -89,7 +89,7 @@ export function SearchView({ q }: { q: string }) {
               {hits.map((hit) => (
                 <span key={hit.seq} className="text-muted-fg flex gap-2 text-xs">
                   <span className="bg-muted shrink-0 rounded-sm px-1.5 py-px">
-                    {t(`search.kind.${KNOWN_KINDS.includes(hit.kind) ? hit.kind : "other"}`)}
+                    {hit.author ?? t(`search.kind.${KNOWN_KINDS.includes(hit.kind) ? hit.kind : "other"}`)}
                   </span>
                   <Snippet text={hit.snippet} />
                 </span>

@@ -348,6 +348,8 @@ struct Inner {
     urgent_notes: tokio::sync::Notify,
     /// Chegou algo das subtarefas desta tarefa: o `Runner` da sessão viva dela confere (ADR 0093).
     mail: broadcast::Sender<Uuid>,
+    /// Respostas do assistente ou de um bot lidas por `question_status` ou `question_wait`, à espera de entrar no log. Trava folha.
+    read_answers: Mutex<HashMap<Uuid, Vec<crate::model::EventKind>>>,
     /// Tarefas com um `wait` aberto, e quantos: o que chega sai na resposta dele, e não no meio do turno. Trava folha.
     in_wait: Mutex<HashMap<Uuid, usize>>,
     /// O pedido para o computador não dormir ([`awake`]).
@@ -874,6 +876,7 @@ impl Manager {
                 force_wake: tokio::sync::Notify::new(),
                 urgent_notes: tokio::sync::Notify::new(),
                 mail: broadcast::channel(1024).0,
+                read_answers: Mutex::default(),
                 in_wait: Mutex::default(),
                 awake: Default::default(),
                 waking: Mutex::default(),

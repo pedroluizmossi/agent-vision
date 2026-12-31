@@ -41,12 +41,12 @@ test("não perturbe cala os avisos até ser desligado, e só então aparece no t
   expect(screen.queryByRole("button", { name: /^Não perturbe/ })).toBeNull();
   act(() => runAction("app.dnd.hour"));
   const active = await screen.findByRole("button", { name: /^Não perturbe até / });
-  notifyTaskFinished(failed);
+  notifyTaskFinished(client, failed);
   expect(error).not.toHaveBeenCalled();
 
   fireEvent.click(active);
   fireEvent.click(await screen.findByRole("menuitem", { name: "Voltar a avisar" }));
   await waitFor(() => expect(screen.queryByRole("button", { name: /^Não perturbe/ })).toBeNull());
-  notifyTaskFinished(failed);
-  expect(error).toHaveBeenCalledWith(expect.any(String), { description: "Problema de rede. corrigir o login" });
+  notifyTaskFinished(client, failed);
+  expect(error).toHaveBeenCalledWith("corrigir o login falhou", expect.objectContaining({ description: expect.stringMatching(/^Problema de rede\. /) }));
 });

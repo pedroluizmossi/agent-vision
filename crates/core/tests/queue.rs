@@ -581,18 +581,21 @@ async fn mensagem_cancelada_antes_de_a_cli_abrir_fica_na_conversa() {
     };
     let task = s.mgr.submit(s.spec("primeira")).unwrap();
     held(task.id).await;
-    s.mgr.send_message(task.id, "segunda".into()).unwrap();
+    let bot = av_core::MessageAuthor { kind: av_core::AuthorKind::Bot, task: task.id, name: "Cuida do CI".into(), approved: true };
+    let options = av_core::MessageOptions { author: Some(bot.clone()), ..Default::default() };
+    s.mgr.send_message_with(task.id, "segunda".into(), options).unwrap();
     held(task.id).await;
-    let said: Vec<String> = s
+    let said: Vec<(String, Option<av_core::MessageAuthor>)> = s
         .mgr
         .events(task.id, None)
         .unwrap()
         .into_iter()
         .filter_map(|e| match e.kind {
-            av_core::EventKind::UserMessage { text, .. } => Some(text),
+            av_core::EventKind::UserMessage { text, author, .. } => Some((text, author)),
             _ => None,
         })
         .collect();
-    assert_eq!(said, ["primeira", "segunda"]);
+    // Quem a escreveu continua escrito junto, como na mensagem que chega à CLI.
+    assert_eq!(said, [("primeira".to_owned(), None), ("segunda".to_owned(), Some(bot))]);
     assert!(s.prompts().is_empty(), "nada chegou à CLI");
 }

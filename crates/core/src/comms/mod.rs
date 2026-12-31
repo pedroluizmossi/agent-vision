@@ -51,7 +51,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::model::{AgentKind, Delivery, DeliveryState, EventKind, Task, TaskEvent, TaskNote};
+use crate::model::{AgentKind, Delivery, DeliveryState, EventKind, MessageAuthor, Task, TaskEvent, TaskNote};
 
 pub mod claude;
 pub mod codex;
@@ -418,6 +418,10 @@ pub struct AgentMessage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub tag: Option<MessageTag>,
+    /// O assistente ou o bot que a escreveu em nome do usuário (ADR 0114). `from` é a conversa dele, que pode ser de outra árvore.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub author: Option<MessageAuthor>,
     pub sent_at: Option<DateTime<Utc>>,
     pub delivered_at: Option<DateTime<Utc>>,
     pub read_at: Option<DateTime<Utc>>,
@@ -689,6 +693,7 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
                     status: status(*failed, delivered_at.is_some(), read.is_some()),
                     handback: false,
                     tag: None,
+                    author: None,
                     confidence: match (got.is_some(), inferred.is_some()) {
                         (_, true) => Confidence::Inferred,
                         (true, false) => Confidence::Exact,
@@ -741,6 +746,7 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
                     status: status(false, true, read.is_some()),
                     handback: false,
                     tag: None,
+                    author: None,
                     confidence: match (sender.is_some(), inferred.is_some()) {
                         (_, true) => Confidence::Inferred,
                         (true, false) => Confidence::Exact,
@@ -763,6 +769,7 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
                 confidence: Confidence::Unresolved,
                 handback: false,
                 tag: None,
+                author: None,
                 sent_at: None,
                 delivered_at: Some(*at),
                 read_at: Some(*at),
@@ -837,6 +844,7 @@ fn handback_message(agent: AgentKind, r: &StoredEvent, reads: &[StoredEvent]) ->
         confidence: if from_session.is_some() { Confidence::Exact } else { Confidence::Unresolved },
         handback: true,
         tag: None,
+        author: None,
         // O subagente entrega quando termina: a chegada é o envio.
         sent_at: Some(*delivered_at),
         delivered_at: Some(*delivered_at),
@@ -845,7 +853,7 @@ fn handback_message(agent: AgentKind, r: &StoredEvent, reads: &[StoredEvent]) ->
 }
 
 /// Rótulo de uma tarefa do av para a árvore: o nome que o usuário deu ou a primeira linha do pedido.
-fn task_label(task: &Task) -> String {
+pub(crate) fn task_label(task: &Task) -> String {
     let name = task.title.as_deref().filter(|name| !name.trim().is_empty());
     let line = name.unwrap_or(&task.spec.prompt).lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim();
     let mut label: String = line.chars().take(120).collect();
@@ -953,6 +961,7 @@ pub fn delivery_messages(tree: &[Task], events: &[TaskEvent], deliveries: &[Deli
                 confidence: Confidence::Exact,
                 handback: true,
                 tag: None,
+                author: None,
                 sent_at: Some(event.ts),
                 delivered_at: read,
                 read_at: read,
@@ -998,9 +1007,32 @@ fn by_daemon(text: &str) -> bool {
     text == crate::manager::RESUME_MESSAGE || text.starts_with(DELIVERY_PREFIX) || text.starts_with("[agent-vision] ")
 }
 
+/// A mensagem que o assistente ou um bot escreveu a uma tarefa que não delegou, da conversa dele para ela.
+pub fn authored_message(event: &TaskEvent) -> Option<AgentMessage> {
+    let EventKind::UserMessage { text, from: None, author: Some(author), .. } = &event.kind else { return None };
+    Some(AgentMessage {
+        id: format!("authored:{}:{}", event.task_id, event.seq),
+        from: Some(NodeRef::Task { id: author.task }),
+        from_name: Some(author.name.clone()),
+        to: Some(NodeRef::Task { id: event.task_id }),
+        to_name: None,
+        body: Some(clip(text)),
+        content: ContentState::Text,
+        status: MessageStatus::Read,
+        confidence: Confidence::Exact,
+        handback: false,
+        tag: Some(MessageTag::Instruction),
+        author: Some(author.clone()),
+        sent_at: Some(event.ts),
+        delivered_at: Some(event.ts),
+        read_at: Some(event.ts),
+    })
+}
+
 /// O que o usuário mandou às tarefas da árvore e o que elas responderam a ele, em qualquer uma: é do usuário a mensagem
 /// que não abriu um turno invocado nem veio de outra tarefa, e vai para ele a resposta que não é relatório para o pai.
-/// O log não diz quando foi um bot, um agendamento ou a API que escreveu: esses também contam como o usuário.
+/// A que o assistente ou um bot escreveu em nome dele ([`MessageAuthor`]) é de quem escreveu ([`authored_message`]). O log não diz
+/// quando foi um agendamento ou a API, nem quem escreveu antes da ADR 0114: esses contam como o usuário.
 pub fn user_messages(events: &[TaskEvent], deliveries: &[Delivery]) -> Vec<AgentMessage> {
     let invoked: HashSet<(Uuid, u64)> = deliveries
         .iter()
@@ -1015,9 +1047,12 @@ pub fn user_messages(events: &[TaskEvent], deliveries: &[Delivery]) -> Vec<Agent
         .iter()
         .filter(|e| !invoked.contains(&(e.task_id, e.seq)))
         .filter_map(|e| {
+            if let Some(message) = authored_message(e) {
+                return Some(message);
+            }
             let task = Some(NodeRef::Task { id: e.task_id });
             let (from, to, text, tag) = match &e.kind {
-                EventKind::UserMessage { text, from: None, .. } if !by_daemon(text) => (None, task, text, MessageTag::User),
+                EventKind::UserMessage { text, from: None, author: None, .. } if !by_daemon(text) => (None, task, text, MessageTag::User),
                 EventKind::Result { text: Some(text), .. } => (task, None, text, MessageTag::Reply),
                 _ => return None,
             };
@@ -1033,6 +1068,7 @@ pub fn user_messages(events: &[TaskEvent], deliveries: &[Delivery]) -> Vec<Agent
                 confidence: Confidence::Exact,
                 handback: false,
                 tag: Some(tag),
+                author: None,
                 sent_at: Some(e.ts),
                 delivered_at: Some(e.ts),
                 read_at: Some(e.ts),
@@ -1074,15 +1110,17 @@ pub fn invocation_messages(events: &[TaskEvent], deliveries: &[Delivery], notes:
             confidence: Confidence::Exact,
             handback: false,
             tag: None,
+            author: None,
             sent_at: Some(at),
             delivered_at: Some(at),
             read_at: Some(at),
         };
         if let Some(event) = opened
-            && let EventKind::UserMessage { text, .. } = &event.kind
+            && let EventKind::UserMessage { text, author, .. } = &event.kind
         {
             out.push(AgentMessage {
                 tag: Some(MessageTag::Instruction),
+                author: author.clone(),
                 ..message(format!("invoke:{}", d.id), d.parent, d.child, Some(clip(text)), event.ts)
             });
         }
@@ -1103,7 +1141,7 @@ pub fn invocation_messages(events: &[TaskEvent], deliveries: &[Delivery], notes:
     }
     // As instruções que entraram num turno já aberto (`send`, ADR 0094).
     for event in events {
-        let EventKind::UserMessage { text, from: Some(from), .. } = &event.kind else { continue };
+        let EventKind::UserMessage { text, from: Some(from), author, .. } = &event.kind else { continue };
         out.push(AgentMessage {
             id: format!("send:{}:{}", event.task_id, event.seq),
             from: Some(NodeRef::Task { id: *from }),
@@ -1116,6 +1154,7 @@ pub fn invocation_messages(events: &[TaskEvent], deliveries: &[Delivery], notes:
             confidence: Confidence::Exact,
             handback: false,
             tag: Some(MessageTag::Instruction),
+            author: author.clone(),
             sent_at: Some(event.ts),
             delivered_at: Some(event.ts),
             read_at: Some(event.ts),
@@ -1138,6 +1177,7 @@ pub fn invocation_messages(events: &[TaskEvent], deliveries: &[Delivery], notes:
                 None if note.urgent => MessageTag::UrgentNotice,
                 None => MessageTag::Notice,
             }),
+            author: None,
             sent_at: Some(note.created_at),
             delivered_at: Some(note.created_at),
             read_at: note.read_at,
@@ -1686,7 +1726,7 @@ mod tests {
         let (parent, child) = (Uuid::new_v4(), Uuid::new_v4());
         let at = |s: u32| ts("2026-12-02T10:00:00Z") + chrono::Duration::seconds(s.into());
         let event = |seq: u64, s: u32, kind: EventKind| TaskEvent { task_id: child, seq, ts: at(s), kind };
-        let user = |text: &str| EventKind::UserMessage { text: text.into(), attachments: Vec::new(), message_id: None, from: None };
+        let user = |text: &str| EventKind::UserMessage { text: text.into(), attachments: Vec::new(), message_id: None, from: None, author: None };
         let result = |text: &str, is_error: bool| EventKind::Result {
             text: Some(text.into()), is_error, cost_usd: None, duration_ms: None, tokens: None, model: None, stop: None,
             by_model: Vec::new(), cumulative: Default::default(),
@@ -1740,6 +1780,29 @@ mod tests {
             (Some(MessageTag::Reply), false, "do terminal".to_owned()),
             (Some(MessageTag::User), true, "do usuário".to_owned()),
             (Some(MessageTag::Reply), false, "Pergunta: falhou?".to_owned()),
+        ]);
+    }
+
+    #[test]
+    fn a_mensagem_de_antes_do_autor_continua_do_usuario_e_a_com_autor_e_dele() {
+        let task = Uuid::new_v4();
+        let event = |seq: u64, extra: Value| -> TaskEvent {
+            let mut row = serde_json::json!({ "task_id": task, "seq": seq, "ts": "2026-12-31T10:00:00Z", "type": "user_message", "text": "mescle" });
+            row.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            serde_json::from_value(row).unwrap()
+        };
+        let chat = Uuid::new_v4();
+        let author = |kind: &str| serde_json::json!({ "author": { "kind": kind, "task": chat, "name": "Assistente", "approved": true } });
+        // O tipo de autor que uma versão mais nova grava não derruba a leitura.
+        let events = [event(1, serde_json::json!({})), event(2, author("assistant")), event(3, author("do_futuro"))];
+        assert!(!serde_json::to_string(&events[0]).unwrap().contains("author"));
+        let got: Vec<_> = user_messages(&events, &[]).into_iter().map(|m| (m.tag, m.from, m.author.map(|a| a.kind))).collect();
+        let from = Some(NodeRef::Task { id: chat });
+        use crate::model::AuthorKind;
+        assert_eq!(got, [
+            (Some(MessageTag::User), None, None),
+            (Some(MessageTag::Instruction), from.clone(), Some(AuthorKind::Assistant)),
+            (Some(MessageTag::Instruction), from, Some(AuthorKind::Other)),
         ]);
     }
 

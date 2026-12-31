@@ -383,7 +383,8 @@ pub fn search_text(results: &[av_core::SearchResult], color: bool) -> String {
             // caracteres de uso privado e pintadas depois.
             let marked = hit.snippet.replace(av_core::store::MARK_START, "\u{e000}").replace(av_core::store::MARK_END, "\u{e001}");
             let snippet = strip(&marked).replace('\n', " ").replace('\u{e000}', on).replace('\u{e001}', off);
-            let _ = writeln!(out, "    {:<11} {snippet}", hit_text(&hit.kind));
+            let from = hit.author.as_deref().map(strip);
+            let _ = writeln!(out, "    {:<11} {snippet}", from.as_deref().unwrap_or_else(|| hit_text(&hit.kind)));
         }
     }
     out

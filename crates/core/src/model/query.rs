@@ -116,6 +116,10 @@ pub struct SearchHit {
     pub kind: String,
     /// Trecho com o que casou entre `\u{2}` e `\u{3}`.
     pub snippet: String,
+    /// Numa mensagem do assistente ou de um bot, o nome de quem a escreveu (ADR 0114).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub author: Option<String>,
 }
 
 /// De onde veio um chat ([`TaskSpec::chat`]). As conversas do usuário (o painel, a lateral, a tela de chat e as

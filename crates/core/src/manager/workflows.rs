@@ -658,7 +658,7 @@ fn short_id(id: Uuid) -> String {
 }
 
 /// A tarefa falhou porque o daemon caiu com ela aberta (`Manager::build`).
-fn interrupted_by_restart(task: &Task) -> bool {
+pub(super) fn interrupted_by_restart(task: &Task) -> bool {
     task.status == TaskStatus::Failed && task.summary.as_deref() == Some(INTERRUPTED_SUMMARY)
 }
 

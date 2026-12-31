@@ -4,12 +4,21 @@ use chrono::{DateTime, Utc};
 use rusqlite::{Connection, params};
 use uuid::Uuid;
 
-use crate::model::TaskEvent;
+use crate::model::{BackgroundTask, EventKind, TaskEvent};
 use super::{Store, json_row, json_rows, utc};
 
 pub(super) fn insert_event(conn: &Connection, event: &TaskEvent) -> anyhow::Result<()> {
     conn.prepare_cached("INSERT OR REPLACE INTO events (task_id, seq, data) VALUES (?1, ?2, ?3)")?
         .execute(params![event.task_id.to_string(), event.seq as i64, serde_json::to_string(event)?])?;
+    Ok(())
+}
+
+/// Só as mensagens com autor (ADR 0114), que são poucas: achar as de uma conversa em outras tarefas não lê o log delas.
+/// A condição não interpreta o JSON, para o índice nascer rápido num log grande; a consulta precisa repeti-la igual.
+pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS events_author ON events(json_extract(data, '$.author.task')) WHERE instr(data, '\"author\":{') > 0;",
+    )?;
     Ok(())
 }
 
@@ -62,6 +71,63 @@ impl Store {
              ORDER BY seq",
             [task_id.to_string()],
         )
+    }
+
+    /// O que o agent já respondeu no turno em andamento da tarefa, ou no que a queda do daemon cortou. A CLI que deixa o turno
+    /// aberto enquanto o comando roda (Oh My Pi) não fecha uma resposta: ali vale a última mensagem, se nada veio depois.
+    ///
+    /// O turno começa no último estado gravado, menos a falha que a última queda gravou junto do `interrupted`. Um turno que ainda
+    /// esperava vaga não grava estado: sem parar no de antes, a resposta do turno anterior passaria por dele.
+    pub(crate) fn turn_answer(&self, task_id: Uuid) -> anyhow::Result<Option<TurnAnswer>> {
+        let conn = self.read();
+        let start: i64 = conn.query_row(
+            "SELECT IFNULL(MAX(seq), -1) FROM events WHERE task_id = ?1 AND json_extract(data, '$.type') = 'status'
+             AND seq <> IFNULL((SELECT MAX(seq) + 1 FROM events WHERE task_id = ?1 AND json_extract(data, '$.type') = 'interrupted'), -1)",
+            [task_id.to_string()],
+            |r| r.get(0),
+        )?;
+        let last = |filter: &str, before: u64| -> anyhow::Result<Option<TaskEvent>> {
+            json_row(
+                &conn,
+                &format!(
+                    "SELECT data FROM events WHERE task_id = ?1 AND seq < ?2 AND seq > ?3 AND {filter}
+                     ORDER BY seq DESC LIMIT 1"
+                ),
+                params![task_id.to_string(), before as i64, start],
+            )
+        };
+        const END: u64 = i64::MAX as u64;
+        let said = |before| last("json_extract(data, '$.type') = 'message'", before);
+        let commands = match last("json_extract(data, '$.type') = 'background_tasks'", END)?.map(|e| e.kind) {
+            Some(EventKind::BackgroundTasks { tasks }) => tasks,
+            _ => Vec::new(),
+        };
+        // A chamada com `parent` é de um subagente: o agent segue parado.
+        let active = last(
+            "json_extract(data, '$.type') IN ('user_message', 'delivery', 'watched', 'panel_refused', 'cli_turn', 'tool_call', 'message')
+             AND json_extract(data, '$.parent') IS NULL",
+            END,
+        )?;
+        let result = last("json_extract(data, '$.type') = 'result' AND NOT json_extract(data, '$.is_error')", END)?;
+        let closed = result.is_some();
+        let (event, quiet) = match (result, active) {
+            (Some(result), active) => {
+                let quiet = active.is_none_or(|active| result.seq > active.seq);
+                (result, quiet)
+            }
+            (None, Some(active)) if matches!(active.kind, EventKind::Message { .. }) => (active, true),
+            _ => return Ok(None),
+        };
+        let text = match event.kind {
+            EventKind::Result { text: Some(text), .. } | EventKind::Message { text } if !text.trim().is_empty() => Some(text),
+            _ => said(event.seq)?.and_then(|e| if let EventKind::Message { text } = e.kind { Some(text) } else { None }),
+        };
+        Ok(text.map(|text| TurnAnswer { text, at: event.ts, commands, quiet, closed }))
+    }
+
+    /// O evento `seq` da tarefa.
+    pub(crate) fn event_at(&self, task_id: Uuid, seq: u64) -> anyhow::Result<Option<TaskEvent>> {
+        json_row(&self.read(), "SELECT data FROM events WHERE task_id = ?1 AND seq = ?2", params![task_id.to_string(), seq as i64])
     }
 
     /// Filtra antes do limite para que ferramentas longas não escondam as mensagens da conversa.
@@ -153,6 +219,19 @@ impl Store {
             params![task_id.to_string(), kind],
         )
     }
+}
+
+/// Uma resposta dada antes do fim do turno ([`Store::turn_answer`]).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct TurnAnswer {
+    pub text: String,
+    pub at: DateTime<Utc>,
+    /// Os comandos em segundo plano que a CLI listou por último.
+    pub commands: Vec<BackgroundTask>,
+    /// O agent não fez nada depois dela.
+    pub quiet: bool,
+    /// A CLI a deu por terminada; senão, pode ser só o que o agent disse entre duas etapas.
+    pub closed: bool,
 }
 
 /// Um evento do log que ajuda a acompanhar os subagentes da CLI ([`Store::subagent_traces_after`]).
