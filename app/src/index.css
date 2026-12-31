@@ -45,6 +45,19 @@
   --ui-ring: var(--av-preset-ring);
   --av-code-font-size: 13px;
 
+  /* O kit traz estes ícones (a marca do item escolhido, as setas, o ×) como `data:` no CSS, e a política do app desktop
+     (`img-src 'self' blob:`) bloqueia: no app eles sumiam. Aqui saem de `public/ui-icons/`. Conferido por `ui-icons.test.ts`. */
+  --ui-icon-chevron: url("/ui-icons/chevron.svg");
+  --ui-icon-check: url("/ui-icons/check.svg");
+  --ui-icon-minus: url("/ui-icons/minus.svg");
+  --ui-icon-plus: url("/ui-icons/plus.svg");
+  --ui-icon-x: url("/ui-icons/x.svg");
+  --ui-icon-eye: url("/ui-icons/eye.svg");
+  --ui-icon-eye-off: url("/ui-icons/eye-off.svg");
+  --ui-icon-calendar: url("/ui-icons/calendar.svg");
+  --ui-icon-pipette: url("/ui-icons/pipette.svg");
+  --ui-icon-star: url("/ui-icons/star.svg");
+
   --running: light-dark(oklch(0.52 0.17 250), oklch(0.74 0.14 250));
   --completed: light-dark(oklch(0.5 0.13 155), oklch(0.77 0.15 158));
   --failed: light-dark(oklch(0.53 0.2 25), oklch(0.72 0.17 22));
