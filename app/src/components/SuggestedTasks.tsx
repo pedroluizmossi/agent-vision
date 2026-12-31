@@ -1,0 +1,63 @@
+import { useTranslation } from "react-i18next";
+import { useNavigate } from "@tanstack/react-router";
+import { ArchiveIcon, CornerDownLeftIcon, LightbulbIcon, SquareArrowOutUpRightIcon, XIcon } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
+import { toast } from "@ui-sdk/react/toast";
+import type { SuggestionAction, Task, TaskSuggestion } from "@/api";
+import { Disclosure } from "@/components/Disclosure";
+import { useResolveSuggestion } from "@/lib/daemon";
+import { openSuggestions } from "@/lib/suggestions";
+
+/** As tarefas que o agent sugeriu (`suggest_task`): nada acontece sem um clique. */
+export function SuggestedTasks({ task }: { task: Task }) {
+  return openSuggestions(task).map((suggestion) => <Suggestion key={suggestion.number} task={task} suggestion={suggestion} />);
+}
+
+function Suggestion({ task, suggestion }: { task: Task; suggestion: TaskSuggestion }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const resolve = useResolveSuggestion();
+  const act = (action: SuggestionAction) =>
+    resolve.mutate({ id: task.id, number: suggestion.number, action }, {
+      onSuccess: (updated) => {
+        const made = updated.suggestions?.find((other) => other.number === suggestion.number)?.task;
+        if (action === "save") toast.success(t("suggestion.saved", { title: suggestion.title }));
+        if (action === "start" && made) {
+          toast.success(t("suggestion.started", { title: suggestion.title }), {
+            action: { label: t("suggestion.see"), onAction: () => void navigate({ to: "/tasks/$taskId", params: { taskId: made }, search: (s) => s }) },
+          });
+        }
+      },
+    });
+  return (
+    <section aria-label={t("suggestion.label", { title: suggestion.title })} className="border-line flex flex-col gap-1.5 rounded-md border p-2">
+      <div className="flex items-start gap-2">
+        <LightbulbIcon aria-hidden className="text-primary mt-0.5 size-4 shrink-0" />
+        <div className="min-w-0 flex-1">
+          <p className="text-muted-fg text-xs">{t("suggestion.heading")}</p>
+          <p className="text-sm font-medium break-words">{suggestion.title}</p>
+          <p className="text-muted-fg text-xs break-words">{suggestion.reason}</p>
+        </div>
+        <Button aria-label={t("suggestion.dismiss")} title={t("suggestion.dismiss")} disabled={resolve.isPending} onClick={() => act("dismiss")}
+          className="text-muted-fg hover:text-fg h-6 shrink-0 border-transparent bg-transparent px-1 shadow-none">
+          <XIcon aria-hidden className="size-3.5" />
+        </Button>
+      </div>
+      <Disclosure className="text-xs" triggerClassName="text-muted-fg p-0 text-xs font-normal" summary={t("suggestion.prompt")}>
+        <p className="text-muted-fg max-h-40 overflow-y-auto break-words whitespace-pre-line">{suggestion.prompt}</p>
+      </Disclosure>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button disabled={resolve.isPending} title={t("suggestion.startHint")} onClick={() => act("start")} className="h-7 px-2 text-xs">
+          <SquareArrowOutUpRightIcon aria-hidden className="size-3.5" /> {t("suggestion.start")}
+        </Button>
+        <Button disabled={resolve.isPending} title={t("suggestion.hereHint")} onClick={() => act("here")} className="h-7 px-2 text-xs">
+          <CornerDownLeftIcon aria-hidden className="size-3.5" /> {t("suggestion.here")}
+        </Button>
+        <Button disabled={resolve.isPending} title={t("suggestion.saveHint")} onClick={() => act("save")} className="h-7 px-2 text-xs">
+          <ArchiveIcon aria-hidden className="size-3.5" /> {t("suggestion.save")}
+        </Button>
+      </div>
+      {resolve.isError && <p role="alert" className="text-failed text-xs">{resolve.error.message}</p>}
+    </section>
+  );
+}

@@ -53,8 +53,8 @@ mostra se ele está segurando agora.
   [aberta no terminal](../guias/app/terminais.md) conta até 15 minutos depois da última coisa que a CLI escreveu na conversa.
 - **O que ainda faz dormir:** fechar a tampa ou suspender à mão pode suspender mesmo assim. Em alguns sistemas Linux acontece o
   contrário, e o pedido de suspender é recusado enquanto o agent trabalha.
-- **A tela** não é mantida ligada pelo agent-vision. No Linux, porém, o pedido também segura a inatividade da sessão, e alguns ambientes
-  usam esse sinal para apagar ou bloquear a tela: neles, bloqueie à mão ao sair de perto.
+- **A tela** apaga e bloqueia como sempre. A exceção é o Linux que recusa segurar o sono (uma sessão remota, por exemplo): ali o agent-vision
+  segura só a inatividade, e alguns ambientes usam esse sinal para apagar ou bloquear a tela.
 - **Requisitos:** no Linux, o `systemd-inhibit` (do systemd); no Windows, nada. Sem ele, ou se o sistema recusar, o bloco mostra
   **Não disponível neste sistema** com o motivo, e o daemon só tenta de novo ao reiniciar ou quando você muda a opção.
 
@@ -295,6 +295,20 @@ para todo o sistema, nas tarefas e conversas novas. Veja [Painéis montados pelo
 | **Interfaces de ferramentas** | Uma linha, Interface inteira, Nada | Uma linha | o que a conversa mostra quando um agent usa uma ferramenta com [interface própria](../guias/app/tarefa.md#interfaces-de-ferramentas). Quem tinha desligado **Mostrar interfaces de MCP Apps** fica com **Nada** |
 | **Abrir subtarefa do índice** | Ao lado, Na tela inteira | Ao lado | onde abre a subtarefa clicada no índice; restaurar o padrão volta também a largura do painel |
 | **Detalhe da conversa** | Normal, Pensamento, Detalhado | Pensamento | o que a conversa mostra: respostas e ferramentas; mais o raciocínio do modelo; ou também as linhas técnicas da CLI. O cabeçalho da conversa muda a mesma opção |
+
+#### Ajudas ao agent
+
+Guardadas pelo daemon, valem para todo o sistema.
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Avisar o agent do que mudou em volta da conversa** | Ligado, Desligado | Ligado | junta à sua mensagem os [avisos ao agent](../guias/app/tarefa.md#avisos-ao-agent): pull request mesclado, outra branch, outra tarefa na pasta, turno cortado e servidor MCP que não abriu |
+| **Deixar o agent sugerir tarefas** | Ligado, Desligado | Ligado | mostra as [tarefas que ele sugere](../guias/app/tarefa.md#sugestões-do-agent) num cartão da conversa |
+| **Fechar o trabalho com resumo e próximos passos** | Ligado, Desligado | Ligado | o [cartão do fim do trabalho](../guias/app/tarefa.md#resumo-e-próximos-passos) |
+| **Continuar quando o limite do plano renovar** | Ligado, Desligado | Desligado | a conversa parada no limite [continua sozinha](../guias/app/tarefa.md#continuar-quando-o-limite-renovar) e gasta do plano sem perguntar na hora |
+
+Uma sessão que já está aberta fica com as ferramentas que recebeu ao abrir. Nela, a mudança nas sugestões e no resumo aparece quando a CLI
+reabrir. Desligar a última opção desmarca as conversas que iam continuar.
 
 ### Editor
 

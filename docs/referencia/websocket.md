@@ -101,6 +101,7 @@ Um `TaskEvent` é `{task_id, seq, ts}` mais os campos do evento, achatados, com 
 | `retry` | `attempt?`, `max?`, `delay_ms?`, `reason?` | O provedor do modelo falhou e a CLI vai tentar de novo. |
 | `context` | `used`, `window?` | Quanto da janela do modelo a conversa ocupa, uma vez por turno, no fim dele. |
 | `user_message` | `text`, `attachments?` | Instrução enviada ao agent: a inicial ou uma continuação. `attachments` lista os arquivos anexados `{name, path, mime}`. |
+| `turn_notes` | `notes` | O que o daemon contou ao agent junto da mensagem de cima ([avisos ao agent](../guias/app/tarefa.md#avisos-ao-agent)): uma lista com `kind` `pull_merged` (`repo`, `number`, `branch`, `worktree`), `branch_changed` (`from`, `to`), `shared_folder` (`tasks: [{id, title}]`), `interrupted` (`commands`) ou `mcp_down` (`servers: [{name, error?}]`). |
 | `delivery` | `items` | O daemon abriu o turno para entregar o resultado de subtarefas: `[{delivery, child, status, summary}]` (`status` nulo: apagada). Não é mensagem do usuário. |
 | `cli_turn` | `summary?` | A CLI abriu um turno sozinha, sem mensagem: um comando que ela deixou em segundo plano acabou (`summary`: o aviso dele). Só na [sessão viva](../conceitos/ciclo-da-tarefa.md#sessão-viva); vai no lugar do `user_message`. |
 | `notice` | `text` | Aviso do daemon sobre o processo da sessão viva: o turno rodou no modo por turno (e por quê), um comando em segundo plano foi encerrado, ou a CLI não aceitou a mudança de esforço. |

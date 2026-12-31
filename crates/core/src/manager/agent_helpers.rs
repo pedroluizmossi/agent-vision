@@ -1,4 +1,4 @@
-//! As ajudas ao agent que o usuário liga e desliga nas Configurações (ADRs 0103 e 0104). Uma chave só em `settings`: ajuda
+//! As ajudas ao agent que o usuário liga e desliga nas Configurações (ADRs 0105 e 0106). Uma chave só em `settings`: ajuda
 //! nova é um campo a mais, com o padrão dela, e o que já estava salvo continua valendo.
 
 use serde::{Deserialize, Serialize};

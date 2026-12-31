@@ -1,4 +1,4 @@
-//! Os avisos que o daemon junta à mensagem do usuário (ADR 0103): o que mudou em volta da conversa e o agent não tem como
+//! Os avisos que o daemon junta à mensagem do usuário (ADR 0105): o que mudou em volta da conversa e o agent não tem como
 //! saber. Aqui ficam os tipos e o texto; quem descobre o que avisar é `manager/turn_notes.rs`.
 //!
 //! - **Avisar não é pedir**: o texto diz ao modelo que o usuário não o escreveu, e nenhum aviso abre turno.
@@ -77,7 +77,7 @@ pub struct TurnMarks {
     /// Os servidores MCP fora do ar já avisados.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub mcp: Vec<String>,
-    /// Quantas vezes seguidas a conversa voltou sozinha depois do limite do plano (ADR 0104).
+    /// Quantas vezes seguidas a conversa voltou sozinha depois do limite do plano (ADR 0106).
     #[serde(skip_serializing_if = "is_zero")]
     pub limit_resumes: u32,
     /// O último turno foi cortado por uma queda, e o agent ainda não sabe.

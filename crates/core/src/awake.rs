@@ -126,8 +126,9 @@ mod sys {
         }
 
         fn hold(&self) -> Result<Box<dyn Hold>, String> {
-            // O polkit pode recusar `sleep` (sessão remota, por exemplo) e aceitar `idle`.
-            let held = open("idle:sleep").or_else(|refused| {
+            // Só `sleep`: `idle` também impediria a tela de apagar e bloquear em alguns ambientes. Ele é a saída quando o
+            // polkit recusa `sleep` (sessão remota, por exemplo).
+            let held = open("sleep").or_else(|refused| {
                 let held = open("idle")?;
                 static TOLD: std::sync::Once = std::sync::Once::new();
                 TOLD.call_once(|| tracing::info!("o sistema só deixou segurar a inatividade, não o sono: {refused}"));

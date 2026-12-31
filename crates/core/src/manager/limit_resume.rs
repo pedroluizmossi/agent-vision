@@ -1,4 +1,4 @@
-//! Continuar sozinho a conversa que parou no limite do plano, quando ele renova (ADR 0104).
+//! Continuar sozinho a conversa que parou no limite do plano, quando ele renova (ADR 0106).
 //!
 //! - **Desligado por padrão** ([`super::agent_helpers`]): gasta do plano sem ninguém pedir na hora.
 //! - **Só com a hora conhecida.** O limite recusado precisa dizer quando renova; um "tente mais tarde" sem hora, ou uma recusa por

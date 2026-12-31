@@ -434,7 +434,7 @@ impl Store {
         json_rows(&self.read(), "SELECT data FROM tasks WHERE status = ?1", [status.as_str()])
     }
 
-    /// As conversas paradas no limite do plano com a volta marcada (ADR 0104).
+    /// As conversas paradas no limite do plano com a volta marcada (ADR 0106).
     pub(crate) fn tasks_with_limit_resume(&self) -> anyhow::Result<Vec<Task>> {
         json_rows(&self.read(), "SELECT data FROM tasks WHERE status = 'failed' AND json_extract(data, '$.limit_resume') IS NOT NULL", [])
     }

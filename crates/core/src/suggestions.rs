@@ -35,7 +35,8 @@ pub enum SuggestionState {
 }
 
 /// O que o usuário faz com uma sugestão aberta.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum SuggestionAction {
     Start,

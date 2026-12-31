@@ -5,6 +5,7 @@ import type { CancelledBy, EventKind, SettingChange, TaskStatus } from "@/api";
 import { requestSummary } from "@/lib/command-results";
 import { toolSummary } from "@/lib/format";
 import { QUESTION_TOOL, questionsOf } from "@/lib/questions";
+import { turnNoteText } from "@/lib/turn-notes";
 import { LEADING_CD } from "@/lib/work-steps";
 
 export type StepKind =
@@ -275,6 +276,8 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
         return step(event.open ? "terminalOpen" : "terminalClosed", event.seq, at, at);
       case "notice":
         return step("notice", event.seq, at, at, { summary: oneLine(event.text) });
+      case "turn_notes":
+        return step("notice", event.seq, at, at, { summary: oneLine(event.notes.map(turnNoteText).join(" · ")) });
       case "background_tasks": {
         // Cada evento traz a lista inteira: o comando começa onde aparece e acaba onde some.
         const listed = new Set(event.tasks.map((task) => task.task_id));

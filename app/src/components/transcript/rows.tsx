@@ -5,11 +5,12 @@ import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { BellIcon, BellRingIcon, ChevronRightIcon, MessageSquareIcon, InboxIcon, InfoIcon, TerminalIcon, WrenchIcon } from "lucide-react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
-import type { DeliveryItem, DeliveryNote, WatchItem } from "@/api";
+import type { DeliveryItem, DeliveryNote, TurnNote, WatchItem } from "@/api";
 import { OpenBeside } from "@/components/SubtaskPanel";
 import { cx } from "@/lib/cx";
 import { shortId, timeOfDay } from "@/lib/format";
 import type { NoticeLine, TechnicalLine } from "@/lib/transcript";
+import { turnNoteText } from "@/lib/turn-notes";
 import { Markdown } from "@/components/Content";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Disclosure } from "@/components/Disclosure";
@@ -168,7 +169,22 @@ export function CliTurnRow({ summary }: { summary?: string }) {
   );
 }
 
-/** Aviso do agent-vision no meio do turno (o turno rodou sem a sessão viva, um comando foi encerrado). */
+/** O que o agent-vision contou ao agent junto da mensagem (ADR 0105). */
+export function TurnNotesRow({ notes }: { notes: TurnNote[] }) {
+  const { t } = useTranslation();
+  return (
+    <div className="text-muted-fg flex items-start gap-2 text-xs">
+      <InfoIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+      <div className="min-w-0 break-words">
+        <span className="text-fg/80 font-medium">{t("turnNotes.title")}</span>
+        {notes.length === 1 ? <> · {turnNoteText(notes[0]!)}</> : (
+          <ul className="list-disc ps-4">{notes.map((note, i) => <li key={i}>{turnNoteText(note)}</li>)}</ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** O daemon pediu a correção de um painel: a linha abre os problemas que o agent recebeu. */
 export function PanelFixRow({ fix }: { fix: { problems: string[]; attempt: number; max: number } }) {
   const { t } = useTranslation();
@@ -184,6 +200,7 @@ export function PanelFixRow({ fix }: { fix: { problems: string[]; attempt: numbe
   );
 }
 
+/** Aviso do agent-vision no meio do turno (o turno rodou sem a sessão viva, um comando foi encerrado). */
 export function NoticeRow({ notice }: { notice: NoticeLine }) {
   const { t } = useTranslation();
   return (

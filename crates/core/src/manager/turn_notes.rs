@@ -1,4 +1,4 @@
-//! O que avisar ao agent junto da mensagem do usuário (ADR 0103). Os tipos e o texto estão em [`crate::turn_notes`].
+//! O que avisar ao agent junto da mensagem do usuário (ADR 0105). Os tipos e o texto estão em [`crate::turn_notes`].
 //!
 //! - **Só numa mensagem que abre uma resposta**: a do meio do turno, o comando de barra e o turno que o próprio daemon abre não
 //!   levam avisos. Quem chama ([`super::runner`]) confere isso.

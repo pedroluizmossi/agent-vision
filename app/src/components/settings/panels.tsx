@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { LabelRulesSettings } from "@/components/LabelRulesSettings";
 import { MaintenancePanel } from "@/components/MaintenancePanel";
+import { AgentHelpersPanel } from "@/components/settings/AgentHelpersPanel";
 import { ApiTokensPanel } from "@/components/settings/ApiTokensPanel";
 import { BenchmarksPanel } from "@/components/settings/BenchmarksPanel";
 import { ConversationPanels } from "@/components/settings/ConversationPanels";
@@ -29,6 +30,7 @@ export const SETTINGS_PANELS: Record<string, (props: { target?: string }) => Rea
   labelRules: () => <LabelRulesSettings />,
   modelLevels: () => <ModelLevelsPanel />,
   agentPanels: () => <ConversationPanels />,
+  agentHelpers: () => <AgentHelpersPanel />,
   assistantLevel: () => <AssistantSettings />,
   bots: () => <BotsPanel />,
   connections: () => <ConnectionsPanel />,

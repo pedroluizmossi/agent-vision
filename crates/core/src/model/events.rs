@@ -64,7 +64,7 @@ pub enum EventKind {
         #[ts(optional)]
         from: Option<Uuid>,
     },
-    /// O que o daemon contou ao agent junto da mensagem de cima (ADR 0103).
+    /// O que o daemon contou ao agent junto da mensagem de cima (ADR 0105).
     TurnNotes {
         notes: Vec<crate::turn_notes::TurnNote>,
     },

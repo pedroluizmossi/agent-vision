@@ -262,7 +262,7 @@ pub(super) async fn resolve_suggestion(State(s): State<AppState>, Path((id, numb
     respond(blocking(&s.manager, move |m| m.resolve_suggestion(id, number, body.action)).await)
 }
 
-/// A conversa parada no limite do plano não continua mais sozinha (ADR 0104).
+/// A conversa parada no limite do plano não continua mais sozinha (ADR 0106).
 pub(super) async fn cancel_limit_resume(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
     respond(blocking(&s.manager, move |m| m.cancel_limit_resume(id)).await)
 }

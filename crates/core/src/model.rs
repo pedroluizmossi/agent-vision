@@ -458,11 +458,11 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub meter: Option<SessionMeter>,
-    /// Parou no limite do plano e continua sozinha quando ele renovar (ADR 0104).
+    /// Parou no limite do plano e continua sozinha quando ele renovar (ADR 0106).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub limit_resume: Option<LimitResume>,
-    /// O que os avisos ao agent comparam e já disseram (ADR 0103).
+    /// O que os avisos ao agent comparam e já disseram (ADR 0105).
     #[serde(default, skip_serializing_if = "is_default")]
     #[ts(optional, as = "Option<crate::turn_notes::TurnMarks>")]
     pub marks: crate::turn_notes::TurnMarks,

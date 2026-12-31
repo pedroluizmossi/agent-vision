@@ -26,7 +26,7 @@ import { ReviewFormCard } from "@/components/ReviewFormCard";
 import { type AgentLink, MessageTime, type TaskResult, type ToolCall, type ToolResult } from "./transcript-parts";
 
 import { CallInStatusLine } from "@/lib/turn-status";
-import { NewDivider, NoticeRow, TechnicalRow } from "./rows";
+import { NewDivider, NoticeRow, TurnNotesRow, TechnicalRow } from "./rows";
 import { ResultCard, TextPart } from "./ResultCard";
 import { SentMessage, SpawnActivity } from "./AgentMessages";
 import { Activity, ToolActivity } from "./Activity";
@@ -83,7 +83,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   );
   const turn = turnOf(message);
   const {
-    streaming, parents = {}, fullChars = {}, toolImages = {}, permissions = [], notices = [], scripts = {}, scriptTitles, patches = {}, spans = {},
+    streaming, parents = {}, fullChars = {}, toolImages = {}, permissions = [], notices = [], turnNotes, scripts = {}, scriptTitles, patches = {}, spans = {},
   } = metadataOf(message) ?? {};
   const copyText = panelsAsText(messageText(message));
   // O que o turno mudou nos arquivos, num resumo só no fim do turno (ou da mensagem, quando o histórico não traz o
@@ -178,6 +178,7 @@ export const AssistantMessage = memo(function AssistantMessage({
     if (p.toolUseId && permissionOf.get(p.toolUseId) === p) continue;
     place(p.at, { key: `permission-${p.requestId}`, node: <PermissionBlock key={`permission-${p.requestId}`} entry={p} taskId={answerTask} attached={false} docked={docked} /> });
   }
+  if (turnNotes) place(0, { key: "turn-notes", node: <TurnNotesRow key="turn-notes" notes={turnNotes} /> });
   for (const n of notices) place(n.at, { key: `notice-${n.seq}`, node: <NoticeRow key={`notice-${n.seq}`} notice={n} /> });
   // Partes a partir desta posição chegaram depois de a mensagem aparecer na tela.
   const firstNew = useRef(arrived ? 0 : message.parts.length);

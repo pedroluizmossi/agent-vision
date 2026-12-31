@@ -3599,6 +3599,11 @@ export type SubtaskLimits = { max_active: SubtaskLimit, max_depth: SubtaskLimit,
  */
 export type SuggestedMode = "default" | "accept_edits";
 
+/**
+ * O que o usuário faz com uma sugestão aberta.
+ */
+export type SuggestionAction = "start" | "here" | "save" | "dismiss";
+
 export type SuggestionState = "open" | "started" | "here" | "saved" | "dismissed";
 
 /**
@@ -3660,11 +3665,11 @@ tokens?: TokenUsage | null,
  */
 usage_by_model?: Array<ModelUsage>, context?: ContextUse, meter?: SessionMeter, 
 /**
- * Parou no limite do plano e continua sozinha quando ele renovar (ADR 0104).
+ * Parou no limite do plano e continua sozinha quando ele renovar (ADR 0106).
  */
 limit_resume?: LimitResume, 
 /**
- * O que os avisos ao agent comparam e já disseram (ADR 0103).
+ * O que os avisos ao agent comparam e já disseram (ADR 0105).
  */
 marks?: TurnMarks, 
 /**
@@ -4510,7 +4515,7 @@ sharing: Array<string>,
  */
 mcp: Array<string>, 
 /**
- * Quantas vezes seguidas a conversa voltou sozinha depois do limite do plano (ADR 0104).
+ * Quantas vezes seguidas a conversa voltou sozinha depois do limite do plano (ADR 0106).
  */
 limit_resumes: number, 
 /**

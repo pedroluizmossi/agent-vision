@@ -389,7 +389,7 @@ async fn wait(ok: impl Fn() -> bool) {
     .expect("a condição não chegou a tempo");
 }
 
-/// O servidor MCP que não abriu é contado na mensagem seguinte, uma vez, e o que só pede login não (ADR 0103).
+/// O servidor MCP que não abriu é contado na mensagem seguinte, uma vez, e o que só pede login não (ADR 0105).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn servidor_mcp_que_nao_abriu_vai_na_mensagem_seguinte() {
     let s = Live::new(limits(4));

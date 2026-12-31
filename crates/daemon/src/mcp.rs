@@ -800,6 +800,45 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
         assert_eq!(manager.get_task(run.id).unwrap().questions[0].answer.as_deref(), Some("B) 9090"));
     }
 
+    /// A tarefa sugerida e o fecho: o agent só os registra, e as opções tiram as ferramentas da lista.
+    #[tokio::test]
+    async fn sugestao_e_fecho_pelo_mcp_so_registram() {
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(),
+            [(av_core::AgentKind::ClaudeCode, std::env::current_exe().unwrap())].into()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        let run = manager.submit(serde_json::from_value(json!({
+            "agent": "claude_code", "prompt": "avulsa", "cwd": dir.path(), "autonomy": "full",
+            "start_at": chrono::Utc::now() + chrono::Duration::days(1)
+        })).unwrap()).unwrap();
+        let (uri, token) = (format!("/mcp/{}", run.id), manager.issue_task_token_for_tests(run.id));
+        let closing = || async {
+            let listed = rpc(&app, &uri, &token, "tools/list", json!({})).await;
+            listed["result"]["tools"].as_array().unwrap().iter()
+                .filter_map(|t| Some((t["name"].as_str()?.to_owned(), t["_meta"]["anthropic/alwaysLoad"] == true)))
+                .filter(|(name, _)| name == "suggest_task" || name == "wrap_up")
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(closing().await, [("suggest_task".to_owned(), false), ("wrap_up".to_owned(), true)]);
+        let suggestion = json!({ "title": "Trocar o parser", "reason": "Falha com aspas.", "prompt": "Troque o parser de src/a.rs." });
+        for (name, arguments, error) in [
+            ("suggest_task", suggestion.clone(), false),
+            ("suggest_task", suggestion, true),
+            ("wrap_up", json!({ "summary": "Os testes passam.", "next_steps": ["Abra o PR"] }), false),
+        ] {
+            let done = rpc(&app, &uri, &token, "tools/call", json!({ "name": name, "arguments": arguments })).await;
+            assert_eq!(done["result"]["isError"], error, "{done}");
+        }
+        let task = manager.get_task(run.id).unwrap();
+        assert!(task.suggestions.len() == 1 && task.suggestions[0].is_open(), "{:?}", task.suggestions);
+        assert_eq!(task.wrap_up.unwrap().next_steps, ["Abra o PR"]);
+        assert!(task.suggestions[0].task.is_none(), "sugerir não abre tarefa");
+
+        let off = av_core::manager::AgentHelpersPatch { suggest_tasks: Some(false), wrap_up: Some(false), ..Default::default() };
+        manager.set_agent_helpers(off).unwrap();
+        assert!(closing().await.is_empty());
+    }
+
     #[tokio::test]
     async fn planejado_mcp_le_backlog_do_projeto_sem_autorizar_escrita_avulsa() {
         use av_core::work::{WorkFields, WorkKind};
@@ -887,7 +926,7 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
         let init = rpc(&app, &uri, &token, "initialize", json!({})).await;
         assert!(init["result"]["instructions"].as_str().unwrap().contains("Ferramentas docs__*"));
         let list = rpc(&app, &uri, &token, "tools/list", json!({})).await;
-        let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).filter(|n| !n.starts_with("question_") && !n.starts_with("watch") && *n != "update_plan").collect();
+        let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).filter(|n| !n.starts_with("question_") && !n.starts_with("watch") && !["update_plan", "suggest_task", "wrap_up"].contains(n)).collect();
         // O servidor fora do ar não derruba os outros; nome inválido fica de fora; com prefixo, `delegate`
         // não colide com a orquestração (que esta tarefa nem recebe).
         assert_eq!(names, ["docs__buscar", "docs__delegate"]);
@@ -1099,7 +1138,7 @@ done"#;
         let mut names: Vec<String> = Vec::new();
         for _ in 0..50 {
             let list = rpc(&app, &uri, &token, "tools/list", json!({})).await;
-            names = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).filter(|n| !n.starts_with("question_") && !n.starts_with("watch")).collect();
+            names = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).filter(|n| !n.starts_with("question_") && !n.starts_with("watch") && n != "suggest_task" && n != "wrap_up").collect();
             if names.iter().any(|n| n.starts_with("fake__")) {
                 break;
             }

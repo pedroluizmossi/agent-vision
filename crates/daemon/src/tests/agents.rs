@@ -195,8 +195,8 @@ async fn mcp_de_tarefa_que_so_le_nao_entrega_nem_aceita_delegacao() {
         Some(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
     };
     let (_, body) = call_with(&app, Method::POST, &uri, rpc(1, "tools/list", json!({})), Some(&token)).await;
-    // Só as perguntas ao usuário e as esperas: nenhuma delas delega nem escreve.
-    let harmless = |name: &str| name.starts_with("question_") || name.starts_with("watch");
+    // Só as perguntas ao usuário, as esperas, a sugestão e o fecho: nenhuma delas delega nem escreve.
+    let harmless = |name: &str| name.starts_with("question_") || name.starts_with("watch") || name == "suggest_task" || name == "wrap_up";
     assert!(body["result"]["tools"].as_array().unwrap().iter().all(|t| harmless(t["name"].as_str().unwrap())), "{body}");
     let delegate = rpc(2, "tools/call", json!({ "name": "delegate", "arguments": { "agent": "claude", "prompt": "x" } }));
     let (_, body) = call_with(&app, Method::POST, &uri, delegate, Some(&token)).await;

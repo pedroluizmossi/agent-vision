@@ -565,6 +565,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ajudas_ao_agent_mudam_uma_a_uma_e_so_pelo_token_mestre() {
+        let manager = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let uri = "/api/agent-helpers";
+        let fresh = json!({ "turn_notes": true, "resume_on_limit": false, "suggest_tasks": true, "wrap_up": true });
+        assert_eq!(call(&app, uri).await, (200.try_into().unwrap(), fresh));
+        let changed = json!({ "turn_notes": true, "resume_on_limit": true, "suggest_tasks": true, "wrap_up": true });
+        assert_eq!(send(&app, Method::PUT, uri, json!({ "resume_on_limit": true }), TEST_TOKEN).await, (200.try_into().unwrap(), changed.clone()));
+        assert_eq!(call(&app, uri).await.1, changed);
+        assert_eq!(send(&app, Method::PUT, uri, json!({ "outra": true }), TEST_TOKEN).await.0, 422);
+
+        let every: Vec<&str> = crate::scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (_, created) = send(&app, Method::POST, "/api/tokens", json!({ "name": "tudo", "scopes": every }), TEST_TOKEN).await;
+        let token = created["token"].as_str().unwrap();
+        let task = uuid::Uuid::new_v4();
+        assert_eq!(send(&app, Method::PUT, uri, json!({ "wrap_up": false }), token).await.0, 403);
+        assert_eq!(send(&app, Method::POST, &format!("/api/tasks/{task}/suggestions/1"), json!({ "action": "start" }), token).await.0, 403);
+        assert_eq!(send(&app, Method::DELETE, &format!("/api/tasks/{task}/limit-resume"), json!({}), token).await.0, 403);
+        // A tarefa não existe, mas a rota chega ao core.
+        assert_eq!(send(&app, Method::POST, &format!("/api/tasks/{task}/suggestions/1"), json!({ "action": "start" }), TEST_TOKEN).await.0, 404);
+        assert_eq!(send(&app, Method::DELETE, &format!("/api/tasks/{task}/limit-resume"), json!({}), TEST_TOKEN).await.0, 404);
+    }
+
+    #[tokio::test]
     async fn worktreeinclude_nasce_ligado_e_so_o_token_mestre_muda() {
         let manager = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
         let app = router(manager, &Config::for_tests());

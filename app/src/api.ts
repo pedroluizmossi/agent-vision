@@ -31,6 +31,11 @@ import type {
   AccountInfo,
   AwakeSettings,
   AwakeStatus,
+  AgentHelpers,
+  SuggestionAction,
+  TaskSuggestion,
+  TurnNote,
+  WrapUp,
   ActiveLine,
   ActiveLineKind,
   ActiveSession,
@@ -331,6 +336,11 @@ export type {
   AccountInfo,
   AwakeSettings,
   AwakeStatus,
+  AgentHelpers,
+  SuggestionAction,
+  TaskSuggestion,
+  TurnNote,
+  WrapUp,
   Attachment,
   Delivery,
   DeliveryReason,
@@ -1993,6 +2003,11 @@ export const api = {
     request<Task>(`/tasks/${id}/questions/${number}/answer`, { method: "POST", body: JSON.stringify(answer) }),
   sendMessage: (id: string, text: string, options: MessageOptions = {}) =>
     request<Task>(`/tasks/${id}/messages`, { method: "POST", body: JSON.stringify({ text, ...options }) }),
+  /** O clique numa tarefa que o agent sugeriu (`suggest_task`). Devolve a tarefa da conversa. */
+  resolveSuggestion: (id: string, number: number, action: SuggestionAction) =>
+    request<Task>(`/tasks/${id}/suggestions/${number}`, { method: "POST", body: JSON.stringify({ action }) }),
+  /** Desmarca a volta sozinha depois do limite do plano (ADR 0106). */
+  cancelLimitResume: (id: string) => request<Task>(`/tasks/${id}/limit-resume`, { method: "DELETE" }),
   /** Tira uma mensagem da fila da conversa sem enviá-la. */
   unqueueMessage: (id: string, item: string) => request<Task>(`/tasks/${id}/queue/${item}`, { method: "DELETE" }),
   /**
@@ -2176,6 +2191,9 @@ export const api = {
   /** Sugestões dos perfis de linguagem para o projeto, menos as já cadastradas. Só sugere. */
   resourceLimits: () => request<ResourceLimitsStatus>("/resource-limits"),
   /** Não deixar o computador dormir com um agent trabalhando: a escolha e o estado de agora. */
+  agentHelpers: () => request<AgentHelpers>("/agent-helpers"),
+  /** Só o que veio muda. */
+  saveAgentHelpers: (change: Partial<AgentHelpers>) => request<AgentHelpers>("/agent-helpers", { method: "PUT", body: JSON.stringify(change) }),
   awake: () => request<AwakeStatus>("/awake"),
   saveAwake: (settings: AwakeSettings) => request<AwakeStatus>("/awake", { method: "PUT", body: JSON.stringify(settings) }),
   /** Se saiu uma versão nova. O daemon guarda a resposta por horas; `refresh` consulta de novo. */

@@ -101,6 +101,7 @@ mostrar nada. Para desligar, use `AV_CODEX_REASONING_SUMMARY=0` ([Variáveis de 
   [segundo plano](../../conceitos/ciclo-da-tarefa.md#sessão-viva) terminou), a resposta abre com a
   linha **O agent voltou a falar sozinho**, que mostra o aviso da CLI. Os avisos do agent-vision no meio de um
   turno (o turno rodou sem a sessão viva, um comando foi encerrado) aparecem como **Aviso do agent-vision**.
+  A linha **Avisado ao agent**, no começo de uma resposta, conta o que ele recebeu [junto da sua mensagem](#avisos-ao-agent).
 - **Linha do tempo**: um bloco por turno, que é um pedido seu ou uma vez em que o agent voltou sozinho. Cada bloco traz a hora,
   a duração, o custo, os erros e uma faixa com o tempo gasto em ferramentas, no modelo, em compactação ou à sua espera.
   O tempo parado entre os turnos não entra. O último turno começa aberto; clicar num bloco (ou **Enter** nele) o abre ou fecha.
@@ -376,6 +377,44 @@ A orientação vai no texto de sistema do agent, e `AV_AGENT_QUESTIONS=0` a desl
 ([Variáveis de ambiente](../../referencia/ambiente.md)). O modelo decide quando perguntar. Uma subtarefa pergunta a quem a
 delegou ([Comunicação entre agents](comunicacao.md)).
 
+## Avisos ao agent
+
+Entre uma mensagem e outra, algo pode mudar sem o agent perceber. O agent-vision conta a ele junto da sua próxima mensagem, e a conversa mostra
+a linha **Avisado ao agent** com o que foi dito. Os avisos são:
+
+| O que aconteceu | O que o agent fica sabendo |
+| --- | --- |
+| O pull request da conversa foi mesclado | que mudanças novas não entram mais nele |
+| A branch da pasta mudou desde a última resposta | a branch de antes e a de agora. Não vale numa [worktree](../../conceitos/worktrees.md), que tem a branch dela |
+| Outra tarefa está trabalhando na mesma pasta | qual é, e que mudanças estranhas podem ser dela. Uma tarefa só leitura não conta |
+| O agent-vision parou no meio do turno anterior | que o turno foi cortado, e quais comandos podem seguir rodando |
+| Um servidor MCP não abriu | qual, para ele não procurar as ferramentas. O que só pede login não conta, e o Oh My Pi [não informa](../../referencia/paridade-entre-clis.md) |
+
+Cada aviso sai uma vez, e volta só se a situação mudar de novo. Ele nunca abre um turno: se você não escrever, nada é enviado. Comandos de barra e
+mensagens que entram no meio do turno vão sem avisos. Para desligar, use **Avisar o agent do que mudou em volta da conversa**
+([Ajudas ao agent](../../referencia/configuracoes-do-app.md#ajudas-ao-agent)).
+
+## Sugestões do agent
+
+Às vezes o agent nota algo que não faz parte do pedido, como um erro noutro arquivo. Em vez de mexer ali, ele sugere uma tarefa, que aparece num
+cartão acima do campo com o motivo e o pedido completo. Nada começa sem o seu clique:
+
+- **Abrir tarefa**: cria uma tarefa separada, com o mesmo agent e modelo. Se a pasta for um repositório Git e a autonomia for **Total**, ela
+  roda isolada numa [worktree](../../conceitos/worktrees.md), e a conversa atual segue como está.
+- **Fazer aqui**: manda o pedido para esta conversa. Com o agent trabalhando, ele espera na [fila](#campo-da-conversa).
+- **Guardar no backlog**: cria um item no [planejamento](backlog.md) do projeto.
+- O **X** dispensa a sugestão. O agent não pode repetir uma que você já resolveu.
+
+Ficam no máximo três abertas por conversa.
+
+### Resumo e próximos passos
+
+Ao fechar um trabalho de várias etapas, o agent pode deixar um cartão com o resultado em uma frase e até três próximos passos. Clicar num passo
+põe o texto no campo da conversa, para você ajustar e enviar. O cartão some quando a conversa segue.
+
+As duas ajudas valem nas conversas que falam com você, e não em subtarefas, bots ou passos de workflow. Para desligar, veja
+[Ajudas ao agent](../../referencia/configuracoes-do-app.md#ajudas-ao-agent).
+
 ## Plano do agent
 
 Quando o agent monta uma lista de passos (a `update_plan` do agent-vision no Claude Code, o plano do
@@ -627,6 +666,15 @@ de uso, login, rede, contexto ou tempo máximo). A tela da tarefa explica e ofer
 
 A causa também aparece no cartão do quadro, na lateral, na tela Tarefas, na comparação, em **Precisa de
 atenção** (visão geral), na notificação, no webhook e na CLI (`av ps`, `av show`, `av wait`).
+
+### Continuar quando o limite renovar
+
+Com **Continuar quando o limite do plano renovar** ligado ([Ajudas ao agent](../../referencia/configuracoes-do-app.md#ajudas-ao-agent), desligado por
+padrão), a conversa que parou no limite do plano continua sozinha, na mesma sessão. O aviso da falha mostra a hora, como **Esta conversa
+continua sozinha às 14:32**, e **Cancelar** desmarca. Mandar uma mensagem, reenviar ou concluir a tarefa também desmarca.
+
+Ela só é marcada quando a CLI diz a hora em que o limite renova, e continua até três vezes seguidas sem uma mensagem sua. Não vale para
+subtarefas nem para uma tarefa que ainda tem tentativas automáticas.
 
 ### Interrompida
 

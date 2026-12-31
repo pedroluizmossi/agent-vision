@@ -54,6 +54,9 @@ import { StartupHelp } from "./StartupHelp";
 import { TurnLine } from "./TurnLine";
 import { CompanionStage } from "./companion/CompanionStage";
 import { taskDraftScope, useDraftState } from "@/lib/drafts";
+import { currentWrapUp } from "@/lib/suggestions";
+import { SuggestedTasks } from "./SuggestedTasks";
+import { WrapUpCard } from "./WrapUpCard";
 import { useTaskDraft } from "@/lib/task-workspace";
 import { catalogName } from "@/lib/model-variants";
 import { answeredAsChosen, changedOptions, NO_OPTIONS, queuedEffort, type LastRequest, type TurnOptions } from "@/lib/task-chat";
@@ -136,6 +139,7 @@ export function Composer({
     [messages, task, tree],
   );
   const shownPlan = visiblePlan(plan, task, running);
+  const wrapUp = currentWrapUp(task, running);
   // O texto atual, lido depois de um `await`: o do render do clique perderia o que foi digitado enquanto isso.
   const textRef = useRef(text);
   textRef.current = text;
@@ -412,6 +416,11 @@ export function Composer({
             )} />
           </section>
         ))}
+        {!blocked && <SuggestedTasks task={task} />}
+        {wrapUp && !blocked && <WrapUpCard wrapUp={wrapUp} onPick={(step) => {
+          if (!textRef.current.includes(step)) appendText(step);
+          requestAnimationFrame(() => formRef.current?.querySelector<HTMLTextAreaElement>(".av-message-box textarea")?.focus());
+        }} />}
         {asked && !running && !blocked && (
           <AnswerOptions asked={asked} disabled={sending} onAnswer={(option) => void deliver(optionAnswer(option), [], {}, () => {})} />
         )}
