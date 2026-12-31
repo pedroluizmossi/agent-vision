@@ -86,7 +86,7 @@ ele fala, e a chave que ele pede. Só depois o botão **Instalar** da leitura cr
 O que chega fica junto do que você já tem, e se edita do mesmo jeito. Nada age sozinho:
 
 - **Servidor MCP:** entra desligado, e a conexão abre em seguida. Escolha de onde vem a chave (o [cofre](../conexoes.md#cofre) ou uma variável do daemon), clique em
-  **Testar** e ligue. A loja nunca traz uma chave.
+  **Testar** e ligue. A loja nunca traz uma chave. Se não der para abrir a conexão na hora, o aviso diz onde ligá-la.
 - **Skill:** não vale em lugar nenhum. Na própria leitura, ou depois em **Configurações → Skills**, marque **Toda tarefa** ou **Terminal**.
 - **Preset:** aparece na lista e só roda quando você o escolhe. A CLI e o modelo são os do [nível](../niveis-de-modelo.md) que o trabalho pede.
 - **Workflow:** entra na sua biblioteca, parado.

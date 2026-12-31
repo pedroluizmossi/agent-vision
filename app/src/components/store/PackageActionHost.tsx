@@ -53,8 +53,11 @@ export function PackageActionHost() {
     const target = record.placed?.find((placed) => placed.item === first.id)?.target;
     if (pkg.installed || !target) return void toast.success(t(pkg.installed ? "store.updated" : "store.installed", { name }));
     if (first.type === "connection") {
-      const connection = (await qc.fetchQuery({ queryKey: ["connections"], queryFn: api.connections })).find((other) => other.name === target);
+      const found = await qc.fetchQuery({ queryKey: ["connections"], queryFn: api.connections }).catch(() => []);
+      const connection = found.find((other) => other.name === target);
       if (connection) runAction("connection.edit", { kind: "connection", connection });
+      // Instalado, mas sem a conexão para abrir: a pessoa precisa saber que ela existe e está desligada.
+      else toast.success(t("store.installed", { name }), { description: t("store.connectionUnread") });
       return;
     }
     const type = first.type as GuideType;
