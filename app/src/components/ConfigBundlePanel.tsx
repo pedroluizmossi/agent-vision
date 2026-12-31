@@ -5,6 +5,7 @@ import { Button } from "@ui-sdk/react/button";
 import { FileInput, FileInputTrigger } from "@ui-sdk/react/file-input";
 import { DownloadIcon, UploadIcon } from "lucide-react";
 import { api, type ImportReport } from "@/api";
+import { saveBlob } from "@/lib/image-actions";
 import { keys } from "@/lib/daemon";
 
 /** Leva presets, bots, vínculos e agendamentos para outra máquina (JSON com referências por
@@ -20,12 +21,7 @@ export function ConfigBundlePanel() {
     setError(null);
     try {
       const bundle = await api.exportConfig();
-      const url = URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "agent-vision-config.json";
-      link.click();
-      URL.revokeObjectURL(url);
+      saveBlob(new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" }), "agent-vision-config.json");
     } catch (e) {
       setError(e instanceof Error ? e.message : "");
     }

@@ -45,6 +45,7 @@ import {
   dailyCsv,
   defaultCsvSeparator,
   detailedCsv,
+  saveCsv,
   type CsvSeparator,
 } from "@/lib/usage-csv";
 import { cx } from "@/lib/cx";
@@ -304,12 +305,7 @@ function CsvMenu({ rows, projects, group, period, separator, label, onSeparatorC
           failed: t("usage.failed"), cost: t("usage.csv.cost"), hours: t("usage.csv.hours"),
         },
       });
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = csvFileName(today);
-    link.click();
-    URL.revokeObjectURL(url);
+    saveCsv(csv, csvFileName(today));
   };
   return (
     <Menu onAction={(value) => download(value as CsvKind)}>

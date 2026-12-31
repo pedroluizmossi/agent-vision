@@ -98,6 +98,9 @@ test("a visão do projeto exporta as tarefas dele em CSV com ponto e vírgula", 
   fireEvent.click(await screen.findByRole("button", { name: "Exportar tarefas (CSV)" }));
   await waitFor(() => expect(csv).toHaveBeenCalledWith({ project: "p1", chat: "all", chat_kind: "panel" }, ";"));
   await waitFor(() => expect(created).toHaveBeenCalled());
+  // O texto que veio do daemon já perdeu o BOM; o arquivo precisa dele para o Excel ler os acentos.
+  const saved = created.mock.calls[0] as unknown as [Blob];
+  expect([...new Uint8Array(await saved[0].arrayBuffer())].slice(0, 3)).toEqual([0xef, 0xbb, 0xbf]);
 });
 
 test("Arquivos abre o plugin que mostra os do projeto e, sem ele, os plugins da Loja", async () => {

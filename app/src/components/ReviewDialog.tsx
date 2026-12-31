@@ -24,6 +24,7 @@ import {
 } from "@ui-sdk/react/dialog";
 import { toast } from "@ui-sdk/react/toast";
 import { api, isIdle, isSettled, type FileDiff, type Task, type TaskWorktree } from "@/api";
+import { saveBlob } from "@/lib/image-actions";
 import { canResume } from "@/lib/bulk";
 import { refreshTaskCommands } from "@/lib/command-results";
 import { isStartUnknown, useDiscardWorktree, useMergeWorktree, useTaskReview } from "@/lib/daemon";
@@ -75,12 +76,7 @@ export function ReviewDialog({
   const canComment = active && canResume(task);
   const downloadPatch = async () => {
     try {
-      const url = URL.createObjectURL(await api.taskPatch(task.id));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `tarefa-${task.id.slice(0, 8)}.patch`;
-      link.click();
-      URL.revokeObjectURL(url);
+      saveBlob(await api.taskPatch(task.id), `${t("export.taskFile")}-${task.id.slice(0, 8)}.patch`);
     } catch (e) {
       toast.error(t("review.patchError"), { description: e instanceof Error ? e.message : undefined });
     }

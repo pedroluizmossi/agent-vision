@@ -20,7 +20,7 @@ import {
   botOptions, filterTable, hasFilters, labelOptions, modelOptions, sortTasks, tableCsv, tableCsvName,
   type Sort, type SortKey, type TableFilters, type TablePeriod,
 } from "@/lib/task-table";
-import { defaultCsvSeparator } from "@/lib/usage-csv";
+import { defaultCsvSeparator, saveCsv } from "@/lib/usage-csv";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { BrandDot, STATUS_BG, StatusBadge } from "./StatusBadge";
 import { EntityAvatar } from "./EntityAvatar";
@@ -83,12 +83,7 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
       agent: (a) => AGENT_LABEL[a],
       costMode,
     });
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = tableCsvName(new Date(now));
-    link.click();
-    URL.revokeObjectURL(url);
+    saveCsv(csv, tableCsvName(new Date(now)));
   };
 
   return (
