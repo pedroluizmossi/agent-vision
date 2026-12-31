@@ -207,6 +207,56 @@ test("arrastar uma aba inativa muda a ordem, com as abas deslizando, sem navegar
   expect(JSON.parse(localStorage.getItem("av.workbenchTabs")!).tabs[0].key).toBe("/tasks/task-b");
 });
 
+test("arrastar o nome do grupo leva o grupo inteiro, e soltar não o recolhe", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const items = [...(this.closest("[role=tablist]")?.querySelectorAll("[data-flip-id]") ?? [])];
+    return items.includes(this) ? new DOMRect(items.indexOf(this) * 100, 0, 100, 32) : new DOMRect();
+  });
+  const [a, b] = ["/tasks/task-a", "/tasks/task-b"].map((key) => ({ key, href: key }));
+  localStorage.setItem("av.workbenchTabs", JSON.stringify({
+    tabs: [{ ...a, group: "g" }, b], groups: [{ id: "g", title: "Loja", color: "blue" }], activeKey: "/tasks/task-b", splitKey: null,
+  }));
+  workbenchTabs.reset();
+  renderApp(["/tasks/task-b"]);
+  const chip = await screen.findByRole("button", { name: /^Grupo Loja/ });
+  const piece = (key: string) => document.querySelector<HTMLElement>(key)!.style.transform;
+  chip.setPointerCapture = vi.fn();
+  const pointer = { pointerId: 1, pointerType: "mouse", button: 0 };
+  fireEvent.pointerDown(chip, { ...pointer, clientX: 10 });
+  fireEvent.pointerMove(chip, { ...pointer, clientX: 90 });
+  expect(["[data-tab-group]", '[data-tab-key="/tasks/task-a"]', '[data-tab-key="/tasks/task-b"]'].map(piece)).toEqual(["translateX(80px)", "translateX(80px)", "translateX(-200px)"]);
+  fireEvent.pointerUp(chip, { ...pointer, clientX: 90 });
+  fireEvent.click(chip, { detail: 1 });
+  const { tabs, groups } = workbenchTabs.get();
+  expect([tabs.map((tab) => tab.key), groups[0]!.collapsed]).toEqual([["/tasks/task-b", "/tasks/task-a"], undefined]);
+});
+
+test("arrastar um grupo depois de um recolhido criado mais tarde leva as abas dele junto", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const items = [...(this.closest("[role=tablist]")?.querySelectorAll("[data-flip-id]") ?? [])];
+    return items.includes(this) ? new DOMRect(items.indexOf(this) * 100, 0, 100, 32) : new DOMRect();
+  });
+  const tab = (id: string, group?: string) => ({ key: `/tasks/${id}`, href: `/tasks/${id}`, group });
+  // Na barra, "Docs" vem antes; na lista gravada, que segue a criação, vem depois.
+  localStorage.setItem("av.workbenchTabs", JSON.stringify({
+    tabs: [tab("task-c", "docs"), tab("task-a", "loja"), tab("task-b")],
+    groups: [{ id: "loja", title: "Loja", color: "blue" }, { id: "docs", title: "Docs", color: "pink", collapsed: true }],
+    activeKey: "/tasks/task-b", splitKey: null,
+  }));
+  workbenchTabs.reset();
+  renderApp(["/tasks/task-b"]);
+  const chip = await screen.findByRole("button", { name: /^Grupo Loja/ });
+  const piece = (key: string) => document.querySelector<HTMLElement>(key)!.style.transform;
+  chip.setPointerCapture = vi.fn();
+  const pointer = { pointerId: 1, pointerType: "mouse", button: 0 };
+  fireEvent.pointerDown(chip, { ...pointer, clientX: 110 });
+  fireEvent.pointerMove(chip, { ...pointer, clientX: 190 });
+  expect(['[data-tab-group="docs"]', '[data-tab-group="loja"]', '[data-tab-key="/tasks/task-a"]', '[data-tab-key="/tasks/task-b"]'].map(piece))
+    .toEqual(["", "translateX(80px)", "translateX(80px)", "translateX(-200px)"]);
+  fireEvent.pointerUp(chip, { ...pointer, clientX: 190 });
+  expect(workbenchTabs.get().tabs.map(({ key }) => key)).toEqual(["/tasks/task-c", "/tasks/task-b", "/tasks/task-a"]);
+});
+
 /** Duas conversas abertas, com a segunda na visão principal. */
 async function twoTabs() {
   const { router } = renderApp(["/tasks/task-a"]);
@@ -342,4 +392,33 @@ test("as setas andam pelas abas sem abrir nada até a escolha", async () => {
   // O Enter num botão chega como clique, que o jsdom não gera sozinho.
   fireEvent.click(first);
   await waitFor(() => expect(router.state.location.pathname).toBe("/tasks/task-a"));
+});
+
+test("o menu da aba cria um grupo, que ganha nome e cor, recolhe e se desfaz", async () => {
+  const { first, bar, names } = await twoTabs();
+  fireEvent.contextMenu(first);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Adicionar a um novo grupo" }));
+  // O editor abre com o campo do nome, como no navegador.
+  fireEvent.input(await screen.findByRole("textbox", { name: "Nome do grupo" }), { target: { value: "Loja" } });
+  fireEvent.click(screen.getByRole("button", { name: "Rosa" }));
+  expect(screen.getByRole("button", { name: "Rosa" }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "Nome do grupo" }), { key: "Enter" });
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Nome do grupo" })).toBeNull());
+
+  const chip = within(bar).getByRole("button", { name: "Grupo Loja, 1 aba" });
+  fireEvent.click(chip);
+  expect(chip.getAttribute("aria-expanded")).toBe("false");
+  expect(names()).toEqual(["Refatorar API"]);
+
+  // Outra aba entra no grupo recolhido e continua à vista por ser a da tela.
+  fireEvent.contextMenu(within(bar).getByRole("tab", { name: "Refatorar API" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Adicionar ao grupo" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Loja" }));
+  await waitFor(() => expect(within(bar).getByRole("button", { name: "Grupo Loja, 2 abas" })).toBeTruthy());
+  expect(names()).toEqual(["Refatorar API"]);
+
+  fireEvent.contextMenu(within(bar).getByRole("button", { name: "Grupo Loja, 2 abas" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Desagrupar" }));
+  await waitFor(() => expect(names()).toEqual(["Corrigir login", "Refatorar API"]));
+  expect(within(bar).queryByRole("button", { name: /^Grupo/ })).toBeNull();
 });

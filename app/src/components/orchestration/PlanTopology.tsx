@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  BaseEdge,
   Background,
   BackgroundVariant,
   Handle,
@@ -9,6 +10,7 @@ import {
   ReactFlowProvider,
   useReactFlow,
   type Edge,
+  type EdgeProps,
   type Node,
   type NodeProps,
 } from "@xyflow/react";
@@ -31,6 +33,7 @@ import { AGENT_BRAND } from "@/lib/brands";
 import { count, elapsed, money } from "@/lib/format";
 import { useNow } from "@/hooks/use-now";
 import { cx } from "@/lib/cx";
+import { PORT_TOP, layoutGraph, routePath, withoutImplied, type Lane, type PlanBox, type PlanLink } from "@/lib/plan-layout";
 import { AgentFace } from "../TaskFace";
 import { itemStageLabel, itemVisualState } from "./SegmentedProgress";
 import { PlainButton } from "@/components/PlainButton";
@@ -65,6 +68,13 @@ type LeadNodeType = Node<LeadNodeData, "lead">;
 type ItemNodeType = Node<ItemNodeData, "item">;
 type FinishNodeType = Node<FinishNodeData, "finish">;
 type TopoNode = LeadNodeType | ItemNodeType | FinishNodeType;
+type RouteEdgeType = Edge<{ route: Lane[]; vertical: boolean }, "route">;
+
+/** Um ponto de ligação. Na horizontal ele tem altura fixa: no meio do cartão, cada altura diferente entortaria a linha. */
+function Port({ side, vertical }: { side: "in" | "out"; vertical: boolean }) {
+  const position = side === "in" ? (vertical ? Position.Top : Position.Left) : vertical ? Position.Bottom : Position.Right;
+  return <Handle type={side === "in" ? "target" : "source"} position={position} id={side} isConnectable={false} style={vertical ? undefined : { top: PORT_TOP }} />;
+}
 
 function LiveTool({ tool }: { tool: NonNullable<PlanState["tasks"][number]["tool"]> }) {
   const { t } = useTranslation();
@@ -115,7 +125,7 @@ function LeadNode({ data }: NodeProps<LeadNodeType>) {
       data-state={state}
       data-brand={leader ? AGENT_BRAND[leader.agent] : undefined}
     >
-      <Handle type="source" position={data.vertical ? Position.Bottom : Position.Right} id="out" isConnectable={false} />
+      <Port side="out" vertical={data.vertical} />
       <span aria-hidden className={cx("orch-accent", leader ? "bg-brand" : "bg-primary")} data-brand={leader ? AGENT_BRAND[leader.agent] : undefined} />
       <PlainButton
         onClick={onSelect}
@@ -162,8 +172,8 @@ function ItemNode({ data }: NodeProps<ItemNodeType>) {
       data-state={state}
       data-brand={owner ? AGENT_BRAND[owner.agent] : undefined}
     >
-      <Handle type="target" position={data.vertical ? Position.Top : Position.Left} id="in" isConnectable={false} />
-      <Handle type="source" position={data.vertical ? Position.Bottom : Position.Right} id="out" isConnectable={false} />
+      <Port side="in" vertical={data.vertical} />
+      <Port side="out" vertical={data.vertical} />
       <span aria-hidden className={cx("orch-accent", STATE_ACCENT[state])} />
       <PlainButton
         onClick={onSelect}
@@ -208,8 +218,8 @@ function FinishNode({ data }: NodeProps<FinishNodeType>) {
   const Icon = STATE_ICON[state];
   return (
     <div className="orch-node" data-selected={selected} data-state={state}>
-      <Handle type="target" position={data.vertical ? Position.Top : Position.Left} id="in" isConnectable={false} />
-      <Handle type="source" position={data.vertical ? Position.Bottom : Position.Right} id="out" isConnectable={false} />
+      <Port side="in" vertical={data.vertical} />
+      <Port side="out" vertical={data.vertical} />
       <span aria-hidden className={cx("orch-accent", STATE_ACCENT[state])} />
       <PlainButton
         onClick={onSelect}
@@ -229,142 +239,94 @@ function FinishNode({ data }: NodeProps<FinishNodeType>) {
   );
 }
 
+function RouteEdge({ id, data, sourceX, sourceY, style, markerEnd }: EdgeProps<RouteEdgeType>) {
+  if (!data) return null;
+  const { route, vertical } = data;
+  return <BaseEdge id={id} path={routePath(route, vertical, vertical ? sourceY : sourceX)} style={style} markerEnd={markerEnd} />;
+}
+
 const nodeTypes = { lead: LeadNode, item: ItemNode, finish: FinishNode };
+const edgeTypes = { route: RouteEdge };
 // Embaixo, o espaço dos botões de zoom.
 const FIT_OPTIONS = { padding: { top: "20px", x: "20px", bottom: "60px" }, maxZoom: 1.15 } as const;
 
-/** Calcula camadas topológicas a partir das dependências das entregas: da esquerda para a direita ou, numa coluna alta, de cima para baixo. */
-function layoutPlan(plan: PlanState, selectedId: string, onSelect: (id: string) => void, vertical: boolean): { nodes: TopoNode[]; edges: Edge[] } {
-  const tasks = plan.items.filter((item) => item.kind === "task");
-  const ids = new Set(tasks.map((t) => t.id));
-  const depth = new Map<string, number>();
+const strokeOf = (active: boolean, done: boolean, waiting: boolean, idle: string) =>
+  active ? "var(--color-running)"
+    : done ? "color-mix(in oklch, var(--color-completed) 70%, var(--color-line))"
+      : waiting ? "color-mix(in oklch, var(--color-waiting) 70%, var(--color-line))"
+        : idle;
 
+/** Os cartões e as linhas do plano. Uma dependência que outra já conta não vira linha: a lista completa está no painel da entrega. */
+export function layoutPlan(plan: PlanState, selectedId: string, onSelect: (id: string) => void, vertical: boolean): { nodes: TopoNode[]; edges: RouteEdgeType[] } {
+  const tasks = plan.items.filter((item) => item.kind === "task");
+  const byId = new Map(tasks.map((task) => [task.id, task]));
+  const depth = new Map<string, number>();
   const computeDepth = (id: string, visiting = new Set<string>()): number => {
     const cached = depth.get(id);
     if (cached != null) return cached;
     if (visiting.has(id)) return 1;
     visiting.add(id);
-    const item = tasks.find((t) => t.id === id);
-    const deps = (item?.dependencies ?? []).filter((d) => ids.has(d));
+    const deps = byId.get(id)!.dependencies.filter((d) => byId.has(d));
     const d = deps.length ? Math.max(...deps.map((dep) => computeDepth(dep, visiting))) + 1 : 1;
     depth.set(id, d);
     return d;
   };
-
   for (const task of tasks) computeDepth(task.id);
 
-  const columns = new Map<number, PlanState["items"][number][]>();
-  for (const task of tasks) {
-    const col = depth.get(task.id) ?? 1;
-    const list = columns.get(col) ?? [];
-    list.push(task);
-    columns.set(col, list);
-  }
-
-  const colGap = 310;
-  const rowGap = 132;
-  const maxRows = Math.max(1, ...Array.from(columns.values(), (list) => list.length));
-  const totalHeight = (maxRows - 1) * rowGap;
-
-  const nodes: TopoNode[] = [
-    {
-      id: LEAD_NODE_ID,
-      type: "lead",
-      position: { x: 0, y: totalHeight / 2 },
-      draggable: false,
-      data: { vertical, plan, selected: selectedId === LEAD_NODE_ID, onSelect: () => onSelect(LEAD_NODE_ID) },
-    },
+  const boxes: PlanBox[] = [
+    { id: LEAD_NODE_ID, layer: 0, lead: true },
+    ...tasks.map((task) => ({ id: task.id, layer: depth.get(task.id)! })),
   ];
-
-  for (const [col, list] of [...columns.entries()].sort((a, b) => a[0] - b[0])) {
-    const colHeight = (list.length - 1) * rowGap;
-    const startY = (totalHeight - colHeight) / 2;
-    list.forEach((item, idx) => {
-      nodes.push({
-        id: item.id,
-        type: "item",
-        position: { x: col * colGap + 24, y: startY + idx * rowGap },
-        draggable: false,
-        data: { vertical, plan, item, selected: selectedId === item.id, onSelect: () => onSelect(item.id) },
-      });
-    });
-  }
-
-  const edges: Edge[] = [];
+  const all: (PlanLink & { stroke: string; active: boolean })[] = [];
   for (const item of tasks) {
     const state = itemVisualState(plan, item);
-    const deps = item.dependencies.filter((d) => ids.has(d));
-    const sources = deps.length ? deps : [LEAD_NODE_ID];
-    for (const source of sources) {
-      const sourceItem = tasks.find((t) => t.id === source);
-      const done = sourceItem ? sourceItem.status === "accepted" : state === "accepted";
+    // Numa dependência em círculo, que o daemon recusa, a volta não tem para onde ir no desenho.
+    const deps = item.dependencies.filter((d) => byId.has(d) && depth.get(d)! < depth.get(item.id)!);
+    for (const source of deps.length ? deps : [LEAD_NODE_ID]) {
+      const done = (byId.get(source)?.status ?? item.status) === "accepted";
       const active = state === "running";
-      const stroke = active
-        ? "var(--color-running)"
-        : done
-          ? "color-mix(in oklch, var(--color-completed) 70%, var(--color-line))"
-          : state === "review"
-            ? "color-mix(in oklch, var(--color-waiting) 70%, var(--color-line))"
-            : "color-mix(in oklch, var(--color-fg) 24%, var(--color-line))";
-      edges.push({
-        id: `${source}->${item.id}`,
-        source,
-        target: item.id,
-        type: "smoothstep",
-        className: active ? "orch-edge-active" : undefined,
-        style: { stroke, strokeWidth: active ? 2 : 1.5 },
-        markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: stroke },
-      });
+      all.push({ source, target: item.id, active,
+        stroke: strokeOf(active, done, state === "review", "color-mix(in oklch, var(--color-fg) 24%, var(--color-line))") });
     }
   }
 
-  // Etapas pós-plano (on_finish) conectadas em sequência após as últimas entregas.
+  // Etapas pós-plano (on_finish), em sequência depois das últimas entregas.
   const finishRuns = plan.finish_runs ?? [];
-  if (finishRuns.length > 0) {
-    const maxCol = Math.max(1, ...columns.keys());
-    const dependents = new Set(tasks.flatMap((t) => t.dependencies));
-    const leaves = tasks.filter((t) => !dependents.has(t.id)).map((t) => t.id);
-    const leafSources = leaves.length > 0 ? leaves : [LEAD_NODE_ID];
-    let prevSources = leafSources;
-    finishRuns.forEach((run, idx) => {
-      const nodeId = `${FINISH_NODE_PREFIX}${run.stage_id}`;
-      nodes.push({
-        id: nodeId,
-        type: "finish",
-        position: { x: (maxCol + 1 + idx) * colGap + 24, y: totalHeight / 2 },
-        draggable: false,
-        data: { vertical, run, selected: selectedId === nodeId, onSelect: () => onSelect(nodeId) },
-      });
-      const active = run.status === "running";
-      const stroke = active
-        ? "var(--color-running)"
-        : run.status === "done"
-          ? "color-mix(in oklch, var(--color-completed) 70%, var(--color-line))"
-          : run.status === "waiting_approval"
-            ? "color-mix(in oklch, var(--color-waiting) 70%, var(--color-line))"
-            : "color-mix(in oklch, var(--color-primary) 45%, var(--color-line))";
-      for (const source of prevSources) {
-        edges.push({
-          id: `${source}->${nodeId}`,
-          source,
-          target: nodeId,
-          type: "smoothstep",
-          className: active ? "orch-edge-active" : undefined,
-          style: { stroke, strokeWidth: active ? 2 : 1.5 },
-          markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: stroke },
-        });
-      }
-      prevSources = [nodeId];
-    });
-  }
+  const dependents = new Set(tasks.flatMap((task) => task.dependencies));
+  const leaves = tasks.filter((task) => !dependents.has(task.id)).map((task) => task.id);
+  let sources = leaves.length > 0 ? leaves : [LEAD_NODE_ID];
+  const lastLayer = Math.max(0, ...depth.values());
+  finishRuns.forEach((run, i) => {
+    const target = FINISH_NODE_PREFIX + run.stage_id;
+    boxes.push({ id: target, layer: lastLayer + 1 + i });
+    const active = run.status === "running";
+    const stroke = strokeOf(active, run.status === "done", run.status === "waiting_approval", "color-mix(in oklch, var(--color-primary) 45%, var(--color-line))");
+    for (const source of sources) all.push({ source, target, active, stroke });
+    sources = [target];
+  });
 
-  if (vertical) {
-    // As camadas descem, e as entregas da mesma camada ficam lado a lado.
-    for (const node of nodes) {
-      const lead = node.type === "lead" ? 10 : 0; // O cartão do coordenador é mais largo.
-      node.position = { x: (node.position.y / rowGap) * 290 - lead, y: (node.position.x / colGap) * 160 };
-    }
-  }
+  const links = withoutImplied(all);
+  const { positions, routes } = layoutGraph(boxes, links, vertical);
+  const place = (id: string) => ({ id, position: positions.get(id)!, draggable: false });
+  const common = (id: string) => ({ vertical, selected: selectedId === id, onSelect: () => onSelect(id) });
+  const nodes: TopoNode[] = [
+    { ...place(LEAD_NODE_ID), type: "lead", data: { ...common(LEAD_NODE_ID), plan } },
+    ...tasks.map((item): TopoNode => ({ ...place(item.id), type: "item", data: { ...common(item.id), plan, item } })),
+    ...finishRuns.map((run): TopoNode => {
+      const id = FINISH_NODE_PREFIX + run.stage_id;
+      return { ...place(id), type: "finish", data: { ...common(id), run } };
+    }),
+  ];
+  const edges = links.map(({ source, target, stroke, active }, i): RouteEdgeType => ({
+    id: `${source}->${target}`,
+    source,
+    target,
+    type: "route",
+    data: { route: routes[i]!, vertical },
+    className: active ? "orch-edge-active" : undefined,
+    style: { stroke, strokeWidth: active ? 2 : 1.5 },
+    markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: stroke },
+  }));
   return { nodes, edges };
 }
 
@@ -430,6 +392,7 @@ function TopologyInner({
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         fitView
         fitViewOptions={FIT_OPTIONS}
         minZoom={0.2}

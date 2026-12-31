@@ -245,7 +245,8 @@ sequenceDiagram
   [Worktrees](../conceitos/worktrees.md#subtarefas).
 - **Mesclar ou descartar espera o revisor:** enquanto uma revisão da subtarefa (a automática ou a pedida com
   `review`) está na fila ou rodando na worktree dela, `merge` e `discard` são recusados. Com a revisão terminada,
-  os dois fecham a sessão do revisor.
+  os dois fecham a sessão do revisor. O `review` também serve para testar o que ainda não foi mesclado: é assim que o
+  [Tech lead](presets-e-modelos.md#presets-padrão) manda o Testador usar a mudança dentro da worktree dela.
 - **Um agent só enxerga e controla as subtarefas que ele mesmo delegou.**
 - **Presets:** uma tarefa com **Pode delegar para** só delega para esses presets; sem preset, ela delega a
   qualquer preset ou agent. Com `preset` e um `agent` diferente do dele, o modelo e o esforço do preset ficam de

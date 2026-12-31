@@ -67,6 +67,8 @@ export function PlanBox({ plan, running, task, onDismissed, children }: {
           <ListChecksIcon aria-hidden className="size-3.5 shrink-0" />
           <span className={cx("font-medium", !ended && "text-fg/80")}>{t(ended ? "plan.ended" : "plan.title", { done, total: items.length })}</span>
           {now && !open && <span className="min-w-0 truncate">· {now.text}</span>}
+          {/* Só para os olhos: a quem ouve, o botão já diz se está aberto. */}
+          <span aria-hidden className="ms-auto shrink-0 ps-2 underline-offset-2 group-hover:underline">{t(open ? "assistant.actions.minimize" : "plan.expand")}</span>
         </CollapsibleTrigger>
         {!running && (
           <Button
