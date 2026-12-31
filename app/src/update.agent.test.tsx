@@ -306,3 +306,11 @@ test("a versão fica no rodapé das configurações e leva às novidades", async
   await press("agent-vision 0.27.0 0.28.0 disponível");
   await screen.findByRole("dialog", { name: "Novidades" });
 });
+
+test("o aviso de andamento que falha não deixa o download preso", async () => {
+  desktop(deb);
+  (window as unknown as { __TAURI__: { event: { listen: unknown } } }).__TAURI__.event.listen = async () => { throw new Error("sem eventos"); };
+  await updater.download();
+  expect(updater.get()).toMatchObject({ phase: "idle", error: "sem eventos" });
+  updater.reset();
+});

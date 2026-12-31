@@ -56,8 +56,9 @@ export const updater = {
     const desktop = tauri();
     if (!desktop || state.phase !== "idle") return;
     patch({ phase: "downloading", downloaded: 0, total: null, error: null });
-    const stop = await desktop.event?.listen<{ downloaded: number; total: number | null }>(PROGRESS, ({ payload }) => patch(payload));
+    let stop: (() => void) | undefined;
     try {
+      stop = await desktop.event?.listen<{ downloaded: number; total: number | null }>(PROGRESS, ({ payload }) => patch(payload));
       const version = await desktop.core.invoke<string | null>("update_download");
       patch(version ? { phase: "ready", version } : IDLE);
     } catch (e) {

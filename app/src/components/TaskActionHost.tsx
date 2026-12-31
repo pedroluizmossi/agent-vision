@@ -30,7 +30,6 @@ import { ReviewDialog } from "./ReviewDialog";
 import { AsideDialog, ForkDialog } from "./SessionDialogs";
 import { SourceCommentDialog } from "./SourceCommentDialog";
 import { exportTask, type ExportAction } from "./TaskExport";
-import { taskTitle } from "@/lib/task-actions";
 import { taskSearch } from "./board/executions/list-view";
 
 type Modal = { kind: "cancel" | "review"; task: TaskData } | { kind: "delete" | "rename" | "fork" | "pull"; task: Task }
@@ -108,7 +107,7 @@ export function TaskActionHost() {
     else toast.success(t("home.retried"));
   }, error("task.retryError")), "retry");
   handleData("task.merge", (task) => track(`merge:${task.id}`, () => merge.mutateAsync(task.id))
-    .then(() => void toast.success(t("board.merged", { title: taskTitle(task) })), error("review.mergeError")), "merge");
+    .then(() => void toast.success(t("board.merged", { title: taskName(task) })), error("review.mergeError")), "merge");
   // Commits de fora no branch do PR: o daemon avisa (`publish_warn`) e refazer o branch pede confirmação.
   const publishPull = (task: Task, rebuild?: boolean) => track(`pull:${task.id}`, () => pull.publish(task.id, rebuild ? { rebuild } : undefined))
     .then((saved) => void toast.success(t("pull.updated", { number: saved.pull?.number })), (e: Error) => {
