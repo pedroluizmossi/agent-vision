@@ -518,7 +518,8 @@ function OpenFiles({ files }: { files: FilesContext }) {
             );
           })}
         </TabsList>
-        {current && <OpenFile key={current.path} files={files} tab={current} />}
+        {/* O escopo entra na chave: no editor do centro, o mesmo caminho em outro projeto é outro arquivo. */}
+        {current && <OpenFile key={`${scope.kind}:${scope.id}:${current.path}`} files={files} tab={current} />}
       </Tabs>
       <CloseDraftsDialog files={files} paths={asking} onClose={() => setAsking([])} onDiscard={discard} />
     </section>
