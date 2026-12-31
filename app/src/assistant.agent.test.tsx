@@ -469,3 +469,17 @@ test("a aprovação do pull request mostra o título e a descrição que vão sa
   expect(within(first).getByRole("region", { name: "Descrição (Markdown)" }).textContent).toBe("## Resultado\n\n<!-- cru --> Feito.");
   expect(within(second).getByText("O título e a descrição ficam como estão.")).toBeTruthy();
 });
+
+test("o fim de um pedido aprovado é uma linha que abre, e não o texto cru do daemon num balão do usuário", async () => {
+  const text = '[agent-vision] O usuário aprovou: Cadastrar o projeto Loja em /home/dev/loja.\n\nResultado:\n{"id":"abc"}';
+  vi.spyOn(api, "events").mockResolvedValue([
+    { task_id: chat.id, seq: 1, ts: "2026-12-14T00:00:01Z", type: "user_message", text: "cadastra a loja" },
+    { task_id: chat.id, seq: 2, ts: "2026-12-14T00:01:00Z", type: "user_message", text },
+  ] as never);
+  renderApp(`/chat/${chat.id}`);
+  const row = await screen.findByRole("button", { name: /Aprovado · Cadastrar o projeto Loja/ });
+  expect(screen.queryByText(/Resultado:/)).toBeNull();
+  fireEvent.click(row);
+  expect(await screen.findByText(/"id":"abc"/)).toBeTruthy();
+  expect(screen.queryByText(/\[agent-vision\]/)).toBeNull();
+});

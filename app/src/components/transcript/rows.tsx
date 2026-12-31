@@ -3,11 +3,12 @@
 import { Fragment, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { BellIcon, BellRingIcon, ChevronRightIcon, MessageSquareIcon, InboxIcon, InfoIcon, TerminalIcon, WrenchIcon } from "lucide-react";
+import { BellIcon, BellRingIcon, CheckIcon, ChevronRightIcon, ClockIcon, MessageSquareIcon, InboxIcon, InfoIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon, XIcon } from "lucide-react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import type { DeliveryItem, DeliveryNote, WatchItem } from "@/api";
 import { OpenBeside } from "@/components/SubtaskPanel";
 import { cx } from "@/lib/cx";
+import type { DaemonNote } from "@/lib/daemon-notes";
 import { shortId, timeOfDay } from "@/lib/format";
 import type { NoticeLine, TechnicalLine } from "@/lib/transcript";
 import { Markdown } from "@/components/Content";
@@ -102,6 +103,26 @@ export function DeliveryRow({ items, notes = [], taskLabel, taskFace }: {
             </li>
           ))}
         </ul>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
+const OUTCOME_ICON = { approved: CheckIcon, approvedFailed: TriangleAlertIcon, denied: XIcon, expired: ClockIcon };
+
+/** O fim de um pedido do assistente: o que o clique decidiu, numa linha. O texto que o agent recebeu fica dentro. */
+export function OutcomeRow({ note, subject, text }: { note: Exclude<DaemonNote, "answer">; subject: string; text: string }) {
+  const { t } = useTranslation();
+  const Icon = OUTCOME_ICON[note];
+  return (
+    <Collapsible className="border-line rounded-lg border">
+      <CollapsibleTrigger className="text-muted-fg hover:text-fg group flex h-auto w-full items-center gap-2 border-0 bg-transparent px-3 py-2 text-start text-xs">
+        <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
+        <Icon aria-hidden className={cx("size-3.5 shrink-0", note === "approved" && "text-completed", note === "approvedFailed" && "text-failed")} />
+        <span className="min-w-0 truncate"><span className="font-medium">{t(`conversationNav.note.${note}`)}</span> · {subject}</span>
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <p className="border-line text-muted-fg border-t px-3 py-2 text-xs break-words whitespace-pre-wrap">{text.replace(/^\[agent-vision\] /, "")}</p>
       </CollapsiblePanel>
     </Collapsible>
   );

@@ -7,6 +7,7 @@ import { FileTextIcon } from "lucide-react";
 import { agentNotes } from "@/lib/agent-messages";
 import { splitCommandResults } from "@/lib/command-results";
 import { cx } from "@/lib/cx";
+import { daemonNote } from "@/lib/daemon-notes";
 import { attachmentLabel, canOpenInTab, isDownloadOnly, isImage, useAttachment } from "@/lib/attachments";
 import { AttachmentDownload } from "@/components/AttachmentDownload";
 import { SentCommands } from "@/components/CommandResults";
@@ -20,6 +21,7 @@ import { attachmentImage, ImageViewer, useGallery } from "@/components/ImageView
 import { GifImage } from "@/components/GifImage";
 import { type AgentLink, MessageTime } from "./transcript-parts";
 import { AgentNoteView } from "./AgentMessages";
+import { OutcomeRow } from "./rows";
 import { PlainButton } from "@/components/PlainButton";
 
 // Mensagens antigas não mudam de identidade (`createTranscript`): o `memo` poupa o Markdown delas.
@@ -37,6 +39,9 @@ export const UserMessage = memo(function UserMessage({ message, agentLink, taskI
       </div>
     );
   }
+  // A resposta a uma pergunta é do usuário; o fim de um pedido aprovado ou recusado foi o daemon que escreveu.
+  const outcome = daemonNote(text);
+  if (outcome && outcome.note !== "answer") return <OutcomeRow note={outcome.note} subject={outcome.text} text={text} />;
   return (
     <div className="group flex flex-col items-end gap-1">
       {taskId && attachments.length > 0 && <UserAttachments taskId={taskId} attachments={attachments} />}
