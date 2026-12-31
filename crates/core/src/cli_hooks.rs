@@ -1,4 +1,5 @@
-//! Instala os hooks opcionais de sessão nas CLIs do usuário. Preserva os hooks de terceiros.
+//! Instala os hooks opcionais de sessão nas CLIs do usuário. Preserva os hooks de terceiros. Uma configuração que é
+//! um link continua sendo: a mudança vai para o arquivo de destino.
 //!
 //! No Windows o Codex e o Antigravity chamam o av pelo PowerShell com argumentos codificados. Claude Code e Oh My Pi
 //! usam argumentos separados, sem shell.
@@ -113,7 +114,14 @@ fn command_line(agent: AgentKind, kind: &str, av: &str, addr: &str, db: &str) ->
 }
 
 pub fn set(places: &Places, agent: AgentKind, target: Option<(&Path, &str, &Path)>) -> anyhow::Result<()> {
-    let path = path(places, agent);
+    let config = path(places, agent);
+    // Configuração por link (dotfiles, contas que dividem o arquivo): grava no destino, como o statusline e o `av mcp`.
+    // A extensão do Oh My Pi é um arquivo nosso, que não se segue.
+    let path = if agent != AgentKind::Omp && config.is_symlink() {
+        std::fs::canonicalize(&config).with_context(|| format!("{} aponta para um arquivo que não existe", config.display()))?
+    } else {
+        config.clone()
+    };
     let old = match path.symlink_metadata() {
         Ok(meta) if meta.is_file() && !meta.is_symlink() => Some(std::fs::read_to_string(&path)?),
         Ok(_) => bail!("{} não é um arquivo regular", path.display()),
@@ -152,7 +160,7 @@ pub fn set(places: &Places, agent: AgentKind, target: Option<(&Path, &str, &Path
             }).collect();
             root.insert(AGY_GROUP.to_owned(), Value::Object(group));
         }
-        return save(&path, old.as_deref(), &original, &doc);
+        return save(&path, &config, old.as_deref(), &original, &doc);
     }
     if target.is_none() && !root.contains_key("hooks") {
         return Ok(());
@@ -190,14 +198,14 @@ pub fn set(places: &Places, agent: AgentKind, target: Option<(&Path, &str, &Path
     if hooks.is_empty() {
         root.remove("hooks");
     }
-    save(&path, old.as_deref(), &original, &doc)
+    save(&path, &config, old.as_deref(), &original, &doc)
 }
 
-/// Grava o documento se ele mudou, com a versão anterior ao lado.
-fn save(path: &Path, old: Option<&str>, original: &Value, doc: &Value) -> anyhow::Result<()> {
+/// Grava o documento se ele mudou, com a versão anterior ao lado de `config` (o caminho que a CLI abre, mesmo sendo um link).
+fn save(path: &Path, config: &Path, old: Option<&str>, original: &Value, doc: &Value) -> anyhow::Result<()> {
     if doc != original {
         if let Some(old) = old {
-            write_atomic(&path.with_extension("json.av-hooks-backup"), old.as_bytes())?;
+            write_atomic(&config.with_extension("json.av-hooks-backup"), old.as_bytes())?;
         }
         write_atomic(path, &serde_json::to_vec_pretty(doc)?)?;
     }
@@ -249,6 +257,29 @@ cat
         let output = String::from_utf8_lossy(&out.stdout);
         assert!(output.contains("session-hook") && output.contains(r#"{"session_id":"ok"}"#), "{output}");
         assert!(output.contains("& $env.json"), "{output}");
+    }
+
+    #[test]
+    fn settings_por_link_recebe_os_hooks_no_arquivo_de_destino() {
+        let dir = tempfile::tempdir().unwrap();
+        let places = Places::new(dir.path(), None, &dir.path().join("codex"), &dir.path().join("omp"));
+        let target = Some((Path::new("/tmp/av"), "127.0.0.1:7317", Path::new("/tmp/av.db")));
+        let link = path(&places, AgentKind::ClaudeCode);
+        let real = dir.path().join("dotfiles/settings.json");
+        std::fs::create_dir_all(real.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::fs::write(&real, r#"{"existing":true}"#).unwrap();
+        if !av_fake_cli::symlink(&real, &link) {
+            return;
+        }
+        set(&places, AgentKind::ClaudeCode, target).unwrap();
+        assert!(installed(&places, AgentKind::ClaudeCode));
+        assert!(link.symlink_metadata().unwrap().is_symlink(), "o link continua sendo um link");
+        assert!(std::fs::read_to_string(&real).unwrap().contains("session-hook"));
+        assert!(link.with_extension("json.av-hooks-backup").is_file(), "a versão anterior fica ao lado do link");
+        set(&places, AgentKind::ClaudeCode, None).unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&std::fs::read(&real).unwrap()).unwrap(), json!({"existing": true}));
+        assert!(link.symlink_metadata().unwrap().is_symlink());
     }
 
     #[test]
