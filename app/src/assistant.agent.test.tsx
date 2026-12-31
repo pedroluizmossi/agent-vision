@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -112,6 +112,31 @@ test("uma conversa comum não mostra os pedidos do assistente", async () => {
   await screen.findByRole("textbox", { name: "Continuar a conversa" });
   expect(screen.queryByRole("region", { name: "Mudanças do assistente" })).toBeNull();
   expect(list).not.toHaveBeenCalled();
+});
+
+test("a execução de um bot mostra só o que ela pediu, com o motivo do bot e sem nível", async () => {
+  const run: Task = { ...chat, chat: false, cwd: "/home/dev/loja", autonomy: "full", title: "Cuida do CI: loja#12",
+    meta: { "bot.id": "b1", "bot.name": "Cuida do CI", "bot.source": "checks_failed" } };
+  vi.spyOn(api, "task").mockResolvedValue(run);
+  vi.spyOn(api, "tasks").mockResolvedValue([run]);
+  let asked: AssistantAction[] = [];
+  vi.spyOn(api, "assistantActions").mockImplementation(async () => asked);
+  const decide = vi.spyOn(api, "decideAssistantAction").mockResolvedValue({ ...action, state: "done", decided_by: "user" });
+  renderApp(`/chat/${run.id}`);
+  await screen.findByRole("textbox", { name: "Continuar a conversa" });
+  await waitFor(() => expect(api.assistantActions).toHaveBeenCalledWith(run.id));
+  // Sem pedido, a conversa do bot é uma conversa comum.
+  expect(screen.queryByRole("region", { name: "Pedidos do bot" })).toBeNull();
+  cleanup();
+
+  asked = [{ ...action, task_id: run.id, tool: "worktree_merge", guarded: true, summary: "Mesclar o trabalho de loja#12", reason: "Os testes passaram." }];
+  renderApp(`/chat/${run.id}`);
+  const requests = within(await screen.findByRole("region", { name: "Pedidos do bot" }));
+  expect(requests.getByText("Motivo: Os testes passaram.")).toBeTruthy();
+  expect(requests.queryByText(/em qualquer nível/)).toBeNull();
+  expect(requests.queryByRole("combobox", { name: "Nível do assistente nesta conversa" })).toBeNull();
+  fireEvent.click(requests.getByRole("button", { name: "Aprovar: Mesclar o trabalho de loja#12" }));
+  await waitFor(() => expect(decide).toHaveBeenCalledWith(run.id, action.id, true));
 });
 
 test("o que não tem volta aparece marcado como pedido que sempre precisa do clique", async () => {

@@ -52,8 +52,8 @@ Em **Bots** (no cabeçalho), **Novo bot**. O assistente vai em passos:
 
 1. **Ponto de partida**: escolha um modelo.
    - **Revisor de PR**: cada PR aberto vira uma tarefa de revisão.
-   - **Cuida do CI**: cada falha no CI de um PR vira uma investigação dos logs, com a correção proposta.
-   - **Investigador de falhas**: cada tarefa que falha vira uma investigação da causa, sem editar.
+   - **Cuida do CI**: cada falha no CI de um PR vira uma investigação dos logs, e a correção [espera o seu clique](#pedidos-de-aprovação) para começar.
+   - **Investigador de falhas**: cada tarefa que falha vira uma investigação da causa, sem editar. O reenvio ou a correção também espera o seu clique.
    - **Triagem de itens**: cada work item novo vira uma triagem (resumo, estimativa e próximo passo).
    - **Relatório diário**: um agendamento diário pede o relatório.
    - **Em branco**: você monta tudo.
@@ -145,6 +145,28 @@ Fora da tela do bot, a tarefa aberta por ele leva o rosto do bot: no cabeçalho 
 painel de detalhes repete o bot e a origem; na barra de projetos, no quadro e no mural ao vivo, o avatar pequeno
 aparece ao lado do agent. Em **Todas as tarefas**, o filtro **Aberta por** mostra só as de um bot (ou de qualquer
 bot); ele aparece quando há tarefas de bot carregadas.
+
+## Pedidos de aprovação
+
+O que um bot não deve fazer sozinho vira um pedido, com o motivo e o texto inteiro do que vai sair. Ele aparece em
+[**Aguardando você**](README.md#aguardando-você) e na tarefa do bot, e nada acontece antes de você clicar em **Aprovar**.
+
+| O bot pode pedir para | Por exemplo |
+| --- | --- |
+| abrir uma tarefa | ele achou a causa da falha, e a correção é clara |
+| reenviar uma tarefa que falhou | a falha era da rede, e rodar de novo basta |
+| abrir ou atualizar um pull request, ou mesclar uma worktree | o trabalho dele está pronto |
+| mandar uma mensagem a uma tarefa, ou cancelá-la | outra tarefa mexe no mesmo arquivo |
+
+- **Onde:** só nos projetos que ele alcança, o da casa e as duas pontas dos vínculos.
+- **O trabalho da própria execução** só pode ser publicado ou mesclado depois que ela para.
+- **A sua resposta não abre outra execução do bot.** Ela fica no histórico, na tarefa dele. Se ele pediu para abrir uma tarefa, o resultado dela
+  volta a ele.
+- **Limites:** um pedido vence em 7 dias, um igual ao que já espera é recusado, e cada bot tem no máximo 10 esperando você.
+
+Para ele pedir algo, ou deixar de pedir, diga na missão: "se a correção for clara, peça para abrir uma tarefa com ela". A execução pedida por uma
+conversa não faz pedidos, porque responde a ela. Com um agent **Só leitura**, o bot só pede se esse agent também usa plugins, conexões ou skills.
+A decisão está no [ADR 0109](../../contribuir/decisoes/0109-o-bot-pede-e-voce-aprova-na-caixa.md).
 
 ## Eventos
 

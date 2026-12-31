@@ -132,6 +132,7 @@ impl Manager {
             decided_by: None,
             created_at: now,
             decided_at: None,
+            expires_at: None,
         };
         self.inner.store.add_assistant_action(&action)?;
         self.assistant_notify(task);

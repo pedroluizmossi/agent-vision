@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, type AgentInfo, type AssistantAction, type SystemInfo, type Task, type TaskEvent } from "@/api";
+import { toast } from "@ui-sdk/react/toast";
+import { api, type AgentInfo, type AssistantAction, type PendingApproval, type Project, type SystemInfo, type Task, type TaskEvent } from "@/api";
 import { PENDING_RECHECK_MS } from "@/lib/assistant";
 import { attentionTaskKey, attentionTaskStamp } from "@/lib/home-tasks";
 import { createAppRouter } from "@/router";
@@ -21,11 +22,13 @@ const agents: AgentInfo[] = [{ kind: "codex", label: "Codex", binary: "codex", p
 
 let tasks: Task[];
 let chats: Task[];
+let approvals: PendingApproval[];
 
 beforeEach(() => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false }));
   tasks = [base];
   chats = [];
+  approvals = [];
   sockets = [];
   vi.restoreAllMocks();
   vi.stubGlobal("WebSocket", class {
@@ -38,6 +41,7 @@ beforeEach(() => {
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "presets").mockResolvedValue([]);
   vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "approvals").mockImplementation(async () => approvals);
   vi.spyOn(api, "agents").mockResolvedValue(agents);
   vi.spyOn(api, "system").mockResolvedValue({ limits: { max_depth: 2, max_active: 3, max_tree_tasks: 10, max_running: null, live_sessions: 4, permission_timeout_secs: 1800 } } as SystemInfo);
   vi.spyOn(api, "tasks").mockImplementation(async (_limit, _before, filter) => (filter?.chat ? chats : tasks));
@@ -235,25 +239,27 @@ const request: AssistantAction = {
 test("o pedido pendente do assistente conta, abre a conversa dele e some quando é respondido", async () => {
   tasks = [];
   const plain = { ...chat, id: "66666666-2222-3333-4444-555555555555", asking: false, summary: null, prompt: "chat comum" };
-  const caller = { ...plain, id: "77777777-2222-3333-4444-555555555555", prompt: "chat que chamou", meta: { "assistant.asked": "1" } };
-  chats = [plain, caller, assistantChat];
-  let pending = [request, { ...request, id: "a2", summary: "Delegar o login" }, { ...request, id: "a3", state: "done" as const }];
-  const list = vi.spyOn(api, "assistantActions").mockImplementation(async (id) => (id === assistantChat.id ? pending : []));
+  chats = [plain, assistantChat];
+  approvals = [{ task: assistantChat, actions: [request, { ...request, id: "a2", summary: "Delegar o login" }] }];
+  // Uma leitura serve todas as conversas: nenhuma é consultada à parte.
+  const list = vi.spyOn(api, "assistantActions").mockResolvedValue([]);
   const router = renderAt();
   await openInbox("1 aguardando você");
   const open = await screen.findByRole("button", { name: "Abrir a aprovação em cadastra a loja" });
   expect(within(open).getByText("2 aprovações")).toBeTruthy();
-  expect(within(open).getByText("Cadastrar o projeto Loja")).toBeTruthy();
-  // Espera uma decisão: não há o que dispensar. E só as conversas do assistente são consultadas.
+  const requests = within(screen.getByRole("list", { name: "Pedidos de cadastra a loja" }));
+  expect(requests.getByText("Cadastrar o projeto Loja")).toBeTruthy();
+  expect(requests.getByText("Delegar o login")).toBeTruthy();
+  // Espera uma decisão: não há o que dispensar.
   expect(screen.queryByRole("button", { name: /^Dispensar/ })).toBeNull();
-  expect(new Set(list.mock.calls.map(([id]) => id))).toEqual(new Set([caller.id, assistantChat.id]));
+  expect(list).not.toHaveBeenCalled();
 
   fireEvent.click(open);
   await waitFor(() => expect(router.state.location.pathname).toBe(`/chat/${assistantChat.id}`));
   await screen.findByRole("button", { name: "1 aguardando você" });
 
   // Respondidos em outra janela: o aviso do daemon relê a lista.
-  pending = pending.map((a) => ({ ...a, state: "done" as const }));
+  approvals = [];
   bus({ kind: "assistant_actions", data: { task_id: assistantChat.id } });
   await screen.findByRole("button", { name: "Aguardando você" });
 });
@@ -261,19 +267,101 @@ test("o pedido pendente do assistente conta, abre a conversa dele e some quando 
 test("o pedido do assistente que vence sai da caixa sem aviso do daemon", async () => {
   tasks = [];
   chats = [assistantChat];
-  let state: AssistantAction["state"] = "pending";
-  vi.spyOn(api, "assistantActions").mockImplementation(async () => [{ ...request, state }]);
+  approvals = [{ task: assistantChat, actions: [request] }];
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
     renderAt();
     await screen.findByRole("button", { name: "1 aguardando você" });
     // O daemon só marca o vencimento quando a lista é lida.
-    state = "expired";
+    approvals = [];
     await act(() => vi.advanceTimersByTimeAsync(PENDING_RECHECK_MS + 1_000));
     await screen.findByRole("button", { name: "Aguardando você" });
   } finally {
     vi.useRealTimers();
   }
+});
+
+const loja = { id: "p-loja", name: "Loja", path: "/dev/loja" } as Project;
+const botRun: Task = { ...base, id: "99999999-2222-3333-4444-555555555555", status: "review", asking: false, summary: "Achei a causa.",
+  title: "Cuida do CI: loja#12", meta: { "bot.id": "b1", "bot.name": "Cuida do CI", "bot.source": "checks_failed" } };
+const fix = "Na branch corrige-login do loja#12, ajuste o fuso do teste de expiração.\n\nRode a suíte de login antes de publicar.";
+const botRequest: AssistantAction = {
+  id: "b-a1", task_id: botRun.id, tool: "task_delegate", summary: "Delegar em Loja: Na branch corrige-login do loja#12", arguments: { prompt: fix },
+  reason: "O teste de expiração falha depois das 21h.", state: "pending", guarded: false, created_at: ts, expires_at: ts,
+};
+
+test("o pedido de um bot se lê inteiro e se responde na caixa, sem abrir a conversa", async () => {
+  tasks = [botRun];
+  vi.mocked(api.projects).mockResolvedValue([loja]);
+  approvals = [{ task: botRun, actions: [botRequest] }];
+  const decide = vi.spyOn(api, "decideAssistantAction").mockImplementation(async () => {
+    approvals = [];
+    return { ...botRequest, state: "failed", decided_by: "user", result: "a pasta do projeto não existe mais" };
+  });
+  const failed = vi.spyOn(toast, "error");
+  const router = renderAt();
+  // A entrega da execução espera revisão, mas a linha dela é uma só: a do pedido.
+  await openInbox("1 aguardando você");
+  const row = within((await screen.findByRole("button", { name: "Abrir a aprovação em Cuida do CI: loja#12" })).closest("li")!);
+  expect(row.getByText("Aprovação")).toBeTruthy();
+  expect(row.getByText("Loja")).toBeTruthy();
+  expect(row.getByText("Motivo: O teste de expiração falha depois das 21h.")).toBeTruthy();
+  expect(row.getByRole("region", { name: "Pedido inteiro" }).textContent).toBe(fix);
+  expect(screen.queryByRole("region", { name: /Para revisar/ })).toBeNull();
+
+  fireEvent.click(row.getByRole("button", { name: `Aprovar: ${botRequest.summary}` }));
+  await waitFor(() => expect(decide).toHaveBeenCalledWith(botRun.id, botRequest.id, true));
+  // Respondido, some, e a entrega volta a esperar a revisão. O que falhou é dito na hora: nenhum agent vai contar.
+  await waitFor(() => expect(screen.queryByRole("list", { name: "Pedidos de Cuida do CI: loja#12" })).toBeNull());
+  expect(await screen.findByRole("region", { name: /Para revisar/ })).toBeTruthy();
+  expect(failed).toHaveBeenCalledWith("A mudança que você aprovou falhou", { description: "a pasta do projeto não existe mais" });
+  expect(router.state.location.pathname).toBe("/usage");
+});
+
+test("o trabalho do próprio bot só se aprova depois que ele para, e a conversa cheia de pedidos não toma a caixa", async () => {
+  const running: Task = { ...botRun, status: "running", finished_at: null };
+  tasks = [running];
+  const publish: AssistantAction = { ...botRequest, id: "b-a2", tool: "pull_publish", guarded: true, summary: "Abrir um pull request com o trabalho de loja#12",
+    arguments: { id: botRun.id, pull_title: "Corrige o fuso", pull_body: "O teste usava a hora local." } };
+  approvals = [{ task: running, actions: [publish, ...["um", "dois", "três"].map((name) => ({ ...botRequest, id: name, summary: `Delegar ${name}` }))] }];
+  renderAt();
+  await openInbox("1 aguardando você");
+  const list = within(await screen.findByRole("list", { name: "Pedidos de Cuida do CI: loja#12" }));
+  const approve = (summary: string) => list.getByRole<HTMLButtonElement>("button", { name: `Aprovar: ${summary}` });
+  expect(approve(publish.summary).disabled).toBe(true);
+  expect(list.getByText("O bot ainda está trabalhando nisso. Dá para aprovar quando ele parar.")).toBeTruthy();
+  // Recusar vale a qualquer hora, e o que não é da execução também se aprova.
+  expect(list.getByRole<HTMLButtonElement>("button", { name: `Recusar: ${publish.summary}` }).disabled).toBe(false);
+  expect(approve("Delegar um").disabled).toBe(false);
+  // O nível é do assistente: o cartão do bot não o cita.
+  expect(list.queryByText(/em qualquer nível/)).toBeNull();
+  expect(list.queryByText("Delegar três")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Mostrar mais 1" }));
+  expect(list.getByText("Delegar três")).toBeTruthy();
+
+  tasks = [botRun];
+  bus({ kind: "task_updated", data: botRun });
+  await waitFor(() => expect(approve(publish.summary).disabled).toBe(false));
+});
+
+test("o pedido novo de um bot avisa uma vez, com o nome do bot; o do assistente não", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, notifyChannel: "app" }));
+  tasks = [botRun];
+  chats = [assistantChat];
+  const notice = vi.spyOn(toast, "info");
+  renderAt();
+  await screen.findByRole("button", { name: /Aguardando você|1 aguardando você/ });
+  await waitFor(() => expect(api.approvals).toHaveBeenCalled());
+
+  approvals = [{ task: assistantChat, actions: [request] }];
+  bus({ kind: "assistant_actions", data: { task_id: assistantChat.id } });
+  await screen.findByRole("button", { name: "2 aguardando você" });
+  approvals = [{ task: botRun, actions: [botRequest] }, ...approvals];
+  bus({ kind: "assistant_actions", data: { task_id: botRun.id } });
+  bus({ kind: "assistant_actions", data: { task_id: botRun.id } });
+  await waitFor(() => expect(notice).toHaveBeenCalledWith("O Cuida do CI espera a sua resposta", { description: botRequest.summary }));
+  await act(() => new Promise((done) => setTimeout(done, 50)));
+  expect(notice).toHaveBeenCalledTimes(1);
 });
 
 test("uma dispensa gravada não esconde a tarefa que espera permissão", async () => {

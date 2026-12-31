@@ -196,13 +196,13 @@ export type { Collection, Featured, InstalledPackage, Localized, PackageContent,
 export type { BenchmarkCache, ModelBenchmark, UsageRecalculated };
 import type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
 export type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage };
-import type { Preference, ProjectOrigin, PullReport } from "@/bindings/core";
+import type { PendingApproval, Preference, ProjectOrigin, PullReport } from "@/bindings/core";
 import type { CodeDependent, CodeOverview, LibUse, ProjectCode } from "@/bindings/core";
 export type { CodeDependent, CodeOverview, LibUse, ProjectCode };
 import type { Feature, McpServer, McpState, RewindPreview } from "@/bindings/core";
 export type { Feature, McpServer, McpState, RewindPreview };
 export type { ItemColor, ItemIcon, ItemTexts } from "@/bindings/core";
-export type { Preference, ProjectOrigin, PullReport };
+export type { PendingApproval, Preference, ProjectOrigin, PullReport };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
 import type { DeliveryGroup, PlannedWorkCheck } from "@/bindings/core";
 export type { DeliveryGroup, PlannedWorkCheck };
@@ -2253,7 +2253,9 @@ export const api = {
   /** O preset do assistente (criado na primeira vez, com a CLI e o modelo dados) e a pasta vazia da conversa. */
   openAssistant: (first: { agent?: AgentKind; model?: string | null } = {}) =>
     request<{ preset: Preset; cwd: string; settings: AssistantSettings }>("/assistant/open", { method: "POST", body: JSON.stringify(first) }),
-  /** As mudanças que a conversa do assistente pediu, da mais antiga para a mais nova. */
+  /** O que espera o clique do usuário em qualquer conversa: do assistente, da orquestração direta e dos bots (ADR 0109). */
+  approvals: () => request<PendingApproval[]>("/approvals"),
+  /** As mudanças que a conversa pediu, da mais antiga para a mais nova. */
   assistantActions: (taskId: string) => request<AssistantAction[]>(`/tasks/${taskId}/assistant/actions`),
   /** `version`: a da proposta que está na tela; se ela mudou em outra janela, aprovar é recusado. */
   decideAssistantAction: (taskId: string, actionId: string, approve: boolean, version?: number) =>

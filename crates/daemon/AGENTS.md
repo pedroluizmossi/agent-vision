@@ -37,7 +37,7 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
 - `routes/connections.rs`: conexões, skills, ligar as CLIs e o MCP do terminal; tudo só do token mestre,
   menos `GET /api/tasks/{id}/tools`.
 - `assistant_tools.rs` + `routes/assistant.rs` (ADR 0039): ferramentas do assistente como fonte MCP da conversa
-  dele e as rotas de nível e de resposta aos pedidos, **todas só do token mestre**.
+  dele, a `approval_request` das execuções de bot (ADR 0109) e as rotas de nível e de resposta aos pedidos, **todas só do token mestre**.
 - `problem_facts.rs`: os fatos do daemon para `av_core::problems` (CLIs dos plugins, editor, sandbox, benchmarks). Aqui só se junta o fato; a regra
   é do core.
 - `direct_tools.rs`: ferramentas da orquestração direta (ADR 0076) como fonte MCP, só enquanto ela não tem plano aprovado.

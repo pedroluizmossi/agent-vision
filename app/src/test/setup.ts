@@ -35,6 +35,7 @@ beforeEach(() => {
   vi.spyOn(api, "providers").mockResolvedValue(official as Provider[]);
   vi.spyOn(api, "workflowRuns").mockResolvedValue([]);
   vi.spyOn(api, "problems").mockResolvedValue({ problems: [], checked_at: null });
+  vi.spyOn(api, "approvals").mockResolvedValue([]);
   mockRunDefaults();
 });
 

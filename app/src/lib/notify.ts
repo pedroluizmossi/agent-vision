@@ -207,7 +207,8 @@ export function notifyApproval(task: Task, question?: string) {
   });
   if (!delivery) return;
   const body = question?.slice(0, 200) || noticeName(task);
-  deliver(delivery, i18next.t("notify.approval", { agent: AGENT_LABEL[task.agent] }), body);
+  // Quem espera é o bot que a pessoa cadastrou, e não a CLI dele.
+  deliver(delivery, i18next.t("notify.approval", { agent: task.meta?.["bot.name"] || AGENT_LABEL[task.agent] }), body);
 }
 
 const WORKFLOW_EVENT = { succeeded: "completed", failed: "failed", cancelled: "cancelled" } as const;

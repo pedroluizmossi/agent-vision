@@ -1640,6 +1640,17 @@ mod tests {
         for tool in BOT_TOOLS {
             out.push_str(&tool_section(tool));
         }
+        out.push_str(
+            "## Pedido de aprovação\n\n\
+             Só a execução de um [bot](../guias/app/bots.md#pedidos-de-aprovação) que nenhuma conversa pediu recebe esta ferramenta \
+             (decisão 0109). A chamada nunca executa: grava um pedido, que o usuário aprova ou recusa no app. A só leitura a \
+             recebe quando já tem o MCP por outro motivo. No Oh My Pi ela sai por `av_call`.\n\n\
+             - Só vale nos projetos que o bot alcança. O pedido igual a um que já espera é recusado, e cada bot tem no máximo 10 esperando.\n\
+             - O trabalho da própria execução só sai depois que ela para.\n\
+             - Nenhuma ferramenta aprova, e o token da tarefa não alcança a rota que responde.\n\n",
+        );
+        out.push_str(&format!("> {}\n\n", crate::assistant::APPROVAL_INSTRUCTIONS));
+        out.push_str(&tool_section(&crate::assistant::APPROVAL_REQUEST));
         out
     }
 
@@ -1673,7 +1684,7 @@ mod tests {
         let crate_dir = std::env::var_os("CARGO_MANIFEST_DIR").expect("rode pelo cargo");
         let path = std::path::Path::new(&crate_dir).join("../../docs/referencia/mcp.md");
         let page = referencia_mcp();
-        for tool in TOOLS.iter().chain([&NOTIFY_PARENT, &crate::review_form::REPORT_FINDING, &CHANGES, &crate::review_form::FINISH_REVIEW]).chain(SIBLING_TOOLS).chain(QUESTION_TOOLS).chain(WATCH_TOOLS).chain(SERVICE_TOOLS).chain(crate::assistant::TOOLS).chain(crate::direct::TOOLS).chain(BOT_TOOLS) {
+        for tool in TOOLS.iter().chain([&NOTIFY_PARENT, &crate::review_form::REPORT_FINDING, &CHANGES, &crate::review_form::FINISH_REVIEW]).chain(SIBLING_TOOLS).chain(QUESTION_TOOLS).chain(WATCH_TOOLS).chain(SERVICE_TOOLS).chain(crate::assistant::TOOLS).chain(crate::direct::TOOLS).chain(BOT_TOOLS).chain([&crate::assistant::APPROVAL_REQUEST]) {
             assert!(page.contains(&format!("### `{}`", tool.name)), "{}", tool.name);
         }
         // Sem CRLF: num checkout antigo do Windows (de antes do `eol=lf` do `.gitattributes`) só o fim de linha difere.

@@ -251,7 +251,8 @@ conta as revisões. Com um espaço de trabalho escolhido, valem só os projetos 
 
 A lista tem três partes:
 
-- **Responder**: perguntas dos agents, entregas retidas, workflows parados numa confirmação e aprovações do assistente.
+- **Responder**: perguntas dos agents, entregas retidas, workflows parados numa confirmação e pedidos de aprovação do assistente, de uma
+  orquestração ou de um bot.
 - **Falharam**: mostra o motivo e [o que resolve](tarefa.md#falhas), como **Reenviar** ou **Fazer login**. A que já foi reenviada não aparece.
 - **Para revisar**: as worktrees que terminaram, com as linhas mudadas e o que impede o merge. **Revisar** abre as mudanças, e
   **Abrir Revisão** leva à [janela Revisão](revisao.md). As tarefas do mesmo lote ficam num grupo: as do mesmo projeto com o
@@ -263,9 +264,9 @@ Como cada item funciona:
 - **Pergunta**: mostra o texto e as opções. Clicar numa opção, ou escrever outra resposta, manda a mensagem para o agent
   sem sair da tela. Uma tarefa pode ter
   várias, também com o agent trabalhando. A pergunta de uma subtarefa só abre a conversa, porque quem responde é a tarefa que a delegou.
-- **Aprovação**: um pedido do [assistente](assistente.md) ou uma proposta de plano que espera o seu clique, entre os 30 chats mais
-  recentes. Clique para abrir a conversa e responder no cartão. O item sai quando você responde ou o pedido vence, e não
-  se dispensa.
+- **Aprovação**: um pedido do [assistente](assistente.md) ou de um [bot](bots.md#pedidos-de-aprovação), de qualquer conversa aberta. O cartão traz o
+  motivo e tudo o que vai sair, e **Aprovar** e **Recusar** valem ali mesmo. A proposta de um plano só abre a conversa, onde dá para lê-la inteira e editá-la.
+  O item sai quando você responde ou o pedido vence, e não se dispensa. Até lá, a worktree de quem pediu não aparece em **Para revisar**.
 - O nome abre a tarefa ou o chat, e o **X** dispensa o item ou o grupo, também de **Sua atenção** na
   [visão geral](visao-geral.md). Ele volta se a tarefa mudar. **Dispensar tudo** limpa só a parte em que está, e **Mostrar
   dispensados**, no fim, traz tudo de volta. A pergunta com o agent parado no meio do turno não se

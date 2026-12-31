@@ -245,7 +245,11 @@ reason?: string,
 /**
  * O que a execução devolveu, ou o erro.
  */
-result?: string, decided_by?: DecidedBy, created_at: string, decided_at?: string, };
+result?: string, decided_by?: DecidedBy, created_at: string, decided_at?: string, 
+/**
+ * Até quando espera o clique. Sem ele, [`action_ttl`] a partir do pedido.
+ */
+expires_at?: string, };
 
 /**
  * Quanto o assistente faz sem perguntar.
@@ -2130,6 +2134,15 @@ values: unknown,
  * A mensagem da fila que leva a resposta: tirá-la de lá reabre o painel.
  */
 message?: string, at: string, };
+
+/**
+ * O que uma conversa espera do usuário, para a caixa **Aguardando você** (`GET /api/approvals`).
+ */
+export type PendingApproval = { 
+/**
+ * A conversa em que os pedidos aparecem: a do assistente, a que o chamou, a orquestração ou a execução do bot.
+ */
+task: Task, actions: Array<AssistantAction>, };
 
 /**
  * Quem decidiu um pedido de permissão ([`EventKind::PermissionDecision`]).

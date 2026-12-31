@@ -432,7 +432,7 @@ O sandbox limita o **processo** do plugin; o que ele faz **pela API** segue outr
 Uma tarefa só alcança as próprias subtarefas, e a autonomia de uma subtarefa nunca passa da do pai.
 Uma tarefa que só lê não recebe as ferramentas de delegação nem consegue chamá-las pelo nome. Uma
 [orquestração direta](../guias/app/assistente.md#orquestração-direta) fica nessa condição até você aprovar o plano, e o token dela
-não alcança a rota que aprova. Ver
+não alcança a rota que aprova. O mesmo vale para o que um [bot](../guias/app/bots.md#pedidos-de-aprovação) pede a você: só o token mestre lista e responde. Ver
 [Orquestração](../guias/orquestracao.md) e [MCP](../referencia/mcp.md).
 
 ### Autonomia total

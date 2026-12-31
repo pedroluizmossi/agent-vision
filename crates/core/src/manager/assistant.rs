@@ -60,6 +60,7 @@ use super::{Manager, ManagerError, MessageOptions, Result, SubmitOptions};
 
 mod conversations;
 mod operations;
+mod requests;
 
 const MAX_TASKS: usize = 50;
 const DEFAULT_WAIT_SECS: u64 = 60;
@@ -434,7 +435,7 @@ impl Manager {
     pub fn assistant_actions(&self, task: Uuid) -> Result<Vec<AssistantAction>> {
         let asked = self.get_task(task)?;
         // A conversa que chamou o assistente (`@assistente`) mostra os pedidos das conversas que ela abriu.
-        let conversations: Vec<Uuid> = if assistant::is_conversation(&asked) || crate::direct::is_direct(&asked) {
+        let conversations: Vec<Uuid> = if assistant::is_conversation(&asked) || crate::direct::is_direct(&asked) || Self::uses_approval_requests(&asked) {
             vec![task]
         } else if asked.meta.contains_key(assistant::META_ASKED) {
             self.descendants(&asked)?.into_iter().filter(|t| t.parent_id == Some(task) && assistant::is_conversation(t)).map(|t| t.id).collect()
@@ -797,6 +798,7 @@ impl Manager {
             decided_by: None,
             created_at: now,
             decided_at: None,
+            expires_at: None,
         };
         if action.reason.is_some() {
             let pending = self.inner.store.assistant_actions(task)?.iter().filter(|a| a.state == ActionState::Pending && !a.overdue(now)).count();
@@ -1568,10 +1570,13 @@ impl Manager {
         let mgr = self.clone();
         let (conversation, found, run) = super::blocking_op(move || {
             let _claim = mgr.inner.claims.lock(task);
-            let conversation = mgr.planning_conversation(task)?;
+            let conversation = mgr.asking_conversation(task)?;
             let found = mgr.inner.store.assistant_action(action)?.filter(|a| a.task_id == task).ok_or_else(|| invalid("pedido não encontrado nesta conversa"))?;
             if found.state != ActionState::Pending {
                 return Err(ManagerError::Conflict("este pedido já foi respondido".into()));
+            }
+            if approve {
+                mgr.check_run_stopped(&conversation, &found)?;
             }
             // Sem versão, vale a primeira: quem não a conhece não aprova uma proposta que mudou depois de aberta.
             if approve {
@@ -1613,6 +1618,10 @@ impl Manager {
     /// ([`Manager::queue_message`]). A conversa encerrada ou apagada fica sem a mensagem: o registro já diz o que
     /// aconteceu.
     fn assistant_report(&self, action: &AssistantAction) {
+        // O bot já acabou: o registro mostra a resposta, e nenhum turno abre por ela ([`requests`]).
+        if self.get_task(action.task_id).is_ok_and(|task| Self::uses_approval_requests(&task)) {
+            return;
+        }
         if let Err(e) = self.queue_message(action.task_id, assistant::outcome_message(action), Vec::new()) {
             tracing::debug!(task = %action.task_id, "fim do pedido do assistente fora da conversa: {e}");
         }

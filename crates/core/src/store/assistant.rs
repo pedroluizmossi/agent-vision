@@ -10,10 +10,10 @@ use chrono::{DateTime, Utc};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use uuid::Uuid;
 
-use super::{Store, utc};
+use super::{Store, has_column, utc};
 use crate::assistant::{ActionState, AssistantAction, DecidedBy};
 
-const COLUMNS: &str = "id, task_id, tool, summary, arguments, state, reason, result, decided_by, created_at, decided_at, guarded";
+const COLUMNS: &str = "id, task_id, tool, summary, arguments, state, reason, result, decided_by, created_at, decided_at, guarded, expires_at";
 
 fn action(r: &Row<'_>) -> rusqlite::Result<AssistantAction> {
     let uuid = |i: usize| r.get::<_, String>(i).map(|s| s.parse().unwrap_or_default());
@@ -30,6 +30,7 @@ fn action(r: &Row<'_>) -> rusqlite::Result<AssistantAction> {
         created_at: utc(Some(r.get(9)?)).unwrap_or_default(),
         decided_at: utc(r.get(10)?),
         guarded: r.get(11)?,
+        expires_at: utc(r.get(12)?),
     })
 }
 
@@ -47,10 +48,16 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
              decided_by TEXT,
              created_at TEXT NOT NULL,
              decided_at TEXT,
-             guarded    INTEGER NOT NULL DEFAULT 0
+             guarded    INTEGER NOT NULL DEFAULT 0,
+             expires_at TEXT
          );
          CREATE INDEX IF NOT EXISTS assistant_actions_task ON assistant_actions(task_id, created_at);",
     )?;
+    // O banco de antes dos pedidos de bot (ADR 0109).
+    if !has_column(conn, "assistant_actions", "expires_at")? {
+        conn.execute("ALTER TABLE assistant_actions ADD COLUMN expires_at TEXT", [])?;
+    }
+    conn.execute("CREATE INDEX IF NOT EXISTS assistant_actions_pending ON assistant_actions(created_at) WHERE state = 'pending'", [])?;
     Ok(())
 }
 
@@ -63,7 +70,7 @@ pub(super) fn task_deleted(conn: &Connection, id: Uuid) -> anyhow::Result<()> {
 impl Store {
     pub(crate) fn add_assistant_action(&self, action: &AssistantAction) -> anyhow::Result<()> {
         self.conn().execute(
-            &format!("INSERT INTO assistant_actions ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"),
+            &format!("INSERT INTO assistant_actions ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)"),
             params![
                 action.id.to_string(),
                 action.task_id.to_string(),
@@ -77,6 +84,7 @@ impl Store {
                 action.created_at.to_rfc3339(),
                 action.decided_at.map(|at| at.to_rfc3339()),
                 action.guarded,
+                action.expires_at.map(|at| at.to_rfc3339()),
             ],
         )?;
         Ok(())
@@ -94,6 +102,15 @@ impl Store {
         let conn = self.read();
         let mut stmt = conn.prepare(&format!("SELECT {COLUMNS} FROM assistant_actions WHERE task_id = ?1 ORDER BY created_at, id"))?;
         let rows = stmt.query_map([task.to_string()], action)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    /// Os pedidos de qualquer conversa que ainda esperam o usuário, do mais antigo para o mais novo. Os que passaram do prazo vêm junto:
+    /// quem os vence é a leitura da conversa.
+    pub(crate) fn pending_assistant_actions(&self) -> anyhow::Result<Vec<AssistantAction>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(&format!("SELECT {COLUMNS} FROM assistant_actions WHERE state = 'pending' ORDER BY created_at, id"))?;
+        let rows = stmt.query_map([], action)?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
     }
 

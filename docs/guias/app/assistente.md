@@ -250,7 +250,7 @@ Um bot chamado "assistente" vem antes: aí `@assistente` pede ao bot.
 | `plan_proposal` | Lê a proposta de plano que espera você e o que você já aceitou nela | sempre |
 | `plan_revise` | Muda, acrescenta ou tira itens não aceitos dessa proposta | sempre: ela continua esperando o seu clique |
 | `task_message`, `task_cancel` | Manda mensagem a uma tarefa, ou a interrompe | conforme o nível nas tarefas que ele delegou; nas outras, só com o seu clique |
-| `task_retry` | Reenvia uma tarefa que falhou ou foi interrompida, igual ou com um complemento no pedido | conforme o nível nas tarefas que ele delegou; nas outras, só com o seu clique |
+| `task_retry` | Reenvia uma tarefa que falhou ou foi interrompida, com o mesmo pedido | conforme o nível nas tarefas que ele delegou; nas outras, só com o seu clique |
 | `workspace_create` | Cria um espaço de trabalho com os projetos dados | conforme o nível |
 | `preset_create` | Cria um agent (preset), com `read_only` ou `full` | conforme o nível |
 | `service_create` | Cadastra um serviço (um comando de shell) num projeto, com o arquivo `.env` e a preparação, se houver | só com o seu clique |
@@ -331,8 +331,8 @@ O nível diz quanto ele faz sem perguntar. Ler nunca pergunta.
 
 - **Total** (o padrão): o que segue o nível executa e fica registrado na conversa. A própria conversa roda com
   autonomia `full`: o assistente instala uma ferramenta, confere um estado ou roda um teste sem delegar.
-- **Perguntar**: cada mudança vira um pedido acima do campo da conversa, com **Aprovar** e **Recusar**. O
-  assistente recebe o resultado numa mensagem e continua dali. A conversa roda só leitura: comando e edição vão
+- **Perguntar**: cada mudança vira um pedido acima do campo da conversa e em [**Aguardando você**](README.md#aguardando-você), com
+  **Aprovar** e **Recusar** nos dois lugares. O assistente recebe o resultado numa mensagem e continua dali. A conversa roda só leitura: comando e edição vão
   por uma tarefa delegada, que você aprova.
 
 Quem decide a autonomia da conversa é o nível, não o preset nem quem a abriu, e a troca de nível vale do turno

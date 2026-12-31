@@ -110,7 +110,7 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   assistente ou muda o nível. Ferramenta nova entra em `assistant::TOOLS` com a classe decidida: ler executa,
   mudar passa pelo nível, e o que não tem volta, sai para fora ou grava um comando (`Guarded`) pede o clique em
   qualquer nível. Serviço, workflow, agendamento, bot, pergunta e preferência ficam em `manager/assistant/operations.rs` (ADR 0106), que **só confere e chama** a função
-  que já atende os outros. **Sem o clique, só o que uma rota com linha na tabela de escopos já faz, e o que uma conversa de projeto já faz**, e **todo pedido tem
+  que já atende os outros. O que um bot pede ao usuário fica em `manager/assistant/requests.rs` (ADR 0109): **nunca executa**, só o que está em `ASKABLE` e só onde o bot alcança. **Sem o clique, só o que uma rota com linha na tabela de escopos já faz, e o que uma conversa de projeto já faz**, e **todo pedido tem
   um fim só**. O que ele delega é subtarefa da conversa, e o que uma leitura traz de fora é texto de terceiros.
 - `problems.rs` + `manager/problems.rs` (ADR 0105): o que não está bem e o que resolve. **A regra mora só ali**: a aba Sistema, o cabeçalho, o painel do
   assistente e o `av doctor` leem a mesma lista. Fato que o core não conhece chega por `problems::Host`; o comando de login sai do adapter
