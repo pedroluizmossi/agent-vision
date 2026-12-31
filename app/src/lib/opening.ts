@@ -23,6 +23,19 @@ export async function warmCache(qc: QueryClient, limitMs: number) {
   ]);
 }
 
+/** O primeiro desenho do React. Ele vem numa tarefa própria, que pode rodar depois de um `setTimeout` pedido logo após o `render`. */
+function drawn(): Promise<void> {
+  const root = document.getElementById("root");
+  if (!root || root.hasChildNodes()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const observer = new MutationObserver(() => {
+      observer.disconnect();
+      resolve();
+    });
+    observer.observe(root, { childList: true });
+  });
+}
+
 /**
  * Mostra a página quando as consultas do primeiro desenho responderam, ou no fim do prazo. As que o segundo desenho faz (o git de
  * cada projeto...) não contam: elas preenchem o que já tem lugar.
@@ -30,6 +43,7 @@ export async function warmCache(qc: QueryClient, limitMs: number) {
 export async function revealWhenReady(qc: QueryClient, limitMs: number) {
   const root = document.documentElement;
   if (!root.hasAttribute("data-av-opening")) return;
+  await drawn();
   const limit = after(limitMs);
   // Os efeitos do primeiro desenho, que disparam as consultas.
   await after(0);
@@ -47,4 +61,7 @@ export async function revealWhenReady(qc: QueryClient, limitMs: number) {
   await after(0);
   await Promise.race([new Promise((resolve) => requestAnimationFrame(resolve)), after(100)]);
   root.removeAttribute("data-av-opening");
+  // As linhas saem com o mesmo fade com que a tela entra (`index.css`).
+  await after(200);
+  document.querySelector(".av-opening")?.remove();
 }

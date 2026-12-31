@@ -7,6 +7,7 @@ import { api, resetDaemonAuth, type Project } from "@/api";
 import { dropEarly, takeEarlyResponse, takeEarlySocket } from "@/lib/early";
 import { keys } from "@/lib/daemon/cache";
 import { revealWhenReady, warmCache } from "@/lib/opening";
+import { axis, OPENING_LINES } from "@/lib/opening-lines";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults } from "@/test/fixtures";
 
@@ -138,6 +139,19 @@ test("a página aparece quando as consultas do primeiro desenho respondem, ou no
   expect(root.hasAttribute("data-av-opening")).toBe(false);
 });
 
+test("a página não aparece antes do primeiro desenho, mesmo com o prazo vencido", async () => {
+  const mount = document.body.appendChild(document.createElement("div"));
+  mount.id = "root";
+  root.setAttribute("data-av-opening", "");
+  const revealed = revealWhenReady(new QueryClient(), 1);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  expect(root.hasAttribute("data-av-opening")).toBe(true);
+  mount.append("pronto");
+  await revealed;
+  expect(root.hasAttribute("data-av-opening")).toBe(false);
+  mount.remove();
+});
+
 test("a janela só é pedida depois do CSS", async () => {
   const invoke = (window as unknown as { __TAURI__: { core: { invoke: ReturnType<typeof vi.fn> } } }).__TAURI__.core.invoke;
   const sheet = document.head.appendChild(document.createElement("link"));
@@ -148,6 +162,42 @@ test("a janela só é pedida depois do CSS", async () => {
   sheet.dispatchEvent(new Event("load"));
   expect(invoke).toHaveBeenCalledWith("page_ready");
   sheet.remove();
+});
+
+const lines = () => [...document.querySelectorAll<HTMLElement>(".av-opening > div")];
+
+test("um painel fica preso à borda mais próxima, e o que ocupa a janela estica com ela", () => {
+  expect(axis(0, 1280, 1280)).toEqual([0, null, 0]);
+  expect(axis(40, 320, 1280)).toEqual([40, 280, null]);
+  expect(axis(1240, 1280, 1280)).toEqual([null, 40, 0]);
+});
+
+test("as linhas se desenham onde foram medidas e somem quando a tela entra", async () => {
+  localStorage.setItem(OPENING_LINES, JSON.stringify([
+    { x: [0, null, 0], y: [0, 49, null], border: [0, 0, 1, 0], radius: 0 },
+    { x: [40, 280, null], y: [55, null, 6], border: [1, 1, 1, 1], radius: 6 },
+  ]));
+  await boot();
+  document.dispatchEvent(new Event("readystatechange"));
+  const [header, side] = lines();
+  expect(header!.style.cssText).toContain("height: 49px");
+  expect((header!.firstElementChild as HTMLElement).style.borderWidth).toBe("0px 0px 1px");
+  expect(side!.style.width).toBe("280px");
+  // O painel lateral desce; o cabeçalho corre para o lado.
+  expect([header, side].map((line) => line!.hasAttribute("data-down"))).toEqual([false, true]);
+  await revealWhenReady(new QueryClient(), 20);
+  expect(document.querySelector(".av-opening")).toBeNull();
+});
+
+test("medidas estragadas não quebram a abertura", async () => {
+  for (const bad of ["{", "3", "[null]", '[{"x":["url(x)",null,0],"y":[0,1,null],"border":["9;color:red"],"radius":"a"}]']) {
+    localStorage.setItem(OPENING_LINES, bad);
+    await boot();
+    document.dispatchEvent(new Event("readystatechange"));
+    expect(document.body.innerHTML).not.toContain("url(");
+    expect(document.body.innerHTML).not.toContain("color");
+    document.querySelector(".av-opening")?.remove();
+  }
 });
 
 const project = (id: string, name: string) => ({ id, name, path: `/tmp/${id}`, created_at: "2026-01-01T00:00:00Z", defaults: {} }) as unknown as Project;

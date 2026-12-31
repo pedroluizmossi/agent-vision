@@ -36,10 +36,45 @@
   window.__AV_EARLY__ = early;
   document.documentElement.setAttribute("data-av-opening", "");
   // Se o app nem chegar a montar, a tela não fica escondida.
-  setTimeout(function () { document.documentElement.removeAttribute("data-av-opening"); }, 3000);
+  setTimeout(function () {
+    document.documentElement.removeAttribute("data-av-opening");
+    var lines = document.querySelector(".av-opening");
+    if (lines) lines.remove();
+  }, 3000);
+  // As linhas da interface se desenham enquanto o app carrega, onde ele as mediu da última vez (`src/lib/opening-lines.ts`). O movimento
+  // é do CSS e só usa `transform`: a página passa boa parte desse tempo ocupada, e outro tipo de animação travaria.
+  var draw = function () {
+    try {
+      var saved = JSON.parse(localStorage.getItem("av.opening") || "null");
+      if (!Array.isArray(saved)) return;
+      var layer = document.createElement("div");
+      layer.className = "av-opening";
+      layer.setAttribute("aria-hidden", "true");
+      saved.slice(0, 16).forEach(function (line, order) {
+        var area = document.createElement("div");
+        var edge = document.createElement("div");
+        [["left", "width", "right"], ["top", "height", "bottom"]].forEach(function (names, i) {
+          names.forEach(function (name, j) {
+            var value = (i ? line.y : line.x)[j];
+            if (typeof value === "number") area.style[name] = value + "px";
+          });
+        });
+        if (line.y[1] === null && line.x[1] !== null) area.setAttribute("data-down", "");
+        area.style.setProperty("--av-order", String(order));
+        edge.style.borderWidth = line.border.map(function (side) { return Number(side) + "px"; }).join(" ");
+        edge.style.borderRadius = Number(line.radius) + "px";
+        area.appendChild(edge);
+        layer.appendChild(area);
+      });
+      document.body.appendChild(layer);
+    } catch {
+      // Medidas ilegíveis: a abertura fica só com a cor do tema.
+    }
+  };
   // A janela nasce escondida (`look.rs`) e aparece com o CSS na mão. `interactive` vem depois de ler o HTML e antes dos módulos.
   var ready = function () { desktop.core.invoke("page_ready").catch(function () {}); };
   document.addEventListener("readystatechange", function () {
+    draw();
     var sheet = document.querySelector('link[rel="stylesheet"]');
     if (!sheet || sheet.sheet) ready();
     else sheet.addEventListener("load", ready);

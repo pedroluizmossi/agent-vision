@@ -131,7 +131,7 @@ app segue ocupando memória.
 ### O que acontece ao abrir
 
 A janela aparece quando a página já tem as cores do seu tema, ou no máximo 1,5 s depois de criada. Enquanto o código da interface
-carrega, o app já pede ao daemon os projetos e as tarefas, e mostra a tela inicial com eles. Se o daemon demora, entram as linhas de
+carrega, as linhas do cabeçalho, das faixas e dos painéis se desenham onde eles estavam (paradas, com **Reduzir animações**), e o app já pede ao daemon os projetos e as tarefas, e mostra a tela inicial com eles. Se o daemon demora, entram as linhas de
 carregamento.
 
 Na primeira abertura depois de atualizar, o daemon embutido [copia o banco](../conceitos/armazenamento.md#cópia-antes-de-trocar-de-versão)

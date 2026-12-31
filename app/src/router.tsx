@@ -92,6 +92,7 @@ import { TaskWorkspaceProvider } from "@/lib/task-workspace";
 import { CloseGuard } from "@/components/CloseGuard";
 import { PreparingNotice } from "@/components/PreparingNotice";
 import { useTray } from "@/lib/tray";
+import { useOpeningLines } from "@/lib/opening-lines";
 import { useWindowColor } from "@/lib/window-color";
 import { UpdateButton, UpdateHost } from "@/components/UpdateDialog";
 import { NewsHost } from "@/components/NewsDialog";
@@ -173,6 +174,7 @@ function AppShell() {
   useGlassWallpaper(settings);
   useLayoutEffect(() => applyAppearance(document.documentElement, settings), [settings]);
   useWindowColor(settings);
+  useOpeningLines();
   useTray(settings.closeToTray, settings.language);
   useLayoutEffect(() => {
     const update = () => applyLanguage(settings.language);
