@@ -1,11 +1,15 @@
 name: Release
 
-# Publica uma versão ao enviar uma tag `vX.Y.Z` (ex.: `git tag v0.2.0 && git push origin v0.2.0`).
+# Publica uma versão quando ela entra na `master` e ainda não tem tag, ou ao enviar a tag `vX.Y.Z`. Um `Cargo.lock` que muda na
+# `master` sem versão nova vira um ensaio: é ele que mantém o cache Rust pronto para a próxima release.
 # A tag precisa bater com a versão do workspace, do `tauri.conf.json` e do `app/package.json`, e o CI do
 # commit da tag precisa ter passado. O filtro deixa de fora as tags do canal beta (`vX.Y.Z-beta.N`, `beta.yml`), e o
 # `release-version.py --tag` recusa qualquer sufixo.
 on:
   push:
+    branches: [master]
+    # Muda com a versão (`scripts/release-version.py`) e com as dependências. O GitHub ignora `paths` ao receber uma tag.
+    paths: [Cargo.lock]
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
     inputs:
@@ -17,8 +21,9 @@ on:
 permissions:
   contents: read
 
+# Um push na `master` tem o próprio grupo: na fila de outro, uma versão esperaria por um ensaio.
 concurrency:
-  group: release-${{ inputs.publish_tag || github.ref_name }}
+  group: release-${{ inputs.publish_tag || (github.event_name == 'push' && github.sha) || github.ref_name }}
   cancel-in-progress: false
 
 env:
@@ -37,8 +42,18 @@ jobs:
       - id: version
         name: Conferir manifestos, lockfile e tag
         env:
-          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.publish_tag }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.publish_tag }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/master ]]; then
+            version=$(python3 scripts/release-version.py)
+            refs=$(git ls-remote origin "refs/tags/v$version")
+            if [[ -z "$refs" ]]; then
+              TAG="v$version"
+              echo "::notice::Publicando a $TAG."
+            else
+              echo "::notice::A v$version já tem tag: ensaio para renovar o cache."
+            fi
+          fi
           if [[ -n "$TAG" ]]; then
             if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" != refs/heads/master ]]; then
               echo "::error::A publicação manual só pode sair da master."
@@ -285,8 +300,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          # O disparo pela master cria a tag só depois do CI. Nunca mova uma tag existente.
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+          # A partir da master, a tag só nasce aqui, depois do CI. Nunca mova uma tag existente.
+          if [[ "$GITHUB_REF" == refs/heads/master ]]; then
             refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG")
             if ! jq -e --arg ref "refs/tags/$TAG" 'any(.[]; .ref == $ref)' <<< "$refs" >/dev/null; then
               gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"

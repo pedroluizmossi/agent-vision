@@ -14,16 +14,21 @@ git commit -m 'chore: versão 0.18.0'
 
 O script usa Python 3.11 ou posterior. Sem argumentos apenas confere as versões, como no CI.
 Com uma versão maior, altera o workspace, seus pacotes no lockfile, o app e o Tauri.
-As versões dos plugins são independentes.
+As versões dos plugins são independentes. Um PR só para a versão custa mais uma rodada de CI antes de a release começar.
 
-## Publicar depois do merge
+## Publicar
 
-Assim que o PR entrar na `master`, dispare **Actions → Release → Run workflow** na `master`
-e informe `v0.18.0` em `publish_tag`. Pela CLI:
+**O merge publica.** Quando um push na `master` muda o `Cargo.lock` e a versão ainda não tem tag, o `release.yml` começa
+sozinho, junto com o CI. Não faça o merge de uma versão nova antes de querer publicá-la.
+
+Se a execução falhar, use **Re-run failed jobs** nela. Se a correção exigir outro commit, dispare à mão na `master`,
+porque um push que não mexe no `Cargo.lock` não publica:
 
 ```sh
 gh workflow run release.yml --ref master -f publish_tag=v0.18.0
 ```
+
+Pelo site, é **Actions → Release → Run workflow**, com a tag em `publish_tag`.
 
 O workflow usa o commit selecionado na partida. A compilação pode começar enquanto o CI
 daquele commit roda. A tag só é criada após as verificações. Se já existir, deve apontar
@@ -38,9 +43,17 @@ git push origin v0.18.0
 
 Uma tag com sufixo, como as do [canal beta](#canal-beta), não dispara a release.
 
-Escolha um único disparo. Prefira o manual na `master` para manter o cache Rust disponível
-para as próximas versões. As entradas de cache separam CLI e desktop por alvo. Só a
-`master` grava o cache Rust. PRs e tags podem restaurá-lo sem acumular cópias próprias.
+Escolha um único disparo por versão.
+
+## Cache
+
+Sem o cache Rust, o app do Windows compila em 15 minutos, em vez de 5. Três regras o mantêm pronto:
+
+- **Só a `master` grava.** PRs e tags restauram sem acumular cópias. As entradas separam CLI e desktop por alvo.
+- **Uma dependência nova o renova.** Um push na `master` que muda o `Cargo.lock` sem versão nova roda um [ensaio](#ensaio).
+- **O substituído sai.** O repositório tem 10 GB, e acima disso o GitHub apaga o que está há mais tempo sem uso, a começar pelo da
+  release. Depois do CI, do CodeQL e da release na `master`, o `cache.yml` roda `scripts/prune-caches.py`, que deixa só o mais novo
+  de cada. Para ver o que sairia: `python3 scripts/prune-caches.py --dry-run`.
 
 ## Ensaio
 

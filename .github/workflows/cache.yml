@@ -1,0 +1,33 @@
+name: Cache
+
+# Apaga da master os caches que uma execução mais nova substituiu, para os da release não saírem pela cota de 10 GB.
+# O que entra e o que fica: `scripts/prune-caches.py`.
+on:
+  workflow_run:
+    workflows: [CI, CodeQL, Release]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cache
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    name: Apagar caches substituídos
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/prune-caches.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

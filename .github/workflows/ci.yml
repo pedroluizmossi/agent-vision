@@ -64,6 +64,7 @@ jobs:
           python3 scripts/release-version.py
           python3 scripts/test_release_version.py
           python3 scripts/test_beta_channel.py
+          python3 scripts/test_prune_caches.py
       # Sandbox dos plugins (`crates/daemon/src/sandbox/`): bubblewrap, com user namespaces sem
       # privilégio liberados (o AppArmor do Ubuntu 24.04 bloqueia por padrão; sem o sysctl, segue).
       - name: Bubblewrap para os testes do sandbox
@@ -254,6 +255,9 @@ jobs:
           path: app/dist
       - run: cargo clippy --locked -p agent-vision-app --all-targets
       - run: cargo test --locked -p agent-vision-app
+      # O pacote baixado do CEF já está extraído ao lado: sem ele, o cache fica uns 300 MB menor.
+      - run: find target -name 'cef_binary_*.tar.bz2' -print -delete
+        shell: bash
 
   # No Windows o app embute o daemon nativo, como no Linux: este job compila o shell com o daemon
   # (e o core) no Windows e roda os testes do shell.
@@ -286,3 +290,6 @@ jobs:
           ninja --version
       - run: cargo clippy --locked -p agent-vision-app --all-targets
       - run: cargo test --locked -p agent-vision-app
+      # O pacote baixado do CEF já está extraído ao lado: sem ele, o cache fica uns 300 MB menor.
+      - run: find target -name 'cef_binary_*.tar.bz2' -print -delete
+        shell: bash
