@@ -11,7 +11,7 @@ const ts = new Date().toISOString();
 const base: Task = {
   ...taskDefaults, id: "33333333-2222-3333-4444-555555555555", agent: "claude_code", prompt: "monte o relatório",
   cwd: "/home/dev/projeto", autonomy: "full", status: "running", created_at: ts, started_at: ts, finished_at: null,
-  session_id: "s1", turns: 1, waiting: "permission",
+  session_id: "s1", turns: 1, waiting: "permission", exit_code: null, cost_usd: null, summary: null, retry_of: null,
 };
 const other: Task = { ...base, id: "44444444-2222-3333-4444-555555555555", prompt: "outra conversa", waiting: null, status: "completed", finished_at: ts };
 
