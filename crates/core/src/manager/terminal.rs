@@ -122,6 +122,17 @@ fn read_bytes(file: &std::path::Path, offset: u64) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// Um turno aberto no terminal, para os testes de outros módulos.
+#[cfg(test)]
+pub(super) fn test_mark() -> SharedMark {
+    Arc::new(tokio::sync::Mutex::new(TerminalMark {
+        #[cfg(windows)]
+        last_probe: None,
+        token: None, closed: false, pid: None, opened_at: Utc::now(), session: String::new(), file: None, offset: 0,
+        state: ParseState::default(), parts: 0, models: HashSet::new(), seq: 0, pending: Vec::new(), last_text: None,
+    }))
+}
+
 impl Manager {
     /// Abre um turno da tarefa no terminal. `Ok(None)`: a tarefa não pode retomar agora (sem sessão ou
     /// com a worktree encerrada) e o terminal abre só a sessão. Item já entregue não impede: `report_work`

@@ -312,6 +312,26 @@ export type Autonomy = "read_only" | "full";
 export type Avatar = { "kind": "art", id: string, } | { "kind": "icon", icon: string, color: string, } | { "kind": "image", id: string, };
 
 /**
+ * A escolha do usuário (chave `awake` em `settings`).
+ */
+export type AwakeSettings = { enabled: boolean, 
+/**
+ * Também com a bateria descarregando.
+ */
+on_battery: boolean, };
+
+export type AwakeState = "holding" | "idle" | "battery" | "off" | "unavailable";
+
+/**
+ * `GET /api/awake`.
+ */
+export type AwakeStatus = { settings: AwakeSettings, state: AwakeState, 
+/**
+ * O motivo de `unavailable`, quando o sistema deu um.
+ */
+reason: string | null, };
+
+/**
  * Um comando em segundo plano visto por dentro (`GET /api/tasks/{id}/background/{task_id}`).
  */
 export type BackgroundCommand = { 

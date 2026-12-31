@@ -4,7 +4,7 @@
 //! Um `impl Manager` por assunto: `runner` (o `Runner`: esperas, execução da CLI, eventos e fim do
 //! turno), `live` (o processo vivo do Claude Code, ADR 0028), `tasks` (ciclo de vida),`task_data` (consulta e manutenção), `delegation`, `projects` (e
 //! worktrees), `presets`, `services` (configurações da janela Serviços), `accounts`, `sessions` (indexação e comms), `limits`,
-//! `login` (login das CLIs, a pedido do assistente), `settings`, `subtask_limits` (os limites de subtarefas que o usuário
+//! `awake` (o computador não dorme com um agent trabalhando), `login` (login das CLIs, a pedido do assistente), `settings`, `subtask_limits` (os limites de subtarefas que o usuário
 //! muda) e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
 //!
 //! # Regras das tarefas
@@ -94,6 +94,7 @@ mod accounts;
 mod agent_helpers;
 pub use agent_helpers::{AgentHelpers, AgentHelpersPatch};
 mod avatars;
+pub mod awake;
 mod bots;
 mod browse;
 mod chat;
@@ -340,6 +341,8 @@ struct Inner {
     mail: broadcast::Sender<Uuid>,
     /// Tarefas com um `wait` aberto, e quantos: o que chega sai na resposta dele, e não no meio do turno. Trava folha.
     in_wait: Mutex<HashMap<Uuid, usize>>,
+    /// O pedido para o computador não dormir ([`awake`]).
+    awake: awake::Shared,
     /// Pais parados com um achado grave esperando o prazo de juntar ([`Limits::finding_group_ms`]). Trava folha.
     waking: Mutex<std::collections::HashSet<Uuid>>,
     /// Os arquivos da worktree como cada revisor os leu ([`work`], `finish_review`). Trava folha.
@@ -856,6 +859,7 @@ impl Manager {
                 urgent_notes: tokio::sync::Notify::new(),
                 mail: broadcast::channel(1024).0,
                 in_wait: Mutex::default(),
+                awake: Default::default(),
                 waking: Mutex::default(),
                 review_seen: Mutex::default(),
                 binaries,

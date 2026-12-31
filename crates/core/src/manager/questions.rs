@@ -203,6 +203,8 @@ impl Manager {
         let closed = |task: &Task| -> Vec<u32> {
             task.questions.iter().filter(|q| watched.contains(&q.number) && !q.is_open()).map(|q| q.number).collect()
         };
+        // Até a resposta, este turno só espera o usuário: não segura o computador acordado.
+        let _awaiting = self.inner.awake.awaiting_user(id);
         while closed(&task).is_empty() {
             if matches!(task.status, TaskStatus::Cancelled | TaskStatus::Failed) || task.closed_at.is_some() {
                 return Ok((QuestionWait::StillOpen, Vec::new()));
