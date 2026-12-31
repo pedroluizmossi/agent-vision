@@ -565,3 +565,31 @@ test("conexão: o teste do servidor de antes não lista as ferramentas sob o end
   await waitFor(() => expect(within(form).getByRole("button", { name: "Testar" })).toHaveProperty("disabled", false));
   expect(within(form).queryByRole("checkbox", { name: "Oferecer: antiga" })).toBeNull();
 });
+
+test("skills: depois de uma falha no meio, a que já entrou sai da escolha em vez de ficar marcada e travada", async () => {
+  setupDaemon();
+  vi.spyOn(api, "skills").mockResolvedValue([revisar]);
+  const lint = candidate({ name: "lint", path: "/home/u/.claude/skills/lint", hash: "h2" });
+  let deployed = false;
+  vi.spyOn(api, "skillCandidates").mockImplementation(async () => [candidate(deployed ? { status: "same" } : {}), lint]);
+  const imported = vi.spyOn(api, "importSkill").mockImplementation(async (_origin, name) => {
+    if (name === "lint") throw new Error("SKILL.md sem descrição");
+    deployed = true;
+    return { ...revisar, name };
+  });
+  const dialog = await openSection("Skills");
+  fireEvent.click(await within(dialog).findByRole("button", { name: "Importar das CLIs" }));
+  const importing = await screen.findByRole("dialog", { name: "Importar skills das CLIs" });
+  const box = async (name: string) => await within(importing).findByRole("checkbox", { name: `${name} (Claude Code)` });
+  fireEvent.click(await box("deploy"));
+  fireEvent.click(await box("lint"));
+  fireEvent.click(within(importing).getByRole("button", { name: "Importar 2" }));
+
+  expect(await within(importing).findByText("lint: SKILL.md sem descrição")).toBeTruthy();
+  await within(importing).findByRole("button", { name: "Importar 1" });
+  expect((await box("deploy")).getAttribute("aria-checked")).toBe("false");
+  imported.mockClear();
+  fireEvent.click(within(importing).getByRole("button", { name: "Importar 1" }));
+  await waitFor(() => expect(imported).toHaveBeenCalledTimes(1));
+  expect(imported.mock.calls[0]![1]).toBe("lint");
+});
