@@ -439,6 +439,8 @@ mod tests {
             let base = crate::paths::canonicalize(dir.path()).unwrap();
             let scene = Self { _dir: dir, root: base.join("projeto"), wts: base.join("wt") };
             let repo = Repository::init(&scene.root).unwrap();
+            // No Windows o git trocaria o fim de linha ao criar a worktree.
+            repo.config().unwrap().set_bool("core.autocrlf", false).unwrap();
             for (path, text) in tracked {
                 put(&scene.root, path, text);
             }
