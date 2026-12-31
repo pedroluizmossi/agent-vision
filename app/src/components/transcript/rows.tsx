@@ -126,7 +126,8 @@ export function WatchedRow({ items }: { items: WatchItem[] }) {
               <span className="flex min-w-0 items-center gap-2 text-sm">
                 {item.status ? (
                   <Link to="/tasks/$taskId" params={{ taskId: item.target }} search={(s) => s} className="min-w-0 truncate">{item.title}</Link>
-                ) : <span className="min-w-0 truncate">{item.title}</span>}
+                ) : item.pull ? <a href={item.pull} target="_blank" rel="noreferrer" className="min-w-0 truncate">{item.title}</a>
+                  : <span className="min-w-0 truncate">{item.title}</span>}
                 <span className="text-muted-fg shrink-0 text-xs">{t(`watch.outcome.${item.outcome}`)}</span>
               </span>
               {item.summary && <Markdown text={item.summary} className="text-muted-fg text-sm" />}

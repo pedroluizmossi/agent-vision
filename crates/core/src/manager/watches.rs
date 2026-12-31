@@ -15,6 +15,9 @@
 //! - **A queda de um serviço** (ADR 0082): o alcance e o estado do serviço são do daemon (`service_tools.rs`, `service.rs`), que
 //!   registra a espera ([`Manager::watch_service`]) e conta a queda ([`Manager::service_fell`]). O que o usuário ou alguém
 //!   parou não é queda. Depois disso vale tudo o que está aqui: o prazo, a vez do usuário e os limites.
+//! - **Os checks de um pull request** ([`Manager::watch_pull`]): o alvo é um endereço que um provedor reconhece, e só se lê dele. O
+//!   laço chama [`Manager::check_pull_watches`] de tempos em tempos; sem espera aberta, nada é consultado. A primeira falha já avisa.
+//!   Um commit recém-enviado ainda não tem check nenhum: isso só vale como fim depois de [`NO_CHECKS_AFTER`].
 //! - **O texto do alvo é dado**: título e resposta vão entre `<data>`, com o fecho desarmado.
 
 use std::time::Duration;
@@ -29,6 +32,11 @@ use super::projects::project_of;
 use super::{Manager, ManagerError, MessageOptions, Result};
 use crate::assistant::{self, Reach};
 use crate::model::{BusMessage, DeliveryState, EventKind, Project, ServiceConfig, Task, TaskStatus, WaitReason, Watch, WatchItem, WatchOutcome};
+use crate::bots::PublishedState;
+use crate::conversation_links::{self, ConversationLink, LinkOrigin};
+use crate::providers::pulls::{self, PullView};
+use crate::providers::rules::link_url;
+use crate::providers::{Capability, LinkKind};
 use crate::store::watches::Added;
 
 /// Prazo de quem não pede um, em minutos.
@@ -41,6 +49,12 @@ const MAX_CHAIN: u32 = 10;
 const PER_TURN: usize = 10;
 /// De quanto em quanto tempo o laço confere os prazos.
 const TICK: Duration = Duration::from_secs(15);
+/// Quanto um pull request pode ficar sem check nenhum antes de isso contar como fim.
+const NO_CHECKS_AFTER: chrono::Duration = chrono::Duration::minutes(3);
+/// De quanto em quanto tempo se consultam os pull requests que alguém espera.
+const PULLS_EVERY: Duration = Duration::from_secs(20);
+/// Pull requests que uma volta consulta.
+const MAX_PULLS: usize = 20;
 /// Tarefas em andamento que `watch_list` mostra.
 const MAX_LISTED: usize = 30;
 const MAX_TITLE: usize = 120;
@@ -51,6 +65,47 @@ pub enum Watching {
     Waiting(Watch),
     /// O alvo já tinha parado: o aviso é este, e nenhum turno será aberto.
     Already(WatchItem),
+}
+
+/// O pull request que `url` nomeia, com o endereço do jeito que o provedor o escreve.
+fn pull_at(url: &str) -> Result<(ConversationLink, String)> {
+    let found = conversation_links::links_in(url, LinkOrigin::Cited);
+    let [link] = found.as_slice() else {
+        return Err(ManagerError::Invalid("use o endereço de um pull request de um provedor ligado".into()));
+    };
+    if link.kind != LinkKind::Pull {
+        return Err(ManagerError::Invalid("o endereço é de uma issue: só dá para esperar os checks de um pull request".into()));
+    }
+    let url = link_url(&link.provider, link.kind, &link.host, &link.owner, &link.repo, link.number);
+    Ok((link.clone(), url))
+}
+
+/// O que o pull request já decidiu, com o detalhe para o aviso; `None`: os checks ainda rodam. `waited`: há quanto se espera.
+fn pull_outcome(view: &PullView, waited: chrono::Duration) -> Option<(WatchOutcome, String)> {
+    if view.state == PublishedState::Closed {
+        return Some((WatchOutcome::Cancelled, "O pull request foi fechado sem merge.".into()));
+    }
+    // Sem poder ler os checks não há o que concluir.
+    if view.checks_error.is_some() {
+        return None;
+    }
+    let checks = view.checks.clone().unwrap_or_default();
+    let count = format!("{} com sucesso, {} com falha, {} rodando", checks.passed, checks.failed, checks.pending);
+    if checks.failed > 0 {
+        let failing: String = checks
+            .failing
+            .iter()
+            .map(|check| format!("\n- {}{}", check.name, check.url.as_ref().map(|url| format!(": {url}")).unwrap_or_default()))
+            .collect();
+        return Some((WatchOutcome::Failed, format!("Checks: {count}.{failing}")));
+    }
+    if checks.pending > 0 {
+        return None;
+    }
+    if checks.passed == 0 {
+        return (waited >= NO_CHECKS_AFTER).then(|| (WatchOutcome::Finished, "Nenhum check apareceu neste pull request.".into()));
+    }
+    Some((WatchOutcome::Finished, format!("Checks: {count}.")))
 }
 
 /// O que a conversa pode acompanhar.
@@ -178,6 +233,73 @@ impl Manager {
         Ok(watch)
     }
 
+    /// Registra a espera de `waiter` pelos checks do pull request em `url`, por até `minutes`. O provedor é consultado antes: um
+    /// endereço errado ou sem acesso é dito na hora, e o que já terminou volta sem espera.
+    pub async fn watch_pull(&self, waiter: Uuid, url: &str, minutes: Option<f64>) -> Result<Watching> {
+        let deadline = watch_deadline(minutes)?;
+        let (link, url) = pull_at(url)?;
+        let mgr = self.clone();
+        super::blocking_op(move || {
+            if !mgr.uses_watches(&mgr.get_task(waiter)?) {
+                return Err(ManagerError::Invalid("esta conversa não acompanha pull requests".into()));
+            }
+            mgr.check_watch_chain(waiter)
+        })
+        .await?;
+        let view = pulls::view(&self.inner.providers, Capability::Links, &link.repo_id(), link.number)
+            .await
+            .map_err(|e| ManagerError::Invalid(format!("não deu para ler o pull request: {e}")))?;
+        if let Some(why) = &view.checks_error {
+            return Err(ManagerError::Invalid(format!("não deu para ler os checks do pull request: {why}")));
+        }
+        let name = format!("{}#{} {}", link.full_repo(), link.number, view.title.as_deref().unwrap_or_default());
+        let name = assistant::clip(name.trim(), MAX_TITLE);
+        let target = super::workflows::run_id_of(&format!("pull:{}", url.to_lowercase()));
+        if let Some((outcome, detail)) = pull_outcome(&view, chrono::Duration::zero()) {
+            return Ok(Watching::Already(WatchItem {
+                watch: Uuid::nil(), target, title: name, outcome, service: false, pull: Some(url), status: None, summary: Some(detail),
+            }));
+        }
+        let mgr = self.clone();
+        super::blocking_op(move || {
+            let _claim = mgr.inner.claims.lock(waiter);
+            let max = mgr.limits().max_watches;
+            let watch = mgr.inner.store.add_pull_watch(waiter, target, &url, &name, deadline, max)?.ok_or_else(|| too_many(max))?;
+            mgr.publish(BusMessage::TaskWatches { task_id: waiter });
+            Ok(Watching::Waiting(watch))
+        })
+        .await
+    }
+
+    /// Uma volta da vigia dos checks: consulta cada pull request que alguém espera, uma vez cada, e entrega o que terminou.
+    pub async fn check_pull_watches(&self) -> Result<()> {
+        let mgr = self.clone();
+        let waited = super::blocking_op(move || Ok(mgr.inner.store.waited_pulls()?)).await?;
+        for (url, since) in waited.into_iter().take(MAX_PULLS) {
+            if self.stopping() {
+                return Ok(());
+            }
+            let Ok((link, _)) = pull_at(&url) else { continue };
+            let view = match pulls::view(&self.inner.providers, Capability::Links, &link.repo_id(), link.number).await {
+                Ok(view) => view,
+                Err(e) => {
+                    // O provedor pode voltar: quem encerra a espera é o prazo.
+                    tracing::debug!(repo = %link.full_repo(), number = link.number, "checks não consultados: {e}");
+                    continue;
+                }
+            };
+            let Some((outcome, detail)) = pull_outcome(&view, Utc::now() - since) else { continue };
+            let mgr = self.clone();
+            super::blocking_op(move || {
+                mgr.inner.store.pull_ended(&url, outcome, &detail)?;
+                mgr.sweep_watches(None);
+                Ok(())
+            })
+            .await?;
+        }
+        Ok(())
+    }
+
     /// A execução `run` saiu sem ninguém pedir, com este código. O aviso sai na volta que `ServicesChanged` acorda.
     pub fn service_fell(&self, run: Uuid, code: i32) {
         self.service_watches_end(run, WatchOutcome::Exited, Some(&format!("código de saída {code}")));
@@ -269,8 +391,28 @@ impl Manager {
         Ok(())
     }
 
-    /// O laço das esperas: acorda quando um alvo para e, de tempos em tempos, para os prazos.
+    /// Os laços das esperas: o das tarefas e serviços e o dos checks de pull requests. Param juntos.
     pub async fn run_watches(self) {
+        tokio::join!(self.clone().run_pull_watches(), self.run_target_watches());
+    }
+
+    /// Não depende de `AV_TASK_PR_WATCH_SECS`: alguém pediu e espera por estes.
+    async fn run_pull_watches(self) {
+        let mut tick = tokio::time::interval(PULLS_EVERY);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            if self.stopping() {
+                return;
+            }
+            if let Err(e) = crate::origin::scope(crate::plugin_usage::UsageOrigin::Watch, self.check_pull_watches()).await {
+                tracing::warn!("não deu para conferir as esperas por pull requests: {e}");
+            }
+        }
+    }
+
+    /// Acorda quando um alvo para e, de tempos em tempos, para os prazos.
+    async fn run_target_watches(self) {
         let mut bus = self.subscribe();
         let mut tick = tokio::time::interval(TICK);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -356,7 +498,10 @@ impl Manager {
                 let outcome = watch.outcome?;
                 if watch.service {
                     let summary = watch.reason.filter(|_| outcome == WatchOutcome::Exited);
-                    return Some(WatchItem { watch: watch.id, target: watch.target, title: watch.title, outcome, service: true, status: None, summary });
+                    return Some(WatchItem { watch: watch.id, target: watch.target, title: watch.title, outcome, service: true, pull: None, status: None, summary });
+                }
+                if watch.pull.is_some() {
+                    return Some(WatchItem { watch: watch.id, target: watch.target, title: watch.title, outcome, service: false, pull: watch.pull, status: None, summary: watch.reason });
                 }
                 Some(self.watch_item(watch.id, watch.target, watch.title, outcome, target.as_ref()))
             })
@@ -395,7 +540,7 @@ impl Manager {
 
     fn watch_item(&self, watch: Uuid, id: Uuid, title: String, outcome: WatchOutcome, target: Option<&Task>) -> WatchItem {
         let summary = target.and_then(|t| if outcome == WatchOutcome::Question { self.asked_by(t) } else { short_summary(t) });
-        WatchItem { watch, target: id, title, outcome, service: false, status: target.map(|t| t.status), summary }
+        WatchItem { watch, target: id, title, outcome, service: false, pull: None, status: target.map(|t| t.status), summary }
     }
 
     /// A pergunta em que o alvo parou.
@@ -443,12 +588,17 @@ fn watch_text(items: &[WatchItem]) -> String {
     );
     for item in items {
         // O id da execução de um serviço não serve ao agent: as ferramentas dele usam o nome.
-        let target = if item.service { "serviço".to_owned() } else { short(item.target) };
+        let target = match &item.pull {
+            Some(url) => format!("pull request {url}"),
+            None if item.service => "serviço".to_owned(),
+            None => short(item.target),
+        };
         out.push_str(&format!("\n- {target} (aviso {}): {}", short(item.watch), item.text()));
         let mut data = format!("{}: {}", if item.service { "Nome" } else { "Título" }, item.title);
         if let Some(summary) = &item.summary {
             let label = match item.outcome {
                 WatchOutcome::Question => "Pergunta",
+                _ if item.pull.is_some() => "Checks",
                 WatchOutcome::Exited => "Saída",
                 _ => "Resposta final",
             };

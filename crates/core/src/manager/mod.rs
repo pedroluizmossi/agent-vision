@@ -557,7 +557,7 @@ pub struct Limits {
     pub resume_interrupted: bool,
     /// Validade do estado remoto dos repositórios (`AV_REPO_STATUS_SECS`, em segundos).
     pub repo_status_secs: u64,
-    /// Processos vivos do Claude Code abertos ao mesmo tempo (`AV_LIVE_SESSIONS`, ADR 0028); `0` volta ao
+    /// Processos vivos das CLIs abertos ao mesmo tempo (`AV_LIVE_SESSIONS`, ADR 0028); `0` volta ao
     /// processo por turno. `Limits::default()`, o dos testes, deixa desligada: as CLIs falsas que não falam o
     /// protocolo continuam no modo por turno. Sem a variável, [`Limits::from_env`] liga com
     /// [`LIVE_SESSIONS`].
@@ -586,8 +586,9 @@ pub const TREE_TASKS_WINDOW_HOURS: u32 = 24;
 /// Padrão de [`Limits::bot_runs_per_hour`].
 pub const BOT_RUNS_PER_HOUR: u32 = 10;
 
-/// Processos vivos do Claude Code sem `AV_LIVE_SESSIONS`.
-pub const LIVE_SESSIONS: usize = 4;
+/// Processos vivos das CLIs sem `AV_LIVE_SESSIONS`: tantos quantas subtarefas rodam juntas (`Limits.max_active`), para o turno
+/// delas não cair no modo por turno. O ocioso fecha sozinho por `live_idle_secs`.
+pub const LIVE_SESSIONS: usize = 10;
 
 impl Default for Limits {
     fn default() -> Self {

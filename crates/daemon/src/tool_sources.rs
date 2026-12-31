@@ -27,9 +27,13 @@
 //! O catálogo é montado a cada mensagem MCP, então o log passa pelo [`Notices`]: o mesmo motivo da mesma fonte é
 //! avisado uma vez, até mudar ou a fonte voltar.
 //!
+//! **Uma chamada só consulta quem pode ser dono do nome** ([`owners`]): a `update_plan` não espera uma conexão fora do ar.
+//!
 //! O catálogo de cada servidor fica em cache ([`CatalogCache`]) por [`CATALOG_TTL`], com a sessão MCP;
 //! uma falha fica guardada por [`FAILURE_TTL`] para um servidor fora do ar não atrasar todo
-//! `tools/list`. Sessão encerrada pelo servidor ou token recusado apagam a entrada.
+//! `tools/list`. Vencido o prazo, a consulta nova tem [`REFRESH_WAIT`] para responder: depois disso vale o que já se sabia
+//! (o catálogo ou a falha), e ela termina em segundo plano. Só o primeiro contato espera o prazo inteiro. Sessão encerrada
+//! pelo servidor ou token recusado apagam a entrada.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -63,6 +67,8 @@ pub(crate) const MAX_RESULT_BYTES: usize = 512 * 1024;
 pub(crate) const CATALOG_TTL: Duration = Duration::from_secs(5 * 60);
 /// Por quanto tempo uma falha ao listar fica guardada.
 pub(crate) const FAILURE_TTL: Duration = Duration::from_secs(30);
+/// Quanto se espera a renovação de um catálogo (ou de uma falha) que já se conhece.
+pub(crate) const REFRESH_WAIT: Duration = Duration::from_secs(1);
 /// Tempo máximo para uma fonte responder o catálogo.
 pub(crate) const LIST_TIMEOUT: Duration = Duration::from_secs(10);
 /// Tempo máximo de uma chamada de ferramenta.
@@ -304,6 +310,13 @@ fn dropped(what: &str, names: &[String]) -> Option<String> {
         n if n > MAX_NAMES_IN_NOTICE => Some(format!("{what}: {shown} e mais {}", n - MAX_NAMES_IN_NOTICE)),
         _ => Some(format!("{what}: {shown}")),
     }
+}
+
+/// As fontes que podem ser donas da ferramenta `name`: as sem prefixo e as do prefixo dela, na mesma ordem. A colisão de nomes
+/// dá o mesmo resultado que com todas, porque uma fonte com outro prefixo nunca tem este nome.
+pub(crate) fn owners(sources: Vec<Box<dyn ToolSource>>, name: &str) -> Vec<Box<dyn ToolSource>> {
+    let owns = |prefix: &str| name.strip_prefix(prefix).is_some_and(|rest| rest.starts_with("__"));
+    sources.into_iter().filter(|source| source.prefix().is_none_or(owns)).collect()
 }
 
 /// As ferramentas de uma tarefa, já juntas: o que o `tools/list` devolve e para quem vai cada chamada.
@@ -783,7 +796,7 @@ impl ToolSource for WatchSource {
 
     fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, CallError>> {
         Box::pin(async move {
-            let outcome = av_core::orchestration::watch(&self.manager, self.task, tool, arguments);
+            let outcome = av_core::orchestration::watch_any(&self.manager, self.task, tool, arguments).await;
             let is_error = outcome.is_err();
             Ok(text_result(outcome.unwrap_or_else(|e| e), is_error))
         })
@@ -793,10 +806,21 @@ impl ToolSource for WatchSource {
 // ------------------------------------------------- servidor HTTP do preset
 
 /// Catálogo e sessão de um servidor MCP, guardados por chave (URL + credencial).
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct CatalogCache {
-    entries: Mutex<HashMap<String, Entry>>,
+    state: Arc<Mutex<Cached>>,
 }
+
+#[derive(Default)]
+struct Cached {
+    entries: HashMap<String, Entry>,
+    /// Consultas em andamento, com o número de cada uma: quem chega no meio espera a mesma, e a que foi esquecida não grava.
+    fetching: HashMap<String, (u64, Fetch)>,
+    last_fetch: u64,
+}
+
+type Fetched = Result<(Session, SourceCatalog), McpError>;
+type Fetch = futures_util::future::Shared<BoxFuture<'static, Fetched>>;
 
 #[derive(Clone)]
 enum Entry {
@@ -804,70 +828,136 @@ enum Entry {
     Failed { at: Instant, message: String },
 }
 
+impl Entry {
+    fn fresh(&self) -> bool {
+        match self {
+            Self::Ready { at, .. } => at.elapsed() < CATALOG_TTL,
+            Self::Failed { at, .. } => at.elapsed() < FAILURE_TTL,
+        }
+    }
+
+    fn known(&self) -> Result<(Session, SourceCatalog), String> {
+        match self {
+            Self::Ready { session, catalog, .. } => Ok((session.clone(), catalog.clone())),
+            Self::Failed { message, .. } => Err(message.clone()),
+        }
+    }
+}
+
+/// `initialize` e `tools/list`, com o prazo total abaixo do [`LIST_TIMEOUT`] do [`Toolbox::assemble`]: o motivo guardado é o
+/// daqui, e não o do prazo de fora.
+async fn fetch_catalog(client: &McpClient, endpoint: &Endpoint) -> Fetched {
+    let fetched = async {
+        let session = client.initialize(endpoint, LIST_TIMEOUT).await?;
+        // Paginado como no stdio (`stdio_mcp::list_tools`): sem o `nextCursor`, só a primeira página entraria.
+        let mut tools = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..crate::stdio_mcp::MAX_PAGES {
+            let params = cursor.as_ref().map_or_else(|| json!({}), |c| json!({ "cursor": c }));
+            let page = client.request(endpoint, &session, "tools/list", params, LIST_TIMEOUT).await?;
+            tools.extend(page["tools"].as_array().cloned().unwrap_or_default());
+            match page["nextCursor"].as_str() {
+                Some(next) if !next.is_empty() => cursor = Some(next.to_owned()),
+                _ => break,
+            }
+        }
+        let catalog = SourceCatalog { tools, instructions: session.instructions.clone(), ..Default::default() };
+        Ok((session, catalog))
+    };
+    let budget = LIST_TIMEOUT.saturating_sub(Duration::from_secs(1));
+    tokio::time::timeout(budget, fetched).await.unwrap_or_else(|_| {
+        Err(McpError { kind: ErrorKind::Timeout, status: None, message: format!("não respondeu em {} s", budget.as_secs()) })
+    })
+}
+
 impl CatalogCache {
     fn get(&self, key: &str) -> Option<Result<(Session, SourceCatalog), String>> {
-        let entries = self.entries.lock().unwrap();
-        match entries.get(key)? {
-            Entry::Ready { at, session, catalog } if at.elapsed() < CATALOG_TTL => Some(Ok((session.clone(), catalog.clone()))),
-            Entry::Failed { at, message } if at.elapsed() < FAILURE_TTL => Some(Err(message.clone())),
-            _ => None,
-        }
+        let state = self.state.lock().unwrap();
+        let entry = state.entries.get(key)?;
+        entry.fresh().then(|| entry.known())
     }
 
     pub(crate) fn invalidate(&self, key: &str) {
-        self.entries.lock().unwrap().remove(key);
+        let mut state = self.state.lock().unwrap();
+        state.entries.remove(key);
+        state.fetching.remove(key);
     }
 
     pub(crate) fn clear(&self) {
-        self.entries.lock().unwrap().clear();
+        let mut state = self.state.lock().unwrap();
+        state.entries.clear();
+        state.fetching.clear();
     }
 
-    /// Catálogo do servidor (cache ou `initialize` + `tools/list`).
-    pub(crate) async fn catalog(
-        &self,
-        client: &McpClient,
-        key: &str,
-        endpoint: &Endpoint,
-    ) -> Result<(Session, SourceCatalog), McpError> {
+    /// Catálogo do servidor (cache ou `initialize` + `tools/list`). O que já se sabia, vencido, vale se a consulta nova passar
+    /// de [`REFRESH_WAIT`].
+    pub(crate) async fn catalog(&self, client: &McpClient, key: &str, endpoint: &Endpoint) -> Fetched {
+        let failed = |message| McpError { kind: ErrorKind::Transport, status: None, message };
         if let Some(cached) = self.get(key) {
-            return cached.map_err(|message| McpError { kind: ErrorKind::Transport, status: None, message });
+            return cached.map_err(failed);
         }
-        let fetched = async {
-            let session = client.initialize(endpoint, LIST_TIMEOUT).await?;
-            // Paginado como no stdio (`stdio_mcp::list_tools`): sem o `nextCursor`, só a primeira página entraria.
-            let mut tools = Vec::new();
-            let mut cursor: Option<String> = None;
-            for _ in 0..crate::stdio_mcp::MAX_PAGES {
-                let params = cursor.as_ref().map_or_else(|| json!({}), |c| json!({ "cursor": c }));
-                let page = client.request(endpoint, &session, "tools/list", params, LIST_TIMEOUT).await?;
-                tools.extend(page["tools"].as_array().cloned().unwrap_or_default());
-                match page["nextCursor"].as_str() {
-                    Some(next) if !next.is_empty() => cursor = Some(next.to_owned()),
-                    _ => break,
-                }
-            }
-            let catalog = SourceCatalog { tools, instructions: session.instructions.clone(), ..Default::default() };
-            Ok::<_, McpError>((session, catalog))
-        };
-        // Prazo total abaixo do `LIST_TIMEOUT` do `Toolbox::assemble`: com o de fora vencendo antes, o future caía
-        // sem gravar a falha, e um servidor mudo atrasava toda mensagem MCP da tarefa em 10 s.
-        let budget = LIST_TIMEOUT.saturating_sub(Duration::from_secs(1));
-        let fetched = tokio::time::timeout(budget, fetched).await.unwrap_or_else(|_| {
-            Err(McpError {
-                kind: ErrorKind::Timeout,
-                status: None,
-                message: format!("não respondeu em {} s", budget.as_secs()),
-            })
+        let fetch = self.fetch(client, key, endpoint);
+        // Sem `await` com a trava na mão.
+        let known = self.state.lock().unwrap().entries.get(key).map(Entry::known);
+        let Some(known) = known else { return fetch.await };
+        match tokio::time::timeout(REFRESH_WAIT, fetch).await {
+            Ok(fetched) => fetched,
+            Err(_) => known.map_err(failed),
+        }
+    }
+
+    /// Como [`catalog`](Self::catalog), para quem vai usar a sessão: a falha antiga não responde por um servidor que pode ter
+    /// voltado.
+    async fn session(&self, client: &McpClient, key: &str, endpoint: &Endpoint) -> Result<Session, McpError> {
+        let known = self.state.lock().unwrap().entries.get(key).and_then(|entry| entry.known().ok());
+        match known {
+            Some((session, _)) => Ok(session),
+            None => match self.get(key) {
+                Some(cached) => cached.map(|(session, _)| session).map_err(|message| McpError { kind: ErrorKind::Transport, status: None, message }),
+                None => self.fetch(client, key, endpoint).await.map(|(session, _)| session),
+            },
+        }
+    }
+
+    /// A consulta ao servidor, numa tarefa própria: ela termina e grava mesmo que quem pediu desista.
+    fn fetch(&self, client: &McpClient, key: &str, endpoint: &Endpoint) -> Fetch {
+        let mut state = self.state.lock().unwrap();
+        if let Some((_, running)) = state.fetching.get(key) {
+            return running.clone();
+        }
+        state.last_fetch += 1;
+        let (cache, number) = (self.clone(), state.last_fetch);
+        let (client, name, endpoint) = (client.clone(), key.to_owned(), endpoint.clone());
+        let run = tokio::spawn(async move {
+            let fetched = fetch_catalog(&client, &endpoint).await;
+            cache.store(&name, number, &fetched);
+            fetched
         });
-        let entry = match &fetched {
+        let fetch: BoxFuture<'static, Fetched> = Box::pin(async move {
+            run.await.unwrap_or_else(|e| Err(McpError { kind: ErrorKind::Transport, status: None, message: format!("a consulta caiu: {e}") }))
+        });
+        let fetch = futures_util::FutureExt::shared(fetch);
+        state.fetching.insert(key.to_owned(), (number, fetch.clone()));
+        fetch
+    }
+
+    fn store(&self, key: &str, number: u64, fetched: &Fetched) {
+        let mut state = self.state.lock().unwrap();
+        if state.fetching.get(key).is_none_or(|(current, _)| *current != number) {
+            return;
+        }
+        state.fetching.remove(key);
+        let entry = match fetched {
             Ok((session, catalog)) => Entry::Ready { at: Instant::now(), session: session.clone(), catalog: catalog.clone() },
             // Sem a variável do token ou com credencial recusada (401/403): não guarda falha em cache,
             // para a tentativa seguinte com o segredo novo funcionar na hora.
-            Err(e) if e.kind == ErrorKind::MissingToken || matches!(e.status, Some(401 | 403)) => return fetched,
+            Err(e) if e.kind == ErrorKind::MissingToken || matches!(e.status, Some(401 | 403)) => {
+                state.entries.remove(key);
+                return;
+            }
             Err(e) => Entry::Failed { at: Instant::now(), message: e.message.clone() },
         };
-        self.entries.lock().unwrap().insert(key.to_owned(), entry);
-        fetched
+        state.entries.insert(key.to_owned(), entry);
     }
 
     /// `tools/call` na sessão guardada; se o servidor a encerrou, abre outra e tenta uma vez mais.
@@ -881,7 +971,7 @@ impl CatalogCache {
     ) -> Result<Value, McpError> {
         let params = json!({ "name": tool, "arguments": arguments });
         for attempt in 0..2 {
-            let (session, _) = self.catalog(client, key, endpoint).await?;
+            let session = self.session(client, key, endpoint).await?;
             match client.request(endpoint, &session, "tools/call", params.clone(), CALL_TIMEOUT).await {
                 Err(e) if e.kind == ErrorKind::SessionExpired && attempt == 0 => self.invalidate(key),
                 Err(e) => {
@@ -906,7 +996,7 @@ impl CatalogCache {
     ) -> Result<Value, McpError> {
         let params = json!({ "uri": uri });
         for attempt in 0..2 {
-            let (session, _) = self.catalog(client, key, endpoint).await?;
+            let session = self.session(client, key, endpoint).await?;
             match client.request(endpoint, &session, "resources/read", params.clone(), LIST_TIMEOUT).await {
                 Err(e) if e.kind == ErrorKind::SessionExpired && attempt == 0 => self.invalidate(key),
                 Err(e) => {
@@ -1266,6 +1356,93 @@ mod tests {
         let again = Toolbox::assemble(sources(vec![server("docs", &url, Some("DOCS_TOKEN"))])).await;
         assert_eq!(names(&again), ["docs__ler"]);
         assert_eq!(seen.lock().unwrap().len(), calls);
+    }
+
+    /// Um servidor que aceita a conexão e nunca responde, com a conta de quantas recebeu.
+    async fn mute_server() -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+        let seen = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = seen.clone();
+        tokio::spawn(async move {
+            let mut open = Vec::new();
+            while let Ok((socket, _)) = listener.accept().await {
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                open.push(socket);
+            }
+        });
+        (url, seen)
+    }
+
+    #[tokio::test]
+    async fn a_chamada_so_consulta_quem_pode_ser_dono_do_nome() {
+        let (url, seen) = mute_server().await;
+        let registry = Arc::new(McpServers::default());
+        let sources = || -> Vec<Box<dyn ToolSource>> {
+            vec![
+                Box::new(PlanSource),
+                Box::new(HttpServer::new(registry.clone(), server("mudo", &url, None)).unwrap()),
+                fixed("mcp:jira", Some("jira"), json!([{ "name": "ler" }])),
+                fixed("mcp:jira_2", Some("jira_2"), json!([{ "name": "ler" }])),
+            ]
+        };
+        let ids = |name: &str| owners(sources(), name).iter().map(|s| s.id()).collect::<Vec<_>>();
+        assert_eq!(ids("update_plan"), ["plan"]);
+        assert_eq!(ids("jira__ler"), ["plan", "mcp:jira"]);
+        assert_eq!(ids("jira_2__ler"), ["plan", "mcp:jira_2"]);
+        assert_eq!(ids("mudo__x"), ["plan", "mcp:mudo"]);
+
+        let started = Instant::now();
+        let toolbox = Toolbox::assemble(owners(sources(), "update_plan")).await;
+        assert!(toolbox.route("update_plan").is_some() && started.elapsed() < Duration::from_secs(1));
+        assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 0, "o servidor mudo nem foi procurado");
+    }
+
+    #[tokio::test]
+    async fn o_que_ja_se_sabe_responde_enquanto_a_consulta_nova_demora() {
+        let (url, seen) = mute_server().await;
+        let count = || seen.load(std::sync::atomic::Ordering::SeqCst);
+        let (cache, client) = (CatalogCache::default(), McpClient::default());
+        let endpoint = Endpoint { url, auth: Auth::None, label: "teste".into() };
+        let old = Instant::now().checked_sub(CATALOG_TTL).unwrap();
+        let put = |entry| cache.state.lock().unwrap().entries.insert("k".into(), entry);
+
+        put(Entry::Failed { at: old, message: "fora do ar".into() });
+        let started = Instant::now();
+        assert_eq!(cache.catalog(&client, "k", &endpoint).await.unwrap_err().message, "fora do ar");
+        assert!(started.elapsed() < REFRESH_WAIT * 3, "{:?}", started.elapsed());
+        // Quem chega no meio espera a mesma consulta.
+        assert!(cache.catalog(&client, "k", &endpoint).await.is_err());
+        assert_eq!(count(), 1);
+
+        let catalog = SourceCatalog { tools: vec![json!({ "name": "ler" })], ..Default::default() };
+        put(Entry::Ready { at: old, session: Session::default(), catalog });
+        assert_eq!(cache.catalog(&client, "k", &endpoint).await.unwrap().1.tools.len(), 1, "o catálogo vencido ainda serve");
+
+        // Esquecida no meio, a consulta não grava, e a próxima começa outra.
+        cache.invalidate("k");
+        cache.store("k", 1, &Ok((Session::default(), SourceCatalog::default())));
+        assert!(cache.state.lock().unwrap().entries.is_empty());
+        drop(cache.fetch(&client, "k", &endpoint));
+        assert_eq!(cache.state.lock().unwrap().last_fetch, 2);
+    }
+
+    #[tokio::test]
+    async fn a_consulta_que_passou_da_espera_termina_e_vale_para_a_proxima() {
+        let (url, _) = fake_server(Mode::Sse, None, json!([{ "name": "ler" }])).await;
+        let (cache, client) = (CatalogCache::default(), McpClient::default());
+        let endpoint = Endpoint { url, auth: Auth::None, label: "teste".into() };
+        // Quem pediu desiste na hora: a consulta segue sozinha.
+        drop(cache.fetch(&client, "k", &endpoint));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while cache.get("k").is_none() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("a consulta não terminou");
+        assert_eq!(cache.get("k").unwrap().unwrap().1.tools.len(), 1);
+        assert!(cache.state.lock().unwrap().fetching.is_empty());
     }
 
     #[tokio::test]

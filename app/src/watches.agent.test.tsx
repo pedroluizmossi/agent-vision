@@ -25,7 +25,7 @@ const task: Task = { ...taskDefaults,
   turns: 1,
 };
 const watch = (over: Partial<Watch> = {}): Watch => ({
-  id: "w1", waiter: task.id, target: "bbbbbbbb-2222-3333-4444-555555555555", title: "gera o pacote do site", service: false, state: "waiting", outcome: null,
+  id: "w1", waiter: task.id, target: "bbbbbbbb-2222-3333-4444-555555555555", title: "gera o pacote do site", service: false, pull: null, state: "waiting", outcome: null,
   deadline: "2026-12-29T10:00:00Z", reason: null, created_at: "2026-12-28T10:00:00Z", updated_at: "2026-12-28T10:00:00Z", ...over,
 });
 
@@ -69,6 +69,13 @@ test("a espera por um serviço aparece com o nome dele, sem link para uma tarefa
   const panel = await screen.findByRole("region", { name: "Esperando um aviso" });
   expect(within(panel).getByText("digital-arq (api)").closest("a")).toBeNull();
   expect(within(panel).getByText(/^caiu/)).toBeTruthy();
+});
+
+test("a espera pelos checks de um pull request leva a ele", async () => {
+  const pull = "https://github.com/acme/app/pull/7";
+  open(task, [watch({ pull, title: "acme/app#7 Corrige" })]);
+  const panel = await screen.findByRole("region", { name: "Esperando um aviso" });
+  expect(within(panel).getByRole("link", { name: "acme/app#7 Corrige" }).getAttribute("href")).toBe(pull);
 });
 
 test("a conversa concluída mostra o que ainda espera, e o usuário pode parar de esperar", async () => {

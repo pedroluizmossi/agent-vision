@@ -329,7 +329,7 @@ diante só não paga a abertura da CLI. As regras estão no `//!` de `crates/cor
   persona, MCP, uma autonomia que troca as ferramentas e voltar ao esforço padrão fecham o processo, e o turno abre outro
   com `--resume`.
 - **Quando o processo fecha:** sem turno por `AV_LIVE_IDLE_SECS` (padrão 10 min); quando há mais de
-  `AV_LIVE_SESSIONS` (padrão 4; sai o ocioso mais antigo, e com todos ocupados o turno roda no modo por turno);
+  `AV_LIVE_SESSIONS` (padrão 10; sai o ocioso mais antigo, e com todos ocupados o turno roda no modo por turno);
   ao abrir o terminal da tarefa (antes do PTY: nunca duas CLIs na mesma sessão); ao mesclar ou descartar a
   worktree; ao apagar a tarefa; e no desligamento do daemon. O fechamento pede `end_session`, fecha o stdin e
   encerra a árvore se ela não sair em 5 s. `AV_LIVE_SESSIONS=0` volta ao processo por turno.

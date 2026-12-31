@@ -4598,7 +4598,7 @@ export type WaitReason = "schedule" | "dependency" | "slot" | "paused" | "subtas
 export type WarmOutcome = "opened" | "already_open" | "no_slot" | "busy" | "no_session" | "unsupported" | "failed";
 
 /**
- * Uma espera de uma conversa por uma tarefa, um chat ou a queda de um serviço.
+ * Uma espera de uma conversa por uma tarefa, um chat, a queda de um serviço ou os checks de um pull request.
  */
 export type Watch = { id: string, 
 /**
@@ -4613,6 +4613,10 @@ target: string,
  * O alvo é a execução de um serviço.
  */
 service: boolean, 
+/**
+ * O endereço do pull request, se o alvo são os checks dele; `target` é só um id tirado do endereço.
+ */
+pull: string | null, 
 /**
  * O nome do alvo quando a espera foi pedida: vale também depois de ele ser apagado.
  */
@@ -4631,11 +4635,15 @@ export type WatchItem = { watch: string, target: string, title: string, outcome:
  */
 service: boolean, 
 /**
- * O estado do alvo na hora do aviso. `null`: foi apagado, ou é um serviço.
+ * O endereço do pull request, se a espera era pelos checks dele.
+ */
+pull?: string, 
+/**
+ * O estado do alvo na hora do aviso. `null`: foi apagado, ou é um serviço ou um pull request.
  */
 status: TaskStatus | null, 
 /**
- * O começo da resposta final do alvo; num serviço, com que código ele saiu.
+ * O começo da resposta final do alvo; num serviço, com que código ele saiu; num pull request, a conta dos checks.
  */
 summary: string | null, };
 

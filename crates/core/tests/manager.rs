@@ -1510,6 +1510,8 @@ async fn ferramentas_delegam_esperam_e_mesclam_na_worktree_do_pai() {
 
     // Aceita o começo do id; o resultado traz o diff da worktree.
     let result = call(&mgr, parent.id, "result", &json!({ "id": &id[..8] })).await.unwrap();
+    assert!(result.contains("- feito.txt (+1 -0)") && !result.contains("+da subtarefa") && result.contains("`diff: true`"), "{result}");
+    let result = call(&mgr, parent.id, "result", &json!({ "id": &id[..8], "diff": true })).await.unwrap();
     assert!(result.contains("feito.txt") && result.contains("+da subtarefa"), "{result}");
 
     assert!(!parent_dir.join("feito.txt").exists());

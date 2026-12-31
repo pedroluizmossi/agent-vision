@@ -79,7 +79,7 @@ O processo da CLI que fica aberto entre os turnos de uma tarefa (ver
 
 | Variável | Padrão | Descrição | Na aba Sistema |
 | -------- | ------ | --------- | -------------- |
-| `AV_LIVE_SESSIONS` | `4` | Processos vivos das CLIs (as quatro) abertos ao mesmo tempo. Cheio, o processo ocioso mais antigo fecha; com todos ocupados, o turno novo abre um processo só para ele, como no modo por turno. `0` desliga a sessão viva: cada turno abre um processo. | sim |
+| `AV_LIVE_SESSIONS` | `10` | Processos vivos das CLIs (as quatro) abertos ao mesmo tempo. O padrão é o mesmo das subtarefas simultâneas (`AV_MAX_SUBTASKS`). Um processo do Claude Code usa perto de 250 MB, e o ocioso fecha por `AV_LIVE_IDLE_SECS`: numa máquina com pouca memória, diminua. Cheio, o processo ocioso mais antigo fecha; com todos ocupados, o turno novo abre um processo só para ele, como no modo por turno. `0` desliga a sessão viva: cada turno abre um processo. | sim |
 | `AV_LIVE_IDLE_SECS` | `600` | Segundos sem turno até o processo vivo de uma tarefa fechar; o próximo turno abre outro com `--resume`. Mínimo 1. | sim |
 | `AV_LIVE_BACKGROUND_SECS` | `9000` | Segundos que uma tarefa espera, depois do fim do turno da CLI, os comandos que ela deixou em segundo plano. Passado o prazo, o daemon os encerra (`stop_task`), grava isso no log e o turno assenta. Fica acima do limite do próprio Claude Code (2 h por comando): é só a rede de segurança. Mínimo 1. | sim |
 | `AV_PERMISSION_TIMEOUT_SECS` | `1800` | Segundos que uma [pergunta do agent](../guias/app/tarefa.md#perguntas-do-agent) espera você responder. Passado o prazo, ela é negada com "sem resposta do usuário" e o modelo segue o turno. O tempo máximo da tarefa não corre enquanto ela espera. Mínimo 1. | sim |

@@ -65,11 +65,12 @@ Espera até a primeira das subtarefas terminar e devolve as que terminaram e voc
 
 ### `result`
 
-Resposta final de uma subtarefa e, se ela rodou isolada, o diff do que mudou.
+Resposta final de uma subtarefa e, se ela rodou isolada, a lista dos arquivos que mudaram. Com `diff`, também o conteúdo das mudanças: peça antes de aceitar ou mesclar o trabalho.
 
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|
 | `id` | string | sim | Id da subtarefa (ou o começo dele). |
+| `diff` | boolean | não | Traz o diff da worktree, e não só a lista de arquivos. |
 
 ### `send`
 
@@ -251,15 +252,15 @@ A conversa que fala com o usuário (sem pai, que não é revisão nem passo de w
 - **Alcance:** as tarefas e os chats do projeto da conversa, dos projetos do espaço cujas pastas ela recebeu e da árvore dela. A conversa do assistente que alcança tudo acompanha qualquer projeto. O alvo que não existe e o que está fora do alcance são recusados com a mesma mensagem, e uma conversa do assistente nunca é alvo.
 - O que muda no estado da conversa, no limite e no cancelamento: [Esperar algo que você não delegou](../guias/orquestracao.md#esperar-algo-que-não-foi-delegado).
 
-> Para continuar só depois que uma tarefa ou um chat que você não delegou parar, chame `watch` com o id e encerre o turno: o agent-vision abre outro com o que aconteceu.
+> Para continuar só depois que uma tarefa ou um chat que você não delegou parar, chame `watch` com o id e encerre o turno: o agent-vision abre outro com o que aconteceu. Para esperar o CI de um pull request, passe o endereço dele ao `watch`, em vez de `gh pr checks --watch` ou `sleep`.
 
 ### `watch`
 
-Pede para ser avisado quando uma tarefa ou um chat que você não delegou terminar, falhar, for cancelado ou parar numa pergunta. Depois encerre o turno: o agent-vision abre outro em você quando acontecer ou quando o prazo acabar. Use em vez de consultar de tempos em tempos ou de deixar um comando esperando. Se o alvo já parou, a resposta traz o resultado na hora. Cada pedido avisa uma vez só. O que você delegou já chega sozinho.
+Pede para ser avisado quando uma tarefa ou um chat que você não delegou terminar, falhar, for cancelado ou parar numa pergunta. Depois encerre o turno: o agent-vision abre outro em você quando acontecer ou quando o prazo acabar. Use em vez de consultar de tempos em tempos ou de deixar um comando esperando. Se o alvo já parou, a resposta traz o resultado na hora. Cada pedido avisa uma vez só. O que você delegou já chega sozinho. Com o endereço de um pull request, espera os checks (o CI) dele: avisa quando todos terminarem ou na primeira falha.
 
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|
-| `id` | string | sim | Id da tarefa ou do chat (ou o começo dele). `watch_list` mostra os que você alcança. |
+| `id` | string | sim | Id da tarefa ou do chat (ou o começo dele), ou o endereço de um pull request. `watch_list` mostra os que você alcança. |
 | `timeout_minutes` | number | não | Prazo, em minutos (padrão 1440, um dia; máximo 10080, sete dias). Se acabar antes, você também é avisado. |
 
 ### `watch_list`
