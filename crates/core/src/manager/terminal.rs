@@ -43,6 +43,8 @@ pub(super) struct TerminalMark {
     closed: bool,
     pid: Option<u32>,
     opened_at: DateTime<Utc>,
+    /// A branch da pasta na abertura.
+    branch: Option<String>,
     #[cfg(windows)]
     last_probe: Option<std::time::Instant>,
     session: String,
@@ -128,7 +130,7 @@ pub(super) fn test_mark() -> SharedMark {
     Arc::new(tokio::sync::Mutex::new(TerminalMark {
         #[cfg(windows)]
         last_probe: None,
-        token: None, closed: false, pid: None, opened_at: Utc::now(), session: String::new(), file: None, offset: 0,
+        token: None, closed: false, pid: None, opened_at: Utc::now(), branch: None, session: String::new(), file: None, offset: 0,
         state: ParseState::default(), parts: 0, models: HashSet::new(), seq: 0, pending: Vec::new(), last_text: None,
     }))
 }
@@ -152,7 +154,7 @@ impl Manager {
         let mut mark = TerminalMark {
             #[cfg(windows)]
             last_probe: None,
-            token: None, closed: false, pid: None, opened_at: Utc::now(), session, file: None, offset: 0,
+            token: None, closed: false, pid: None, opened_at: Utc::now(), branch: super::turn_notes::branch_now(&task), session, file: None, offset: 0,
             state: ParseState::default(), parts: 0, models: HashSet::new(), seq: self.inner.store.last_seq(id)?,
             pending: Vec::new(), last_text: None,
         };
@@ -372,7 +374,7 @@ impl Manager {
         // O `summary` só muda quando o terminal escreveu: a pergunta é a do texto deste turno.
         task.asking = !cancelled
             && (mark.last_text.as_deref().is_some_and(crate::model::asks_question) || task.questions.iter().any(crate::questions::AgentQuestion::is_open));
-        off_runtime(|| super::turn_notes::mark_branch(&mut task));
+        off_runtime(|| super::turn_notes::mark_branch(&mut task, mark.branch.as_deref()));
         self.close_turn(&mut task, status, None);
         if self.stopping() { return; }
         // Olhar a tarefa no terminal não pede outra revisão automática.

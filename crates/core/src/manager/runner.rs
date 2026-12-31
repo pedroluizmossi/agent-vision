@@ -70,8 +70,12 @@ struct Runner {
     scripts_tried: Option<std::time::Instant>,
     /// A CLI informou o contexto neste turno.
     context_seen: bool,
-    /// O provedor recusou por limite de uso, e o agent não voltou a trabalhar depois disso.
-    limit_rejected: bool,
+    /// As janelas do plano que o provedor recusou, sem o agent ter voltado a trabalhar depois disso.
+    rejected: Vec<crate::model::UsageLimit>,
+    /// As marcas da mensagem que foi à CLI com os avisos, até a CLI a receber (ADR 0105).
+    told: Option<crate::turn_notes::TurnMarks>,
+    /// A branch da pasta quando o agent começou a trabalhar. `None`: ele está parado, ou nada foi à CLI.
+    start_branch: Option<Option<String>>,
     /// O prazo do cache e o limite de compactação (ADRs 0028 e 0075), lidos no começo do turno: vão em toda invocação.
     tuning: adapters::Tuning,
 }
@@ -400,7 +404,9 @@ impl Manager {
             scripts_seen: Default::default(),
             scripts_tried: None,
             context_seen: false,
-            limit_rejected: false,
+            rejected: Vec::new(),
+            told: None,
+            start_branch: None,
             tuning: Default::default(),
         };
         tokio::spawn(runner.run(program, cancel_rx));
@@ -742,19 +748,32 @@ impl Runner {
         if status == TaskStatus::Failed {
             self.task.failure = self.failure_kind();
         }
-        off_runtime(|| super::turn_notes::mark_branch(&mut self.task));
+        self.mark_branch();
         // O agent provavelmente mexeu nos arquivos: o próximo pedido relê o git.
         self.mgr.inner.git.clear();
         // Falha (não cancelamento) com tentativas sobrando: reenvia sozinha depois de esperar.
         let retries = status == TaskStatus::Failed && self.task.spec.auto_retry > 0 && self.task.turns == 1;
-        if status == TaskStatus::Failed {
-            off_runtime(|| self.mgr.plan_limit_resume(&mut self.task, retries));
+        // Quem só diz os limites por um comando ainda não os leu: planeja depois dele.
+        let asks_limits = adapters::of(self.task.spec.agent).usage_limits_args().is_some();
+        if status == TaskStatus::Failed && !asks_limits {
+            off_runtime(|| self.mgr.plan_limit_resume(&mut self.task, retries, &self.rejected));
         }
         if retries {
             // Antes de gravar a falha: quem espera por esta tarefa segue o reenvio.
             self.mgr.inner.retrying.lock().unwrap().insert(id);
         }
         self.finish(status);
+        if asks_limits {
+            // Não trava o fim do turno (e a próxima mensagem da fila) esperando `agy usage --json`.
+            let (mgr, agent, turns) = (self.mgr.clone(), self.task.spec.agent, self.task.turns);
+            let resumes = status == TaskStatus::Failed && !retries;
+            tokio::spawn(async move {
+                mgr.refresh_cli_limits(agent).await;
+                if resumes {
+                    off_runtime(|| mgr.plan_limit_resume_late(id, turns));
+                }
+            });
+        }
         if retries {
             off_runtime(|| self.mgr.schedule_auto_retry(&self.task));
         }
@@ -767,13 +786,6 @@ impl Runner {
         let mut measurements = std::mem::take(&mut self.turn_usage);
         let mut plan = None;
         let mut session_model = None;
-        if !self.mgr.stopping() && adapters::of(agent).usage_limits_args().is_some() {
-            // Não trava o fim do turno (e a próxima mensagem da fila) esperando `agy usage --json`.
-            let mgr = self.mgr.clone();
-            tokio::spawn(async move {
-                mgr.refresh_cli_limits(agent).await;
-            });
-        }
         if !self.mgr.stopping() && let Some(probe) = self.mgr.session_probe(&self.task) {
             let extras = tokio::task::spawn_blocking(move || adapters::of(agent).after_turn(&probe)).await.ok().flatten().unwrap_or_default();
             if let Some(limits) = extras.limits {
@@ -983,12 +995,15 @@ impl Runner {
             }
         }
         if !self.cli_turn && !self.missing_session && !self.turn.by_daemon() && adapters::live::split_command(&self.turn.prompt).is_none() {
-            let notes = off_runtime(|| self.mgr.turn_notes(self.task.id, &mut self.task.marks));
+            let mut marks = self.task.marks.clone();
+            let notes = off_runtime(|| self.mgr.turn_notes(self.task.id, &mut marks));
+            self.told = Some(marks);
             if !notes.is_empty() {
                 self.turn.prompt.push_str(&crate::turn_notes::text(&notes));
                 self.emit(EventKind::TurnNotes { notes });
             }
         }
+        self.start_branch = Some(off_runtime(|| super::turn_notes::branch_now(&self.task)));
         let mut notice = None;
         if self.mgr.live_enabled(spec.agent) {
             match self.live(&spec, &program, cancel).await {
@@ -1514,6 +1529,9 @@ impl Runner {
                 lt.in_turn = true;
                 lt.closed = false;
                 next_now = true;
+                if self.start_branch.is_none() {
+                    self.start_branch = Some(off_runtime(|| super::turn_notes::branch_now(&self.task)));
+                }
                 if self.task.waiting == Some(WaitReason::Background) {
                     self.set_waiting(None);
                 }
@@ -1592,7 +1610,7 @@ impl Runner {
         }
         if lt.ending.is_none() {
             // A mensagem da fila abre uma resposta nova daqui, como no começo de um turno.
-            off_runtime(|| super::turn_notes::mark_branch(&mut self.task));
+            self.mark_branch();
             self.set_waiting(Some(WaitReason::Background));
             let secs = self.mgr.limits().live_background_secs;
             lt.bg_deadline.get_or_insert_with(|| tokio::time::Instant::now() + Duration::from_secs(secs));
@@ -1918,11 +1936,13 @@ impl Runner {
         // Depois de um `result`, a mensagem abre uma resposta nova; no meio de uma, ela só pode tirar a marca do usuário.
         let fresh = only.is_none() && !lt.resting && lt.entering.is_empty();
         let mut marks = self.task.marks.clone();
+        let mut noted = false;
         let mut notes = Vec::new();
         let send = |item: &QueuedMessage| {
             let Some(Fit { spec, mut turn, controls }) = fitted.take() else { return false };
             if fresh && adapters::live::split_command(&turn.prompt).is_none() {
                 notes = self.mgr.turn_notes(id, &mut marks);
+                noted = true;
                 turn.prompt.push_str(&crate::turn_notes::text(&notes));
             }
             let line = if steers {
@@ -1952,7 +1972,12 @@ impl Runner {
         }
         self.change_effort(effort);
         self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()), from: item.from });
-        self.task.marks = marks;
+        if noted {
+            self.told = Some(marks);
+        }
+        if fresh {
+            self.start_branch = Some(off_runtime(|| super::turn_notes::branch_now(&self.task)));
+        }
         if !notes.is_empty() {
             self.emit(EventKind::TurnNotes { notes });
         }
@@ -2155,8 +2180,10 @@ impl Runner {
         }
         // Com uso extra ligado, a janela vem recusada e o trabalho segue: a ferramenta chamada depois mostra isso.
         match &kind {
-            EventKind::RateLimit { limits } => self.limit_rejected = limits.iter().any(|l| l.status == crate::model::LimitStatus::Rejected),
-            EventKind::ToolCall { .. } => self.limit_rejected = false,
+            EventKind::RateLimit { limits } => {
+                self.rejected = limits.iter().filter(|l| l.status == crate::model::LimitStatus::Rejected).cloned().collect();
+            }
+            EventKind::ToolCall { .. } => self.rejected.clear(),
             _ => {}
         }
         if let EventKind::RateLimit { limits } = kind {
@@ -2302,7 +2329,7 @@ impl Runner {
 
     /// A causa pelo texto do erro. Sem uma conhecida, vale a recusa por limite que a CLI informou à parte: o texto dela muda.
     fn failure_of(&self, text: &str) -> Option<crate::model::FailureKind> {
-        crate::model::FailureKind::classify(text).or(self.limit_rejected.then_some(crate::model::FailureKind::RateLimit))
+        crate::model::FailureKind::classify(text).or((!self.rejected.is_empty()).then_some(crate::model::FailureKind::RateLimit))
     }
 
     fn forced(&self) -> bool {
@@ -2321,8 +2348,20 @@ impl Runner {
         }
     }
 
-    /// A CLI escreveu: as entregas que este turno leva chegaram.
+    /// O agent parou: guarda a branch em que ele deixou a pasta. Se a mensagem não chegou à CLI, ele não mexeu em nada.
+    fn mark_branch(&mut self) {
+        if self.told.is_none()
+            && let Some(start) = self.start_branch.take()
+        {
+            off_runtime(|| super::turn_notes::mark_branch(&mut self.task, start.as_deref()));
+        }
+    }
+
+    /// A CLI escreveu: os avisos e as entregas que este turno leva chegaram.
     fn confirm_deliveries(&mut self) {
+        if let Some(marks) = self.told.take() {
+            self.task.marks = marks;
+        }
         if std::mem::take(&mut self.unconfirmed)
             && let Err(e) = off_runtime(|| self.mgr.inner.store.confirm_deliveries(self.task.id))
         {

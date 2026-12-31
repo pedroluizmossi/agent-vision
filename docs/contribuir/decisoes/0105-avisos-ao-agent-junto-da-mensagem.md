@@ -20,6 +20,8 @@ O daemon já sabe de tudo isso, ou pode saber sem perguntar a ninguém.
   que o próprio daemon abre ficam sem avisos.
 - **Cada fato é dito uma vez.** A tarefa guarda o que já foi avisado (`Task.marks`), e o aviso só volta se a situação mudar de novo. Voltar a
   conversa a uma mensagem anterior apaga essa lista, porque o aviso saiu do contexto do agent.
+- **Dito é o que chegou.** Se a CLI não abre ou a mensagem é cancelada antes, o aviso vai na seguinte. Num turno sem avisos, a troca de branch
+  que o usuário fez antes dele continua por contar; a que o agent fez durante o turno, não.
 - **O usuário vê o que o agent recebeu.** O evento `turn_notes` guarda os fatos, não o texto. O app os mostra numa linha discreta, no idioma
   dele, e a mensagem do usuário aparece como ele a escreveu.
 - **O daemon só lê.** A branch sai do git local. O estado do pull request sai do que a vigia dos vínculos já gravou

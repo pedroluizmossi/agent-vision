@@ -672,10 +672,11 @@ atenção** (visão geral), na notificação, no webhook e na CLI (`av ps`, `av 
 
 Com **Continuar quando o limite do plano renovar** ligado ([Ajudas ao agent](../../referencia/configuracoes-do-app.md#ajudas-ao-agent), desligado por
 padrão), a conversa que parou no limite do plano continua sozinha, na mesma sessão. O aviso da falha mostra a hora, como **Esta conversa
-continua sozinha às 14:32**, e **Cancelar** desmarca. Mandar uma mensagem, reenviar ou concluir a tarefa também desmarca.
+continua sozinha às 14:32**, e **Cancelar** desmarca. Mandar uma mensagem, reenviar, concluir a
+tarefa ou voltar a uma mensagem anterior também desmarca.
 
 Ela só é marcada quando a CLI diz a hora em que o limite renova, e continua até três vezes seguidas sem uma mensagem sua. Não vale para
-subtarefas nem para uma tarefa que ainda tem tentativas automáticas.
+subtarefas, para o que um terminal delegou nem para uma tarefa que ainda tem tentativas automáticas.
 
 ### Interrompida
 

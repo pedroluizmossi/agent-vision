@@ -280,7 +280,8 @@ impl Manager {
         if !task.queue.is_empty() {
             return Err(ManagerError::Invalid("há mensagens na fila desta conversa; tire-as antes de voltar".into()));
         }
-        let target = target(&off_runtime(|| self.inner.store.events(id, None))?, seq)?;
+        let events = off_runtime(|| self.inner.store.events(id, None))?;
+        let target = target(&events, seq)?;
         let agent = task.spec.agent;
         let gone = || ManagerError::Invalid("a sessão da CLI fechou; tente de novo".into());
         let busy = self.live_occupy(id).ok_or_else(gone)?;
@@ -291,10 +292,12 @@ impl Manager {
         let (changed, session) = outcome?;
         off_runtime(|| {
             let marks = task.marks.clone();
-            task.marks.forget_told();
+            task.marks.forget_told(&events[events.partition_point(|e| e.seq < seq)..]);
+            // A volta depois do limite continuaria um pedido que saiu da conversa.
+            let unscheduled = task.limit_resume.take().is_some();
             let moved = session.is_some();
             task.session_id = session.or(task.session_id.take());
-            if moved || task.marks != marks {
+            if moved || unscheduled || task.marks != marks {
                 self.inner.store.save_task_state(&mut task)?;
                 self.publish(BusMessage::TaskUpdated(task.clone()));
             }

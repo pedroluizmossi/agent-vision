@@ -443,6 +443,9 @@ impl Manager {
                     return false;
                 }
                 task.closed_at = closed.then(Utc::now);
+                if closed {
+                    task.limit_resume = None;
+                }
                 true
             })?
             .ok_or(ManagerError::NotFound(id))?;

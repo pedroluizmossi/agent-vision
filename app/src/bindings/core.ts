@@ -4499,7 +4499,7 @@ export type TriggerEvent = "pull_opened" | "pull_updated" | "pull_merged" | "tas
  */
 export type TurnMarks = { 
 /**
- * A branch da pasta no fim do último turno.
+ * A última branch da pasta que o agent conhece.
  */
 branch?: string, 
 /**

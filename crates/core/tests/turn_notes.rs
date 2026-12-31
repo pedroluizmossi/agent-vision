@@ -27,9 +27,10 @@ case "$prompt" in *"gh pr create"*)
   echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"gh pr create --fill"}}]}}'
   echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"https://github.com/acme/app/pull/2"}]}}' ;;
 esac
+case "$prompt" in "/troca de branch"*) echo 'ref: refs/heads/fix' > .git/HEAD ;; esac
 case "$prompt" in espera*) while [ -d "$ctl" ] && [ ! -f "$ctl/go" ]; do sleep 0.02; done ;; esac
 if [ -f "$ctl/limite" ]; then
-  echo '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":'"$(cat "$ctl/limite")"',"rateLimitType":"five_hour"}}'
+  echo '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":'"$(cat "$ctl/limite")"',"rateLimitType":"'"$(cat "$ctl/janela" 2>/dev/null || echo five_hour)"'"}}'
   echo '{"type":"result","subtype":"success","is_error":true,"result":"Claude AI usage limit reached"}'
   exit 1
 fi
@@ -126,19 +127,45 @@ async fn branch_trocada_entre_os_turnos_e_avisada_uma_vez() {
     repo.set_head("refs/heads/outra").unwrap();
     s.say(id, "/compact").await;
     assert!(s.notes(id).is_empty() && s.last_prompt() == "/compact", "o comando de barra não leva aviso");
-    repo.set_head("refs/heads/fix").unwrap();
     s.say(id, "e agora").await;
-    assert_eq!(s.notes(id), [[TurnNote::BranchChanged { from: "outra".into(), to: "fix".into() }]]);
-    assert!(s.last_prompt().starts_with("e agora\n\n[agent-vision] ") && s.last_prompt().contains("era `outra`, agora é `fix`"));
+    assert_eq!(s.notes(id), [[TurnNote::BranchChanged { from: "fix".into(), to: "outra".into() }]], "o turno sem avisos não o gasta");
+    assert!(s.last_prompt().starts_with("e agora\n\n[agent-vision] ") && s.last_prompt().contains("era `fix`, agora é `outra`"));
     // A mensagem do usuário fica no log como ele a escreveu.
     assert!(s.mgr.events(id, None).unwrap().iter().any(|e| matches!(&e.kind, EventKind::UserMessage { text, .. } if text == "e agora")));
     s.say(id, "de novo").await;
     assert_eq!(s.notes(id).len(), 1);
+    // A troca feita durante o turno é do agent, também num comando de barra.
+    s.say(id, "/troca de branch").await;
+    s.say(id, "segue").await;
+    assert_eq!((s.notes(id).len(), repo.head().unwrap().shorthand().unwrap()), (1, "fix"));
 
     s.mgr.set_agent_helpers(AgentHelpersPatch { turn_notes: Some(false), ..Default::default() }).unwrap();
     repo.set_head("refs/heads/outra").unwrap();
     s.say(id, "calado").await;
     assert_eq!((s.notes(id).len(), s.last_prompt().as_str()), (1, "calado"), "desligado, nada vai ao agent");
+}
+
+#[tokio::test]
+async fn aviso_que_a_cli_nao_recebeu_vai_na_mensagem_seguinte() {
+    let s = Scene::new();
+    let repo = s.git();
+    let id = s.submit("oi");
+    s.settled(id, 1).await;
+    repo.set_head("refs/heads/outra").unwrap();
+    // Um executável vazio: não abre, ou sai sem escrever nada.
+    let bin = av_fake_cli::program(&s.dir.path().join("claude"));
+    let kept = s.dir.path().join("guardada");
+    let mode = std::fs::metadata(&bin).unwrap().permissions();
+    std::fs::rename(&bin, &kept).unwrap();
+    std::fs::write(&bin, "").unwrap();
+    std::fs::set_permissions(&bin, mode).unwrap();
+    s.say(id, "não chega").await;
+    std::fs::remove_file(&bin).unwrap();
+    std::fs::rename(&kept, &bin).unwrap();
+    s.say(id, "chega").await;
+    assert!(s.last_prompt().starts_with("chega") && s.last_prompt().contains("era `fix`, agora é `outra`"), "{}", s.last_prompt());
+    s.say(id, "de novo").await;
+    assert_eq!(s.last_prompt(), "de novo");
 }
 
 #[tokio::test]
@@ -235,6 +262,94 @@ async fn depois_do_limite_a_conversa_volta_na_mesma_sessao_ate_o_teto() {
     s.say(id, "mais uma").await;
     s.mgr.set_agent_helpers(AgentHelpersPatch { resume_on_limit: Some(false), ..Default::default() }).unwrap();
     assert!(s.mgr.get_task(id).unwrap().limit_resume.is_none(), "desligar tira o que estava marcado");
+}
+
+#[tokio::test]
+async fn a_janela_esgotada_de_outro_modelo_nao_adia_a_volta() {
+    let s = Scene::new();
+    s.mgr.set_agent_helpers(AgentHelpersPatch { resume_on_limit: Some(true), ..Default::default() }).unwrap();
+    let (soon, far) = (Utc::now() + chrono::Duration::hours(1), Utc::now() + chrono::Duration::hours(144));
+    s.mark("janela", "seven_day_opus");
+    s.mark("limite", &far.timestamp().to_string());
+    let other = s.submit("no opus");
+    let planned = s.settled(other, 1).await.limit_resume.expect("a recusada neste turno vale");
+    assert!(planned.at >= far - chrono::Duration::seconds(1), "{planned:?}");
+    s.mark("janela", "five_hour");
+    s.mark("limite", &soon.timestamp().to_string());
+    let id = s.submit("oi");
+    let planned = s.settled(id, 1).await.limit_resume.expect("a volta marcada");
+    assert!(planned.at < soon + chrono::Duration::minutes(6), "{planned:?}");
+}
+
+#[tokio::test]
+async fn concluir_desmarca_e_a_tarefa_de_um_terminal_nao_volta() {
+    let s = Scene::new();
+    s.mgr.set_agent_helpers(AgentHelpersPatch { resume_on_limit: Some(true), ..Default::default() }).unwrap();
+    s.mark("limite", &(Utc::now() + chrono::Duration::hours(1)).timestamp().to_string());
+    let id = s.submit("oi");
+    assert!(s.settled(id, 1).await.limit_resume.is_some());
+    s.mgr.set_closed(id, true).unwrap();
+    assert!(s.mgr.set_closed(id, false).unwrap().limit_resume.is_none());
+
+    s.mgr.add_project(s.dir.path().join("app").to_str().unwrap(), None).unwrap();
+    let cwd = av_core::paths::canonicalize(s.dir.path().join("app")).unwrap().display().to_string();
+    let caller = s.mgr.terminal_caller("sessao-um", "kiro-cli", &cwd).unwrap().unwrap();
+    let ask = av_core::Delegation {
+        preset: None, agent: Some(AgentKind::ClaudeCode), prompt: "delegada".into(), role: None, model: None, effort: None,
+        autonomy: None, isolated: Some(false), work_item: None, review: None,
+    };
+    let task = s.mgr.delegate_from_terminal(&caller, ask).unwrap();
+    let task = s.settled(task.id, 1).await;
+    assert!(task.terminal.is_some());
+    assert_eq!((task.failure, task.limit_resume), (Some(FailureKind::RateLimit), None), "quem delegou é que decide");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cancelar_na_hora_da_volta_vale_ou_a_encontra_rodando() {
+    let s = Scene::new();
+    s.mgr.set_agent_helpers(AgentHelpersPatch { resume_on_limit: Some(true), ..Default::default() }).unwrap();
+    let hours = |hours: i64| Utc::now() + chrono::Duration::hours(hours);
+    s.mark("limite", &hours(1).timestamp().to_string());
+    let id = s.submit("oi");
+    let mut task = s.settled(id, 1).await;
+    for _ in 0..40 {
+        assert!(task.limit_resume.is_some());
+        let mgr = s.mgr.clone();
+        let resumes = tokio::task::spawn_blocking(move || mgr.resume_limited(hours(2)));
+        let cancelled = s.mgr.cancel_limit_resume(id).unwrap();
+        let resumed = resumes.await.unwrap();
+        if cancelled.turns == task.turns {
+            assert_eq!((resumed, s.mgr.get_task(id).unwrap().turns), (0, task.turns), "cancelou, e ela continuou mesmo assim");
+        }
+        s.until(id, |t| t.status.is_settled()).await;
+        task = s.say(id, "de novo").await;
+    }
+}
+
+/// O Antigravity só diz os limites por um comando à parte, que roda depois do turno.
+#[tokio::test]
+async fn no_antigravity_a_volta_espera_a_leitura_dos_limites() {
+    let dir = tempfile::tempdir().unwrap();
+    let hours = |hours: i64| Utc::now() + chrono::Duration::hours(hours);
+    let (soon, far) = (hours(1), hours(100));
+    let bucket = |window: &str, at: chrono::DateTime<Utc>| json!({ "id": window, "window": window, "remaining_fraction": 0.0, "reset_time": at.to_rfc3339() });
+    let usage = json!({ "status": "SUCCESS", "command": { "name": "usage", "data": { "groups": [
+        { "name": "Gemini Models", "buckets": [bucket("5h", soon)] },
+        { "name": "Claude and GPT models", "buckets": [bucket("weekly", far)] },
+    ] } } });
+    let body = format!(
+        "if [ \"$1\" = usage ]; then sleep 0.3; echo '{usage}'; exit 0; fi\ncat > /dev/null\n\
+         echo '{{\"event\":\"init\",\"conversation_id\":\"agy-1\"}}'\necho 'RESOURCE_EXHAUSTED: quota' >&2\nexit 1"
+    );
+    let bin = av_fake_cli::sh(&dir.path().join("agy"), &body);
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::from([(AgentKind::Agy, bin)])).unwrap();
+    mgr.set_agent_helpers(AgentHelpersPatch { resume_on_limit: Some(true), ..Default::default() }).unwrap();
+    let s = Scene { dir, mgr };
+    let spec: TaskSpec = serde_json::from_value(json!({ "agent": "agy", "prompt": "oi", "cwd": s.dir.path(), "model": "gemini-3-pro", "autonomy": "full" })).unwrap();
+    let id = s.mgr.submit(spec).unwrap().id;
+    assert_eq!(s.settled(id, 1).await.failure, Some(FailureKind::RateLimit));
+    let planned = s.until(id, |t| t.limit_resume.is_some()).await.limit_resume.unwrap();
+    assert!(planned.at > soon - chrono::Duration::seconds(2) && planned.at < soon + chrono::Duration::minutes(6), "{planned:?}");
 }
 
 #[tokio::test]

@@ -64,7 +64,7 @@ pub struct NotedServer {
 #[ts(export, export_to = "core.ts")]
 #[serde(default)]
 pub struct TurnMarks {
-    /// A branch da pasta no fim do último turno.
+    /// A última branch da pasta que o agent conhece.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub branch: Option<String>,
@@ -90,11 +90,16 @@ fn is_zero(n: &u32) -> bool {
 }
 
 impl TurnMarks {
-    /// A conversa voltou a um ponto anterior: o que foi avisado depois dele saiu do contexto do agent.
-    pub fn forget_told(&mut self) {
+    /// A conversa voltou a um ponto anterior: o que foi avisado depois dele, em `undone`, saiu do contexto do agent.
+    pub fn forget_told(&mut self, undone: &[TaskEvent]) {
         self.pulls.clear();
         self.sharing.clear();
         self.mcp.clear();
+        // O primeiro aviso desfeito diz a branch que o agent conhecia antes dele.
+        let mut notes = undone.iter().filter_map(|e| if let EventKind::TurnNotes { notes } = &e.kind { Some(notes) } else { None }).flatten();
+        if let Some(from) = notes.find_map(|note| if let TurnNote::BranchChanged { from, .. } = note { Some(from) } else { None }) {
+            self.branch = Some(from.clone());
+        }
     }
 }
 

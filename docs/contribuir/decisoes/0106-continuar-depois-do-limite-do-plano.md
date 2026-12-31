@@ -14,13 +14,13 @@ As CLIs informam quando cada janela do plano renova, e o daemon já guarda isso 
 
 - **Desligado por padrão.** Continuar sozinho gasta o plano sem um pedido na hora, e quem decide isso é o usuário.
 - **Só com a hora conhecida.** Se a janela recusada não diz quando renova, ou se a recusa foi por excesso de pedidos, nada é marcado. Com mais de
-  uma janela esgotada, vale a última a renovar.
+  uma janela esgotada, vale a última a renovar. A janela de outro modelo não conta: a semanal do Opus não segura uma conversa no Sonnet.
 - **Na mesma sessão**, com uma mensagem do daemon que aparece na conversa.
 - **O usuário vê a hora e pode cancelar.** O aviso da falha diz "continua sozinha às 14:32", com **Cancelar**. Qualquer mensagem, reenvio,
-  conclusão ou cancelamento desmarca, e desligar a opção desmarca todas.
+  conclusão, volta a uma mensagem anterior ou cancelamento desmarca, e desligar a opção desmarca todas.
 - **Até três vezes seguidas** sem uma mensagem do usuário. Depois disso, a conversa espera por ele.
 - **Com um atraso de até quatro minutos e meio**, fixo por tarefa, para as conversas da mesma conta não voltarem todas no mesmo segundo.
-- **Só a tarefa do usuário.** A falha de uma subtarefa é entregue a quem a delegou, e o passo de workflow tem a tentativa dele.
+- **Só a tarefa do usuário.** A falha de uma subtarefa, ou do que um terminal delegou, é de quem delegou, e o passo de workflow tem a tentativa dele.
 - **O agendamento mora na tarefa** e sobrevive ao reinício do daemon. Se a hora passou com ele parado, a conversa continua quando ele sobe.
 
 ## Alternativas
@@ -31,6 +31,7 @@ As CLIs informam quando cada janela do plano renova, e o daemon já guarda isso 
 
 ## Consequências
 
-- Vale para as CLIs que dizem a hora da renovação. Nas outras, a tarefa falha como antes.
+- Vale para as CLIs que dizem a hora da renovação. Nas outras, a tarefa falha como antes. O Antigravity a diz por um
+  comando que roda depois do turno, e a hora aparece alguns segundos depois da falha.
 - Se o limite voltar a encher por outra conversa antes da hora marcada, a volta passa para a renovação seguinte e não conta como tentativa.
 - O computador pode [dormir](../../referencia/configuracoes-do-app.md#sono-do-computador) durante a espera. O relógio é conferido ao acordar.

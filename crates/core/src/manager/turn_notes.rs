@@ -2,7 +2,9 @@
 //!
 //! - **Só numa mensagem que abre uma resposta**: a do meio do turno, o comando de barra e o turno que o próprio daemon abre não
 //!   levam avisos. Quem chama ([`super::runner`]) confere isso.
-//! - **Cada aviso sai uma vez**, e volta só se a situação mudar: as marcas ficam em [`crate::model::Task::marks`].
+//! - **Cada aviso sai uma vez**, e volta só se a situação mudar: as marcas ficam em [`crate::model::Task::marks`]. Elas só mudam
+//!   quando a CLI recebe a mensagem: numa que não chegou, o agent não soube de nada.
+//! - **A branch marcada é a que o agent conhece.** Um turno sem avisos só a muda se a troca foi feita durante ele ([`mark_branch`]).
 //! - **Só lê**: do git, a branch; do provedor, o que a vigia dos pull requests já gravou.
 //! - A opção desligada ([`super::agent_helpers`]) cala os avisos, e as marcas seguem em dia.
 
@@ -39,7 +41,7 @@ fn merged_pull<'a>(links: &'a [ConversationLink], branch: &str, repo: Option<&Re
 }
 
 impl Manager {
-    /// Os avisos da mensagem que vai ao agent agora. Atualiza `marks`, que quem chama grava. Lê banco e disco.
+    /// Os avisos da mensagem que vai ao agent agora. Atualiza `marks`, que quem chama grava quando a CLI a recebe. Lê banco e disco.
     pub(super) fn turn_notes(&self, id: uuid::Uuid, marks: &mut TurnMarks) -> Vec<TurnNote> {
         // Do banco: a vigia dos pull requests grava ali, e a cópia de quem roda a tarefa pode ser antiga.
         let Ok(task) = self.get_task(id) else { return Vec::new() };
@@ -131,9 +133,18 @@ impl Manager {
     }
 }
 
-/// A branch em que o agent deixou a pasta. Com o HEAD destacado não há o que comparar depois.
-pub(super) fn mark_branch(task: &mut Task) {
-    task.marks.branch = git::place(Path::new(task.run_dir())).and_then(|place| place.branch);
+/// A branch da pasta agora. Com o HEAD destacado não há o que comparar depois.
+pub(super) fn branch_now(task: &Task) -> Option<String> {
+    git::place(Path::new(task.run_dir())).and_then(|place| place.branch)
+}
+
+/// O agent parou, num turno que começou na branch `start`. A troca feita durante o turno é dele; a de antes, que ninguém contou,
+/// espera a mensagem seguinte.
+pub(super) fn mark_branch(task: &mut Task, start: Option<&str>) {
+    let now = branch_now(task);
+    if task.marks.branch.is_none() || now.as_deref() != start {
+        task.marks.branch = now;
+    }
 }
 
 /// Só na pasta do projeto: a da worktree é do agent-vision.
