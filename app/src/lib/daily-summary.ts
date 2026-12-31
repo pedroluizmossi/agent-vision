@@ -39,15 +39,20 @@ export async function summaryTasks(chats: boolean, now = new Date()): Promise<Ta
 }
 
 function groupByProject(tasks: Task[], projects: Project[], t: TFunction): [string, Task[]][] {
-  const groups = new Map<string, Task[]>();
-  const outside = t("summary.outside");
+  const groups = new Map<Project | undefined, Task[]>();
   for (const task of tasks) {
-    const name = projectOf(task.origin_dir ?? task.cwd, projects)?.name ?? outside;
-    const list = groups.get(name);
+    const project = projectOf(task.origin_dir ?? task.cwd, projects);
+    const list = groups.get(project);
     if (list) list.push(task);
-    else groups.set(name, [task]);
+    else groups.set(project, [task]);
   }
-  return [...groups].sort(([a], [b]) => a.localeCompare(b));
+  // Dois projetos podem ter o mesmo nome: a pasta diz qual é qual.
+  const label = (project: Project | undefined) => {
+    if (!project) return t("summary.outside");
+    const repeated = [...groups.keys()].some((other) => other && other !== project && other.name === project.name);
+    return repeated ? `${project.name} (${project.path})` : project.name;
+  };
+  return [...groups].map(([project, list]): [string, Task[]] => [label(project), list]).sort(([a], [b]) => a.localeCompare(b));
 }
 
 /** Diz quantos do total são chats: sem isso, uma conversa passaria por tarefa. */
@@ -73,8 +78,8 @@ export function dailySummary(
     for (const task of list) {
       const mark = succeeded(task.status) ? "x" : " ";
       const state = succeeded(task.status) ? "" : ` _(${t(`task.status.${task.status}`)})_`;
-      const result = panelsAsText(task.summary?.trim() ?? "").split("\n", 1)[0].slice(0, 160);
-      lines.push(`- [${mark}] ${taskTitle(task).split("\n", 1)[0]} — ${AGENT_LABEL[task.agent]}${state}${result ? `: ${result}` : ""}`);
+      const result = panelsAsText(task.summary?.trim() ?? "").split("\n", 1)[0];
+      lines.push(`- [${mark}] ${taskTitle(task).split("\n", 1)[0]} — ${AGENT_LABEL[task.agent]}${state}${result ? `: ${result.length > 160 ? `${result.slice(0, 159).trimEnd()}…` : result}` : ""}`);
     }
     lines.push("");
   }

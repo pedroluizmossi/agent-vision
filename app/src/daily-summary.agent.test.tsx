@@ -34,6 +34,18 @@ test("o resumo de ontem não leva a tarefa criada à meia-noite de hoje", () => 
   expect(summaries.dailySummary(tasks, [], "today", now, t)).toContain("meia-noite");
 });
 
+test("dois projetos com o mesmo nome não se misturam, e o resultado cortado leva reticências", () => {
+  const now = new Date(2026, 10, 24, 15, 0);
+  const t = ((key: string) => key) as never;
+  const project = (id: string, path: string) => ({ id, name: "app", path, created_at: "2026-11-24T00:00:00Z" });
+  const task = (id: string, cwd: string, summary: string) => ({ ...taskDefaults, id, prompt: id, cwd, status: "completed", summary, created_at: now.toISOString() }) as Task;
+  const text = summaries.dailySummary([task("um", "/a/app", "x".repeat(200)), task("dois", "/b/app", "curto")], [project("a", "/a/app"), project("b", "/b/app")], "today", now, t);
+  expect(text).toContain("### app (/a/app)\n\n- [x] um");
+  expect(text).toContain("### app (/b/app)\n\n- [x] dois");
+  expect(text).toContain(`${"x".repeat(159)}…`);
+  expect(text).toMatch(/: curto$/);
+});
+
 test("o resumo pede a semana inteira, página por página, com os chats só quando a opção vale", async () => {
   const now = new Date(2026, 10, 24, 15, 0);
   const page = Array.from({ length: 1000 }, (_, i) => ({ ...taskDefaults, id: `t${i}` }) as Task);
