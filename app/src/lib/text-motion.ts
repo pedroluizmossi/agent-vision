@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
 import type { AnimateOptions } from "streamdown";
 import { useUserSettings } from "@/lib/settings-context";
 import type { ReduceMotion, TextAnimation } from "@/lib/user-settings";
@@ -58,8 +58,15 @@ function subscribe(onChange: () => void) {
 
 const systemReduced = () => !!window.matchMedia?.(QUERY).matches;
 
+/**
+ * O texto novo entra sem animação aqui dentro. O efeito põe cada palavra num elemento, com uma animação própria: com vários chats
+ * recebendo texto no Canvas do Ao vivo são centenas ao mesmo tempo, e o navegador passa o quadro todo recalculando estilo.
+ */
+export const StillText = createContext(false);
+
 export function useTextMotion(): TextMotion {
+  const still = useContext(StillText);
   const settings = useUserSettings();
   const reduced = useSyncExternalStore(subscribe, systemReduced, () => false);
-  return textMotion(settings, reduced);
+  return textMotion(still ? { ...settings, textAnimation: "off" } : settings, reduced);
 }

@@ -4,6 +4,7 @@ import { buildCommsTree, commsFlow, nodeKey, sortMessages, USER_KEY, type CommsF
 import { byStart } from "@/lib/live";
 import { taskName } from "@/lib/task-name";
 import { openQuestions } from "@/lib/asked-question";
+import { sameSize, type Grow } from "@/lib/live-chats";
 import { attentionSections, type AttentionSections } from "@/lib/attention";
 
 /** Uma equipe em andamento: quem começou e, embaixo, o que foi delegado, com a profundidade de cada um. */
@@ -109,13 +110,17 @@ export function liveFlow(teams: readonly LiveTeam[], trees: ReadonlyMap<string, 
 
 type Spot = { x: number; y: number };
 
-/** As posições do canvas: as equipes como no organograma e, embaixo de tudo, a fileira do que terminou agora. */
-export function canvasPositions(main: ReadonlyMap<string, Spot>, zone: readonly Pick<CommsFlowCard, "key">[], column: number, row: number): { at: Map<string, Spot>; label: Spot } {
+/** As posições do canvas: as equipes como no organograma e, embaixo de tudo, a fileira do que terminou agora. `grow`: os cartões com o mini chat aberto. */
+export function canvasPositions(main: ReadonlyMap<string, Spot>, zone: readonly Pick<CommsFlowCard, "key">[], column: number, row: number, grow: Grow = sameSize): { at: Map<string, Spot>; label: Spot } {
   const spots = [...main.values()];
   const x = Math.min(0, ...spots.map((spot) => spot.x));
-  const y = Math.max(0, ...spots.map((spot) => spot.y)) + row + 40;
+  const y = Math.max(0, ...[...main].map(([key, spot]) => spot.y + grow(key).h)) + row + 40;
   const at = new Map(main);
-  zone.forEach((card, i) => at.set(card.key, { x: x + i * column, y }));
+  let next = x;
+  for (const card of zone) {
+    at.set(card.key, { x: next, y });
+    next += column + grow(card.key).w;
+  }
   return { at, label: { x, y: y - 32 } };
 }
 

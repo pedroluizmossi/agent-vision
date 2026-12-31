@@ -40,13 +40,24 @@ export function useBusReceipts() {
   }).data;
 }
 
+/** O que um quadro leva sem trabalho nenhum: só o que passa disso é custo do texto. */
+const FRAME_MS = 17;
+/** Descanso depois de cada leva, em vezes o custo dela, e o máximo. O texto fica com um terço do tempo da página. */
+const REST_TIMES = 2;
+const MAX_REST_MS = 250;
+
 /**
  * Agrupa parciais (`task_partial`) por quadro de pintura (`requestAnimationFrame`) para evitar
  * múltiplos re-renders de Markdown dentro do mesmo quadro durante streaming rápido.
+ *
+ * Com muitas conversas à vista (os chats do Canvas do Ao vivo), um quadro já não basta para desenhar a leva: a seguinte espera
+ * na medida do que a anterior custou. Todas continuam andando juntas, em passos maiores, e sobra tempo para rolar, arrastar e digitar.
  */
 export function createPartialBuffer(qc: QueryClient) {
   const pending = new Map<string, TaskPartial>();
   let frame: number | null = null;
+  let rest: ReturnType<typeof setTimeout> | null = null;
+  let restUntil = 0;
 
   const isStale = (partial: TaskPartial) => {
     const events = qc.getQueryData<TaskEvent[]>(keys.events(partial.task_id));
@@ -58,11 +69,23 @@ export function createPartialBuffer(qc: QueryClient) {
     if (pending.size === 0) return;
     const batch = [...pending.values()];
     pending.clear();
+    const start = performance.now();
     notifyManager.batch(() => {
       for (const partial of batch) {
         if (!isStale(partial)) qc.setQueryData(keys.partial(partial.task_id), partial);
       }
     });
+    // O React desenha depois daqui, e o navegador pinta no quadro seguinte: o custo só se sabe depois dele.
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(() => {
+      const end = performance.now();
+      restUntil = end + Math.min(MAX_REST_MS, Math.max(0, end - start - FRAME_MS) * REST_TIMES);
+    }));
+  };
+
+  const schedule = () => {
+    rest = null;
+    if (typeof requestAnimationFrame === "function") frame = requestAnimationFrame(flush);
+    else flush();
   };
 
   return {
@@ -71,9 +94,10 @@ export function createPartialBuffer(qc: QueryClient) {
       const queued = pending.get(partial.task_id);
       if (queued && queued.seq > partial.seq) return;
       pending.set(partial.task_id, partial);
-      if (frame !== null) return;
-      if (typeof requestAnimationFrame === "function") frame = requestAnimationFrame(flush);
-      else flush();
+      if (frame !== null || rest !== null) return;
+      const wait = restUntil - performance.now();
+      if (wait > 0) rest = setTimeout(schedule, wait);
+      else schedule();
     },
     clear(id: string, seq = Number.POSITIVE_INFINITY) {
       const queued = pending.get(id);
@@ -84,6 +108,8 @@ export function createPartialBuffer(qc: QueryClient) {
     cancel() {
       if (frame !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
       frame = null;
+      if (rest !== null) clearTimeout(rest);
+      rest = null;
       pending.clear();
     },
   };

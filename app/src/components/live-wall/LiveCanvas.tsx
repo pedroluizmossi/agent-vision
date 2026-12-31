@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import {
@@ -6,17 +6,19 @@ import {
   type Node, type NodeProps, type OnNodesChange,
 } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
-import { LayoutGridIcon, MinusIcon, PlusIcon, ScanIcon } from "lucide-react";
+import { LayoutGridIcon, MessageSquareIcon, MessageSquareOffIcon, MinusIcon, PlusIcon, ScanIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { type ActiveSession, type NodeRef, type Task } from "@/api";
+import { isSettled, type ActiveSession, type NodeRef, type Task } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { conversationRoute } from "@/lib/chats";
 import { nodeKey, useCommsTrees, USER_KEY, type CommsFlowCard } from "@/lib/comms";
 import { useCostDisplay } from "@/lib/cost";
 import { canvasPositions, DONE_KEY, liveFlow, type LiveHelper, type LiveTeam } from "@/lib/live-board";
+import { chatSize, sameSize } from "@/lib/live-chats";
 import { taskName } from "@/lib/task-name";
 import { sessionNow } from "./session-now";
-import { CARD, chartPositions, COLUMN, flowElements, nodeTypes as cardTypes, ROW } from "../CommsFlow";
+import { useLiveChats } from "./use-live-chats";
+import { CARD, chartPositions, COLUMN, flowElements, HEIGHT, nodeTypes as cardTypes, ROW } from "../CommsFlow";
 import type { LaneNames } from "../CommsLanes";
 import { STATUS_COLOR } from "../StatusBadge";
 
@@ -94,8 +96,26 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
     };
   }, [teams, finished, helpers, helperLink]);
 
-  const base = useMemo(() => canvasPositions(chartPositions(cards), zone, COLUMN, ROW), [cards, zone]);
   const all = useMemo(() => [...cards, ...zone], [cards, zone]);
+  // Só tarefas têm mini chat: sessão, subagente, o usuário e o resumo dos terminados não são conversas do agent-vision.
+  const talking = all.flatMap((card) => (card.node?.kind === "task" && names.task(card.node)) || []);
+  // Onde estava o cartão que abre, fecha ou muda de tamanho: ele fica parado na tela, e os outros se arrumam em volta.
+  const anchor = useRef<{ key: string; x: number; y: number; reveal: boolean } | null>(null);
+  const chats = useLiveChats(new Set(talking.map((task) => task.id)), opened?.id, (id) => {
+    const key = `task:${id}`;
+    const spot = at.get(key);
+    if (spot) anchor.current = { key, ...spot, reveal: !chats.isOpen(id) };
+  });
+  const { saved } = chats;
+  const grow = useMemo(() => {
+    const sizes = new Map(all.flatMap(({ key, node }) => {
+      if (node?.kind !== "task" || !saved[node.id]?.open) return [];
+      const { w, h } = chatSize(saved[node.id]);
+      return [[key, { w: w - CARD, h: h - HEIGHT }] as const];
+    }));
+    return (key: string) => sizes.get(key) ?? sameSize(key);
+  }, [all, saved]);
+  const base = useMemo(() => canvasPositions(chartPositions(cards, grow), zone, COLUMN, ROW, grow), [cards, zone, grow]);
   const at = useMemo(() => {
     const parents = new Map(all.map((card) => [card.key, card.parent]));
     return new Map(all.map((card) => {
@@ -110,7 +130,7 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
 
   const selected = opened && all.find((card) => card.node?.id === opened.id)?.key;
   const { nodes, edges } = flowElements({
-    cards: all, talks, reviews, names, narrow: false, width: 0, at, movable: true, byState: true, stalled, mode, t,
+    cards: all, talks, reviews, names, narrow: false, width: 0, at, movable: true, byState: true, stalled, chatOf: (task) => chats.of(task.id), grow, mode, t,
     selection: selected ? { a: selected } : null,
     onSelect: (next) => {
       const key = next?.a ?? selected;
@@ -140,7 +160,7 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
 
   useEffect(() => {
     const spot = focus && at.get(`task:${focus.id}`);
-    if (spot) void flow.setCenter(spot.x + 132, spot.y + 88, { zoom: 1, duration: 300 });
+    if (spot) void flow.setCenter(spot.x + (CARD + grow(`task:${focus.id}`).w) / 2, spot.y + (HEIGHT + grow(`task:${focus.id}`).h) / 2, { zoom: 1, duration: 300 });
     // Só quando alguém pede: a posição muda enquanto se arrasta.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus]);
@@ -152,13 +172,42 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
     if (!spot) return;
     const timer = setTimeout(() => {
       const { x, y, zoom } = flow.getViewport();
-      const over = x + (spot.x + CARD) * zoom + 24 - (area.current?.clientWidth ?? Infinity);
+      const over = x + (spot.x + CARD + grow(selected).w) * zoom + 24 - (area.current?.clientWidth ?? Infinity);
       if (over > 0) void flow.setViewport({ x: x - over, y, zoom }, { duration: 300 });
     }, 50);
     return () => clearTimeout(timer);
     // Só ao abrir: arrastar o cartão ou o canvas depois é escolha de quem usa.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
+
+  useLayoutEffect(() => {
+    const from = anchor.current;
+    const spot = from && at.get(from.key);
+    anchor.current = null;
+    if (!spot) return;
+    const { x, y, zoom } = flow.getViewport();
+    const view = { x: x + (from.x - spot.x) * zoom, y: y + (from.y - spot.y) * zoom, zoom };
+    if (view.x !== x || view.y !== y) void flow.setViewport(view);
+    if (!from.reveal || !area.current) return;
+    // O chat que acabou de abrir e passou da borda: a vista anda só o que falta, sem esconder o cabeçalho dele.
+    const past = (start: number, size: number, room: number) => Math.max(0, Math.min(start + size * zoom + 24 - room, start - 24));
+    const right = past(view.x + spot.x * zoom, CARD + grow(from.key).w, area.current.clientWidth);
+    const down = past(view.y + spot.y * zoom, HEIGHT + grow(from.key).h, area.current.clientHeight);
+    if (right > 0 || down > 0) void flow.setViewport({ x: view.x - right, y: view.y - down, zoom }, { duration: 300 });
+  }, [at, flow, grow]);
+
+  const active = talking.filter((task) => !isSettled(task.status));
+  // Cada "Abrir todos" enquadra, mesmo com todos já abertos.
+  const [framed, setFramed] = useState(0);
+  const openAll = () => {
+    chats.setOpen(active.map((task) => task.id), true);
+    setFramed(framed + 1);
+  };
+  useEffect(() => {
+    if (framed === 0) return;
+    const frame = requestAnimationFrame(() => void flow.fitView({ ...FIT, duration: 300 }));
+    return () => cancelAnimationFrame(frame);
+  }, [flow, framed]);
 
   return (
     <div ref={area} className="h-full w-full">
@@ -173,12 +222,21 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
       aria-label={t("live.title")} proOptions={{ hideAttribution: true }}
     >
       <Background variant={BackgroundVariant.Dots} gap={22} size={1.5} color="color-mix(in oklab, var(--color-fg) 22%, transparent)" />
-      <Panel position="bottom-left" className="flex gap-1">
+      {/* À direita fica o minimapa: numa tela estreita, os botões quebram a linha antes dele. */}
+      <Panel position="bottom-left" className="flex max-w-[calc(100%-14rem)] flex-wrap-reverse gap-1">
         {([["zoomOut", MinusIcon, () => flow.zoomOut()], ["zoomIn", PlusIcon, () => flow.zoomIn()], ["fit", ScanIcon, () => flow.fitView({ ...FIT, duration: 300 })]] as const).map(([key, Icon, act]) => (
           <Button key={key} aria-label={t(`workflows.editor.${key}`)} title={t(`workflows.editor.${key}`)} onClick={() => void act()}><Icon aria-hidden className="size-4" /></Button>
         ))}
         {Object.keys(moved).length > 0 && (
           <Button onClick={() => setMoved({})} className="text-xs"><LayoutGridIcon aria-hidden className="size-4" /> {t("live.board.tidy")}</Button>
+        )}
+        {talking.length > 0 && (
+          <>
+            <Button onClick={openAll} disabled={active.length === 0} title={t("live.chat.openAllHint")} className="text-xs"><MessageSquareIcon aria-hidden className="size-4" /> {t("live.chat.openAll")}</Button>
+            <Button onClick={() => chats.setOpen(talking.filter((task) => chats.isOpen(task.id)).map((task) => task.id), false)} disabled={!talking.some((task) => chats.isOpen(task.id))} className="text-xs">
+              <MessageSquareOffIcon aria-hidden className="size-4" /> {t("live.chat.closeAll")}
+            </Button>
+          </>
         )}
       </Panel>
       <MiniMap

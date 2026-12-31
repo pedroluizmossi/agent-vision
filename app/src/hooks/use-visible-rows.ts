@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { scaleOf } from "@/lib/scale";
 
 /** Linhas a mais de cada lado: a rolagem não chega a mostrar o vazio, e o estado só muda de bloco em bloco. */
 const BLOCK = 12;
@@ -49,7 +50,7 @@ export function useVisibleRows(tops: readonly number[]) {
     if (!el) return;
     const scroller = scrollerOf(el);
     const [start, end] = scroller && scroller.clientHeight > 0
-      ? visibleRange(latest.current, scroller.getBoundingClientRect().top - el.getBoundingClientRect().top, scroller.clientHeight)
+      ? visibleRange(latest.current, (scroller.getBoundingClientRect().top - el.getBoundingClientRect().top) / scaleOf(scroller), scroller.clientHeight)
       : [0, latest.current.length - 1];
     setRange((old) => (old[0] === start && old[1] === end ? old : [start, end]));
   }, []);
@@ -71,7 +72,7 @@ export function useVisibleRows(tops: readonly number[]) {
     const el = list.current;
     const scroller = el && scrollerOf(el);
     if (!scroller) return;
-    const base = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    const base = (el.getBoundingClientRect().top - scroller.getBoundingClientRect().top) / scaleOf(scroller);
     const top = base + latest.current[index]!;
     const bottom = base + latest.current[index + 1]!;
     if (toTop || top < 0) scroller.scrollTop += top;

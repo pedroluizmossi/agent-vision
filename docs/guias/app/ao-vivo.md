@@ -57,6 +57,27 @@ subtarefa faz a quem a delegou não aparece, porque quem responde é esse agent.
 - Os cartões e as linhas são os mesmos do [Fluxo](comunicacao.md#fluxo) da aba Comunicação: pedido, atividade, código,
   revisão, tempo e custo. Lá, a cor é a de cada participante.
 
+### Chat no cartão
+
+O balão no canto de baixo do cartão abre a conversa ali mesmo, com o histórico, as ferramentas, as imagens e o campo de mensagem.
+O **X**, no mesmo cartão, fecha. Você pode deixar várias abertas: todas recebem o texto ao mesmo tempo, em qualquer zoom.
+
+- **Abrir todos** abre as conversas em andamento ou na fila e enquadra o desenho. As que já terminaram ficam fechadas; abra-as uma a
+  uma. **Fechar todos** fecha tudo.
+- Arraste a alça no canto do cartão para mudar o tamanho, ou use as setas com o foco nela. O mínimo é 320 × 320 e o duplo clique
+  volta a 360 × 520. Os cartões em volta abrem espaço. Um cartão que você arrastou fica onde você o pôs em relação ao lugar dele, e pode
+  ficar por baixo de um chat aberto ao lado; **Arrumar** resolve.
+- Dentro do chat, a roda do mouse rola a conversa e arrastar seleciona o texto. Para mover o cartão, arraste pelo cabeçalho.
+- Com a mesma conversa aberta [ao lado](#conversa-ao-lado), o campo de mensagem fica só no painel, e o que você digitou vai junto.
+- O texto entra direto, sem a [animação de entrada](../../referencia/configuracoes-do-app.md), para o desenho não pesar.
+- O tamanho e quais estão abertos ficam em `av.live.chats`, neste aparelho: das conversas na tela e das
+  últimas 40 que saíram dela.
+
+Você, as sessões do terminal, os subagentes da CLI e o resumo dos terminados não têm chat no cartão.
+
+Cada chat aberto custa ao navegador. Com muitas conversas escrevendo ao mesmo tempo, o texto passa a chegar em passos maiores e
+arrastar os cartões perde fluidez. Até umas dez fica confortável; perto de vinte, a tela fica lenta. Feche as que não estiver lendo.
+
 ## Mundo
 
 Cada equipe ou sessão do terminal tem um terreno, com uma placa que diz o nome e o que acontece ali. Os mascotes são os do

@@ -17,11 +17,14 @@ import { panelsAsText } from "@/lib/agent-panel-text";
 import { cx } from "@/lib/cx";
 import { costText, taskParts, useCostDisplay, type CostDisplay } from "@/lib/cost";
 import { questionsForUser } from "@/lib/asked-question";
+import { sameSize, type CardChatState, type Grow } from "@/lib/live-chats";
 import { useTaskReview } from "@/lib/daemon";
 import { count, duration } from "@/lib/format";
 import { AnswerQuestion } from "./AnswerQuestion";
 import { TaskMenu } from "./menus/TaskMenu";
 import { NowLine } from "./NowLine";
+import { ResizeGrip } from "./HelpPanel";
+import { CardChat, CardChatButton } from "./live-wall/CardChat";
 import { LiveQuestion } from "./attention/AnswerRows";
 import { needsUser, waitsForYou, waitText } from "./WaitReason";
 import { CommsExpand } from "./CommsExpand";
@@ -39,7 +42,7 @@ export const ROW = 270;
 const NARROW = 720;
 const INDENT = 26;
 const MARGIN = 44;
-const HEIGHT = 176;
+export const HEIGHT = 176;
 // No painel os cartões são largos: uma linha para o pedido e outra para a entrega bastam.
 const NARROW_HEIGHT = 104;
 // A linha das marcas (diff, revisão, pedidos), só em quem tem alguma.
@@ -71,6 +74,8 @@ type CardNode = Node<{
   teamCost: string | null;
   /** A última revisão do trabalho dele. */
   review: CommsReview | null;
+  /** No canvas do Ao vivo, o mini chat da tarefa; ausente em quem não é tarefa. */
+  chat: CardChatState | null;
   selected: boolean;
   onSelect: () => void;
 }, "agent">;
@@ -103,7 +108,7 @@ function CardMarks({ card, task, review }: { card: CommsFlowCard; task: Task; re
   const running = task.status === "running";
   const diff = useTaskReview(task.id, !!state && state !== "discarded", 30_000, running && state === "active" ? 30_000 : false).data;
   return (
-    <span className="flex w-full min-w-0 items-center gap-1.5 overflow-hidden pe-6 text-xs whitespace-nowrap tabular-nums">
+    <span className="flex w-full min-w-0 items-center gap-1.5 overflow-hidden pe-[var(--card-tools,1.5rem)] text-xs whitespace-nowrap tabular-nums">
       {diff && (diff.additions > 0 || diff.deletions > 0) && (
         <span title={t("board.files", { count: diff.files.length + diff.omitted })}>
           <span className="text-completed">+{count(diff.additions)}</span> <span className="text-failed">−{count(diff.deletions)}</span>
@@ -139,16 +144,17 @@ function CardMeta({ task, teamCost }: { task: Task; teamCost: string | null }) {
   const price = costText(taskParts(task), useCostDisplay());
   const parts = [task.started_at && duration(task, now), price, teamCost && t("comms.flow.teamCost", { cost: teamCost })].filter(Boolean);
   return (
-    <span className="text-muted-fg mt-auto flex w-full flex-wrap gap-x-2 pe-6 text-xs tabular-nums">
+    <span className="text-muted-fg mt-auto flex w-full flex-wrap gap-x-2 pe-[var(--card-tools,1.5rem)] text-xs tabular-nums">
       {parts.map((part) => <span key={part} className="whitespace-nowrap">{part}</span>)}
     </span>
   );
 }
 
-function AgentCard({ data: { card, link, label, cli, task, width, narrow, height, movable, tone, calm, stalled, teamCost, review, selected, onSelect } }: NodeProps<CardNode>) {
+function AgentCard({ data: { card, link, label, cli, task, width, narrow, height, movable, tone, calm, stalled, teamCost, review, chat, selected, onSelect } }: NodeProps<CardNode>) {
   const { t } = useTranslation();
   const user = isUser(card);
-  const slim = user || !!card.note;
+  // Com o chat aberto, o cartão é só o cabeçalho: o resto está na conversa.
+  const slim = user || !!card.note || !!chat?.open;
   const waits = !!task && needsUser(task);
   const queued = task ? waitText(task, t) : null;
   const question = card.answer?.tag === "question";
@@ -158,14 +164,14 @@ function AgentCard({ data: { card, link, label, cli, task, width, narrow, height
     <PlainButton
       aria-pressed={selected}
       onClick={onSelect}
-      className={cx("pointer-events-auto flex h-full w-full cursor-pointer flex-col gap-1.5 px-3 py-2 text-start", !movable && "nodrag")}
+      className={cx("pointer-events-auto flex w-full cursor-pointer flex-col gap-1.5 py-2 ps-3 text-start", chat?.open ? "shrink-0 pe-14" : "h-full pe-3", !movable && "nodrag")}
     >
       <span className="flex w-full min-w-0 items-center gap-2">
         {user ? <UserIcon aria-hidden className="size-5 shrink-0 text-[var(--chat)]" /> : task && <TaskFace task={task} size="xs" metadata />}
         <strong className={cx("min-w-0 truncate text-sm", card.note ? "text-muted-fg font-normal" : "font-semibold")}>{card.note ?? label}</strong>
         {cli && <span className="text-muted-fg shrink-0 text-xs">{cli}</span>}
         <span className="ms-auto flex shrink-0 items-center gap-2">
-          {card.count > 0 && <span className="text-muted-fg inline-flex items-center gap-1 text-xs tabular-nums" title={t("comms.treeMessages", { count: card.count })}>
+          {card.count > 0 && !chat?.open && <span className="text-muted-fg inline-flex items-center gap-1 text-xs tabular-nums" title={t("comms.treeMessages", { count: card.count })}>
             <MessagesSquareIcon aria-hidden className="size-3" />{count(card.count)}
           </span>}
           {task && <StatusDot status={task.status} />}
@@ -199,9 +205,9 @@ function AgentCard({ data: { card, link, label, cli, task, width, narrow, height
   );
   return (
     <div
-      style={{ ...tone, width, height }}
+      style={{ ...tone, ...(chat && { "--card-tools": "3rem" }), width, height }}
       className={cx(
-        "relative overflow-hidden rounded-lg border border-s-4",
+        "relative flex flex-col overflow-hidden rounded-lg border border-s-4",
         calm
           ? "border-[color-mix(in_oklab,var(--chat)_15%,var(--color-line))] border-s-[color-mix(in_oklab,var(--chat)_60%,var(--color-line))]"
           : "border-[color-mix(in_oklab,var(--chat)_40%,var(--color-line))] border-s-[var(--chat)]",
@@ -215,16 +221,19 @@ function AgentCard({ data: { card, link, label, cli, task, width, narrow, height
       <Handle id="left" type="source" position={Position.Left} isConnectable={false} className="opacity-0" />
       <Handle id="right" type="source" position={Position.Right} isConnectable={false} className="opacity-0" />
       {movable && task ? <TaskMenu task={task}>{face}</TaskMenu> : face}
+      {chat?.open && task && <CardChat task={task} name={label} beside={chat.beside} />}
+      {chat && <CardChatButton open={chat.open} name={label} onToggle={chat.toggle} />}
       {link && cloneElement(link, {
-        className: "nodrag text-muted-fg hover:text-fg pointer-events-auto absolute end-2 bottom-2",
+        className: cx("nodrag text-muted-fg hover:text-fg pointer-events-auto absolute end-2", chat?.open ? "top-2.5" : "bottom-2"),
         title: t("comms.open", { name: label }),
       }, <><SquareArrowOutUpRightIcon aria-hidden className="size-3.5" /><span className="sr-only">{t("comms.open", { name: label })}</span></>)}
-      {waits && (
+      {waits && !chat?.open && (
         // Fora do botão do cartão: um botão não pode ficar dentro do outro.
         <Button onClick={onSelect} className="nodrag border-waiting pointer-events-auto absolute end-2 h-7 px-2 text-xs" style={{ top: narrow ? 56 : 72 }}>
           {t("comms.flow.answer")}
         </Button>
       )}
+      {chat?.open && <ResizeGrip corner="bottom-right" size={chat.size} label={t("live.chat.resize", { name: label })} onResize={chat.resize} onReset={chat.reset} />}
     </div>
   );
 }
@@ -234,34 +243,65 @@ export const nodeTypes = { agent: AgentCard };
 /** Mais filhos sem ninguém embaixo do que isto dobram em duas fileiras, para o organograma não encolher até sumir. */
 const WRAP = 5;
 
-/** Onde fica cada cartão: as folhas lado a lado e cada pai no meio dos seus. */
-export function chartPositions(cards: CommsFlowCard[]): Map<string, { x: number; y: number }> {
+/**
+ * Onde fica cada cartão: as folhas lado a lado e cada pai no meio dos seus. `grow` diz quanto um cartão passa do tamanho comum
+ * (o mini chat aberto no Ao vivo): os vizinhos se afastam e quem está embaixo dele desce.
+ */
+export function chartPositions(cards: CommsFlowCard[], grow: Grow = sameSize): Map<string, { x: number; y: number }> {
   const at = new Map<string, { x: number; y: number }>();
   const under = (key: string) => cards.filter((card) => card.parent === key);
+  const wide = (card: CommsFlowCard) => CARD + grow(card.key).w;
   // A linha do usuário é mais baixa que as outras.
   const lift = cards[0] && isUser(cards[0]) ? HEIGHT - USER_HEIGHT : 0;
   const rowY = (depth: number) => depth * ROW - (depth > 0 ? lift : 0);
+  const gap = COLUMN - CARD;
+  // Onde o próximo cartão pode começar.
   let next = 0;
-  const place = (card: CommsFlowCard): number => {
+  /** Põe o cartão e os de baixo; `push` é o quanto quem está acima cresceu. Devolve as bordas do cartão. */
+  const place = (card: CommsFlowCard, push: number): [left: number, right: number] => {
+    const start = next;
+    const width = wide(card);
     const all = under(card.key);
     const leaves = all.filter((child) => under(child.key).length === 0);
     const wrapped = leaves.length > WRAP ? leaves : [];
-    const xs = all.filter((child) => !wrapped.includes(child)).map(place);
+    const below = push + grow(card.key).h;
+    const first = at.size;
+    const edges = all.filter((child) => !wrapped.includes(child)).map((child) => place(child, below));
     if (wrapped.length) {
       const row = Math.ceil(wrapped.length / 2);
-      wrapped.forEach((child, i) => {
-        // A segunda fileira fica meia coluna ao lado: a linha dela desce pelo vão entre os cartões da primeira.
-        const x = COLUMN * (next + (i < row ? i : i - row + 0.5));
-        at.set(child.key, { x, y: rowY(child.depth) + (i < row ? 0 : ROW) });
-        xs.push(x);
+      const [top, bottom] = [wrapped.slice(0, row), wrapped.slice(row)];
+      const drop = ROW + Math.max(...top.map((child) => grow(child.key).h));
+      const half = (i: number) => (bottom[i] ? wide(bottom[i]) / 2 : 0);
+      const put = (child: CommsFlowCard, x: number, y: number) => {
+        at.set(child.key, { x, y });
+        edges.push([x, x + wide(child)]);
+        next = Math.max(next, x + wide(child) + gap);
+      };
+      // A segunda fileira fica no vão entre os cartões da primeira: a linha dela desce por ali.
+      let middle = 0;
+      top.forEach((child, i) => {
+        const y = rowY(child.depth) + below;
+        const x = i === 0 ? Math.max(next, next + half(0) - wide(child) - gap / 2)
+          : middle + Math.max(gap / 2, half(i) && half(i - 1) + half(i) + gap / 2 - wide(child));
+        put(child, x, y);
+        middle = x + wide(child) + gap / 2;
+        if (bottom[i]) put(bottom[i], middle - half(i), y + drop);
       });
-      next += row + 0.5;
+      next = Math.max(next, middle + gap / 2 + COLUMN / 2);
     }
-    const x = xs.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : COLUMN * next++;
-    at.set(card.key, { x, y: rowY(card.depth) });
-    return x;
+    let x = edges.length ? (Math.min(...edges.map(([left]) => left)) + Math.max(...edges.map(([, right]) => right)) - width) / 2 : start;
+    // Mais largo que todos os de baixo: eles vão para o meio dele, sem invadir o vizinho da esquerda.
+    if (x < start) {
+      const shift = start - x;
+      for (const [key, spot] of [...at].slice(first)) at.set(key, { ...spot, x: spot.x + shift });
+      x = start;
+      next += shift;
+    }
+    next = Math.max(next, x + width + gap);
+    at.set(card.key, { x, y: rowY(card.depth) + push });
+    return [x, x + width];
   };
-  cards.filter((card) => card.parent === null).forEach(place);
+  cards.filter((card) => card.parent === null).forEach((card) => place(card, 0));
   return at;
 }
 
@@ -300,7 +340,7 @@ interface FlowInput extends ReturnType<typeof commsFlow> {
 }
 
 /** Os cartões e as linhas do React Flow, com cada cartão na posição de `at`. */
-export function flowElements({ cards, talks, names, reviews, selection, onSelect, narrow, width, at, movable, byState = false, stalled, mode, t }: FlowInput & {
+export function flowElements({ cards, talks, names, reviews, selection, onSelect, narrow, width, at, movable, byState = false, stalled, chatOf, grow = sameSize, mode, t }: FlowInput & {
   narrow: boolean;
   width: number;
   at: ReadonlyMap<string, { x: number; y: number }>;
@@ -308,6 +348,9 @@ export function flowElements({ cards, talks, names, reviews, selection, onSelect
   /** No Ao vivo a cor diz o estado; no Fluxo, quem é o participante, como nas mensagens e nas Raias. */
   byState?: boolean;
   stalled?: (task: Task) => boolean;
+  /** O mini chat de cada tarefa, no canvas do Ao vivo, e quanto os cartões crescem com ele. */
+  chatOf?: (task: Task) => CardChatState;
+  grow?: Grow;
   mode: CostDisplay;
   t: TFunction;
 }): { nodes: CardNode[]; edges: Edge[] } {
@@ -318,24 +361,26 @@ export function flowElements({ cards, talks, names, reviews, selection, onSelect
   const labels = laneLabels(cards, names, t);
   const nodes: CardNode[] = cards.map((card, i) => {
     const agent = card.node && names.agent(card.node);
-    const state = stateOf(card, taskOf(card));
+    const task = taskOf(card);
+    const state = stateOf(card, task);
+    const size = { width: cardWidth + grow(card.key).w, height: heightOf(card, narrow) + (narrow && marked(card) ? MARKS_HEIGHT : 0) + grow(card.key).h };
     return {
       id: card.key,
       type: "agent",
       position: at.get(card.key)!,
-      initialWidth: cardWidth,
-      initialHeight: heightOf(card, narrow) + (narrow && marked(card) ? MARKS_HEIGHT : 0),
+      initialWidth: size.width,
+      initialHeight: size.height,
       draggable: movable,
       selectable: false,
       data: {
         card, label: labels[i]!,
-        link: card.node && !sameNode(card.node, names.current) ? names.link(card.node) : null, width: cardWidth, narrow, movable,
+        link: card.node && !sameNode(card.node, names.current) ? names.link(card.node) : null, narrow, movable, ...size,
         tone: byState ? { "--chat": state ? STATUS_COLOR[state] : "var(--color-muted-fg)" } as CSSProperties : laneColor(card),
         calm: byState && (!state || isSettled(state)),
         stalled: !!stalled && !!taskOf(card) && stalled(taskOf(card)!),
-        height: heightOf(card, narrow) + (narrow && marked(card) ? MARKS_HEIGHT : 0),
         teamCost: isUser(card) ? null : teamCost(cards, card, taskOf, mode),
         review: lastReview(reviews, card),
+        chat: (task && chatOf?.(task)) || null,
         cli: agent ? AGENT_SHORT_LABEL[agent] : null,
         task: card.node && names.task(card.node),
         selected: selection?.a === card.key || selection?.b === card.key,
@@ -352,7 +397,7 @@ export function flowElements({ cards, talks, names, reviews, selection, onSelect
         id: `tree:${card.key}`, source: card.parent!, target: card.key, type: "smoothstep",
         sourceHandle: narrow ? "stem" : "bottom", targetHandle: narrow ? "left" : "top",
         // O trecho deitado fica logo abaixo do pai, na mesma altura para as duas fileiras.
-        ...(!narrow && { pathOptions: { borderRadius: 8, stepPosition: Math.min(0.5, 47 / (at.get(card.key)!.y - at.get(card.parent!)!.y - heightOf(cards.find((other) => other.key === card.parent)!, false))) } }),
+        ...(!narrow && { pathOptions: { borderRadius: 8, stepPosition: Math.min(0.5, 47 / (at.get(card.key)!.y - at.get(card.parent!)!.y - heightOf(cards.find((other) => other.key === card.parent)!, false) - grow(card.parent!).h)) } }),
         style: { stroke, strokeWidth: 1.5 },
         markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
       };

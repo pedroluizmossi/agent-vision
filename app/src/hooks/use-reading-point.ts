@@ -21,6 +21,7 @@ export function useReadingPoint(taskId: string, ready: boolean) {
   }, [ready, viewport, taskId]);
   return {
     ref: setViewport,
+    viewport,
     onScroll: (el: HTMLElement) => rememberReading(taskId, el),
     openAt: readingMessage(taskId),
   };

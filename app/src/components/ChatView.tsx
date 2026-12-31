@@ -64,7 +64,7 @@ const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-
  * Conversa de uma tarefa: transcript ao vivo e campo para continuar. `compact` (o painel do assistente) tira
  * a pasta e a autonomia da barra e aperta as margens. O rascunho é o mesmo da tela da tarefa.
  */
-export function ChatView({ task, compact = false, details, subagent, decorate }: {
+export function ChatView({ task, compact = false, details, subagent, decorate, field = true }: {
   task: Task;
   compact?: boolean;
   /** O que acompanha a mensagem, como a tela em que o usuário está. `told`: a última que o agent recebeu. Não vale para um comando nem para a resposta a uma pergunta. */
@@ -73,6 +73,8 @@ export function ChatView({ task, compact = false, details, subagent, decorate }:
   subagent?: SubagentRoute;
   /** Na tela de chat: o painel de detalhes ao lado, com o botão que o abre e fecha no cabeçalho. */
   details?: { open: boolean; toggle: () => void; render: (messages: ReadonlyArray<UIMessage>, events: TaskEvent[]) => ReactNode };
+  /** Sem o campo: a mesma conversa está aberta ao lado, e quem escreve é lá. */
+  field?: boolean;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -90,7 +92,7 @@ export function ChatView({ task, compact = false, details, subagent, decorate }:
   const liveRunning = running || chat.optimisticRunning;
   const promote = usePromoteChat();
   const reading = useReadingPoint(task.id, eventsQuery.isSuccess);
-  const { controller, scrollToEnd } = useScrollToEnd();
+  const { controller, scrollToEnd } = useScrollToEnd(reading.viewport);
   const spent = costText(taskParts(task), useCostDisplay());
   const archived = isSettled(task.status) && task.closed_at != null;
   const callInLine = useCallInLine(archived ? null : turnLine);
@@ -223,7 +225,7 @@ export function ChatView({ task, compact = false, details, subagent, decorate }:
           <ArrowDownIcon aria-hidden />
         </ScrollAreaScrollToEnd>
       </ScrollArea>
-      {archived ? <ClosedNotice reopen={task} /> : <Composer
+      {archived ? <ClosedNotice reopen={task} /> : !field ? <p className="text-muted-fg px-3 pt-2 pb-3 text-center text-xs">{t("live.chat.beside")}</p> : <Composer
         task={task}
         compact={compact}
         startup={chat.startup}

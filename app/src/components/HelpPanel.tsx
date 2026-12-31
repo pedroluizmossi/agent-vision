@@ -11,6 +11,7 @@ import { cx } from "@/lib/cx";
 import { useAgents, useSubmitTask, useTask } from "@/lib/daemon";
 import { clearDraft, useDraftState, useDropEmptyDraft } from "@/lib/drafts";
 import { useRunChoice } from "@/lib/run-choice";
+import { scaleOf } from "@/lib/scale";
 import { useScreenContext, type ScreenContext } from "@/lib/screen-context";
 import { withScreen as addScreen } from "@/lib/screen-line";
 import { useUserSettings } from "@/lib/settings-context";
@@ -68,7 +69,8 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
         ? "border-line bg-bg fixed right-14 bottom-4 z-40 flex max-h-[calc(100dvh-6rem)] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-lg border shadow-xl"
         : "bg-bg flex h-full min-h-0 min-w-0 flex-col"}
     >
-      {floating && <ResizeGrip size={size} onResize={setSaved} />}
+      {floating && <ResizeGrip size={size} label={t("help.resize")} onReset={() => setSaved(DEFAULT_SIZE)}
+        onResize={({ w, h }) => setSaved(clampSize({ w: Math.min(w, window.innerWidth - 32), h: Math.min(h, window.innerHeight - 96) }))} />}
       <header className="border-line flex items-center gap-2 border-b py-2 ps-5 pe-3">
         <span className="bg-primary/15 text-primary rounded-pill flex size-7 shrink-0 items-center justify-center">
           <SparklesIcon aria-hidden className="size-4" />
@@ -115,53 +117,60 @@ function ScreenBar({ screen, on, onChange }: { screen: ScreenContext; on: boolea
 }
 
 /**
- * Alça no canto superior esquerdo: o painel fica preso no canto inferior direito, então arrastar para
- * cima e para a esquerda aumenta. Setas mudam de 32 em 32 px; duplo clique volta ao tamanho padrão.
+ * Alça de um canto. No superior esquerdo, o painel fica preso no canto inferior direito, então arrastar para cima e para a
+ * esquerda aumenta; no inferior direito (os cartões do Canvas, que podem estar com zoom), para baixo e para a direita. Setas
+ * mudam de 32 em 32 px; duplo clique volta ao tamanho padrão. Os limites são de quem usa.
  */
-function ResizeGrip({ size, onResize }: { size: Size; onResize: (size: Size) => void }) {
+export function ResizeGrip({ size, onResize, onReset, label, corner = "top-left" }: {
+  size: Size;
+  onResize: (size: Size) => void;
+  onReset: () => void;
+  label: string;
+  corner?: "top-left" | "bottom-right";
+}) {
   const { t } = useTranslation();
-  const drag = useRef<{ x: number; y: number; size: Size } | null>(null);
-  const resize = (next: Size) => onResize(clampSize({
-    w: Math.min(next.w, window.innerWidth - 32),
-    h: Math.min(next.h, window.innerHeight - 96),
-  }));
+  const drag = useRef<{ x: number; y: number; size: Size; scale: number } | null>(null);
+  const grows = corner === "top-left" ? -1 : 1;
 
   const onPointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { x: e.clientX, y: e.clientY, size };
+    drag.current = { x: e.clientX, y: e.clientY, size, scale: scaleOf(e.currentTarget) };
   };
   const onPointerMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
     const start = drag.current;
     if (!start) return;
-    resize({ w: start.size.w + (start.x - e.clientX), h: start.size.h + (start.y - e.clientY) });
+    const by = grows / start.scale;
+    onResize({ w: start.size.w + (e.clientX - start.x) * by, h: start.size.h + (e.clientY - start.y) * by });
   };
   const onPointerUp = (e: ReactPointerEvent<HTMLButtonElement>) => {
     drag.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
   };
   const onKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
-    const delta = { ArrowLeft: [STEP, 0], ArrowRight: [-STEP, 0], ArrowUp: [0, STEP], ArrowDown: [0, -STEP] }[e.key];
+    const delta = { ArrowLeft: [-STEP, 0], ArrowRight: [STEP, 0], ArrowUp: [0, -STEP], ArrowDown: [0, STEP] }[e.key];
     if (!delta) return;
     e.preventDefault();
-    resize({ w: size.w + delta[0], h: size.h + delta[1] });
+    onResize({ w: size.w + delta[0]! * grows, h: size.h + delta[1]! * grows });
   };
 
   return (
     <button
       type="button"
-      aria-label={t("help.resize")}
+      aria-label={label}
       title={t("help.resizeHint")}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
       onKeyDown={onKeyDown}
-      onDoubleClick={() => onResize(DEFAULT_SIZE)}
-      className="group focus-visible:outline-primary absolute top-0 left-0 z-10 size-4 cursor-nwse-resize touch-none rounded-tl-lg focus-visible:outline-2"
+      onDoubleClick={onReset}
+      className={cx("nodrag nokey group focus-visible:outline-primary pointer-events-auto absolute z-10 size-4 cursor-nwse-resize touch-none focus-visible:outline-2",
+        corner === "top-left" ? "top-0 left-0 rounded-tl-lg" : "right-0 bottom-0 rounded-br-lg")}
     >
-      <span aria-hidden className="border-muted-fg/60 group-hover:border-primary absolute top-1 left-1 size-2 border-t-2 border-l-2" />
+      <span aria-hidden className={cx("border-muted-fg/60 group-hover:border-primary absolute size-2",
+        corner === "top-left" ? "top-1 left-1 border-t-2 border-l-2" : "right-1 bottom-1 border-r-2 border-b-2")} />
     </button>
   );
 }

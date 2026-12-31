@@ -298,6 +298,7 @@ chaves com o prefixo `av.`:
 | `lib/bottom-panel.ts` | `av.layout.panel` | Abas abertas do painel inferior. |
 | `lib/task-workspace.tsx` | `av.workspace` | Abas de arquivos, por tarefa ou projeto, e mensagem não enviada, por tarefa ou sessão local, com a tela atual da que voltou ao campo. |
 | `lib/file-drafts.ts` | `av.drafts` | O texto dos arquivos editados e ainda não salvos, até salvar, descartar ou fechar a aba. |
+| `components/live-wall/use-live-chats.ts` | `av.live.chats` | Os chats abertos nos cartões do Canvas do Ao vivo e o tamanho de cada um, das conversas na tela e das últimas 40 que saíram dela. |
 | `lib/sidebar-state.ts` | `av.sidebar` | Projetos expandidos, seções recolhidas, pastas ocultas (caminho e hora), filtro de sessões e última tela. |
 | `lib/work-items.ts` | `av.workItems` | Projeto, fonte, filtros, agrupamento e grupos recolhidos da janela Work Items. |
 | `lib/setup-wizard.ts` | `av.setup` | Se o assistente de configuração foi concluído ou dispensado, os passos pulados e feitos e se o guia **Primeiros passos** foi escondido. Nunca concluído nem dispensado, é também o sinal para abrir o assistente com o daemon fora do ar. |
