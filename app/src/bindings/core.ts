@@ -5384,6 +5384,11 @@ repo: string, check: MergeCheck | null,
 error: string | null, };
 
 /**
+ * Se a worktree de uma tarefa nova recebe os arquivos do `.worktreeinclude` do projeto (`Manager::worktree_include`).
+ */
+export type WorktreeIncludeSetting = { enabled: boolean, };
+
+/**
  * Worktrees abertas e pastas na pasta de worktrees que nenhuma tarefa usa mais.
  */
 export type WorktreeReport = { open: Array<OpenWorktree>, orphans: Array<string>, };

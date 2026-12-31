@@ -284,7 +284,8 @@ Uma tarefa isolada numa [worktree](../conceitos/worktrees.md) roda os serviços 
 worktree dela**, ao lado dos que você tem de pé (decisão
 [0037](../contribuir/decisoes/0037-servicos-na-worktree-da-tarefa.md)):
 
-- é o mesmo cadastro; a pasta de trabalho, o `env_file` e a preparação são os da worktree;
+- é o mesmo cadastro; a pasta de trabalho, o `env_file` e a preparação são os da worktree. Um `env_file` que o Git ignora só
+  chega lá pelo [`.worktreeinclude`](../conceitos/worktrees.md#arquivos-que-o-git-ignora);
 - a porta e a pasta de dados vêm das [marcas](#marcas-de-porta-e-dados). **Um serviço sem nenhuma marca no
   cadastro não sobe para uma tarefa**: ele usaria a porta e os dados do que roda na pasta do projeto. O start
   responde com o motivo;

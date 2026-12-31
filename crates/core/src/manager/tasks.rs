@@ -784,11 +784,13 @@ impl Manager {
         let id = Uuid::new_v4();
         // Subtarefa e tarefa de terminal esperam na fila: a worktree nasce quando elas abrem (`open_subtask`).
         let gated = options.invoked || options.terminal.is_some();
+        let mut included = None;
         let worktree = if spec.isolated && gated {
             git::check_worktree(Path::new(&spec.cwd))?;
             None
         } else if spec.isolated {
-            let wt = self.create_worktree(id, &spec.cwd)?;
+            let wt;
+            (wt, included) = self.create_worktree(id, &spec.cwd)?;
             if let Err(e) = self.carry_work(&options.carry, &wt) {
                 // A worktree que não serviu não fica para trás.
                 if let Err(err) = git::remove_worktree(&wt) {
@@ -868,7 +870,7 @@ impl Manager {
         let mut start = TurnStart {
             asked_by_user: options.from_user && parent.is_none() && !deferred,
             invoked_by: parent.map(|p| p.id).filter(|_| options.invoked),
-            gated, fallback: retry_of.is_some() && options.work_id.is_some(), ..TurnStart::default()
+            gated, included, fallback: retry_of.is_some() && options.work_id.is_some(), ..TurnStart::default()
         };
         if let Some((project, work)) = &work
             && let Err(e) = self.bind_work_execution(*project, work.id, work.revision, &task, &start)
@@ -888,12 +890,13 @@ impl Manager {
         Ok(self.start(task, program, turn, 0, start)?)
     }
 
-    pub(super) fn create_worktree(&self, id: Uuid, cwd: &str) -> Result<crate::model::TaskWorktree> {
+    pub(super) fn create_worktree(&self, id: Uuid, cwd: &str) -> Result<NewWorktree> {
         let short = &id.simple().to_string()[..8];
         let wt = git::create_worktree(Path::new(cwd), &self.inner.worktrees.join(format!("av-{short}")), short)?;
         // A subpasta do projeto pode não ter nada rastreado e não existir na worktree.
         std::fs::create_dir_all(&wt.dir).map_err(anyhow::Error::from)?;
-        Ok(wt)
+        let included = self.include_files(&wt);
+        Ok((wt, included))
     }
 
     /// Vaga que a tarefa precisa esperar antes de rodar: só tarefas do usuário, com limite
@@ -912,6 +915,9 @@ impl Manager {
         Some(slots.entry(key).or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(limit))).clone())
     }
 }
+
+/// A worktree de uma tarefa, já com os arquivos do `.worktreeinclude`, e o aviso do que foi copiado.
+pub(super) type NewWorktree = (crate::model::TaskWorktree, Option<String>);
 
 /// `task` e tudo abaixo dela na árvore `tree` (já lida), de cima para baixo.
 fn with_descendants(tree: &[Task], task: &Task) -> Vec<Task> {

@@ -155,6 +155,7 @@ Chaves conhecidas de `settings`:
 | `compaction` | O [limite de compactação](../guias/app/tarefa.md#limite-de-compactação) escolhido para cada CLI, em tokens: `{<agent>: tokens}`. A CLI ausente herda. |
 | `plugin_usage_days` | Por quantos dias guardar o uso dos plugins, de 0 a 90. `0`: desligado. Sem a chave, 30. |
 | `claude_code_mode` | Se as sessões novas do Claude Code nascem em [Code Mode](../guias/app/terminais.md#code-mode-do-claude-code): `true` ou `false`. Sem a chave, desligado. |
+| `worktree_include` | Se as worktrees novas recebem os arquivos do [`.worktreeinclude`](worktrees.md#arquivos-que-o-git-ignora): `true` ou `false`. Sem a chave, ligado. |
 | `model_levels` | Quem atende cada [nível de modelo](../guias/niveis-de-modelo.md). |
 | `favorite_prompts` | Os prompts favoritos. |
 | `label_rules` | As regras de etiqueta automática. |

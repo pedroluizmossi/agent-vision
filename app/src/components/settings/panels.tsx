@@ -12,6 +12,7 @@ import { SkillsPanel } from "@/components/settings/SkillsPanel";
 import { ModelLevelsPanel } from "@/components/settings/ModelLevelsPanel";
 import { ResourceLimitsPanel } from "@/components/settings/ResourceLimitsPanel";
 import { SubtaskLimitsPanel } from "@/components/settings/SubtaskLimitsPanel";
+import { WorktreeIncludePanel } from "@/components/settings/WorktreeIncludePanel";
 import { PluginsPanel } from "@/components/settings/PluginsPanel";
 import { ProvidersPanel } from "@/components/settings/ProvidersPanel";
 import { SystemPanel } from "@/components/settings/SystemPanel";
@@ -38,6 +39,7 @@ export const SETTINGS_PANELS: Record<string, (props: { target?: string }) => Rea
   plugins: () => <PluginsPanel />,
   resourceLimits: () => <ResourceLimitsPanel />,
   subtaskLimits: () => <SubtaskLimitsPanel />,
+  worktreeInclude: () => <WorktreeIncludePanel />,
   maintenance: () => <MaintenancePanel />,
   system: ({ target }) => <SystemPanel active target={target} />,
   cefRenderer: () => <CefRendererPanel />,

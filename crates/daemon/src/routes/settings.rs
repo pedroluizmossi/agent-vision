@@ -23,6 +23,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/compaction/{agent}", put(set_compaction))
         .route("/api/agent-helpers", get(agent_helpers).put(set_agent_helpers))
         .route("/api/claude-code-mode", get(code_mode).put(set_code_mode))
+        .route("/api/worktree-include", get(worktree_include).put(set_worktree_include))
         .route("/api/accounts/claude", get(claude_accounts).put(set_claude_accounts))
         .route("/api/accounts/claude/{account}/statusline", post(install_claude_statusline).delete(remove_claude_statusline))
         .route("/api/accounts/claude/{account}/cache-ttl", put(set_claude_cache_ttl))
@@ -66,6 +67,15 @@ struct CodeModeBody {
 
 async fn set_code_mode(State(s): State<AppState>, Json(body): Json<CodeModeBody>) -> Response {
     respond(blocking(&s.manager, move |m| m.set_code_mode(body.enabled)).await)
+}
+
+/// Se as worktrees novas recebem os arquivos do `.worktreeinclude`: só do token mestre (sem linha em `scopes::ROUTES`).
+async fn worktree_include(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| m.worktree_include()).await)
+}
+
+async fn set_worktree_include(State(s): State<AppState>, Json(body): Json<av_core::model::WorktreeIncludeSetting>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_worktree_include(body.enabled)).await)
 }
 
 #[derive(serde::Deserialize)]

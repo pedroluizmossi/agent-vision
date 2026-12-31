@@ -559,6 +559,7 @@ pub fn text_of(cur: &serde_json::Value) -> String {
 fn git_facts(dir: &Path, max: usize) -> Result<GitFacts, String> {
     let fail = |e: git2::Error| format!("não deu para ler o git do projeto: {}", e.message());
     let repo = Repository::discover(dir).map_err(|_| "a pasta do projeto não está num repositório git".to_owned())?;
+    crate::git::include::hide_included(&repo).map_err(fail)?;
     let tree = repo.head().and_then(|h| h.peel_to_tree()).ok();
     let mut options = crate::git::diff_options();
     options.include_untracked(true).recurse_untracked_dirs(true).show_untracked_content(true);

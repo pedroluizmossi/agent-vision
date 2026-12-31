@@ -211,6 +211,8 @@ export type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, T
 import type { CacheTtl, WarmOutcome } from "@/bindings/core";
 import type { CodeModeSetting, CompactionLimit, CompactionSetting, InheritedLimit } from "@/bindings/core";
 export type { CodeModeSetting, CompactionLimit, CompactionSetting, InheritedLimit };
+import type { WorktreeIncludeSetting } from "@/bindings/core";
+export type { WorktreeIncludeSetting };
 export type { CacheTtl, WarmOutcome };
 import type { ChoiceSource, RunChoice, RunDefaults, SavedRunDefaults } from "@/bindings/core";
 export type { ChoiceSource, RunChoice, RunDefaults, SavedRunDefaults };
@@ -2266,6 +2268,10 @@ export const api = {
   codeMode: () => request<CodeModeSetting>("/claude-code-mode"),
   setCodeMode: (enabled: boolean) =>
     request<CodeModeSetting>("/claude-code-mode", { method: "PUT", body: JSON.stringify({ enabled }) }),
+  /** Se as worktrees novas recebem os arquivos do `.worktreeinclude` do projeto. */
+  worktreeInclude: () => request<WorktreeIncludeSetting>("/worktree-include"),
+  setWorktreeInclude: (enabled: boolean) =>
+    request<WorktreeIncludeSetting>("/worktree-include", { method: "PUT", body: JSON.stringify({ enabled }) }),
   /** O limite de compactação de cada CLI (ADR 0075); `null` herda dela. */
   compaction: () => request<CompactionSetting[]>("/compaction"),
   setCompaction: (agent: AgentKind, tokens: number | null) =>
