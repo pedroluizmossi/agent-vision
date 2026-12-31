@@ -496,7 +496,8 @@ export function PlanInspector({
                 value={message}
                 onValueChange={setMessage}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && message.trim() && !busy && !paused) {
+                  // O Enter que confirma uma composição (IME) é do método de entrada, não um envio.
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing && message.trim() && !busy && !paused) {
                     e.preventDefault();
                     run("redirect", message);
                   }
