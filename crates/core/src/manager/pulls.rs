@@ -46,6 +46,7 @@ use crate::providers::{Capability, LinkKind, Providers};
 use crate::task_pull::{self, PullDraft, PullText};
 
 use super::bot_registry::{clip, conflict, repo_offering};
+use super::conversation_links::{CHECKS_START, PullRound, runs};
 use super::{Manager, ManagerError, MessageOptions, Result, blocking_op};
 
 const MAX_REASON: usize = 600;
@@ -566,10 +567,17 @@ impl Manager {
     }
 
     /// As tarefas que a vigia do daemon consulta: com pull request aberto e a worktree de pé, ou com ele mesclado e o CI ainda
-    /// rodando. Nesse caso a worktree pode já ter sido encerrada, e um check que nunca termina sai da vigia pelo tempo.
-    pub fn tasks_with_moving_pull(&self) -> Result<Vec<Uuid>> {
+    /// rodando. Nesse caso a worktree pode já ter sido encerrada, e um check que nunca termina sai da vigia pelo tempo. Sem
+    /// `round.settled`, só as que têm um check rodando, ou por aparecer.
+    pub fn tasks_with_moving_pull(&self, round: PullRound) -> Result<Vec<Uuid>> {
         let mut tasks = self.inner.store.tasks_with_open_worktree()?;
-        tasks.retain(|task| task.pull.as_ref().is_some_and(|pull| pull.state == PublishedState::Open));
+        let start = Utc::now() - CHECKS_START;
+        tasks.retain(|task| {
+            task.pull.as_ref().is_some_and(|pull| {
+                let sent_lately = pull.published_at >= start || task.active_since(start);
+                pull.state == PublishedState::Open && (round.settled || runs(pull.checks.as_ref(), sent_lately))
+            })
+        });
         tasks.extend(self.inner.store.tasks_merged_with_running_checks(Utc::now() - Duration::days(super::conversation_links::WATCH_DAYS))?);
         Ok(tasks.into_iter().map(|task| task.id).collect())
     }

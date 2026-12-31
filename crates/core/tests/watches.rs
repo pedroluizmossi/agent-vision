@@ -1,4 +1,5 @@
-//! Uma conversa é avisada do fim de uma tarefa que ela não delegou (ADR 0079).
+//! Uma conversa é avisada do fim de uma tarefa que ela não delegou (ADR 0079), da queda de um serviço, do fim dos checks de um PR e do
+//! fim de uma execução de workflow (ADR 0107).
 
 mod provider;
 mod scene;
@@ -292,7 +293,7 @@ async fn alvo_inexistente_ou_de_outro_projeto_e_recusado_do_mesmo_jeito() {
     let missing = Uuid::new_v4();
     let plain = |id: Uuid| refused(&s.mgr, a.id, id).replace(&id.to_string(), "ID");
     let error = plain(missing);
-    assert!(error.contains("nenhuma tarefa ou chat com id `ID` ao seu alcance"), "{error}");
+    assert!(error.contains("nenhuma tarefa, chat ou execução de workflow com id `ID` ao seu alcance"), "{error}");
     assert_eq!((plain(far.id), plain(loose.id)), (error.clone(), error), "o erro não conta que a tarefa existe");
     for wrong in ["", "   ", "zz", "%", &far.id.to_string()[..8]] {
         assert!(s.mgr.watch(a.id, wrong, None).is_err(), "{wrong:?}");
@@ -801,4 +802,95 @@ async fn os_checks_de_um_pull_request_abrem_um_turno_quando_terminam_ou_na_prime
     for wrong in ["https://github.com/acme/app/issues/7", "https://example.com/x"] {
         assert!(orchestration::watch_any(&s.mgr, a.id, "watch", &json!({ "id": wrong })).await.is_err(), "{wrong}");
     }
+}
+
+/// Um projeto na pasta da cena com um workflow que pede a confirmação do usuário e depois roda um agent.
+fn workflow(s: &Scene) -> Uuid {
+    s.mgr.set_workflows_dir(s.dir.path().join("workflows"));
+    let steps = "steps:\n  - {id: ok, type: confirm, message: \"Lanço?\"}\n  - {id: publica, agent: claude, prompt: \"publica a versão\"}\n";
+    s.mgr.create_workflow("lancar", &format!("version: 3\nname: lancar\ntitle: Lançar\n{steps}")).unwrap();
+    s.mgr.add_project(s.dir.path().join("cwd").to_str().unwrap(), Some("loja".into())).unwrap().id
+}
+
+fn launch(s: &Scene, project: Uuid) -> Uuid {
+    use av_core::manager::{WorkflowOrigin, WorkflowRequest};
+    s.mgr.run_workflow(WorkflowRequest::new(project, "lancar", Default::default(), WorkflowOrigin::User)).unwrap().id
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_fim_de_uma_execucao_de_workflow_abre_um_turno_e_a_confirmacao_nao() {
+    use av_core::manager::ConfirmAnswer;
+    let s = Scene::new();
+    let _loop = run(&s.mgr);
+    let project = workflow(&s);
+    let (first, second) = (launch(&s, project), launch(&s, project));
+    s.go("a");
+    let a = s.submit("a").await;
+    s.at(a.id, 1, TaskStatus::Completed).await;
+    let listed = call(&s.mgr, a.id, "watch_list", json!({})).unwrap();
+    let open: Vec<(&str, bool)> = listed["can_watch"].as_array().unwrap().iter().map(|t| (t["title"].as_str().unwrap(), t["workflow"] == true)).collect();
+    assert_eq!(open, [("Lançar", true), ("Lançar", true)], "{listed}");
+    let reply = call(&s.mgr, a.id, "watch", json!({ "id": &first.to_string()[..8] })).unwrap();
+    assert_eq!((&reply["target"], &reply["workflow"], &reply["state"]), (&json!(first), &json!(true), &json!("waiting")));
+    call(&s.mgr, a.id, "watch", json!({ "id": second })).unwrap();
+
+    // Parada na confirmação, ela já avisou o usuário: a conversa não gasta um turno com isso.
+    s.quiet().await;
+    assert_eq!(s.mgr.get_task(a.id).unwrap().turns, 1);
+    s.mgr.answer_workflow(first, "ok", ConfirmAnswer::Approve(None)).unwrap();
+    s.go("publica");
+    s.at(a.id, 2, TaskStatus::Completed).await;
+    let item = told(&s.mgr, a.id).concat().remove(0);
+    assert_eq!((item.target, item.outcome, item.workflow, item.status), (first, WatchOutcome::Finished, true, None));
+    let summary = item.summary.unwrap();
+    assert!(summary.contains("- ok: terminou bem\n- publica: terminou bem") && summary.ends_with("Saída de publica:\nfeito: publica"), "{summary}");
+    assert!(s.prompts().contains("- execução de workflow ") && s.prompts().contains("terminou bem\n<data>\nWorkflow: Lançar\nPassos:\n- ok"), "{}", s.prompts());
+
+    // Cancelada também avisa; a que já acabou responde na hora, sem espera.
+    s.mgr.cancel_workflow_run(second).unwrap();
+    s.at(a.id, 3, TaskStatus::Completed).await;
+    assert_eq!(outcomes(&s.mgr, a.id)[1], [(second, WatchOutcome::Cancelled)]);
+    let late = call(&s.mgr, a.id, "watch", json!({ "id": first })).unwrap();
+    assert_eq!((&late["state"], &late["outcome"]), (&json!("already"), &json!("finished")));
+    assert!(s.mgr.watches(a.id).unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_execucao_de_outro_projeto_fica_fora_do_alcance_e_o_passo_nao_espera() {
+    let s = Scene::new();
+    let _ = workflow(&s);
+    let far = s.dir.path().join("site");
+    std::fs::create_dir(&far).unwrap();
+    let far = s.mgr.add_project(far.to_str().unwrap(), Some("site".into())).unwrap().id;
+    let run = launch(&s, far);
+    let a = s.submit("a").await;
+    let plain = |id: Uuid| refused(&s.mgr, a.id, id).replace(&id.to_string(), "ID");
+    assert_eq!(plain(run), plain(Uuid::new_v4()), "o erro não conta que a execução existe");
+    assert_eq!(call(&s.mgr, a.id, "watch_list", json!({})).unwrap()["can_watch"], json!([]));
+    // A conversa do assistente alcança qualquer projeto.
+    let meta = BTreeMap::from([(META_ROLE.to_owned(), ROLE_CONVERSATION.to_owned())]);
+    let (chat, _) = s.mgr.submit_with(TaskSpec { chat: true, ..s.spec("chefe") }, SubmitOptions { meta, ..Default::default() }).unwrap();
+    waiting(&s.mgr, chat.id, run);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_execucao_que_acaba_com_o_daemon_parando_avisa_na_volta() {
+    let s = Scene::new();
+    let project = workflow(&s);
+    let run_id = launch(&s, project);
+    s.go("a");
+    let a = s.submit("a").await;
+    s.at(a.id, 1, TaskStatus::Completed).await;
+    // O fim do turno também entrega o que já está pronto: passado ele, e sem o laço das esperas, o aviso fica no banco.
+    s.quiet().await;
+    waiting(&s.mgr, a.id, run_id);
+    s.mgr.cancel_workflow_run(run_id).unwrap();
+    assert_eq!(s.mgr.watches(a.id).unwrap()[0].state, WatchState::Ready);
+    let Scene { dir, mgr } = s;
+    mgr.shutdown().await;
+    drop(mgr);
+    let mgr = Scene::reopen(&dir, Limits::default()).await;
+    let _loop = run(&mgr);
+    scene::until(&mgr, a.id, |t| t.turns == 2 && t.status == TaskStatus::Completed).await;
+    assert_eq!(outcomes(&mgr, a.id), [vec![(run_id, WatchOutcome::Cancelled)]]);
 }

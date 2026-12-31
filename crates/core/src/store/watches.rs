@@ -9,14 +9,17 @@
 //!   por [`Store::service_ended`]. A queda é um fato: subir o serviço de novo não devolve a espera.
 //! - **O alvo pode ser um pull request** (`pull` com o endereço dele): quem consulta o provedor é o `Manager`, que conta o fim
 //!   dos checks por [`Store::pull_ended`]. Também é um fato: um commit novo depois do aviso pede outra espera.
+//! - **O alvo pode ser uma execução de workflow** (`workflow = 1`): a linha muda na transação que grava a execução ([`run_saved`]).
+//!   Acabada, ela não volta a rodar: retomar é outra execução.
 //! - `woken` conta os turnos abertos por avisos desde a última mensagem do usuário ([`Store::watch_chain`]).
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use uuid::Uuid;
 
-use super::{Store, json_row, json_rows, utc};
+use super::{Store, has_column, json_row, json_rows, utc};
 use crate::model::{Task, Watch, WatchOutcome, WatchState};
+use crate::workflows::WorkflowRun;
 
 /// As que ainda vão avisar.
 const OPEN: &str = "('waiting', 'ready', 'sending', 'held')";
@@ -36,6 +39,7 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
              woken      INTEGER NOT NULL DEFAULT 0,
              service    INTEGER NOT NULL DEFAULT 0,
              pull       TEXT,
+             workflow   INTEGER NOT NULL DEFAULT 0,
              created_at TEXT NOT NULL,
              updated_at TEXT NOT NULL
          );
@@ -44,13 +48,10 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
          CREATE INDEX IF NOT EXISTS task_watches_state ON task_watches(state, deadline);",
     )?;
     // Até a ADR 0082 só se esperava por tarefas.
-    let has_service: bool = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('task_watches') WHERE name = 'service'", [], |r| r.get(0))?;
-    if !has_service {
-        conn.execute("ALTER TABLE task_watches ADD COLUMN service INTEGER NOT NULL DEFAULT 0", [])?;
-    }
-    let has_pull: bool = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('task_watches') WHERE name = 'pull'", [], |r| r.get(0))?;
-    if !has_pull {
-        conn.execute("ALTER TABLE task_watches ADD COLUMN pull TEXT", [])?;
+    for (column, kind) in [("service", "INTEGER NOT NULL DEFAULT 0"), ("pull", "TEXT"), ("workflow", "INTEGER NOT NULL DEFAULT 0")] {
+        if !has_column(conn, "task_watches", column)? {
+            conn.execute(&format!("ALTER TABLE task_watches ADD COLUMN {column} {kind}"), [])?;
+        }
     }
     Ok(())
 }
@@ -64,7 +65,7 @@ fn now() -> String {
     text(Utc::now())
 }
 
-const COLUMNS: &str = "id, waiter, target, title, state, outcome, deadline, reason, created_at, updated_at, service, pull";
+const COLUMNS: &str = "id, waiter, target, title, state, outcome, deadline, reason, created_at, updated_at, service, pull, workflow";
 
 fn watch(r: &Row<'_>) -> rusqlite::Result<Watch> {
     let uuid = |i: usize| r.get::<_, String>(i).map(|s| s.parse().unwrap_or_default());
@@ -82,6 +83,7 @@ fn watch(r: &Row<'_>) -> rusqlite::Result<Watch> {
         updated_at: date(9)?,
         service: r.get(10)?,
         pull: r.get(11)?,
+        workflow: r.get(12)?,
     })
 }
 
@@ -102,6 +104,14 @@ pub(super) fn task_saved(conn: &Connection, task: &Task) -> anyhow::Result<()> {
             )?
             .execute(params![id, now()])?,
     };
+    Ok(())
+}
+
+/// A execução foi gravada: a que acabou avisa quem esperava por ela.
+pub(super) fn run_saved(conn: &Connection, run: &WorkflowRun) -> anyhow::Result<()> {
+    let Some(outcome) = WatchOutcome::of_run(run.status) else { return Ok(()) };
+    conn.prepare_cached("UPDATE task_watches SET state = 'ready', outcome = ?2, updated_at = ?3 WHERE target = ?1 AND workflow AND state = 'waiting'")?
+        .execute(params![run.id.to_string(), outcome.as_str(), now()])?;
     Ok(())
 }
 
@@ -170,12 +180,20 @@ pub(super) fn cancel_all(conn: &Connection, waiter: Uuid) -> anyhow::Result<bool
 #[derive(Debug)]
 pub(crate) enum Added {
     Watching(Watch),
-    /// O alvo já parou: nada foi gravado.
-    Already(Box<Task>, WatchOutcome),
+    /// O alvo já parou: nada foi gravado. Sem tarefa, é uma execução de workflow.
+    Already(Option<Box<Task>>, WatchOutcome),
     TooMany,
     /// O alvo já espera quem pede.
     Mutual,
     Gone,
+}
+
+fn by_prefix<T: serde::de::DeserializeOwned>(conn: &Connection, table: &str, prefix: &str) -> anyhow::Result<Vec<T>> {
+    let prefix = prefix.to_ascii_lowercase();
+    if prefix.is_empty() || !prefix.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+        return Ok(Vec::new());
+    }
+    json_rows(conn, &format!("SELECT data FROM {table} WHERE id >= ?1 AND id < ?1 || char(127)"), [prefix])
 }
 
 /// O que é o alvo de uma espera nova.
@@ -183,6 +201,7 @@ pub(crate) enum Added {
 enum Kind<'a> {
     Task,
     Service,
+    Workflow,
     Pull(&'a str),
 }
 
@@ -204,9 +223,12 @@ fn open(tx: &Connection, w: &str, t: &str, title: &str, deadline: DateTime<Utc>,
             }
             let id = Uuid::new_v4().to_string();
             tx.execute(
-                "INSERT INTO task_watches (id, waiter, target, title, state, deadline, created_at, updated_at, service, pull)
-                 VALUES (?1, ?2, ?3, ?4, 'waiting', ?5, ?6, ?6, ?7, ?8)",
-                params![id, w, t, title, text(deadline), now(), matches!(kind, Kind::Service), if let Kind::Pull(url) = kind { Some(url) } else { None }],
+                "INSERT INTO task_watches (id, waiter, target, title, state, deadline, created_at, updated_at, service, pull, workflow)
+                 VALUES (?1, ?2, ?3, ?4, 'waiting', ?5, ?6, ?6, ?7, ?8, ?9)",
+                params![
+                    id, w, t, title, text(deadline), now(), matches!(kind, Kind::Service),
+                    if let Kind::Pull(url) = kind { Some(url) } else { None }, matches!(kind, Kind::Workflow)
+                ],
             )?;
             id
         }
@@ -223,7 +245,7 @@ impl Store {
         let (w, t) = (waiter.to_string(), target.to_string());
         let Some(task) = json_row::<Task>(&tx, "SELECT data FROM tasks WHERE id = ?1", [&t])? else { return Ok(Added::Gone) };
         if let Some(outcome) = WatchOutcome::of(&task).filter(|_| !retrying) {
-            return Ok(Added::Already(Box::new(task), outcome));
+            return Ok(Added::Already(Some(Box::new(task)), outcome));
         }
         let mutual: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM task_watches WHERE waiter = ?1 AND target = ?2 AND state = 'waiting')",
@@ -234,6 +256,20 @@ impl Store {
             return Ok(Added::Mutual);
         }
         let Some(saved) = open(&tx, &w, &t, title, deadline, max, Kind::Task)? else { return Ok(Added::TooMany) };
+        tx.commit()?;
+        Ok(Added::Watching(saved))
+    }
+
+    /// Grava a espera de `waiter` pelo fim da execução `run` de um workflow. Lê a execução na mesma transação, como em
+    /// [`Store::add_watch`].
+    pub(crate) fn add_workflow_watch(&self, waiter: Uuid, run: Uuid, title: &str, deadline: DateTime<Utc>, max: u32) -> anyhow::Result<Added> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let Some(found) = super::workflows::one(&tx, run)? else { return Ok(Added::Gone) };
+        if let Some(outcome) = WatchOutcome::of_run(found.status) {
+            return Ok(Added::Already(None, outcome));
+        }
+        let Some(saved) = open(&tx, &waiter.to_string(), &run.to_string(), title, deadline, max, Kind::Workflow)? else { return Ok(Added::TooMany) };
         tx.commit()?;
         Ok(Added::Watching(saved))
     }
@@ -368,10 +404,11 @@ impl Store {
 
     /// As tarefas e os chats cujo id começa por `prefix`.
     pub(crate) fn tasks_by_prefix(&self, prefix: &str) -> anyhow::Result<Vec<Task>> {
-        let prefix = prefix.to_ascii_lowercase();
-        if prefix.is_empty() || !prefix.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
-            return Ok(Vec::new());
-        }
-        json_rows(&self.read(), "SELECT data FROM tasks WHERE id >= ?1 AND id < ?1 || char(127)", [prefix])
+        by_prefix(&self.read(), "tasks", prefix)
+    }
+
+    /// As execuções de workflow cujo id começa por `prefix`.
+    pub(crate) fn workflow_runs_by_prefix(&self, prefix: &str) -> anyhow::Result<Vec<WorkflowRun>> {
+        by_prefix(&self.read(), "workflow_runs", prefix)
     }
 }

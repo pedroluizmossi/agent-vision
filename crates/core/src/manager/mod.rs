@@ -4,7 +4,8 @@
 //! Um `impl Manager` por assunto: `runner` (o `Runner`: esperas, execução da CLI, eventos e fim do
 //! turno), `live` (o processo vivo do Claude Code, ADR 0028), `tasks` (ciclo de vida),`task_data` (consulta e manutenção), `delegation`, `projects` (e
 //! worktrees), `presets`, `services` (configurações da janela Serviços), `accounts`, `sessions` (indexação e comms), `limits`,
-//! `awake` (o computador não dorme com um agent trabalhando), `login` (login das CLIs, a pedido do assistente), `settings`, `subtask_limits` (os limites de subtarefas que o usuário
+//! `awake` (o computador não dorme com um agent trabalhando), `login` (login das CLIs, a pedido), `problems` (o que não está bem, ADR 0110), `settings`,
+//! `subtask_limits` (os limites de subtarefas que o usuário
 //! muda) e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
 //!
 //! # Regras das tarefas
@@ -120,7 +121,9 @@ mod orchestration_profiles;
 mod packages;
 mod panels;
 mod plugin_usage;
+mod preferences;
 mod presets;
+mod problems;
 mod project_clone;
 mod projects;
 mod questions;
@@ -161,12 +164,12 @@ pub use workflows::{
     ConfirmAnswer, ExternalRequest, ExternalResult, ExternalStep, Opened, WorkflowFile, WorkflowInfo, WorkflowOrigin, WorkflowRequest,
     WorkflowRunDetail, WorkflowSteps, WorkflowWait,
 };
-pub use services::TaskServices;
+pub use services::{ServiceReply, ServiceRunner, TaskServices};
 pub use code_workspace::WorkspaceImport;
 pub use browse::{DirEntry, DirListing, FoundProject, ProjectDiscovery};
 pub use stats::EstimateQuery;
 pub use avatars::MAX_AVATAR_BYTES;
-pub use conversation_links::links_enabled;
+pub use conversation_links::{PullRound, links_enabled};
 pub use project_clone::{CLONE_JOB, CLONE_SCOPE, CloneOptions, FETCH_JOB};
 pub use connections::TOOL_CALLS_DAYS;
 pub use packages::{Delivery, PackageState};
@@ -217,6 +220,9 @@ pub enum ManagerError {
     /// Agendamento que não existe (`crate::schedules`).
     #[error("agendamento não encontrado: {0}")]
     ScheduleNotFound(Uuid),
+    /// Item da lista de preferências (`crate::preferences`).
+    #[error("preferência não encontrada: {0}")]
+    PreferenceNotFound(Uuid),
     /// Workflow (pelo nome) ou execução de workflow (pelo id) que não existe.
     #[error("{0}")]
     WorkflowNotFound(String),
@@ -262,6 +268,7 @@ impl ManagerError {
             ManagerError::JobNotFound(_) => "job_not_found",
             ManagerError::BotNotFound(_) => "bot_not_found",
             ManagerError::ScheduleNotFound(_) => "schedule_not_found",
+            ManagerError::PreferenceNotFound(_) => "preference_not_found",
             ManagerError::WorkflowNotFound(_) => "workflow_not_found",
             ManagerError::LinkInUse(_) => "link_in_use",
             ManagerError::ModelBlocked(_) => "model_blocked",
@@ -363,6 +370,10 @@ struct Inner {
     models: TtlCache<(AgentKind, Option<String>), Vec<crate::ModelInfo>>,
     /// `<cli> --version`: abrir a CLI demora e a versão muda raramente.
     versions: TtlCache<AgentKind, String>,
+    /// O que as conferências das CLIs acharam e a porta dos fatos do daemon ([`Manager::problems`]).
+    problems: problems::State,
+    /// Quem roda os serviços: o daemon.
+    service_runner: OnceLock<Arc<dyn ServiceRunner>>,
     /// Status de repositórios grandes demora; várias janelas pedem o mesmo projeto.
     git: TtlCache<Uuid, Option<crate::GitInfo>>,
     /// Quem atende as capacidades (issues, PRs, CI...): os plugins, que o daemon registra.
@@ -384,6 +395,8 @@ struct Inner {
     startup_limits: Limits,
     /// Uma mudança dos limites de subtarefas por vez.
     saving_limits: Mutex<()>,
+    /// Uma mudança das preferências por vez (`preferences.rs`).
+    saving_preferences: Mutex<()>,
     /// Vagas por projeto (ou pasta fora de projetos) quando `limits.max_running` existe.
     slots: Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>,
     /// Tarefas do usuário que este reinício interrompeu e que podem continuar pela sessão.
@@ -879,6 +892,8 @@ impl Manager {
                 worktrees,
                 models: TtlCache::new(MODELS_TTL),
                 versions: TtlCache::new(MODELS_TTL),
+                problems: Default::default(),
+                service_runner: OnceLock::new(),
                 git: TtlCache::new(GIT_TTL),
                 integrations: Arc::new(Integrations::new(providers.clone())),
                 providers,
@@ -889,6 +904,7 @@ impl Manager {
                 limits: std::sync::RwLock::new(current_limits),
                 startup_limits: limits,
                 saving_limits: Mutex::default(),
+                saving_preferences: Mutex::default(),
                 slots: Mutex::new(HashMap::new()),
                 interrupted: Mutex::new(interrupted),
                 stranded: Mutex::new(stranded),
@@ -1071,9 +1087,11 @@ impl Manager {
     /// Versão que a CLI informa em `--version` (primeira linha), para diagnosticar falhas.
     pub async fn agent_version(&self, kind: AgentKind, refresh: bool) -> Result<String> {
         let program = self.program_for(kind)?;
-        self.inner
+        let version = self
+            .inner
             .versions
-            .get(kind, refresh, || async {
+            // Duas telas que conferem ao mesmo tempo dividem o processo.
+            .get_coalescing(kind, refresh, |_| true, || async {
                 let mut cmd = Command::from(crate::process::agent_command(&program));
                 cmd.arg("--version")
                     .stdin(Stdio::null())
@@ -1095,7 +1113,9 @@ impl Manager {
                 }
                 Ok(line)
             })
-            .await
+            .await;
+        self.note_cli(kind, |cli| cli.broken = version.is_err());
+        version
     }
 
     /// Catálogo já consultado, sem abrir a CLI; vazio se ninguém pediu ainda.

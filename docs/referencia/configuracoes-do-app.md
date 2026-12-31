@@ -26,7 +26,7 @@ continua encontrando essas opções. Ao reativar a preferência, o app recupera 
 | **Idioma** | Inglês, Português (Brasil), Sistema | Sistema | idioma da interface; **Sistema** segue o idioma do navegador ou do sistema (português se for `pt*`, senão inglês), também quando ele muda com o app aberto |
 | **Contagem no título da janela** | Ligado, Desligado | Ligado | tarefas em execução (inclusive aguardando subtarefas ou com entrega retida) e falhas não vistas no título, como `(2 ▶ · 1 ✕) agent-vision` |
 | **Gasto de hoje na Atividade** | Ligado, Desligado | Ligado | soma o que as tarefas e as sessões locais das CLIs consumiram hoje (fuso local), como a tela Uso |
-| **Janela de ajuda** | Ligado, Desligado | Ligado | a janela **Ajuda**, do assistente que responde sobre o código (`Alt+3`) |
+| **Janela do assistente** | Ligado, Desligado | Ligado | a janela **Assistente**, ao lado de qualquer tela (`Alt+3`) |
 | **Contar subtarefas** | Ligado, Desligado | Desligado | as contagens do topo, da lateral e do título somam as subtarefas delegadas pelos agents |
 | **Chats no quadro e nas contagens** | Ligado, Desligado | Ligado | os seus chats e o que eles delegam entram no quadro, nas contagens, na página do projeto, na tabela, no CSV e no resumo do dia ([Quadro](../guias/app/quadro.md#chats)) |
 | **Falhas na Revisão** | Nenhuma, As de hoje, Últimos 7 dias | As de hoje | quais tarefas que falharam a janela [Revisão](../guias/app/revisao.md) lista |
@@ -34,7 +34,7 @@ continua encontrando essas opções. Ao reativar a preferência, o app recupera 
 | **Subtarefas como cartões no quadro** | Ligado, Desligado | Desligado | cada subtarefa ganha cartão próprio; desligado, ficam resumidas no cartão da mãe |
 | **Painel da sprint no quadro** | Ligado, Desligado | Desligado | o board da fonte, só leitura, embaixo da visão Trabalho ([Quadro](../guias/app/quadro.md#painel-da-sprint)) |
 
-O bloco **Renderização gráfica (Linux)** aparece apenas no app desktop Linux (salvo em `<dados>/cef-renderer`; vale ao reabrir o app e pode ser sobrescrito por [`AV_CEF_RENDERER`](ambiente.md#outras-variáveis)): **Automático** (padrão; sem VSync da GPU no Wayland/XWayland, com Vulkan ou, no driver da NVIDIA, OpenGL, e o padrão do CEF no X11 puro), **Vulkan** (na NVIDIA pode derrubar a renderização e deixar a janela cinza), **Máximo** (escolhe entre Vulkan e OpenGL do mesmo jeito e remove também o limite de quadros do Chromium, com alto uso de CPU e GPU) ou **Padrão do CEF**.
+O bloco **Renderização gráfica (Linux)** aparece apenas no app desktop Linux (salvo em `<dados>/cef-renderer`; vale ao reabrir o app e pode ser sobrescrito por [`AV_CEF_RENDERER`](ambiente.md#outras-variáveis)): **Automático** (padrão; sem VSync da GPU no Wayland/XWayland, com Vulkan ou, no driver da NVIDIA, OpenGL, e o padrão do CEF no X11 puro), **Vulkan** (na NVIDIA pode derrubar a renderização e deixar a janela cinza), **Máximo** (escolhe entre Vulkan e OpenGL do mesmo jeito e, no XWayland, desenha na taxa do monitor mais rápido: se não houver um monitor principal definido no XWayland, o app define esse enquanto está aberto; se houver, vale a taxa dele) ou **Padrão do CEF**.
 
 O bloco **Assistente de configuração** reabre o assistente da primeira abertura (idioma, tema e avisos, agents,
 projeto, padrões de delegação, ligações e primeira tarefa; ver [App desktop](../guias/app/README.md#primeiros-passos)).
@@ -264,6 +264,7 @@ aparecem no Claude Code. O limite na barra do contexto da conversa (**Mudar**) a
 | **Avisar de pedido repetido no Delegar** | Ligado, Desligado | Ligado | aponta uma tarefa parecida do mesmo projeto na fila, rodando ou concluída nas últimas 24 h |
 | **Avisar no Delegar quando as tarefas param com o app** | Ligado, Desligado | Ligado | com o [daemon embutido](../comecar/daemon-e-app.md#daemon-embutido-no-app), o Delegar lembra que fechar o app para as tarefas |
 | **Copiar os arquivos do .worktreeinclude para as worktrees** | Ligado, Desligado | Ligado | as tarefas isoladas novas recebem os [arquivos ignorados que o projeto lista](../conceitos/worktrees.md#arquivos-que-o-git-ignora); fica no daemon |
+| **Preferências para os agents** **(daemon)** | até 20 frases de até 300 caracteres | nenhuma | vão nas instruções de toda tarefa nova, de qualquer agent ([Delegar](../guias/app/delegar.md#preferências-para-os-agents)) |
 
 ### Monitoramento
 
@@ -482,13 +483,14 @@ deles leva a **Configurar**.
   sem as tarefas), *acesso negado* (o daemon recusou o token), *daemon indisponível* (nem o `/api/health`
   responde) e, quando a última leitura falhou, o aviso de que a tela mostra a anterior. Ao lado, um resumo
   (versão, tempo no ar, tarefas rodando e na fila, processos de CLI, memória e CPU), **Verificar novamente**
-  (relê tudo e pede `--version` de novo às CLIs) e **Copiar diagnóstico**.
+  (relê tudo e pergunta de novo a versão e o login às CLIs) e **Copiar diagnóstico**.
 - **Atenção**: cada problema encontrado, os erros primeiro, com **Ver**, que abre o grupo, ou a página da CLI, e destaca a linha.
   Entram: CLI com `AV_*_BIN` apontando para um caminho que não existe (a CLI que só falta no PATH não é
-  problema, a não ser que falte todas), CLI que não responde a `--version`, `gh`/`az` sem login ou com
+  problema, a não ser que falte todas), CLI que não responde a `--version` ou está sem login na conta principal, `gh`/`az` sem login ou com
   caminho errado, editor não encontrado, sandbox dos plugins
   indisponível (menos no sistema sem sandbox), plugins com falha ou bloqueados, atualizações perdidas,
-  linhas de log desconhecidas e benchmarks desatualizados.
+  linhas de log desconhecidas e benchmarks desatualizados. O login que falta vem com o comando para copiar. Quem monta a lista é o
+  daemon (`GET /api/problems`): o painel do [assistente](../guias/app/assistente.md#ao-lado-de-qualquer-tela) e o `av doctor` mostram a mesma.
 - **Grupos**, que abrem e fecham (pelo teclado também: o título é um botão). Um grupo com problema abre
   sozinho uma vez. Cada linha mostra o valor em uso, a variável `AV_*` que o define (com copiar), se o valor
   é o padrão, foi salvo no app (nos limites de subtarefas) ou foi definido no ambiente (`env_set` de `GET /api/system`; o app não presume padrão quando

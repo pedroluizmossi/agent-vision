@@ -15,7 +15,7 @@ Valem em qualquer posição da linha de comando.
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `--addr <ADDR>` | `127.0.0.1:7317` | Endereço do daemon. Variável de ambiente: `AV_ADDR`. |
-| `--json` | - | Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, kill, start, rm, send, retry, merge, discard, watch, usage, agents, presets, models, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config import, favorites, bot, schedule, plugin). |
+| `--json` | - | Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, kill, start, rm, send, answer, retry, merge, discard, watch, usage, doctor, agents, presets, models, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config import, favorites, bot, schedule, workflow, plugin). |
 
 ## Comandos
 
@@ -28,6 +28,7 @@ Valem em qualquer posição da linha de comando.
 - [`av clone`](#av-clone): Clona um repositório e cadastra a pasta como projeto. Usa o login do git ou o do provedor do endereço, nesta máquina.
 - [`av fetch`](#av-fetch): Busca do remoto as novidades de um projeto clonado pelo agent-vision. Nunca mexe em trabalho local.
 - [`av deliveries`](#av-deliveries): Mostra o desfecho das entregas planejadas de um projeto, por agent e modelo: entregues, aceitas, de primeira, devolvidas, suíte na primeira rodada, revisões aprovadas e custo por aceita.
+- [`av doctor`](#av-doctor): Confere o que não está bem e o que resolve: CLIs e logins, serviços, plugins e tarefas que falharam. Sai com 1 se há algum erro; aviso não muda o código de saída.
 - [`av diagnostics`](#av-diagnostics): Diagnóstico de plugins e ferramentas para mandar junto de um relato de problema, sem nomes de projeto, conexão ou endereço da empresa.
 - [`av pause`](#av-pause): Pausa um projeto: tarefas novas esperam na fila até retomar. Aceita nome, pasta, prefixo do id ou `.` (o projeto da pasta atual).
 - [`av resume`](#av-resume): Retoma um projeto pausado.
@@ -36,6 +37,7 @@ Valem em qualquer posição da linha de comando.
 - [`av usage`](#av-usage): Custo, tarefas, falhas e tempo dos últimos dias, agrupados por projeto, agent ou modelo.
 - [`av bot`](#av-bot): Bots (agents com missão, cadastrados no app): lista, pede e mostra as execuções.
 - [`av schedule`](#av-schedule): Agendamentos do app (de bots e de tarefas): lista, roda agora, liga e desliga.
+- [`av workflow`](#av-workflow): Workflows da biblioteca: lista, roda, mostra as execuções, cancela e retoma.
 - [`av models`](#av-models): Lista os modelos que a CLI de um agent aceita em `--model`.
 - [`av show`](#av-show): Mostra detalhes de uma tarefa.
 - [`av wait`](#av-wait): Espera tarefas terminarem; sai com 0 se todas concluíram, 1 se alguma falhou ou foi cancelada e 2 se o tempo acabou.
@@ -51,6 +53,7 @@ Valem em qualquer posição da linha de comando.
 - [`av start`](#av-start): Faz uma tarefa na fila começar já (ignora horário, tarefa anterior, pausa e vaga).
 - [`av rm`](#av-rm): Apaga uma tarefa parada e todo o histórico dela.
 - [`av send`](#av-send): Continua a conversa de uma tarefa parada (retoma a sessão do agent).
+- [`av answer`](#av-answer): Responde a uma pergunta que o agent deixou. Sem resposta, mostra as que estão abertas.
 - [`av retry`](#av-retry): Reenvia uma tarefa com a mesma especificação.
 - [`av pin`](#av-pin): Fixa a tarefa: ela aparece primeiro na lateral do app.
 - [`av unpin`](#av-unpin): Desafixa a tarefa.
@@ -60,6 +63,7 @@ Valem em qualquer posição da linha de comando.
 - [`av source-state`](#av-source-state): Mostra os estados da issue ou work item de onde a tarefa saiu (o atual com `*`); com um estado, muda o item para ele na origem.
 - [`av config`](#av-config): Exporta ou importa presets, projetos, bots e outras configurações (para levar a outra máquina).
 - [`av favorites`](#av-favorites): Lista os prompts favoritos; `add` acrescenta e `rm <número>` tira.
+- [`av preferences`](#av-preferences): Lista as suas preferências, que vão em toda tarefa nova de qualquer agent; `add` acrescenta e `rm <número>` apaga.
 - [`av token`](#av-token): Token mestre da API do daemon (arquivo `token` ao lado do banco, modo 0600) e tokens com escopo, para sistemas externos.
 - [`av mcp`](#av-mcp): Servidor MCP das sessões do terminal: o Claude Code, o Codex, o Oh My Pi e o Antigravity abrem `av mcp` e recebem as conexões e skills marcadas para o terminal e as do projeto da pasta. `install` liga as CLIs.
 - [`av connections`](#av-connections): Lista as conexões (servidores MCP que o daemon entrega às tarefas e ao terminal); `import` traz as configuradas no Claude Code, no Codex e no Oh My Pi.
@@ -234,6 +238,14 @@ av deliveries [opções] [PROJECT]
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `--days <DAYS>` | `30` | Tamanho do período, em dias. |
+
+### `av doctor`
+
+Confere o que não está bem e o que resolve: CLIs e logins, serviços, plugins e tarefas que falharam. Sai com 1 se há algum erro; aviso não muda o código de saída.
+
+```sh
+av doctor
+```
 
 ### `av diagnostics`
 
@@ -440,6 +452,96 @@ av schedule off <SCHEDULE>
 | Argumento | Obrigatório | Descrição |
 |---|---|---|
 | `<SCHEDULE>` | sim | Nome do agendamento ou prefixo do id. |
+
+### `av workflow`
+
+Workflows da biblioteca: lista, roda, mostra as execuções, cancela e retoma.
+
+```sh
+av workflow <subcomando>
+```
+
+Subcomandos: `av workflow ls`, `av workflow run`, `av workflow runs`, `av workflow show`, `av workflow cancel`, `av workflow resume`.
+
+### `av workflow ls`
+
+Lista os workflows da biblioteca, com as entradas de cada um (`*` nas obrigatórias).
+
+```sh
+av workflow ls
+```
+
+### `av workflow run`
+
+Roda um workflow num projeto.
+
+```sh
+av workflow run [opções] <WORKFLOW> [INPUTS]...
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<WORKFLOW>` | sim | Nome ou título do workflow. |
+| `[INPUTS]...` | não | As entradas, como `id=valor`. |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-C, --project <PROJECT>` | `.` | Projeto onde roda: nome, pasta ou prefixo do id. Padrão: o da pasta atual. |
+| `-w, --wait` | - | Acompanha até a execução terminar. |
+
+### `av workflow runs`
+
+Lista as execuções, das mais recentes para as mais antigas.
+
+```sh
+av workflow runs [opções]
+```
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-C, --project <PROJECT>` | - | Só as deste projeto: nome, pasta, prefixo do id ou `.`. |
+| `--open` | - | Só as que ainda não acabaram. |
+| `-n, --limit <LIMIT>` | `20` | Quantas mostrar (até 200). |
+
+### `av workflow show`
+
+Mostra uma execução: os passos, o que falhou e o que espera você.
+
+```sh
+av workflow show <RUN>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<RUN>` | sim | Id da execução (ou o começo dele). |
+
+### `av workflow cancel`
+
+Cancela uma execução.
+
+```sh
+av workflow cancel <RUN>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<RUN>` | sim | Id da execução (ou o começo dele). |
+
+### `av workflow resume`
+
+Retoma uma execução que não terminou bem: uma nova, que reaproveita os passos prontos.
+
+```sh
+av workflow resume [opções] <RUN>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<RUN>` | sim | Id da execução (ou o começo dele). |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-w, --wait` | - | Acompanha até a execução terminar. |
 
 ### `av models`
 
@@ -659,6 +761,23 @@ av send [opções] <ID> <MESSAGE>...
 |---|---|---|
 | `-f, --follow` | - | Acompanha a saída até a tarefa terminar. |
 
+### `av answer`
+
+Responde a uma pergunta que o agent deixou. Sem resposta, mostra as que estão abertas.
+
+```sh
+av answer [opções] <ID> [ANSWER]...
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+| `[ANSWER]...` | não | A letra ou o texto de uma opção, ou uma resposta escrita. |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-q, --question <QUESTION>` | - | O número da pergunta, se houver mais de uma aberta. |
+
 ### `av retry`
 
 Reenvia uma tarefa com a mesma especificação.
@@ -821,6 +940,40 @@ Tira o favorito pelo número da listagem (`av favorites`).
 
 ```sh
 av favorites rm <NUMBER>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<NUMBER>` | sim | Número na listagem, a partir de 1. |
+
+### `av preferences`
+
+Lista as suas preferências, que vão em toda tarefa nova de qualquer agent; `add` acrescenta e `rm <número>` apaga.
+
+```sh
+av preferences [subcomando]
+```
+
+Subcomandos: `av preferences add`, `av preferences rm`.
+
+### `av preferences add`
+
+Acrescenta uma preferência, em até 300 caracteres.
+
+```sh
+av preferences add <TEXT>...
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<TEXT>...` | sim | O texto, como `PR sempre com imagens`. |
+
+### `av preferences rm`
+
+Apaga a preferência pelo número da listagem (`av preferences`).
+
+```sh
+av preferences rm <NUMBER>
 ```
 
 | Argumento | Obrigatório | Descrição |

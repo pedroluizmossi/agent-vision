@@ -8,7 +8,8 @@
 //!   vira um pedido pendente (`assistant_actions`) e a ferramenta devolve "pendente" na hora: a chamada não fica
 //!   esperando o clique. No nível total ela executa, e o registro fica do mesmo jeito.
 //! - **O que não tem volta, sai para fora ou grava um comando pede o clique em qualquer nível**
-//!   (`ActionClass::Guarded`): mesclar e descartar worktree, apagar tarefa, remover projeto e cadastrar serviço.
+//!   (`ActionClass::Guarded`): mesclar e descartar worktree, apagar tarefa, remover projeto e cadastrar serviço. O que roda depois
+//!   sem ninguém olhando (agendamento) e a resposta a uma pergunta de um agent também: o resto está em [`operations`].
 //!   Publicar um pull request segue o nível, se a configuração do plugin permite (`ProviderInfo::auto_pulls`). Mensagem, cancelamento e pull request sem clique só nas tarefas que a conversa delegou
 //!   (`assistant.from`); nas outras, pedem o clique também. Uma conversa do assistente nunca é alvo de outra.
 //! - **A execução roda fora da trava da conversa**: o pedido é gravado (pendente, ou já decidido pelo nível, que é
@@ -49,6 +50,7 @@ use crate::integrations::{ProjectRef, ProviderId};
 use crate::assistant::{self, ActionClass, ActionState, AssistantAction, AssistantLevel, AssistantSettings, DecidedBy, Reach};
 use crate::cuts;
 use crate::orchestration_profiles::OrchestrationProfile;
+use crate::problems::{ProblemKind, Remedy};
 use crate::providers::Capability;
 use crate::task_pull::PullText;
 use crate::work::WorkItem;
@@ -57,6 +59,8 @@ use crate::model::{AgentKind, Autonomy, BusMessage, Preset, PresetInput, Project
 use super::{Manager, ManagerError, MessageOptions, Result, SubmitOptions};
 
 mod conversations;
+mod operations;
+mod requests;
 
 const MAX_TASKS: usize = 50;
 const DEFAULT_WAIT_SECS: u64 = 60;
@@ -168,6 +172,14 @@ pub(super) fn compact(value: &Value) -> String {
     value.to_string()
 }
 
+/// Chamado de outra conversa (`@assistente`), o que ele faz não passa do acesso dela: a menção não serve para subi-lo.
+fn within_caller(conversation: &Task, wanted: Autonomy) -> Autonomy {
+    match assistant::reach_of(conversation) {
+        Some(Reach::Project(_)) => wanted.min(conversation.spec.autonomy),
+        _ => wanted,
+    }
+}
+
 /// A autonomia como a API a escreve (`read_only`, `full`).
 fn autonomy_name(autonomy: Autonomy) -> String {
     serde_json::to_value(autonomy).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
@@ -183,6 +195,15 @@ fn with_state(mut row: Value, task: &Task) -> Value {
     }
     if let Some(failure) = task.failure {
         row["failure"] = json!(failure);
+    }
+    let open: Vec<Value> = task
+        .questions
+        .iter()
+        .filter(|q| q.is_open())
+        .map(|q| json!({ "number": q.number, "text": q.text, "context": q.context, "options": q.options, "recommended": q.recommended }))
+        .collect();
+    if !open.is_empty() {
+        row["questions"] = open.into();
     }
     row
 }
@@ -422,7 +443,7 @@ impl Manager {
     pub fn assistant_actions(&self, task: Uuid) -> Result<Vec<AssistantAction>> {
         let asked = self.get_task(task)?;
         // A conversa que chamou o assistente (`@assistente`) mostra os pedidos das conversas que ela abriu.
-        let conversations: Vec<Uuid> = if assistant::is_conversation(&asked) || crate::direct::is_direct(&asked) {
+        let conversations: Vec<Uuid> = if assistant::is_conversation(&asked) || crate::direct::is_direct(&asked) || Self::uses_approval_requests(&asked) {
             vec![task]
         } else if asked.meta.contains_key(assistant::META_ASKED) {
             self.descendants(&asked)?.into_iter().filter(|t| t.parent_id == Some(task) && assistant::is_conversation(t)).map(|t| t.id).collect()
@@ -436,11 +457,16 @@ impl Manager {
         }
         actions.sort_by_key(|action| action.created_at);
         let mut expired = Vec::new();
-        for action in actions.iter_mut().filter(|action| action.overdue(now)) {
-            if self.inner.store.close_assistant_action(action.id, ActionState::Expired, DecidedBy::Timeout, None, now)? {
+        for action in actions.iter_mut().filter(|action| action.state == ActionState::Pending) {
+            let settled = self.request_settled(action);
+            if settled.is_none() && !action.overdue(now) {
+                continue;
+            }
+            if self.inner.store.close_assistant_action(action.id, ActionState::Expired, DecidedBy::Timeout, settled, now)? {
                 action.state = ActionState::Expired;
                 action.decided_by = Some(DecidedBy::Timeout);
                 action.decided_at = Some(now);
+                action.result = settled.map(str::to_owned);
                 expired.push(action.clone());
             }
         }
@@ -454,6 +480,8 @@ impl Manager {
     pub async fn assistant_call(&self, task: Uuid, tool: &str, arguments: &Value) -> Result<String> {
         match assistant::class_of(tool).ok_or_else(|| invalid(format!("ferramenta desconhecida: {tool}")))? {
             ActionClass::Read if tool == "task_wait" => self.assistant_wait(task, arguments).await,
+            ActionClass::Read if tool == "problems" => self.assistant_problems(task).await,
+            ActionClass::Read if tool == "service_output" => self.assistant_service_output(task, arguments).await,
             ActionClass::Read if matches!(tool, "integrations" | "work_items" | "work_item") => self.assistant_integrations(task, tool, arguments).await,
             ActionClass::Read if tool == "plan_proposal" => {
                 let mgr = self.clone();
@@ -481,6 +509,28 @@ impl Manager {
             }
             ActionClass::Change | ActionClass::Guarded => self.assistant_change(task, tool, arguments).await,
         }
+    }
+
+    /// O que não está bem agora. Confere as CLIs: uma leitura velha aqui viraria um conselho errado.
+    async fn assistant_problems(&self, task: Uuid) -> Result<String> {
+        let mgr = self.clone();
+        super::blocking_op(move || mgr.assistant_conversation(task).map(drop)).await?;
+        let rows: Vec<Value> = self
+            .problems(true)
+            .await?
+            .problems
+            .iter()
+            .map(|problem| {
+                let fixes: Vec<String> = problem.remedies.iter().map(Remedy::text).collect();
+                let mut row = json!({ "severity": problem.severity, "problem": problem.text, "fixes": fixes });
+                if let ProblemKind::TaskFailed { task, .. } = &problem.kind {
+                    row["task"] = json!(task);
+                }
+                row
+            })
+            .collect();
+        let note = rows.is_empty().then_some("nada errado agora");
+        Ok(compact(&json!({ "problems": rows, "note": note })))
     }
 
     /// As leituras das integrações: consultam o provedor, com o login que ele já tem. O que vem de um item é texto de
@@ -607,11 +657,32 @@ impl Manager {
                                 "id": s.id, "name": s.input.name, "command": s.input.command, "cwd": s.input.cwd,
                                 "health_url": s.input.health_url,
                                 "project": projects.iter().find(|p| p.id == s.project_id).map(|p| p.name.as_str()),
+                                "now": self.service_state(s),
                             })
                         })
                         .collect(),
                 )
             }
+            "workflows" | "workflow_report" => self.read_workflows(&projects, tool, arguments)?,
+            "preferences" => {
+                let list: Vec<Value> = self.preferences()?.iter().map(|p| json!({ "id": p.id, "text": p.text, "from": p.source, "since": p.created_at })).collect();
+                let mut out = json!({ "preferences": list, "max": crate::preferences::MAX_ITEMS });
+                if let Some(wanted) = text(arguments, "project") {
+                    let project = self.assistant_project(&projects, wanted)?;
+                    out["project"] = json!({ "id": project.id, "name": project.name, "instructions": project.instructions });
+                }
+                out
+            }
+            "guide_search" => {
+                let limit = arguments.get("limit").and_then(Value::as_u64).unwrap_or(6).clamp(1, 12) as usize;
+                let hits = crate::guide::search(required(arguments, "query")?, limit);
+                if hits.is_empty() {
+                    json!({ "results": [], "note": "nada na documentação com essas palavras: tente outras, ou diga ao usuário que não achou" })
+                } else {
+                    json!({ "results": hits })
+                }
+            }
+            "guide_page" => json!(crate::guide::read(required(arguments, "page")?, text(arguments, "section")).map_err(invalid)?),
             "bots" => Value::Array(
                 self.bots()?
                     .iter()
@@ -629,13 +700,14 @@ impl Manager {
                 self.schedules()?
                     .iter()
                     .map(|s| {
-                        json!({
-                            "id": s.id, "name": s.name, "enabled": s.enabled, "recurrence": s.recurrence,
+                        Ok(json!({
+                            "id": s.id, "name": s.name, "enabled": s.enabled, "when": s.recurrence.text(),
+                            "what": self.schedule_what(&projects, &s.target)?,
                             "next_run": s.next_run, "last_run": s.last_run, "last_status": s.last_status,
                             "last_error": s.last_error,
-                        })
+                        }))
                     })
-                    .collect(),
+                    .collect::<Result<_>>()?,
             ),
             other => return Err(invalid(format!("ferramenta desconhecida: {other}"))),
         }))
@@ -739,6 +811,7 @@ impl Manager {
             decided_by: None,
             created_at: now,
             decided_at: None,
+            expires_at: None,
         };
         if action.reason.is_some() {
             let pending = self.inner.store.assistant_actions(task)?.iter().filter(|a| a.state == ActionState::Pending && !a.overdue(now)).count();
@@ -800,13 +873,17 @@ impl Manager {
             _ => None,
         };
         let project_of_task = |target: &Task| -> Result<Option<Uuid>> { Ok(self.project_for_dir(&target.spec.cwd)?.map(|p| p.id)) };
+        if matches!(tool, "service_control" | "workflow_run" | "workflow_control" | "question_answer" | "schedule_save" | "schedule_control" | "preference_save" | "preference_remove") {
+            let (prepared, forced, project) = self.prepare_operation(conversation, tool, arguments)?;
+            return Ok((prepared, forced.or_else(|| outside(project))));
+        }
         let (prepared, forced) = self.assistant_prepare_tool(conversation, tool, arguments, &own, &foreign)?;
         // O motivo próprio da ferramenta vem antes; sem ele, o do alcance.
         let scope = match tool {
             // Valem para todos os projetos, ou criam um novo.
             "project_add" | "workspace_create" | "preset_create" => outside(None),
             "task_delegate" => outside(prepared["project"].as_str().and_then(|id| id.parse().ok())),
-            "task_message" | "task_cancel" | "pull_publish" => {
+            "task_message" | "task_cancel" | "task_retry" | "pull_publish" => {
                 let target = self.assistant_target(arguments)?;
                 outside(project_of_task(&target)?)
             }
@@ -831,7 +908,10 @@ impl Manager {
             }
             "task_delegate" => {
                 let prepared = self.assistant_prepare_delegate(conversation, arguments)?;
-                let reason = prepared["work_id"].is_string().then(|| "coordenar um item do plano exige aprovação".to_owned());
+                let reason = match &prepared["bot"] {
+                    Value::Null => prepared["work_id"].is_string().then(|| "coordenar um item do plano exige aprovação".to_owned()),
+                    _ => self.bot_needs_click(&prepared)?,
+                };
                 (prepared, reason)
             }
             "task_message" => {
@@ -847,6 +927,11 @@ impl Manager {
                 if target.status.is_settled() {
                     return Err(invalid("a tarefa já terminou: não há o que cancelar"));
                 }
+                (json!({ "id": target.id, "title": task_title(&target) }), if own(&target) { None } else { foreign() })
+            }
+            "task_retry" => {
+                let target = self.assistant_target(arguments)?;
+                self.check_retry(&target)?;
                 (json!({ "id": target.id, "title": task_title(&target) }), if own(&target) { None } else { foreign() })
             }
             "workspace_create" => {
@@ -926,6 +1011,16 @@ impl Manager {
             return Err(invalid("uma conversa do assistente não é alvo destas ferramentas"));
         }
         Ok(target)
+    }
+
+    fn check_retry(&self, target: &Task) -> Result<()> {
+        if !matches!(target.status, crate::TaskStatus::Failed | crate::TaskStatus::Cancelled) {
+            return Err(invalid("só se reenvia uma tarefa que falhou ou foi cancelada"));
+        }
+        if self.inner.store.was_retried(target.id)? {
+            return Err(invalid("a tarefa já foi reenviada"));
+        }
+        Ok(())
     }
 
     fn assistant_prepare_preset(&self, conversation: &Task, arguments: &Value) -> Result<Value> {
@@ -1023,6 +1118,9 @@ impl Manager {
         if prompt.chars().count() > MAX_PROMPT_CHARS {
             return Err(invalid(format!("o pedido passa de {MAX_PROMPT_CHARS} caracteres")));
         }
+        if let Some(bot) = text(arguments, "bot") {
+            return self.assistant_prepare_bot(conversation, project, bot, prompt, arguments);
+        }
         let preset = match text(arguments, "preset") {
             None => None,
             Some(wanted) => {
@@ -1041,12 +1139,7 @@ impl Manager {
         };
         // Sem pedido nem preset, `full`. O teto é o que o usuário gravou para o projeto, se gravou um.
         let wanted = asked.or(preset.as_ref().map(|p| p.autonomy)).unwrap_or(Autonomy::Full);
-        // Chamado de outra conversa (`@assistente`), o que ele delega não passa da autonomia dele, que já é no
-        // máximo a de quem chamou: a menção não serve para subir a autonomia de uma conversa.
-        let wanted = match assistant::reach_of(conversation) {
-            Some(Reach::Project(_)) => wanted.min(conversation.spec.autonomy),
-            _ => wanted,
-        };
+        let wanted = within_caller(conversation, wanted);
         let autonomy = match self.terminal_ceiling_chosen(project.id)? {
             Some(ceiling) if wanted > ceiling => {
                 if asked.is_some() {
@@ -1127,6 +1220,7 @@ impl Manager {
         match tool {
             "worktree_merge" => self.merge_worktree(id()?).await.map(closed),
             "worktree_discard" => self.discard_worktree(id()?).await.map(closed),
+            "service_control" => self.assistant_run_service(arguments).await,
             "pull_publish" => {
                 let given = PullText { title: text(arguments, "pull_title").map(str::to_owned), body: text(arguments, "pull_body").map(str::to_owned) };
                 // O texto aprovado era para abrir, ou para outro PR: publicá-lo agora trocaria o que ninguém revisou.
@@ -1159,6 +1253,13 @@ impl Manager {
             "task_delegate" => {
                 // O projeto pode ter saído do cadastro entre o pedido e o clique.
                 let project = self.project(uuid("project")?)?;
+                if arguments["bot"].is_string() {
+                    let task = self.assistant_ask_bot(conversation, &project, uuid("bot")?, arguments)?;
+                    return Ok(compact(&json!({
+                        "id": task.id, "status": task.status, "project": project.name, "autonomy": task.spec.autonomy,
+                        "returns": "o resultado chega a esta conversa sozinho quando o bot terminar",
+                    })));
+                }
                 let mut spec = json!({
                     "agent": arguments["agent"],
                     "prompt": arguments["prompt"],
@@ -1260,6 +1361,18 @@ impl Manager {
                 self.cancel_by(id, crate::model::CancelledBy::Assistant)?;
                 Ok(compact(&json!({ "id": id, "cancelled": true })))
             }
+            "task_retry" => {
+                let target = self.get_task(uuid("id")?)?;
+                // O usuário pode ter reenviado enquanto o pedido esperava o clique.
+                self.check_retry(&target)?;
+                // A subtarefa desta conversa continua sendo dela, e o resultado volta sozinho.
+                let own = target.parent_id == Some(conversation.id);
+                let task = self.retry_asked(target.id, BTreeMap::new(), own, false)?;
+                if own {
+                    self.deliver(conversation.id);
+                }
+                Ok(compact(&json!({ "id": task.id, "status": task.status, "retry_of": target.id })))
+            }
             "workspace_create" => {
                 let projects: Vec<Uuid> = arguments["projects"].as_array().map(|list| list.iter().filter_map(|id| id.as_str()?.parse().ok()).collect()).unwrap_or_default();
                 let saved = self.save_workspace(None, Workspace { name: required(arguments, "name")?.to_owned(), projects, ..Workspace::default() })?;
@@ -1298,7 +1411,7 @@ impl Manager {
                 self.remove_project(id)?;
                 Ok(compact(&json!({ "id": id, "removed": true })))
             }
-            other => Err(invalid(format!("ferramenta desconhecida: {other}"))),
+            other => self.execute_operation(conversation, other, arguments),
         }
     }
 
@@ -1465,10 +1578,13 @@ impl Manager {
         let mgr = self.clone();
         let (conversation, found, run) = super::blocking_op(move || {
             let _claim = mgr.inner.claims.lock(task);
-            let conversation = mgr.planning_conversation(task)?;
+            let conversation = mgr.asking_conversation(task)?;
             let found = mgr.inner.store.assistant_action(action)?.filter(|a| a.task_id == task).ok_or_else(|| invalid("pedido não encontrado nesta conversa"))?;
             if found.state != ActionState::Pending {
                 return Err(ManagerError::Conflict("este pedido já foi respondido".into()));
+            }
+            if approve {
+                mgr.check_run_stopped(&conversation, &found)?;
             }
             // Sem versão, vale a primeira: quem não a conhece não aprova uma proposta que mudou depois de aberta.
             if approve {
@@ -1510,6 +1626,10 @@ impl Manager {
     /// ([`Manager::queue_message`]). A conversa encerrada ou apagada fica sem a mensagem: o registro já diz o que
     /// aconteceu.
     fn assistant_report(&self, action: &AssistantAction) {
+        // O bot já acabou: o registro mostra a resposta, e nenhum turno abre por ela ([`requests`]).
+        if self.get_task(action.task_id).is_ok_and(|task| Self::uses_approval_requests(&task)) {
+            return;
+        }
         if let Err(e) = self.queue_message(action.task_id, assistant::outcome_message(action), Vec::new()) {
             tracing::debug!(task = %action.task_id, "fim do pedido do assistente fora da conversa: {e}");
         }

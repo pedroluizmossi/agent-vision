@@ -169,21 +169,9 @@ async fn mcp_de_tarefa_que_so_le_nao_entrega_nem_aceita_delegacao() {
     .unwrap();
     let config = Config::for_tests();
     let app = router(manager.clone(), &config);
-    // Sem um índice de código configurado a ajuda não cria o preset; o que já existe continua valendo.
-    let (status, _) = call(&app, Method::POST, "/api/help/assistant", None).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(!manager.has_help_assistant().unwrap());
-    manager.ensure_help_assistant().unwrap();
-    let (status, body) = call(&app, Method::POST, "/api/help/assistant", None).await;
-    assert_eq!(status, StatusCode::OK);
-    let preset = &body["preset"];
-    assert!(preset["plugin_tools"].is_null(), "sem plugin de code_insights ligado");
-    // Sem projeto, a conversa roda numa pasta própria do assistente, criada pela rota.
-    let dir = PathBuf::from(body["cwd"].as_str().unwrap());
-    assert!(dir.is_dir(), "{dir:?}");
+    let dir = std::env::temp_dir();
     let task = manager
         .submit(av_core::TaskSpec {
-            preset_id: Some(preset["id"].as_str().unwrap().parse().unwrap()),
             // Agendada: fica na fila e nenhuma CLI roda no teste.
             start_at: Some(chrono::Utc::now() + chrono::Duration::days(1)),
             ..serde_json::from_value(json!({ "agent": "claude_code", "prompt": "onde fica o login?", "cwd": dir, "autonomy": "read_only" })).unwrap()
@@ -530,7 +518,7 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"feito: '"
         let refused = watch(id.to_string()).await;
         assert_eq!(refused["isError"], true, "{refused}");
         let text = refused["content"][0]["text"].as_str().unwrap();
-        assert!(text.contains(&format!("nenhuma tarefa ou chat com id `{id}` ao seu alcance")), "{text}");
+        assert!(text.contains(&format!("nenhuma tarefa, chat ou execução de workflow com id `{id}` ao seu alcance")), "{text}");
     }
 
     for id in [near, other] {

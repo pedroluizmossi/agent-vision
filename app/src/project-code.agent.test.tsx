@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, type Preset, type ProjectCode, type Task } from "@/api";
+import { api, type ProjectCode, type Task } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
@@ -218,145 +218,6 @@ test("bibliotecas internas desatualizadas viram um pedido de atualização", asy
   const prompt = await delegatePrompt();
   await waitFor(() => expect(prompt.value).toContain("Atualize as bibliotecas internas de pedidos"));
   expect(prompt.value).toContain("- br.acme:auditoria: 1.3.0 → 1.3.11 (pom.xml:8) [auditoria]");
-});
-
-const assistant: Preset = {
-  id: "assistente", name: "Assistente de ajuda", description: "", agent: "claude_code", model: "sonnet", effort: null,
-  autonomy: "read_only", isolated: false, instructions: "Use o índice.", delegates_to: [],
-  created_at: "2026-11-24T00:00:00Z", updated_at: "2026-11-24T00:00:00Z",
-};
-
-test("o botão de ajuda pergunta ao assistente no projeto da tela e abre a conversa", async () => {
-  vi.spyOn(api, "projectCode").mockResolvedValue({ status: "not_indexed", provider: "Code Index", remote: "acme/pedidos" });
-  vi.spyOn(api, "helpReady").mockResolvedValue({ ready: true });
-  const ensure = vi.spyOn(api, "helpAssistant").mockResolvedValue({ preset: assistant, cwd: "/dados/help" });
-  const chat: Task = { ...taskDefaults, id: "chat-1", agent: "claude_code", prompt: "onde fica o login?", cwd: project.path, status: "running", chat: true, role: "Assistente de ajuda" } as Task;
-  const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
-  vi.spyOn(api, "task").mockResolvedValue(chat);
-  vi.spyOn(api, "events").mockResolvedValue([]);
-  renderAt("/projects/p1");
-  await screen.findByRole("heading", { name: "pedidos", level: 1 });
-  fireEvent.click(screen.getByRole("button", { name: "Perguntar ao assistente" }));
-  const panel = within(await screen.findByRole("region", { name: "Ajuda" }));
-  expect(panel.getByRole("button", { name: "O que o pedidos faz e por onde começo a ler?" })).toBeTruthy();
-  fireEvent.input(panel.getByRole("textbox", { name: "Pergunta" }), { target: { value: "onde fica o login?" } });
-  fireEvent.click(panel.getByRole("button", { name: "Perguntar" }));
-  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
-    agent: "claude_code", autonomy: "read_only", preset_id: "assistente", chat: true, cwd: project.path, prompt: "onde fica o login?",
-  })));
-  expect(ensure).toHaveBeenCalled();
-  // A conversa aberta fica guardada e o painel mostra o chat.
-  await waitFor(() => expect(JSON.parse(localStorage.getItem("av.help.chat") ?? "null")).toBe("chat-1"));
-  expect(await panel.findByRole("button", { name: "Nova conversa" })).toBeTruthy();
-});
-
-test("a primeira pergunta ao assistente leva imagem", async () => {
-  vi.spyOn(api, "projectCode").mockResolvedValue({ status: "not_indexed", provider: "Code Index", remote: "acme/pedidos" });
-  vi.spyOn(api, "helpReady").mockResolvedValue({ ready: true });
-  vi.spyOn(api, "helpAssistant").mockResolvedValue({ preset: assistant, cwd: "/dados/help" });
-  const upload = vi.spyOn(api, "uploadPendingAttachment").mockResolvedValue({ name: "abc.png", path: "/dados/pending/abc.png", mime: "image/png" });
-  const chat: Task = { ...taskDefaults, id: "chat-1", agent: "claude_code", prompt: "que erro é esse?", cwd: project.path, status: "running", chat: true } as Task;
-  const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
-  vi.spyOn(api, "task").mockResolvedValue(chat);
-  vi.spyOn(api, "events").mockResolvedValue([]);
-  renderAt("/projects/p1");
-  await screen.findByRole("heading", { name: "pedidos", level: 1 });
-  fireEvent.click(screen.getByRole("button", { name: "Perguntar ao assistente" }));
-  const region = await screen.findByRole("region", { name: "Ajuda" });
-  const image = new File(["x"], "erro.png", { type: "image/png" });
-  fireEvent.change(region.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [image] } });
-  await waitFor(() => expect(upload).toHaveBeenCalledWith(image));
-  const panel = within(region);
-  expect(await panel.findByRole("button", { name: "Tirar erro.png" })).toBeTruthy();
-  fireEvent.input(panel.getByRole("textbox", { name: "Pergunta" }), { target: { value: "que erro é esse?" } });
-  await waitFor(() => expect((panel.getByRole("button", { name: "Perguntar" }) as HTMLButtonElement).disabled).toBe(false));
-  fireEvent.click(panel.getByRole("button", { name: "Perguntar" }));
-  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
-    preset_id: "assistente", prompt: "que erro é esse?", attachments: ["abc.png"],
-  })));
-});
-
-test("sem índice de código o bot avisa; a preferência esconde o botão", async () => {
-  vi.spyOn(api, "projectCode").mockResolvedValue({ status: "not_configured", provider: "Code Index", problem: "sem servidor" });
-  vi.spyOn(api, "helpReady").mockResolvedValue({ ready: false });
-  renderAt("/");
-  fireEvent.click(await screen.findByRole("button", { name: "Perguntar ao assistente" }));
-  const panel = within(await screen.findByRole("region", { name: "Ajuda" }));
-  // Sem projeto e sem índice não há de onde responder: o envio fica bloqueado.
-  expect(await panel.findByText(/Nenhum índice de código está configurado. Configure, ou escolha um projeto/)).toBeTruthy();
-  fireEvent.input(panel.getByRole("textbox", { name: "Pergunta" }), { target: { value: "oi" } });
-  expect(panel.getByRole("button", { name: "Perguntar" }).hasAttribute("disabled")).toBe(true);
-  fireEvent.click(panel.getByRole("button", { name: "Fechar a ajuda" }));
-  await waitFor(() => expect(screen.queryByRole("region", { name: "Ajuda" })).toBeNull());
-
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", helpBot: false }));
-  cleanup();
-  renderAt("/");
-  await screen.findByRole("button", { name: "Configurações" });
-  expect(screen.queryByRole("button", { name: "Perguntar ao assistente" })).toBeNull();
-});
-
-test("fora de um projeto, a pergunta vai sem projeto, na pasta do assistente", async () => {
-  vi.spyOn(api, "helpReady").mockResolvedValue({ ready: true });
-  vi.spyOn(api, "helpAssistant").mockResolvedValue({ preset: assistant, cwd: "/dados/help" });
-  const chat: Task = { ...taskDefaults, id: "chat-2", agent: "claude_code", prompt: "x", cwd: "/dados/help", status: "running", chat: true } as Task;
-  const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
-  vi.spyOn(api, "task").mockResolvedValue(chat);
-  vi.spyOn(api, "events").mockResolvedValue([]);
-  renderAt("/");
-  fireEvent.click(await screen.findByRole("button", { name: "Perguntar ao assistente" }));
-  const panel = within(await screen.findByRole("region", { name: "Ajuda" }));
-  expect(panel.getByRole("combobox", { name: "Projeto usado como contexto" }).textContent).toContain("Sem projeto (só o índice de código)");
-  fireEvent.click(panel.getByRole("button", { name: "Que repositório cuida do envio de e-mail?" }));
-  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
-    cwd: "/dados/help", prompt: "Que repositório cuida do envio de e-mail?", preset_id: "assistente",
-  })));
-});
-
-test("o painel de ajuda redimensiona pela alça e guarda o tamanho", async () => {
-  vi.spyOn(api, "helpReady").mockResolvedValue({ ready: true });
-  renderAt("/");
-  fireEvent.click(await screen.findByRole("button", { name: "Perguntar ao assistente" }));
-  const region = await screen.findByRole("region", { name: "Ajuda" });
-  const grip = within(region).getByRole("button", { name: "Redimensionar a ajuda" });
-  expect(region.style.width).toBe("416px");
-  // Preso no canto inferior direito: seta para a esquerda alarga, para cima aumenta a altura.
-  fireEvent.keyDown(grip, { key: "ArrowLeft" });
-  fireEvent.keyDown(grip, { key: "ArrowUp" });
-  expect(region.style.width).toBe("448px");
-  expect(region.style.height).toBe("640px");
-  await waitFor(() => expect(JSON.parse(localStorage.getItem("av.layout.help") ?? "null")).toEqual({ w: 448, h: 640 }));
-  // Nunca abaixo do mínimo; duplo clique volta ao padrão.
-  for (let i = 0; i < 10; i++) fireEvent.keyDown(grip, { key: "ArrowRight" });
-  expect(region.style.width).toBe("320px");
-  fireEvent.doubleClick(grip);
-  expect(region.style.width).toBe("416px");
-});
-
-test("dois cliques em Perguntar abrem uma conversa só", async () => {
-  vi.spyOn(api, "projectCode").mockResolvedValue({ status: "not_indexed", provider: "Code Index", remote: "acme/pedidos" });
-  let ready = () => {};
-  vi.spyOn(api, "helpAssistant").mockImplementation(() => new Promise((resolve) => {
-    ready = () => resolve({ preset: assistant, cwd: "/dados/help" });
-  }));
-  const chat: Task = { ...taskDefaults, id: "chat-1", agent: "claude_code", prompt: "oi", cwd: project.path, status: "running", chat: true } as Task;
-  const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
-  vi.spyOn(api, "task").mockResolvedValue(chat);
-  vi.spyOn(api, "events").mockResolvedValue([]);
-  renderAt("/projects/p1");
-  await screen.findByRole("heading", { name: "pedidos", level: 1 });
-  fireEvent.click(screen.getByRole("button", { name: "Perguntar ao assistente" }));
-  const panel = within(await screen.findByRole("region", { name: "Ajuda" }));
-  const suggestion = panel.getByRole<HTMLButtonElement>("button", { name: "O que o pedidos faz e por onde começo a ler?" });
-  fireEvent.click(suggestion);
-  await waitFor(() => expect(api.helpAssistant).toHaveBeenCalledTimes(1));
-  expect(suggestion.disabled).toBe(true);
-  fireEvent.submit(panel.getByRole("form", { name: panel.getByRole("form").getAttribute("aria-label")! }));
-  fireEvent.click(suggestion);
-  ready();
-  await waitFor(() => expect(submit).toHaveBeenCalled());
-  await panel.findByRole("button", { name: "Nova conversa" });
-  expect(submit).toHaveBeenCalledTimes(1);
 });
 
 test("delegar nos dependentes: tentar de novo manda só o que falhou", async () => {

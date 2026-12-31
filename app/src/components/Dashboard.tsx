@@ -27,12 +27,13 @@ import {
   CircleStopIcon,
   XIcon,
 } from "lucide-react";
-import { AGENT_LABEL, type Project, type Task, type TaskSummary } from "@/api";
+import { AGENT_LABEL, type PendingApproval, type Project, type Task, type TaskSummary } from "@/api";
 import { Ago, TaskDuration } from "./LiveTime";
 import { useChatDraft } from "@/hooks/use-chat-draft";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { asksUser as asks, questionText } from "@/lib/asked-question";
+import { coveredByRequests, usePendingApprovals } from "@/lib/assistant";
 import { useDismissedAttention } from "@/lib/dismissed-attention";
 import { agentStats, type AgentStat } from "@/lib/agent-stats";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
@@ -78,11 +79,13 @@ import { plainText } from "@/lib/work-item-list";
 import type { DelegatePrefill } from "@/lib/ask-agent";
 import { BlocksItem, BlocksList, BlocksRoot } from "./board/blocks-parts";
 import { ActionButton } from "./ActionButton";
+import { FailureActions } from "./FailureActions";
 import { AgentChip, BrandDot, StatusBadge, StatusDot } from "./StatusBadge";
 import { AgentFace, TaskCli, TaskMark } from "./TaskFace";
 import { PlainButton } from "@/components/PlainButton";
 
 const ROWS = 5;
+const NO_APPROVALS: PendingApproval[] = [];
 
 export function Dashboard() {
   const { t } = useTranslation();
@@ -97,19 +100,21 @@ export function Dashboard() {
   const [layout, setLayout] = useHomeLayout(widgetKeys);
   const [editing, setEditing] = useState(false);
   const [dismissed, setDismissed] = useDismissedAttention();
+  const { data: approvals = NO_APPROVALS } = usePendingApprovals();
   const list = dashboard.data ?? tasks.data;
 
   const costMode = useCostDisplay();
   const { active, attention, recent } = useMemo(() => homeTasks(list ?? []), [list]);
-  const visibleAttention = useMemo(
-    () => attention.filter((task) => !isTaskDismissed(dismissed, task)),
-    [attention, dismissed],
-  );
+  const visibleAttention = useMemo(() => {
+    const asking = coveredByRequests(approvals);
+    return attention.filter((task) => !isTaskDismissed(dismissed, task) && !(task.status === "review" && asking.has(task.id)));
+  }, [attention, dismissed, approvals]);
   const visiblePlanned = useMemo(
     () => planned.filter((item) => !isAttentionDismissed(dismissed, attentionWorkKey(item.id), attentionWorkStamp(item))),
     [planned, dismissed],
   );
-  const dismissedCount = (attention.length - visibleAttention.length) + (planned.length - visiblePlanned.length);
+  const dismissedCount = attention.filter((task) => isTaskDismissed(dismissed, task)).length + (planned.length - visiblePlanned.length);
+  const waiting = approvals.length + visibleAttention.length + visiblePlanned.length;
   const dismissTask = (task: TaskSummary) =>
     setDismissed({ ...dismissed, [attentionTaskKey(task.id)]: attentionTaskStamp(task) });
   const dismissWork = (item: (typeof planned)[number]) =>
@@ -118,7 +123,7 @@ export function Dashboard() {
   const canDismissAll = visiblePlanned.length > 0 || visibleAttention.some((task) => !waitsPermission(task));
   const dismissAllAttention = () => {
     const next: DismissedAttention = { ...dismissed };
-    for (const task of attention) if (!waitsPermission(task)) next[attentionTaskKey(task.id)] = attentionTaskStamp(task);
+    for (const task of visibleAttention) if (!waitsPermission(task)) next[attentionTaskKey(task.id)] = attentionTaskStamp(task);
     for (const item of planned) next[attentionWorkKey(item.id)] = attentionWorkStamp(item);
     setDismissed(next);
   };
@@ -131,7 +136,7 @@ export function Dashboard() {
   // Tarefa cuja revisão está aberta; a versão do cache vale enquanto o diálogo fica aberto.
   // Cada bloco da visão geral; o layout salvo decide onde e se aparece.
   const content: Record<HomeBlock, ReactNode> = {
-    overview: <HomeOverview attention={visibleAttention.length + visiblePlanned.length} />,
+    overview: <HomeOverview attention={waiting} />,
     chat: <HomeComposer projects={projects} offline={projectsQuery.isError} />,
     agentStats: <AgentPerformance />,
     limits: <UsageLimitsPanel alertsOnly />,
@@ -164,6 +169,22 @@ export function Dashboard() {
           )}
         >
           {[
+            ...approvals.map(({ task, actions }) => (
+              <TaskRow
+                key={`approval-${task.id}`}
+                task={task}
+                projects={projects}
+                time={<Ago iso={actions.at(-1)!.created_at} />}
+                note={actions[0]!.summary}
+                reason={<span className="text-waiting">{t("home.attentionReason.approval")}</span>}
+                action={(
+                  <Button render={<Link to={conversationRoute(task)} params={{ taskId: task.id }} search={(s) => s} />} className="no-underline">
+                    {t("home.permission")}
+                    <ArrowRightIcon aria-hidden />
+                  </Button>
+                )}
+              />
+            )),
             ...visibleAttention.map((task) => {
               const title = homeTitle(task);
               const failed = task.status === "failed";
@@ -173,9 +194,7 @@ export function Dashboard() {
                   <GitBranchIcon aria-hidden /> <span>{t("home.inspect")}</span>
                 </ActionButton>
               ) : failed ? (
-                <ActionButton id="task.retry" target={{ kind: "task", task, summary: true }} aria-label={t("home.retry", { title })}>
-                  <RotateCcwIcon aria-hidden /> <span>{t("home.retryAction")}</span>
-                </ActionButton>
+                <FailureActions task={task} compact title={title} />
               ) : (
                 <Button render={<Link to={conversationRoute(task)} params={{ taskId: task.id }} search={(s) => s} />} className="no-underline">
                   {t(waitsForYou(task) ? "home.permission" : asks(task) ? "home.reply" : "home.inspect")}
@@ -220,7 +239,7 @@ export function Dashboard() {
             )),
           ]}
         </Panel>
-        {!visibleAttention.length && !visiblePlanned.length && dismissedCount > 0 && (
+        {!waiting && dismissedCount > 0 && (
           <div className="text-muted-fg flex items-center justify-between gap-2 text-xs">
             <span>{t("home.attention")}</span>
             <PlainButton
@@ -248,7 +267,7 @@ export function Dashboard() {
           ))}
         </Panel>
         {dashboard.isError && <p role="alert" className="text-failed text-sm">{t("home.partial")}</p>}
-        {!active.length && !visibleAttention.length && !visiblePlanned.length && dashboard.isSuccess && (
+        {!active.length && !waiting && dashboard.isSuccess && (
           <p className="text-muted-fg flex items-center gap-2 text-sm">
             <CircleCheckIcon aria-hidden className="text-completed size-4" />{t("home.nothingPending")}
           </p>
@@ -790,19 +809,22 @@ function TaskRow({
   time,
   action,
   reason,
+  note,
 }: {
   task: TaskSummary;
   projects: Project[];
   time: ReactNode;
   action: ReactNode;
   reason?: ReactNode;
+  /** O que ela pede, no lugar da pergunta do fim do turno. */
+  note?: string;
 }) {
   const { t } = useTranslation();
   const project = projectOf(task.cwd, projects);
   const price = costText(taskParts(task), useCostDisplay());
   const title = homeTitle(task);
   const summary = task.summary && plainText(panelsAsText(task.summary));
-  const asked = questionText(task) ?? (task.asking ? summary : null);
+  const asked = note ?? questionText(task) ?? (task.asking ? summary : null);
   return (
     <li data-flip-id={task.id} className="av-enter border-line hover:bg-muted relative flex flex-wrap items-center gap-3 rounded-lg border p-3 transition-colors">
       <TaskByIdMenu id={task.id}><TaskMark task={task} metadata />

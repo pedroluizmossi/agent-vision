@@ -22,6 +22,8 @@ uma marca de chat. **Virar tarefa**, no menu **Mais**, o tira das conversas e o 
   quadro de um projeto, a pasta já começa nele (`#/chat?project=<id>`); senão, na última usada.
 - **Planejar com agents** transforma o rascunho numa [orquestração](assistente.md#orquestração-direta): a conversa propõe um
   plano e, aprovado, coordena os agents nela mesma.
+- **Assistente (sem projeto)**, em **Onde o chat roda**, abre a conversa com quem cuida do próprio agent-vision. A tela passa a mostrar a saúde
+  do app, as sugestões e o nível [dele](assistente.md#onde-começa).
 - O bloco **Novo chat** da [Visão geral](visao-geral.md) é o mesmo começo, sem sair da tela inicial.
 - **+ → Novo chat no painel** abre a conversa ao lado da tela atual, no [painel inferior](painel-inferior.md).
 
@@ -32,7 +34,7 @@ mesmo da [tela da tarefa](tarefa.md#campo-da-conversa): fila, anexos de qualquer
 O que você ainda não enviou (texto, anexos, referências, pasta e opções) continua no campo quando você vai a outra
 aba e volta, até o envio dar certo. A tela de chat tem um rascunho só, com a pasta em que ele começou: abrir o **Chat** a
 partir de outro projeto traz o mesmo rascunho. O bloco da Visão geral, cada aba do painel inferior, a conversa de cada
-projeto ou espaço e a **Ajuda** têm os seus. Fechar a aba do painel descarta o dela.
+projeto ou espaço e a janela **Assistente** têm os seus. Fechar a aba do painel descarta o dela.
 
 Ao fechar ou recarregar o app, só o texto da Visão geral e o da tela de chat (com um rascunho para cada espaço de
 trabalho) são recuperados: confira a pasta ao voltar e escolha os anexos de novo.
@@ -161,7 +163,7 @@ estreitas o painel cobre a conversa.
 - **+ → Chats recentes**, no painel, reabre um dos últimos de todos os projetos.
 - O **↑** no campo vazio do começo traz os pedidos dos chats recentes.
 
-Essas listas mostram só as suas conversas (`chat_kind` `panel`): as do bot de **Ajuda** e as do assistente do
+Essas listas mostram só as suas conversas (`chat_kind` `panel`): as antigas do bot de ajuda e as do assistente do
 planejamento ficam nas telas delas. Uma subtarefa que o chat delega o acompanha: **Virar
 tarefa** leva a árvore inteira para a lista de tarefas.
 

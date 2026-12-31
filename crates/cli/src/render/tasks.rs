@@ -159,17 +159,6 @@ pub fn default_comment(t: &Task) -> String {
     lines.join("\n")
 }
 
-/// O que provavelmente derrubou a tarefa e o que fazer, para o `av show`.
-pub fn failure_hint(kind: av_core::FailureKind) -> &'static str {
-    match kind {
-        av_core::FailureKind::RateLimit => "limite de uso do provedor; tente mais tarde (av retry) ou use tentativas automáticas",
-        av_core::FailureKind::Auth => "a CLI não está logada; faça login nela e reenvie",
-        av_core::FailureKind::Network => "problema de rede; confira a conexão e reenvie",
-        av_core::FailureKind::Context => "a conversa passou do contexto do modelo; comece uma tarefa nova com um resumo",
-        av_core::FailureKind::Timeout => "passou do tempo máximo; reenvie com um limite maior (--timeout)",
-    }
-}
-
 /// O que uma tarefa parada antes de abrir a CLI, ou rodando sem a CLI trabalhar, espera.
 pub fn waiting_text(w: av_core::WaitReason) -> &'static str {
     match w {
@@ -252,7 +241,7 @@ pub fn task_detail(t: &Task, model_name: Option<&str>, asks: &[String]) {
     if let Some(code) = t.exit_code {
         row("exit code", code.to_string());
     }
-    if let Some(hint) = t.failure.map(failure_hint) {
+    if let Some(hint) = t.failure.map(av_core::problems::failure_text) {
         row("causa", hint.to_owned());
     }
     if let Some(r) = t.retry_of {
@@ -396,6 +385,29 @@ pub fn search_text(results: &[av_core::SearchResult], color: bool) -> String {
                 .replace(av_core::store::MARK_START, on)
                 .replace(av_core::store::MARK_END, off);
             let _ = writeln!(out, "    {:<11} {snippet}", hit_text(&hit.kind));
+        }
+    }
+    out
+}
+
+/// As perguntas abertas de uma tarefa (`av answer`), com as opções pela letra.
+pub fn questions(open: &[&av_core::questions::AgentQuestion]) {
+    outln!("{}", questions_text(open).trim_end());
+}
+
+pub fn questions_text(open: &[&av_core::questions::AgentQuestion]) -> String {
+    if open.is_empty() {
+        return "nenhuma pergunta aberta".into();
+    }
+    let mut out = String::new();
+    for question in open {
+        out.push_str(&format!("{} {}\n", format!("#{}", question.number).yellow().bold(), strip(&question.text)));
+        if let Some(context) = &question.context {
+            out.push_str(&format!("   {}\n", strip(context).dimmed()));
+        }
+        for (letter, option) in ('A'..).zip(&question.options) {
+            let recommended = if question.recommended.as_deref() == Some(letter.encode_utf8(&mut [0; 4])) { " (recomendada)" } else { "" };
+            out.push_str(&format!("   {letter}) {}{recommended}\n", strip(option)));
         }
     }
     out

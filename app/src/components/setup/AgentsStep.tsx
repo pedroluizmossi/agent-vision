@@ -3,14 +3,15 @@ import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@ui-sdk/react/button";
 import { BookOpenIcon, CheckCircle2Icon, CircleAlertIcon, CircleDashedIcon, RefreshCwIcon } from "lucide-react";
-import { api, type AccountLogin, type AgentInfo } from "@/api";
+import type { AccountLogin, AgentInfo } from "@/api";
 import { AgentChip } from "@/components/StatusBadge";
 import { CopyButton } from "@/components/CopyButton";
 import { ClaudeAccountsSettings } from "@/components/ClaudeAccountsSettings";
 import { SettingRows } from "@/components/settings/SettingRow";
-import { agentLoginQuery, agentsQuery, useAgentLogin, useAgentVersion, useAgents } from "@/lib/daemon";
+import { agentLoginQuery, agentsQuery, recheckAgentVersion, useAgentLogin, useAgentVersion, useAgents } from "@/lib/daemon";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
-import { INSTALL_COMMANDS, INSTALL_DOCS_URL, LOGIN_COMMANDS } from "@/lib/setup-wizard";
+import { LOGIN_COMMANDS } from "@/lib/remedies";
+import { INSTALL_COMMANDS, INSTALL_DOCS_URL } from "@/lib/setup-wizard";
 import { openExternal } from "@/lib/links";
 import { cx } from "@/lib/cx";
 import { AgentFace } from "@/components/TaskFace";
@@ -31,7 +32,7 @@ export function AgentsStep() {
       const list = await qc.fetchQuery({ ...agentsQuery, staleTime: 0 });
       await Promise.all(
         list.filter((a) => a.available).flatMap((a) => [
-          qc.fetchQuery({ queryKey: ["agent-version", a.kind], queryFn: () => api.agentVersion(a.kind, true), staleTime: 0 }),
+          recheckAgentVersion(qc, a.kind),
           qc.fetchQuery({ ...agentLoginQuery(a.kind), staleTime: 0 }),
         ]),
       );

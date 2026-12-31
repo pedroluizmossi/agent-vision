@@ -1,4 +1,4 @@
-//! Saúde do daemon, o pedido para ele parar (`av daemon stop`), informações do sistema, consumo de memória e CPU (`crate::usage`) e as CLIs dos
+//! Saúde do daemon, o que não está bem (`/api/problems`), o pedido para ele parar (`av daemon stop`), informações do sistema, consumo de memória e CPU (`crate::usage`) e as CLIs dos
 //! agents (versão, modelos e login).
 //!
 //! - `GET /api/system` é o que quase não muda desde a subida (a aba Sistema lê ao abrir e a pedido);
@@ -29,6 +29,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/system", get(system))
         .route("/api/system/tools", get(system_tools))
         .route("/api/logs", get(logs))
+        .route("/api/problems", get(problems))
         .route("/api/resource-limits", get(resource_limits).put(set_resource_limits))
         .route("/api/awake", get(awake).put(set_awake))
         .route("/api/subtask-limits", put(set_subtask_limits))
@@ -80,6 +81,18 @@ async fn shutdown(State(s): State<AppState>) -> Response {
         }
         None => error(StatusCode::CONFLICT, "este daemon é do app e termina quando o app fecha"),
     }
+}
+
+#[derive(Deserialize)]
+struct ProblemsQuery {
+    #[serde(default)]
+    check: bool,
+}
+
+/// O que não está bem agora e o que resolve ([`av_core::problems`]). Barato; `?check=true` confere antes a versão e o login das
+/// CLIs e dos serviços, e aí abre processos e leva segundos.
+async fn problems(State(s): State<AppState>, Query(q): Query<ProblemsQuery>) -> Response {
+    respond(s.manager.problems(q.check).await)
 }
 
 async fn live_sessions(State(s): State<AppState>) -> Json<serde_json::Value> {
@@ -136,7 +149,7 @@ impl Binary {
 /// Confere as ferramentas externas de verdade: a CLI que guarda o login de cada provedor (versão e conta) e o
 /// editor.
 async fn system_tools(State(s): State<AppState>) -> Json<serde_json::Value> {
-    let integrations = crate::plugins::providers::check_logins(&s.plugin_hosts).await;
+    let integrations = s.tool_checks.run(|| crate::plugins::providers::check_logins(&s.plugin_hosts)).await;
     let program = s.system.editor.first().cloned().unwrap_or_default();
     let mut editor = Binary::resolve("AV_EDITOR", Some(program), "");
     editor.source = editor_source();
@@ -171,7 +184,7 @@ const PANEL_ENV: &[&str] = &[
     "AV_LIVE_SESSIONS", "AV_LIVE_IDLE_SECS", "AV_LIVE_BACKGROUND_SECS", "AV_PERMISSION_TIMEOUT_SECS",
     "AV_BOT_RUNS_PER_HOUR", "AV_ASSISTANT_ACTIONS_PER_HOUR",
     "AV_SESSION_SCAN_SECS", "AV_SESSION_WATCH_SECS", "AV_WORK_WATCH_SECS", "AV_BOT_PR_WATCH_SECS",
-    "AV_TASK_PR_WATCH_SECS", "AV_SCHEDULES",
+    "AV_TASK_PR_WATCH_SECS", "AV_IDLE_WATCH_FACTOR", "AV_SCHEDULES",
     "AV_SERVICE_STOP_SECS", "AV_SERVICE_HEALTH_SECS", "AV_TASK_SERVICES_MAX", "AV_JDK_DIRS",
     "AV_CREDENTIAL_TTL_SECS", "AV_STDIO_IDLE_SECS", "AV_TOOL_OUTPUT_CHARS", "AV_CLAUDE_PLAN_TOOLS", "AV_AGENT_PLAN", "AV_SIBLING_NOTES", "AV_CODEX_REASONING_SUMMARY", "AV_CLAUDE_THINKING_SUMMARY", "AV_AGENT_QUESTIONS", "AV_CONVERSATION_LINKS", "AV_PANEL_FIXES",
     "AV_CLAUDE_HOMES", "AV_LIMITS_DIR",
@@ -224,6 +237,8 @@ struct SystemInfo {
     /// Vigia de PRs dos bots (`AV_BOT_PR_WATCH_SECS`): relê os PRs acompanhados.
     bot_pr_watch_secs: u64,
     task_pr_watch_secs: u64,
+    /// Quantas vezes menos as vigias leem sem ninguém olhando (`AV_IDLE_WATCH_FACTOR`).
+    idle_watch_factor: u32,
     /// Relógio dos agendamentos (`AV_SCHEDULES`): desligado, nada roda sozinho na hora marcada.
     schedules_enabled: bool,
     benchmarks: serde_json::Value,
@@ -373,6 +388,7 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         work_watch_secs: s.work_watch.status().interval_secs,
         bot_pr_watch_secs: s.system.bot_pr_watch_secs,
         task_pr_watch_secs: s.system.task_pr_watch_secs,
+        idle_watch_factor: s.system.idle_watch_factor,
         schedules_enabled: s.system.schedules,
         benchmarks: s.benchmarks.system_info(&s.manager).await,
         shell: shell.program.display().to_string(),

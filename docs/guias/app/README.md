@@ -65,7 +65,6 @@ Janelas e assuntos com página própria fora desta pasta:
 - **Serviços**: [Serviços](../servicos.md).
 - **Work items** e o board do Azure DevOps ou do GitHub: [Azure DevOps](../integracoes/azure-devops.md) e
   [GitHub](../integracoes/github.md).
-- **Ajuda**: o assistente somente leitura que responde perguntas sobre o código.
 - Statusline do Claude Code: [Statusline](../statusline.md).
 - Presets: [Presets](../presets-e-modelos.md).
 - Webhook de fim de tarefa: [Webhook](../integracoes/webhook.md).
@@ -253,8 +252,9 @@ caixa diz isso em vez de mostrar que nada espera você.
 
 A lista tem três partes:
 
-- **Responder**: perguntas dos agents, entregas retidas, workflows parados numa confirmação e aprovações do assistente.
-- **Falharam**: mostra o motivo, e **Reenviar** manda a tarefa de novo. A que já foi reenviada não aparece.
+- **Responder**: perguntas dos agents, entregas retidas, workflows parados numa confirmação e pedidos de aprovação do assistente, de uma
+  orquestração ou de um bot.
+- **Falharam**: mostra o motivo e [o que resolve](tarefa.md#falhas), como **Reenviar** ou **Fazer login**. A que já foi reenviada não aparece.
 - **Para revisar**: as worktrees que terminaram, com as linhas mudadas e o que impede o merge. **Revisar** abre as mudanças, e
   **Abrir Revisão** leva à [janela Revisão](revisao.md). As tarefas do mesmo lote ficam num grupo: as do mesmo projeto com o
   mesmo começo de título (`Melhoria no app: a câmera`) ou as que a mesma conversa delegou. Com mais de cinco revisões, os
@@ -265,9 +265,10 @@ Como cada item funciona:
 - **Pergunta**: mostra o texto e as opções. Clicar numa opção, ou escrever outra resposta, manda a mensagem para o agent
   sem sair da tela. Uma tarefa pode ter
   várias, também com o agent trabalhando. A pergunta de uma subtarefa só abre a conversa, porque quem responde é a tarefa que a delegou.
-- **Aprovação**: um pedido do [assistente](assistente.md) ou uma proposta de plano que espera o seu clique, entre os 30 chats mais
-  recentes. Clique para abrir a conversa e responder no cartão. O item sai quando você responde ou o pedido vence, e não
-  se dispensa.
+- **Aprovação**: um pedido do [assistente](assistente.md) ou de um [bot](bots.md#pedidos-de-aprovação), de qualquer conversa aberta. O cartão traz o
+  motivo e tudo o que vai sair, e **Aprovar** e **Recusar** valem ali mesmo. A proposta de um plano só abre a conversa, onde dá para lê-la inteira e editá-la.
+  Se o pedido é mesclar ou publicar o trabalho de uma tarefa, **Revisar** mostra as mudanças antes. O item sai quando você responde, quando o pedido vence ou
+  quando você já fez aquilo por outro caminho, como mesclar pela Revisão. Ele não se dispensa. Até lá, essa worktree e a de quem pediu não aparecem em **Para revisar**.
 - O nome abre a tarefa ou o chat, e o **X** dispensa o item ou o grupo, também de **Sua atenção** na
   [visão geral](visao-geral.md). Ele volta se a tarefa mudar. **Dispensar tudo** limpa só a parte em que está, e **Mostrar
   dispensados**, no fim, traz tudo de volta. A pergunta com o agent parado no meio do turno não se
@@ -282,7 +283,7 @@ ferramentas** ficam em volta da tela atual:
 | --- | --- | --- |
 | **Projetos** | a lateral | `Alt+1` (ou `[`) |
 | **Chats e terminais** | o [painel inferior](painel-inferior.md) | `Alt+2` (ou `Ctrl+J`) |
-| **Ajuda** | o assistente que responde sobre o código | `Alt+3` |
+| **Assistente** | o [assistente](assistente.md#ao-lado-de-qualquer-tela), ao lado da tela em que você está | `Alt+3` |
 | **Serviços** | ver [Serviços](../servicos.md) | `Alt+4` |
 | **Work items** | ver [Azure DevOps](../integracoes/azure-devops.md) | `Alt+5` |
 
@@ -299,7 +300,7 @@ ferramentas** ficam em volta da tela atual:
 - O menu ⋮ também tem **Ocupar a tela** (a janela toma o lugar da tela atual, que continua aberta por
   baixo), **Flutuar**/**Encaixar** (a Ajuda) e **Ocultar**.
 - Abrir ou fechar uma janela nunca recarrega a tela atual.
-- `Shift+Esc` esconde a janela em foco; `Esc` devolve o foco à tela atual (e fecha a Ajuda flutuante);
+- `Shift+Esc` esconde a janela em foco; `Esc` devolve o foco à tela atual (e fecha o Assistente flutuante);
   `Ctrl+Shift+F12` esconde todas e, de novo, restaura.
 - **Restaurar o layout padrão das janelas** fica na [paleta de comandos](atalhos-e-paleta.md).
 - As faixas somem em **Configurações → Aparência → Barras das janelas de ferramentas**; os botões do
@@ -370,7 +371,7 @@ o crash `Error 71` do WebKitGTK em Wayland + NVIDIA ou manter a fluidez em monit
 - Em sessão Wayland, o app desliga por padrão o **VSync da GPU** para evitar quedas de FPS no XWayland em
   monitores de alta frequência. Ele desenha com Vulkan ou, no driver da NVIDIA, com OpenGL: ali o Vulkan pode
   derrubar o processo de GPU e deixar a **janela cinza** até reabrir o app. Dá para trocar entre **Automático**, **Vulkan**, **Máximo**
-  (sem limite de quadros, com maior consumo de CPU/GPU) e **Padrão do CEF** em
+  (na taxa do monitor mais rápido) e **Padrão do CEF** em
   **Configurações → Geral → Renderização gráfica (Linux)** (vale ao reabrir) ou com `AV_CEF_RENDERER`
   ([Ambiente](../../referencia/ambiente.md#outras-variáveis)).
 - O app define `RESOURCE_NAME` e `prgname` como `agent-vision-app` antes do GTK iniciar, para casar

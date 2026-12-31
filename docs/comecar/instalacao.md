@@ -18,7 +18,7 @@ desktop. Esta página lista o que precisa estar instalado e como compilar e inst
 | `az` logado (opcional) | integração com o Azure DevOps |
 
 Se uma CLI não estiver no `PATH`, aponte o binário com `AV_CLAUDE_BIN`, `AV_CODEX_BIN`, `AV_OMP_BIN` ou `AV_AGY_BIN`
-(veja [Ambiente](../referencia/ambiente.md)). `av agents` mostra quais CLIs o daemon encontrou.
+(veja [Ambiente](../referencia/ambiente.md)). `av agents` mostra quais CLIs o daemon encontrou, e `av doctor` diz o que falta, como um login.
 
 As integrações estão em [GitHub](../guias/integracoes/github.md) e
 [Azure DevOps](../guias/integracoes/azure-devops.md).
@@ -42,7 +42,8 @@ O Antigravity recebe as ferramentas do agent-vision por uma ponte stdio (`av mcp
 `PATH` do daemon (o `av daemon` já usa o próprio executável). Sem ele, as tarefas do `agy` rodam sem delegar nem
 alcançar conexões e skills, e no modo por turno: **Enviar agora** espera o fim do turno.
 
-O daemon roda esses comandos de status só quando o assistente pede, guarda só se há login e de que tipo
+O daemon roda esses comandos de status só quando você abre a configuração inicial, a aba **Sistema** ou o painel do
+[Assistente](../guias/app/assistente.md#ao-lado-de-qualquer-tela), ou roda `av doctor`. Ele guarda só se há login e de que tipo
 (assinatura ou chave de API) e nunca lê os arquivos de credencial das CLIs.
 
 O daemon, a CLI e o app rodam no Linux e no Windows, nativos nos dois; o que muda no Windows está em

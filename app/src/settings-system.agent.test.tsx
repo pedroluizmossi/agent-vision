@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
-import { type Diagnostics, ApiError, api, type SubtaskLimits } from "@/api";
+import { type Diagnostics, ApiError, api, type Problem, type SubtaskLimits } from "@/api";
 import { systemInfoDefaults } from "@/test/fixtures";
 import { renderApp, resetSettingsTest, setupDaemon } from "@/test/settings-app";
 
@@ -29,6 +29,9 @@ const systemHealth = {
   ok: true, version: "0.1.0", uptime_secs: 7200, tasks: { running: 2, queued: 1, processes: 3 },
   subscribers: 2, bus_lagged: 0, db_bytes: 3_000_000, terminals: 1, services: 2, unknown_lines: 0,
 };
+
+const report = (...problems: Partial<Problem>[]) =>
+  ({ problems: problems.map((p) => ({ id: p.kind, severity: "warning", text: "", remedies: [], ...p }) as Problem), checked_at: "2026-12-31T00:00:00Z" });
 
 /** Abre a aba Sistema; devolve o diálogo e um leitor do valor de uma linha pelo rótulo. */
 
@@ -63,6 +66,7 @@ test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores p
     session_watch_secs: 3,
     credential_ttl_secs: 0,
     stdio_idle_secs: 600,
+    idle_watch_factor: 5,
     schedules_enabled: true,
     benchmarks: { ttl_hours: 24, provider: "artificial-analysis", key_configured: true, cached_models: 3, fetched_at: null, stale: false },
     formats: [
@@ -76,6 +80,10 @@ test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores p
   const health = vi.spyOn(api, "health").mockResolvedValue(systemHealth);
   const tools = vi.spyOn(api, "systemTools").mockResolvedValue(systemTools);
   vi.spyOn(api, "plugins").mockResolvedValue([]);
+  const problems = vi.spyOn(api, "problems").mockResolvedValue(report(
+    { kind: "cli_configured", severity: "error", agent: "codex", name: "Codex", env: "AV_CODEX_BIN", path: "/opt/sem-codex/codex" },
+    { kind: "tool_login", provider: "azure_devops", name: "az", remedies: [{ action: "login", command: "az login" }] },
+  ));
   const usage = vi.spyOn(api, "resourceUsage").mockResolvedValue({
     daemon: { rss_bytes: 130_000_000, cpu_percent: 0.4 }, services: {}, sampled_at: "2026-11-24T05:10:00Z",
   });
@@ -83,7 +91,8 @@ test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores p
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = await screen.findByRole("dialog", { name: "Configurações" });
-  // Só consulta o daemon quando a aba abre.
+  // Só consulta o daemon quando a aba abre; antes, a lista de problemas é a que não abre processo.
+  expect(problems).not.toHaveBeenCalledWith(true);
   expect(system).not.toHaveBeenCalled();
   expect(usage).not.toHaveBeenCalled();
   fireEvent.click(within(dialog).getByRole("tab", { name: "Sistema" }));
@@ -106,6 +115,8 @@ test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores p
   const attention = await within(dialog).findByRole("list", { name: /^Atenção/ });
   await waitFor(() => expect(attention.textContent).toContain("Codex: AV_CODEX_BIN aponta para /opt/sem-codex/codex, que não existe"));
   expect(attention.textContent).toContain("az está sem login");
+  expect(within(attention).getByText("az login")).toBeTruthy();
+  expect(within(attention).getByRole("button", { name: "Copiar o comando de login" })).toBeTruthy();
   await waitFor(() => expect(group("Ferramentas externas").getAttribute("aria-expanded")).toBe("true"));
 
   // gh, az, editor e o ai-memory opcional.
@@ -116,8 +127,12 @@ test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores p
   expect(within(items[1]!).getByRole("img", { name: "precisa de atenção" })).toBeTruthy();
   expect(within(items[2]!).getByRole("img", { name: "não instalada" })).toBeTruthy();
   expect(within(items[3]!).getByRole("img", { name: "opcional, não instalada" })).toBeTruthy();
+  // Conferir só as ferramentas relê a lista de problemas, que as usa.
+  const reads = problems.mock.calls.length;
   fireEvent.click(within(dialog).getByRole("button", { name: "Verificar de novo" }));
   await waitFor(() => expect(tools).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(problems.mock.calls.length).toBeGreaterThan(reads));
+  expect(problems.mock.calls.filter(([check]) => check)).toHaveLength(1);
 
   // Os grupos abrem pelo teclado: o gatilho é um botão nativo no Tab (Enter e Espaço o ativam), com
   // aria-expanded e aria-controls. O jsdom não converte a tecla em clique, então a ativação vai direto.
@@ -161,6 +176,7 @@ test("a aba Sistema resume o daemon, aponta os problemas e organiza os valores p
   fireEvent.click(group("Automações e agendamentos"));
   expect(await value("Cache do estado dos repositórios")).toBe("Consultar a cada uso");
   expect(await value("Relógio dos agendamentos")).toBe("a cada 15 s");
+  expect(await value("Vigias sem ninguém olhando")).toBe("5 vezes mais raras");
 
   // Benchmarks: a origem da chave, nunca o valor.
   fireEvent.click(group("Benchmarks"));
@@ -226,6 +242,23 @@ test("a aba Sistema guarda a última leitura boa e diz que está velha quando o 
   expect(await value("Versão")).toBe("0.1.0");
 });
 
+test("\"Verificar novamente\" confere tudo outra vez, e o que se resolveu sai da lista", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  vi.spyOn(api, "system").mockResolvedValue(systemInfoDefaults);
+  vi.spyOn(api, "health").mockResolvedValue(systemHealth);
+  vi.spyOn(api, "systemTools").mockResolvedValue(systemTools);
+  vi.spyOn(api, "plugins").mockResolvedValue([]);
+  const problems = vi.spyOn(api, "problems").mockResolvedValue(report({ kind: "tool_login", provider: "azure_devops", name: "az" }));
+  const { dialog } = await openSystem();
+  const attention = await within(dialog).findByRole("list", { name: /^Atenção/ });
+  expect(attention.textContent).toContain("az está sem login");
+  problems.mockResolvedValue(report());
+  fireEvent.click(within(dialog).getByRole("button", { name: "Verificar novamente" }));
+  await waitFor(() => expect(within(dialog).queryByRole("list", { name: /^Atenção/ })).toBeNull());
+  expect(problems.mock.calls.filter(([check]) => check)).toHaveLength(2);
+});
+
 test("a aba Sistema mostra o sandbox indisponível e os plugins bloqueados, com o grupo aberto", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
@@ -240,10 +273,11 @@ test("a aba Sistema mostra o sandbox indisponível e os plugins bloqueados, com 
     { id: "a", status: "enabled", runtime: "blocked", runtime_reason: "sandbox" },
     { id: "b", status: "enabled", runtime: "running" },
   ] as never);
+  vi.spyOn(api, "problems").mockResolvedValue(report({ kind: "sandbox" }, { kind: "plugins_blocked", plugins: ["Loja"] }));
   const { dialog, value, group } = await openSystem();
   const attention = await within(dialog).findByRole("list", { name: /^Atenção/ });
   await waitFor(() => expect(attention.textContent).toContain("Sandbox dos plugins indisponível"));
-  expect(attention.textContent).toContain("1 plugin bloqueado");
+  expect(attention.textContent).toContain("1 plugin bloqueado: Loja");
   await waitFor(() => expect(group("Plugins e sandbox").getAttribute("aria-expanded")).toBe("true"));
   expect(await value("Sandbox dos plugins (bubblewrap)")).toBe("bubblewrap não encontrado: os plugins ficam bloqueados");
   const sandbox = within(dialog).getByText("Sandbox dos plugins (bubblewrap)", { selector: "dt" }).nextElementSibling!;

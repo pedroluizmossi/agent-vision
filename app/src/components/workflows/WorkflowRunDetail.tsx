@@ -240,11 +240,15 @@ function usageText(t: TFunction, { cost, tokens }: NonNullable<ReturnType<typeof
   return [costText(cost, mode), tokens > 0 ? t("workflows.tokens", { count: tokens, value: compact(tokens) }) : null].filter(Boolean).join(" · ");
 }
 
-/** Quem pediu a execução; o agendamento e o bot, com o nome e o link. */
+/** Quem pediu a execução; o agendamento, o bot e a conversa do assistente, com o link. */
 function RunOrigin({ run }: { run: WorkflowRun }) {
   const { t } = useTranslation();
   const bots = useBots(run.origin === "bot").data;
   const schedules = useSchedules(run.origin === "schedule").data;
+  // O assistente roda em nome do usuário: a conversa que pediu é só o id.
+  if (run.origin === "user" && run.origin_id) {
+    return <Link to="/chat/$taskId" params={{ taskId: run.origin_id }} search={(s) => validateRootSearch(s)} className={LINK}>{t("workflows.origin.assistant")}</Link>;
+  }
   if (!run.origin || run.origin === "user") return null;
   const bot = bots?.find((b) => b.id === run.origin_id);
   if (bot) return <Link to="/bots/$botId" params={{ botId: bot.id }} search={(s) => validateRootSearch(s)} className={LINK}>{t("workflows.origin.botNamed", { name: bot.name })}</Link>;

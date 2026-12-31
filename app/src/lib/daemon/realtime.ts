@@ -1,10 +1,10 @@
 import type { PartialMode } from "@/lib/turn-status";
-import { invalidateAssistantActions } from "@/lib/assistant";
+import { APPROVALS_KEY, freshBotRequest, invalidateAssistantActions, mayCloseRequest } from "@/lib/assistant";
 import { useEffect, useState } from "react";
 import i18next from "i18next";
 import { QueryClient, notifyManager, queryOptions, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { notifyApproval, notifyCostAlert, notifyTaskFinished, notifyWorkflow, notifyWorkItemChanges } from "@/lib/notify";
-import { api, isIdle, isSettled, type BusMessage, type Task, type TaskEvent, type TaskPartial, type ToolsReport } from "@/api";
+import { api, isIdle, isSettled, type BusMessage, type PendingApproval, type Task, type TaskEvent, type TaskPartial, type ToolsReport } from "@/api";
 import { openQuestions } from "@/lib/asked-question";
 import { refreshTaskCommands } from "@/lib/command-results";
 import { COMMS_KEY } from "@/lib/comms";
@@ -14,6 +14,7 @@ import { upsertJob, useJobTransitions } from "@/lib/jobs";
 import { PACKAGES_KEY, STORE_KEY } from "@/lib/packages";
 import { PLUGIN_USAGE_KEY, PLUGINS_KEY } from "@/lib/plugins";
 import { publishMcpAppToolResult } from "@/lib/mcp-apps";
+import { watchPresence } from "@/lib/presence";
 import { applyWorkWatch, changeText } from "@/lib/work-watch";
 import { SERVICES_KEY, SERVICE_PREFS_KEY, invalidateServiceSuggestions } from "@/lib/services";
 import { WORKFLOWS_KEY } from "@/lib/workflows";
@@ -158,6 +159,16 @@ async function refreshCodexEdits(qc: QueryClient, id: string) {
   );
 }
 
+/** Relê os pedidos da conversa. O de um bot vira aviso, uma vez: ninguém está na conversa dele para ver. */
+async function refreshRequests(qc: QueryClient, taskId: string, told: Set<string>) {
+  const before = qc.getQueryData<PendingApproval[]>(APPROVALS_KEY);
+  await invalidateAssistantActions(qc, taskId);
+  const fresh = freshBotRequest(before, qc.getQueryData<PendingApproval[]>(APPROVALS_KEY), taskId);
+  if (!fresh || told.has(fresh.action.id)) return;
+  told.add(fresh.action.id);
+  notifyApproval(fresh.task, fresh.action.summary);
+}
+
 function invalidateBusQueries(qc: QueryClient) {
   void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "events" });
 }
@@ -265,6 +276,8 @@ export function useDaemonSync(): Connection {
     let disposed = false;
     const partials = createPartialBuffer(qc);
     const recover = conversationRecovery(qc, partials, () => disposed);
+    // Os pedidos de bots já avisados: dois avisos do daemon seguidos leem a mesma lista.
+    const told = new Set<string>();
     // A última lista enviada nesta conexão; `null` força o envio (conexão nova).
     let watched: string | null = null;
 
@@ -277,6 +290,10 @@ export function useDaemonSync(): Connection {
       watched = next;
       ws.send(JSON.stringify({ kind: "watch", tasks }));
     };
+    const tellPresence = (looking: boolean) => {
+      if (ws?.readyState === 1) ws.send(JSON.stringify({ kind: "presence", looking }));
+    };
+    const presence = watchPresence(tellPresence);
     // Uma conversa entrou no cache ou saiu dele: a lista muda.
     const unwatch = qc.getQueryCache().subscribe((event) => {
       if (event.type !== "added" && event.type !== "removed") return;
@@ -290,6 +307,7 @@ export function useDaemonSync(): Connection {
         attempt = 0;
         watched = null;
         watch();
+        tellPresence(presence.looking());
         setConnection("online");
         invalidateBusQueries(qc);
       };
@@ -308,6 +326,7 @@ export function useDaemonSync(): Connection {
               void refreshCodexEdits(qc, bus.data.id).catch(() => {});
             }
           }
+          if (mayCloseRequest(before, bus.data, qc.getQueryData(APPROVALS_KEY))) void qc.invalidateQueries({ queryKey: APPROVALS_KEY });
           // Só avisa a transição que este cliente viu acontecer, não o que já estava parado.
           if (before && !isSettled(before.status)) notifyTaskFinished(bus.data);
           if (before) notifyCostAlert(bus.data, before);
@@ -326,12 +345,15 @@ export function useDaemonSync(): Connection {
           if (bus.data.type === "user_message") void qc.invalidateQueries({ queryKey: [COMMS_KEY], predicate: (q) => String(q.queryKey[2]).startsWith("task:") });
         }
         else if (bus.kind === "task_partial") partials.push(bus.data);
-        else if (bus.kind === "task_deleted") removeTask(qc, bus.data);
+        else if (bus.kind === "task_deleted") {
+          removeTask(qc, bus.data);
+          void qc.invalidateQueries({ queryKey: APPROVALS_KEY });
+        }
         // Os avisos aparecem na comunicação das tarefas.
         else if (bus.kind === "task_note") void qc.invalidateQueries({ queryKey: [COMMS_KEY], predicate: (q) => String(q.queryKey[2]).startsWith("task:") });
         else if (bus.kind === "task_watches") void qc.invalidateQueries({ queryKey: keys.watches(bus.data.task_id) });
         else if (bus.kind === "task_commands") void refreshTaskCommands(qc, bus.data.task_id);
-        else if (bus.kind === "assistant_actions") void invalidateAssistantActions(qc, bus.data.task_id);
+        else if (bus.kind === "assistant_actions") void refreshRequests(qc, bus.data.task_id, told);
         else if (bus.kind === "projects_changed") {
           void invalidateProjects(qc);
           void qc.invalidateQueries({ queryKey: ["run-choice"] });
@@ -344,6 +366,7 @@ export function useDaemonSync(): Connection {
           void qc.invalidateQueries({ queryKey: ["run-defaults"] });
           void qc.invalidateQueries({ queryKey: ["run-choice"] });
         }
+        else if (bus.kind === "preferences_changed") void qc.invalidateQueries({ queryKey: ["agent-preferences"] });
         else if (bus.kind === "limits_updated") {
           qc.setQueryData<AgentLimits[]>(keys.limits, (list) =>
             list ? upsertLimits(list, bus.data) : list);
@@ -358,6 +381,7 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "plugins_changed") {
           void qc.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
           void qc.invalidateQueries({ queryKey: PLUGIN_USAGE_KEY });
+          void qc.invalidateQueries({ queryKey: keys.problems });
           invalidateProviders(qc);
         }
         else if (bus.kind === "packages_changed") {
@@ -393,6 +417,7 @@ export function useDaemonSync(): Connection {
       disposed = true;
       partials.cancel();
       unwatch();
+      presence.stop();
       clearTimeout(retry);
       ws?.close();
     };

@@ -52,7 +52,8 @@ Em **Bots** (no cabeçalho), **Novo bot**. O assistente vai em passos:
 
 1. **Ponto de partida**: escolha um modelo. O agent já escolhido, como o de **Criar bot com este agent**, continua.
    - **Revisor de PR**: cada PR aberto vira uma tarefa de revisão.
-   - **Investigador de falhas**: cada tarefa que falha vira uma investigação da causa, sem editar.
+   - **Cuida do CI**: cada falha no CI de um PR vira uma investigação dos logs, e a correção [espera o seu clique](#pedidos-de-aprovação) para começar.
+   - **Investigador de falhas**: cada tarefa que falha vira uma investigação da causa, sem editar. O reenvio ou a correção também espera o seu clique.
    - **Triagem de itens**: cada work item novo vira uma triagem (resumo, estimativa e próximo passo).
    - **Relatório diário**: um agendamento diário pede o relatório.
    - **Em branco**: você monta tudo.
@@ -126,7 +127,7 @@ A tela do bot tem:
 - **Visão geral**: a missão, os vínculos e os gatilhos e agendamentos escritos em frases, e os **Números** das
   últimas execuções: quantas, quantas deram certo entre as que terminaram, o custo médio e de onde vieram (conversa
   ou tarefa, terminal, agenda, evento ou pedido direto).
-- **Execuções**: as tarefas do bot, das mais novas para as mais antigas, com a origem (pedido, agenda, PR, tarefa
+- **Execuções**: as tarefas do bot, das mais novas para as mais antigas, com a origem (pedido, agenda, PR, CI, tarefa
   que falhou ou item novo), o
   estado ao vivo e o custo. Clique para abrir a tarefa.
 - **Histórico**: o que a vigia e você fizeram.
@@ -141,10 +142,34 @@ bot, vincular projetos, escolher quando ele age e acompanhar), cada um com o bot
 aberta enquanto não há bots; se você a abrir ou recolher, o app lembra.
 
 Fora da tela do bot, a tarefa aberta por ele leva o rosto do bot: no cabeçalho da tarefa, um selo diz de onde veio
-("Pedido a Revisor", "Agendamento Diário", "PR #42 aberto", "Tarefa que falhou", "Item novo #7", "Sentry: Alerta novo") e leva às execuções do bot ou aos agendamentos; o
+("Pedido a Revisor", "Agendamento Diário", "PR #42 aberto", "CI falhou no PR #42", "Tarefa que falhou", "Item novo #7", "Sentry: Alerta novo") e leva às execuções do bot ou aos agendamentos; o
 painel de detalhes repete o bot e a origem; na barra de projetos, no quadro e no mural ao vivo, o avatar pequeno
 aparece ao lado do agent. Em **Todas as tarefas**, o filtro **Aberta por** mostra só as de um bot (ou de qualquer
 bot); ele aparece quando há tarefas de bot carregadas.
+
+## Pedidos de aprovação
+
+O que um bot não deve fazer sozinho vira um pedido, com o motivo e o texto inteiro do que vai sair. Ele aparece em
+[**Aguardando você**](README.md#aguardando-você) e na tarefa do bot, e nada acontece antes de você clicar em **Aprovar**.
+
+| O bot pode pedir para | Por exemplo |
+| --- | --- |
+| abrir uma tarefa | ele achou a causa da falha, e a correção é clara |
+| reenviar uma tarefa que falhou | a falha era da rede, e rodar de novo basta |
+| abrir ou atualizar um pull request, ou mesclar uma worktree | o trabalho dele está pronto |
+| mandar uma mensagem a uma tarefa, ou cancelá-la | outra tarefa mexe no mesmo arquivo |
+
+- **Onde:** só nos projetos que ele alcança, o da casa e as duas pontas dos vínculos.
+- **O trabalho da própria execução** só pode ser publicado ou mesclado depois que ela para.
+- **A sua resposta não abre outra execução do bot.** Ela fica no histórico, na tarefa dele. Se ele pediu para abrir uma tarefa, o resultado dela
+  volta a ele.
+- **Antes de responder:** no pedido de mesclar ou publicar, **Revisar** abre as mudanças. Se você já mesclou ou reenviou por outro lugar, o
+  pedido sai da lista sozinho.
+- **Limites:** um pedido vence em 7 dias, um igual ao que já espera é recusado, e cada bot tem no máximo 10 esperando você.
+
+Para ele pedir algo, ou deixar de pedir, diga na missão: "se a correção for clara, peça para abrir uma tarefa com ela". A execução pedida por uma
+conversa não faz pedidos, porque responde a ela. Com um agent **Só leitura**, o bot só pede se esse agent também usa plugins, conexões ou skills.
+A decisão está no [ADR 0109](../../contribuir/decisoes/0109-o-bot-pede-e-voce-aprova-na-caixa.md).
 
 ## Eventos
 
@@ -153,6 +178,8 @@ bot); ele aparece quando há tarefas de bot carregadas.
 | **PR aberto** | um PR criado depois de o gatilho ser ligado | origens dos vínculos | `{{pull.url}}`, `{{pull.title}}`, `{{pull.number}}`, `{{pull.repo}}` |
 | **Commit novo no PR** | o head do PR mudou | origens dos vínculos | as mesmas |
 | **PR mesclado** | um PR acompanhado foi mesclado | origens dos vínculos | as mesmas |
+| **CI falhou** | um check do último commit de um PR aberto falhou | origens dos vínculos | as mesmas e `{{pull.checks}}` |
+| **CI passou** | todos os checks do último commit terminaram sem falha | origens dos vínculos | as mesmas e `{{pull.checks}}` |
 | **Tarefa que falhou** | uma tarefa em andamento terminou com falha | casa e as duas pontas dos vínculos | `{{task.title}}`, `{{task.id}}`, `{{task.error}}` |
 | **Evento de plugin** | um [plugin](../plugins.md) ligado avisa de algo, como um alerta novo | o projeto do evento, se o bot o alcança, ou a casa | `{{event.name}}`, `{{event.title}}`, `{{event.url}}`, `{{event.body}}` |
 | **Item novo** | a vigia dos work items viu um item entrar num board | casa e as duas pontas dos vínculos | `{{item.title}}`, `{{item.url}}`, `{{item.id}}`, `{{item.provider}}` |
@@ -173,6 +200,13 @@ lista os PRs abertos dos projetos de origem dos vínculos de cada bot que tem um
 um gatilho, os PRs que já estavam abertos **não** disparam: a primeira volta só registra o que existe. O que já foi
 visto fica gravado, e reiniciar o daemon não repete nada. A mesma combinação de bot, gatilho, PR e commit abre uma
 tarefa só. Precisa de um provedor de [pull requests](../../referencia/provedores.md#capacidades) ligado, como o [GitHub](../integracoes/github.md) ou o [Azure DevOps](../integracoes/azure-devops.md).
+
+**CI de um PR.** Na mesma volta, a vigia lê os checks dos PRs em que o resultado ainda pode mudar, e o gatilho dispara uma vez por commit: a
+primeira falha já conta, e o CI só passa com todos os checks prontos. O que já estava vermelho ao ligar o gatilho não dispara até vir um
+commit novo. Se alguém reexecuta os checks no mesmo commit, o resultado novo vale por duas horas. Depois de três falhas seguidas do mesmo
+PR, o gatilho para nele até o CI passar, para um bot que tenta consertar não gastar em laço; o **Histórico** avisa. A falha que passa ao
+ser reexecutada não entra nessa conta. O nome e o endereço de cada check que falhou vão no pedido, como dado. Um login que não pode ler os
+checks também é dito no **Histórico**.
 
 **Tarefa que falhou.** O daemon acompanha as tarefas em andamento e dispara quando uma delas falha; a que já tinha
 falhado antes (e que você fixa ou renomeia depois) não dispara, nem a interrompida pela parada do daemon. Com

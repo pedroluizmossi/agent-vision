@@ -4,8 +4,8 @@
 //! preset veio pronto. Assim uma versão nova do app acha e atualiza os seus presets mesmo renomeados, e os
 //! que o usuário criou ficam de fora (`Manager::sync_builtin_presets`).
 //!
-//! - Banco novo: todos são criados, menos o Assistente de ajuda, que o daemon cria quando a ajuda é usada
-//!   com um índice de código configurado (`Manager::ensure_help_assistant`).
+//! - Banco novo: todos são criados, menos o Assistente de ajuda, que nenhuma tela usa mais (ADR 0104): fica só em quem já o tem,
+//!   como um preset comum.
 //! - Subiu [`VERSION`]: os que existem recebem a definição nova (descrição, instruções, autonomia, worktree
 //!   e delegação); nome, modelo, esforço, conexões, skills e plugins continuam os do usuário.
 //!   Acessos antigos às integrações são preservados.

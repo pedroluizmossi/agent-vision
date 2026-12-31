@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -69,8 +69,97 @@ test("sem projeto, o novo chat abre com o assistente e avisa o que o nível tota
   // A conversa nasce como um chat na pasta do assistente, com o preset e a marca que só o token mestre grava.
   expect(submit.mock.calls[0][0]).toMatchObject({
     agent: "claude_code", prompt: "cadastra a loja", cwd: "/dados/assistant", autonomy: "read_only", chat: true,
-    preset_id: "preset-assistente", meta: { "assistant.role": "conversation" },
+    preset_id: "preset-assistente",
   });
+  // Sem escolher um nível ali, a conversa segue o das Configurações.
+  expect(submit.mock.calls[0][0].meta).toEqual({ "assistant.role": "conversation" });
+});
+
+/** Uma opção de um menu da linha embaixo do campo. */
+async function choose(menu: string, option: string) {
+  fireEvent.click(await screen.findByRole("combobox", { name: menu }));
+  fireEvent.click(await screen.findByRole("option", { name: option }));
+}
+
+test("com o assistente escolhido, o chat novo é dele: saúde, sugestões e conversas", async () => {
+  const project = { id: "p1", name: "Loja", path: "/home/dev/loja", created_at: "2026-12-14T00:00:00Z" };
+  const ofProject: Task = { ...chat, id: "22222222-2222-3333-4444-555555555555", prompt: "corrige o frete", cwd: project.path, meta: {} };
+  vi.spyOn(api, "projects").mockResolvedValue([project]);
+  vi.spyOn(api, "tasks").mockResolvedValue([ofProject, chat]);
+  vi.spyOn(api, "system").mockResolvedValue({ version: "0.45.0" } as never);
+  vi.spyOn(api, "health").mockResolvedValue({ ok: true, version: "0.45.0", uptime_secs: 60, db_bytes: 1, subscribers: 1, bus_lagged: 0, unknown_lines: 0, tasks: { running: 0, queued: 0, processes: 0 } } as never);
+  vi.spyOn(api, "problems").mockResolvedValue({ checked_at: "2026-12-31T00:00:00Z",
+    problems: [{ kind: "cli_login", id: "cli_login.codex", severity: "warning", text: "", remedies: [], agent: "codex", name: "Codex" } as never] });
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
+  renderApp("/chat");
+  const recent = async () => within(await screen.findByRole("region", { name: "Conversas recentes" })).getAllByRole("link").map((link) => link.textContent);
+  expect(await screen.findByRole("heading", { name: "Em que vamos trabalhar?" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Planejar com agents" })).toBeTruthy();
+  await waitFor(async () => expect(await recent()).toHaveLength(2));
+
+  await choose("Onde o chat roda", "Assistente (sem projeto)");
+  expect(await screen.findByRole("heading", { name: "Peça ao Assistente" })).toBeTruthy();
+  // Planejar com agents e revisar mudanças locais pedem um projeto: não aparecem.
+  expect(screen.queryByRole("button", { name: "Planejar com agents" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Revise mudanças locais" })).toBeNull();
+  const titles = await recent();
+  expect(titles).toHaveLength(1);
+  expect(titles[0]).toContain("cadastra a loja");
+
+  // A sugestão e o aviso só preenchem o campo: quem envia é o usuário.
+  const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Mensagem" });
+  expect(field.placeholder).toBe("Pergunte ou peça algo…");
+  fireEvent.click(screen.getByRole("button", { name: "O que espera por mim" }));
+  expect(field.value).toBe("O que está rodando e o que espera por mim?");
+  const health = within(await screen.findByRole("region", { name: "O que pede atenção" }));
+  fireEvent.click(health.getByRole("button", { name: "Perguntar ao assistente" }));
+  expect(field.value).toMatch(/^Apareceu este aviso: “Codex está sem login”/);
+  expect(submit).not.toHaveBeenCalled();
+
+  await choose("Onde o chat roda", "Loja");
+  expect(await screen.findByRole("heading", { name: "Em que vamos trabalhar?" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Revise mudanças locais" })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "O que pede atenção" })).toBeNull();
+});
+
+test("o nível escolhido no chat novo vale só para a conversa que nasce dali", async () => {
+  vi.spyOn(api, "openAssistant").mockResolvedValue({ preset, cwd: "/dados/assistant", settings: { level: "full", actions_per_hour: 30 } });
+  const setDefault = vi.spyOn(api, "setAssistantLevel");
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
+  renderApp("/chat");
+  expect((await screen.findByRole("combobox", { name: "Nível do assistente nesta conversa" })).textContent).toContain("Total");
+  await choose("Nível do assistente nesta conversa", "Perguntar");
+  expect(await screen.findByText("O assistente pede a sua aprovação antes de cada mudança.")).toBeTruthy();
+  fireEvent.input(screen.getByRole("textbox", { name: "Mensagem" }), { target: { value: "cadastra a loja" } });
+  fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+  await waitFor(() => expect(submit).toHaveBeenCalled());
+  expect(submit.mock.calls[0][0].meta).toEqual({ "assistant.role": "conversation", "assistant.level": "ask" });
+  expect(setDefault).not.toHaveBeenCalled();
+});
+
+test("na conversa do assistente quem manda é o nível: não há permissão da mensagem para escolher", async () => {
+  vi.spyOn(api, "assistantActions").mockResolvedValue([]);
+  const send = vi.spyOn(api, "sendMessage").mockResolvedValue(chat);
+  renderApp(`/chat/${chat.id}`);
+  const field = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Continuar a conversa" });
+  expect(await screen.findByRole("combobox", { name: "Nível do assistente nesta conversa" })).toBeTruthy();
+  // Nem como texto: a autonomia da tarefa é a do último turno, e o nível pode ter mudado depois dele.
+  expect(within(field.closest("form")!).queryByText(/Somente leitura/)).toBeNull();
+  // O atalho que troca a permissão também não vale aqui: iria na mensagem uma escolha que o daemon ignora.
+  await waitFor(() => expect(field.disabled).toBe(false));
+  field.focus();
+  fireEvent.keyDown(field, { key: "m", code: "KeyM", altKey: true });
+  fireEvent.input(field, { target: { value: "e agora?" } });
+  fireEvent.click(screen.getByRole("button", { name: "Enviar ao agent" }));
+  await waitFor(() => expect(send).toHaveBeenCalled());
+  expect(JSON.stringify(send.mock.calls[0])).not.toContain("autonomy");
+  cleanup();
+
+  // Numa conversa de projeto ela continua lá.
+  vi.spyOn(api, "task").mockResolvedValue({ ...chat, meta: {} });
+  vi.spyOn(api, "tasks").mockResolvedValue([{ ...chat, meta: {} }]);
+  renderApp(`/chat/${chat.id}`);
+  expect(await screen.findByRole("combobox", { name: "Permissões da mensagem" })).toBeTruthy();
 });
 
 test("o pedido pendente aparece na conversa e aprovar manda a resposta ao daemon", async () => {
@@ -112,6 +201,31 @@ test("uma conversa comum não mostra os pedidos do assistente", async () => {
   await screen.findByRole("textbox", { name: "Continuar a conversa" });
   expect(screen.queryByRole("region", { name: "Mudanças do assistente" })).toBeNull();
   expect(list).not.toHaveBeenCalled();
+});
+
+test("a execução de um bot mostra só o que ela pediu, com o motivo do bot e sem nível", async () => {
+  const run: Task = { ...chat, chat: false, cwd: "/home/dev/loja", autonomy: "full", title: "Cuida do CI: loja#12",
+    meta: { "bot.id": "b1", "bot.name": "Cuida do CI", "bot.source": "checks_failed" } };
+  vi.spyOn(api, "task").mockResolvedValue(run);
+  vi.spyOn(api, "tasks").mockResolvedValue([run]);
+  let asked: AssistantAction[] = [];
+  vi.spyOn(api, "assistantActions").mockImplementation(async () => asked);
+  const decide = vi.spyOn(api, "decideAssistantAction").mockResolvedValue({ ...action, state: "done", decided_by: "user" });
+  renderApp(`/chat/${run.id}`);
+  await screen.findByRole("textbox", { name: "Continuar a conversa" });
+  await waitFor(() => expect(api.assistantActions).toHaveBeenCalledWith(run.id));
+  // Sem pedido, a conversa do bot é uma conversa comum.
+  expect(screen.queryByRole("region", { name: "Pedidos do bot" })).toBeNull();
+  cleanup();
+
+  asked = [{ ...action, task_id: run.id, tool: "worktree_merge", guarded: true, summary: "Mesclar o trabalho de loja#12", reason: "Os testes passaram." }];
+  renderApp(`/chat/${run.id}`);
+  const requests = within(await screen.findByRole("region", { name: "Pedidos do bot" }));
+  expect(requests.getByText("Motivo: Os testes passaram.")).toBeTruthy();
+  expect(requests.queryByText(/em qualquer nível/)).toBeNull();
+  expect(requests.queryByRole("combobox", { name: "Nível do assistente nesta conversa" })).toBeNull();
+  fireEvent.click(requests.getByRole("button", { name: "Aprovar: Mesclar o trabalho de loja#12" }));
+  await waitFor(() => expect(decide).toHaveBeenCalledWith(run.id, action.id, true));
 });
 
 test("o que não tem volta aparece marcado como pedido que sempre precisa do clique", async () => {
@@ -468,4 +582,73 @@ test("a aprovação do pull request mostra o título e a descrição que vão sa
   expect(within(first).getByText("fix: anota")).toBeTruthy();
   expect(within(first).getByRole("region", { name: "Descrição (Markdown)" }).textContent).toBe("## Resultado\n\n<!-- cru --> Feito.");
   expect(within(second).getByText("O título e a descrição ficam como estão.")).toBeTruthy();
+});
+
+test("o pedido que vai a um agent aparece inteiro, e o agendamento diz a primeira vez", async () => {
+  const schedule = { ...action, tool: "schedule_save", guarded: true, summary: "Criar o agendamento PRs (seg às 09:00): tarefa em App: Revise os PRs.",
+    arguments: { name: "PRs", prompt: "Revise os PRs.\nListe os parados.", next_run: "2027-01-04T12:00:00Z" } };
+  const short = { ...action, id: "aaaaaaaa-0000-0000-0000-000000000002", tool: "task_message", summary: "Mandar mensagem à tarefa X: siga",
+    arguments: { id: "t1", text: "siga" } };
+  vi.spyOn(api, "assistantActions").mockResolvedValue([schedule, short]);
+  renderApp(`/chat/${chat.id}`);
+  const [first, second] = within(await screen.findByRole("list", { name: "Pedidos esperando você" })).getAllByRole("listitem");
+  expect(within(first).getByRole("region", { name: "Pedido inteiro" }).textContent).toBe("Revise os PRs.\nListe os parados.");
+  expect(within(first).getByText(/^Primeira vez: /).textContent).toContain("4 de jan. de 2027");
+  expect(within(first).getByText("Sempre pede o seu clique, em qualquer nível")).toBeTruthy();
+  // O que já coube no resumo não se repete.
+  expect(within(second).queryByRole("region")).toBeNull();
+});
+
+test("nada que vai a um agent ou roda na máquina fica escondido pelo corte do resumo", async () => {
+  const long = "x".repeat(140);
+  const asks = [
+    { tool: "question_answer", arguments: { id: "t1", question: "Qual?", answer: long }, shown: long },
+    { tool: "workflow_run", arguments: { workflow: "revisao", inputs: { alvo: "a branch x", pedido: long } }, shown: `alvo: a branch x\n\npedido: ${long}` },
+    { tool: "service_create", arguments: { name: "API", command: long, prepare: "pnpm i" }, shown: `pnpm i\n\n${long}` },
+    { tool: "task_delegate", arguments: { prompt: `${long}\nfim`, plan: [] }, shown: `${long}\nfim` },
+    { tool: "workflow_run", arguments: { workflow: "revisao", inputs: { alvo: "a branch x" } }, shown: null },
+    // Entradas curtas, mas tantas que o resumo inteiro foi cortado no fim.
+    { tool: "workflow_run", arguments: { workflow: "revisao", inputs: { alvo: "main", modo: "rápido" } }, clipped: true, shown: "alvo: main\n\nmodo: rápido" },
+    { tool: "task_message", arguments: { id: "t1", text: "Pode seguir" }, clipped: true, shown: "Pode seguir" },
+    // O resumo não traz as entradas de um workflow agendado nem as instruções de um agent novo.
+    { tool: "schedule_save", arguments: { name: "Faxina", prompt: "", input: { target: { type: "workflow", inputs: { alvo: "main" } } } }, shown: "alvo: main" },
+    { tool: "preset_create", arguments: { name: "Tradutor", instructions: "Traduza." }, shown: "Traduza." },
+  ].map((ask, i) => ({ ...ask, action: { ...action, id: `aaaaaaaa-0000-0000-0000-00000000010${i}`, tool: ask.tool, arguments: ask.arguments, summary: `Pedido ${i}${ask.clipped ? "…" : ""}` } as AssistantAction }));
+  vi.spyOn(api, "assistantActions").mockResolvedValue(asks.map((ask) => ask.action));
+  renderApp(`/chat/${chat.id}`);
+  const cards = within(await screen.findByRole("list", { name: "Pedidos esperando você" })).getAllByRole("listitem");
+  asks.forEach(({ shown }, i) => expect(within(cards[i]).queryByRole("region", { name: "Pedido inteiro" })?.textContent ?? null).toBe(shown));
+});
+
+test("o título do pedido não repete o texto que aparece inteiro logo abaixo", async () => {
+  const long = "Corrija o login e rode os testes. " + "x".repeat(90);
+  const asks = [
+    // O nome da tarefa pode começar como a mensagem.
+    { tool: "task_message", arguments: { id: "t1", text: long }, summary: `Mandar mensagem à tarefa Corrija o login e rode os testes. Já!: ${long.slice(0, 100)}…`, title: "Mandar mensagem à tarefa Corrija o login e rode os testes. Já!" },
+    { tool: "task_delegate", arguments: { prompt: `${long}\nfim`, plan: [] }, summary: `Delegar em Loja (Codex, full, isolada): ${long.slice(0, 100)}…`, title: "Delegar em Loja (Codex, full, isolada)" },
+    { tool: "task_message", arguments: { id: "t1", text: "Pode seguir" }, summary: "Mandar mensagem à tarefa Login: Pode seguir", title: "Mandar mensagem à tarefa Login: Pode seguir" },
+    { tool: "schedule_save", arguments: { prompt: "", input: { target: { inputs: { App: "main" } } } }, summary: "Criar o agendamento Faxina (todo dia às 03:00): workflow limpar em App: main (full)", title: "Criar o agendamento Faxina (todo dia às 03:00): workflow limpar em App: main (full)" },
+  ].map((ask, i) => ({ ...ask, action: { ...action, id: `aaaaaaaa-0000-0000-0000-00000000020${i}`, tool: ask.tool, arguments: ask.arguments, summary: ask.summary } as AssistantAction }));
+  vi.spyOn(api, "assistantActions").mockResolvedValue(asks.map((ask) => ask.action));
+  renderApp(`/chat/${chat.id}`);
+  const cards = within(await screen.findByRole("list", { name: "Pedidos esperando você" })).getAllByRole("listitem");
+  asks.forEach(({ title, summary }, i) => {
+    expect(within(cards[i]).getByText(title)).toBeTruthy();
+    // Quem usa leitor de tela ouve o pedido inteiro no botão.
+    expect(within(cards[i]).getByRole("button", { name: `Aprovar: ${summary}` })).toBeTruthy();
+  });
+});
+
+test("o fim de um pedido aprovado é uma linha que abre, e não o texto cru do daemon num balão do usuário", async () => {
+  const text = '[agent-vision] O usuário aprovou: Cadastrar o projeto Loja em /home/dev/loja.\n\nResultado:\n{"id":"abc"}';
+  vi.spyOn(api, "events").mockResolvedValue([
+    { task_id: chat.id, seq: 1, ts: "2026-12-14T00:00:01Z", type: "user_message", text: "cadastra a loja" },
+    { task_id: chat.id, seq: 2, ts: "2026-12-14T00:01:00Z", type: "user_message", text },
+  ] as never);
+  renderApp(`/chat/${chat.id}`);
+  const row = await screen.findByRole("button", { name: /Aprovado · Cadastrar o projeto Loja/ });
+  expect(screen.queryByText(/Resultado:/)).toBeNull();
+  fireEvent.click(row);
+  expect(await screen.findByText(/"id":"abc"/)).toBeTruthy();
+  expect(screen.queryByText(/\[agent-vision\]/)).toBeNull();
 });

@@ -78,6 +78,7 @@ impl Manager {
         let default_ttl = |name: &String| {
             if subscribed.contains(name) { crate::model::CacheTtl::OneHour } else { crate::model::CacheTtl::FiveMinutes }
         };
+        let shell = crate::shell::Shell::current().kind;
         let accounts = folders
             .iter()
             .enumerate()
@@ -90,6 +91,7 @@ impl Manager {
                     primary: i == 0,
                     detected: detected.contains(path),
                     has_sessions: path.join("projects").is_dir(),
+                    login: crate::problems::login_command(AgentKind::ClaudeCode, Some(path), shell),
                     statusline: match &limits_dir {
                         Some(dir) => crate::statusline::state(path, dir),
                         None => crate::statusline::StatuslineState::Other,

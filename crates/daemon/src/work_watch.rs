@@ -11,6 +11,7 @@
 //! - Intervalo em `AV_WORK_WATCH_SECS` (padrão 300, mínimo 60, 0 desliga). Depois de um erro, o board espera
 //!   em dobro a cada falha seguida, até uma hora; o resultado anterior continua valendo. Com o limite de uso do serviço
 //!   esgotado, espera até a hora em que ele renova.
+//! - Sem ninguém olhando, as voltas ficam mais raras (`presence.rs`, ADR 0107), menos com um bot esperando item novo.
 //! - A fonte que não respondeu nesta passada fica como estava, com o erro à vista. O board só sai quando nenhum projeto
 //!   o usa mais: projeto removido, provedor desligado ou outra configuração.
 //! - O que o usuário faz pelo daemon (mudar o estado, comentar, a sincronização do planejamento) entra na leitura guardada
@@ -353,10 +354,15 @@ pub(crate) fn spawn(s: AppState) -> Option<tokio::task::JoinHandle<()>> {
         return None;
     }
     Some(tokio::spawn(async move {
-        let mut tick = tokio::time::interval(Duration::from_secs(secs));
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut pace = crate::presence::Pace::new(s.presence.clone(), secs);
+        let mut last = None;
         loop {
-            tick.tick().await;
+            pace.next().await;
+            let awaited = blocking(&s.manager, |m| m.bots_await_items()).await.unwrap_or(true);
+            if !pace.due(last, 1, awaited) {
+                continue;
+            }
+            last = Some(tokio::time::Instant::now());
             av_core::origin::scope(av_core::plugin_usage::UsageOrigin::Watch, run_once(&s)).await;
         }
     }))

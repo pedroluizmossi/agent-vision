@@ -1660,26 +1660,6 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"ok"}}'"#,
     cleanup(dir);
 }
 
-#[tokio::test]
-async fn o_assistente_de_ajuda_nasce_sob_demanda_e_so_le() {
-    let mgr = manager(fake_claude("read prompt"));
-    // Nasce sob demanda; pedir de novo devolve o mesmo preset.
-    assert!(!mgr.has_help_assistant().unwrap());
-    let assistant = mgr.ensure_help_assistant().unwrap();
-    assert!(assistant.plugin_tools.is_empty(), "sem provedor no core, nenhum índice de código");
-    assert_eq!(assistant.autonomy, Autonomy::ReadOnly);
-    assert_eq!(mgr.ensure_help_assistant().unwrap().id, assistant.id);
-    let presets = mgr.presets().unwrap();
-    assert_eq!(presets.len(), 5, "o assistente e os quatro de trabalho");
-    for preset in presets {
-        assert!(preset.plugin_tools.is_empty(), "os plugins do preset {} são escolha do usuário", preset.name);
-    }
-
-    // Apagado, o assistente volta com o nome padrão.
-    mgr.delete_preset(assistant.id).unwrap();
-    assert_ne!(mgr.ensure_help_assistant().unwrap().id, assistant.id);
-}
-
 // ------------------------------------------------------------------ presets
 
 fn preset_input(name: &str) -> av_core::PresetInput {
@@ -5827,8 +5807,6 @@ async fn com_uma_cli_so_os_padroes_nascem_nela() {
         let mgr = Manager::with_binaries(Store::in_memory().unwrap(), only(agent)).unwrap();
         assert_eq!(mgr.default_agent(), agent);
         mgr.ensure_assistant_preset(None, None).unwrap();
-        let help = mgr.ensure_help_assistant().unwrap();
-        assert_eq!(help.model.as_deref(), (agent == AgentKind::ClaudeCode).then_some("sonnet"));
         for preset in mgr.presets().unwrap() {
             assert_eq!(preset.agent, agent, "{}", preset.name);
         }

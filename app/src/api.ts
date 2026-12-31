@@ -58,6 +58,10 @@ import type {
   Diagnostics,
   PluginLimit,
   PluginProblem,
+  Problem,
+  ProblemReport,
+  ProblemSeverity,
+  RemedyAction,
   PluginUsage,
   PluginUsageReport,
   ConnectionToolUsage,
@@ -199,13 +203,13 @@ export type { Collection, Featured, InstalledPackage, Localized, PackageContent,
 export type { BenchmarkCache, ModelBenchmark, UsageRecalculated };
 import type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
 export type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage };
-import type { ProjectOrigin, PullReport } from "@/bindings/core";
+import type { PendingApproval, Preference, ProjectOrigin, PullReport } from "@/bindings/core";
 import type { CodeDependent, CodeOverview, LibUse, ProjectCode } from "@/bindings/core";
 export type { CodeDependent, CodeOverview, LibUse, ProjectCode };
 import type { Feature, McpServer, McpState, RewindPreview } from "@/bindings/core";
 export type { Feature, McpServer, McpState, RewindPreview };
 export type { ItemColor, ItemIcon, ItemTexts } from "@/bindings/core";
-export type { ProjectOrigin, PullReport };
+export type { PendingApproval, Preference, ProjectOrigin, PullReport };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
 import type { DeliveryGroup, PlannedWorkCheck } from "@/bindings/core";
 export type { DeliveryGroup, PlannedWorkCheck };
@@ -373,6 +377,10 @@ export type {
   Diagnostics,
   PluginLimit,
   PluginProblem,
+  Problem,
+  ProblemReport,
+  ProblemSeverity,
+  RemedyAction,
   PluginUsage,
   PluginUsageReport,
   ConnectionToolUsage,
@@ -734,6 +742,8 @@ export interface SystemInfo {
   bot_pr_watch_secs?: number;
   /** Intervalo da vigia dos pull requests das tarefas (`AV_TASK_PR_WATCH_SECS`); 0 é desligada. */
   task_pr_watch_secs?: number;
+  /** Quantas vezes menos as vigias leem sem ninguém olhando o app (`AV_IDLE_WATCH_FACTOR`); 1 é o mesmo ritmo. */
+  idle_watch_factor?: number;
   /** Relógio dos agendamentos (`AV_SCHEDULES`): desligado, nada roda sozinho na hora marcada. */
   schedules_enabled?: boolean;
   /** Benchmarks e preços de modelos (`AV_BENCHMARKS_TTL_HOURS`, cache local). */
@@ -1345,6 +1355,7 @@ const ERROR_CODES = new Set([
   "plugin_not_enabled",
   "bot_not_found",
   "schedule_not_found",
+  "preference_not_found",
   "workflow_not_found",
   "link_in_use",
   "model_blocked",
@@ -1648,6 +1659,8 @@ export const api = {
   exportTasksCsv,
   health: () => request<DaemonHealth>("/health"),
   systemTools: () => request<SystemTools>("/system/tools"),
+  /** O que não está bem agora. `check` confere antes as CLIs e os logins: abre processos e leva segundos. */
+  problems: (check = false) => request<ProblemReport>(check ? "/problems?check=true" : "/problems"),
   system: () => request<SystemInfo>("/system"),
   logs: ({ file, level, q, limit }: LogsQuery = {}) => {
     const params = new URLSearchParams();
@@ -1859,10 +1872,6 @@ export const api = {
   deleteBenchmarkKey: () => request<void>("/benchmarks/key", { method: "DELETE" }),
   refreshBenchmarks: () => request<Job>("/benchmarks/refresh", { method: "POST" }),
   clearBenchmarkCache: () => request<void>("/benchmarks/cache", { method: "DELETE" }),
-  /** Há um índice de código para o assistente de ajuda consultar. */
-  helpReady: () => request<{ ready: boolean }>("/help/assistant"),
-  /** O assistente de ajuda (o preset que existe ou um novo) e a pasta das conversas sem projeto. */
-  helpAssistant: () => request<{ preset: Preset; cwd: string }>("/help/assistant", { method: "POST" }),
   /** O que um índice de código sabe do repositório do projeto. */
   projectCode: (id: string, refresh = false) =>
     request<ProjectCode>(`/projects/${id}/code${refresh ? "?refresh=true" : ""}`),
@@ -2313,7 +2322,9 @@ export const api = {
   /** O preset do assistente (criado na primeira vez, com a CLI e o modelo dados) e a pasta vazia da conversa. */
   openAssistant: (first: { agent?: AgentKind; model?: string | null } = {}) =>
     request<{ preset: Preset; cwd: string; settings: AssistantSettings }>("/assistant/open", { method: "POST", body: JSON.stringify(first) }),
-  /** As mudanças que a conversa do assistente pediu, da mais antiga para a mais nova. */
+  /** O que espera o clique do usuário em qualquer conversa: do assistente, da orquestração direta e dos bots (ADR 0109). */
+  approvals: () => request<PendingApproval[]>("/approvals"),
+  /** As mudanças que a conversa pediu, da mais antiga para a mais nova. */
   assistantActions: (taskId: string) => request<AssistantAction[]>(`/tasks/${taskId}/assistant/actions`),
   /** `version`: a da proposta que está na tela; se ela mudou em outra janela, aprovar é recusado. */
   decideAssistantAction: (taskId: string, actionId: string, approve: boolean, version?: number) =>
@@ -2345,6 +2356,10 @@ export const api = {
     request<CompactionSetting[]>(`/compaction/${agent}`, { method: "PUT", body: JSON.stringify({ tokens }) }),
   modelLevels: () => request<ModelLevels>("/model-levels"),
   saveModelLevels: (levels: ModelLevels) => request<ModelLevels>("/model-levels", { method: "PUT", body: JSON.stringify(levels) }),
+  preferences: () => request<Preference[]>("/preferences"),
+  addPreference: (text: string) => request<Preference>("/preferences", { method: "POST", body: JSON.stringify({ text }) }),
+  editPreference: (id: string, text: string) => request<Preference>(`/preferences/${id}`, { method: "PUT", body: JSON.stringify({ text }) }),
+  removePreference: (id: string) => request<void>(`/preferences/${id}`, { method: "DELETE" }),
   labelRules: () => request<LabelRule[]>("/label-rules"),
   /** Troca a lista inteira de regras; o daemon valida, normaliza e devolve. */
   setLabelRules: (rules: LabelRule[]) =>

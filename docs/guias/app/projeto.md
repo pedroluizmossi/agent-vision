@@ -106,7 +106,7 @@ desta máquina, e não vai na exportação das configurações.
 **Instruções do projeto** guarda um contexto fixo (como um `AGENTS.md` do app: ferramentas, comandos de
 teste, convenções) que o daemon acrescenta às instruções de sistema de toda tarefa nova daquele
 projeto, junto com as do preset. Como as do preset, elas são copiadas no envio: editar não muda as
-tarefas que já existem.
+tarefas que já existem. O que vale para qualquer projeto fica nas [preferências para os agents](delegar.md#preferências-para-os-agents).
 
 ## Pausar, Parar tudo e outras ações
 

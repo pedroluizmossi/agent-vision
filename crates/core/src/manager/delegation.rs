@@ -413,6 +413,9 @@ impl Manager {
             && !Self::uses_skills(task)
             // A conversa do assistente (ADR 0039) só age pelas ferramentas dele.
             && !Self::uses_assistant_tools(task)
+            // Os pedidos de um bot ao usuário (ADR 0109), pela mesma regra do aviso ao pai: o que só lê perderia os comandos de
+            // leitura do modo `plan`, então só os recebe quando já tem o MCP por outro motivo.
+            && !(Self::uses_approval_requests(task) && task.spec.autonomy != Autonomy::ReadOnly)
             // A orquestração que ainda não tem plano aprovado (ADR 0076) o propõe por ferramenta.
             && !self.uses_direct_tools(task)
             && !delegate

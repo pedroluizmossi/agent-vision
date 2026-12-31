@@ -1,11 +1,9 @@
 import { useTranslation } from "react-i18next";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import type { AssistantLevel } from "@/api";
-import { useAssistantSettings, useSetAssistantLevel } from "@/lib/assistant";
+import { ASSISTANT_LEVELS, useAssistantSettings, useSetAssistantLevel } from "@/lib/assistant";
 import { count } from "@/lib/format";
 import { SettingLine, SettingsGroup } from "@/components/settings/SettingsGroup";
-
-const LEVELS: AssistantLevel[] = ["full", "ask"];
 
 /**
  * O nível padrão do assistente (ADR 0039): fica no daemon e vale para toda conversa que não escolheu o seu.
@@ -39,7 +37,7 @@ export function AssistantSettings() {
           className="w-fit"
         >
           <SegmentedControlIndicator />
-          {LEVELS.map((value) => (
+          {ASSISTANT_LEVELS.map((value) => (
             <SegmentedControlItem key={value} value={value} className="px-3">{t(`assistant.level.${value}`)}</SegmentedControlItem>
           ))}
         </SegmentedControl>

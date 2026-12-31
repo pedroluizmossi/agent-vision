@@ -5,7 +5,6 @@ import {
   daemonSetup,
   getSetupState,
   loggedOut,
-  loginCommand,
   markStep,
   needsDaemon,
   opensAlone,
@@ -102,13 +101,4 @@ test("o agent padrão sugerido troca só um agent sem CLI ou sem login por um co
   // Nenhum com login: o atual sem login fica; sem CLI, vai o primeiro que tem.
   expect(preferredAgent([claude], { claude_code: logins.claude_code }, "claude_code", null)).toBeNull();
   expect(preferredAgent([codex], {}, "claude_code", null)).toBe("codex");
-});
-
-test("o login de outra conta do Claude Code vai com a pasta dela", () => {
-  expect(loginCommand("claude_code")).toBe("claude auth login");
-  expect(loginCommand("claude_code", "/home/ana/.claude-work")).toBe("CLAUDE_CONFIG_DIR=/home/ana/.claude-work claude auth login");
-  expect(loginCommand("codex", "/x")).toBe("codex login");
-  expect(loginCommand("claude_code", "/home/ana/minha pasta/.claude")).toBe("CLAUDE_CONFIG_DIR='/home/ana/minha pasta/.claude' claude auth login");
-  // No Windows, a forma do PowerShell.
-  expect(loginCommand("claude_code", String.raw`C:\Users\d'avila\.claude-work`)).toBe(String.raw`$env:CLAUDE_CONFIG_DIR='C:\Users\d''avila\.claude-work'; claude auth login`);
 });

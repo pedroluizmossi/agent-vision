@@ -88,3 +88,40 @@ async fn banco_antigo_com_funcionalidades_removidas_abre_e_deixa_remover_o_proje
         assert_eq!(rows(&db, name), 1, "{name} fica como estava");
     }
 }
+
+/// As tabelas das esperas, dos gatilhos e dos pedidos do assistente, como a 0.44 as criava.
+const OLD_COLUMNS: &str = "
+    CREATE TABLE task_watches (
+        id TEXT PRIMARY KEY, waiter TEXT NOT NULL, target TEXT NOT NULL, title TEXT NOT NULL, state TEXT NOT NULL, outcome TEXT,
+        deadline TEXT NOT NULL, reason TEXT, sent_turn INTEGER, woken INTEGER NOT NULL DEFAULT 0, service INTEGER NOT NULL DEFAULT 0,
+        pull TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE TABLE bot_seen (
+        bot_id TEXT NOT NULL, trigger_id TEXT NOT NULL, home TEXT NOT NULL, number INTEGER NOT NULL,
+        head_sha TEXT NOT NULL, state TEXT NOT NULL, at TEXT NOT NULL,
+        PRIMARY KEY(bot_id, trigger_id, home, number)
+    );
+    CREATE TABLE assistant_actions (
+        id TEXT PRIMARY KEY, task_id TEXT NOT NULL, tool TEXT NOT NULL, summary TEXT NOT NULL, arguments TEXT NOT NULL, state TEXT NOT NULL,
+        reason TEXT, result TEXT, decided_by TEXT, created_at TEXT NOT NULL, decided_at TEXT, guarded INTEGER NOT NULL DEFAULT 0
+    );
+    INSERT INTO assistant_actions (id, task_id, tool, summary, arguments, state, created_at)
+        VALUES ('p', 't', 'project_add', 'Cadastrar', '{}', 'pending', '2026-12-01T00:00:00Z');
+    INSERT INTO task_watches (id, waiter, target, title, state, deadline, created_at, updated_at)
+        VALUES ('a', 'b', 'c', 'Antiga', 'waiting', '2099-01-01T00:00:00Z', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
+    INSERT INTO bot_seen VALUES ('bot', 'gatilho', 'github.com/acme/api', 7, 'abc', 'open', '2026-12-01T00:00:00Z');";
+
+#[test]
+fn as_tabelas_da_versao_anterior_ganham_as_colunas_novas_sem_perder_linhas() {
+    let db = folder().join("av.db");
+    rusqlite::Connection::open(&db).unwrap().execute_batch(OLD_COLUMNS).unwrap();
+    // Abrir duas vezes: a migração já feita não repete.
+    for _ in 0..2 {
+        drop(Store::open(&db).unwrap());
+    }
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    let one = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+    assert_eq!(one("SELECT workflow FROM task_watches WHERE id = 'a' AND state = 'waiting'"), 0);
+    assert_eq!(one("SELECT failed FROM bot_seen WHERE number = 7 AND state = 'open'"), 0);
+    assert_eq!(one("SELECT count(*) FROM assistant_actions WHERE state = 'pending' AND expires_at IS NULL"), 1);
+}

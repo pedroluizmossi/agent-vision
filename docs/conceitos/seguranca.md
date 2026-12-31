@@ -150,8 +150,8 @@ continuam confiáveis dentro da autonomia escolhida.
 
 - **Abrir no editor** (`crates/daemon/src/editor.rs`) só abre pastas de tarefas e projetos que o
   daemon conhece, pelo id, nunca um caminho vindo do cliente.
-- O **terminal** com shell solto só abre em pastas de projetos cadastrados ou de worktrees de tarefas
-  (`known_dir` em `routes/terminals.rs`; outra pasta responde 403).
+- O **terminal** com shell solto só abre em pastas de projetos cadastrados, de worktrees de tarefas ou na das conversas do
+  Assistente (`known_dir` em `routes/terminals.rs`; outra pasta responde 403).
 - **Executar**, nos blocos de comando da conversa, escreve nesses shells, com a mesma trava, e só num que esteja
   parado no prompt. O comando é texto do
   agent e roda com o seu usuário, por isso só sai com o seu clique, e só o token mestre abre terminais: nenhuma ferramenta de
@@ -432,7 +432,7 @@ O sandbox limita o **processo** do plugin; o que ele faz **pela API** segue outr
 Uma tarefa só alcança as próprias subtarefas, e a autonomia de uma subtarefa nunca passa da do pai.
 Uma tarefa que só lê não recebe as ferramentas de delegação nem consegue chamá-las pelo nome. Uma
 [orquestração direta](../guias/app/assistente.md#orquestração-direta) fica nessa condição até você aprovar o plano, e o token dela
-não alcança a rota que aprova. Ver
+não alcança a rota que aprova. O mesmo vale para o que um [bot](../guias/app/bots.md#pedidos-de-aprovação) pede a você: só o token mestre lista e responde. Ver
 [Orquestração](../guias/orquestracao.md) e [MCP](../referencia/mcp.md).
 
 ### Autonomia total

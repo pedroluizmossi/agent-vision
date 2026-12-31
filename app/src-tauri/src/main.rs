@@ -4,9 +4,13 @@
 mod browser;
 #[cfg(target_os = "linux")]
 mod cef_poll;
+#[cfg(target_os = "linux")]
+mod helpers;
 mod links;
 mod logs;
 mod memory;
+#[cfg(target_os = "linux")]
+mod monitor;
 mod renderer;
 mod startup;
 mod update;
@@ -230,8 +234,15 @@ fn allow_loopback(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     })
 }
 
-#[tauri_runtime_cef::cef_entry_point]
 fn main() -> ExitCode {
+    #[cfg(target_os = "linux")]
+    helpers::die_with_the_app();
+    run()
+}
+
+/// Num processo auxiliar do CEF, a macro faz o trabalho dele e não chega aqui.
+#[tauri_runtime_cef::cef_entry_point]
+fn run() -> ExitCode {
     // Primeiro de tudo: só vale para as threads que nascem depois, e o daemon embutido abre várias.
     av_daemon::limit_allocator();
     #[cfg(target_os = "linux")]
@@ -253,6 +264,10 @@ fn main() -> ExitCode {
 
     let data_dir = config.db_path.parent().unwrap_or_else(|| std::path::Path::new("."));
     let renderer = renderer::RendererState::load(data_dir);
+    #[cfg(target_os = "linux")]
+    if renderer.follows_fastest_monitor() {
+        monitor::prefer_fastest();
+    }
 
     let app = tauri::Builder::default()
         .runtime(cef(&renderer))
@@ -316,6 +331,8 @@ fn main() -> ExitCode {
         if let RunEvent::Exit = event {
             logs::closing();
             stop_own_daemon();
+            #[cfg(target_os = "linux")]
+            monitor::restore();
         }
     });
     ExitCode::SUCCESS

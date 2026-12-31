@@ -31,6 +31,9 @@ pub fn import_text(r: &av_core::bundle::ImportReport) -> String {
         "projetos: {} atualizado(s)\nregras de etiqueta: {} adicionada(s)\nprompts favoritos: {} adicionado(s)\n",
         r.projects_updated, r.label_rules_added, r.favorites_added
     ));
+    if r.preferences_added > 0 {
+        out.push_str(&format!("preferências: {} adicionada(s)\n", r.preferences_added));
+    }
     if r.connections_created > 0 || r.skills_created > 0 {
         out.push_str(&format!(
             "conexões: {} criada(s), desligadas até você revisar\nskills: {} criada(s)\n",
@@ -52,17 +55,20 @@ pub fn import_text(r: &av_core::bundle::ImportReport) -> String {
 
 /// Prompts favoritos numerados (o número é o que `av favorites rm` recebe).
 pub fn favorites_text(list: &[String]) -> String {
-    if list.is_empty() {
-        return "nenhum prompt favorito (av favorites add \"<texto>\")\n".into();
+    numbered(list.iter().map(String::as_str), "nenhum prompt favorito (av favorites add \"<texto>\")\n")
+}
+
+/// As preferências numeradas (o número é o que `av preferences rm` recebe).
+pub fn preferences_text(list: &[av_core::preferences::Preference]) -> String {
+    numbered(list.iter().map(|p| p.text.as_str()), "nenhuma preferência (av preferences add \"<texto>\")\n")
+}
+
+fn numbered<'a>(list: impl ExactSizeIterator<Item = &'a str>, empty: &str) -> String {
+    if list.len() == 0 {
+        return empty.into();
     }
     let width = list.len().to_string().len();
-    list.iter()
-        .enumerate()
-        .map(|(i, prompt)| {
-            let prompt = prompt.replace('\n', " ");
-            format!("{:>width$}. {prompt}\n", i + 1)
-        })
-        .collect()
+    list.enumerate().map(|(i, text)| format!("{:>width$}. {}\n", i + 1, text.replace('\n', " "))).collect()
 }
 
 /// Uma conexão numa linha: nome, transporte, onde vale e avisos.

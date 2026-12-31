@@ -12,6 +12,7 @@
 //! - a `suggest_task` e a `wrap_up`, se ela fala com o usuário e ele deixou cada uma ligada (`Manager::closing_tools`);
 //! - as `watch*`, se ela pode acompanhar tarefas que não delegou (`Manager::uses_watches`, ADR 0079);
 //! - as de propor o plano, se é uma orquestração direta sem plano aprovado (`Manager::uses_direct_tools`, ADR 0076);
+//! - a `approval_request`, se é a execução de um bot que ninguém pediu (`Manager::uses_approval_requests`, ADR 0109);
 //! - a `update_plan`, se a CLI usa a do agent-vision (`Manager::uses_plan_tool`);
 //! - as dos servidores MCP HTTP do preset (`TaskSpec::mcp_servers`, `Manager::uses_mcp_servers`), com
 //!   o prefixo `<nome>__`. O token de cada um sai de uma variável de ambiente do daemon e também nunca
@@ -192,6 +193,10 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
     // A conversa do assistente (ADR 0039): a marca é do daemon e a tarefa não tem mãe.
     if Manager::uses_assistant_tools(&task) {
         out.sources.push(Box::new(crate::assistant_tools::AssistantSource { manager: s.manager.clone(), task: id }));
+    }
+    // O bot que ninguém chamou (ADR 0109): o que ele não faz sozinho vira um pedido ao usuário.
+    if Manager::uses_approval_requests(&task) {
+        out.sources.push(Box::new(crate::assistant_tools::ApprovalSource { manager: s.manager.clone(), task: id }));
     }
     // A orquestração direta que ainda não tem plano aprovado (ADR 0076). Depois, as de delegação acima.
     if direct {
@@ -645,6 +650,53 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
         assert!(after.iter().any(|n| n == "delegate") && after.iter().any(|n| n == "finish_work_item"), "{after:?}");
         assert!(!after.iter().any(|n| n == "plan_propose"), "{after:?}");
         assert!(av_core::assistant::TOOLS.iter().all(|t| !after.iter().any(|n| n == t.name)), "{after:?}");
+    }
+
+    /// O bot que ninguém chamou (ADR 0109) recebe a ferramenta que pede o clique e nenhuma do assistente. O token da execução dele não
+    /// lista a caixa nem responde ao próprio pedido: só o mestre.
+    #[tokio::test]
+    async fn bot_pede_pelo_mcp_e_so_o_token_mestre_responde() {
+        use av_core::bots::{BotInput, BotRunInput, RunSource};
+        let dir = tempfile::tempdir().unwrap();
+        let cli = av_fake_cli::sh(&dir.path().join("claude"), r#"cat > /dev/null
+echo '{"type":"system","subtype":"init","session_id":"s","model":"m"}'
+echo '{"type":"result","subtype":"success","result":"ok"}'"#);
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(av_core::AgentKind::ClaudeCode, cli)].into()).unwrap();
+        let folder = dir.path().join("loja");
+        std::fs::create_dir_all(&folder).unwrap();
+        let project = manager.add_project(folder.to_str().unwrap(), None).unwrap();
+        let bot = manager.save_bot(None, BotInput { name: "Cuida do CI".into(), home_project: Some(project.id), ..BotInput::default() }).unwrap();
+        let run = manager.bot_run(bot.id, BotRunInput { prompt: "olhe".into(), source: RunSource::Schedule, ..BotRunInput::default() }).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        let (uri, token) = (format!("/mcp/{}", run.id), manager.issue_task_token_for_tests(run.id));
+
+        let listed = rpc(&app, &uri, &token, "tools/list", json!({})).await;
+        let names: Vec<&str> = listed["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+        assert!(names.contains(&"approval_request"), "{names:?}");
+        assert!(av_core::assistant::TOOLS.iter().all(|t| !names.contains(&t.name)), "{names:?}");
+
+        let ask = json!({ "action": "task_delegate", "why": "O teste de login falha desde ontem.", "prompt": "Conserte o teste de login" });
+        let asked = rpc(&app, &uri, &token, "tools/call", json!({ "name": "approval_request", "arguments": ask })).await;
+        assert_eq!(asked["result"]["isError"], false, "{asked}");
+        let again = rpc(&app, &uri, &token, "tools/call", json!({ "name": "approval_request", "arguments": ask })).await;
+        assert_eq!(again["result"]["isError"], true, "{again}");
+        assert_eq!(manager.list_tasks(100, None, &Default::default()).unwrap().len(), 1, "nada executa antes do clique");
+
+        let (status, inbox) = http(&app, "GET", "/api/approvals", crate::TEST_TOKEN, json!(null)).await;
+        assert_eq!((status, inbox.as_array().map(Vec::len), inbox[0]["task"]["id"].as_str()), (200, Some(1), Some(run.id.to_string().as_str())), "{inbox}");
+        let action = &inbox[0]["actions"][0];
+        assert_eq!((action["tool"].as_str(), action["reason"].as_str()), (Some("task_delegate"), ask["why"].as_str()), "{action}");
+        assert!(action["expires_at"].is_string(), "{action}");
+
+        let actions = format!("/api/tasks/{}/assistant/actions", run.id);
+        let decide = format!("{actions}/{}", action["id"].as_str().unwrap());
+        for (method, path) in [("GET", "/api/approvals"), ("GET", &actions), ("POST", &decide)] {
+            assert!(matches!(http(&app, method, path, &token, json!({ "approve": true })).await.0, 401 | 403), "{method} {path}");
+        }
+        let done = http(&app, "POST", &decide, crate::TEST_TOKEN, json!({ "approve": true })).await;
+        assert_eq!((done.0, done.1["state"].as_str(), done.1["decided_by"].as_str()), (200, Some("done"), Some("user")), "{}", done.1);
+        assert_eq!(manager.list_tasks(100, None, &Default::default()).unwrap().len(), 2);
+        assert_eq!(http(&app, "GET", "/api/approvals", crate::TEST_TOKEN, json!(null)).await.1, json!([]));
     }
 
     async fn http(app: &axum::Router, method: &str, path: &str, token: &str, body: Value) -> (u16, Value) {

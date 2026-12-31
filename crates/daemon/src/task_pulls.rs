@@ -4,18 +4,26 @@
 //! volta, atualiza os PRs e as issues ligados às conversas recentes (`Manager::watch_links`, ADR 0069).
 //!
 //! Regras:
+//! - **O que está andando vai em toda volta**: o pull request com um check rodando. O que parou desacelera sem ninguém olhando
+//!   (`presence.rs`), e as issues, que são quase todas as consultas e mudam pouco, vão a cada [`ISSUES_EVERY`] voltas (ADR 0107).
 //! - Só consulta: a vigia nunca publica, nunca manda mensagem ao agent e nunca mexe na worktree.
 //! - Uma tarefa por vez, com a falha de uma (sem rede, provedor sem login) só no log de depuração.
 //! - Intervalo 0 desliga; o mínimo é [`MIN_WATCH_SECS`], para não bater no limite da API.
 
-use std::time::Duration;
+use std::sync::Arc;
 
 use av_core::Manager;
+use av_core::manager::PullRound;
+use tokio::time::Instant;
+
+use crate::presence::{Pace, Presence};
 
 /// Intervalo padrão da vigia, em segundos.
 pub const DEFAULT_WATCH_SECS: u64 = 120;
 /// O menor intervalo aceito.
 pub const MIN_WATCH_SECS: u64 = 30;
+/// Quantas voltas entre uma leitura das issues e a seguinte.
+const ISSUES_EVERY: u32 = 5;
 
 /// O intervalo pedido em `AV_TASK_PR_WATCH_SECS`: 0 desliga, o resto respeita o mínimo.
 pub(crate) fn watch_interval_from(value: Option<&str>) -> u64 {
@@ -26,9 +34,9 @@ pub(crate) fn watch_interval_from(value: Option<&str>) -> u64 {
     }
 }
 
-async fn watch_once(manager: &Manager) {
+async fn watch_once(manager: &Manager, round: PullRound) {
     let listing = manager.clone();
-    let tasks = match tokio::task::spawn_blocking(move || listing.tasks_with_moving_pull()).await {
+    let tasks = match tokio::task::spawn_blocking(move || listing.tasks_with_moving_pull(round)).await {
         Ok(Ok(tasks)) => tasks,
         Ok(Err(e)) => return tracing::warn!("vigia dos pull requests: {e}"),
         Err(e) => return tracing::warn!("vigia dos pull requests: {e}"),
@@ -38,22 +46,35 @@ async fn watch_once(manager: &Manager) {
             tracing::debug!(%task, "pull request da tarefa não consultado: {e}");
         }
     }
-    if let Err(e) = manager.watch_links().await {
+    if let Err(e) = manager.watch_links(round).await {
         tracing::warn!("vigia dos vínculos das conversas: {e}");
     }
 }
 
 /// O laço da vigia (nada com o intervalo 0).
-pub(crate) fn spawn_watch(manager: Manager, secs: u64) -> Option<tokio::task::JoinHandle<()>> {
+pub(crate) fn spawn_watch(manager: Manager, secs: u64, presence: Arc<Presence>) -> Option<tokio::task::JoinHandle<()>> {
     if secs == 0 {
         return None;
     }
     Some(tokio::spawn(async move {
-        let mut tick = tokio::time::interval(Duration::from_secs(secs));
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut pace = Pace::new(presence, secs);
+        let (mut last, mut settled, mut issues) = (None, None, None);
         loop {
-            tick.tick().await;
-            av_core::origin::scope(av_core::plugin_usage::UsageOrigin::Watch, watch_once(&manager)).await;
+            pace.next().await;
+            // Quem voltou a olhar logo depois de uma volta não pede outra.
+            if !pace.due(last, 1, true) {
+                continue;
+            }
+            let round = PullRound { settled: pace.due(settled, 1, false), issues: pace.due(issues, ISSUES_EVERY, false) };
+            let now = Some(Instant::now());
+            last = now;
+            if round.settled {
+                settled = now;
+            }
+            if round.issues {
+                issues = now;
+            }
+            av_core::origin::scope(av_core::plugin_usage::UsageOrigin::Watch, watch_once(&manager, round)).await;
         }
     }))
 }

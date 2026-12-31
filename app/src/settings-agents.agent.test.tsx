@@ -77,6 +77,8 @@ test("o problema de uma CLI, na aba Sistema, leva à instalação dela, com o ca
     { kind: "codex", label: "Codex", binary: "codex", requested: "/opt/sem-codex/codex", source: "env", env_var: "AV_CODEX_BIN", path: null, available: false },
   ]);
   vi.spyOn(api, "systemTools").mockRejectedValue(new Error("fora"));
+  vi.mocked(api.problems).mockResolvedValue({ checked_at: null, problems: [{ id: "cli_configured:codex", severity: "error", text: "", remedies: [],
+    kind: "cli_configured", agent: "codex", name: "Codex", env: "AV_CODEX_BIN", path: "/opt/sem-codex/codex" }] });
   openTab("Sistema");
   fireEvent.click(await view.findByRole("button", { name: "Verificar novamente" }));
   fireEvent.click(await view.findByRole("button", { name: /Codex: AV_CODEX_BIN aponta para/ }));

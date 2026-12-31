@@ -46,8 +46,18 @@ menos os `task_partial`. Cada `watch` substitui a lista inteira. O daemon respon
 Com isso o cliente busca o que foi gravado antes de passar a recebê-las
 (`GET /api/tasks/{id}/events?after=`). O app manda a lista das tarefas com a conversa ou a atividade
 recente no cache do Query e a refaz quando uma entra ou sai (`useDaemonSync` em `app/src/lib/daemon/realtime.ts`).
-Um id inválido na lista é ignorado, e os outros valem. Uma mensagem de texto que não seja um `watch` válido é
-ignorada inteira.
+Um id inválido na lista é ignorado, e os outros valem.
+
+### `presence`: se há alguém olhando
+
+```json
+{ "kind": "presence", "looking": true }
+```
+
+O app diz quando a janela passa a ser vista e usada, e quando deixa de ser (`app/src/lib/presence.ts`). Sem nenhuma conexão com `looking: true`, o daemon
+[lê menos as fontes de fora](ambiente.md) (`AV_IDLE_WATCH_FACTOR`). A conexão que fecha deixa de contar. Só vale com o token mestre, e não há resposta.
+
+Uma mensagem de texto que não seja um `watch` nem uma `presence` válida é ignorada inteira.
 
 Cada mensagem tem `kind` e, quando há dados, `data`:
 
@@ -63,6 +73,7 @@ Cada mensagem tem `kind` e, quando há dados, `data`:
 | `task_deleted` | o id da tarefa | A tarefa foi apagada. |
 | `task_note` | `{parent, child}` | Uma subtarefa avisou quem a delegou (`notify_parent` ou `report_finding`). O cliente relê `GET /api/tasks/{id}/notes` das duas. |
 | `task_watches` | `{task_id}` | As [esperas](../guias/orquestracao.md#esperar-algo-que-não-foi-delegado) de uma conversa mudaram. O cliente relê `GET /api/tasks/{id}/watches`. Um turno que abre ou acaba também as muda, e aí só vem o `task_updated`. |
+| `assistant_actions` | `{task_id}` | Um pedido do assistente, de uma orquestração direta ou de um bot foi criado ou respondido. O cliente relê `GET /api/tasks/{id}/assistant/actions` e `GET /api/approvals`. O vencimento não avisa: ele aparece na leitura seguinte. Só para o token mestre. |
 | `task_commands` | `{task_id}` | Um [comando executado pela conversa](../guias/app/terminais.md#executar-um-comando-da-conversa) andou: saída nova, fim, envio. No máximo a cada 80 ms. O cliente relê `GET /api/tasks/{id}/commands`. Só para o token mestre. |
 | `workflows_changed` | (nenhum) | Um workflow foi criado, salvo ou apagado. Só a quem tem `workflows:read`. |
 | `workflow_run_changed` | `{run, notice?}` | Uma execução de workflow andou. `notice` (`{workflow, status, detail}`) vem quando ela espera uma resposta ou acaba. Só a quem tem `workflows:read`. |
@@ -70,6 +81,7 @@ Cada mensagem tem `kind` e, quando há dados, `data`:
 | `presets_changed` | (nenhum) | Presets criados, editados ou apagados. |
 | `limits_updated` | `AgentLimits` `{agent, account?, limits, plan?, updated_at}` | Um agent informou novos limites de uso do plano. |
 | `panels_changed` | (nenhum) | A opção de [painéis](paineis.md) mudou. O cliente relê `GET /api/system`. Só para o token mestre. |
+| `preferences_changed` | (nenhum) | As [preferências para os agents](../guias/app/delegar.md#preferências-para-os-agents) mudaram. O cliente relê `GET /api/preferences`. Só para o token mestre. |
 | `run_defaults_changed` | (nenhum) | Os [padrões de execução](api-rest.md#padroes-de-execucao) mudaram. O cliente relê `GET /api/run-defaults` e `GET /api/run-choice`. Só para o token mestre. |
 | `subtask_limits_changed` | (nenhum) | Os [limites de subtarefas](configuracoes-do-app.md#limites-de-subtarefas) mudaram. O cliente relê `GET /api/system`. Só para o token mestre. |
 | `sessions_changed` | `[{agent, id, root?}]` | Sessões locais das CLIs que ganharam conteúdo na última passada do indexador. `root` aparece numa sessão filha: é o ancestral da lista onde o uso dela soma (estatísticas e comunicação mudam lá também). |

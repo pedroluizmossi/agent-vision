@@ -646,7 +646,8 @@ Cada linha mostra o número, o título, o estado e o repositório; clique para a
 falta para mesclar: conflito com a branch de destino, o CI (com os checks que falharam, cada um com o seu link) e a revisão. Num PR mesclado, ela diz se ele entrou com o
 CI passando, falhando ou ainda rodando, com os mesmos links; vale o CI do último commit do PR, e não o da branch de destino. Todo PR mostra ainda o tamanho, em linhas e arquivos. O que o
 provedor não informa fica de fora. Passe o mouse no título para ver o repositório completo e o motivo do vínculo. O estado vem do
-[provedor](../../referencia/provedores.md) e se atualiza de tempos em tempos enquanto o PR ou a issue está em aberto, ou até o CI de um PR mesclado terminar. **Consultar agora** atualiza na hora.
+[provedor](../../referencia/provedores.md) e se atualiza de tempos em tempos enquanto o PR ou a issue está em aberto, ou até o CI de um PR mesclado terminar. As
+issues são relidas menos vezes que os PRs, e tudo fica mais espaçado [sem ninguém usando o app](../../referencia/ambiente.md). **Consultar agora** atualiza na hora.
 
 Use o **X** para tirar um da conversa: ele não volta sozinho. **Vincular outro** inclui um pelo endereço. A seção só aparece quando
 há algum vínculo, só lê do provedor e não muda o item de origem. O PR da worktree continua em **Ambiente**.
@@ -660,13 +661,15 @@ de uso, login, rede, contexto ou tempo máximo). A tela da tarefa explica e ofer
 
 | Causa | Ação oferecida |
 | --- | --- |
-| limite de uso, rede | **Reenviar** |
-| login | o comando de login da CLI para copiar (`claude /login`, `codex login`, `omp`) e **Reenviar** |
+| limite de uso | **Reenviar** ou [**Continuar com outro agent**](sessoes.md#continuar-com-outro-agent) |
+| rede | **Reenviar** |
+| login | **Fazer login**, que abre um terminal com o comando da CLI já na conta da tarefa (também dá para copiar), e depois **Reenviar** |
 | contexto acabou | **Nova tarefa com resumo** |
 | tempo máximo | **Editar e reenviar** (reenviar igual repetiria o mesmo limite) |
 
-A causa também aparece no cartão do quadro, na lateral, na tela Tarefas, na comparação, em **Precisa de
-atenção** (visão geral), na notificação, no webhook e na CLI (`av ps`, `av show`, `av wait`).
+A causa também aparece no cartão do quadro, na lateral, na tela Tarefas, na comparação, na notificação, no webhook e na CLI (`av ps`,
+`av show`, `av wait`). **Sua atenção**, no Início, e [**Aguardando você**](README.md#aguardando-você) trazem os mesmos botões, e o
+`av doctor` lista as falhas sem reenvio com o que resolve cada uma.
 
 ### Continuar quando o limite renovar
 

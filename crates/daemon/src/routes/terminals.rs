@@ -69,7 +69,7 @@ async fn create_terminal(State(s): State<AppState>, Json(mut spec): Json<Termina
             .ok_or_else(|| error(StatusCode::BAD_REQUEST, &format!("{} não encontrado no PATH", agent.binary())))?,
         // Um shell solto roda qualquer comando: só em pastas que o daemon conhece.
         None => {
-            if !known_dir(&s.manager, &spec.cwd).await? {
+            if !known_dir(&s, &spec.cwd).await? {
                 return Err(error(StatusCode::FORBIDDEN, "o terminal só abre em pastas de projetos ou de tarefas").into());
             }
             terminal::shell_program()
@@ -81,7 +81,7 @@ async fn create_terminal(State(s): State<AppState>, Json(mut spec): Json<Termina
 
 /// "Executar" da conversa (ADR 0068): roda o comando num shell livre que já está nesta pasta (200) ou num novo (201).
 async fn run_command(State(s): State<AppState>, Json(request): Json<RunRequest>) -> ApiResult {
-    if !known_dir(&s.manager, &request.cwd).await? {
+    if !known_dir(&s, &request.cwd).await? {
         return Err(error(StatusCode::FORBIDDEN, "o terminal só abre em pastas de projetos ou de tarefas").into());
     }
     if let Some(task) = request.report.as_ref().map(|report| report.task_id) {
@@ -225,14 +225,14 @@ fn terminal_error(failed: TerminalError) -> super::ApiError {
     }
 }
 
-/// A pasta é de um projeto cadastrado (ou está dentro de um) ou de uma worktree de tarefa.
-async fn known_dir(manager: &Manager, cwd: &str) -> Result<bool, ManagerError> {
-    let cwd = cwd.to_owned();
-    blocking(manager, move |manager| {
+/// A pasta é de um projeto cadastrado (ou está dentro de um), de uma worktree de tarefa ou das conversas do assistente.
+async fn known_dir(s: &AppState, cwd: &str) -> Result<bool, ManagerError> {
+    let (cwd, assistant) = (cwd.to_owned(), super::assistant::assistant_dir(&s.system.db_path));
+    blocking(&s.manager, move |manager| {
         // Caminho canônico sem a forma estendida do Windows, como o da pasta do projeto (`av_core::paths`).
         let Ok(dir) = av_core::paths::canonicalize(&cwd) else { return Ok(false) };
-        let worktrees = av_core::paths::canonicalize(manager.worktrees_dir()).ok();
-        Ok(worktrees.is_some_and(|w| av_core::paths::path_within(&dir, &w))
+        let own = [manager.worktrees_dir().to_path_buf(), assistant];
+        Ok(own.iter().filter_map(|root| av_core::paths::canonicalize(root).ok()).any(|root| av_core::paths::path_within(&dir, &root))
             || manager.projects()?.iter().any(|p| av_core::paths::path_within(&dir, std::path::Path::new(&p.path))))
     })
     .await

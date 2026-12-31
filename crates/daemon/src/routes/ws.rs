@@ -1,5 +1,6 @@
 //! WebSocket do barramento (`/api/ws`): repassa as `BusMessage` do `Manager` ao cliente. O cliente
-//! pode dizer de quais tarefas quer os eventos (`watch`), para não receber o log de todas.
+//! pode dizer de quais tarefas quer os eventos (`watch`), para não receber o log de todas, e se alguém está olhando a
+//! janela dele (`presence`), que dá o ritmo das vigias.
 
 use std::collections::{HashMap, HashSet};
 
@@ -47,6 +48,17 @@ fn parse_watch(text: &str) -> Option<HashSet<Uuid>> {
     (watch.kind == "watch").then(|| watch.tasks.iter().filter_map(|id| id.parse().ok()).collect())
 }
 
+/// O que o cliente disse com `{"kind":"presence","looking":...}`. `None` se a mensagem não é uma `presence` válida.
+fn parse_presence(text: &str) -> Option<bool> {
+    #[derive(serde::Deserialize)]
+    struct Presence {
+        kind: String,
+        looking: bool,
+    }
+    let presence: Presence = serde_json::from_str(text).ok()?;
+    (presence.kind == "presence").then_some(presence.looking)
+}
+
 /// Um job só vai a quem tem o escopo dele ([`super::jobs::visible`]); os avisos de sugestões de serviço e dos
 /// limites de subtarefas seguem as rotas deles, só do token mestre. Após o primeiro `watch`, os `task_event` ficam
 /// restritos às tarefas pedidas. As respostas parciais sempre exigem que a tarefa esteja no `watch`.
@@ -54,7 +66,7 @@ fn wanted(caller: &Caller, watching: Option<&HashSet<Uuid>>, msg: &BusMessage) -
     match (watching, msg) {
         (_, BusMessage::JobChanged(job)) => super::jobs::visible(caller, job),
         (_, BusMessage::ServiceSuggestionsChanged { .. } | BusMessage::ServicesChanged | BusMessage::PluginsChanged | BusMessage::PackagesChanged
-            | BusMessage::SubtaskLimitsChanged | BusMessage::RunDefaultsChanged | BusMessage::PanelsChanged
+            | BusMessage::SubtaskLimitsChanged | BusMessage::RunDefaultsChanged | BusMessage::PanelsChanged | BusMessage::PreferencesChanged
             | BusMessage::TaskCommands { .. }) => {
             caller.is_master()
         }
@@ -102,6 +114,8 @@ async fn stream_bus(mut socket: WebSocket, state: AppState, caller: Caller) {
         return;
     }
     let mut watching: Option<HashSet<Uuid>> = None;
+    // Só o app do dono: um token de fora não muda o ritmo das consultas.
+    let mut viewer = caller.is_master().then(|| state.presence.viewer());
     loop {
         tokio::select! {
             // Antes do barramento: revogado, nem o que já estava na fila sai.
@@ -130,6 +144,9 @@ async fn stream_bus(mut socket: WebSocket, state: AppState, caller: Caller) {
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
                 Some(Ok(Message::Text(text))) => {
+                    if let (Some(looking), Some(viewer)) = (parse_presence(&text), viewer.as_mut()) {
+                        viewer.set(looking);
+                    }
                     let Some(tasks) = parse_watch(&text) else { continue };
                     let added: Vec<Uuid> = match &watching {
                         Some(old) => tasks.difference(old).copied().collect(),
@@ -186,6 +203,8 @@ mod tests {
         let mixed = parse_watch(&format!(r#"{{"kind":"watch","tasks":["","nao-e-id","{mine}"]}}"#));
         assert_eq!(mixed, Some(HashSet::from([mine])));
         assert!(parse_watch("ping").is_none());
+        let said = [r#"{"kind":"presence","looking":true}"#, r#"{"kind":"presence"}"#, r#"{"kind":"watch","tasks":[],"looking":true}"#].map(parse_presence);
+        assert_eq!(said, [Some(true), None, None]);
     }
 
     #[test]
@@ -221,7 +240,7 @@ mod tests {
             assert!(wanted(&reader("stats:read"), None, &event));
             assert!(!wanted(&reader("events:read"), None, &event));
         }
-        for event in [BusMessage::PluginsChanged, BusMessage::PackagesChanged, BusMessage::ServicesChanged, BusMessage::SubtaskLimitsChanged, BusMessage::RunDefaultsChanged, BusMessage::PanelsChanged, BusMessage::TaskCommands { task_id: Uuid::new_v4() }] {
+        for event in [BusMessage::PluginsChanged, BusMessage::PackagesChanged, BusMessage::ServicesChanged, BusMessage::SubtaskLimitsChanged, BusMessage::RunDefaultsChanged, BusMessage::PanelsChanged, BusMessage::PreferencesChanged, BusMessage::TaskCommands { task_id: Uuid::new_v4() }] {
             assert!(wanted(&Caller::Master, None, &event));
             assert!(!wanted(&reader("events:read"), None, &event));
             assert!(!wanted(&reader("stats:read"), None, &event));

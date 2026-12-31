@@ -97,6 +97,11 @@ export function AutomationRows({ info }: { info: SystemInfo }) {
         </SystemRow>
       )}
       {watches.map(([id, secs]) => secs != null && <SystemRow key={id} id={id}>{every(t, secs)}</SystemRow>)}
+      {info.idle_watch_factor != null && (
+        <SystemRow id="idleWatch" detail={t("settings.system.idleWatchHint")}>
+          {info.idle_watch_factor > 1 ? t("settings.system.idleWatchValue", { factor: count(info.idle_watch_factor) }) : t("settings.system.idleWatchSame")}
+        </SystemRow>
+      )}
       {repoStatusSecs != null && (
         <SystemRow id="repoStatusCache">{cacheFor(t, repoStatusSecs)}</SystemRow>
       )}

@@ -143,6 +143,16 @@ pub struct PullChecks {
     pub failing: Vec<PullCheck>,
 }
 
+impl PullChecks {
+    /// Como os checks acabaram: `Some(false)` já na primeira falha; `None` com algum ainda rodando, ou sem nenhum.
+    pub fn ended(&self) -> Option<bool> {
+        if self.failed > 0 {
+            return Some(false);
+        }
+        (self.pending == 0 && self.passed > 0).then_some(true)
+    }
+}
+
 /// O que um pull request mostra ainda muda: ele está aberto, ou foi mesclado com checks rodando.
 pub fn pull_moves(state: crate::bots::PublishedState, checks: Option<&PullChecks>) -> bool {
     use crate::bots::PublishedState;

@@ -111,7 +111,7 @@ test("importa presets, modelos e bots de um arquivo JSON e mostra os avisos", as
   vi.spyOn(api, "worktrees").mockResolvedValue({ open: [], orphans: [] });
   const imported = vi.spyOn(api, "importConfig").mockResolvedValue({
     presets_created: 1, presets_updated: 1, projects_updated: 1,
-    label_rules_added: 2, favorites_added: 3, connections_created: 2, skills_created: 1,
+    label_rules_added: 2, favorites_added: 3, preferences_added: 1, connections_created: 2, skills_created: 1,
     links_created: 1, links_updated: 0, bots_created: 1, bots_updated: 1, schedules_created: 2, schedules_updated: 0,
     warnings: ["projeto /x: não está cadastrado aqui", "vínculo API → portal: o projeto /docs não está cadastrado aqui; ficou de fora"],
   });
@@ -135,6 +135,7 @@ test("importa presets, modelos e bots de um arquivo JSON e mostra os avisos", as
   await waitFor(() => expect(imported).toHaveBeenCalledWith({ version: 1, presets: [] }));
   expect(await dialog.findByText(/Importados 2 presets e as configurações de 1 projetos\./)).toBeTruthy();
   expect(dialog.getByText(/Acrescentadas 2 regras de etiqueta automática e 3 prompts favoritos\./)).toBeTruthy();
+  expect(dialog.getByText(/Acrescentada 1 preferência para os agents\./)).toBeTruthy();
   expect(dialog.getByText(/Criadas 2 conexões, desligadas até você revisar, e 1 skills\./)).toBeTruthy();
   expect(dialog.getByText(/projeto \/x: não está cadastrado/)).toBeTruthy();
   expect(dialog.getByText(/Importados 2 bots, 1 vínculos e 2 agendamentos\./)).toBeTruthy();

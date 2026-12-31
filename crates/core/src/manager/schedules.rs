@@ -159,8 +159,8 @@ impl Manager {
         Ok(schedules)
     }
 
-    /// Cria (`id` vazio) ou altera um agendamento.
-    pub fn save_schedule(&self, id: Option<Uuid>, input: ScheduleInput) -> Result<Schedule> {
+    /// O que o usuário mandou, conferido e na forma guardada, com `enabled` decidido. `existing`: o que ele muda.
+    pub(super) fn checked_schedule(&self, input: ScheduleInput, existing: Option<&Schedule>, now: DateTime<Utc>) -> Result<ScheduleInput> {
         let name = input.name.trim().to_owned();
         let chars = name.chars().count();
         if chars == 0 || chars > MAX_NAME || name.chars().any(char::is_control) {
@@ -168,22 +168,43 @@ impl Manager {
         }
         let recurrence = input.recurrence.normalized().map_err(ManagerError::Invalid)?;
         let target = normalized_target(input.target)?;
-        // Com a trava, ninguém dispara nem grava no meio: `existing` é o estado de agora.
-        let _claim = id.map(|id| self.inner.claims.lock(id));
-        let now = Utc::now();
-        let existing = id.map(|id| self.schedule(id)).transpose()?;
-        let enabled = input.enabled.or(existing.as_ref().map(|s| s.enabled)).unwrap_or(true);
+        let enabled = input.enabled.or(existing.map(|s| s.enabled)).unwrap_or(true);
         // Desligado não precisa de alvo que exista: dá para desligar o agendamento cujo bot ou projeto foi apagado.
         if enabled {
-            self.check_schedule_target(&target, existing.as_ref().map(|s| &s.target))?;
+            self.check_schedule_target(&target, existing.map(|s| &s.target))?;
         }
         if enabled
             && let Recurrence::Once { at } = &recurrence
             && *at <= now
-            && existing.as_ref().is_none_or(|s| s.recurrence != recurrence || !s.enabled)
+            && existing.is_none_or(|s| s.recurrence != recurrence || !s.enabled)
         {
             return Err(invalid("a data do agendamento já passou"));
         }
+        Ok(ScheduleInput { name, enabled: Some(enabled), recurrence, target, ..input })
+    }
+
+    /// Cria (`id` vazio) ou altera um agendamento.
+    pub fn save_schedule(&self, id: Option<Uuid>, input: ScheduleInput) -> Result<Schedule> {
+        self.save_schedule_over(id, input, None)
+    }
+
+    /// Altera o agendamento só se ele ainda é o `seen`: aprovar um pedido do assistente não desfaz o que o usuário mudou depois dele.
+    pub(super) fn save_seen_schedule(&self, id: Uuid, input: ScheduleInput, seen: &ScheduleInput) -> Result<Schedule> {
+        self.save_schedule_over(Some(id), input, Some(seen))
+    }
+
+    fn save_schedule_over(&self, id: Option<Uuid>, input: ScheduleInput, seen: Option<&ScheduleInput>) -> Result<Schedule> {
+        // Com a trava, ninguém dispara nem grava no meio: `existing` é o estado de agora.
+        let _claim = id.map(|id| self.inner.claims.lock(id));
+        let now = Utc::now();
+        let existing = id.map(|id| self.schedule(id)).transpose()?;
+        if let (Some(seen), Some(existing)) = (seen, &existing)
+            && existing.input() != *seen
+        {
+            return Err(ManagerError::Conflict("o agendamento mudou desde o pedido: peça de novo".into()));
+        }
+        let ScheduleInput { name, enabled, recurrence, target, catch_up, skip_if_running } = self.checked_schedule(input, existing.as_ref(), now)?;
+        let enabled = enabled.unwrap_or(true);
         let apply = |schedule: &mut Schedule| {
             let recalc = schedule.recurrence != recurrence || !schedule.enabled || schedule.next_run.is_none();
             schedule.name = name.clone();
@@ -193,8 +214,8 @@ impl Manager {
                 schedule.last_error = None;
             }
             schedule.target = target.clone();
-            schedule.catch_up = input.catch_up.unwrap_or(schedule.catch_up);
-            schedule.skip_if_running = input.skip_if_running.unwrap_or(schedule.skip_if_running);
+            schedule.catch_up = catch_up.unwrap_or(schedule.catch_up);
+            schedule.skip_if_running = skip_if_running.unwrap_or(schedule.skip_if_running);
             if !enabled {
                 schedule.next_run = None;
             } else if recalc {

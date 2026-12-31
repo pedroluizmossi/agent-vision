@@ -18,9 +18,9 @@ você pode mover ou esconder os blocos.
 - **Resumo do trabalho** mostra os totais de tarefas em execução e concluídas do cabeçalho e quantos
   itens aparecem em **Sua atenção**. Com o custo de hoje ligado, as barras mostram o gasto dos últimos
   sete dias, incluindo hoje. Passe o mouse para ver cada valor ou abra [Uso](uso.md).
-- **Agora** reúne duas listas. As pendências e as execuções vêm do histórico inteiro, mesmo antes de carregar as páginas antigas, e incluem os chats. **Sua atenção** prioriza pedidos de permissão, falhas ainda sem reenvio,
+- **Agora** reúne duas listas. As pendências e as execuções vêm do histórico inteiro, mesmo antes de carregar as páginas antigas, e incluem os chats. **Sua atenção** começa pelos [pedidos de aprovação](README.md#aguardando-você) e prioriza pedidos de permissão, falhas ainda sem reenvio,
   perguntas, entregas retidas, revisões e decisões de planejamento. **Ver pedido** e **Responder** abrem
-  a tarefa. **Revisar** abre as mudanças da worktree e **Reenviar** cria uma nova tentativa.
+  a tarefa. **Revisar** abre as mudanças da worktree, e a falha traz [o que a resolve](tarefa.md#falhas), como **Reenviar** ou **Fazer login**.
   **Em andamento** mostra a fila e a atividade mais recente das outras tarefas, com acesso ao mural ao vivo.
 - **Concluídas recentemente** mostra até cinco tarefas e conversas pelo horário de término, sem repetir as que
   aguardam revisão ou resposta. **Agents** aparece quando falta alguma CLI.

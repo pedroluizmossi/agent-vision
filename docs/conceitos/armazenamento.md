@@ -96,7 +96,7 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `task_reads` | `reader`, `child`, `turn` | O fim (turno) de cada tarefa que `wait`, `result` ou uma entrega já mostrou a quem a delegou: o id da tarefa ou `terminal:<sessão>`. |
 | `task_notes` | `id`, `parent`, `child`, `text`, `urgent`, `created_at`, `read_at`, `sending`, `severity`, `woke`, `sibling` | Os [avisos e achados](../guias/orquestracao.md#avisos-e-achados-no-meio-do-trabalho) de subtarefas para quem as delegou. `read_at` marca o que foi mostrado no `wait`, no meio do turno ou num turno de entrega; `sending`, o que saiu e a CLI ainda não confirmou. `severity` só existe num achado, e `woke` guarda o turno que ele abriu num pai parado. Com `sibling`, `parent` é a irmã que recebe; o que ela não leu passa a quem delegou as duas. Apagar a tarefa apaga os avisos que ela mandou e recebeu. |
 | `task_watches` | `id`, `waiter`, `target`, `title`, `state`, `outcome`, `deadline`, `reason`, `sent_turn`, `woken`, `created_at`, `updated_at`, `service`, `pull` | O que cada conversa [espera de fora](../guias/orquestracao.md#esperar-algo-que-não-foi-delegado). `state`: `waiting`, `ready`, `sending`, `held`, `delivered` ou `cancelled`. `woken` conta os turnos abertos por avisos desde a última mensagem do usuário. Apagar a conversa apaga as esperas dela; apagar o alvo as deixa prontas, com `outcome` `deleted`. Com `service`, o alvo é a execução de um serviço ([aviso de queda](../guias/servicos.md#aviso-de-queda)). Com `pull`, são os checks do pull request nesse endereço. |
-| `assistant_actions` | `id`, `task_id`, `tool`, `summary`, `arguments`, `state`, `reason`, `result`, `decided_by`, `created_at`, `decided_at` | As mudanças que o [assistente](../guias/app/assistente.md) pediu em cada conversa: o que esperou o clique e o que executou direto. Guarda também a proposta de plano de uma [orquestração direta](../guias/app/assistente.md#orquestração-direta). É o que o app mostra na conversa e o que o teto por hora conta. Some com a conversa. |
+| `assistant_actions` | `id`, `task_id`, `tool`, `summary`, `arguments`, `state`, `reason`, `result`, `decided_by`, `created_at`, `decided_at`, `expires_at` | As mudanças que o [assistente](../guias/app/assistente.md) pediu em cada conversa: o que esperou o clique e o que executou direto. Guarda também a proposta de plano de uma [orquestração direta](../guias/app/assistente.md#orquestração-direta) e o que um [bot](../guias/app/bots.md#pedidos-de-aprovação) pediu. É o que o app mostra na conversa e o que o teto por hora conta. Some com a conversa. |
 | `search` | | O índice de busca de texto ([abaixo](#busca-fts5)). |
 | `vault_names` | `name`, `created_at` | Nomes cadastrados no [cofre](../guias/conexoes.md#cofre). O valor fica no chaveiro do sistema. |
 | `vault_events` | `id`, `name`, `action`, `at` | Últimas 100 mudanças por nome, sem valores. O histórico sobrevive à exclusão. |
@@ -160,6 +160,7 @@ Chaves conhecidas de `settings`:
 | `worktree_include` | Se as worktrees novas recebem os arquivos do [`.worktreeinclude`](worktrees.md#arquivos-que-o-git-ignora): `true` ou `false`. Sem a chave, ligado. |
 | `model_levels` | Quem atende cada [nível de modelo](../guias/niveis-de-modelo.md). |
 | `favorite_prompts` | Os prompts favoritos. |
+| `preferences` | As [preferências para os agents](../guias/app/delegar.md#preferências-para-os-agents): `[{id, text, source, created_at}]`. |
 | `label_rules` | As regras de etiqueta automática. |
 | `skills` | Onde cada skill da biblioteca vale: `{<nome>: {everywhere, terminal}}`. O conteúdo das skills fica fora do banco ([abaixo](#fora-do-banco)). |
 | `skill_sources` | De onde veio cada skill importada: `{<nome>: {origin, place, place_name?, path, hash, imported_at}}`. O `hash` é o do conteúdo logo depois de importar, para saber se ela foi editada e se a pasta de origem mudou. |
@@ -289,6 +290,7 @@ chaves com o prefixo `av.`:
 | `lib/layout.ts` | `av.layout.*` | Tamanhos dos painéis, detalhes da sessão e blocos da visão geral. |
 | `lib/slash-commands.ts` | `av.commands.recent` | Os últimos comandos escolhidos no menu `/`, por CLI. |
 | `lib/dismissed-attention.ts` | `av.attention.dismissed` | O que você dispensou de **Sua atenção** e de **Aguardando você**, com o estado de cada item na hora. |
+| `components/HelpPanel.tsx` | `av.help.chat`, `av.help.screen` | A conversa aberta na janela Assistente e se a mensagem leva a tela atual. |
 | `lib/tool-windows.ts` | `av.layout.windows` | Posição, visibilidade, flutuar e tela cheia das janelas de ferramentas. |
 | `components/PluginWindows.tsx` | `av.layout.pluginWindows` | As telas de plugin abertas em cada lado. |
 | `lib/bottom-panel.ts` | `av.layout.panel` | Abas abertas do painel inferior. |

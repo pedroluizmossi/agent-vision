@@ -25,7 +25,7 @@ const task: Task = { ...taskDefaults,
   turns: 1,
 };
 const watch = (over: Partial<Watch> = {}): Watch => ({
-  id: "w1", waiter: task.id, target: "bbbbbbbb-2222-3333-4444-555555555555", title: "gera o pacote do site", service: false, pull: null, state: "waiting", outcome: null,
+  id: "w1", waiter: task.id, target: "bbbbbbbb-2222-3333-4444-555555555555", title: "gera o pacote do site", service: false, workflow: false, pull: null, state: "waiting", outcome: null,
   deadline: "2026-12-29T10:00:00Z", reason: null, created_at: "2026-12-28T10:00:00Z", updated_at: "2026-12-28T10:00:00Z", ...over,
 });
 
@@ -76,6 +76,20 @@ test("a espera pelos checks de um pull request leva a ele", async () => {
   open(task, [watch({ pull, title: "acme/app#7 Corrige" })]);
   const panel = await screen.findByRole("region", { name: "Esperando um aviso" });
   expect(within(panel).getByRole("link", { name: "acme/app#7 Corrige" }).getAttribute("href")).toBe(pull);
+});
+
+test("a espera pelo fim de uma execução de workflow leva a ela, e o aviso também", async () => {
+  const run = "cccccccc-2222-3333-4444-555555555555";
+  const item = { watch: "w0", target: run, title: "Publicar", outcome: "finished" as const, service: false, workflow: true, status: null, summary: "- testes: terminou bem" };
+  open(task, [watch({ target: run, workflow: true, title: "Publicar" })], [
+    { task_id: task.id, seq: 1, ts: "2026-12-28T10:00:00Z", type: "watched", items: [item] },
+  ]);
+  const panel = await screen.findByRole("region", { name: "Esperando um aviso" });
+  const href = within(panel).getByRole("link", { name: "Publicar" }).getAttribute("href");
+  expect(href).toContain("/workflows");
+  expect(href).toContain(run);
+  fireEvent.click(await screen.findByRole("button", { name: "Publicar · terminou" }));
+  expect((await screen.findAllByRole("link", { name: "Publicar" })).map((link) => link.getAttribute("href"))).toEqual([href, href]);
 });
 
 test("a conversa concluída mostra o que ainda espera, e o usuário pode parar de esperar", async () => {

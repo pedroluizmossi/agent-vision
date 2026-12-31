@@ -129,6 +129,11 @@ impl Benchmarks {
         })
     }
 
+    /// Há uma chave, e os dados guardados venceram. Lê o chaveiro.
+    pub(crate) async fn outdated(&self, manager: &Manager) -> bool {
+        self.snapshot(manager).await.is_ok_and(|found| found.key_configured && found.stale)
+    }
+
     /// Resumo leve para `GET /api/system`.
     pub(crate) async fn system_info(&self, manager: &Manager) -> Value {
         let Ok(found) = self.snapshot(manager).await else { return Value::Null };

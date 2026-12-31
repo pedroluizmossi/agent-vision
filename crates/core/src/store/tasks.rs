@@ -265,6 +265,12 @@ impl Store {
         Ok(rows)
     }
 
+    /// Há um reenvio desta tarefa.
+    pub fn was_retried(&self, id: Uuid) -> anyhow::Result<bool> {
+        let sql = "SELECT EXISTS(SELECT 1 FROM tasks WHERE json_extract(data, '$.retry_of') = ?1)";
+        Ok(self.read().query_row(sql, [id.to_string()], |row| row.get(0))?)
+    }
+
     pub(super) fn dashboard_sql() -> String {
         format!(
             "WITH recentes AS (
@@ -464,7 +470,7 @@ impl Store {
             "SELECT data FROM tasks WHERE json_extract(data, '$.links') IS NOT NULL ORDER BY created_at DESC",
             [],
         )?;
-        Ok(tasks.into_iter().filter(|t| active_since(t, since)).collect())
+        Ok(tasks.into_iter().filter(|t| t.active_since(since)).collect())
     }
 
     /// As tarefas com atividade desde `since` cujo pull request foi mesclado antes de os checks terminarem.
@@ -475,11 +481,6 @@ impl Store {
              ORDER BY created_at DESC",
             [],
         )?;
-        Ok(tasks.into_iter().filter(|t| active_since(t, since)).collect())
+        Ok(tasks.into_iter().filter(|t| t.active_since(since)).collect())
     }
-}
-
-/// A tarefa trabalha, ou o último turno acabou desde `since`.
-fn active_since(task: &Task, since: DateTime<Utc>) -> bool {
-    !task.status.is_idle() || task.finished_at.unwrap_or(task.created_at) >= since
 }

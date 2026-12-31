@@ -980,10 +980,16 @@ pub const WATCH_TOOLS: &[Tool] = &[
         doc: "Pede para ser avisado quando uma tarefa ou um chat que você não delegou terminar, falhar, for cancelado ou parar \
               numa pergunta. Depois encerre o turno: o agent-vision abre outro em você quando acontecer ou quando o prazo \
               acabar. Use em vez de consultar de tempos em tempos ou de deixar um comando esperando. Se o alvo já parou, a \
-              resposta traz o resultado na hora. Cada pedido avisa uma vez só. O que você delegou já chega sozinho. Com o endereço de \
-              um pull request, espera os checks (o CI) dele: avisa quando todos terminarem ou na primeira falha.",
+              resposta traz o resultado na hora. Cada pedido avisa uma vez só. O que você delegou já chega sozinho. Com o id de uma \
+              execução de workflow, espera o fim dela. Com o endereço de um pull request, espera os checks (o CI) dele: avisa quando \
+              todos terminarem ou na primeira falha.",
         params: &[
-            param("id", ParamKind::Text, true, "Id da tarefa ou do chat (ou o começo dele), ou o endereço de um pull request. `watch_list` mostra os que você alcança."),
+            param(
+                "id",
+                ParamKind::Text,
+                true,
+                "Id da tarefa, do chat ou da execução de workflow (ou o começo dele), ou o endereço de um pull request. `watch_list` mostra os que você alcança.",
+            ),
             param(
                 "timeout_minutes",
                 ParamKind::Number,
@@ -994,8 +1000,8 @@ pub const WATCH_TOOLS: &[Tool] = &[
     },
     Tool {
         name: "watch_list",
-        doc: "Mostra as suas esperas abertas (em `watches`) e as tarefas e os chats em andamento que você pode acompanhar (em \
-              `can_watch`).",
+        doc: "Mostra as suas esperas abertas (em `watches`) e as tarefas, os chats e as execuções de workflow (`workflow`) em andamento \
+              que você pode acompanhar (em `can_watch`).",
         params: &[],
     },
     Tool {
@@ -1006,8 +1012,8 @@ pub const WATCH_TOOLS: &[Tool] = &[
 ];
 
 /// Orientação que o servidor MCP entrega junto com [`WATCH_TOOLS`].
-pub const WATCH_INSTRUCTIONS: &str = "Para continuar só depois que uma tarefa ou um chat que você não delegou parar, chame \
-`watch` com o id e encerre o turno: o agent-vision abre outro com o que aconteceu. Para esperar o CI de um pull request, passe o \
+pub const WATCH_INSTRUCTIONS: &str = "Para continuar só depois que uma tarefa ou um chat que você não delegou parar, ou uma execução de \
+workflow acabar, chame `watch` com o id e encerre o turno: o agent-vision abre outro com o que aconteceu. Para esperar o CI de um pull request, passe o \
 endereço dele ao `watch`, em vez de `gh pr checks --watch` ou `sleep`.";
 
 const SERVICE_NAME: Param = param("name", ParamKind::Text, true, "O nome do serviço, como `services` lista.");
@@ -1240,7 +1246,10 @@ pub async fn question(mgr: &Manager, caller: Uuid, tool: &str, args: &Value) -> 
 }
 
 fn watch_json(watch: &Watch) -> Value {
-    json!({ "id": watch.id, "target": watch.target, "service": watch.service, "pull": watch.pull, "title": watch.title, "state": watch.state, "outcome": watch.outcome, "deadline": watch.deadline })
+    json!({
+        "id": watch.id, "target": watch.target, "service": watch.service, "workflow": watch.workflow, "pull": watch.pull, "title": watch.title,
+        "state": watch.state, "outcome": watch.outcome, "deadline": watch.deadline,
+    })
 }
 
 fn watch_minutes(args: &Value) -> Result<Option<f64>, ManagerError> {
@@ -1285,7 +1294,7 @@ pub fn watch(mgr: &Manager, caller: Uuid, tool: &str, args: &Value) -> Result<St
                 watching_json(&mgr.watch(caller, required(args, "id")?, watch_minutes(args)?)?)
             }
             "watch_list" => {
-                let tasks: Vec<Value> = mgr
+                let mut open: Vec<Value> = mgr
                     .watchable(caller)?
                     .iter()
                     .map(|(task, project)| {
@@ -1299,7 +1308,10 @@ pub fn watch(mgr: &Manager, caller: Uuid, tool: &str, args: &Value) -> Result<St
                         })
                     })
                     .collect();
-                json!({ "watches": mgr.watches(caller)?.iter().map(watch_json).collect::<Vec<_>>(), "can_watch": tasks })
+                open.extend(mgr.watchable_runs(caller)?.iter().map(|(run, project)| {
+                    json!({ "id": run.id, "title": run.label(), "project": project, "workflow": true, "status": run.status })
+                }));
+                json!({ "watches": mgr.watches(caller)?.iter().map(watch_json).collect::<Vec<_>>(), "can_watch": open })
             }
             "watch_cancel" => {
                 let id = required(args, "id")?.to_ascii_lowercase();
@@ -1634,13 +1646,13 @@ mod tests {
              subtarefa dela e só muda sem clique o projeto daquela conversa. Nenhuma outra tarefa, subtarefa ou sessão \
              do terminal vê estas ferramentas.\n\n\
              - As que só leem (`projects`, `workspaces`, `presets`, `conversations`, `conversation`, `task_wait`) executam sempre.\n\
-             - `project_add`, `task_delegate`, `task_message`, `task_cancel`, `workspace_create`, `preset_create` e `pull_publish` \
+             - `project_add`, `task_delegate`, `task_message`, `task_cancel`, `task_retry`, `workspace_create`, `preset_create` e `pull_publish` \
              seguem o nível: em **perguntar** a chamada devolve `pendente` na hora e o resultado chega ao assistente \
              numa mensagem, depois do clique do usuário; em **total** executam, até o teto por hora \
              (`AV_ASSISTANT_ACTIONS_PER_HOUR`).\n\
              - Pedem o clique em qualquer nível: `task_delegate` com `work_id` ou `plan`, `service_create`, `worktree_merge`, `worktree_discard`, \
              `task_delete` e `project_remove`; `project_add` numa pasta fora da pasta do usuário ou \
-             que não é um repositório git; `task_message`, `task_cancel` e `pull_publish` numa tarefa que a conversa não delegou; e `pull_publish` com a \
+             que não é um repositório git; `task_message`, `task_cancel`, `task_retry` e `pull_publish` numa tarefa que a conversa não delegou; e `pull_publish` com a \
              publicação automática desligada no plugin, ou num provedor de terceiros.\n\
              - Na conversa chamada por `@assistente`, o que sai do projeto dela pede o clique também: delegar ou \
              falar com tarefa de outro projeto, `project_add`, `workspace_create` e `preset_create`.\n\
@@ -1684,6 +1696,17 @@ mod tests {
         for tool in BOT_TOOLS {
             out.push_str(&tool_section(tool));
         }
+        out.push_str(
+            "## Pedido de aprovação\n\n\
+             Só a execução de um [bot](../guias/app/bots.md#pedidos-de-aprovação) que nenhuma conversa pediu recebe esta ferramenta \
+             (decisão 0109). A chamada nunca executa: grava um pedido, que o usuário aprova ou recusa no app. A só leitura a \
+             recebe quando já tem o MCP por outro motivo. No Oh My Pi ela sai por `av_call`.\n\n\
+             - Só vale nos projetos que o bot alcança. O pedido igual a um que já espera é recusado, e cada bot tem no máximo 10 esperando.\n\
+             - O trabalho da própria execução só sai depois que ela para.\n\
+             - Nenhuma ferramenta aprova, e o token da tarefa não alcança a rota que responde.\n\n",
+        );
+        out.push_str(&format!("> {}\n\n", crate::assistant::APPROVAL_INSTRUCTIONS));
+        out.push_str(&tool_section(&crate::assistant::APPROVAL_REQUEST));
         out
     }
 
@@ -1717,7 +1740,7 @@ mod tests {
         let crate_dir = std::env::var_os("CARGO_MANIFEST_DIR").expect("rode pelo cargo");
         let path = std::path::Path::new(&crate_dir).join("../../docs/referencia/mcp.md");
         let page = referencia_mcp();
-        for tool in TOOLS.iter().chain([&NOTIFY_PARENT, &crate::review_form::REPORT_FINDING, &CHANGES, &crate::review_form::FINISH_REVIEW]).chain(SIBLING_TOOLS).chain(QUESTION_TOOLS).chain([&SUGGEST_TASK, &WRAP_UP]).chain(WATCH_TOOLS).chain(SERVICE_TOOLS).chain(crate::assistant::TOOLS).chain(crate::direct::TOOLS).chain(BOT_TOOLS) {
+        for tool in TOOLS.iter().chain([&NOTIFY_PARENT, &crate::review_form::REPORT_FINDING, &CHANGES, &crate::review_form::FINISH_REVIEW]).chain(SIBLING_TOOLS).chain(QUESTION_TOOLS).chain([&SUGGEST_TASK, &WRAP_UP]).chain(WATCH_TOOLS).chain(SERVICE_TOOLS).chain(crate::assistant::TOOLS).chain(crate::direct::TOOLS).chain(BOT_TOOLS).chain(BOT_TOOLS) {
             assert!(page.contains(&format!("### `{}`", tool.name)), "{}", tool.name);
         }
         // Sem CRLF: num checkout antigo do Windows (de antes do `eol=lf` do `.gitattributes`) só o fim de linha difere.

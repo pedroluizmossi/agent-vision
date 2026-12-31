@@ -1,4 +1,4 @@
-//! Rotas do assistente que controla o agent-vision (ADR 0039).
+//! Rotas do assistente que controla o agent-vision (ADR 0039) e dos pedidos que esperam o clique do usuário.
 //!
 //! **Nenhuma tem linha na tabela de escopos: só o token mestre.** São elas que abrem a conversa com poder de
 //! mudar o agent-vision, mudam o nível e respondem aos pedidos; um token com escopo ou um plugin que as
@@ -8,6 +8,8 @@
 //! - `POST /api/assistant/open` devolve o preset do assistente (criado na primeira vez, com a CLI e o modelo
 //!   pedidos) e a pasta vazia onde a conversa roda. Quem abre a conversa é o app, pelo envio comum, com a meta
 //!   `assistant.role`, que só o token mestre grava.
+//! - `GET /api/approvals` lista o que espera o usuário em qualquer conversa: do assistente, da orquestração direta e dos bots
+//!   (ADR 0109). É a caixa **Aguardando você**; quem responde usa a rota da conversa que pediu.
 //! - `GET /api/tasks/{id}/assistant/actions` lista as mudanças que a conversa pediu.
 //! - `POST /api/tasks/{id}/assistant/actions/{action}` responde a um pedido pendente (`{approve}`). O pedido
 //!   termina mesmo se o cliente fechar a conexão no meio.
@@ -16,7 +18,7 @@
 //! - `PUT /api/tasks/{id}/assistant/actions/{action}/plan/{item}/accepted` aceita um item dessa proposta, ou desfaz o
 //!   aceite (`{version, accepted}`): o assistente não muda o que foi aceito. Nada executa.
 //! - Listar, responder, editar e aceitar valem também para a orquestração direta (ADR 0076), que guarda a proposta dela no
-//!   mesmo registro.
+//!   mesmo registro. Listar e responder valem também para a execução de um bot.
 //! - `PUT /api/tasks/{id}/assistant/level` põe a conversa num nível só dela, ou devolve ao padrão (`null`).
 //! - `POST /api/tasks/{id}/assistant/ask` chama o assistente de dentro da conversa `{id}` (o `@assistente`): ele
 //!   nasce como subtarefa dela, com o alcance do projeto dela, e o resultado volta como entrega. É a única porta:
@@ -42,6 +44,7 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/assistant", get(settings).put(set_level))
         .route("/api/assistant/open", post(open))
+        .route("/api/approvals", get(approvals))
         .route("/api/tasks/{id}/assistant/actions", get(actions))
         .route("/api/tasks/{id}/assistant/actions/{action}", post(decide))
         .route("/api/tasks/{id}/assistant/actions/{action}/plan/{item}", put(edit_plan))
@@ -67,7 +70,7 @@ async fn set_level(State(s): State<AppState>, Json(body): Json<LevelBody>) -> Re
 }
 
 /// A pasta das conversas do assistente: `assistant` ao lado do banco, vazia.
-fn assistant_dir(db_path: &FsPath) -> PathBuf {
+pub(super) fn assistant_dir(db_path: &FsPath) -> PathBuf {
     match db_path.parent().filter(|p| !p.as_os_str().is_empty()) {
         Some(parent) => parent.join("assistant"),
         None => std::env::temp_dir().join("agent-vision-assistant"),
@@ -104,6 +107,10 @@ async fn open(State(s): State<AppState>, body: axum::body::Bytes) -> Response {
         Ok((preset, dir, settings)) => Json(json!({ "preset": preset, "cwd": dir, "settings": settings })).into_response(),
         Err(e) => manager_error(e),
     }
+}
+
+async fn approvals(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| m.pending_approvals()).await)
 }
 
 async fn actions(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
@@ -204,6 +211,7 @@ mod tests {
             ("GET", "/api/assistant".to_owned()),
             ("PUT", "/api/assistant".to_owned()),
             ("POST", "/api/assistant/open".to_owned()),
+            ("GET", "/api/approvals".to_owned()),
             ("GET", format!("/api/tasks/{id}/assistant/actions")),
             ("POST", format!("/api/tasks/{id}/assistant/actions/{id}")),
             ("PUT", format!("/api/tasks/{id}/assistant/actions/{id}/plan/{id}")),
@@ -230,6 +238,11 @@ mod tests {
         assert_eq!((r["status"].as_u64(), r["body"]["preset"]["agent"].as_str(), r["body"]["preset"]["autonomy"].as_str()), (Some(200), Some("codex"), Some("read_only")), "{r}");
         let cwd = std::path::PathBuf::from(r["body"]["cwd"].as_str().unwrap());
         assert!(cwd.is_dir() && std::fs::read_dir(&cwd).unwrap().next().is_none(), "{cwd:?}");
+        // O login que venceu se renova dali: o terminal abre nesta pasta, e não na vizinha.
+        let run = |cwd: &std::path::Path| json!({ "cwd": cwd, "command": "exit", "cols": 80, "rows": 24 });
+        let r = api(&app, Caller::Master, "POST", "/api/terminals/run", run(&cwd)).await;
+        assert_eq!(r["status"], 201, "{r}");
+        assert_eq!(api(&app, Caller::Master, "POST", "/api/terminals/run", run(cwd.parent().unwrap())).await["status"], 403);
 
         // A conversa é um chat comum com a meta que só o token mestre grava; o nível dela muda pela rota própria.
         let chat = api(&app, Caller::Master, "POST", "/api/tasks", json!({

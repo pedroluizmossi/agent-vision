@@ -85,6 +85,7 @@ import { AgentFace } from "./TaskFace";
  */
 export function Composer({
   task,
+  compact = false,
   columnWidth,
   inputRef,
   startup,
@@ -98,6 +99,8 @@ export function Composer({
   onContinuingChange,
 }: {
   task: Task;
+  /** Numa janela estreita (o painel do assistente). */
+  compact?: boolean;
   columnWidth?: number | string;
   inputRef?: React.Ref<HTMLTextAreaElement>;
   startup: Startup | null;
@@ -337,8 +340,8 @@ export function Composer({
   const queues = waitsInQueue || (running && isCommand(text));
   const sendLabel = queues ? "task.composer.queue" : running && !free ? "task.composer.enter" : "task.composer.send";
   const shownError = error ?? draft.error;
-  // Na orquestração direta é a aprovação do plano que muda a autonomia (ADR 0076).
-  const ownMode = isDirectOrchestration(task);
+  // Quem muda o acesso não é a mensagem: na orquestração direta é a aprovação do plano (ADR 0076); com o assistente, o nível (ADR 0039).
+  const ownMode = isDirectOrchestration(task) || isAssistantConversation(task);
   const changeMode = !running && !blocked && !permission && !ownMode;
 
   // Com um plano à vista, a linha fica dentro da faixa dele: passo e comando dizem juntos onde o agent está.
@@ -351,7 +354,7 @@ export function Composer({
       data-scope="conversation"
       data-conversation-mode={changeMode ? "" : undefined}
       data-conversation-stop={stopper.can && running && !permission ? "" : undefined}
-      className={cx("min-h-0 max-w-full overflow-y-auto overscroll-y-contain pt-2 pb-3", columnWidth == null && "px-4 md:px-8")}
+      className={cx("flex min-h-0 max-w-full flex-col overflow-y-auto overscroll-y-contain pt-2 pb-3", columnWidth == null && (compact ? "px-3" : "px-4 md:px-8"))}
       style={{ width: columnWidth }}
       onSubmit={(e) => {
         e.preventDefault();
@@ -360,7 +363,7 @@ export function Composer({
       onDragOver={draft.onDragOver}
       onDrop={draft.onDrop}
     >
-      <div className={cx("mx-auto flex max-w-4xl flex-col gap-2", columnWidth != null && "px-4 md:px-8")}>
+      <div className={cx("mx-auto flex min-h-0 w-full max-w-4xl flex-col gap-2 *:shrink-0", columnWidth != null && "px-4 md:px-8")}>
         {startup && <StartupHelp key={`startup-${task.id}`} agent={task.agent} startup={startup} />}
         {shownPlan && <PlanBox key={task.id} plan={shownPlan} running={running} task={task}
           onDismissed={() => formRef.current?.querySelector("textarea")?.focus()}>{statusLine}</PlanBox>}
@@ -632,7 +635,8 @@ function ConversationLine({ task, folder, autonomy, onAutonomy, model }: {
           <GitBranchIcon aria-hidden className="size-3.5 shrink-0" /><span className="min-w-0 truncate">{branch}</span>
         </span>
       )}
-      <LineAutonomy value={autonomy} changed={autonomy !== task.autonomy} onChange={onAutonomy} />
+      {/* Na conversa do assistente o acesso vem do nível, que está logo acima do campo. */}
+      {!isAssistantConversation(task) && <LineAutonomy value={autonomy} changed={autonomy !== task.autonomy} onChange={onAutonomy} />}
       <span className="ms-auto inline-flex min-w-0 items-center gap-1">
         {answered && <span title={t("task.context.modelHint")}>{t("task.context.answered", { model: answered })}</span>}
         {model || <span className="inline-flex items-center gap-1 px-1"><AgentFace agent={task.agent} size="xs" />{AGENT_LABEL[task.agent]}</span>}

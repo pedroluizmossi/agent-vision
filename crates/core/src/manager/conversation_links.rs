@@ -25,12 +25,39 @@ use crate::conversation_links::{self, ConversationLink, LinkOrigin, LinkKey, Lin
 use crate::providers::pulls::{self, RepoId};
 use crate::providers::rules::FoundLink;
 use crate::providers::{Capability, LinkKind, Providers};
-use crate::model::{BusMessage, Task, pull_moves};
+use crate::model::{BusMessage, PullChecks, Task, pull_moves};
 
 /// Quantas consultas uma tarefa ou uma volta da vigia faz.
 const MAX_VIEWS: usize = 30;
 /// A vigia só acompanha conversas com atividade nestes dias. Também é o que encerra a consulta de um check que nunca termina.
 pub(super) const WATCH_DAYS: i64 = 7;
+
+/// Por quanto tempo um pull request sem check nenhum conta como andando: o provedor só os registra um pouco depois do envio.
+pub(super) const CHECKS_START: Duration = Duration::minutes(15);
+
+/// O que uma volta da vigia consulta além dos pull requests com um check rodando, que vão em todas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PullRound {
+    /// Os pull requests abertos com o CI parado: mudam quando alguém os revisa, mescla ou envia um commit.
+    pub settled: bool,
+    pub issues: bool,
+}
+
+impl PullRound {
+    pub const ALL: Self = Self { settled: true, issues: true };
+
+    fn reads(self, link: &ConversationLink, sent_lately: bool) -> bool {
+        match link.kind {
+            LinkKind::Issue => self.issues,
+            LinkKind::Pull => self.settled || runs(link.checks.as_ref(), sent_lately),
+        }
+    }
+}
+
+/// Um check ainda roda, ninguém leu os checks ainda, ou nenhum apareceu e o último envio é recente ([`CHECKS_START`]).
+pub(super) fn runs(checks: Option<&PullChecks>, sent_lately: bool) -> bool {
+    checks.is_none_or(|checks| checks.pending > 0 || (sent_lately && checks.passed + checks.failed == 0))
+}
 
 /// Se o daemon liga sozinho os PRs e as issues da conversa. `AV_CONVERSATION_LINKS=0` desliga.
 pub fn links_enabled() -> bool {
@@ -158,19 +185,24 @@ impl Manager {
         Ok(task)
     }
 
-    /// Uma volta da vigia: consulta os vínculos abertos das conversas recentes, e os mesclados com o CI rodando, uma vez cada um
-    /// mesmo que esteja em várias.
-    pub async fn watch_links(&self) -> Result<()> {
+    /// Uma volta da vigia: consulta os vínculos abertos das conversas recentes que cabem em `round`, e os mesclados com o CI rodando, uma
+    /// vez cada um mesmo que esteja em várias.
+    pub async fn watch_links(&self, round: PullRound) -> Result<()> {
         if !links_enabled() {
             return Ok(());
         }
         let mgr = self.clone();
         let tasks = blocking_op(move || Ok(mgr.inner.store.tasks_with_links(Utc::now() - Duration::days(WATCH_DAYS))?)).await?;
         let open = |link: &&ConversationLink| !link.hidden && watched(link);
+        let start = Utc::now() - CHECKS_START;
         let mut links: Vec<ConversationLink> = Vec::new();
-        for link in tasks.iter().flat_map(|t| t.links.iter().filter(open)) {
-            if links.len() < MAX_VIEWS && !links.iter().any(|l| l.key() == link.key()) {
-                links.push(link.clone());
+        for task in &tasks {
+            // Quem abre o pull request ou envia um commit é o turno da conversa.
+            let sent_lately = task.active_since(start);
+            for link in task.links.iter().filter(open).filter(|link| round.reads(link, sent_lately)) {
+                if links.len() < MAX_VIEWS && !links.iter().any(|l| l.key() == link.key()) {
+                    links.push(link.clone());
+                }
             }
         }
         let (views, _) = view_links(&Arc::downgrade(&self.inner), &self.inner.providers, links).await;
@@ -250,7 +282,19 @@ async fn view_links(mgr: &Weak<Inner>, providers: &Providers, links: Vec<Convers
 
 #[cfg(test)]
 mod tests {
-    use super::enabled_by;
+    use super::{enabled_by, runs};
+    use crate::model::PullChecks;
+
+    #[test]
+    fn sem_check_nenhum_o_envio_recente_conta_como_ci_que_vai_comecar() {
+        let checks = |passed, failed, pending| PullChecks { passed, failed, pending, failing: Vec::new() };
+        assert!(runs(None, false), "ninguém leu ainda");
+        assert!(runs(Some(&checks(1, 1, 1)), false));
+        assert!(runs(Some(&checks(0, 0, 0)), true));
+        // Um repositório sem CI nunca tem check: passado o começo, é um pull request parado como os outros.
+        assert!(!runs(Some(&checks(0, 0, 0)), false));
+        assert!(!runs(Some(&checks(1, 0, 0)), true) && !runs(Some(&checks(0, 1, 0)), true));
+    }
 
     #[test]
     fn a_deteccao_obedece_variavel_de_ambiente() {

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use av_core::manager::{AgentHelpersPatch, LIMIT_MESSAGE, SUGGESTED_META};
+use av_core::problems::ProblemKind;
 use av_core::suggestions::{SuggestionAction, SuggestionState};
 use av_core::turn_notes::TurnNote;
 use av_core::{AgentKind, EventKind, FailureKind, Manager, RESUME_MESSAGE, Store, Task, TaskSpec, TaskStatus};
@@ -239,12 +240,15 @@ async fn depois_do_limite_a_conversa_volta_na_mesma_sessao_ate_o_teto() {
     let off = s.submit("desligado");
     let task = s.settled(off, 1).await;
     assert_eq!((task.failure, task.limit_resume), (Some(FailureKind::RateLimit), None), "sem a opção, espera o usuário");
+    let failed = async || s.mgr.problems(false).await.unwrap().problems.iter().filter(|p| matches!(p.kind, ProblemKind::TaskFailed { .. })).count();
+    assert_eq!(failed().await, 1);
 
     s.mgr.set_agent_helpers(AgentHelpersPatch { resume_on_limit: Some(true), ..Default::default() }).unwrap();
     let id = s.submit("oi");
     let planned = s.settled(id, 1).await.limit_resume.expect("a volta marcada");
     assert!(planned.attempt == 1 && planned.at >= soon && planned.at <= soon + chrono::Duration::minutes(6), "{planned:?}");
     assert_eq!(s.mgr.resume_limited(Utc::now()), 0, "ainda não renovou");
+    assert_eq!(failed().await, 1, "a que vai continuar sozinha não pede nada ao usuário");
 
     // Renovou, e o plano enche de novo a cada volta: ela para no teto.
     for turn in 2..=4 {

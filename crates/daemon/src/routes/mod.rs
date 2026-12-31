@@ -20,6 +20,7 @@ pub(super) mod jobs;
 pub(super) mod mcp_apps;
 pub(super) mod panels;
 pub(super) mod plugins;
+pub(super) mod preferences;
 pub(super) mod presets;
 pub(super) mod schedules;
 pub(super) mod projects;
@@ -150,6 +151,7 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
         | ManagerError::SkillNotFound(_)
         | ManagerError::BotNotFound(_)
         | ManagerError::ScheduleNotFound(_)
+        | ManagerError::PreferenceNotFound(_)
         | ManagerError::WorkflowNotFound(_) => {
             StatusCode::NOT_FOUND
         }

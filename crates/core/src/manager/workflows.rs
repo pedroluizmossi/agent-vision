@@ -199,13 +199,16 @@ pub enum WorkflowOrigin {
     Schedule(Uuid),
     /// O gatilho de um bot, com o teto do que ele pode fazer sem ninguém olhando.
     Bot(Uuid, Autonomy),
+    /// Uma conversa do assistente, em nome da pessoa (ADR 0111): o nível dela, ou o clique, já decidiu, até o acesso que o pedido mostrou.
+    Assistant(Uuid, Autonomy),
 }
 
 impl WorkflowOrigin {
     /// Como a execução guarda quem pediu.
     fn recorded(self) -> workflows::WorkflowRunOrigin {
         match self {
-            WorkflowOrigin::User => workflows::WorkflowRunOrigin::User,
+            // Sem origem própria: a versão anterior não leria a lista de execuções com um valor que ela não conhece.
+            WorkflowOrigin::User | WorkflowOrigin::Assistant(..) => workflows::WorkflowRunOrigin::User,
             WorkflowOrigin::Task(_) => workflows::WorkflowRunOrigin::Task,
             WorkflowOrigin::Terminal(_) => workflows::WorkflowRunOrigin::Terminal,
             WorkflowOrigin::Plugin(_) => workflows::WorkflowRunOrigin::Plugin,
@@ -214,10 +217,10 @@ impl WorkflowOrigin {
         }
     }
 
-    /// O agendamento ou o bot que pediu.
+    /// O agendamento, o bot ou a conversa do assistente que pediu.
     fn asker(self) -> Option<Uuid> {
         match self {
-            WorkflowOrigin::Schedule(id) | WorkflowOrigin::Bot(id, _) => Some(id),
+            WorkflowOrigin::Schedule(id) | WorkflowOrigin::Bot(id, _) | WorkflowOrigin::Assistant(id, _) => Some(id),
             _ => None,
         }
     }
@@ -770,7 +773,7 @@ impl Manager {
                 Some(self.get_task(task)?.spec.autonomy)
             }
             WorkflowOrigin::Terminal(ceiling) => Some(ceiling),
-            WorkflowOrigin::Plugin(ceiling) | WorkflowOrigin::Bot(_, ceiling) => Some(ceiling),
+            WorkflowOrigin::Plugin(ceiling) | WorkflowOrigin::Bot(_, ceiling) | WorkflowOrigin::Assistant(_, ceiling) => Some(ceiling),
         };
         let id = request.client_ref.as_deref().map(run_id_of);
         if let Some(id) = id
@@ -805,6 +808,9 @@ impl Manager {
                     autonomy_name(wanted),
                     autonomy_name(ceiling)
                 )));
+            }
+            if matches!(request.origin, WorkflowOrigin::Assistant(..)) {
+                return Err(ManagerError::Conflict("o workflow passou a pedir mais acesso desde o pedido: peça de novo".into()));
             }
             if matches!(request.origin, WorkflowOrigin::Bot(..)) {
                 return Err(invalid(format!(

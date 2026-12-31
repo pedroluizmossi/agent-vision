@@ -1,7 +1,9 @@
 // O assistente que controla o agent-vision (ADR 0039) no app: quem é a conversa dele, o nível e as mudanças que ele
 // pediu. As regras são do daemon; aqui só se lê e se manda a resposta do usuário.
-import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { api, type AssistantAction, type AssistantLevel, type AssistantSettings, type PlannedWorkItem, type PlanProposalEdit, type Task } from "@/api";
+import { useTranslation } from "react-i18next";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { toast } from "@ui-sdk/react/toast";
+import { api, type AssistantAction, type AssistantLevel, type AssistantSettings, type PendingApproval, type PlannedWorkItem, type PlanProposalEdit, type Task } from "@/api";
 import { invalidatePlannedWork } from "@/lib/planned-work";
 import { upsertTask } from "@/lib/daemon/task-sync";
 
@@ -9,6 +11,7 @@ import { upsertTask } from "@/lib/daemon/task-sync";
 export const ASSISTANT_ROLE = "assistant.role";
 export const ASSISTANT_CONVERSATION = "conversation";
 export const ASSISTANT_LEVEL = "assistant.level";
+export const ASSISTANT_LEVELS: AssistantLevel[] = ["full", "ask"];
 /** Valor do seletor de pasta do novo chat que abre o assistente, sem projeto. */
 export const ASSISTANT_FOLDER = "@assistant";
 /** O pedido de plano ao Assistente, de antes da orquestração direta. As conversas que já o têm continuam valendo. */
@@ -80,9 +83,12 @@ export const isAssistantConversation = (task: Pick<Task, "meta" | "parent_id">) 
   return task.parent_id ? role === ASSISTANT_SCOPED : role === ASSISTANT_CONVERSATION;
 };
 
-/** A conversa mostra pedidos: os dela (do assistente ou da orquestração direta), ou os das conversas dele que ela abriu. */
+/** A execução de um bot que nenhuma conversa pediu: o que ela não faz sozinha vira um pedido ao usuário (ADR 0109). */
+export const isBotRun = (task: Pick<Task, "meta" | "parent_id">) => !task.parent_id && !!task.meta?.["bot.id"];
+
+/** A conversa mostra pedidos: os dela (do assistente, da orquestração direta ou de um bot), ou os das conversas dele que ela abriu. */
 export const showsAssistantActions = (task: Pick<Task, "meta" | "parent_id">) =>
-  isAssistantConversation(task) || isDirectOrchestration(task) || task.meta?.[ASSISTANT_ASKED] != null;
+  isAssistantConversation(task) || isDirectOrchestration(task) || isBotRun(task) || task.meta?.[ASSISTANT_ASKED] != null;
 
 /** O pedido de uma mensagem que começa com `@assistente` (ou `@assistant`); `null` se ela não chama o assistente. */
 export function assistantMention(text: string): string | null {
@@ -108,46 +114,76 @@ export function useSetAssistantLevel() {
   });
 }
 
-export function useAssistantActions(taskId: string, enabled: boolean) {
-  return useQuery({ queryKey: assistantActionsKey(taskId), queryFn: () => api.assistantActions(taskId), enabled });
-}
-
-/** Os pedidos que ainda esperam o clique do usuário. */
-export const pendingActions = (actions: AssistantAction[] | undefined) => (actions ?? []).filter((a) => a.state === "pending");
-
-/** De quanto em quanto tempo uma lista com pedido pendente é relida. */
+/**
+ * De quanto em quanto tempo uma lista com pedido pendente é relida. O barramento avisa o pedido novo e a resposta, mas não o
+ * vencimento: quem o decide é o daemon, quando a lista é lida.
+ */
 export const PENDING_RECHECK_MS = 60_000;
 
-/**
- * Os chats com pedido do assistente esperando o usuário, com os pedidos de cada um. O barramento avisa o pedido novo e
- * a resposta, mas não o vencimento: quem o decide é o daemon, quando a lista é lida. Por isso ela é relida enquanto
- * houver um pendente.
- */
-export function usePendingAssistantActions(chats: Task[]) {
-  const asking = chats.filter(showsAssistantActions);
-  const lists = useQueries({
-    queries: asking.map((chat) => ({
-      queryKey: assistantActionsKey(chat.id),
-      queryFn: () => api.assistantActions(chat.id),
-      staleTime: 5_000,
-      refetchInterval: (query: { state: { data?: AssistantAction[] } }) => (pendingActions(query.state.data).length > 0 ? PENDING_RECHECK_MS : false as const),
-    })),
-  });
-  return asking.flatMap((chat, i) => {
-    const pending = pendingActions(lists[i].data);
-    return pending.length > 0 ? [{ chat, pending }] : [];
+export function useAssistantActions(taskId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: assistantActionsKey(taskId),
+    queryFn: () => api.assistantActions(taskId),
+    enabled,
+    refetchInterval: (query) => (query.state.data?.some((action) => action.state === "pending") ? PENDING_RECHECK_MS : false),
   });
 }
 
-/** O aviso do barramento (`assistant_actions`) relê a lista da conversa. */
-export const invalidateAssistantActions = (qc: QueryClient, taskId: string) =>
-  qc.invalidateQueries({ queryKey: assistantActionsKey(taskId) });
+export const APPROVALS_KEY = ["approvals"] as const;
+
+/** O que espera o clique do usuário em qualquer conversa aberta, a mais nova primeiro. */
+export function usePendingApprovals() {
+  return useQuery({
+    queryKey: APPROVALS_KEY,
+    queryFn: () => api.approvals(),
+    staleTime: 5_000,
+    refetchInterval: (query) => (query.state.data?.length ? PENDING_RECHECK_MS : false),
+  });
+}
+
+/** As mudanças que mexem no trabalho de uma tarefa isolada. */
+const WORKTREE_TOOLS = ["worktree_merge", "worktree_discard", "pull_publish"];
+
+/** A tarefa cuja worktree o pedido mescla, publica ou joga fora. */
+export const requestedWorktree = (action: AssistantAction): string | null =>
+  WORKTREE_TOOLS.includes(action.tool) ? (action.arguments as { id?: string } | null)?.id ?? null : null;
+
+/** As tarefas que já têm a linha de um pedido: quem pediu e a dona da worktree. A entrega delas não aparece de novo para revisar. */
+export const coveredByRequests = (approvals: PendingApproval[]) =>
+  new Set(approvals.flatMap(({ task, actions }) => [task.id, ...actions.flatMap((action) => requestedWorktree(action) ?? [])]));
+
+/**
+ * A mudança da tarefa pode ter resolvido um pedido: o que ele queria aconteceu por outro caminho (mesclar pela Revisão, reenviar), ou quem
+ * pediu foi encerrada. Quem diz se ele ainda vale é o daemon.
+ */
+export function mayCloseRequest(before: Task | undefined, task: Task, approvals: PendingApproval[] | undefined): boolean {
+  const known = before ?? approvals?.find((item) => item.task.id === task.id)?.task;
+  const state = (one: Task) => [one.worktree?.state, one.closed_at, one.status === "cancelled"].join();
+  return known ? state(known) !== state(task) : !!task.retry_of;
+}
+
+/** O aviso do barramento (`assistant_actions`) relê a lista da conversa e a do que espera o usuário. */
+export const invalidateAssistantActions = (qc: QueryClient, taskId: string) => Promise.all([
+  qc.invalidateQueries({ queryKey: assistantActionsKey(taskId) }),
+  qc.invalidateQueries({ queryKey: APPROVALS_KEY }),
+]);
+
+/** O pedido de um bot que apareceu entre as duas leituras. O do assistente não conta: quem pediu está na conversa dele. */
+export function freshBotRequest(before: PendingApproval[] | undefined, after: PendingApproval[] | undefined, taskId: string) {
+  const item = before && after?.find(({ task }) => task.id === taskId);
+  if (!item || !isBotRun(item.task)) return null;
+  const known = new Set(before.flatMap(({ actions }) => actions.map((action) => action.id)));
+  const action = item.actions.find((one) => !known.has(one.id));
+  return action ? { task: item.task, action } : null;
+}
 
 /**
  * A resposta do usuário a um pedido pendente. `taskId` é a conversa cuja lista está na tela; o pedido pode ser de
- * uma conversa do assistente que ela abriu, então a resposta vai para a conversa do próprio pedido.
+ * uma conversa do assistente que ela abriu, então a resposta vai para a conversa do próprio pedido. Os avisos ficam aqui,
+ * e não em quem chama: o cartão sai da tela assim que o pedido é respondido.
  */
 export function useDecideAssistantAction(taskId: string) {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   return useMutation({
     mutationKey: ["assistant-decide", taskId],
@@ -157,8 +193,13 @@ export function useDecideAssistantAction(taskId: string) {
         : api.decideAssistantAction(action.task_id, action.id, approve),
     onSuccess: (action: AssistantAction) => {
       qc.setQueryData<AssistantAction[]>(assistantActionsKey(taskId), (list) => list?.map((a) => (a.id === action.id ? action : a)));
+      qc.setQueryData<PendingApproval[]>(APPROVALS_KEY, (list) => list
+        ?.map((item) => ({ ...item, actions: item.actions.filter((a) => a.id !== action.id) }))
+        .filter((item) => item.actions.length > 0));
       if (PLAN_TOOLS.includes(action.tool)) void invalidatePlannedWork(qc);
+      if (action.state === "failed") void toast.error(t("assistant.executeError"), { description: action.result });
     },
+    onError: (e) => void toast.error(t("assistant.decideError"), { description: e.message }),
     // Pedido já respondido em outra janela, ou vencido: a lista diz como ficou.
     onSettled: () => invalidateAssistantActions(qc, taskId),
   });

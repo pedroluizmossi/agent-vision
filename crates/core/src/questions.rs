@@ -168,6 +168,16 @@ impl AgentQuestion {
         }
     }
 
+    /// A resposta escrita à mão, como a pergunta a entende: a letra de uma opção, o texto dela ou um texto livre.
+    pub fn answer_from(&self, said: &str) -> QuestionAnswer {
+        let said = said.trim();
+        let by_text = self.options.iter().position(|option| option.eq_ignore_ascii_case(said)).map(|at| char::from(b'A' + at as u8).to_string());
+        match by_text.or_else(|| self.option(said).ok().map(|(letter, _)| letter)) {
+            Some(letter) => QuestionAnswer { option: Some(letter), text: None },
+            None => QuestionAnswer { option: None, text: Some(said.to_owned()) },
+        }
+    }
+
     /// Fecha a pergunta com a resposta. `false`: o texto não coube inteiro, e só a mensagem o tem.
     pub(crate) fn answered(&mut self, text: &str) -> bool {
         let kept = cut(text, MAX_ANSWER);
@@ -184,6 +194,15 @@ mod tests {
 
     fn input(options: &[&str]) -> QuestionInput {
         QuestionInput { text: " Manter a coluna? ".into(), options: options.iter().map(|o| (*o).to_owned()).collect(), ..Default::default() }
+    }
+
+    #[test]
+    fn a_resposta_vale_pela_letra_pelo_texto_da_opcao_ou_livre() {
+        let question = AgentQuestion::new(1, input(&["Manter", "Remover"])).unwrap();
+        for (said, expected) in [("b", "B) Remover"), (" A) ", "A) Manter"), ("remover", "B) Remover"), ("Só depois da 2.0", "Só depois da 2.0"), ("z", "z")] {
+            assert_eq!(question.answer_text(&question.answer_from(said)).unwrap(), expected);
+        }
+        assert!(question.answer_text(&question.answer_from("  ")).is_err());
     }
 
     #[test]

@@ -193,11 +193,14 @@ test("sem proposta, a mensagem preparada pede plan_propose, e a central leva à 
 
 test("a proposta pendente tem uma linha só na caixa de entrada", async () => {
   vi.spyOn(api, "assistantActions").mockResolvedValue([proposal]);
+  vi.spyOn(api, "approvals").mockResolvedValue([{ task: direct, actions: [proposal] }]);
   renderApp("/orchestration");
   fireEvent.click(await screen.findByRole("button", { name: "1 aguardando você" }));
   const inbox = within(await screen.findByRole("dialog"));
   expect(inbox.getAllByRole("listitem")).toHaveLength(1);
   expect(inbox.getByText(proposal.summary)).toBeTruthy();
+  // O plano se lê e se edita na conversa: ninguém o aprova por uma linha.
+  expect(inbox.queryByRole("button", { name: /^Aprovar/ })).toBeNull();
 });
 
 test("o assistente mostra estado e alterações de cada orquestração, e não aparece encerrado", async () => {

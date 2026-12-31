@@ -302,7 +302,7 @@ export type UserSettings = {
   /** Mensagens ligadas por texto e horário (sem a chave da CLI) na aba Comunicação. */
   commsShowInferred: boolean;
   repoStatusRefreshMinutes: RepoStatusRefreshMinutes;
-  /** Janela do assistente de ajuda. */
+  /** Janela do assistente, ao lado de qualquer tela. */
   helpBot: boolean;
   /** Faixas com os botões das janelas de ferramentas nas bordas da tela. */
   toolWindowStripes: boolean;

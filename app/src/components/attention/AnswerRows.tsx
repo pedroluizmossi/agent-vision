@@ -1,15 +1,18 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import { CircleAlertIcon, MessageCircleQuestionIcon, ShieldQuestionIcon, WorkflowIcon } from "lucide-react";
 import type { AssistantAction, Task, WorkflowRunItem } from "@/api";
-import { ActionButton } from "@/components/ActionButton";
 import { AnswerQuestion } from "@/components/AnswerQuestion";
+import { AssistantRequestCard } from "@/components/AssistantRequestCard";
+import { FailureActions } from "@/components/FailureActions";
 import { Ago } from "@/components/LiveTime";
 import { PermissionCard } from "@/components/PermissionCard";
+import { PlainButton } from "@/components/PlainButton";
 import { TaskFace } from "@/components/TaskFace";
 import { panelsAsText } from "@/lib/agent-panel-text";
 import { questionsForUser } from "@/lib/asked-question";
+import { isPlanProposal, useDecideAssistantAction } from "@/lib/assistant";
 import type { AnswerKind } from "@/lib/attention";
 import { conversationRoute } from "@/lib/chats";
 import { cx } from "@/lib/cx";
@@ -61,25 +64,50 @@ export function WorkflowRow({ run, onOpen }: { run: WorkflowRunItem; onOpen: () 
   );
 }
 
-/** Os pedidos do assistente numa conversa: aprovar é na conversa, onde está o que ele vai fazer. Também não se dispensa. */
-export function ApprovalRow({ chat, pending, onOpen }: { chat: Task; pending: AssistantAction[]; onOpen: () => void }) {
+/** Até aqui, os pedidos de uma conversa aparecem de cara: uma só não toma a caixa toda. */
+const REQUESTS_SHOWN = 3;
+
+/**
+ * O que uma conversa pediu e espera o clique: cada pedido se responde ali mesmo, com o cartão da conversa. A proposta de um plano se lê
+ * e se edita inteira na conversa, então aqui ela só abre. Também não se dispensa.
+ */
+export function ApprovalRow({ task, actions, onOpen }: { task: Task; actions: AssistantAction[]; onOpen: () => void }) {
   const { t } = useTranslation();
   const open = useOpenTask(onOpen);
-  const title = taskName(chat);
+  const project = useTaskProject(task);
+  const decide = useDecideAssistantAction(task.id);
+  const [all, setAll] = useState(false);
+  const title = taskName(task);
+  const plan = actions.find(isPlanProposal);
+  const requests = actions.filter((action) => !isPlanProposal(action));
+  const shown = all ? requests : requests.slice(0, REQUESTS_SHOWN);
+  const detail = plan?.summary ?? project?.name;
   return (
-    <li>
+    <li className="flex flex-col gap-1">
       <AttentionLine
-        icon={<TaskFace task={chat} size="xs" className="mt-0.5 shrink-0" />}
+        icon={<TaskFace task={task} size="xs" className="mt-0.5 shrink-0" />}
         title={title}
         label={t("attention.openApproval", { title })}
-        onOpen={() => open(chat)}
+        onOpen={() => open(task)}
         meta={<>
           <ShieldQuestionIcon aria-hidden className="text-waiting size-3 shrink-0" />
-          <span className="text-waiting shrink-0 font-medium">{t("attention.reason.approval", { count: pending.length })}</span>
-          <Dot />
-          <span className="truncate">{pending[0]!.summary}</span>
+          <span className="text-waiting shrink-0 font-medium">{t("attention.reason.approval", { count: actions.length })}</span>
+          {detail && <><Dot /><span className="truncate">{detail}</span></>}
         </>}
       />
+      {shown.length > 0 && (
+        <ul aria-label={t("attention.requestsOf", { title })} className="flex flex-col gap-2 px-2 pb-2">
+          {shown.map((action) => (
+            <AssistantRequestCard key={action.id} action={action} task={task} busy={decide.isPending} onReview={onOpen}
+              onAnswer={(approve) => decide.mutate({ action, approve })} />
+          ))}
+        </ul>
+      )}
+      {shown.length < requests.length && (
+        <PlainButton onClick={() => setAll(true)} className="text-muted-fg hover:text-fg cursor-pointer self-start px-2 pb-2 text-xs hover:underline">
+          {t("attention.more", { count: requests.length - shown.length })}
+        </PlainButton>
+      )}
     </li>
   );
 }
@@ -129,7 +157,9 @@ export function FailedRow({ task, onOpen, onDismiss }: { task: Task; onOpen: () 
   const open = useOpenTask(onOpen);
   const project = useTaskProject(task);
   const title = taskName(task);
-  const reason = task.summary ? panelsAsText(task.summary).trim().split("\n")[0] : "";
+  const detail = task.summary ? panelsAsText(task.summary).trim().split("\n")[0] : "";
+  // A causa conhecida diz mais que a primeira linha do erro da CLI, que fica na dica.
+  const reason = task.failure ? t(`failure.${task.failure}.title`) : detail;
   return (
     <li>
       <AttentionLine
@@ -140,12 +170,10 @@ export function FailedRow({ task, onOpen, onDismiss }: { task: Task; onOpen: () 
         meta={<>
           <span className="shrink-0"><Ago iso={task.finished_at ?? task.created_at} /></span>
           {project && <><Dot /><span className="max-w-32 shrink-0 truncate">{project.name}</span></>}
-          {reason && <><Dot /><span title={reason} className="text-failed truncate">{reason}</span></>}
+          {reason && <><Dot /><span title={detail || reason} className="text-failed truncate">{reason}</span></>}
         </>}
       >
-        <ActionButton id="task.retry" target={{ kind: "task", task }} aria-label={t("home.retry", { title })} className="h-auto shrink-0 px-2 py-1 text-xs">
-          <span>{t("home.retryAction")}</span>
-        </ActionButton>
+        <FailureActions task={task} compact title={title} className="h-auto shrink-0 px-2 py-1 text-xs [&>svg]:hidden" />
         <DismissButton label={t("attention.dismiss", { title })} onDismiss={onDismiss} />
       </AttentionLine>
     </li>

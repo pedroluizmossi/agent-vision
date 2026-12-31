@@ -24,6 +24,9 @@
 //!   evento `trigger_failed`, e não insiste. Gatilho desligado, apagado, com outro evento ou bot pausado esquece o
 //!   que viu já no `save_bot`, e o repositório que saiu dos vínculos é esquecido na volta seguinte: ligar de novo
 //!   (ou devolver o vínculo) recomeça pela primeira volta, que só registra.
+//! - **CI de um PR** (`checks_failed`, `checks_passed`, ADR 0107): na mesma volta, consulta os checks só dos PRs em que eles ainda podem
+//!   disparar o gatilho (`events::checks_due`), uma vez para todos os gatilhos do bot no repositório. Na primeira consulta que falha, os outros
+//!   ficam para a volta seguinte. Um login que não pode ler os checks é dito uma vez no histórico, e não a cada volta.
 //! - **Tarefa que falhou** ([`Manager::bot_task_failed`], chamado pelo daemon quando vê no barramento uma tarefa passar
 //!   para `failed`) e **item novo** ([`Manager::bot_work_board`], chamado pela vigia dos work items a cada leitura de
 //!   um board): para o bot não pausado que alcança o projeto (`Bot::reaches`), cada gatilho ligado do evento abre uma
@@ -47,7 +50,7 @@
 //!   teto nada abre e o histórico ganha `trigger_failed` com o motivo; o PR não fica lembrado (a volta seguinte tenta de
 //!   novo), a tarefa e o item ficam só no histórico. O `client_ref` que já tem tarefa devolve a dela, sem contar.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::Utc;
 use uuid::Uuid;
@@ -57,13 +60,14 @@ use super::bot_registry::{
 };
 use super::workflows::{Opened, WorkflowOrigin, WorkflowRequest, run_id_of};
 use super::{Manager, ManagerError, Result, SubmitOptions};
-use crate::bots::events::{self, ListedPull, PullFire, Seen, TriggerFire};
+use crate::bots::events::{self, ListedPull, PullFire, Seen, SeenState, TriggerFire};
 use crate::bots::{
     BOT_BLOCK_END, BOT_BLOCK_START, Bot, BotEventKind, BotLink, BotLinkInput, BotRef, BotRunInput, BotSummary,
     BotTrigger, LinkEdit, LinkSummary, MAX_RECENT_RUNS, PullRef, RecentRun, RunSource, TriggerAction, TriggerEvent,
 };
-use crate::providers::pulls::RepoId;
-use crate::model::{Autonomy, Project, Task, TaskFilter, TaskSpec, WorkItemRef};
+use crate::providers::Capability;
+use crate::providers::pulls::{self, RepoId};
+use crate::model::{Autonomy, Project, PullChecks, Task, TaskFilter, TaskSpec, WorkItemRef};
 use crate::store::bots::{self as db, SeenRow};
 use crate::store::{WorkflowRunFilter, off_runtime};
 use crate::workflows::WorkflowRun;
@@ -86,6 +90,8 @@ fn event_text(event: TriggerEvent) -> &'static str {
         TriggerEvent::PullOpened => "PR aberto",
         TriggerEvent::PullUpdated => "commit novo no PR",
         TriggerEvent::PullMerged => "PR mesclado",
+        TriggerEvent::ChecksFailed => "CI do PR falhou",
+        TriggerEvent::ChecksPassed => "CI do PR passou",
         TriggerEvent::TaskFailed => "tarefa que falhou",
         TriggerEvent::WorkItemAdded => "item novo",
         TriggerEvent::PluginEvent => "evento de plugin",
@@ -99,6 +105,14 @@ enum Origin<'a> {
     Task(&'a Task, &'a str),
     Item(&'a WorkItemChange),
     Plugin(&'a events::PluginEvent),
+}
+
+/// Os checks dos PRs de um repositório, lidos numa volta da vigia.
+#[derive(Default)]
+struct SeenChecks {
+    found: HashMap<u32, PullChecks>,
+    /// Uma leitura falhou: as outras ficam para a volta seguinte.
+    failed: bool,
 }
 
 /// Por que uma execução por evento não abriu.
@@ -198,6 +212,8 @@ fn bot_block(bot: &Bot, projects: &[Project], source: RunSource, pull: Option<&P
             RunSource::PullOpened => "um PR aberto",
             RunSource::PullUpdated => "um commit novo no PR",
             RunSource::PullMerged => "o merge do PR",
+            RunSource::ChecksFailed => "uma falha no CI do PR",
+            RunSource::ChecksPassed => "o CI do PR, que passou",
             _ => "o PR",
         };
         out.push_str(&format!("### Origem desta execução\n\nDisparada por {why}: [{}]({}).\n\n", pull.label(), pull.url()));
@@ -460,7 +476,10 @@ impl Manager {
             if parent.status == crate::model::TaskStatus::Cancelled {
                 return Err(invalid("a tarefa que pede foi cancelada: o resultado não teria para onde voltar".to_owned()));
             }
-            autonomy = autonomy.min(parent.spec.autonomy);
+            // A do assistente é a exceção: ela só lê no nível perguntar, e o que pede já passou pelo nível ou pelo clique.
+            if crate::assistant::reach_of(parent) != Some(crate::assistant::Reach::All) {
+                autonomy = autonomy.min(parent.spec.autonomy);
+            }
         }
         // Sem escolha do preset ou do projeto: worktree se puder escrever e a pasta for um repositório com commits.
         let isolated = preset.as_ref().map(|p| p.isolated).or(project.defaults.isolated);
@@ -806,15 +825,33 @@ impl Manager {
             } else {
                 Vec::new()
             };
+            let mut checks = SeenChecks::default();
             for trigger in &enabled {
                 let rows = off_runtime(|| self.inner.store.read_bots(|conn| db::seen(conn, bot.id, trigger.id, &home)))?;
                 let primed = rows.iter().find(|r| r.number == 0).map(|r| r.at);
-                let seen: Vec<Seen> = rows
+                let known: Vec<(Seen, chrono::DateTime<Utc>)> = rows
                     .iter()
                     .filter(|r| r.number > 0)
-                    .map(|r| Seen { number: r.number, head_sha: r.head_sha.clone(), merged: r.state == "merged" })
+                    .map(|r| (Seen { number: r.number, head_sha: r.head_sha.clone(), state: SeenState::parse(&r.state), failed: r.failed }, r.at))
                     .collect();
-                let plan = events::plan(trigger.event, primed, &seen, &open, &merged);
+                let seen: Vec<Seen> = known.iter().map(|(seen, _)| seen.clone()).collect();
+                let plan = if trigger.event.is_checks() {
+                    let due = |pull: &&ListedPull| {
+                        let before = known.iter().find(|(seen, _)| seen.number == pull.pull.number).map(|(seen, at)| (seen, *at));
+                        events::checks_due(trigger.event, before, &pull.head_sha, Utc::now())
+                    };
+                    self.bot_read_checks(bot.id, &repo, open.iter().filter(due), &mut checks).await;
+                    events::plan_checks(trigger.event, primed, &seen, &open, &checks.found)
+                } else {
+                    events::plan(trigger.event, primed, &seen, &open, &merged)
+                };
+                for pull in &plan.stuck {
+                    let what = format!(
+                        "{} ({}): falhou mais de {} vezes seguidas, e o gatilho parou neste PR até o CI passar",
+                        event_text(trigger.event), pull.label(), events::MAX_FAILED_IN_A_ROW
+                    );
+                    off_runtime(|| self.bot_event_fire(bot.id, BotEventKind::TriggerFailed, &what));
+                }
                 // O PR barrado pelo teto por hora não fica lembrado: a volta seguinte tenta de novo.
                 let mut capped: HashSet<u32> = HashSet::new();
                 for pull in &plan.fire {
@@ -837,12 +874,13 @@ impl Manager {
                     .map(|s| SeenRow {
                         number: s.number,
                         head_sha: s.head_sha.clone(),
-                        state: if s.merged { "merged" } else { "open" }.to_owned(),
+                        state: s.state.as_str().to_owned(),
                         at: Utc::now(),
+                        failed: s.failed,
                     })
                     .collect();
                 if primed.is_none() {
-                    remember.push(SeenRow { number: 0, head_sha: String::new(), state: "primed".to_owned(), at: Utc::now() });
+                    remember.push(SeenRow { number: 0, head_sha: String::new(), state: "primed".to_owned(), at: Utc::now(), failed: 0 });
                 }
                 off_runtime(|| {
                     self.inner.store.write_bots(|tx| {
@@ -857,6 +895,38 @@ impl Manager {
         Ok(fires)
     }
 
+    /// Lê no provedor os checks dos `due` que esta volta ainda não leu. Para na primeira falha: sem rede ou sem acesso, os outros dariam no
+    /// mesmo.
+    async fn bot_read_checks(&self, bot: Uuid, repo: &RepoId, due: impl Iterator<Item = &ListedPull>, read: &mut SeenChecks) {
+        for pull in due {
+            let number = pull.pull.number;
+            if read.failed || read.found.contains_key(&number) {
+                continue;
+            }
+            match pulls::view(&self.inner.providers, Capability::Pulls, repo, number).await {
+                Ok(view) => match view.checks_error {
+                    Some(why) => {
+                        read.failed = true;
+                        let what = format!("CI de {}: não deu para ler os checks", repo.full());
+                        // Uma vez por dia: a vigia passa a cada poucos minutos, e o motivo é o mesmo.
+                        let since = Utc::now() - chrono::Duration::hours(24);
+                        let told = |event: &crate::bots::BotEvent| event.at > since && event.text.starts_with(&what);
+                        if !off_runtime(|| self.bot_events(bot, 50)).is_ok_and(|events| events.iter().any(told)) {
+                            off_runtime(|| self.bot_event_fire(bot, BotEventKind::TriggerFailed, &format!("{what}: {why}")));
+                        }
+                    }
+                    // Chegou um commit entre a lista e esta leitura: os checks são dele, e a volta seguinte o vê.
+                    None if !view.commit.eq_ignore_ascii_case(&pull.head_sha) => {}
+                    None => drop(read.found.insert(number, view.checks.unwrap_or_default())),
+                },
+                Err(e) => {
+                    read.failed = true;
+                    tracing::warn!(%bot, "gatilhos de CI: não deu para ler os checks de {}: {e}", pull.pull.label());
+                }
+            }
+        }
+    }
+
     /// A ação de um gatilho para um PR, com o evento no histórico do bot. O erro vira texto: a vigia não insiste, menos
     /// quando o teto por hora barrou a execução (o `bool`), que a volta seguinte tenta de novo.
     fn bot_fire(&self, bot: &Bot, trigger: &BotTrigger, project: &Project, pull: &ListedPull) -> (std::result::Result<Opened, String>, bool) {
@@ -869,7 +939,12 @@ impl Manager {
             project_id: Some(bot.home_project.unwrap_or(project.id)),
             source: trigger.event.into(),
             schedule_id: None,
-            client_ref: Some(format!("bot:{}:{}:{}:{sha}", bot.id, trigger.id, pull.pull.number)),
+            // O resultado do CI entra na chave: trocar o evento do gatilho não reaproveita a execução do outro no mesmo commit.
+            client_ref: Some(format!(
+                "bot:{}:{}:{}:{sha}{}",
+                bot.id, trigger.id, pull.pull.number,
+                if trigger.event.is_checks() { format!(":{}", RunSource::from(trigger.event).as_str()) } else { String::new() }
+            )),
             pull: Some(pull.pull.clone()),
             parent_id: None,
             context: false,
@@ -892,6 +967,12 @@ impl Manager {
         if let Err(e) = self.inner.store.write_bots(|tx| event(tx, bot, kind, text)) {
             tracing::warn!(%bot, "não deu para gravar o evento do gatilho: {e}");
         }
+    }
+
+    /// Um bot que não está pausado espera itens novos: a vigia dos boards não desacelera sem ninguém olhando.
+    pub fn bots_await_items(&self) -> Result<bool> {
+        let waits = |t: &BotTrigger| t.enabled && t.event == TriggerEvent::WorkItemAdded;
+        Ok(self.bots()?.iter().any(|bot| !bot.paused && bot.triggers.iter().any(waits)))
     }
 
     /// Os gatilhos `task_failed` para a tarefa que acabou de falhar (regras no `//!`). Quem chama já viu a passagem

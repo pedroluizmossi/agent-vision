@@ -3,17 +3,19 @@
 import { Fragment, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { BellIcon, BellRingIcon, ChevronRightIcon, MessageSquareIcon, InboxIcon, InfoIcon, TerminalIcon, WrenchIcon } from "lucide-react";
+import { BellIcon, BellRingIcon, CheckIcon, ChevronRightIcon, ClockIcon, MessageSquareIcon, InboxIcon, InfoIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon, XIcon } from "lucide-react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import type { DeliveryItem, DeliveryNote, TurnNote, WatchItem } from "@/api";
 import { OpenBeside } from "@/components/SubtaskPanel";
 import { cx } from "@/lib/cx";
+import type { DaemonNote } from "@/lib/daemon-notes";
 import { shortId, timeOfDay } from "@/lib/format";
 import type { NoticeLine, TechnicalLine } from "@/lib/transcript";
 import { turnNoteText } from "@/lib/turn-notes";
 import { Markdown } from "@/components/Content";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Disclosure } from "@/components/Disclosure";
+import { validateRootSearch } from "@/router-search";
 
 /** Onde a conversa continuou: o que vem abaixo foi escrito no terminal, ou voltou a ser do app. */
 export function SectionDivider({ section }: { section: "terminal" | "app" }) {
@@ -108,6 +110,26 @@ export function DeliveryRow({ items, notes = [], taskLabel, taskFace }: {
   );
 }
 
+const OUTCOME_ICON = { approved: CheckIcon, approvedFailed: TriangleAlertIcon, denied: XIcon, expired: ClockIcon };
+
+/** O fim de um pedido do assistente: o que o clique decidiu, numa linha. O texto que o agent recebeu fica dentro. */
+export function OutcomeRow({ note, subject, text }: { note: Exclude<DaemonNote, "answer">; subject: string; text: string }) {
+  const { t } = useTranslation();
+  const Icon = OUTCOME_ICON[note];
+  return (
+    <Collapsible className="border-line rounded-lg border">
+      <CollapsibleTrigger className="text-muted-fg hover:text-fg group flex h-auto w-full items-center gap-2 border-0 bg-transparent px-3 py-2 text-start text-xs">
+        <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
+        <Icon aria-hidden className={cx("size-3.5 shrink-0", note === "approved" && "text-completed", note === "approvedFailed" && "text-failed")} />
+        <span className="min-w-0 truncate"><span className="font-medium">{t(`conversationNav.note.${note}`)}</span> · {subject}</span>
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <p className="border-line text-muted-fg border-t px-3 py-2 text-xs break-words whitespace-pre-wrap">{text.replace(/^\[agent-vision\] /, "")}</p>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
 /** O que a conversa acompanhava aconteceu, e o daemon abriu este turno para contar. */
 export function WatchedRow({ items }: { items: WatchItem[] }) {
   const { t } = useTranslation();
@@ -128,6 +150,7 @@ export function WatchedRow({ items }: { items: WatchItem[] }) {
                 {item.status ? (
                   <Link to="/tasks/$taskId" params={{ taskId: item.target }} search={(s) => s} className="min-w-0 truncate">{item.title}</Link>
                 ) : item.pull ? <a href={item.pull} target="_blank" rel="noreferrer" className="min-w-0 truncate">{item.title}</a>
+                  : item.workflow ? <Link to="/workflows" search={(s) => ({ ...validateRootSearch(s), tab: "runs", run: item.target })} className="min-w-0 truncate">{item.title}</Link>
                   : <span className="min-w-0 truncate">{item.title}</span>}
                 <span className="text-muted-fg shrink-0 text-xs">{t(`watch.outcome.${item.outcome}`)}</span>
               </span>

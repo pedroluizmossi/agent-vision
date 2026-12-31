@@ -263,7 +263,11 @@ reason?: string,
 /**
  * O que a execução devolveu, ou o erro.
  */
-result?: string, decided_by?: DecidedBy, created_at: string, decided_at?: string, };
+result?: string, decided_by?: DecidedBy, created_at: string, decided_at?: string, 
+/**
+ * Até quando espera o clique. Sem ele, [`action_ttl`] a partir do pedido.
+ */
+expires_at?: string, };
 
 /**
  * Quanto o assistente faz sem perguntar.
@@ -552,7 +556,7 @@ recent: Array<RecentRun>, };
 export type BotTrigger = { id: string, event: TriggerEvent, enabled: boolean, action: TriggerAction, 
 /**
  * Pedido da execução (ação `run`); aceita `{{bot.name}}` e `{{project.name}}` e as variáveis do evento: de PR,
- * `{{pull.url}}`, `{{pull.title}}`, `{{pull.number}}` e `{{pull.repo}}`; de tarefa que falhou, `{{task.title}}`,
+ * `{{pull.url}}`, `{{pull.title}}`, `{{pull.number}}` e `{{pull.repo}}`, e nos do CI `{{pull.checks}}`; de tarefa que falhou, `{{task.title}}`,
  * `{{task.id}}` e `{{task.error}}`; de item novo, `{{item.title}}`, `{{item.url}}`, `{{item.id}}` e
  * `{{item.provider}}`; do de um plugin, `{{event.name}}`, `{{event.title}}`, `{{event.url}}` e `{{event.body}}`
  * (`events::expand*`). Vazio: a missão basta.
@@ -575,7 +579,7 @@ export type BotTriggerInput = { id?: string, event: TriggerEvent, enabled?: bool
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "run_defaults_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "packages_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "task_watches", "data": { task_id: string, } } | { "kind": "task_commands", "data": { task_id: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "run_defaults_changed" } | { "kind": "preferences_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "packages_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "task_watches", "data": { task_id: string, } } | { "kind": "task_commands", "data": { task_id: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
 
 /**
  * Prazo do cache de prompt de uma conta do Claude Code (ADR 0028), passado à CLI por
@@ -639,6 +643,10 @@ detected: boolean,
  * A pasta tem `projects/` (onde o Claude Code guarda as conversas).
  */
 has_sessions: boolean, 
+/**
+ * O comando que entra nesta conta, para um terminal desta máquina.
+ */
+login: string, 
 /**
  * O statusline da conta repassa os limites do plano ao av ([`crate::statusline`]).
  */
@@ -1482,7 +1490,7 @@ weekday: number, hour: number, count: number, };
 /**
  * O que a importação fez.
  */
-export type ImportReport = { presets_created: number, presets_updated: number, projects_updated: number, label_rules_added: number, favorites_added: number, connections_created: number, skills_created: number, links_created: number, links_updated: number, bots_created: number, bots_updated: number, 
+export type ImportReport = { presets_created: number, presets_updated: number, projects_updated: number, label_rules_added: number, favorites_added: number, preferences_added: number, connections_created: number, skills_created: number, links_created: number, links_updated: number, bots_created: number, bots_updated: number, 
 /**
  * Os novos chegam desligados.
  */
@@ -2187,6 +2195,15 @@ values: unknown,
 message?: string, at: string, };
 
 /**
+ * O que uma conversa espera do usuário, para a caixa **Aguardando você** (`GET /api/approvals`).
+ */
+export type PendingApproval = { 
+/**
+ * A conversa em que os pedidos aparecem: a do assistente, a que o chamou, a orquestração ou a execução do bot.
+ */
+task: Task, actions: Array<AssistantAction>, };
+
+/**
  * Quem decidiu um pedido de permissão ([`EventKind::PermissionDecision`]).
  */
 export type PermissionBy = "user" | "timeout" | "cancelled" | "shutdown";
@@ -2504,6 +2521,13 @@ export type PluginUsageReport = {
  */
 keep_days: number, plugins: Array<PluginUsage>, };
 
+export type Preference = { id: string, text: string, source: PreferenceSource, created_at: string, };
+
+/**
+ * Quem escreveu a preferência. A do assistente entrou com o clique do usuário.
+ */
+export type PreferenceSource = "user" | "assistant";
+
 /**
  * Agent pré-configurado: um papel com CLI, modelo, autonomia e instruções, usado ao delegar
  * pelo app, pela CLI ou por outro agent.
@@ -2577,6 +2601,37 @@ export type PresetUsage = { preset_id: string, tasks: number, failed: number, co
  * Equivalente em API das tarefas feitas em planos por assinatura (não entra em `cost_usd`).
  */
 api_equivalent_usd: number, };
+
+export type Problem = { 
+/**
+ * Único na lista, e o mesmo de uma leitura para a outra.
+ */
+id: string, severity: ProblemSeverity, 
+/**
+ * O problema em português, para quem não traduz o tipo.
+ */
+text: string, 
+/**
+ * O que resolve, o mais indicado primeiro. Vazio: a saída está no texto.
+ */
+remedies: Array<Remedy>, } & ({ "kind": "no_cli" } | { "kind": "cli_configured", agent: AgentKind, name: string, env: string, path: string, } | { "kind": "cli_version", agent: AgentKind, name: string, } | { "kind": "cli_login", agent: AgentKind, name: string, } | { "kind": "tool_configured", provider: IntegrationProvider, name: string, env: string, path: string, } | { "kind": "tool_login", provider: IntegrationProvider, name: string, } | { "kind": "editor_missing", command: string, } | { "kind": "sandbox" } | { "kind": "plugins_failed", plugins: Array<string>, } | { "kind": "plugins_blocked", plugins: Array<string>, } | { "kind": "plugin_usage", plugin: string, name: string, problem: PluginProblem, } | { "kind": "bus_lagged", count: number, } | { "kind": "unknown_lines", count: number, } | { "kind": "benchmarks_stale" } | { "kind": "task_failed", task: string, title: string, agent: AgentKind, cause: FailureKind | null, interrupted: boolean, });
+
+export type ProblemKind = { "kind": "no_cli" } | { "kind": "cli_configured", agent: AgentKind, name: string, env: string, path: string, } | { "kind": "cli_version", agent: AgentKind, name: string, } | { "kind": "cli_login", agent: AgentKind, name: string, } | { "kind": "tool_configured", provider: IntegrationProvider, name: string, env: string, path: string, } | { "kind": "tool_login", provider: IntegrationProvider, name: string, } | { "kind": "editor_missing", command: string, } | { "kind": "sandbox" } | { "kind": "plugins_failed", plugins: Array<string>, } | { "kind": "plugins_blocked", plugins: Array<string>, } | { "kind": "plugin_usage", plugin: string, name: string, problem: PluginProblem, } | { "kind": "bus_lagged", count: number, } | { "kind": "unknown_lines", count: number, } | { "kind": "benchmarks_stale" } | { "kind": "task_failed", task: string, title: string, agent: AgentKind, cause: FailureKind | null, interrupted: boolean, };
+
+/**
+ * A resposta de `GET /api/problems`.
+ */
+export type ProblemReport = { 
+/**
+ * Os erros primeiro; as tarefas que falharam, no fim.
+ */
+problems: Array<Problem>, 
+/**
+ * Quando as CLIs e os logins foram conferidos. `None`: ainda não foram, e a lista não fala deles.
+ */
+checked_at: string | null, };
+
+export type ProblemSeverity = "error" | "warning";
 
 /**
  * O que o app precisa saber de um perfil (`GET /api/service-profiles`).
@@ -2923,6 +2978,17 @@ url: string,
  */
 notes: string, };
 
+export type Remedy = { action: RemedyAction, 
+/**
+ * O comando de `login`, já na conta certa.
+ */
+command?: string, };
+
+/**
+ * O que um cliente pode oferecer. Quem executa é a ação que ele já tem para isso.
+ */
+export type RemedyAction = "login" | "retry" | "edit_retry" | "fresh" | "handoff";
+
 /**
  * O remote do git de um repositório.
  */
@@ -3052,7 +3118,7 @@ account: string | null, };
 /**
  * De onde veio uma execução do bot ([`BotRunInput`]); vai em `meta` `bot.source`.
  */
-export type RunSource = "manual" | "schedule" | "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added" | "plugin_event";
+export type RunSource = "manual" | "schedule" | "pull_opened" | "pull_updated" | "pull_merged" | "checks_failed" | "checks_passed" | "task_failed" | "work_item_added" | "plugin_event";
 
 /**
  * `GET /api/run-defaults`. `saved: false`: o usuário ainda não gravou nenhum (o app manda os que tinha guardado).
@@ -4336,7 +4402,11 @@ export type TaskSummary = { id: string, status: TaskStatus, created_at: string, 
 /**
  * Conversa do Chat: o app abre a tela dela em `/chat`.
  */
-chat?: boolean, role: string | null, source: WorkItemRef | null, preset_id: string | null, after?: string | null, start_at?: string | null, };
+chat?: boolean, role: string | null, source: WorkItemRef | null, preset_id: string | null, 
+/**
+ * Conta do Claude Code em que rodou: se faltou login, é nela que o usuário entra.
+ */
+account?: string | null, after?: string | null, start_at?: string | null, };
 
 /**
  * Cópia de trabalho isolada de uma tarefa (`git worktree` numa branch `av/…`).
@@ -4500,7 +4570,7 @@ export type TriggerAction = "run" | "workflow";
 /**
  * Quando um gatilho dispara.
  */
-export type TriggerEvent = "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added" | "plugin_event";
+export type TriggerEvent = "pull_opened" | "pull_updated" | "pull_merged" | "checks_failed" | "checks_passed" | "task_failed" | "work_item_added" | "plugin_event";
 
 /**
  * O que a tarefa lembra entre os turnos, para comparar e para não repetir um aviso. Grava quem grava o andamento.
@@ -4755,7 +4825,7 @@ export type WaitReason = "schedule" | "dependency" | "slot" | "paused" | "subtas
 export type WarmOutcome = "opened" | "already_open" | "no_slot" | "busy" | "no_session" | "unsupported" | "failed";
 
 /**
- * Uma espera de uma conversa por uma tarefa, um chat, a queda de um serviço ou os checks de um pull request.
+ * Uma espera de uma conversa por uma tarefa, um chat, uma execução de workflow, a queda de um serviço ou os checks de um pull request.
  */
 export type Watch = { id: string, 
 /**
@@ -4763,13 +4833,17 @@ export type Watch = { id: string,
  */
 waiter: string, 
 /**
- * A tarefa; num serviço, a execução dele.
+ * A tarefa; num serviço ou num workflow, a execução dele.
  */
 target: string, 
 /**
  * O alvo é a execução de um serviço.
  */
 service: boolean, 
+/**
+ * O alvo é a execução de um workflow.
+ */
+workflow: boolean, 
 /**
  * O endereço do pull request, se o alvo são os checks dele; `target` é só um id tirado do endereço.
  */
@@ -4792,15 +4866,20 @@ export type WatchItem = { watch: string, target: string, title: string, outcome:
  */
 service: boolean, 
 /**
+ * O alvo é a execução de um workflow.
+ */
+workflow: boolean, 
+/**
  * O endereço do pull request, se a espera era pelos checks dele.
  */
 pull?: string, 
 /**
- * O estado do alvo na hora do aviso. `null`: foi apagado, ou é um serviço ou um pull request.
+ * O estado do alvo na hora do aviso. `null`: foi apagado, ou não é uma tarefa.
  */
 status: TaskStatus | null, 
 /**
- * O começo da resposta final do alvo; num serviço, com que código ele saiu; num pull request, a conta dos checks.
+ * O começo da resposta final do alvo; num workflow, como acabou cada passo e a última saída; num serviço, com que código ele saiu;
+ * num pull request, a conta dos checks.
  */
 summary: string | null, };
 
@@ -5189,7 +5268,7 @@ resumed_from: string | null,
  */
 origin?: WorkflowRunOrigin | null, 
 /**
- * O agendamento ou o bot que pediu, nas origens `schedule` e `bot`.
+ * O agendamento ou o bot que pediu, nas origens `schedule` e `bot`; na `user`, a conversa do assistente que pediu em nome da pessoa.
  */
 origin_id?: string, 
 /**
@@ -5260,7 +5339,7 @@ resumed_from: string | null,
  */
 origin?: WorkflowRunOrigin | null, 
 /**
- * O agendamento ou o bot que pediu, nas origens `schedule` e `bot`.
+ * O agendamento ou o bot que pediu, nas origens `schedule` e `bot`; na `user`, a conversa do assistente que pediu em nome da pessoa.
  */
 origin_id?: string, 
 /**

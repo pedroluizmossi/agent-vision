@@ -30,7 +30,6 @@ beforeEach(() => {
   vi.spyOn(api, "projectGit").mockResolvedValue(null);
   vi.spyOn(api, "services").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
-  vi.spyOn(api, "helpReady").mockResolvedValue({ ready: true });
 });
 
 afterEach(() => {
@@ -195,25 +194,25 @@ test("a ajuda flutua por padrão, encaixa à direita pelo menu e o Esc a fecha s
 
   const opened = await agent.act({ steps: [{ ref: "Perguntar ao assistente", action: "press" }] });
   expect(opened.ok, opened.error?.message).toBe(true);
-  const floating = await screen.findByRole("region", { name: "Ajuda" });
+  const floating = await screen.findByRole("region", { name: "Assistente" });
   expect(help.getAttribute("aria-pressed")).toBe("true");
   expect(floating.style.width).toBe("416px");
 
-  await menu("Ajuda");
+  await menu("Assistente");
   fireEvent.click(await screen.findByRole("menuitem", { name: "Encaixar" }));
-  const docked = await screen.findByRole("region", { name: "Ajuda" });
+  const docked = await screen.findByRole("region", { name: "Assistente" });
   await waitFor(() => expect(docked.style.width).toBe(""));
-  expect(screen.getByRole("separator", { name: "Redimensionar Ajuda" })).toBeTruthy();
+  expect(screen.getByRole("separator", { name: "Redimensionar Assistente" })).toBeTruthy();
   // Encaixada, o Esc só devolve o foco para a tela atual.
   fireEvent.keyDown(within(docked).getByRole("textbox", { name: "Pergunta" }), { key: "Escape" });
   await waitFor(() => expect(document.activeElement?.hasAttribute("data-workbench-main")).toBe(true));
-  expect(screen.getByRole("region", { name: "Ajuda" })).toBeTruthy();
+  expect(screen.getByRole("region", { name: "Assistente" })).toBeTruthy();
 
-  await menu("Ajuda");
+  await menu("Assistente");
   fireEvent.click(await screen.findByRole("menuitem", { name: "Flutuar" }));
-  const again = await screen.findByRole("region", { name: "Ajuda" });
+  const again = await screen.findByRole("region", { name: "Assistente" });
   fireEvent.keyDown(within(again).getByRole("textbox", { name: "Pergunta" }), { key: "Escape" });
-  await waitFor(() => expect(screen.queryByRole("region", { name: "Ajuda" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Assistente" })).toBeNull());
   expect(help.getAttribute("aria-pressed")).toBe("false");
 });
 

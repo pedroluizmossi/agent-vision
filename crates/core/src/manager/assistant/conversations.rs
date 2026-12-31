@@ -112,6 +112,8 @@ impl Manager {
         let access = Access { projects, scope };
         if tool == "conversation" {
             self.conversation_detail(&access, args)
+        } else if args["waiting"].as_bool() == Some(true) {
+            self.waiting_for_user(caller.id, &access, args)
         } else {
             self.conversation_list(&access, args)
         }
@@ -180,6 +182,25 @@ impl Manager {
             history(&mut row, events.iter().map(|e| json!(e)), n);
         }
         Ok(row)
+    }
+
+    /// O que espera o usuário, do mesmo lugar que o Início lê: perguntas, permissões, falhas sem reenvio e trabalhos para revisar.
+    fn waiting_for_user(&self, caller: Uuid, access: &Access, args: &Value) -> Result<Value> {
+        let waits = |t: &crate::TaskSummary| {
+            t.asking || t.waiting.is_some() || matches!(t.status, TaskStatus::Failed | TaskStatus::Review) || t.questions.iter().any(|q| q.is_open())
+        };
+        let n = limit(args, 20, MAX_TASKS)?;
+        let mut found = self.dashboard_tasks()?.into_iter().filter(|t| t.id != caller && waits(t)).filter(|t| access.scope.is_none() || access.project(&t.cwd).is_some());
+        let ids: Vec<Uuid> = found.by_ref().take(n).map(|t| t.id).collect();
+        if found.next().is_some() {
+            crate::cuts::note();
+        }
+        let mut rows = Vec::with_capacity(ids.len());
+        for id in ids {
+            let task = self.get_task(id)?;
+            rows.push(task_row(&task, access.project(&task.spec.cwd)));
+        }
+        Ok(rows.into())
     }
 
     fn conversation_list(&self, access: &Access, args: &Value) -> Result<Value> {

@@ -60,6 +60,9 @@ pub struct Bundle {
     /// Prompts favoritos do Delegar.
     #[serde(default)]
     pub favorite_prompts: Vec<String>,
+    /// As preferências do usuário ([`crate::preferences`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preferences: Vec<String>,
     /// Conexões, com a credencial só como referência.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connections: Vec<ConnectionInput>,
@@ -245,6 +248,8 @@ pub struct ImportReport {
     #[serde(default)]
     pub favorites_added: usize,
     #[serde(default)]
+    pub preferences_added: usize,
+    #[serde(default)]
     pub connections_created: usize,
     #[serde(default)]
     pub skills_created: usize,
@@ -311,6 +316,7 @@ pub fn export(mgr: &Manager) -> Result<Bundle> {
             .collect(),
         label_rules: mgr.label_rules()?,
         favorite_prompts: mgr.favorite_prompts()?,
+        preferences: mgr.preferences()?.into_iter().map(|p| p.text).collect(),
         connections: mgr.connections()?.iter().map(|c| ConnectionInput { note: None, ..c.input() }).collect(),
         skills: export_skills(mgr)?,
         ..export_bots(mgr, &projects, &presets)?
@@ -403,6 +409,7 @@ impl Bundle {
             projects: Vec::new(),
             label_rules: Vec::new(),
             favorite_prompts: Vec::new(),
+            preferences: Vec::new(),
             connections: Vec::new(),
             skills: Vec::new(),
             links: Vec::new(),
@@ -618,6 +625,7 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
     import_schedules(mgr, bundle.schedules, &projects, &all, &mut report)?;
     import_label_rules(mgr, bundle.label_rules, &projects, &mut report)?;
     import_favorites(mgr, bundle.favorite_prompts, &mut report)?;
+    import_preferences(mgr, bundle.preferences, &mut report)?;
     Ok(report)
 }
 
@@ -948,6 +956,19 @@ fn normalize_rule(rule: LabelRule) -> std::result::Result<LabelRule, String> {
         return Err("a regra precisa de pelo menos uma condição".into());
     }
     Ok(LabelRule { label, prompt_contains, project, agent: rule.agent })
+}
+
+/// Junta as preferências do pacote às daqui. A que não cabe ou não passa na conferência vira aviso.
+fn import_preferences(mgr: &Manager, texts: Vec<String>, report: &mut ImportReport) -> Result<()> {
+    let known = mgr.preferences()?;
+    for text in texts.iter().filter(|text| !known.iter().any(|p| crate::preferences::same(&p.text, text))) {
+        match mgr.add_preference(text, crate::preferences::PreferenceSource::User) {
+            Ok(_) => report.preferences_added += 1,
+            Err(ManagerError::Invalid(why)) => report.warnings.push(format!("a preferência “{}” ficou de fora: {why}", crate::redaction::clip(&crate::redaction::redact(text), 60))),
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
 }
 
 /// Junta os favoritos do pacote aos daqui, sem repetir (ignorando espaços e maiúsculas).

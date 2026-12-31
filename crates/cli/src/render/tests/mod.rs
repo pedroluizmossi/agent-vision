@@ -5,6 +5,7 @@ mod bots;
 mod plugins;
 mod search;
 mod watch_usage;
+mod workflows;
 
 use crate::render::diff::NO_CHANGES;
 use crate::render::events::delivery_line;
@@ -393,4 +394,5 @@ fn favoritos_numerados_e_lista_vazia() {
     assert!(text.starts_with(" 1. p1\n"));
     assert!(text.ends_with("10. p10\n"));
     assert_eq!(favorites_text(&["linha\noutra".into()]), "1. linha outra\n");
+    assert!(preferences_text(&[]).starts_with("nenhuma preferência"));
 }

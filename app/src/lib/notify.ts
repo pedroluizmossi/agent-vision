@@ -5,6 +5,7 @@ import { dndUntil } from "@/lib/dnd";
 import { toast } from "@ui-sdk/react/toast";
 import { AGENT_LABEL, type Job, type Task, type WorkflowNotice, type WorkItemChange } from "@/api";
 import { money } from "@/lib/format";
+import { isConversationShown } from "@/lib/shown-conversation";
 import { loadUserSettings, type UserSettings } from "@/lib/user-settings";
 import { itemNumber } from "@/lib/work-item-sources";
 import { noticeText } from "@/lib/workflow-text";
@@ -173,7 +174,7 @@ export function notifyTaskFinished(task: Task) {
   if (dndUntil()) return;
   const delivery = planNotification(task, loadUserSettings(), {
     focused: document.hasFocus(),
-    viewing: location.hash.includes(task.id),
+    viewing: isConversationShown(task.id),
   });
   if (!delivery) return;
   const title = i18next.t(TITLE_KEY[delivery.event as NotifyEvent], { agent: AGENT_LABEL[task.agent] });
@@ -203,11 +204,12 @@ export function notifyApproval(task: Task, question?: string) {
   if (dndUntil()) return;
   const delivery = planApprovalNotification(loadUserSettings(), {
     focused: document.hasFocus(),
-    viewing: location.hash.includes(task.id),
+    viewing: isConversationShown(task.id),
   });
   if (!delivery) return;
   const body = question?.slice(0, 200) || noticeName(task);
-  deliver(delivery, i18next.t("notify.approval", { agent: AGENT_LABEL[task.agent] }), body);
+  // Quem espera é o bot que a pessoa cadastrou, e não a CLI dele.
+  deliver(delivery, i18next.t("notify.approval", { agent: task.meta?.["bot.name"] || AGENT_LABEL[task.agent] }), body);
 }
 
 const WORKFLOW_EVENT = { succeeded: "completed", failed: "failed", cancelled: "cancelled" } as const;

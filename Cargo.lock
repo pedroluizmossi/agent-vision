@@ -29,6 +29,7 @@ dependencies = [
  "av-official-plugins",
  "base64 0.23.1",
  "glib-sys",
+ "libc",
  "notify-rust",
  "serde",
  "serde_json",

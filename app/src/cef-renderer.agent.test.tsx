@@ -81,7 +81,7 @@ describe("CefRendererPanel", () => {
     fireEvent.click(await screen.findByRole("radio", { name: /Máximo|Max/i }));
 
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("set_cef_renderer", { mode: "max" }));
-    expect(await screen.findByText(/disable-frame-rate-limit/)).toBeTruthy();
+    expect(await screen.findByText(/monitor mais rápido\. Mais fluido|fastest monitor\. Smoother/)).toBeTruthy();
   });
 
   test("mostra o valor da variável de ambiente quando AV_CEF_RENDERER está definida", async () => {
@@ -113,7 +113,7 @@ describe("CefRendererPanel", () => {
     });
 
     renderPanel();
-    expect(await screen.findByText(/OpenGL \((sem limite de quadros|no frame-rate limit)\)/)).toBeTruthy();
+    expect(await screen.findByText(/OpenGL \((na taxa do monitor mais rápido|fastest monitor's refresh rate)\)/)).toBeTruthy();
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.queryByText(/janela cinza|window gray/)).toBeNull();
 

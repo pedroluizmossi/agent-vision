@@ -674,6 +674,8 @@ pub enum BusMessage {
     SubtaskLimitsChanged,
     /// O usuário mudou os padrões de execução ([`crate::run_choice::RunDefaults`]). Só o token mestre recebe.
     RunDefaultsChanged,
+    /// A lista de preferências do usuário mudou ([`crate::preferences`]). O cliente relê `GET /api/preferences`. Só o token mestre recebe.
+    PreferencesChanged,
     /// Sessões locais das CLIs que ganharam conteúdo na última passada do indexador.
     SessionsChanged(Vec<SessionRef>),
     /// Os serviços mudaram: configuração (criar, editar, apagar, projeto removido) ou estado de

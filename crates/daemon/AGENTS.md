@@ -37,7 +37,9 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
 - `routes/connections.rs`: conexões, skills, ligar as CLIs e o MCP do terminal; tudo só do token mestre,
   menos `GET /api/tasks/{id}/tools`.
 - `assistant_tools.rs` + `routes/assistant.rs` (ADR 0039): ferramentas do assistente como fonte MCP da conversa
-  dele e as rotas de nível e de resposta aos pedidos, **todas só do token mestre**.
+  dele, a `approval_request` das execuções de bot (ADR 0109) e as rotas de nível e de resposta aos pedidos, **todas só do token mestre**.
+- `problem_facts.rs`: os fatos do daemon para `av_core::problems` (CLIs dos plugins, editor, sandbox, benchmarks). Aqui só se junta o fato; a regra
+  é do core.
 - `direct_tools.rs`: ferramentas da orquestração direta (ADR 0076) como fonte MCP, só enquanto ela não tem plano aprovado.
 
 ## Plugins e sandbox
@@ -71,7 +73,8 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
   serviços que o usuário cadastrou**: nada ali cria ou edita um (`service_propose` só confere e devolve um rascunho), e o log passa pelo filtro de segredos.
 - `service_assist.rs` (+ `av_core::service_assist`): o "Configurar com IA" do diálogo de serviço, um job que pergunta a uma CLI só leitura e devolve um rascunho; **nada é salvo nem executado**. `agent_cli.rs` roda essa pergunta única.
 - `task_pulls.rs` (ADR 0038): vigia dos pull requests das tarefas (`AV_TASK_PR_WATCH_SECS`); só consulta.
-- `routes/code.rs` (+ `av_core::providers::code`): visão do código de um projeto (capacidade `code_insights`) e assistente de ajuda.
+- `presence.rs` (ADR 0107): se alguém olha o app e o compasso das vigias. **Vigia nova que só alimenta a tela usa `Pace`**; a que alguém espera, não.
+- `routes/code.rs` (+ `av_core::providers::code`): visão do código de um projeto (capacidade `code_insights`).
 - `work_watch.rs` (+ `av_core::work_watch`): vigia dos work items (`AV_WORK_WATCH_SECS`); **tudo só em memória**.
 - `bots.rs` + `routes/bots.rs` (ADR 0034): recebem os gatilhos e expõem o cadastro de bots e vínculos (`AV_BOT_PR_WATCH_SECS`). Rotas só do token mestre.
 - `scheduler.rs` + `routes/schedules.rs` (ADR 0034): relógio dos agendamentos (a cada 15 s, `AV_SCHEDULES`). `routes/avatars.rs`: envio e leitura de avatares, só do token mestre.
