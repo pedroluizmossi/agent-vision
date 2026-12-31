@@ -2270,6 +2270,25 @@ async fn limpeza_apaga_tarefas_antigas_com_subtarefas_e_poupa_revisao() {
 }
 
 #[tokio::test]
+async fn limpeza_sem_revisao_poupa_a_tarefa_com_subtarefa_por_revisar() {
+    let store = Store::in_memory().unwrap();
+    let (parent, child) = (Uuid::new_v4(), Uuid::new_v4());
+    store.save_task(&stored(parent, "2026-01-01T00:00:00Z", None, None)).unwrap();
+    let mut waiting_review = stored(child, "2026-01-01T00:00:00Z", Some(parent), None);
+    waiting_review.status = TaskStatus::Review;
+    store.save_task(&waiting_review).unwrap();
+    let mgr = Manager::with_binaries(store, HashMap::new()).unwrap();
+
+    assert_eq!(mgr.prune(30, false, true).unwrap().tasks, 0);
+    let done = mgr.prune(30, false, false).unwrap();
+    assert_eq!((done.tasks, done.subtasks, done.skipped), (0, 0, 0));
+    assert!(mgr.get_task(parent).is_ok() && mgr.get_task(child).is_ok());
+
+    let done = mgr.prune(30, true, false).unwrap();
+    assert_eq!((done.tasks, done.subtasks), (1, 1));
+}
+
+#[tokio::test]
 async fn encadeada_roda_depois_de_uma_anterior_em_revisao() {
     let project = git_project();
     let mgr = manager(fake_claude(WRITES_FILE));

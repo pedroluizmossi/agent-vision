@@ -234,6 +234,10 @@ impl Manager {
         let mut report = PruneReport { dry_run, ..PruneReport::default() };
         for task in self.inner.store.prune_candidates(before, include_review)? {
             let below = self.descendants(&task)?;
+            // Uma subtarefa por revisar segura a árvore: apagar levaria o que ela ainda não mesclou.
+            if !include_review && below.iter().any(|t| t.status == TaskStatus::Review) {
+                continue;
+            }
             if dry_run {
                 report.tasks += 1;
                 report.subtasks += below.len();
