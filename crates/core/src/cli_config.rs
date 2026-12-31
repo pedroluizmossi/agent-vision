@@ -6,9 +6,10 @@
 //!
 //! - **Segredo escrito na configuração não é copiado.** Uma referência (`${VAR}`, `bearer_token_env_var`,
 //!   `env_http_headers`) vira credencial por variável do daemon; um valor literal numa variável ou cabeçalho
-//!   que parece segredo ([`looks_secret`]) fica de fora, com um aviso e a nota na conexão.
-//! - O mesmo vale para os argumentos do comando ([`arguments`]): a conexão roda sem shell, então `${VAR:-padrão}` vira o padrão
-//!   e `${VAR}` fica como está, com aviso.
+//!   que parece segredo pelo nome ([`looks_secret`]), ou numa variável pelo conteúdo (senha num endereço, token
+//!   de formato conhecido), fica de fora, com um aviso e a nota na conexão.
+//! - O mesmo vale para os argumentos do comando ([`arguments`]). A conexão roda sem shell: nos argumentos e nas
+//!   variáveis, `${VAR:-padrão}` vira o padrão e `${VAR}` fica como está, com aviso.
 //! - Cabeçalhos fixos que não são segredo também ficam de fora (a conexão não guarda cabeçalhos), com aviso.
 //! - O servidor do próprio agent-vision (`agent-vision`, `agent_vision`) não é candidato.
 //! - O nome vira um nome de conexão válido ([`connection_name`]).
@@ -80,6 +81,11 @@ fn secret_flag(flag: &str) -> bool {
             || ["pat", "pass"].contains(&last)
             || joined == "key"
             || ["apikey", "accesskey", "secretkey", "privatekey", "authkey"].iter().any(|w| joined.ends_with(w)))
+}
+
+/// O texto tem um segredo escrito: token de formato conhecido, senha num endereço, `password=...` (uma `${VAR}` não conta).
+fn carries_secret(value: &str) -> bool {
+    crate::redaction::redact(value) != value
 }
 
 /// Um caminho ou um endereço diz onde o segredo está, não o segredo (`--key ~/.ssh/id_rsa`).
@@ -237,20 +243,32 @@ fn candidate(origin: &str, raw: Raw) -> Option<ConnectionCandidate> {
                     warnings.push(format!("a variável {key} (de ${var}) não foi importada: a conexão leva uma credencial só"));
                 }
                 // `${LOG_LEVEL:-info}`: o daemon não tem a variável do usuário, mas o padrão escrito vale.
-                Some(var) if crate::model::valid_env_name(key) && env_default(value).is_some() => {
+                Some(var) if crate::model::valid_env_name(key) && env_default(value).is_some_and(|default| !carries_secret(&default)) => {
                     let default = env_default(value).unwrap_or_default();
                     warnings.push(format!("a variável {key} ficou com o padrão de ${var}: {default}"));
                     env.insert(key.clone(), default);
                 }
-                Some(_) => warnings.push(format!("a variável {key} cita outra variável e não foi importada")),
-                None if looks_secret(key) => {
+                Some(var) if env_default(value).is_some_and(|default| carries_secret(&default)) => {
                     secret_dropped = true;
-                    warnings.push(format!("o valor de {key} está escrito na configuração e não foi copiado"));
+                    warnings.push(format!("o padrão de ${var} em {key} é um segredo escrito na configuração e não foi copiado"));
                 }
-                None if crate::model::valid_env_name(key) => {
-                    env.insert(key.clone(), value.clone());
+                Some(_) => warnings.push(format!("a variável {key} cita outra variável e não foi importada")),
+                None => {
+                    // `postgres://u:${SENHA}@db`, `http://${HOST:-localhost}`: o mesmo que nos argumentos.
+                    let (value, missing) = expand_defaults(value);
+                    // O nome nem sempre avisa: `DATABASE_URL` leva a senha no endereço.
+                    if looks_secret(key) || carries_secret(&value) {
+                        secret_dropped = true;
+                        warnings.push(format!("o valor de {key} está escrito na configuração e não foi copiado"));
+                    } else if crate::model::valid_env_name(key) {
+                        for var in missing {
+                            warnings.push(format!("a variável {key} cita ${var}, que a conexão não troca pelo valor: ajuste-a"));
+                        }
+                        env.insert(key.clone(), value);
+                    } else {
+                        warnings.push(format!("a variável {key} tem um nome que a conexão não aceita"));
+                    }
                 }
-                None => warnings.push(format!("a variável {key} tem um nome que a conexão não aceita")),
             }
         }
         let (command, dropped) = arguments(&raw.command, &mut warnings);
@@ -502,6 +520,38 @@ mod tests {
         for text in ["ssh-mcp --user=root --key=/home/eu/.ssh/id_ed25519", "srv --private-key ~/.ssh/id_rsa", "srv --sort-key nome --partition-key=cliente", "srv --use-token https://x.com/mcp"] {
             assert_eq!(import(json!(text.split(' ').collect::<Vec<_>>())), kept(text));
         }
+    }
+
+    #[test]
+    fn segredo_escrito_no_valor_de_uma_variavel_comum_nao_e_copiado() {
+        let servers = json!({ "s": { "command": "srv", "env": {
+            "DATABASE_URL": "postgres://app:s3nh4-secreta@db:5432/loja",
+            "OUTRA_URI": "${OUTRA_URI:-redis://:s3nh4-secreta@cache:6379}",
+            "GH": "ghp_0123456789abcdefghij",
+            "LOG": "info",
+        } } });
+        let found = from_mcp_servers("claude", &servers).remove(0);
+        let ConnectionTransport::Stdio { env, .. } = &found.connection.transport else { panic!() };
+        assert_eq!(env.keys().collect::<Vec<_>>(), ["LOG"], "{env:?}");
+        assert!(found.connection.note.is_some(), "a conexão diz que falta o segredo");
+        for key in ["DATABASE_URL", "OUTRA_URI", "GH"] {
+            assert!(found.warnings.iter().any(|w| w.contains(key)), "{key}: {:?}", found.warnings);
+        }
+        assert!(!found.warnings.iter().any(|w| w.contains("s3nh4")), "{:?}", found.warnings);
+    }
+
+    #[test]
+    fn variavel_no_meio_de_um_valor_vira_o_padrao_ou_um_aviso() {
+        let servers = json!({ "s": { "command": "srv", "env": {
+            "BASE": "http://${HOST:-localhost}:8080",
+            "BANCO": "postgres://app:${DB_PASSWORD}@db/loja",
+        } } });
+        let found = from_mcp_servers("claude", &servers).remove(0);
+        let ConnectionTransport::Stdio { env, .. } = &found.connection.transport else { panic!() };
+        assert_eq!(env["BASE"], "http://localhost:8080");
+        assert_eq!(env["BANCO"], "postgres://app:${DB_PASSWORD}@db/loja");
+        assert!(found.warnings.len() == 1 && found.warnings[0].contains("BANCO") && found.warnings[0].contains("$DB_PASSWORD"), "{:?}", found.warnings);
+        assert!(found.connection.note.is_none(), "uma referência não é um segredo escrito");
     }
 
     #[test]
