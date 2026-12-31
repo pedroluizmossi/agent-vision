@@ -303,9 +303,18 @@ fn preview(text: &str) -> Option<String> {
     if text.is_empty() || text.starts_with('<') {
         return None;
     }
-    let mut chars = text.chars();
-    let mut result: String = chars.by_ref().take(160).collect();
-    if chars.next().is_some() {
+    // Um pedido de várias linhas vira um título de uma linha só.
+    let mut words = text.split_whitespace();
+    let mut result = words.next().unwrap_or_default().to_owned();
+    for word in words {
+        result.push(' ');
+        result.push_str(word);
+        if result.len() > 160 * 4 {
+            break;
+        }
+    }
+    if let Some((end, _)) = result.char_indices().nth(160) {
+        result.truncate(end);
         result.push('…');
     }
     Some(result)
@@ -1241,7 +1250,8 @@ fn search_session(session: &Session, path: &Path, terms: &[Vec<char>]) -> io::Re
         }
         if snippets.len() < MAX_SNIPPETS {
             // O título costuma repetir o primeiro prompt: trecho igual só aparece uma vez.
-            let text = snippet(&text.chars().collect::<Vec<char>>(), &ranges);
+            // Numa linha só, como o título.
+            let text = snippet(&text.chars().collect::<Vec<char>>(), &ranges).split_whitespace().collect::<Vec<_>>().join(" ");
             if !snippets.contains(&text) {
                 snippets.push(text);
             }
@@ -2400,6 +2410,17 @@ mod tests {
             ("erro", "Exit code 2", true),
             ("normal", "", false),
         ]);
+    }
+
+    #[test]
+    fn titulo_de_um_pedido_de_varias_linhas_fica_numa_so() {
+        assert_eq!(preview(" Corrija:\n\n- o  teste\n- o mural\n").as_deref(), Some("Corrija: - o teste - o mural"));
+        let long = preview(&"é ".repeat(200)).unwrap();
+        assert_eq!((long.chars().count(), long.ends_with('…')), (161, true));
+        let root = tempfile::tempdir().unwrap();
+        let line = serde_json::json!({ "type": "user", "sessionId": "c1", "cwd": "/projeto", "message": { "content": "Corrija\no alvo" } }).to_string();
+        let hits = claude_reader(root.path(), &[("-projeto", "c1", line)]).search(vec!["/projeto".into()], "alvo", 5);
+        assert_eq!(hits[0].snippets.len(), 1, "o título e o pedido são o mesmo trecho: {:?}", hits[0].snippets);
     }
 
     #[test]
