@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from pr_labels import area, changes, complete, labels  # noqa: E402
+from pr_labels import area, changes, complete, kind, labels  # noqa: E402
 
 
 class Labels(unittest.TestCase):
@@ -34,13 +34,22 @@ class Labels(unittest.TestCase):
         self.assertEqual(labels([]), [])
 
     def test_troca_so_as_labels_daqui(self):
-        add, remove = changes(["bug", "size: S", "area: docs"], ["size: M", "area: docs"])
-        self.assertEqual((add, remove), (["size: M"], ["size: S"]))
+        add, remove = changes(["bug", "size: S", "area: docs", "breaking change"], ["size: M", "area: docs"])
+        self.assertEqual((add, remove), (["size: M"], ["size: S", "breaking change"]))
 
-    def test_o_check_pede_um_tamanho_e_uma_area(self):
-        self.assertTrue(complete(["bug", "size: S", "area: docs", "area: app"]))
-        for current in ([], ["size: S"], ["area: docs"], ["size: S", "size: M", "area: docs"]):
+    def test_o_check_pede_um_tamanho_um_tipo_e_uma_area(self):
+        self.assertTrue(complete(["bug", "size: S", "area: docs", "area: app", "type: fix"]))
+        for current in ([], ["size: S", "area: docs"], ["area: docs", "type: fix"], ["size: S", "size: M", "area: docs", "type: fix"]):
             self.assertFalse(complete(current), current)
+
+    def test_o_tipo_sai_do_titulo(self):
+        for title, expected in {
+            "feat: a": ["type: feature"], "fix(app): a": ["type: fix"], "perf: a": ["type: performance"], "docs: a": ["type: docs"],
+            "chore(deps): a": ["type: maintenance"], "refactor!: a": ["type: maintenance", "breaking change"],
+            "feat(plugins)!: a": ["type: feature", "breaking change"], 'Revert "feat: a"': ["type: maintenance"],
+            "arruma o PR": [], "Feat: a": [], "feat:": [], "feature: a": [],
+        }.items():
+            self.assertEqual(kind(title), expected, title)
 
 
 if __name__ == "__main__":

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Põe em um PR as labels de tamanho e de área, calculadas pelos arquivos alterados.
+"""Põe em um PR as labels de tamanho e de área, pelos arquivos alterados, e as de tipo e de quebra, pelo título.
 
     GH_REPO=dono/repositorio python3 scripts/pr_labels.py <número> [--dry-run | --check]
 
 Roda em `.github/workflows/pr-labels.yml`. Em PR de fork, que só tem permissão de leitura, o workflow usa `--check`: confere se
-as labels existem, e um mantenedor as põe rodando este script. Só mexe em `size:` e `area:`; as outras ficam como estão.
+as labels existem, e um mantenedor as põe rodando este script. Só mexe em `size:`, `area:`, `type:` e
+`breaking change`; as outras ficam como estão.
 """
 import json
 import os
@@ -31,7 +32,14 @@ AREAS = (
 OTHER = "infra"
 # Não contam no tamanho nem na área.
 GENERATED = re.compile(r"(^|/)(Cargo\.lock|pnpm-lock\.yaml|package-lock\.json)$|^app/src/bindings/|/fixtures/|\.(png|svg|jpe?g|webp|gif|ico|snap)$")
-PREFIXES = ("size: ", "area: ")
+# O tipo do Conventional Commits no título. Um tipo fora daqui reprova o PR.
+TYPES = {
+    "feat": "feature", "fix": "fix", "perf": "performance", "docs": "docs",
+    **dict.fromkeys(("chore", "refactor", "ci", "test", "build", "style", "revert"), "maintenance"),
+}
+BREAKING = "breaking change"
+PREFIXES = ("size: ", "area: ", "type: ")
+BAD_TITLE = f"O título precisa começar por um tipo, como `feat: ...` ou `fix(app): ...`. Tipos aceitos: {', '.join(TYPES)}."
 
 
 def area(path):
@@ -55,16 +63,30 @@ def labels(files):
     return [f"size: {size}"] + [f"area: {name}" for i, (name, weight) in enumerate(ranked) if i == 0 or weight >= cut]
 
 
+def kind(title):
+    """As labels de tipo e de quebra, a partir do título; vazio se ele está fora do padrão."""
+    # O botão Revert do GitHub cria o título `Revert "..."`.
+    if title.startswith('Revert "'):
+        return ["type: maintenance"]
+    match = re.match(r"([a-z]+)(\([^()]+\))?(!?): \S", title)
+    if not match or match[1] not in TYPES:
+        return []
+    return [f"type: {TYPES[match[1]]}"] + [BREAKING] * bool(match[3])
+
+
+def managed(current):
+    return [name for name in current if name.startswith(PREFIXES) or name == BREAKING]
+
+
 def changes(current, wanted):
     """O que pôr e o que tirar, sem tocar nas labels que não são daqui."""
-    managed = [name for name in current if name.startswith(PREFIXES)]
-    return [n for n in wanted if n not in current], [n for n in managed if n not in wanted]
+    return [n for n in wanted if n not in current], [n for n in managed(current) if n not in wanted]
 
 
 def complete(current):
-    """Se há exatamente um tamanho e pelo menos uma área."""
-    sizes, areas = (sum(name.startswith(prefix) for name in current) for prefix in PREFIXES)
-    return sizes == 1 and areas > 0
+    """Se há exatamente um tamanho, um tipo e pelo menos uma área."""
+    sizes, areas, types = (sum(name.startswith(prefix) for name in current) for prefix in PREFIXES)
+    return sizes == 1 and areas > 0 and types == 1
 
 
 def gh(*args, body=None):
@@ -80,14 +102,17 @@ def main(argv):
         return [label["name"] for page in json.loads(gh("--paginate", "--slurp", f"{issue}?per_page=100")) for label in page]
 
     pages = json.loads(gh("--paginate", "--slurp", f"repos/{repo}/pulls/{number}/files?per_page=100"))
-    wanted = labels([(f["filename"], f["additions"] + f["deletions"]) for page in pages for f in page])
-    print(f"#{number}: {', '.join(wanted) or 'nenhum arquivo alterado'}")
+    found = kind(json.loads(gh(f"repos/{repo}/pulls/{number}"))["title"])
+    wanted = labels([(f["filename"], f["additions"] + f["deletions"]) for page in pages for f in page]) + found
+    print(f"#{number}: {', '.join(wanted) or 'nenhuma label'}")
+    if not found:
+        print(f"::error::{BAD_TITLE}")
     if "--dry-run" in argv:
         return 0
     if "--check" in argv:
-        if complete(current()):
+        if found and complete(current()):
             return 0
-        print(f"::error::Faltam as labels de tamanho e de área. Um mantenedor as põe com: GH_REPO={repo} python3 scripts/pr_labels.py {number}")
+        print(f"::error::Confira o título e as labels de tamanho, de área e de tipo. Um mantenedor as põe com: GH_REPO={repo} python3 scripts/pr_labels.py {number}")
         return 1
     add, remove = changes(current(), wanted)
     if add:
@@ -95,9 +120,9 @@ def main(argv):
     for name in remove:
         gh("-X", "DELETE", f"{issue}/{quote(name, safe='')}")
     # O check é obrigatório: confere o que ficou no PR, não o que foi pedido.
-    final = [name for name in current() if name.startswith(PREFIXES)]
-    if not wanted or sorted(final) != sorted(wanted):
-        print(f"::error::O PR precisa de uma label de tamanho e uma de área, e ficou com: {', '.join(final) or 'nenhuma'}.")
+    final = managed(current())
+    if not complete(final) or sorted(final) != sorted(wanted):
+        print(f"::error::O PR precisa de uma label de tamanho, uma de tipo e pelo menos uma de área, e ficou com: {', '.join(final) or 'nenhuma'}.")
         return 1
     return 0
 

@@ -1,6 +1,6 @@
 name: Labels do PR
 
-# Põe as labels de tamanho e de área em cada PR (`scripts/pr_labels.py`). O check é obrigatório na `master`: não mude o nome do job.
+# Põe as labels de tamanho, de área e de tipo em cada PR (`scripts/pr_labels.py`). O check é obrigatório na `master`: não mude o nome do job.
 #
 # Em PR de fork o GitHub só dá permissão de leitura: o check confere as labels, e um mantenedor as põe com o comando que
 # aparece no erro. Não troque por `pull_request_target`: ele daria escrita a PR de fork, e o GitHub o bloqueia por padrão.
