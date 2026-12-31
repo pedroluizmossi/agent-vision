@@ -1158,3 +1158,16 @@ async fn gatilho_roda_um_workflow_com_o_teto_do_bot() {
     (paused.paused, paused.triggers[0].id) = (Some(true), Some(saved.triggers[0].id));
     assert!(mgr.save_bot(Some(bot.id), paused).unwrap().paused);
 }
+
+/// O preset que pede worktree ("quando a pasta for um repositório git") não impede o bot numa pasta fora de um.
+#[tokio::test]
+async fn bot_com_preset_de_worktree_roda_na_pasta_que_nao_e_repositorio() {
+    let mgr = manager();
+    let notes = project(&mgr, &folder(), "notas");
+    let writer = preset(&mgr, "Escritor", Autonomy::Full);
+    let bot = mgr
+        .save_bot(None, BotInput { preset_id: Some(writer.id), home_project: Some(notes.id), ..input(&mgr, "Resumos", vec![]) })
+        .unwrap();
+    let task = mgr.bot_run(bot.id, BotRunInput { prompt: "Resuma a semana.".into(), ..BotRunInput::default() }).unwrap();
+    assert_eq!((task.spec.cwd.as_str(), task.spec.isolated), (notes.path.as_str(), false));
+}

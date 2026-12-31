@@ -485,8 +485,10 @@ impl Manager {
                 autonomy = autonomy.min(parent.spec.autonomy);
             }
         }
-        // Sem escolha do preset ou do projeto: worktree se puder escrever e a pasta for um repositório com commits.
+        // Sem escolha do preset ou do projeto: worktree se puder escrever e a pasta for um repositório com commits. A
+        // escolha de isolar também só vale onde dá para criar a worktree.
         let isolated = preset.as_ref().map(|p| p.isolated).or(project.defaults.isolated);
+        let fallback = isolated != Some(false);
         let projects = self.projects()?;
         let mut related: Vec<WorkItemRef> = input
             .pull
@@ -588,10 +590,10 @@ impl Manager {
         }
         let options = SubmitOptions { meta, client_ref: input.client_ref.clone(), ..SubmitOptions::default() };
         let (task, created) = match &parent {
-            Some(parent) => self.submit_bot_child(parent, spec, options, isolated.is_none())?,
+            Some(parent) => self.submit_bot_child(parent, spec, options, fallback)?,
             None => match self.submit_with(spec.clone(), options.clone()) {
                 // Fora de um repositório (ou sem commits) não há worktree: roda na própria pasta.
-                Err(ManagerError::Invalid(_)) if isolated.is_none() && spec.isolated => {
+                Err(ManagerError::Invalid(_)) if fallback && spec.isolated => {
                     self.submit_with(TaskSpec { isolated: false, ..spec }, options)?
                 }
                 other => other?,
