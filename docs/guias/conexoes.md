@@ -176,6 +176,8 @@ O que vira o quê:
   `TOKEN`, `KEY`, `SECRET`, `PASSWORD`, `PAT`, `AUTH`...) fica de fora, e a conexão entra com uma nota
   pedindo para definir a credencial.
 - Cabeçalhos fixos que não são segredo também ficam de fora, com aviso.
+- Um servidor de projeto que cita um arquivo dele pelo caminho relativo (`./tools/mcp.js`) entra com a pasta do
+  projeto. Uma `${VAR}` no endereço ou nos argumentos não é trocada pelo valor, e vira aviso.
 - O servidor `agent-vision` (o próprio `av mcp`) não aparece; um servidor igual a uma conexão existente
   aparece marcado; um nome reservado ganha o sufixo `-mcp`.
 

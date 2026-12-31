@@ -115,7 +115,6 @@ fn candidate(origin: &str, raw: Raw) -> Option<ConnectionCandidate> {
     let mut warnings = Vec::new();
     let mut credential: Option<Credential> = None;
     let mut secret_dropped = false;
-    let http = raw.url.is_some();
     if raw.kind.as_deref() == Some("sse") {
         warnings.push("o servidor usa o transporte SSE antigo; a conexão tenta Streamable HTTP na mesma URL".into());
     }
@@ -181,7 +180,11 @@ fn candidate(origin: &str, raw: Raw) -> Option<ConnectionCandidate> {
     } else {
         return None;
     };
-    let _ = http;
+    // O Claude Code troca `${VAR}` também aqui; a conexão leva o texto como está.
+    let fixed: Vec<&String> = raw.url.iter().chain(if raw.url.is_some() { &[][..] } else { &raw.command[..] }).collect();
+    if let Some(part) = fixed.into_iter().find(|part| part.split_once("${").is_some_and(|(_, rest)| rest.contains('}'))) {
+        warnings.push(format!("`{part}` cita uma variável, que a conexão não troca pelo valor: edite-a antes de usar"));
+    }
     let note = secret_dropped
         .then(|| format!("Importada do {origin} sem o segredo: defina a credencial (variável do daemon ou comando)."));
     let input = ConnectionInput {
@@ -329,6 +332,20 @@ fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
+/// Os servidores de um projeto. O Claude Code os abre na pasta dele, e a conexão, na pasta do usuário: o que cita um
+/// arquivo do projeto pelo caminho relativo (`./tools/mcp.js`) leva a pasta junto.
+fn from_project(project: &str, servers: &Value) -> Vec<ConnectionCandidate> {
+    let mut found = from_mcp_servers(&format!("claude:{project}"), servers);
+    for candidate in &mut found {
+        if let ConnectionTransport::Stdio { command, cwd: cwd @ None, .. } = &mut candidate.connection.transport
+            && command.iter().any(|part| !part.is_empty() && !crate::paths::is_absolute(part) && Path::new(project).join(part).exists())
+        {
+            *cwd = Some(project.to_owned());
+        }
+    }
+    found
+}
+
 /// Todos os candidatos, sem repetir o mesmo servidor (vale o primeiro achado).
 pub fn discover(sources: &Sources) -> Vec<ConnectionCandidate> {
     let mut out: Vec<ConnectionCandidate> = Vec::new();
@@ -336,12 +353,12 @@ pub fn discover(sources: &Sources) -> Vec<ConnectionCandidate> {
         let Some(doc) = read_json(file) else { continue };
         out.extend(from_mcp_servers("claude", &doc["mcpServers"]));
         for project in &sources.projects {
-            out.extend(from_mcp_servers(&format!("claude:{project}"), &doc["projects"][project]["mcpServers"]));
+            out.extend(from_project(project, &doc["projects"][project]["mcpServers"]));
         }
     }
     for project in &sources.projects {
         if let Some(doc) = read_json(&Path::new(project).join(".mcp.json")) {
-            out.extend(from_mcp_servers(&format!("claude:{project}"), &doc["mcpServers"]));
+            out.extend(from_project(project, &doc["mcpServers"]));
         }
     }
     if let Some(path) = &sources.codex_config
@@ -507,6 +524,33 @@ MODE = "dev"
         let found = discover(&sources);
         let names: Vec<_> = found.iter().map(|c| (c.origin.as_str(), c.source_name.as_str())).collect();
         assert_eq!(names, [("claude", "docs"), (format!("claude:{project_path}").as_str(), "proj"), ("omp", "omp-srv")]);
+    }
+
+    #[test]
+    fn servidor_do_projeto_com_caminho_relativo_leva_a_pasta_dele() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("tools")).unwrap();
+        std::fs::write(dir.path().join("tools/mcp.js"), "").unwrap();
+        let project = dir.path().display().to_string();
+        let servers = json!({ "mcpServers": {
+            "daqui": { "command": "node", "args": ["./tools/mcp.js"] },
+            "de-fora": { "command": "npx", "args": ["-y", "pacote"] },
+        } });
+        std::fs::write(dir.path().join(".mcp.json"), servers.to_string()).unwrap();
+        let found = discover(&Sources { projects: vec![project.clone()], ..Default::default() });
+        let cwd = |name: &str| match &found.iter().find(|c| c.source_name == name).unwrap().connection.transport {
+            ConnectionTransport::Stdio { cwd, .. } => cwd.clone(),
+            ConnectionTransport::Http { .. } => panic!(),
+        };
+        assert_eq!((cwd("daqui"), cwd("de-fora")), (Some(project), None));
+    }
+
+    #[test]
+    fn variavel_no_comando_vira_aviso() {
+        let servers = json!({ "s": { "command": "srv", "args": ["--org=${ORG}"] }, "ok": { "command": "srv", "args": ["{x}"] } });
+        let found = from_mcp_servers("claude", &servers);
+        let warned = |name: &str| found.iter().find(|c| c.source_name == name).unwrap().warnings.iter().any(|w| w.contains("${ORG}"));
+        assert!(warned("s") && !warned("ok"));
     }
 
     #[test]
