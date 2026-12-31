@@ -64,7 +64,7 @@ tarefas sem preset, desligue a opção nas extensões do plugin.
 | --- | --- |
 | `browser__tabs` | Lista as abas. |
 | `browser__read_page` | O texto e os elementos clicáveis (`e1`, `e2`...), por partes. Com `query`, busca na página. Entra nos quadros (`iframe`) da mesma origem; um de outro site é só citado. |
-| `browser__screenshot` | Uma imagem da tela. |
+| `browser__screenshot` | Uma imagem da tela, ou só de um elemento com `ref` ou `selector`. |
 | `browser__wait` | Espera um texto aparecer ou sumir, um elemento, um endereço ou a rede parar. Até 30 segundos. |
 | `browser__console`, `browser__network` | Mensagens e erros de JavaScript; requisições, com status e erro. |
 | `browser__request` | Cabeçalhos e corpo de uma requisição. O que parece credencial sai mascarado. |
@@ -76,7 +76,7 @@ tarefas sem preset, desligue a opção nas extensões do plugin.
 | Ferramenta | O que faz |
 | --- | --- |
 | `browser__navigate`, `browser__tab_new`, `browser__tab_select`, `browser__tab_close` | Abre páginas e cuida das abas. |
-| `browser__click`, `browser__type`, `browser__press`, `browser__scroll` | Clica (também duplo e com o botão direito), digita e rola. |
+| `browser__click`, `browser__type`, `browser__press`, `browser__scroll` | Clica (também duplo e com o botão direito), digita, aperta teclas e atalhos (`Control+K`, `Shift+Tab`) e rola. Com `clear`, `browser__type` troca o que o campo tinha. |
 | `browser__hover`, `browser__drag`, `browser__select` | Passa o mouse, arrasta e escolhe num `<select>`. |
 | `browser__upload` | Põe num campo um arquivo **da pasta da tarefa**, até 5 MB. |
 | `browser__answer_dialog` | Combina a resposta do próximo `confirm` ou `prompt`. |

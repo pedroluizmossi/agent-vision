@@ -201,6 +201,41 @@ test("o painel do plugin lê a imagem do conteúdo estruturado e não encolhe a 
   box.remove();
 });
 
+test("no painel do plugin, o erro de um gesto fica até o próximo, e o AltGr do Windows escreve", async () => {
+  const keys: unknown[] = [];
+  let polls = 0;
+  vi.spyOn(window, "postMessage").mockImplementation(((message: { id?: number; method: string; params: { name?: string; arguments?: { key?: string } } }) => {
+    if (!message.id) return;
+    const tool = message.params.name ?? "";
+    if (tool === "app_key") keys.push(message.params.arguments?.key);
+    if (tool === "app_state" && ++polls > 60) return;
+    const failed = tool === "app_navigate";
+    const result = message.method === "ui/initialize" ? { hostContext: { displayMode: "panel" } }
+      : failed ? { isError: true, content: [{ type: "text", text: "não há página anterior" }] }
+      : { content: [], structuredContent: { running: true, tabs: [], active_tab: "a", url: "https://a.com/", title: "A", ...frame(polls) } };
+    setTimeout(() => window.dispatchEvent(new MessageEvent("message", { source: window, data: { jsonrpc: "2.0", id: message.id, result } })), 5);
+  }) as typeof window.postMessage);
+  const page = new DOMParser().parseFromString(view, "text/html");
+  const code = page.querySelector("script")!.textContent!;
+  const box = document.createElement("div");
+  box.append(...page.body.children);
+  document.body.append(box);
+  new Function("av", code)(createBridge());
+  const status = () => box.querySelector("#status-text")!.textContent;
+  await waitFor(() => expect(status()).toBe("Conectado"));
+  box.querySelector("#back-btn")!.dispatchEvent(new CustomEvent("action"));
+  await waitFor(() => expect(status()).toBe("não há página anterior"));
+  const seen = polls;
+  await waitFor(() => expect(polls).toBeGreaterThan(seen + 3));
+  expect(status()).toBe("não há página anterior");
+  const wrap = box.querySelector("#viewport-wrap")!;
+  fireEvent.keyDown(wrap, { key: "@", ctrlKey: true, altKey: true, modifierAltGraph: true });
+  fireEvent.keyDown(wrap, { key: "k", ctrlKey: true });
+  await waitFor(() => expect(status()).toBe("Conectado"));
+  expect(keys).toEqual(["@"]);
+  box.remove();
+});
+
 const go = (text: string) => {
   const address = screen.getByLabelText("Endereço");
   fireEvent.change(address, { target: { value: text } });
