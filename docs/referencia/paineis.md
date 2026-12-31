@@ -36,6 +36,7 @@ Ao clicar num botão de enviar, o que você preencheu vai para o agent como uma 
   correção”, e o corrigido aparece abaixo. Abra a linha para ver os problemas e o painel recusado. São até duas correções seguidas, e `AV_PANEL_FIXES` [muda esse limite](ambiente.md).
 - **A moldura só aparece quando ajuda.** Um cartão, uma tabela, uma prévia ou uma grade só deles aparece com a própria borda, sem
   outra em volta. Acima do painel, uma linha avisa quando ele está **chegando** ou já foi **respondido**; pronto, ele não tem barra.
+- **Tabela vai para a planilha.** Passe o mouse (ou o foco) na tabela e use **Copiar tabela**: ela cola já separada em células.
 - **Painel respondido fica travado**, com o que você preencheu, também depois de fechar o app. Abas e botões que só mudam o
   que aparece continuam funcionando. Para mandar outra resposta, use
   **Responder de novo**. Se a resposta ainda está na fila e você a tira de lá, o painel volta a valer.
@@ -77,7 +78,7 @@ Escreva antes uma ou duas frases com a conclusão. Depois, o bloco: um objeto JS
 Todo elemento tem type, props e children. Todo filho citado precisa existir. Componentes (só estes; `?` é opcional; tone é neutral, info, success, warning ou danger):
 - Com filhos: Stack {direction?: vertical|horizontal}, Grid {columns: 1 a 4}, Card {title?, description?, tone?}
 - Text {text, muted?}, Badge {label, tone?}, Metric {label, value, detail?, tone?}
-- Table {columns: [texto], rows: [[texto ou número]]} (o usuário pode copiá-la para uma planilha), BarChart {label, points: [{label, value}]}, Progress {label, value, max}
+- Table {columns: [texto], rows: [[texto ou número]]}, BarChart {label, points: [{label, value}]}, Progress {label, value, max}
 - TaskCard {id}: uma tarefa do agent-vision, com o estado ao vivo, pelo UUID completo
 - Input {label, value, placeholder?, multiline?}, Select {label, value, options: [{value, label}]}, Checkbox {label, checked}: ligue value ou checked ao estado com {"$bindState":"/campo"} e ponha o valor inicial em /state
 - Image {path, alt, caption?}: imagem da pasta da tarefa, por caminho relativo a ela
