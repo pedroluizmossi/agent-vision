@@ -32,9 +32,9 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::io::Read;
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::model::{AgentKind as Agent, ToolPatch};
 use crate::store::{MARK_END, MARK_START};
@@ -384,98 +384,132 @@ fn read_session(
         // A lista do Antigravity vem do banco dele (`agy::sessions`), não dos arquivos.
         Agent::Agy => return Ok(None),
     };
-    let updated_at_ms = path
-        .metadata()?
-        .modified()?
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64;
+    let labels = index.get(id).filter(|_| agent == Agent::ClaudeCode);
+    let (head, modified) = session_head(path, agent, id, labels.is_some_and(|l| l.cwd.is_some()), roots)?;
+    let updated_at_ms = modified.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
 
-    let mut session = Session {
-        id: id.to_owned(),
+    let id = head.id.unwrap_or_else(|| id.to_owned());
+    let cwd = labels.and_then(|l| l.cwd.clone()).or(head.cwd);
+    if !cwd.as_deref().is_some_and(|cwd| roots.contains(cwd)) {
+        return Ok(None);
+    }
+    // O nome que a CLI guarda na conversa, o do índice dela e, sem os dois, o primeiro pedido.
+    let indexed = index.get(&id).and_then(|labels| labels.title.clone());
+    Ok(Some(Session {
+        title: head.name.or(indexed).or(head.prompt),
+        id,
         agent,
-        title: None,
-        cwd: None,
+        cwd,
         updated_at_ms,
         archived,
         desktop: None,
         task_id: None,
         account: None,
-        parent: None,
-    };
-    if agent == Agent::ClaudeCode && let Some(labels) = index.get(id) {
-        session.title.clone_from(&labels.title);
-        session.cwd.clone_from(&labels.cwd);
+        parent: head.parent,
+    }))
+}
+
+/// O que o começo (e, no Claude Code, o fim) do arquivo diz da sessão, sem os índices das CLIs.
+#[derive(Clone, Default)]
+struct Head {
+    id: Option<String>,
+    cwd: Option<String>,
+    /// O nome que a CLI gravou na conversa.
+    name: Option<String>,
+    /// O primeiro pedido do usuário.
+    prompt: Option<String>,
+    parent: Option<String>,
+    /// A sessão está fora dos projetos: só a pasta foi lida.
+    outside: bool,
+}
+
+/// Quantos arquivos [`session_head`] lembra antes de recomeçar.
+const MAX_HEADS: usize = 50_000;
+
+/// O tamanho e o horário do arquivo quando foi lido, e o que saiu dele.
+type ReadHead = ((u64, SystemTime), Head);
+
+/// O começo do arquivo e o horário dele. A lista é relida a cada tela e a cada passada do indexador, e quase nenhum arquivo
+/// mudou: só é aberto o que tem outro tamanho ou horário. `labeled`: o índice da CLI já diz a pasta, dentro de um projeto.
+fn session_head(path: &Path, agent: Agent, id: &str, labeled: bool, roots: &Roots) -> io::Result<(Head, SystemTime)> {
+    static HEADS: LazyLock<Mutex<HashMap<PathBuf, ReadHead>>> = LazyLock::new(Mutex::default);
+    let meta = path.metadata()?;
+    let modified = meta.modified()?;
+    let stamp = (meta.len(), modified);
+    let known = HEADS.lock().unwrap_or_else(|e| e.into_inner()).get(path).filter(|(at, _)| *at == stamp).map(|(_, head)| head.clone());
+    // Um projeto novo pode incluir a sessão de que só a pasta tinha sido lida.
+    if let Some(head) = known.filter(|h| !h.outside || !(labeled || h.cwd.as_deref().is_some_and(|cwd| roots.contains(cwd)))) {
+        return Ok((head, modified));
     }
+    let head = read_head(path, agent, id, labeled, roots)?;
+    let mut heads = HEADS.lock().unwrap_or_else(|e| e.into_inner());
+    if heads.len() >= MAX_HEADS {
+        heads.clear();
+    }
+    heads.insert(path.to_owned(), (stamp, head.clone()));
+    Ok((head, modified))
+}
+
+fn read_head(path: &Path, agent: Agent, id: &str, labeled: bool, roots: &Roots) -> io::Result<Head> {
+    let mut head = Head::default();
     for row in records(path)?.take(64) {
         match agent {
             Agent::ClaudeCode => {
                 if row["sessionId"].as_str() != Some(id) || row["isSidechain"].as_bool() == Some(true) {
                     continue;
                 }
-                if session.cwd.is_none() {
-                    session.cwd = row["cwd"].as_str().map(session_cwd);
+                if head.cwd.is_none() {
+                    head.cwd = row["cwd"].as_str().map(session_cwd);
                 }
-                if session.title.is_none() && row["type"] == "user" && row["isMeta"] != true {
-                    session.title = first_text(&row["message"]["content"]);
+                if head.prompt.is_none() && row["type"] == "user" && row["isMeta"] != true {
+                    head.prompt = first_text(&row["message"]["content"]);
                 }
             }
             Agent::Codex => {
                 let payload = &row["payload"];
                 if row["type"] == "session_meta" {
                     // Só o primeiro é o desta sessão: um fork traz os da origem junto com o histórico copiado.
-                    if session.cwd.is_some() {
+                    if head.cwd.is_some() {
                         continue;
                     }
-                    if let Some(id) = payload["id"].as_str().or_else(|| payload["session_id"].as_str()) {
-                        session.id = id.to_owned();
+                    head.id = payload["id"].as_str().or_else(|| payload["session_id"].as_str()).map(str::to_owned);
+                    head.cwd = payload["cwd"].as_str().map(session_cwd);
+                    if head.cwd.is_none() {
+                        break;
                     }
-                    session.cwd = payload["cwd"].as_str().map(session_cwd);
-                    if !session.cwd.as_deref().is_some_and(|cwd| roots.contains(cwd)) {
-                        return Ok(None);
-                    }
-                    session.parent = crate::comms::codex::owner(payload);
-                    session.title = index.get(&session.id).and_then(|labels| labels.title.clone());
-                } else if session.title.is_none() && row["type"] == "event_msg" && payload["type"] == "user_message" {
-                    session.title = payload["message"].as_str().and_then(preview);
+                    head.parent = crate::comms::codex::owner(payload);
+                } else if head.prompt.is_none() && row["type"] == "event_msg" && payload["type"] == "user_message" {
+                    head.prompt = payload["message"].as_str().and_then(preview);
                 }
             }
             Agent::Omp => match row["type"].as_str() {
-                Some("title" | "title_change") => {
-                    if let Some(title) = row["title"].as_str().and_then(omp_title) {
-                        session.title = Some(title);
-                    }
-                }
+                Some("title" | "title_change") => head.name = row["title"].as_str().and_then(omp_title).or(head.name),
                 Some("session") => {
-                    if let Some(id) = row["id"].as_str() {
-                        session.id = id.to_owned();
-                    }
-                    session.cwd = row["cwd"].as_str().map(session_cwd);
-                    if !session.cwd.as_deref().is_some_and(|cwd| roots.contains(cwd)) {
-                        return Ok(None);
+                    head.id = row["id"].as_str().map(str::to_owned);
+                    head.cwd = row["cwd"].as_str().map(session_cwd);
+                    if head.cwd.is_none() {
+                        break;
                     }
                 }
-                Some("message") if session.title.is_none() && row["message"]["role"] == "user" => {
-                    session.title = first_text(&row["message"]["content"]);
+                Some("message") if head.prompt.is_none() && row["message"]["role"] == "user" => {
+                    head.prompt = first_text(&row["message"]["content"]);
                 }
                 _ => {}
             },
             Agent::Agy => {}
         }
-        if session.cwd.is_some() && session.title.is_some() {
+        let Some(cwd) = &head.cwd else { continue };
+        if !labeled && !roots.contains(cwd) {
+            return Ok(Head { cwd: head.cwd, outside: true, ..Head::default() });
+        }
+        if head.name.is_some() || head.prompt.is_some() {
             break;
         }
     }
-    if !session.cwd.as_deref().is_some_and(|cwd| roots.contains(cwd)) {
-        return Ok(None);
+    if agent == Agent::ClaudeCode {
+        head.name = claude_title(path, id);
     }
-    if session.title.is_none() {
-        session.title = index.get(&session.id).and_then(|labels| labels.title.clone());
-    }
-    if agent == Agent::ClaudeCode && let Some(name) = claude_title(path, id) {
-        session.title = Some(name);
-    }
-    Ok(Some(session))
+    Ok(head)
 }
 
 /// Quanto do fim do arquivo é lido atrás do nome da sessão.
@@ -1061,20 +1095,24 @@ fn virtual_output(result: &Value) -> String {
     }
 }
 
+/// Quanto do fim da conversa é lido antes de percorrê-la inteira atrás do modo.
+const MODE_TAIL_BYTES: u64 = 1024 * 1024;
+
 /// A sessão do Claude Code em `path` está em Code Mode: vale a última linha `repl-mode`.
 pub(crate) fn claude_code_mode(path: &Path) -> bool {
-    let Ok(file) = fs::File::open(path) else { return false };
-    let mut on = false;
-    for line in io::BufReader::new(file).split(b'\n') {
-        let Ok(line) = line else { break };
-        // As linhas do modo são curtas e começam pelo tipo; as outras nem passam pelo JSON.
-        if line.starts_with(br#"{"type":"repl-mode""#)
-            && let Ok(row) = serde_json::from_slice::<Value>(&line)
-        {
-            on = row["replMode"] == true;
-        }
+    // As linhas do modo são curtas e começam pelo tipo; as outras nem passam pelo JSON.
+    let mode = |line: &[u8]| {
+        let row: Value = line.starts_with(br#"{"type":"repl-mode""#).then(|| serde_json::from_slice(line).ok()).flatten()?;
+        Some(row["replMode"] == true)
+    };
+    // A CLI repete o modo a cada turno: quase sempre a última linha está no fim, e a conversa pode ter centenas de megabytes.
+    if let Ok(tail) = read_tail(path, MODE_TAIL_BYTES)
+        && let Some(on) = tail.split(|b| *b == b'\n').rev().find_map(mode)
+    {
+        return on;
     }
-    on
+    let Ok(file) = fs::File::open(path) else { return false };
+    io::BufReader::new(file).split(b'\n').map_while(Result::ok).filter_map(|line| mode(&line)).last().unwrap_or(false)
 }
 
 /// Limites da busca nas sessões: só as mais recentes, só o começo de arquivos enormes e um
@@ -1120,10 +1158,10 @@ fn search_terms(query: &str) -> Vec<Vec<char>> {
         .collect()
 }
 
-/// Intervalos (em caracteres) onde alguma palavra aparece, ordenados e sem sobreposição.
-fn matches(folded: &[char], terms: &[Vec<char>]) -> Vec<(usize, usize)> {
+/// Intervalos (em caracteres) onde alguma palavra aparece, ordenados e sem sobreposição. Marca em `found` as que apareceram.
+fn matches(folded: &[char], terms: &[Vec<char>], found: &mut [bool]) -> Vec<(usize, usize)> {
     let mut ranges = Vec::new();
-    for term in terms {
+    for (term, found) in terms.iter().zip(found) {
         if term.is_empty() || term.len() > folded.len() {
             continue;
         }
@@ -1131,6 +1169,7 @@ fn matches(folded: &[char], terms: &[Vec<char>]) -> Vec<(usize, usize)> {
         while i + term.len() <= folded.len() {
             if folded[i..i + term.len()] == term[..] {
                 ranges.push((i, i + term.len()));
+                *found = true;
                 i += term.len();
             } else {
                 i += 1;
@@ -1190,18 +1229,14 @@ fn search_session(session: &Session, path: &Path, terms: &[Vec<char>]) -> io::Re
     let mut found = vec![false; terms.len()];
     let mut snippets = Vec::new();
     for text in session.title.clone().into_iter().chain(searchable_texts(events)) {
-        let original: Vec<char> = text.chars().collect();
-        let folded: Vec<char> = original.iter().copied().map(fold).collect();
-        let ranges = matches(&folded, terms);
+        let folded: Vec<char> = text.chars().map(fold).collect();
+        let ranges = matches(&folded, terms, &mut found);
         if ranges.is_empty() {
             continue;
         }
-        for (term, found) in terms.iter().zip(found.iter_mut()) {
-            *found = *found || folded.windows(term.len()).any(|w| w == &term[..]);
-        }
         if snippets.len() < MAX_SNIPPETS {
             // O título costuma repetir o primeiro prompt: trecho igual só aparece uma vez.
-            let text = snippet(&original, &ranges);
+            let text = snippet(&text.chars().collect::<Vec<char>>(), &ranges);
             if !snippets.contains(&text) {
                 snippets.push(text);
             }
@@ -2363,6 +2398,15 @@ mod tests {
     }
 
     #[test]
+    fn code_mode_ligado_antes_do_fim_lido_ainda_vale() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("c1.jsonl");
+        let filler = format!("{{\"type\":\"user\",\"message\":\"{}\"}}\n", "x".repeat(MODE_TAIL_BYTES as usize));
+        fs::write(&path, format!("{{\"type\":\"repl-mode\",\"replMode\":true,\"sessionId\":\"s\"}}\n{filler}")).unwrap();
+        assert!(claude_code_mode(&path));
+    }
+
+    #[test]
     fn uma_linha_estragada_no_indice_do_codex_nao_esconde_os_nomes_seguintes() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("indice.jsonl");
@@ -2420,6 +2464,30 @@ mod tests {
         let id = "019a0000-1234-7321-8765-111111111111";
         let _open = File::create(dir.join(format!("rollout-2026-12-22T10-00-00-{id}_019a0000-aaaa-7bbb-8ccc-222222222222.jsonl"))).unwrap();
         assert_eq!(process_session(&homes, Agent::Codex, std::process::id(), None).as_deref(), Some(id));
+    }
+
+    #[test]
+    fn a_lista_ve_a_sessao_que_mudou_e_a_de_um_projeto_novo() {
+        let root = tempfile::tempdir().unwrap();
+        let reader = claude_reader(root.path(), &[("-projeto", "c1", claude_line("c1", "/projeto"))]);
+        let day = root.path().join("codex/sessions/2026/12/22");
+        fs::create_dir_all(&day).unwrap();
+        let codex = [
+            r#"{"type":"session_meta","payload":{"id":"c2","cwd":"/outro"}}"#,
+            r#"{"type":"event_msg","payload":{"type":"user_message","message":"Pedido ao Codex"}}"#,
+        ].join("\n");
+        fs::write(day.join("rollout-2026-12-22T10-00-00-c2.jsonl"), codex).unwrap();
+        let titles = |projects: &[&str]| {
+            let mut titles: Vec<_> = reader.list(projects.iter().map(|p| (*p).to_owned()).collect()).sessions.into_iter().filter_map(|s| s.title).collect();
+            titles.sort();
+            titles
+        };
+        assert_eq!(titles(&["/projeto"]), ["Primeiro pedido"]);
+        let named = claude_line("c1", "/projeto") + "{\"type\":\"custom-title\",\"customTitle\":\"Com nome\",\"sessionId\":\"c1\"}\n";
+        fs::write(root.path().join("claude/projects/-projeto/c1.jsonl"), named).unwrap();
+        assert_eq!(titles(&["/projeto"]), ["Com nome"]);
+        assert_eq!(titles(&["/projeto", "/outro"]), ["Com nome", "Pedido ao Codex"]);
+        assert_eq!(titles(&["/outro"]), ["Pedido ao Codex"]);
     }
 
     #[test]
@@ -2674,7 +2742,7 @@ mod tests {
     fn trecho_longo_e_cortado_em_volta_do_resultado() {
         let text: Vec<char> = format!("{}alvo{}", "x".repeat(80), "y".repeat(200)).chars().collect();
         let folded: Vec<char> = text.iter().copied().map(fold).collect();
-        let ranges = matches(&folded, &search_terms("ALVO"));
+        let ranges = matches(&folded, &search_terms("ALVO"), &mut [false]);
         let out = snippet(&text, &ranges);
         assert!(out.starts_with('…') && out.ends_with('…'));
         assert!(out.contains("\u{2}alvo\u{3}"));
