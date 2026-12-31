@@ -139,6 +139,8 @@ O merge **não mexe em nada** quando:
 - o projeto tem mudanças locais em arquivos que a tarefa alterou (faça commit ou guarde-as antes);
 - o agent parou com um conflito não resolvido ou um rebase pela metade na worktree (peça a ele para terminar ou desfazer).
   Um `git merge` já resolvido, só sem o commit, entra normalmente;
+- a worktree saiu da branch da tarefa (`HEAD` destacado ou outra branch) e os commits dela ficariam de fora: a limpeza
+  apaga a branch. Peça ao agent para voltar a ela ou trazer os commits;
 - um commit da tarefa tem um arquivo [copiado do projeto](#arquivos-que-o-git-ignora);
 - um submódulo inicializado na worktree tem mudanças sem commit, ou um commit que nenhuma branch do remoto dele tem: o
   repositório do submódulo sai junto com a worktree, e esse trabalho se perderia. Faça o commit e o push dentro dele.

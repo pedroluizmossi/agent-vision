@@ -929,8 +929,24 @@ fn on_remote(repo: &Repository, commit: Oid) -> Result<bool, git2::Error> {
 /// Se a worktree pode sair com o trabalho dela em `project`.
 fn check_ready(repo: &Repository, wt: &TaskWorktree, project: &Repository) -> Result<(), GitError> {
     check_finished(repo)?;
+    check_branch_kept(repo, wt, project)?;
     include::check_commits(repo, wt)?;
     check_submodules(repo, &wt.base, project)
+}
+
+/// Os commits da branch da tarefa precisam estar no que vai ser mesclado, ou já no projeto: a limpeza apaga a branch, e
+/// uma worktree deixada em outro lugar (HEAD destacado, outra branch) os perderia.
+fn check_branch_kept(repo: &Repository, wt: &TaskWorktree, project: &Repository) -> Result<(), GitError> {
+    let Ok(branch) = repo.find_branch(&wt.branch, BranchType::Local) else { return Ok(()) };
+    let tip = branch.get().peel_to_commit()?.id();
+    let holds = |other: Oid| Ok::<_, git2::Error>(other == tip || repo.graph_descendant_of(other, tip)?);
+    if holds(repo.head()?.peel_to_commit()?.id())? || holds(project.head()?.peel_to_commit()?.id())? {
+        return Ok(());
+    }
+    Err(GitError::Conflict(format!(
+        "a worktree da tarefa saiu da branch {0}, e os commits dela ficariam de fora. Continue a tarefa pedindo ao agent para voltar a ela ou trazer os commits (ou apagar a branch, se não valem mais)",
+        wt.branch
+    )))
 }
 
 /// Os outros pais de um `git merge` que o agent resolveu e não commitou.
@@ -2279,6 +2295,29 @@ mod tests {
         fs::create_dir(&folder).unwrap();
         fs::write(folder.join("nova.ts"), "x\n").unwrap();
         assert_eq!(file_index(&folder).unwrap().0, ["nova.ts"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn mesclar_nao_perde_os_commits_da_branch_que_a_worktree_deixou_para_tras() {
+        let (dir, repo) = repo_with_commit("fora-da-branch");
+        let wt = worktree(&dir, "fb1");
+        fs::write(Path::new(&wt.path).join("a.txt"), "do agent\n").unwrap();
+        git(&wt.path, &["commit", "-qam", "do agent"]);
+        // O agent volta ao commit de partida para conferir algo e encerra o turno ali.
+        git(&wt.path, &["checkout", "-q", "--detach", &wt.base]);
+        fs::write(Path::new(&wt.path).join("b.txt"), "solto\n").unwrap();
+
+        let error = merge(&wt, "tarefa").unwrap_err().to_string();
+        assert!(error.contains("av/fb1"), "{error}");
+        assert!(merge_check(&wt).is_err());
+
+        assert!(!dir.join("b.txt").exists(), "a recusa não mescla nada");
+        git(&wt.path, &["checkout", "-q", "av/fb1"]);
+        merge(&wt, "tarefa").unwrap();
+        assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "do agent\n");
+        remove_worktree(&wt).unwrap();
+        drop(repo);
         fs::remove_dir_all(dir).unwrap();
     }
 
