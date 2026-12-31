@@ -32,3 +32,9 @@ test("lê os nomes do Claude Code e do Oh My Pi, e ignora o que não é texto", 
   expect(editDiff({ oldText: "a", newText: "a\nb" })).toMatchObject({ added: 1, removed: 0 });
   expect(editDiff({ old_string: 1 })).toEqual({ lines: [], added: 0, removed: 0 });
 });
+
+test("a quebra do fim não conta como linha a mais contra o nada", () => {
+  expect(lineDiff("foo\n", "")).toEqual({ lines: ["-foo"], added: 0, removed: 1 });
+  expect(lineDiff("", "a\nb\n")).toEqual({ lines: ["+a", "+b"], added: 2, removed: 0 });
+  expect(lineDiff("", "\n")).toMatchObject({ added: 1 });
+});
