@@ -415,3 +415,13 @@ fn cofre_importar_nao_autoriza_o_destino() {
     let connection = mgr.connections().unwrap().pop().unwrap();
     assert!(!connection.enabled && connection.credential.is_none());
 }
+
+#[test]
+fn bundle_acha_o_bot_daqui_com_acento_em_outra_caixa() {
+    let target = manager();
+    let bot = |name: &str| serde_json::json!({ "version": 1, "bots": [{ "name": name, "instructions": "Leia o PR." }] });
+    bundle::import(&target, serde_json::from_value(bot("Revisão de PR")).unwrap()).unwrap();
+    let report = bundle::import(&target, serde_json::from_value(bot("REVISÃO DE PR")).unwrap()).unwrap();
+    assert_eq!((report.bots_updated, report.bots_created, report.warnings), (1, 0, Vec::<String>::new()));
+    assert_eq!(target.bots().unwrap().len(), 1);
+}

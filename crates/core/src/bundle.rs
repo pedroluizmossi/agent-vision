@@ -613,8 +613,9 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
     Ok(report)
 }
 
+/// Sem diferenciar maiúsculas, também com acento, como o cadastro dos bots.
 fn same_name(a: &str, b: &str) -> bool {
-    a.trim().eq_ignore_ascii_case(b.trim())
+    a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 
 /// O id do preset pelo nome; o que não existe aqui vira aviso e fica vazio.
