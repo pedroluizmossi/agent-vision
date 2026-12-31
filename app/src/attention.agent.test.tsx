@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -346,6 +346,30 @@ test("o trabalho do próprio bot só se aprova depois que ele para, e a conversa
   await waitFor(() => expect(approve(publish.summary).disabled).toBe(false));
 });
 
+test("o pedido de uma execução encerrada ou apagada em outra janela sai da caixa na hora", async () => {
+  tasks = [];
+  const open = async () => {
+    approvals = [{ task: botRun, actions: [botRequest] }];
+    renderAt();
+    await screen.findByRole("button", { name: "1 aguardando você" });
+  };
+  const leaves = async (message: unknown) => {
+    approvals = [];
+    bus(message);
+    await screen.findByRole("button", { name: "Aguardando você" });
+  };
+  // A execução do bot só está na lista de pedidos: esta janela não a abriu.
+  await open();
+  await leaves({ kind: "task_updated", data: { ...botRun, closed_at: ts } });
+  cleanup();
+  await open();
+  // Uma mudança que não encerra nada não relê a lista.
+  const reads = vi.mocked(api.approvals).mock.calls.length;
+  bus({ kind: "task_updated", data: { ...botRun, cost_usd: 1 } });
+  expect(vi.mocked(api.approvals).mock.calls.length).toBe(reads);
+  await leaves({ kind: "task_deleted", data: botRun.id });
+});
+
 test("o pedido de mesclar mostra as mudanças antes, e o trabalho não aparece de novo para revisar", async () => {
   const fixed: Task = { ...botRun, id: "aaaaaaaa-2222-3333-4444-555555555555", title: "Corrige o frete", meta: {}, parent_id: botRun.id, root_id: botRun.id,
     worktree: { repo: "/dev/loja", name: "av-1", path: "/tmp/wt", dir: "/tmp/wt", branch: "av/1", base: "abc", commit: null, state: "active" } };
@@ -489,6 +513,22 @@ test("cada falha traz o conserto da causa dela: login no terminal, ou o pedido d
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
   await waitFor(() => expect(dialog.getByRole<HTMLTextAreaElement>("textbox", { name: "Instruções" }).value).toBe("gerar o relatório"));
   expect(retry).not.toHaveBeenCalled();
+});
+
+test("o login de uma conversa fora dos projetos abre o terminal numa pasta que o daemon conhece", async () => {
+  tasks = [];
+  chats = [{ ...assistantChat, status: "failed", asking: false, summary: "401", failure: "auth", cwd: "/dados/assistant" }];
+  const projects = vi.spyOn(api, "projects").mockResolvedValue([loja]);
+  const run = vi.spyOn(api, "runInTerminal").mockRejectedValue(new Error("sem terminal no teste"));
+  // Sem projeto nenhum, vai a pasta da conversa: o daemon aceita a do assistente.
+  for (const [known, cwd] of [[[loja], loja.path], [[], "/dados/assistant"]] as const) {
+    projects.mockResolvedValue([...known]);
+    renderAt();
+    await openInbox("1 aguardando você");
+    fireEvent.click(await screen.findByRole("button", { name: /^Fazer login: / }));
+    await waitFor(() => expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ cwd, command: "codex login" })));
+    cleanup();
+  }
 });
 
 test("dispensar tudo vale para as revisões e nunca leva uma pergunta junto", async () => {

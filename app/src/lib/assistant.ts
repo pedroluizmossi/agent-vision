@@ -151,6 +151,16 @@ export const requestedWorktree = (action: AssistantAction): string | null =>
 export const coveredByRequests = (approvals: PendingApproval[]) =>
   new Set(approvals.flatMap(({ task, actions }) => [task.id, ...actions.flatMap((action) => requestedWorktree(action) ?? [])]));
 
+/**
+ * A mudança da tarefa pode ter resolvido um pedido: o que ele queria aconteceu por outro caminho (mesclar pela Revisão, reenviar), ou quem
+ * pediu foi encerrada. Quem diz se ele ainda vale é o daemon.
+ */
+export function mayCloseRequest(before: Task | undefined, task: Task, approvals: PendingApproval[] | undefined): boolean {
+  const known = before ?? approvals?.find((item) => item.task.id === task.id)?.task;
+  const state = (one: Task) => [one.worktree?.state, one.closed_at, one.status === "cancelled"].join();
+  return known ? state(known) !== state(task) : !!task.retry_of;
+}
+
 /** O aviso do barramento (`assistant_actions`) relê a lista da conversa e a do que espera o usuário. */
 export const invalidateAssistantActions = (qc: QueryClient, taskId: string) => Promise.all([
   qc.invalidateQueries({ queryKey: assistantActionsKey(taskId) }),

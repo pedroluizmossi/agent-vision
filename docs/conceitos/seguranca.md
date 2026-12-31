@@ -150,8 +150,8 @@ continuam confiáveis dentro da autonomia escolhida.
 
 - **Abrir no editor** (`crates/daemon/src/editor.rs`) só abre pastas de tarefas e projetos que o
   daemon conhece, pelo id, nunca um caminho vindo do cliente.
-- O **terminal** com shell solto só abre em pastas de projetos cadastrados ou de worktrees de tarefas
-  (`known_dir` em `routes/terminals.rs`; outra pasta responde 403).
+- O **terminal** com shell solto só abre em pastas de projetos cadastrados, de worktrees de tarefas ou na das conversas do
+  Assistente (`known_dir` em `routes/terminals.rs`; outra pasta responde 403).
 - **Executar**, nos blocos de comando da conversa, escreve nesses shells, com a mesma trava, e só num que esteja
   parado no prompt. O comando é texto do
   agent e roda com o seu usuário, por isso só sai com o seu clique, e só o token mestre abre terminais: nenhuma ferramenta de

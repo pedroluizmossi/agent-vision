@@ -70,7 +70,7 @@ async fn set_level(State(s): State<AppState>, Json(body): Json<LevelBody>) -> Re
 }
 
 /// A pasta das conversas do assistente: `assistant` ao lado do banco, vazia.
-fn assistant_dir(db_path: &FsPath) -> PathBuf {
+pub(super) fn assistant_dir(db_path: &FsPath) -> PathBuf {
     match db_path.parent().filter(|p| !p.as_os_str().is_empty()) {
         Some(parent) => parent.join("assistant"),
         None => std::env::temp_dir().join("agent-vision-assistant"),
@@ -238,6 +238,11 @@ mod tests {
         assert_eq!((r["status"].as_u64(), r["body"]["preset"]["agent"].as_str(), r["body"]["preset"]["autonomy"].as_str()), (Some(200), Some("codex"), Some("read_only")), "{r}");
         let cwd = std::path::PathBuf::from(r["body"]["cwd"].as_str().unwrap());
         assert!(cwd.is_dir() && std::fs::read_dir(&cwd).unwrap().next().is_none(), "{cwd:?}");
+        // O login que venceu se renova dali: o terminal abre nesta pasta, e não na vizinha.
+        let run = |cwd: &std::path::Path| json!({ "cwd": cwd, "command": "exit", "cols": 80, "rows": 24 });
+        let r = api(&app, Caller::Master, "POST", "/api/terminals/run", run(&cwd)).await;
+        assert_eq!(r["status"], 201, "{r}");
+        assert_eq!(api(&app, Caller::Master, "POST", "/api/terminals/run", run(cwd.parent().unwrap())).await["status"], 403);
 
         // A conversa é um chat comum com a meta que só o token mestre grava; o nível dela muda pela rota própria.
         let chat = api(&app, Caller::Master, "POST", "/api/tasks", json!({

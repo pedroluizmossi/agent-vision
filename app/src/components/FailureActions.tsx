@@ -3,11 +3,12 @@ import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { ArrowRightLeftIcon, KeyRoundIcon, MessageSquarePlusIcon, PencilLineIcon, RotateCwIcon } from "lucide-react";
 import { api, type RemedyAction, type Task } from "@/api";
-import { useClaudeAccounts } from "@/lib/daemon";
+import { useClaudeAccounts, useProjects } from "@/lib/daemon";
 import { runAction } from "@/lib/actions";
 import type { TaskData } from "@/lib/actions/tasks";
 import { cx } from "@/lib/cx";
 import { openHandoff } from "@/lib/handoff";
+import { projectOf } from "@/lib/projects";
 import { LOGIN_COMMANDS, remediesOf } from "@/lib/remedies";
 import { useRunInTerminal } from "@/lib/terminals";
 import { ActionButton } from "./ActionButton";
@@ -28,6 +29,9 @@ export function FailureActions({ task, compact = false, title = "", className }:
   const login = useTaskLogin(task);
   // Sem conversa: a saída do login, que pode ter um código de acesso, não vai a agent nenhum.
   const runInTerminal = useRunInTerminal("");
+  // O login não depende da pasta, e o terminal só abre nas que o daemon conhece: para a tarefa de fora dos projetos, a de um deles.
+  const projects = useProjects().data ?? [];
+  const folder = projectOf(task.cwd, projects) ? task.cwd : (projects[0]?.path ?? task.cwd);
   const actions = remediesOf(task).filter((action) => !compact || action !== "handoff");
   // O resumo das listas não tem o modelo nem a autonomia: quem edita precisa da tarefa inteira.
   const edit = () => (compact ? api.task(task.id) : Promise.resolve(task as Task)).then(
@@ -35,7 +39,7 @@ export function FailureActions({ task, compact = false, title = "", className }:
     (e: Error) => toast.error(t("failure.retryError"), { description: e.message }),
   );
   const run: Record<Exclude<RemedyAction, "retry">, () => unknown> = {
-    login: () => runInTerminal(task.cwd, login, { block: "login", reveal: true }),
+    login: () => runInTerminal(folder, login, { block: "login", reveal: true }),
     edit_retry: edit,
     fresh: () => runAction("tasks.delegate", {
       kind: "prefill",

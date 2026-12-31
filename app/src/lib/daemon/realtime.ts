@@ -1,5 +1,5 @@
 import type { PartialMode } from "@/lib/turn-status";
-import { APPROVALS_KEY, freshBotRequest, invalidateAssistantActions } from "@/lib/assistant";
+import { APPROVALS_KEY, freshBotRequest, invalidateAssistantActions, mayCloseRequest } from "@/lib/assistant";
 import { useEffect, useState } from "react";
 import i18next from "i18next";
 import { QueryClient, notifyManager, queryOptions, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -326,8 +326,7 @@ export function useDaemonSync(): Connection {
               void refreshCodexEdits(qc, bus.data.id).catch(() => {});
             }
           }
-          // O que um pedido queria pode ter acontecido por outro caminho: mesclar pela Revisão, reenviar. O daemon diz se ele ainda vale.
-          if (before ? before.worktree?.state !== bus.data.worktree?.state : bus.data.retry_of) void qc.invalidateQueries({ queryKey: APPROVALS_KEY });
+          if (mayCloseRequest(before, bus.data, qc.getQueryData(APPROVALS_KEY))) void qc.invalidateQueries({ queryKey: APPROVALS_KEY });
           // Só avisa a transição que este cliente viu acontecer, não o que já estava parado.
           if (before && !isSettled(before.status)) notifyTaskFinished(bus.data);
           if (before) notifyCostAlert(bus.data, before);
@@ -346,7 +345,10 @@ export function useDaemonSync(): Connection {
           if (bus.data.type === "user_message") void qc.invalidateQueries({ queryKey: [COMMS_KEY], predicate: (q) => String(q.queryKey[2]).startsWith("task:") });
         }
         else if (bus.kind === "task_partial") partials.push(bus.data);
-        else if (bus.kind === "task_deleted") removeTask(qc, bus.data);
+        else if (bus.kind === "task_deleted") {
+          removeTask(qc, bus.data);
+          void qc.invalidateQueries({ queryKey: APPROVALS_KEY });
+        }
         // Os avisos aparecem na comunicação das tarefas.
         else if (bus.kind === "task_note") void qc.invalidateQueries({ queryKey: [COMMS_KEY], predicate: (q) => String(q.queryKey[2]).startsWith("task:") });
         else if (bus.kind === "task_watches") void qc.invalidateQueries({ queryKey: keys.watches(bus.data.task_id) });
