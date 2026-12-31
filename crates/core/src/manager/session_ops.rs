@@ -21,7 +21,7 @@ use super::workspaces::SPACE_META;
 use super::{Manager, ManagerError, Result, SubmitOptions};
 use crate::adapters::ops::{self, CodexSide, McpServer, Target};
 use crate::features::Feature;
-use crate::model::{AgentKind, Autonomy, BusMessage, EventKind, Task, TaskEvent, WarmOutcome, WorktreeState};
+use crate::model::{AgentKind, Autonomy, BusMessage, EventKind, Task, TaskEvent, TaskStatus, WarmOutcome, WorktreeState};
 use crate::store::off_runtime;
 
 /// Prazo de um pedido que a CLI responde sem chamar o modelo.
@@ -50,13 +50,22 @@ type Said<'a> = (u64, Option<(&'a str, Option<&'a str>)>);
 /// Uma entrega de subtarefa também chega à CLI como mensagem, mas não é um ponto de volta (`None`).
 fn standing(events: &[TaskEvent]) -> Vec<Said<'_>> {
     let mut found: Vec<Said> = Vec::new();
+    // O pedido que abre um turno entra no log antes de o turno começar. Se o turno termina sem ter começado (cancelado na
+    // espera ou com a CLI abrindo), ele não está na conversa dela.
+    let (mut running, mut unsent) = (false, false);
     for e in events {
         match &e.kind {
+            EventKind::Error { .. } | EventKind::Notice { .. } | EventKind::TurnNotes { .. } => continue,
+            EventKind::Status { status: TaskStatus::Cancelled | TaskStatus::Failed, .. } if unsent => drop(found.pop()),
             EventKind::UserMessage { text, message_id, .. } => found.push((e.seq, Some((text, message_id.as_deref())))),
             EventKind::Delivery { .. } | EventKind::Watched { .. } | EventKind::PanelRefused { .. } => found.push((e.seq, None)),
             EventKind::Rewound { to, .. } => found.retain(|(seq, _)| seq < to),
             _ => {}
         }
+        if let EventKind::Status { status, .. } = e.kind {
+            running = status == TaskStatus::Running;
+        }
+        unsent = !running && matches!(e.kind, EventKind::UserMessage { .. });
     }
     found
 }
@@ -446,5 +455,23 @@ mod tests {
         for gone in [0, 1, 2, 5, 99] {
             assert!(target(&log, gone).is_err(), "{gone}");
         }
+    }
+
+    #[test]
+    fn mensagem_que_nao_chegou_a_cli_nao_conta() {
+        use crate::model::TaskStatus::{Cancelled, Completed, Running};
+        let status = |status| EventKind::Status { status, cancelled_by: None };
+        // A primeira foi cancelada antes de o turno começar: a seguinte é a que abre a conversa da CLI.
+        let log = events(vec![says("a"), status(Cancelled), says("b"), status(Running)]);
+        assert!(target(&log, 2).is_err());
+        // A que foi cancelada no meio da conversa não conta; a mandada no meio de um turno chegou.
+        let log = events(vec![
+            says("a"), status(Running), status(Completed),
+            says("b"), status(Running), says("no meio"), status(Cancelled),
+            says("cancelada"), status(Cancelled),
+            says("d"), status(Running),
+        ]);
+        let b = target(&log, 3).unwrap();
+        assert_eq!((b.later, b.last_id.as_deref()), (2, Some("d")));
     }
 }
