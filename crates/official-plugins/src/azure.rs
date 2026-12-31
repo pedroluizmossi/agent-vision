@@ -163,10 +163,16 @@ fn parse_board(url: &str) -> Option<Link> {
     Some(Link { org, project, team, category })
 }
 
-/// A organização escrita à mão: `https://dev.azure.com/org`, `https://org.visualstudio.com` ou só o nome.
+/// A organização escrita à mão: `https://dev.azure.com/org`, `https://org.visualstudio.com`, os dois sem o `https://` ou só o nome.
 fn organization(text: &str) -> Result<String, Error> {
     let text = text.trim().trim_end_matches('/');
-    let full = if text.contains("://") || text.contains('/') { text.to_owned() } else { format!("https://dev.azure.com/{text}") };
+    let full = if text.contains("://") {
+        text.to_owned()
+    } else if text.contains('/') || text.to_ascii_lowercase().ends_with(".visualstudio.com") {
+        format!("https://{text}")
+    } else {
+        format!("https://dev.azure.com/{text}")
+    };
     let refused = || invalid("a organização do Azure DevOps precisa ser https://dev.azure.com/<org> ou https://<org>.visualstudio.com");
     let rest = full.strip_prefix("https://").ok_or_else(refused)?;
     let valid = match rest.split_once('/') {
@@ -368,8 +374,11 @@ impl Board {
         let parents: HashMap<u64, u64> = found.iter()
             .filter_map(|v| Some((v["id"].as_u64()?, v["fields"]["System.Parent"].as_u64()?)))
             .collect();
-        let wanted: Vec<u64> = parents.values().copied().collect::<HashSet<_>>().into_iter().collect();
-        let titles = self.relatives(ctx, &wanted);
+        // O pai que também está na lista já veio.
+        let (listed, wanted): (Vec<u64>, Vec<u64>) = parents.values().copied().collect::<HashSet<_>>().into_iter()
+            .partition(|parent| found.iter().any(|v| v["id"].as_u64() == Some(*parent)));
+        let mut titles = self.relatives(ctx, &wanted);
+        titles.extend(found.iter().filter(|v| v["id"].as_u64().is_some_and(|id| listed.contains(&id))).filter_map(|v| item(v, self)).map(relative));
         let items: Vec<Value> = found.iter().filter_map(|value| {
             let mut item = item(value, self)?;
             if let Some(parent) = parents.get(&value["id"].as_u64()?) {
@@ -393,19 +402,22 @@ impl Board {
         let relations = Relations::of(&value, &self.org);
         let project = value["fields"]["System.TeamProject"].as_str().unwrap_or(&self.project);
         let ids: Vec<u64> = relations.parent.iter().chain(&relations.children).chain(&relations.related).copied().collect();
-        let relatives = self.relatives(ctx, &ids);
+        let path = format!(
+            "{}/_apis/wit/workItems/{id}/comments?$top={COMMENTS}&order=desc&$expand=renderedText&{PREVIEW}",
+            segment(project)
+        );
+        let (relatives, said) = std::thread::scope(|scope| {
+            let said = scope.spawn(|| self.get(ctx, &path));
+            (self.relatives(ctx, &ids), said.join().unwrap_or_else(|_| Err(Error::new("a consulta parou"))))
+        });
         // Na ordem das relações.
         let pick = |ids: &[u64]| -> Vec<&Value> { ids.iter().filter_map(|id| relatives.iter().find(|r| has_id(r, *id))).collect() };
         out["parent"] = json!(relations.parent.and_then(|parent| pick(&[parent]).first().copied()));
         out["children"] = json!(pick(&relations.children));
         out["related"] = json!(pick(&relations.related));
         out["pulls"] = json!(relations.pulls);
-        let path = format!(
-            "{}/_apis/wit/workItems/{id}/comments?$top={COMMENTS}&order=desc&$expand=renderedText&{PREVIEW}",
-            segment(project)
-        );
         // Comentários completam o item; se falharem, ele vem sem eles.
-        out["comments"] = match self.get(ctx, &path) {
+        out["comments"] = match said {
             Ok(found) => json!(comments(&found)),
             Err(e) => {
                 ctx.warn(format!("comentários do work item {id}: {}", e.message));
