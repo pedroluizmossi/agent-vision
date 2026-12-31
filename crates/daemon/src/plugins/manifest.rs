@@ -505,8 +505,12 @@ fn check_provides(id: &str, mut raw: RawProvides, official: bool) -> Result<Prov
     if raw.capabilities.is_empty() {
         return Err("`provides.capabilities` precisa ter pelo menos uma capacidade".into());
     }
-    let mut capabilities = raw.capabilities;
-    capabilities.dedup();
+    let mut capabilities: Vec<Capability> = Vec::with_capacity(raw.capabilities.len());
+    for capability in raw.capabilities {
+        if !capabilities.contains(&capability) {
+            capabilities.push(capability);
+        }
+    }
     // O login do git é um comando que roda como o usuário, fora do sandbox.
     if !official && capabilities.contains(&Capability::GitAuth) {
         return Err("`git_auth` só vale para os plugins que vêm com o app".into());
@@ -1045,6 +1049,14 @@ actions = [{id="painel",label="Painel",location="screen",sidebar=true,badge=true
         assert!(ruim("labels.fr.item = \"Ticket\"").contains("fr"));
         assert!(ruim("labels.en.board = \"\"").contains("labels.en.board"));
         assert!(ruim(&format!("labels.pt.comment = \"{}\"", "x".repeat(MAX_SOURCE_LABEL + 1))).contains("labels.pt.comment"));
+    }
+
+    #[test]
+    fn capacidade_repetida_vale_uma_vez_na_ordem_do_manifesto() {
+        let manifest = format!("{VALIDO}\n[provides]\nlabel = \"Jira\"\ncapabilities = [\"work_items\", \"pulls\", \"work_items\"]\n");
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = plugin_dir(tmp.path(), "workflow", &manifest);
+        assert_eq!(load(&dir, &known).unwrap().provides.unwrap().capabilities, [Capability::WorkItems, Capability::Pulls]);
     }
 
     #[test]
