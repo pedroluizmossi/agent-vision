@@ -20,11 +20,11 @@ export function SkillActionHost() {
   </>;
 }
 
-/** Apagar tira a skill dos presets e projetos que a citam: a confirmação diz quais. */
+/** Apagar tira a skill dos presets, projetos e espaços que a citam: a confirmação diz quais. */
 function DeleteSkill({ skill, close }: { skill: Skill; close: () => void }) {
   const { t } = useTranslation();
   const remove = useDeleteSkill();
-  const usedBy = [...(skill.presets ?? []), ...(skill.projects ?? [])];
+  const usedBy = [...(skill.presets ?? []), ...(skill.projects ?? []), ...(skill.workspaces ?? [])];
   const title = t("skills.deleteTitle", { name: skill.name });
   return (
     <AlertDialog open onOpenChange={(open) => { if (!open) close(); }}>

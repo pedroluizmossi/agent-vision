@@ -3319,7 +3319,11 @@ presets?: Array<string>,
 /**
  * Projetos que citam a skill (nomes).
  */
-projects?: Array<string>, };
+projects?: Array<string>, 
+/**
+ * Espaços de trabalho que citam a skill (nomes).
+ */
+workspaces?: Array<string>, };
 
 /**
  * Uma skill achada na pasta de uma CLI, que pode ser importada.
