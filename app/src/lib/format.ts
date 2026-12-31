@@ -184,6 +184,15 @@ export function dateTimeShort(iso: string): string {
     : "—";
 }
 
+/**
+ * O instante local de um prazo. O que tem só o dia chega como meia-noite UTC (`2026-12-31T00:00:00Z`), que no Brasil
+ * ainda é a véspera: vale o dia escrito.
+ */
+export function dueInstant(iso: string): string {
+  const day = /^(\d{4})-(\d{2})-(\d{2})(?:T00:00:00(?:\.0+)?Z)?$/.exec(iso);
+  return day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])).toISOString() : iso;
+}
+
 /** O dia local de um instante ("30/09/2026"); data inválida fica vazia. */
 export function localDay(iso: string): string {
   const timestamp = Date.parse(iso);

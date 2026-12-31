@@ -22,7 +22,7 @@ import {
 import type { IntegrationProvider, WorkItem, WorkItemComment, WorkItemRelative } from "@/api";
 import { cx } from "@/lib/cx";
 import { workItemQuery } from "@/lib/daemon";
-import { bytes, count, dateTime, localDay } from "@/lib/format";
+import { bytes, count, dateTime, dueInstant, localDay } from "@/lib/format";
 import { openExternal } from "@/lib/links";
 import { itemNumber } from "@/lib/work-item-sources";
 import { isUnseen, useMarkWorkItemSeen, useWorkWatch } from "@/lib/work-watch";
@@ -285,7 +285,7 @@ function Facts({ item }: { item: WorkItem }) {
     [t("workItems.priority"), item.priority],
     [t("workItems.iteration"), item.sprint],
     [t("workItems.inStateSince"), item.state_changed_at && dateTime(item.state_changed_at)],
-    [t("workItems.dueDate"), item.due_at && localDay(item.due_at)],
+    [t("workItems.dueDate"), item.due_at && localDay(dueInstant(item.due_at))],
     [t("workItems.createdBy"), item.created_by],
     [t("workItems.createdAt"), item.created_at && dateTime(item.created_at)],
   ].filter(([, value]) => value !== null && value !== "");
