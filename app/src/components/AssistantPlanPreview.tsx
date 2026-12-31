@@ -86,7 +86,8 @@ export function AssistantPlanPreview({ action }: { action: AssistantAction }) {
       {/* Cabeçalho hero alinhado à Central de Orquestração */}
       <div className="bg-surface border-line flex flex-col gap-2.5 rounded-xl border p-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="flex min-w-0 flex-1 items-start gap-2.5">
+          {/* A base em rem: sem largura para os dois, os botões descem em vez de espremer o título. */}
+          <div className="flex min-w-0 flex-[1_1_12rem] items-start gap-2.5">
             <div className="bg-primary/12 text-primary border-primary/25 mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg border">
               <NetworkIcon aria-hidden className="size-4" />
             </div>

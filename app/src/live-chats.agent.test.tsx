@@ -159,3 +159,85 @@ test("todos os chats abertos recebem o texto ao mesmo tempo, sem clique", async 
     for (const other of [1, 2, 3].filter((one) => one !== n)) expect(mini.textContent).not.toContain(`escrevendo ${other}`);
   }
 });
+
+test("no cartão, a conversa não repete o que o cabeçalho dele já diz, e guarda o que só existe ali", async () => {
+  setup([cart, help, { ...page, cost_usd: 0.14 }, { ...task(5, "Na fila"), status: "queued", waiting: "slot" }]);
+  vi.mocked(api.taskTree).mockResolvedValue([cart, help]);
+  fireEvent.click(await button("Abrir todos"));
+  // Com subtarefa rodando, o campo não para tudo: é este botão.
+  const lead = within(await chat("Arrumar o carrinho"));
+  expect(await lead.findByRole("button", { name: "Cancelar tudo", hidden: true })).toBeTruthy();
+  const paid = within(await chat("Página de pagamento"));
+  expect(await paid.findByText("US$ 0,14")).toBeTruthy();
+  expect(await within(await chat("Na fila")).findByText(/vaga/)).toBeTruthy();
+  for (const mini of [lead, paid]) {
+    expect(mini.queryByText("Abrir a conversa")).toBeNull();
+    expect(mini.queryByText("tarefa")).toBeNull();
+  }
+  // Nada a dizer: nem a barra.
+  const plain = await chat("Revisar o frete");
+  await within(plain).findByText("Oi, daqui é a 2");
+  expect(plain.querySelector("header")).toBeNull();
+
+  // O painel ao lado continua com o cabeçalho dele.
+  fireEvent.click(await button(/^Página de pagamento/));
+  expect(await within(await screen.findByRole("complementary", { name: "Conversa: Página de pagamento" })).findByText("Abrir a conversa")).toBeTruthy();
+});
+
+test("o arquivo solto no meio da conversa vai para o campo daquele cartão", async () => {
+  vi.stubGlobal("DragEvent", class extends MouseEvent {
+    dataTransfer: unknown;
+    constructor(type: string, init: MouseEventInit & { dataTransfer?: unknown }) { super(type, init); this.dataTransfer = init.dataTransfer; }
+  });
+  const upload = vi.spyOn(api, "uploadAttachment").mockResolvedValue({ name: "nota.txt", path: "/a/nota.txt", mime: "text/plain", size: 4 } as never);
+  setup([cart, page]);
+  for (const name of ["Arrumar o carrinho", "Página de pagamento"]) fireEvent.click(await button(`Abrir o chat de ${name} no cartão`));
+  const mini = await chat("Página de pagamento");
+  const files = [new File(["nota"], "nota.txt", { type: "text/plain" })];
+  const dataTransfer = { files, types: ["Files"] };
+  const spot = await within(mini).findByText("Oi, daqui é a 3");
+  await within(mini).findByRole("textbox", { hidden: true });
+  expect(fireEvent.dragOver(spot, { dataTransfer })).toBe(false);
+  fireEvent.drop(spot, { dataTransfer });
+  expect(await within(mini).findByText(/nota/)).toBeTruthy();
+  expect(upload).toHaveBeenCalledTimes(1);
+  expect(within(await chat("Arrumar o carrinho")).queryByText(/nota/)).toBeNull();
+});
+
+test("quem terminou numa pergunta tem cartão no Canvas, para ser respondido ali", async () => {
+  const asked = { number: 1, text: "Qual cor?", options: ["Verde", "Laranja"], state: "open", created_at: new Date().toISOString() };
+  setup([cart, { ...ended, questions: [asked] } as unknown as Task]);
+  fireEvent.click(await button("Abrir o chat de Trocar o logo no cartão"));
+  const mini = within(await chat("Trocar o logo"));
+  expect(await mini.findByRole("button", { name: /Laranja/, hidden: true })).toBeTruthy();
+});
+
+test("o cartão em uso fica parado na tela quando o layout o muda de lugar", async () => {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+  setup([cart, page, ended]);
+  fireEvent.click(await button("Abrir o chat de Trocar o logo no cartão"));
+  const mini = await chat("Trocar o logo");
+  const field = await waitFor(() => {
+    const found = mini.querySelector<HTMLTextAreaElement>(".av-message-box textarea");
+    expect(found).toBeTruthy();
+    return found!;
+  });
+  act(() => field.focus());
+  const place = () => {
+    const at = (el: HTMLElement) => (el.style.transform.match(/-?[\d.]+(?=px)/g) ?? []).map(Number) as [number, number];
+    const view = document.querySelector<HTMLElement>(".react-flow__viewport")!;
+    const zoom = Number(view.style.transform.match(/scale\(([\d.]+)\)/)![1]);
+    const card = at(field.closest<HTMLElement>(".react-flow__node")!);
+    return { card, screen: at(view).map((offset, i) => Math.round(offset + card[i]! * zoom)) };
+  };
+  // Ao abrir, a vista ainda anda um pouco até o cartão caber.
+  await act(() => new Promise((done) => setTimeout(done, 500)));
+  const before = place();
+  const socket = sockets.find((ws) => /\/ws(?:\?|$)/.test(ws.url))!;
+  // Uma mensagem enviada tira a conversa de "Terminou agora".
+  act(() => socket.emit({ kind: "task_updated", data: { ...ended, status: "running", finished_at: null } }));
+  await waitFor(() => expect(place().card).not.toEqual(before.card));
+  await waitFor(() => expect(place().screen).toEqual(before.screen));
+  expect(document.activeElement).toBe(field);
+});

@@ -109,6 +109,8 @@ export function LiveBoard() {
   const ordered = [...teams].sort((a, b) => Number(alarm(b)) - Number(alarm(a)));
   const busy = new Set(teams.flatMap((team) => [team.root.id, ...team.members.map((m) => m.task.id)]));
   const finished = justFinished(tasks, now, new Set([...busy, ...answers.map(({ task }) => task.id)])).slice(0, FINISHED_ROWS);
+  // No Canvas, quem terminou numa pergunta também tem cartão: sem ele, o chat aberto ali sumiria na hora de responder.
+  const asking = answers.flatMap(({ kind, task }) => (kind === "question" && isSettled(task.status) && !busy.has(task.id) ? [task] : []));
   const sessions = (sessionsQuery.data ?? []).filter((session) =>
     !session.task_id && session.phase !== "ended" && includes(projectOf(session.cwd, projects ?? [])?.id));
   const services = (useServices().data ?? []).filter((service) => scope.includes(service.project_id) && hasProcess(service.status));
@@ -180,7 +182,7 @@ export function LiveBoard() {
           <Suspense fallback={<p role="status" className="av-shimmer text-muted-fg p-6 text-sm">{t("comms.loading")}</p>}>
             {layout === "world"
               ? <LiveWorld teams={teams} sessions={sessions} finished={finished} opened={opened} onOpen={open} focus={focus} panels={panels} helpers={helpers} onHelper={openHelper} services={services} stalled={stalled} />
-              : <LiveCanvas teams={teams} sessions={sessions} finished={finished} opened={opened} onOpen={open} focus={focus} covered={answers.length > 0}
+              : <LiveCanvas teams={teams} sessions={sessions} finished={[...asking, ...finished]} opened={opened} onOpen={open} focus={focus} covered={answers.length > 0}
                 helpers={helpers} helperLink={helperLink} onHelper={openHelper} stalled={stalled} />}
           </Suspense>
           {/* Só os painéis recebem o mouse: no vão entre eles, arrasta-se o canvas. */}

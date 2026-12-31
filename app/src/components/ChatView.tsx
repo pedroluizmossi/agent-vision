@@ -44,7 +44,7 @@ import { RewindScope } from "./RewindMessage";
 import { taskRoots } from "./ChangedFiles";
 import { runDir } from "@/lib/run-command";
 import { ConversationHeader } from "./ConversationHeader";
-import { StartNowButton, WaitReason } from "./WaitReason";
+import { StartNowButton, WaitReason, waitText } from "./WaitReason";
 import { FailureHint } from "./FailureHint";
 import { HeldDelivery } from "./ConversationNotices";
 import { Watches } from "./Watches";
@@ -62,11 +62,13 @@ const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-
 
 /**
  * Conversa de uma tarefa: transcript ao vivo e campo para continuar. `compact` (o painel do assistente) tira
- * a pasta e a autonomia da barra e aperta as margens. O rascunho é o mesmo da tela da tarefa.
+ * a pasta e a autonomia da barra e aperta as margens. `compact="card"` (o cartão do Ao vivo) tira também o que o cabeçalho do
+ * cartão já diz: o agent, o nome e o link; sem custo, espera ou "Cancelar tudo" para mostrar, a barra some. O rascunho é o
+ * mesmo da tela da tarefa.
  */
 export function ChatView({ task, compact = false, details, subagent, decorate, field = true }: {
   task: Task;
-  compact?: boolean;
+  compact?: boolean | "card";
   /** O que acompanha a mensagem, como a tela em que o usuário está. `told`: a última que o agent recebeu. Não vale para um comando nem para a resposta a uma pergunta. */
   decorate?: (text: string, told: string | null) => string;
   /** O subagente aberto na URL, na tela de chat. */
@@ -107,11 +109,15 @@ export function ChatView({ task, compact = false, details, subagent, decorate, f
   const activeBelow = useActiveSubtasks(task);
   const cancelAll = running && activeBelow;
 
+  const inCard = compact === "card";
+  const bar = !inCard || !!spent || cancelAll || waitText(task, t) !== null;
+
   const view = (
-    <div className="av-chat-reading grid h-full min-h-0 min-w-0 flex-1 grid-rows-[max-content_minmax(min(20%,4rem),1fr)_minmax(0,max-content)]">
-      <ConversationHeader
+    <div className={cx("av-chat-reading grid h-full min-h-0 min-w-0 flex-1", bar
+      ? "grid-rows-[max-content_minmax(min(20%,4rem),1fr)_minmax(0,max-content)]" : "grid-rows-[minmax(min(20%,4rem),1fr)_minmax(0,max-content)]")}>
+      {bar && <ConversationHeader
         dense
-        lead={<span className="flex items-center gap-1.5"><TaskFace task={task} metadata showName size="sm" status={task.status} /><TaskCli task={task} /></span>}
+        lead={!inCard && <span className="flex items-center gap-1.5"><TaskFace task={task} metadata showName size="sm" status={task.status} /><TaskCli task={task} /></span>}
         title={!compact && (
           <span className="text-fg flex min-w-0 items-center gap-0.5">
             <TaskMenu task={task}><span className="truncate font-medium" title={splitScreen(task.prompt).text}>{taskName(task)}</span></TaskMenu>
@@ -156,7 +162,7 @@ export function ChatView({ task, compact = false, details, subagent, decorate, f
                 {["task.aside", "task.fork"].map((id) => <ActionMenuItem key={id} id={id} target={{ kind: "task", task }} />)}
               </MenuContent>
             </Menu>
-          ) : (
+          ) : !inCard && (
             <>
               {task.chat ? <PromoteChatButton task={task} className={cx(ghost, "text-xs")} /> : <span>{t("panel.isTask")}</span>}
               <Button
@@ -188,7 +194,7 @@ export function ChatView({ task, compact = false, details, subagent, decorate, f
         {!compact && <PluginChatBanner task={task.id}
           insert={(text) => update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") }))}
           submit={closed ? undefined : chat.send} />}
-      </ConversationHeader>
+      </ConversationHeader>}
       <ScrollArea stickToEnd controller={controller} aria-label={t("panel.conversation")} className="relative min-h-0 min-w-0 rounded-none border-0">
         {/* Rola pelo teclado (é parada de tabulação); o clique não mostra o anel de foco (ver index.css). */}
         <ScrollAreaViewport
@@ -227,7 +233,7 @@ export function ChatView({ task, compact = false, details, subagent, decorate, f
       </ScrollArea>
       {archived ? <ClosedNotice reopen={task} /> : !field ? <p className="text-muted-fg px-3 pt-2 pb-3 text-center text-xs">{t("live.chat.beside")}</p> : <Composer
         task={task}
-        compact={compact}
+        compact={!!compact}
         startup={chat.startup}
         line={turnLine}
         history={chat.history}

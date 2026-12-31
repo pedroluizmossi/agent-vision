@@ -180,10 +180,25 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
 
+  // O cartão da conversa em uso. Mandar uma mensagem tira a que terminou de "Terminou agora", e o fim do turno a devolve: ele também
+  // fica parado, senão o campo sairia da vista de quem está escrevendo.
+  const using = useRef<string | null>(null);
+  const before = useRef(base.at);
+  const held = () => {
+    const key = using.current;
+    const [was, now, spot] = key ? [before.current.get(key), base.at.get(key), at.get(key)] : [];
+    if (!key || !was || !now || !spot || !area.current || (was.x === now.x && was.y === now.y)) return null;
+    const from = { key, x: spot.x + was.x - now.x, y: spot.y + was.y - now.y, reveal: false };
+    const { x, y, zoom } = flow.getViewport();
+    const inView = (start: number, size: number, room: number) => start < room && start + size * zoom > 0;
+    // Só o deslocamento do layout conta, e só com ele à vista: quem já foi olhar outra parte do desenho não é puxado.
+    return inView(x + from.x * zoom, CARD + grow(key).w, area.current.clientWidth) && inView(y + from.y * zoom, HEIGHT + grow(key).h, area.current.clientHeight) ? from : null;
+  };
   useLayoutEffect(() => {
-    const from = anchor.current;
+    const from = anchor.current ?? held();
     const spot = from && at.get(from.key);
     anchor.current = null;
+    before.current = base.at;
     if (!spot) return;
     const { x, y, zoom } = flow.getViewport();
     const view = { x: x + (from.x - spot.x) * zoom, y: y + (from.y - spot.y) * zoom, zoom };
@@ -194,6 +209,8 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
     const right = past(view.x + spot.x * zoom, CARD + grow(from.key).w, area.current.clientWidth);
     const down = past(view.y + spot.y * zoom, HEIGHT + grow(from.key).h, area.current.clientHeight);
     if (right > 0 || down > 0) void flow.setViewport({ x: view.x - right, y: view.y - down, zoom }, { duration: 300 });
+    // `held` lê o mesmo `at`, `base` e `grow` deste desenho.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [at, flow, grow]);
 
   const active = talking.filter((task) => !isSettled(task.status));
@@ -210,7 +227,10 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
   }, [flow, framed]);
 
   return (
-    <div ref={area} className="h-full w-full">
+    <div ref={area} className="h-full w-full" onFocusCapture={({ target, currentTarget }) => {
+      // Um menu aberto de dentro do chat também passa por aqui, mas está fora do Canvas.
+      if (currentTarget.contains(target)) using.current = target.closest("section") ? target.closest<HTMLElement>(".react-flow__node")?.dataset.id ?? null : null;
+    }}>
     <ReactFlow
       style={THEME} nodes={[...nodes, ...label]} edges={edges} nodeTypes={nodeTypes} connectionMode={ConnectionMode.Loose} onNodesChange={move}
       fitView fitViewOptions={covered ? { ...FIRST_FIT, padding: { ...FIRST_FIT.padding, x: undefined, left: "430px", right: "40px" } } : FIRST_FIT} minZoom={0.1} maxZoom={2} nodeDragThreshold={4}
