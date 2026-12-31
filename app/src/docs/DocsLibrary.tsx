@@ -73,7 +73,7 @@ export default function DocsLibrary({ initial }: { initial: DocTopic }) {
       if (url.origin !== base || !files[prefix + target]) return <>{children}</>;
       return <PlainButton className="text-running underline" onClick={() => follow(target + url.hash)}>{children}</PlainButton>;
     },
-  }), [path]);
+  }), [location]);
   const words = normalizeSearch(query).split(/\s+/).filter(Boolean);
   const matches = groups.map(({ group, entries }) => ({
     group,
@@ -106,6 +106,9 @@ export default function DocsLibrary({ initial }: { initial: DocTopic }) {
   function follow(next: string) {
     setCollapsed(false);
     setQuery("");
+    // O mesmo lugar não muda nada no estado: a seção dele é levada à tela aqui.
+    const again = next === location && next.split("#")[1];
+    if (again && article.current) anchorTarget(article.current, again)?.scrollIntoView?.();
     setHistory((old) => old.at(-1) === next ? old : [...old, next]);
   }
   return (

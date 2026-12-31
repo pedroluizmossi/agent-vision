@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Dialog, DialogContent } from "@ui-sdk/react/dialog";
 import { afterEach, expect, test, vi } from "vitest";
 import DocsLibrary from "@/docs/DocsLibrary";
@@ -54,4 +54,15 @@ test("a marca de âncora numa tabela não aparece como link bloqueado", async ()
 test("a âncora escrita sem acento continua levando à seção", async () => {
   await open("referencia/plugins.md#o-protocolo");
   await waitFor(() => expect(inArticle().map((el) => el.textContent)).toContain("O protocolo"));
+});
+
+test("o link para uma seção da própria página leva até ela também na segunda vez", async () => {
+  await open("referencia/api-rest.md");
+  const link = () => screen.getByRole("button", { name: "bloqueados" });
+  await waitFor(() => expect(link()).toBeTruthy());
+  fireEvent.click(link());
+  await waitFor(() => expect(inArticle()).toHaveLength(1));
+  scrolled.length = 0;
+  fireEvent.click(link());
+  await waitFor(() => expect(inArticle()).toHaveLength(1));
 });
