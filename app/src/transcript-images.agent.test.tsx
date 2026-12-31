@@ -41,7 +41,7 @@ test("imagens da ferramenta ficam à vista com o bloco fechado e abrem no visual
   // O bloco das duas ferramentas está fechado, mas as miniaturas estão na conversa.
   const list = await screen.findByRole("list", { name: "Imagens de Read" });
   const first = await within(list).findByRole("button", { name: "Ver tela.png, imagem 1 de 2" });
-  expect(within(list).getByRole("button", { name: "Ver tela.png, imagem 2 de 2" })).toBeTruthy();
+  expect(await within(list).findByRole("button", { name: "Ver tela.png, imagem 2 de 2" })).toBeTruthy();
   expect(blob).toHaveBeenCalledWith("t1", shot.name);
   expect(blob).toHaveBeenCalledWith("t1", page.name);
 
