@@ -254,6 +254,27 @@ test("o canvas é o padrão: o usuário no topo, a equipe embaixo, e o clique nu
   expect(await screen.findByRole("complementary", { name: /^Conversa: / })).toBeTruthy();
 });
 
+test("no canvas, a cor do cartão é o estado, e o que espera o usuário ou parou de dar sinal a vence", async () => {
+  open("canvas");
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 1200, height: 800, top: 0, left: 0, right: 1200, bottom: 800, x: 0, y: 0, toJSON: () => ({}) });
+  const other = (n: number, role: string, extra: Partial<Task>): Task => ({ ...sub, id: `${n}bbbbbbb-2222-3333-4444-555555555555`, role, ...extra });
+  const quiet = other(1, "Parado", {});
+  vi.spyOn(api, "activity").mockResolvedValue([{ id: quiet.id, last_event_at: new Date(Date.now() - 3_600_000).toISOString() }]);
+  setup([base, quiet, other(2, "Pede", { waiting: "permission" }), other(3, "Trabalha", {}), other(4, "Falhou", { status: "failed", finished_at: new Date().toISOString() })]);
+  // Quem espera o usuário também tem um botão no painel de cima: aqui só valem os do canvas.
+  const box = async (name: RegExp) => (await screen.findAllByRole("button", { name, hidden: true }))
+    .flatMap((button) => button.closest<HTMLElement>("[style*='--chat']") ?? [])[0]!;
+  await waitFor(async () => expect((await box(/^Parado/)).className).toContain("border-s-waiting"));
+  expect((await box(/^Pede/)).className).toContain("border-s-waiting");
+  for (const [name, color] of [[/^Trabalha/, "running"], [/^Falhou/, "failed"]] as const) {
+    const card = await box(name);
+    expect(card.style.getPropertyValue("--chat")).toBe(`var(--color-${color})`);
+    expect(card.className).not.toContain("border-s-waiting");
+    // A cor não é o único sinal.
+    expect(card.querySelector(`[data-status=${color}]`)).toBeTruthy();
+  }
+});
+
 test("sem nada rodando, o canvas fica livre, sem aviso por cima", async () => {
   open("canvas");
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 1200, height: 800, top: 0, left: 0, right: 1200, bottom: 800, x: 0, y: 0, toJSON: () => ({}) });

@@ -27,6 +27,18 @@ export const STATUS_BG: Record<TaskStatus, string> = {
   cancelled: "bg-cancelled",
 };
 
+/** A cor do estado fora das classes (SVG, `style`). Os nomes ficam por extenso porque o Tailwind só gera a variável que encontra escrita. */
+export const STATUS_COLOR: Record<TaskStatus, string> = {
+  queued: "var(--color-queued)",
+  running: "var(--color-running)",
+  waiting: "var(--color-waiting)",
+  blocked: "var(--color-blocked)",
+  review: "var(--color-review)",
+  completed: "var(--color-completed)",
+  failed: "var(--color-failed)",
+  cancelled: "var(--color-cancelled)",
+};
+
 /** A forma muda com o estado, para não depender só da cor; o texto do estado vem sempre junto. */
 const DOT_ICON: Partial<Record<TaskStatus, LucideIcon>> = { blocked: CircleAlertIcon, failed: XIcon, cancelled: MinusIcon };
 const DOT_SHAPE: Partial<Record<TaskStatus, string>> = {

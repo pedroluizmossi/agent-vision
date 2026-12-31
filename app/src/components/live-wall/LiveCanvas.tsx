@@ -8,7 +8,7 @@ import {
 import "@xyflow/react/dist/base.css";
 import { LayoutGridIcon, MinusIcon, PlusIcon, ScanIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { type ActiveSession, type NodeRef, type Task, type TaskStatus } from "@/api";
+import { type ActiveSession, type NodeRef, type Task } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { conversationRoute } from "@/lib/chats";
 import { nodeKey, useCommsTrees, USER_KEY, type CommsFlowCard } from "@/lib/comms";
@@ -18,16 +18,13 @@ import { taskName } from "@/lib/task-name";
 import { sessionNow } from "./session-now";
 import { CARD, chartPositions, COLUMN, flowElements, nodeTypes as cardTypes, ROW } from "../CommsFlow";
 import type { LaneNames } from "../CommsLanes";
+import { STATUS_COLOR } from "../StatusBadge";
 
 const NOBODY: NodeRef = { kind: "task", id: "" };
 const THEME = { colorScheme: "inherit", "--xy-background-color": "transparent" } as CSSProperties;
 // O primeiro enquadramento não encolhe até sumir: o que não couber fica fora da vista, e o minimapa mostra.
 const FIRST_FIT = { padding: { x: "40px", top: "56px", bottom: "72px" }, minZoom: 0.65, maxZoom: 1 } as const;
 const FIT = { ...FIRST_FIT, minZoom: 0.1 } as const;
-
-const STATUS_COLOR: Partial<Record<TaskStatus, string>> = {
-  running: "var(--color-running)", failed: "var(--color-failed)", blocked: "var(--color-blocked)", completed: "var(--color-completed)", review: "var(--color-review)",
-};
 
 type LabelNode = Node<{ text: string }, "label">;
 const Label = ({ data }: NodeProps<LabelNode>) => <h2 className="text-muted-fg text-sm font-semibold whitespace-nowrap">{data.text}</h2>;
@@ -113,7 +110,7 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
 
   const selected = opened && all.find((card) => card.node?.id === opened.id)?.key;
   const { nodes, edges } = flowElements({
-    cards: all, talks, reviews, names, narrow: false, width: 0, at, movable: true, stalled, mode, t,
+    cards: all, talks, reviews, names, narrow: false, width: 0, at, movable: true, byState: true, stalled, mode, t,
     selection: selected ? { a: selected } : null,
     onSelect: (next) => {
       const key = next?.a ?? selected;
