@@ -31,6 +31,12 @@ const running: Task = { ...taskDefaults,
   started_at: "2026-11-24T08:00:00Z",
   finished_at: null,
   turns: 1,
+  autonomy: "full",
+  exit_code: null,
+  session_id: null,
+  cost_usd: null,
+  summary: null,
+  retry_of: null,
 };
 
 beforeEach(() => {
