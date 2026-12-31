@@ -18,8 +18,9 @@ import { Disclosure } from "@/components/Disclosure";
  */
 export function PlanAnswer({ plan, need }: { plan: PlanState; need: Extract<PlanDecision, { kind: "answer" }> }) {
   const { t } = useTranslation();
-  // No rascunho da tarefa: o link para responder na conversa fica ao lado, e ir até lá não apaga o texto.
-  const [text, setText] = useDraftState(taskDraftScope(need.task), "planAnswer", "");
+  // No rascunho da tarefa: o link para responder na conversa fica ao lado, e ir até lá não apaga o texto. O rascunho é
+  // daquela pergunta: a seguinte começa vazia.
+  const [text, setText] = useDraftState(taskDraftScope(need.task), `planAnswer:${need.question ?? ""}`, "");
   const send = useSendMessage();
   const index = indexWork(useWorkOverview().data);
   const accepted = need.lead ? plan.items.filter((item) => item.kind === "task" && item.status === "accepted") : [];

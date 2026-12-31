@@ -63,3 +63,17 @@ test.each(views)("a orientação enviada não volta ao campo quando a resposta c
   show(view);
   expect((await field()).value).toBe("");
 });
+
+test("a resposta escrita para uma pergunta do plano não aparece na pergunta seguinte", async () => {
+  const asking = (question: string) => ({ ...plan, next: "decision", decisions: ["decision"], tasks: [{ id: "t-lead", asking: true, question }] }) as unknown as PlanState;
+  const view = (state: PlanState) => <PlanInspector planId="t-lead" plan={state} selectedId="__lead__" onSelect={() => {}} />;
+  show(view(asking("Qual porta?")));
+  const reply = () => screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Resposta à pergunta" });
+  fireEvent.input(await reply(), { target: { value: "a 8080" } });
+  cleanup();
+  show(view(asking("Qual porta?")));
+  expect((await reply()).value).toBe("a 8080");
+  cleanup();
+  show(view(asking("Qual banco?")));
+  expect((await reply()).value).toBe("");
+});

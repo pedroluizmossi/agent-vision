@@ -37,15 +37,16 @@ export function AnswerOptions({ asked, disabled, onAnswer }: {
 
 /** Responder a uma pergunta de uma tarefa: o texto, as opções e um campo para outra resposta. */
 export function AnswerQuestion({ task, question: { number, asked, reason }, written }: {
-  task: Pick<Task, "id">;
+  task: Pick<Task, "id" | "turns">;
   question: UserQuestion;
   /** No lugar do campo do cartão: na conversa, a resposta se escreve no campo dela. */
   written?: ReactNode;
 }) {
   const { t } = useTranslation();
   const send = useAnswerQuestion();
-  // No rascunho da tarefa: fechar o popover ou trocar de tela não apaga o que foi escrito.
-  const [text, setText] = useDraftState(taskDraftScope(task.id), `answer:${number ?? "end"}`, "");
+  // No rascunho da tarefa: fechar o popover ou trocar de tela não apaga o que foi escrito. A pergunta sem número é a do
+  // turno: a do turno seguinte começa vazia.
+  const [text, setText] = useDraftState(taskDraftScope(task.id), `answer:${number ?? `end:${task.turns}`}`, "");
   const answer = (value: string, option?: string) => {
     if (!value.trim() || send.isPending) return;
     // A promessa resolve mesmo com o cartão já fora da tela; a recusa aparece embaixo e o texto fica.

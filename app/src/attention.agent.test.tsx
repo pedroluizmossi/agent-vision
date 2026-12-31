@@ -555,3 +555,20 @@ test("dispensar tudo vale para as revisões e nunca leva uma pergunta junto", as
   expect(screen.getByRole("button", { name: "Abrir migrar o banco" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^Dispensar tudo/ })).toBeNull();
 });
+
+test("a resposta escrita para uma pergunta não aparece na pergunta de um turno seguinte", async () => {
+  tasks = [];
+  chats = [chat];
+  renderAt();
+  await openInbox("1 aguardando você");
+  fireEvent.input((await row("conversa solta")).getByRole("textbox", { name: "Outra resposta" }), { target: { value: "use a 8080" } });
+  await openInbox("1 aguardando você");
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Outra resposta" })).toBeNull());
+  // Respondida pelo campo da conversa, e o turno seguinte termina com outra pergunta.
+  chats = [{ ...chat, turns: chat.turns + 1, summary: "Pergunta: Qual banco?" }];
+  bus({ kind: "task_updated", data: chats[0] });
+  await openInbox("1 aguardando você");
+  const item = await row("conversa solta");
+  await item.findByText("Qual banco?");
+  expect((item.getByRole("textbox", { name: "Outra resposta" }) as HTMLInputElement).value).toBe("");
+});
