@@ -352,7 +352,7 @@ Ela só organiza: um serviço fora da lista continua subindo pelo nome. O que a 
 ### Aviso de queda
 
 Peça à conversa para avisar se um serviço cair. Ela chama `service_watch` e encerra o turno; se o serviço sair sem ninguém o parar, o
-agent-vision abre outro turno com o código de saída, e o agent lê o log e continua. Parar ou reiniciar não conta como queda. Cada
+agent-vision a avisa com o código de saída, e o agent lê o log e continua. Parar ou reiniciar não conta como queda. Cada
 pedido avisa uma vez, com prazo padrão de um dia e máximo de sete. Enquanto espera, a conversa mostra **Esperando um aviso**, com o
 botão de cancelar. As regras são as das [esperas por outra conversa](orquestracao.md#esperar-algo-que-não-foi-delegado)
 (decisão [0082](../contribuir/decisoes/0082-servicos-de-qualquer-lugar.md)).

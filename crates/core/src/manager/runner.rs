@@ -1704,6 +1704,26 @@ impl Runner {
     /// No meio de um turno do usuário ela não tira a marca dele: o mesmo conteúdo já entrava ali pelo `wait`. A resposta que
     /// ela abre é do daemon.
     fn pull_mail(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec, quiet: bool) -> bool {
+        self.pull_notice(handle, lt, spec, quiet, |mgr, id, send| mgr.with_mail(id, quiet, send))
+    }
+
+    /// Os avisos das esperas (ADR 0079) para quem já respondeu e só espera o segundo plano: abrem uma resposta, no mesmo turno e
+    /// com o comando vivo ([`Manager::with_watches`]).
+    fn pull_watches(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec) -> bool {
+        // A trava da pergunta lê a resposta no banco.
+        self.flush_events();
+        self.pull_notice(handle, lt, spec, true, |mgr, id, send| mgr.with_watches(id, send))
+    }
+
+    /// Escreve na CLI a mensagem que `take` entrega, com o evento que a mostra na conversa.
+    fn pull_notice(
+        &mut self,
+        handle: &LiveHandle,
+        lt: &mut LiveTurn,
+        spec: &TaskSpec,
+        quiet: bool,
+        take: impl FnOnce(&Manager, Uuid, &mut dyn FnMut(&super::deliveries::Mail) -> bool) -> super::Result<bool>,
+    ) -> bool {
         let id = self.task.id;
         if lt.steer.is_some() || lt.entering.iter().any(|e| matches!(e.what, Entry::Mail(_))) {
             return false;
@@ -1714,8 +1734,8 @@ impl Runner {
         let resume = self.turn.resume.clone().or_else(|| self.task.session_id.clone());
         let mut sent = None;
         let written = off_runtime(|| {
-            self.mgr.with_mail(id, quiet, |mail| {
-                let turn = Turn { prompt: mail.text.clone(), attachments: Vec::new(), resume, ..self.turn.clone() };
+            take(&self.mgr, id, &mut |mail| {
+                let turn = Turn { prompt: mail.text.clone(), attachments: Vec::new(), resume: resume.clone(), ..self.turn.clone() };
                 let line = if steers {
                     adapters::live::steer_message(spec.agent, &turn, &uuid, thread_id.as_deref(), handle.turn_id().as_deref())
                 } else {
@@ -1733,7 +1753,7 @@ impl Runner {
             Ok(true) => {}
             Ok(false) => return false,
             Err(e) => {
-                tracing::warn!(task = %id, "não deu para levar o que veio das subtarefas ao turno: {e}");
+                tracing::warn!(task = %id, "não deu para levar o que chegou ao turno: {e}");
                 return false;
             }
         }
@@ -1764,7 +1784,10 @@ impl Runner {
         if !lt.waits_background() || !matches!(lt.last, Some((false, _))) {
             return;
         }
-        if self.write_queued(handle, lt, spec, program, None).is_some() || self.pull_mail(handle, lt, spec, true) {
+        if self.write_queued(handle, lt, spec, program, None).is_some()
+            || self.pull_mail(handle, lt, spec, true)
+            || self.pull_watches(handle, lt, spec)
+        {
             self.set_waiting(None);
         }
     }
@@ -1774,7 +1797,10 @@ impl Runner {
         if lt.ending.is_some() || !lt.asking.is_empty() || lt.steer.is_some() {
             return;
         }
-        if self.write_queued(handle, lt, spec, program, None).is_some() || self.pull_mail(handle, lt, spec, true) {
+        if self.write_queued(handle, lt, spec, program, None).is_some()
+            || self.pull_mail(handle, lt, spec, true)
+            || self.pull_watches(handle, lt, spec)
+        {
             lt.resting = false;
             self.set_waiting(None);
         }
@@ -1852,6 +1878,7 @@ impl Runner {
         match what {
             Entry::Queued(item) => {
                 off_runtime(|| self.mgr.remove_queued(self.task.id, item.id));
+                self.user_spoke(&item);
                 if let Some(effort) = &item.effort {
                     self.change_effort(Some(effort.clone()).filter(|e| !e.is_empty()));
                 }
@@ -1868,6 +1895,13 @@ impl Runner {
         lt.mine = Some(uuid);
         lt.awaiting = true;
         lt.started = false;
+    }
+
+    /// Uma mensagem da fila entrou no turno. A de quem delegou não é do usuário.
+    fn user_spoke(&self, item: &QueuedMessage) {
+        if item.from.is_none() {
+            off_runtime(|| self.mgr.user_spoke(self.task.id));
+        }
     }
 
     /// O esforço que passou a valer com uma mensagem da fila.
@@ -1965,6 +1999,7 @@ impl Runner {
             off_runtime(|| self.mgr.waits_turn_end(id, unfit));
         }
         let item = item?;
+        self.user_spoke(&item);
         if fresh && item.from_user {
             off_runtime(|| self.mgr.set_asked_by_user(id, true));
         }

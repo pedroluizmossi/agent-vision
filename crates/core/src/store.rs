@@ -19,7 +19,7 @@ pub(crate) mod bots;
 mod catalog;
 mod changes;
 pub(crate) mod deliveries;
-mod events;
+pub(crate) mod events;
 mod filter;
 mod lock;
 pub(crate) mod notes;

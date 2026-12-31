@@ -59,6 +59,11 @@ Resumo; os parâmetros e os padrões de cada uma estão em [MCP](../referencia/m
 As ferramentas aceitam o id da subtarefa ou o começo dele. Se o tempo do `wait` acabar antes, ele devolve
 o estado do momento; o agent chama de novo para continuar esperando.
 
+Uma subtarefa pode já ter respondido e seguir `running` só porque deixou um comando em segundo plano. O `wait` e o `result` dizem isso
+em `only_waits`: quais comandos, há quantos segundos, e que a resposta ainda pode mudar. O resultado só é entregue quando o comando
+acaba ([ADR 0113](../contribuir/decisoes/0113-esperas-que-nao-prendem.md)). Por isso a subtarefa é orientada a não vigiar o CI nem deixar
+um servidor ligado, e a terminar dizendo o que falta conferir.
+
 ## O resultado chega sozinho
 
 O resultado de toda subtarefa criada ou retomada por `delegate` e `send` chega a quem a invocou assim que ela
@@ -187,11 +192,13 @@ quando acontecer ([ADR 0079](../contribuir/decisoes/0079-esperas-por-tarefas-de-
 - **A conversa continua concluída** enquanto espera. O quadro **Esperando outra conversa**, na conversa, mostra cada espera com o
   prazo, e o **×** para de esperar. Cancelar ou encerrar a conversa, ou parar tudo, também retira as esperas.
 - **A sua mensagem vem antes.** Com um turno aberto, uma mensagem na fila, o projeto pausado, a conversa em falha ou uma
-  pergunta dela sem a sua resposta, o aviso espera. Os que ficarem prontos juntos chegam num turno só.
+  pergunta dela sem a sua resposta, o aviso espera. Os que ficarem prontos juntos chegam numa mensagem só.
+- **Com um comando em segundo plano**, a conversa que já respondeu é avisada na hora, no mesmo turno, e o comando continua
+  ([ADR 0113](../contribuir/decisoes/0113-esperas-que-nao-prendem.md)).
 - **Reinício do daemon:** as esperas continuam, e o que aconteceu com ele parado é avisado na volta.
-- **Custo:** cada aviso abre um turno. Cada conversa tem até 5 esperas abertas, que mudam em **Configurações → Sistema** ou em
-  `AV_MAX_WATCHES` (com 0, as ferramentas saem). Duas conversas não esperam uma pela outra, e depois de 10 turnos seguidos
-  abertos por avisos a conversa só espera de novo quando você mandar uma mensagem.
+- **Custo:** cada aviso abre um turno ou, com um comando em segundo plano, uma resposta. Cada conversa tem até 5 esperas abertas, que mudam em **Configurações → Sistema** ou em
+  `AV_MAX_WATCHES` (com 0, as ferramentas saem). Duas conversas não esperam uma pela outra, e depois de 10 avisos
+  seguidos a conversa só espera de novo quando você mandar uma mensagem.
 
 ## Como cada CLI recebe
 

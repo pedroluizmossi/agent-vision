@@ -78,6 +78,9 @@ pub(crate) mod tests {
             // A subtarefa pergunta a quem a delegou, e só a ele.
             let sub = text(&Turn { subtask: true, asks_user: true, ..Turn::first(&spec) });
             assert!(sub.contains(SUBTASK_GUIDE) && !sub.contains(USER_GUIDE), "{agent:?}");
+            // E o que um comando vivo faz com a entrega dela. O Antigravity solta sozinho o demorado: ali ela espera por ele.
+            assert!(sub.contains("Não vigie o CI") && !user.contains("Não vigie o CI"), "{agent:?}: {sub}");
+            assert_eq!(sub.contains("não termine antes dele"), agent == AgentKind::Agy, "{agent:?}: {sub}");
             assert!(!text(&Turn::first(&spec)).contains("Pergunta:"), "{agent:?}");
         }
         // A conexão pode falhar mesmo com o servidor configurado na abertura.

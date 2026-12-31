@@ -568,12 +568,13 @@ fn persona(spec: &TaskSpec, turn: &Turn) -> Option<String> {
     });
     let shared = shared_guide(spec);
     let asking = if turn.subtask { Some(SUBTASK_GUIDE) } else { turn.asks_user.then_some(USER_GUIDE) };
+    let commands = turn.subtask.then(|| live::subtask_commands_guide(spec.agent));
     let images = images_guide(spec, turn);
     let plan = plan_guide(spec, turn);
     let delegating = turn.orchestration.as_ref().is_some_and(|o| o.delegate).then_some(DELEGATE_GUIDE);
     let panels = spec.panels.then_some(crate::panels::GUIDE);
     let parts: Vec<&str> =
-        role.as_deref().into_iter().chain(non_empty(&spec.instructions)).chain(shared.as_deref()).chain(asking).chain(images.as_deref()).chain(plan.as_deref()).chain(delegating).chain(panels).collect();
+        role.as_deref().into_iter().chain(non_empty(&spec.instructions)).chain(shared.as_deref()).chain(asking).chain(commands).chain(images.as_deref()).chain(plan.as_deref()).chain(delegating).chain(panels).collect();
     (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
