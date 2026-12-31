@@ -244,6 +244,8 @@ Um bot chamado "assistente" vem antes: aí `@assistente` pede ao bot.
 | `workflow_control` | Cancela ou retoma uma execução de workflow | conforme o nível nas que ele pediu; nas outras, só com o seu clique |
 | `schedule_save`, `schedule_control` | Cria, muda, liga, desliga, roda agora ou apaga um agendamento | só com o seu clique |
 | `question_answer` | Leva a um agent a sua resposta a uma pergunta dele | só com o seu clique |
+| `preferences` | Lista as suas preferências para os agents e, se você citar um projeto, as instruções dele | sempre |
+| `preference_save`, `preference_remove` | Guarda, muda ou apaga uma preferência, ou acrescenta uma linha às instruções de um projeto | só com o seu clique |
 | `task_delegate` com `plan` ou `work_id` | Cria e coordena um plano novo ou executa uma feature ou um épico existente | só com o seu clique |
 | `plan_proposal` | Lê a proposta de plano que espera você e o que você já aceitou nela | sempre |
 | `plan_revise` | Muda, acrescenta ou tira itens não aceitos dessa proposta | sempre: ela continua esperando o seu clique |
@@ -290,6 +292,12 @@ apaga.
   responde por você.
 
 A decisão está no [ADR 0106](../../contribuir/decisoes/0106-o-assistente-opera-o-que-ja-existe.md).
+
+## Preferências
+
+Diga como você quer que os agents trabalhem daqui em diante: "lembra que PR sempre vai com imagens". Ele escreve a frase, e o seu clique a guarda nas
+[preferências para os agents](delegar.md#preferências-para-os-agents), que vão em toda tarefa nova, também nas que não passam por ele. "Na Loja, rode o lint antes do
+commit" vai para as [instruções do projeto](projeto.md#instruções-do-projeto). Ele não guarda nada por conta própria.
 
 ## Encontrar uma conversa
 
@@ -338,7 +346,7 @@ ferramenta para mudar o nível.
 Mesmo no nível total:
 
 - **o que não tem volta, grava um comando ou roda depois sozinho pede o clique**: mesclar e descartar worktree, apagar tarefa, remover projeto,
-  cadastrar serviço, mexer num agendamento e responder a um agent. O cartão desses pedidos traz o aviso em amarelo
+  cadastrar serviço, mexer num agendamento, guardar ou apagar uma preferência e responder a um agent. O cartão desses pedidos traz o aviso em amarelo
   **Sempre pede o seu clique, em qualquer nível**;
 - **mensagem, cancelamento e pull request de uma tarefa que ele não delegou pedem o clique**;
 - **uma pasta fora da sua pasta de usuário, ou que não é um repositório git, pede o clique** antes de virar
@@ -370,8 +378,8 @@ ponteiro numa linha para ver o que a execução devolveu.
 
 ## O que ainda não faz
 
-Criar bots e agendamentos, editar o que já existe (projeto, preset, serviço, espaço de trabalho) e subir ou parar
-serviços ainda se fazem pelo app.
+Criar bots e workflows e editar o que já existe (projeto, preset, serviço, espaço de trabalho) ainda se fazem pelo app. Nas
+configurações do app ele não mexe: diz onde fica cada uma e abre a tela.
 
 ## Acompanhar e intervir no plano
 

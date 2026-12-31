@@ -1,4 +1,5 @@
-//! O que o assistente opera além das tarefas: serviços, workflows, agendamentos, bots e as perguntas dos agents (ADR 0106).
+//! O que o assistente opera além das tarefas: serviços, workflows, agendamentos, bots, as perguntas dos agents (ADR 0106) e as
+//! preferências do usuário (ADR 0108).
 //!
 //! - **Aqui só se confere e se chama.** Quem executa é a função que já atende o app, a CLI e os bots: nada existe só para ele.
 //! - **Serviço, workflow e pedido a um bot seguem o nível.** O agendamento roda depois sem ninguém olhando, e a resposta a uma
@@ -13,6 +14,7 @@ use crate::manager::hub::find_by_name;
 use crate::manager::watches::Watching;
 use crate::manager::workflows::{Opened, WorkflowInfo, WorkflowOrigin, WorkflowRequest};
 use crate::model::ServiceConfig;
+use crate::preferences::{self, Preference, PreferenceSource};
 use crate::questions::{AgentQuestion, QuestionAnswer};
 use crate::schedules::{self, Recurrence, Schedule, ScheduleInput, ScheduleTarget};
 use crate::store::WorkflowRunFilter;
@@ -189,6 +191,11 @@ impl Manager {
             .map_err(|why| invalid(format!("o agendamento {} {why}; veja os nomes em `schedules`", assistant::clip(wanted, 80))))
     }
 
+    fn assistant_preference(&self, wanted: &str) -> Result<Preference> {
+        let list = self.preferences()?;
+        list.into_iter().find(|p| p.id.to_string() == wanted).ok_or_else(|| invalid("não há essa preferência; veja o id em `preferences`"))
+    }
+
     /// As leituras de workflows.
     pub(super) fn read_workflows(&self, projects: &[Project], tool: &str, arguments: &Value) -> Result<Value> {
         if tool == "workflow_report" {
@@ -348,6 +355,27 @@ impl Manager {
                 }
                 (json!({ "id": schedule.id, "name": schedule.name, "action": action }), Some("muda o que roda sem ninguém olhando".to_owned()), None)
             }
+            "preference_save" => {
+                let line = preferences::clean(required(arguments, "text")?).map_err(invalid)?;
+                match (text(arguments, "project"), text(arguments, "preference")) {
+                    (Some(_), Some(_)) => return Err(invalid("`preference` muda uma da lista, que vale para todo projeto: mande sem `project`")),
+                    (Some(wanted), None) => {
+                        let projects = self.projects()?;
+                        let project = self.assistant_project(&projects, wanted)?;
+                        let prepared = json!({ "text": line, "project": project.id, "project_name": project.name });
+                        (prepared, Some("vai em toda tarefa nova do projeto".to_owned()), Some(project.id))
+                    }
+                    (None, wanted) => {
+                        let before = wanted.map(|id| self.assistant_preference(id)).transpose()?;
+                        let prepared = json!({ "text": line, "preference": before.as_ref().map(|p| p.id), "before": before.as_ref().map(|p| p.text.as_str()) });
+                        (prepared, Some("vai em toda tarefa nova, de qualquer agent".to_owned()), None)
+                    }
+                }
+            }
+            "preference_remove" => {
+                let found = self.assistant_preference(required(arguments, "preference")?)?;
+                (json!({ "preference": found.id, "text": found.text }), Some("deixa de valer nas tarefas novas".to_owned()), None)
+            }
             other => return Err(invalid(format!("ferramenta desconhecida: {other}"))),
         })
     }
@@ -479,6 +507,23 @@ impl Manager {
                 let id = text(arguments, "schedule").map(str::parse).transpose().map_err(|_| invalid("agendamento inválido"))?;
                 let saved = self.save_schedule(id, input)?;
                 json!({ "id": saved.id, "name": saved.name, "enabled": saved.enabled, "next_run": saved.next_run })
+            }
+            "preference_save" if arguments["project"].is_string() => {
+                let project = self.add_project_instruction(uuid("project")?, required(arguments, "text")?)?;
+                json!({ "project": project.id, "saved": true, "note": "vale para as tarefas novas do projeto" })
+            }
+            "preference_save" => {
+                let line = required(arguments, "text")?;
+                let saved = match arguments["preference"].is_string() {
+                    true => self.edit_preference(uuid("preference")?, line)?,
+                    false => self.add_preference(line, PreferenceSource::Assistant)?,
+                };
+                json!({ "preference": saved.id, "text": saved.text, "note": "vale para as tarefas novas; as que já existem ficam como estão" })
+            }
+            "preference_remove" => {
+                let id = uuid("preference")?;
+                self.remove_preference(id)?;
+                json!({ "preference": id, "deleted": true })
             }
             "schedule_control" => {
                 let schedule = self.schedule(uuid("id")?)?;

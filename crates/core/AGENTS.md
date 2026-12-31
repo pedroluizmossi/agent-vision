@@ -44,8 +44,9 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 
 `manager/`: o `Manager`, um `impl Manager` por assunto; as regras das tarefas estão no `//!` de `manager/mod.rs`:
 
-- **A tarefa copia o preset e as instruções do projeto no envio** (`prepare_spec`): editar um preset
-  nunca muda tarefas existentes.
+- **A tarefa copia o preset, as instruções do projeto e as preferências do usuário no envio** (`prepare_spec`): editar um preset
+  nunca muda tarefas existentes. As preferências (`preferences.rs`, ADR 0108) vão num bloco com marcas, que o reenvio troca. **Só o usuário
+  as muda**: o que um agent propõe espera o clique em qualquer nível.
 - Campos do usuário (`pinned`, `notes`, `labels`, `meta`, `chat`, `title`, `queue`, `source`, `related`, `links`, `commented_at`, `closed_at`, `dismissed_plan`) são gravados só por `Store::update_task`;
   quem grava o andamento (`Runner`, worktrees) usa `Store::save_task_state`. Campo novo desse tipo entra em
   `UserFields` (`store/tasks.rs`), e tarefa que já existe nunca é gravada com `Store::save_task`.
@@ -108,7 +109,7 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   (`reach_of`), e o namespace `assistant.*` é do daemon. Só o token mestre fala com uma conversa dessas, chama o
   assistente ou muda o nível. Ferramenta nova entra em `assistant::TOOLS` com a classe decidida: ler executa,
   mudar passa pelo nível, e o que não tem volta, sai para fora ou grava um comando (`Guarded`) pede o clique em
-  qualquer nível. Serviço, workflow, agendamento, bot e pergunta ficam em `manager/assistant/operations.rs` (ADR 0106), que **só confere e chama** a função
+  qualquer nível. Serviço, workflow, agendamento, bot, pergunta e preferência ficam em `manager/assistant/operations.rs` (ADR 0106), que **só confere e chama** a função
   que já atende os outros. **Sem o clique, só o que uma rota com linha na tabela de escopos já faz, e o que uma conversa de projeto já faz**, e **todo pedido tem
   um fim só**. O que ele delega é subtarefa da conversa, e o que uma leitura traz de fora é texto de terceiros.
 - `problems.rs` + `manager/problems.rs` (ADR 0105): o que não está bem e o que resolve. **A regra mora só ali**: a aba Sistema, o cabeçalho, o painel do

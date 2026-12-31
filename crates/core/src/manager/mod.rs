@@ -115,6 +115,7 @@ mod orchestration_profiles;
 mod packages;
 mod panels;
 mod plugin_usage;
+mod preferences;
 mod presets;
 mod problems;
 mod project_clone;
@@ -209,6 +210,9 @@ pub enum ManagerError {
     /// Agendamento que não existe (`crate::schedules`).
     #[error("agendamento não encontrado: {0}")]
     ScheduleNotFound(Uuid),
+    /// Item da lista de preferências (`crate::preferences`).
+    #[error("preferência não encontrada: {0}")]
+    PreferenceNotFound(Uuid),
     /// Workflow (pelo nome) ou execução de workflow (pelo id) que não existe.
     #[error("{0}")]
     WorkflowNotFound(String),
@@ -254,6 +258,7 @@ impl ManagerError {
             ManagerError::JobNotFound(_) => "job_not_found",
             ManagerError::BotNotFound(_) => "bot_not_found",
             ManagerError::ScheduleNotFound(_) => "schedule_not_found",
+            ManagerError::PreferenceNotFound(_) => "preference_not_found",
             ManagerError::WorkflowNotFound(_) => "workflow_not_found",
             ManagerError::LinkInUse(_) => "link_in_use",
             ManagerError::ModelBlocked(_) => "model_blocked",
@@ -376,6 +381,8 @@ struct Inner {
     startup_limits: Limits,
     /// Uma mudança dos limites de subtarefas por vez.
     saving_limits: Mutex<()>,
+    /// Uma mudança das preferências por vez (`preferences.rs`).
+    saving_preferences: Mutex<()>,
     /// Vagas por projeto (ou pasta fora de projetos) quando `limits.max_running` existe.
     slots: Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>,
     /// Tarefas do usuário que este reinício interrompeu e que podem continuar pela sessão.
@@ -882,6 +889,7 @@ impl Manager {
                 limits: std::sync::RwLock::new(current_limits),
                 startup_limits: limits,
                 saving_limits: Mutex::default(),
+                saving_preferences: Mutex::default(),
                 slots: Mutex::new(HashMap::new()),
                 interrupted: Mutex::new(interrupted),
                 stranded: Mutex::new(stranded),

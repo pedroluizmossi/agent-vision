@@ -196,13 +196,13 @@ export type { Collection, Featured, InstalledPackage, Localized, PackageContent,
 export type { BenchmarkCache, ModelBenchmark, UsageRecalculated };
 import type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
 export type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage };
-import type { ProjectOrigin, PullReport } from "@/bindings/core";
+import type { Preference, ProjectOrigin, PullReport } from "@/bindings/core";
 import type { CodeDependent, CodeOverview, LibUse, ProjectCode } from "@/bindings/core";
 export type { CodeDependent, CodeOverview, LibUse, ProjectCode };
 import type { Feature, McpServer, McpState, RewindPreview } from "@/bindings/core";
 export type { Feature, McpServer, McpState, RewindPreview };
 export type { ItemColor, ItemIcon, ItemTexts } from "@/bindings/core";
-export type { ProjectOrigin, PullReport };
+export type { Preference, ProjectOrigin, PullReport };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
 import type { DeliveryGroup, PlannedWorkCheck } from "@/bindings/core";
 export type { DeliveryGroup, PlannedWorkCheck };
@@ -1305,6 +1305,7 @@ const ERROR_CODES = new Set([
   "plugin_not_enabled",
   "bot_not_found",
   "schedule_not_found",
+  "preference_not_found",
   "workflow_not_found",
   "link_in_use",
   "model_blocked",
@@ -2280,6 +2281,10 @@ export const api = {
     request<CompactionSetting[]>(`/compaction/${agent}`, { method: "PUT", body: JSON.stringify({ tokens }) }),
   modelLevels: () => request<ModelLevels>("/model-levels"),
   saveModelLevels: (levels: ModelLevels) => request<ModelLevels>("/model-levels", { method: "PUT", body: JSON.stringify(levels) }),
+  preferences: () => request<Preference[]>("/preferences"),
+  addPreference: (text: string) => request<Preference>("/preferences", { method: "POST", body: JSON.stringify({ text }) }),
+  editPreference: (id: string, text: string) => request<Preference>(`/preferences/${id}`, { method: "PUT", body: JSON.stringify({ text }) }),
+  removePreference: (id: string) => request<void>(`/preferences/${id}`, { method: "DELETE" }),
   labelRules: () => request<LabelRule[]>("/label-rules"),
   /** Troca a lista inteira de regras; o daemon valida, normaliza e devolve. */
   setLabelRules: (rules: LabelRule[]) =>

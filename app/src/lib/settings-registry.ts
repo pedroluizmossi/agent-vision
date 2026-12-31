@@ -374,6 +374,8 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("warnDuplicatePrompt", { section: "work", topic: "delegate", block: "delegate", label: "settings.warnDuplicatePrompt", description: "settings.warnDuplicatePromptDescription" }),
   onOff("embeddedDaemonHint", { section: "work", topic: "delegate", block: "delegate", label: "settings.embeddedDaemonHint", description: "settings.embeddedDaemonHintDescription" }),
 
+  { id: "agentPreferences", kind: "panel", section: "work", topic: "delegate", label: "agentPreferences.title", description: "agentPreferences.description" },
+
   onOff("boardTreeCost", { section: "work", topic: "planning", block: "board", impact: "board", label: "settings.boardTreeCost", description: "settings.boardTreeCostDescription" }),
   onOff("boardSubtasks", { section: "work", topic: "planning", block: "board", impact: "board", label: "settings.boardSubtasks", description: "settings.boardSubtasksDescription" }),
   onOff("boardSprint", { section: "work", topic: "planning", block: "board", impact: "board", label: "settings.boardSprint", description: "settings.boardSprintDescription" }),

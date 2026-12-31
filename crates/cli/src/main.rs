@@ -465,6 +465,11 @@ enum Command {
         #[command(subcommand)]
         action: Option<FavoritesAction>,
     },
+    /// Lista as suas preferências, que vão em toda tarefa nova de qualquer agent; `add` acrescenta e `rm <número>` apaga.
+    Preferences {
+        #[command(subcommand)]
+        action: Option<PreferencesAction>,
+    },
     /// Token mestre da API do daemon (arquivo `token` ao lado do banco, modo 0600) e tokens com escopo,
     /// para sistemas externos.
     Token {
@@ -665,6 +670,21 @@ enum FavoritesAction {
         text: Vec<String>,
     },
     /// Tira o favorito pelo número da listagem (`av favorites`).
+    Rm {
+        /// Número na listagem, a partir de 1.
+        number: usize,
+    },
+}
+
+#[derive(Subcommand)]
+enum PreferencesAction {
+    /// Acrescenta uma preferência, em até 300 caracteres.
+    Add {
+        /// O texto, como `PR sempre com imagens`.
+        #[arg(required = true)]
+        text: Vec<String>,
+    },
+    /// Apaga a preferência pelo número da listagem (`av preferences`).
     Rm {
         /// Número na listagem, a partir de 1.
         number: usize,
@@ -1851,6 +1871,23 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 print!("{}", render::favorites_text(&list));
             }
         }
+        Command::Preferences { action } => {
+            match action {
+                None => {}
+                Some(PreferencesAction::Add { text }) => drop(client.add_preference(&text.join(" ")).await?),
+                Some(PreferencesAction::Rm { number }) => {
+                    let list = client.preferences().await?;
+                    let found = number.checked_sub(1).and_then(|at| list.get(at));
+                    client.remove_preference(found.with_context(|| format!("não há preferência número {number} (a lista tem {})", list.len()))?.id).await?;
+                }
+            }
+            let list = client.preferences().await?;
+            if cli.json {
+                print_json(&list)?;
+            } else {
+                print!("{}", render::preferences_text(&list));
+            }
+        }
         Command::Config { action: ConfigAction::Import { file } } => {
             let text = if file.as_os_str() == "-" {
                 std::io::read_to_string(std::io::stdin()).context("não deu para ler a entrada padrão")?
@@ -2383,6 +2420,12 @@ mod tests {
         ));
         assert!(parse(&["favorites", "add"]).is_err());
         assert!(parse(&["favorites", "rm", "dois"]).is_err());
+        assert!(matches!(parse(&["preferences"]).unwrap().command, Command::Preferences { action: None }));
+        assert!(matches!(
+            parse(&["preferences", "add", "PR", "com", "imagens"]).unwrap().command,
+            Command::Preferences { action: Some(PreferencesAction::Add { ref text }) } if text.join(" ") == "PR com imagens"
+        ));
+        assert!(parse(&["preferences", "rm"]).is_err());
     }
 
     #[test]

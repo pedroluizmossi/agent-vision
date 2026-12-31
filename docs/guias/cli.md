@@ -434,3 +434,13 @@ av favorites rm 2                        # tira o favorito número 2 da listagem
 ```
 
 São os mesmos favoritos do app.
+
+## Preferências para os agents
+
+```sh
+av preferences                           # o que vai em toda tarefa nova, numerado
+av preferences add "PR com imagens"      # acrescenta uma preferência
+av preferences rm 2                      # apaga a número 2 da listagem
+```
+
+Valem para qualquer agent e projeto (ver [Delegar](app/delegar.md#preferências-para-os-agents)).

@@ -157,6 +157,7 @@ Chaves conhecidas de `settings`:
 | `claude_code_mode` | Se as sessões novas do Claude Code nascem em [Code Mode](../guias/app/terminais.md#code-mode-do-claude-code): `true` ou `false`. Sem a chave, desligado. |
 | `model_levels` | Quem atende cada [nível de modelo](../guias/niveis-de-modelo.md). |
 | `favorite_prompts` | Os prompts favoritos. |
+| `preferences` | As [preferências para os agents](../guias/app/delegar.md#preferências-para-os-agents): `[{id, text, source, created_at}]`. |
 | `label_rules` | As regras de etiqueta automática. |
 | `skills` | Onde cada skill da biblioteca vale: `{<nome>: {everywhere, terminal}}`. O conteúdo das skills fica fora do banco ([abaixo](#fora-do-banco)). |
 | `skill_sources` | De onde veio cada skill importada: `{<nome>: {origin, place, place_name?, path, hash, imported_at}}`. O `hash` é o do conteúdo logo depois de importar, para saber se ela foi editada e se a pasta de origem mudou. |

@@ -431,6 +431,20 @@ impl Client {
         self.put("/prompts/favorites", &list).await
     }
 
+    pub async fn preferences(&self) -> anyhow::Result<Vec<av_core::preferences::Preference>> {
+        self.get("/preferences").await
+    }
+
+    pub async fn add_preference(&self, text: &str) -> anyhow::Result<av_core::preferences::Preference> {
+        self.post("/preferences", Some(&serde_json::json!({ "text": text }))).await
+    }
+
+    pub async fn remove_preference(&self, id: Uuid) -> anyhow::Result<()> {
+        let request = self.http().delete(format!("{}/preferences/{id}", self.base));
+        let resp = request.send().await.map_err(|e| self.connect_error(e))?;
+        check(resp).await.map(|_| ())
+    }
+
     pub async fn task(&self, id: Uuid) -> anyhow::Result<Task> {
         self.get(&format!("/tasks/{id}")).await
     }

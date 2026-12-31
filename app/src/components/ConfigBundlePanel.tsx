@@ -79,6 +79,7 @@ export function ConfigBundlePanel() {
         {report && (report.label_rules_added !== undefined || report.favorites_added !== undefined) && (
           <> {t("bundle.doneExtras", { rules: report.label_rules_added ?? 0, favorites: report.favorites_added ?? 0 })}</>
         )}
+        {!!report?.preferences_added && <> {t("bundle.donePreferences", { count: report.preferences_added })}</>}
         {report && hasBots(report) && (
           <> {t("bundle.doneBots", {
             bots: (report.bots_created ?? 0) + (report.bots_updated ?? 0),

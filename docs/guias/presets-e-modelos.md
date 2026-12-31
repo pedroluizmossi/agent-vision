@@ -63,8 +63,8 @@ fica quando você edita ou renomeia o preset, e uma cópia feita com **Duplicar*
 - **A tarefa copia o preset no envio.** Ela leva do preset o nome (como função), as instruções, a lista
   de para quem pode delegar, as conexões e as skills. Editar ou apagar o preset depois não muda as tarefas já
   criadas. O preset apagado sai dos padrões dos projetos e espaços que o usavam.
-- **Instruções do projeto** (na visão do projeto) entram junto com as do preset e também são copiadas no
-  envio: editá-las não muda as tarefas que já existem.
+- **Instruções do projeto** (na visão do projeto) e as [preferências para os agents](app/delegar.md#preferências-para-os-agents) entram
+  junto com as do preset e também são copiadas no envio: editá-las não muda as tarefas que já existem.
 - As instruções vão como texto de sistema no Claude Code e no Oh My Pi. O Codex não tem opção para isso,
   então elas abrem o primeiro prompt (ver [Autonomia](../referencia/autonomia.md#função-e-instruções)).
 - **Pode delegar para**: com a lista vazia, as tarefas do preset não recebem as ferramentas de
@@ -121,6 +121,8 @@ JSON (`agent-vision-config.json`) e importa um arquivo desses em outra máquina.
 - Vão junto as regras de etiqueta automática e os prompts favoritos: ao importar, juntam-se aos que já
   existem sem repetir, e a regra de um projeto que não está cadastrado vira aviso. Ficam no máximo 50
   regras e 50 favoritos (cada favorito com até 20.000 caracteres); o que passar vira aviso.
+- As [preferências para os agents](app/delegar.md#preferências-para-os-agents) também se juntam às que já existem, sem repetir. A que não
+  cabe na lista ou parece ter um segredo fica de fora, com aviso.
 - O **avatar** vai junto. Uma imagem enviada vai só pela referência, sem os bytes: na outra máquina, onde
   ela não existe, o preset fica sem avatar e mostra a arte padrão.
 - Os [bots](app/bots.md), os [vínculos](app/bots.md#vínculos) e os [agendamentos](app/agendamentos.md) vão

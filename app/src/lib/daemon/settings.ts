@@ -54,7 +54,30 @@ export function useSetTerminalDelegation() {
   });
 }
 
-/** Regras de etiqueta automática, guardadas no daemon. */
+const AGENT_PREFERENCES = ["agent-preferences"];
+
+/** O que o usuário quer de todo agent, em toda tarefa nova (ADR 0108). */
+export function useAgentPreferences() {
+  return useQuery({ queryKey: AGENT_PREFERENCES, queryFn: () => api.preferences() });
+}
+
+/** Muda a preferência `id`, ou guarda uma nova. */
+export function useSaveAgentPreference() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, text }: { id?: string; text: string }) => (id ? api.editPreference(id, text) : api.addPreference(text)),
+    onSuccess: () => qc.invalidateQueries({ queryKey: AGENT_PREFERENCES }),
+  });
+}
+
+export function useRemoveAgentPreference() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.removePreference(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: AGENT_PREFERENCES }),
+  });
+}
+
 /** Os modelos bloqueados (`GET /api/blocked-models`). */
 export function useBlockedModels(enabled = true) {
   return useQuery({ queryKey: ["blocked-models"], queryFn: () => api.blockedModels(), enabled });
@@ -72,6 +95,7 @@ export function useSetBlockedModels() {
   });
 }
 
+/** Regras de etiqueta automática, guardadas no daemon. */
 export function useLabelRules() {
   return useQuery({ queryKey: ["label-rules"], queryFn: () => api.labelRules() });
 }

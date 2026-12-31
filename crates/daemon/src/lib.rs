@@ -678,6 +678,7 @@ pub(crate) fn router_parts(
         .merge(routes::stats::routes())
         .merge(routes::settings::routes())
         .merge(routes::presets::routes())
+        .merge(routes::preferences::routes())
         .merge(routes::avatars::routes())
         .merge(routes::projects::routes())
         .merge(routes::sessions::routes())

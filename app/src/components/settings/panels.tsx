@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { LabelRulesSettings } from "@/components/LabelRulesSettings";
 import { MaintenancePanel } from "@/components/MaintenancePanel";
+import { AgentPreferencesPanel } from "@/components/settings/AgentPreferencesPanel";
 import { ApiTokensPanel } from "@/components/settings/ApiTokensPanel";
 import { BenchmarksPanel } from "@/components/settings/BenchmarksPanel";
 import { ConversationPanels } from "@/components/settings/ConversationPanels";
@@ -24,6 +25,7 @@ import { runAction } from "@/lib/actions";
 
 /** O bloco de cada configuração `panel` que não é de um agent (as dele ficam na `AgentPage`); `target` é o campo que a busca pediu dentro dele (`system:<id>`). */
 export const SETTINGS_PANELS: Record<string, (props: { target?: string }) => ReactNode> = {
+  agentPreferences: () => <AgentPreferencesPanel />,
   labelRules: () => <LabelRulesSettings />,
   modelLevels: () => <ModelLevelsPanel />,
   agentPanels: () => <ConversationPanels />,

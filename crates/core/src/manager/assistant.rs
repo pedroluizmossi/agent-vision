@@ -650,6 +650,15 @@ impl Manager {
                 )
             }
             "workflows" | "workflow_report" => self.read_workflows(&projects, tool, arguments)?,
+            "preferences" => {
+                let list: Vec<Value> = self.preferences()?.iter().map(|p| json!({ "id": p.id, "text": p.text, "from": p.source, "since": p.created_at })).collect();
+                let mut out = json!({ "preferences": list, "max": crate::preferences::MAX_ITEMS });
+                if let Some(wanted) = text(arguments, "project") {
+                    let project = self.assistant_project(&projects, wanted)?;
+                    out["project"] = json!({ "id": project.id, "name": project.name, "instructions": project.instructions });
+                }
+                out
+            }
             "guide_search" => {
                 let limit = arguments.get("limit").and_then(Value::as_u64).unwrap_or(6).clamp(1, 12) as usize;
                 let hits = crate::guide::search(required(arguments, "query")?, limit);
@@ -849,7 +858,7 @@ impl Manager {
             _ => None,
         };
         let project_of_task = |target: &Task| -> Result<Option<Uuid>> { Ok(self.project_for_dir(&target.spec.cwd)?.map(|p| p.id)) };
-        if matches!(tool, "service_control" | "workflow_run" | "workflow_control" | "question_answer" | "schedule_save" | "schedule_control") {
+        if matches!(tool, "service_control" | "workflow_run" | "workflow_control" | "question_answer" | "schedule_save" | "schedule_control" | "preference_save" | "preference_remove") {
             let (prepared, forced, project) = self.prepare_operation(conversation, tool, arguments)?;
             return Ok((prepared, forced.or_else(|| outside(project))));
         }

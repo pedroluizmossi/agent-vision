@@ -241,6 +241,7 @@ aparecem no Claude Code. O limite na barra do contexto da conversa (**Mudar**) a
 | **Abrir o Delegar com as Opções expandidas** | Ligado, Desligado | Desligado | mostra logo agent, modelo, execução e limites, em vez de só o resumo |
 | **Avisar de pedido repetido no Delegar** | Ligado, Desligado | Ligado | aponta uma tarefa parecida do mesmo projeto na fila, rodando ou concluída nas últimas 24 h |
 | **Avisar no Delegar quando as tarefas param com o app** | Ligado, Desligado | Ligado | com o [daemon embutido](../comecar/daemon-e-app.md#daemon-embutido-no-app), o Delegar lembra que fechar o app para as tarefas |
+| **Preferências para os agents** **(daemon)** | até 20 frases de até 300 caracteres | nenhuma | vão nas instruções de toda tarefa nova, de qualquer agent ([Delegar](../guias/app/delegar.md#preferências-para-os-agents)) |
 
 ### Monitoramento
 

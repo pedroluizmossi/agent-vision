@@ -147,3 +147,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0105](0105-problemas-e-consertos-no-core.md) | O assistente é só mais um cliente, e os problemas saem do core | 2026-12-31 |
 | [0106](0106-o-assistente-opera-o-que-ja-existe.md) | O assistente opera serviços, workflows, agendamentos e perguntas | 2026-12-31 |
 | [0107](0107-ci-e-workflow-tambem-acordam.md) | O CI e o fim de um workflow também acordam quem espera, e a vigia lê menos sem ninguém olhando | 2026-12-31 |
+| [0108](0108-preferencias-em-toda-tarefa.md) | As preferências do usuário vão em toda tarefa nova | 2026-12-31 |

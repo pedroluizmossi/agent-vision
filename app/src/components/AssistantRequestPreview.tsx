@@ -3,7 +3,7 @@ import type { AssistantAction } from "@/api";
 import { dateTimeShort } from "@/lib/format";
 
 /** O campo que leva o texto a um agent, por ferramenta. */
-const TEXT_FIELD: Record<string, string> = { task_delegate: "prompt", task_message: "text", schedule_save: "prompt" };
+const TEXT_FIELD: Record<string, string> = { task_delegate: "prompt", task_message: "text", schedule_save: "prompt", preference_save: "text" };
 /** O resumo do cartão já mostra uma linha só, até aqui. */
 const SHOWN_IN_SUMMARY = 160;
 

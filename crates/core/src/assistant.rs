@@ -401,6 +401,12 @@ pub const TOOLS: &[Tool] = &[
         ],
     },
     Tool {
+        name: "preferences",
+        doc: "As preferências do usuário, que vão nas instruções de toda tarefa nova, de qualquer agent. Com `project`, também as \
+              instruções desse projeto. Só lê.",
+        params: &[param("project", ParamKind::Text, false, "O projeto: o id ou o nome.")],
+    },
+    Tool {
         name: "problems",
         doc: "O que não está bem no agent-vision agora: CLI que não responde ou sem login, serviço sem login, plugin com falha e as \
               tarefas que falharam e ninguém reenviou, cada um com a causa e o que resolve. Confere as CLIs na hora: demora alguns \
@@ -551,6 +557,21 @@ pub const TOOLS: &[Tool] = &[
         ],
     },
     Tool {
+        name: "preference_save",
+        doc: "Guarda como o usuário quer que os agents trabalhem daqui em diante: vai em toda tarefa nova, ou só nas de um projeto, no fim \
+              das instruções dele. Sempre espera o usuário aprovar.",
+        params: &[
+            param("text", ParamKind::Text, true, "Uma frase completa, de até 300 caracteres: quem a recebe não vê esta conversa. Sem segredos."),
+            param("project", ParamKind::Text, false, "Só para este projeto: o id ou o nome."),
+            param("preference", ParamKind::Text, false, "Para mudar uma que existe: o id, de `preferences`."),
+        ],
+    },
+    Tool {
+        name: "preference_remove",
+        doc: "Apaga uma preferência da lista: sempre espera o usuário aprovar.",
+        params: &[param("preference", ParamKind::Text, true, "O id, de `preferences`.")],
+    },
+    Tool {
         name: "workspace_create",
         doc: "Cria um espaço de trabalho (um grupo de projetos). Muda o agent-vision: conforme o nível, executa na \
               hora ou espera o usuário aprovar.",
@@ -634,19 +655,19 @@ pub fn class_of(tool: &str) -> Option<ActionClass> {
     match tool {
         "projects" | "workspaces" | "presets" | "conversations" | "conversation" | "task_wait" | "list_services" | "bots" | "schedules" | "integrations"
         | "work_items" | "work_item" | "plan_proposal" | "guide_search" | "guide_page" | "problems" | "service_output" | "workflows"
-        | "workflow_report" => Some(ActionClass::Read),
+        | "workflow_report" | "preferences" => Some(ActionClass::Read),
         "plan_revise" => Some(ActionClass::Draft),
         "project_add" | "task_delegate" | "task_message" | "task_cancel" | "task_retry" | "workspace_create" | "preset_create" | "pull_publish"
         | "service_control" | "workflow_run" | "workflow_control" => Some(ActionClass::Change),
         "service_create" | "worktree_merge" | "worktree_discard" | "task_delete" | "project_remove" | "question_answer" | "schedule_save"
-        | "schedule_control" => Some(ActionClass::Guarded),
+        | "schedule_control" | "preference_save" | "preference_remove" => Some(ActionClass::Guarded),
         _ => None,
     }
 }
 
 /// O que o servidor MCP diz ao assistente junto com [`TOOLS`].
 pub const INSTRUCTIONS: &str = "Você controla o agent-vision por estas ferramentas. `projects`, `workspaces`, \
-`presets`, `conversations`, `conversation`, `task_wait`, `list_services`, `bots`, `schedules`, `integrations`, `work_items`, `work_item`, `plan_proposal`, `guide_search`, `guide_page`, `problems`, `service_output`, `workflows` e `workflow_report` \
+`presets`, `conversations`, `conversation`, `task_wait`, `list_services`, `bots`, `schedules`, `integrations`, `work_items`, `work_item`, `plan_proposal`, `guide_search`, `guide_page`, `problems`, `service_output`, `workflows`, `workflow_report` e `preferences` \
 só leem: use-as para responder antes de perguntar ao usuário. Para dizer o que espera por ele, use `conversations` com `waiting`. Quando algo não funciona, ou ele perguntar se está tudo certo, leia \
 `problems` antes de responder: cada linha traz a causa e o que resolve. O login é sempre do usuário: mostre o comando num bloco \
 ```sh e, depois que ele entrar, reenvie a tarefa com `task_retry`. Numa pergunta sobre o próprio agent-vision, procure em `guide_search` e \
@@ -659,9 +680,10 @@ procure primeiro em `conversations` com `active`, em `presets` e em `bots`: se j
 `service_control`, `workflow_run`, `workflow_control`, `workspace_create` e `preset_create` mudam o agent-vision: conforme o nível que o usuário escolheu, executam na hora \
 ou ficam pendentes até ele aprovar na conversa. `pull_publish` também segue o nível, mas a \
 configuração do plugin pode pedir a aprovação: ao abrir, mande `title` e `body` no modelo do projeto. `service_create`, \
-`schedule_save`, `schedule_control`, `question_answer`, `worktree_merge`, `worktree_discard`, `task_delete` e `project_remove` sempre esperam a aprovação dele, e mensagem, \
+`schedule_save`, `schedule_control`, `question_answer`, `preference_save`, `preference_remove`, `worktree_merge`, `worktree_discard`, `task_delete` e `project_remove` sempre esperam a aprovação dele, e mensagem, \
 cancelamento, reenvio ou pull request de uma tarefa que você não delegou também. As perguntas dos agents são do usuário: mostre-as a ele e só leve \
-com `question_answer` o que ele responder. Quando a resposta for \"pendente\", diga ao usuário o que está esperando a \
+com `question_answer` o que ele responder. Quando ele disser como quer que os agents trabalhem daqui em diante (\"sempre\", \"nunca mais\", \"lembra que\"), \
+guarde com `preference_save`, e com `project` se vale só para um; o que serve só para o pedido de agora vai no pedido. Quando a resposta for \"pendente\", diga ao usuário o que está esperando a \
 aprovação dele e pare: o resultado chega numa mensagem, e repetir a chamada só cria outro pedido. Só peça o que não \
 tem volta quando o usuário pediu isso com clareza. No nível total a sua própria sessão roda comandos e edita arquivos: faça direto o que é rápido. No nível perguntar \
 ela é só leitura. Para trabalho longo, em paralelo ou no código de um projeto, cadastre o projeto se preciso e \
@@ -808,6 +830,12 @@ pub fn summarize(tool: &str, arguments: &Value) -> String {
             };
             format!("{verb} o agendamento {}", text("name"))
         }
+        "preference_save" => match (text("project_name"), text("before")) {
+            ("", "") => format!("Guardar para toda tarefa nova: {}", text("text")),
+            ("", before) => format!("Trocar a preferência “{}” por: {}", clip(before, 80), text("text")),
+            (project, _) => format!("Acrescentar às instruções do projeto {project}: {}", text("text")),
+        },
+        "preference_remove" => format!("Apagar a preferência: {}", text("text")),
         "workspace_create" => {
             let names: Vec<&str> = arguments["project_names"].as_array().map(|list| list.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
             match names.as_slice() {

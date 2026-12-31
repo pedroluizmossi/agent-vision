@@ -136,6 +136,9 @@ export {
   useSetTerminalDelegation,
   useBlockedModels,
   useSetBlockedModels,
+  useAgentPreferences,
+  useSaveAgentPreference,
+  useRemoveAgentPreference,
   useLabelRules,
   useSetLabelRules,
 } from "./daemon/settings";

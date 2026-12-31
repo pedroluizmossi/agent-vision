@@ -606,6 +606,12 @@ impl Manager {
                 None => block,
             });
         }
+        // As preferências de agora (ADR 0108): o reenvio e a repetição trazem as de quando foram enviados.
+        let own = spec.instructions.take().map(|text| crate::preferences::without_block(&text)).filter(|text| !text.trim().is_empty());
+        spec.instructions = match (own, crate::preferences::block(&self.preferences()?)) {
+            (Some(own), Some(block)) => Some(format!("{own}\n\n{block}")),
+            (own, block) => own.or(block),
+        };
         self.resolve_layers(&mut spec, project.as_ref(), (&preset_tools.0, &preset_tools.1))?;
         // Só o cadastro do espaço decide as pastas, nunca o pedido.
         // A conversa explícita usa só o espaço escolhido, mesmo se o projeto pertence a vários.
