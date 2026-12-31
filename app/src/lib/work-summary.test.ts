@@ -113,3 +113,15 @@ test("cada arquivo editado leva o diff das edições dele, na ordem, sem as que 
     { path: "/p/b.ts", added: 2, removed: 0, patch: "@@ @@\n+um\n+dois" },
   ]);
 });
+
+test("a edição do Oh My Pi, que diz o arquivo no cabeçalho do patch, entra nos arquivos alterados", () => {
+  // Como sai no stream do omp (`crates/core/src/adapters/fixtures/omp1.jsonl`): a entrada é só o texto do patch.
+  const input = { input: "[a.txt#4877]\nPUT 1.=1:\n+linha 1" };
+  expect(inputFiles(input)).toEqual(["a.txt"]);
+  // Sem o trecho trocado na entrada, as linhas ficam sem contagem, em vez de "+0 −0".
+  expect(fileChanges([{ name: "edit", input, failed: false }])).toEqual([{ path: "a.txt", added: null, removed: null }]);
+  const many = "*** Begin Patch\n[src/b.ts#1A2B]\nCUT 2.=3\n[greet.py#A1B2]\nPUT 5.=5:\n+greet(\"[x#0000]\")\nMV \"lib/bem vindo.py\"\n*** End Patch";
+  expect(inputFiles({ input: many })).toEqual(["src/b.ts", "lib/bem vindo.py"]);
+  // Um `input` de texto qualquer não é um patch.
+  expect(inputFiles({ input: "resuma [isto#1234] para mim" })).toEqual([]);
+});

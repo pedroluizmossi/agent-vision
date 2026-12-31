@@ -72,6 +72,21 @@ export function workCounts(calls: WorkCall[]): { kind: WorkKind; count: number }
 }
 
 /** Os caminhos que a entrada de uma ferramenta de arquivo cita (`file_path`, `path`, o `Path` do Antigravity ou a lista do Codex). */
+/**
+ * Os arquivos de um patch do `edit` do Oh My Pi: cada trecho começa com `[caminho#TAG]`, e `MV` diz o nome novo. As linhas de
+ * conteúdo começam com `+`, então não se confundem com os cabeçalhos.
+ */
+function patchFiles(patch: string): string[] {
+  const files: string[] = [];
+  for (const line of patch.split("\n")) {
+    const header = /^\[(.+)#[0-9A-Fa-f]{4}\]\s*$/.exec(line);
+    if (header) files.push(header[1]!);
+    const moved = /^MV\s+(.+?)\s*$/.exec(line);
+    if (moved && files.length) files[files.length - 1] = moved[1]!.replace(/^"(.*)"$/, "$1");
+  }
+  return files;
+}
+
 export function inputFiles(input: unknown): string[] {
   const one = (value: unknown): string[] => {
     if (!value || typeof value !== "object") return [];
@@ -79,7 +94,8 @@ export function inputFiles(input: unknown): string[] {
     for (const key of ["file_path", "path", "Path", "notebook_path"]) {
       if (typeof record[key] === "string" && record[key]) return [record[key] as string];
     }
-    return Array.isArray(record.changes) ? record.changes.flatMap(one) : [];
+    if (Array.isArray(record.changes)) return record.changes.flatMap(one);
+    return typeof record.input === "string" ? patchFiles(record.input) : [];
   };
   return Array.isArray(input) ? input.flatMap(one) : one(input);
 }
@@ -124,7 +140,8 @@ export function fileChanges(calls: { name: string; input: unknown; failed: boole
   for (const call of calls) {
     if (call.failed || workKind(call.name) !== "edit") continue;
     const input = (call.input ?? {}) as Record<string, unknown>;
-    const edits = call.name === "Edit" || call.name === "edit" ? [input]
+    // O patch em texto não diz o trecho trocado: as linhas ficam sem contagem.
+    const edits = call.name === "Edit" || call.name === "edit" && typeof input.input !== "string" ? [input]
       : call.name === "MultiEdit" && Array.isArray(input.edits)
         ? input.edits.filter((edit): edit is Record<string, unknown> => edit != null && typeof edit === "object")
       : null;
