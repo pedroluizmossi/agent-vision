@@ -120,6 +120,10 @@ encerradas na hora pelo Job Object, e os serviços recebem um Ctrl+C antes
 ([Windows](windows.md#o-que-muda-em-relação-ao-linux)). O app espera no máximo o prazo dos serviços mais
 8 s e fecha assim mesmo.
 
+Se o app cair sem passar por esse desligamento, no Linux as CLIs das tarefas seguem trabalhando sozinhas até o fim
+do turno. O próximo daemon que subir encerra as que ainda rodarem
+[antes de continuar qualquer tarefa](../conceitos/ciclo-da-tarefa.md#interrompidas-na-subida-do-daemon).
+
 ## O app não abre no Linux
 
 O app desktop só roda em X11, também numa sessão Wayland, onde depende do **XWayland** (o motivo está em

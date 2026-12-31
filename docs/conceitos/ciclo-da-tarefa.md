@@ -458,9 +458,14 @@ invocação é uma linha de `task_deliveries`, criada na mesma transação que g
 
 ## Interrompidas na subida do daemon
 
-Os processos das CLIs morrem com o daemon. Na subida seguinte (só de um daemon que conseguiu a porta e
-a [trava do banco](armazenamento.md#um-daemon-por-banco); um segundo daemon não mexe em nada):
+Os processos das CLIs não continuam sem o daemon: ao desligar, ele os encerra. Numa queda (falta de memória,
+`kill -9`), o Windows os leva junto; no Linux eles seguem trabalhando sozinhos, sem ninguém ouvindo. Na subida
+seguinte (só de um daemon que conseguiu a porta e a [trava do banco](armazenamento.md#um-daemon-por-banco); um
+segundo daemon não mexe em nada):
 
+- Antes de tudo, o daemon encerra as CLIs que sobraram da queda (`SIGTERM`, e `SIGKILL` depois de 5 s). Se elas
+  ficassem, a tarefa continuaria com duas CLIs na mesma sessão e na mesma pasta. O que a CLI fez até ali está nos
+  arquivos e no histórico dela, e o passo em andamento se perde.
 - Tudo o que estava `running` ou `queued` vira `failed` com o resumo "interrompida: o daemon foi
   reiniciado". As que já tinham sessão ficam marcadas como `interrupted`: dá para continuar a conversa
   de onde parou.

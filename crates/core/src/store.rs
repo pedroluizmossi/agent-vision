@@ -24,6 +24,7 @@ mod filter;
 mod lock;
 pub(crate) mod notes;
 pub(crate) mod plugin_usage;
+mod processes;
 mod reports;
 pub(crate) mod schedules;
 mod search;
@@ -361,6 +362,7 @@ impl Store {
         schedules::init(&conn)?;
         workflows::init(&conn)?;
         plugin_usage::init(&conn)?;
+        processes::init(&conn)?;
         // Bancos de antes da ADR 0080. Com padrão, a versão anterior ainda grava na tabela.
         for (name, kind) in [("outcome", "TEXT NOT NULL DEFAULT ''"), ("bytes", "INTEGER"), ("cut", "INTEGER NOT NULL DEFAULT 0"), ("catalog_ms", "INTEGER NOT NULL DEFAULT 0")] {
             if !has_column(&conn, "tool_calls", name)? {

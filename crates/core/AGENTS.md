@@ -95,6 +95,8 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   renovação conhecida**.
 - `suggestions.rs` + `manager/suggestions.rs`: a tarefa sugerida (`suggest_task`) e o fecho (`wrap_up`). **Nenhuma ferramenta executa uma
   sugestão**: só a rota do token mestre. As opções destes três ficam em `manager/agent_helpers.rs`.
+- `store/processes.rs` + `manager/leftovers.rs`: as CLIs que sobrevivem a uma queda do daemon no Linux. **Quem abre uma CLI para trabalhar
+  na pasta de uma tarefa chama `note_process` logo depois**, e a subida encerra as anotadas antes de religar qualquer coisa.
 - `store/watches.rs` + `manager/watches.rs` (ADR 0079 e 0107): as esperas (`watch*`), uma conversa avisada do fim de uma tarefa que não delegou ou de uma execução de workflow. **O banco
   decide que aconteceu, na transação do alvo, e a espera nunca muda o estado de quem espera.** O alvo passa pelo alcance (`Scope`), e o
   inexistente e o fora do alcance dão o mesmo erro.

@@ -32,6 +32,10 @@
 //!     (o `CreateProcess` do filho não chegou a soltar a thread dele), com os pipes herdados abertos, e a
 //!     leitura da saída, que no Windows o tokio faz no pool bloqueante, não acaba nunca: o runtime não
 //!     desliga (um `#[tokio::test]` que termina com um turno no meio travava assim).
+//!   - **O que sobra de uma queda do daemon:** no Windows os jobs caem com ele e levam as CLIs. No Linux ninguém as encerra, e
+//!     `PR_SET_PDEATHSIG` não serve: o sinal sai quando acaba a **thread** que abriu o filho, e as do tokio acabam com o daemon de
+//!     pé (o `block_in_place` do `store`). Por isso o `Manager` anota cada CLI de tarefa com o [`birth`] dela, e a subida seguinte
+//!     encerra as que ficaram ([`stop_leftovers`], regras em `manager/leftovers.rs`).
 //!   - **Processo que já roda** ([`Tree::adopt`], o PTY de serviços e terminais, que o `portable-pty` abre):
 //!     no Unix, o grupo dele (o `portable-pty` chama `setsid`); no Windows, o job entra depois da partida, e
 //!     o que o processo abrir antes disso escapa.
@@ -231,6 +235,54 @@ pub async fn stop_trees(trees: &[Tree], grace: Duration) {
     #[cfg(windows)]
     while alive() && tokio::time::Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Quando o processo nasceu, num texto que só ele tem: o número de quem saiu volta a ser usado. `None` se ele não existe ou fora do
+/// Linux, onde ninguém sobrevive ao daemon (regras no topo do módulo).
+pub fn birth(pid: u32) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let stat = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
+        // O nome, entre parênteses, pode ter espaços e parênteses: os campos contam depois do último `)`.
+        let end = stat.iter().rposition(|b| *b == b')')?;
+        let started = String::from_utf8_lossy(&stat[end + 1..]).split_ascii_whitespace().nth(19)?.to_owned();
+        // A hora é contada desde o boot: sem ele, um processo de antes de reiniciar o computador poderia parecer o mesmo.
+        let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+        Some(format!("{started}@{}", boot.trim()))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// Encerra as árvores que um daemon que caiu deixou, dadas pelo pid e pelo [`birth`] de quem as lidera: pede para saírem, espera até
+/// `grace` e força. Só vale para quem ainda é o mesmo processo. Devolve quantas havia.
+pub async fn stop_leftovers(known: &[(u32, String)], grace: Duration) -> usize {
+    #[cfg(unix)]
+    {
+        let trees: Vec<Tree> = known
+            .iter()
+            .filter(|(pid, born)| birth(*pid).as_ref() == Some(born))
+            .filter_map(|(pid, _)| i32::try_from(*pid).ok())
+            .map(|pgid| Tree { pgid })
+            .collect();
+        if !trees.is_empty() {
+            stop_trees(&trees, grace).await;
+            // O `SIGKILL` volta antes de o processo sair, e quem chama vai abrir outro na mesma pasta.
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+            while trees.iter().any(Tree::alive) && tokio::time::Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+        trees.len()
+    }
+    #[cfg(windows)]
+    {
+        let _ = (known, grace);
+        0
     }
 }
 
@@ -1031,6 +1083,24 @@ mod tests {
     fn alive(marca: &str) -> bool {
         let out = std::process::Command::new("ps").args(["-A", "-o", "args="]).output().expect("ps");
         String::from_utf8_lossy(&out.stdout).lines().any(|l| l.contains(marca) && !l.contains("ps -A"))
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn sobra_de_uma_queda_so_e_encerrada_se_ainda_for_o_mesmo_processo() {
+        let sleeper = || spawn(tokio::process::Command::new("sleep").arg("300").kill_on_drop(true)).unwrap();
+        let (mut left, reused) = (sleeper(), sleeper());
+        let (left_pid, reused_pid) = (left.id().unwrap(), reused.id().unwrap());
+        let born = birth(left_pid).unwrap();
+        assert_eq!(birth(left_pid).as_ref(), Some(&born), "não muda enquanto ele vive");
+        assert_eq!(birth(u32::MAX), None);
+        // O segundo ficou com o número de uma CLI anotada que já saiu, e o terceiro número não é de ninguém.
+        let known = [(left_pid, born.clone()), (reused_pid, format!("0{born}")), (u32::MAX, born)];
+        // Quem recolhe a que sobrou é o sistema; aqui ela é filha do teste.
+        let (stopped, _) = tokio::join!(stop_leftovers(&known, Duration::from_secs(5)), left.wait());
+        assert_eq!(stopped, 1);
+        assert!(!left.tree().alive());
+        assert!(reused.tree().alive(), "o processo que não é dela segue rodando");
     }
 
     #[cfg(unix)]
