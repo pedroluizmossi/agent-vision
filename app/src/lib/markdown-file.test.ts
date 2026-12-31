@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { anchorOf, markdownPage, relativeFiles, resolveFrom } from "./markdown-file";
+import { anchorIndex, anchorOf, markdownPage, relativeFiles, resolveFrom } from "./markdown-file";
 
 test("o caminho parte da pasta do arquivo e não sai da raiz", () => {
   const from = "docs/guias/a.md";
@@ -16,6 +16,14 @@ test("a âncora segue o GitHub e o cabeçalho YAML vira bloco de código", () =>
   expect(anchorOf("Decisão: `v2` (rápida)")).toBe("decisão-v2-rápida");
   expect(markdownPage("\uFEFF---\ntitle: a\n---\n# Oi\n")).toBe("~~~~yaml\ntitle: a\n~~~~\n\n# Oi\n");
   expect(markdownPage("texto\n\n---\n\nfim")).toBe("texto\n\n---\n\nfim");
+});
+
+test("títulos repetidos têm a âncora numerada do GitHub", () => {
+  const titles = ["exemplo", "uso", "exemplo", "versão-2"];
+  expect(anchorIndex(titles, "exemplo")).toBe(0);
+  expect(anchorIndex(titles, "exemplo-1")).toBe(2);
+  expect(anchorIndex(titles, "versão-2")).toBe(3);
+  expect(anchorIndex(titles, "exemplo-2")).toBe(-1);
 });
 
 test("links e imagens relativos mudam, os de fora não", () => {
