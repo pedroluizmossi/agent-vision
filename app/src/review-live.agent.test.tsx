@@ -172,3 +172,31 @@ test("o comentário continua à vista quando o turno seguinte muda ou tira a lin
   fireEvent.click(dialog.getByRole("button", { name: "Remover o comentário da linha 1" }));
   expect(dialog.queryByText("renomeie isto")).toBeNull();
 });
+
+test("o comentário de um arquivo que saiu do diff continua à vista, para ser tirado", async () => {
+  vi.mocked(api.tasks).mockResolvedValue([done]);
+  vi.mocked(api.task).mockResolvedValue(done);
+  const read = vi.spyOn(api, "taskReview").mockResolvedValue(review("src/a.ts", "src/b.ts"));
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Revisar mudanças" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Mudanças desta tarefa" }));
+  fireEvent.click((await dialog.findAllByRole("button", { name: "Comentar a linha 1" }))[0]!);
+  fireEvent.input(dialog.getByRole("textbox", { name: "Comentário em src/a.ts:1" }), { target: { value: "renomeie isto" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Adicionar comentário" }));
+
+  // O turno seguinte desfaz o arquivo inteiro.
+  read.mockResolvedValue(review("src/b.ts"));
+  for (const next of [{ ...done, status: "running" as const }, done]) {
+    vi.mocked(api.task).mockResolvedValue(next);
+    await act(async () => {
+      socket.onmessage?.({ data: JSON.stringify({ kind: "task_updated", data: next }) });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+  }
+  await waitFor(() => expect(dialog.queryByRole("button", { name: /src\/a\.ts/ })).toBeNull());
+  expect(dialog.getByText("renomeie isto")).toBeTruthy();
+  expect(dialog.getByText("src/a.ts:1")).toBeTruthy();
+  fireEvent.click(dialog.getByRole("button", { name: "Remover o comentário da linha 1" }));
+  expect(dialog.queryByText("renomeie isto")).toBeNull();
+  expect(dialog.queryByRole("button", { name: /Enviar 1 comentário/ })).toBeNull();
+});
