@@ -28,7 +28,7 @@ use uuid::Uuid;
 use super::chat::TurnOrigin;
 use super::{KeyGuard, Manager, ManagerError, MessageOptions, Result};
 use crate::model::{
-    BusMessage, CancelledBy, Delivery, DeliveryItem, DeliveryNote, DeliveryReason, EventKind, QueuedMessage, Task, TaskNote, TaskStatus, WorktreeState,
+    BusMessage, CancelledBy, Delivery, DeliveryItem, DeliveryNote, DeliveryReason, EventKind, MessageAuthor, QueuedMessage, Task, TaskNote, TaskStatus, WorktreeState,
 };
 use crate::review_form::ReviewSeverity;
 use crate::store::notes::NoteKind;
@@ -421,16 +421,17 @@ impl Manager {
     /// ([`Manager::deliver_from_parent`]).
     pub(super) fn send_running(&self, parent: Uuid, child: Uuid, message: String) -> Result<Task> {
         let _parent_claim = self.claim_invoker(parent)?;
-        Ok(self.send_or_queue_from(parent, child, message)?.0)
+        Ok(self.send_or_queue_from(parent, child, message, None)?.0)
     }
 
     /// A instrução de `parent`, parado ou não, a uma subtarefa parada ou rodando, com o resultado para ele. Quem chama segura
-    /// `claims` dele. Devolve a subtarefa e a mensagem, se ela foi para a fila.
-    pub(super) fn send_or_queue_from(&self, parent: Uuid, child: Uuid, message: String) -> Result<(Task, Option<QueuedMessage>)> {
+    /// `claims` dele. Devolve a subtarefa e a mensagem, se ela foi para a fila. `author`: quem delegou é o assistente ou um bot.
+    pub(super) fn send_or_queue_from(&self, parent: Uuid, child: Uuid, message: String, author: Option<MessageAuthor>) -> Result<(Task, Option<QueuedMessage>)> {
         let _claim = self.inner.claims.lock(child);
         let task = self.get_task(child)?;
         if task.status.is_idle() && !self.engaged(child) {
-            return Ok((self.send_locked(child, message, MessageOptions::default(), TurnOrigin::Invoked(parent))?, None));
+            let options = MessageOptions { author, ..Default::default() };
+            return Ok((self.send_locked(child, message, options, TurnOrigin::Invoked(parent))?, None));
         }
         if self.work_for_execution(child)?.is_some() {
             self.check_plan_running(&task)?;
@@ -439,7 +440,7 @@ impl Manager {
         if !self.inner.running.lock().unwrap().contains_key(&child) || self.inner.terminal_turns.lock().unwrap().contains_key(&child) {
             return Err(ManagerError::Busy(child));
         }
-        let queued = self.queue_locked(child, message, MessageOptions { enter_turn: true, from: Some(parent), ..Default::default() })?;
+        let queued = self.queue_locked(child, message, MessageOptions { enter_turn: true, from: Some(parent), author, ..Default::default() })?;
         self.inner.store.expect_result(parent, child, task.turns)?;
         let item = queued.queue.last().cloned();
         Ok((queued, item))

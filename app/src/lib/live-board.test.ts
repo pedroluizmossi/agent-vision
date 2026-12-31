@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import type { Task } from "@/api";
-import { DONE_KEY, justFinished, liveAnswers, liveFlow, liveTeams } from "./live-board";
+import type { AgentMessage, CommsTree, Task } from "@/api";
+import { DONE_KEY, justFinished, liveAnswers, liveFlow, liveTalks, liveTeams } from "./live-board";
 
 const NOW = Date.parse("2026-01-01T12:00:00Z");
 const task = (id: string, over: Partial<Task> = {}): Task => ({
@@ -42,4 +42,28 @@ test("o fluxo junta as equipes embaixo do usuário e os terminados de cada uma n
     ["user", null, undefined], ["task:a", "user", undefined], ["task:ativo", "task:a", undefined], [`${DONE_KEY}a`, "task:a", "3/1"], ["task:b", "user", undefined],
   ]);
   expect(flow(["a"])).toHaveLength(8);
+});
+
+test("a mensagem entre equipes liga os dois cartões uma vez só, com a direção, e não conta como do usuário", () => {
+  const node = (id: string) => ({ kind: "task" as const, id });
+  const message = (id: string, over: Partial<AgentMessage>): AgentMessage => ({
+    id, from: null, from_name: null, to: null, to_name: null, body: "oi", content: "text", status: "read", confidence: "exact", handback: false,
+    sent_at: `2026-01-01T11:0${id}:00Z`, delivered_at: null, read_at: null, ...over,
+  });
+  const tree = (id: string, messages: AgentMessage[]): CommsTree => ({ root: node(id), nodes: [{ node: node(id), parent: null, label: id, depth: 0 }], messages, truncated: false });
+  const author = { kind: "assistant" as const, task: "chat", name: "Assistente", approved: true };
+  // As duas árvores trazem a mesma mensagem.
+  const sent = [2, 3].map((n) => message(`${n}`, { from: node("chat"), to: node("site"), tag: "instruction", author }));
+  const trees = new Map([["chat", tree("chat", sent)], ["site", tree("site", [message("1", { to: node("site"), tag: "user" }), ...sent])]]);
+  const folds = { open: new Set<string>(), label: () => "" };
+  const teams = liveTeams([task("chat", { prompt: "c" }), task("site", { prompt: "s" })]);
+  const flow = liveFlow(teams, trees, folds);
+  expect(flow.talks.map((talk) => [talk.from, talk.to, talk.messages.length])).toEqual([["task:chat", "task:site", 2]]);
+  const by = (key: string) => flow.cards.find((card) => card.key === key)!;
+  expect([by("user").count, by("task:site").ask?.author?.name, by("task:site").rounds]).toEqual([1, "Assistente", 0]);
+
+  // Só com os dois na tela; quem acabou de terminar ainda está nela.
+  const alone = liveTeams([task("site", { prompt: "s" })]);
+  expect(liveFlow(alone, trees, folds).talks).toEqual([]);
+  expect(liveTalks([{ key: "task:site", parent: "user" }, { key: "task:chat", parent: null }], trees.values())).toHaveLength(1);
 });

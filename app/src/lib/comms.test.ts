@@ -173,3 +173,16 @@ test("o filtro mostra tudo de um agent, ou só o que os marcados trocaram", () =
   const k = (id: string) => `session:codex:${id}`;
   expect([ids(), ids(k("b")), ids(k("a"), k("b")), ids("user", k("a")), ids(k("a"), k("c"))]).toEqual([["1", "2", "3"], ["2", "3"], ["2"], ["1"], []]);
 });
+
+test("no fluxo, quem escreveu de outra árvore fica no topo, ligado pela conversa de lado, e não embaixo de quem recebeu", () => {
+  const root = buildCommsTree({ root: s("site"), messages: [], truncated: false, nodes: [{ node: s("site"), parent: null, label: null, depth: 0 }] });
+  const { cards, talks } = commsFlow(root, [
+    msg({ id: "1", tag: "user", to: s("site") }),
+    msg({ id: "2", tag: "instruction", from: s("chat"), from_name: "Assistente", to: s("site"), author: { kind: "assistant", task: "chat", name: "Assistente", approved: true } }),
+  ]);
+  const k = (id: string) => `session:codex:${id}`;
+  expect(cards.map((c) => [c.key, c.parent, c.name, c.ask?.id, c.rounds])).toEqual([
+    ["user", null, null, undefined, 0], [k("site"), "user", null, "2", 0], [k("chat"), null, "Assistente", undefined, 0],
+  ]);
+  expect(talks.map((talk) => [talk.from, talk.to])).toEqual([[k("chat"), k("site")]]);
+});

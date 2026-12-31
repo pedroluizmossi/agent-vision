@@ -64,6 +64,11 @@ impl Store {
         )
     }
 
+    /// O evento `seq` da tarefa.
+    pub(crate) fn event_at(&self, task_id: Uuid, seq: u64) -> anyhow::Result<Option<TaskEvent>> {
+        json_row(&self.read(), "SELECT data FROM events WHERE task_id = ?1 AND seq = ?2", params![task_id.to_string(), seq as i64])
+    }
+
     /// Filtra antes do limite para que ferramentas longas não escondam as mensagens da conversa.
     pub(crate) fn tail_messages(&self, task_id: Uuid, n: usize) -> anyhow::Result<Vec<TaskEvent>> {
         json_rows(

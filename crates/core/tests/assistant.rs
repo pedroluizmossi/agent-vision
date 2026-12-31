@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use av_core::assistant::{ActionState, AssistantLevel, DecidedBy, META_FROM, META_LEVEL, META_ROLE, ROLE_CONVERSATION};
-use av_core::{AgentKind, Autonomy, Limits, Manager, ManagerError, Store, SubmitOptions, Task, TaskSpec};
+use av_core::{AgentKind, Autonomy, EventKind, Limits, Manager, ManagerError, Store, SubmitOptions, Task, TaskSpec};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -1601,4 +1601,106 @@ echo '{{"type":"result","subtype":"success","result":"Certo."}}'"#,
             assert!(!results.is_empty() && results.iter().all(|d| d.child == id), "o resultado volta à conversa: {results:?}");
         }
     }
+}
+
+/// Quem escreveu cada mensagem da conversa, sem a primeira.
+fn authors(mgr: &Manager, id: Uuid) -> Vec<Option<(String, bool)>> {
+    let events = mgr.events(id, None).unwrap().into_iter();
+    events.filter_map(|e| match e.kind { EventKind::UserMessage { author, .. } => Some(author.map(|a| (a.name, a.approved))), _ => None }).skip(1).collect()
+}
+
+#[tokio::test]
+async fn a_mensagem_aprovada_a_tarefa_alheia_e_do_assistente_e_nao_do_usuario() {
+    use av_core::comms::{MessageTag, NodeRef};
+    let dir = folder();
+    let read = dir.join("lido");
+    let claude = av_fake_cli::sh(
+        &dir.join("claude"),
+        &format!(
+            r#"cat >> '{}'
+echo '{{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}}'
+echo '{{"type":"result","subtype":"success","result":"Certo."}}'"#,
+            av_fake_cli::sh_path(&read)
+        ),
+    );
+    let limits = Limits { live_sessions: 0, ..Limits::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, claude)]), limits).unwrap();
+    let chat = conversation(&mgr, None).await;
+    let theirs = settled(&mgr, mgr.submit(spec(&folder(), "Do usuário")).unwrap().id).await;
+    mgr.assistant_call(chat.id, "task_message", &json!({ "id": theirs.id, "text": "Mescle o site" })).await.unwrap();
+    mgr.assistant_decide(chat.id, pending(&mgr, chat.id).id, true).await.unwrap();
+    let after = settled(&mgr, theirs.id).await;
+    assert!(!after.asked_by_user, "a autoria não muda de quem é o pedido");
+    assert_eq!(authors(&mgr, theirs.id), [Some(("Assistente".into(), true))]);
+    let read = std::fs::read_to_string(&read).unwrap();
+    assert!(read.contains("[agent-vision] Mensagem de `Assistente`, o assistente do agent-vision. O usuário aprovou o envio") && read.contains("Mescle o site"), "{read}");
+
+    // A mesma mensagem aparece nas duas árvores, da conversa para a tarefa, e o usuário só conta com o que escreveu.
+    let sides = [chat.id, theirs.id].map(|id| mgr.comms_tree(&NodeRef::Task { id }).unwrap().messages);
+    let sent = sides.each_ref().map(|messages| messages.iter().find(|m| m.author.is_some()).unwrap());
+    assert_eq!(sent[0].id, sent[1].id);
+    assert_eq!((&sent[1].from, &sent[1].to), (&Some(NodeRef::Task { id: chat.id }), &Some(NodeRef::Task { id: theirs.id })));
+    assert_eq!((sent[0].to_name.as_deref(), sent[1].tag), (Some("Do usuário"), Some(MessageTag::Instruction)));
+    assert_eq!(sides[1].iter().filter(|m| m.tag == Some(MessageTag::User)).count(), 1);
+
+    // Repetida pelo usuário depois de uma falha, ela continua de quem a escreveu; com outro texto, é dele.
+    let seq = mgr.events(theirs.id, None).unwrap().into_iter().rev().find(|e| matches!(e.kind, EventKind::UserMessage { .. })).unwrap().seq;
+    assert!(mgr.author_of(theirs.id, seq, "Mescle o site").unwrap().is_some());
+    assert!(mgr.author_of(theirs.id, seq, "Outra coisa").unwrap().is_none());
+    // O contexto que outro agent recebe também não a põe na boca do usuário.
+    let context = av_core::bots::conversation_context(&mgr.events(theirs.id, None).unwrap()).unwrap();
+    assert!(context.contains("**Assistente (aprovado pelo usuário):** Mescle o site") && context.contains("**Usuário:** Do usuário"), "{context}");
+}
+
+#[tokio::test]
+async fn a_resposta_do_assistente_a_uma_pergunta_diz_quem_a_escreveu() {
+    let mgr = manager(Limits::default());
+    let chat = conversation(&mgr, None).await;
+    let theirs = settled(&mgr, mgr.submit(spec(&folder(), "Do usuário")).unwrap().id).await;
+    let question = av_core::questions::QuestionInput { text: "Qual porta?".into(), options: vec!["8080".into(), "9090".into()], ..Default::default() };
+    mgr.create_question(theirs.id, question).unwrap();
+    mgr.assistant_call(chat.id, "question_answer", &json!({ "id": theirs.id, "answer": "8080" })).await.unwrap();
+    mgr.assistant_decide(chat.id, pending(&mgr, chat.id).id, true).await.unwrap();
+    settled(&mgr, theirs.id).await;
+    assert_eq!(authors(&mgr, theirs.id), [Some(("Assistente".into(), true))]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn o_autor_sobrevive_a_fila_e_ao_reinicio_do_daemon() {
+    let dir = folder();
+    let slow = dir.join("lento");
+    std::fs::write(&slow, "").unwrap();
+    let claude = av_fake_cli::sh(
+        &dir.join("claude"),
+        &format!(
+            r#"echo '{{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}}'
+case "$*" in *resume*) ;; *) while [ -f '{}' ]; do sleep 0.1; done ;; esac
+echo '{{"type":"result","subtype":"success","result":"Certo."}}'"#,
+            av_fake_cli::sh_path(&slow)
+        ),
+    );
+    let open = || {
+        let limits = Limits { live_sessions: 0, ..Limits::default() };
+        Manager::with_limits(Store::open(&dir.join("av.db")).unwrap(), HashMap::from([(AgentKind::ClaudeCode, claude.clone())]), limits).unwrap()
+    };
+    let (chat, id) = {
+        let mgr = open();
+        std::fs::remove_file(&slow).unwrap();
+        let chat = conversation(&mgr, None).await.id;
+        std::fs::write(&slow, "").unwrap();
+        let id = mgr.submit(spec(&folder(), "Do usuário")).unwrap().id;
+        while mgr.get_task(id).unwrap().session_id.is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        mgr.assistant_call(chat, "task_message", &json!({ "id": id, "text": "Mescle o site" })).await.unwrap();
+        mgr.assistant_decide(chat, pending(&mgr, chat).id, true).await.unwrap();
+        mgr.shutdown().await;
+        (chat, id)
+    };
+    let mgr = open();
+    let queued = mgr.get_task(id).unwrap().queue.remove(0);
+    assert_eq!(queued.author.as_ref().map(|a| (a.task, a.approved)), Some((chat, true)));
+    mgr.send_queued_now(id, queued.id).unwrap();
+    settled(&mgr, id).await;
+    assert_eq!(authors(&mgr, id), [Some(("Assistente".into(), true))]);
 }

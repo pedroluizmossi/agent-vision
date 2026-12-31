@@ -14,19 +14,23 @@ import { CodeBlock, Markdown } from "@/components/Content";
 import { agentColor, type AgentLink, type ToolCall, type ToolResult } from "./transcript-parts";
 import { Activity } from "./Activity";
 
+/** O nome e o balão de outro agent, na cor dele (`--chat`). */
+export const AGENT_NAME = "font-semibold text-[color-mix(in_oklab,var(--chat)_75%,var(--color-fg))]";
+export const AGENT_BUBBLE = "rounded-2xl rounded-tl-md border border-[color-mix(in_oklab,var(--chat)_35%,transparent)] bg-[color-mix(in_oklab,var(--chat)_12%,transparent)] px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap";
+
 /** Nome de um agent na cor dele, com link para a sessão ou tarefa quando ela é conhecida. */
 function AgentName({ name, agentLink }: { name: string; agentLink?: AgentLink }) {
   const { t } = useTranslation();
   const node = agentLink?.(name) ?? null;
   const shown = name === "coordinator" ? t("transcript.agent.coordinator") : name;
-  const className = "font-semibold text-[color-mix(in_oklab,var(--chat)_75%,var(--color-fg))]";
+  const className = AGENT_NAME;
   if (!node) return <span style={agentColor(name)} className={className}>{shown}</span>;
   return node.kind === "task"
     ? <Link to="/tasks/$taskId" params={{ taskId: node.id }} search={(s) => s} style={agentColor(name)} className={className}>{shown}</Link>
     : <Link to="/sessions/$agent/$sessionId" params={{ agent: node.agent, sessionId: node.id }} style={agentColor(name)} className={className}>{shown}</Link>;
 }
 
-function AgentAvatar({ name }: { name: string }) {
+export function AgentAvatar({ name }: { name: string }) {
   return (
     <Avatar className="size-7 shrink-0 overflow-hidden rounded-pill" style={agentColor(name)}>
       <AvatarFallback className="flex size-7 items-center justify-center rounded-pill text-[0.65rem] leading-none font-semibold text-on-chat" style={{ background: "var(--chat)" }}>
@@ -62,7 +66,7 @@ export function AgentNoteView({ note, agentLink }: { note: AgentNote; agentLink?
             </span>
           )}
         </span>
-        <div className="rounded-2xl rounded-tl-md border border-[color-mix(in_oklab,var(--chat)_35%,transparent)] bg-[color-mix(in_oklab,var(--chat)_12%,transparent)] px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap">
+        <div className={AGENT_BUBBLE}>
           {note.encrypted ? <EncryptedText /> : note.report ? <Markdown text={note.body} /> : note.body}
         </div>
       </div>

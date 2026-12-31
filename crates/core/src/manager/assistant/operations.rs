@@ -510,7 +510,7 @@ impl Manager {
     }
 
     /// Executa as mudanças deste arquivo que não esperam o daemon.
-    pub(super) fn execute_operation(&self, conversation: &Task, tool: &str, arguments: &Value) -> Result<String> {
+    pub(super) fn execute_operation(&self, conversation: &Task, tool: &str, arguments: &Value, approved: bool) -> Result<String> {
         let uuid = |field: &str| arguments[field].as_str().and_then(|id| id.parse::<Uuid>().ok()).ok_or_else(|| invalid(format!("pedido sem `{field}`")));
         let origin = WorkflowOrigin::Assistant(conversation.id, shown_access(arguments));
         // Quem pediu quer saber como acabou: a conversa já fica esperando (ADR 0107). Sem vaga para outra espera, diz onde olhar.
@@ -533,7 +533,8 @@ impl Manager {
             "question_answer" => {
                 let number = arguments["number"].as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(|| invalid("pedido sem a pergunta"))?;
                 let answer = QuestionAnswer { option: text(arguments, "option").map(str::to_owned), text: text(arguments, "text").map(str::to_owned) };
-                let task = self.answer_question(uuid("id")?, number, &answer)?;
+                let options = crate::MessageOptions { author: Some(self.message_author(conversation, approved)), ..Default::default() };
+                let task = self.answer_question_with(uuid("id")?, number, &answer, options)?;
                 json!({ "id": task.id, "status": task.status, "answered": number })
             }
             "schedule_save" => {

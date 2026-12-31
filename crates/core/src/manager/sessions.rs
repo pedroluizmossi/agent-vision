@@ -384,6 +384,11 @@ impl Manager {
         let invoked = crate::comms::invocation_messages(&turns, &deliveries, &notes);
         let mut messages = crate::comms::merge_task_messages(delivered, invoked);
         messages.extend(crate::comms::user_messages(&turns, &deliveries));
+        // O que saiu daqui para outra árvore aparece nas duas, com o mesmo id.
+        for event in self.inner.store.authored_elsewhere(tree)? {
+            let to_name = self.inner.store.get_task(event.task_id)?.map(|task| crate::comms::task_label(&task));
+            messages.extend(crate::comms::authored_message(&event).map(|message| crate::comms::AgentMessage { to_name, ..message }));
+        }
         messages.sort_by_key(|m| m.sent_at);
         Ok(messages)
     }
