@@ -22,6 +22,9 @@ pub(super) async fn worktree_checks(State(s): State<AppState>) -> Response {
 }
 
 pub(super) async fn task_file_base(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<BaseQuery>) -> Response {
+    if let Some(refused) = q.check() {
+        return refused;
+    }
     respond(s.manager.task_file_base(id, q.path).await)
 }
 

@@ -151,6 +151,11 @@ async fn arquivos_do_projeto_e_da_worktree_isolada_nao_se_misturam() {
     }
     assert_eq!(std::fs::read_to_string(project.join("texto")).unwrap(), "projeto novo");
     assert_eq!(std::fs::read_to_string(wt.join("texto")).unwrap(), "tarefa novo");
+    // Caminho com NUL é pedido errado, e não uma falha do daemon.
+    for scope in [format!("projects/{id}"), format!("tasks/{}", task.id)] {
+        let (status, body) = call(&app, Method::GET, &format!("/api/{scope}/base?path=a%00b"), None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{scope}: {body}");
+    }
 }
 
 #[tokio::test]

@@ -47,6 +47,13 @@ struct BaseQuery {
     path: String,
 }
 
+impl BaseQuery {
+    /// O git não lê um caminho com NUL, e a falha dele sairia como 500: é pedido errado (400), como em `/file`.
+    fn check(&self) -> Option<Response> {
+        self.path.contains('\0').then(|| error(StatusCode::BAD_REQUEST, "caminho de arquivo inválido"))
+    }
+}
+
 /// Pastas dos projetos cadastrados: só sessões dentro delas são lidas.
 async fn project_paths(s: &AppState) -> Result<Vec<String>, ManagerError> {
     blocking(&s.manager, |m| Ok(m.projects()?.into_iter().map(|p| p.path).collect())).await

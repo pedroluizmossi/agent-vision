@@ -284,6 +284,9 @@ async fn project_file_base(
     Path(id): Path<Uuid>,
     Query(q): Query<BaseQuery>,
 ) -> Response {
+    if let Some(refused) = q.check() {
+        return refused;
+    }
     respond(s.manager.project_file_base(id, q.path).await)
 }
 
