@@ -228,22 +228,7 @@ export function TaskActionHost() {
         </div>
       </AlertDialogContent>
     </AlertDialog>}
-    {modal?.kind === "cancel" && <AlertDialog open onOpenChange={(next, details) => {
-      if (next) return;
-      dismiss();
-      if (details.returnValue === "confirm" && !isSettled(modal.task.status)) void doCancel(modal.task);
-    }}>
-      <AlertDialogBackdrop />
-      <AlertDialogContent className="modal-confirm">
-        <AlertDialogTitle>{t("task.cancelAllTitle")}</AlertDialogTitle>
-        <AlertDialogDescription>{t("contextMenu.stop", { name: taskName(modal.task) })}</AlertDialogDescription>
-        <div className="flex justify-end gap-2">
-          <AlertDialogClose>{t("shortcuts.close")}</AlertDialogClose>
-          <AlertDialogClose value="confirm" data-agent-confirm={t("task.cancelConfirm")} disabled={isSettled(modal.task.status)}
-            className="text-failed">{t("task.cancelAll")}</AlertDialogClose>
-        </div>
-      </AlertDialogContent>
-    </AlertDialog>}
+    {modal?.kind === "cancel" && <CancelDialog task={modal.task} close={dismiss} cancel={(task) => void doCancel(task)} />}
   </>;
 }
 
@@ -254,9 +239,34 @@ function MenuReview({ task, close }: { task: TaskData; close: () => void }) {
   return worktree && <ReviewDialog task={live} worktree={worktree} open onOpenChange={(next) => { if (!next) close(); }} />;
 }
 
+/** Segue a tarefa ao vivo, como a revisão: se ela termina com o diálogo aberto, "Cancelar tudo" trava. */
+function CancelDialog({ task, close, cancel }: { task: TaskData; close: () => void; cancel: (task: TaskData) => void }) {
+  const { t } = useTranslation();
+  const live = useTask(task.id).data ?? task;
+  return (
+    <AlertDialog open onOpenChange={(open, details) => {
+      if (open) return;
+      close();
+      if (details.returnValue === "confirm" && !isSettled(live.status)) cancel(live);
+    }}>
+      <AlertDialogBackdrop />
+      <AlertDialogContent className="modal-confirm">
+        <AlertDialogTitle>{t("task.cancelAllTitle")}</AlertDialogTitle>
+        <AlertDialogDescription>{t("contextMenu.stop", { name: taskName(live) })}</AlertDialogDescription>
+        <div className="flex justify-end gap-2">
+          <AlertDialogClose>{t("shortcuts.close")}</AlertDialogClose>
+          <AlertDialogClose value="confirm" data-agent-confirm={t("task.cancelConfirm")} disabled={isSettled(live.status)}
+            className="text-failed">{t("task.cancelAll")}</AlertDialogClose>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
 function RemoveDialog({ task, close }: { task: Task; close: () => void }) {
-  const tree = useTaskTree(task);
-  return <DeleteTaskDialog task={task} subtasks={tree.data && descendants(tree.data, task.id).length} close={close} />;
+  const live = useTask(task.id).data ?? task;
+  const tree = useTaskTree(live);
+  return <DeleteTaskDialog task={live} subtasks={tree.data && descendants(tree.data, task.id).length} close={close} />;
 }
 
 function DeleteTaskDialog({ task, subtasks, close }: {
