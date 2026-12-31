@@ -57,8 +57,9 @@ conversa mostra os nomes do que foi copiado e do que ficou de fora, com o motivo
 - **A cópia é da tarefa**: o que o agent mudar nela não volta para o projeto e se perde com a worktree.
 
 O que foi copiado não entra no diff, no merge nem no pull request, mesmo que o agent mude o `.gitignore`. Se ele puser um
-desses arquivos num commit, o merge é recusado até o commit ser refeito sem o arquivo, e o pull request sai sem ele. Um
-`git push` feito pelo próprio agent não passa por essa conferência.
+desses arquivos num commit, o merge é recusado até o commit ser refeito sem o arquivo, e o pull request sai sem ele. A
+proteção vale para o caminho copiado: uma cópia que o agent faça com outro nome (`cp .env outro.txt`) entra como trabalho dele, e um
+`git push` feito por ele não passa por essa conferência.
 
 Para desligar a cópia em todos os projetos, use **Configurações → Trabalho → Delegação → Copiar os arquivos do
 .worktreeinclude para as worktrees**.

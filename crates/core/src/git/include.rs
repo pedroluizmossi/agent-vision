@@ -13,6 +13,7 @@
 //!   fica em [`LIST`], na pasta de controle da worktree, e todo repositório de worktree abre por [`open`] ou [`open_from`], que
 //!   os ignora só em memória. O `info/exclude` não serve: é um só para o projeto e todas as worktrees.
 //! - Um commit do agent com um deles não dá para esconder: [`check_commits`] recusa levá-lo adiante.
+//! - A lista é de caminhos: uma cópia que o agent faça com outro nome é trabalho dele.
 //! - Nomes podem ir para o log e para a conversa; conteúdo, nunca.
 
 use std::collections::VecDeque;
@@ -20,9 +21,9 @@ use std::ffi::OsStr;
 use std::io::{self, Read};
 use std::path::Path;
 
-use git2::{ErrorCode, Odb, Oid, Repository, Tree};
+use git2::{ErrorCode, Index, ObjectType, Odb, Oid, Repository, Tree};
 
-use super::{GitError, start_point};
+use super::{GitError, merge_heads, start_point};
 use crate::model::TaskWorktree;
 use crate::nofollow::{Dir, Kind, is_git};
 
@@ -344,24 +345,41 @@ fn rule(path: &str) -> String {
     rule
 }
 
-/// Tira os arquivos copiados de toda leitura feita por `repo`, só em memória. Fica o que `tree` já versiona.
-fn hide(repo: &Repository, tree: Option<&Tree<'_>>) -> Result<(), git2::Error> {
-    let listed = listed(repo)?;
-    let hidden: Vec<&Path> = listed.iter().map(Path::new).filter(|path| tree.is_none_or(|tree| tree.get_path(path).is_err())).collect();
-    if hidden.is_empty() {
-        return Ok(());
-    }
-    // As regras internas da libgit2 vêm antes das de qualquer `.gitignore`, até de um `!.env`.
-    let rules: Vec<String> = hidden.iter().filter_map(|path| path.to_str()).map(rule).collect();
-    repo.add_ignore_rule(&(rules.join("\n") + "\n"))?;
-    // E o que o agent já pôs no índice (`git add -f`).
-    let mut index = repo.index()?;
-    for path in hidden {
+/// Os copiados que as leituras de `repo` não mostram: fica o que `tree` já versiona.
+fn hidden(repo: &Repository, tree: Option<&Tree<'_>>) -> Result<Vec<String>, git2::Error> {
+    let mut paths = listed(repo)?;
+    // Uma pasta no lugar do arquivo é trabalho do agent, e a regra esconderia tudo dentro dela.
+    let is_dir = |path: &str| repo.workdir().is_some_and(|dir| dir.join(path).symlink_metadata().is_ok_and(|m| m.is_dir()));
+    paths.retain(|path| tree.is_none_or(|tree| tree.get_path(Path::new(path)).is_err()) && !is_dir(path));
+    Ok(paths)
+}
+
+fn unstage(index: &mut Index, paths: &[String]) -> Result<(), git2::Error> {
+    for path in paths.iter().map(Path::new) {
         if index.get_path(path, 0).is_some() {
             index.remove(path, 0)?;
         }
     }
     Ok(())
+}
+
+/// Tira os arquivos copiados de toda leitura feita por `repo`, só em memória.
+fn hide(repo: &Repository, tree: Option<&Tree<'_>>) -> Result<(), git2::Error> {
+    let hidden = hidden(repo, tree)?;
+    if hidden.is_empty() {
+        return Ok(());
+    }
+    // As regras internas da libgit2 vêm antes das de qualquer `.gitignore`, até de um `!.env`.
+    let rules: Vec<String> = hidden.iter().map(|path| rule(path)).collect();
+    repo.add_ignore_rule(&(rules.join("\n") + "\n"))?;
+    // E o que o agent já pôs no índice (`git add -f`).
+    unstage(&mut repo.index()?, &hidden)
+}
+
+/// Lê a árvore do último commit em `index`, sem os copiados que o agent versionou depois de `start`.
+pub(super) fn read_head(repo: &Repository, index: &mut Index, start: Oid) -> Result<(), git2::Error> {
+    index.read_tree(&repo.head()?.peel_to_tree()?)?;
+    unstage(index, &hidden(repo, Some(&repo.find_commit(start)?.tree()?))?)
 }
 
 /// [`hide`] num repositório já aberto: fica o que o último commit versiona.
@@ -389,6 +407,8 @@ pub(crate) fn open_from(path: impl AsRef<Path>, start: Oid) -> Result<Repository
 }
 
 /// Recusa levar adiante os commits da tarefa se algum tem um arquivo copiado: mesmo apagado depois, ele ficaria no histórico.
+/// Conta também o outro lado de um `git merge` sem commit, que vira pai do que o daemon grava. O commit de antes da worktree não
+/// é da tarefa: uma branch antiga pode ter versionado um arquivo com esse nome.
 pub(super) fn check_commits(repo: &Repository, wt: &TaskWorktree) -> Result<(), GitError> {
     let listed = listed(repo)?;
     if listed.is_empty() {
@@ -401,16 +421,27 @@ pub(super) fn check_commits(repo: &Repository, wt: &TaskWorktree) -> Result<(), 
         .flatten()
         .filter_map(|id| repo.find_commit(id).ok())
         .collect();
+    // Sem a hora, confere todos.
+    let made = std::fs::metadata(repo.path().join(LIST)).and_then(|m| m.modified()).ok();
+    let made = made.and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |at| at.as_secs() as i64);
     let mut walk = repo.revwalk()?;
     walk.push_head()?;
+    for commit in merge_heads(repo)? {
+        walk.push(commit.id())?;
+    }
     for commit in &known {
         walk.hide(commit.id())?;
     }
     let trees = known.iter().map(|commit| commit.tree()).collect::<Result<Vec<_>, _>>()?;
     let listed: Vec<&Path> = listed.iter().map(Path::new).filter(|path| !trees.iter().any(|tree| tree.get_path(path).is_ok())).collect();
     for id in walk {
-        let tree = repo.find_commit(id?)?.tree()?;
-        if let Some(path) = listed.iter().find(|path| tree.get_path(path).is_ok()) {
+        let commit = repo.find_commit(id?)?;
+        if commit.time().seconds() < made {
+            continue;
+        }
+        let tree = commit.tree()?;
+        let has = |path: &&&Path| tree.get_path(path).is_ok_and(|entry| entry.kind() != Some(ObjectType::Tree));
+        if let Some(path) = listed.iter().find(has) {
             return Err(GitError::Invalid(format!(
                 "um commit da tarefa tem {}, copiado do projeto pelo `{FILE}` e que não deve sair da sua máquina. Continue a tarefa pedindo ao agent \
                  para tirá-lo do histórico da branch (refazer os commits sem ele)",
@@ -661,6 +692,95 @@ mod tests {
         let base = raw.find_object(Oid::from_str(&wt.base).unwrap(), None).unwrap();
         raw.reset(&base, git2::ResetType::Soft, None).unwrap();
         merge(&wt, "trabalho").unwrap();
+    }
+
+    /// Um commit com a árvore de `parent` e estas mudanças (`None` apaga), sem mexer em branch nenhuma.
+    fn commit_on(repo: &Repository, parent: Oid, changes: &[(&str, Option<&str>)], at: i64) -> Oid {
+        let parent = repo.find_commit(parent).unwrap();
+        let base = parent.tree().unwrap();
+        let mut tree = repo.treebuilder(Some(&base)).unwrap();
+        for (path, text) in changes {
+            match text {
+                Some(text) => drop(tree.insert(path, repo.blob(text.as_bytes()).unwrap(), 0o100644).unwrap()),
+                None => tree.remove(path).unwrap(),
+            }
+        }
+        let tree = repo.find_tree(tree.write().unwrap()).unwrap();
+        let who = git2::Signature::new("Teste", "teste@example.com", &git2::Time::new(at, 0)).unwrap();
+        repo.commit(None, &who, &who, "outro lado", &tree, &[&parent]).unwrap()
+    }
+
+    fn start_merge(repo: &Repository, theirs: Oid) {
+        repo.merge(&[&repo.find_annotated_commit(theirs).unwrap()], None, None).unwrap();
+    }
+
+    #[test]
+    fn copiado_no_outro_lado_de_um_merge_sem_commit_nao_e_mesclado() {
+        let (_scene, wt) = Scene::with_env();
+        let raw = Repository::open(&wt.path).unwrap();
+        let now = chrono::Utc::now().timestamp() + 1;
+        let leaked = commit_on(&raw, Oid::from_str(&wt.base).unwrap(), &[(".env", Some("SEGREDO=1\n")), ("l.txt", Some("l\n"))], now);
+        start_merge(&raw, commit_on(&raw, leaked, &[(".env", None)], now));
+        assert!(paths(review(&wt).unwrap()).contains(&"l.txt".to_owned()));
+        for refused in [merge_check(&wt).map(drop), merge(&wt, "trabalho").map(drop), commit_work(&wt, "trabalho")] {
+            assert!(refused.unwrap_err().to_string().contains(".env"));
+        }
+    }
+
+    #[test]
+    fn copiado_num_commit_nao_aparece_no_diff_do_turno_com_um_merge_em_conflito() {
+        let (_scene, wt) = Scene::with_env();
+        let before = snapshot_tree(&wt).unwrap();
+        let dir = Path::new(&wt.path);
+        let raw = Repository::open(dir).unwrap();
+        put(dir, ".gitignore", "");
+        put(dir, "a.txt", "meu\n");
+        commit(&raw, "com o .env");
+        start_merge(&raw, commit_on(&raw, Oid::from_str(&wt.base).unwrap(), &[("a.txt", Some("deles\n"))], chrono::Utc::now().timestamp()));
+        assert!(raw.index().unwrap().has_conflicts());
+        assert_eq!(paths(review_since(&wt, &before).unwrap()), [".gitignore", "a.txt"]);
+    }
+
+    #[test]
+    fn branch_antiga_que_versionava_o_arquivo_pode_ser_mesclada() {
+        let scene = Scene::new(&[(".env", "ANTIGO=1\n"), ("a.txt", "a\n")], &[]);
+        let project = Repository::open(&scene.root).unwrap();
+        let old = commit_on(&project, project.head().unwrap().target().unwrap(), &[("antigo.txt", Some("x\n"))], 1_000_000_000);
+        std::fs::remove_file(scene.root.join(".env")).unwrap();
+        put(&scene.root, ".gitignore", ".env\n");
+        put(&scene.root, FILE, ".env\n");
+        commit(&project, "tira o .env");
+        put(&scene.root, ".env", "SEGREDO=1\n");
+        let wt = scene.worktree("a");
+        assert_eq!(copy_included(&wt).unwrap().copied, [".env"]);
+        start_merge(&Repository::open(&wt.path).unwrap(), old);
+        assert_eq!(paths(review(&wt).unwrap()), ["antigo.txt"]);
+        let tree = project.find_commit(merge(&wt, "trabalho").unwrap()).unwrap().tree().unwrap();
+        assert!(tree.get_path(Path::new(".env")).is_err() && tree.get_path(Path::new("antigo.txt")).is_ok());
+    }
+
+    #[test]
+    fn pasta_no_lugar_de_um_copiado_e_trabalho_do_agent() {
+        let (scene, wt) = Scene::with_env();
+        let dir = Path::new(&wt.path);
+        std::fs::remove_file(dir.join(".env")).unwrap();
+        put(dir, ".gitignore", "");
+        put(dir, ".env/novo.txt", "n\n");
+        assert_eq!(paths(review(&wt).unwrap()), [".env/novo.txt", ".gitignore"]);
+        std::fs::remove_file(scene.root.join(".env")).unwrap();
+        merge(&wt, "trabalho").unwrap();
+        assert_eq!(std::fs::read_to_string(scene.root.join(".env/novo.txt")).unwrap(), "n\n");
+    }
+
+    #[test]
+    fn worktree_cadastrada_como_projeto_tambem_nao_mostra_o_copiado() {
+        let (_scene, wt) = Scene::with_env();
+        let dir = Path::new(&wt.path);
+        put(dir, ".gitignore", "");
+        assert_eq!(paths(crate::git::working_changes(dir).unwrap().unwrap()), [".gitignore"]);
+        assert!(!crate::git::file_index(dir).unwrap().0.contains(&".env".to_owned()));
+        let (status, _) = crate::git::file_status(dir).unwrap().unwrap();
+        assert_eq!(status.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), [".gitignore"]);
     }
 
     #[test]

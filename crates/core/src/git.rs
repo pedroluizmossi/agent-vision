@@ -534,16 +534,16 @@ pub fn review(wt: &TaskWorktree) -> Result<TaskReview, GitError> {
 /// ODB do git, sem mexer no índice nem no HEAD. Serve como base para o diff do próximo turno.
 pub fn snapshot_tree(wt: &TaskWorktree) -> Result<String, GitError> {
     let start = start_point(wt).or_else(|_| Oid::from_str(&wt.base))?;
-    Ok(current_tree(&include::open_from(&wt.path, start)?)?.to_string())
+    Ok(current_tree(&include::open_from(&wt.path, start)?, start)?.to_string())
 }
 
 /// Árvore com o conteúdo atual da pasta de `repo` (arquivos novos inclusive), montada num índice só em memória. Um
-/// repositório dentro da pasta entra como o commit em que está, como num submódulo.
-fn current_tree(repo: &Repository) -> Result<Oid, GitError> {
+/// repositório dentro da pasta entra como o commit em que está, como num submódulo. `start`: o commit de onde a tarefa parte.
+fn current_tree(repo: &Repository, start: Oid) -> Result<Oid, GitError> {
     let mut index = repo.index()?;
     if index.has_conflicts() {
         // Um merge pela metade não vira árvore: vale o que está na pasta.
-        index.read_tree(&repo.head()?.peel_to_tree()?)?;
+        include::read_head(repo, &mut index, start)?;
     }
     let nested = nested_repositories(repo)?;
     index.add_all(["*"], IndexAddOption::DEFAULT, Some(&mut |path: &Path, _: &[u8]| {
@@ -639,7 +639,7 @@ pub fn review_since(wt: &TaskWorktree, tree_oid: &str) -> Result<TaskReview, Git
         }
         tree = repo.find_tree(moved.write_tree_to(&repo)?)?;
     }
-    let now = repo.find_tree(current_tree(&repo)?)?;
+    let now = repo.find_tree(current_tree(&repo, start)?)?;
     summarize(repo.diff_tree_to_tree(Some(&tree), Some(&now), None)?, target_branch)
 }
 
@@ -669,6 +669,7 @@ pub fn working_changes(path: &Path) -> Result<Option<TaskReview>, GitError> {
         Err(e) if e.code() == ErrorCode::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
     };
+    include::hide_included(&repo)?;
     let Some(workdir) = repo.workdir() else {
         return Ok(None);
     };
@@ -1253,6 +1254,7 @@ pub fn file_index(path: &Path) -> anyhow::Result<(Vec<String>, bool)> {
     let Some(repo) = repo.filter(|r| r.workdir().is_some()) else {
         return Ok(walk_files(&path));
     };
+    include::hide_included(&repo)?;
     let workdir = repo.workdir().expect("filtrado acima").canonicalize()?;
     let prefix = path
         .strip_prefix(&workdir)
@@ -1302,6 +1304,7 @@ pub fn file_status(path: &Path) -> anyhow::Result<Option<(Vec<FileStatus>, bool)
         Err(e) if e.code() == ErrorCode::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
     };
+    include::hide_included(&repo)?;
     let Some(workdir) = repo.workdir() else { return Ok(None) };
     let prefix = path.strip_prefix(workdir.canonicalize()?).map(crate::paths::to_slash).unwrap_or_default();
     let prefix = if prefix.is_empty() { prefix } else { format!("{prefix}/") };
