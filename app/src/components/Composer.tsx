@@ -62,7 +62,7 @@ import { WrapUpCard } from "./WrapUpCard";
 import { returnToDraft, useTaskDraft, useTaskWorkspaceUpdate } from "@/lib/task-workspace";
 import { catalogName } from "@/lib/model-variants";
 import { ownText, returnedText } from "@/lib/own-text";
-import { answeredAsChosen, changedOptions, NO_OPTIONS, queuedEffort, type LastRequest, type TurnOptions } from "@/lib/task-chat";
+import { answeredAsChosen, changedOptions, NO_OPTIONS, queuedEffort, rewoundMessage, type LastRequest, type Resend, type TurnOptions } from "@/lib/task-chat";
 import { registerComposeFiles } from "@/lib/mcp-apps";
 import { ComposerLine, LineAutonomy } from "./ComposerLine";
 import {
@@ -101,6 +101,7 @@ export function Composer({
   messages = [],
   continuing: continuation = null,
   onContinuingChange,
+  answering: opened,
 }: {
   task: Task;
   /** Numa janela estreita (o painel do assistente). */
@@ -113,7 +114,7 @@ export function Composer({
   history: string[];
   lastRequest: LastRequest | null;
   closed: boolean;
-  onSend: (text: string, attachments: Attachment[], options: TurnOptions, question?: number) => Promise<unknown>;
+  onSend: (text: string, attachments: Attachment[], options: TurnOptions, question?: number, resend?: Resend) => Promise<unknown>;
   /** A conversa: dela sai o pedido de permissão aberto, que fica no lugar do campo. */
   messages?: ReadonlyArray<UIMessage>;
   /**
@@ -122,6 +123,8 @@ export function Composer({
    */
   continuing?: BotContinuation | null;
   onContinuingChange?: (next: BotContinuation | null) => void;
+  /** A pergunta pela qual um aviso abriu a conversa: o campo a responde e ganha o foco. `null`: a do fim do turno. */
+  answering?: { number: number | null };
 }) {
   const { t } = useTranslation();
   const running = !isIdle(task.status);
@@ -146,6 +149,11 @@ export function Composer({
   const keepKey = (number: number) => `${task.id}#${number}`;
   const keepOf = (number: number) => keeps[keepKey(number)] ?? NOT_KEPT;
   const setKeep = (number: number, next: Keep) => setKeeps((all) => ({ ...all, [keepKey(number)]: next }));
+  useEffect(() => {
+    if (!opened) return;
+    if (opened.number != null) setChoice({ task: task.id, number: opened.number });
+    requestAnimationFrame(() => formRef.current?.querySelector<HTMLTextAreaElement>(".av-message-box textarea")?.focus());
+  }, [opened, task.id]);
   const tree = useTaskTree(task).data;
   const plan = useMemo(
     () => planOf(messages, { task, subtasks: tree?.filter((other) => other.id !== task.id && isBelow(tree, other, task.id)) }),
@@ -243,14 +251,14 @@ export function Composer({
   /** Devolve ao campo o que não foi, antes do que foi digitado enquanto o envio corria. */
   const giveBack = (value: string, images = 0) => setText([value, shiftImageMarks(textRef.current, images)].filter((part) => part.trim()).join("\n\n"));
 
-  const deliver = async (value: string, attachments: Attachment[], turn: TurnOptions, restore: () => void, withContext = false, question?: number) => {
+  const deliver = async (value: string, attachments: Attachment[], turn: TurnOptions, restore: () => void, withContext = false, question?: number, resend?: Resend) => {
     setSending(true);
     setError(null);
     try {
       const rule = question != null && questions.find((q) => q.number === question)?.rule;
       if (rule && keepOf(question!).on
         && await keepRule({ text: rule, owner: keepOf(question!).owner, said: value, taskId: task.id })) setKeep(question!, NOT_KEPT);
-      await onSend(withContext ? await context.resolve(value) : value, attachments, turn, question);
+      await onSend(withContext ? await context.resolve(value) : value, attachments, turn, question, resend);
       if (withContext) context.clear();
       return true;
     } catch (e) {
@@ -329,10 +337,13 @@ export function Composer({
     const kept = draft.take();
     setText("");
     keys.reset();
-    void deliver(value, ready, turn, () => {
+    // De volta ao campo e sem edição, a mensagem do assistente ou do bot continua dele; mudada, passa a ser do usuário.
+    const back = rewoundMessage(events);
+    const same = back && !answering && !ready.length && !context.hasItems && back.text.trim() === value ? back : null;
+    void deliver(same?.text ?? value, ready, turn, () => {
       giveBack(value, imagesOf(kept).length);
       draft.restore(kept);
-    }, context.hasItems, answering?.number).then((sent) => {
+    }, context.hasItems, answering?.number, same?.resend).then((sent) => {
       if (sent) setOptions(running ? ({ effort: _, ...rest }) => rest : NO_OPTIONS);
     });
   };
@@ -412,7 +423,7 @@ export function Composer({
           <div>
             <Button
               className="text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 text-xs shadow-none"
-              onClick={() => void deliver(lastRequest.text, lastRequest.attachments, changedOptions(turnBase, options), () => {})
+              onClick={() => void deliver(lastRequest.text, lastRequest.attachments, changedOptions(turnBase, options), () => {}, false, undefined, lastRequest.resend)
                 .then((sent) => { if (sent) setOptions(NO_OPTIONS); })} disabled={sending}
             >
               <RotateCcwIcon aria-hidden className="size-3.5" /> {t("task.composer.retry")}
@@ -578,7 +589,8 @@ function useStop(task: Task, takeBack: (text: string) => void) {
     if (busy || !can || isIdle(task.status)) return;
     setBusy(true);
     try {
-      const back = (task.queue ?? []).filter((item) => !item.attachments?.length);
+      // A do assistente ou de um bot fica na fila, parada: no campo, ela viraria texto do usuário.
+      const back = (task.queue ?? []).filter((item) => !item.attachments?.length && !item.author);
       if (back.length) {
         // Só volta para a caixa o que de fato saiu da fila: o que o daemon recusou seguiria na fila e seria
         // enviado duas vezes.
@@ -682,7 +694,9 @@ function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => voi
         {queue.map((item, i) => (
           <li key={item.id} data-flip-id={item.id} className="bg-muted flex items-center gap-2 rounded-md px-3 py-1.5 text-sm">
             <QueuedText text={item.text} />
-            {item.from && <span className="text-muted-fg shrink-0 text-xs">{t("transcript.fromParent")}</span>}
+            {item.author
+              ? <span className="text-muted-fg shrink-0 text-xs">{[item.author.name, item.author.approved && t("transcript.author.approved")].filter(Boolean).join(", ")}</span>
+              : item.from && <span className="text-muted-fg shrink-0 text-xs">{t("transcript.fromParent")}</span>}
             {item.at_turn_end && task.status === "running" && (
               <span role="status" className="text-muted-fg shrink-0 text-xs" title={t("task.queue.atTurnEndHint", { agent: AGENT_LABEL[task.agent] })}>
                 {t("task.queue.atTurnEnd")}

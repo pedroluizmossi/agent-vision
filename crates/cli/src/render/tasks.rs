@@ -384,7 +384,7 @@ pub fn search_text(results: &[av_core::SearchResult], color: bool) -> String {
                 .replace('\n', " ")
                 .replace(av_core::store::MARK_START, on)
                 .replace(av_core::store::MARK_END, off);
-            let _ = writeln!(out, "    {:<11} {snippet}", hit_text(&hit.kind));
+            let _ = writeln!(out, "    {:<11} {snippet}", hit.author.as_deref().unwrap_or_else(|| hit_text(&hit.kind)));
         }
     }
     out

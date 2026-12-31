@@ -591,6 +591,8 @@ export interface MessageOptions {
   panel?: { id: string; values: unknown };
   /** Na fila, entra no turno em andamento assim que o agent puder ler (ADR 0073). */
   enter_turn?: boolean;
+  /** Repete a mensagem que tem este `seq`: o daemon mantém quem a escreveu (ADR 0114). */
+  resend?: number;
 }
 
 export type BusMessage =

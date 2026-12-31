@@ -60,6 +60,7 @@ import { Onboarding } from "@/components/Onboarding";
 import { useSummaryReminder } from "@/lib/summary-reminder";
 import type { SubagentRoute } from "@/components/SubagentScope";
 import { conversationRoute } from "@/lib/chats";
+import { useNoticeOpener } from "@/lib/notice-open";
 import { lazyScreen as createLazyScreen } from "@/lib/lazy-screen";
 import {
   useDaemonSync,
@@ -104,6 +105,7 @@ import { isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
 import { Workbench } from "@/components/workbench/Workbench";
 import { WorkbenchSplitPane } from "@/components/workbench/SplitPane";
 import { WorkbenchTabs } from "@/components/workbench/WorkbenchTabs";
+import { screenChanged } from "@/lib/workspaces";
 import { PlanPulse } from "@/components/PlanPulse";
 
 // Telas secundárias carregam sob demanda: ficam fora do pedaço principal do bundle.
@@ -187,6 +189,7 @@ function AppShell() {
   useDocumentTitle(settings.titleCounts, settings);
   useSummaryReminder(settings);
   const connection = useDaemonSync();
+  useNoticeOpener();
   useProviders();
   const storeUpdates = usePackageUpdates(settings, connection === "online");
   const layout = useLayout();
@@ -213,6 +216,7 @@ function AppShell() {
   const [startup] = useState(() => ({ restoring: restoresOtherPath(href) }));
   useLayoutEffect(() => {
     if (previousPath.current !== pathname) {
+      screenChanged();
       if (startup.restoring) startup.restoring = false;
       else if (fullscreen) panel.setMaximized(false);
     }

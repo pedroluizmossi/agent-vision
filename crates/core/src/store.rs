@@ -19,7 +19,7 @@ pub(crate) mod bots;
 mod catalog;
 mod changes;
 pub(crate) mod deliveries;
-mod events;
+pub(crate) mod events;
 mod filter;
 mod lock;
 pub(crate) mod notes;
@@ -379,6 +379,7 @@ impl Store {
         migrate_review(&conn)?;
         vault::init(&conn)?;
         workspaces::init(&conn)?;
+        events::init(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.
         conn.execute_batch("PRAGMA optimize = 0x10002;")?;
         Ok(Self {

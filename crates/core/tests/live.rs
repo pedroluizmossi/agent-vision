@@ -16,6 +16,8 @@
 //! `retirar` faz a CLI desistir do pedido (como um hook que respondeu antes), o `interrupt` também, e `cai` derruba o
 //! processo.
 //!
+//! A resposta é `feito`; com `duvida`, termina numa pergunta, e com `relata`, conta o que achou.
+//!
 //! "Enviar agora" (ADR 0030): a mensagem que chega com um turno no meio fica pendente (`queued`); o `interrupt` com
 //! `send_now` a põe no turno em andamento, que acaba com um `result` listando as duas. Sem ele, ela abre o turno
 //! seguinte.
@@ -194,7 +196,9 @@ turn() {
     say '{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_streaming","queued_turn_count":0,"errors":["[ede_diagnostic] interrompido"]}'
     say '{"type":"command_lifecycle","command_uuid":"'"$u"'","state":"cancelled"}'
   else
-    say '{"type":"result","subtype":"success","is_error":false,"result":"feito","terminal_reason":"completed","queued_turn_count":0,"user_message_uuids":["'"$u"'"],"total_cost_usd":0.01}'
+    said=feito
+    case "$2" in *duvida*) said="Pergunta: qual porta eu uso?" ;; *relata*) said="achei três falhas" ;; esac
+    say '{"type":"result","subtype":"success","is_error":false,"result":"'"$said"'","terminal_reason":"completed","queued_turn_count":0,"user_message_uuids":["'"$u"'"],"total_cost_usd":0.01}'
     say '{"type":"command_lifecycle","command_uuid":"'"$u"'","state":"completed"}'
   fi
   case "$2" in *rajada*) spontaneous "o teste acabou" "logo depois" ;; esac
@@ -2157,6 +2161,211 @@ async fn esperando_so_o_segundo_plano_o_achado_grave_abre_uma_resposta_e_o_medio
     s.mgr.cancel(parent).unwrap();
 }
 
+/// Os avisos de espera que entraram na conversa (ADR 0113), com o alvo de cada um.
+fn watched(s: &Live, id: Uuid) -> Vec<Uuid> {
+    let items = |e| if let EventKind::Watched { items } = e { items } else { Vec::new() };
+    s.events(id).into_iter().flat_map(items).map(|i| i.target).collect()
+}
+
+/// Uma tarefa em andamento que `waiter` acompanha. O nome não tem palavra que a CLI falsa obedeça: o aviso o cita.
+async fn watch_other(s: &Live, waiter: Uuid) -> Uuid {
+    let _ = std::fs::remove_file(s.dir.path().join("go"));
+    let target = s.submit("espera");
+    s.mgr.rename_task(target, Some("alvo".into())).unwrap();
+    s.says(target, "trabalhando").await;
+    assert!(matches!(s.mgr.watch(waiter, &target.to_string(), None).unwrap(), av_core::manager::Watching::Waiting(_)));
+    target
+}
+
+async fn paused(s: &Live, id: Uuid) -> Task {
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_aviso_da_espera_entra_na_conversa_que_so_espera_um_servidor() {
+    let s = Live::new(limits(4));
+    let watching = tokio::spawn(s.mgr.clone().run_watches());
+    let waiter = s.submit("segundo-plano");
+    paused(&s, waiter).await;
+    let target = watch_other(&s, waiter).await;
+    s.mark("go");
+    wait(|| !watched(&s, waiter).is_empty()).await;
+    s.says_times(waiter, "trabalhando", 2).await;
+    let task = paused(&s, waiter).await;
+    assert_eq!((task.status, task.turns, task.asked_by_user), (TaskStatus::Running, 1, false));
+    // O servidor segue vivo, e o aviso não se repete.
+    assert!(!s.lines("controls").contains(&"stop_task".to_string()));
+    assert_eq!(s.mgr.background_command(waiter, "bg1").unwrap().command.as_deref(), Some("npm run dev"));
+    for _ in 0..3 {
+        s.mgr.sweep_watches(None);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(s.mgr.watches(waiter).unwrap().is_empty());
+    s.mark("bg-done");
+    let done = s.settled(waiter).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!((done.turns, watched(&s, waiter), received(&s, "pediu para acompanhar")), (1, vec![target], 1));
+    assert_eq!((s.mgr.get_task(waiter).unwrap().turns, s.opens()), (1, (2, 0)));
+    watching.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_aviso_da_espera_nao_responde_a_pergunta_feita_antes_da_pausa() {
+    let s = Live::new(limits(4));
+    let watching = tokio::spawn(s.mgr.clone().run_watches());
+    let waiter = s.submit("segundo-plano duvida");
+    paused(&s, waiter).await;
+    let target = watch_other(&s, waiter).await;
+    s.mark("go");
+    s.settled(target).await;
+    for _ in 0..3 {
+        s.mgr.sweep_watches(None);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(watched(&s, waiter).is_empty() && received(&s, "pediu para acompanhar") == 0);
+    assert_eq!(s.mgr.watches(waiter).unwrap().len(), 1, "o aviso continua guardado");
+    // Respondida, o aviso sai sozinho, depois da mensagem do usuário.
+    s.mgr.queue_message(waiter, "a 8080".into(), Vec::new()).unwrap();
+    wait(|| watched(&s, waiter) == [target]).await;
+    assert_eq!((received(&s, "a 8080"), s.mgr.get_task(waiter).unwrap().turns), (1, 1));
+    s.mgr.cancel(waiter).unwrap();
+    watching.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cada_aviso_na_pausa_conta_no_teto_e_a_mensagem_do_usuario_recomeca() {
+    let s = Live::new(limits(4));
+    let watching = tokio::spawn(s.mgr.clone().run_watches());
+    let waiter = s.submit("segundo-plano");
+    paused(&s, waiter).await;
+    for n in 1..=10 {
+        watch_other(&s, waiter).await;
+        s.mark("go");
+        wait(|| watched(&s, waiter).len() == n).await;
+        s.says_times(waiter, "trabalhando", n + 1).await;
+        paused(&s, waiter).await;
+    }
+    assert_eq!(s.mgr.get_task(waiter).unwrap().turns, 1);
+    let _ = std::fs::remove_file(s.dir.path().join("go"));
+    let other = s.submit("espera");
+    let refused = s.mgr.watch(waiter, &other.to_string(), None).unwrap_err().to_string();
+    assert!(refused.contains("sem mensagem do usuário"), "{refused}");
+    s.mgr.queue_message(waiter, "pode seguir".into(), Vec::new()).unwrap();
+    s.says_times(waiter, "trabalhando", 12).await;
+    paused(&s, waiter).await;
+    assert!(s.mgr.watch(waiter, &other.to_string(), None).is_ok());
+    s.mark("go");
+    s.mgr.cancel(waiter).unwrap();
+    watching.abort();
+}
+
+/// O daemon caiu e subiu de novo com o mesmo banco.
+async fn restarted(s: Live, limits: Limits) -> Live {
+    s.mgr.shutdown().await;
+    let Live { dir, mgr } = s;
+    drop(mgr);
+    let bins = HashMap::from([(AgentKind::ClaudeCode, av_fake_cli::program(&dir.path().join("claude")))]);
+    // O `Runner` ainda segura a trava do banco por um instante.
+    wait(|| Store::open(&dir.path().join("av.db")).is_ok()).await;
+    let mgr = Manager::with_limits(Store::open(&dir.path().join("av.db")).unwrap(), bins, limits).unwrap();
+    Live { dir, mgr }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_queda_do_daemon_nao_perde_o_que_a_subtarefa_ja_tinha_respondido() {
+    // Com o pai parado, a entrega abre um turno nele; com o pai também cortado, ela sai depois do turno seguinte dele.
+    for parent_running in [false, true] {
+        let s = Live::new(limits(4));
+        let parent = s.submit("espera");
+        s.says(parent, "trabalhando").await;
+        let (answered, cut) = (delegate(&s, parent, "segundo-plano relata"), delegate(&s, parent, "preso"));
+        paused(&s, answered).await;
+        s.says(cut, "trabalhando").await;
+        if !parent_running {
+            s.mark("go");
+            until(&s.mgr, parent, |t| t.status == TaskStatus::Waiting).await;
+        }
+        let s = restarted(s, limits(4)).await;
+        let child = s.mgr.get_task(answered).unwrap();
+        assert_eq!((child.status, child.summary.as_deref()), (TaskStatus::Failed, Some("interrompida: o daemon foi reiniciado")));
+        s.mark("go");
+        s.mgr.resume_deliveries();
+        if parent_running {
+            s.mgr.send_message(parent, "oi".into()).unwrap();
+        }
+        wait(|| mail(&s, parent).iter().map(|(items, _)| items).sum::<usize>() == 2).await;
+        let sent = || s.lines("messages").into_iter().filter(|l| l.contains("Subtarefas que você delegou")).collect::<String>();
+        wait(|| sent().matches("interrompida: o daemon foi reiniciado").count() == 2).await;
+        let sent = sent();
+        assert_eq!((sent.matches("achei três falhas").count(), sent.matches("possivelmente parcial").count()), (1, 1), "{sent}");
+        let short = &answered.simple().to_string()[..8];
+        assert!(sent.contains(&format!("{short} antes da queda")), "{sent}");
+        // Quem lê pela ferramenta também a recebe.
+        let read = av_core::orchestration::call(&s.mgr, parent, "result", &serde_json::json!({ "id": answered })).await.unwrap();
+        let read: serde_json::Value = serde_json::from_str(&read).unwrap();
+        assert_eq!((read["status"].as_str(), read["partial_answer"]["text"].as_str()), (Some("failed"), Some("achei três falhas")));
+        let read = av_core::orchestration::call(&s.mgr, parent, "result", &serde_json::json!({ "id": cut })).await.unwrap();
+        assert!(!read.contains("partial_answer"), "{read}");
+        s.mgr.shutdown().await;
+    }
+}
+
+/// O pedido que ainda esperava vaga na segunda queda não teve resposta: a do turno anterior não é dele.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_segunda_queda_nao_traz_a_resposta_do_turno_anterior() {
+    use av_core::orchestration::call;
+    let s = Live::new(limits(4));
+    let parent = s.submit("espera pai");
+    s.says(parent, "trabalhando").await;
+    let child = delegate(&s, parent, "segundo-plano relata");
+    paused(&s, child).await;
+    let one = Limits { max_active: 1, ..limits(4) };
+    let s = restarted(s, one).await;
+    let read = async |s: &Live| call(&s.mgr, parent, "result", &serde_json::json!({ "id": child })).await.unwrap();
+    assert!(read(&s).await.contains("achei três falhas"));
+    s.mgr.send_message(parent, "espera de novo".into()).unwrap();
+    s.says_times(parent, "trabalhando", 2).await;
+    let busy = delegate(&s, parent, "espera irmã");
+    s.says(busy, "trabalhando").await;
+    call(&s.mgr, parent, "send", &serde_json::json!({ "id": child, "message": "outro pedido" })).await.unwrap();
+    assert_eq!(s.mgr.get_task(child).unwrap().status, TaskStatus::Queued);
+    let s = restarted(s, one).await;
+    let task = s.mgr.get_task(child).unwrap();
+    assert_eq!((task.turns, task.summary.as_deref()), (2, Some("interrompida: o daemon foi reiniciado")));
+    let read = read(&s).await;
+    assert!(!read.contains("partial_answer") && !read.contains("achei três falhas"), "{read}");
+    s.mgr.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn wait_e_result_dizem_que_a_subtarefa_ja_respondeu_e_so_falta_um_comando() {
+    use av_core::orchestration::call;
+    let s = Live::new(limits(4));
+    let parent = s.submit("espera pai");
+    s.says(parent, "trabalhando").await;
+    let (answered, busy) = (delegate(&s, parent, "segundo-plano relata"), delegate(&s, parent, "espera filha"));
+    paused(&s, answered).await;
+    s.says(busy, "trabalhando").await;
+    let read: serde_json::Value =
+        serde_json::from_str(&call(&s.mgr, parent, "wait", &serde_json::json!({ "timeout_seconds": 1 })).await.unwrap()).unwrap();
+    assert_eq!((read["tasks"].as_array().map(Vec::len), read["pending"].as_u64()), (Some(0), Some(2)), "a parcial não é o resultado");
+    let row = |id: Uuid| read["waiting"].as_array().unwrap().iter().find(|t| t["id"] == serde_json::json!(id)).unwrap().clone();
+    let result: serde_json::Value =
+        serde_json::from_str(&call(&s.mgr, parent, "result", &serde_json::json!({ "id": answered })).await.unwrap()).unwrap();
+    for seen in [row(answered), result] {
+        assert_eq!((seen["status"].as_str(), &seen["only_waits"]["commands"]), (Some("running"), &serde_json::json!(["servidor"])), "{seen}");
+        assert!(seen["only_waits"]["seconds"].as_u64().is_some_and(|secs| secs < 60), "{seen}");
+        assert!(seen["only_waits"]["note"].as_str().unwrap().contains("ainda pode mudar"), "{seen}");
+    }
+    assert!(row(busy).get("only_waits").is_none(), "{read}");
+    // O comando acabou e a resposta mudou: agora sim é o resultado.
+    s.mark("bg-done");
+    s.settled(answered).await;
+    let read = call(&s.mgr, parent, "result", &serde_json::json!({ "id": answered })).await.unwrap();
+    assert!(read.contains("segundo plano visto") && !read.contains("only_waits"), "{read}");
+    s.mgr.cancel(parent).unwrap();
+}
+
 /// O aviso entra no turno e o achado grave acorda o pai parado, com o Claude Code de verdade no pai e uma filha falsa.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "chama o Claude Code de verdade e gasta"]
@@ -2395,6 +2604,12 @@ async fn a_mensagem_do_assistente_entra_no_turno_de_uma_tarefa_rodando() {
         let task = s.settled(id).await;
         assert_eq!((task.status, task.turns, task.queue.len()), (TaskStatus::Completed, 1, 0), "{own}");
         assert_eq!(s.user_messages(id), ["etapas", "olha isto"], "{own}");
+        // Quem escreveu fica no log. A CLI lê isso antes do texto, menos na tarefa que a conversa delegou, que já responde a ela.
+        let (from, author) = s.events(id).into_iter().rev().find_map(|e| match e { EventKind::UserMessage { from, author, .. } => Some((from, author)), _ => None }).unwrap();
+        let author = author.unwrap();
+        assert_eq!((from, author.task, author.approved), (own.then_some(chat), chat, !own));
+        let read = s.lines("messages").into_iter().find(|m| m.contains("olha isto")).unwrap();
+        assert_eq!(read.contains("O usuário aprovou o envio"), !own, "{read}");
         assistant_got(&s, chat, id, own).await;
     }
 }

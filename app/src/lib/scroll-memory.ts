@@ -43,6 +43,9 @@ export function rememberReading(taskId: string, el: HTMLElement) {
 /** A mensagem em que a leitura parou; nada quando a conversa estava no fim. */
 export const readingMessage = (taskId: string) => points.get(taskId)?.message;
 
+/** A próxima abertura da conversa vai ao fim dela. */
+export const forgetReading = (taskId: string) => void points.delete(taskId);
+
 export function restoreReading(taskId: string, el: HTMLElement) {
   const saved = points.get(taskId);
   if (!saved?.message) return;

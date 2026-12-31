@@ -405,8 +405,8 @@ fn bot_com_acento_em_outra_caixa_e_o_mesmo_bot() {
 fn bundle_antigo_com_modelos_de_tarefa_importa_o_resto_e_avisa() {
     // Um arquivo da 0.42: o primeiro modelo é o que ela exportava; o segundo está incompleto e não derruba a importação.
     let old: Bundle = serde_json::from_str(
-        r#"{"version":1,"presets":[{"name":"Testador","agent":"claude_code","delegates_to_names":[]}],"templates":[
-            {"name":"Rodar testes","agent":"codex","prompt":"rode {{pasta}}","project_path":"/x","preset":"Testador","role":null,
+        r#"{"version":1,"presets":[{"name":"Meu testador","agent":"claude_code","delegates_to_names":[]}],"templates":[
+            {"name":"Rodar testes","agent":"codex","prompt":"rode {{pasta}}","project_path":"/x","preset":"Meu testador","role":null,
              "model":null,"effort":null,"autonomy":"read_only","isolated":false},
             {"name":"Só o nome"}
         ],"favorite_prompts":["revise o PR"]}"#,
@@ -415,7 +415,7 @@ fn bundle_antigo_com_modelos_de_tarefa_importa_o_resto_e_avisa() {
     let target = manager();
     let report = bundle::import(&target, old).unwrap();
     assert_eq!((report.presets_created, report.favorites_added), (1, 1));
-    assert!(target.presets().unwrap().iter().any(|p| p.name == "Testador"));
+    assert!(target.presets().unwrap().iter().any(|p| p.name == "Meu testador"));
     assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
     assert!(report.warnings[0].contains("2 modelo(s) de tarefa") && report.warnings[0].contains("não existem mais"), "{:?}", report.warnings);
 }

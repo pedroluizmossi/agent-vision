@@ -383,3 +383,19 @@ test("se todos os terminados falharam, a linha não fala em zero concluídos", a
   const team = within(await screen.findByRole("listitem", { name: "migrar o banco" }));
   expect((await team.findByRole("button", { name: /4 falharam/ })).textContent).toBe("4 falharam");
 });
+
+test("na lista, a conversa entre equipes é uma linha em cada uma, e abre quem recebeu", async () => {
+  open();
+  const chat: Task = { ...base, id: "dddddddd-2222-3333-4444-555555555555", prompt: "coordenar" };
+  setup([base, chat]);
+  const node = (task: Task) => ({ kind: "task" as const, id: task.id });
+  vi.spyOn(api, "commsTree").mockImplementation(async (root) => ({ root, nodes: [], truncated: false, messages: [{
+    id: "authored:1", from: node(chat), from_name: "Assistente", to: node(base), to_name: null, body: "mescle", content: "text", status: "read", confidence: "exact",
+    handback: false, tag: "instruction", author: { kind: "assistant", task: chat.id, name: "Assistente", approved: true }, sent_at: "2026-11-24T00:00:00Z", delivered_at: null, read_at: null,
+  }] }));
+  for (const name of ["migrar o banco", "coordenar"]) {
+    expect(await within(await screen.findByRole("listitem", { name })).findByRole("button", { name: /coordenar → migrar o banco/ })).toBeTruthy();
+  }
+  fireEvent.click(screen.getAllByRole("button", { name: /coordenar → migrar o banco/ })[0]!);
+  expect(await screen.findByRole("complementary", { name: /migrar o banco/ })).toBeTruthy();
+});

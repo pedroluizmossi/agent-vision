@@ -54,7 +54,7 @@ use crate::problems::{ProblemKind, Remedy};
 use crate::providers::Capability;
 use crate::task_pull::PullText;
 use crate::work::WorkItem;
-use crate::model::{AgentKind, Autonomy, BusMessage, Preset, PresetInput, Project, ProjectScope, QueuedMessage, ServiceInput, ServicePrepare, Task, TaskFilter, TaskSpec, TaskStatus, WaitReason, Workspace};
+use crate::model::{AgentKind, AuthorKind, Autonomy, BusMessage, MessageAuthor, Preset, PresetInput, Project, ProjectScope, QueuedMessage, ServiceInput, ServicePrepare, Task, TaskFilter, TaskSpec, TaskStatus, WaitReason, Workspace};
 
 use super::{Manager, ManagerError, Result, SubmitOptions};
 
@@ -795,7 +795,7 @@ impl Manager {
         // Numa task própria: a CLI que desiste da chamada não larga uma publicação no meio nem o registro sem fim.
         let mgr = self.clone();
         tokio::spawn(crate::origin::carry(async move {
-            let outcome = mgr.assistant_execute(&conversation, &action.tool, &action.arguments).await;
+            let outcome = mgr.assistant_execute(&conversation, &action.tool, &action.arguments, false).await;
             mgr.assistant_finish(task, action.id, &outcome).await?;
             outcome
         }))
@@ -1230,8 +1230,8 @@ impl Manager {
     }
 
     /// Executa a mudança com os argumentos já conferidos por [`Self::assistant_prepare`]. Fora da trava da
-    /// conversa: mesclar, descartar e publicar esperam o git e o provedor.
-    async fn assistant_execute(&self, conversation: &Task, tool: &str, arguments: &Value) -> Result<String> {
+    /// conversa: mesclar, descartar e publicar esperam o git e o provedor. `approved`: o usuário clicou, e não só o nível deixou.
+    async fn assistant_execute(&self, conversation: &Task, tool: &str, arguments: &Value, approved: bool) -> Result<String> {
         let id = || arguments["id"].as_str().and_then(|id| id.parse::<Uuid>().ok()).ok_or_else(|| invalid("pedido sem tarefa"));
         let closed = |task: Task| compact(&json!({ "id": task.id, "status": task.status, "worktree": task.worktree.map(|wt| wt.state) }));
         match tool {
@@ -1252,13 +1252,25 @@ impl Manager {
             }
             _ => {
                 let (mgr, conversation, tool, arguments) = (self.clone(), conversation.clone(), tool.to_owned(), arguments.clone());
-                super::blocking_op(move || mgr.assistant_execute_now(&conversation, &tool, &arguments)).await
+                super::blocking_op(move || mgr.assistant_execute_now(&conversation, &tool, &arguments, approved)).await
             }
         }
     }
 
+    /// Quem assina o que `conversation` escreve a outra tarefa: a execução de um bot, ou uma conversa do assistente.
+    fn message_author(&self, conversation: &Task, approved: bool) -> MessageAuthor {
+        let bot = conversation.meta.get("bot.id").filter(|_| !assistant::is_conversation(conversation));
+        let name = match bot {
+            Some(_) => conversation.meta.get("bot.name").cloned(),
+            None => conversation.spec.preset_id.and_then(|id| self.presets().ok()?.into_iter().find(|p| p.id == id)).map(|p| p.name),
+        };
+        let (kind, fallback) = if bot.is_some() { (AuthorKind::Bot, "Bot") } else { (AuthorKind::Assistant, "Assistente") };
+        let name = name.filter(|name| !name.trim().is_empty()).unwrap_or_else(|| fallback.to_owned());
+        MessageAuthor { kind, task: conversation.id, name, approved }
+    }
+
     /// As mudanças que não esperam nada de fora.
-    fn assistant_execute_now(&self, conversation: &Task, tool: &str, arguments: &Value) -> Result<String> {
+    fn assistant_execute_now(&self, conversation: &Task, tool: &str, arguments: &Value, approved: bool) -> Result<String> {
         let uuid = |field: &str| arguments[field].as_str().and_then(|id| id.parse::<Uuid>().ok()).ok_or_else(|| invalid(format!("pedido sem `{field}`")));
         match tool {
             crate::direct::PROPOSE => self.approve_direct(conversation.id, arguments),
@@ -1353,8 +1365,9 @@ impl Manager {
             }
             "task_message" => {
                 let (id, message) = (uuid("id")?, required(arguments, "text")?.to_owned());
-                // Na subtarefa desta conversa a mensagem é dela, e o resultado volta a ela; nas outras, vale como a
-                // mensagem do usuário que aprovou. Rodando, nenhuma das duas é recusada: entra no turno ou na fila.
+                // Na subtarefa desta conversa a mensagem é dela, e o resultado volta a ela; nas outras, vale como uma
+                // mensagem do usuário, que a aprovou, com quem a escreveu ao lado. Rodando, nenhuma das duas é recusada: entra no turno ou na fila.
+                let author = self.message_author(conversation, approved);
                 let (task, queued) = if self.get_task(id)?.parent_id == Some(conversation.id) {
                     let sent = {
                         // A conversa pode estar parada (o pedido aprovado entre os turnos): vale a regra do pedido a
@@ -1363,12 +1376,12 @@ impl Manager {
                         if self.get_task(conversation.id)?.status == crate::model::TaskStatus::Cancelled {
                             return Err(invalid("a conversa foi cancelada: o resultado não teria para onde voltar"));
                         }
-                        self.send_or_queue_from(conversation.id, id, message)?
+                        self.send_or_queue_from(conversation.id, id, message, Some(author))?
                     };
                     self.deliver(conversation.id);
                     sent
                 } else {
-                    self.send_or_queue(id, message)?
+                    self.send_or_queue(id, message, author)?
                 };
                 let (delivery, note) = message_delivery(&task, queued.as_ref());
                 Ok(compact(&json!({ "id": task.id, "status": task.status, "delivery": delivery, "note": note, "queued": task.queue.len() })))
@@ -1428,7 +1441,7 @@ impl Manager {
                 self.remove_project(id)?;
                 Ok(compact(&json!({ "id": id, "removed": true })))
             }
-            other => self.execute_operation(conversation, other, arguments),
+            other => self.execute_operation(conversation, other, arguments, approved),
         }
     }
 
@@ -1621,7 +1634,7 @@ impl Manager {
         })
         .await?;
         if run {
-            let outcome = self.assistant_execute(&conversation, &found.tool, &found.arguments).await;
+            let outcome = self.assistant_execute(&conversation, &found.tool, &found.arguments, true).await;
             self.assistant_finish(task, action, &outcome).await?;
         }
         let mgr = self.clone();

@@ -350,7 +350,7 @@ mod tests {
     }
 
     fn user(text: &str) -> EventKind {
-        EventKind::UserMessage { text: text.into(), attachments: Vec::new(), message_id: None, from: None }
+        EventKind::UserMessage { text: text.into(), attachments: Vec::new(), message_id: None, from: None, author: None }
     }
 
     fn json(value: serde_json::Value) -> EventKind {
@@ -385,7 +385,7 @@ mod tests {
         assert!(!asked(vec![user(&format!("oi\n\n<command-results>\n{SAID}\n</command-results>"))]));
         assert!(asked(vec![user(&format!("{SAID}\n\n[Tela atual: Tarefas (/tasks)]"))]));
         // A mensagem de quem delegou, a de um turno que já acabou e o botão de um painel do agent.
-        let from = EventKind::UserMessage { text: SAID.into(), attachments: Vec::new(), message_id: None, from: Some(Uuid::nil()) };
+        let from = EventKind::UserMessage { text: SAID.into(), attachments: Vec::new(), message_id: None, from: Some(Uuid::nil()), author: None };
         assert!(!asked(vec![from]));
         let end = json(serde_json::json!({ "type": "result", "text": "ok", "is_error": false, "cost_usd": null, "duration_ms": null }));
         let status = |status: &str| json(serde_json::json!({ "type": "status", "status": status }));

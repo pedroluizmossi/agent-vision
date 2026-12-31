@@ -1,8 +1,8 @@
 import { cloneElement, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  Background, BackgroundVariant, ConnectionMode, Handle, MarkerType, Panel, Position, ReactFlow, ReactFlowProvider, useReactFlow,
-  type Edge, type Node, type NodeProps,
+  Background, BackgroundVariant, BaseEdge, ConnectionMode, Handle, MarkerType, Panel, Position, ReactFlow, ReactFlowProvider, useReactFlow,
+  type Edge, type EdgeProps, type Node, type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
 import type { TFunction } from "i18next";
@@ -12,7 +12,8 @@ import { AGENT_SHORT_LABEL, isSettled, type AgentMessage, type Task, type TaskSt
 import type { CommsReview } from "@/bindings/core";
 import { useNow } from "@/hooks/use-now";
 import { useElementWidth } from "@/hooks/use-element-width";
-import { commsFlow, messageLine, messagesOf, sameNode, USER_KEY, type CommsFlowCard, type CommsTreeItem } from "@/lib/comms";
+import { commsFlow, messageLine, messagesOf, receiverKey, sameNode, senderKey, USER_KEY, type CommsFlowCard, type CommsTreeItem } from "@/lib/comms";
+import { routeEdges, type Box, type Route } from "@/lib/edge-route";
 import { panelsAsText } from "@/lib/agent-panel-text";
 import { cx } from "@/lib/cx";
 import { costText, taskParts, useCostDisplay, type CostDisplay } from "@/lib/cost";
@@ -76,6 +77,8 @@ type CardNode = Node<{
 }, "agent">;
 
 const NEUTRAL_LINE = "color-mix(in oklab, var(--color-fg) 35%, var(--color-line))";
+// A conversa de lado atravessa a tela: mais forte, para dar para segui-la de um cartão ao outro.
+const TALK_LINE = "color-mix(in oklab, var(--color-fg) 65%, var(--color-line))";
 
 /** O estado que dá a cor do cartão no Ao vivo. Uma sessão ou um subagente da CLI só diz se está ativo; o usuário e o resumo não têm estado. */
 const stateOf = (card: CommsFlowCard, task: Task | null): TaskStatus | null => task?.status ?? (card.live?.active ? "running" : null);
@@ -83,13 +86,13 @@ const stateOf = (card: CommsFlowCard, task: Task | null): TaskStatus | null => t
 const isUser = (card: CommsFlowCard) => card.key === USER_KEY;
 const heightOf = (card: CommsFlowCard, narrow: boolean) => (isUser(card) || card.note ? USER_HEIGHT : narrow ? NARROW_HEIGHT : HEIGHT);
 
-function CardLine({ message, empty, icon, narrow }: { message: AgentMessage | null; empty: string; icon: ReactNode; narrow: boolean }) {
+function CardLine({ message, empty, icon, narrow, by }: { message: AgentMessage | null; empty: string; icon: ReactNode; narrow: boolean; by?: string }) {
   const { t } = useTranslation();
   const text = !message ? empty : message.content === "encrypted" ? t("comms.encrypted") : message.body ? messageLine(message.body) : t("comms.missing");
   return (
     <span className="flex min-w-0 items-start gap-1.5 text-xs leading-snug" title={message ? text : undefined}>
       {icon}
-      <span className={cx("min-w-0 wrap-anywhere", narrow ? "line-clamp-1" : "line-clamp-2", !message && "text-muted-fg")}>{text}</span>
+      <span className={cx("min-w-0 wrap-anywhere", narrow ? "line-clamp-1" : "line-clamp-2", !message && "text-muted-fg")}>{by && <strong className="font-semibold">{by}: </strong>}{text}</span>
     </span>
   );
 }
@@ -177,9 +180,10 @@ function AgentCard({ data: { card, link, label, cli, task, width, narrow, height
           <span className="text-muted-fg mt-auto text-xs">{card.live.source} · <Ago iso={card.live.at} /></span>
         </>
       )}
-      {!slim && !card.live && (
+      {card.outside && !task && <span className="text-muted-fg text-xs">{t("comms.flow.outside")}</span>}
+      {!slim && !card.live && !(card.outside && !task) && (
         <>
-          <CardLine narrow={narrow} message={card.ask} empty={task?.prompt ? messageLine(task.prompt) : t("comms.flow.noAsk")} icon={<CornerDownRightIcon aria-hidden className="text-muted-fg mt-px size-3.5 shrink-0" />} />
+          <CardLine narrow={narrow} message={card.ask} by={card.ask?.author && senderKey(card.ask) !== card.parent ? card.ask.author.name : undefined} empty={task?.prompt ? messageLine(task.prompt) : t("comms.flow.noAsk")} icon={<CornerDownRightIcon aria-hidden className="text-muted-fg mt-px size-3.5 shrink-0" />} />
           {waits ? (
             <span role="status" className="text-waiting flex items-center gap-1.5 pe-24 text-xs font-medium">
               <ShieldQuestionIcon aria-hidden className="size-3.5 shrink-0" />
@@ -230,6 +234,21 @@ function AgentCard({ data: { card, link, label, cli, task, width, narrow, height
 }
 
 export const nodeTypes = { agent: AgentCard };
+
+type TalkEdge = Edge<{ from: string; to: string; open: string; title: string; route?: Route }, "talk">;
+
+/** A conversa de lado, pelo caminho que desvia dos cartões. */
+function TalkLine({ id, data, label, labelStyle, labelBgStyle, labelBgPadding, style, markerStart, markerEnd, interactionWidth }: EdgeProps<TalkEdge>) {
+  return (
+    <g>
+      <title>{data!.title}</title>
+      <BaseEdge id={id} path={data!.route!.path} label={label} labelX={data!.route!.label.x} labelY={data!.route!.label.y}
+        {...{ labelStyle, labelBgStyle, labelBgPadding, style, markerStart, markerEnd, interactionWidth }} />
+    </g>
+  );
+}
+
+export const edgeTypes = { talk: TalkLine };
 
 /** Mais filhos sem ninguém embaixo do que isto dobram em duas fileiras, para o organograma não encolher até sumir. */
 const WRAP = 5;
@@ -300,13 +319,15 @@ interface FlowInput extends ReturnType<typeof commsFlow> {
 }
 
 /** Os cartões e as linhas do React Flow, com cada cartão na posição de `at`. */
-export function flowElements({ cards, talks, names, reviews, selection, onSelect, narrow, width, at, movable, byState = false, stalled, mode, t }: FlowInput & {
+export function flowElements({ cards, talks, names, reviews, selection, onSelect, narrow, width, at, movable, byState = false, avoid, stalled, mode, t }: FlowInput & {
   narrow: boolean;
   width: number;
   at: ReadonlyMap<string, { x: number; y: number }>;
   movable: boolean;
   /** No Ao vivo a cor diz o estado; no Fluxo, quem é o participante, como nas mensagens e nas Raias. */
   byState?: boolean;
+  /** O que mais há no desenho e as conversas de lado não podem cobrir. */
+  avoid?: readonly Box[];
   stalled?: (task: Task) => boolean;
   mode: CostDisplay;
   t: TFunction;
@@ -343,6 +364,15 @@ export function flowElements({ cards, talks, names, reviews, selection, onSelect
       },
     };
   });
+  const talkText = ({ messages }: { messages: AgentMessage[] }) => t("comms.treeMessages", { count: messages.length });
+  // No painel estreito as linhas passam pela margem da direita, onde não há cartão.
+  const routes = narrow ? [] : routeEdges(
+    new Map(cards.map((card) => [card.key, { ...at.get(card.key)!, width: CARD, height: heightOf(card, false) }])),
+    talks.map((talk) => ({ from: talk.from, to: talk.to, label: talkText(talk).length * 6 + 14 })), avoid,
+    // A descida de cada um que delegou.
+    cards.filter((card) => cards.some((other) => other.parent === card.key))
+      .map((card) => ({ x: at.get(card.key)!.x + CARD / 2 - 1, y: at.get(card.key)!.y + heightOf(card, false), width: 2, height: 47 })),
+  );
   const edges: Edge[] = [
     ...cards.filter((card) => card.parent !== null).map((card): Edge => {
       const task = taskOf(card);
@@ -373,26 +403,27 @@ export function flowElements({ cards, talks, names, reviews, selection, onSelect
         ...{ pathOptions: { offset: narrow ? 12 : 44, borderRadius: 8 } },
       }];
     }),
-    ...talks.map(({ from, to, messages }): Edge => {
-      const stroke = byState ? NEUTRAL_LINE : laneColor(cards.find((card) => card.key === from)!)["--chat" as keyof CSSProperties] as string;
-      const both = new Set(messages.map((m) => m.from && JSON.stringify(m.from))).size > 1;
+    ...talks.map(({ from, to, messages }, i): Edge => {
+      const stroke = byState ? TALK_LINE : laneColor(cards.find((card) => card.key === from)!)["--chat" as keyof CSSProperties] as string;
+      const both = new Set(messages.map(senderKey)).size > 1;
+      const last = messages.at(-1);
+      const name = (key: string) => labels[cards.findIndex((card) => card.key === key)]!;
       const arrow = { type: MarkerType.ArrowClosed, color: stroke };
-      // De lado no painel; no organograma, por baixo dos dois, ou direto do usuário para o topo do cartão.
-      const user = from === USER_KEY || to === USER_KEY;
-      // Um neto na mesma coluna do usuário: a linha dá a volta pela direita, e não por trás de quem está no meio.
-      const below = user && at.get(from)!.x === at.get(to)!.x;
+      const title = `${name(from)} ${both ? "↔" : "→"} ${name(to)}: ${talkText({ messages })}`;
       return {
-        id: `talk:${from}|${to}`, source: from, target: to, type: narrow || below || !user ? "smoothstep" : "default", data: { from, to },
-        sourceHandle: narrow || below ? "right" : from === USER_KEY ? "right" : user ? "top" : "bottom",
-        targetHandle: narrow || below ? "right" : to === USER_KEY ? "right" : user ? "top" : "bottom",
-        label: narrow ? count(messages.length) : t("comms.treeMessages", { count: messages.length }),
+        id: `talk:${from}|${to}`, source: from, target: to, type: narrow ? "smoothstep" : "talk",
+        // `open`: quem recebeu a última, para a tela que abre uma conversa em vez da troca.
+        data: { from, to, open: last ? receiverKey(last) : to, title, route: routes[i] }, ariaLabel: title,
+        sourceHandle: narrow ? "right" : "bottom", targetHandle: narrow ? "right" : "bottom",
+        label: narrow ? count(messages.length) : talkText({ messages }),
         labelStyle: { fill: "var(--color-fg)", fontSize: 11 },
         labelBgStyle: { fill: "var(--color-bg)" },
         labelBgPadding: [5, 3],
         interactionWidth: 24,
         style: { stroke, strokeWidth: 2, strokeDasharray: "5 4", cursor: "pointer" },
         markerEnd: arrow,
-        ...((narrow || below || !user) && { pathOptions: { offset: narrow ? 20 : below ? 64 : 28, borderRadius: 8 } }),
+        // Por fora de todos os cartões, inclusive dos mais recuados.
+        ...(narrow && { pathOptions: { offset: 20 + (deepest - Math.max(...cards.filter((card) => card.key === from || card.key === to).map((card) => card.depth))) * INDENT, borderRadius: 8 } }),
         ...(both && { markerStart: { ...arrow, orient: "auto-start-reverse" } }),
       };
     }),
@@ -420,7 +451,7 @@ function Chart({ narrow, width, ...input }: FlowInput & { narrow: boolean; width
   }, [flow, narrow, width, size]);
   return (
     <ReactFlow
-      style={THEME} nodes={nodes} edges={edges} nodeTypes={nodeTypes} connectionMode={ConnectionMode.Loose}
+      style={THEME} nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} connectionMode={ConnectionMode.Loose}
       minZoom={0.2} maxZoom={1.5} nodesConnectable={false} nodesFocusable={false} edgesFocusable={false}
       // No painel, o desenho cabe em tamanho real e a roda do mouse continua rolando a aba.
       panOnDrag={!narrow} zoomOnScroll={!narrow} zoomOnPinch={!narrow} zoomOnDoubleClick={!narrow} preventScrolling={!narrow}

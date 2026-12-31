@@ -39,7 +39,7 @@
 use std::path::PathBuf;
 
 use av_core::manager::{ServiceReply, ServiceRunner};
-use av_core::orchestration::{SERVICE_CONTROL, SERVICE_INSTRUCTIONS, SERVICE_TOOLS};
+use av_core::orchestration::{SERVICE_CONTROL, SERVICE_INSTRUCTIONS, SERVICE_TOOLS, SERVICE_WATCH_INSTRUCTIONS};
 use av_core::{Manager, Project, ServiceConfig};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
@@ -85,7 +85,11 @@ impl ToolSource for ServicesSource {
 
     fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
         Box::pin(async {
-            let mut catalog = SourceCatalog { instructions: Some(SERVICE_INSTRUCTIONS.to_owned()), ..Default::default() };
+            let mut guide = SERVICE_INSTRUCTIONS.to_owned();
+            if self.off("service_watch").is_none() {
+                guide = format!("{guide} {SERVICE_WATCH_INSTRUCTIONS}");
+            }
+            let mut catalog = SourceCatalog { instructions: Some(guide), ..Default::default() };
             for tool in SERVICE_TOOLS {
                 match self.off(tool.name) {
                     Some(reason) => catalog.skipped.push((tool.name.to_owned(), reason.to_owned())),
@@ -918,7 +922,10 @@ mod tests {
         // Fora da conversa que fala com o usuário, a ferramenta nem aparece.
         let off = ServicesSource { watch_off: Some("não fala com o usuário"), ..source(&s, Some(task.id), None) };
         assert!(off.call("service_watch", &name).await.is_err());
-        assert!(off.catalog().await.unwrap().skipped.iter().any(|(tool, _)| tool == "service_watch"));
+        let catalog = off.catalog().await.unwrap();
+        assert!(catalog.skipped.iter().any(|(tool, _)| tool == "service_watch"));
+        // O texto não cita a ferramenta que não vem.
+        assert!(!catalog.instructions.unwrap().contains("service_watch"));
     }
 
     #[test]

@@ -5,13 +5,16 @@
 //!   barramento atrasa o aviso até a próxima volta, e não o perde.
 //! - **A espera não segura a conversa:** ela continua concluída. O alvo não é trabalho dela.
 //! - **A vez é do usuário:** com mensagem na fila, turno aberto, pergunta sem resposta, projeto pausado ou a conversa em falha,
-//!   o aviso espera. Os que ficarem prontos juntos vão num turno só. Cancelar ou encerrar a conversa retira as esperas dela.
+//!   o aviso espera. Os que ficarem prontos juntos vão numa mensagem só. Cancelar ou encerrar a conversa retira as esperas dela.
+//! - **A conversa que já respondeu e só espera um comando em segundo plano** também é avisada (ADR 0113): ela segue `running`, e o
+//!   aviso entra no turno pelo `Runner` ([`Manager::with_watches`]), como a mensagem do usuário e o resultado de uma subtarefa, sem
+//!   derrubar o comando. As travas são as mesmas, e a resposta que terminou numa pergunta segura o aviso.
 //! - **O reenvio automático é o mesmo trabalho:** entre a falha e ele (`Inner.retrying`) o aviso fica guardado, e a espera passa
 //!   para a tarefa nova ([`Manager::retry_settled`]). A marca é só da memória, como o reenvio: um reinício avisa a falha.
 //! - **Só o que a conversa já alcança** ([`Scope`]): o projeto dela, as pastas do espaço que ela recebeu e a própria árvore; a
 //!   conversa do assistente que alcança tudo, qualquer uma. O alvo fora disso responde o mesmo que um que não existe.
-//! - **Nenhum laço gasta sem fim:** duas conversas não esperam uma pela outra, e depois de [`MAX_CHAIN`] turnos seguidos
-//!   abertos por avisos só uma mensagem do usuário libera outra espera.
+//! - **Nenhum laço gasta sem fim:** duas conversas não esperam uma pela outra, e depois de [`MAX_CHAIN`] avisos seguidos
+//!   só uma mensagem do usuário libera outra espera.
 //! - **A queda de um serviço** (ADR 0082): o alcance e o estado do serviço são do daemon (`service_tools.rs`, `service.rs`), que
 //!   registra a espera ([`Manager::watch_service`]) e conta a queda ([`Manager::service_fell`]). O que o usuário ou alguém
 //!   parou não é queda. Depois disso vale tudo o que está aqui: o prazo, a vez do usuário e os limites.
@@ -29,7 +32,7 @@ use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
 
 use super::chat::TurnOrigin;
-use super::deliveries::short_summary;
+use super::deliveries::{Mail, short_summary};
 use super::projects::project_of;
 use super::{Manager, ManagerError, MessageOptions, Result};
 use crate::assistant::{self, Reach};
@@ -47,7 +50,7 @@ use crate::workflows::{WorkflowRun, WorkflowStepStatus};
 const DEFAULT_MINUTES: u32 = 24 * 60;
 /// Maior prazo aceito, em minutos.
 const MAX_MINUTES: u32 = 7 * 24 * 60;
-/// Turnos seguidos que os avisos abrem numa conversa sem mensagem do usuário.
+/// Avisos seguidos que uma conversa recebe sem mensagem do usuário. Os que vão na mesma mensagem contam como um.
 const MAX_CHAIN: u32 = 10;
 /// Avisos que um turno leva de uma vez.
 const PER_TURN: usize = 10;
@@ -280,7 +283,7 @@ impl Manager {
             return Ok(());
         }
         Err(ManagerError::Conflict(format!(
-            "avisos já abriram {MAX_CHAIN} turnos seguidos nesta conversa sem mensagem do usuário: termine contando a ele o que falta"
+            "esta conversa já recebeu {MAX_CHAIN} avisos seguidos sem mensagem do usuário: termine contando a ele o que falta"
         )))
     }
 
@@ -554,20 +557,73 @@ impl Manager {
 
     fn deliver_watches_locked(&self, waiter: Uuid) -> Result<()> {
         let store = &self.inner.store;
+        let Some((task, items)) = self.ready_notices(waiter)? else { return Ok(()) };
+        // Já respondeu e só espera um comando: quem escreve no processo dela é o `Runner`.
+        if task.status == TaskStatus::Running && task.waiting == Some(WaitReason::Background) {
+            self.poke(waiter);
+            return Ok(());
+        }
+        let stopped = matches!(task.status, TaskStatus::Failed | TaskStatus::Cancelled);
+        if !task.status.is_idle() || stopped || task.asking || self.engaged(waiter) {
+            return Ok(());
+        }
+        match self.send_locked(waiter, watch_text(&items), MessageOptions::default(), TurnOrigin::Watches(items)) {
+            Ok(_) | Err(ManagerError::Busy(_)) => Ok(()),
+            Err(e) => {
+                tracing::warn!(task = %waiter, "aviso de espera retido: {e}");
+                store.hold_watches(waiter, &e.to_string())?;
+                self.publish(BusMessage::TaskWatches { task_id: waiter });
+                Ok(())
+            }
+        }
+    }
+
+    /// Entrega a `send` os avisos prontos de `id`, que já respondeu e só espera o segundo plano: `true` se ele escreveu na CLI. O
+    /// `Runner` já conferiu que a CLI está quieta; aqui ficam as travas de um aviso, também a da pergunta sem resposta.
+    pub(super) fn with_watches(&self, id: Uuid, send: impl FnOnce(&Mail) -> bool) -> Result<bool> {
+        let _claim = self.inner.claims.lock(id);
+        let store = &self.inner.store;
+        let Some((task, items)) = self.ready_notices(id)? else { return Ok(false) };
+        let asked = store.turn_answer(id)?.is_some_and(|answer| crate::model::asks_question(&answer.text));
+        if asked || self.has_open_question(id) || self.check_plan_running(&task).is_err() {
+            return Ok(false);
+        }
+        // Marcados antes de escrever: o alvo que voltou a trabalhar neste instante não gera um aviso agora e outro depois.
+        if !store.enter_watches(id, task.turns, &items.iter().map(|i| i.watch).collect::<Vec<_>>())? {
+            return Ok(false);
+        }
+        let mail = Mail { text: watch_text(&items), event: EventKind::Watched { items } };
+        if !send(&mail) {
+            store.unsend_watches(id)?;
+            return Ok(false);
+        }
+        self.publish(BusMessage::TaskWatches { task_id: id });
+        Ok(true)
+    }
+
+    /// O usuário falou no meio do turno de `id`: os avisos seguidos recomeçam a contar.
+    pub(super) fn user_spoke(&self, id: Uuid) {
+        if let Err(e) = self.inner.store.restart_watch_chain(id) {
+            tracing::warn!(task = %id, "não deu para recomeçar a conta dos avisos: {e:#}");
+        }
+    }
+
+    /// A conversa e os avisos prontos para ela, se nem o usuário nem uma pausa do projeto vêm antes. Com `claims` seguro.
+    fn ready_notices(&self, waiter: Uuid) -> Result<Option<(Task, Vec<WatchItem>)>> {
+        let store = &self.inner.store;
         let mut ready = store.ready_watches(waiter, PER_TURN)?;
         {
             let retrying = self.inner.retrying.lock().unwrap();
             ready.retain(|(watch, _)| watch.outcome != Some(WatchOutcome::Failed) || !retrying.contains(&watch.target));
         }
-        let Some(task) = store.get_task(waiter)?.filter(|_| !ready.is_empty()) else { return Ok(()) };
+        let Some(task) = store.get_task(waiter)?.filter(|_| !ready.is_empty()) else { return Ok(None) };
         // Encerrada no meio do turno em que o agent ainda pediu a espera.
         if task.closed_at.is_some() {
             self.drop_watches(waiter);
-            return Ok(());
+            return Ok(None);
         }
-        let stopped = matches!(task.status, TaskStatus::Failed | TaskStatus::Cancelled);
-        if !task.status.is_idle() || stopped || task.asking || !task.queue.is_empty() || self.engaged(waiter) || self.paused_for(&task) {
-            return Ok(());
+        if !task.queue.is_empty() || self.paused_for(&task) {
+            return Ok(None);
         }
         let items: Vec<WatchItem> = ready
             .into_iter()
@@ -583,15 +639,7 @@ impl Manager {
                 })
             })
             .collect();
-        match self.send_locked(waiter, watch_text(&items), MessageOptions::default(), TurnOrigin::Watches(items)) {
-            Ok(_) | Err(ManagerError::Busy(_)) => Ok(()),
-            Err(e) => {
-                tracing::warn!(task = %waiter, "aviso de espera retido: {e}");
-                store.hold_watches(waiter, &e.to_string())?;
-                self.publish(BusMessage::TaskWatches { task_id: waiter });
-                Ok(())
-            }
-        }
+        Ok(Some((task, items)))
     }
 
     /// O reenvio automático de `failed` começou (`retry`) ou não vai haver: quem esperava segue a tarefa nova, ou é avisado

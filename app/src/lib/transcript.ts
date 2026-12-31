@@ -18,7 +18,7 @@ import type {
   TurnNote,
   PlanItem,
 } from "@/api";
-import type { ToolPatch } from "@/bindings/core";
+import type { MessageAuthor, ToolPatch } from "@/bindings/core";
 
 /** Um pedido de permissão de ferramenta (ADR 0028): aberto enquanto não tem `decision`. */
 export interface PermissionEntry {
@@ -79,6 +79,8 @@ export interface TranscriptMetadata {
   attachments?: Attachment[];
   /** A tarefa que delegou esta mandou a mensagem no meio do turno (ADR 0094). */
   from?: string;
+  /** O assistente ou o bot que a escreveu: `role` segue `user`, porque é um pedido ao agent, mas não é do usuário (ADR 0114). */
+  author?: MessageAuthor;
   /** A mensagem veio da tarefa aberta no terminal, não da conversa do app. */
   terminal?: boolean;
   /** Primeira mensagem depois de a conversa trocar de lugar: a tela põe um divisor antes dela. */
@@ -218,8 +220,8 @@ export function createTranscript() {
           role: "user",
           parts: [{ type: "text", content: e.text }],
           createdAt: new Date(e.ts),
-          ...(e.attachments?.length || e.from || (e.message_id && messages.length)
-            ? { metadata: { ...(e.from && { from: e.from }), ...(e.attachments?.length && { attachments: e.attachments }), ...(e.message_id && messages.length > 0 && { rewindTo: e.seq }) } }
+          ...(e.attachments?.length || e.from || e.author || (e.message_id && messages.length)
+            ? { metadata: { ...(e.from && { from: e.from }), ...(e.author && { author: e.author }), ...(e.attachments?.length && { attachments: e.attachments }), ...(e.message_id && messages.length > 0 && { rewindTo: e.seq }) } }
             : {}),
         });
         break;
@@ -605,7 +607,7 @@ export function userHistory(messages: ReadonlyArray<UIMessage>): string[] {
   const out: string[] = [];
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
-    if (m.role !== "user") continue;
+    if (m.role !== "user" || metadataOf(m)?.author) continue;
     const whole = messageText(m);
     const text = isDaemonText(whole) ? "" : ownText(whole).trim();
     if (text && !seen.has(text)) {

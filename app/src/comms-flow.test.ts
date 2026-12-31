@@ -40,14 +40,16 @@ function elements(byState?: boolean) {
     narrow: false, width: 0, at: chartPositions(cards), movable: !!byState, byState, mode: "spent", t: ((key: string) => key) as never,
   });
   return {
-    cards, talk: edges.find((edge) => edge.id.startsWith("talk:"))!.style!.stroke,
+    cards, label: edges.find((edge) => edge.id.startsWith("talk:"))!.ariaLabel, talk: edges.find((edge) => edge.id.startsWith("talk:"))!.style!.stroke,
     tone: Object.fromEntries(nodes.map(({ id, data }) => [id, (data.tone as Record<string, string>)["--chat"]])),
     calm: nodes.filter(({ data }) => data.calm).map(({ id }) => id),
   };
 }
 
 test("no Ao vivo a cor do cartão é a do estado, e quem não tem estado fica neutro", () => {
-  const { tone, calm, talk } = elements(true);
+  const { tone, calm, talk, label } = elements(true);
+  // Sem isto, o React Flow leria os ids das duas pontas.
+  expect(label).toBe("running → queued: comms.treeMessages");
   for (const status of STATUSES) expect(tone[status]).toBe(`var(--color-${status})`);
   expect(tone.ativa).toBe(tone.running);
   for (const key of ["user", "resumo", "parada"]) expect(tone[key]).toBe("var(--color-muted-fg)");

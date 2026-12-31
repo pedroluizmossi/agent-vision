@@ -110,7 +110,7 @@ while IFS= read -r line; do
           echo '{"type":"auto_retry_start","attempt":2,"maxAttempts":10,"delayMs":992.5,"errorMessage":"500 fora do ar"}'
           ( while [ ! -f "$ctl/go" ]; do pause 0.05; done; say voltou; finish stop; result completed ) & ;;
         *espera*|*corrida*|*comando*) mode=$line; say trabalhando ;;
-        *fundo*) mode=$line; say 'deixei rodando'; rest
+        *fundo*) mode=$line; case "$line" in *duvida*) say 'Pergunta: qual porta?' ;; *) say 'deixei rodando' ;; esac; rest
           ( while [ ! -f "$ctl/go" ]; do pause 0.05; done; echo '{"type":"agent_start"}'; say acabou; finish stop; result completed ) & ;;
         *) say pronto; finish stop; result completed ;;
       esac ;;
@@ -785,6 +785,40 @@ async fn o_aviso_de_uma_espera_abre_um_turno_em_cada_cli() {
         assert_eq!(told, [target], "{agent:?}");
         let sent = s.lines("messages").into_iter().find(|l| l.contains("terminou bem")).unwrap();
         assert!(sent.contains("li no meio") && sent.contains("não é uma mensagem do usuário"), "{agent:?}: {sent}");
+        watching.abort();
+    }
+}
+
+/// Com um comando em segundo plano vivo, o aviso entra no mesmo turno (ADR 0113), também na CLI que o deixa aberto.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_aviso_de_uma_espera_entra_na_pausa_de_cada_cli() {
+    for (agent, prompt) in [(AgentKind::Codex, "fundo"), (AgentKind::Omp, "fundo"), (AgentKind::Agy, "fundo"), (AgentKind::Omp, "fundo duvida")] {
+        let s = Cli::new(agent);
+        let watching = tokio::spawn(s.mgr.clone().run_watches());
+        let (waiter, target) = (s.submit(prompt), s.submit("espera"));
+        until(&s.mgr, waiter, |t| t.waiting == Some(WaitReason::Background)).await;
+        s.says(target, "trabalhando").await;
+        s.mgr.rename_task(target, Some("alvo".into())).unwrap();
+        s.mgr.watch(waiter, &target.to_string(), None).unwrap();
+        s.send_now(target, "olha isto");
+        s.settled(target, 1).await;
+        let told = || s.events(waiter).iter().filter(|e| matches!(e, EventKind::Watched { .. })).count();
+        if prompt.contains("duvida") {
+            s.mgr.sweep_watches(None);
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert_eq!(told(), 0, "{agent:?}: a pergunta espera o usuário");
+            s.mgr.cancel(waiter).unwrap();
+        } else {
+            // Só o Oh My Pi espera sem fechar a resposta (`adapters::live::rests_mid_turn`).
+            assert_eq!(results(&s.events(waiter)) > 0, agent != AgentKind::Omp, "{agent:?}");
+            s.wait(|_| told() == 1).await;
+            s.says(waiter, if agent == AgentKind::Omp { "li parado" } else { "resposta 2" }).await;
+            let task = until(&s.mgr, waiter, |t| t.waiting == Some(WaitReason::Background)).await;
+            assert_eq!((task.status, task.turns), (TaskStatus::Running, 1), "{agent:?}");
+            s.mark("go");
+            assert_eq!(s.settled(waiter, 1).await.status, TaskStatus::Completed, "{agent:?}");
+            assert!(told() == 1 && s.mgr.watches(waiter).unwrap().is_empty(), "{agent:?}");
+        }
         watching.abort();
     }
 }

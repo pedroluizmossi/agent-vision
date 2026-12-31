@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use av_core::assistant::{ActionState, AssistantLevel, DecidedBy, MAX_PENDING, META_ROLE, ROLE_CONVERSATION};
 use av_core::bots::{Bot, BotInput, BotLinkInput, BotRunInput, LinkEdit, RunSource};
-use av_core::{AgentKind, Autonomy, Manager, ManagerError, PresetInput, Project, Store, SubmitOptions, Task, TaskFilter, TaskSpec, TaskStatus};
+use av_core::{AgentKind, AuthorKind, Autonomy, EventKind, Manager, MessageAuthor, ManagerError, PresetInput, Project, Store, SubmitOptions, Task, TaskFilter, TaskSpec, TaskStatus};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -304,4 +304,6 @@ async fn a_mensagem_aprovada_chega_a_uma_tarefa_que_ainda_roda() {
     let task = until(&s.mgr, id, |t| t.turns == 2 && t.status.is_settled()).await;
     assert!(task.queue.is_empty());
     assert_eq!(s.mgr.get_task(run.id).unwrap().turns, run.turns, "a resposta não volta ao bot");
+    let author = s.mgr.events(id, None).unwrap().into_iter().rev().find_map(|e| match e.kind { EventKind::UserMessage { author, .. } => Some(author), _ => None }).flatten();
+    assert_eq!(author, Some(MessageAuthor { kind: AuthorKind::Bot, task: run.id, name: "Cuida do CI".into(), approved: true }));
 }

@@ -3,12 +3,11 @@ import { APPROVALS_KEY, freshBotRequest, invalidateAssistantActions, mayCloseReq
 import { useEffect, useState } from "react";
 import i18next from "i18next";
 import { QueryClient, notifyManager, queryOptions, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { notifyApproval, notifyCostAlert, notifyTaskFinished, notifyWorkflow, notifyWorkItemChanges } from "@/lib/notify";
-import { api, isIdle, isSettled, type BusMessage, type PendingApproval, type Task, type TaskEvent, type TaskPartial, type ToolsReport } from "@/api";
+import { knownTask, notifyRequest, notifyWorkflow, notifyWorkItemChanges, taskNotices } from "@/lib/notify";
+import { api, isIdle, type BusMessage, type PendingApproval, type TaskEvent, type TaskPartial, type ToolsReport } from "@/api";
 import { takeEarlySocket } from "@/lib/early";
-import { openQuestions } from "@/lib/asked-question";
 import { refreshTaskCommands } from "@/lib/command-results";
-import { COMMS_KEY } from "@/lib/comms";
+import { COMMS_KEY, refreshComms } from "@/lib/comms";
 import { invalidateSessions } from "@/lib/session-sync";
 import { codexFileChanges } from "@/lib/work-summary";
 import { upsertJob, useJobTransitions } from "@/lib/jobs";
@@ -23,7 +22,7 @@ import { WORKFLOWS_KEY } from "@/lib/workflows";
 import { upsertLimits } from "@/lib/limits";
 import type { AgentLimits } from "@/api";
 import { ACTIVITY_TAIL, keys } from "./cache";
-import { eventsQuery, cachedTask } from "./tasks";
+import { eventsQuery } from "./tasks";
 import { daemonProcess } from "./process";
 import { invalidateProjects, invalidateProviders } from "./projects";
 import { workflowKeys } from "./workflows";
@@ -169,7 +168,7 @@ async function refreshRequests(qc: QueryClient, taskId: string, told: Set<string
   const fresh = freshBotRequest(before, qc.getQueryData<PendingApproval[]>(APPROVALS_KEY), taskId);
   if (!fresh || told.has(fresh.action.id)) return;
   told.add(fresh.action.id);
-  notifyApproval(fresh.task, fresh.action.summary);
+  notifyRequest(qc, fresh.task, fresh.action);
 }
 
 function invalidateBusQueries(qc: QueryClient) {
@@ -289,6 +288,7 @@ export function useDaemonSync(): Connection {
     const recover = conversationRecovery(qc, partials, () => disposed);
     // Os pedidos de bots já avisados: dois avisos do daemon seguidos leem a mesma lista.
     const told = new Set<string>();
+    const notices = taskNotices(qc);
     // A última lista enviada nesta conexão; `null` força o envio (conexão nova).
     let watched: string | null = null;
 
@@ -337,7 +337,7 @@ export function useDaemonSync(): Connection {
             [{ kind: bus.kind, at: new Date().toISOString() }, ...(old ?? []).slice(0, 5)]);
         }
         if (bus.kind === "task_updated") {
-          const before = qc.getQueryData<Task | null>(keys.task(bus.data.id)) ?? cachedTask(qc, bus.data.id);
+          const before = knownTask(qc, bus.data.id) ?? undefined;
           upsertTask(qc, bus.data);
           if (isIdle(bus.data.status)) {
             partials.clear(bus.data.id);
@@ -346,22 +346,12 @@ export function useDaemonSync(): Connection {
             }
           }
           if (mayCloseRequest(before, bus.data, qc.getQueryData(APPROVALS_KEY))) void qc.invalidateQueries({ queryKey: APPROVALS_KEY });
-          // Só avisa a transição que este cliente viu acontecer, não o que já estava parado.
-          if (before && !isSettled(before.status)) notifyTaskFinished(bus.data);
-          if (before) notifyCostAlert(bus.data, before);
-          // O pedido de permissão que este cliente viu abrir (ADR 0028): o agent está parado esperando o usuário.
-          if (before && before.waiting !== "permission" && bus.data.waiting === "permission") notifyApproval(bus.data);
-          // Uma pergunta que o agent acabou de registrar, sem parar o trabalho.
-          if (before && !isIdle(bus.data.status) && !bus.data.parent_id) {
-            const known = new Set(openQuestions(before).map((q) => q.number));
-            const fresh = openQuestions(bus.data).find((q) => !known.has(q.number));
-            if (fresh) notifyApproval(bus.data, fresh.text);
-          }
+          if (before) notices.changed(before, bus.data);
         }
         else if (bus.kind === "task_event") {
           appendEvent(qc, partials, bus.data, recover);
           // A mensagem que entra no meio do turno não muda a tarefa, e a comunicação a mostra.
-          if (bus.data.type === "user_message") void qc.invalidateQueries({ queryKey: [COMMS_KEY], predicate: (q) => String(q.queryKey[2]).startsWith("task:") });
+          if (bus.data.type === "user_message") void refreshComms(qc, [bus.data.task_id, bus.data.author?.task]);
         }
         else if (bus.kind === "task_partial") partials.push(bus.data);
         else if (bus.kind === "task_deleted") {
@@ -463,6 +453,7 @@ export function useDaemonSync(): Connection {
     });
     return () => {
       disposed = true;
+      notices.stop();
       stopListening();
       partials.cancel();
       unwatch();
