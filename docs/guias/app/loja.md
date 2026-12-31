@@ -37,6 +37,9 @@ plugin, **Aparece em** diz em que lugares do app ele entra, como uma faixa na co
 
 A loja não mostra estrelas nem número de downloads: não há um servidor nosso para contar.
 
+Para ver os pacotes sem o app, ou mandar o link de um para alguém, abra a [Loja no site](https://pedroluizmossi.github.io/agent-vision/loja.html). Ela lê o mesmo
+catálogo, mas não instala nada.
+
 ### Coleções
 
 Uma coleção junta pacotes que funcionam bem juntos, como o **Kit de revisão**. A página dela diz por que cada um está ali.
