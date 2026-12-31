@@ -102,6 +102,20 @@ test("a pergunta de um chat também entra, e aceita uma resposta escrita", async
   expect(field.value).toBe("use a 8080");
 });
 
+test("a resposta escrita na caixa continua lá depois de fechar e abrir", async () => {
+  tasks = [];
+  chats = [chat];
+  renderAt();
+  await openInbox("1 aguardando você");
+  const field = (await row("conversa solta")).getByRole("textbox", { name: "Outra resposta" }) as HTMLInputElement;
+  fireEvent.input(field, { target: { value: "use a 8080, mas só em dev" } });
+  await openInbox("1 aguardando você");
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Outra resposta" })).toBeNull());
+  await openInbox("1 aguardando você");
+  const back = (await row("conversa solta")).getByRole("textbox", { name: "Outra resposta" }) as HTMLInputElement;
+  expect(back.value).toBe("use a 8080, mas só em dev");
+});
+
 test("a pergunta de uma subtarefa só leva à conversa, e dispensar tira da lista", async () => {
   tasks = [child];
   renderAt();
