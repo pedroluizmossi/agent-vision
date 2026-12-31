@@ -36,6 +36,9 @@ function joinSources(projects: Project[], infos: (IntegrationInfo[] | undefined)
   return [...sources.values()];
 }
 
+/** A busca ignora os filtros da Entrada: procura em todos os itens abertos da fonte. */
+const searchFilters = (info: IntegrationInfo): WorkItemFilters => ({ ...(info.mine && { mine: false }), ...(info.sprint && { sprint: false }) });
+
 /** A Entrada: os itens abertos das fontes dos projetos que ainda não viraram item planejado. */
 export function useInbox(projects: Project[], index: WorkIndex, { q, ready }: { q?: string; ready: boolean }) {
   const { t } = useTranslation();
@@ -64,7 +67,7 @@ export function useInbox(projects: Project[], index: WorkIndex, { q, ready }: { 
   const term = sourceQuery(q);
   const found = useQueries({
     queries: (term ? available : []).map(({ info, projectIds }) => {
-      const filters: WorkItemFilters = { ...(info.mine && { mine: false }), ...(info.sprint && { sprint: false }) };
+      const filters = searchFilters(info);
       return {
         queryKey: keys.workItems(projectIds[0]!, info.provider, term, filters),
         queryFn: ({ signal }: { signal: AbortSignal }): Promise<ListedWorkItem[]> =>
@@ -133,8 +136,13 @@ export function useInbox(projects: Project[], index: WorkIndex, { q, ready }: { 
     refreshing,
     refresh: async () => {
       setRefreshing(true);
-      const results = await Promise.allSettled(available.map(({ info, projectIds, filters }) =>
-        refresh.mutateAsync({ projectId: projectIds[0]!, provider: info.provider, q: "", filters })));
+      // Buscando, o que está na tela (e o erro, se houve) é da busca: ela também é refeita.
+      const results = await Promise.allSettled([
+        ...available.map(({ info, projectIds, filters }) =>
+          refresh.mutateAsync({ projectId: projectIds[0]!, provider: info.provider, q: "", filters })),
+        ...(term ? available : []).map(({ info, projectIds }) =>
+          refresh.mutateAsync({ projectId: projectIds[0]!, provider: info.provider, q: term, filters: searchFilters(info) })),
+      ]);
       setRefreshing(false);
       const failed = results.find((result) => result.status === "rejected");
       if (failed) toast.error(t("workItems.loadError"), { description: failed.reason instanceof Error ? failed.reason.message : undefined });

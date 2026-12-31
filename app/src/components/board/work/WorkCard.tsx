@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
 import type { PlannedWorkItem, Project } from "@/api";
@@ -38,7 +39,8 @@ export function ExternalNumber({ provider, id, url, label }: { provider: string;
   );
 }
 
-export function WorkCard({ item, index, project, current, onItem }: {
+/** Em `memo`: digitar na Entrada e arrastar um cartão refazem o quadro, mas não os cartões que não mudaram. */
+export const WorkCard = memo(function WorkCard({ item, index, project, current, onItem }: {
   item: PlannedWorkItem;
   index: WorkIndex;
   /** Presente quando o quadro mostra mais de um projeto. */
@@ -101,4 +103,4 @@ export function WorkCard({ item, index, project, current, onItem }: {
       </BoardCard>
     </WorkMenu>
   );
-}
+});

@@ -878,3 +878,18 @@ test("o clique direito na execução oferece as ações da mesma linha", async (
   fireEvent.click(await screen.findByRole("menuitem", { name: "Reenviar como nova" }));
   await waitFor(() => expect(retry).toHaveBeenCalledWith(failed.id));
 });
+
+test("um estado que não carrega avisa e tenta de novo, em vez de parecer vazio", async () => {
+  let down = true;
+  const answer = vi.mocked(api.tasks).getMockImplementation()!;
+  vi.mocked(api.tasks).mockImplementation(async (...args) => {
+    if (down && args[2]?.status) throw new Error("fora do ar");
+    return answer(...args);
+  });
+  renderApp("/board?view=executions");
+  const alert = (await screen.findByText("Não deu para carregar as tarefas do daemon.")).closest<HTMLElement>("[role=alert]")!;
+  down = false;
+  fireEvent.click(within(alert).getByRole("button", { name: "Tentar de novo" }));
+  await waitFor(() => expect(screen.queryByText("Não deu para carregar as tarefas do daemon.")).toBeNull());
+  expect(await screen.findByRole("link", { name: "migrador" })).toBeTruthy();
+});
