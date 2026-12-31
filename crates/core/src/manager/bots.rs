@@ -943,11 +943,16 @@ impl Manager {
             project_id: Some(bot.home_project.unwrap_or(project.id)),
             source: trigger.event.into(),
             schedule_id: None,
-            // O resultado do CI entra na chave: trocar o evento do gatilho não reaproveita a execução do outro no mesmo commit.
+            // O resultado do CI e o merge entram na chave: nenhum dos dois traz commit novo, e trocar o evento do gatilho não
+            // pode reaproveitar a execução do outro no mesmo commit.
             client_ref: Some(format!(
                 "bot:{}:{}:{}:{sha}{}",
                 bot.id, trigger.id, pull.pull.number,
-                if trigger.event.is_checks() { format!(":{}", RunSource::from(trigger.event).as_str()) } else { String::new() }
+                if trigger.event.is_checks() || trigger.event == TriggerEvent::PullMerged {
+                    format!(":{}", RunSource::from(trigger.event).as_str())
+                } else {
+                    String::new()
+                }
             )),
             pull: Some(pull.pull.clone()),
             parent_id: None,

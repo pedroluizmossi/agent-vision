@@ -447,6 +447,30 @@ async fn gatilhos_de_pr_nao_disparam_na_primeira_volta_e_disparam_uma_vez_cada()
 }
 
 #[tokio::test]
+async fn trocar_o_gatilho_para_pr_mesclado_abre_uma_execucao_propria_no_merge() {
+    let (mgr, t) = triggered();
+    open_pulls(&t.fake, &[(1, 'a')]);
+    assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty());
+    open_pulls(&t.fake, &[(1, 'a'), (3, 'c')]);
+    let fires = mgr.bot_watch_pulls(t.bot.id).await.unwrap();
+    let Ok(Opened::Task(opened)) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    wait_settled(&mgr, opened.id).await;
+
+    // O mesmo gatilho passa a ser "PR mesclado"; o PR 3 entra sem commit novo.
+    let merged = BotTriggerInput { id: Some(t.bot.triggers[0].id), event: TriggerEvent::PullMerged, enabled: Some(true), action: TriggerAction::Run, prompt: "Resuma o merge".into(), source: None, workflow: None };
+    mgr.save_bot(Some(t.bot.id), BotInput { name: "Revisor".into(), instructions: "Revise PRs.".into(), link_ids: t.bot.link_ids.clone(), triggers: vec![merged], ..BotInput::default() }).unwrap();
+    assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty(), "primeira volta do evento novo");
+    open_pulls(&t.fake, &[(1, 'a')]);
+    t.fake.respond("pulls/list merged", serde_json::json!({ "pulls": [provider::pull(3, "x", &"c".repeat(40))] }));
+    let fires = mgr.bot_watch_pulls(t.bot.id).await.unwrap();
+    assert_eq!(fired(&fires), vec![(TriggerEvent::PullMerged, 3)]);
+    let Ok(Opened::Task(run)) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    assert_ne!(run.id, opened.id, "o merge não é a execução de quando o PR abriu");
+    assert!(run.spec.prompt.starts_with("Resuma o merge"), "{}", run.spec.prompt);
+    wait_settled(&mgr, run.id).await;
+}
+
+#[tokio::test]
 async fn execucao_sem_ninguem_olhando_fica_abaixo_do_teto_dos_vinculos_e_do_projeto() {
     let Setup { mgr, source, docs, bot } = setup();
     let full = preset(&mgr, "Livre", Autonomy::Full);
