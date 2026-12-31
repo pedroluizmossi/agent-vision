@@ -9,6 +9,7 @@
 //! - a `notify_parent` e a `report_finding`, se a tarefa foi delegada por outra (`Manager::uses_parent_tools` e
 //!   `Manager::uses_findings`: a revisão pedida só recebe a segunda), com as que falam com as irmãs (`Manager::uses_sibling_tools`);
 //! - as `question_*`, se ela fala com o usuário (`Manager::asks_user`);
+//! - a `suggest_task` e a `wrap_up`, se ela fala com o usuário e ele deixou cada uma ligada (`Manager::closing_tools`);
 //! - as `watch*`, se ela pode acompanhar tarefas que não delegou (`Manager::uses_watches`, ADR 0079);
 //! - as de propor o plano, se é uma orquestração direta sem plano aprovado (`Manager::uses_direct_tools`, ADR 0076);
 //! - a `update_plan`, se a CLI usa a do agent-vision (`Manager::uses_plan_tool`);
@@ -45,7 +46,7 @@ use crate::tool_calls::{Measure, UNKNOWN, json_bytes};
 use crate::service_tools::ServicesSource;
 use crate::routes::{ApiResult, blocking, off_runtime};
 use crate::connections::{ConnectionSource, SkillsSource};
-use crate::tool_sources::{HttpServer, Orchestration, ParentSource, PlanSource, PluginTools, QuestionSource, ReviewSource, Skipped, TerminalOrchestration, ToolSource, Toolbox, WatchSource, text_result};
+use crate::tool_sources::{ClosingSource, HttpServer, Orchestration, ParentSource, PlanSource, PluginTools, QuestionSource, ReviewSource, Skipped, TerminalOrchestration, ToolSource, Toolbox, WatchSource, text_result};
 
 /// Revisão do protocolo usada quando o cliente não diz qual quer.
 const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -132,6 +133,8 @@ struct TaskRead {
     /// Orquestração direta à espera da aprovação do plano.
     direct: bool,
     watches: bool,
+    /// `Manager::closing_tools`.
+    closing: (bool, bool),
     /// As conexões que a tarefa usa, com a definição de agora.
     connections: Result<Vec<Connection>, av_core::ManagerError>,
     /// O projeto da pasta da tarefa, dono dos serviços que ela alcança (ADR 0032).
@@ -148,6 +151,7 @@ fn read_task(manager: &Manager, id: Uuid) -> Result<TaskRead, av_core::ManagerEr
         delegate: manager.can_delegate(&task),
         direct: manager.uses_direct_tools(&task),
         watches: manager.uses_watches(&task),
+        closing: manager.closing_tools(&task),
         connections: read_connections(manager, names),
         project: manager.project_for_dir(&task.spec.cwd).ok().flatten().map(|p| p.id),
         task,
@@ -170,7 +174,7 @@ pub(crate) async fn sources(s: &AppState, id: Uuid, token: Option<String>) -> As
 
 /// Monta as fontes a partir do que [`read_task`] leu.
 fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> Assembled {
-    let TaskRead { task, work_scope, coordinates, delegate, direct, watches, connections, project } = read;
+    let TaskRead { task, work_scope, coordinates, delegate, direct, watches, closing, connections, project } = read;
     let mut out = Assembled { sources: Vec::new(), delegate, skipped: Vec::new() };
     if delegate {
         out.sources.push(Box::new(Orchestration { manager: s.manager.clone(), task: id }));
@@ -199,6 +203,11 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
     }
     if Manager::asks_user(&task) {
         out.sources.push(Box::new(QuestionSource { manager: s.manager.clone(), task: id }));
+    }
+    if let (suggest, wrap_up) = closing
+        && (suggest || wrap_up)
+    {
+        out.sources.push(Box::new(ClosingSource { manager: s.manager.clone(), task: id, suggest, wrap_up }));
     }
     if watches {
         out.sources.push(Box::new(WatchSource { manager: s.manager.clone(), task: id }));

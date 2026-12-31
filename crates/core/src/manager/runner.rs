@@ -739,10 +739,14 @@ impl Runner {
         if status == TaskStatus::Failed {
             self.task.failure = self.failure_kind();
         }
+        off_runtime(|| super::turn_notes::mark_branch(&mut self.task));
         // O agent provavelmente mexeu nos arquivos: o próximo pedido relê o git.
         self.mgr.inner.git.clear();
         // Falha (não cancelamento) com tentativas sobrando: reenvia sozinha depois de esperar.
         let retries = status == TaskStatus::Failed && self.task.spec.auto_retry > 0 && self.task.turns == 1;
+        if status == TaskStatus::Failed {
+            off_runtime(|| self.mgr.plan_limit_resume(&mut self.task, retries));
+        }
         if retries {
             // Antes de gravar a falha: quem espera por esta tarefa segue o reenvio.
             self.mgr.inner.retrying.lock().unwrap().insert(id);
@@ -970,6 +974,13 @@ impl Runner {
                     }
                 }
                 Err(e) => tracing::warn!(task = %self.task.id, "a sessão nova abre sem as mensagens de antes: {e}"),
+            }
+        }
+        if !self.cli_turn && !self.missing_session && !self.turn.by_daemon() && adapters::live::split_command(&self.turn.prompt).is_none() {
+            let notes = off_runtime(|| self.mgr.turn_notes(self.task.id, &mut self.task.marks));
+            if !notes.is_empty() {
+                self.turn.prompt.push_str(&crate::turn_notes::text(&notes));
+                self.emit(EventKind::TurnNotes { notes });
             }
         }
         let mut notice = None;
@@ -1574,6 +1585,8 @@ impl Runner {
             return true;
         }
         if lt.ending.is_none() {
+            // A mensagem da fila abre uma resposta nova daqui, como no começo de um turno.
+            off_runtime(|| super::turn_notes::mark_branch(&mut self.task));
             self.set_waiting(Some(WaitReason::Background));
             let secs = self.mgr.limits().live_background_secs;
             lt.bg_deadline.get_or_insert_with(|| tokio::time::Instant::now() + Duration::from_secs(secs));
@@ -1898,8 +1911,14 @@ impl Runner {
         let sent_turn = std::cell::RefCell::new(None);
         // Depois de um `result`, a mensagem abre uma resposta nova; no meio de uma, ela só pode tirar a marca do usuário.
         let fresh = only.is_none() && !lt.resting && lt.entering.is_empty();
+        let mut marks = self.task.marks.clone();
+        let mut notes = Vec::new();
         let send = |item: &QueuedMessage| {
-            let Some(Fit { spec, turn, controls }) = fitted.take() else { return false };
+            let Some(Fit { spec, mut turn, controls }) = fitted.take() else { return false };
+            if fresh && adapters::live::split_command(&turn.prompt).is_none() {
+                notes = self.mgr.turn_notes(id, &mut marks);
+                turn.prompt.push_str(&crate::turn_notes::text(&notes));
+            }
             let line = if steers {
                 adapters::live::steer_message(spec.agent, &turn, &uuid, thread_id.as_deref(), turn_id.as_deref())
             } else {
@@ -1927,6 +1946,10 @@ impl Runner {
         }
         self.change_effort(effort);
         self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()), from: item.from });
+        self.task.marks = marks;
+        if !notes.is_empty() {
+            self.emit(EventKind::TurnNotes { notes });
+        }
         lt.mine = Some(uuid.clone());
         lt.awaiting = true;
         lt.started = false;

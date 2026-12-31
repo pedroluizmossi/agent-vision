@@ -245,6 +245,29 @@ Cancela uma pergunta sua que não faz mais sentido, ou que o usuário já respon
 | `id` | number | sim | O número da pergunta. |
 | `reason` | string | não | Por que, em uma frase. |
 
+## Sugestões e fecho
+
+A conversa que fala com o usuário (sem pai, que não é revisão, bot nem passo de workflow) recebe estas duas, cada uma com a opção dela em [Configurações](configuracoes-do-app.md#ajudas-ao-agent). No Oh My Pi elas saem por `av_call`. **Nenhuma ferramenta executa uma sugestão**: só o usuário, pelo cartão ou por `POST /api/tasks/{id}/suggestions/{number}` com o token mestre. Como aparecem na conversa: [Sugestões do agent](../guias/app/tarefa.md#sugestões-do-agent).
+
+### `suggest_task`
+
+Sugere ao usuário uma tarefa à parte: um erro, um risco ou uma melhoria que você notou e que não faz parte do que ele pediu. Vira um cartão na conversa, e só ele decide se abre uma tarefa nova, manda fazer aqui, guarda ou dispensa. Nada é executado, e você segue o seu trabalho. Só o que você viu de fato e vale o tempo dele: não use para o que falta do pedido, para pedir permissão nem para uma dúvida (`question_create`). Até 3 abertas; não repita uma que ele já resolveu.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `title` | string | sim | O que fazer, em até 100 caracteres, começando por um verbo. |
+| `reason` | string | sim | O que você viu e por que importa, em uma ou duas frases. |
+| `prompt` | string | sim | O pedido completo para quem for fazer, que não vê esta conversa: os arquivos, o problema, o que mudar e como conferir. Até 6.000 caracteres. |
+
+### `wrap_up`
+
+Fecha um trabalho de várias etapas com o resultado em uma frase e até 3 próximos passos, que o usuário põe no campo de mensagem com um clique. Chame uma vez, por último, junto da resposta final. Não chame numa pergunta, num pedido simples, com o trabalho pela metade ou quando nada natural vem em seguida. A resposta final continua sendo o seu texto: não repita nela os passos.
+
+| Parâmetro | Tipo | Obrigatório | Descrição |
+|---|---|---|---|
+| `summary` | string | sim | O que ficou pronto, em uma frase curta. |
+| `next_steps` | array de string | não | Até 3 pedidos que ele pode fazer em seguida, cada um numa frase curta escrita como se fosse dele ("Rode os testes de ponta a ponta"). |
+
 ## Esperas
 
 A conversa que fala com o usuário (sem pai, que não é revisão nem passo de workflow) recebe estas ferramentas para ser avisada de uma tarefa ou de um chat que ela não delegou (decisão 0079), menos com `AV_MAX_WATCHES=0`. No Oh My Pi elas saem por `av_call`. A só leitura as recebe quando já tem o MCP por outro motivo.

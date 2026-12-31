@@ -490,7 +490,7 @@ async fn espera_pedida_pelo_mcp_avisa_recusa_o_que_nao_alcanca_e_o_usuario_a_ret
         &dir.path().join("claude"),
         &format!(
             r#"prompt=$(cat)
-case "$prompt" in "["*) name=aviso ;; *) name=${{prompt%% *}} ;; esac
+case "$prompt" in "["*) name=aviso ;; *) name=${{prompt%%[[:space:]]*}} ;; esac
 echo '{{"type":"system","subtype":"init","session_id":"s-'$$'","model":"m"}}'
 while [ -d "{ctl}" ] && [ ! -f "{ctl}/go-$name" ]; do sleep 0.02; done
 echo '{{"type":"result","subtype":"success","is_error":false,"result":"feito: '"$name"'"}}'"#

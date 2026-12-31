@@ -91,6 +91,8 @@
 //!   `resume_interrupted` (manda `RESUME_MESSAGE` pela sessão).
 
 mod accounts;
+mod agent_helpers;
+pub use agent_helpers::{AgentHelpers, AgentHelpersPatch};
 mod avatars;
 mod bots;
 mod browse;
@@ -107,6 +109,8 @@ mod bot_registry;
 pub mod hub;
 mod conversation_links;
 mod jobs;
+mod limit_resume;
+pub use limit_resume::LIMIT_MESSAGE;
 mod limits;
 mod live;
 mod local_images;
@@ -134,10 +138,13 @@ mod settings;
 mod slots;
 mod stats;
 mod subtask_limits;
+mod suggestions;
+pub use suggestions::SUGGESTED_META;
 pub use subtask_limits::{PinnedLimits, SubtaskLimit, SubtaskLimits, SubtaskLimitsPatch};
 mod task_data;
 mod tasks;
 mod terminal;
+mod turn_notes;
 mod vault;
 mod service_prefs;
 mod watches;
@@ -323,6 +330,8 @@ struct Inner {
     cancelled_by: Mutex<HashMap<Uuid, crate::model::CancelledBy>>,
     /// Hora do último evento de cada tarefa com a CLI aberta (para achar agent parado).
     activity: Mutex<HashMap<Uuid, chrono::DateTime<Utc>>>,
+    /// Os servidores MCP que não abriram no processo vivo de cada tarefa ([`turn_notes`]). Trava folha.
+    mcp_down: Mutex<HashMap<Uuid, Vec<crate::turn_notes::NotedServer>>>,
     force_wake: tokio::sync::Notify,
     /// Avisa os `wait` de que chegou uma nota urgente (`notify_parent`).
     urgent_notes: tokio::sync::Notify,
@@ -893,6 +902,7 @@ impl Manager {
                 claims: KeyLocks::default(),
                 verifying: KeyLocks::default(),
                 send_now: Mutex::default(),
+                mcp_down: Mutex::default(),
                 cancelled_by: Mutex::default(),
                 merging: Mutex::default(),
                 subtask_slots: Default::default(),

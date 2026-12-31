@@ -21,6 +21,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/run-choice", get(run_choice))
         .route("/api/compaction", get(compaction_settings))
         .route("/api/compaction/{agent}", put(set_compaction))
+        .route("/api/agent-helpers", get(agent_helpers).put(set_agent_helpers))
         .route("/api/claude-code-mode", get(code_mode).put(set_code_mode))
         .route("/api/accounts/claude", get(claude_accounts).put(set_claude_accounts))
         .route("/api/accounts/claude/{account}/statusline", post(install_claude_statusline).delete(remove_claude_statusline))
@@ -41,6 +42,15 @@ struct CompactionBody {
 
 async fn set_compaction(State(s): State<AppState>, Path(agent): Path<av_core::AgentKind>, Json(body): Json<CompactionBody>) -> Response {
     respond(blocking(&s.manager, move |m| m.set_compaction(agent, body.tokens)).await)
+}
+
+/// As ajudas ao agent (avisos, volta depois do limite, sugestões e fecho): só do token mestre (sem linha em `scopes::ROUTES`).
+async fn agent_helpers(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| Ok(m.agent_helpers())).await)
+}
+
+async fn set_agent_helpers(State(s): State<AppState>, Json(patch): Json<av_core::manager::AgentHelpersPatch>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_agent_helpers(patch)).await)
 }
 
 /// O Code Mode das sessões novas do Claude Code: só do token mestre (sem linha em `scopes::ROUTES`).

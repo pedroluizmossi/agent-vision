@@ -272,6 +272,10 @@ impl LiveHandle {
         self.serial
     }
 
+    pub(super) fn agent(&self) -> AgentKind {
+        self.agent
+    }
+
     pub(super) fn thread_id(&self) -> Option<String> {
         self.thread_id.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
@@ -1058,6 +1062,7 @@ impl Manager {
             return Err(reason);
         }
         guard.keep();
+        self.watch_mcp(id, handle.clone());
         Ok((handle, out_rx, OPEN_CLAIM))
     }
 

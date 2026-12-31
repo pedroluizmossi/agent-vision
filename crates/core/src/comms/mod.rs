@@ -994,6 +994,7 @@ fn invoked_turn<'a>(events: &'a [TaskEvent], d: &Delivery) -> (Option<&'a TaskEv
 
 /// Um texto que o próprio daemon mandou no lugar do usuário: retomada, aviso ou o resultado de uma ação aprovada.
 fn by_daemon(text: &str) -> bool {
+    // A `LIMIT_MESSAGE` também começa com a marca.
     text == crate::manager::RESUME_MESSAGE || text.starts_with(DELIVERY_PREFIX) || text.starts_with("[agent-vision] ")
 }
 

@@ -250,6 +250,23 @@ pub(super) async fn answer_question(
     respond(blocking(&s.manager, answer).await)
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SuggestionBody {
+    action: av_core::suggestions::SuggestionAction,
+}
+
+/// O que o usuário faz com uma tarefa que o agent sugeriu (`suggest_task`): `start`, `here`, `save` ou `dismiss`. Devolve a
+/// tarefa que a guarda, com o id do que nasceu dela.
+pub(super) async fn resolve_suggestion(State(s): State<AppState>, Path((id, number)): Path<(Uuid, u32)>, Json(body): Json<SuggestionBody>) -> Response {
+    respond(blocking(&s.manager, move |m| m.resolve_suggestion(id, number, body.action)).await)
+}
+
+/// A conversa parada no limite do plano não continua mais sozinha (ADR 0104).
+pub(super) async fn cancel_limit_resume(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(blocking(&s.manager, move |m| m.cancel_limit_resume(id)).await)
+}
+
 /// Passa para o segundo plano o comando que segura o turno, para o agent voltar a responder. `204` quando a CLI recebeu o
 /// pedido. Em algumas CLIs ele é uma mensagem na conversa, então um plugin segue o teto dele.
 pub(super) async fn move_to_background(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>) -> ApiResult {

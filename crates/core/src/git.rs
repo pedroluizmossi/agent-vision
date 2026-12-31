@@ -65,6 +65,37 @@ pub fn inspect(path: &Path) -> anyhow::Result<Option<GitInfo>> {
     inspect_within(path, home.as_deref())
 }
 
+/// Onde uma pasta está: a raiz do repositório e a branch atual (`None` com o HEAD destacado).
+pub(crate) struct Place {
+    pub root: String,
+    pub branch: Option<String>,
+}
+
+/// Só a raiz e a branch, sem ler o estado dos arquivos. `None` fora de um repositório.
+pub(crate) fn place(path: &Path) -> Option<Place> {
+    let repo = Repository::open_ext(path, git2::RepositoryOpenFlags::empty(), crate::paths::home().as_deref()).ok()?;
+    let head = repo.head();
+    Some(Place { root: root_of(&repo), branch: branch_of(&repo, head.as_ref().ok()) })
+}
+
+fn root_of(repo: &Repository) -> String {
+    // No Windows o git devolve `C:/a/b/`: a raiz sai com o separador do sistema, como a pasta do projeto.
+    let root = crate::paths::native(repo.workdir().unwrap_or_else(|| repo.path()));
+    crate::paths::trim_end(&root.to_string_lossy()).to_owned()
+}
+
+fn branch_of(repo: &Repository, head: Option<&git2::Reference<'_>>) -> Option<String> {
+    match head {
+        Some(head) if head.is_branch() => head.shorthand().ok().map(str::to_owned),
+        Some(_) => None,
+        // Sem commits, o HEAD ainda aponta para o nome da branch.
+        None => repo
+            .find_reference("HEAD")
+            .ok()
+            .and_then(|r| r.symbolic_target().ok().flatten().map(|t| t.trim_start_matches("refs/heads/").to_owned())),
+    }
+}
+
 /// Como [`inspect`], mas a busca pelo repositório não entra em `ceiling` nem acima dele.
 pub fn inspect_within(path: &Path, ceiling: Option<&Path>) -> anyhow::Result<Option<GitInfo>> {
     inspect_status(path, ceiling, None)
@@ -93,24 +124,14 @@ fn inspect_status(
         Err(e) if e.code() == ErrorCode::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
     };
-    // No Windows o git devolve `C:/a/b/`: a raiz sai com o separador do sistema, como a pasta do projeto.
-    let root = crate::paths::native(repo.workdir().unwrap_or_else(|| repo.path()));
-    let root = crate::paths::trim_end(&root.to_string_lossy()).to_owned();
+    let root = root_of(&repo);
 
     let head = match repo.head() {
         Ok(head) => Some(head),
         Err(e) if matches!(e.code(), ErrorCode::UnbornBranch | ErrorCode::NotFound) => None,
         Err(e) => return Err(e.into()),
     };
-    let branch = match &head {
-        Some(head) if head.is_branch() => head.shorthand().ok().map(str::to_owned),
-        Some(_) => None,
-        // Sem commits, o HEAD ainda aponta para o nome da branch.
-        None => repo
-            .find_reference("HEAD")
-            .ok()
-            .and_then(|r| r.symbolic_target().ok().flatten().map(|t| t.trim_start_matches("refs/heads/").to_owned())),
-    };
+    let branch = branch_of(&repo, head.as_ref());
     let commit = head.as_ref().and_then(|h| h.peel_to_commit().ok());
 
     let (mut upstream, mut ahead, mut behind) = (None, 0, 0);

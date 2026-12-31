@@ -926,6 +926,52 @@ pub const QUESTION_TOOLS: &[Tool] = &[
 pub const QUESTION_INSTRUCTIONS: &str = "Para uma escolha que é do usuário, use `question_create` e continue com o que não depende \
 dela: a resposta chega como mensagem. Só ele responde.";
 
+/// A tarefa fora do pedido que o agent notou ([`crate::suggestions`]). Fica fora de `TOOLS` porque vale também para quem não
+/// delega; o daemon a oferece à conversa que fala com o usuário ([`Manager::closing_tools`]).
+pub const SUGGEST_TASK: Tool = Tool {
+    name: "suggest_task",
+    doc: "Sugere ao usuário uma tarefa à parte: um erro, um risco ou uma melhoria que você notou e que não faz parte do que ele \
+          pediu. Vira um cartão na conversa, e só ele decide se abre uma tarefa nova, manda fazer aqui, guarda ou dispensa. Nada é \
+          executado, e você segue o seu trabalho. Só o que você viu de fato e vale o tempo dele: não use para o que falta do \
+          pedido, para pedir permissão nem para uma dúvida (`question_create`). Até 3 abertas; não repita uma que ele já resolveu.",
+    params: &[
+        param("title", ParamKind::Text, true, "O que fazer, em até 100 caracteres, começando por um verbo."),
+        param("reason", ParamKind::Text, true, "O que você viu e por que importa, em uma ou duas frases."),
+        param("prompt", ParamKind::Text, true, "O pedido completo para quem for fazer, que não vê esta conversa: os arquivos, o problema, o que mudar e como conferir. Até 6.000 caracteres."),
+    ],
+};
+
+/// O fecho de um trabalho, com os próximos passos ([`crate::suggestions::WrapUp`]).
+pub const WRAP_UP: Tool = Tool {
+    name: "wrap_up",
+    doc: "Fecha um trabalho de várias etapas com o resultado em uma frase e até 3 próximos passos, que o usuário põe no campo de \
+          mensagem com um clique. Chame uma vez, por último, junto da resposta final. Não chame numa pergunta, num pedido simples, \
+          com o trabalho pela metade ou quando nada natural vem em seguida. A resposta final continua sendo o seu texto: não repita \
+          nela os passos.",
+    params: &[
+        param("summary", ParamKind::Text, true, "O que ficou pronto, em uma frase curta."),
+        param("next_steps", ParamKind::TextList, false, "Até 3 pedidos que ele pode fazer em seguida, cada um numa frase curta escrita como se fosse dele (\"Rode os testes de ponta a ponta\")."),
+    ],
+};
+
+/// Executa a [`SUGGEST_TASK`] ou a [`WRAP_UP`] em nome da tarefa `caller`.
+pub fn closing(mgr: &Manager, caller: Uuid, tool: &str, args: &Value) -> Result<String, String> {
+    let run = || {
+        if tool == SUGGEST_TASK.name {
+            let made = off_runtime(|| mgr.suggest_task(caller, required(args, "title")?, required(args, "reason")?, required(args, "prompt")?))?;
+            return Ok(format!("sugestão #{} no cartão do usuário; siga o seu trabalho", made.number));
+        }
+        let steps: Vec<&str> = match &args["next_steps"] {
+            Value::Null => Vec::new(),
+            Value::Array(list) if list.iter().all(Value::is_string) => list.iter().filter_map(Value::as_str).collect(),
+            _ => return Err(ManagerError::Invalid("o argumento `next_steps` é uma lista de textos".into())),
+        };
+        off_runtime(|| mgr.wrap_up(caller, required(args, "summary")?, &steps))?;
+        Ok("ok".to_owned())
+    };
+    run().map_err(|e: ManagerError| e.to_string())
+}
+
 /// As esperas por tarefas que o agent não delegou (ADR 0079). Ficam fora de `TOOLS` porque valem também para quem não
 /// delega; o daemon as oferece à conversa que fala com o usuário ([`Manager::uses_watches`]).
 pub const WATCH_TOOLS: &[Tool] = &[
@@ -1524,6 +1570,16 @@ mod tests {
             out.push_str(&tool_section(tool));
         }
         out.push_str(
+            "## Sugestões e fecho\n\n\
+             A conversa que fala com o usuário (sem pai, que não é revisão, bot nem passo de workflow) recebe estas duas, cada uma \
+             com a opção dela em [Configurações](configuracoes-do-app.md#ajudas-ao-agent). No Oh My Pi elas saem por `av_call`. \
+             **Nenhuma ferramenta executa uma sugestão**: só o usuário, pelo cartão ou por \
+             `POST /api/tasks/{id}/suggestions/{number}` com o token mestre. Como aparecem na conversa: \
+             [Sugestões do agent](../guias/app/tarefa.md#sugestões-do-agent).\n\n",
+        );
+        out.push_str(&tool_section(&SUGGEST_TASK));
+        out.push_str(&tool_section(&WRAP_UP));
+        out.push_str(
             "## Esperas\n\n\
              A conversa que fala com o usuário (sem pai, que não é revisão nem passo de workflow) recebe estas ferramentas para \
              ser avisada de uma tarefa ou de um chat que ela não delegou (decisão 0079), menos com `AV_MAX_WATCHES=0`. No Oh My Pi \
@@ -1661,7 +1717,7 @@ mod tests {
         let crate_dir = std::env::var_os("CARGO_MANIFEST_DIR").expect("rode pelo cargo");
         let path = std::path::Path::new(&crate_dir).join("../../docs/referencia/mcp.md");
         let page = referencia_mcp();
-        for tool in TOOLS.iter().chain([&NOTIFY_PARENT, &crate::review_form::REPORT_FINDING, &CHANGES, &crate::review_form::FINISH_REVIEW]).chain(SIBLING_TOOLS).chain(QUESTION_TOOLS).chain(WATCH_TOOLS).chain(SERVICE_TOOLS).chain(crate::assistant::TOOLS).chain(crate::direct::TOOLS).chain(BOT_TOOLS) {
+        for tool in TOOLS.iter().chain([&NOTIFY_PARENT, &crate::review_form::REPORT_FINDING, &CHANGES, &crate::review_form::FINISH_REVIEW]).chain(SIBLING_TOOLS).chain(QUESTION_TOOLS).chain([&SUGGEST_TASK, &WRAP_UP]).chain(WATCH_TOOLS).chain(SERVICE_TOOLS).chain(crate::assistant::TOOLS).chain(crate::direct::TOOLS).chain(BOT_TOOLS) {
             assert!(page.contains(&format!("### `{}`", tool.name)), "{}", tool.name);
         }
         // Sem CRLF: num checkout antigo do Windows (de antes do `eol=lf` do `.gitattributes`) só o fim de linha difere.

@@ -65,6 +65,8 @@ pub mod skills;
 pub mod statusline;
 pub mod presets;
 pub mod store;
+pub mod suggestions;
+pub mod turn_notes;
 pub mod update;
 pub mod work;
 pub mod work_watch;

@@ -213,7 +213,12 @@ impl Manager {
         crate::model::validate_meta(&meta).map_err(ManagerError::Invalid)?;
         let attachments = self.copy_first_attachments(id)?;
         let options = SubmitOptions { meta, attachments, invoked, shared_dirs, settled: true, from_user, ..Default::default() };
-        self.submit_inner_with(original.spec, Some(id), parent.as_ref(), None, options)
+        let retried = self.submit_inner_with(original.spec, Some(id), parent.as_ref(), None, options)?;
+        // O reenvio toma o lugar da original: ela não volta sozinha quando o limite renovar.
+        if original.limit_resume.is_some() {
+            self.cancel_limit_resume(id)?;
+        }
+        Ok(retried)
     }
 
     /// Cria a subtarefa de revisão: o preset `review_with`, com a autonomia dele, na worktree da tarefa,
@@ -832,6 +837,10 @@ impl Manager {
             context: None,
             retry: None,
             meter: None,
+            marks: Default::default(),
+            limit_resume: None,
+            suggestions: Vec::new(),
+            wrap_up: None,
             interrupted: false,
             failure: None,
             asking: false,

@@ -458,6 +458,14 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub meter: Option<SessionMeter>,
+    /// Parou no limite do plano e continua sozinha quando ele renovar (ADR 0104).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub limit_resume: Option<LimitResume>,
+    /// O que os avisos ao agent comparam e já disseram (ADR 0103).
+    #[serde(default, skip_serializing_if = "is_default")]
+    #[ts(optional, as = "Option<crate::turn_notes::TurnMarks>")]
+    pub marks: crate::turn_notes::TurnMarks,
     /// O provedor do modelo falhou e a CLI está tentando de novo. Some quando o trabalho continua ou o turno acaba.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -509,6 +517,14 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<crate::questions::AgentQuestion>>")]
     pub questions: Vec<crate::questions::AgentQuestion>,
+    /// As tarefas que o agent sugeriu ao usuário (`suggest_task`). Gravadas só por [`crate::Store::update_task`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<crate::suggestions::TaskSuggestion>>")]
+    pub suggestions: Vec<crate::suggestions::TaskSuggestion>,
+    /// O fecho do último trabalho (`wrap_up`). Gravado só por [`crate::Store::update_task`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub wrap_up: Option<crate::suggestions::WrapUp>,
     /// Os painéis que o usuário já respondeu, para o app os mostrar travados. Gravados só por [`crate::Store::update_task`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<crate::panels::PanelAnswer>>")]
@@ -547,6 +563,16 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub terminal: Option<TerminalOrigin>,
+}
+
+/// A volta marcada de uma conversa que parou no limite do plano.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct LimitResume {
+    pub at: DateTime<Utc>,
+    /// Qual volta seguida esta é, sem uma mensagem do usuário no meio, e quantas cabem.
+    pub attempt: u32,
+    pub max: u32,
 }
 
 /// A sessão do terminal de onde uma tarefa saiu.
@@ -655,6 +681,10 @@ impl Task {
     pub fn root(&self) -> Uuid {
         self.root_id.unwrap_or(self.id)
     }
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 fn one() -> u32 {

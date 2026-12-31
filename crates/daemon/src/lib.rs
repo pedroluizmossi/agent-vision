@@ -293,6 +293,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     manager.resume_deliveries();
     // Depois de religar as interrompidas: a que voltou a trabalhar não é um fim para quem a acompanha.
     let watches = tokio::spawn(manager.clone().run_watches());
+    let limit_resumes = tokio::spawn(manager.clone().run_limit_resumes());
     if let Err(e) = manager.resume_cleanups() {
         tracing::warn!("não deu para retomar a limpeza das worktrees encerradas: {e:#}");
     }
@@ -350,7 +351,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         let _ = work_sync.await;
         follow_tasks.abort();
         let _ = follow_tasks.await;
-        for watch in [work_watch, bot_pr_watch, pull_watch, scheduler, Some(task_failures), Some(watches), Some(command_results), Some(command_news)].into_iter().flatten() {
+        for watch in [work_watch, bot_pr_watch, pull_watch, scheduler, Some(task_failures), Some(watches), Some(limit_resumes), Some(command_results), Some(command_news)].into_iter().flatten() {
             watch.abort();
             let _ = watch.await;
         }
