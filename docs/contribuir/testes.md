@@ -123,8 +123,8 @@ pôr nenhuma à mão, e uma troca manual dessas labels é desfeita. As outras la
 
 | Label | Como é calculada |
 | --- | --- |
-| `tamanho: P`, `M`, `G` ou `GG` | Linhas adicionadas mais removidas: até 100, até 500, até 1500 e acima disso. |
-| `área: ...` | A área com mais linhas e as que somam 10% ou mais: `app`, `desktop`, `core`, `daemon`, `cli`, `plugins`, `site`, `docs` e `infra` (o resto). |
+| `size: S`, `M`, `L` ou `XL` | Linhas adicionadas mais removidas: até 100, até 500, até 1500 e acima disso. |
+| `area: ...` | A área com mais linhas e as que somam 10% ou mais: `app`, `desktop`, `core`, `daemon`, `cli`, `plugins`, `site`, `docs` e `infra` (o resto). |
 
 Lockfiles, tipos gerados, imagens e fixtures só contam quando o PR não muda mais nada. As faixas e as pastas de cada área
 ficam no topo de `scripts/pr_labels.py`.

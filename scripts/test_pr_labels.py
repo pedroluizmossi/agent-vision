@@ -18,28 +18,28 @@ class Labels(unittest.TestCase):
             self.assertEqual(area(path), name, path)
 
     def test_o_tamanho_muda_logo_depois_do_limite(self):
-        for lines, size in {100: "P", 101: "M", 500: "M", 501: "G", 1500: "G", 1501: "GG"}.items():
-            self.assertEqual(labels([("docs/a.md", lines)])[0], f"tamanho: {size}")
+        for lines, size in {100: "S", 101: "M", 500: "M", 501: "L", 1500: "L", 1501: "XL"}.items():
+            self.assertEqual(labels([("docs/a.md", lines)])[0], f"size: {size}")
 
     def test_entram_a_maior_area_e_as_que_tem_dez_por_cento(self):
-        self.assertEqual(labels([("app/src/a.ts", 90), ("docs/a.md", 10)]), ["tamanho: P", "área: app", "área: docs"])
-        self.assertEqual(labels([("app/src/a.ts", 91), ("docs/a.md", 9)]), ["tamanho: P", "área: app"])
+        self.assertEqual(labels([("app/src/a.ts", 90), ("docs/a.md", 10)]), ["size: S", "area: app", "area: docs"])
+        self.assertEqual(labels([("app/src/a.ts", 91), ("docs/a.md", 9)]), ["size: S", "area: app"])
 
     def test_arquivo_gerado_so_conta_quando_esta_sozinho(self):
-        self.assertEqual(labels([("Cargo.lock", 9000), ("docs/a.md", 3)]), ["tamanho: P", "área: docs"])
-        self.assertEqual(labels([("Cargo.lock", 200)]), ["tamanho: M", "área: infra"])
+        self.assertEqual(labels([("Cargo.lock", 9000), ("docs/a.md", 3)]), ["size: S", "area: docs"])
+        self.assertEqual(labels([("Cargo.lock", 200)]), ["size: M", "area: infra"])
 
     def test_sem_linhas_a_area_sai_dos_arquivos(self):
-        self.assertEqual(labels([("app/src/a.ts", 0), ("app/src/a.tsx", 0), ("docs/a.md", 0)]), ["tamanho: P", "área: app", "área: docs"])
+        self.assertEqual(labels([("app/src/a.ts", 0), ("app/src/a.tsx", 0), ("docs/a.md", 0)]), ["size: S", "area: app", "area: docs"])
         self.assertEqual(labels([]), [])
 
     def test_troca_so_as_labels_daqui(self):
-        add, remove = changes(["bug", "tamanho: P", "área: docs"], ["tamanho: M", "área: docs"])
-        self.assertEqual((add, remove), (["tamanho: M"], ["tamanho: P"]))
+        add, remove = changes(["bug", "size: S", "area: docs"], ["size: M", "area: docs"])
+        self.assertEqual((add, remove), (["size: M"], ["size: S"]))
 
     def test_o_check_pede_um_tamanho_e_uma_area(self):
-        self.assertTrue(complete(["bug", "tamanho: P", "área: docs", "área: app"]))
-        for current in ([], ["tamanho: P"], ["área: docs"], ["tamanho: P", "tamanho: M", "área: docs"]):
+        self.assertTrue(complete(["bug", "size: S", "area: docs", "area: app"]))
+        for current in ([], ["size: S"], ["area: docs"], ["size: S", "size: M", "area: docs"]):
             self.assertFalse(complete(current), current)
 
 

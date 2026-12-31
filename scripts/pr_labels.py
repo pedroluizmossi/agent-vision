@@ -4,7 +4,7 @@
     GH_REPO=dono/repositorio python3 scripts/pr_labels.py <número> [--dry-run | --check]
 
 Roda em `.github/workflows/pr-labels.yml`. Em PR de fork, que só tem permissão de leitura, o workflow usa `--check`: confere se
-as labels existem, e um mantenedor as põe rodando este script. Só mexe em `tamanho:` e `área:`; as outras ficam como estão.
+as labels existem, e um mantenedor as põe rodando este script. Só mexe em `size:` e `area:`; as outras ficam como estão.
 """
 import json
 import os
@@ -13,8 +13,8 @@ import subprocess
 import sys
 from urllib.parse import quote
 
-# Até quantas linhas (adicionadas + removidas) vai cada tamanho. Acima do último, GG.
-SIZES = ((100, "P"), (500, "M"), (1500, "G"))
+# Até quantas linhas (adicionadas + removidas) vai cada tamanho. Acima do último, XL.
+SIZES = ((100, "S"), (500, "M"), (1500, "L"))
 # Além da maior área, entram as que somam pelo menos esta parte das linhas.
 SHARE = 0.10
 # A primeira regra que casa decide a área.
@@ -31,7 +31,7 @@ AREAS = (
 OTHER = "infra"
 # Não contam no tamanho nem na área.
 GENERATED = re.compile(r"(^|/)(Cargo\.lock|pnpm-lock\.yaml|package-lock\.json)$|^app/src/bindings/|/fixtures/|\.(png|svg|jpe?g|webp|gif|ico|snap)$")
-PREFIXES = ("tamanho: ", "área: ")
+PREFIXES = ("size: ", "area: ")
 
 
 def area(path):
@@ -51,8 +51,8 @@ def labels(files):
         weights[area(path)] = weights.get(area(path), 0) + (lines if total else 1)
     ranked = sorted(weights.items(), key=lambda item: (-item[1], item[0]))
     cut = SHARE * sum(weights.values())
-    size = next((name for limit, name in SIZES if total <= limit), "GG")
-    return [f"tamanho: {size}"] + [f"área: {name}" for i, (name, weight) in enumerate(ranked) if i == 0 or weight >= cut]
+    size = next((name for limit, name in SIZES if total <= limit), "XL")
+    return [f"size: {size}"] + [f"area: {name}" for i, (name, weight) in enumerate(ranked) if i == 0 or weight >= cut]
 
 
 def changes(current, wanted):
