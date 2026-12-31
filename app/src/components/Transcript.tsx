@@ -82,8 +82,19 @@ interface Props {
   newFrom?: NewPoint;
 }
 
+// Só a última mensagem muda de identidade enquanto o agent escreve: as outras não são relidas a cada pedaço de texto.
+const knownImages = new WeakMap<TranscriptMessage, { taskId: string; images: ViewerImage[] }>();
+
 /** As imagens de uma mensagem que são arquivos da tarefa: as que o usuário anexou e as que as ferramentas devolveram. */
 function messageImages(taskId: string, message: TranscriptMessage): ViewerImage[] {
+  const before = knownImages.get(message);
+  if (before?.taskId === taskId) return before.images;
+  const images = readImages(taskId, message);
+  knownImages.set(message, { taskId, images });
+  return images;
+}
+
+function readImages(taskId: string, message: TranscriptMessage): ViewerImage[] {
   const meta = metadataOf(message);
   if (message.role === "user") return userImages(taskId, meta?.attachments ?? []);
   const byCall = meta?.toolImages;

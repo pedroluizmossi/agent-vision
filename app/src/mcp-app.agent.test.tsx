@@ -275,6 +275,15 @@ describe("McpAppHost", () => {
     expect(screen.getByRole("button", { name: "Copiar" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Inserir no rascunho" })).toBeNull();
     expect(other).not.toHaveBeenCalled();
+
+    // Sem copiar, a mensagem continua à vista.
+    const writeText = vi.fn().mockRejectedValueOnce(new Error("negado")).mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    fireEvent.click(screen.getByRole("button", { name: "Copiar" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Copiar" }));
+    await waitFor(() => expect(screen.queryByText("de novo")).toBeNull());
     stop();
   });
 

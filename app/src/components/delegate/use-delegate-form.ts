@@ -378,6 +378,8 @@ export function useDelegateForm(defaults: UserSettings) {
     setError(null);
     if (next) {
       setIsolate(defaults.delegateIsolated);
+      // As conexões e as skills eram do pedido anterior, mesmo que ele não tenha sido enviado.
+      setTools({ connections: null, skills: null });
       // O rascunho ainda tem o texto do item: o vínculo e o projeto dele voltam junto.
       const restored = draftItem && draftPrompt.includes(draftItem.block) ? draftItem : null;
       const initialProject = targetId ?? (

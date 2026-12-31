@@ -204,7 +204,8 @@ export const AssistantMessage = memo(function AssistantMessage({
         };
       case "thinking":
         // No nível Normal o raciocínio fica de fora; continua no nível Pensamento e no Detalhado.
-        if (level === "normal") return { key };
+        // Sem nada na tela, ele também não separa as ferramentas em volta.
+        if (level === "normal") return { key, work: "skip" };
         return {
           key,
           work: { name: t("transcript.thinking"), kind: "thinking", failed: false, pending: false },

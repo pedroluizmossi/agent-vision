@@ -19,7 +19,9 @@ export interface ReviewComment {
 export function patchLines(patch: string): PatchLine[] {
   const raw = patch.split("\n");
   if (raw.at(-1) === "") raw.pop();
-  const start = Math.max(0, raw.findIndex((l) => l.startsWith("@@")));
+  const start = raw.findIndex((l) => l.startsWith("@@"));
+  // Só renomeado ou com outra permissão: sobra o cabeçalho do git, que não é linha de arquivo nenhum.
+  if (start < 0) return raw.map((text, index) => ({ index, text, kind: "hunk", line: null }));
   let oldLine = 0;
   let newLine = 0;
   return raw.slice(start).map((text, index) => {
@@ -29,6 +31,7 @@ export function patchLines(patch: string): PatchLine[] {
       newLine = Number(hunk[2]);
       return { index, text, kind: "hunk", line: null };
     }
+    if (text.startsWith("@@")) return { index, text, kind: "hunk", line: null };
     // `\ No newline at end of file`: aviso do diff, não é linha de nenhum dos arquivos.
     if (text.startsWith("\\")) return { index, text, kind: "hunk", line: null };
     if (text.startsWith("+")) return { index, text, kind: "add", line: newLine++ };

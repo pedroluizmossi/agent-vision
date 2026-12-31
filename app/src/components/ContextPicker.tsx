@@ -45,6 +45,13 @@ export function ContextPicker({
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const [sourceId, setSourceId] = useState<string>();
+  // A busca recomeça a cada abertura, inclusive na feita por código (o `@` digitado, o menu `+`).
+  const [shown, setShown] = useState(open);
+  if (shown !== open) {
+    setShown(open);
+    setQuery("");
+    setSourceId(undefined);
+  }
   const projects = useProjects().data ?? [];
   const spaces = useWorkspaces().data ?? [];
   const siblings = conversation && projectId ? projects.filter(p => p.id !== projectId &&
@@ -78,10 +85,7 @@ export function ContextPicker({
   };
 
   return (
-    <Popover open={open} onOpenChange={(next) => {
-      if (next) { setQuery(""); setSourceId(undefined); }
-      onOpenChange(next);
-    }}>
+    <Popover open={open} onOpenChange={onOpenChange}>
       {anchor === undefined && <PopoverTrigger
         disabled={!projectId && !onPickBot}
         aria-label={t("delegate.insertReference")}

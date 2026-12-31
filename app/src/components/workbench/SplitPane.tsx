@@ -4,13 +4,20 @@ import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeftToLineIcon, Columns2Icon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { ConversationScreen } from "@/components/ConversationScreen";
+import { AGENT_LABEL, type AgentKind } from "@/api";
 import { useProjects, useTask } from "@/lib/daemon";
+import { useLocalSession } from "@/lib/sessions";
 import { taskName } from "@/lib/task-name";
 import { useWorkbenchTabs, workbenchTabs } from "@/lib/workbench-tabs";
 
 const ProjectView = lazy(() => import("@/components/ProjectView").then((m) => ({ default: m.ProjectView })));
 const Board = lazy(() => import("@/components/Board").then((m) => ({ default: m.Board })));
 const SessionView = lazy(() => import("@/components/SessionView").then((m) => ({ default: m.SessionView })));
+
+function SessionTitle({ agent, id }: { agent: AgentKind; id: string }) {
+  const { session } = useLocalSession(agent, id);
+  return <span className="truncate font-medium">{session?.title?.trim() || `${AGENT_LABEL[agent] ?? agent} · ${id.slice(0, 8)}`}</span>;
+}
 
 function SplitTitle({ tabKey }: { tabKey: string }) {
   const { t } = useTranslation();
@@ -23,11 +30,12 @@ function SplitTitle({ tabKey }: { tabKey: string }) {
   const projectMatch = /^\/(projects|board)\/([^/]+)$/.exec(tabKey);
   if (projectMatch) {
     const project = projects.find((p) => p.id === projectMatch[2]);
-    return <span className="truncate font-medium">{project?.name ?? projectMatch[2]!.slice(0, 8)}</span>;
+    const name = project?.name ?? projectMatch[2]!.slice(0, 8);
+    return <span className="truncate font-medium">{projectMatch[1] === "board" ? `${name} · ${t("nav.board")}` : name}</span>;
   }
   const sessionMatch = /^\/sessions\/([^/]+)\/([^/]+)$/.exec(tabKey);
   if (sessionMatch) {
-    return <span className="truncate font-medium">{sessionMatch[2]!.slice(0, 8)}</span>;
+    return <SessionTitle agent={sessionMatch[1] as AgentKind} id={sessionMatch[2]!} />;
   }
   return <span className="truncate font-medium">{tabKey || t("nav.home")}</span>;
 }

@@ -1,7 +1,7 @@
 import { useScope, useEffectiveProjects } from "@/lib/workspaces";
 // O começo de um chat: o campo, o agent, a pasta e a autonomia. O painel inferior, a tela de chat e a Home usam o
 // mesmo formulário; quem chama decide para onde a conversa vai depois do primeiro envio.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { NetworkIcon, ArrowUpRightIcon } from "lucide-react";
@@ -112,8 +112,8 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   const [options, setOptions] = useDraftState(scope, "options", NO_OPTIONS);
   const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file), false, scope, { text: prompt, setText: setPrompt });
   // O ↑ traz os pedidos dos chats recentes.
-  const recent = useChats(true, useScope().param).data ?? [];
-  const history = [...new Set(recent.map((chat) => chat.prompt.trim()).filter(Boolean))];
+  const recent = useChats(true, useScope().param).data;
+  const history = useMemo(() => [...new Set((recent ?? []).map((chat) => chat.prompt.trim()).filter(Boolean))], [recent]);
   const keys = useHistoryKeys(history, prompt, setPrompt);
   // O assistente (ADR 0039): escolhido no seletor de pasta, ou a única saída quando não há projeto nenhum.
   // A conversa ligada a um espaço nunca vira o assistente.

@@ -6,6 +6,8 @@ import { useTranslation } from "react-i18next";
 import { cx } from "@/lib/cx";
 import { changePath, sumFileChangeLines, type FileChange } from "@/lib/work-summary";
 import { FileLineCounts } from "./FileLineCounts";
+import { useOpenFile } from "./FileLinks";
+import { PlainButton } from "./PlainButton";
 
 /** As pastas conhecidas da conversa (worktree, repositório, pasta da tarefa ou da sessão), para os caminhos relativos. */
 export const ChangeRoots = createContext<ReadonlyArray<string | null | undefined>>([]);
@@ -29,6 +31,15 @@ export function ChangedFilesTotals({ changes, omitted = 0, className }: { change
   );
 }
 
+/** O arquivo das pastas da conversa abre no editor; o de fora delas é só o nome. */
+function ChangedPath({ path, label }: { path: string; label: string }) {
+  const { t } = useTranslation();
+  const open = useOpenFile()(path);
+  const className = "min-w-0 flex-1 truncate text-start font-mono";
+  if (!open) return <span className={className} dir="ltr">{label}</span>;
+  return <PlainButton className={cx(className, "hover:text-primary hover:underline")} dir="ltr" aria-description={t("content.openFile")} onClick={open}>{label}</PlainButton>;
+}
+
 export function ChangedFilesList({ changes, label, className, renderPath }: { renderPath?: (path: string) => ReactNode; changes: FileChange[]; label?: string; className?: string }) {
   const { t } = useTranslation();
   const roots = useContext(ChangeRoots);
@@ -38,7 +49,7 @@ export function ChangedFilesList({ changes, label, className, renderPath }: { re
       <ul aria-label={label ?? t("transcript.changedFilesList")} className="divide-line flex flex-col divide-y">
         {changes.map((change) => (
           <li key={change.path} title={change.path} className="flex min-w-0 items-center gap-2 py-1.5 text-xs">
-            {renderPath ? renderPath(change.path) : <span className="min-w-0 flex-1 truncate font-mono" dir="ltr">{changePath(change.path, roots)}</span>}
+            {renderPath ? renderPath(change.path) : <ChangedPath path={change.path} label={changePath(change.path, roots)} />}
             <FileLineCounts {...change} />
           </li>
         ))}

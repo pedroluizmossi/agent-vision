@@ -56,7 +56,6 @@ function TerminalView({ terminal }: { terminal: TerminalInfo }) {
   const navigate = useNavigate();
   const close = useCloseTerminal();
   const reopen = useOpenTerminal();
-  const appearance = useSyncExternalStore(subscribeAppearance, currentAppearance);
   const [exitCode, setExitCode] = useState(terminal.exit_code);
   const [term, setTerm] = useState<Terminal>();
   const restart = () =>
@@ -106,13 +105,13 @@ function TerminalView({ terminal }: { terminal: TerminalInfo }) {
             </Button>
           </div>
         </header>
-        <TerminalScreen onTerminal={setTerm} key={appearance} id={terminal.id} agent={terminal.agent != null} label={label} onExit={setExitCode} />
+        <TerminalScreen onTerminal={setTerm} id={terminal.id} agent={terminal.agent != null} label={label} onExit={setExitCode} />
       </TerminalMenu>
     </section>
   );
 }
 
-/** `TerminalScreen` que se refaz quando a aparência muda (o xterm lê as cores do tema só ao abrir). */
+/** `TerminalScreen` que se refaz quando a aparência muda: o `transform` do log lê as cores só ao abrir. */
 export function ThemedTerminalScreen({ runKey, ...props }: Parameters<typeof TerminalScreen>[0] & { runKey: string }) {
   const appearance = useSyncExternalStore(subscribeAppearance, currentAppearance);
   return <TerminalScreen key={`${runKey}:${appearance}`} {...props} />;
@@ -180,6 +179,7 @@ export function TerminalScreen({
   const qc = useQueryClient();
   const [error, setError] = useState<string>();
   const termRef = useRef<Terminal>(null);
+  const refit = useRef<() => void>(null);
   const root = useRef<HTMLDivElement>(null);
   const [opened, setOpened] = useState<Terminal>();
   const [searching, setSearching] = useState(false);
@@ -199,6 +199,7 @@ export function TerminalScreen({
   });
   const proposedApi = useEffectEvent(() => searchable || interactive);
   const isAgent = useEffectEvent(() => agent);
+  const canClear = useEffectEvent(() => !agent && termRef.current?.buffer.active.type === "normal");
   const copy = useEffectEvent(async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -216,6 +217,30 @@ export function TerminalScreen({
 
   useEffect(() => updateLabels(), [label, inputLabel]);
 
+  // Trocar o tema ou a fonte repinta a tela aberta, sem refazer a conexão nem receber o scrollback de novo.
+  const appearance = useSyncExternalStore(subscribeAppearance, currentAppearance);
+  const drawn = useRef(appearance);
+  useEffect(() => {
+    if (drawn.current === appearance) return;
+    drawn.current = appearance;
+    const el = host.current;
+    // Ainda abrindo: o xterm nasce já com a aparência nova.
+    if (!el || !termRef.current) return;
+    const theme = themeFrom(el);
+    termRef.current.options.theme = theme;
+    box.current!.style.backgroundColor = theme.background ?? "";
+    const { fontFamily, fontSize } = fontOf(el);
+    let stale = false;
+    void document.fonts.load(`${fontSize}px ${fontFamily}`).catch(() => {}).then(() => {
+      const term = termRef.current;
+      if (stale || !term) return;
+      term.options.fontFamily = fontFamily;
+      term.options.fontSize = fontSize;
+      refit.current?.();
+    });
+    return () => void (stale = true);
+  }, [appearance]);
+
   useEffect(() => {
     if (!interactive || !root.current) return;
     return registerTerminal(root.current, {
@@ -229,9 +254,9 @@ export function TerminalScreen({
       // Uma TUI (a do agent ou um editor) redesenha por cima do que ela acha que está na tela: apagar por baixo a
       // deixaria quebrada até o próximo redimensionamento.
       clear: () => {
-        const term = termRef.current;
-        if (term && !isAgent() && term.buffer.active.type === "normal") term.clear();
+        if (canClear()) termRef.current?.clear();
       },
+      canClear: () => canClear(),
     });
   }, [interactive]);
 
@@ -245,11 +270,15 @@ export function TerminalScreen({
     let output: OutputTransform | undefined;
     let stopGpu: (() => void) | undefined;
     const fit = new FitAddon();
+    // Com a aba escondida (`display: none`) o FitAddon mediria uma tela mínima e encolheria o PTY: espera ela aparecer.
+    const fitVisible = () => {
+      if (el.getClientRects().length) fit.fit();
+    };
     let fitTimer: number | undefined;
     const resize = new ResizeObserver(() => {
       clearTimeout(fitTimer);
       fitTimer = window.setTimeout(() => {
-        if (!disposed) fit.fit();
+        if (!disposed) fitVisible();
       }, 80);
     });
     const encoder = new TextEncoder();
@@ -291,9 +320,7 @@ export function TerminalScreen({
       };
     };
 
-    const style = getComputedStyle(el);
-    const fontFamily = `${style.getPropertyValue("--ui-font-mono").trim() || "monospace"}, ${NERD_FONTS}`;
-    const fontSize = parseFloat(style.getPropertyValue("--av-code-font-size")) || 13;
+    const { fontFamily, fontSize } = fontOf(el);
     document.fonts
       .load(`${fontSize}px ${fontFamily}`)
       .then(() => {
@@ -346,7 +373,8 @@ export function TerminalScreen({
             );
           },
         }));
-        fit.fit();
+        refit.current = fitVisible;
+        fitVisible();
         resize.observe(el);
         term.onData((data) => send(encoder.encode(data)));
         // Relatórios de mouse fora do UTF-8 chegam como string de bytes.
@@ -365,6 +393,7 @@ export function TerminalScreen({
       socket?.close();
       output?.dispose();
       termRef.current = null;
+      refit.current = null;
       stopGpu?.();
       if (term) announce(undefined);
       term?.dispose();
@@ -407,6 +436,14 @@ export function TerminalScreen({
       </div>
     </div>
   );
+}
+
+function fontOf(el: HTMLElement) {
+  const style = getComputedStyle(el);
+  return {
+    fontFamily: `${style.getPropertyValue("--ui-font-mono").trim() || "monospace"}, ${NERD_FONTS}`,
+    fontSize: parseFloat(style.getPropertyValue("--av-code-font-size")) || 13,
+  };
 }
 
 // O renderizador padrão (DOM) é bem mais lento no WebKitGTK; sem WebGL2 ele continua valendo.

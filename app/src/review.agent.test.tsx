@@ -295,6 +295,7 @@ test("o painel de arquivos vem fechado, abre pelo botão e a lista ocupa o paine
   const file = await within(list).findByRole("button", { name: /src\/titulo.ts/ });
   expect(file.textContent).toContain("+1");
   expect(file.textContent).toContain("−1");
+  expect(within(list).getByText(/Arquivos alterados: 1/).textContent).toContain("+1 −1");
 
   fireEvent.click(trigger);
   expect(screen.queryByRole("complementary", { name: "Arquivos" })).toBeNull();

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { toast } from "@ui-sdk/react/toast";
 import i18n from "@/lib/i18n";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -282,6 +283,28 @@ test("o elemento apontado vai para o rascunho com o comentário e a imagem, sem 
   expect(text.match(/```/g)).toHaveLength(2);
   expect(screen.queryByLabelText("O que mudar aqui?")).toBeNull();
   stops.forEach((stop) => stop());
+});
+
+test("sem conversa que receba, citar a página e apontar um elemento avisam em vez de sumir com o pedido", async () => {
+  const error = vi.spyOn(toast, "error");
+  let polls = 0;
+  const element = { selector: "#ok", name: "button#ok", text: "OK", html: "<button></button>", url: "https://a.com/", title: "A" };
+  plugin.app_pick = ({ action }) => action === "poll" && ++polls > 1 ? { state: "done", element, image: { data: btoa("png"), mime: "image/png" } } : { state: "waiting" };
+  URL.createObjectURL ??= () => "blob:x";
+  URL.revokeObjectURL ??= () => {};
+  show();
+  await screen.findByRole("button", { name: "a" });
+  await more("Citar esta página na conversa");
+  await waitFor(() => expect(error).toHaveBeenCalledWith(expect.stringContaining("Abra uma conversa para citar")));
+
+  // Uma conversa que só recebe texto.
+  const insert = vi.fn();
+  const stop = registerActiveCompose({ insert });
+  fireEvent.click(screen.getByRole("button", { name: "Apontar um elemento" }));
+  fireEvent.submit(await screen.findByLabelText("O que mudar aqui?"));
+  expect(insert).toHaveBeenCalledOnce();
+  expect(error).toHaveBeenLastCalledWith(expect.stringContaining("sem a imagem"));
+  stop();
 });
 
 test("desistir de apontar tira a camada da página", async () => {

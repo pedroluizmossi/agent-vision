@@ -19,6 +19,12 @@ function SlashCommandPicker({ agent, commands, open, onOpenChange, onPick, ancho
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
+  // A busca recomeça a cada abertura, inclusive na feita por código (a `/` digitada, o menu `+`).
+  const [shown, setShown] = useState(open);
+  if (shown !== open) {
+    setShown(open);
+    setQuery("");
+  }
   // O Codex tem estes como pedidos do servidor, sem descrição.
   const known = useCallback((name: string) => (name === "compact" || name === "review" ? t(`composer.command.${name}`) : undefined), [t]);
   // Lidos ao abrir: a ordem não muda com o menu na tela.
@@ -32,10 +38,7 @@ function SlashCommandPicker({ agent, commands, open, onOpenChange, onPick, ancho
     ].filter((group) => group.items.length > 0);
   }, [commands, recent, query, known, t]);
   return (
-    <Popover open={open} onOpenChange={(next) => {
-      if (next) setQuery("");
-      onOpenChange(next);
-    }}>
+    <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverContent anchor={anchor} finalFocus={finalFocus} align="start" className="w-[min(34rem,90vw)]">
         <PopoverTitle className="sr-only">{t("composer.commands")}</PopoverTitle>
         <Command filter={false} onAction={(value) => onPick(value)} query={query} onQueryChange={setQuery}>

@@ -39,6 +39,7 @@ export function ProjectConversation({ projectId }: { projectId: string }) {
   const project = projects.data?.find((p) => p.id === projectId);
   const conversations = useProjectConversations(projectId);
   const open = useMemo(() => openConversations(conversations.data ?? []), [conversations.data]);
+  const history = useMemo(() => [...new Set((conversations.data ?? []).map((c) => c.prompt.trim()).filter(Boolean))], [conversations.data]);
   const [chosen, setChosen] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   // Com um rascunho começado, voltar à tela mostra o começo da conversa em que ele está.
@@ -93,7 +94,7 @@ export function ProjectConversation({ projectId }: { projectId: string }) {
         ) : (
           <StartConversation
             project={project}
-            history={(conversations.data ?? []).map((c) => c.prompt.trim())}
+            history={history}
             onStarted={(started) => {
               setChosen(started.id);
               setStarting(false);
@@ -129,7 +130,7 @@ function StartConversation({ project, history, onStarted }: {
   // Vai até o pedido ao bot voltar: a conversa já existe, e enviar de novo abriria outra.
   const [sending, setSending] = useDraftState(scope, "sending", false);
   const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file), false, scope, { text: prompt, setText: setPrompt });
-  const keys = useHistoryKeys([...new Set(history.filter(Boolean))], prompt, setPrompt);
+  const keys = useHistoryKeys(history, prompt, setPrompt);
   // `@bot` na primeira mensagem: a conversa abre e o pedido vai ao bot (`useOpeningBot`).
   const bot = useOpeningBot(prompt);
   const context = useContextDraft(project.id, undefined, scope);

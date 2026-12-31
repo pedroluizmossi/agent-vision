@@ -118,9 +118,11 @@ export function PromptField({ projectId, prompt, onPromptChange, promptRef, hist
           // ↑/↓ percorrem os prompts recentes só com o campo vazio ou já navegando no histórico.
           if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
           if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-          if (prompt.trim() && historyIndex === -1) return;
-          const next = stepHistory(historyIndex, event.key === "ArrowUp" ? 1 : -1, history.length);
-          if (next === historyIndex) return;
+          // O pedido do histórico mudado por fora do teclado (`@arquivo`, favorito) já é texto da pessoa: ↑ não o troca.
+          const at = historyIndex >= 0 && prompt === history[historyIndex] ? historyIndex : -1;
+          if (prompt.trim() && at === -1) return;
+          const next = stepHistory(at, event.key === "ArrowUp" ? 1 : -1, history.length);
+          if (next === at) return;
           event.preventDefault();
           onHistoryIndexChange(next);
           onPromptChange(next === -1 ? "" : history[next]);
