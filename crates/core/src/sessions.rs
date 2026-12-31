@@ -942,8 +942,9 @@ impl<'a> ConversationParser<'a> {
                     // A busca que o próprio modelo faz vem numa linha só, sem id de chamada nem resultado.
                     Some("web_search_call") => {
                         let action = &payload["action"];
+                        // O arquivo é lido aos pedaços: a contagem sozinha se repetiria.
                         let Some(query) = ["query", "url"].iter().find_map(|key| action[*key].as_str()).filter(|q| !q.trim().is_empty()) else { return };
-                        let id = payload["id"].as_str().map_or_else(|| format!("web-{}", self.events.len()), str::to_owned);
+                        let id = payload["id"].as_str().map_or_else(|| format!("web-{}-{}", row["timestamp"].as_str().unwrap_or_default(), self.events.len()), str::to_owned);
                         let input = serde_json::json!({ "query": query });
                         self.events.push(timestamp(ConversationKind::ToolCall { id: id.clone(), name: "web_search".into(), input, script: None }));
                         Some(ConversationKind::ToolResult { id, output: String::new(), is_error: payload["status"] == "failed", patch: None })
@@ -2498,6 +2499,16 @@ mod tests {
             _ => "outro".into(),
         }).collect();
         assert_eq!(kinds, ["pensa Vou procurar.", "web_search \"axum 0.9\"", "erro false", "erro true", "erro false"]);
+
+        // Lida aos pedaços, cada busca continua com o próprio id.
+        let id = |ts: &str| {
+            let row = format!(r#"{{"timestamp":"{ts}","type":"response_item","payload":{{"type":"web_search_call","action":{{"query":"axum"}}}}}}"#);
+            match parse_conversation(row.as_bytes(), Agent::Codex, "x", false).unwrap().remove(0).kind {
+                ConversationKind::ToolCall { id, .. } => id,
+                _ => panic!(),
+            }
+        };
+        assert_ne!(id("2026-12-22T10:00:00Z"), id("2026-12-22T10:00:05Z"));
     }
 
     /// `codex resume` grava em `<conversa>_<volta>`: o processo está na conversa, e não na volta.

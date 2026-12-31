@@ -70,10 +70,21 @@ fn env_reference(value: &str) -> Option<String> {
 }
 
 /// `--api-key`, `--githubToken`: a opção leva um segredo. Só o fim do nome conta (`--token-file` e `--auth-type` não levam).
+/// `key` só com o que a faz segredo (`--api-key`): `--sort-key` e `--partition-key` são nomes de campo.
 fn secret_flag(flag: &str) -> bool {
     let name = flag.trim_start_matches('-').to_ascii_lowercase();
     let last = name.rsplit(['-', '_', '.']).next().unwrap_or_default();
-    flag.starts_with('-') && (["token", "key", "secret", "password", "passwd"].iter().any(|w| last.ends_with(w)) || ["pat", "pass"].contains(&last))
+    let joined = name.replace(['-', '_', '.'], "");
+    flag.starts_with('-')
+        && (["token", "secret", "password", "passwd"].iter().any(|w| last.ends_with(w))
+            || ["pat", "pass"].contains(&last)
+            || joined == "key"
+            || ["apikey", "accesskey", "secretkey", "privatekey", "authkey"].iter().any(|w| joined.ends_with(w)))
+}
+
+/// Um caminho ou um endereço diz onde o segredo está, não o segredo (`--key ~/.ssh/id_rsa`).
+fn is_place(value: &str) -> bool {
+    ["/", "./", "../", "~", ".\\"].iter().any(|start| value.starts_with(start)) || value.contains("://") || value.get(1..3).is_some_and(|s| s == ":\\" || s == ":/")
 }
 
 /// Os argumentos do comando como a conexão os roda: sem segredo escrito e com o padrão no lugar de `${VAR:-padrão}`.
@@ -87,7 +98,7 @@ fn arguments(command: &[String], warnings: &mut Vec<String>) -> (Vec<String>, bo
         let (flag, value) = arg.split_once('=').filter(|(flag, _)| flag.starts_with('-')).unwrap_or((&previous, &arg));
         let separate = flag == previous;
         let written = !value.is_empty() && !value.starts_with('-') && missing.is_empty();
-        if i > 0 && written && (secret_flag(flag) || crate::redaction::redact(&arg) != arg) {
+        if i > 0 && written && ((secret_flag(flag) && !is_place(value)) || crate::redaction::redact(&arg) != arg) {
             dropped = true;
             // A opção sem o valor dela engoliria o argumento seguinte.
             let named = secret_flag(flag) || (separate && ["--header", "-H", "--env", "-e"].contains(&flag));
@@ -472,6 +483,9 @@ mod tests {
         assert_eq!(import(json!(["-y", "ghp_0123456789abcdefghij", "org"])), ("-y org".into(), 1, true));
         assert_eq!(import(json!(["mcp-remote", "https://s.com/mcp", "--header", "Authorization: Bearer 0123456789abcdef"])), ("mcp-remote https://s.com/mcp".into(), 1, true));
         assert_eq!(import(json!(["srv", "--token-file", "/tmp/t", "--auth-type", "oauth", "--key", "--porta=80"])), kept("srv --token-file /tmp/t --auth-type oauth --key --porta=80"));
+        for text in ["ssh-mcp --user=root --key=/home/eu/.ssh/id_ed25519", "srv --private-key ~/.ssh/id_rsa", "srv --sort-key nome --partition-key=cliente", "srv --use-token https://x.com/mcp"] {
+            assert_eq!(import(json!(text.split(' ').collect::<Vec<_>>())), kept(text));
+        }
     }
 
     #[test]

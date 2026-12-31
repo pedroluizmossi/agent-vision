@@ -128,7 +128,8 @@ fn manager(files: &ProjectFiles, dir: &str, declared: Option<&str>) -> Option<&'
             .iter()
             .filter_map(|(manager, lock)| files.is_file(&join(folder, lock)).then_some(*manager));
         if let Some(first) = found.next() {
-            return found.all(|other| other == first).then_some(first);
+            // O `bun.lock` ao lado de outro é de quem só experimentou o Bun: vale o outro.
+            return found.all(|other| other == first || other == "bun").then_some(first);
         }
     }
     Some("npm")
@@ -174,6 +175,7 @@ mod tests {
                 r#"{"scripts":{"start":"node index.js"}}"#,
             ),
             ("nested/npm/package-lock.json", "{}"),
+            ("nested/npm/bun.lock", "{}"),
         ] {
             let path = root.join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();

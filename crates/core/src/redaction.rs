@@ -95,9 +95,13 @@ fn token_at(chars: &[char], i: usize) -> Option<usize> {
         end += 1;
     }
     let body = &chars[start..end];
-    let real = if starts("npm_") || starts("hf_") {
-        // Os tokens do npm e do Hugging Face não têm `_` no miolo; as variáveis deles (`npm_config_registry`) têm.
+    let real = if starts("npm_") || starts("hf_") || starts("gsk_") {
+        // Os tokens do npm, do Hugging Face e do Groq não têm `_` no miolo; as variáveis e funções de mesmo começo
+        // (`npm_config_registry`, `gsk_render_node_unref` do GTK) têm.
         body.iter().filter(|c| **c == '_').count() == 1 && body.iter().any(char::is_ascii_digit)
+    } else if starts("xapp-") {
+        // `xapp-1-A0…`; `xapp-symbolic-icons` é um pacote.
+        body.get(5).is_some_and(char::is_ascii_digit)
     } else if starts("eyJ") {
         // JWT: três partes. Só o começo é um JSON qualquer em base64.
         body.iter().filter(|c| **c == '.').count() >= 2
@@ -321,6 +325,7 @@ mod tests {
             "const token = getToken()",
             r#"token: env.get("X")"#,
             "npm_config_user_agent e hf_hub_enable_hf_transfer=1",
+            "gsk_render_node_unref(node) e xapp-symbolic-icons",
             r#"token="" outro="abcdefghij""#,
             "senha: obrigatória",
             "PWD=/home/ana/projeto pwd=/home/ana/projeto",
