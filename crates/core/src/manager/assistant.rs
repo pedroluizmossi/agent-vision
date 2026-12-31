@@ -54,9 +54,9 @@ use crate::problems::{ProblemKind, Remedy};
 use crate::providers::Capability;
 use crate::task_pull::PullText;
 use crate::work::WorkItem;
-use crate::model::{AgentKind, Autonomy, BusMessage, Preset, PresetInput, Project, ProjectScope, ServiceInput, ServicePrepare, Task, TaskFilter, TaskSpec, TaskStatus, Workspace};
+use crate::model::{AgentKind, Autonomy, BusMessage, Preset, PresetInput, Project, ProjectScope, QueuedMessage, ServiceInput, ServicePrepare, Task, TaskFilter, TaskSpec, TaskStatus, WaitReason, Workspace};
 
-use super::{Manager, ManagerError, MessageOptions, Result, SubmitOptions};
+use super::{Manager, ManagerError, Result, SubmitOptions};
 
 mod conversations;
 mod operations;
@@ -81,6 +81,23 @@ const MAX_WAIT_RESULT_CHARS: usize = 1_000;
 
 pub(super) fn invalid(message: impl Into<String>) -> ManagerError {
     ManagerError::Invalid(message.into())
+}
+
+/// Onde a mensagem de um `task_message` ficou, para o assistente não dizer que ela já foi lida. `queued`: a que foi para a fila.
+fn message_delivery(task: &Task, queued: Option<&QueuedMessage>) -> (&'static str, &'static str) {
+    match queued {
+        None => ("new_turn", "a tarefa estava parada: a mensagem abriu um turno"),
+        Some(item) if item.at_turn_end || task.status != TaskStatus::Running => {
+            ("queued", "ainda não foi lida: está na fila e abre outro turno quando o de agora acabar bem")
+        }
+        Some(_) if task.waiting == Some(WaitReason::Background) => {
+            ("enters_turn", "o agent só espera um comando em segundo plano: lê a mensagem em seguida, e o comando continua")
+        }
+        Some(item) if item.enter_turn => {
+            ("enters_turn", "ainda não foi lida: o agent a lê depois da etapa atual; se o turno acabar antes, ela abre outro")
+        }
+        Some(_) => ("queued", "ainda não foi lida: um comando da CLI espera na fila e sai quando o turno acabar bem"),
+    }
 }
 
 /// O serviço de um `service_create`: os mesmos argumentos valem no pedido e, já normalizados, na execução.
@@ -1337,24 +1354,24 @@ impl Manager {
             "task_message" => {
                 let (id, message) = (uuid("id")?, required(arguments, "text")?.to_owned());
                 // Na subtarefa desta conversa a mensagem é dela, e o resultado volta a ela; nas outras, vale como a
-                // mensagem do usuário que aprovou.
-                let task = if self.get_task(id)?.parent_id == Some(conversation.id) {
-                    let task = {
+                // mensagem do usuário que aprovou. Rodando, nenhuma das duas é recusada: entra no turno ou na fila.
+                let (task, queued) = if self.get_task(id)?.parent_id == Some(conversation.id) {
+                    let sent = {
                         // A conversa pode estar parada (o pedido aprovado entre os turnos): vale a regra do pedido a
                         // um bot, não a do `send` de uma tarefa rodando.
                         let _parent_claim = self.inner.claims.lock(conversation.id);
                         if self.get_task(conversation.id)?.status == crate::model::TaskStatus::Cancelled {
                             return Err(invalid("a conversa foi cancelada: o resultado não teria para onde voltar"));
                         }
-                        let _claim = self.inner.claims.lock(id);
-                        self.send_locked(id, message, MessageOptions::default(), super::chat::TurnOrigin::Invoked(conversation.id))?
+                        self.send_or_queue_from(conversation.id, id, message)?
                     };
                     self.deliver(conversation.id);
-                    task
+                    sent
                 } else {
-                    self.send_message_with(id, message, MessageOptions::default())?
+                    self.send_or_queue(id, message)?
                 };
-                Ok(compact(&json!({ "id": task.id, "status": task.status, "queued": task.queue.len() })))
+                let (delivery, note) = message_delivery(&task, queued.as_ref());
+                Ok(compact(&json!({ "id": task.id, "status": task.status, "delivery": delivery, "note": note, "queued": task.queue.len() })))
             }
             "task_cancel" => {
                 let id = uuid("id")?;

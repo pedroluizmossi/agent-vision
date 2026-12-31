@@ -287,3 +287,21 @@ async fn so_a_execucao_que_ninguem_pediu_pede_e_a_caixa_junta_todas_as_conversas
     let waiting: Vec<Uuid> = s.waiting().into_iter().map(|(task, _)| task).collect();
     assert_eq!(waiting, [run.id, assistant], "o pedido mais novo vem primeiro");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mensagem_aprovada_chega_a_uma_tarefa_que_ainda_roda() {
+    let s = setup(Autonomy::ReadOnly);
+    let run = s.run().await;
+    std::fs::write(&s.hold, "").unwrap();
+    let spec: TaskSpec = serde_json::from_value(json!({ "agent": "claude_code", "prompt": "oi", "cwd": s.api.path, "autonomy": "read_only" })).unwrap();
+    let id = s.mgr.submit(spec).unwrap().id;
+    until(&s.mgr, id, |t| t.status == TaskStatus::Running && t.session_id.is_some()).await;
+    s.mgr.request_approval(run.id, &json!({ "action": "task_message", "why": "O CI quebrou.", "id": id, "text": "Rode os testes" })).unwrap();
+    let asked = s.mgr.assistant_actions(run.id).unwrap().remove(0);
+    let done = s.mgr.assistant_decide(run.id, asked.id, true).await.unwrap();
+    assert_eq!(done.state, ActionState::Done, "{done:?}");
+    std::fs::remove_file(&s.hold).unwrap();
+    let task = until(&s.mgr, id, |t| t.turns == 2 && t.status.is_settled()).await;
+    assert!(task.queue.is_empty());
+    assert_eq!(s.mgr.get_task(run.id).unwrap().turns, run.turns, "a resposta não volta ao bot");
+}

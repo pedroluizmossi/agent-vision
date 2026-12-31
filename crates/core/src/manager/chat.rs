@@ -709,6 +709,21 @@ impl Manager {
         self.queue_message_with(id, text, attachments, None)
     }
 
+    /// A mensagem que outro escreveu em nome do usuário (o assistente, ou um bot com o clique dele), como o app manda a digitada:
+    /// parada, abre um turno; rodando, entra no turno ou espera na fila. Um comando da CLI só vale sozinho e não entra no meio.
+    /// Devolve a tarefa e a mensagem, se ela foi para a fila.
+    pub(super) fn send_or_queue(&self, id: Uuid, text: String) -> Result<(Task, Option<QueuedMessage>)> {
+        let _claim = self.inner.claims.lock(id);
+        // Mesclando a worktree não há turno em que ela entre: `send_locked` recusa.
+        if self.get_task(id)?.status.is_idle() && !self.inner.running.lock().unwrap().contains_key(&id) {
+            return Ok((self.send_locked(id, text, MessageOptions::default(), TurnOrigin::User)?, None));
+        }
+        let enter_turn = crate::adapters::live::split_command(&text).is_none();
+        let task = self.queue_locked(id, text, MessageOptions { enter_turn, ..Default::default() })?;
+        let queued = task.queue.last().cloned();
+        Ok((task, queued))
+    }
+
     /// [`Manager::queue_message`] com o esforço que vale desta mensagem em diante.
     pub fn queue_message_with(&self, id: Uuid, text: String, attachments: Vec<Attachment>, effort: Option<String>) -> Result<Task> {
         self.queue_message_opts(id, text, MessageOptions { attachments, effort, ..Default::default() })

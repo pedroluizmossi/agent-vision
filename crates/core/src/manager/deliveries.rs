@@ -15,7 +15,8 @@
 //! - **Com o pai parado**, só abre turno o resultado e o achado grave de uma subtarefa que ele ainda espera
 //!   ([`Manager::finding_wakes`]), até `Limits::max_finding_wakes` por subtarefa.
 //! - **No sentido contrário** (ADR 0094), o `send` a uma subtarefa rodando usa a fila dela, com `QueuedMessage::from`, e entra no
-//!   turno ([`Manager::send_running`]). Entre irmãs só há avisos, que nunca abrem turno; o que não foi lido volta a quem delegou.
+//!   turno ([`Manager::send_running`]); o `task_message` do assistente segue a mesma regra, também com a conversa dele parada
+//!   ([`Manager::send_or_queue_from`]). Entre irmãs só há avisos, que nunca abrem turno; o que não foi lido volta a quem delegou.
 //! - **Nada se perde em silêncio:** o que não dá para entregar fica `held`, com o motivo em texto e em
 //!   código ([`DeliveryReason`]). Só o código decide; o texto é para quem lê.
 
@@ -27,7 +28,7 @@ use uuid::Uuid;
 use super::chat::TurnOrigin;
 use super::{KeyGuard, Manager, ManagerError, MessageOptions, Result};
 use crate::model::{
-    BusMessage, CancelledBy, Delivery, DeliveryItem, DeliveryNote, DeliveryReason, EventKind, Task, TaskNote, TaskStatus, WorktreeState,
+    BusMessage, CancelledBy, Delivery, DeliveryItem, DeliveryNote, DeliveryReason, EventKind, QueuedMessage, Task, TaskNote, TaskStatus, WorktreeState,
 };
 use crate::review_form::ReviewSeverity;
 use crate::store::notes::NoteKind;
@@ -420,11 +421,19 @@ impl Manager {
     /// ([`Manager::deliver_from_parent`]).
     pub(super) fn send_running(&self, parent: Uuid, child: Uuid, message: String) -> Result<Task> {
         let _parent_claim = self.claim_invoker(parent)?;
+        Ok(self.send_or_queue_from(parent, child, message)?.0)
+    }
+
+    /// A instrução de `parent`, parado ou não, a uma subtarefa parada ou rodando, com o resultado para ele. Quem chama segura
+    /// `claims` dele. Devolve a subtarefa e a mensagem, se ela foi para a fila.
+    pub(super) fn send_or_queue_from(&self, parent: Uuid, child: Uuid, message: String) -> Result<(Task, Option<QueuedMessage>)> {
         let _claim = self.inner.claims.lock(child);
         let task = self.get_task(child)?;
         if task.status.is_idle() && !self.engaged(child) {
-            // Parou enquanto isso.
-            return self.send_locked(child, message, MessageOptions::default(), TurnOrigin::Invoked(parent));
+            return Ok((self.send_locked(child, message, MessageOptions::default(), TurnOrigin::Invoked(parent))?, None));
+        }
+        if self.work_for_execution(child)?.is_some() {
+            self.check_plan_running(&task)?;
         }
         // Mesclando, ou aberta no terminal: não há turno em que ela entre.
         if !self.inner.running.lock().unwrap().contains_key(&child) || self.inner.terminal_turns.lock().unwrap().contains_key(&child) {
@@ -432,7 +441,8 @@ impl Manager {
         }
         let queued = self.queue_locked(child, message, MessageOptions { enter_turn: true, from: Some(parent), ..Default::default() })?;
         self.inner.store.expect_result(parent, child, task.turns)?;
-        Ok(queued)
+        let item = queued.queue.last().cloned();
+        Ok((queued, item))
     }
 
     /// `send` de uma sessão do terminal: espera vaga como o `delegate` dela.

@@ -275,6 +275,12 @@ identificador local do plano, diferente do número de uma issue. Confira a propo
 Se o plano mudar enquanto o cartão estiver aberto, peça uma nova proposta. A coordenação precisa de dois níveis
 de delegação e de um agent autorizado a delegar. O resultado de cada retomada volta à conversa.
 
+A mensagem dele chega também a uma tarefa que está rodando, como a que você digita no
+[campo da conversa](tarefa.md#campo-da-conversa): entra no turno depois da etapa atual ou, sem a sessão viva, espera na fila. Se
+só falta um comando em segundo plano, o agent a lê logo, e o comando continua. O resultado do pedido diz se ela abriu um
+turno, entra no de agora ou ficou na fila. Se o turno falhar ou for interrompido antes de o agent a ler, a mensagem a uma
+tarefa que ele não delegou continua na fila, e a de uma que ele delegou é descartada: o assistente recebe o fim e decide.
+
 A tarefa que ele delega fica ligada à conversa, como subtarefa dela: aparece debaixo da conversa, mostra de onde
 veio, e o resultado volta sozinho para o assistente quando ela termina, sem ele ficar esperando. A pausa e os
 tetos do projeto valem. Cancelar a conversa cancela o que ela delegou.

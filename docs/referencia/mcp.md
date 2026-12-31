@@ -613,7 +613,7 @@ Muda itens da proposta de plano que espera o usuário, sem propor de novo. O que
 
 ### `task_message`
 
-Manda uma mensagem a uma tarefa, como o usuário faria na conversa dela: continua o trabalho, pede um ajuste. Numa tarefa que esta conversa delegou segue o nível; em qualquer outra, espera o usuário aprovar.
+Manda uma mensagem a uma tarefa, parada ou rodando, como o usuário faria na conversa dela: continua o trabalho, pede um ajuste. `delivery` diz onde ela ficou: `new_turn` (abriu um turno), `enters_turn` (o agent a lê no turno em andamento) ou `queued` (espera o turno acabar). Nenhum deles quer dizer que ela já foi lida. Numa tarefa que esta conversa delegou segue o nível; em qualquer outra, espera o usuário aprovar.
 
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|

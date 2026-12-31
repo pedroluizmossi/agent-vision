@@ -2330,3 +2330,94 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":0
     until(&mgr, parent, |t| t.status.is_settled()).await;
     mgr.shutdown().await;
 }
+
+/// Uma conversa do assistente na mesma CLI falsa, e o projeto da pasta das tarefas.
+async fn assistant(s: &Live) -> Uuid {
+    use av_core::assistant::{META_ROLE, ROLE_CONVERSATION};
+    s.mgr.add_project(s.dir.path().join("cwd").to_str().unwrap(), Some("App".into())).unwrap();
+    // O resultado que volta à conversa diz "espera", e a CLI falsa seguraria o turno dela.
+    s.mark("go");
+    let options = av_core::SubmitOptions { meta: [(META_ROLE.to_owned(), ROLE_CONVERSATION.to_owned())].into(), ..Default::default() };
+    let mut spec = s.spec("oi");
+    spec.chat = true;
+    let id = s.mgr.submit_with(spec, options).unwrap().0.id;
+    s.settled(id).await;
+    id
+}
+
+/// `task_message` do assistente, com o clique do usuário quando ela o pede. Devolve o resultado da ferramenta.
+async fn assistant_message(s: &Live, chat: Uuid, id: Uuid, text: &str) -> serde_json::Value {
+    use av_core::assistant::ActionState;
+    let mut reply = s.mgr.assistant_call(chat, "task_message", &serde_json::json!({ "id": id, "text": text })).await.unwrap();
+    if reply.starts_with("pendente") {
+        let asked = s.mgr.assistant_actions(chat).unwrap().into_iter().find(|a| a.state == ActionState::Pending).unwrap();
+        let done = s.mgr.assistant_decide(chat, asked.id, true).await.unwrap();
+        assert_eq!(done.state, ActionState::Done, "{done:?}");
+        reply = done.result.unwrap();
+    }
+    serde_json::from_str(&reply).unwrap()
+}
+
+/// Uma tarefa do usuário (`own` falso) ou uma que a conversa delegou.
+async fn assistant_target(s: &Live, chat: Uuid, own: bool, prompt: &str) -> Uuid {
+    let id = if own {
+        let args = serde_json::json!({ "project": "App", "prompt": prompt });
+        let reply = s.mgr.assistant_call(chat, "task_delegate", &args).await.unwrap();
+        serde_json::from_str::<serde_json::Value>(&reply).unwrap()["id"].as_str().unwrap().parse().unwrap()
+    } else {
+        s.submit(prompt)
+    };
+    // O que volta à conversa cita o título, e a CLI falsa dela agiria pelas palavras do pedido.
+    s.mgr.rename_task(id, Some("alvo".into())).unwrap();
+    id
+}
+
+/// O resultado da subtarefa chega uma vez à conversa que a delegou, e o de uma tarefa alheia, nunca.
+async fn assistant_got(s: &Live, chat: Uuid, id: Uuid, own: bool) {
+    if own {
+        wait(|| scene::delivered(&s.mgr, chat) == [[id]]).await;
+    }
+    s.settled(chat).await;
+    assert_eq!(scene::delivered(&s.mgr, chat).len(), usize::from(own));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_mensagem_do_assistente_entra_no_turno_de_uma_tarefa_rodando() {
+    for own in [false, true] {
+        let s = Live::new(limits(4));
+        let chat = assistant(&s).await;
+        let id = assistant_target(&s, chat, own, "etapas").await;
+        s.says(id, "trabalhando").await;
+        let sent = assistant_message(&s, chat, id, "olha isto").await;
+        assert_eq!((&sent["delivery"], &sent["status"]), (&"enters_turn".into(), &"running".into()), "{own}: {sent}");
+        wait(|| s.lines("messages").iter().any(|m| m.contains("olha isto"))).await;
+        s.mark("etapa");
+        let task = s.settled(id).await;
+        assert_eq!((task.status, task.turns, task.queue.len()), (TaskStatus::Completed, 1, 0), "{own}");
+        assert_eq!(s.user_messages(id), ["etapas", "olha isto"], "{own}");
+        assistant_got(&s, chat, id, own).await;
+    }
+}
+
+/// O caso do relato: a resposta já saiu, e o chat segue rodando por um servidor em segundo plano.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_mensagem_do_assistente_nao_espera_nem_derruba_o_comando_em_segundo_plano() {
+    for own in [false, true] {
+        let s = Live::new(limits(4));
+        let chat = assistant(&s).await;
+        let id = assistant_target(&s, chat, own, "segundo-plano").await;
+        until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+        let sent = assistant_message(&s, chat, id, "olha isto").await;
+        assert_eq!(sent["delivery"], "enters_turn", "{own}: {sent}");
+        assert!(sent["note"].as_str().unwrap().contains("segundo plano"), "{own}: {sent}");
+        // O agent a lê e responde com o comando ainda vivo.
+        wait(|| s.user_messages(id) == ["segundo-plano", "olha isto"]).await;
+        wait(|| s.events(id).iter().filter(|e| matches!(e, EventKind::Result { .. })).count() == 2).await;
+        let task = until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+        assert_eq!((task.status, task.turns, task.queue.len()), (TaskStatus::Running, 1, 0), "{own}");
+        assert!(!s.lines("controls").iter().any(|c| c == "stop_task" || c == "interrupt"), "{own}: {:?}", s.lines("controls"));
+        s.mark("bg-done");
+        assert_eq!(s.settled(id).await.status, TaskStatus::Completed, "{own}");
+        assistant_got(&s, chat, id, own).await;
+    }
+}

@@ -1538,3 +1538,67 @@ async fn o_bot_recebe_o_pedido_como_subtarefa_e_com_o_acesso_dele() {
     let reply = mgr.assistant_call(total.id, "task_delegate", &ask(json!({}))).await.unwrap();
     assert!(reply.contains("mais acesso que o teto do projeto"), "{reply}");
 }
+
+/// Sem a sessão viva não há como entrar no turno: a mensagem espera na fila e abre o seguinte.
+#[tokio::test]
+async fn a_mensagem_a_uma_tarefa_rodando_sem_a_sessao_viva_espera_na_fila() {
+    let dir = folder();
+    let slow = dir.join("lento");
+    let claude = av_fake_cli::sh(
+        &dir.join("claude"),
+        &format!(
+            r#"echo '{{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}}'
+while [ -f '{}' ]; do sleep 0.1; done
+echo '{{"type":"result","subtype":"success","result":"Certo."}}'"#,
+            av_fake_cli::sh_path(&slow)
+        ),
+    );
+    let limits = Limits { live_sessions: 0, ..Limits::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, claude)]), limits).unwrap();
+    let project = mgr.add_project(folder().to_str().unwrap(), Some("App".into())).unwrap();
+    for own in [false, true] {
+        let chat = conversation(&mgr, None).await;
+        std::fs::write(&slow, "").unwrap();
+        let id: Uuid = if own {
+            let reply = mgr.assistant_call(chat.id, "task_delegate", &json!({ "project": "App", "prompt": "Corrija o login" })).await.unwrap();
+            parsed(&reply)["id"].as_str().unwrap().parse().unwrap()
+        } else {
+            mgr.submit(spec(std::path::Path::new(&project.path), "Do usuário")).unwrap().id
+        };
+        while mgr.get_task(id).unwrap().session_id.is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let args = json!({ "id": id, "text": "Rode os testes também" });
+        let mut sent = mgr.assistant_call(chat.id, "task_message", &args).await.unwrap();
+        if !own {
+            assert!(sent.starts_with("pendente"), "{sent}");
+            let done = mgr.assistant_decide(chat.id, pending(&mgr, chat.id).id, true).await.unwrap();
+            assert_eq!(done.state, ActionState::Done, "{done:?}");
+            sent = done.result.unwrap();
+        }
+        let sent = parsed(&sent);
+        assert_eq!((&sent["delivery"], &sent["queued"]), (&json!("queued"), &json!(1)), "{own}: {sent}");
+        assert_eq!(mgr.get_task(id).unwrap().turns, 1, "{own}: nada abriu ainda");
+
+        std::fs::remove_file(&slow).unwrap();
+        for _ in 0..400 {
+            let task = mgr.get_task(id).unwrap();
+            if task.turns == 2 && task.status.is_settled() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        let task = mgr.get_task(id).unwrap();
+        assert_eq!((task.turns, task.queue.len(), task.status.is_settled()), (2, 0, true), "{own}");
+
+        // Parada, a mensagem abre o turno na hora, e a resposta diz isso.
+        if own {
+            let sent = parsed(&mgr.assistant_call(chat.id, "task_message", &args).await.unwrap());
+            assert_eq!((&sent["delivery"], &sent["queued"]), (&json!("new_turn"), &json!(0)), "{sent}");
+            settled(&mgr, id).await;
+            settled(&mgr, chat.id).await;
+            let results = mgr.deliveries(chat.id).unwrap();
+            assert!(!results.is_empty() && results.iter().all(|d| d.child == id), "o resultado volta à conversa: {results:?}");
+        }
+    }
+}
