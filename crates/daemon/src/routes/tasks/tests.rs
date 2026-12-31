@@ -101,6 +101,9 @@ async fn plugin_tem_teto_de_autonomia_pasta_de_projeto_e_meta_no_namespace() {
         .unwrap();
     recusa(&api("POST", format!("/api/tasks/{}/retry", alta.id), json!(null)).await, "autonomia até read_only");
     recusa(&api("POST", format!("/api/tasks/{}/messages", alta.id), json!({ "text": "oi" })).await, "autonomia até read_only");
+    // Nem adianta a que o usuário agendou: começar agora também põe o agent para rodar.
+    recusa(&api("POST", format!("/api/tasks/{}/start-now", alta.id), json!(null)).await, "autonomia até read_only");
+    assert_eq!(manager.get_task(alta.id).unwrap().status, av_core::TaskStatus::Queued);
     // Fora de projeto, também não.
     let solta = manager.submit(serde_json::from_value(spec("read_only", &tmp.path().join("fora"))).unwrap()).unwrap();
     recusa(&api("POST", format!("/api/tasks/{}/retry", solta.id), json!(null)).await, "projeto cadastrado");

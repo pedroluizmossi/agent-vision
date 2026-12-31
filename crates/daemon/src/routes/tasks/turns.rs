@@ -25,7 +25,11 @@ pub(super) async fn cancel_all(State(s): State<AppState>, Json(body): Json<Cance
     Ok(Json(json!({ "cancelled": cancelled })))
 }
 
-pub(super) async fn start_now(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+pub(super) async fn start_now(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+    // Começar agora põe o agent para rodar: vale o teto de quem continua a tarefa.
+    if let Some(denied) = plugin_limits_for_task(&s, &caller, id).await {
+        return Err(denied.into());
+    }
     blocking(&s.manager, move |m| m.start_now(id)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
