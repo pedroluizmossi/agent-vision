@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use regex::{Captures, Regex, RegexBuilder};
+use regex_syntax::hir::Look;
 
 use super::*;
 
@@ -143,10 +144,8 @@ pub(crate) async fn project_replace(
 
 fn search(root: &Path, files: &[String], body: &SearchBody) -> Result<Results, FileError> {
     let find = pattern(&body.search)?;
+    let whole = Whole::new(&find, !body.search.match_case);
     let filter = Filter::new(&body.search)?;
-    // Texto comum: olhar o arquivo inteiro de uma vez descarta quase todos sem separar as linhas. Numa expressão, `^` e `$`
-    // valem por linha, e o arquivo inteiro daria outra resposta.
-    let whole = !body.search.regex;
     let with = body.replacement.as_ref().map(|r| Substitute::new(r, &find, body.search.regex)).transpose()?;
     let files: Vec<&String> = files.iter().filter(|path| filter.accepts(path)).collect();
     let started = Instant::now();
@@ -160,13 +159,13 @@ fn search(root: &Path, files: &[String], body: &SearchBody) -> Result<Results, F
             break;
         }
         let scanned: Vec<Scan> = std::thread::scope(|scope| {
-            let (find, with) = (&find, with.as_ref());
+            let (find, whole, with) = (&find, whole.as_ref(), with.as_ref());
             let parts: Vec<_> = batch.chunks(64)
                 .map(|part| scope.spawn(move || {
                     // Uma cópia por thread: a memória de trabalho da expressão é disputada quando várias usam a mesma.
-                    let find = find.clone();
+                    let (find, whole) = (find.clone(), whole.cloned());
                     let mut folder = Folder::default();
-                    part.iter().map(|path| scan(root, path, &mut folder, &find, whole, with)).collect::<Vec<_>>()
+                    part.iter().map(|path| scan(root, path, &mut folder, &find, whole.as_ref(), with)).collect::<Vec<_>>()
                 }))
                 .collect();
             parts.into_iter().flat_map(|part| part.join().unwrap_or_default()).collect()
@@ -231,7 +230,7 @@ impl<'a> Folder<'a> {
     }
 }
 
-fn scan<'a>(root: &Path, path: &'a str, folder: &mut Folder<'a>, find: &Regex, whole: bool, with: Option<&Substitute>) -> Scan {
+fn scan<'a>(root: &Path, path: &'a str, folder: &mut Folder<'a>, find: &Regex, whole: Option<&Whole>, with: Option<&Substitute>) -> Scan {
     // Link, pasta de submódulo, arquivo que sumiu ou que está sendo gravado agora: fica de fora.
     let Ok((dir, name)) = folder.of(root, path) else { return Scan::Nothing };
     let Ok((bytes, revision)) = read_once(dir, name, MAX_FILE) else { return Scan::Nothing };
@@ -242,7 +241,7 @@ fn scan<'a>(root: &Path, path: &'a str, folder: &mut Folder<'a>, find: &Regex, w
         return Scan::Skipped;
     }
     let Ok(text) = String::from_utf8(bytes) else { return Scan::Skipped };
-    if whole && !find.is_match(&text) {
+    if whole.is_some_and(|whole| whole.discards(&text)) {
         return Scan::Nothing;
     }
     let mut matches = Vec::new();
@@ -266,12 +265,46 @@ fn scan<'a>(root: &Path, path: &'a str, folder: &mut Folder<'a>, find: &Regex, w
     }
 }
 
+/// A expressão para olhar o arquivo inteiro de uma vez, o que descarta quase todos sem separar as linhas. Pode deixar passar um
+/// arquivo sem ocorrência (`\s` atravessa a quebra de linha), mas nunca descarta um que tenha.
+#[derive(Clone)]
+struct Whole {
+    find: Regex,
+    /// Tem `$`, que no arquivo inteiro só vale antes do `\n`: com um `\r` no texto, o fim da linha seria outro.
+    ends: bool,
+}
+
+impl Whole {
+    /// `None` quando o arquivo inteiro daria outra resposta: `\A` e `\z` valem por linha na pesquisa.
+    fn new(find: &Regex, ignore_case: bool) -> Option<Self> {
+        let hir = regex_syntax::ParserBuilder::new().multi_line(true).build().parse(find.as_str()).ok()?;
+        let looks = hir.properties().look_set();
+        if !looks.contains_anchor() {
+            return Some(Self { find: find.clone(), ends: false });
+        }
+        if [Look::Start, Look::End, Look::StartCRLF, Look::EndCRLF].into_iter().any(|look| looks.contains(look)) {
+            return None;
+        }
+        let find = RegexBuilder::new(find.as_str()).case_insensitive(ignore_case).multi_line(true).build().ok()?;
+        Some(Self { find, ends: looks.contains(Look::EndLF) })
+    }
+
+    fn discards(&self, text: &str) -> bool {
+        !(self.ends && text.contains('\r')) && !self.find.is_match(text)
+    }
+}
+
 /// Chama `visit(número, linha, texto da linha, onde a linha começa, ocorrência)` até ele devolver `false`. Ocorrência vazia
 /// (`x*`, por exemplo) não conta: não há o que mostrar nem o que trocar.
 fn each(find: &Regex, text: &str, mut visit: impl FnMut(usize, usize, &str, usize, &Captures) -> bool) {
     let (mut number, mut start) = (0, 0);
     for (index, line) in text.split_inclusive('\n').enumerate() {
         let content = line.strip_suffix('\n').map_or(line, |l| l.strip_suffix('\r').unwrap_or(l));
+        // Separar os grupos custa bem mais que só dizer se há ocorrência, e quase nenhuma linha tem.
+        if !find.is_match(content) {
+            start += line.len();
+            continue;
+        }
         for caps in find.captures_iter(content).filter(|c| !c.get_match().is_empty()) {
             if !visit(number, index + 1, content, start, &caps) {
                 return;
@@ -596,6 +629,34 @@ mod tests {
         for bad in [Search { regex: true, ..query("(") }, query("")] {
             assert!(matches!(search(root.path(), &files, &SearchBody { search: bad, replacement: None }), Err(FileError::Search(_))));
         }
+    }
+
+    /// Descartar o arquivo inteiro não pode perder o que a busca linha a linha acha.
+    #[test]
+    fn olhar_o_arquivo_inteiro_nao_perde_ocorrencia() {
+        let texts = ["foo\nbar\n", "foo\r\nbar\r\n", "a foo\n\nfoo b", "x\rfoo\ny\r", "Foo", "um\n  foo \n", "ação\r\nfoo.", "\n", ""];
+        let patterns = [
+            "foo", "^foo", "foo$", "^foo$", "^$", r"\Afoo", r"foo\z", r"\Afoo\z", r"\bfoo\b", r"^\s*foo\s*$", "(?-m)^foo$", "(?m)^foo$", "(?mR)^foo$",
+            "(?R)foo.", "(?s)x.foo", "x.foo", "foo[^x]*b", r"foo\W+bar", "^(foo|bar)$", "(?-i)foo", r"(?-u:\b)foo", r"o\b{end}", "y.$", ".$",
+        ];
+        for find in patterns {
+            for match_case in [false, true] {
+                let search = Search { regex: true, match_case, ..query(find) };
+                let find = pattern(&search).unwrap();
+                let whole = Whole::new(&find, !match_case);
+                for text in texts {
+                    let mut hits = 0;
+                    each(&find, text, |_, _, _, _, _| {
+                        hits += 1;
+                        true
+                    });
+                    assert!(hits == 0 || !whole.as_ref().is_some_and(|w| w.discards(text)), "{find} em {text:?}");
+                }
+            }
+        }
+        let discards = |find: &str, text: &str| Whole::new(&pattern(&Search { regex: true, ..query(find) }).unwrap(), true).is_some_and(|w| w.discards(text));
+        // E descarta de fato, também com `^` e `$`.
+        assert!(discards("zz", "foo") && discards("^bar", "a bar\n") && discards("foo$", "foo b\n") && !discards(r"\Abar", "foo"));
     }
 
     #[test]

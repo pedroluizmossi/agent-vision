@@ -20,6 +20,8 @@ portable-pty = "0.9"
 # consultas ao code-index (`code_index.rs`).
 # Pesquisa no texto dos arquivos (`files/search.rs`): tempo linear, então uma expressão ruim não trava o daemon.
 regex = "1"
+# Só para saber se a expressão da pesquisa usa `^`, `$`, `\A` ou `\z` (`files/search.rs`).
+regex-syntax = "0.8"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -474,8 +474,10 @@ fn read_bytes(dir: &Dir, name: &OsStr, limit: usize) -> Result<(Vec<u8>, String)
 /// Como [`read_bytes`], sem conferir se o nome ainda leva ao mesmo arquivo.
 fn read_once(dir: &Dir, name: &OsStr, limit: usize) -> Result<(Vec<u8>, String), FileError> {
     let mut file = open_file(dir, name)?;
-    let version = revision(&file.metadata()?);
-    let mut bytes = Vec::new();
+    let meta = file.metadata()?;
+    let version = revision(&meta);
+    // Um byte a mais que o arquivo: a leitura percebe o fim sem crescer a memória.
+    let mut bytes = Vec::with_capacity(meta.len().min(limit as u64) as usize + 1);
     (&mut file).take(limit as u64 + 1).read_to_end(&mut bytes)?;
     if revision(&file.metadata()?) != version {
         return Err(FileError::Conflict);
