@@ -11,6 +11,8 @@
 //! - O mesmo vale para os argumentos do comando ([`arguments`]). A conexão roda sem shell: nos argumentos e nas
 //!   variáveis, `${VAR:-padrão}` vira o padrão e `${VAR}` fica como está, com aviso.
 //! - Cabeçalhos fixos que não são segredo também ficam de fora (a conexão não guarda cabeçalhos), com aviso.
+//! - As ferramentas limitadas no Codex continuam limitadas: `enabled_tools` (menos `disabled_tools`) vira o filtro da
+//!   conexão. Só com `disabled_tools`, ou sem nenhuma ferramenta permitida, a conexão entra desligada.
 //! - O servidor do próprio agent-vision (`agent-vision`, `agent_vision`) não é candidato.
 //! - O nome vira um nome de conexão válido ([`connection_name`]).
 
@@ -189,6 +191,9 @@ struct Raw {
     /// Variável do bearer (Codex `bearer_token_env_var`).
     bearer_env: Option<String>,
     kind: Option<String>,
+    /// As ferramentas permitidas e as desligadas na CLI (Codex `enabled_tools` e `disabled_tools`).
+    only_tools: Option<Vec<String>>,
+    off_tools: Vec<String>,
 }
 
 fn candidate(origin: &str, raw: Raw) -> Option<ConnectionCandidate> {
@@ -281,18 +286,38 @@ fn candidate(origin: &str, raw: Raw) -> Option<ConnectionCandidate> {
     if let Some(part) = raw.url.iter().find(|part| part.split_once("${").is_some_and(|(_, rest)| rest.contains('}'))) {
         warnings.push(format!("`{part}` cita uma variável, que a conexão não troca pelo valor: edite-a antes de usar"));
     }
-    let note = secret_dropped
+    let mut note = secret_dropped
         .then(|| format!("Importada do {origin} sem o segredo: defina a credencial (variável do daemon ou comando)."));
+    // O que a CLI não deixava o agent chamar continua fora. A lista vazia da conexão são todas: sem uma lista das
+    // permitidas, a conexão entra desligada, para a pessoa escolher.
+    let mut enabled = raw.enabled;
+    let mut tools = Vec::new();
+    match &raw.only_tools {
+        Some(only) => {
+            tools = only.iter().filter(|tool| !raw.off_tools.contains(tool) && connections::valid_tool(tool)).cloned().collect();
+            if tools.is_empty() {
+                enabled = false;
+                warnings.push(format!("o {origin} não deixa chamar nenhuma ferramenta deste servidor: a conexão entra desligada"));
+            }
+        }
+        None if !raw.off_tools.is_empty() => {
+            enabled = false;
+            let off = raw.off_tools.join(", ");
+            warnings.push(format!("as ferramentas desligadas no {origin} ({off}) não viram filtro: a conexão entra desligada"));
+            note = Some(format!("Desligadas no {origin}: {off}. Escolha as ferramentas permitidas antes de ligar."));
+        }
+        None => {}
+    }
     let input = ConnectionInput {
         name: connection_name(&raw.name),
         description: String::new(),
         transport,
         credential,
-        tools: Vec::new(),
+        tools,
         read_tools: None,
         everywhere: false,
         terminal: false,
-        enabled: raw.enabled,
+        enabled,
         note,
     };
     match connections::validate(input) {
@@ -341,6 +366,8 @@ pub fn from_mcp_servers(origin: &str, servers: &Value) -> Vec<ConnectionCandidat
                     env_headers: BTreeMap::new(),
                     bearer_env: None,
                     kind: server["type"].as_str().map(str::to_owned),
+                    only_tools: None,
+                    off_tools: Vec::new(),
                 },
             )
         })
@@ -355,6 +382,9 @@ pub fn from_codex_toml(text: &str) -> Vec<ConnectionCandidate> {
         v.and_then(|v| v.as_table())
             .map(|t| t.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned()))).collect())
             .unwrap_or_default()
+    };
+    let list = |v: Option<&toml::Value>| -> Option<Vec<String>> {
+        v.and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
     };
     servers
         .iter()
@@ -379,6 +409,8 @@ pub fn from_codex_toml(text: &str) -> Vec<ConnectionCandidate> {
                     env_headers: table_map(server.get("env_http_headers")),
                     bearer_env: server.get("bearer_token_env_var").and_then(|v| v.as_str()).map(str::to_owned),
                     kind: None,
+                    only_tools: list(server.get("enabled_tools")),
+                    off_tools: list(server.get("disabled_tools")).unwrap_or_default(),
                 },
             )
         })
@@ -654,6 +686,36 @@ MODE = "dev"
         );
         assert!(!by("local").connection.enabled);
         assert!(from_codex_toml("não é toml [").is_empty());
+    }
+
+    #[test]
+    fn ferramentas_limitadas_no_codex_continuam_limitadas() {
+        let text = r#"
+[mcp_servers.so_le]
+url = "https://a.com/mcp"
+enabled_tools = ["ler", "listar", "apagar", " com espaço "]
+disabled_tools = ["apagar"]
+[mcp_servers.menos]
+url = "https://b.com/mcp"
+disabled_tools = ["apagar"]
+[mcp_servers.nada]
+url = "https://c.com/mcp"
+enabled_tools = []
+[mcp_servers.tudo]
+url = "https://d.com/mcp"
+disabled_tools = []
+"#;
+        let found = from_codex_toml(text);
+        let by = |name: &str| found.iter().find(|c| c.source_name == name).unwrap();
+        assert_eq!(by("so_le").connection.tools, ["ler", "listar"]);
+        assert!(by("so_le").connection.enabled && by("so_le").warnings.is_empty());
+        // Sem a lista das permitidas, não há como levar a restrição: entra desligada, para a pessoa escolher.
+        let menos = by("menos");
+        assert!(!menos.connection.enabled && menos.connection.note.is_some());
+        assert!(menos.warnings.iter().any(|w| w.contains("apagar")), "{:?}", menos.warnings);
+        // Lista vazia na conexão são todas: nenhuma vira conexão desligada.
+        assert!(!by("nada").connection.enabled && !by("nada").warnings.is_empty());
+        assert!(by("tudo").connection.enabled && by("tudo").warnings.is_empty());
     }
 
     #[test]

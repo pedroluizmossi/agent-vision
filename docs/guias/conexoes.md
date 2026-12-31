@@ -190,6 +190,8 @@ O que vira o quê:
 - Nos argumentos e nas variáveis, `${VAR:-padrão}` vira o padrão; `${VAR}` no meio de um valor fica como está, com
   aviso, porque a conexão roda sem shell.
 - Cabeçalhos fixos que não são segredo também ficam de fora, com aviso.
+- As ferramentas limitadas no Codex continuam limitadas: `enabled_tools` (menos `disabled_tools`) vira o filtro da
+  conexão. Só com `disabled_tools`, ou sem nenhuma permitida, a conexão entra desligada, para você escolher.
 - Um servidor de projeto que cita um arquivo dele pelo caminho relativo (`./tools/mcp.js`) entra com a pasta do
   projeto. Uma `${VAR}` no endereço, nos argumentos ou no meio de uma variável não é trocada pelo valor, e vira aviso.
 - O servidor `agent-vision` (o próprio `av mcp`) não aparece; um servidor igual a uma conexão existente
