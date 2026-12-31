@@ -70,7 +70,7 @@ Tarefa do <agent> <concluiu|falhou|foi cancelada|terminou e aguarda revisão>: <
 - O título é a função da tarefa ou, sem ela, a primeira linha do prompt (até 80 caracteres).
 - `[causa: …]` só nas falhas com causa conhecida: limite de uso, CLI sem login, rede, contexto esgotado ou
   tempo máximo.
-- O custo entra quando há; o resumo, cortado em 400 caracteres, vai na linha seguinte.
+- O custo entra quando há; o resumo, cortado em 400 caracteres (com `…` no corte), vai na linha seguinte.
 
 **Texto** (`format: "text"`) manda só esse texto, como `text/plain`; serve ao ntfy.
 
@@ -85,16 +85,23 @@ Tarefa do <agent> <concluiu|falhou|foi cancelada|terminou e aguarda revisão>: <
   "task": {
     "id": "…",
     "agent": "codex",
+    "title": "corrigir o login",
     "role": null,
     "prompt": "corrigir o login",
     "cwd": "/home/eu/projeto",
+    "labels": ["urgente"],
+    "parent_id": null,
     "status": "completed",
+    "failure": null,
     "cost_usd": 0.5,
     "summary": "feito",
     "branch": null
   }
 }
 ```
+
+O título é o mesmo do texto. `parent_id` é a tarefa que delegou esta, e `failure`, a causa conhecida de uma falha (`rate_limit`,
+`auth`, `network`, `context`, `timeout`...).
 
 O POST tem 10 s de limite. Em erro de rede (inclusive o limite estourado), resposta `5xx` ou `429`, o plugin
 tenta de novo até 3 vezes no total, esperando 2 s e depois 8 s. No `429`, espera o que o serviço pedir em
