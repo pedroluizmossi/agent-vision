@@ -6,7 +6,8 @@
 //! - **O pedido espera [`Pace::grace`] para sair**, para não ligar e desligar entre dois turnos seguidos.
 //! - **Turno no terminal** (ADR 0019) fica `running` enquanto o terminal está aberto, também com a CLI parada: ele conta
 //!   só até [`Pace::terminal_quiet`] depois da última coisa que a CLI gravou.
-//! - `question_wait` segura o turno à espera do usuário sem mudar a tarefa: [`Shared::awaiting`] diz quem está nele.
+//! - `question_wait` segura o turno à espera do usuário sem mudar a tarefa: [`Shared::awaiting`] diz quem está nele. Quem está num
+//!   `wait` também não conta: as subtarefas contam por si, e uma parada no usuário não segura o computador por ela.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -18,7 +19,7 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::{Manager, Result};
-use crate::awake::{AwakeSettings, AwakeState, AwakeStatus, Hold, Power, SleepPort, decide, works};
+use crate::awake::{AwakeSettings, AwakeState, AwakeStatus, Hold, HoldError, Power, SleepPort, decide, works};
 use crate::model::{BusMessage, TaskStatus};
 use crate::store::off_runtime;
 
@@ -72,6 +73,11 @@ pub(super) struct AwaitingUser<'a> {
 }
 
 impl Shared {
+    /// Alguém passou a esperar, ou deixou de esperar, sem a tarefa mudar.
+    pub(super) fn recheck(&self) {
+        self.awaiting_changed.notify_one();
+    }
+
     pub(super) fn awaiting_user(&self, task: Uuid) -> AwaitingUser<'_> {
         *self.awaiting.lock().unwrap().entry(task).or_default() += 1;
         self.awaiting_changed.notify_one();
@@ -129,6 +135,8 @@ impl Manager {
         let mut settings = AwakeSettings::default();
         let mut applied = None;
         let mut refused: Option<String> = None;
+        // O último pedido não abriu: tenta de novo na conferência seguinte.
+        let mut failed: Option<String> = None;
         let mut held: Option<Box<dyn Hold>> = None;
         let mut power = Power::Plugged;
         let mut release_at: Option<Instant> = None;
@@ -169,19 +177,28 @@ impl Manager {
             let mut state = decide(working, settings, power);
             if state != AwakeState::Holding {
                 held = None;
-            } else if held.is_none() && refused.is_none() {
+                failed = None;
+            } else if held.is_none() && refused.is_none() && (due || failed.is_none()) {
+                let before = failed.take();
                 match on_port(&port, |port| port.hold()).await {
                     Ok(hold) => held = Some(hold),
-                    Err(reason) => {
-                        tracing::warn!("o computador pode dormir com agents trabalhando: {reason}");
-                        refused = Some(reason);
+                    Err(error) => {
+                        let (HoldError::Refused(reason) | HoldError::Failed(reason)) = &error;
+                        if before.as_ref() != Some(reason) {
+                            tracing::warn!("o computador pode dormir com agents trabalhando: {reason}");
+                        }
+                        match error {
+                            HoldError::Refused(reason) => refused = Some(reason),
+                            HoldError::Failed(reason) => failed = Some(reason),
+                        }
                     }
                 }
             }
-            if refused.is_some() && settings.enabled {
+            let reason = refused.clone().or_else(|| failed.clone());
+            if reason.is_some() && settings.enabled {
                 state = AwakeState::Unavailable;
             }
-            let shown = Now { state, reason: refused.clone(), applied };
+            let shown = Now { state, reason, applied };
             shared.now.send_if_modified(|now| {
                 let changed = *now != shown;
                 *now = shown;
@@ -231,8 +248,9 @@ impl Manager {
     fn anyone_works(&self, tasks: &HashMap<Uuid, Instant>, now: Instant, terminal_quiet: Duration) -> bool {
         let terminals = self.inner.terminal_turns.lock().unwrap();
         let awaiting = self.inner.awake.awaiting.lock().unwrap();
+        let in_wait = self.inner.in_wait.lock().unwrap();
         tasks.iter().any(|(id, last)| {
-            !awaiting.contains_key(id) && (!terminals.contains_key(id) || now.duration_since(*last) < terminal_quiet)
+            !awaiting.contains_key(id) && !in_wait.contains_key(id) && (!terminals.contains_key(id) || now.duration_since(*last) < terminal_quiet)
         })
     }
 }
@@ -258,6 +276,7 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         refuses: AtomicBool,
+        stuck: AtomicBool,
         battery: AtomicBool,
         asked: AtomicUsize,
         open: Arc<AtomicUsize>,
@@ -286,10 +305,13 @@ mod tests {
             Ok(())
         }
 
-        fn hold(&self) -> std::result::Result<Box<dyn Hold>, String> {
+        fn hold(&self) -> std::result::Result<Box<dyn Hold>, HoldError> {
             self.asked.fetch_add(1, SeqCst);
             if self.refuses.load(SeqCst) {
-                return Err("recusado".into());
+                return Err(HoldError::Refused("recusado".into()));
+            }
+            if self.stuck.load(SeqCst) {
+                return Err(HoldError::Failed("não respondeu".into()));
             }
             self.open.fetch_add(1, SeqCst);
             Ok(Box::new(FakeHold { open: self.open.clone(), lost: self.lost.clone() }))
@@ -461,6 +483,30 @@ mod tests {
         assert_eq!((s.asked(), s.mgr.awake().unwrap().reason.as_deref()), (1, Some("recusado")));
         s.port.refuses.store(false, SeqCst);
         assert_eq!(s.mgr.set_awake(AwakeSettings::default()).await.unwrap().state, AwakeState::Holding);
+    }
+
+    #[tokio::test]
+    async fn quem_nao_respondeu_e_tentado_de_novo_no_mesmo_trabalho() {
+        let s = Scene::new(Fake { stuck: true.into(), ..Fake::default() }).await;
+        let _task = s.start();
+        s.until(AwakeState::Unavailable).await;
+        assert_eq!(s.mgr.awake().unwrap().reason.as_deref(), Some("não respondeu"));
+        s.port.stuck.store(false, SeqCst);
+        s.until(AwakeState::Holding).await;
+        assert!(s.asked() >= 2 && s.mgr.awake().unwrap().reason.is_none());
+    }
+
+    #[tokio::test]
+    async fn quem_espera_a_subtarefa_so_segura_por_ela() {
+        let s = Scene::new(Fake::default()).await;
+        let (parent, mut child) = (s.start(), s.start());
+        s.until(AwakeState::Holding).await;
+        let waiting = s.mgr.hold_mail(parent.id);
+        s.stays(AwakeState::Holding, 500).await;
+        s.change(&mut child, TaskStatus::Running, Some(WaitReason::Permission));
+        s.until(AwakeState::Idle).await;
+        drop(waiting);
+        s.until(AwakeState::Holding).await;
     }
 
     #[tokio::test]

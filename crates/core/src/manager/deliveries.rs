@@ -92,6 +92,7 @@ impl Drop for WaitGuard {
                 }
             }
         }
+        self.0.inner.awake.recheck();
         // O que chegou e este `wait` não levou (uma subtarefa fora da lista dele) entra no turno.
         self.0.poke(self.1);
     }
@@ -240,6 +241,7 @@ impl Manager {
     /// Enquanto a guarda vive, o que chega para `parent` sai na resposta do `wait`, e não no meio do turno.
     pub(crate) fn hold_mail(&self, parent: Uuid) -> WaitGuard {
         *self.inner.in_wait.lock().unwrap().entry(parent).or_default() += 1;
+        self.inner.awake.recheck();
         WaitGuard(self.clone(), parent)
     }
 

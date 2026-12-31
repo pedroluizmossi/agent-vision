@@ -49,14 +49,15 @@ mostra se ele está segurando agora.
 | **Não deixar o computador dormir com agent trabalhando** | Ligado, Desligado | Ligado | segura enquanto houver uma tarefa trabalhando, também com comandos em segundo plano, e solta alguns segundos depois da última |
 | **Também na bateria** | Ligado, Desligado | Desligado | desligado, o computador pode dormir enquanto a bateria descarrega; ao ligar na tomada, volta a segurar em até 30 segundos |
 
-- **O que não conta:** tarefa parada, na fila (horário, limite, vaga) ou esperando a sua resposta. A tarefa
+- **O que não conta:** tarefa parada, na fila (horário, limite, vaga), esperando a sua resposta ou esperando uma subtarefa, que conta por si. A tarefa
   [aberta no terminal](../guias/app/terminais.md) conta até 15 minutos depois da última coisa que a CLI escreveu na conversa.
 - **O que ainda faz dormir:** fechar a tampa ou suspender à mão pode suspender mesmo assim. Em alguns sistemas Linux acontece o
   contrário, e o pedido de suspender é recusado enquanto o agent trabalha.
 - **A tela** apaga e bloqueia como sempre. A exceção é o Linux que recusa segurar o sono (uma sessão remota, por exemplo): ali o agent-vision
   segura só a inatividade, e alguns ambientes usam esse sinal para apagar ou bloquear a tela.
 - **Requisitos:** no Linux, o `systemd-inhibit` (do systemd); no Windows, nada. Sem ele, ou se o sistema recusar, o bloco mostra
-  **Não disponível neste sistema** com o motivo, e o daemon só tenta de novo ao reiniciar ou quando você muda a opção.
+  **Não disponível neste sistema** com o motivo, e o daemon só tenta de novo ao reiniciar ou quando você muda a opção. Se o
+  sistema só demorou a responder, ele tenta outra vez a cada 30 segundos enquanto houver trabalho.
 
 Para conferir por fora: `systemd-inhibit --list` no Linux, `powercfg /requests` (como administrador) no Windows.
 

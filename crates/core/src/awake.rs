@@ -12,7 +12,8 @@
 //!     `powercfg /requests`.
 //! - **Fora do [`crate::process::spawn`] de propósito:** o inibidor não é de nenhuma tarefa, e o `spawn` o poria no grupo do
 //!   limite de CPU e memória ([`crate::limits`]).
-//! - **Recusou, não insiste:** o estado fica [`AwakeState::Unavailable`] até o usuário mexer na opção ou o daemon reiniciar.
+//! - **Recusou, não insiste** ([`HoldError::Refused`]): o estado fica [`AwakeState::Unavailable`] até o usuário mexer na opção ou o
+//!   daemon reiniciar. Quem só não respondeu ([`HoldError::Failed`]), com a máquina carregada por exemplo, é tentado de novo.
 //! - Bateria só conta descarregando ([`Power::Battery`]); sem bateria, ou sem conseguir ler, é tomada.
 
 use std::sync::Arc;
@@ -89,11 +90,20 @@ pub trait Hold: Send {
     fn alive(&mut self) -> bool;
 }
 
+/// Por que o pedido não ficou de pé.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HoldError {
+    /// O sistema disse não: pedir de novo dá no mesmo.
+    Refused(String),
+    /// Não abriu ou não respondeu: pode passar.
+    Failed(String),
+}
+
 /// O sistema, trocável nos testes. As chamadas bloqueiam: fora do runtime.
 pub trait SleepPort: Send + Sync {
     /// Dá para pedir neste sistema? Só confere, sem pedir.
     fn available(&self) -> Result<(), String>;
-    fn hold(&self) -> Result<Box<dyn Hold>, String>;
+    fn hold(&self) -> Result<Box<dyn Hold>, HoldError>;
     fn power(&self) -> Power;
 }
 
@@ -113,7 +123,7 @@ mod sys {
     use std::process::{Child, Stdio};
     use std::time::Duration;
 
-    use super::{Hold, Power, SleepPort, WHY};
+    use super::{Hold, HoldError, Power, SleepPort, WHY};
 
     const PROGRAM: &str = "systemd-inhibit";
     const TIMEOUT: Duration = Duration::from_secs(3);
@@ -125,14 +135,15 @@ mod sys {
             which::which(PROGRAM).map(drop).map_err(|_| format!("o {PROGRAM} não está instalado"))
         }
 
-        fn hold(&self) -> Result<Box<dyn Hold>, String> {
+        fn hold(&self) -> Result<Box<dyn Hold>, HoldError> {
             // Só `sleep`: `idle` também impediria a tela de apagar e bloquear em alguns ambientes. Ele é a saída quando o
             // polkit recusa `sleep` (sessão remota, por exemplo).
-            let held = open("sleep").or_else(|refused| {
+            let held = open("sleep").or_else(|error| {
+                let HoldError::Refused(refused) = error else { return Err(error) };
                 let held = open("idle")?;
                 static TOLD: std::sync::Once = std::sync::Once::new();
                 TOLD.call_once(|| tracing::info!("o sistema só deixou segurar a inatividade, não o sono: {refused}"));
-                Ok::<_, String>(held)
+                Ok(held)
             })?;
             Ok(Box::new(held))
         }
@@ -160,15 +171,15 @@ mod sys {
         }
     }
 
-    fn open(what: &str) -> Result<Inhibitor, String> {
+    fn open(what: &str) -> Result<Inhibitor, HoldError> {
         match open_with(what, true) {
             // Opção só dos systemd mais novos; os antigos não perguntam com a entrada num pipe.
-            Err(e) if e.contains("no-ask-password") => open_with(what, false),
+            Err(HoldError::Refused(e)) if e.contains("no-ask-password") => open_with(what, false),
             result => result,
         }
     }
 
-    fn open_with(what: &str, no_ask: bool) -> Result<Inhibitor, String> {
+    fn open_with(what: &str, no_ask: bool) -> Result<Inhibitor, HoldError> {
         let mut cmd = tokio::process::Command::new(PROGRAM);
         if no_ask {
             cmd.arg("--no-ask-password");
@@ -178,7 +189,7 @@ mod sys {
         let cmd = cmd.as_std_mut();
         // Grupo próprio: o Ctrl+C no terminal do `av daemon` não o derruba antes da hora.
         cmd.process_group(0).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = cmd.spawn().map_err(|e| format!("não deu para abrir o {PROGRAM}: {e}"))?;
+        let mut child = cmd.spawn().map_err(|e| HoldError::Failed(format!("não deu para abrir o {PROGRAM}: {e}")))?;
         let (mut stdout, mut stderr) = (child.stdout.take().expect("pipe"), child.stderr.take().expect("pipe"));
         // Se ele já saiu, a leitura abaixo é que conta.
         let _ = child.stdin.as_mut().expect("pipe").write_all(b"\n");
@@ -192,11 +203,11 @@ mod sys {
                 let _ = child.kill();
                 let _ = child.wait();
                 if answered.is_err() {
-                    return Err(format!("o {PROGRAM} não respondeu a tempo"));
+                    return Err(HoldError::Failed(format!("o {PROGRAM} não respondeu a tempo")));
                 }
                 let mut message = String::new();
                 let _ = stderr.read_to_string(&mut message);
-                Err(format!("o {PROGRAM} recusou: {}", message.trim()))
+                Err(HoldError::Refused(format!("o {PROGRAM} recusou: {}", message.trim())))
             }
         }
     }
@@ -259,7 +270,7 @@ mod sys {
     };
     use windows_sys::Win32::System::Threading::{POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0};
 
-    use super::{Hold, Power, SleepPort, WHY};
+    use super::{Hold, HoldError, Power, SleepPort, WHY};
 
     /// `POWER_REQUEST_CONTEXT_VERSION`.
     const VERSION: u32 = 0;
@@ -273,8 +284,8 @@ mod sys {
             Ok(())
         }
 
-        fn hold(&self) -> Result<Box<dyn Hold>, String> {
-            let failed = || format!("o Windows recusou o pedido: {}", std::io::Error::last_os_error());
+        fn hold(&self) -> Result<Box<dyn Hold>, HoldError> {
+            let failed = || HoldError::Refused(format!("o Windows recusou o pedido: {}", std::io::Error::last_os_error()));
             let mut why: Vec<u16> = WHY.encode_utf16().chain([0]).collect();
             let context = REASON_CONTEXT {
                 Version: VERSION,
@@ -329,7 +340,7 @@ mod sys {
 
 #[cfg(not(any(target_os = "linux", windows)))]
 mod sys {
-    use super::{Hold, Power, SleepPort};
+    use super::{Hold, HoldError, Power, SleepPort};
 
     pub struct System;
 
@@ -338,8 +349,8 @@ mod sys {
             Err("só no Linux com systemd e no Windows".into())
         }
 
-        fn hold(&self) -> Result<Box<dyn Hold>, String> {
-            Err("só no Linux com systemd e no Windows".into())
+        fn hold(&self) -> Result<Box<dyn Hold>, HoldError> {
+            Err(HoldError::Refused("só no Linux com systemd e no Windows".into()))
         }
 
         fn power(&self) -> Power {
