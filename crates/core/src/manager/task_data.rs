@@ -606,6 +606,12 @@ impl Manager {
         Ok(events)
     }
 
+    /// Os textos das respostas do agent que citam um endereço `https`.
+    pub fn replies_with_urls(&self, id: Uuid) -> Result<Vec<String>> {
+        self.get_task(id)?;
+        Ok(self.inner.store.replies_with_urls(id)?)
+    }
+
     /// Hora do último evento de cada tarefa com a CLI aberta agora.
     pub fn activity(&self) -> Vec<crate::model::TaskActivity> {
         let mut list: Vec<_> = self
@@ -678,6 +684,27 @@ mod tests {
         assert!(foreign.reset);
         assert_eq!(foreign.changes.iter().map(|c| c.seq).collect::<Vec<_>>(), vec![7, 8]);
         assert_eq!(foreign.next, 8);
+    }
+
+    #[test]
+    fn so_as_respostas_com_endereco_sao_lidas() {
+        use crate::model::EventKind;
+        let mgr = Manager::with_limits(Store::in_memory().unwrap(), Default::default(), Default::default()).unwrap();
+        let t = task();
+        mgr.inner.store.save_task(&t).unwrap();
+        let text = |s: &str| s.to_owned();
+        let kinds = [
+            EventKind::UserMessage { text: text("https://x/pedido.png"), attachments: Vec::new(), message_id: None, from: None },
+            EventKind::Message { text: text("sem endereço") },
+            EventKind::Message { text: text("![a](https://x/a.png)\n\"fim\"") },
+        ];
+        for (seq, kind) in kinds.into_iter().enumerate() {
+            mgr.inner.store.append_event(&TaskEvent { task_id: t.id, seq: seq as u64, ts: Utc::now(), kind }).unwrap();
+        }
+        let result = serde_json::json!({ "task_id": t.id, "seq": 3, "ts": Utc::now(), "type": "result", "text": "veja https://x/b.png", "is_error": false });
+        mgr.inner.store.append_event(&serde_json::from_value(result).unwrap()).unwrap();
+        assert_eq!(mgr.replies_with_urls(t.id).unwrap(), ["![a](https://x/a.png)\n\"fim\"", "veja https://x/b.png"]);
+        assert!(matches!(mgr.replies_with_urls(Uuid::new_v4()), Err(ManagerError::NotFound(_))));
     }
 
     #[test]

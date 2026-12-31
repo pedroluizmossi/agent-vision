@@ -85,6 +85,17 @@ impl Store {
         )
     }
 
+    /// Os textos das respostas do agent que citam um endereço `https`, sem ler o resto do log.
+    pub(crate) fn replies_with_urls(&self, task_id: Uuid) -> anyhow::Result<Vec<String>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare_cached(
+            "SELECT json_extract(data, '$.text') FROM events WHERE task_id = ?1 AND instr(data, 'https://') > 0
+             AND json_extract(data, '$.type') IN ('message', 'result') AND json_extract(data, '$.text') IS NOT NULL ORDER BY seq",
+        )?;
+        let rows = stmt.query_map([task_id.to_string()], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     /// Os eventos que podem ligar um pull request ou uma issue à conversa ([`crate::conversation_links::detect`]), sem ler os outros.
     pub(crate) fn events_with_links(&self, task_id: Uuid) -> anyhow::Result<Vec<TaskEvent>> {
         // O que procurar sai das regras dos provedores.
