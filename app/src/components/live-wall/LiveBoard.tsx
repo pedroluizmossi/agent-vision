@@ -23,7 +23,7 @@ import { messageLine } from "@/lib/comms";
 import { questionsForUser } from "@/lib/asked-question";
 import type { AnswerKind } from "@/lib/attention";
 import { foldDone, justFinished, liveAnswers, liveTeams, sessionHelpers, taskHelpers, type LiveHelper, type LiveTeam } from "@/lib/live-board";
-import { LIVE_LAYOUT_KEY, type LiveLayout } from "@/lib/live-layout";
+import { LIVE_LAYOUT_KEY, openInFlow, type LiveLayout } from "@/lib/live-layout";
 import { projectOf } from "@/lib/projects";
 import { hasProcess, useResourceUsage, useServices } from "@/lib/services";
 import { useActiveSessions } from "@/lib/sessions";
@@ -322,9 +322,7 @@ function TeamCard({ team: { root, members }, project, stalled, helpers, opened, 
   const failed = done.filter((task) => task.status === "failed").length;
   const Chevron = showDone ? ChevronDownIcon : ChevronRightIcon;
   const openFlow = () => {
-    // A tela da tarefa lembra a aba e a forma por estas chaves.
-    localStorage.setItem("av.taskView", JSON.stringify("comms"));
-    localStorage.setItem("av.commsLayout", JSON.stringify("flow"));
+    openInFlow();
     void navigate({ to: conversationRoute(root), params: { taskId: root.id } });
   };
   const helpersOf = (task: Task, depth: number) => <HelperRows helpers={helpers.filter((helper) => helper.parent === `task:${task.id}`)} depth={depth} />;

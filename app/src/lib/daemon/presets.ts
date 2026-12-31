@@ -38,7 +38,11 @@ export function useDeletePreset() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.deletePreset(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.presets }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.presets });
+      // O agendamento que o usava perde o preset.
+      void qc.invalidateQueries({ queryKey: keys.schedules });
+    },
   });
 }
 

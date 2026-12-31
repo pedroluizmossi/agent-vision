@@ -37,5 +37,5 @@ test("um trecho selecionado só é arquivo quando tem cara de caminho", () => {
   expect(fileLink("README.md:10-20", true)).toEqual({ path: "README.md", line: 10 });
   expect(selectedFile("C:\\p\\a.rs")).toEqual({ path: "C:\\p\\a.rs" });
   expect(selectedFile("(/p/a.rs).")).toEqual({ path: "/p/a.rs" });
-  for (const text of ["", "Node.js", "e/ou", "veja src/main.ts", "https://a.com/b.js", "src/"]) expect(selectedFile(text)).toBeNull();
+  for (const text of ["", "Node.js", "e/ou", "veja src/main.ts", "https://a.com/b.js", "src/", "127.0.0.1:3000"]) expect(selectedFile(text)).toBeNull();
 });

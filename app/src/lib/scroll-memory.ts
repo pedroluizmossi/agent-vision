@@ -25,7 +25,8 @@ export function messageAt(el: HTMLElement, y: number): HTMLElement | undefined {
 export const atEnd = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 24;
 
 export function rememberReading(taskId: string, el: HTMLElement) {
-  if (points.size >= MAX_POINTS && !points.has(taskId)) {
+  // Reinserida, a conversa em uso vai para o fim da fila: quem sai é a menos lida.
+  if (!points.delete(taskId) && points.size >= MAX_POINTS) {
     const oldest = points.keys().next().value;
     if (oldest) points.delete(oldest);
   }

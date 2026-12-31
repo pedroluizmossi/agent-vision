@@ -55,8 +55,11 @@ export function useSkills(enabled = true) {
   return useQuery({ queryKey: SKILLS, queryFn: api.skills, enabled, retry: false });
 }
 
+// Com um nome no meio: a skill chamada `import` dividiria a chave com a lista de importação.
+const skillKey = (name: string | null) => [...SKILLS, "detail", name] as const;
+
 export function useSkill(name: string | null) {
-  return useQuery({ queryKey: [...SKILLS, name], queryFn: () => api.skill(name ?? ""), enabled: name != null, retry: false });
+  return useQuery({ queryKey: skillKey(name), queryFn: () => api.skill(name ?? ""), enabled: name != null, retry: false });
 }
 
 export function useSaveSkill() {
@@ -80,7 +83,7 @@ export function useSaveSkill() {
 /** Um arquivo da skill (além do SKILL.md). */
 export function useSkillFile(name: string | null, path: string | null) {
   return useQuery({
-    queryKey: [...SKILLS, name, "file", path],
+    queryKey: [...skillKey(name), "file", path],
     queryFn: () => api.skillFile(name ?? "", path ?? ""),
     enabled: name != null && path != null,
     retry: false,

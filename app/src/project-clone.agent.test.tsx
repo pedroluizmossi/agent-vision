@@ -27,10 +27,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Como o daemon: o job que a rota devolve já está na lista. */
+const startClone = () => vi.spyOn(api, "cloneProject").mockImplementation(async () => {
+  vi.mocked(api.jobs).mockResolvedValue([job()]);
+  return job();
+});
+
 const show = (node: React.ReactNode) => render(<QueryClientProvider client={qc}>{node}</QueryClientProvider>);
 
 test("clona pelo endereço, mostra o andamento e entrega o projeto", async () => {
-  const clone = vi.spyOn(api, "cloneProject").mockResolvedValue(job());
+  const clone = startClone();
   vi.spyOn(api, "projects").mockResolvedValue([cloned]);
   const onAdded = vi.fn();
   show(<AddProjectForm onAdded={onAdded} />);
@@ -47,7 +53,7 @@ test("clona pelo endereço, mostra o andamento e entrega o projeto", async () =>
 });
 
 test("a falha do clone fica no formulário, pronta para tentar de novo", async () => {
-  vi.spyOn(api, "cloneProject").mockResolvedValue(job());
+  startClone();
   show(<AddProjectForm />);
   fireEvent.click(screen.getByRole("radio", { name: "Git" }));
   fireEvent.input(screen.getByLabelText("Endereço do repositório"), { target: { value: "https://github.com/acme/nada" } });

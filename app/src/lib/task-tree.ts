@@ -37,19 +37,27 @@ export interface NestedTask {
 }
 
 /**
- * Põe cada subtarefa dentro da raiz da árvore dela (ou do pai, se a raiz não está na lista),
- * na ordem da lista. A subtarefa cujos ancestrais não estão na lista continua no nível de cima.
+ * Põe cada subtarefa dentro da raiz da árvore dela (ou, se a raiz não está na lista, do ancestral mais
+ * alto que está), na ordem da lista. A subtarefa cujos ancestrais não estão na lista continua no nível de cima.
  */
 export function nestSubtasks(tasks: readonly Task[]): NestedTask[] {
-  const ids = new Set(tasks.map((t) => t.id));
-  const owner = (t: Task) =>
-    t.root_id && t.root_id !== t.id && ids.has(t.root_id) ? t.root_id : t.parent_id && ids.has(t.parent_id) ? t.parent_id : null;
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const owner = (t: Task) => {
+    if (t.root_id && t.root_id !== t.id && byId.has(t.root_id)) return t.root_id;
+    let top = t;
+    for (let up = t.parent_id && byId.get(t.parent_id); up; up = up.parent_id && byId.get(up.parent_id)) top = up;
+    return top === t ? null : top.id;
+  };
+  const above: Task[] = [];
   const byOwner = new Map<string, Task[]>();
   for (const task of tasks) {
     const key = owner(task);
-    if (key) byOwner.set(key, [...(byOwner.get(key) ?? []), task]);
+    const list = key && byOwner.get(key);
+    if (!key) above.push(task);
+    else if (list) list.push(task);
+    else byOwner.set(key, [task]);
   }
-  return tasks.filter((t) => !owner(t)).map((task) => ({ task, subtasks: byOwner.get(task.id) ?? [] }));
+  return above.map((task) => ({ task, subtasks: byOwner.get(task.id) ?? [] }));
 }
 
 /**

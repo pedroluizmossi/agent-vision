@@ -66,6 +66,11 @@ describe("taskOptions", () => {
     expect(taskOptions(tasks, projects, "", undefined, "")).toEqual([]);
   });
 
+  test("acha sem acento e com as palavras fora de ordem", () => {
+    const tasks = [makeTask("t-1", { prompt: "Investigar a migração\nno banco novo" }), makeTask("t-2", { prompt: "banco" })];
+    expect(taskOptions(tasks, projects, "app", undefined, "banco migracao").map((o) => o.id)).toEqual(["t-1"]);
+  });
+
   test("prefere o título da tarefa e usa a primeira linha do prompt como fallback", () => {
     const tasks = [
       makeTask("t-named", {

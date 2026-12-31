@@ -28,6 +28,12 @@ test("a busca põe os que começam com o texto antes dos que só o contêm", () 
   expect(names("")).toEqual(["review", "code-review", "compact", "context"]);
 });
 
+test("a busca também acha pela descrição, depois dos que casam pelo nome", () => {
+  const all = [{ name: "simplify", skill: true, description: "Faz a revisão do código" }, { name: "revisao", skill: false }, { name: "compact", skill: false }];
+  expect(rankCommands(all, "revisao").map((c) => c.name)).toEqual(["revisao", "simplify"]);
+  expect(rankCommands(all, "resumir", (c) => (c.name === "compact" ? "Resumir a conversa" : "")).map((c) => c.name)).toEqual(["compact"]);
+});
+
 test("os recentes desta CLI abrem o menu e somem na busca, sem repetir nem cortar a lista", () => {
   const all = Array.from({ length: 70 }, (_, i) => ({ name: `c${i}`, skill: i >= 10 }));
   for (const name of ["c1", "c2", "sumiu", "c30", "c1"]) rememberCommand("codex", name);

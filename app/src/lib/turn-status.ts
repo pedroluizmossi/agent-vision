@@ -50,8 +50,12 @@ export function turnStatus(
     // Uma pergunta no meio da espera abre outra resposta, e o comando ficou na de antes. Sem passar do turno: o que uma
     // tarefa cancelada deixou sem resultado não roda mais.
     const started = task.started_at ? Date.parse(task.started_at) : 0;
-    const { shown, others } = messages.toReversed().map(openCalls)
-      .find(({ shown: call }, back) => call && (back === 0 || Date.parse(call.since ?? "") >= started)) ?? { others: [] };
+    let found: ReturnType<typeof openCalls> = { others: [] };
+    for (let i = messages.length - 1; i >= 0 && !found.shown; i--) {
+      const calls = openCalls(messages[i]);
+      if (calls.shown && (i === messages.length - 1 || Date.parse(calls.shown.since ?? "") >= started)) found = calls;
+    }
+    const { shown, others } = found;
     return { kind: "background", ...(shown && { call: shown }), ...(others.length > 0 && { others }) };
   }
   if (task.retry) return { kind: "retry", retry: task.retry };

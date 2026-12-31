@@ -45,6 +45,10 @@ function getHighlighter() {
     ],
     langs: [],
     engine: createJavaScriptRegexEngine({ forgiving: true }),
+  }).catch((error: unknown) => {
+    // Um arquivo que não chegou não pode deixar todo código sem cor até reabrir o app.
+    highlighter = undefined
+    throw error
   })
 
   return highlighter

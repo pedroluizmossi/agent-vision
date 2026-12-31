@@ -105,7 +105,7 @@ linha do resultado, pronta para copiar num status ou na daily. Os chats começad
 quantos são.
 
 A aba **Notas de versão** lista só as tarefas mescladas no período, por projeto, com o commit de cada
-uma.
+uma. **Baixar arquivo .md** salva o texto que está na tela, das duas abas.
 
 ## Personalizar
 

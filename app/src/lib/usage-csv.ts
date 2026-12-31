@@ -1,6 +1,7 @@
 import type { Project, UsageRow } from "@/api";
 import { rowCost, type CostDisplay } from "@/lib/cost";
 import i18n from "@/lib/i18n";
+import { saveBlob } from "@/lib/image-actions";
 import { groupKey, periodDays, withoutModelUse, type UsageGroup } from "@/lib/usage";
 
 /** Vírgula com ponto decimal (padrão em inglês) ou ponto e vírgula com vírgula decimal (Excel em pt-BR). */
@@ -80,6 +81,10 @@ export function detailedCsv(rows: UsageRow[], projects: Project[], separator: Cs
   ]);
   return toCsv([header, ...lines], separator);
 }
+
+/** Baixa um CSV. O `text()` da resposta do daemon tira o BOM, e sem ele o Excel troca os acentos: volta aqui. */
+export const saveCsv = (csv: string, filename: string) =>
+  saveBlob(new Blob([csv.startsWith(CSV_BOM) ? csv : CSV_BOM + csv], { type: "text/csv;charset=utf-8" }), filename);
 
 export function csvFileName(today: Date): string {
   const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;

@@ -15,13 +15,23 @@ export function normalizePrompt(text: string): string {
     .trim();
 }
 
-export function similarPrompts(a: string, b: string): boolean {
-  const x = normalizePrompt(a);
-  const y = normalizePrompt(b);
+export const similarPrompts = (a: string, b: string) => similar(normalizePrompt(a), normalizePrompt(b));
+
+/** Compara dois pedidos já normalizados. */
+function similar(x: string, y: string): boolean {
   if (!x || !y) return false;
   if (x === y) return true;
   const [short, long] = x.length <= y.length ? [x, y] : [y, x];
   return short.length >= MIN_CONTAINED && long.includes(short);
+}
+
+const normalized = new WeakMap<Task, string>();
+
+/** O pedido da tarefa normalizado, guardado: a comparação e as buscas rodam a cada tecla, e ele não muda. */
+export function normalizedPrompt(task: Task): string {
+  let text = normalized.get(task);
+  if (text === undefined) normalized.set(task, (text = normalizePrompt(task.prompt)));
+  return text;
 }
 
 // Tarefa do usuário (sem pai) no mesmo projeto, ativa ou concluída há menos de 24 h.
@@ -32,7 +42,8 @@ export function findDuplicate(
   inProject: (cwd: string) => boolean,
   now: number,
 ): Task | null {
-  if (!normalizePrompt(prompt)) return null;
+  const wanted = normalizePrompt(prompt);
+  if (!wanted) return null;
   const rank = (task: Task) => (task.status === "running" ? 0 : !isSettled(task.status) ? 1 : 2);
   const when = (task: Task) => Date.parse(task.finished_at ?? task.created_at);
   const candidates = tasks.filter((task) => {
@@ -43,7 +54,8 @@ export function findDuplicate(
     } else if (isSettled(task.status)) {
       return false;
     }
-    return inProject(task.cwd) && similarPrompts(prompt, task.prompt);
+    // Isolada, ela roda numa worktree fora do projeto: vale a pasta de origem.
+    return similar(wanted, normalizedPrompt(task)) && inProject(task.origin_dir ?? task.cwd);
   });
   candidates.sort((a, b) => rank(a) - rank(b) || when(b) - when(a));
   return candidates[0] ?? null;

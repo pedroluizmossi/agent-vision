@@ -140,9 +140,13 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
     step("user", 0, origin, first ?? null, { summary: oneLine(options.prompt) });
   }
 
-  /** Quando acontece o primeiro evento depois de `index` que passa em `test`. */
-  const after = (index: number, test: (event: TimelineEvent) => boolean) =>
-    ordered.find((other, i) => i > index && test(other.event))?.at ?? null;
+  /** O índice do primeiro evento depois de `index` que passa em `test` (-1 se não há), sem reler os de antes. */
+  const nextIndex = (index: number, test: (event: TimelineEvent, i: number) => boolean) => {
+    for (let i = index + 1; i < ordered.length; i++) if (test(ordered[i]!.event, i)) return i;
+    return -1;
+  };
+  /** Quando acontece esse evento. */
+  const after = (index: number, test: (event: TimelineEvent) => boolean) => ordered[nextIndex(index, test)]?.at ?? null;
   const settles = (event: TimelineEvent) => event.type === "status" && SETTLED.has(event.status);
 
   const matched = new Set<number>();
@@ -182,13 +186,7 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
         });
       case "tool_call": {
         // Com id, o fim é o resultado de mesmo id; sem id, o primeiro resultado sem id ainda livre.
-        const resultIndex = ordered.findIndex(
-          (other, i) =>
-            i > index &&
-            !matched.has(i) &&
-            other.event.type === "tool_result" &&
-            other.event.id === event.id,
-        );
+        const resultIndex = nextIndex(index, (other, i) => other.type === "tool_result" && other.id === event.id && !matched.has(i));
         const result = resultIndex >= 0 ? ordered[resultIndex] : null;
         if (result) matched.add(resultIndex);
         const isError = result?.event.type === "tool_result" && result.event.is_error;
@@ -242,8 +240,7 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
           attempt: event.attempt == null ? undefined : { number: event.attempt, max: event.max },
         });
       case "permission_request": {
-        const decision = ordered.find((other, i) =>
-          i > index && other.event.type === "permission_decision" && other.event.request_id === event.request_id);
+        const decision = ordered[nextIndex(index, (other) => other.type === "permission_decision" && other.request_id === event.request_id)];
         const answers = decision?.event.type === "permission_decision" ? Object.values(decision.event.answers ?? {}) : [];
         const question = event.tool === QUESTION_TOOL;
         const asked = question

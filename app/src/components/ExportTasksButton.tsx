@@ -4,18 +4,14 @@ import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { SheetIcon } from "lucide-react";
 import { api, type TaskFilter } from "@/api";
+import { saveCsv } from "@/lib/usage-csv";
 
 /** Baixa as tarefas do filtro em CSV; em português usa `;` (o Excel daqui espera vírgula decimal). */
 export async function downloadTasksCsv(filter: TaskFilter, name: string, t: TFunction, language?: string) {
   try {
     const sep = language?.startsWith("pt") ? ";" : ",";
     const csv = await api.exportTasksCsv(filter, sep);
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${name}-tarefas.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    saveCsv(csv, `${name}-${t("exportTasks.file")}.csv`);
   } catch (e) {
     toast.error(t("exportTasks.error"), { description: e instanceof Error ? e.message : undefined });
   }
