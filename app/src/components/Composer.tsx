@@ -99,6 +99,7 @@ export function Composer({
   messages = [],
   continuing: continuation = null,
   onContinuingChange,
+  answering: opened,
 }: {
   task: Task;
   /** Numa janela estreita (o painel do assistente). */
@@ -120,6 +121,8 @@ export function Composer({
    */
   continuing?: BotContinuation | null;
   onContinuingChange?: (next: BotContinuation | null) => void;
+  /** A pergunta pela qual um aviso abriu a conversa: o campo a responde e ganha o foco. `null`: a do fim do turno. */
+  answering?: { number: number | null };
 }) {
   const { t } = useTranslation();
   const running = !isIdle(task.status);
@@ -138,6 +141,11 @@ export function Composer({
   // Com uma pergunta registrada aberta, a mensagem do campo é a resposta dela, até o usuário dizer que não é.
   const [choice, setChoice] = useState<AnswerChoice & { task: string }>({ task: task.id });
   const target = answeredByField(questions, choice.task === task.id ? choice : {});
+  useEffect(() => {
+    if (!opened) return;
+    if (opened.number != null) setChoice({ task: task.id, number: opened.number });
+    requestAnimationFrame(() => formRef.current?.querySelector<HTMLTextAreaElement>(".av-message-box textarea")?.focus());
+  }, [opened, task.id]);
   const tree = useTaskTree(task).data;
   const plan = useMemo(
     () => planOf(messages, { task, subtasks: tree?.filter((other) => other.id !== task.id && isBelow(tree, other, task.id)) }),
