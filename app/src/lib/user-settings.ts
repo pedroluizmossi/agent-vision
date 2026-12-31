@@ -1,4 +1,4 @@
-import { BROWSER_SEARCHES, type BrowserSearch } from "@/lib/browser-address";
+import { BROWSER_SEARCHES, BROWSER_TABS, type BrowserSearch, type BrowserTabsPlace } from "@/lib/browser-address";
 import { detailWidth, readDetailLayout, subtaskWidth, type DetailLayout } from "./detail-layout";
 import { readKeymap, type Keymap } from "@/lib/keymap";
 import { isPackageItem, type PackageItemId } from "@/lib/package-id";
@@ -251,9 +251,11 @@ export type UserSettings = {
   nativeBrowser: boolean;
   /** O buscador da barra de endereço do Navegador. */
   browserSearch: BrowserSearch;
+  /** Onde ficam as abas do Navegador. */
+  browserTabs: BrowserTabsPlace;
   /** O Navegador mostra a aba que o agent da conversa aberta acabou de abrir. */
   browserFollow: boolean;
-  /** O halo e a faixa que mostram qual agent está usando a página do Navegador. */
+  /** O halo e o aviso no endereço que mostram qual agent está usando a página do Navegador. */
   browserPresence: boolean;
   /** O diff das edições: somado no bloco, uma linha por edição à vista na conversa, ou só dentro da ferramenta. */
   toolDiffs: ToolDiffs;
@@ -495,6 +497,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   mcpApps: "line",
   nativeBrowser: true,
   browserSearch: "google",
+  browserTabs: "top",
   browserFollow: true,
   browserPresence: true,
   toolDiffs: "block",
@@ -710,6 +713,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     mcpApps: values.mcpApps === false ? "off" : oneOf(MCP_APPS, values.mcpApps, d.mcpApps),
     nativeBrowser: bool(values.nativeBrowser, d.nativeBrowser),
     browserSearch: oneOf(BROWSER_SEARCHES, values.browserSearch, d.browserSearch),
+    browserTabs: oneOf(BROWSER_TABS, values.browserTabs, d.browserTabs),
     browserFollow: bool(values.browserFollow, d.browserFollow),
     browserPresence: bool(values.browserPresence, d.browserPresence),
     newMessagesLine: bool(values.newMessagesLine, d.newMessagesLine),
