@@ -680,8 +680,16 @@ impl Validator<'_> {
             ReduceOp::Filter => need("where", reduce.filter.is_some(), "filter"),
             _ => {}
         }
-        if reduce.separator.is_some() && reduce.op != ReduceOp::Concat {
-            self.push(OUTPUT_HINT, &format!("{path}.separator"), "`separator` só vale em `op: concat`");
+        // Os campos que a operação escrita não lê.
+        for (field, op, given, used) in [
+            ("separator", "concat", reduce.separator.is_some(), reduce.op == ReduceOp::Concat),
+            ("path", "pick", reduce.path.is_some(), reduce.op == ReduceOp::Pick),
+            ("template", "template", reduce.template.is_some(), reduce.op == ReduceOp::Template),
+            ("where", "filter", reduce.filter.is_some(), reduce.op == ReduceOp::Filter),
+        ] {
+            if given && !used {
+                self.push(OUTPUT_HINT, &format!("{path}.{field}"), format!("`{field}` só vale em `op: {op}`"));
+            }
         }
         if let Some(template) = &reduce.template {
             self.template(graph, i, &format!("{path}.template"), template, false);
@@ -1129,6 +1137,17 @@ mod tests {
             "{BASE}steps:\n  - id: a\n    agent: codex\n    prompt: oi\n  - id: b\n    agent: codex\n    needs: []\n    prompt: |\n      linha\n      {{{{ steps.a.output }}}}\n"
         );
         assert_eq!(codes(&src), [("step_not_before", 12)]);
+    }
+
+    #[test]
+    fn redutor_avisa_do_campo_que_a_operacao_nao_le() {
+        let hints = |extra: &str| {
+            let src = format!("{BASE}steps:\n  - {{id: a, agent: codex, prompt: oi}}\n  - {{id: r, op: collect, from: \"{{{{ steps.a.output }}}}\", {extra}}}\n");
+            validate(&parse(&src).unwrap()).into_iter().map(|d| (d.code, d.path)).collect::<Vec<_>>()
+        };
+        for (field, value) in [("separator", "x"), ("path", "a.b"), ("template", "oi"), ("where", "item == 1")] {
+            assert_eq!(hints(&format!("{field}: \"{value}\"")), [("output_hint", format!("steps[1].{field}"))]);
+        }
     }
 
     #[test]
