@@ -1826,7 +1826,19 @@ async fn presets_vem_prontos_e_sao_validados() {
     let mgr = manager(fake_claude("true"));
     let starter = mgr.presets().unwrap();
     let lead = starter.iter().find(|p| p.name == "Tech lead").expect("presets iniciais");
-    assert_eq!(lead.delegates_to.len(), 3);
+    let mut names: Vec<&str> = starter.iter().map(|p| p.name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["Caçador de bugs", "Implementador", "Integrador", "Investigador", "Revisor", "Tech lead", "Testador"]);
+    let mut others: Vec<Uuid> = starter.iter().filter(|p| p.id != lead.id).map(|p| p.id).collect();
+    let mut targets = lead.delegates_to.clone();
+    others.sort_unstable();
+    targets.sort_unstable();
+    assert_eq!(targets, others, "o Tech lead delega a todos os outros");
+    let task = mgr.submit(TaskSpec { preset_id: Some(lead.id), autonomy: Autonomy::Full, ..spec() }).unwrap();
+    assert!(mgr.can_delegate(&task));
+    assert_eq!(mgr.delegable_presets(&task).unwrap().len(), 6);
+    let sent = task.spec.instructions.unwrap();
+    assert!(["o Testador a use", "use o Caçador de bugs", "use o Integrador"].iter().all(|text| sent.contains(text)), "{sent}");
 
     let created = mgr.create_preset(preset_input("Poeta")).unwrap();
     assert_eq!(created.model.as_deref(), Some("haiku"));
@@ -1877,12 +1889,18 @@ async fn presets_padrao_de_um_banco_antigo_sao_marcados_e_atualizados() {
 
     let mgr = open();
     let all = mgr.presets().unwrap();
-    assert_eq!(all.len(), 3, "o que foi apagado não volta");
+    assert!(!all.iter().any(|p| p.name == "Investigador"), "o que foi apagado não volta");
+    assert_eq!(all.len(), 6, "os três de antes e os três padrões novos");
     let by_id = |id: Uuid| all.iter().find(|p| p.id == id).unwrap();
+    let builtin = |key: &str| all.iter().find(|p| p.builtin.as_deref() == Some(key)).unwrap().id;
     assert_eq!(by_id(lead.id).builtin.as_deref(), Some("tech_lead"));
     assert_eq!(by_id(lead.id).avatar, Some(av_core::Avatar::Art { id: "compass".into() }), "adotado pelo nome, ganha a arte");
     assert!(by_id(lead.id).instructions.contains(&format!("{{{{preset:{}}}}}", reviewer.id)));
-    assert_eq!(by_id(lead.id).delegates_to, vec![reviewer.id, mine.id]);
+    assert_eq!(
+        by_id(lead.id).delegates_to,
+        vec![reviewer.id, builtin("bug_hunter"), builtin("tester"), builtin("integrator"), mine.id],
+        "os padrões, e depois o que o usuário acrescentou"
+    );
     assert_eq!(by_id(reviewer.id).model.as_deref(), Some("opus"));
     assert_eq!(by_id(mine.id), &mine);
     let updated = by_id(reviewer.id);
@@ -1896,6 +1914,228 @@ async fn presets_padrao_de_um_banco_antigo_sao_marcados_e_atualizados() {
     drop(mgr);
     let kept = open().presets().unwrap().into_iter().find(|p| p.id == lead.id).unwrap();
     assert_eq!((kept.name.as_str(), kept.instructions.as_str()), ("Líder", "minhas"));
+    std::fs::remove_file(&path).ok();
+}
+
+/// Os três padrões que chegaram na versão 4 das definições.
+const NEW_BUILTIN: [&str; 3] = ["bug_hunter", "tester", "integrator"];
+
+/// Um banco como a versão anterior do app o deixava: os quatro padrões, definições na versão 3 e nenhum registro do que já
+/// foi oferecido.
+fn database_before_new_builtins() -> std::path::PathBuf {
+    let path = std::env::temp_dir().join(format!("av-new-presets-{}.db", Uuid::new_v4()));
+    drop(open_presets(&path));
+    let store = Store::open(&path).unwrap();
+    let all = store.list_presets().unwrap();
+    let new: Vec<Uuid> = all.iter().filter(|p| is_new_builtin(p)).map(|p| p.id).collect();
+    assert_eq!(new.len(), 3);
+    for id in &new {
+        store.delete_preset(*id).unwrap();
+    }
+    for mut preset in all.into_iter().filter(|p| !new.contains(&p.id)) {
+        preset.delegates_to.retain(|id| !new.contains(id));
+        store.save_preset(&preset).unwrap();
+    }
+    drop(store);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute("DELETE FROM settings WHERE key = 'builtin_presets_revisions'", []).unwrap();
+    conn.execute("UPDATE settings SET data = '3' WHERE key = 'builtin_presets_version'", []).unwrap();
+    path
+}
+
+fn open_presets(path: &std::path::Path) -> Manager {
+    Manager::with_binaries(Store::open(path).unwrap(), HashMap::from([(AgentKind::ClaudeCode, fake_claude("true"))])).unwrap()
+}
+
+/// O registro em que cada chave de `older` está numa revisão antiga e as outras, na atual.
+fn received(older: &[(&str, u32)]) -> String {
+    let mut all: HashMap<&str, u32> = av_core::presets::BUILTIN.iter().map(|key| (*key, av_core::presets::VERSION)).collect();
+    all.extend(older.iter().copied());
+    serde_json::to_string(&all).unwrap()
+}
+
+fn is_new_builtin(preset: &av_core::Preset) -> bool {
+    preset.builtin.as_deref().is_some_and(|key| NEW_BUILTIN.contains(&key))
+}
+
+#[tokio::test]
+async fn quem_atualiza_ganha_os_padroes_novos_uma_vez_e_o_apagado_nao_volta() {
+    let path = database_before_new_builtins();
+    // Antes de atualizar: o Investigador apagado e um preset do usuário na lista do Tech lead.
+    let mine = {
+        let store = Store::open(&path).unwrap();
+        let all = store.list_presets().unwrap();
+        assert_eq!(all.len(), 4);
+        let get = |key: &str| all.iter().find(|p| p.builtin.as_deref() == Some(key)).unwrap().clone();
+        let researcher = get("researcher");
+        let mine = av_core::Preset { id: Uuid::new_v4(), name: "Meu".into(), builtin: None, ..researcher.clone() };
+        store.save_preset(&mine).unwrap();
+        store.delete_preset(researcher.id).unwrap();
+        let mut lead = get("tech_lead");
+        lead.delegates_to.retain(|id| *id != researcher.id);
+        lead.delegates_to.push(mine.id);
+        store.save_preset(&lead).unwrap();
+        mine
+    };
+
+    let mgr = open_presets(&path);
+    let all = mgr.presets().unwrap();
+    let id_of = |key: &str| all.iter().find(|p| p.builtin.as_deref() == Some(key)).map(|p| p.id);
+    assert_eq!(all.len(), 7, "três padrões antigos, o do usuário e os três novos");
+    assert_eq!(id_of("researcher"), None, "o padrão antigo apagado continua apagado");
+    assert!(all.iter().filter(|p| is_new_builtin(p)).all(|p| p.avatar.is_some()));
+    assert_eq!(all.iter().find(|p| p.id == mine.id), Some(&mine));
+    let lead = all.iter().find(|p| p.builtin.as_deref() == Some("tech_lead")).unwrap();
+    let expected = ["implementer", "reviewer", "bug_hunter", "tester", "integrator"].map(|key| id_of(key).unwrap());
+    assert_eq!(lead.delegates_to, [&expected[..], &[mine.id]].concat(), "ganha os três e mantém o do usuário");
+    for key in NEW_BUILTIN {
+        assert!(lead.instructions.contains(&av_core::presets::reference(id_of(key).unwrap())), "{key}");
+    }
+
+    // Apagado, não volta: nem reabrindo, nem com uma revisão nova das definições.
+    let tester = id_of("tester").unwrap();
+    mgr.delete_preset(tester).unwrap();
+    drop(mgr);
+    let without_tester = |when: &str| {
+        let all = open_presets(&path).presets().unwrap();
+        assert_eq!(all.len(), 6, "{when}");
+        assert!(!all.iter().any(|p| matches!(p.builtin.as_deref(), Some("tester" | "researcher"))), "{when}");
+        assert!(!all.iter().any(|p| p.delegates_to.contains(&tester)), "{when}");
+    };
+    without_tester("reabrir");
+    let store = Store::open(&path).unwrap();
+    store.set_setting("builtin_presets_version", "3").unwrap();
+    store.set_setting("builtin_presets_revisions", &received(&[("tester", 1), ("researcher", 1), ("tech_lead", 1)])).unwrap();
+    drop(store);
+    without_tester("revisão nova das definições");
+    std::fs::remove_file(&path).ok();
+}
+
+/// Todos os padrões de `path` como o usuário os editou: instruções dele e a worktree ao contrário.
+fn edit_all_presets(path: &std::path::Path) -> Vec<av_core::Preset> {
+    let store = Store::open(path).unwrap();
+    let edited: Vec<av_core::Preset> = store
+        .list_presets()
+        .unwrap()
+        .into_iter()
+        .map(|p| av_core::Preset { instructions: "minhas".into(), description: "minha".into(), isolated: !p.isolated, ..p })
+        .collect();
+    for preset in &edited {
+        assert!(store.save_preset(preset).unwrap());
+    }
+    edited
+}
+
+/// Das que o usuário editou, as chaves que a subida trocou.
+fn changed_keys(edited: &[av_core::Preset], now: &[av_core::Preset]) -> Vec<String> {
+    let mut keys: Vec<String> = edited
+        .iter()
+        .filter(|mine| now.iter().find(|p| p.id == mine.id) != Some(mine))
+        .map(|p| p.builtin.clone().unwrap())
+        .collect();
+    keys.sort_unstable();
+    keys
+}
+
+/// Da versão anterior do app para esta, só o Tech lead mudou: o Implementador com a worktree desligada continua assim.
+#[tokio::test]
+async fn a_atualizacao_so_reaplica_o_padrao_que_mudou() {
+    let path = database_before_new_builtins();
+    let edited = edit_all_presets(&path);
+    let implementer = edited.iter().find(|p| p.builtin.as_deref() == Some("implementer")).unwrap();
+    assert!(!implementer.isolated, "worktree desligada pelo usuário");
+
+    let all = open_presets(&path).presets().unwrap();
+    assert_eq!(changed_keys(&edited, &all), ["tech_lead"]);
+    let lead = all.iter().find(|p| p.builtin.as_deref() == Some("tech_lead")).unwrap();
+    let tester = all.iter().find(|p| p.builtin.as_deref() == Some("tester")).unwrap();
+    assert!(lead.instructions.contains(&av_core::presets::reference(tester.id)));
+
+    // A segunda subida não muda nada, nem o Tech lead que o usuário editar agora.
+    let edited = edit_all_presets(&path);
+    assert_eq!(edited.len(), 7);
+    let again = open_presets(&path).presets().unwrap();
+    assert_eq!(changed_keys(&edited, &again), Vec::<String>::new());
+    assert_eq!(again.len(), 7);
+    std::fs::remove_file(&path).ok();
+}
+
+/// Um banco mais antigo recebe o que mudou desde a versão gravada nele.
+#[tokio::test]
+async fn banco_antigo_recebe_o_que_mudou_desde_a_versao_dele() {
+    let every = ["implementer", "researcher", "reviewer", "tech_lead"];
+    for (version, expected) in [("0", &every[..]), ("1", &every[1..]), ("2", &every[1..]), ("3", &every[3..]), ("4", &[])] {
+        let path = database_before_new_builtins();
+        let edited = edit_all_presets(&path);
+        Store::open(&path).unwrap().set_setting("builtin_presets_version", version).unwrap();
+        let all = open_presets(&path).presets().unwrap();
+        assert_eq!(changed_keys(&edited, &all), expected, "versão {version}");
+        assert_eq!(all.len(), 7, "versão {version}: os três novos chegam em qualquer uma");
+        std::fs::remove_file(&path).ok();
+    }
+}
+
+/// Uma versão anterior do app só olha a versão gravada: tem de ver uma que não é menor que a dela, e o registro por padrão fica.
+#[tokio::test]
+async fn voltar_de_versao_e_atualizar_de_novo_nao_reaplica_nem_duplica() {
+    let path = database_before_new_builtins();
+    drop(open_presets(&path));
+    let store = Store::open(&path).unwrap();
+    let version: u32 = store.setting("builtin_presets_version").unwrap().unwrap().parse().unwrap();
+    assert!(version >= 3, "a versão anterior do app reaplicaria tudo");
+    drop(store);
+    // O usuário edita e apaga na versão anterior.
+    let edited = edit_all_presets(&path);
+    let gone = edited.iter().find(|p| p.builtin.as_deref() == Some("integrator")).unwrap();
+    Store::open(&path).unwrap().delete_preset(gone.id).unwrap();
+    let all = open_presets(&path).presets().unwrap();
+    assert_eq!(all.len(), 6);
+    assert_eq!(changed_keys(&edited, &all), ["integrator"], "só o apagado sumiu");
+
+    // Um banco que já esteve numa versão mais nova que esta: nada volta atrás, nem no preset nem no registro.
+    let store = Store::open(&path).unwrap();
+    store.set_setting("builtin_presets_version", "99").unwrap();
+    store.set_setting("builtin_presets_revisions", &received(&[("tech_lead", 99), ("do_futuro", 99)])).unwrap();
+    drop(store);
+    assert_eq!(open_presets(&path).presets().unwrap(), all);
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.setting("builtin_presets_version").unwrap().as_deref(), Some("99"));
+    let kept: HashMap<String, u32> = serde_json::from_str(&store.setting("builtin_presets_revisions").unwrap().unwrap()).unwrap();
+    assert_eq!((kept["tech_lead"], kept["do_futuro"]), (99, 99));
+    std::fs::remove_file(&path).ok();
+}
+
+/// O nome é único, e o de um padrão novo pode já ser de um preset do usuário: o dele fica como está.
+#[tokio::test]
+async fn preset_do_usuario_com_o_nome_de_um_padrao_fica_intacto() {
+    let path = database_before_new_builtins();
+    let (tester, reviewer) = {
+        let store = Store::open(&path).unwrap();
+        let all = store.list_presets().unwrap();
+        let old = all.iter().find(|p| p.builtin.as_deref() == Some("reviewer")).unwrap().clone();
+        let own = |name: &str| av_core::Preset {
+            id: Uuid::new_v4(), name: name.into(), builtin: None, avatar: None, instructions: "minhas".into(), ..old.clone()
+        };
+        let tester = own("testador");
+        store.save_preset(&tester).unwrap();
+        // Apagou o Revisor padrão e criou o dele, com o mesmo nome: a versão nova também não o adota.
+        store.delete_preset(old.id).unwrap();
+        let reviewer = own("Revisor");
+        assert!(store.save_preset(&reviewer).unwrap());
+        (tester, reviewer)
+    };
+    for _ in 0..2 {
+        let all = open_presets(&path).presets().unwrap();
+        for mine in [&tester, &reviewer] {
+            assert_eq!(all.iter().find(|p| p.id == mine.id), Some(mine));
+        }
+        let new = all.iter().find(|p| p.builtin.as_deref() == Some("tester")).unwrap();
+        assert_eq!(new.name, "Testador (padrão)");
+        let lead = all.iter().find(|p| p.builtin.as_deref() == Some("tech_lead")).unwrap();
+        assert!(lead.delegates_to.contains(&new.id) && !lead.delegates_to.contains(&tester.id));
+        assert!(!all.iter().any(|p| p.builtin.as_deref() == Some("reviewer")));
+        assert_eq!(all.len(), 8);
+    }
     std::fs::remove_file(&path).ok();
 }
 
