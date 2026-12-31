@@ -94,7 +94,9 @@ async fn change(s: AppState, name: String, value: Option<String>) -> ApiResult {
         }).await??;
         // A escrita pode ter dado certo antes de falhar a atualização do índice ou a releitura.
         if !matches!(result, Err(VaultError::InvalidName(_) | VaultError::EmptyValue | VaultError::NulValue)) {
-            s.connections.credentials.invalidate(&CredentialSource::Vault { name: name.clone() });
+            let source = CredentialSource::Vault { name: name.clone() };
+            s.connections.credentials.invalidate(&source);
+            s.plugin_hosts.forget_credential(&source);
             for used in uses.iter().filter(|u| u.kind == vault::USE_CONNECTION) {
                 s.connections.forget(&used.name).await;
             }
