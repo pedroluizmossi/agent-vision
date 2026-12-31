@@ -90,19 +90,9 @@ test("abrir a pasta é só do app desktop", async () => {
 test("com o daemon fora do ar, o aviso do topo abre a pasta dos logs", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
-  // A primeira conexão abre e cai: antes dela, o app ainda espera o daemon abrir.
-  let opened = false;
   vi.stubGlobal("WebSocket", class {
-    onopen?: () => void;
     onclose?: () => void;
-    constructor() {
-      queueMicrotask(() => {
-        if (!opened) this.onopen?.();
-        opened = true;
-        this.onclose?.();
-      });
-    }
-    send() {}
+    constructor() { queueMicrotask(() => this.onclose?.()); }
     close() {}
   });
   const invoke = vi.fn(async () => undefined);

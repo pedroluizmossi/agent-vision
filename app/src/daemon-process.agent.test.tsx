@@ -17,8 +17,10 @@ const running = { ...taskDefaults, id: "t1", agent: "claude_code", prompt: "p", 
 const daemon = { up: true, version: APP_VERSION, startedBy: "app" as "app" | "cli" };
 let sockets: { onclose?: (event: { code: number }) => void }[];
 let start: () => Promise<boolean>;
+/** Responde quando o app sabe que daemon usa. */
+let embedded: () => Promise<boolean>;
 const invoke = vi.fn(async (command: string) => {
-  if (command === "daemon_embedded") return false;
+  if (command === "daemon_embedded") return embedded();
   if (command === "update_support") return { version: APP_VERSION, package: "appimage", asks_password: false };
   if (command === "daemon_start") return start();
   return undefined;
@@ -36,6 +38,7 @@ beforeEach(() => {
     Object.assign(daemon, { up: true, version: APP_VERSION });
     return false;
   };
+  embedded = async () => false;
   invoke.mockClear();
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
@@ -89,19 +92,24 @@ async function online() {
 
 test("enquanto o daemon abre junto com o app, a janela não diz que ele está fora do ar", async () => {
   daemon.up = false;
+  let opened = () => {};
+  embedded = () => new Promise((resolve) => (opened = () => resolve(false)));
   renderApp();
   await screen.findByText("conectando…");
-  await pass(5000);
+  await pass(60_000);
   expect(screen.queryByText(OFFLINE)).toBeNull();
+  await act(async () => opened());
   daemon.up = true;
   await pass(400);
   await screen.findByText("conectado");
 });
 
-test("o daemon que não abre aparece fora do ar depois do prazo", async () => {
+test("o daemon que o app não conseguiu abrir aparece fora do ar", async () => {
   daemon.up = false;
   renderApp();
-  await pass(16_000);
+  await pass(1000);
+  expect(screen.queryByText(OFFLINE)).toBeNull();
+  await pass(2000);
   await screen.findByText(OFFLINE);
 });
 

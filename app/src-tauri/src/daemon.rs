@@ -34,6 +34,9 @@ static OPENING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Folga, além de `AV_SERVICE_STOP_SECS`, para o daemon terminar. Cobre o prazo das CLIs das tarefas (5 s) e o das conexões
 /// abertas (2 s) no `serve`.
 const SHUTDOWN_EXTRA: Duration = Duration::from_secs(8);
+/// Quanto o app espera o daemon que abriu, enquanto ele estiver de pé: na primeira subida de uma versão ele copia o banco antes de atender,
+/// e um banco grande num disco lento leva bem mais que o prazo da CLI.
+const OPEN_WAIT: Duration = Duration::from_secs(5 * 60);
 
 /// Este processo é o daemon, e não o app.
 pub fn requested() -> bool {
@@ -111,6 +114,11 @@ async fn open_or_embed(config: &av_daemon::Config) -> Result<(), String> {
             tracing::warn!("{e}");
             Err(e.to_string())
         }
+        Err(e) if e.db_busy() => {
+            let reason = e.to_string();
+            startup::daemon_failed(&e.into());
+            Err(reason)
+        }
         Err(e) => {
             tracing::warn!("o daemon não abriu num processo próprio, e vai dentro do app: {e}");
             embed(config.clone());
@@ -121,7 +129,7 @@ async fn open_or_embed(config: &av_daemon::Config) -> Result<(), String> {
 
 async fn open(config: &av_daemon::Config) -> Result<(), launch::StartError> {
     let stderr = launch::Stderr::open().map_err(anyhow::Error::from)?;
-    launch::start(&config.addr.to_string(), &stderr, || {
+    launch::start(&config.addr.to_string(), &stderr, OPEN_WAIT, || {
         let mut cmd = Command::new(std::env::current_exe()?);
         cmd.arg(MODE);
         // O que o app mudou só para a janela dele (`set_linux_app_id`).
@@ -139,9 +147,7 @@ async fn open(config: &av_daemon::Config) -> Result<(), launch::StartError> {
             }
         }
         let opened = launch::detached(&mut cmd, &stderr)?;
-        if let launch::Opened::Process(child) = &opened {
-            SPAWNED.store(child.id(), Ordering::Relaxed);
-        }
+        SPAWNED.store(opened.pid().unwrap_or(0), Ordering::Relaxed);
         Ok(opened)
     })
     .await

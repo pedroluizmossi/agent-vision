@@ -14,7 +14,7 @@ import { upsertJob, useJobTransitions } from "@/lib/jobs";
 import { PACKAGES_KEY, STORE_KEY } from "@/lib/packages";
 import { PLUGIN_USAGE_KEY, PLUGINS_KEY } from "@/lib/plugins";
 import { publishMcpAppToolResult } from "@/lib/mcp-apps";
-import { tauri } from "@/lib/tauri";
+import { embeddedQuery, tauri } from "@/lib/tauri";
 import { watchPresence } from "@/lib/presence";
 import { applyWorkWatch, changeText } from "@/lib/work-watch";
 import { SERVICES_KEY, SERVICE_PREFS_KEY, invalidateServiceSuggestions } from "@/lib/services";
@@ -268,8 +268,8 @@ export type Connection = "connecting" | "online" | "offline";
 
 /** O código com que o daemon se despede quando alguém pediu para ele parar (`routes/ws.rs`). */
 const GOING_AWAY = 1001;
-/** O app abre o daemon junto com a janela: antes da primeira conexão, por este tempo, ele ainda está abrindo, e não fora do ar. */
-const OPENING_MS = 15_000;
+/** Depois de o app dizer que o daemon abriu, ou que não deu, quanto a primeira conexão tem para chegar. */
+const OPENED_GRACE_MS = 2000;
 const OPENING_RETRY_MS = 300;
 
 export function useDaemonSync(): Connection {
@@ -283,7 +283,14 @@ export function useDaemonSync(): Connection {
     let attempt = 0;
     let disposed = false;
     let open = false;
-    let openingUntil = tauri() ? Date.now() + OPENING_MS : 0;
+    let openingUntil = 0;
+    if (tauri()) {
+      // O app abre o daemon junto com a janela: até ele responder ou desistir, o daemon está abrindo, e não fora do ar.
+      openingUntil = Infinity;
+      void qc.ensureQueryData(embeddedQuery).finally(() => {
+        openingUntil = Math.min(openingUntil, Date.now() + OPENED_GRACE_MS);
+      });
+    }
     const partials = createPartialBuffer(qc);
     const recover = conversationRecovery(qc, partials, () => disposed);
     // Os pedidos de bots já avisados: dois avisos do daemon seguidos leem a mesma lista.

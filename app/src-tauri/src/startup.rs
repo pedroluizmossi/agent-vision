@@ -48,9 +48,9 @@ pub fn already_open(error: &tauri::Error) -> bool {
         && get_exit_code() == CEF_RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED as i32
 }
 
-/// O daemon embutido não subiu, com a janela já aberta: ela só mostraria "daemon offline", sem o motivo.
+/// Nenhum daemon subiu, nem o embutido, com a janela já aberta: ela só mostraria "daemon offline", sem o motivo.
 pub fn daemon_failed(error: &anyhow::Error) {
-    tracing::error!("daemon embutido falhou: {error:#}");
+    tracing::error!("o daemon não subiu: {error:#}");
     #[cfg(target_os = "linux")]
     if let Err(e) = linux::notify("O daemon do agent-vision não subiu", &format!("{error:#}.{}", log_hint())) {
         tracing::warn!("não deu para mostrar a notificação do erro: {e}");

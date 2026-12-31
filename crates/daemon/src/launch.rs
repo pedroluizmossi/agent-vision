@@ -17,9 +17,10 @@ use std::time::{Duration, Instant};
 
 use crate::logging;
 
-/// Quanto [`start`] espera o daemon responder, e quantas vezes o sobe de novo com o banco ainda travado pelo anterior. Depois de uma queda,
-/// a subida leva até uns 6 s encerrando as CLIs que sobraram (`Manager::stop_leftovers`).
-const START_WAIT: Duration = Duration::from_secs(12);
+/// Quanto a CLI espera o daemon responder. Depois de uma queda, a subida leva até uns 6 s encerrando as CLIs que sobraram
+/// (`Manager::stop_leftovers`).
+pub const START_WAIT: Duration = Duration::from_secs(12);
+/// Quantas vezes [`start`] o sobe de novo com o banco ainda travado pelo anterior.
 const MAX_RESTARTS: u32 = 5;
 /// Trecho do erro da trava do banco (`av_core::Store`); `daemon_restart_com_pedido_longo_aberto`, na CLI, confere.
 const DB_BUSY: &str = "em uso por outro daemon";
@@ -38,6 +39,13 @@ pub enum StartError {
     /// Continua de pé, só que demorando mais do que se esperou.
     #[error("o daemon ainda não respondeu; veja {log}", log = log_path().display())]
     Slow,
+}
+
+impl StartError {
+    /// Outro daemon está com o banco: mais um, mesmo dentro do app, esbarraria na mesma trava.
+    pub fn db_busy(&self) -> bool {
+        matches!(self, StartError::Refused(reason) if reason.contains(DB_BUSY))
+    }
 }
 
 /// O log que o daemon grava.
@@ -82,6 +90,24 @@ pub enum Opened {
 }
 
 impl Opened {
+    /// O processo, quando ele é filho de quem o abriu.
+    pub fn pid(&self) -> Option<u32> {
+        match self {
+            Opened::Process(child) => Some(child.id()),
+            #[cfg(target_os = "linux")]
+            Opened::Unit(_) => None,
+        }
+    }
+
+    /// Quem o abriu pode ficar no ar (o app): sem isto, o daemon que sair vira zumbi.
+    fn reap(self) {
+        match self {
+            Opened::Process(mut child) => drop(std::thread::spawn(move || child.wait())),
+            #[cfg(target_os = "linux")]
+            Opened::Unit(_) => {}
+        }
+    }
+
     async fn exited(&mut self) -> io::Result<bool> {
         match self {
             Opened::Process(child) => Ok(child.try_wait()?.is_some()),
@@ -198,18 +224,17 @@ pub async fn until_stopped(addr: &str, limit: Duration) {
     }
 }
 
-/// Abre o daemon com `open` e espera ele responder em `addr`.
-pub async fn start(addr: &str, stderr: &Stderr, mut open: impl FnMut() -> anyhow::Result<Opened>) -> Result<(), StartError> {
+/// Abre o daemon com `open` e espera ele responder em `addr`, por até `wait` enquanto ele estiver de pé.
+pub async fn start(addr: &str, stderr: &Stderr, wait: Duration, mut open: impl FnMut() -> anyhow::Result<Opened>) -> Result<(), StartError> {
     let mut daemon = open()?;
-    let deadline = Instant::now() + START_WAIT;
+    let start = Instant::now();
     let mut restarts = 0;
-    while Instant::now() < deadline {
-        tokio::time::sleep(Duration::from_millis(100)).await;
+    while start.elapsed() < wait {
+        // O que demora é conferido menos vezes: perguntar ao systemd abre um processo.
+        let pause = if start.elapsed() < Duration::from_secs(5) { 100 } else { 500 };
+        tokio::time::sleep(Duration::from_millis(pause)).await;
         if health(addr).await.is_some() {
-            // Quem o abriu pode ficar no ar (o app): sem isto, o daemon que sair vira zumbi.
-            if let Opened::Process(mut child) = daemon {
-                std::thread::spawn(move || child.wait());
-            }
+            daemon.reap();
             return Ok(());
         }
         if !daemon.exited().await.map_err(anyhow::Error::from)? {
@@ -229,6 +254,7 @@ pub async fn start(addr: &str, stderr: &Stderr, mut open: impl FnMut() -> anyhow
             });
         }
     }
+    daemon.reap();
     Err(StartError::Slow)
 }
 
@@ -267,6 +293,22 @@ mod tests {
         assert_eq!(stderr.error(), None, "o erro de uma subida anterior não conta");
         std::fs::write(&path, "erro: antigo\nsubindo\nerro: endereço inválido\n").unwrap();
         assert_eq!(stderr.error().as_deref(), Some("endereço inválido"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn o_daemon_que_demora_e_o_banco_ocupado_nao_sao_um_daemon_que_nao_abre() {
+        let dir = tempfile::tempdir().unwrap();
+        let stderr = Stderr { path: dir.path().join("daemon-stderr.log"), start: 0 };
+        let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+        let run = async |wait, script: &str| {
+            start(&addr, &stderr, wait, || Ok(detached(Command::new("sh").args(["-c", script]), &stderr)?)).await.unwrap_err()
+        };
+        assert!(matches!(run(Duration::from_millis(300), "exec sleep 1").await, StartError::Slow));
+        let refused = run(Duration::from_secs(20), "echo 'erro: sem espaço no disco' >&2; exit 1").await;
+        assert!(matches!(&refused, StartError::Refused(reason) if reason == "sem espaço no disco") && !refused.db_busy(), "{refused}");
+        let busy = run(Duration::from_secs(20), &format!("echo 'erro: o banco já está {DB_BUSY}' >&2; exit 1")).await;
+        assert!(busy.db_busy(), "{busy}");
     }
 
     /// Com o systemd de quem roda o teste, numa unidade só dele; sem um, pula.

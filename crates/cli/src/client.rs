@@ -264,7 +264,7 @@ impl Client {
             return Ok(());
         }
         let stderr = launch::Stderr::open()?;
-        launch::start(&self.addr, &stderr, || {
+        launch::start(&self.addr, &stderr, launch::START_WAIT, || {
             let mut cmd = std::process::Command::new(std::env::current_exe()?);
             cmd.args(["--addr", &self.addr, "daemon"]);
             launch::detached(&mut cmd, &stderr).context("falha ao iniciar o daemon").inspect(|_| {
