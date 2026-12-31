@@ -8,11 +8,13 @@ mod cef_poll;
 mod helpers;
 mod links;
 mod logs;
+mod look;
 mod memory;
 #[cfg(target_os = "linux")]
 mod monitor;
 mod renderer;
 mod startup;
+mod tray;
 mod update;
 
 use std::process::ExitCode;
@@ -170,6 +172,27 @@ fn confirm_close(window: tauri::Window) -> Result<(), String> {
     window.destroy().map_err(|e| e.to_string())
 }
 
+/// O daemon embutido ainda copia o banco antes de atender (troca de versão): a interface diz o que está esperando.
+#[tauri::command]
+fn daemon_preparing() -> bool {
+    av_core::store::copying()
+}
+
+/// Pede à UI para fechar; ela confirma se há o que perder. `quit`: o "Sair" da bandeja, que não volta para ela.
+/// Sem resposta ao pedido anterior (webview travado), fecha direto.
+fn ask_to_close(app: &tauri::AppHandle, quit: bool) {
+    use tauri::Manager;
+    let Some(window) = app.get_window("main") else { return };
+    if !CLOSE_GUARD.lock().unwrap_or_else(|e| e.into_inner()).should_intercept(Instant::now()) {
+        let _ = window.destroy();
+        return;
+    }
+    let embedded = EMBEDDED.load(Ordering::Relaxed);
+    if let Err(e) = window.emit("av://close-requested", serde_json::json!({ "embedded": embedded, "quit": quit })) {
+        tracing::warn!("não deu para avisar a UI do fechamento: {e}");
+    }
+}
+
 /// Define `prgname` e `RESOURCE_NAME` antes do GTK4/X11 abrir a janela. O `tauri-runtime-cef` cria
 /// o `GtkEventLoop` sem `application_id`, deixando `WM_CLASS` vazio e quebrando o vínculo com o
 /// `.desktop` (`StartupWMClass=agent-vision-app`) em barras e docks no Hyprland/Wayland.
@@ -269,6 +292,11 @@ fn run() -> ExitCode {
         monitor::prefer_fastest();
     }
 
+    let look = look::Look::new(data_dir);
+    let window_color = look.color();
+    let tray = tray::Tray::new(data_dir);
+    let data_dir = data_dir.to_owned();
+
     let app = tauri::Builder::default()
         .runtime(cef(&renderer))
         // Antes dos outros: guarda o que eles trocam.
@@ -279,8 +307,11 @@ fn run() -> ExitCode {
         .manage(browser::Browser::default())
         .manage(update::Pending::default())
         .manage(renderer)
+        .manage(look)
+        .manage(tray)
         .invoke_handler(browser::only_ui(tauri::generate_handler![
-            links::open_url, logs::ui_report, logs::open_logs, close_ack, confirm_close, daemon_token, daemon_embedded,
+            links::open_url, logs::ui_report, logs::open_logs, close_ack, confirm_close, daemon_token, daemon_embedded, daemon_preparing,
+            look::set_window_color, look::page_ready, tray::tray_set, tray::tray_hide, tray::show_window,
             memory::app_memory_breakdown,
             renderer::cef_renderer_status, renderer::set_cef_renderer,
             update::update_support, update::update_download, update::update_install,
@@ -298,17 +329,17 @@ fn run() -> ExitCode {
             // A UI decide: tarefas e serviços do daemon embutido pedem confirmação.
             api.prevent_close();
             let embedded = EMBEDDED.load(Ordering::Relaxed);
-            if let Err(e) = window.emit("av://close-requested", serde_json::json!({ "embedded": embedded })) {
+            if let Err(e) = window.emit("av://close-requested", serde_json::json!({ "embedded": embedded, "quit": false })) {
                 tracing::warn!("não deu para avisar a UI do fechamento: {e}");
             }
         })
-        .setup(|app| {
+        .setup(move |app| {
             use tauri::Manager;
             #[cfg(target_os = "linux")]
             cef_poll::install();
             let token = start_daemon(config);
             app.manage(DaemonToken(token));
-            if let Err(e) = allow_loopback(&logs::ui_window(app)?) {
+            if let Err(e) = allow_loopback(&logs::ui_window(app, window_color)?) {
                 tracing::warn!("não deu para liberar o acesso da janela ao daemon: {e}");
             }
             logs::watch_usage();
@@ -323,6 +354,7 @@ fn run() -> ExitCode {
         Ok(app) => app,
         Err(e) if startup::already_open(&e) => {
             tracing::info!("o app já está aberto");
+            tray::ask_to_show(&data_dir);
             return ExitCode::SUCCESS;
         }
         Err(e) => return startup::fail("A interface não iniciou.", Some(&e)),

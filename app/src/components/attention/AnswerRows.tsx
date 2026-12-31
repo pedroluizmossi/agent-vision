@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { Suspense, lazy, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import { CircleAlertIcon, MessageCircleQuestionIcon, ShieldQuestionIcon, WorkflowIcon } from "lucide-react";
@@ -7,7 +7,6 @@ import { AnswerQuestion } from "@/components/AnswerQuestion";
 import { AssistantRequestCard } from "@/components/AssistantRequestCard";
 import { FailureActions } from "@/components/FailureActions";
 import { Ago } from "@/components/LiveTime";
-import { PermissionCard } from "@/components/PermissionCard";
 import { PlainButton } from "@/components/PlainButton";
 import { TaskFace } from "@/components/TaskFace";
 import { panelsAsText } from "@/lib/agent-panel-text";
@@ -23,6 +22,9 @@ import { eventsToMessages, openPermission } from "@/lib/transcript";
 import { runTitle } from "@/lib/workflows";
 import { validateRootSearch } from "@/router-search";
 import { AttentionLine, DismissButton, Dot } from "./AttentionLine";
+
+// Traz o realce de código: só carrega quando um agent pergunta.
+const PermissionCard = lazy(() => import("@/components/PermissionCard").then((m) => ({ default: m.PermissionCard })));
 
 /** Abre a conversa da tarefa e fecha a caixa. */
 export function useOpenTask(onOpen: () => void) {
@@ -149,7 +151,7 @@ export function AnswerRow({ task, kind, onOpen, onDismiss }: { task: Task; kind:
 export function LiveQuestion({ task }: { task: Task }) {
   const events = useTaskActivity(task.id, true).data;
   const entry = useMemo(() => (events ? openPermission(eventsToMessages(task, events)) : null), [events, task]);
-  return entry && <PermissionCard key={entry.requestId} entry={entry} taskId={task.id} />;
+  return entry && <Suspense><PermissionCard key={entry.requestId} entry={entry} taskId={task.id} /></Suspense>;
 }
 
 export function FailedRow({ task, onOpen, onDismiss }: { task: Task; onOpen: () => void; onDismiss: () => void }) {

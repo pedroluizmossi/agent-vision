@@ -3,13 +3,13 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeftToLineIcon, Columns2Icon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { ConversationScreen } from "@/components/ConversationScreen";
 import { AGENT_LABEL, type AgentKind } from "@/api";
 import { useProjects, useTask } from "@/lib/daemon";
 import { useLocalSession } from "@/lib/sessions";
 import { taskName } from "@/lib/task-name";
 import { useWorkbenchTabs, workbenchTabs } from "@/lib/workbench-tabs";
 
+const ConversationScreen = lazy(() => import("@/components/ConversationScreen").then((m) => ({ default: m.ConversationScreen })));
 const ProjectView = lazy(() => import("@/components/ProjectView").then((m) => ({ default: m.ProjectView })));
 const Board = lazy(() => import("@/components/Board").then((m) => ({ default: m.Board })));
 const SessionView = lazy(() => import("@/components/SessionView").then((m) => ({ default: m.SessionView })));

@@ -1,4 +1,5 @@
 import i18next from "i18next";
+import { earlyToken, takeEarlyResponse } from "@/lib/early";
 import { tauri } from "@/lib/tauri";
 
 // Tipos gerados dos tipos Rust do core pelo ts-rs (`app/src/bindings/core.ts`). Depois de mudar um deles,
@@ -1303,7 +1304,7 @@ function loadToken(): Promise<void> {
     const desktop = tauri();
     if (!desktop) return;
     try {
-      token = await desktop.core.invoke<string>("daemon_token");
+      token = await (earlyToken() ?? desktop.core.invoke<string>("daemon_token"));
     } catch {
       // Shell sem o comando: os pedidos saem sem credencial e o daemon responde 401 com o motivo.
       token = null;
@@ -1389,7 +1390,9 @@ async function send(url: string, init?: RequestInit): Promise<Response> {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const resp = await send(`${base()}${path}`, {
+  // Na abertura, o `public/boot.js` já pediu os primeiros. Se um falhou, o pedido normal conta o motivo.
+  const read = !init?.method && !init?.body;
+  const resp = (read ? await takeEarlyResponse(path)?.catch(() => undefined) : undefined) ?? await send(`${base()}${path}`, {
     ...init,
     headers: { ...(init?.body ? { "Content-Type": "application/json" } : {}), ...(await authHeaders()) },
   });

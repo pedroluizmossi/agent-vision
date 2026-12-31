@@ -36,6 +36,7 @@ pub(crate) mod work;
 mod workflows;
 mod workspaces;
 
+pub use backup::copying;
 pub use backup::enabled as db_backup_enabled;
 pub use catalog::ApiToken;
 pub use changes::{CHANGES_KEEP_DAYS, CHANGES_MAX_ROWS};

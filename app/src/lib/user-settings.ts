@@ -302,6 +302,8 @@ export type UserSettings = {
   /** Mensagens ligadas por texto e horário (sem a chave da CLI) na aba Comunicação. */
   commsShowInferred: boolean;
   repoStatusRefreshMinutes: RepoStatusRefreshMinutes;
+  /** No app desktop, fechar a janela a esconde na bandeja do sistema e o app continua rodando. */
+  closeToTray: boolean;
   /** Janela do assistente, ao lado de qualquer tela. */
   helpBot: boolean;
   /** Faixas com os botões das janelas de ferramentas nas bordas da tela. */
@@ -520,6 +522,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   commsPendingDays: "7",
   commsShowInferred: true,
   repoStatusRefreshMinutes: 5,
+  closeToTray: false,
   helpBot: true,
   toolWindowStripes: true,
   workbenchTabs: true,
@@ -730,6 +733,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     commsPendingDays: oneOf(COMMS_PENDING_DAYS, values.commsPendingDays, d.commsPendingDays),
     commsShowInferred: bool(values.commsShowInferred, d.commsShowInferred),
     repoStatusRefreshMinutes: REPO_STATUS_REFRESH_MINUTES.find((m) => m === values.repoStatusRefreshMinutes) ?? d.repoStatusRefreshMinutes,
+    closeToTray: bool(values.closeToTray, d.closeToTray),
     helpBot: bool(values.helpBot, d.helpBot),
     toolWindowStripes: bool(values.toolWindowStripes, d.toolWindowStripes),
     workbenchTabs: bool(values.workbenchTabs, d.workbenchTabs),

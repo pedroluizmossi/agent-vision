@@ -976,6 +976,10 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
 }
 
 /* Texto de "carregando": um brilho passa da esquerda para a direita. */
+/* A abertura do app desktop (`public/boot.js`): a página espera os primeiros dados na cor do tema. Não é `visibility`, que
+   impediria o foco do campo de texto. */
+:root[data-av-opening] #root { opacity: 0; }
+
 @keyframes av-shimmer {
   from { background-position: 100% 0; }
   to { background-position: 0 0; }

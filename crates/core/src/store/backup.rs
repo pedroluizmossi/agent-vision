@@ -16,6 +16,7 @@
 //! - Só os arquivos com o nome exato daqui são apagados: as cópias antigas e a parcial de um daemon encerrado no meio dela.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Context;
 use chrono::{NaiveDateTime, Utc};
@@ -34,6 +35,29 @@ const PARTIAL: &str = "partial";
 const STAMP: &str = "%Y%m%dT%H%M%S%3fZ";
 /// A versão anterior de um banco de antes desta marca.
 const UNKNOWN: &str = "unknown";
+
+/// Uma cópia em andamento neste processo: o app desktop avisa o que a abertura está esperando.
+static COPYING: AtomicBool = AtomicBool::new(false);
+
+pub fn copying() -> bool {
+    COPYING.load(Ordering::Relaxed)
+}
+
+/// Desmarca também quando a cópia falha.
+struct Copying;
+
+impl Copying {
+    fn start() -> Self {
+        COPYING.store(true, Ordering::Relaxed);
+        Self
+    }
+}
+
+impl Drop for Copying {
+    fn drop(&mut self) {
+        COPYING.store(false, Ordering::Relaxed);
+    }
+}
 
 /// `AV_DB_BACKUP`: `0`, `false`, `off` ou `no` desligam a cópia.
 pub fn enabled() -> bool {
@@ -105,6 +129,7 @@ fn copy(conn: &Connection, db: &Path, previous: &str, version: &str) -> anyhow::
         return Ok(());
     }
 
+    let _copying = Copying::start();
     let start = std::time::Instant::now();
     // A versão vem do banco: só o que cabe num nome de arquivo.
     let label: String = previous.chars().map(|c| if c.is_ascii_alphanumeric() || ".-+".contains(c) { c } else { '-' }).take(64).collect();

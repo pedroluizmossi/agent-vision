@@ -8,7 +8,7 @@ import { createAppRouter } from "@/router";
 import { CLOSE_REQUESTED, type CloseRequest } from "@/lib/tauri";
 
 let handler: ((event: { payload: CloseRequest }) => void) | null = null;
-const invoke = vi.fn(async (_command: string) => undefined);
+const invoke = vi.fn(async (_command: string): Promise<unknown> => undefined);
 
 beforeEach(() => {
   localStorage.clear();
@@ -105,4 +105,49 @@ test("com o daemon embutido, conta os serviços com processo", async () => {
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   handler!({ payload: { embedded: false } });
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("confirm_close"));
+});
+
+const withTray = (shown: boolean) => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", closeToTray: true }));
+  invoke.mockImplementation(async (command) => (command === "tray_set" || command === "tray_hide" ? shown : undefined));
+};
+
+test("com a preferência ligada, fechar esconde na bandeja, mesmo com tarefas rodando", async () => {
+  withTray(true);
+  vi.spyOn(api, "taskCounts").mockResolvedValue(counts(2));
+  renderApp();
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("tray_set", { enabled: true, show: "Abrir o agent-vision", quit: "Sair" }));
+  handler!({ payload: { embedded: true, quit: false } });
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("tray_hide"));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(invoke).not.toHaveBeenCalledWith("confirm_close");
+});
+
+test("sem bandeja no sistema, fechar segue como sempre", async () => {
+  withTray(false);
+  vi.spyOn(api, "taskCounts").mockResolvedValue(counts(0));
+  renderApp();
+  await waitFor(() => expect(handler).not.toBeNull());
+  handler!({ payload: { embedded: true, quit: false } });
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("confirm_close"));
+});
+
+test("o Sair da bandeja mostra a janela e pergunta quando há tarefas rodando", async () => {
+  withTray(true);
+  vi.spyOn(api, "taskCounts").mockResolvedValue(counts(1));
+  renderApp();
+  await waitFor(() => expect(handler).not.toBeNull());
+  handler!({ payload: { embedded: true, quit: true } });
+  expect(await screen.findByRole("alertdialog")).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith("show_window");
+  expect(invoke).not.toHaveBeenCalledWith("tray_hide");
+});
+
+test("com a preferência desligada, não há ícone nem bandeja", async () => {
+  vi.spyOn(api, "taskCounts").mockResolvedValue(counts(0));
+  renderApp();
+  await waitFor(() => expect(handler).not.toBeNull());
+  handler!({ payload: { embedded: true, quit: false } });
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("confirm_close"));
+  expect(invoke.mock.calls.some(([command]) => command.startsWith("tray"))).toBe(false);
 });

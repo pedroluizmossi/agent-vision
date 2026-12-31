@@ -153,6 +153,7 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("reviewFailures", REVIEW_FAILURES, (v, t) => t(`settings.reviewFailures.${v}`), {
     section: "general", topic: "general", block: "window", impact: "header", label: "settings.reviewFailures", description: "settings.reviewFailuresDescription",
   }),
+  onOff("closeToTray", { section: "general", topic: "general", block: "window", impact: "titlebar", label: "settings.closeToTray", description: "settings.closeToTrayDescription" }),
   onOff("helpBot", { section: "general", topic: "general", block: "window", impact: "header", label: "settings.helpBot", description: "settings.helpBotDescription" }),
   { id: "awake", kind: "panel", section: "general", topic: "general", label: "awake.title", description: "awake.description" },
   { id: "cefRenderer", kind: "panel", section: "general", topic: "general", label: "settings.cefRenderer", description: "settings.cefRendererDescription" },

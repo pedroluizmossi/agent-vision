@@ -85,6 +85,8 @@ import { AgentFace, TaskCli, TaskMark } from "./TaskFace";
 import { PlainButton } from "@/components/PlainButton";
 
 const ROWS = 5;
+/** Cada linha lê o diff da própria tarefa: com centenas à espera, desenhar todas travava a abertura. */
+const ATTENTION_ROWS = 20;
 const NO_APPROVALS: PendingApproval[] = [];
 
 export function Dashboard() {
@@ -101,7 +103,8 @@ export function Dashboard() {
   const [editing, setEditing] = useState(false);
   const [dismissed, setDismissed] = useDismissedAttention();
   const { data: approvals = NO_APPROVALS } = usePendingApprovals();
-  const list = dashboard.data ?? tasks.data;
+  // As da primeira página só entram se a lista própria falhou: trocar uma pela outra faria a tela pular na abertura.
+  const list = dashboard.data ?? (dashboard.isPending ? undefined : tasks.data);
 
   const costMode = useCostDisplay();
   const { active, attention, recent } = useMemo(() => homeTasks(list ?? []), [list]);
@@ -147,6 +150,7 @@ export function Dashboard() {
       <section aria-label={t("home.now")} className="flex flex-col gap-6">
         <Panel
           title={t("home.attention")}
+          limit={ATTENTION_ROWS}
           headerAction={(
             <div className="flex items-center gap-3">
               {dismissedCount > 0 && (
@@ -772,17 +776,22 @@ function PerfFigure({ label, value }: { label: string; value: string }) {
 
 function Panel({
   title,
+  limit = Infinity,
   live,
   headerAction,
   children,
 }: {
   title: string;
+  /** Quantas linhas aparecem de início; o resto vem aos poucos, por um botão. */
+  limit?: number;
   live?: boolean;
   headerAction?: ReactNode;
   children: ReactNode[];
 }) {
   const { t } = useTranslation();
+  const [shown, setShown] = useState(limit);
   if (!children.length) return null;
+  const hidden = children.length - shown;
   return (
     <section aria-label={title} className="min-w-0">
       <div className="flex items-center justify-between gap-2">
@@ -792,7 +801,12 @@ function Panel({
         </h2>
         {headerAction ?? (live && <Link to="/live" search={(s) => s} className="text-muted-fg text-xs no-underline hover:underline">{t("home.live")}</Link>)}
       </div>
-      <FlipList>{children}</FlipList>
+      <FlipList>{hidden > 0 ? children.slice(0, shown) : children}</FlipList>
+      {hidden > 0 && (
+        <Button onClick={() => setShown(shown + limit)} className="mt-2 w-full text-xs">
+          {t("home.attentionMore", { count: Math.min(limit, hidden) })}
+        </Button>
+      )}
     </section>
   );
 }

@@ -12,6 +12,8 @@ import { Button } from "@ui-sdk/react/button";
 import { api } from "@/api";
 import { hasProcess } from "@/lib/services";
 import { CLOSE_REQUESTED, tauri, type CloseRequest } from "@/lib/tauri";
+import { useUserSettings } from "@/lib/settings-context";
+import { hideToTray } from "@/lib/tray";
 import { useWorkspaceStore } from "@/lib/task-workspace";
 
 interface Pending {
@@ -43,6 +45,7 @@ export function CloseGuard() {
   const { t } = useTranslation();
   const store = useWorkspaceStore();
   const [pending, setPending] = useState<Pending | null>(null);
+  const { closeToTray } = useUserSettings();
 
   useEffect(() => {
     const desktop = tauri();
@@ -53,10 +56,17 @@ export function CloseGuard() {
     void events.listen<CloseRequest>(CLOSE_REQUESTED, ({ payload }) => {
       void desktop.core.invoke("close_ack");
       store.flush();
-      void Promise.all(payload.embedded ? [activeTasks(), liveServices()] : [0, 0]).then(([running, services]) => {
-        if (running === 0 && services === 0) void desktop.core.invoke("confirm_close");
-        else setPending({ running, services });
-      });
+      void (async () => {
+        if (closeToTray && !payload.quit && await hideToTray()) return;
+        const [running, services] = await Promise.all(payload.embedded ? [activeTasks(), liveServices()] : [0, 0]);
+        if (running === 0 && services === 0) {
+          void desktop.core.invoke("confirm_close");
+          return;
+        }
+        // O "Sair" da bandeja vem com a janela escondida, e a pergunta aparece nela.
+        if (payload.quit) void desktop.core.invoke("show_window");
+        setPending({ running, services });
+      })();
     }).then((unlisten) => {
       if (disposed) unlisten();
       else stop = unlisten;
@@ -65,7 +75,7 @@ export function CloseGuard() {
       disposed = true;
       stop?.();
     };
-  }, [store]);
+  }, [store, closeToTray]);
 
   const close = () => void tauri()?.core.invoke("confirm_close");
 

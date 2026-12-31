@@ -7,6 +7,10 @@ Interface web/desktop em React + Vite + TanStack Query/Router + `@ui-sdk/react` 
 - `src/api.ts`: cliente HTTP com o token mestre (no desktop, pelo comando `daemon_token`, buscado por
   `api.ready()`; no navegador, pelo proxy `/api` do Vite). Todo `new WebSocket` do daemon passa
   `api.wsProtocols()`. Reexporta os tipos gerados de `src/bindings/core.ts` (**não edite esse arquivo**).
+- Abertura do desktop: `public/boot.js` abre o WebSocket e adianta os primeiros pedidos, `lib/early.ts` os entrega ao `api.ts` e ao
+  `realtime.ts`, e `lib/opening.ts` decide quando a página aparece. **O WebSocket abre antes dos pedidos**: é o que dispensa reler tudo ao conectar.
+  Mudou o endereço de uma consulta da casca? Mude em `boot.js` (`early.agent.test.tsx` confere). Diálogo que vive no shell e mostra Markdown ou
+  código carrega sob demanda (`LazyMarkdown.tsx`).
 - `src/lib/daemon.ts`: hooks TanStack Query. **O WebSocket do daemon só atualiza o cache do Query; não crie
   estado paralelo.**
 - `src/router.tsx` + `router-search.ts`: TanStack Router com hash history. Telas secundárias entram por
@@ -62,7 +66,7 @@ Interface web/desktop em React + Vite + TanStack Query/Router + `@ui-sdk/react` 
 `main.rs` usa um daemon já rodando ou sobe o embutido (o `serve` do `av-daemon` numa task do runtime do
 Tauri, no Linux e no Windows) e o desliga no `RunEvent::Exit`, que para os serviços e as CLIs pela árvore de
 processos. `browser.rs` (ADR 0083) põe as abas do Navegador na janela como webviews filhas e as entrega ao plugin: **uma aba é um site, e nenhum
-comando novo pode atendê-la** (o `only_ui` no `main.rs` e a capacidade por webview cuidam disso). `logs.rs` põe no `app.log` os erros da interface (`src/lib/ui-log.ts`), as quedas e o consumo: **o console só entra até a interface abrir**, porque uma biblioteca pode escrever nele a conversa. `startup.rs` confere o display X11 antes do Tauri e conta por que o app não abriu. `links.rs`
+comando novo pode atendê-la** (o `only_ui` no `main.rs` e a capacidade por webview cuidam disso). `logs.rs` põe no `app.log` os erros da interface (`src/lib/ui-log.ts`), as quedas e o consumo: **o console só entra até a interface abrir**, porque uma biblioteca pode escrever nele a conversa. `look.rs` mostra a janela só com o tema na página, e `tray.rs` cuida do **Fechar para a bandeja**. `startup.rs` confere o display X11 antes do Tauri e conta por que o app não abriu. `links.rs`
 (`open_url`) abre só `https://` (e `http://` em host local).
 
 `pnpm tauri` passa por `scripts/tauri.mjs`, que impede o build do AppImage de tomar o display X11 da sessão
