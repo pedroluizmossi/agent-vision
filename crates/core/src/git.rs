@@ -1070,6 +1070,11 @@ pub(crate) fn carry(from: &TaskWorktree, into: &TaskWorktree, summary: &str) -> 
         (WorktreeState::Active, _) => {
             let repo = include::open(&from.path)?;
             include::check_commits(&repo, from)?;
+            // Do submódulo só viaja o ponteiro: o commit e o que está solto dentro dele ficam na origem.
+            check_submodules(&repo, &from.base, &Repository::open(&into.path)?).map_err(|e| match e {
+                GitError::Invalid(why) => GitError::Conflict(why),
+                other => other,
+            })?;
             commit_all(&repo, summary, None)?
         }
         (WorktreeState::Merged, Some(commit)) => Oid::from_str(commit)?,
@@ -2182,6 +2187,39 @@ mod tests {
         merge_check(&wt).unwrap();
         merge(&wt, "lib").unwrap();
         remove_worktree(&wt).unwrap();
+        for dir in [dir, lib] {
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    /// A junção de passos em paralelo leva só o ponteiro do submódulo: o commit que ele aponta ficaria para trás.
+    #[test]
+    fn juntar_nao_leva_o_ponteiro_de_um_commit_que_so_existe_no_submodulo_de_origem() {
+        let (lib, _) = repo_with_commit("juntar-lib");
+        let (dir, _) = repo_with_commit("juntar-submodulo");
+        let project = dir.display().to_string();
+        git(&project, &["submodule", "add", "-q", &lib.display().to_string(), "lib"]);
+        git(&project, &["commit", "-q", "-m", "submódulo"]);
+        let from = worktree(&dir, "juntar-de");
+        let into = worktree(&dir, "juntar-para");
+        git(&from.path, &["submodule", "update", "-q", "--init"]);
+        let inner = format!("{}/lib", from.path);
+        fs::write(Path::new(&inner).join("a.txt"), "do passo\n").unwrap();
+        let before = heads(&into);
+        let refused = |what: &str| {
+            let err = carry(&from, &into, "passo").unwrap_err();
+            assert!(matches!(&err, GitError::Conflict(m) if m.contains(what) && m.contains("lib")), "{err}");
+            assert_eq!(heads(&into), before);
+        };
+        refused("há mudanças sem commit dentro do submódulo");
+        git(&inner, &["commit", "-q", "-a", "-m", "muda a"]);
+        refused("só existe na worktree");
+        // Enviado, o commit está ao alcance de quem vem depois.
+        git(&inner, &["push", "-q", "origin", "HEAD:refs/heads/do-passo"]);
+        carry(&from, &into, "passo").unwrap();
+        for wt in [from, into] {
+            remove_worktree(&wt).unwrap();
+        }
         for dir in [dir, lib] {
             fs::remove_dir_all(dir).unwrap();
         }

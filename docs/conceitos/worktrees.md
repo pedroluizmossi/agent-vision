@@ -91,7 +91,8 @@ Num workflow, o trabalho isolado segue as dependências. O passo com `worktree: 
 dele continua nela, vendo tudo o que ele mudou. Quando chega mais de um trabalho isolado, o passo diz o que quer:
 
 - `worktree: true`: uma worktree nova, que já nasce com todos juntos. Cada um entra como num merge; um conflito falha o
-  passo dizendo os arquivos. Acerte pela conversa de um dos passos e retome a execução.
+  passo dizendo os arquivos. Acerte pela conversa de um dos passos e retome a execução. O mesmo vale para um submódulo
+  com mudanças sem commit, ou num commit que nenhuma branch do remoto dele tem: só o ponteiro viajaria.
 - `worktree: false`: a pasta do projeto, sem ver o que está isolado.
 
 Um laço com `worktree: true` abre uma por item, e por isso conta como mais de um. O item que
