@@ -77,9 +77,7 @@ pub(crate) fn changed_session(
             continue;
         };
         let id = match agent {
-            Agent::Codex => stem
-                .strip_prefix("rollout-")
-                .and_then(|s| s.get(s.len().checked_sub(36)?..)),
+            Agent::Codex => super::codex_id(stem),
             _ => stem.rsplit_once('_').map(|(_, id)| id),
         };
         if let Some(id) = id
@@ -113,7 +111,7 @@ mod tests {
             (
                 Agent::Codex,
                 homes.codex.join("sessions/2026/12/22"),
-                format!("rollout-2026-12-22-{id}.jsonl"),
+                format!("rollout-2026-12-22T10-00-00-{id}_019a0000-aaaa-7bbb-8ccc-222222222222.jsonl"),
             ),
             (
                 Agent::Omp,

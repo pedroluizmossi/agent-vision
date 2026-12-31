@@ -169,10 +169,11 @@ struct Labels {
 }
 
 fn records(path: &Path) -> io::Result<impl Iterator<Item = Value>> {
+    // Em bytes: a linha com UTF-8 inválido só fica de fora. `lines()` devolveria erro, e o resto do arquivo se perderia.
     Ok(BufReader::new(File::open(path)?)
-        .lines()
+        .split(b'\n')
         .map_while(Result::ok)
-        .filter_map(|line| serde_json::from_str(&line).ok()))
+        .filter_map(|line| serde_json::from_slice(&line).ok()))
 }
 
 /// Converte só metadados de sessão. Não interpreta URIs em caminhos fornecidos ao
@@ -372,12 +373,9 @@ fn read_session(
     };
     let id = match agent {
         Agent::ClaudeCode => stem,
-        Agent::Codex => match stem
-            .strip_prefix("rollout-")
-            .and_then(|name| name.get("YYYY-MM-DDTHH-MM-SS-".len()..))
-        {
-            Some(id) if !id.is_empty() => id,
-            _ => return Ok(None),
+        Agent::Codex => match codex_id(stem) {
+            Some(id) => id,
+            None => return Ok(None),
         },
         Agent::Omp => match stem.split_once('_') {
             Some((_, id)) if !id.is_empty() => id,
@@ -1166,6 +1164,12 @@ fn search_session(session: &Session, path: &Path, terms: &[Vec<char>]) -> io::Re
     Ok(found.iter().all(|f| *f).then_some(snippets))
 }
 
+/// O id da conversa no nome de um arquivo do Codex, sem o da volta ([`codex_rollout`]).
+fn codex_id(stem: &str) -> Option<&str> {
+    let id = stem.strip_prefix("rollout-")?.get("YYYY-MM-DDTHH-MM-SS-".len()..)?;
+    id.split('_').next().filter(|id| !id.is_empty())
+}
+
 /// Nome do arquivo da sessão `id` do Codex: `rollout-<data>-<id>.jsonl`, ou `rollout-<data>-<id>_<rollout>.jsonl`, que ele
 /// abre quando a conversa volta a um ponto anterior. A data vem antes do id, então o último na ordem do nome é o mais novo.
 fn codex_rollout(id: &str) -> impl Fn(&str) -> bool {
@@ -1435,7 +1439,7 @@ pub(crate) fn process_session(homes: &Homes, agent: Agent, pid: u32, claude_home
             let Ok(path) = fs::read_link(fd.path()) else { continue };
             let Some(stem) = path.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".jsonl")) else { continue };
             if !path.starts_with(&root) { continue }
-            let id = if agent == Agent::Codex { stem.len().checked_sub(36).and_then(|at| stem.get(at..)) } else { stem.rsplit_once('_').map(|(_, id)| id) };
+            let id = if agent == Agent::Codex { codex_id(stem) } else { stem.rsplit_once('_').map(|(_, id)| id) };
             if let Some(id) = id { return Some(id.to_owned()) }
         }
         let children = fs::read_to_string(format!("/proc/{pid}/task/{pid}/children")).unwrap_or_default();
@@ -2307,6 +2311,28 @@ mod tests {
             ("erro", "Exit code 2", true),
             ("normal", "", false),
         ]);
+    }
+
+    #[test]
+    fn uma_linha_estragada_no_indice_do_codex_nao_esconde_os_nomes_seguintes() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("indice.jsonl");
+        fs::write(&path, b"{\"id\":\"a\"}\n{\"id\":\"\xff\"}\n{\"id\":\"b\"}\n").unwrap();
+        let ids: Vec<String> = records(&path).unwrap().filter_map(|row| row["id"].as_str().map(str::to_owned)).collect();
+        assert_eq!(ids, ["a", "b"]);
+    }
+
+    /// `codex resume` grava em `<conversa>_<volta>`: o processo está na conversa, e não na volta.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn processo_do_codex_que_voltou_a_uma_sessao_e_achado_pelo_id_da_conversa() {
+        let root = tempfile::tempdir().unwrap();
+        let homes = Homes { claude: vec![], codex: root.path().join("codex"), omp: root.path().join("omp"), agy: root.path().join("agy") };
+        let dir = homes.codex.join("sessions/2026/12/22");
+        fs::create_dir_all(&dir).unwrap();
+        let id = "019a0000-1234-7321-8765-111111111111";
+        let _open = File::create(dir.join(format!("rollout-2026-12-22T10-00-00-{id}_019a0000-aaaa-7bbb-8ccc-222222222222.jsonl"))).unwrap();
+        assert_eq!(process_session(&homes, Agent::Codex, std::process::id(), None).as_deref(), Some(id));
     }
 
     #[test]
