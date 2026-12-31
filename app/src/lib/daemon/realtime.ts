@@ -362,6 +362,11 @@ export function useDaemonSync(): Connection {
           void qc.invalidateQueries({ queryKey: keys.presets });
           void qc.invalidateQueries({ queryKey: ["run-choice"] });
         }
+        // Criado pela CLI, por um agent ou em outra janela: sem isto, o diálogo e o `@` da conversa não o achariam.
+        else if (bus.kind === "bots_changed") {
+          void qc.invalidateQueries({ queryKey: keys.bots });
+          void qc.invalidateQueries({ queryKey: keys.links });
+        }
         else if (bus.kind === "run_defaults_changed") {
           void qc.invalidateQueries({ queryKey: ["run-defaults"] });
           void qc.invalidateQueries({ queryKey: ["run-choice"] });

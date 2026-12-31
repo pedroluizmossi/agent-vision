@@ -67,7 +67,7 @@ use crate::bots::{
 };
 use crate::providers::Capability;
 use crate::providers::pulls::{self, RepoId};
-use crate::model::{Autonomy, Project, PullChecks, Task, TaskFilter, TaskSpec, WorkItemRef};
+use crate::model::{Autonomy, BusMessage, Project, PullChecks, Task, TaskFilter, TaskSpec, WorkItemRef};
 use crate::store::bots::{self as db, SeenRow};
 use crate::store::{WorkflowRunFilter, off_runtime};
 use crate::workflows::WorkflowRun;
@@ -280,7 +280,7 @@ impl Manager {
             return Err(invalid(format!("as instruções de um vínculo têm no máximo {MAX_LINK_INSTRUCTIONS} bytes")));
         }
         let read = globs(&input.read, "read")?;
-        self.inner.store.write_bots(|tx| {
+        let saved = self.inner.store.write_bots(|tx| {
             if let Some(id) = id {
                 db::link(tx, id)?.ok_or(ManagerError::BotNotFound(id))?;
             }
@@ -309,7 +309,9 @@ impl Manager {
             }
             db::save_link(tx, &link)?;
             Ok(link)
-        })
+        })?;
+        self.publish(BusMessage::BotsChanged);
+        Ok(saved)
     }
 
     /// Apaga um vínculo que nenhum bot usa; em uso, [`ManagerError::LinkInUse`] com os nomes dos bots.
@@ -324,7 +326,9 @@ impl Manager {
                 )));
             }
             if db::delete_link(tx, id)? { Ok(()) } else { Err(ManagerError::BotNotFound(id)) }
-        })
+        })?;
+        self.publish(BusMessage::BotsChanged);
+        Ok(())
     }
 
     // ---------------------------------------------------------------- execuções
@@ -1144,18 +1148,22 @@ impl Manager {
             hit
         };
         let result = self.inner.store.write_bots(|tx| {
+            let mut any = false;
             for mut bot in db::bots(tx)? {
                 let mut changed = clear(&mut bot.preset_id, preset);
                 changed |= clear(&mut bot.home_project, project);
                 if changed {
                     bot.updated_at = Utc::now();
                     db::save_bot(tx, &bot)?;
+                    any = true;
                 }
             }
-            Ok(())
+            Ok(any)
         });
-        if let Err(e) = result {
-            tracing::warn!("não deu para tirar dos bots o preset ou projeto apagado: {e}");
+        match result {
+            Ok(true) => self.publish(BusMessage::BotsChanged),
+            Ok(false) => {}
+            Err(e) => tracing::warn!("não deu para tirar dos bots o preset ou projeto apagado: {e}"),
         }
     }
 }
