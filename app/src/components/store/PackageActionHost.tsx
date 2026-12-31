@@ -36,7 +36,9 @@ export function PackageActionHost() {
   const get = async (pkg: PackageView) => {
     await install.mutateAsync({ id: pkg.id, sha256: pkg.sha256, language: storeLanguage(i18n.language), replace: [] });
     const item = pluginItem(pkg);
-    if (item) return approve(item.id, !pkg.installed);
+    // A instalação já deu certo: uma releitura que falha não pode dizer o contrário.
+    if (item) return approve(item.id, !pkg.installed).catch(() => void toast.success(
+      t(pkg.installed ? "store.updated" : "store.installed", { name: localized(pkg.name, i18n.language) }), { description: t("store.pluginUnread") }));
     // A prévia do mesmo pacote já cumpriu o papel dela.
     if (shell.trial?.some((part) => part.id === pkg.id)) shell.stop();
   };

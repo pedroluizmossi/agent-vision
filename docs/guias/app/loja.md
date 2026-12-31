@@ -67,7 +67,8 @@ Um plugin não tem **Experimentar**, porque isso rodaria o código dele antes de
 1. Clique na imagem do plugin. **O que ele pede** mostra, antes de baixar, se ele usa a rede, que permissões quer na API, o comando que executa e o que
    precisa estar no seu computador, como o Node.js.
 2. Clique em **Instalar**. Ele entra desligado, e a aprovação abre em seguida.
-3. Confira e ligue. Se fechar a aprovação, ele fica instalado e desligado, e **Ligar** continua em **Instalados** e na página dele.
+3. Confira e ligue. Se fechar a aprovação, ele fica instalado e desligado, e **Ligar** continua em **Instalados** e na página dele. O mesmo vale
+   se a aprovação não puder ser aberta na hora: o aviso diz para olhar em **Instalados**.
 
 Ali também aparece se ele está ligado, com **Desligar** e **Configurar**, que leva às Configurações, onde ficam as opções e os logs.
 
