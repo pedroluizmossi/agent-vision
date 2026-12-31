@@ -97,6 +97,33 @@ async fn wait_terminal(mgr: &Manager, id: Uuid) -> av_core::Task {
 }
 
 #[tokio::test]
+async fn comecar_agora_recusa_quem_espera_as_dependencias_do_item() {
+    use av_core::work::{WorkFields, WorkKind};
+    let root = tempfile::tempdir().unwrap();
+    let mgr = manager(fake_claude("cat >/dev/null"));
+    let project = mgr.add_project(root.path().to_str().unwrap(), None).unwrap();
+    let create = |title: &str, dependencies| mgr.create_work_item(project.id, WorkKind::Task, WorkFields {
+        title: title.into(), criteria: vec!["Feito".into()], dependencies, ..Default::default()
+    }).unwrap();
+    let base = create("Base", Vec::new());
+    let next = create("Seguinte", vec![base.id]);
+    let options = av_core::SubmitOptions { work_id: Some(next.id), ..Default::default() };
+    let task = mgr.submit_with(TaskSpec { cwd: project.path.clone(), ..spec() }, options).unwrap().0;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while mgr.get_task(task.id).unwrap().waiting != Some(av_core::WaitReason::Dependency) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    let error = mgr.start_now(task.id).unwrap_err();
+    assert!(matches!(error, av_core::ManagerError::Conflict(_)), "{error}");
+    mgr.cancel(task.id).unwrap();
+    wait_terminal(&mgr, task.id).await;
+}
+
+#[tokio::test]
 async fn trabalho_planejado_espera_uma_declaracao_em_turno_bem_sucedido() {
     use av_core::work::{WorkFields, WorkKind, WorkStatus};
     let root = tempfile::tempdir().unwrap();

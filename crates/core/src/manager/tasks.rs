@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::adapters::{self, Turn};
 use crate::git;
-use crate::model::{Autonomy, CancelledBy, Task, TaskSpec, TaskStatus, WorktreeState};
+use crate::model::{Autonomy, CancelledBy, Task, TaskSpec, TaskStatus, WaitReason, WorktreeState};
 
 use crate::store::deliveries::TurnStart;
 use super::{Manager, ManagerError, Result, RESUME_MESSAGE, SubmitOptions};
@@ -450,6 +450,12 @@ impl Manager {
         let task = self.get_task(id)?;
         if task.status != TaskStatus::Queued || !self.inner.running.lock().unwrap().contains_key(&id) {
             return Err(ManagerError::NotRunning(id));
+        }
+        // A dependência do item planejado não é da fila: começar agora não a fura.
+        if task.waiting == Some(WaitReason::Dependency) && task.spec.after.is_none() && !self.work_dependencies_ready(id)? {
+            return Err(ManagerError::Conflict(
+                "esta execução espera as dependências do item planejado serem aceitas; aceite-as no planejamento para ela começar".into(),
+            ));
         }
         self.inner.forced.lock().unwrap().insert(id);
         self.inner.force_wake.notify_waiters();

@@ -152,7 +152,8 @@ flowchart LR
    envio. Subtarefas não entram na fila: o pai já ocupa a vaga.
 
 **Começar agora** (`av start`, `POST /api/tasks/{id}/start-now`) marca a tarefa como forçada e ela pula
-todas as esperas que ainda faltam, inclusive a fila (roda fora dela, sem ocupar vaga).
+todas as esperas que ainda faltam, inclusive a fila (roda fora dela, sem ocupar vaga), exceto as dependências do item
+planejado: quem espera o aceite delas é recusado.
 
 Cancelar durante qualquer espera leva a tarefa a `cancelled` sem abrir a CLI, com o motivo no resumo
 (por exemplo "cancelada enquanto esperava na fila"). A mensagem que esperava fica na conversa, para você
