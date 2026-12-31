@@ -96,7 +96,7 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
       {screen && <ScreenBar screen={screen} on={withScreen} onChange={setWithScreen} />}
       <div className="min-h-0 flex-1">
         {conversation
-          ? <ChatView task={conversation} compact decorate={decorate} />
+          ? <ChatView task={conversation} compact decorate={decorate} onDecorationLost={() => { told.current = null; }} />
           : <NewQuestion screen={withScreen ? screen : null} decorate={decorate} onFailed={() => { told.current = null; }} onStarted={setChatId} />}
       </div>
     </section>

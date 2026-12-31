@@ -222,3 +222,27 @@ test("clicar numa sugestão não apaga a pergunta que estava sendo escrita", asy
   fireEvent.click(await panel.findByRole("button", { name: "Nova conversa" }));
   expect((panel.getByRole("textbox", { name: "Pergunta" }) as HTMLTextAreaElement).value).toBe("por que a minha tarefa parou");
 });
+
+test("o envio que falhou leva a tela de novo na tentativa seguinte", async () => {
+  localStorage.setItem("av.help.chat", JSON.stringify(chat.id));
+  // Com sessão, a conversa pode ser continuada.
+  vi.spyOn(api, "task").mockResolvedValue({ ...chat, session_id: "s1" });
+  const send = vi.spyOn(api, "sendMessage").mockRejectedValueOnce(new Error("daemon fora do ar")).mockResolvedValue(chat);
+  renderAt("/schedules");
+  const { panel } = await openPanel();
+  await panel.findByRole("button", { name: /Vendo:.*Agenda/ });
+  const field = await panel.findByRole<HTMLTextAreaElement>("textbox", { name: "Continuar a conversa" });
+  const press = async () => {
+    const button = panel.getByRole("button", { name: "Enviar ao agent" });
+    await waitFor(() => expect(button).toHaveProperty("disabled", false));
+    fireEvent.click(button);
+  };
+  fireEvent.input(field, { target: { value: "e agora?" } });
+  await press();
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(field.value).toBe("e agora?"));
+  await press();
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  expect(send.mock.calls[0]![1]).toContain("[Tela atual:");
+  expect(send.mock.calls[1]![1]).toContain("[Tela atual:");
+});
