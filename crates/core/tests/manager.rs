@@ -2289,6 +2289,23 @@ async fn limpeza_sem_revisao_poupa_a_tarefa_com_subtarefa_por_revisar() {
 }
 
 #[tokio::test]
+async fn reinicio_nao_repete_o_pedido_original_da_subtarefa_que_ja_recebeu_outra_mensagem() {
+    let store = Store::in_memory().unwrap();
+    let (parent, child) = (Uuid::new_v4(), Uuid::new_v4());
+    store.save_task(&stored(parent, "2026-01-01T00:00:00Z", None, None)).unwrap();
+    // Cancelada ainda na fila, recebeu uma mensagem e voltou a esperar: o pedido da vez não é mais o `prompt`.
+    let mut task = stored(child, "2026-01-01T00:00:00Z", Some(parent), None);
+    task.status = TaskStatus::Queued;
+    (task.started_at, task.finished_at, task.turns) = (None, None, 2);
+    store.save_task(&task).unwrap();
+
+    let mgr = Manager::with_binaries(store, HashMap::new()).unwrap();
+    let after = mgr.get_task(child).unwrap();
+    assert_eq!(after.status, TaskStatus::Failed, "interrompida, para o usuário reenviar");
+    assert_eq!(mgr.resume_scheduled().unwrap(), 0);
+}
+
+#[tokio::test]
 async fn encadeada_roda_depois_de_uma_anterior_em_revisao() {
     let project = git_project();
     let mgr = manager(fake_claude(WRITES_FILE));

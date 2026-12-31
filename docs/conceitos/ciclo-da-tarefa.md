@@ -470,7 +470,8 @@ segundo daemon não mexe em nada):
   reiniciado". As que já tinham sessão ficam marcadas como `interrupted`: dá para continuar a conversa
   de onde parou.
 - A exceção são as que **nunca abriram a CLI**: as agendadas voltam a esperar o horário, e as subtarefas e as
-  tarefas dos terminais voltam à fila, na mesma ordem (`resume_scheduled`).
+  tarefas dos terminais voltam à fila, na mesma ordem (`resume_scheduled`). A que já tinha recebido outra mensagem
+  não volta: o que sairia é o pedido original.
 - A que estava aberta no terminal volta a `completed`, e a mensagem que esperava ele fechar é enviada.
 - Com `AV_RESUME_INTERRUPTED` ligado, o daemon continua sozinho, uma vez, as tarefas **do usuário**
   interrompidas que têm sessão, mandando pela sessão a mensagem "A execução anterior foi interrompida
