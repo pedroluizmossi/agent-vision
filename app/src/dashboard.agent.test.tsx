@@ -77,8 +77,9 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
+let queryClient: QueryClient;
 function renderApp() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter(createMemoryHistory({ initialEntries: ["/"] }));
   render(
     <QueryClientProvider client={queryClient}>
@@ -426,4 +427,15 @@ test("Sua atenção mostra 20 de início, conta todas e traz o resto por um bot�
   fireEvent.click(attention.getByRole("button", { name: "Mostrar mais 5" }));
   expect(rows()).toBe(45);
   expect(attention.queryByRole("button", { name: /Mostrar mais/ })).toBeNull();
+});
+
+test("o desempenho dos agents continua quando uma releitura do uso falha", async () => {
+  renderApp();
+  const perf = within(await screen.findByRole("region", { name: "Desempenho dos agents" }));
+  await perf.findByRole("list", { name: "Por agent" });
+  vi.mocked(api.usage).mockRejectedValue(new Error("daemon reiniciando"));
+  await act(async () => { await queryClient.invalidateQueries({ queryKey: ["usage"] }); });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(perf.queryByRole("alert")).toBeNull();
+  expect(perf.getByRole("list", { name: "Por agent" })).toBeTruthy();
 });
