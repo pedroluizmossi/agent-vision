@@ -497,3 +497,16 @@ test("a conversa aberta que não recebe arquivos não pede para abrir uma conver
   expect(screen.getByRole("alert").textContent).toMatch(/^A conversa aberta não recebe arquivos agora/);
   stop();
 });
+
+test("limpar o histórico que falha é avisado", async () => {
+  tabs = [tab("a", { active: true, url: "about:blank", title: "" })];
+  plugin.app_history = () => ({ pages: [{ url: "https://lojas.com/", title: "Lojas" }] });
+  vi.mocked(api.mcpAppCall).mockImplementation(async (_kind, _id, tool, args) => {
+    if (tool === "app_history_clear") throw new Error("o plugin está parado");
+    return { content: [], structuredContent: plugin[tool]?.(args!) ?? {} };
+  });
+  const error = vi.spyOn(toast, "error");
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Limpar" }));
+  await waitFor(() => expect(error).toHaveBeenCalledWith("Não foi possível limpar o histórico: o plugin está parado"));
+});
