@@ -5,6 +5,7 @@ import { SystemRow, SystemRows } from "@/components/settings/system/SystemRow";
 import { runAction } from "@/lib/actions";
 import { bytes, count, dateTime } from "@/lib/format";
 import { providerOf } from "@/lib/providers";
+import { useOwnDaemon } from "@/lib/daemon";
 import { cacheFor, duration, every } from "@/lib/system-diagnostics";
 import { tauri, useDaemonEmbedded } from "@/lib/tauri";
 
@@ -14,6 +15,7 @@ export function DaemonRows({ info, health }: { info: SystemInfo; health?: Daemon
   // Só o app desktop sabe se subiu o daemon; no navegador a linha não aparece.
   const desktop = tauri() !== undefined;
   const embedded = useDaemonEmbedded();
+  const own = useOwnDaemon();
   const addr = info.addr ?? DAEMON_ADDR;
   return (
     <SystemRows>
@@ -22,7 +24,7 @@ export function DaemonRows({ info, health }: { info: SystemInfo; health?: Daemon
         {info.executable ?? "—"} · {t("settings.system.pidValue", { pid: info.pid })}
       </SystemRow>
       {desktop && (
-        <SystemRow id="lifecycle">{t(embedded ? "settings.system.lifecycleEmbedded" : "settings.system.lifecycleExternal")}</SystemRow>
+        <SystemRow id="lifecycle">{t(embedded ? "settings.system.lifecycleEmbedded" : own ? "settings.system.lifecycleOwn" : "settings.system.lifecycleExternal")}</SystemRow>
       )}
       <SystemRow id="startedAt">{dateTime(info.started_at)}</SystemRow>
       <SystemRow id="database" mono copy={info.db_path}>{info.db_path}</SystemRow>

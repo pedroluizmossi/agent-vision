@@ -101,6 +101,9 @@ export const COMMS_PENDING_DAYS = ["1", "3", "7", "30"] as const;
 export type CommsPendingDays = (typeof COMMS_PENDING_DAYS)[number];
 export const REPO_STATUS_REFRESH_MINUTES = [1, 5, 10, 15, 30] as const;
 export type RepoStatusRefreshMinutes = (typeof REPO_STATUS_REFRESH_MINUTES)[number];
+/** O daemon do app quando a janela fecha: perguntar se há algo rodando, deixar de pé sempre ou parar sempre. */
+export const CLOSE_DAEMONS = ["ask", "keep", "stop"] as const;
+export type CloseDaemon = (typeof CLOSE_DAEMONS)[number];
 /** Até quando a janela Revisão mostra as tarefas que falharam. */
 export const REVIEW_FAILURES = ["off", "day", "week"] as const;
 export type ReviewFailures = (typeof REVIEW_FAILURES)[number];
@@ -402,6 +405,8 @@ export type UserSettings = {
   warnDuplicatePrompt: boolean;
   /** Dica no Delegar de que as tarefas param ao fechar o app, quando o daemon é o embutido. */
   embeddedDaemonHint: boolean;
+  /** O que fazer com o daemon do app ao fechar a janela. */
+  closeDaemon: CloseDaemon;
   /** Mostra índices de benchmark no seletor de modelos e na tela Uso. */
   showModelBenchmarks: boolean;
   /** Tira do título dos work items os `[colchetes]` e códigos do começo, que viram contexto. */
@@ -576,6 +581,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   workInUsage: true,
   warnDuplicatePrompt: true,
   embeddedDaemonHint: true,
+  closeDaemon: "ask",
   showModelBenchmarks: true,
   workItemShortTitles: true,
   workItemBlockedTags: "blocked, bloqueado, bloqueada, impedido, impedida",
@@ -788,6 +794,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     workInUsage: bool(values.workInUsage, d.workInUsage),
     warnDuplicatePrompt: bool(values.warnDuplicatePrompt, d.warnDuplicatePrompt),
     embeddedDaemonHint: bool(values.embeddedDaemonHint, d.embeddedDaemonHint),
+    closeDaemon: oneOf(CLOSE_DAEMONS, values.closeDaemon, d.closeDaemon),
     showModelBenchmarks: bool(values.showModelBenchmarks, d.showModelBenchmarks),
     workItemShortTitles: bool(values.workItemShortTitles, d.workItemShortTitles),
     fileAssociations: typeof values.fileAssociations === "string" ? values.fileAssociations : d.fileAssociations,

@@ -167,3 +167,4 @@ export {
   useDeleteSchedule,
   useRunScheduleNow,
 } from "./daemon/schedules";
+export { daemonProcess, interrupted, stopDaemon, useDaemonProcess, useOwnDaemon, type DaemonProcess } from "./daemon/process";

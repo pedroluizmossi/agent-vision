@@ -182,7 +182,7 @@ export function preferredAgent(
 
 /**
  * Onde o daemon deveria estar, para o assistente dizer o que fazer quando ele não responde: no app desktop
- * (Linux ou Windows) ele sobe embutido; no navegador, alguém o sobe por fora.
+ * (Linux ou Windows) o próprio app o abre; no navegador, alguém o sobe por fora.
  */
 export type DaemonSetup = "desktop" | "browser";
 
@@ -191,7 +191,7 @@ export function daemonSetup(desktop: boolean): DaemonSetup {
 }
 
 export const DAEMON_DOCS_URL: Record<DaemonSetup, string> = {
-  desktop: `${DOCS_URL}/comecar/daemon-e-app.md#daemon-embutido-no-app`,
+  desktop: `${DOCS_URL}/comecar/daemon-e-app.md#o-daemon-do-app`,
   browser: `${DOCS_URL}/comecar/daemon-e-app.md#só-a-ui-no-navegador`,
 };
 

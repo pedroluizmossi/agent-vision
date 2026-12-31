@@ -2,9 +2,9 @@
 // (`app/src-tauri/src/update.rs`). O andamento é deste processo do app, e não do daemon: por isso mora aqui, e não no cache.
 import { useSyncExternalStore } from "react";
 import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type Task, type UpdateChannel } from "@/api";
-import { hasProcess } from "@/lib/services";
-import { daemonEmbedded, tauri } from "@/lib/tauri";
+import { api, type UpdateChannel } from "@/api";
+import { daemonProcess, daemonQuery, stopDaemon, useOwnDaemon } from "@/lib/daemon/process";
+import { embeddedQuery, tauri } from "@/lib/tauri";
 import { APP_VERSION } from "@/lib/version";
 
 const CHECK_INTERVAL = 6 * 3_600_000;
@@ -67,14 +67,17 @@ export const updater = {
       stop?.();
     }
   },
-  /** Com sucesso o app reabre, e nada mais roda aqui. */
-  async install() {
+  /** Com sucesso o app reabre, e nada mais roda aqui. `stopsDaemon`: o daemon do app para antes ([`useUpdate`]). */
+  async install(stopsDaemon = false) {
     if (state.phase !== "ready" && state.phase !== "waiting") return;
     patch({ phase: "installing", error: null });
     try {
+      if (stopsDaemon) await stopDaemon();
       await tauri()?.core.invoke("update_install");
     } catch (e) {
       patch({ phase: "ready", error: message(e), open: true });
+      // O app continua nesta versão, e precisa do daemon de volta.
+      if (stopsDaemon) void daemonProcess.open();
     }
   },
   reset: () => patch(IDLE),
@@ -113,15 +116,10 @@ const supportQuery = queryOptions({
 
 export const useUpdateSupport = () => useQuery(supportQuery).data ?? null;
 
-const embeddedQuery = queryOptions({ queryKey: ["daemon-embedded"], queryFn: daemonEmbedded, staleTime: Infinity, gcTime: Infinity });
-
-// Sem token a saúde também traz a versão. O WebSocket que reconecta relê: o daemon pode ter voltado em outra.
-const daemonVersionQuery = queryOptions({ queryKey: ["daemon-version"], queryFn: async () => (await api.health()).version, retry: false, staleTime: Infinity });
-
 /** As versões em uso, sem perguntar nada para fora. `behind`: quem ficou para trás quando o app e o daemon diferem. */
 export function useVersions() {
   const app = useQuery(supportQuery).data?.version ?? APP_VERSION;
-  const daemon = useQuery(daemonVersionQuery).data ?? null;
+  const daemon = useQuery(daemonQuery).data?.version ?? null;
   const behind = isNewer(app, daemon) ? "daemon" as const : isNewer(daemon, app) ? "app" as const : null;
   return { app, daemon, behind };
 }
@@ -179,16 +177,23 @@ export function useUpdate(enabled: boolean) {
   const status = useQuery({ ...updateQuery, enabled, refetchInterval: CHECK_INTERVAL });
   const support = useQuery(supportQuery).data ?? null;
   const embedded = useQuery(embeddedQuery).data ?? false;
+  const own = useOwnDaemon();
+  // O instalador do Windows troca o executável que o daemon do app está rodando. No Linux o arquivo novo não mexe no que já roda.
+  const stopsDaemon = own && (support?.package === "nsis" || support?.package === "msi");
   const latest = status.data?.latest ?? null;
   return {
     status,
     support,
-    embedded,
     latest,
+    stopsDaemon,
+    /** O que está rodando para com a instalação. */
+    stops: embedded || stopsDaemon,
+    /** O daemon do app continua rodando enquanto ele reabre, e troca de versão depois. */
+    follows: own && !stopsDaemon,
     /** O app desktop está atrás da última versão. */
     app: isNewer(latest, support?.version) && (!isBeta(latest) || betaFits(support)),
-    /** O daemon separado está atrás; o embutido vai com o app. */
-    daemon: !embedded && (status.data?.available ?? false),
+    /** O daemon de fora está atrás; o do app vai com ele. */
+    daemon: !embedded && !own && (status.data?.available ?? false),
   };
 }
 
@@ -218,19 +223,4 @@ export function justUpdated(version: string): boolean {
   } catch {
     return false;
   }
-}
-
-const scheduled = (task: Task) => task.waiting === "schedule";
-
-/** O que para se o app reabrir agora: só importa com o daemon embutido. As agendadas voltam sozinhas. */
-export async function interrupted(): Promise<{ tasks: number; services: number }> {
-  const [running, queued, services] = await Promise.all([
-    api.tasks(200, undefined, { status: "running", chat: "all" }),
-    api.tasks(200, undefined, { status: "queued", chat: "all" }),
-    api.services(),
-  ]);
-  return {
-    tasks: running.length + queued.filter((task) => !scheduled(task)).length,
-    services: services.filter((s) => hasProcess(s.status)).length,
-  };
 }

@@ -13,6 +13,7 @@ import {
   SHAPES,
   ACTIVITY_INDICATORS,
   CLI_IDENTITIES,
+  CLOSE_DAEMONS,
   CODE_FONT_SIZES,
   COMMS_PENDING_DAYS,
   COST_DISPLAYS,
@@ -144,6 +145,9 @@ const notificationsOff = (s: UserSettings) => !s.notifications;
 export const SETTINGS: readonly SettingDef[] = [
   choice("language", LANGUAGES, (v, t) => t(v === "en" ? "settings.english" : v === "pt-BR" ? "settings.portuguese" : "settings.system"), {
     section: "general", topic: "general", block: "language", label: "settings.language", keepOnReset: true,
+  }),
+  choice("closeDaemon", CLOSE_DAEMONS, (v, t) => t(`settings.closeDaemon.${v}`), {
+    section: "general", topic: "general", block: "window", label: "settings.closeDaemon", description: "settings.closeDaemonDescription",
   }),
   onOff("titleCounts", { section: "general", topic: "general", block: "window", impact: "titlebar", label: "settings.titleCounts", description: "settings.titleCountsDescription" }),
   onOff("showCostToday", { section: "general", topic: "general", block: "window", impact: "header", label: "settings.showCostToday", description: "settings.showCostTodayDescription" }),
@@ -678,6 +682,7 @@ const aliases: Record<string, string> = {
   notifications: "alertas avisos alerts",
   diagnostics: "sistema system daemon ambiente environment diagnóstico",
   maintenance: "uso custos cost manutenção maintenance limpeza",
+  closeDaemon: "daemon janela segundo plano bandeja sair background tray quit window",
   updateCheck: "atualizar atualização nova versão upgrade update release",
   updateNews: "changelog novidades notas versão release what's new",
   updateChannel: "canal channel beta estável stable release atualização teste preview",

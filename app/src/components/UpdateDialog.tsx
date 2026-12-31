@@ -7,10 +7,11 @@ import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progre
 import { DownloadIcon } from "lucide-react";
 import { useUserSettings } from "@/lib/settings-context";
 import { bytes } from "@/lib/format";
+import { interrupted } from "@/lib/daemon";
 import { runAction } from "@/lib/actions";
 import { openExternal } from "@/lib/links";
 import { useWorkspaceStore } from "@/lib/task-workspace";
-import { interrupted, skippedVersion, skipVersion, updater, useReleases, useUpdate, useUpdater } from "@/lib/update";
+import { skippedVersion, skipVersion, updater, useReleases, useUpdate, useUpdater } from "@/lib/update";
 import { ReleaseText } from "./ReleaseNotes";
 
 const WAIT_POLL_MS = 5000;
@@ -44,38 +45,37 @@ export function UpdateHost() {
   const store = useWorkspaceStore();
   const { phase } = state;
   const settled = phase === "ready" || phase === "waiting";
-  // O daemon separado segue rodando enquanto o app reabre: nada se perde.
+  const { stops, stopsDaemon } = update;
   const losses = useQuery({
-    queryKey: ["update-interrupts"], queryFn: interrupted, enabled: update.embedded && settled, refetchInterval: WAIT_POLL_MS, staleTime: 0, retry: false,
+    queryKey: ["update-interrupts"], queryFn: interrupted, enabled: stops && settled, refetchInterval: WAIT_POLL_MS, staleTime: 0, retry: false,
   });
 
   const install = () => {
     store.flush();
-    void updater.install();
+    void updater.install(stopsDaemon);
   };
 
-  const { embedded } = update;
   useEffect(() => {
     if (phase !== "waiting") return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const check = async () => {
       // Sem resposta do daemon não dá para dizer que está livre: continua esperando.
-      const free = !embedded || await interrupted().then((now) => now.tasks === 0, () => false);
+      const free = !stops || await interrupted().then((now) => now.tasks === 0, () => false);
       if (stopped) return;
       if (!free) {
         timer = setTimeout(() => void check(), WAIT_POLL_MS);
         return;
       }
       store.flush();
-      void updater.install();
+      void updater.install(stopsDaemon);
     };
     void check();
     return () => {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [phase, embedded, store]);
+  }, [phase, stops, stopsDaemon, store]);
 
   const { support, latest } = update;
   const version = state.version ?? latest;
@@ -120,7 +120,7 @@ export function UpdateHost() {
               <p role="status">{t(phase === "waiting" ? "update.waiting" : "update.ready")}</p>
               {tasks > 0 && <p className="text-waiting">{t("update.stopsTasks", { count: tasks })}</p>}
               {services > 0 && <p className="text-waiting">{t("update.stopsServices", { count: services })}</p>}
-              {!update.embedded && <p className="text-muted-fg">{t("update.tasksGoOn")}</p>}
+              {!stops && <p className="text-muted-fg">{t(update.follows ? "update.daemonFollows" : "update.tasksGoOn")}</p>}
               {support?.asks_password && <p className="text-muted-fg">{t("update.password")}</p>}
             </div>
           )}

@@ -9,13 +9,14 @@ afterEach(resetSettingsTest);
 test("preferências gerais são editáveis pelo agent e gravadas na hora", async () => {
   await openSettings();
   openTab("App");
+  await run(option("Ao fechar o app", "Deixar rodando"));
   await check("Contagem no título da janela", false);
   await check("Gasto de hoje na Atividade", false);
   await check("Contar subtarefas", true);
   await check("Chats no quadro e nas contagens", false);
   await run(option("Falhas na Revisão", "Últimos 7 dias"));
   expect(saved()).toMatchObject({
-    titleCounts: false, showCostToday: false, countSubtasks: true, countChats: false, reviewFailures: "week",
+    closeDaemon: "keep", titleCounts: false, showCostToday: false, countSubtasks: true, countChats: false, reviewFailures: "week",
   });
 });
 

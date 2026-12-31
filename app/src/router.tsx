@@ -53,7 +53,6 @@ import { PluginNavBadge, PluginStripes, usePluginWindows } from "@/components/Pl
 import { CenterEditorSplit } from "@/components/CenterEditorSplit";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
-import { OpenLogsButton } from "@/components/settings/system/SystemLogs";
 import { ActivityButton } from "@/components/ActivityButton";
 import { AttentionButton } from "@/components/AttentionButton";
 import { DndButton } from "@/components/DndButton";
@@ -91,12 +90,12 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useProviders } from "@/lib/providers";
 import { TaskWorkspaceProvider } from "@/lib/task-workspace";
 import { CloseGuard } from "@/components/CloseGuard";
+import { DaemonOffline } from "@/components/DaemonBanner";
 import { UpdateButton, UpdateHost } from "@/components/UpdateDialog";
 import { NewsHost } from "@/components/NewsDialog";
 import { Brand, VersionMismatch } from "@/components/VersionStatus";
 import { useVersions } from "@/lib/update";
 import { splitSettings, useSaveRunDefaults, useSettingsWithRunDefaults } from "@/lib/run-choice";
-import { APP_VERSION } from "@/lib/version";
 import { panel, usePanel } from "@/lib/bottom-panel";
 import { isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
 import { Workbench } from "@/components/workbench/Workbench";
@@ -311,20 +310,7 @@ function AppShell() {
       </header>
 
       {connection === "online" && <VersionMismatch />}
-      {connection === "offline" && (
-        <p role="status" className="bg-failed/10 border-line border-b px-4 py-2 text-sm">
-          <Trans
-            i18nKey="router.daemonUnavailable"
-            values={{ address: DAEMON_ADDR, command: "av daemon" }}
-            components={{
-              addressCode: <code className="font-mono" />,
-              commandCode: <code className="font-mono" />,
-            }}
-          />{" "}
-          <span className="text-muted-fg">{t("news.appVersion", { version: APP_VERSION })}</span>{" "}
-          <OpenLogsButton className="ms-1 align-middle" />
-        </p>
-      )}
+      {connection === "offline" && <DaemonOffline />}
 
       <UpdateUserSettingsContext value={updateSettings}>
       <TrialBar />

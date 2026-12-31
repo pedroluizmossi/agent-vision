@@ -5,8 +5,10 @@ import { Button } from "@ui-sdk/react/button";
 import { BotIcon, XIcon } from "lucide-react";
 import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
+import { useOwnDaemon } from "@/lib/daemon";
 import { useUserSettings } from "@/lib/settings-context";
 import { useUpdate, useVersions } from "@/lib/update";
+import { DaemonBehind } from "@/components/DaemonBanner";
 import { PlainButton } from "@/components/PlainButton";
 
 /** O nome do app no cabeçalho, com a versão. O ponto continua ali com a versão pulada. */
@@ -50,8 +52,10 @@ export function VersionLine({ onOpen }: { onOpen: () => void }) {
 export function VersionMismatch() {
   const { t } = useTranslation();
   const { app, daemon, behind } = useVersions();
+  const own = useOwnDaemon();
   const [dismissed, setDismissed] = useState<string | null>(null);
   const pair = `${app} ${daemon}`;
+  if (own && daemon && behind === "daemon") return <DaemonBehind app={app} daemon={daemon} />;
   if (!behind || dismissed === pair) return null;
   return (
     <div role="status" className="bg-waiting/10 border-line flex items-center justify-between gap-3 border-b px-4 py-1.5 text-sm">

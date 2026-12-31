@@ -640,7 +640,7 @@ function filterParams(filter: TaskFilter, params = new URLSearchParams()) {
 /** Sintaxe do shell do daemon (`av_core::shell::ShellKind`). */
 export type ShellKind = "posix" | "powershell" | "cmd";
 
-/** Os arquivos de log do agent-vision: o app (com o daemon embutido), o `av daemon` e o Chromium. */
+/** Os arquivos de log do agent-vision: o app (com o daemon, se for o embutido), o daemon e o Chromium. */
 export type LogName = "app" | "daemon" | "cef";
 export type LogLevel = "trace" | "debug" | "info" | "warn" | "error";
 
@@ -675,7 +675,7 @@ export interface SystemInfo {
   version: string;
   addr: string;
   pid: number;
-  /** `av` quando sobe por `av daemon`; o binário do app quando é o daemon embutido. */
+  /** `av` quando sobe por `av daemon`; o binário do app quando foi ele que abriu. */
   executable: string | null;
   started_at: string;
   db_path: string;
@@ -1112,6 +1112,12 @@ export interface DaemonHealth {
   terminals?: number;
   /** Serviços com processo. */
   services?: number;
+  /** O que ainda vai acontecer sozinho: agendamentos, bots com gatilho, workflows no meio e esperas. */
+  automations?: number | null;
+  /** Quem abriu o daemon: o app só encerra e troca o que ele mesmo abriu (ADR 0112). */
+  started_by?: "app" | "cli";
+  /** Já recebeu o pedido de parar, e ainda responde enquanto encerra os serviços e as tarefas. */
+  stopping?: boolean;
 }
 
 /** Consumo de um processo (`GET /usage`): `null` onde o daemon não sabe medir. */
@@ -1659,6 +1665,8 @@ export const api = {
   taskPatch,
   exportTasksCsv,
   health: () => request<DaemonHealth>("/health"),
+  /** Encerra o daemon e tudo o que roda nele. Responde antes de parar. */
+  shutdown: () => request<{ ok: boolean }>("/shutdown", { method: "POST" }),
   systemTools: () => request<SystemTools>("/system/tools"),
   /** O que não está bem agora. `check` confere antes as CLIs e os logins: abre processos e leva segundos. */
   problems: (check = false) => request<ProblemReport>(check ? "/problems?check=true" : "/problems"),
