@@ -439,9 +439,9 @@ São os mesmos favoritos do app.
 ## Preferências para os agents
 
 ```sh
-av preferences                           # o que vai em toda tarefa nova, numerado
+av preferences                           # as regras guardadas, numeradas
 av preferences add "PR com imagens"      # acrescenta uma preferência
 av preferences rm 2                      # apaga a número 2 da listagem
 ```
 
-Valem para qualquer agent e projeto (ver [Delegar](app/delegar.md#preferências-para-os-agents)).
+São as regras da [Memória](app/memoria.md). A lista mostra as de todos os donos; a que você acrescenta aqui vale em tudo.

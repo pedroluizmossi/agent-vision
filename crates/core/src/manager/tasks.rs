@@ -11,9 +11,10 @@ use uuid::Uuid;
 
 use crate::adapters::{self, Turn};
 use crate::git;
-use crate::model::{Autonomy, CancelledBy, Task, TaskSpec, TaskStatus, WorktreeState};
+use crate::model::{Autonomy, CancelledBy, Remembered, Task, TaskSpec, TaskStatus, WorktreeState};
 
 use crate::store::deliveries::TurnStart;
+use super::remember::Starter;
 use super::{Manager, ManagerError, Result, RESUME_MESSAGE, SubmitOptions};
 use crate::paths::expand_home;
 
@@ -527,8 +528,10 @@ impl Manager {
     }
 
     /// O que o envio faz com o pedido antes de abrir a CLI: copia o preset, acrescenta critérios
-    /// e instruções do projeto, normaliza a pasta. Usado no envio e na prévia.
-    fn prepare_spec(&self, mut spec: TaskSpec, workspace: Option<(String, Vec<String>)>, parent: Option<&Task>, settled: bool) -> Result<TaskSpec> {
+    /// e instruções do projeto, normaliza a pasta e junta o que a conversa já sabe ([`super::remember`]). Usado no envio e na prévia.
+    fn prepare_spec(
+        &self, mut spec: TaskSpec, workspace: Option<(String, Vec<String>)>, parent: Option<&Task>, meta: &BTreeMap<String, String>, settled: bool,
+    ) -> Result<(TaskSpec, Option<Remembered>)> {
         if spec.prompt.trim().is_empty() {
             return Err(ManagerError::Invalid("o prompt não pode ser vazio".into()));
         }
@@ -612,9 +615,11 @@ impl Manager {
                 None => block,
             });
         }
-        // As preferências de agora (ADR 0108): o reenvio e a repetição trazem as de quando foram enviados.
+        // As regras e o que veio antes, de agora (ADR 0115): o reenvio e a repetição trazem os de quando foram enviados.
+        let starter = Starter { meta, subtask: parent.is_some(), project: project.as_ref().map(|p| p.id) };
+        let (block, remembered) = self.remember(&starter, &spec)?;
         let own = spec.instructions.take().map(|text| crate::preferences::without_block(&text)).filter(|text| !text.trim().is_empty());
-        spec.instructions = match (own, crate::preferences::block(&self.preferences()?)) {
+        spec.instructions = match (own, block) {
             (Some(own), Some(block)) => Some(format!("{own}\n\n{block}")),
             (own, block) => own.or(block),
         };
@@ -632,18 +637,18 @@ impl Manager {
         } else {
             spec.shared_dirs.clear();
         }
-        Ok(spec)
+        Ok((spec, remembered))
     }
 
     /// Só para os testes: o que o envio faria com o pedido.
     #[doc(hidden)]
     pub fn prepare_spec_for_tests(&self, spec: TaskSpec) -> Result<TaskSpec> {
-        self.prepare_spec(spec, None, None, false)
+        self.prepare_spec(spec, None, None, &BTreeMap::new(), false).map(|(spec, _)| spec)
     }
 
     /// Como a tarefa seria enviada, sem criar nada: as instruções finais e o comando da CLI.
     pub fn preview(&self, spec: TaskSpec) -> Result<crate::model::TaskPreview> {
-        let spec = self.prepare_spec(spec, None, None, false)?;
+        let (spec, _) = self.prepare_spec(spec, None, None, &BTreeMap::new(), false)?;
         let program = self
             .resolve_binary(spec.agent)
             .unwrap_or_else(|| PathBuf::from(spec.agent.binary()));
@@ -743,7 +748,7 @@ impl Manager {
             }
             Some((project, work))
         } else { None };
-        let mut spec = self.prepare_spec(spec, workspace, parent, options.settled)?;
+        let (mut spec, remembered) = self.prepare_spec(spec, workspace, parent, &options.meta, options.settled)?;
         if let Some(dirs) = &options.shared_dirs {
             spec.shared_dirs.clone_from(dirs);
         }
@@ -855,6 +860,7 @@ impl Manager {
             limit_resume: None,
             suggestions: Vec::new(),
             wrap_up: None,
+            remembered,
             interrupted: false,
             failure: None,
             asking: false,

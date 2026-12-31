@@ -57,6 +57,19 @@ struct UserFields {
     status: Option<TaskStatus>,
 }
 
+/// O que [`Store::asked_in`] lê de cada conversa.
+#[derive(serde::Deserialize)]
+pub(crate) struct AskedTask {
+    pub id: Uuid,
+    pub prompt: String,
+    pub questions: Vec<crate::questions::AgentQuestion>,
+    pub links: Option<Vec<crate::conversation_links::ConversationLink>>,
+    /// O número do pull request da worktree.
+    pub pull: Option<u32>,
+    pub source: Option<crate::model::WorkItemRef>,
+    pub related: Option<Vec<crate::model::WorkItemRef>>,
+}
+
 /// Bancos de antes do estado `review`: a concluída com a worktree aberta passa para ele, na coluna e no
 /// JSON. Não passa por [`upsert_task`] porque nada aconteceu com a tarefa: o feed não ganha linha.
 pub(super) fn migrate_review(conn: &Connection) -> anyhow::Result<()> {
@@ -310,6 +323,19 @@ impl Store {
         sql.push_str(" ORDER BY created_at DESC, id DESC LIMIT ?");
         args.push((limit as i64).into());
         json_rows(&conn, &sql, params_from_iter(args))
+    }
+
+    /// As conversas de `scope` em que um agent perguntou algo ao usuário, só com o que diz de que assunto elas são.
+    pub(crate) fn asked_in(&self, scope: &StoreFilter) -> anyhow::Result<Vec<AskedTask>> {
+        let mut sql = String::from(
+            "SELECT json_object('id', id, 'prompt', json_extract(data, '$.prompt'), 'questions', json_extract(data, '$.questions'),
+                 'links', json_extract(data, '$.links'), 'pull', json_extract(data, '$.pull.number'),
+                 'source', json_extract(data, '$.source'), 'related', json_extract(data, '$.related'))
+             FROM tasks INDEXED BY tasks_questions WHERE json_extract(data, '$.questions') IS NOT NULL",
+        );
+        let mut args = Vec::new();
+        scope.push_where(&mut sql, &mut args, true);
+        json_rows(&self.read(), &sql, params_from_iter(args))
     }
 
     /// Tarefas cuja worktree foi mesclada com um destes commits.

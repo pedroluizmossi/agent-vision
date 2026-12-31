@@ -23,6 +23,7 @@ import { AGENT_LABEL, api, isIdle, isSettled, type Attachment, type Autonomy, ty
 import { answeredByField, optionAnswer, questionsForUser, type AnswerChoice } from "@/lib/asked-question";
 import { nextMode } from "@/lib/autonomy";
 import { useAgentFeature, useBots, useCancelTask, useClaudeAccounts, useModels, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage, useTaskEvents } from "@/lib/daemon";
+import { useKeepRule } from "@/lib/rules";
 import { botMention } from "@/lib/bot-mention";
 import { useContextDraft } from "./ContextChips";
 import { PluginComposerChips, PluginComposerToolbar } from "./PluginSurfaces";
@@ -76,6 +77,7 @@ import {
   useHistoryKeys,
 } from "./ComposerParts";
 import { AnswerOptions, AnswerQuestion } from "./AnswerQuestion";
+import { NOT_KEPT, type Keep } from "./rules/KeepBox";
 import { AgentFace } from "./TaskFace";
 
 /**
@@ -141,6 +143,12 @@ export function Composer({
   // Com uma pergunta registrada aberta, a mensagem do campo é a resposta dela, até o usuário dizer que não é.
   const [choice, setChoice] = useState<AnswerChoice & { task: string }>({ task: task.id });
   const target = answeredByField(questions, choice.task === task.id ? choice : {});
+  // O "Valer sempre" mora aqui: a resposta escrita sai do campo da conversa, e não do cartão.
+  const keepRule = useKeepRule();
+  const [keeps, setKeeps] = useState<Record<string, Keep>>({});
+  const keepKey = (number: number) => `${task.id}#${number}`;
+  const keepOf = (number: number) => keeps[keepKey(number)] ?? NOT_KEPT;
+  const setKeep = (number: number, next: Keep) => setKeeps((all) => ({ ...all, [keepKey(number)]: next }));
   useEffect(() => {
     if (!opened) return;
     if (opened.number != null) setChoice({ task: task.id, number: opened.number });
@@ -247,6 +255,9 @@ export function Composer({
     setSending(true);
     setError(null);
     try {
+      const rule = question != null && questions.find((q) => q.number === question)?.rule;
+      if (rule && keepOf(question!).on
+        && await keepRule({ text: rule, owner: keepOf(question!).owner, said: value, taskId: task.id })) setKeep(question!, NOT_KEPT);
       await onSend(withContext ? await context.resolve(value) : value, attachments, turn, question, resend);
       if (withContext) context.clear();
       return true;
@@ -422,7 +433,7 @@ export function Composer({
         {!blocked && questions.filter((q) => q.number != null).map((question) => (
           <section key={question.number} aria-label={t("question.registered", { number: question.number })} className={cx("rounded-md border p-2", question.number === target?.number ? "border-waiting/50" : "border-line")}>
             {/* Um campo só: a resposta escrita sai do campo da conversa. Sem ele (um pedido aberto), o cartão tem o seu. */}
-            <AnswerQuestion task={task} question={question} written={permission ? undefined : question.number === target?.number ? null : (
+            <AnswerQuestion task={task} question={question} keep={keepOf(question.number!)} onKeep={(next) => setKeep(question.number!, next)} written={permission ? undefined : question.number === target?.number ? null : (
               <Button
                 className="text-muted-fg h-auto self-start border-transparent bg-transparent px-0 py-0 text-xs underline shadow-none"
                 onClick={() => {

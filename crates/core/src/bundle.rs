@@ -316,7 +316,7 @@ pub fn export(mgr: &Manager) -> Result<Bundle> {
             .collect(),
         label_rules: mgr.label_rules()?,
         favorite_prompts: mgr.favorite_prompts()?,
-        preferences: mgr.preferences()?.into_iter().map(|p| p.text).collect(),
+        preferences: everywhere(mgr)?.into_iter().map(|p| p.text).collect(),
         connections: mgr.connections()?.iter().map(|c| ConnectionInput { note: None, ..c.input() }).collect(),
         skills: export_skills(mgr)?,
         ..export_bots(mgr, &projects, &presets)?
@@ -958,9 +958,14 @@ fn normalize_rule(rule: LabelRule) -> std::result::Result<LabelRule, String> {
     Ok(LabelRule { label, prompt_contains, project, agent: rule.agent })
 }
 
+/// As que valem em tudo: as de um projeto ou de um bot só servem a quem os tem.
+fn everywhere(mgr: &Manager) -> Result<Vec<crate::preferences::Preference>> {
+    Ok(crate::preferences::rules_for(&mgr.preferences()?, &[crate::preferences::RuleOwner::Everywhere]))
+}
+
 /// Junta as preferências do pacote às daqui. A que não cabe ou não passa na conferência vira aviso.
 fn import_preferences(mgr: &Manager, texts: Vec<String>, report: &mut ImportReport) -> Result<()> {
-    let known = mgr.preferences()?;
+    let known = everywhere(mgr)?;
     for text in texts.iter().filter(|text| !known.iter().any(|p| crate::preferences::same(&p.text, text))) {
         match mgr.add_preference(text, crate::preferences::PreferenceSource::User) {
             Ok(_) => report.preferences_added += 1,

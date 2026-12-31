@@ -49,6 +49,7 @@ export const SETTINGS_AREAS = [
   { id: "models", topics: [] },
   { id: "conversation", topics: ["messages", "details"] },
   { id: "work", topics: ["delegate", "planning", "monitoring", "bots"] },
+  { id: "memory", topics: [] },
   { id: "tools", topics: ["terminal", "editor", "services", "browser"] },
   { id: "appearance", topics: ["theme", "fonts", "layout", "sidebar"] },
   { id: "general", topics: ["general", "notifications", "shortcuts"] },
@@ -80,7 +81,7 @@ type Options = (t: TFunction) => readonly (readonly [string, string])[];
 type Base = {
   id: string;
   section: SettingsSection;
-  /** Tópico (subpágina) dentro da área. Ausente só nas entradas da visão geral de CLIs ou de um agent. */
+  /** Tópico (subpágina) dentro da área. Ausente só nas entradas da visão geral de CLIs, de um agent ou da Memória. */
   topic?: SettingsTopic;
   /** Entradas do mesmo bloco compartilham o cartão na página. */
   block?: string;
@@ -381,8 +382,6 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("embeddedDaemonHint", { section: "work", topic: "delegate", block: "delegate", label: "settings.embeddedDaemonHint", description: "settings.embeddedDaemonHintDescription" }),
   { id: "worktreeInclude", kind: "panel", section: "work", topic: "delegate", label: "worktreeInclude.enable", description: "worktreeInclude.description" },
 
-  { id: "agentPreferences", kind: "panel", section: "work", topic: "delegate", label: "agentPreferences.title", description: "agentPreferences.description" },
-
   onOff("boardTreeCost", { section: "work", topic: "planning", block: "board", impact: "board", label: "settings.boardTreeCost", description: "settings.boardTreeCostDescription" }),
   onOff("boardSubtasks", { section: "work", topic: "planning", block: "board", impact: "board", label: "settings.boardSubtasks", description: "settings.boardSubtasksDescription" }),
   onOff("boardSprint", { section: "work", topic: "planning", block: "board", impact: "board", label: "settings.boardSprint", description: "settings.boardSprintDescription" }),
@@ -427,6 +426,8 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("commsShowInferred", { section: "work", topic: "monitoring", block: "comms", label: "settings.commsShowInferred", description: "settings.commsShowInferredDescription" }),
 
   { id: "bots", kind: "panel", section: "work", topic: "bots", label: "botLinks.settings.title", description: "botLinks.settings.description" },
+
+  { id: "memory", kind: "panel", section: "memory", label: "memory.title", description: "memory.description" },
 
   choice("messageDuringTurn", MESSAGES_DURING_TURN, (v, t) => t(`settings.messageDuringTurn.${v}`), {
     section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.messageDuringTurn", description: "settings.messageDuringTurnDescription",
@@ -582,12 +583,12 @@ const AREA_TOPICS = new Map<SettingsSection, readonly SettingsTopic[]>(
   SETTINGS_AREAS.map((area) => [area.id, area.topics]),
 );
 
-/** Os tópicos (subpáginas) de uma área; vazio em `models`, que usa páginas por CLI. */
+/** Os tópicos (subpáginas) de uma área; vazio em `models`, que usa páginas por CLI, e em `memory`, de uma página só. */
 export function areaTopics(section: SettingsSection): readonly SettingsTopic[] {
   return AREA_TOPICS.get(section) ?? [];
 }
 
-/** A visão padrão ao abrir uma área: o primeiro tópico, ou a própria área (`models`). */
+/** A visão padrão ao abrir uma área: o primeiro tópico, ou a própria área (`models`, `memory`). */
 export function defaultAreaView(section: SettingsSection): string {
   const first = areaTopics(section)[0];
   return first ? `${section}/${first}` : section;
@@ -601,6 +602,7 @@ const LEGACY_TAB_VIEW: Record<string, string> = {
   shortcuts: "general/shortcuts",
   notifications: "general/notifications",
   models: "models",
+  memory: "memory",
   autonomy: "work/delegate",
   tasks: "work/delegate",
   bots: "work/bots",
@@ -699,6 +701,7 @@ const aliases: Record<string, string> = {
   resourceLimits: "travando lento engasgo ram processador desempenho performance cgroup slow memory limites limits",
   worktreeInclude: "env gitignore ignorados ignored segredos secrets",
   subtaskLimits: "subtarefas esperas delegar fila limites limits subtasks watches",
+  memory: "preferências preferences regras rules lembrar remember sugestões suggestions começar sabendo start knowing esquecer forget",
 };
 
 /**

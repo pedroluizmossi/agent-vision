@@ -733,10 +733,12 @@ impl ToolSource for PlanSource {
 
 // ------------------------------------------------------------------ perguntas
 
-/// As ferramentas `question_*`, para a tarefa que fala com o usuário (`Manager::asks_user`).
+/// As ferramentas `question_*`, para a tarefa que fala com o usuário (`Manager::asks_user`), e a `rule_suggest`.
 pub(crate) struct QuestionSource {
     pub manager: Manager,
     pub task: Uuid,
+    /// `Manager::suggests_rules`.
+    pub rules: bool,
 }
 
 impl ToolSource for QuestionSource {
@@ -750,9 +752,11 @@ impl ToolSource for QuestionSource {
 
     fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
         Box::pin(async {
+            use av_core::orchestration::{QUESTION_INSTRUCTIONS, QUESTION_TOOLS, RULE_INSTRUCTIONS, RULE_SUGGEST};
+            let rule = self.rules.then_some(&RULE_SUGGEST);
             Ok(SourceCatalog {
-                tools: av_core::orchestration::QUESTION_TOOLS.iter().map(listed).collect(),
-                instructions: Some(av_core::orchestration::QUESTION_INSTRUCTIONS.to_owned()),
+                tools: QUESTION_TOOLS.iter().chain(rule).map(listed).collect(),
+                instructions: Some(if self.rules { format!("{QUESTION_INSTRUCTIONS} {RULE_INSTRUCTIONS}") } else { QUESTION_INSTRUCTIONS.to_owned() }),
                 ..Default::default()
             })
         })

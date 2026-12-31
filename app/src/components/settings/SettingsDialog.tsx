@@ -12,6 +12,7 @@ import {
   BookOpenIcon,
   BotIcon,
   BoxesIcon,
+  BrainIcon,
   CableIcon,
   CalendarDaysIcon,
   ChartColumnIcon,
@@ -98,6 +99,7 @@ const SECTION_ICON: Record<SettingsSection, IconComponent> = {
   models: BotIcon,
   conversation: MessagesSquareIcon,
   work: ListTodoIcon,
+  memory: BrainIcon,
   tools: SquareTerminalIcon,
   appearance: PaletteIcon,
   general: SlidersHorizontalIcon,
@@ -159,7 +161,7 @@ type Update = (patch: Partial<UserSettings>) => void;
  * (integrações, contas...) fica nos painéis, cada um com o próprio Salvar.
  *
  * O leiaute segue a largura da janela, que o usuário redimensiona, e não a da tela (`@container/settings`): larga, a lista
- * das nove áreas com tópicos expansíveis; média, uma faixa de ícones com abas de tópico no alto; estreita, uma página por vez,
+ * das dez áreas com tópicos expansíveis; média, uma faixa de ícones com abas de tópico no alto; estreita, uma página por vez,
  * com voltar (`index` diz se a lista está à vista). `solo` abre só a página de um agent, a partir da conversa.
  */
 export function SettingsDialog({ settings, onChange }: { settings: UserSettings; onChange: Update }) {

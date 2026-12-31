@@ -63,7 +63,7 @@ Valem em qualquer posição da linha de comando.
 - [`av source-state`](#av-source-state): Mostra os estados da issue ou work item de onde a tarefa saiu (o atual com `*`); com um estado, muda o item para ele na origem.
 - [`av config`](#av-config): Exporta ou importa presets, projetos, bots e outras configurações (para levar a outra máquina).
 - [`av favorites`](#av-favorites): Lista os prompts favoritos; `add` acrescenta e `rm <número>` tira.
-- [`av preferences`](#av-preferences): Lista as suas preferências, que vão em toda tarefa nova de qualquer agent; `add` acrescenta e `rm <número>` apaga.
+- [`av preferences`](#av-preferences): Lista as regras que você guardou para os agents, com quem as recebe; `add` acrescenta uma que vale em tudo e `rm <número>` apaga.
 - [`av token`](#av-token): Token mestre da API do daemon (arquivo `token` ao lado do banco, modo 0600) e tokens com escopo, para sistemas externos.
 - [`av mcp`](#av-mcp): Servidor MCP das sessões do terminal: o Claude Code, o Codex, o Oh My Pi e o Antigravity abrem `av mcp` e recebem as conexões e skills marcadas para o terminal e as do projeto da pasta. `install` liga as CLIs.
 - [`av connections`](#av-connections): Lista as conexões (servidores MCP que o daemon entrega às tarefas e ao terminal); `import` traz as configuradas no Claude Code, no Codex e no Oh My Pi.
@@ -948,7 +948,7 @@ av favorites rm <NUMBER>
 
 ### `av preferences`
 
-Lista as suas preferências, que vão em toda tarefa nova de qualquer agent; `add` acrescenta e `rm <número>` apaga.
+Lista as regras que você guardou para os agents, com quem as recebe; `add` acrescenta uma que vale em tudo e `rm <número>` apaga.
 
 ```sh
 av preferences [subcomando]

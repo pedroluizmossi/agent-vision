@@ -539,6 +539,42 @@ fn busca_entre_aspas_acha_a_frase_na_ordem() {
 }
 
 #[test]
+fn busca_completa_com_as_tarefas_que_tem_parte_das_palavras() {
+    let store = Store::in_memory().unwrap();
+    let mut ids = Vec::new();
+    for (at, prompt) in [
+        ("2026-11-24T10:00:00Z", "exportar o relatório de vendas em planilha"),
+        ("2026-11-24T11:00:00Z", "relatório de estoque"),
+        ("2026-11-24T12:00:00Z", "relatório de vendas"),
+        ("2026-11-24T13:00:00Z", "o que é que a tela de login faz"),
+    ] {
+        let mut t = task(at, "codex", None, "completed", 0.0);
+        t.spec.prompt = prompt.into();
+        store.save_task(&t).unwrap();
+        ids.push(t.id);
+    }
+    // O mesmo texto num evento não repete a tarefa.
+    let mut first = task("2026-11-24T10:00:00Z", "codex", None, "completed", 0.0);
+    first.id = ids[0];
+    store.append_event(&event(&first, 1, serde_json::json!({"type": "message", "text": "relatório pronto"}))).unwrap();
+    let found = |query: &str, limit| store.search(query, limit).unwrap().iter().map(|r| r.task.id).collect::<Vec<_>>();
+    // Todas as palavras na frente, depois por relevância; a que só tem palavras comuns não entra.
+    assert_eq!(found("relatório vendas planilha", 10), [ids[0], ids[2], ids[1]]);
+    assert_eq!(found("relatório vendas planilha", 1), [ids[0]]);
+    assert_eq!(found("Como é que eu gero o relatório de vendas?", 10)[..], [ids[2], ids[0], ids[1]]);
+    assert!(found("onde está o que é de quem", 10).is_empty());
+    // A frase entre aspas continua exata, sozinha ou com outras palavras.
+    assert_eq!(found("\"relatório de estoque\" planilha", 10), [ids[1]]);
+    assert!(found("\"estoque de relatório\" vendas", 10).is_empty());
+    // A palavra que está em quase tudo não entra sozinha: ordenar o banco inteiro por ela segura a busca.
+    assert_eq!(found("estoque inexistente", 10), [ids[1]]);
+    let fill = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000) INSERT INTO search (task_id, seq, kind, text) SELECT 'x', i, 'message', 'estoque' FROM n";
+    store.conn().execute_batch(fill).unwrap();
+    assert!(found("estoque inexistente", 10).is_empty() && found("\"estoque\" inexistente", 10).is_empty());
+    assert_eq!(found("estoque planilha", 10), [ids[0]]);
+}
+
+#[test]
 fn busca_acha_prompt_resultado_e_eventos_sem_acento() {
     let store = Store::in_memory().unwrap();
     let mut a = task("2026-11-24T10:00:00Z", "claude_code", None, "running", 0.0);

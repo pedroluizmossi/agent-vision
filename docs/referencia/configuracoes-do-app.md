@@ -6,7 +6,7 @@ padrão. As preferências do app ficam no navegador, em `av.settings` (`app/src/
 cliente.
 
 - As preferências do app valem e são gravadas na hora, sem botão de salvar.
-- A lateral reúne as opções em nove áreas: **CLIs**, **Conversa**, **Trabalho**, **Ferramentas**, **Aparência**, **App**, **Extensões**, **Segurança** e **Sistema**. Cada área abre seus tópicos logo abaixo (como **Aparência → Tipografia** ou **App → Notificações**). Arraste o canto inferior direito para redimensionar a janela: com menos largura, a lista vira uma faixa de ícones com abas de tópico no alto e, na janela estreita, cada página ocupa a janela inteira, com **Voltar** para a lista. A prévia em **Aparência** e em **Conversa** acompanha o tema, as fontes e o rosto da CLI padrão.
+- A lateral reúne as opções em dez áreas: **CLIs**, **Conversa**, **Trabalho**, **Memória**, **Ferramentas**, **Aparência**, **App**, **Extensões**, **Segurança** e **Sistema**. Cada área abre seus tópicos logo abaixo (como **Aparência → Tipografia** ou **App → Notificações**). Arraste o canto inferior direito para redimensionar a janela: com menos largura, a lista vira uma faixa de ícones com abas de tópico no alto e, na janela estreita, cada página ocupa a janela inteira, com **Voltar** para a lista. A prévia em **Aparência** e em **Conversa** acompanha o tema, as fontes e o rosto da CLI padrão.
 - **Modificadas** mostra a contagem na lateral e reúne as preferências restauráveis que diferem do padrão, marcadas por uma faixa, com **Restaurar tudo** no alto.
 - Uma opção diferente do padrão mostra o botão de restaurar (↺) ao lado do rótulo; **Restaurar padrões da seção** volta todas as do tópico aberto aos valores desta página. O idioma fica de fora, e nenhum dos dois mexe nas opções do daemon.
 - **CLIs** tem uma página para cada uma, com tudo que é só dela ([Página da CLI](#página-da-cli)). A tela [Agents](../guias/app/bots.md#agents) é outra coisa: os presets que você monta sobre uma CLI.
@@ -266,7 +266,6 @@ aparecem no Claude Code. O limite na barra do contexto da conversa (**Mudar**) a
 | **Avisar de pedido repetido no Delegar** | Ligado, Desligado | Ligado | aponta uma tarefa parecida do mesmo projeto na fila, rodando ou concluída nas últimas 24 h |
 | **Avisar no Delegar quando as tarefas param com o app** | Ligado, Desligado | Ligado | com o [daemon embutido](../comecar/daemon-e-app.md#daemon-embutido-no-app), o Delegar lembra que fechar o app para as tarefas |
 | **Copiar os arquivos do .worktreeinclude para as worktrees** | Ligado, Desligado | Ligado | as tarefas isoladas novas recebem os [arquivos ignorados que o projeto lista](../conceitos/worktrees.md#arquivos-que-o-git-ignora); fica no daemon |
-| **Preferências para os agents** **(daemon)** | até 20 frases de até 300 caracteres | nenhuma | vão nas instruções de toda tarefa nova, de qualquer agent ([Delegar](../guias/app/delegar.md#preferências-para-os-agents)) |
 
 ### Monitoramento
 
@@ -353,6 +352,17 @@ reabrir. Desligar a última opção desmarca as conversas que iam continuar.
 | **Itens planejados na paleta** | Ligado, Desligado | Ligado | a paleta de comandos acha épicos, features e tarefas planejadas |
 | **Gasto por item planejado** | Ligado, Desligado | Ligado | a tela Uso mostra o gasto de cada épico, feature e tarefa planejada no período |
 | **Etiquetas automáticas** **(daemon)** | regras com etiqueta, **Prompt contém**, **Projeto**, **Agent** | nenhuma | etiquetam as tarefas no envio, até 50 regras, gravadas com **Salvar regras** ([Delegar](../guias/app/delegar.md#etiquetas-automáticas)) |
+
+## Memória
+
+As regras que os agents já sabem ao começar uma conversa, por dono, e as sugestões que esperam o seu clique.
+Ficam no daemon **(daemon)**; o guia é a [Memória](../guias/app/memoria.md).
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Regras guardadas** | até 20 por dono, de até 300 caracteres | nenhuma | vão nas instruções das conversas novas do dono |
+| **Começar sabendo** | Ligado, Desligado | Ligado | uma conversa nova recebe também como terminaram as últimas conversas e o que você já decidiu no mesmo pull request ou issue, e mostra o que lembrou; desligada, vão só as regras |
+| **Sugestões dos agents** | Ligado, Desligado | Ligado | os agents podem propor uma regra, sem parar o trabalho |
 
 ## Atalhos
 

@@ -141,6 +141,11 @@ export {
   useAgentPreferences,
   useSaveAgentPreference,
   useRemoveAgentPreference,
+  useRuleSuggestions,
+  useAcceptRule,
+  useDismissRule,
+  useMemorySettings,
+  useSaveMemorySettings,
   useLabelRules,
   useSetLabelRules,
 } from "./daemon/settings";

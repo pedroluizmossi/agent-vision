@@ -260,7 +260,7 @@ Um bot chamado "assistente" vem antes: aí `@assistente` pede ao bot.
 | `schedule_save`, `schedule_control` | Cria, muda, liga, desliga, roda agora ou apaga um agendamento | só com o seu clique |
 | `question_answer` | Leva a um agent a sua resposta a uma pergunta dele | só com o seu clique |
 | `preferences` | Lista as suas preferências para os agents e, se você citar um projeto, as instruções dele | sempre |
-| `preference_save`, `preference_remove` | Guarda, muda ou apaga uma preferência, ou acrescenta uma linha às instruções de um projeto | só com o seu clique |
+| `preference_save`, `preference_remove` | Guarda, muda ou apaga uma preferência: para tudo, para um projeto ou só para o Assistente | só com o seu clique |
 | `task_delegate` com `plan` ou `work_id` | Cria e coordena um plano novo ou executa uma feature ou um épico existente | só com o seu clique |
 | `plan_proposal` | Lê a proposta de plano que espera você e o que você já aceitou nela | sempre |
 | `plan_revise` | Muda, acrescenta ou tira itens não aceitos dessa proposta | sempre: ela continua esperando o seu clique |
@@ -326,8 +326,8 @@ A decisão está no [ADR 0111](../../contribuir/decisoes/0111-o-assistente-opera
 ## Preferências
 
 Diga como você quer que os agents trabalhem daqui em diante: "lembra que PR sempre vai com imagens". Ele escreve a frase, e o seu clique a guarda nas
-[preferências para os agents](delegar.md#preferências-para-os-agents), que vão em toda tarefa nova, também nas que não passam por ele. "Na Loja, rode o lint antes do
-commit" vai para as [instruções do projeto](projeto.md#instruções-do-projeto). Ele não guarda nada por conta própria.
+regras da [Memória](memoria.md), que vão nas tarefas novas, também nas que não passam por ele. "Na Loja, rode o lint antes do
+commit" vale só para esse projeto, e "me responda em uma frase", só para o Assistente. Ele não guarda nada por conta própria.
 
 ## Encontrar uma conversa
 

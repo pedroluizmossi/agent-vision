@@ -9,6 +9,8 @@ import { en as projectsEn, pt as projectsPt } from "@/locales/projects";
 import { en as taskEn, pt as taskPt } from "@/locales/task";
 import { en as botLinksEn, pt as botLinksPt } from "@/locales/bot-links";
 import { en as botsEn, pt as botsPt } from "@/locales/bots";
+import { en as memoryEn, pt as memoryPt } from "@/locales/memory";
+import { en as rulesEn, pt as rulesPt } from "@/locales/rules";
 import { loadUserSettings, type LanguagePreference } from "@/lib/user-settings";
 
 function resolveLanguage(preference: LanguagePreference): Exclude<LanguagePreference, "system"> {
@@ -28,8 +30,8 @@ i18n.on("languageChanged", (language) => {
 
 void i18n.use(initReactI18next).init({
   resources: {
-    en: { translation: { ...foundationEn, ...homeEn, ...projectsEn, ...taskEn, ...botLinksEn, ...botsEn, ...vaultEn, ...workflowsEn, ...storeEn } },
-    "pt-BR": { translation: { ...foundationPt, ...homePt, ...projectsPt, ...taskPt, ...botLinksPt, ...botsPt, ...vaultPt, ...workflowsPt, ...storePt } },
+    en: { translation: { ...foundationEn, ...homeEn, ...projectsEn, ...taskEn, ...botLinksEn, ...botsEn, ...vaultEn, ...workflowsEn, ...storeEn, ...memoryEn, ...rulesEn } },
+    "pt-BR": { translation: { ...foundationPt, ...homePt, ...projectsPt, ...taskPt, ...botLinksPt, ...botsPt, ...vaultPt, ...workflowsPt, ...storePt, ...memoryPt, ...rulesPt } },
   },
   lng: resolveLanguage(loadUserSettings().language),
   fallbackLng: "en",
@@ -41,7 +43,7 @@ void i18n.use(initReactI18next).init({
 
 // No Vite, a árvore React pode atualizar sem reinicializar o catálogo usado pelo i18next.
 if (import.meta.hot) {
-  import.meta.hot.accept(["@/locales/foundation", "@/locales/home", "@/locales/projects", "@/locales/task", "@/locales/bot-links", "@/locales/bots", "@/locales/vault", "@/locales/workflows", "@/locales/store"], () => {
+  import.meta.hot.accept(["@/locales/foundation", "@/locales/home", "@/locales/projects", "@/locales/task", "@/locales/bot-links", "@/locales/bots", "@/locales/vault", "@/locales/workflows", "@/locales/store", "@/locales/memory", "@/locales/rules"], () => {
     window.location.reload();
   });
 }

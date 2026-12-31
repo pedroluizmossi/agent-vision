@@ -417,8 +417,8 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "preferences",
-        doc: "As preferências do usuário, que vão nas instruções de toda tarefa nova, de qualquer agent. Com `project`, também as \
-              instruções desse projeto. Só lê.",
+        doc: "As preferências do usuário, que vão nas instruções das tarefas novas, cada uma com quem a recebe (`for`): todo agent, um \
+              projeto, um bot ou você. Com `project`, também as instruções desse projeto. Só lê.",
         params: &[param("project", ParamKind::Text, false, "O projeto: o id ou o nome.")],
     },
     Tool {
@@ -574,11 +574,12 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "preference_save",
-        doc: "Guarda como o usuário quer que os agents trabalhem daqui em diante: vai em toda tarefa nova, ou só nas de um projeto, no fim \
-              das instruções dele. Sempre espera o usuário aprovar.",
+        doc: "Guarda como o usuário quer que os agents trabalhem daqui em diante: vai em toda tarefa nova, só nas de um projeto \
+              ou só nas suas conversas. Sempre espera o usuário aprovar.",
         params: &[
             param("text", ParamKind::Text, true, "Uma frase completa, de até 300 caracteres: quem a recebe não vê esta conversa. Sem segredos."),
             param("project", ParamKind::Text, false, "Só para este projeto: o id ou o nome."),
+            param("only_assistant", ParamKind::Flag, false, "Só para você, o assistente: como responder a ele, por exemplo."),
             param("preference", ParamKind::Text, false, "Para mudar uma que existe: o id, de `preferences`."),
         ],
     },
@@ -737,7 +738,7 @@ configuração do plugin pode pedir a aprovação: ao abrir, mande `title` e `bo
 `schedule_save`, `schedule_control`, `question_answer`, `preference_save`, `preference_remove`, `worktree_merge`, `worktree_discard`, `task_delete` e `project_remove` sempre esperam a aprovação dele, e mensagem, \
 cancelamento, reenvio ou pull request de uma tarefa que você não delegou também. As perguntas dos agents são do usuário: mostre-as a ele e só leve \
 com `question_answer` o que ele responder. Quando ele disser como quer que os agents trabalhem daqui em diante (\"sempre\", \"nunca mais\", \"lembra que\"), \
-guarde com `preference_save`, e com `project` se vale só para um; o que serve só para o pedido de agora vai no pedido. Quando a resposta for \"pendente\", diga ao usuário o que está esperando a \
+guarde com `preference_save`, com `project` se vale só para um e com `only_assistant` se é só sobre você; o que serve só para o pedido de agora vai no pedido. Quando a resposta for \"pendente\", diga ao usuário o que está esperando a \
 aprovação dele e pare: o resultado chega numa mensagem, e repetir a chamada só cria outro pedido. Só peça o que não \
 tem volta quando o usuário pediu isso com clareza. No nível total a sua própria sessão roda comandos e edita arquivos: faça direto o que é rápido. No nível perguntar \
 ela é só leitura. Para trabalho longo, em paralelo ou no código de um projeto, cadastre o projeto se preciso e \
@@ -883,9 +884,10 @@ pub fn summarize(tool: &str, arguments: &Value) -> String {
             format!("{verb} o agendamento {}", text("name"))
         }
         "preference_save" => match (text("project_name"), text("before")) {
+            ("", "") if arguments["only_assistant"] == true => format!("Guardar só para o Assistente: {}", brief("text")),
             ("", "") => format!("Guardar para toda tarefa nova: {}", brief("text")),
             ("", before) => format!("Trocar a preferência “{}” por: {}", clip(before, 80), brief("text")),
-            (project, _) => format!("Acrescentar às instruções do projeto {project}: {}", brief("text")),
+            (project, _) => format!("Guardar para o projeto {project}: {}", brief("text")),
         },
         "preference_remove" => format!("Apagar a preferência: {}", text("text")),
         "workspace_create" => {

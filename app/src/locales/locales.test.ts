@@ -9,10 +9,12 @@ import * as projects from "./projects";
 import * as task from "./task";
 import * as botLinks from "./bot-links";
 import * as bots from "./bots";
+import * as memory from "./memory";
+import * as rules from "./rules";
 import official from "@/bindings/providers.json";
 import { BOT_TEMPLATES } from "@/lib/bots";
 
-const files = { store, vault, workflows, foundation, home, projects, task, botLinks, bots };
+const files = { store, vault, workflows, foundation, home, projects, task, botLinks, bots, memory, rules };
 
 // O i18n junta os arquivos num dicionário só: uma chave repetida em dois arquivos faz um texto
 // sobrescrever o outro sem erro nenhum (o título do Resumo do dia já virou "Resumo" assim).

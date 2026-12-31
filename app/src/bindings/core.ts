@@ -225,7 +225,11 @@ recommended?: string,
 /**
  * Por que ele recomenda.
  */
-reason?: string, state: QuestionState, 
+reason?: string, 
+/**
+ * A regra que o "Valer sempre" guarda, junto da resposta ([`crate::preferences`]).
+ */
+rule?: string, state: QuestionState, 
 /**
  * A resposta do usuário, ou o motivo de o agent ter desistido.
  */
@@ -1867,6 +1871,19 @@ token_env?: string | null, };
 export type McpState = "connected" | "connecting" | "failed" | "needs_login" | "disabled";
 
 /**
+ * O que o usuário deixa a memória fazer.
+ */
+export type MemorySettings = { 
+/**
+ * A conversa nova começa sabendo como terminaram as últimas e o que já foi decidido.
+ */
+start: boolean, 
+/**
+ * Os agents podem sugerir regras (`rule_suggest`).
+ */
+suggestions: boolean, };
+
+/**
  * O que aconteceria se a worktree de uma tarefa fosse mesclada agora ([`merge_check`]).
  */
 export type MergeCheck = { 
@@ -2552,12 +2569,25 @@ export type PluginUsageReport = {
  */
 keep_days: number, plugins: Array<PluginUsage>, };
 
-export type Preference = { id: string, text: string, source: PreferenceSource, created_at: string, };
+export type Preference = { id: string, text: string, source: PreferenceSource, created_at: string, owner: RuleOwner, 
+/**
+ * A frase do usuário ou a opção que ele marcou.
+ */
+said?: string, 
+/**
+ * A conversa em que a regra nasceu.
+ */
+task_id?: string, };
 
 /**
- * Quem escreveu a preferência. A do assistente entrou com o clique do usuário.
+ * Quem escreveu a regra. A do assistente e a de um agent entraram com o aceite do usuário.
  */
-export type PreferenceSource = "user" | "assistant";
+export type PreferenceSource = "user" | "assistant" | "agent";
+
+/**
+ * Uma regra que um agent sugeriu e que espera o usuário.
+ */
+export type PreferenceSuggestion = { id: string, text: string, owner: RuleOwner, said?: string, task_id?: string, created_at: string, };
 
 /**
  * Agent pré-configurado: um papel com CLI, modelo, autonomia e instruções, usado ao delegar
@@ -3024,6 +3054,31 @@ command?: string, };
  */
 export type RemedyAction = "login" | "retry" | "edit_retry" | "fresh" | "handoff";
 
+export type Remembered = { rules: Array<RememberedRule>, tasks: Array<RememberedTask>, decisions: Array<RememberedDecision>, };
+
+/**
+ * O que o usuário já respondeu sobre o mesmo pull request ou a mesma issue.
+ */
+export type RememberedDecision = { task_id: string, 
+/**
+ * O item, como `#45`.
+ */
+about: string, question: string, answer: string, at: string, };
+
+/**
+ * Uma regra entregue, com o texto que ela tinha no envio.
+ */
+export type RememberedRule = { id: string, text: string, owner: RuleOwner, };
+
+/**
+ * Como terminou uma das últimas conversas.
+ */
+export type RememberedTask = { id: string, title: string, outcome: string, 
+/**
+ * Terminou bem.
+ */
+good: boolean, };
+
 /**
  * O remote do git de um repositório.
  */
@@ -3131,6 +3186,11 @@ files: Array<string> | null,
 files_error: string | null, };
 
 export type RuleBehavior = "allow" | "deny" | "ask";
+
+/**
+ * De quem é a regra: ela só chega ao dono.
+ */
+export type RuleOwner = { "kind": "everywhere" } | { "kind": "project", id: string, } | { "kind": "assistant" } | { "kind": "bot", id: string, };
 
 /**
  * Com o que a tarefa roda (`GET /api/run-choice`, que o app mostra antes do envio).
@@ -3853,6 +3913,10 @@ suggestions?: Array<TaskSuggestion>,
  * O fecho do último trabalho (`wrap_up`). Gravado só por [`crate::Store::update_task`].
  */
 wrap_up?: WrapUp, 
+/**
+ * O que a conversa já sabia ao começar (ADR 0115).
+ */
+remembered?: Remembered, 
 /**
  * Os painéis que o usuário já respondeu, para o app os mostrar travados. Gravados só por [`crate::Store::update_task`].
  */

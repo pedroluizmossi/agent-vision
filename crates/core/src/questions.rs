@@ -51,6 +51,10 @@ pub struct AgentQuestion {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub reason: Option<String>,
+    /// A regra que o "Valer sempre" guarda, junto da resposta ([`crate::preferences`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub rule: Option<String>,
     pub state: QuestionState,
     /// A resposta do usuário, ou o motivo de o agent ter desistido.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -75,6 +79,7 @@ pub struct QuestionInput {
     pub options: Vec<String>,
     pub recommended: Option<String>,
     pub reason: Option<String>,
+    pub rule: Option<String>,
 }
 
 /// A resposta do usuário: a letra de uma opção ou um texto.
@@ -133,6 +138,7 @@ impl AgentQuestion {
             options,
             recommended: None,
             reason: None,
+            rule: input.rule.filter(|r| !r.trim().is_empty()).map(|r| crate::preferences::clean(&r)).transpose()?,
             state: QuestionState::Open,
             answer: None,
             author: None,
@@ -143,6 +149,11 @@ impl AgentQuestion {
             question.recommend(&option, input.reason)?;
         }
         Ok(question)
+    }
+
+    /// O começo da mensagem que leva a resposta ao agent.
+    pub(crate) fn answer_prefix(&self) -> String {
+        format!("Resposta à pergunta #{} (\"{}\"): ", self.number, self.text)
     }
 
     pub fn is_open(&self) -> bool {
@@ -220,6 +231,10 @@ mod tests {
         assert!(AgentQuestion::new(1, input(&["o"; MAX_OPTIONS + 1])).is_err());
         assert!(AgentQuestion::new(1, QuestionInput::default()).is_err());
         assert!(AgentQuestion::new(1, input(&[])).unwrap().options.is_empty());
+        // A regra passa pela mesma conferência das preferências; vazia, é como sem ela.
+        let rule = |text: &str| AgentQuestion::new(1, QuestionInput { rule: Some(text.into()), ..input(&[]) }).map(|q| q.rule);
+        assert_eq!((rule(" Use a porta 8080 ").unwrap().as_deref(), rule(" ").unwrap()), (Some("Use a porta 8080"), None));
+        assert!(rule(&"x".repeat(crate::preferences::MAX_CHARS + 1)).is_err());
         // Texto longo é cortado, não recusado.
         assert_eq!(AgentQuestion::new(1, QuestionInput { text: "x".repeat(900), ..Default::default() }).unwrap().text.chars().count(), MAX_TEXT);
     }

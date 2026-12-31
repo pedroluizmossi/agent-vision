@@ -899,6 +899,13 @@ pub const QUESTION_TOOLS: &[Tool] = &[
             param("recommended", ParamKind::Text, false, "A letra da opção que você recomenda."),
             param("reason", ParamKind::Text, false, "Por que a recomenda, em uma frase."),
             param("context", ParamKind::Text, false, "O que ele precisa saber para decidir, em poucas linhas."),
+            param(
+                "rule",
+                ParamKind::Text,
+                false,
+                "A regra que passa a valer se o usuário marcar \"Valer sempre\": uma frase completa, com o limite dela, de até 300 caracteres. \
+                 Mande quando a mesma pergunta voltaria em outras conversas.",
+            ),
         ],
     },
     Tool {
@@ -935,6 +942,25 @@ pub const QUESTION_TOOLS: &[Tool] = &[
 /// Orientação que o servidor MCP entrega junto com [`QUESTION_TOOLS`].
 pub const QUESTION_INSTRUCTIONS: &str = "Para uma escolha que é do usuário, use `question_create` e continue com o que não depende \
 dela: a resposta chega como mensagem. Só ele responde.";
+
+/// A regra que o usuário quer que valha dali em diante ([`crate::preferences`]). Vai com [`QUESTION_TOOLS`], a quem
+/// [`Manager::suggests_rules`] deixa.
+pub const RULE_SUGGEST: Tool = Tool {
+    name: "rule_suggest",
+    doc: "Sugere uma regra que passa a valer nas próximas conversas, quando o usuário diz como quer que os agents trabalhem ou corrige \
+          algo que voltaria a acontecer. Ele aceita ou descarta; a regra só é guardada na hora (`saved`) se ele pediu por escrito para \
+          lembrar. Não use para uma aprovação de uma vez só, para um estado que muda (PR aberto, CI verde) nem para o que já está no \
+          AGENTS.md. No máximo uma por turno. Devolve `{id, state}`, com `state` `suggested`, `saved` ou `known` (já existe igual \
+          ou ele descartou).",
+    params: &[
+        param("text", ParamKind::Text, true, "A regra inteira, em uma frase que outro agent entenda sem esta conversa. Até 300 caracteres, sem segredos."),
+        param("said", ParamKind::Text, false, "A frase em que o usuário disse isso, copiada da mensagem dele."),
+        param("everywhere", ParamKind::Flag, false, "Vale para qualquer projeto. Padrão: só para o projeto desta conversa, ou para o próprio bot."),
+    ],
+};
+
+/// Orientação que o servidor MCP entrega junto com a [`RULE_SUGGEST`].
+pub const RULE_INSTRUCTIONS: &str = "Se o usuário disser como quer que os agents trabalhem daqui em diante, registre com `rule_suggest`.";
 
 /// A tarefa fora do pedido que o agent notou ([`crate::suggestions`]). Fica fora de `TOOLS` porque vale também para quem não
 /// delega; o daemon a oferece à conversa que fala com o usuário ([`Manager::closing_tools`]).
@@ -1215,9 +1241,13 @@ fn question_number(args: &Value) -> Result<Option<u32>, ManagerError> {
     number.map(Some).ok_or_else(|| ManagerError::Invalid("o argumento `id` é o número da pergunta".into()))
 }
 
-/// Executa uma de [`QUESTION_TOOLS`] em nome da tarefa `caller`.
+/// Executa uma de [`QUESTION_TOOLS`] ou a [`RULE_SUGGEST`] em nome da tarefa `caller`.
 pub async fn question(mgr: &Manager, caller: Uuid, tool: &str, args: &Value) -> Result<String, String> {
     let run = async {
+        if tool == RULE_SUGGEST.name {
+            let (id, state) = off_runtime(|| mgr.suggest_rule(caller, required(args, "text")?, text_arg(args, "said"), args["everywhere"] == true))?;
+            return Ok(json!({ "id": id, "state": state }).to_string());
+        }
         let number = question_number(args)?;
         let one = || number.ok_or_else(|| ManagerError::Invalid("o argumento `id` é obrigatório".into()));
         let owned = |field: &str| text_arg(args, field).map(str::to_owned);
@@ -1234,6 +1264,7 @@ pub async fn question(mgr: &Manager, caller: Uuid, tool: &str, args: &Value) -> 
                     options,
                     recommended: owned("recommended"),
                     reason: owned("reason"),
+                    rule: owned("rule"),
                 };
                 let (question, new) = off_runtime(|| mgr.create_question(caller, input))?;
                 let mut out = question_json(&question);
@@ -1621,6 +1652,12 @@ mod tests {
             out.push_str(&tool_section(tool));
         }
         out.push_str(
+            "A mesma tarefa recebe a `rule_suggest` ([decisão 0115](../contribuir/decisoes/0115-regras-com-dono.md)), menos a conversa do \
+             assistente, que tem a `preference_save`, e com as sugestões desligadas em `PUT /api/memory`.\n\n",
+        );
+        out.push_str(&format!("> {RULE_INSTRUCTIONS}\n\n"));
+        out.push_str(&tool_section(&RULE_SUGGEST));
+        out.push_str(
             "## Sugestões e fecho\n\n\
              A conversa que fala com o usuário (sem pai, que não é revisão, bot nem passo de workflow) recebe estas duas, cada uma \
              com a opção dela em [Configurações](configuracoes-do-app.md#ajudas-ao-agent). No Oh My Pi elas saem por `av_call`. \
@@ -1779,7 +1816,7 @@ mod tests {
         let crate_dir = std::env::var_os("CARGO_MANIFEST_DIR").expect("rode pelo cargo");
         let path = std::path::Path::new(&crate_dir).join("../../docs/referencia/mcp.md");
         let page = referencia_mcp();
-        for tool in TOOLS.iter().chain([&NOTIFY_PARENT, &crate::review_form::REPORT_FINDING, &CHANGES, &crate::review_form::FINISH_REVIEW]).chain(SIBLING_TOOLS).chain(QUESTION_TOOLS).chain([&SUGGEST_TASK, &WRAP_UP]).chain(WATCH_TOOLS).chain(SERVICE_TOOLS).chain(crate::assistant::TOOLS).chain(crate::direct::TOOLS).chain(BOT_TOOLS).chain(BOT_TOOLS) {
+        for tool in TOOLS.iter().chain([&NOTIFY_PARENT, &crate::review_form::REPORT_FINDING, &CHANGES, &crate::review_form::FINISH_REVIEW]).chain(SIBLING_TOOLS).chain(QUESTION_TOOLS).chain([&RULE_SUGGEST, &SUGGEST_TASK, &WRAP_UP]).chain(WATCH_TOOLS).chain(SERVICE_TOOLS).chain(crate::assistant::TOOLS).chain(crate::direct::TOOLS).chain(BOT_TOOLS).chain(BOT_TOOLS) {
             assert!(page.contains(&format!("### `{}`", tool.name)), "{}", tool.name);
         }
         // Sem CRLF: num checkout antigo do Windows (de antes do `eol=lf` do `.gitattributes`) só o fim de linha difere.

@@ -60,7 +60,17 @@ pub fn favorites_text(list: &[String]) -> String {
 
 /// As preferências numeradas (o número é o que `av preferences rm` recebe).
 pub fn preferences_text(list: &[av_core::preferences::Preference]) -> String {
-    numbered(list.iter().map(|p| p.text.as_str()), "nenhuma preferência (av preferences add \"<texto>\")\n")
+    use av_core::preferences::RuleOwner;
+    let lines: Vec<String> = list
+        .iter()
+        .map(|p| match p.owner {
+            RuleOwner::Everywhere => p.text.clone(),
+            RuleOwner::Project { .. } => format!("{} (só num projeto)", p.text),
+            RuleOwner::Assistant => format!("{} (só no Assistente)", p.text),
+            RuleOwner::Bot { .. } => format!("{} (só num bot)", p.text),
+        })
+        .collect();
+    numbered(lines.iter().map(String::as_str), "nenhuma preferência (av preferences add \"<texto>\")\n")
 }
 
 fn numbered<'a>(list: impl ExactSizeIterator<Item = &'a str>, empty: &str) -> String {

@@ -53,6 +53,10 @@ pub struct PanelAnswer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub message: Option<Uuid>,
+    /// A marca ([`id`]) da mensagem que o painel mandou: quem escreveu o texto dela foi o agent.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[ts(skip)]
+    pub sent: String,
     pub at: DateTime<Utc>,
 }
 

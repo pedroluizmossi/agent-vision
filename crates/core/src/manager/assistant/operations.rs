@@ -17,7 +17,7 @@ use crate::manager::hub::find_by_name;
 use crate::manager::watches::Watching;
 use crate::manager::workflows::{Opened, WorkflowInfo, WorkflowOrigin, WorkflowRequest, max_autonomy};
 use crate::model::ServiceConfig;
-use crate::preferences::{self, Preference, PreferenceSource};
+use crate::preferences::{self, Preference, PreferenceInput, PreferenceSource, RuleOwner};
 use crate::questions::{AgentQuestion, QuestionAnswer};
 use crate::schedules::{self, Recurrence, Schedule, ScheduleInput, ScheduleTarget};
 use crate::store::WorkflowRunFilter;
@@ -209,6 +209,16 @@ impl Manager {
         list.into_iter().find(|p| p.id.to_string() == wanted).ok_or_else(|| invalid("não há essa preferência; veja o id em `preferences`"))
     }
 
+    /// O dono da regra, como o assistente o lê.
+    pub(super) fn rule_owner_name(&self, owner: RuleOwner) -> String {
+        match owner {
+            RuleOwner::Everywhere => "todo agent".to_owned(),
+            RuleOwner::Assistant => "Assistente".to_owned(),
+            RuleOwner::Project { id } => self.project(id).map_or_else(|_| "um projeto apagado".to_owned(), |p| format!("projeto {}", p.name)),
+            RuleOwner::Bot { id } => self.bot(id).map_or_else(|_| "um bot apagado".to_owned(), |b| format!("bot {}", b.name)),
+        }
+    }
+
     /// As leituras de workflows.
     pub(super) fn read_workflows(&self, projects: &[Project], tool: &str, arguments: &Value) -> Result<Value> {
         if tool == "workflow_report" {
@@ -384,18 +394,27 @@ impl Manager {
             }
             "preference_save" => {
                 let line = preferences::clean(required(arguments, "text")?).map_err(invalid)?;
+                let only_assistant = arguments["only_assistant"] == true;
                 match (text(arguments, "project"), text(arguments, "preference")) {
-                    (Some(_), Some(_)) => return Err(invalid("`preference` muda uma da lista, que vale para todo projeto: mande sem `project`")),
+                    (project, Some(_)) if project.is_some() || only_assistant => {
+                        return Err(invalid("`preference` troca o texto de uma que existe, e ela continua de quem é: mande sem `project` nem `only_assistant`"));
+                    }
+                    (Some(_), _) if only_assistant => return Err(invalid("mande `project` ou `only_assistant`, não os dois")),
+                    (None, None) if only_assistant => (json!({ "text": line, "only_assistant": true }), Some("vai nas suas conversas novas com o Assistente".to_owned()), None),
                     (Some(wanted), None) => {
                         let projects = self.projects()?;
                         let project = self.assistant_project(&projects, wanted)?;
                         let prepared = json!({ "text": line, "project": project.id, "project_name": project.name });
                         (prepared, Some("vai em toda tarefa nova do projeto".to_owned()), Some(project.id))
                     }
-                    (None, wanted) => {
+                    (_, wanted) => {
                         let before = wanted.map(|id| self.assistant_preference(id)).transpose()?;
                         let prepared = json!({ "text": line, "preference": before.as_ref().map(|p| p.id), "before": before.as_ref().map(|p| p.text.as_str()) });
-                        (prepared, Some("vai em toda tarefa nova, de qualquer agent".to_owned()), None)
+                        let reason = match before.map(|p| p.owner).unwrap_or_default() {
+                            RuleOwner::Everywhere => "vai em toda tarefa nova, de qualquer agent".to_owned(),
+                            owner => format!("vai nas tarefas novas de {}", self.rule_owner_name(owner)),
+                        };
+                        (prepared, Some(reason), None)
                     }
                 }
             }
@@ -545,15 +564,18 @@ impl Manager {
                 };
                 json!({ "id": saved.id, "name": saved.name, "enabled": saved.enabled, "next_run": saved.next_run })
             }
-            "preference_save" if arguments["project"].is_string() => {
-                let project = self.add_project_instruction(uuid("project")?, required(arguments, "text")?)?;
-                json!({ "project": project.id, "saved": true, "note": "vale para as tarefas novas do projeto" })
-            }
             "preference_save" => {
                 let line = required(arguments, "text")?;
                 let saved = match arguments["preference"].is_string() {
-                    true => self.edit_preference(uuid("preference")?, line, text(arguments, "before"))?,
-                    false => self.add_preference(line, PreferenceSource::Assistant)?,
+                    true => self.edit_preference(uuid("preference")?, line, None, text(arguments, "before"))?,
+                    false => {
+                        let owner = match arguments["project"].is_string() {
+                            true => RuleOwner::Project { id: uuid("project")? },
+                            false if arguments["only_assistant"] == true => RuleOwner::Assistant,
+                            false => RuleOwner::Everywhere,
+                        };
+                        self.add_rule(PreferenceInput { text: line.to_owned(), owner, ..Default::default() }, PreferenceSource::Assistant)?
+                    }
                 };
                 json!({ "preference": saved.id, "text": saved.text, "note": "vale para as tarefas novas; as que já existem ficam como estão" })
             }

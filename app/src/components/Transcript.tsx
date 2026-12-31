@@ -29,6 +29,7 @@ import { CliTurnRow, DeliveryRow, NewDivider, PanelFixRow, SectionDivider, Watch
 import { ResultCard, TextPart } from "./transcript/ResultCard";
 import { TranscriptItem } from "./transcript/TranscriptItem";
 import { userImages, UserMessage } from "./transcript/UserMessage";
+import { RememberedItem } from "./rules/RememberedRow";
 import { AssistantMessage, InlineMcpApps } from "./transcript/AssistantMessage";
 import { useInlineMcpApps } from "./transcript/inline-mcp-apps";
 
@@ -209,6 +210,8 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
                 )}
                 {metadataOf(m)?.rewound && <RewoundRow files={metadataOf(m)!.rewound!.files} />}
               </TranscriptItem>
+              {/* O que o daemon entregou ao agent ao criar a conversa: logo depois do primeiro pedido. */}
+              {index === 0 && taskId && <RememberedItem taskId={taskId} />}
               {extrasAt(index)}
             </Fragment>
           ))}

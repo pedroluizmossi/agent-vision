@@ -29,7 +29,7 @@ mod reports;
 pub(crate) mod schedules;
 mod search;
 mod sessions;
-mod tasks;
+pub(crate) mod tasks;
 mod usage;
 mod vault;
 pub(crate) mod watches;
@@ -159,6 +159,9 @@ impl Store {
                 AND json_extract(data, '$.links') IS NULL;
              CREATE INDEX IF NOT EXISTS tasks_links ON tasks(created_at)
                  WHERE json_extract(data, '$.links') IS NOT NULL;
+             -- As conversas em que um agent perguntou algo ao usuário (`Store::asked_in`).
+             CREATE INDEX IF NOT EXISTS tasks_questions ON tasks(created_at)
+                 WHERE json_extract(data, '$.questions') IS NOT NULL;
              CREATE INDEX IF NOT EXISTS tasks_related ON tasks(json_array_length(data, '$.related'));
              CREATE INDEX IF NOT EXISTS tasks_open_worktree ON tasks(created_at) WHERE json_extract(data, '$.worktree.state') = 'active';
              CREATE INDEX IF NOT EXISTS tasks_worktree_cleanup ON tasks(created_at) WHERE json_extract(data, '$.worktree.cleanup_pending') = 1;
@@ -172,6 +175,9 @@ impl Store {
              -- por `meta` e de `bot_overview`.
              CREATE INDEX IF NOT EXISTS tasks_bot ON tasks(json_extract(data, '$.meta.\"bot.id\"'), created_at)
                  WHERE json_extract(data, '$.meta.\"bot.id\"') IS NOT NULL;
+             -- As conversas do Assistente, com a mesma expressão do filtro por `meta`.
+             CREATE INDEX IF NOT EXISTS tasks_assistant ON tasks(json_extract(data, '$.meta.\"assistant.role\"'), created_at)
+                 WHERE json_extract(data, '$.meta.\"assistant.role\"') IS NOT NULL;
              -- As tarefas dos passos de uma execução de workflow (`Store::workflow_usage`).
              CREATE INDEX IF NOT EXISTS tasks_workflow_run ON tasks(json_extract(data, '$.meta.\"workflow-run.id\"'))
                  WHERE json_extract(data, '$.meta.\"workflow-run.id\"') IS NOT NULL;

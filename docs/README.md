@@ -26,7 +26,7 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
   [Projeto](guias/app/projeto.md) · [Sessões locais](guias/app/sessoes.md) · [Uso](guias/app/uso.md) ·
   [Bots](guias/app/bots.md) · [Workflows](guias/app/workflows.md) · [Agendamentos](guias/app/agendamentos.md) ·
   [Loja](guias/app/loja.md): temas, visuais, mascotes, plugins, servidores MCP, skills, presets e workflows
-- [Chat](guias/app/chat.md) · [Assistente](guias/app/assistente.md) · [Terminais](guias/app/terminais.md) · [Painel inferior](guias/app/painel-inferior.md) ·
+- [Chat](guias/app/chat.md) · [Assistente](guias/app/assistente.md) · [Memória](guias/app/memoria.md) · [Terminais](guias/app/terminais.md) · [Painel inferior](guias/app/painel-inferior.md) ·
   [Contas do Claude Code](guias/app/contas.md) · [Notificações](guias/app/notificacoes.md) ·
   [Manutenção](guias/app/manutencao.md) · [Atualizar](guias/app/atualizar.md) · [Atalhos e paleta](guias/app/atalhos-e-paleta.md)
 

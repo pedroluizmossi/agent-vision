@@ -1434,7 +1434,7 @@ async fn aprovar_nao_desfaz_o_que_o_usuario_mudou_depois_do_pedido() {
     for (tool, args) in [("preference_save", json!({ "preference": kept.id, "text": "PR sem imagens" })), ("preference_remove", json!({ "preference": kept.id }))] {
         let before = mgr.preferences().unwrap()[0].text.clone();
         let asked = ask(tool, args).await;
-        mgr.edit_preference(kept.id, &format!("{before}, de antes e depois"), None).unwrap();
+        mgr.edit_preference(kept.id, &format!("{before}, de antes e depois"), None, None).unwrap();
         refused(asked).await;
         assert_eq!(mgr.preferences().unwrap()[0].text, format!("{before}, de antes e depois"), "{tool}");
     }

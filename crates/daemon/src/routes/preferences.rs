@@ -1,13 +1,13 @@
-//! Rotas das preferências do usuário (ADR 0108). As regras ficam no core ([`av_core::preferences`]).
+//! Rotas das regras do usuário, das que os agents sugerem e das opções da memória (ADRs 0108 e 0115). As regras ficam no core ([`av_core::preferences`]).
 //!
-//! - **Só o token mestre** (sem linha em `scopes.rs`): o que entra aqui vai nas instruções de toda tarefa nova.
+//! - **Só o token mestre** (sem linha em `scopes.rs`): o que entra aqui vai nas instruções das tarefas novas do dono.
 //! - Uma rota por item, e não a lista inteira: a tela e o assistente podem mexer juntos sem um apagar o do outro.
 
-use av_core::preferences::{Preference, PreferenceSource};
+use av_core::preferences::{MemorySettings, Preference, PreferenceInput, PreferenceSource, PreferenceSuggestion, RuleOwner};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::routing::{get, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use uuid::Uuid;
@@ -16,31 +16,66 @@ use super::{ApiResult, blocking};
 use crate::AppState;
 
 pub(crate) fn routes() -> Router<AppState> {
-    Router::new().route("/api/preferences", get(list).post(create)).route("/api/preferences/{id}", put(update).delete(remove))
+    Router::new()
+        .route("/api/preferences", get(list).post(create))
+        .route("/api/preferences/{id}", put(update).delete(remove))
+        .route("/api/preferences/suggestions", get(suggestions))
+        .route("/api/preferences/suggestions/{id}", delete(dismiss))
+        .route("/api/preferences/suggestions/{id}/accept", post(accept))
+        .route("/api/memory", get(memory).put(set_memory))
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PreferenceBody {
+struct EditBody {
     text: String,
+    owner: Option<RuleOwner>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AcceptBody {
+    text: Option<String>,
+    owner: Option<RuleOwner>,
 }
 
 async fn list(State(s): State<AppState>) -> ApiResult<Json<Vec<Preference>>> {
     Ok(Json(blocking(&s.manager, |m| m.preferences()).await?))
 }
 
-async fn create(State(s): State<AppState>, Json(body): Json<PreferenceBody>) -> ApiResult {
-    let made = blocking(&s.manager, move |m| m.add_preference(&body.text, PreferenceSource::User)).await?;
+async fn create(State(s): State<AppState>, Json(body): Json<PreferenceInput>) -> ApiResult {
+    let made = blocking(&s.manager, move |m| m.add_rule(body, PreferenceSource::User)).await?;
     Ok((StatusCode::CREATED, Json(made)).into_response())
 }
 
-async fn update(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<PreferenceBody>) -> ApiResult<Json<Preference>> {
-    Ok(Json(blocking(&s.manager, move |m| m.edit_preference(id, &body.text, None)).await?))
+async fn update(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<EditBody>) -> ApiResult<Json<Preference>> {
+    Ok(Json(blocking(&s.manager, move |m| m.edit_preference(id, &body.text, body.owner, None)).await?))
 }
 
 async fn remove(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
     blocking(&s.manager, move |m| m.remove_preference(id, None)).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+async fn suggestions(State(s): State<AppState>) -> ApiResult<Json<Vec<PreferenceSuggestion>>> {
+    Ok(Json(blocking(&s.manager, |m| m.rule_suggestions()).await?))
+}
+
+async fn accept(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<AcceptBody>) -> ApiResult<Json<Preference>> {
+    Ok(Json(blocking(&s.manager, move |m| m.accept_rule(id, body.text, body.owner)).await?))
+}
+
+async fn dismiss(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
+    blocking(&s.manager, move |m| m.dismiss_rule(id)).await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+async fn memory(State(s): State<AppState>) -> ApiResult<Json<MemorySettings>> {
+    Ok(Json(blocking(&s.manager, |m| m.memory_settings()).await?))
+}
+
+async fn set_memory(State(s): State<AppState>, Json(settings): Json<MemorySettings>) -> ApiResult<Json<MemorySettings>> {
+    Ok(Json(blocking(&s.manager, move |m| m.set_memory_settings(settings)).await?))
 }
 
 #[cfg(test)]
@@ -86,5 +121,26 @@ mod tests {
         let (status, body) = call(&app, Method::PUT, &format!("/api/preferences/{}", Uuid::new_v4()), Some(json!({ "text": "x" }))).await;
         assert_eq!((status, body["code"].as_str()), (404, Some("preference_not_found")));
         assert_eq!(call(&app, Method::GET, "/api/preferences", None).await, (200, json!([])));
+    }
+
+    #[tokio::test]
+    async fn dono_sugestoes_e_opcoes_da_memoria() {
+        let app = router(Manager::new(Store::in_memory().unwrap()).unwrap(), &Config::for_tests());
+        let body = json!({ "text": "Seja breve", "owner": { "kind": "assistant" }, "said": "seja breve", "task_id": Uuid::nil() });
+        let (status, made) = call(&app, Method::POST, "/api/preferences", Some(body)).await;
+        assert_eq!((status, &made["owner"], &made["said"]), (201, &json!({ "kind": "assistant" }), &json!("seja breve")));
+        let uri = format!("/api/preferences/{}", made["id"].as_str().unwrap());
+        let (_, edited) = call(&app, Method::PUT, &uri, Some(json!({ "text": "Seja breve", "owner": { "kind": "everywhere" } }))).await;
+        assert_eq!(edited["owner"], json!({ "kind": "everywhere" }));
+
+        assert_eq!(call(&app, Method::GET, "/api/preferences/suggestions", None).await, (200, json!([])));
+        let gone = format!("/api/preferences/suggestions/{}", Uuid::new_v4());
+        assert_eq!(call(&app, Method::POST, &format!("{gone}/accept"), Some(json!({}))).await.0, 404);
+        assert_eq!(call(&app, Method::DELETE, &gone, None).await.0, 404);
+
+        assert_eq!(call(&app, Method::GET, "/api/memory", None).await, (200, json!({ "start": true, "suggestions": true })));
+        let off = json!({ "start": true, "suggestions": false });
+        assert_eq!(call(&app, Method::PUT, "/api/memory", Some(off.clone())).await, (200, off.clone()));
+        assert_eq!(call(&app, Method::GET, "/api/memory", None).await, (200, off));
     }
 }

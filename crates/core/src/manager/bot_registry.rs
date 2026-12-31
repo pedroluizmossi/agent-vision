@@ -223,6 +223,7 @@ impl Manager {
             return Err(ManagerError::BotNotFound(id));
         }
         self.drop_from_schedules(super::schedules::DeletedTarget::Bot(id));
+        self.drop_rules_of(crate::preferences::RuleOwner::Bot { id });
         self.publish(BusMessage::BotsChanged);
         Ok(())
     }
