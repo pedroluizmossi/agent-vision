@@ -118,7 +118,7 @@ fn aggregate(samples: &[Sample], has_pss: bool, embedded_daemon: bool) -> AppMem
 
 #[tauri::command]
 pub async fn app_memory_breakdown() -> Result<AppMemoryBreakdown, String> {
-    let embedded = super::EMBEDDED.load(std::sync::atomic::Ordering::Relaxed);
+    let embedded = crate::daemon::embedded();
     tauri::async_runtime::spawn_blocking(move || collect(embedded))
         .await
         .map_err(|e| format!("não deu para ler a memória do app: {e}"))
@@ -129,11 +129,12 @@ fn collect(embedded_daemon: bool) -> AppMemoryBreakdown {
     linux::collect(embedded_daemon)
 }
 
-/// Os processos da árvore com o executável do app: os outros são plugins, agents e serviços do daemon embutido.
+/// Os processos da árvore com o executável do app: os outros são plugins, agents e serviços do daemon embutido. O daemon que o app abriu
+/// solto (`daemon`) tem o mesmo executável e fica de fora.
 #[cfg(any(windows, test))]
-fn own_processes(root: u32, family: impl IntoIterator<Item = u32>, exe: impl Fn(u32) -> Option<std::path::PathBuf>) -> Vec<u32> {
+fn own_processes(root: u32, daemon: Option<u32>, family: impl IntoIterator<Item = u32>, exe: impl Fn(u32) -> Option<std::path::PathBuf>) -> Vec<u32> {
     let own = exe(root);
-    family.into_iter().filter(|pid| *pid == root || own.is_none() || exe(*pid) == own).collect()
+    family.into_iter().filter(|pid| Some(*pid) != daemon && (*pid == root || own.is_none() || exe(*pid) == own)).collect()
 }
 
 #[cfg(windows)]
@@ -141,7 +142,7 @@ fn collect(embedded_daemon: bool) -> AppMemoryBreakdown {
     use av_core::process::{process_exe, process_family, process_usage};
     let root = std::process::id();
     let mut samples = Vec::new();
-    for pid in own_processes(root, process_family(&[root]).into_iter().map(|(pid, _)| pid), process_exe) {
+    for pid in own_processes(root, crate::daemon::spawned(), process_family(&[root]).into_iter().map(|(pid, _)| pid), process_exe) {
         let Some((rss_bytes, _)) = process_usage(pid) else { continue };
         let kind = if pid == root { BucketKind::Main } else { BucketKind::Helper };
         samples.push(Sample {
@@ -172,7 +173,7 @@ pub use linux::{alive, processes};
 pub fn processes() -> Vec<Process> {
     use av_core::process::{process_exe, process_family, process_usage};
     let root = std::process::id();
-    let own = own_processes(root, process_family(&[root]).into_iter().map(|(pid, _)| pid), process_exe);
+    let own = own_processes(root, crate::daemon::spawned(), process_family(&[root]).into_iter().map(|(pid, _)| pid), process_exe);
     let read = |pid| {
         let (rss_bytes, cpu_micros) = process_usage(pid)?;
         // Sem a linha de comando dos outros processos, não dá para saber o papel deles.
@@ -290,13 +291,15 @@ mod linux {
         }
         let mut found = Vec::new();
         let mut seen = HashSet::new();
+        // O daemon solto que o app abriu tem o mesmo executável, mas não é do app.
+        let daemon = crate::daemon::spawned();
         let mut stack = vec![root];
         while let Some(pid) = stack.pop() {
             if !seen.insert(pid) {
                 continue;
             }
             // Filtra para o mesmo binário do app: deixa de fora plugins (`bwrap`), agents e serviços do daemon.
-            if pid == root || same_exe(pid, self_exe) {
+            if pid == root || (Some(pid) != daemon && same_exe(pid, self_exe)) {
                 found.push(pid);
                 if let Some(kids) = children.get(&pid) {
                     stack.extend(kids.iter().copied());
@@ -421,8 +424,9 @@ mod tests {
             3 => Some("node.exe".into()),
             _ => None,
         };
-        assert_eq!(own_processes(1, [1, 2, 3, 4], exe), [1, 2]);
-        assert_eq!(own_processes(1, [1, 2], |_| None), [1, 2], "sem saber o do app, nada é tirado");
+        assert_eq!(own_processes(1, None, [1, 2, 3, 4], exe), [1, 2]);
+        assert_eq!(own_processes(1, Some(2), [1, 2, 3, 4], exe), [1], "o daemon que o app abriu tem o mesmo executável, e não é do app");
+        assert_eq!(own_processes(1, None, [1, 2], |_| None), [1, 2], "sem saber o do app, nada é tirado");
     }
 
     #[cfg(target_os = "linux")]

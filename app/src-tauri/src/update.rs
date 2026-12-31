@@ -6,7 +6,8 @@
 //!   acabarem.
 //! - O canal (ADR 0078) é relido a cada download, do mesmo arquivo que o daemon grava.
 //! - As permissões do plugin não vão para a janela (`capabilities/`): a UI só alcança os três comandos daqui.
-//! - No Windows o instalador fecha o app sozinho: o daemon embutido para antes, senão os arquivos dele ficam em uso.
+//! - No Windows o instalador fecha o app sozinho, e o executável do daemon é o mesmo: a UI pede ao daemon para parar antes
+//!   (`updater.install`), e o embutido para aqui. Senão os arquivos ficariam em uso.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -89,7 +90,7 @@ pub async fn update_download(app: AppHandle<impl tauri::Runtime>, pending: State
         .timeout(Duration::from_secs(30))
         // Só no Windows, logo antes de o instalador tomar o lugar do app.
         .on_before_exit(move || {
-            crate::stop_own_daemon();
+            crate::daemon::stop_embedded();
             handle.cleanup_before_exit();
         })
         .build()
@@ -140,7 +141,7 @@ pub async fn update_install(app: AppHandle<impl tauri::Runtime>, pending: State<
         *pending.ready.lock().unwrap_or_else(|e| e.into_inner()) = Some((update, file));
         // No Windows o daemon embutido já pode ter parado: sem ele a janela não serve para nada.
         #[cfg(windows)]
-        if crate::daemon_embedded() {
+        if crate::daemon::embedded() {
             app.request_restart();
         }
         return Err(reason);

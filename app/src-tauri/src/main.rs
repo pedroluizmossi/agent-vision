@@ -4,6 +4,7 @@
 mod browser;
 #[cfg(target_os = "linux")]
 mod cef_poll;
+mod daemon;
 #[cfg(target_os = "linux")]
 mod helpers;
 mod links;
@@ -17,20 +18,14 @@ mod update;
 
 use std::process::ExitCode;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use tauri::{Emitter, RunEvent, WindowEvent};
 
-/// O app subiu o daemon embutido, que termina junto com ele.
-static EMBEDDED: AtomicBool = AtomicBool::new(false);
 /// Controle do pedido de fechar pendente enquanto a UI decide se pede confirmação.
 static CLOSE_GUARD: Mutex<CloseGuard> = Mutex::new(CloseGuard::new(CLOSE_GRACE));
 /// Sem resposta da UI nesse tempo (webview travado), o segundo pedido fecha direto.
 const CLOSE_GRACE: Duration = Duration::from_secs(3);
-/// Folga, além de `AV_SERVICE_STOP_SECS`, para o daemon embutido terminar ao fechar o app.
-/// Cobre o prazo das CLIs das tarefas (5 s) e o das conexões abertas (2 s) no `serve`.
-const SHUTDOWN_EXTRA: Duration = Duration::from_secs(8);
 
 /// Decide se um pedido de fechamento da janela deve ser interceptado para a UI confirmar.
 /// Se a UI não confirmar recebimento (`ack`) dentro do prazo de graça, um segundo pedido fecha
@@ -58,104 +53,6 @@ impl CloseGuard {
     fn ack(&mut self) {
         self.asked_at = None;
     }
-}
-
-/// O daemon que o app subiu: o `serve` no próprio processo, o sinal de desligar e o aviso de que ele
-/// terminou.
-struct OwnDaemon {
-    stop: tokio::sync::oneshot::Sender<()>,
-    done: std::sync::mpsc::Receiver<()>,
-    wait: Duration,
-}
-
-impl OwnDaemon {
-    /// Desliga o daemon que o app subiu pelo caminho normal do `serve`, que para os serviços e as CLIs
-    /// das tarefas pela árvore de processos (no Unix, o grupo: `SIGTERM`, `SIGKILL` depois do prazo; no
-    /// Windows, o Job Object). Sem isso, os processos dos serviços ficariam órfãos. Espera no máximo o
-    /// prazo de parada mais uma folga: um cliente que segura uma conexão aberta não pode prender o
-    /// fechamento.
-    fn stop(self) {
-        let OwnDaemon { stop, done, wait } = self;
-        // O `serve` já terminou (falhou ao subir): não há o que parar.
-        if stop.send(()).is_err() {
-            return;
-        }
-        tracing::info!("parando o daemon embutido e os serviços");
-        if done.recv_timeout(wait).is_err() {
-            tracing::warn!("o daemon embutido não terminou em {wait:?}; fechando assim mesmo");
-        }
-    }
-}
-
-static OWN_DAEMON: Mutex<Option<OwnDaemon>> = Mutex::new(None);
-
-/// Token mestre da API do daemon, lido (ou criado) antes de o daemon embutido subir.
-struct DaemonToken(String);
-
-/// A UI pede o token para falar com o daemon (cabeçalho `Authorization` e subprotocolo dos
-/// WebSockets). Só a janela do app chama comandos do Tauri.
-#[tauri::command]
-fn daemon_token(token: tauri::State<'_, DaemonToken>) -> String {
-    token.0.clone()
-}
-
-/// A UI pergunta se o daemon é o que o app subiu (o embutido): as tarefas dele param quando o app
-/// fecha, e a UI avisa antes da hora de fechar. O `setup` decide isso antes de a janela carregar,
-/// então a resposta não muda durante a vida do app.
-#[tauri::command]
-fn daemon_embedded() -> bool {
-    EMBEDDED.load(Ordering::Relaxed)
-}
-
-fn stop_own_daemon() {
-    if let Some(daemon) = OWN_DAEMON.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        daemon.stop();
-    }
-}
-
-/// Lê a configuração do daemon e o token mestre. Fica fora do `setup`, onde um erro vira um panic do Tauri com o CEF
-/// já no ar.
-fn daemon_config() -> anyhow::Result<av_daemon::Config> {
-    let mut config = av_daemon::Config::from_env()?;
-    // Síncrono, antes do daemon embutido: ele e a UI usam o mesmo token, sem corrida com o
-    // `serve` criando o arquivo. Com um daemon já rodando, é o arquivo que ele criou.
-    config.token = av_daemon::token::load_or_create(&config.db_path)?;
-    Ok(config)
-}
-
-/// Usa um daemon já rodando (ex.: `av daemon`) ou sobe um embutido, que vive enquanto o app estiver
-/// aberto. Devolve o token mestre.
-fn start_daemon(mut config: av_daemon::Config) -> String {
-    use std::net::TcpStream;
-    let token = config.token.clone();
-    if TcpStream::connect_timeout(&config.addr, Duration::from_millis(300)).is_ok() {
-        tracing::info!(addr = %config.addr, "usando daemon existente");
-        return token;
-    }
-    EMBEDDED.store(true, Ordering::Relaxed);
-    // Quem desliga o embutido é o app: `av daemon stop` deixaria a janela sem daemon.
-    config.api_shutdown = false;
-    let (stop, stopped) = tokio::sync::oneshot::channel();
-    let (finished, done) = std::sync::mpsc::channel();
-    let wait = Duration::from_secs(config.service_stop_secs) + SHUTDOWN_EXTRA;
-    *OWN_DAEMON.lock().unwrap_or_else(|e| e.into_inner()) = Some(OwnDaemon { stop, done, wait });
-    // Pilha: o `serve` roda numa task do runtime do Tauri, nunca na thread principal (no Windows, 1 MiB).
-    // O `spawn` guarda o futuro no heap, e as threads do tokio têm 2 MiB em todo sistema, como no Linux.
-    // O `av` precisa de `/STACK` (`crates/cli/build.rs`) porque o `#[tokio::main]` roda o futuro do
-    // `main`, com o `serve` dentro, na pilha da thread principal; aqui isso não acontece.
-    tauri::async_runtime::spawn(async move {
-        // Só desliga com o sinal; o `Sender` fica guardado até a saída do app.
-        let shutdown = async move {
-            if stopped.await.is_err() {
-                std::future::pending::<()>().await;
-            }
-        };
-        if let Err(e) = av_daemon::serve(config, shutdown).await {
-            startup::daemon_failed(&e);
-        }
-        let _ = finished.send(());
-    });
-    token
 }
 
 /// A UI recebeu o pedido de fechar: está viva, então o próximo pedido volta a perguntar.
@@ -237,6 +134,10 @@ fn allow_loopback(window: &tauri::WebviewWindow) -> tauri::Result<()> {
 fn main() -> ExitCode {
     #[cfg(target_os = "linux")]
     helpers::die_with_the_app();
+    // Antes do CEF, que toma o processo para ele.
+    if daemon::requested() {
+        return daemon::run();
+    }
     run()
 }
 
@@ -255,7 +156,7 @@ fn run() -> ExitCode {
         Ok(display) => display,
         Err(problem) => return startup::fail(&problem, None),
     };
-    let config = match daemon_config() {
+    let config = match daemon::config() {
         Ok(config) => config,
         Err(e) => {
             return startup::fail("A configuração do daemon não pôde ser lida.", Some(&e));
@@ -280,7 +181,8 @@ fn run() -> ExitCode {
         .manage(update::Pending::default())
         .manage(renderer)
         .invoke_handler(browser::only_ui(tauri::generate_handler![
-            links::open_url, logs::ui_report, logs::open_logs, close_ack, confirm_close, daemon_token, daemon_embedded,
+            links::open_url, logs::ui_report, logs::open_logs, close_ack, confirm_close,
+            daemon::daemon_token, daemon::daemon_embedded, daemon::daemon_start,
             memory::app_memory_breakdown,
             renderer::cef_renderer_status, renderer::set_cef_renderer,
             update::update_support, update::update_download, update::update_install,
@@ -295,10 +197,9 @@ fn run() -> ExitCode {
             if !CLOSE_GUARD.lock().unwrap_or_else(|e| e.into_inner()).should_intercept(Instant::now()) {
                 return;
             }
-            // A UI decide: tarefas e serviços do daemon embutido pedem confirmação.
+            // A UI decide: com algo rodando, ela pergunta se continua sem a janela ou se para.
             api.prevent_close();
-            let embedded = EMBEDDED.load(Ordering::Relaxed);
-            if let Err(e) = window.emit("av://close-requested", serde_json::json!({ "embedded": embedded })) {
+            if let Err(e) = window.emit("av://close-requested", serde_json::json!({ "embedded": daemon::embedded() })) {
                 tracing::warn!("não deu para avisar a UI do fechamento: {e}");
             }
         })
@@ -306,8 +207,8 @@ fn run() -> ExitCode {
             use tauri::Manager;
             #[cfg(target_os = "linux")]
             cef_poll::install();
-            let token = start_daemon(config);
-            app.manage(DaemonToken(token));
+            app.manage(daemon::Daemon(config.clone()));
+            daemon::start(config);
             if let Err(e) = allow_loopback(&logs::ui_window(app)?) {
                 tracing::warn!("não deu para liberar o acesso da janela ao daemon: {e}");
             }
@@ -318,7 +219,7 @@ fn run() -> ExitCode {
     // O GTK já abriu a conexão dele.
     #[cfg(target_os = "linux")]
     drop(display);
-    // O daemon embutido só sobe no `setup`, que roda depois daqui: não há o que parar.
+    // O daemon só abre no `setup`, que roda depois daqui: não há o que parar.
     let app = match app {
         Ok(app) => app,
         Err(e) if startup::already_open(&e) => {
@@ -330,7 +231,8 @@ fn run() -> ExitCode {
     app.run(|_app, event| {
         if let RunEvent::Exit = event {
             logs::closing();
-            stop_own_daemon();
+            // O daemon do app segue rodando; só o embutido termina aqui.
+            daemon::stop_embedded();
             #[cfg(target_os = "linux")]
             monitor::restore();
         }
@@ -363,39 +265,5 @@ mod tests {
         assert!(guard.should_intercept(t0));
         guard.ack();
         assert!(guard.should_intercept(t0 + Duration::from_millis(200)));
-    }
-
-    #[test]
-    fn stop_daemon_embutido_envia_sinal_e_aguarda_termino() {
-        let (stop, mut stopped) = tokio::sync::oneshot::channel();
-        let (finished, done) = std::sync::mpsc::channel();
-        let daemon = OwnDaemon { stop, done, wait: Duration::from_secs(1) };
-
-        let handle = std::thread::spawn(move || daemon.stop());
-        // Aguarda o sinal de desligar chegar e sinaliza término limpo.
-        while stopped.try_recv().is_err() {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        finished.send(()).unwrap();
-        handle.join().unwrap();
-    }
-
-    #[test]
-    fn stop_daemon_embutido_nao_trava_quando_ja_encerrou_ou_da_timeout() {
-        // Caso 1: `serve` já terminou (receiver descartado) — retorna imediatamente.
-        let (stop, stopped) = tokio::sync::oneshot::channel();
-        drop(stopped);
-        let (_finished, done) = std::sync::mpsc::channel();
-        let start = Instant::now();
-        OwnDaemon { stop, done, wait: Duration::from_secs(5) }.stop();
-        assert!(start.elapsed() < Duration::from_secs(1));
-
-        // Caso 2: `serve` recebe o sinal mas não termina dentro do prazo — respeita o timeout.
-        let (stop, _stopped) = tokio::sync::oneshot::channel();
-        let (_finished, done) = std::sync::mpsc::channel();
-        let start = Instant::now();
-        OwnDaemon { stop, done, wait: Duration::from_millis(50) }.stop();
-        assert!(start.elapsed() >= Duration::from_millis(40));
-        assert!(start.elapsed() < Duration::from_secs(1));
     }
 }

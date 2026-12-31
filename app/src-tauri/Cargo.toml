@@ -18,9 +18,9 @@ tauri-runtime-cef = "3.0.0-alpha.8"
 tauri-runtime = "3.0.0-alpha.6"
 tauri-plugin-dialog = { version = "3.0.0-alpha.4", default-features = false, features = ["xdg-portal"] }
 tauri-plugin-notification = "3.0.0-alpha.3"
-tokio = { version = "1", features = ["sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
 tracing = "0.1"
-# O daemon embutido (`start_daemon` em `src/main.rs`), no Linux e no Windows.
+# O daemon, que é este mesmo executável sem a janela (`src/daemon.rs`).
 av-core = { workspace = true }
 av-daemon = { workspace = true }
 # A regra dos endereços do Navegador (`src/browser.rs`), a mesma do plugin.
