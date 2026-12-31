@@ -5,6 +5,8 @@ import { panelsAsText } from "./agent-panel-text";
 import { asksUser } from "./asked-question";
 import { requestSummary, splitCommandResults } from "./command-results";
 import { type DaemonNote, daemonNote } from "./daemon-notes";
+import { outcomeText } from "./outcome";
+import { splitScreen } from "./screen-line";
 import { taskName } from "./task-name";
 import { hasOpenPermission, messageText, metadataOf, turnOf } from "./transcript";
 
@@ -149,12 +151,15 @@ export function entryPreview(entry: IndexEntry, messages: ReadonlyArray<UIMessag
 
 const folded = new WeakMap<UIMessage, string>();
 
-/** O texto que a busca lê. Dos comandos que foram com o pedido entra o que o cartão mostra fechado, não o resultado. */
+/** O texto que a busca lê. Dos comandos que foram com o pedido entra o que o cartão mostra fechado, não o resultado; da tela atual, nada. */
 function searchable(message: UIMessage): string {
   const whole = messageText(message);
   if (message.role !== "user") return panelsAsText(whole);
-  const { text, results } = splitCommandResults(whole);
-  return [text, ...results.map((r) => r.command)].join("\n");
+  const { text: sent, results } = splitCommandResults(whole);
+  const { text } = splitScreen(sent);
+  const note = daemonNote(text);
+  const own = !note ? [text] : note.note === "answer" ? [note.question, note.text] : [note.text, outcomeText(text)];
+  return [...own, ...results.map((r) => r.command)].join("\n");
 }
 
 /** As mensagens cujo texto (pedidos e respostas) tem `query`, na ordem da conversa. */

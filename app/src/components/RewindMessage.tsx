@@ -7,7 +7,7 @@ import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, 
 import { CheckIcon, HistoryIcon, Undo2Icon } from "lucide-react";
 import { AGENT_LABEL, api, isIdle, type AgentKind, type Task } from "@/api";
 import { useAgentFeature } from "@/lib/daemon";
-import type { WorkspaceUpdate } from "@/lib/task-workspace";
+import { returnToDraft, type WorkspaceUpdate } from "@/lib/task-workspace";
 
 type Scope = { id: string; agent: AgentKind; restore: (text: string) => void };
 const Rewind = createContext<Scope | null>(null);
@@ -25,7 +25,7 @@ export function RewindScope({ task, update, children }: { task?: Task; update: W
   const value = useMemo<Scope | null>(() => able && id && agent ? {
     id, agent,
     // O que já estava escrito no campo fica, depois da mensagem que voltou.
-    restore: (text) => latest.current((state) => ({ ...state, message: [text, state.message.trim()].filter(Boolean).join("\n\n") })),
+    restore: (text) => latest.current((state) => returnToDraft(state, text, "before")),
   } : null, [able, id, agent]);
   return <Rewind.Provider value={value}>{children}</Rewind.Provider>;
 }

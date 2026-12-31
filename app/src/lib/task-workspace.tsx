@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Task } from "@/api";
 import { zoomBy } from "@/lib/file-zoom";
+import { splitScreen } from "@/lib/screen-line";
 import { loadUserSettings } from "@/lib/user-settings";
 
 export type FileMode = "diff" | "view";
@@ -16,9 +17,19 @@ export interface FileTab {
   zoom?: number;
 }
 
+/**
+ * A linha da tela atual de uma mensagem que voltou ao campo: não aparece ali e vai de novo no reenvio. `left`: o texto que saiu do
+ * campo com ela, para ela seguir só com ele.
+ */
+interface HeldScreen {
+  line: string;
+  left?: string;
+}
+
 export interface Workspace {
   filesOpen: boolean;
   message: string;
+  screen?: HeldScreen;
   tab: string;
   /** Arquivos abertos no editor, na ordem das abas. */
   files: FileTab[];
@@ -54,11 +65,14 @@ function readItem(raw: unknown): StoredWorkspace | null {
     .map(({ path, mode, preview, zoom }) => ({
       path, mode, ...(typeof preview === "boolean" && { preview }), ...(typeof zoom === "number" && Number.isFinite(zoom) && { zoom: zoomBy(zoom) }),
     }));
+  const screen = isRecord(raw.screen) && typeof raw.screen.line === "string"
+    ? { line: raw.screen.line, ...(typeof raw.screen.left === "string" && { left: raw.screen.left }) } : undefined;
   const unique = files.filter((file, index) => files.findIndex((other) => other.path === file.path) === index);
   const active = typeof raw.active === "string" && unique.some((file) => file.path === raw.active) ? raw.active : null;
   return {
     filesOpen: raw.filesOpen === true,
     message: typeof raw.message === "string" ? raw.message : "",
+    ...(screen && { screen }),
     tab: typeof raw.tab === "string" ? raw.tab : "changed",
     files: unique,
     active,
@@ -213,8 +227,40 @@ export function useTaskWorkspaceUpdate(task: Task) {
 export function useTaskDraft(task: Task) {
   const { subscribe, read, update } = useWorkspaceAccess(task.id, taskTab(task));
   const text = useSyncExternalStore(subscribe, () => read().message);
-  const setText = (message: string) => update((state) => ({ ...state, message }));
+  const setText = (message: string) => update((state) => writeDraft(state, message));
   return { text, setText };
+}
+
+/** O campo muda. Vazio, ele diz com que texto a linha guardada saiu; outra mensagem começada do zero não a leva. */
+function writeDraft(state: Workspace, message: string): Workspace {
+  const { screen, ...rest } = state;
+  if (!screen) return { ...rest, message };
+  const before = state.message.trim();
+  if (!message.trim()) return { ...rest, message, screen: before ? { line: screen.line, left: before } : screen };
+  if (!before && screen.left !== undefined && !message.includes(screen.left)) return { ...rest, message };
+  return { ...rest, message, screen: { line: screen.line } };
+}
+
+/** Uma mensagem enviada volta ao campo, antes ou depois do que já estava escrito nele: só o texto, com a linha da tela guardada. */
+export function returnToDraft(state: Workspace, sent: string, place: "before" | "after"): Workspace {
+  const { text, screen } = splitScreen(sent);
+  const current = state.message.trim();
+  const message = (place === "before" ? [text, current] : [current, text]).filter(Boolean).join("\n\n");
+  return { ...state, message, ...(screen && { screen: { line: screen.line } }) };
+}
+
+/** A linha da tela que o texto enviado leva: `take` a tira do rascunho e `keep` a devolve se o envio não deu certo. */
+export function useHeldScreen(task: Task) {
+  const { read, update } = useWorkspaceAccess(task.id, taskTab(task));
+  return {
+    take: (text: string): string | null => {
+      const { message, screen } = read();
+      if (!screen?.left || message.trim() || (text !== screen.left && !text.startsWith(`${screen.left}\n\n`))) return null;
+      update(({ screen: _, ...state }) => state);
+      return screen.line;
+    },
+    keep: (line: string, left: string) => update((state) => ({ ...state, screen: { line, left } })),
+  };
 }
 
 /** A resposta que está sendo escrita na tela de uma sessão local: fica com ela até virar a primeira mensagem do chat. */

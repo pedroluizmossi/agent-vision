@@ -296,7 +296,7 @@ chaves com o prefixo `av.`:
 | `lib/tool-windows.ts` | `av.layout.windows` | Posição, visibilidade, flutuar e tela cheia das janelas de ferramentas. |
 | `components/PluginWindows.tsx` | `av.layout.pluginWindows` | As telas de plugin abertas em cada lado. |
 | `lib/bottom-panel.ts` | `av.layout.panel` | Abas abertas do painel inferior. |
-| `lib/task-workspace.tsx` | `av.workspace` | Abas de arquivos, por tarefa ou projeto, e mensagem não enviada, por tarefa ou sessão local. |
+| `lib/task-workspace.tsx` | `av.workspace` | Abas de arquivos, por tarefa ou projeto, e mensagem não enviada, por tarefa ou sessão local, com a tela atual da que voltou ao campo. |
 | `lib/file-drafts.ts` | `av.drafts` | O texto dos arquivos editados e ainda não salvos, até salvar, descartar ou fechar a aba. |
 | `lib/sidebar-state.ts` | `av.sidebar` | Projetos expandidos, seções recolhidas, pastas ocultas (caminho e hora), filtro de sessões e última tela. |
 | `lib/work-items.ts` | `av.workItems` | Projeto, fonte, filtros, agrupamento e grupos recolhidos da janela Work Items. |

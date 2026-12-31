@@ -1,5 +1,5 @@
 import type { PanelRefusal } from "./agent-panel";
-import { splitCommandResults } from "./command-results";
+import { isDaemonText, ownText } from "./own-text";
 import type { MessagePart, UIMessage } from "@tanstack/ai";
 import type {
   CommandDetail,
@@ -606,7 +606,8 @@ export function userHistory(messages: ReadonlyArray<UIMessage>): string[] {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
     if (m.role !== "user") continue;
-    const text = splitCommandResults(messageText(m)).text.trim();
+    const whole = messageText(m);
+    const text = isDaemonText(whole) ? "" : ownText(whole).trim();
     if (text && !seen.has(text)) {
       seen.add(text);
       out.push(text);

@@ -185,6 +185,16 @@ describe("userHistory", () => {
     ]);
     expect(userHistory(messages)).toEqual(["a", "b"]);
   });
+
+  test("só o que o usuário escreveu, sem a tela atual, o começo da resposta e o que o daemon mandou", () => {
+    seq = 0;
+    const messages = eventsToMessages(task, [
+      ev({ type: "user_message", text: "manda\n\n[Tela atual: Início (/)]" }),
+      ev({ type: "user_message", text: 'Resposta à pergunta #1 ("Pode?"): A) Sim' }),
+      ev({ type: "user_message", text: "[agent-vision] O usuário aprovou: Delegar X.\n\nResultado:\n{}" }),
+    ]);
+    expect(userHistory(messages)).toEqual(["Sim", "manda"]);
+  });
 });
 
 describe("sessão viva: pedidos de permissão, turno da CLI e avisos", () => {

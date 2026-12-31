@@ -12,6 +12,7 @@ import { useAgents, useSubmitTask, useTask } from "@/lib/daemon";
 import { clearDraft, useDraftState, useDropEmptyDraft } from "@/lib/drafts";
 import { useRunChoice } from "@/lib/run-choice";
 import { useScreenContext, type ScreenContext } from "@/lib/screen-context";
+import { withScreen as addScreen } from "@/lib/screen-line";
 import { useUserSettings } from "@/lib/settings-context";
 import { useShownConversation } from "@/lib/shown-conversation";
 import { ChatView } from "./ChatView";
@@ -52,13 +53,9 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
   const conversation = chatId && chat.data ? chat.data : null;
   useShownConversation(conversation?.id);
   const screen = useScreenContext(chatId);
-  // A mesma tela não se repete a cada mensagem: só vai de novo quando muda.
-  const told = useRef<string | null>(null);
-  const decorate = (text: string) => {
-    if (!withScreen || !screen || told.current === screen.line) return text;
-    told.current = screen.line;
-    return text + "\n\n" + screen.line;
-  };
+  // A mesma tela não se repete a cada mensagem: só vai de novo quando muda, ou quando saiu da conversa com uma volta.
+  const decorate = (text: string, told: string | null = null) =>
+    withScreen && screen && told !== screen.line ? addScreen(text, screen.line) : text;
 
   // Flutuando, fica presa no canto inferior direito com tamanho próprio; encaixada, ocupa a posição.
   const floating = useToolWindow()?.floating ?? true;
@@ -83,7 +80,7 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
         <div className="ms-auto flex items-center">
           {conversation && (
             <Button className={ghost} aria-label={t("help.newConversation")} title={t("help.newConversation")}
-              onClick={() => { told.current = null; setChatId(null); }}>
+              onClick={() => setChatId(null)}>
               <PlusIcon aria-hidden className="size-4" />
             </Button>
           )}
@@ -97,7 +94,7 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
       <div className="min-h-0 flex-1">
         {conversation
           ? <ChatView task={conversation} compact decorate={decorate} />
-          : <NewQuestion screen={withScreen ? screen : null} decorate={decorate} onFailed={() => { told.current = null; }} onStarted={setChatId} />}
+          : <NewQuestion screen={withScreen ? screen : null} decorate={decorate} onStarted={setChatId} />}
       </div>
     </section>
   );
@@ -175,11 +172,9 @@ const suggestionsFor = (screen: ScreenContext | null) => [
   ...(screen ? ["help.suggestion." + screen.kind] : []), "help.suggestion.waiting", "help.suggestion.ask", "help.suggestion.schedule",
 ];
 
-function NewQuestion({ screen, decorate, onFailed, onStarted }: {
+function NewQuestion({ screen, decorate, onStarted }: {
   screen: ScreenContext | null;
   decorate: (text: string) => string;
-  /** O envio não saiu: a tela precisa ir de novo na próxima. */
-  onFailed: () => void;
   onStarted: (taskId: string) => void;
 }) {
   const { t } = useTranslation();
@@ -216,7 +211,6 @@ function NewQuestion({ screen, decorate, onFailed, onStarted }: {
       clearDraft(HELP_DRAFT);
       onStarted(task.id);
     } catch (e) {
-      onFailed();
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setSending(false);

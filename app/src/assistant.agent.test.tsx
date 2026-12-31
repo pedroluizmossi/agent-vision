@@ -717,6 +717,7 @@ test("o fim de um pedido aprovado é uma linha que abre, e não o texto cru do d
   const row = await screen.findByRole("button", { name: /Aprovado · Cadastrar o projeto Loja/ });
   expect(screen.queryByText(/Resultado:/)).toBeNull();
   fireEvent.click(row);
-  expect(await screen.findByText(/"id":"abc"/)).toBeTruthy();
+  expect(await screen.findByText("Cadastrar o projeto Loja em /home/dev/loja", { selector: "p" })).toBeTruthy();
+  expect(screen.queryByText(/"id"/)).toBeNull();
   expect(screen.queryByText(/\[agent-vision\]/)).toBeNull();
 });

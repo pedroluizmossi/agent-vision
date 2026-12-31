@@ -3,7 +3,10 @@ import { isIdle, type Attachment, type Autonomy, type Task, type TaskEvent } fro
 import { agentStartup } from "./agent-startup";
 import { useAnswerQuestion, useSendMessage, useTaskPartialMode } from "@/lib/daemon";
 import { isCommand } from "@/lib/slash-commands";
+import { splitCommandResults } from "@/lib/command-results";
+import { splitScreen, withScreen } from "@/lib/screen-line";
 import { useUserSettings } from "@/lib/settings-context";
+import { useHeldScreen } from "@/lib/task-workspace";
 import { createTranscript, messageText, metadataOf, updateTranscript, userHistory, type TranscriptMessage } from "@/lib/transcript";
 
 /** Opções de um envio imediato: valem do turno em diante. */
@@ -98,6 +101,7 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
   const lastRequest = useMemo(() => lastUserRequest(base), [base]);
   const send = useSendMessage();
   const answer = useAnswerQuestion();
+  const held = useHeldScreen(task);
   const { messageDuringTurn } = useUserSettings();
   // Envio otimista: exibe a bolha do usuário e o estado rodando na hora, até o `user_message` real chegar do daemon.
   const [optimistic, setOptimistic] = useState<{
@@ -133,8 +137,14 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
     history,
     lastRequest,
     sending: send.isPending || answer.isPending,
-    /** `question`: o número da pergunta registrada que esta mensagem responde. */
-    send: async (text: string, attachments: Attachment[] = [], options: TurnOptions = {}, question?: number) => {
+    /**
+     * `question`: o número da pergunta registrada que esta mensagem responde. `decorate` junta ao texto o que acompanha a mensagem
+     * (a tela atual), menos num comando, na resposta a uma pergunta e na que já leva a tela em que foi escrita.
+     */
+    send: async (written: string, attachments: Attachment[] = [], options: TurnOptions = {}, question?: number, decorate?: (text: string) => string) => {
+      const bare = question != null || written.trimStart().startsWith("/") || !!splitScreen(splitCommandResults(written).text).screen;
+      const line = bare ? null : held.take(written);
+      const text = line ? withScreen(written, line) : bare || !decorate ? written : decorate(written);
       if (!running) {
         setOptimistic({
           taskId: task.id,
@@ -164,6 +174,7 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
         return await send.mutateAsync({ ...message, ...(running ? { queue: true } : {}) });
       } catch (err) {
         setOptimistic(null);
+        if (line) held.keep(line, written);
         throw err;
       }
     },

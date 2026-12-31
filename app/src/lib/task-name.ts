@@ -1,5 +1,6 @@
 import i18next from "i18next";
 import type { Task } from "@/api";
+import { splitScreen } from "./screen-line";
 import { itemNumber } from "./work-item-sources";
 
 type Named = Pick<Task, "prompt" | "title"> & Partial<Pick<Task, "source" | "parent_id" | "meta">>;
@@ -30,5 +31,5 @@ export function taskName(task: Named): string {
 
 /** O nome onde cabem algumas linhas: sem nome próprio, o pedido inteiro. */
 export function taskHeading(task: Named): string {
-  return ownTitle(task) || itemTitle(task) || task.prompt;
+  return ownTitle(task) || itemTitle(task) || splitScreen(task.prompt).text;
 }

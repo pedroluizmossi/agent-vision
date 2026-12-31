@@ -24,7 +24,8 @@ descobrir por que algo não funciona ou pedir que ele cuide de uma tarefa ou con
   assistente. Se falta só o login de uma CLI, **Fazer login** abre um terminal com o comando. Isso funciona mesmo sem nenhuma CLI de agent
   instalada, e a lista é a mesma da [aba Sistema](../../referencia/configuracoes-do-app.md#o-que-a-aba-mostra) e do `av doctor`.
 - **A tela atual:** a mensagem leva o nome da tela, da tarefa ou do projeto aberto, para "esta tarefa" fazer sentido. O topo do painel mostra o
-  que vai, e um clique ali desliga.
+  que vai, e um clique ali desliga. Na conversa, ela aparece numa linha embaixo da sua mensagem (**Em: …**), que abre a tela, a tarefa ou o
+  projeto. O que já não existe fica só com o nome. A mesma tela não se repete a cada mensagem.
 - **Respostas pela documentação:** ele procura na documentação da sua versão e termina com links que abrem a tela ou a seção certa.
 - **Toda mudança espera o seu clique:** a conversa aberta por aqui começa no nível [**Perguntar**](#níveis), mesmo que o padrão das
   Configurações seja o total. Você muda o nível na própria conversa.
@@ -399,6 +400,10 @@ execução devolveu. O item só aparece depois da primeira mudança respondida.
 
 **Mudanças do assistente**, acima do campo, aparece só quando há um pedido esperando você ou um plano para acompanhar. Na conversa
 que chamou o `@assistente`, na orquestração direta e na execução de um bot, a lista fica ali em cima, em **Histórico**.
+
+O fim de um pedido que esperava você também aparece na conversa, numa linha: **Aprovado**, **Aprovado, mas falhou**, **Recusado** ou
+**Venceu**. Se ele abriu ou mudou uma tarefa, **Abrir tarefa** leva a ela. Aberta, a linha mostra o projeto, o agent e o estado de agora, ou a
+causa da falha.
 
 ## O que ainda não faz
 

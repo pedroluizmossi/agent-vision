@@ -58,8 +58,9 @@ import { taskDraftScope, useDraftState } from "@/lib/drafts";
 import { currentWrapUp } from "@/lib/suggestions";
 import { SuggestedTasks } from "./SuggestedTasks";
 import { WrapUpCard } from "./WrapUpCard";
-import { useTaskDraft } from "@/lib/task-workspace";
+import { returnToDraft, useTaskDraft, useTaskWorkspaceUpdate } from "@/lib/task-workspace";
 import { catalogName } from "@/lib/model-variants";
+import { ownText, returnedText } from "@/lib/own-text";
 import { answeredAsChosen, changedOptions, NO_OPTIONS, queuedEffort, type LastRequest, type TurnOptions } from "@/lib/task-chat";
 import { registerComposeFiles } from "@/lib/mcp-apps";
 import { ComposerLine, LineAutonomy } from "./ComposerLine";
@@ -152,7 +153,10 @@ export function Composer({
     const current = textRef.current;
     setText(current.trim() ? `${current.trimEnd()}\n\n${extra}` : extra);
   };
-  const stopper = useStop(task, appendText);
+  // Uma mensagem que sai da fila volta sem a linha da tela, que o rascunho guarda para o reenvio.
+  const updateDraft = useTaskWorkspaceUpdate(task);
+  const takeBack = (sent: string) => updateDraft((state) => returnToDraft(state, sent, "after"));
+  const stopper = useStop(task, takeBack);
   const formRef = useRef<HTMLFormElement>(null);
   const stopRef = useRef(stopper.stop);
   stopRef.current = stopper.stop;
@@ -372,7 +376,7 @@ export function Composer({
           if (!textRef.current.includes(draft)) appendText(draft);
           requestAnimationFrame(() => formRef.current?.querySelector("textarea")?.focus());
         }} />}
-        <QueueList task={task} onEdit={appendText} />
+        <QueueList task={task} onEdit={takeBack} />
         {toAssistant != null && !mentioned && !blocked && (
           <p className="text-muted-fg text-xs">{t("assistant.mention.asks")}</p>
         )}
@@ -553,10 +557,7 @@ export function useActiveSubtasks(task: Task): boolean {
   return tree.some((other) => other.id !== task.id && !isSettled(other.status) && isBelow(tree, other, task.id));
 }
 
-/** O que volta da fila para o campo: o resultado dos comandos volta à lista de pendentes, no daemon. */
-const ownText = (message: string) => splitCommandResults(message).text;
-
-function useStop(task: Task, appendText: (text: string) => void) {
+function useStop(task: Task, takeBack: (text: string) => void) {
   const { t } = useTranslation();
   const cancel = useCancelTask();
   const unqueue = useUnqueueMessage();
@@ -572,8 +573,8 @@ function useStop(task: Task, appendText: (text: string) => void) {
         // enviado duas vezes.
         const results = await Promise.allSettled(back.map((item) => unqueue.mutateAsync({ id: task.id, item: item.id })));
         const removed = back.filter((_, i) => results[i].status === "fulfilled");
-        const joined = removed.map((item) => ownText(item.text)).filter((text) => text.trim()).join("\n\n");
-        if (joined) appendText(joined);
+        const joined = returnedText(removed.map((item) => item.text));
+        if (joined) takeBack(joined);
         const refused = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
         if (refused) toast.error(t("task.queue.error"), { description: refused.reason instanceof Error ? refused.reason.message : String(refused.reason) });
       }
@@ -704,7 +705,7 @@ function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => voi
               <QueueButton
                 label={t("task.queue.edit")}
                 disabled={busy}
-                onClick={() => unqueue.mutateAsync({ id: task.id, item: item.id }).then(() => onEdit(ownText(item.text)), failed)}
+                onClick={() => unqueue.mutateAsync({ id: task.id, item: item.id }).then(() => onEdit(returnedText([item.text])), failed)}
               >
                 <PencilIcon aria-hidden className="size-3.5" />
               </QueueButton>
@@ -722,10 +723,11 @@ function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => voi
 /** O texto na fila, com o resultado dos comandos que vai junto dito em poucas palavras. */
 function QueuedText({ text: whole }: { text: string }) {
   const { t } = useTranslation();
-  const { text, results } = splitCommandResults(whole);
+  const { results } = splitCommandResults(whole);
+  const text = ownText(whole);
   return (
     <>
-      <span className="min-w-0 flex-1 truncate" title={whole}>{text || results.map((r) => r.command.trim()).join(", ")}</span>
+      <span className="min-w-0 flex-1 truncate" title={text}>{text || results.map((r) => r.command.trim()).join(", ")}</span>
       {results.length > 0 && <span className="text-muted-fg shrink-0 text-xs">{t("commandResults.queued", { count: results.length })}</span>}
     </>
   );
