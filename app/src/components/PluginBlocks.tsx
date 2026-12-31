@@ -31,7 +31,9 @@ export default function PluginBlocks({ blocks, busy, send, dismiss, plugin, proj
   dismiss?: () => void;
   plugin?: string;
   projectId?: string;
-  blocks: PluginBlock[]; busy: boolean; send: (input: PluginInteraction) => void;
+  blocks: PluginBlock[]; busy: boolean;
+  /** `sent` só roda quando o plugin responde sem erro. */
+  send: (input: PluginInteraction, sent?: () => void) => void;
 }) {
   const { t } = useTranslation();
   return blocks.map((block, index) => {
@@ -163,9 +165,11 @@ export default function PluginBlocks({ blocks, busy, send, dismiss, plugin, proj
           onSubmit={(e) => {
             e.preventDefault();
             e.stopPropagation();
-            const data = new FormData(e.currentTarget);
-            if (block.inline) e.currentTarget.reset();
-            send({ id: block.id, values: Object.fromEntries(block.inputs.map((f) => [f.id, String(data.get(f.id) ?? "")])) });
+            const form = e.currentTarget;
+            const data = new FormData(form);
+            // O formulário em linha esvazia para o próximo só depois que o plugin aceita: numa falha, o texto fica.
+            send({ id: block.id, values: Object.fromEntries(block.inputs.map((f) => [f.id, String(data.get(f.id) ?? "")])) },
+              block.inline ? () => form.reset() : undefined);
           }}>
           {block.inputs.map((field) => <div className="grid min-w-0 flex-1 gap-1" key={field.id}>
             {!block.inline && <span>{field.label}</span>}
