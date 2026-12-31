@@ -93,7 +93,7 @@ async fn change(s: AppState, name: String, value: Option<String>) -> ApiResult {
             Ok((result, uses.get(&target).cloned().unwrap_or_default()))
         }).await??;
         // A escrita pode ter dado certo antes de falhar a atualização do índice ou a releitura.
-        if !matches!(result, Err(VaultError::InvalidName(_) | VaultError::EmptyValue)) {
+        if !matches!(result, Err(VaultError::InvalidName(_) | VaultError::EmptyValue | VaultError::NulValue)) {
             s.connections.credentials.invalidate(&CredentialSource::Vault { name: name.clone() });
             for used in uses.iter().filter(|u| u.kind == vault::USE_CONNECTION) {
                 s.connections.forget(&used.name).await;
@@ -117,7 +117,7 @@ fn coded(status: StatusCode, code: &str, message: &str) -> Response {
 /// O erro do cofre na resposta. As mensagens nunca levam valor ([`VaultError`]).
 fn vault_error(error: VaultError) -> ApiError {
     let (status, code) = match &error {
-        VaultError::InvalidName(_) | VaultError::EmptyValue => (StatusCode::BAD_REQUEST, "invalid"),
+        VaultError::InvalidName(_) | VaultError::EmptyValue | VaultError::NulValue => (StatusCode::BAD_REQUEST, "invalid"),
         VaultError::Missing(_) => (StatusCode::NOT_FOUND, "vault_not_found"),
         VaultError::Locked => (StatusCode::LOCKED, "vault_locked"),
         VaultError::NoKeyring(_) => (StatusCode::SERVICE_UNAVAILABLE, "vault_unavailable"),

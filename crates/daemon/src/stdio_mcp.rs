@@ -230,8 +230,22 @@ impl Handler for ServerHandler {
         }
     }
 
+    /// Um servidor MCP usa `-32000` para o que quiser: sem trocar, a recusa dele pareceria uma conexão que fechou.
+    fn remote_code(&self, code: i64) -> i64 {
+        if matches!(code, rpc::CLOSED | rpc::TIMEOUT | rpc::BUSY | rpc::REFUSED) { rpc::INTERNAL } else { code }
+    }
+
     fn max_line(&self) -> usize {
         crate::mcp_client::MAX_RESPONSE_BYTES
+    }
+}
+
+/// O erro de um pedido da subida ou da lista, sem as palavras do protocolo dos plugins.
+fn reason(e: RpcError) -> String {
+    match e.code {
+        rpc::CLOSED => "o processo fechou a conexão".into(),
+        rpc::TIMEOUT => "não respondeu a tempo".into(),
+        _ => e.message,
     }
 }
 
@@ -243,7 +257,7 @@ async fn list_tools(peer: &Peer) -> Result<Vec<Value>, String> {
             Some(c) => json!({ "cursor": c }),
             None => json!({}),
         };
-        let page = peer.request("tools/list", params, STARTUP_TIMEOUT).await.map_err(|e| e.message)?;
+        let page = peer.request("tools/list", params, STARTUP_TIMEOUT).await.map_err(reason)?;
         tools.extend(page["tools"].as_array().cloned().unwrap_or_default());
         match page["nextCursor"].as_str() {
             Some(next) if !next.is_empty() => cursor = Some(next.to_owned()),
@@ -334,7 +348,7 @@ async fn start(server: Arc<Server>, label: String) {
                 STARTUP_TIMEOUT,
             )
             .await
-            .map_err(|e| e.message)?;
+            .map_err(reason)?;
         let _ = peer.notify("notifications/initialized", json!({}));
         let tools = list_tools(&peer).await?;
         Ok::<_, String>(SourceCatalog { tools, instructions: init["instructions"].as_str().map(str::to_owned), skipped: Vec::new() })
@@ -622,7 +636,7 @@ done"#;
         let quits = av_fake_cli::sh(&dir.path().join("sai"), "echo 'falta a chave' >&2\nexit 1");
         let spec = Spec { command: vec![quits.display().to_string()], env: BTreeMap::new(), cwd: None, secret: None };
         let error = pool.catalog("sai", spec, Duration::from_secs(10)).await.unwrap_err();
-        assert!(error.contains("não subiu"), "{error}");
+        assert!(error.contains("não subiu: o processo fechou a conexão") && !error.contains("plugin"), "{error}");
         // A saída fecha antes de o motivo chegar.
         let late = av_fake_cli::sh(&dir.path().join("tarde"), "exec 0<&- 1>&-\nsleep 0.02\necho 'falta a chave' >&2\nexit 1");
         let error = pool.catalog("tarde", plain_spec(late), Duration::from_secs(10)).await.unwrap_err();
@@ -722,6 +736,17 @@ done"#;
             message["params"]["requestId"].clone()
         }).collect();
         assert!(ids.len() == 2 && ids[0].is_u64() && ids[0] != ids[1], "{ids:?}");
+    }
+
+    #[tokio::test]
+    async fn recusa_do_servidor_com_codigo_do_daemon_chega_como_ele_disse() {
+        let dir = tempfile::tempdir().unwrap();
+        for code in [rpc::CLOSED, rpc::TIMEOUT] {
+            let refuse = format!(r#"printf '{{"jsonrpc":"2.0","id":%s,"error":{{"code":{code},"message":"cota esgotada"}}}}\n' "$id"; continue;"#);
+            let pool = Arc::new(StdioPool::new(Duration::from_secs(600)));
+            let error = pool.call("x", slow_call(dir.path(), &refuse), "ler", &json!({}), Duration::from_secs(10)).await.unwrap_err();
+            assert_eq!((error.message.as_str(), error.outcome), ("cota esgotada", ToolOutcome::ToolError));
+        }
     }
 
     #[tokio::test]

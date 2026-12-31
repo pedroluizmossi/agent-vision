@@ -57,6 +57,8 @@ pub(crate) enum VaultError {
     InvalidName(String),
     #[error("o valor do segredo está vazio")]
     EmptyValue,
+    #[error("o valor do segredo tem um caractere nulo, que não cabe numa variável de ambiente")]
+    NulValue,
     #[error("o segredo {0} não está definido")]
     Missing(String),
     /// Não há chaveiro neste sistema (ou ele está inacessível).
@@ -233,8 +235,11 @@ impl Vault {
 
     pub(crate) fn set(&self, name: &str, value: &str) -> Result<(), VaultError> {
         check_name(name)?;
-        if value.trim().is_empty() || value.contains('\0') {
+        if value.trim().is_empty() {
             return Err(VaultError::EmptyValue);
+        }
+        if value.contains('\0') {
+            return Err(VaultError::NulValue);
         }
         self.secrets.set(name, value)?;
         if let Some(names) = &self.names {
@@ -507,6 +512,7 @@ mod tests {
         assert_eq!(store.vault_names().unwrap().len(), 1, "trocar o valor não duplica o nome");
 
         assert!(matches!(vault.set("vazio", "  \n"), Err(VaultError::EmptyValue)));
+        assert!(matches!(vault.set("nulo", "a\0b"), Err(VaultError::NulValue)));
         assert!(!vault.exists("vazio").unwrap());
 
         vault.delete("jira").unwrap();

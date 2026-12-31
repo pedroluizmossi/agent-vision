@@ -88,6 +88,11 @@ pub trait Handler: Send + Sync + 'static {
     fn max_incoming(&self) -> usize {
         MAX_INCOMING
     }
+    /// O código de erro de uma resposta, como o daemon o entende. Quem não segue os códigos deste módulo pode usar os mesmos
+    /// números com outro sentido.
+    fn remote_code(&self, code: i64) -> i64 {
+        code
+    }
     /// Teto de uma linha que o outro lado manda.
     fn max_line(&self) -> usize {
         MAX_LINE
@@ -364,7 +369,7 @@ fn dispatch(text: &str, peer: &Peer, handler: &Arc<dyn Handler>, incoming: &Arc<
             let result = match (msg.remove("result"), msg.remove("error").filter(|e| !e.is_null())) {
                 (Some(result), None) => Ok(result),
                 (None, Some(error)) => Err(RpcError::new(
-                    error["code"].as_i64().unwrap_or(INTERNAL),
+                    handler.remote_code(error["code"].as_i64().unwrap_or(INTERNAL)),
                     error["message"].as_str().map_or_else(|| "erro sem mensagem".to_owned(), cut),
                 )),
                 _ => return Err(Dispatch::Invalid("resposta sem result nem error")),
