@@ -307,7 +307,7 @@ test("a sugestão vira uma linha com Guardar e Não, no lugar da chamada", async
   });
   renderAt();
   const note = within(await screen.findByRole("region", { name: "Regra sugerida" }));
-  expect(await note.findByText("Você disse “pode ser em PDF mesmo”.")).toBeTruthy();
+  expect(await note.findByText("Você disse “pode ser em PDF mesmo”")).toBeTruthy();
   expect(screen.queryByText(/rule_suggest/i)).toBeNull();
   fireEvent.click(await note.findByRole("button", { name: "Guardar no loja" }));
   await waitFor(() => expect(api.acceptRule).toHaveBeenCalledWith("s1", { text: undefined, owner: undefined }));
