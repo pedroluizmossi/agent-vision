@@ -460,6 +460,20 @@ test("duas janelas no navegador: só uma mostra a notificação do sistema", asy
   Reflect.deleteProperty(navigator, "locks");
 });
 
+test.each([
+  ["interpreta marcação", true, "Use Vec&lt;String&gt; se a &lt; b &amp;&amp; c, veja &lt;b&gt;isto&lt;/b&gt;"],
+  ["mostra o texto como veio", false, "Use Vec<String> se a < b && c, veja <b>isto</b>"],
+])("no app desktop, com um servidor que %s, o corpo chega legível", async (_name, markup, body) => {
+  settings({ notifyChannel: "system" });
+  const invoke = vi.fn(async (command: string) => (command === "notice_markup" ? markup : command === "daemon_embedded" ? false : null));
+  vi.stubGlobal("Notification", class { static permission = "granted"; });
+  vi.stubGlobal("__TAURI__", { core: { invoke, addPluginListener: async () => ({ unregister: async () => {} }) } });
+  await open();
+  update(running);
+  update(done(running, { summary: "Use Vec<String> se a < b && c, veja <b>isto</b>" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("plugin:notification|notify", { options: expect.objectContaining({ body }) }));
+});
+
 test("no app desktop, o clique mostra a janela e abre a tela do aviso, também depois de recarregar", async () => {
   settings({ notifyChannel: "system" });
   let tap: ((payload: unknown) => void) | undefined;

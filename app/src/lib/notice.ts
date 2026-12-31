@@ -69,14 +69,30 @@ function clip(text: string, max: number): string {
 
 const FENCE = /^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n[ \t]*\1[ \t]*(?=\n|$)|$(?![\s\S]))/gm;
 
+/** Tira os comentários HTML numa passada só: o que a retirada de um recompõe também sai, e o que não fecha vai até o fim. */
+function withoutComments(text: string): string {
+  if (!text.includes("<!--")) return text;
+  const kept: string[] = [];
+  let at = 0;
+  while (at < text.length) {
+    kept.push(text[at++]);
+    if (kept.at(-1) !== "-" || kept.slice(-4).join("") !== "<!--") continue;
+    kept.length -= 4;
+    // `<!-->` já é um comentário inteiro: os traços da abertura servem ao fim.
+    const end = text.indexOf("-->", at - 2);
+    at = end < 0 ? text.length : end + 3;
+  }
+  return kept.join("");
+}
+
 /** O começo de um texto do agent em texto puro: sem Markdown, título, código, tabela, painel nem segredo. */
 export function noticeSnippet(markdown: string, max = TEXT_MAX): string {
-  const plain = (text: string) => plainText(text
-    .replace(/<!--[\s\S]*?-->/g, "")
+  // De novo no fim: tirar o Markdown pode juntar as partes de um comentário.
+  const plain = (text: string) => withoutComments(plainText(withoutComments(text)
     .replace(/^[ \t]*(?:\|.*|(?:[-*_][ \t]*){3,})$/gm, "")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/~~/g, "")
-    .replace(/(^|[\s(])([*_])(?=\S)([^*_\n]*\S)\2(?=[\s).,;:!?]|$)/gm, "$1$3"));
+    .replace(/(^|[\s(])([*_])(?=\S)([^*_\n]*\S)\2(?=[\s).,;:!?]|$)/gm, "$1$3"))).replace(/ {2,}/g, " ").trim();
   const safe = hideSecrets(markdown);
   const prose = safe.replace(FENCE, "");
   // O título de uma seção sozinho ("Pronto") grudaria na frase seguinte.

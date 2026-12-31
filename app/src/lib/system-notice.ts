@@ -25,6 +25,9 @@ function numberOf(id: string): number {
   return hash;
 }
 
+/** No Linux, o corpo aceita marcação (`<b>`, `<a>`, `<img>`), e o plugin o manda como veio: o texto do agent viraria link ou sumiria. */
+const escapeMarkup = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
 export async function showSystemNotice(notice: Notice) {
   if (!("Notification" in window)) return;
   if (Notification.permission === "default") await Notification.requestPermission();
@@ -37,7 +40,9 @@ export async function showSystemNotice(notice: Notice) {
   let close: () => unknown;
   if (desktop) {
     const id = numberOf(notice.id);
-    await desktop.core.invoke("plugin:notification|notify", { options: { id, title, body, extra: notice.open ? { target: notice.open } : {} } });
+    // Só o servidor que interpreta marcação precisa do escape: nos outros, e no Windows, apareceria `&lt;`.
+    const markup = await desktop.core.invoke<boolean>("notice_markup").catch(() => false);
+    await desktop.core.invoke("plugin:notification|notify", { options: { id, title, body: markup ? escapeMarkup(body) : body, extra: notice.open ? { target: notice.open } : {} } });
     close = () => desktop.core.invoke("close_notice", { id }).catch(() => {});
   } else {
     // Com a mesma `tag`, duas janelas do app no navegador mostram um aviso só.

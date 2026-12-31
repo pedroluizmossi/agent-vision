@@ -134,7 +134,9 @@ test("o fim de um job pelo WebSocket avisa, mesmo sem a tela que o pediu", async
 
   FakeSocket.last!.emit("job_changed", { ...summary, status: "done", finished_at: now(), progress: { step: 3, total: 3 } });
 
-  await waitFor(() => expect(success).toHaveBeenCalledWith("Atualização de benchmarks terminou", { description: "migrar o banco" }));
+  await waitFor(() => expect(success).toHaveBeenCalledWith("Atualização de benchmarks terminou", expect.objectContaining({
+    description: "migrar o banco", data: expect.objectContaining({ open: { kind: "activity" } }),
+  })));
   expect(await screen.findByRole("button", { name: /Atividade · 2 itens rodando/ })).toBeTruthy();
 
   // Com o aviso de jobs desligado, a falha só aparece na Atividade.

@@ -15,6 +15,25 @@ test("o texto do aviso sai sem Markdown, código, tabela nem painel", () => {
   expect(noticeSnippet("Mudei snake_case_name e 2 * 3 * 4.")).toBe("Mudei snake_case_name e 2 * 3 * 4.");
 });
 
+test("nenhum comentário HTML sobra no aviso, nem o que se recompõe ou não fecha", () => {
+  expect(noticeSnippet("Feito. <!-- nota\ninterna --> Falta testar.")).toBe("Feito. Falta testar.");
+  expect(noticeSnippet("Feito.<!<!-- x -->-- y --> Falta testar.")).toBe("Feito. Falta testar.");
+  expect(noticeSnippet("Feito. <!-- sem fim")).toBe("Feito.");
+  expect(noticeSnippet("Feito. <!<!-- x -->-- sem fim")).toBe("Feito.");
+  expect(noticeSnippet("Feito.<!--> Falta testar.")).toBe("Feito. Falta testar.");
+  // Tirar o Markdown também pode recompor um.
+  expect(noticeSnippet("Feito. <!~~-- y --> fim")).toBe("Feito. fim");
+  // O do bloco de código sai com o bloco, sem levar o resto do texto.
+  expect(noticeSnippet("Feito.\n\n```html\n<!-- sem fim\n```\n\nFalta testar.")).toBe("Feito. Falta testar.");
+  expect(noticeSnippet("De a --> b, com x <! y.")).toBe("De a --> b, com x <! y.");
+});
+
+test("um texto enorme cheio de comentários não trava a tela", () => {
+  const started = performance.now();
+  for (const piece of ["<!--", "<!", "<!<!-- x -->--"]) noticeSnippet(piece.repeat(200_000));
+  expect(performance.now() - started).toBeLessThan(5_000);
+});
+
 test("o texto comprido para numa palavra, com reticências", () => {
   const text = noticeSnippet("palavra ".repeat(80));
   expect(text.length).toBeLessThanOrEqual(220);
