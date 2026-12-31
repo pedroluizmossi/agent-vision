@@ -15,7 +15,40 @@ digita, a barra sugere os serviços no ar e as páginas já visitadas. Uma aba n
 O histórico fica só neste computador, e os agents não o veem. Apague-o em **Limpar**, na aba nova, ou desligue **Guardar histórico** em
 **Configurações → Plugins → Navegador**.
 
+Parada, a barra de endereço destaca o site. Clique nela para ver e editar o endereço completo.
+
 **Mais → Citar esta página na conversa** põe a página no rascunho, e você decide se manda.
+
+## Abrir os links do app aqui
+
+No app desktop, os links da conversa, dos PRs e dos itens, e as portas dos serviços, abrem numa aba sua do Navegador, e o painel aparece. Se
+você já tem uma aba nesse endereço, ela volta à frente. A confirmação dos links escritos por um agent continua.
+
+- **Ctrl + clique** abre no navegador do sistema.
+- Em **Configurações → Ferramentas → Navegador**, **Abrir links no Navegador** aceita **Todos**, **Só desta máquina** (as portas dos
+  serviços e outros endereços `localhost`) ou **Nenhum**. Com **Nenhum**, é o **Ctrl + clique** que abre aqui.
+
+Na primeira vez num site, entre na sua conta: os [logins são separados](#seus-logins) dos do seu navegador. Vão sempre para o navegador do
+sistema os links clicados dentro de um diálogo aberto, e todos eles com **Navegador dentro da janela** ou o plugin desligado, ou com o
+daemon fora do ar. Na interface no navegador, um link abre uma aba comum.
+
+## Organizar as abas
+
+As suas abas vêm primeiro, e as dos agents depois. Quando não cabem, elas encolhem até o ícone do site.
+
+| Para | Faça |
+| --- | --- |
+| Mudar a ordem | Arraste a aba, ou use **Mover** no menu do botão direito. Cada uma anda dentro do próprio grupo: fixadas, suas ou de uma tarefa. |
+| Fechar | Clique no **×** ou use o botão do meio do mouse. O menu do botão direito fecha as outras ou as que vêm depois. |
+| Fixar | Botão direito → **Fixar aba**. Ela vai para o começo e não fecha por engano. |
+| Reabrir a última fechada | Botão direito em qualquer aba → **Reabrir aba fechada**. |
+| Achar uma aba | Clique no número no fim da faixa e digite o nome. |
+
+Para pôr as abas numa coluna ao lado da página, com um grupo por tarefa, use **Mais → Abas na lateral**. O botão no alto da coluna deixa só
+os ícones, e com o painel estreito isso acontece sozinho. A escolha também fica em **Configurações → Ferramentas → Navegador**, em
+**Abas do navegador**.
+
+A ordem, as fixadas e a lista das fechadas valem até você fechar o app.
 
 ## Mostrar ao agent o que mudar
 
@@ -90,8 +123,8 @@ O console e a rede contam a partir do primeiro comando do agent na aba. O consol
 
 ### Uma aba por tarefa
 
-O primeiro `browser__navigate` de uma tarefa abre uma aba para ela, atrás da que você está vendo. Um robô marca a aba em uso, e o nome da
-tarefa aparece ao passar o mouse. Duas tarefas não disputam mais a mesma página, mas dividem os logins, e o navegador executa um comando
+O primeiro `browser__navigate` de uma tarefa abre uma aba para ela, atrás da que você está vendo. Um ponto no ícone marca a aba, na cor
+da CLI enquanto o agent trabalha, e o nome da tarefa aparece ao passar o mouse. Duas tarefas não disputam mais a mesma página, mas dividem os logins, e o navegador executa um comando
 por vez.
 
 - **Sem aba própria**, as ferramentas usam a que você está vendo, a não ser que ela seja de outra tarefa: aí o agent só pode lê-la.
@@ -101,8 +134,8 @@ por vez.
 
 ## Acompanhar o agent
 
-Enquanto a tarefa roda, um halo pulsa em volta da página, na cor da CLI, e uma faixa diz qual agent e qual tarefa estão ali, com o botão
-**Parar**. Com a tarefa parada, a faixa continua, e o halo some. Para não ver nenhum dos dois, desligue **Mostrar o agent trabalhando no
+Enquanto a tarefa roda, um halo pulsa em volta da página, na cor da CLI, e a barra de endereço diz qual agent está ali, com o botão
+**Parar**. Passe o mouse no aviso para ver a tarefa. Com a tarefa parada, o aviso continua, e o halo some. Para não ver nenhum dos dois, desligue **Mostrar o agent trabalhando no
 navegador** em **Configurações → Conversa**.
 
 Com a aba do agent à vista, um ponteiro azul anda até onde ele clica, pulsa no clique e destaca o campo em que ele digita. Entre uma ação

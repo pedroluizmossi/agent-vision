@@ -12,6 +12,7 @@ import { cx } from "@/lib/cx";
 import { useProjects, useTask } from "@/lib/daemon";
 import type { DaemonNote } from "@/lib/daemon-notes";
 import { shortId, timeOfDay } from "@/lib/format";
+import { openExternal } from "@/lib/links";
 import { type Outcome, outcomeOf } from "@/lib/outcome";
 import { projectOf } from "@/lib/projects";
 import { taskName } from "@/lib/task-name";
@@ -192,7 +193,7 @@ export function WatchedRow({ items }: { items: WatchItem[] }) {
               <span className="flex min-w-0 items-center gap-2 text-sm">
                 {item.status ? (
                   <Link to="/tasks/$taskId" params={{ taskId: item.target }} search={(s) => s} className="min-w-0 truncate">{item.title}</Link>
-                ) : item.pull ? <a href={item.pull} target="_blank" rel="noreferrer" className="min-w-0 truncate">{item.title}</a>
+                ) : item.pull ? <a href={item.pull} target="_blank" rel="noreferrer" onClick={(e) => { e.preventDefault(); void openExternal(item.pull!); }} className="min-w-0 truncate">{item.title}</a>
                   : item.workflow ? <Link to="/workflows" search={(s) => ({ ...validateRootSearch(s), tab: "runs", run: item.target })} className="min-w-0 truncate">{item.title}</Link>
                   : <span className="min-w-0 truncate">{item.title}</span>}
                 <span className="text-muted-fg shrink-0 text-xs">{t(`watch.outcome.${item.outcome}`)}</span>

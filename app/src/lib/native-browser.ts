@@ -3,7 +3,10 @@
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type PluginInfo } from "@/api";
+import type { BrowserLinks } from "@/lib/browser-address";
 import type { BrowserTab, DeviceSize } from "@/lib/browser-plugin";
+import { setInAppBrowser } from "@/lib/links";
+import { openMcpAppInSidePanel } from "@/lib/mcp-apps";
 import { tauri } from "@/lib/tauri";
 
 export interface NativeTab extends BrowserTab {
@@ -87,4 +90,23 @@ export function useNativeBrowserLink(plugins: PluginInfo[] | undefined, wanted: 
       stale = true;
     };
   }, [plugin, wanted, online]);
+}
+
+/** Abre o endereço e mostra o painel. A aba do usuário que já está nele volta à frente, em vez de abrir outra igual. */
+async function openInPanel(plugin: string, url: string) {
+  const { href } = new URL(url);
+  const open = (await invoke<NativeTab[]>("browser_tabs")).find((tab) => tab.url === href && !tab.tasks.length);
+  const id = open?.id ?? await nativeBrowser.open(href);
+  if (open) await nativeBrowser.select(id);
+  openMcpAppInSidePanel(plugin, { content: [{ type: "text", text: JSON.stringify({ meta: { id } }) }] });
+}
+
+/** Os links do app abrem no Navegador. Só com a página na janela: em imagens, a aba do navegador em que a interface já está é melhor. */
+export function useLinksInBrowser(plugins: PluginInfo[] | undefined, wanted: boolean, links: BrowserLinks, online: boolean) {
+  const plugin = nativeBrowserPlugin(plugins);
+  useEffect(() => {
+    if (!plugin || !wanted || !online || !tauri()) return;
+    setInAppBrowser({ links, open: (url) => openInPanel(plugin, url) });
+    return () => setInAppBrowser(null);
+  }, [plugin, wanted, links, online]);
 }

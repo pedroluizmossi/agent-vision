@@ -1,27 +1,26 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
-  ArrowLeftIcon, ArrowRightIcon, BotIcon, CheckIcon, EllipsisVerticalIcon, GlobeIcon, LoaderCircleIcon, MessageSquarePlusIcon, MonitorSmartphoneIcon, PlusIcon, RotateCwIcon,
+  ArrowLeftIcon, ArrowRightIcon, CheckIcon, EllipsisVerticalIcon, LoaderCircleIcon, MessageSquarePlusIcon, MonitorSmartphoneIcon, PanelLeftIcon, PanelTopIcon, RotateCwIcon,
   CodeXmlIcon, SquareDashedMousePointerIcon, SquareIcon, VideoIcon, XIcon,
 } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { Menu, MenuContent, MenuItem, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@ui-sdk/react/menu";
+import { Menu, MenuContent, MenuItem, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
 import { toast } from "@ui-sdk/react/toast";
-import { type BrowserTab, callBrowser, type DeviceSize, isBlank, usePicker, useImageUrl, useRecorder, useVisits } from "@/lib/browser-plugin";
+import { type BrowserTab, callBrowser, type DeviceSize, isBlank, usePicker, useRecorder, useVisits } from "@/lib/browser-plugin";
 import { AGENT_SHORT_LABEL } from "@/api";
 import { ActionButton } from "@/components/ActionButton";
 import { AGENT_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 import { useTask } from "@/lib/daemon";
 import { consumePendingSidePanelPayload, getActiveCompose, resultItem, subscribeMcpAppUpdates, usePluginPanel } from "@/lib/mcp-apps";
-import { useUserSettings } from "@/lib/settings-context";
+import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { taskTitle } from "@/lib/task-actions";
 import { AddressBar } from "./AddressBar";
+import { BAR_BUTTON, BrowserTabs, useTabName } from "./BrowserTabs";
 import { PickBar } from "./PickBar";
 import { RecordingBar } from "./RecordingBar";
 import { StartPage } from "./StartPage";
-import { PlainButton } from "@/components/PlainButton";
 
 export type BrowserStep = "back" | "forward" | "reload" | "stop";
 
@@ -36,8 +35,9 @@ interface BrowserChromeProps {
   canForward: boolean;
   error?: string;
   onSelect: (id: string) => void;
-  onClose: (id: string) => void;
-  onNewTab: () => void;
+  /** Fecha as abas. `next`, quando vem, é a que passa a aparecer. */
+  onClose: (ids: string[], next?: string) => void;
+  onNewTab: (url?: string) => void;
   onNavigate: (target: { url: string } | { action: BrowserStep }) => void;
   /** Abre as DevTools da aba. Só a página da janela tem. */
   onDevtools?: (id: string) => void;
@@ -55,8 +55,10 @@ export function BrowserChrome(props: BrowserChromeProps) {
   const active = tabs.find((tab) => tab.active);
   const blank = isBlank(active);
   const address = blank ? "" : active!.url;
-  const name = (tab: BrowserTab) => isBlank(tab) ? t("nativeBrowser.newTab") : tab.title || tab.url;
-  const { browserPresence } = useUserSettings();
+  const name = useTabName();
+  const { browserPresence, browserTabs: place } = useUserSettings();
+  const update = useUpdateUserSettings();
+  const side = place !== "top";
   // A que chegou por último. Só ela: uma aba com duas tarefas é uma escolha explícita e rara.
   const worker = useTask((browserPresence && active?.tasks?.at(-1)) || "").data ?? null;
   const working = worker?.status === "running";
@@ -85,100 +87,94 @@ export function BrowserChrome(props: BrowserChromeProps) {
     else toast.error(t("nativeBrowser.noConversationPage"));
   };
   const step = (action: BrowserStep, Icon: typeof XIcon, enabled: boolean) => (
-    <Button aria-label={t(`nativeBrowser.${action}`)} title={t(`nativeBrowser.${action}`)} disabled={!enabled} className="px-1.5" onClick={() => onNavigate({ action })}>
-      <Icon aria-hidden className="size-3.5" />
+    <Button aria-label={t(`nativeBrowser.${action}`)} title={t(`nativeBrowser.${action}`)} disabled={!enabled} className={BAR_BUTTON} onClick={() => onNavigate({ action })}>
+      <Icon aria-hidden className="size-4" />
     </Button>
   );
+  const workerTitle = worker ? taskTitle(worker).split("\n", 1)[0] : "";
 
   return (
-    <section className="flex h-full min-h-0 flex-col" aria-label={t("nativeBrowser.label")}>
-      <div className="border-line bg-muted/40 flex items-center gap-1 overflow-x-auto border-b px-2 pt-1.5">
-        {tabs.map((tab) => (
-          <div key={tab.id} className={cx("flex max-w-48 shrink-0 items-center rounded-t-md border border-b-0 text-xs",
-            tab.active ? "border-line bg-bg text-fg" : "text-muted-fg border-transparent")}>
-            <PlainButton aria-pressed={tab.active} title={name(tab)} className="flex min-w-0 items-center gap-1.5 px-2 py-1.5"
-              onClick={() => onSelect(tab.id)}>
-              {tab.loading || (tab.active && loading)
-                ? <LoaderCircleIcon aria-hidden className="size-3 shrink-0 animate-spin motion-reduce:animate-none" />
-                : <SiteIcon pluginId={pluginId} tab={tab} />}
-              <span className="truncate">{name(tab)}</span>
-            </PlainButton>
-            {!!tab.tasks?.length && <TabOwner taskId={tab.tasks.at(-1)!} />}
-            <PlainButton aria-label={t("nativeBrowser.closeTab", { title: name(tab) })} className="hover:text-fg pr-1.5"
-              onClick={() => onClose(tab.id)}>
-              <XIcon aria-hidden className="size-3" />
-            </PlainButton>
-          </div>
-        ))}
-        <Button aria-label={t("nativeBrowser.newTab")} title={t("nativeBrowser.newTab")} className="mb-1 border-transparent bg-transparent px-1.5 shadow-none"
-          onClick={onNewTab}>
-          <PlusIcon aria-hidden className="size-3.5" />
-        </Button>
-      </div>
-      <div className="border-line flex items-center gap-1 border-b px-2 py-1.5">
-        {step("back", ArrowLeftIcon, canBack)}
-        {step("forward", ArrowRightIcon, canForward)}
-        {loading ? step("stop", XIcon, true) : step("reload", RotateCwIcon, !blank)}
-        <AddressBar key={activeId} pluginId={pluginId} address={address} onGo={go} />
-        <Button aria-label={t("nativeBrowser.pick")} title={t("nativeBrowser.pick")} aria-pressed={picking} disabled={blank}
-          className={cx("px-1.5", picking && "bg-primary text-primary-fg border-primary")}
-          onClick={() => (picking ? picker.cancel() : active && picker.start(active.id))}>
-          <SquareDashedMousePointerIcon aria-hidden className="size-3.5" />
-        </Button>
-        <DeviceMenu size={active?.device ?? null} disabled={blank} onChange={(size) => {
-          if (!active) return;
-          callBrowser(pluginId, "app_device", { id: active.id, ...(size && { width: size[0], height: size[1] }) })
-            .catch((e: unknown) => onError(e instanceof Error ? e.message : String(e)));
-        }} />
-        {(recorder.tab || recorder.busy) && (
-          <Button aria-label={t("nativeBrowser.recordStop")} title={t("nativeBrowser.recordStop")} disabled={recorder.busy} className="text-failed border-failed px-1.5"
-            onClick={() => void recorder.stop()}>
-            {recorder.busy
-              ? <LoaderCircleIcon aria-hidden className="size-3.5 animate-spin motion-reduce:animate-none" />
-              : <SquareIcon aria-hidden className="size-3.5 animate-pulse" />}
-          </Button>
-        )}
-        <Menu>
-          <MenuTrigger aria-label={t("nativeBrowser.more")} title={t("nativeBrowser.more")} disabled={blank} className="px-1.5">
-            <EllipsisVerticalIcon aria-hidden className="size-3.5" />
-          </MenuTrigger>
-          <MenuContent className="min-w-56">
-            <MenuItem onSelect={send}><MessageSquarePlusIcon aria-hidden className="size-3.5" />{t("nativeBrowser.send")}</MenuItem>
-            <MenuItem disabled={!!recorder.tab || recorder.busy} onSelect={() => { if (active) void recorder.start(active.id); }}>
-              <VideoIcon aria-hidden className="size-3.5" />{t("nativeBrowser.record")}
-            </MenuItem>
-            {onDevtools && (
-              <MenuItem onSelect={() => { if (active) onDevtools(active.id); }}><CodeXmlIcon aria-hidden className="size-3.5" />{t("nativeBrowser.devtools")}</MenuItem>
+    // A página fica sempre no mesmo lugar da árvore: trocar o lugar das abas não a monta de novo.
+    <section className={cx("@container/browser flex h-full min-h-0", side ? "flex-row" : "flex-col")} aria-label={t("nativeBrowser.label")}>
+      <BrowserTabs pluginId={pluginId} tabs={tabs} loading={loading} place={place} onPlace={(browserTabs) => update({ browserTabs })}
+        onSelect={onSelect} onClose={onClose} onNewTab={onNewTab} />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex shrink-0 items-center gap-0.5 border-b border-[var(--av-border-subtle)] px-2 py-1">
+          {step("back", ArrowLeftIcon, canBack)}
+          {step("forward", ArrowRightIcon, canForward)}
+          {loading ? step("stop", XIcon, true) : step("reload", RotateCwIcon, !blank)}
+          <div className="bg-muted/60 focus-within:outline-primary mx-1 flex min-w-0 flex-1 items-center rounded-md focus-within:outline-1">
+            <AddressBar key={activeId} pluginId={pluginId} address={address} onGo={go} />
+            {/* Fica também com a tarefa parada, para dizer de quem é a aba. */}
+            {worker && (
+              <div data-brand={AGENT_BRAND[worker.agent]} className={cx("me-1 flex h-5 shrink-0 items-center gap-1.5 rounded-sm px-1.5 text-xs", working ? "bg-brand/15" : "text-muted-fg")}
+                title={t(working ? "nativeBrowser.working" : "nativeBrowser.workedHere", { agent: AGENT_SHORT_LABEL[worker.agent], task: workerTitle })}>
+                <span aria-hidden className={cx("rounded-pill size-1.5 shrink-0", working ? "bg-brand av-browser-working" : "bg-muted-fg")} />
+                <span role="status" className="sr-only">
+                  {t(working ? "nativeBrowser.working" : "nativeBrowser.workedHere", { agent: AGENT_SHORT_LABEL[worker.agent], task: workerTitle })}
+                </span>
+                <span aria-hidden className="@max-[36rem]/browser:hidden">
+                  {working ? t("nativeBrowser.workingShort", { agent: AGENT_SHORT_LABEL[worker.agent] }) : AGENT_SHORT_LABEL[worker.agent]}
+                </span>
+                {working && (
+                  <ActionButton id="task.cancel" target={{ kind: "task", task: worker }} label={t("nativeBrowser.stopAgent")} noIcon
+                    hint={t("nativeBrowser.stopAgentHint", { task: workerTitle })} className="text-fg h-5 shrink-0 border-0 bg-transparent px-1 text-xs font-medium shadow-none hover:underline" />
+                )}
+              </div>
             )}
-          </MenuContent>
-        </Menu>
-      </div>
-      {picking && <p role="status" className="border-line bg-muted/40 border-b px-3 py-1.5 text-xs">{t("nativeBrowser.picking")}</p>}
-      {picker.picked && <PickBar key={picker.picked.element.selector} picked={picker.picked} onDone={picker.clear} />}
-      {recorder.done && <RecordingBar key={recorder.done.recording.name} {...recorder.done} onDone={recorder.clear} />}
-      {error && <p role="alert" className="text-failed border-line border-b px-3 py-1.5 text-xs wrap-anywhere">{error}</p>}
-      {/* Fica também com a tarefa parada: sumindo, mudaria o tamanho da página a cada turno. */}
-      {worker && (
-        <div data-brand={AGENT_BRAND[worker.agent]} className="border-line flex h-9 items-center gap-2 border-b px-3 text-xs">
-          <BotIcon aria-hidden className={cx("size-3.5 shrink-0", working ? "text-brand" : "text-muted-fg")} />
-          <span role="status" className={cx("min-w-0 truncate", !working && "text-muted-fg")} title={taskTitle(worker)}>
-            {t(working ? "nativeBrowser.working" : "nativeBrowser.workedHere", { agent: AGENT_SHORT_LABEL[worker.agent], task: taskTitle(worker).split("\n", 1)[0] })}
-          </span>
-          {working && (
-            <ActionButton id="task.cancel" target={{ kind: "task", task: worker }} label={t("nativeBrowser.stopAgent")}
-              hint={t("nativeBrowser.stopAgentHint", { task: taskTitle(worker).split("\n", 1)[0] })} className="text-failed ms-auto h-7 shrink-0 px-2 text-xs" />
+          </div>
+          <Button aria-label={t("nativeBrowser.pick")} title={t("nativeBrowser.pick")} aria-pressed={picking} disabled={blank}
+            className={cx(BAR_BUTTON, picking && "bg-primary text-primary-fg enabled:hover:bg-primary enabled:hover:text-primary-fg")}
+            onClick={() => (picking ? picker.cancel() : active && picker.start(active.id))}>
+            <SquareDashedMousePointerIcon aria-hidden className="size-4" />
+          </Button>
+          <DeviceMenu size={active?.device ?? null} disabled={blank} onChange={(size) => {
+            if (!active) return;
+            callBrowser(pluginId, "app_device", { id: active.id, ...(size && { width: size[0], height: size[1] }) })
+              .catch((e: unknown) => onError(e instanceof Error ? e.message : String(e)));
+          }} />
+          {(recorder.tab || recorder.busy) && (
+            <Button aria-label={t("nativeBrowser.recordStop")} title={t("nativeBrowser.recordStop")} disabled={recorder.busy} className={cx(BAR_BUTTON, "text-failed enabled:hover:text-failed")}
+              onClick={() => void recorder.stop()}>
+              {recorder.busy
+                ? <LoaderCircleIcon aria-hidden className="size-3.5 animate-spin motion-reduce:animate-none" />
+                : <SquareIcon aria-hidden className="size-3.5 animate-pulse" />}
+            </Button>
           )}
+          <Menu>
+            <MenuTrigger aria-label={t("nativeBrowser.more")} title={t("nativeBrowser.more")} className={BAR_BUTTON}>
+              <EllipsisVerticalIcon aria-hidden className="size-4" />
+            </MenuTrigger>
+            <MenuContent className="min-w-56">
+              <MenuItem disabled={blank} onSelect={send}><MessageSquarePlusIcon aria-hidden className="size-3.5" />{t("nativeBrowser.send")}</MenuItem>
+              <MenuItem disabled={blank || !!recorder.tab || recorder.busy} onSelect={() => { if (active) void recorder.start(active.id); }}>
+                <VideoIcon aria-hidden className="size-3.5" />{t("nativeBrowser.record")}
+              </MenuItem>
+              {onDevtools && (
+                <MenuItem disabled={blank} onSelect={() => { if (active) onDevtools(active.id); }}><CodeXmlIcon aria-hidden className="size-3.5" />{t("nativeBrowser.devtools")}</MenuItem>
+              )}
+              <MenuSeparator />
+              <MenuItem onSelect={() => update({ browserTabs: side ? "top" : "side" })}>
+                {side ? <PanelTopIcon aria-hidden className="size-3.5" /> : <PanelLeftIcon aria-hidden className="size-3.5" />}
+                {t(side ? "nativeBrowser.tabsTop" : "nativeBrowser.tabsSide")}
+              </MenuItem>
+            </MenuContent>
+          </Menu>
         </div>
-      )}
-      {blank ? <StartPage pluginId={pluginId} onGo={go} /> : (
-        // Em volta da página, e não dentro: não some quando ela troca, não sai nas capturas, e nenhum site o imita. O espaço dele fica
-        // reservado enquanto a aba for de uma tarefa.
-        <div data-brand={worker ? AGENT_BRAND[worker.agent] : undefined} data-working={working || undefined}
-          className={cx("relative flex min-h-0 flex-1 flex-col", worker && "p-1.5")}>
-          {working && <span aria-hidden data-slot="browser-halo" className="av-browser-halo av-browser-working pointer-events-none absolute inset-0" />}
-          {children}
-        </div>
-      )}
+        {picking && <p role="status" className="border-line bg-muted/40 border-b px-3 py-1.5 text-xs">{t("nativeBrowser.picking")}</p>}
+        {picker.picked && <PickBar key={picker.picked.element.selector} picked={picker.picked} onDone={picker.clear} />}
+        {recorder.done && <RecordingBar key={recorder.done.recording.name} {...recorder.done} onDone={recorder.clear} />}
+        {error && <p role="alert" className="text-failed border-line border-b px-3 py-1.5 text-xs wrap-anywhere">{error}</p>}
+        {blank ? <StartPage pluginId={pluginId} onGo={go} /> : (
+          // Em volta da página, e não dentro: não some quando ela troca, não sai nas capturas, e nenhum site o imita. O espaço dele fica
+          // reservado enquanto a aba for de uma tarefa.
+          <div data-slot="browser-page" data-brand={worker ? AGENT_BRAND[worker.agent] : undefined} data-working={working || undefined}
+            className={cx("relative flex min-h-0 flex-1 flex-col", worker && "p-1.5")}>
+            {working && <span aria-hidden data-slot="browser-halo" className="av-browser-halo av-browser-working pointer-events-none absolute inset-0" />}
+            {children}
+          </div>
+        )}
+      </div>
     </section>
   );
 }
@@ -213,38 +209,6 @@ function useFollow(pluginId: string, tabs: BrowserTab[], onSelect: (id: string) 
   }, [wanted, shown]);
 }
 
-function SiteIcon({ pluginId, tab }: { pluginId: string; tab: BrowserTab }) {
-  // No modo web a aba vem sem o campo, e quem sabe o ícone é a página.
-  const ask = tab.icon === undefined && tab.active && !isBlank(tab);
-  const origin = /^https?:\/\/[^/]+/.exec(tab.url)?.[0];
-  const asked = useQuery({
-    queryKey: ["browser-icon", pluginId, origin],
-    queryFn: async () => (await callBrowser<{ icon?: string | null }>(pluginId, "app_icon", { id: tab.id })).icon ?? null,
-    enabled: ask,
-    staleTime: Infinity,
-    retry: false,
-  });
-  const [, mime = "image/png", data] = /^data:(image\/[\w.+-]+)[^,]*;base64,(.+)$/.exec(tab.icon ?? asked.data ?? "") ?? [];
-  const url = useImageUrl(data, mime);
-  return url
-    ? <img src={url} alt="" className="size-3.5 shrink-0" />
-    : <GlobeIcon aria-hidden className="size-3 shrink-0" />;
-}
-
-function TabOwner({ taskId }: { taskId: string }) {
-  const { t } = useTranslation();
-  const { browserPresence } = useUserSettings();
-  const task = useTask(taskId).data;
-  const label = t("nativeBrowser.usedBy", { task: task ? taskTitle(task).split("\n", 1)[0] : taskId.slice(0, 8) });
-  const working = browserPresence && task?.status === "running";
-  return (
-    <span role="img" aria-label={label} title={label} data-brand={task ? AGENT_BRAND[task.agent] : undefined}
-      className={cx("shrink-0 pr-1", working && "text-brand av-browser-working")}>
-      <BotIcon aria-hidden className="size-3" />
-    </span>
-  );
-}
-
 function DeviceMenu({ size, disabled, onChange }: { size: DeviceSize | null; disabled: boolean; onChange: (size: DeviceSize | null) => void }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -252,8 +216,8 @@ function DeviceMenu({ size, disabled, onChange }: { size: DeviceSize | null; dis
   const label = size ? t("nativeBrowser.deviceNow", { width: size[0], height: size[1] }) : t("nativeBrowser.device");
   return (
     <Menu open={open} onOpenChange={setOpen}>
-      <MenuTrigger aria-label={label} title={label} disabled={disabled} className={cx("px-1.5", size && "border-primary text-primary")}>
-        <MonitorSmartphoneIcon aria-hidden className="size-3.5" />
+      <MenuTrigger aria-label={label} title={label} disabled={disabled} className={cx(BAR_BUTTON, size && "text-primary enabled:hover:text-primary")}>
+        <MonitorSmartphoneIcon aria-hidden className="size-4" />
       </MenuTrigger>
       <MenuContent className="min-w-52">
         <MenuRadioGroup value={current} onValueChange={(value) => {
