@@ -12,6 +12,7 @@ mod events;
 mod mcp;
 mod meta;
 mod query;
+mod remembered;
 mod usage;
 mod watches;
 mod worktree;
@@ -23,6 +24,7 @@ pub use events::*;
 pub use mcp::*;
 pub use meta::*;
 pub use query::*;
+pub use remembered::*;
 pub use usage::*;
 pub use watches::*;
 pub use worktree::*;
@@ -529,6 +531,10 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub wrap_up: Option<crate::suggestions::WrapUp>,
+    /// O que a conversa já sabia ao começar (ADR 0115).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub remembered: Option<Remembered>,
     /// Os painéis que o usuário já respondeu, para o app os mostrar travados. Gravados só por [`crate::Store::update_task`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<crate::panels::PanelAnswer>>")]

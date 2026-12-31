@@ -3,11 +3,13 @@ import { PreferenceHelp } from "@/components/settings/PreferenceControls";
 import { cx } from "@/lib/cx";
 
 /** Um assunto da página: título em cima e as linhas (`SettingLine`) numa caixa só, separadas por um fio. */
-export function SettingsGroup({ id, title, description, children }: {
+export function SettingsGroup({ id, title, description, boxClassName = "border-line divide-line", children }: {
   /** Entrada do registro que o grupo inteiro representa, para a busca destacar. */
   id?: string;
   title: ReactNode;
   description?: ReactNode;
+  /** Cor e traço da caixa. */
+  boxClassName?: string;
   children: ReactNode;
 }) {
   const heading = useId();
@@ -17,7 +19,7 @@ export function SettingsGroup({ id, title, description, children }: {
         <h3 id={heading} className="text-sm font-medium">{title}</h3>
         {description && <p className="text-muted-fg text-[13px]">{description}</p>}
       </div>
-      <div className="border-line divide-line flex min-w-0 flex-col divide-y rounded-lg border">{children}</div>
+      <div className={cx("flex min-w-0 flex-col divide-y rounded-lg border", boxClassName)}>{children}</div>
     </section>
   );
 }

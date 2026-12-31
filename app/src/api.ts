@@ -204,13 +204,13 @@ export type { Collection, Featured, InstalledPackage, Localized, PackageContent,
 export type { BenchmarkCache, ModelBenchmark, UsageRecalculated };
 import type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
 export type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage };
-import type { PendingApproval, Preference, ProjectOrigin, PullReport } from "@/bindings/core";
+import type { MemorySettings, PendingApproval, Preference, PreferenceSuggestion, ProjectOrigin, PullReport, RuleOwner } from "@/bindings/core";
 import type { CodeDependent, CodeOverview, LibUse, ProjectCode } from "@/bindings/core";
 export type { CodeDependent, CodeOverview, LibUse, ProjectCode };
 import type { Feature, McpServer, McpState, RewindPreview } from "@/bindings/core";
 export type { Feature, McpServer, McpState, RewindPreview };
 export type { ItemColor, ItemIcon, ItemTexts } from "@/bindings/core";
-export type { PendingApproval, Preference, ProjectOrigin, PullReport };
+export type { MemorySettings, PendingApproval, Preference, PreferenceSuggestion, ProjectOrigin, PullReport, RuleOwner };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
 import type { DeliveryGroup, PlannedWorkCheck } from "@/bindings/core";
 export type { DeliveryGroup, PlannedWorkCheck };
@@ -2369,9 +2369,18 @@ export const api = {
   modelLevels: () => request<ModelLevels>("/model-levels"),
   saveModelLevels: (levels: ModelLevels) => request<ModelLevels>("/model-levels", { method: "PUT", body: JSON.stringify(levels) }),
   preferences: () => request<Preference[]>("/preferences"),
-  addPreference: (text: string) => request<Preference>("/preferences", { method: "POST", body: JSON.stringify({ text }) }),
-  editPreference: (id: string, text: string) => request<Preference>(`/preferences/${id}`, { method: "PUT", body: JSON.stringify({ text }) }),
+  addPreference: (input: { text: string; owner?: RuleOwner; said?: string; task_id?: string }) =>
+    request<Preference>("/preferences", { method: "POST", body: JSON.stringify(input) }),
+  editPreference: (id: string, input: { text: string; owner?: RuleOwner }) =>
+    request<Preference>(`/preferences/${id}`, { method: "PUT", body: JSON.stringify(input) }),
   removePreference: (id: string) => request<void>(`/preferences/${id}`, { method: "DELETE" }),
+  /** As regras que os agents sugeriram e esperam o usuário (ADR 0115). */
+  ruleSuggestions: () => request<PreferenceSuggestion[]>("/preferences/suggestions"),
+  acceptRule: (id: string, input: { text?: string; owner?: RuleOwner } = {}) =>
+    request<Preference>(`/preferences/suggestions/${id}/accept`, { method: "POST", body: JSON.stringify(input) }),
+  dismissRule: (id: string) => request<void>(`/preferences/suggestions/${id}`, { method: "DELETE" }),
+  memorySettings: () => request<MemorySettings>("/memory"),
+  saveMemorySettings: (settings: MemorySettings) => request<MemorySettings>("/memory", { method: "PUT", body: JSON.stringify(settings) }),
   labelRules: () => request<LabelRule[]>("/label-rules"),
   /** Troca a lista inteira de regras; o daemon valida, normaliza e devolve. */
   setLabelRules: (rules: LabelRule[]) =>

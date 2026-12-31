@@ -45,8 +45,10 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 `manager/`: o `Manager`, um `impl Manager` por assunto; as regras das tarefas estão no `//!` de `manager/mod.rs`:
 
 - **A tarefa copia o preset, as instruções do projeto e as preferências do usuário no envio** (`prepare_spec`): editar um preset
-  nunca muda tarefas existentes. As preferências (`preferences.rs`, ADR 0108) vão num bloco com marcas, que o reenvio troca. **Só o usuário
-  as muda**: o que um agent propõe espera o clique em qualquer nível.
+  nunca muda tarefas existentes. As preferências (`preferences.rs`, ADRs 0108 e 0115) têm dono, só chegam a ele e vão num bloco com marcas, que
+  o reenvio troca. **Só o usuário as muda**: o que um agent propõe espera o clique em qualquer nível, menos o pedido que o usuário escreveu
+  (`preferences::asked_by_writing`; mensagem nova com texto de um agent entra ali). O bloco leva também o que a conversa já sabe
+  ao começar (`manager/remember.rs`): só do banco, sem rede nem texto parecido, e as outras conversas entram como dados.
 - Campos do usuário (`pinned`, `notes`, `labels`, `meta`, `chat`, `title`, `queue`, `source`, `related`, `links`, `commented_at`, `closed_at`, `dismissed_plan`) são gravados só por `Store::update_task`;
   quem grava o andamento (`Runner`, worktrees) usa `Store::save_task_state`. Campo novo desse tipo entra em
   `UserFields` (`store/tasks.rs`), e tarefa que já existe nunca é gravada com `Store::save_task`.

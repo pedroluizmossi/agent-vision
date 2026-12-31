@@ -128,8 +128,10 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `tasks_source` | `$.source.id` | tarefas de uma issue ou work item |
 | `tasks_client_ref` | `$.client_ref`, **único**, só onde existe | envio idempotente: um `client_ref` só aparece numa tarefa |
 | `tasks_bot` | `$.meta."bot.id"` e `created_at`, só onde existe | execuções de um bot (lista, resumo e teto por hora) |
+| `tasks_assistant` | `$.meta."assistant.role"` e `created_at`, só onde existe | últimas conversas do Assistente |
+| `tasks_questions` | `created_at` das tarefas com `$.questions` | o que o usuário já respondeu sobre um pull request ou uma issue |
 
-Fora `bot.id`, `meta` (o mapa de metadados de quem automatiza) não tem índice: o filtro por pares `chave = valor` usa
+Fora `bot.id` e `assistant.role`, `meta` (o mapa de metadados de quem automatiza) não tem índice: o filtro por pares `chave = valor` usa
 `json_extract(data, '$.meta."<chave>"')`, com a chave conferida antes (só `[a-z0-9._-]`, com namespace) e o
 valor como parâmetro. As regras dos dois campos estão no [Ciclo da tarefa](ciclo-da-tarefa.md#campos-do-usuário).
 
@@ -161,7 +163,9 @@ Chaves conhecidas de `settings`:
 | `worktree_include` | Se as worktrees novas recebem os arquivos do [`.worktreeinclude`](worktrees.md#arquivos-que-o-git-ignora): `true` ou `false`. Sem a chave, ligado. |
 | `model_levels` | Quem atende cada [nível de modelo](../guias/niveis-de-modelo.md). |
 | `favorite_prompts` | Os prompts favoritos. |
-| `preferences` | As [preferências para os agents](../guias/app/delegar.md#preferências-para-os-agents): `[{id, text, source, created_at}]`. |
+| `preferences` | As [regras da Memória](../guias/app/memoria.md): `[{id, text, source, created_at, owner, said?, task_id?}]`. Sem `owner`, vale em tudo. |
+| `preference_suggestions` | As regras sugeridas pelos agents: `{open, dismissed}`. |
+| `memory` | As opções da memória: `{start, suggestions}`. O campo que faltar fica ligado. |
 | `label_rules` | As regras de etiqueta automática. |
 | `skills` | Onde cada skill da biblioteca vale: `{<nome>: {everywhere, terminal}}`. O conteúdo das skills fica fora do banco ([abaixo](#fora-do-banco)). |
 | `skill_sources` | De onde veio cada skill importada: `{<nome>: {origin, place, place_name?, path, hash, imported_at}}`. O `hash` é o do conteúdo logo depois de importar, para saber se ela foi editada e se a pasta de origem mudou. |
@@ -209,7 +213,10 @@ ignora acentos e maiúsculas) com:
 Triggers em `tasks` e `events` mantêm o índice. Antes de inserir um evento, o SQLite consulta a chave
 `(task_id, seq)` em `events`. Só se for uma substituição ele procura o texto antigo para removê-lo do FTS,
 inclusive quando o novo evento não é pesquisável. Num banco antigo, a tabela nasce no `open` e é
-preenchida com o que já existe. Cada palavra digitada vira um prefixo obrigatório (até 12 palavras).
+preenchida com o que já existe. Cada palavra digitada vira um prefixo (até 12 palavras).
+Primeiro vêm as tarefas que têm todas elas. Se faltarem até o limite, entram as que têm só parte, por relevância, sem contar as
+palavras comuns ("de", "que", "the"). Para a busca não ficar lenta num banco grande, essa segunda parte usa as palavras mais raras,
+até 20 mil trechos, e deixa de fora a que passa disso sozinha. O que está entre aspas continua exato e obrigatório.
 
 ### Índice das sessões locais
 

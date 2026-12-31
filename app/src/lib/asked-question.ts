@@ -60,6 +60,8 @@ export interface UserQuestion {
   asked: AskedQuestion;
   /** Por que o agent recomenda a opção marcada. */
   reason?: string;
+  /** A regra que "Valer sempre" guarda junto com a resposta. */
+  rule?: string;
 }
 
 type Asking = { asking?: boolean; parent_id?: string | null; summary?: string | null; questions?: AgentQuestion[]; status?: Task["status"] };
@@ -79,6 +81,7 @@ const registered = (q: AgentQuestion): UserQuestion => ({
     details: q.context ?? "",
   },
   reason: q.recommended ? q.reason : undefined,
+  rule: q.rule,
 });
 
 // A resposta final às vezes repete a pergunta registrada e emenda uma explicação.

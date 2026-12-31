@@ -82,7 +82,7 @@ Cada mensagem tem `kind` e, quando há dados, `data`:
 | `bots_changed` | (nenhum) | Um [bot](../guias/app/bots.md) ou um vínculo foi criado, editado ou apagado, por qualquer cliente. O cliente relê `GET /api/bots`. |
 | `limits_updated` | `AgentLimits` `{agent, account?, limits, plan?, updated_at}` | Um agent informou novos limites de uso do plano. |
 | `panels_changed` | (nenhum) | A opção de [painéis](paineis.md) mudou. O cliente relê `GET /api/system`. Só para o token mestre. |
-| `preferences_changed` | (nenhum) | As [preferências para os agents](../guias/app/delegar.md#preferências-para-os-agents) mudaram. O cliente relê `GET /api/preferences`. Só para o token mestre. |
+| `preferences_changed` | (nenhum) | As [regras da Memória](../guias/app/memoria.md), as sugestões ou as opções dela mudaram. O cliente relê `GET /api/preferences`, `/api/preferences/suggestions` e `/api/memory`. Só para o token mestre. |
 | `run_defaults_changed` | (nenhum) | Os [padrões de execução](api-rest.md#padroes-de-execucao) mudaram. O cliente relê `GET /api/run-defaults` e `GET /api/run-choice`. Só para o token mestre. |
 | `subtask_limits_changed` | (nenhum) | Os [limites de subtarefas](configuracoes-do-app.md#limites-de-subtarefas) mudaram. O cliente relê `GET /api/system`. Só para o token mestre. |
 | `sessions_changed` | `[{agent, id, root?}]` | Sessões locais das CLIs que ganharam conteúdo na última passada do indexador. `root` aparece numa sessão filha: é o ancestral da lista onde o uso dela soma (estatísticas e comunicação mudam lá também). |

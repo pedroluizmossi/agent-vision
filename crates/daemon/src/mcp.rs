@@ -207,7 +207,7 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
         out.sources.push(Box::new(ParentSource { manager: s.manager.clone(), task: id, notices, findings, siblings: Manager::uses_sibling_tools(&task) }));
     }
     if Manager::asks_user(&task) {
-        out.sources.push(Box::new(QuestionSource { manager: s.manager.clone(), task: id }));
+        out.sources.push(Box::new(QuestionSource { manager: s.manager.clone(), task: id, rules: s.manager.suggests_rules(&task) }));
     }
     if let (suggest, wrap_up) = closing
         && (suggest || wrap_up)
@@ -812,6 +812,16 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
         let listed = rpc(&app, &uri, &token, "tools/list", json!({})).await;
         let names: Vec<&str> = listed["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).filter(|n| n.starts_with("question_")).collect();
         assert_eq!(names, ["question_create", "question_recommend", "question_status", "question_wait", "question_cancel"]);
+        // A sugestão de regra some da lista com a opção desligada.
+        let offers = async || {
+            let listed = rpc(&app, &uri, &token, "tools/list", json!({})).await;
+            listed["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"] == "rule_suggest")
+        };
+        assert!(offers().await);
+        let made = rpc(&app, &uri, &token, "tools/call", json!({ "name": "rule_suggest", "arguments": { "text": "Use pnpm" } })).await;
+        assert!(made["result"]["content"][0]["text"].as_str().unwrap().contains("suggested"), "{made}");
+        manager.set_memory_settings(av_core::preferences::MemorySettings { suggestions: false, ..Default::default() }).unwrap();
+        assert!(!offers().await);
         // Para delegar, o agent não depende do `ToolSearch`; o resto da orquestração ele busca quando precisa.
         let loaded = |name: &str| listed["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == name).unwrap()["_meta"]["anthropic/alwaysLoad"] == true;
         assert!(loaded("delegate") && loaded("list_agents") && !loaded("merge"));
@@ -978,7 +988,7 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
         let init = rpc(&app, &uri, &token, "initialize", json!({})).await;
         assert!(init["result"]["instructions"].as_str().unwrap().contains("Ferramentas docs__*"));
         let list = rpc(&app, &uri, &token, "tools/list", json!({})).await;
-        let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).filter(|n| !n.starts_with("question_") && !n.starts_with("watch") && !["update_plan", "suggest_task", "wrap_up"].contains(n)).collect();
+        let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).filter(|n| !n.starts_with("question_") && !n.starts_with("watch") && !["update_plan", "rule_suggest", "suggest_task", "wrap_up"].contains(n)).collect();
         // O servidor fora do ar não derruba os outros; nome inválido fica de fora; com prefixo, `delegate`
         // não colide com a orquestração (que esta tarefa nem recebe).
         assert_eq!(names, ["docs__buscar", "docs__delegate"]);
@@ -1190,7 +1200,7 @@ done"#;
         let mut names: Vec<String> = Vec::new();
         for _ in 0..50 {
             let list = rpc(&app, &uri, &token, "tools/list", json!({})).await;
-            names = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).filter(|n| !n.starts_with("question_") && !n.starts_with("watch") && n != "suggest_task" && n != "wrap_up").collect();
+            names = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).filter(|n| !n.starts_with("question_") && !n.starts_with("watch") && !["rule_suggest", "suggest_task", "wrap_up"].contains(&n.as_str())).collect();
             if names.iter().any(|n| n.starts_with("fake__")) {
                 break;
             }

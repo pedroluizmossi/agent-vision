@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Autonomy } from "@/api";
-import type { BlockedModels, ClaudeAccountsSetting, LabelRule } from "@/api";
+import type { BlockedModels, ClaudeAccountsSetting, LabelRule, MemorySettings, RuleOwner } from "@/api";
 import type { CacheTtl } from "@/api";
 
 /** Contas do Claude Code em uso (pastas de configuração), guardadas no daemon. */
@@ -56,7 +56,7 @@ export function useSetTerminalDelegation() {
 
 const AGENT_PREFERENCES = ["agent-preferences"];
 
-/** O que o usuário quer de todo agent, em toda tarefa nova (ADR 0108). */
+/** As regras do usuário, de todos os donos (ADRs 0108 e 0115). */
 export function useAgentPreferences() {
   return useQuery({ queryKey: AGENT_PREFERENCES, queryFn: () => api.preferences() });
 }
@@ -65,7 +65,8 @@ export function useAgentPreferences() {
 export function useSaveAgentPreference() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, text }: { id?: string; text: string }) => (id ? api.editPreference(id, text) : api.addPreference(text)),
+    mutationFn: ({ id, text, owner, said, task_id }: { id?: string; text: string; owner?: RuleOwner; said?: string; task_id?: string }) =>
+      id ? api.editPreference(id, { text, owner }) : api.addPreference({ text, owner, said, task_id }),
     onSuccess: () => qc.invalidateQueries({ queryKey: AGENT_PREFERENCES }),
   });
 }
@@ -75,6 +76,45 @@ export function useRemoveAgentPreference() {
   return useMutation({
     mutationFn: (id: string) => api.removePreference(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: AGENT_PREFERENCES }),
+  });
+}
+
+// Sob a mesma chave das regras: o `preferences_changed` relê as três.
+const RULE_SUGGESTIONS = [...AGENT_PREFERENCES, "suggestions"];
+const MEMORY_SETTINGS = [...AGENT_PREFERENCES, "memory"];
+
+/** As regras que os agents sugeriram, da mais nova para a mais antiga. */
+export function useRuleSuggestions() {
+  return useQuery({ queryKey: RULE_SUGGESTIONS, queryFn: () => api.ruleSuggestions() });
+}
+
+/** Guarda a sugestão como regra, com o texto ou o dono trocados se vierem. */
+export function useAcceptRule() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, text, owner }: { id: string; text?: string; owner?: RuleOwner }) => api.acceptRule(id, { text, owner }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: AGENT_PREFERENCES }),
+  });
+}
+
+/** Descarta a sugestão: o mesmo texto não volta. */
+export function useDismissRule() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.dismissRule(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: RULE_SUGGESTIONS }),
+  });
+}
+
+export function useMemorySettings() {
+  return useQuery({ queryKey: MEMORY_SETTINGS, queryFn: () => api.memorySettings() });
+}
+
+export function useSaveMemorySettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (settings: MemorySettings) => api.saveMemorySettings(settings),
+    onSuccess: (settings) => qc.setQueryData(MEMORY_SETTINGS, settings),
   });
 }
 

@@ -73,10 +73,10 @@ impl Manager {
         parent.is_none() && spec.review_of.is_none() && !read_elsewhere(meta) && self.panels_enabled().unwrap_or(false)
     }
 
-    /// Guarda que o usuário respondeu ao painel. `message`: a mensagem da fila que leva a resposta, se ela não saiu na hora.
-    pub fn record_panel_answer(&self, id: Uuid, reply: PanelReply, message: Option<Uuid>) -> super::Result<Task> {
+    /// Guarda que o usuário respondeu ao painel com `text`. `message`: a mensagem da fila que o leva, se ele não saiu na hora.
+    pub fn record_panel_answer(&self, id: Uuid, reply: PanelReply, text: &str, message: Option<Uuid>) -> super::Result<Task> {
         let values = if reply.values.to_string().len() > MAX_VALUES { serde_json::Value::Null } else { reply.values };
-        let answer = PanelAnswer { id: reply.id, values, message, at: chrono::Utc::now() };
+        let answer = PanelAnswer { id: reply.id, values, message, sent: panels::id(text), at: chrono::Utc::now() };
         let (task, _) = self
             .inner
             .store
@@ -198,15 +198,15 @@ mod tests {
         })).unwrap();
         m.inner.store.save_task(&task).unwrap();
         let reply = |id: &str, values| PanelReply { id: id.into(), values };
-        m.record_panel_answer(id, reply("a", json!({ "nome": "Ana" })), Some(queued)).unwrap();
-        m.record_panel_answer(id, reply("b", json!("x".repeat(MAX_VALUES))), None).unwrap();
+        m.record_panel_answer(id, reply("a", json!({ "nome": "Ana" })), "Nome: Ana", Some(queued)).unwrap();
+        m.record_panel_answer(id, reply("b", json!("x".repeat(MAX_VALUES))), "", None).unwrap();
         let saved = |m: &Manager| m.get_task(id).unwrap().panel_answers.into_iter().map(|a| (a.id, a.values)).collect::<Vec<_>>();
         assert_eq!(saved(&m), [("a".into(), json!({ "nome": "Ana" })), ("b".into(), json!(null))]);
         // Tirar a mensagem da fila reabre o painel.
         m.unqueue_message(id, queued).unwrap();
         assert_eq!(saved(&m).len(), 1);
         for i in 0..MAX_ANSWERS + 5 {
-            m.record_panel_answer(id, reply(&i.to_string(), json!(null)), None).unwrap();
+            m.record_panel_answer(id, reply(&i.to_string(), json!(null)), "", None).unwrap();
         }
         assert_eq!(saved(&m).len(), MAX_ANSWERS);
     }

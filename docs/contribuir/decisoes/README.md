@@ -152,3 +152,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0110](0110-problemas-e-consertos-no-core.md) | O assistente é só mais um cliente, e os problemas saem do core | 2026-12-31 |
 | [0111](0111-o-assistente-opera-o-que-ja-existe.md) | O assistente opera serviços, workflows, agendamentos e perguntas | 2026-12-31 |
 | [0112](0112-o-app-abre-o-daemon-num-processo-proprio.md) | O app abre o daemon num processo próprio, que pode continuar sem a janela | 2026-12-31 |
+| [0115](0115-regras-com-dono.md) | As regras do usuário têm dono, e o agent só sugere | 2026-12-31 |

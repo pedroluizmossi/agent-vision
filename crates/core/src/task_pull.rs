@@ -95,7 +95,7 @@ pub fn title(task: &Task) -> String {
 }
 
 /// Uma linha de Markdown como texto: sem a marca de título, lista ou citação do começo, ênfase, crase nem endereço de link.
-fn plain(line: &str) -> String {
+pub(crate) fn plain(line: &str) -> String {
     let mut line = line.trim();
     loop {
         let digits = line.trim_start_matches(|c: char| c.is_ascii_digit());

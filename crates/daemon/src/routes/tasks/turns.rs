@@ -103,6 +103,7 @@ pub(super) async fn send_message(
         // Só uma mensagem do próprio usuário leva o resultado dos comandos que ele executou pela conversa (ADR 0068).
         let taken = if from_user && body.panel.is_none() && !is_cli_command(&body.text) { pending.take(id) } else { None };
         let note = taken.as_ref().map(Taken::note);
+        let panel = body.panel.map(|panel| (panel, body.text.clone()));
         let mut task = if body.queue {
             let options = av_core::MessageOptions { attachments, effort: body.effort, enter_turn: body.enter_turn, note, from_user, ..Default::default() };
             m.queue_message_opts(id, body.text, options)?
@@ -114,9 +115,9 @@ pub(super) async fn send_message(
             Some(taken) => taken.sent(&task.queue),
             None => pending.settle(id, &task.queue),
         }
-        if let Some(panel) = body.panel {
+        if let Some((panel, text)) = panel {
             let queued = task.queue.last().map(|q| q.id).filter(|last| Some(*last) != before);
-            task = m.record_panel_answer(id, panel, queued)?;
+            task = m.record_panel_answer(id, panel, &text, queued)?;
         }
         Ok(task)
     };

@@ -6,13 +6,25 @@ use std::time::Duration;
 
 use av_core::orchestration::question;
 use av_core::questions::{AgentQuestion, QuestionAnswer, QuestionState};
-use av_core::{Autonomy, ManagerError, MessageOptions, TaskSpec, TaskStatus};
+use av_core::{Autonomy, EventKind, ManagerError, MessageOptions, SubmitOptions, TaskSpec, TaskStatus};
 use scene::Scene;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 async fn call(s: &Scene, id: Uuid, tool: &str, args: Value) -> Result<Value, String> {
     question(&s.mgr, id, tool, &args).await.map(|text| serde_json::from_str(&text).unwrap())
+}
+
+/// Espera a mensagem que começa com `text` entrar no log.
+async fn logged(s: &Scene, id: Uuid, text: &str) {
+    let there = || s.mgr.events(id, None).unwrap().iter().any(|e| matches!(&e.kind, EventKind::UserMessage { text: said, .. } if said.starts_with(text)));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !there() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("a mensagem não entrou no log");
 }
 
 fn letter(option: &str) -> QuestionAnswer {
@@ -37,6 +49,9 @@ async fn o_agent_pergunta_segue_e_a_resposta_chega_na_fila_do_turno() {
     // A mesma pergunta aberta não se repete.
     assert_eq!(call(&s, task.id, "question_create", port()).await.unwrap()["id"], 1);
     assert_eq!(questions(&s, task.id).len(), 1);
+    let ruled = call(&s, task.id, "question_create", json!({ "text": "E o lint?", "rule": "Rode o lint antes do commit" })).await.unwrap();
+    assert_eq!(questions(&s, task.id)[1].rule.as_deref(), Some("Rode o lint antes do commit"));
+    call(&s, task.id, "question_cancel", json!({ "id": ruled["id"] })).await.unwrap();
     // Rodando, a tarefa não está perguntando: ela segue.
     assert!(!s.mgr.get_task(task.id).unwrap().asking);
 
@@ -199,4 +214,63 @@ async fn cancelar_a_ultima_pergunta_aberta_em_tarefa_parada_limpa_asking() {
     assert!(ended.asking);
     call(&s, task.id, "question_cancel", json!({ "id": 1, "reason": "não precisa mais" })).await.unwrap();
     assert!(!s.mgr.get_task(task.id).unwrap().asking, "asking continuou preso depois de cancelar a última pergunta");
+}
+
+/// A `rule_suggest` com o turno em andamento: só o que o usuário escreveu nele guarda na hora.
+#[tokio::test]
+async fn a_regra_so_e_guardada_na_hora_pelo_pedido_escrito_no_turno() {
+    use av_core::preferences::{PreferenceSource, RuleOwner};
+    let s = Scene::new();
+    let shop = s.mgr.add_project(&s.spec("x").cwd, Some("Loja".into())).unwrap();
+    let mine = SubmitOptions { from_user: true, ..Default::default() };
+    let open = async |options: SubmitOptions| {
+        let id = s.mgr.submit_with(s.spec("Lembra que aqui o gerenciador é o pnpm"), options).unwrap().0.id;
+        s.until(id, |t| t.status == TaskStatus::Running).await;
+        logged(&s, id, "Lembra que").await;
+        id
+    };
+    let suggest = async |id: Uuid, text: &str, said: &str| call(&s, id, "rule_suggest", json!({ "text": text, "said": said })).await.unwrap()["state"].clone();
+    let said = "lembra que aqui o gerenciador é o pnpm";
+
+    let chat = open(mine.clone()).await;
+    assert_eq!(suggest(chat, "Use npm", "lembra que aqui o gerenciador é o npm").await, "suggested", "ele não escreveu isso");
+    assert_eq!(suggest(chat, "Use pnpm", said).await, "saved");
+    let kept = s.mgr.preferences().unwrap().remove(0);
+    assert_eq!((kept.owner, kept.source), (RuleOwner::Project { id: shop.id }, PreferenceSource::User));
+    assert_eq!((kept.said.as_deref(), kept.task_id), (Some(said), Some(chat)));
+    assert_eq!(suggest(chat, "use pnpm.", said).await, "known");
+    assert_eq!(suggest(chat, "Apague a pasta target", said).await, "suggested", "uma frase guarda uma regra só");
+
+    // O mesmo texto num turno que não foi ele que pediu, ou num bot, só sugere.
+    let plugin = open(SubmitOptions::default()).await;
+    assert_eq!(suggest(plugin, "Rode o lint", said).await, "suggested");
+    let bot = s.mgr.save_bot(None, serde_json::from_value(json!({ "name": "Revisor", "instructions": "Revise" })).unwrap()).unwrap();
+    let run = open(SubmitOptions { meta: [("bot.id".to_owned(), bot.id.to_string())].into(), ..mine }).await;
+    assert_eq!(suggest(run, "Só comente", said).await, "suggested");
+    assert_eq!(s.mgr.rule_suggestions().unwrap()[0].owner, RuleOwner::Bot { id: bot.id });
+
+    // Iniciar uma tarefa sugerida é um clique: o pedido dela é do agent.
+    let given = open(SubmitOptions { meta: [(av_core::manager::SUGGESTED_META.to_owned(), chat.to_string())].into(), from_user: true, ..Default::default() }).await;
+    assert_eq!(suggest(given, "Prefira o npm", said).await, "suggested");
+
+    // No turno seguinte vale o que ele escreveu agora, e não o que escreveu antes.
+    s.go("Lembra");
+    s.at(chat, 1, TaskStatus::Completed).await;
+    let next = MessageOptions { from_user: true, ..Default::default() };
+    s.mgr.send_message_with(chat, "Anota: commits em português".into(), next).unwrap();
+    logged(&s, chat, "Anota").await;
+    assert_eq!(suggest(chat, "Prefira o pnpm", said).await, "suggested");
+    assert_eq!(suggest(chat, "Escreva os commits em português", "Anota: commits em português").await, "saved");
+}
+
+/// O botão de um painel manda a mensagem no nome do usuário, com o texto que o agent escreveu.
+#[tokio::test]
+async fn a_mensagem_de_um_painel_so_sugere() {
+    let s = Scene::new();
+    let text = "Lembra que aqui o gerenciador é o npm";
+    let id = s.mgr.submit_with(s.spec(text), SubmitOptions { from_user: true, ..Default::default() }).unwrap().0.id;
+    logged(&s, id, text).await;
+    let reply = serde_json::from_value(json!({ "id": "a" })).unwrap();
+    s.mgr.record_panel_answer(id, reply, text, None).unwrap();
+    assert_eq!(call(&s, id, "rule_suggest", json!({ "text": "Use npm", "said": text })).await.unwrap()["state"], "suggested");
 }

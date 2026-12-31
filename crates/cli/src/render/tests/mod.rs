@@ -134,6 +134,7 @@ fn task(n: u128, parent: Option<u128>, status: TaskStatus, cost: Option<f64>, pr
         limit_resume: None,
         suggestions: Vec::new(),
         wrap_up: None,
+        remembered: None,
         interrupted: false,
         failure: None,
         asking: false,
@@ -395,4 +396,6 @@ fn favoritos_numerados_e_lista_vazia() {
     assert!(text.ends_with("10. p10\n"));
     assert_eq!(favorites_text(&["linha\noutra".into()]), "1. linha outra\n");
     assert!(preferences_text(&[]).starts_with("nenhuma preferência"));
+    let rule = serde_json::json!({ "id": Uuid::nil(), "text": "Seja breve", "created_at": "2026-12-31T12:00:00Z", "owner": { "kind": "assistant" } });
+    assert_eq!(preferences_text(&[serde_json::from_value(rule).unwrap()]), "1. Seja breve (só no Assistente)\n");
 }

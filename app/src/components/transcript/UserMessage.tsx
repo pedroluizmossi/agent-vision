@@ -19,6 +19,8 @@ import { ActionMenu, copyText } from "@/components/menus/ActionMenu";
 import { MessageButtons, MessageMenu } from "@/components/PluginSurfaces";
 import { RewindButton } from "@/components/RewindMessage";
 import { attachmentImage, ImageViewer, useGallery } from "@/components/ImageViewer";
+import { RememberThis } from "@/components/rules/RememberThis";
+import { isChosenOption } from "@/lib/rules";
 import { GifImage } from "@/components/GifImage";
 import { type AgentLink, MessageTime } from "./transcript-parts";
 import { AgentNoteView } from "./AgentMessages";
@@ -62,10 +64,12 @@ export const UserMessage = memo(function UserMessage({ message, agentLink, taskI
       )}
       {screen && <ScreenLink screen={screen} />}
       {results.length > 0 && <SentCommands results={results} />}
-      <div className="flex items-center gap-2">
+      <div className="flex w-full flex-wrap items-center justify-end gap-2">
         {metadataOf(message)?.from && <span className="text-muted-fg text-xs">{t("transcript.fromParent")}</span>}
         {metadataOf(message)?.rewindTo != null && <RewindButton seq={metadataOf(message)!.rewindTo!} />}
         {own && <MessageButtons text={own} />}
+        {/* Só as palavras do usuário: nem a mensagem de quem delegou, nem a opção que o agent escreveu. */}
+        {taskId && own && !metadataOf(message)?.from && !isChosenOption(text) && <RememberThis taskId={taskId} text={own} />}
         <MessageTime message={message} />
       </div>
     </div>

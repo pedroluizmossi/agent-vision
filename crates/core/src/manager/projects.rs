@@ -658,6 +658,7 @@ impl Manager {
         self.drop_mirror(id);
         self.inner.repos.clear();
         self.drop_from_bots(None, Some(id));
+        self.drop_rules_of(crate::preferences::RuleOwner::Project { id });
         self.drop_from_schedules(super::schedules::DeletedTarget::Project(id));
         self.publish(BusMessage::ProjectsChanged);
         if !services.is_empty() {

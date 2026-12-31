@@ -22,6 +22,8 @@ import { toolPreview } from "@/lib/permissions";
 import { panelsAsText } from "@/lib/agent-panel-text";
 import { daemonTool, McpAppConversation, openMcpAppInSidePanel } from "@/lib/mcp-apps";
 import { reviewFormOf } from "@/lib/review-form";
+import { isRuleSuggest, ruleSuggestionOf } from "@/lib/rules";
+import { SuggestionLine } from "@/components/rules/SuggestionLine";
 import { ReviewFormCard } from "@/components/ReviewFormCard";
 import { type AgentLink, MessageTime, type TaskResult, type ToolCall, type ToolResult } from "./transcript-parts";
 
@@ -240,6 +242,9 @@ export const AssistantMessage = memo(function AssistantMessage({
           return { key, spawn: { call: part, spawn: comms, result: results.get(part.id) } };
         }
         const done = results.get(part.id);
+        // A regra sugerida é uma linha própria, fora dos grupos de ferramentas.
+        const rule = done?.state === "complete" && isRuleSuggest(part.name, part.input) ? ruleSuggestionOf(part.name, part.input, done.content) : null;
+        if (rule) return { key, node: <SuggestionLine key={key} {...rule} /> };
         const kind = workKind(part.name);
         const each = diffsAt === "each";
         return {

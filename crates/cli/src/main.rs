@@ -466,7 +466,7 @@ enum Command {
         #[command(subcommand)]
         action: Option<FavoritesAction>,
     },
-    /// Lista as suas preferências, que vão em toda tarefa nova de qualquer agent; `add` acrescenta e `rm <número>` apaga.
+    /// Lista as regras que você guardou para os agents, com quem as recebe; `add` acrescenta uma que vale em tudo e `rm <número>` apaga.
     Preferences {
         #[command(subcommand)]
         action: Option<PreferencesAction>,

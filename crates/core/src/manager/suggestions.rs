@@ -19,6 +19,8 @@ use crate::work::{WorkFields, WorkKind};
 
 /// De que tarefa esta foi sugerida, na `meta`.
 pub const SUGGESTED_META: &str = "suggested.task";
+/// O começo da mensagem que traz a sugestão para a própria conversa.
+pub(crate) const HERE: &str = "Faça aqui a tarefa que você sugeriu";
 
 impl Manager {
     /// A conversa recebe `(suggest_task, wrap_up)`: a que fala com o usuário, conforme as opções dele. Num bot ou passo de
@@ -97,7 +99,7 @@ impl Manager {
         let done = match action {
             SuggestionAction::Dismiss => return Ok(task),
             SuggestionAction::Here => {
-                let text = format!("Faça aqui a tarefa que você sugeriu, \"{}\":\n\n{}", suggestion.title, suggestion.prompt);
+                let text = format!("{HERE}, \"{}\":\n\n{}", suggestion.title, suggestion.prompt);
                 self.queue_message_opts(id, text, MessageOptions { from_user: true, ..Default::default() }).map(|_| None)
             }
             SuggestionAction::Save => self.save_suggestion(&task, &suggestion).map(Some),

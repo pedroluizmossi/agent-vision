@@ -149,7 +149,7 @@ impl Manager {
             text => text.map_err(ManagerError::Invalid)?,
         };
         let extra = !options.attachments.is_empty() || options.effort.is_some() || options.note.is_some();
-        let prompt = options.with_note(format!("Resposta à pergunta #{number} (\"{}\"): {text}", question.text));
+        let prompt = options.with_note(format!("{}{text}", question.answer_prefix()));
         let sent = if before.status.is_idle() && !self.engaged(id) {
             self.send_locked(id, prompt, options, TurnOrigin::User)?
         } else if options.autonomy.is_some() || options.model.is_some() {

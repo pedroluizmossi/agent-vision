@@ -682,8 +682,8 @@ impl Manager {
             }
             "workflows" | "workflow_report" => self.read_workflows(&projects, tool, arguments)?,
             "preferences" => {
-                let list: Vec<Value> = self.preferences()?.iter().map(|p| json!({ "id": p.id, "text": p.text, "from": p.source, "since": p.created_at })).collect();
-                let mut out = json!({ "preferences": list, "max": crate::preferences::MAX_ITEMS });
+                let list: Vec<Value> = self.preferences()?.iter().map(|p| json!({ "id": p.id, "text": p.text, "for": self.rule_owner_name(p.owner), "from": p.source, "since": p.created_at })).collect();
+                let mut out = json!({ "preferences": list, "max_each": crate::preferences::MAX_ITEMS });
                 if let Some(wanted) = text(arguments, "project") {
                     let project = self.assistant_project(&projects, wanted)?;
                     out["project"] = json!({ "id": project.id, "name": project.name, "instructions": project.instructions });
