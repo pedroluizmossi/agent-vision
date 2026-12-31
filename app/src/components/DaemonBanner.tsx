@@ -13,6 +13,7 @@ import {
 import { Button } from "@ui-sdk/react/button";
 import { XIcon } from "lucide-react";
 import { DAEMON_ADDR } from "@/api";
+import { useDaemonPreparing } from "@/components/PreparingNotice";
 import { OpenLogsButton } from "@/components/settings/system/SystemLogs";
 import { cx } from "@/lib/cx";
 import { daemonProcess, interrupted, useDaemonProcess, useOwnDaemon } from "@/lib/daemon";
@@ -35,6 +36,8 @@ export function DaemonOffline() {
     const timer = setTimeout(daemonProcess.reopen, REOPEN_AFTER_MS);
     return () => clearTimeout(timer);
   }, [reopens]);
+  const busy = phase !== "idle";
+  const preparing = useDaemonPreparing(busy);
 
   if (!tauri()) {
     return (
@@ -44,11 +47,11 @@ export function DaemonOffline() {
       </p>
     );
   }
-  const busy = phase !== "idle";
   return (
     <div className={cx("border-line flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-4 py-1.5 text-sm", busy ? "bg-waiting/10" : "bg-failed/10")}>
       <p role="status" className="min-w-0">
-        {phase === "swapping" ? t("daemon.swapping", { version: APP_VERSION })
+        {preparing ? t("router.preparing")
+          : phase === "swapping" ? t("daemon.swapping", { version: APP_VERSION })
           : phase === "opening" ? t("daemon.opening")
           : <Trans i18nKey="daemon.offline" values={{ address: DAEMON_ADDR }} components={CODE} />}
         {error && <span className="text-failed"> {t("daemon.failed", { reason: error })}</span>}

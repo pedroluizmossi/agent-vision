@@ -27,7 +27,7 @@ continua encontrando essas opções. Ao reativar a preferência, o app recupera 
 | **Ao fechar o app** | Perguntar, Deixar rodando, Parar tudo | Perguntar | o que acontece com [o daemon que o app abriu](../comecar/daemon-e-app.md#ao-fechar-a-janela). **Perguntar** só aparece com algo rodando ou programado; sem nada, ele encerra junto |
 | **Contagem no título da janela** | Ligado, Desligado | Ligado | tarefas em execução (inclusive aguardando subtarefas ou com entrega retida) e falhas não vistas no título, como `(2 ▶ · 1 ✕) agent-vision` |
 | **Gasto de hoje na Atividade** | Ligado, Desligado | Ligado | soma o que as tarefas e as sessões locais das CLIs consumiram hoje (fuso local), como a tela Uso |
-| **Fechar para a bandeja** | Ligado, Desligado | Desligado | só no app desktop: fechar a janela a esconde e o app continua rodando, com o ícone na bandeja do sistema ([Fechar para a bandeja](../comecar/daemon-e-app.md#fechar-para-a-bandeja)) |
+| **Fechar para a bandeja** | Ligado, Desligado | Desligado | só no app desktop: fechar a janela só a esconde, com o ícone na bandeja do sistema, para reabrir na hora. **Ao fechar o app** passa a valer no **Sair** do ícone ([Fechar para a bandeja](../comecar/daemon-e-app.md#fechar-para-a-bandeja)) |
 | **Janela do assistente** | Ligado, Desligado | Ligado | a janela **Assistente**, ao lado de qualquer tela (`Alt+3`) |
 | **Contar subtarefas** | Ligado, Desligado | Desligado | as contagens do topo, da lateral e do título somam as subtarefas delegadas pelos agents |
 | **Chats no quadro e nas contagens** | Ligado, Desligado | Ligado | os seus chats e o que eles delegam entram no quadro, nas contagens, na página do projeto, na tabela, no CSV e no resumo do dia ([Quadro](../guias/app/quadro.md#chats)) |

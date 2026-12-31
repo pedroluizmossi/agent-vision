@@ -38,6 +38,8 @@ class FakeSocket {
   close() { this.readyState = 3; }
 }
 
+/** Responde quando o daemon atende. */
+let answers: () => Promise<boolean>;
 const fetched = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 const PROJECT = [expect.objectContaining({ id: "p1" })];
 const paths = () => fetched.mock.calls.map(([url]) => url.replace("http://127.0.0.1:7317/api", ""));
@@ -50,11 +52,15 @@ async function boot() {
 
 beforeEach(() => {
   FakeSocket.all = [];
+  answers = async () => false;
   fetched.mockReset().mockImplementation(async (url) => json(answer(url)));
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.stubGlobal("fetch", fetched);
-  vi.stubGlobal("__TAURI__", { core: { invoke: vi.fn(async (command: string) => (command === "daemon_token" ? "segredo" : undefined)) } });
+  vi.stubGlobal("__TAURI__", { core: { invoke: vi.fn(async (command: string) => {
+    if (command === "daemon_token") return "segredo";
+    return command === "daemon_embedded" ? answers() : undefined;
+  }) } });
   resetDaemonAuth();
 });
 
@@ -81,6 +87,37 @@ test("os pedidos só saem depois de o WebSocket abrir, com o token", async () =>
   socket.open();
   expect(paths()).toContain("/projects");
   expect(fetched.mock.calls[0]![1]).toEqual({ headers: { Authorization: "Bearer segredo" } });
+});
+
+/** O daemon ainda está abrindo; devolve o que o faz atender. */
+function slowDaemon() {
+  let up = () => {};
+  const answered = new Promise<boolean>((resolve) => { up = () => resolve(false); });
+  answers = () => answered;
+  return () => act(async () => up());
+}
+
+test("com o daemon ainda subindo, a conexão espera ele atender", async () => {
+  const up = slowDaemon();
+  await boot();
+  expect(FakeSocket.all).toHaveLength(0);
+  await up();
+  expect(FakeSocket.all).toHaveLength(1);
+});
+
+test("se o app montar antes de o daemon atender, a conexão é uma só", async () => {
+  mockDaemon();
+  const up = slowDaemon();
+  await boot();
+  renderApp();
+  await screen.findByText("conectando…");
+  expect(FakeSocket.all).toHaveLength(0);
+  await up();
+  expect(FakeSocket.all).toHaveLength(1);
+  await act(async () => FakeSocket.all[0]!.open());
+  await screen.findByText("conectado");
+  // Os pedidos são os do app: o que o `boot.js` pedisse agora ficaria guardado, envelhecendo.
+  expect(takeEarlyResponse("/projects")).toBeUndefined();
 });
 
 test("cada resposta adiantada serve um pedido só, e a que sobrou é descartada", async () => {

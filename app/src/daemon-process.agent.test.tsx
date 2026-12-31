@@ -11,6 +11,7 @@ import { APP_VERSION } from "@/lib/version";
 
 const OLD = "0.0.1";
 const OFFLINE = /Sem conexão com o daemon/;
+const PREPARING = /copiando o banco antes de abrir/;
 const running = { ...taskDefaults, id: "t1", agent: "claude_code", prompt: "p", cwd: "/p", status: "running" } as Task;
 
 /** O daemon de mentira: as conexões abrem só com ele no ar, e `version` é a que ele responde. */
@@ -19,8 +20,11 @@ let sockets: { onclose?: (event: { code: number }) => void }[];
 let start: () => Promise<boolean>;
 /** Responde quando o app sabe que daemon usa. */
 let embedded: () => Promise<boolean>;
+/** O daemon está copiando o banco. */
+let preparing: boolean;
 const invoke = vi.fn(async (command: string) => {
   if (command === "daemon_embedded") return embedded();
+  if (command === "daemon_preparing") return preparing;
   if (command === "update_support") return { version: APP_VERSION, package: "appimage", asks_password: false };
   if (command === "daemon_start") return start();
   return undefined;
@@ -39,6 +43,7 @@ beforeEach(() => {
     return false;
   };
   embedded = async () => false;
+  preparing = false;
   invoke.mockClear();
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
@@ -97,7 +102,12 @@ test("enquanto o daemon abre junto com o app, a janela não diz que ele está fo
   renderApp();
   await screen.findByText("conectando…");
   await pass(60_000);
-  expect(screen.queryByText(OFFLINE)).toBeNull();
+  expect(screen.queryByText(OFFLINE) ?? screen.queryByText(PREPARING)).toBeNull();
+  // Uma conexão recusada atrasaria a que vai dar certo.
+  expect(sockets).toHaveLength(0);
+  preparing = true;
+  await pass(400);
+  await screen.findByText(PREPARING);
   await act(async () => opened());
   daemon.up = true;
   await pass(400);
@@ -160,6 +170,13 @@ test("depois de atualizar o app, o daemon dele troca sozinho quando não há nad
   renderApp();
   await screen.findByText(`Trocando o daemon pela versão ${APP_VERSION}…`);
   await waitFor(() => expect(starts()).toBe(1));
+  // É na troca que o daemon novo copia o banco.
+  preparing = true;
+  await pass(400);
+  await screen.findByText(PREPARING);
+  preparing = false;
+  await pass(400);
+  await screen.findByText(`Trocando o daemon pela versão ${APP_VERSION}…`);
   await act(async () => ready());
   await screen.findByText("conectado");
   expect(shutdown).toHaveBeenCalledOnce();

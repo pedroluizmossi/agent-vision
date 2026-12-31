@@ -2,7 +2,8 @@
 // casca e a tela inicial leem. O app recolhe tudo em `src/lib/early.ts`. Só no desktop, e nada é guardado em disco.
 //
 // - O WebSocket abre antes dos pedidos: uma mudança que chega no meio fica em `messages`, e o app não relê tudo ao conectar.
-// - Com o daemon ainda subindo, a conexão não abre a tempo e o app faz os pedidos dele, como sempre fez.
+// - O daemon é outro processo e pode estar abrindo junto com a janela: `daemon_embedded` só responde quando ele atende. Se o app montar
+//   antes disso, a conexão e os pedidos são os dele.
 // - A página fica transparente (`data-av-opening`) até `src/lib/opening.ts` a mostrar.
 //
 // É um arquivo à parte e não é módulo pelos mesmos motivos do `appearance.js`. `early.agent.test.tsx` confere os caminhos com os do app.
@@ -32,7 +33,7 @@
     "/services",
     "/jobs",
   ];
-  var early = { token: null, socket: null, messages: [], responses: {} };
+  var early = { token: null, socket: null, taken: false, messages: [], responses: {} };
   window.__AV_EARLY__ = early;
   document.documentElement.setAttribute("data-av-opening", "");
   // Se o app nem chegar a montar, a tela não fica escondida.
@@ -80,7 +81,9 @@
     else sheet.addEventListener("load", ready);
   }, { once: true });
   early.token = desktop.core.invoke("daemon_token");
-  early.token.then(function (token) {
+  Promise.all([early.token, desktop.core.invoke("daemon_embedded")]).then(function (answers) {
+    if (early.taken) return;
+    var token = answers[0];
     var socket = new WebSocket("ws://" + ADDRESS + "/api/ws", ["av.v1", "av.token." + token]);
     early.socket = socket;
     socket.onmessage = function (message) { early.messages.push(message); };

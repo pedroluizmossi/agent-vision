@@ -6,6 +6,8 @@
 interface Early {
   token: Promise<string> | null;
   socket: WebSocket | null;
+  /** O app já conecta por conta própria: o `boot.js` que ainda espera o daemon não abre outra. */
+  taken: boolean;
   /** O que o daemon mandou antes de o app ouvir. */
   messages: MessageEvent<string>[];
   responses: Record<string, Promise<Response>>;
@@ -26,9 +28,11 @@ export function takeEarlyResponse(path: string): Promise<Response> | undefined {
 /** A conexão adiantada, se ainda serve. `messages` só importa quando ela já abriu. */
 export function takeEarlySocket(): { socket: WebSocket; messages: MessageEvent<string>[] } | undefined {
   const opened = early();
-  const socket = opened?.socket;
-  if (!opened || !socket) return undefined;
+  if (!opened) return undefined;
+  const { socket } = opened;
+  opened.taken = true;
   opened.socket = null;
+  if (!socket) return undefined;
   // 0 = CONNECTING, 1 = OPEN.
   return socket.readyState <= 1 ? { socket, messages: opened.messages } : undefined;
 }

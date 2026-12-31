@@ -285,13 +285,6 @@ export function useDaemonSync(): Connection {
     let disposed = false;
     let open = false;
     let openingUntil = 0;
-    if (tauri()) {
-      // O app abre o daemon junto com a janela: até ele responder ou desistir, o daemon está abrindo, e não fora do ar.
-      openingUntil = Infinity;
-      void qc.ensureQueryData(embeddedQuery).finally(() => {
-        openingUntil = Math.min(openingUntil, Date.now() + OPENED_GRACE_MS);
-      });
-    }
     const partials = createPartialBuffer(qc);
     const recover = conversationRecovery(qc, partials, () => disposed);
     // Os pedidos de bots já avisados: dois avisos do daemon seguidos leem a mesma lista.
@@ -453,7 +446,15 @@ export function useDaemonSync(): Connection {
         early.messages.forEach(receive);
       }
     };
-    connect();
+    if (tauri()) {
+      // O app abre o daemon junto com a janela. Até ele atender, ou o app desistir, não há com quem falar, e o Chromium faz esperar cada vez
+      // mais uma conexão que já foi recusada.
+      void qc.ensureQueryData(embeddedQuery).catch(() => undefined).then(() => {
+        if (disposed) return;
+        openingUntil = Date.now() + OPENED_GRACE_MS;
+        connect();
+      });
+    } else connect();
     const stopListening = daemonProcess.onOpened(() => {
       if (retry === undefined) return;
       clearTimeout(retry);

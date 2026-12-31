@@ -7,7 +7,7 @@ Interface web/desktop em React + Vite + TanStack Query/Router + `@ui-sdk/react` 
 - `src/api.ts`: cliente HTTP com o token mestre (no desktop, pelo comando `daemon_token`, buscado por
   `api.ready()`; no navegador, pelo proxy `/api` do Vite). Todo `new WebSocket` do daemon passa
   `api.wsProtocols()`. Reexporta os tipos gerados de `src/bindings/core.ts` (**não edite esse arquivo**).
-- Abertura do desktop: `public/boot.js` abre o WebSocket e adianta os primeiros pedidos, `lib/early.ts` os entrega ao `api.ts` e ao
+- Abertura do desktop: `public/boot.js` espera o daemon atender (`daemon_embedded`), abre o WebSocket e adianta os primeiros pedidos, `lib/early.ts` os entrega ao `api.ts` e ao
   `realtime.ts`, e `lib/opening.ts` decide quando a página aparece. **O WebSocket abre antes dos pedidos**: é o que dispensa reler tudo ao conectar.
   Mudou o endereço de uma consulta da casca? Mude em `boot.js` (`early.agent.test.tsx` confere). Diálogo que vive no shell e mostra Markdown ou
   código carrega sob demanda (`LazyMarkdown.tsx`).
