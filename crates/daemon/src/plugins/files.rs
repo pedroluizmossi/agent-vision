@@ -18,11 +18,15 @@ struct Stored {
 }
 
 #[derive(Default)]
-pub(crate) struct Files(Mutex<HashMap<String, Stored>>);
+pub(crate) struct Files(Arc<Mutex<HashMap<String, Stored>>>);
 
 impl Files {
     /// Guarda e devolve o id. Passando do teto do plugin, os mais antigos dele saem.
     pub(crate) fn put(&self, plugin: &str, bytes: Vec<u8>) -> String {
+        self.put_for(plugin, bytes, TTL)
+    }
+
+    fn put_for(&self, plugin: &str, bytes: Vec<u8>, ttl: Duration) -> String {
         let id = uuid::Uuid::new_v4().simple().to_string();
         let mut files = self.0.lock().unwrap();
         files.retain(|_, f| f.at.elapsed() < TTL);
@@ -31,6 +35,16 @@ impl Files {
             let oldest = files.iter().filter(|(key, f)| f.plugin == plugin && **key != id).min_by_key(|(_, f)| f.at).map(|(key, _)| key.clone());
             let Some(oldest) = oldest else { break };
             files.remove(&oldest);
+        }
+        // Sem outra entrega depois, ninguém mais o tiraria da memória.
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            let (files, id) = (Arc::downgrade(&self.0), id.clone());
+            runtime.spawn(async move {
+                tokio::time::sleep(ttl).await;
+                if let Some(files) = files.upgrade() {
+                    files.lock().unwrap().remove(&id);
+                }
+            });
         }
         id
     }
@@ -55,4 +69,13 @@ fn cada_plugin_so_ve_o_que_e_dele() {
     assert_eq!(files.read("a", &id).unwrap().as_slice(), b"x");
     assert_eq!(files.take("a", &id).unwrap(), b"x");
     assert!(files.take("a", &id).is_none());
+}
+
+#[tokio::test]
+async fn conteudo_vencido_sai_da_memoria_sem_outra_entrega() {
+    let files = Files::default();
+    let id = files.put_for("a", b"x".to_vec(), Duration::from_millis(30));
+    assert!(files.read("a", &id).is_some());
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(files.0.lock().unwrap().is_empty());
 }
