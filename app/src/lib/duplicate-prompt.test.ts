@@ -66,3 +66,8 @@ test("prefere a que está rodando", () => {
   ];
   expect(findDuplicate("Corrigir o login", tasks, inProject, NOW)?.id).toBe("roda");
 });
+
+test("acha a tarefa isolada pela pasta de origem, não pela worktree", () => {
+  const isolated = task({ cwd: "/dados/worktrees/abc", origin_dir: "/home/dev/projeto" });
+  expect(findDuplicate("corrigir o login", [isolated], inProject, NOW)?.id).toBe("t1");
+});
