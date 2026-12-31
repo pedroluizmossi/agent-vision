@@ -14,7 +14,7 @@ from urllib.error import URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[1]
-AV = ROOT / "target/debug/av.exe"
+AV = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve() / "debug/av.exe"
 # O último My TODO que veio dentro do app. As versões novas são testadas na loja.
 TODO = ROOT / "crates/daemon/src/packages/fixtures/plugin/todo-do-app-0.3.0.tar.gz"
 

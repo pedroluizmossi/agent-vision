@@ -198,6 +198,7 @@ O manipulador opcional `extension(ctx, method, params)` recebe os parâmetros co
 | Consultar referência por nome | `ctx.credential(name)` | `ctx.credential(name)` | `ctx.credential(name)` |
 | Ler arquivo autorizado | `ctx.read_file(project_id, path)` | `await ctx.readFile(projectId, path)` | `ctx.read_file(project_id, path)` |
 | Avisar de um evento que [dispara bots](../referencia/plugins.md#triggersfire) | `ctx.fire(&Fire { .. })` | `await ctx.fire({ trigger, key, title })` | `ctx.fire(trigger, key, title)` |
+| Dizer se a ferramenta [só consulta](../referencia/plugins.md#toolslist-e-toolscall) | `Tool::new(..).read_only(true)` | `tool(name, description, schema, true)` | `tool(..., read_only=True)` |
 | GET mediado | `ctx.https_get(url)` | `await ctx.httpsGet(url)` | `ctx.https_get(url)` |
 
 No Linux, rode `cargo build --locked -p av` e `python3 scripts/plugins-e2e.py` na raiz do repositório. O teste usa um daemon temporário e gera um plugin real em cada linguagem. Requer bubblewrap, Node 22.18+, Python 3 e as dependências Rust no cache do Cargo.

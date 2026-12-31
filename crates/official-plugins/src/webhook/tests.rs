@@ -74,6 +74,9 @@ fn o_corpo_tem_o_texto_do_slack_e_do_discord_e_os_dados_da_tarefa() {
     assert_eq!(value["content"], value["text"]);
     assert_eq!((&value["event"], &value["task"]["id"], &value["task"]["status"]), (&json!("completed"), &json!("t1"), &json!("completed")));
     assert!(value["task"].get("agent_label").is_none(), "os campos são os de sempre");
+    assert_eq!((&value["task"]["title"], &value["task"]["labels"], &value["task"]["parent_id"], &value["task"]["failure"]), (&json!("corrigir o login"), &json!(["urgente"]), &Value::Null, &Value::Null));
+    let long = text("completed", &brief(json!({ "summary": "a".repeat(SUMMARY_CHARS + 1) })));
+    assert!(long.ends_with("a…") && text("completed", &brief(json!({ "summary": "a".repeat(SUMMARY_CHARS) }))).ends_with('a'), "o corte aparece");
     let (kind, body) = payload("failed", &brief(json!({ "failure": "rate_limit", "cost_usd": null, "summary": null })), "text");
     assert_eq!((kind, body.as_str()), ("text/plain; charset=utf-8", "Tarefa do Codex falhou: corrigir o login [causa: limite de uso]"));
 }
@@ -89,6 +92,28 @@ fn o_lote_repetido_nao_avisa_duas_vezes_e_desligado_so_passa() {
     let mut old = change(5, "running", "completed");
     old["at"] = json!((Utc::now() - chrono::Duration::hours(25)).to_rfc3339());
     assert!(session(config(json!({})), brief(json!({})), &[batch(&[old])], &[]).1.is_empty(), "mudança velha");
+}
+
+#[test]
+fn a_tarefa_que_nao_deu_para_ler_agora_ainda_e_avisada() {
+    let go = |status: u64| {
+        let (mut sent, mut reads) = (0, 0);
+        let lot = batch(&[change(5, "running", "completed")]);
+        let replies = ask_configured(&OFFICIAL, config(json!({})), &[lot.clone(), lot], |method, _| Ok(match method {
+            "api" => {
+                reads += 1;
+                if reads == 1 { json!({ "status": status, "body": null }) } else { json!({ "status": 200, "body": brief(json!({})) }) }
+            }
+            "server/post" => {
+                sent += 1;
+                json!({ "status": 200 })
+            }
+            _ => json!({}),
+        }));
+        (replies, sent)
+    };
+    assert_eq!(go(500), (vec![json!({ "confirmed": 4 }), json!({})], 1), "o banco ocupado");
+    assert_eq!(go(404), (vec![json!({}), json!({})], 0), "a tarefa apagada");
 }
 
 #[test]

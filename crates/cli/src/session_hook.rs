@@ -3,7 +3,7 @@
 //! Antigravity espera) e sem iniciar o daemon: uma falha não altera o turno do agent.
 
 use std::io::Read;
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::Path;
 use std::time::Duration;
 
@@ -46,6 +46,21 @@ impl HookInput {
     }
 }
 
+/// Para onde mandar o sinal: só um daemon desta máquina. O que ouve em todos os endereços (`0.0.0.0`) atende no local.
+fn local_daemon(addr: &str) -> Option<SocketAddr> {
+    let port = |port: &str| port.parse::<u16>().ok();
+    let addr = match addr.rsplit_once(':') {
+        Some((host, p)) if host.eq_ignore_ascii_case("localhost") => SocketAddr::from((Ipv4Addr::LOCALHOST, port(p)?)),
+        _ => addr.parse().ok()?,
+    };
+    match addr.ip() {
+        ip if ip.is_loopback() => Some(addr),
+        IpAddr::V4(ip) if ip.is_unspecified() => Some(SocketAddr::from((Ipv4Addr::LOCALHOST, addr.port()))),
+        IpAddr::V6(ip) if ip.is_unspecified() => Some(SocketAddr::from((Ipv6Addr::LOCALHOST, addr.port()))),
+        _ => None,
+    }
+}
+
 pub async fn forward(addr: &str, agent: AgentKind, event: Event, db: &Path) {
     if agent == AgentKind::Agy {
         println!("{{}}");
@@ -53,10 +68,7 @@ pub async fn forward(addr: &str, agent: AgentKind, event: Event, db: &Path) {
     if std::env::var_os(av_core::adapters::TASK_ENV).is_some() {
         return;
     }
-    let Ok(addr) = addr.parse::<SocketAddr>() else { return };
-    if !addr.ip().is_loopback() {
-        return;
-    }
+    let Some(addr) = local_daemon(addr) else { return };
     let Ok(input) = serde_json::from_reader::<_, HookInput>(std::io::stdin().lock().take(1024 * 1024)) else { return };
     if input.child() {
         return;
@@ -94,6 +106,18 @@ mod tests {
 
     fn tasks(tasks: &str) -> Option<u32> {
         count(&format!(r#"{{"session_id":"s","cwd":"/p","background_tasks":{tasks}}}"#))
+    }
+
+    #[test]
+    fn o_sinal_acha_o_daemon_que_ouve_em_todos_os_enderecos() {
+        let to = |addr: &str| local_daemon(addr).map(|a| a.to_string());
+        assert_eq!(to("127.0.0.1:7317").as_deref(), Some("127.0.0.1:7317"));
+        assert_eq!(to("0.0.0.0:7317").as_deref(), Some("127.0.0.1:7317"));
+        assert_eq!(to("[::]:7317").as_deref(), Some("[::1]:7317"));
+        assert_eq!(to("localhost:80").as_deref(), Some("127.0.0.1:80"));
+        for away in ["192.168.0.2:7317", "exemplo.com:7317", "localhost", "localhost:x", ""] {
+            assert_eq!(to(away), None, "{away}");
+        }
     }
 
     #[test]

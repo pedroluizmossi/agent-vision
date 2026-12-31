@@ -237,6 +237,11 @@ impl Manifest {
     }
 }
 
+/// `version` é mais nova que `than`? Uma que não dá para ler não é.
+pub fn is_newer(version: &str, than: &str) -> bool {
+    Version::parse(version).ok().zip(Version::parse(than).ok()).is_some_and(|(version, than)| version > than)
+}
+
 /// Confere que `bytes` é o arquivo assinado para `version`, com um nome que começa por `file_prefix`.
 pub fn verify(bytes: &[u8], signature: &str, version: &Version, file_prefix: &str) -> Result<(), UpdateError> {
     verify_with(PUBLIC_KEY, bytes, signature, version, file_prefix)

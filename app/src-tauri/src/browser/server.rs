@@ -145,7 +145,7 @@ fn answer(app: &AppHandle, method: &str, route: &str) -> (u16, Value) {
     };
     match (method, route) {
         ("GET", "/json/version") => (200, json!({ "Browser": "agent-vision" })),
-        ("GET", "/json/list") => (200, browser.tabs().into_iter().map(item).collect()),
+        ("GET", "/json/list") => (200, browser.tabs(false).into_iter().map(item).collect()),
         // A aba nasce vazia; quem pediu navega depois.
         ("PUT", "/json/new?about:blank") => created(open(app, None, Origin::User)),
         ("PUT", "/json/new?about:blank&background") => created(open(app, None, Origin::Agent)),

@@ -202,7 +202,7 @@ impl Seen {
                 push(&mut self.network, Request {
                     id: params["requestId"].as_str().unwrap_or_default().to_owned(),
                     shown, sent: asked["headers"].clone(), received: Value::Null,
-                    body: asked["postData"].as_str().map(|body| body.chars().take(MAX_BODY).collect()),
+                    body: asked["postData"].as_str().map(|body| mask::text(body).chars().take(MAX_BODY).collect()),
                     since: Instant::now(), done: false,
                 });
             }
@@ -248,7 +248,7 @@ impl Seen {
         out["request_headers"] = mask::headers(&request.sent);
         out["response_headers"] = mask::headers(&request.received);
         if let Some(body) = &request.body {
-            out["request_body"] = json!(mask::text(body));
+            out["request_body"] = json!(body);
         }
         Some((request.id.clone(), out))
     }
@@ -267,9 +267,10 @@ pub(super) fn body_of(answer: &Value) -> Value {
     if answer["base64Encoded"] == true {
         return json!(format!("(binário, {} KB)", body.len() * 3 / 4 / 1024));
     }
-    let cut = body.chars().count() > MAX_BODY;
-    let text = mask::text(&body.chars().take(MAX_BODY).collect::<String>());
-    json!(if cut { format!("{text}\n… (cortado em {MAX_BODY} caracteres)") } else { text })
+    // Cortado antes, um JSON deixaria de ser um, e as credenciais dele sairiam como texto.
+    let body = mask::text(body);
+    let text: String = body.chars().take(MAX_BODY).collect();
+    json!(if text.len() < body.len() { format!("{text}\n… (cortado em {MAX_BODY} caracteres)") } else { text })
 }
 
 /// `*` vale qualquer trecho, como no navegador.
@@ -510,4 +511,16 @@ fn a_resposta_de_mentira_so_vale_para_o_endereco_pedido() {
     assert_eq!(answer_for(&paused("http://a/api/x", "OPTIONS"), &mocks).1["responseCode"], 204);
     assert_eq!(answer_for(&paused("http://a/fora", "GET"), &mocks).0, "Fetch.failRequest");
     assert_eq!(answer_for(&paused("http://a/outra", "GET"), &mocks).0, "Fetch.continueRequest");
+}
+
+#[test]
+fn o_corpo_grande_sai_cortado_e_ainda_mascarado() {
+    let body = json!({ "access_token": "segredo", "itens": "x".repeat(MAX_BODY) }).to_string();
+    let shown = body_of(&json!({ "body": body }));
+    let shown = shown.as_str().unwrap();
+    assert!(!shown.contains("segredo") && shown.contains(mask::HIDDEN) && shown.contains("cortado em"), "{}", &shown[..80]);
+    let mut seen = Seen::default();
+    seen.read(&json!({ "method": "Network.requestWillBeSent", "params": { "requestId": "1", "request": { "method": "POST", "url": "http://a", "headers": {}, "postData": body } } }));
+    let sent = seen.detail("r1").unwrap().1["request_body"].as_str().unwrap().to_owned();
+    assert!(!sent.contains("segredo") && sent.contains(mask::HIDDEN), "{}", &sent[..80]);
 }
