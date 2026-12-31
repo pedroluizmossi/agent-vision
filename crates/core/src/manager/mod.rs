@@ -404,6 +404,8 @@ struct Inner {
     saving_limits: Mutex<()>,
     /// Uma mudança das preferências por vez (`preferences.rs`).
     saving_preferences: Mutex<()>,
+    /// As últimas regras removidas, da mais antiga para a mais nova: o Desfazer as traz de volta como eram.
+    removed_preferences: Mutex<Vec<crate::preferences::Preference>>,
     /// Vagas por projeto (ou pasta fora de projetos) quando `limits.max_running` existe.
     slots: Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>,
     /// Tarefas do usuário que este reinício interrompeu e que podem continuar pela sessão.
@@ -914,6 +916,7 @@ impl Manager {
                 startup_limits: limits,
                 saving_limits: Mutex::default(),
                 saving_preferences: Mutex::default(),
+                removed_preferences: Mutex::default(),
                 slots: Mutex::new(HashMap::new()),
                 interrupted: Mutex::new(interrupted),
                 stranded: Mutex::new(stranded),

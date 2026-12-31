@@ -231,6 +231,13 @@ async fn o_agent_sugere_e_o_usuario_aceita_ou_descarta() {
     assert!(mgr.rule_suggestions().unwrap().is_empty());
     assert_eq!(mgr.dismiss_rule(second).unwrap_err().code(), "preference_not_found");
 
+    // O Desfazer de "Esquecer" traz a própria regra; noutro dono, o mesmo texto é outra.
+    mgr.remove_preference(first, None).unwrap();
+    assert_ne!(mgr.add_rule(rule(&kept.text, RuleOwner::Everywhere), PreferenceSource::User).unwrap().id, first);
+    assert_eq!(mgr.add_rule(rule(&kept.text, shop), PreferenceSource::User).unwrap(), kept);
+    mgr.edit_preference(first, "Rode o lint e os testes", None, None).unwrap();
+    assert_ne!(mgr.add_rule(rule(&kept.text, shop), PreferenceSource::User).unwrap().id, first, "a que já voltou não volta de novo");
+
     let off = MemorySettings { suggestions: false, ..mgr.memory_settings().unwrap() };
     assert!(off.start, "ligada por padrão");
     mgr.set_memory_settings(off).unwrap();

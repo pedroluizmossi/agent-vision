@@ -15,6 +15,8 @@ const MEMORY_KEY: &str = "memory";
 const MAX_SUGGESTIONS: usize = 20;
 /// Sugestões descartadas que a lista lembra, para não voltarem.
 const MAX_DISMISSED: usize = 200;
+/// Regras removidas que o Desfazer ainda alcança.
+const MAX_REMOVED: usize = 20;
 
 /// O que aconteceu com uma regra sugerida.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -59,10 +61,18 @@ impl Manager {
         self.add_rule(PreferenceInput { text: text.to_owned(), ..Default::default() }, source)
     }
 
+    /// Igual a uma removida há pouco, no mesmo dono, é o Desfazer: volta a própria, com o id e a origem.
     pub fn add_rule(&self, input: PreferenceInput, source: PreferenceSource) -> Result<Preference> {
         self.check_owner(input.owner)?;
         let made = made(input, source)?;
-        self.change_preferences(|list, suggestions| insert(list, suggestions, made))
+        self.change_preferences(|list, suggestions| {
+            let mut removed = self.inner.removed_preferences.lock().unwrap_or_else(|p| p.into_inner());
+            let back = removed.iter().rfind(|p| p.owner == made.owner && p.text == made.text).cloned();
+            let saved = insert(list, suggestions, back.unwrap_or(made))?;
+            // De volta à lista, ela não volta outra vez: editada, o texto antigo criaria outra com o mesmo id.
+            removed.retain(|p| p.id != saved.id);
+            Ok(saved)
+        })
     }
 
     /// `owner`: `None` deixa a regra com o dono que tem. `seen`, aqui e em [`Self::remove_preference`]: o texto que quem pediu
@@ -83,7 +93,11 @@ impl Manager {
     pub fn remove_preference(&self, id: Uuid, seen: Option<&str>) -> Result<()> {
         self.change_preferences(|list, _| {
             let at = position(list, id, seen)?;
-            list.remove(at);
+            let mut removed = self.inner.removed_preferences.lock().unwrap_or_else(|p| p.into_inner());
+            removed.retain(|p| p.id != id);
+            removed.push(list.remove(at));
+            let extra = removed.len().saturating_sub(MAX_REMOVED);
+            removed.drain(..extra);
             Ok(())
         })
     }
