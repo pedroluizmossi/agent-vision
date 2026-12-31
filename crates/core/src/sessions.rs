@@ -327,11 +327,12 @@ fn omp_title(title: &str) -> Option<String> {
     preview(title.trim_start_matches(|c: char| private(c) || c.is_whitespace()))
 }
 
-fn first_text(content: &Value) -> Option<String> {
-    content.as_str().and_then(preview).or_else(|| {
+/// O primeiro pedido de uma mensagem: o texto dela, ou o da primeira parte de texto que `title` aceitar.
+fn first_text(content: &Value, title: fn(&str) -> Option<String>) -> Option<String> {
+    content.as_str().and_then(title).or_else(|| {
         content.as_array()?.iter()
             .filter(|part| part["type"] == "text")
-            .find_map(|part| part["text"].as_str().and_then(preview))
+            .find_map(|part| part["text"].as_str().and_then(title))
     })
 }
 
@@ -473,7 +474,8 @@ fn read_head(path: &Path, agent: Agent, id: &str, labeled: bool, roots: &Roots) 
                     head.cwd = row["cwd"].as_str().map(session_cwd);
                 }
                 if head.prompt.is_none() && row["type"] == "user" && row["isMeta"] != true && row["isCompactSummary"] != true {
-                    head.prompt = first_text(&row["message"]["content"]);
+                    // O comando de barra que abre a sessão vale como foi digitado.
+                    head.prompt = first_text(&row["message"]["content"], |text| preview(&claude_typed(text)?));
                 }
             }
             Agent::Codex => {
@@ -503,7 +505,7 @@ fn read_head(path: &Path, agent: Agent, id: &str, labeled: bool, roots: &Roots) 
                     }
                 }
                 Some("message") if head.prompt.is_none() && row["message"]["role"] == "user" => {
-                    head.prompt = first_text(&row["message"]["content"]);
+                    head.prompt = first_text(&row["message"]["content"], preview);
                 }
                 _ => {}
             },
@@ -2340,6 +2342,20 @@ mod tests {
             serde_json::json!({ "type": "message", "text": "Achei a causa." }),
             serde_json::json!({ "type": "thinking", "text": "pensando" }),
         ]);
+    }
+
+    #[test]
+    fn o_comando_de_barra_que_abre_a_sessao_do_claude_vira_o_titulo() {
+        let row = |content: &str| serde_json::json!({ "type": "user", "sessionId": "c1", "cwd": "/projeto", "message": { "role": "user", "content": content } }).to_string() + "\n";
+        let log = [
+            row("<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>"),
+            row("<command-message>revisar</command-message>\n<command-name>/revisar</command-name>\n<command-args>o PR 12</command-args>"),
+            row("agora corrija"),
+        ]
+        .concat();
+        let root = tempfile::tempdir().unwrap();
+        let reader = claude_reader(root.path(), &[("-projeto", "c1", log)]);
+        assert_eq!(reader.list(vec!["/projeto".into()]).sessions[0].title.as_deref(), Some("/revisar o PR 12"));
     }
 
     #[test]
