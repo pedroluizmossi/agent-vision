@@ -12,9 +12,10 @@ import {
 } from "@ui-sdk/react/dialog";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { toast } from "@ui-sdk/react/toast";
-import { ClipboardCopyIcon, NotebookTextIcon } from "lucide-react";
+import { ClipboardCopyIcon, DownloadIcon, NotebookTextIcon } from "lucide-react";
 import { useProjects, useSummaryTasks } from "@/lib/daemon";
-import { SUMMARY_PERIODS, dailySummary, releaseNotes, type SummaryPeriod } from "@/lib/daily-summary";
+import { SUMMARY_PERIODS, dailySummary, releaseNotes, summaryFileName, type SummaryPeriod } from "@/lib/daily-summary";
+import { saveBlob } from "@/lib/image-actions";
 import { useCostDisplay } from "@/lib/cost";
 
 /** Resumo do que os agents fizeram no período, em Markdown, para colar num status ou daily. */
@@ -61,6 +62,9 @@ export function DailySummaryDialog() {
         <pre aria-label={t("summary.preview")} className="border-line bg-muted min-h-0 flex-1 overflow-auto rounded-lg border p-3 text-xs whitespace-pre-wrap">{text}</pre>
         <div className="flex justify-end gap-2">
           <DialogClose>{t("shortcuts.close")}</DialogClose>
+          <Button onClick={() => saveBlob(new Blob([text], { type: "text/markdown" }), summaryFileName(kind, new Date()))}>
+            <DownloadIcon aria-hidden /> {t("export.download")}
+          </Button>
           <Button className="bg-primary text-primary-fg border-primary" onClick={() => void copy()}>
             <ClipboardCopyIcon aria-hidden /> {t("summary.copy")}
           </Button>

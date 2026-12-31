@@ -113,6 +113,10 @@ test("resumo do dia agrupa por projeto e copia o Markdown", async () => {
   expect(text).not.toContain("antiga");
   fireEvent.click(dialog.getByRole("button", { name: "Copiar Markdown" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledWith(preview.textContent));
+  const files: string[] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { files.push(this.download); });
+  fireEvent.click(dialog.getByRole("button", { name: "Baixar arquivo .md" }));
+  expect(files[0]).toMatch(/^agent-vision-resumo-\d{4}-\d{2}-\d{2}\.md$/);
   fireEvent.click(dialog.getByRole("radio", { name: "Notas de versão" }));
   await waitFor(() => expect(preview.textContent).toContain("## Mesclado hoje"));
   expect(preview.textContent).toContain("- trocar o hash (`abcdef0`) — Codex");

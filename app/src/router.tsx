@@ -20,7 +20,7 @@ import {
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
-import { NetworkIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon, StoreIcon, WorkflowIcon } from "lucide-react";
+import { NetworkIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RotateCwIcon, SquareKanbanIcon, SquareTerminalIcon, StoreIcon, WorkflowIcon } from "lucide-react";
 import { DAEMON_ADDR } from "@/api";
 import { PluginActionHost } from "@/components/PluginActions";
 import { TitleTooltip } from "@/components/TitleTooltip";
@@ -483,12 +483,13 @@ function PageNotFound() {
   return <p className="text-muted-fg p-8 text-sm">{t("router.pageNotFound")}</p>;
 }
 
-function RouteError({ error }: { error: unknown }) {
+function RouteError({ error, reset }: { error: unknown; reset: () => void }) {
   const { t } = useTranslation();
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : null;
   return (
     <section className="space-y-2 p-8 text-sm">
       <p role="alert">{t("router.error")}</p>
+      <Button onClick={reset}><RotateCwIcon aria-hidden /> {t("router.retry")}</Button>
       {message && (
         <Collapsible defaultOpen={import.meta.env.DEV}>
           <CollapsibleTrigger>{t("router.errorDetails")}</CollapsibleTrigger>

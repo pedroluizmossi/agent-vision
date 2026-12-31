@@ -4,6 +4,8 @@ import { taskCost, type CostDisplay } from "@/lib/cost";
 import { AGENT_LABEL, api, succeeded, type Project, type Task } from "@/api";
 import { WITH_CHATS } from "@/lib/chats";
 import { money } from "@/lib/format";
+import i18n from "@/lib/i18n";
+import { csvDate } from "@/lib/task-table";
 import { projectOf } from "@/lib/projects";
 import { taskTitle } from "@/lib/task-actions";
 
@@ -103,3 +105,7 @@ export function releaseNotes(tasks: Task[], projects: Project[], period: Summary
   }
   return lines.join("\n").trimEnd();
 }
+
+/** O arquivo leva o dia em que foi baixado: o de ontem não cobre o de hoje. */
+export const summaryFileName = (kind: "summary" | "notes", today: Date) =>
+  `agent-vision-${i18n.t(`summary.file.${kind}`)}-${csvDate(today).slice(0, 10)}.md`;
