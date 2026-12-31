@@ -43,11 +43,14 @@ export function AssistantActions({ task, prepare }: { task: Task; /** Põe um pe
   const waiting = t("assistant.actions.pending", { count: pending.length, formatted: count(pending.length) });
   // Minimizado, a faixa diz o que espera, mas não aprova: ninguém decide sem ver.
   const first = pending[0] && (planTitle(pending[0]) ?? pending[0].summary);
+  // Sem altura para tudo, são os pedidos e o plano que rolam: o campo da conversa continua à vista.
+  const scrolls = !minimized && pending.length + leads.length > 0;
   // O bot quase sempre acaba sem pedir nada: aí não há o que mostrar.
   if (bot && actions.length === 0) return null;
   return (
     <Collapsible open={!minimized} onOpenChange={(open) => setMinimized(!open)} render={<section aria-label={title} />}
-      className={cx("flex flex-col gap-1.5", minimized && "border-primary/45 rounded-lg border px-3 py-1.5")}>
+      className={cx("flex flex-col gap-1.5", minimized && "border-primary/45 rounded-lg border px-3 py-1.5",
+        scrolls && "-mx-1 min-h-28 shrink! overflow-y-auto overscroll-y-contain px-1 *:shrink-0")}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         {orchestrates(task, actions) && <Link to="/orchestration" search={s => s} className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline">
           <NetworkIcon aria-hidden className="size-4" />{t("orch.title")}
@@ -140,7 +143,7 @@ function ConversationLevel({ task }: { task: Task }) {
       }}
     >
       <SelectTrigger aria-label={t("assistant.level.label")} title={t("assistant.level.label")} disabled={save.isPending}
-        className="text-muted-fg h-6 gap-1 border-transparent bg-transparent px-1.5 text-xs shadow-none hover:bg-muted">
+        className="text-muted-fg h-6 w-auto min-w-0 gap-1 border-transparent bg-transparent px-1.5 text-xs shadow-none hover:bg-muted">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

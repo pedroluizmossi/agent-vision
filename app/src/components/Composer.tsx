@@ -82,6 +82,7 @@ import { AgentFace } from "./TaskFace";
  */
 export function Composer({
   task,
+  compact = false,
   columnWidth,
   inputRef,
   startup,
@@ -95,6 +96,8 @@ export function Composer({
   onContinuingChange,
 }: {
   task: Task;
+  /** Numa janela estreita (o painel do assistente). */
+  compact?: boolean;
   columnWidth?: number | string;
   inputRef?: React.Ref<HTMLTextAreaElement>;
   startup: Startup | null;
@@ -347,7 +350,7 @@ export function Composer({
       data-scope="conversation"
       data-conversation-mode={changeMode ? "" : undefined}
       data-conversation-stop={stopper.can && running && !permission ? "" : undefined}
-      className={cx("min-h-0 max-w-full overflow-y-auto overscroll-y-contain pt-2 pb-3", columnWidth == null && "px-4 md:px-8")}
+      className={cx("flex min-h-0 max-w-full flex-col overflow-y-auto overscroll-y-contain pt-2 pb-3", columnWidth == null && (compact ? "px-3" : "px-4 md:px-8"))}
       style={{ width: columnWidth }}
       onSubmit={(e) => {
         e.preventDefault();
@@ -356,7 +359,7 @@ export function Composer({
       onDragOver={draft.onDragOver}
       onDrop={draft.onDrop}
     >
-      <div className={cx("mx-auto flex max-w-4xl flex-col gap-2", columnWidth != null && "px-4 md:px-8")}>
+      <div className={cx("mx-auto flex min-h-0 w-full max-w-4xl flex-col gap-2 *:shrink-0", columnWidth != null && "px-4 md:px-8")}>
         {startup && <StartupHelp key={`startup-${task.id}`} agent={task.agent} startup={startup} />}
         {shownPlan && <PlanBox key={task.id} plan={shownPlan} running={running} task={task}
           onDismissed={() => formRef.current?.querySelector("textarea")?.focus()}>{statusLine}</PlanBox>}

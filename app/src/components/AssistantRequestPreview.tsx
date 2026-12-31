@@ -29,6 +29,14 @@ function hiddenText(action: AssistantAction): string | null {
   return !isPlanProposal(action) && cut(text, SHOWN_IN_SUMMARY) ? text : null;
 }
 
+/** O resumo, sem o começo do texto que o cartão mostra inteiro logo abaixo. */
+export function requestTitle(action: AssistantAction): string {
+  if (!TEXT_FIELD[action.tool]) return action.summary;
+  const start = hiddenText(action)?.split("\n", 1)[0]?.trim().slice(0, 40);
+  const at = start ? action.summary.lastIndexOf(start) : -1;
+  return at > 0 ? action.summary.slice(0, at).replace(/[\s:]+$/, "") : action.summary;
+}
+
 /** O que vai a um agent ou roda na máquina, inteiro: ninguém aprova sem ver. Num agendamento, também a primeira vez. */
 export function AssistantRequestPreview({ action }: { action: AssistantAction }) {
   const { t } = useTranslation();
@@ -40,7 +48,7 @@ export function AssistantRequestPreview({ action }: { action: AssistantAction })
     <div className="flex min-w-0 flex-col gap-1 ps-6 text-xs">
       {next && <p className="text-muted-fg">{t("assistant.request.next", { when: dateTimeShort(next) })}</p>}
       {text && <div role="region" aria-label={t("assistant.request.text")} tabIndex={0}
-        className="border-line bg-surface focus-visible:outline-primary max-h-48 overflow-y-auto rounded-lg border px-3 py-2 whitespace-pre-wrap wrap-anywhere focus-visible:outline-2">{text}</div>}
+        className="border-line bg-surface focus-visible:outline-primary max-h-[min(12rem,18dvh)] overflow-y-auto rounded-lg border px-3 py-2 whitespace-pre-wrap wrap-anywhere focus-visible:outline-2">{text}</div>}
     </div>
   );
 }

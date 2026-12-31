@@ -37,7 +37,7 @@ export const en = {
 
   "bots.screen.title": "Bots",
   "bots.screen.subtitle":
-    "A bot is an agent with a name and a mission. Ask it anything, or let it act by itself when a pull request changes, a task fails, a new item shows up or at a set time. Every run is an ordinary task.",
+    "A bot is an agent with a name and a mission. Ask it anything, or let it act by itself when a pull request changes, its CI fails, a task fails, a new item shows up or at a set time. Every run is an ordinary task.",
   "bots.screen.list": "Bots",
   "bots.screen.back": "All bots",
   "bots.screen.deleted": "This bot was deleted",
@@ -642,7 +642,7 @@ export const pt: Record<keyof typeof en, string> & Record<string, string> = {
 
   "bots.screen.title": "Bots",
   "bots.screen.subtitle":
-    "Um bot é um agent com nome e missão. Peça o que quiser, ou deixe que ele aja sozinho quando um PR muda, uma tarefa falha, aparece um item novo ou numa hora marcada. Toda execução é uma tarefa comum.",
+    "Um bot é um agent com nome e missão. Peça o que quiser, ou deixe que ele aja sozinho quando um PR muda, o CI falha, uma tarefa falha, aparece um item novo ou numa hora marcada. Toda execução é uma tarefa comum.",
   "bots.screen.list": "Bots",
   "bots.screen.back": "Todos os bots",
   "bots.screen.deleted": "Este bot foi apagado",

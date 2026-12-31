@@ -103,7 +103,7 @@ export function ChatView({ task, compact = false, details, subagent, decorate }:
   const cancelAll = running && activeBelow;
 
   const view = (
-    <div className="av-chat-reading grid h-full min-h-0 min-w-0 flex-1 grid-rows-[max-content_minmax(0,1fr)_max-content]">
+    <div className="av-chat-reading grid h-full min-h-0 min-w-0 flex-1 grid-rows-[max-content_minmax(min(20%,4rem),1fr)_minmax(0,max-content)]">
       <ConversationHeader
         dense
         lead={<span className="flex items-center gap-1.5"><TaskFace task={task} metadata showName size="sm" status={task.status} /><TaskCli task={task} /></span>}
@@ -222,6 +222,7 @@ export function ChatView({ task, compact = false, details, subagent, decorate }:
       </ScrollArea>
       {archived ? <ClosedNotice reopen={task} /> : <Composer
         task={task}
+        compact={compact}
         startup={chat.startup}
         line={turnLine}
         history={chat.history}

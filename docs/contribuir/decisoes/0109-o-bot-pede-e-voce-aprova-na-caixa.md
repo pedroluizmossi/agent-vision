@@ -18,9 +18,11 @@ clique, mas ele só valia na conversa dele. E a caixa **Aguardando você** mostr
 3. **Só nos projetos que o bot alcança** (a casa e os vínculos), e só na execução que nenhuma conversa pediu. A que uma conversa pediu responde a ela.
 4. **A resposta não volta ao bot.** Cada clique abriria uma execução só para dizer "ok". Volta a ele apenas o resultado da tarefa que ele pediu para abrir.
 5. **Pedido parado não empilha.** O igual a um que já espera é recusado, e cada bot tem no máximo 10. O prazo é de 7 dias, e não as 24 horas do assistente: ninguém está
-   na conversa de um bot, e ele também roda na sexta à noite.
+   na conversa de um bot, e ele também roda na sexta à noite. O que já aconteceu por outro caminho, como a worktree que você mesclou pela Revisão, fecha sozinho,
+   com o motivo.
 6. **Uma lista só do que espera o clique**, em `GET /api/approvals`: assistente, orquestração direta e bots. A caixa usa o cartão da conversa, com o texto inteiro, e
-   responde ali mesmo. A proposta de um plano só abre a conversa, onde ela se lê e se edita.
+   responde ali mesmo. No pedido de mesclar, publicar ou descartar, **Revisar** abre as mudanças antes da resposta. A proposta de um plano só abre a conversa, onde
+   ela se lê e se edita.
 7. **Só o token mestre lista e aprova, e a `av` não ganhou um comando para isso:** seria o jeito mais curto de um agent com shell aprovar o próprio pedido.
 
 ## Alternativas descartadas

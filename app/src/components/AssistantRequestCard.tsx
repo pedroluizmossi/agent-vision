@@ -12,7 +12,7 @@ import { taskName } from "@/lib/task-name";
 import { ActionButton } from "./ActionButton";
 import { AssistantPlanPreview } from "./AssistantPlanPreview";
 import { AssistantPullPreview } from "./AssistantPullPreview";
-import { AssistantRequestPreview } from "./AssistantRequestPreview";
+import { AssistantRequestPreview, requestTitle } from "./AssistantRequestPreview";
 
 /** As mudanças da worktree que o pedido mescla, publica ou joga fora, para ver antes de responder. */
 function RequestChanges({ id, onOpen }: { id: string; onOpen?: () => void }) {
@@ -65,9 +65,10 @@ export function AssistantRequestCard({ action, task, busy, onAnswer, prepare, on
           ? action.guarded
             ? "border-waiting/45 bg-surface"
             : "border-primary/45 bg-surface"
+          // Fundo opaco: o texto comprido passa por baixo das respostas, que ficam presas no rodapé.
           : action.guarded
-            ? "border-cancelled/40 bg-cancelled/5"
-            : "border-primary/40 bg-primary/5",
+            ? "border-cancelled/40 bg-[color-mix(in_oklab,var(--cancelled)_5%,var(--ui-background))]"
+            : "border-primary/40 bg-[color-mix(in_oklab,var(--ui-primary)_5%,var(--ui-background))]",
       )}
     >
       {!isPlan && (
@@ -75,7 +76,7 @@ export function AssistantRequestCard({ action, task, busy, onAnswer, prepare, on
           {action.guarded
             ? <TriangleAlertIcon aria-hidden className="text-cancelled mt-0.5 size-4 shrink-0" />
             : <ShieldQuestionIcon aria-hidden className="text-primary mt-0.5 size-4 shrink-0" />}
-          <p className="min-w-0 flex-1 break-words">{action.summary}</p>
+          <p className="min-w-0 flex-1 break-words">{requestTitle(action)}</p>
         </div>
       )}
       {!isPlan && why}
@@ -83,7 +84,7 @@ export function AssistantRequestCard({ action, task, busy, onAnswer, prepare, on
       <AssistantPullPreview action={action} />
       <AssistantRequestPreview action={action} />
       {isPlan && why}
-      <div className={cx("flex flex-wrap items-center gap-2", !isPlan && "ps-6")}>
+      <div className={cx("flex flex-wrap items-center gap-2", !isPlan && "sticky bottom-0 -mx-3 -mt-1 -mb-3 rounded-b-xl bg-inherit ps-9 pe-3 pt-1 pb-3")}>
         <div className="min-w-0 flex-1 space-y-0.5 text-xs">
           {items && <p role="status" className="font-medium">{t("assistant.plan.progress", {
             accepted: count(items.total - items.missing.length), total: count(items.total) })}</p>}

@@ -124,7 +124,7 @@ async fn nada_executa_sem_o_clique_nem_com_o_assistente_no_nivel_total() {
 
     let ask = json!({ "action": "task_delegate", "why": "O teste de login quebrou no commit abc.", "prompt": "Corrija o login.\nRode os testes.", "autonomy": "full" });
     let reply = s.mgr.request_approval(run.id, &ask).unwrap();
-    assert!(reply.contains("Nada aconteceu ainda") && reply.contains("encerre"), "{reply}");
+    assert!(reply.contains("Nada aconteceu ainda") && reply.contains("encerre") && reply.contains("turno novo"), "{reply}");
     assert_eq!(s.mgr.list_tasks(100, None, &TaskFilter::default()).unwrap().len(), before, "nenhuma tarefa nasce antes do clique");
     let pending = s.mgr.pending_approvals().unwrap();
     assert_eq!((pending.len(), pending[0].task.id), (1, run.id));
@@ -144,6 +144,8 @@ async fn nada_executa_sem_o_clique_nem_com_o_assistente_no_nivel_total() {
     assert_eq!((child.spec.autonomy, child.parent_id), (Autonomy::Full, Some(run.id)));
     assert!(s.waiting().is_empty());
     assert!(refused(s.mgr.assistant_decide(run.id, action.id, true).await).contains("já foi respondido"), "dois cliques não executam duas vezes");
+    // O resultado volta ao bot num turno novo, como a ferramenta disse.
+    until(&s.mgr, run.id, |t| t.turns > run.turns && t.status.is_idle()).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -153,7 +155,8 @@ async fn a_resposta_nao_abre_um_turno_do_bot() {
     let retry = json!({ "action": "task_retry", "why": "Caiu por falta de rede.", "id": failed.id });
 
     // Recusado: nada muda, e o bot não volta para insistir.
-    s.mgr.request_approval(run.id, &retry).unwrap();
+    let reply = s.mgr.request_approval(run.id, &retry).unwrap();
+    assert!(reply.contains("não volta para cá"), "{reply}");
     let asked = s.mgr.assistant_actions(run.id).unwrap().remove(0);
     assert_eq!(asked.summary, "Reenviar a tarefa quebre");
     assert_eq!(s.mgr.assistant_decide(run.id, asked.id, false).await.unwrap().state, ActionState::Denied);

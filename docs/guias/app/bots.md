@@ -162,6 +162,8 @@ O que um bot não deve fazer sozinho vira um pedido, com o motivo e o texto inte
 - **O trabalho da própria execução** só pode ser publicado ou mesclado depois que ela para.
 - **A sua resposta não abre outra execução do bot.** Ela fica no histórico, na tarefa dele. Se ele pediu para abrir uma tarefa, o resultado dela
   volta a ele.
+- **Antes de responder:** no pedido de mesclar ou publicar, **Revisar** abre as mudanças. Se você já mesclou ou reenviou por outro lugar, o
+  pedido sai da lista sozinho.
 - **Limites:** um pedido vence em 7 dias, um igual ao que já espera é recusado, e cada bot tem no máximo 10 esperando você.
 
 Para ele pedir algo, ou deixar de pedir, diga na missão: "se a correção for clara, peça para abrir uma tarefa com ela". A execução pedida por uma

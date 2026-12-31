@@ -96,10 +96,11 @@ impl Manager {
             self.inner.store.add_assistant_action(&action)?;
         }
         self.assistant_notify(run.id);
-        Ok(format!(
-            "pedido: \"{}\" espera o usuário em Aguardando você. Nada aconteceu ainda, e a resposta não volta para cá: diga o que pediu e encerre.",
-            action.summary
-        ))
+        let after = match tool {
+            "task_delegate" => "Se ele aprovar, o resultado da tarefa chega aqui num turno novo, e você confere",
+            _ => "A resposta dele não volta para cá",
+        };
+        Ok(format!("pedido: \"{}\" espera o usuário em Aguardando você. Nada aconteceu ainda: diga o que pediu e encerre. {after}.", action.summary))
     }
 
     /// Os argumentos conferidos, como serão executados depois do clique. Só passa o que cada mudança usa.

@@ -525,6 +525,24 @@ test("nada que vai a um agent ou roda na máquina fica escondido pelo corte do r
   asks.forEach(({ shown }, i) => expect(within(cards[i]).queryByRole("region", { name: "Pedido inteiro" })?.textContent ?? null).toBe(shown));
 });
 
+test("o título do pedido não repete o texto que aparece inteiro logo abaixo", async () => {
+  const long = "Corrija o login e rode os testes. " + "x".repeat(90);
+  const asks = [
+    // O nome da tarefa pode começar como a mensagem.
+    { tool: "task_message", arguments: { id: "t1", text: long }, summary: `Mandar mensagem à tarefa Corrija o login e rode os testes. Já!: ${long.slice(0, 100)}…`, title: "Mandar mensagem à tarefa Corrija o login e rode os testes. Já!" },
+    { tool: "task_delegate", arguments: { prompt: `${long}\nfim`, plan: [] }, summary: `Delegar em Loja (Codex, full, isolada): ${long.slice(0, 100)}…`, title: "Delegar em Loja (Codex, full, isolada)" },
+    { tool: "task_message", arguments: { id: "t1", text: "Pode seguir" }, summary: "Mandar mensagem à tarefa Login: Pode seguir", title: "Mandar mensagem à tarefa Login: Pode seguir" },
+  ].map((ask, i) => ({ ...ask, action: { ...action, id: `aaaaaaaa-0000-0000-0000-00000000020${i}`, tool: ask.tool, arguments: ask.arguments, summary: ask.summary } as AssistantAction }));
+  vi.spyOn(api, "assistantActions").mockResolvedValue(asks.map((ask) => ask.action));
+  renderApp(`/chat/${chat.id}`);
+  const cards = within(await screen.findByRole("list", { name: "Pedidos esperando você" })).getAllByRole("listitem");
+  asks.forEach(({ title, summary }, i) => {
+    expect(within(cards[i]).getByText(title)).toBeTruthy();
+    // Quem usa leitor de tela ouve o pedido inteiro no botão.
+    expect(within(cards[i]).getByRole("button", { name: `Aprovar: ${summary}` })).toBeTruthy();
+  });
+});
+
 test("o fim de um pedido aprovado é uma linha que abre, e não o texto cru do daemon num balão do usuário", async () => {
   const text = '[agent-vision] O usuário aprovou: Cadastrar o projeto Loja em /home/dev/loja.\n\nResultado:\n{"id":"abc"}';
   vi.spyOn(api, "events").mockResolvedValue([

@@ -881,8 +881,9 @@ async fn a_execucao_que_acaba_com_o_daemon_parando_avisa_na_volta() {
     s.go("a");
     let a = s.submit("a").await;
     s.at(a.id, 1, TaskStatus::Completed).await;
+    // O fim do turno também entrega o que já está pronto: passado ele, e sem o laço das esperas, o aviso fica no banco.
+    s.quiet().await;
     waiting(&s.mgr, a.id, run_id);
-    // Sem o laço das esperas, o aviso fica no banco.
     s.mgr.cancel_workflow_run(run_id).unwrap();
     assert_eq!(s.mgr.watches(a.id).unwrap()[0].state, WatchState::Ready);
     let Scene { dir, mgr } = s;
