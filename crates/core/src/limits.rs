@@ -61,14 +61,13 @@ pub use linux::{active, apply, confine, supported};
 #[cfg(target_os = "linux")]
 mod linux {
     use std::path::{Path, PathBuf};
-    use std::process::{Command, Stdio};
+    use std::process::Command;
     use std::sync::{Mutex, RwLock};
-    use std::time::{Duration, Instant};
 
     use super::ResourceLimits;
+    use crate::systemd::{self, run};
 
     const CGROUPS: &str = "/sys/fs/cgroup";
-    const TIMEOUT: Duration = Duration::from_secs(5);
 
     /// A pasta do grupo, enquanto o limite está ligado.
     static GROUP: RwLock<Option<PathBuf>> = RwLock::new(None);
@@ -81,8 +80,7 @@ mod linux {
     }
 
     pub fn supported() -> bool {
-        let user_manager = std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|dir| Path::new(&dir).join("systemd/private").exists());
-        Path::new(CGROUPS).join("cgroup.controllers").exists() && user_manager
+        Path::new(CGROUPS).join("cgroup.controllers").exists() && systemd::available()
     }
 
     pub fn active() -> bool {
@@ -145,35 +143,9 @@ mod linux {
     }
 
     fn control_group(unit: &str) -> Option<PathBuf> {
-        let mut command = Command::new("systemctl");
-        command.args(["--user", "show", "--property=ControlGroup", "--value", unit]);
-        let path = run(command).ok()?;
-        let group = Path::new(CGROUPS).join(path.trim().trim_start_matches('/'));
-        (!path.trim().is_empty() && group.join("cgroup.procs").exists()).then_some(group)
-    }
-
-    /// Roda o comando com prazo: um systemd travado não pode segurar a subida do daemon.
-    ///
-    /// Fora do [`crate::process::spawn`] de propósito: é síncrono e curto, não é da árvore de nenhuma tarefa, e o
-    /// `spawn` chamaria [`confine`], pondo o `systemctl` no grupo que ele está configurando.
-    fn run(mut command: Command) -> Result<String, String> {
-        let program = command.get_program().to_string_lossy().into_owned();
-        let failed = |e: std::io::Error| format!("não deu para rodar o {program}: {e}");
-        let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(failed)?;
-        let deadline = Instant::now() + TIMEOUT;
-        while child.try_wait().map_err(failed)?.is_none() {
-            if Instant::now() > deadline {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!("o {program} não respondeu a tempo"));
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        let output = child.wait_with_output().map_err(failed)?;
-        if output.status.success() {
-            return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
-        }
-        Err(format!("o {program} recusou o limite: {}", String::from_utf8_lossy(&output.stderr).trim()))
+        let path = systemd::show(unit, "ControlGroup").ok()?;
+        let group = Path::new(CGROUPS).join(path.trim_start_matches('/'));
+        (!path.is_empty() && group.join("cgroup.procs").exists()).then_some(group)
     }
 
     /// Põe o processo, e os filhos que ele já abriu, no grupo do limite. Desligado, não faz nada.

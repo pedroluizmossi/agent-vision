@@ -1,7 +1,7 @@
 //! O log do próprio agent-vision, em `<pasta do banco>/logs`.
 //!
-//! - **Um arquivo por processo:** `daemon.log` do `av daemon` e `app.log` do app desktop, com o daemon embutido dentro. O `cef.log`
-//!   é o Chromium quem escreve. Quem chama [`init`] é o `main` de cada um: o `serve` só emite, e os testes não gravam nada.
+//! - **Um arquivo por processo:** `daemon.log` do daemon, seja o `av daemon` ou o que o app abre, e `app.log` do app desktop, com o daemon
+//!   dentro quando é o embutido. O `cef.log` é o Chromium quem escreve. Quem chama [`init`] é o `main` de cada um: o `serve` só emite, e os testes não gravam nada.
 //! - **O que nunca entra:** mensagem da conversa, conteúdo de arquivo, a busca de um pedido (só a rota) e credencial. Cada linha
 //!   ainda passa por [`av_core::redaction::redact`], que só conhece formatos comuns de segredo: não conte com ele.
 //! - **Rotação** ([`Rotating`]): ao passar do teto (`AV_LOG_MB`), `x.log` vira `x.log.1`, e o `.1`, `.2`. Também com o processo no ar.

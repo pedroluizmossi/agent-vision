@@ -223,7 +223,7 @@ pub fn version_warning(daemon: Option<&str>, cli: &str) -> Option<String> {
         None => "numa versão anterior".to_string(),
     };
     Some(format!(
-        "o daemon está {daemon} e a CLI na {cli}; rode `av daemon restart` (se o daemon for o do app, reabra o app)"
+        "o daemon está {daemon} e a CLI na {cli}; rode `av daemon restart` (se ele roda dentro do app, reabra o app)"
     ))
 }
 

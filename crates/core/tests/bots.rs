@@ -531,6 +531,36 @@ fn event_trigger(event: TriggerEvent, prompt: &str) -> BotTriggerInput {
     BotTriggerInput { id: None, event, enabled: None, action: TriggerAction::Run, prompt: prompt.into(), source: None, workflow: None }
 }
 
+#[test]
+fn automacoes_contam_so_o_que_ainda_vai_acontecer_sozinho() {
+    use av_core::schedules::{Recurrence, ScheduleInput, ScheduleTarget};
+    let Setup { mgr, source, bot, .. } = setup();
+    assert_eq!(mgr.automations().unwrap(), 0, "um bot sem gatilho só responde a quem o chama");
+    let input = |paused, enabled| BotInput {
+        home_project: Some(source.id),
+        link_ids: bot.link_ids.clone(),
+        paused: Some(paused),
+        triggers: vec![BotTriggerInput { enabled: Some(enabled), ..event_trigger(TriggerEvent::TaskFailed, "") }],
+        ..BotInput { name: "Investigador".into(), ..BotInput::default() }
+    };
+    for (paused, enabled, count) in [(false, true, 1), (true, true, 0), (false, false, 0)] {
+        mgr.save_bot(Some(bot.id), input(paused, enabled)).unwrap();
+        assert_eq!(mgr.automations().unwrap(), count, "pausado: {paused}, gatilho ligado: {enabled}");
+    }
+    let schedule = |enabled| ScheduleInput {
+        name: "Relatório".into(),
+        enabled: Some(enabled),
+        recurrence: Recurrence::Interval { minutes: 60 },
+        target: ScheduleTarget::Task { project_id: source.id, preset_id: None, prompt: "Resuma.".into() },
+        catch_up: None,
+        skip_if_running: None,
+    };
+    let saved = mgr.save_schedule(None, schedule(true)).unwrap();
+    assert_eq!(mgr.automations().unwrap(), 1);
+    mgr.save_schedule(Some(saved.id), schedule(false)).unwrap();
+    assert_eq!(mgr.automations().unwrap(), 0, "o agendamento desligado");
+}
+
 #[tokio::test]
 async fn tarefa_que_falha_dispara_uma_vez_no_projeto_dela_e_nunca_por_tarefa_de_bot_ou_subtarefa() {
     let Setup { mgr, source, docs, bot } = setup();

@@ -60,6 +60,8 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
 
 ## Terminais, serviços e vigias
 
+- `launch.rs` (ADR 0112): abrir o daemon como processo próprio, para a CLI (solto) e o app (pelo systemd do usuário, se houver). **Quem o abre não pode levá-lo
+  junto ao sair, e ele não herda nada de quem o abriu além do ambiente.**
 - `logging.rs` + `logging/`: o log em arquivo do daemon e do app, a leitura dele e o registro dos pedidos recusados. **Mensagem da
   conversa, conteúdo de arquivo e a busca de um pedido nunca vão para o log**; texto que vem de uma CLI passa por `redaction::redact` antes.
 - `editor.rs`: só abre pastas de tarefas e projetos que o daemon conhece, nunca um caminho vindo do cliente.

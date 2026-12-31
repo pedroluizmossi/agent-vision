@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use av_core::{BusMessage, Manager};
 use axum::extract::State;
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, close_code};
 use axum::response::Response;
 use axum::Router;
 use axum::routing::get;
@@ -104,11 +104,13 @@ async fn still_valid(manager: &Manager, caller: &Caller) -> bool {
 /// Repassa o barramento ao cliente. Sem pedido nenhum vai tudo; depois de um `watch`, só os eventos
 /// das tarefas pedidas ([`wanted`]). Se o cliente ficar para trás, avisa com `{"kind":"resync"}`
 /// (ver [`resync_message`]).
-/// Com um token com escopo, a conexão fecha quando ele é revogado.
+/// Com um token com escopo, a conexão fecha quando ele é revogado. Quando o daemon sai porque alguém pediu, ela se despede com o código
+/// 1001: é como o app distingue isso de uma queda, que ele conserta abrindo o daemon de novo.
 async fn stream_bus(mut socket: WebSocket, state: AppState, caller: Caller) {
     let manager = state.manager.clone();
     let mut rx = manager.subscribe();
     let mut revocations = state.api_token_uses.revocations();
+    let mut stage = state.stage.subscribe();
     // O token foi conferido antes de esta escuta começar: pode ter sido revogado nesse meio tempo.
     if !still_valid(&manager, &caller).await {
         return;
@@ -163,6 +165,12 @@ async fn stream_bus(mut socket: WebSocket, state: AppState, caller: Caller) {
                 }
                 _ => {} // pings são respondidos pelo axum; o resto é ignorado.
             },
+            // Por último: o que já estava na fila sai antes. O bloco não deixa o valor emprestado do canal atravessar o envio.
+            _ = async { let _ = stage.wait_for(|stage| *stage == crate::Stage::Leaving).await; } => {
+                let bye = CloseFrame { code: close_code::AWAY, reason: "".into() };
+                let _ = socket.send(Message::Close(Some(bye))).await;
+                break;
+            }
         }
     }
 }

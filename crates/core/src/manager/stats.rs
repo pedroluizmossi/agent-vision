@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::estimate::{self, EstimateBasis, TaskEstimate};
 use crate::model::{AgentKind, ProjectScope, SearchResult, Task, TaskCounts, TaskFilter, UsageRow};
-use crate::store::StoreFilter;
+use crate::store::{StoreFilter, WorkflowRunFilter};
 
 use super::{Health, Manager, ManagerError, Result, usage_since};
 
@@ -151,6 +151,16 @@ impl Manager {
             db_bytes: self.inner.store.size_bytes().ok(),
             formats: self.formats(),
         }
+    }
+
+    /// Quanto ainda vai acontecer sem ninguém pedir: agendamentos e bots com gatilho ligado, workflows no meio, conversas esperando algo e
+    /// voltas depois do limite do plano. Sem nada disso nem tarefa, serviço ou terminal, o app encerra o daemon dele ao fechar (ADR 0112).
+    pub fn automations(&self) -> Result<usize> {
+        let store = &self.inner.store;
+        let schedules = store.schedules()?.iter().filter(|s| s.enabled && s.next_run.is_some()).count();
+        let bots = self.bots()?.iter().filter(|b| !b.paused && b.triggers.iter().any(|t| t.enabled)).count();
+        let workflows = store.workflow_runs(&WorkflowRunFilter { open: true, ..Default::default() })?.len();
+        Ok(schedules + bots + workflows + store.watch_waiters(false, None)?.len() + store.tasks_with_limit_resume()?.len())
     }
 
     /// Soma uma contagem de linhas lidas de `agent` (o indexador e o `Runner` chamam).

@@ -45,14 +45,22 @@ pub(crate) fn routes() -> Router<AppState> {
 
 /// Barato o bastante para a CLI usar como "o daemon está no ar?" e para a aba Sistema reler.
 /// Responde sem credencial; sem o token mestre (também com um token com escopo) só diz que está
-/// no ar e a versão. Com ele vai também o que muda a toda hora (tarefas, ouvintes, terminais e serviços),
+/// no ar, a versão e se está parando. Com ele vai também o que muda a toda hora (tarefas, ouvintes, terminais e serviços),
 /// para a aba Sistema não precisar reler `GET /api/system`, que quase não muda.
 async fn health(State(s): State<AppState>, caller: Option<Extension<Caller>>) -> Json<serde_json::Value> {
+    let stopping = *s.stage.borrow() != crate::Stage::Serving;
     if !caller.is_some_and(|Extension(c)| c.is_master()) {
-        return Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") }));
+        let mut health = json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") });
+        if stopping {
+            health["stopping"] = true.into();
+        }
+        return Json(health);
     }
     let manager = s.manager.clone();
-    let health = off_runtime(move || manager.health()).await.ok();
+    let (health, automations) = match off_runtime(move || (manager.health(), manager.automations())).await {
+        Ok((health, automations)) => (Some(health), automations.ok()),
+        Err(_) => (None, None),
+    };
     Json(json!({
         "ok": true,
         "version": env!("CARGO_PKG_VERSION"),
@@ -66,6 +74,9 @@ async fn health(State(s): State<AppState>, caller: Option<Extension<Caller>>) ->
         "formats": health.as_ref().map(|h| &h.formats),
         "terminals": s.terminals.list().len(),
         "services": s.services.running(),
+        "automations": automations,
+        "started_by": s.system.started_by,
+        "stopping": stopping,
     }))
 }
 
@@ -79,7 +90,7 @@ async fn shutdown(State(s): State<AppState>) -> Response {
             stop.notify_one();
             (StatusCode::ACCEPTED, Json(json!({ "ok": true }))).into_response()
         }
-        None => error(StatusCode::CONFLICT, "este daemon é do app e termina quando o app fecha"),
+        None => error(StatusCode::CONFLICT, "este daemon roda dentro de quem o abriu e termina junto (o do app, quando o app fecha)"),
     }
 }
 
@@ -208,7 +219,7 @@ struct SystemInfo {
     version: &'static str,
     addr: String,
     pid: u32,
-    /// `av` quando sobe por `av daemon`; o binário do app quando é o daemon embutido.
+    /// `av` quando sobe por `av daemon`; o binário do app quando foi ele que abriu.
     executable: Option<String>,
     started_at: String,
     db_path: String,

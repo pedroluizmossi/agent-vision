@@ -584,6 +584,25 @@ pub fn no_window(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
+/// Para um processo que vive mais que quem o abre: ele não herda nada além da entrada e das saídas. O CEF deixa abertos para os filhos os
+/// sockets dele e a conexão com o X11, e quem os segurasse manteria a janela na tela depois de o app cair. No Windows, só se herda o que foi
+/// marcado para isso.
+pub fn inherit_only_stdio(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: entre o `fork` e o `exec` roda só uma chamada de sistema, que não aloca nem espera ninguém.
+        unsafe {
+            cmd.pre_exec(|| {
+                // Pelo número, e não pela função da libc, que só existe nas mais novas. Um kernel anterior ao 5.11 recusa, e fica como era.
+                libc::syscall(libc::SYS_close_range, 3, libc::c_uint::MAX, libc::CLOSE_RANGE_CLOEXEC);
+                Ok(())
+            });
+        }
+    }
+    cmd
+}
+
 /// Variáveis que o processo mudou só para si, com o valor de antes (`None`: não existia). Fixadas uma vez.
 static RESTORED: OnceLock<Vec<(OsString, Option<OsString>)>> = OnceLock::new();
 
@@ -1123,6 +1142,23 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         assert!(!child.tree().alive());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn quem_vive_mais_que_o_pai_so_herda_a_entrada_e_as_saidas() {
+        // Sem `CLOEXEC`, como os sockets que o CEF deixa para os filhos.
+        let open = unsafe { libc::dup(1) };
+        let seen = |alone: bool| {
+            let mut cmd = std::process::Command::new("sh");
+            cmd.args(["-c", &format!("[ -e /proc/self/fd/{open} ] && echo herdou || echo limpo")]);
+            if alone {
+                inherit_only_stdio(&mut cmd);
+            }
+            String::from_utf8(cmd.output().unwrap().stdout).unwrap()
+        };
+        assert_eq!((seen(false).trim(), seen(true).trim()), ("herdou", "limpo"));
+        unsafe { libc::close(open) };
     }
 
     #[cfg(unix)]

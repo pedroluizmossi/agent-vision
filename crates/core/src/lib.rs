@@ -70,6 +70,8 @@ pub mod statusline;
 pub mod presets;
 pub mod store;
 pub mod suggestions;
+#[cfg(target_os = "linux")]
+pub mod systemd;
 pub mod turn_notes;
 pub mod update;
 pub mod work;
