@@ -36,7 +36,7 @@ pub(super) async fn cancel_task(State(s): State<AppState>, Path(id): Path<Uuid>)
 }
 
 pub(super) async fn retry_task(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>) -> ApiResult {
-    if let Some(denied) = plugin_limits_for_task(&s, &caller, id) {
+    if let Some(denied) = plugin_limits_for_task(&s, &caller, id).await {
         return Err(denied.into());
     }
     let extra = origin_meta(&caller).into_iter().collect();
@@ -79,13 +79,13 @@ pub(super) async fn send_message(
     Path(id): Path<Uuid>,
     Json(body): Json<MessageBody>,
 ) -> ApiResult {
-    if let Some(denied) = plugin_limits_for_task(&s, &caller, id) {
+    if let Some(denied) = plugin_limits_for_task(&s, &caller, id).await {
         return Err(denied.into());
     }
     // A autonomia nova também respeita o teto do plugin.
     if let Some(autonomy) = body.autonomy
-        && let Ok(task) = s.manager.get_task(id)
-        && let Some(denied) = plugin_task_limits(&s, &caller, autonomy, &task.spec.cwd)
+        && let Ok(task) = blocking(&s.manager, move |m| m.get_task(id)).await
+        && let Some(denied) = plugin_task_limits(&s, &caller, autonomy, &task.spec.cwd).await
     {
         return Err(denied.into());
     }
@@ -127,7 +127,7 @@ pub(super) async fn send_message(
 /// começa a digitar. Responde `200 {outcome}` mesmo quando não abre nada (teto cheio, tarefa ocupada, sem sessão):
 /// não é erro, é só não aquecer. Um plugin segue o teto dele, como ao mandar mensagem.
 pub(super) async fn warm_session(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>) -> ApiResult {
-    if let Some(denied) = plugin_limits_for_task(&s, &caller, id) {
+    if let Some(denied) = plugin_limits_for_task(&s, &caller, id).await {
         return Err(denied.into());
     }
     let outcome = s.manager.warm_session(id).await?;
@@ -251,7 +251,7 @@ pub(super) async fn answer_question(
 /// Passa para o segundo plano o comando que segura o turno, para o agent voltar a responder. `204` quando a CLI recebeu o
 /// pedido. Em algumas CLIs ele é uma mensagem na conversa, então um plugin segue o teto dele.
 pub(super) async fn move_to_background(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>) -> ApiResult {
-    if let Some(denied) = plugin_limits_for_task(&s, &caller, id) {
+    if let Some(denied) = plugin_limits_for_task(&s, &caller, id).await {
         return Err(denied.into());
     }
     s.manager.move_to_background(id).await?;
@@ -297,7 +297,7 @@ pub(super) async fn unqueue_message(State(s): State<AppState>, Path((id, item)):
 /// começo da fila e, na sessão viva do Claude Code, entra no turno em andamento.
 /// Um plugin segue o teto dele, como ao mandar mensagem.
 pub(super) async fn send_queued_now(State(s): State<AppState>, caller: Caller, Path((id, item)): Path<(Uuid, Uuid)>) -> ApiResult {
-    if let Some(denied) = plugin_limits_for_task(&s, &caller, id) {
+    if let Some(denied) = plugin_limits_for_task(&s, &caller, id).await {
         return Err(denied.into());
     }
     Ok(Json(blocking(&s.manager, move |m| m.send_queued_now(id, item)).await?).into_response())

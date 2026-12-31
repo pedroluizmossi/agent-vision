@@ -237,7 +237,7 @@ async fn create_task(
     if let Some(denied) = check_meta_keys(&s, &caller, meta.keys()) {
         return Err(denied.into());
     }
-    if let Some(denied) = plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd) {
+    if let Some(denied) = plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd).await {
         return Err(denied.into());
     }
     // Sem lista, a tarefa recebe as camadas que o usuário configurou; com lista, só o mestre.

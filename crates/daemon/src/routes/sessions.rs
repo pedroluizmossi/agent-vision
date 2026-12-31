@@ -35,7 +35,7 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 async fn list_sessions(State(s): State<AppState>) -> ApiResult {
-    let projects = project_paths(&s)?;
+    let projects = project_paths(&s).await?;
     let reader = s.sessions.clone();
     let list = blocking(&s.manager, move |manager| {
         let mut list = reader.list(projects);
@@ -61,7 +61,7 @@ struct SessionSearchQuery {
 
 /// Busca de texto nas sessões locais das CLIs (títulos e mensagens), só nos projetos cadastrados.
 async fn search_sessions(State(s): State<AppState>, Query(q): Query<SessionSearchQuery>) -> ApiResult {
-    let projects = project_paths(&s)?;
+    let projects = project_paths(&s).await?;
     let reader = s.sessions.clone();
     let limit = q.limit.unwrap_or(30).min(200);
     let scope = super::tasks::project_scope(q.project)?;
@@ -114,7 +114,7 @@ async fn session_info(
     State(s): State<AppState>,
     Path((agent, id)): Path<(av_core::model::AgentKind, String)>,
 ) -> ApiResult {
-    let projects = project_paths(&s)?;
+    let projects = project_paths(&s).await?;
     let reader = s.sessions.clone();
     let found = blocking(&s.manager, {
         let id = id.clone();
@@ -230,7 +230,7 @@ async fn session_conversation(
     State(s): State<AppState>,
     Path((agent, id)): Path<(av_core::model::AgentKind, String)>,
 ) -> ApiResult {
-    let projects = project_paths(&s)?;
+    let projects = project_paths(&s).await?;
     let reader = s.sessions.clone();
     // Sessão filha (fora da lista): o arquivo vem do índice do daemon, nunca do cliente.
     let read = move |m: &Manager| match reader.conversation(projects.clone(), agent, &id) {
@@ -281,7 +281,7 @@ async fn continue_session(
     if !body.attachments.is_empty() && !caller.is_master() {
         return Err(crate::scopes::forbidden("só o token mestre anexa arquivos").into());
     }
-    let projects = project_paths(&s)?;
+    let projects = project_paths(&s).await?;
     let reader = s.sessions.clone();
     let session = id.clone();
     // A sessão continua na pasta e na conta (Claude Code) em que nasceu.
@@ -324,7 +324,7 @@ async fn continue_session(
         account: place.account,
         chosen_by: None,
     };
-    if let Some(denied) = super::tasks::plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd) {
+    if let Some(denied) = super::tasks::plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd).await {
         return Err(denied.into());
     }
     let meta = origin(&caller, agent, &id);
@@ -379,7 +379,7 @@ async fn hand_off(
     place: av_core::sessions::SessionPlace,
     body: ContinueBody,
 ) -> ApiResult {
-    let projects = project_paths(&s)?;
+    let projects = project_paths(&s).await?;
     let reader = s.sessions.clone();
     let session = id.clone();
     let read = move || reader.conversation(projects, from, &session);
@@ -423,7 +423,7 @@ async fn hand_off(
         account: None,
         chosen_by: None,
     };
-    if let Some(denied) = super::tasks::plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd) {
+    if let Some(denied) = super::tasks::plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd).await {
         return Err(denied.into());
     }
     let meta = origin(&caller, from, &id);
