@@ -441,3 +441,15 @@ test("novo workflow diz que carrega enquanto os modelos não chegam", async () =
   const dialog = within(await screen.findByRole("dialog", { name: "Novo workflow" }));
   expect(dialog.getByRole("status").textContent).toBe("Carregando…");
 });
+
+test("uma releitura da execução que falha não apaga os passos que já estavam na tela", async () => {
+  runs = [{ run: { ...waiting.run, status: "running", waiting_since: null }, steps: [step("propor", { status: "running", started_at: now }), step("confirmar"), step("aplicar")] }];
+  renderApp("/workflows?tab=runs");
+  const article = await screen.findByRole("article", { name: "Propor e aplicar" });
+  vi.mocked(api.workflowRun).mockRejectedValue(new Error("daemon reiniciando"));
+  act(() => push({ kind: "workflow_run_changed", data: { run: "r1" } }));
+  await waitFor(() => expect(api.workflowRun).toHaveBeenCalledTimes(2));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(screen.queryByText("daemon reiniciando")).toBeNull();
+  expect(article.isConnected).toBe(true);
+});

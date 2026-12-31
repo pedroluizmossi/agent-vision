@@ -37,7 +37,7 @@ const LINK = "text-primary underline-offset-2 hover:underline";
 export function WorkflowRunDetail({ id, onOpen }: { id: string; onOpen: (id: string) => void }) {
   const { t } = useTranslation();
   const detail = useWorkflowRun(id);
-  if (detail.isError) return <p role="alert" className="text-failed text-sm">{detail.error.message}</p>;
+  if (detail.isLoadingError) return <p role="alert" className="text-failed text-sm">{detail.error.message}</p>;
   if (detail.isPending) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("workflows.loading")}</p>;
   return <Loaded detail={detail.data} onOpen={onOpen} />;
 }
