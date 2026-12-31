@@ -839,6 +839,7 @@ impl Manager {
                 && store.read_work(|conn| crate::store::work::execution_item_id(conn, task.id))?.is_some());
             task.closed_at = None;
             store.save_task_state(&mut task)?;
+            tracing::warn!(task = %task.id, agent = task.spec.agent.as_str(), "a tarefa ficou interrompida: o daemon parou com ela em andamento");
             if task.interrupted && task.parent_id.is_none() {
                 interrupted.push(task.id);
             }

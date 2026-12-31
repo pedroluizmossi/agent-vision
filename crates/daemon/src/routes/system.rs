@@ -293,7 +293,7 @@ struct SystemInfo {
 
 #[derive(Deserialize)]
 struct LogsQuery {
-    /// `app`, `daemon` ou `cef`. Sem ele, o do app ou o do daemon, o que foi escrito por último.
+    /// `app`, `daemon` ou `cef`. Sem ele, o do app e o do daemon juntos.
     file: Option<String>,
     /// Deste nível para cima.
     level: Option<Level>,
@@ -317,9 +317,11 @@ async fn logs(State(s): State<AppState>, Query(q): Query<LogsQuery>) -> ApiResul
     let filter = Filter { level: q.level.unwrap_or(Level::Info), text: q.q, limit: q.limit.unwrap_or(DEFAULT_LOG_LINES).clamp(1, MAX_LOG_LINES) };
     let read = move || {
         let files = logging::read::files(&dir);
-        let file = q.file.or_else(|| logging::read::latest(&files)).unwrap_or_else(|| logging::DAEMON.into());
-        let entries = logging::read::tail(&logging::file_in(&dir, &file), &filter);
-        json!({ "dir": dir.display().to_string(), "file": file, "files": files, "entries": entries })
+        let entries = match &q.file {
+            Some(name) => logging::read::tail(&logging::file_in(&dir, name), &filter),
+            None => logging::read::tail_both(&dir, &filter),
+        };
+        json!({ "dir": dir.display().to_string(), "file": q.file, "files": files, "entries": entries })
     };
     Ok(Json(off_runtime(read).await?).into_response())
 }

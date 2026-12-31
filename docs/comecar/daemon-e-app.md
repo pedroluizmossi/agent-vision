@@ -136,10 +136,10 @@ O `cef.log` é escrito direto pelo Chromium, sem esse cuidado, e pode citar ende
 
 ### Ver os logs
 
-- **No app:** **Configurações → Sistema → Logs** mostra os últimos registros, com filtro por nível e busca. **Abrir pasta dos logs**
-  funciona também com o daemon parado, e aparece no aviso de que ele não respondeu.
-- **No terminal:** [`av daemon logs`](../referencia/cli.md#av-daemon-logs) lê o arquivo direto, com o daemon no ar ou não. Com `-f`, ele
-  acompanha o que chega.
+- **No app:** **Configurações → Sistema → Logs** mostra os últimos registros do app e do daemon juntos, pela hora, com filtro por nível e
+  busca. **Abrir pasta dos logs** funciona também com o daemon parado, e aparece no aviso de que ele não respondeu.
+- **No terminal:** [`av daemon logs`](../referencia/cli.md#av-daemon-logs) lê os arquivos direto, com o daemon no ar ou não. Com `-f`, ele
+  acompanha o que chega, e com `--file` mostra só um deles.
 - **Para mandar a alguém:** o [Diagnóstico](../referencia/configuracoes-do-app.md#sistema) leva os últimos erros e avisos, e você lê tudo
   antes de copiar.
 
@@ -151,14 +151,18 @@ av daemon logs -f                  # acompanha
 
 ### O que é registrado
 
-- **Tarefa que falhou**, com o agent, o tipo da falha e os últimos erros da CLI. O andamento inteiro continua na conversa e no `av logs`.
-- **Pedido recusado, que falhou ou que passou de 3 segundos**, com a rota, o status e o motivo. A mesma recusa sai uma vez por minuto, com
-  a conta das repetidas.
+- **Tarefa que falhou**, com o agent, o tipo da falha e as linhas de erro da CLI. Se o único motivo é o texto da resposta, ele não entra: o
+  log diz que está na conversa. O andamento inteiro continua lá e no `av logs`.
+- **Tarefa interrompida** porque o daemon parou com ela em andamento.
+- **Pedido recusado, que falhou ou que passou de 3 segundos**, com a rota, o status e o começo do motivo. O resto da frase pode repetir o
+  que veio no pedido e não entra. A mesma recusa sai uma vez por minuto, com a conta das repetidas.
 - **Erro e travada da interface** (mais de 1 segundo sem responder), com a tela e o script que pesou. Se ela não volta, não há como
   contar: o consumo daquele minuto é a pista.
 - **Queda de uma página ou do processo de GPU.** A da GPU só é notada no Linux.
 - **Memória e CPU de cada processo do app**, a cada minuto. A CPU é em porcentagem de um núcleo. Muda com `AV_LOG_USAGE_SECS`.
 - **Pânico do app ou do daemon**, com o rastro.
+
+Apagar a pasta com o app ou o daemon abertos não atrapalha: um arquivo novo começa no próximo registro.
 
 `AV_LOG=debug` detalha o que o agent-vision faz, e `AV_LOG_MB` muda o tamanho máximo ([Ambiente](../referencia/ambiente.md)). Um
 `daemon.log` direto na pasta de dados é de uma versão anterior e pode ser apagado.

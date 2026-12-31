@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { createReporter, describeError, describeFreeze, installUiLog, reportUiError } from "@/lib/ui-log";
+import { createReporter, describeError, describeFreeze, installUiLog, isFreeze, reportUiError } from "@/lib/ui-log";
 
 afterEach(() => {
   delete (window as Window & { __TAURI__?: unknown }).__TAURI__;
@@ -34,7 +34,23 @@ test("o erro vai com o rastro e a causa, e um valor qualquer não sai por extens
   expect(text).toMatch(/^Error: não abriu\n\s+at /);
   expect(text).toContain("causa: TypeError: sem rede");
   expect(text.match(/não abriu/g)).toHaveLength(1);
-  expect(describeError({ prompt: "segredo" })).toBe("valor lançado sem ser um erro ([object Object])");
+  expect(describeError({ prompt: "segredo" })).toBe("valor lançado sem ser um erro (object)");
+  expect(describeError("texto da conversa")).toBe("valor lançado sem ser um erro (string)");
+});
+
+test("o erro do JSON.parse não leva o texto que estava sendo lido", () => {
+  let caught: unknown;
+  try { JSON.parse("conteudo do arquivo"); } catch (e) { caught = e; }
+  expect((caught as Error).message).toContain("conteudo");
+  expect(describeError(caught)).toMatch(/^SyntaxError: JSON inválido\n\s+at /);
+  expect(describeError(caught)).not.toContain("conteudo");
+});
+
+test("a janela escondida não conta como travada", () => {
+  const frame = (duration: number, blockingDuration?: number) => ({ duration, blockingDuration }) as unknown as PerformanceEntry;
+  expect(isFreeze(frame(1600, 1550))).toBe(true);
+  expect(isFreeze(frame(90_000, 0))).toBe(false);
+  expect(isFreeze(frame(900, 850))).toBe(false);
 });
 
 test("a travada diz quanto durou e qual script pesou", () => {
@@ -65,6 +81,9 @@ test("no desktop, os erros soltos vão para o app com a tela, sem a busca; no na
   rejection(new DOMException("cancelado", "AbortError"));
   rejection(new Error("promessa"));
   reportUiError(new Error("na tela"), "\n    at Board");
+  // Quem espera o erro dos filhos, como o painel do agent, não o manda.
+  class Guard { static expectsErrors = true; }
+  reportUiError(new Error("object with keys {CPF 123}"), "", new Guard());
 
   const sent = invoke.mock.calls.map(([, args]) => args).filter((args) => args.kind === "error");
   expect(sent.map((args) => args.message.split("\n")[0])).toEqual(["Error: solto", "Error: promessa", "Error: na tela"]);

@@ -118,7 +118,7 @@ av daemon logs [opções]
 
 | Opção | Padrão | Descrição |
 |---|---|---|
-| `--file <FILE>` | - | De quem é o log: `app` (o app desktop, com o daemon que ele sobe), `daemon` (o `av daemon`) ou `cef` (o Chromium do app). Sem a opção, o do app ou o do daemon, o que foi escrito por último. Valores: `app`, `daemon`, `cef`. |
+| `--file <FILE>` | - | De quem é o log: `app` (o app desktop, com o daemon que ele sobe), `daemon` (o `av daemon`) ou `cef` (o Chromium do app). Sem a opção, o do app e o do daemon juntos, pela hora. Valores: `app`, `daemon`, `cef`. |
 | `--level <LEVEL>` | `info` | Deste nível para cima: `error`, `warn`, `info`, `debug` ou `trace`. |
 | `--search <SEARCH>` | - | Só os registros com este texto, sem diferenciar maiúsculas. |
 | `-n, --lines <LINES>` | `50` | Quantos registros mostrar. |

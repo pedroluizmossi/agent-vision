@@ -530,15 +530,17 @@ async fn os_logs_saem_so_com_o_token_mestre_e_so_os_arquivos_da_pasta() {
     let config = Config { db_path: dir.path().join("agent-vision.db"), ..Config::for_tests() };
     let app = router(Manager::new(av_core::Store::in_memory().unwrap()).unwrap(), &config);
     let (status, body) = call(&app, Method::GET, "/api/logs", None).await;
-    assert_eq!((status, body["file"].as_str(), body["files"].as_array().map(Vec::len)), (StatusCode::OK, Some("daemon"), Some(0)), "ainda sem log: {body}");
+    assert_eq!((status, body["file"].as_str(), body["files"].as_array().map(Vec::len)), (StatusCode::OK, None, Some(0)), "ainda sem log: {body}");
 
     let logs = dir.path().join("logs");
     std::fs::create_dir(&logs).unwrap();
     std::fs::write(logs.join("app.log"), "2026-12-31T15:00:00Z  INFO av: abriu\n2026-12-31T15:00:01Z ERROR av: caiu a rede\n").unwrap();
     std::fs::write(logs.join("cef.log"), "[1:2:1231/150000.1:WARNING:gpu.cc:9] limite\n").unwrap();
     let (_, body) = call(&app, Method::GET, "/api/logs", None).await;
-    assert_eq!(body["file"], "app", "o Chromium não conta como o do daemon: {body}");
-    assert_eq!(body["entries"].as_array().unwrap().len(), 2);
+    assert_eq!(body["entries"].as_array().unwrap().len(), 2, "o Chromium só sai pelo nome: {body}");
+    std::fs::write(logs.join("daemon.log"), "2026-12-31T15:00:00.5Z  WARN av: a tarefa falhou\n").unwrap();
+    let (_, body) = call(&app, Method::GET, "/api/logs", None).await;
+    assert_eq!(body["entries"][1]["text"], "a tarefa falhou", "o do daemon entra no meio do do app: {body}");
     let (_, body) = call(&app, Method::GET, "/api/logs?level=warn&q=REDE", None).await;
     assert_eq!(body["entries"][0]["text"], "caiu a rede", "{body}");
     let (_, body) = call(&app, Method::GET, "/api/logs?file=cef", None).await;

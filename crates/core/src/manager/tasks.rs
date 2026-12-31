@@ -85,6 +85,7 @@ impl Manager {
             });
             // Só esta falha: as outras não esperam a CLI dela voltar.
             if let Err(e) = started {
+                tracing::warn!(task = %task.id, "a tarefa que esperava não abriu depois do reinício: {e}");
                 task.summary = Some(e.to_string());
                 task.finished_at = Some(Utc::now());
                 task.waiting = None;

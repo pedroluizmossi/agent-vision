@@ -2,7 +2,9 @@ import { tauri } from "@/lib/tauri";
 
 // Conta ao log do app (`app.log`) os erros e as travadas da interface. Só no desktop: no navegador, o console já os mostra.
 //
-// - O texto de um erro é o dele e o rastro. Uma rejeição sem um `Error` não sai por extenso, porque pode ser um dado do usuário.
+// - O texto de um erro é o dele e o rastro. O que foi lançado sem ser um `Error` não sai por extenso, nem o erro do `JSON.parse`, que
+//   cita o texto lido: podem ser dados do usuário.
+// - O erro que uma peça espera e trata (`expectsErrors`) não é notícia: um painel do agent malfeito cita o conteúdo dele.
 // - O mesmo erro sai uma vez por minuto, com a conta dos repetidos, e há um teto por minuto: um laço não enche o arquivo.
 
 const WINDOW_MS = 60_000;
@@ -41,19 +43,22 @@ export function createReporter(send: Send, now: () => number = Date.now): Send {
 
 /** O erro com o rastro e a causa. */
 export function describeError(value: unknown, depth = 0): string {
-  if (!(value instanceof Error)) {
-    return typeof value === "string" ? value : `valor lançado sem ser um erro (${Object.prototype.toString.call(value)})`;
-  }
-  const title = `${value.name}: ${value.message}`;
-  // O rastro do Chromium já começa pelo título, e o de um erro com a mensagem trocada depois, não.
-  const stack = value.stack ?? "";
-  const text = stack.startsWith(title) ? stack : [title, stack].filter(Boolean).join("\n");
+  if (!(value instanceof Error)) return `valor lançado sem ser um erro (${typeof value})`;
+  const message = value instanceof SyntaxError && value.message.includes("JSON") ? "JSON inválido" : value.message;
+  // O rastro do Chromium repete a mensagem no começo.
+  const frames = (value.stack ?? "").split("\n").filter((line) => /^\s+at /.test(line));
+  const text = [`${value.name}: ${message}`, ...frames].join("\n");
   return value.cause !== undefined && depth < 3 ? `${text}\ncausa: ${describeError(value.cause, depth + 1)}` : text;
 }
 
 interface LongFrame extends PerformanceEntry {
+  /** Quanto disso a página ficou mesmo sem responder. */
+  blockingDuration?: number;
   scripts?: readonly { duration: number; invoker: string; sourceURL: string; sourceFunctionName: string; sourceCharPosition: number }[];
 }
+
+/** Um quadro longo só porque a janela estava escondida não é travada: a página respondia. */
+export const isFreeze = (frame: LongFrame) => frame.duration >= FREEZE_MS && (frame.blockingDuration ?? frame.duration) >= FREEZE_MS / 2;
 
 /** Quanto a tela ficou parada e o script que mais pesou. */
 export function describeFreeze(frame: LongFrame): string {
@@ -67,8 +72,12 @@ export function describeFreeze(frame: LongFrame): string {
 
 let report: Send = () => {};
 
-/** Um erro que alguém pegou e a janela não vê, como o de uma tela (`main.tsx`). */
-export function reportUiError(error: unknown, componentStack?: string | null) {
+/** Um componente que pega os erros dos filhos porque os espera. */
+type Expects = { constructor?: { expectsErrors?: boolean } };
+
+/** Um erro que alguém pegou e a janela não vê, como o de uma tela (`main.tsx`). `boundary`: quem pegou. */
+export function reportUiError(error: unknown, componentStack?: string | null, boundary?: unknown) {
+  if ((boundary as Expects | null | undefined)?.constructor?.expectsErrors) return;
   report("error", [describeError(error), componentStack?.trim()].filter(Boolean).join("\n"));
 }
 
@@ -94,7 +103,7 @@ export function installUiLog() {
   if (PerformanceObserver.supportedEntryTypes?.includes("long-animation-frame")) {
     new PerformanceObserver((list) => {
       for (const frame of list.getEntries()) {
-        if (frame.duration >= FREEZE_MS) report("freeze", describeFreeze(frame as LongFrame));
+        if (isFreeze(frame)) report("freeze", describeFreeze(frame));
       }
     }).observe({ type: "long-animation-frame", buffered: true });
   }

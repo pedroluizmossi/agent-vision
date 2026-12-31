@@ -637,7 +637,7 @@ enum DaemonAction {
     /// parado. O andamento de uma tarefa está em `av logs`.
     Logs {
         /// De quem é o log: `app` (o app desktop, com o daemon que ele sobe), `daemon` (o `av daemon`) ou `cef` (o Chromium do
-        /// app). Sem a opção, o do app ou o do daemon, o que foi escrito por último.
+        /// app). Sem a opção, o do app e o do daemon juntos, pela hora.
         #[arg(long, value_parser = av_daemon::logging::FILES)]
         file: Option<String>,
         /// Deste nível para cima: `error`, `warn`, `info`, `debug` ou `trace`.
@@ -2025,14 +2025,14 @@ fn csv_separator(value: &str) -> Result<char, String> {
     }
 }
 
-/// `av daemon logs`: o fim do arquivo e, com `follow`, o que chegar. O caminho vai no stderr, para o stdout ser só o log.
+/// `av daemon logs`: o fim do log e, com `follow`, o que chegar. O que não é registro vai no stderr, para o stdout ser só o log.
 async fn daemon_logs(file: Option<String>, filter: Filter, follow: bool, json: bool) -> anyhow::Result<()> {
     use av_daemon::logging::{self, read};
     let dir = logging::dir();
-    let name = file.or_else(|| read::latest(&read::files(&dir))).with_context(|| format!("ainda não há log em {}", dir.display()))?;
-    let path = logging::file_in(&dir, &name);
-    if !follow && !path.exists() {
-        anyhow::bail!("ainda não há log em {}", path.display());
+    let names = file.as_deref().map_or(vec![logging::APP, logging::DAEMON], |name| vec![name]);
+    let paths: Vec<_> = names.iter().map(|name| logging::file_in(&dir, name)).collect();
+    if !follow && !paths.iter().any(|path| path.exists()) {
+        anyhow::bail!("ainda não há log em {}", dir.display());
     }
     let print = |entry: &read::Entry| -> anyhow::Result<()> {
         if json {
@@ -2042,10 +2042,16 @@ async fn daemon_logs(file: Option<String>, filter: Filter, follow: bool, json: b
         }
         Ok(())
     };
-    eprintln!("{}", path.display());
+    paths.iter().filter(|path| path.exists()).for_each(|path| eprintln!("{}", path.display()));
     // Antes de ler: o que chegar no meio aparece duas vezes, em vez de sumir.
-    let mut new = read::Follow::from_end(&path);
-    let entries = read::tail(&path, &filter);
+    let mut new: Vec<_> = paths.iter().map(|path| read::Follow::from_end(path)).collect();
+    let entries = match &paths[..] {
+        [path] => read::tail(path, &filter),
+        _ => read::tail_both(&dir, &filter),
+    };
+    if entries.is_empty() {
+        eprintln!("nenhum registro com esses filtros");
+    }
     if json && !follow {
         return print_json(&entries);
     }
@@ -2055,7 +2061,9 @@ async fn daemon_logs(file: Option<String>, filter: Filter, follow: bool, json: b
     }
     loop {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        new.read_new().iter().filter(|entry| filter.accepts(entry)).try_for_each(print)?;
+        let mut arrived: Vec<_> = new.iter_mut().flat_map(|file| file.read_new()).collect();
+        arrived.sort_by_key(|entry| entry.at);
+        arrived.iter().filter(|entry| filter.accepts(entry)).try_for_each(print)?;
     }
 }
 

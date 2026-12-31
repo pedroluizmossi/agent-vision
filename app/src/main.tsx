@@ -16,9 +16,9 @@ await api.ready();
 
 createRoot(document.getElementById("root")!, {
   // A tela de erro pega este e a janela não fica sabendo. O React já escreve no console os que ninguém pega.
-  onCaughtError: (error, { componentStack }) => {
+  onCaughtError: (error, { componentStack, errorBoundary }) => {
     console.error(error);
-    reportUiError(error, componentStack);
+    reportUiError(error, componentStack, errorBoundary);
   },
 }).render(
   <StrictMode>

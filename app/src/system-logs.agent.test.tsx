@@ -10,7 +10,7 @@ import { renderApp, resetSettingsTest, setupDaemon } from "@/test/settings-app";
 
 const page: LogsPage = {
   dir: "/home/ana/.local/share/agent-vision/logs",
-  file: "app",
+  file: null,
   files: [{ name: "app", bytes: 2_000_000, modified_at: "2026-12-31T15:00:00Z" }, { name: "cef", bytes: 900, modified_at: null }],
   entries: [
     { at: "2026-12-31T15:00:00Z", level: "info", target: "av_daemon", text: "agent-vision daemon ouvindo", count: 1 },
@@ -41,6 +41,30 @@ test("mostra os registros do mais novo para o mais antigo e pede de novo ao filt
 
   fireEvent.change(screen.getByRole("searchbox", { name: "Buscar no log" }), { target: { value: "rede" } });
   await waitFor(() => expect(logs).toHaveBeenLastCalledWith({ file: undefined, level: "warn", q: "rede" }));
+});
+
+test("se a releitura falha, o que já foi lido continua na tela", async () => {
+  const logs = vi.spyOn(api, "logs").mockResolvedValueOnce(page).mockRejectedValue(new Error("o daemon caiu"));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><LogsSection info={systemInfoDefaults} active /></QueryClientProvider>);
+  await screen.findByText(/a tarefa falhou/);
+  const line = screen.getByText(/a tarefa falhou/);
+  await client.refetchQueries({ queryKey: ["logs"] });
+  expect(await screen.findByRole("alert")).toHaveProperty("textContent", "o daemon caiu");
+  expect(logs).toHaveBeenCalledTimes(2);
+  // A mesma linha, e não outra igual: a seleção de texto não se perde.
+  expect(screen.getByText(/a tarefa falhou/)).toBe(line);
+});
+
+test("o arquivo escolhido vale no lugar dos dois juntos", async () => {
+  const logs = vi.spyOn(api, "logs").mockResolvedValue(page);
+  show(<LogsSection info={systemInfoDefaults} active />);
+  await screen.findByText(/a tarefa falhou/);
+  const picker = screen.getByRole("combobox", { name: "Arquivo" });
+  expect(picker.textContent).toContain("App e daemon");
+  fireEvent.click(picker);
+  fireEvent.click(await screen.findByRole("option", { name: /Chromium/ }));
+  await waitFor(() => expect(logs).toHaveBeenLastCalledWith({ file: "cef", level: "warn", q: "" }));
 });
 
 test("fechada, a seção não lê o arquivo", () => {
@@ -84,19 +108,19 @@ const input = () => ({
 
 test("o diagnóstico leva os últimos erros do app e do daemon, sem a pasta do usuário", async () => {
   vi.spyOn(api, "diagnostics").mockRejectedValue(new Error("sem uso"));
-  const logs = vi.spyOn(api, "logs").mockImplementation(async ({ file } = {}) => ({ ...page, entries: file === "app" ? page.entries.slice(1) : [] }));
+  const logs = vi.spyOn(api, "logs").mockResolvedValue({ ...page, entries: page.entries.slice(1) });
   show(<DiagnosticsExport input={input} />);
   fireEvent.click(screen.getByRole("button", { name: "Diagnóstico" }));
   const report = (await screen.findByText(/# agent-vision diagnostics/)).textContent!;
-  expect(report).toContain("## log app (last errors and warnings)\n2026-12-31T15:01:00Z WARN (3x) av_core::manager::runner: a tarefa falhou: sem rede em ~/projeto");
-  expect(report).toContain("## log daemon (last errors and warnings)\n—");
-  expect(logs).toHaveBeenCalledWith({ file: "daemon", level: "warn", limit: 25 });
+  expect(report).toContain("## log (last errors and warnings)\n2026-12-31T15:01:00Z WARN (3x) av_core::manager::runner: a tarefa falhou: sem rede em ~/projeto");
+  expect(logs).toHaveBeenCalledWith({ level: "warn", limit: 40 });
 });
 
-test("um daemon que não tem a rota não impede o diagnóstico", async () => {
+test("sem os logs, o diagnóstico sai e avisa", async () => {
   vi.spyOn(api, "diagnostics").mockRejectedValue(new Error("sem uso"));
   vi.spyOn(api, "logs").mockRejectedValue(new Error("404"));
   show(<DiagnosticsExport input={input} />);
   fireEvent.click(screen.getByRole("button", { name: "Diagnóstico" }));
   expect((await screen.findByText(/# agent-vision diagnostics/)).textContent).not.toContain("## log");
+  expect(screen.getByText("Os logs ficaram de fora: 404")).toBeTruthy();
 });

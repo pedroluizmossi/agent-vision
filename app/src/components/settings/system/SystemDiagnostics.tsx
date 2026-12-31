@@ -12,9 +12,8 @@ import { cx } from "@/lib/cx";
 import { count, dateTime } from "@/lib/format";
 import { diagnosticReport, type ReportInput } from "@/lib/system-diagnostics";
 
-/** Os últimos erros e avisos do app e do daemon, que podem estar em arquivos diferentes. */
-const recentErrors = async (): Promise<ReportInput["logs"]> =>
-  Promise.all((["app", "daemon"] as const).map(async (file) => ({ file, entries: (await api.logs({ file, level: "warn", limit: 25 })).entries })));
+/** Os últimos erros e avisos do app e do daemon. */
+const recentErrors = async () => (await api.logs({ level: "warn", limit: 40 })).entries;
 
 /**
  * O relatório de `diagnosticReport` (lista fechada de campos, sem token nem credencial), mostrado inteiro antes de sair: quem
@@ -65,6 +64,7 @@ export function DiagnosticsExport({ input }: { input: () => ReportInput }) {
               {t("settings.system.hidePaths")}
             </label>
             {usage.error && <p role="alert" className="text-failed text-sm">{t("settings.system.exportNoUsage", { reason: usage.error.message })}</p>}
+            {logs.error && <p role="alert" className="text-failed text-sm">{t("settings.system.exportNoLogs", { reason: logs.error.message })}</p>}
             {report == null
               ? <p role="status" className="av-shimmer text-muted-fg text-sm">{t("settings.system.exportLoading")}</p>
               : <pre tabIndex={0} aria-label={t("settings.system.exportPreview")} className="bg-muted max-h-[50vh] overflow-auto rounded-sm p-3 font-mono text-xs whitespace-pre-wrap break-words">{report}</pre>}

@@ -37,15 +37,15 @@ export function OpenLogsButton({ className }: { className?: string }) {
 export function LogsSection({ info, active }: { info: SystemInfo; active: boolean }) {
   const { t } = useTranslation();
   const id = useId();
-  // Sem escolha, o daemon manda o arquivo escrito por último.
-  const [file, setFile] = useState<LogName>();
+  // Com o daemon separado, cada um escreve no próprio arquivo: juntos, ninguém precisa saber em qual está a falha.
+  const [file, setFile] = useState<LogName | "both">("both");
   // O consumo, uma linha por minuto, esconderia o que deu errado.
   const [level, setLevel] = useState<LogLevel>("warn");
   const [query, setQuery] = useState("");
   const q = useDeferredValue(query);
   const logs = useQuery({
     queryKey: ["logs", file, level, q],
-    queryFn: () => api.logs({ file, level, q }),
+    queryFn: () => api.logs({ file: file === "both" ? undefined : file, level, q }),
     enabled: active,
     refetchInterval: REFRESH_MS,
     placeholderData: keepPreviousData,
@@ -61,10 +61,11 @@ export function LogsSection({ info, active }: { info: SystemInfo; active: boolea
     <div data-system-field="logs" className="flex flex-col gap-3 rounded-lg data-highlight:bg-primary/10">
       <p id={id} className="text-muted-fg text-xs">{t("settings.system.logs.hint")}</p>
       <div className="flex flex-wrap items-center gap-2">
-        {page && page.files.length > 0 && (
-          <FilterSelect label={t("settings.system.logs.file")} value={page.file} onChange={setFile}
-            options={page.files.map((f) => ({ value: f.name, label: `${t(`settings.system.logs.file.${f.name}`)} · ${bytes(f.bytes)}` }))} />
-        )}
+        <FilterSelect label={t("settings.system.logs.file")} value={file} onChange={setFile}
+          options={[
+            { value: "both" as const, label: t("settings.system.logs.file.both") },
+            ...(page?.files ?? []).map((f) => ({ value: f.name, label: `${t(`settings.system.logs.file.${f.name}`)} · ${bytes(f.bytes)}` })),
+          ]} />
         <FilterSelect label={t("settings.system.logs.level")} value={level} onChange={setLevel}
           options={LEVELS.map((value) => ({ value, label: t(`settings.system.logs.level.${value}`) }))} />
         <Input type="search" aria-label={t("settings.system.logs.search")} placeholder={t("settings.system.logs.search")}
@@ -75,9 +76,9 @@ export function LogsSection({ info, active }: { info: SystemInfo; active: boolea
         </Button>
         <OpenLogsButton />
       </div>
-      {logs.error ? (
-        <p role="alert" className="text-failed text-sm">{logs.error.message}</p>
-      ) : !page ? (
+      {/* O que já foi lido fica: o daemon que caiu é justamente o que se quer entender. */}
+      {logs.error && <p role="alert" className="text-failed text-sm">{logs.error.message}</p>}
+      {!page ? !logs.error && (
         <p role="status" className="av-shimmer text-muted-fg text-sm">{t("settings.system.logs.loading")}</p>
       ) : entries.length === 0 ? (
         <p className="text-muted-fg text-sm">{t("settings.system.logs.empty")}</p>
@@ -85,7 +86,7 @@ export function LogsSection({ info, active }: { info: SystemInfo; active: boolea
         <ol tabIndex={0} aria-label={t("settings.system.group.logs")} aria-describedby={id}
           className="bg-muted flex max-h-96 flex-col gap-1 overflow-auto rounded-sm p-2 font-mono text-xs">
           {/* O mais novo em cima: é o que se procura, e a lista não pula ao reler. */}
-          {entries.toReversed().map((entry, i) => <LogLine key={`${entry.at}-${entries.length - i}`} entry={entry} />)}
+          {withKeys(entries).toReversed().map(({ key, entry }) => <LogLine key={key} entry={entry} />)}
         </ol>
       )}
       <SystemRows>
@@ -95,6 +96,17 @@ export function LogsSection({ info, active }: { info: SystemInfo; active: boolea
       </SystemRows>
     </div>
   );
+}
+
+/** Uma chave que não muda quando chegam registros: a seleção de texto sobrevive à releitura. Os iguais se separam pela ordem. */
+function withKeys(entries: readonly LogEntry[]) {
+  const seen = new Map<string, number>();
+  return entries.map((entry) => {
+    const text = `${entry.at}|${entry.target}|${entry.text}`;
+    const nth = seen.get(text) ?? 0;
+    seen.set(text, nth + 1);
+    return { key: `${text}|${nth}`, entry };
+  });
 }
 
 function LogLine({ entry }: { entry: LogEntry }) {

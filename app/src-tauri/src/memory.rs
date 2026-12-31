@@ -3,7 +3,8 @@
 //! No Linux, lê `/proc/<pid>/smaps_rollup` da árvore de processos do próprio executável (excluindo
 //! plugins, agents e serviços iniciados pelo daemon embutido) para somar o PSS real sem contar
 //! `libcef.so` e drivers compartilhados várias vezes. No Windows, usa `process_family` + `process_usage`
-//! (`WorkingSet`), com o mesmo filtro pelo executável. Só é chamado sob demanda pela aba **Configurações → Sistema**.
+//! (`WorkingSet`), com o mesmo filtro pelo executável. Essa conta só roda sob demanda, pela aba **Configurações → Sistema**;
+//! a de todo minuto, do log (`crate::logs`), é a de [`processes`], que não percorre a memória do processo.
 
 use serde::Serialize;
 

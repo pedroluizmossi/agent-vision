@@ -6,6 +6,8 @@
 //!   ainda passa por [`av_core::redaction::redact`], que só conhece formatos comuns de segredo: não conte com ele.
 //! - **Rotação** ([`Rotating`]): ao passar do teto (`AV_LOG_MB`), `x.log` vira `x.log.1`, e o `.1`, `.2`. Também com o processo no ar.
 //! - **Nada aqui derruba quem chama:** sem pasta ou sem disco, a linha se perde.
+//!   O arquivo é conferido a cada linha: apagado ou trocado por outro processo, um novo começa.
+//! - **As linhas de baixo de um registro vão recuadas**, para um texto de fora não se passar por outro registro ([`read`]).
 //! - **Nenhum trabalho com a trava do arquivo na mão além de gravar:** o aviso de pânico também escreve aqui, na mesma thread.
 
 pub mod read;
@@ -30,6 +32,8 @@ pub const FILES: [&str; 3] = [APP, DAEMON, CEF];
 /// Arquivos guardados de cada log, com o atual.
 pub const KEEP: usize = 3;
 const DEFAULT_MAX_MB: u64 = 5;
+/// A busca percorre os arquivos inteiros ([`read::tail`]): um teto maior a deixaria lenta.
+const MAX_MAX_MB: u64 = 50;
 const DEFAULT_FILTER: &str = "info";
 /// Os crates do projeto: `AV_LOG=debug` detalha só eles, e não as bibliotecas de rede.
 const OURS: [&str; 4] = ["av", "av_core", "av_daemon", "agent_vision_app"];
@@ -99,7 +103,8 @@ fn log_panics() {
         let place = info.location().map(ToString::to_string).unwrap_or_default();
         let why = info.payload_as_str().unwrap_or("sem mensagem");
         let trace = std::backtrace::Backtrace::force_capture();
-        tracing::error!(thread = thread.name().unwrap_or("?"), at = %place, "pânico: {why}\n{trace}");
+        // O lugar vem antes do rastro: quem corta o fim do registro não o perde.
+        tracing::error!("pânico em {place}, na thread {}: {why}\n{trace}", thread.name().unwrap_or("?"));
         default(info);
     }));
 }
@@ -131,15 +136,16 @@ fn expand(filter: &str) -> String {
 }
 
 fn max_mb_from(raw: Option<&str>) -> u64 {
-    raw.and_then(|v| v.trim().parse().ok()).filter(|mb| (1..=1024).contains(mb)).unwrap_or(DEFAULT_MAX_MB)
+    raw.and_then(|v| v.trim().parse().ok()).filter(|mb| (1..=MAX_MAX_MB).contains(mb)).unwrap_or(DEFAULT_MAX_MB)
 }
 
 /// Um arquivo que gira ao passar do teto. Fica aberto entre as linhas; uma falha de escrita o fecha, e a próxima linha o reabre.
+/// O tamanho e a identidade vêm do disco a cada linha: outro processo pode escrever nele, girá-lo ou apagá-lo.
 pub(crate) struct Rotating {
     path: PathBuf,
     max_bytes: u64,
     keep: usize,
-    open: Option<(File, u64)>,
+    open: Option<File>,
 }
 
 impl Rotating {
@@ -149,19 +155,19 @@ impl Rotating {
     }
 
     pub(crate) fn write(&mut self, line: &[u8]) {
-        if self.open.is_none() {
-            self.open = open_file(&self.path);
-        }
-        // Bateu o teto (nesta execução ou numa anterior): gira e começa outro.
-        if self.open.as_ref().is_some_and(|(_, size)| *size >= self.max_bytes) {
+        let now = std::fs::metadata(&self.path).ok();
+        if now.as_ref().is_some_and(|now| now.len() >= self.max_bytes) {
+            // Fechado antes: o Windows não renomeia bem um arquivo aberto.
             self.open = None;
             rotate(&self.path, self.max_bytes, self.keep);
-            self.open = open_file(&self.path);
+        } else if !now.is_some_and(|now| self.open.as_ref().is_some_and(|file| same_file(file, &now))) {
+            self.open = None;
         }
-        let Some((file, size)) = &mut self.open else { return };
-        match file.write_all(line) {
-            Ok(()) => *size += line.len() as u64,
-            Err(_) => self.open = None,
+        if self.open.is_none() {
+            self.open = open_append(&self.path).ok();
+        }
+        if let Some(file) = &mut self.open && file.write_all(line).is_err() {
+            self.open = None;
         }
     }
 }
@@ -185,18 +191,28 @@ pub(crate) fn older(path: &Path, n: usize) -> PathBuf {
     name.into()
 }
 
-/// Abre (ou cria, com modo 0600) o arquivo para acrescentar, com o tamanho atual. Cria a pasta com modo 0700.
-fn open_file(path: &Path) -> Option<(File, u64)> {
+#[cfg(unix)]
+fn same_file(open: &File, path: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    open.metadata().is_ok_and(|open| (open.dev(), open.ino()) == (path.dev(), path.ino()))
+}
+
+/// No Windows, a biblioteca padrão não diz se são o mesmo. Um arquivo menor que o aberto é outro; um apagado nem chega aqui.
+#[cfg(not(unix))]
+fn same_file(open: &File, path: &std::fs::Metadata) -> bool {
+    open.metadata().is_ok_and(|open| open.len() <= path.len())
+}
+
+/// Abre (ou cria, com modo 0600) o arquivo para acrescentar. Cria a pasta com modo 0700.
+pub fn open_append(path: &Path) -> std::io::Result<File> {
     if let Some(dir) = path.parent() {
-        create_dir(dir).ok()?;
+        create_dir(dir)?;
     }
     let mut options = std::fs::OpenOptions::new();
     options.create(true).append(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let file = options.open(path).ok()?;
-    let size = file.metadata().ok()?.len();
-    Some((file, size))
+    options.open(path)
 }
 
 /// Cria a pasta dos logs, só do usuário.
@@ -233,15 +249,12 @@ impl Write for SinkWriter<'_> {
     }
 }
 
-/// O texto sem segredos conhecidos e dentro do teto, terminado em uma quebra de linha.
+/// O texto dentro do teto e sem segredos conhecidos, com as linhas de baixo recuadas e uma quebra no fim.
 fn safe_line(event: &str) -> String {
-    let mut line = av_core::redaction::redact(event.trim_end());
-    if line.len() > MAX_LINE {
-        line.truncate(line.floor_char_boundary(MAX_LINE));
-        line.push('…');
-    }
-    line.push('\n');
-    line
+    let event = event.trim_end();
+    // Corta antes: o filtro lê caractere por caractere.
+    let (kept, more) = if event.len() > MAX_LINE { (&event[..event.floor_char_boundary(MAX_LINE)], "…") } else { (event, "") };
+    format!("{}{more}\n", av_core::redaction::redact(kept).replace('\n', "\n  "))
 }
 
 #[cfg(test)]
@@ -263,7 +276,7 @@ mod tests {
     #[test]
     fn o_teto_invalido_vale_como_o_padrao() {
         assert_eq!(max_mb_from(Some("20")), 20);
-        for bad in [None, Some("0"), Some("-1"), Some("muito"), Some("999999")] {
+        for bad in [None, Some("0"), Some("-1"), Some("muito"), Some("51")] {
             assert_eq!(max_mb_from(bad), DEFAULT_MAX_MB, "{bad:?}");
         }
     }
@@ -290,17 +303,20 @@ mod tests {
     }
 
     #[test]
-    fn dois_processos_no_mesmo_arquivo_nao_giram_duas_vezes() {
+    fn apagado_ou_girado_por_outro_processo_o_arquivo_comeca_de_novo() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("app.log");
+        let path = dir.path().join("logs/app.log");
         let (mut first, mut second) = (Rotating::new(path.clone(), 10, 3), Rotating::new(path.clone(), 10, 3));
         first.write(b"do primeiro\n");
         second.write(b"x");
-        // O segundo girou; o primeiro ainda acha que o arquivo dele está cheio.
-        assert_eq!(std::fs::read(&path).unwrap(), b"x");
+        // O segundo girou, e o primeiro ainda tem o antigo aberto.
         first.write(b"y");
         assert_eq!(std::fs::read(&path).unwrap(), b"xy");
         assert_eq!(std::fs::read(older(&path, 1)).unwrap(), b"do primeiro\n");
+        // Quem apaga a pasta para começar do zero não cala o log.
+        std::fs::remove_dir_all(dir.path().join("logs")).unwrap();
+        first.write(b"z");
+        assert_eq!(std::fs::read(&path).unwrap(), b"z");
     }
 
     #[test]
@@ -308,7 +324,7 @@ mod tests {
         assert!(!safe_line("falhou com ghp_0123456789abcdefghijklmnopqrstuvwxyz\n").contains("ghp_0123"));
         let long = safe_line(&"é".repeat(MAX_LINE));
         assert!(long.len() <= MAX_LINE + "…\n".len() && long.ends_with("…\n"));
-        assert_eq!(safe_line("a\n  b\n"), "a\n  b\n");
+        assert_eq!(safe_line("a\n2026-12-31T10:00:00Z ERROR x: y\n"), "a\n  2026-12-31T10:00:00Z ERROR x: y\n");
     }
 
     #[test]

@@ -665,7 +665,8 @@ export interface LogEntry {
 /** `GET /api/logs`: do mais velho para o mais novo. */
 export interface LogsPage {
   dir: string;
-  file: LogName;
+  /** `null`: o do app e o do daemon, juntos pela hora. */
+  file: LogName | null;
   files: { name: LogName; bytes: number; modified_at: string | null }[];
   entries: LogEntry[];
 }

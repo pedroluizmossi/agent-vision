@@ -8,7 +8,6 @@ import {
   type DaemonHealth,
   type Diagnostics,
   type LogEntry,
-  type LogName,
   type PluginInfo,
   type SystemInfo,
   type SystemTools,
@@ -118,7 +117,7 @@ export interface ReportInput {
   /** Versão que cada CLI informou. */
   versions?: Partial<Record<AgentKind, string>>;
   /** Os últimos erros e avisos dos logs do agent-vision (`GET /logs`). */
-  logs?: readonly { file: LogName; entries: readonly LogEntry[] }[];
+  logs?: readonly LogEntry[];
   now: Date;
 }
 
@@ -281,10 +280,10 @@ export function diagnosticReport(input: ReportInput, { hidePaths }: { hidePaths:
     lines.push(`- ${problem.severity} ${problem.kind}${values ? ` (${values})` : ""}`);
   }
 
-  for (const { file, entries } of logs ?? []) {
-    section(`log ${file} (last errors and warnings)`);
-    if (entries.length === 0) lines.push("—");
-    for (const entry of entries) {
+  if (logs) {
+    section("log (last errors and warnings)");
+    if (logs.length === 0) lines.push("—");
+    for (const entry of logs) {
       const text = p(formatLogEntry(entry));
       lines.push(text.length > MAX_LOG_TEXT ? `${text.slice(0, MAX_LOG_TEXT)}…` : text);
     }

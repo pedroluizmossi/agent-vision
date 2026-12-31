@@ -267,7 +267,6 @@ impl Client {
         }
         let log_path = daemon_log_path();
         let errors = daemon_errors_path();
-        logging::create_dir(&logging::dir())?;
         logging::rotate(&errors, ERRORS_MAX_BYTES, 2);
         let log_start = std::fs::metadata(&errors).map_or(0, |m| m.len());
         let mut child = self.spawn_daemon(&errors)?;
@@ -300,17 +299,14 @@ impl Client {
         }
         match log_error(&errors, log_start).filter(|_| exited) {
             Some(reason) => bail!("o daemon não subiu: {reason} (log: {})", log_path.display()),
-            None => bail!("o daemon não respondeu; veja {}", log_path.display()),
+            None => bail!("o daemon não respondeu; veja {} e {}", log_path.display(), errors.display()),
         }
     }
 
     /// Abre o daemon em segundo plano. O log ele mesmo grava; em `errors` fica o que sai no stderr, que inclui o que derruba o
     /// processo sem passar pelo log (estouro de pilha, falta de memória).
     fn spawn_daemon(&self, errors: &Path) -> anyhow::Result<std::process::Child> {
-        let errors = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(errors)?;
+        let errors = logging::open_append(errors)?;
         let mut cmd = std::process::Command::new(std::env::current_exe()?);
         cmd.args(["--addr", &self.addr, "daemon"])
             // O daemon não é da tarefa que por acaso o subiu: os terminais dele herdariam a marca.
