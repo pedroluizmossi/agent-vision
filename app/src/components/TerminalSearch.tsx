@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDownIcon, ChevronUpIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -74,6 +74,14 @@ export function TerminalSearch({
     if (direction === "next") addon.findNext(text, { ...options(), incremental });
     else addon.findPrevious(text, options());
   };
+
+  // O texto digitado antes de o addon carregar, ou já no campo quando o terminal troca, é buscado agora.
+  const resume = useEffectEvent(() => {
+    if (query) find("next", query, true);
+  });
+  useEffect(() => {
+    if (addon) resume();
+  }, [addon]);
 
   const status = !query || !result
     ? null

@@ -81,13 +81,14 @@ O terminal é renderizado com [xterm.js](https://xtermjs.org) e o addon WebGL.
 ## Atalhos no terminal
 
 - **Copiar seleção:** `Ctrl+Shift+C`, `Ctrl+Insert`, ou `Ctrl+C` quando há texto selecionado (que copia e limpa a seleção; sem seleção, `Ctrl+C` envia `SIGINT` normalmente).
+- **Copiar toda a saída:** no menu de clique direito. Leva também o que já rolou para fora da tela.
 - **Colar:** `Ctrl+Shift+V`, `Shift+Insert` ou `Ctrl+V` (também disponível no menu de clique direito).
 - **Quebrar a linha sem enviar:** `Shift+Enter`, no terminal de um agent. Num shell, inclusive com a CLI de um agent aberta à mão
   nele, `Shift+Enter` continua sendo `Enter`.
 - **Buscar:** `Ctrl+Shift+F`, ou **Buscar no terminal** no menu de clique direito. `Enter` vai à próxima ocorrência, `Shift+Enter`
   à anterior e `Esc` fecha. O `Ctrl+F` continua indo para o programa.
 - **Limpar:** `Ctrl+Shift+K`, num shell. Apaga o que está na tela do app, não o histórico do daemon, que volta ao reconectar. No
-  terminal de um agent ou com um programa de tela cheia aberto (`vim`, `less`), a tecla não faz nada, para não estragar o desenho.
+  terminal de um agent ou com um programa de tela cheia aberto (`vim`, `less`), a tecla não faz nada e o item do menu fica desativado, para não estragar o desenho.
 
 Buscar e limpar podem mudar de tecla em **Configurações → Atalhos**; as outras são fixas.
 
@@ -95,7 +96,7 @@ Buscar e limpar podem mudar de tecla em **Configurações → Atalhos**; as outr
 
 O terminal fica numa caixa com os cantos do tema. **Configurações → Terminal → Terminal ocupa a área
 inteira** tira a margem e os cantos. O tamanho da fonte é **Tamanho da letra no código e no terminal** (11 a 16 px;
-padrão 13).
+padrão 13). Trocar o tema ou a letra vale na hora nos terminais já abertos, sem reconectar.
 
 ## Shell solto
 
