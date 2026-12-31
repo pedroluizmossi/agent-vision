@@ -195,8 +195,12 @@ fn assignment_at(chars: &[char], i: usize) -> Option<(usize, usize)> {
         return None;
     }
     // `Authorization: Bearer xyz`: o segredo é a palavra depois do esquema.
-    let scheme: String = chars[j.min(chars.len())..chars.len().min(j + 7)].iter().collect::<String>().to_lowercase();
-    let schemes: &[&str] = if *key == "authorization" { &["bearer ", "basic ", "token "] } else { &["bearer ", "basic "] };
+    let scheme: String = chars[j.min(chars.len())..chars.len().min(j + 9)].iter().collect::<String>().to_lowercase();
+    let schemes: &[&str] = if *key == "authorization" {
+        &["bearer ", "basic ", "token ", "apikey ", "api-key ", "key ", "bot ", "ssws ", "splunk ", "geniekey ", "oauth "]
+    } else {
+        &["bearer ", "basic "]
+    };
     if let Some(name) = schemes.iter().find(|name| scheme.starts_with(**name)) {
         j += name.len();
         skip(&mut j, &[' ']);
@@ -308,6 +312,15 @@ mod tests {
         ] {
             assert_eq!(redact(text), clean);
             assert_eq!(redact(clean), clean, "filtrar de novo não muda");
+        }
+    }
+
+    #[test]
+    fn filtro_esconde_a_credencial_depois_de_qualquer_esquema_do_authorization() {
+        for scheme in ["ApiKey", "Api-Key", "Key", "Bot", "SSWS", "Splunk", "GenieKey", "OAuth"] {
+            let clean = redact(&format!("Authorization: {scheme} MTk4NjIyNDgzNDcxOTI1MjQ4 fim"));
+            assert_eq!(clean, format!("Authorization: {scheme} [segredo removido] fim"));
+            assert_eq!(redact(&clean), clean, "filtrar de novo não muda");
         }
     }
 
