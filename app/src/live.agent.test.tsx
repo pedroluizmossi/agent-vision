@@ -339,3 +339,26 @@ test("no Mundo, a pergunta se responde na placa, sem abrir a conversa", async ()
   await waitFor(() => expect(answer).toHaveBeenCalled());
   expect(screen.queryByRole("complementary", { name: /migrar o banco/ })).toBeNull();
 });
+
+test("antes de as tarefas chegarem, e se não chegarem, a lista não diz que nada está rodando", async () => {
+  open();
+  let refuse!: (error: Error) => void;
+  const waiting = new Promise<Task[]>((_, reject) => { refuse = reject; });
+  waiting.catch(() => {});
+  setup([]);
+  vi.mocked(api.tasks).mockReturnValue(waiting);
+  expect(await screen.findByText("Procurando quem está trabalhando…")).toBeTruthy();
+  expect(screen.queryByText("Nada rodando agora")).toBeNull();
+  await act(async () => refuse(new Error("sem conexão")));
+  await waitFor(() => expect(screen.queryByText("Procurando quem está trabalhando…")).toBeNull());
+  expect(screen.getByRole("heading", { name: "Mural ao vivo" }).closest("section")!.textContent).toContain("sem conexão");
+  expect(screen.queryByText("Nada rodando agora")).toBeNull();
+});
+
+test("se todos os terminados falharam, a linha não fala em zero concluídos", async () => {
+  open();
+  const ended = [1, 2, 3, 4].map((n): Task => ({ ...sub, id: `${n}bbbbbbb-2222-3333-4444-555555555555`, prompt: `parte ${n}`, status: "failed", finished_at: new Date().toISOString() }));
+  setup([base, ...ended]);
+  const team = within(await screen.findByRole("listitem", { name: "migrar o banco" }));
+  expect((await team.findByRole("button", { name: /4 falharam/ })).textContent).toBe("4 falharam");
+});

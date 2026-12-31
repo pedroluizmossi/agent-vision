@@ -58,6 +58,6 @@ Tarefas, Ajuda, No quadro, Janela Serviços, No terminal), com uma busca por aç
 - A mesma tecla em duas ações do mesmo lugar é avisada. Teclas do quadro só valem nele e podem repetir
   as do resto do app.
 - A mesma aba desliga todos os atalhos (**Atalhos de teclado**); o `Ctrl+K` continua valendo.
-- O `?` também leva até ela por **Personalizar**.
+- O `?` também leva até ela por **Personalizar**, e mostra as teclas da conversa, do arquivo, do terminal e dos serviços.
 
 As teclas mudadas ficam em `av.settings` (`keymap`), no navegador.

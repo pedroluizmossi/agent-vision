@@ -39,6 +39,13 @@ export function sortTasks(tasks: Task[], sort: Sort, now: number, mode: CostDisp
   });
 }
 
+/** O custo e o tempo somados das linhas à vista; o que não tem conta zero. */
+export function tableTotals(tasks: Task[], now: number, mode: CostDisplay): { cost: number; seconds: number } {
+  return tasks.reduce((sum, task) => ({
+    cost: sum.cost + (taskCost(task, mode) ?? 0), seconds: sum.seconds + (runSeconds(task, now) ?? 0),
+  }), { cost: 0, seconds: 0 });
+}
+
 export const TABLE_PERIODS = ["all", "today", "week", "month"] as const;
 export type TablePeriod = (typeof TABLE_PERIODS)[number];
 
