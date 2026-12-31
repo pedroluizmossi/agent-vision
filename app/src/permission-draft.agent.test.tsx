@@ -92,3 +92,14 @@ test("o motivo da negação continua escrito depois de ir a outra conversa", asy
   fireEvent.click(screen.getByRole("button", { name: "Negar e enviar a mensagem" }));
   await waitFor(() => expect(answer).toHaveBeenCalledWith(base.id, "r1", { decision: "deny", message: "apague só o cache" }));
 });
+
+test("o campo do motivo que voltou não some ao ser apagado para escrever outro", async () => {
+  const go = open(events({ tool: "Bash", input: { command: "rm -rf build" } }));
+  fireEvent.click(await screen.findByRole("button", { name: /Negar com uma mensagem/ }));
+  fireEvent.input(screen.getByRole("textbox", { name: "Mensagem para o agent" }), { target: { value: "apague só o cache" } });
+  await go(other);
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^Negar/ })).toBeNull());
+  await go(base);
+  fireEvent.input(await screen.findByRole("textbox", { name: "Mensagem para o agent" }), { target: { value: "" } });
+  expect(screen.getByRole("textbox", { name: "Mensagem para o agent" })).toBeTruthy();
+});

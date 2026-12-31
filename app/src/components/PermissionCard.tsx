@@ -222,7 +222,8 @@ function ToolPermissionCard({ entry, taskId, docked }: { entry: PermissionEntry;
             value={message}
             maxLength={MESSAGE_MAX}
             disabled={closed}
-            onValueChange={setMessage}
+            // Quem mexe no motivo que voltou também pediu o campo: apagá-lo inteiro não o tira da tela.
+            onValueChange={(text) => { setAsked(true); setMessage(text); }}
           />
           <FieldDescription>{t("permission.messageHint")}</FieldDescription>
         </Field>
