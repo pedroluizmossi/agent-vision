@@ -478,3 +478,36 @@ test("a recusada diz no campo por que não há conversa, e a cancelada sem motiv
   await send("remote_task_updated", remoteTask({ delivery: "cancelled", task: undefined }));
   expect(await screen.findByText("Ela não chegou a sair para servidor.")).toBeTruthy();
 });
+
+const refusedMessage = { id: "r1", action: { type: "message" as const, text: "rode os testes" }, created_at: "2026-12-30T10:01:00Z", error: "a máquina foi removida deste central" };
+
+test("com a máquina removida, a ação recusada se dispensa e não se repete, com o motivo à vista", async () => {
+  const remote = remoteTask({ detached: true, online: false, permissions: [], pending: [refusedMessage] });
+  const daemon = fakeDaemon({ "GET /remote-tasks": [remote], [`GET /remote-tasks/${REMOTE}/events`]: [], [`DELETE /remote-tasks/${REMOTE}/actions/r1`]: { ...remote, pending: [] } });
+  open(conversation);
+  const list = within(await screen.findByRole("region", { name: "1 pedido recusado" }));
+  expect(list.getByRole("button", { name: "Tentar de novo" })).toHaveProperty("disabled", true);
+  expect(list.getByText("A máquina foi removida: esta conversa é só para ler.")).toBeTruthy();
+  fireEvent.click(list.getByRole("button", { name: "Dispensar" }));
+  await waitFor(() => expect(screen.queryByText("rode os testes")).toBeNull());
+  expect(daemon.sent("DELETE", `/remote-tasks/${REMOTE}/actions/r1`)).toHaveLength(1);
+
+  await send("remote_task_updated", remoteTask({ detached: true, online: false, delivery: "unsure", task: undefined }));
+  expect(await screen.findByRole("button", { name: "Enviar de novo" })).toHaveProperty("disabled", true);
+  expect(screen.getByText("servidor foi removida: não há para onde enviar de novo.")).toBeTruthy();
+});
+
+test("o título separa o que espera do que foi recusado, e repetir um pedido de apagar não acusa erro", async () => {
+  const waiting = { id: "a1", action: { type: "message" as const, text: "e agora?" }, created_at: "2026-12-30T10:02:00Z" };
+  const remote = remoteTask({ pending: [waiting, { ...refusedMessage, action: { type: "delete" as const }, error: "a tarefa ainda está rodando" }] });
+  const path = `/remote-tasks/${REMOTE}/actions`;
+  // O daemon troca a recusada pela tentativa nova: a antiga já não está lá para dispensar.
+  const daemon = fakeDaemon({ "GET /remote-tasks": [remote], [`GET /remote-tasks/${REMOTE}/events`]: [], [`POST ${path}`]: remote, [`DELETE ${path}/r1`]: new Refusal(404, "action_not_found", "nenhuma ação") });
+  const error = vi.spyOn(toast, "error");
+  open(conversation);
+  const list = within(await screen.findByRole("region", { name: "1 pedido à espera de servidor · 1 pedido recusado" }));
+  fireEvent.click(list.getByRole("button", { name: "Tentar de novo" }));
+  await waitFor(() => expect(daemon.sent("DELETE", `${path}/r1`)).toHaveLength(1));
+  await waitFor(() => expect(list.getByRole("button", { name: "Tentar de novo" })).toHaveProperty("disabled", false));
+  expect(error).not.toHaveBeenCalled();
+});

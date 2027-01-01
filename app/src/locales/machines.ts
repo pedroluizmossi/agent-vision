@@ -158,6 +158,9 @@ export const en = {
   "remote.cancelledUnsent": "It never left for {{machine}}.",
   "remote.block.rejected": "{{machine}} refused the task: there is no conversation to continue. Fix what is missing there and send another one.",
   "remote.block.cancelled": "This task was cancelled: there is no conversation to continue.",
+  "remote.pending.refusedTitle_one": "{{count}} request refused",
+  "remote.pending.refusedTitle_other": "{{count}} requests refused",
+  "remote.unsure.detached": "{{machine}} was removed: there is nowhere to send it again.",
 };
 
 export const pt: Record<string, string> = {
@@ -322,4 +325,8 @@ export const pt: Record<string, string> = {
   "remote.cancelledUnsent": "Ela não chegou a sair para {{machine}}.",
   "remote.block.rejected": "{{machine}} recusou a tarefa: não há conversa para continuar. Ajuste o que falta lá e mande outra.",
   "remote.block.cancelled": "Esta tarefa foi cancelada: não há conversa para continuar.",
+  "remote.pending.refusedTitle_one": "{{count}} pedido recusado",
+  "remote.pending.refusedTitle_many": "{{count}} de pedidos recusados",
+  "remote.pending.refusedTitle_other": "{{count}} pedidos recusados",
+  "remote.unsure.detached": "{{machine}} foi removida: não há para onde enviar de novo.",
 };

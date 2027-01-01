@@ -152,9 +152,10 @@ function Notices({ remote }: { remote: RemoteTask }) {
       <p className="font-medium">{t("remote.unsure.title")}</p>
       <p className="text-muted-fg">{t("remote.unsure.text", { machine })}</p>
       <div className="flex flex-wrap gap-2">
-        <Button onClick={() => decide(true)} disabled={resolve.isPending}>{t("remote.unsure.resend")}</Button>
+        <Button onClick={() => decide(true)} disabled={resolve.isPending || remote.detached} title={remote.detached ? t("remote.unsure.detached", { machine }) : undefined}>{t("remote.unsure.resend")}</Button>
         <Button onClick={() => decide(false)} disabled={resolve.isPending}>{t("remote.unsure.close")}</Button>
       </div>
+      {remote.detached && <p className="text-muted-fg text-xs">{t("remote.unsure.detached", { machine })}</p>}
     </>, "border-blocked/60");
   }
   if (remote.delivery === "rejected") return box(<><p className="text-failed font-medium">{t("remote.rejected", { machine })}</p><p className="break-words">{remote.error}</p></>, "border-failed/60");

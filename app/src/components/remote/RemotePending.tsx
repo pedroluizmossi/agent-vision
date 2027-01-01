@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { RotateCcwIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
-import type { PendingAction, RemoteTask } from "@/api";
+import { ApiError, type PendingAction, type RemoteTask } from "@/api";
 import { useDropRemoteAction, useRemoteAction } from "@/lib/daemon";
 import { remoteBlock } from "@/lib/remote-tasks";
 
@@ -22,30 +22,41 @@ export function RemotePending({ remote }: { remote: RemoteTask }) {
       await act.mutateAsync(item.action);
       await drop.mutateAsync(item.id);
     } catch (e) {
+      // Cancelar e apagar: o daemon já pôs a tentativa nova no lugar da recusada.
+      if (e instanceof ApiError && e.code === "action_not_found") return;
       failed(e as Error);
     }
   };
+  const refused = remote.pending.filter((item) => item.error).length;
+  const waiting = remote.pending.length - refused;
+  const title = [
+    waiting > 0 && t("remote.pending.title", { count: waiting, machine: remote.machine_name }),
+    refused > 0 && t("remote.pending.refusedTitle", { count: refused }),
+  ].filter(Boolean).join(" · ");
   return (
-    <section aria-label={t("remote.pending.title", { count: remote.pending.length, machine: remote.machine_name })} className="flex flex-col gap-1.5">
-      <h3 className="text-muted-fg text-xs font-medium">{t("remote.pending.title", { count: remote.pending.length, machine: remote.machine_name })}</h3>
+    <section aria-label={title} className="flex flex-col gap-1.5">
+      <h3 className="text-muted-fg text-xs font-medium">{title}</h3>
       <ul className="flex max-h-44 flex-col gap-1 overflow-y-auto overscroll-y-contain">
         {remote.pending.map((item) => {
           const { action } = item;
           const text = action.type === "message" ? action.text
             : action.type === "answer" ? t("remote.pending.answer", { number: action.number, text: action.text ?? action.option ?? "" })
             : t(`remote.pending.${action.type}`);
+          const blocked = item.error ? remoteBlock(remote, action.type) : null;
+          const why = blocked && t(blocked, { machine: remote.machine_name });
           return (
             <li key={item.id} className="bg-muted flex items-start gap-2 rounded-md px-3 py-1.5 text-sm">
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate" title={text}>{text}</span>
                 {item.error && <span role="alert" className="text-failed text-xs break-words">{t("remote.pending.refused", { error: item.error })}</span>}
+                {why && <span className="text-muted-fg text-xs">{why}</span>}
               </span>
-              {item.error && !remoteBlock(remote, action.type) && (
-                <Button className={iconButton} aria-label={t("remote.pending.retry")} title={t("remote.pending.retry")} disabled={busy} onClick={() => void again(item)}>
+              {item.error && (
+                <Button className={iconButton} aria-label={t("remote.pending.retry")} title={why ?? t("remote.pending.retry")} disabled={busy || !!why} onClick={() => void again(item)}>
                   <RotateCcwIcon aria-hidden className="size-3.5" />
                 </Button>
               )}
-              {!remote.detached && (
+              {(item.error || !remote.detached) && (
                 <Button className={iconButton} disabled={busy} onClick={() => drop.mutate(item.id, { onError: failed })}
                   aria-label={t(item.error ? "remote.pending.dismiss" : "remote.pending.withdraw")} title={t(item.error ? "remote.pending.dismiss" : "remote.pending.withdraw")}>
                   <XIcon aria-hidden className="size-3.5" />
