@@ -4154,7 +4154,7 @@ effort: string | null, autonomy: Autonomy,
 isolated: boolean, 
 /**
  * A branch de onde a worktree parte e para onde o trabalho volta (local, ou remota como `origin/x`). Ausente: o commit
- * atual da pasta. Só vale com `isolated`.
+ * atual da pasta. O SHA inteiro de um commit também vale, e aí o trabalho volta para a branch aberta. Só vale com `isolated`.
  */
 base_branch?: string, 
 /**
@@ -4572,7 +4572,7 @@ effort: string | null, autonomy: Autonomy,
 isolated: boolean, 
 /**
  * A branch de onde a worktree parte e para onde o trabalho volta (local, ou remota como `origin/x`). Ausente: o commit
- * atual da pasta. Só vale com `isolated`.
+ * atual da pasta. O SHA inteiro de um commit também vale, e aí o trabalho volta para a branch aberta. Só vale com `isolated`.
  */
 base_branch?: string, 
 /**

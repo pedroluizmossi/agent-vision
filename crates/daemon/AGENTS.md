@@ -56,7 +56,7 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
 - `plugins/local.rs` + `plugins/cli.rs` (ADR 0074): os pedidos `server/*` e `cli/run`, **só dos oficiais**: o servidor do próprio usuário
   e a CLI dele (ai-memory e Code Index). O plugin recebe o endereço, nunca o token, e a pasta é a que o daemon pôs no contexto. O que
   sabe de cada serviço fica no plugin: **nada de `if` por id no daemon, no core ou no app**.
-- `machines/` + `routes/machines.rs` (ADR 0121, com `av_core::machines`): a ligação com outros computadores. **É a única porta aberta à rede, à parte da API e
+- `machines/` + `routes/machines.rs` + `routes/machine_grants.rs` (ADR 0121 e 0122, com `av_core::machines` e `av_core::remote`): a ligação com outros computadores. **É a única porta aberta à rede, à parte da API e
   desligada por padrão**: nenhum token de uma vale na outra, o certificado é conferido pela impressão antes de qualquer segredo sair, e a máquina só responde
   métodos de uma lista. Regras no `//!`.
 - `plugins/programs.rs`: o programa que um oficial deixa aberto (`process/*`, o Chrome do Navegador). **Só existe dentro da sessão do plugin.**

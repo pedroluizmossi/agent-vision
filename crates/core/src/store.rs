@@ -27,6 +27,7 @@ mod machines;
 pub(crate) mod notes;
 pub(crate) mod plugin_usage;
 mod processes;
+pub(crate) mod remote_inbox;
 mod reports;
 pub(crate) mod schedules;
 mod search;
@@ -287,6 +288,7 @@ impl Store {
         notes::init(&conn)?;
         watches::init(&conn)?;
         assistant::init(&conn)?;
+        remote_inbox::init(&conn)?;
         usage::init(&conn)?;
         // Ferramentas por nome nas sessões. Num banco que já tinha o índice sem elas, apaga o índice
         // para o indexador reler as sessões (só leitura nas pastas das CLIs; nada se perde).

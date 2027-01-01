@@ -331,8 +331,17 @@ A exclusão local não revoga a chave no provedor. Se houve exposição, revogue
   consegue abrir um shell.
 - **Cada máquina tem o próprio token**, e o central guarda só o SHA-256 do código e do token. Remover a máquina apaga a linha e derruba a
   ligação aberta. **Restaurar um backup do central traz de volta as máquinas removidas depois dele**: confira a lista.
-- **O central só pergunta o que está numa lista**, e hoje ela tem um item: versão, sistema, tempo no ar, CLIs instaladas e quantas tarefas há
-  em cada estado. Nenhum prompt, caminho ou conteúdo sai da máquina.
+- **O central só pede o que está numa lista.** Sem nenhum projeto liberado, a máquina conta a versão, o sistema, o tempo no ar, as CLIs
+  instaladas e quantas tarefas há em cada estado, e mais nada.
+- **Quem libera é a máquina** ([como](../guias/outras-maquinas.md#liberar-um-projeto-na-máquina), decisão
+  [0122](../contribuir/decisoes/0122-tarefas-em-outra-maquina.md)), por projeto e por ação, com o token mestre dela. Nada que chega pela ligação muda uma
+  liberação. Em cada pedido ela confere de novo se a tarefa foi pedida por aquele central, se o projeto segue liberado e se a ação é permitida. O central
+  manda o id do projeto, nunca um caminho.
+- **O acesso total é à parte e desligado.** Ele é conferido ao criar a tarefa e de novo no começo de cada turno, na mesma transação que o abre: a
+  mensagem que estava na fila, a entrega de uma subtarefa e a retomada depois de um reinício não escapam. O turno já em andamento termina.
+- **Um agent em acesso total no central lê o token mestre de lá** e, com ele, pede à máquina tudo o que ela liberou. Libere como se ele fosse pedir.
+- **O que não sai da máquina:** o id de sessão da CLI, as instruções de sistema, as pastas extras, as anotações, o `meta`, a origem e os servidores MCP
+  da tarefa. A conversa sai como está, com o que o agent escreveu e leu.
 - **O que a máquina diz de si é texto de fora**: nome, sistema e versão são cortados e ficam sem caracteres de controle.
 - **Contra quem só alcança a porta**: até 64 conexões sem ligação ao mesmo tempo, 8 de cada endereço, com 5 segundos para o TLS e 20 no
   total, corpo e mensagens com teto e, depois de 10 códigos errados por minuto de um endereço, uma recusa sem registro no log. O código certo

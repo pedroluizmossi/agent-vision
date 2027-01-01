@@ -41,6 +41,7 @@ use crate::model::{Attachment, Autonomy, BusMessage, DeliveryReason, EventKind, 
 
 use super::{Manager, ManagerError, Result};
 use crate::store::deliveries::TurnStart;
+use crate::store::remote_inbox::InboxAction;
 use crate::store::off_runtime;
 
 /// Maior anexo aceito.
@@ -106,6 +107,8 @@ pub struct MessageOptions {
     pub from: Option<Uuid>,
     /// Quem a escreveu, se não foi o usuário. Não muda de quem é o pedido nem o que ela faz ([`MessageAuthor`]).
     pub author: Option<MessageAuthor>,
+    /// A ação de um central que a mensagem cumpre, gravada junto com ela (ADR 0122).
+    pub action: Option<InboxAction>,
 }
 
 impl MessageOptions {
@@ -559,6 +562,8 @@ impl Manager {
         if task.spec.model != before.model {
             self.check_model(task.spec.agent, task.spec.model.as_deref(), task.spec.effort.as_deref())?;
         }
+        // Antes de qualquer gravação; a que vale é a conferência na transação do turno.
+        self.check_remote_turn(&task)?;
         let program = self.program_for(task.spec.agent)?;
         task.status = TaskStatus::Queued;
         task.finished_at = None;
@@ -614,6 +619,7 @@ impl Manager {
             images_dir: None,
             rules_dir: None,
         };
+        let action = options.action;
         let start = match origin {
             TurnOrigin::User => TurnStart { by_user: true, asked_by_user: options.from_user, ..TurnStart::default() },
             TurnOrigin::Panel(_) => TurnStart::default(),
@@ -630,7 +636,7 @@ impl Manager {
                 TurnStart { deliveries: items.iter().map(|i| i.delivery).collect(), notes: notes.iter().map(|n| n.note).collect(), ..TurnStart::default() }
             }
         };
-        Ok(self.start(task, program, turn, seq, start)?)
+        self.start(task, program, turn, seq, TurnStart { action, ..start }).map_err(super::remote_inbox::start_error)
     }
 
     /// O que a conversa já tinha quando a mensagem `prompt` abre uma sessão nova, porque a tarefa parou antes de a CLI
@@ -678,6 +684,11 @@ impl Manager {
             return Err(ManagerError::Busy(id));
         }
         let session = task.session_id.clone().ok_or_else(|| ManagerError::Invalid("a tarefa não registrou sessão".into()))?;
+        if let Err(e) = self.check_remote_turn(&task) {
+            // A CLI já começou a trabalhar sozinha: sem turno, ninguém a acompanharia.
+            self.close_live(id, super::live::Close::Revoked);
+            return Err(e);
+        }
         let program = self.program_for(task.spec.agent)?;
         task.status = TaskStatus::Queued;
         task.finished_at = None;
@@ -704,7 +715,7 @@ impl Manager {
             images_dir: None,
             rules_dir: None,
         };
-        Ok(self.start_runner(task, program, turn, seq, TurnStart::default(), true)?)
+        self.start_runner(task, program, turn, seq, TurnStart::default(), true).map_err(super::remote_inbox::start_error)
     }
 
     /// Mensagem do usuário que espera a vez: com a tarefa parada vai na hora (como
@@ -760,20 +771,20 @@ impl Manager {
     }
 
     pub(super) fn queue_locked(&self, id: Uuid, text: String, options: MessageOptions) -> Result<Task> {
-        let MessageOptions { attachments, effort, enter_turn, from_user, from, author, .. } = options;
+        let MessageOptions { attachments, effort, enter_turn, from_user, from, author, action, .. } = options;
         validate_message(&text, &attachments)?;
         let effort = clean_effort(effort)?;
         let task = self.get_task(id)?;
         let busy = !task.status.is_idle() || self.engaged(id);
         if !busy && task.queue.is_empty() {
-            return self.send_locked(id, text, MessageOptions { attachments, effort, from_user, author, ..Default::default() }, TurnOrigin::User);
+            return self.send_locked(id, text, MessageOptions { attachments, effort, from_user, author, action, ..Default::default() }, TurnOrigin::User);
         }
         let at_turn_end = enter_turn && task.status == TaskStatus::Running && !self.live_open_for(id);
         let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, effort, from_user, created_at: Utc::now(), at_turn_end, enter_turn, from, author };
         let (task, _) = self
             .inner
             .store
-            .update_task(id, |task| {
+            .update_task_for(id, action.as_ref(), |task| {
                 if task.queue.len() >= MAX_QUEUE {
                     return false;
                 }

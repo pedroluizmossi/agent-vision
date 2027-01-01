@@ -238,6 +238,7 @@ impl Store {
         let tx = conn.transaction()?;
         tx.execute("DELETE FROM services WHERE project_id = ?1", [id.to_string()])?;
         workspaces::unlink_project(&tx, id)?;
+        super::remote_inbox::project_deleted(&tx, id)?;
         let removed = tx.execute("DELETE FROM projects WHERE id = ?1", [id.to_string()])?;
         tx.commit()?;
         Ok(removed > 0)
