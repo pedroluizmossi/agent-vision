@@ -27,7 +27,11 @@ Os cartões levam a assuntos frequentes. **Primeiros passos** inclui a instalaç
 Siga o **Tutorial do app** para conhecer as telas, abra o **Guia avançado** para orquestração e worktrees
 ou consulte **Referência** para comandos, rotas e variáveis de ambiente. **Início do app** explica a tela inicial do AV.
 
-A busca filtra títulos, categorias e palavras-chave. A paleta também encontra guias pelo assunto. `Enter` abre o primeiro resultado.
+Em **Buscar guia**, digite parte do título ou uma expressão do texto, mesmo sem acentos.
+Por exemplo, procure `cinco referencias por mensagem` para localizar o limite de referências no Chat.
+Os resultados aparecem por guia, com os termos destacados. Use ↑ e ↓ para escolher uma seção e `Enter` para abrir.
+No campo de busca, `Enter` abre o primeiro resultado. `Esc` limpa a busca e volta ao menu.
+A paleta de comandos também encontra guias pelo título, categoria ou palavra-chave.
 Clique no nome de uma categoria para recolher ou expandir seus guias. O caminho no topo indica a categoria e o guia aberto.
 
 Em **Nesta página**, escolha uma seção para ir direto ao trecho. O índice acompanha a leitura.

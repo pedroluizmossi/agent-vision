@@ -65,7 +65,7 @@ Abra uma tarefa com edições e selecione o nome de um arquivo para conferir a m
 | `id` | Identificador estável e único com letras minúsculas sem acento, números e hífens. |
 | `title` | Opcional. Rótulo curto em português quando o título `#` for longo. |
 | `title_en` | Rótulo em inglês para o mesmo guia. O app sinaliza que o texto base está em português. |
-| `category` | Chave de [categorias.yaml](../categorias.yaml). Para criar um grupo, inclua os dois idiomas ali. A ordem dos grupos segue o arquivo. |
+| `category` | Chave de [categorias.yaml](../categorias.yaml). Para criar um grupo, inclua os dois idiomas e o campo `icon` com um ícone do Lucide. A ordem dos grupos segue o arquivo. |
 | `order` | Inteiro para ordenar a página no grupo. Prefira intervalos de dez. O desempate usa o ID. |
 | `icon` | Exportação de `lucide-react`, por exemplo `MessagesSquare`. O padrão é `BookOpen`. |
 | `keywords` | Lista opcional de sinônimos em português e inglês para a busca e a paleta. |
@@ -79,7 +79,9 @@ de quem abriu a documentação.
 
 Todas as páginas de `docs/guias/app/` entram no menu. Nas outras pastas, o Markdown sem cabeçalho continua
 acessível por links relativos. Mantenha esses links válidos para quem lê pelo GitHub. O Vite gera o
-índice em memória a partir dos cabeçalhos. Evite manter listas de páginas, rotas ou ícones no frontend.
+índice em memória a partir dos cabeçalhos. A busca da central carrega o texto das seções Markdown
+do catálogo na primeira consulta. Mantenha os termos importantes no texto, pois exemplos MDX,
+diagramas alternativos e trechos exclusivos do repositório ficam fora desse índice. Evite manter listas de páginas, rotas ou ícones no frontend.
 
 ### Site
 

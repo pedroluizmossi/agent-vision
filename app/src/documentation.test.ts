@@ -9,7 +9,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { toString } from "mdast-util-to-string";
 import { visit } from "unist-util-visit";
 import { expect, test } from "vitest";
-import { icons, pages } from "virtual:av-docs";
+import { categories, icons, pages } from "virtual:av-docs";
 import { router } from "@/router";
 import { TOOL_WINDOWS } from "@/lib/tool-windows";
 import { docForRoute } from "@/lib/documentation";
@@ -20,6 +20,7 @@ const root = resolve("../docs");
 const read = (path: string) => readFileSync(join(root, path), "utf8");
 
 test("a central cobre as rotas e janelas reais e usa ícones existentes", () => {
+  for (const group of Object.values(categories)) expect(icons[group.icon]).toBeDefined();
   const routes = pages.flatMap((p) => p.routes);
   expect(routes.sort()).toEqual(Object.keys(router.routesByPath).sort());
   expect(pages.flatMap((p) => p.panels).sort()).toEqual(TOOL_WINDOWS.map((w) => w.id).sort());
@@ -107,7 +108,7 @@ test("cada interação tem MDX, componentes conhecidos e estruturas equivalentes
 test("um guia novo só precisa do Markdown e o índice recusa IDs repetidos ou categorias inválidas", () => {
   const dir = mkdtempSync(join(tmpdir(), "av-doc-index-"));
   try {
-    writeFileSync(join(dir, "categorias.yaml"), "start: {pt: Início, en: Start}");
+    writeFileSync(join(dir, "categorias.yaml"), "start: {pt: Início, en: Start, icon: Rocket}");
     const page = "---\nid: teste\ntitle_en: Test\ncategory: start\norder: 10\nroutes: [/]\n---\n# Exemplo";
     writeFileSync(join(dir, "exemplo.md"), page);
     expect(readCatalog(dir).pages).toMatchObject([{ id: "teste", pt: "Exemplo", routes: ["/"] }]);

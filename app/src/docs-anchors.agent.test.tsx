@@ -105,3 +105,20 @@ test("a central separa o início do app e abre a categoria do guia escolhido", a
   fireEvent.click(screen.getByRole("button", { name: "Página anterior" }));
   await screen.findByRole("heading", { level: 1, name: "Visão geral" });
 });
+
+test("a busca destaca palavras sem exigir acentos e abre a seção com o teclado", async () => {
+  await i18n.changeLanguage("pt-BR");
+  await open("visao-geral");
+  const input = screen.getByRole("searchbox");
+  fireEvent.change(input, { target: { value: "cinco referencias por mensagem" } });
+  const hit = await screen.findByRole("button", { name: /Contexto na mensagem.*cinco/i }, { timeout: 10000 });
+  expect(Array.from(hit.querySelectorAll("mark"), (el) => el.textContent)).toContain("referências");
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(hit);
+  fireEvent.keyDown(hit, { key: "Escape" });
+  expect(document.activeElement).toBe(input);
+  expect(screen.getByDisplayValue("")).toBe(input);
+  fireEvent.change(input, { target: { value: "cinco referencias por mensagem" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(inArticle().some((el) => el.textContent === "Contexto na mensagem")).toBe(true));
+});

@@ -1,5 +1,9 @@
 import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import GithubSlugger from "github-slugger";
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { toString } from "mdast-util-to-string";
+import { docParts, withoutMetadata } from "../src/lib/doc-content.ts";
 import { parse } from "yaml";
 import type { Plugin } from "vite";
 
@@ -27,8 +31,9 @@ function list(value: unknown, field: string): string[] {
 }
 
 export function readCatalog(root: string) {
-  const categories: Record<string, Labels> = parse(readFileSync(join(root, "categorias.yaml"), "utf8"));
+  const categories: Record<string, Labels & { icon: string }> = parse(readFileSync(join(root, "categorias.yaml"), "utf8"));
   for (const [key, labels] of Object.entries(categories)) {
+    if (!/^[A-Z][A-Za-z0-9]*$/.test(required(labels.icon, key + ".icon"))) throw new Error("Ícone inválido em " + key);
     required(labels.pt, key + ".pt");
     required(labels.en, key + ".en");
   }
@@ -68,20 +73,45 @@ export function readCatalog(root: string) {
   return { categories, pages };
 }
 
+export function searchSections(raw: string) {
+  const slugger = new GithubSlugger();
+  const sections: { heading: string; hash: string; text: string }[] = [];
+  for (const part of docParts(withoutMetadata(raw))) {
+    if ("block" in part || part.diagram) continue;
+    for (const node of fromMarkdown(part.text).children) {
+      if (node.type === "heading") {
+        const heading = toString(node);
+        const hash = slugger.slug(heading);
+        sections.push({ heading, hash: node.depth === 1 ? "" : hash, text: "" });
+      } else if (node.type !== "html" && sections.length) {
+        const text = "children" in node ? node.children.map((child) => toString(child)).join(" ") : toString(node);
+        sections.at(-1)!.text += text.replace(/\s+/g, " ") + " ";
+      }
+    }
+  }
+  return sections;
+}
+
 /** Só o índice e os ícones usados entram no app. Cada página continua sob demanda. */
 export function docIndex(root: string): Plugin {
   const name = "virtual:av-docs";
+  const search = "virtual:av-doc-search";
   return {
     name: "av-docs",
     resolveId(id) {
-      if (id === name) return "\0" + name;
+      if (id === name || id === search) return "\0" + id;
     },
     load(id) {
-      if (id !== "\0" + name) return;
+      if (id !== "\0" + name && id !== "\0" + search) return;
       this.addWatchFile(join(root, "categorias.yaml"));
       const { pages, categories } = readCatalog(root);
       for (const page of pages) this.addWatchFile(join(root, page.path));
-      const icons = [...new Set(pages.map((p) => p.icon))].join(",");
+      if (id === "\0" + search) {
+        const sections = Object.fromEntries(pages.map(({ id, path }) =>
+          [id, searchSections(readFileSync(join(root, path), "utf8"))]));
+        return `export default ${JSON.stringify(sections)};`;
+      }
+      const icons = [...new Set([...pages, ...Object.values(categories)].map((p) => p.icon))].join(",");
       return `import { ${icons} } from "lucide-react";
         export const icons = { ${icons} };
         export const pages = ${JSON.stringify(pages)};
@@ -94,7 +124,8 @@ export function docIndex(root: string): Plugin {
     hotUpdate({ file, modules }) {
       if (!file.startsWith(root.replaceAll("\\", "/") + "/") || !/\.(md|yaml)$/.test(file)) return;
       const index = this.environment.moduleGraph.getModuleById("\0" + name);
-      if (index) return [...modules, index];
+      const content = this.environment.moduleGraph.getModuleById("\0" + search);
+      if (index) return [...modules, index, ...(content ? [content] : [])];
     },
   };
 }

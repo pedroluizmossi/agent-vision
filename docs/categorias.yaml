@@ -1,33 +1,44 @@
 start:
+  icon: Rocket
   pt: Primeiros passos
   en: Getting started
 tutorial:
+  icon: GraduationCap
   pt: Tutorial do app
   en: App tutorial
 conversations:
+  icon: MessagesSquare
   pt: Conversas e terminais
   en: Conversations and terminals
 work:
+  icon: ListChecks
   pt: Planejamento e revisão
   en: Planning and review
 advanced:
+  icon: Layers
   pt: Guia avançado
   en: Advanced guide
 automation:
+  icon: Workflow
   pt: Automação
   en: Automation
 extensions:
+  icon: Puzzle
   pt: Extensões
   en: Extensions
 monitoring:
+  icon: Activity
   pt: Acompanhamento
   en: Monitoring
 settings:
+  icon: Settings
   pt: Configurações
   en: Settings
 reference:
+  icon: BookOpen
   pt: Referência
   en: Reference
 concepts:
+  icon: Network
   pt: Conceitos e arquitetura
   en: Concepts and architecture

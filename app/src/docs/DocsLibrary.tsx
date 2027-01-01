@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { useElementAtLeast } from "@/hooks/use-element-width";
-import { Input } from "@ui-sdk/react/input";
+import { GuideSearch } from "./GuideSearch";
 import { DialogClose, DialogTitle } from "@ui-sdk/react/dialog";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, BookOpen, ChevronRight, House, List, Maximize2, Menu, Minimize2, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, ChevronRight, House, List, Maximize2, Menu, Minimize2, X } from "lucide-react";
 import { categories, icons } from "virtual:av-docs";
 import { DocNavigate, Interactive } from "./blocks";
 import { docParts, withoutMetadata } from "@/lib/doc-content";
@@ -105,14 +105,6 @@ export default function DocsLibrary({ initial, expanded, onExpand }: {
       return <PlainButton className="text-running underline" onClick={() => follow(target + url.hash)}>{children}</PlainButton>;
     },
   }), [location]);
-  const words = normalizeSearch(query).split(/\s+/).filter(Boolean);
-  const matches = groups.map(({ group, entries }) => ({
-    group,
-    entries: entries.filter((page) => {
-      const label = normalizeSearch([categories[group][language], page.pt, page.en, page.id, ...page.keywords].join(" "));
-      return words.every((word) => label.includes(word));
-    }),
-  })).filter(({ entries }) => entries.length);
   const active = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     active.current?.scrollIntoView?.({ block: "nearest" });
@@ -197,28 +189,16 @@ export default function DocsLibrary({ initial, expanded, onExpand }: {
       <div ref={indexRef} className="flex min-h-0 flex-1">
         {(sidebar || panel === "guides") && <nav aria-label={t("docs.title")}
           className={`border-line bg-muted/20 flex shrink-0 flex-col gap-3 border-e p-3 ${sidebar ? "w-60" : "w-full"}`}>
-          <div className="relative">
-            <Search aria-hidden className="text-muted-fg pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2" />
-            <Input type="search" aria-label={t("docs.search")} placeholder={t("docs.search")} className="w-full ps-8"
-              value={query} onChange={(e) => setQuery(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && matches.length) follow(matches[0].entries[0].path);
-                if (e.key === "Escape" && query) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setQuery("");
-                }
-              }} />
-          </div>
-          <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain">
-            {!matches.length && <p role="status" className="text-muted-fg text-sm">{t("docs.empty")}</p>}
-            {matches.map(({ group, entries }) => (
-              <Collapsible key={group} open={!!words.length || !collapsed[group]} className="shrink-0"
+          <GuideSearch query={query} onChange={setQuery} follow={follow} language={language} />
+          {!query.trim() && <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain">
+            {groups.map(({ group, entries }) => {
+              const CategoryIcon = icons[categories[group].icon];
+              return <Collapsible key={group} open={!collapsed[group]} className="shrink-0"
                 onOpenChange={(open) => setCollapsed((old) => ({ ...old, [group]: !open }))}>
-                <CollapsibleTrigger disabled={!!words.length}
-                  className="group flex w-full items-center justify-between border-0 bg-transparent px-2 text-xs font-semibold shadow-none disabled:opacity-100">
-                  {categories[group][language]}
-                  {!words.length && <ChevronRight aria-hidden className="text-muted-fg size-3.5 group-data-open:rotate-90" />}
+                <CollapsibleTrigger className="group flex w-full items-center gap-2 border-0 bg-transparent px-2 text-xs font-semibold shadow-none">
+                  <CategoryIcon aria-hidden className="text-muted-fg size-4 shrink-0 group-data-open:text-running" />
+                  <span className="flex-1 text-start">{categories[group][language]}</span>
+                  <ChevronRight aria-hidden className="text-muted-fg size-3.5 shrink-0 group-data-open:rotate-90" />
                 </CollapsibleTrigger>
                 <CollapsiblePanel>
                   {entries.map((entry) => {
@@ -226,7 +206,7 @@ export default function DocsLibrary({ initial, expanded, onExpand }: {
                     const Icon = icons[entry.icon];
                     return (
                       <PlainButton key={entry.id} ref={selected ? active : null} aria-current={selected ? "page" : undefined}
-                        className="hover:bg-muted text-muted-fg aria-[current]:bg-running/10 aria-[current]:text-running aria-[current]:font-medium flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-start text-sm"
+                        className="hover:bg-muted text-muted-fg aria-[current]:bg-running/10 aria-[current]:text-running aria-[current]:font-medium flex min-h-8 w-full items-center gap-2 rounded-md ps-5 pe-1 py-1 text-start text-sm"
                         onClick={() => follow(entry.path)}>
                         <Icon aria-hidden className="size-4 shrink-0" />
                         {entry[language]}
@@ -234,9 +214,9 @@ export default function DocsLibrary({ initial, expanded, onExpand }: {
                     );
                   })}
                 </CollapsiblePanel>
-              </Collapsible>
-            ))}
-          </div>
+              </Collapsible>;
+            })}
+          </div>}
           <p className="text-muted-fg shrink-0 px-2 text-xs tabular-nums">agent-vision {APP_VERSION}</p>
         </nav>}
         <article key={location} ref={article} inert={overlay}
