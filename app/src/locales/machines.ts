@@ -149,6 +149,8 @@ export const en = {
   "remote.delete.offline": "{{machine}} is out of contact: the task is deleted there when it comes back. There is no undo.",
   "remote.delete.onlyHere": "Delete only the copy here, and leave the task on {{machine}}",
   "remote.delete.error": "Could not delete the task",
+  "remote.delete.waitsBack": "Will be deleted when {{machine}} comes back",
+  "remote.delete.waitsReply": "Will be deleted when {{machine}} confirms",
 };
 
 export const pt: Record<string, string> = {
@@ -303,4 +305,6 @@ export const pt: Record<string, string> = {
   "remote.delete.offline": "{{machine}} está sem contato: a tarefa é apagada lá quando ela voltar. Não dá para desfazer.",
   "remote.delete.onlyHere": "Apagar só a cópia daqui, e deixar a tarefa em {{machine}}",
   "remote.delete.error": "Não deu para apagar a tarefa",
+  "remote.delete.waitsBack": "Será apagada quando {{machine}} voltar",
+  "remote.delete.waitsReply": "Será apagada quando {{machine}} confirmar",
 };

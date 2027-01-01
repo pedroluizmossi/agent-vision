@@ -373,3 +373,41 @@ test("mesclar de novo depois do prazo da máquina repete o mesmo pedido, e não 
   expect(first!.body).toMatchObject({ action: { type: "merge" } });
   expect(second!.body).toEqual(first!.body);
 });
+
+test("apagar com a máquina fora do ar espera por ela: a tarefa e o rascunho ficam até a confirmação", async () => {
+  const offline = remoteTask({ online: false });
+  let list = [offline];
+  const daemon = fakeDaemon({ "GET /remote-tasks": () => list, [`GET /remote-tasks/${REMOTE}/events`]: [], [`DELETE /remote-tasks/${REMOTE}`]: () => {
+    list = [{ ...offline, pending: [{ id: "d1", action: { type: "delete" }, created_at: "2026-12-30T10:01:00Z" }] }];
+    return null;
+  } });
+  const info = vi.spyOn(toast, "info");
+  const { router } = open(conversation);
+  const field = await screen.findByRole("textbox", { name: "Continuar a conversa" }) as HTMLTextAreaElement;
+  fireEvent.input(field, { target: { value: "um rascunho" } });
+  fireEvent.click(screen.getByRole("button", { name: "Apagar" }));
+  fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Apagar" }));
+  const sidebar = within(await screen.findByRole("region", { name: "Tarefas de servidor" }));
+  expect(await sidebar.findByText("Será apagada quando servidor voltar")).toBeTruthy();
+  await waitFor(() => expect(info).toHaveBeenCalledWith("Será apagada quando servidor voltar"));
+  expect(router.state.location.pathname).toBe(conversation);
+  expect(field.value).toBe("um rascunho");
+  expect(within(screen.getByRole("region", { name: "1 pedido à espera de servidor" })).getByText("Apagar a tarefa")).toBeTruthy();
+  expect(daemon.calls.find((call) => call.method === "DELETE")?.path).toBe(`/remote-tasks/${REMOTE}`);
+
+  list = [];
+  await send("remote_task_deleted", REMOTE);
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Tarefas de servidor" })).toBeNull());
+  expect(await screen.findByText("Esta tarefa não está mais aqui.")).toBeTruthy();
+});
+
+test("apagar o que não chegou à máquina tira a tarefa na hora", async () => {
+  fakeDaemon({ "GET /remote-tasks": [remoteTask({ delivery: "unsure", task: undefined, online: false })], [`GET /remote-tasks/${REMOTE}/events`]: [], [`DELETE /remote-tasks/${REMOTE}`]: null });
+  const { router } = open(conversation);
+  fireEvent.click(await screen.findByRole("button", { name: "Apagar" }));
+  const dialog = within(await screen.findByRole("alertdialog"));
+  expect(dialog.queryByRole("checkbox")).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "Apagar" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  expect(screen.queryByRole("region", { name: "Tarefas de servidor" })).toBeNull();
+});

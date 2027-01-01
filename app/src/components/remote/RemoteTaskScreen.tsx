@@ -19,7 +19,7 @@ import { dateTimeShort } from "@/lib/format";
 import { externalHttpsUrl, openExternal } from "@/lib/links";
 import { useNoticePlace } from "@/lib/notice-open";
 import { pointerFocusProps } from "@/lib/pointer-focus";
-import { canCancelRemote, lastKnown, remoteAgent, remoteRunning, remoteState, taskOf } from "@/lib/remote-tasks";
+import { canCancelRemote, lastKnown, onlyCopy, remoteAgent, remoteRunning, remoteState, taskOf } from "@/lib/remote-tasks";
 import { taskHeading } from "@/lib/task-name";
 import { createTranscript, updateTranscript, userHistory, withPartial, type TranscriptMessage } from "@/lib/transcript";
 import { isSettled, succeeded, type RemoteTask } from "@/api";
@@ -30,7 +30,7 @@ import { TranscriptLevelMenu } from "@/components/TranscriptLevelMenu";
 import { RemoteComposer } from "./RemoteComposer";
 import { RemotePublish } from "./RemotePublish";
 import { RemoteReviewDialog } from "./RemoteReviewDialog";
-import { LastConfirmed, RemoteStatus } from "./RemoteStatus";
+import { LastConfirmed, RemoteStatus, deletionText } from "./RemoteStatus";
 
 /** A conversa de uma tarefa de outra máquina. O id só existe nas rotas dela: nada aqui pede `/api/tasks`. */
 export function RemoteTaskScreen({ remoteId }: { remoteId: string }) {
@@ -163,14 +163,13 @@ function DeleteRemote({ remote }: { remote: RemoteTask }) {
   const remove = useDeleteRemote();
   const [onlyHere, setOnlyHere] = useState(false);
   const machine = remote.machine_name;
-  // Sem nada do outro lado, ou sem como chegar lá, só há a cópia.
-  const local = remote.detached || ["waiting", "rejected", "cancelled"].includes(remote.delivery);
+  const local = onlyCopy(remote);
   return (
     <AlertDialog onOpenChange={(open, details) => {
       if (open) return setOnlyHere(false);
       if (details.returnValue !== "confirm") return;
-      remove.mutateAsync({ id: remote.id, force: onlyHere }).then(
-        () => void navigate({ to: "/", search: (s) => s }),
+      remove.mutateAsync({ remote, force: onlyHere }).then(
+        (gone) => { if (gone) void navigate({ to: "/", search: (s) => s }); else toast.info(deletionText(remote, t)); },
         (e: Error) => toast.error(t("remote.delete.error"), { description: e.message }),
       );
     }}>

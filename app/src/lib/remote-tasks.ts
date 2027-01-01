@@ -56,6 +56,12 @@ export function taskOf(remote: RemoteTask): Task {
   return task;
 }
 
+/** Não há o que apagar do outro lado, ou não há como chegar lá: só a cópia daqui sai. */
+export const onlyCopy = (remote: RemoteTask) => remote.detached || ["waiting", "rejected", "cancelled", "unsure"].includes(remote.delivery);
+
+/** Apagar já foi pedido, e falta a máquina confirmar. */
+export const deletionPending = (remote: RemoteTask) => remote.pending.some((p) => p.action.type === "delete" && !p.error);
+
 /** Por que a ação não está disponível agora (chave do i18n, com `machine`); `null`: pode. */
 export function remoteBlock(remote: RemoteTask, type: RemoteActionType): string | null {
   // Apagar tira ao menos a cópia daqui, em qualquer estado.

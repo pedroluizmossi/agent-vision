@@ -9,7 +9,7 @@ import { remoteAgent, taskOf } from "@/lib/remote-tasks";
 import { taskHeading, taskName } from "@/lib/task-name";
 import { useFlip } from "@/lib/use-flip";
 import { useUserSettings } from "@/lib/settings-context";
-import { RemoteStatus } from "@/components/remote/RemoteStatus";
+import { DeletionPending, RemoteStatus } from "@/components/remote/RemoteStatus";
 import { SidebarRow } from "@/components/SidebarRow";
 import { TaskCli, TaskMark } from "@/components/TaskFace";
 import { applyFilter, type TaskListFilter } from "./filters";
@@ -68,7 +68,10 @@ const RemoteOption = memo(function RemoteOption({ remote }: { remote: RemoteTask
       <SidebarRow
         mark={agent ? <TaskMark task={task} metadata /> : undefined}
         title={taskHeading(task)}
-        extra={remote.delivery === "rejected" && <span className="text-failed line-clamp-2 text-xs">{remote.error}</span>}
+        extra={<>
+          {remote.delivery === "rejected" && <span className="text-failed line-clamp-2 text-xs">{remote.error}</span>}
+          <DeletionPending remote={remote} />
+        </>}
         meta={<>
           <RemoteStatus remote={remote} className="shrink" />{" "}
           {agent && <TaskCli task={task} variant="plain" />}{" "}

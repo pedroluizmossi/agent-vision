@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { CircleHelpIcon, HourglassIcon, UnplugIcon } from "lucide-react";
 import type { RemoteTask } from "@/api";
@@ -5,7 +6,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { Ago } from "@/components/LiveTime";
 import { cx } from "@/lib/cx";
 import { dateTime, dateTimeShort } from "@/lib/format";
-import { lastKnown, remoteState, taskOf } from "@/lib/remote-tasks";
+import { deletionPending, lastKnown, remoteState, taskOf } from "@/lib/remote-tasks";
 
 /** Em que pé está uma tarefa de outra máquina: o estado dela ou, sem como saber, o da entrega e o do contato. */
 export function RemoteStatus({ remote, className }: { remote: RemoteTask; className?: string }) {
@@ -33,6 +34,16 @@ export function RemoteStatus({ remote, className }: { remote: RemoteTask; classN
       );
   }
 }
+
+/** O pedido de apagar que ainda espera a máquina, na linha da tarefa. */
+export function DeletionPending({ remote }: { remote: RemoteTask }) {
+  const { t } = useTranslation();
+  if (!deletionPending(remote)) return null;
+  return <span className="text-cancelled block text-xs">{deletionText(remote, t)}</span>;
+}
+
+export const deletionText = (remote: RemoteTask, t: TFunction) =>
+  t(remote.online ? "remote.delete.waitsReply" : "remote.delete.waitsBack", { machine: remote.machine_name });
 
 /** Quando a máquina confirmou por último o que está na tela. */
 export function LastConfirmed({ remote }: { remote: RemoteTask }) {
