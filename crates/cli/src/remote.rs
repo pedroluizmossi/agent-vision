@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use anyhow::{Context, bail};
 use av_core::remote::{MachineCatalog, RemoteAction, RemoteDelivery, RemotePermission, RemoteSpec, RemoteTask};
+use av_core::questions::AgentQuestion;
 use av_core::{AgentKind, Autonomy, BusMessage, EventKind, TaskEvent, TaskStatus};
 use chrono::Utc;
 use clap::Subcommand;
@@ -211,6 +212,11 @@ fn title(task: &RemoteTask) -> String {
     plain(named.unwrap_or_else(|| task.spec.prompt.trim().lines().next().unwrap_or_default()))
 }
 
+/// As perguntas do agent que esperam resposta. A tarefa cancelada não espera nenhuma.
+fn open_questions(task: &RemoteTask) -> Vec<&AgentQuestion> {
+    task.task.iter().filter(|t| t.status != TaskStatus::Cancelled).flat_map(|t| &t.questions).filter(|q| q.is_open()).collect()
+}
+
 fn list_text(tasks: &[RemoteTask]) -> String {
     if tasks.is_empty() {
         return "nenhuma tarefa em outra máquina (mande uma com `av remote run`)\n".into();
@@ -218,7 +224,9 @@ fn list_text(tasks: &[RemoteTask]) -> String {
     let line = |t: &RemoteTask| {
         let title: String = title(t).chars().take(60).collect();
         let place = if t.project_name.is_empty() { t.machine_name.clone() } else { format!("{}/{}", t.machine_name, t.project_name) };
-        format!("{}  {}  {place}  {title}\n", render::short(t.id), delivery_text(t))
+        // `asking`: o turno também pode ter acabado numa pergunta escrita na resposta.
+        let asks = !open_questions(t).is_empty() || t.task.as_ref().is_some_and(|t| t.asking);
+        format!("{}  {}{}  {place}  {title}\n", render::short(t.id), delivery_text(t), if asks { " (pergunta aberta)" } else { "" })
     };
     tasks.iter().map(line).collect()
 }
@@ -272,6 +280,12 @@ fn show_text(t: &RemoteTask) -> String {
     }
     if let Some(summary) = t.task.as_ref().and_then(|t| t.summary.as_deref()) {
         out.push_str(&format!("\n{}\n", summary.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect::<String>()));
+    }
+    let open = open_questions(t);
+    if !open.is_empty() {
+        let which = if open.len() > 1 { " --question <número>" } else { "" };
+        out.push_str(&format!("\nperguntas abertas:\n{}", render::questions_text(&open)));
+        out.push_str(&format!("responda com `av remote answer {}{which} <resposta>`\n", render::short(t.id)));
     }
     out
 }
@@ -672,6 +686,32 @@ mod tests {
         for text in [show_text(&closed), list_text(std::slice::from_ref(&closed))] {
             assert!(text.contains("projeto não liberado; o que está aqui é de há 2"), "{text}");
         }
+    }
+
+    #[test]
+    fn a_pergunta_aberta_aparece_na_lista_e_com_as_opcoes_na_tarefa() {
+        let id = Uuid::new_v4();
+        let question = |number: u32, state: &str| json!({ "number": number, "text": format!("Qual {number}?"), "options": ["8080", "9090"], "recommended": "B", "state": state, "created_at": "2026-12-01T10:00:00Z" });
+        let mut task = remote(id, "accepted", Some("completed"));
+        task["task"]["questions"] = json!([question(1, "answered"), question(2, "open")]);
+        let texts = |task: &Value| (list_text(&[parsed(task.clone())]), show_text(&parsed(task.clone())));
+        let (list, show) = texts(&task);
+        assert!(list.contains("concluída (pergunta aberta)  servidor/site"), "{list}");
+        assert!(show.contains(" Qual 2?\n   A) 8080\n   B) 9090 (recomendada)\n") && !show.contains("Qual 1?"), "{show}");
+        assert!(show.contains(&format!("`av remote answer {} <resposta>`", render::short(id))), "{show}");
+        task["task"]["questions"] = json!([question(1, "open"), question(2, "open")]);
+        assert!(texts(&task).1.contains("--question <número>"), "com mais de uma, o comando pede o número");
+
+        for (status, state) in [("completed", "answered"), ("cancelled", "open")] {
+            let mut closed = remote(id, "accepted", Some(status));
+            closed["task"]["questions"] = json!([question(1, state)]);
+            let (list, show) = texts(&closed);
+            assert!(!list.contains("pergunta aberta") && !show.contains("perguntas abertas"), "{list}{show}");
+        }
+        // A pergunta escrita no fim da resposta já aparece em `show`, com ela.
+        let mut asking = remote(id, "accepted", Some("completed"));
+        asking["task"]["asking"] = json!(true);
+        assert!(texts(&asking).0.contains("(pergunta aberta)"));
     }
 
     #[test]

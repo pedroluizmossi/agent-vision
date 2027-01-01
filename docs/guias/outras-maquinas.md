@@ -163,8 +163,8 @@ daqui.
 
 | Comando | O que faz |
 | --- | --- |
-| `av remote ls` | Lista o que você mandou, com a máquina, o projeto e o estado. |
-| `av remote show <id>` | Mostra a resposta, o motivo de uma recusa e o que ainda espera a máquina. |
+| `av remote ls` | Lista o que você mandou, com a máquina, o projeto e o estado, e diz quando há uma pergunta aberta. |
+| `av remote show <id>` | Mostra a resposta, o motivo de uma recusa, as perguntas abertas e o que ainda espera a máquina. |
 | `av remote logs <id> -f` | Mostra a conversa e acompanha o que chega. Continua se a máquina cair e voltar. |
 | `av remote send <id> "..."` | Manda outra mensagem. Com o agent trabalhando, ela entra na fila da tarefa. |
 | `av remote answer <id> ...` | Responde a uma pergunta do agent. Sem resposta, mostra as que estão abertas. |
