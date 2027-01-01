@@ -95,9 +95,12 @@ function refreshMachines(qc: QueryClient) {
 
 /**
  * O id de cada pedido que ainda não teve resposta. Se ela se perdeu, mandar o mesmo de novo repete o id, e o daemon não o faz duas
- * vezes. Uma recusa encerra o pedido: o próximo é outro. "offline" não é recusa, porque a ligação pode ter caído com o pedido já lá.
+ * vezes. Uma recusa encerra o pedido: o próximo é outro.
  */
 const unanswered = new Map<string, string>();
+
+/** Não são recusas: a ligação caiu, o prazo passou ou a máquina parou no meio, com o pedido já lá. */
+const UNKNOWN_OUTCOME: ReadonlySet<string | undefined> = new Set(["offline", "machine_timeout", "internal"]);
 
 async function once<T>(body: string, run: (id: string) => Promise<T>): Promise<T> {
   const id = unanswered.get(body) ?? crypto.randomUUID();
@@ -107,7 +110,7 @@ async function once<T>(body: string, run: (id: string) => Promise<T>): Promise<T
     unanswered.delete(body);
     return answer;
   } catch (error) {
-    if (error instanceof ApiError && error.status < 500 && error.code !== "offline") unanswered.delete(body);
+    if (error instanceof ApiError && error.status < 500 && !UNKNOWN_OUTCOME.has(error.code)) unanswered.delete(body);
     throw error;
   }
 }

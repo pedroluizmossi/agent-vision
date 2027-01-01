@@ -182,24 +182,24 @@ test("a conversa segue ao vivo, busca só o que falta e não repete eventos nem 
 });
 
 test("a mensagem que perdeu a resposta é repetida com o mesmo id; a recusada sai com outro", async () => {
-  const answers: unknown[] = [new TypeError("rede"), new Refusal(409, "offline", "sem contato"), new Refusal(409, "denied", "não liberado"), remoteTask()];
+  const answers: unknown[] = [new TypeError("rede"), new Refusal(409, "offline", "sem contato"), new Refusal(409, "machine_timeout", "não respondeu"), new Refusal(409, "denied", "não liberado"), remoteTask()];
   const daemon = fakeDaemon({
     "GET /remote-tasks": [remoteTask()], [`GET /remote-tasks/${REMOTE}/events`]: [],
     [`POST /remote-tasks/${REMOTE}/actions`]: () => { const answer = answers.shift(); if (answer instanceof TypeError) throw answer; return answer; },
   });
   open(conversation);
   const field = await screen.findByRole("textbox", { name: "Continuar a conversa" });
-  for (let n = 1; n <= 4; n++) {
+  for (let n = 1; n <= 5; n++) {
     if (n === 1) fireEvent.input(field, { target: { value: "rode os testes" } });
     await waitFor(() => expect(screen.getByRole("button", { name: "Enviar ao agent" })).toHaveProperty("disabled", false));
     fireEvent.click(screen.getByRole("button", { name: "Enviar ao agent" }));
     await waitFor(() => expect(daemon.sent("POST", `/remote-tasks/${REMOTE}/actions`)).toHaveLength(n));
     // A que falhou volta ao campo.
-    if (n < 4) await waitFor(() => expect((field as HTMLTextAreaElement).value).toBe("rode os testes"));
+    if (n < 5) await waitFor(() => expect((field as HTMLTextAreaElement).value).toBe("rode os testes"));
   }
   const ids = daemon.sent("POST", `/remote-tasks/${REMOTE}/actions`).map((call) => (call.body as { id: string }).id);
-  expect(new Set(ids.slice(0, 3)).size).toBe(1);
-  expect(ids[3]).not.toBe(ids[2]);
+  expect(new Set(ids.slice(0, 4)).size).toBe(1);
+  expect(ids[4]).not.toBe(ids[3]);
   expect(daemon.sent("POST", `/remote-tasks/${REMOTE}/actions`)[0]!.body).toMatchObject({ action: { type: "message", text: "rode os testes" } });
 });
 
@@ -350,4 +350,26 @@ test("a pergunta avisa e a preferência desligada cala o aviso", async () => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", notifyFailed: false }));
   await send("remote_task_updated", remoteTask({ last_seq: 9, task: copy({ status: "failed", finished_at: "2026-12-30T11:00:00Z" }) }));
   expect(error).not.toHaveBeenCalled();
+});
+
+test("mesclar de novo depois do prazo da máquina repete o mesmo pedido, e não faz outro", async () => {
+  const remote = remoteTask({ task: copy({ status: "review", worktree }) });
+  const path = `/remote-tasks/${REMOTE}/actions`;
+  const answers = [new Refusal(409, "machine_timeout", "servidor não respondeu a tempo"), remote];
+  const daemon = fakeDaemon({ "GET /remote-tasks": [remote], [`GET /remote-tasks/${REMOTE}/events`]: [], [`POST ${path}`]: () => answers.shift(),
+    [`GET /remote-tasks/${REMOTE}/review`]: { truncated: false, review: { files: [{ path: "a.ts", change: "modified", additions: 1, deletions: 0, binary: false, truncated: false, patch: "@@ -1 +1 @@\n+a" }], omitted: 0, additions: 1, deletions: 0, target_branch: "main" } } });
+  open(conversation);
+  fireEvent.click(await screen.findByRole("button", { name: "Revisar mudanças" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Revisão em servidor" }));
+  await dialog.findByText("a.ts");
+  for (const n of [1, 2]) {
+    await waitFor(() => expect(dialog.getByRole("button", { name: "Mesclar em main" })).toHaveProperty("disabled", false));
+    fireEvent.click(dialog.getByRole("button", { name: "Mesclar em main" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Mesclar" }));
+    await waitFor(() => expect(daemon.sent("POST", path)).toHaveLength(n));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  }
+  const [first, second] = daemon.sent("POST", path);
+  expect(first!.body).toMatchObject({ action: { type: "merge" } });
+  expect(second!.body).toEqual(first!.body);
 });
