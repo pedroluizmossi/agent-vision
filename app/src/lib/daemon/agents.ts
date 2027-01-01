@@ -97,6 +97,11 @@ export function useSystemTools(enabled: boolean) {
   return useQuery({ queryKey: ["system-tools"], queryFn: ({ client }) => noted(client, api.systemTools()), enabled, retry: false, staleTime: 5 * 60_000 });
 }
 
+/** Os programas que o assistente de configuração confere antes de dizer como instalar uma CLI. */
+export function useSetupTools() {
+  return useQuery({ queryKey: ["setup-tools"], queryFn: api.setupTools, retry: false });
+}
+
 /** Nome amigável de um modelo, se o catálogo da CLI já estiver em cache (não dispara a consulta). */
 export function useModelName(kind: AgentKind, id: string | null | undefined, account?: string | null) {
   const { data } = useModels(kind, false, account);

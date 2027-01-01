@@ -14,6 +14,35 @@ Faça uma pergunta sobre um projeto sem alterar os arquivos. Escolha [pelo app](
 ou [pela CLI](#pela-cli). Você precisa da [instalação](instalacao.md), de uma pasta de projeto
 e de pelo menos uma CLI de agent com login. Os comandos abaixo usam Claude Code como exemplo.
 
+**O que esperar:** uma explicação do projeto que cite arquivos reais, sem nenhum arquivo alterado. Em **Somente leitura**, o agent lê,
+mas não edita nem roda comandos. O pedido usa o plano ou os créditos da sua conta na CLI.
+
+## Pelo app
+
+1. Abra o app (`pnpm tauri dev` em `app/`, ou o instalador do [Release](instalacao.md#binários-prontos-github-release)).
+   Na primeira abertura, ele mostra o **assistente de configuração** num modal no centro da tela, com seis passos que
+   podem ser pulados: **Idioma, tema e avisos**, **CLIs** (as CLIs encontradas, a versão e o login de cada
+   uma), **Projeto**, **Como você delega** (agent, autonomia e worktree padrão, e os presets prontos),
+   **Ligações** (opcional) e **Primeira tarefa**. Com o daemon fora do ar, ele abre assim mesmo e diz o que
+   fazer. Os detalhes estão em [App desktop](../guias/app/README.md#primeiros-passos).
+2. **Adicione um projeto.** No passo **Projeto**, digite o **Diretório do projeto** (aceita `~`) ou use
+   **Escolher pasta…** e salve, ou clique em **Cadastrar** numa das pastas onde as CLIs já têm sessões. Fora
+   do assistente, o mesmo cadastro fica em **Adicionar**, na barra lateral. O app só lê tarefas e sessões
+   locais das pastas que você adiciona.
+3. **Delegue.** No passo **Primeira tarefa**, um pedido pronto (como **Explicar a arquitetura**) abre o
+   **Delegar tarefa** já preenchido com o projeto, a CLI padrão (ou o preset escolhido em **Quem faz**) e
+   autonomia **Somente leitura**; revise e
+   clique em **Delegar**. **Escrever o meu** abre o diálogo com o pedido em branco. Depois, o Delegar abre
+   pela tecla `n`, pelo botão **Novo trabalho** ou pela paleta (`Ctrl+K`). Sem projeto cadastrado, o diálogo
+   pede para adicionar um antes.
+4. **Acompanhe.** A tarefa abre como um chat: as mensagens, ferramentas e o resultado aparecem ao vivo,
+   e a caixa de mensagem continua a conversa depois que o turno termina.
+5. **Confira.** Quando o estado for **Concluída**, abra um dos arquivos citados e veja se a explicação combina com ele.
+   Se a tarefa falhar, a tela mostra a causa e [o que fazer](../guias/app/tarefa.md#falhas).
+
+As telas do app estão nos [guias do app](../guias/app/README.md); o diálogo de envio, em [Delegar tarefa](../guias/app/delegar.md). A tarefa criada pelo app aparece também em
+`av ps -a`, e a criada pela CLI aparece no app: os dois falam com o mesmo daemon.
+
 ## Pela CLI
 
 ### 1. Suba o daemon
@@ -47,6 +76,9 @@ av run claude "explique a arquitetura deste repo" -a read-only -f
 - `-f` acompanha a saída até a tarefa terminar. O `av` sai com 0 se a tarefa foi concluída e com 1 se
   falhou ou foi cancelada.
 
+Num repositório Git, rode `git status --short` antes e depois: a saída deve ser a mesma, se ninguém mais estiver mexendo na pasta.
+Se a tarefa não começar ou falhar, rode `av doctor`, que mostra o que não está bem e o que resolve.
+
 Sem `-f`, o `av run` imprime o id da tarefa e volta na hora. A tarefa continua no daemon.
 
 ### 4. Acompanhe
@@ -79,37 +111,13 @@ nova tarefa isolada. Por exemplo, peça uma melhoria pequena no README.
 av run claude -w "Adicione ao README um exemplo de uso baseado nos comandos existentes" -f
 ```
 
-Copie o ID da **nova** tarefa. Substitua `ID` por ele em `av diff ID` e leia as alterações.
+A tarefa termina como **para revisar**, e o README da sua pasta ainda não mudou. Copie o ID da **nova** tarefa. Substitua `ID` por ele em `av diff ID` e leia as alterações.
 Escolha apenas um dos caminhos a seguir.
 
 - **Manter** — confira a branch atual e use `av merge ID` para integrar as alterações e remover a worktree.
 - **Descartar** — use `av discard ID` apenas se quiser perder as alterações isoladas.
 
 Mais detalhes em [Worktrees](../conceitos/worktrees.md) e no [guia da CLI](../guias/cli.md).
-
-## Pelo app
-
-1. Abra o app (`pnpm tauri dev` em `app/`, ou o instalador do [Release](instalacao.md#binários-prontos-github-release)).
-   Na primeira abertura, ele mostra o **assistente de configuração** num modal no centro da tela, com seis passos que
-   podem ser pulados: **Idioma, tema e avisos**, **CLIs** (as CLIs encontradas, a versão e o login de cada
-   uma), **Projeto**, **Como você delega** (agent, autonomia e worktree padrão, e os presets prontos),
-   **Ligações** (opcional) e **Primeira tarefa**. Com o daemon fora do ar, ele abre assim mesmo e diz o que
-   fazer. Os detalhes estão em [App desktop](../guias/app/README.md#primeiros-passos).
-2. **Adicione um projeto.** No passo **Projeto**, digite o **Diretório do projeto** (aceita `~`) ou use
-   **Escolher pasta…** e salve, ou clique em **Cadastrar** numa das pastas onde as CLIs já têm sessões. Fora
-   do assistente, o mesmo cadastro fica em **Adicionar**, na barra lateral. O app só lê tarefas e sessões
-   locais das pastas que você adiciona.
-3. **Delegue.** No passo **Primeira tarefa**, um pedido pronto (como **Explicar a arquitetura**) abre o
-   **Delegar tarefa** já preenchido com o projeto, a CLI padrão (ou o preset escolhido em **Quem faz**) e
-   autonomia **Somente leitura**; revise e
-   clique em **Delegar**. **Escrever o meu** abre o diálogo com o pedido em branco. Depois, o Delegar abre
-   pela tecla `n`, pelo botão **Novo trabalho** ou pela paleta (`Ctrl+K`). Sem projeto cadastrado, o diálogo
-   pede para adicionar um antes.
-4. **Acompanhe.** A tarefa abre como um chat: as mensagens, ferramentas e o resultado aparecem ao vivo,
-   e a caixa de mensagem continua a conversa depois que o turno termina.
-
-As telas do app estão nos [guias do app](../guias/app/README.md); o diálogo de envio, em [Delegar tarefa](../guias/app/delegar.md). A tarefa criada pelo app aparece também em
-`av ps -a`, e a criada pela CLI aparece no app: os dois falam com o mesmo daemon.
 
 ## Do primeiro pedido à revisão
 

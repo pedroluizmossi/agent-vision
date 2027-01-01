@@ -40,16 +40,16 @@ encontra e o login de cada uma (ver [App desktop](../guias/app/README.md#primeir
 
 | CLI | Instalar | Entrar | Como o app confere o login |
 | --- | -------- | ------ | -------------------------- |
-| Claude Code (`claude`) | `npm install -g @anthropic-ai/claude-code` | `claude auth login` | `claude auth status --json`, em cada conta |
-| Codex (`codex`) | `npm install -g @openai/codex` | `codex login` | `codex login status` |
+| Claude Code (`claude`) | `npm install -g @anthropic-ai/claude-code` ou, no Windows, `winget install --id Anthropic.ClaudeCode -e` | `claude auth login` | `claude auth status --json`, em cada conta |
+| Codex (`codex`) | `npm install -g @openai/codex` ou, no Windows, `winget install --id OpenAI.Codex -e` | `codex login` | `codex login status` |
 | Oh My Pi (`omp`) | pelas instruções do projeto Oh My Pi | `omp login` | não confere: a CLI não tem comando de status de login |
 | Antigravity (`agy`, a partir da 1.5.30) | pelas instruções do Google Antigravity | `agy login` | `agy login --status` (sai com 0 com login) |
 
 As versões com que cada uma foi conferida e o que funciona nela estão em
 [Compatibilidade entre as CLIs](../referencia/paridade-entre-clis.md).
 
-O Antigravity recebe as ferramentas do agent-vision por uma ponte stdio (`av mcp task`): o `av` precisa estar no
-`PATH` do daemon (o `av daemon` já usa o próprio executável). Sem ele, as tarefas do `agy` rodam sem delegar nem
+O Antigravity recebe as ferramentas do agent-vision por uma ponte stdio (`av mcp task`), e o daemon precisa achar o `av`
+([Onde o daemon acha o `av`](#onde-o-daemon-acha-o-av)). Sem ele, as tarefas do `agy` rodam sem delegar nem
 alcançar conexões e skills, e no modo por turno: **Enviar agora** espera o fim do turno.
 
 O daemon roda esses comandos de status só quando você abre a configuração inicial, a aba **Sistema** ou o painel do
@@ -61,7 +61,8 @@ O daemon, a CLI e o app rodam no Linux e no Windows, nativos nos dois; o que mud
 
 ## CLI `av`
 
-Da raiz do repositório:
+Quem instala o app já tem o `av` que as CLIs ligadas usam. Instale a CLI à parte para usar o `av` no terminal ou rodar o
+daemon sem o app: pelos [binários prontos](#binários-prontos-github-release) ou, da raiz do repositório:
 
 ```sh
 cargo install --path crates/cli     # instala o binário `av` em ~/.cargo/bin
@@ -76,6 +77,15 @@ cargo build --release -p av         # gera target/release/av
 
 `cargo build` na raiz compila só `av-core`, `av-daemon` e `av` (`default-members` do `Cargo.toml`) e
 ignora o crate do app, que no Linux usa GTK4 + CEF (e no primeiro build baixa os binários do CEF).
+
+### Onde o daemon acha o `av`
+
+As CLIs ligadas ao agent-vision e o Antigravity abrem o `av`. O daemon usa o primeiro que achar:
+
+1. o próprio executável, quando ele roda por `av daemon`;
+2. a cópia do `av` que veio com o app, em `<pasta de dados>/agent-vision/bin`. O daemon do app a mantém na versão dele;
+3. o `av` do `PATH` do daemon;
+4. `~/.local/bin`, para onde vai o que o botão **Instalar o av** do app baixa.
 
 Próximo passo: [a primeira tarefa](primeira-tarefa.md). A lista de comandos está no
 [guia da CLI](../guias/cli.md).
@@ -129,7 +139,8 @@ Cada tag `vX.Y.Z` gera um GitHub Release com:
   com `(Get-FileHash av-...zip -Algorithm SHA256).Hash` no PowerShell.
 - Os pacotes de Linux são compilados no Ubuntu 22.04, com uma glibc mais antiga, para rodar em mais
   distribuições.
-- O app traz o daemon nas duas plataformas ([Daemon e app](daemon-e-app.md)); a CLI é separada. O workflow
+- O app traz o daemon e o `av` nas duas plataformas ([Daemon e app](daemon-e-app.md)). O pacote da CLI é para usar o `av` no terminal; no
+  Linux, o `.deb` e o `.rpm` já põem o `av` em `/usr/bin`. O workflow
   não assina o instalador nem o `av.exe`, então o Windows pode mostrar o aviso do SmartScreen.
 
 Como publicar uma versão: [Release](../contribuir/release.md).

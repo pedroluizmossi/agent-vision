@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ApiError, api, type AgentLogin, type ClaudeAccounts, type Preset, type Project, type Task } from "@/api";
+import { ApiError, api, type AgentLogin, type ClaudeAccounts, type CliLink, type Job, type Preset, type Project, type SetupTools, type Task } from "@/api";
 import { runAction } from "@/lib/actions";
 import { getSetupState, type SetupStep } from "@/lib/setup-wizard";
 import { loadUserSettings } from "@/lib/user-settings";
@@ -42,10 +42,17 @@ const loggedIn = (kind: AgentLogin["kind"]): AgentLogin =>
       ] }
     : { kind, supported: true, accounts: [{ state: "logged_in", method: "api_key" }] };
 
+const found = { path: "/bin/x", needs_restart: false };
+const absent = { path: null, needs_restart: false };
+const ready: SetupTools = { os: "linux", git: found, npm: found, winget: absent };
+const link = (agent: CliLink["agent"], over: Partial<CliLink> = {}): CliLink => ({
+  agent, available: true, linked: false, config: "/c", command_found: false, skill: "missing", skill_path: "/s", session_hooks: false, ...over,
+});
+
 /** WebSocket falso: abre sozinho, ou fica fechado (daemon fora do ar) enquanto `daemon.up` for falso. */
 const daemon = { up: true };
 
-function setup({ projects = [] as Project[], logins = loggedIn, presets = [] as Preset[], av = "/bin/av" as string | null, up = true } = {}) {
+function setup({ projects = [] as Project[], logins = loggedIn, presets = [] as Preset[], av = "/bin/av" as string | null, clis = [] as CliLink[], tools = ready, up = true } = {}) {
   daemon.up = up;
   let list = projects;
   const down = <T,>(value: () => T) => async () => {
@@ -78,7 +85,9 @@ function setup({ projects = [] as Project[], logins = loggedIn, presets = [] as 
   vi.spyOn(api, "projectIntegrations").mockResolvedValue([
     { provider: "github", name: "GitHub", label: "ana/app", url: "https://github.com/ana/app", binary: "gh", available: true, sprint: false, mine: false },
   ]);
-  const cliLinks = vi.spyOn(api, "cliLinks").mockResolvedValue({ av, clis: [] });
+  const cliLinks = vi.spyOn(api, "cliLinks").mockResolvedValue({ av, clis });
+  vi.spyOn(api, "setupTools").mockResolvedValue(tools);
+  vi.spyOn(api, "jobs").mockResolvedValue([]);
   vi.spyOn(api, "connections").mockResolvedValue([]);
   vi.spyOn(api, "systemTools").mockResolvedValue({ integrations: [], editor: { command: "code", path: null } });
   vi.spyOn(api, "presets").mockResolvedValue(presets);
@@ -352,18 +361,58 @@ test("uma pasta com sessões das CLIs vira projeto e o assistente mostra o que o
   expect(await detected.findByText("Remoto GitHub: ana/app")).toBeTruthy();
 });
 
-test("sem a CLI av no PATH do daemon, o passo Ligações explica o que fazer e confere de novo", async () => {
-  const { cliLinks } = setup({ av: null });
+test("sem o av, o passo Ligações o instala com um clique e libera as CLIs", async () => {
+  const job: Job = { id: "j1", kind: "av.install", target: "", status: "running", started_at: "2027-01-01T00:00:00Z", cancellable: false, cancel_requested: false, progress: { step: 40, total: 100 } };
+  const install = vi.spyOn(api, "installAv").mockRejectedValueOnce(new ApiError("sem rede", 400)).mockResolvedValue(job);
+  const { cliLinks } = setup({ av: null, clis: [link("claude_code")] });
   await openStep("links");
   const view = await wizard();
-  const alert = within(await view.findByRole("alert"));
-  expect(alert.getByText("A CLI av não foi encontrada no PATH do daemon.")).toBeTruthy();
-  expect(alert.getByText("cargo install --path crates/cli")).toBeTruthy();
-  expect(alert.getByText(/Ponha a pasta dele no PATH de quem roda o daemon/)).toBeTruthy();
-  cliLinks.mockResolvedValue({ av: "/home/ana/.cargo/bin/av", clis: [] });
-  fireEvent.click(alert.getByRole("button", { name: "Conferir de novo" }));
-  await waitFor(() => expect(view.queryByText("A CLI av não foi encontrada no PATH do daemon.")).toBeNull());
-  expect(cliLinks.mock.calls.length).toBeGreaterThan(1);
+  const alert = within((await view.findByText("O comando av não foi encontrado.")).closest<HTMLElement>("[role=alert]")!);
+  expect(view.getByRole("button", { name: "Ligar Claude Code" })).toHaveProperty("disabled", true);
+  fireEvent.click(alert.getByRole("button", { name: "Instalar o av" }));
+  expect(await alert.findByText("sem rede")).toBeTruthy();
+  fireEvent.click(alert.getByRole("button", { name: "Instalar o av" }));
+  expect(await alert.findByRole("button", { name: "Baixando… 40%" })).toHaveProperty("disabled", true);
+  expect(install).toHaveBeenCalledTimes(2);
+  // Terminado o job, a lista é relida sozinha.
+  cliLinks.mockResolvedValue({ av: "/home/ana/.local/bin/av", clis: [link("claude_code")] });
+  vi.mocked(api.jobs).mockResolvedValue([{ ...job, status: "done", finished_at: "2027-01-01T00:01:00Z" }]);
+  await waitFor(() => expect(view.queryByText("O comando av não foi encontrado.")).toBeNull(), { timeout: 8000 });
+  expect(view.getByRole("button", { name: "Ligar Claude Code" })).toHaveProperty("disabled", false);
+}, 15_000);
+
+test("o passo Ligações mostra um botão por CLI encontrada, e os eventos só depois de ligar", async () => {
+  const set = vi.spyOn(api, "setCliLink").mockResolvedValue({
+    av: "/bin/av", clis: [link("claude_code", { linked: true, command_found: true, skill: "current" }), link("codex", { available: false })],
+  });
+  setup({ clis: [link("claude_code"), link("codex", { available: false })] });
+  await openStep("links");
+  const view = await wizard();
+  const clis = within(await view.findByRole("list", { name: "Suas CLIs" }));
+  expect(clis.getAllByRole("listitem")).toHaveLength(1);
+  expect(clis.getAllByRole("button").map((button) => button.textContent)).toEqual(["Ligar Claude Code"]);
+  const missing = view.getByRole("button", { name: "1 CLI não encontrada" });
+  expect(missing.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(missing);
+  expect(view.getByText("Codex. Para instalar, volte ao passo CLIs.")).toBeTruthy();
+  fireEvent.click(clis.getByRole("button", { name: "Ligar Claude Code" }));
+  await waitFor(() => expect(set).toHaveBeenCalledWith("claude_code", true, undefined));
+  expect(await clis.findByRole("button", { name: "Ativar eventos de sessão do Claude Code" })).toBeTruthy();
+});
+
+test("o passo CLIs só sugere o que funciona no computador e avisa que falta o Git", async () => {
+  setup({ tools: { os: "windows", git: absent, npm: absent, winget: found } });
+  vi.mocked(api.agents).mockResolvedValue([{ kind: "codex", label: "Codex", binary: "codex", path: null, available: false }]);
+  await openStep("agents");
+  const view = await wizard();
+  expect(await view.findByText("winget install --id OpenAI.Codex -e")).toBeTruthy();
+  const git = within(view.getByRole("note", { name: "O Git não foi encontrado" }));
+  expect(git.getByText("winget install --id Git.Git -e")).toBeTruthy();
+  vi.mocked(api.setupTools).mockResolvedValue({ os: "windows", git: { path: null, needs_restart: true }, npm: absent, winget: absent });
+  fireEvent.click(view.getByRole("button", { name: "Conferir de novo" }));
+  expect(await view.findByRole("note", { name: "O Git está instalado, mas o daemon abriu antes dele" })).toBeTruthy();
+  expect(view.getByText(/Instale o Node.js antes/)).toBeTruthy();
+  expect(view.queryByText(/npm install/)).toBeNull();
 });
 
 test("um pedido pronto abre o Delegar preenchido, só leitura, e conclui o assistente", async () => {

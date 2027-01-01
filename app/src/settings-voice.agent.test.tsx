@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -39,11 +39,11 @@ const loud = () => new Float32Array(1600).fill(0.1).buffer;
 const silent = () => new Float32Array(1600).buffer;
 
 /** Microfone, áudio e reconhecedor de mentira: os testes dizem o que cada um manda. */
-function devices() {
+function devices(listed: Pick<MediaDeviceInfo, "kind" | "deviceId" | "label">[] = []) {
   const stop = vi.fn();
   const track = { stop, onended: null as null | (() => void) };
   const getUserMedia = vi.fn(async (_: MediaStreamConstraints) => ({ getTracks: () => [track], getAudioTracks: () => [track] }));
-  vi.stubGlobal("navigator", { userAgent: "", mediaDevices: { getUserMedia, enumerateDevices: async () => [] } });
+  vi.stubGlobal("navigator", { userAgent: "", mediaDevices: { getUserMedia, enumerateDevices: async () => listed } });
   const port = { postMessage: vi.fn(), onmessage: (_: { data: ArrayBuffer | null }) => {} };
   vi.stubGlobal("AudioWorkletNode", class { port = port; connect = vi.fn(); });
   vi.stubGlobal("AudioContext", class {
@@ -68,38 +68,40 @@ function devices() {
   };
 }
 
-function Conversation({ insert, boxed = true }: { insert: (text: string) => void; boxed?: boolean }) {
+function Conversation({ initial = "", boxed = true, onStopRef }: { initial?: string; boxed?: boolean; onStopRef?: (stop: (() => void) | null) => void }) {
   useShortcutDispatcher();
   const [buttons, setButtons] = useState<HTMLElement | null>(null);
+  const [text, setText] = useState(initial);
+  const stopRef = useRef<(() => void) | null>(null);
   return (
-    <form>
-      <VoiceInput task={task} project={project} insert={insert} buttons={buttons} />
-      {boxed && <><span ref={setButtons} /><textarea aria-label="Mensagem" /></>}
+    <form onSubmit={(e) => { e.preventDefault(); onStopRef?.(stopRef.current); stopRef.current?.(); setText(""); }}>
+      <VoiceInput task={task} project={project} text={text} setText={setText} buttons={buttons} stopRef={stopRef} />
+      {boxed && <><span ref={setButtons} /><textarea aria-label="Mensagem" value={text} onChange={(e) => setText(e.target.value)} /></>}
     </form>
   );
 }
 
-function setup(voiceModel = "") {
-  const fake = devices();
-  const insert = vi.fn();
+function setup(voiceModel = "", listed: Pick<MediaDeviceInfo, "kind" | "deviceId" | "label">[] = [], initial = "") {
+  const fake = devices(listed);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const ui = (boxed: boolean) => (
     <QueryClientProvider client={client}>
-      <UserSettingsContext value={{ ...DEFAULT_SETTINGS, voiceModel }}><Conversation insert={insert} boxed={boxed} /></UserSettingsContext>
+      <UserSettingsContext value={{ ...DEFAULT_SETTINGS, voiceModel }}><Conversation initial={initial} boxed={boxed} /></UserSettingsContext>
     </QueryClientProvider>
   );
   const view = render(ui(true));
-  return { ...fake, insert, view, showBox: (boxed: boolean) => view.rerender(ui(boxed)) };
+  const field = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Mensagem" });
+  return { ...fake, field, view, showBox: (boxed: boolean) => view.rerender(ui(boxed)) };
 }
 
 const start = () => act(async () => { fireEvent.click(screen.getByRole("button", { name: "Ditar · Português" })); });
 const shortcut = (type: "keyDown" | "keyUp", extra = {}) => act(async () => {
   fireEvent[type](screen.getByRole("textbox"), { key: " ", code: "Space", ctrlKey: true, shiftKey: true, ...extra });
 });
-const finishButton = () => screen.getAllByRole("button", { name: "Parar e adicionar ao rascunho" }).at(-1)!;
+const finishButton = () => screen.getAllByRole("button", { name: "Concluir ditado" }).at(-1)!;
 
 test("o que é dito antes de o modelo carregar chega ao reconhecedor", async () => {
-  const { chunk, sent, emit, insert } = setup();
+  const { chunk, sent, emit, field } = setup();
   await start();
   expect(screen.getByRole("status").textContent).toBe("Gravando. Carregando o reconhecimento de fala…");
   const early = loud();
@@ -108,22 +110,24 @@ test("o que é dito antes de o modelo carregar chega ao reconhecedor", async () 
   await emit("ready");
   expect(screen.getByRole("status").textContent).toBe("Ouvindo…");
   await emit("done", "Desde o começo.");
-  expect(insert).toHaveBeenCalledExactlyOnceWith("Desde o começo.");
+  expect(field().value).toBe("Desde o começo.");
 });
 
-test("a prévia fica fora do rascunho e só o resultado final entra uma vez", async () => {
-  const { emit, insert, port, chunk, stop, terminate } = setup();
+test("o texto entra ao vivo na caixa de texto e é substituído uma única vez ao concluir", async () => {
+  const { emit, field, port, chunk, stop, terminate } = setup("", [], "Antes.");
   await start();
   await emit("ready");
   await emit("partial", "teste");
-  expect(screen.getByRole("status").textContent).toBe("teste");
-  expect(insert).not.toHaveBeenCalled();
+  expect(field().value).toBe("Antes.\n\nteste");
+  expect(screen.getByRole("status").textContent).toBe("Ouvindo…");
+  await emit("partial", "teste ao vivo");
+  expect(field().value).toBe("Antes.\n\nteste ao vivo");
   fireEvent.click(finishButton());
   expect(port.postMessage).toHaveBeenCalledWith("flush");
   await chunk(null);
   expect(stop).toHaveBeenCalled();
-  await emit("done", "Teste.");
-  expect(insert).toHaveBeenCalledExactlyOnceWith("Teste.");
+  await emit("done", "Teste ao vivo.");
+  expect(field().value).toBe("Antes.\n\nTeste ao vivo.");
   expect(terminate).toHaveBeenCalled();
 });
 
@@ -133,38 +137,60 @@ test("o reconhecedor recebe o projeto e a branch da conversa", async () => {
   expect(sent.mock.calls[0][0]).toMatchObject({ language: "pt", context: { project: "agent vision", branch: "fix login do agent" } });
 });
 
-test("Esc no campo e a saída da tarefa liberam o microfone e descartam o ditado", async () => {
+test("Esc no campo e a saída da tarefa liberam o microfone e descartam o texto parcial", async () => {
   for (const escape of [true, false]) {
-    const { emit, insert, stop, view } = setup();
+    const { emit, field, stop, view } = setup("", [], "Rascunho");
     await start();
     await emit("ready");
-    if (escape) fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
-    else view.unmount();
+    await emit("partial", "parcial descartado");
+    expect(field().value).toBe("Rascunho\n\nparcial descartado");
+    if (escape) {
+      fireEvent.keyDown(field(), { key: "Escape" });
+      expect(field().value).toBe("Rascunho");
+    } else {
+      view.unmount();
+    }
     await emit("done", "Não inserir");
     expect(stop).toHaveBeenCalled();
-    expect(insert).not.toHaveBeenCalled();
+    if (escape) expect(field().value).toBe("Rascunho");
     view.unmount();
   }
 });
 
-test("um pedido de permissão no lugar do campo não interrompe a fala", async () => {
-  const { emit, insert, stop, showBox } = setup();
+test("enviar a mensagem no meio do ditado encerra o microfone sem recolocar o texto na caixa", async () => {
+  const { emit, field, stop } = setup();
+  await start();
+  await emit("ready");
+  await emit("partial", "corrige o login");
+  expect(field().value).toBe("corrige o login");
+  fireEvent.submit(field().closest("form")!);
+  expect(stop).toHaveBeenCalled();
+  expect(field().value).toBe("");
+  await emit("partial", "sobra depois");
+  expect(field().value).toBe("");
+});
+
+test("um pedido de permissão no lugar do campo não interrompe a fala e mostra a prévia na barra", async () => {
+  const { emit, field, stop, showBox } = setup();
   await start();
   await emit("ready");
   showBox(false);
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(stop).not.toHaveBeenCalled();
   expect(finishButton()).toBeTruthy();
+  await emit("partial", "falando fora da caixa");
+  expect(screen.getByRole("status").textContent).toBe("falando fora da caixa");
   await emit("done", "Continua aqui.");
-  expect(insert).toHaveBeenCalledWith("Continua aqui.");
+  showBox(true);
+  expect(field().value).toBe("Continua aqui.");
 });
 
 test("permissão negada mantém o rascunho e permite tentar de novo", async () => {
-  const { getUserMedia, insert } = setup();
+  const { getUserMedia, field } = setup("", [], "Mantido");
   getUserMedia.mockRejectedValueOnce(new Error());
   await start();
   expect(screen.getByRole("alert").textContent).toContain("Microfone indisponível");
-  expect(insert).not.toHaveBeenCalled();
+  expect(field().value).toBe("Mantido");
   expect(screen.getByRole("button", { name: "Ditar · Português" })).toBeTruthy();
 });
 
@@ -180,27 +206,28 @@ test("o microfone escolhido que foi desconectado dá lugar ao do sistema", async
 });
 
 test("silêncio não altera a mensagem", async () => {
-  const { emit, insert } = setup();
+  const { emit, field } = setup("", [], "Já escrito");
   await start();
   await emit("ready");
   await emit("done", "");
   expect(screen.getByRole("alert").textContent).toContain("Nenhuma fala reconhecida");
-  expect(insert).not.toHaveBeenCalled();
+  expect(field().value).toBe("Já escrito");
 });
 
 test("um minuto sem palavra nova para o ditado e guarda o que foi dito", async () => {
   vi.useFakeTimers();
-  const { emit, insert, port } = setup();
+  const { emit, field, port } = setup();
   await start();
   await emit("ready");
   await act(() => vi.advanceTimersByTimeAsync(50_000));
   await emit("partial", "Ainda falando");
+  expect(field().value).toBe("Ainda falando");
   await act(() => vi.advanceTimersByTimeAsync(50_000));
   expect(port.postMessage).not.toHaveBeenCalled();
   await act(() => vi.advanceTimersByTimeAsync(10_000));
   expect(port.postMessage).toHaveBeenCalledWith("flush");
   await emit("done", "Ainda falando.");
-  expect(insert).toHaveBeenCalledWith("Ainda falando.");
+  expect(field().value).toBe("Ainda falando.");
   expect(screen.getByRole("alert").textContent).toContain("um minuto sem fala");
 });
 
@@ -244,14 +271,14 @@ test("segurar o atalho grava até soltar", async () => {
 });
 
 test("esconder a janela para de gravar e mantém o que foi dito", async () => {
-  const { emit, insert, port } = setup();
+  const { emit, field, port } = setup();
   await start();
   await emit("ready");
   vi.spyOn(document, "hidden", "get").mockReturnValue(true);
   document.dispatchEvent(new Event("visibilitychange"));
   expect(port.postMessage).toHaveBeenCalledWith("flush");
   await emit("done", "Guardado.");
-  expect(insert).toHaveBeenCalledWith("Guardado.");
+  expect(field().value).toBe("Guardado.");
 });
 
 /** Um plugin ligado que reconhece fala, e o WebSocket do daemon. */
@@ -282,7 +309,7 @@ function plugin(streaming: boolean) {
 
 test("o modelo de um plugin recebe o pedido e o áudio em 16 bits, também o de antes de conectar", async () => {
   const { sent, open, say, close } = plugin(true);
-  const { chunk, insert } = setup("whisper/large");
+  const { chunk, field } = setup("whisper/large");
   await start();
   await chunk(new Float32Array([0, 1, -1]).buffer);
   expect(sent).toEqual([]);
@@ -291,29 +318,30 @@ test("o modelo de um plugin recebe o pedido e o áudio em 16 bits, também o de 
   expect([...new Int16Array(sent[1] as ArrayBuffer)]).toEqual([0, 32_767, -32_767]);
   await say({ type: "ready" });
   await say({ type: "partial", text: "abra o" });
-  expect(screen.getByRole("status").textContent).toBe("abra o");
+  expect(field().value).toBe("abra o");
   fireEvent.click(finishButton());
   await chunk(null);
   expect(sent.at(-1)).toBe('{"type":"finish"}');
   await say({ type: "done", text: "Abra o cargo toml.", limit: false });
-  expect(insert).toHaveBeenCalledExactlyOnceWith("Abra o Cargo.toml.");
+  expect(field().value).toBe("Abra o Cargo.toml.");
   expect(close).toHaveBeenCalled();
 });
 
 test("a falha do plugin mostra o motivo dele e guarda o que já foi ouvido", async () => {
   const { open, say, drop } = plugin(true);
-  const { insert } = setup("whisper/large");
+  const { field } = setup("whisper/large");
   await start();
   await open();
   await say({ type: "error", message: "Whisper: a chave não vale" });
   expect(screen.getByRole("alert").textContent).toBe("Whisper: a chave não vale");
-  expect(insert).not.toHaveBeenCalled();
+  expect(field().value).toBe("");
   await start();
   await open();
   await say({ type: "partial", text: "primeira parte" });
+  expect(field().value).toBe("primeira parte");
   await drop();
   expect(screen.getByRole("alert").textContent).toContain("O plugin parou de responder");
-  expect(insert).toHaveBeenCalledExactlyOnceWith("primeira parte");
+  expect(field().value).toBe("primeira parte");
 });
 
 test("sem prévia, quem ainda fala não é parado, e o ruído constante não conta como fala", async () => {
@@ -342,6 +370,20 @@ test("o modelo se escolhe nas opções de voz, e a tela diz para onde vai a voz"
   fireEvent.click(await screen.findByRole("button", { name: "Opções de voz" }));
   expect(await screen.findByText(/vão para o plugin Whisper/)).toBeTruthy();
   expect(screen.getByRole("combobox", { name: "Modelo do ditado" }).textContent).toContain("Whisper · Large");
+});
+
+test("o seletor de microfone agrupa variantes ALSA e esconde saídas", async () => {
+  setup("", [
+    { kind: "audioinput", deviceId: "default", label: "Default" },
+    { kind: "audioinput", deviceId: "communications", label: "Communications - Yamaha AG03MK2" },
+    { kind: "audioinput", deviceId: "hw", label: "Yamaha AG03MK2, USB Audio-Direct hardware device without any conversions" },
+    { kind: "audioinput", deviceId: "sysdefault", label: "Yamaha AG03MK2, USB Audio-Default Audio Device" },
+    { kind: "audioinput", deviceId: "usbstream", label: "HDA NVidia-USB Stream Output" },
+  ]);
+  fireEvent.click(await screen.findByRole("button", { name: "Opções de voz" }));
+  fireEvent.click(await screen.findByRole("combobox", { name: "Microfone" }));
+  const options = (await screen.findAllByRole("option")).map(item => item.textContent);
+  expect(options).toEqual(["Padrão do sistema", "Yamaha AG03MK2, USB Audio"]);
 });
 
 test("a preferência do modelo só guarda provedor e modelo", () => {

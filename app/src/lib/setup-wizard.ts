@@ -1,7 +1,7 @@
 // Regras do assistente de configuração (`components/setup/`) e do cartão Primeiros passos. O estado do
 // assistente é preferência de interface (`av.setup` no localStorage); o resto vem do daemon.
 import { useSyncExternalStore } from "react";
-import type { AccountLogin, AgentInfo, AgentKind, AgentLogin } from "@/api";
+import type { AccountLogin, AgentInfo, AgentKind, AgentLogin, SetupTool, SetupTools } from "@/api";
 
 export const SETUP_STEPS = ["preferences", "agents", "project", "defaults", "links", "task"] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
@@ -139,13 +139,35 @@ export function pendingItems({ agents, projects, tasks, linked, connections, sta
   return items;
 }
 
-/** Comando de instalação de cada CLI, como em `docs/comecar/instalacao.md`; sem um, só o link da doc. */
-export const INSTALL_COMMANDS: Partial<Record<AgentKind, string>> = {
+/** Comandos de instalação das CLIs, como em `docs/comecar/instalacao.md`. */
+const NPM_COMMANDS: Partial<Record<AgentKind, string>> = {
   claude_code: "npm install -g @anthropic-ai/claude-code",
   codex: "npm install -g @openai/codex",
 };
+const WINGET_COMMANDS: Partial<Record<AgentKind, string>> = {
+  claude_code: "winget install --id Anthropic.ClaudeCode -e",
+  codex: "winget install --id OpenAI.Codex -e",
+};
+export const GIT_WINGET_COMMAND = "winget install --id Git.Git -e";
+export const GIT_URL = "https://git-scm.com/downloads";
+
+/** Serve num terminal novo, mesmo que o daemon ainda não o veja. */
+const installed = (tool: SetupTool) => tool.path != null || tool.needs_restart;
+
+/**
+ * O comando que instala a CLI neste computador. `needsNode`: só se instala pelo npm, e ele falta. Sem a resposta do daemon (ou num
+ * daemon antigo), o do npm, que vale nos dois sistemas; sem nenhum, só o link da doc.
+ */
+export function installOf(kind: AgentKind, tools: SetupTools | undefined): { command?: string; needsNode?: boolean } {
+  const npm = NPM_COMMANDS[kind];
+  if (!npm) return {};
+  if (!tools) return { command: npm };
+  if (installed(tools.winget)) return { command: WINGET_COMMANDS[kind] };
+  return installed(tools.npm) ? { command: npm } : { needsNode: true };
+}
 
 export const INSTALL_DOCS_URL = `${DOCS_URL}/comecar/instalacao.md#clis-dos-agents`;
+export const AV_DOCS_URL = `${DOCS_URL}/comecar/instalacao.md#cli-av`;
 
 /** A linha de login que vale para uma conta: a do Claude Code escolhida, ou a principal (a primeira). */
 export function accountLogin(login: AgentLogin | undefined, account: string | null): AccountLogin | undefined {

@@ -21,6 +21,7 @@ export const isRunning = (job: Pick<Job, "status">) => job.status === "running";
 const AFTER: Record<string, (qc: QueryClient) => void> = {
   "projects.clone": (qc) => void qc.invalidateQueries({ queryKey: ["projects"] }),
   "projects.fetch": (qc) => void qc.invalidateQueries({ queryKey: ["projects"] }),
+  "av.install": (qc) => void qc.invalidateQueries({ queryKey: ["cli-links"] }),
   "benchmarks.refresh": (qc) => void qc.invalidateQueries({ queryKey: BENCHMARKS_KEY }),
   "sessions.scan": (qc) => {
     for (const key of SESSION_DATA_KEYS) void qc.invalidateQueries({ queryKey: [key] });

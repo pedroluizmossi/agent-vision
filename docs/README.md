@@ -69,6 +69,11 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
   [Webhook](guias/integracoes/webhook.md) ·
   [Navegador](guias/integracoes/navegador.md)
 
+## Operação e diagnóstico
+
+- [Para agents](agents/README.md) · [Operações](agents/operacoes.md) · [Delegação](agents/delegacao.md) · [Validação](agents/validacao.md)
+- [Diagnóstico e recuperação](agents/recuperacao-de-erros.md)
+
 ## Referência
 
 - [CLI](referencia/cli.md) *(gerada)* · [Ferramentas MCP](referencia/mcp.md) *(gerada)* ·

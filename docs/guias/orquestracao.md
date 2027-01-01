@@ -10,46 +10,93 @@ keywords: [subtarefas, delegação, delegation]
 
 # Orquestração entre agents
 
-Uma tarefa pode delegar subtarefas a outros agents pelas ferramentas que o daemon publica por MCP. Esta
-página explica quem recebe as ferramentas, como elas chegam a cada CLI e quais são as regras e os limites.
-A referência completa das ferramentas, com os parâmetros, está em [MCP](../referencia/mcp.md).
+Uma tarefa pode passar partes do trabalho a outros agents. Cada parte vira uma **subtarefa**, com a própria conversa, e o
+resultado volta para a tarefa que a criou, chamada aqui de **pai**. Você só precisa pedir: quem chama as ferramentas é o agent.
 
-## Itens de trabalho do projeto
+- **Vai usar pela primeira vez?** Comece pelo [caminho principal](#caminho-principal).
+- **Quer saber se os arquivos se misturam?** Veja [onde a subtarefa trabalha](#onde-a-subtarefa-trabalha).
+- **Procura um parâmetro?** A referência completa das ferramentas está em [MCP](../referencia/mcp.md).
 
-O MCP de um turno pode consultar o backlog do seu projeto com `list_work_items` (páginas de até 25)
-e `get_work_item` (`id`). A execução atribuída a uma tarefa planejada também pode usar
-`update_work_item` (`note`, `waiting?`) para informar progresso ou pedir informação e
-`finish_work_item` (`evidence`, uma entrada por critério) para declarar a entrega pronta. Numa tarefa que
-pede [diagnóstico antes do conserto](app/backlog.md#diagnosticar-antes-de-consertar), ela recebe também
-`diagnose_work_item` (`diagnosis`) enquanto o diagnóstico não foi registrado. A declaração
-só produz uma transição se o turno acabar com sucesso e a atribuição continuar válida. Ela não concede
-permissão para administrar outros itens ou alterar o provedor remoto. A execução que coordena uma feature ou
-um épico delega as tarefas dele com `delegate` e `work_item`, e cada subtarefa passa a responder pela sua
-tarefa (ver [Executar uma feature](app/backlog.md#executar-uma-feature)). A tarefa aberta no terminal recebe
-as mesmas ferramentas ([Terminal de uma tarefa](app/terminais.md#terminal-de-uma-tarefa)). No Oh My Pi, consulte `av_tools`
-e invoque essas ferramentas por `av_call`. Ver [planejamento](../contribuir/decisoes/0016-planejamento-e-execucao-de-tarefas.md).
-A sequência inteira, com links para o código, está no
-[diagrama de delegação](../diagramas/delegacao-entre-agents.html) (abra no navegador a partir de um clone).
+## Caminho principal
 
-## Quem recebe as ferramentas
+Antes de começar, confira:
 
-Toda tarefa com autonomia `full` recebe as ferramentas de delegação. Ficam de fora:
+- a tarefa pai está com autonomia **Total** (`full`). Em **Somente leitura**, ela [não recebe as ferramentas](#quem-recebe-as-ferramentas);
+- a CLI de cada agent está instalada e com login (`av agents` mostra as instaladas);
+- para isolar as edições, a pasta é um repositório Git com pelo menos um commit. Faça commit do que a subtarefa precisa ver.
 
-- quem roda em `read-only` não recebe (a subtarefa também só leria);
-- uma [orquestração direta](app/assistente.md#orquestração-direta) sem plano aprovado não recebe, e nenhum outro caminho
-  abre subtarefa nela. Ela tem só `plan_propose`, `plan_proposal` e `plan_revise`; aprovado o plano, troca essas três pelas de
-  delegação;
-- quem revisa uma worktree não recebe (só devolve o parecer);
-- uma tarefa de preset com **Pode delegar para** vazio não recebe (ver
-  [Presets](presets-e-modelos.md#como-funciona));
-- uma subtarefa que já está no último nível permitido (`AV_MAX_DEPTH`) não recebe.
+Abra um [chat](app/chat.md) ou uma [tarefa](app/delegar.md) no projeto e diga o que delegar, para quem e quando parar. Por exemplo:
 
-Uma tarefa que só tem um plugin liberado no preset, como o [ai-memory](integracoes/ai-memory.md), recebe o mesmo endpoint
-MCP, mas só com as ferramentas dele; o daemon confere de novo no `tools/call`, então chamar uma
-ferramenta de delegação pelo nome também é recusado. O mesmo vale para as
-[conexões e skills](conexoes.md) da tarefa: as ferramentas das conexões (`<conexão>__<ferramenta>`) e as
-das skills (`skill_get`, `skill_file`) chegam pelo mesmo endpoint, e o `tools/call` só atende nome que está
-no catálogo daquela tarefa.
+```text
+Delegue ao Implementador: documente no README um comando de instalação que já existe no projeto,
+sem mudar outros arquivos. Quando ele terminar, peça ao Revisor para conferir o diff.
+Mostre o parecer e espere a minha confirmação antes de mesclar.
+```
+
+**Implementador** e **Revisor** são [presets padrão](presets-e-modelos.md#presets-padrão). Se você os renomeou ou apagou, use os nomes que
+aparecem em **Bots → Agents**. Para não escolher quem faz cada parte, use o modo [**Coordenado**](app/delegar.md#modos).
+
+Neste exemplo, o agent pai pede uma worktree explicitamente para que o Revisor possa conferir a entrega antes da integração.
+
+| Passo | Chamada | O que volta |
+| --- | --- | --- |
+| 1. Ver quem está disponível | `list_agents {}` | os presets liberados e os agents instalados |
+| 2. Delegar | `delegate {"preset": "Implementador", "isolated": true, "prompt": "..."}` | o id da subtarefa, na hora |
+| 3. Aguardar | encerra o turno, ou `wait {"ids": ["<id>"]}` | o [resultado chega sozinho](#o-resultado-chega-sozinho); o `wait` serve para esperar dentro do turno |
+| 4. Conferir | `result {"id": "<id>", "diff": true}` | a resposta final e o diff |
+| 5. Revisar | `delegate {"preset": "Revisor", "review": "<id>", "prompt": "..."}` | outra subtarefa, na worktree da primeira, que devolve o parecer |
+| 6. Corrigir, se preciso | `send {"id": "<id>", "message": "..."}` | a subtarefa continua a mesma conversa |
+| 7. Integrar ou jogar fora | `merge {"id": "<id>"}` ou `discard {"id": "<id>"}` | o trabalho entra na pasta do pai, ou a worktree e a branch são apagadas |
+
+**O que você vê:** as subtarefas aparecem na tela do pai, com o custo somado, e a [aba Comunicação](app/comunicacao.md) mostra cada pedido e
+resposta. Enquanto o pai espera, o estado dele é **Aguardando subtarefas**.
+
+**Como conferir:** antes de confirmar, leia o diff e veja quais comandos o Revisor rodou. Depois do `merge`, confira a mudança na pasta do
+pai. Se o pai também estiver numa worktree, ela só chega ao projeto quando você [mesclar o pai](app/tarefa.md#revisar-mudanças).
+
+### Escrever o pedido da subtarefa
+
+A subtarefa **não recebe a conversa do pai**. O `prompt` precisa dizer o objetivo, os arquivos, o que não mudar e como conferir:
+
+```text
+Objetivo: documentar no README um comando de instalação que já existe no projeto.
+Arquivos: altere só README.md. Procure o comando nos scripts e manifestos.
+Não faça: não crie comandos e não mude a configuração.
+Confira: o comando citado existe no projeto.
+Entregue: o que mudou, onde você achou o comando e o que não deu para conferir.
+```
+
+Delegue partes que possam andar separadas. Se duas mudam os mesmos arquivos, a segunda a entrar pode ter conflito no `merge`: faça uma
+depois da outra.
+
+## Onde a subtarefa trabalha
+
+Sem `isolated` no pedido, vale esta tabela:
+
+| Subtarefa | Onde roda | Vê o que o pai não commitou? | Como o trabalho volta |
+| --- | --- | --- | --- |
+| `read-only` | na pasta do pai | sim | só a resposta |
+| `full`, com preset **sem** worktree | na pasta do pai | sim | as edições já estão na pasta |
+| `full`, com preset **com** worktree ou sem preset, num repositório Git | numa worktree própria | não: parte do último commit | `merge` ou `discard` |
+| a mesma, quando não dá para criar a worktree (fora do Git, por exemplo) | na pasta do pai | sim | as edições já estão na pasta |
+| com `review` | na worktree da subtarefa revisada | só o que está naquela worktree | o parecer |
+
+`isolated: true` exige a worktree: se ela não puder ser criada, o `delegate` é recusado. `isolated: false` roda na pasta do pai.
+Com `review`, o `isolated` não muda nada.
+
+Duas subtarefas que editam na pasta do pai ao mesmo tempo podem sobrescrever uma à outra. Para trabalho em paralelo, prefira worktrees.
+A pasta do pai é a worktree dele, se ele estiver numa. As regras completas estão em [Worktrees](../conceitos/worktrees.md#subtarefas).
+
+### Quando algo é recusado
+
+| O que aconteceu | O que fazer |
+| --- | --- |
+| O agent diz que não tem as ferramentas | confira a autonomia, **Pode delegar para** no preset e o [limite de níveis](#limites-por-árvore) |
+| A subtarefa não viu uma mudança do pai | faça commit antes de delegar, ou peça `isolated: false` |
+| O `merge` recusou por mudanças locais | faça commit ou guarde as mudanças do pai nos mesmos arquivos e tente de novo |
+| O `merge` recusou porque um revisor ainda roda | espere o parecer, ou cancele a revisão |
+| A subtarefa terminou com uma pergunta | responda com `send`; o trabalho [ainda não acabou](#perguntas-e-avisos-da-subtarefa) |
+| A subtarefa ficou na fila | o [limite de subtarefas ao mesmo tempo](#limites-por-árvore) foi atingido; ela abre sozinha |
 
 ## Ferramentas
 
@@ -61,7 +108,7 @@ Resumo; os parâmetros e os padrões de cada uma estão em [MCP](../referencia/m
 | `delegate`    | cria uma subtarefa, por preset, por nível de modelo ou por agent, e devolve o id na hora; com `review`, ela roda na worktree de outra subtarefa parada e recebe `changes`, que devolve o diff |
 | `wait`        | espera a primeira subtarefa terminar; devolve as que terminaram e ainda não foram vistas, as pendentes e os avisos (`notes`) |
 | `result`      | devolve a resposta final da subtarefa e, se isolada, a lista dos arquivos que mudaram; com `diff`, também o diff |
-| `send`        | manda uma nova instrução para uma subtarefa parada; é também como se responde a uma pergunta dela |
+| `send`        | manda uma nova instrução para uma subtarefa, parada ou [rodando](#mudar-o-rumo-de-uma-subtarefa); é também como se responde a uma pergunta dela |
 | `cancel`      | cancela uma subtarefa em execução (e as que ela delegou)                    |
 | `merge`       | leva o trabalho de uma subtarefa isolada para a pasta de quem delegou       |
 | `discard`     | apaga a worktree e a branch de uma subtarefa isolada                        |
@@ -210,6 +257,41 @@ quando acontecer ([ADR 0079](../contribuir/decisoes/0079-esperas-por-tarefas-de-
   `AV_MAX_WATCHES` (com 0, as ferramentas saem). Duas conversas não esperam uma pela outra, e depois de 10 avisos
   seguidos a conversa só espera de novo quando você mandar uma mensagem.
 
+## Quem recebe as ferramentas
+
+Toda tarefa com autonomia `full` recebe as ferramentas de delegação. Ficam de fora:
+
+- quem roda em `read-only` não recebe (a subtarefa também só leria);
+- uma [orquestração direta](app/assistente.md#orquestração-direta) sem plano aprovado não recebe, e nenhum outro caminho
+  abre subtarefa nela. Ela tem só `plan_propose`, `plan_proposal` e `plan_revise`; aprovado o plano, troca essas três pelas de
+  delegação;
+- quem revisa uma worktree não recebe (só devolve o parecer);
+- uma tarefa de preset com **Pode delegar para** vazio não recebe (ver
+  [Presets](presets-e-modelos.md#como-funciona));
+- uma subtarefa que já está no último nível permitido (`AV_MAX_DEPTH`) não recebe.
+
+Uma tarefa que só tem um plugin liberado no preset, como o [ai-memory](integracoes/ai-memory.md), recebe o mesmo endpoint
+MCP, mas só com as ferramentas dele; o daemon confere de novo no `tools/call`, então chamar uma
+ferramenta de delegação pelo nome também é recusado. O mesmo vale para as
+[conexões e skills](conexoes.md) da tarefa: as ferramentas das conexões (`<conexão>__<ferramenta>`) e as
+das skills (`skill_get`, `skill_file`) chegam pelo mesmo endpoint, e o `tools/call` só atende nome que está
+no catálogo daquela tarefa.
+
+## Itens de trabalho do projeto
+
+O MCP de um turno pode consultar o backlog do seu projeto com `list_work_items` (páginas de até 25)
+e `get_work_item` (`id`). A execução atribuída a uma tarefa planejada também pode usar
+`update_work_item` (`note`, `waiting?`) para informar progresso ou pedir informação e
+`finish_work_item` (`evidence`, uma entrada por critério) para declarar a entrega pronta. Numa tarefa que
+pede [diagnóstico antes do conserto](app/backlog.md#diagnosticar-antes-de-consertar), ela recebe também
+`diagnose_work_item` (`diagnosis`) enquanto o diagnóstico não foi registrado. A declaração
+só produz uma transição se o turno acabar com sucesso e a atribuição continuar válida. Ela não concede
+permissão para administrar outros itens ou alterar o provedor remoto. A execução que coordena uma feature ou
+um épico delega as tarefas dele com `delegate` e `work_item`, e cada subtarefa passa a responder pela sua
+tarefa (ver [Executar uma feature](app/backlog.md#executar-uma-feature)). A tarefa aberta no terminal recebe
+as mesmas ferramentas ([Terminal de uma tarefa](app/terminais.md#terminal-de-uma-tarefa)). No Oh My Pi, consulte `av_tools`
+e invoque essas ferramentas por `av_call`. Ver [planejamento](../contribuir/decisoes/0016-planejamento-e-execucao-de-tarefas.md).
+
 ## Como cada CLI recebe
 
 O servidor MCP fica no próprio daemon, em `http://127.0.0.1:7317/mcp/{id da tarefa}` (Streamable HTTP,
@@ -223,6 +305,9 @@ sem sessão, só JSON-RPC por POST). O id no caminho identifica quem chama.
 
 As tarefas rodam sem terminal, então ninguém aprovaria uma chamada: por isso as ferramentas já saem
 liberadas em cada CLI.
+
+O desenho abaixo resume a sequência. A versão inteira, com links para o código, está no
+[diagrama de delegação](../diagramas/delegacao-entre-agents.html) (abra no navegador a partir de um clone).
 
 ```mermaid
 sequenceDiagram
@@ -247,12 +332,9 @@ sequenceDiagram
 - **Só uma tarefa em execução delega.**
 - **A subtarefa roda na pasta de quem delegou** (a worktree do pai, se ele estiver numa) e **nunca com
   autonomia maior** que a dele. Sem `autonomy`, vale a do preset ou a do pai, sempre limitada pela do pai.
-- **Worktree:** subtarefas que podem escrever rodam numa worktree própria quando a pasta é um repositório
-  git; fora de um repositório, rodam na própria pasta. Uma subtarefa `read-only` ou de um preset que não
-  pede worktree roda na pasta do pai e vê o que está nela. `isolated` força uma escolha. A worktree parte do
-  último commit quando a subtarefa abre: o que o pai editou e não commitou não vai junto, e o `merge` recusa se
-  a pasta do pai tiver mudanças locais nos arquivos que a subtarefa alterou. Ver
-  [Worktrees](../conceitos/worktrees.md#subtarefas).
+- **Worktree:** quem edita num repositório Git fica isolado por padrão, menos com um preset que não pede worktree (ver
+  [Onde a subtarefa trabalha](#onde-a-subtarefa-trabalha)). O `merge` recusa se a pasta do pai tiver mudanças locais nos arquivos que a
+  subtarefa alterou.
 - **Mesclar ou descartar espera o revisor:** enquanto uma revisão da subtarefa (a automática ou a pedida com
   `review`) está na fila ou rodando na worktree dela, `merge` e `discard` são recusados. Com a revisão terminada,
   os dois fecham a sessão do revisor. O `review` também serve para testar o que ainda não foi mesclado: é assim que o

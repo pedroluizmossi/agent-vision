@@ -17,6 +17,8 @@ import { useActionHandler } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { activeCapture, capture, type Failure, type Phase, type Session } from "@/lib/voice/capture";
+import { audioInputOptions } from "@/lib/voice/devices";
+import { applyLive, revertLive, type LiveSlot } from "@/lib/voice/live-draft";
 import { normalizeVoice, voiceContext } from "@/lib/voice/text";
 
 /** Segurar o atalho por este tempo é falar e soltar; um toque deixa gravando até o próximo. */
@@ -26,14 +28,17 @@ const DEVICE_KEY = "av.voice.device";
 
 /**
  * O ditado de uma conversa. Fica fora da caixa da mensagem, que dá lugar a um pedido de permissão no meio da fala:
- * só os botões vão para dentro dela (`buttons`). O texto entra no rascunho e nunca é enviado daqui.
+ * só os botões vão para dentro dela (`buttons`). O texto entra ao vivo no rascunho e nunca é enviado daqui.
  */
-export function VoiceInput({ task, project, insert, buttons }: {
+export function VoiceInput({ task, project, text, setText, buttons, stopRef }: {
   task: Task;
   project?: Project;
-  insert: (text: string) => void;
+  text: string;
+  setText: (text: string) => void;
   /** Onde os botões aparecem. Sem ele, a caixa está fora da tela e a gravação segue. */
   buttons: HTMLElement | null;
+  /** Encerra a gravação mantendo o texto já escrito (ex.: ao enviar a mensagem). */
+  stopRef?: React.RefObject<(() => void) | null>;
 }) {
   const { t } = useTranslation();
   const { voiceLanguage, voiceClean, voiceModel } = useUserSettings();
@@ -51,9 +56,20 @@ export function VoiceInput({ task, project, insert, buttons }: {
   const [words, setWords] = usePersistentState(`av.voice.words.${project?.id ?? task.origin_dir ?? task.cwd}`, "", 400);
   const root = useRef<HTMLDivElement>(null);
   const active = useRef<Session>(null);
-  const current = useRef({ insert });
-  current.current = { insert };
+  const slot = useRef<LiveSlot | null>(null);
+  const current = useRef({ text, setText });
+  current.current = { text, setText };
   const recording = phase === "recording";
+
+  useEffect(() => {
+    if (!stopRef) return;
+    stopRef.current = () => {
+      // O texto já foi enviado pelo campo: fecha o ditado sem desfazer nem reescrever o rascunho.
+      slot.current = null;
+      active.current?.cancel();
+    };
+    return () => { stopRef.current = null; };
+  }, [stopRef]);
 
   useEffect(() => {
     if (!recording) return;
@@ -99,20 +115,47 @@ export function VoiceInput({ task, project, insert, buttons }: {
     setLevels([]);
     setReady(false);
     setMuted(false);
+    slot.current = null;
     const place = { words, project: project?.name, branch: task.worktree?.branch ?? git?.branch ?? undefined };
     let files: string[] = [];
     if (project) void api.projectFileIndex(project.id).then(index => { files = index.files ?? []; }).catch(() => {});
+    const write = (next: string) => {
+      if (next === current.current.text) return;
+      current.current.text = next;
+      current.current.setText(next);
+    };
+    const updateDraft = (chunk: string) => {
+      const applied = applyLive(current.current.text, slot.current, chunk);
+      slot.current = applied.slot;
+      write(applied.text);
+    };
+    const revertDraft = () => {
+      if (!slot.current) return;
+      const restored = revertLive(current.current.text, slot.current);
+      slot.current = null;
+      write(restored);
+    };
     active.current = capture({
       device, previews, phase: setPhase,
       speech: { model: voiceModel, language: voiceLanguage, context: voiceContext(place), project: project?.id, branch: place.branch },
-      muted: setMuted, partial: setPreview,
+      muted: setMuted,
+      partial: value => {
+        setPreview(value);
+        updateDraft(value);
+      },
       ready: () => setReady(true),
       level: value => setLevels(history => [...history.slice(1 - BARS), value]),
-      result: text => {
-        const value = normalizeVoice(text, { ...place, files }, voiceClean);
-        if (value) current.current.insert(value);
+      result: value => {
+        const normalized = normalizeVoice(value, { ...place, files }, voiceClean);
+        if (normalized) {
+          updateDraft(normalized);
+          slot.current = null;
+        } else {
+          revertDraft();
+        }
       },
       end: (reason, detail) => {
+        revertDraft();
         active.current = null;
         setPhase("start");
         setFailure(reason && { reason, detail });
@@ -148,7 +191,7 @@ export function VoiceInput({ task, project, insert, buttons }: {
   const label = busy ? t("voice.stop") : language;
   const status = phase === "permission" || phase === "finishing" ? t(`voice.${phase}`)
     : muted ? t("voice.muted")
-    : preview.slice(-220) || t(!ready ? "voice.loading" : previews ? "voice.listen" : "voice.listenOnly");
+    : (!buttons && preview.slice(-220)) || t(!ready ? "voice.loading" : previews ? "voice.listen" : "voice.listenOnly");
   return (
     <div ref={root} className="grid gap-2 empty:hidden">
       {failure && <div role="alert" className="border-line bg-bg rounded-lg border p-3 text-xs">{failure.detail ?? t(failure.reason === "error" && voiceModel ? "voice.errorPlugin" : `voice.${failure.reason}`)}</div>}
@@ -200,8 +243,7 @@ function VoiceOptions({ device, setDevice, words, setWords, keys }: {
   const items = [{ value: "", label: t("voice.default") }, ...devices];
   const list = (open: boolean) => {
     if (open) void navigator.mediaDevices?.enumerateDevices?.().then(found => setDevices(
-      found.filter(({ kind, deviceId }) => kind === "audioinput" && deviceId && deviceId !== "default")
-        .map(({ deviceId, label }, i) => ({ value: deviceId, label: label || t("voice.device", { n: i + 1 }) })),
+      audioInputOptions(found, n => t("voice.device", { n })),
     )).catch(() => {});
   };
   return (
@@ -215,7 +257,7 @@ function VoiceOptions({ device, setDevice, words, setWords, keys }: {
         <Field>
           <FieldLabel>{t("voice.mic")}</FieldLabel>
           <Select value={items.some(({ value }) => value === device) ? device : ""} items={items} onValueChange={(value) => typeof value === "string" && setDevice(value)}>
-            <SelectTrigger aria-label={t("voice.mic")} className="w-full justify-between"><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label={t("voice.mic")} className="w-full justify-between"><SelectValue className="min-w-0 truncate" /></SelectTrigger>
             <SelectContent>{items.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
           </Select>
         </Field>

@@ -1,14 +1,16 @@
 import { Trans, useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
-import { ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, CircleMinusIcon, RefreshCwIcon } from "lucide-react";
-import { AGENT_LABEL, type AgentKind, type CliLink } from "@/api";
+import { ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, CircleMinusIcon, DownloadIcon, RefreshCwIcon } from "lucide-react";
+import { AGENT_LABEL, api, type AgentKind, type CliLink } from "@/api";
 import { ActionButton } from "@/components/ActionButton";
-import { CopyButton } from "@/components/CopyButton";
 import { SettingLine, SettingsGroup } from "@/components/settings/SettingsGroup";
 import { CLI_CHANGE_KEY, useCliLinks } from "@/lib/connections";
 import { cx } from "@/lib/cx";
+import { isRunning, useLatestJob, useStartJob } from "@/lib/jobs";
+import { openExternal } from "@/lib/links";
 import { useLastMutation } from "@/lib/mutation-state";
+import { AV_DOCS_URL } from "@/lib/setup-wizard";
 
 type Tone = "ok" | "warn" | "off";
 
@@ -23,16 +25,16 @@ function State({ label, text, tone, path }: { label: string; text: string; tone:
 }
 
 const SKILL_TONE: Record<CliLink["skill"], Tone> = { current: "ok", outdated: "warn", foreign: "warn", missing: "off" };
-const TONE_CLASS: Record<Tone, string> = { ok: "text-completed", warn: "text-cancelled", off: "text-muted-fg" };
+export const TONE_CLASS: Record<Tone, string> = { ok: "text-completed", warn: "text-cancelled", off: "text-muted-fg" };
 
 /** O nome da CLI, com a conta quando há mais de uma (o daemon só a manda nesse caso). */
-function useCliName() {
+export function useCliName() {
   const { t } = useTranslation();
   return (cli: CliLink) =>
     cli.account ? t("connections.cliAccount", { cli: AGENT_LABEL[cli.agent], account: cli.account }) : AGENT_LABEL[cli.agent];
 }
 
-function useMcpState() {
+export function useMcpState() {
   const { t } = useTranslation();
   return (cli: CliLink): [string, Tone] =>
     cli.linked
@@ -235,15 +237,19 @@ export function AgentLinks({ agent }: { agent: AgentKind }) {
   );
 }
 
-const AV_INSTALL = "cargo install --path crates/cli";
 const CODE = { code: <code className="bg-muted rounded-sm px-1 font-mono" /> };
 
 /**
- * Sem a CLI `av` no PATH do daemon não há o que registrar nas CLIs (`av mcp`). Comum com o daemon do
- * app, que não traz o binário: diz o que é, como instalar e onde ele precisa estar, e confere de novo.
+ * Sem o `av` não há o que registrar nas CLIs (`av mcp`). O app instalado já o traz; aqui cai quem o compilou à mão ou o apagou. Baixa o
+ * da mesma versão do daemon, por um job, e a lista é relida quando ele termina (`lib/jobs.ts`).
  */
-function NoAv({ checking, onRecheck }: { checking: boolean; onRecheck: () => void }) {
+export function NoAv({ checking, onRecheck }: { checking: boolean; onRecheck: () => void }) {
   const { t } = useTranslation();
+  const install = useStartJob(() => api.installAv());
+  const job = useLatestJob("av.install", "");
+  const running = install.isPending || (!!job && isRunning(job));
+  const error = install.error?.message ?? (job?.status === "failed" ? job.error ?? t("connections.avFailed") : null);
+  const percent = job && isRunning(job) ? job.progress?.step : undefined;
   return (
     <div role="alert" className="border-cancelled/40 bg-cancelled/10 flex flex-col gap-2 rounded-md border p-3 text-sm">
       <p className="flex items-start gap-2 font-medium">
@@ -251,21 +257,18 @@ function NoAv({ checking, onRecheck }: { checking: boolean; onRecheck: () => voi
         {t("connections.noAv")}
       </p>
       <p className="text-muted-fg text-xs"><Trans i18nKey="connections.noAvWhy" components={CODE} /></p>
-      <ol className="text-muted-fg flex list-decimal flex-col gap-1 ps-5 text-xs">
-        <li>
-          <span className="flex flex-wrap items-center gap-1">
-            <Trans i18nKey="connections.noAvInstall" components={CODE} />
-            <code className="bg-muted rounded-sm px-1.5 py-0.5 font-mono">{AV_INSTALL}</code>
-            <CopyButton text={AV_INSTALL} label={t("connections.noAvCopy")} />
-          </span>
-        </li>
-        <li><Trans i18nKey="connections.noAvPath" components={CODE} /></li>
-        <li><Trans i18nKey="connections.noAvRestart" components={CODE} /></li>
-      </ol>
-      <Button onClick={onRecheck} disabled={checking} className="self-start text-xs">
-        <RefreshCwIcon aria-hidden className={cx("size-3.5", checking && "animate-spin motion-reduce:animate-none")} />
-        <span>{t(checking ? "connections.noAvChecking" : "connections.noAvRecheck")}</span>
-      </Button>
+      <div className="flex flex-wrap gap-2 text-xs">
+        <Button data-variant="solid" onClick={() => install.mutate(undefined)} disabled={running}>
+          <DownloadIcon aria-hidden className="size-3.5" />
+          <span>{running ? t(percent == null ? "connections.avInstalling" : "connections.avProgress", { percent }) : t("connections.avInstall")}</span>
+        </Button>
+        <Button onClick={onRecheck} disabled={checking || running}>
+          <RefreshCwIcon aria-hidden className={cx("size-3.5", checking && "animate-spin motion-reduce:animate-none")} />
+          <span>{t(checking ? "connections.noAvChecking" : "connections.noAvRecheck")}</span>
+        </Button>
+        <Button data-variant="ghost" onClick={() => void openExternal(AV_DOCS_URL)}>{t("connections.avOther")}</Button>
+      </div>
+      {error && !running && <p className="text-failed text-xs break-words">{error}</p>}
     </div>
   );
 }

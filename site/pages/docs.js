@@ -8,6 +8,15 @@ const side = $('lado'), menu = $('menu');
 const openMenu = open => { side.classList.toggle('open', open); menu.setAttribute('aria-expanded', open); };
 menu.onclick = () => openMenu(!side.classList.contains('open'));
 $('conteudo').addEventListener('click', () => openMenu(false));
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && side.classList.contains('open') && !$('search').open) {
+    openMenu(false);
+    menu.focus();
+  }
+});
+document.querySelector('.mobile-index').addEventListener('click', e => {
+  if (e.target.closest('a')) e.currentTarget.open = false;
+});
 const current = side.querySelector('[aria-current],.on');
 if (current) side.scrollTop = current.offsetTop - side.clientHeight / 2;
 
@@ -51,7 +60,7 @@ let index, picked = 0;
 const load = () => index ??= fetch(root + 'docs/busca.json')
   .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
   .then(pages => pages.flatMap(p => p.s.map(([id, heading, text]) => ({
-    url: p.p + (id ? '#' + id : ''), title: p.t, group: p.g, heading, text, t: fold(p.t), h: fold(heading), x: fold(text), adr: p.p.includes('decisoes/'),
+    page: p.p, url: p.p + (id ? '#' + id : ''), title: p.t, group: p.g, heading, text, t: fold(p.t), h: fold(heading), x: fold(text), adr: p.p.includes('decisoes/'),
   }))));
 const count = (text, word) => text.split(word).length - 1;
 const search = (list, query) => {
@@ -67,7 +76,7 @@ const search = (list, query) => {
     }
     if (score) scored.push([s.adr ? score / 3 : score, s]);
   }
-  return scored.sort((a, b) => b[0] - a[0]).slice(0, 24).map(x => x[1]);
+  return scored.sort((a, b) => b[0] - a[0]).map(x => x[1]);
 };
 // O texto sem acentos tem o mesmo comprimento do original quando cada letra acentuada é um caractere só.
 const snippet = (s, query) => {
@@ -102,8 +111,31 @@ const show = async () => {
     const found = search(await load(), query);
     if (query !== input.value.trim()) return;
     if (!found.length) { hits.replaceChildren(make('p', { textContent: `Nada encontrado para "${query}". Tente uma palavra só.` })); return; }
-    hits.replaceChildren(...found.map(s => make('a', { href: root + 'docs/' + s.url, onclick: () => box.close() },
-      make('b', { textContent: s.heading ? `${s.title} › ${s.heading}` : s.title }), snippet(s, query))));
+    const groups = new Map();
+    for (const section of found) {
+      if (!groups.has(section.page)) groups.set(section.page, []);
+      groups.get(section.page).push(section);
+    }
+    hits.replaceChildren();
+    for (const sections of groups.values()) {
+      const title = sections[0].title;
+      const group = make('section', {}, make('h3', { textContent: title }));
+      const more = make('button', { type: 'button', textContent: 'Mais em ' + title });
+      let shown = 0;
+      const append = size => {
+        more.remove();
+        const next = sections.slice(shown, shown + size).map(s => make('a', {
+          href: root + 'docs/' + s.url, onclick: () => box.close(),
+        }, make('b', { textContent: s.heading || 'Visão geral' }), snippet(s, query)));
+        group.append(...next);
+        shown += next.length;
+        if (shown < sections.length) group.append(more);
+        return next[0];
+      };
+      more.onclick = () => append(8)?.focus();
+      append(4);
+      hits.append(group);
+    }
     pick(0);
   } catch {
     index = undefined;

@@ -15,6 +15,7 @@
 //!   variável na pasta padrão (ver [`crate::sessions::claude_config_env`]).
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -112,17 +113,41 @@ fn describe(command: &Value, args: &Value) -> Option<String> {
     Some(std::iter::once(command).chain(args).collect::<Vec<_>>().join(" "))
 }
 
-/// O `av` que as CLIs vão abrir: o próprio executável quando o daemon é o `av daemon`; senão o `av` do PATH.
+/// O arquivo do `av` neste sistema.
+pub const AV_FILE: &str = if cfg!(windows) { "av.exe" } else { "av" };
+
+/// A cópia do `av` que o daemon do app mantém (ADR 0119).
+static KEPT_AV: OnceLock<PathBuf> = OnceLock::new();
+
+/// Diz onde está a cópia do `av` que veio com o app. Vale a primeira chamada, na subida do daemon.
+pub fn set_kept_av(path: PathBuf) {
+    let _ = KEPT_AV.set(path);
+}
+
+/// Onde o app põe o `av` que o usuário pede para baixar: `~/.local/bin`.
+pub fn user_av() -> Option<PathBuf> {
+    Some(crate::paths::home()?.join(".local").join("bin").join(AV_FILE))
+}
+
+/// O `av` que as CLIs vão abrir: o próprio executável quando o daemon é o `av daemon`; senão a cópia do que veio com o app, que é
+/// da versão deste daemon; senão o `av` do PATH ou de `~/.local/bin`.
 pub fn av_binary() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
+    own_av(&exe, KEPT_AV.get().map(PathBuf::as_path)).or_else(|| {
+        let binary = which::which("av").ok();
+        #[cfg(windows)]
+        let binary = binary.or_else(|| crate::process::installed_agent("av").filter(|p| p.extension().is_some_and(|e| e == "exe")));
+        binary.or_else(|| user_av().filter(|av| av.is_file()))
+    })
+}
+
+/// O `av` deste daemon: ele mesmo, ou a cópia do app, se ainda existir.
+fn own_av(exe: &Path, kept: Option<&Path>) -> Option<PathBuf> {
     // `file_stem`: no Windows o executável é `av.exe`.
     if exe.file_stem().is_some_and(|n| n == "av") {
-        return Some(exe);
+        return Some(exe.to_owned());
     }
-    let binary = which::which("av").ok();
-    #[cfg(windows)]
-    let binary = binary.or_else(|| crate::process::installed_agent("av").filter(|p| p.extension().is_some_and(|e| e == "exe")));
-    binary
+    kept.filter(|av| av.is_file()).map(Path::to_path_buf)
 }
 
 /// O programa existe: pelo caminho, ou no PATH.
@@ -427,6 +452,18 @@ mod tests {
         assert!(read_json(&real).unwrap()["mcpServers"]["agent-vision"].is_object(), "a mudança vai para o destino");
         assert_eq!(mode(&real), 0o600);
         assert_eq!(mode(&places.omp_mcp.with_extension("json.av-backup")), 0o600, "a cópia leva os mesmos segredos");
+    }
+
+    #[test]
+    fn o_av_do_app_vale_enquanto_existir() {
+        let dir = tempfile::tempdir().unwrap();
+        let kept = dir.path().join(AV_FILE);
+        let (app, av) = (Path::new("/app/agent-vision-app"), Path::new("/usr/bin").join(AV_FILE));
+        assert_eq!(own_av(app, Some(&kept)), None, "apagado: procura no PATH");
+        std::fs::write(&kept, "").unwrap();
+        assert_eq!(own_av(app, Some(&kept)), Some(kept.clone()));
+        assert_eq!(own_av(&av, Some(&kept)), Some(av), "o `av daemon` é o próprio executável");
+        assert_eq!(own_av(app, None), None);
     }
 
     #[test]

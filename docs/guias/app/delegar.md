@@ -12,35 +12,35 @@ keywords: ["preferências", "sempre", "instruções gerais", "preferences", "cus
 Pressione `N` ou escolha **Novo trabalho → Delegar tarefa**. Você também pode abrir o diálogo pela
 paleta ou por **Mais opções** no Delegar rápido da [visão geral](visao-geral.md).
 
+Antes, [cadastre o projeto](README.md#projetos) e confira o login da CLI. Para isolar edições, ele precisa ser um repositório Git com commit.
+
 1. Confira o projeto. Abra **Opções** e escolha o agent ou preset.
 2. Descreva o resultado esperado. Por exemplo, peça “Localize os testes do login e explique o que cada um verifica”.
 3. Em **Opções → Autonomia**, selecione **Somente leitura** para esse pedido. Depois clique em **Delegar**.
-4. Acompanhe a resposta na [tela da tarefa](tarefa.md). Se faltar contexto, continue a conversa ali.
+4. Acompanhe a resposta na [tela da tarefa](tarefa.md). Confira se ela cita os arquivos de teste e abra um deles para comparar.
+   Se faltar contexto, continue a conversa ali.
 
-Para registrar trabalho futuro sem executar a CLI, escolha **Novo trabalho → Novo item de trabalho**.
+Para um pedido que **edita arquivos**, use **Total** e diga também o limite e a conferência:
 
-Na criação e na edição, o painel **Insights do item** acima dos campos acompanha o rascunho e mostra
-lacunas, vínculos, títulos parecidos, andamento dos filhos e totais das execuções disponíveis, conforme o tipo do item.
+```text
+Documente no README um comando de instalação que já existe no projeto.
+Altere só o README. No fim, diga onde o comando está definido e o que você conferiu.
+```
 
-No formulário do item, **Assistente de planejamento** permite conversar com um agent em modo só
-leitura. Escolha o agent, o modelo e o esforço antes da primeira mensagem. O campo de modelo começa
-com o padrão do agent em **Configurações → CLIs** ou usa o padrão da CLI se a configuração estiver
-vazia. Com mais de uma conta do Claude Code, há também o seletor da [conta](contas.md#com-que-conta-uma-tarefa-roda). Trocar de agent restaura o modelo padrão e limpa o esforço. Após o envio, o cabeçalho exibe o
-agent e o modelo da conversa. Cada mensagem continua a mesma sessão e inclui o rascunho atual, com
-as edições manuais feitas desde a mensagem anterior. Use **Anexar arquivo**, arraste um arquivo para
-a caixa de mensagem ou cole uma imagem para dar contexto ao agent.
+Escolha onde ele trabalha:
 
-Em uma tarefa, o agent sugere mudanças para a própria tarefa. Em uma feature, pode propor várias
-tarefas; em um épico, pode propor features com suas tarefas. Em **Novos itens filhos**, adicione,
-edite ou remova esses rascunhos, mesmo sem usar o assistente. Filhos que já estão no backlog não
-são substituídos.
+| Situação | Escolha | No fim |
+| --- | --- | --- |
+| Só perguntar ou investigar lendo arquivos | **Somente leitura** | leia a resposta; nenhum comando roda |
+| Mudança pequena, com a pasta livre | **Direto**, com **Total** | as edições já estão na pasta do projeto |
+| Conferir antes de entrar, ou vários agents ao mesmo tempo | **Isolar numa worktree** | a tarefa fica **Para revisar**, e você [mescla ou descarta](tarefa.md#revisar-mudanças) |
+| Quer o parecer de outro agent | **Com revisão** | leia o parecer e o diff, e depois mescle ou descarte |
+| Trabalho grande, com partes separadas | **Coordenado** | acompanhe as [subtarefas](../orquestracao.md) |
 
-As sugestões só entram no rascunho quando você as aplica. Se o campo mudou desde o envio, uma
-proposta antiga não o substitui. **Salvar item de trabalho** grava o item e seus novos filhos de
-uma vez, sem delegar execuções nem publicar o backlog. A conversa usa a CLI selecionada e pode
-consumir o plano ou gerar custo. Ao fechar o formulário, a conversa continua no histórico de chats.
+Uma worktree isola os arquivos e a branch, mas não limita o que o agent faz no computador: isso é a
+[autonomia](../../referencia/autonomia.md).
 
-Os presets estão em [Presets](../presets-e-modelos.md); escolher um item
+Para anotar trabalho futuro sem executar nada, veja [Criar um item de trabalho](#criar-um-item-de-trabalho). Os presets estão em [Presets](../presets-e-modelos.md); escolher um item
 de issue ou work item, em [GitHub](../integracoes/github.md) e [Azure DevOps](../integracoes/azure-devops.md).
 
 ## Modos
@@ -231,3 +231,28 @@ As etiquetas em si estão em [Tela da tarefa](tarefa.md#etiquetas).
   parada, abre o Delegar com um prompt que leva o pedido
   anterior, o resultado, a branch da worktree (se ainda aberta) e a lista de arquivos alterados, pronto
   para escrever o próximo passo.
+
+## Criar um item de trabalho
+
+Para registrar trabalho futuro sem executar a CLI, escolha **Novo trabalho → Novo item de trabalho**.
+
+Na criação e na edição, o painel **Insights do item** acima dos campos acompanha o rascunho e mostra
+lacunas, vínculos, títulos parecidos, andamento dos filhos e totais das execuções disponíveis, conforme o tipo do item.
+
+No formulário do item, **Assistente de planejamento** permite conversar com um agent em modo só
+leitura. Escolha o agent, o modelo e o esforço antes da primeira mensagem. O campo de modelo começa
+com o padrão do agent em **Configurações → CLIs** ou usa o padrão da CLI se a configuração estiver
+vazia. Com mais de uma conta do Claude Code, há também o seletor da [conta](contas.md#com-que-conta-uma-tarefa-roda). Trocar de agent restaura o modelo padrão e limpa o esforço. Após o envio, o cabeçalho exibe o
+agent e o modelo da conversa. Cada mensagem continua a mesma sessão e inclui o rascunho atual, com
+as edições manuais feitas desde a mensagem anterior. Use **Anexar arquivo**, arraste um arquivo para
+a caixa de mensagem ou cole uma imagem para dar contexto ao agent.
+
+Em uma tarefa, o agent sugere mudanças para a própria tarefa. Em uma feature, pode propor várias
+tarefas; em um épico, pode propor features com suas tarefas. Em **Novos itens filhos**, adicione,
+edite ou remova esses rascunhos, mesmo sem usar o assistente. Filhos que já estão no backlog não
+são substituídos.
+
+As sugestões só entram no rascunho quando você as aplica. Se o campo mudou desde o envio, uma
+proposta antiga não o substitui. **Salvar item de trabalho** grava o item e seus novos filhos de
+uma vez, sem delegar execuções nem publicar o backlog. A conversa usa a CLI selecionada e pode
+consumir o plano ou gerar custo. Ao fechar o formulário, a conversa continua no histórico de chats.
