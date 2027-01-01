@@ -44,8 +44,8 @@ async fn ended(mgr: &Manager, task: &Task, turns: u32) -> Task {
 async fn a_tarefa_mostra_a_worktree_em_que_o_agent_entrou_e_volta_quando_ele_sai() {
     let s = Scene::new();
     s.git();
-    let project = s.dir.path().join("cwd").canonicalize().unwrap();
-    let tree = project.join(".claude/worktrees/terceira");
+    let project = av_core::paths::canonicalize(s.dir.path().join("cwd")).unwrap();
+    let tree = project.join(".claude").join("worktrees").join("terceira");
     std::fs::create_dir_all(tree.parent().unwrap()).unwrap();
     let repo = git2::Repository::open(&project).unwrap();
     repo.worktree("terceira", &tree, None).unwrap();
