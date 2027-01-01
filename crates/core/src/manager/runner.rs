@@ -78,6 +78,10 @@ struct Runner {
     scripts_tried: Option<std::time::Instant>,
     /// A CLI informou o contexto neste turno.
     context_seen: bool,
+    /// As medidas do contexto neste turno, para o histórico ([`crate::turn_context`]).
+    meter: crate::turn_context::Meter,
+    /// O que ocupava o contexto no fim do turno, se a CLI respondeu.
+    context_groups: Option<Vec<crate::turn_context::ContextGroup>>,
     /// As janelas do plano que o provedor recusou, sem o agent ter voltado a trabalhar depois disso.
     rejected: Vec<crate::model::UsageLimit>,
     /// A volta depois do limite já foi marcada, com o segundo plano ainda rodando.
@@ -425,6 +429,8 @@ impl Manager {
             scripts_seen: Default::default(),
             scripts_tried: None,
             context_seen: false,
+            meter: Default::default(),
+            context_groups: None,
             rejected: Vec::new(),
             planned_resume: false,
             held_choice: None,
@@ -533,6 +539,7 @@ impl Runner {
             self.task.meter = None;
             self.task.summary = None;
             self.task.context = None;
+            self.meter = Default::default();
             self.emit(EventKind::Notice { text: "Sessão indisponível. Retomando o plano em uma sessão nova.".into() });
             self.save();
             match off_runtime(|| self.mgr.check_plan_running(&self.task)) {
@@ -745,6 +752,7 @@ impl Runner {
         // subida a marca como interrompida (em vez de falha comum, revisão ou nova tentativa).
         if self.mgr.stopping() {
             self.finish_turn().await;
+            self.save_context();
             if let Err(error) = self.mgr.finish_work(&self.task, TaskStatus::Failed) {
                 tracing::error!(task = %id, %error, "não foi possível descartar a declaração de trabalho");
             }
@@ -830,6 +838,10 @@ impl Runner {
                 self.task.model_used = model.clone().or(self.task.model_used.take());
                 self.context_seen |= extras.context.is_some();
                 self.task.context = extras.context.or(self.task.context);
+                // O arquivo da sessão repete a última medida do stream; só conta se não houve nenhuma.
+                if let Some(context) = extras.context.filter(|_| !self.meter.seen()) {
+                    self.meter.measured(context.used);
+                }
                 self.save();
             }
             plan = extras.plan;
@@ -1244,6 +1256,9 @@ impl Runner {
         };
         self.keeps_token = true;
         let outcome = self.live_turn(&handle, &mut rx, spec, program, cancel).await;
+        if self.meter.seen() && !self.mgr.stopping() {
+            self.context_groups = super::session_ops::context_groups(&handle).await;
+        }
         // O processo segue vivo para a próxima mensagem, com o que ele escreveu depois do fim e este turno não leu;
         // se caiu ou foi encerrado, nada acontece.
         handle.detach(rx, claim);
@@ -2280,6 +2295,9 @@ impl Runner {
             self.recoverable = false;
         }
         if let EventKind::Context { used, window } = kind {
+            if let Some(used) = used {
+                self.meter.measured(used);
+            }
             let old = self.task.context;
             if let Some(used) = used.or(old.map(|c| c.used)) {
                 let window = window.or(old.and_then(|c| c.window));
@@ -2348,6 +2366,7 @@ impl Runner {
                     self.turn.resume = Some(session_id.clone());
                 }
                 self.task.session_id = Some(session_id.clone());
+                self.meter.session(session_id);
                 if let Some(model) = model.as_ref().filter(|m| !m.trim().is_empty()) {
                     self.task.model_used = Some(model.clone());
                     self.turn_model = Some(model.clone());
@@ -2394,6 +2413,7 @@ impl Runner {
                 // O custo do turno é calculado no fim dele, em `finish_turn`.
                 changed = true;
             }
+            EventKind::Compacted { before, after, .. } => self.meter.compacted(*before, *after),
             _ => {}
         }
 
@@ -2583,6 +2603,8 @@ impl Runner {
             self.pending.push(TaskEvent { task_id: self.task.id, seq: self.seq, ts: Utc::now(), kind });
         }
         self.flush_events();
+        // Antes do aviso de que o turno acabou: quem o recebe já acha a linha.
+        self.save_context();
         let seq = self.seq + 1;
         // Só o turno que terminou bem pergunta; a falha também deixa texto em `summary`.
         self.task.asking = status.succeeded()
@@ -2591,6 +2613,17 @@ impl Runner {
         self.seq = seq;
         // A próxima da fila não espera o que vem depois do fim do turno.
         self.ticket = None;
+    }
+
+    /// O contexto do turno vai para o histórico de uso. Falhar não muda o turno.
+    fn save_context(&mut self) {
+        let context = self.task.context;
+        let window = context.and_then(|c| c.window);
+        let limit = self.tuning.compaction(self.task.model_used.as_deref().or(self.task.spec.model.as_deref()), window).map(|l| l.tokens);
+        let Some(row) = self.meter.take(&self.task, window, limit, self.context_groups.take()) else { return };
+        if let Err(e) = off_runtime(|| self.mgr.inner.store.save_turn_context(&self.task, row, self.seq)) {
+            tracing::error!(task = %self.task.id, "falha ao gravar o contexto do turno: {e:#}");
+        }
     }
 
     /// O fim do turno que corrige um painel (ADR 0066). O trabalho já estava pronto, e um defeito na tela não o desfaz: se a

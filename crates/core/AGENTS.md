@@ -153,6 +153,8 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   leitura: nunca escreva nessas pastas.** As exceções são o statusline (`statusline.rs`) e ligar as CLIs ao
   agent-vision (`cli_link.rs`), e só a pedido do usuário. `session_folders` olha fora dos projetos só atrás do caminho e da
   data, para o assistente de configuração sugerir pastas (rota só do token mestre).
+- `turn_context.rs` + `store/usage/context.rs`: o contexto por turno (início, pico, fim e composição) no histórico de uso. **Não é o uso, que soma as
+  chamadas**, e a regra do crescimento e da quebra mora só em `ContextTurn::after`. O que a CLI não informou fica nulo.
 - `sessions/subagents.rs` + `manager/cli_subagents.rs` (ADR 0070): os subagentes que a CLI abriu numa tarefa, lidos do histórico a
   partir da sessão dela. **É só para mostrar: não passa pelo índice nem pelo uso**, e um subagente só abre pelo id que saiu da lista.
 - `connections.rs` (ADR 0013): conexões, os servidores MCP do usuário. **A credencial é só referência**

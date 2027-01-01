@@ -84,11 +84,12 @@ uma mensagem e outra da mesma tarefa.
 | Voltar os arquivos a uma mensagem | Sim (30) | Não (31) | Não (32) | Sim (33) |
 | Ramificar a conversa | Sim | Sim | Sim | Sim |
 | Comandos de barra e skills no campo da conversa (`/`) | Sim (34) | Adaptado (35) | Sim (36) | Sim (37) |
-| Trocar o esforço sem reabrir a CLI | Sim | Sim (38) | Sim | Sim (39) |
-| Mandar o comando em andamento para o segundo plano | Sim (40) | Adaptado (41) | Adaptado (42) | Não (43) |
-| Ver o comando em segundo plano e a saída dele | Sim (44) | Sim (45) | Sim | Sim (46) |
-| Parar só um comando em segundo plano | Sim | Sim | Não (47) | Sim |
-| Pasta e branch seguem o agent quando ele troca de worktree | Sim (48) | Não levantado | Não levantado | Não levantado |
+| O que ocupa o contexto, por parte | Sim (38) | Não (39) | Sim (40) | Sim (41) |
+| Trocar o esforço sem reabrir a CLI | Sim | Sim (42) | Sim | Sim (43) |
+| Mandar o comando em andamento para o segundo plano | Sim (44) | Adaptado (45) | Adaptado (46) | Não (47) |
+| Ver o comando em segundo plano e a saída dele | Sim (48) | Sim (49) | Sim | Sim (50) |
+| Parar só um comando em segundo plano | Sim | Sim | Não (51) | Sim |
+| Pasta e branch seguem o agent quando ele troca de worktree | Sim (52) | Não levantado | Não levantado | Não levantado |
 
 1. **Claude Code: Raciocínio aparece enquanto é escrito.** Só o resumo, que o daemon pede à CLI. Conferido com a 2.1.358.
 2. **Codex: Raciocínio aparece enquanto é escrito.** Só o resumo, que é o que a CLI mostra, e com a sessão viva. O daemon o pede quando o seu `config.toml` não escolhe um. Conferido com a 0.179.0 e um provedor de teste.
@@ -127,17 +128,21 @@ uma mensagem e outra da mesma tarefa.
 35. **Codex: Comandos de barra e skills no campo da conversa (`/`).** `/compact`, `/review` e as skills, cada um pelo pedido próprio do `app-server`, só com a sessão viva. O `/review` e o `/compact` foram conferidos só até o turno abrir, sem resposta do modelo.
 36. **Oh My Pi: Comandos de barra e skills no campo da conversa (`/`).** `/compact`, `/context`, `/usage`, as skills, os comandos em arquivo e os prompts de MCP, só com a sessão viva. Os que são código (`/review`) ficam de fora: podem abrir um diálogo que ninguém responde. Conferido com a 19.8.14.
 37. **Antigravity: Comandos de barra e skills no campo da conversa (`/`).** Os da CLI (`/plan`, `/goal`...) e as skills, só com a sessão viva. O `/compact` não funciona por mensagem e fica de fora.
-38. **Codex: Trocar o esforço sem reabrir a CLI.** Vale a partir do turno seguinte. No meio de um turno, a CLI depende de um recurso ainda em desenvolvimento.
-39. **Antigravity: Trocar o esforço sem reabrir a CLI.** O esforço escolhe a variante do modelo, que vai em cada mensagem.
-40. **Claude Code: Mandar o comando em andamento para o segundo plano.** Também passa os subagents que seguram o turno. A CLI só aceita uns segundos depois de o comando começar.
-41. **Codex: Mandar o comando em andamento para o segundo plano.** Uma mensagem curta entra no turno e pede para o agent seguir sem esperar o comando.
-42. **Oh My Pi: Mandar o comando em andamento para o segundo plano.** Uma mensagem curta entra no turno e solta o comando. A CLI também o solta sozinha depois de 60 segundos.
-43. **Antigravity: Mandar o comando em andamento para o segundo plano.** A CLI não tem um pedido para isso, e nem precisa: ela espera um comando por até 10 segundos e o deixa em segundo plano.
-44. **Claude Code: Ver o comando em segundo plano e a saída dele.** Lida do arquivo em que a CLI grava a saída. Um subagent não tem: o trabalho dele aparece na conversa.
-45. **Codex: Ver o comando em segundo plano e a saída dele.** A CLI não manda a primeira linha da saída.
-46. **Antigravity: Ver o comando em segundo plano e a saída dele.** Lida do arquivo em que a CLI grava a saída, na pasta da conversa.
-47. **Oh My Pi: Parar só um comando em segundo plano.** Só dá para cancelar a tarefa, o que encerra o processo da CLI.
-48. **Claude Code: Pasta e branch seguem o agent quando ele troca de worktree.** Pelo `EnterWorktree` e pelo `ExitWorktree`. Um `cd` no comando não conta. Conferido com a 2.1.358.
+38. **Claude Code: O que ocupa o contexto, por parte.** Pelo controle `get_context_usage`, sem chamar o modelo. Conferido com a 2.1.358.
+39. **Codex: O que ocupa o contexto, por parte.** A CLI só informa os totais: não há um pedido que dê a divisão no `app-server` da 0.179.0.
+40. **Oh My Pi: O que ocupa o contexto, por parte.** Pelo comando `get_context_breakdown`, sem chamar o modelo. Conferido com a 19.9.1.
+41. **Antigravity: O que ocupa o contexto, por parte.** O hub a manda com cada chamada ao modelo. Conferido com a 1.6.7.
+42. **Codex: Trocar o esforço sem reabrir a CLI.** Vale a partir do turno seguinte. No meio de um turno, a CLI depende de um recurso ainda em desenvolvimento.
+43. **Antigravity: Trocar o esforço sem reabrir a CLI.** O esforço escolhe a variante do modelo, que vai em cada mensagem.
+44. **Claude Code: Mandar o comando em andamento para o segundo plano.** Também passa os subagents que seguram o turno. A CLI só aceita uns segundos depois de o comando começar.
+45. **Codex: Mandar o comando em andamento para o segundo plano.** Uma mensagem curta entra no turno e pede para o agent seguir sem esperar o comando.
+46. **Oh My Pi: Mandar o comando em andamento para o segundo plano.** Uma mensagem curta entra no turno e solta o comando. A CLI também o solta sozinha depois de 60 segundos.
+47. **Antigravity: Mandar o comando em andamento para o segundo plano.** A CLI não tem um pedido para isso, e nem precisa: ela espera um comando por até 10 segundos e o deixa em segundo plano.
+48. **Claude Code: Ver o comando em segundo plano e a saída dele.** Lida do arquivo em que a CLI grava a saída. Um subagent não tem: o trabalho dele aparece na conversa.
+49. **Codex: Ver o comando em segundo plano e a saída dele.** A CLI não manda a primeira linha da saída.
+50. **Antigravity: Ver o comando em segundo plano e a saída dele.** Lida do arquivo em que a CLI grava a saída, na pasta da conversa.
+51. **Oh My Pi: Parar só um comando em segundo plano.** Só dá para cancelar a tarefa, o que encerra o processo da CLI.
+52. **Claude Code: Pasta e branch seguem o agent quando ele troca de worktree.** Pelo `EnterWorktree` e pelo `ExitWorktree`. Um `cd` no comando não conta. Conferido com a 2.1.358.
 
 <!-- /matriz:hoje -->
 
@@ -158,9 +163,7 @@ Nenhum destes recursos existe no agent-vision. A tabela registra o que já se sa
 
 | Recurso | Claude Code | Codex | Oh My Pi | Antigravity |
 | --- | --- | --- | --- | --- |
-| O que ocupa o contexto, por parte | Falta fazer (1) | Não levantado | Não levantado | Não levantado |
 
-1. **Claude Code: O que ocupa o contexto, por parte.** Controle `get_context_usage`. Respondeu na 2.1.357, com MCP, skills e o resto em separado.
 
 <!-- /matriz:proximos -->
 

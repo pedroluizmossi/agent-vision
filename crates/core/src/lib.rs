@@ -73,6 +73,7 @@ pub mod store;
 pub mod suggestions;
 #[cfg(target_os = "linux")]
 pub mod systemd;
+pub mod turn_context;
 pub mod turn_notes;
 pub mod update;
 pub mod work;

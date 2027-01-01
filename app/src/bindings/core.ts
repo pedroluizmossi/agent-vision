@@ -1105,6 +1105,122 @@ export type ContentSize = { chars: number,
 lines: number, };
 
 /**
+ * Por que não há com o que comparar o turno.
+ */
+export type ContextBreak = "first" | "gap" | "session" | "compacted" | "rewritten";
+
+/**
+ * Uma compactação no turno, com o que a CLI disse dela.
+ */
+export type ContextCompaction = { before: number | null, after: number | null, };
+
+/**
+ * Um grupo do que ocupa o contexto.
+ */
+export type ContextGroup = { kind: ContextPart, 
+/**
+ * O nome que a CLI dá.
+ */
+name: string, tokens: number, 
+/**
+ * Os maiores itens, quando a CLI os separa.
+ */
+items?: Array<ContextItem>, };
+
+/**
+ * Resposta de `GET /api/stats/context`.
+ */
+export type ContextHistory = { 
+/**
+ * Da que mais cresceu para a que menos cresceu.
+ */
+tasks: Array<ContextTask>, 
+/**
+ * Há mais tarefas do que as devolvidas.
+ */
+more_tasks: boolean, 
+/**
+ * Os turnos em ordem, com a composição. Só quando o pedido é de uma tarefa.
+ */
+turns: Array<ContextTurn>, };
+
+/**
+ * Uma parte de um grupo, como uma ferramenta ou uma skill.
+ */
+export type ContextItem = { name: string, tokens: number, };
+
+/**
+ * O que um grupo da composição é, com o mesmo nome em todas as CLIs.
+ */
+export type ContextPart = "system_prompt" | "tools" | "mcp" | "skills" | "memory" | "subagents" | "plugins" | "messages" | "other";
+
+/**
+ * Uma tarefa na lista das que mais crescem, só com os turnos do filtro.
+ */
+export type ContextTask = { task_id: string, 
+/**
+ * O título, ou o começo do pedido. Nulo: a tarefa foi apagada.
+ */
+title: string | null, project: UsageProject, agent: AgentKind, 
+/**
+ * O modelo, a janela e o limite do último turno.
+ */
+model: string | null, window: number | null, limit: number | null, turns: number, 
+/**
+ * A soma do crescimento dos turnos que se comparam com o anterior. Nulo: nenhum se compara.
+ */
+growth: number | null, 
+/**
+ * O turno que mais cresceu.
+ */
+largest_growth: number | null, peak: number | null, end: number | null, compactions: number, 
+/**
+ * Algum turno foi refeito a partir do log.
+ */
+reconstructed: boolean, last_at: string, };
+
+/**
+ * Um turno com o quanto o contexto cresceu desde o anterior, ou por que isso não se compara.
+ */
+export type ContextTurn = { growth: number | null, break_reason: ContextBreak | null, task_id: string, turn: number, session_id: string | null, project: UsageProject, agent: AgentKind, model: string | null, preset_id: string | null, 
+/**
+ * O fim do turno.
+ */
+at: string, 
+/**
+ * A primeira medida do turno; se ele começou por uma compactação, o que havia antes dela.
+ */
+start: number | null, 
+/**
+ * O maior valor do turno, contando o de antes de cada compactação.
+ */
+peak: number | null, 
+/**
+ * A última medida. Nulo também depois de uma compactação que a CLI não mediu.
+ */
+end: number | null, window: number | null, 
+/**
+ * Até onde a conversa cresce antes de a CLI compactar.
+ */
+limit: number | null, 
+/**
+ * Quantas vezes a CLI mediu o contexto: em geral, uma por chamada ao modelo.
+ */
+measures: number | null, compactions: Array<ContextCompaction>, 
+/**
+ * Entre o turno anterior e o fim deste a conversa foi refeita: voltou a uma mensagem ou foi compactada.
+ */
+rewritten: boolean, 
+/**
+ * Refeito a partir do log: `start` e `measures` se perderam, e `peak` é só um mínimo.
+ */
+reconstructed: boolean, 
+/**
+ * O que ocupava o contexto no fim do turno. Nulo: a CLI não informou, ou esta leitura não traz a composição.
+ */
+groups: Array<ContextGroup> | null, };
+
+/**
  * Quanto da janela do modelo a conversa ocupa. Sem `window`, a CLI não disse o tamanho.
  */
 export type ContextUse = { used: number, window?: number, 
@@ -4757,6 +4873,47 @@ export type TriggerAction = "run" | "workflow";
  * Quando um gatilho dispara.
  */
 export type TriggerEvent = "pull_opened" | "pull_updated" | "pull_merged" | "checks_failed" | "checks_passed" | "task_failed" | "work_item_added" | "plugin_event";
+
+/**
+ * O contexto de um turno de uma tarefa. Campo nulo: a CLI não informou.
+ */
+export type TurnContext = { task_id: string, turn: number, session_id: string | null, project: UsageProject, agent: AgentKind, model: string | null, preset_id: string | null, 
+/**
+ * O fim do turno.
+ */
+at: string, 
+/**
+ * A primeira medida do turno; se ele começou por uma compactação, o que havia antes dela.
+ */
+start: number | null, 
+/**
+ * O maior valor do turno, contando o de antes de cada compactação.
+ */
+peak: number | null, 
+/**
+ * A última medida. Nulo também depois de uma compactação que a CLI não mediu.
+ */
+end: number | null, window: number | null, 
+/**
+ * Até onde a conversa cresce antes de a CLI compactar.
+ */
+limit: number | null, 
+/**
+ * Quantas vezes a CLI mediu o contexto: em geral, uma por chamada ao modelo.
+ */
+measures: number | null, compactions: Array<ContextCompaction>, 
+/**
+ * Entre o turno anterior e o fim deste a conversa foi refeita: voltou a uma mensagem ou foi compactada.
+ */
+rewritten: boolean, 
+/**
+ * Refeito a partir do log: `start` e `measures` se perderam, e `peak` é só um mínimo.
+ */
+reconstructed: boolean, 
+/**
+ * O que ocupava o contexto no fim do turno. Nulo: a CLI não informou, ou esta leitura não traz a composição.
+ */
+groups: Array<ContextGroup> | null, };
 
 /**
  * O que a tarefa lembra entre os turnos, para comparar e para não repetir um aviso. Grava quem grava o andamento.

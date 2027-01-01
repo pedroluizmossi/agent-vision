@@ -80,6 +80,16 @@ impl Manager {
         Ok(self.inner.store.usage_history(filter)?)
     }
 
+    /// O contexto por turno: as tarefas que mais crescem no período e, com `task`, a série dela ([`crate::turn_context`]).
+    pub fn context_history(&self, filter: &crate::store::HistoryFilter, task: Option<Uuid>) -> Result<crate::turn_context::ContextHistory> {
+        Ok(self.inner.store.context_history(filter, task)?)
+    }
+
+    /// Refaz pelo log o contexto dos turnos de antes do histórico dele, uma vez por banco. Devolve quantos gravou.
+    pub fn backfill_turn_context(&self) -> Result<usize> {
+        Ok(self.inner.store.backfill_turn_context()?)
+    }
+
     pub fn usage_export(&self, filter: &crate::store::HistoryFilter, sep: char) -> Result<String> {
         Ok(self.inner.store.usage_export(filter, sep)?)
     }

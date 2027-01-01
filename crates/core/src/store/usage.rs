@@ -13,6 +13,7 @@ use crate::model::{AgentKind, ModelPrice, Task, TaskStatus, TokenUsage, UsageRow
 
 use super::{Store, agent_of, has_column, has_setting, utc};
 
+mod context;
 mod csv;
 mod cumulative;
 mod query;
@@ -339,6 +340,7 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
              PRIMARY KEY (agent, id, at)
          );"
     )?;
+    context::init(conn)?;
     if !has_column(conn, "usage_session_cursors", "floor")? {
         conn.execute("ALTER TABLE usage_session_cursors ADD COLUMN floor INTEGER", [])?;
     }

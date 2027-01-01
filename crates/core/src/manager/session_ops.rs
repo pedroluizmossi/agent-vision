@@ -23,11 +23,14 @@ use crate::adapters::ops::{self, CodexSide, McpServer, Target};
 use crate::features::Feature;
 use crate::model::{AgentKind, Autonomy, BusMessage, EventKind, Task, TaskEvent, TaskStatus, WarmOutcome, WorktreeState};
 use crate::store::off_runtime;
+use crate::turn_context::ContextGroup;
 
 /// Prazo de um pedido que a CLI responde sem chamar o modelo.
 const QUERY_TIMEOUT: Duration = Duration::from_secs(20);
 /// Prazo de uma pergunta paralela, que chama o modelo.
 const SIDE_TIMEOUT: Duration = Duration::from_secs(180);
+/// Prazo da composição do contexto: o turno já acabou, e o fim dele espera por ela.
+const CONTEXT_TIMEOUT: Duration = Duration::from_millis(500);
 /// Maior pergunta paralela, em caracteres.
 const MAX_QUESTION: usize = 8_000;
 
@@ -97,6 +100,19 @@ pub(super) async fn mcp_of(handle: &LiveHandle) -> std::result::Result<Vec<McpSe
     let (agent, thread) = (handle.agent(), handle.thread_id());
     let answer = handle.query(move |rid| ops::mcp_line(agent, rid, thread.as_deref()).unwrap_or_default(), QUERY_TIMEOUT).await?;
     Ok(ops::mcp_servers(agent, &answer))
+}
+
+/// O que ocupa o contexto agora, pelas contas da CLI. `None`: ela não informa, não respondeu no prazo ou já saiu.
+pub(super) async fn context_groups(handle: &LiveHandle) -> Option<Vec<ContextGroup>> {
+    let agent = handle.agent();
+    ops::context_line(agent, "")?;
+    match handle.query(move |rid| ops::context_line(agent, rid).unwrap_or_default(), CONTEXT_TIMEOUT).await {
+        Ok(answer) => ops::context_groups(agent, &answer),
+        Err(reason) => {
+            tracing::debug!(agent = agent.as_str(), "a CLI não disse o que ocupa o contexto: {reason}");
+            None
+        }
+    }
 }
 
 impl Manager {
