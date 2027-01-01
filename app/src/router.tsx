@@ -37,7 +37,7 @@ import { SkillActionHost } from "@/components/SkillActionHost";
 import { PackageActionHost } from "@/components/store/PackageActionHost";
 import { TrialBar } from "@/components/store/TrialBar";
 import { PackageArtContext } from "@/lib/package-art";
-import { PackageShellContext, usePackageLook, usePackageUpdates } from "@/lib/packages";
+import { PackageShellContext, usePackageLook, useMovedMascots, usePackageUpdates } from "@/lib/packages";
 import { PluginAdminActionHost } from "@/components/PluginAdminActionHost";
 import { ApiTokenActionHost } from "@/components/ApiTokenActionHost";
 import { ServiceActionHost } from "@/components/ServiceActionHost";
@@ -193,6 +193,7 @@ function AppShell() {
   useNoticeOpener();
   useProviders();
   const storeUpdates = usePackageUpdates(settings, connection === "online");
+  useMovedMascots(local, connection === "online");
   const layout = useLayout();
   const pluginWindows = usePluginWindows(settings, updateSettings);
   const pluginNavDrag = usePluginNavDrag((key) => pluginWindows.navigation.find((a) => a.key === key)?.nav);

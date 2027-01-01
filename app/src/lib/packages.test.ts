@@ -6,7 +6,7 @@ import { roundedColor, themeCss, THEME_VARS, themeVars, type ThemeColors } from 
 import { loadArt, packagesInUse, packageViews, patchFor, patchWithout } from "./packages";
 import { buildMascot, SKIN_SPECS } from "./skins";
 import { fitTogether } from "./store-page";
-import { DEFAULT_SETTINGS, parseUserSettings } from "./user-settings";
+import { DEFAULT_SETTINGS, loadUserSettings, parseUserSettings, saveUserSettings } from "./user-settings";
 
 const name = { pt: "Neve", en: "Snow" };
 const colors: ThemeColors = Object.fromEntries(Object.keys(THEME_VARS).map((key) => [key, ["oklch(0.9 0.01 240)", "oklch(0.2 0.02 250)"]]));
@@ -32,6 +32,19 @@ test("as preferências guardam um item da loja e recusam um malformado", () => {
   expect(good).toMatchObject({ preset: "pkg:snow-theme/snow", liveSkin: "pkg:space-skin/space", companion: "pkg:axolotl-mascot/axolotl", cliMascots: { codex: "pkg:axolotl-mascot/axolotl" } });
   const bad = read({ preset: 'pkg:a/b"]', liveSkin: "pkg:A/b", companion: "pkg:x", cliMascots: { codex: "pkg:x" } });
   expect(bad).toMatchObject({ preset: DEFAULT_SETTINGS.preset, liveSkin: DEFAULT_SETTINGS.liveSkin, companion: DEFAULT_SETTINGS.companion, cliMascots: {} });
+});
+
+test("os mascotes que foram para a loja mudam de endereço, e quem usava Um por CLI fica com os mesmos", () => {
+  expect(parseUserSettings({ companion: "cat", cliMascots: { codex: "fox", omp: "owl", agy: "dragao" } }))
+    .toMatchObject({ companion: "pkg:cat-mascot/cat", cliMascots: { codex: "pkg:fox-mascot/fox", omp: "owl" } });
+  // Em pixel art, o desenho é outro item do pacote.
+  expect(parseUserSettings({ companion: "bee", liveSkin: "pixel" }).companion).toBe("pkg:bee-mascot/bee-pixel");
+  const team = { claude_code: "pkg:cat-mascot/cat", codex: "pkg:fox-mascot/fox", agy: "pkg:robot-mascot/robot" };
+  expect(parseUserSettings({ companion: "cli", cliMascots: { codex: "fox" } }).cliMascots).toEqual(team);
+  // Só na primeira vez: depois, quem volta uma CLI para a coruja não recebe o antigo de novo.
+  saveUserSettings({ ...DEFAULT_SETTINGS, companion: "cli" });
+  expect(loadUserSettings()).toMatchObject({ companion: "cli", cliMascots: {} });
+  localStorage.clear();
 });
 
 test("um tema só põe no CSS as variáveis dele, e uma cor fora do formato derruba o tema inteiro", () => {

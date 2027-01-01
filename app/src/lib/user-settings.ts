@@ -54,8 +54,13 @@ export const TOOL_IMAGES = ["inline", "inside"] as const;
 export const MCP_APPS = ["line", "full", "off"] as const;
 export const TOOL_IMAGE_SIZES = ["small", "large"] as const;
 /** O antigo `inline` (uma linha por edição, o padrão até a 0.35) não vale mais: quem não escolheu passa para `block`. */
-/** Os mascotes do companheiro; o desenho de cada um fica em `components/companion/mascots.tsx`. */
-export const MASCOTS = ["robot", "cat", "octopus", "owl", "fox", "turtle", "bee"] as const;
+/** Os mascotes que vêm com o app; o desenho fica em `components/companion/mascots.tsx`. Os outros são da loja. */
+export const MASCOTS = ["owl"] as const;
+/** Os que vinham com o app até a 0.45.0 e foram para a loja. Quem usava um deles o recebe de volta (`useMovedMascots`). */
+const MOVED_MASCOTS = ["robot", "cat", "octopus", "fox", "turtle", "bee"] as const;
+/** Quem aparecia em **Um por CLI** antes da mudança. */
+const MOVED_TEAM: CliMascots = { claude_code: "pkg:cat-mascot/cat", codex: "pkg:octopus-mascot/octopus", agy: "pkg:robot-mascot/robot" };
+export const isMovedPackage = (pkg: string) => MOVED_MASCOTS.some((mascot) => pkg === `${mascot}-mascot`);
 export const COMPANIONS = ["off", "cli", ...MASCOTS] as const;
 export const TOOL_DIFFS = ["block", "each", "inside"] as const;
 export const CONVERSATION_INDEX = ["auto", "compact", "off"] as const;
@@ -685,8 +690,8 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     detailDensity: oneOf(["inherit", ...DENSITIES] as const, values.detailDensity, d.detailDensity),
     planOpen: bool(values.planOpen, d.planOpen),
     commandOutput: bool(values.commandOutput, d.commandOutput),
-    companion: isPackageItem(values.companion) ? values.companion : oneOf(COMPANIONS, values.companion, d.companion),
-    cliMascots: readCliMascots(values.cliMascots),
+    companion: readMascot(values.companion, values.liveSkin) ?? oneOf(COMPANIONS, values.companion, d.companion),
+    cliMascots: readCliMascots(values),
     detailsOpen: bool(values.detailsOpen, bool(readValue("av.layout.chatDetails"), d.detailsOpen)),
     detailIdentity: bool(values.detailIdentity, d.detailIdentity),
     detailModelId: bool(values.detailModelId, d.detailModelId),
@@ -837,9 +842,24 @@ function readModels(value: unknown): Partial<Record<AgentKind, string>> {
   return out;
 }
 
-function readCliMascots(value: unknown): CliMascots {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  return Object.fromEntries(Object.entries(value).filter(([agent, mascot]) => isAgentKind(agent) && (isPackageItem(mascot) || (MASCOTS as readonly unknown[]).includes(mascot))));
+/** O mascote gravado, com os que foram para a loja no endereço de agora. `undefined` num que não existe. */
+function readMascot(value: unknown, skin: unknown): Mascot | undefined {
+  if (isPackageItem(value) || isOneOf(MASCOTS, value)) return value;
+  if (!isOneOf(MOVED_MASCOTS, value)) return undefined;
+  // No visual Pixel art, ele aparecia em pixel art: na loja, esse desenho é outro item do mesmo pacote.
+  return `pkg:${value}-mascot/${value}${skin === "pixel" ? "-pixel" : ""}`;
+}
+
+function readCliMascots({ cliMascots, companion, liveSkin, mascotsFrom }: Partial<Record<string, unknown>>): CliMascots {
+  const saved = cliMascots && typeof cliMascots === "object" && !Array.isArray(cliMascots) ? Object.entries(cliMascots) : [];
+  const chosen = Object.fromEntries(saved.flatMap(([agent, value]) => {
+    const mascot = readMascot(value, liveSkin);
+    return isAgentKind(agent) && mascot ? [[agent, mascot]] : [];
+  }));
+  // Quem já usava Um por CLI continua com os mesmos. Depois da primeira gravação, vale só o que está escolhido.
+  if (companion !== "cli" || mascotsFrom === MASCOTS_FROM) return chosen;
+  const team = liveSkin === "pixel" ? Object.fromEntries(Object.entries(MOVED_TEAM).map(([agent, mascot]) => [agent, `${mascot}-pixel`])) : MOVED_TEAM;
+  return { ...team, ...chosen };
 }
 
 /** Só avatares bem formados; o que o app não conhece (arte de outra versão) cai no padrão ao mostrar (`shownAvatar`). */
@@ -858,11 +878,13 @@ function readCliFaces(value: unknown): Partial<Record<AgentKind, Avatar>> {
   return out;
 }
 
+/** Gravado junto das preferências: os mascotes delas já são os da loja. */
+const MASCOTS_FROM = "store";
 /** Os padrões de execução moram no daemon (ADR 0065, `lib/run-choice.ts`). */
 const RUN_KEYS = ["agent", "defaultModels", "claudeAccount"] as const;
 
 export function saveUserSettings(settings: UserSettings) {
-  const next: Record<string, unknown> = { ...settings };
+  const next: Record<string, unknown> = { ...settings, mascotsFrom: MASCOTS_FROM };
   for (const key of RUN_KEYS) delete next[key];
   localStorage.setItem(KEY, JSON.stringify(next));
 }

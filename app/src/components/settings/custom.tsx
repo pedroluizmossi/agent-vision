@@ -21,7 +21,7 @@ import { SkinCompanion } from "@/components/companion/SkinCompanion";
 import { AvatarButton } from "@/components/AvatarPicker";
 import { CLI_FACE } from "@/lib/agent-faces";
 import { AGENT_BRAND } from "@/lib/brands";
-import { CLI_MASCOT, mascotOf } from "@/lib/companion";
+import { DEFAULT_MASCOT, mascotOf } from "@/lib/companion";
 import { KeymapSettings } from "@/components/KeymapSettings";
 import { DndButton } from "@/components/DndButton";
 import { useAgents, usePresets } from "@/lib/daemon";
@@ -745,7 +745,7 @@ function CliMascotsPicker({ settings, update, label, description }: CustomProps)
                 <SearchSelect value={mascot} label={AGENT_LABEL[agent]} items={items} disabled={settings.companion !== "off" && settings.companion !== "cli"}
                   onChange={(next) => {
                     const { [agent]: _old, ...others } = settings.cliMascots;
-                    update({ cliMascots: next === CLI_MASCOT[agent] ? others : { ...others, [agent]: next } });
+                    update({ cliMascots: next === DEFAULT_MASCOT ? others : { ...others, [agent]: next } });
                   }} />
               </span>
             </div>

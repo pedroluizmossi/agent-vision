@@ -23,12 +23,10 @@ test("parado, ele descansa, a não ser que espere você ou tenha falhado", () =>
   expect(companionMood("failed", null, false)).toBe("failed");
 });
 
-test("Um por CLI dá um mascote diferente a cada uma; escolhido um, ele vale para todas", () => {
+test("Um por CLI usa o mascote escolhido de cada uma, e a coruja em quem não tem; escolhido um só, ele vale para todas", () => {
   const agents = ["claude_code", "codex", "omp", "agy"] as const;
-  expect(new Set(agents.map((agent) => mascotOf("cli", agent, {}))).size).toBe(agents.length);
-  expect(agents.map((agent) => mascotOf("owl", agent, { codex: "fox" }))).toEqual(["owl", "owl", "owl", "owl"]);
-  // O time do usuário troca só quem ele escolheu.
-  expect(agents.map((agent) => mascotOf("cli", agent, { codex: "fox", agy: "bee" }))).toEqual(["cat", "fox", "owl", "bee"]);
+  expect(agents.map((agent) => mascotOf("owl", agent, { codex: "pkg:fox-mascot/fox" }))).toEqual(["owl", "owl", "owl", "owl"]);
+  expect(agents.map((agent) => mascotOf("cli", agent, { codex: "pkg:fox-mascot/fox", agy: "pkg:bee-mascot/bee" }))).toEqual(["owl", "pkg:fox-mascot/fox", "owl", "pkg:bee-mascot/bee"]);
 });
 
 const at = (minute: number) => `2026-12-01T00:0${minute}:00.000Z`;

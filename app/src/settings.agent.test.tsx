@@ -329,15 +329,20 @@ test("o companheiro do campo começa desligado e é escolhido pelo mascote", asy
   openTab("Conversa");
   const pick = (name: string) => within(screen.getByRole("radiogroup", { name: "Companheiro no campo da conversa" })).getByRole("radio", { name });
   expect(pick("Desligado").getAttribute("aria-checked")).toBe("true");
-  fireEvent.click(pick("Polvo"));
-  await waitFor(() => expect(loadUserSettings().companion).toBe("octopus"));
+  fireEvent.click(pick("Coruja"));
+  await waitFor(() => expect(loadUserSettings().companion).toBe("owl"));
   fireEvent.click(pick("Um por CLI"));
   await waitFor(() => expect(loadUserSettings().companion).toBe("cli"));
-  localStorage.setItem("av.settings", JSON.stringify({ companion: "dragao", cliMascots: { codex: "dragao", gemini: "cat", omp: "bee" } }));
-  expect(loadUserSettings()).toMatchObject({ companion: "off", cliMascots: { omp: "bee" } });
+  localStorage.setItem("av.settings", JSON.stringify({ companion: "dragao", cliMascots: { codex: "dragao", gemini: "owl", omp: "owl" } }));
+  expect(loadUserSettings()).toMatchObject({ companion: "off", cliMascots: { omp: "owl" } });
 });
 
-test("cada CLI ganha o mascote escolhido, e voltar ao dela apaga a escolha", async () => {
+test("cada CLI ganha o mascote escolhido, e voltar à coruja apaga a escolha", async () => {
+  const name = { pt: "Raposa", en: "Fox" };
+  vi.spyOn(api, "packages").mockResolvedValue([{
+    id: "fox-mascot", version: "1.0.0", sha256: "f1", name, summary: name, author: "ana", license: "MIT", installed_at: "2027-01-01T00:00:00Z",
+    items: [{ id: "fox", name, type: "mascot", path: "", spec: { art: "fox.png", size: [1, 1], moods: ["resting"] } }],
+  }]);
   await openSettings();
   openTab("Conversa");
   const group = () => screen.getByRole("group", { name: "Mascote de cada CLI" });
@@ -346,8 +351,7 @@ test("cada CLI ganha o mascote escolhido, e voltar ao dela apaga a escolha", asy
     fireEvent.click(await screen.findByRole("option", { name }));
   };
   await pick("Raposa");
-  await waitFor(() => expect(loadUserSettings().cliMascots).toEqual({ codex: "fox" }));
-  expect(group().querySelector("[data-mascot=fox]")).toBeTruthy();
-  await pick("Polvo");
+  await waitFor(() => expect(loadUserSettings().cliMascots).toEqual({ codex: "pkg:fox-mascot/fox" }));
+  await pick("Coruja");
   await waitFor(() => expect(loadUserSettings().cliMascots).toEqual({}));
 });

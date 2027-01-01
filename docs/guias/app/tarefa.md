@@ -256,9 +256,12 @@ lateral, na paleta e nas abas do painel. Vazio volta à primeira linha.
 
 ### Companheiro no campo
 
-**Companheiro no campo da conversa**, em Configurações → Conversa, põe um mascote em cima do campo: robô, gato,
-polvo, coruja, raposa, tartaruga ou abelha, com a cor da CLI num detalhe. Vem desligado. Em **Um por CLI**, o Claude Code é o gato,
-o Codex é o polvo, o Oh My Pi é a coruja e o Antigravity é o robô; troque qualquer um em **Mascote de cada CLI**, logo abaixo.
+**Companheiro no campo da conversa**, em Configurações → Conversa, põe um mascote em cima do campo. Vem desligado. O app traz a coruja,
+com a cor da CLI num detalhe, e a [Loja](loja.md) tem os outros: a coleção **Mascotes de sempre** instala o robô, o gato, o polvo, a raposa, a tartaruga e a
+abelha de uma vez. Em **Um por CLI**, escolha quem é quem em **Mascote de cada CLI**, logo abaixo; a CLI sem escolha fica com a coruja.
+
+Até a 0.45.0, todos vinham com o app. Se você usava um deles, o app o instala pela Loja ao atualizar. Sem internet, ou com a procura da Loja desligada, a coruja
+fica no lugar.
 Ele troca o ícone da linha de estado por um gesto; o texto, o tempo e os botões da linha continuam.
 
 - **Trabalhando:** ele pensa, digita (na resposta e nas edições), usa a lupa (leituras e buscas) ou martela (comandos). Pesca
@@ -270,7 +273,7 @@ Ele troca o ícone da linha de estado por um gesto; o texto, o tempo e os botõe
   bloco das que deram certo. Numa coluna estreita os blocos somem.
 - **Mascotes menores:** um por subagente da CLI trabalhando, até três.
 
-O companheiro usa o mesmo visual do [Mundo](ao-vivo.md#mundo): em **Pixel art**, ele também aparece em pixel art. A opção é **Visual do
+A coruja usa o mesmo visual do [Mundo](ao-vivo.md#mundo): em **Pixel art**, ela também aparece em pixel art. A opção é **Visual do
 Mundo e do companheiro**, em Configurações → Trabalho → Monitoramento. Um mascote da [Loja](loja.md) tem o próprio desenho em qualquer
 visual e entra nas mesmas listas. Se ele não traz um dos gestos, trabalha ou descansa no lugar dele.
 

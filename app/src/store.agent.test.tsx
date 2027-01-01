@@ -293,6 +293,20 @@ test("o ícone da loja vai ao cabeçalho, à aba e à janela, e o tema dele é s
   }
 });
 
+test("quem usava um mascote que foi para a loja o recebe de volta, e removê-lo não o traz outra vez", async () => {
+  const items: PackageItem[] = [{ ...axoItems[0]!, id: "cat", name: both("Gato", "Cat") } as PackageItem];
+  store = view([{ ...axolotl, id: "cat-mascot", sha256: "c1", name: both("Gato", "Cat"), items }, { ...axolotl, id: "fox-mascot", sha256: "f1" }]);
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", companion: "cat" }));
+  open("/store?tab=installed");
+  await waitFor(() => expect(api.installPackage).toHaveBeenCalledWith({ id: "cat-mascot", sha256: "c1", language: "pt", replace: [] }));
+  expect(api.installPackage).toHaveBeenCalledTimes(1);
+  expect(within(await card("Gato")).getByText("Em uso")).toBeTruthy();
+  press(await card("Gato"), "Remover");
+  press(await screen.findByRole("alertdialog", { name: "Remover Gato?" }), "Remover");
+  await waitFor(() => expect(saved().companion).toBe("off"));
+  expect(api.installPackage).toHaveBeenCalledTimes(1);
+});
+
 test("com a opção ligada, a versão nova entra sozinha; sem ela, a loja só avisa", async () => {
   here = [asInstalled(snow)];
   store = view([{ ...snow, version: "1.1.0", sha256: "s2", update: true }]);

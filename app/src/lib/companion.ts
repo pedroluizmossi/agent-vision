@@ -15,12 +15,12 @@ export type CompanionMood =
   /** Devia estar trabalhando, mas parou de dar sinal: cochilou. */
   | "stalled";
 
-/** O mascote de cada CLI até o usuário escolher outro: em **Um por CLI**, ele diz quem trabalha antes de qualquer texto. */
-export const CLI_MASCOT: Record<AgentKind, BuiltinMascot> = { claude_code: "cat", codex: "octopus", omp: "owl", agy: "robot" };
+/** O mascote de uma CLI até o usuário escolher outro. */
+export const DEFAULT_MASCOT: BuiltinMascot = "owl";
 
-/** `chosen` é o time do usuário (`cliMascots`); a CLI sem escolha fica com o dela. */
+/** `chosen` é o time do usuário (`cliMascots`); a CLI sem escolha fica com o mascote do app. */
 export const mascotOf = (choice: Exclude<CompanionChoice, "off">, agent: AgentKind, chosen: CliMascots): Mascot =>
-  choice === "cli" ? chosen[agent] ?? CLI_MASCOT[agent] : choice;
+  choice === "cli" ? chosen[agent] ?? DEFAULT_MASCOT : choice;
 
 const TOOL_MOOD: Record<WorkKind, CompanionMood> = {
   command: "command", edit: "writing", read: "reading", search: "reading", web: "reading", thinking: "thinking", other: "working",

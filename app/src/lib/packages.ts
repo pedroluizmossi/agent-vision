@@ -9,7 +9,7 @@ import { classOf, isPackageItem, packageItemId, packageOf, type PackageType } fr
 import { applyPackageThemes, saveBootTheme, themeCss, type PackageTheme } from "@/lib/package-themes";
 import { PLUGINS_KEY } from "@/lib/plugins";
 import { buildMascot, buildPackageSkin, setPackageSkins, type MascotSheet, type MascotSpec, type Skin, type SkinSpec } from "@/lib/skins";
-import { DEFAULT_SETTINGS, type UserSettings } from "@/lib/user-settings";
+import { DEFAULT_SETTINGS, isMovedPackage, type UserSettings } from "@/lib/user-settings";
 import { WORKFLOWS_KEY } from "@/lib/workflows";
 
 export const PACKAGES_KEY = ["packages"] as const;
@@ -294,6 +294,26 @@ export function usePackageLook(saved: UserSettings) {
   }, [qc]);
   const stop = useCallback(() => setTrial(null), []);
   return { settings, art, shell: useMemo((): PackageShell => ({ trial, start, stop }), [trial, start, stop]) };
+}
+
+/**
+ * Instala os mascotes que vinham com o app e a pessoa já usava, para ela não ficar sem. Uma tentativa por pacote a cada abertura; sem rede,
+ * fica para a próxima. `saved` são as preferências gravadas: uma prévia não instala nada.
+ */
+export function useMovedMascots(saved: UserSettings, online: boolean) {
+  const { data: here } = usePackages();
+  const missing = [...packagesInUse(saved)].filter((pkg) => isMovedPackage(pkg) && here && !here.some((other) => other.id === pkg));
+  const store = useQuery({ ...storeQuery, enabled: online && saved.storeCheck && missing.length > 0 }).data;
+  const install = useInstallPackage().mutate;
+  const language = storeLanguage(useTranslation().i18n.language);
+  const tried = useRef(new Set<string>());
+  useEffect(() => {
+    for (const { id, sha256, needs_app } of store?.packages ?? []) {
+      if (needs_app || !missing.includes(id) || tried.current.has(id)) continue;
+      tried.current.add(id);
+      install({ id, sha256, language, replace: [] });
+    }
+  });
 }
 
 const CHECK_EVERY_MS = 6 * 60 * 60_000;
