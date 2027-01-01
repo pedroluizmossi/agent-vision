@@ -60,7 +60,7 @@ export function DetailMenu() {
             <SelectContent>{densities.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
           </Select>
         </div>
-        <Button onClick={() => update(resetPatch(SETTINGS.filter(def => def.block === "details")))}>
+        <Button onClick={() => update(resetPatch(SETTINGS.filter(def => def.topic === "details")))}>
           {t("details.reset")}
         </Button>
       </PopoverContent>

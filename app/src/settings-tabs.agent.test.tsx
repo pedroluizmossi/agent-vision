@@ -210,6 +210,7 @@ test("ferramentas na conversa: blocos fechados por padrão, abertos pela aba Con
   }
   await screen.findByRole("dialog", { name: "Configurações" });
   openTab("Conversa");
+  openTab("Resultado das ferramentas");
   {
     const result = await agent.act({ steps: [{ ref: "Ferramentas na conversa", action: "setValue", args: ["Abertas"] }] });
     expect(result.ok, result.error?.message).toBe(true);
@@ -231,6 +232,7 @@ test("imagens das ferramentas: na conversa por padrão, dentro da ferramenta pel
   }
   await screen.findByRole("dialog", { name: "Configurações" });
   openTab("Conversa");
+  openTab("Resultado das ferramentas");
   {
     const result = await agent.act({ steps: [{ ref: "Imagens das ferramentas", action: "setValue", args: ["Dentro da ferramenta"] }] });
     expect(result.ok, result.error?.message).toBe(true);
@@ -255,6 +257,7 @@ test("edições do agent: no bloco por padrão, dentro da ferramenta pela aba Co
   }
   await screen.findByRole("dialog", { name: "Configurações" });
   openTab("Conversa");
+  openTab("Resultado das ferramentas");
   {
     const result = await agent.act({ steps: [{ ref: "Edições do agent", action: "setValue", args: ["Dentro da ferramenta"] }] });
     expect(result.ok, result.error?.message).toBe(true);

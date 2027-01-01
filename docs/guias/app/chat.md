@@ -90,7 +90,7 @@ mensagem em que você parou, seja chat, tarefa ou sessão local.
 Se o agent demorar mais de 20 segundos para iniciar na primeira mensagem, aparece um aviso acima do
 campo. O tempo começa quando o pedido sai da fila e vai até a abertura da sessão ou o primeiro sinal
 de atividade do agent. O aviso mostra a duração até o próximo turno. Para mudar o prazo ou desligar o
-aviso, abra **Configurações → Monitoramento → Avisar de inicialização lenta**.
+aviso, abra **Configurações → Trabalho → Acompanhamento → Avisar de inicialização lenta**.
 
 ## Por dentro do Chat
 
@@ -124,7 +124,7 @@ o contexto do momento em que ela entrou na fila.
 ## Painéis na resposta
 
 O agent pode montar tabelas, gráficos e formulários dentro da resposta. É experimental e vem ligado:
-desligue em **Configurações → Conversa** e veja [Painéis montados pelo agent](../../referencia/paineis.md).
+desligue em **Configurações → Conversa → Ajudas e mascotes** e veja [Painéis montados pelo agent](../../referencia/paineis.md).
 
 ## Detalhes da conversa
 
@@ -216,7 +216,7 @@ tarefa** leva a árvore inteira para a lista de tarefas.
   um numa linha com as edições dele somadas; clique no arquivo, ou use Enter, para abrir os diffs dos trechos trocados
   (ou o arquivo novo), com até 400 linhas cada. As linhas iguais dos dois lados aparecem como contexto e não entram na
   contagem. No Claude Code, reescrever um arquivo que já existia mostra só o que mudou. A edição que falhou fica dentro da
-  ferramenta. **Edições do agent**, em Configurações → Conversa, também mostra uma linha por edição na conversa, com o bloco
+  ferramenta. **Edições do agent**, em Configurações → Conversa → Resultado das ferramentas, também mostra uma linha por edição na conversa, com o bloco
   fechado, ou põe o diff só dentro da ferramenta. No fim do turno (na sessão local, no fim de cada resposta), um único **Mudou N arquivos**, recolhido,
   junta todos os arquivos do turno com o total de linhas a mais e a menos; aberto, lista cada arquivo com o caminho
   relativo à pasta da conversa (a worktree, o repositório ou a pasta da tarefa; fora delas, o caminho inteiro) e as

@@ -30,7 +30,7 @@ aparece diretamente na barra.
 | Opção | Onde fica | Padrão |
 | --- | --- | --- |
 | **Botão de atividade no cabeçalho** | Configurações → Geral | ligado |
-| **Jobs em segundo plano no mural Ao vivo**: um painel com o andamento e o botão de cancelar | Configurações → Monitoramento | ligado |
+| **Jobs em segundo plano no mural Ao vivo**: um painel com o andamento e o botão de cancelar | Configurações → Trabalho → Acompanhamento | ligado |
 | **Jobs em segundo plano na barra lateral**: acima dos projetos, só enquanto rodam | Configurações → Barra lateral | desligado |
 | **Avisar quando um job em segundo plano terminar** | Configurações → Notificações ([Notificações](notificacoes.md#o-que-avisar)) | ligado |
 

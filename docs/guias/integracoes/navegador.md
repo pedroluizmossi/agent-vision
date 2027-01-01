@@ -9,7 +9,7 @@ Clique em **Navegador** na faixa de ferramentas (dá para [pôr no menu do topo]
 `http://` num endereço desta máquina (`localhost:3000`). Você também pode pedir a um agent: "abra localhost:3000 e confira o
 formulário de login". A conversa mostra uma linha com a página, e **Abrir** leva até ela.
 
-O que não é um endereço vira uma busca, no buscador escolhido em **Configurações → Conversa → Buscador do navegador**. Enquanto você
+O que não é um endereço vira uma busca, no buscador escolhido em **Configurações → Ferramentas → Navegador → Buscador do navegador**. Enquanto você
 digita, a barra sugere os serviços no ar e as páginas já visitadas. Uma aba nova mostra os mesmos serviços e as páginas recentes.
 
 O histórico fica só neste computador, e os agents não o veem. Apague-o em **Limpar**, na aba nova, ou desligue **Guardar histórico** em
@@ -71,7 +71,7 @@ painel, a página aparece encolhida. Só o tamanho muda: a página continua vend
 | Interface no navegador, ou app fechado | Um Chrome sem janela, que o daemon abre quando um agent ou você pede uma página. O painel mostra imagens dele. |
 
 No app desktop, uma página sai da frente enquanto um menu ou diálogo do app passa por cima dela. Para usar sempre o Chrome sem janela,
-desligue **Navegador dentro da janela** em **Configurações → Conversa**.
+desligue **Navegador dentro da janela** em **Configurações → Ferramentas → Navegador**.
 
 O Chrome sem janela precisa do Chrome, Chromium, Edge ou Brave instalado. Em **Configurações → Plugins → Navegador**:
 
@@ -136,7 +136,7 @@ por vez.
 
 Enquanto a tarefa roda, um halo pulsa em volta da página, na cor da CLI, e a barra de endereço diz qual agent está ali, com o botão
 **Parar**. Passe o mouse no aviso para ver a tarefa. Com a tarefa parada, o aviso continua, e o halo some. Para não ver nenhum dos dois, desligue **Mostrar o agent trabalhando no
-navegador** em **Configurações → Conversa**.
+navegador** em **Configurações → Ferramentas → Navegador**.
 
 Com a aba do agent à vista, um ponteiro azul anda até onde ele clica, pulsa no clique e destaca o campo em que ele digita. Entre uma ação
 e outra ele espera onde parou, também numa página nova, e some depois de 45 segundos sem ações. O desenho não sai nas capturas do agent.
@@ -146,7 +146,7 @@ em outra janela. A página, porém, é uma só. Com o seu mouse sobre ela, os do
 fechar.
 
 Quando o agent da conversa aberta abre uma página, o painel vai para a aba dele. Para ficar onde está, desligue **Acompanhar o agent no
-navegador** em **Configurações → Conversa**.
+navegador** em **Configurações → Ferramentas → Navegador**.
 
 ## Gravar em GIF
 

@@ -17,7 +17,7 @@ abrir no editor ou no terminal. Os arquivos da tarefa (painel de arquivos e edit
 
 ## Ditar uma mensagem
 
-Ative **Ditado por voz** em **Configurações → Conversa**. Um microfone aparece junto aos anexos: clique nele, fale e
+Ative **Ditado por voz** em **Configurações → Conversa → Voz**. Um microfone aparece junto aos anexos: clique nele, fale e
 confirme para acrescentar o texto ao rascunho. O ditado nunca envia a mensagem. No primeiro uso, permita o acesso ao microfone.
 
 Pelo teclado, **Ctrl+Shift+Espaço** faz o mesmo na conversa em foco. Um toque começa e o seguinte conclui. Segurando, basta
@@ -37,7 +37,7 @@ Se o microfone não mandar som por 5 segundos, a prévia avisa que ele pode esta
 
 ### Escolher o modelo
 
-**Modelo do ditado** diz quem reconhece a fala. Ele fica em **Configurações → Conversa** e, com um plugin de fala ligado, também na seta ao lado do
+**Modelo do ditado** diz quem reconhece a fala. Ele fica em **Configurações → Conversa → Voz** e, com um plugin de fala ligado, também na seta ao lado do
 microfone.
 
 - **Neste computador (TinyASR)** é o padrão. O áudio não sai da máquina.
@@ -76,7 +76,7 @@ painel, e a escolha fica em `av.taskView`. O agent, o papel, o id, **Copiar pedi
 refeita e para quem delegou ficam no topo de **Detalhes**.
 
 **Detalhe da conversa** escolhe quanto a conversa mostra, e a escolha vale para todas as conversas (também em
-Configurações → Conversa):
+Configurações → Conversa → Mensagens):
 
 - **Normal**: as respostas e as ferramentas, sem o raciocínio do modelo.
 - **Pensamento** (padrão): também o raciocínio. Enquanto o agent pensa, o texto aparece no lugar de **Trabalhando…**; depois ele fica
@@ -111,7 +111,7 @@ mostrar nada. Para desligar, use `AV_CODEX_REASONING_SUMMARY=0` ([Variáveis de 
   Chamadas de ferramenta seguidas (e o raciocínio entre elas) viram um bloco de uma linha, com o que fizeram, as linhas
   a mais e a menos, quantas falharam e quanto levaram ("Rodou 18 comandos, editou 3 arquivos +12 −4 · 8 com erro · 2 min"),
   para o texto do agent se destacar. Edições e leituras contam arquivos diferentes. Enquanto a tarefa roda, o
-  comando de agora fica na [linha acima do campo](#campo-da-conversa); o bloco só mostra um comando se outro rodar junto. **Ferramentas na conversa**, em Configurações → Conversa, deixa os blocos
+  comando de agora fica na [linha acima do campo](#campo-da-conversa); o bloco só mostra um comando se outro rodar junto. **Ferramentas na conversa**, em Configurações → Conversa → Resultado das ferramentas, deixa os blocos
   fechados, abre só o do trabalho atual ou abre todos.
   Aberto, o bloco mostra primeiro os arquivos mudados, cada um com os diffs dele (ver
   [Chat](chat.md#no-campo-da-conversa)), e depois as chamadas. No
@@ -120,8 +120,8 @@ mostrar nada. Para desligar, use `AV_CODEX_REASONING_SUMMARY=0` ([Variáveis de 
   linha baixa com o comando sem o embrulho do shell (`zsh -lc "..."`) e sem o caminho da pasta da tarefa, e abre a
   entrada inteira e a saída; uma chamada que falhou leva só uma marca de erro.
   Imagens que uma ferramenta devolve (um print de MCP, um PNG que o agent leu) aparecem em miniatura abaixo dela,
-  mesmo com o bloco fechado, e nunca como texto. As de um bloco ficam lado a lado, cada uma com o nome do arquivo que a ferramenta leu, quando ela diz. Juntas, elas são miniaturas; **Tamanho das imagens** (Configurações → Conversa) as deixa grandes. Clicar abre o
-  [visualizador](#visualizador-de-imagens). **Imagens das ferramentas** (Configurações → Conversa) as põe só dentro da
+  mesmo com o bloco fechado, e nunca como texto. As de um bloco ficam lado a lado, cada uma com o nome do arquivo que a ferramenta leu, quando ela diz. Juntas, elas são miniaturas; **Tamanho das imagens** (Configurações → Conversa → Resultado das ferramentas) as deixa grandes. Clicar abre o
+  [visualizador](#visualizador-de-imagens). **Imagens das ferramentas** (Configurações → Conversa → Resultado das ferramentas) as põe só dentro da
   ferramenta aberta. Valem as imagens em PNG, JPEG, GIF, WebP, AVIF e SVG de até 10 MB (SVG até 5 MB), até 8 por
   chamada (a sobra vira uma nota na saída), no Claude Code, no Codex (ferramentas de MCP), no Oh My Pi e no Antigravity. O Antigravity só
   informa o caminho do arquivo que leu: o daemon copia a imagem na hora, se ela estiver na pasta da tarefa ou na pasta
@@ -198,7 +198,7 @@ cada pedido seu, os turnos que o agent abriu sozinho e as subtarefas. Clique num
 tela fica marcada. A linha também mostra o que falhou, o que está rodando e o que espera uma resposta sua. Seus pedidos
 têm destaque; subtarefas, resultados, aprovações e respostas a perguntas ficam menores, e resultados seguidos viram uma linha
 só. Pare o mouse numa linha para ver ao lado o pedido, o começo da conclusão, o estado e a hora. Quando a lista não cabe na
-margem, só o texto atrás dela fica embaçado. **Índice da conversa**, em Configurações → Conversa, deixa a lista aberta
+margem, só o texto atrás dela fica embaçado. **Índice da conversa**, em Configurações → Conversa → Mensagens, deixa a lista aberta
 quando há espaço (Automático) ou desliga.
 
 - **Buscar**: `Ctrl+F` ou a lupa do cabeçalho procura em todos os pedidos e respostas, também nos que a tela ainda não
@@ -212,16 +212,16 @@ quando há espaço (Automático) ou desliga.
   clique leva até ela. O botão some quando você clica nele, vê o trecho novo, chega ao fim da conversa ou manda mensagem;
   com o trecho novo acima, também ao rolar para baixo. Se você já volta no fim da conversa, ele some sozinho em 5 segundos. Ele
   só reaparece numa próxima visita, se ainda houver algo que você não viu. A linha e a marca no índice ficam até você mandar
-  mensagem. Recarregar o app esquece esse ponto. **Marcar o que é novo** (Configurações → Conversa) desliga a linha e o botão.
+  mensagem. Recarregar o app esquece esse ponto. **Marcar o que é novo** (Configurações → Conversa → Mensagens) desliga a linha e o botão.
 - **Subtarefa ao lado**: clicar numa subtarefa do índice, ou no botão dela numa entrega, abre a conversa dela no lugar do
   painel de detalhes, com o campo para falar com ela. Arraste a borda para mudar a largura. **Abrir subtarefa do índice**
-  (Configurações → Conversa) troca o clique no índice para a tela inteira.
+  (Configurações → Conversa → Mensagens) troca o clique no índice para a tela inteira.
 - **Agir sobre um trecho**: selecione o texto e use a barra que aparece ao lado dele. **Copiar** leva só o trecho, **Citar** o
   põe no campo como citação e **Perguntar em paralelo** abre a pergunta com ele, nas CLIs que têm esse recurso. O botão
   direito no trecho traz as mesmas ações, **Continuar em novo chat**, **Delegar a outro agent** e as ações que os plugins
   oferecem para mensagens. Num caminho das pastas da conversa, como `src/main.ts:42`, traz **Abrir arquivo**. Dentro de um
   bloco de comando, traz **Executar o bloco inteiro**, que roda o bloco inteiro, e não só o pedaço selecionado. **Barra ao
-  selecionar texto** (Configurações → Conversa) desliga a barra; o menu continua.
+  selecionar texto** (Configurações → Conversa → Mensagens) desliga a barra; o menu continua.
 
 ## Campo da conversa
 
@@ -229,7 +229,7 @@ quando há espaço (Automático) ou desliga.
   (e **↓**, com o cursor no fim, volta).
 - Com o agent trabalhando o campo continua livre: a mensagem **entra no turno**, e o agent a lê depois da etapa atual, sem
   parar o que está fazendo. Até lá ela fica na **fila**, com o aviso **Entra depois da etapa atual**. Com **Mensagem com o
-  agent trabalhando** em **Espera na fila** (Configurações → Conversa), ou num comando da CLI (`/compact`), ela só sai quando o
+  agent trabalhando** em **Espera na fila** (Configurações → Conversa → Mensagens), ou num comando da CLI (`/compact`), ela só sai quando o
   turno acaba bem, uma por turno, na ordem.
 - A fila aparece numa faixa acima do campo: **Enviar agora** manda a
   mensagem sem esperar (com o agent parado, na hora; no meio de um turno, ela entra nele
@@ -250,7 +250,7 @@ quando há espaço (Automático) ou desliga.
   - **Subagente:** na frente do nome diz que a ferramenta é de um subagente.
   - Clicar no comando, ou numa ferramenta da lista, leva até ela na conversa, já aberta.
   - Quando um comando passa de 3 segundos, aparece a última linha que ele escreveu; clicar nela abre o fim da saída. Vale para o Claude Code, o Codex e o Oh My Pi
-    com a sessão viva. **Saída do comando ao vivo**, em Configurações → Conversa, desliga.
+    com a sessão viva. **Saída do comando ao vivo**, em Configurações → Conversa → Resultado das ferramentas, desliga.
 - **Mandar para o segundo plano** aparece nessa linha quando um comando passa de 3 segundos. O comando continua, e o agent
   volta a responder: use quando um teste ou uma compilação demora e você quer seguir a conversa. No Codex e no Oh My Pi o app
   faz isso com uma mensagem curta, que aparece na conversa. No Antigravity o botão não existe, porque a CLI solta o comando
@@ -304,7 +304,7 @@ lateral, na paleta e nas abas do painel. Vazio volta à primeira linha.
 
 ### Companheiro no campo
 
-**Companheiro no campo da conversa**, em Configurações → Conversa, põe um mascote em cima do campo. Vem desligado. O app traz a coruja,
+**Companheiro no campo da conversa**, em Configurações → Conversa → Ajudas e mascotes, põe um mascote em cima do campo. Vem desligado. O app traz a coruja,
 com a cor da CLI num detalhe, e a [Loja](loja.md) tem os outros: a coleção **Mascotes de sempre** instala o robô, o gato, o polvo, a raposa, a tartaruga e a
 abelha de uma vez. Em **Um por CLI**, escolha quem é quem em **Mascote de cada CLI**, logo abaixo; a CLI sem escolha fica com a coruja.
 
@@ -325,7 +325,7 @@ Ele troca o ícone da linha de estado por um gesto; o texto, o tempo e os botõe
 - **Mascotes menores:** um por subagente da CLI trabalhando, até três.
 
 A coruja usa o mesmo visual do [Mundo](ao-vivo.md#mundo): em **Pixel art**, ela também aparece em pixel art. A opção é **Visual do
-Mundo e do companheiro**, em Configurações → Trabalho → Monitoramento. Um mascote da [Loja](loja.md) tem o próprio desenho em qualquer
+Mundo e do companheiro**, em Configurações → Trabalho → Acompanhamento. Um mascote da [Loja](loja.md) tem o próprio desenho em qualquer
 visual e entra nas mesmas listas. Se ele não traz um dos gestos, trabalha ou descansa no lugar dele.
 
 **Reduzir animações** (Configurações → Aparência) deixa o companheiro parado, só com a troca de gesto.
@@ -479,7 +479,7 @@ As duas ajudas valem nas conversas que falam com você, e não em subtarefas, bo
 Quando o agent monta uma lista de passos (a `update_plan` do agent-vision no Claude Code, o plano do
 Codex, o `todo` do Oh My Pi, o `update_steps` do Antigravity), ela aparece numa faixa acima do campo: **Plano · 2 de 5 feitos**, com o passo em andamento quando está recolhida. Clicar abre a
 lista, que rola quando é longa e já começa no passo de agora. Os passos feitos no começo viram uma linha, como **15 passos feitos**; clicar nela mostra todos. Recolher ou
-abrir o plano com o agent trabalhando vale para as outras conversas também (**Plano do agent aberto**, em Configurações → Conversa). O passo muda assim que o agent pede, mesmo que a chamada ainda espere um comando acabar. O plano sai do log da
+abrir o plano com o agent trabalhando vale para as outras conversas também (**Plano do agent aberto**, em Configurações → Conversa → Mensagens). O passo muda assim que o agent pede, mesmo que a chamada ainda espere um comando acabar. O plano sai do log da
 tarefa, então vale também para conversas antigas.
 
 O agent às vezes termina o trabalho sem marcar os passos. Por isso a faixa sai de cena sozinha:
@@ -536,7 +536,7 @@ plugin, que se atualiza sozinho, e a conversa mostra **uma linha** com o nome do
 - **Abrir**: o painel está fechado. O botão do plugin na faixa ganha uma marca quando um agent mexe nele, até você o abrir.
 
 A interface de uma conexão, ou de um plugin sem janela própria, não tem painel: ela aparece na conversa, logo abaixo da linha da
-ferramenta, e você mexe ali mesmo. Em **Configurações → Conversa**, **Interfaces de ferramentas** faz todas aparecerem assim
+ferramenta, e você mexe ali mesmo. Em **Configurações → Conversa → Resultado das ferramentas**, **Interfaces de ferramentas** faz todas aparecerem assim
 (**Interface inteira**) ou nenhuma (**Nada**, só a linha da ferramenta). Com a interface na conversa:
 
 - **Uma por item.** Se o agent volta ao mesmo quadro, a conversa mostra a interface só na chamada mais recente. As anteriores
@@ -581,7 +581,7 @@ selo **Concluída** por **Encerrada** e só oferece **Reabrir** e o menu **Mais*
 reabrir. Uma mensagem por fora (CLI ou API) reabre sozinha. Com a tarefa rodando, **Encerrar quando terminar**
 vale se ela acabar bem. Com a worktree aberta, mescle ou descarte antes. Com item vinculado, encerrar abre o
 comentário do resultado para você revisar; nada é publicado sem confirmar. A pergunta não volta depois que você
-comenta, e **Configurações → Planejamento → Comentar no item ao encerrar** a desliga. **Prévia**, no comentário, mostra
+comenta, e **Configurações → Trabalho → Planejamento e quadro → Comentar no item ao encerrar** a desliga. **Prévia**, no comentário, mostra
 como ele vai sair: Markdown no GitHub, texto puro no Azure DevOps e onde a fonte não diz o formato.
 
 A tarefa principal vinculada a um item aparece como **#número · título** (um nome dado por você vale mais;

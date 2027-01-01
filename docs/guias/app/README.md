@@ -235,7 +235,7 @@ mensagem mostram o trecho para revisão antes do envio ao plugin.
 - O resumo no alto da janela [Atividade](atividade.md) soma o que as tarefas e as sessões locais das CLIs consumiram hoje (fuso local), pelo
   momento de cada turno, como a tela **Uso**: uma tarefa criada ontem e retomada hoje entra com o que
   gastou hoje. O valor se atualiza a cada turno que muda o custo de uma tarefa e segue
-  **Configurações → Uso e custos → Custo mostrado**, por exemplo `US$ 1,23 hoje` (desligue em **Configurações → Geral → Gasto de hoje na Atividade**).
+  **Configurações → Sistema → Custo e manutenção → Custo mostrado**, por exemplo `US$ 1,23 hoje` (desligue em **Configurações → Geral → Gasto de hoje na Atividade**).
 - A caixa de entrada é o [**Aguardando você**](#aguardando-você).
 - Também ficam no cabeçalho as telas, a busca (paleta de comandos), as Configurações e **Novo trabalho**.
 - Dois avisos só aparecem quando existem: o daemon conectando ou fora do ar, e o **Não perturbe** ligado (ver

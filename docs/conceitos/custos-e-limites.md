@@ -156,7 +156,7 @@ principal do agent.
 
 ### Custo mostrado no app
 
-Em **Configurações → Uso e custos → Custo mostrado** (`costDisplay`), o app escolhe o que entra em todo valor de
+Em **Configurações → Sistema → Custo e manutenção → Custo mostrado** (`costDisplay`), o app escolhe o que entra em todo valor de
 custo que mostra: tarefas, sessões, quadro, árvore, mural ao vivo, comparação, uso,
 visão geral, gasto de hoje, estimativa, presets e o aviso de custo das notificações.
 

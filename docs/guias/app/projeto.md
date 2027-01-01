@@ -63,7 +63,7 @@ projeto** na paleta, com um projeto aberto) abre `#/projects/<id>/conversation`:
 delega a outros agents, como num projeto do Claude Projects.
 
 - **A conversa é uma tarefa comum** na pasta do projeto (sem worktree), com o preset de **Configurações →
-  Planejamento → Preset que executa features** (padrão: Tech lead) e a autonomia dele (a total vira edição; dá
+  Trabalho → Planejamento e quadro → Preset que executa features** (padrão: Tech lead) e a autonomia dele (a total vira edição; dá
   para trocar na linha embaixo do campo). Sem esse preset, vai com a CLI padrão, que também delega. O app a
   reconhece pela chave `av.conversation = project` de `meta`, gravada no envio: ela aparece também na
   lateral e no quadro, como qualquer tarefa.

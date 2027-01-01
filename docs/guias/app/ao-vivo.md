@@ -142,7 +142,7 @@ Cada equipe ou sessão do terminal tem um terreno, com uma placa que diz o nome 
 - A ilha cresce com a equipe, até 12 mascotes. Passando disso, a placa mostra quantos ficaram de fora, e a Lista mostra todos. Quem
   espera por você ou tem um problema aparece antes dos outros; quem já acabou é o primeiro a sair.
 - O controle no canto troca o visual, entre **Ilha**, **Pixel art** e os que você instalou pela [Loja](loja.md); é a mesma opção de
-  Configurações → Trabalho → Monitoramento. No modo escuro, é noite. Para criar outro visual, veja
+  Configurações → Trabalho → Acompanhamento. No modo escuro, é noite. Para criar outro visual, veja
   [Pacotes visuais](../../contribuir/pacotes-visuais.md).
 
 ## Equipes
@@ -207,7 +207,7 @@ enquanto eles acabam, só no fim do próximo turno. Quando um subagent acaba, a 
 ## Sessões do terminal
 
 As sessões das CLIs mexidas há pouco entram embaixo de você no Canvas e depois das equipes na Lista, com o que fazem agora, o
-projeto e o modelo. "Há pouco" é a **Janela de sessão ativa no Ao vivo** (Configurações → Monitoramento: 1, 2, 5, 10, 15, 30
+projeto e o modelo. "Há pouco" é a **Janela de sessão ativa no Ao vivo** (Configurações → Trabalho → Acompanhamento: 1, 2, 5, 10, 15, 30
 ou 60 min; padrão 5 min). A sessão encerrada sai da tela. A sessão de uma tarefa do av não aparece à parte, porque a tarefa já
 está aqui.
 
@@ -224,7 +224,7 @@ numa tarefa ou numa sessão do terminal, com a última coisa que fizeram. Clicar
 ## Jobs e serviços
 
 - Os **jobs em segundo plano** (operações da [Atividade](atividade.md)) mostram o andamento e o botão de cancelar.
-  **Configurações → Monitoramento** desliga.
+  **Configurações → Trabalho → Acompanhamento** desliga.
 - Os **serviços com processo** mostram o estado, a porta (com link), a memória e a CPU
   ([Consumo de recursos](../../referencia/consumo-de-recursos.md)) e os botões de abrir o log na janela **Serviços**,
   reiniciar e parar. **Configurações → Serviços → Mostrar o consumo dos serviços** desliga a memória e a CPU. A janela em si

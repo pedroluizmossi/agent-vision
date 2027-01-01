@@ -38,8 +38,7 @@ export function textMotion(
   settings: { textAnimation: TextAnimation; textCaret: boolean; reduceMotion: ReduceMotion },
   systemReduced: boolean,
 ): TextMotion {
-  const reduced = settings.reduceMotion === "always" || (settings.reduceMotion === "system" && systemReduced);
-  if (reduced) return { animate: null, caret: false };
+  if (motionReduced(settings.reduceMotion, systemReduced)) return { animate: null, caret: false };
   return {
     animate: settings.textAnimation === "off"
       ? null
@@ -57,6 +56,11 @@ function subscribe(onChange: () => void) {
 }
 
 const systemReduced = () => !!window.matchMedia?.(QUERY).matches;
+
+/** Se o app deve evitar movimento: a preferência **Reduzir animações** e, em "Seguir sistema", o que ele pede. */
+export function motionReduced(setting: ReduceMotion, system = systemReduced()): boolean {
+  return setting === "always" || (setting === "system" && system);
+}
 
 /**
  * O texto novo entra sem animação aqui dentro. O efeito põe cada palavra num elemento, com uma animação própria: com vários chats

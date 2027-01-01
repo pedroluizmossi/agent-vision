@@ -9,6 +9,7 @@ test("interfaces de ferramentas e Navegador na janela: padrão, mudança nas Con
   await openSettings();
   expect(loadUserSettings()).toMatchObject({ mcpApps: "line", nativeBrowser: true });
   openTab("Conversa");
+  openTab("Resultado das ferramentas");
   expect(screen.getByText("Interfaces de ferramentas")).toBeTruthy();
   openTab("Ferramentas");
   openTab("Navegador");

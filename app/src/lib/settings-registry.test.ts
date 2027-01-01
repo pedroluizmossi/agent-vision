@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import i18n from "@/lib/i18n";
 import { CUSTOM_SETTINGS } from "@/components/settings/custom";
+import { BLOCK_ICON } from "@/components/settings/block-icons";
 import { SETTINGS_PANELS } from "@/components/settings/panels";
 import {
   SETTINGS,
@@ -10,6 +11,7 @@ import {
   isModified,
   resetPatch,
   resolveSettingsView,
+  searchPlaces,
   searchSettings,
 } from "@/lib/settings-registry";
 import { DEFAULT_SETTINGS, loadUserSettings } from "@/lib/user-settings";
@@ -49,6 +51,9 @@ test("as áreas da barra lateral têm rótulo nos dois idiomas e todo tópico te
     }
   }
   expect(resolveSettingsView("integrations")).toBe("extensions/providers");
+  expect(resolveSettingsView("conversation")).toBe("conversation/messages");
+  expect(resolveSettingsView("conversation/messages")).toBe("conversation/messages");
+  expect(resolveSettingsView("conversation/details")).toBe("conversation/details");
   expect(resolveSettingsView("sidebar")).toBe("appearance/sidebar");
   expect(resolveSettingsView("vault")).toBe("security/vault");
   expect(resolveSettingsView("autonomy")).toBe("work/delegate");
@@ -88,6 +93,38 @@ test("a busca ignora acentos e maiúsculas e exige todas as palavras", () => {
   expect(tema).toContain("theme");
   expect(searchSettings("avatares", t).map((def) => def.id)).toContain("cliFaces");
   expect(searchSettings("chat imagens", t).map((def) => def.id)).toContain("toolImages");
+});
+
+test("todo bloco tem ícone, mora numa página só e junta no máximo 8 opções", () => {
+  const blocks = new Map<string, { view: string; count: number }>();
+  for (const def of SETTINGS) {
+    if (!def.block) continue;
+    const view = `${def.section}/${def.topic}`;
+    const block = blocks.get(def.block) ?? { view, count: 0 };
+    expect(block.view, def.id).toBe(view);
+    blocks.set(def.block, { view, count: block.count + 1 });
+  }
+  for (const [block, { count }] of blocks) expect(count, block).toBeLessThanOrEqual(8);
+  expect(Object.keys(BLOCK_ICON).sort()).toEqual([...blocks.keys()].sort());
+  for (const Icon of Object.values(BLOCK_ICON)) expect(Icon).toBeTruthy();
+});
+
+test("a busca de lugares acha a página pelo nome ou apelido, e o bloco com a página dele", () => {
+  const t = i18n.getFixedT("pt-BR");
+  for (const query of ["voz", "microfone", "ditado", "falar"]) {
+    expect(searchPlaces(query, t).map((place) => place.view), query).toContain("conversation/voice");
+  }
+  expect(searchPlaces("voz", t)).toEqual([
+    { view: "conversation/voice", section: "conversation", topic: "voice", label: "Voz", location: "Conversa" },
+  ]);
+  expect(searchPlaces("MASCOTES", t)).toEqual([
+    { view: "conversation/helpers", section: "conversation", topic: "helpers", label: "Ajudas e mascotes", location: "Conversa" },
+    { view: "conversation/helpers", section: "conversation", topic: "helpers", block: "mascots", label: "Mascotes", location: "Conversa › Ajudas e mascotes" },
+  ]);
+  // O bloco com o nome da página não aparece duas vezes, e a área sem tópicos é uma página.
+  expect(searchPlaces("tipografia", t).map((place) => place.block)).toEqual([undefined]);
+  expect(searchPlaces("clis", t)).toEqual([{ view: "models", section: "models", label: "CLIs" }]);
+  expect(searchPlaces("  ", t)).toEqual([]);
 });
 
 test("o painel descarta seções desconhecidas e duplicadas, completa as ausentes e limita a largura", () => {
