@@ -29,8 +29,6 @@ use crate::turn_context::ContextGroup;
 const QUERY_TIMEOUT: Duration = Duration::from_secs(20);
 /// Prazo de uma pergunta paralela, que chama o modelo.
 const SIDE_TIMEOUT: Duration = Duration::from_secs(180);
-/// Prazo da composição do contexto: o turno já acabou, e a linha dele a espera até aqui.
-const CONTEXT_TIMEOUT: Duration = Duration::from_millis(500);
 /// Maior pergunta paralela, em caracteres.
 const MAX_QUESTION: usize = 8_000;
 
@@ -103,11 +101,12 @@ pub(super) async fn mcp_of(handle: &LiveHandle) -> std::result::Result<Vec<McpSe
 }
 
 /// Pergunta à CLI o que ocupa o contexto agora, sem esperar: o pedido vai na frente do que se mandar depois a ela, e a
-/// resposta chega pela task. `None`: a CLI não informa (ou, na resposta, não respondeu no prazo ou já saiu).
+/// resposta chega pela task. `None`: a CLI não informa (ou, na resposta, não respondeu no prazo ou já saiu). Ninguém espera
+/// por ela, então o prazo é o dos outros pedidos: um curto só perderia a resposta de uma máquina ocupada.
 pub(super) fn context_groups(handle: &LiveHandle) -> Option<tokio::task::JoinHandle<Option<Vec<ContextGroup>>>> {
     let agent = handle.agent();
     ops::context_line(agent, "")?;
-    let answer = handle.query(move |rid| ops::context_line(agent, rid).unwrap_or_default(), CONTEXT_TIMEOUT);
+    let answer = handle.query(move |rid| ops::context_line(agent, rid).unwrap_or_default(), QUERY_TIMEOUT);
     Some(tokio::spawn(async move {
         match answer.await {
             Ok(answer) => ops::context_groups(agent, &answer),

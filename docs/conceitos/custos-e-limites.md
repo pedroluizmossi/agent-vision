@@ -127,7 +127,7 @@ turno de tarefa, também dos que falham ou são cancelados, o histórico de uso 
 
 O que a CLI não informa fica vazio. O turno sem nenhuma medida nem compactação não tem linha. A composição é a estimativa da
 própria CLI, pedida sem chamar o modelo e só com a sessão viva: a soma dos grupos pode não dar o fim do turno. O turno não espera a
-resposta, que entra no histórico logo depois; se ela não vem em meio segundo, a composição fica vazia. O Codex não a informa
+resposta, que entra no histórico logo depois; se ela não vem em 20 segundos, a composição fica vazia. O Codex não a informa
 ([Paridade entre CLIs](../referencia/paridade-entre-clis.md)).
 
 O **crescimento** de um turno é o fim dele menos o fim do turno anterior. Quando os dois não se comparam, o turno traz o motivo

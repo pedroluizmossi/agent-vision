@@ -267,6 +267,7 @@ while IFS= read -r line; do
         stop_task) touch "$st/stop"; reply "$rid" '{}' ;;
         get_context_usage)
           printf '%s\n' "$sub" >> "$ctl/composicoes"
+          [ -f "$ctl/composicao-lenta" ] && pause 1
           if [ -f "$ctl/composicao" ]; then reply "$rid" "$(cat "$ctl/composicao")"; elif [ ! -f "$ctl/composicao-muda" ]; then reply "$rid" '{}'; fi ;;
         mcp_status) if [ -f "$ctl/mcp" ]; then reply "$rid" "$(cat "$ctl/mcp")"; else reply "$rid" '{}'; fi ;;
         background_tasks)
@@ -550,6 +551,17 @@ async fn o_contexto_de_cada_turno_vai_para_o_historico_com_a_composicao() {
     assert_eq!(s.lines("composicoes").len(), 4);
     let log = serde_json::to_string(&s.events(id)).unwrap();
     assert!(!log.contains("Free space"), "a resposta não entra na conversa");
+}
+
+/// Numa máquina lenta a resposta demora: o turno não a espera, e ela ainda entra na linha dele.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_composicao_que_demora_ainda_entra_na_linha_do_turno() {
+    let s = Live::new(limits(4));
+    s.mark("composicao-lenta");
+    std::fs::write(s.dir.path().join("composicao"), r#"{"categories":[{"id":"messages","name":"Messages","tokens":90,"kind":"used"}]}"#).unwrap();
+    let id = s.submit("contexto");
+    s.settled(id).await;
+    wait(|| s.context(id).first().is_some_and(|t| t.context.groups.is_some())).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
