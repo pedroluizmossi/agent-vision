@@ -17,7 +17,7 @@ use crate::routes::blocking;
 pub(super) const PROTOCOL: u64 = 1;
 pub(super) const SUBPROTOCOL: &str = "av.machines.v1";
 /// Teto de uma mensagem da ligação, nos dois sentidos.
-pub(super) const MAX_MESSAGE: usize = 256 * 1024;
+pub(super) const MAX_MESSAGE: usize = 1024 * 1024;
 
 /// Por que o central recusou ou encerrou a ligação, no `code` de `refused`.
 pub(super) const REVOKED: &str = "revoked";
@@ -80,6 +80,11 @@ pub(super) enum FromMachine {
         result: Option<Value>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<RpcError>,
+    },
+    /// Um aviso que ninguém pediu (ADR 0122).
+    Push {
+        #[serde(flatten)]
+        push: av_core::remote::LinkPush,
     },
     #[serde(other)]
     Unknown,
@@ -185,6 +190,9 @@ mod tests {
         assert!(matches!(serde_json::from_str(r#"{"type":"novidade","x":1}"#).unwrap(), FromMachine::Unknown));
         let request: FromCentral = serde_json::from_str(r#"{"type":"request","id":1,"method":"status","prazo":3}"#).unwrap();
         assert!(matches!(request, FromCentral::Request { id: 1, params: Value::Null, .. }));
+        let push = FromMachine::Push { push: av_core::remote::LinkPush::Tasks };
+        assert!(matches!(serde_json::from_str(&text(&push)).unwrap(), FromMachine::Push { push: av_core::remote::LinkPush::Tasks }));
+        assert!(matches!(serde_json::from_str(r#"{"type":"push","push":"novidade"}"#).unwrap(), FromMachine::Push { push: av_core::remote::LinkPush::Unknown }));
         assert_eq!(protocol_of(r#"{"type":"hello","protocol":9,"outro_formato":true}"#), Some(9));
         assert_eq!(protocol_of(r#"{"type":"response","protocol":1}"#), None);
         assert_eq!(protocol_of("nada"), None);

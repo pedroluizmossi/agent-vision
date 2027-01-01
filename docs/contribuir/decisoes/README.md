@@ -160,3 +160,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0119](0119-o-app-traz-o-av.md) | O app traz o `av`, e o daemon mantém uma cópia dele | 2027-01-01 |
 | [0120](0120-retencao-do-detalhe-das-ferramentas.md) | O detalhe das ferramentas encurta nas tarefas antigas, só se o usuário ligar | 2027-01-01 |
 | [0121](0121-a-maquina-liga-para-o-daemon-central.md) | A outra máquina liga para este daemon, com TLS e um token dela | 2027-01-01 |
+| [0122](0122-tarefas-em-outra-maquina.md) | Tarefas em outra máquina: a máquina é a dona, e o central guarda a fila e uma cópia | 2027-01-01 |

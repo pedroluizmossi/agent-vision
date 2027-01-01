@@ -603,7 +603,7 @@ export type BotTriggerInput = { id?: string, event: TriggerEvent, enabled?: bool
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "bots_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "run_defaults_changed" } | { "kind": "preferences_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "packages_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "task_watches", "data": { task_id: string, } } | { "kind": "task_commands", "data": { task_id: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "bots_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "run_defaults_changed" } | { "kind": "preferences_changed" } | { "kind": "machines_changed" } | { "kind": "remote_task_updated", "data": RemoteTask } | { "kind": "remote_task_events", "data": { id: string, events: Array<TaskEvent>, } } | { "kind": "remote_task_partial", "data": TaskPartial } | { "kind": "remote_task_deleted", "data": string } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "packages_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "task_watches", "data": { task_id: string, } } | { "kind": "task_commands", "data": { task_id: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
 
 /**
  * Prazo do cache de prompt de uma conta do Claude Code (ADR 0028), passado à CLI por
@@ -627,6 +627,30 @@ export type CandidateStatus = "new" | "same" | "updated" | "different";
  * O que um provedor sabe fazer. O reconhecimento de endereços não é uma capacidade: são as regras do manifesto.
  */
 export type Capability = "work_items" | "pulls" | "repo_status" | "links" | "git_auth" | "account" | "code_insights" | "models" | "speech";
+
+/**
+ * O que dá para pedir à máquina agora.
+ */
+export type Catalog = { projects: Array<SharedProject>, agents: Array<CatalogAgent>, presets: Array<CatalogPreset>, };
+
+export type CatalogAccount = { 
+/**
+ * O que vai em [`RemoteSpec::account`].
+ */
+id: string, label: string, };
+
+/**
+ * Uma CLI instalada na máquina.
+ */
+export type CatalogAgent = { kind: AgentKind, label: string, models: Array<CatalogModel>, 
+/**
+ * Vazia na CLI que não tem conta.
+ */
+accounts: Array<CatalogAccount>, };
+
+export type CatalogModel = { id: string, label: string, efforts: Array<string>, };
+
+export type CatalogPreset = { id: string, name: string, agent: AgentKind, };
 
 /**
  * De onde veio um chat ([`TaskSpec::chat`]). As conversas do usuário (o painel, a lateral, a tela de chat e as
@@ -1909,6 +1933,11 @@ export type LoginMethod = "subscription" | "api_key" | "other";
 export type LoginState = "logged_in" | "logged_out" | "unknown";
 
 /**
+ * `GET /api/machines/{id}/catalog`: o catálogo e de quando ele é. Com a máquina fora do ar, vem o último recebido.
+ */
+export type MachineCatalog = { machine_id: string, catalog: Catalog, fetched_at: string, online: boolean, };
+
+/**
  * Um servidor MCP que a CLI carregou: os do usuário, os da conta e o do agent-vision.
  */
 export type McpServer = { name: string, state: McpState, 
@@ -2307,6 +2336,19 @@ values: unknown,
  * A mensagem da fila que leva a resposta: tirá-la de lá reabre o painel.
  */
 message?: string, at: string, };
+
+/**
+ * Uma ação gravada aqui que a máquina ainda não confirmou.
+ */
+export type PendingAction = { 
+/**
+ * A referência da ação: repetir com o mesmo id não a faz duas vezes.
+ */
+id: string, action: RemoteAction, created_at: string, 
+/**
+ * A máquina recusou. Fica até o usuário dispensar ou tentar de novo.
+ */
+error?: string, };
 
 /**
  * O que uma conversa espera do usuário, para a caixa **Aguardando você** (`GET /api/approvals`).
@@ -2821,6 +2863,15 @@ export type ProjectDefaults = { agent?: AgentKind | null, preset_id?: string | n
 account?: string, };
 
 /**
+ * O que a máquina liberou de um projeto para o central dela. Só quem está na máquina muda isto.
+ */
+export type ProjectGrant = { project_id: string, permissions: Array<RemotePermission>, 
+/**
+ * Aceita tarefas em `full`, que rodam com o acesso da conta do daemon. Sem isto, só `read_only`.
+ */
+full: boolean, };
+
+/**
  * O clone que criou a pasta de um projeto.
  */
 export type ProjectOrigin = { 
@@ -3108,6 +3159,30 @@ command?: string, };
 export type RemedyAction = "login" | "retry" | "edit_retry" | "fresh" | "handoff";
 
 /**
+ * O que se pede a uma tarefa que já existe.
+ */
+export type RemoteAction = { "type": "message", text: string, } | { "type": "answer", number: number, option?: string, text?: string, } | { "type": "permission", request_id: string, body: Record<string, unknown>, } | { "type": "cancel" } | { "type": "merge" } | { "type": "discard" } | { "type": "publish", rebuild: boolean, title?: string, body?: string, } | { "type": "delete" };
+
+/**
+ * Em que pé está a entrega do pedido à máquina. O andamento da tarefa em si é o [`Task::status`] da cópia.
+ */
+export type RemoteDelivery = "waiting" | "sent" | "accepted" | "rejected" | "unsure" | "cancelled";
+
+/**
+ * Uma ação sobre a tarefa que o projeto precisa liberar. Criar, ler, cancelar e apagar vêm com a liberação do projeto.
+ */
+export type RemotePermission = "talk" | "review" | "worktree" | "publish";
+
+/**
+ * O diff de uma tarefa da máquina.
+ */
+export type RemoteReview = { review: TaskReview, 
+/**
+ * Arquivos ou trechos ficaram de fora pelo tamanho.
+ */
+truncated: boolean, };
+
+/**
  * O remote do git de um repositório.
  */
 export type RemoteRule = { host: string, path: string, 
@@ -3123,6 +3198,64 @@ label: string,
  * A página no navegador.
  */
 web: string, };
+
+/**
+ * O pedido, como o usuário o fez. `None` em agent, conta, modelo e esforço: valem os padrões **da máquina** (ADR 0065).
+ */
+export type RemoteSpec = { project_id: string, prompt: string, title?: string, agent?: AgentKind, account?: string, model?: string, effort?: string, preset_id?: string, 
+/**
+ * Sem padrão de propósito: quem pede diz.
+ */
+autonomy: Autonomy, 
+/**
+ * Roda numa worktree própria. Só em projeto com git.
+ */
+isolated: boolean, 
+/**
+ * O commit de partida da worktree, com o SHA inteiro. Sem ele, o HEAD da máquina.
+ */
+base_sha?: string, };
+
+/**
+ * Uma tarefa de outra máquina, como este central a conhece (`GET /api/remote-tasks`).
+ */
+export type RemoteTask = { 
+/**
+ * O id daqui. Os eventos servidos por este daemon já vêm com ele em `task_id`.
+ */
+id: string, machine_id: string, 
+/**
+ * Os nomes de quando se soube por último: continuam depois de a máquina ser removida.
+ */
+machine_name: string, project_name: string, spec: RemoteSpec, delivery: RemoteDelivery, error?: string, 
+/**
+ * A cópia da tarefa, com `id` igual ao daqui. `None` até a máquina aceitar.
+ */
+task?: Task, 
+/**
+ * O que o projeto libera, pelo último catálogo.
+ */
+permissions: Array<RemotePermission>, pending: Array<PendingAction>, 
+/**
+ * Até onde a conversa foi copiada.
+ */
+last_seq: number, 
+/**
+ * O começo da conversa saiu daqui pelo limite de espaço.
+ */
+trimmed: boolean, created_at: string, 
+/**
+ * Quando a máquina confirmou por último o que está aqui.
+ */
+confirmed_at?: string, 
+/**
+ * A ligação com a máquina está de pé. Fora dela, o estado da cópia é o último conhecido, e não o atual.
+ */
+online: boolean, 
+/**
+ * A máquina foi removida deste central: só dá para ler.
+ */
+detached: boolean, };
 
 /**
  * As páginas das contagens de [`RepoStatus`].
@@ -3534,6 +3667,15 @@ api_equivalent_usd: number | null, plan: string | null, messages: number, tool_c
  * Uma opção da tarefa que mudou entre dois turnos ([`EventKind::SettingsChanged`]). `None`: o padrão da CLI.
  */
 export type SettingChange = { setting: TurnSetting, from: string | null, to: string | null, };
+
+/**
+ * Um projeto liberado, como o central o vê: sem o caminho.
+ */
+export type SharedProject = { id: string, name: string, 
+/**
+ * Tem repositório git: aceita worktree e `base_sha`.
+ */
+git: boolean, permissions: Array<RemotePermission>, full: boolean, };
 
 /**
  * Uma skill da biblioteca, com onde ela vale.

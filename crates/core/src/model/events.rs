@@ -772,6 +772,16 @@ pub enum BusMessage {
     RunDefaultsChanged,
     /// A lista de preferências do usuário mudou ([`crate::preferences`]). O cliente relê `GET /api/preferences`. Só o token mestre recebe.
     PreferencesChanged,
+    /// Uma máquina entrou, saiu, ligou, caiu ou mudou o que libera (ADR 0122). O cliente relê `GET /api/machines`. Só o token mestre recebe,
+    /// como nas de baixo.
+    MachinesChanged,
+    /// Uma tarefa de outra máquina nasceu ou mudou.
+    RemoteTaskUpdated(Box<crate::remote::RemoteTask>),
+    /// Eventos novos na cópia da conversa, já com o id daqui.
+    RemoteTaskEvents { id: Uuid, events: Vec<TaskEvent> },
+    /// A resposta em andamento, já com o id daqui.
+    RemoteTaskPartial(TaskPartial),
+    RemoteTaskDeleted(Uuid),
     /// Sessões locais das CLIs que ganharam conteúdo na última passada do indexador.
     SessionsChanged(Vec<SessionRef>),
     /// Os serviços mudaram: configuração (criar, editar, apagar, projeto removido) ou estado de

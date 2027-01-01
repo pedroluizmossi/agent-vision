@@ -45,6 +45,7 @@ pub mod nofollow;
 pub mod orchestration;
 pub mod origin;
 pub mod orchestration_profiles;
+pub mod remote;
 pub mod review_form;
 pub mod packages;
 pub mod panels;
