@@ -239,7 +239,7 @@ struct MachineView {
 
 /// Onde o segredo ficou, para quem lê: o arquivo merece um aviso.
 fn storage_warning(place: SecretPlace) -> Option<&'static str> {
-    (place == SecretPlace::File).then_some("sem chaveiro neste sistema, o segredo fica num arquivo ao lado do banco, que só o seu usuário lê")
+    (place == SecretPlace::File).then_some("o segredo foi guardado numa sessão sem chaveiro, e está num arquivo ao lado do banco, que só o seu usuário lê")
 }
 
 /// SHA-256 em hexadecimal.

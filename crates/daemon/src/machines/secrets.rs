@@ -87,7 +87,7 @@ impl Secrets {
             })
             .map_err(|e| format!("{e:#}"))?;
         if which != Which::Probe {
-            tracing::warn!("máquinas: sem chaveiro neste sistema, um segredo ficou em {} (só o seu usuário lê)", path.display());
+            tracing::warn!("máquinas: sem chaveiro nesta sessão, um segredo ficou em {} (só o seu usuário lê)", path.display());
         }
         Ok(SecretPlace::File)
     }
