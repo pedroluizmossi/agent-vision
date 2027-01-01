@@ -159,3 +159,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0118](0118-segredos-que-o-plugin-declara.md) | O plugin declara os segredos de que precisa, e só ele os lê | 2027-01-01 |
 | [0119](0119-o-app-traz-o-av.md) | O app traz o `av`, e o daemon mantém uma cópia dele | 2027-01-01 |
 | [0120](0120-retencao-do-detalhe-das-ferramentas.md) | O detalhe das ferramentas encurta nas tarefas antigas, só se o usuário ligar | 2027-01-01 |
+| [0122](0122-instalador-do-windows-em-uma-tela.md) | O instalador do Windows tem uma tela só, por cima do modelo do Tauri | 2027-01-01 |

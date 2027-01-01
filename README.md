@@ -97,7 +97,7 @@ Funciona no **Linux** e no **Windows**. Não há versão para macOS.
 Você precisa de pelo menos uma das CLIs instalada e com login feito: `claude`, `codex`, `omp` ou `agy`.
 
 **Jeito mais fácil: baixar pronto.** A [página de releases](https://github.com/pedroluizmossi/agent-vision/releases/latest)
-tem o app para Linux (`.deb`, `.rpm` e AppImage) e para Windows (`.msi` e `.exe`), e a CLI `av` em separado, para usar no terminal.
+tem o app para Linux (`.deb`, `.rpm` e AppImage) e para Windows (baixe o `-setup.exe`; o `.msi` é para distribuir em várias máquinas), e a CLI `av` em separado, para usar no terminal.
 O app já traz tudo o que precisa para funcionar e avisa quando sai uma versão nova.
 
 **Pelo código-fonte.** Com Rust e Node + pnpm instalados:
