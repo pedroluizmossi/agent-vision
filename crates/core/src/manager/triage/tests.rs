@@ -318,7 +318,8 @@ async fn o_laudo_so_le_e_so_informa() {
     let dir = tempfile::tempdir().unwrap();
     let cli = av_fake_cli::sh(&dir.path().join("claude"), r#"cat >/dev/null
 echo '{"type":"system","subtype":"init","session_id":"s1"}'
-echo '{"type":"result","subtype":"success","is_error":false,"result":"**Laudo: superada**\nProva: commit abc","session_id":"s1","total_cost_usd":0}'
+# O `echo` do dash trocaria o \n por uma quebra de linha.
+printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"**Laudo: superada**\nProva: commit abc","session_id":"s1","total_cost_usd":0}'
 "#);
     let w = World::with(HashMap::from([(AgentKind::ClaudeCode, cli)]));
     let (work, empty) = (w.task("review", None, 1), w.task("review", None, 1));
