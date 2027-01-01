@@ -2179,10 +2179,11 @@ mod tests {
     fn rebase_na_branch_que_so_existe_no_remoto_nao_traz_o_trabalho_dos_outros() {
         let (origin_dir, origin) = repo_with_version("so-no-remoto");
         let dir = temp_dir("so-no-remoto-clone");
-        Repository::clone(origin_dir.to_str().unwrap(), &dir).unwrap();
+        // O clone não herda o `core.autocrlf` do repositório de teste, e o do Git do Windows mudaria os arquivos da versão.
+        Repository::clone(origin_dir.to_str().unwrap(), &dir).unwrap().config().unwrap().set_bool("core.autocrlf", false).unwrap();
         let wt = worktree_from(&dir, "base4", "origin/versao");
         save(&wt, "b.txt", "b\n");
-        origin.set_head("refs/heads/versao").unwrap();
+        git(&origin_dir.display().to_string(), &["checkout", "-q", "versao"]);
         commit(&origin, "dos-outros.txt", "x\n", "de outra pessoa");
         git(&wt.path, &["fetch", "-q"]);
         git(&wt.path, &["rebase", "-q", "origin/versao"]);
