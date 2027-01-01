@@ -156,6 +156,31 @@ steps:
     expect(cleared).not.toContain("inputs:");
   });
 
+  test("tirar o único passo com needs não faz os outros passarem a esperar um pelo outro", () => {
+    const source = `version: 1
+steps:
+  - id: a
+    run: echo a
+  - id: b # em paralelo
+    run: echo b
+  - id: c
+    run: echo c
+    needs: [a]
+`;
+    expect(stepEdges(readWorkflow(source).steps)).toEqual([{ source: 0, target: 2 }]);
+    const removed = removeStep(source, 2);
+    expect(stepEdges(readWorkflow(removed).steps)).toEqual([]);
+    expect(removed).toContain("- id: b # em paralelo\n    run: echo b\n    needs: []\n");
+    // O passo que guardava o `needs: []` também pode sair, e um passo sozinho não precisa dele.
+    const three = addStep(source, { id: "d", run: "echo d" }, 1);
+    const withoutC = removeStep(setStep(three, 2, { needs: undefined }), 3);
+    expect(stepEdges(readWorkflow(withoutC).steps)).toEqual([]);
+    expect(stepEdges(readWorkflow(removeStep(withoutC, 1)).steps)).toEqual([]);
+    expect(removeStep(removed, 1)).not.toContain("needs");
+    // Sem `needs` em nenhum, a ordem do arquivo continua valendo.
+    expect(removeStep(source.replace("    needs: [a]\n", ""), 1)).not.toContain("needs");
+  });
+
   test("renameStep atualiza worktree: <id> e removeStep não cria autodependência em ciclo", () => {
     const withWorktree = `version: 3
 name: x

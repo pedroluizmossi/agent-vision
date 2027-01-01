@@ -308,12 +308,19 @@ export function addStep(source: string, fields: Record<string, unknown>, after?:
   });
 }
 
-/** Tira o passo; quem dependia dele passa a depender de quem vinha antes. */
+/**
+ * Tira o passo; quem dependia dele passa a depender de quem vinha antes. Se sai o último `needs` de um grafo, os que
+ * sobram ganham `needs: []`: sem nenhum, cada um passaria a esperar o anterior.
+ */
 export function removeStep(source: string, index: number): string {
   const { steps } = readWorkflow(source);
   const gone = steps[index];
   if (!gone) return source;
+  const rest = steps.filter((step) => step !== gone);
   return change(source, (doc) => {
+    if (isGraph(steps) && !isGraph(rest)) {
+      for (const step of rest.slice(1)) write(doc, ["steps", step.index, "needs"], []);
+    }
     for (const step of steps) {
       if (!gone.id || !step.needs?.includes(gone.id)) continue;
       const needs = step.needs
