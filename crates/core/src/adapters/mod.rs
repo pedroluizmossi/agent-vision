@@ -480,6 +480,8 @@ pub struct ParseState {
     window: Option<u64>,
     /// O `Result` deste turno já saiu, na CLI que conta o fim dele em duas linhas (Oh My Pi).
     ended: bool,
+    /// Claude Code: as chamadas que trocam o agent de worktree e ainda não têm resultado.
+    moves: std::collections::HashSet<String>,
     /// A lista de comandos de barra que a última linha trouxe, para o dono do processo ([`live::SlashCommand`]).
     pub(crate) commands: Option<Vec<live::SlashCommand>>,
     /// O que um comando local do Oh My Pi escreveu até aqui (`/context`).

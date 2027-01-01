@@ -238,7 +238,7 @@ pub fn event(ev: &TaskEvent) {
         EventKind::Raw { line } => outln!("{time} {}", strip(line).dimmed()),
         EventKind::Error { message } => outln!("{time} {}", strip(message).red()),
         // O contexto do turno é dado para consulta; o resto não vai para o log (o `Runner` entrega ao `Manager`).
-        EventKind::RateLimit { .. } | EventKind::Context { .. } | EventKind::Partial { .. } => {}
+        EventKind::RateLimit { .. } | EventKind::Context { .. } | EventKind::Partial { .. } | EventKind::AgentFolder { .. } => {}
     }
 }
 

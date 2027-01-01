@@ -572,6 +572,9 @@ a barra do contexto, **Alterações**, **Servidores** e, quando há, **Em segund
 conversa. Em telas estreitas o painel abre por cima da conversa; nas abas Linha do tempo, Comunicação e Resumo ele
 fica mais largo.
 
+Se o agent entrar em outra worktree no meio da conversa, o diretório e a branch mostrados aqui, no cabeçalho e embaixo do campo passam a ser
+[os dela](../../conceitos/worktrees.md#worktree-aberta-pelo-agent).
+
 A tela também mostra, quando for o caso: os **Critérios de aceite**, para quando a tarefa está
 agendada, de quem ela depende (**Começar depois de**), quantas tentativas automáticas ainda restam e
 por que ela ainda está **Na fila** (ver [Delegar tarefa](delegar.md#execução)).

@@ -2,6 +2,7 @@
 //! persistência e o gerenciador de ciclo de vida das tarefas.
 
 pub mod adapters;
+pub mod agent_folder;
 pub mod awake;
 pub mod benchmarks;
 pub mod bundle;

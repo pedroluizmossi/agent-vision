@@ -118,6 +118,18 @@ A worktree é da tarefa do passo que a abriu, e é nela que você revisa o traba
 confirmação, mesclar vale: o seguinte abre outra worktree a partir do projeto, que já tem o trabalho. Quando a execução
 termina sem falhas, o daemon encerra as worktrees cujo trabalho já está inteiro na de outro passo, e sobra uma revisão só.
 
+### Worktree aberta pelo agent
+
+O agent também pode abrir uma worktree por conta própria no meio da conversa, como o Claude Code faz com o `EnterWorktree`.
+Ela é dele, e não do agent-vision:
+
+- A tela mostra a pasta e a branch em que ele está (`Task.agent_folder`) e volta às da tarefa quando ele sai. Isso vale
+  também depois de recarregar o app e de retomar a conversa.
+- Ela não ganha **Mesclar** nem **Descartar**, não passa pela limpeza e não muda o estado da tarefa.
+- As subtarefas e o terminal da tarefa continuam na pasta em que ela começou.
+- Um `cd` num comando não conta como troca. Hoje só o Claude Code informa a pasta
+  ([paridade entre as CLIs](../referencia/paridade-entre-clis.md)).
+
 ## Revisar, mesclar e descartar
 
 Uma tarefa que termina bem com a worktree aberta fica em `review` (**para revisar**); mesclar ou descartar a

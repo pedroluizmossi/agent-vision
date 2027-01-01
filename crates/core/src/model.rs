@@ -471,6 +471,11 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub limit_resume: Option<LimitResume>,
+    /// Onde o agent está, se a CLI o levou para outra worktree no meio da conversa. Só para mostrar: a tarefa continua rodando em
+    /// [`Task::run_dir`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub agent_folder: Option<crate::agent_folder::AgentFolder>,
     /// O que os avisos ao agent comparam e já disseram (ADR 0105).
     #[serde(default, skip_serializing_if = "is_default")]
     #[ts(optional, as = "Option<crate::turn_notes::TurnMarks>")]

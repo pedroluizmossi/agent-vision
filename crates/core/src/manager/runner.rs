@@ -2214,7 +2214,31 @@ impl Runner {
         self.emit(adapter.parse_stderr(line));
     }
 
+    /// Guarda onde a CLI diz que o agent está ([`crate::agent_folder`]).
+    fn agent_at(&mut self, dir: &str, moved: bool) {
+        use crate::agent_folder::{Seen, locate};
+        let folder = match off_runtime(|| locate(self.task.run_dir(), dir, moved)) {
+            Seen::Home => None,
+            Seen::Away(folder) => Some(folder),
+            Seen::Elsewhere => return,
+        };
+        if self.task.agent_folder != folder {
+            self.task.agent_folder = folder;
+            self.save();
+        }
+    }
+
     fn emit(&mut self, mut kind: EventKind) {
+        if let EventKind::AgentFolder { dir, moved } = &kind {
+            self.agent_at(dir, *moved);
+            return;
+        }
+        // Fora da pasta da tarefa, o agent pode trocar de branch com qualquer ferramenta.
+        if matches!(kind, EventKind::ToolResult { .. }) && let Some(at) = self.task.agent_folder.clone()
+            && std::path::Path::new(&at.dir).is_dir()
+        {
+            self.agent_at(&at.dir, true);
+        }
         if let EventKind::BackgroundTasks { tasks } = &kind {
             self.listed = !tasks.is_empty();
         }

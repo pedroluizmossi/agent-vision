@@ -129,6 +129,8 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 - `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é
   um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`).
   O conteúdo do projeto não é confiável: leitura limitada por `ProjectFiles` e comando sempre montado pelo perfil.
+- `agent_folder.rs`: a pasta em que o agent está, se a CLI o levou para outra worktree no meio da conversa. **Só para mostrar**: `Task::run_dir()`
+  não muda. Outra CLI informa pelo mesmo `EventKind::AgentFolder`.
 - `features.rs` (ADR 0058): a matriz de compatibilidade, com o que cada CLI atende de cada recurso e as versões conferidas. **Recurso que
   depende da CLI entra ali**, e o app pergunta por ele (`useAgentFeature`), nunca por qual é a CLI, com a resposta das quatro, e "não levantado" quando ninguém conferiu. Mudou? Regere a página com
   `UPDATE_REFERENCE_DOCS=1 cargo test -p av-core matriz_em_dia`.

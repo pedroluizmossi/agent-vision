@@ -130,6 +130,7 @@ fn task(n: u128, parent: Option<u128>, status: TaskStatus, cost: Option<f64>, pr
         context: None,
         retry: None,
         meter: None,
+        agent_folder: None,
         marks: Default::default(),
         limit_resume: None,
         suggestions: Vec::new(),

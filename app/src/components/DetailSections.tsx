@@ -37,7 +37,7 @@ export function useFolderGit(cwd: string | null, worktree: TaskWorktree | null =
   return { project, git };
 }
 
-export function BranchMeta({ worktree, git }: { worktree: TaskWorktree | null; git: GitInfo | null }) {
+export function BranchMeta({ worktree, git }: { worktree: TaskWorktree | null; git: { branch?: string | null } | null }) {
   const { t } = useTranslation();
   const branch = worktree?.branch ?? git?.branch;
   if (!branch) return null;

@@ -134,7 +134,8 @@ usam o mesmo painel para os dados em comum. No cabeçalho, **Personalizar painel
 [escolher um layout e ajustar as seções](../../referencia/configuracoes-do-app.md#painel-de-detalhes).
 O topo do chat identifica o agent, o estado e o modelo usado. O botão ao lado do modelo copia o identificador técnico.
 
-- **Ambiente**: a pasta, o branch (o da worktree, quando o chat roda numa, ou o da pasta), a conta do Claude Code
+- **Ambiente**: a pasta, o branch (o da worktree, quando o chat roda numa, ou o da pasta; se o agent
+  [entrar em outra worktree](../../conceitos/worktrees.md#worktree-aberta-pelo-agent), os dela), a conta do Claude Code
   quando não é a principal, a autonomia e a duração do turno medida pelo daemon. O tempo ao lado da resposta
   vem da CLI e pode diferir do tempo do turno. Passe o mouse sobre o diretório para ver o
   caminho completo. Os botões ao lado do diretório e do branch copiam esses valores.

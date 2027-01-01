@@ -46,11 +46,12 @@ pub enum Feature {
     ToBackground,
     BackgroundOutput,
     StopBackground,
+    AgentFolder,
 }
 
 impl Feature {
     /// Na ordem da página.
-    pub const ALL: [Feature; 29] = [
+    pub const ALL: [Feature; 30] = [
         Feature::PartialAnswer,
         Feature::PartialThinking,
         Feature::ToolStart,
@@ -80,6 +81,7 @@ impl Feature {
         Feature::ToBackground,
         Feature::BackgroundOutput,
         Feature::StopBackground,
+        Feature::AgentFolder,
     ];
 
     /// Só existe com a sessão viva. Os outros valem também com a CLI aberta a cada mensagem, inteiros ou em parte.
@@ -119,6 +121,7 @@ impl Feature {
             Feature::ToBackground => "Mandar o comando em andamento para o segundo plano",
             Feature::BackgroundOutput => "Ver o comando em segundo plano e a saída dele",
             Feature::StopBackground => "Parar só um comando em segundo plano",
+            Feature::AgentFolder => "Pasta e branch seguem o agent quando ele troca de worktree",
         }
     }
 }
@@ -230,6 +233,7 @@ fn claude(feature: Feature) -> Answer {
         Feature::ToBackground => answer(Native, "Também passa os subagents que seguram o turno. A CLI só aceita uns segundos depois de o comando começar."),
         Feature::BackgroundOutput => answer(Native, "Lida do arquivo em que a CLI grava a saída. Um subagent não tem: o trabalho dele aparece na conversa."),
         Feature::StopBackground => YES,
+        Feature::AgentFolder => answer(Native, "Pelo `EnterWorktree` e pelo `ExitWorktree`. Um `cd` no comando não conta. Conferido com a 2.1.358."),
     }
 }
 
@@ -265,6 +269,7 @@ fn codex(feature: Feature) -> Answer {
         Feature::ToBackground => answer(Adapted, "Uma mensagem curta entra no turno e pede para o agent seguir sem esperar o comando."),
         Feature::BackgroundOutput => answer(Native, "A CLI não manda a primeira linha da saída."),
         Feature::StopBackground => YES,
+        Feature::AgentFolder => UNKNOWN,
     }
 }
 
@@ -304,6 +309,7 @@ fn omp(feature: Feature) -> Answer {
         Feature::ToBackground => answer(Adapted, "Uma mensagem curta entra no turno e solta o comando. A CLI também o solta sozinha depois de 60 segundos."),
         Feature::BackgroundOutput => YES,
         Feature::StopBackground => answer(Missing, "Só dá para cancelar a tarefa, o que encerra o processo da CLI."),
+        Feature::AgentFolder => UNKNOWN,
     }
 }
 
@@ -347,6 +353,7 @@ fn agy(feature: Feature) -> Answer {
         Feature::ToBackground => answer(Missing, "A CLI não tem um pedido para isso, e nem precisa: ela espera um comando por até 10 segundos e o deixa em segundo plano."),
         Feature::BackgroundOutput => answer(Native, "Lida do arquivo em que a CLI grava a saída, na pasta da conversa."),
         Feature::StopBackground => YES,
+        Feature::AgentFolder => UNKNOWN,
     }
 }
 
@@ -431,7 +438,7 @@ mod tests {
                 assert!(explained, "{agent:?} {feature:?}: diga como ou por quê");
             }
         }
-        assert_eq!(Feature::StopBackground as usize + 1, Feature::ALL.len(), "recurso novo entra em Feature::ALL");
+        assert_eq!(Feature::AgentFolder as usize + 1, Feature::ALL.len(), "recurso novo entra em Feature::ALL");
     }
 
     #[test]

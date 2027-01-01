@@ -34,6 +34,7 @@ import { MODE_EVENT, STOP_EVENT } from "@/lib/app-actions";
 import { planOf, visiblePlan } from "@/lib/plan";
 import { ConversationUsage } from "./ConversationUsage";
 import { useFolderGit } from "./DetailSections";
+import { agentDir } from "@/lib/agent-folder";
 import { commandsOf, isCommand } from "@/lib/slash-commands";
 import { useUserSettings } from "@/lib/settings-context";
 import { useSlashCommands } from "./SlashCommandPicker";
@@ -537,7 +538,7 @@ export function Composer({
         </MessageBox>}
         <ConversationLine
           task={task}
-          folder={project?.name ?? basename(task.cwd)}
+          folder={task.agent_folder ? basename(task.agent_folder.dir) : project?.name ?? basename(task.cwd)}
           autonomy={running || ownMode ? task.autonomy : options.autonomy ?? task.autonomy}
           onAutonomy={running || blocked || ownMode ? undefined : (autonomy) => setOptions({ ...options, autonomy })}
           model={!blocked && !permission && (!running || has(task.agent, "live_effort")) && (
@@ -630,7 +631,7 @@ function ModelSwitchConfirm({ open, onClose }: { open: boolean; onClose: (confir
 }
 
 /**
- * O que vale na conversa: pasta e branch (fixos) e autonomia do próximo envio (ou o nível e o registro do assistente); à direita, o modelo com o ícone do
+ * O que vale na conversa: pasta e branch em que o agent está e autonomia do próximo envio (ou o nível e o registro do assistente); à direita, o modelo com o ícone do
  * agent e o anel de uso ({@link ConversationUsage}). O modelo que respondeu só aparece se não for o escolhido.
  */
 function ConversationLine({ task, folder, autonomy, onAutonomy, model }: {
@@ -643,14 +644,15 @@ function ConversationLine({ task, folder, autonomy, onAutonomy, model }: {
 }) {
   const { t } = useTranslation();
   const { git } = useFolderGit(task.cwd, task.worktree ?? null);
-  const branch = task.worktree?.branch ?? git?.branch;
+  // O agent entrou noutra worktree: valem a pasta e a branch dela.
+  const branch = task.agent_folder ? task.agent_folder.branch : task.worktree?.branch ?? git?.branch;
   const known = useModels(task.agent, false, task.account).data ?? [];
   const answered = task.model_used && !answeredAsChosen(known, task.model ?? null, task.model_used)
     ? catalogName(known, task.model_used) ?? task.model_used
     : null;
   return (
     <ComposerLine>
-      <span className="inline-flex max-w-64 min-w-0 items-center gap-1" title={task.cwd}>
+      <span className="inline-flex max-w-64 min-w-0 items-center gap-1" title={agentDir(task)}>
         <FolderIcon aria-hidden className="size-3.5 shrink-0" /><span className="min-w-0 truncate">{folder}</span>
       </span>
       {branch && (

@@ -87,6 +87,7 @@ uma mensagem e outra da mesma tarefa.
 | Mandar o comando em andamento para o segundo plano | Sim (40) | Adaptado (41) | Adaptado (42) | Não (43) |
 | Ver o comando em segundo plano e a saída dele | Sim (44) | Sim (45) | Sim | Sim (46) |
 | Parar só um comando em segundo plano | Sim | Sim | Não (47) | Sim |
+| Pasta e branch seguem o agent quando ele troca de worktree | Sim (48) | Não levantado | Não levantado | Não levantado |
 
 1. **Claude Code: Raciocínio aparece enquanto é escrito.** Só o resumo, que o daemon pede à CLI. Conferido com a 2.1.358.
 2. **Codex: Raciocínio aparece enquanto é escrito.** Só o resumo, que é o que a CLI mostra, e com a sessão viva. O daemon o pede quando o seu `config.toml` não escolhe um. Conferido com a 0.179.0 e um provedor de teste.
@@ -135,6 +136,7 @@ uma mensagem e outra da mesma tarefa.
 45. **Codex: Ver o comando em segundo plano e a saída dele.** A CLI não manda a primeira linha da saída.
 46. **Antigravity: Ver o comando em segundo plano e a saída dele.** Lida do arquivo em que a CLI grava a saída, na pasta da conversa.
 47. **Oh My Pi: Parar só um comando em segundo plano.** Só dá para cancelar a tarefa, o que encerra o processo da CLI.
+48. **Claude Code: Pasta e branch seguem o agent quando ele troca de worktree.** Pelo `EnterWorktree` e pelo `ExitWorktree`. Um `cd` no comando não conta. Conferido com a 2.1.358.
 
 <!-- /matriz:hoje -->
 
