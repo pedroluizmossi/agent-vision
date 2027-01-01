@@ -62,7 +62,7 @@ Depois de instalada, a coleção não prende nada: cada pacote se atualiza e se 
 2. Ande pelo app como sempre. Num visual do Mundo, **Ver no Mundo** leva direto até lá. Num mascote, ele aparece na própria faixa.
 3. Clique em **Manter** para instalar e passar a usar, ou em **Desfazer** para voltar ao que era.
 
-Fechar o app durante a prévia também desfaz. **Instalar**, na página do pacote, guarda sem pôr em uso; o aviso que aparece tem o botão
+Fechar o app durante a prévia também desfaz. **Instalar**, no cartão ou na página do pacote, guarda sem pôr em uso; o aviso que aparece tem o botão
 **Usar agora**.
 
 Um plugin não tem **Experimentar**, porque isso rodaria o código dele antes de você aprovar.
