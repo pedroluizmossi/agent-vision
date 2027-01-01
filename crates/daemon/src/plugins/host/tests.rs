@@ -1727,6 +1727,64 @@ async fn webhook_avisa_o_fim_da_tarefa_e_ligar_depois_nao_despeja_o_passado() {
     d.hosts.shutdown().await;
 }
 
+/// O que espera o usuário: cada pergunta avisa uma vez, também com o daemon reiniciado, e a já respondida não avisa.
+#[tokio::test]
+async fn webhook_avisa_a_pergunta_uma_vez_mesmo_depois_de_reiniciar() {
+    let (url, mut hooks) = hook_server().await;
+    let mut d = Daemon::new(machine(&[]));
+    d.wait_runtime("webhook", 10, running).await;
+    until("o cursor começa no fim do feed", || d.cursor("webhook").is_some()).await;
+    let task = d.manager.submit(d.task_spec(true)).unwrap().id;
+    let ask = |text: &str| d.manager.create_question(task, av_core::questions::QuestionInput { text: text.into(), ..Default::default() }).unwrap().0.number;
+    let caught_up = async |d: &Daemon| until("o plugin confirma", || d.cursor("webhook") == Some(d.manager.last_change_seq().unwrap())).await;
+    let config = json!({ "enabled": true, "url": url, "format": "text" });
+    assert_eq!(d.call(Method::PUT, "/api/plugins/webhook/config", Some(config.clone())).await.0, 200);
+    ask("Com a opção desligada?");
+    caught_up(&d).await;
+    assert!(hooks.try_recv().is_err(), "desligada por padrão");
+    let on = json!({ "enabled": true, "url": url, "format": "text", "question": true });
+    assert_eq!(d.call(Method::PUT, "/api/plugins/webhook/config", Some(on)).await.0, 200);
+    ask("Uso a chave sk-ant-api03-abcdefghijklmnop?");
+    caught_up(&d).await;
+    assert_eq!(hooks.try_recv().unwrap(), "Claude Code perguntou: oi\nUso a chave [segredo removido]?");
+    assert!(hooks.try_recv().is_err());
+
+    // Com o daemon parado chegam duas perguntas, e uma é retirada antes de ele voltar.
+    d.hosts.shutdown().await;
+    let gone = ask("Já resolvida?");
+    ask("Ainda de pé?");
+    d.manager.cancel_question(task, gone, None).unwrap();
+    let config = Config { db_path: d.root.join("agent-vision.db"), ..Config::for_tests() };
+    let (app, hosts, _, _, state) = crate::router_parts(d.manager.clone(), &config, crate::services_for(&d.manager, &config), machine(&[]));
+    hosts.start();
+    (d.app, d.hosts, d.state) = (app, hosts, state);
+    d.wait_runtime("webhook", 10, running).await;
+    caught_up(&d).await;
+    assert_eq!(hooks.try_recv().unwrap(), "Claude Code perguntou: oi\nAinda de pé?");
+    assert!(hooks.try_recv().is_err(), "nem a resolvida, nem as de antes de reiniciar");
+    d.hosts.shutdown().await;
+}
+
+/// O plugin que não pede as esperas continua recebendo o feed de sempre.
+#[tokio::test]
+async fn plugin_que_nao_pede_as_esperas_nao_as_recebe() {
+    if !sandbox_ready() {
+        return;
+    }
+    let Some(binary) = example_binary() else { return };
+    let d = Daemon::sandboxed();
+    d.install("exemplo", &manifesto("exemplo", true, false), Some(&binary));
+    d.enable("exemplo").await;
+    d.wait_runtime("exemplo", 10, running).await;
+    until("o cursor começa no fim do feed", || d.cursor("exemplo").is_some()).await;
+    let task = d.manager.submit(d.task_spec(true)).unwrap().id;
+    d.manager.create_question(task, av_core::questions::QuestionInput { text: "Sigo?".into(), ..Default::default() }).unwrap();
+    until("o cursor passa pela espera", || d.cursor("exemplo") == Some(d.manager.last_change_seq().unwrap())).await;
+    let seen = d.log("exemplo").into_iter().filter(|l| l.contains(&task.to_string())).collect::<Vec<_>>();
+    assert!(seen.len() == 1 && seen[0].contains("created"), "{seen:#?}");
+    d.hosts.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_configuracao_do_que_era_fixo_passa_para_o_plugin_uma_vez() {
     use av_core::benchmarks::{BenchmarkCache, CACHE_KEY};

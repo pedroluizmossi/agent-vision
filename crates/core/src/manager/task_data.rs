@@ -527,16 +527,25 @@ impl Manager {
     /// `limit`. `reset` avisa que o cursor ficou para trás da retenção, ou não é deste banco: o
     /// cliente perdeu mudanças e precisa reler as listas, seguindo depois por `next`.
     pub fn changes(&self, after: u64, limit: usize) -> Result<TaskChanges> {
+        self.changes_page(after, limit, false)
+    }
+
+    /// [`Self::changes`] com as linhas `waiting`: a tarefa passou a esperar o usuário. Elas têm o próprio `seq`, e quem segue o feed sem
+    /// elas só vê o número pular.
+    pub fn changes_with_waits(&self, after: u64, limit: usize) -> Result<TaskChanges> {
+        self.changes_page(after, limit, true)
+    }
+
+    fn changes_page(&self, after: u64, limit: usize, waits: bool) -> Result<TaskChanges> {
         let limit = limit.clamp(1, 1000);
-        let (changes, oldest, last) = self.inner.store.changes_after(after, limit)?;
+        let (mut changes, oldest, mut last) = self.inner.store.changes_page(after, limit, waits)?;
         let reset = after > last || (after > 0 && after + 1 < oldest);
         // Cursor de outro banco (maior que tudo que já foi gravado): recomeça do que existe.
-        let (changes, after) = if after > last {
-            (self.inner.store.changes_after(0, limit)?.0, 0)
-        } else {
-            (changes, after)
-        };
-        let next = changes.last().map_or(after.max(oldest.saturating_sub(1)).min(last), |c| c.seq);
+        if after > last {
+            (changes, _, last) = self.inner.store.changes_page(0, limit, waits)?;
+        }
+        // Página que não encheu chegou ao fim, também se as últimas linhas são esperas que não saíram.
+        let next = changes.last().filter(|_| changes.len() == limit).map_or(last, |c| c.seq);
         Ok(TaskChanges { changes, next, reset })
     }
 
@@ -652,6 +661,26 @@ mod tests {
             "session_id": null, "cost_usd": null, "summary": null, "retry_of": null,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn o_cursor_passa_pelas_esperas_que_nao_saem() {
+        let mgr = Manager::with_limits(Store::in_memory().unwrap(), Default::default(), Default::default()).unwrap();
+        let task = task();
+        mgr.inner.store.save_task(&task).unwrap();
+        for n in 1..=3 {
+            mgr.create_question(task.id, crate::questions::QuestionInput { text: format!("Pergunta {n}?"), ..Default::default() }).unwrap();
+        }
+        let plain = mgr.changes(0, 10).unwrap();
+        assert_eq!((plain.changes.len(), plain.next), (1, 4));
+        assert_eq!(mgr.changes(1, 10).unwrap(), crate::model::TaskChanges { changes: vec![], next: 4, reset: false });
+        // A página cheia segue de onde parou.
+        let first = mgr.changes_with_waits(0, 2).unwrap();
+        assert_eq!((first.changes.len(), first.next), (2, 2));
+        assert_eq!(mgr.changes_with_waits(first.next, 10).unwrap().changes.len(), 2);
+        // Com as esperas de fora podadas, quem parou antes delas não perdeu nada que visse, e o cursor já as passou.
+        mgr.inner.store.trim_changes(Utc::now() + chrono::Duration::minutes(1), 100).unwrap();
+        assert!(!mgr.changes(plain.next, 10).unwrap().reset);
     }
 
     #[test]

@@ -185,6 +185,9 @@ reinício do daemon.
   transações terminaram, sem buracos (fora os que a retenção abre no começo).
 - **Fim de turno.** Não tem linha própria: continuar uma tarefa parada sempre a leva por `queued` e
   `running`, e a volta a `review` ou `completed` aparece como mudança de estado. O número do turno está em `turns`.
+- **Esperas.** A coluna `wait` marca a linha que diz que a tarefa passou a esperar o usuário (uma pergunta, uma permissão ou um pedido de
+  aprovação), gravada na mesma transação que a pergunta ou o pedido. Ela só sai para o plugin que [a pede](../referencia/plugins.md#changes);
+  `GET /api/changes` não a mostra. No banco é uma mudança de um estado para o mesmo, que uma versão anterior lê sem efeito.
 - **Leitura** por cursor (`Store::changes_after`, `Manager::changes`): as mudanças depois de `after`
   (0 é o começo do que existe), o próximo cursor e `reset` quando o cursor ficou para trás do que a
   retenção guardou ou não é deste banco. Com `reset`, o cliente relê as listas e segue pelo novo cursor.

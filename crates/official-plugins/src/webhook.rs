@@ -1,5 +1,5 @@
 //! O plugin de webhook: um POST numa URL do usuário (Slack, Discord, ntfy, um script) quando uma tarefa conclui, falha, é
-//! cancelada ou fica pronta para revisar.
+//! cancelada, fica pronta para revisar ou passa a esperar o usuário.
 //!
 //! Ele só usa o que qualquer plugin tem: as mudanças das tarefas (`changes`) e a API (`GET /api/tasks/{id}/brief`). O que é dos
 //! oficiais é o envio (`server/post`), que aceita `http://` e a rede do usuário.
@@ -13,6 +13,9 @@
 //! - **Desligado, as mudanças passam sem aviso:** ligar depois não despeja o passado.
 //! - **A falha de quem já voltou a trabalhar não avisa** (a tarefa que o reinício interrompeu e o daemon retomou): ela ainda
 //!   não acabou.
+//! - **O que espera o usuário** (`question`, `permission`, `approval`) só sai se ainda espera: a resposta é conferida antes de cada
+//!   tentativa. O daemon conta quem pergunta e o começo da pergunta; comando, caminho e argumentos nunca chegam aqui.
+//! - **O turno que acaba numa pergunta avisa uma vez:** com `question` ligado, a pergunta vai no lugar do fim.
 
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -95,16 +98,35 @@ struct Webhook {
     progress: Mutex<Progress>,
 }
 
-/// O fim que a mudança conta, se o usuário quer saber dele.
+const WAITS: [&str; 3] = ["question", "permission", "approval"];
+
+/// O que a mudança conta, se o usuário quer saber. Um fim pode ser uma pergunta: quem diz é a tarefa ([`open_wait`]).
 fn event_of(change: &Value, config: &Map<String, Value>) -> Option<&'static str> {
     const SETTLED: [&str; 4] = ["completed", "failed", "cancelled", "review"];
+    if change["kind"] == "waiting" {
+        return WAITS.into_iter().find(|kind| change["wait"]["kind"] == *kind && flag(config, kind));
+    }
     let status = |key: &str| change[key].as_str().unwrap_or_default();
     // Mesclar o que estava em revisão, ou anotar o que já tinha terminado, não é outro fim.
     if change["kind"] != "status" || SETTLED.contains(&status("from_status")) {
         return None;
     }
     let event = SETTLED.into_iter().find(|event| *event == status("to_status"))?;
-    flag(config, event).then_some(event)
+    (flag(config, event) || may_ask(event, config)).then_some(event)
+}
+
+/// O turno que acabou bem pode ter acabado numa pergunta.
+fn may_ask(event: &str, config: &Map<String, Value>) -> bool {
+    matches!(event, "completed" | "review") && flag(config, "question")
+}
+
+/// A espera que a mudança conta, se ela ainda está aberta: a do fim de um turno não tem id.
+fn open_wait(change: &Value, brief: &Value) -> Option<Value> {
+    let (kind, id) = match change["kind"].as_str() {
+        Some("waiting") => (change["wait"]["kind"].as_str()?, &change["wait"]["id"]),
+        _ => ("question", &Value::Null),
+    };
+    brief["waits"].as_array()?.iter().find(|wait| wait["kind"] == kind && wait["id"] == *id).cloned()
 }
 
 fn flag(config: &Map<String, Value>, key: &str) -> bool {
@@ -152,6 +174,32 @@ fn text(event: &str, brief: &Value) -> String {
     out
 }
 
+fn wait_text(event: &str, wait: &Value) -> String {
+    let part = |key: &str| wait[key].as_str().unwrap_or_default();
+    let what = match event {
+        "question" => "perguntou".to_owned(),
+        "permission" => format!("pede permissão para usar {}", part("tool")),
+        _ => format!("pede a sua aprovação para {}", part("tool")),
+    };
+    let mut out = format!("{} {what}: {}", part("who"), part("title"));
+    if !part("text").is_empty() {
+        out.push_str(&format!("\n{}", part("text")));
+    }
+    out
+}
+
+/// O corpo de uma espera. Sem o pedido da tarefa, a pasta nem o resumo: o que se pede pode estar neles.
+fn wait_payload(event: &str, brief: &Value, wait: &Value, format: &str) -> (&'static str, String) {
+    let message = wait_text(event, wait);
+    if format == "text" {
+        return ("text/plain; charset=utf-8", message);
+    }
+    let mut task: Map<String, Value> = ["id", "agent", "labels", "parent_id", "status"].into_iter().map(|key| (key.to_owned(), brief[key].clone())).collect();
+    task.insert("title".into(), wait["title"].clone());
+    let ask = json!({ "who": wait["who"], "text": wait["text"], "tool": wait["tool"] });
+    ("application/json", json!({ "text": message, "content": message, "event": event, "task": task, "ask": ask }).to_string())
+}
+
 /// O tipo e o corpo do POST.
 fn payload(event: &str, brief: &Value, format: &str) -> (&'static str, String) {
     let message = text(event, brief);
@@ -172,8 +220,32 @@ struct Refused {
     again: Option<Duration>,
 }
 
-fn post(ctx: &Context, config: &Map<String, Value>, event: &str, brief: &Value) -> Result<(), Refused> {
-    let (kind, body) = payload(event, brief, config.get("format").and_then(Value::as_str).unwrap_or("json"));
+/// Um aviso pronto para sair.
+struct Notice<'a> {
+    event: &'a str,
+    brief: &'a Value,
+    /// A mudança e o que ela espera do usuário.
+    wait: Option<(&'a Value, Value)>,
+}
+
+impl Notice<'_> {
+    /// O usuário já respondeu. Sem conseguir ler, o aviso sai: perder um é pior.
+    fn answered(&self, ctx: &Context) -> bool {
+        let Some((change, _)) = &self.wait else { return false };
+        match ctx.get(&format!("/api/tasks/{}/brief", change["task_id"].as_str().unwrap_or_default())) {
+            Ok(reply) if reply.is_success() => open_wait(change, &reply.body).is_none(),
+            Ok(reply) => reply.status == 404,
+            Err(_) => false,
+        }
+    }
+}
+
+fn post(ctx: &Context, config: &Map<String, Value>, notice: &Notice) -> Result<(), Refused> {
+    let format = config.get("format").and_then(Value::as_str).unwrap_or("json");
+    let (kind, body) = match &notice.wait {
+        Some((_, wait)) => wait_payload(notice.event, notice.brief, wait, format),
+        None => payload(notice.event, notice.brief, format),
+    };
     let reply = ctx.request("server/post", json!({ "config": config, "content_type": kind, "body": body }));
     let reply = reply.map_err(|e| Refused { again: (e.code != codes::NOT_CONFIGURED).then_some(Duration::ZERO), why: e.message })?;
     let status = reply["status"].as_u64().unwrap_or_default();
@@ -242,12 +314,21 @@ impl Webhook {
         if !wanted(&brief, config) || event == "failed" && back(&brief, task, after) {
             return Step::Done;
         }
-        self.deliver(ctx, config, event, &brief, change["seq"].as_u64().unwrap_or_default(), until, retry)
+        let waiting = change["kind"] == "waiting";
+        let wait = if waiting || may_ask(event, config) { open_wait(change, &brief) } else { None };
+        let event = match &wait {
+            // Já respondido, ou a tarefa não espera mais.
+            None if waiting => return Step::Done,
+            Some(_) if !waiting => "question",
+            None if !flag(config, event) => return Step::Done,
+            _ => event,
+        };
+        let notice = Notice { event, brief: &brief, wait: wait.map(|wait| (change, wait)) };
+        self.deliver(ctx, config, &notice, change["seq"].as_u64().unwrap_or_default(), until, retry)
     }
 
     /// Manda o aviso, com as tentativas que faltam. As que não cabem neste lote ficam para o próximo.
-    #[allow(clippy::too_many_arguments)]
-    fn deliver(&self, ctx: &Context, config: &Map<String, Value>, event: &str, brief: &Value, seq: u64, until: Instant, retry: &mut Option<Retry>) -> Step {
+    fn deliver(&self, ctx: &Context, config: &Map<String, Value>, notice: &Notice, seq: u64, until: Instant, retry: &mut Option<Retry>) -> Step {
         let now = Instant::now();
         let mut state = retry.take().filter(|r| r.seq == seq).unwrap_or(Retry { seq, failed: 0, since: now, at: now });
         loop {
@@ -255,8 +336,12 @@ impl Webhook {
                 *retry = Some(state);
                 return Step::Later;
             }
-            std::thread::sleep(state.at.saturating_duration_since(Instant::now()));
-            let Err(refused) = post(ctx, config, event, brief) else { return Step::Done };
+            let pause = state.at.saturating_duration_since(Instant::now());
+            std::thread::sleep(pause);
+            if !pause.is_zero() && notice.answered(ctx) {
+                return Step::Done;
+            }
+            let Err(refused) = post(ctx, config, notice) else { return Step::Done };
             let next = refused.again.and_then(|asked| Some(Instant::now() + asked.max(*self.pace.delays.get(state.failed)?)));
             match next.filter(|next| next.duration_since(state.since) < self.pace.notice) {
                 Some(next) => {
@@ -264,7 +349,7 @@ impl Webhook {
                     state.at = next;
                 }
                 None => {
-                    ctx.warn(format!("aviso da tarefa {} não saiu: {}", brief["id"].as_str().unwrap_or_default(), refused.why));
+                    ctx.warn(format!("aviso da tarefa {} não saiu: {}", notice.brief["id"].as_str().unwrap_or_default(), refused.why));
                     return Step::Done;
                 }
             }
@@ -299,7 +384,7 @@ impl Plugin for Webhook {
             "account/test" => {
                 let config = params["config"].as_object().cloned().unwrap_or_else(|| ctx.config());
                 address(&config).map_err(invalid).and_then(|_| {
-                    post(ctx, &config, "completed", &sample()).map_err(|refused| Error::new(refused.why))?;
+                    post(ctx, &config, &Notice { event: "completed", brief: &sample(), wait: None }).map_err(|refused| Error::new(refused.why))?;
                     Ok(json!({ "account": null, "note": "Mandei um aviso de exemplo." }))
                 })
             }

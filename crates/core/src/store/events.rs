@@ -4,13 +4,21 @@ use chrono::{DateTime, Utc};
 use rusqlite::{Connection, params};
 use uuid::Uuid;
 
-use crate::model::{BackgroundTask, EventKind, TaskEvent};
+use crate::model::{BackgroundTask, EventKind, QUESTION_TOOL, TaskEvent, TaskWaitKind};
 use super::{Store, json_row, json_rows, utc};
 
 pub(super) fn insert_event(conn: &Connection, event: &TaskEvent) -> anyhow::Result<()> {
     conn.prepare_cached("INSERT OR REPLACE INTO events (task_id, seq, data) VALUES (?1, ?2, ?3)")?
         .execute(params![event.task_id.to_string(), event.seq as i64, serde_json::to_string(event)?])?;
+    if let EventKind::PermissionRequest { request_id, tool, .. } = &event.kind {
+        super::changes::record_wait(conn, event.task_id, wait_kind(tool), request_id.clone())?;
+    }
     Ok(())
+}
+
+/// O que um pedido da CLI no meio do turno espera: a resposta a uma pergunta ou a permissão para uma ferramenta.
+pub(crate) fn wait_kind(tool: &str) -> TaskWaitKind {
+    if tool == QUESTION_TOOL { TaskWaitKind::Question } else { TaskWaitKind::Permission }
 }
 
 /// Só as mensagens com autor (ADR 0114), que são poucas: achar as de uma conversa em outras tarefas não lê o log delas.
@@ -208,6 +216,18 @@ impl Store {
             }
         }
         Ok(out)
+    }
+
+    /// Os pedidos da CLI que ainda não têm decisão, do mais antigo ao mais novo.
+    pub(crate) fn undecided_requests(&self, task_id: Uuid) -> anyhow::Result<Vec<TaskEvent>> {
+        json_rows(
+            &self.read(),
+            "SELECT data FROM events WHERE task_id = ?1 AND json_extract(data, '$.type') = 'permission_request'
+             AND json_extract(data, '$.request_id') NOT IN (
+                 SELECT json_extract(data, '$.request_id') FROM events WHERE task_id = ?1 AND json_extract(data, '$.type') = 'permission_decision')
+             ORDER BY seq",
+            [task_id.to_string()],
+        )
     }
 
     /// O último evento da tarefa com esta tag `type` do [`crate::model::EventKind`] (`terminal`,

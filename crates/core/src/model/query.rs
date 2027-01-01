@@ -19,6 +19,46 @@ pub enum TaskChangeKind {
     Status,
     /// Foi apagada (`from_status` é o último estado).
     Deleted,
+    /// Passou a esperar o usuário ([`TaskChange::wait`]), sem mudar de estado. Só vem a quem pede ([`crate::Manager::changes_with_waits`]).
+    Waiting,
+}
+
+/// O que uma tarefa espera do usuário.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum TaskWaitKind {
+    /// Uma pergunta do agent, registrada ou no meio do turno.
+    Question,
+    /// A permissão para uma ferramenta, no meio do turno.
+    Permission,
+    /// Um pedido do assistente, de um bot ou da orquestração direta.
+    Approval,
+}
+
+/// Qual espera é: o número da pergunta, ou o id do pedido.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct TaskWait {
+    pub kind: TaskWaitKind,
+    pub id: String,
+}
+
+/// Uma espera que ainda está aberta, pronta para contar a alguém fora do app ([`crate::Manager::user_waits`]). Sem o comando, o caminho
+/// nem os argumentos do que se pede, e com os textos já sem segredos.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UserWait {
+    pub kind: TaskWaitKind,
+    /// O mesmo de [`TaskWait::id`]; `None` na pergunta que é a resposta final do turno.
+    pub id: Option<String>,
+    /// Quem espera: o Assistente, o bot, o agent salvo ou a CLI.
+    pub who: String,
+    /// O título da tarefa.
+    pub title: String,
+    /// O começo da pergunta.
+    pub text: Option<String>,
+    /// A ferramenta que precisa da permissão, ou a mudança que o pedido faz.
+    pub tool: Option<String>,
 }
 
 impl TaskChangeKind {
@@ -27,6 +67,7 @@ impl TaskChangeKind {
             TaskChangeKind::Created => "created",
             TaskChangeKind::Status => "status",
             TaskChangeKind::Deleted => "deleted",
+            TaskChangeKind::Waiting => "waiting",
         }
     }
 }
@@ -38,6 +79,7 @@ impl std::str::FromStr for TaskChangeKind {
             "created" => TaskChangeKind::Created,
             "status" => TaskChangeKind::Status,
             "deleted" => TaskChangeKind::Deleted,
+            "waiting" => TaskChangeKind::Waiting,
             other => return Err(format!("tipo de mudança desconhecido: {other}")),
         })
     }
@@ -54,6 +96,10 @@ pub struct TaskChange {
     pub from_status: Option<TaskStatus>,
     pub to_status: Option<TaskStatus>,
     pub at: DateTime<Utc>,
+    /// Só em [`TaskChangeKind::Waiting`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub wait: Option<TaskWait>,
 }
 
 /// Uma página do feed ([`crate::Manager::changes`]).

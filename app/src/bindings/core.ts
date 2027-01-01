@@ -4064,12 +4064,16 @@ export type TaskActivity = { id: string, last_event_at: string, };
  * Uma linha do feed durável de mudanças das tarefas (tabela `task_changes`), gravada na mesma
  * transação que a tarefa. `seq` cresce sempre, na ordem em que as gravações aconteceram.
  */
-export type TaskChange = { seq: number, task_id: string, kind: TaskChangeKind, from_status: TaskStatus | null, to_status: TaskStatus | null, at: string, };
+export type TaskChange = { seq: number, task_id: string, kind: TaskChangeKind, from_status: TaskStatus | null, to_status: TaskStatus | null, at: string, 
+/**
+ * Só em [`TaskChangeKind::Waiting`].
+ */
+wait?: TaskWait, };
 
 /**
  * O que mudou numa linha do feed durável ([`TaskChange`]).
  */
-export type TaskChangeKind = "created" | "status" | "deleted";
+export type TaskChangeKind = "created" | "status" | "deleted" | "waiting";
 
 /**
  * Uma página do feed ([`crate::Manager::changes`]).
@@ -4503,6 +4507,16 @@ chat?: boolean, role: string | null, source: WorkItemRef | null, preset_id: stri
  * Conta do Claude Code em que rodou: se faltou login, é nela que o usuário entra.
  */
 account?: string | null, after?: string | null, start_at?: string | null, };
+
+/**
+ * Qual espera é: o número da pergunta, ou o id do pedido.
+ */
+export type TaskWait = { kind: TaskWaitKind, id: string, };
+
+/**
+ * O que uma tarefa espera do usuário.
+ */
+export type TaskWaitKind = "question" | "permission" | "approval";
 
 /**
  * Cópia de trabalho isolada de uma tarefa (`git worktree` numa branch `av/…`).

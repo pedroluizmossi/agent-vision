@@ -68,6 +68,7 @@ A leitura é estrita: um campo que o daemon não conhece invalida o manifesto. O
 | `command` | sim | Programa e argumentos (até 32 itens). O programa é um caminho relativo **dentro** da pasta do plugin (sem `..`; seguindo os links simbólicos, continua dentro dela) ou um caminho absoluto, sem `..`, de um arquivo que existe. No sandbox, ele precisa ser da pasta do plugin ou do sistema (`/usr`...): um `node` em `~/.nvm` deixa o plugin bloqueado. |
 | `contributes.actions` | não | [Ações sugeridas](extensoes.md#ações) para revisão pelo usuário. Não concede acesso automaticamente. |
 | `contributes.events` | não | Recebe as mudanças das tarefas (pedido [`changes`](#changes)). Plugin com eventos sobe junto com o daemon. |
+| `contributes.waiting` | não | Junto com `events`: recebe também as mudanças `waiting`, de quando uma tarefa [passa a esperar o usuário](#changes). Versões do agent-vision anteriores a este campo recusam o manifesto que o tem. |
 | `contributes.tools` | não | Oferece ferramentas MCP aos agents ([`tools/list` e `tools/call`](#toolslist-e-toolscall)). Plugin só com ferramentas sobe sob demanda. |
 | `contributes.settings` | não | Arquivo do esquema das configurações, dentro da pasta ([abaixo](#esquema-das-configurações)). |
 | `contributes.work_items` | não | `{ label = "Jira" }`: o plugin é uma fonte de work items ([`work_items/*`](#fonte-de-work-items)), com o id dele como id da fonte e `label` (1 a 40 caracteres, sem controle) como nome na tela. Sobe sob demanda. É a forma curta de `[provides]`. |
@@ -282,6 +283,16 @@ Só com `contributes.events`. Um **pedido** (não notificação), com até **100
   listas pela API antes de seguir.
 - Os lotes vão um por vez, na ordem do feed. Sem mudança nova, o daemon acorda com o barramento e relê o
   feed pelo menos a cada 5 s.
+
+Com `contributes.waiting`, o lote traz também as mudanças de quando uma tarefa passa a esperar o usuário. Sem ele, o feed é o de sempre: essas
+linhas não chegam, e o `seq` só pula.
+
+```json
+{"seq":43,"task_id":"0193…","kind":"waiting","from_status":null,"to_status":null,"at":"2026-11-28T12:00:00Z","wait":{"kind":"question","id":"3"}}
+```
+
+`wait.kind` é `question`, `permission` ou `approval`. A linha conta que a espera começou, não que ela continua: antes de avisar alguém, leia
+`GET /api/tasks/{id}/brief` e procure em `waits` a de mesmo `kind` e `id`. Se ela não está lá, já foi respondida.
 
 #### `tools/list` e `tools/call`
 

@@ -444,11 +444,21 @@ async fn chamado_de_outra_conversa_o_assistente_so_muda_o_projeto_dela() {
     let listed = mgr.assistant_actions(chat.id).unwrap();
     assert_eq!(listed.iter().filter(|a| a.state == ActionState::Pending).count(), 4, "{listed:?}");
     assert!(listed.iter().all(|a| a.task_id == helper.id));
+    // Fora do app, o pedido é da conversa que chamou, feito pelo Assistente, e sem dizer o que vai nele.
+    let waits = mgr.user_waits(&mgr.get_task(chat.id).unwrap()).unwrap();
+    assert_eq!(waits.iter().map(|w| (w.who.as_str(), w.tool.as_deref().unwrap())).collect::<Vec<_>>(), [
+        ("Assistente", "delegar uma tarefa"), ("Assistente", "criar um espaço de trabalho"), ("Assistente", "criar um agent"), ("Assistente", "mandar mensagem a uma tarefa"),
+    ]);
+    assert!(!serde_json::to_string(&waits).unwrap().contains("Mude o site"));
+    assert!(mgr.user_waits(&mgr.get_task(helper.id).unwrap()).unwrap().is_empty());
+    let told: Vec<_> = mgr.changes_with_waits(0, 1000).unwrap().changes.into_iter().filter(|c| c.wait.is_some()).collect();
+    assert_eq!(told.iter().map(|c| c.task_id).collect::<Vec<_>>(), [chat.id; 4]);
     let other = listed.iter().find(|a| a.tool == "task_delegate" && a.state == ActionState::Pending).unwrap();
     let done = mgr.assistant_decide(helper.id, other.id, true).await.unwrap();
     assert_eq!(done.state, ActionState::Done, "{done:?}");
     let created: Uuid = parsed(done.result.as_deref().unwrap())["id"].as_str().unwrap().parse().unwrap();
     assert_eq!(mgr.get_task(created).unwrap().spec.cwd, site.path);
+    assert_eq!(mgr.user_waits(&mgr.get_task(chat.id).unwrap()).unwrap().len(), 3, "o respondido saiu");
     // Uma conversa que nunca chamou o assistente continua sem lista.
     assert!(mgr.assistant_actions(theirs.id).is_err());
 }
