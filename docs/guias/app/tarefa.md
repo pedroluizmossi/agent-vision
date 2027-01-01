@@ -17,23 +17,26 @@ abrir no editor ou no terminal. Os arquivos da tarefa (painel de arquivos e edit
 
 ## Ditar uma mensagem
 
-Ative **Ditado por voz** em **Configurações → Conversa → Voz**. Um microfone aparece junto aos anexos: clique nele, fale e
-confirme para acrescentar o texto ao rascunho. O ditado nunca envia a mensagem. No primeiro uso, permita o acesso ao microfone.
+Ative **Ditado por voz** em **Configurações → Conversa → Voz**. Um microfone aparece junto aos anexos: clique nele e fale — o
+texto entra direto na caixa da mensagem enquanto você fala e é ajustado ao concluir. O ditado nunca envia a mensagem sozinho.
+No primeiro uso, permita o acesso ao microfone.
 
 Pelo teclado, **Ctrl+Shift+Espaço** faz o mesmo na conversa em foco. Um toque começa e o seguinte conclui. Segurando, basta
-falar e soltar. A combinação muda em **Configurações → Atalhos**. **Esc** no campo descarta a gravação.
+falar e soltar. A combinação muda em **Configurações → Atalhos**. **Esc** no campo cancela a gravação e remove o trecho ditado
+sem apagar o que já estava no rascunho.
 
-A gravação começa no clique, mesmo com o reconhecimento ainda carregando: a prévia aparece em seguida, com o que você já disse.
-Se ele falhar no meio, o que a prévia já mostrava vai para o rascunho.
-Um pedido de permissão do agent no meio da fala não a interrompe. Sair da conversa descarta o ditado.
+A gravação começa no clique, mesmo com o reconhecimento ainda carregando: o texto aparece na caixa assim que ele fica pronto,
+com o que você já disse. Se o reconhecimento falhar no meio, o texto já transcrito permanece no rascunho.
+Um pedido de permissão do agent no meio da fala não a interrompe (enquanto a caixa está fora da tela, a prévia aparece na barra
+de gravação). Sair da conversa descarta o ditado.
 
-O ditado para sozinho, e o texto vai para o rascunho, quando:
+O ditado para sozinho, mantendo o texto no rascunho, quando:
 
-- passa um minuto sem uma palavra nova, ou sem fala quando o modelo não mostra prévia;
+- passa um minuto sem uma palavra nova, ou sem fala quando o modelo não envia parciais;
 - a janela é minimizada ou fica escondida;
 - o microfone é desconectado.
 
-Se o microfone não mandar som por 5 segundos, a prévia avisa que ele pode estar mudo.
+Se o microfone não mandar som por 5 segundos, a barra de gravação avisa que ele pode estar mudo.
 
 ### Escolher o modelo
 

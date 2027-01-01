@@ -267,12 +267,18 @@ export function Composer({
     }
   };
 
+  const stopVoiceRef = useRef<(() => void) | null>(null);
+  const clearOnSend = () => {
+    stopVoiceRef.current?.();
+    setText("");
+    keys.reset();
+  };
+
   /** O pedido ao assistente (`@assistente`): ele abre a conversa dele como subtarefa desta, e a resposta volta por entrega. */
   const askAssistant = async (prompt: string, value: string) => {
     setSending(true);
     setError(null);
-    setText("");
-    keys.reset();
+    clearOnSend();
     try {
       await api.askAssistant(task.id, prompt);
       toast.success(t("assistant.mention.sent"));
@@ -288,8 +294,7 @@ export function Composer({
   const askBot = async (botId: string, prompt: string, value: string) => {
     setSending(true);
     setError(null);
-    setText("");
-    keys.reset();
+    clearOnSend();
     const continueId = continuing?.botId === botId ? continuing.id : undefined;
     try {
       await runBot.mutateAsync({
@@ -331,8 +336,7 @@ export function Composer({
     const ready = draft.ready;
     const turn = changedOptions(turnBase, running ? { effort: options.effort } : options);
     const kept = draft.take();
-    setText("");
-    keys.reset();
+    clearOnSend();
     // De volta ao campo e sem edição, a mensagem do assistente ou do bot continua dele; mudada, passa a ser do usuário.
     const back = rewoundMessage(events);
     const same = back && !answering && !ready.length && !context.hasItems && back.text.trim() === value ? back : null;
@@ -456,7 +460,7 @@ export function Composer({
             {!shownPlan && statusLine}
           </CompanionStage>
         )}
-        {voiceInput && !blocked && <VoiceInput key={`${task.id} ${project?.id}`} task={task} project={project} insert={appendText} buttons={voiceButtons} />}
+        {voiceInput && !blocked && <VoiceInput key={`${task.id} ${project?.id}`} task={task} project={project} text={text} setText={setText} buttons={voiceButtons} stopRef={stopVoiceRef} />}
         {/* O pedido de permissão aberto toma o lugar do campo: é para onde o olho vai (ADR 0028, fase B da conversa). */}
         {permission ? <PermissionCard key={permission.requestId} entry={permission} taskId={task.id} docked /> : <MessageBox
           draft={draft}
