@@ -3293,6 +3293,10 @@ confirmed_at?: string,
  */
 online: boolean, 
 /**
+ * A máquina não mostra mais esta tarefa, porque o projeto dela deixou de ser liberado: o que está aqui é de `confirmed_at`.
+ */
+withheld: boolean, 
+/**
  * A máquina foi removida deste central: só dá para ler.
  */
 detached: boolean, };

@@ -50,6 +50,10 @@ struct Brain {
     /// Eventos por página.
     page: usize,
     strange_event: Option<u64>,
+    /// Este evento vai sem o `seq`.
+    lost_seq: Option<u64>,
+    /// A tarefa destas referências vai num formato que o central não entende.
+    garbled: Vec<Uuid>,
 }
 
 impl Brain {
@@ -100,7 +104,8 @@ impl Brain {
                     .tasks
                     .iter()
                     .filter(|(r, t)| t.version > after && !(reset && t.deleted) && !self.withheld.contains(r))
-                    .map(|(r, t)| json!({ "task_id": t.id, "client_ref": r, "task": (!t.deleted).then(|| Self::task(t)), "last_seq": t.last_seq }))
+                    .map(|(r, t)| json!({ "task_id": t.id, "client_ref": r, "last_seq": t.last_seq,
+                        "task": if self.garbled.contains(r) { json!({ "status": 7 }) } else { json!((!t.deleted).then(|| Self::task(t))) } }))
                     .collect();
                 tasks.extend(self.extra.clone());
                 Ok(json!({ "tasks": tasks, "cursor": self.version.to_string(), "more": false, "reset": reset,
@@ -111,6 +116,7 @@ impl Brain {
                 let first = params["after"].as_u64().unwrap() + 1;
                 let last = task.last_seq.min(first + self.page.max(1) as u64 - 1);
                 let event = |seq: u64| match self.strange_event {
+                    _ if self.lost_seq == Some(seq) => json!({ "task_id": task.id, "ts": "2026-12-01T10:00:00Z", "type": "message", "text": "sem lugar" }),
                     Some(strange) if strange == seq => json!({ "task_id": task.id, "seq": seq, "ts": "2026-12-01T10:00:00Z", "type": "do_futuro", "x": {} }),
                     _ => json!({ "task_id": task.id, "seq": seq, "ts": "2026-12-01T10:00:00Z", "type": "message", "text": format!("evento {seq}") }),
                 };
@@ -531,7 +537,7 @@ async fn o_reset_refaz_a_fotografia_sem_apagar_os_envios_nem_aceitar_o_que_nao_f
         let strange = There { id: Uuid::new_v4(), status: "running", last_seq: 3, version: 1, deleted: false };
         brain.extra = vec![
             json!({ "task_id": strange.id, "client_ref": Uuid::new_v4(), "task": Brain::task(&strange), "last_seq": 3 }),
-            json!({ "task_id": "x", "client_ref": 7 }),
+            json!({ "task_id": Uuid::new_v4(), "client_ref": 7 }),
         ];
     }
     live.push("tasks", Value::Null);
@@ -725,5 +731,85 @@ async fn o_limite_de_espaco_corta_a_conversa_antiga() {
     let now = until(&node, id, "o corte", |t| t["trimmed"] == true).await;
     assert_eq!((now["last_seq"].as_u64(), now["task"]["summary"].as_str()), (Some(9000), Some("fim completed")));
     assert_eq!(seqs(&node, id).await, [9000]);
+    node.stop().await;
+}
+
+#[test]
+fn so_o_nulo_explicito_apaga_e_a_linha_ilegivel_segura_a_copia() {
+    let (there, id) = (Uuid::new_v4(), Uuid::new_v4());
+    let read = |tasks: Value| super::page(Default::default(), json!({ "tasks": tasks, "cursor": "c", "more": false, "reset": true }));
+    let gone = read(json!([{ "task_id": there, "client_ref": id, "task": null, "last_seq": 1, "rev": 4 }])).unwrap();
+    assert!(gone.tasks.len() == 1 && gone.tasks[0].task.is_none() && gone.tasks[0].rev == Some(4) && gone.withheld.is_empty() && gone.kept.is_empty());
+    for (line, kept) in [
+        (json!({ "task_id": there, "client_ref": id, "last_seq": 1 }), vec![there, id]),
+        (json!({ "task_id": there, "client_ref": id, "task": { "status": 7 }, "last_seq": 1 }), vec![there, id]),
+        (json!({ "task_id": there, "client_ref": id, "task": null }), vec![there, id]),
+        (json!({ "task_id": there, "task": null, "last_seq": 1 }), vec![there]),
+        (json!({ "task_id": 3, "client_ref": id, "task": null, "last_seq": 1 }), vec![id]),
+    ] {
+        let page = read(json!([line])).unwrap();
+        assert_eq!((page.tasks.len(), page.withheld.len(), page.kept), (0, 0, kept), "{line}");
+    }
+    for bad in [json!([{ "task": null, "last_seq": 1 }]), json!([7]), json!({})] {
+        assert!(read(bad.clone()).is_none(), "{bad}");
+    }
+    let withheld = |ids: Value| super::page(Default::default(), json!({ "tasks": [], "withheld": ids, "cursor": "c", "more": false, "reset": true }));
+    assert!(withheld(json!([there])).is_some() && withheld(json!([there, 7])).is_none() && withheld(json!("x")).is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fotografia_que_o_central_nao_entende_nao_apaga_a_copia() {
+    let dir = tempfile::tempdir().unwrap();
+    let node = central(dir.path(), any()).await;
+    let fake = Fake::join(&node).await;
+    let live = fake.connect().await;
+    let id = submit(&node, &fake).await;
+    until(&node, id, "a conversa", |t| t["last_seq"] == 2).await;
+    // Com a linha ilegível, e depois com uma que não diz de qual tarefa é no lugar dela.
+    for blind in [false, true] {
+        {
+            let mut brain = fake.brain();
+            brain.reset = true;
+            brain.garbled = vec![id];
+            brain.touch(id, |t| t.status = "completed");
+            if blind {
+                brain.garbled.clear();
+                brain.extra = vec![json!({ "task": null })];
+            }
+        }
+        let before = fake.count("tasks.sync");
+        live.push("tasks", Value::Null);
+        wait_for("a fotografia", || fake.count("tasks.sync") > before + 1).await;
+        let now = get(&node, id).await;
+        assert_eq!((now["task"]["status"].as_str(), seqs(&node, id).await.len()), (Some("running"), 2), "{now}");
+    }
+    fake.brain().extra.clear();
+    live.push("tasks", Value::Null);
+    until(&node, id, "o estado, com o cursor de antes", |t| t["task"]["status"] == "completed").await;
+    node.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversa_com_um_evento_sem_lugar_espera_e_as_outras_seguem() {
+    let dir = tempfile::tempdir().unwrap();
+    let node = central(dir.path(), any()).await;
+    let fake = Fake::join(&node).await;
+    let live = fake.connect().await;
+    let (broken, fine) = (submit(&node, &fake).await, submit(&node, &fake).await);
+    for id in [broken, fine] {
+        until(&node, id, "a conversa", |t| t["last_seq"] == 2).await;
+    }
+    fake.brain().lost_seq = Some(4);
+    fake.brain().touch(broken, |t| t.last_seq = 5);
+    live.push("tasks", Value::Null);
+    let before = fake.count("task.events");
+    wait_for("a consulta", || fake.count("task.events") > before).await;
+    fake.brain().touch(fine, |t| t.last_seq = 3);
+    live.push("tasks", Value::Null);
+    until(&node, fine, "a outra conversa", |t| t["last_seq"] == 3).await;
+    assert_eq!(seqs(&node, broken).await, [1, 2], "nada entra, nem o 3");
+    fake.brain().lost_seq = None;
+    until(&node, broken, "a conversa inteira", |t| t["last_seq"] == 5).await;
+    assert_eq!(seqs(&node, broken).await, [1, 2, 3, 4, 5]);
     node.stop().await;
 }

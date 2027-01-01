@@ -7,7 +7,7 @@
 //! - **Aviso é dica** ([`Hints`]): diz o que consultar, nunca vira dado, e uma rajada dele se junta num só. Sem avisos, a consulta
 //!   sai a cada `Tuning::poll`.
 //! - **Quem grava também publica**, no mesmo bloco ([`Machines::record_remote`]): a ligação que cai no meio não deixa uma mudança gravada sem aviso.
-//! - **Nada do que a máquina manda é confiável**: o que não se entende é pulado sem parar o resto, os textos e as listas têm teto, a tarefa perde
+//! - **Nada do que a máquina manda é confiável**: o que não se entende nunca vira perda ([`page`]: a cópia daquela tarefa fica como está), os textos e as listas têm teto, a tarefa perde
 //!   os ids e os dados que só valem lá ([`localize`]), e nenhum caminho dela abre arquivo aqui.
 
 use std::collections::{HashMap, HashSet};
@@ -195,6 +195,7 @@ fn localize(mut value: Value, id: Uuid) -> Option<Box<Task>> {
 }
 
 /// Um evento que esta versão não conhece vira um aviso no lugar dele: pulá-lo deixaria uma lacuna, e recusar a página pararia a conversa.
+/// `None`: ele não diz nem o `seq`.
 fn event(mut value: Value, id: Uuid) -> Option<TaskEvent> {
     value.as_object_mut()?.insert("task_id".into(), json!(id));
     let (seq, ts) = (value["seq"].as_u64()?, value["ts"].clone());
@@ -206,27 +207,46 @@ fn event(mut value: Value, id: Uuid) -> Option<TaskEvent> {
     }))
 }
 
-/// Uma página de `tasks.sync`. A tarefa que não se entende fica de fora sozinha.
+/// Uma página de `tasks.sync`. Só `task: null` é uma exclusão. A linha que não se entende deixa a cópia como está, achada pelo id da máquina
+/// ou pela referência, e a que nem isso diz recusa a página inteira: numa fotografia nova, omiti-la apagaria a cópia.
 fn page(asked: av_core::store::RemoteCursor, mut value: Value) -> Option<RemotePage> {
     let tasks = match value["tasks"].take() {
         Value::Array(tasks) => tasks,
         _ => return None,
     };
-    let synced = |mut value: Value| {
-        let (task_id, client_ref) = (id_of(&value["task_id"])?, id_of(&value["client_ref"])?);
-        let task = match value["task"].take() {
+    let synced = |value: &mut Value| {
+        let (task_id, client_ref, last_seq) = (id_of(&value["task_id"])?, id_of(&value["client_ref"])?, value["last_seq"].as_u64()?);
+        let task = match value.get_mut("task")?.take() {
             Value::Null => None,
-            task => Some(localize(task, client_ref).or_else(|| {
-                tracing::warn!("máquinas: o estado de uma tarefa remota não foi entendido; atualize o `av` dos dois lados");
-                None
-            })?),
+            task => Some(localize(task, client_ref)?),
         };
-        Some(RemoteSynced { task_id, client_ref, task, last_seq: value["last_seq"].as_u64()? })
+        Some(RemoteSynced { task_id, client_ref, task, last_seq, rev: value["rev"].as_u64() })
     };
+    let withheld = match &value["withheld"] {
+        Value::Null => Vec::new(),
+        ids => ids.as_array()?.iter().map(id_of).collect::<Option<Vec<_>>>()?,
+    };
+    let (mut read, mut kept) = (Vec::new(), Vec::new());
+    for mut value in tasks {
+        if !value.is_object() {
+            return None;
+        }
+        if let Some(synced) = synced(&mut value) {
+            read.push(synced);
+            continue;
+        }
+        tracing::warn!("máquinas: o estado de uma tarefa remota não foi entendido; atualize o `av` dos dois lados");
+        let (task_id, client_ref) = (id_of(&value["task_id"]), id_of(&value["client_ref"]));
+        if task_id.is_none() && client_ref.is_none() {
+            return None;
+        }
+        kept.extend(task_id.into_iter().chain(client_ref));
+    }
     Some(RemotePage {
         asked,
-        tasks: tasks.into_iter().filter_map(synced).collect(),
-        withheld: value["withheld"].as_array().into_iter().flatten().filter_map(id_of).collect(),
+        tasks: read,
+        withheld,
+        kept,
         cursor: value["cursor"].as_str()?.to_owned(),
         more: value["more"].as_bool()?,
         reset: value["reset"].as_bool()?,
@@ -389,8 +409,12 @@ impl Machines {
                     Ok(mut value) => match (id_of(&value["task_id"]), value["task"].take()) {
                         (Some(_), Value::Null) => ("a tarefa foi apagada na máquina".into(), false),
                         (Some(task_id), task) => {
-                            let task = localize(task, id);
-                            self.record_remote(move |m| Ok(((), updated(m.remote_accepted(source, id, task_id, task.as_deref())?.then_some(id))))).await?;
+                            let (task, rev) = (localize(task, id), value["rev"].as_u64());
+                            let accepted = move |m: &Manager| {
+                                let task = task.as_deref().map(|task| (task, rev));
+                                Ok(((), updated(m.remote_accepted(source, id, task_id, task)?.then_some(id))))
+                            };
+                            self.record_remote(accepted).await?;
                             s.hints.push(LinkPush::Events { task_id, last_seq: u64::MAX });
                             return Ok(Sent::Settled);
                         }
@@ -410,7 +434,11 @@ impl Machines {
             RemoteOutgoing::Act { id, task_id, action_id, action } => {
                 let params = serde_json::to_value(ActParams { task_id, action_id, action }).unwrap_or_default();
                 let outcome = match ask(&s.ask, method::ACT, params, QUEUED).await {
-                    Ok(mut value) => RemoteOutcome::Done { task_id: id_of(&value["task_id"]).unwrap_or_default(), task: localize(value["task"].take(), id) },
+                    Ok(mut value) => RemoteOutcome::Done {
+                        task_id: id_of(&value["task_id"]).unwrap_or_default(),
+                        task: localize(value["task"].take(), id),
+                        rev: value["rev"].as_u64(),
+                    },
                     Err(Failed::Offline) => return Ok(Sent::Gone),
                     Err(Failed::Timeout) => return Ok(Sent::Later),
                     Err(Failed::Refused(e)) if matches!(e.code.as_str(), code::GONE | code::NOT_FOUND) => RemoteOutcome::Gone(reason(&e)),
@@ -524,7 +552,12 @@ impl Machines {
                         tracing::warn!("máquinas: {UNEXPECTED}");
                         return Ok(grew);
                     };
-                    (events.into_iter().filter_map(|value| event(value, lag.id)).collect::<Vec<_>>(), value["more"] == true)
+                    // Sem o lugar de um, não dá para saber o que falta: nada entra, e a próxima consulta pede de novo do mesmo ponto.
+                    let Some(events) = events.into_iter().map(|value| event(value, lag.id)).collect::<Option<Vec<_>>>() else {
+                        tracing::warn!("máquinas: {UNEXPECTED}");
+                        return Ok(grew);
+                    };
+                    (events, value["more"] == true)
                 }
                 // Uma conversa que a máquina não mostra não pode parar as outras.
                 Err(Failed::Refused(e)) => {
@@ -639,7 +672,8 @@ impl Machines {
                 let params = serde_json::to_value(ActParams { task_id, action_id, action }).unwrap_or_default();
                 let (session, mut value) = self.act_now(&before.machine_name, source, params).await?;
                 if let (Some(there), Some(task)) = (id_of(&value["task_id"]), localize(value["task"].take(), id)) {
-                    self.record_remote(move |m| Ok(((), updated(m.remote_store_task(source, id, there, &task)?.then_some(id))))).await?;
+                    let rev = value["rev"].as_u64();
+                    self.record_remote(move |m| Ok(((), updated(m.remote_store_task(source, id, there, &task, rev)?.then_some(id))))).await?;
                 }
                 session.hints.push(LinkPush::Tasks);
             }

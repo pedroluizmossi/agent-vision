@@ -309,6 +309,9 @@ pub struct RemoteTask {
     pub confirmed_at: Option<DateTime<Utc>>,
     /// A ligação com a máquina está de pé. Fora dela, o estado da cópia é o último conhecido, e não o atual.
     pub online: bool,
+    /// A máquina não mostra mais esta tarefa, porque o projeto dela deixou de ser liberado: o que está aqui é de `confirmed_at`.
+    #[serde(default)]
+    pub withheld: bool,
     /// A máquina foi removida deste central: só dá para ler.
     #[serde(default)]
     pub detached: bool,

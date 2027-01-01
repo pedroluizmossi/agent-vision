@@ -95,7 +95,7 @@ impl Manager {
         Ok(self.inner.store.remote_outgoing(source, skip)?)
     }
 
-    pub fn remote_accepted(&self, source: RemoteSource, id: Uuid, task_id: Uuid, task: Option<&Task>) -> Result<bool> {
+    pub fn remote_accepted(&self, source: RemoteSource, id: Uuid, task_id: Uuid, task: Option<(&Task, Option<u64>)>) -> Result<bool> {
         Ok(self.inner.store.remote_accepted(source, id, task_id, task, Utc::now())?)
     }
 
@@ -111,8 +111,8 @@ impl Manager {
         Ok(self.inner.store.remote_settled(source, action_id, outcome, Utc::now())?)
     }
 
-    pub fn remote_store_task(&self, source: RemoteSource, id: Uuid, task_id: Uuid, task: &Task) -> Result<bool> {
-        Ok(self.inner.store.remote_store_task(source, id, task_id, task, Utc::now())?)
+    pub fn remote_store_task(&self, source: RemoteSource, id: Uuid, task_id: Uuid, task: &Task, rev: Option<u64>) -> Result<bool> {
+        Ok(self.inner.store.remote_store_task(source, id, task_id, task, rev, Utc::now())?)
     }
 
     pub fn remote_cursor(&self, source: RemoteSource) -> Result<Option<RemoteCursor>> {

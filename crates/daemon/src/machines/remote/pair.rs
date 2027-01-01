@@ -406,7 +406,7 @@ async fn o_projeto_fechado_e_a_saida_do_central_nao_perdem_a_copia() {
 
     let grant = format!("/api/machine-grants/{}", p.project);
     assert_eq!(machine.call("DELETE", &grant, json!({})).await.0, 204);
-    until(&central, id, "a permissão sair", |t| t["permissions"] == json!([])).await;
+    until(&central, id, "a permissão sair", |t| t["permissions"] == json!([]) && t["withheld"] == true).await;
     tokio::time::sleep(Duration::from_millis(800)).await;
     let now = get(&central, id).await;
     assert_eq!((now["task"]["summary"].as_str(), count(&central).await), (Some("feito"), copied), "a cópia fica: {now}");
@@ -415,7 +415,7 @@ async fn o_projeto_fechado_e_a_saida_do_central_nao_perdem_a_copia() {
     let pending = now["pending"][0]["id"].as_str().unwrap().to_owned();
     assert_eq!(central.call("DELETE", &format!("/api/remote-tasks/{id}/actions/{pending}"), json!({})).await.0, 200);
     p.share(&machine, &["talk"], false).await;
-    until(&central, id, "a permissão voltar", |t| t["permissions"] == json!(["talk"])).await;
+    until(&central, id, "a permissão voltar", |t| t["permissions"] == json!(["talk"]) && t["withheld"] == false).await;
     act(&central, id, json!({ "type": "message", "text": "dois" })).await;
     until(&central, id, "o segundo turno", |t| is("completed")(t) && t["task"]["turns"] == 2).await;
 
@@ -433,6 +433,26 @@ async fn o_projeto_fechado_e_a_saida_do_central_nao_perdem_a_copia() {
     let tasks = there(&machine).await;
     assert_eq!(tasks.len(), 1);
     same_log(&central, &machine, id, &tasks[0]).await;
+    machine.stop().await;
+    central.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn o_aceite_perdido_com_o_projeto_fechado_volta_quando_ele_e_liberado() {
+    let (p, central, machine) = pair().await;
+    p.share(&machine, &[], false).await;
+    p.wire.lose_answers();
+    let id = p.submit(&central, p.spec("aceita sem resposta")).await;
+    p.turned(1).await;
+    assert_eq!(machine.call("DELETE", &format!("/api/machine-grants/{}", p.project), json!({})).await.0, 204);
+    p.wire.heal();
+    let now = until(&central, id, "a recusa da repetição", |t| t["delivery"] == "rejected").await;
+    assert!(now["error"].as_str().unwrap().contains("já tinha aceitado"), "{now}");
+
+    p.share(&machine, &[], false).await;
+    let now = until(&central, id, "a tarefa", is("completed")).await;
+    assert_eq!((now["delivery"].as_str(), now["error"].is_null(), p.turns().len()), (Some("accepted"), true, 1), "{now}");
+    same_log(&central, &machine, id, &there(&machine).await[0]).await;
     machine.stop().await;
     central.stop().await;
 }

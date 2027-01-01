@@ -62,7 +62,7 @@ fn send(store: &Store, source: RemoteSource) -> Option<RemoteOutgoing> {
 fn accepted(store: &Store, source: RemoteSource) -> (Uuid, Uuid) {
     let (id, there) = (submit(store, source), Uuid::new_v4());
     assert_eq!(send(store, source).unwrap().id(), id);
-    assert!(store.remote_accepted(source, id, there, Some(&task(id, "running")), Utc::now()).unwrap());
+    assert!(store.remote_accepted(source, id, there, Some((&task(id, "running"), None)), Utc::now()).unwrap());
     (id, there)
 }
 
@@ -71,11 +71,11 @@ fn get(store: &Store, id: Uuid) -> RemoteTask {
 }
 
 fn page(store: &Store, source: RemoteSource, tasks: Vec<RemoteSynced>, cursor: &str) -> RemotePage {
-    RemotePage { asked: store.remote_cursor(source).unwrap().unwrap(), tasks, withheld: Vec::new(), cursor: cursor.into(), more: false, reset: false }
+    RemotePage { asked: store.remote_cursor(source).unwrap().unwrap(), tasks, withheld: Vec::new(), kept: Vec::new(), cursor: cursor.into(), more: false, reset: false }
 }
 
 fn synced(id: Uuid, there: Uuid, status: &str, last_seq: u64) -> RemoteSynced {
-    RemoteSynced { task_id: there, client_ref: id, task: Some(task(id, status)), last_seq }
+    RemoteSynced { task_id: there, client_ref: id, task: Some(task(id, status)), last_seq, rev: None }
 }
 
 fn act(store: &Store, id: Uuid, action: RemoteAction) -> (Uuid, Result<RemoteActed, RemoteRefusal>) {
@@ -171,7 +171,7 @@ fn as_acoes_saem_em_ordem_uma_por_vez_e_a_recusada_espera_o_usuario() {
     assert_eq!(store.remote_dismiss(id, one).unwrap(), Err(RemoteRefusal::AlreadySent));
     store.remote_settled(source, one, &RemoteOutcome::Refused("não pode".into()), Utc::now()).unwrap();
     next(two);
-    store.remote_settled(source, two, &RemoteOutcome::Done { task_id: there, task: Some(task(id, "running")) }, Utc::now()).unwrap();
+    store.remote_settled(source, two, &RemoteOutcome::Done { task_id: there, task: Some(task(id, "running")), rev: None }, Utc::now()).unwrap();
     assert!(send(&store, source).is_none());
     let pending = get(&store, id).pending;
     assert_eq!((pending.len(), pending[0].id, pending[0].error.as_deref()), (1, one, Some("não pode")));
@@ -324,6 +324,82 @@ fn a_sincronizacao_prova_que_o_pedido_sem_resposta_chegou() {
 }
 
 #[test]
+fn a_recusada_que_aparece_na_sincronizacao_tinha_sido_aceita_e_a_cancelada_segue_fora() {
+    let (store, source) = joined();
+    let (refused, cancelled) = (submit(&store, source), submit(&store, source));
+    send(&store, source).unwrap();
+    assert!(store.remote_rejected(source, refused, "já tinha aceitado").unwrap());
+    store.remote_act(cancelled, Uuid::new_v4(), &RemoteAction::Cancel, Utc::now()).unwrap().unwrap();
+    let seen = vec![synced(refused, Uuid::new_v4(), "running", 2), synced(cancelled, Uuid::new_v4(), "running", 2)];
+    store.remote_synced(source, &page(&store, source, seen, "c"), Utc::now()).unwrap().unwrap();
+    let now = get(&store, refused);
+    assert_eq!((now.delivery, now.error, now.task.unwrap().id), (RemoteDelivery::Accepted, None, refused));
+    assert_eq!(get(&store, cancelled).delivery, RemoteDelivery::Cancelled);
+}
+
+#[test]
+fn a_tarefa_de_projeto_fechado_para_na_ultima_confirmacao_dela() {
+    let (store, source) = joined();
+    let ((id, there), (other, other_there)) = (accepted(&store, source), accepted(&store, source));
+    let at = |minutes| Utc::now() + chrono::Duration::minutes(minutes);
+    let all = vec![synced(id, there, "running", 1), synced(other, other_there, "running", 1)];
+    store.remote_synced(source, &page(&store, source, all, "a"), at(1)).unwrap().unwrap();
+    store.remote_synced(source, &page(&store, source, vec![], "b"), at(2)).unwrap().unwrap();
+    let last = get(&store, id).confirmed_at.unwrap();
+    assert!(last > at(1), "a sincronização inteira confirma o que não mudou");
+    let hidden = |cursor| RemotePage { withheld: vec![there], ..page(&store, source, vec![], cursor) };
+    assert_eq!(store.remote_synced(source, &hidden("c"), at(3)).unwrap().unwrap().updated, [id]);
+    assert_eq!(store.remote_synced(source, &hidden("d"), at(4)).unwrap().unwrap(), RemoteChanges::default(), "avisa uma vez");
+    let (now, free) = (get(&store, id), get(&store, other));
+    assert!(now.withheld && now.confirmed_at == Some(last) && now.task.is_some(), "{now:?}");
+    assert!(!free.withheld && free.confirmed_at.unwrap() > at(3));
+    // Nem a saída da máquina muda de quando é a cópia.
+    store.remove_machine(source.machine).unwrap().unwrap();
+    assert_eq!(get(&store, id).confirmed_at, Some(last));
+}
+
+#[test]
+fn a_tarefa_que_volta_a_aparecer_deixa_de_estar_retida() {
+    let (store, source) = joined();
+    let (id, there) = accepted(&store, source);
+    store.remote_synced(source, &RemotePage { withheld: vec![there], ..page(&store, source, vec![], "a") }, Utc::now()).unwrap().unwrap();
+    assert!(get(&store, id).withheld);
+    // Igual ao que já estava aqui: o aviso sai do mesmo jeito.
+    let back = store.remote_synced(source, &page(&store, source, vec![synced(id, there, "running", 0)], "b"), Utc::now()).unwrap().unwrap();
+    assert_eq!((back.updated, get(&store, id).withheld), (vec![id], false));
+}
+
+#[test]
+fn a_resposta_atrasada_nao_volta_o_estado_e_a_geracao_nova_recomeca_a_conta() {
+    let (store, source) = joined();
+    let (id, there) = accepted(&store, source);
+    let at = |status, rev| RemoteSynced { rev: Some(rev), ..synced(id, there, status, 3) };
+    let status = || get(&store, id).task.unwrap().status;
+    let action = Uuid::new_v4();
+    store.remote_act(id, action, &RemoteAction::Message { text: "a".into() }, Utc::now()).unwrap().unwrap();
+    send(&store, source).unwrap();
+    store.remote_synced(source, &page(&store, source, vec![at("completed", 9)], "c"), Utc::now()).unwrap();
+    // A resposta da fila, a de uma ação direta e uma sem revisão, todas de antes do fim.
+    let late = |rev| RemoteOutcome::Done { task_id: there, task: Some(task(id, "running")), rev };
+    store.remote_settled(source, action, &late(Some(7)), Utc::now()).unwrap();
+    assert!(get(&store, id).pending.is_empty(), "a ação foi feita");
+    store.remote_store_task(source, id, there, &task(id, "running"), Some(8), Utc::now()).unwrap();
+    store.remote_store_task(source, id, there, &task(id, "running"), None, Utc::now()).unwrap();
+    assert_eq!(status().as_str(), "completed");
+    // No outro sentido: a página pedida antes da resposta que já entrou.
+    store.remote_store_task(source, id, there, &task(id, "running"), Some(12), Utc::now()).unwrap();
+    store.remote_synced(source, &page(&store, source, vec![at("completed", 10)], "d"), Utc::now()).unwrap();
+    assert_eq!(status().as_str(), "running");
+    store.remote_synced(source, &page(&store, source, vec![at("completed", 13)], "e"), Utc::now()).unwrap();
+    assert_eq!(status().as_str(), "completed");
+
+    let restored = restored(&store, source);
+    store.remote_link_up(restored).unwrap();
+    store.remote_synced(restored, &page(&store, restored, vec![at("failed", 1)], "f"), Utc::now()).unwrap();
+    assert_eq!(status().as_str(), "failed", "a conta é da geração");
+}
+
+#[test]
 fn eventos_entram_uma_vez_em_ordem_e_com_o_id_daqui() {
     let (store, source) = joined();
     let (id, there) = accepted(&store, source);
@@ -355,7 +431,7 @@ fn o_limite_corta_as_acabadas_mais_antigas_e_deixa_a_resposta() {
     let (store, source) = joined();
     let fill = |status: &str| {
         let (id, there) = accepted(&store, source);
-        store.remote_store_task(source, id, there, &task(id, status), Utc::now()).unwrap();
+        store.remote_store_task(source, id, there, &task(id, status), None, Utc::now()).unwrap();
         let events = (1..=10).map(|seq| message(seq, &"x".repeat(1000))).collect();
         store.remote_append(source, RemoteLag { id, task_id: there, last_seq: 0 }, events, false, false).unwrap().unwrap();
         id
