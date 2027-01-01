@@ -1,5 +1,5 @@
 //! Outras máquinas: a ligação entre o daemon **central** (o do usuário, com o app) e as **máquinas**, que rodam o mesmo `av` (ADR 0121).
-//! Um daemon pode ser os dois. Nesta fase a ligação só responde `status`.
+//! Um daemon pode ser os dois. As tarefas que o central pede às máquinas estão em [`remote`] (ADR 0122).
 //!
 //! # Regras
 //!
@@ -17,13 +17,15 @@
 //! - **Tudo o que vem do outro lado tem teto**: conexões, prazo, corpo, mensagem, e os textos que a máquina diz de si ([`tidy`]).
 //! - **Perder a ligação não é falha** e não muda nada das tarefas. A máquina tenta de novo; só para de insistir quando um convite novo é o
 //!   único remédio ([`av_core::machines::Stopped`]).
-//! - **A resposta de uma máquina é dela**: sai sempre com `(machine_id, generation)` e nunca entra no banco do central.
+//! - **A resposta de uma máquina é dela**: o que entra no banco do central fica à parte das tarefas daqui, e só enquanto a entrada e a geração
+//!   forem as da ligação que a trouxe (`av_core::store`, `remote_tasks`).
 //! - A identidade e a geração (reinício, backup restaurado, pasta copiada) são regra do core, `av_core::machines`.
 
 mod central;
 mod invite;
 mod joined;
 mod protocol;
+mod remote;
 mod secrets;
 #[cfg(test)]
 mod tests;
@@ -46,6 +48,7 @@ use crate::vault::Vault;
 pub(crate) use central::AskError;
 pub(crate) use invite::InviteError;
 pub(crate) use joined::JoinError;
+pub(crate) use remote::RemoteError;
 
 /// Os tempos da ligação e o computador que este daemon acredita ser. Só os testes mudam.
 #[doc(hidden)]
@@ -60,6 +63,8 @@ pub struct Tuning {
     pub retry_max: Duration,
     /// Espera depois de uma falha do chaveiro: insistir abre o pedido de senha de novo.
     pub retry_secret: Duration,
+    /// De quanto em quanto tempo o central consulta as tarefas de uma máquina que não avisou nada.
+    pub poll: Duration,
     /// `None`: o do sistema.
     pub host: Option<Host>,
 }
@@ -72,6 +77,7 @@ impl Default for Tuning {
             retry_min: Duration::from_secs(1),
             retry_max: Duration::from_secs(30),
             retry_secret: Duration::from_secs(5 * 60),
+            poll: Duration::from_secs(30),
             host: None,
         }
     }
@@ -90,6 +96,10 @@ pub(crate) struct Machines {
     started: Instant,
     central: central::Central,
     joined: joined::Joined,
+    /// O teto da cópia das conversas, em bytes (`AV_REMOTE_CACHE_MB`).
+    cache_limit: Option<u64>,
+    /// Um aviso de tarefa remota de cada vez.
+    announcing: std::sync::Mutex<()>,
     stop: CancellationToken,
     /// Cada tarefa de fundo leva um clone: a parada espera o último sumir.
     alive: std::sync::Mutex<Option<tokio::sync::mpsc::Sender<()>>>,
@@ -107,6 +117,8 @@ impl Machines {
             started: Instant::now(),
             central: central::Central::new(config.machines_addr),
             joined: joined::Joined::default(),
+            cache_limit: (config.remote_cache_mb > 0).then(|| config.remote_cache_mb.saturating_mul(1024 * 1024)),
+            announcing: std::sync::Mutex::default(),
             stop: CancellationToken::new(),
             alive: std::sync::Mutex::new(Some(alive)),
             gone: tokio::sync::Mutex::new(gone),
@@ -158,6 +170,7 @@ impl Machines {
         let this = self.clone();
         self.spawn(async move {
             this.clone().spawn_central();
+            this.trim_copies().await;
             this.resume_joined().await;
         });
     }

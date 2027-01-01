@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use av_core::ManagerError;
 use av_core::machines::{Certificate, Enrolled, Machine, SecretPlace};
+use av_core::store::RemoteSource;
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, close_code};
 use axum::extract::{DefaultBodyLimit, Extension, Request, State};
@@ -29,7 +30,7 @@ use hyper_util::service::TowerToHyperService;
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio_rustls::TlsAcceptor;
 use uuid::Uuid;
 
@@ -38,6 +39,7 @@ use super::protocol::{
     Code, EnrollReply, EnrollRequest, FromCentral, FromMachine, Hello, MAX_MESSAGE, PROTOCOL, REPLACED, REVOKED, RpcError, SUBPROTOCOL, Status,
     UNKNOWN_PROTOCOL, WRONG_IDENTITY, protocol_of, text,
 };
+use super::remote::{Ask, Failed, Hints, Session, ask};
 use super::secrets::Which;
 use super::{MAX_NAME, Machines, STEP, hash, host_name, short, storage_warning, tidy, tls};
 use crate::routes::blocking;
@@ -125,13 +127,8 @@ enum Listening {
 struct Link {
     serial: u64,
     since: DateTime<Utc>,
-    ask: mpsc::Sender<Ask>,
+    session: Session,
     end: watch::Sender<Option<&'static str>>,
-}
-
-struct Ask {
-    method: &'static str,
-    reply: oneshot::Sender<Result<Value, RpcError>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -227,6 +224,11 @@ impl Central {
 
     pub(super) fn connected_since(&self, id: Uuid) -> Option<DateTime<Utc>> {
         self.links().get(&id).map(|link| link.since)
+    }
+
+    /// A ligação aberta com a máquina.
+    pub(super) fn session(&self, id: Uuid) -> Option<Session> {
+        self.links().get(&id).map(|link| link.session.clone())
     }
 
     /// Encerra a ligação aberta da máquina, com o motivo.
@@ -404,6 +406,7 @@ async fn enroll(State(s): State<Arc<Machines>>, Extension(ip): Extension<IpAddr>
     }
     let machine = Machine {
         id: request.machine_id,
+        entry: Uuid::new_v4(),
         generation: request.generation,
         name: Some(tidy(&request.name, MAX_NAME)).filter(|name| !name.is_empty()).unwrap_or_else(|| "sem nome".into()),
         os: tidy(&request.os, MAX_NAME),
@@ -433,6 +436,7 @@ async fn enroll(State(s): State<Arc<Machines>>, Extension(ip): Extension<IpAddr>
     s.central.forgive(ip);
     // A ligação aberta com o token de antes.
     s.central.close(id, REVOKED);
+    s.machines_changed();
     tracing::info!("máquinas: {name} ({}) entrou", short(id));
     Json(EnrollReply { token: Code(token), central_id: own.machine_id, central_name: host_name() }).into_response()
 }
@@ -527,8 +531,10 @@ impl Machines {
 
         let serial = self.central.serial.fetch_add(1, Ordering::Relaxed);
         let (ask, mut asks) = mpsc::channel(16);
+        let source = RemoteSource { machine: id, entry: machine.entry, generation: hello.generation };
+        let session = Session { source, ask, hints: Arc::new(Hints::default()), outbox: Arc::new(Notify::new()) };
         let (end, mut ended) = watch::channel(None);
-        let replaced = self.central.links().insert(id, Link { serial, since: Utc::now(), ask, end });
+        let replaced = self.central.links().insert(id, Link { serial, since: Utc::now(), session: session.clone(), end });
         if let Some(old) = replaced {
             old.end.send_replace(Some(REPLACED));
         }
@@ -563,8 +569,14 @@ impl Machines {
         }
         tracing::info!("máquinas: {} ({}) ligada", machine.name, short(id));
         let welcome = FromCentral::Welcome { protocol: PROTOCOL, central_id: own.machine_id, generation: own.generation };
-        if send(&mut socket, Message::Text(text(&welcome).into())).await {
-            self.converse(&mut socket, &digest, &mut asks, &mut ended).await;
+        if self.tasks_link_up(source).await && send(&mut socket, Message::Text(text(&welcome).into())).await {
+            self.machines_changed();
+            let hints = session.hints.clone();
+            tokio::select! {
+                _ = self.converse(&mut socket, &digest, &mut asks, &mut ended, &hints) => {}
+                // Os laços das tarefas acabam com a ligação. O que eles já mandaram gravar termina e é publicado.
+                _ = async { self.follow_tasks(session).await; std::future::pending::<()>().await } => {}
+            }
         }
         self.unregister(id, serial);
         self.touch(&digest).await;
@@ -572,7 +584,14 @@ impl Machines {
     }
 
     /// Até a ligação cair, ser encerrada ou o daemon parar.
-    async fn converse(&self, socket: &mut WebSocket, digest: &str, asks: &mut mpsc::Receiver<Ask>, ended: &mut watch::Receiver<Option<&'static str>>) {
+    async fn converse(
+        &self,
+        socket: &mut WebSocket,
+        digest: &str,
+        asks: &mut mpsc::Receiver<Ask>,
+        ended: &mut watch::Receiver<Option<&'static str>>,
+        hints: &Hints,
+    ) {
         let mut ping = tokio::time::interval(self.tuning.ping);
         ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let (mut heard, mut touched) = (tokio::time::Instant::now(), Instant::now());
@@ -602,7 +621,7 @@ impl Machines {
                     }
                 }
                 Some(ask) = asks.recv() => {
-                    let request = FromCentral::Request { id: next, method: ask.method.into(), params: json!({}) };
+                    let request = FromCentral::Request { id: next, method: ask.method.into(), params: ask.params };
                     waiting.insert(next, ask.reply);
                     next += 1;
                     if !send(socket, Message::Text(text(&request).into())).await {
@@ -625,7 +644,10 @@ impl Machines {
                                 });
                             }
                         }
+                        Ok(FromMachine::Push { push }) => hints.push(push),
                         Ok(_) => {}
+                        // Um aviso de uma versão mais nova, com um conteúdo que esta não entende: a consulta periódica o cobre.
+                        Err(_) if serde_json::from_str::<Value>(&message).is_ok_and(|value| value["type"] == "push") => {}
                         Err(_) => {
                             tracing::warn!("máquinas: uma mensagem que não é do protocolo encerrou a ligação");
                             return;
@@ -638,10 +660,14 @@ impl Machines {
 
     /// Sai do mapa, se a ligação de lá ainda é esta.
     fn unregister(&self, id: Uuid, serial: u64) {
-        let mut links = self.central.links();
-        if links.get(&id).is_some_and(|link| link.serial == serial) {
+        {
+            let mut links = self.central.links();
+            if links.get(&id).is_none_or(|link| link.serial != serial) {
+                return;
+            }
             links.remove(&id);
         }
+        self.machines_changed();
     }
 
     async fn touch(&self, digest: &str) {
@@ -652,10 +678,13 @@ impl Machines {
     }
 
     /// Apaga a máquina e derruba a ligação dela. `false` se ela não existia.
-    pub(crate) async fn remove(&self, id: Uuid) -> Result<bool, ManagerError> {
+    pub(crate) async fn remove(self: &Arc<Self>, id: Uuid) -> Result<bool, ManagerError> {
         let removed = blocking(&self.manager, move |m| m.remove_machine(id)).await?;
         self.central.close(id, REVOKED);
-        Ok(removed)
+        let Some(changed) = removed else { return Ok(false) };
+        self.announce_tasks(changed).await;
+        self.machines_changed();
+        Ok(true)
     }
 
     /// Pergunta à máquina como ela está.
@@ -663,15 +692,13 @@ impl Machines {
         let machine = blocking(&self.manager, move |m| m.machine(id)).await?.ok_or(AskError::NotFound)?;
         let name = machine.name.clone();
         let offline = || AskError::Offline { name: name.clone(), last_seen_at: machine.last_seen_at };
-        let ask = self.central.links().get(&id).map(|link| link.ask.clone()).ok_or_else(offline)?;
-        let (reply, answer) = oneshot::channel();
-        let asked = async {
-            ask.send(Ask { method: "status", reply }).await.map_err(|_| offline())?;
-            answer.await.map_err(|_| offline())
-        };
-        let answer = tokio::time::timeout(ANSWER, asked).await.map_err(|_| AskError::Timeout(name.clone()))??;
+        let session = self.central.session(id).ok_or_else(offline)?;
         let refused = |message: &str| AskError::Refused { name: name.clone(), message: tidy(message, 300) };
-        let value = answer.map_err(|e| refused(&format!("{} ({})", e.message, e.code)))?;
+        let value = ask(&session.ask, "status", json!({}), ANSWER).await.map_err(|e| match e {
+            Failed::Offline => offline(),
+            Failed::Timeout => AskError::Timeout(name.clone()),
+            Failed::Refused(e) => refused(&format!("{} ({})", e.message, e.code)),
+        })?;
         let status = serde_json::from_value::<Status>(value).map_err(|_| refused("a resposta não é a esperada; atualize o `av` dos dois lados"))?;
         Ok(MachineStatus { machine_id: id, generation: machine.generation, name, status: status.tidied() })
     }

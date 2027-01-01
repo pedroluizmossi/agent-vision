@@ -22,6 +22,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/machines/central", post(join).delete(leave))
         .route("/api/machines/{id}", delete(remove))
         .route("/api/machines/{id}/status", get(status))
+        .route("/api/machines/{id}/catalog", get(catalog))
 }
 
 fn refused(status: StatusCode, code: &str, error: &impl std::fmt::Display) -> Response {
@@ -101,6 +102,15 @@ async fn remove(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
         true => StatusCode::NO_CONTENT.into_response(),
         false => refused(StatusCode::NOT_FOUND, "machine_not_found", &AskError::NotFound),
     })
+}
+
+/// O que dá para pedir à máquina: o último catálogo recebido, também com ela fora do ar.
+async fn catalog(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    match s.machines.machine_catalog(id).await {
+        Ok(Some(catalog)) => Json(catalog).into_response(),
+        Ok(None) => refused(StatusCode::NOT_FOUND, "catalog_not_found", &"a máquina ainda não disse o que libera; espere ela ligar"),
+        Err(e) => super::remote_tasks::failed(e),
+    }
 }
 
 async fn status(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {

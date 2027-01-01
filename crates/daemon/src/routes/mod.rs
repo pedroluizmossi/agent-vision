@@ -23,6 +23,7 @@ pub(super) mod panels;
 pub(super) mod plugins;
 pub(super) mod preferences;
 pub(super) mod presets;
+pub(super) mod remote_tasks;
 pub(super) mod schedules;
 pub(super) mod projects;
 pub(super) mod assistant;

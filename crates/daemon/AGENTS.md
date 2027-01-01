@@ -59,6 +59,8 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
 - `machines/` + `routes/machines.rs` (ADR 0121, com `av_core::machines`): a ligação com outros computadores. **É a única porta aberta à rede, à parte da API e
   desligada por padrão**: nenhum token de uma vale na outra, o certificado é conferido pela impressão antes de qualquer segredo sair, e a máquina só responde
   métodos de uma lista. Regras no `//!`.
+- `machines/remote.rs` + `routes/remote_tasks.rs` (ADR 0122): as tarefas que este central pede às máquinas. **Grava-se antes de enviar, e o aviso da máquina é só
+  dica**; a fila e a cópia são do core (`store/remote_tasks.rs`). Rotas só do token mestre.
 - `plugins/programs.rs`: o programa que um oficial deixa aberto (`process/*`, o Chrome do Navegador). **Só existe dentro da sessão do plugin.**
 
 ## Terminais, serviços e vigias

@@ -140,6 +140,8 @@ pub struct Config {
     pub benchmarks_ttl_hours: u64,
     /// Onde as outras máquinas ligam (`AV_MACHINES_ADDR`): uma porta à parte, com TLS. `None`, o padrão: nada escuta.
     pub machines_addr: Option<SocketAddr>,
+    /// Quanto a cópia das conversas de outras máquinas pode ocupar, em MB (`AV_REMOTE_CACHE_MB`, padrão 0, sem limite).
+    pub remote_cache_mb: u64,
     #[doc(hidden)]
     pub machines_tuning: machines::Tuning,
 }
@@ -223,6 +225,7 @@ impl Config {
                 .and_then(|v| v.trim().parse().ok())
                 .unwrap_or(benchmarks::DEFAULT_TTL_HOURS),
             machines_addr: machines_addr_from(std::env::var("AV_MACHINES_ADDR").ok().as_deref())?,
+            remote_cache_mb: std::env::var("AV_REMOTE_CACHE_MB").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0),
             machines_tuning: Default::default(),
         })
     }
@@ -255,6 +258,7 @@ impl Config {
             schedules: false,
             benchmarks_ttl_hours: benchmarks::DEFAULT_TTL_HOURS,
             machines_addr: None,
+            remote_cache_mb: 0,
             machines_tuning: Default::default(),
         }
     }
@@ -632,6 +636,7 @@ struct SystemStatic {
     idle_watch_factor: u32,
     schedules: bool,
     machines_addr: Option<SocketAddr>,
+    remote_cache_mb: u64,
     addr: SocketAddr,
     db_path: PathBuf,
     started_at: chrono::DateTime<chrono::Utc>,
@@ -730,6 +735,7 @@ pub(crate) fn router_parts(
             idle_watch_factor: config.idle_watch_factor,
             schedules: config.schedules,
             machines_addr: config.machines_addr,
+            remote_cache_mb: config.remote_cache_mb,
             addr: config.addr,
             db_path: config.db_path.clone(),
             started_at: chrono::Utc::now(),
@@ -807,6 +813,7 @@ pub(crate) fn router_parts(
         .merge(routes::connections::routes())
         .merge(routes::vault::routes())
         .merge(routes::machines::routes())
+        .merge(routes::remote_tasks::routes())
         .merge(routes::bots::routes())
         .merge(routes::schedules::routes())
         .merge(routes::workflows::routes())

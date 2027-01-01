@@ -24,13 +24,14 @@ use crate::vault::fake::{FakeSecrets, keyring_of, set_keyring};
 use crate::vault::{Secret, SecretStore, VaultError};
 use crate::{Config, TEST_TOKEN};
 
-fn tuning(host: &str) -> Tuning {
+pub(super) fn tuning(host: &str) -> Tuning {
     Tuning {
         ping: Duration::from_millis(100),
         lost: Duration::from_secs(3),
         retry_min: Duration::from_millis(50),
         retry_max: Duration::from_millis(200),
         retry_secret: Duration::from_millis(200),
+        poll: Duration::from_millis(300),
         host: Some(Host::Known(host.into())),
     }
 }
@@ -43,7 +44,7 @@ fn own_loopback() -> SocketAddr {
     SocketAddr::from(([127, 16 + (pid % 200) as u8, (pid / 200 % 250) as u8, n as u8], 0))
 }
 
-fn db_in(dir: &Path) -> PathBuf {
+pub(super) fn db_in(dir: &Path) -> PathBuf {
     dir.join("agent-vision.db")
 }
 
@@ -52,24 +53,28 @@ const TOKEN_FILE: &str = "machine-token-agent-vision.db";
 const KEY_FILE: &str = "machine-key-agent-vision.db";
 
 /// Um daemon de pé.
-struct Node {
-    addr: SocketAddr,
-    http: reqwest::Client,
+pub(super) struct Node {
+    pub(super) addr: SocketAddr,
+    pub(super) http: reqwest::Client,
     stop: tokio::sync::oneshot::Sender<()>,
     served: tokio::task::JoinHandle<anyhow::Result<()>>,
 }
 
 impl Node {
-    async fn start(dir: &Path, host: &str, machines: Option<SocketAddr>) -> Self {
+    pub(super) async fn start(dir: &Path, host: &str, machines: Option<SocketAddr>) -> Self {
         Self::start_with(dir, tuning(host), machines).await
     }
 
-    async fn start_with(dir: &Path, machines_tuning: Tuning, machines_addr: Option<SocketAddr>) -> Self {
+    pub(super) async fn start_with(dir: &Path, machines_tuning: Tuning, machines_addr: Option<SocketAddr>) -> Self {
+        Self::start_config(Config { db_path: db_in(dir), machines_addr, machines_tuning, ..Config::for_tests() }).await
+    }
+
+    pub(super) async fn start_config(config: Config) -> Self {
         // Aberta aqui e entregue aberta: entre achar uma porta livre e abri-la de novo, outro processo ficaria com ela.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let addr = listener.local_addr().unwrap();
-        let config = Config { addr, db_path: db_in(dir), machines_addr, machines_tuning, ..Config::for_tests() };
+        let config = Config { addr, ..config };
         let (stop, stopped) = tokio::sync::oneshot::channel();
         // Um runtime por daemon, que acaba com ele: os laços de fundo do `serve` seguram o banco até o fim do processo.
         let served = tokio::task::spawn_blocking(move || {
@@ -94,23 +99,23 @@ impl Node {
         panic!("o daemon não respondeu");
     }
 
-    async fn stop(self) {
+    pub(super) async fn stop(self) {
         let _ = self.stop.send(());
         tokio::time::timeout(Duration::from_secs(20), self.served).await.expect("parou").unwrap().unwrap();
     }
 
-    async fn call(&self, method: &str, path: &str, body: Value) -> (u16, Value) {
+    pub(super) async fn call(&self, method: &str, path: &str, body: Value) -> (u16, Value) {
         let method = reqwest::Method::from_bytes(method.as_bytes()).unwrap();
         let response = self.http.request(method, format!("http://{}{path}", self.addr)).header("host", "127.0.0.1").bearer_auth(TEST_TOKEN).json(&body).send().await.unwrap();
         (response.status().as_u16(), response.json().await.unwrap_or_default())
     }
 
-    async fn overview(&self) -> Value {
+    pub(super) async fn overview(&self) -> Value {
         self.call("GET", "/api/machines", json!({})).await.1
     }
 
     /// Espera o retrato passar em `ok`.
-    async fn until(&self, what: &str, ok: impl Fn(&Value) -> bool) -> Value {
+    pub(super) async fn until(&self, what: &str, ok: impl Fn(&Value) -> bool) -> Value {
         for _ in 0..750 {
             let now = self.overview().await;
             if ok(&now) {
@@ -125,7 +130,7 @@ impl Node {
         self.until("a porta das máquinas", |o| o["listener"]["addr"].is_string()).await["listener"]["addr"].as_str().unwrap().parse().unwrap()
     }
 
-    async fn invite(&self) -> String {
+    pub(super) async fn invite(&self) -> String {
         self.machines_addr().await;
         let (status, body) = self.call("POST", "/api/machines/invites", json!({})).await;
         assert_eq!(status, 201, "{body}");
@@ -137,7 +142,7 @@ impl Node {
     }
 }
 
-fn any() -> Option<SocketAddr> {
+pub(super) fn any() -> Option<SocketAddr> {
     Some(own_loopback())
 }
 
@@ -171,19 +176,19 @@ async fn pair(central_dir: &Path, machine_dir: &Path) -> (Node, Node) {
 
 // -------------------------------------------------------- uma máquina escrita à mão
 
-type Ws = WebSocketStream<tokio_rustls::client::TlsStream<TcpStream>>;
+pub(super) type Ws = WebSocketStream<tokio_rustls::client::TlsStream<TcpStream>>;
 
 /// Entra com a identidade dada e devolve o token.
-async fn enroll(invite: &str, identity: Identity) -> Result<String, String> {
+pub(super) async fn enroll(invite: &str, identity: Identity) -> Result<String, String> {
     let invite = Invite::parse(invite).unwrap();
     super::joined::enroll(&invite, identity).await.map(|reply| reply.token.0)
 }
 
-fn identity() -> Identity {
+pub(super) fn identity() -> Identity {
     Identity { machine_id: Uuid::new_v4(), generation: Uuid::new_v4() }
 }
 
-async fn open(invite: &str, token: &str) -> Result<Ws, WsError> {
+pub(super) async fn open(invite: &str, token: &str) -> Result<Ws, WsError> {
     let invite = Invite::parse(invite).unwrap();
     let tls = tls::connect(&invite.addr, &invite.fingerprint).await.unwrap();
     let mut request = format!("wss://{}/machines/v1/link", invite.addr).into_client_request().unwrap();
@@ -192,7 +197,7 @@ async fn open(invite: &str, token: &str) -> Result<Ws, WsError> {
     tokio_tungstenite::client_async(request, tls).await.map(|(ws, _)| ws)
 }
 
-fn hello(identity: Identity, protocol: u64) -> Message {
+pub(super) fn hello(identity: Identity, protocol: u64) -> Message {
     let hello = json!({
         "type": "hello", "protocol": protocol, "version": "9", "machine_id": identity.machine_id, "generation": identity.generation,
         "name": "feita\u{1b}[31m à mão", "os": "linux", "campo_novo": [1, 2],
@@ -201,7 +206,7 @@ fn hello(identity: Identity, protocol: u64) -> Message {
 }
 
 /// A próxima mensagem de texto; `None` se a conexão acabou.
-async fn next(ws: &mut Ws) -> Option<Value> {
+pub(super) async fn next(ws: &mut Ws) -> Option<Value> {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             match ws.next().await {
@@ -213,6 +218,16 @@ async fn next(ws: &mut Ws) -> Option<Value> {
     })
     .await
     .expect("uma mensagem ou o fim")
+}
+
+/// A próxima mensagem que não é um pedido: o central consulta as tarefas assim que a máquina liga.
+async fn next_but_asks(ws: &mut Ws) -> Option<Value> {
+    loop {
+        let message = next(ws).await?;
+        if message["type"] != "request" {
+            return Some(message);
+        }
+    }
 }
 
 // ------------------------------------------------------------------------ os testes
@@ -555,14 +570,19 @@ async fn protocolo_desconhecido_identidade_trocada_e_ligacao_substituida() {
     let mut second = open(&invite, &token).await.unwrap();
     second.send(hello(me, 1)).await.unwrap();
     assert_eq!(next(&mut second).await.unwrap()["type"], "welcome");
-    assert_eq!(next(&mut first).await.unwrap()["code"], "replaced");
+    assert_eq!(next_but_asks(&mut first).await.unwrap()["code"], "replaced");
     assert!(connected(&central.overview().await), "a nova continua");
 
     // Uma resposta que não é a esperada vira recusa, e não pânico nem dado cru.
     let path = format!("/api/machines/{}/status", me.machine_id);
     let (answer, _) = tokio::join!(central.call("GET", &path, json!({})), async {
-        let request = next(&mut second).await.unwrap();
-        assert_eq!((request["type"].as_str(), request["method"].as_str()), (Some("request"), Some("status")));
+        let request = loop {
+            let request = next(&mut second).await.unwrap();
+            assert_eq!(request["type"], "request");
+            if request["method"] == "status" {
+                break request;
+            }
+        };
         let reply = json!({ "type": "response", "id": request["id"], "result": { "x": 1 } });
         second.send(Message::Text(reply.to_string().into())).await.unwrap();
     });
@@ -570,7 +590,7 @@ async fn protocolo_desconhecido_identidade_trocada_e_ligacao_substituida() {
 
     // Grande demais: a ligação acaba.
     let _ = second.send(Message::Text("x".repeat(super::protocol::MAX_MESSAGE + 1).into())).await;
-    assert!(next(&mut second).await.is_none());
+    assert!(next_but_asks(&mut second).await.is_none());
     central.until("a ligação encerrada", |o| !connected(o)).await;
 
     // Calada: o central desiste sem esperar o TCP.

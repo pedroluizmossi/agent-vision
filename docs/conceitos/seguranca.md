@@ -334,6 +334,8 @@ A exclusão local não revoga a chave no provedor. Se houve exposição, revogue
 - **O central só pergunta o que está numa lista**, e hoje ela tem um item: versão, sistema, tempo no ar, CLIs instaladas e quantas tarefas há
   em cada estado. Nenhum prompt, caminho ou conteúdo sai da máquina.
 - **O que a máquina diz de si é texto de fora**: nome, sistema e versão são cortados e ficam sem caracteres de controle.
+- **O central trata a resposta como texto de fora**: só entra a tarefa que ele pediu, os ids e os dados que só valem na máquina são trocados ou tirados, listas
+  e textos têm teto, e nenhum caminho vindo dela abre arquivo aqui. Removida a máquina, nem a resposta que já estava a caminho é gravada.
 - **Contra quem só alcança a porta**: até 64 conexões sem ligação ao mesmo tempo, 8 de cada endereço, com 5 segundos para o TLS e 20 no
   total, corpo e mensagens com teto e, depois de 10 códigos errados por minuto de um endereço, uma recusa sem registro no log. O código certo
   sempre entra. No IPv6, o endereço é a rede /64. Vários endereços juntos, ou um vizinho da mesma /64, ainda podem ocupar as vagas e atrasar a

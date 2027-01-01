@@ -784,6 +784,8 @@ export interface SystemInfo {
   projects_dir?: string;
   /** Porta à parte em que outras máquinas ligam (`AV_MACHINES_ADDR`); nula: desligada. */
   machines_addr?: string | null;
+  /** Teto da cópia das conversas de outras máquinas, em MB (`AV_REMOTE_CACHE_MB`); 0: sem limite. */
+  remote_cache_mb?: number;
   /** Servidores de onde tokens com escopo podem clonar (`AV_CLONE_HOSTS`). */
   clone_hosts?: string[];
   /** Pasta dos plugins (`AV_PLUGINS_DIR` ou `plugins` ao lado do banco). */
