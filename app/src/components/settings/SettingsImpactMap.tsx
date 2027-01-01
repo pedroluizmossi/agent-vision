@@ -16,7 +16,7 @@ export function SettingsImpactMap({
   active: SettingDef | null;
   fallback: SettingImpact;
   settings: UserSettings;
-  /** Mais baixo, para dividir o alto fixo da página com a prévia de texto ou os atalhos dos blocos. */
+  /** Mais baixo, para dividir o alto fixo da página com a prévia de texto ou os atalhos dos blocos. Some na janela estreita. */
   compact?: boolean;
 }) {
   const { t } = useTranslation();
@@ -49,7 +49,7 @@ export function SettingsImpactMap({
       aria-live="polite"
       className={cx(
         "bg-muted border-line flex items-center rounded-lg border shadow-sm",
-        compact ? "min-w-0 flex-1 gap-3 p-2" : "gap-4 p-3",
+        compact ? "min-w-0 flex-1 gap-3 p-2 @max-xl/settings:hidden" : "gap-4 p-3",
       )}
     >
       {/* Miniatura esquemática da janela do app */}
