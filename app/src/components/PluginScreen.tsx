@@ -11,7 +11,7 @@ import type { OpenFileRequest } from "./mcp-apps/McpAppHost";
 import { usePlugins } from "@/lib/plugins";
 import { tauri } from "@/lib/tauri";
 import { useUserSettings } from "@/lib/settings-context";
-import { setProjectScope, useScope } from "@/lib/workspaces";
+import { setProjectScope, useScope, useScopeFirst } from "@/lib/workspaces";
 import { ControlledAddProjectDialog } from "./AddProjectDialog";
 import { PluginPanel } from "./PluginActions";
 import { WorkspaceEditor } from "./WorkspacePicker";
@@ -36,7 +36,10 @@ export function PluginScreen({ pluginId, screenId }: { pluginId: string; screenI
   const onScreen = useScreenProject(projects ?? []);
   // Sem projeto na tela, o espaço de trabalho com um projeto só também diz qual é o atual.
   const inSpace = scope.startsWith("workspace:") ? projects?.filter((p) => includes(p.id)) : undefined;
-  const screenProject = onScreen ?? (inSpace?.length === 1 ? inSpace[0] : null);
+  // O recorte escolhido com uma conversa de fora dele aberta vale até a próxima tela: senão os painéis ficariam na pasta antiga.
+  const scopeFirst = useScopeFirst() && !!(inSpace?.length || activeProjectId);
+  const shown = scopeFirst && onScreen && !includes(onScreen.id) ? null : onScreen;
+  const screenProject = shown ?? (inSpace?.length === 1 ? inSpace[0] : null);
   const space = spaces.find((w) => scope === `workspace:${w.id}`);
   const screenWorkspace = useMemo(() => space && { id: space.id, name: space.name, projects: space.projects }, [space]);
   const folder = usePanelFolder();

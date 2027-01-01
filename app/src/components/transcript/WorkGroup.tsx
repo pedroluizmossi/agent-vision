@@ -261,6 +261,7 @@ function usePendingHere(items: WorkItem[]): WorkInfo[] {
 /** As chamadas, com os comandos que só mudam nos argumentos numa linha só. */
 function Calls({ items }: { items: WorkItem[] }) {
   const roots = useContext(ChangeRoots);
+  const pending = usePendingHere(items);
   return alikeCommands(items.map((item) => ({ item, command: item.work.command }))).map((entry) => {
     if (!Array.isArray(entry)) return <Fragment key={entry.item.key}>{entry.item.node}</Fragment>;
     const calls = entry.map(({ item }) => item.work);
@@ -270,7 +271,7 @@ function Calls({ items }: { items: WorkItem[] }) {
         calls={entry.map(({ item }) => item.key)}
         head={
           <>
-            {calls.some((call) => call.pending) ? <Spinner /> : <TerminalIcon aria-hidden />}
+            {calls.some((call) => pending.includes(call)) ? <Spinner /> : <TerminalIcon aria-hidden />}
             <span className="text-fg/80 shrink-0">{calls[0]!.name}</span>
             <span className="min-w-0 truncate font-mono">{shortDetail(calls[0]!.command!, roots)}</span>
             <span className="shrink-0 tabular-nums">×{entry.length}</span>

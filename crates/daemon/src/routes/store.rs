@@ -8,7 +8,7 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 
-use super::{ApiError, ApiResult, error};
+use super::{ApiError, ApiResult, error, to_the_end};
 use crate::AppState;
 use crate::packages::StoreError;
 
@@ -62,8 +62,13 @@ async fn media(State(s): State<AppState>, Path(sha256): Path<String>) -> ApiResu
 }
 
 async fn install(State(s): State<AppState>, Json(wanted): Json<PackageInstall>) -> ApiResult<Json<InstalledPackage>> {
-    let installed = s.packages.install(&wanted).await?;
-    s.manager.notify_packages_changed();
+    // Largada no meio, a instalação deixaria o plugin parado ou a pasta sem o registro.
+    let installed = to_the_end(async move {
+        let installed = s.packages.install(&wanted).await?;
+        s.manager.notify_packages_changed();
+        Ok::<_, StoreError>(installed)
+    })
+    .await??;
     Ok(Json(installed))
 }
 
@@ -76,9 +81,13 @@ async fn content(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult
 }
 
 async fn remove(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult<StatusCode> {
-    s.packages.remove(&id).await?;
-    s.manager.notify_packages_changed();
-    Ok(StatusCode::NO_CONTENT)
+    to_the_end(async move {
+        s.packages.remove(&id).await?;
+        s.manager.notify_packages_changed();
+        Ok::<_, StoreError>(StatusCode::NO_CONTENT)
+    })
+    .await?
+    .map_err(ApiError::from)
 }
 
 #[cfg(test)]

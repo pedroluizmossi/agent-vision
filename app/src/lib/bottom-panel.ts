@@ -104,6 +104,7 @@ function show(tab: NewTab) {
 
 export const panel = {
   toggle: () => toolWindows.toggle(CONSOLE, { focus: true }),
+  isOpen,
   /** Esconder sempre volta ao painel encaixado para a próxima vez. */
   setOpen: (open: boolean) => (open ? toolWindows.show(CONSOLE) : toolWindows.hide(CONSOLE)),
   /** O botão do cabeçalho: abre em tela cheia, ou fecha se já estiver assim. */

@@ -202,7 +202,8 @@ test("avisa pelo sistema quando a tarefa termina com a janela fora de foco", asy
   const send = (data: Task) => act(() => socket.onmessage?.({ data: JSON.stringify({ kind: "task_updated", data }) }));
 
   send({ ...running, status: "completed" });
-  expect(shown).toEqual([{ title: "Claude Code terminou a tarefa", body: "implementador" }]);
+  // Uma janela fora de foco dá a vez à que estiver em foco: o aviso sai no instante seguinte.
+  await waitFor(() => expect(shown).toEqual([{ title: "troque o título terminou · projeto", body: "Feito." }]));
 
   // Uma tarefa que já estava parada não avisa de novo.
   send({ ...running, status: "completed", summary: "outra vez" });
@@ -295,6 +296,7 @@ test("o painel de arquivos vem fechado, abre pelo botão e a lista ocupa o paine
   const file = await within(list).findByRole("button", { name: /src\/titulo.ts/ });
   expect(file.textContent).toContain("+1");
   expect(file.textContent).toContain("−1");
+  expect(within(list).getByText(/Arquivos alterados: 1/).textContent).toContain("+1 −1");
 
   fireEvent.click(trigger);
   expect(screen.queryByRole("complementary", { name: "Arquivos" })).toBeNull();

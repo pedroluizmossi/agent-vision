@@ -454,6 +454,13 @@ impl Hosts {
         }).clone()
     }
 
+    /// A origem mudou (um segredo do Cofre trocado ou apagado): o valor guardado para os domínios de `http` não vale mais.
+    pub(crate) fn forget_credential(&self, source: &av_core::connections::CredentialSource) {
+        if let Some(credentials) = self.credentials.get() {
+            credentials.invalidate(source);
+        }
+    }
+
     /// Liga a ponte ao roteador do daemon (uma vez, logo depois de montá-lo).
     pub fn set_router(&self, router: Router) {
         let _ = self.router.set(router);
@@ -1205,12 +1212,6 @@ impl Hosts {
     /// A configuração de um oficial em vigor num projeto. Vazia: o plugin é de fora ou está desligado.
     pub(crate) fn effective_config(&self, plugin: &str, project: uuid::Uuid) -> Map<String, Value> {
         self.snapshot().config_in(plugin, Some(&project.to_string()))
-    }
-
-    /// Há por onde o plugin falar com o serviço dele nesta máquina ([`super::local::ready`]). De um plugin de fora, só ele sabe.
-    pub(crate) fn ready(&self, plugin: &str) -> bool {
-        let config = self.snapshot().configs.get(plugin).cloned().unwrap_or_default();
-        super::embedded::get(plugin).is_none_or(|e| super::local::ready(e.official, &config, &self.options.env))
     }
 
     /// O login de um plugin que já vem com o app para um domínio. `None`: o domínio não é dele.

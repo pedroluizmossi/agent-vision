@@ -24,7 +24,7 @@
   },
   "mascots": {
     "size": [101, 83], "foot": [38, 71], "frames": 4, "seconds": 0.8,
-    "art": { "robot": "mascot-robot.png", "cat": "mascot-cat.png", "octopus": "mascot-octopus.png", "owl": "mascot-owl.png", "fox": "mascot-fox.png", "turtle": "mascot-turtle.png", "bee": "mascot-bee.png" },
+    "art": { "owl": "mascot-owl.png" },
     "moods": ["thinking", "writing", "reading", "command", "working", "asking", "background", "retry", "done", "failed", "resting", "stalled"]
   }
 }

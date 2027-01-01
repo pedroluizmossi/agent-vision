@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use super::pulls::{self, Checks, Repo};
 use super::{API, CLOSED, PREVIEW, quote, segment, send, values};
+use crate::spread;
 
 /// Repositórios consultados ao mesmo tempo. O daemon aceita oito pedidos por plugin.
 const WORKERS: usize = 4;
@@ -114,6 +115,7 @@ fn one(ctx: &Context, repo: &Repo, shared: &Shared) -> Result<Value, Error> {
     let open = take("pull requests", open_pulls(ctx, repo).map(Value::Array).map_err(|e| e.message));
     let open = open.as_array().map(Vec::as_slice).unwrap_or_default();
     let (mut mine, mut failing, mut review) = (0, 0, 0);
+    let mut unseen = None;
     match shared.viewer(ctx, repo) {
         None if !open.is_empty() => missing.push("PRs próprios e pedidos de revisão (o Azure DevOps não disse quem está logado)".into()),
         None => {}
@@ -126,12 +128,15 @@ fn one(ctx: &Context, repo: &Repo, shared: &Shared) -> Result<Value, Error> {
                 }
                 mine += 1;
                 if mine <= MAX_MINE as u64 {
-                    let policies = pulls::policies(ctx, repo, pull, pull["pullRequestId"].as_u64().unwrap_or_default());
-                    failing += u64::from(policies.is_ok_and(|policies| Checks::of(repo, &policies, &[], &[]).failed > 0));
+                    match pulls::policies(ctx, repo, pull, pull["pullRequestId"].as_u64().unwrap_or_default()) {
+                        Ok(policies) => failing += u64::from(Checks::of(repo, &policies, &[], &[]).failed > 0),
+                        Err(e) => unseen = Some(e.message),
+                    }
                 }
             }
         }
     }
+    missing.extend(unseen.map(|why| format!("PRs próprios com falha ({why})")));
     let web = repo.web();
     Ok(json!({
         "repo": repo.full(), "url": web, "default_branch": branch.and_then(|b| b.strip_prefix("refs/heads/")), "ci": ci, "ci_url": ci_url,
@@ -157,13 +162,7 @@ pub(super) fn status(ctx: &Context, params: &Value) -> Value {
         out["id"] = asked["id"].clone();
         out
     };
-    let mut repos = Vec::with_capacity(asked.len());
-    for batch in asked.chunks(WORKERS) {
-        let found: Vec<Value> = std::thread::scope(|scope| {
-            let running: Vec<_> = batch.iter().map(|asked| (asked, scope.spawn(|| answer(asked)))).collect();
-            running.into_iter().map(|(asked, run)| run.join().unwrap_or_else(|_| json!({ "id": asked["id"], "error": "a consulta parou" }))).collect()
-        });
-        repos.extend(found);
-    }
+    let found = spread(asked, WORKERS, answer);
+    let repos: Vec<Value> = asked.iter().zip(found).map(|(asked, found)| found.unwrap_or_else(|| json!({ "id": asked["id"], "error": "a consulta parou" }))).collect();
     json!({ "repos": repos })
 }

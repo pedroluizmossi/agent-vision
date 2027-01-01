@@ -21,12 +21,7 @@ pub(super) struct RemoteImageQuery {
 pub(super) async fn remote_image(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<RemoteImageQuery>) -> ApiResult {
     let url = q.url.clone();
     let mentioned = blocking(&s.manager, move |m| {
-        Ok(m.events(id, None)?.into_iter().any(|e| match &e.kind {
-            av_core::EventKind::Message { text } | av_core::EventKind::Result { text: Some(text), .. } => {
-                crate::remote_image::mentions(text, &url)
-            }
-            _ => false,
-        }))
+        Ok(m.replies_with_urls(id)?.iter().any(|text| crate::remote_image::mentions(text, &url)))
     })
     .await?;
     if !mentioned {

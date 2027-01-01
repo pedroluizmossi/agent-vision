@@ -145,3 +145,8 @@ test("os chats só entram no recorte que os pede, e nunca os da ajuda", () => {
   expect(toTaskFilter({ period: "all" as const, chats: true })).toMatchObject({ chat: "all", chat_kind: "panel" });
   expect(toTaskFilter({ period: "all" as const })).not.toHaveProperty("chat");
 });
+
+test("a busca também casa com o título que o usuário deu à tarefa, como no daemon", () => {
+  const titled = task({ title: "Autenticação nova", prompt: "Corrigir o login" });
+  expect(matchesBoard(titled, { period: "all", q: "autenticação" }, [project])).toBe(true);
+});

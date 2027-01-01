@@ -128,6 +128,25 @@ function emptyForm(): FormState {
   };
 }
 
+/** Um inteiro na faixa. Apagar para digitar outro não vira o mínimo no meio do caminho: ao sair, o campo mostra o que vale. */
+function NumberInput({ value, min, max, onChange }: { value: number; min: number; max: number; onChange: (value: number) => void }) {
+  const [text, setText] = useState(String(value));
+  return (
+    <Input
+      type="number"
+      min={min}
+      max={max}
+      value={text}
+      onValueChange={(typed) => {
+        setText(typed);
+        const next = Math.trunc(Number(typed));
+        if (typed.trim() && Number.isFinite(next)) onChange(Math.max(min, Math.min(max, next)));
+      }}
+      onBlur={() => setText(String(value))}
+    />
+  );
+}
+
 export function OrchestrationProfilesDialog() {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -311,24 +330,12 @@ export function OrchestrationProfilesDialog() {
               </Field>
               <Field>
                 <FieldLabel>{t("orch.profiles.parallel")}</FieldLabel>
-                <Input
-                  type="number"
-                  min={1}
-                  max={16}
-                  value={String(form.max_parallel)}
-                  onValueChange={(v) => setForm({ ...form, max_parallel: Math.max(1, Math.min(16, Number(v) || 1)) })}
-                />
+                <NumberInput min={1} max={16} value={form.max_parallel} onChange={(max_parallel) => setForm({ ...form, max_parallel })} />
               </Field>
               {(["retries", "corrections"] as const).map((key) => (
                 <Field key={key}>
                   <FieldLabel>{t(`orch.profiles.${key}`)}</FieldLabel>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={10}
-                    value={String(form[key])}
-                    onValueChange={(v) => setForm({ ...form, [key]: Math.max(0, Math.min(10, Number(v) || 0)) })}
-                  />
+                  <NumberInput min={0} max={10} value={form[key]} onChange={(n) => setForm({ ...form, [key]: n })} />
                 </Field>
               ))}
             </div>

@@ -17,7 +17,8 @@ comandos) junta num lugar o estado de um projeto e as configurações que valem 
 
 ## O que a tela mostra
 
-- O estado do git, quantas tarefas rodam, aguardam revisão e falharam, e o custo dos últimos 30 dias.
+- O estado do git, quantas tarefas rodam, aguardam revisão e falharam, e o custo dos últimos 30 dias. Um número que ainda não chegou
+  aparece como —.
 - As tarefas e os chats ativos, os terminados há pouco e as sessões locais do
   projeto, com atalhos para o quadro e para delegar ali.
 - **Commits recentes**: o histórico da branch atual, marcando os commits que vieram de tarefas
@@ -105,7 +106,7 @@ desta máquina, e não vai na exportação das configurações.
 **Instruções do projeto** guarda um contexto fixo (como um `AGENTS.md` do app: ferramentas, comandos de
 teste, convenções) que o daemon acrescenta às instruções de sistema de toda tarefa nova daquele
 projeto, junto com as do preset. Como as do preset, elas são copiadas no envio: editar não muda as
-tarefas que já existem.
+tarefas que já existem. O que vale para qualquer projeto fica nas [preferências para os agents](delegar.md#preferências-para-os-agents).
 
 ## Pausar, Parar tudo e outras ações
 
@@ -114,7 +115,7 @@ tarefas que já existem.
   **Começar agora**, na tela de uma tarefa pausada, roda-a mesmo assim (ver
   [Tela da tarefa](tarefa.md#começar-agora)).
 - **Parar tudo** cancela de uma vez as tarefas rodando ou na fila daquele projeto (com as subtarefas), e as
-  tentativas automáticas que ainda iam sair.
+  tentativas automáticas que ainda iam sair e as voltas marcadas para quando o limite do plano renovar.
   Na paleta de comandos, **Parar todas as tarefas** faz o mesmo para todos os projetos. Os dois pedem
   confirmação, e as worktrees ficam para revisar.
 - **Exportar tarefas (CSV)** baixa as tarefas e os chats do projeto numa planilha (id, data, estado, agent,

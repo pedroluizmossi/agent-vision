@@ -60,6 +60,13 @@ pub struct TaskWorktree {
     pub cleanup_pending: bool,
 }
 
+/// Se a worktree de uma tarefa nova recebe os arquivos do `.worktreeinclude` do projeto (`Manager::worktree_include`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct WorktreeIncludeSetting {
+    pub enabled: bool,
+}
+
 /// Um ponto do histórico de uma worktree em que a base dela foi conferida (`TaskWorktree.trail`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
@@ -134,6 +141,16 @@ pub struct PullChecks {
     /// Os que falharam, até [`crate::task_pull::MAX_FAILING`].
     #[serde(default)]
     pub failing: Vec<PullCheck>,
+}
+
+impl PullChecks {
+    /// Como os checks acabaram: `Some(false)` já na primeira falha; `None` com algum ainda rodando, ou sem nenhum.
+    pub fn ended(&self) -> Option<bool> {
+        if self.failed > 0 {
+            return Some(false);
+        }
+        (self.pending == 0 && self.passed > 0).then_some(true)
+    }
 }
 
 /// O que um pull request mostra ainda muda: ele está aberto, ou foi mesclado com checks rodando.

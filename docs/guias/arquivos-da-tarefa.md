@@ -11,7 +11,7 @@ aberturas do app.
 - Fica ao lado da conversa quando há largura e abaixo dela quando não há. Arraste a divisória para mudar o
   tamanho, que fica guardado. A caixa de mensagem segue a largura da coluna da conversa.
 - **Nesta tarefa** mostra o diff entre a worktree e o commit de partida, com atualização enquanto o painel
-  está aberto.
+  está aberto. No alto ficam o número de arquivos e o total de linhas.
 - Abaixo dele, ou no lugar dele quando a tarefa não tem worktree, **Nesta tarefa** lista o que os agents editaram pelas ferramentas
   de edição e o git da tarefa não mostra, inclusive em outro repositório. O diff junta os trechos de cada edição, e continua lá depois
   de um commit. O que um comando mudou (`sed`, um script) não aparece. Num arquivo de outro projeto cadastrado, **Ver arquivo**
@@ -30,6 +30,8 @@ conversa** dá para escolher **Empilhados** (editor em cima, conversa embaixo).
 
 O editor é o Monaco, o mesmo do VS Code, com realce de sintaxe, busca, minimapa e as cores do tema do app.
 Ele só é carregado quando o primeiro arquivo abre.
+
+Com dois arquivos de mesmo nome abertos, a aba mostra também a pasta que os diferencia (`index.ts a` e `index.ts b`).
 
 - **Ver arquivo** mostra o conteúdo atual. **Ver diff** compara o original e a versão atual, ambos em modo de leitura.
 - O arquivo aberto acompanha o agent: quando a mudança dele varia na lista, o texto e o diff são relidos, e a posição na
@@ -99,6 +101,9 @@ Com um espaço de trabalho, mostra os projetos dele juntos, cada um como uma rai
 O plugin [Git](https://github.com/pedroluizmossi/agent-vision-store/blob/main/packages/git-plugin/plugin/README.md), também da Loja, mostra as mudanças e o grafo dos commits. Num espaço de trabalho, cada repositório é um
 grupo. Ele acompanha o Explorador: a pasta ou o espaço que você escolher num vale no outro.
 
+Em **Espaço atual** ou **Projeto atual**, os painéis mostram o que você escolheu por último: o espaço de trabalho do topo ou a conversa aberta.
+Trocar o espaço muda o painel na hora, mesmo com uma conversa de outro projeto na tela; abrir outra conversa de fora do espaço mostra o projeto dela.
+
 ## Pesquisar no projeto
 
 Para achar e substituir texto em todos os arquivos, como no Search do VS Code, instale pela Loja o plugin
@@ -125,6 +130,5 @@ navegador ou app: elas não chegam ao daemon nem ao agent até você salvar.
 
 ## Fechar o app
 
-O desktop pede confirmação se fechar o daemon embutido interromper tarefas ou serviços.
-Com o daemon externo, os processos continuam. Veja
-[Daemon e app](../comecar/daemon-e-app.md).
+Com tarefas ou serviços rodando, o desktop pergunta se eles continuam ou param. Veja
+[Ao fechar a janela](../comecar/daemon-e-app.md#ao-fechar-a-janela).

@@ -163,6 +163,8 @@ No Linux, o daemon abre o plugin dentro do sandbox ([Segurança](../conceitos/se
 - **Diretório de trabalho e `HOME`:** a pasta `data` do plugin, a única em que ele grava (além de um
   temporário privado em `TMPDIR`). A pasta do plugin fica só para leitura. Os argumentos do `command` vão
   como estão: um script ao lado do manifesto é `../main.ts` (`command = ["/usr/bin/node", "../main.ts"]`).
+- **Programa do próprio plugin:** um caminho dentro da pasta, como `bin/nome`. No Windows, `bin/nome.exe` ao lado dele tem preferência, então o mesmo
+  pacote serve aos dois sistemas. Instalado pela loja, só o programa do `command` vira executável.
 - **Ambiente:** só `PATH`, `HOME`, `TMPDIR` e as variáveis do protocolo:
 
   | Variável | Valor |
@@ -381,7 +383,7 @@ identidade é o canal que o daemon abriu.
 ### Tarefas criadas por um plugin
 
 Nas rotas que criam ou continuam uma tarefa (`POST /api/tasks`, `/api/tasks/{id}/retry`,
-`/api/tasks/{id}/messages`, `/api/sessions/{agent}/{id}/continue`):
+`/api/tasks/{id}/messages`, `/api/tasks/{id}/start-now`, `/api/sessions/{agent}/{id}/continue`):
 
 - **A autonomia não passa de `max_autonomy`**: pedir mais responde `403` (`code: "forbidden"`). Vale
   também para reenviar ou mandar mensagem a uma tarefa que já está acima do teto (criada pelo usuário,

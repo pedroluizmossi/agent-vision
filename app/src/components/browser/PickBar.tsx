@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
+import { toast } from "@ui-sdk/react/toast";
 import { blobOf, type Picked, useImageUrl } from "@/lib/browser-plugin";
 import { attachToCompose, getActiveCompose } from "@/lib/mcp-apps";
 
@@ -26,7 +27,8 @@ export function PickBar({ picked, onDone }: { picked: Picked; onDone: () => void
     // Antes do texto: o anexo põe no rascunho o marcador da imagem.
     if (image) {
       const extension = image.mime === "image/jpeg" ? "jpg" : "png";
-      attachToCompose(compose, [new File([blobOf(image.data, image.mime)], "elemento." + extension, { type: image.mime })]);
+      const file = new File([blobOf(image.data, image.mime)], "elemento." + extension, { type: image.mime });
+      if (!attachToCompose(compose, [file])) toast.error(t("nativeBrowser.pickNoImage"));
     }
     compose.insert([
       comment.trim(),

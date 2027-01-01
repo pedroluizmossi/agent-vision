@@ -3,7 +3,7 @@ import { Companion } from "@/components/companion/Companion";
 import { onSheet, SheetMascot } from "@/components/companion/SheetMascot";
 import { AGENT_BRAND } from "@/lib/brands";
 import type { CompanionMood } from "@/lib/companion";
-import { moodOn, type MascotLook } from "@/lib/package-art";
+import { moodOn, useNeedArt, type MascotLook } from "@/lib/package-art";
 import { isPackageItem } from "@/lib/package-id";
 import type { MascotSheet, Spot } from "@/lib/skins";
 
@@ -21,6 +21,8 @@ export function mascotBox(sheet: MascotSheet | null, small = false) {
 /** Um mascote no Mundo: o da folha, ou o companheiro em SVG se ela não o traz. */
 export function WorldMascot({ look, agent, mood, small = false }: { look: MascotLook; agent: AgentKind; mood: CompanionMood; small?: boolean }) {
   const { mascot, sheet, pending } = look;
+  // Um sorteado pode não estar em nenhuma outra preferência: as imagens dele chegam quando ele aparece.
+  useNeedArt(mascot);
   const shown = moodOn(look, mood);
   if (onSheet(sheet, mascot, shown)) return <SheetMascot sheet={sheet} mascot={mascot} mood={shown} zoom={small ? SMALL : 1} />;
   if (pending || isPackageItem(mascot)) return null;

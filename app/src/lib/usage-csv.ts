@@ -1,6 +1,7 @@
 import type { Project, UsageRow } from "@/api";
 import { rowCost, type CostDisplay } from "@/lib/cost";
 import i18n from "@/lib/i18n";
+import { saveBlob } from "@/lib/image-actions";
 import { groupKey, periodDays, withoutModelUse, type UsageGroup } from "@/lib/usage";
 
 /** Vírgula com ponto decimal (padrão em inglês) ou ponto e vírgula com vírgula decimal (Excel em pt-BR). */
@@ -25,9 +26,15 @@ export function csvNumber(value: number, separator: CsvSeparator): string {
   return String(Object.is(rounded, -0) ? 0 : rounded).replace(".", FORMAT[separator].decimal);
 }
 
-/** Célula segundo a RFC 4180: entre aspas quando tem separador, aspas ou quebra de linha. */
+/** Texto que a planilha leria como fórmula: um pedido que é uma lista, um título com `=`. A mesma regra de `csv_text`, no core. */
+const FORMULA = /^ *[=+\-@\t\r\n]/;
+
+/**
+ * Célula segundo a RFC 4180: entre aspas quando tem separador, aspas ou quebra de linha. O texto que a planilha
+ * calcularia sai com o apóstrofo, que diz que é texto.
+ */
 export function csvCell(value: string | number, separator: CsvSeparator): string {
-  const text = typeof value === "number" ? csvNumber(value, separator) : value;
+  const text = typeof value === "number" ? csvNumber(value, separator) : FORMULA.test(value) ? `'${value}` : value;
   return /["\r\n]/.test(text) || text.includes(FORMAT[separator].sep) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
@@ -80,6 +87,10 @@ export function detailedCsv(rows: UsageRow[], projects: Project[], separator: Cs
   ]);
   return toCsv([header, ...lines], separator);
 }
+
+/** Baixa um CSV. O `text()` da resposta do daemon tira o BOM, e sem ele o Excel troca os acentos: volta aqui. */
+export const saveCsv = (csv: string, filename: string) =>
+  saveBlob(new Blob([csv.startsWith(CSV_BOM) ? csv : CSV_BOM + csv], { type: "text/csv;charset=utf-8" }), filename);
 
 export function csvFileName(today: Date): string {
   const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;

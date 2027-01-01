@@ -38,6 +38,8 @@ decisão está na [ADR 0013](../contribuir/decisoes/0013-conexoes-e-skills-no-da
 | Toda tarefa, Terminal | Onde a conexão vale ([abaixo](#onde-vale)). |
 | Ligada | Desligada, não chega a ninguém. |
 
+Cada conexão mostra os presets, projetos e espaços de trabalho que a usam, que também aparecem ao apagar.
+
 Até 64 conexões. Pela CLI: `av connections` lista e `av connections test <nome>` fala com uma.
 
 ## Cofre
@@ -95,6 +97,15 @@ conexão fica de fora com o motivo "ainda está subindo", e o pedido seguinte j�
 falhou vale por 30 s, para um servidor quebrado não atrasar toda chamada de ferramenta; editar a
 conexão tenta na hora.
 
+Quando o servidor não sobe ou fecha no meio de uma chamada, a mensagem traz as últimas linhas da saída de erro dele e os
+erros que ele avisou pelo protocolo (`notifications/message`). Se uma chamada passa do prazo ou o agent desiste dela, o
+servidor recebe `notifications/cancelled` e pode parar o trabalho.
+
+### Servidores HTTP
+
+Quando o servidor recusa um pedido com um erro HTTP, a mensagem traz o código e o motivo que ele mandou, sem a credencial.
+A chamada que passa do prazo ou é largada também manda `notifications/cancelled` ao servidor.
+
 ## Onde vale
 
 Uma conexão (ou skill) chega a uma tarefa por qualquer destas camadas, nesta ordem e sem repetir:
@@ -108,7 +119,7 @@ Uma conexão (ou skill) chega a uma tarefa por qualquer destas camadas, nesta or
 No envio, a tarefa guarda a **lista de nomes** resolvida ([Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md)):
 editar um preset ou projeto depois não muda tarefas existentes. A definição de cada conexão vem do
 cadastro na hora da chamada, como a credencial. Um reenvio tira os nomes que não existem mais. Renomear ou
-apagar uma conexão ou skill atualiza os presets e projetos que a citam.
+apagar uma conexão ou skill atualiza os presets, projetos e espaços que a citam.
 
 O **terminal** recebe as marcadas para o terminal mais as do projeto da pasta da sessão.
 
@@ -125,13 +136,14 @@ cada ferramenta é a própria CLI.
 Um servidor que segue a extensão MCP Apps (`io.modelcontextprotocol/ui`) pode devolver uma interface junto com a ferramenta. O
 agent-vision anuncia o suporte ao conectar, e a interface aparece na conversa da tarefa
 ([Interfaces de ferramentas](app/tarefa.md#interfaces-de-ferramentas)). Ela só chama as ferramentas liberadas naquela conexão, menos as
-que o servidor reservou ao modelo.
+que o servidor reservou ao modelo. O HTML da interface pode vir em `text` ou em `blob` (base64).
 
 ## Skills
 
 A biblioteca fica na pasta `skills` ao lado do banco (`AV_SKILLS_DIR`), uma subpasta por skill com o
 `SKILL.md` (até 256 KiB) e os arquivos dela. O nome é a pasta (letras minúsculas, números, `.`, `-` e `_`,
 até 64); a descrição vem do cabeçalho do `SKILL.md` (`description:` entre as linhas `---`).
+Com oito ou mais skills, **Configurações → Skills** ganha uma busca por nome e descrição.
 
 Uma tarefa com skills recebe, sem prefixo:
 
@@ -149,7 +161,7 @@ no fim. Cada cartão mostra:
 - **editada**, quando o conteúdo mudou na biblioteca depois da importação;
 - **Versão nova em ...**, quando a pasta de onde ela veio mudou: **Atualizar** copia de novo (e, se ela
   foi editada, pede confirmação, porque a edição se perde);
-- os presets e projetos que usam a skill, que também aparecem ao apagar: apagar a tira deles.
+- os presets, projetos e espaços de trabalho que usam a skill, que também aparecem ao apagar: apagar a tira deles.
 
 O editor muda o nome da skill (os presets e projetos que a citam passam a usar o nome novo), abre os outros
 arquivos de texto dela e avisa quando o cabeçalho do `SKILL.md` não tem `description:` ou traz um `name:`
@@ -172,8 +184,16 @@ O que vira o quê:
   variável do daemon. Só uma por conexão; as outras viram aviso.
 - **Segredo escrito no arquivo não é copiado**: uma variável ou cabeçalho que parece segredo (o nome tem
   `TOKEN`, `KEY`, `SECRET`, `PASSWORD`, `PAT`, `AUTH`...) fica de fora, e a conexão entra com uma nota
-  pedindo para definir a credencial.
+  pedindo para definir a credencial. O mesmo acontece com uma variável cujo valor é um segredo, qualquer que seja
+  o nome (`DATABASE_URL` com a senha no endereço, um token `ghp_...`). Vale também para os argumentos do comando
+  (`--api-key abc`, `--header "Authorization: Bearer abc"`).
+- Nos argumentos e nas variáveis, `${VAR:-padrão}` vira o padrão; `${VAR}` no meio de um valor fica como está, com
+  aviso, porque a conexão roda sem shell.
 - Cabeçalhos fixos que não são segredo também ficam de fora, com aviso.
+- As ferramentas limitadas no Codex continuam limitadas: `enabled_tools` (menos `disabled_tools`) vira o filtro da
+  conexão. Só com `disabled_tools`, ou sem nenhuma permitida, a conexão entra desligada, para você escolher.
+- Um servidor de projeto que cita um arquivo dele pelo caminho relativo (`./tools/mcp.js`) entra com a pasta do
+  projeto. Uma `${VAR}` no endereço, nos argumentos ou no meio de uma variável não é trocada pelo valor, e vira aviso.
 - O servidor `agent-vision` (o próprio `av mcp`) não aparece; um servidor igual a uma conexão existente
   aparece marcado; um nome reservado ganha o sufixo `-mcp`.
 
@@ -189,8 +209,8 @@ As skills (**Configurações → Skills → Importar das CLIs**, ou `av skills i
 | Antigravity | `~/.gemini/config/skills` |
 | Pasta compartilhada | `~/.agents/skills` (lida pelo Codex e pelo Oh My Pi) e `.agents/skills` dos projetos cadastrados |
 
-Importar copia a pasta para a biblioteca, sem links simbólicos, até 200 arquivos e 5 MiB, e guarda de onde
-ela veio. O diálogo separa as skills por provider e compara cada uma com a biblioteca pelo conteúdo (o
+Importar copia a pasta para a biblioteca, sem links simbólicos (um `SKILL.md` que é link é recusado), até 200
+arquivos e 5 MiB, e guarda de onde ela veio. O diálogo separa as skills por provider e compara cada uma com a biblioteca pelo conteúdo (o
 mesmo hash para os mesmos arquivos):
 
 - **Já importada de ..., idêntica**: a biblioteca já tem essa skill, igual, vinda deste ou de outro
@@ -231,8 +251,8 @@ Ligar uma CLI só acontece a pedido seu (o comando acima ou **Conectar minhas CL
 - **Oh My Pi**, que não tem esse comando: o daemon acrescenta só a entrada `agent-vision` ao
   `~/.omp/agent/mcp.json`, guardando o arquivo anterior em `mcp.json.av-backup`.
 
-`<av>` é o próprio executável quando o daemon roda por `av daemon`, ou o `av` do PATH do daemon. O daemon
-embutido do app desktop não traz o binário: sem um `av` no PATH do daemon, o app explica o que fazer (instalar a
+`<av>` é o próprio executável quando o daemon roda por `av daemon`, ou o `av` do PATH do daemon. O app
+desktop não traz o `av`: sem um `av` no PATH do daemon, o app explica o que fazer (instalar a
 CLI `av`, como em [Instalação](../comecar/instalacao.md#cli-av), pôr a pasta no PATH de quem roda o daemon e
 reiniciá-lo) e tem **Conferir de novo**.
 
@@ -327,6 +347,11 @@ limite a lista de ferramentas dela. O tamanho é em bytes do texto, e não em to
 O log do daemon avisa de cada um desses problemas do catálogo uma vez, e de novo só quando o motivo muda. Quando uma
 fonte fora do ar volta, ele registra a volta. A lista acima mostra sempre o estado atual.
 
+A lista de ferramentas de uma conexão HTTP vale por 5 minutos, e uma falha, por 30 segundos. Depois disso o daemon pergunta de novo, mas só
+segura a conversa por 1 segundo: se o servidor demorar mais, vale o que já se sabia, e a resposta nova serve para a próxima. Por isso uma conversa
+aberta logo depois de o servidor voltar pode começar sem as ferramentas dele; a próxima já as tem. O prazo inteiro, de 9 segundos, só vale no
+primeiro contato depois de abrir o daemon.
+
 Para o terminal, o mesmo em `av mcp status` (`GET /api/hub/status`).
 
 ## Uso
@@ -339,7 +364,7 @@ agent-vision** (delegar, serviços, perguntas...).
 | ------ | ------------ |
 | Erros | Quantas não deram certo. As causas vêm embaixo do nome: erro da ferramenta, recusada, login, demora, conexão, grande demais ou desistência. |
 | ms em média, ms no máximo | Só o tempo da chamada. As que esperam de propósito, como o `wait`, não mostram tempo. |
-| ms do catálogo | Quanto a lista de ferramentas de todas as fontes segurou a chamada. Uma conexão lenta atrasa também as outras. |
+| ms do catálogo | Quanto a lista de ferramentas segurou a chamada. Só conta a da fonte dona da ferramenta: uma conexão lenta não atrasa as chamadas das outras. |
 | Tamanho médio | O que entra no contexto do agent a cada chamada. Passe o mouse para ver o maior. |
 | Do terminal, Última chamada | Quantas vieram das sessões do terminal, e quando foi a última. |
 

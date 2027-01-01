@@ -22,8 +22,9 @@ custo. Os [chats](chat.md) entram nela com uma marca
 - Ordenável por coluna (a ordem fica em `av.taskTable`), com as subtarefas opcionais e "carregar mais"
   para as antigas.
 - A barra de filtros recorta por estado e agent (vários de cada), modelo, projeto (ou fora de
-  projetos), etiqueta, período (hoje, 7 dias, 30 dias, tudo) e texto do título, do prompt, função ou id, mostrando
-  "N de M tarefas". O filtro vale para as tarefas já carregadas.
+  projetos), etiqueta, período (hoje, ontem, 7 dias, 30 dias, tudo) e texto do título, do prompt, função, etiqueta ou id (todas
+  as palavras, sem diferenciar maiúsculas nem acentos), mostrando "N de M tarefas" e, ao lado, o custo e o tempo somados
+  delas. O filtro vale para as tarefas já carregadas.
 - Os filtros ficam na URL, então o link pode ser compartilhado e o histórico volta ao recorte anterior:
 
 ```text
@@ -40,7 +41,8 @@ custo. Os [chats](chat.md) entram nela com uma marca
 
 A **Busca** (`#/search?q=`, ou digitar na paleta de comandos e escolher **Buscar "…" em tarefas e
 conversas**) procura nos prompts, funções, resultados e no que você e os agents escreveram, inclusive
-nomes e argumentos de ferramentas, sem diferenciar acentos.
+nomes e argumentos de ferramentas, sem diferenciar acentos. Todas as palavras precisam aparecer; entre aspas
+(`"erro de login"`), as palavras aparecem juntas e nessa ordem, também nas sessões locais.
 
 - Cada resultado mostra o nome da tarefa (o título que você deu ou, sem ele, o do item vinculado ou a primeira linha do
   pedido) e até três trechos com o termo destacado, e abre a tarefa.

@@ -114,17 +114,22 @@ conferem a documentação rodam sempre, no Rust do Linux e no app. Na `master` n
 | **Rust no Windows** (quatro partes) | No `windows-latest`, com a CLI falsa pelo `sh` do Git e sem `AV_REQUIRE_SANDBOX` (o sandbox só existe no Linux). As partes rodam em paralelo: clippy com o teste de ponta a ponta, testes unitários, e os arquivos de `tests/` divididos pela primeira letra do nome (a-l e o resto). Um arquivo novo entra sozinho em uma delas. |
 | **Rust (core, daemon, cli, Windows)** | Não roda nada, só exige o sucesso das quatro partes. O `release.yml` espera este check pelo nome: não o renomeie. |
 | **Tauri (shell do app)** | Instala `libgtk-4-dev` e `libx11-dev` e roda `cargo clippy --locked -p agent-vision-app --all-targets` e `cargo test --locked -p agent-vision-app` com o `dist` do frontend (o `generate_context!` embute o frontend). |
-| **Tauri (shell do app, Windows)** | `cargo clippy` e `cargo test` do `agent-vision-app` no Windows, que compila o daemon embutido junto. |
+| **Tauri (shell do app, Windows)** | `cargo clippy` e `cargo test` do `agent-vision-app` no Windows, que compila o daemon junto e o abre sem a janela (`tests/daemon.rs`). |
 
 ### Labels do PR
 
-`.github/workflows/pr-labels.yml` põe as labels de tamanho e de área em cada PR e as refaz a cada push. Não é preciso
+`.github/workflows/pr-labels.yml` põe as labels de tamanho, de área e de tipo em cada PR e as refaz a cada push. Não é preciso
 pôr nenhuma à mão, e uma troca manual dessas labels é desfeita. As outras labels ficam como estão.
 
 | Label | Como é calculada |
 | --- | --- |
 | `size: S`, `M`, `L` ou `XL` | Linhas adicionadas mais removidas: até 100, até 500, até 1500 e acima disso. |
 | `area: ...` | A área com mais linhas e as que somam 10% ou mais: `app`, `desktop`, `core`, `daemon`, `cli`, `plugins`, `site`, `docs` e `infra` (o resto). |
+| `type: ...` | O começo do título: `feat` vira `feature`, `fix` vira `fix`, `perf` vira `performance` e `docs` vira `docs`. `chore`, `refactor`, `ci`, `test`, `build`, `style` e `revert` viram `maintenance`. |
+| `breaking change` | Um `!` antes dos dois-pontos do título, como em `feat(plugins)!: ...`. |
+
+Um título fora desse padrão reprova o check. Basta corrigir o título: o check roda de novo sozinho. O tipo também decide onde o
+PR aparece nas [notas da versão](release.md#notas-da-versão).
 
 Lockfiles, tipos gerados, imagens e fixtures só contam quando o PR não muda mais nada. As faixas e as pastas de cada área
 ficam no topo de `scripts/pr_labels.py`.

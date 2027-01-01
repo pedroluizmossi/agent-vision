@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use av_core::assistant::{ActionState, AssistantLevel, DecidedBy, META_FROM, META_LEVEL, META_ROLE, ROLE_CONVERSATION};
-use av_core::{AgentKind, Autonomy, Limits, Manager, ManagerError, Store, SubmitOptions, Task, TaskSpec};
+use av_core::{AgentKind, Autonomy, EventKind, Limits, Manager, ManagerError, Store, SubmitOptions, Task, TaskSpec};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -1171,4 +1171,640 @@ async fn sem_a_liberacao_do_plugin_ou_no_nivel_perguntar_o_pull_request_espera_o
         assert_eq!(sent["title"], "fix: anota");
         assert_eq!(sent["body"].as_str().map(str::trim), args["pull_body"].as_str().map(str::trim));
     }
+}
+
+/// Quem roda os serviços no lugar do daemon: anota o que pediram.
+#[derive(Default)]
+struct Runner(std::sync::Mutex<Vec<String>>);
+
+impl av_core::manager::ServiceRunner for Runner {
+    fn call(&self, _: &Manager, _: Uuid, tool: &'static str, arguments: Value) -> av_core::manager::ServiceReply {
+        self.0.lock().unwrap().push(format!("{tool} {}", arguments["name"].as_str().unwrap()));
+        Box::pin(async move { if tool == "service_stop" { Err("não parou".to_owned()) } else { Ok("de pé na porta 8080".to_owned()) } })
+    }
+
+    fn state(&self, _: &Manager, _: &av_core::ServiceConfig) -> Value {
+        json!({ "status": "parado" })
+    }
+}
+
+/// O pedido pendente mais novo da conversa.
+fn pending(mgr: &Manager, chat: Uuid) -> av_core::assistant::AssistantAction {
+    mgr.assistant_actions(chat).unwrap().into_iter().rfind(|a| a.state == ActionState::Pending).unwrap()
+}
+
+#[tokio::test]
+async fn o_servico_sobe_pelo_nivel_e_a_credencial_do_cofre_fica_com_o_usuario() {
+    let mgr = manager(Limits::default());
+    let runner = std::sync::Arc::new(Runner::default());
+    let [app, site] = ["App", "Site"].map(|name| mgr.add_project(folder().to_str().unwrap(), Some(name.into())).unwrap());
+    let service = |value: Value| serde_json::from_value(value).unwrap();
+    mgr.create_service(app.id, service(json!({ "name": "API", "command": "x" }))).unwrap();
+    mgr.create_service(app.id, service(json!({ "name": "Pagamentos", "command": "x", "vault_env": { "TOKEN": "prod" } }))).unwrap();
+    for project in [app.id, site.id] {
+        mgr.create_service(project, service(json!({ "name": "Web", "command": "x" }))).unwrap();
+    }
+    let chat = conversation(&mgr, None).await;
+    let control = |name: &str, action: &str| json!({ "name": name, "action": action });
+    assert!(mgr.assistant_call(chat.id, "service_control", &control("API", "start")).await.unwrap_err().to_string().contains("não está no ar"));
+    mgr.set_service_runner(runner.clone());
+
+    // No total, executa e fica no registro; o erro de quem roda volta como erro.
+    assert_eq!(mgr.assistant_call(chat.id, "service_control", &control("api", "start")).await.unwrap(), "de pé na porta 8080");
+    assert!(mgr.assistant_call(chat.id, "service_control", &control("API", "stop")).await.unwrap_err().to_string().contains("não parou"));
+    let done = mgr.assistant_actions(chat.id).unwrap();
+    assert_eq!((done[1].summary.as_str(), done[1].state), ("Subir o serviço API de App", ActionState::Done));
+    assert_eq!((done[2].summary.as_str(), done[2].state), ("Parar o serviço API de App", ActionState::Failed));
+    let listed = parsed(&mgr.assistant_call(chat.id, "list_services", &json!({ "project": "App" })).await.unwrap());
+    assert_eq!(listed[0]["now"]["status"], "parado");
+    assert!(mgr.assistant_call(chat.id, "service_output", &json!({ "name": "API", "lines": 20 })).await.is_ok());
+    assert_eq!(*runner.0.lock().unwrap(), ["service_start API", "service_stop API", "service_logs API"]);
+
+    // O que não dá para fazer é dito antes de virar pedido.
+    for (args, says) in [
+        (control("Pagamentos", "start"), "credenciais do cofre"),
+        (control("Web", "start"), "mais de um projeto"),
+        (control("Banco", "start"), "API (App)"),
+        (control("API", "apagar"), "start, stop ou restart"),
+    ] {
+        let error = mgr.assistant_call(chat.id, "service_control", &args).await.unwrap_err().to_string();
+        assert!(error.contains(says), "{args}: {error}");
+    }
+
+    // Em perguntar, nada sobe antes do clique.
+    let careful = conversation(&mgr, Some("ask")).await;
+    let args = json!({ "name": "Web", "project": "Site", "action": "restart" });
+    assert!(mgr.assistant_call(careful.id, "service_control", &args).await.unwrap().starts_with("pendente"));
+    assert_eq!(runner.0.lock().unwrap().len(), 3);
+    let action = pending(&mgr, careful.id);
+    assert_eq!((action.summary.as_str(), action.guarded), ("Reiniciar o serviço Web de Site", false));
+    assert_eq!(mgr.assistant_decide(careful.id, action.id, true).await.unwrap().state, ActionState::Done);
+    assert_eq!(runner.0.lock().unwrap().last().unwrap(), "service_restart Web");
+
+    // Chamado de uma conversa do App, o serviço do Site pede o clique.
+    let mother = mgr.submit(serde_json::from_value(json!({ "agent": "claude_code", "prompt": "oi", "cwd": app.path, "autonomy": "full", "chat": true })).unwrap()).unwrap();
+    settled(&mgr, mother.id).await;
+    let helper = mgr.assistant_ask(mother.id, "suba o site").unwrap();
+    settled(&mgr, helper.id).await;
+    let reply = mgr.assistant_call(helper.id, "service_control", &json!({ "name": "Web", "project": "Site", "action": "start" })).await.unwrap();
+    assert!(reply.contains("fora do projeto da conversa"), "{reply}");
+}
+
+#[tokio::test]
+async fn o_workflow_roda_em_nome_da_conversa_e_so_a_execucao_dela_para_sem_clique() {
+    use av_core::manager::{WorkflowOrigin, WorkflowRequest};
+    let mgr = manager(Limits::default());
+    mgr.set_workflows_dir(folder());
+    let source = "version: 3\nname: revisar\ntitle: Revisão\ninputs: [{id: alvo, required: true}]\nsteps:\n  - {id: ok, type: confirm, message: \"Reviso {{ inputs.alvo }}?\"}\n";
+    mgr.create_workflow("revisar", source).unwrap();
+    let project = mgr.add_project(folder().to_str().unwrap(), Some("App".into())).unwrap();
+    let chat = conversation(&mgr, None).await;
+
+    let run = |inputs: Value| json!({ "workflow": "revisão", "project": "App", "inputs": inputs });
+    let missing = mgr.assistant_call(chat.id, "workflow_run", &run(json!([]))).await.unwrap_err();
+    assert!(missing.to_string().contains("alvo"), "a entrada que falta é dita antes de virar pedido: {missing}");
+    assert!(mgr.assistant_actions(chat.id).unwrap().is_empty());
+    let started = parsed(&mgr.assistant_call(chat.id, "workflow_run", &run(json!(["alvo=a branch x"]))).await.unwrap());
+    let id: Uuid = started["run"].as_str().unwrap().parse().unwrap();
+    // O fim volta sozinho para a conversa que pediu.
+    assert!(started["next"].as_str().unwrap().contains("sozinho"), "{started}");
+    assert_eq!(mgr.watches(chat.id).unwrap().iter().map(|w| (w.target, w.workflow)).collect::<Vec<_>>(), [(id, true)]);
+    let made = mgr.workflow_run(id).unwrap().run;
+    // Em nome da pessoa, como a versão anterior também entende; o id leva à conversa.
+    assert_eq!((made.origin, made.origin_id, made.project), (Some(av_core::workflows::WorkflowRunOrigin::User), Some(chat.id), project.id));
+    assert_eq!(mgr.assistant_actions(chat.id).unwrap()[0].summary, "Rodar o workflow Revisão em App (read_only, alvo: a branch x)");
+
+    let list = parsed(&mgr.assistant_call(chat.id, "workflows", &json!({ "project": "App" })).await.unwrap());
+    assert_eq!((&list["workflows"][0]["inputs"][0]["required"], &list["runs"][0]["status"]), (&json!(true), &json!("waiting_human")), "{list}");
+    let report = parsed(&mgr.assistant_call(chat.id, "workflow_report", &json!({ "id": id })).await.unwrap());
+    assert_eq!(report["steps"][0]["confirm"], "Reviso a branch x?");
+
+    // A dela para na hora; retomar é outra execução, também dela. A que o usuário abriu pede o clique.
+    let control = |id: Uuid, action: &str| json!({ "id": id, "action": action });
+    let early = mgr.assistant_call(chat.id, "workflow_control", &control(id, "resume")).await.unwrap_err();
+    assert!(early.to_string().contains("ainda não terminou"), "{early}");
+    let stopped = parsed(&mgr.assistant_call(chat.id, "workflow_control", &control(id, "cancel")).await.unwrap());
+    assert_eq!(stopped["status"], "cancelled");
+    let again = parsed(&mgr.assistant_call(chat.id, "workflow_control", &control(id, "resume")).await.unwrap());
+    assert_eq!(mgr.workflow_run(again["run"].as_str().unwrap().parse().unwrap()).unwrap().run.origin_id, Some(chat.id));
+    let inputs = HashMap::from([("alvo".to_owned(), "main".to_owned())]);
+    let theirs = mgr.run_workflow(WorkflowRequest::new(project.id, "revisar", inputs, WorkflowOrigin::User)).unwrap();
+    let reply = mgr.assistant_call(chat.id, "workflow_control", &control(theirs.id, "cancel")).await.unwrap();
+    assert!(reply.starts_with("pendente") && reply.contains("não foi pedida por esta conversa"), "{reply}");
+    assert!(!mgr.workflow_run(theirs.id).unwrap().run.status.is_finished());
+}
+
+#[tokio::test]
+async fn o_agendamento_sempre_pede_o_clique_e_mudar_guarda_o_que_nao_veio() {
+    use av_core::schedules::{Recurrence, ScheduleTarget};
+    let mgr = manager(Limits::default());
+    let project = mgr.add_project(folder().to_str().unwrap(), Some("App".into())).unwrap();
+    let chat = conversation(&mgr, None).await;
+    let weekly = json!({ "name": "PRs da semana", "every": "daily", "time": "09:00", "weekdays": ["seg"], "project": "App", "prompt": "Revise os PRs abertos.\nListe os parados." });
+
+    let reply = mgr.assistant_call(chat.id, "schedule_save", &weekly).await.unwrap();
+    assert!(reply.starts_with("pendente") && mgr.schedules().unwrap().is_empty(), "nada é gravado antes do clique, nem no total: {reply}");
+    let asked = pending(&mgr, chat.id);
+    assert_eq!(asked.summary, "Criar o agendamento PRs da semana (seg às 09:00): tarefa em App: Revise os PRs abertos.");
+    // O cartão mostra o pedido inteiro e a primeira data.
+    assert!(asked.guarded && asked.arguments["prompt"].as_str().unwrap().contains("Liste os parados.") && asked.arguments["next_run"].is_string());
+    assert_eq!(mgr.assistant_decide(chat.id, asked.id, true).await.unwrap().state, ActionState::Done);
+    let made = mgr.schedules().unwrap().remove(0);
+    assert!(made.enabled && made.next_run.is_some());
+
+    // Só a hora muda: o alvo e os dias saem do que já existe.
+    let later = json!({ "schedule": "prs da semana", "every": "daily", "time": "14:00", "weekdays": ["seg", "qui"] });
+    mgr.assistant_call(chat.id, "schedule_save", &later).await.unwrap();
+    let asked = pending(&mgr, chat.id);
+    assert!(asked.summary.starts_with("Mudar o agendamento PRs da semana (seg, qui às 14:00)"), "{}", asked.summary);
+    mgr.assistant_decide(chat.id, asked.id, true).await.unwrap();
+    let changed = mgr.schedule(made.id).unwrap();
+    assert_eq!(changed.recurrence, Recurrence::Daily { time: "14:00".into(), weekdays: vec![1, 4] });
+    assert!(matches!(&changed.target, ScheduleTarget::Task { project_id, prompt, .. } if *project_id == project.id && prompt.contains("Liste os parados.")));
+    let listed = parsed(&mgr.assistant_call(chat.id, "schedules", &json!({})).await.unwrap());
+    assert_eq!((&listed[0]["when"], &listed[0]["what"]), (&json!("seg, qui às 14:00"), &json!("tarefa em App: Revise os PRs abertos.")));
+
+    for (action, summary) in [("off", "Desligar o agendamento PRs da semana"), ("delete", "Apagar o agendamento PRs da semana")] {
+        mgr.assistant_call(chat.id, "schedule_control", &json!({ "schedule": made.id, "action": action })).await.unwrap();
+        let asked = pending(&mgr, chat.id);
+        assert_eq!((asked.summary.as_str(), asked.guarded), (summary, true));
+        assert_eq!(mgr.schedules().unwrap()[0].enabled, action == "off");
+        assert_eq!(mgr.assistant_decide(chat.id, asked.id, true).await.unwrap().state, ActionState::Done);
+    }
+    assert!(mgr.schedules().unwrap().is_empty());
+
+    // O que falta ou não existe é dito na hora.
+    for (args, says) in [
+        (json!({ "name": "x", "project": "App", "prompt": "y" }), "every"),
+        (json!({ "name": "x", "every": "daily", "time": "09:00" }), "prompt"),
+        (json!({ "name": "x", "every": "daily", "time": "09:00", "prompt": "y" }), "project"),
+        (json!({ "name": "x", "every": "once", "at": "2020-01-01T09:00", "project": "App", "prompt": "y" }), "já passou"),
+        (json!({ "schedule": "outro", "time": "09:00" }), "não existe"),
+    ] {
+        let error = mgr.assistant_call(chat.id, "schedule_save", &args).await.unwrap_err().to_string();
+        assert!(error.contains(says), "{args}: {error}");
+    }
+}
+
+/// O `@assistente` de uma conversa só leitura não sobe o acesso dela: o serviço e o workflow que escreve pedem o clique, e o bot só lê.
+#[tokio::test]
+async fn a_mencao_numa_conversa_so_leitura_nao_sobe_o_acesso_dela() {
+    let mgr = manager(Limits::default());
+    mgr.set_workflows_dir(folder());
+    let runner = std::sync::Arc::new(Runner::default());
+    mgr.set_service_runner(runner.clone());
+    let app = mgr.add_project(folder().to_str().unwrap(), Some("App".into())).unwrap();
+    mgr.create_service(app.id, serde_json::from_value(json!({ "name": "API", "command": "x" })).unwrap()).unwrap();
+    mgr.save_bot(None, serde_json::from_value(json!({ "name": "Revisor", "instructions": "Revise.", "home_project": app.id })).unwrap()).unwrap();
+    let source = |permission: &str| format!("version: 3\nname: x\nsteps:\n  - {{id: a, agent: claude, prompt: oi, permission: {permission}}}\n");
+    mgr.create_workflow("ler", &source("read-only")).unwrap();
+    // A confirmação segura a execução: ela ainda não acabou quando é cancelada.
+    mgr.create_workflow("mexer", "version: 3\nname: mexer\nsteps:\n  - {id: ok, type: confirm, message: \"Mexo?\"}\n  - {id: a, agent: claude, prompt: oi, permission: edit}\n").unwrap();
+    let mother = settled(&mgr, mgr.submit(TaskSpec { cwd: app.path.clone(), ..spec(&folder(), "oi") }).unwrap().id).await;
+    let helper = settled(&mgr, mgr.assistant_ask(mother.id, "suba a API").unwrap().id).await;
+    assert_eq!(helper.spec.autonomy, Autonomy::ReadOnly);
+    const ABOVE: &str = "mais acesso do que esta conversa tem";
+
+    for action in ["start", "stop", "restart"] {
+        let reply = mgr.assistant_call(helper.id, "service_control", &json!({ "name": "API", "action": action })).await.unwrap();
+        assert!(reply.starts_with("pendente") && reply.contains(ABOVE), "{action}: {reply}");
+    }
+    assert!(runner.0.lock().unwrap().is_empty(), "nada roda antes do clique");
+    let asked = pending(&mgr, helper.id);
+    assert_eq!(mgr.assistant_decide(helper.id, asked.id, true).await.unwrap().state, ActionState::Done);
+    assert_eq!(*runner.0.lock().unwrap(), ["service_restart API"]);
+
+    let run = |workflow: &str| json!({ "workflow": workflow, "project": "App" });
+    let reply = mgr.assistant_call(helper.id, "workflow_run", &run("mexer")).await.unwrap();
+    assert!(reply.starts_with("pendente") && reply.contains(ABOVE), "{reply}");
+    let asked = pending(&mgr, helper.id);
+    assert_eq!(asked.summary, "Rodar o workflow mexer em App (full)", "o cartão diz o acesso");
+    let done = mgr.assistant_decide(helper.id, asked.id, true).await.unwrap();
+    let id: Uuid = parsed(done.result.as_deref().unwrap())["run"].as_str().unwrap().parse().unwrap();
+    // Cancelar a dela não sobe nada. Retomar roda de novo o que escreve: outro clique. O que só lê segue o nível.
+    let control = |action: &str| json!({ "id": id, "action": action });
+    assert_eq!(parsed(&mgr.assistant_call(helper.id, "workflow_control", &control("cancel")).await.unwrap())["status"], "cancelled");
+    let reply = mgr.assistant_call(helper.id, "workflow_control", &control("resume")).await.unwrap();
+    assert!(reply.starts_with("pendente") && reply.contains(ABOVE), "{reply}");
+    assert!(parsed(&mgr.assistant_call(helper.id, "workflow_run", &run("ler")).await.unwrap())["run"].is_string());
+
+    // O bot atende sem clique porque não passa do acesso da conversa, e o registro diz com qual ele roda.
+    let ask = json!({ "project": "App", "prompt": "Confira o README", "bot": "revisor" });
+    let id: Uuid = parsed(&mgr.assistant_call(helper.id, "task_delegate", &ask).await.unwrap())["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(settled(&mgr, id).await.spec.autonomy, Autonomy::ReadOnly);
+    assert_eq!(mgr.assistant_actions(helper.id).unwrap().last().unwrap().summary, "Delegar em App (bot Revisor, read_only): Confira o README");
+}
+
+/// O clique vale para o que o cartão mostrou: o que mudou depois do pedido o recusa, em vez de ser desfeito.
+#[tokio::test]
+async fn aprovar_nao_desfaz_o_que_o_usuario_mudou_depois_do_pedido() {
+    use av_core::preferences::PreferenceSource;
+    use av_core::schedules::{ScheduleInput, ScheduleTarget};
+    let mgr = manager(Limits::default());
+    mgr.set_workflows_dir(folder());
+    let app = mgr.add_project(folder().to_str().unwrap(), Some("App".into())).unwrap();
+    let chat = conversation(&mgr, Some("ask")).await;
+    let ask = async |tool: &str, args: Value| {
+        assert!(mgr.assistant_call(chat.id, tool, &args).await.unwrap().starts_with("pendente"));
+        pending(&mgr, chat.id).id
+    };
+    let refused = async |action: Uuid| {
+        let done = mgr.assistant_decide(chat.id, action, true).await.unwrap();
+        assert_eq!(done.state, ActionState::Failed, "{done:?}");
+        assert!(done.result.as_deref().unwrap().contains("desde o pedido: peça de novo"), "{done:?}");
+    };
+
+    // O usuário desliga o agendamento e corrige o texto enquanto o pedido de mudar a hora espera.
+    let target = |prompt: &str| ScheduleTarget::Task { project_id: app.id, preset_id: None, prompt: prompt.into() };
+    let daily = json!({ "name": "PRs", "recurrence": { "every": "daily", "time": "09:00", "weekdays": [] }, "target": target("Revise os PRs") });
+    let made = mgr.save_schedule(None, serde_json::from_value(daily).unwrap()).unwrap();
+    let later = json!({ "schedule": "PRs", "every": "daily", "time": "14:00" });
+    let asked = ask("schedule_save", later.clone()).await;
+    let edited = mgr.save_schedule(Some(made.id), ScheduleInput { enabled: Some(false), target: target("Revise só os parados"), ..made.input() }).unwrap();
+    refused(asked).await;
+    assert_eq!(mgr.schedule(made.id).unwrap().input(), edited.input());
+    // O que o relógio anota não conta como mudança.
+    mgr.save_schedule(Some(made.id), made.input()).unwrap();
+    let asked = ask("schedule_save", later).await;
+    mgr.run_schedule_now(made.id).unwrap();
+    assert_eq!(mgr.assistant_decide(chat.id, asked, true).await.unwrap().state, ActionState::Done);
+    assert_eq!(mgr.schedule(made.id).unwrap().recurrence.text(), "todo dia às 14:00");
+
+    let kept = mgr.add_preference("PR com imagens", PreferenceSource::User).unwrap();
+    for (tool, args) in [("preference_save", json!({ "preference": kept.id, "text": "PR sem imagens" })), ("preference_remove", json!({ "preference": kept.id }))] {
+        let before = mgr.preferences().unwrap()[0].text.clone();
+        let asked = ask(tool, args).await;
+        mgr.edit_preference(kept.id, &format!("{before}, de antes e depois"), None).unwrap();
+        refused(asked).await;
+        assert_eq!(mgr.preferences().unwrap()[0].text, format!("{before}, de antes e depois"), "{tool}");
+    }
+
+    // O workflow e o bot que ganharam acesso não rodam com mais do que o cartão disse.
+    let source = |permission: &str| format!("version: 3\nname: ler\nsteps:\n  - {{id: a, agent: claude, prompt: oi, permission: {permission}}}\n");
+    mgr.create_workflow("ler", &source("read-only")).unwrap();
+    let asked = ask("workflow_run", json!({ "workflow": "ler", "project": "App" })).await;
+    mgr.save_workflow("ler", &source("edit"), None).unwrap();
+    refused(asked).await;
+    assert!(mgr.workflow_runs(&Default::default()).unwrap().is_empty());
+    let preset = |autonomy: &str| serde_json::from_value::<av_core::PresetInput>(json!({ "name": "Leitor", "agent": "claude_code", "autonomy": autonomy })).unwrap();
+    let reader = mgr.create_preset(preset("read_only")).unwrap();
+    let bot = json!({ "name": "Revisor", "instructions": "Revise.", "home_project": app.id, "preset_id": reader.id });
+    mgr.save_bot(None, serde_json::from_value(bot).unwrap()).unwrap();
+    let asked = ask("task_delegate", json!({ "project": "App", "prompt": "Confira", "bot": "Revisor" })).await;
+    mgr.update_preset(reader.id, preset("full")).unwrap();
+    refused(asked).await;
+    assert!(mgr.bot_runs(mgr.bots().unwrap()[0].id, 10).unwrap().is_empty());
+}
+
+/// Quem agenda um workflow vê o acesso e as entradas com que ele vai rodar sozinho.
+#[tokio::test]
+async fn agendar_um_workflow_diz_o_acesso_e_leva_as_entradas_ao_cartao() {
+    let mgr = manager(Limits::default());
+    mgr.set_workflows_dir(folder());
+    mgr.add_project(folder().to_str().unwrap(), Some("App".into())).unwrap();
+    let source = "version: 3\nname: limpar\ninputs: [{id: alvo, required: true}]\nsteps:\n  - {id: a, agent: claude, prompt: \"{{ inputs.alvo }}\", permission: edit}\n";
+    mgr.create_workflow("limpar", source).unwrap();
+    let chat = conversation(&mgr, None).await;
+    let args = json!({ "name": "Faxina", "every": "daily", "time": "03:00", "workflow": "limpar", "project": "App", "inputs": ["alvo=main"] });
+    assert!(mgr.assistant_call(chat.id, "schedule_save", &args).await.unwrap().starts_with("pendente"));
+    let asked = pending(&mgr, chat.id);
+    assert_eq!(asked.summary, "Criar o agendamento Faxina (todo dia às 03:00): workflow limpar em App (full)");
+    assert_eq!(asked.arguments["input"]["target"]["inputs"], json!({ "alvo": "main" }));
+}
+
+#[tokio::test]
+async fn a_pergunta_de_um_agent_aparece_e_a_resposta_so_vai_com_o_clique() {
+    use av_core::questions::{QuestionInput, QuestionState};
+    let mgr = manager(Limits::default());
+    let chat = conversation(&mgr, None).await;
+    let asker = settled(&mgr, mgr.submit(spec(&folder(), "migre o banco")).unwrap().id).await;
+    settled(&mgr, mgr.submit(spec(&folder(), "só terminou")).unwrap().id).await;
+    let question = |text: &str| QuestionInput { text: text.into(), options: vec!["Manter".into(), "Remover".into()], ..Default::default() };
+    mgr.create_question(asker.id, question("Manter a coluna antiga?")).unwrap();
+
+    let waiting = parsed(&mgr.assistant_call(chat.id, "conversations", &json!({ "waiting": true })).await.unwrap());
+    assert_eq!(waiting.as_array().unwrap().len(), 1, "{waiting}");
+    assert_eq!((&waiting[0]["id"], &waiting[0]["questions"][0]["options"][1]), (&json!(asker.id), &json!("Remover")));
+
+    let reply = mgr.assistant_call(chat.id, "question_answer", &json!({ "id": asker.id, "answer": "remover" })).await.unwrap();
+    assert!(reply.starts_with("pendente"), "nem no total o assistente responde sozinho: {reply}");
+    assert_eq!(mgr.get_task(asker.id).unwrap().questions[0].state, QuestionState::Open);
+    let asked = pending(&mgr, chat.id);
+    assert!(asked.guarded && asked.summary.ends_with("(“Manter a coluna antiga?”): B) Remover"), "{}", asked.summary);
+    assert_eq!(mgr.assistant_decide(chat.id, asked.id, true).await.unwrap().state, ActionState::Done);
+    let answered = settled(&mgr, asker.id).await;
+    assert_eq!((answered.questions[0].answer.as_deref(), answered.turns), (Some("B) Remover"), 2));
+
+    // Sem pergunta, ou com duas abertas, ele precisa dizer qual.
+    let none = mgr.assistant_call(chat.id, "question_answer", &json!({ "id": asker.id, "answer": "a" })).await.unwrap_err();
+    assert!(none.to_string().contains("task_message"), "{none}");
+    for text in ["Qual porta?", "Qual banco?"] {
+        mgr.create_question(asker.id, question(text)).unwrap();
+    }
+    let which = mgr.assistant_call(chat.id, "question_answer", &json!({ "id": asker.id, "answer": "a" })).await.unwrap_err();
+    assert!(which.to_string().contains("#2 Qual porta?"), "{which}");
+    assert!(mgr.assistant_call(chat.id, "question_answer", &json!({ "id": asker.id, "answer": "a", "question": 3 })).await.is_ok());
+}
+
+#[tokio::test]
+async fn o_bot_recebe_o_pedido_como_subtarefa_e_com_o_acesso_dele() {
+    let mgr = manager(Limits::default());
+    let [app, site] = ["App", "Site"].map(|name| mgr.add_project(folder().to_str().unwrap(), Some(name.into())).unwrap());
+    let bot = mgr.save_bot(None, serde_json::from_value(json!({ "name": "Revisor", "instructions": "Revise.", "home_project": app.id })).unwrap()).unwrap();
+    // Em perguntar a conversa só lê; o bot aprovado nela roda com o acesso dele.
+    let chat = conversation(&mgr, Some("ask")).await;
+    let ask = |more: Value| {
+        let mut args = json!({ "project": "App", "prompt": "Confira o README", "bot": "revisor" });
+        args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        args
+    };
+    assert!(mgr.assistant_call(chat.id, "task_delegate", &ask(json!({}))).await.unwrap().starts_with("pendente"));
+    let asked = pending(&mgr, chat.id);
+    assert_eq!(asked.summary, "Delegar em App (bot Revisor, full): Confira o README");
+    let done = mgr.assistant_decide(chat.id, asked.id, true).await.unwrap();
+    assert_eq!(done.state, ActionState::Done, "{done:?}");
+    let id: Uuid = parsed(done.result.as_deref().unwrap())["id"].as_str().unwrap().parse().unwrap();
+    let run = settled(&mgr, id).await;
+    assert_eq!((run.parent_id, run.spec.autonomy, run.meta.get("bot.id")), (Some(chat.id), Autonomy::Full, Some(&bot.id.to_string())));
+    assert_eq!(run.meta.get(META_FROM), Some(&chat.id.to_string()), "a execução é desta conversa");
+
+    for (more, says) in [(json!({ "preset": "x" }), "não combina com `bot`"), (json!({ "project": site.name }), "não alcança"), (json!({ "bot": "Outro" }), "não existe")] {
+        let error = mgr.assistant_call(chat.id, "task_delegate", &ask(more)).await.unwrap_err().to_string();
+        assert!(error.contains(says), "{error}");
+    }
+    // O teto do projeto vale também para o bot: acima dele, só com o clique, também no total.
+    mgr.set_terminal_delegation(app.id, Some(Autonomy::ReadOnly)).unwrap();
+    let total = conversation(&mgr, None).await;
+    let reply = mgr.assistant_call(total.id, "task_delegate", &ask(json!({}))).await.unwrap();
+    assert!(reply.contains("mais acesso que o teto do projeto"), "{reply}");
+}
+
+/// A tarefa que roda na worktree de outra (a subtarefa de uma isolada) continua sendo do projeto para o assistente.
+#[tokio::test]
+async fn tarefa_na_worktree_de_outra_continua_do_projeto_para_o_assistente() {
+    let mgr = manager(Limits::default());
+    let dir = repo();
+    let app = mgr.add_project(dir.to_str().unwrap(), Some("App".into())).unwrap();
+    let chat_in = |cwd: &std::path::Path, isolated: bool| {
+        let spec: TaskSpec =
+            serde_json::from_value(json!({ "agent": "claude_code", "prompt": "oi", "cwd": cwd, "autonomy": "full", "chat": true, "isolated": isolated })).unwrap();
+        mgr.submit(spec).unwrap().id
+    };
+    let owner = settled(&mgr, chat_in(&dir, true)).await;
+    let worktree = PathBuf::from(&owner.worktree.expect("a isolada tem worktree").path);
+    let inside = settled(&mgr, chat_in(&worktree, false)).await;
+
+    // Chamado de dentro dela, o assistente sabe de que projeto é e acha a própria conversa que o chamou.
+    let helper = settled(&mgr, mgr.assistant_ask(inside.id, "veja esta conversa").unwrap().id).await;
+    let detail = parsed(&mgr.assistant_call(helper.id, "conversation", &json!({ "id": inside.id })).await.unwrap());
+    assert_eq!(detail["project"], json!(app.name), "{detail}");
+    let listed = parsed(&mgr.assistant_call(helper.id, "conversations", &json!({ "type": "chat" })).await.unwrap());
+    assert!(listed.as_array().unwrap().iter().any(|row| row["id"] == json!(inside.id)), "{listed}");
+}
+
+/// Sem a sessão viva não há como entrar no turno: a mensagem espera na fila e abre o seguinte.
+#[tokio::test]
+async fn a_mensagem_a_uma_tarefa_rodando_sem_a_sessao_viva_espera_na_fila() {
+    let dir = folder();
+    let slow = dir.join("lento");
+    let claude = av_fake_cli::sh(
+        &dir.join("claude"),
+        &format!(
+            r#"echo '{{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}}'
+while [ -f '{}' ]; do sleep 0.1; done
+echo '{{"type":"result","subtype":"success","result":"Certo."}}'"#,
+            av_fake_cli::sh_path(&slow)
+        ),
+    );
+    let limits = Limits { live_sessions: 0, ..Limits::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, claude)]), limits).unwrap();
+    let project = mgr.add_project(folder().to_str().unwrap(), Some("App".into())).unwrap();
+    for own in [false, true] {
+        let chat = conversation(&mgr, None).await;
+        std::fs::write(&slow, "").unwrap();
+        let id: Uuid = if own {
+            let reply = mgr.assistant_call(chat.id, "task_delegate", &json!({ "project": "App", "prompt": "Corrija o login" })).await.unwrap();
+            parsed(&reply)["id"].as_str().unwrap().parse().unwrap()
+        } else {
+            mgr.submit(spec(std::path::Path::new(&project.path), "Do usuário")).unwrap().id
+        };
+        while mgr.get_task(id).unwrap().session_id.is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let args = json!({ "id": id, "text": "Rode os testes também" });
+        let mut sent = mgr.assistant_call(chat.id, "task_message", &args).await.unwrap();
+        if !own {
+            assert!(sent.starts_with("pendente"), "{sent}");
+            let done = mgr.assistant_decide(chat.id, pending(&mgr, chat.id).id, true).await.unwrap();
+            assert_eq!(done.state, ActionState::Done, "{done:?}");
+            sent = done.result.unwrap();
+        }
+        let sent = parsed(&sent);
+        assert_eq!((&sent["delivery"], &sent["queued"]), (&json!("queued"), &json!(1)), "{own}: {sent}");
+        assert_eq!(mgr.get_task(id).unwrap().turns, 1, "{own}: nada abriu ainda");
+
+        std::fs::remove_file(&slow).unwrap();
+        for _ in 0..400 {
+            let task = mgr.get_task(id).unwrap();
+            if task.turns == 2 && task.status.is_settled() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        let task = mgr.get_task(id).unwrap();
+        assert_eq!((task.turns, task.queue.len(), task.status.is_settled()), (2, 0, true), "{own}");
+
+        // Parada, a mensagem abre o turno na hora, e a resposta diz isso.
+        if own {
+            let sent = parsed(&mgr.assistant_call(chat.id, "task_message", &args).await.unwrap());
+            assert_eq!((&sent["delivery"], &sent["queued"]), (&json!("new_turn"), &json!(0)), "{sent}");
+            settled(&mgr, id).await;
+            settled(&mgr, chat.id).await;
+            let results = mgr.deliveries(chat.id).unwrap();
+            assert!(!results.is_empty() && results.iter().all(|d| d.child == id), "o resultado volta à conversa: {results:?}");
+        }
+    }
+}
+
+/// Quem escreveu cada mensagem da conversa, sem a primeira.
+fn authors(mgr: &Manager, id: Uuid) -> Vec<Option<(String, bool)>> {
+    let events = mgr.events(id, None).unwrap().into_iter();
+    events.filter_map(|e| match e.kind { EventKind::UserMessage { author, .. } => Some(author.map(|a| (a.name, a.approved))), _ => None }).skip(1).collect()
+}
+
+#[tokio::test]
+async fn a_mensagem_aprovada_a_tarefa_alheia_e_do_assistente_e_nao_do_usuario() {
+    use av_core::comms::{MessageTag, NodeRef};
+    let dir = folder();
+    let read = dir.join("lido");
+    let claude = av_fake_cli::sh(
+        &dir.join("claude"),
+        &format!(
+            r#"cat >> '{}'
+echo '{{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}}'
+echo '{{"type":"result","subtype":"success","result":"Certo."}}'"#,
+            av_fake_cli::sh_path(&read)
+        ),
+    );
+    let limits = Limits { live_sessions: 0, ..Limits::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, claude)]), limits).unwrap();
+    let chat = conversation(&mgr, None).await;
+    let theirs = settled(&mgr, mgr.submit(spec(&folder(), "Do usuário")).unwrap().id).await;
+    mgr.assistant_call(chat.id, "task_message", &json!({ "id": theirs.id, "text": "Mescle o site" })).await.unwrap();
+    mgr.assistant_decide(chat.id, pending(&mgr, chat.id).id, true).await.unwrap();
+    let after = settled(&mgr, theirs.id).await;
+    assert!(!after.asked_by_user, "a autoria não muda de quem é o pedido");
+    assert_eq!(authors(&mgr, theirs.id), [Some(("Assistente".into(), true))]);
+    let read = std::fs::read_to_string(&read).unwrap();
+    assert!(read.contains("[agent-vision] Mensagem de `Assistente`, o assistente do agent-vision. O usuário aprovou o envio") && read.contains("Mescle o site"), "{read}");
+
+    // A mesma mensagem aparece nas duas árvores, da conversa para a tarefa, e o usuário só conta com o que escreveu.
+    let sides = [chat.id, theirs.id].map(|id| mgr.comms_tree(&NodeRef::Task { id }).unwrap().messages);
+    let sent = sides.each_ref().map(|messages| messages.iter().find(|m| m.author.is_some()).unwrap());
+    assert_eq!(sent[0].id, sent[1].id);
+    assert_eq!((&sent[1].from, &sent[1].to), (&Some(NodeRef::Task { id: chat.id }), &Some(NodeRef::Task { id: theirs.id })));
+    assert_eq!((sent[0].to_name.as_deref(), sent[1].tag), (Some("Do usuário"), Some(MessageTag::Instruction)));
+    assert_eq!(sides[1].iter().filter(|m| m.tag == Some(MessageTag::User)).count(), 1);
+
+    // Repetida pelo usuário depois de uma falha, ela continua de quem a escreveu; com outro texto, é dele.
+    let seq = mgr.events(theirs.id, None).unwrap().into_iter().rev().find(|e| matches!(e.kind, EventKind::UserMessage { .. })).unwrap().seq;
+    assert!(mgr.author_of(theirs.id, seq, "Mescle o site").unwrap().is_some());
+    assert!(mgr.author_of(theirs.id, seq, "Outra coisa").unwrap().is_none());
+    let found = mgr.search("Mescle", 5, None).unwrap();
+    assert!(found.iter().flat_map(|r| &r.hits).any(|h| h.kind == "user_message" && h.author.as_deref() == Some("Assistente")), "{found:?}");
+    // O contexto que outro agent recebe também não a põe na boca do usuário.
+    let context = av_core::bots::conversation_context(&mgr.events(theirs.id, None).unwrap()).unwrap();
+    assert!(context.contains("**Assistente (aprovado pelo usuário):** Mescle o site") && context.contains("**Usuário:** Do usuário"), "{context}");
+}
+
+#[tokio::test]
+async fn a_resposta_do_assistente_a_uma_pergunta_diz_quem_a_escreveu() {
+    let mgr = manager(Limits::default());
+    let chat = conversation(&mgr, None).await;
+    let theirs = settled(&mgr, mgr.submit(spec(&folder(), "Do usuário")).unwrap().id).await;
+    let question = av_core::questions::QuestionInput { text: "Qual porta?".into(), options: vec!["8080".into(), "9090".into()], ..Default::default() };
+    mgr.create_question(theirs.id, question).unwrap();
+    mgr.assistant_call(chat.id, "question_answer", &json!({ "id": theirs.id, "answer": "8080" })).await.unwrap();
+    mgr.assistant_decide(chat.id, pending(&mgr, chat.id).id, true).await.unwrap();
+    settled(&mgr, theirs.id).await;
+    assert_eq!(authors(&mgr, theirs.id), [Some(("Assistente".into(), true))]);
+}
+
+/// A resposta lida por uma ferramenta não abre turno: o autor vai na própria ferramenta e na conversa, no meio do turno.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resposta_do_assistente_lida_no_meio_do_turno_mantem_o_autor() {
+    use av_core::comms::NodeRef;
+    let dir = folder();
+    let (hold, step) = (dir.join("segura"), dir.join("passo"));
+    let claude = av_fake_cli::sh(
+        &dir.join("claude"),
+        &format!(
+            r#"echo '{{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}}'
+echo '{{"type":"assistant","message":{{"content":[{{"type":"tool_use","id":"t1","name":"mcp__agent_vision__question_wait","input":{{}}}}]}}}}'
+while [ -f '{}' ]; do sleep 0.05; done
+echo '{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id":"t1","content":"ok"}}]}}}}'
+while [ -f '{}' ]; do sleep 0.05; done
+echo '{{"type":"result","subtype":"success","result":"Certo."}}'"#,
+            av_fake_cli::sh_path(&hold), av_fake_cli::sh_path(&step)
+        ),
+    );
+    let limits = Limits { live_sessions: 0, ..Limits::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, claude)]), limits).unwrap();
+    let chat = conversation(&mgr, None).await;
+    std::fs::write(&hold, "").unwrap();
+    std::fs::write(&step, "").unwrap();
+    let id = mgr.submit(spec(&folder(), "Do usuário")).unwrap().id;
+    let until = async |done: &dyn Fn() -> bool| {
+        for _ in 0..500 {
+            if done() { return }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("não chegou");
+    };
+    until(&|| mgr.events(id, None).unwrap().iter().any(|e| matches!(e.kind, EventKind::ToolCall { .. }))).await;
+    let ask = |text: &str| mgr.create_question(id, av_core::questions::QuestionInput { text: text.into(), ..Default::default() }).unwrap();
+    ask("Qual porta?");
+    ask("Qual banco?");
+    mgr.assistant_call(chat.id, "question_answer", &json!({ "id": id, "question": 1, "answer": "8080" })).await.unwrap();
+    mgr.assistant_decide(chat.id, pending(&mgr, chat.id).id, true).await.unwrap();
+    // A do próprio usuário segue sem autor, e fora da conversa quando é lida assim.
+    mgr.answer_question(id, 2, &av_core::questions::QuestionAnswer { option: None, text: Some("SQLite".into()) }).unwrap();
+
+    let read: Value = serde_json::from_str(&av_core::orchestration::question(&mgr, id, "question_status", &json!({})).await.unwrap()).unwrap();
+    assert_eq!((&read["questions"][0]["answer"], &read["questions"][0]["answered_by"]), (&json!("8080"), &json!("Assistente (aprovado pelo usuário)")));
+    assert_eq!((&read["questions"][1]["answer"], &read["questions"][1]["answered_by"]), (&json!("SQLite"), &Value::Null));
+    assert!(mgr.get_task(id).unwrap().queue.is_empty());
+    std::fs::remove_file(&hold).unwrap();
+    until(&|| !authors(&mgr, id).is_empty()).await;
+    // Ainda rodando: a conversa e a comunicação já dizem quem respondeu.
+    assert!(!mgr.get_task(id).unwrap().status.is_idle());
+    assert_eq!(authors(&mgr, id), [Some(("Assistente".into(), true))]);
+    for side in [chat.id, id] {
+        let messages = mgr.comms_tree(&NodeRef::Task { id: side }).unwrap().messages;
+        assert_eq!(messages.iter().filter(|m| m.author.is_some() && m.from == Some(NodeRef::Task { id: chat.id })).count(), 1);
+    }
+    let kinds: Vec<_> = mgr.events(id, None).unwrap().into_iter().filter(|e| matches!(e.kind, EventKind::ToolResult { .. } | EventKind::UserMessage { .. })).skip(1).collect();
+    assert!(matches!(kinds[0].kind, EventKind::ToolResult { .. }) && matches!(kinds[1].kind, EventKind::UserMessage { .. }), "{kinds:?}");
+    std::fs::remove_file(&step).unwrap();
+    settled(&mgr, id).await;
+    // Lida de novo, não se repete na conversa.
+    let again: Value = serde_json::from_str(&av_core::orchestration::question(&mgr, id, "question_status", &json!({ "id": 1 })).await.unwrap()).unwrap();
+    assert_eq!(again["questions"][0]["answered_by"], "Assistente (aprovado pelo usuário)");
+    assert_eq!(authors(&mgr, id).len(), 1);
+}
+
+/// Reabre o banco de um daemon encerrado. O `Runner` e as tarefas de fundo ainda seguram a trava por um instante
+/// depois do `drop` (no Windows, mais demorado): tenta de novo até 5 s.
+async fn reopen(db: &std::path::Path) -> Store {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match Store::open(db) {
+                Ok(store) => break store,
+                Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+            }
+        }
+    })
+    .await
+    .expect("o banco não foi solto")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn o_autor_sobrevive_a_fila_e_ao_reinicio_do_daemon() {
+    let dir = folder();
+    let slow = dir.join("lento");
+    std::fs::write(&slow, "").unwrap();
+    let claude = av_fake_cli::sh(
+        &dir.join("claude"),
+        &format!(
+            r#"echo '{{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}}'
+case "$*" in *resume*) ;; *) while [ -f '{}' ]; do sleep 0.1; done ;; esac
+echo '{{"type":"result","subtype":"success","result":"Certo."}}'"#,
+            av_fake_cli::sh_path(&slow)
+        ),
+    );
+    let db = dir.join("av.db");
+    let open = |store: Store| {
+        let limits = Limits { live_sessions: 0, ..Limits::default() };
+        Manager::with_limits(store, HashMap::from([(AgentKind::ClaudeCode, claude.clone())]), limits).unwrap()
+    };
+    let (chat, id) = {
+        let mgr = open(Store::open(&db).unwrap());
+        std::fs::remove_file(&slow).unwrap();
+        let chat = conversation(&mgr, None).await.id;
+        std::fs::write(&slow, "").unwrap();
+        let id = mgr.submit(spec(&folder(), "Do usuário")).unwrap().id;
+        while mgr.get_task(id).unwrap().session_id.is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        mgr.assistant_call(chat, "task_message", &json!({ "id": id, "text": "Mescle o site" })).await.unwrap();
+        mgr.assistant_decide(chat, pending(&mgr, chat).id, true).await.unwrap();
+        mgr.shutdown().await;
+        (chat, id)
+    };
+    let mgr = open(reopen(&db).await);
+    let queued = mgr.get_task(id).unwrap().queue.remove(0);
+    assert_eq!(queued.author.as_ref().map(|a| (a.task, a.approved)), Some((chat, true)));
+    mgr.send_queued_now(id, queued.id).unwrap();
+    settled(&mgr, id).await;
+    assert_eq!(authors(&mgr, id), [Some(("Assistente".into(), true))]);
 }

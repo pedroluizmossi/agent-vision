@@ -4,14 +4,18 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { LabelRulesSettings } from "@/components/LabelRulesSettings";
 import { MaintenancePanel } from "@/components/MaintenancePanel";
+import { AgentHelpersPanel } from "@/components/settings/AgentHelpersPanel";
+import { AgentPreferencesPanel } from "@/components/settings/AgentPreferencesPanel";
 import { ApiTokensPanel } from "@/components/settings/ApiTokensPanel";
 import { BenchmarksPanel } from "@/components/settings/BenchmarksPanel";
 import { ConversationPanels } from "@/components/settings/ConversationPanels";
 import { ConnectionsPanel } from "@/components/settings/ConnectionsPanel";
 import { SkillsPanel } from "@/components/settings/SkillsPanel";
 import { ModelLevelsPanel } from "@/components/settings/ModelLevelsPanel";
+import { AwakePanel } from "@/components/settings/AwakePanel";
 import { ResourceLimitsPanel } from "@/components/settings/ResourceLimitsPanel";
 import { SubtaskLimitsPanel } from "@/components/settings/SubtaskLimitsPanel";
+import { WorktreeIncludePanel } from "@/components/settings/WorktreeIncludePanel";
 import { PluginsPanel } from "@/components/settings/PluginsPanel";
 import { ProvidersPanel } from "@/components/settings/ProvidersPanel";
 import { SystemPanel } from "@/components/settings/SystemPanel";
@@ -24,9 +28,11 @@ import { runAction } from "@/lib/actions";
 
 /** O bloco de cada configuração `panel` que não é de um agent (as dele ficam na `AgentPage`); `target` é o campo que a busca pediu dentro dele (`system:<id>`). */
 export const SETTINGS_PANELS: Record<string, (props: { target?: string }) => ReactNode> = {
+  agentPreferences: () => <AgentPreferencesPanel />,
   labelRules: () => <LabelRulesSettings />,
   modelLevels: () => <ModelLevelsPanel />,
   agentPanels: () => <ConversationPanels />,
+  agentHelpers: () => <AgentHelpersPanel />,
   assistantLevel: () => <AssistantSettings />,
   bots: () => <BotsPanel />,
   connections: () => <ConnectionsPanel />,
@@ -36,8 +42,10 @@ export const SETTINGS_PANELS: Record<string, (props: { target?: string }) => Rea
   benchmarks: () => <BenchmarksPanel />,
   apiTokens: () => <ApiTokensPanel />,
   plugins: () => <PluginsPanel />,
+  awake: () => <AwakePanel />,
   resourceLimits: () => <ResourceLimitsPanel />,
   subtaskLimits: () => <SubtaskLimitsPanel />,
+  worktreeInclude: () => <WorktreeIncludePanel />,
   maintenance: () => <MaintenancePanel />,
   system: ({ target }) => <SystemPanel active target={target} />,
   cefRenderer: () => <CefRendererPanel />,

@@ -2,25 +2,29 @@
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
-import { BotIcon, XIcon } from "lucide-react";
+import { XIcon } from "lucide-react";
 import { runAction } from "@/lib/actions";
+import { useAppIcon } from "@/lib/app-icon";
 import { cx } from "@/lib/cx";
+import { useOwnDaemon } from "@/lib/daemon";
 import { useUserSettings } from "@/lib/settings-context";
 import { useUpdate, useVersions } from "@/lib/update";
+import { DaemonBehind } from "@/components/DaemonBanner";
 import { PlainButton } from "@/components/PlainButton";
 
 /** O nome do app no cabeçalho, com a versão. O ponto continua ali com a versão pulada. */
 export function Brand() {
   const { t } = useTranslation();
   const { app } = useVersions();
+  const { url, loading } = useAppIcon();
   const update = useUpdate(useUserSettings().updateCheck);
   const news = update.app || update.daemon;
   const label = news ? t("news.openAvailable", { version: app, latest: update.latest }) : t("news.open", { version: app });
   return (
     <Button aria-label={label} title={label} onClick={() => runAction("help.news")}
       className="shrink-0 gap-2 border-0 bg-transparent px-0 font-semibold tracking-tight whitespace-nowrap shadow-none">
-      <span className="bg-primary/15 text-primary relative grid size-7 place-items-center rounded-lg">
-        <BotIcon aria-hidden className="size-4" />
+      <span className="relative size-7">
+        {!loading && <img src={url} alt="" draggable={false} className="size-full" />}
         {news && <span data-update-dot className="bg-running rounded-pill absolute -end-0.5 -top-0.5 size-2" />}
       </span>
       <span className="max-[1650px]:sr-only">agent-vision</span>
@@ -50,8 +54,10 @@ export function VersionLine({ onOpen }: { onOpen: () => void }) {
 export function VersionMismatch() {
   const { t } = useTranslation();
   const { app, daemon, behind } = useVersions();
+  const own = useOwnDaemon();
   const [dismissed, setDismissed] = useState<string | null>(null);
   const pair = `${app} ${daemon}`;
+  if (own && daemon && behind === "daemon") return <DaemonBehind app={app} daemon={daemon} />;
   if (!behind || dismissed === pair) return null;
   return (
     <div role="status" className="bg-waiting/10 border-line flex items-center justify-between gap-3 border-b px-4 py-1.5 text-sm">

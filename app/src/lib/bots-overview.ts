@@ -2,9 +2,8 @@
 // agendamentos. Só apresentação: o que dispara e quando quem decide é o daemon.
 import type { TFunction } from "i18next";
 import type { Bot, Schedule, TriggerEvent } from "@/api";
+import { TRIGGER_EVENTS } from "@/lib/bots";
 import { nextRunOf, recurrenceText, targetsBot } from "@/lib/schedules";
-
-const EVENTS: readonly TriggerEvent[] = ["pull_opened", "pull_updated", "pull_merged", "task_failed", "work_item_added", "plugin_event"];
 
 export type TriggerChip =
   | { key: string; kind: TriggerEvent; text: string; hint: string }
@@ -15,7 +14,7 @@ export type TriggerChip =
  * agendamento ligado que o roda, do mais próximo ao mais distante. O pedido direto, que sempre vale, fica de fora.
  */
 export function triggerChips(t: TFunction, bot: Pick<Bot, "id" | "triggers">, schedules: readonly Schedule[]): TriggerChip[] {
-  const pulls = EVENTS.flatMap((event): TriggerChip[] => {
+  const pulls = TRIGGER_EVENTS.flatMap((event): TriggerChip[] => {
     if (!(bot.triggers ?? []).some((trigger) => trigger.enabled && trigger.event === event)) return [];
     return [{ key: event, kind: event, text: t(`bots.source.${event}`), hint: t(`bots.trigger.event.${event}`) }];
   });

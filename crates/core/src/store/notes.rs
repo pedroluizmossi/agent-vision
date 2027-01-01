@@ -192,6 +192,15 @@ impl Store {
         Ok(stmt.query_map([task.to_string()], note)?.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Os avisos que as tarefas de `ids` (uma lista JSON) receberam.
+    pub(super) fn notes_received(&self, ids: &str) -> anyhow::Result<Vec<TaskNote>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {COLUMNS} FROM task_notes WHERE parent IN (SELECT value FROM json_each(?1)) ORDER BY created_at, rowid"
+        ))?;
+        Ok(stmt.query_map([ids], note)?.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// `parent`, parado, tem um achado grave sem ler de uma subtarefa cujo resultado ele ainda espera, e ela ainda não abriu
     /// `max` turnos nele.
     pub(crate) fn wakes_parent(&self, parent: Uuid, max: u32) -> anyhow::Result<bool> {

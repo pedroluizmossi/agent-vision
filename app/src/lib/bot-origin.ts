@@ -2,13 +2,12 @@
 // só da `meta` que o daemon grava (`bot.id`, `bot.name`, `bot.source`, `bot.pull`, `bot.task`,
 // `bot.item_provider`, `bot.item_id`, `bot.item_url`, `bot.plugin_event`, `bot.plugin_url`, `schedule.id`, `schedule.name`), e quais bots e agendamentos tocam um projeto. Nada aqui consulta o daemon.
 import type { TFunction } from "i18next";
-import type { Bot, Schedule, Task } from "@/api";
+import type { Bot, RunSource, Schedule, Task } from "@/api";
+import { TRIGGER_EVENTS } from "@/lib/bots";
 import { itemNumber } from "@/lib/work-item-sources";
 
-export type OriginKind = "manual" | "schedule" | "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added" | "plugin_event";
-
 export interface TaskOrigin {
-  kind: OriginKind;
+  kind: RunSource;
   /** Ausente: tarefa comum de um agendamento, sem bot. */
   botId?: string;
   /** O nome gravado na abertura (o bot pode ter mudado de nome depois). */
@@ -28,8 +27,6 @@ export interface TaskOrigin {
   pluginUrl?: string;
 }
 
-const EVENT_SOURCES = new Set(["pull_opened", "pull_updated", "pull_merged", "task_failed", "work_item_added", "plugin_event"]);
-
 const text = (value: string | undefined) => (value?.trim() ? value.trim() : undefined);
 
 /** O número do PR no fim do endereço (`.../pull/12`, `.../pullrequest/12`). */
@@ -46,11 +43,7 @@ export function taskOrigin(task: Pick<Task, "meta">): TaskOrigin | null {
   if (!botId && !scheduleId) return null;
   const source = meta["bot.source"];
   const pullUrl = text(meta["bot.pull"]);
-  const kind: OriginKind = scheduleId || source === "schedule"
-    ? "schedule"
-    : source && EVENT_SOURCES.has(source)
-      ? (source as OriginKind)
-      : "manual";
+  const kind: RunSource = scheduleId || source === "schedule" ? "schedule" : (TRIGGER_EVENTS.find((event) => event === source) ?? "manual");
   return {
     kind,
     botId,

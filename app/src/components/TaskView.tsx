@@ -23,6 +23,7 @@ import { childProgress, openDeliveries } from "@/lib/task-tree";
 import { useDeliveries, useTaskTree } from "@/lib/daemon";
 import { terminalsQuery } from "@/lib/terminals";
 import { useTaskChat } from "@/lib/task-chat";
+import { splitScreen } from "@/lib/screen-line";
 import { taskHeading, taskName } from "@/lib/task-name";
 import { cx } from "@/lib/cx";
 import { CallInStatusLine } from "@/lib/turn-status";
@@ -55,6 +56,7 @@ import { SubtaskPanel, SubtaskScope } from "./SubtaskPanel";
 import { useUserSettings } from "@/lib/settings-context";
 import { keys } from "@/lib/daemon/cache";
 import { useNewSince } from "@/lib/last-seen";
+import { useNoticePlace } from "@/lib/notice-open";
 import { withPartialText } from "@/lib/transcript";
 import { ConversationScroll } from "./ConversationScroll";
 import { EarlierConversation } from "./EarlierConversation";
@@ -89,6 +91,11 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
   const composer = useRef<HTMLTextAreaElement>(null);
   const reading = useReadingPoint(task.id, true);
   const { controller: scrollController, scrollToEnd } = useScrollToEnd();
+  const [answering, setAnswering] = useState<{ number: number | null }>();
+  useNoticePlace(task.id, (question) => {
+    scrollToEnd();
+    if (question !== undefined) setAnswering({ number: question });
+  });
   const { subtaskOpen, newMessagesLine } = useUserSettings();
   const navigate = useNavigate();
   const referenceFile = (reference: string) => {
@@ -217,7 +224,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
         top={<TaskWorkTrail task={task} />}
         lead={<span className="flex items-center gap-1.5"><TaskFace task={task} size="md" status={task.status} /><TaskCli task={task} /></span>}
         title={<>
-          <TaskMenu task={task}><h1 title={task.prompt} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
+          <TaskMenu task={task}><h1 title={splitScreen(task.prompt).text} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
             {taskHeading(task)}
           </h1></TaskMenu>
           <RenameTaskButton task={task} />
@@ -347,6 +354,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
         // Arquivos e editor podem remontar a conversa. O formulário fica fora das divisórias.
         columnWidth="var(--av-transcript-w, 100%)"
         inputRef={composer}
+        answering={answering}
         startup={chat.startup}
         line={turnLine}
         history={chat.history}

@@ -2,8 +2,8 @@
 
 Por que o app chegou a gastar meio núcleo de CPU parado, travar a cada clique e passar de 500 MB de RAM, o que foi feito e o que
 não tem como melhorar por este caminho. Leia antes de pôr uma animação que fica na tela ou de mexer no começo
-do `main` do app ou da CLI. Os números são de dezembro de 2026, numa máquina só (Ubuntu, WebKitGTK), com o
-perfil de dados copiado para uma pasta temporária.
+do `main` do app ou da CLI. Os números são de dezembro de 2026. Salvo onde se diz outra coisa, vêm de uma máquina só (Ubuntu,
+WebKitGTK), com o perfil de dados copiado para uma pasta temporária.
 
 ## CPU: a bolinha de "rodando"
 
@@ -89,6 +89,65 @@ conversa, que tem alça própria, põe o mesmo atributo.
 **O que fica em aberto.** A tela Início não passa de 35 quadros nem no tema comum: ali o custo é reorganizar o próprio
 conteúdo. Com uma foto de fundo, ela aparece nítida atrás dos painéis enquanto se arrasta. O arraste do painel de
 detalhes não foi medido.
+
+## Muitas conversas abertas no Canvas: regras `:has()` e partes redesenhadas
+
+**Sintoma.** No Canvas do **Ao vivo**, com vários [chats abertos nos cartões](../guias/app/ao-vivo.md#chat-no-cartão) recebendo texto ao mesmo
+tempo, a tela caía para 28 quadros por segundo com 20 conversas curtas e 12 com longas. Arrastar um cartão ficava em 14 com 10 chats.
+
+**Causas e correções**, na ordem em que foram medidas:
+
+1. **Estilos recalculados na página inteira.** O Chromium junta num conjunto só o que está abaixo de todo `:has()` que não é do próprio
+   alvo (`x:has(y) > z`). Basta uma regra dessas terminar em `[data-slot]` para cada elemento novo invalidar todos os que têm esse
+   atributo. Eram 27 regras, quase todas no `web.css` do ui-sdk, e **uma só já custa quase o mesmo que todas**. A compilação do app troca
+   essas regras por outras equivalentes, escritas por irmão ou filho (`app/build/narrow-has.ts`, que diz o papel de cada uma).
+2. **Mensagem inteira redesenhada a cada trecho.** O texto novo refazia o Markdown de todas as partes anteriores da resposta. Cada
+   texto e cada ferramenta agora só se redesenham quando mudam (`TextPart` e `ToolActivity`).
+3. **Todos os cartões redesenhados a cada passo do arraste.** Arrastar só muda os lugares, e o cartão agora ignora a posição
+   (`LiveCanvas.tsx`).
+
+| Mudança, somada às anteriores | 20 curtas | 20 longas | Arrastar com 10 curtas |
+|---|---|---|---|
+| Como estava | 28 | 12 | 14 |
+| Regras `:has()` | 39 | 27 | 36 |
+| Partes que não mudam | 44 | 38 | 36 |
+| Cartões ao arrastar | 42 a 46 | 39 | 50 a 52 |
+
+**Antes e depois**, com todas as conversas escrevendo uns 17 trechos por segundo (Chrome, janela de 1600 × 1000, dezembro de 2026):
+
+| Conversas | Chats | Quadros por segundo | Arrastar | Zoom | Digitar: mediana / p95 |
+|---|---|---|---|---|---|
+| Curtas | 1 | 60 → 60 | 34 → 60 | 60 → 60 | 17 / 27 → 17 / 20 ms |
+| Curtas | 5 | 53 → 60 | 21 → 57 | 56 → 60 | 29 / 77 → 17 / 29 ms |
+| Curtas | 10 | 39 → 60 | 14 → 52 | 46 → 60 | 54 / 172 → 19 / 29 ms |
+| Curtas | 20 | 28 → 46 | 8 → 41 | 24 → 48 | 272 / 634 → 44 / 87 ms |
+| Longas | 1 | 60 → 60 | 30 → 60 | 60 → 60 | 19 / 36 → 17 / 21 ms |
+| Longas | 5 | 41 → 60 | 13 → 56 | 45 → 60 | 52 / 165 → 15 / 27 ms |
+| Longas | 10 | 28 → 55 | 7 → 48 | 22 → 59 | 106 / 495 → 18 / 30 ms |
+| Longas | 20 | 12 → 39 | 3 → 23 | 10 → 39 | 1092 / 1862 → 48 / 116 ms |
+
+As curtas têm uns 330 elementos por conversa, e as longas, uns 1.000. Uma medição varia cerca de 10% para a outra.
+
+**Com linhas entre equipes.** Com oito linhas no desenho, que desviam dos chats, e as pontas delas calculadas sem medir o cartão a cada passo do arraste:
+
+| Conversas | Chats | Quadros por segundo | Arrastar | Zoom | Digitar: mediana / p95 |
+|---|---|---|---|---|---|
+| Curtas | 10 | 59 | 59 | 60 | 17 / 29 ms |
+| Curtas | 20 | 48 | 56 | 43 | 31 / 77 ms |
+| Longas | 10 | 55 | 57 | 59 | 17 / 25 ms |
+| Longas | 20 | 41 | 27 | 41 | 40 / 168 ms |
+
+**O que não ajudou.** `content-visibility: auto` nas partes da resposta em andamento rendeu num teste com a página parada, mas não com o
+texto chegando. Tirar o desfoque, os cantos ou o minimapa também não mudou nada.
+
+**O que fica em aberto.** Com 20 conversas, o que sobra é o navegador reorganizar as camadas da página a cada quadro. O app com CEF e o
+Windows não foram medidos.
+
+**Para código novo.** Num `:has()` que não é do próprio alvo, termine o seletor numa classe ou num id. `narrow-has.test.ts` acusa o
+que voltar a custar à página inteira e avisa se o ui-sdk mudar.
+
+**Medir de novo.** `node scripts/medir-chats.mjs`, em `app/`, sobe daemon, CLI falsa e Chrome próprios, mede e apaga tudo. Com `--dist`, mede um
+build pronto, para comparar duas versões.
 
 ## Memória: páginas livres que não voltavam
 

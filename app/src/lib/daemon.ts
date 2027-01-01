@@ -107,6 +107,9 @@ export {
   useTaskTree,
   useAnswerQuestion, useSendMessage,
   useMoveToBackground,
+  useResolveSuggestion,
+  useAskLimitResume,
+  useCancelLimitResume,
   useUnqueueMessage,
   useQueueAction,
   useAnswerPermission,
@@ -136,6 +139,9 @@ export {
   useSetTerminalDelegation,
   useBlockedModels,
   useSetBlockedModels,
+  useAgentPreferences,
+  useSaveAgentPreference,
+  useRemoveAgentPreference,
   useLabelRules,
   useSetLabelRules,
 } from "./daemon/settings";
@@ -162,3 +168,4 @@ export {
   useDeleteSchedule,
   useRunScheduleNow,
 } from "./daemon/schedules";
+export { daemonProcess, interrupted, stopDaemon, useDaemonProcess, useOwnDaemon, type DaemonProcess } from "./daemon/process";

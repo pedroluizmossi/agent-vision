@@ -37,7 +37,8 @@ em abas, abaixo de qualquer tela.
   aparece. O lápis ao lado do nome **renomeia** o chat (o nome aparece na aba e nas listas).
 - **Terminal**: o shell do daemon (`AV_SHELL`; sem ela, o seu `$SHELL`) num PTY, na pasta da tarefa aberta ou de um projeto (ver
   [Shell solto](terminais.md#shell-solto)).
-- Um comando da conversa também roda aqui, por [Executar no terminal](terminais.md#executar-um-comando-da-conversa).
+- O terminal de um [comando executado pela conversa](terminais.md#executar-um-comando-da-conversa) aparece aqui quando você pede, ou
+  quando o comando precisa de você.
 - **Terminal do Claude Code / Oh My Pi / Codex**: a TUI do agent numa conversa nova.
 
 O chat daqui é a versão estreita da [tela de chat](chat.md): para ter os arquivos ao lado e todas as ações, use
@@ -46,6 +47,7 @@ O chat daqui é a versão estreita da [tela de chat](chat.md): para ter os arqui
 ## Fechar
 
 - Fechar a aba de um terminal encerra o processo; a de um chat só sai da tela.
+- A aba de um terminal cujo processo acabou mostra **encerrado**; a saída continua lá, e **Reabrir terminal** começa outro.
 - Esconder o painel não encerra nada.
 - As abas abertas ficam salvas (`av.layout.panel`).
 

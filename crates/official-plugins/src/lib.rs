@@ -149,10 +149,32 @@ pub(crate) fn tool_error(message: &str) -> Value {
     json!({ "content": [{ "type": "text", "text": message }], "isError": true })
 }
 
-/// O número de um item, como o agent o escreveu: `12`, `"12"` ou `"#12"`.
+/// Faz `work` em cada item, com até `workers` ao mesmo tempo, e devolve na ordem deles. Quem termina pega o próximo: um item lento
+/// não segura os outros. `None`: aquele parou no meio.
+pub(crate) fn spread<T: Sync, R: Send>(items: &[T], workers: usize, work: impl Fn(&T) -> R + Sync) -> Vec<Option<R>> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let next = AtomicUsize::new(0);
+    let mut out: Vec<Option<R>> = items.iter().map(|_| None).collect();
+    std::thread::scope(|scope| {
+        let worker = || {
+            let mut done = Vec::new();
+            while let Some((at, item)) = Some(next.fetch_add(1, Ordering::Relaxed)).and_then(|at| Some((at, items.get(at)?))) {
+                done.push((at, std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(item))).ok()));
+            }
+            done
+        };
+        let running: Vec<_> = (0..workers.min(items.len())).map(|_| scope.spawn(worker)).collect();
+        for (at, found) in running.into_iter().flat_map(|run| run.join().unwrap_or_default()) {
+            out[at] = found;
+        }
+    });
+    out
+}
+
+/// O número de um item, como o agent o escreveu: `12`, `"12"`, `"#12"` ou `"!12"` (como o Azure DevOps cita um pull request).
 pub(crate) fn item_id(arguments: &Value) -> Result<String, Error> {
     let id = match &arguments["number"] {
-        Value::String(text) => text.trim().trim_start_matches('#').to_owned(),
+        Value::String(text) => text.trim().trim_start_matches(['#', '!']).to_owned(),
         Value::Number(number) => number.to_string(),
         _ => String::new(),
     };

@@ -18,13 +18,14 @@ pub(super) fn render(code: &str) -> String {
     for element in spec.elements.values().filter(|e| e.get("type").is_some_and(|t| t == "Tabs")) {
         let props = &element.get("props").cloned().unwrap_or_default();
         let Some(path) = props["value"]["$bindState"].as_str() else { continue };
-        for option in props["options"].as_array().into_iter().flatten() {
+        let options = resolve(&spec.state, &props["options"], None);
+        for option in options.as_array().into_iter().flatten() {
             if let (Some(value), Some(label)) = (option["value"].as_str(), option["label"].as_str()) {
                 tabs.insert((path.to_owned(), value.to_owned()), label.to_owned());
             }
         }
     }
-    let mut view = View { spec: &spec, tabs, out: String::new(), drawn: 0 };
+    let mut view = View { spec: &spec, tabs, tab: None, out: String::new(), drawn: 0 };
     view.element(&spec.root, None, 0);
     if spec.elements.values().any(|e| e.get("type").and_then(Value::as_str).is_some_and(|t| FIELDS.contains(&t))) {
         view.block("_Para responder por aqui, escreva os dados numa mensagem._");
@@ -36,6 +37,8 @@ struct View<'a> {
     spec: &'a Spec,
     /// O nome da aba de cada valor do estado.
     tabs: BTreeMap<(String, String), String>,
+    /// A aba cujo nome já foi escrito: os elementos seguintes dela não o repetem.
+    tab: Option<(String, String)>,
     out: String,
     drawn: usize,
 }
@@ -71,9 +74,12 @@ impl View<'_> {
             return;
         }
         if let (Some(path), Some(value)) = (visible["$state"].as_str(), visible["eq"].as_str())
-            && let Some(label) = self.tabs.get(&(path.to_owned(), value.to_owned())).cloned()
+            && let tab = (path.to_owned(), value.to_owned())
+            && self.tab.as_ref() != Some(&tab)
+            && let Some(label) = self.tabs.get(&tab).cloned()
         {
             self.block(&format!("### {label}"));
+            self.tab = Some(tab);
         }
         let props = element.get("props").cloned().unwrap_or_default();
         let get = |name: &str| self.plain(&props[name], item);
@@ -97,13 +103,14 @@ impl View<'_> {
                 self.item(&text);
             }
             "Progress" => {
-                let part = props["value"].as_f64().zip(props["max"].as_f64()).filter(|(_, max)| *max > 0.0).map(|(v, max)| v * 100.0 / max);
+                let number = |name: &str| resolve(&spec.state, &props[name], item).as_f64();
+                let part = number("value").zip(number("max")).filter(|(_, max)| *max > 0.0).map(|(v, max)| v * 100.0 / max);
                 self.item(&format!("{label}: {}", part.map_or("?".into(), |p| format!("{p:.0}%"))));
             }
             "Table" => self.table(&props, item),
             "BarChart" => {
                 self.block(&format!("**{label}**"));
-                for point in props["points"].as_array().into_iter().flatten() {
+                for point in resolve(&spec.state, &props["points"], item).as_array().into_iter().flatten() {
                     self.item(&format!("{}: {}", self.plain(&point["label"], item), self.plain(&point["value"], item)));
                 }
             }
@@ -124,7 +131,7 @@ impl View<'_> {
                 self.item(&format!("prévia “{label}”: `{file}`"));
             }
             "Select" => {
-                let all: Vec<String> = props["options"].as_array().into_iter().flatten().map(|o| self.plain(&o["label"], item)).collect();
+                let all: Vec<String> = resolve(&spec.state, &props["options"], item).as_array().into_iter().flatten().map(|o| self.plain(&o["label"], item)).collect();
                 let text = format!("{label}: {} ({})", blank(get("value")), all.join(", "));
                 self.item(&text);
             }
@@ -148,9 +155,9 @@ impl View<'_> {
 
     fn table(&mut self, props: &Value, item: Option<&Value>) {
         let row = |cells: &Value| -> Vec<String> { cells.as_array().into_iter().flatten().map(|c| self.plain(c, item).replace('|', "\\|").replace('\n', " ")).collect() };
-        let head = row(&props["columns"]);
+        let head = row(resolve(&self.spec.state, &props["columns"], item));
         let mut lines = vec![format!("| {} |", head.join(" | ")), format!("|{}", " --- |".repeat(head.len()))];
-        lines.extend(props["rows"].as_array().into_iter().flatten().map(|cells| format!("| {} |", row(cells).join(" | "))));
+        lines.extend(resolve(&self.spec.state, &props["rows"], item).as_array().into_iter().flatten().map(|cells| format!("| {} |", row(cells).join(" | "))));
         self.block(&lines.join("\n"));
     }
 
@@ -181,6 +188,19 @@ impl View<'_> {
             other => scalar(other),
         }
     }
+}
+
+/// O valor inteiro (uma lista, um número) que uma expressão lê do estado inicial ou do item; sem expressão, ele mesmo.
+fn resolve<'a>(state: &'a Value, value: &'a Value, item: Option<&'a Value>) -> &'a Value {
+    let read = |key: &str| value.get(key).and_then(Value::as_str);
+    let found = if let Some(path) = read("$state").or_else(|| read("$bindState")) {
+        state.pointer(path)
+    } else if let Some(name) = read("$item").or_else(|| read("$bindItem")) {
+        item.map(|item| if name.is_empty() { item } else { &item[name] })
+    } else {
+        Some(value)
+    };
+    found.unwrap_or(&Value::Null)
 }
 
 fn scalar(value: &Value) -> String {
@@ -241,6 +261,34 @@ mod tests {
         ]);
         let text = to_text(&text);
         assert!(text.contains("pergunta") && !text.contains("obrigado"), "{text}");
+    }
+
+    #[test]
+    fn listas_e_numeros_do_estado_aparecem_no_texto() {
+        let text = block(json!({ "linhas": [["a", 1]], "pontos": [{ "label": "seg", "value": 3 }], "feito": 1, "todos": 4, "ops": [{ "value": "x", "label": "Xis" }], "itens": [{ "n": 1 }] }), &[
+            ("r", json!({ "type": "Stack", "props": {}, "children": ["t", "b", "p", "s", "l"] })),
+            ("t", json!({ "type": "Table", "props": { "columns": ["Nome", "Total"], "rows": { "$state": "/linhas" } } })),
+            ("b", json!({ "type": "BarChart", "props": { "label": "Dias", "points": { "$state": "/pontos" } } })),
+            ("p", json!({ "type": "Progress", "props": { "label": "Pronto", "value": { "$state": "/feito" }, "max": { "$state": "/todos" } } })),
+            ("s", json!({ "type": "Select", "props": { "label": "Qual", "value": { "$bindState": "/q" }, "options": { "$state": "/ops" } } })),
+            ("l", json!({ "type": "Stack", "props": {}, "children": ["i"], "repeat": { "statePath": "/itens" } })),
+            ("i", json!({ "type": "Progress", "props": { "label": "Item", "value": { "$item": "n" }, "max": 2 } })),
+        ]);
+        let text = to_text(&text);
+        for part in ["| a | 1 |", "- seg: 3", "Pronto: 25%", "(Xis)", "Item: 50%"] {
+            assert!(text.contains(part), "{part}: {text}");
+        }
+    }
+
+    #[test]
+    fn o_nome_da_aba_aparece_uma_vez_para_os_elementos_dela() {
+        let on = |tab: &str, text: &str| json!({ "type": "Text", "props": { "text": text }, "visible": { "$state": "/aba", "eq": tab } });
+        let text = block(json!({ "aba": "a" }), &[
+            ("r", json!({ "type": "Stack", "props": {}, "children": ["t", "a1", "a2", "b1"] })),
+            ("t", json!({ "type": "Tabs", "props": { "label": "Ver", "value": { "$bindState": "/aba" }, "options": [{ "value": "a", "label": "Resumo" }, { "value": "b", "label": "Dados" }] } })),
+            ("a1", on("a", "um")), ("a2", on("a", "dois")), ("b1", on("b", "três")),
+        ]);
+        assert!(to_text(&text).contains("### Resumo\n\num\n\ndois\n\n### Dados\n\ntrês"), "{}", to_text(&text));
     }
 
     #[test]

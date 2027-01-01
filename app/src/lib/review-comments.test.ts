@@ -54,3 +54,9 @@ test("mensagem ordena por arquivo e linha, cita o código e marca linhas removid
       "- `src/a.ts:12`\n  > `const c = '4';`\n  use número\n  não string",
   );
 });
+
+test("arquivo só renomeado não tem linha para comentar", () => {
+  const lines = patchLines("diff --git a/a.ts b/b.ts\nsimilarity index 100%\nrename from a.ts\nrename to b.ts\n");
+  expect(lines).toHaveLength(4);
+  expect(lines.every((line) => line.kind === "hunk" && line.line === null)).toBe(true);
+});

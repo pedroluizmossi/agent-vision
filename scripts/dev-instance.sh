@@ -14,8 +14,9 @@ addr=${AV_DEV_ADDR:-127.0.0.1:7400}
 ui_port=${AV_DEV_UI_PORT:-1421}
 data=${AV_DEV_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/agent-vision-dev}
 
-if [ "$addr" = "127.0.0.1:7317" ] || [ "$addr" = "localhost:7317" ]; then
-  echo "AV_DEV_ADDR não pode ser o endereço do daemon de uso (7317)." >&2
+# Pela porta: `0.0.0.0:7317` e `[::1]:7317` também tomariam o lugar dele.
+if [ "${addr##*:}" = "7317" ]; then
+  echo "AV_DEV_ADDR não pode usar a porta do daemon de uso (7317)." >&2
   exit 1
 fi
 

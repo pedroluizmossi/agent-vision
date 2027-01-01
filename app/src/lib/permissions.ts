@@ -2,7 +2,7 @@ import type { PermissionBy, PermissionSuggestion, ToolRule } from "@/api";
 import type { ToolPatch } from "@/bindings/core";
 import { toolSummary } from "@/lib/format";
 import { editDiff } from "@/lib/line-diff";
-import { codexFileChanges } from "@/lib/work-summary";
+import { codexFileChanges, inputFiles } from "@/lib/work-summary";
 
 /** Linhas de conteúdo que o cartão de um pedido mostra de uma escrita ou edição; o resto fica de fora. */
 export const PREVIEW_LINES = 40;
@@ -82,12 +82,18 @@ export function permissionPreview(tool: string, input: unknown, limit = PREVIEW_
   return { kind: "other", summary: summary === JSON.stringify(input) ? "" : summary, json: JSON.stringify(input ?? null, null, 2) };
 }
 
-/** A edição como a conversa a mostra: a escrita sobre um arquivo que já existia aparece pelo diff que a CLI mandou. */
+/**
+ * A edição como a conversa a mostra: a escrita sobre um arquivo que já existia e o `edit` do Oh My Pi (a entrada é um
+ * patch próprio, sem o trecho antigo) aparecem pelo diff que a CLI mandou.
+ */
 export function toolPreview(tool: string, input: unknown, patch?: ToolPatch): PermissionPreview {
   const preview = permissionPreview(tool, input, TRANSCRIPT_LINES);
-  if (!patch || preview.kind !== "write") return preview;
+  if (!patch) return preview;
+  // Um diff de vários arquivos numa chamada só não diz de quem é cada linha.
+  const files = preview.kind === "write" ? [preview.path] : tool === "edit" ? inputFiles(input) : [];
+  if (files.length !== 1) return preview;
   const { text: diff, cut } = firstLines(patch.diff.split("\n"), TRANSCRIPT_LINES);
-  return { kind: "edit", path: preview.path, diff, edits: 1, added: patch.added, removed: patch.removed, cut };
+  return { kind: "edit", path: files[0]!, diff, edits: 1, added: patch.added, removed: patch.removed, cut };
 }
 
 /** Uma regra como o usuário a reconhece: o comando de um Bash (`npm test …` para o prefixo `npm test:*`). */

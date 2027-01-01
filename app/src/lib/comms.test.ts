@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import { QueryClient } from "@tanstack/react-query";
 import type { AgentMessage, NodeRef } from "@/api";
 import { contrast } from "@/test/contrast";
 import {
@@ -15,6 +16,7 @@ import {
   participantColor,
   participantNames,
   pendingReason,
+  refreshComms,
   sortMessages,
   stages,
   treeSize,
@@ -117,6 +119,8 @@ test("as raias seguem a ordem em que cada agent aparece e marcam o silêncio lon
 test("a linha da seta tira o Markdown e encurta os hashes", () => {
   expect(messageLine("\n**Ganhei por 2 x 0.**\n\n- Rodada 1")).toBe("Ganhei por 2 x 0.");
   expect(messageLine("R2 LACRE 79893d5370edc7faf888294d4caf89a30ed7628a3b10ac61755f40d7de9f2084")).toBe("R2 LACRE 79893d…");
+  expect(messageLine("## Corrige a issue #12 em `src/*.ts` com *cuidado*")).toBe("Corrige a issue #12 em src/*.ts com cuidado");
+  expect(messageLine("Programa em C# e C++")).toBe("Programa em C# e C++");
 });
 
 test("com avô, pais e filhos, as raias seguem a árvore e cada pai forma uma equipe", () => {
@@ -170,4 +174,25 @@ test("o filtro mostra tudo de um agent, ou só o que os marcados trocaram", () =
   const ids = (...keys: string[]) => filterByAgents(list, new Set(keys)).map((m) => m.id);
   const k = (id: string) => `session:codex:${id}`;
   expect([ids(), ids(k("b")), ids(k("a"), k("b")), ids("user", k("a")), ids(k("a"), k("c"))]).toEqual([["1", "2", "3"], ["2", "3"], ["2"], ["1"], []]);
+});
+
+test("no fluxo, quem escreveu de outra árvore fica no topo, ligado pela conversa de lado, e não embaixo de quem recebeu", () => {
+  const root = buildCommsTree({ root: s("site"), messages: [], truncated: false, nodes: [{ node: s("site"), parent: null, label: null, depth: 0 }] });
+  const { cards, talks } = commsFlow(root, [
+    msg({ id: "1", tag: "user", to: s("site") }),
+    msg({ id: "2", tag: "instruction", from: s("chat"), from_name: "Assistente", to: s("site"), author: { kind: "assistant", task: "chat", name: "Assistente", approved: true } }),
+  ]);
+  const k = (id: string) => `session:codex:${id}`;
+  expect(cards.map((c) => [c.key, c.parent, c.name, c.ask?.id, c.rounds])).toEqual([
+    ["user", null, null, undefined, 0], [k("site"), "user", null, "2", 0], [k("chat"), null, "Assistente", undefined, 0],
+  ]);
+  expect(talks.map((talk) => [talk.from, talk.to])).toEqual([[k("chat"), k("site")]]);
+});
+
+test("uma mensagem só refaz as árvores em que está quem a recebeu ou quem a escreveu", async () => {
+  const qc = new QueryClient();
+  const tree = (id: string) => ({ root: { kind: "task", id }, nodes: [{ node: { kind: "task", id }, parent: null, label: null, depth: 0 }], messages: [], truncated: false });
+  for (const id of ["a", "b", "c"]) qc.setQueryData(["comms", "tree", `task:${id}`], tree(id));
+  await refreshComms(qc, ["a", "b"]);
+  expect(["a", "b", "c"].map((id) => qc.getQueryState(["comms", "tree", `task:${id}`])!.isInvalidated)).toEqual([true, true, false]);
 });

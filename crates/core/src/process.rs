@@ -32,6 +32,10 @@
 //!     (o `CreateProcess` do filho não chegou a soltar a thread dele), com os pipes herdados abertos, e a
 //!     leitura da saída, que no Windows o tokio faz no pool bloqueante, não acaba nunca: o runtime não
 //!     desliga (um `#[tokio::test]` que termina com um turno no meio travava assim).
+//!   - **O que sobra de uma queda do daemon:** no Windows os jobs caem com ele e levam as CLIs. No Linux ninguém as encerra, e
+//!     `PR_SET_PDEATHSIG` não serve: o sinal sai quando acaba a **thread** que abriu o filho, e as do tokio acabam com o daemon de
+//!     pé (o `block_in_place` do `store`). Por isso o `Manager` anota cada CLI de tarefa com o [`birth`] dela, e a subida seguinte
+//!     encerra as que ficaram ([`stop_leftovers`], regras em `manager/leftovers.rs`).
 //!   - **Processo que já roda** ([`Tree::adopt`], o PTY de serviços e terminais, que o `portable-pty` abre):
 //!     no Unix, o grupo dele (o `portable-pty` chama `setsid`); no Windows, o job entra depois da partida, e
 //!     o que o processo abrir antes disso escapa.
@@ -231,6 +235,54 @@ pub async fn stop_trees(trees: &[Tree], grace: Duration) {
     #[cfg(windows)]
     while alive() && tokio::time::Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Quando o processo nasceu, num texto que só ele tem: o número de quem saiu volta a ser usado. `None` se ele não existe ou fora do
+/// Linux, onde ninguém sobrevive ao daemon (regras no topo do módulo).
+pub fn birth(pid: u32) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let stat = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
+        // O nome, entre parênteses, pode ter espaços e parênteses: os campos contam depois do último `)`.
+        let end = stat.iter().rposition(|b| *b == b')')?;
+        let started = String::from_utf8_lossy(&stat[end + 1..]).split_ascii_whitespace().nth(19)?.to_owned();
+        // A hora é contada desde o boot: sem ele, um processo de antes de reiniciar o computador poderia parecer o mesmo.
+        let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+        Some(format!("{started}@{}", boot.trim()))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// Encerra as árvores que um daemon que caiu deixou, dadas pelo pid e pelo [`birth`] de quem as lidera: pede para saírem, espera até
+/// `grace` e força. Só vale para quem ainda é o mesmo processo. Devolve quantas havia.
+pub async fn stop_leftovers(known: &[(u32, String)], grace: Duration) -> usize {
+    #[cfg(unix)]
+    {
+        let trees: Vec<Tree> = known
+            .iter()
+            .filter(|(pid, born)| birth(*pid).as_ref() == Some(born))
+            .filter_map(|(pid, _)| i32::try_from(*pid).ok())
+            .map(|pgid| Tree { pgid })
+            .collect();
+        if !trees.is_empty() {
+            stop_trees(&trees, grace).await;
+            // O `SIGKILL` volta antes de o processo sair, e quem chama vai abrir outro na mesma pasta.
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+            while trees.iter().any(Tree::alive) && tokio::time::Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+        trees.len()
+    }
+    #[cfg(windows)]
+    {
+        let _ = (known, grace);
+        0
     }
 }
 
@@ -532,6 +584,25 @@ pub fn no_window(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
+/// Para um processo que vive mais que quem o abre: ele não herda nada além da entrada e das saídas. O CEF deixa abertos para os filhos os
+/// sockets dele e a conexão com o X11, e quem os segurasse manteria a janela na tela depois de o app cair. No Windows, só se herda o que foi
+/// marcado para isso.
+pub fn inherit_only_stdio(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: entre o `fork` e o `exec` roda só uma chamada de sistema, que não aloca nem espera ninguém.
+        unsafe {
+            cmd.pre_exec(|| {
+                // Pelo número, e não pela função da libc, que só existe nas mais novas. Um kernel anterior ao 5.11 recusa, e fica como era.
+                libc::syscall(libc::SYS_close_range, 3, libc::c_uint::MAX, libc::CLOSE_RANGE_CLOEXEC);
+                Ok(())
+            });
+        }
+    }
+    cmd
+}
+
 /// Variáveis que o processo mudou só para si, com o valor de antes (`None`: não existia). Fixadas uma vez.
 static RESTORED: OnceLock<Vec<(OsString, Option<OsString>)>> = OnceLock::new();
 
@@ -681,7 +752,7 @@ pub fn parent_process() -> Option<(u32, u64)> {
 }
 
 #[cfg(windows)]
-pub use win::{process_family, process_usage};
+pub use win::{process_exe, process_family, process_usage};
 
 #[cfg(windows)]
 mod win {
@@ -704,7 +775,7 @@ mod win {
     };
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, GetCurrentProcessId, GetProcessTimes, OpenProcess, OpenThread, PROCESS_QUERY_LIMITED_INFORMATION,
-        PROCESS_SET_QUOTA, PROCESS_TERMINATE, ResumeThread, THREAD_SUSPEND_RESUME,
+        PROCESS_SET_QUOTA, PROCESS_TERMINATE, QueryFullProcessImageNameW, ResumeThread, THREAD_SUSPEND_RESUME,
     };
 
     /// Direito de consultar um job (`JOB_OBJECT_QUERY`), que o `windows-sys` não traz.
@@ -918,6 +989,20 @@ mod win {
         family.into_iter().collect()
     }
 
+    /// O caminho do executável de um processo.
+    pub fn process_exe(pid: u32) -> Option<std::path::PathBuf> {
+        use std::os::windows::ffi::OsStringExt;
+        // Caminhos longos passam de `MAX_PATH`: 32767 é o maior que o sistema aceita.
+        let mut name = vec![0u16; 32_768];
+        let mut len = name.len() as u32;
+        // SAFETY: o handle é nosso, e o buffer tem o tamanho informado em `len`.
+        unsafe {
+            let process = owned(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)).ok()?;
+            check(QueryFullProcessImageNameW(process.0, 0, name.as_mut_ptr(), &mut len)).ok()?;
+        }
+        Some(std::ffi::OsString::from_wide(&name[..len as usize]).into())
+    }
+
     /// Memória residente em bytes e CPU acumulada (usuário + kernel) em microssegundos.
     pub fn process_usage(pid: u32) -> Option<(u64, u64)> {
         use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
@@ -1019,6 +1104,24 @@ mod tests {
         String::from_utf8_lossy(&out.stdout).lines().any(|l| l.contains(marca) && !l.contains("ps -A"))
     }
 
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn sobra_de_uma_queda_so_e_encerrada_se_ainda_for_o_mesmo_processo() {
+        let sleeper = || spawn(tokio::process::Command::new("sleep").arg("300").kill_on_drop(true)).unwrap();
+        let (mut left, reused) = (sleeper(), sleeper());
+        let (left_pid, reused_pid) = (left.id().unwrap(), reused.id().unwrap());
+        let born = birth(left_pid).unwrap();
+        assert_eq!(birth(left_pid).as_ref(), Some(&born), "não muda enquanto ele vive");
+        assert_eq!(birth(u32::MAX), None);
+        // O segundo ficou com o número de uma CLI anotada que já saiu, e o terceiro número não é de ninguém.
+        let known = [(left_pid, born.clone()), (reused_pid, format!("0{born}")), (u32::MAX, born)];
+        // Quem recolhe a que sobrou é o sistema; aqui ela é filha do teste.
+        let (stopped, _) = tokio::join!(stop_leftovers(&known, Duration::from_secs(5)), left.wait());
+        assert_eq!(stopped, 1);
+        assert!(!left.tree().alive());
+        assert!(reused.tree().alive(), "o processo que não é dela segue rodando");
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn encerrar_pelo_grupo_alcanca_o_neto_em_segundo_plano() {
@@ -1039,6 +1142,23 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         assert!(!child.tree().alive());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn quem_vive_mais_que_o_pai_so_herda_a_entrada_e_as_saidas() {
+        // Sem `CLOEXEC`, como os sockets que o CEF deixa para os filhos.
+        let open = unsafe { libc::dup(1) };
+        let seen = |alone: bool| {
+            let mut cmd = std::process::Command::new("sh");
+            cmd.args(["-c", &format!("[ -e /proc/self/fd/{open} ] && echo herdou || echo limpo")]);
+            if alone {
+                inherit_only_stdio(&mut cmd);
+            }
+            String::from_utf8(cmd.output().unwrap().stdout).unwrap()
+        };
+        assert_eq!((seen(false).trim(), seen(true).trim()), ("herdou", "limpo"));
+        unsafe { libc::close(open) };
     }
 
     #[cfg(unix)]

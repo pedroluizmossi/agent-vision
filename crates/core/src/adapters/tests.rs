@@ -78,6 +78,9 @@ pub(crate) mod tests {
             // A subtarefa pergunta a quem a delegou, e só a ele.
             let sub = text(&Turn { subtask: true, asks_user: true, ..Turn::first(&spec) });
             assert!(sub.contains(SUBTASK_GUIDE) && !sub.contains(USER_GUIDE), "{agent:?}");
+            // E o que um comando vivo faz com a entrega dela. O Antigravity solta sozinho o demorado: ali ela espera por ele.
+            assert!(sub.contains("Não vigie o CI") && !user.contains("Não vigie o CI"), "{agent:?}: {sub}");
+            assert_eq!(sub.contains("não termine antes dele"), agent == AgentKind::Agy, "{agent:?}: {sub}");
             assert!(!text(&Turn::first(&spec)).contains("Pergunta:"), "{agent:?}");
         }
         // A conexão pode falhar mesmo com o servidor configurado na abertura.
@@ -369,6 +372,7 @@ pub(crate) mod tests {
             resume: Some("sess-9".into()),
             orchestration: None,
             attachments: vec![],
+            author: None,
             deliveries: Vec::new(),
             notes: Vec::new(),
             watches: Vec::new(),
@@ -642,6 +646,7 @@ mod token_tests {
                 Attachment { name: "a.png".into(), path: "/dados/attachments/t/a.png".into(), mime: "image/png".into() },
                 Attachment { name: "b.jpg".into(), path: "/dados/attachments/t/b.jpg".into(), mime: "image/jpeg".into() },
             ],
+            author: None,
             deliveries: Vec::new(),
             notes: Vec::new(),
             watches: Vec::new(),
@@ -891,6 +896,20 @@ mod captured {
         let events = events(AgentKind::Omp, include_str!("fixtures/omp1.jsonl"));
         assert_eq!(context(&events), (Some(53_748), None), "o tamanho da janela não vem no stream");
         assert!(matches!(result(&events), EventKind::Result { cumulative: Cumulative { cost: false, tokens: false }, .. }));
+    }
+
+    #[test]
+    fn a_edicao_do_omp_leva_o_diff_que_a_cli_mandou() {
+        let events = events(AgentKind::Omp, include_str!("fixtures/omp1.jsonl"));
+        let patches: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                EventKind::ToolResult { patch: Some(patch), .. } => Some((patch.added, patch.removed, patch.diff.as_str())),
+                _ => None,
+            })
+            .collect();
+        // O número de cada linha (`-1|`) sai: o app mostra o diff como o das outras CLIs.
+        assert_eq!(patches, [(1, 1, "-linha um\n+linha 1\n linha dois")]);
     }
 
     #[test]
@@ -1796,4 +1815,21 @@ fn codex_mostra_uma_vez_a_chamada_que_abriu_o_subagent() {
     }).collect();
     assert_eq!(calls, [("c1".to_owned(), "spawn_agent", "f1"), ("a2".to_owned(), "spawn_agent", "f2")]);
     assert_eq!(events.iter().filter(|e| matches!(e, EventKind::ToolResult { is_error: false, .. })).count(), 2);
+}
+
+/// Sem a variável, o Claude Code encerra em 10 min o comando ou o workflow em segundo plano de um turno cuja entrada acabou.
+#[test]
+fn claude_espera_o_segundo_plano_ate_o_teto_do_daemon() {
+    use crate::adapters::{Tuning, live};
+    let ceiling = (crate::manager::Limits::from_env().live_background_secs * 1000).to_string();
+    let wanted = ("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS".to_owned(), ceiling);
+    for agent in AgentKind::ALL {
+        let s: TaskSpec = serde_json::from_value(serde_json::json!({ "agent": agent, "prompt": "oi", "cwd": "/p" })).unwrap();
+        let turn = Turn::first(&s);
+        let per_turn = Tuning::default().apply(agent, build_invocation(&s, "cli".into(), &turn), false);
+        let live = live::invocation(&s, "cli".into(), &turn, &Tuning::default(), None, std::path::Path::new("/anexos"));
+        for inv in [per_turn, live] {
+            assert_eq!(inv.env.contains(&wanted), agent == AgentKind::ClaudeCode, "{agent:?}: {:?}", inv.env);
+        }
+    }
 }

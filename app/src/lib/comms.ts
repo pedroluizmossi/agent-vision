@@ -1,4 +1,4 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery, type QueryClient } from "@tanstack/react-query";
 import { api, type AgentKind, type AgentMessage, type CommsTree, type CommsView, type MessageStatus, type NodeRef, type Task } from "@/api";
 import { hueColor, nameHash } from "@/lib/project-color";
 
@@ -32,6 +32,16 @@ const treeQuery = (node: NodeRef) => ({
   staleTime: node.kind === "session" ? SESSION_STALE : Infinity,
   refetchInterval: node.kind === "session" ? SESSION_REFRESH : (false as const),
   retry: false,
+});
+
+/** Algo mudou nestas tarefas: refaz a comunicação delas. A árvore inteira, já lida, em que nenhuma está continua valendo. */
+export const refreshComms = (qc: QueryClient, ids: readonly (string | null | undefined)[]) => qc.invalidateQueries({
+  queryKey: [COMMS_KEY],
+  predicate: ({ queryKey, state }) => {
+    if (!String(queryKey[2]).startsWith("task:")) return false;
+    const tree = queryKey[1] === "tree" ? state.data as CommsTree | undefined : undefined;
+    return !tree || tree.truncated || tree.nodes.some(({ node }) => ids.includes(node.id));
+  },
 });
 
 export function useCommsTree(node: NodeRef, enabled = true) {
@@ -297,7 +307,11 @@ export function commsLanes(messages: AgentMessage[], order?: ReadonlyMap<string,
 /** A primeira linha de uma mensagem para caber na seta: sem as marcas do Markdown e com os hashes encurtados. */
 export function messageLine(body: string): string {
   const line = body.split("\n").find((l) => l.trim()) ?? "";
-  return line.replace(/[*`#]+/g, "").replace(/\b[0-9a-f]{24,}\b/gi, (hash) => `${hash.slice(0, 6)}…`).trim();
+  return line
+    .replace(/^\s*(?:#{1,6}|\*)\s+/, "")
+    .replace(/`+|\*{2,}/g, "")
+    .replace(/\*(\S(?:[^*]*\S)?)\*/g, "$1")
+    .replace(/\b[0-9a-f]{24,}\b/gi, (hash) => `${hash.slice(0, 6)}…`).trim();
 }
 
 /** Uma equipe do diagrama: quem delegou (`lead`) e todos os que descendem dele. */
@@ -332,6 +346,8 @@ export interface CommsFlowCard {
   rounds: number;
   ask: AgentMessage | null;
   answer: AgentMessage | null;
+  /** A conversa de quem escreveu de outra equipe, ou para outra: aqui só há as mensagens trocadas com ela. */
+  outside?: true;
   /** Um cartão que só resume outros (os terminados de uma equipe): o texto dele. */
   note?: string;
   /** As tarefas que esse resumo esconde: ainda contam no custo da equipe. */
@@ -361,11 +377,17 @@ export function commsFlow(root: CommsTreeItem | null, messages: AgentMessage[]):
     nodes.set(item.key, item.node);
     item.children.forEach((child) => visit(child, item.key));
   };
+  const outside = new Set<string>();
   if (first.has(USER_KEY)) parents.set(USER_KEY, null);
   if (root) visit(root, first.has(USER_KEY) ? USER_KEY : null);
-  // Quem a árvore não conhece fica embaixo de quem primeiro falou com ele.
+  // Quem a árvore não conhece fica embaixo de quem primeiro falou com ele. A conversa do assistente ou do bot que escreveu
+  // de fora, ou a que ele escreveu fora daqui, não delegou a ninguém desta árvore: fica no topo, ligada pela linha tracejada.
   for (const m of messages) {
     const [a, b] = [senderKey(m), receiverKey(m)];
+    if (m.author) for (const key of [a, b]) if (!parents.has(key)) {
+      parents.set(key, null);
+      outside.add(key);
+    }
     if (!parents.has(a)) parents.set(a, parents.has(b) && b !== a ? b : null);
     if (!parents.has(b)) parents.set(b, b !== a ? a : null);
   }
@@ -379,22 +401,27 @@ export function commsFlow(root: CommsTreeItem | null, messages: AgentMessage[]):
     const ask = own.findLast((m) => receiverKey(m) === key && (m.tag === "instruction" || m.tag === "user" || (!m.tag && senderKey(m) === parent))) ?? null;
     const answer = own.slice(ask ? own.indexOf(ask) + 1 : 0)
       .findLast((m) => senderKey(m) === key && (m.handback || m.tag === "reply" || m.tag === "question")) ?? null;
-    cards.push({ key, node: nodes.get(key) ?? null, name: lanes.find((lane) => lane.key === key)?.name ?? null, parent, depth, count: own.length, rounds: own.filter((m) => m.tag === "instruction" && receiverKey(m) === key).length, ask, answer });
+    cards.push({ key, node: nodes.get(key) ?? null, name: lanes.find((lane) => lane.key === key)?.name ?? null, parent, depth, count: own.length, rounds: own.filter((m) => m.tag === "instruction" && receiverKey(m) === key && (!m.author || senderKey(m) === parent)).length, ask, answer, ...(outside.has(key) && { outside: true as const }) });
     const rank = (child: string) => first.get(child) ?? Infinity;
     [...(children.get(key) ?? [])].sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b))).forEach((child) => place(child, depth + 1));
   };
   (children.get(null) ?? []).forEach((key) => place(key, 0));
 
+  return { cards, talks: sideTalks(messages, parents) };
+}
+
+/** As conversas entre dois agents de `parents` que não são pai e filho, juntas por par. `messages` vem em ordem de horário. */
+export function sideTalks(messages: readonly AgentMessage[], parents: ReadonlyMap<string, string | null>): CommsFlowTalk[] {
   const talks = new Map<string, CommsFlowTalk>();
   for (const m of messages) {
     const [from, to] = [senderKey(m), receiverKey(m)];
-    if (from === to || parents.get(from) === to || parents.get(to) === from) continue;
+    if (from === to || !parents.has(from) || !parents.has(to) || parents.get(from) === to || parents.get(to) === from) continue;
     const id = [from, to].sort().join("|");
     const talk = talks.get(id);
     if (talk) talk.messages.push(m);
     else talks.set(id, { from, to, messages: [m] });
   }
-  return { cards, talks: [...talks.values()] };
+  return [...talks.values()];
 }
 
 /** As mensagens entre `a` e `b` ou, sem `b`, todas as de `a`. */

@@ -1,7 +1,7 @@
 //! `av bot` e `av schedule`.
 
 use av_core::Task;
-use chrono::{DateTime, Local, Utc};
+use chrono::{DateTime, Utc};
 use owo_colors::OwoColorize;
 
 use super::{cost_text, one_line, paint, relative, short, status_text, table};
@@ -48,6 +48,8 @@ fn bot_source_text(task: &Task) -> String {
         Some("pull_opened") => "PR aberto".into(),
         Some("pull_updated") => "commit no PR".into(),
         Some("pull_merged") => "PR mesclado".into(),
+        Some("checks_failed") => "CI falhou".into(),
+        Some("checks_passed") => "CI passou".into(),
         Some("task_failed") => "tarefa que falhou".into(),
         Some("work_item_added") => "item novo".into(),
         Some("plugin_event") => "evento de plugin".into(),
@@ -118,38 +120,6 @@ pub fn workflow_opened(run: &av_core::workflows::WorkflowRun, color: bool) -> St
     )
 }
 
-/// A recorrência em frase: `todo dia às 09:00`, `dias úteis às 09:00`, `a cada 30 min`...
-pub fn recurrence_text(r: &av_core::schedules::Recurrence) -> String {
-    use av_core::schedules::Recurrence;
-    const DAYS: [&str; 7] = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
-    match r {
-        Recurrence::Once { at } => format!("uma vez, {}", at.with_timezone(&Local).format("%d/%m/%Y %H:%M")),
-        Recurrence::Interval { minutes } => match minutes {
-            m if m % (24 * 60) == 0 => format!("a cada {} d", m / (24 * 60)),
-            m if m % 60 == 0 => format!("a cada {} h", m / 60),
-            m => format!("a cada {m} min"),
-        },
-        Recurrence::Daily { time, weekdays } => {
-            let mut days = weekdays.clone();
-            days.sort_unstable();
-            days.dedup();
-            let when = match days.as_slice() {
-                [] | [1, 2, 3, 4, 5, 6, 7] => "todo dia".to_owned(),
-                [1, 2, 3, 4, 5] => "dias úteis".to_owned(),
-                [6, 7] => "fins de semana".to_owned(),
-                list => list
-                    .iter()
-                    .filter_map(|d| DAYS.get(usize::from(*d).wrapping_sub(1)))
-                    .copied()
-                    .collect::<Vec<_>>()
-                    .join(", "),
-            };
-            format!("{when} às {time}")
-        }
-        Recurrence::Monthly { day, time } => format!("todo dia {day} às {time}"),
-    }
-}
-
 /// `av schedule ls`: nome, estado, recorrência, a próxima, o alvo e a última; os erros da última vez vão embaixo.
 pub fn schedules_text(
     schedules: &[av_core::schedules::Schedule],
@@ -188,7 +158,7 @@ pub fn schedules_text(
             vec![
                 s.name.clone(),
                 if s.enabled { "ligado" } else { "desligado" }.to_owned(),
-                recurrence_text(&s.recurrence),
+                s.recurrence.text(),
                 when(s.next_run.filter(|_| s.enabled)),
                 target,
                 last,

@@ -570,3 +570,59 @@ test("o menu do work item oferece trazer e delegar sem importar ao abrir", async
   expect(screen.getByRole("menuitem", { name: "Copiar URL" })).toBeTruthy();
   expect(bring).not.toHaveBeenCalled();
 });
+
+test("a janela que segue a tela não leva o item aberto nem os filtros para outro projeto", async () => {
+  const site = { ...project, id: "p2", name: "site", path: "/projetos/site" };
+  vi.mocked(api.projects).mockResolvedValue([project, site]);
+  vi.mocked(api.workItems).mockImplementation(async (id) => (id === "p1" ? [story, { ...other, kind: "Bug" }] : [item("345", "Página inicial", "Doing")]));
+  const read = vi.spyOn(api, "workItem").mockImplementation(async (id) => (id === "p1" ? { ...other, kind: "Bug" } : story));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/projects/p1"] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  const view = await panel();
+  await view.findByText("Checkout em duas etapas");
+  fireEvent.click(view.getByRole("button", { name: "Tipo" }));
+  fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "Bug" }));
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  await waitFor(() => expect(view.queryByText("Checkout em duas etapas")).toBeNull());
+  fireEvent.click(view.getByRole("button", { name: /^Bug 346/ }));
+  await view.findByRole("article", { name: "Bug 346 Cupom de desconto" });
+
+  await act(() => router.navigate({ to: "/projects/$projectId", params: { projectId: "p2" } }));
+  expect(await view.findByText("Página inicial")).toBeTruthy();
+  expect(view.queryByRole("article")).toBeNull();
+  expect(read).not.toHaveBeenCalledWith("p2", expect.anything(), expect.anything());
+});
+
+test("Só o que mudou deixa na lista os itens com mudança ainda não vista", async () => {
+  vi.mocked(api.workWatch).mockResolvedValue({
+    interval_secs: 300, boards: [], mentions: [],
+    changes: [{
+      provider: "azure_devops", id: "345", title: story.title, url: story.url, kind: "state", from: "New", to: "Active",
+      at: "2026-12-01T10:00:00Z", projects: ["p1"], seen: false,
+    }],
+  });
+  renderApp();
+  const view = await panel();
+  await view.findByText("Cupom de desconto");
+  fireEvent.click(await view.findByRole("button", { name: "Só o que mudou" }));
+  await waitFor(() => expect(view.queryByText("Cupom de desconto")).toBeNull());
+  expect(view.getByText("Checkout em duas etapas")).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "Limpar filtros" }));
+  expect(await view.findByText("Cupom de desconto")).toBeTruthy();
+});
+
+test("a menção de uma fonte sem número mostra o id como ela escreve", async () => {
+  localStorage.setItem(
+    "av.layout.windows",
+    JSON.stringify({ v: 1, windows: {}, visible: { left: "projects", right: "activity", bottom: null }, floating: [] }),
+  );
+  vi.mocked(api.workWatch).mockResolvedValue({
+    interval_secs: 300, boards: [], changes: [],
+    mentions: [{ provider: "jira", id: "PROJ-12", title: "Cupom", url: "https://jira.acme/PROJ-12", kind: null, state: null, updated_at: null, projects: [] }],
+  });
+  vi.spyOn(api, "jobs").mockResolvedValue([]);
+  renderApp();
+  const activity = within(await screen.findByRole("region", { name: "Atividade" }));
+  expect((await activity.findByRole("button", { name: /PROJ-12/ })).textContent).toBe("PROJ-12 Cupom");
+});

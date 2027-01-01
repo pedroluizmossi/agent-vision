@@ -1,4 +1,4 @@
-import { BROWSER_SEARCHES, type BrowserSearch } from "@/lib/browser-address";
+import { BROWSER_LINKS, BROWSER_SEARCHES, BROWSER_TABS, type BrowserLinks, type BrowserSearch, type BrowserTabsPlace } from "@/lib/browser-address";
 import { detailWidth, readDetailLayout, subtaskWidth, type DetailLayout } from "./detail-layout";
 import { readKeymap, type Keymap } from "@/lib/keymap";
 import { isPackageItem, type PackageItemId } from "@/lib/package-id";
@@ -40,6 +40,12 @@ export const DENSITIES = ["comfortable", "compact"] as const;
 export const PANES = ["theme", "separated", "joined"] as const;
 /** O espaço entre as janelas separadas, em px; `theme` segue o tema (os vidros com profundidade têm o próprio). */
 export const PANE_GAPS = ["theme", "2", "4", "6", "8", "12", "16"] as const;
+/** Como a barra de abas mostra um grupo: um fundo da cor dele, ou o nome numa caixa e uma linha nas abas. */
+export const TAB_GROUP_STYLES = ["filled", "line"] as const;
+/** De que lado das abas fica a linha do grupo, no estilo `line`. */
+export const TAB_GROUP_LINES = ["top", "bottom"] as const;
+/** A cor da aba ativa dentro de um grupo: a de destaque do tema, como fora dele, ou a do grupo. */
+export const TAB_GROUP_ACTIVES = ["theme", "group"] as const;
 export const RADII = ["none", "sm", "md"] as const;
 export const MOTIONS = ["system", "always", "never"] as const;
 /** Como o texto novo entra na tela (`lib/text-motion.ts`). */
@@ -54,9 +60,16 @@ export const TOOL_IMAGES = ["inline", "inside"] as const;
 export const MCP_APPS = ["line", "full", "off"] as const;
 export const TOOL_IMAGE_SIZES = ["small", "large"] as const;
 /** O antigo `inline` (uma linha por edição, o padrão até a 0.35) não vale mais: quem não escolheu passa para `block`. */
-/** Os mascotes do companheiro; o desenho de cada um fica em `components/companion/mascots.tsx`. */
-export const MASCOTS = ["robot", "cat", "octopus", "owl", "fox", "turtle", "bee"] as const;
-export const COMPANIONS = ["off", "cli", ...MASCOTS] as const;
+/** Os mascotes que vêm com o app; o desenho fica em `components/companion/mascots.tsx`. Os outros são da loja. */
+export const MASCOTS = ["owl"] as const;
+/** Os que vinham com o app até a 0.45.0 e foram para a loja. Quem usava um deles o recebe de volta (`useMovedMascots`). */
+const MOVED_MASCOTS = ["robot", "cat", "octopus", "fox", "turtle", "bee"] as const;
+/** Quem aparecia em **Um por CLI** antes da mudança. */
+const MOVED_TEAM: CliMascots = { claude_code: "pkg:cat-mascot/cat", codex: "pkg:octopus-mascot/octopus", agy: "pkg:robot-mascot/robot" };
+export const isMovedPackage = (pkg: string) => MOVED_MASCOTS.some((mascot) => pkg === `${mascot}-mascot`);
+export const COMPANIONS = ["off", "cli", "shuffle", ...MASCOTS] as const;
+/** Quando o **Sortear** troca de mascote. */
+export const COMPANION_EVERY = ["chat", "turn"] as const;
 export const TOOL_DIFFS = ["block", "each", "inside"] as const;
 export const CONVERSATION_INDEX = ["auto", "compact", "off"] as const;
 export const SUBTASK_OPENS = ["beside", "full"] as const;
@@ -101,6 +114,9 @@ export const COMMS_PENDING_DAYS = ["1", "3", "7", "30"] as const;
 export type CommsPendingDays = (typeof COMMS_PENDING_DAYS)[number];
 export const REPO_STATUS_REFRESH_MINUTES = [1, 5, 10, 15, 30] as const;
 export type RepoStatusRefreshMinutes = (typeof REPO_STATUS_REFRESH_MINUTES)[number];
+/** O daemon do app quando a janela fecha: perguntar se há algo rodando, deixar de pé sempre ou parar sempre. */
+export const CLOSE_DAEMONS = ["ask", "keep", "stop"] as const;
+export type CloseDaemon = (typeof CLOSE_DAEMONS)[number];
 /** Até quando a janela Revisão mostra as tarefas que falharam. */
 export const REVIEW_FAILURES = ["off", "day", "week"] as const;
 export type ReviewFailures = (typeof REVIEW_FAILURES)[number];
@@ -130,6 +146,8 @@ function isPresetChoice(value: unknown): value is string {
 export type Preset = (typeof PRESETS)[number];
 /** O tema em uso: um do app ou um da loja. */
 export type PresetChoice = Preset | PackageItemId;
+/** O ícone do app ou um da loja. */
+export type AppIconChoice = "default" | PackageItemId;
 export type TitleFont = (typeof TITLE_FONTS)[number];
 export type FigureFont = (typeof FIGURE_FONTS)[number];
 export type UiFont = (typeof UI_FONTS)[number];
@@ -142,6 +160,9 @@ export type FontSize = (typeof FONT_SIZES)[number];
 export type Density = (typeof DENSITIES)[number];
 export type Panes = (typeof PANES)[number];
 export type PaneGap = (typeof PANE_GAPS)[number];
+export type TabGroupStyle = (typeof TAB_GROUP_STYLES)[number];
+export type TabGroupLine = (typeof TAB_GROUP_LINES)[number];
+export type TabGroupActive = (typeof TAB_GROUP_ACTIVES)[number];
 export type Radius = (typeof RADII)[number];
 export type ReduceMotion = (typeof MOTIONS)[number];
 export type TextAnimation = (typeof TEXT_ANIMATIONS)[number];
@@ -179,6 +200,9 @@ export type UserSettings = {
   commandOutput: boolean;
   /** O mascote em cima do campo da conversa; `cli` é um para cada CLI. */
   companion: CompanionChoice;
+  /** Quem entra no **Sortear**; vazio são todos os que houver. */
+  companionPool: readonly Mascot[];
+  companionEvery: (typeof COMPANION_EVERY)[number];
   /** O mascote de cada CLI em **Um por CLI** e no Mundo; sem escolha, o de `lib/companion.ts`. */
   cliMascots: CliMascots;
   detailIdentity: boolean;
@@ -199,6 +223,8 @@ export type UserSettings = {
   glassBackdrop: (typeof GLASS_BACKDROPS)[number];
   theme: Theme;
   preset: PresetChoice;
+  /** O ícone do cabeçalho, da janela e da bandeja. */
+  appIcon: AppIconChoice;
   titleFont: TitleFont;
   titleFontName: string;
   figureFont: FigureFont;
@@ -248,9 +274,13 @@ export type UserSettings = {
   nativeBrowser: boolean;
   /** O buscador da barra de endereço do Navegador. */
   browserSearch: BrowserSearch;
+  /** Que links do app abrem no Navegador, no app desktop. */
+  browserLinks: BrowserLinks;
+  /** Onde ficam as abas do Navegador. */
+  browserTabs: BrowserTabsPlace;
   /** O Navegador mostra a aba que o agent da conversa aberta acabou de abrir. */
   browserFollow: boolean;
-  /** O halo e a faixa que mostram qual agent está usando a página do Navegador. */
+  /** O halo e o aviso no endereço que mostram qual agent está usando a página do Navegador. */
   browserPresence: boolean;
   /** O diff das edições: somado no bloco, uma linha por edição à vista na conversa, ou só dentro da ferramenta. */
   toolDiffs: ToolDiffs;
@@ -276,6 +306,8 @@ export type UserSettings = {
   commandResults: (typeof COMMAND_RESULTS)[number];
   /** Quando ele vai: assim que o comando acaba (`done`) ou com a próxima mensagem. */
   commandResultsWhen: (typeof COMMAND_RESULTS_WHEN)[number];
+  /** Todo comando executado pela conversa mostra o terminal. Desligado, só o que pede uma senha ou ocupa a tela toda. */
+  openTerminalOnRun: boolean;
   /** Terminal ocupando a área inteira da tela ou janela, sem margem nem cantos arredondados. */
   terminalFullBleed: boolean;
   /** Desenhar o terminal pela GPU (WebGL). Desligado, usa o renderizador do navegador (DOM), mais lento e mais compatível. */
@@ -300,12 +332,18 @@ export type UserSettings = {
   /** Mensagens ligadas por texto e horário (sem a chave da CLI) na aba Comunicação. */
   commsShowInferred: boolean;
   repoStatusRefreshMinutes: RepoStatusRefreshMinutes;
-  /** Janela do assistente de ajuda. */
+  /** No app desktop, fechar a janela a esconde na bandeja do sistema e o app continua rodando. */
+  closeToTray: boolean;
+  /** Janela do assistente, ao lado de qualquer tela. */
   helpBot: boolean;
   /** Faixas com os botões das janelas de ferramentas nas bordas da tela. */
   toolWindowStripes: boolean;
   /** Barra de abas na área central para manter várias telas abertas ao mesmo tempo. */
   workbenchTabs: boolean;
+  /** Visual dos grupos na barra de abas. */
+  tabGroupStyle: TabGroupStyle;
+  tabGroupLine: TabGroupLine;
+  tabGroupActive: TabGroupActive;
   /** Liga/desliga geral dos avisos de fim de tarefa; os campos `notify*` refinam quais e como. */
   notifications: boolean;
   notifyCompleted: boolean;
@@ -400,6 +438,8 @@ export type UserSettings = {
   warnDuplicatePrompt: boolean;
   /** Dica no Delegar de que as tarefas param ao fechar o app, quando o daemon é o embutido. */
   embeddedDaemonHint: boolean;
+  /** O que fazer com o daemon do app ao fechar a janela. */
+  closeDaemon: CloseDaemon;
   /** Mostra índices de benchmark no seletor de modelos e na tela Uso. */
   showModelBenchmarks: boolean;
   /** Tira do título dos work items os `[colchetes]` e códigos do começo, que viram contexto. */
@@ -433,6 +473,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   glassBackdrop: "gradient",
   theme: "system",
   preset: "carbon",
+  appIcon: "default",
   titleFont: "theme",
   titleFontName: "",
   figureFont: "theme",
@@ -459,6 +500,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   planOpen: true,
   commandOutput: true,
   companion: "off",
+  companionPool: [],
+  companionEvery: "chat",
   cliMascots: {},
   detailIdentity: true,
   detailModelId: false,
@@ -486,6 +529,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   mcpApps: "line",
   nativeBrowser: true,
   browserSearch: "google",
+  browserLinks: "all",
+  browserTabs: "top",
   browserFollow: true,
   browserPresence: true,
   toolDiffs: "block",
@@ -499,6 +544,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   codeFontSize: "13",
   commandResults: "16000",
   commandResultsWhen: "done",
+  openTerminalOnRun: false,
   terminalFullBleed: false,
   terminalGpu: true,
   serviceLogColors: true,
@@ -517,9 +563,13 @@ export const DEFAULT_SETTINGS: UserSettings = {
   commsPendingDays: "7",
   commsShowInferred: true,
   repoStatusRefreshMinutes: 5,
+  closeToTray: false,
   helpBot: true,
   toolWindowStripes: true,
   workbenchTabs: true,
+  tabGroupStyle: "filled",
+  tabGroupLine: "top",
+  tabGroupActive: "theme",
   notifications: true,
   notifyCompleted: true,
   notifyFailed: true,
@@ -573,6 +623,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   workInUsage: true,
   warnDuplicatePrompt: true,
   embeddedDaemonHint: true,
+  closeDaemon: "ask",
   showModelBenchmarks: true,
   workItemShortTitles: true,
   workItemBlockedTags: "blocked, bloqueado, bloqueada, impedido, impedida",
@@ -638,6 +689,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     glassBackdrop: oneOf(GLASS_BACKDROPS, values.glassBackdrop, d.glassBackdrop),
     theme: oneOf(THEMES, values.theme, d.theme),
     preset: isPackageItem(values.preset) ? values.preset : oneOf(PRESETS, values.preset, d.preset),
+    appIcon: isPackageItem(values.appIcon) ? values.appIcon : d.appIcon,
     titleFontName: fontName(values.titleFontName),
     titleFont: oneOf(TITLE_FONTS, values.titleFont, d.titleFont),
     figureFontName: fontName(values.figureFontName),
@@ -661,8 +713,10 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     detailDensity: oneOf(["inherit", ...DENSITIES] as const, values.detailDensity, d.detailDensity),
     planOpen: bool(values.planOpen, d.planOpen),
     commandOutput: bool(values.commandOutput, d.commandOutput),
-    companion: isPackageItem(values.companion) ? values.companion : oneOf(COMPANIONS, values.companion, d.companion),
-    cliMascots: readCliMascots(values.cliMascots),
+    companion: readMascot(values.companion, values.liveSkin) ?? oneOf(COMPANIONS, values.companion, d.companion),
+    companionPool: Array.isArray(values.companionPool) ? [...new Set(values.companionPool.flatMap((value) => readMascot(value, values.liveSkin) ?? []))] : d.companionPool,
+    companionEvery: oneOf(COMPANION_EVERY, values.companionEvery, d.companionEvery),
+    cliMascots: readCliMascots(values),
     detailsOpen: bool(values.detailsOpen, bool(readValue("av.layout.chatDetails"), d.detailsOpen)),
     detailIdentity: bool(values.detailIdentity, d.detailIdentity),
     detailModelId: bool(values.detailModelId, d.detailModelId),
@@ -698,6 +752,8 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     mcpApps: values.mcpApps === false ? "off" : oneOf(MCP_APPS, values.mcpApps, d.mcpApps),
     nativeBrowser: bool(values.nativeBrowser, d.nativeBrowser),
     browserSearch: oneOf(BROWSER_SEARCHES, values.browserSearch, d.browserSearch),
+    browserLinks: oneOf(BROWSER_LINKS, values.browserLinks, d.browserLinks),
+    browserTabs: oneOf(BROWSER_TABS, values.browserTabs, d.browserTabs),
     browserFollow: bool(values.browserFollow, d.browserFollow),
     browserPresence: bool(values.browserPresence, d.browserPresence),
     newMessagesLine: bool(values.newMessagesLine, d.newMessagesLine),
@@ -708,6 +764,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),
     commandResults: oneOf(COMMAND_RESULTS, values.commandResults, d.commandResults),
     commandResultsWhen: oneOf(COMMAND_RESULTS_WHEN, values.commandResultsWhen, d.commandResultsWhen),
+    openTerminalOnRun: bool(values.openTerminalOnRun, d.openTerminalOnRun),
     terminalFullBleed: bool(values.terminalFullBleed, d.terminalFullBleed),
     terminalGpu: bool(values.terminalGpu, d.terminalGpu),
     serviceLogColors: bool(values.serviceLogColors, d.serviceLogColors),
@@ -726,9 +783,13 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     commsPendingDays: oneOf(COMMS_PENDING_DAYS, values.commsPendingDays, d.commsPendingDays),
     commsShowInferred: bool(values.commsShowInferred, d.commsShowInferred),
     repoStatusRefreshMinutes: REPO_STATUS_REFRESH_MINUTES.find((m) => m === values.repoStatusRefreshMinutes) ?? d.repoStatusRefreshMinutes,
+    closeToTray: bool(values.closeToTray, d.closeToTray),
     helpBot: bool(values.helpBot, d.helpBot),
     toolWindowStripes: bool(values.toolWindowStripes, d.toolWindowStripes),
     workbenchTabs: bool(values.workbenchTabs, d.workbenchTabs),
+    tabGroupStyle: oneOf(TAB_GROUP_STYLES, values.tabGroupStyle, d.tabGroupStyle),
+    tabGroupLine: oneOf(TAB_GROUP_LINES, values.tabGroupLine, d.tabGroupLine),
+    tabGroupActive: oneOf(TAB_GROUP_ACTIVES, values.tabGroupActive, d.tabGroupActive),
     notifications: bool(values.notifications, d.notifications),
     notifyCompleted: bool(values.notifyCompleted, d.notifyCompleted),
     notifyFailed: bool(values.notifyFailed, d.notifyFailed),
@@ -784,6 +845,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     workInUsage: bool(values.workInUsage, d.workInUsage),
     warnDuplicatePrompt: bool(values.warnDuplicatePrompt, d.warnDuplicatePrompt),
     embeddedDaemonHint: bool(values.embeddedDaemonHint, d.embeddedDaemonHint),
+    closeDaemon: oneOf(CLOSE_DAEMONS, values.closeDaemon, d.closeDaemon),
     showModelBenchmarks: bool(values.showModelBenchmarks, d.showModelBenchmarks),
     workItemShortTitles: bool(values.workItemShortTitles, d.workItemShortTitles),
     fileAssociations: typeof values.fileAssociations === "string" ? values.fileAssociations : d.fileAssociations,
@@ -808,9 +870,24 @@ function readModels(value: unknown): Partial<Record<AgentKind, string>> {
   return out;
 }
 
-function readCliMascots(value: unknown): CliMascots {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  return Object.fromEntries(Object.entries(value).filter(([agent, mascot]) => isAgentKind(agent) && (isPackageItem(mascot) || (MASCOTS as readonly unknown[]).includes(mascot))));
+/** O mascote gravado, com os que foram para a loja no endereço de agora. `undefined` num que não existe. */
+function readMascot(value: unknown, skin: unknown): Mascot | undefined {
+  if (isPackageItem(value) || isOneOf(MASCOTS, value)) return value;
+  if (!isOneOf(MOVED_MASCOTS, value)) return undefined;
+  // No visual Pixel art, ele aparecia em pixel art: na loja, esse desenho é outro item do mesmo pacote.
+  return `pkg:${value}-mascot/${value}${skin === "pixel" ? "-pixel" : ""}`;
+}
+
+function readCliMascots({ cliMascots, companion, liveSkin, mascotsFrom }: Partial<Record<string, unknown>>): CliMascots {
+  const saved = cliMascots && typeof cliMascots === "object" && !Array.isArray(cliMascots) ? Object.entries(cliMascots) : [];
+  const chosen = Object.fromEntries(saved.flatMap(([agent, value]) => {
+    const mascot = readMascot(value, liveSkin);
+    return isAgentKind(agent) && mascot ? [[agent, mascot]] : [];
+  }));
+  // Quem já usava Um por CLI continua com os mesmos. Depois da primeira gravação, vale só o que está escolhido.
+  if (companion !== "cli" || mascotsFrom === MASCOTS_FROM) return chosen;
+  const team = liveSkin === "pixel" ? Object.fromEntries(Object.entries(MOVED_TEAM).map(([agent, mascot]) => [agent, `${mascot}-pixel`])) : MOVED_TEAM;
+  return { ...team, ...chosen };
 }
 
 /** Só avatares bem formados; o que o app não conhece (arte de outra versão) cai no padrão ao mostrar (`shownAvatar`). */
@@ -829,11 +906,13 @@ function readCliFaces(value: unknown): Partial<Record<AgentKind, Avatar>> {
   return out;
 }
 
+/** Gravado junto das preferências: os mascotes delas já são os da loja. */
+const MASCOTS_FROM = "store";
 /** Os padrões de execução moram no daemon (ADR 0065, `lib/run-choice.ts`). */
 const RUN_KEYS = ["agent", "defaultModels", "claudeAccount"] as const;
 
 export function saveUserSettings(settings: UserSettings) {
-  const next: Record<string, unknown> = { ...settings };
+  const next: Record<string, unknown> = { ...settings, mascotsFrom: MASCOTS_FROM };
   for (const key of RUN_KEYS) delete next[key];
   localStorage.setItem(KEY, JSON.stringify(next));
 }

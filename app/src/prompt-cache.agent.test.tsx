@@ -38,7 +38,7 @@ const events: TaskEvent[] = [
 const accounts = (ttl: "5m" | "1h", chosen?: "5m" | "1h"): ClaudeAccounts => ({
   automatic: true,
   accounts: [
-    { name: "claude", path: "/home/u/.claude", primary: true, detected: true, has_sessions: true, statusline: "none",
+    { name: "claude", path: "/home/u/.claude", login: "claude auth login", primary: true, detected: true, has_sessions: true, statusline: "none",
       cache_ttl_effective: ttl, cache_ttl_default: ttl, ...(chosen ? { cache_ttl: chosen } : {}) },
   ],
 });

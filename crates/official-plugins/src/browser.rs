@@ -414,7 +414,12 @@ impl Engine {
     /// A aba em que esta chamada trabalha: a da tarefa ou, sem tarefa, a do usuário. Se a dele fechou, a primeira que houver; sem
     /// nenhuma, uma nova. A tarefa que ainda não tem aba usa a do usuário, menos para agir numa que é de outra tarefa.
     fn current(&mut self) -> Result<Tab, Error> {
-        let mut tabs = self.tabs()?;
+        let tabs = self.tabs()?;
+        self.current_in(tabs)
+    }
+
+    /// [`Self::current`] entre as abas já lidas.
+    fn current_in(&mut self, mut tabs: Vec<Tab>) -> Result<Tab, Error> {
         let shown = self.shown(&tabs);
         if let Some(task) = self.scope.clone() {
             if let Some(at) = tabs.iter().position(|tab| tab.tasks.contains(&task)) {
@@ -919,15 +924,20 @@ impl Engine {
         Ok(json!({ "simulating": monitor.simulated }))
     }
 
-    fn press(&mut self, key: &str) -> Result<(), Error> {
-        known_key(key)?;
-        let Some(stroke) = stroke(key) else {
+    fn press(&mut self, asked: &str) -> Result<(), Error> {
+        let (modifiers, key) = combo(asked)?;
+        let Some(mut stroke) = stroke(&key) else {
             // Uma letra sem tecla própria (acentos, outros alfabetos) entra como texto.
             return self.cdp("Input.insertText", json!({ "text": key })).map(drop);
         };
+        // Um atalho não escreve nada no campo.
+        if modifiers & !SHIFT != 0 {
+            stroke.text = None;
+        }
         let mut event = json!({
             "type": if stroke.text.is_some() { "keyDown" } else { "rawKeyDown" },
             "key": stroke.key, "code": stroke.code, "windowsVirtualKeyCode": stroke.vk, "nativeVirtualKeyCode": stroke.vk,
+            "modifiers": modifiers,
         });
         if let Some(text) = &stroke.text {
             event["text"] = json!(text);
@@ -1082,14 +1092,13 @@ impl Engine {
         Some(stream)
     }
 
-    fn state(&mut self, capture: bool) -> Result<Value, Error> {
-        let current = self.current()?;
-        self.state_of(&current, capture)
+    fn state(&mut self, tabs: &[Tab], capture: bool) -> Result<Value, Error> {
+        let current = self.current_in(tabs.to_vec())?;
+        self.state_of(tabs, &current, capture)
     }
 
-    fn state_of(&mut self, current: &Tab, capture: bool) -> Result<Value, Error> {
+    fn state_of(&mut self, tabs: &[Tab], current: &Tab, capture: bool) -> Result<Value, Error> {
         self.tab = Some(current.id.clone());
-        let tabs = self.tabs()?;
         let ways = self.ways();
         let (width, height) = self.viewport()?;
         // Se já há quadro fresco no screencast, usa sem pausar o compositor; senão cai no captureScreenshot.
@@ -1108,7 +1117,7 @@ impl Engine {
         } else {
             (None, 0)
         };
-        let mut out = page_state(&tabs, current, ways);
+        let mut out = page_state(tabs, current, ways);
         out["width"] = json!(width);
         out["height"] = json!(height);
         out["frame_jpeg"] = json!(frame);
@@ -1482,9 +1491,12 @@ impl BrowserPlugin {
             ),
             mcp_tool(
                 "screenshot",
-                "Captura uma imagem PNG da aba ativa do navegador.",
+                "Captura uma imagem PNG da aba ativa do navegador, ou só de um elemento com `ref` ou `selector`, mesmo fora da tela.",
                 true,
-                json!({}),
+                json!({
+                    "ref": { "type": "string", "description": "Referência de `read_page`: só este elemento, com uma margem." },
+                    "selector": { "type": "string", "description": "Seletor CSS (alternativa a `ref`)." }
+                }),
                 &[],
                 None,
             ),
@@ -1505,11 +1517,13 @@ impl BrowserPlugin {
             ),
             mcp_tool(
                 "type",
-                "Digita texto no elemento focado ou no elemento indicado por `ref`, com opção de enviar Enter.",
+                "Digita texto no elemento focado ou no indicado por `ref` ou `selector`. O texto entra onde o cursor está; com `clear`, substitui o que o campo tinha.",
                 false,
                 json!({
                     "text": { "type": "string", "description": "Texto para digitar." },
                     "ref": { "type": "string", "description": "Referência opcional de `read_page` para clicar e focar antes de digitar." },
+                    "selector": { "type": "string", "description": "Seletor CSS (alternativa a `ref`)." },
+                    "clear": { "type": "boolean", "description": "Se true, apaga o que já está no campo antes de digitar." },
                     "submit": { "type": "boolean", "description": "Se true, pressiona Enter após digitar." }
                 }),
                 &["text"],
@@ -1517,9 +1531,9 @@ impl BrowserPlugin {
             ),
             mcp_tool(
                 "press",
-                "Pressiona uma tecla especial na página (ex.: Enter, Escape, Tab, Backspace, ArrowDown, ArrowUp).",
+                "Pressiona uma tecla na página (ex.: Enter, Escape, Tab, Backspace, ArrowDown, F2), sozinha ou num atalho (ex.: Control+K, Shift+Tab).",
                 false,
-                json!({ "key": { "type": "string", "description": "Nome da tecla (DOM KeyboardEvent.key)." } }),
+                json!({ "key": { "type": "string", "description": "Nome da tecla (DOM KeyboardEvent.key), com os modificadores antes: Control, Shift, Alt ou Meta." } }),
                 &["key"],
                 None,
             ),
@@ -1856,20 +1870,21 @@ impl BrowserPlugin {
             // O painel pergunta sem parar: com um comando em curso, ele fica com a imagem que tem, em vez de juntar fila.
             let Some(mut engine) = self.engine_soon() else { return ok_json(json!({ "busy": true })) };
             engine.begin(name, None, false);
-            if !engine.running(ctx) || engine.tabs()?.is_empty() {
+            // Uma leitura das abas serve à volta inteira: o painel pergunta várias vezes por segundo.
+            let tabs = if engine.running(ctx) { engine.tabs()? } else { Vec::new() };
+            if tabs.is_empty() {
                 engine.stop_stream();
                 return panel_state(closed_state());
             }
             // O cartão da conversa mostra a aba dele, mesmo com outra na frente.
             if let Some(id) = args["id"].as_str().filter(|_| !stream_mode) {
-                let Ok(tab) = engine.known_tab(id) else { return panel_state(closed_state()) };
-                return panel_state(engine.state_of(&tab, capture)?);
+                let Some(tab) = tabs.iter().find(|tab| tab.id == id) else { return panel_state(closed_state()) };
+                return panel_state(engine.state_of(&tabs, tab, capture)?);
             }
             if !stream_mode {
-                return panel_state(engine.state(capture)?);
+                return panel_state(engine.state(&tabs, capture)?);
             }
-            let current = engine.current()?;
-            let tabs = engine.tabs()?;
+            let current = engine.current_in(tabs.clone())?;
             let handle = engine.ensure_stream(&current.id);
             let mut out = page_state(&tabs, &current, engine.ways());
             drop(engine);
@@ -1896,10 +1911,11 @@ impl BrowserPlugin {
             let Some(mut engine) = self.engine_soon() else { return ok_json(json!({ "busy": true })) };
             engine.begin(name, None, false);
             // A última aba pode ter fechado enquanto a vez era dos outros, e `state` abriria uma nova.
-            if !engine.running(ctx) || engine.tabs()?.is_empty() {
+            let tabs = if engine.running(ctx) { engine.tabs()? } else { Vec::new() };
+            if tabs.is_empty() {
                 return panel_state(closed_state());
             }
-            return panel_state(engine.state(capture)?);
+            return panel_state(engine.state(&tabs, capture)?);
         }
         let mut engine = self.engine();
         engine.begin(name, task, shows_pointer(ctx));
@@ -2063,13 +2079,24 @@ impl BrowserPlugin {
                 if engine.pointer {
                     engine.evaluate("if (window.__avPointer) window.__avPointer.layer.style.display = 'none'")?;
                 }
-                let (image, mime) = engine.screenshot(None)?;
+                let one = ["ref", "selector"].iter().any(|key| args[*key].as_str().is_some_and(|text| !text.trim().is_empty()));
+                let (image, mime) = if one {
+                    let place = engine.page("point", &target_of(args)?)?;
+                    let taken = clip_of(&place).ok_or_else(|| invalid("o elemento não aparece na tela: ele não tem tamanho ou está escondido")).and_then(|clip| engine.screenshot(Some(&clip)));
+                    // Quem só lê deixa a página onde ela estava.
+                    let (x, y) = (place["was"][0].as_f64().unwrap_or(0.0), place["was"][1].as_f64().unwrap_or(0.0));
+                    let _ = engine.evaluate(&format!("void scrollTo({{ left: {x}, top: {y}, behavior: 'instant' }})"));
+                    taken?
+                } else {
+                    engine.screenshot(None)?
+                };
                 let (width, height) = engine.viewport()?;
                 let tab = engine.current()?;
+                let only = if one { "Só o elemento, com uma margem: os pixels desta imagem não servem para `click`. " } else { "" };
                 Ok(json!({
                     "content": [
                         { "type": "image", "data": image, "mimeType": mime },
-                        { "type": "text", "text": format!("{} ({}). Área visível: {width}x{height} pixels CSS, a unidade de `x` e `y` em `click`.", tab.title, tab.url) }
+                        { "type": "text", "text": format!("{only}{} ({}). Área visível: {width}x{height} pixels CSS, a unidade de `x` e `y` em `click`.", tab.title, tab.url) }
                     ],
                     "isError": false
                 }))
@@ -2165,13 +2192,18 @@ impl BrowserPlugin {
             }
             "type" => {
                 let text = args["text"].as_str().ok_or_else(|| invalid("informe `text`"))?;
-                if let Some(reference) = args["ref"].as_str().map(str::trim).filter(|r| !r.is_empty()) {
-                    let point = engine.point_of(reference)?;
+                let filled = |key: &str| args[key].as_str().is_some_and(|text| !text.trim().is_empty());
+                if filled("ref") || filled("selector") {
+                    let point = engine.place(args, "")?;
                     engine.show("click", Some(point), "clicando")?;
                     engine.click(point)?;
                     thread::sleep(Duration::from_millis(80));
                 }
                 engine.show("type", None, "digitando")?;
+                if args["clear"] == true {
+                    engine.page("grab", &json!({}))?;
+                    engine.press("Delete")?;
+                }
                 engine.cdp("Input.insertText", json!({ "text": text }))?;
                 let submit = args["submit"] == true;
                 if submit {
@@ -2190,7 +2222,7 @@ impl BrowserPlugin {
             "press" => {
                 // A barra de espaço sozinha também é uma tecla.
                 let key = args["key"].as_str().filter(|key| !key.is_empty()).ok_or_else(|| invalid("informe `key`"))?;
-                known_key(key)?;
+                combo(key)?;
                 engine.show("press", None, key)?;
                 engine.press(key)?;
                 let mut out = engine.after(0)?;
@@ -2407,9 +2439,35 @@ pub fn normalize_url(raw: &str) -> Result<String, Error> {
     Ok(format!("{}://{raw}", if here { "http" } else { "https" }))
 }
 
-/// Uma tecla ou uma letra só.
-fn known_key(key: &str) -> Result<(), Error> {
-    if stroke(key).is_some() || key.chars().count() == 1 { Ok(()) } else { Err(invalid(format!("tecla desconhecida: {key}"))) }
+/// O bit do Shift em `modifiers`, do CDP.
+const SHIFT: u32 = 8;
+
+fn modifier(name: &str) -> Option<u32> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "alt" | "option" => Some(1),
+        "control" | "ctrl" => Some(2),
+        "meta" | "cmd" | "command" => Some(4),
+        "shift" => Some(SHIFT),
+        _ => None,
+    }
+}
+
+/// Uma tecla ou uma letra só, com os modificadores que vierem antes: `Control+K`, `Shift+Tab`, `Control++`.
+fn combo(asked: &str) -> Result<(u32, String), Error> {
+    let (mut modifiers, mut key) = (0, asked);
+    while let Some((bit, rest)) = key.split_once('+').filter(|(_, rest)| !rest.is_empty()).and_then(|(name, rest)| Some((modifier(name)?, rest))) {
+        modifiers |= bit;
+        key = rest;
+    }
+    // Como no teclado: sem o Shift, a letra de um atalho é minúscula.
+    let key = match (modifiers, key.len()) {
+        (0, _) => key.to_owned(),
+        (_, 1) if modifiers & SHIFT != 0 => key.to_ascii_uppercase(),
+        (_, 1) => key.to_ascii_lowercase(),
+        _ => key.to_owned(),
+    };
+    let known = stroke(&key).is_some() || modifiers == 0 && key.chars().count() == 1;
+    if known { Ok((modifiers, key)) } else { Err(invalid(format!("tecla desconhecida: {asked}"))) }
 }
 
 /// Uma tecla como o CDP a descreve.
@@ -2419,6 +2477,12 @@ struct Stroke {
     vk: u32,
     text: Option<String>,
 }
+
+/// Os sinais de cada tecla, o código dela e o número que o Windows lhe dá.
+const PUNCTUATION: [(&str, &str, u32); 11] = [
+    (";:", "Semicolon", 186), ("=+", "Equal", 187), (",<", "Comma", 188), ("-_", "Minus", 189), (".>", "Period", 190), ("/?", "Slash", 191), ("`~", "Backquote", 192),
+    ("[{", "BracketLeft", 219), ("\\|", "Backslash", 220), ("]}", "BracketRight", 221), ("'\"", "Quote", 222),
+];
 
 /// `None`: não é uma tecla conhecida.
 fn stroke(key: &str) -> Option<Stroke> {
@@ -2437,16 +2501,24 @@ fn stroke(key: &str) -> Option<Stroke> {
         "End" => named("End", 35, None),
         "PageUp" => named("PageUp", 33, None),
         "PageDown" => named("PageDown", 34, None),
+        "Insert" => named("Insert", 45, None),
         " " | "Space" => Some(Stroke { key: " ".into(), code: "Space".into(), vk: 32, text: Some(" ".into()) }),
         _ => {
+            if let Some(n) = key.strip_prefix('F').and_then(|n| n.parse::<u32>().ok()).filter(|n| (1..=12).contains(n)) {
+                return named(&format!("F{n}"), 111 + n, None);
+            }
             let mut chars = key.chars();
             let (Some(c), None) = (chars.next(), chars.next()) else { return None };
-            let code = match c {
-                c if c.is_ascii_alphabetic() => format!("Key{}", c.to_ascii_uppercase()),
-                c if c.is_ascii_digit() => format!("Digit{c}"),
-                _ => return None,
+            // Os sinais ficam onde o teclado americano os tem: uma página com atalho em `/` ou `?` precisa ver a tecla.
+            let (code, vk) = match c {
+                c if c.is_ascii_alphabetic() => (format!("Key{}", c.to_ascii_uppercase()), c.to_ascii_uppercase().into()),
+                c if c.is_ascii_digit() => (format!("Digit{c}"), c.into()),
+                c => match ")!@#$%^&*(".find(c) {
+                    Some(digit) => (format!("Digit{digit}"), 48 + digit as u32),
+                    None => PUNCTUATION.iter().find(|(signs, ..)| signs.contains(c)).map(|(_, code, vk)| ((*code).to_owned(), *vk))?,
+                },
             };
-            named(&code, c.to_ascii_uppercase().into(), Some(key))
+            named(&code, vk, Some(key))
         }
     }
 }

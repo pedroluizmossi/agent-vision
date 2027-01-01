@@ -60,6 +60,9 @@ pub struct Bundle {
     /// Prompts favoritos do Delegar.
     #[serde(default)]
     pub favorite_prompts: Vec<String>,
+    /// As preferências do usuário ([`crate::preferences`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preferences: Vec<String>,
     /// Conexões, com a credencial só como referência.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connections: Vec<ConnectionInput>,
@@ -245,6 +248,8 @@ pub struct ImportReport {
     #[serde(default)]
     pub favorites_added: usize,
     #[serde(default)]
+    pub preferences_added: usize,
+    #[serde(default)]
     pub connections_created: usize,
     #[serde(default)]
     pub skills_created: usize,
@@ -311,6 +316,7 @@ pub fn export(mgr: &Manager) -> Result<Bundle> {
             .collect(),
         label_rules: mgr.label_rules()?,
         favorite_prompts: mgr.favorite_prompts()?,
+        preferences: mgr.preferences()?.into_iter().map(|p| p.text).collect(),
         connections: mgr.connections()?.iter().map(|c| ConnectionInput { note: None, ..c.input() }).collect(),
         skills: export_skills(mgr)?,
         ..export_bots(mgr, &projects, &presets)?
@@ -403,6 +409,7 @@ impl Bundle {
             projects: Vec::new(),
             label_rules: Vec::new(),
             favorite_prompts: Vec::new(),
+            preferences: Vec::new(),
             connections: Vec::new(),
             skills: Vec::new(),
             links: Vec::new(),
@@ -434,11 +441,16 @@ fn import_tools(
 ) -> Result<Vec<String>> {
     let existing = mgr.connections()?;
     for mut input in connections {
+        let here = existing.iter().find(|c| c.name == input.name.trim());
+        // Reimportar onde o arquivo saiu: a daqui já usa essa credencial do cofre, não há o que escolher nem avisar.
+        if here.is_some_and(|c| crate::connections::same_server(&c.input(), &input)) {
+            continue;
+        }
         if matches!(input.credential.as_ref().map(|c| &c.source), Some(crate::connections::CredentialSource::Vault { .. })) {
             input.credential = None;
             report.warnings.push(format!("conexão {}: escolha a credencial do cofre local antes de ativar", input.name));
         }
-        if let Some(same) = existing.iter().find(|c| c.name == input.name.trim()) {
+        if let Some(same) = here {
             if !crate::connections::same_server(&same.input(), &input) {
                 report.warnings.push(format!("conexão {}: já existe aqui com outra configuração; ficou a daqui", same.name));
             }
@@ -501,13 +513,22 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
     // Antes dos presets e projetos, que citam conexões e skills pelo nome.
     let new_skills = import_tools(mgr, bundle.connections, bundle.skills, &mut report)?;
     // Primeiro sem delegação (os alvos podem vir depois no arquivo), depois liga os nomes.
+    let mut refused: Vec<String> = Vec::new();
     for preset in &bundle.presets {
         let existing = mgr.presets()?.into_iter().find(|p| same(&p.name, &preset.input.name));
         let mut input = PresetInput { delegates_to: Vec::new(), ..preset.input.clone() };
-        // Servidores no formato antigo viram conexões aqui, desligadas como as outras do arquivo.
-        for name in mgr.adopt_legacy_servers(&std::mem::take(&mut input.mcp_servers), true)? {
-            if !input.connections.contains(&name) {
-                input.connections.push(name);
+        // Servidores no formato antigo viram conexões aqui, desligadas como as outras do arquivo. Um por vez: o que
+        // esta versão recusa vira aviso, sem levar os outros nem parar o resto do arquivo.
+        for server in std::mem::take(&mut input.mcp_servers) {
+            match mgr.adopt_legacy_servers(std::slice::from_ref(&server), true) {
+                Ok(names) => {
+                    for name in names {
+                        if !input.connections.contains(&name) {
+                            input.connections.push(name);
+                        }
+                    }
+                }
+                Err(e) => report.warnings.push(format!("preset {}: o servidor MCP {} ficou de fora: {e}", input.name, server.name)),
             }
         }
         drop_new_skills(&mut input.skills, &new_skills, &format!("preset {}", input.name), &mut report);
@@ -518,20 +539,23 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
         {
             input.avatar = None;
         }
-        match existing {
-            Some(p) => {
-                let keep = PresetInput { delegates_to: p.delegates_to.clone(), ..input };
-                mgr.update_preset(p.id, keep)?;
-                report.presets_updated += 1;
-            }
-            None => {
-                mgr.create_preset(input)?;
-                report.presets_created += 1;
+        // Um preset que esta versão recusa (nome longo, esforço inválido) fica de fora: o que veio antes já foi gravado, e
+        // parar aqui deixaria o resto sem importar e sem dizer nada.
+        let name = input.name.clone();
+        let (saved, count) = match existing {
+            Some(p) => (mgr.update_preset(p.id, PresetInput { delegates_to: p.delegates_to.clone(), ..input }), &mut report.presets_updated),
+            None => (mgr.create_preset(input), &mut report.presets_created),
+        };
+        match saved {
+            Ok(_) => *count += 1,
+            Err(e) => {
+                report.warnings.push(format!("preset {name}: {e}"));
+                refused.push(name);
             }
         }
     }
     let all = mgr.presets()?;
-    for preset in &bundle.presets {
+    for preset in bundle.presets.iter().filter(|p| !refused.contains(&p.input.name)) {
         let Some(target) = all.iter().find(|p| same(&p.name, &preset.input.name)) else { continue };
         // As referências a outros presets nas instruções voltam a ser por id, agora que todos existem.
         let instructions = crate::presets::swap_refs(&target.instructions, &all, true);
@@ -541,6 +565,9 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
         let mut ids = if preset.delegates_to_names.is_empty() { target.delegates_to.clone() } else { Vec::new() };
         for name in &preset.delegates_to_names {
             match all.iter().find(|p| same(&p.name, name)) {
+                Some(p) if p.id == target.id => {
+                    report.warnings.push(format!("preset {}: um preset não delega para si mesmo", target.name));
+                }
                 Some(p) => ids.push(p.id),
                 None => report.warnings.push(format!("preset {}: não existe o preset {name} para delegar", target.name)),
             }
@@ -561,7 +588,10 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
             skills: target.skills.clone(),
             avatar: target.avatar.clone(),
         };
-        mgr.update_preset(target.id, input)?;
+        // O preset já foi gravado: o que falhar aqui não pode deixar o resto do arquivo sem importar.
+        if let Err(e) = mgr.update_preset(target.id, input) {
+            report.warnings.push(format!("preset {}: a delegação ficou de fora: {e}", target.name));
+        }
     }
     let projects = mgr.projects()?;
     if !bundle.templates.is_empty() {
@@ -595,13 +625,22 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
             // A conta é desta máquina: o arquivo não a traz, e importar não a apaga.
             account: project.defaults.account.clone(),
         };
-        mgr.update_project(project.id, None, Some(item.instructions).filter(|text| !text.trim().is_empty()), Some(defaults))?;
+        let instructions = Some(item.instructions).filter(|text| !text.trim().is_empty());
+        if let Err(e) = mgr.update_project(project.id, None, instructions, Some(defaults)) {
+            report.warnings.push(format!("projeto {}: {e}", item.path));
+            continue;
+        }
         drop_new_skills(&mut item.skills, &new_skills, &format!("projeto {}", item.path), &mut report);
         // Lista vazia no arquivo não apaga a daqui: só troca a lista que veio.
         let connections = (!item.connections.is_empty()).then_some(item.connections);
         let skills = (!item.skills.is_empty()).then_some(item.skills);
-        if connections.is_some() || skills.is_some() {
-            mgr.set_project_tools(project.id, connections, skills)?;
+        // Uma lista por vez: um nome inválido numa não segura a outra, nem o resto do arquivo.
+        for (connections, skills) in [(connections, None), (None, skills)] {
+            if (connections.is_some() || skills.is_some())
+                && let Err(e) = mgr.set_project_tools(project.id, connections, skills)
+            {
+                report.warnings.push(format!("projeto {}: {e}", item.path));
+            }
         }
         report.projects_updated += 1;
     }
@@ -610,11 +649,13 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
     import_schedules(mgr, bundle.schedules, &projects, &all, &mut report)?;
     import_label_rules(mgr, bundle.label_rules, &projects, &mut report)?;
     import_favorites(mgr, bundle.favorite_prompts, &mut report)?;
+    import_preferences(mgr, bundle.preferences, &mut report)?;
     Ok(report)
 }
 
+/// A mesma regra de quem grava bots e vínculos: `REVISÃO` e `Revisão` são o mesmo nome.
 fn same_name(a: &str, b: &str) -> bool {
-    a.trim().eq_ignore_ascii_case(b.trim())
+    a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 
 /// O id do preset pelo nome; o que não existe aqui vira aviso e fica vazio.
@@ -939,6 +980,19 @@ fn normalize_rule(rule: LabelRule) -> std::result::Result<LabelRule, String> {
         return Err("a regra precisa de pelo menos uma condição".into());
     }
     Ok(LabelRule { label, prompt_contains, project, agent: rule.agent })
+}
+
+/// Junta as preferências do pacote às daqui. A que não cabe ou não passa na conferência vira aviso.
+fn import_preferences(mgr: &Manager, texts: Vec<String>, report: &mut ImportReport) -> Result<()> {
+    let known = mgr.preferences()?;
+    for text in texts.iter().filter(|text| !known.iter().any(|p| crate::preferences::same(&p.text, text))) {
+        match mgr.add_preference(text, crate::preferences::PreferenceSource::User) {
+            Ok(_) => report.preferences_added += 1,
+            Err(ManagerError::Invalid(why)) => report.warnings.push(format!("a preferência “{}” ficou de fora: {why}", crate::redaction::clip(&crate::redaction::redact(text), 60))),
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
 }
 
 /// Junta os favoritos do pacote aos daqui, sem repetir (ignorando espaços e maiúsculas).

@@ -4,10 +4,11 @@ import { agentNotes } from "./agent-messages";
 import { panelsAsText } from "./agent-panel-text";
 import { asksUser } from "./asked-question";
 import { requestSummary, splitCommandResults } from "./command-results";
+import { type DaemonNote, daemonNote } from "./daemon-notes";
+import { outcomeText } from "./outcome";
+import { splitScreen } from "./screen-line";
 import { taskName } from "./task-name";
 import { hasOpenPermission, messageText, metadataOf, turnOf } from "./transcript";
-
-export type IndexNote = "approved" | "approvedFailed" | "denied" | "expired" | "answer";
 
 /** Uma linha do índice da conversa: um pedido, um turno que o agent abriu sozinho ou uma subtarefa. */
 export interface IndexEntry {
@@ -25,7 +26,9 @@ export interface IndexEntry {
   /** Quando começou, em milissegundos; `NaN` sem data. */
   at: number;
   /** O pedido foi escrito pelo daemon a partir de um clique: `text` traz só o que interessa. */
-  note?: IndexNote;
+  note?: DaemonNote;
+  /** Quem escreveu o pedido, se não foi o usuário. */
+  author?: string;
   /** Quantas subtarefas entregaram resultado, numa linha `delivery`. */
   results?: number;
   task?: Task;
@@ -40,21 +43,10 @@ function firstLine(text: string): string {
   return own.find((line) => /[\p{L}\p{N}]/u.test(line)) ?? own[0] ?? lines.find(Boolean)?.replace(/^>\s*/, "") ?? "";
 }
 
-/** Os textos que o daemon escreve no lugar do usuário (`assistant::outcome_message` e `manager/questions.rs`). */
-const NOTES: readonly [IndexNote, RegExp][] = [
-  ["approved", /^\[agent-vision\] O usuário aprovou: (.+?)\.?(?:\n|$)/],
-  ["approvedFailed", /^\[agent-vision\] O usuário aprovou, mas a execução falhou: (.+?)\.?(?:\n|$)/],
-  ["denied", /^\[agent-vision\] O usuário recusou: (.+?)\.(?: Não tente de novo sem ele pedir\.)?(?:\n|$)/],
-  ["expired", /^\[agent-vision\] O pedido venceu sem resposta do usuário: (.+?)\.?(?:\n|$)/],
-  ["answer", /^Resposta à pergunta #\d+ \("[\s\S]*?"\): ([\s\S]+)/],
-];
-
 function requestText(message: UIMessage): Pick<IndexEntry, "text" | "note"> {
   const text = requestSummary(messageText(message));
-  for (const [note, pattern] of NOTES) {
-    const found = pattern.exec(text)?.[1];
-    if (found) return { note, text: firstLine(found.slice(0, 2000)).slice(0, 200) };
-  }
+  const own = daemonNote(text);
+  if (own) return { note: own.note, text: firstLine(own.text.slice(0, 2000)).slice(0, 200) };
   const agent = agentNotes(text)?.[0];
   return { text: firstLine((agent?.kind === "message" ? agent.body : agent ? agent.from : text).slice(0, 2000)).slice(0, 200) };
 }
@@ -80,7 +72,7 @@ export function conversationIndex(
         kind: message.role === "user" ? "request" : meta?.deliveries ? "delivery" : "agent",
         status: null, asking: false, at: time(message.createdAt),
       };
-      if (message.role === "user") Object.assign(entry, requestText(message));
+      if (message.role === "user") Object.assign(entry, requestText(message), meta?.author && { author: meta.author.name });
       else if (meta?.deliveries) {
         const from = new Set([...meta.deliveries, ...(meta.deliveryNotes ?? [])].map((item) => item.child));
         entry.results = new Set(meta.deliveries.map((item) => item.child)).size;
@@ -161,12 +153,15 @@ export function entryPreview(entry: IndexEntry, messages: ReadonlyArray<UIMessag
 
 const folded = new WeakMap<UIMessage, string>();
 
-/** O texto que a busca lê. Dos comandos que foram com o pedido entra o que o cartão mostra fechado, não o resultado. */
+/** O texto que a busca lê. Dos comandos que foram com o pedido entra o que o cartão mostra fechado, não o resultado; da tela atual, nada. */
 function searchable(message: UIMessage): string {
   const whole = messageText(message);
   if (message.role !== "user") return panelsAsText(whole);
-  const { text, results } = splitCommandResults(whole);
-  return [text, ...results.map((r) => r.command)].join("\n");
+  const { text: sent, results } = splitCommandResults(whole);
+  const { text } = splitScreen(sent);
+  const note = daemonNote(text);
+  const own = !note ? [text] : note.note === "answer" ? [note.question, note.text] : [note.text, outcomeText(text)];
+  return [...own, ...results.map((r) => r.command)].join("\n");
 }
 
 /** As mensagens cujo texto (pedidos e respostas) tem `query`, na ordem da conversa. */

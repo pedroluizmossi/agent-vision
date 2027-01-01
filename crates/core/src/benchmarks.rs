@@ -150,13 +150,21 @@ fn read_model(item: &Value) -> Option<ModelBenchmark> {
 }
 
 /// Remove prefixo de provedor (`anthropic/`), sufixo de contexto (`[1m]`), tag (`:thinking`) e a data
-/// no fim (`-20251001` ou `-2024-08-06`).
-fn strip_model_decorations(raw: &str) -> &str {
+/// no fim (`-20251001` ou `-2024-08-06`). Também o que o Bedrock (`us.anthropic.claude-…-v1:0`) e o Vertex (`claude-…@20250805`)
+/// põem em volta do nome.
+pub(crate) fn strip_model_decorations(raw: &str) -> &str {
     let s = raw.trim();
     let s = s.rsplit_once('/').map_or(s, |(_, tail)| tail);
     let s = s.split('[').next().unwrap_or(s);
-    let s = s.split(':').next().unwrap_or(s);
+    let s = s.split([':', '@']).next().unwrap_or(s);
     let s = s.trim();
+    let s = match s.rsplit_once("anthropic.") {
+        Some((_, model)) => match model.rsplit_once("-v") {
+            Some((name, version)) if !version.is_empty() && version.bytes().all(|b| b.is_ascii_digit()) => name,
+            _ => model,
+        },
+        None => s,
+    };
     if s.len() > 11 && s.is_char_boundary(s.len() - 11) {
         let (base, tail) = s.split_at(s.len() - 11);
         if tail.starts_with('-') && is_iso_date(&tail[1..]) {
@@ -407,6 +415,11 @@ mod tests {
         assert_eq!(slug_of(&index, "anthropic/claude-opus-5-5[1m]", None), Some("claude-opus-5-5"));
         assert_eq!(slug_of(&index, "claude-haiku-4-5-20251001", None), Some("claude-haiku-4-5"));
         assert_eq!(slug_of(&index, "claude-haiku-4-5-2025-10-01", None), Some("claude-haiku-4-5"));
+
+        // Bedrock e Vertex.
+        assert_eq!(slug_of(&index, "us.anthropic.claude-haiku-4-5-20251001-v1:0", None), Some("claude-haiku-4-5"));
+        assert_eq!(slug_of(&index, "bedrock/global.anthropic.claude-opus-5-5[1m]", None), Some("claude-opus-5-5"));
+        assert_eq!(slug_of(&index, "claude-haiku-4-5@20251001", None), Some("claude-haiku-4-5"));
 
         // Alias do Claude Code (`opus` com displayName `Opus 5.5`)
         assert_eq!(slug_of(&index, "opus", Some("Opus 5.5")), Some("claude-opus-5-5"));

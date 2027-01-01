@@ -10,12 +10,14 @@ import { useTargetMenu } from "@/lib/actions";
 import { PluginMenuItems } from "../PluginActions";
 import i18n from "@/lib/i18n";
 
-export async function copyText(text: string, success = "task.copied") {
+export async function copyText(text: string, success = "task.copied"): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     toast.success(i18n.t(success));
+    return true;
   } catch (error) {
     toast.error(i18n.t("sidebar.copyError"), { description: String(error) });
+    return false;
   }
 }
 

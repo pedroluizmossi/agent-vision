@@ -70,6 +70,9 @@ function draftOf(input: ConnectionInput | null): Draft {
   };
 }
 
+/** Os campos que dizem qual é o servidor: o resultado de um teste só vale para eles. */
+const serverOf = (d: Draft) => JSON.stringify([d.kind, d.url, d.command, d.env, d.cwd]);
+
 /** O que vai para o daemon (ele valida e normaliza). */
 function inputOf(d: Draft, note: string | null = null): ConnectionInput {
   let credential: Credential | null = null;
@@ -130,7 +133,10 @@ function ConnectionDialogForm({ editing, onClose }: { editing: Connection | null
   const [approved, approve] = useState("");
   const destination = JSON.stringify([draft.name, draft.kind, draft.url, draft.command, draft.env, draft.cwd, draft.credVault, draft.target, draft.header, draft.envVar]);
   const blocked = draft.cred === "vault" && (!draft.credVault || approved !== destination);
-  const [tested, setTested] = useState<ConnectionTestResult | null>(null);
+  // As ferramentas testadas são do servidor de antes: marcá-las gravaria nomes que o novo não tem. O teste pode
+  // demorar, e o endereço mudar antes da resposta.
+  const [lastTest, setLastTest] = useState<{ server: string; result: ConnectionTestResult } | null>(null);
+  const tested = lastTest?.server === serverOf(draft) ? lastTest.result : null;
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
   // Uma credencial que veio sem segredo na importação perde o aviso quando o usuário define uma.
@@ -138,8 +144,9 @@ function ConnectionDialogForm({ editing, onClose }: { editing: Connection | null
 
   const runTest = async () => {
     setError(null);
+    const server = serverOf(draft);
     try {
-      setTested(await test.mutateAsync(inputOf(draft)));
+      setLastTest({ server, result: await test.mutateAsync(inputOf(draft)) });
     } catch (e) {
       setError(e instanceof Error ? e.message : t("connections.testError"));
     }
@@ -188,10 +195,7 @@ function ConnectionDialogForm({ editing, onClose }: { editing: Connection | null
               value={null}
               onValueChange={(id) => {
                 const entry = catalog.find((e) => e.id === id);
-                if (entry) {
-                  setDraft(draftOf(entry.input));
-                  setTested(null);
-                }
+                if (entry) setDraft(draftOf(entry.input));
               }}
               items={catalog.map((e) => ({ value: e.id, label: e.label }))}
             >

@@ -12,11 +12,8 @@ const HEADER: [&str; 42] = [
 
 fn value<T: std::fmt::Display>(value: Option<T>) -> String { value.map(|v| v.to_string()).unwrap_or_default() }
 fn at(value: Option<DateTime<Utc>>) -> String { value.map(|v| v.to_rfc3339()).unwrap_or_default() }
-fn label(value: Option<&str>) -> String {
-    let value = value.unwrap_or_default();
-    // Planilhas não devem interpretar rótulos, IDs vindos da CLI ou nomes de modelos como fórmulas.
-    if value.trim_start_matches(' ').starts_with(['=', '+', '-', '@', '\t', '\r', '\n']) { format!("'{value}") } else { value.to_owned() }
-}
+/// Rótulos, IDs vindos da CLI e nomes de modelos.
+fn label(value: Option<&str>) -> String { crate::export::csv_text(value.unwrap_or_default()) }
 
 fn row(out: &mut String, fields: [&str; HEADER.len()], sep: char) {
     for (i, field) in fields.into_iter().enumerate() {

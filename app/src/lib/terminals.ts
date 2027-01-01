@@ -4,8 +4,9 @@ import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
 import { api, type AgentKind, type TerminalInfo, type TerminalTarget } from "@/api";
 import { panel } from "@/lib/bottom-panel";
-import { taskCommandsQuery } from "@/lib/command-results";
+import { refreshTaskCommands } from "@/lib/command-results";
 import { useUserSettings } from "@/lib/settings-context";
+import { DEFAULT_SETTINGS } from "@/lib/user-settings";
 
 export const terminalsQuery = queryOptions({
   queryKey: ["terminals"],
@@ -22,35 +23,53 @@ export function useOpenPanelTerminal() {
 /** O último terminal que rodou um comando de cada conversa. Só em memória: quem confere se ele serve é o daemon. */
 const lastUsed = new Map<string, string>();
 
+/** Os blocos executados nesta janela: só ela abre o terminal quando o comando precisa do usuário. */
+const startedHere = new Set<string>();
+export const wasStartedHere = (block: string) => startedHere.has(block);
+
+/** Mostra a aba de um terminal e leva o foco para ele. Uma aba já montada não pega o foco sozinha. */
+export function revealTerminal(id: string) {
+  panel.openTerminal(id);
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-terminal="${id}"] textarea`)?.focus());
+}
+
 /**
- * Roda um comando da conversa no terminal dela e mostra a aba: a ativa, a última que a conversa usou ou outra na pasta. O
- * daemon escolhe entre as que estão livres e abre uma nova se não houver. O resultado vai ao
- * agent quando o comando acaba ou com a próxima mensagem, conforme a preferência.
+ * Roda um comando da conversa no terminal dela: o da aba ativa, o último que a conversa usou ou outro na pasta. O daemon escolhe
+ * entre os que estão livres e abre um novo se não houver. O resultado aparece embaixo de `block` e vai ao agent quando o comando
+ * acaba ou com a próxima mensagem, conforme a preferência. O terminal só aparece com a preferência ligada, com `reveal` ou sem
+ * uma conversa que mostre o resultado.
  */
 export function useRunInTerminal(conversation: string) {
   const show = useShowPanelTerminal();
   const qc = useQueryClient();
-  const { commandResults, commandResultsWhen, messageDuringTurn } = useUserSettings();
-  return async (cwd: string, command: string) => {
-    const report = conversation && commandResults !== "off" ? {
-      task_id: conversation, max_chars: Number(commandResults), auto: commandResultsWhen === "done", enter_turn: messageDuringTurn === "enter",
+  const { commandResults, commandResultsWhen, messageDuringTurn, openTerminalOnRun } = useUserSettings();
+  return async (cwd: string, command: string, { block, reveal = false }: { block: string; reveal?: boolean }) => {
+    const hold = commandResults === "off";
+    const report = conversation ? {
+      task_id: conversation, max_chars: Number(hold ? DEFAULT_SETTINGS.commandResults : commandResults), auto: !hold && commandResultsWhen === "done",
+      enter_turn: messageDuringTurn === "enter", hold, block,
     } : null;
+    // Antes do pedido: a senha pode ser pedida antes de a resposta chegar.
+    startedHere.add(block);
     const terminals = [...new Set([panel.activeTerminal(), lastUsed.get(conversation)])].filter((id) => id != null);
-    const used = await show(api.runInTerminal({ cwd, command, terminals, cols: 120, rows: 24, ...(report && { report }) }));
+    const used = await show(api.runInTerminal({ cwd, command, terminals, cols: 120, rows: 24, ...(report && { report }) }), openTerminalOnRun || reveal || !report);
     if (used) lastUsed.set(conversation, used.id);
-    if (used && report) await qc.invalidateQueries({ queryKey: taskCommandsQuery(conversation).queryKey });
+    if (used && report) await refreshTaskCommands(qc, conversation);
   };
 }
 
-/** Mostra na aba do painel o terminal que o daemon devolver, ou o aviso de erro. */
+/** Mostra na aba do painel o terminal que o daemon devolver, a menos que `reveal` diga que não, ou o aviso de erro. */
 function useShowPanelTerminal() {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  return (opening: Promise<TerminalInfo>): Promise<TerminalInfo | null> =>
+  return (opening: Promise<TerminalInfo>, reveal = true): Promise<TerminalInfo | null> =>
     opening
       .then(async (terminal) => {
-        await qc.invalidateQueries({ queryKey: terminalsQuery.queryKey });
-        panel.openTerminal(terminal.id);
+        const listed = qc.invalidateQueries({ queryKey: terminalsQuery.queryKey });
+        if (reveal) {
+          await listed;
+          panel.openTerminal(terminal.id);
+        }
         return terminal;
       })
       .catch((e: Error) => {

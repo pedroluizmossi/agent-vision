@@ -26,6 +26,11 @@ pub fn open_url(url: String) -> Result<(), String> {
     if !valid(&url) {
         return Err("endereço não permitido".into());
     }
+    open(url.as_ref()).map_err(|e| format!("não foi possível abrir o navegador: {e}"))
+}
+
+/// Entrega um endereço ou uma pasta ao programa padrão do sistema. Quem chama confere o alvo antes.
+pub(crate) fn open(target: &std::ffi::OsStr) -> std::io::Result<()> {
     #[cfg(target_os = "linux")]
     let mut command = Command::new("xdg-open");
     #[cfg(target_os = "windows")]
@@ -39,7 +44,7 @@ pub fn open_url(url: String) -> Result<(), String> {
         };
     }
     command
-        .arg(&url)
+        .arg(target)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -48,7 +53,6 @@ pub fn open_url(url: String) -> Result<(), String> {
         .map(|mut child| {
             std::thread::spawn(move || child.wait());
         })
-        .map_err(|e| format!("não foi possível abrir o navegador: {e}"))
 }
 
 #[cfg(test)]

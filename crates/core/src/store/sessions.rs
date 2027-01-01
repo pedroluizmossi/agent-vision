@@ -91,10 +91,12 @@ impl Store {
             usage::record_session_chunk(&tx, agent, id, cwd, file, pricing, update)?;
         }
         usage::refresh_session_relation(&tx, agent, id, file)?;
-        if reset || file.skipped {
+        if reset {
             forget_session(&tx, agent, id)?;
         }
-        if !file.skipped && !comms.is_empty() {
+        // Da sessão de uma tarefa fica só o que ela trocou com outras sessões: o resto o log da tarefa já conta.
+        let between: Vec<_> = comms.iter().filter(|e| !file.skipped || (file.parent.is_none() && e.between_sessions(agent))).collect();
+        if !between.is_empty() {
             let next: i64 = tx.query_row(
                 "SELECT COALESCE(MAX(seq), 0) + 1 FROM comms_events WHERE agent = ?1 AND session = ?2",
                 params![agent.as_str(), id],
@@ -105,7 +107,7 @@ impl Store {
                 "INSERT OR IGNORE INTO comms_events (agent, session, seq, kind, key, aux, at, data)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             )?;
-            for (i, event) in comms.iter().enumerate() {
+            for (i, event) in between.into_iter().enumerate() {
                 insert.execute(params![
                     agent.as_str(),
                     id,
@@ -316,7 +318,7 @@ impl Store {
              )
              SELECT f.agent, f.id, f.path, f.cwd, f.title, f.size, f.mtime, f.parent, f.root
              FROM hot JOIN session_files f ON f.agent = hot.agent AND f.id = hot.id
-             WHERE f.skipped = 0",
+             WHERE f.skipped = 0 OR (f.agent = 'claude_code' AND f.parent IS NULL)",
         )?;
         let rows = stmt.query_map([since_mtime], |r| {
             Ok((

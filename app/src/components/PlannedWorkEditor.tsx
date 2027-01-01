@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
@@ -13,9 +13,11 @@ import { PencilIcon, PlusIcon } from "lucide-react";
 import { api, type PlannedWorkChildInput, type PlannedWorkFields, type PlannedWorkItem, type PlannedWorkKind, type Project } from "@/api";
 import { PARENT_KIND, saveWork, usePlannedWork, WORK_KINDS } from "@/lib/planned-work";
 import { criteriaLines, MAX_NEW_WORK_ITEMS, type WorkProposal } from "@/lib/planned-work-assistant";
-import { PlannedWorkAssistant } from "./PlannedWorkAssistant";
 import { PlannedWorkChildren, type WorkChildDraft } from "./PlannedWorkChildren";
 import { WorkItemInsights } from "./WorkItemInsights";
+
+// Traz o Markdown da conversa: só carrega com o editor aberto.
+const PlannedWorkAssistant = lazy(() => import("./PlannedWorkAssistant").then((m) => ({ default: m.PlannedWorkAssistant })));
 
 interface EditorProps {
   parentItem?: PlannedWorkItem;
@@ -309,7 +311,7 @@ function EditorForm({ projectId, item, parentItem, items, open, onSaved, questio
   return (
     <div className="grid gap-4 lg:h-[min(70dvh,44rem)] lg:min-h-0 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)]">
       {form}
-      <PlannedWorkAssistant open={open} projectId={projectId} itemId={item?.id} items={items} apply={apply} draft={draft} initialQuestion={question} />
+      <Suspense><PlannedWorkAssistant open={open} projectId={projectId} itemId={item?.id} items={items} apply={apply} draft={draft} initialQuestion={question} /></Suspense>
     </div>
   );
 }

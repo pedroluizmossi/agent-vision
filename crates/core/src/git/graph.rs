@@ -160,8 +160,8 @@ pub fn history(path: &Path, scope: Scope, limit: usize, known: Option<&str>) -> 
         commits.push(GraphCommit {
             id: commit.id().to_string(),
             parents: commit.parent_ids().map(|id| id.to_string()).collect(),
-            summary: commit.summary().ok().flatten().unwrap_or_default().to_owned(),
-            author: commit.author().name().unwrap_or_default().to_owned(),
+            summary: commit.summary_bytes().map(lossy).unwrap_or_default(),
+            author: lossy(commit.author().name_bytes()),
             time: time(&commit),
             refs: refs.remove(&commit.id()).unwrap_or_default(),
         });
@@ -181,6 +181,11 @@ fn main_branch(repo: &Repository, upstream: Option<&str>, remotes: &BTreeMap<Str
         .into_iter()
         .chain(["main", "master", "develop"].map(|name| format!("{remote}/{name}")))
         .find(|name| remotes.contains_key(name))
+}
+
+/// Um texto do git, que pode ter sido gravado em outra codificação (ISO-8859-1 nos repositórios antigos).
+fn lossy(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
 }
 
 fn time(commit: &Commit<'_>) -> DateTime<Utc> {
@@ -235,8 +240,8 @@ pub fn commit_detail(path: &Path, id: &str) -> Result<Option<CommitDetail>, GitE
     Ok(Some(CommitDetail {
         id: commit.id().to_string(),
         parents: commit.parent_ids().map(|id| id.to_string()).collect(),
-        message: String::from_utf8_lossy(commit.message_bytes()).trim().to_owned(),
-        author: commit.author().name().unwrap_or_default().to_owned(),
+        message: lossy(commit.message_bytes()).trim().to_owned(),
+        author: lossy(commit.author().name_bytes()),
         email: commit.author().email().unwrap_or_default().to_owned(),
         time: time(&commit),
         files,
@@ -316,6 +321,20 @@ mod tests {
         commit(&repo, "heads/main", "b", &[first], 300);
         let moved = history(dir.path(), Scope::Current, 100, Some(&got.tips)).unwrap().unwrap();
         assert_eq!(moved.commits.unwrap().len(), 3);
+    }
+
+    #[test]
+    fn historico_mostra_o_commit_gravado_em_outra_codificacao() {
+        let (dir, repo) = repo();
+        let first = commit(&repo, "heads/main", "a", &[], 100);
+        let tree = repo.find_commit(first).unwrap().tree_id();
+        let mut raw = format!("tree {tree}\nparent {first}\n").into_bytes();
+        raw.extend(b"author Jo\xe3o <j@x> 200 +0000\ncommitter Jo\xe3o <j@x> 200 +0000\nencoding ISO-8859-1\n\nCorre\xe7\xe3o do login\n");
+        let id = repo.odb().unwrap().write(git2::ObjectType::Commit, &raw).unwrap();
+        repo.reference("refs/heads/main", id, true, "").unwrap();
+        let got = &history(dir.path(), Scope::Current, 100, None).unwrap().unwrap().commits.unwrap()[0];
+        assert_eq!((got.summary.as_str(), got.author.as_str()), ("Corre\u{fffd}\u{fffd}o do login", "Jo\u{fffd}o"));
+        assert_eq!(commit_detail(dir.path(), &id.to_string()).unwrap().unwrap().author, "Jo\u{fffd}o");
     }
 
     #[test]

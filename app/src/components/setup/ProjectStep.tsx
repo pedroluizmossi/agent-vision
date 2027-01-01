@@ -136,7 +136,7 @@ function ProjectDetection({ project }: { project: Project }) {
           ok={remotes.length > 0}
           text={remotes.length > 0
             ? remotes.map((r) => t("setup.project.remote", { name: r.name, label: r.label })).join(" · ")
-            : t("setup.project.noRemote")}
+            : t(integrations.isError ? "setup.project.remoteUnknown" : "setup.project.noRemote")}
         />
       </ul>
     </section>

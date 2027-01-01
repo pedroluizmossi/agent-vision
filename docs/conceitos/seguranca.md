@@ -73,7 +73,7 @@ Decisão: [ADR 0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-iden
 - **`GET /api/mcp-app-frame` é livre**, pelo mesmo motivo: é a casca fixa em que a interface de um plugin ou servidor MCP
   (`ui://`) roda, sem rede, sem armazenamento e sem o token. A interface só chama ferramentas da fonte que a serviu, e só as que a
   fonte não reservou ao modelo. Um link ou uma mensagem que ela proponha espera o seu clique.
-- **`GET /api/health` é livre**: sem o token, só responde `ok` e a versão; com ele, o resto.
+- **`GET /api/health` é livre**: sem o token, só responde `ok`, a versão e, enquanto o daemon para, `stopping`; com ele, o resto.
 - **Token por tarefa no MCP.** `/mcp/{task}` só aceita o token daquela tarefa, criado quando o turno
   abre e descartado quando ele acaba (e no desligamento), só em memória. A tarefa aberta no terminal
   também abre um turno: o token vale enquanto o processo do terminal estiver vivo e cai quando ele sai
@@ -103,7 +103,7 @@ daemon para garantir isso.
 | Quem | Credencial | Alcance |
 | ---- | ---------- | ------- |
 | Usuário (app, CLI `av`) | Token mestre | Tudo. |
-| Sistema externo | Token com escopo (`avt_...`) | Só as rotas dos escopos dele e `GET /api/health` (que, sem o mestre, mostra só `ok` e a versão). |
+| Sistema externo | Token com escopo (`avt_...`) | Só as rotas dos escopos dele e `GET /api/health` (que, sem o mestre, mostra só o básico). |
 | Tarefa (a CLI do agent) | Token da tarefa | Só `/mcp/{id daquela tarefa}`. |
 | Plugin | Nenhum segredo: o hospedeiro de plugins chama o roteador dentro do processo | Só as rotas dos escopos aprovados ao ligar, com teto de autonomia nas tarefas (ver [abaixo](#o-que-um-plugin-alcança)). |
 
@@ -150,15 +150,15 @@ continuam confiáveis dentro da autonomia escolhida.
 
 - **Abrir no editor** (`crates/daemon/src/editor.rs`) só abre pastas de tarefas e projetos que o
   daemon conhece, pelo id, nunca um caminho vindo do cliente.
-- O **terminal** com shell solto só abre em pastas de projetos cadastrados ou de worktrees de tarefas
-  (`known_dir` em `routes/terminals.rs`; outra pasta responde 403).
-- **Executar no terminal**, nos blocos de comando da conversa, escreve nesses shells, com a mesma trava, e só num que esteja
+- O **terminal** com shell solto só abre em pastas de projetos cadastrados, de worktrees de tarefas ou na das conversas do
+  Assistente (`known_dir` em `routes/terminals.rs`; outra pasta responde 403).
+- **Executar**, nos blocos de comando da conversa, escreve nesses shells, com a mesma trava, e só num que esteja
   parado no prompt. O comando é texto do
   agent e roda com o seu usuário, por isso só sai com o seu clique, e só o token mestre abre terminais: nenhuma ferramenta de
   agent, token de tarefa, token com escopo ou plugin chega a essa rota. O app recusa texto com marcas bidirecionais ou
   caracteres invisíveis, que mostrariam um comando e rodariam outro. O resultado [vai ao
-  agent](../guias/app/terminais.md#o-agent-recebe-o-resultado) só com uma mensagem sua, depois do filtro de segredos e marcado
-  como dado.
+  agent](../guias/app/terminais.md#o-agent-recebe-o-resultado) depois do filtro de segredos e marcado como dado, sozinho ou com a sua
+  próxima mensagem, conforme a preferência. O aviso do barramento de que um comando mudou leva só o id da conversa, nunca a saída.
 - Os **arquivos da tarefa e do projeto** (`crates/daemon/src/files.rs`) só permitem leitura dentro da
   pasta, sem seguir links simbólicos, com tamanho e quantidade de entradas limitados (ver
   [Arquivos da tarefa](../guias/arquivos-da-tarefa.md)). `resolve-source` confere o caminho com as
@@ -410,7 +410,7 @@ O sandbox limita o **processo** do plugin; o que ele faz **pela API** segue outr
 - **Criar tarefas é executar código fora do sandbox.** Com `tasks:write`, o agent que o plugin dispara
   roda como você, com a autonomia pedida. Por isso o plugin tem um **teto de autonomia**
   (`max_autonomy`, aprovado junto) que vale no envio, no reenvio, na mensagem que continua uma tarefa, no
-  modelo e na sessão continuada, inclusive para tarefas acima do teto que não são dele; e só cria ou
+  começar agora de uma agendada, no modelo e na sessão continuada, inclusive para tarefas acima do teto que não são dele; e só cria ou
   continua tarefas **dentro de projetos cadastrados**. Com `full`, o agent roda sem sandbox nem
   aprovações: aprovar `full` num plugin é dar a ele o que um agent `full` faz.
 - **Age sobre qualquer tarefa do escopo.** Não há posse: com `tasks:write` ele cancela ou anota qualquer
@@ -432,7 +432,7 @@ O sandbox limita o **processo** do plugin; o que ele faz **pela API** segue outr
 Uma tarefa só alcança as próprias subtarefas, e a autonomia de uma subtarefa nunca passa da do pai.
 Uma tarefa que só lê não recebe as ferramentas de delegação nem consegue chamá-las pelo nome. Uma
 [orquestração direta](../guias/app/assistente.md#orquestração-direta) fica nessa condição até você aprovar o plano, e o token dela
-não alcança a rota que aprova. Ver
+não alcança a rota que aprova. O mesmo vale para o que um [bot](../guias/app/bots.md#pedidos-de-aprovação) pede a você: só o token mestre lista e responde. Ver
 [Orquestração](../guias/orquestracao.md) e [MCP](../referencia/mcp.md).
 
 ### Autonomia total

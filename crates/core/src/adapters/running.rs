@@ -261,6 +261,7 @@ fn keep_tail(text: &mut String) -> bool {
 pub(crate) fn plain(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut line = 0;
+    let mut back = 0;
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
@@ -282,9 +283,19 @@ pub(crate) fn plain(text: &str) -> String {
             '\n' => {
                 out.push('\n');
                 line = out.len();
+                back = 0;
             }
+            // O `\b` do spinner (`|\b/\b-`) só volta: quem apaga é o texto que vem depois.
+            '\u{8}' => back += 1,
             c if c.is_control() && c != '\t' => {}
-            c => out.push(c),
+            c => {
+                for _ in 0..std::mem::take(&mut back) {
+                    if c != '\t' && out.len() > line {
+                        out.pop();
+                    }
+                }
+                out.push(c);
+            }
         }
     }
     out
@@ -402,6 +413,7 @@ mod tests {
     #[test]
     fn texto_como_ficou_na_tela() {
         assert_eq!(plain("\u{1b}[32mok\u{1b}[0m\r\n10%\r50%\r100%\nfim\r"), "ok\n100%\nfim");
+        assert_eq!(plain("baixando |\u{8}/\u{8}-\u{8}ok\n\u{8}fim 10%\u{8}\u{8}\u{8}99%"), "baixando ok\nfim 99%");
         assert_eq!(plain("\u{1b}[1mok\u{1b}(B\u{1b}[m fim"), "ok fim");
         assert_eq!(plain("\u{1b}]0;titulo\u{7}a\u{1b}]8;;x\u{1b}\\b\u{8}\tc"), "ab\tc");
     }

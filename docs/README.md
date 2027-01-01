@@ -12,7 +12,7 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 
 - [Instalação](comecar/instalacao.md): requisitos, compilar a CLI e o app, binários prontos.
 - [Primeira tarefa](comecar/primeira-tarefa.md): do zero até uma tarefa concluída, pela CLI e pelo app.
-- [Daemon e app](comecar/daemon-e-app.md): daemon separado ou embutido no app, e só a UI no navegador.
+- [Daemon e app](comecar/daemon-e-app.md): quem sobe o daemon, o que continua quando você fecha o app, os logs, e só a UI no navegador.
 - [Windows](comecar/windows.md): instalar e rodar no Windows nativo, e o que muda em relação ao Linux.
 
 ## Guias
@@ -92,7 +92,7 @@ está em [`diagramas/README.md`](diagramas/README.md).
 ## Contribuir
 
 - [Desenvolvimento](contribuir/desenvolvimento.md) · [Pull requests](contribuir/pull-requests.md) · [Testes](contribuir/testes.md) · [Release](contribuir/release.md) ·
-  [Consumo de CPU e memória](contribuir/consumo-de-recursos.md)
+  [Consumo de CPU e memória](contribuir/consumo-de-recursos.md) · [Medição das esperas](contribuir/medicao-das-esperas.md)
 - [Pacotes visuais do Mundo](contribuir/pacotes-visuais.md)
 - [Adicionar um agent](contribuir/adicionar-agent.md) ·
   [Adicionar um perfil de serviço](contribuir/adicionar-perfil-de-servico.md)

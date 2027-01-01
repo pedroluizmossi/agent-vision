@@ -88,6 +88,24 @@ background_subagents?: number | null, desktop?: ClaudeDesktop | null, };
  */
 export type AgendaEntry = { schedule_id: string, at: string, };
 
+export type AgentHelpers = { 
+/**
+ * Avisa o agent do que mudou em volta da conversa ([`crate::turn_notes`]).
+ */
+turn_notes: boolean, 
+/**
+ * Continua sozinho a conversa que parou no limite do plano, quando ele renova. Gasta do plano sem um pedido na hora.
+ */
+resume_on_limit: boolean, 
+/**
+ * O agent pode sugerir uma tarefa fora do pedido (`suggest_task`).
+ */
+suggest_tasks: boolean, 
+/**
+ * O agent fecha um trabalho de várias etapas com o resumo e os próximos passos (`wrap_up`).
+ */
+wrap_up: boolean, };
+
 export type AgentInfo = { kind: AgentKind, label: string, binary: string, 
 /**
  * O que o daemon procura: o valor de `env_var`, quando definida, ou o nome padrão (`binary`). Fica
@@ -182,7 +200,11 @@ handback: boolean,
 /**
  * O que a mensagem é numa árvore de tarefas do av (ADR 0026); `None` no resto.
  */
-tag?: MessageTag, sent_at: string | null, delivered_at: string | null, read_at: string | null, };
+tag?: MessageTag, 
+/**
+ * O assistente ou o bot que a escreveu em nome do usuário (ADR 0114). `from` é a conversa dele, que pode ser de outra árvore.
+ */
+author?: MessageAuthor, sent_at: string | null, delivered_at: string | null, read_at: string | null, };
 
 /**
  * Uma pergunta do agent ao usuário. As opções são as letras A, B, C..., na ordem.
@@ -208,6 +230,10 @@ reason?: string, state: QuestionState,
  * A resposta do usuário, ou o motivo de o agent ter desistido.
  */
 answer?: string, 
+/**
+ * Quem escreveu a resposta, se não foi o usuário (ADR 0114).
+ */
+author?: MessageAuthor, 
 /**
  * A mensagem da fila que leva a resposta, se ela não saiu na hora e não tem nada além do que está em `answer`.
  */
@@ -245,7 +271,11 @@ reason?: string,
 /**
  * O que a execução devolveu, ou o erro.
  */
-result?: string, decided_by?: DecidedBy, created_at: string, decided_at?: string, };
+result?: string, decided_by?: DecidedBy, created_at: string, decided_at?: string, 
+/**
+ * Até quando espera o clique. Sem ele, [`action_ttl`] a partir do pedido.
+ */
+expires_at?: string, };
 
 /**
  * Quanto o assistente faz sem perguntar.
@@ -279,6 +309,8 @@ path: string,
  */
 mime: string, };
 
+export type AuthorKind = "assistant" | "bot" | "other";
+
 /**
  * Quanto o agent pode agir sozinho (ADR 0050). Cada adapter traduz para as flags da sua CLI. A ordem das variantes
  * é a do poder: uma subtarefa nunca passa da autonomia de quem a delegou.
@@ -292,6 +324,26 @@ export type Autonomy = "read_only" | "full";
  * Rosto de um preset ou de um bot. Sem avatar, o app sorteia uma arte pelo nome (sempre a mesma).
  */
 export type Avatar = { "kind": "art", id: string, } | { "kind": "icon", icon: string, color: string, } | { "kind": "image", id: string, };
+
+/**
+ * A escolha do usuário (chave `awake` em `settings`).
+ */
+export type AwakeSettings = { enabled: boolean, 
+/**
+ * Também com a bateria descarregando.
+ */
+on_battery: boolean, };
+
+export type AwakeState = "holding" | "idle" | "battery" | "off" | "unavailable";
+
+/**
+ * `GET /api/awake`.
+ */
+export type AwakeStatus = { settings: AwakeSettings, state: AwakeState, 
+/**
+ * O motivo de `unavailable`, quando o sistema deu um.
+ */
+reason: string | null, };
 
 /**
  * Um comando em segundo plano visto por dentro (`GET /api/tasks/{id}/background/{task_id}`).
@@ -514,7 +566,7 @@ recent: Array<RecentRun>, };
 export type BotTrigger = { id: string, event: TriggerEvent, enabled: boolean, action: TriggerAction, 
 /**
  * Pedido da execução (ação `run`); aceita `{{bot.name}}` e `{{project.name}}` e as variáveis do evento: de PR,
- * `{{pull.url}}`, `{{pull.title}}`, `{{pull.number}}` e `{{pull.repo}}`; de tarefa que falhou, `{{task.title}}`,
+ * `{{pull.url}}`, `{{pull.title}}`, `{{pull.number}}` e `{{pull.repo}}`, e nos do CI `{{pull.checks}}`; de tarefa que falhou, `{{task.title}}`,
  * `{{task.id}}` e `{{task.error}}`; de item novo, `{{item.title}}`, `{{item.url}}`, `{{item.id}}` e
  * `{{item.provider}}`; do de um plugin, `{{event.name}}`, `{{event.title}}`, `{{event.url}}` e `{{event.body}}`
  * (`events::expand*`). Vazio: a missão basta.
@@ -537,7 +589,7 @@ export type BotTriggerInput = { id?: string, event: TriggerEvent, enabled?: bool
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "run_defaults_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "packages_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "task_watches", "data": { task_id: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "bots_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "run_defaults_changed" } | { "kind": "preferences_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "packages_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "task_watches", "data": { task_id: string, } } | { "kind": "task_commands", "data": { task_id: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
 
 /**
  * Prazo do cache de prompt de uma conta do Claude Code (ADR 0028), passado à CLI por
@@ -601,6 +653,10 @@ detected: boolean,
  * A pasta tem `projects/` (onde o Claude Code guarda as conversas).
  */
 has_sessions: boolean, 
+/**
+ * O comando que entra nesta conta, para um terminal desta máquina.
+ */
+login: string, 
 /**
  * O statusline da conta repassa os limites do plano ao av ([`crate::statusline`]).
  */
@@ -1067,6 +1123,10 @@ closed_by?: number, title?: string,
  */
 state?: PublishedState, checks?: PullChecks, 
 /**
+ * A branch de onde o PR sai.
+ */
+branch?: string, 
+/**
  * Só de um PR, e só se o provedor diz.
  */
 standing?: PullStanding, size?: PullSize, 
@@ -1246,7 +1306,11 @@ message_id?: string,
 /**
  * A tarefa que delegou esta a mandou no meio do turno (`send`, ADR 0094). Ausente: quem abriu o turno a escreveu.
  */
-from?: string, } | { "type": "rewound", to: number, 
+from?: string, 
+/**
+ * Quem a escreveu, se não foi o usuário nem quem delegou a tarefa. Ausente nas de antes da ADR 0114: não se sabe.
+ */
+author?: MessageAuthor, } | { "type": "turn_notes", notes: Array<TurnNote>, } | { "type": "rewound", to: number, 
 /**
  * Os arquivos que voltaram junto.
  */
@@ -1440,7 +1504,7 @@ weekday: number, hour: number, count: number, };
 /**
  * O que a importação fez.
  */
-export type ImportReport = { presets_created: number, presets_updated: number, projects_updated: number, label_rules_added: number, favorites_added: number, connections_created: number, skills_created: number, links_created: number, links_updated: number, bots_created: number, bots_updated: number, 
+export type ImportReport = { presets_created: number, presets_updated: number, projects_updated: number, label_rules_added: number, favorites_added: number, preferences_added: number, connections_created: number, skills_created: number, links_created: number, links_updated: number, bots_created: number, bots_updated: number, 
 /**
  * Os novos chegam desligados.
  */
@@ -1599,7 +1663,11 @@ appearance: ItemAppearance, };
  */
 export type ItemIcon = "list" | "issue" | "board";
 
-export type ItemKind = { "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, } | { "type": "plugin", path: string, asks: PluginAsks, offers: PluginOffers, 
+export type ItemKind = { "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, } | { "type": "icon", path: string, art: string, 
+/**
+ * O tema que combina com ele, pelo `id` no mesmo pacote. O app oferece, sem aplicar.
+ */
+theme?: string | null, } | { "type": "plugin", path: string, asks: PluginAsks, offers: PluginOffers, 
 /**
  * O que precisa estar instalado no computador, em palavras.
  */
@@ -1699,6 +1767,19 @@ export type LibUse = { lib: string, version: string | null, latest: string | nul
 path: string | null, line: number | null, };
 
 export type LimitDiagnostic = { host: string, limit: number, remaining: number, };
+
+/**
+ * A volta marcada de uma conversa que parou no limite do plano.
+ */
+export type LimitResume = { at: string, 
+/**
+ * Qual volta seguida esta é, sem uma mensagem do usuário no meio, e quantas cabem.
+ */
+attempt: number, max: number, 
+/**
+ * O usuário a pediu nesta conversa: vale mesmo com a opção geral desligada.
+ */
+asked?: boolean, };
 
 /**
  * Situação de uma janela de limite de uso.
@@ -1817,6 +1898,23 @@ conflicts: Array<string>,
  * Arquivos com mudança local no projeto que o merge sobrescreveria.
  */
 local_changes: Array<string>, };
+
+/**
+ * Quem escreveu uma mensagem em nome do usuário (ADR 0114). **Só diz a autoria:** entrega, alcance e aprovação não a leem.
+ */
+export type MessageAuthor = { kind: AuthorKind, 
+/**
+ * A conversa do assistente ou a execução do bot que a mandou. Pode ter sido apagada depois.
+ */
+task: string, 
+/**
+ * O nome dele na hora do envio.
+ */
+name: string, 
+/**
+ * O usuário aprovou o envio com um clique. `false`: o nível do assistente bastou.
+ */
+approved?: boolean, };
 
 /**
  * Estado de uma mensagem, do mais fraco ao mais forte.
@@ -1971,6 +2069,14 @@ turns: number, };
  */
 export type NodeRef = { "kind": "session", agent: AgentKind, id: string, } | { "kind": "task", id: string, };
 
+export type NotedServer = { name: string, 
+/**
+ * Nas palavras da CLI, sem segredos.
+ */
+error?: string, };
+
+export type NotedTask = { id: string, title: string, };
+
 /**
  * Worktree aberta de uma tarefa, com o espaço que ocupa (`GET /api/worktrees`).
  */
@@ -2044,7 +2150,11 @@ export type PackageItem = {
 /**
  * Único no pacote. No app, um item é `<pacote>/<item>`.
  */
-id: string, name: Localized, } & ({ "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, } | { "type": "plugin", path: string, asks: PluginAsks, offers: PluginOffers, 
+id: string, name: Localized, } & ({ "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, } | { "type": "icon", path: string, art: string, 
+/**
+ * O tema que combina com ele, pelo `id` no mesmo pacote. O app oferece, sem aplicar.
+ */
+theme?: string | null, } | { "type": "plugin", path: string, asks: PluginAsks, offers: PluginOffers, 
 /**
  * O que precisa estar instalado no computador, em palavras.
  */
@@ -2126,6 +2236,15 @@ values: unknown,
  * A mensagem da fila que leva a resposta: tirá-la de lá reabre o painel.
  */
 message?: string, at: string, };
+
+/**
+ * O que uma conversa espera do usuário, para a caixa **Aguardando você** (`GET /api/approvals`).
+ */
+export type PendingApproval = { 
+/**
+ * A conversa em que os pedidos aparecem: a do assistente, a que o chamou, a orquestração ou a execução do bot.
+ */
+task: Task, actions: Array<AssistantAction>, };
 
 /**
  * Quem decidiu um pedido de permissão ([`EventKind::PermissionDecision`]).
@@ -2445,6 +2564,13 @@ export type PluginUsageReport = {
  */
 keep_days: number, plugins: Array<PluginUsage>, };
 
+export type Preference = { id: string, text: string, source: PreferenceSource, created_at: string, };
+
+/**
+ * Quem escreveu a preferência. A do assistente entrou com o clique do usuário.
+ */
+export type PreferenceSource = "user" | "assistant";
+
 /**
  * Agent pré-configurado: um papel com CLI, modelo, autonomia e instruções, usado ao delegar
  * pelo app, pela CLI ou por outro agent.
@@ -2518,6 +2644,37 @@ export type PresetUsage = { preset_id: string, tasks: number, failed: number, co
  * Equivalente em API das tarefas feitas em planos por assinatura (não entra em `cost_usd`).
  */
 api_equivalent_usd: number, };
+
+export type Problem = { 
+/**
+ * Único na lista, e o mesmo de uma leitura para a outra.
+ */
+id: string, severity: ProblemSeverity, 
+/**
+ * O problema em português, para quem não traduz o tipo.
+ */
+text: string, 
+/**
+ * O que resolve, o mais indicado primeiro. Vazio: a saída está no texto.
+ */
+remedies: Array<Remedy>, } & ({ "kind": "no_cli" } | { "kind": "cli_configured", agent: AgentKind, name: string, env: string, path: string, } | { "kind": "cli_version", agent: AgentKind, name: string, } | { "kind": "cli_login", agent: AgentKind, name: string, } | { "kind": "tool_configured", provider: IntegrationProvider, name: string, env: string, path: string, } | { "kind": "tool_login", provider: IntegrationProvider, name: string, } | { "kind": "editor_missing", command: string, } | { "kind": "sandbox" } | { "kind": "plugins_failed", plugins: Array<string>, } | { "kind": "plugins_blocked", plugins: Array<string>, } | { "kind": "plugin_usage", plugin: string, name: string, problem: PluginProblem, } | { "kind": "bus_lagged", count: number, } | { "kind": "unknown_lines", count: number, } | { "kind": "benchmarks_stale" } | { "kind": "task_failed", task: string, title: string, agent: AgentKind, cause: FailureKind | null, interrupted: boolean, });
+
+export type ProblemKind = { "kind": "no_cli" } | { "kind": "cli_configured", agent: AgentKind, name: string, env: string, path: string, } | { "kind": "cli_version", agent: AgentKind, name: string, } | { "kind": "cli_login", agent: AgentKind, name: string, } | { "kind": "tool_configured", provider: IntegrationProvider, name: string, env: string, path: string, } | { "kind": "tool_login", provider: IntegrationProvider, name: string, } | { "kind": "editor_missing", command: string, } | { "kind": "sandbox" } | { "kind": "plugins_failed", plugins: Array<string>, } | { "kind": "plugins_blocked", plugins: Array<string>, } | { "kind": "plugin_usage", plugin: string, name: string, problem: PluginProblem, } | { "kind": "bus_lagged", count: number, } | { "kind": "unknown_lines", count: number, } | { "kind": "benchmarks_stale" } | { "kind": "task_failed", task: string, title: string, agent: AgentKind, cause: FailureKind | null, interrupted: boolean, };
+
+/**
+ * A resposta de `GET /api/problems`.
+ */
+export type ProblemReport = { 
+/**
+ * Os erros primeiro; as tarefas que falharam, no fim.
+ */
+problems: Array<Problem>, 
+/**
+ * Quando as CLIs e os logins foram conferidos. `None`: ainda não foram, e a lista não fala deles.
+ */
+checked_at: string | null, };
+
+export type ProblemSeverity = "error" | "warning";
 
 /**
  * O que o app precisa saber de um perfil (`GET /api/service-profiles`).
@@ -2689,7 +2846,11 @@ subtasks: number,
 /**
  * Pularam porque não deu para apagar agora: subtarefa ou revisor rodando, worktree que não saiu.
  */
-skipped: number, dry_run: boolean, };
+skipped: number, dry_run: boolean, 
+/**
+ * Quanto o arquivo do banco encolheu, em bytes.
+ */
+freed_bytes: number, };
 
 export type PublishedState = "open" | "merged" | "closed";
 
@@ -2810,7 +2971,11 @@ enter_turn?: boolean,
 /**
  * A tarefa que delegou esta a mandou com `send` (ADR 0094). O turno que ela abrir, se não couber no de agora, é dela.
  */
-from?: string, };
+from?: string, 
+/**
+ * Quem a escreveu, se não foi o usuário ([`MessageAuthor`]). Não decide nada: só diz de quem é o texto.
+ */
+author?: MessageAuthor, };
 
 /**
  * Uma execução recente de um bot, só o que a lista mostra.
@@ -2859,6 +3024,17 @@ url: string,
  * As notas, em Markdown.
  */
 notes: string, };
+
+export type Remedy = { action: RemedyAction, 
+/**
+ * O comando de `login`, já na conta certa.
+ */
+command?: string, };
+
+/**
+ * O que um cliente pode oferecer. Quem executa é a ação que ele já tem para isso.
+ */
+export type RemedyAction = "login" | "retry" | "edit_retry" | "fresh" | "handoff";
 
 /**
  * O remote do git de um repositório.
@@ -2989,7 +3165,7 @@ account: string | null, };
 /**
  * De onde veio uma execução do bot ([`BotRunInput`]); vai em `meta` `bot.source`.
  */
-export type RunSource = "manual" | "schedule" | "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added" | "plugin_event";
+export type RunSource = "manual" | "schedule" | "pull_opened" | "pull_updated" | "pull_merged" | "checks_failed" | "checks_passed" | "task_failed" | "work_item_added" | "plugin_event";
 
 /**
  * `GET /api/run-defaults`. `saved: false`: o usuário ainda não gravou nenhum (o app manda os que tinha guardado).
@@ -3062,7 +3238,11 @@ kind: string,
 /**
  * Trecho com o que casou entre `\u{2}` e `\u{3}`.
  */
-snippet: string, };
+snippet: string, 
+/**
+ * Numa mensagem do assistente ou de um bot, o nome de quem a escreveu (ADR 0114).
+ */
+author?: string, };
 
 /**
  * Uma tarefa encontrada pela busca (`GET /api/search`), com os trechos que casaram.
@@ -3319,7 +3499,11 @@ presets?: Array<string>,
 /**
  * Projetos que citam a skill (nomes).
  */
-projects?: Array<string>, };
+projects?: Array<string>, 
+/**
+ * Espaços de trabalho que citam a skill (nomes).
+ */
+workspaces?: Array<string>, };
 
 /**
  * Uma skill achada na pasta de uma CLI, que pode ser importada.
@@ -3541,6 +3725,13 @@ export type SubtaskLimits = { max_active: SubtaskLimit, max_depth: SubtaskLimit,
 export type SuggestedMode = "default" | "accept_edits";
 
 /**
+ * O que o usuário faz com uma sugestão aberta.
+ */
+export type SuggestionAction = "start" | "here" | "save" | "dismiss";
+
+export type SuggestionState = "open" | "started" | "here" | "saved" | "dismissed";
+
+/**
  * Aviso de uma sugestão; o app traduz pelo `kind`.
  */
 export type SuggestionWarning = { "kind": "jdk_missing", required: number, found: number | null, };
@@ -3598,6 +3789,14 @@ tokens?: TokenUsage | null,
  * cálculo de `cost_usd`/`api_equivalent_usd` (ver [`crate::cost`]). Vazio nas tarefas antigas.
  */
 usage_by_model?: Array<ModelUsage>, context?: ContextUse, meter?: SessionMeter, 
+/**
+ * Parou no limite do plano e continua sozinha quando ele renovar (ADR 0106).
+ */
+limit_resume?: LimitResume, 
+/**
+ * O que os avisos ao agent comparam e já disseram (ADR 0105).
+ */
+marks?: TurnMarks, 
 /**
  * O provedor do modelo falhou e a CLI está tentando de novo. Some quando o trabalho continua ou o turno acaba.
  */
@@ -3658,6 +3857,14 @@ queue?: Array<QueuedMessage>,
  * [`crate::Store::update_task`], como a fila.
  */
 questions?: Array<AgentQuestion>, 
+/**
+ * As tarefas que o agent sugeriu ao usuário (`suggest_task`). Gravadas só por [`crate::Store::update_task`].
+ */
+suggestions?: Array<TaskSuggestion>, 
+/**
+ * O fecho do último trabalho (`wrap_up`). Gravado só por [`crate::Store::update_task`].
+ */
+wrap_up?: WrapUp, 
 /**
  * Os painéis que o usuário já respondeu, para o app os mostrar travados. Gravados só por [`crate::Store::update_task`].
  */
@@ -3887,7 +4094,11 @@ message_id?: string,
 /**
  * A tarefa que delegou esta a mandou no meio do turno (`send`, ADR 0094). Ausente: quem abriu o turno a escreveu.
  */
-from?: string, } | { "type": "rewound", to: number, 
+from?: string, 
+/**
+ * Quem a escreveu, se não foi o usuário nem quem delegou a tarefa. Ausente nas de antes da ADR 0114: não se sabe.
+ */
+author?: MessageAuthor, } | { "type": "turn_notes", notes: Array<TurnNote>, } | { "type": "rewound", to: number, 
 /**
  * Os arquivos que voltaram junto.
  */
@@ -4214,6 +4425,31 @@ panels?: boolean, };
 export type TaskStatus = "queued" | "running" | "waiting" | "blocked" | "review" | "completed" | "failed" | "cancelled";
 
 /**
+ * Uma tarefa fora do pedido, que o agent notou no caminho.
+ */
+export type TaskSuggestion = { 
+/**
+ * Por tarefa, a partir de 1, sem repetir.
+ */
+number: number, title: string, 
+/**
+ * Por que vale a pena.
+ */
+reason: string, 
+/**
+ * O pedido completo, para quem não viu esta conversa.
+ */
+prompt: string, state: SuggestionState, 
+/**
+ * A tarefa que nasceu dela.
+ */
+task?: string, 
+/**
+ * O item do planejamento que nasceu dela.
+ */
+item?: string, created_at: string, };
+
+/**
  * Projeção de leitura do Início. Desserializada diretamente do JSON de uma tarefa,
  * sem carregar instruções, anexos, fila de mensagens ou histórico de consumo.
  */
@@ -4221,7 +4457,11 @@ export type TaskSummary = { id: string, status: TaskStatus, created_at: string, 
 /**
  * Conversa do Chat: o app abre a tela dela em `/chat`.
  */
-chat?: boolean, role: string | null, source: WorkItemRef | null, preset_id: string | null, after?: string | null, start_at?: string | null, };
+chat?: boolean, role: string | null, source: WorkItemRef | null, preset_id: string | null, 
+/**
+ * Conta do Claude Code em que rodou: se faltou login, é nela que o usuário entra.
+ */
+account?: string | null, after?: string | null, start_at?: string | null, };
 
 /**
  * Cópia de trabalho isolada de uma tarefa (`git worktree` numa branch `av/…`).
@@ -4385,7 +4625,49 @@ export type TriggerAction = "run" | "workflow";
 /**
  * Quando um gatilho dispara.
  */
-export type TriggerEvent = "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added" | "plugin_event";
+export type TriggerEvent = "pull_opened" | "pull_updated" | "pull_merged" | "checks_failed" | "checks_passed" | "task_failed" | "work_item_added" | "plugin_event";
+
+/**
+ * O que a tarefa lembra entre os turnos, para comparar e para não repetir um aviso. Grava quem grava o andamento.
+ */
+export type TurnMarks = { 
+/**
+ * A última branch da pasta que o agent conhece.
+ */
+branch?: string, 
+/**
+ * Os pull requests mesclados já avisados (`host/dono/repo#número`).
+ */
+pulls: Array<string>, 
+/**
+ * Com quem a pasta estava dividida no último aviso.
+ */
+sharing: Array<string>, 
+/**
+ * Os servidores MCP fora do ar já avisados.
+ */
+mcp: Array<string>, 
+/**
+ * Quantas vezes seguidas a conversa voltou sozinha depois do limite do plano (ADR 0106).
+ */
+limit_resumes: number, 
+/**
+ * O último turno foi cortado por uma queda, e o agent ainda não sabe.
+ */
+interrupted: boolean, };
+
+/**
+ * Um aviso, no log e no app.
+ */
+export type TurnNote = { "kind": "pull_merged", 
+/**
+ * `dono/repo`.
+ */
+repo: string, number: number, branch: string, 
+/**
+ * A branch é a da worktree da tarefa, que o agent-vision controla.
+ */
+worktree: boolean, } | { "kind": "branch_changed", from: string, to: string, } | { "kind": "shared_folder", tasks: Array<NotedTask>, } | { "kind": "interrupted", commands: Array<string>, } | { "kind": "mcp_down", servers: Array<NotedServer>, };
 
 export type TurnSetting = "model" | "effort" | "autonomy";
 
@@ -4598,7 +4880,7 @@ export type WaitReason = "schedule" | "dependency" | "slot" | "paused" | "subtas
 export type WarmOutcome = "opened" | "already_open" | "no_slot" | "busy" | "no_session" | "unsupported" | "failed";
 
 /**
- * Uma espera de uma conversa por uma tarefa, um chat ou a queda de um serviço.
+ * Uma espera de uma conversa por uma tarefa, um chat, uma execução de workflow, a queda de um serviço ou os checks de um pull request.
  */
 export type Watch = { id: string, 
 /**
@@ -4606,13 +4888,21 @@ export type Watch = { id: string,
  */
 waiter: string, 
 /**
- * A tarefa; num serviço, a execução dele.
+ * A tarefa; num serviço ou num workflow, a execução dele.
  */
 target: string, 
 /**
  * O alvo é a execução de um serviço.
  */
 service: boolean, 
+/**
+ * O alvo é a execução de um workflow.
+ */
+workflow: boolean, 
+/**
+ * O endereço do pull request, se o alvo são os checks dele; `target` é só um id tirado do endereço.
+ */
+pull: string | null, 
 /**
  * O nome do alvo quando a espera foi pedida: vale também depois de ele ser apagado.
  */
@@ -4631,11 +4921,20 @@ export type WatchItem = { watch: string, target: string, title: string, outcome:
  */
 service: boolean, 
 /**
- * O estado do alvo na hora do aviso. `null`: foi apagado, ou é um serviço.
+ * O alvo é a execução de um workflow.
+ */
+workflow: boolean, 
+/**
+ * O endereço do pull request, se a espera era pelos checks dele.
+ */
+pull?: string, 
+/**
+ * O estado do alvo na hora do aviso. `null`: foi apagado, ou não é uma tarefa.
  */
 status: TaskStatus | null, 
 /**
- * O começo da resposta final do alvo; num serviço, com que código ele saiu.
+ * O começo da resposta final do alvo; num workflow, como acabou cada passo e a última saída; num serviço, com que código ele saiu;
+ * num pull request, a conta dos checks.
  */
 summary: string | null, };
 
@@ -5024,7 +5323,7 @@ resumed_from: string | null,
  */
 origin?: WorkflowRunOrigin | null, 
 /**
- * O agendamento ou o bot que pediu, nas origens `schedule` e `bot`.
+ * O agendamento ou o bot que pediu, nas origens `schedule` e `bot`; na `user`, a conversa do assistente que pediu em nome da pessoa.
  */
 origin_id?: string, 
 /**
@@ -5095,7 +5394,7 @@ resumed_from: string | null,
  */
 origin?: WorkflowRunOrigin | null, 
 /**
- * O agendamento ou o bot que pediu, nas origens `schedule` e `bot`.
+ * O agendamento ou o bot que pediu, nas origens `schedule` e `bot`; na `user`, a conversa do assistente que pediu em nome da pessoa.
  */
 origin_id?: string, 
 /**
@@ -5252,8 +5551,30 @@ repo: string, check: MergeCheck | null,
 error: string | null, };
 
 /**
+ * Se a worktree de uma tarefa nova recebe os arquivos do `.worktreeinclude` do projeto (`Manager::worktree_include`).
+ */
+export type WorktreeIncludeSetting = { enabled: boolean, };
+
+/**
  * Worktrees abertas e pastas na pasta de worktrees que nenhuma tarefa usa mais.
  */
 export type WorktreeReport = { open: Array<OpenWorktree>, orphans: Array<string>, };
 
 export type WorktreeState = "active" | "merged" | "discarded";
+
+/**
+ * O fecho de um trabalho de várias etapas.
+ */
+export type WrapUp = { 
+/**
+ * O que ficou pronto, em uma frase.
+ */
+summary: string, 
+/**
+ * O que o usuário pode pedir em seguida, já escrito como pedido dele.
+ */
+next_steps: Array<string>, 
+/**
+ * O turno que ele fecha (`Task.turns`): o app só o mostra enquanto for o último.
+ */
+turn: number, };

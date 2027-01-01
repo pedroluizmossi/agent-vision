@@ -179,11 +179,20 @@ pub struct Tool {
     pub description: String,
     #[serde(rename = "inputSchema")]
     pub input_schema: Value,
+    /// As anotações do MCP, como `readOnlyHint` ([`Tool::read_only`]).
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub annotations: Value,
 }
 
 impl Tool {
     pub fn new(name: impl Into<String>, description: impl Into<String>, input_schema: Value) -> Self {
-        Self { name: name.into(), description: description.into(), input_schema }
+        Self { name: name.into(), description: description.into(), input_schema, annotations: Value::Null }
+    }
+
+    /// Diz se a ferramenta só consulta. A que diz `false` não chega à tarefa que só lê.
+    pub fn read_only(mut self, only_reads: bool) -> Self {
+        self.annotations = json!({ "readOnlyHint": only_reads });
+        self
     }
 }
 
@@ -526,8 +535,10 @@ impl Context {
     }
 
     fn send(&self, message: &Value) {
+        // Inteira antes de escrever: num cano, cada pedaço do JSON seria uma escrita.
+        let line = format!("{message}\n");
         let mut out = self.shared.out.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = writeln!(out, "{message}");
+        let _ = out.write_all(line.as_bytes());
         let _ = out.flush();
     }
 
@@ -1016,6 +1027,17 @@ mod tests {
     }
 
     #[test]
+    fn protocol_nulo_nao_derruba_o_initialize_e_o_1_1_volta_como_veio() {
+        for (protocol, expected) in [(Value::Null, Value::Null), (json!({ "version": "1.1", "capabilities": [] }), json!({ "version": "1.1", "capabilities": [] }))] {
+            let mut d = Daemon::start(Teimoso);
+            let mut params = init();
+            params["protocol"] = protocol;
+            let reply = d.request(1, "initialize", params);
+            assert!(reply["result"].is_object() && reply["result"]["protocol"] == expected, "{reply}");
+        }
+    }
+
+    #[test]
     fn manipulador_em_panico_responde_com_erro_e_o_laco_continua() {
         let mut d = Daemon::start(Exemplo { seen: Mutex::new(Vec::new()) });
         d.request(1, "initialize", init());
@@ -1025,6 +1047,18 @@ mod tests {
         // O laço segue atendendo.
         let reply = d.request(3, "tools/list", json!({}));
         assert_eq!(reply["result"]["tools"][0]["name"], json!("contar"));
+    }
+
+    #[test]
+    fn a_ferramenta_diz_se_grava_e_cada_mensagem_sai_numa_escrita_so() {
+        let tool = |tool: Tool| serde_json::to_value(tool).unwrap();
+        assert!(tool(Tool::new("a", "b", json!({}))).get("annotations").is_none());
+        assert_eq!(tool(Tool::new("a", "b", json!({})).read_only(false))["annotations"], json!({ "readOnlyHint": false }));
+        let mut d = Daemon::start(Exemplo { seen: Mutex::new(Vec::new()) });
+        d.request(1, "initialize", init());
+        d.send(json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {} }));
+        let written = d.from_plugin.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(written.starts_with(b"{") && written.ends_with(b"}\n"), "{}", String::from_utf8_lossy(&written));
     }
 
     #[test]
@@ -1113,6 +1147,17 @@ mod tests {
         assert_eq!((&reply["id"], &reply["result"]), (&json!(2), &Value::Null), "{reply}");
         // O `run` volta com a entrada ainda aberta.
         d.done.join().unwrap().unwrap();
+    }
+
+    /// A de Python escreve o mesmo que a de Rust. Sem `python3` na máquina, não há o que conferir.
+    #[test]
+    fn a_ferramenta_do_sdk_de_python_e_igual() {
+        let code = "import sys, json; sys.path.insert(0, sys.argv[1])\nimport av_plugin_sdk as sdk\n\
+                    print(json.dumps([sdk.tool('a', 'b', {}), sdk.tool('a', 'b', {}, read_only=False)]))";
+        let run = std::process::Command::new("python3").args(["-B", "-c", code, concat!(env!("CARGO_MANIFEST_DIR"), "/python")]).output();
+        let Some(run) = run.ok().filter(|run| run.status.success()) else { return };
+        let same = [Tool::new("a", "b", json!({})), Tool::new("a", "b", json!({})).read_only(false)];
+        assert_eq!(serde_json::from_slice::<Value>(&run.stdout).unwrap(), serde_json::to_value(same).unwrap());
     }
 
     /// O SDK de Python segue a mesma regra. Sem `python3` na máquina, não há o que conferir.

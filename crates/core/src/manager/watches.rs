@@ -5,16 +5,24 @@
 //!   barramento atrasa o aviso até a próxima volta, e não o perde.
 //! - **A espera não segura a conversa:** ela continua concluída. O alvo não é trabalho dela.
 //! - **A vez é do usuário:** com mensagem na fila, turno aberto, pergunta sem resposta, projeto pausado ou a conversa em falha,
-//!   o aviso espera. Os que ficarem prontos juntos vão num turno só. Cancelar ou encerrar a conversa retira as esperas dela.
+//!   o aviso espera. Os que ficarem prontos juntos vão numa mensagem só. Cancelar ou encerrar a conversa retira as esperas dela.
+//! - **A conversa que já respondeu e só espera um comando em segundo plano** também é avisada (ADR 0113): ela segue `running`, e o
+//!   aviso entra no turno pelo `Runner` ([`Manager::with_watches`]), como a mensagem do usuário e o resultado de uma subtarefa, sem
+//!   derrubar o comando. As travas são as mesmas, e a resposta que terminou numa pergunta segura o aviso.
 //! - **O reenvio automático é o mesmo trabalho:** entre a falha e ele (`Inner.retrying`) o aviso fica guardado, e a espera passa
 //!   para a tarefa nova ([`Manager::retry_settled`]). A marca é só da memória, como o reenvio: um reinício avisa a falha.
 //! - **Só o que a conversa já alcança** ([`Scope`]): o projeto dela, as pastas do espaço que ela recebeu e a própria árvore; a
 //!   conversa do assistente que alcança tudo, qualquer uma. O alvo fora disso responde o mesmo que um que não existe.
-//! - **Nenhum laço gasta sem fim:** duas conversas não esperam uma pela outra, e depois de [`MAX_CHAIN`] turnos seguidos
-//!   abertos por avisos só uma mensagem do usuário libera outra espera.
+//! - **Nenhum laço gasta sem fim:** duas conversas não esperam uma pela outra, e depois de [`MAX_CHAIN`] avisos seguidos
+//!   só uma mensagem do usuário libera outra espera.
 //! - **A queda de um serviço** (ADR 0082): o alcance e o estado do serviço são do daemon (`service_tools.rs`, `service.rs`), que
 //!   registra a espera ([`Manager::watch_service`]) e conta a queda ([`Manager::service_fell`]). O que o usuário ou alguém
 //!   parou não é queda. Depois disso vale tudo o que está aqui: o prazo, a vez do usuário e os limites.
+//! - **Os checks de um pull request** ([`Manager::watch_pull`]): o alvo é um endereço que um provedor reconhece, e só se lê dele. O
+//!   laço chama [`Manager::check_pull_watches`] de tempos em tempos; sem espera aberta, nada é consultado. A primeira falha já avisa.
+//!   Um commit recém-enviado ainda não tem check nenhum: isso só vale como fim depois de [`NO_CHECKS_AFTER`].
+//! - **O fim de uma execução de workflow**: o alvo é o id dela, do projeto da conversa ou pedida por ela. A confirmação que a execução
+//!   pede ao usuário não acorda a conversa: só o fim. O aviso leva como acabou cada passo e a última saída ([`Manager::run_summary`]).
 //! - **O texto do alvo é dado**: título e resposta vão entre `<data>`, com o fecho desarmado.
 
 use std::time::Duration;
@@ -24,26 +32,42 @@ use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
 
 use super::chat::TurnOrigin;
-use super::deliveries::short_summary;
+use super::deliveries::{Mail, short_summary};
 use super::projects::project_of;
 use super::{Manager, ManagerError, MessageOptions, Result};
 use crate::assistant::{self, Reach};
 use crate::model::{BusMessage, DeliveryState, EventKind, Project, ServiceConfig, Task, TaskStatus, WaitReason, Watch, WatchItem, WatchOutcome};
+use crate::bots::PublishedState;
+use crate::conversation_links::{self, ConversationLink, LinkOrigin};
+use crate::providers::pulls::{self, PullView};
+use crate::providers::rules::link_url;
+use crate::providers::{Capability, LinkKind};
 use crate::store::watches::Added;
+use crate::store::WorkflowRunFilter;
+use crate::workflows::{WorkflowRun, WorkflowStepStatus};
 
 /// Prazo de quem não pede um, em minutos.
 const DEFAULT_MINUTES: u32 = 24 * 60;
 /// Maior prazo aceito, em minutos.
 const MAX_MINUTES: u32 = 7 * 24 * 60;
-/// Turnos seguidos que os avisos abrem numa conversa sem mensagem do usuário.
+/// Avisos seguidos que uma conversa recebe sem mensagem do usuário. Os que vão na mesma mensagem contam como um.
 const MAX_CHAIN: u32 = 10;
 /// Avisos que um turno leva de uma vez.
 const PER_TURN: usize = 10;
 /// De quanto em quanto tempo o laço confere os prazos.
 const TICK: Duration = Duration::from_secs(15);
+/// Quanto um pull request pode ficar sem check nenhum antes de isso contar como fim.
+const NO_CHECKS_AFTER: chrono::Duration = chrono::Duration::minutes(3);
+/// De quanto em quanto tempo se consultam os pull requests que alguém espera.
+const PULLS_EVERY: Duration = Duration::from_secs(20);
+/// Pull requests que uma volta consulta.
+const MAX_PULLS: usize = 20;
 /// Tarefas em andamento que `watch_list` mostra.
 const MAX_LISTED: usize = 30;
 const MAX_TITLE: usize = 120;
+/// Passos e caracteres da última saída no aviso do fim de uma execução de workflow.
+const MAX_STEPS: usize = 40;
+const MAX_OUTPUT: usize = 4_000;
 
 /// A resposta de [`Manager::watch`].
 #[derive(Debug)]
@@ -51,6 +75,53 @@ pub enum Watching {
     Waiting(Watch),
     /// O alvo já tinha parado: o aviso é este, e nenhum turno será aberto.
     Already(WatchItem),
+}
+
+/// O pull request que `url` nomeia, com o endereço do jeito que o provedor o escreve.
+fn pull_at(url: &str) -> Result<(ConversationLink, String)> {
+    let found = conversation_links::links_in(url, LinkOrigin::Cited);
+    let [link] = found.as_slice() else {
+        return Err(ManagerError::Invalid("use o endereço de um pull request de um provedor ligado".into()));
+    };
+    if link.kind != LinkKind::Pull {
+        return Err(ManagerError::Invalid("o endereço é de uma issue: só dá para esperar os checks de um pull request".into()));
+    }
+    let url = link_url(&link.provider, link.kind, &link.host, &link.owner, &link.repo, link.number);
+    Ok((link.clone(), url))
+}
+
+/// O que o pull request já decidiu, com o detalhe para o aviso; `None`: os checks ainda rodam. `waited`: há quanto se espera.
+fn pull_outcome(view: &PullView, waited: chrono::Duration) -> Option<(WatchOutcome, String)> {
+    if view.state == PublishedState::Closed {
+        return Some((WatchOutcome::Cancelled, "O pull request foi fechado sem merge.".into()));
+    }
+    // Sem poder ler os checks não há o que concluir.
+    if view.checks_error.is_some() {
+        return None;
+    }
+    let checks = view.checks.clone().unwrap_or_default();
+    let count = format!("{} com sucesso, {} com falha, {} rodando", checks.passed, checks.failed, checks.pending);
+    if checks.ended() == Some(false) {
+        let failing: String = checks
+            .failing
+            .iter()
+            .map(|check| format!("\n- {}{}", check.name, check.url.as_ref().map(|url| format!(": {url}")).unwrap_or_default()))
+            .collect();
+        return Some((WatchOutcome::Failed, format!("Checks: {count}.{failing}")));
+    }
+    if checks.pending > 0 {
+        return None;
+    }
+    if checks.passed == 0 {
+        return (waited >= NO_CHECKS_AFTER).then(|| (WatchOutcome::Finished, "Nenhum check apareceu neste pull request.".into()));
+    }
+    Some((WatchOutcome::Finished, format!("Checks: {count}.")))
+}
+
+/// O que um id nomeou.
+enum Target {
+    Task(Box<Task>),
+    Run(Box<WorkflowRun>),
 }
 
 /// O que a conversa pode acompanhar.
@@ -80,6 +151,11 @@ impl Scope {
                 Some(project) => self.mine.contains(&project.id),
                 None => self.mine.is_empty() && crate::paths::same(target.origin(), &self.folder),
             }
+    }
+
+    /// A execução é de um projeto da conversa, ou foi ela (`waiter`) que a pediu.
+    fn reaches_run(&self, run: &WorkflowRun, waiter: Uuid) -> bool {
+        self.all || run.origin_id == Some(waiter) || self.mine.contains(&run.project)
     }
 }
 
@@ -117,7 +193,8 @@ impl Manager {
         })
     }
 
-    /// Registra a espera de `waiter` por `target` (id ou o começo dele) por até `minutes`.
+    /// Registra a espera de `waiter` por `target`, uma tarefa, um chat ou uma execução de workflow (id ou o começo dele), por até
+    /// `minutes`.
     pub fn watch(&self, waiter: Uuid, target: &str, minutes: Option<f64>) -> Result<Watching> {
         let _claim = self.inner.claims.lock(waiter);
         let task = self.get_task(waiter)?;
@@ -125,7 +202,10 @@ impl Manager {
             return Err(ManagerError::Invalid("esta conversa não acompanha outras tarefas".into()));
         }
         let deadline = watch_deadline(minutes)?;
-        let target = self.watch_target(&task, target)?;
+        let target = match self.watch_target(&task, target)? {
+            Target::Task(target) => target,
+            Target::Run(run) => return self.watch_run(waiter, &run, deadline),
+        };
         if target.id == waiter {
             return Err(ManagerError::Invalid("uma conversa não espera por ela mesma".into()));
         }
@@ -145,11 +225,56 @@ impl Manager {
                 self.publish(BusMessage::TaskWatches { task_id: waiter });
                 Ok(Watching::Waiting(watch))
             }
-            Added::Already(target, outcome) => Ok(Watching::Already(self.watch_item(Uuid::nil(), target.id, title(&target), outcome, Some(&target)))),
+            // O que valia na gravação, e não na leitura de cima.
+            Added::Already(now, outcome) => {
+                let target = now.unwrap_or(target);
+                Ok(Watching::Already(self.watch_item(Uuid::nil(), target.id, title(&target), outcome, Some(&target))))
+            }
             Added::TooMany => Err(too_many(max)),
             Added::Mutual => Err(ManagerError::Conflict("essa conversa já espera por você: as duas ficariam se acordando".into())),
             Added::Gone => Err(unreachable_target(&target.id.to_string())),
         }
+    }
+
+    /// A espera pelo fim de uma execução de workflow. Com a trava da conversa.
+    fn watch_run(&self, waiter: Uuid, run: &WorkflowRun, deadline: chrono::DateTime<Utc>) -> Result<Watching> {
+        self.check_watch_chain(waiter)?;
+        let (max, name) = (self.limits().max_watches, assistant::clip(run.label(), MAX_TITLE));
+        match self.inner.store.add_workflow_watch(waiter, run.id, &name, deadline, max)? {
+            Added::Watching(watch) => {
+                self.publish(BusMessage::TaskWatches { task_id: waiter });
+                Ok(Watching::Waiting(watch))
+            }
+            Added::Already(_, outcome) => Ok(Watching::Already(WatchItem {
+                watch: Uuid::nil(), target: run.id, title: name, outcome, service: false, workflow: true, pull: None, status: None,
+                summary: self.run_summary(run.id),
+            })),
+            Added::TooMany => Err(too_many(max)),
+            Added::Mutual | Added::Gone => Err(unreachable_target(&run.id.to_string())),
+        }
+    }
+
+    /// Como acabou cada passo da execução, por que ela parou e a saída do último que terminou bem.
+    fn run_summary(&self, run: Uuid) -> Option<String> {
+        let detail = self.workflow_run(run).ok()?;
+        let ended = |status| match status {
+            WorkflowStepStatus::Succeeded => "terminou bem",
+            WorkflowStepStatus::Failed => "falhou",
+            WorkflowStepStatus::Skipped => "não foi preciso",
+            WorkflowStepStatus::Cancelled => "foi cancelado",
+            WorkflowStepStatus::Pending | WorkflowStepStatus::Running => "não terminou",
+        };
+        // O item de um laço (`passo[3]`) conta pelo passo.
+        let steps = detail.steps.iter().filter(|step| !step.step.contains('['));
+        let mut out: Vec<String> = steps.clone().take(MAX_STEPS).map(|step| format!("- {}: {}", step.step, ended(step.status))).collect();
+        if let Some(error) = detail.run.error.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
+            out.push(format!("\nPor que parou: {}", assistant::clip(error, 600)));
+        }
+        let said = |step: &&crate::workflows::WorkflowStepRun| step.status == WorkflowStepStatus::Succeeded && step.output.as_deref().is_some_and(|o| !o.trim().is_empty());
+        if let Some(last) = steps.filter(said).max_by_key(|step| step.finished_at) {
+            out.push(format!("\nSaída de {}:\n{}", last.step, assistant::clip(last.output.as_deref().unwrap_or_default().trim(), MAX_OUTPUT)));
+        }
+        (!out.is_empty()).then(|| out.join("\n"))
     }
 
     /// Avisos seguidos demais, sem o usuário falar no meio, não pedem outro.
@@ -158,7 +283,7 @@ impl Manager {
             return Ok(());
         }
         Err(ManagerError::Conflict(format!(
-            "avisos já abriram {MAX_CHAIN} turnos seguidos nesta conversa sem mensagem do usuário: termine contando a ele o que falta"
+            "esta conversa já recebeu {MAX_CHAIN} avisos seguidos sem mensagem do usuário: termine contando a ele o que falta"
         )))
     }
 
@@ -176,6 +301,73 @@ impl Manager {
         let watch = watch.ok_or_else(|| too_many(max))?;
         self.publish(BusMessage::TaskWatches { task_id: waiter });
         Ok(watch)
+    }
+
+    /// Registra a espera de `waiter` pelos checks do pull request em `url`, por até `minutes`. O provedor é consultado antes: um
+    /// endereço errado ou sem acesso é dito na hora, e o que já terminou volta sem espera.
+    pub async fn watch_pull(&self, waiter: Uuid, url: &str, minutes: Option<f64>) -> Result<Watching> {
+        let deadline = watch_deadline(minutes)?;
+        let (link, url) = pull_at(url)?;
+        let mgr = self.clone();
+        super::blocking_op(move || {
+            if !mgr.uses_watches(&mgr.get_task(waiter)?) {
+                return Err(ManagerError::Invalid("esta conversa não acompanha pull requests".into()));
+            }
+            mgr.check_watch_chain(waiter)
+        })
+        .await?;
+        let view = pulls::view(&self.inner.providers, Capability::Links, &link.repo_id(), link.number)
+            .await
+            .map_err(|e| ManagerError::Invalid(format!("não deu para ler o pull request: {e}")))?;
+        if let Some(why) = &view.checks_error {
+            return Err(ManagerError::Invalid(format!("não deu para ler os checks do pull request: {why}")));
+        }
+        let name = format!("{}#{} {}", link.full_repo(), link.number, view.title.as_deref().unwrap_or_default());
+        let name = assistant::clip(name.trim(), MAX_TITLE);
+        let target = super::workflows::run_id_of(&format!("pull:{}", url.to_lowercase()));
+        if let Some((outcome, detail)) = pull_outcome(&view, chrono::Duration::zero()) {
+            return Ok(Watching::Already(WatchItem {
+                watch: Uuid::nil(), target, title: name, outcome, service: false, workflow: false, pull: Some(url), status: None, summary: Some(detail),
+            }));
+        }
+        let mgr = self.clone();
+        super::blocking_op(move || {
+            let _claim = mgr.inner.claims.lock(waiter);
+            let max = mgr.limits().max_watches;
+            let watch = mgr.inner.store.add_pull_watch(waiter, target, &url, &name, deadline, max)?.ok_or_else(|| too_many(max))?;
+            mgr.publish(BusMessage::TaskWatches { task_id: waiter });
+            Ok(Watching::Waiting(watch))
+        })
+        .await
+    }
+
+    /// Uma volta da vigia dos checks: consulta cada pull request que alguém espera, uma vez cada, e entrega o que terminou.
+    pub async fn check_pull_watches(&self) -> Result<()> {
+        let mgr = self.clone();
+        let waited = super::blocking_op(move || Ok(mgr.inner.store.waited_pulls()?)).await?;
+        for (url, since) in waited.into_iter().take(MAX_PULLS) {
+            if self.stopping() {
+                return Ok(());
+            }
+            let Ok((link, _)) = pull_at(&url) else { continue };
+            let view = match pulls::view(&self.inner.providers, Capability::Links, &link.repo_id(), link.number).await {
+                Ok(view) => view,
+                Err(e) => {
+                    // O provedor pode voltar: quem encerra a espera é o prazo.
+                    tracing::debug!(repo = %link.full_repo(), number = link.number, "checks não consultados: {e}");
+                    continue;
+                }
+            };
+            let Some((outcome, detail)) = pull_outcome(&view, Utc::now() - since) else { continue };
+            let mgr = self.clone();
+            super::blocking_op(move || {
+                mgr.inner.store.pull_ended(&url, outcome, &detail)?;
+                mgr.sweep_watches(None);
+                Ok(())
+            })
+            .await?;
+        }
+        Ok(())
     }
 
     /// A execução `run` saiu sem ninguém pedir, com este código. O aviso sai na volta que `ServicesChanged` acorda.
@@ -202,18 +394,19 @@ impl Manager {
         }
     }
 
-    fn watch_target(&self, waiter: &Task, wanted: &str) -> Result<Task> {
+    fn watch_target(&self, waiter: &Task, wanted: &str) -> Result<Target> {
         let scope = self.watch_scope(waiter)?;
-        let wanted = wanted.trim();
-        let mut found = match wanted.parse::<Uuid>() {
-            Ok(id) => self.inner.store.get_task(id)?.into_iter().collect(),
-            Err(_) => self.inner.store.tasks_by_prefix(wanted)?,
+        let (store, wanted) = (&self.inner.store, wanted.trim());
+        let (tasks, runs): (Vec<Task>, Vec<WorkflowRun>) = match wanted.parse::<Uuid>() {
+            Ok(id) => (store.get_task(id)?.into_iter().collect(), store.workflow_run(id)?.into_iter().collect()),
+            Err(_) => (store.tasks_by_prefix(wanted)?, store.workflow_runs_by_prefix(wanted)?),
         };
-        found.retain(|t| scope.reaches(t));
+        let mut found: Vec<Target> = tasks.into_iter().filter(|t| scope.reaches(t)).map(|t| Target::Task(Box::new(t))).collect();
+        found.extend(runs.into_iter().filter(|run| scope.reaches_run(run, waiter.id)).map(|run| Target::Run(Box::new(run))));
         match found.len() {
             1 => Ok(found.remove(0)),
             0 => Err(unreachable_target(wanted)),
-            n => Err(ManagerError::Invalid(format!("{n} tarefas têm id começando por `{}`: use mais caracteres", assistant::clip(wanted, 40)))),
+            n => Err(ManagerError::Invalid(format!("{n} alvos têm id começando por `{}`: use mais caracteres", assistant::clip(wanted, 40)))),
         }
     }
 
@@ -236,6 +429,14 @@ impl Manager {
         tasks.sort_by_key(|t| std::cmp::Reverse(t.created_at));
         tasks.truncate(MAX_LISTED);
         Ok(tasks.into_iter().map(|t| (scope.project(&t).map(|p| p.name.clone()), t)).map(|(project, t)| (t, project)).collect())
+    }
+
+    /// As execuções de workflow abertas que a conversa pode acompanhar, com o nome do projeto, das mais novas às mais antigas.
+    pub fn watchable_runs(&self, waiter: Uuid) -> Result<Vec<(WorkflowRun, Option<String>)>> {
+        let scope = self.watch_scope(&self.get_task(waiter)?)?;
+        let runs = self.inner.store.workflow_runs(&WorkflowRunFilter { open: true, ..WorkflowRunFilter::default() })?;
+        let project = |run: &WorkflowRun| scope.projects.iter().find(|p| p.id == run.project).map(|p| p.name.clone());
+        Ok(runs.into_iter().filter(|run| scope.reaches_run(run, waiter)).take(MAX_LISTED).map(|run| (project(&run), run)).map(|(p, run)| (run, p)).collect())
     }
 
     /// Retira uma espera, a pedido do usuário ou do agent, e devolve as que ficaram.
@@ -269,8 +470,28 @@ impl Manager {
         Ok(())
     }
 
-    /// O laço das esperas: acorda quando um alvo para e, de tempos em tempos, para os prazos.
+    /// Os laços das esperas: o das tarefas e serviços e o dos checks de pull requests. Param juntos.
     pub async fn run_watches(self) {
+        tokio::join!(self.clone().run_pull_watches(), self.run_target_watches());
+    }
+
+    /// Não depende de `AV_TASK_PR_WATCH_SECS`: alguém pediu e espera por estes.
+    async fn run_pull_watches(self) {
+        let mut tick = tokio::time::interval(PULLS_EVERY);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            if self.stopping() {
+                return;
+            }
+            if let Err(e) = crate::origin::scope(crate::plugin_usage::UsageOrigin::Watch, self.check_pull_watches()).await {
+                tracing::warn!("não deu para conferir as esperas por pull requests: {e}");
+            }
+        }
+    }
+
+    /// Acorda quando um alvo para e, de tempos em tempos, para os prazos.
+    async fn run_target_watches(self) {
         let mut bus = self.subscribe();
         let mut tick = tokio::time::interval(TICK);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -280,6 +501,7 @@ impl Manager {
                 message = bus.recv() => match message {
                     Ok(BusMessage::TaskUpdated(task)) if WatchOutcome::of(&task).is_some() => Some(task.id),
                     Ok(BusMessage::TaskDeleted(id)) => Some(id),
+                    Ok(BusMessage::WorkflowRunChanged { run, .. }) => Some(run),
                     // Um projeto retomado solta o que ele segurava; um serviço pode ter caído.
                     Ok(BusMessage::ProjectsChanged | BusMessage::ServicesChanged) | Err(RecvError::Lagged(_)) => None,
                     Ok(_) => continue,
@@ -335,32 +557,16 @@ impl Manager {
 
     fn deliver_watches_locked(&self, waiter: Uuid) -> Result<()> {
         let store = &self.inner.store;
-        let mut ready = store.ready_watches(waiter, PER_TURN)?;
-        {
-            let retrying = self.inner.retrying.lock().unwrap();
-            ready.retain(|(watch, _)| watch.outcome != Some(WatchOutcome::Failed) || !retrying.contains(&watch.target));
-        }
-        let Some(task) = store.get_task(waiter)?.filter(|_| !ready.is_empty()) else { return Ok(()) };
-        // Encerrada no meio do turno em que o agent ainda pediu a espera.
-        if task.closed_at.is_some() {
-            self.drop_watches(waiter);
+        let Some((task, items)) = self.ready_notices(waiter)? else { return Ok(()) };
+        // Já respondeu e só espera um comando: quem escreve no processo dela é o `Runner`.
+        if task.status == TaskStatus::Running && task.waiting == Some(WaitReason::Background) {
+            self.poke(waiter);
             return Ok(());
         }
         let stopped = matches!(task.status, TaskStatus::Failed | TaskStatus::Cancelled);
-        if !task.status.is_idle() || stopped || task.asking || !task.queue.is_empty() || self.engaged(waiter) || self.paused_for(&task) {
+        if !task.status.is_idle() || stopped || task.asking || self.engaged(waiter) {
             return Ok(());
         }
-        let items: Vec<WatchItem> = ready
-            .into_iter()
-            .filter_map(|(watch, target)| {
-                let outcome = watch.outcome?;
-                if watch.service {
-                    let summary = watch.reason.filter(|_| outcome == WatchOutcome::Exited);
-                    return Some(WatchItem { watch: watch.id, target: watch.target, title: watch.title, outcome, service: true, status: None, summary });
-                }
-                Some(self.watch_item(watch.id, watch.target, watch.title, outcome, target.as_ref()))
-            })
-            .collect();
         match self.send_locked(waiter, watch_text(&items), MessageOptions::default(), TurnOrigin::Watches(items)) {
             Ok(_) | Err(ManagerError::Busy(_)) => Ok(()),
             Err(e) => {
@@ -370,6 +576,70 @@ impl Manager {
                 Ok(())
             }
         }
+    }
+
+    /// Entrega a `send` os avisos prontos de `id`, que já respondeu e só espera o segundo plano: `true` se ele escreveu na CLI. O
+    /// `Runner` já conferiu que a CLI está quieta; aqui ficam as travas de um aviso, também a da pergunta sem resposta.
+    pub(super) fn with_watches(&self, id: Uuid, send: impl FnOnce(&Mail) -> bool) -> Result<bool> {
+        let _claim = self.inner.claims.lock(id);
+        let store = &self.inner.store;
+        let Some((task, items)) = self.ready_notices(id)? else { return Ok(false) };
+        let asked = store.turn_answer(id)?.is_some_and(|answer| crate::model::asks_question(&answer.text));
+        if asked || self.has_open_question(id) || self.check_plan_running(&task).is_err() {
+            return Ok(false);
+        }
+        // Marcados antes de escrever: o alvo que voltou a trabalhar neste instante não gera um aviso agora e outro depois.
+        if !store.enter_watches(id, task.turns, &items.iter().map(|i| i.watch).collect::<Vec<_>>())? {
+            return Ok(false);
+        }
+        let mail = Mail { text: watch_text(&items), event: EventKind::Watched { items } };
+        if !send(&mail) {
+            store.unsend_watches(id)?;
+            return Ok(false);
+        }
+        self.publish(BusMessage::TaskWatches { task_id: id });
+        Ok(true)
+    }
+
+    /// O usuário falou no meio do turno de `id`: os avisos seguidos recomeçam a contar.
+    pub(super) fn user_spoke(&self, id: Uuid) {
+        if let Err(e) = self.inner.store.restart_watch_chain(id) {
+            tracing::warn!(task = %id, "não deu para recomeçar a conta dos avisos: {e:#}");
+        }
+    }
+
+    /// A conversa e os avisos prontos para ela, se nem o usuário nem uma pausa do projeto vêm antes. Com `claims` seguro.
+    fn ready_notices(&self, waiter: Uuid) -> Result<Option<(Task, Vec<WatchItem>)>> {
+        let store = &self.inner.store;
+        let mut ready = store.ready_watches(waiter, PER_TURN)?;
+        {
+            let retrying = self.inner.retrying.lock().unwrap();
+            ready.retain(|(watch, _)| watch.outcome != Some(WatchOutcome::Failed) || !retrying.contains(&watch.target));
+        }
+        let Some(task) = store.get_task(waiter)?.filter(|_| !ready.is_empty()) else { return Ok(None) };
+        // Encerrada no meio do turno em que o agent ainda pediu a espera.
+        if task.closed_at.is_some() {
+            self.drop_watches(waiter);
+            return Ok(None);
+        }
+        if !task.queue.is_empty() || self.paused_for(&task) {
+            return Ok(None);
+        }
+        let items: Vec<WatchItem> = ready
+            .into_iter()
+            .filter_map(|(watch, target)| {
+                let outcome = watch.outcome?;
+                if !(watch.service || watch.workflow || watch.pull.is_some()) {
+                    return Some(self.watch_item(watch.id, watch.target, watch.title, outcome, target.as_ref()));
+                }
+                let summary = if watch.workflow { self.run_summary(watch.target) } else { watch.reason.filter(|_| !watch.service || outcome == WatchOutcome::Exited) };
+                Some(WatchItem {
+                    watch: watch.id, target: watch.target, title: watch.title, outcome, service: watch.service, workflow: watch.workflow, pull: watch.pull,
+                    status: None, summary,
+                })
+            })
+            .collect();
+        Ok(Some((task, items)))
     }
 
     /// O reenvio automático de `failed` começou (`retry`) ou não vai haver: quem esperava segue a tarefa nova, ou é avisado
@@ -395,7 +665,7 @@ impl Manager {
 
     fn watch_item(&self, watch: Uuid, id: Uuid, title: String, outcome: WatchOutcome, target: Option<&Task>) -> WatchItem {
         let summary = target.and_then(|t| if outcome == WatchOutcome::Question { self.asked_by(t) } else { short_summary(t) });
-        WatchItem { watch, target: id, title, outcome, service: false, status: target.map(|t| t.status), summary }
+        WatchItem { watch, target: id, title, outcome, service: false, workflow: false, pull: None, status: target.map(|t| t.status), summary }
     }
 
     /// A pergunta em que o alvo parou.
@@ -427,7 +697,7 @@ fn too_many(max: u32) -> ManagerError {
 /// O mesmo erro para o que não existe e para o que está fora do alcance: dizer qual dos dois já seria contar.
 fn unreachable_target(wanted: &str) -> ManagerError {
     ManagerError::Invalid(format!(
-        "nenhuma tarefa ou chat com id `{}` ao seu alcance: não existe, ou é de um projeto que esta conversa não alcança. `watch_list` \
+        "nenhuma tarefa, chat ou execução de workflow com id `{}` ao seu alcance: não existe, ou é de um projeto que esta conversa não alcança. `watch_list` \
          mostra o que dá para acompanhar",
         assistant::clip(wanted, 40)
     ))
@@ -443,16 +713,23 @@ fn watch_text(items: &[WatchItem]) -> String {
     );
     for item in items {
         // O id da execução de um serviço não serve ao agent: as ferramentas dele usam o nome.
-        let target = if item.service { "serviço".to_owned() } else { short(item.target) };
+        let target = match &item.pull {
+            Some(url) => format!("pull request {url}"),
+            None if item.service => "serviço".to_owned(),
+            None if item.workflow => format!("execução de workflow {}", short(item.target)),
+            None => short(item.target),
+        };
         out.push_str(&format!("\n- {target} (aviso {}): {}", short(item.watch), item.text()));
-        let mut data = format!("{}: {}", if item.service { "Nome" } else { "Título" }, item.title);
+        let mut data = format!("{}: {}", if item.service { "Nome" } else if item.workflow { "Workflow" } else { "Título" }, item.title);
         if let Some(summary) = &item.summary {
             let label = match item.outcome {
                 WatchOutcome::Question => "Pergunta",
+                _ if item.pull.is_some() => "Checks",
+                _ if item.workflow => "Passos",
                 WatchOutcome::Exited => "Saída",
                 _ => "Resposta final",
             };
-            data.push_str(&format!("\n{label}: {summary}"));
+            data.push_str(&format!("\n{label}:{}{summary}", if item.workflow { "\n" } else { " " }));
         }
         // Um `</data>` no meio fecharia o bloco antes da hora.
         out.push_str(&format!("\n<data>\n{}\n</data>", data.replace("</data>", "</ data>")));

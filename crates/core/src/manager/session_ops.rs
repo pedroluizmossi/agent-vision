@@ -21,7 +21,7 @@ use super::workspaces::SPACE_META;
 use super::{Manager, ManagerError, Result, SubmitOptions};
 use crate::adapters::ops::{self, CodexSide, McpServer, Target};
 use crate::features::Feature;
-use crate::model::{AgentKind, Autonomy, BusMessage, EventKind, Task, TaskEvent, WarmOutcome, WorktreeState};
+use crate::model::{AgentKind, Autonomy, BusMessage, EventKind, Task, TaskEvent, TaskStatus, WarmOutcome, WorktreeState};
 use crate::store::off_runtime;
 
 /// Prazo de um pedido que a CLI responde sem chamar o modelo.
@@ -50,13 +50,22 @@ type Said<'a> = (u64, Option<(&'a str, Option<&'a str>)>);
 /// Uma entrega de subtarefa também chega à CLI como mensagem, mas não é um ponto de volta (`None`).
 fn standing(events: &[TaskEvent]) -> Vec<Said<'_>> {
     let mut found: Vec<Said> = Vec::new();
+    // O pedido que abre um turno entra no log antes de o turno começar. Se o turno termina sem ter começado (cancelado na
+    // espera ou com a CLI abrindo), ele não está na conversa dela.
+    let (mut running, mut unsent) = (false, false);
     for e in events {
         match &e.kind {
+            EventKind::Error { .. } | EventKind::Notice { .. } | EventKind::TurnNotes { .. } => continue,
+            EventKind::Status { status: TaskStatus::Cancelled | TaskStatus::Failed, .. } if unsent => drop(found.pop()),
             EventKind::UserMessage { text, message_id, .. } => found.push((e.seq, Some((text, message_id.as_deref())))),
             EventKind::Delivery { .. } | EventKind::Watched { .. } | EventKind::PanelRefused { .. } => found.push((e.seq, None)),
             EventKind::Rewound { to, .. } => found.retain(|(seq, _)| seq < to),
             _ => {}
         }
+        if let EventKind::Status { status, .. } = e.kind {
+            running = status == TaskStatus::Running;
+        }
+        unsent = !running && matches!(e.kind, EventKind::UserMessage { .. });
     }
     found
 }
@@ -80,6 +89,13 @@ fn target(events: &[TaskEvent], seq: u64) -> Result<Target> {
 
 fn refused(what: &str) -> impl FnOnce(String) -> ManagerError + '_ {
     move |reason| ManagerError::Invalid(format!("{what}: {reason}"))
+}
+
+/// Os servidores MCP do processo. Só nas CLIs que os contam ([`Feature::McpStatus`]).
+pub(super) async fn mcp_of(handle: &LiveHandle) -> std::result::Result<Vec<McpServer>, String> {
+    let (agent, thread) = (handle.agent(), handle.thread_id());
+    let answer = handle.query(move |rid| ops::mcp_line(agent, rid, thread.as_deref()).unwrap_or_default(), QUERY_TIMEOUT).await?;
+    Ok(ops::mcp_servers(agent, &answer))
 }
 
 impl Manager {
@@ -113,13 +129,7 @@ impl Manager {
     pub async fn task_mcp(&self, id: Uuid) -> Result<Vec<McpServer>> {
         let task = off_runtime(|| self.get_task(id))?;
         self.need(&task, Feature::McpStatus)?;
-        let handle = self.session_handle(id).await?;
-        let (agent, thread) = (task.spec.agent, handle.thread_id());
-        let answer = handle
-            .query(move |rid| ops::mcp_line(agent, rid, thread.as_deref()).unwrap_or_default(), QUERY_TIMEOUT)
-            .await
-            .map_err(refused("a CLI não disse o estado dos servidores"))?;
-        Ok(ops::mcp_servers(agent, &answer))
+        mcp_of(&self.session_handle(id).await?).await.map_err(refused("a CLI não disse o estado dos servidores"))
     }
 
     /// Responde `question` com o contexto da conversa, sem entrar nela nem parar o turno em andamento.
@@ -279,7 +289,8 @@ impl Manager {
         if !task.queue.is_empty() {
             return Err(ManagerError::Invalid("há mensagens na fila desta conversa; tire-as antes de voltar".into()));
         }
-        let target = target(&off_runtime(|| self.inner.store.events(id, None))?, seq)?;
+        let events = off_runtime(|| self.inner.store.events(id, None))?;
+        let target = target(&events, seq)?;
         let agent = task.spec.agent;
         let gone = || ManagerError::Invalid("a sessão da CLI fechou; tente de novo".into());
         let busy = self.live_occupy(id).ok_or_else(gone)?;
@@ -289,8 +300,13 @@ impl Manager {
         self.close_live(id, Close::Rewound);
         let (changed, session) = outcome?;
         off_runtime(|| {
-            if let Some(session) = session {
-                task.session_id = Some(session);
+            let marks = task.marks.clone();
+            task.marks.forget_told(&events[events.partition_point(|e| e.seq < seq)..]);
+            // A volta depois do limite continuaria um pedido que saiu da conversa.
+            let unscheduled = task.limit_resume.take().is_some();
+            let moved = session.is_some();
+            task.session_id = session.or(task.session_id.take());
+            if moved || unscheduled || task.marks != marks {
                 self.inner.store.save_task_state(&mut task)?;
                 self.publish(BusMessage::TaskUpdated(task.clone()));
             }
@@ -424,7 +440,7 @@ mod tests {
     }
 
     fn says(id: &str) -> EventKind {
-        EventKind::UserMessage { text: id.into(), attachments: Vec::new(), message_id: Some(id.into()), from: None }
+        EventKind::UserMessage { text: id.into(), attachments: Vec::new(), message_id: Some(id.into()), from: None, author: None }
     }
 
     #[test]
@@ -439,5 +455,23 @@ mod tests {
         for gone in [0, 1, 2, 5, 99] {
             assert!(target(&log, gone).is_err(), "{gone}");
         }
+    }
+
+    #[test]
+    fn mensagem_que_nao_chegou_a_cli_nao_conta() {
+        use crate::model::TaskStatus::{Cancelled, Completed, Running};
+        let status = |status| EventKind::Status { status, cancelled_by: None };
+        // A primeira foi cancelada antes de o turno começar: a seguinte é a que abre a conversa da CLI.
+        let log = events(vec![says("a"), status(Cancelled), says("b"), status(Running)]);
+        assert!(target(&log, 2).is_err());
+        // A que foi cancelada no meio da conversa não conta; a mandada no meio de um turno chegou.
+        let log = events(vec![
+            says("a"), status(Running), status(Completed),
+            says("b"), status(Running), says("no meio"), status(Cancelled),
+            says("cancelada"), status(Cancelled),
+            says("d"), status(Running),
+        ]);
+        let b = target(&log, 3).unwrap();
+        assert_eq!((b.later, b.last_id.as_deref()), (2, Some("d")));
     }
 }

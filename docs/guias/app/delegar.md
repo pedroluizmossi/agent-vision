@@ -4,6 +4,7 @@ title_en: Delegate a task
 category: work
 order: 40
 icon: Send
+keywords: ["preferências", "sempre", "instruções gerais", "preferences", "custom instructions"]
 ---
 
 # Delegar tarefa
@@ -119,6 +120,19 @@ O diálogo abre curto: projeto, **Modo**, instruções e anexos. O modo preenche
   que aparece como aviso na conversa da tarefa revisada, com os problemas. A
   [ficha completa](backlog.md#ficha-da-revisão) fica na subtarefa de revisão; nada é reenviado ao agent sozinho.
 
+## Preferências para os agents
+
+O que você quer de todo agent, em qualquer projeto, fica em **Configurações → Trabalho → Delegação → Preferências para os agents**. Por exemplo: "PR sempre com
+imagens de antes e depois" ou "Responda em português". Elas vão nas instruções de toda tarefa nova: chat, subtarefa, bot, agendamento e workflow também.
+
+- São até 20, com até 300 caracteres cada. O pedido e as regras do projeto vêm antes, se disserem outra coisa.
+- **Mudar a lista vale para as tarefas novas.** As que já existem ficam como estão, e o reenvio leva a lista de agora.
+- **Para um projeto só**, use as [instruções do projeto](projeto.md#instruções-do-projeto).
+- **Pelo [Assistente](assistente.md#preferências)**, peça "lembra que…". Ele mostra a frase, e só o seu clique a guarda. Na CLI, `av preferences`.
+- Não escreva senhas nem tokens: o texto vai para todo agent, e o daemon recusa o que parece segredo.
+
+A decisão está no [ADR 0108](../../contribuir/decisoes/0108-preferencias-em-toda-tarefa.md).
+
 ## Avisos antes de enviar
 
 - Perto do botão **Delegar**, uma linha mostra quanto tarefas parecidas costumam custar e levar
@@ -129,8 +143,8 @@ O diálogo abre curto: projeto, **Modo**, instruções e anexos. O modo preenche
   **Configurações → Delegação → Avisar de pedido repetido no Delegar**.
 - Se a tarefa vai escrever direto na pasta e outra tarefa ativa já escreve nela sem worktree, um aviso com
   link para a outra aparece, sem impedir o envio.
-- Com o [daemon embutido](../../comecar/daemon-e-app.md#daemon-embutido-no-app) (o que o app subiu e
-  termina com ele), uma linha no rodapé lembra que fechar o app para as tarefas. Desligue em
+- Com o [daemon embutido](../../comecar/daemon-e-app.md#daemon-embutido-no-app) (a reserva que roda dentro do
+  app e termina com ele), uma linha no rodapé lembra que fechar o app para as tarefas. Desligue em
   **Configurações → Delegação → Avisar no Delegar quando as tarefas param com o app**.
 - O Delegar avisa quando o agent escolhido passou da porcentagem de **Avisar dos limites do plano**
   (Configurações → Monitoramento; padrão 80%) ou já está bloqueado.

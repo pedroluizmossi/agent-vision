@@ -1,4 +1,4 @@
-// As capas da loja. A de um tema, visual ou mascote é desenhada com as peças dele; a de um plugin é um print; as outras o app desenha com os
+// As capas da loja. A de um tema, visual, mascote ou ícone é desenhada com as peças dele; a de um plugin é um print; as outras o app desenha com os
 // textos da vitrine e as cores de quem está olhando.
 import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -89,7 +89,7 @@ function MascotRow({ id, sheet, size }: { id: string; sheet: MascotSheet; size: 
 
 function LookCover({ pkg, size }: { pkg: PackageView; size: CoverSize }) {
   const { t } = useTranslation();
-  const item = pkg.items[0]!;
+  const item = pkg.items.find((one) => one.type === "icon") ?? pkg.items[0]!;
   const { data, isError, isFetching } = usePackagePreview(pkg, size === "page");
   if (item.type === "theme") {
     return <Sheet size="3.4cqw, 7cqh"><ThemeHalf colors={item.colors} scheme="light" /><ThemeHalf colors={item.colors} scheme="dark" /></Sheet>;
@@ -103,6 +103,8 @@ function LookCover({ pkg, size }: { pkg: PackageView; size: CoverSize }) {
 function Art({ item, id, art, size }: { item: PackageItem; id: string; art: LoadedArt; size: CoverSize }) {
   const skin = item.type === "skin" ? art.skins.get(id) : undefined;
   if (skin) return <SkinScene skin={skin} zoom={SCENE_ZOOM[size]} />;
+  const icon = art.icons.get(id);
+  if (icon) return <span className="bg-muted grid size-full place-items-center overflow-hidden"><img src={icon} alt="" className="h-2/3 max-w-2/3 object-contain" /></span>;
   const sheet = art.mascots.get(id);
   return sheet ? <MascotRow id={id} sheet={sheet} size={size} /> : <Missing />;
 }

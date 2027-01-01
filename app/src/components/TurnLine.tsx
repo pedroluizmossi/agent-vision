@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { BrainIcon, CornerRightDownIcon, HourglassIcon, LoaderCircleIcon, RotateCcwIcon, ShieldQuestionIcon } from "lucide-react";
+import { BrainIcon, CornerRightDownIcon, HourglassIcon, LoaderCircleIcon, RotateCcwIcon, ShieldQuestionIcon, SquareIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { toast } from "@ui-sdk/react/toast";
@@ -45,23 +45,27 @@ function callText(call: RunningCall, t: TFunction) {
  * Uma linha só, de altura fixa: o que muda nela (o comando, o tempo, o botão que chega depois) não mexe no campo nem na conversa.
  * O agent esperando você vem em destaque.
  */
-export function TurnLine({ task, status, question = false, background, plain = false }: {
+export function TurnLine({ task, status, question = false, background, plain = false, stop }: {
   task: Task;
   status: TurnStatus;
   question?: boolean;
   background: "command" | "subagent" | "both";
   /** Sem o ícone: quem mostra o estado é o companheiro ao lado. */
   plain?: boolean;
+  /** Parar o turno, com o agent livre: o botão do campo fica para conversar, e este ao lado do que ele interrompe. */
+  stop?: { busy: boolean; onStop: () => void };
 }) {
   const { t } = useTranslation();
   const has = useAgentFeature();
   const { commandOutput } = useUserSettings();
   const spin = "animate-spin motion-reduce:animate-none";
-  const call = status.kind === "tool" ? status : null;
+  const free = status.kind === "background";
+  const call: (RunningCall & { ended?: boolean }) | null = status.kind === "tool" ? status : free ? status.call ?? null : null;
+  const others = status.kind === "tool" || free ? status.others : undefined;
   const command = call != null && runsCommand(call.name);
   const [icon, text, tone] =
     status.kind === "permission" ? [<ShieldQuestionIcon key="i" />, t(question ? "task.turn.question" : "task.turn.permission"), "text-waiting font-medium"]
-    : status.kind === "background" ? [<HourglassIcon key="i" />, t(`task.turn.background.${background}`), "text-running"]
+    : free ? [<HourglassIcon key="i" />, call ? callText(call, t) : t(`task.turn.background.${background}`), "text-muted-fg"]
     : status.kind === "retry" ? [<RotateCcwIcon key="i" className={spin} />, retryLine(status.retry, t), "text-waiting"]
     : status.kind === "thinking" ? [<BrainIcon key="i" className="animate-pulse motion-reduce:animate-none" />, t("task.turn.thinking"), "text-muted-fg"]
     : status.kind === "writing" ? [<LoaderCircleIcon key="i" className={spin} />, t("task.turn.writing"), "text-muted-fg"]
@@ -69,8 +73,10 @@ export function TurnLine({ task, status, question = false, background, plain = f
   const detail = call ? shortDetail(call.detail, taskRoots(task)) : status.kind === "retry" ? status.retry.reason : null;
   const said = (
     <>
-      {!plain && <span aria-hidden className="flex">{icon}</span>}
-      <span className={call ? "shrink-0" : "min-w-0 truncate"}>{text}</span>
+      {!plain && <span aria-hidden className={cx("flex", free && "text-running")}>{icon}</span>}
+      {free && <><span className="text-running shrink-0 font-medium">{t("task.turn.free")}</span><span aria-hidden>·</span></>}
+      {/* Na coluna estreita, o que roda diz mais que o nome da ferramenta. */}
+      <span className={cx(call ? "shrink-0" : "min-w-0 truncate", free && detail && "hidden @2xl:inline")}>{text}</span>
       {detail && <span className="min-w-0 truncate font-mono">{detail}</span>}
     </>
   );
@@ -90,10 +96,21 @@ export function TurnLine({ task, status, question = false, background, plain = f
         </p>
         {command && commandOutput && <OutputTail key={call.id} task={task} call={call} />}
         <span className="ms-auto flex shrink-0 items-center gap-2">
-          {command && has(task.agent, "to_background") && <ToBackgroundButton key={`background-${call.id}`} taskId={task.id} ended={call.ended} />}
-          {call?.others && <OtherCalls task={task} calls={call.others} />}
+          {command && !free && has(task.agent, "to_background") && <ToBackgroundButton key={`background-${call.id}`} taskId={task.id} ended={call.ended} />}
+          {others && <OtherCalls task={task} calls={others} />}
           {call?.since && <RunningFor key={`time-${call.id}`} since={call.since} />}
-          {task.started_at && <TurnTime task={task} compact={call != null} />}
+          {task.started_at && <TurnTime task={task} compact={call != null} narrow={free && stop != null} />}
+          {free && stop && (
+            <Button
+              aria-label={t("task.composer.stop")}
+              title={t("task.composer.stopHint")}
+              disabled={stop.busy}
+              onClick={stop.onStop}
+              className="text-muted-fg hover:text-failed size-6 shrink-0 border-transparent bg-transparent p-0 shadow-none"
+            >
+              <SquareIcon aria-hidden className="size-3! fill-current" />
+            </Button>
+          )}
         </span>
       </div>
     </div>
@@ -143,11 +160,11 @@ function RunningFor({ since }: { since: string }) {
 }
 
 /** Há quanto tempo o turno está aberto. Na coluna estreita, com uma chamada na linha, só o tempo dela cabe. */
-function TurnTime({ task, compact }: { task: Task; compact: boolean }) {
+function TurnTime({ task, compact, narrow }: { task: Task; compact: boolean; narrow: boolean }) {
   const { t } = useTranslation();
   const time = duration(task, useNow(1000));
   return (
-    <span title={t("task.turn.totalHint", { time: timeOfDay(task.started_at!) })} className={cx("text-muted-fg shrink-0 tabular-nums", compact && "hidden @md:inline")}>
+    <span title={t("task.turn.totalHint", { time: timeOfDay(task.started_at!) })} className={cx("text-muted-fg shrink-0 tabular-nums", compact && (narrow ? "hidden @2xl:inline" : "hidden @md:inline"))}>
       {t("task.turn.total", { time })}
     </span>
   );

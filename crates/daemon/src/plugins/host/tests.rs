@@ -1170,6 +1170,41 @@ async fn http_request_aceita_origem_local_aprovada_com_credencial_e_recusa_outra
     d.hosts.shutdown().await;
 }
 
+/// O valor guardado em memória sai junto com a troca no Cofre: o pedido seguinte já leva o novo.
+#[tokio::test]
+async fn trocar_o_segredo_do_cofre_vale_no_pedido_seguinte_do_plugin() {
+    use crate::plugins::extensions::Extensions;
+    use crate::plugins::http::{Grant, GrantAuth, Scheme};
+    use crate::plugins::telemetry::Telemetry;
+    use av_core::connections::CredentialSource;
+
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let sink = seen.clone();
+    let http: crate::plugins::http::Sender = Arc::new(move |call| {
+        let auth = call.headers.iter().find(|(name, _)| name == "authorization").map(|(_, v)| v.to_str().unwrap().to_owned());
+        sink.lock().unwrap().push(auth.unwrap_or_default());
+        Box::pin(async { Ok(crate::plugins::http::Answer { status: 200, body: b"{}".to_vec(), ..Default::default() }) })
+    });
+    let d = Daemon::new(HostOptions { http, ..machine(&[]) });
+    d.state.vault.set("token-da-api", "velho").unwrap();
+    let policy = Extensions {
+        http: vec![Grant {
+            host: "api.exemplo.com".into(),
+            auth: Some(GrantAuth { source: CredentialSource::Vault { name: "token-da-api".into() }, scheme: Scheme::Bearer }),
+        }],
+        ..Default::default()
+    };
+    let recorder = Telemetry::new(d.manager.clone()).recorder("teste", "1");
+    let send = || d.hosts.http_request("teste", &policy, (&recorder, None), json!({ "method": "GET", "url": "https://api.exemplo.com/" }));
+    send().await.unwrap();
+
+    let (status, body) = d.call(Method::PUT, "/api/vault/token-da-api", Some(json!({ "value": "novo", "confirm_name": "token-da-api" }))).await;
+    assert_eq!(status, 200, "{body}");
+    send().await.unwrap();
+    assert_eq!(*seen.lock().unwrap(), ["Bearer velho", "Bearer novo"]);
+    d.hosts.shutdown().await;
+}
+
 /// Um passo de workflow comenta na issue do repositório do projeto, com o login do daemon e sem deixar um segredo sair.
 #[tokio::test]
 async fn ferramenta_do_github_num_workflow_comenta_no_repositorio_do_projeto() {

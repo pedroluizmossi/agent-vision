@@ -333,10 +333,16 @@ pub fn render_stage_prompt(
     } else {
         template
     };
-    base.replace("{plan.title}", plan_title)
-        .replace("{plan.branch}", branch)
-        .replace("{plan.items}", items_summary)
-        .replace("{plan.evidence}", evidence_summary)
+    let vars = [("{plan.title}", plan_title), ("{plan.branch}", branch), ("{plan.items}", items_summary), ("{plan.evidence}", evidence_summary)];
+    // Num passe só: um título ou uma entrega que cite `{plan.evidence}` fica como foi escrito.
+    let mut out = String::with_capacity(base.len());
+    let mut rest = base;
+    while let Some((at, name, value)) = vars.iter().filter_map(|(name, value)| Some((rest.find(name)?, *name, *value))).min_by_key(|(at, ..)| *at) {
+        out.push_str(&rest[..at]);
+        out.push_str(value);
+        rest = &rest[at + name.len()..];
+    }
+    out + rest
 }
 
 #[cfg(test)]
@@ -434,5 +440,8 @@ mod tests {
             "- Passou nos testes",
         );
         assert_eq!(out, "PR de Clipboard (av/clip):\n- Passou nos testes");
+        // O texto do plano entra como está, mesmo citando uma variável.
+        let out = render_stage_prompt("{plan.title}: {plan.items}", "Explicar {plan.items}", "b", "- usa {plan.evidence}", "segredo");
+        assert_eq!(out, "Explicar {plan.items}: - usa {plan.evidence}");
     }
 }

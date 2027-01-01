@@ -105,6 +105,7 @@ export function TaskLabels({ task }: { task: Task }) {
     if (label === null) return setError(t("task.labelInvalid", { max: MAX_LABEL_LEN }));
     if (labels.includes(label)) return setText("");
     if (labels.length >= MAX_LABELS) return setError(t("task.labelsFull", { max: MAX_LABELS }));
+    if (annotate.isPending) return;
     setError(null);
     if (await save([...labels, label])) setText("");
   };
@@ -147,7 +148,8 @@ export function TaskLabels({ task }: { task: Task }) {
             void add(value);
           }}
           submitOnSelect
-          disabled={annotate.isPending}
+          // Só leitura, e não desativado: um campo desativado perde o foco, e a próxima etiqueta pedia um clique.
+          readOnly={annotate.isPending}
         >
           <AutocompleteInput
             aria-label={t("task.labelsAdd")}

@@ -37,7 +37,9 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
 - `routes/connections.rs`: conexões, skills, ligar as CLIs e o MCP do terminal; tudo só do token mestre,
   menos `GET /api/tasks/{id}/tools`.
 - `assistant_tools.rs` + `routes/assistant.rs` (ADR 0039): ferramentas do assistente como fonte MCP da conversa
-  dele e as rotas de nível e de resposta aos pedidos, **todas só do token mestre**.
+  dele, a `approval_request` das execuções de bot (ADR 0109) e as rotas de nível e de resposta aos pedidos, **todas só do token mestre**.
+- `problem_facts.rs`: os fatos do daemon para `av_core::problems` (CLIs dos plugins, editor, sandbox, benchmarks). Aqui só se junta o fato; a regra
+  é do core.
 - `direct_tools.rs`: ferramentas da orquestração direta (ADR 0076) como fonte MCP, só enquanto ela não tem plano aprovado.
 
 ## Plugins e sandbox
@@ -58,18 +60,23 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
 
 ## Terminais, serviços e vigias
 
+- `launch.rs` (ADR 0112): abrir o daemon como processo próprio, para a CLI (solto) e o app (pelo systemd do usuário, se houver). **Quem o abre não pode levá-lo
+  junto ao sair, e ele não herda nada de quem o abriu além do ambiente.**
+- `logging.rs` + `logging/`: o log em arquivo do daemon e do app, a leitura dele e o registro dos pedidos recusados. **Mensagem da
+  conversa, conteúdo de arquivo e a busca de um pedido nunca vão para o log**; texto que vem de uma CLI passa por `redaction::redact` antes.
 - `editor.rs`: só abre pastas de tarefas e projetos que o daemon conhece, nunca um caminho vindo do cliente.
-- `terminal.rs`: shell solto só em pastas que `known_dir` aceita (projetos e worktrees). O "Executar no terminal" (`terminal/run.rs`,
+- `terminal.rs`: shell solto só em pastas que `known_dir` aceita (projetos e worktrees). O "Executar" da conversa (`terminal/run.rs`,
   ADR 0068) escreve num shell livre: **conferir e escrever é uma operação só (`Pty::type_if`), e na dúvida ele não está livre**
-  (`shell_line.rs`). Só o clique o pede, e o comando nunca vai para log. O fim e a saída dele (`terminal/capture.rs`) vão com a próxima
-  mensagem do usuário (`terminal/report.rs`), **só com o token mestre**.
+  (`shell_line.rs`). Só o clique o pede, e o comando nunca vai para log. O fim e a saída dele (`terminal/capture.rs`) aparecem no bloco e vão ao
+  agent sozinhos ou com a próxima mensagem do usuário (`terminal/report.rs`), **só com o token mestre**. O terminal que ninguém abriu fecha parado (`terminal/watch.rs`).
 - `service.rs`: execução dos serviços; a URL de saúde só aceita host local. O mesmo serviço roda também na worktree
   de uma tarefa isolada (ADR 0037): cada execução tem a própria chave (`run_id`), e a da tarefa acaba com a worktree.
 - `service_tools.rs` (ADR 0032): serviços como ferramentas MCP das tarefas e do terminal (a tarefa isolada opera a execução da worktree dela, ADR 0037). **O agent só opera os
   serviços que o usuário cadastrou**: nada ali cria ou edita um (`service_propose` só confere e devolve um rascunho), e o log passa pelo filtro de segredos.
 - `service_assist.rs` (+ `av_core::service_assist`): o "Configurar com IA" do diálogo de serviço, um job que pergunta a uma CLI só leitura e devolve um rascunho; **nada é salvo nem executado**. `agent_cli.rs` roda essa pergunta única.
 - `task_pulls.rs` (ADR 0038): vigia dos pull requests das tarefas (`AV_TASK_PR_WATCH_SECS`); só consulta.
-- `routes/code.rs` (+ `av_core::providers::code`): visão do código de um projeto (capacidade `code_insights`) e assistente de ajuda.
+- `presence.rs` (ADR 0107): se alguém olha o app e o compasso das vigias. **Vigia nova que só alimenta a tela usa `Pace`**; a que alguém espera, não.
+- `routes/code.rs` (+ `av_core::providers::code`): visão do código de um projeto (capacidade `code_insights`).
 - `work_watch.rs` (+ `av_core::work_watch`): vigia dos work items (`AV_WORK_WATCH_SECS`); **tudo só em memória**.
 - `bots.rs` + `routes/bots.rs` (ADR 0034): recebem os gatilhos e expõem o cadastro de bots e vínculos (`AV_BOT_PR_WATCH_SECS`). Rotas só do token mestre.
 - `scheduler.rs` + `routes/schedules.rs` (ADR 0034): relógio dos agendamentos (a cada 15 s, `AV_SCHEDULES`). `routes/avatars.rs`: envio e leitura de avatares, só do token mestre.

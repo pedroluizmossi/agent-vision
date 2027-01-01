@@ -20,7 +20,7 @@ import {
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
-import { NetworkIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon, StoreIcon, WorkflowIcon } from "lucide-react";
+import { NetworkIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, RotateCwIcon, SquareKanbanIcon, SquareTerminalIcon, StoreIcon, WorkflowIcon } from "lucide-react";
 import { DAEMON_ADDR } from "@/api";
 import { PluginActionHost } from "@/components/PluginActions";
 import { TitleTooltip } from "@/components/TitleTooltip";
@@ -37,7 +37,7 @@ import { SkillActionHost } from "@/components/SkillActionHost";
 import { PackageActionHost } from "@/components/store/PackageActionHost";
 import { TrialBar } from "@/components/store/TrialBar";
 import { PackageArtContext } from "@/lib/package-art";
-import { PackageShellContext, usePackageLook, usePackageUpdates } from "@/lib/packages";
+import { PackageShellContext, usePackageLook, useMovedMascots, usePackageUpdates } from "@/lib/packages";
 import { PluginAdminActionHost } from "@/components/PluginAdminActionHost";
 import { ApiTokenActionHost } from "@/components/ApiTokenActionHost";
 import { ServiceActionHost } from "@/components/ServiceActionHost";
@@ -58,9 +58,9 @@ import { AttentionButton } from "@/components/AttentionButton";
 import { DndButton } from "@/components/DndButton";
 import { Onboarding } from "@/components/Onboarding";
 import { useSummaryReminder } from "@/lib/summary-reminder";
-import { ConversationScreen } from "@/components/ConversationScreen";
 import type { SubagentRoute } from "@/components/SubagentScope";
 import { conversationRoute } from "@/lib/chats";
+import { useNoticeOpener } from "@/lib/notice-open";
 import { lazyScreen as createLazyScreen } from "@/lib/lazy-screen";
 import {
   useDaemonSync,
@@ -79,28 +79,34 @@ import { applyLanguage } from "@/lib/i18n";
 import { setItemTitles } from "@/lib/task-name";
 import { UpdateUserSettingsContext, UserSettingsContext } from "@/lib/settings-context";
 import { useGlassWallpaper } from "@/lib/glass-wallpaper";
-import { useNativeBrowserLink } from "@/lib/native-browser";
+import { useLinksInBrowser, useNativeBrowserLink } from "@/lib/native-browser";
 import { usePlugins } from "@/lib/plugins";
+import { AppIconSync } from "@/lib/app-icon";
 import { applyAppearance, loadUserSettings, saveUserSettings, type UserSettings } from "@/lib/user-settings";
 import { getSidebarState, setLastLocation } from "@/lib/sidebar-state";
-import { tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, validateStoreSearch, validateTaskTableSearch } from "@/router-search";
+import { searchText, tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, validateStoreSearch, validateTaskTableSearch } from "@/router-search";
 import { validateBoardSearch } from "@/lib/board-view-search";
 import { BOT_TABS, type BotTab } from "@/lib/bots";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useProviders } from "@/lib/providers";
 import { TaskWorkspaceProvider } from "@/lib/task-workspace";
 import { CloseGuard } from "@/components/CloseGuard";
+import { DaemonOffline } from "@/components/DaemonBanner";
+import { PreparingNotice } from "@/components/PreparingNotice";
+import { useTray } from "@/lib/tray";
+import { useOpeningLines } from "@/lib/opening-lines";
+import { useWindowColor } from "@/lib/window-color";
 import { UpdateButton, UpdateHost } from "@/components/UpdateDialog";
 import { NewsHost } from "@/components/NewsDialog";
 import { Brand, VersionMismatch } from "@/components/VersionStatus";
 import { useVersions } from "@/lib/update";
 import { splitSettings, useSaveRunDefaults, useSettingsWithRunDefaults } from "@/lib/run-choice";
-import { APP_VERSION } from "@/lib/version";
 import { panel, usePanel } from "@/lib/bottom-panel";
 import { isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
 import { Workbench } from "@/components/workbench/Workbench";
 import { WorkbenchSplitPane } from "@/components/workbench/SplitPane";
 import { WorkbenchTabs } from "@/components/workbench/WorkbenchTabs";
+import { screenChanged } from "@/lib/workspaces";
 import { PlanPulse } from "@/components/PlanPulse";
 
 // Telas secundárias carregam sob demanda: ficam fora do pedaço principal do bundle.
@@ -113,6 +119,7 @@ const ActivityPanel = lazy(() => import("@/components/ActivityPanel").then((m) =
 const ReviewPanel = lazy(() => import("@/components/ReviewPanel").then((m) => ({ default: m.ReviewPanel })));
 const WorkItemsPanel = lazy(() => import("@/components/WorkItemsPanel").then((m) => ({ default: m.WorkItemsPanel })));
 const HelpPanel = lazy(() => import("@/components/HelpPanel").then((m) => ({ default: m.HelpPanel })));
+const ConversationScreen = lazyScreen(() => import("@/components/ConversationScreen").then((m) => m.ConversationScreen));
 const Orchestration = lazyScreen(() => import("@/components/Orchestration").then((m) => m.Orchestration));
 const Board = lazyScreen(() => import("@/components/Board").then((m) => m.Board));
 const SearchView = lazyScreen(() => import("@/components/SearchView").then((m) => m.SearchView));
@@ -152,18 +159,25 @@ function AppShell() {
   // Funcional: duas mudanças no mesmo instante (um controle que grava dois campos) não se perdem.
   const updateSettings = useCallback((patch: Partial<UserSettings>) => {
     const { run, local: own } = splitSettings(patch);
-    // Escolher outro tema, visual ou companheiro encerra a prévia da loja: ela cobriria a escolha.
-    if (["preset", "liveSkin", "companion"].some((key) => key in own)) stopTrial();
+    // Escolher outro tema, visual, companheiro ou ícone encerra a prévia da loja: ela cobriria a escolha.
+    if (["preset", "liveSkin", "companion", "appIcon"].some((key) => key in own)) stopTrial();
     if (run) saveRunDefaults(run, { onError: (e) => toast.error(t("settings.runDefaultsError"), { description: e.message }) });
     if (Object.keys(own).length === 0) return;
     setLocal((current) => {
       const next = { ...current, ...own };
-      saveUserSettings(next);
+      try {
+        saveUserSettings(next);
+      } catch {
+        // Sem espaço no navegador: a mudança vale até fechar o app, em vez de derrubar a tela.
+      }
       return next;
     });
   }, [saveRunDefaults, stopTrial, t]);
   useGlassWallpaper(settings);
   useLayoutEffect(() => applyAppearance(document.documentElement, settings), [settings]);
+  useWindowColor(settings);
+  useOpeningLines();
+  useTray(settings.closeToTray, settings.language);
   useLayoutEffect(() => {
     const update = () => applyLanguage(settings.language);
     update();
@@ -176,13 +190,17 @@ function AppShell() {
   useDocumentTitle(settings.titleCounts, settings);
   useSummaryReminder(settings);
   const connection = useDaemonSync();
+  useNoticeOpener();
   useProviders();
   const storeUpdates = usePackageUpdates(settings, connection === "online");
+  useMovedMascots(local, connection === "online");
   const layout = useLayout();
   const pluginWindows = usePluginWindows(settings, updateSettings);
   const pluginNavDrag = usePluginNavDrag((key) => pluginWindows.navigation.find((a) => a.key === key)?.nav);
   const pluginNavDrop = usePluginNavDrop();
-  useNativeBrowserLink(usePlugins().data, settings.nativeBrowser, connection === "online");
+  const plugins = usePlugins().data;
+  useNativeBrowserLink(plugins, settings.nativeBrowser, connection === "online");
+  useLinksInBrowser(plugins, settings.nativeBrowser, settings.browserLinks, connection === "online");
   const sidebarCollapsed = !isVisible(layout, "projects");
   const panelState = usePanel();
   const fullscreen = panelState.open && panelState.maximized;
@@ -200,6 +218,7 @@ function AppShell() {
   const [startup] = useState(() => ({ restoring: restoresOtherPath(href) }));
   useLayoutEffect(() => {
     if (previousPath.current !== pathname) {
+      screenChanged();
       if (startup.restoring) startup.restoring = false;
       else if (fullscreen) panel.setMaximized(false);
     }
@@ -213,6 +232,7 @@ function AppShell() {
     <UserSettingsContext value={settings}>
     <PackageArtContext value={art}>
     <PackageShellContext value={shell}>
+    <AppIconSync />
     <TitleTooltip />
     <PluginNavGhost />
     <div className="relative flex h-dvh flex-col overflow-clip">
@@ -305,20 +325,9 @@ function AppShell() {
         </div>
       </header>
 
+      {connection === "connecting" && <PreparingNotice />}
       {connection === "online" && <VersionMismatch />}
-      {connection === "offline" && (
-        <p role="status" className="bg-failed/10 border-line border-b px-4 py-2 text-sm">
-          <Trans
-            i18nKey="router.daemonUnavailable"
-            values={{ address: DAEMON_ADDR, command: "av daemon" }}
-            components={{
-              addressCode: <code className="font-mono" />,
-              commandCode: <code className="font-mono" />,
-            }}
-          />{" "}
-          <span className="text-muted-fg">{t("news.appVersion", { version: APP_VERSION })}</span>
-        </p>
-      )}
+      {connection === "offline" && <DaemonOffline />}
 
       <UpdateUserSettingsContext value={updateSettings}>
       <TrialBar />
@@ -483,12 +492,13 @@ function PageNotFound() {
   return <p className="text-muted-fg p-8 text-sm">{t("router.pageNotFound")}</p>;
 }
 
-function RouteError({ error }: { error: unknown }) {
+function RouteError({ error, reset }: { error: unknown; reset: () => void }) {
   const { t } = useTranslation();
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : null;
   return (
     <section className="space-y-2 p-8 text-sm">
       <p role="alert">{t("router.error")}</p>
+      <Button onClick={reset}><RotateCwIcon aria-hidden /> {t("router.retry")}</Button>
       {message && (
         <Collapsible defaultOpen={import.meta.env.DEV}>
           <CollapsibleTrigger>{t("router.errorDetails")}</CollapsibleTrigger>
@@ -501,7 +511,17 @@ function RouteError({ error }: { error: unknown }) {
   );
 }
 
-const rootRoute = createRootRoute({ component: AppShell, validateSearch: validateRootSearch });
+const rootRoute = createRootRoute({
+  component: AppShell,
+  validateSearch: validateRootSearch,
+  // O filtro da lateral vale em todas as telas: um link que não diz nada dele não o apaga.
+  search: {
+    middlewares: [({ search, next }) => {
+      const result = next(search);
+      return search.filter && !("filter" in result) ? { ...result, filter: search.filter } : result;
+    }],
+  },
+});
 
 const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: Home });
 
@@ -557,8 +577,10 @@ const chatRoute = createRoute({
 const searchRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/search",
-  validateSearch: (search: Record<string, unknown>): { q?: string } =>
-    typeof search.q === "string" && search.q ? { q: search.q } : {},
+  validateSearch: (search: Record<string, unknown>): { q?: string } => {
+    const q = searchText(search.q);
+    return q ? { q } : {};
+  },
   component: function SearchPage() {
     const { q } = searchRoute.useSearch();
     return <SearchView q={q ?? ""} />;
@@ -793,6 +815,28 @@ export function createAppRouter(history: RouterHistory) {
     defaultNotFoundComponent: PageNotFound,
     defaultErrorComponent: RouteError,
   });
+}
+
+/** Põe a última tela no endereço antes de o roteador ler: a inicial não aparece no caminho até ela. */
+function openAtLastLocation() {
+  const last = lastLocationFor(window.location.hash.slice(1) || "/");
+  if (last) window.history.replaceState(window.history.state, "", `#${last}`);
+}
+openAtLastLocation();
+
+/** As telas em que se costuma parar, pelo começo do endereço. */
+const OPENING_SCREENS: readonly (readonly [RegExp, { load: () => Promise<void> }])[] = [
+  [/^\/(tasks|chat)\/[^/?]/, ConversationScreen],
+  [/^\/sessions\/[^/?]/, SessionView],
+  [/^\/projects\/[^/?]/, ProjectView],
+  [/^\/board/, Board],
+  [/^\/live/, LiveBoard],
+  [/^\/orchestration/, Orchestration],
+];
+
+/** O código da tela que vai abrir. Uma falha fica para a própria tela, que mostra o erro e tenta de novo. */
+export async function loadOpeningScreen(path = window.location.hash.slice(1)) {
+  await OPENING_SCREENS.find(([at]) => at.test(path))?.[1].load().catch(() => {});
 }
 
 // Hash history: o webview do Tauri serve só o index.html, sem fallback de rotas.

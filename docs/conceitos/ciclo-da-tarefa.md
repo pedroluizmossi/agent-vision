@@ -79,8 +79,9 @@ original: criam uma tarefa nova, ligada à anterior por `retry_of`.
 Enquanto está em `queued`, a tarefa diz por que ainda não começou em `waiting` (`WaitReason`):
 `schedule` (horário), `dependency` (outra tarefa), `paused` (projeto pausado), `subtask` (fila de subtarefas) ou
 `slot` (vaga). O campo
-é limpo quando a CLI abre. Em `running`, `background` diz que o turno da CLI acabou mas um comando que ela
-deixou em segundo plano continua vivo, e a tarefa só assenta quando ele acabar ([sessão viva](#sessão-viva));
+é limpo quando a CLI abre. Em `running`, `background` diz que o agent está livre e só espera o que deixou rodando
+([sessão viva](#sessão-viva)): o turno da CLI acabou com um comando em segundo plano vivo, e a tarefa só assenta quando ele
+acabar, ou o turno segue aberto e o agent não faz mais nada até lá;
 `permission` diz que a CLI espera você responder uma pergunta ([resposta](#esperando-uma-resposta)).
 
 ## Envio
@@ -151,10 +152,12 @@ flowchart LR
    envio. Subtarefas não entram na fila: o pai já ocupa a vaga.
 
 **Começar agora** (`av start`, `POST /api/tasks/{id}/start-now`) marca a tarefa como forçada e ela pula
-todas as esperas que ainda faltam, inclusive a fila (roda fora dela, sem ocupar vaga).
+todas as esperas que ainda faltam, inclusive a fila (roda fora dela, sem ocupar vaga), exceto as dependências do item
+planejado: quem espera o aceite delas é recusado.
 
 Cancelar durante qualquer espera leva a tarefa a `cancelled` sem abrir a CLI, com o motivo no resumo
-(por exemplo "cancelada enquanto esperava na fila").
+(por exemplo "cancelada enquanto esperava na fila"). A mensagem que esperava fica na conversa, para você
+ler ou mandar de novo, mesmo sem o agent tê-la recebido.
 
 ### Fila de subtarefas
 
@@ -199,9 +202,8 @@ Cancelar uma tarefa cancela junto tudo o que ainda não terminou abaixo
 dela. As que estão em `waiting` ou `blocked` não têm CLI aberta: passam a `cancelled` na hora, antes de as
 subtarefas serem encerradas, e o fim de uma filha não abre turno num pai cancelado.
 
-Quando o daemon desliga (`Ctrl+C`, `av daemon stop`, `SIGTERM` ou `SIGHUP` no Linux, ou o app fechando
-o embutido), ele encerra do
-mesmo jeito as CLIs de todas as tarefas em andamento, mas não muda o estado delas: ficam `running` no
+Quando o daemon desliga (`Ctrl+C`, `av daemon stop`, `SIGTERM` ou `SIGHUP` no Linux, ou o app fechando com
+**Parar tudo e fechar**), ele encerra do mesmo jeito as CLIs de todas as tarefas em andamento, mas não muda o estado delas: ficam `running` no
 banco e a próxima subida as trata como [interrompidas](#interrompidas-na-subida-do-daemon).
 
 Continuar uma tarefa e delegar conferem o estado e agem sob uma trava (por tarefa e por árvore): dois
@@ -248,6 +250,15 @@ Um reenvio (automático ou não) limpa o horário, a repetição e a dependênci
 original; um reenvio de subtarefa continua no mesmo lugar da árvore; se o preset da original foi
 apagado, ele usa o que a tarefa tinha copiado.
 
+### Volta depois do limite do plano
+
+Com a opção ligada ([Ajudas ao agent](../referencia/configuracoes-do-app.md#ajudas-ao-agent)), uma tarefa do usuário que falha com `rate_limit` guarda em
+`limit_resume` a hora em que o plano renova, com uma folga de 30 segundos a quatro minutos e meio. Na hora, o daemon manda uma mensagem pela
+mesma sessão. Quem ainda tem tentativa automática segue por ela, e **Parar tudo** desmarca a volta.
+O usuário também pode pedi-la numa conversa só, com a opção desligada. Se um comando em segundo plano ainda segura a tarefa, a volta é marcada
+assim que a resposta falha, e na hora a mensagem entra no mesmo processo, sem parar o comando. As regras estão na
+[ADR 0106](../contribuir/decisoes/0106-continuar-depois-do-limite-do-plano.md).
+
 ## Continuar a conversa
 
 Uma tarefa parada pode receber outra instrução (`POST /api/tasks/{id}/messages`, `av send`, o campo de
@@ -265,6 +276,10 @@ mensagem no chat da tarefa). O daemon:
 Se a tarefa falhou ou foi cancelada antes de a CLI registrar a sessão (a primeira mensagem parada logo no começo,
 por exemplo), a mensagem abre uma sessão nova, na mesma tarefa. O que já tinha sido pedido vai junto, com os
 anexos, e o log mostra só o que você escreveu.
+
+Antes de mandar a mensagem, o daemon confere o que mudou em volta da conversa e junta os [avisos ao agent](../guias/app/tarefa.md#avisos-ao-agent) no
+fim dela ([ADR 0105](../contribuir/decisoes/0105-avisos-ao-agent-junto-da-mensagem.md)). O log guarda a mensagem como você a escreveu e, em seguida,
+o evento `turn_notes`.
 
 O turno usa o processo que ficou aberto ([sessão viva](#sessão-viva)); no modo por turno, cada um é um processo
 novo. Custo e tokens são somados por turno.
@@ -317,7 +332,11 @@ diante só não paga a abertura da CLI. As regras estão no `//!` de `crates/cor
 - **Fila.** A próxima mensagem da fila vai pelo stdin do mesmo processo. Com um comando em segundo plano vivo
   depois de um `result` que acabou bem, ela já vai, no mesmo turno da tarefa (sem somar em `turns`), com os anexos e o
   esforço dela. A que pede outro processo (voltar ao esforço padrão) espera o fim do turno, com `at_turn_end`. No Oh My Pi
-  o turno da CLI fica aberto enquanto o comando roda, e a mensagem entra nele.
+  o turno da CLI fica aberto enquanto o comando roda, e a mensagem entra nele. O resultado de uma subtarefa e o
+  [aviso de uma espera](../guias/orquestracao.md#esperar-algo-que-não-foi-delegado) entram do mesmo jeito, depois da fila.
+- **Scripts do Claude Code (Code Mode).** O agent escreve um script e espera o resultado com o turno aberto. A CLI não conta essa
+  espera ao daemon, que a lê no histórico da sessão quando um comando do script passa de 3 segundos: a tarefa fica com
+  `waiting = background`, e a mensagem que entra no turno acaba a espera na hora. A que está na fila continua nela.
 - **No Codex**, o comando que passa do fim do turno também segura a tarefa, com a mesma lista e o mesmo botão de parar.
   A CLI não volta a falar quando ele acaba: acabado o último, o turno assenta.
 - **Cancelar interrompe:** o daemon pede à CLI para parar o turno (e os comandos em segundo plano), o turno
@@ -329,7 +348,7 @@ diante só não paga a abertura da CLI. As regras estão no `//!` de `crates/cor
   persona, MCP, uma autonomia que troca as ferramentas e voltar ao esforço padrão fecham o processo, e o turno abre outro
   com `--resume`.
 - **Quando o processo fecha:** sem turno por `AV_LIVE_IDLE_SECS` (padrão 10 min); quando há mais de
-  `AV_LIVE_SESSIONS` (padrão 4; sai o ocioso mais antigo, e com todos ocupados o turno roda no modo por turno);
+  `AV_LIVE_SESSIONS` (padrão 10; sai o ocioso mais antigo, e com todos ocupados o turno roda no modo por turno);
   ao abrir o terminal da tarefa (antes do PTY: nunca duas CLIs na mesma sessão); ao mesclar ou descartar a
   worktree; ao apagar a tarefa; e no desligamento do daemon. O fechamento pede `end_session`, fecha o stdin e
   encerra a árvore se ela não sair em 5 s. `AV_LIVE_SESSIONS=0` volta ao processo por turno.
@@ -443,25 +462,32 @@ invocação é uma linha de `task_deliveries`, criada na mesma transação que g
 
 ## Interrompidas na subida do daemon
 
-Os processos das CLIs morrem com o daemon. Na subida seguinte (só de um daemon que conseguiu a porta e
-a [trava do banco](armazenamento.md#um-daemon-por-banco); um segundo daemon não mexe em nada):
+Os processos das CLIs não continuam sem o daemon: ao desligar, ele os encerra. Numa queda (falta de memória,
+`kill -9`), o Windows os leva junto; no Linux eles seguem trabalhando sozinhos, sem ninguém ouvindo. Na subida
+seguinte (só de um daemon que conseguiu a porta e a [trava do banco](armazenamento.md#um-daemon-por-banco); um
+segundo daemon não mexe em nada):
 
+- Antes de tudo, o daemon encerra as CLIs que sobraram da queda (`SIGTERM`, e `SIGKILL` depois de 5 s). Se elas
+  ficassem, a tarefa continuaria com duas CLIs na mesma sessão e na mesma pasta. O que a CLI fez até ali está nos
+  arquivos e no histórico dela, e o passo em andamento se perde.
 - Tudo o que estava `running` ou `queued` vira `failed` com o resumo "interrompida: o daemon foi
   reiniciado". As que já tinham sessão ficam marcadas como `interrupted`: dá para continuar a conversa
   de onde parou.
 - A exceção são as que **nunca abriram a CLI**: as agendadas voltam a esperar o horário, e as subtarefas e as
-  tarefas dos terminais voltam à fila, na mesma ordem (`resume_scheduled`).
+  tarefas dos terminais voltam à fila, na mesma ordem (`resume_scheduled`). A que já tinha recebido outra mensagem
+  não volta: o que sairia é o pedido original.
 - A que estava aberta no terminal volta a `completed`, e a mensagem que esperava ele fechar é enviada.
 - Com `AV_RESUME_INTERRUPTED` ligado, o daemon continua sozinho, uma vez, as tarefas **do usuário**
   interrompidas que têm sessão, mandando pela sessão a mensagem "A execução anterior foi interrompida
   (o orquestrador reiniciou). Continue de onde parou." As subtarefas ficam a cargo de quem as delegou.
 - As entregas em `sending` voltam a `ready`, e o que está pronto é entregue. Uma subtarefa interrompida é
-  entregue como falha; um pai interrompido retém as dele até o próximo turno que acabar bem.
+  entregue como falha, com a última resposta que ela já tinha dado, marcada como possivelmente parcial (o resumo dela continua
+  "interrompida"); um pai interrompido retém as dele até o próximo turno que acabar bem.
 
 ## Campos do usuário
 
 `pinned` (fixada), `notes` (anotações, que não vão para o agent), `labels` (etiquetas), `meta`, `title`
-(nome dado pelo usuário), `queue` (fila da conversa), `source` (item de origem), `related` (itens de referência), `commented_at` (comentou na origem), `dismissed_plan` (plano do agent dispensado na conversa) e `closed_at` (concluída pelo
+(nome dado pelo usuário), `queue` (fila da conversa), `suggestions` e `wrap_up` (as [sugestões e o resumo](../guias/app/tarefa.md#sugestões-do-agent) do agent), `source` (item de origem), `related` (itens de referência), `commented_at` (comentou na origem), `dismissed_plan` (plano do agent dispensado na conversa) e `closed_at` (concluída pelo
 usuário) são do usuário e podem mudar enquanto a tarefa roda. `closed_at` não muda o estado: pedido durante o
 trabalho, vale se ele acabar em `completed`; um turno novo o limpa.
 

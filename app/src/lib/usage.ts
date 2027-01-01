@@ -215,12 +215,15 @@ export function summarizeUsage(
   const totals = emptyTotals();
   const byGroup = new Map<string, UsageGroupRow>();
   const brands = new Map<string, Set<Brand>>();
+  // Achar o projeto de uma pasta percorre todos eles: uma vez por linha basta.
+  const keyOf = new Map<UsageRow, string>();
   for (const row of rows) {
     if (group === "model" && withoutModelUse(row)) {
       addRow(totals, row);
       continue;
     }
     const [key, label] = groupKey(row, group, projects);
+    keyOf.set(row, key);
     const entry = byGroup.get(key) ?? { key, label, ...emptyTotals(), series: 0, color: "" };
     addRow(entry, row);
     byGroup.set(key, entry);
@@ -242,8 +245,9 @@ export function summarizeUsage(
     if (i === undefined) continue;
     const amount = metricValue(row, metric, mode);
     days[i].total += amount;
-    if (group === "model" && withoutModelUse(row)) continue;
-    const series = seriesOf.get(groupKey(row, group, projects)[0])!;
+    const key = keyOf.get(row);
+    if (key === undefined) continue;
+    const series = seriesOf.get(key)!;
     days[i].parts[series - 1] += amount;
   }
 

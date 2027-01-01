@@ -50,7 +50,7 @@ Resumo; os parâmetros e os padrões de cada uma estão em [MCP](../referencia/m
 | `list_agents` | lista os presets liberados para a tarefa, os [níveis de modelo](niveis-de-modelo.md) e os agents instalados |
 | `delegate`    | cria uma subtarefa, por preset, por nível de modelo ou por agent, e devolve o id na hora; com `review`, ela roda na worktree de outra subtarefa parada e recebe `changes`, que devolve o diff |
 | `wait`        | espera a primeira subtarefa terminar; devolve as que terminaram e ainda não foram vistas, as pendentes e os avisos (`notes`) |
-| `result`      | devolve a resposta final da subtarefa e, se isolada, o diff da worktree     |
+| `result`      | devolve a resposta final da subtarefa e, se isolada, a lista dos arquivos que mudaram; com `diff`, também o diff |
 | `send`        | manda uma nova instrução para uma subtarefa parada; é também como se responde a uma pergunta dela |
 | `cancel`      | cancela uma subtarefa em execução (e as que ela delegou)                    |
 | `merge`       | leva o trabalho de uma subtarefa isolada para a pasta de quem delegou       |
@@ -59,12 +59,18 @@ Resumo; os parâmetros e os padrões de cada uma estão em [MCP](../referencia/m
 As ferramentas aceitam o id da subtarefa ou o começo dele. Se o tempo do `wait` acabar antes, ele devolve
 o estado do momento; o agent chama de novo para continuar esperando.
 
+Uma subtarefa pode já ter respondido e seguir `running` só porque deixou um comando em segundo plano. O `wait` e o `result` dizem isso
+em `only_waits`: quais comandos, há quantos segundos, e que a resposta ainda pode mudar. O resultado só é entregue quando o comando
+acaba ([ADR 0113](../contribuir/decisoes/0113-esperas-que-nao-prendem.md)). Por isso a subtarefa é orientada a não vigiar o CI nem deixar
+um servidor ligado, e a terminar dizendo o que falta conferir.
+
 ## O resultado chega sozinho
 
 O resultado de toda subtarefa criada ou retomada por `delegate` e `send` chega a quem a invocou assim que ela
 termina. O pai pode encerrar o turno em vez de esperar: ele fica em `waiting`, e o agent-vision abre um turno
 novo nele, pela mesma sessão, com uma mensagem que traz, de cada uma, o id, o id da entrega, a função, o estado,
-a branch da worktree e o começo da resposta. A mensagem começa com "[Aviso do agent-vision, não é uma mensagem
+a branch da worktree e a resposta, inteira até 6.000 caracteres (com mais de quatro juntas, elas dividem 24.000). A que foi cortada
+diz isso, e o resto sai pelo `result`. A mensagem começa com "[Aviso do agent-vision, não é uma mensagem
 do usuário]".
 
 - Cada resultado vem assim que fica pronto, sem esperar os das irmãs. Com o pai trabalhando, entra
@@ -153,14 +159,15 @@ quando o pai o viu pelo `wait`, pelo `result`, no meio do turno ou por um turno 
 
 ## Esperar algo que não foi delegado
 
-Uma conversa também pode ser chamada de volta quando uma tarefa ou um chat que ela **não** delegou parar. Peça, por exemplo,
+Uma conversa também pode ser chamada de volta quando uma tarefa ou um chat que ela **não** delegou parar, ou quando uma execução de
+[workflow](app/workflows.md) acabar. Peça, por exemplo,
 "instale o beta quando a tarefa do pacote terminar": o agent chama `watch` com o id, encerra o turno, e o agent-vision abre outro
 quando acontecer ([ADR 0079](../contribuir/decisoes/0079-esperas-por-tarefas-de-fora.md)).
 
 | Ferramenta     | O que faz                                                                  |
 | -------------- | -------------------------------------------------------------------------- |
-| `watch`        | registra a espera por um id, com `timeout_minutes` opcional (padrão de um dia, no máximo sete) |
-| `watch_list`   | mostra as esperas abertas e as tarefas e chats em andamento que dá para acompanhar |
+| `watch`        | registra a espera por um id (tarefa, chat ou execução de workflow) ou pelo endereço de um pull request, com `timeout_minutes` opcional (padrão de um dia, no máximo sete) |
+| `watch_list`   | mostra as esperas abertas e as tarefas, os chats e as execuções de workflow em andamento que dá para acompanhar |
 | `watch_cancel` | retira uma espera                                                          |
 
 - **Quando avisa:** o alvo terminou, falhou, foi cancelado, foi apagado ou parou numa pergunta, ou o prazo acabou. O aviso diz qual
@@ -173,17 +180,25 @@ quando acontecer ([ADR 0079](../contribuir/decisoes/0079-esperas-por-tarefas-de-
 - **O que dá para acompanhar:** as tarefas e os chats do mesmo projeto, dos projetos do [espaço de
   trabalho](app/README.md#conversa-no-espaço) cujas pastas a conversa recebeu e da própria árvore. A conversa do
   [assistente](app/assistente.md) acompanha qualquer projeto. Um id fora disso é recusado como um que não existe.
+- **Pull requests:** com o endereço de um PR, `watch` espera os checks (o CI) dele. Avisa quando todos terminam, na primeira falha
+  (com o nome e o endereço do check) ou se o PR for fechado sem merge. O agent-vision consulta o provedor ligado a cada 20 segundos, só enquanto há
+  uma espera aberta. Um PR sem nenhum check só conta como terminado depois de 3 minutos, porque o commit recém-enviado ainda não os tem.
+- **Workflows:** com o id de uma execução, `watch` avisa quando ela acaba: como terminou cada passo, por que parou e a última saída. A
+  confirmação que ela pede a você não acorda a conversa. O [assistente](app/assistente.md#serviços-workflows-e-agendamentos) espera sozinho
+  pelo workflow que ele roda ([ADR 0107](../contribuir/decisoes/0107-ci-e-workflow-tambem-acordam.md)).
 - **Serviços:** a queda de um serviço se espera com [`service_watch`](servicos.md#aviso-de-queda), com as mesmas regras.
 - **Quem pode esperar:** a conversa que fala com você. Subtarefas, revisões e passos de workflow não recebem as ferramentas,
   porque o resultado deles já saiu no fim do turno.
 - **A conversa continua concluída** enquanto espera. O quadro **Esperando outra conversa**, na conversa, mostra cada espera com o
   prazo, e o **×** para de esperar. Cancelar ou encerrar a conversa, ou parar tudo, também retira as esperas.
 - **A sua mensagem vem antes.** Com um turno aberto, uma mensagem na fila, o projeto pausado, a conversa em falha ou uma
-  pergunta dela sem a sua resposta, o aviso espera. Os que ficarem prontos juntos chegam num turno só.
+  pergunta dela sem a sua resposta, o aviso espera. Os que ficarem prontos juntos chegam numa mensagem só.
+- **Com um comando em segundo plano**, a conversa que já respondeu é avisada na hora, no mesmo turno, e o comando continua
+  ([ADR 0113](../contribuir/decisoes/0113-esperas-que-nao-prendem.md)).
 - **Reinício do daemon:** as esperas continuam, e o que aconteceu com ele parado é avisado na volta.
-- **Custo:** cada aviso abre um turno. Cada conversa tem até 5 esperas abertas, que mudam em **Configurações → Sistema** ou em
-  `AV_MAX_WATCHES` (com 0, as ferramentas saem). Duas conversas não esperam uma pela outra, e depois de 10 turnos seguidos
-  abertos por avisos a conversa só espera de novo quando você mandar uma mensagem.
+- **Custo:** cada aviso abre um turno ou, com um comando em segundo plano, uma resposta. Cada conversa tem até 5 esperas abertas, que mudam em **Configurações → Sistema** ou em
+  `AV_MAX_WATCHES` (com 0, as ferramentas saem). Duas conversas não esperam uma pela outra, e depois de 10 avisos
+  seguidos a conversa só espera de novo quando você mandar uma mensagem.
 
 ## Como cada CLI recebe
 
@@ -230,7 +245,8 @@ sequenceDiagram
   [Worktrees](../conceitos/worktrees.md#subtarefas).
 - **Mesclar ou descartar espera o revisor:** enquanto uma revisão da subtarefa (a automática ou a pedida com
   `review`) está na fila ou rodando na worktree dela, `merge` e `discard` são recusados. Com a revisão terminada,
-  os dois fecham a sessão do revisor.
+  os dois fecham a sessão do revisor. O `review` também serve para testar o que ainda não foi mesclado: é assim que o
+  [Tech lead](presets-e-modelos.md#presets-padrão) manda o Testador usar a mudança dentro da worktree dela.
 - **Um agent só enxerga e controla as subtarefas que ele mesmo delegou.**
 - **Presets:** uma tarefa com **Pode delegar para** só delega para esses presets; sem preset, ela delega a
   qualquer preset ou agent. Com `preset` e um `agent` diferente do dele, o modelo e o esforço do preset ficam de

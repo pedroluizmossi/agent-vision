@@ -26,7 +26,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/terminals", get(list_terminals).post(create_terminal))
         .route("/api/terminals/run", post(run_command))
         .route("/api/tasks/{id}/commands", get(list_reports))
-        .route("/api/tasks/{id}/commands/{command}", delete(dismiss_report))
+        .route("/api/tasks/{id}/commands/{command}", delete(dismiss_report).put(send_report))
+        .route("/api/tasks/{id}/commands/{command}/stop", post(stop_command))
         .route("/api/terminals/{id}/close", post(close_terminal))
         .route("/api/terminals/{id}/ws", get(terminal_ws))
 }
@@ -53,7 +54,7 @@ async fn create_terminal(State(s): State<AppState>, Json(mut spec): Json<Termina
     if spec.agent == Some(AgentKind::ClaudeCode)
         && let Some(id) = spec.session_id.clone().filter(|id| !id.trim().is_empty())
     {
-        let projects = project_paths(&s)?;
+        let projects = project_paths(&s).await?;
         let reader = s.sessions.clone();
         let account = off_runtime(move || reader.session_place(projects, AgentKind::ClaudeCode, id.trim()))
             .await
@@ -64,10 +65,11 @@ async fn create_terminal(State(s): State<AppState>, Json(mut spec): Json<Termina
     }
     let program = match spec.agent {
         Some(agent) => agent_program(&s.manager, agent)
+            .await?
             .ok_or_else(|| error(StatusCode::BAD_REQUEST, &format!("{} não encontrado no PATH", agent.binary())))?,
         // Um shell solto roda qualquer comando: só em pastas que o daemon conhece.
         None => {
-            if !known_dir(&s.manager, &spec.cwd)? {
+            if !known_dir(&s, &spec.cwd).await? {
                 return Err(error(StatusCode::FORBIDDEN, "o terminal só abre em pastas de projetos ou de tarefas").into());
             }
             terminal::shell_program()
@@ -77,13 +79,13 @@ async fn create_terminal(State(s): State<AppState>, Json(mut spec): Json<Termina
     spawn_response(s.terminals.clone(), program, spec, |_| {}).await
 }
 
-/// "Executar no terminal" (ADR 0068): roda o comando num shell livre que já está nesta pasta (200) ou num novo (201).
+/// "Executar" da conversa (ADR 0068): roda o comando num shell livre que já está nesta pasta (200) ou num novo (201).
 async fn run_command(State(s): State<AppState>, Json(request): Json<RunRequest>) -> ApiResult {
-    if !known_dir(&s.manager, &request.cwd)? {
+    if !known_dir(&s, &request.cwd).await? {
         return Err(error(StatusCode::FORBIDDEN, "o terminal só abre em pastas de projetos ou de tarefas").into());
     }
-    if let Some(report) = request.report {
-        blocking(&s.manager, move |m| m.get_task(report.task_id)).await?;
+    if let Some(task) = request.report.as_ref().map(|report| report.task_id) {
+        blocking(&s.manager, move |m| m.get_task(task)).await?;
     }
     let terminals = s.terminals.clone();
     match off_runtime(move || terminals.run(request)).await? {
@@ -92,10 +94,34 @@ async fn run_command(State(s): State<AppState>, Json(request): Json<RunRequest>)
     }
 }
 
-/// Os comandos executados pela conversa que ainda não foram ao agent, com o resultado até aqui.
+/// Os comandos executados pela conversa, com o resultado até aqui. Os que o agent já recebeu vêm com `sent`.
 async fn list_reports(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
-    let reports = s.terminals.reports.clone();
-    Ok(Json(off_runtime(move || reports.list(id)).await?).into_response())
+    let terminals = s.terminals.clone();
+    Ok(Json(off_runtime(move || terminals.commands(id)).await?).into_response())
+}
+
+#[derive(Deserialize)]
+struct SendReport {
+    send: bool,
+}
+
+/// O usuário decide se o agent recebe este: `true` manda assim que puder, `false` segura.
+async fn send_report(State(s): State<AppState>, Path((id, command)): Path<(Uuid, Uuid)>, Json(body): Json<SendReport>) -> Response {
+    if s.terminals.reports.set_send(id, command, body.send) {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        error(StatusCode::NOT_FOUND, "o comando não está mais esperando")
+    }
+}
+
+/// Ctrl+C num comando da conversa que ainda roda.
+async fn stop_command(State(s): State<AppState>, Path((id, command)): Path<(Uuid, Uuid)>) -> ApiResult {
+    let terminals = s.terminals.clone();
+    if off_runtime(move || terminals.stop_command(id, command)).await? {
+        Ok(StatusCode::NO_CONTENT.into_response())
+    } else {
+        Err(error(StatusCode::CONFLICT, "o comando não está rodando").into())
+    }
 }
 
 /// O usuário não quer que o agent receba este.
@@ -124,7 +150,7 @@ async fn keep_code_mode(s: &AppState, spec: &mut TerminalSpec) {
 /// (item entregue, worktree encerrada), abre só a sessão.
 async fn task_terminal(s: AppState, mut spec: TerminalSpec, task_id: Uuid) -> ApiResult {
     let Some(agent) = spec.agent else { return Err(error(StatusCode::BAD_REQUEST, "tarefa sem agent").into()) };
-    let Some(program) = agent_program(&s.manager, agent) else {
+    let Some(program) = agent_program(&s.manager, agent).await? else {
         return Err(error(StatusCode::BAD_REQUEST, &format!("{} não encontrado no PATH", agent.binary())).into());
     };
     let turn = match blocking(&s.manager, move |m| m.begin_terminal_turn(task_id)).await {
@@ -199,22 +225,22 @@ fn terminal_error(failed: TerminalError) -> super::ApiError {
     }
 }
 
-/// A pasta é de um projeto cadastrado (ou está dentro de um) ou de uma worktree de tarefa.
-fn known_dir(manager: &Manager, cwd: &str) -> Result<bool, ManagerError> {
-    // Caminho canônico sem a forma estendida do Windows, como o da pasta do projeto (`av_core::paths`).
-    let Ok(dir) = av_core::paths::canonicalize(cwd) else { return Ok(false) };
-    let worktrees = av_core::paths::canonicalize(manager.worktrees_dir()).ok();
-    Ok(worktrees.is_some_and(|w| av_core::paths::path_within(&dir, &w))
-        || manager.projects()?.iter().any(|p| av_core::paths::path_within(&dir, std::path::Path::new(&p.path))))
+/// A pasta é de um projeto cadastrado (ou está dentro de um), de uma worktree de tarefa ou das conversas do assistente.
+async fn known_dir(s: &AppState, cwd: &str) -> Result<bool, ManagerError> {
+    let (cwd, assistant) = (cwd.to_owned(), super::assistant::assistant_dir(&s.system.db_path));
+    blocking(&s.manager, move |manager| {
+        // Caminho canônico sem a forma estendida do Windows, como o da pasta do projeto (`av_core::paths`).
+        let Ok(dir) = av_core::paths::canonicalize(&cwd) else { return Ok(false) };
+        let own = [manager.worktrees_dir().to_path_buf(), assistant];
+        Ok(own.iter().filter_map(|root| av_core::paths::canonicalize(root).ok()).any(|root| av_core::paths::path_within(&dir, &root))
+            || manager.projects()?.iter().any(|p| av_core::paths::path_within(&dir, std::path::Path::new(&p.path))))
+    })
+    .await
 }
 
-fn agent_program(manager: &Manager, kind: AgentKind) -> Option<PathBuf> {
-    manager
-        .agents()
-        .into_iter()
-        .find(|a| a.kind == kind)
-        .and_then(|a| a.path)
-        .map(PathBuf::from)
+/// O programa da CLI, procurado no `PATH`.
+async fn agent_program(manager: &Manager, kind: AgentKind) -> Result<Option<PathBuf>, ManagerError> {
+    blocking(manager, move |m| Ok(m.agents().into_iter().find(|a| a.kind == kind).and_then(|a| a.path).map(PathBuf::from))).await
 }
 
 async fn close_terminal(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
@@ -227,7 +253,10 @@ async fn close_terminal(State(s): State<AppState>, Path(id): Path<Uuid>) -> Resp
 
 async fn terminal_ws(State(s): State<AppState>, Path(id): Path<Uuid>, ws: WebSocketUpgrade) -> Response {
     match s.terminals.get(id) {
-        Some(term) => ws.protocols([crate::WS_PROTOCOL]).on_upgrade(move |socket| pipe_pty(socket, term.pty())),
+        Some(term) => {
+            term.shown();
+            ws.protocols([crate::WS_PROTOCOL]).on_upgrade(move |socket| pipe_pty(socket, term.pty()))
+        }
         None => error(StatusCode::NOT_FOUND, "terminal não encontrado"),
     }
 }

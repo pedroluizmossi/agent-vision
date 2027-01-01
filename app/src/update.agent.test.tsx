@@ -150,6 +150,50 @@ test("sem pacote o app abre a página da release, e o daemon separado se atualiz
   expect(invoke).toHaveBeenCalledWith("open_url", { url: status.notes_url });
 });
 
+test("o daemon do app segue rodando enquanto o app se atualiza, e troca de versão depois, sem a CLI", async () => {
+  desktop({ ...deb, package: "appimage", asks_password: false }, false);
+  vi.mocked(api.health).mockResolvedValue({ ok: true, version: "0.27.0", started_by: "app" });
+  tasks = [running];
+  const shutdown = vi.spyOn(api, "shutdown");
+  renderApp();
+  await press("agent-vision 0.28.0 disponível");
+  await screen.findByText("Você usa a 0.27.0.");
+  expect(screen.queryByText("av update --restart")).toBeNull();
+  await press("Baixar");
+  await screen.findByText(/continuam rodando enquanto o app reabre/);
+  expect(screen.queryByText(/será interrompida/)).toBeNull();
+  await press("Reiniciar e atualizar");
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("update_install"));
+  expect(shutdown).not.toHaveBeenCalled();
+});
+
+test("no Windows, o daemon do app para antes do instalador, e volta se a instalação falhar", async () => {
+  desktop({ ...deb, package: "nsis", asks_password: false }, false);
+  let up = true;
+  vi.mocked(api.health).mockImplementation(async () => {
+    if (!up) throw new Error("parado");
+    return { ok: true, version: "0.27.0", started_by: "app" };
+  });
+  tasks = [running];
+  vi.spyOn(api, "shutdown").mockImplementation(async () => {
+    up = false;
+    return { ok: true };
+  });
+  const seen: boolean[] = [];
+  answers.update_install = () => {
+    seen.push(up);
+    return Promise.reject("cancelado");
+  };
+  renderApp();
+  await press("agent-vision 0.28.0 disponível");
+  await press("Baixar");
+  await screen.findByText("1 tarefa em andamento será interrompida.");
+  await press("Reiniciar e atualizar");
+  expect((await screen.findByRole("alert")).textContent).toContain("cancelado");
+  expect(seen).toEqual([false]);
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("daemon_start"));
+});
+
 test("pular a versão esconde o aviso, e a procura desligada não pergunta nada", async () => {
   desktop(deb);
   renderApp();
@@ -305,4 +349,12 @@ test("a versão fica no rodapé das configurações e leva às novidades", async
   await press("Configurações");
   await press("agent-vision 0.27.0 0.28.0 disponível");
   await screen.findByRole("dialog", { name: "Novidades" });
+});
+
+test("o aviso de andamento que falha não deixa o download preso", async () => {
+  desktop(deb);
+  (window as unknown as { __TAURI__: { event: { listen: unknown } } }).__TAURI__.event.listen = async () => { throw new Error("sem eventos"); };
+  await updater.download();
+  expect(updater.get()).toMatchObject({ phase: "idle", error: "sem eventos" });
+  updater.reset();
 });

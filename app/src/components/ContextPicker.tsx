@@ -9,6 +9,7 @@ import type { ContextOption } from "@/lib/context/registry";
 import { useProjects, useProjectFileIndex } from "@/lib/daemon";
 import { useWorkspaces } from "@/lib/workspaces";
 import { rankFiles } from "@/lib/file-match";
+import { textMatcher } from "@/lib/text-search";
 import { contextGroups } from "@/lib/context/registry";
 import { Button } from "@ui-sdk/react/button";
 import { contextIcon } from "./ContextChips";
@@ -44,6 +45,13 @@ export function ContextPicker({
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const [sourceId, setSourceId] = useState<string>();
+  // A busca recomeça a cada abertura, inclusive na feita por código (o `@` digitado, o menu `+`).
+  const [shown, setShown] = useState(open);
+  if (shown !== open) {
+    setShown(open);
+    setQuery("");
+    setSourceId(undefined);
+  }
   const projects = useProjects().data ?? [];
   const spaces = useWorkspaces().data ?? [];
   const siblings = conversation && projectId ? projects.filter(p => p.id !== projectId &&
@@ -55,7 +63,7 @@ export function ContextPicker({
   const groups = sourceId ? contextGroups({ files: [], folders: [], options: source ? paths.map(path => ({
     ref: { kind: "project_file", projectId: source.id, path }, label: `${source.name} · ${path}`,
   })) : [] }, query) : local.groups;
-  const matches = sourceId ? [] : siblings.filter(p => p.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const matches = sourceId ? [] : siblings.filter(p => textMatcher(query)(p.name));
   const truncated = sourceId ? index.data?.truncated : local.truncated;
   const empty = !sourceId ? local.empty : !source || index.isError ? t("context.failed")
     : index.isPending ? t("delegate.filesLoading") : t("delegate.noReferences");
@@ -77,10 +85,7 @@ export function ContextPicker({
   };
 
   return (
-    <Popover open={open} onOpenChange={(next) => {
-      if (next) { setQuery(""); setSourceId(undefined); }
-      onOpenChange(next);
-    }}>
+    <Popover open={open} onOpenChange={onOpenChange}>
       {anchor === undefined && <PopoverTrigger
         disabled={!projectId && !onPickBot}
         aria-label={t("delegate.insertReference")}

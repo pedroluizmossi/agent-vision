@@ -211,7 +211,8 @@ fn fence(line: &str) -> Option<(char, usize, &str)> {
     let line = line.trim();
     let mark = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
     let size = line.chars().take_while(|c| *c == mark).count();
-    (size >= 3).then(|| (mark, size, line[size..].trim()))
+    // Como no Markdown: depois de uma cerca de crases não vem crase. Senão é código no meio da frase.
+    (size >= 3 && !(mark == '`' && line[size..].contains('`'))).then(|| (mark, size, line[size..].trim()))
 }
 
 fn starts_like_panel(body: &str) -> bool {
@@ -720,7 +721,7 @@ fn is_inside(path: &str) -> bool {
 /// O que a prévia tenta buscar fora do arquivo: nada disso carrega.
 fn fetches(html: &str) -> Option<&'static str> {
     let html = html.to_ascii_lowercase();
-    let known = ["<script src", "<link", "@import", "url(http", "src=\"http", "src='http", "fetch(", "import("];
+    let known = ["<script src", "<link", "@import", "url(http", "url(\"http", "url('http", "src=\"http", "src='http", "fetch(", "import("];
     // `prefetch(` ou `refetch(` são nomes do próprio arquivo.
     let whole = |at: usize| !html[..at].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '.'));
     known.into_iter().find(|part| html.match_indices(part).any(|(at, _)| !part.ends_with('(') || part.starts_with("url") || whole(at)))
@@ -770,6 +771,9 @@ mod tests {
     fn a_previa_recusa_a_rede_e_nao_o_nome_parecido() {
         assert_eq!(fetches("<script>fetch('/a')</script>"), Some("fetch("));
         assert_eq!(fetches("<style>a{background:url(https://x)}</style>"), Some("url(http"));
+        assert_eq!(fetches("<style>a{background:url('https://x')}</style>"), Some("url('http"));
+        assert_eq!(fetches("<style>a{background:url(\"https://x\")}</style>"), Some("url(\"http"));
+        assert_eq!(fetches("<style>a{background:url('data:image/png')}</style>"), None);
         assert_eq!(fetches("<script>function refetch(){} refetch(); app.prefetch()</script>"), None);
     }
 
@@ -809,6 +813,13 @@ mod tests {
     fn only(code: &str, part: &str) {
         let problems = check(code, None);
         assert!(problems.len() == 1 && problems[0].contains(part), "{problems:#?}");
+    }
+
+    /// No Markdown, a linha com crases depois da marca é código no meio da frase, e não abre um bloco.
+    #[test]
+    fn codigo_no_comeco_da_linha_nao_esconde_o_painel_seguinte() {
+        let text = "```cargo test``` passou.\n\n```spec\n{\"root\":\"r\"}\n```\n";
+        assert_eq!(blocks(text), ["{\"root\":\"r\"}\n"]);
     }
 
     #[test]

@@ -199,6 +199,7 @@ function TabLabel({ tab }: { tab: PanelTab }) {
         <span className="truncate">
           {terminal?.agent ? AGENT_LABEL[terminal.agent] : t("panel.shell")}
           {terminal && ` · ${basename(terminal.cwd)}`}
+          {terminal?.exit_code != null && <span className="text-muted-fg"> · {t("panel.ended")}</span>}
         </span>
       </>
     );

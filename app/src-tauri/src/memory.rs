@@ -3,7 +3,8 @@
 //! No Linux, lê `/proc/<pid>/smaps_rollup` da árvore de processos do próprio executável (excluindo
 //! plugins, agents e serviços iniciados pelo daemon embutido) para somar o PSS real sem contar
 //! `libcef.so` e drivers compartilhados várias vezes. No Windows, usa `process_family` + `process_usage`
-//! (`WorkingSet`). Só é chamado sob demanda pela aba **Configurações → Sistema**.
+//! (`WorkingSet`), com o mesmo filtro pelo executável. Essa conta só roda sob demanda, pela aba **Configurações → Sistema**;
+//! a de todo minuto, do log (`crate::logs`), é a de [`processes`], que não percorre a memória do processo.
 
 use serde::Serialize;
 
@@ -117,7 +118,7 @@ fn aggregate(samples: &[Sample], has_pss: bool, embedded_daemon: bool) -> AppMem
 
 #[tauri::command]
 pub async fn app_memory_breakdown() -> Result<AppMemoryBreakdown, String> {
-    let embedded = super::EMBEDDED.load(std::sync::atomic::Ordering::Relaxed);
+    let embedded = crate::daemon::embedded();
     tauri::async_runtime::spawn_blocking(move || collect(embedded))
         .await
         .map_err(|e| format!("não deu para ler a memória do app: {e}"))
@@ -128,12 +129,20 @@ fn collect(embedded_daemon: bool) -> AppMemoryBreakdown {
     linux::collect(embedded_daemon)
 }
 
+/// Os processos da árvore com o executável do app: os outros são plugins, agents e serviços do daemon embutido. O daemon que o app abriu
+/// solto (`daemon`) tem o mesmo executável e fica de fora.
+#[cfg(any(windows, test))]
+fn own_processes(root: u32, daemon: Option<u32>, family: impl IntoIterator<Item = u32>, exe: impl Fn(u32) -> Option<std::path::PathBuf>) -> Vec<u32> {
+    let own = exe(root);
+    family.into_iter().filter(|pid| Some(*pid) != daemon && (*pid == root || own.is_none() || exe(*pid) == own)).collect()
+}
+
 #[cfg(windows)]
 fn collect(embedded_daemon: bool) -> AppMemoryBreakdown {
-    use av_core::process::{process_family, process_usage};
+    use av_core::process::{process_exe, process_family, process_usage};
     let root = std::process::id();
     let mut samples = Vec::new();
-    for (pid, _) in process_family(&[root]) {
+    for pid in own_processes(root, crate::daemon::spawned(), process_family(&[root]).into_iter().map(|(pid, _)| pid), process_exe) {
         let Some((rss_bytes, _)) = process_usage(pid) else { continue };
         let kind = if pid == root { BucketKind::Main } else { BucketKind::Helper };
         samples.push(Sample {
@@ -147,6 +156,47 @@ fn collect(embedded_daemon: bool) -> AppMemoryBreakdown {
     aggregate(&samples, false, embedded_daemon)
 }
 
+/// Um processo do app, com leituras que não pesam nele (`crate::logs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Process {
+    pub pid: u32,
+    pub kind: BucketKind,
+    pub rss_bytes: u64,
+    /// CPU acumulada (usuário + sistema), em microssegundos.
+    pub cpu_micros: u64,
+}
+
+#[cfg(target_os = "linux")]
+pub use linux::{alive, processes};
+
+#[cfg(windows)]
+pub fn processes() -> Vec<Process> {
+    use av_core::process::{process_exe, process_family, process_usage};
+    let root = std::process::id();
+    let own = own_processes(root, crate::daemon::spawned(), process_family(&[root]).into_iter().map(|(pid, _)| pid), process_exe);
+    let read = |pid| {
+        let (rss_bytes, cpu_micros) = process_usage(pid)?;
+        // Sem a linha de comando dos outros processos, não dá para saber o papel deles.
+        Some(Process { pid, kind: if pid == root { BucketKind::Main } else { BucketKind::Helper }, rss_bytes, cpu_micros })
+    };
+    own.into_iter().filter_map(read).collect()
+}
+
+#[cfg(windows)]
+pub fn alive(pid: u32) -> bool {
+    av_core::process::process_usage(pid).is_some()
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn processes() -> Vec<Process> {
+    Vec::new()
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn alive(_: u32) -> bool {
+    true
+}
+
 #[cfg(not(any(target_os = "linux", windows)))]
 fn collect(embedded_daemon: bool) -> AppMemoryBreakdown {
     aggregate(&[], false, embedded_daemon)
@@ -158,7 +208,52 @@ mod linux {
     use std::fs;
     use std::path::PathBuf;
 
-    use super::{AppMemoryBreakdown, BucketKind, Sample, aggregate};
+    use super::{AppMemoryBreakdown, BucketKind, Process, Sample, aggregate};
+
+    /// O kernel conta a CPU de `/proc` em centésimos de segundo em toda arquitetura que o app atende (`USER_HZ`).
+    const MICROS_PER_TICK: u64 = 10_000;
+
+    /// Os processos do app, sem o `smaps_rollup`: ele percorre a memória inteira do processo.
+    pub fn processes() -> Vec<Process> {
+        let root = std::process::id();
+        let self_exe = fs::read_link("/proc/self/exe").ok();
+        let read = |pid: u32| {
+            let status = fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+            let stat = String::from_utf8_lossy(&fs::read(format!("/proc/{pid}/stat")).ok()?).into_owned();
+            Some(Process { pid, kind: kind_of(pid, root), rss_bytes: parse_rss(&status)?, cpu_micros: parse_cpu(&stat)? })
+        };
+        app_tree_pids(root, self_exe.as_ref()).into_iter().filter_map(read).collect()
+    }
+
+    /// Um processo que terminou e ninguém recolheu (zumbi) não conta.
+    pub fn alive(pid: u32) -> bool {
+        fs::read(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+            let stat = String::from_utf8_lossy(&stat);
+            stat.rsplit_once(')').is_some_and(|(_, rest)| !matches!(rest.split_whitespace().next(), Some("Z" | "X") | None))
+        })
+    }
+
+    pub(super) fn parse_rss(status: &str) -> Option<u64> {
+        let line = status.lines().find_map(|line| line.strip_prefix("VmRSS:"))?;
+        Some(line.split_whitespace().next()?.parse::<u64>().ok()?.saturating_mul(1024))
+    }
+
+    /// `utime` e `stime`, os campos 14 e 15 do `stat`.
+    pub(super) fn parse_cpu(stat: &str) -> Option<u64> {
+        let mut fields = stat.rsplit_once(')')?.1.split_whitespace().skip(11);
+        let mut next = || fields.next()?.parse::<u64>().ok();
+        Some((next()? + next()?).saturating_mul(MICROS_PER_TICK))
+    }
+
+    fn kind_of(pid: u32, root: u32) -> BucketKind {
+        if pid == root {
+            return BucketKind::Main;
+        }
+        let cmdline = fs::read(format!("/proc/{pid}/cmdline"))
+            .map(|b| String::from_utf8_lossy(&b).replace('\0', " "))
+            .unwrap_or_default();
+        classify(&cmdline, &read_thread_names(pid))
+    }
 
     pub fn collect(embedded_daemon: bool) -> AppMemoryBreakdown {
         let root = std::process::id();
@@ -172,15 +267,7 @@ mod linux {
             let Some(mut sample) = parse_smaps_rollup(&rollup) else {
                 continue;
             };
-            sample.kind = Some(if pid == root {
-                BucketKind::Main
-            } else {
-                let cmdline = fs::read(format!("/proc/{pid}/cmdline"))
-                    .map(|b| String::from_utf8_lossy(&b).replace('\0', " "))
-                    .unwrap_or_default();
-                let threads = read_thread_names(pid);
-                classify(&cmdline, &threads)
-            });
+            sample.kind = Some(kind_of(pid, root));
             samples.push(sample);
         }
         aggregate(&samples, true, embedded_daemon)
@@ -204,13 +291,15 @@ mod linux {
         }
         let mut found = Vec::new();
         let mut seen = HashSet::new();
+        // O daemon solto que o app abriu tem o mesmo executável, mas não é do app.
+        let daemon = crate::daemon::spawned();
         let mut stack = vec![root];
         while let Some(pid) = stack.pop() {
             if !seen.insert(pid) {
                 continue;
             }
             // Filtra para o mesmo binário do app: deixa de fora plugins (`bwrap`), agents e serviços do daemon.
-            if pid == root || same_exe(pid, self_exe) {
+            if pid == root || (Some(pid) != daemon && same_exe(pid, self_exe)) {
                 found.push(pid);
                 if let Some(kids) = children.get(&pid) {
                     stack.extend(kids.iter().copied());
@@ -309,6 +398,35 @@ mod tests {
         assert_eq!(report.buckets[2].kind, "helper");
         assert_eq!(report.buckets[2].processes, 2);
         assert_eq!(report.buckets[2].pss_bytes, 35);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn le_a_memoria_e_a_cpu_sem_pesar_no_processo() {
+        assert_eq!(linux::parse_rss("Name:\tapp\nVmRSS:\t  2048 kB\nRssAnon:\t 1 kB\n"), Some(2048 * 1024));
+        assert_eq!(linux::parse_rss("Name:\tkthreadd\n"), None);
+        // O nome do processo pode ter espaços e parênteses.
+        let stat = "42 (app (gpu) x) S 1 42 42 0 -1 4194304 100 0 0 0 250 50 0 0 20 0 1 0 123 0 0";
+        assert_eq!(linux::parse_cpu(stat), Some(3_000_000));
+        let own = processes().into_iter().find(|p| p.pid == std::process::id()).unwrap();
+        assert!(own.kind == BucketKind::Main && own.rss_bytes > 0);
+        assert!(alive(std::process::id()));
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(!alive(child.id()), "terminou, mesmo sem ninguém recolher");
+        child.wait().unwrap();
+    }
+
+    #[test]
+    fn agents_e_servicos_do_daemon_embutido_nao_sao_memoria_do_app() {
+        let exe = |pid| match pid {
+            1 | 2 => Some("app.exe".into()),
+            3 => Some("node.exe".into()),
+            _ => None,
+        };
+        assert_eq!(own_processes(1, None, [1, 2, 3, 4], exe), [1, 2]);
+        assert_eq!(own_processes(1, Some(2), [1, 2, 3, 4], exe), [1], "o daemon que o app abriu tem o mesmo executável, e não é do app");
+        assert_eq!(own_processes(1, None, [1, 2], |_| None), [1, 2], "sem saber o do app, nada é tirado");
     }
 
     #[cfg(target_os = "linux")]

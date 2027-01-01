@@ -20,13 +20,19 @@ const FIRST_MAX_CHARS: usize = 4_000;
 const FILES_MAX: usize = 60;
 
 /// Nomes de campo das ferramentas de arquivo das CLIs (Claude Code: `file_path`, `notebook_path`;
-/// Codex e Oh My Pi: `path`).
-const PATH_KEYS: [&str; 3] = ["file_path", "notebook_path", "path"];
+/// Oh My Pi: `path`; Antigravity: os outros).
+const PATH_KEYS: [&str; 6] = ["file_path", "notebook_path", "path", "TargetFile", "AbsolutePath", "Path"];
+/// Nestas o caminho é a pasta da busca, e não um arquivo.
+const SEARCHES: [&str; 5] = ["grep", "glob", "find", "ls", "search"];
+/// O que vem antes do caminho no `apply_patch`, a edição do Codex.
+const PATCH_MARKS: [&str; 4] = ["*** Update File: ", "*** Add File: ", "*** Delete File: ", "*** Move to: "];
 
 /// As instruções da tarefa que continua a conversa de `from` (`title` é o nome da sessão, quando há).
 pub fn handoff_instructions(from: AgentKind, title: Option<&str>, events: &[ConversationKind]) -> String {
+    // Um comando da CLI (`/clear`, `/model`) antes do pedido não é o pedido.
+    let said = |text: &str| !text.trim().is_empty() && !crate::sessions::is_local_command(text);
     let first = events.iter().find_map(|event| match event {
-        ConversationKind::UserMessage { text } if !text.trim().is_empty() => Some(text.as_str()),
+        ConversationKind::UserMessage { text } if said(text) => Some(text.as_str()),
         _ => None,
     });
     let files = touched_files(events);
@@ -59,7 +65,7 @@ pub fn handoff_instructions(from: AgentKind, title: Option<&str>, events: &[Conv
     let mut used = 0;
     for event in events.iter().rev() {
         let (who, text) = match event {
-            ConversationKind::UserMessage { text } => ("Usuário", text),
+            ConversationKind::UserMessage { text } if said(text) => ("Usuário", text),
             ConversationKind::Message { text } => (from.label(), text),
             _ => continue,
         };
@@ -87,26 +93,34 @@ pub fn handoff_instructions(from: AgentKind, title: Option<&str>, events: &[Conv
     out
 }
 
-/// Os caminhos que as ferramentas de arquivo receberam, na ordem em que apareceram, sem repetir.
+/// Os caminhos que as ferramentas de arquivo receberam, na ordem em que apareceram, sem repetir. Passando do teto, ficam os
+/// últimos: uma conversa longa começa lendo e termina editando.
 pub fn touched_files(events: &[ConversationKind]) -> Vec<String> {
     let mut seen = BTreeSet::new();
     let mut files = Vec::new();
-    for event in events {
-        let ConversationKind::ToolCall { input, .. } = event else { continue };
-        let Value::Object(map) = input else { continue };
-        for key in PATH_KEYS {
-            let Some(Value::String(path)) = map.get(key) else { continue };
-            let path = path.trim();
-            if !path.is_empty() && path.len() <= 400 && seen.insert(path.to_owned()) {
-                files.push(path.to_owned());
-            }
+    let mut add = |path: &str| {
+        let path = path.trim();
+        if !path.is_empty() && path.len() <= 400 && seen.insert(path.to_owned()) {
+            files.push(path.to_owned());
         }
-        if files.len() >= FILES_MAX {
-            break;
+    };
+    for event in events {
+        let ConversationKind::ToolCall { name, input, .. } = event else { continue };
+        match input {
+            Value::Object(map) if !SEARCHES.contains(&name.to_ascii_lowercase().as_str()) => {
+                PATH_KEYS.iter().filter_map(|key| map.get(*key)?.as_str()).for_each(&mut add);
+            }
+            // O Codex edita com um texto só, puro ou dentro de um script (ali a quebra de linha é `\n` escrito).
+            Value::String(text) if text.contains("*** Begin Patch") => {
+                for (at, mark) in PATCH_MARKS.iter().flat_map(|mark| text.match_indices(mark)).collect::<std::collections::BTreeMap<_, _>>() {
+                    let rest = &text[at + mark.len()..];
+                    add(rest.split('\n').next().and_then(|line| line.split("\\n").next()).unwrap_or_default());
+                }
+            }
+            _ => {}
         }
     }
-    files.truncate(FILES_MAX);
-    files
+    files.split_off(files.len().saturating_sub(FILES_MAX))
 }
 
 fn clip(text: &str, max: usize) -> String {
@@ -154,6 +168,21 @@ mod tests {
     }
 
     #[test]
+    fn arquivos_do_codex_do_antigravity_e_sem_as_pastas_de_busca() {
+        let call = |name: &str, input: Value| ConversationKind::ToolCall { id: "1".into(), name: name.into(), input, script: None };
+        let events = [
+            call("exec", json!("text(await tools.apply_patch(\"*** Begin Patch\\n*** Update File: src/a.rs\\n*** Move to: src/b.rs\\n@@\\n-x\\n*** Add File: c.md\\n+y\"))")),
+            call("apply_patch", json!("*** Begin Patch\n*** Delete File: velho.rs\n*** End Patch")),
+            call("write_to_file", json!({ "TargetFile": "/p/agy.rs" })),
+            call("Grep", json!({ "pattern": "x", "path": "/p/src" })),
+        ];
+        assert_eq!(touched_files(&events), ["src/a.rs", "src/b.rs", "c.md", "velho.rs", "/p/agy.rs"]);
+        let many: Vec<_> = (0..FILES_MAX + 5).map(|i| tool(json!({ "file_path": format!("f{i}") }))).collect();
+        let files = touched_files(&many);
+        assert_eq!((files.len(), files[0].as_str()), (FILES_MAX, "f5"));
+    }
+
+    #[test]
     fn contexto_respeita_o_teto_e_fica_com_as_mais_novas() {
         let mut events = vec![user("início")];
         for i in 0..200 {
@@ -163,6 +192,21 @@ mod tests {
         assert!(text.chars().count() <= HANDOFF_MAX_CHARS, "{}", text.chars().count());
         assert!(text.contains("resposta 199"));
         assert!(!text.contains("resposta 0 "));
+    }
+
+    #[test]
+    fn comando_da_cli_nao_vira_o_pedido_original() {
+        let events = vec![
+            user("<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>"),
+            user("<local-command-stdout></local-command-stdout>"),
+            user("corrija o login"),
+            reply("Corrigi."),
+        ];
+        let text = handoff_instructions(AgentKind::ClaudeCode, None, &events);
+        assert!(text.contains("## Pedido original\n\ncorrija o login") && !text.contains("command"), "{text}");
+        // Com argumentos, o comando é um pedido da pessoa.
+        let events = [user("<command-message>revisar</command-message>\n<command-name>/revisar</command-name>\n<command-args>o PR 12</command-args>")];
+        assert!(handoff_instructions(AgentKind::ClaudeCode, None, &events).contains("o PR 12"));
     }
 
     #[test]

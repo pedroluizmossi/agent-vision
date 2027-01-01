@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Di
  * tarefa que já existe é do workspace (`lib/task-workspace.tsx`), e o da Home e da tela de chat é de
  * `hooks/use-chat-draft.ts`: os dois sobrevivem ao app.
  *
- * Cada campo tem um escopo (`task:<id>`, `panel:<aba>`, `chat`...).
+ * Cada campo tem um escopo (`task:<id>`, `panel:<aba>`, `plan:<id>`, `chat`...).
  */
 const drafts = new Map<string, ReadonlyMap<string, unknown>>();
 const listeners = new Set<() => void>();
@@ -19,6 +19,8 @@ const subscribe = (listener: () => void) => {
 
 export const taskDraftScope = (taskId: string) => `task:${taskId}`;
 export const panelDraftScope = (tabId: string) => `panel:${tabId}`;
+/** A orientação de um plano: a mesma no painel da conversa e no inspetor da central. */
+export const planDraftScope = (planId: string) => `plan:${planId}`;
 
 export const hasDraft = (scope: string) => drafts.has(scope);
 

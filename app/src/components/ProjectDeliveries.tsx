@@ -67,7 +67,7 @@ export function ProjectDeliveries({ project }: { project: Project }) {
           )}
         </label>
       </div>
-      {deliveries.isError ? <p role="alert">{deliveries.error.message}</p> : deliveries.isPending ? null : groups.length === 0 ? <p className="text-muted-fg text-sm">{t("deliveries.empty")}</p> : (
+      {deliveries.isLoadingError ? <p role="alert">{deliveries.error.message}</p> : deliveries.isPending ? null : groups.length === 0 ? <p className="text-muted-fg text-sm">{t("deliveries.empty")}</p> : (
         <div className="overflow-x-auto">
           <table aria-labelledby="pv-deliveries" className="w-full text-left text-sm">
             <thead className="text-muted-fg text-xs">

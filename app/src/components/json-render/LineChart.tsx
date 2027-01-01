@@ -59,17 +59,9 @@ export interface LineChartProps {
   limit?: { label: string; value: number } | null;
 }
 
-export function LineChart({ label, file, x, y, name, unit, xUnit, reference, limit }: LineChartProps) {
-  const { t } = useTranslation();
-  const main = useSeries(file, x, y);
-  const other = useSeries(reference?.file, x, y);
-  const hover = useContext(Hover);
-  if (main.failed || other.failed) return <p className="text-failed text-xs">{t("agentPanel.chart.error", { label, file: main.failed ? file : reference?.file })}</p>;
-  const points = main.points;
-  if (points && !points.length) return <p className="text-muted-fg text-xs">{t("agentPanel.chart.empty", { label })}</p>;
-  if (!points) return <div role="status" className="av-shimmer bg-muted h-24 rounded-md" aria-label={label} />;
-  const ref = other.points ?? [];
-  const values = [...points, ...ref].map((p) => p[1]).concat(limit ? [limit.value] : [], 0);
+/** A escala e o traço das linhas. Uma vez por série: o mouse passa por aqui dezenas de vezes por segundo, em todos os gráficos do painel. */
+function plot(points: Points, ref: Points, limit: number | undefined) {
+  const values = [...points, ...ref].map((p) => p[1]).concat(limit ?? [], 0);
   const top = values.reduce((a, b) => Math.max(a, b)), bottom = values.reduce((a, b) => Math.min(a, b));
   const step = niceStep(top - bottom || 1);
   const low = Math.floor(bottom / step) * step;
@@ -79,16 +71,32 @@ export function LineChart({ label, file, x, y, name, unit, xUnit, reference, lim
   const left = xs.reduce((a, b) => Math.min(a, b)), right = xs.reduce((a, b) => Math.max(a, b)), span = right - left || 1;
   const px = (v: number) => ((v - left) / span) * 100, py = (v: number) => H - ((v - low) / (high - low)) * H;
   const path = (list: Points) => list.map((p, i) => `${i ? "L" : "M"}${px(p[0]).toFixed(2)} ${py(p[1]).toFixed(2)}`).join("");
+  const ticks = Array.from({ length: Math.round((high - low) / step) + 1 }, (_, i) => low + i * step);
+  const peak = (list: Points) => list.reduce((best, p) => Math.max(best, p[1]), -Infinity);
+  return { left, right, span, px, py, ticks, line: path(points), refLine: path(ref), max: peak(points), refMax: peak(ref) };
+}
+
+const NO_POINTS: Points = [];
+
+export function LineChart({ label, file, x, y, name, unit, xUnit, reference, limit }: LineChartProps) {
+  const { t } = useTranslation();
+  const main = useSeries(file, x, y);
+  const other = useSeries(reference?.file, x, y);
+  const hover = useContext(Hover);
+  const points = main.points, ref = other.points ?? NO_POINTS;
+  const drawn = useMemo(() => (points?.length ? plot(points, ref, limit?.value) : null), [points, ref, limit?.value]);
+  if (main.failed || other.failed) return <p className="text-failed text-xs">{t("agentPanel.chart.error", { label, file: main.failed ? file : reference?.file })}</p>;
+  if (points && !points.length) return <p className="text-muted-fg text-xs">{t("agentPanel.chart.empty", { label })}</p>;
+  if (!points || !drawn) return <div role="status" className="av-shimmer bg-muted h-24 rounded-md" aria-label={label} />;
+  const { left, right, span, px, py, ticks } = drawn;
   // Sem separador de milhar: o eixo pode ser de anos.
   const place = (v: number) => `${Math.round(v * 100) / 100}${xUnit ? ` ${xUnit}` : ""}`;
-  const ticks = Array.from({ length: Math.round((high - low) / step) + 1 }, (_, i) => low + i * step);
   const text = (v: number) => `${count(Math.round(v * 100) / 100)}${unit ? ` ${unit}` : ""}`;
   const at = hover.x === null ? null : Math.max(left, Math.min(hover.x, right));
   const here = at === null || at > points.at(-1)![0] + span / 50 ? null : nearest(points, at);
   const there = at === null || !ref.length || at > ref.at(-1)![0] + span / 50 ? null : nearest(ref, at);
-  const peak = (list: Points) => list.reduce((a, b) => (b[1] > a[1] ? b : a));
   return (
-    <figure className="min-w-0 space-y-1" aria-label={[label, t("agentPanel.chart.max", { name, value: text(peak(points)[1]) }), ref.length > 0 && t("agentPanel.chart.max", { name: reference!.name, value: text(peak(ref)[1]) })].filter(Boolean).join(". ")}>
+    <figure className="min-w-0 space-y-1" aria-label={[label, t("agentPanel.chart.max", { name, value: text(drawn.max) }), ref.length > 0 && t("agentPanel.chart.max", { name: reference!.name, value: text(drawn.refMax) })].filter(Boolean).join(". ")}>
       <figcaption className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs">
         <span className="text-fg font-medium">{label}{unit && <span className="text-muted-fg font-normal"> ({unit})</span>}</span>
         <span className="text-muted-fg flex flex-wrap gap-x-3 tabular-nums">
@@ -107,8 +115,8 @@ export function LineChart({ label, file, x, y, name, unit, xUnit, reference, lim
           <svg aria-hidden viewBox={`0 0 100 ${H}`} preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible" fill="none">
             {ticks.map((v) => <line key={v} x1="0" x2="100" y1={py(v)} y2={py(v)} className="stroke-line" vectorEffect="non-scaling-stroke" />)}
             {limit && <line x1="0" x2="100" y1={py(limit.value)} y2={py(limit.value)} className="stroke-muted-fg" strokeWidth="1.5" strokeDasharray="6 4" vectorEffect="non-scaling-stroke" />}
-            {ref.length > 0 && <path d={path(ref)} className="stroke-muted-fg/60" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />}
-            <path d={path(points)} className="stroke-running" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+            {ref.length > 0 && <path d={drawn.refLine} className="stroke-muted-fg/60" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />}
+            <path d={drawn.line} className="stroke-running" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
           </svg>
           {at !== null && <span aria-hidden className="bg-fg/50 pointer-events-none absolute inset-y-0 w-px" style={{ left: `${px(at)}%` }} />}
           {here && <span aria-hidden className="bg-running ring-surface pointer-events-none absolute size-2 -translate-1/2 rounded-pill ring-2" style={{ left: `${px(here[0])}%`, top: `${py(here[1])}%` }} />}

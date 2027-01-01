@@ -29,6 +29,12 @@ turn() {
   say '{"type":"command_lifecycle","command_uuid":"'"$u"'","state":"started"}'
   say '{"type":"system","subtype":"init","session_id":"'"$sid"'","model":"fake"}'
   hold "$1"
+  case "$1" in *estoura*)
+    say '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":4102444800,"rateLimitType":"five_hour"}}'
+    say '{"type":"result","subtype":"success","is_error":true,"result":"Claude AI usage limit reached","queued_turn_count":0,"user_message_uuids":["'"$u"'"]}'
+    say '{"type":"command_lifecycle","command_uuid":"'"$u"'","state":"completed"}'
+    return ;;
+  esac
   say '{"type":"result","subtype":"success","is_error":false,"result":"feito","terminal_reason":"completed","queued_turn_count":0,"user_message_uuids":["'"$u"'"]}'
   say '{"type":"command_lifecycle","command_uuid":"'"$u"'","state":"completed"}'
 }
@@ -217,6 +223,25 @@ async fn voltar_no_claude_desfaz_os_arquivos_antes_da_conversa_e_reabre_no_ponto
     s.mgr.send_message(id, "quatro".into()).unwrap();
     s.settled(id, 4).await;
     assert_eq!(s.lines("opens").len(), opens + 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn voltar_desmarca_a_volta_do_limite_e_repete_o_aviso_que_saiu_da_conversa() {
+    let s = Cli::new(AgentKind::ClaudeCode);
+    let head = s.dir.path().join("cwd/.git/HEAD");
+    git2::Repository::init(s.dir.path().join("cwd")).unwrap();
+    std::fs::write(&head, "ref: refs/heads/fix\n").unwrap();
+    s.mgr.set_agent_helpers(av_core::manager::AgentHelpersPatch { resume_on_limit: Some(true), ..Default::default() }).unwrap();
+    let id = s.talk(&["um"]).await.id;
+    std::fs::write(&head, "ref: refs/heads/outra\n").unwrap();
+    s.mgr.send_message(id, "estoura".into()).unwrap();
+    assert!(s.settled(id, 2).await.limit_resume.is_some());
+    s.mgr.rewind(id, s.seq(id, "estoura"), false).await.unwrap();
+    assert!(s.mgr.get_task(id).unwrap().limit_resume.is_none());
+    s.mgr.send_message(id, "reescrita".into()).unwrap();
+    s.settled(id, 3).await;
+    let told = s.lines("asked").into_iter().filter(|l| l.contains("era `fix`, agora é `outra`")).collect::<Vec<_>>();
+    assert!(told.len() == 2 && told[1].contains("reescrita"), "{told:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -10,9 +10,12 @@ mod credentials;
 mod bots;
 mod editor;
 mod files;
+/// Subir o daemon como processo próprio, para a CLI e o app.
+pub mod launch;
 mod mcp;
 mod mcp_client;
 mod integrations;
+pub mod logging;
 mod packages;
 pub(crate) mod plugins;
 /// Para quem hospeda o daemon (app e CLI) chamar no começo do `main`.
@@ -39,6 +42,8 @@ pub mod update;
 mod tool_calls;
 mod tool_sources;
 mod origin;
+mod presence;
+mod problem_facts;
 mod usage;
 mod vault;
 mod workflow_steps;
@@ -72,6 +77,15 @@ const DEFAULT_ORIGINS: &[&str] = &[
     "https://tauri.localhost",
 ];
 
+/// Quem abriu este daemon (ADR 0112). O app encerra e troca só o que ele mesmo abriu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartedBy {
+    /// `av daemon`, a CLI em segundo plano ou uma unidade do sistema.
+    Cli,
+    App,
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub addr: SocketAddr,
@@ -101,6 +115,7 @@ pub struct Config {
     /// o daemon embutido no app e o `av daemon --exit-on-eof`, que termina com quem segura a entrada
     /// padrão dele. Desligá-los por fora deixaria o dono (a janela do app, por exemplo) sem daemon.
     pub api_shutdown: bool,
+    pub started_by: StartedBy,
     /// Por quanto tempo o valor de uma credencial vinda de comando fica guardado (`AV_CREDENTIAL_TTL_SECS`,
     /// padrão 300).
     pub credential_ttl_secs: u64,
@@ -112,6 +127,8 @@ pub struct Config {
     pub bot_pr_watch_secs: u64,
     /// Intervalo da vigia dos pull requests das tarefas (`AV_TASK_PR_WATCH_SECS`, padrão 120; 0 desliga).
     pub task_pr_watch_secs: u64,
+    /// Quantas vezes menos as vigias que só alimentam a tela leem sem ninguém olhando (`AV_IDLE_WATCH_FACTOR`, padrão 5; 1 não muda nada).
+    pub idle_watch_factor: u32,
     /// Relógio dos agendamentos (`AV_SCHEDULES`, padrão ligado; `0` desliga).
     pub schedules: bool,
     /// Validade em horas do cache local de benchmarks (`AV_BENCHMARKS_TTL_HOURS`,
@@ -131,9 +148,7 @@ impl Config {
         let addr = std::env::var("AV_ADDR")
             .unwrap_or_else(|_| DEFAULT_ADDR.into())
             .parse()?;
-        let db_path = std::env::var_os("AV_DB")
-            .map(PathBuf::from)
-            .unwrap_or_else(default_db_path);
+        let db_path = token::client_db_path();
         let mut allowed_origins: Vec<String> =
             DEFAULT_ORIGINS.iter().map(|s| s.to_string()).collect();
         if let Ok(extra) = std::env::var("AV_ALLOWED_ORIGINS") {
@@ -180,6 +195,7 @@ impl Config {
             limits: av_core::Limits::from_env(),
             token: String::new(),
             api_shutdown: true,
+            started_by: StartedBy::Cli,
             credential_ttl_secs: std::env::var("AV_CREDENTIAL_TTL_SECS")
                 .ok()
                 .and_then(|v| v.trim().parse().ok())
@@ -192,6 +208,7 @@ impl Config {
             work_watch_secs: work_watch::interval_from(std::env::var("AV_WORK_WATCH_SECS").ok().as_deref()),
             bot_pr_watch_secs: bots::watch_interval_from(std::env::var("AV_BOT_PR_WATCH_SECS").ok().as_deref()),
             task_pr_watch_secs: task_pulls::watch_interval_from(std::env::var("AV_TASK_PR_WATCH_SECS").ok().as_deref()),
+            idle_watch_factor: presence::factor_from(std::env::var("AV_IDLE_WATCH_FACTOR").ok().as_deref()),
             schedules: scheduler::enabled_from(std::env::var("AV_SCHEDULES").ok().as_deref()),
             benchmarks_ttl_hours: std::env::var("AV_BENCHMARKS_TTL_HOURS")
                 .ok()
@@ -218,11 +235,13 @@ impl Config {
             limits: av_core::Limits::default(),
             token: TEST_TOKEN.into(),
             api_shutdown: true,
+            started_by: StartedBy::Cli,
             credential_ttl_secs: credentials::DEFAULT_TTL_SECS,
             stdio_idle_secs: stdio_mcp::DEFAULT_IDLE_SECS,
             work_watch_secs: 0,
             bot_pr_watch_secs: 0,
             task_pr_watch_secs: 0,
+            idle_watch_factor: presence::DEFAULT_FACTOR,
             schedules: false,
             benchmarks_ttl_hours: benchmarks::DEFAULT_TTL_HOURS,
         }
@@ -254,6 +273,8 @@ pub const VERSION_HEADER: &str = "x-av-version";
 
 /// Depois de parar serviços e tarefas, quanto o `serve` ainda espera as conexões abertas fecharem.
 const SHUTDOWN_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
+/// Quanto espera os WebSockets se despedirem.
+const GOODBYE_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// Sobe o daemon e atende até `shutdown` completar.
 pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send + 'static) -> anyhow::Result<()> {
@@ -263,7 +284,14 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     let listener = tokio::net::TcpListener::bind(config.addr)
         .await
         .map_err(|e| anyhow::anyhow!("não deu para ouvir em {}: {e}", config.addr))?;
+    // Com `AV_ADDR` na porta 0 o sistema escolhe a porta: daqui em diante (log, `/api/system`, hooks das sessões, MCP) vale a verdadeira.
+    config.addr = listener.local_addr()?;
     let manager = Manager::open_with_limits(&config.db_path, config.limits)?;
+    // Antes de religar qualquer tarefa: uma CLI que sobreviveu à queda do daemon trabalharia na mesma pasta da que vai continuar.
+    match manager.stop_leftovers().await {
+        0 => {}
+        n => tracing::warn!("{n} CLI(s) da execução anterior ainda rodavam e foram encerradas"),
+    }
     if config.token.is_empty() {
         config.token = token::load_or_create(&config.db_path)?;
     }
@@ -272,8 +300,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     if let Ok(Err(e)) = tokio::task::spawn_blocking(move || limited.apply_resource_limits()).await {
         tracing::warn!("o limite de CPU e memória não entrou: {e}");
     }
-    // Com `AV_ADDR` na porta 0 o sistema escolhe a porta; os agents precisam da verdadeira.
-    manager.enable_orchestration(&format!("http://{}/mcp", listener.local_addr()?));
+    manager.enable_orchestration(&format!("http://{}/mcp", config.addr));
     // Antes de religar as interrompidas: elas entram como em andamento para o gatilho `task_failed`.
     let task_failures = bots::spawn_task_failures(manager.clone());
     spawn_auto_prune(manager.clone());
@@ -293,6 +320,8 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     manager.resume_deliveries();
     // Depois de religar as interrompidas: a que voltou a trabalhar não é um fim para quem a acompanha.
     let watches = tokio::spawn(manager.clone().run_watches());
+    let limit_resumes = tokio::spawn(manager.clone().run_limit_resumes());
+    let awake = tokio::spawn(manager.clone().run_awake(av_core::awake::system(), Default::default()));
     if let Err(e) = manager.resume_cleanups() {
         tracing::warn!("não deu para retomar a limpeza das worktrees encerradas: {e:#}");
     }
@@ -326,9 +355,11 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     }
     let work_watch = work_watch::spawn(state.clone());
     let command_results = terminal::auto_send::spawn(manager.clone(), state.terminals.reports.clone());
+    let command_news = terminal::watch::spawn(manager.clone(), state.terminals.clone());
     let bot_pr_watch = bots::spawn_watch(manager.clone(), config.bot_pr_watch_secs);
-    let pull_watch = task_pulls::spawn_watch(manager.clone(), config.task_pr_watch_secs);
+    let pull_watch = task_pulls::spawn_watch(manager.clone(), config.task_pr_watch_secs, state.presence.clone());
     let scheduler = scheduler::spawn(manager.clone(), config.schedules);
+    let stage = state.stage.clone();
     let work_sync = routes::work_sync::spawn(state);
     // Ao receber o sinal, para os serviços, os plugins e as CLIs das tarefas pelo grupo de processos
     // antes de fechar as conexões: nada do que o daemon abriu fica rodando sem ele.
@@ -345,15 +376,19 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
             _ = shutdown => {}
             _ = api => tracing::info!("desligamento pedido pela API"),
         }
+        stage.send_replace(Stage::Stopping);
         work_sync.abort();
         let _ = work_sync.await;
         follow_tasks.abort();
         let _ = follow_tasks.await;
-        for watch in [work_watch, bot_pr_watch, pull_watch, scheduler, Some(task_failures), Some(watches), Some(command_results)].into_iter().flatten() {
+        for watch in [work_watch, bot_pr_watch, pull_watch, scheduler, Some(task_failures), Some(watches), Some(limit_resumes), Some(awake), Some(command_results), Some(command_news)].into_iter().flatten() {
             watch.abort();
             let _ = watch.await;
         }
         tokio::join!(services.stop_all(), manager.shutdown(), plugin_hosts.shutdown(), connections.shutdown());
+        // Quem está ouvindo fica sabendo que a saída foi pedida; cada um solta o canal depois de se despedir.
+        stage.send_replace(Stage::Leaving);
+        let _ = tokio::time::timeout(GOODBYE_WAIT, stage.closed()).await;
         let _ = cleaned.send(());
     };
     tokio::select! {
@@ -498,15 +533,31 @@ struct AppState {
     usage: std::sync::Arc<usage::Usage>,
     /// Plugins: manifestos e estado (`routes/plugins.rs`).
     plugins: std::sync::Arc<plugins::Registry>,
+    /// A última conferência das CLIs que guardam o login dos serviços (`problem_facts.rs`).
+    tool_checks: std::sync::Arc<problem_facts::ToolChecks>,
     /// Hospedeiro dos plugins: processos, estado de execução, logs e ferramentas (`plugins/host.rs`).
     plugin_hosts: std::sync::Arc<plugins::host::Hosts>,
     /// Aviso que `POST /api/shutdown` dá ao `serve`. `None` quando [`Config::api_shutdown`] é falso.
     api_stop: Option<std::sync::Arc<tokio::sync::Notify>>,
+    /// Em que ponto da saída o `serve` está.
+    stage: std::sync::Arc<tokio::sync::watch::Sender<Stage>>,
     work_sync: std::sync::Arc<tokio::sync::Mutex<()>>,
     /// Vigia dos work items (`work_watch.rs`).
     work_watch: std::sync::Arc<work_watch::WorkWatch>,
+    /// Quem está olhando o app (`presence.rs`).
+    presence: std::sync::Arc<presence::Presence>,
     /// O cofre de segredos com o registro dos nomes (`vault.rs`, rotas em `routes/vault.rs`).
     vault: std::sync::Arc<vault::Vault>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Stage {
+    #[default]
+    Serving,
+    /// Encerrando os serviços e as tarefas. Ainda responde, e `GET /api/health` avisa: quem abre um daemon espera este sair.
+    Stopping,
+    /// Nada mais roda: os WebSockets se despedem ([`routes::ws`]).
+    Leaving,
 }
 
 struct SystemStatic {
@@ -521,10 +572,12 @@ struct SystemStatic {
     stdio_idle_secs: u64,
     bot_pr_watch_secs: u64,
     task_pr_watch_secs: u64,
+    idle_watch_factor: u32,
     schedules: bool,
     addr: SocketAddr,
     db_path: PathBuf,
     started_at: chrono::DateTime<chrono::Utc>,
+    started_by: StartedBy,
 }
 
 pub fn router(manager: Manager, config: &Config) -> Router {
@@ -614,10 +667,12 @@ pub(crate) fn router_parts(
             stdio_idle_secs: config.stdio_idle_secs,
             bot_pr_watch_secs: config.bot_pr_watch_secs,
             task_pr_watch_secs: config.task_pr_watch_secs,
+            idle_watch_factor: config.idle_watch_factor,
             schedules: config.schedules,
             addr: config.addr,
             db_path: config.db_path.clone(),
             started_at: chrono::Utc::now(),
+            started_by: config.started_by,
         }),
         sessions,
         benchmarks: std::sync::Arc::new(benchmarks::Benchmarks::new(&config.db_path, config.benchmarks_ttl_hours, vault.clone(), plugin_hosts.clone())),
@@ -625,12 +680,19 @@ pub(crate) fn router_parts(
         packages: packages::Packages::from_env(&config.db_path, store_plugins, store_library),
         usage: std::sync::Arc::default(),
         plugins: registry,
+        tool_checks: std::sync::Arc::default(),
         plugin_hosts: plugin_hosts.clone(),
         api_stop: api_stop.clone(),
+        stage: std::sync::Arc::default(),
         work_sync: std::sync::Arc::default(),
         work_watch: std::sync::Arc::new(work_watch::WorkWatch::new(config.work_watch_secs)),
+        presence: presence::Presence::new(config.idle_watch_factor),
         vault,
     };
+    // O assistente opera os serviços pelo core, e quem os roda é o daemon.
+    state.manager.set_service_runner(std::sync::Arc::new(service_tools::UserServices(state.services.downgrade())));
+    // Os fatos que faltam ao core para dizer o que não está bem.
+    state.manager.set_problem_host(problem_facts::DaemonFacts::new(&state));
     let origins: Vec<HeaderValue> = config
         .allowed_origins
         .iter()
@@ -659,6 +721,7 @@ pub(crate) fn router_parts(
         .merge(routes::stats::routes())
         .merge(routes::settings::routes())
         .merge(routes::presets::routes())
+        .merge(routes::preferences::routes())
         .merge(routes::avatars::routes())
         .merge(routes::projects::routes())
         .merge(routes::sessions::routes())
@@ -713,6 +776,7 @@ pub(crate) fn router_parts(
         .layer(cors)
         // Por fora de tudo: vale também para o `401` do `guard` e para o `404`.
         .layer(middleware::map_response(version_header))
+        .layer(middleware::from_fn(logging::requests::layer))
         .with_state(state.clone());
     plugin_hosts.set_router(app.clone());
     (app, plugin_hosts, api_stop, connections, state)

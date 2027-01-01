@@ -9,13 +9,18 @@
 //!
 //! - O shell solto é o do daemon (`av_core::shell`: `AV_SHELL`; sem ela, `$SHELL` no Unix e `pwsh`,
 //!   `powershell` ou `cmd` no Windows), com os argumentos da sintaxe dele (`-l`, `-NoLogo`).
-//! - O "Executar no terminal" da conversa ([`run`], ADR 0068) escreve um comando num shell solto que já está aberto e livre, ou
+//! - O "Executar" da conversa ([`run`], ADR 0068) escreve um comando num shell solto que já está aberto e livre, ou
 //!   num novo. O [`Pty`] acompanha a linha de comando de cada terminal para isso (`crate::shell_line`), e o fim e a saída desse
 //!   comando ([`capture`]) esperam a próxima mensagem da conversa ([`report`]).
+//! - O terminal que um desses comandos abriu fica **escondido** até alguém se conectar a ele. Escondido, o [`Pty`] responde quem
+//!   é o terminal no lugar do xterm ([`DEVICE_QUERY`]), e ele fecha sozinho depois de [`HIDDEN_IDLE`] sem uso ([`watch`]).
 //! - A TUI de um agent abre direto (sem shell), pelo caminho que o `Manager` achou no `PATH`. No Windows,
 //!   o atalho padrão do npm abre pelo Node ou executável. Outros lotes só aceitam argumentos simples
 //!   (`av_core::process::check_pty_args`): o `cmd.exe` leria aspas, `&` e `%` como sintaxe, e o PTY não
 //!   tem as proteções do `Command` do Rust.
+//! - **Perguntas ao terminal:** quem reconecta recebe o scrollback sem as perguntas que outro cliente já recebeu (posição
+//!   do cursor, cor do fundo, quem é o terminal...): o xterm as responderia de novo, e a resposta entraria no programa
+//!   como digitação ([`without_queries`]). A que ninguém recebeu ainda vai inteira.
 //! - **ConPTY (Windows):** o console novo pergunta a posição do cursor e não anda até ter resposta; o [`Pty`]
 //!   responde e tira a pergunta da saída ([`CURSOR_QUERY`]), senão um serviço sem cliente ficaria parado e um
 //!   cliente que relê o scrollback responderia de novo. E a saída só acaba quando o pseudoconsole fecha:
@@ -25,6 +30,7 @@ pub(crate) mod auto_send;
 pub(crate) mod capture;
 pub(crate) mod report;
 mod run;
+pub(crate) mod watch;
 
 pub use run::RunRequest;
 
@@ -46,6 +52,9 @@ use crate::shell_line::{Line, Reader};
 /// Ao passar de `SCROLLBACK_MAX`, descarta o começo até sobrar `SCROLLBACK_KEEP`.
 const SCROLLBACK_MAX: usize = 2 << 20;
 const SCROLLBACK_KEEP: usize = 3 << 19;
+
+/// Quanto um terminal que ninguém viu fica aberto sem comando nenhum. Com ele somem as variáveis e o ambiente ativado nele.
+const HIDDEN_IDLE: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
 #[derive(Debug, Deserialize)]
 pub struct TerminalSpec {
@@ -92,6 +101,8 @@ pub enum Chunk {
 
 struct Output {
     scrollback: Vec<u8>,
+    /// Até onde do scrollback algum cliente já recebeu.
+    seen: usize,
     exit_code: Option<i32>,
     tx: broadcast::Sender<Chunk>,
 }
@@ -105,6 +116,77 @@ struct Output {
 const CURSOR_QUERY: &[u8] = b"\x1b[6n";
 const CURSOR_REPLY: &[u8] = b"\x1b[1;1R";
 const STARTUP_WINDOW: usize = 256;
+
+/// A pergunta de quem é o terminal, nas duas formas. O fish a faz a cada prompt e espera até 10 s; sem cliente, não há xterm para
+/// responder. A resposta é a do xterm (VT100 com vídeo avançado), e a pergunta sai da saída: quem se conectar depois a responderia
+/// de novo, como entrada do shell.
+const DEVICE_QUERY: [&[u8]; 2] = [b"\x1b[c", b"\x1b[0c"];
+const DEVICE_REPLY: &[u8] = b"\x1b[?1;2c";
+
+/// O tamanho da pergunta que o xterm responde e que começa `bytes`: quem é o terminal (`CSI c`), o estado e a posição do
+/// cursor (`CSI n`), um modo (`CSI $ p`), uma configuração (`DCS $ q`) ou uma cor (`OSC 4`, `10`, `11` e `12` com `?`).
+fn query_len(bytes: &[u8]) -> Option<usize> {
+    match bytes {
+        [0x1b, b'[', rest @ ..] => {
+            let params = rest.iter().take_while(|b| (0x30..=0x3f).contains(*b)).count();
+            let inter = rest[params..].iter().take_while(|b| (0x20..=0x2f).contains(*b)).count();
+            let asks = match (&rest[params..params + inter], rest.get(params + inter)?) {
+                (b"", b'c') => matches!(&rest[..params], b"" | b"0" | b">" | b">0"),
+                (b"", b'n') => matches!(&rest[..params], b"5" | b"6" | b"?6"),
+                (b"$", b'p') => true,
+                _ => false,
+            };
+            asks.then_some(2 + params + inter + 1)
+        }
+        [0x1b, b']', rest @ ..] => {
+            let end = rest.iter().position(|b| matches!(b, 0x07 | 0x1b))?;
+            let terminator = match (rest[end], rest.get(end + 1)) {
+                (0x07, _) => 1,
+                (_, Some(b'\\')) => 2,
+                _ => return None,
+            };
+            let mut fields = rest[..end].split(|b| *b == b';');
+            let color = matches!(fields.next()?, b"4" | b"10" | b"11" | b"12");
+            (color && fields.any(|field| field == b"?")).then_some(2 + end + terminator)
+        }
+        [0x1b, b'P', b'$', b'q', rest @ ..] => rest.windows(2).position(|end| end == b"\x1b\\").map(|end| 4 + end + 2),
+        _ => None,
+    }
+}
+
+/// `bytes` sem as perguntas ao terminal ([`query_len`]): um cliente já as recebeu e respondeu, e a resposta repetida
+/// entraria no programa como digitação.
+fn without_queries(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        match query_len(&bytes[at..]) {
+            Some(len) => at += len,
+            None => {
+                out.push(bytes[at]);
+                at += 1;
+            }
+        }
+    }
+    out
+}
+
+/// `chunk` sem as [`DEVICE_QUERY`] e quantas havia.
+fn without_device_query(chunk: Vec<u8>) -> (Vec<u8>, usize) {
+    let mut asked = 0;
+    let mut out = Vec::with_capacity(chunk.len());
+    let mut rest = &chunk[..];
+    while let Some(first) = rest.first() {
+        if let Some(query) = DEVICE_QUERY.iter().find(|query| rest.starts_with(query)) {
+            asked += 1;
+            rest = &rest[query.len()..];
+        } else {
+            out.push(*first);
+            rest = &rest[1..];
+        }
+    }
+    (out, asked)
+}
 
 enum Startup {
     /// Ainda pode ser o começo da pergunta: segura.
@@ -170,6 +252,9 @@ pub struct Pty {
 /// Quanto quem está num terminal fechado tem para sair com o `SIGHUP`.
 #[cfg(unix)]
 const CLOSE_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Quanto esperar, num terminal, a saída que o processo deixou ao sair.
+const EXIT_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
 /// Menor linha de um segredo que é escondida também sozinha: mais curta, ela apareceria em qualquer texto.
 const MIN_SECRET_LINE: usize = 8;
 
@@ -251,10 +336,11 @@ impl Pty {
         observe: Option<Observer>,
         protected: Vec<crate::vault::Secret>,
     ) -> anyhow::Result<Arc<Pty>> {
-        Self::open(cmd, cols, rows, label, on_exit, observe, protected, None)
+        Self::open(cmd, cols, rows, label, on_exit, observe, protected, None, None)
     }
 
-    /// `dialect`: o shell interativo que `cmd` abre, para acompanhar o prompt dele.
+    /// `dialect`: o shell interativo que `cmd` abre, para acompanhar o prompt dele. `drain`: até quando esperar o fim da
+    /// saída depois de o processo sair; sem ele, até ela fechar.
     #[allow(clippy::too_many_arguments)]
     fn open(
         cmd: CommandBuilder,
@@ -265,6 +351,7 @@ impl Pty {
         mut observe: Option<Observer>,
         protected: Vec<crate::vault::Secret>,
         dialect: Option<Dialect>,
+        drain: Option<std::time::Duration>,
     ) -> anyhow::Result<Arc<Pty>> {
         let pair = native_pty_system().openpty(size(cols, rows))?;
         let mut child = pair.slave.spawn_command(cmd)?;
@@ -284,20 +371,32 @@ impl Pty {
             line: Mutex::new(Line::new(dialect, child.process_id())),
             output: Mutex::new(Output {
                 scrollback: Vec::new(),
+                seen: 0,
                 exit_code: None,
                 tx: broadcast::channel(1024).0,
             }),
         });
 
-        let reading = {
+        // Fecha quando o leitor termina.
+        let (reading, read_all) = std::sync::mpsc::channel::<()>();
+        {
             let pty = pty.clone();
             std::thread::Builder::new()
                 .name(format!("pty-read-{label}"))
                 .spawn(move || {
+                    let _reading = reading;
                     let mut buf = [0u8; 16 * 1024];
                     let mut startup = StartupQuery::new();
                     let mut pending = Vec::new();
                     let mut push = |mut chunk: Vec<u8>| {
+                        // Só nos shells: num serviço, ninguém responde hoje, e o programa segue sem a resposta.
+                        if dialect.is_some() && pty.output.lock().unwrap().tx.receiver_count() == 0 {
+                            let (rest, asked) = without_device_query(chunk);
+                            chunk = rest;
+                            if asked > 0 {
+                                pty.answer(DEVICE_REPLY.repeat(asked));
+                            }
+                        }
                         if !protected.is_empty() {
                             chunk = hide_secrets(&mut pending, &chunk, &protected);
                         }
@@ -326,8 +425,8 @@ impl Pty {
                     }
                     // O que ficou segurando a pergunta que não veio.
                     push(startup.pending.take().unwrap_or_default());
-                })?
-        };
+                })?;
+        }
 
         {
             let pty = pty.clone();
@@ -347,7 +446,11 @@ impl Pty {
                     #[cfg(windows)]
                     drop(pty.master.lock().unwrap().take());
                     // A saída final precisa estar no scrollback antes de anunciar o fim.
-                    let _ = reading.join();
+                    // Quem ficou em segundo plano segura o PTY aberto e pode nunca sair: num terminal, não se espera por ele.
+                    let _ = match drain {
+                        Some(limit) => read_all.recv_timeout(limit).is_ok(),
+                        None => read_all.recv().is_ok(),
+                    };
                     pty.line.lock().unwrap().stop_following(capture::End::Exit(Some(code)));
                     {
                         let mut out = pty.output.lock().unwrap();
@@ -368,26 +471,51 @@ impl Pty {
 
     pub fn attach(&self) -> Attach {
         // Snapshot e inscrição sob o mesmo lock: nenhum byte se perde nem se repete.
-        let out = self.output.lock().unwrap();
+        let mut out = self.output.lock().unwrap();
+        // O que outro cliente já recebeu vai sem as perguntas ao terminal; o resto, como saiu do programa.
+        let (seen, unseen) = out.scrollback.split_at(out.seen.min(out.scrollback.len()));
+        let mut scrollback = without_queries(seen);
+        scrollback.extend_from_slice(unseen);
+        out.seen = out.scrollback.len();
         match out.exit_code {
-            Some(code) => Attach::Exited(out.scrollback.clone(), code),
-            None => Attach::Running(out.scrollback.clone(), out.tx.subscribe()),
+            Some(code) => Attach::Exited(scrollback, code),
+            None => Attach::Running(scrollback, out.tx.subscribe()),
         }
+    }
+
+    /// A saída guardada, para o daemon ler. Quem a mostra num terminal usa [`Pty::attach`].
+    pub fn scrollback(&self) -> Vec<u8> {
+        self.output.lock().unwrap().scrollback.clone()
     }
 
     /// Põe `chunk` no scrollback e manda a quem está conectado.
     fn push(&self, chunk: Vec<u8>) {
         let mut out = self.output.lock().unwrap();
         out.scrollback.extend_from_slice(&chunk);
+        // Quem está ligado recebe o pedaço agora.
+        if out.tx.receiver_count() > 0 {
+            out.seen = out.scrollback.len();
+        }
         if out.scrollback.len() > SCROLLBACK_MAX {
             let excess = out.scrollback.len() - SCROLLBACK_KEEP;
             out.scrollback.drain(..excess);
+            out.seen = out.seen.saturating_sub(excess);
         }
         let _ = out.tx.send(Chunk::Data(Bytes::from(chunk)));
     }
 
     fn send(&self, data: &[u8]) -> std::io::Result<()> {
         write_all(&mut self.writer.lock().unwrap(), data)
+    }
+
+    /// Responde ao programa pela thread do leitor, que não pode esperar: quem escreve um texto longo só acaba se ela ler a saída.
+    fn answer(self: &Arc<Self>, data: Vec<u8>) {
+        if let Ok(mut writer) = self.writer.try_lock() {
+            let _ = write_all(&mut writer, &data);
+            return;
+        }
+        let pty = self.clone();
+        std::thread::spawn(move || pty.send(&data));
     }
 
     /// A entrada que um cliente mandou.
@@ -455,6 +583,34 @@ impl Pty {
         let mut modes = std::mem::MaybeUninit::<libc::termios>::uninit();
         // SAFETY: o master segue aberto enquanto a trava está presa, e o `tcgetattr` preenche `modes` quando devolve 0.
         unsafe { (libc::tcgetattr(fd, modes.as_mut_ptr()) == 0).then(|| modes.assume_init().c_lflag) }
+    }
+
+    /// Quem está em primeiro plano lê uma linha sem a mostrar: uma senha.
+    #[cfg(unix)]
+    fn reads_password(&self) -> bool {
+        self.local_modes().is_some_and(|modes| modes & libc::ICANON != 0 && modes & libc::ECHO == 0)
+    }
+
+    // PENDENTE (Windows): o ConPTY não diz os modos do console.
+    #[cfg(windows)]
+    fn reads_password(&self) -> bool {
+        false
+    }
+
+    /// Manda um Ctrl+C se o comando `run` ainda roda aqui. Conferir e escrever é uma operação só, como em [`Pty::type_if`]: o
+    /// que o usuário começou depois não é interrompido.
+    fn interrupt(&self, run: &capture::Shared) -> std::io::Result<bool> {
+        let mut writer = self.writer.lock().unwrap();
+        let reader = self.reader();
+        {
+            let mut line = self.line.lock().unwrap();
+            if !line.is_following(run) {
+                return Ok(false);
+            }
+            line.input(b"\x03", reader);
+        }
+        write_all(&mut writer, b"\x03")?;
+        Ok(true)
     }
 
     pub fn resize(&self, cols: u16, rows: u16) -> anyhow::Result<()> {
@@ -526,6 +682,8 @@ pub struct Terminal {
     program: PathBuf,
     opened: std::time::Instant,
     run: run::RunState,
+    /// Aberto por um comando da conversa, e ninguém se conectou ainda.
+    hidden: std::sync::atomic::AtomicBool,
     /// No Windows, a árvore da CLI de uma tarefa (ver [`task_tree`]); largar o terminal fecha o job.
     _tree: Option<av_core::process::Tree>,
 }
@@ -567,6 +725,17 @@ impl Terminal {
         self.pty.clone()
     }
 
+    /// Um cliente vai mostrar este terminal: daqui em diante, quem o fecha é o usuário.
+    pub fn shown(&self) {
+        self.hidden.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Escondido, sem comando nenhum e parado há `idle`?
+    fn forgotten(&self, idle: std::time::Duration) -> bool {
+        self.hidden.load(std::sync::atomic::Ordering::SeqCst) && self.pty.line.lock().unwrap().quiet_for(idle)
+            && (self.pty.exit_code().is_some() || self.pty.shell_in_front())
+    }
+
     #[cfg(test)]
     fn attach(&self) -> Attach {
         self.pty.attach()
@@ -590,7 +759,9 @@ pub enum TerminalError {
 
 impl Terminals {
     pub fn list(&self) -> Vec<TerminalInfo> {
-        self.inner.lock().unwrap().values().map(|t| t.info()).collect()
+        let mut open: Vec<_> = self.inner.lock().unwrap().values().cloned().collect();
+        open.sort_by_key(|t| t.opened);
+        open.iter().map(|t| t.info()).collect()
     }
 
     pub fn get(&self, id: Uuid) -> Option<Arc<Terminal>> {
@@ -605,6 +776,37 @@ impl Terminals {
         term.pty.line.lock().unwrap().stop_following(capture::End::Closed);
         term.pty.close();
         true
+    }
+
+    /// Os comandos que a conversa `task` executou, com o que cada um ainda espera do usuário.
+    pub fn commands(&self, task: Uuid) -> Vec<report::PendingReport> {
+        let mut found = self.reports.list(task);
+        for item in found.iter_mut().filter(|item| item.state == capture::State::Running && item.needs.is_none()) {
+            if self.get(item.terminal_id).is_some_and(|term| term.pty.reads_password()) {
+                item.needs = Some(report::Needs::Password);
+            }
+        }
+        found
+    }
+
+    /// Interrompe um comando da conversa com Ctrl+C. `false`: ele não roda mais, ou ainda não começou.
+    pub fn stop_command(&self, task: Uuid, id: Uuid) -> bool {
+        let Some((terminal, run)) = self.reports.running(task, id) else { return false };
+        let Some(term) = self.get(terminal) else { return false };
+        let sent = term.pty.interrupt(&run).unwrap_or(false);
+        // Só o que de fato recebeu o Ctrl+C: um que acabou neste instante não foi interrompido. O envio automático espera mais do que isto.
+        if sent {
+            self.reports.stopped(task, id);
+        }
+        sent
+    }
+
+    /// Fecha os terminais escondidos parados há `idle`.
+    fn close_forgotten(&self, idle: std::time::Duration) {
+        let all: Vec<_> = self.inner.lock().unwrap().values().cloned().collect();
+        for term in all.into_iter().filter(|term| term.forgotten(idle)) {
+            self.close(term.id);
+        }
     }
 
     #[cfg(test)]
@@ -673,7 +875,7 @@ impl Terminals {
 
         let id = Uuid::new_v4();
         let dialect = if spec.agent.is_none() { shell.dialect() } else { None };
-        let pty = Pty::open(cmd, spec.cols, spec.rows, &id.to_string(), on_exit, None, Vec::new(), dialect)
+        let pty = Pty::open(cmd, spec.cols, spec.rows, &id.to_string(), on_exit, None, Vec::new(), dialect, Some(EXIT_DRAIN))
             // O erro do PTY no Windows traz a linha de comando, que no PowerShell tem o comando do usuário.
             .map_err(|e| if starting { anyhow::anyhow!("o shell não abriu em {}", spec.cwd) } else { e })?;
         let tree = match task_tree(&pty, spec.task_id.is_some()) {
@@ -693,6 +895,7 @@ impl Terminals {
             program,
             opened: std::time::Instant::now(),
             run: run::RunState::new(starting),
+            hidden: std::sync::atomic::AtomicBool::new(starting),
             _tree: tree,
         });
         self.inner.lock().unwrap().insert(term.id, term.clone());
@@ -981,6 +1184,65 @@ printf 'recebi:%s\n' "$line"
             },
         );
         assert!(matches!(err, Err(TerminalError::Invalid(_))));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn comando_em_segundo_plano_nao_esconde_o_fim_do_terminal() {
+        let mut cmd = CommandBuilder::new("/bin/bash");
+        // O `set -m` dá ao comando o próprio grupo, como num shell interativo.
+        cmd.args(["--norc", "-c", "set -m; sleep 20 & echo ate logo; exit 3"]);
+        let (told, exit) = std::sync::mpsc::channel();
+        let pty = Pty::open(cmd, 80, 24, "fundo", move |code| told.send(code).unwrap(), None, Vec::new(), None, Some(EXIT_DRAIN)).unwrap();
+        assert_eq!(exit.recv_timeout(std::time::Duration::from_secs(10)), Ok(3));
+        let Attach::Exited(output, 3) = pty.attach() else { panic!("o terminal ainda aparece aberto") };
+        assert!(String::from_utf8_lossy(&output).contains("ate logo"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pergunta_ja_respondida_nao_volta_para_quem_reconecta() {
+        let wait = |ready: &mut dyn FnMut() -> bool| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while !ready() {
+                assert!(std::time::Instant::now() < deadline, "a saída não chegou");
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        };
+        // Quem é o terminal, a cor do fundo, a posição do cursor e um modo: o xterm responde às quatro.
+        let ask = "printf 'a\\033[c\\033]11;?\\033\\\\b\\033[6n\\033[?2004$p\\033[31mfim'";
+        let asked = "a\x1b[c\x1b]11;?\x1b\\b\x1b[6n\x1b[?2004$p\x1b[31mfim";
+        let spawn = |script: String| {
+            let mut cmd = CommandBuilder::new("/bin/sh");
+            cmd.args(["-c", &script]);
+            Pty::spawn_observed(cmd, 80, 24, "pergunta", |_| {}, None, Vec::new()).unwrap()
+        };
+        let text = |attach: Attach| match attach {
+            Attach::Running(bytes, _) | Attach::Exited(bytes, _) => String::from_utf8_lossy(&bytes).into_owned(),
+        };
+
+        // Com um cliente ligado, as perguntas chegam a ele; quem reconecta não as recebe de novo.
+        let pty = spawn(format!("read _; {ask}; read _"));
+        let Attach::Running(_, mut rx) = pty.attach() else { panic!("o programa saiu cedo") };
+        pty.send(b"\n").unwrap();
+        let mut live = String::new();
+        wait(&mut || {
+            while let Ok(Chunk::Data(bytes)) = rx.try_recv() {
+                live.push_str(&String::from_utf8_lossy(&bytes));
+            }
+            live.contains("fim")
+        });
+        assert!(live.contains(asked), "{live:?}");
+        let replay = text(pty.attach());
+        assert!(replay.contains("ab\x1b[31mfim"), "{replay:?}");
+        pty.kill();
+
+        // Sem ninguém ligado, a pergunta espera o primeiro cliente, e só ele.
+        let pty = spawn(format!("{ask}; read _"));
+        wait(&mut || String::from_utf8_lossy(&pty.output.lock().unwrap().scrollback).contains("fim"));
+        assert!(text(pty.attach()).contains(asked));
+        assert!(text(pty.attach()).contains("ab\x1b[31mfim"));
+        pty.kill();
     }
 
     #[cfg(unix)]

@@ -14,7 +14,7 @@ describe("defaultAvatar", () => {
   });
 
   test("nomes diferentes se espalham pelas artes", () => {
-    const names = ["Implementador", "Revisor", "Investigador", "Tech lead", "Docs", "Relatório", "QA", "Bot de PR"];
+    const names = ["Implementador", "Revisor", "Investigador", "Tech lead", "Caçador de bugs", "Testador", "Integrador", "Docs", "Relatório", "QA", "Bot de PR"];
     expect(new Set(names.map((n) => defaultAvatar(n).id)).size).toBeGreaterThan(3);
   });
 });

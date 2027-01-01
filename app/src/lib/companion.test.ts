@@ -1,6 +1,6 @@
 import type { UIMessage } from "@tanstack/ai";
 import { expect, test } from "vitest";
-import { companionMood, companionTrail, mascotOf } from "@/lib/companion";
+import { companionMood, companionTrail, drawMascot, groupTrail, mascotOf } from "@/lib/companion";
 import type { TurnStatus } from "@/lib/turn-status";
 
 const tool = (name: string): TurnStatus => ({ kind: "tool", id: "c", message: "m", name, detail: "" });
@@ -23,12 +23,21 @@ test("parado, ele descansa, a não ser que espere você ou tenha falhado", () =>
   expect(companionMood("failed", null, false)).toBe("failed");
 });
 
-test("Um por CLI dá um mascote diferente a cada uma; escolhido um, ele vale para todas", () => {
+test("Um por CLI usa o mascote escolhido de cada uma, e a coruja em quem não tem; escolhido um só, ele vale para todas", () => {
   const agents = ["claude_code", "codex", "omp", "agy"] as const;
-  expect(new Set(agents.map((agent) => mascotOf("cli", agent, {}))).size).toBe(agents.length);
-  expect(agents.map((agent) => mascotOf("owl", agent, { codex: "fox" }))).toEqual(["owl", "owl", "owl", "owl"]);
-  // O time do usuário troca só quem ele escolheu.
-  expect(agents.map((agent) => mascotOf("cli", agent, { codex: "fox", agy: "bee" }))).toEqual(["cat", "fox", "owl", "bee"]);
+  expect(agents.map((agent) => mascotOf("owl", agent, { codex: "pkg:fox-mascot/fox" }))).toEqual(["owl", "owl", "owl", "owl"]);
+  expect(agents.map((agent) => mascotOf("cli", agent, { codex: "pkg:fox-mascot/fox", agy: "pkg:bee-mascot/bee" }))).toEqual(["owl", "pkg:fox-mascot/fox", "owl", "pkg:bee-mascot/bee"]);
+});
+
+test("o sorteio dá sempre o mesmo mascote à mesma conversa, e todos da lista aparecem", () => {
+  const pool = ["owl", "pkg:cat-mascot/cat", "pkg:fox-mascot/fox"] as const;
+  expect(drawMascot(pool, "conversa-1")).toBe(drawMascot(pool, "conversa-1"));
+  const count = new Map<string, number>();
+  for (let i = 0; i < 300; i++) { const mascot = drawMascot(pool, `conversa-${i}`); count.set(mascot, (count.get(mascot) ?? 0) + 1); }
+  for (const mascot of pool) expect(count.get(mascot), mascot).toBeGreaterThan(60);
+  // Só o horário do turno muda, no fim do texto: ainda assim ele troca.
+  expect(new Set([0, 1, 2, 3, 4, 5, 6, 7].map((n) => drawMascot(pool, `t1 2026-12-01T00:0${n}:00.000Z`))).size).toBe(3);
+  expect(drawMascot([], "x")).toBe("owl");
 });
 
 const at = (minute: number) => `2026-12-01T00:0${minute}:00.000Z`;
@@ -54,4 +63,19 @@ test("os blocos são as ferramentas deste turno, com o erro marcado e sem as dos
   ]);
   expect(companionTrail(messages, null).map((block) => block.id)).toEqual(["c3"]);
   expect(companionTrail([], at(2))).toEqual([]);
+});
+
+test("blocos seguidos iguais viram um, a falha fica à parte e o que passa do limite conta por ferramenta", () => {
+  const trail = (kinds: string) => [...kinds].map((k, i) => ({
+    id: `b${i}`, kind: k.toLowerCase() === "c" ? "command" as const : "read" as const, failed: k !== k.toLowerCase() }));
+  // Maiúscula é falha: ela parte a sequência em duas, e duas falhas seguidas são um bloco só.
+  expect(groupTrail(trail("ccCCcr"), 8)).toEqual({ hidden: 0, groups: [
+    { id: "b0", kind: "command", failed: false, count: 2 }, { id: "b2", kind: "command", failed: true, count: 2 },
+    { id: "b4", kind: "command", failed: false, count: 1 }, { id: "b5", kind: "read", failed: false, count: 1 },
+  ] });
+  // Dez iguais cabem num bloco: nada fica de fora.
+  expect(groupTrail(trail("cccccccccc"), 2)).toMatchObject({ hidden: 0, groups: [{ count: 10 }] });
+  // Os três grupos mais antigos somam cinco ferramentas.
+  expect(groupTrail(trail("cccrCrrc"), 2)).toMatchObject({ hidden: 5, groups: [{ kind: "read", count: 2 }, { kind: "command", count: 1 }] });
+  expect(groupTrail([], 8)).toEqual({ hidden: 0, groups: [] });
 });

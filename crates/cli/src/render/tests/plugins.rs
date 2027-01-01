@@ -38,8 +38,8 @@ fn permissoes_mostram_cada_escopo_a_autonomia_e_o_aviso_de_codigo() {
     let mut m = manifest();
     m.permissions = Default::default();
     m.contributes = Default::default();
-    m.provides = Some(crate::plugin::ProvidesView { label: "GitLab".into(), capabilities: vec!["work_items".into(), "pulls".into()] });
-    assert!(plugin_permissions(&m, &[], &[]).contains("Oferece: integração com GitLab (itens de trabalho, pull requests e CI)\n"));
+    m.provides = Some(crate::plugin::ProvidesView { label: "GitLab".into(), capabilities: ["work_items", "pulls", "git_auth", "code_insights"].map(str::to_owned).into() });
+    assert!(plugin_permissions(&m, &[], &[]).contains("Oferece: integração com GitLab (itens de trabalho, pull requests e CI, login do git, análise do código)\n"));
     m.provides = None;
     m.contributes = serde_json::from_value(serde_json::json!({ "triggers": [{ "id": "alerta", "label": "Alerta novo" }, { "id": "queda", "label": "Queda" }] })).unwrap();
     assert!(plugin_permissions(&m, &[], &[]).contains("Oferece: eventos que podem disparar os bots em que você os escolher (Alerta novo, Queda)\n"));
@@ -60,9 +60,9 @@ fn permissoes_mostram_cada_escopo_a_autonomia_e_o_aviso_de_codigo() {
 #[test]
 fn acoes_liberadas_ao_ligar_mostram_onde_aparecem() {
     let acao = |id: &str, label: &str, location: &str| crate::plugin::ActionView { id: id.into(), label: label.into(), location: location.into() };
-    let todas = [acao("agenda", "Meus TODOs", "screen"), acao("capture", "Criar TODO", "palette")];
-    let text = plugin_granted_actions(&todas, 2);
-    assert!(text.contains("  Meus TODOs (tela própria)\n  Criar TODO (paleta de comandos)\n"), "{text}");
+    let todas = [acao("agenda", "Meus TODOs", "screen"), acao("capture", "Criar TODO", "palette"), acao("pilula", "Hoje", "composer_chip")];
+    let text = plugin_granted_actions(&todas, 3);
+    assert!(text.contains("  Meus TODOs (tela própria)\n  Criar TODO (paleta de comandos)\n  Hoje (acima do campo de mensagem)\n"), "{text}");
     assert!(plugin_granted_actions(&[], 2).contains("nada liberado"));
     assert_eq!(plugin_granted_actions(&[], 0), "");
 }

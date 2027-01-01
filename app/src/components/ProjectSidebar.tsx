@@ -1,6 +1,6 @@
 import { useScope } from "@/lib/workspaces";
 import { ToolWindowMenu } from "@/components/workbench/ToolWindowMenu";
-import { memo, useMemo, type ReactNode } from "react";
+import { memo, useMemo, useRef, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -25,7 +25,7 @@ import { useUserSettings } from "@/lib/settings-context";
 import { FILTERS, type Filter } from "@/router-search";
 import { AddProjectDialog } from "./AddProjectDialog";
 import { applyFilter, filterCount, isFiltered } from "./sidebar/filters";
-import { type Group, groups, RECENT_SESSION_MS } from "./sidebar/groups";
+import { type Group, groups, RECENT_SESSION_MS, reuseGroups } from "./sidebar/groups";
 import { FolderGroup, ProjectGroup } from "./sidebar/ProjectGroups";
 import { HiddenFolders } from "./sidebar/HiddenFolders";
 import { SidebarJobs } from "./sidebar/SidebarJobs";
@@ -95,6 +95,7 @@ export const ProjectSidebar = memo(function ProjectSidebar({
   );
   const inScope = scope.includes;
   const hidden = useSidebarState((s) => s.hidden);
+  const drawnGroups = useRef<Group[]>([]);
   const [list, hiddenFolders] = useMemo(() => {
     const live = new Set(
       (terminals.data ?? []).filter((term) => term.exit_code == null && term.session_id).map((term) => `${term.agent}:${term.session_id}`),
@@ -102,8 +103,8 @@ export const ProjectSidebar = memo(function ProjectSidebar({
     const isSessionActive = (s: LocalSession) =>
       live.has(`${s.agent}:${s.id}`) ||
       (sessionActivity === "recent" && !s.archived && now - s.updated_at_ms < RECENT_SESSION_MS);
-    const all = groups(projects.data ?? [], tasks.data ?? [], filter, extra, local, isSessionActive, i18n.resolvedLanguage, settings.countSubtasks,
-      settings.countChats ? activeChats : undefined, hidden)
+    const all = drawnGroups.current = reuseGroups(drawnGroups.current, groups(projects.data ?? [], tasks.data ?? [], filter, extra, local, isSessionActive, i18n.resolvedLanguage, settings.countSubtasks,
+      settings.countChats ? activeChats : undefined, hidden))
       .filter((group) => inScope(group.project?.id));
     return [all.filter((group) => !group.hiddenBy), [...new Set(all.flatMap((group) => group.hiddenBy ?? []))]];
   }, [projects.data, tasks.data, filter, extra, local, terminals.data, sessionActivity, now, i18n.resolvedLanguage, settings.countSubtasks, settings.countChats, activeChats, inScope, hidden]);
@@ -146,6 +147,7 @@ export const ProjectSidebar = memo(function ProjectSidebar({
       {node.items.map(renderGroup)}
     </>
   );
+  const loading = projects.isPending || tasks.isPending;
   const noProjects = projects.isSuccess && projects.data.length === 0;
 
   const activeFilters = Number(pinnedOnly) + Number(!!label);
@@ -263,12 +265,13 @@ export const ProjectSidebar = memo(function ProjectSidebar({
             <p>{t("sidebar.noProjects")}</p>
           </div>
         )}
-        {sessions.isLoading && <p role="status" className="av-shimmer text-muted-fg p-2 text-xs">{t("sidebar.loadingSessions")}</p>}
+        {loading && <ProjectsSkeleton label={t("sidebar.loadingProjects")} />}
+        {!loading && sessions.isLoading && <p role="status" className="av-shimmer text-muted-fg p-2 text-xs">{t("sidebar.loadingSessions")}</p>}
         {sessions.isError && <p role="alert" className="text-failed p-2 text-xs">{t("sidebar.sessionsError")}</p>}
         {!!sessions.data?.unreadable && (
           <p role="status" className="text-muted-fg p-2 text-xs">{t("sidebar.unreadableSessions", { count: sessions.data.unreadable })}</p>
         )}
-        {list.length === 0 && !noProjects && !sessions.isLoading && (
+        {list.length === 0 && !noProjects && !loading && !sessions.isLoading && (
           <p className="text-muted-fg p-4 text-center text-sm">{t("sidebar.noMatchingProjects")}</p>
         )}
         {settings.sidebarJobs && <SidebarJobs />}
@@ -287,6 +290,17 @@ export const ProjectSidebar = memo(function ProjectSidebar({
     </aside>
   );
 });
+
+/** O lugar dos projetos enquanto o daemon não responde: "nenhum projeto" só com a lista na mão. */
+function ProjectsSkeleton({ label }: { label: string }) {
+  return (
+    <div role="status" aria-label={label} className="flex flex-col gap-3 p-2">
+      {["w-1/2", "w-4/5", "w-2/3", "w-1/2", "w-3/4", "w-3/5"].map((width, i) => (
+        <span key={i} aria-hidden className={cx("bg-muted h-3.5 rounded-sm motion-safe:animate-pulse", width)} />
+      ))}
+    </div>
+  );
+}
 
 /** Até quantos projetos as pastas começam abertas; acima disso, o usuário abre as que usa. */
 const OPEN_FOLDERS_UP_TO = 12;

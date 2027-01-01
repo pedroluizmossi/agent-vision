@@ -151,6 +151,11 @@ async fn arquivos_do_projeto_e_da_worktree_isolada_nao_se_misturam() {
     }
     assert_eq!(std::fs::read_to_string(project.join("texto")).unwrap(), "projeto novo");
     assert_eq!(std::fs::read_to_string(wt.join("texto")).unwrap(), "tarefa novo");
+    // Caminho com NUL é pedido errado, e não uma falha do daemon.
+    for scope in [format!("projects/{id}"), format!("tasks/{}", task.id)] {
+        let (status, body) = call(&app, Method::GET, &format!("/api/{scope}/base?path=a%00b"), None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{scope}: {body}");
+    }
 }
 
 #[tokio::test]
@@ -612,4 +617,29 @@ async fn gravar_e_so_do_mestre_e_a_pesquisa_tem_escopos_proprios() {
     assert_eq!(std::fs::read_to_string(dir.path().join(".gitignore")).unwrap(), ".env\n");
     let bad = json!({ "search": { "text": "(", "regex": true } });
     assert_eq!(call_with(&app, Method::POST, &at("search"), Some(bad), Some(&searcher)).await.0, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn pedido_recusado_nao_grava_a_metade_que_valia() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("app");
+    std::fs::create_dir(&folder).unwrap();
+    let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+    manager.set_skills_dir(dir.path().join("skills"));
+    let project = manager.add_project(folder.to_str().unwrap(), Some("loja".into())).unwrap();
+    let app = router(manager.clone(), &Config::for_tests());
+
+    let body = json!({ "name": "outro", "connections": ["nome inválido!"] });
+    let (status, _) = call(&app, Method::PUT, &format!("/api/projects/{}", project.id), Some(body)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(manager.project(project.id).unwrap().name, "loja");
+
+    manager.save_skill("revisar", Some("# Revisar"), None).unwrap();
+    let (status, _) = call(&app, Method::PUT, "/api/skills/revisar", Some(json!({ "rename": "conferir", "content": " " }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(manager.skill("revisar").is_ok(), "a skill mudou de nome num pedido recusado");
+
+    // Nome que o sistema de arquivos não aceita não é falta de permissão.
+    let (status, answer) = call(&app, Method::GET, &format!("/api/projects/{}/file?path={}", project.id, "n".repeat(300)), None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
 }

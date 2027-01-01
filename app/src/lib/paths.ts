@@ -82,6 +82,25 @@ export function basename(path: string): string {
   return parts.length > 1 ? parts[parts.length - 1] : path;
 }
 
+/** A menor parte da pasta que separa cada caminho dos outros com o mesmo nome de arquivo; sem repetição, nada. */
+export function folderHints(paths: readonly string[]): Map<string, string> {
+  const groups = new Map<string, string[]>();
+  for (const path of paths) groups.set(basename(path), [...(groups.get(basename(path)) ?? []), path]);
+  const hints = new Map<string, string>();
+  for (const same of groups.values()) {
+    if (same.length < 2) continue;
+    const folders = same.map((path) => pathSegments(path).segments.slice(0, -1));
+    const deepest = Math.max(...folders.map((parts) => parts.length));
+    let names: string[] = [];
+    for (let depth = 1; depth <= Math.max(1, deepest); depth++) {
+      names = folders.map((parts) => parts.slice(-depth).join("/"));
+      if (new Set(names).size === same.length) break;
+    }
+    same.forEach((path, i) => { if (names[i]) hints.set(path, names[i]); });
+  }
+  return hints;
+}
+
 /**
  * O caminho de `path` a partir de `root`, com `/` (o formato dos arquivos do projeto), se ele estiver
  * dentro; senão `null`. A mesma pasta dá `""`.

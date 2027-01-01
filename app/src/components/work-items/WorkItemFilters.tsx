@@ -14,7 +14,7 @@ export const off = "border-line text-muted-fg";
 export const on = "border-fg bg-muted text-fg";
 
 /** Busca, filtros e agrupamento da lista. Tipo e tag filtram o que já veio; os outros consultam a fonte. */
-export function WorkItemFilters({ query, onQuery, view, onView, hasMine, hasSprint, items, filters, onFilters }: {
+export function WorkItemFilters({ query, onQuery, view, onView, hasMine, hasSprint, hasFresh, items, filters, onFilters }: {
   query: string;
   onQuery: (query: string) => void;
   view: WorkItemsView;
@@ -22,6 +22,8 @@ export function WorkItemFilters({ query, onQuery, view, onView, hasMine, hasSpri
   /** A fonte sabe filtrar pelos itens de quem está logado. */
   hasMine: boolean;
   hasSprint: boolean;
+  /** Há itens com mudança ainda não vista. */
+  hasFresh: boolean;
   items: readonly WorkItem[];
   filters: ListFilters;
   onFilters: (filters: ListFilters) => void;
@@ -54,13 +56,18 @@ export function WorkItemFilters({ query, onQuery, view, onView, hasMine, hasSpri
             {t("workItems.sprint")}
           </Toggle>
         )}
+        {(hasFresh || filters.fresh) && (
+          <Toggle pressed={!!filters.fresh} onPressedChange={(fresh) => onFilters({ ...filters, fresh })} className={cx(chip, filters.fresh ? on : off)}>
+            {t("workItems.onlyFresh")}
+          </Toggle>
+        )}
         {kinds.length > 1 && (
           <FilterMenu label={t("workItems.filterKind")} options={kinds} value={filters.kinds} onChange={(next) => onFilters({ ...filters, kinds: next })} />
         )}
         {labels.length > 0 && (
           <FilterMenu label={t("workItems.filterLabel")} options={labels} value={filters.labels} onChange={(next) => onFilters({ ...filters, labels: next })} />
         )}
-        {(filters.kinds.length > 0 || filters.labels.length > 0) && (
+        {(filters.kinds.length > 0 || filters.labels.length > 0 || filters.fresh) && (
           <Button className="text-muted-fg h-7 border-transparent bg-transparent px-2 text-xs shadow-none" onClick={() => onFilters(NO_FILTERS)}>
             {t("workItems.clearFilters")}
           </Button>

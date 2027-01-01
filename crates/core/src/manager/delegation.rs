@@ -269,8 +269,8 @@ impl Manager {
     }
 
     /// O que se confere de novo quando a subtarefa sai da fila. Devolve a worktree, criada agora a partir do
-    /// commit atual, ou o estado e o motivo com que ela termina sem abrir a CLI.
-    pub(super) fn open_subtask(&self, task: &Task) -> std::result::Result<Option<crate::model::TaskWorktree>, (TaskStatus, String)> {
+    /// commit atual, com o aviso do que ela recebeu do projeto, ou o estado e o motivo com que ela termina sem abrir a CLI.
+    pub(super) fn open_subtask(&self, task: &Task) -> std::result::Result<Option<super::tasks::NewWorktree>, (TaskStatus, String)> {
         let failed = |e: ManagerError| (TaskStatus::Failed, e.to_string());
         if let Some(target) = task.spec.review_of {
             let target = self.get_task(target).map_err(failed)?;
@@ -413,6 +413,9 @@ impl Manager {
             && !Self::uses_skills(task)
             // A conversa do assistente (ADR 0039) só age pelas ferramentas dele.
             && !Self::uses_assistant_tools(task)
+            // Os pedidos de um bot ao usuário (ADR 0109), pela mesma regra do aviso ao pai: o que só lê perderia os comandos de
+            // leitura do modo `plan`, então só os recebe quando já tem o MCP por outro motivo.
+            && !(Self::uses_approval_requests(task) && task.spec.autonomy != Autonomy::ReadOnly)
             // A orquestração que ainda não tem plano aprovado (ADR 0076) o propõe por ferramenta.
             && !self.uses_direct_tools(task)
             && !delegate

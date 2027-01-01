@@ -7,6 +7,10 @@ Interface web/desktop em React + Vite + TanStack Query/Router + `@ui-sdk/react` 
 - `src/api.ts`: cliente HTTP com o token mestre (no desktop, pelo comando `daemon_token`, buscado por
   `api.ready()`; no navegador, pelo proxy `/api` do Vite). Todo `new WebSocket` do daemon passa
   `api.wsProtocols()`. Reexporta os tipos gerados de `src/bindings/core.ts` (**não edite esse arquivo**).
+- Abertura do desktop: `public/boot.js` espera o daemon atender (`daemon_embedded`), abre o WebSocket e adianta os primeiros pedidos, `lib/early.ts` os entrega ao `api.ts` e ao
+  `realtime.ts`, e `lib/opening.ts` decide quando a página aparece. **O WebSocket abre antes dos pedidos**: é o que dispensa reler tudo ao conectar.
+  Mudou o endereço de uma consulta da casca? Mude em `boot.js` (`early.agent.test.tsx` confere). Diálogo que vive no shell e mostra Markdown ou
+  código carrega sob demanda (`LazyMarkdown.tsx`).
 - `src/lib/daemon.ts`: hooks TanStack Query. **O WebSocket do daemon só atualiza o cache do Query; não crie
   estado paralelo.**
 - `src/router.tsx` + `router-search.ts`: TanStack Router com hash history. Telas secundárias entram por
@@ -34,6 +38,8 @@ Interface web/desktop em React + Vite + TanStack Query/Router + `@ui-sdk/react` 
 - Plugins e tokens: a lista dos escopos vem do daemon (`useApiScopes`, `GET /api/scopes`); não copie a lista no app.
 - Mural ao vivo (`live-wall/LiveBoard.tsx`, regras em `lib/live-board.ts`): canvas e lista mostram o mesmo, então recurso novo
   entra nos dois. Subtarefa e subagente ficam embaixo de quem os abriu. Os cartões do canvas são os do Fluxo (`CommsFlow.tsx`).
+  O mini chat do cartão (`CardChat.tsx`) é só do canvas e é o `ChatView` com `compact`: mude a conversa lá, não crie outra.
+  As opções de **Exibição** (arranjo, campos, cores e vistas) moram em `lib/live-view.ts` e só valem no Canvas.
 - Mundo (`live-wall/world/`, regras em `lib/live-world.ts`): o palco só sabe de terrenos, lugares e estados; a cara é do pacote em
   `src/skins/<nome>/`, que é só dado. **Nada compara o nome de um pacote.** Como criar um: `docs/contribuir/pacotes-visuais.md`.
 - Vitrine da loja (`lib/store-page.ts`, ADR 0102): páginas, coleções e capas **só informam**; o que um pacote pede a tela lê dos `items`. Uma capa nova é um `kind` em
@@ -59,10 +65,10 @@ Interface web/desktop em React + Vite + TanStack Query/Router + `@ui-sdk/react` 
 
 ## `app/src-tauri`
 
-`main.rs` usa um daemon já rodando ou sobe o embutido (o `serve` do `av-daemon` numa task do runtime do
-Tauri, no Linux e no Windows) e o desliga no `RunEvent::Exit`, que para os serviços e as CLIs pela árvore de
-processos. `browser.rs` (ADR 0083) põe as abas do Navegador na janela como webviews filhas e as entrega ao plugin: **uma aba é um site, e nenhum
-comando novo pode atendê-la** (o `only_ui` no `main.rs` e a capacidade por webview cuidam disso). `startup.rs` confere o display X11 antes do Tauri e conta por que o app não abriu. `links.rs`
+`daemon.rs` (ADR 0112) usa um daemon já rodando ou abre outro: **este mesmo executável com o argumento `daemon`**, num processo próprio que
+segue sem a janela. O embutido (o `serve` numa task do runtime do Tauri, desligado no `RunEvent::Exit`) é a reserva, e o que o `pnpm tauri` usa
+(`AV_EMBEDDED_DAEMON=1`). Na UI, `lib/daemon/process.ts` o abre, encerra e troca de versão, **e nunca mexe num daemon que o app não abriu** (`useOwnDaemon`). `browser.rs` (ADR 0083) põe as abas do Navegador na janela como webviews filhas e as entrega ao plugin: **uma aba é um site, e nenhum
+comando novo pode atendê-la** (o `only_ui` no `main.rs` e a capacidade por webview cuidam disso). `logs.rs` põe no `app.log` os erros da interface (`src/lib/ui-log.ts`), as quedas e o consumo: **o console só entra até a interface abrir**, porque uma biblioteca pode escrever nele a conversa. `look.rs` mostra a janela só com o tema na página, `app_icon.rs` põe nela e na bandeja o ícone escolhido, que a interface desenha (`src/lib/app-icon.ts`; os arquivos de `icons/` saem de `public/app-icon.svg`, com `pnpm exec tauri icon`), e `tray.rs` cuida do **Fechar para a bandeja**. `notices.rs` tira da tela a notificação do sistema já respondida e diz se o servidor do Linux interpreta marcação no corpo (mostrar e ouvir o clique é da UI, em `lib/system-notice.ts`). `startup.rs` confere o display X11 antes do Tauri e conta por que o app não abriu. `links.rs`
 (`open_url`) abre só `https://` (e `http://` em host local).
 
 `pnpm tauri` passa por `scripts/tauri.mjs`, que impede o build do AppImage de tomar o display X11 da sessão
@@ -89,6 +95,9 @@ Para adicionar uma preferência de UI:
   `text-failed`, `primary`...), não cores fixas: temas e cor de destaque são configuráveis.
   Os cantos também são configuráveis: as classes `rounded-*` seguem `--ui-radius`. Use `rounded-pill` para
   pílulas e pontos, **nunca `rounded-full`**, que fica redondo mesmo com cantos retos.
+- `:has()` fora do alvo (`x:has(y) > z`) só com classe ou id em `z`: terminando em `[data-slot]` ou numa tag, cada elemento novo recalcula a
+  página inteira. As regras assim do `web.css` são trocadas na compilação por `build/narrow-has.ts`; ao atualizar o ui-sdk, reveja-as
+  (`docs/contribuir/consumo-de-recursos.md`).
 - Cores de marca dos provedores de IA: `src/lib/brands.ts` + tokens `--brand-*` em `index.css`. Use
   `data-brand` com `text-brand`/`bg-brand` (ou `AgentChip`/`BrandDot`) em vez de cores fixas por agent.
 - Ícones: `lucide-react`, sempre com `aria-hidden` e rótulo acessível no controle.

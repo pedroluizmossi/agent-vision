@@ -14,7 +14,7 @@ import { elapsed } from "@/lib/format";
 import { BackgroundCommandDialog } from "./BackgroundCommandDialog";
 
 /** O nome de cada tipo que as CLIs mandam. */
-const KINDS: Record<string, string> = { local_bash: "local_bash", run_command: "local_bash" };
+const KINDS: Record<string, string> = { local_bash: "local_bash", run_command: "local_bash", local_workflow: "local_workflow" };
 
 export function ChatBackground({ task }: { task: Task }) {
   const { t } = useTranslation();

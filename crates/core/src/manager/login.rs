@@ -1,6 +1,7 @@
-//! Login das CLIs dos agents, para o assistente de configuração do app (`GET /api/agents/{kind}/login`).
+//! Login das CLIs dos agents, para o assistente de configuração do app (`GET /api/agents/{kind}/login`) e para a lista de
+//! problemas ([`Manager::problems`]).
 //!
-//! - **Só a pedido.** Roda quando o assistente pede (e no "Conferir de novo"): nunca na subida, nunca em
+//! - **Só a pedido.** Roda quando uma tela, a `av doctor` ou o assistente conferem: nunca na subida, nunca em
 //!   laço e sem cache, porque o usuário confere logo depois de fazer login.
 //! - **O comando é o do adapter** ([`crate::adapters::Adapter::login_status_args`]): argv fixo, sem shell,
 //!   entrada fechada, prazo de [`LOGIN_TIMEOUT`] e saída cortada em [`LOGIN_OUTPUT`] bytes por canal. A CLI
@@ -63,7 +64,10 @@ impl Manager {
         }
         let mut accounts: Vec<(usize, AccountLogin)> = runs.join_all().await;
         accounts.sort_by_key(|(index, _)| *index);
-        Ok(AgentLogin { kind, supported: true, accounts: accounts.into_iter().map(|(_, login)| login).collect() })
+        let accounts: Vec<AccountLogin> = accounts.into_iter().map(|(_, login)| login).collect();
+        // A primeira conta é a que as tarefas usam por padrão. Na dúvida (`Unknown`), não falta login.
+        self.note_cli(kind, |cli| cli.logged_out = accounts.first().is_some_and(|login| login.state == LoginState::LoggedOut));
+        Ok(AgentLogin { kind, supported: true, accounts })
     }
 }
 

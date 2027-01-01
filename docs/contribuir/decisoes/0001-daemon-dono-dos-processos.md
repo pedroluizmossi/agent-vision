@@ -20,10 +20,12 @@ estado. A CLI e o app são clientes dele, por HTTP e WebSocket.
   responde.
 - O app desktop usa um daemon que já esteja rodando ou sobe um embutido. O embutido é a exceção: termina
   com o app, que pergunta antes de fechar se ainda houver tarefas ou serviços nele e, ao sair, para os
-  serviços pelo grupo de processos.
+  serviços pelo grupo de processos. *Desde a [0112](0112-o-app-abre-o-daemon-num-processo-proprio.md), o app abre
+  o daemon num processo próprio, e o embutido é só a reserva.*
 - Se o daemon cair, os processos das CLIs morrem com ele; na subida seguinte, as tarefas que rodavam
   viram falha marcada como interrompida e podem continuar pela sessão
-  ([Ciclo da tarefa](../../conceitos/ciclo-da-tarefa.md#interrompidas-na-subida-do-daemon)).
+  ([Ciclo da tarefa](../../conceitos/ciclo-da-tarefa.md#interrompidas-na-subida-do-daemon)). *No Linux, uma
+  queda (`kill -9`) as deixa rodando, e a subida seguinte as encerra antes de continuar as tarefas.*
 - O daemon executa processos com acesso ao disco, então a superfície HTTP é travada: só `127.0.0.1`,
   `Host` local e `Origin` numa lista permitida. Essas checagens não devem ser afrouxadas
   ([Segurança](../../conceitos/seguranca.md)).

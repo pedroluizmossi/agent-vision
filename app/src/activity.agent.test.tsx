@@ -134,7 +134,9 @@ test("o fim de um job pelo WebSocket avisa, mesmo sem a tela que o pediu", async
 
   FakeSocket.last!.emit("job_changed", { ...summary, status: "done", finished_at: now(), progress: { step: 3, total: 3 } });
 
-  await waitFor(() => expect(success).toHaveBeenCalledWith("Atualização de benchmarks terminou", { description: "migrar o banco" }));
+  await waitFor(() => expect(success).toHaveBeenCalledWith("Atualização de benchmarks terminou", expect.objectContaining({
+    description: "migrar o banco", data: expect.objectContaining({ open: { kind: "activity" } }),
+  })));
   expect(await screen.findByRole("button", { name: /Atividade · 2 itens rodando/ })).toBeTruthy();
 
   // Com o aviso de jobs desligado, a falha só aparece na Atividade.
@@ -203,4 +205,13 @@ test("com as faixas, a contagem fica no botão da janela e o resumo dentro dela,
   fireEvent.click(button);
   const panel = within(await screen.findByRole("region", { name: "Atividade" }));
   expect(panel.getByRole("link", { name: "Executando 1" }).getAttribute("href")).toContain("status=running");
+});
+
+test("clicar num serviço da Atividade abre a janela Serviços nele", async () => {
+  vi.mocked(api.services).mockResolvedValue([service, { ...service, id: "s2", name: "Web" }]);
+  localStorage.setItem("av.layout.windows", JSON.stringify({ v: 1, windows: {}, visible: { left: "projects", right: "activity", bottom: null }, floating: [] }));
+  renderApp();
+  const panel = within(await screen.findByRole("region", { name: "Atividade" }));
+  fireEvent.click(within(await panel.findByRole("region", { name: /^Serviços/ })).getByRole("button", { name: /Web/ }));
+  expect(JSON.parse(localStorage.getItem("av.services.selected")!)).toBe("s2");
 });

@@ -5,9 +5,10 @@ import { Button } from "@ui-sdk/react/button";
 import { FileInput, FileInputTrigger } from "@ui-sdk/react/file-input";
 import { DownloadIcon, UploadIcon } from "lucide-react";
 import { api, type ImportReport } from "@/api";
+import { saveBlob } from "@/lib/image-actions";
 import { keys } from "@/lib/daemon";
 
-/** Leva presets, bots, vínculos e agendamentos para outra máquina (JSON com referências por
+/** Leva presets, conexões, skills, bots, vínculos e agendamentos para outra máquina (JSON com referências por
  * nome e pela pasta). Agendamentos e gatilhos de PR importados chegam desligados (o daemon avisa em `warnings`). */
 export function ConfigBundlePanel() {
   const { t } = useTranslation();
@@ -20,12 +21,7 @@ export function ConfigBundlePanel() {
     setError(null);
     try {
       const bundle = await api.exportConfig();
-      const url = URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "agent-vision-config.json";
-      link.click();
-      URL.revokeObjectURL(url);
+      saveBlob(new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" }), "agent-vision-config.json");
     } catch (e) {
       setError(e instanceof Error ? e.message : "");
     }
@@ -44,6 +40,8 @@ export function ConfigBundlePanel() {
       }
       setReport(await api.importConfig(bundle));
       void qc.invalidateQueries({ queryKey: ["presets"] });
+      void qc.invalidateQueries({ queryKey: ["connections"] });
+      void qc.invalidateQueries({ queryKey: ["skills"] });
       void qc.invalidateQueries({ queryKey: keys.bots });
       void qc.invalidateQueries({ queryKey: keys.links });
       void qc.invalidateQueries({ queryKey: keys.schedules });
@@ -78,6 +76,10 @@ export function ConfigBundlePanel() {
         })}
         {report && (report.label_rules_added !== undefined || report.favorites_added !== undefined) && (
           <> {t("bundle.doneExtras", { rules: report.label_rules_added ?? 0, favorites: report.favorites_added ?? 0 })}</>
+        )}
+        {!!report?.preferences_added && <> {t("bundle.donePreferences", { count: report.preferences_added })}</>}
+        {report && report.connections_created + report.skills_created > 0 && (
+          <> {t("bundle.doneTools", { connections: report.connections_created, skills: report.skills_created })}</>
         )}
         {report && hasBots(report) && (
           <> {t("bundle.doneBots", {

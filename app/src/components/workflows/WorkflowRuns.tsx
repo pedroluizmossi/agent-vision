@@ -28,7 +28,7 @@ export function WorkflowRuns({ runs, selected, onSelect }: {
   const validFirst = first && list.some((run) => run.id === first) ? first : undefined;
   if (!validFirst && list[0]) setFirst(list[0].id);
   const current = selected ?? validFirst ?? list[0]?.id;
-  if (runs.isError) return <p role="alert" className="text-failed text-sm">{runs.error.message}</p>;
+  if (runs.isLoadingError) return <p role="alert" className="text-failed text-sm">{runs.error.message}</p>;
   if (runs.isPending) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("workflows.loading")}</p>;
   if (list.length === 0 && !selected) return <p className="text-muted-fg text-sm">{t("workflows.noRuns")}</p>;
   return (

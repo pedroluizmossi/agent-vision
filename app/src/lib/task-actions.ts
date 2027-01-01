@@ -25,7 +25,7 @@ export function useBulkActions() {
       .map((part) => t(part.key, { count: part.count }))
       .join(", ");
     const first = result.failed[0];
-    if (first) toast.error(message, { description: `${taskTitle(first.task)}: ${first.error.message}` });
+    if (first) toast.error(message, { description: `${taskTitle(first.task).split("\n", 1)[0]}: ${first.error.message}` });
     else toast.success(message);
     return result;
   };
@@ -45,7 +45,7 @@ export function useBulkMessage() {
       ...(result.failed.length > 0 ? [t("board.bulk.failed", { count: result.failed.length })] : []),
     ].join(", ");
     const first = result.failed[0];
-    if (first) toast.error(parts, { description: `${taskTitle(first.task)}: ${first.error.message}` });
+    if (first) toast.error(parts, { description: `${taskTitle(first.task).split("\n", 1)[0]}: ${first.error.message}` });
     else toast.success(parts);
     return result;
   };

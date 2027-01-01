@@ -105,8 +105,12 @@ export function NativeBrowser({ pluginId }: { pluginId: string }) {
       error={error || (tabs.isError ? tabs.error?.message : "")}
       onError={setError}
       onSelect={(id) => run(nativeBrowser.select(id))}
-      onClose={(id) => run(nativeBrowser.close(id))}
-      onNewTab={() => run(nativeBrowser.open())}
+      onClose={(ids, next) => run((async () => {
+        // Antes de fechar: o shell escolheria a vizinha pela ordem dele, e não pela da tela.
+        if (next) await nativeBrowser.select(next);
+        for (const id of ids) await nativeBrowser.close(id);
+      })())}
+      onNewTab={(url) => run(nativeBrowser.open(url))}
       onNavigate={(target) => run(nativeBrowser.go(target))}
       onDevtools={(id) => run(nativeBrowser.devtools(id))}
     >
@@ -344,8 +348,11 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
       onError={setError}
       error={error || streamError}
       onSelect={(id) => void act(() => callBrowser<WebState>(pluginId, "app_tab_select", { id }), true)}
-      onClose={(id) => void act(() => callBrowser<WebState>(pluginId, "app_tab_close", { id }), true)}
-      onNewTab={() => void act(() => callBrowser<WebState>(pluginId, "app_tab_new"), true)}
+      onClose={(ids, next) => void act(async () => {
+        if (next) await callBrowser(pluginId, "app_tab_select", { id: next });
+        for (const id of ids) await callBrowser(pluginId, "app_tab_close", { id });
+      }, true)}
+      onNewTab={(url) => void act(() => callBrowser<WebState>(pluginId, "app_tab_new", url ? { url } : {}), true)}
       onNavigate={(target) => void navigate(target)}
     >
       {noticeOpen && (
@@ -373,8 +380,10 @@ export function WebBrowser({ pluginId }: { pluginId: string }) {
         tabIndex={0}
         className="bg-bg text-muted-fg relative flex min-h-0 flex-1 items-center justify-center overflow-hidden outline-none"
         onKeyDown={(e) => {
-          if (e.ctrlKey || e.metaKey || e.altKey || (e.key === "Tab" && e.shiftKey)) return;
-          if (["Shift", "Control", "Alt", "Meta", "CapsLock", "Dead", "Process", "Unidentified"].includes(e.key) || /^F\d+$/.test(e.key)) return;
+          // No Windows o AltGr chega como Ctrl+Alt, e é com ele que se escreve "@" e "€".
+          const shortcut = (e.ctrlKey || e.metaKey || e.altKey) && !e.getModifierState("AltGraph");
+          if (shortcut || (e.key === "Tab" && e.shiftKey)) return;
+          if (["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "Dead", "Process", "Unidentified"].includes(e.key) || /^F\d+$/.test(e.key)) return;
           e.preventDefault();
           const key = e.key;
           typingRef.current = typingRef.current.then(() => act(() => callBrowser<WebState>(pluginId, "app_key", { key })));

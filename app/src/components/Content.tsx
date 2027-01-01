@@ -9,7 +9,9 @@ import { Button } from "@ui-sdk/react/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 import { linkSafety } from "@/components/ExternalLinkDialog";
+import { AppLink } from "@/components/AppLink";
 import { FileLink } from "@/components/FileLinks";
+import { appLink } from "@/lib/app-links";
 import { cx } from "@/lib/cx";
 import { fileLink } from "@/lib/file-links";
 import { hasPanel, PanelPlace } from "@/lib/agent-panel";
@@ -33,9 +35,11 @@ type MdastNode = {
 
 /** A tag em que um link para arquivo vira: passa pelo sanitizador só com estes atributos. */
 const FILE_TAG = "av-file";
+/** A tag em que um link do assistente para uma tela ou para a documentação vira (`lib/app-links.ts`). */
+const APP_TAG = "av-app";
 // `av-callout` é o bloco de destaque de um arquivo Markdown (`lib/markdown-file.ts`).
-const allowedTags = { [FILE_TAG]: ["path", "line"], "av-callout": ["kind"] };
-const fileComponents: Components = { [FILE_TAG]: FileLink };
+const allowedTags = { [FILE_TAG]: ["path", "line"], [APP_TAG]: ["to"], "av-callout": ["kind"] };
+const fileComponents: Components = { [FILE_TAG]: FileLink, [APP_TAG]: AppLink };
 
 function localImagePathFromFileUrl(url: string): string | null {
   if (!url.startsWith("file://")) return null;
@@ -70,6 +74,10 @@ function remarkLocalFiles({ anyPath }: { anyPath: boolean }) {
             url: local,
             alt: child.type === "image" ? (child.alt ?? "") : mdastText(child),
           };
+          continue;
+        }
+        if (anyPath && child.type === "link" && appLink(child.url)) {
+          child.data = { hName: APP_TAG, hProperties: { to: child.url } };
           continue;
         }
         const file = child.type === "link" ? fileLink(child.url, anyPath) : null;

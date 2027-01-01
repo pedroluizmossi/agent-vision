@@ -1,5 +1,7 @@
 import { categories, pages } from "virtual:av-docs";
+import { DOC_PATH } from "@/lib/app-links";
 
+/** O id de uma página do menu, ou o caminho de qualquer página dentro de `docs/`, com a âncora (`guias/app/bots.md#vinculos`). */
 export type DocTopic = string;
 const byId = new Map(pages.map((page) => [page.id, page]));
 export const groups = Object.keys(categories).map((group) => ({
@@ -7,7 +9,7 @@ export const groups = Object.keys(categories).map((group) => ({
 }));
 
 export function isDocTopic(value: unknown): value is DocTopic {
-  return typeof value === "string" && byId.has(value);
+  return typeof value === "string" && (byId.has(value) || DOC_PATH.test(value));
 }
 
 export const panelDocs = Object.fromEntries(pages.flatMap((page) =>
@@ -26,5 +28,5 @@ export function docForRoute(path: string): DocTopic {
 }
 
 export function guidePath(topic: DocTopic) {
-  return byId.get(topic)!.path;
+  return byId.get(topic)?.path ?? topic;
 }

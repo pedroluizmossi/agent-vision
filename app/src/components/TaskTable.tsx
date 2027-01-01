@@ -1,7 +1,7 @@
 import { useScope } from "@/lib/workspaces";
 import { useUserSettings } from "@/lib/settings-context";
 import { TaskMenu } from "./menus/TaskMenu";
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
@@ -10,17 +10,18 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle";
 import { ArrowDownIcon, ArrowUpIcon, BotMessageSquareIcon, DownloadIcon, FilterXIcon, TableIcon, TagIcon } from "lucide-react";
-import { AGENT_LABEL } from "@/api";
+import { AGENT_LABEL, type Task } from "@/api";
 import { useBots, useProjects, useTasksAndChats } from "@/lib/daemon";
-import { dateTime, duration, shortId } from "@/lib/format";
-import { costText, taskParts, useCostDisplay } from "@/lib/cost";
+import { dateTime, duration, elapsed, money, shortId } from "@/lib/format";
+import { costText, isApprox, taskParts, useCostDisplay, type CostDisplay } from "@/lib/cost";
 import { taskTitle } from "@/lib/task-actions";
 import {
   ANY_BOT, EMPTY_FILTERS, NO_PROJECT, TABLE_AGENTS, TABLE_PERIODS, TABLE_STATUSES,
-  botOptions, filterTable, hasFilters, labelOptions, modelOptions, sortTasks, tableCsv, tableCsvName,
+  botOptions, filterTable, hasFilters, labelOptions, modelOptions, sortTasks, tableCsv, tableCsvName, tableTotals,
   type Sort, type SortKey, type TableFilters, type TablePeriod,
 } from "@/lib/task-table";
-import { defaultCsvSeparator } from "@/lib/usage-csv";
+import { defaultCsvSeparator, saveCsv } from "@/lib/usage-csv";
+import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { BrandDot, STATUS_BG, StatusBadge } from "./StatusBadge";
 import { EntityAvatar } from "./EntityAvatar";
@@ -45,14 +46,17 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
   const { t, i18n } = useTranslation();
   const scope = useScope();
   const query = useTasksAndChats(scope.param);
-  const projects = (useProjects().data ?? []).filter(p => scope.includes(p.id));
+  const { includes } = scope;
+  const registered = useProjects().data;
+  const projects = useMemo(() => (registered ?? []).filter(p => includes(p.id)), [registered, includes]);
   // As linhas deslizam ao reordenar (pela coluna escolhida ou por uma tarefa que muda).
   const flip = useFlip<HTMLTableSectionElement>({ enter: false });
   const [sort, setSort] = usePersistentState<Sort>("av.taskTable", { key: "created", dir: "desc" });
   const [withSubtasks, setWithSubtasks] = useState(useUserSettings().countSubtasks);
   const [text, setText] = useState(filters.text);
   useEffect(() => setText(filters.text), [filters.text]);
-  const now = Date.now();
+  // Anda de 10 em 10 s: a duração de quem roda não fica parada, e digitar no filtro não refaz as linhas.
+  const now = useNow(10_000);
   const loaded = useMemo(
     () => (query.data ?? []).filter((task) => withSubtasks || !task.parent_id),
     [query.data, withSubtasks],
@@ -62,6 +66,7 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
     () => sortTasks(filterTable(loaded, filters, projects, new Date(now)), sort, now, costMode),
     [loaded, filters, projects, sort, now, costMode],
   );
+  const totals = tableTotals(rows, now, costMode);
   const models = modelOptions(loaded, filters.model);
   const labels = labelOptions(loaded, filters.label);
   const botChoices = botOptions(loaded, filters.bot);
@@ -83,12 +88,7 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
       agent: (a) => AGENT_LABEL[a],
       costMode,
     });
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = tableCsvName(new Date(now));
-    link.click();
-    URL.revokeObjectURL(url);
+    saveCsv(csv, tableCsvName(new Date(now)));
   };
 
   return (
@@ -217,6 +217,14 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
           <span className="text-muted-fg ml-auto text-xs tabular-nums" aria-live="polite">
             {t("table.count", { shown: rows.length, count: loaded.length })}
           </span>
+          {rows.length > 0 && (
+            <span className="text-muted-fg text-xs tabular-nums" title={t("table.totalsHint")}>
+              {t("table.totals", {
+                cost: `${rows.some((task) => isApprox(taskParts(task), costMode)) ? "~" : ""}${money(totals.cost)}`,
+                time: elapsed(totals.seconds * 1000),
+              })}
+            </span>
+          )}
           <Button onClick={() => onFiltersChange(EMPTY_FILTERS, false)} disabled={!hasFilters(filters)}>
             <FilterXIcon aria-hidden className="size-4" /> {t("table.clear")}
           </Button>
@@ -241,33 +249,14 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
         </thead>
         <tbody ref={flip}>
           {rows.map((task) => (
-            <tr key={task.id} data-flip-id={task.id} className="border-line hover:bg-muted/40 border-b transition-colors">
-              <td className="max-w-80 py-1.5">
-                <TaskMenu task={task}><Link to={conversationRoute(task)} params={{ taskId: task.id }} className="flex min-w-0 items-center gap-1.5"><ChatMark task={task} /><span className="truncate">{taskTitle(task)}</span></Link></TaskMenu>
-                <span className="text-muted-fg flex items-center gap-1.5 font-mono text-xs">{shortId(task.id)}</span>
-              </td>
-              <td className="text-muted-fg py-1.5 text-xs">{dateTime(task.created_at)}</td>
-              <td className="py-1.5">
-                <StatusBadge status={task.status} />
-                {task.status === "failed" && task.failure && (
-                  <span className="text-failed block text-xs">{t(`failure.${task.failure}.title`)}</span>
-                )}
-              </td>
-              <td className="py-1.5">
-                <span className="inline-flex items-center gap-1.5">
-                  <TaskMark task={task} metadata />
-                  <TaskCli task={task} />
-                </span>
-              </td>
-              <td className="py-1.5 tabular-nums">{duration(task, now)}</td>
-              <td className="py-1.5 tabular-nums">{costText(taskParts(task), costMode) ?? "—"}</td>
-            </tr>
+            // A que já acabou não muda com o relógio.
+            <Row key={task.id} task={task} now={task.finished_at ? 0 : now} costMode={costMode} />
           ))}
         </tbody>
       </table>
-      {rows.length === 0 && !query.isPending && (
-        <p className="text-muted-fg text-sm">{t(hasFilters(filters) ? "table.noMatch" : "table.empty")}</p>
-      )}
+      {query.isLoadingError ? <p role="alert" className="text-failed text-sm">{query.error.message}</p>
+        : query.isPending ? <p role="status" className="av-shimmer text-muted-fg text-sm">{t("table.loading")}</p>
+          : rows.length === 0 && <p className="text-muted-fg text-sm">{t(hasFilters(filters) ? "table.noMatch" : "table.empty")}</p>}
       {query.hasNextPage && (
         <div>
           <Button onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>{t("table.more")}</Button>
@@ -276,3 +265,32 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
     </section>
   );
 }
+
+const Row = memo(function Row({ task, now, costMode }: { task: Task; now: number; costMode: CostDisplay }) {
+  const { t } = useTranslation();
+  // O título segue uma preferência que `taskTitle` lê por fora do React.
+  useUserSettings();
+  return (
+    <tr data-flip-id={task.id} className="border-line hover:bg-muted/40 border-b transition-colors">
+      <td className="max-w-80 py-1.5">
+        <TaskMenu task={task}><Link to={conversationRoute(task)} params={{ taskId: task.id }} className="flex min-w-0 items-center gap-1.5"><ChatMark task={task} /><span className="truncate">{taskTitle(task)}</span></Link></TaskMenu>
+        <span className="text-muted-fg flex items-center gap-1.5 font-mono text-xs">{shortId(task.id)}</span>
+      </td>
+      <td className="text-muted-fg py-1.5 text-xs">{dateTime(task.created_at)}</td>
+      <td className="py-1.5">
+        <StatusBadge status={task.status} />
+        {task.status === "failed" && task.failure && (
+          <span className="text-failed block text-xs">{t(`failure.${task.failure}.title`)}</span>
+        )}
+      </td>
+      <td className="py-1.5">
+        <span className="inline-flex items-center gap-1.5">
+          <TaskMark task={task} metadata />
+          <TaskCli task={task} />
+        </span>
+      </td>
+      <td className="py-1.5 tabular-nums">{duration(task, now)}</td>
+      <td className="py-1.5 tabular-nums">{costText(taskParts(task), costMode) ?? "—"}</td>
+    </tr>
+  );
+});

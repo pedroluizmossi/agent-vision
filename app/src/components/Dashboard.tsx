@@ -27,12 +27,13 @@ import {
   CircleStopIcon,
   XIcon,
 } from "lucide-react";
-import { AGENT_LABEL, type Project, type Task, type TaskSummary } from "@/api";
+import { AGENT_LABEL, type PendingApproval, type Project, type Task, type TaskSummary } from "@/api";
 import { Ago, TaskDuration } from "./LiveTime";
 import { useChatDraft } from "@/hooks/use-chat-draft";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { asksUser as asks, questionText } from "@/lib/asked-question";
+import { coveredByRequests, usePendingApprovals } from "@/lib/assistant";
 import { useDismissedAttention } from "@/lib/dismissed-attention";
 import { agentStats, type AgentStat } from "@/lib/agent-stats";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
@@ -78,11 +79,15 @@ import { plainText } from "@/lib/work-item-list";
 import type { DelegatePrefill } from "@/lib/ask-agent";
 import { BlocksItem, BlocksList, BlocksRoot } from "./board/blocks-parts";
 import { ActionButton } from "./ActionButton";
+import { FailureActions } from "./FailureActions";
 import { AgentChip, BrandDot, StatusBadge, StatusDot } from "./StatusBadge";
 import { AgentFace, TaskCli, TaskMark } from "./TaskFace";
 import { PlainButton } from "@/components/PlainButton";
 
 const ROWS = 5;
+/** Cada linha lê o diff da própria tarefa: com centenas à espera, desenhar todas travava a abertura. */
+const ATTENTION_ROWS = 20;
+const NO_APPROVALS: PendingApproval[] = [];
 
 export function Dashboard() {
   const { t } = useTranslation();
@@ -97,19 +102,22 @@ export function Dashboard() {
   const [layout, setLayout] = useHomeLayout(widgetKeys);
   const [editing, setEditing] = useState(false);
   const [dismissed, setDismissed] = useDismissedAttention();
-  const list = dashboard.data ?? tasks.data;
+  const { data: approvals = NO_APPROVALS } = usePendingApprovals();
+  // As da primeira página só entram se a lista própria falhou: trocar uma pela outra faria a tela pular na abertura.
+  const list = dashboard.data ?? (dashboard.isPending ? undefined : tasks.data);
 
   const costMode = useCostDisplay();
   const { active, attention, recent } = useMemo(() => homeTasks(list ?? []), [list]);
-  const visibleAttention = useMemo(
-    () => attention.filter((task) => !isTaskDismissed(dismissed, task)),
-    [attention, dismissed],
-  );
+  const visibleAttention = useMemo(() => {
+    const asking = coveredByRequests(approvals);
+    return attention.filter((task) => !isTaskDismissed(dismissed, task) && !(task.status === "review" && asking.has(task.id)));
+  }, [attention, dismissed, approvals]);
   const visiblePlanned = useMemo(
     () => planned.filter((item) => !isAttentionDismissed(dismissed, attentionWorkKey(item.id), attentionWorkStamp(item))),
     [planned, dismissed],
   );
-  const dismissedCount = (attention.length - visibleAttention.length) + (planned.length - visiblePlanned.length);
+  const dismissedCount = attention.filter((task) => isTaskDismissed(dismissed, task)).length + (planned.length - visiblePlanned.length);
+  const waiting = approvals.length + visibleAttention.length + visiblePlanned.length;
   const dismissTask = (task: TaskSummary) =>
     setDismissed({ ...dismissed, [attentionTaskKey(task.id)]: attentionTaskStamp(task) });
   const dismissWork = (item: (typeof planned)[number]) =>
@@ -118,7 +126,7 @@ export function Dashboard() {
   const canDismissAll = visiblePlanned.length > 0 || visibleAttention.some((task) => !waitsPermission(task));
   const dismissAllAttention = () => {
     const next: DismissedAttention = { ...dismissed };
-    for (const task of attention) if (!waitsPermission(task)) next[attentionTaskKey(task.id)] = attentionTaskStamp(task);
+    for (const task of visibleAttention) if (!waitsPermission(task)) next[attentionTaskKey(task.id)] = attentionTaskStamp(task);
     for (const item of planned) next[attentionWorkKey(item.id)] = attentionWorkStamp(item);
     setDismissed(next);
   };
@@ -131,7 +139,7 @@ export function Dashboard() {
   // Tarefa cuja revisão está aberta; a versão do cache vale enquanto o diálogo fica aberto.
   // Cada bloco da visão geral; o layout salvo decide onde e se aparece.
   const content: Record<HomeBlock, ReactNode> = {
-    overview: <HomeOverview attention={visibleAttention.length + visiblePlanned.length} />,
+    overview: <HomeOverview attention={waiting} />,
     chat: <HomeComposer projects={projects} offline={projectsQuery.isError} />,
     agentStats: <AgentPerformance />,
     limits: <UsageLimitsPanel alertsOnly />,
@@ -142,6 +150,7 @@ export function Dashboard() {
       <section aria-label={t("home.now")} className="flex flex-col gap-6">
         <Panel
           title={t("home.attention")}
+          limit={ATTENTION_ROWS}
           headerAction={(
             <div className="flex items-center gap-3">
               {dismissedCount > 0 && (
@@ -164,6 +173,22 @@ export function Dashboard() {
           )}
         >
           {[
+            ...approvals.map(({ task, actions }) => (
+              <TaskRow
+                key={`approval-${task.id}`}
+                task={task}
+                projects={projects}
+                time={<Ago iso={actions.at(-1)!.created_at} />}
+                note={actions[0]!.summary}
+                reason={<span className="text-waiting">{t("home.attentionReason.approval")}</span>}
+                action={(
+                  <Button render={<Link to={conversationRoute(task)} params={{ taskId: task.id }} search={(s) => s} />} className="no-underline">
+                    {t("home.permission")}
+                    <ArrowRightIcon aria-hidden />
+                  </Button>
+                )}
+              />
+            )),
             ...visibleAttention.map((task) => {
               const title = homeTitle(task);
               const failed = task.status === "failed";
@@ -173,9 +198,7 @@ export function Dashboard() {
                   <GitBranchIcon aria-hidden /> <span>{t("home.inspect")}</span>
                 </ActionButton>
               ) : failed ? (
-                <ActionButton id="task.retry" target={{ kind: "task", task, summary: true }} aria-label={t("home.retry", { title })}>
-                  <RotateCcwIcon aria-hidden /> <span>{t("home.retryAction")}</span>
-                </ActionButton>
+                <FailureActions task={task} compact title={title} />
               ) : (
                 <Button render={<Link to={conversationRoute(task)} params={{ taskId: task.id }} search={(s) => s} />} className="no-underline">
                   {t(waitsForYou(task) ? "home.permission" : asks(task) ? "home.reply" : "home.inspect")}
@@ -220,7 +243,7 @@ export function Dashboard() {
             )),
           ]}
         </Panel>
-        {!visibleAttention.length && !visiblePlanned.length && dismissedCount > 0 && (
+        {!waiting && dismissedCount > 0 && (
           <div className="text-muted-fg flex items-center justify-between gap-2 text-xs">
             <span>{t("home.attention")}</span>
             <PlainButton
@@ -248,7 +271,7 @@ export function Dashboard() {
           ))}
         </Panel>
         {dashboard.isError && <p role="alert" className="text-failed text-sm">{t("home.partial")}</p>}
-        {!active.length && !visibleAttention.length && !visiblePlanned.length && dashboard.isSuccess && (
+        {!active.length && !waiting && dashboard.isSuccess && (
           <p className="text-muted-fg flex items-center gap-2 text-sm">
             <CircleCheckIcon aria-hidden className="text-completed size-4" />{t("home.nothingPending")}
           </p>
@@ -666,7 +689,7 @@ function AgentPerformance() {
         <Link to="/usage" search={(s) => s} className="text-muted-fg text-xs no-underline hover:underline">{t("home.analysis")}</Link>
       </div>
       <p className="text-muted-fg mt-0.5 text-xs">{t("home.perf.hint", { count: PERF_DAYS })}</p>
-      {usage.isError ? (
+      {usage.isLoadingError ? (
         <p role="alert" className="text-failed mt-2 text-sm">
           {t("usage.error")}
         </p>
@@ -753,17 +776,22 @@ function PerfFigure({ label, value }: { label: string; value: string }) {
 
 function Panel({
   title,
+  limit = Infinity,
   live,
   headerAction,
   children,
 }: {
   title: string;
+  /** Quantas linhas aparecem de início; o resto vem aos poucos, por um botão. */
+  limit?: number;
   live?: boolean;
   headerAction?: ReactNode;
   children: ReactNode[];
 }) {
   const { t } = useTranslation();
+  const [shown, setShown] = useState(limit);
   if (!children.length) return null;
+  const hidden = children.length - shown;
   return (
     <section aria-label={title} className="min-w-0">
       <div className="flex items-center justify-between gap-2">
@@ -773,7 +801,12 @@ function Panel({
         </h2>
         {headerAction ?? (live && <Link to="/live" search={(s) => s} className="text-muted-fg text-xs no-underline hover:underline">{t("home.live")}</Link>)}
       </div>
-      <FlipList>{children}</FlipList>
+      <FlipList>{hidden > 0 ? children.slice(0, shown) : children}</FlipList>
+      {hidden > 0 && (
+        <Button onClick={() => setShown(shown + limit)} className="mt-2 w-full text-xs">
+          {t("home.attentionMore", { count: Math.min(limit, hidden) })}
+        </Button>
+      )}
     </section>
   );
 }
@@ -790,19 +823,22 @@ function TaskRow({
   time,
   action,
   reason,
+  note,
 }: {
   task: TaskSummary;
   projects: Project[];
   time: ReactNode;
   action: ReactNode;
   reason?: ReactNode;
+  /** O que ela pede, no lugar da pergunta do fim do turno. */
+  note?: string;
 }) {
   const { t } = useTranslation();
   const project = projectOf(task.cwd, projects);
   const price = costText(taskParts(task), useCostDisplay());
   const title = homeTitle(task);
   const summary = task.summary && plainText(panelsAsText(task.summary));
-  const asked = questionText(task) ?? (task.asking ? summary : null);
+  const asked = note ?? questionText(task) ?? (task.asking ? summary : null);
   return (
     <li data-flip-id={task.id} className="av-enter border-line hover:bg-muted relative flex flex-wrap items-center gap-3 rounded-lg border p-3 transition-colors">
       <TaskByIdMenu id={task.id}><TaskMark task={task} metadata />

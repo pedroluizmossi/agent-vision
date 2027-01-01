@@ -14,19 +14,25 @@ mod bots;
 mod catalog;
 mod diff;
 mod events;
+mod logs;
 mod plugins;
+mod problems;
 mod tasks;
 mod usage;
 mod watch;
+mod workflows;
 
 pub use bots::*;
 pub use catalog::*;
 pub use diff::*;
 pub use events::*;
+pub use logs::*;
 pub use plugins::*;
+pub use problems::*;
 pub use tasks::*;
 pub use usage::*;
 pub use watch::*;
+pub use workflows::*;
 
 pub fn short(id: Uuid) -> String {
     id.to_string()[..8].to_string()
@@ -217,7 +223,7 @@ pub fn version_warning(daemon: Option<&str>, cli: &str) -> Option<String> {
         None => "numa versão anterior".to_string(),
     };
     Some(format!(
-        "o daemon está {daemon} e a CLI na {cli}; rode `av daemon restart` (se o daemon for o do app, reabra o app)"
+        "o daemon está {daemon} e a CLI na {cli}; rode `av daemon restart` (se ele roda dentro do app, reabra o app)"
     ))
 }
 

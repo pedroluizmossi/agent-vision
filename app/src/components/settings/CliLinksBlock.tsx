@@ -239,7 +239,7 @@ const AV_INSTALL = "cargo install --path crates/cli";
 const CODE = { code: <code className="bg-muted rounded-sm px-1 font-mono" /> };
 
 /**
- * Sem a CLI `av` no PATH do daemon não há o que registrar nas CLIs (`av mcp`). Comum com o daemon embutido do
+ * Sem a CLI `av` no PATH do daemon não há o que registrar nas CLIs (`av mcp`). Comum com o daemon do
  * app, que não traz o binário: diz o que é, como instalar e onde ele precisa estar, e confere de novo.
  */
 function NoAv({ checking, onRecheck }: { checking: boolean; onRecheck: () => void }) {

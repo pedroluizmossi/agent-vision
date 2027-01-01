@@ -12,6 +12,9 @@ import { cx } from "@/lib/cx";
 import { count, dateTime } from "@/lib/format";
 import { diagnosticReport, type ReportInput } from "@/lib/system-diagnostics";
 
+/** Os últimos erros e avisos do app e do daemon. */
+const recentErrors = async () => (await api.logs({ level: "warn", limit: 40 })).entries;
+
 /**
  * O relatório de `diagnosticReport` (lista fechada de campos, sem token nem credencial), mostrado inteiro antes de sair: quem
  * manda confere o texto que vai. A pasta do usuário vira `~` enquanto "Esconder caminhos pessoais" estiver ligado.
@@ -23,7 +26,8 @@ export function DiagnosticsExport({ input }: { input: () => ReportInput }) {
   // O que se confere é o que sai: o relatório fica parado enquanto o diálogo está aberto.
   const [base, setBase] = useState<ReportInput | null>(null);
   const usage = useQuery({ queryKey: ["diagnostics"], queryFn: api.diagnostics, enabled: open, retry: false, staleTime: Infinity, gcTime: 0 });
-  const report = base && !usage.isPending ? diagnosticReport({ ...base, usage: usage.data }, { hidePaths }) : null;
+  const logs = useQuery({ queryKey: ["logs", "diagnostics"], queryFn: recentErrors, enabled: open, retry: false, staleTime: Infinity, gcTime: 0 });
+  const report = base && !usage.isPending && !logs.isPending ? diagnosticReport({ ...base, usage: usage.data, logs: logs.data }, { hidePaths }) : null;
   const show = (next: boolean) => {
     if (next) setBase(input());
     setOpen(next);
@@ -60,6 +64,7 @@ export function DiagnosticsExport({ input }: { input: () => ReportInput }) {
               {t("settings.system.hidePaths")}
             </label>
             {usage.error && <p role="alert" className="text-failed text-sm">{t("settings.system.exportNoUsage", { reason: usage.error.message })}</p>}
+            {logs.error && <p role="alert" className="text-failed text-sm">{t("settings.system.exportNoLogs", { reason: logs.error.message })}</p>}
             {report == null
               ? <p role="status" className="av-shimmer text-muted-fg text-sm">{t("settings.system.exportLoading")}</p>
               : <pre tabIndex={0} aria-label={t("settings.system.exportPreview")} className="bg-muted max-h-[50vh] overflow-auto rounded-sm p-3 font-mono text-xs whitespace-pre-wrap break-words">{report}</pre>}

@@ -420,6 +420,10 @@ fn o_repositorio_e_conferido_antes_de_entrar_num_endereco() {
 
 /// Dois repositórios do mesmo projeto. `builds`: o que o Azure Pipelines responde.
 fn overview(builds: (u16, Value)) -> (Value, Vec<crate::testing::Sent>) {
+    overview_with(builds, (200, json!({ "value": [policy(BUILD_POLICY, "rejected", json!({}))] })))
+}
+
+fn overview_with(builds: (u16, Value), policies: (u16, Value)) -> (Value, Vec<crate::testing::Sent>) {
     let asked = json!({ "repos": [{ "id": 0, "host": "dev.azure.com", "owner": "org/P", "repo": "app" }, { "id": 1, "host": "dev.azure.com", "owner": "org/P", "repo": "web" }, { "id": 2, "host": "dev.azure.com", "owner": "org", "repo": "x" }] });
     ask(&OFFICIAL, "repos/status", asked, move |_, url, _| {
         let mine = raw_pull(json!({ "pullRequestId": 1 }));
@@ -428,7 +432,7 @@ fn overview(builds: (u16, Value)) -> (Value, Vec<crate::testing::Sent>) {
             url if url.contains("connectionData") => (200, json!({ "authenticatedUser": { "id": ME } })),
             url if url.contains("/build/builds") => builds.clone(),
             url if url.contains("/wiql") => (200, json!({ "workItems": [{ "id": 1 }, { "id": 2 }, { "id": 3 }] })),
-            url if url.contains("/policy/") => (200, json!({ "value": [policy(BUILD_POLICY, "rejected", json!({}))] })),
+            url if url.contains("/policy/") => policies.clone(),
             url if url.contains("/pushes") => (200, json!({ "value": [{ "date": "2026-12-28T10:00:00Z" }] })),
             url if url.contains("/pullrequests") => (200, json!({ "value": [mine, theirs] })),
             url if url.contains("/repositories/web") => (404, json!({ "message": "TF401019" })),
@@ -457,6 +461,13 @@ fn sem_ler_os_builds_o_resto_do_repositorio_ainda_vem() {
     assert_eq!((&repo["ci"], &repo["open_prs"]), (&json!("none"), &json!(2)));
     let error = repo["error"].as_str().unwrap();
     assert!(error.contains("CI (") && error.contains("sem acesso"), "{error}");
+}
+
+#[test]
+fn sem_ler_as_politicas_o_estado_nao_diz_que_nenhum_pr_falhou() {
+    let repo = overview_with((200, json!({ "value": [] })), (403, json!({ "message": "sem acesso" }))).0["repos"][0].clone();
+    assert_eq!((&repo["my_prs"], &repo["open_prs"]), (&json!(1), &json!(2)));
+    assert!(repo["error"].as_str().is_some_and(|e| e.contains("PRs próprios com falha (") && e.contains("sem acesso")), "{repo}");
 }
 
 #[test]

@@ -5,7 +5,7 @@
 //! - O texto sai limpo ([`plain_text`]), sem o que parece segredo (`av_core::redaction`) e cortado no meio até o limite pedido.
 
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use av_core::redaction::redact;
 use serde::Serialize;
@@ -13,6 +13,9 @@ use tokio::sync::Notify;
 
 const HEAD_BYTES: usize = 64 << 10;
 const TAIL_BYTES: usize = 256 << 10;
+/// Entrar e sair da tela cheia; o maior pedaço que pode chegar partido entre duas leituras é o tamanho da marca menos um.
+const SCREEN_ON: &[u8] = b"\x1b[?1049h";
+const SCREEN_OFF: &[u8] = b"\x1b[?1049l";
 const CUT: &str = "\n[… parte da saída cortada …]\n";
 
 pub type Shared = Arc<Mutex<Capture>>;
@@ -44,6 +47,10 @@ pub struct Snapshot {
     pub exit_code: Option<i32>,
     pub output: String,
     pub truncated: bool,
+    /// Quanto o comando levou, ou leva até aqui.
+    pub elapsed: Duration,
+    /// Um programa de tela cheia está desenhando: a saída não o mostra.
+    pub full_screen: bool,
 }
 
 pub struct Capture {
@@ -58,26 +65,70 @@ pub struct Capture {
     /// O que veio depois desse aviso: o prompt, ou a saída da linha seguinte.
     after: Vec<u8>,
     done: Option<(Snapshot, Instant)>,
-    /// Avisado quando o comando acaba.
-    wake: Arc<Notify>,
+    since: Instant,
+    full_screen: bool,
+    /// O fim da última leitura, para achar uma marca de tela cheia partida.
+    edge: Vec<u8>,
+    /// Mudou desde o último [`Capture::take_news`].
+    news: bool,
+    /// O último [`Capture::text`], enquanto nada chega: a conversa relê todos os comandos quando um deles escreve.
+    text: Option<(String, bool)>,
+    signals: Signals,
+}
+
+/// Quem espera por um comando.
+#[derive(Clone, Default)]
+pub struct Signals {
+    /// O comando acabou.
+    pub ended: Arc<Notify>,
+    /// Começou, escreveu ou acabou.
+    pub changed: Arc<Notify>,
 }
 
 impl Capture {
-    pub fn shared(max_chars: usize, wake: Arc<Notify>) -> Shared {
+    pub fn shared(max_chars: usize, signals: Signals) -> Shared {
         Arc::new(Mutex::new(Capture {
-            max_chars, started: false, head: Vec::new(), tail: Vec::new(), cut: false, code: None, after: Vec::new(), done: None, wake,
+            max_chars, started: false, head: Vec::new(), tail: Vec::new(), cut: false, code: None, after: Vec::new(), done: None,
+            since: Instant::now(), full_screen: false, edge: Vec::new(), news: false, text: None, signals,
         }))
     }
 
     pub fn push(&mut self, bytes: &[u8]) {
-        if !self.started || self.done.is_some() {
+        if !self.started || self.done.is_some() || bytes.is_empty() {
             return;
         }
-        if self.code.is_some() && self.after.len() < TAIL_BYTES {
+        self.watch_screen(bytes);
+        self.text = None;
+        self.changed();
+        if self.code.is_some() {
             self.after.extend_from_slice(bytes);
+            // Grande demais para ser o prompt: é a saída da linha seguinte, que entra na ordem em que veio.
+            if self.after.len() > TAIL_BYTES {
+                self.keep_after();
+            }
         } else {
             self.keep(bytes);
         }
+    }
+
+    fn watch_screen(&mut self, bytes: &[u8]) {
+        self.edge.extend_from_slice(bytes);
+        let last = |mark: &[u8]| self.edge.windows(mark.len()).rposition(|w| w == mark);
+        match (last(SCREEN_ON), last(SCREEN_OFF)) {
+            (None, None) => {}
+            (on, off) => self.full_screen = on > off,
+        }
+        self.edge.drain(..self.edge.len().saturating_sub(SCREEN_ON.len() - 1));
+    }
+
+    fn changed(&mut self) {
+        self.news = true;
+        self.signals.changed.notify_one();
+    }
+
+    /// Mudou desde a última pergunta?
+    pub fn take_news(&mut self) -> bool {
+        std::mem::take(&mut self.news)
     }
 
     fn keep(&mut self, bytes: &[u8]) {
@@ -97,15 +148,19 @@ impl Capture {
 
     /// O editor de linha soltou o teclado: o que vem agora é do comando.
     pub fn started(&mut self) {
-        self.started = true;
+        if !self.started {
+            (self.started, self.since) = (true, Instant::now());
+            self.changed();
+        }
     }
 
     /// O comando começa aqui: o que veio antes era do script que o entrega.
     pub fn restarted(&mut self) {
-        (self.started, self.cut, self.code) = (true, false, None);
+        (self.started, self.cut, self.code, self.since) = (true, false, None, Instant::now());
         self.head.clear();
         self.tail.clear();
         self.after.clear();
+        self.text = None;
     }
 
     /// O shell avisou o fim de um comando.
@@ -130,6 +185,7 @@ impl Capture {
             && front()
         {
             self.after.clear();
+            self.text = None;
             self.finish(End::Exit(code));
         }
     }
@@ -144,10 +200,12 @@ impl Capture {
             End::Closed => (State::Closed, None),
             End::NotRun => (State::NotRun, None),
         };
-        let (output, truncated) = self.text();
-        self.done = Some((Snapshot { state, exit_code, output, truncated }, Instant::now()));
+        let (output, truncated) = self.text.take().unwrap_or_else(|| self.text());
+        let snapshot = Snapshot { state, exit_code, output, truncated, elapsed: self.since.elapsed(), full_screen: false };
+        self.done = Some((snapshot, Instant::now()));
         (self.head, self.tail) = (Vec::new(), Vec::new());
-        self.wake.notify_one();
+        self.signals.ended.notify_one();
+        self.changed();
     }
 
     pub fn ended(&self) -> bool {
@@ -160,11 +218,13 @@ impl Capture {
     }
 
     /// O resultado, ou como o comando está até aqui.
-    pub fn snapshot(&self) -> Snapshot {
-        self.done.as_ref().map(|(done, _)| done.clone()).unwrap_or_else(|| {
-            let (output, truncated) = self.text();
-            Snapshot { state: State::Running, exit_code: None, output, truncated }
-        })
+    pub fn snapshot(&mut self) -> Snapshot {
+        if let Some((done, _)) = &self.done {
+            return done.clone();
+        }
+        let (output, truncated) = self.text.take().unwrap_or_else(|| self.text());
+        self.text = Some((output.clone(), truncated));
+        Snapshot { state: State::Running, exit_code: None, output, truncated, elapsed: self.since.elapsed(), full_screen: self.full_screen }
     }
 
     fn text(&self) -> (String, bool) {
@@ -324,7 +384,7 @@ mod tests {
         let public = "abc\n-----END CERTIFICATE-----\nfim";
         assert_eq!(without_cut_key(public), public);
 
-        let capture = Capture::shared(1000, Arc::default());
+        let capture = Capture::shared(1000, Signals::default());
         let mut run = capture.lock().unwrap();
         run.cut = true;
         run.head = b"inicio\n".to_vec();
@@ -334,8 +394,50 @@ mod tests {
     }
 
     #[test]
+    fn saida_longa_de_uma_linha_colada_depois_da_primeira_fica_na_ordem() {
+        let capture = Capture::shared(1000, Signals::default());
+        let mut run = capture.lock().unwrap();
+        run.started();
+        run.push(b"um\r\n");
+        // No bash cada linha colada avisa o fim: o que vem depois é a linha seguinte, ainda do mesmo comando.
+        run.command_ended(Some(0));
+        for i in 0..40_000 {
+            run.push(format!("linha {i}\r\n").as_bytes());
+        }
+        run.command_ended(Some(1));
+        run.push(b"$ ");
+        run.prompt(|| true);
+        let seen = run.snapshot();
+        assert_eq!((seen.state, seen.exit_code), (State::Done, Some(1)));
+        assert!(seen.output.starts_with("um\nlinha 0\n") && seen.output.ends_with("linha 39998\nlinha 39999"), "{}", seen.output);
+    }
+
+    #[test]
+    fn a_limpeza_so_se_repete_quando_chega_saida() {
+        let capture = Capture::shared(1000, Signals::default());
+        let mut run = capture.lock().unwrap();
+        run.started();
+        run.push(b"um\r\n");
+        assert_eq!(run.snapshot().output, "um");
+        // Por fora do `push`: só uma limpeza nova o veria.
+        run.head = b"outro\r\n".to_vec();
+        assert_eq!(run.snapshot().output, "um", "nada chegou: vale a limpeza anterior");
+        run.push(b"dois\r\n");
+        assert_eq!(run.snapshot().output, "outro\ndois");
+        run.command_ended(Some(0));
+        run.push(b"$ ");
+        assert_eq!(run.snapshot().output, "outro\ndois\n$");
+        // O prompt não é saída do comando: o fim não pode aproveitar a leitura que o mostrou.
+        run.prompt(|| true);
+        assert_eq!(run.snapshot().output, "outro\ndois");
+        run.done = None;
+        run.restarted();
+        assert_eq!(run.snapshot().output, "");
+    }
+
+    #[test]
     fn saida_longa_perde_o_meio_e_segredo_nao_sai() {
-        let capture = Capture::shared(100, Arc::default());
+        let capture = Capture::shared(100, Signals::default());
         let mut run = capture.lock().unwrap();
         run.push(b"eco do comando\r\n");
         run.started();

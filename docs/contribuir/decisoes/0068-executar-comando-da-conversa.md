@@ -124,3 +124,33 @@ Com o resultado parado no campo, o agent sugeria um comando, o usuário o execut
 
 Descartado: **enviar o que ainda roda** (um servidor abriria um turno sem nada a dizer) e **esperar todos os comandos da conversa**
 (o mesmo servidor seguraria o resultado dos outros para sempre).
+
+## Atualização (2026-12-31): o resultado aparece no bloco, e o terminal fica escondido
+
+O daemon entregava um `echo` num terminal aberto em 2 ms, e ele acabava em 36 ms. Mesmo assim a execução parecia lenta: o painel
+abria, a conversa subia uns 340 px e levava o comando para fora da tela, o cursor saía da mensagem e o resultado aparecia longe,
+acima do campo, com a saída a mais um clique.
+
+- **O resultado aparece embaixo do bloco**: a saída ao vivo, a duração, o código e se vai ao agent. O botão passa a se chamar
+  **Executar**, e o ícone de terminal só mostra o terminal. O comando roda no mesmo PTY de antes, então `cd`, variáveis e `sudo` valem.
+- **O terminal só aparece quando faz falta**: a pedido, com a preferência ligada, ou quando o comando espera o usuário. O daemon
+  reconhece uma senha pelo eco desligado com a leitura por linha, e a tela cheia pela troca de tela (`ESC [ ? 1049 h`). Só a janela que
+  executou o abre, e só ela o esconde no fim.
+- **O daemon avisa cada mudança** (`task_commands`), no máximo a cada 80 ms e só com o id. A tela ainda pergunta uma vez por segundo
+  com um comando rodando ou indo ao agent, para a duração e a contagem.
+- **O que foi ao agent continua na lista** (`sent`), para o bloco não perder o resultado. Depois de um reinício do daemon, vale o que
+  está gravado na conversa.
+- **Segurar substitui tirar.** O usuário segura o resultado e pode mandá-lo depois. O que ele parou pelo bloco já fica seguro.
+- **Um terminal escondido fecha depois de 30 minutos parado.** Sem isso, cada conversa deixaria um shell aberto. Conectar-se a ele uma
+  vez basta para ele não fechar mais sozinho.
+- **O daemon responde quem é o terminal** quando ninguém está conectado: o fish pergunta a cada prompt e esperaria 10 segundos. A
+  pergunta sai da saída, para quem se conectar depois não responder de novo. Aqui só há teste com um programa que faz a mesma pergunta.
+
+O bloco é achado pela mensagem e pelo texto, então dois blocos iguais na mesma resposta mostram o mesmo resultado. O Streamdown não diz
+a posição do bloco ao componente que o desenha.
+
+Descartado: **rodar fora do terminal** (o motivo de 2026-12-28 continua), **abrir o terminal em todo comando que demora** (um teste
+longo não precisa do usuário) e **adivinhar uma pergunta** como `[S/n]` pelo texto da saída, que confundiria logs com perguntas.
+
+**PENDENTE no Windows:** o ConPTY não informa os modos do console, então a senha não é reconhecida. Com o `cmd`, que não avisa o fim, o
+terminal continua aparecendo em todo comando. Nada disso foi conferido no Windows.

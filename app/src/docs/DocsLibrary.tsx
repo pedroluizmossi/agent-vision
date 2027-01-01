@@ -19,16 +19,29 @@ import "./article.css";
 const files = import.meta.glob<string>("../../../docs/**/*.md", { query: "?raw", import: "default" });
 const prefix = "../../../docs/";
 const base = "https://docs.local";
+const ANCHOR = "/__anchor/";
 function prepare(path: string, raw: string) {
   raw = withoutMetadata(raw);
   const title = raw.match(/^# (.+)$/m)?.[1] ?? path;
+  // Uma âncora marcada à mão (`<a id>` numa tabela) sairia como "[blocked]": vira um link vazio, que `components.a` troca pela marca.
   // O Streamdown exige prefixo explícito nos links relativos sem ./ ou ../.
-  const body = raw.replace(/^# .+$/m, "").replace(/\]\(((?:[\w-]+\/)*[\w-]+\.md)(?=[#)])/g,
+  const body = raw.replace(/^# .+$/m, "").replace(/<a (?:id|name)="([\w-]+)"><\/a>/g, `[](${base}${ANCHOR}$1)`).replace(/\]\(((?:[\w-]+\/)*[\w-]+\.md)(?=[#)])/g,
     (_, name: string) => `](${new URL(name, new URL(path, base)).href}`);
   return { title, parts: docParts(body) };
 }
 
 const slug = (text: string) => normalizeSearch(text).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+/** A âncora como o GitHub a escreve, que é a dos links: a pontuação some em vez de virar hífen ("tools/list" é "toolslist"). */
+const githubSlug = (text: string) => text.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "").replace(/ /g, "-");
+
+/** O título ou a marca para onde a âncora aponta. */
+function anchorTarget(container: Element, hash: string): Element | undefined {
+  const name = decodeURIComponent(hash);
+  const headings = Array.from(container.querySelectorAll("h2,h3,h4"));
+  return headings.find((el) => githubSlug(el.textContent ?? "") === name)
+    ?? Array.from(container.querySelectorAll("[data-anchor]")).find((el) => el.getAttribute("data-anchor") === name)
+    ?? headings.find((el) => slug(el.textContent ?? "") === slug(name));
+}
 
 export default function DocsLibrary({ initial }: { initial: DocTopic }) {
   const { t, i18n } = useTranslation();
@@ -55,11 +68,12 @@ export default function DocsLibrary({ initial }: { initial: DocTopic }) {
       const external = externalHttpsUrl(href);
       if (external && external.origin !== base) return <PlainButton className="text-running underline" onClick={() => void openExternal(external.href)}>{children}</PlainButton>;
       const url = new URL(href, new URL(path, base));
+      if (url.origin === base && url.pathname.startsWith(ANCHOR)) return <span data-anchor={url.pathname.slice(ANCHOR.length)} />;
       const target = url.pathname.slice(1);
       if (url.origin !== base || !files[prefix + target]) return <>{children}</>;
       return <PlainButton className="text-running underline" onClick={() => follow(target + url.hash)}>{children}</PlainButton>;
     },
-  }), [path]);
+  }), [location]);
   const words = normalizeSearch(query).split(/\s+/).filter(Boolean);
   const matches = groups.map(({ group, entries }) => ({
     group,
@@ -77,11 +91,7 @@ export default function DocsLibrary({ initial }: { initial: DocTopic }) {
     if (!container) return;
     const headings = Array.from(container.querySelectorAll("h2"));
     setSections(headings.map((el) => el.textContent ?? ""));
-    if (hash) {
-      const target = slug(decodeURIComponent(hash));
-      const all = article.current?.querySelectorAll("h2,h3,h4");
-      Array.from(all ?? []).find((el) => slug(el.textContent ?? "") === target)?.scrollIntoView?.();
-    }
+    if (hash) anchorTarget(container, hash)?.scrollIntoView?.();
     function trackSection() {
       if (!container || !headings.length) return;
       const top = container.getBoundingClientRect().top + 36;
@@ -96,6 +106,9 @@ export default function DocsLibrary({ initial }: { initial: DocTopic }) {
   function follow(next: string) {
     setCollapsed(false);
     setQuery("");
+    // O mesmo lugar não muda nada no estado: a seção dele é levada à tela aqui.
+    const again = next === location && next.split("#")[1];
+    if (again && article.current) anchorTarget(article.current, again)?.scrollIntoView?.();
     setHistory((old) => old.at(-1) === next ? old : [...old, next]);
   }
   return (

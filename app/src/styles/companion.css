@@ -4,11 +4,7 @@
   --av-companion-spark: light-dark(oklch(0.68 0.15 75), oklch(0.83 0.14 85));
   overflow: visible;
 }
-/* O rosto do robô é uma tela acesa; o dos bichos, tinta escura sobre o pelo. */
 .av-companion-face { color: #1d2130; }
-.av-companion[data-mascot="robot"] .av-companion-face { color: #4fe0c8; }
-.av-companion[data-mascot="robot"][data-mood="retry"] .av-companion-face { color: #eebc4a; }
-.av-companion[data-mascot="robot"][data-mood="failed"] .av-companion-face { color: #fd7273; }
 
 /* O braço vai de uma pose à outra. */
 .av-companion-limb > path { transition: d 0.24s var(--av-ease-out); }

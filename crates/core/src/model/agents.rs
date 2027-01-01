@@ -219,6 +219,8 @@ pub struct ClaudeAccount {
     pub detected: bool,
     /// A pasta tem `projects/` (onde o Claude Code guarda as conversas).
     pub has_sessions: bool,
+    /// O comando que entra nesta conta, para um terminal desta máquina.
+    pub login: String,
     /// O statusline da conta repassa os limites do plano ao av ([`crate::statusline`]).
     pub statusline: crate::statusline::StatuslineState,
     /// Última leitura de limites que o statusline gravou.

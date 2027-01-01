@@ -74,6 +74,9 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/tasks/{id}/background/{task_id}", get(turns::background_command))
         .route("/api/tasks/{id}/background/{task_id}/stop", post(turns::stop_background))
         .route("/api/tasks/{id}/questions/{number}/answer", post(turns::answer_question))
+        // O clique do usuário numa sugestão do agent e na volta depois do limite: sem linha em `scopes.rs`, só o token mestre.
+        .route("/api/tasks/{id}/suggestions/{number}", post(turns::resolve_suggestion))
+        .route("/api/tasks/{id}/limit-resume", put(turns::ask_limit_resume).delete(turns::cancel_limit_resume))
         .route("/api/tasks/{id}/queue/{item}", delete(turns::unqueue_message))
         .route("/api/tasks/{id}/queue/{item}/send", post(turns::send_queued_now))
         .route("/api/tasks/{id}/queue/{item}/move", post(turns::move_queued))
@@ -143,7 +146,7 @@ async fn close_task(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body):
 
 /// Transforma um chat do painel numa tarefa comum (aparece no quadro e nas listas).
 async fn promote_chat(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    respond(s.manager.promote_chat(id))
+    respond(blocking(&s.manager, move |m| m.promote_chat(id)).await)
 }
 
 async fn annotate_task(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<AnnotateBody>) -> Response {
@@ -187,12 +190,12 @@ async fn wait_tasks(State(s): State<AppState>, Json(body): Json<WaitBody>) -> Re
 }
 
 async fn delete_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
-    s.manager.delete_task(id)?;
+    blocking(&s.manager, move |m| m.delete_task(id)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn preview_task(State(s): State<AppState>, Json(spec): Json<TaskSpec>) -> Response {
-    respond(s.manager.preview(spec))
+    respond(blocking(&s.manager, move |m| m.preview(spec)).await)
 }
 
 /// Um campo opcional do corpo de `POST /api/tasks`, fora do `TaskSpec`: ausente ou `null` vira `None`;
@@ -237,7 +240,7 @@ async fn create_task(
     if let Some(denied) = check_meta_keys(&s, &caller, meta.keys()) {
         return Err(denied.into());
     }
-    if let Some(denied) = plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd) {
+    if let Some(denied) = plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd).await {
         return Err(denied.into());
     }
     // Sem lista, a tarefa recebe as camadas que o usuário configurou; com lista, só o mestre.
@@ -283,12 +286,12 @@ async fn set_meta(
 }
 
 async fn get_task(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    respond(s.manager.get_task(id))
+    respond(blocking(&s.manager, move |m| m.get_task(id)).await)
 }
 
 /// A tarefa do usuário e todas as subtarefas delegadas a partir dela.
 async fn task_tree(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    respond(s.manager.tree(id))
+    respond(blocking(&s.manager, move |m| m.tree(id)).await)
 }
 
 #[derive(Deserialize)]

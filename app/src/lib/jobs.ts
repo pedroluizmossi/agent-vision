@@ -78,11 +78,35 @@ export function useCancelJob() {
   return useMutation({ mutationFn: (id: string) => api.cancelJob(id), onSuccess: (job) => upsertJob(qc, job) });
 }
 
-/** Espera o job `id` terminar no cache. Falha e cancelamento rejeitam, com o motivo do daemon. */
+/**
+ * Espera o job `id` terminar no cache. Falha e cancelamento rejeitam, com o motivo do daemon, e também o job que o
+ * daemon não conhece mais: ele guarda os jobs em memória, e uma reinicialização os perde.
+ */
 export function waitForJob(qc: QueryClient, id: string): Promise<Job> {
   return new Promise((resolve, reject) => {
+    let seen = false;
+    let asking = false;
+    const find = () => qc.getQueryData<Job[]>(JOBS_KEY)?.find((item) => item.id === id);
+    // Uma leitura pedida antes de o job começar também volta sem ele: só a lista de agora diz que ele sumiu.
+    const confirmLost = async () => {
+      asking = true;
+      try {
+        const job = (await api.jobs()).find((item) => item.id === id);
+        if (job) upsertJob(qc, job);
+        else if (!find()) {
+          unsubscribe();
+          reject(new Error(i18next.t("jobs.lost")));
+        }
+      } catch {
+        // Daemon fora do ar: a próxima leitura da lista confere de novo.
+      } finally {
+        asking = false;
+      }
+    };
     const check = () => {
-      const job = qc.getQueryData<Job[]>(JOBS_KEY)?.find((item) => item.id === id);
+      const job = find();
+      if (!job && seen && !asking) void confirmLost();
+      if (job) seen = true;
       if (!job || isRunning(job)) return false;
       unsubscribe();
       if (job.status === "done") resolve(job);

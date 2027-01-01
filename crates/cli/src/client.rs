@@ -1,11 +1,10 @@
 //! Cliente HTTP/WebSocket da API do daemon.
 
-use std::path::Path;
-use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
+use av_daemon::launch;
 use av_core::jobs::Job;
 use av_core::{
     AgentInfo, AgentKind, BusMessage, EventKind, ModelInfo, Project, PruneReport, SearchResult, Task, TaskEvent, TaskReview, TaskSpec,
@@ -255,7 +254,7 @@ impl Client {
             "o daemon em {} aceitou o pedido mas não parou em {} s; veja o log dele ({})",
             self.addr,
             wait.as_secs(),
-            daemon_log_path().display()
+            launch::log_path().display()
         )
     }
 
@@ -264,70 +263,18 @@ impl Client {
         if self.health().await {
             return Ok(());
         }
-        let log_path = daemon_log_path();
-        if let Some(dir) = log_path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        rotate_log(&log_path, LOG_MAX_BYTES);
-        let log_start = std::fs::metadata(&log_path).map_or(0, |m| m.len());
-        let mut child = self.spawn_daemon(&log_path)?;
-        eprintln!("daemon iniciado em segundo plano (log: {})", log_path.display());
-
-        let deadline = Instant::now() + START_WAIT;
-        let mut restarts = 0;
-        let mut exited = false;
-        while Instant::now() < deadline {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            if self.health().await {
-                // O daemon novo pode ter acabado de criar o arquivo do token.
-                self.reload_token();
-                return Ok(());
-            }
-            exited = child.try_wait()?.is_some();
-            if !exited {
-                continue;
-            }
-            // O daemon que acabou de parar solta a porta antes da trava do banco: ele ainda espera, por uns 2 s, um pedido
-            // longo aberto (`av wait`).
-            if restarts < MAX_RESTARTS && log_error(&log_path, log_start).is_some_and(|e| e.contains(DB_BUSY)) {
-                restarts += 1;
-                tokio::time::sleep(Duration::from_millis(500)).await;
-                child = self.spawn_daemon(&log_path)?;
-                exited = false;
-            } else if tokio::net::TcpStream::connect(&self.addr).await.is_err() {
-                break;
-            }
-        }
-        match log_error(&log_path, log_start).filter(|_| exited) {
-            Some(reason) => bail!("o daemon não subiu: {reason} (log: {})", log_path.display()),
-            None => bail!("o daemon não respondeu; veja {}", log_path.display()),
-        }
-    }
-
-    /// Abre o daemon em segundo plano, com a saída em `log_path`.
-    fn spawn_daemon(&self, log_path: &Path) -> anyhow::Result<std::process::Child> {
-        let log = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(log_path)?;
-        let mut cmd = std::process::Command::new(std::env::current_exe()?);
-        cmd.args(["--addr", &self.addr, "daemon"])
-            // O daemon não é da tarefa que por acaso o subiu: os terminais dele herdariam a marca.
-            .env_remove(av_core::adapters::TASK_ENV)
-            .env_remove(av_core::adapters::MCP_TOKEN_ENV)
-            .stdin(Stdio::null())
-            .stdout(log.try_clone()?)
-            .stderr(log);
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-        // Sem console e em grupo próprio: fechar o terminal ou `Ctrl+C` nele não derruba o daemon.
-        #[cfg(windows)]
-        {
-            const DETACHED_PROCESS: u32 = 0x0000_0008;
-            const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-            std::os::windows::process::CommandExt::creation_flags(&mut cmd, DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
-        }
-        cmd.spawn().context("falha ao iniciar o daemon")
+        let stderr = launch::Stderr::open()?;
+        launch::start(&self.addr, &stderr, launch::START_WAIT, || {
+            let mut cmd = std::process::Command::new(std::env::current_exe()?);
+            cmd.args(["--addr", &self.addr, "daemon"]);
+            launch::detached(&mut cmd, &stderr).context("falha ao iniciar o daemon").inspect(|_| {
+                eprintln!("daemon iniciado em segundo plano (log: {})", launch::log_path().display());
+            })
+        })
+        .await?;
+        // O daemon novo pode ter acabado de criar o arquivo do token.
+        self.reload_token();
+        Ok(())
     }
 
     pub async fn agents(&self) -> anyhow::Result<Vec<AgentInfo>> {
@@ -431,6 +378,20 @@ impl Client {
         self.put("/prompts/favorites", &list).await
     }
 
+    pub async fn preferences(&self) -> anyhow::Result<Vec<av_core::preferences::Preference>> {
+        self.get("/preferences").await
+    }
+
+    pub async fn add_preference(&self, text: &str) -> anyhow::Result<av_core::preferences::Preference> {
+        self.post("/preferences", Some(&serde_json::json!({ "text": text }))).await
+    }
+
+    pub async fn remove_preference(&self, id: Uuid) -> anyhow::Result<()> {
+        let request = self.http().delete(format!("{}/preferences/{id}", self.base));
+        let resp = request.send().await.map_err(|e| self.connect_error(e))?;
+        check(resp).await.map(|_| ())
+    }
+
     pub async fn task(&self, id: Uuid) -> anyhow::Result<Task> {
         self.get(&format!("/tasks/{id}")).await
     }
@@ -519,6 +480,12 @@ impl Client {
             Some(&serde_json::json!({ "text": text })),
         )
         .await
+    }
+
+    /// Responde a uma pergunta que o agent deixou.
+    pub async fn answer_question(&self, id: Uuid, number: u32, answer: &av_core::questions::QuestionAnswer) -> anyhow::Result<Task> {
+        let body = serde_json::json!({ "option": answer.option, "text": answer.text });
+        self.post(&format!("/tasks/{id}/questions/{number}/answer"), Some(&body)).await
     }
 
     pub async fn retry(&self, id: Uuid) -> anyhow::Result<Task> {
@@ -654,6 +621,35 @@ impl Client {
         self.post(&format!("/schedules/{id}/run"), None::<&()>).await
     }
 
+    /// A biblioteca de workflows, como o daemon a mostra.
+    pub async fn workflows(&self) -> anyhow::Result<serde_json::Value> {
+        self.get("/workflows").await
+    }
+
+    pub async fn run_workflow(&self, name: &str, project: Uuid, inputs: std::collections::BTreeMap<String, String>) -> anyhow::Result<av_core::workflows::WorkflowRun> {
+        let body = serde_json::json!({ "project": project, "inputs": inputs });
+        self.post(&format!("/workflows/{}/run", encode(name)), Some(&body)).await
+    }
+
+    /// As execuções mais recentes.
+    pub async fn workflow_runs(&self, project: Option<Uuid>, open: bool, limit: u32) -> anyhow::Result<Vec<av_core::workflows::WorkflowRun>> {
+        let project = project.map(|id| format!("&project={id}")).unwrap_or_default();
+        self.get(&format!("/workflow-runs?limit={limit}&open={open}{project}")).await
+    }
+
+    /// A execução com os passos, como o daemon a mostra.
+    pub async fn workflow_detail(&self, id: Uuid) -> anyhow::Result<serde_json::Value> {
+        self.get(&format!("/workflow-runs/{id}")).await
+    }
+
+    pub async fn cancel_workflow(&self, id: Uuid) -> anyhow::Result<av_core::workflows::WorkflowRun> {
+        self.post(&format!("/workflow-runs/{id}/cancel"), None::<&()>).await
+    }
+
+    pub async fn resume_workflow(&self, id: Uuid) -> anyhow::Result<av_core::workflows::WorkflowRun> {
+        self.post(&format!("/workflow-runs/{id}/resume"), None::<&()>).await
+    }
+
     pub async fn workflow_run(&self, id: Uuid) -> anyhow::Result<av_core::workflows::WorkflowRun> {
         #[derive(serde::Deserialize)]
         struct Detail {
@@ -728,6 +724,11 @@ impl Client {
 
     pub async fn import_skill(&self, origin: &str, name: &str) -> anyhow::Result<av_core::skills::Skill> {
         self.post("/skills/import", Some(&serde_json::json!({ "origin": origin, "name": name }))).await
+    }
+
+    /// O que não está bem agora. `check` confere antes as CLIs e os logins.
+    pub async fn problems(&self, check: bool) -> anyhow::Result<av_core::problems::ProblemReport> {
+        self.get(&format!("/problems?check={check}")).await
     }
 
     /// `GET /api/diagnostics`.
@@ -994,42 +995,6 @@ fn with_hyphens(prefix: &str) -> String {
         out.push(c);
     }
     out
-}
-
-/// Quanto `ensure_daemon` espera o daemon responder, e quantas vezes o sobe de novo com o banco ainda travado pelo anterior.
-const START_WAIT: Duration = Duration::from_secs(5);
-const MAX_RESTARTS: u32 = 5;
-/// Trecho do erro da trava do banco (`av_core::Store`); `daemon_restart_com_pedido_longo_aberto` confere.
-const DB_BUSY: &str = "em uso por outro daemon";
-
-/// O último `erro: ...` que o daemon escreveu no log depois da posição `from`.
-fn log_error(path: &Path, from: u64) -> Option<String> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut file = std::fs::File::open(path).ok()?;
-    file.seek(SeekFrom::Start(from)).ok()?;
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes).ok()?;
-    String::from_utf8_lossy(&bytes).lines().rev().find_map(|l| l.strip_prefix("erro: ")).map(str::to_owned)
-}
-
-/// Onde vai a saída do daemon que a CLI sobe em segundo plano.
-fn daemon_log_path() -> std::path::PathBuf {
-    av_daemon::default_db_path().with_file_name("daemon.log")
-}
-
-/// Acima disso, o `daemon.log` vira `daemon.log.1` (o `.1` anterior some) antes de a CLI subir um daemon
-/// novo, que começa um arquivo limpo. Só gira na subida: o daemon no ar continua escrevendo no dele.
-const LOG_MAX_BYTES: u64 = 5 * 1024 * 1024;
-
-fn rotate_log(path: &Path, max_bytes: u64) {
-    if !std::fs::metadata(path).is_ok_and(|m| m.len() > max_bytes) {
-        return;
-    }
-    let mut old = path.as_os_str().to_owned();
-    old.push(".1");
-    if let Err(e) = std::fs::rename(path, &old) {
-        eprintln!("aviso: não deu para girar {}: {e}", path.display());
-    }
 }
 
 /// Quanto `stop_daemon` espera o daemon sair: o prazo de parada dos serviços (`AV_SERVICE_STOP_SECS`,
@@ -1305,17 +1270,6 @@ pub(crate) mod tests {
         }
     }
 
-    #[test]
-    fn motivo_do_daemon_que_nao_subiu_vem_do_fim_do_log() {
-        let dir = tempfile::tempdir().unwrap();
-        let log = dir.path().join("daemon.log");
-        std::fs::write(&log, "erro: antigo\n").unwrap();
-        let start = std::fs::metadata(&log).unwrap().len();
-        assert_eq!(super::log_error(&log, start), None, "o erro de uma subida anterior não conta");
-        std::fs::write(&log, "erro: antigo\nsubindo\nerro: endereço inválido\n").unwrap();
-        assert_eq!(super::log_error(&log, start).as_deref(), Some("endereço inválido"));
-    }
-
     #[tokio::test]
     async fn follow_diz_que_a_conexao_caiu_com_a_tarefa_rodando() {
         let id = Uuid::new_v4();
@@ -1377,19 +1331,26 @@ pub(crate) mod tests {
         daemon.await.unwrap().unwrap();
     }
 
-    #[test]
-    fn gira_o_log_so_acima_do_limite() {
+    #[tokio::test]
+    async fn o_daemon_que_para_a_pedido_se_despede_de_quem_ouve() {
         let dir = tempfile::tempdir().unwrap();
-        let log = dir.path().join("daemon.log");
-        std::fs::write(&log, "0123456789").unwrap();
-        rotate_log(&log, 10);
-        assert!(log.exists(), "no limite fica");
-        std::fs::write(&log, "0123456789a").unwrap();
-        std::fs::write(dir.path().join("daemon.log.1"), "antigo").unwrap();
-        rotate_log(&log, 10);
-        assert!(!log.exists());
-        assert_eq!(std::fs::read_to_string(dir.path().join("daemon.log.1")).unwrap(), "0123456789a");
-        rotate_log(&dir.path().join("nao-existe.log"), 10);
+        let config = av_daemon::Config { db_path: dir.path().join("agent-vision.db"), ..av_daemon::Config::for_tests() };
+        let (client, daemon, _stop) = test_daemon(config).await;
+        let (mut ws, _) = tokio_tungstenite::connect_async(client.ws_request("/api/ws").unwrap()).await.unwrap();
+        assert!(client.stop_daemon().await.unwrap());
+        let code = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                match ws.next().await {
+                    Some(Ok(Message::Close(frame))) => break frame.map(|frame| u16::from(frame.code)),
+                    Some(Ok(_)) => {}
+                    other => panic!("caiu sem se despedir: {other:?}"),
+                }
+            }
+        })
+        .await
+        .expect("fechou a conexão");
+        assert_eq!(code, Some(1001), "o app não o abre de novo sozinho");
+        tokio::time::timeout(Duration::from_secs(5), daemon).await.expect("o serve terminou").unwrap().unwrap();
     }
 
     #[tokio::test]

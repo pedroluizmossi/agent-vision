@@ -8,12 +8,17 @@ const write = (key: string, value: unknown) => {
   }
 };
 
+const kind = (value: unknown) => (Array.isArray(value) ? "array" : value === null ? "null" : typeof value);
+
 /** `delayMs` adia a gravação (ex.: rascunho digitado); o último valor é gravado ao desmontar. */
 export function usePersistentState<T>(key: string, initial: T, delayMs = 0) {
   const [value, setValue] = useState<T>(() => {
     try {
       const raw = localStorage.getItem(key);
-      return raw ? (JSON.parse(raw) as T) : initial;
+      if (!raw) return initial;
+      const saved = JSON.parse(raw) as T;
+      // Uma lista no lugar de um objeto (gravado à mão ou por outra versão) derrubaria a tela a cada abertura.
+      return initial == null || kind(saved) === kind(initial) ? saved : initial;
     } catch {
       return initial;
     }

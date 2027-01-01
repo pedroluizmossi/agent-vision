@@ -2,7 +2,8 @@
 //! colunas só para o que a listagem filtra e ordena (projeto, estado, início).
 //!
 //! - `workflow_runs`: uma linha por execução. [`Store::update_workflow_run`] relê e grava na mesma transação, então
-//!   o avanço da execução e o cancelamento não apagam o que o outro gravou entre a leitura e a gravação.
+//!   o avanço da execução e o cancelamento não apagam o que o outro gravou entre a leitura e a gravação. A mesma transação avisa
+//!   quem espera o fim dela (`super::watches::run_saved`).
 //! - `workflow_step_runs`: uma linha por (execução, passo). Gravar o mesmo passo de novo substitui a linha: a
 //!   retomada depois de uma queda do daemon nunca duplica o passo. O índice `workflow_step_runs_open` cobre só os passos
 //!   em aberto, que [`Store::workflow_step_using`] lê antes de uma worktree ser mesclada, descartada ou apagada.
@@ -79,7 +80,7 @@ pub struct WorkflowRunFilter {
     pub limit: Option<usize>,
 }
 
-fn one(conn: &Connection, id: Uuid) -> anyhow::Result<Option<WorkflowRun>> {
+pub(super) fn one(conn: &Connection, id: Uuid) -> anyhow::Result<Option<WorkflowRun>> {
     let data = conn
         .query_row("SELECT data FROM workflow_runs WHERE id = ?1", [id.to_string()], |r| r.get::<_, String>(0))
         .optional()?;
@@ -99,15 +100,18 @@ fn write(conn: &Connection, run: &WorkflowRun) -> anyhow::Result<()> {
             serde_json::to_string(run)?
         ],
     )?;
-    Ok(())
+    super::watches::run_saved(conn, run)
 }
 
 impl Store {
     /// Grava uma execução (nova ou inteira de novo).
     pub fn save_workflow_run(&self, run: &WorkflowRun) -> anyhow::Result<()> {
-        write(&self.conn(), run)
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        write(&tx, run)?;
+        tx.commit()?;
+        Ok(())
     }
-
     pub fn workflow_run(&self, id: Uuid) -> anyhow::Result<Option<WorkflowRun>> {
         one(&self.read(), id)
     }

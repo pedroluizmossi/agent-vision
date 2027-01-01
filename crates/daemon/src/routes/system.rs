@@ -1,4 +1,4 @@
-//! Saúde do daemon, o pedido para ele parar (`av daemon stop`), informações do sistema, consumo de memória e CPU (`crate::usage`) e as CLIs dos
+//! Saúde do daemon, o que não está bem (`/api/problems`), o pedido para ele parar (`av daemon stop`), informações do sistema, consumo de memória e CPU (`crate::usage`) e as CLIs dos
 //! agents (versão, modelos e login).
 //!
 //! - `GET /api/system` é o que quase não muda desde a subida (a aba Sistema lê ao abrir e a pedido);
@@ -19,6 +19,7 @@ use serde_json::json;
 
 use super::{ApiResult, blocking, error, off_runtime, respond};
 use crate::AppState;
+use crate::logging::{self, read::{Filter, Level}};
 use crate::scopes::Caller;
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -27,7 +28,10 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/shutdown", post(shutdown))
         .route("/api/system", get(system))
         .route("/api/system/tools", get(system_tools))
+        .route("/api/logs", get(logs))
+        .route("/api/problems", get(problems))
         .route("/api/resource-limits", get(resource_limits).put(set_resource_limits))
+        .route("/api/awake", get(awake).put(set_awake))
         .route("/api/subtask-limits", put(set_subtask_limits))
         .route("/api/system/live-sessions", get(live_sessions))
         .route("/api/system/live-sessions/close-idle", post(close_idle_live_sessions))
@@ -41,14 +45,22 @@ pub(crate) fn routes() -> Router<AppState> {
 
 /// Barato o bastante para a CLI usar como "o daemon está no ar?" e para a aba Sistema reler.
 /// Responde sem credencial; sem o token mestre (também com um token com escopo) só diz que está
-/// no ar e a versão. Com ele vai também o que muda a toda hora (tarefas, ouvintes, terminais e serviços),
+/// no ar, a versão e se está parando. Com ele vai também o que muda a toda hora (tarefas, ouvintes, terminais e serviços),
 /// para a aba Sistema não precisar reler `GET /api/system`, que quase não muda.
 async fn health(State(s): State<AppState>, caller: Option<Extension<Caller>>) -> Json<serde_json::Value> {
+    let stopping = *s.stage.borrow() != crate::Stage::Serving;
     if !caller.is_some_and(|Extension(c)| c.is_master()) {
-        return Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") }));
+        let mut health = json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") });
+        if stopping {
+            health["stopping"] = true.into();
+        }
+        return Json(health);
     }
     let manager = s.manager.clone();
-    let health = off_runtime(move || manager.health()).await.ok();
+    let (health, automations) = match off_runtime(move || (manager.health(), manager.automations())).await {
+        Ok((health, automations)) => (Some(health), automations.ok()),
+        Err(_) => (None, None),
+    };
     Json(json!({
         "ok": true,
         "version": env!("CARGO_PKG_VERSION"),
@@ -62,6 +74,9 @@ async fn health(State(s): State<AppState>, caller: Option<Extension<Caller>>) ->
         "formats": health.as_ref().map(|h| &h.formats),
         "terminals": s.terminals.list().len(),
         "services": s.services.running(),
+        "automations": automations,
+        "started_by": s.system.started_by,
+        "stopping": stopping,
     }))
 }
 
@@ -75,8 +90,20 @@ async fn shutdown(State(s): State<AppState>) -> Response {
             stop.notify_one();
             (StatusCode::ACCEPTED, Json(json!({ "ok": true }))).into_response()
         }
-        None => error(StatusCode::CONFLICT, "este daemon é do app e termina quando o app fecha"),
+        None => error(StatusCode::CONFLICT, "este daemon roda dentro de quem o abriu e termina junto (o do app, quando o app fecha)"),
     }
+}
+
+#[derive(Deserialize)]
+struct ProblemsQuery {
+    #[serde(default)]
+    check: bool,
+}
+
+/// O que não está bem agora e o que resolve ([`av_core::problems`]). Barato; `?check=true` confere antes a versão e o login das
+/// CLIs e dos serviços, e aí abre processos e leva segundos.
+async fn problems(State(s): State<AppState>, Query(q): Query<ProblemsQuery>) -> Response {
+    respond(s.manager.problems(q.check).await)
 }
 
 async fn live_sessions(State(s): State<AppState>) -> Json<serde_json::Value> {
@@ -133,7 +160,7 @@ impl Binary {
 /// Confere as ferramentas externas de verdade: a CLI que guarda o login de cada provedor (versão e conta) e o
 /// editor.
 async fn system_tools(State(s): State<AppState>) -> Json<serde_json::Value> {
-    let integrations = crate::plugins::providers::check_logins(&s.plugin_hosts).await;
+    let integrations = s.tool_checks.run(|| crate::plugins::providers::check_logins(&s.plugin_hosts)).await;
     let program = s.system.editor.first().cloned().unwrap_or_default();
     let mut editor = Binary::resolve("AV_EDITOR", Some(program), "");
     editor.source = editor_source();
@@ -168,11 +195,12 @@ const PANEL_ENV: &[&str] = &[
     "AV_LIVE_SESSIONS", "AV_LIVE_IDLE_SECS", "AV_LIVE_BACKGROUND_SECS", "AV_PERMISSION_TIMEOUT_SECS",
     "AV_BOT_RUNS_PER_HOUR", "AV_ASSISTANT_ACTIONS_PER_HOUR",
     "AV_SESSION_SCAN_SECS", "AV_SESSION_WATCH_SECS", "AV_WORK_WATCH_SECS", "AV_BOT_PR_WATCH_SECS",
-    "AV_TASK_PR_WATCH_SECS", "AV_SCHEDULES",
+    "AV_TASK_PR_WATCH_SECS", "AV_IDLE_WATCH_FACTOR", "AV_SCHEDULES",
     "AV_SERVICE_STOP_SECS", "AV_SERVICE_HEALTH_SECS", "AV_TASK_SERVICES_MAX", "AV_JDK_DIRS",
     "AV_CREDENTIAL_TTL_SECS", "AV_STDIO_IDLE_SECS", "AV_TOOL_OUTPUT_CHARS", "AV_CLAUDE_PLAN_TOOLS", "AV_AGENT_PLAN", "AV_SIBLING_NOTES", "AV_CODEX_REASONING_SUMMARY", "AV_CLAUDE_THINKING_SUMMARY", "AV_AGENT_QUESTIONS", "AV_CONVERSATION_LINKS", "AV_PANEL_FIXES",
     "AV_CLAUDE_HOMES", "AV_LIMITS_DIR",
     "AV_BENCHMARKS_TTL_HOURS",
+    "AV_LOG", "AV_LOG_MB",
 ];
 
 /// O sandbox dos plugins como a aba Sistema o mostra.
@@ -191,7 +219,7 @@ struct SystemInfo {
     version: &'static str,
     addr: String,
     pid: u32,
-    /// `av` quando sobe por `av daemon`; o binário do app quando é o daemon embutido.
+    /// `av` quando sobe por `av daemon`; o binário do app quando foi ele que abriu.
     executable: Option<String>,
     started_at: String,
     db_path: String,
@@ -220,6 +248,8 @@ struct SystemInfo {
     /// Vigia de PRs dos bots (`AV_BOT_PR_WATCH_SECS`): relê os PRs acompanhados.
     bot_pr_watch_secs: u64,
     task_pr_watch_secs: u64,
+    /// Quantas vezes menos as vigias leem sem ninguém olhando (`AV_IDLE_WATCH_FACTOR`).
+    idle_watch_factor: u32,
     /// Relógio dos agendamentos (`AV_SCHEDULES`): desligado, nada roda sozinho na hora marcada.
     schedules_enabled: bool,
     benchmarks: serde_json::Value,
@@ -264,8 +294,47 @@ struct SystemInfo {
     formats: Vec<av_core::formats::FormatStats>,
     /// Quais das variáveis de [`PANEL_ENV`] estão definidas (não vazias) no ambiente do daemon.
     env_set: Vec<&'static str>,
+    /// O log deste processo (`crate::logging`): o arquivo, o filtro (`AV_LOG`) e o teto em MB (`AV_LOG_MB`).
+    log_path: Option<String>,
+    log_filter: Option<String>,
+    log_max_mb: Option<u64>,
     /// A pasta do usuário do daemon (`av_core::paths::home`): o "Copiar diagnóstico" troca por `~`.
     home: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct LogsQuery {
+    /// `app`, `daemon` ou `cef`. Sem ele, o do app e o do daemon juntos.
+    file: Option<String>,
+    /// Deste nível para cima.
+    level: Option<Level>,
+    #[serde(default)]
+    q: String,
+    limit: Option<usize>,
+}
+
+const DEFAULT_LOG_LINES: usize = 200;
+const MAX_LOG_LINES: usize = 1000;
+
+/// Os últimos registros dos logs do agent-vision ([`crate::logging`]). Lê os arquivos, e não a memória: o do app aparece também com o
+/// daemon separado. Só o token mestre: um agent não precisa dos caminhos e das falhas das outras tarefas.
+async fn logs(State(s): State<AppState>, Query(q): Query<LogsQuery>) -> ApiResult {
+    let Some(dir) = logging::dir_for(&s.system.db_path) else {
+        return Err(error(StatusCode::NOT_FOUND, "este daemon não grava log em arquivo").into());
+    };
+    if let Some(name) = &q.file && !logging::FILES.contains(&name.as_str()) {
+        return Err(error(StatusCode::BAD_REQUEST, "arquivo de log desconhecido: use app, daemon ou cef").into());
+    }
+    let filter = Filter { level: q.level.unwrap_or(Level::Info), text: q.q, limit: q.limit.unwrap_or(DEFAULT_LOG_LINES).clamp(1, MAX_LOG_LINES) };
+    let read = move || {
+        let files = logging::read::files(&dir);
+        let entries = match &q.file {
+            Some(name) => logging::read::tail(&logging::file_in(&dir, name), &filter),
+            None => logging::read::tail_both(&dir, &filter),
+        };
+        json!({ "dir": dir.display().to_string(), "file": q.file, "files": files, "entries": entries })
+    };
+    Ok(Json(off_runtime(read).await?).into_response())
 }
 
 /// O limite de CPU e memória (`av_core::limits`). Só o token mestre: um agent não muda o próprio teto.
@@ -275,6 +344,15 @@ async fn resource_limits(State(s): State<AppState>) -> Response {
 
 async fn set_resource_limits(State(s): State<AppState>, Json(settings): Json<av_core::limits::ResourceLimits>) -> Response {
     respond(blocking(&s.manager, move |m| m.set_resource_limits(settings)).await)
+}
+
+/// Não deixar o computador dormir com um agent trabalhando (`av_core::awake`): só do token mestre (sem linha em `scopes::ROUTES`).
+async fn awake(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| m.awake()).await)
+}
+
+async fn set_awake(State(s): State<AppState>, Json(settings): Json<av_core::awake::AwakeSettings>) -> Response {
+    respond(s.manager.set_awake(settings).await)
 }
 
 /// Os limites de subtarefas (`av_core::manager::SubtaskLimits`), aplicados sem reiniciar. Só o token mestre: um agent não
@@ -323,6 +401,7 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         work_watch_secs: s.work_watch.status().interval_secs,
         bot_pr_watch_secs: s.system.bot_pr_watch_secs,
         task_pr_watch_secs: s.system.task_pr_watch_secs,
+        idle_watch_factor: s.system.idle_watch_factor,
         schedules_enabled: s.system.schedules,
         benchmarks: s.benchmarks.system_info(&s.manager).await,
         shell: shell.program.display().to_string(),
@@ -351,6 +430,9 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         limits_dir: s.manager.limits_dir().map(|p| p.display().to_string()),
         formats: s.manager.formats(),
         env_set: PANEL_ENV.iter().copied().filter(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty())).collect(),
+        log_path: logging::active().map(|log| log.path.display().to_string()),
+        log_filter: logging::active().map(|log| log.filter.clone()),
+        log_max_mb: logging::active().map(|log| log.max_mb),
         home: av_core::paths::home().map(|p| p.display().to_string()),
     }))
 }
@@ -521,6 +603,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn computador_acordado_nasce_ligado_so_na_tomada_e_so_o_token_mestre_muda() {
+        let manager = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let uri = "/api/awake";
+        // Sem o `serve`, ninguém pede nada ao sistema.
+        let fresh = json!({ "settings": { "enabled": true, "on_battery": false }, "state": "unavailable", "reason": null });
+        assert_eq!(call(&app, uri).await, (200.try_into().unwrap(), fresh));
+        let (status, body) = send(&app, Method::PUT, uri, json!({ "enabled": false, "on_battery": true }), TEST_TOKEN).await;
+        assert_eq!((status, &body["state"], &body["settings"]["on_battery"]), (200, &json!("off"), &json!(true)));
+        assert_eq!(call(&app, uri).await.1, body);
+
+        let every: Vec<&str> = crate::scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (_, created) = send(&app, Method::POST, "/api/tokens", json!({ "name": "tudo", "scopes": every }), TEST_TOKEN).await;
+        let (status, _) = send(&app, Method::PUT, uri, json!({ "enabled": true }), created["token"].as_str().unwrap()).await;
+        assert_eq!(status, 403);
+    }
+
+    #[tokio::test]
     async fn code_mode_nasce_desligado_e_so_o_token_mestre_muda() {
         let manager = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
         let app = router(manager, &Config::for_tests());
@@ -533,6 +633,50 @@ mod tests {
         let every: Vec<&str> = crate::scopes::ALL.iter().map(|(name, _)| *name).collect();
         let (_, created) = send(&app, Method::POST, "/api/tokens", json!({ "name": "tudo", "scopes": every }), TEST_TOKEN).await;
         let (status, _) = send(&app, Method::PUT, uri, json!({ "enabled": false }), created["token"].as_str().unwrap()).await;
+        assert_eq!(status, 403);
+    }
+
+    #[tokio::test]
+    async fn ajudas_ao_agent_mudam_uma_a_uma_e_so_pelo_token_mestre() {
+        let manager = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let uri = "/api/agent-helpers";
+        let fresh = json!({ "turn_notes": true, "resume_on_limit": false, "suggest_tasks": true, "wrap_up": true });
+        assert_eq!(call(&app, uri).await, (200.try_into().unwrap(), fresh));
+        let changed = json!({ "turn_notes": true, "resume_on_limit": true, "suggest_tasks": true, "wrap_up": true });
+        assert_eq!(send(&app, Method::PUT, uri, json!({ "resume_on_limit": true }), TEST_TOKEN).await, (200.try_into().unwrap(), changed.clone()));
+        assert_eq!(call(&app, uri).await.1, changed);
+        assert_eq!(send(&app, Method::PUT, uri, json!({ "outra": true }), TEST_TOKEN).await.0, 422);
+
+        let every: Vec<&str> = crate::scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (_, created) = send(&app, Method::POST, "/api/tokens", json!({ "name": "tudo", "scopes": every }), TEST_TOKEN).await;
+        let token = created["token"].as_str().unwrap();
+        let task = uuid::Uuid::new_v4();
+        assert_eq!(send(&app, Method::PUT, uri, json!({ "wrap_up": false }), token).await.0, 403);
+        assert_eq!(send(&app, Method::POST, &format!("/api/tasks/{task}/suggestions/1"), json!({ "action": "start" }), token).await.0, 403);
+        for method in [Method::PUT, Method::DELETE] {
+            assert_eq!(send(&app, method, &format!("/api/tasks/{task}/limit-resume"), json!({}), token).await.0, 403);
+        }
+        // A tarefa não existe, mas a rota chega ao core.
+        assert_eq!(send(&app, Method::POST, &format!("/api/tasks/{task}/suggestions/1"), json!({ "action": "start" }), TEST_TOKEN).await.0, 404);
+        for method in [Method::PUT, Method::DELETE] {
+            assert_eq!(send(&app, method, &format!("/api/tasks/{task}/limit-resume"), json!({}), TEST_TOKEN).await.0, 404);
+        }
+    }
+
+    #[tokio::test]
+    async fn worktreeinclude_nasce_ligado_e_so_o_token_mestre_muda() {
+        let manager = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let uri = "/api/worktree-include";
+        assert_eq!(call(&app, uri).await, (200.try_into().unwrap(), json!({ "enabled": true })));
+        let (status, body) = send(&app, Method::PUT, uri, json!({ "enabled": false }), TEST_TOKEN).await;
+        assert_eq!((status, body), (200.try_into().unwrap(), json!({ "enabled": false })));
+        assert_eq!(call(&app, uri).await.1["enabled"], false);
+
+        let every: Vec<&str> = crate::scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (_, created) = send(&app, Method::POST, "/api/tokens", json!({ "name": "tudo", "scopes": every }), TEST_TOKEN).await;
+        let (status, _) = send(&app, Method::PUT, uri, json!({ "enabled": true }), created["token"].as_str().unwrap()).await;
         assert_eq!(status, 403);
     }
 

@@ -12,7 +12,7 @@ import { useObjectUrl } from "@/lib/attachments";
 import { toast } from "@ui-sdk/react/toast";
 import { cx } from "@/lib/cx";
 import { externalHttpsUrl } from "@/lib/links";
-import { anchorOf, callouts, markdownPage, relativeFiles, type Callout as CalloutKind } from "@/lib/markdown-file";
+import { anchorIndex, anchorOf, callouts, markdownPage, relativeFiles, type Callout as CalloutKind } from "@/lib/markdown-file";
 import { Markdown } from "./Content";
 import { PlainButton } from "./PlainButton";
 import type { FileScope } from "./TaskFiles";
@@ -201,9 +201,10 @@ export default function FileMarkdown({ scope, path, text, zoom, label, open }: {
       const marks = [...(box.current?.querySelectorAll<HTMLElement>("[id], [name], [data-anchor]") ?? [])];
       // O sanitizador do Markdown põe um prefixo no `id` escrito no texto.
       const named = (el: HTMLElement) => [el.id, el.getAttribute("name") ?? ""].some((name) => name.replace(/^user-content-/, "") === anchor);
-      const target = marks.find(named) ?? marks.find((el) => el.dataset.anchor === anchor.toLowerCase());
+      const titles = marks.filter((el) => el.dataset.anchor !== undefined);
+      const target = marks.find(named) ?? titles[anchorIndex(titles.map((el) => el.dataset.anchor!), anchor.toLowerCase())];
       // Dentro de um bloco fechado não há para onde rolar.
-      for (let el = target?.closest("details"); el; el = el.parentElement?.closest("details")) el.open = true;
+      for (let el = target?.closest("details") ?? null; el; el = el.parentElement?.closest("details") ?? null) el.open = true;
       target?.scrollIntoView({ block: "start" });
     },
   }), [kind, id]);

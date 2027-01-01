@@ -326,7 +326,7 @@ impl Store {
         let conn = self.read();
         let (tree, owner, scope) = if only.is_some() {
             ("WITH RECURSIVE tree(id) AS (
-                  SELECT ?2 UNION SELECT s.subject FROM usage_observations s JOIN tree ON s.session_parent = tree.id
+                  SELECT ?2 UNION SELECT s.subject FROM tree CROSS JOIN usage_observations s ON s.session_parent = tree.id
                   WHERE s.source = 'sessions' AND s.agent = ?1
               )", "?2", "AND o.agent = ?1 AND (o.subject IN (SELECT id FROM tree) OR o.session_root = ?2)")
         } else {

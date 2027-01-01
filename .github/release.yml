@@ -1,0 +1,18 @@
+# Como as notas de cada versão são agrupadas (`--generate-notes` em `workflows/release.yml`). Cada PR entra na primeira
+# categoria que casa com as labels dele, que saem do título (`scripts/pr_labels.py`).
+changelog:
+  categories:
+    - title: Mudanças que quebram compatibilidade
+      labels: [breaking change]
+    - title: Novidades
+      labels: ["type: feature"]
+    - title: Correções
+      labels: ["type: fix"]
+    - title: Desempenho
+      labels: ["type: performance"]
+    - title: Documentação
+      labels: ["type: docs"]
+    - title: Outras mudanças
+      labels: ["*"]
+      exclude:
+        labels: ["type: maintenance"]

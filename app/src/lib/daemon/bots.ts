@@ -37,7 +37,11 @@ export function useDeleteBot() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.deleteBot(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.bots }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.bots });
+      // O daemon desliga os agendamentos dele.
+      void qc.invalidateQueries({ queryKey: keys.schedules });
+    },
   });
 }
 

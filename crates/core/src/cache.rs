@@ -96,6 +96,37 @@ impl<K: Eq + Hash + Clone, V: Clone> TtlCache<K, V> {
     }
 }
 
+/// Uma conferência cara e sem chave, que vários pedem ao mesmo tempo: quem chega com uma em andamento espera e leva o
+/// resultado dela. [`Self::last`] lê o último sem esperar, mesmo com outra no meio.
+pub struct LastCheck<T> {
+    turn: tokio::sync::Mutex<()>,
+    last: Mutex<Option<(Instant, T)>>,
+}
+
+impl<T> Default for LastCheck<T> {
+    fn default() -> Self {
+        Self { turn: tokio::sync::Mutex::default(), last: Mutex::default() }
+    }
+}
+
+impl<T: Clone> LastCheck<T> {
+    pub async fn run<Fut: Future<Output = T>>(&self, check: impl FnOnce() -> Fut) -> T {
+        let asked = Instant::now();
+        let _turn = self.turn.lock().await;
+        let shared = self.last.lock().unwrap().as_ref().filter(|(at, _)| *at > asked).map(|(_, value)| value.clone());
+        if let Some(value) = shared {
+            return value;
+        }
+        let value = check().await;
+        *self.last.lock().unwrap() = Some((Instant::now(), value.clone()));
+        value
+    }
+
+    pub fn last(&self) -> Option<T> {
+        self.last.lock().unwrap().as_ref().map(|(_, value)| value.clone())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,6 +182,25 @@ mod tests {
         let concurrent = cache.get_coalescing((), false, eligible, load);
         assert_eq!(tokio::join!(first, concurrent), (Ok(false), Ok(false)));
         assert_eq!(cache.get_coalescing((), false, eligible, load).await, Ok(true));
+    }
+
+    #[tokio::test]
+    async fn quem_pede_junto_divide_a_conferencia_e_a_anterior_continua_a_vista() {
+        let check = LastCheck::<usize>::default();
+        let calls = AtomicUsize::new(0);
+        let slow = || async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            calls.fetch_add(1, Ordering::SeqCst) + 1
+        };
+        assert_eq!(check.last(), None);
+        assert_eq!(tokio::join!(check.run(slow), check.run(slow)), (1, 1));
+        // Pedida depois, é outra; e no meio dela o último valor não some.
+        let seen = async {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            check.last()
+        };
+        assert_eq!(tokio::join!(check.run(slow), seen), (2, Some(1)));
+        assert_eq!(check.last(), Some(2));
     }
 
     #[tokio::test]

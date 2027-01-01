@@ -1,6 +1,6 @@
 // Fonte única das configurações do app: cada entrada vira uma linha na seção certa, entra na busca do
 // diálogo e da paleta, e sabe dizer se está diferente do padrão e como voltar a ele.
-import { BROWSER_SEARCHES, SEARCH_LABEL } from "@/lib/browser-address";
+import { BROWSER_LINKS, BROWSER_SEARCHES, BROWSER_TABS, SEARCH_LABEL } from "@/lib/browser-address";
 import type { TFunction } from "i18next";
 import { AGENT_LABEL, isAgentKind, type AgentKind } from "@/api";
 import { AUTONOMIES } from "@/lib/autonomy";
@@ -13,6 +13,7 @@ import {
   SHAPES,
   ACTIVITY_INDICATORS,
   CLI_IDENTITIES,
+  CLOSE_DAEMONS,
   CODE_FONT_SIZES,
   COMMS_PENDING_DAYS,
   COST_DISPLAYS,
@@ -20,12 +21,15 @@ import {
   DELEGATE_MODE_DEFAULTS,
   DENSITIES,
   PANES,
+  TAB_GROUP_ACTIVES,
+  TAB_GROUP_LINES,
+  TAB_GROUP_STYLES,
   PANE_GAPS,
   EDITOR_SPLITS,
   FONT_SIZES,
   LIMIT_WARN_PERCENTS,
   LIVE_SESSION_MINUTES,
-  COMMAND_RESULTS, COMMAND_RESULTS_WHEN, CONVERSATION_INDEX, MESSAGES_DURING_TURN, MOTIONS, SUBTASK_OPENS, TEXT_ANIMATIONS, TOOL_DIFFS, TOOL_GROUPS, MCP_APPS, TOOL_IMAGE_SIZES, TOOL_IMAGES, TRANSCRIPT_LEVELS,
+  COMMAND_RESULTS, COMMAND_RESULTS_WHEN, COMPANION_EVERY, CONVERSATION_INDEX, MESSAGES_DURING_TURN, MOTIONS, SUBTASK_OPENS, TEXT_ANIMATIONS, TOOL_DIFFS, TOOL_GROUPS, MCP_APPS, TOOL_IMAGE_SIZES, TOOL_IMAGES, TRANSCRIPT_LEVELS,
   NOTIFY_CHANNELS,
   RADII,
   REPO_STATUS_REFRESH_MINUTES,
@@ -145,6 +149,9 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("language", LANGUAGES, (v, t) => t(v === "en" ? "settings.english" : v === "pt-BR" ? "settings.portuguese" : "settings.system"), {
     section: "general", topic: "general", block: "language", label: "settings.language", keepOnReset: true,
   }),
+  choice("closeDaemon", CLOSE_DAEMONS, (v, t) => t(`settings.closeDaemon.${v}`), {
+    section: "general", topic: "general", block: "window", label: "settings.closeDaemon", description: "settings.closeDaemonDescription",
+  }),
   onOff("titleCounts", { section: "general", topic: "general", block: "window", impact: "titlebar", label: "settings.titleCounts", description: "settings.titleCountsDescription" }),
   onOff("showCostToday", { section: "general", topic: "general", block: "window", impact: "header", label: "settings.showCostToday", description: "settings.showCostTodayDescription" }),
   onOff("showActivityButton", { section: "general", topic: "general", block: "window", impact: "header", label: "settings.showActivityButton", description: "settings.showActivityButtonDescription", disabledWhen: (s) => s.toolWindowStripes }),
@@ -153,7 +160,9 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("reviewFailures", REVIEW_FAILURES, (v, t) => t(`settings.reviewFailures.${v}`), {
     section: "general", topic: "general", block: "window", impact: "header", label: "settings.reviewFailures", description: "settings.reviewFailuresDescription",
   }),
+  onOff("closeToTray", { section: "general", topic: "general", block: "window", impact: "titlebar", label: "settings.closeToTray", description: "settings.closeToTrayDescription" }),
   onOff("helpBot", { section: "general", topic: "general", block: "window", impact: "header", label: "settings.helpBot", description: "settings.helpBotDescription" }),
+  { id: "awake", kind: "panel", section: "general", topic: "general", label: "awake.title", description: "awake.description" },
   { id: "cefRenderer", kind: "panel", section: "general", topic: "general", label: "settings.cefRenderer", description: "settings.cefRendererDescription" },
   { id: "setupWizard", kind: "panel", section: "general", topic: "general", label: "setup.settingsTitle", description: "setup.settingsDescription" },
 
@@ -173,6 +182,10 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("shape", SHAPES, (v, t) => t(`settings.shape.${v}`), {
     section: "appearance", topic: "theme", block: "theme", label: "settings.shape", description: "settings.shapeDescription",
   }),
+  {
+    id: "appIcon", kind: "custom", keys: ["appIcon"], layout: "stacked", impact: "header",
+    section: "appearance", topic: "theme", block: "theme", label: "settings.appIcon", description: "settings.appIconDescription",
+  },
   { id: "glassBackdrop", kind: "custom", keys: ["glassBackdrop"], layout: "stacked",
     section: "appearance", topic: "theme", block: "glass", label: "glass.backdrop", description: "glass.hint" },
   ...(["glassTransparency", "glassBlur", "glassShine", "glassDepth"] as const).map(key =>
@@ -221,6 +234,18 @@ export const SETTINGS: readonly SettingDef[] = [
   }),
   onOff("toolWindowStripes", { section: "appearance", topic: "layout", block: "text", impact: "stripes", label: "settings.toolWindowStripes", description: "settings.toolWindowStripesDescription" }),
   onOff("workbenchTabs", { section: "appearance", topic: "layout", block: "text", impact: "header", label: "settings.workbenchTabs", description: "settings.workbenchTabsDescription" }),
+  choice("tabGroupStyle", TAB_GROUP_STYLES, (v, t) => t(`settings.tabGroupStyle.${v}`), {
+    section: "appearance", topic: "layout", block: "text", impact: "header", label: "settings.tabGroupStyle", description: "settings.tabGroupStyleDescription",
+    disabledWhen: (s) => !s.workbenchTabs,
+  }),
+  choice("tabGroupLine", TAB_GROUP_LINES, (v, t) => t(`settings.tabGroupLine.${v}`), {
+    section: "appearance", topic: "layout", block: "text", impact: "header", label: "settings.tabGroupLine", description: "settings.tabGroupLineDescription",
+    disabledWhen: (s) => !s.workbenchTabs || s.tabGroupStyle !== "line",
+  }),
+  choice("tabGroupActive", TAB_GROUP_ACTIVES, (v, t) => t(`settings.tabGroupActive.${v}`), {
+    section: "appearance", topic: "layout", block: "text", impact: "header", label: "settings.tabGroupActive", description: "settings.tabGroupActiveDescription",
+    disabledWhen: (s) => !s.workbenchTabs,
+  }),
   choice("reduceMotion", MOTIONS, (v, t) => t(v === "system" ? "settings.followSystem" : v === "always" ? "settings.always" : "settings.never"), {
     section: "appearance", topic: "layout", block: "motion", impact: "conversation", label: "settings.reduceMotion",
   }),
@@ -265,6 +290,7 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("commandResultsWhen", COMMAND_RESULTS_WHEN, (v, t) => t(`settings.commandResultsWhen.${v}`), {
     section: "tools", topic: "terminal", block: "terminal", impact: "terminal", label: "settings.commandResultsWhen", description: "settings.commandResultsWhenDescription",
   }),
+  onOff("openTerminalOnRun", { section: "tools", topic: "terminal", block: "terminal", impact: "terminal", label: "settings.openTerminalOnRun", description: "settings.openTerminalOnRunDescription" }),
   onOff("terminalFullBleed", { section: "tools", topic: "terminal", block: "terminal", impact: "terminal", label: "settings.terminalFullBleed", description: "settings.terminalFullBleedDescription" }),
   onOff("terminalGpu", { section: "tools", topic: "terminal", block: "terminal", impact: "terminal", label: "settings.terminalGpu", description: "settings.terminalGpuDescription" }),
 
@@ -372,6 +398,9 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("delegateOptionsOpen", { section: "work", topic: "delegate", block: "delegate", label: "settings.delegateOptionsOpen", description: "settings.delegateOptionsOpenDescription" }),
   onOff("warnDuplicatePrompt", { section: "work", topic: "delegate", block: "delegate", label: "settings.warnDuplicatePrompt", description: "settings.warnDuplicatePromptDescription" }),
   onOff("embeddedDaemonHint", { section: "work", topic: "delegate", block: "delegate", label: "settings.embeddedDaemonHint", description: "settings.embeddedDaemonHintDescription" }),
+  { id: "worktreeInclude", kind: "panel", section: "work", topic: "delegate", label: "worktreeInclude.enable", description: "worktreeInclude.description" },
+
+  { id: "agentPreferences", kind: "panel", section: "work", topic: "delegate", label: "agentPreferences.title", description: "agentPreferences.description" },
 
   onOff("boardTreeCost", { section: "work", topic: "planning", block: "board", impact: "board", label: "settings.boardTreeCost", description: "settings.boardTreeCostDescription" }),
   onOff("boardSubtasks", { section: "work", topic: "planning", block: "board", impact: "board", label: "settings.boardSubtasks", description: "settings.boardSubtasksDescription" }),
@@ -422,6 +451,7 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.messageDuringTurn", description: "settings.messageDuringTurnDescription",
   }),
   { id: "agentPanels", kind: "panel", section: "conversation", topic: "messages", impact: "conversation", label: "agentPanels.title", description: "agentPanels.description" },
+  { id: "agentHelpers", kind: "panel", section: "conversation", topic: "messages", impact: "conversation", label: "agentHelpers.title", description: "agentHelpers.description" },
   choice("toolGroups", TOOL_GROUPS, (v, t) => t(`settings.toolGroups.${v}`), {
     section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.toolGroups", description: "settings.toolGroupsDescription",
   }),
@@ -443,6 +473,14 @@ export const SETTINGS: readonly SettingDef[] = [
     id: "companion", kind: "custom", keys: ["companion"], layout: "stacked", section: "conversation", topic: "messages", block: "conversation", impact: "conversation",
     label: "settings.companion", description: "settings.companionDescription",
   },
+  {
+    id: "companionPool", kind: "custom", keys: ["companionPool"], layout: "stacked", section: "conversation", topic: "messages", block: "conversation", impact: "conversation",
+    label: "settings.companionPool", description: "settings.companionPoolDescription", disabledWhen: (s) => s.companion !== "shuffle",
+  },
+  choice("companionEvery", COMPANION_EVERY, (v, t) => t(`settings.companionEvery.${v}`), {
+    section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.companionEvery", description: "settings.companionEveryDescription",
+    disabledWhen: (s) => s.companion !== "shuffle",
+  }),
   {
     id: "cliMascots", kind: "custom", keys: ["cliMascots"], layout: "stacked", section: "conversation", topic: "messages", block: "conversation", impact: "conversation",
     label: "settings.cliMascots", description: "settings.cliMascotsDescription",
@@ -481,6 +519,12 @@ export const SETTINGS: readonly SettingDef[] = [
     label: "settings.fileAssociations", description: "settings.fileAssociationsDescription",
   },
   onOff("nativeBrowser", { section: "tools", topic: "browser", block: "browser", label: "settings.nativeBrowser", description: "settings.nativeBrowserDescription" }),
+  choice("browserLinks", BROWSER_LINKS, (v, t) => t(`settings.browserLinks.${v}`), {
+    section: "tools", topic: "browser", block: "browser", label: "settings.browserLinks", description: "settings.browserLinksDescription",
+  }),
+  choice("browserTabs", BROWSER_TABS, (v, t) => t(`settings.browserTabs.${v}`), {
+    section: "tools", topic: "browser", block: "browser", label: "settings.browserTabs", description: "settings.browserTabsDescription",
+  }),
   onOff("browserFollow", { section: "tools", topic: "browser", block: "browser", label: "settings.browserFollow", description: "settings.browserFollowDescription" }),
   onOff("browserPresence", { section: "tools", topic: "browser", block: "browser", label: "settings.browserPresence", description: "settings.browserPresenceDescription" }),
   choice("browserSearch", BROWSER_SEARCHES, (v) => SEARCH_LABEL[v], {
@@ -672,11 +716,15 @@ const aliases: Record<string, string> = {
   notifications: "alertas avisos alerts",
   diagnostics: "sistema system daemon ambiente environment diagnóstico",
   maintenance: "uso custos cost manutenção maintenance limpeza",
+  closeDaemon: "daemon janela segundo plano bandeja sair background tray quit window",
   updateCheck: "atualizar atualização nova versão upgrade update release",
   updateNews: "changelog novidades notas versão release what's new",
   updateChannel: "canal channel beta estável stable release atualização teste preview",
   updateNow: "atualizar atualização nova versão upgrade update release",
+  agentHelpers: "avisos avisar sugestão sugerir limite plano renovar continuar próximos passos resumo mcp branch notes suggest limit resume wrap",
+  awake: "dormir suspender suspensão hibernar energia bateria tomada tampa sleep suspend battery power inhibit caffeine",
   resourceLimits: "travando lento engasgo ram processador desempenho performance cgroup slow memory limites limits",
+  worktreeInclude: "env gitignore ignorados ignored segredos secrets",
   subtaskLimits: "subtarefas esperas delegar fila limites limits subtasks watches",
 };
 

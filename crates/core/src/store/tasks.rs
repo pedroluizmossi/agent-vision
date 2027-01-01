@@ -31,6 +31,10 @@ struct UserFields {
     #[serde(default)]
     questions: Vec<crate::questions::AgentQuestion>,
     #[serde(default)]
+    suggestions: Vec<crate::suggestions::TaskSuggestion>,
+    #[serde(default)]
+    wrap_up: Option<crate::suggestions::WrapUp>,
+    #[serde(default)]
     panel_answers: Vec<crate::panels::PanelAnswer>,
     /// Do daemon e do usuário, por fora do turno.
     #[serde(default)]
@@ -46,6 +50,9 @@ struct UserFields {
     /// Não é escrita pelo usuário, mas também só muda fora da cópia de quem roda a tarefa.
     #[serde(default)]
     asked_by_user: bool,
+    /// Marcada e desmarcada por fora do turno enquanto só o segundo plano roda.
+    #[serde(default)]
+    limit_resume: Option<crate::model::LimitResume>,
     #[serde(default)]
     closed_at: Option<DateTime<Utc>>,
     /// O estado gravado: não é do usuário, só diz se a tarefa voltou a trabalhar.
@@ -78,6 +85,8 @@ pub(super) fn keep_user_fields(conn: &Connection, task: &mut Task) -> anyhow::Re
         task.title = user.title;
         task.queue = user.queue;
         task.questions = user.questions;
+        task.suggestions = user.suggestions;
+        task.wrap_up = user.wrap_up;
         task.panel_answers = user.panel_answers;
         task.links = user.links;
         task.spec.source = user.source;
@@ -86,6 +95,10 @@ pub(super) fn keep_user_fields(conn: &Connection, task: &mut Task) -> anyhow::Re
         task.dismissed_plan = user.dismissed_plan;
         task.asked_by_user = user.asked_by_user;
         let before = user.status.unwrap_or(task.status);
+        // Com a resposta já falha e só o segundo plano de pé, a volta é marcada e desmarcada por fora.
+        if before == TaskStatus::Running && task.status == TaskStatus::Running && task.waiting == Some(crate::model::WaitReason::Background) {
+            task.limit_resume = user.limit_resume;
+        }
         task.closed_at = user.closed_at.filter(|_| Task::keeps_closed(before, task.status));
     }
     Ok(())
@@ -259,6 +272,12 @@ impl Store {
         Ok(rows)
     }
 
+    /// Há um reenvio desta tarefa.
+    pub fn was_retried(&self, id: Uuid) -> anyhow::Result<bool> {
+        let sql = "SELECT EXISTS(SELECT 1 FROM tasks WHERE json_extract(data, '$.retry_of') = ?1)";
+        Ok(self.read().query_row(sql, [id.to_string()], |row| row.get(0))?)
+    }
+
     pub(super) fn dashboard_sql() -> String {
         format!(
             "WITH recentes AS (
@@ -428,6 +447,11 @@ impl Store {
         json_rows(&self.read(), "SELECT data FROM tasks WHERE status = ?1", [status.as_str()])
     }
 
+    /// As conversas paradas no limite do plano com a volta marcada (ADR 0106).
+    pub(crate) fn tasks_with_limit_resume(&self) -> anyhow::Result<Vec<Task>> {
+        json_rows(&self.read(), "SELECT data FROM tasks WHERE status IN ('failed', 'running') AND json_extract(data, '$.limit_resume') IS NOT NULL", [])
+    }
+
     /// Tarefas com a worktree encerrada cuja pasta ou branch ainda não saiu.
     pub fn tasks_with_pending_cleanup(&self) -> anyhow::Result<Vec<Task>> {
         json_rows(
@@ -453,7 +477,7 @@ impl Store {
             "SELECT data FROM tasks WHERE json_extract(data, '$.links') IS NOT NULL ORDER BY created_at DESC",
             [],
         )?;
-        Ok(tasks.into_iter().filter(|t| active_since(t, since)).collect())
+        Ok(tasks.into_iter().filter(|t| t.active_since(since)).collect())
     }
 
     /// As tarefas com atividade desde `since` cujo pull request foi mesclado antes de os checks terminarem.
@@ -464,11 +488,6 @@ impl Store {
              ORDER BY created_at DESC",
             [],
         )?;
-        Ok(tasks.into_iter().filter(|t| active_since(t, since)).collect())
+        Ok(tasks.into_iter().filter(|t| t.active_since(since)).collect())
     }
-}
-
-/// A tarefa trabalha, ou o último turno acabou desde `since`.
-fn active_since(task: &Task, since: DateTime<Utc>) -> bool {
-    !task.status.is_idle() || task.finished_at.unwrap_or(task.created_at) >= since
 }

@@ -33,17 +33,20 @@
 //! - O log passa por `av_core::redaction::redact` antes de ir para a CLI: ele entra no contexto do modelo e no log
 //!   da tarefa. No máximo [`MAX_LINES`] linhas e [`MAX_LOG_BYTES`] bytes (mantendo o fim do log).
 //! - As operações seguem as travas das rotas (`Services::lifecycle`, um start/stop por serviço).
+//! - A conversa do assistente não tem projeto e segue um nível: ela tem as ferramentas dela, que chegam aqui por [`UserServices`],
+//!   em nome do usuário (ADR 0111).
 
 use std::path::PathBuf;
 
-use av_core::orchestration::{SERVICE_CONTROL, SERVICE_INSTRUCTIONS, SERVICE_TOOLS};
+use av_core::manager::{ServiceReply, ServiceRunner};
+use av_core::orchestration::{SERVICE_CONTROL, SERVICE_INSTRUCTIONS, SERVICE_TOOLS, SERVICE_WATCH_INSTRUCTIONS};
 use av_core::{Manager, Project, ServiceConfig};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::routes::blocking;
-use crate::service::{ServiceError, ServiceState, Services, TaskPlace, run_id};
+use crate::service::{ServiceError, ServiceState, Services, TaskPlace, WeakServices, run_id};
 use crate::tool_sources::{SourceCatalog, ToolSource, listed, text_result};
 
 /// Linhas de `service_logs` sem o argumento.
@@ -82,7 +85,11 @@ impl ToolSource for ServicesSource {
 
     fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
         Box::pin(async {
-            let mut catalog = SourceCatalog { instructions: Some(SERVICE_INSTRUCTIONS.to_owned()), ..Default::default() };
+            let mut guide = SERVICE_INSTRUCTIONS.to_owned();
+            if self.off("service_watch").is_none() {
+                guide = format!("{guide} {SERVICE_WATCH_INSTRUCTIONS}");
+            }
+            let mut catalog = SourceCatalog { instructions: Some(guide), ..Default::default() };
             for tool in SERVICE_TOOLS {
                 match self.off(tool.name) {
                     Some(reason) => catalog.skipped.push((tool.name.to_owned(), reason.to_owned())),
@@ -110,6 +117,36 @@ impl ToolSource for ServicesSource {
             let is_error = outcome.is_err();
             Ok(text_result(outcome.unwrap_or_else(|e| e), is_error))
         })
+    }
+}
+
+/// A porta do core para os serviços (`av_core::manager::ServiceRunner`): as mesmas ferramentas, como se o usuário as chamasse.
+pub(crate) struct UserServices(pub WeakServices);
+
+impl UserServices {
+    fn source(&self, manager: &Manager, project: Uuid) -> Option<ServicesSource> {
+        let services = self.0.upgrade()?;
+        let off = Some("vale só nas conversas de um projeto");
+        Some(ServicesSource { manager: manager.clone(), services, project, caller: None, control_off: None, watch_off: off, add_off: off, worktree: false })
+    }
+}
+
+impl ServiceRunner for UserServices {
+    fn call(&self, manager: &Manager, project: Uuid, tool: &'static str, arguments: Value) -> ServiceReply {
+        let source = self.source(manager, project);
+        Box::pin(async move {
+            let source = source.ok_or("o daemon está parando")?;
+            match tool {
+                "service_logs" => source.logs(&arguments).await,
+                _ => source.control(tool, &arguments).await,
+            }
+        })
+    }
+
+    fn state(&self, manager: &Manager, service: &ServiceConfig) -> Value {
+        let Some(source) = self.source(manager, service.project_id) else { return Value::Null };
+        let now = source.describe(service, &source.services.state(service.id), None);
+        json!({ "status": now["status"], "port": now["port"], "url": now["url"], "exit_code": now["exit_code"] })
     }
 }
 
@@ -635,6 +672,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_porta_do_core_opera_em_nome_do_usuario_e_o_log_sai_sem_segredo() {
+        let s = setup();
+        s.manager.set_service_runner(std::sync::Arc::new(UserServices(s.services.downgrade())));
+        let runner = UserServices(s.services.downgrade());
+        let api = s.manager.services(Some(s.project)).unwrap().remove(0);
+        assert_eq!(runner.state(&s.manager, &api)["status"], "stopped");
+        let started = runner.call(&s.manager, s.project, "service_start", json!({ "name": "API" })).await.unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&started).unwrap()["started_by"], "usuário", "encerrar a conversa não o derruba");
+        assert_eq!(runner.state(&s.manager, &api)["exit_code"], Value::Null);
+        let mut log = String::new();
+        for _ in 0..100 {
+            log = runner.call(&s.manager, s.project, "service_logs", json!({ "name": "API", "lines": Value::Null })).await.unwrap();
+            if log.contains("api_key") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(log.contains("pronto") && !log.contains("abc123segredo"), "{log}");
+        assert!(runner.call(&s.manager, s.project, "service_stop", json!({ "name": "API" })).await.is_ok());
+        // Sem quem os rode (o daemon parando), a recusa é um texto, e nada trava.
+        let gone = UserServices(s.services.downgrade());
+        drop(s.services);
+        assert!(gone.call(&s.manager, s.project, "service_start", json!({ "name": "API" })).await.unwrap_err().contains("parando"));
+    }
+
+    #[tokio::test]
     async fn agent_sobe_le_o_log_sem_segredo_reinicia_e_para_pelo_nome() {
         let s = setup();
         let me = Uuid::new_v4();
@@ -859,7 +922,10 @@ mod tests {
         // Fora da conversa que fala com o usuário, a ferramenta nem aparece.
         let off = ServicesSource { watch_off: Some("não fala com o usuário"), ..source(&s, Some(task.id), None) };
         assert!(off.call("service_watch", &name).await.is_err());
-        assert!(off.catalog().await.unwrap().skipped.iter().any(|(tool, _)| tool == "service_watch"));
+        let catalog = off.catalog().await.unwrap();
+        assert!(catalog.skipped.iter().any(|(tool, _)| tool == "service_watch"));
+        // O texto não cita a ferramenta que não vem.
+        assert!(!catalog.instructions.unwrap().contains("service_watch"));
     }
 
     #[test]

@@ -264,10 +264,18 @@ fn run(agent: AgentKind, places: &Places, program: &Path, args: &[&str]) -> anyh
 }
 
 /// Grava o `mcp.json` do Oh My Pi com `change` aplicado, guardando o anterior em `mcp.json.av-backup`.
+/// Um link (dotfiles) é seguido, e o arquivo e a cópia ficam com as permissões que ele tinha: os servidores
+/// podem levar segredo no `env`.
 fn edit_omp(path: &Path, change: impl FnOnce(&mut serde_json::Map<String, Value>)) -> anyhow::Result<()> {
+    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let permissions = std::fs::metadata(&target).ok().map(|meta| meta.permissions());
+    let write = |file: &Path, bytes: &[u8]| -> std::io::Result<()> {
+        std::fs::write(file, bytes)?;
+        permissions.clone().map_or(Ok(()), |permissions| std::fs::set_permissions(file, permissions))
+    };
     let mut doc = match std::fs::read(path) {
         Ok(bytes) => {
-            std::fs::write(path.with_extension("json.av-backup"), &bytes)?;
+            write(&path.with_extension("json.av-backup"), &bytes)?;
             serde_json::from_slice::<Value>(&bytes).map_err(|e| anyhow::anyhow!("{} não é JSON válido: {e}", path.display()))?
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
@@ -277,12 +285,12 @@ fn edit_omp(path: &Path, change: impl FnOnce(&mut serde_json::Map<String, Value>
     let servers = root.entry("mcpServers").or_insert_with(|| json!({}));
     let servers = servers.as_object_mut().ok_or_else(|| anyhow::anyhow!("mcpServers não é um objeto em {}", path.display()))?;
     change(servers);
-    if let Some(parent) = path.parent() {
+    if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension("json.av-tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(&doc)?)?;
-    std::fs::rename(tmp, path)?;
+    let tmp = target.with_extension("json.av-tmp");
+    write(&tmp, &serde_json::to_vec_pretty(&doc)?)?;
+    std::fs::rename(tmp, &target)?;
     Ok(())
 }
 
@@ -336,8 +344,10 @@ mod tests {
 
     fn fake_cli(dir: &Path, name: &str) -> PathBuf {
         let log = av_fake_cli::sh_path(&dir.join(format!("{name}.log")));
-        // Grava a pasta da conta antes dos argumentos: `-` quando a variável não chega.
-        av_fake_cli::sh(&dir.join(name), &format!("echo \"${{CLAUDE_CONFIG_DIR:--}} $@\" >> '{log}'"))
+        // No Claude Code, grava a pasta da conta antes dos argumentos: `-` quando a variável não chega. As outras CLIs herdam
+        // a do ambiente de quem roda o teste, que não diz nada delas.
+        let account = if name == "claude" { "${CLAUDE_CONFIG_DIR:--} " } else { "" };
+        av_fake_cli::sh(&dir.join(name), &format!("echo \"{account}$@\" >> '{log}'"))
     }
 
     #[test]
@@ -364,13 +374,13 @@ mod tests {
         // O Antigravity pelo `agy mcp add`, que atualiza a entrada sem tirar antes; sem a entrada, desligar não roda a CLI.
         link(AgentKind::Agy, &places, Some(&agy), av).unwrap();
         unlink(AgentKind::Agy, &places, Some(&agy)).unwrap();
-        assert_eq!(std::fs::read_to_string(dir.path().join("agy.log")).unwrap().trim(), "- mcp add agent-vision -- /usr/local/bin/av mcp");
+        assert_eq!(std::fs::read_to_string(dir.path().join("agy.log")).unwrap().trim(), "mcp add agent-vision -- /usr/local/bin/av mcp");
         std::fs::create_dir_all(dir.path().join("gemini/config")).unwrap();
         std::fs::write(&places.agy_mcp, r#"{"mcpServers":{"agent-vision":{"command":"/usr/local/bin/av","args":["mcp"]}}}"#).unwrap();
         let agy_link = status(&places, &|_| None).into_iter().find(|l| l.agent == AgentKind::Agy).unwrap();
         assert!(agy_link.linked && agy_link.command.as_deref() == Some("/usr/local/bin/av mcp"));
         unlink(AgentKind::Agy, &places, Some(&agy)).unwrap();
-        assert!(std::fs::read_to_string(dir.path().join("agy.log")).unwrap().ends_with("- mcp remove agent-vision\n"));
+        assert!(std::fs::read_to_string(dir.path().join("agy.log")).unwrap().ends_with("\nmcp remove agent-vision\n"));
         let claude_log = std::fs::read_to_string(dir.path().join("claude.log")).unwrap();
         assert!(claude_log.contains("mcp add --scope user agent-vision -- /usr/local/bin/av mcp"), "{claude_log}");
         assert!(claude_log.starts_with("- mcp remove"), "troca a entrada que existir, na pasta padrão: {claude_log}");
@@ -397,6 +407,26 @@ mod tests {
         unlink(AgentKind::Omp, &places, None).unwrap();
         assert!(read_json(&places.omp_mcp).unwrap()["mcpServers"].get("agent-vision").is_none());
         assert!(link(AgentKind::Codex, &places, None, av).is_err(), "sem a CLI no PATH");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ligar_o_omp_mantem_o_link_e_as_permissoes_do_mcp_json() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let places = Places::new(dir.path(), None, &dir.path().join("codex"), &dir.path().join("omp"));
+        std::fs::create_dir_all(dir.path().join("omp")).unwrap();
+        std::fs::create_dir_all(dir.path().join("dotfiles")).unwrap();
+        let real = dir.path().join("dotfiles/mcp.json");
+        std::fs::write(&real, r#"{"mcpServers":{"x":{"command":"x","env":{"API_KEY":"segredo"}}}}"#).unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::os::unix::fs::symlink(&real, &places.omp_mcp).unwrap();
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        link(AgentKind::Omp, &places, None, Path::new("/usr/local/bin/av")).unwrap();
+        assert!(places.omp_mcp.symlink_metadata().unwrap().is_symlink(), "o link dos dotfiles continua");
+        assert!(read_json(&real).unwrap()["mcpServers"]["agent-vision"].is_object(), "a mudança vai para o destino");
+        assert_eq!(mode(&real), 0o600);
+        assert_eq!(mode(&places.omp_mcp.with_extension("json.av-backup")), 0o600, "a cópia leva os mesmos segredos");
     }
 
     #[test]

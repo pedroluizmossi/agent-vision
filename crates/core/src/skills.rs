@@ -68,6 +68,9 @@ pub struct Skill {
     /// Projetos que citam a skill (nomes).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<String>,
+    /// Espaços de trabalho que citam a skill (nomes).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workspaces: Vec<String>,
 }
 
 /// Onde cada skill vale (`settings`, chave `skills`).
@@ -243,6 +246,13 @@ pub fn validate_names(names: &[String], what: &str) -> Result<Vec<String>, Strin
     rules.check(names, what, |name| name.trim().to_owned())
 }
 
+/// Recusa o `SKILL.md` vazio ou grande demais.
+pub fn check_content(content: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(content.len() as u64 <= MAX_SKILL_BYTES, "o SKILL.md passa de {MAX_SKILL_BYTES} bytes");
+    anyhow::ensure!(!content.trim().is_empty(), "o SKILL.md não pode ficar vazio");
+    Ok(())
+}
+
 /// A descrição do cabeçalho do `SKILL.md` (`description:` entre as linhas `---`), sem as aspas do YAML.
 pub fn description_of(text: &str) -> String {
     let mut lines = text.trim_start_matches('\u{feff}').lines();
@@ -286,7 +296,8 @@ pub fn description_of(text: &str) -> String {
 fn unquote(text: String) -> String {
     let inner = |quote: char| text.strip_prefix(quote).and_then(|t| t.strip_suffix(quote));
     if let Some(inner) = inner('"') {
-        return inner.replace("\\\"", "\"");
+        // Os escapes das aspas duplas do YAML (`\"`, `\n`, `\u00e7`) são os do JSON; com outro, só as aspas são desfeitas.
+        return serde_json::from_str(&text).unwrap_or_else(|_| inner.replace("\\\"", "\""));
     }
     inner('\'').map(|t| t.replace("''", "'")).unwrap_or(text)
 }
@@ -349,6 +360,7 @@ impl SkillLibrary {
                 upstream: None,
                 presets: Vec::new(),
                 projects: Vec::new(),
+                workspaces: Vec::new(),
             });
         }
         out.sort_by(|a, b| a.name.cmp(&b.name));
@@ -377,8 +389,7 @@ impl SkillLibrary {
 
     /// Cria ou troca o `SKILL.md` (os outros arquivos ficam).
     pub fn write(&self, name: &str, content: &str) -> anyhow::Result<()> {
-        anyhow::ensure!(content.len() as u64 <= MAX_SKILL_BYTES, "o SKILL.md passa de {MAX_SKILL_BYTES} bytes");
-        anyhow::ensure!(!content.trim().is_empty(), "o SKILL.md não pode ficar vazio");
+        check_content(content)?;
         let dir = self.skill_dir(name)?;
         std::fs::create_dir_all(&dir)?;
         let tmp = dir.join(".SKILL.md.tmp");
@@ -438,10 +449,23 @@ impl SkillLibrary {
             let _ = std::fs::remove_dir_all(&staging);
             return Err(e);
         }
-        if target.exists() {
-            std::fs::remove_dir_all(&target)?;
+        self.swap(staging, &target)
+    }
+
+    /// Põe a pasta pronta `staged` no lugar de `target`. A anterior só some depois que a nova está no lugar.
+    fn swap(&self, staged: PathBuf, target: &Path) -> anyhow::Result<()> {
+        let old = target.exists().then(|| self.dir.join(format!(".fora-{}", uuid::Uuid::new_v4())));
+        let moved = old.as_ref().map_or(Ok(()), |old| std::fs::rename(target, old));
+        if let Err(e) = moved.and_then(|()| std::fs::rename(&staged, target)) {
+            if let Some(old) = old.filter(|old| old.exists()) {
+                let _ = std::fs::rename(old, target);
+            }
+            let _ = std::fs::remove_dir_all(staged);
+            return Err(e.into());
         }
-        std::fs::rename(&staging, &target)?;
+        if let Some(old) = old {
+            let _ = std::fs::remove_dir_all(old);
+        }
         Ok(())
     }
 
@@ -456,23 +480,7 @@ impl SkillLibrary {
             std::fs::create_dir_all(file.parent().unwrap_or(staging.path()))?;
             std::fs::write(file, text)?;
         }
-        // A anterior só some depois que a nova está no lugar.
-        let old = target.exists().then(|| self.dir.join(format!(".fora-{}", uuid::Uuid::new_v4())));
-        if let Some(old) = &old {
-            std::fs::rename(&target, old)?;
-        }
-        let staged = staging.keep();
-        if let Err(e) = std::fs::rename(&staged, &target) {
-            if let Some(old) = &old {
-                let _ = std::fs::rename(old, &target);
-            }
-            let _ = std::fs::remove_dir_all(staged);
-            return Err(e.into());
-        }
-        if let Some(old) = old {
-            let _ = std::fs::remove_dir_all(old);
-        }
-        Ok(())
+        self.swap(staging.keep(), &target)
     }
 
     /// Todos os arquivos da skill, pelo caminho. Um que não dá para ler fica com o motivo no lugar do texto.
@@ -547,7 +555,12 @@ fn read_text(path: &Path, max: u64) -> anyhow::Result<String> {
     String::from_utf8(bytes).map_err(|_| anyhow::anyhow!("o arquivo não é texto UTF-8"))
 }
 
-/// Os arquivos de uma skill (sem o `SKILL.md`), relativos, sem seguir links.
+/// Fica fora da skill: o que começa por `.` (`.git`, `.DS_Store`), menos `.gitkeep`.
+fn is_hidden(name: &std::ffi::OsStr) -> bool {
+    name.to_string_lossy().starts_with('.') && name != ".gitkeep"
+}
+
+/// Os arquivos de uma skill (sem o `SKILL.md` e os que a importação não copia), relativos, sem seguir links.
 fn list_files(dir: &Path) -> Vec<String> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
@@ -559,6 +572,9 @@ fn list_files(dir: &Path) -> Vec<String> {
         let Ok(entries) = std::fs::read_dir(&current) else { continue };
         for entry in entries.flatten() {
             let Ok(kind) = entry.file_type() else { continue };
+            if is_hidden(&entry.file_name()) {
+                continue;
+            }
             let path = entry.path();
             if kind.is_dir() {
                 stack.push(path);
@@ -567,7 +583,7 @@ fn list_files(dir: &Path) -> Vec<String> {
             {
                 // Com `/` também no Windows: o app e a importação escrevem assim (`refs/guia.md`).
                 let rel = crate::paths::to_slash(rel);
-                if rel != "SKILL.md" && !rel.starts_with('.') {
+                if rel != "SKILL.md" {
                     out.push(rel);
                 }
             }
@@ -591,9 +607,11 @@ fn tree_files(source: &Path) -> anyhow::Result<Vec<(String, PathBuf)>> {
             let entry = entry?;
             let kind = entry.file_type()?;
             let name = entry.file_name();
-            if name.to_string_lossy().starts_with('.') && name != ".gitkeep" {
+            if is_hidden(&name) {
                 continue;
             }
+            // Sem ele a cópia não seria uma skill.
+            anyhow::ensure!(!(kind.is_symlink() && dir == source && name == "SKILL.md"), "o SKILL.md é um link simbólico, e a importação não segue links");
             if kind.is_dir() {
                 stack.push(entry.path());
             } else if kind.is_file() {
@@ -658,6 +676,8 @@ mod tests {
         for (value, expected) in [
             (r#"Use quando disserem "revise""#, r#"Use quando disserem "revise""#),
             (r#""Use quando disserem \"revise\"""#, r#"Use quando disserem "revise""#),
+            (r#""Fun\u00e7\u00e3o \"x\"""#, "Função \"x\""),
+            (r#""Pasta C:\qualquer""#, r"Pasta C:\qualquer"),
             ("'It''s'", "It's"),
             ("\"linha um\n  linha dois\"", "linha um linha dois"),
             (">+\n  \"a\" e b", "\"a\" e b"),
@@ -728,6 +748,33 @@ mod tests {
         std::fs::write(cli.join("revisar/grande.bin"), vec![0u8; MAX_IMPORT_BYTES as usize + 1]).unwrap();
         let found = library.candidates(&roots, &none);
         assert!(found[0].hash.is_empty() && found[0].error.as_deref().is_some_and(|e| e.contains("MiB")), "{:?}", found[0].error);
+    }
+
+    #[test]
+    fn skill_md_que_e_link_e_recusado_e_nao_apaga_a_da_biblioteca() {
+        let dir = tempfile::tempdir().unwrap();
+        let cli = dir.path().join("cli-skills");
+        std::fs::create_dir_all(cli.join("revisar")).unwrap();
+        std::fs::write(dir.path().join("real.md"), SKILL).unwrap();
+        av_fake_cli::symlink(&dir.path().join("real.md"), &cli.join("revisar/SKILL.md"));
+        let library = SkillLibrary::new(dir.path().join("skills"));
+        library.write("revisar", SKILL).unwrap();
+        assert!(library.import_dir(&cli.join("revisar"), "revisar").is_err());
+        assert_eq!(library.read("revisar").unwrap(), SKILL);
+        let found = library.candidates(&[SkillRoot::user("claude", cli)], &Default::default());
+        assert!(found[0].error.as_deref().is_some_and(|e| e.contains("link simbólico")), "{:?}", found[0].error);
+    }
+
+    #[test]
+    fn lista_so_os_arquivos_que_a_importacao_copia() {
+        let dir = tempfile::tempdir().unwrap();
+        let skill = dir.path().join("revisar");
+        for path in ["refs/.git/objects/aa", "refs/.DS_Store", "refs/guia.md", "SKILL.md"] {
+            let file = skill.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, SKILL).unwrap();
+        }
+        assert_eq!(list_files(&skill), ["refs/guia.md"]);
     }
 
     #[test]

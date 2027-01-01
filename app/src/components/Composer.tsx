@@ -1,4 +1,5 @@
 import { AssistantActions } from "./AssistantActions";
+import { AssistantLine } from "./AssistantLine";
 import { canResume } from "@/lib/bulk";
 import { assistantMention, isAssistantConversation, isDirectOrchestration, showsAssistantActions } from "@/lib/assistant";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -21,7 +22,7 @@ import {
 import { AGENT_LABEL, api, isIdle, isSettled, type Attachment, type Autonomy, type Task } from "@/api";
 import { answeredByField, optionAnswer, questionsForUser, type AnswerChoice } from "@/lib/asked-question";
 import { nextMode } from "@/lib/autonomy";
-import { useAgentFeature, useBots, useCancelTask, useClaudeAccounts, useModels, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage, useTaskEvents } from "@/lib/daemon";
+import { useAgentFeature, useAgents, useBots, useCancelTask, useClaudeAccounts, useModels, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage, useTaskEvents } from "@/lib/daemon";
 import { botMention } from "@/lib/bot-mention";
 import { useContextDraft } from "./ContextChips";
 import { PluginComposerChips, PluginComposerToolbar } from "./PluginSurfaces";
@@ -54,9 +55,14 @@ import { StartupHelp } from "./StartupHelp";
 import { TurnLine } from "./TurnLine";
 import { CompanionStage } from "./companion/CompanionStage";
 import { taskDraftScope, useDraftState } from "@/lib/drafts";
-import { useTaskDraft } from "@/lib/task-workspace";
+import { currentWrapUp } from "@/lib/suggestions";
+import { SuggestedTasks } from "./SuggestedTasks";
+import { WrapUpCard } from "./WrapUpCard";
+import { returnToDraft, useTaskDraft, useTaskWorkspaceUpdate } from "@/lib/task-workspace";
 import { catalogName } from "@/lib/model-variants";
-import { answeredAsChosen, changedOptions, NO_OPTIONS, queuedEffort, type LastRequest, type TurnOptions } from "@/lib/task-chat";
+import { ownText, returnedText } from "@/lib/own-text";
+import { answeredAsChosen, changedOptions, NO_OPTIONS, queuedEffort, rewoundMessage, type LastRequest, type Resend, type TurnOptions } from "@/lib/task-chat";
+import { handoffBlock, handoffOf, openHandoff } from "@/lib/handoff";
 import { registerComposeFiles } from "@/lib/mcp-apps";
 import { ComposerLine, LineAutonomy } from "./ComposerLine";
 import {
@@ -82,6 +88,7 @@ import { AgentFace } from "./TaskFace";
  */
 export function Composer({
   task,
+  compact = false,
   columnWidth,
   inputRef,
   startup,
@@ -93,8 +100,11 @@ export function Composer({
   messages = [],
   continuing: continuation = null,
   onContinuingChange,
+  answering: opened,
 }: {
   task: Task;
+  /** Numa janela estreita (o painel do assistente). */
+  compact?: boolean;
   columnWidth?: number | string;
   inputRef?: React.Ref<HTMLTextAreaElement>;
   startup: Startup | null;
@@ -103,7 +113,7 @@ export function Composer({
   history: string[];
   lastRequest: LastRequest | null;
   closed: boolean;
-  onSend: (text: string, attachments: Attachment[], options: TurnOptions, question?: number) => Promise<unknown>;
+  onSend: (text: string, attachments: Attachment[], options: TurnOptions, question?: number, resend?: Resend) => Promise<unknown>;
   /** A conversa: dela sai o pedido de permissão aberto, que fica no lugar do campo. */
   messages?: ReadonlyArray<UIMessage>;
   /**
@@ -112,6 +122,8 @@ export function Composer({
    */
   continuing?: BotContinuation | null;
   onContinuingChange?: (next: BotContinuation | null) => void;
+  /** A pergunta pela qual um aviso abriu a conversa: o campo a responde e ganha o foco. `null`: a do fim do turno. */
+  answering?: { number: number | null };
 }) {
   const { t } = useTranslation();
   const running = !isIdle(task.status);
@@ -130,12 +142,18 @@ export function Composer({
   // Com uma pergunta registrada aberta, a mensagem do campo é a resposta dela, até o usuário dizer que não é.
   const [choice, setChoice] = useState<AnswerChoice & { task: string }>({ task: task.id });
   const target = answeredByField(questions, choice.task === task.id ? choice : {});
+  useEffect(() => {
+    if (!opened) return;
+    if (opened.number != null) setChoice({ task: task.id, number: opened.number });
+    requestAnimationFrame(() => formRef.current?.querySelector<HTMLTextAreaElement>(".av-message-box textarea")?.focus());
+  }, [opened, task.id]);
   const tree = useTaskTree(task).data;
   const plan = useMemo(
     () => planOf(messages, { task, subtasks: tree?.filter((other) => other.id !== task.id && isBelow(tree, other, task.id)) }),
     [messages, task, tree],
   );
   const shownPlan = visiblePlan(plan, task, running);
+  const wrapUp = currentWrapUp(task, running);
   // O texto atual, lido depois de um `await`: o do render do clique perderia o que foi digitado enquanto isso.
   const textRef = useRef(text);
   textRef.current = text;
@@ -144,7 +162,10 @@ export function Composer({
     const current = textRef.current;
     setText(current.trim() ? `${current.trimEnd()}\n\n${extra}` : extra);
   };
-  const stopper = useStop(task, appendText);
+  // Uma mensagem que sai da fila volta sem a linha da tela, que o rascunho guarda para o reenvio.
+  const updateDraft = useTaskWorkspaceUpdate(task);
+  const takeBack = (sent: string) => updateDraft((state) => returnToDraft(state, sent, "after"));
+  const stopper = useStop(task, takeBack);
   const formRef = useRef<HTMLFormElement>(null);
   const stopRef = useRef(stopper.stop);
   stopRef.current = stopper.stop;
@@ -203,6 +224,10 @@ export function Composer({
   const [sending, setSending] = useState(false);
   const [options, setOptions] = useDraftState(scope, "options", NO_OPTIONS);
   const has = useAgentFeature();
+  // Trocar de CLI abre outra conversa (ADR 0049): só aparece com outra para escolher.
+  const others = useAgents().data?.some((agent) => agent.available && agent.kind !== task.agent);
+  const moveBlock = handoffBlock(task);
+  const handoff = others ? { run: () => openHandoff(handoffOf(task)), blocked: moveBlock && t(`session.handoffBlocked.${moveBlock}`) } : undefined;
   // Rodando, só o esforço muda, e a partir do que a fila já pediu.
   const turnBase = running ? { ...task, effort: queuedEffort(task) } : task;
   const canSubmit = !blocked && !sending && !draft.uploading && (text.trim() !== "" || draft.ready.length > 0 || (due.length > 0 && !answering));
@@ -223,11 +248,11 @@ export function Composer({
   /** Devolve ao campo o que não foi, antes do que foi digitado enquanto o envio corria. */
   const giveBack = (value: string, images = 0) => setText([value, shiftImageMarks(textRef.current, images)].filter((part) => part.trim()).join("\n\n"));
 
-  const deliver = async (value: string, attachments: Attachment[], turn: TurnOptions, restore: () => void, withContext = false, question?: number) => {
+  const deliver = async (value: string, attachments: Attachment[], turn: TurnOptions, restore: () => void, withContext = false, question?: number, resend?: Resend) => {
     setSending(true);
     setError(null);
     try {
-      await onSend(withContext ? await context.resolve(value) : value, attachments, turn, question);
+      await onSend(withContext ? await context.resolve(value) : value, attachments, turn, question, resend);
       if (withContext) context.clear();
       return true;
     } catch (e) {
@@ -306,14 +331,20 @@ export function Composer({
     const kept = draft.take();
     setText("");
     keys.reset();
-    void deliver(value, ready, turn, () => {
+    // De volta ao campo e sem edição, a mensagem do assistente ou do bot continua dele; mudada, passa a ser do usuário.
+    const back = rewoundMessage(events);
+    const same = back && !answering && !ready.length && !context.hasItems && back.text.trim() === value ? back : null;
+    void deliver(same?.text ?? value, ready, turn, () => {
       giveBack(value, imagesOf(kept).length);
       draft.restore(kept);
-    }, context.hasItems, answering?.number).then((sent) => {
+    }, context.hasItems, answering?.number, same?.resend).then((sent) => {
       if (sent) setOptions(running ? ({ effort: _, ...rest }) => rest : NO_OPTIONS);
     });
   };
 
+  // O agent só espera o que deixou rodando. Com o turno dele já fechado, a fila sai na hora (ADR 0028).
+  const free = running && task.waiting === "background";
+  const waitsInQueue = running && !enters && !(free && !(line?.kind === "background" && line.call));
   const failedTurn = !running && (task.status === "failed" || task.status === "cancelled");
   const placeholder = closed
     ? t("task.composer.worktreeClosed")
@@ -321,19 +352,22 @@ export function Composer({
       ? t("task.composer.noSession")
       : answering
         ? t(answering.asked.options.length ? "question.fieldPlaceholder" : "question.answerPlaceholder")
+      : free
+        ? t(waitsInQueue ? "task.composer.freeQueuePlaceholder" : "task.composer.freePlaceholder")
       : running
         ? t(enters ? "task.composer.enterPlaceholder" : "task.composer.queuePlaceholder")
         : t(slash.show ? "task.composer.placeholder" : "task.composer.placeholderNoCommands");
   // O comando da CLI espera o fim do turno mesmo assim.
-  const queues = running && (!enters || isCommand(text));
-  const sendLabel = queues ? "task.composer.queue" : running ? "task.composer.enter" : "task.composer.send";
+  const queues = waitsInQueue || (running && isCommand(text));
+  const sendLabel = queues ? "task.composer.queue" : running && !free ? "task.composer.enter" : "task.composer.send";
   const shownError = error ?? draft.error;
-  // Na orquestração direta é a aprovação do plano que muda a autonomia (ADR 0076).
-  const ownMode = isDirectOrchestration(task);
+  // Quem muda o acesso não é a mensagem: na orquestração direta é a aprovação do plano (ADR 0076); com o assistente, o nível (ADR 0039).
+  const ownMode = isDirectOrchestration(task) || isAssistantConversation(task);
   const changeMode = !running && !blocked && !permission && !ownMode;
 
   // Com um plano à vista, a linha fica dentro da faixa dele: passo e comando dizem juntos onde o agent está.
-  const statusLine = line && <TurnLine task={task} status={line} background={background} question={permission?.tool === QUESTION_TOOL} plain={companion !== "off" && !shownPlan} />;
+  const statusLine = line && <TurnLine task={task} status={line} background={background} question={permission?.tool === QUESTION_TOOL} plain={companion !== "off" && !shownPlan}
+    stop={stopper.can ? { busy: stopper.busy, onStop: () => void stopper.stop() } : undefined} />;
 
   return (
     <form
@@ -341,7 +375,7 @@ export function Composer({
       data-scope="conversation"
       data-conversation-mode={changeMode ? "" : undefined}
       data-conversation-stop={stopper.can && running && !permission ? "" : undefined}
-      className={cx("min-h-0 max-w-full overflow-y-auto overscroll-y-contain pt-2 pb-3", columnWidth == null && "px-4 md:px-8")}
+      className={cx("flex min-h-0 max-w-full flex-col overflow-y-auto overscroll-y-contain pt-2 pb-3", columnWidth == null && (compact ? "px-3" : "px-4 md:px-8"))}
       style={{ width: columnWidth }}
       onSubmit={(e) => {
         e.preventDefault();
@@ -350,7 +384,7 @@ export function Composer({
       onDragOver={draft.onDragOver}
       onDrop={draft.onDrop}
     >
-      <div className={cx("mx-auto flex max-w-4xl flex-col gap-2", columnWidth != null && "px-4 md:px-8")}>
+      <div className={cx("mx-auto flex min-h-0 w-full max-w-4xl flex-col gap-2 *:shrink-0", columnWidth != null && "px-4 md:px-8")}>
         {startup && <StartupHelp key={`startup-${task.id}`} agent={task.agent} startup={startup} />}
         {shownPlan && <PlanBox key={task.id} plan={shownPlan} running={running} task={task}
           onDismissed={() => formRef.current?.querySelector("textarea")?.focus()}>{statusLine}</PlanBox>}
@@ -358,7 +392,7 @@ export function Composer({
           if (!textRef.current.includes(draft)) appendText(draft);
           requestAnimationFrame(() => formRef.current?.querySelector("textarea")?.focus());
         }} />}
-        <QueueList task={task} onEdit={appendText} />
+        <QueueList task={task} onEdit={takeBack} />
         {toAssistant != null && !mentioned && !blocked && (
           <p className="text-muted-fg text-xs">{t("assistant.mention.asks")}</p>
         )}
@@ -383,7 +417,7 @@ export function Composer({
           <div>
             <Button
               className="text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 text-xs shadow-none"
-              onClick={() => void deliver(lastRequest.text, lastRequest.attachments, changedOptions(turnBase, options), () => {})
+              onClick={() => void deliver(lastRequest.text, lastRequest.attachments, changedOptions(turnBase, options), () => {}, false, undefined, lastRequest.resend)
                 .then((sent) => { if (sent) setOptions(NO_OPTIONS); })} disabled={sending}
             >
               <RotateCcwIcon aria-hidden className="size-3.5" /> {t("task.composer.retry")}
@@ -406,11 +440,16 @@ export function Composer({
             )} />
           </section>
         ))}
+        <SuggestedTasks task={task} closed={blocked} />
+        {wrapUp && !blocked && <WrapUpCard wrapUp={wrapUp} onPick={(step) => {
+          if (!textRef.current.includes(step)) appendText(step);
+          requestAnimationFrame(() => formRef.current?.querySelector<HTMLTextAreaElement>(".av-message-box textarea")?.focus());
+        }} />}
         {asked && !running && !blocked && (
           <AnswerOptions asked={asked} disabled={sending} onAnswer={(option) => void deliver(optionAnswer(option), [], {}, () => {})} />
         )}
         {companion !== "off" && (
-          <CompanionStage choice={companion} task={task} line={line} messages={messages} asking={questions.length > 0} helpers={running ? helpers : 0}>
+          <CompanionStage task={task} line={line} messages={messages} asking={questions.length > 0} helpers={running ? helpers : 0}>
             {!shownPlan && statusLine}
           </CompanionStage>
         )}
@@ -432,7 +471,7 @@ export function Composer({
           }
           end={
             <>
-              {running && stopper.can && !canSubmit ? (
+              {running && !free && stopper.can && !canSubmit ? (
                 <Button
                   aria-label={t("task.composer.stop")}
                   title={t("task.composer.stopHint")}
@@ -445,7 +484,7 @@ export function Composer({
                 <SendButton
                   disabled={!canSubmit}
                   label={t(sendLabel)}
-                  title={t(running ? sendLabel : "task.composer.sendHint")}
+                  title={t(sendLabel === "task.composer.send" ? "task.composer.sendHint" : sendLabel)}
                   confirm={t("task.composer.sendConfirm")}
                   icon={queues ? <ListPlusIcon aria-hidden className="size-4" /> : undefined}
                 />
@@ -498,7 +537,7 @@ export function Composer({
           autonomy={running || ownMode ? task.autonomy : options.autonomy ?? task.autonomy}
           onAutonomy={running || blocked || ownMode ? undefined : (autonomy) => setOptions({ ...options, autonomy })}
           model={!blocked && !permission && (!running || has(task.agent, "live_effort")) && (
-            <TurnOptionsButton line agent={task.agent} account={task.account} base={turnBase} options={running ? { effort: options.effort } : options} effortOnly={running}
+            <TurnOptionsButton line agent={task.agent} account={task.account} base={turnBase} options={running ? { effort: options.effort } : options} effortOnly={running} handoff={handoff}
               setOptions={running ? ({ effort }) => setOptions({ ...options, effort }) : chooseOptions} />
           )}
         />
@@ -534,10 +573,7 @@ export function useActiveSubtasks(task: Task): boolean {
   return tree.some((other) => other.id !== task.id && !isSettled(other.status) && isBelow(tree, other, task.id));
 }
 
-/** O que volta da fila para o campo: o resultado dos comandos volta à lista de pendentes, no daemon. */
-const ownText = (message: string) => splitCommandResults(message).text;
-
-function useStop(task: Task, appendText: (text: string) => void) {
+function useStop(task: Task, takeBack: (text: string) => void) {
   const { t } = useTranslation();
   const cancel = useCancelTask();
   const unqueue = useUnqueueMessage();
@@ -547,14 +583,15 @@ function useStop(task: Task, appendText: (text: string) => void) {
     if (busy || !can || isIdle(task.status)) return;
     setBusy(true);
     try {
-      const back = (task.queue ?? []).filter((item) => !item.attachments?.length);
+      // A do assistente ou de um bot fica na fila, parada: no campo, ela viraria texto do usuário.
+      const back = (task.queue ?? []).filter((item) => !item.attachments?.length && !item.author);
       if (back.length) {
         // Só volta para a caixa o que de fato saiu da fila: o que o daemon recusou seguiria na fila e seria
         // enviado duas vezes.
         const results = await Promise.allSettled(back.map((item) => unqueue.mutateAsync({ id: task.id, item: item.id })));
         const removed = back.filter((_, i) => results[i].status === "fulfilled");
-        const joined = removed.map((item) => ownText(item.text)).filter((text) => text.trim()).join("\n\n");
-        if (joined) appendText(joined);
+        const joined = returnedText(removed.map((item) => item.text));
+        if (joined) takeBack(joined);
         const refused = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
         if (refused) toast.error(t("task.queue.error"), { description: refused.reason instanceof Error ? refused.reason.message : String(refused.reason) });
       }
@@ -589,7 +626,7 @@ function ModelSwitchConfirm({ open, onClose }: { open: boolean; onClose: (confir
 }
 
 /**
- * O que vale na conversa: pasta e branch (fixos) e autonomia do próximo envio; à direita, o modelo com o ícone do
+ * O que vale na conversa: pasta e branch (fixos) e autonomia do próximo envio (ou o nível e o registro do assistente); à direita, o modelo com o ícone do
  * agent e o anel de uso ({@link ConversationUsage}). O modelo que respondeu só aparece se não for o escolhido.
  */
 function ConversationLine({ task, folder, autonomy, onAutonomy, model }: {
@@ -617,7 +654,8 @@ function ConversationLine({ task, folder, autonomy, onAutonomy, model }: {
           <GitBranchIcon aria-hidden className="size-3.5 shrink-0" /><span className="min-w-0 truncate">{branch}</span>
         </span>
       )}
-      <LineAutonomy value={autonomy} changed={autonomy !== task.autonomy} onChange={onAutonomy} />
+      {/* Na conversa do assistente o acesso vem do nível. */}
+      {isAssistantConversation(task) ? <AssistantLine task={task} /> : <LineAutonomy value={autonomy} changed={autonomy !== task.autonomy} onChange={onAutonomy} />}
       <span className="ms-auto inline-flex min-w-0 items-center gap-1">
         {answered && <span title={t("task.context.modelHint")}>{t("task.context.answered", { model: answered })}</span>}
         {model || <span className="inline-flex items-center gap-1 px-1"><AgentFace agent={task.agent} size="xs" />{AGENT_LABEL[task.agent]}</span>}
@@ -650,7 +688,9 @@ function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => voi
         {queue.map((item, i) => (
           <li key={item.id} data-flip-id={item.id} className="bg-muted flex items-center gap-2 rounded-md px-3 py-1.5 text-sm">
             <QueuedText text={item.text} />
-            {item.from && <span className="text-muted-fg shrink-0 text-xs">{t("transcript.fromParent")}</span>}
+            {item.author
+              ? <span className="text-muted-fg shrink-0 text-xs">{[item.author.name, item.author.approved && t("transcript.author.approved")].filter(Boolean).join(", ")}</span>
+              : item.from && <span className="text-muted-fg shrink-0 text-xs">{t("transcript.fromParent")}</span>}
             {item.at_turn_end && task.status === "running" && (
               <span role="status" className="text-muted-fg shrink-0 text-xs" title={t("task.queue.atTurnEndHint", { agent: AGENT_LABEL[task.agent] })}>
                 {t("task.queue.atTurnEnd")}
@@ -684,7 +724,7 @@ function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => voi
               <QueueButton
                 label={t("task.queue.edit")}
                 disabled={busy}
-                onClick={() => unqueue.mutateAsync({ id: task.id, item: item.id }).then(() => onEdit(ownText(item.text)), failed)}
+                onClick={() => unqueue.mutateAsync({ id: task.id, item: item.id }).then(() => onEdit(returnedText([item.text])), failed)}
               >
                 <PencilIcon aria-hidden className="size-3.5" />
               </QueueButton>
@@ -702,10 +742,11 @@ function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => voi
 /** O texto na fila, com o resultado dos comandos que vai junto dito em poucas palavras. */
 function QueuedText({ text: whole }: { text: string }) {
   const { t } = useTranslation();
-  const { text, results } = splitCommandResults(whole);
+  const { results } = splitCommandResults(whole);
+  const text = ownText(whole);
   return (
     <>
-      <span className="min-w-0 flex-1 truncate" title={whole}>{text || results.map((r) => r.command.trim()).join(", ")}</span>
+      <span className="min-w-0 flex-1 truncate" title={text}>{text || results.map((r) => r.command.trim()).join(", ")}</span>
       {results.length > 0 && <span className="text-muted-fg shrink-0 text-xs">{t("commandResults.queued", { count: results.length })}</span>}
     </>
   );

@@ -73,13 +73,14 @@ export function SprintPanel({ projectId: boardProject, projects, index, onItem, 
           </Button>
         </div>
       </header>
-      {sources.isPending && projectId ? null : sources.isError ? (
+      {/* Uma releitura que falha deixa o board que já veio; o erro só toma o painel sem nada carregado. */}
+      {sources.isPending && projectId ? null : sources.isLoadingError ? (
         <Message alert text={sources.error.message} />
       ) : !source ? (
         <Message text={t("boardWork.noSource")} />
       ) : !source.available ? (
         <Message text={t("workItems.missingCli", { binary: source.binary, repo: source.label })} />
-      ) : items.isError ? (
+      ) : items.isLoadingError ? (
         <Message alert text={items.error.message} />
       ) : items.isPending ? (
         <Message text={t("workItems.searching")} />

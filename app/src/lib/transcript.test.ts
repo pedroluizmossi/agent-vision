@@ -185,6 +185,16 @@ describe("userHistory", () => {
     ]);
     expect(userHistory(messages)).toEqual(["a", "b"]);
   });
+
+  test("só o que o usuário escreveu, sem a tela atual, o começo da resposta e o que o daemon mandou", () => {
+    seq = 0;
+    const messages = eventsToMessages(task, [
+      ev({ type: "user_message", text: "manda\n\n[Tela atual: Início (/)]" }),
+      ev({ type: "user_message", text: 'Resposta à pergunta #1 ("Pode?"): A) Sim' }),
+      ev({ type: "user_message", text: "[agent-vision] O usuário aprovou: Delegar X.\n\nResultado:\n{}" }),
+    ]);
+    expect(userHistory(messages)).toEqual(["Sim", "manda"]);
+  });
 });
 
 describe("sessão viva: pedidos de permissão, turno da CLI e avisos", () => {
@@ -269,6 +279,22 @@ describe("entrega de subtarefas", () => {
 
 describe("voltar a uma mensagem", () => {
   const event = (seq: number, kind: object) => ({ task_id: "t1", seq, ts: `2026-11-24T00:00:${String(seq).padStart(2, "0")}Z`, ...kind }) as TaskEvent;
+
+  test("a primeira que a CLI recebeu não é ponto de volta, mesmo depois de um pedido cancelado na espera", () => {
+    const transcript = createTranscript();
+    const messages = transcript.update([
+      // Cancelado antes de a CLI abrir: fica no log, sem `message_id`, e a CLI nunca o viu.
+      event(1, { type: "user_message", text: "primeira" }), event(2, { type: "error", message: "a CLI não abriu" }),
+      event(3, { type: "status", status: "failed" }),
+      event(4, { type: "user_message", text: "segunda", message_id: "b" }), event(5, { type: "status", status: "running" }),
+      event(6, { type: "message", text: "ok" }), event(7, { type: "status", status: "completed" }),
+      event(8, { type: "user_message", text: "terceira", message_id: "c" }), event(9, { type: "status", status: "running" }),
+    ]);
+    const asked = messages.filter((m) => m.role === "user");
+    expect(asked.map((m) => [messageText(m), metadataOf(m)?.rewindTo])).toEqual([
+      ["primeira", undefined], ["segunda", undefined], ["terceira", 8],
+    ]);
+  });
   const said = [
     event(1, { type: "user_message", text: "um", message_id: "a" }), event(2, { type: "message", text: "ok um" }),
     event(3, { type: "user_message", text: "dois", message_id: "b" }), event(4, { type: "message", text: "ok dois" }),
@@ -287,4 +313,11 @@ describe("voltar a uma mensagem", () => {
     expect(next.map(messageText)).toEqual(["um", "ok um", "três", "ok três"]);
     expect(eventsToMessages(task, [...said, event(5, { type: "rewound", to: 3 })]).map(messageText)).toEqual(["um", "ok um"]);
   });
+});
+
+test("a mensagem do assistente guarda quem a escreveu e não volta pelo ↑ do campo", () => {
+  const author = { kind: "assistant", task: "chat", name: "Assistente", approved: true };
+  const messages = eventsToMessages(task, [ev({ type: "user_message", text: "liste" }), ev({ type: "message", text: "Pronto." }), ev({ type: "user_message", text: "mescle", author })]);
+  expect(messages.filter((m) => m.role === "user").map((m) => metadataOf(m)?.author?.name)).toEqual([undefined, "Assistente"]);
+  expect(userHistory(messages)).toEqual(["liste"]);
 });

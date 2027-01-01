@@ -20,8 +20,8 @@ test("manutenção conta antes de apagar tarefas antigas", async () => {
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   const prune = vi.spyOn(api, "prune")
-    .mockResolvedValueOnce({ tasks: 4, subtasks: 2, skipped: 0, dry_run: true })
-    .mockResolvedValueOnce({ tasks: 3, subtasks: 2, skipped: 1, dry_run: false });
+    .mockResolvedValueOnce({ tasks: 4, subtasks: 2, skipped: 0, dry_run: true, freed_bytes: 0 })
+    .mockResolvedValueOnce({ tasks: 3, subtasks: 2, skipped: 1, dry_run: false, freed_bytes: 0 });
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
     constructor() { queueMicrotask(() => this.onopen?.()); }
@@ -93,6 +93,10 @@ test("worktrees abertas mostram tamanho e descartam só depois de confirmar", as
   expect(dialog.getByText("/wt/av-velha")).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "Descartar a worktree av/aaaaaaaa" }));
   expect(discard).not.toHaveBeenCalled();
+  // Dá para voltar atrás.
+  fireEvent.click(dialog.getByRole("button", { name: "Cancelar" }));
+  expect(dialog.queryByRole("button", { name: "Descartar av/aaaaaaaa" })).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "Descartar a worktree av/aaaaaaaa" }));
   fireEvent.click(dialog.getByRole("button", { name: "Descartar av/aaaaaaaa" }));
   await waitFor(() => expect(discard).toHaveBeenCalledWith(task.id));
   expect(await dialog.findByText("Nenhuma tarefa tem worktree aberta.")).toBeTruthy();
@@ -107,7 +111,7 @@ test("importa presets, modelos e bots de um arquivo JSON e mostra os avisos", as
   vi.spyOn(api, "worktrees").mockResolvedValue({ open: [], orphans: [] });
   const imported = vi.spyOn(api, "importConfig").mockResolvedValue({
     presets_created: 1, presets_updated: 1, projects_updated: 1,
-    label_rules_added: 2, favorites_added: 3, connections_created: 0, skills_created: 0,
+    label_rules_added: 2, favorites_added: 3, preferences_added: 1, connections_created: 2, skills_created: 1,
     links_created: 1, links_updated: 0, bots_created: 1, bots_updated: 1, schedules_created: 2, schedules_updated: 0,
     warnings: ["projeto /x: não está cadastrado aqui", "vínculo API → portal: o projeto /docs não está cadastrado aqui; ficou de fora"],
   });
@@ -131,6 +135,8 @@ test("importa presets, modelos e bots de um arquivo JSON e mostra os avisos", as
   await waitFor(() => expect(imported).toHaveBeenCalledWith({ version: 1, presets: [] }));
   expect(await dialog.findByText(/Importados 2 presets e as configurações de 1 projetos\./)).toBeTruthy();
   expect(dialog.getByText(/Acrescentadas 2 regras de etiqueta automática e 3 prompts favoritos\./)).toBeTruthy();
+  expect(dialog.getByText(/Acrescentada 1 preferência para os agents\./)).toBeTruthy();
+  expect(dialog.getByText(/Criadas 2 conexões, desligadas até você revisar, e 1 skills\./)).toBeTruthy();
   expect(dialog.getByText(/projeto \/x: não está cadastrado/)).toBeTruthy();
   expect(dialog.getByText(/Importados 2 bots, 1 vínculos e 2 agendamentos\./)).toBeTruthy();
   expect(dialog.getByText(/Os 2 agendamentos novos chegaram desligados/)).toBeTruthy();
@@ -142,13 +148,16 @@ test("trocar as opções durante a contagem não muda o que o Apagar apaga", asy
   vi.spyOn(api, "worktrees").mockResolvedValue({ open: [], orphans: [] });
   let counted!: (report: PruneReport) => void;
   const prune = vi.spyOn(api, "prune").mockReturnValueOnce(new Promise((resolve) => { counted = resolve; }))
-    .mockResolvedValue({ tasks: 3, subtasks: 0, skipped: 0, dry_run: false });
+    .mockResolvedValue({ tasks: 3, subtasks: 0, skipped: 0, dry_run: false, freed_bytes: 12_000_000 });
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MaintenancePanel /></QueryClientProvider>);
   fireEvent.click(screen.getByRole("radio", { name: "180 dias" }));
   fireEvent.click(screen.getByRole("button", { name: "Contar tarefas antigas" }));
   fireEvent.click(screen.getByRole("radio", { name: "7 dias" }));
   fireEvent.click(screen.getByRole("checkbox", { name: /aguardam revisão/ }));
-  counted({ tasks: 3, subtasks: 0, skipped: 0, dry_run: true });
-  fireEvent.click(await screen.findByRole("button", { name: "Apagar 3 tarefas" }));
+  counted({ tasks: 3, subtasks: 0, skipped: 0, dry_run: true, freed_bytes: 0 });
+  // A tela já mostra 7 dias: o resultado diz de que prazo ele é.
+  expect(await screen.findByText("Encerradas há mais de 180 dias: 3 tarefas seriam apagadas, mais 0 subtarefas.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Apagar 3 tarefas" }));
   await waitFor(() => expect(prune).toHaveBeenLastCalledWith(180, false, false));
+  expect(await screen.findByText(/O banco devolveu 12 MB de disco\./)).toBeTruthy();
 });

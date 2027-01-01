@@ -59,6 +59,12 @@ fn separator_range(root: &str) -> (String, String) {
     (start, end)
 }
 
+/// A expressão `text` em minúsculas. O `lower` do SQLite só troca letras sem acento. Vale dos dois lados da comparação: uma
+/// letra de fora da lista (`Ł`, cirílico) continua igual a si mesma.
+fn lower(text: &str) -> String {
+    "ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ".chars().fold(format!("lower({text})"), |sql, upper| format!("replace({sql}, '{upper}', '{}')", upper.to_lowercase()))
+}
+
 impl StoreFilter {
     /// Acrescenta as condições como `AND ...`. `columns` inclui `status`.
     pub(super) fn push_where(&self, sql: &mut String, args: &mut Vec<Value>, columns: bool) {
@@ -112,9 +118,8 @@ impl StoreFilter {
             args.push(agent.as_str().to_owned().into());
         }
         if let Some(text) = self.text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
-            sql.push_str(
-                " AND instr(lower(json_extract(data, '$.prompt') || ' ' || ifnull(json_extract(data, '$.role'), '')), lower(?)) > 0",
-            );
+            let shown = "json_extract(data, '$.prompt') || ' ' || ifnull(json_extract(data, '$.role'), '') || ' ' || ifnull(json_extract(data, '$.title'), '')";
+            sql.push_str(&format!(" AND instr({}, {}) > 0", lower(shown), lower("?")));
             args.push(text.to_owned().into());
         }
         if let Some(label) = &self.label {

@@ -2,7 +2,6 @@
 // assistente é preferência de interface (`av.setup` no localStorage); o resto vem do daemon.
 import { useSyncExternalStore } from "react";
 import type { AccountLogin, AgentInfo, AgentKind, AgentLogin } from "@/api";
-import { isWindowsPath } from "@/lib/paths";
 
 export const SETUP_STEPS = ["preferences", "agents", "project", "defaults", "links", "task"] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
@@ -146,23 +145,6 @@ export const INSTALL_COMMANDS: Partial<Record<AgentKind, string>> = {
   codex: "npm install -g @openai/codex",
 };
 
-/** Como entrar em cada CLI, como em `docs/comecar/instalacao.md`. */
-export const LOGIN_COMMANDS: Record<AgentKind, string> = {
-  claude_code: "claude auth login",
-  codex: "codex login",
-  omp: "omp login",
-  agy: "agy login",
-};
-
-/** O login de uma conta do Claude Code que não é a do daemon vai com a pasta dela (`CLAUDE_CONFIG_DIR`); no Windows, para o PowerShell. */
-export function loginCommand(kind: AgentKind, accountPath?: string | null): string {
-  const command = LOGIN_COMMANDS[kind];
-  if (kind !== "claude_code" || !accountPath) return command;
-  if (isWindowsPath(accountPath)) return `$env:CLAUDE_CONFIG_DIR='${accountPath.replace(/'/g, "''")}'; ${command}`;
-  const dir = /^[\w@%+=:,./-]+$/.test(accountPath) ? accountPath : `'${accountPath.replace(/'/g, `'\\''`)}'`;
-  return `CLAUDE_CONFIG_DIR=${dir} ${command}`;
-}
-
 export const INSTALL_DOCS_URL = `${DOCS_URL}/comecar/instalacao.md#clis-dos-agents`;
 
 /** A linha de login que vale para uma conta: a do Claude Code escolhida, ou a principal (a primeira). */
@@ -200,7 +182,7 @@ export function preferredAgent(
 
 /**
  * Onde o daemon deveria estar, para o assistente dizer o que fazer quando ele não responde: no app desktop
- * (Linux ou Windows) ele sobe embutido; no navegador, alguém o sobe por fora.
+ * (Linux ou Windows) o próprio app o abre; no navegador, alguém o sobe por fora.
  */
 export type DaemonSetup = "desktop" | "browser";
 
@@ -209,7 +191,7 @@ export function daemonSetup(desktop: boolean): DaemonSetup {
 }
 
 export const DAEMON_DOCS_URL: Record<DaemonSetup, string> = {
-  desktop: `${DOCS_URL}/comecar/daemon-e-app.md#daemon-embutido-no-app`,
+  desktop: `${DOCS_URL}/comecar/daemon-e-app.md#o-daemon-do-app`,
   browser: `${DOCS_URL}/comecar/daemon-e-app.md#só-a-ui-no-navegador`,
 };
 

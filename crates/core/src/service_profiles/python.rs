@@ -77,6 +77,9 @@ impl LanguageProfile for PythonProfile {
         &[
             PortMarker::Url("Uvicorn running on"),
             PortMarker::Url("Starting development server at"),
+            // Flask e Hypercorn; Gunicorn.
+            PortMarker::Url("Running on"),
+            PortMarker::Url("Listening at:"),
         ]
     }
 

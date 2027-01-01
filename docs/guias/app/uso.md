@@ -51,7 +51,7 @@ próprio cartão.
 
 A tabela ordena por qualquer coluna (tarefas, falhas, custo, média, tokens, horas, equivalente em API e
 a fatia da métrica). Cada grupo leva à tela [Todas as tarefas](tarefas.md#todas-as-tarefas) filtrada (as
-falhas, às que falharam).
+falhas, às que falharam). Se a coluna da ordem sai da tabela (**Sessões** não têm falhas), a ordem volta a ser pela fatia.
 
 ## Embaixo
 
@@ -77,6 +77,9 @@ falhas, às que falharam).
 
 O separador segue o idioma (`;` e vírgula decimal em português, `,` e ponto em inglês) e pode ser
 trocado no próprio menu.
+
+O texto que começa por `=`, `+`, `-` ou `@` sai com um apóstrofo na frente, para a planilha não o ler como fórmula. Vale
+também para o CSV da tabela de tarefas.
 
 Período, agrupamento, métrica e separador ficam no navegador (`av.usage`).
 

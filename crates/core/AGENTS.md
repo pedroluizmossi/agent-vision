@@ -44,8 +44,9 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 
 `manager/`: o `Manager`, um `impl Manager` por assunto; as regras das tarefas estão no `//!` de `manager/mod.rs`:
 
-- **A tarefa copia o preset e as instruções do projeto no envio** (`prepare_spec`): editar um preset
-  nunca muda tarefas existentes.
+- **A tarefa copia o preset, as instruções do projeto e as preferências do usuário no envio** (`prepare_spec`): editar um preset
+  nunca muda tarefas existentes. As preferências (`preferences.rs`, ADR 0108) vão num bloco com marcas, que o reenvio troca. **Só o usuário
+  as muda**: o que um agent propõe espera o clique em qualquer nível.
 - Campos do usuário (`pinned`, `notes`, `labels`, `meta`, `chat`, `title`, `queue`, `source`, `related`, `links`, `commented_at`, `closed_at`, `dismissed_plan`) são gravados só por `Store::update_task`;
   quem grava o andamento (`Runner`, worktrees) usa `Store::save_task_state`. Campo novo desse tipo entra em
   `UserFields` (`store/tasks.rs`), e tarefa que já existe nunca é gravada com `Store::save_task`.
@@ -71,7 +72,7 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   `manager/workflows/folders.rs`): o passo nunca cai na pasta do projeto no lugar da worktree que chegaria a ele.
 - `manager/bots.rs` (ADR 0034): bots genéricos. **A execução de um bot é uma tarefa comum** (`bot_run`, com `meta`
   `bot.*`); com a autonomia do preset. **Nenhum evento dispara pelo passado**
-  (a primeira volta só registra), execução de bot nunca dispara `task_failed`, e há teto por hora por bot
+  (a primeira volta só registra), execução de bot nunca dispara `task_failed`, o CI que falha seguido no mesmo PR para o gatilho (ADR 0107), e há teto por hora por bot
   (`AV_BOT_RUNS_PER_HOUR`). Vínculo em uso não se apaga (`link_in_use`). Meta `bot.*`/`schedule.*` e `client_ref`
   `bot:`/`schedule:` são só do daemon.
 - `schedules.rs` + `manager/schedules.rs` + `store/schedules.rs` (ADR 0034): agendamentos do app (bot ou tarefa).
@@ -88,8 +89,16 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   O `send` a uma subtarefa rodando (ADR 0094) vai pela fila dela com `QueuedMessage::from`; o aviso entre irmãs é uma nota e nunca abre turno.
 - `questions.rs` + `manager/questions.rs` (ADR 0053): as perguntas que o agent deixa para o usuário (`question_*`), guardadas na
   tarefa como a fila. **Nenhuma ferramenta responde**: só a rota do token mestre, e a resposta é uma mensagem comum.
-- `store/watches.rs` + `manager/watches.rs` (ADR 0079): as esperas (`watch*`), uma conversa avisada do fim de uma tarefa que não delegou. **O banco
-  decide que aconteceu, na transação do alvo, e a espera nunca muda o estado de quem espera.** O alvo passa pelo alcance (`Scope`), e o
+- `turn_notes.rs` + `manager/turn_notes.rs` (ADR 0105): o que mudou em volta da conversa, contado ao agent junto da mensagem do usuário. **Nunca abre
+  turno, e cada fato sai uma vez** (`Task::marks`). Aviso novo é um caso de `TurnNote`: o texto do modelo fica ali, e o do usuário, em `app/src/lib/turn-notes.ts`.
+- `manager/limit_resume.rs` (ADR 0106): a conversa parada no limite do plano continua na mesma sessão. Desligada por padrão e **só com a hora da
+  renovação conhecida**.
+- `suggestions.rs` + `manager/suggestions.rs`: a tarefa sugerida (`suggest_task`) e o fecho (`wrap_up`). **Nenhuma ferramenta executa uma
+  sugestão**: só a rota do token mestre. As opções destes três ficam em `manager/agent_helpers.rs`.
+- `store/processes.rs` + `manager/leftovers.rs`: as CLIs que sobrevivem a uma queda do daemon no Linux. **Quem abre uma CLI para trabalhar
+  na pasta de uma tarefa chama `note_process` logo depois**, e a subida encerra as anotadas antes de religar qualquer coisa.
+- `store/watches.rs` + `manager/watches.rs` (ADR 0079 e 0107): as esperas (`watch*`), uma conversa avisada do fim de uma tarefa que não delegou ou de uma execução de workflow. **O banco
+  decide que aconteceu, na transação do alvo, e a espera nunca muda o estado de quem espera.** Quem já respondeu e só espera um comando recebe o aviso pelo `Runner` (ADR 0113). O alvo passa pelo alcance (`Scope`), e o
   inexistente e o fora do alcance dão o mesmo erro.
 - `manager/subtask_limits.rs` (ADR 0060): os limites de subtarefas e de esperas que mudam pelo app sem reiniciar (ambiente, depois
   banco, depois padrão). **Leia o limite por `Manager::limits` na hora de conferir, sem guardar cópia.**
@@ -108,8 +117,12 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   (`reach_of`), e o namespace `assistant.*` é do daemon. Só o token mestre fala com uma conversa dessas, chama o
   assistente ou muda o nível. Ferramenta nova entra em `assistant::TOOLS` com a classe decidida: ler executa,
   mudar passa pelo nível, e o que não tem volta, sai para fora ou grava um comando (`Guarded`) pede o clique em
-  qualquer nível. **Sem o clique, só o que uma rota com linha na tabela de escopos já faz**, e **todo pedido tem
+  qualquer nível. Serviço, workflow, agendamento, bot, pergunta e preferência ficam em `manager/assistant/operations.rs` (ADR 0111), que **só confere e chama** a função
+  que já atende os outros. O que um bot pede ao usuário fica em `manager/assistant/requests.rs` (ADR 0109): **nunca executa**, só o que está em `ASKABLE` e só onde o bot alcança. **Sem o clique, só o que uma rota com linha na tabela de escopos já faz, e o que uma conversa de projeto já faz**, e **todo pedido tem
   um fim só**. O que ele delega é subtarefa da conversa, e o que uma leitura traz de fora é texto de terceiros.
+- `problems.rs` + `manager/problems.rs` (ADR 0110): o que não está bem e o que resolve. **A regra mora só ali**: a aba Sistema, o cabeçalho, o painel do
+  assistente e o `av doctor` leem a mesma lista. Fato que o core não conhece chega por `problems::Host`; o comando de login sai do adapter
+  (`login_args`). Ler não abre processo, só `check`. **Nada de útil mora só no assistente**: a peça nova sai com um cliente fora dele.
 - `direct.rs` + `manager/direct.rs` (ADR 0076): a orquestração direta, a conversa raiz que propõe o plano e o coordena ela mesma. **Sem
   plano aprovado ela é só leitura e não abre subtarefa por caminho nenhum** (`awaiting_plan`), nunca recebe as ferramentas do
   assistente, e só o token mestre aprova. Caminho novo que crie subtarefa passa por `check_tree_room`.
@@ -127,8 +140,11 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 - `compaction.rs` + `manager/compaction.rs` (ADR 0075): até onde a conversa cresce antes de a CLI compactar. **Só duas camadas, o valor do
   agent-vision para a CLI ou o que ela já tem**: não crie um por projeto, preset ou conversa. O que o daemon ajusta no processo além do
   pedido da tarefa (isto e o prazo do cache) vai por `adapters::Tuning`, lido uma vez por turno.
+- `awake.rs` + `manager/awake.rs`: o computador não dorme com um agent trabalhando. **Um pedido só ao sistema, ligado apenas pelo `serve`**, atrás
+  da porta `SleepPort` (falsa nos testes), e quem trabalha sai do barramento, não do banco. O inibidor abre fora do `process::spawn` de propósito.
 - `limits.rs` (ADR 0048): o limite opcional de CPU e memória, um cgroup só para a soma do que o daemon abre (Linux com
-  systemd). O processo entra por `limits::confine`, que `process::spawn`, `Tree::adopt` e o terminal já chamam. Falha aberta.
+  systemd). O processo entra por `limits::confine`, que `process::spawn`, `Tree::adopt` e o terminal já chamam. Falha aberta. Os comandos do
+  systemd saem de `systemd.rs`, que o `av_daemon::launch` também usa.
 - `sessions.rs`, `session_stats.rs`: sessões locais das CLIs, **só dentro dos projetos cadastrados e somente
   leitura: nunca escreva nessas pastas.** As exceções são o statusline (`statusline.rs`) e ligar as CLIs ao
   agent-vision (`cli_link.rs`), e só a pedido do usuário. `session_folders` olha fora dos projetos só atrás do caminho e da

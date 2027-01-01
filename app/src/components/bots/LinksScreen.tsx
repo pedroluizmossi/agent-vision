@@ -30,7 +30,7 @@ export function LinksScreen() {
         </Button>
       )}
     >
-      {links.isError ? (
+      {links.isLoadingError ? (
         <p role="alert" className="text-failed text-sm">{links.error.message}</p>
       ) : links.isPending ? (
         <p role="status" className="av-shimmer text-muted-fg text-sm">{t("botLinks.loading")}</p>

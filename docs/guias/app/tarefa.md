@@ -57,7 +57,7 @@ mostrar nada. Para desligar, use `AV_CODEX_REASONING_SUMMARY=0` ([Variáveis de 
   O texto que chega com a conversa aberta entra palavra a palavra, sem nunca ficar mais de ~0,3 s atrás
   do que já chegou; o histórico aparece parado, e a resposta ao vivo vira o texto gravado sem piscar.
   Ao terminar a animação de entrada, os blocos liberam a rolagem manual e as ações de copiar e baixar.
-  Um bloco de comando também tem [Executar no terminal](terminais.md#executar-um-comando-da-conversa).
+  Um bloco de comando também tem [Executar](terminais.md#executar-um-comando-da-conversa), e o resultado aparece embaixo dele.
   **Entrada do texto** e **Cursor ao escrever** (Configurações → Aparência) mudam o efeito ou o
   desligam, e **Reduzir animações** desliga os dois. O mesmo vale para a conversa das sessões locais.
   Chamadas de ferramenta seguidas (e o raciocínio entre elas) viram um bloco de uma linha, com o que fizeram, as linhas
@@ -101,6 +101,7 @@ mostrar nada. Para desligar, use `AV_CODEX_REASONING_SUMMARY=0` ([Variáveis de 
   [segundo plano](../../conceitos/ciclo-da-tarefa.md#sessão-viva) terminou), a resposta abre com a
   linha **O agent voltou a falar sozinho**, que mostra o aviso da CLI. Os avisos do agent-vision no meio de um
   turno (o turno rodou sem a sessão viva, um comando foi encerrado) aparecem como **Aviso do agent-vision**.
+  A linha **Avisado ao agent**, no começo de uma resposta, conta o que ele recebeu [junto da sua mensagem](#avisos-ao-agent).
 - **Linha do tempo**: um bloco por turno, que é um pedido seu ou uma vez em que o agent voltou sozinho. Cada bloco traz a hora,
   a duração, o custo, os erros e uma faixa com o tempo gasto em ferramentas, no modelo, em compactação ou à sua espera.
   O tempo parado entre os turnos não entra. O último turno começa aberto; clicar num bloco (ou **Enter** nele) o abre ou fecha.
@@ -171,13 +172,13 @@ quando há espaço (Automático) ou desliga.
   põe no campo como citação e **Perguntar em paralelo** abre a pergunta com ele, nas CLIs que têm esse recurso. O botão
   direito no trecho traz as mesmas ações, **Continuar em novo chat**, **Delegar a outro agent** e as ações que os plugins
   oferecem para mensagens. Num caminho das pastas da conversa, como `src/main.ts:42`, traz **Abrir arquivo**. Dentro de um
-  bloco de comando, traz **Executar o bloco no terminal**, que roda o bloco inteiro, e não só o pedaço selecionado. **Barra ao
+  bloco de comando, traz **Executar o bloco inteiro**, que roda o bloco inteiro, e não só o pedaço selecionado. **Barra ao
   selecionar texto** (Configurações → Conversa) desliga a barra; o menu continua.
 
 ## Campo da conversa
 
 - **Enter** envia, **Shift+Enter** quebra a linha. Com o campo vazio, **↑** traz os pedidos anteriores
-  (e **↓** volta).
+  (e **↓**, com o cursor no fim, volta).
 - Com o agent trabalhando o campo continua livre: a mensagem **entra no turno**, e o agent a lê depois da etapa atual, sem
   parar o que está fazendo. Até lá ela fica na **fila**, com o aviso **Entra depois da etapa atual**. Com **Mensagem com o
   agent trabalhando** em **Espera na fila** (Configurações → Conversa), ou num comando da CLI (`/compact`), ela só sai quando o
@@ -192,8 +193,10 @@ quando há espaço (Automático) ou desliga.
 - Quando só falta um comando em segundo plano, a mensagem da fila sai na hora, com as imagens, e o comando continua. A que
   pede para reabrir a CLI, como voltar ao esforço **Padrão**, espera e mostra **Sai no fim deste turno**.
 - Com o agent trabalhando, uma linha acima do campo diz o que ele faz agora: **Rodando Bash** com o comando, há quanto tempo ele roda e há quanto tempo o **turno** está aberto.
-  Ela também diz **Pensando…**, **Escrevendo…**, **Um comando roda em segundo plano** (ou **Um subagente trabalha em segundo plano**), **O provedor do modelo falhou; tentativa 2 de 10** com o motivo
+  Ela também diz **Pensando…**, **Escrevendo…**, **O provedor do modelo falhou; tentativa 2 de 10** com o motivo
   (o aviso some quando o modelo volta), **Esperando você aprovar uma ferramenta** ou **Esperando você responder às perguntas do agent**.
+  - **Livre para conversar**, com uma ampulheta: o agent só espera o que deixou rodando, e responde assim que você mandar uma mensagem. O comando
+    aparece ao lado e continua. O campo diz o mesmo, o botão dele volta a ser **Enviar**, e **Parar** passa para o fim da linha. No Claude Code isso vale também para o comando de um script que passa de 3 segundos.
   - A linha fica até o fim do turno: entre um comando e outro ela mantém o último por um segundo e depois diz **Trabalhando…**.
   - Com várias ferramentas ao mesmo tempo, ela mostra o comando que segura o agent. **+1** abre a lista das outras.
   - **Subagente:** na frente do nome diz que a ferramenta é de um subagente.
@@ -207,7 +210,7 @@ quando há espaço (Automático) ou desliga.
 - **/** no campo vazio abre os comandos de barra da CLI, e **Alt+M** troca o modo da próxima mensagem (ver
   [Chat](chat.md#no-campo-da-conversa)).
 - O [plano do agent](#plano-do-agent), quando ele monta um, fica numa faixa acima do campo, com essa linha dentro dela.
-- **Parar** (o quadrado no lugar de Enviar enquanto o campo está vazio, ou **Esc** no campo) para o turno. As mensagens da fila voltam para a
+- **Parar** (o quadrado no lugar de Enviar enquanto o campo está vazio, o do fim da linha com o agent livre, ou **Esc** no campo) para o turno. As mensagens da fila voltam para a
   caixa sem ir ao agent, para você rever; a que tem anexo fica na fila, porque o anexo não volta para o campo. Com
   subtarefas ativas, parar também as cancelaria: o campo não oferece, e o cabeçalho (ou o topo do chat) mostra
   **Cancelar tudo**, que pergunta antes. O atalho muda em Configurações → Atalhos.
@@ -253,20 +256,27 @@ lateral, na paleta e nas abas do painel. Vazio volta à primeira linha.
 
 ### Companheiro no campo
 
-**Companheiro no campo da conversa**, em Configurações → Conversa, põe um mascote em cima do campo: robô, gato,
-polvo, coruja, raposa, tartaruga ou abelha, com a cor da CLI num detalhe. Vem desligado. Em **Um por CLI**, o Claude Code é o gato,
-o Codex é o polvo, o Oh My Pi é a coruja e o Antigravity é o robô; troque qualquer um em **Mascote de cada CLI**, logo abaixo.
+**Companheiro no campo da conversa**, em Configurações → Conversa, põe um mascote em cima do campo. Vem desligado. O app traz a coruja,
+com a cor da CLI num detalhe, e a [Loja](loja.md) tem os outros: a coleção **Mascotes de sempre** instala o robô, o gato, o polvo, a raposa, a tartaruga e a
+abelha de uma vez. Em **Um por CLI**, escolha quem é quem em **Mascote de cada CLI**, logo abaixo; a CLI sem escolha fica com a coruja.
+
+**Sortear** põe um mascote diferente em cada conversa, ou a cada resposta. Em **Quem entra no sorteio**, desmarque os que você não quer. Com **A cada conversa**, ela
+fica sempre com o mesmo mascote, que também aparece no Mundo.
+
+Até a 0.45.0, todos vinham com o app. Se você usava um deles, o app o instala pela Loja ao atualizar. Sem internet, ou com a procura da Loja desligada, a coruja
+fica no lugar.
 Ele troca o ícone da linha de estado por um gesto; o texto, o tempo e os botões da linha continuam.
 
 - **Trabalhando:** ele pensa, digita (na resposta e nas edições), usa a lupa (leituras e buscas) ou martela (comandos). Pesca
   enquanto algo roda em segundo plano e fica tonto quando o provedor falha.
 - **Esperando você:** acena com um **?**, num pedido de permissão ou numa pergunta aberta.
 - **Fim do turno:** comemora uma vez, se você viu o turno rodar, e descansa. Se a tarefa falhou, fica triste.
-- **Blocos:** cada ferramenta do turno vira um bloco ao lado dele, até oito; as anteriores viram um número. A que deu erro fica
-  vermelha, com um X. Numa coluna estreita os blocos somem.
+- **Blocos:** cada ferramenta do turno vira um bloco ao lado dele. As seguidas do mesmo tipo dividem um bloco, com o ícone e o
+  número. Cabem oito blocos; **+N** conta as ferramentas anteriores. A que deu erro fica vermelha, com um X, e nunca entra no
+  bloco das que deram certo. Numa coluna estreita os blocos somem.
 - **Mascotes menores:** um por subagente da CLI trabalhando, até três.
 
-O companheiro usa o mesmo visual do [Mundo](ao-vivo.md#mundo): em **Pixel art**, ele também aparece em pixel art. A opção é **Visual do
+A coruja usa o mesmo visual do [Mundo](ao-vivo.md#mundo): em **Pixel art**, ela também aparece em pixel art. A opção é **Visual do
 Mundo e do companheiro**, em Configurações → Trabalho → Monitoramento. Um mascote da [Loja](loja.md) tem o próprio desenho em qualquer
 visual e entra nas mesmas listas. Se ele não traz um dos gestos, trabalha ou descansa no lugar dele.
 
@@ -303,6 +313,8 @@ Três ações mexem na conversa sem ser uma mensagem comum. Cada uma aparece só
 
 **Voltar para antes de uma mensagem.** Passe o mouse sobre uma mensagem sua e clique na seta de voltar. Ela e tudo o que veio
 depois saem da conversa, e o agent não lembra mais delas. O texto volta para o campo, pronto para você editar e mandar de novo.
+Se a mensagem levava a [tela atual](assistente.md#ao-lado-de-qualquer-tela), o campo não a mostra, mas o reenvio a leva; apagar tudo e
+escrever outra mensagem a tira. A resposta a uma pergunta volta com a pergunta, para o agent saber o que você respondeu.
 A tarefa precisa estar parada e sem mensagens na fila. A primeira mensagem não tem a seta: para mudá-la, use
 **Editar e reenviar**.
 
@@ -328,7 +340,7 @@ lugar do campo da conversa: cada uma com as opções (uma só, ou várias quando
 **Outra resposta**, para escrever a sua. **Enviar respostas** só vale com todas respondidas; **Pular** (ou **Esc**)
 avisa o agent que você preferiu não responder, e ele segue sem. O cartão diz até que horas espera
 (`AV_PERMISSION_TIMEOUT_SECS`, padrão 30 min). Enquanto isso, o cabeçalho da tarefa e os cartões do quadro e do Ao vivo
-dizem **esperando a sua resposta**, e o app [avisa](notificacoes.md#fim-de-tarefa) se você estiver em outra tela. Depois, a conversa mostra cada pergunta com a resposta dada.
+dizem **esperando a sua resposta**, e o app [avisa](notificacoes.md#quando-o-app-avisa) se você estiver em outra tela. Depois, a conversa mostra cada pergunta com a resposta dada.
 
 Nas outras tarefas (subtarefas, revisões, agendadas, repetições, Oh My Pi e o modo por turno) essa ferramenta não
 existe ou é negada na hora, e vale a pergunta no fim do turno.
@@ -348,7 +360,7 @@ Pergunta: Manter a coluna antiga?
 
 - **Na conversa**, cada opção é um botão acima do campo. Para outra resposta, escreva no campo.
 - **Em qualquer tela**, a pergunta aparece em [**Aguardando você**](README.md#aguardando-você), e dá para responder ali.
-- O app avisa com o texto da pergunta, pela opção **Espera a sua resposta** das [notificações](notificacoes.md#fim-de-tarefa).
+- O app avisa com o texto da pergunta, pela opção **Espera a sua resposta** das [notificações](notificacoes.md#quando-o-app-avisa).
 - A resposta é uma mensagem comum: abre outro turno na mesma sessão. Uma tarefa encadeada a esta espera por ele.
 
 ### Pergunta sem parar o trabalho
@@ -365,6 +377,7 @@ da conversa, com o contexto, as opções e o motivo da recomendação. Podem ser
   Comandos (`/compact`) e pedidos a um bot ou ao assistente não contam como resposta.
 - **Você responde quando quiser.** Com o agent trabalhando, a resposta entra na [fila](#campo-da-conversa) e sai no fim do
   turno. Se ele a ler antes pela ferramenta, ela só chega de novo se tiver anexo, esforço próprio ou texto muito longo.
+- **Na conversa**, a sua resposta aparece com a pergunta citada acima dela. Copiar leva só a resposta.
 - **Se ele terminar com perguntas abertas**, a tarefa mostra que fez uma pergunta, e a sua resposta abre outro turno.
 - O agent pode mudar a recomendação ou desistir da pergunta, mas nunca responder por você.
 
@@ -373,6 +386,45 @@ da conversa, com o contexto, as opções e o motivo da recomendação. Podem ser
 A orientação vai no texto de sistema do agent, e `AV_AGENT_QUESTIONS=0` a desliga, com as ferramentas
 ([Variáveis de ambiente](../../referencia/ambiente.md)). O modelo decide quando perguntar. Uma subtarefa pergunta a quem a
 delegou ([Comunicação entre agents](comunicacao.md)).
+
+## Avisos ao agent
+
+Entre uma mensagem e outra, algo pode mudar sem o agent perceber. O agent-vision conta a ele junto da sua próxima mensagem, e a conversa mostra
+a linha **Avisado ao agent** com o que foi dito. Os avisos são:
+
+| O que aconteceu | O que o agent fica sabendo |
+| --- | --- |
+| O pull request da conversa foi mesclado | que mudanças novas não entram mais nele |
+| A branch da pasta mudou desde a última resposta | a branch de antes e a de agora. Não vale numa [worktree](../../conceitos/worktrees.md), que tem a branch dela |
+| Outra tarefa está trabalhando na mesma pasta | qual é, e que mudanças estranhas podem ser dela. Uma tarefa só leitura não conta |
+| O agent-vision parou no meio do turno anterior | que o turno foi cortado, e quais comandos podem seguir rodando |
+| Um servidor MCP não abriu | qual, para ele não procurar as ferramentas. O que só pede login não conta, e o Oh My Pi [não informa](../../referencia/paridade-entre-clis.md) |
+
+Cada aviso sai uma vez, e volta só se a situação mudar de novo. Ele nunca abre um turno: se você não escrever, nada é enviado. Comandos de barra e
+mensagens que entram no meio do turno vão sem avisos. Para desligar, use **Avisar o agent do que mudou em volta da conversa**
+([Ajudas ao agent](../../referencia/configuracoes-do-app.md#ajudas-ao-agent)).
+
+## Sugestões do agent
+
+Às vezes o agent nota algo que não faz parte do pedido, como um erro noutro arquivo. Em vez de mexer ali, ele sugere uma tarefa, que aparece num
+cartão acima do campo com o motivo e o pedido completo. Nada começa sem o seu clique:
+
+- **Abrir tarefa**: cria uma tarefa separada, com o mesmo agent e modelo. Se a pasta for um repositório Git e a autonomia for **Total**, ela
+  roda isolada numa [worktree](../../conceitos/worktrees.md), e a conversa atual segue como está.
+- **Fazer aqui**: manda o pedido para esta conversa. Com o agent trabalhando, ele espera na [fila](#campo-da-conversa).
+- **Guardar no backlog**: cria um item no [planejamento](backlog.md) do projeto.
+- O **X** dispensa a sugestão. O agent não pode repetir uma que você já resolveu.
+
+Ficam no máximo três abertas por conversa. Com a worktree já mesclada ou descartada, o cartão fica sem **Fazer aqui**, porque a conversa não recebe
+mais mensagens. Numa conversa concluída, ele volta quando você a reabre.
+
+### Resumo e próximos passos
+
+Ao fechar um trabalho de várias etapas, o agent pode deixar um cartão com o resultado em uma frase e até três próximos passos. Clicar num passo
+põe o texto no campo da conversa, para você ajustar e enviar. O cartão some quando a conversa segue.
+
+As duas ajudas valem nas conversas que falam com você, e não em subtarefas, bots ou passos de workflow. Para desligar, veja
+[Ajudas ao agent](../../referencia/configuracoes-do-app.md#ajudas-ao-agent).
 
 ## Plano do agent
 
@@ -604,7 +656,8 @@ Cada linha mostra o número, o título, o estado e o repositório; clique para a
 falta para mesclar: conflito com a branch de destino, o CI (com os checks que falharam, cada um com o seu link) e a revisão. Num PR mesclado, ela diz se ele entrou com o
 CI passando, falhando ou ainda rodando, com os mesmos links; vale o CI do último commit do PR, e não o da branch de destino. Todo PR mostra ainda o tamanho, em linhas e arquivos. O que o
 provedor não informa fica de fora. Passe o mouse no título para ver o repositório completo e o motivo do vínculo. O estado vem do
-[provedor](../../referencia/provedores.md) e se atualiza de tempos em tempos enquanto o PR ou a issue está em aberto, ou até o CI de um PR mesclado terminar. **Consultar agora** atualiza na hora.
+[provedor](../../referencia/provedores.md) e se atualiza de tempos em tempos enquanto o PR ou a issue está em aberto, ou até o CI de um PR mesclado terminar. As
+issues são relidas menos vezes que os PRs, e tudo fica mais espaçado [sem ninguém usando o app](../../referencia/ambiente.md). **Consultar agora** atualiza na hora.
 
 Use o **X** para tirar um da conversa: ele não volta sozinho. **Vincular outro** inclui um pelo endereço. A seção só aparece quando
 há algum vínculo, só lê do provedor e não muda o item de origem. O PR da worktree continua em **Ambiente**.
@@ -618,13 +671,33 @@ de uso, login, rede, contexto ou tempo máximo). A tela da tarefa explica e ofer
 
 | Causa | Ação oferecida |
 | --- | --- |
-| limite de uso, rede | **Reenviar** |
-| login | o comando de login da CLI para copiar (`claude /login`, `codex login`, `omp`) e **Reenviar** |
+| limite de uso | **Reenviar** ou [**Continuar com outro agent**](sessoes.md#continuar-com-outro-agent) |
+| rede | **Reenviar** |
+| login | **Fazer login**, que abre um terminal com o comando da CLI já na conta da tarefa (também dá para copiar), e depois **Reenviar** |
 | contexto acabou | **Nova tarefa com resumo** |
 | tempo máximo | **Editar e reenviar** (reenviar igual repetiria o mesmo limite) |
 
-A causa também aparece no cartão do quadro, na lateral, na tela Tarefas, na comparação, em **Precisa de
-atenção** (visão geral), na notificação, no webhook e na CLI (`av ps`, `av show`, `av wait`).
+Se a resposta falhou e um comando em segundo plano ainda segura a conversa, o aviso já aparece, sem **Reenviar**: a tarefa só termina com o fim do comando.
+
+A causa também aparece no cartão do quadro, na lateral, na tela Tarefas, na comparação, na notificação, no webhook e na CLI (`av ps`,
+`av show`, `av wait`). **Sua atenção**, no Início, e [**Aguardando você**](README.md#aguardando-você) trazem os mesmos botões, e o
+`av doctor` lista as falhas sem reenvio com o que resolve cada uma.
+
+### Continuar quando o limite renovar
+
+Com **Continuar quando o limite do plano renovar** ligado ([Ajudas ao agent](../../referencia/configuracoes-do-app.md#ajudas-ao-agent), desligado por
+padrão), a conversa que parou no limite do plano continua sozinha, na mesma sessão. O aviso da falha mostra a hora, como **Esta conversa
+continua sozinha às 14:32**, e **Cancelar** desmarca. Mandar uma mensagem, reenviar, concluir a
+tarefa ou voltar a uma mensagem anterior também desmarca.
+
+Com a opção desligada, **Continuar quando renovar**, no mesmo aviso, pede a volta só para aquela conversa, uma vez. Se a hora da renovação não
+é conhecida, ou se o limite já renovou, o aviso diz isso e nada é marcado.
+
+Um comando em segundo plano não atrasa a volta: na hora, o agent continua e o comando segue rodando. No Antigravity, a hora só é lida quando o
+comando acaba.
+
+Ela só é marcada quando a CLI diz a hora em que o limite renova, e continua até três vezes seguidas sem uma mensagem sua. Não vale para
+subtarefas, para o que um terminal delegou nem para uma tarefa que ainda tem tentativas automáticas.
 
 ### Interrompida
 
@@ -636,3 +709,6 @@ sessão com uma mensagem pedindo para seguir.
 
 **Começar agora**, na tela de uma tarefa que espera (horário, tarefa anterior, projeto pausado ou vaga
 na fila), abre a CLI já, fora da fila. O mesmo vale para `av start <id>`.
+
+A execução de um [item planejado](planejamento.md) que espera o aceite das dependências diz isso no motivo
+da espera e não pode ser adiantada: ela começa quando os itens de que depende forem aceitos.

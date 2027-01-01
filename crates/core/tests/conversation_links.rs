@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use av_core::bots::PublishedState;
 use av_core::integrations::IntegrationError;
+use av_core::manager::PullRound;
 use av_core::{AgentKind, Manager, Store, Task, TaskSpec};
 use provider::Fake;
 use serde_json::json;
@@ -105,7 +106,7 @@ async fn a_vigia_so_consulta_os_abertos_e_a_falha_do_provedor_nao_apaga() {
     fake.clear_calls();
     fake.respond("pulls/view 2", corrige("merged"));
     fake.fail("issues/view 1", down());
-    mgr.watch_links().await.unwrap();
+    mgr.watch_links(PullRound::ALL).await.unwrap();
     assert_eq!(fake.calls(), ["pulls/view 2", "issues/view 1"]);
     assert_eq!(fake.last("issues/view")["repo"], json!({ "host": "github.com", "owner": "acme", "repo": "web" }));
     let links = mgr.get_task(id).unwrap().links;
@@ -119,6 +120,36 @@ async fn a_vigia_so_consulta_os_abertos_e_a_falha_do_provedor_nao_apaga() {
 }
 
 #[tokio::test]
+async fn a_volta_curta_so_consulta_o_que_tem_check_rodando() {
+    let (_dir, fake, mgr, task) = setup();
+    until(&mgr, task.id, all_known).await;
+    let asked = |round: PullRound| {
+        let (mgr, fake) = (mgr.clone(), fake.clone());
+        async move {
+            fake.clear_calls();
+            mgr.watch_links(round).await.unwrap();
+            fake.calls()
+        }
+    };
+    let short = PullRound { settled: false, issues: false };
+    // O check do PR 2 ainda roda: ele vai em toda volta, e a issue só na dela.
+    assert_eq!(asked(short).await, ["pulls/view 2"]);
+    assert_eq!(asked(PullRound { issues: true, ..short }).await, ["pulls/view 2", "issues/view 1"]);
+    // Com o CI parado, o PR aberto espera a volta dos parados.
+    let mut settled = corrige("open");
+    settled["pull"]["checks"] = json!({ "passed": 1, "pending": 0, "failed": 0, "failing": [] });
+    fake.respond("pulls/view 2", settled);
+    assert_eq!(asked(short).await, ["pulls/view 2"]);
+    assert!(asked(short).await.is_empty());
+    // Um commit novo: os checks dele ainda não apareceram, e a conversa acabou de trabalhar. O CI vai começar.
+    let mut fresh = corrige("open");
+    fresh["pull"]["checks"] = json!({ "passed": 0, "pending": 0, "failed": 0, "failing": [] });
+    fake.respond("pulls/view 2", fresh);
+    assert_eq!(asked(PullRound { settled: true, ..short }).await, ["pulls/view 2"]);
+    assert_eq!(asked(short).await, ["pulls/view 2"]);
+}
+
+#[tokio::test]
 async fn o_mesclado_com_o_ci_rodando_e_consultado_ate_o_ci_terminar() {
     let (_dir, fake, mgr, task) = setup();
     let id = until(&mgr, task.id, all_known).await.id;
@@ -129,14 +160,14 @@ async fn o_mesclado_com_o_ci_rodando_e_consultado_ate_o_ci_terminar() {
     };
     let pulls = |fake: &Fake| fake.calls().iter().filter(|c| c.starts_with("pulls/view")).count();
     fake.respond("pulls/view 2", merged(2, 0));
-    mgr.watch_links().await.unwrap();
+    mgr.watch_links(PullRound::ALL).await.unwrap();
     // O CI acabou depois do merge: a volta seguinte vê, e a outra não pergunta mais.
     fake.respond("pulls/view 2", merged(0, 1));
-    mgr.watch_links().await.unwrap();
+    mgr.watch_links(PullRound::ALL).await.unwrap();
     let link = mgr.get_task(id).unwrap().links[1].clone();
     assert_eq!((link.state, link.checks.map(|c| (c.pending, c.failed))), (Some(PublishedState::Merged), Some((0, 1))));
     fake.clear_calls();
-    mgr.watch_links().await.unwrap();
+    mgr.watch_links(PullRound::ALL).await.unwrap();
     assert_eq!(pulls(&fake), 0);
 }
 

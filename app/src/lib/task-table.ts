@@ -4,6 +4,7 @@ import { taskCost, type CostDisplay } from "@/lib/cost";
 import i18n from "@/lib/i18n";
 import { projectOf } from "@/lib/projects";
 import { taskName } from "@/lib/task-name";
+import { taskMatcher } from "@/lib/text-search";
 import { toCsv, type CsvSeparator } from "@/lib/usage-csv";
 
 export const SORT_KEYS = ["created", "cost", "duration", "status", "agent"] as const;
@@ -24,7 +25,8 @@ export function sortTasks(tasks: Task[], sort: Sort, now: number, mode: CostDisp
       case "created": return Date.parse(t.created_at);
       case "cost": return taskCost(t, mode);
       case "duration": return runSeconds(t, now);
-      case "status": return t.status;
+      // Na ordem da vida da tarefa, como nos filtros: pelo nome interno, a ordem parece sorteada.
+      case "status": return TABLE_STATUSES.indexOf(t.status);
       case "agent": return t.agent;
     }
   };
@@ -39,19 +41,27 @@ export function sortTasks(tasks: Task[], sort: Sort, now: number, mode: CostDisp
   });
 }
 
-export const TABLE_PERIODS = ["all", "today", "week", "month"] as const;
+/** O custo e o tempo somados das linhas à vista; o que não tem conta zero. */
+export function tableTotals(tasks: Task[], now: number, mode: CostDisplay): { cost: number; seconds: number } {
+  return tasks.reduce((sum, task) => ({
+    cost: sum.cost + (taskCost(task, mode) ?? 0), seconds: sum.seconds + (runSeconds(task, now) ?? 0),
+  }), { cost: 0, seconds: 0 });
+}
+
+export const TABLE_PERIODS = ["all", "today", "yesterday", "week", "month"] as const;
 export type TablePeriod = (typeof TABLE_PERIODS)[number];
 
-/** Filtra pelo texto (prompt, função, id) e pelo período de criação (dia local). */
+/** Filtra pelo texto (nome, pedido, função, etiquetas, id) e pelo período de criação (dia local). */
 export function filterTasks(tasks: Task[], text: string, period: TablePeriod, now: Date): Task[] {
-  const q = text.trim().toLowerCase();
+  const matches = taskMatcher(text);
   // Meia-noite local de `days` dias atrás, pelo calendário (o horário de verão muda a duração do dia).
   const dayStart = (days: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - days).getTime();
-  const since = period === "today" ? dayStart(0) : period === "week" ? dayStart(6) : period === "month" ? dayStart(29) : -Infinity;
-  return tasks.filter((t) =>
-    Date.parse(t.created_at) >= since
-    && (!q || taskName(t).toLowerCase().includes(q) || t.prompt.toLowerCase().includes(q) || (t.role ?? "").toLowerCase().includes(q) || t.id.startsWith(q)),
-  );
+  const since = period === "today" ? dayStart(0) : period === "yesterday" ? dayStart(1) : period === "week" ? dayStart(6) : period === "month" ? dayStart(29) : -Infinity;
+  const until = period === "yesterday" ? dayStart(0) : Infinity;
+  return tasks.filter((t) => {
+    const at = Date.parse(t.created_at);
+    return at >= since && at < until && matches(t, taskName(t), t.role ?? "", ...(t.labels ?? []));
+  });
 }
 
 /** Fora de todos os projetos cadastrados (mesmo valor que o daemon aceita em `?project=`). */

@@ -13,11 +13,13 @@ mod render;
 mod session_hook;
 mod update;
 mod watch;
+mod workflow;
 
 use std::process::ExitCode;
 
 use anyhow::{Context, bail};
 use av_core::{AgentKind, Autonomy, TaskSpec, TaskStatus};
+use av_daemon::logging::read::Filter;
 use clap::{Parser, Subcommand};
 
 use crate::client::{Client, TaskQuery};
@@ -30,9 +32,9 @@ struct Cli {
     #[arg(long, global = true, env = "AV_ADDR", default_value = av_daemon::DEFAULT_ADDR)]
     addr: String,
 
-    /// Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, kill, start, rm, send, retry, merge,
-    /// discard, watch, usage, agents, presets, models, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config
-    /// import, favorites, bot, schedule, plugin).
+    /// Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, kill, start, rm, send, answer, retry, merge,
+    /// discard, watch, usage, doctor, agents, presets, models, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config
+    /// import, favorites, bot, schedule, workflow, plugin).
     #[arg(long, global = true)]
     json: bool,
 
@@ -51,7 +53,7 @@ enum Command {
     /// A ponte da sessão viva do Antigravity, que o daemon abre por tarefa (`agy_hub`).
     #[command(hide = true)]
     AgyHub(agy_hub::Options),
-    /// Sobe o daemon em primeiro plano. Com `stop`, `status` ou `restart`, cuida do daemon que já roda.
+    /// Sobe o daemon em primeiro plano. Com `stop`, `status` ou `restart`, cuida do daemon que já roda; com `logs`, mostra o log dele.
     #[command(args_conflicts_with_subcommands = true)]
     Daemon {
         /// Para o daemon quando a entrada padrão fecha: quem o sobe como processo filho e segura a
@@ -164,6 +166,9 @@ enum Command {
         #[arg(long, default_value_t = 30)]
         days: u32,
     },
+    /// Confere o que não está bem e o que resolve: CLIs e logins, serviços, plugins e tarefas que falharam. Sai com 1 se há
+    /// algum erro; aviso não muda o código de saída.
+    Doctor,
     /// Diagnóstico de plugins e ferramentas para mandar junto de um relato de problema, sem nomes de projeto, conexão ou
     /// endereço da empresa.
     Diagnostics {
@@ -249,6 +254,11 @@ enum Command {
     Schedule {
         #[command(subcommand)]
         action: ScheduleAction,
+    },
+    /// Workflows da biblioteca: lista, roda, mostra as execuções, cancela e retoma.
+    Workflow {
+        #[command(subcommand)]
+        action: workflow::WorkflowAction,
     },
     /// Lista os modelos que a CLI de um agent aceita em `--model`.
     Models {
@@ -381,6 +391,16 @@ enum Command {
         #[arg(short, long)]
         follow: bool,
     },
+    /// Responde a uma pergunta que o agent deixou. Sem resposta, mostra as que estão abertas.
+    Answer {
+        /// Id da tarefa (ou o começo dele).
+        id: String,
+        /// A letra ou o texto de uma opção, ou uma resposta escrita.
+        answer: Vec<String>,
+        /// O número da pergunta, se houver mais de uma aberta.
+        #[arg(short, long)]
+        question: Option<u32>,
+    },
     /// Reenvia uma tarefa com a mesma especificação.
     Retry {
         /// Id da tarefa (ou o começo dele).
@@ -445,6 +465,11 @@ enum Command {
     Favorites {
         #[command(subcommand)]
         action: Option<FavoritesAction>,
+    },
+    /// Lista as suas preferências, que vão em toda tarefa nova de qualquer agent; `add` acrescenta e `rm <número>` apaga.
+    Preferences {
+        #[command(subcommand)]
+        action: Option<PreferencesAction>,
     },
     /// Token mestre da API do daemon (arquivo `token` ao lado do banco, modo 0600) e tokens com escopo,
     /// para sistemas externos.
@@ -600,14 +625,34 @@ enum SkillsAction {
 #[derive(Subcommand)]
 enum DaemonAction {
     /// Para o daemon e espera ele sair. Antes, ele para os serviços, os plugins e as CLIs das tarefas em
-    /// andamento, como no `SIGTERM`. O daemon do app recusa: ele termina quando o app fecha.
+    /// andamento, como no `SIGTERM`. O que roda dentro do app recusa: ele termina quando o app fecha.
     Stop,
     /// Mostra se o daemon está no ar, a versão dele (e se bate com a da CLI), há quanto tempo roda e o que
     /// está em andamento. Sai com código 1 se o daemon estiver parado.
     Status,
-    /// Para o daemon, se estiver no ar, e sobe outro em segundo plano, com log em `daemon.log`. Use depois
-    /// de atualizar o `av`, para o daemon ficar na mesma versão da CLI.
+    /// Para o daemon, se estiver no ar, e sobe outro em segundo plano, com log em `logs/daemon.log`. Use
+    /// depois de atualizar o `av`, para o daemon ficar na mesma versão da CLI.
     Restart,
+    /// Mostra o fim do log do agent-vision, com as falhas do daemon e do app. Lê o arquivo direto, então serve com o daemon
+    /// parado. O andamento de uma tarefa está em `av logs`.
+    Logs {
+        /// De quem é o log: `app` (o app desktop), `daemon` (o de `av daemon`, da CLI ou do app) ou `cef` (o Chromium do app).
+        /// Sem a opção, o do app e o do daemon juntos, pela hora.
+        #[arg(long, value_parser = av_daemon::logging::FILES)]
+        file: Option<String>,
+        /// Deste nível para cima: `error`, `warn`, `info`, `debug` ou `trace`.
+        #[arg(long, default_value = "info")]
+        level: av_daemon::logging::read::Level,
+        /// Só os registros com este texto, sem diferenciar maiúsculas.
+        #[arg(long)]
+        search: Option<String>,
+        /// Quantos registros mostrar.
+        #[arg(long, short = 'n', default_value_t = 50)]
+        lines: usize,
+        /// Continua mostrando os que chegarem, até o `Ctrl+C`.
+        #[arg(long, short)]
+        follow: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -646,6 +691,21 @@ enum FavoritesAction {
         text: Vec<String>,
     },
     /// Tira o favorito pelo número da listagem (`av favorites`).
+    Rm {
+        /// Número na listagem, a partir de 1.
+        number: usize,
+    },
+}
+
+#[derive(Subcommand)]
+enum PreferencesAction {
+    /// Acrescenta uma preferência, em até 300 caracteres.
+    Add {
+        /// O texto, como `PR sempre com imagens`.
+        #[arg(required = true)]
+        text: Vec<String>,
+    },
+    /// Apaga a preferência pelo número da listagem (`av preferences`).
     Rm {
         /// Número na listagem, a partir de 1.
         number: usize,
@@ -781,24 +841,25 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             }
             client.ensure_daemon().await?;
         }
+        Command::Daemon { action: Some(DaemonAction::Logs { file, level, search, lines, follow }), .. } => {
+            daemon_logs(file, Filter { level, text: search.unwrap_or_default(), limit: lines }, follow, cli.json).await?;
+        }
         Command::Daemon { exit_on_eof, action: None } => {
-            tracing_subscriber::fmt()
-                .with_env_filter(
-                    tracing_subscriber::EnvFilter::try_from_default_env()
-                        .unwrap_or_else(|_| "info".into()),
-                )
-                .init();
-            let mut config = av_daemon::Config::from_env()?;
-            config.addr = cli.addr.parse().context("endereço inválido")?;
+            av_daemon::logging::init(av_daemon::logging::DAEMON);
+            let config = av_daemon::Config::from_env().and_then(|mut config| {
+                config.addr = cli.addr.parse().context("endereço inválido")?;
+                Ok(config)
+            });
+            let mut config = config.inspect_err(|e| tracing::error!("o daemon não subiu: {e:#}"))?;
             // Com `--exit-on-eof` o daemon tem dono (quem segura a entrada padrão), que é quem o desliga.
             config.api_shutdown = !exit_on_eof;
             let shutdown = async move {
                 tokio::select! {
-                    _ = shutdown_signal() => {}
+                    _ = av_daemon::launch::stop_signal() => {}
                     _ = stdin_closed(), if exit_on_eof => {}
                 }
             };
-            av_daemon::serve(config, shutdown).await?;
+            av_daemon::serve(config, shutdown).await.inspect_err(|e| tracing::error!("o daemon parou com erro: {e:#}"))?;
         }
         Command::Agents => {
             let agents = client.agents().await?;
@@ -1088,6 +1149,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 println!("{}", render::schedule_toggled(&updated, chrono::Utc::now()));
             }
         }
+        Command::Workflow { action } => return workflow::run(&client, action, cli.json).await,
         Command::Projects => {
             let projects = client.projects().await?;
             if cli.json {
@@ -1123,6 +1185,17 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 print_json(&report)?;
             } else {
                 println!("{}: {}", target.name, render::pull_text(&report));
+            }
+        }
+        Command::Doctor => {
+            let report = client.problems(true).await?;
+            if cli.json {
+                print_json(&report)?;
+            } else {
+                render::doctor(&report);
+            }
+            if report.problems.iter().any(|problem| problem.severity == av_core::problems::Severity::Error) {
+                std::process::exit(1);
             }
         }
         Command::Diagnostics { command: DiagnosticsCommand::Export { output } } => {
@@ -1259,7 +1332,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             } else {
                 for task in &tasks {
                     match task.failure.filter(|_| task.status == av_core::TaskStatus::Failed) {
-                        Some(kind) => println!("{} {} ({})", render::short(task.id), task.status.as_str(), render::failure_hint(kind)),
+                        Some(kind) => println!("{} {} ({})", render::short(task.id), task.status.as_str(), av_core::problems::failure_text(kind)),
                         None => println!("{} {}", render::short(task.id), task.status.as_str()),
                     }
                 }
@@ -1387,6 +1460,31 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             println!("mensagem enviada ({}º turno)", task.turns);
             if follow {
                 return follow_task(&client, id, None).await;
+            }
+        }
+        Command::Answer { id, answer, question } => {
+            let task = client.task(client.resolve(&id).await?).await?;
+            let open: Vec<_> = task.questions.iter().filter(|q| q.is_open()).collect();
+            let said = answer.join(" ");
+            if said.trim().is_empty() {
+                if cli.json {
+                    print_json(&open)?;
+                } else {
+                    render::questions(&open);
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
+            let asked = match (question, open.as_slice()) {
+                (Some(number), open) => open.iter().find(|q| q.number == number).with_context(|| format!("a pergunta #{number} não está aberta"))?,
+                (None, [one]) => one,
+                (None, []) => bail!("a tarefa não tem pergunta aberta; se ela terminou com uma, responda com `av send`"),
+                (None, _) => bail!("há mais de uma pergunta aberta: diga qual com --question (veja `av answer {id}`)"),
+            };
+            let task = client.answer_question(task.id, asked.number, &asked.answer_from(&said)).await?;
+            if cli.json {
+                print_json(&task)?;
+            } else {
+                println!("resposta enviada à pergunta #{}", asked.number);
             }
         }
         Command::Retry { id, follow } => {
@@ -1704,6 +1802,10 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let result = client.test_connection(&connection.input()).await?;
             if cli.json {
                 print_json(&result)?;
+                // Com o JSON na saída padrão, quem diz ao script que falhou é o código de saída.
+                if result["ok"] != true {
+                    return Ok(ExitCode::FAILURE);
+                }
             } else if result["ok"] == true {
                 for tool in result["tools"].as_array().into_iter().flatten() {
                     let read = if tool["read_only"] == true { "leitura" } else { "escrita" };
@@ -1793,6 +1895,23 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 print_json(&list)?;
             } else {
                 print!("{}", render::favorites_text(&list));
+            }
+        }
+        Command::Preferences { action } => {
+            match action {
+                None => {}
+                Some(PreferencesAction::Add { text }) => drop(client.add_preference(&text.join(" ")).await?),
+                Some(PreferencesAction::Rm { number }) => {
+                    let list = client.preferences().await?;
+                    let found = number.checked_sub(1).and_then(|at| list.get(at));
+                    client.remove_preference(found.with_context(|| format!("não há preferência número {number} (a lista tem {})", list.len()))?.id).await?;
+                }
+            }
+            let list = client.preferences().await?;
+            if cli.json {
+                print_json(&list)?;
+            } else {
+                print!("{}", render::preferences_text(&list));
             }
         }
         Command::Config { action: ConfigAction::Import { file } } => {
@@ -1910,6 +2029,48 @@ fn csv_separator(value: &str) -> Result<char, String> {
     }
 }
 
+/// `av daemon logs`: o fim do log e, com `follow`, o que chegar. O que não é registro vai no stderr, para o stdout ser só o log.
+async fn daemon_logs(file: Option<String>, filter: Filter, follow: bool, json: bool) -> anyhow::Result<()> {
+    use av_daemon::logging::{self, read};
+    let dir = logging::dir();
+    let names = file.as_deref().map_or(vec![logging::APP, logging::DAEMON], |name| vec![name]);
+    let paths: Vec<_> = names.iter().map(|name| logging::file_in(&dir, name)).collect();
+    if !follow && !paths.iter().any(|path| path.exists()) {
+        anyhow::bail!("ainda não há log em {}", dir.display());
+    }
+    let print = |entry: &read::Entry| -> anyhow::Result<()> {
+        if json {
+            println!("{}", serde_json::to_string(entry)?);
+        } else {
+            render::out(&render::log_entry(entry));
+        }
+        Ok(())
+    };
+    paths.iter().filter(|path| path.exists()).for_each(|path| eprintln!("{}", path.display()));
+    // Antes de ler: o que chegar no meio aparece duas vezes, em vez de sumir.
+    let mut new: Vec<_> = paths.iter().map(|path| read::Follow::from_end(path)).collect();
+    let entries = match &paths[..] {
+        [path] => read::tail(path, &filter),
+        _ => read::tail_both(&dir, &filter),
+    };
+    if entries.is_empty() {
+        eprintln!("nenhum registro com esses filtros");
+    }
+    if json && !follow {
+        return print_json(&entries);
+    }
+    entries.iter().try_for_each(print)?;
+    if !follow {
+        return Ok(());
+    }
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let mut arrived: Vec<_> = new.iter_mut().flat_map(|file| file.read_new()).collect();
+        arrived.sort_by_key(|entry| entry.at);
+        arrived.iter().filter(|entry| filter.accepts(entry)).try_for_each(print)?;
+    }
+}
+
 fn print_json(value: &impl serde::Serialize) -> anyhow::Result<()> {
     println!("{}", serde_json::to_string_pretty(value)?);
     Ok(())
@@ -1922,28 +2083,6 @@ fn without_favorite(mut list: Vec<String>, number: usize) -> anyhow::Result<Vec<
     }
     list.remove(number - 1);
     Ok(list)
-}
-
-/// Pedido para o daemon parar: `Ctrl+C` e, no Unix, `SIGTERM` (systemd, `kill`) e `SIGHUP` (o terminal
-/// fechou). Nos três o `serve` para os serviços e as CLIs das tarefas antes de sair.
-async fn shutdown_signal() {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{SignalKind, signal};
-        let (Ok(mut term), Ok(mut hup)) = (signal(SignalKind::terminate()), signal(SignalKind::hangup())) else {
-            let _ = tokio::signal::ctrl_c().await;
-            return;
-        };
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            _ = term.recv() => {}
-            _ = hup.recv() => {}
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
-    }
 }
 
 /// Espera a entrada padrão fechar (`av daemon --exit-on-eof`). A leitura fica numa thread própria, fora
@@ -2149,6 +2288,26 @@ mod tests {
     }
 
     #[test]
+    fn workflow_e_answer_entendem_entradas_projeto_e_pergunta() {
+        use crate::workflow::WorkflowAction;
+        assert!(matches!(
+            parse(&["workflow", "run", "revisar", "alvo=main", "foco=a=b", "-C", "loja", "-w"]).unwrap().command,
+            Command::Workflow { action: WorkflowAction::Run { ref workflow, ref inputs, ref project, wait: true } }
+                if workflow == "revisar" && project == "loja" && inputs[1] == ("foco".to_owned(), "a=b".to_owned())
+        ));
+        assert!(parse(&["workflow", "run", "revisar", "alvo"]).is_err());
+        assert!(matches!(
+            parse(&["workflow", "runs", "--open", "--json"]).unwrap().command,
+            Command::Workflow { action: WorkflowAction::Runs { project: None, open: true, limit: 20 } }
+        ));
+        assert!(matches!(parse(&["answer", "ab"]).unwrap().command, Command::Answer { ref answer, question: None, .. } if answer.is_empty()));
+        assert!(matches!(
+            parse(&["answer", "ab", "-q", "2", "só", "depois"]).unwrap().command,
+            Command::Answer { ref answer, question: Some(2), .. } if answer.join(" ") == "só depois"
+        ));
+    }
+
+    #[test]
     fn pin_unpin_e_note_aceitam_id_texto_e_clear() {
         assert!(matches!(parse(&["pin", "ab"]).unwrap().command, Command::Pin { ref id } if id == "ab"));
         assert!(matches!(parse(&["unpin", "ab", "--json"]).unwrap().command, Command::Unpin { .. }));
@@ -2266,6 +2425,9 @@ mod tests {
         let cli = parse(&["daemon", "status", "--json"]).unwrap();
         assert!(cli.json);
         assert!(matches!(cli.command, Command::Daemon { action: Some(DaemonAction::Status), .. }));
+        assert!(matches!(parse(&["daemon", "logs", "--file", "cef", "--level", "warn", "-f"]).unwrap().command, Command::Daemon { action: Some(DaemonAction::Logs { follow: true, .. }), .. }));
+        assert!(parse(&["daemon", "logs", "--file", "../token"]).is_err(), "só os arquivos da pasta dos logs");
+        assert!(parse(&["daemon", "logs", "--level", "tudo"]).is_err());
         assert!(matches!(parse(&["daemon", "restart"]).unwrap().command, Command::Daemon { action: Some(DaemonAction::Restart), .. }));
         // A opção só vale para subir em primeiro plano.
         assert!(parse(&["daemon", "--exit-on-eof", "stop"]).is_err());
@@ -2307,6 +2469,12 @@ mod tests {
         ));
         assert!(parse(&["favorites", "add"]).is_err());
         assert!(parse(&["favorites", "rm", "dois"]).is_err());
+        assert!(matches!(parse(&["preferences"]).unwrap().command, Command::Preferences { action: None }));
+        assert!(matches!(
+            parse(&["preferences", "add", "PR", "com", "imagens"]).unwrap().command,
+            Command::Preferences { action: Some(PreferencesAction::Add { ref text }) } if text.join(" ") == "PR com imagens"
+        ));
+        assert!(parse(&["preferences", "rm"]).is_err());
     }
 
     #[test]

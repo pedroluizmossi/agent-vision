@@ -350,7 +350,7 @@ test("com vários providers, cada um é um submenu e o botão diz de qual é o m
 });
 
 test("o terminal solto abre um shell na pasta do projeto e fechar a aba encerra o processo", async () => {
-  setup();
+  const client = setup();
   const shell: TerminalInfo = { id: "t1", agent: null, cwd: project.path, session_id: null, exit_code: null, task_id: null };
   let open: TerminalInfo[] = [];
   vi.spyOn(api, "terminals").mockImplementation(async () => open);
@@ -374,6 +374,11 @@ test("o terminal solto abre um shell na pasta do projeto e fechar a aba encerra 
   expect(screen.queryByRole("menuitem", { name: "Reabrir terminal" })).toBeNull();
   fireEvent.keyDown(selection, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("menuitem", { name: "Copiar seleção" })).toBeNull());
+
+  // O shell acabou: a aba diz, sem precisar abri-la.
+  open = [{ ...shell, exit_code: 0 }];
+  await act(() => client.invalidateQueries({ queryKey: ["terminals"] }));
+  expect(await within(region).findByRole("tab", { name: /meu app.*encerrado/ })).toBeTruthy();
 
   fireEvent.click(within(region).getByRole("button", { name: "Fechar aba" }));
   await waitFor(() => expect(close).toHaveBeenCalledWith("t1"));
@@ -597,6 +602,10 @@ test("os detalhes do chat mostram os servidores do projeto e o que roda em segun
   expect(await within(dialog).findByText("npm run build -- --watch --mode dev")).toBeTruthy();
   expect(within(dialog).getByText("pronto em 2 s")).toBeTruthy();
   expect(within(dialog).getByText("Só o fim da saída aparece aqui.")).toBeTruthy();
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Copiar saída" }));
+  expect(writeText).toHaveBeenCalledWith("pronto em 2 s");
   expect(read).toHaveBeenCalledWith(chat.id, "b1");
 
   // O comando acabou: a lista esvazia, e o que já tinha chegado fica na tela.
@@ -608,6 +617,17 @@ test("os detalhes do chat mostram os servidores do projeto e o que roda em segun
   });
   expect(await within(dialog).findByText("Terminou")).toBeTruthy();
   expect(within(dialog).getByText("pronto em 2 s")).toBeTruthy();
+});
+
+test("um workflow do Claude Code em segundo plano aparece pelo nome, e não pelo tipo cru", async () => {
+  setup({ route: `/chat/${chat.id}` });
+  vi.spyOn(api, "task").mockResolvedValue({ ...chat, status: "running", worktree: null });
+  vi.spyOn(api, "events").mockResolvedValue([
+    { type: "background_tasks", tasks: [{ task_id: "w1", kind: "local_workflow", description: "revisar tudo" }], task_id: chat.id, seq: 1, ts: chat.created_at },
+  ]);
+  const details = await screen.findByRole("complementary", { name: "Detalhes da conversa" });
+  const background = await within(details).findByRole("list", { name: "Comandos em segundo plano" });
+  expect(within(background).getByText(/Workflow · há/)).toBeTruthy();
 });
 
 test("sem serviço cadastrado o painel do chat oferece abrir a janela Serviços; tarefa parada não tem segundo plano", async () => {

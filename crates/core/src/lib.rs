@@ -2,6 +2,7 @@
 //! persistência e o gerenciador de ciclo de vida das tarefas.
 
 pub mod adapters;
+pub mod awake;
 pub mod benchmarks;
 pub mod bundle;
 mod cache;
@@ -27,6 +28,7 @@ pub mod git;
 pub mod git_remote;
 pub mod conversation_links;
 pub mod handoff;
+pub mod guide;
 pub mod images;
 pub mod integrations;
 pub mod jobs;
@@ -47,6 +49,8 @@ pub mod panels;
 pub mod paths;
 pub mod process;
 pub mod plugin_usage;
+pub mod preferences;
+pub mod problems;
 pub mod providers;
 pub mod questions;
 pub mod schedules;
@@ -65,11 +69,16 @@ pub mod skills;
 pub mod statusline;
 pub mod presets;
 pub mod store;
+pub mod suggestions;
+#[cfg(target_os = "linux")]
+pub mod systemd;
+pub mod turn_notes;
 pub mod update;
 pub mod work;
 pub mod work_watch;
 pub mod workflows;
 
+pub use cache::LastCheck;
 pub use git::{FileChange, FileDiff, GitCommit, GitInfo, TaskReview};
 pub use manager::{BOT_RUNS_PER_HOUR, Delegation, Health, Limits, MAX_TITLE_CHARS, Manager, ManagerError, MessageOptions, PermissionAnswer, ProjectRepoStatus, RESUME_MESSAGE, SubmitOptions, TaskServices, TerminalTurn};
 pub use model::*;

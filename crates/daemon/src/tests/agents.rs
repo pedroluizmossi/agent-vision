@@ -169,21 +169,9 @@ async fn mcp_de_tarefa_que_so_le_nao_entrega_nem_aceita_delegacao() {
     .unwrap();
     let config = Config::for_tests();
     let app = router(manager.clone(), &config);
-    // Sem um índice de código configurado a ajuda não cria o preset; o que já existe continua valendo.
-    let (status, _) = call(&app, Method::POST, "/api/help/assistant", None).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(!manager.has_help_assistant().unwrap());
-    manager.ensure_help_assistant().unwrap();
-    let (status, body) = call(&app, Method::POST, "/api/help/assistant", None).await;
-    assert_eq!(status, StatusCode::OK);
-    let preset = &body["preset"];
-    assert!(preset["plugin_tools"].is_null(), "sem plugin de code_insights ligado");
-    // Sem projeto, a conversa roda numa pasta própria do assistente, criada pela rota.
-    let dir = PathBuf::from(body["cwd"].as_str().unwrap());
-    assert!(dir.is_dir(), "{dir:?}");
+    let dir = std::env::temp_dir();
     let task = manager
         .submit(av_core::TaskSpec {
-            preset_id: Some(preset["id"].as_str().unwrap().parse().unwrap()),
             // Agendada: fica na fila e nenhuma CLI roda no teste.
             start_at: Some(chrono::Utc::now() + chrono::Duration::days(1)),
             ..serde_json::from_value(json!({ "agent": "claude_code", "prompt": "onde fica o login?", "cwd": dir, "autonomy": "read_only" })).unwrap()
@@ -195,8 +183,8 @@ async fn mcp_de_tarefa_que_so_le_nao_entrega_nem_aceita_delegacao() {
         Some(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
     };
     let (_, body) = call_with(&app, Method::POST, &uri, rpc(1, "tools/list", json!({})), Some(&token)).await;
-    // Só as perguntas ao usuário e as esperas: nenhuma delas delega nem escreve.
-    let harmless = |name: &str| name.starts_with("question_") || name.starts_with("watch");
+    // Só as perguntas ao usuário, as esperas, a sugestão e o fecho: nenhuma delas delega nem escreve.
+    let harmless = |name: &str| name.starts_with("question_") || name.starts_with("watch") || name == "suggest_task" || name == "wrap_up";
     assert!(body["result"]["tools"].as_array().unwrap().iter().all(|t| harmless(t["name"].as_str().unwrap())), "{body}");
     let delegate = rpc(2, "tools/call", json!({ "name": "delegate", "arguments": { "agent": "claude", "prompt": "x" } }));
     let (_, body) = call_with(&app, Method::POST, &uri, delegate, Some(&token)).await;
@@ -490,7 +478,7 @@ async fn espera_pedida_pelo_mcp_avisa_recusa_o_que_nao_alcanca_e_o_usuario_a_ret
         &dir.path().join("claude"),
         &format!(
             r#"prompt=$(cat)
-case "$prompt" in "["*) name=aviso ;; *) name=${{prompt%% *}} ;; esac
+case "$prompt" in "["*) name=aviso ;; *) name=${{prompt%%[[:space:]]*}} ;; esac
 echo '{{"type":"system","subtype":"init","session_id":"s-'$$'","model":"m"}}'
 while [ -d "{ctl}" ] && [ ! -f "{ctl}/go-$name" ]; do sleep 0.02; done
 echo '{{"type":"result","subtype":"success","is_error":false,"result":"feito: '"$name"'"}}'"#
@@ -530,7 +518,7 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"feito: '"
         let refused = watch(id.to_string()).await;
         assert_eq!(refused["isError"], true, "{refused}");
         let text = refused["content"][0]["text"].as_str().unwrap();
-        assert!(text.contains(&format!("nenhuma tarefa ou chat com id `{id}` ao seu alcance")), "{text}");
+        assert!(text.contains(&format!("nenhuma tarefa, chat ou execução de workflow com id `{id}` ao seu alcance")), "{text}");
     }
 
     for id in [near, other] {

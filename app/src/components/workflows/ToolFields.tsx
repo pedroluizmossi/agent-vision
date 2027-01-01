@@ -14,6 +14,9 @@ function typedValue(text: string, schema: Schema | undefined): unknown {
   return text;
 }
 
+/** "1.0" e "1" são o mesmo número: o campo guarda o que foi digitado, senão o zero some a caminho de "1.05". */
+const sameNumber = (draft: string, value: string) => draft === value || (draft.trim() !== "" && value !== "" && Number(draft) === Number(value));
+
 /** Um passo que chama a ferramenta de um plugin: qual, e um campo para cada argumento que ela descreve. */
 export function ToolFields({ step, refs, set, setInput }: {
   step: StepDoc;
@@ -57,7 +60,8 @@ export function ToolFields({ step, refs, set, setInput }: {
         const choices = schema?.enum?.map((option) => ({ value: String(option), label: String(option) }));
         return choices
           ? <ChoiceRow key={key} label={label} value={shown} choices={choices} placeholder={t("workflows.choose")} hint={schema?.description} onChange={(text) => put(key, text)} />
-          : <AreaRow key={key} label={label} rows={2} value={shown} hint={schema?.description} references={refs} onChange={(text) => put(key, text)} />;
+          : <AreaRow key={key} label={label} rows={2} value={shown} hint={schema?.description} references={refs}
+              same={schema?.type === "number" || schema?.type === "integer" ? sameNumber : undefined} onChange={(text) => put(key, text)} />;
       })}
       <TextRow label={t("workflows.field.timeout")} value={fieldText(step.fields, "timeout") ?? ""} placeholder="1m" onChange={(value) => set({ timeout: value || undefined })} />
     </>

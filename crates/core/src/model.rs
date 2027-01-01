@@ -394,6 +394,10 @@ pub struct TaskSummary {
     pub source: Option<WorkItemRef>,
     #[serde(default)]
     pub preset_id: Option<Uuid>,
+    /// Conta do Claude Code em que rodou: se faltou login, é nela que o usuário entra.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub account: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -458,6 +462,14 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub meter: Option<SessionMeter>,
+    /// Parou no limite do plano e continua sozinha quando ele renovar (ADR 0106).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub limit_resume: Option<LimitResume>,
+    /// O que os avisos ao agent comparam e já disseram (ADR 0105).
+    #[serde(default, skip_serializing_if = "is_default")]
+    #[ts(optional, as = "Option<crate::turn_notes::TurnMarks>")]
+    pub marks: crate::turn_notes::TurnMarks,
     /// O provedor do modelo falhou e a CLI está tentando de novo. Some quando o trabalho continua ou o turno acaba.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -509,6 +521,14 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<crate::questions::AgentQuestion>>")]
     pub questions: Vec<crate::questions::AgentQuestion>,
+    /// As tarefas que o agent sugeriu ao usuário (`suggest_task`). Gravadas só por [`crate::Store::update_task`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<crate::suggestions::TaskSuggestion>>")]
+    pub suggestions: Vec<crate::suggestions::TaskSuggestion>,
+    /// O fecho do último trabalho (`wrap_up`). Gravado só por [`crate::Store::update_task`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub wrap_up: Option<crate::suggestions::WrapUp>,
     /// Os painéis que o usuário já respondeu, para o app os mostrar travados. Gravados só por [`crate::Store::update_task`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<crate::panels::PanelAnswer>>")]
@@ -547,6 +567,20 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub terminal: Option<TerminalOrigin>,
+}
+
+/// A volta marcada de uma conversa que parou no limite do plano.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct LimitResume {
+    pub at: DateTime<Utc>,
+    /// Qual volta seguida esta é, sem uma mensagem do usuário no meio, e quantas cabem.
+    pub attempt: u32,
+    pub max: u32,
+    /// O usuário a pediu nesta conversa: vale mesmo com a opção geral desligada.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub asked: bool,
 }
 
 /// A sessão do terminal de onde uma tarefa saiu.
@@ -588,6 +622,11 @@ fn is_option(line: &str, letter: char) -> bool {
 }
 
 impl Task {
+    /// A tarefa trabalha, ou o último turno acabou desde `since`.
+    pub(crate) fn active_since(&self, since: DateTime<Utc>) -> bool {
+        !self.status.is_idle() || self.finished_at.unwrap_or(self.created_at) >= since
+    }
+
     /// O que o agent espera saber do usuário, com o turno acabado: a pergunta aberta mais antiga ou o fim que é a pergunta.
     pub fn asked(&self) -> Option<&str> {
         let summary = self.summary.as_deref().filter(|s| asks_question(s));
@@ -644,17 +683,23 @@ impl Task {
     }
 
     /// Está na fila sem nunca ter aberto a CLI e, por ser agendada, subtarefa ou de um terminal, volta a esperar
-    /// depois de um reinício. A mensagem mandada a uma agendada cancelada não: o que voltaria é o pedido original.
+    /// depois de um reinício. Quem já recebeu outra mensagem não (uma cancelada na fila que o usuário retomou): o que
+    /// voltaria é o pedido original.
     pub(crate) fn waits_again(&self) -> bool {
         self.status == TaskStatus::Queued
             && self.started_at.is_none()
-            && ((self.spec.start_at.is_some() && self.turns == 1) || self.parent_id.is_some() || self.terminal.is_some())
+            && self.turns == 1
+            && (self.spec.start_at.is_some() || self.parent_id.is_some() || self.terminal.is_some())
     }
 
     /// Raiz da árvore de delegação a que a tarefa pertence.
     pub fn root(&self) -> Uuid {
         self.root_id.unwrap_or(self.id)
     }
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 fn one() -> u32 {
@@ -701,8 +746,9 @@ pub enum WaitReason {
     Paused,
     /// Subtarefa esperando vaga na árvore, ou tarefa de terminal no projeto (`AV_MAX_SUBTASKS`).
     Subtask,
-    /// Rodando: o turno da CLI acabou, mas um comando em segundo plano que ela abriu continua vivo, e o
-    /// trabalho só assenta quando ele acabar (sessão viva do Claude Code, ADR 0028).
+    /// Rodando: o agent está livre e só espera o que deixou rodando. Ou o turno da CLI acabou com um comando em segundo
+    /// plano vivo, e o trabalho só assenta quando ele acabar (ADR 0028), ou o turno segue aberto e o agent não faz mais
+    /// nada até o comando acabar (Oh My Pi, scripts do Claude Code).
     Background,
     /// Rodando: a CLI espera a resposta do usuário a uma pergunta (ADR 0030). O tempo máximo do
     /// turno (`timeout_secs`) não corre enquanto isso.

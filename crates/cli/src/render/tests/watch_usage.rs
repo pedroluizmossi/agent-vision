@@ -250,7 +250,16 @@ fn ps_marca_a_causa_da_falha() {
 }
 
 #[test]
-fn causa_da_falha_diz_o_que_fazer() {
-    assert!(failure_hint(av_core::FailureKind::RateLimit).contains("mais tarde"));
-    assert!(failure_hint(av_core::FailureKind::Timeout).contains("--timeout"));
+fn doctor_mostra_cada_problema_com_o_que_resolve() {
+    use av_core::problems::ProblemReport;
+    assert_eq!(problems_text(&ProblemReport::default()), "tudo certo");
+    let report: ProblemReport = serde_json::from_value(serde_json::json!({ "checked_at": null, "problems": [
+        { "id": "no_cli", "severity": "error", "kind": "no_cli", "text": "nenhuma CLI de agent encontrada", "remedies": [] },
+        { "id": "task_failed:x", "severity": "warning", "kind": "task_failed", "task": "3f2a1b9c-0000-0000-0000-000000000000", "title": "Loja",
+          "agent": "codex", "cause": "auth", "interrupted": false, "text": "a tarefa \"Loja\" falhou",
+          "remedies": [{ "action": "login", "command": "codex login" }, { "action": "retry" }] },
+    ] }))
+    .unwrap();
+    let text = strip(&problems_text(&report));
+    assert_eq!(text, "erro   nenhuma CLI de agent encontrada\naviso  a tarefa \"Loja\" falhou\n       → rodar `codex login` num terminal\n       → av retry 3f2a1b9c\n");
 }

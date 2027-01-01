@@ -77,8 +77,9 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
+let queryClient: QueryClient;
 function renderApp() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter(createMemoryHistory({ initialEntries: ["/"] }));
   render(
     <QueryClientProvider client={queryClient}>
@@ -284,6 +285,27 @@ test("precisa de atenção mostra falhas e revisões pendentes com o motivo e a 
   await waitFor(() => expect(reviewSpy).toHaveBeenCalledWith(review.id));
 });
 
+test("o pedido de um bot vem primeiro em Sua atenção, e a entrega dele não aparece duas vezes", async () => {
+  const run: Task = { ...created, id: "11111111-2222-3333-4444-555555555555", status: "review", cwd: "/home/dev/app", title: "Cuida do CI: app#12",
+    summary: "Achei a causa.", finished_at: "2026-11-24T00:10:00Z", meta: { "bot.id": "b1", "bot.name": "Cuida do CI" },
+    worktree: { path: "/wt", branch: "av/11111111", state: "active" } as Task["worktree"] };
+  const failed: Task = { ...created, id: "22222222-2222-3333-4444-555555555555", status: "failed", title: "Migrar o banco", finished_at: "2026-11-24T00:20:00Z" };
+  vi.spyOn(api, "dashboardTasks").mockResolvedValue([failed, run]);
+  vi.spyOn(api, "approvals").mockResolvedValue([{ task: run, actions: [{ id: "a1", task_id: run.id, tool: "task_delegate", summary: "Delegar em app: Corrija o login",
+    arguments: {}, state: "pending", guarded: false, created_at: "2026-11-24T00:09:00Z" }] }]);
+  renderApp();
+  const now = within(await screen.findByRole("region", { name: "Agora" }));
+  const row = within((await now.findByText("Delegar em app: Corrija o login")).closest("li")!);
+  expect(row.getByText("Espera a sua aprovação")).toBeTruthy();
+  expect(row.getByRole("link", { name: "Ver pedido" }).getAttribute("href")).toContain(run.id);
+  // Uma linha por tarefa, com o pedido antes da falha, e nada a dispensar nele.
+  expect(now.getAllByRole("link", { name: /^Abrir/ }).map((link) => link.textContent)).toEqual(["Cuida do CI: app#12", "Migrar o banco"]);
+  expect(row.queryByRole("button", { name: /Dispensar/ })).toBeNull();
+  fireEvent.click(now.getByRole("button", { name: "Dispensar tudo" }));
+  await waitFor(() => expect(now.queryByText("Migrar o banco")).toBeNull());
+  expect(now.getByText("Delegar em app: Corrija o login")).toBeTruthy();
+});
+
 test("a entrada conserva o texto ao trocar de modo e esconde as opções extras", async () => {
   renderApp();
   const box = within(await screen.findByRole("region", { name: "Em que vamos trabalhar?" }));
@@ -387,4 +409,33 @@ test("permite dispensar itens de atenção individualmente ou todos e restaurar"
 
   const restored = within(await screen.findByRole("region", { name: "Sua atenção" }));
   expect(restored.getAllByRole("listitem")).toHaveLength(2);
+});
+
+// Cada linha lê o diff da própria tarefa: com todas desenhadas, a abertura fazia um pedido por tarefa à espera.
+test("Sua atenção mostra 20 de início, conta todas e traz o resto por um botão", async () => {
+  const failed = Array.from({ length: 45 }, (_, i): Task => ({
+    ...created, id: `falha-${i}`, title: `Tarefa ${i}`, status: "failed", finished_at: "2026-11-24T00:00:00Z",
+  }));
+  vi.spyOn(api, "dashboardTasks").mockResolvedValue(failed);
+  renderApp();
+  const attention = within(await screen.findByRole("region", { name: "Sua atenção" }));
+  const rows = () => attention.getAllByRole("link", { name: /Tarefa \d+/ }).length;
+  expect(rows()).toBe(20);
+  expect(attention.getByText("45")).toBeTruthy();
+  fireEvent.click(attention.getByRole("button", { name: "Mostrar mais 20" }));
+  expect(rows()).toBe(40);
+  fireEvent.click(attention.getByRole("button", { name: "Mostrar mais 5" }));
+  expect(rows()).toBe(45);
+  expect(attention.queryByRole("button", { name: /Mostrar mais/ })).toBeNull();
+});
+
+test("o desempenho dos agents continua quando uma releitura do uso falha", async () => {
+  renderApp();
+  const perf = within(await screen.findByRole("region", { name: "Desempenho dos agents" }));
+  await perf.findByRole("list", { name: "Por agent" });
+  vi.mocked(api.usage).mockRejectedValue(new Error("daemon reiniciando"));
+  await act(async () => { await queryClient.invalidateQueries({ queryKey: ["usage"] }); });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(perf.queryByRole("alert")).toBeNull();
+  expect(perf.getByRole("list", { name: "Por agent" })).toBeTruthy();
 });

@@ -383,15 +383,17 @@ impl Manager {
     }
 
     /// As skills com o que a tela de configurações mostra: se a cópia foi editada depois de importada, como
-    /// está a pasta da CLI de onde veio e quais presets e projetos a citam. Lê as pastas e calcula hashes.
+    /// está a pasta da CLI de onde veio e quais presets, projetos e espaços a citam. Lê as pastas e calcula hashes.
     pub fn skills_detailed(&self) -> Result<Vec<Skill>> {
         let mut list = self.all_skills()?;
         let presets = self.inner.store.list_presets()?;
         let projects = self.inner.store.list_projects()?;
+        let workspaces = self.workspaces()?;
         let library = self.skill_library();
         for skill in &mut list {
             skill.presets = presets.iter().filter(|p| p.skills.contains(&skill.name)).map(|p| p.name.clone()).collect();
             skill.projects = projects.iter().filter(|p| p.skills.contains(&skill.name)).map(|p| p.name.clone()).collect();
+            skill.workspaces = workspaces.iter().filter(|w| w.skills.contains(&skill.name)).map(|w| w.name.clone()).collect();
             let Some(source) = &skill.source else { continue };
             skill.edited = library.hash(&skill.name).is_ok_and(|h| h != source.hash);
             // Quem diz se há versão nova é a loja.
@@ -810,7 +812,10 @@ mod tests {
         assert!(skill.everywhere && skill.description == "Revisa.");
         assert!(matches!(m.save_skill("nao-existe", None, None), Err(ManagerError::SkillNotFound(_))));
         let preset = m.create_preset(PresetInput { skills: vec!["revisar".into()], ..preset_input("R") }).unwrap();
+        let space = m.save_workspace(None, crate::Workspace { name: "Loja".into(), skills: vec!["revisar".into()], ..Default::default() }).unwrap();
+        assert_eq!(m.skill("revisar").unwrap().workspaces, ["Loja"]);
         m.delete_skill("revisar").unwrap();
+        assert!(m.workspaces().unwrap().iter().find(|w| w.id == space.id).unwrap().skills.is_empty());
         assert!(m.presets().unwrap().iter().find(|p| p.id == preset.id).unwrap().skills.is_empty());
         assert!(m.skills().unwrap().is_empty());
     }

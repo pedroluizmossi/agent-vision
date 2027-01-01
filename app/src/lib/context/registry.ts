@@ -1,5 +1,6 @@
 import type { Bot, ContextRef } from "@/api";
 import { matchScore, rankFiles } from "@/lib/file-match";
+import { textMatcher } from "@/lib/text-search";
 
 export type ContextOption = { ref: ContextRef; label: string; chat?: boolean };
 type Scope = { files: string[]; folders: string[]; bots?: Bot[]; options?: ContextOption[] };
@@ -33,8 +34,8 @@ const sources: Source[] = [
     id: "bots",
     label: "bots.mention.bots",
     search({ bots }, query) {
-      const q = query.trim().toLowerCase();
-      return (bots ?? []).filter(bot => bot.name.toLowerCase().includes(q)).map(bot => ({ kind: "bot", bot }));
+      const matches = textMatcher(query);
+      return (bots ?? []).filter(bot => matches(bot.name)).map(bot => ({ kind: "bot", bot }));
     },
   },
   {
@@ -63,6 +64,7 @@ function key(choice: Choice) {
 
 export function contextGroups(scope: Scope, query: string) {
   const q = query.trim().toLowerCase();
+  const matches = textMatcher(query);
   const groups = sources.map(({ id, label, search }) => ({
     id,
     label,
@@ -73,7 +75,7 @@ export function contextGroups(scope: Scope, query: string) {
   function priority({ items }: (typeof groups)[number]) {
     const first = items[0].choice;
     if (first.kind === "bot") return Number.MAX_VALUE;
-    if (first.kind === "context") return q && first.option.label.toLowerCase().includes(q) ? 300 : 0;
+    if (first.kind === "context") return q && matches(first.option.label) ? 300 : 0;
     return q ? matchScore(first.path, q) ?? 0 : 0;
   }
   return groups.sort((a, b) => priority(b) - priority(a));

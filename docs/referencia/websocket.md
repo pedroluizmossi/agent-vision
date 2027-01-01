@@ -46,8 +46,18 @@ menos os `task_partial`. Cada `watch` substitui a lista inteira. O daemon respon
 Com isso o cliente busca o que foi gravado antes de passar a recebê-las
 (`GET /api/tasks/{id}/events?after=`). O app manda a lista das tarefas com a conversa ou a atividade
 recente no cache do Query e a refaz quando uma entra ou sai (`useDaemonSync` em `app/src/lib/daemon/realtime.ts`).
-Um id inválido na lista é ignorado, e os outros valem. Uma mensagem de texto que não seja um `watch` válido é
-ignorada inteira.
+Um id inválido na lista é ignorado, e os outros valem.
+
+### `presence`: se há alguém olhando
+
+```json
+{ "kind": "presence", "looking": true }
+```
+
+O app diz quando a janela passa a ser vista e usada, e quando deixa de ser (`app/src/lib/presence.ts`). Sem nenhuma conexão com `looking: true`, o daemon
+[lê menos as fontes de fora](ambiente.md) (`AV_IDLE_WATCH_FACTOR`). A conexão que fecha deixa de contar. Só vale com o token mestre, e não há resposta.
+
+Uma mensagem de texto que não seja um `watch` nem uma `presence` válida é ignorada inteira.
 
 Cada mensagem tem `kind` e, quando há dados, `data`:
 
@@ -63,16 +73,21 @@ Cada mensagem tem `kind` e, quando há dados, `data`:
 | `task_deleted` | o id da tarefa | A tarefa foi apagada. |
 | `task_note` | `{parent, child}` | Uma subtarefa avisou quem a delegou (`notify_parent` ou `report_finding`). O cliente relê `GET /api/tasks/{id}/notes` das duas. |
 | `task_watches` | `{task_id}` | As [esperas](../guias/orquestracao.md#esperar-algo-que-não-foi-delegado) de uma conversa mudaram. O cliente relê `GET /api/tasks/{id}/watches`. Um turno que abre ou acaba também as muda, e aí só vem o `task_updated`. |
+| `assistant_actions` | `{task_id}` | Um pedido do assistente, de uma orquestração direta ou de um bot foi criado ou respondido. O cliente relê `GET /api/tasks/{id}/assistant/actions` e `GET /api/approvals`. O vencimento não avisa: ele aparece na leitura seguinte. Só para o token mestre. |
+| `task_commands` | `{task_id}` | Um [comando executado pela conversa](../guias/app/terminais.md#executar-um-comando-da-conversa) andou: saída nova, fim, envio. No máximo a cada 80 ms. O cliente relê `GET /api/tasks/{id}/commands`. Só para o token mestre. |
 | `workflows_changed` | (nenhum) | Um workflow foi criado, salvo ou apagado. Só a quem tem `workflows:read`. |
 | `workflow_run_changed` | `{run, notice?}` | Uma execução de workflow andou. `notice` (`{workflow, status, detail}`) vem quando ela espera uma resposta ou acaba. Só a quem tem `workflows:read`. |
 | `projects_changed` | (nenhum) | Projetos cadastrados, editados, pausados ou removidos. |
 | `presets_changed` | (nenhum) | Presets criados, editados ou apagados. |
-| `limits_updated` | `AgentLimits` `{agent, account?, limits, plan?, updated_at}` | Um agent informou novos limites de uso do plano. |
+| `bots_changed` | (nenhum) | Um [bot](../guias/app/bots.md) ou um vínculo foi criado, editado ou apagado, por qualquer cliente. O cliente relê `GET /api/bots`. Só para o token mestre. |
+| `limits_updated` | `AgentLimits` `{agent, account?, limits, plan?, updated_at}` | Um agent informou novos limites de uso do plano. Só a quem tem `stats:read`. |
 | `panels_changed` | (nenhum) | A opção de [painéis](paineis.md) mudou. O cliente relê `GET /api/system`. Só para o token mestre. |
+| `preferences_changed` | (nenhum) | As [preferências para os agents](../guias/app/delegar.md#preferências-para-os-agents) mudaram. O cliente relê `GET /api/preferences`. Só para o token mestre. |
 | `run_defaults_changed` | (nenhum) | Os [padrões de execução](api-rest.md#padroes-de-execucao) mudaram. O cliente relê `GET /api/run-defaults` e `GET /api/run-choice`. Só para o token mestre. |
 | `subtask_limits_changed` | (nenhum) | Os [limites de subtarefas](configuracoes-do-app.md#limites-de-subtarefas) mudaram. O cliente relê `GET /api/system`. Só para o token mestre. |
-| `sessions_changed` | `[{agent, id, root?}]` | Sessões locais das CLIs que ganharam conteúdo na última passada do indexador. `root` aparece numa sessão filha: é o ancestral da lista onde o uso dela soma (estatísticas e comunicação mudam lá também). |
-| `services_changed` | (nenhum) | Configuração (criar, editar, apagar, projeto removido) ou estado de execução de um serviço. O cliente relê a lista. |
+| `sessions_changed` | `[{agent, id, root?}]` | Sessões locais das CLIs que ganharam conteúdo na última passada do indexador. `root` aparece numa sessão filha: é o ancestral da lista onde o uso dela soma (estatísticas e comunicação mudam lá também). Só a quem tem `stats:read`. |
+| `services_changed` | (nenhum) | Configuração (criar, editar, apagar, projeto removido) ou estado de execução de um serviço. O cliente relê a lista. Só para o token mestre. |
+| `work_watch_changed` | `{changes}` | A vigia dos work items leu as fontes, ou o usuário viu um item. `changes` traz só o que mudou agora; o cliente relê `GET /api/work-watch`. Só a quem tem `work_items:read`. |
 | `service_suggestions_changed` | `{project_id}` | Uma preparação terminou e pode ter alterado arquivos do projeto, inclusive se falhou ou foi interrompida. O cliente atualiza as sugestões desse projeto. Só para o token mestre. |
 | `job_changed` | um [job](api-rest.md#jobs) | Um job começou, andou (no máximo a cada 400 ms), recebeu pedido de cancelamento ou terminou. Vai só a quem alcança o job: os de hoje são só do token mestre. |
 | `plugins_changed` | (nenhum) | Um plugin subiu, caiu, parou ou foi bloqueado (estado de execução). O cliente relê `GET /api/plugins`. Ver [Plugins](../guias/plugins.md#estados-de-execução). |
@@ -99,7 +114,8 @@ Um `TaskEvent` é `{task_id, seq, ts}` mais os campos do evento, achatados, com 
 | `compacted` | `trigger?`, `before?`, `after?`, `duration_ms?` | A CLI resumiu a conversa para caber no contexto, com os tokens de antes e de depois (`trigger`: `manual` ou `auto`). O Claude Code informa tudo, o Oh My Pi só o tamanho anterior, o Codex só que aconteceu, e do Antigravity o agent-vision não lê esse aviso. |
 | `retry` | `attempt?`, `max?`, `delay_ms?`, `reason?` | O provedor do modelo falhou e a CLI vai tentar de novo. |
 | `context` | `used`, `window?` | Quanto da janela do modelo a conversa ocupa, uma vez por turno, no fim dele. |
-| `user_message` | `text`, `attachments?` | Instrução enviada ao agent: a inicial ou uma continuação. `attachments` lista os arquivos anexados `{name, path, mime}`. |
+| `user_message` | `text`, `attachments?`, `from?`, `author?` | Instrução enviada ao agent: a inicial ou uma continuação. `attachments` lista os arquivos anexados `{name, path, mime}`. `from`: a tarefa que delegou esta, quando foi ela que mandou. `author`: quem a escreveu, se foi o Assistente ou um bot, `{kind: "assistant" \| "bot" \| "other", task, name, approved}` (`task`: a conversa ou execução de origem; `approved`: o usuário aprovou o envio). Sem `author`, foi o usuário, um agendamento, a API ou uma versão que não gravava o autor. |
+| `turn_notes` | `notes` | O que o daemon contou ao agent junto da mensagem de cima ([avisos ao agent](../guias/app/tarefa.md#avisos-ao-agent)): uma lista com `kind` `pull_merged` (`repo`, `number`, `branch`, `worktree`), `branch_changed` (`from`, `to`), `shared_folder` (`tasks: [{id, title}]`), `interrupted` (`commands`) ou `mcp_down` (`servers: [{name, error?}]`). |
 | `delivery` | `items` | O daemon abriu o turno para entregar o resultado de subtarefas: `[{delivery, child, status, summary}]` (`status` nulo: apagada). Não é mensagem do usuário. |
 | `cli_turn` | `summary?` | A CLI abriu um turno sozinha, sem mensagem: um comando que ela deixou em segundo plano acabou (`summary`: o aviso dele). Só na [sessão viva](../conceitos/ciclo-da-tarefa.md#sessão-viva); vai no lugar do `user_message`. |
 | `notice` | `text` | Aviso do daemon sobre o processo da sessão viva: o turno rodou no modo por turno (e por quê), um comando em segundo plano foi encerrado, ou a CLI não aceitou a mudança de esforço. |
@@ -142,6 +158,12 @@ conversas em cache precisam dessa busca. Um `task_event` com o próximo `seq` en
 na sequência aciona a mesma busca pelo cursor. Se ela falhar ou devolver uma sequência incompleta,
 o app tenta reler a conversa inteira. As mensagens perdidas somam em `bus_lagged` de `GET /api/health` (**Atualizações
 perdidas** na aba **Sistema**).
+
+### Fim da conexão
+
+O daemon que para a pedido (`av daemon stop`, `SIGTERM`, `POST /api/shutdown`) encerra as tarefas e os serviços e só então fecha a
+conexão, com o código `1001`. Sem ele, o daemon caiu ou a conexão se perdeu. O app usa a diferença para abrir de novo, sozinho, só o
+[daemon dele que caiu](../comecar/daemon-e-app.md#se-o-daemon-cair).
 
 ## Terminais e serviços
 

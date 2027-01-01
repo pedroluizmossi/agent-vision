@@ -11,7 +11,7 @@ import { attachToCompose, getActiveCompose } from "@/lib/mcp-apps";
 export function RecordingBar({ recording, gif, onDone }: { recording: Recording; gif: Blob; onDone: () => void }) {
   const { t } = useTranslation();
   const [url, setUrl] = useState<string>();
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<"noConversationRecording" | "recordingRefused">();
   useEffect(() => {
     const next = URL.createObjectURL(gif);
     setUrl(next);
@@ -20,7 +20,7 @@ export function RecordingBar({ recording, gif, onDone }: { recording: Recording;
   const attach = () => {
     const compose = getActiveCompose();
     if (compose && attachToCompose(compose, [new File([gif], recording.name, { type: "image/gif" })])) onDone();
-    else setFailed(true);
+    else setFailed(compose ? "recordingRefused" : "noConversationRecording");
   };
   return (
     <div role="group" aria-label={t("nativeBrowser.recording")} className="border-line bg-muted/40 flex flex-wrap items-center gap-2 border-b px-2 py-1.5">
@@ -35,7 +35,7 @@ export function RecordingBar({ recording, gif, onDone }: { recording: Recording;
           <XIcon aria-hidden className="size-3.5" />
         </Button>
       </span>
-      {failed && <p role="alert" className="text-failed w-full text-xs">{t("nativeBrowser.noConversationRecording")}</p>}
+      {failed && <p role="alert" className="text-failed w-full text-xs">{t(`nativeBrowser.${failed}`)}</p>}
     </div>
   );
 }

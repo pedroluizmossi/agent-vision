@@ -37,7 +37,8 @@ export function useTurnLine(task: Task, messages: ReadonlyArray<UIMessage>, part
 
 /** O que a conversa deixa de repetir, porque a linha já mostra. */
 export function useCallInLine(line: TurnStatus | null): CallInLine {
-  const call = line?.kind === "tool" ? line.id : null;
-  const busy = line?.kind === "tool" || line?.kind === "working";
+  const call = line?.kind === "tool" ? line.id : line?.kind === "background" ? line.call?.id ?? null : null;
+  // Com o agent livre, **Trabalhando…** na conversa diria o contrário da linha.
+  const busy = line?.kind === "tool" || line?.kind === "working" || line?.kind === "background";
   return useMemo(() => ({ call, busy }), [call, busy]);
 }

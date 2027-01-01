@@ -20,6 +20,7 @@ pub(super) mod jobs;
 pub(super) mod mcp_apps;
 pub(super) mod panels;
 pub(super) mod plugins;
+pub(super) mod preferences;
 pub(super) mod presets;
 pub(super) mod schedules;
 pub(super) mod projects;
@@ -46,9 +47,16 @@ struct BaseQuery {
     path: String,
 }
 
+impl BaseQuery {
+    /// O git não lê um caminho com NUL, e a falha dele sairia como 500: é pedido errado (400), como em `/file`.
+    fn check(&self) -> Option<Response> {
+        self.path.contains('\0').then(|| error(StatusCode::BAD_REQUEST, "caminho de arquivo inválido"))
+    }
+}
+
 /// Pastas dos projetos cadastrados: só sessões dentro delas são lidas.
-fn project_paths(s: &AppState) -> Result<Vec<String>, ManagerError> {
-    Ok(s.manager.projects()?.into_iter().map(|p| p.path).collect())
+async fn project_paths(s: &AppState) -> Result<Vec<String>, ManagerError> {
+    blocking(&s.manager, |m| Ok(m.projects()?.into_iter().map(|p| p.path).collect())).await
 }
 
 // ------------------------------------------------------------------- helpers
@@ -60,7 +68,8 @@ pub(crate) async fn blocking<T: Send + 'static>(
     f: impl FnOnce(&Manager) -> Result<T, ManagerError> + Send + 'static,
 ) -> Result<T, ManagerError> {
     let manager = manager.clone();
-    tokio::task::spawn_blocking(move || f(&manager))
+    let origin = av_core::origin::current();
+    tokio::task::spawn_blocking(move || av_core::origin::sync_scope(origin, || f(&manager)))
         .await
         .unwrap_or_else(|e| Err(ManagerError::Internal(anyhow::anyhow!("consulta interrompida: {e}"))))
 }
@@ -68,9 +77,17 @@ pub(crate) async fn blocking<T: Send + 'static>(
 /// Roda um trabalho síncrono (disco, processo, SQLite fora do `Manager`) no pool de bloqueio. A tarefa
 /// interrompida (pânico) vira `500` aqui, num lugar só.
 pub(crate) async fn off_runtime<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, ApiError> {
-    tokio::task::spawn_blocking(f)
+    let origin = av_core::origin::current();
+    tokio::task::spawn_blocking(move || av_core::origin::sync_scope(origin, f))
         .await
         .map_err(|e| error(StatusCode::INTERNAL_SERVER_ERROR, &format!("consulta interrompida: {e}")).into())
+}
+
+/// Roda `work` até o fim mesmo se o cliente fechar a conexão, para o que não pode parar no meio.
+pub(crate) async fn to_the_end<T: Send + 'static>(work: impl Future<Output = T> + Send + 'static) -> Result<T, ApiError> {
+    tokio::spawn(av_core::origin::carry(work))
+        .await
+        .map_err(|e| error(StatusCode::INTERNAL_SERVER_ERROR, &format!("a operação falhou: {e}")).into())
 }
 
 /// Erro de um handler, já como a resposta que vai ao cliente: deixa os handlers usarem `?`. Cada `From`
@@ -141,6 +158,7 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
         | ManagerError::SkillNotFound(_)
         | ManagerError::BotNotFound(_)
         | ManagerError::ScheduleNotFound(_)
+        | ManagerError::PreferenceNotFound(_)
         | ManagerError::WorkflowNotFound(_) => {
             StatusCode::NOT_FOUND
         }
@@ -172,4 +190,27 @@ pub(crate) fn error(status: StatusCode, message: &str) -> Response {
 /// não pode servir de atalho para isso. `touches` diz se o pedido escolhe alguma.
 pub(crate) fn tools_need_master(caller: &crate::scopes::Caller, touches: bool) -> Option<Response> {
     (touches && !caller.is_master()).then(|| crate::scopes::forbidden("só o token mestre escolhe conexões, skills e a recusa de provedor externo"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn o_pool_de_bloqueio_mantem_a_origem_do_pedido() {
+        use av_core::{origin, plugin_usage::UsageOrigin};
+        let seen = origin::scope(UsageOrigin::Agent, async { off_runtime(origin::current).await.ok() }).await;
+        assert_eq!(seen, Some(UsageOrigin::Agent));
+    }
+
+    #[tokio::test]
+    async fn quem_desconecta_no_meio_nao_interrompe_a_operacao() {
+        let (done, finished) = tokio::sync::oneshot::channel();
+        let work = to_the_end(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            done.send(()).unwrap();
+        });
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(10), work).await.is_err());
+        tokio::time::timeout(std::time::Duration::from_secs(5), finished).await.unwrap().expect("a operação parou no meio");
+    }
 }

@@ -4,12 +4,13 @@ export type LineDiff = { lines: string[]; added: number; removed: number };
 /** Acima disto (linhas de um lado vezes as do outro, fora o começo e o fim iguais), o meio vira troca inteira. */
 const MAX_CELLS = 250_000;
 
-const split = (text: string) => (text ? text.split("\n") : []);
+// O `\n` do fim fecha a última linha, não abre outra: contra o nada, "a\n" é uma linha só, como no git.
+const split = (text: string, other: string) => (text ? (other ? text : text.replace(/\n$/, "")).split("\n") : []);
 
 /** Compara dois trechos por linha (a maior subsequência comum): o que não mudou fica como contexto. */
 export function lineDiff(before: string, after: string): LineDiff {
-  const old = split(before);
-  const now = split(after);
+  const old = split(before, after);
+  const now = split(after, before);
   let start = 0;
   while (start < old.length && start < now.length && old[start] === now[start]) start++;
   let end = 0;

@@ -12,8 +12,8 @@ mostram a ajuda de cada comando.
 - **IDs aceitam prefixo.** `av logs 1f81` procura por esse começo de ID em todas as tarefas da lista
   padrão. Se houver mais de uma correspondência, use um prefixo mais longo. Chats do painel podem ser
   acessados pelo UUID completo.
-- **Tempo** em `--timeout` e `--since`: `90s`, `30m`, `2h`, ou só o número (minutos). Entre 1 segundo e
-  24 horas; `--since` também aceita dias (`7d`), até 365.
+- **Tempo** em `--timeout` e `--since`: `90s`, `30m`, `2h`, `1h30m`, ou só o número (minutos). Entre 1 segundo e
+  24 horas; `--since` também aceita dias (`7d`, `1d12h`), até 365.
 - **Endereço do daemon:** `--addr` ou `AV_ADDR`, padrão `127.0.0.1:7317`. Um daemon desta máquina é chamado
   direto, sem o proxy de `http_proxy`.
 - **Daemon:** `av daemon` sobe o daemon em primeiro plano; `av daemon stop`, `status` e `restart` cuidam
@@ -27,10 +27,10 @@ mostram a ajuda de cada comando.
 
 `--json` é global e vale em qualquer posição (`av --json ps` ou `av ps --json`). Ele muda a saída de:
 
-`run`, `ps`, `show`, `wait`, `tree`, `diff`, `logs`, `kill`, `start`, `rm`, `send`, `retry`, `merge`,
-`discard`, `watch`, `usage`, `agents`, `presets`, `models`,
+`run`, `ps`, `show`, `wait`, `tree`, `diff`, `logs`, `kill`, `start`, `rm`, `send`, `answer`, `retry`, `merge`,
+`discard`, `watch`, `usage`, `agents`, `doctor`, `presets`, `models`,
 `projects`, `pause`, `resume`, `prune`, `search`, `pin`, `unpin`, `note`,
-`label`, `comment`, `config import`, `favorites` e `plugin`.
+`label`, `comment`, `config import`, `favorites`, `workflow` e `plugin`.
 
 - `av logs`, `av run`, `av send` e `av retry` com `-f --json` saem em JSONL: um evento
   por linha até a tarefa terminar.
@@ -50,11 +50,14 @@ av logs 1f81 -f --json | jq .type
 
 ```sh
 av agents                # CLIs suportadas e se estão instaladas
+av doctor                # o que não está bem (CLIs, logins, plugins, tarefas que falharam) e o que resolve
 av models claude         # modelos aceitos em --model e níveis de --effort
 av models codex -r       # consulta a CLI de novo em vez de usar o catálogo guardado pelo daemon
 av presets               # presets de agent que dá para usar em `av run`
 av projects              # projetos cadastrados: começo do id, nome, pasta e estado de pausa
 ```
+
+`av doctor` confere tudo na hora e sai com 1 se há algum erro; só avisos, 0.
 
 Em `av models`, o nível de esforço padrão do modelo aparece com `*`. Presets são criados no app: veja
 [Presets](presets-e-modelos.md). Projetos também são cadastrados pelo
@@ -132,8 +135,9 @@ av run claude "revise o dia" --at 22:00 --daily       # agenda e repete todo dia
 
 - `--after <id>`: a tarefa só começa quando a outra terminar com sucesso.
 - `--at`: horário local. Aceita `22:00` ou `22:00:00` (hoje, ou amanhã se já passou),
-  `2026-11-25 22:00`, `2026-11-25T22:00`, `25/11/2026 22:00` (com segundos opcionais) e RFC 3339. Um
-  horário com data que já passou é erro.
+  `2026-11-25 22:00`, `2026-11-25T22:00`, `25/11/2026 22:00` (com segundos opcionais) e RFC 3339. Com `+`, conta
+  a partir de agora: `+30m`, `+1h30m`, `+2d`. Um horário com data que já passou é erro. A hora que o
+  horário de verão pulou vale como a primeira depois dela.
 - `--daily`: repete todo dia no mesmo horário; exige `--at`.
 
 As regras da fila e da agenda estão em [Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md).
@@ -239,12 +243,27 @@ Espera as tarefas terminarem e imprime o status de cada uma. Código de saída:
 
 Serve para scripts: `av wait 1f81 && av merge 1f81`.
 
+## Workflows
+
+```sh
+av workflow ls                               # a biblioteca, com as entradas de cada um (* nas obrigatórias)
+av workflow run revisar alvo=main -C loja -w # roda no projeto e acompanha até o fim
+av workflow runs --open                      # as execuções que ainda não acabaram
+av workflow show 3c9e                        # os passos, o que falhou e o que espera você
+av workflow resume 3c9e                      # tenta de novo, reaproveitando os passos prontos
+```
+
+Sem `-C`, vale o projeto da pasta atual. Criar e editar um workflow é no app, e é lá que você responde a uma confirmação
+([Workflows](app/workflows.md)).
+
 ## Mexer numa tarefa
 
 ```sh
 av kill 1f81                             # cancela uma tarefa em execução
 av start 1f81                            # tarefa na fila começa já
 av send 1f81 "agora rode os testes" -f   # continua a conversa (retoma a sessão)
+av answer 1f81                           # mostra as perguntas que o agent deixou
+av answer 1f81 b                         # responde com a opção B (ou escreva a resposta)
 av retry 1f81 -f                         # reenvia como tarefa nova, com a mesma especificação
 av rm 1f81                               # apaga uma tarefa parada e o histórico dela
 ```
@@ -416,3 +435,13 @@ av favorites rm 2                        # tira o favorito número 2 da listagem
 ```
 
 São os mesmos favoritos do app.
+
+## Preferências para os agents
+
+```sh
+av preferences                           # o que vai em toda tarefa nova, numerado
+av preferences add "PR com imagens"      # acrescenta uma preferência
+av preferences rm 2                      # apaga a número 2 da listagem
+```
+
+Valem para qualquer agent e projeto (ver [Delegar](app/delegar.md#preferências-para-os-agents)).

@@ -281,6 +281,7 @@ fn by_text(list: &Value, target: &Target, key: &str) -> Option<Value> {
     let sent = |t: &str| {
         let t = t.trim();
         let t = t.strip_prefix(super::omp::NOT_COMMAND).filter(|_| wanted.starts_with('/')).unwrap_or(t);
+        let t = if t.starts_with(wanted) { t } else { crate::model::MessageAuthor::untold(t) };
         t == wanted || (!wanted.is_empty() && t.starts_with(wanted))
     };
     let found: Vec<usize> = (0..list.len()).filter(|i| list[*i]["text"].as_str().is_some_and(sent)).collect();
@@ -448,6 +449,12 @@ mod tests {
         let user = |id: &str, parent: &str, text: Value| json!({ "type": "message", "id": id, "parentId": parent, "message": { "role": "user", "content": text } });
         let list = json!({ "leafId": "b", "entries": [user("a", "raiz", turn("oi")), user("b", "a", turn("/src/a.rs está quebrado"))] });
         assert_eq!(locate(AgentKind::Omp, &list, &target(None, "/src/a.rs está quebrado", 0)), Some(json!("a")));
+        // A do assistente foi à CLI com o aviso de quem a escreveu, e no log só há o texto.
+        let author = crate::model::MessageAuthor { kind: crate::model::AuthorKind::Assistant, task: uuid::Uuid::nil(), name: "Assis\n`tente`".into(), approved: true };
+        let told = author.told("Mescle o site\n\ne avise");
+        assert!(told.starts_with("[agent-vision] Mensagem de `Assis  tente`, o assistente") && told.ends_with("Mescle o site\n\ne avise"), "{told}");
+        let list = json!({ "messages": [{ "text": "oi", "step": 1 }, { "text": told, "step": 5 }] });
+        assert_eq!(locate(AgentKind::Agy, &list, &target(None, "Mescle o site\n\ne avise", 0)), Some(json!(5)));
     }
 
     #[test]

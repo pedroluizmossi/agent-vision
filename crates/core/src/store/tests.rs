@@ -524,6 +524,21 @@ fn busca_ignora_o_resultado_dos_comandos_da_mensagem() {
 }
 
 #[test]
+fn busca_entre_aspas_acha_a_frase_na_ordem() {
+    let store = Store::in_memory().unwrap();
+    for prompt in ["erro de login na tela", "o login deu erro de rede", "tela de loginhos com erro"] {
+        let mut t = task("2026-11-24T10:00:00Z", "codex", None, "completed", 0.0);
+        t.spec.prompt = prompt.into();
+        store.save_task(&t).unwrap();
+    }
+    let found = |query: &str| store.search(query, 10).unwrap().len();
+    assert_eq!((found("erro login"), found("\"erro de login\""), found("\"login\" erro")), (3, 1, 2));
+    // Aspa sem par, ou sem nada dentro, não muda a busca.
+    assert_eq!((found("\"erro de login"), found("\"\" erro"), found("\"\"")), (3, 3, 0));
+    assert_eq!(fts_query("a \"b-c d\" e"), Some("\"a\"* \"b c d\" \"e\"*".into()));
+}
+
+#[test]
 fn busca_acha_prompt_resultado_e_eventos_sem_acento() {
     let store = Store::in_memory().unwrap();
     let mut a = task("2026-11-24T10:00:00Z", "claude_code", None, "running", 0.0);
@@ -1191,4 +1206,77 @@ fn uso_das_ferramentas_soma_as_linhas_antigas_e_as_causas() {
     let one = |outcome| ToolOutcomeCount { outcome, calls: 1 };
     assert_eq!(x.failures, [one(O::ToolError), one(O::Canceled)]);
     assert!(usage[1].waits);
+}
+
+#[test]
+fn filtro_de_texto_ignora_maiusculas_com_acento_e_olha_o_titulo() {
+    let store = Store::in_memory().unwrap();
+    let mut t = task("2026-11-24T10:00:00Z", "codex", None, "completed", 0.0);
+    t.spec.prompt = "Refazer os ÍNDICES da migração em ŁÓDŹ".into();
+    t.title = Some("Faxina de sexta".into());
+    store.save_task(&t).unwrap();
+    let found = |text: &str| {
+        let filter = StoreFilter { text: Some(text.into()), ..Default::default() };
+        store.list_tasks(10, None, &filter).unwrap().len()
+    };
+    assert_eq!(found("índices"), 1);
+    assert_eq!(found("MIGRAÇÃO"), 1);
+    assert_eq!(found("faxina"), 1, "o título");
+    assert_eq!(found("ŁÓDŹ"), 1, "letra que o banco não troca, escrita igual");
+    assert_eq!(found("ausente"), 0);
+}
+
+#[test]
+fn busca_acha_pelo_titulo_tambem_num_banco_de_antes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("av.db");
+    let mut t = task("2026-01-01T00:00:00Z", "codex", None, "completed", 0.);
+    t.title = Some("Faxina de sexta".into());
+    {
+        let store = Store::open(&path).unwrap();
+        // Os gatilhos de antes de o título entrar no índice.
+        store.conn().execute_batch(
+            "DROP TRIGGER search_task_update; DROP TRIGGER search_task_insert;
+             CREATE TRIGGER search_task_insert AFTER INSERT ON tasks BEGIN
+                INSERT INTO search (task_id, seq, kind, text) VALUES (NEW.id, 0, 'task', json_extract(NEW.data, '$.prompt'));
+             END;
+             CREATE TRIGGER search_task_update AFTER UPDATE OF data ON tasks BEGIN SELECT 1; END;",
+        ).unwrap();
+        store.save_task(&t).unwrap();
+        assert!(store.search("faxina", 5).unwrap().is_empty());
+    }
+    for _ in 0..2 {
+        let store = Store::open(&path).unwrap();
+        let found = store.search("faxina", 5).unwrap();
+        assert_eq!((found.len(), found[0].hits.len()), (1, 1));
+    }
+    let store = Store::open(&path).unwrap();
+    t.title = Some("Outro nome".into());
+    store.save_task(&t).unwrap();
+    assert!(store.search("faxina", 5).unwrap().is_empty());
+    assert_eq!(store.search("outro nome", 5).unwrap().len(), 1);
+}
+
+#[test]
+fn consultas_das_worktrees_e_do_uso_das_sessoes_usam_indice() {
+    let store = Store::in_memory().unwrap();
+    let conn = store.read();
+    let uses = |sql: &str, index: &str| {
+        let plan: Vec<String> = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap()
+            .query_map([], |r| r.get::<_, String>(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(plan.iter().any(|step| step.contains(index)), "{index}: {plan:?}");
+    };
+    uses("SELECT data FROM tasks WHERE json_extract(data, '$.worktree.state') = 'active' ORDER BY created_at", "tasks_open_worktree");
+    uses("SELECT data FROM tasks WHERE json_extract(data, '$.worktree.cleanup_pending') = 1 ORDER BY created_at", "tasks_worktree_cleanup");
+    uses("SELECT data FROM tasks WHERE json_extract(data, '$.worktree.commit') IN ('a', 'b')", "tasks_merge_commit");
+    uses("SELECT rowid FROM usage_observations WHERE source = 'sessions' AND agent = 'codex' AND session_parent = 'a'", "usage_session_parent");
+    uses(
+        "SELECT s.subject FROM session_files t CROSS JOIN usage_observations s ON s.session_parent = t.id WHERE s.source = 'sessions' AND s.agent = 'codex'",
+        "usage_session_parent",
+    );
 }

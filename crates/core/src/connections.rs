@@ -208,7 +208,7 @@ pub fn valid_name(name: &str) -> bool {
 }
 
 /// Nome de ferramenta citado numa lista: `[A-Za-z0-9_.-]{1,64}`.
-fn valid_tool(name: &str) -> bool {
+pub(crate) fn valid_tool(name: &str) -> bool {
     !name.is_empty() && name.len() <= 64 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
 }
 

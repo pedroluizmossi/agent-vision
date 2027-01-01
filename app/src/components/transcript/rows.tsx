@@ -1,18 +1,27 @@
 // Linhas e divisores da conversa: o que não é mensagem do usuário nem do agent.
 
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useMemo, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { BellIcon, BellRingIcon, ChevronRightIcon, MessageSquareIcon, InboxIcon, InfoIcon, TerminalIcon, WrenchIcon } from "lucide-react";
+import { BellIcon, BellRingIcon, CheckIcon, ChevronRightIcon, ClockIcon, MessageSquareIcon, InboxIcon, InfoIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon, XIcon } from "lucide-react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
-import type { DeliveryItem, DeliveryNote, WatchItem } from "@/api";
+import { AGENT_LABEL, type DeliveryItem, type DeliveryNote, type Task, type TaskStatus, type TurnNote, type WatchItem } from "@/api";
 import { OpenBeside } from "@/components/SubtaskPanel";
+import { conversationRoute } from "@/lib/chats";
 import { cx } from "@/lib/cx";
+import { useProjects, useTask } from "@/lib/daemon";
+import type { DaemonNote } from "@/lib/daemon-notes";
 import { shortId, timeOfDay } from "@/lib/format";
+import { openExternal } from "@/lib/links";
+import { type Outcome, outcomeOf } from "@/lib/outcome";
+import { projectOf } from "@/lib/projects";
+import { taskName } from "@/lib/task-name";
 import type { NoticeLine, TechnicalLine } from "@/lib/transcript";
+import { turnNoteText } from "@/lib/turn-notes";
 import { Markdown } from "@/components/Content";
-import { StatusBadge } from "@/components/StatusBadge";
+import { STATUS_TEXT, StatusBadge } from "@/components/StatusBadge";
 import { Disclosure } from "@/components/Disclosure";
+import { validateRootSearch } from "@/router-search";
 
 /** Onde a conversa continuou: o que vem abaixo foi escrito no terminal, ou voltou a ser do app. */
 export function SectionDivider({ section }: { section: "terminal" | "app" }) {
@@ -107,6 +116,64 @@ export function DeliveryRow({ items, notes = [], taskLabel, taskFace }: {
   );
 }
 
+const OUTCOME_ICON = { approved: CheckIcon, approvedFailed: TriangleAlertIcon, denied: XIcon, expired: ClockIcon };
+
+const isStatus = (status: string | null | undefined): status is TaskStatus => !!status && Object.hasOwn(STATUS_TEXT, status);
+
+/** O fim de um pedido do assistente: o que o clique decidiu, numa linha, com a tarefa que ele abriu ou mudou a um clique. */
+export function OutcomeRow({ note, subject, text }: { note: Exclude<DaemonNote, "answer">; subject: string; text: string }) {
+  const { t } = useTranslation();
+  const Icon = OUTCOME_ICON[note];
+  const outcome = useMemo(() => outcomeOf(text), [text]);
+  // O id pode ser de outra coisa, ou de uma tarefa apagada: só a que o daemon conhece vira link.
+  const task = useTask(outcome.task ?? "").data;
+  return (
+    <Collapsible className="border-line rounded-lg border">
+      <div className="flex items-center">
+        <CollapsibleTrigger className="text-muted-fg hover:text-fg group flex h-auto min-w-0 flex-1 items-center gap-2 border-0 bg-transparent px-3 py-2 text-start text-xs">
+          <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
+          <Icon aria-hidden className={cx("size-3.5 shrink-0", note === "approved" && "text-completed", note === "approvedFailed" && "text-failed")} />
+          <span className="min-w-0 truncate"><span className="font-medium">{t(`conversationNav.note.${note}`)}</span> · {subject}</span>
+        </CollapsibleTrigger>
+        {task && (
+          <Link to={conversationRoute(task)} params={{ taskId: task.id }} search={(s) => s} title={taskName(task)} className="shrink-0 px-3 py-2 text-xs">
+            {t("transcript.outcome.open")}
+          </Link>
+        )}
+      </div>
+      <CollapsiblePanel>
+        <OutcomeDetail outcome={outcome} subject={subject} task={task} failed={note === "approvedFailed"} />
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
+function OutcomeDetail({ outcome, subject, task, failed }: { outcome: Outcome; subject: string; task: Task | null | undefined; failed: boolean }) {
+  const { t } = useTranslation();
+  const projects = useProjects().data ?? [];
+  // O estado é o de agora; o resultado guarda o da hora do clique.
+  const status = task?.status ?? outcome.status;
+  const rows: [string, ReactNode][] = [
+    [t("transcript.outcome.project"), outcome.project ?? (task && projectOf(task.origin_dir ?? task.cwd, projects)?.name)],
+    [t("transcript.outcome.agent"), outcome.agent ?? (task && AGENT_LABEL[task.agent])],
+    [t("transcript.outcome.status"), isStatus(status) ? <StatusBadge status={status} /> : status],
+    ...outcome.fields.map(([name, value]): [string, ReactNode] => [t(`transcript.outcome.field.${name}`, { defaultValue: name.replaceAll("_", " ") }), value]),
+    [t("transcript.outcome.edited"), outcome.edited.join(", ")],
+  ];
+  const shown = rows.filter(([, value]) => value);
+  return (
+    <div className="border-line text-muted-fg flex flex-col gap-2 border-t px-3 py-2 text-xs wrap-anywhere">
+      <p className="whitespace-pre-wrap">{subject}</p>
+      {outcome.text && <p className={cx("whitespace-pre-wrap", failed && "text-failed")}>{outcome.text}</p>}
+      {shown.length > 0 && (
+        <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1">
+          {shown.map(([name, value]) => <Fragment key={name}><dt>{name}</dt><dd className="text-fg">{value}</dd></Fragment>)}
+        </dl>
+      )}
+    </div>
+  );
+}
+
 /** O que a conversa acompanhava aconteceu, e o daemon abriu este turno para contar. */
 export function WatchedRow({ items }: { items: WatchItem[] }) {
   const { t } = useTranslation();
@@ -126,7 +193,9 @@ export function WatchedRow({ items }: { items: WatchItem[] }) {
               <span className="flex min-w-0 items-center gap-2 text-sm">
                 {item.status ? (
                   <Link to="/tasks/$taskId" params={{ taskId: item.target }} search={(s) => s} className="min-w-0 truncate">{item.title}</Link>
-                ) : <span className="min-w-0 truncate">{item.title}</span>}
+                ) : item.pull ? <a href={item.pull} target="_blank" rel="noreferrer" onClick={(e) => { e.preventDefault(); void openExternal(item.pull!); }} className="min-w-0 truncate">{item.title}</a>
+                  : item.workflow ? <Link to="/workflows" search={(s) => ({ ...validateRootSearch(s), tab: "runs", run: item.target })} className="min-w-0 truncate">{item.title}</Link>
+                  : <span className="min-w-0 truncate">{item.title}</span>}
                 <span className="text-muted-fg shrink-0 text-xs">{t(`watch.outcome.${item.outcome}`)}</span>
               </span>
               {item.summary && <Markdown text={item.summary} className="text-muted-fg text-sm" />}
@@ -167,7 +236,22 @@ export function CliTurnRow({ summary }: { summary?: string }) {
   );
 }
 
-/** Aviso do agent-vision no meio do turno (o turno rodou sem a sessão viva, um comando foi encerrado). */
+/** O que o agent-vision contou ao agent junto da mensagem (ADR 0105). */
+export function TurnNotesRow({ notes }: { notes: TurnNote[] }) {
+  const { t } = useTranslation();
+  return (
+    <div className="text-muted-fg flex items-start gap-2 text-xs">
+      <InfoIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+      <div className="min-w-0 break-words">
+        <span className="text-fg/80 font-medium">{t("turnNotes.title")}</span>
+        {notes.length === 1 ? <> · {turnNoteText(notes[0]!)}</> : (
+          <ul className="list-disc ps-4">{notes.map((note, i) => <li key={i}>{turnNoteText(note)}</li>)}</ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** O daemon pediu a correção de um painel: a linha abre os problemas que o agent recebeu. */
 export function PanelFixRow({ fix }: { fix: { problems: string[]; attempt: number; max: number } }) {
   const { t } = useTranslation();
@@ -183,6 +267,7 @@ export function PanelFixRow({ fix }: { fix: { problems: string[]; attempt: numbe
   );
 }
 
+/** Aviso do agent-vision no meio do turno (o turno rodou sem a sessão viva, um comando foi encerrado). */
 export function NoticeRow({ notice }: { notice: NoticeLine }) {
   const { t } = useTranslation();
   return (

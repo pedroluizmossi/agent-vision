@@ -27,9 +27,9 @@ fn event_text() -> String {
 }
 
 const TASK_TEXT: &str = "json_extract(NEW.data, '$.prompt') || ' ' || ifnull(json_extract(NEW.data, '$.role'), '')
-    || ' ' || ifnull(json_extract(NEW.data, '$.summary'), '')";
+    || ' ' || ifnull(json_extract(NEW.data, '$.summary'), '') || ' ' || ifnull(json_extract(NEW.data, '$.title'), '')";
 
-/// Índice FTS5 de tarefas (seq 0: prompt, função e resultado) e eventos, mantido por triggers.
+/// Índice FTS5 de tarefas (seq 0: prompt, função, resultado e título) e eventos, mantido por triggers.
 /// Num banco antigo, a tabela nasce e é preenchida com o que já existe.
 pub(super) fn init_search(conn: &Connection) -> anyhow::Result<()> {
     let exists = has_table(conn, "search")?;
@@ -54,7 +54,7 @@ pub(super) fn init_search(conn: &Connection) -> anyhow::Result<()> {
         [&changed], |row| row.get(0),
     )?;
     if !conditional {
-        tx.execute_batch("DROP TRIGGER IF EXISTS search_task_update")?;
+        tx.execute_batch("DROP TRIGGER IF EXISTS search_task_update; DROP TRIGGER IF EXISTS search_task_insert;")?;
     }
     tx.execute_batch(&format!(
         "CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
@@ -91,21 +91,54 @@ pub(super) fn init_search(conn: &Connection) -> anyhow::Result<()> {
             old(&event_text),
             old(&event_text),
         ))?;
+    } else if !conditional {
+        // Um banco de antes de o título entrar no índice: refaz só a linha das tarefas que têm um.
+        let titled = "ifnull(json_extract(data, '$.title'), '') <> ''";
+        tx.execute_batch(&format!(
+            "DELETE FROM search WHERE seq = 0 AND task_id IN (SELECT id FROM tasks WHERE {titled});
+             INSERT INTO search (task_id, seq, kind, text) SELECT id, 0, 'task', {} FROM tasks WHERE {titled};",
+            TASK_TEXT.replace("NEW.", ""),
+        ))?;
     }
     tx.commit()?;
     Ok(())
 }
 
 /// Transforma o que a pessoa digitou numa consulta FTS5 segura: cada palavra vira um prefixo
-/// entre aspas, todas obrigatórias. `None` se não sobrar palavra.
+/// entre aspas, todas obrigatórias, e o que a pessoa pôs entre aspas, uma frase nessa ordem. `None` se não sobrar palavra.
 pub fn fts_query(text: &str) -> Option<String> {
-    let terms: Vec<String> = text
-        .split(|c: char| !c.is_alphanumeric() && c != '_')
-        .filter(|w| !w.is_empty())
-        .take(12)
-        .map(|w| format!("\"{w}\"*"))
-        .collect();
+    let words = |text: &str| -> Vec<String> {
+        text.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|w| !w.is_empty()).take(12).map(str::to_owned).collect()
+    };
+    let mut terms: Vec<String> = Vec::new();
+    for part in phrases(text) {
+        match part {
+            Quoted::Phrase(phrase) => terms.extend(Some(words(phrase)).filter(|w| !w.is_empty()).map(|w| format!("\"{}\"", w.join(" ")))),
+            Quoted::Loose(text) => terms.extend(words(text).into_iter().map(|w| format!("\"{w}\"*"))),
+        }
+    }
+    terms.truncate(12);
     (!terms.is_empty()).then(|| terms.join(" "))
+}
+
+/// Um pedaço do que a pessoa digitou na busca.
+pub(crate) enum Quoted<'a> {
+    Loose(&'a str),
+    /// Entre aspas, que fecham.
+    Phrase(&'a str),
+}
+
+/// Separa as frases entre aspas do resto; a aspa sem par é texto comum.
+pub(crate) fn phrases(text: &str) -> Vec<Quoted<'_>> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some((before, (phrase, after))) = rest.split_once('"').and_then(|(before, tail)| Some((before, tail.split_once('"')?))) {
+        out.push(Quoted::Loose(before));
+        out.push(Quoted::Phrase(phrase));
+        rest = after;
+    }
+    out.push(Quoted::Loose(rest));
+    out
 }
 
 /// Marcadores do trecho encontrado em [`SearchHit::snippet`]: o app destaca o que fica entre eles.
@@ -129,7 +162,8 @@ pub(super) fn search_sql(query: String, scope: &StoreFilter) -> (String, Vec<Val
                  SELECT hit, score, ROW_NUMBER() OVER (PARTITION BY task_id ORDER BY score, hit) AS n FROM hits
              ) WHERE n <= 3 ORDER BY score, hit LIMIT 500
          )
-         SELECT s.task_id, s.seq, s.kind, snippet(search, 3, ?, ?, '…', 16), t.data
+         SELECT s.task_id, s.seq, s.kind, snippet(search, 3, ?, ?, '…', 16), t.data,
+             CASE WHEN s.kind = 'user_message' THEN (SELECT json_extract(e.data, '$.author.name') FROM events e WHERE e.task_id = s.task_id AND e.seq = s.seq) END
          FROM search s CROSS JOIN best ON best.hit = s.rowid JOIN tasks t ON t.id = s.task_id
          WHERE search MATCH ?1 ORDER BY best.score, best.hit",
     );
@@ -160,13 +194,14 @@ impl Store {
                     r.get::<_, String>(2)?,
                     r.get::<_, String>(3)?,
                     r.get::<_, String>(4)?,
+                    r.get::<_, Option<String>>(5)?,
                 ))
             },
         )?;
         let mut out: Vec<SearchResult> = Vec::new();
         for row in rows {
-            let (task_id, seq, kind, snippet, data) = row?;
-            let hit = SearchHit { seq: seq as u64, kind, snippet };
+            let (task_id, seq, kind, snippet, data, author) = row?;
+            let hit = SearchHit { seq: seq as u64, kind, snippet, author };
             if let Some(result) = out.iter_mut().find(|r| r.task.id.to_string() == task_id) {
                 if result.hits.len() < 3 {
                     result.hits.push(hit);

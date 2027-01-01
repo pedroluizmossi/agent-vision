@@ -274,6 +274,8 @@ export class LogFormatter {
       }
       start = nl + 1;
     }
+    // O tempo limite é da linha atual: o que estava correndo era de uma que já terminou.
+    if (start > 0) this.stopTimer();
     const rest = text.slice(start);
     if (rest) {
       if (this.raw) out += rest;

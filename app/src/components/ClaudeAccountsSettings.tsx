@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
@@ -32,6 +32,11 @@ interface Row {
 const rowsOf = (data: ClaudeAccounts): Row[] =>
   data.accounts.map((a) => ({ path: a.path, label: a.label ?? "", primary: a.primary, detected: a.detected, hasSessions: a.has_sessions }));
 
+/** O que salvar o formulário gravaria, em texto, para comparar. */
+const formOf = (automatic: boolean, rows: Pick<Row, "path" | "label">[]) =>
+  JSON.stringify({ automatic, folders: rows.map((r) => ({ path: r.path, label: r.label.trim() || null })) });
+const savedForm = (data: ClaudeAccounts) => formOf(data.automatic, rowsOf(data));
+
 /**
  * Contas do Claude Code: cada uma é uma pasta de configuração (`CLAUDE_CONFIG_DIR`). O daemon acha
  * sozinho `~/.claude` e `~/.claude-*`; aqui dá para escolher outras pastas e dar apelidos. `compact` (o
@@ -47,12 +52,17 @@ export function ClaudeAccountsSettings({ compact = false, children }: { compact?
   const [rows, setRows] = useState<Row[] | null>(null);
   const [newPath, setNewPath] = useState("");
   const [status, setStatus] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const seen = useRef<ClaudeAccounts>(undefined);
   useEffect(() => {
-    if (saved.data && rows === null) {
-      setRows(rowsOf(saved.data));
-      setAutomatic(saved.data.automatic);
-    }
-  }, [saved.data, rows]);
+    const data = saved.data;
+    if (!data || data === seen.current) return;
+    const before = seen.current;
+    seen.current = data;
+    // Uma releitura atualiza o formulário (o que abriu do cache pode ser antigo), menos com edição por salvar.
+    if (before && rows && formOf(automatic, rows) !== savedForm(before)) return;
+    setRows(rowsOf(data));
+    setAutomatic(data.automatic);
+  }, [saved.data, rows, automatic]);
 
   const group = (content: ReactNode) => (
     <SettingsGroup id="claudeAccounts" title={t("settings.agents.accounts")} description={t("claudeAccounts.description")}>
@@ -71,10 +81,7 @@ export function ClaudeAccountsSettings({ compact = false, children }: { compact?
     automatic,
     folders: rows.map((r) => ({ path: r.path, label: r.label.trim() || null })),
   });
-  const dirty = JSON.stringify(setting()) !== JSON.stringify({
-    automatic: saved.data.automatic,
-    folders: saved.data.accounts.map((a) => ({ path: a.path, label: a.label?.trim() || null })),
-  });
+  const dirty = formOf(automatic, rows) !== savedForm(saved.data);
   const change = (next: Row[]) => {
     setRows(next);
     setStatus(null);

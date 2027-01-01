@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDownIcon, ChevronUpIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -75,6 +75,14 @@ export function TerminalSearch({
     else addon.findPrevious(text, options());
   };
 
+  // O texto digitado antes de o addon carregar, ou já no campo quando o terminal troca, é buscado agora.
+  const resume = useEffectEvent(() => {
+    if (query) find("next", query, true);
+  });
+  useEffect(() => {
+    if (addon) resume();
+  }, [addon]);
+
   const status = !query || !result
     ? null
     : result.count === 0
@@ -96,6 +104,8 @@ export function TerminalSearch({
           find("next", text, true);
         }}
         onKeyDown={(event) => {
+          // O Esc e o Enter que encerram uma composição (IME) são dela, não da busca.
+          if (event.nativeEvent.isComposing) return;
           if (event.key === "Escape") {
             // Marcar como tratado impede que o Esc global (devolver o foco à tela) também aja.
             event.preventDefault();

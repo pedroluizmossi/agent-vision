@@ -1,5 +1,5 @@
 //! O que o daemon sabe da linha de comando de um terminal: se o shell está no prompt principal e se há texto digitado e
-//! não enviado. Serve ao "Executar no terminal" da conversa (ADR 0068), que só escreve num shell livre.
+//! não enviado. Serve ao "Executar" da conversa (ADR 0068), que só escreve num shell livre.
 //!
 //! O estado sai de duas fontes, na ordem em que passam pelo PTY:
 //!
@@ -168,6 +168,16 @@ impl Line {
         if let Some(run) = self.run.take() {
             run.lock().unwrap().finish(end);
         }
+    }
+
+    /// É este o comando que roda agora?
+    pub fn is_following(&self, run: &Shared) -> bool {
+        self.run.as_ref().is_some_and(|own| std::sync::Arc::ptr_eq(own, run))
+    }
+
+    /// Nenhum comando da conversa roda aqui, e nada aparece há `time`.
+    pub fn quiet_for(&self, time: Duration) -> bool {
+        self.run.is_none() && self.spoke.is_some_and(|at| at.elapsed() >= time)
     }
 
     /// O shell avisa o código de saída a cada prompt?
@@ -370,7 +380,7 @@ mod tests {
     #[test]
     fn o_comando_acompanhado_acaba_no_prompt_do_shell_com_o_codigo_dele() {
         let run = |dialect, output: &[&[u8]], front: bool| {
-            let (mut line, run) = (prompt(dialect), Capture::shared(1_000, std::sync::Arc::default()));
+            let (mut line, run) = (prompt(dialect), Capture::shared(1_000, crate::terminal::capture::Signals::default()));
             line.sent_command();
             line.follow(Some(run.clone()));
             for chunk in output {

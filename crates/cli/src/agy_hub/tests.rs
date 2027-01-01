@@ -861,6 +861,15 @@ mod bridge {
     }
 }
 
+#[tokio::test]
+async fn um_pedido_sem_resposta_nao_prende_a_saida_da_ponte() {
+    let (out, mut lines) = mpsc::unbounded_channel::<Value>();
+    let writer = tokio::spawn(async move { while lines.recv().await.is_some() {} });
+    // O pedido paralelo ainda guarda a saída.
+    tokio::time::timeout(Duration::from_secs(5), flushed(writer)).await.expect("a ponte ficou esperando");
+    drop(out);
+}
+
 #[test]
 fn compactacao_aparece_uma_vez_e_conta_no_uso() {
     let checkpoint = json!({ "type": "CORTEX_STEP_TYPE_CHECKPOINT", "status": "CORTEX_STEP_STATUS_DONE", "checkpoint": { "includedStepIndexEnd": 1 },

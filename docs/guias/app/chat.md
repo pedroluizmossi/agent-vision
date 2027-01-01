@@ -22,6 +22,8 @@ uma marca de chat. **Virar tarefa**, no menu **Mais**, o tira das conversas e o 
   quadro de um projeto, a pasta já começa nele (`#/chat?project=<id>`); senão, na última usada.
 - **Planejar com agents** transforma o rascunho numa [orquestração](assistente.md#orquestração-direta): a conversa propõe um
   plano e, aprovado, coordena os agents nela mesma.
+- **Assistente (sem projeto)**, em **Onde o chat roda**, abre a conversa com quem cuida do próprio agent-vision. A tela passa a mostrar a saúde
+  do app, as sugestões e o nível [dele](assistente.md#onde-começa).
 - O bloco **Novo chat** da [Visão geral](visao-geral.md) é o mesmo começo, sem sair da tela inicial.
 - **+ → Novo chat no painel** abre a conversa ao lado da tela atual, no [painel inferior](painel-inferior.md).
 
@@ -32,7 +34,7 @@ mesmo da [tela da tarefa](tarefa.md#campo-da-conversa): fila, anexos de qualquer
 O que você ainda não enviou (texto, anexos, referências, pasta e opções) continua no campo quando você vai a outra
 aba e volta, até o envio dar certo. A tela de chat tem um rascunho só, com a pasta em que ele começou: abrir o **Chat** a
 partir de outro projeto traz o mesmo rascunho. O bloco da Visão geral, cada aba do painel inferior, a conversa de cada
-projeto ou espaço e a **Ajuda** têm os seus. Fechar a aba do painel descarta o dela.
+projeto ou espaço e a janela **Assistente** têm os seus. Fechar a aba do painel descarta o dela.
 
 Ao fechar ou recarregar o app, só o texto da Visão geral e o da tela de chat (com um rascunho para cada espaço de
 trabalho) são recuperados: confira a pasta ao voltar e escolha os anexos de novo.
@@ -42,6 +44,7 @@ Um link de tarefa para um chat abre aqui, e um arquivo citado na resposta abre a
 
 Cada conversa ocupa uma aba. Para mudar a ordem, arraste a aba pelo título: ela segue o mouse, as outras
 abrem espaço, e a barra rola sozinha perto das pontas. Não é preciso manter o mouse sobre a barra, e `Esc` desiste.
+Quando as abas não cabem, os nomes longos encurtam e uma barra de rolagem fina aparece embaixo delas.
 Pelo teclado, `Alt+Shift+PageUp` e `Alt+Shift+PageDown` movem a aba ativa; o clique direito na aba também tem **Mover para a
 esquerda** e **Mover para a direita**.
 
@@ -51,7 +54,22 @@ clique direito, faz o mesmo. Vale para conversas, projetos, quadros e sessões l
 Quando as abas não cabem na barra, a ponta esmaece e aparece um botão com todas elas, com busca pelo nome. `Alt+Shift+A` abre essa
 lista a qualquer momento.
 
-As abas fixadas ficam à esquerda e só trocam de posição entre si. O app lembra a ordem ao reabrir.
+Para juntar abas do mesmo assunto, use **Adicionar a um novo grupo**, no clique direito, e dê um nome e uma cor. O nome fica na barra, antes das
+abas do grupo, e a cor dele junta todas. Em [**Configurações → Aparência → Layout e
+movimento**](../../referencia/configuracoes-do-app.md) você escolhe o estilo (fundo preenchido ou linha), de que lado fica a linha e a cor da aba
+ativa:
+
+- **Recolher ou expandir:** clique no nome. Recolhido, ele mostra quantas abas tem, e só a que está na tela continua à vista.
+- **Editar:** clique com o botão direito no nome para mudar o nome e a cor, desagrupar ou fechar as abas dele.
+- **Mover:** arraste o nome para levar o grupo inteiro. O clique direito nele também tem **Mover grupo para a esquerda** e **Mover grupo
+  para a direita**.
+- **Pôr e tirar abas:** arraste a aba para cima das do grupo, ou para fora delas. A cor do grupo na aba mostra, antes de
+  soltar, se ela está dentro. O clique direito na aba tem **Adicionar ao grupo** e
+  **Remover do grupo**.
+
+Uma aba fixada não fica em grupo: fixar tira dele. **Reabrir aba fechada** devolve a aba ao grupo em que ela estava.
+
+As abas fixadas ficam à esquerda e só trocam de posição entre si. O app lembra a ordem e os grupos ao reabrir.
 Em janelas com menos de 1920 px de largura, as abas ficam numa linha própria, abaixo dos botões.
 
 Uma conversa longa abre pelo fim, e as mensagens antigas entram conforme você rola para cima. Enviar uma mensagem volta ao fim. Para ver tudo de
@@ -81,7 +99,7 @@ Além de [arquivos e pastas](delegar.md) e [bots](bots.md), em projetos cadastra
 
 - **Alterações do Git** para consultar a branch, o último commit e os caminhos alterados, sem anexar o conteúdo dos arquivos.
 - **Tarefas** e **Conversas** para citar o pedido e o resultado de outro trabalho do mesmo projeto.
-  O menu busca por título, texto do pedido ou início do ID entre os 100 trabalhos principais mais recentes do projeto.
+  O menu busca por título, texto do pedido (todas as palavras, sem diferenciar acentos) ou início do ID entre os 100 trabalhos principais mais recentes do projeto.
   A própria conversa fica de fora.
 
 Cada referência de contexto aparece acima do texto. Clique nela para ver a prévia ou no **×** para remover.
@@ -130,7 +148,7 @@ O topo do chat identifica o agent, o estado e o modelo usado. O botão ao lado d
   estado, tipo, tempo e última ação. O clique abre a conversa dele ao lado. Numa sessão local, ou sem o histórico dele no
   computador, o clique leva a rolagem até o bloco dele na conversa, também quando ele está nas mensagens antigas.
 - **Em segundo plano** (só quando há): os comandos que o agent deixou rodando e que seguram o turno, com o tipo e há
-  quanto tempo rodam. Clique no nome para ver o comando completo e a saída, que se atualiza sozinha enquanto o diálogo
+  quanto tempo rodam. Clique no nome para ver (e copiar) o comando completo e a saída, que se atualiza sozinha enquanto o diálogo
   está aberto. Se a saída estiver vazia, o comando pode ser do tipo que só escreve no fim. Quando ele termina, o que já
   tinha aparecido fica na tela até você fechar.
   **Parar** encerra só aquele comando; parado o último, a conversa assenta. No Oh My Pi não há **Parar**, porque a CLI
@@ -161,7 +179,7 @@ estreitas o painel cobre a conversa.
 - **+ → Chats recentes**, no painel, reabre um dos últimos de todos os projetos.
 - O **↑** no campo vazio do começo traz os pedidos dos chats recentes.
 
-Essas listas mostram só as suas conversas (`chat_kind` `panel`): as do bot de **Ajuda** e as do assistente do
+Essas listas mostram só as suas conversas (`chat_kind` `panel`): as antigas do bot de ajuda e as do assistente do
 planejamento ficam nas telas delas. Uma subtarefa que o chat delega o acompanha: **Virar
 tarefa** leva a árvore inteira para a lista de tarefas.
 
@@ -170,7 +188,7 @@ tarefa** leva a árvore inteira para a lista de tarefas.
 - **/** no campo vazio (ou **+ → Comandos de barra**) abre os comandos de barra e as skills que a CLI do agent informou na sessão. O
   escolhido vai no começo da mensagem, e quem o executa é a CLI. Os que só funcionam na TUI ficam de fora, e antes do
   primeiro turno o menu não aparece. Os que você escolheu por último com aquela CLI vêm no topo, depois os comandos e as
-  skills, cada um com a descrição que a CLI dá. O que cada CLI oferece:
+  skills, cada um com a descrição que a CLI dá, em que a busca procura quando nenhum nome casa. O que cada CLI oferece:
   - **Claude Code**: os embutidos, os do projeto e as skills (`/compact`, `/code-review`...).
   - **Codex**: `/compact`, `/review` (as mudanças sem commit, ou o que você escrever depois dele) e as skills.
   - **Oh My Pi**: `/compact`, `/context`, `/usage`, as skills (`/skill:nome`), os comandos em arquivo e os prompts de MCP.

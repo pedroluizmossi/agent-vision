@@ -11,6 +11,7 @@
 //! - Intervalo em `AV_WORK_WATCH_SECS` (padrão 300, mínimo 60, 0 desliga). Depois de um erro, o board espera
 //!   em dobro a cada falha seguida, até uma hora; o resultado anterior continua valendo. Com o limite de uso do serviço
 //!   esgotado, espera até a hora em que ele renova.
+//! - Sem ninguém olhando, as voltas ficam mais raras (`presence.rs`, ADR 0107), menos com um bot esperando item novo.
 //! - A fonte que não respondeu nesta passada fica como estava, com o erro à vista. O board só sai quando nenhum projeto
 //!   o usa mais: projeto removido, provedor desligado ou outra configuração.
 //! - O que o usuário faz pelo daemon (mudar o estado, comentar, a sincronização do planejamento) entra na leitura guardada
@@ -121,9 +122,9 @@ impl WorkWatch {
             .values()
             .flat_map(|b| b.mentions.iter().flatten().map(|item| WorkItemMention::new(item, b.projects.clone())))
             .collect();
-        // O `dedup_by` só junta vizinhos: o desempate por provedor e id põe as cópias lado a lado.
-        mentions.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| (&a.provider, &a.id).cmp(&(&b.provider, &b.id))));
-        mentions.dedup_by(|a, b| a.provider == b.provider && a.id == b.id);
+        // O `dedup_by` só junta vizinhos: o desempate por provedor, id e endereço põe as cópias lado a lado.
+        mentions.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| (&a.provider, &a.id, &a.url).cmp(&(&b.provider, &b.id, &b.url))));
+        mentions.dedup_by(|a, b| a.provider == b.provider && a.id == b.id && same_place(&a.provider, &a.url, &b.url));
         WorkWatchStatus { interval_secs: self.secs, boards, changes: state.changes.iter().cloned().collect(), mentions }
     }
 
@@ -353,10 +354,15 @@ pub(crate) fn spawn(s: AppState) -> Option<tokio::task::JoinHandle<()>> {
         return None;
     }
     Some(tokio::spawn(async move {
-        let mut tick = tokio::time::interval(Duration::from_secs(secs));
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut pace = crate::presence::Pace::new(s.presence.clone(), secs);
+        let mut last = None;
         loop {
-            tick.tick().await;
+            pace.next().await;
+            let awaited = blocking(&s.manager, |m| m.bots_await_items()).await.unwrap_or(true);
+            if !pace.due(last, 1, awaited) {
+                continue;
+            }
+            last = Some(tokio::time::Instant::now());
             av_core::origin::scope(av_core::plugin_usage::UsageOrigin::Watch, run_once(&s)).await;
         }
     }))
@@ -440,6 +446,19 @@ mod tests {
         assert_eq!(status.changes.len(), 2);
         assert_eq!(status.mentions.len(), 1);
         assert!(status.boards[0].checked_at.is_some());
+    }
+
+    #[test]
+    fn citacoes_com_o_mesmo_numero_em_lugares_diferentes_ficam_as_duas() {
+        let watch = WorkWatch::new(300);
+        let project = |name: &str| ProjectRef { id: Some(Uuid::new_v4()), path: PathBuf::from("/").join(name), name: name.into() };
+        let found = ["a", "b", "c"].map(|k| (k.to_owned(), (azure(), format!("org/{k}"), vec![project(k)])));
+        watch.plan(HashMap::from(found), &HashMap::new());
+        let other = WorkItem { url: "https://dev.azure.com/outra/p/_workitems/edit/12".into(), ..item("12", "Active") };
+        for (key, item) in [("a", item("12", "Active")), ("b", other), ("c", item("12", "Active"))] {
+            watch.record(key, Ok((vec![], Some(vec![item]))));
+        }
+        assert_eq!(watch.status().mentions.len(), 2, "o mesmo item em dois quadros conta uma vez");
     }
 
     #[test]

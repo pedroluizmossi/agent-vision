@@ -29,15 +29,20 @@ export const LINKS_KEY = ["links"] as const;
 export const BOT_TABS = ["overview", "runs", "history"] as const;
 export type BotTab = (typeof BOT_TABS)[number];
 
-export const TRIGGER_EVENTS: readonly TriggerEvent[] = ["pull_opened", "pull_updated", "pull_merged", "task_failed", "work_item_added", "plugin_event"];
+export const TRIGGER_EVENTS: readonly TriggerEvent[] = [
+  "pull_opened", "pull_updated", "pull_merged", "checks_failed", "checks_passed", "task_failed", "work_item_added", "plugin_event",
+];
+
+/** Evento do CI de um PR: o pedido também pode citar os checks. */
+const isChecksEvent = (event: TriggerEvent) => event === "checks_failed" || event === "checks_passed";
 
 /** Evento de PR (a vigia dos PRs, que lê as origens dos vínculos). */
-export const isPullEvent = (event: TriggerEvent) => event === "pull_opened" || event === "pull_updated" || event === "pull_merged";
+export const isPullEvent = (event: TriggerEvent) => event === "pull_opened" || event === "pull_updated" || event === "pull_merged" || isChecksEvent(event);
 
 /** Variáveis aceitas no pedido de um gatilho, pelo evento (o daemon troca na hora). */
 export function triggerVariables(event: TriggerEvent): string[] {
   const own = isPullEvent(event)
-    ? ["{{pull.url}}", "{{pull.title}}", "{{pull.number}}", "{{pull.repo}}"]
+    ? ["{{pull.url}}", "{{pull.title}}", "{{pull.number}}", "{{pull.repo}}", ...(isChecksEvent(event) ? ["{{pull.checks}}"] : [])]
     : event === "task_failed"
       ? ["{{task.title}}", "{{task.id}}", "{{task.error}}"]
       : event === "plugin_event"
@@ -51,7 +56,7 @@ export const TRIGGER_VARIABLES = triggerVariables("pull_opened");
 
 /** Para o texto traduzido manter as variáveis do gatilho em vez de o i18next tentar trocá-las. */
 export const KEEP_VARIABLES = {
-  pull: { url: "{{pull.url}}", title: "{{pull.title}}", number: "{{pull.number}}", repo: "{{pull.repo}}" },
+  pull: { url: "{{pull.url}}", title: "{{pull.title}}", number: "{{pull.number}}", repo: "{{pull.repo}}", checks: "{{pull.checks}}" },
   task: { title: "{{task.title}}", id: "{{task.id}}", error: "{{task.error}}" },
   item: { title: "{{item.title}}", url: "{{item.url}}", id: "{{item.id}}", provider: "{{item.provider}}" },
   event: { name: "{{event.name}}", title: "{{event.title}}", url: "{{event.url}}", body: "{{event.body}}" },
@@ -64,6 +69,8 @@ export function triggerPlaceholder(t: TFunction, event: TriggerEvent): string {
   if (event === "task_failed") return t("bots.template.failure_investigator.prompt", KEEP_VARIABLES);
   if (event === "work_item_added") return t("bots.template.item_triage.prompt", KEEP_VARIABLES);
   if (event === "plugin_event") return t("bots.trigger.pluginPlaceholder", KEEP_VARIABLES);
+  if (event === "checks_failed") return t("bots.template.ci_fixer.prompt", KEEP_VARIABLES);
+  if (event === "checks_passed") return t("bots.trigger.checksPassedPlaceholder", KEEP_VARIABLES);
   return t("bots.template.pr_review.prompt", KEEP_VARIABLES);
 }
 
@@ -85,8 +92,8 @@ export function pluginEvents(plugins: readonly PluginInfo[] | undefined): Plugin
     }));
 }
 
-export type BotTemplateId = "pr_review" | "failure_investigator" | "item_triage" | "daily_report" | "blank";
-export const BOT_TEMPLATES: readonly BotTemplateId[] = ["pr_review", "failure_investigator", "item_triage", "daily_report", "blank"];
+export type BotTemplateId = "pr_review" | "ci_fixer" | "failure_investigator" | "item_triage" | "daily_report" | "blank";
+export const BOT_TEMPLATES: readonly BotTemplateId[] = ["pr_review", "ci_fixer", "failure_investigator", "item_triage", "daily_report", "blank"];
 
 const newId = () => crypto.randomUUID();
 
@@ -112,6 +119,8 @@ export function templateDraft(t: TFunction, id: BotTemplateId): BotDraft {
   switch (id) {
     case "pr_review":
       return { input: { ...base, triggers: [newTrigger("pull_opened", t("bots.template.pr_review.prompt", KEEP_VARIABLES))] }, schedules: [] };
+    case "ci_fixer":
+      return { input: { ...base, triggers: [newTrigger("checks_failed", triggerPlaceholder(t, "checks_failed"))] }, schedules: [] };
     case "failure_investigator":
       return { input: { ...base, triggers: [newTrigger("task_failed", triggerPlaceholder(t, "task_failed"))] }, schedules: [] };
     case "item_triage":
@@ -195,10 +204,7 @@ function baseInputOf(bot: Bot): BotInput {
 /** De onde veio a execução: a `meta` `bot.source` que o daemon grava (sem ela, pedido direto). */
 export function runSource(task: Pick<Task, "meta">): RunSource {
   const source = task.meta?.["bot.source"];
-  return source === "schedule" || source === "pull_opened" || source === "pull_updated" || source === "pull_merged"
-    || source === "task_failed" || source === "work_item_added" || source === "plugin_event"
-    ? source
-    : "manual";
+  return source === "schedule" ? source : (TRIGGER_EVENTS.find((event) => event === source) ?? "manual");
 }
 
 const list = (items: readonly string[]) =>

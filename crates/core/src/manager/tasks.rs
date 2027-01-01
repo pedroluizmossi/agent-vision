@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::adapters::{self, Turn};
 use crate::git;
-use crate::model::{Autonomy, CancelledBy, Task, TaskSpec, TaskStatus, WorktreeState};
+use crate::model::{Autonomy, CancelledBy, Task, TaskSpec, TaskStatus, WaitReason, WorktreeState};
 
 use crate::store::deliveries::TurnStart;
 use super::{Manager, ManagerError, Result, RESUME_MESSAGE, SubmitOptions};
@@ -85,6 +85,7 @@ impl Manager {
             });
             // Só esta falha: as outras não esperam a CLI dela voltar.
             if let Err(e) = started {
+                tracing::warn!(task = %task.id, "a tarefa que esperava não abriu depois do reinício: {e}");
                 task.summary = Some(e.to_string());
                 task.finished_at = Some(Utc::now());
                 task.waiting = None;
@@ -143,6 +144,10 @@ impl Manager {
             return Err(ManagerError::Invalid("sessão sem id".into()));
         }
         crate::model::validate_meta(&options.meta).map_err(ManagerError::Invalid)?;
+        let held = |t: &Task| t.waiting == Some(WaitReason::Background) && t.spec.agent == spec.agent && t.session_id.as_deref() == Some(session_id.trim());
+        if self.inner.store.tasks_with_status(TaskStatus::Running)?.iter().any(held) {
+            return Err(ManagerError::Conflict("esta sessão está aberta numa conversa com algo em segundo plano; continue por ela, ou pare o comando antes".into()));
+        }
         // A sessão pode ser a de uma tarefa com o processo vivo aberto (ADR 0028): ele fecha antes.
         self.close_live_session(spec.agent, session_id.trim());
         spec.isolated = false;
@@ -157,9 +162,14 @@ impl Manager {
     /// Como [`Manager::retry`], acrescentando `extra` ao `meta` copiado da original (o daemon marca ali
     /// o reenvio pedido por um plugin). `from_user`: quem reenvia é o usuário; o pedido só conta como dele se já era.
     pub fn retry_with(&self, id: Uuid, extra: BTreeMap<String, String>, from_user: bool) -> Result<Task> {
+        self.retry_asked(id, extra, false, from_user)
+    }
+
+    /// O reenvio que alguém pediu. `invoked`: quem pediu foi a tarefa mãe, e o resultado volta a ela.
+    pub(super) fn retry_asked(&self, id: Uuid, extra: BTreeMap<String, String>, invoked: bool, from_user: bool) -> Result<Task> {
         // O reenvio pedido toma o lugar do automático que ainda ia sair, também para quem acompanha a tarefa.
         let pending = self.inner.retrying.lock().unwrap().remove(&id);
-        let retried = self.retry_inner(id, false, extra, None, false, from_user);
+        let retried = self.retry_inner(id, false, extra, None, invoked, from_user);
         if pending {
             self.retry_settled(id, retried.as_ref().ok().map(|task| task.id));
         }
@@ -213,7 +223,12 @@ impl Manager {
         crate::model::validate_meta(&meta).map_err(ManagerError::Invalid)?;
         let attachments = self.copy_first_attachments(id)?;
         let options = SubmitOptions { meta, attachments, invoked, shared_dirs, settled: true, from_user, ..Default::default() };
-        self.submit_inner_with(original.spec, Some(id), parent.as_ref(), None, options)
+        let retried = self.submit_inner_with(original.spec, Some(id), parent.as_ref(), None, options)?;
+        // O reenvio toma o lugar da original: ela não volta sozinha quando o limite renovar.
+        if original.limit_resume.is_some() {
+            self.cancel_limit_resume(id)?;
+        }
+        Ok(retried)
     }
 
     /// Cria a subtarefa de revisão: o preset `review_with`, com a autonomia dele, na worktree da tarefa,
@@ -391,6 +406,15 @@ impl Manager {
             None => None,
         };
         let inside = |cwd: &str| dir.as_deref().is_none_or(|d| crate::paths::is_within(cwd, d));
+        let mut pending = std::collections::HashSet::new();
+        // As que esperam o plano renovar também param. Antes de ler o que está ativo: uma volta que saiu neste meio
+        // tempo já aparece rodando (a volta e o cancelamento dividem a trava da tarefa).
+        for task in self.inner.store.tasks_with_limit_resume()? {
+            if inside(task.origin()) {
+                self.cancel_limit_resume(task.id)?;
+                pending.insert(task.root());
+            }
+        }
         let mut roots = std::collections::HashSet::new();
         for status in [TaskStatus::Queued, TaskStatus::Running, TaskStatus::Waiting, TaskStatus::Blocked] {
             roots.extend(self.inner.store.tasks_with_status(status)?.iter().map(Task::root));
@@ -409,7 +433,6 @@ impl Manager {
         }
         // As que falharam e ainda iam sair de novo sozinhas também param.
         let retrying: Vec<Uuid> = self.inner.retrying.lock().unwrap().iter().copied().collect();
-        let mut pending = std::collections::HashSet::new();
         for id in retrying {
             if let Some(task) = self.inner.store.get_task(id)?.filter(|t| inside(t.origin()))
                 && self.inner.retrying.lock().unwrap().remove(&id)
@@ -431,6 +454,12 @@ impl Manager {
         let task = self.get_task(id)?;
         if task.status != TaskStatus::Queued || !self.inner.running.lock().unwrap().contains_key(&id) {
             return Err(ManagerError::NotRunning(id));
+        }
+        // A dependência do item planejado não é da fila: começar agora não a fura.
+        if task.waiting == Some(WaitReason::Dependency) && task.spec.after.is_none() && !self.work_dependencies_ready(id)? {
+            return Err(ManagerError::Conflict(
+                "esta execução espera as dependências do item planejado serem aceitas; aceite-as no planejamento para ela começar".into(),
+            ));
         }
         self.inner.forced.lock().unwrap().insert(id);
         self.inner.force_wake.notify_waiters();
@@ -601,6 +630,12 @@ impl Manager {
                 None => block,
             });
         }
+        // As preferências de agora (ADR 0108): o reenvio e a repetição trazem as de quando foram enviados.
+        let own = spec.instructions.take().map(|text| crate::preferences::without_block(&text)).filter(|text| !text.trim().is_empty());
+        spec.instructions = match (own, crate::preferences::block(&self.preferences()?)) {
+            (Some(own), Some(block)) => Some(format!("{own}\n\n{block}")),
+            (own, block) => own.or(block),
+        };
         self.resolve_layers(&mut spec, project.as_ref(), (&preset_tools.0, &preset_tools.1))?;
         // Só o cadastro do espaço decide as pastas, nunca o pedido.
         // A conversa explícita usa só o espaço escolhido, mesmo se o projeto pertence a vários.
@@ -779,11 +814,13 @@ impl Manager {
         let id = Uuid::new_v4();
         // Subtarefa e tarefa de terminal esperam na fila: a worktree nasce quando elas abrem (`open_subtask`).
         let gated = options.invoked || options.terminal.is_some();
+        let mut included = None;
         let worktree = if spec.isolated && gated {
             git::check_worktree(Path::new(&spec.cwd))?;
             None
         } else if spec.isolated {
-            let wt = self.create_worktree(id, &spec.cwd)?;
+            let wt;
+            (wt, included) = self.create_worktree(id, &spec.cwd)?;
             if let Err(e) = self.carry_work(&options.carry, &wt) {
                 // A worktree que não serviu não fica para trás.
                 if let Err(err) = git::remove_worktree(&wt) {
@@ -832,6 +869,10 @@ impl Manager {
             context: None,
             retry: None,
             meter: None,
+            marks: Default::default(),
+            limit_resume: None,
+            suggestions: Vec::new(),
+            wrap_up: None,
             interrupted: false,
             failure: None,
             asking: false,
@@ -859,7 +900,7 @@ impl Manager {
         let mut start = TurnStart {
             asked_by_user: options.from_user && parent.is_none() && !deferred,
             invoked_by: parent.map(|p| p.id).filter(|_| options.invoked),
-            gated, fallback: retry_of.is_some() && options.work_id.is_some(), ..TurnStart::default()
+            gated, included, fallback: retry_of.is_some() && options.work_id.is_some(), ..TurnStart::default()
         };
         if let Some((project, work)) = &work
             && let Err(e) = self.bind_work_execution(*project, work.id, work.revision, &task, &start)
@@ -879,12 +920,13 @@ impl Manager {
         Ok(self.start(task, program, turn, 0, start)?)
     }
 
-    pub(super) fn create_worktree(&self, id: Uuid, cwd: &str) -> Result<crate::model::TaskWorktree> {
+    pub(super) fn create_worktree(&self, id: Uuid, cwd: &str) -> Result<NewWorktree> {
         let short = &id.simple().to_string()[..8];
         let wt = git::create_worktree(Path::new(cwd), &self.inner.worktrees.join(format!("av-{short}")), short)?;
         // A subpasta do projeto pode não ter nada rastreado e não existir na worktree.
         std::fs::create_dir_all(&wt.dir).map_err(anyhow::Error::from)?;
-        Ok(wt)
+        let included = self.include_files(&wt);
+        Ok((wt, included))
     }
 
     /// Vaga que a tarefa precisa esperar antes de rodar: só tarefas do usuário, com limite
@@ -903,6 +945,9 @@ impl Manager {
         Some(slots.entry(key).or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(limit))).clone())
     }
 }
+
+/// A worktree de uma tarefa, já com os arquivos do `.worktreeinclude`, e o aviso do que foi copiado.
+pub(super) type NewWorktree = (crate::model::TaskWorktree, Option<String>);
 
 /// `task` e tudo abaixo dela na árvore `tree` (já lida), de cima para baixo.
 fn with_descendants(tree: &[Task], task: &Task) -> Vec<Task> {

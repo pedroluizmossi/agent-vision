@@ -78,6 +78,20 @@ pub struct Schedule {
     pub updated_at: DateTime<Utc>,
 }
 
+impl Schedule {
+    /// O que o usuário escolheu, sem o que o relógio anota (a próxima vez, a última tarefa).
+    pub fn input(&self) -> ScheduleInput {
+        ScheduleInput {
+            name: self.name.clone(),
+            enabled: Some(self.enabled),
+            recurrence: self.recurrence.clone(),
+            target: self.target.clone(),
+            catch_up: Some(self.catch_up),
+            skip_if_running: Some(self.skip_if_running),
+        }
+    }
+}
+
 /// Quando um agendamento roda.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
@@ -164,6 +178,32 @@ pub fn parse_time(text: &str) -> Option<NaiveTime> {
 }
 
 impl Recurrence {
+    /// A recorrência em frase: `todo dia às 09:00`, `dias úteis às 09:00`, `a cada 30 min`...
+    pub fn text(&self) -> String {
+        const DAYS: [&str; 7] = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
+        match self {
+            Self::Once { at } => format!("uma vez, {}", at.with_timezone(&chrono::Local).format("%d/%m/%Y %H:%M")),
+            Self::Interval { minutes } => match minutes {
+                m if m % (24 * 60) == 0 => format!("a cada {} d", m / (24 * 60)),
+                m if m % 60 == 0 => format!("a cada {} h", m / 60),
+                m => format!("a cada {m} min"),
+            },
+            Self::Daily { time, weekdays } => {
+                let mut days = weekdays.clone();
+                days.sort_unstable();
+                days.dedup();
+                let when = match days.as_slice() {
+                    [] | [1, 2, 3, 4, 5, 6, 7] => "todo dia".to_owned(),
+                    [1, 2, 3, 4, 5] => "dias úteis".to_owned(),
+                    [6, 7] => "fins de semana".to_owned(),
+                    list => list.iter().filter_map(|d| DAYS.get(usize::from(*d).wrapping_sub(1))).copied().collect::<Vec<_>>().join(", "),
+                };
+                format!("{when} às {time}")
+            }
+            Self::Monthly { day, time } => format!("todo dia {day} às {time}"),
+        }
+    }
+
     /// Confere e devolve a forma guardada: hora `HH:MM`, dias da semana em ordem e sem repetição. O erro é a frase
     /// para o usuário.
     pub fn normalized(&self) -> Result<Recurrence, String> {
@@ -333,6 +373,21 @@ mod tests {
     /// São Paulo sem horário de verão (-03:00).
     fn sp() -> FixedOffset {
         FixedOffset::west_opt(3 * 3600).unwrap()
+    }
+
+    #[test]
+    fn recorrencia_em_frase() {
+        let daily = |days: Vec<u8>| Recurrence::Daily { time: "09:00".into(), weekdays: days };
+        assert_eq!(daily(vec![]).text(), "todo dia às 09:00");
+        assert_eq!(daily(vec![5, 4, 3, 2, 1]).text(), "dias úteis às 09:00");
+        assert_eq!(daily(vec![6, 7]).text(), "fins de semana às 09:00");
+        assert_eq!(daily(vec![1, 3, 5]).text(), "seg, qua, sex às 09:00");
+        assert_eq!(Recurrence::Interval { minutes: 30 }.text(), "a cada 30 min");
+        assert_eq!(Recurrence::Interval { minutes: 120 }.text(), "a cada 2 h");
+        assert_eq!(Recurrence::Interval { minutes: 2 * 24 * 60 }.text(), "a cada 2 d");
+        assert_eq!(Recurrence::Monthly { day: 5, time: "18:30".into() }.text(), "todo dia 5 às 18:30");
+        let at = utc("2026-12-07T12:00:00Z");
+        assert_eq!(Recurrence::Once { at }.text(), format!("uma vez, {}", at.with_timezone(&chrono::Local).format("%d/%m/%Y %H:%M")));
     }
 
     #[test]

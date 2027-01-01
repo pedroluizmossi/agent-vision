@@ -18,8 +18,8 @@ Um preset é um agent já configurado para um papel:
 - **Conexões** e **Skills** (ver [abaixo](#conexões-e-skills)).
 
 Ficam no banco do daemon (tabela `presets`) e são editados no app em **Bots → Agents** (ou **Agents** na paleta),
-onde cada um mostra os bots que o usam (ver [Bots](app/bots.md#a-área-de-bots)). Um banco novo já vem com quatro presets padrão: Tech lead, Implementador, Revisor e
-Investigador (ver [Presets padrão](#presets-padrão)). No diálogo, **Duplicar** cria uma cópia editável do preset aberto e
+onde cada um mostra os bots que o usam (ver [Bots](app/bots.md#a-área-de-bots)). Um banco novo já vem com sete presets padrão, do Tech lead ao
+Integrador (ver [Presets padrão](#presets-padrão)). No diálogo, **Duplicar** cria uma cópia editável do preset aberto e
 **Usar agora** abre o Delegar com ele escolhido. Com uma edição sem salvar, abrir outro preset, criar um novo ou fechar
 pergunta antes de descartar.
 
@@ -30,23 +30,38 @@ O nome é único, sem diferenciar maiúsculas, e não pode ser o de um agent (`c
 Os presets que vêm com o agent-vision aparecem com o selo **Padrão**. A marca (`builtin`) é do daemon: ela
 fica quando você edita ou renomeia o preset, e uma cópia feita com **Duplicar** não a leva.
 
+| Preset | Quando usar | Worktree própria |
+| --- | --- | --- |
+| **Tech lead** | uma tarefa maior, para dividir e delegar aos outros seis | não |
+| **Implementador** | escrever ou alterar código a partir de um pedido claro | sim |
+| **Revisor** | conferir uma mudança pronta: lê o diff e roda os testes, sem corrigir | não |
+| **Investigador** | responder uma pergunta ou achar onde algo é feito | não |
+| **Caçador de bugs** | procurar erros numa área inteira, sem partir de um diff. Só chama de bug o que provou, e não corrige | não |
+| **Testador** | usar o programa de verdade, como um usuário, para ver se uma mudança ou função faz o que promete, sem corrigir | não |
+| **Integrador** | deixar uma branch ou um pull request pronto para entrar: atualizar, resolver conflitos e consertar o CI. Só faz push ou mescla se você pedir | sim |
+
+- **Padrão novo:** quando uma versão do agent-vision traz um padrão que o seu banco nunca teve, ele aparece na primeira subida,
+  uma vez só. O Caçador de bugs, o Testador e o Integrador chegam assim a quem já usava o app
+  ([ADR 0116](../contribuir/decisoes/0116-padrao-novo-e-oferecido-uma-vez.md)).
+- **Nome repetido:** se você já tem um preset com o nome de um padrão novo, o seu fica como está e o padrão chega como
+  "Testador (padrão)", por exemplo. Dá para renomear ou apagar qualquer um dos dois.
 - **Atualização**: quando uma versão do agent-vision muda um preset padrão, a subida do daemon troca a
-  descrição, as instruções, a autonomia e a worktree, **inclusive se
-  você os editou**. Continuam os seus: nome, modelo, esforço, conexões, skills, plugins, acessos anteriores às integrações e
+  descrição, as instruções, a autonomia e a worktree **só daquele preset, inclusive se
+  você o editou**. Os padrões que não mudaram ficam como você deixou. Continuam os seus: nome, modelo, esforço, conexões, skills, plugins, acessos anteriores às integrações e
   os presets que você acrescentou em **Pode delegar para**. Para uma versão só sua, duplique. Um padrão
-  apagado não volta.
-- **CLI**: é a primeira instalada na ordem de preferência do preset (o Implementador prefere o Codex; os
-  outros, o Claude Code). Se a CLI de um preset padrão não está
+  apagado não volta, nem numa versão futura.
+- **CLI**: é a primeira instalada na ordem de preferência do preset (o Implementador e o Integrador, que
+  escrevem código, preferem o Codex; os outros, o Claude Code). Se a CLI de um preset padrão não está
   instalada quando o daemon sobe e outra está, ele passa para a outra, a menos que você tenha escolhido o modelo ou o
   esforço dele. Ele não volta sozinho quando a primeira for instalada.
-- **Prontos para trabalhar**: Tech lead, Implementador, Revisor e Investigador vêm com autonomia
-  **Total** e, no Windows, as integrações nativas. No Linux os plugins são opcionais. O Revisor e o
-  Investigador rodam comandos para conferir (testes, `git log`, `gh`, `az`), mas as instruções pedem que não
-  alterem arquivos. O Assistente de ajuda, continua só leitura.
+- **Prontos para trabalhar**: todos vêm com autonomia
+  **Total** e, no Windows, as integrações nativas. No Linux os plugins são opcionais. O Revisor, o
+  Investigador, o Caçador de bugs e o Testador rodam comandos para conferir (testes, `git log`, `gh`, `az`), mas as
+  instruções pedem que não alterem os arquivos do projeto.
 - **Referências**: nas instruções, `{{preset:<id>}}` cita outro preset e vira o nome atual dele no envio, então
   renomear não quebra o texto. Num bundle a referência vai pelo nome e volta a ser id ao importar.
-- **Revisão**: o Tech lead delega ao Revisor com `review`, e ele acha o diff sozinho (ver
-  [Orquestração](orquestracao.md)).
+- **Revisão e teste**: o Tech lead delega ao Revisor com `review`, e ele acha o diff sozinho. Se a mudança aparece para quem
+  usa, pede também ao Testador, na mesma worktree, antes do `merge` (ver [Orquestração](orquestracao.md#regras)).
 
 ### Onde usar
 
@@ -63,8 +78,8 @@ fica quando você edita ou renomeia o preset, e uma cópia feita com **Duplicar*
 - **A tarefa copia o preset no envio.** Ela leva do preset o nome (como função), as instruções, a lista
   de para quem pode delegar, as conexões e as skills. Editar ou apagar o preset depois não muda as tarefas já
   criadas. O preset apagado sai dos padrões dos projetos e espaços que o usavam.
-- **Instruções do projeto** (na visão do projeto) entram junto com as do preset e também são copiadas no
-  envio: editá-las não muda as tarefas que já existem.
+- **Instruções do projeto** (na visão do projeto) e as [preferências para os agents](app/delegar.md#preferências-para-os-agents) entram
+  junto com as do preset e também são copiadas no envio: editá-las não muda as tarefas que já existem.
 - As instruções vão como texto de sistema no Claude Code e no Oh My Pi. O Codex não tem opção para isso,
   então elas abrem o primeiro prompt (ver [Autonomia](../referencia/autonomia.md#função-e-instruções)).
 - **Pode delegar para**: com a lista vazia, as tarefas do preset não recebem as ferramentas de
@@ -109,11 +124,12 @@ JSON (`agent-vision-config.json`) e importa um arquivo desses em outra máquina.
 
 - As referências vão por nome (presets) e por caminho (projetos), não por id.
 - Itens com o mesmo nome (sem diferenciar maiúsculas) são atualizados; os outros são criados. O que não
-  existir lá (projeto, preset) vira aviso.
+  existir lá (projeto, preset) vira aviso. Um preset seu com o nome de um [padrão](#presets-padrão) atualiza o padrão de lá:
+  para manter os dois, renomeie o seu antes de exportar.
 - **Pode delegar para** é ligado pelos nomes depois de importar todos os presets. Num preset que já
   existia, a lista atual só é trocada se o arquivo trouxer uma.
 - As **conexões** e as **skills** vão junto, com a credencial só como referência (nunca o valor). Na
-  outra máquina, as que não existem são criadas desligadas, para você revisar (ver
+  outra máquina, as que não existem são criadas desligadas, para você revisar, e o resultado diz quantas (ver
   [Kits](conexoes.md#kits)).
 - O arquivo também leva as instruções e os padrões de delegação de cada projeto,
   pela pasta. Ao importar, valem para os projetos com a mesma pasta já cadastrados. O que o arquivo traz vazio
@@ -121,6 +137,8 @@ JSON (`agent-vision-config.json`) e importa um arquivo desses em outra máquina.
 - Vão junto as regras de etiqueta automática e os prompts favoritos: ao importar, juntam-se aos que já
   existem sem repetir, e a regra de um projeto que não está cadastrado vira aviso. Ficam no máximo 50
   regras e 50 favoritos (cada favorito com até 20.000 caracteres); o que passar vira aviso.
+- As [preferências para os agents](app/delegar.md#preferências-para-os-agents) também se juntam às que já existem, sem repetir. A que não
+  cabe na lista ou parece ter um segredo fica de fora, com aviso.
 - O **avatar** vai junto. Uma imagem enviada vai só pela referência, sem os bytes: na outra máquina, onde
   ela não existe, o preset fica sem avatar e mostra a arte padrão.
 - Os [bots](app/bots.md), os [vínculos](app/bots.md#vínculos) e os [agendamentos](app/agendamentos.md) vão

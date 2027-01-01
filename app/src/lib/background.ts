@@ -29,10 +29,16 @@ export function runningBackground(task: Pick<Task, "status">, events: readonly T
  * Oh My Pi só tem os comandos. Sem nada dos dois lados, comandos.
  */
 export function backgroundKind(items: readonly Pick<BackgroundTask, "kind">[], working = false): "command" | "subagent" | "both" {
-  const subagents = working || items.some(isSubagent);
+  const subagents = working || items.some(isAgentWork);
   if (!subagents) return "command";
-  return items.every(isSubagent) ? "subagent" : "both";
+  return items.every(isAgentWork) ? "subagent" : "both";
 }
+
+/**
+ * Um workflow do Claude Code (`local_workflow`) é feito de subagentes: a linha do turno o conta como tal. Ele não é
+ * [`isSubagent`], que sai da lista de comandos: ali ele mantém o botão de parar.
+ */
+const isAgentWork = (item: Pick<BackgroundTask, "kind">) => isSubagent(item) || item.kind === "local_workflow";
 
 /** O que está em segundo plano é um subagente da CLI, e não um comando. */
 export const isSubagent = (item: Pick<BackgroundTask, "kind">) => item.kind === "local_agent";

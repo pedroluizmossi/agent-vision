@@ -54,14 +54,21 @@ function SubtaskLimitLine({ id, field, limit, note }: { id: string; field: keyof
   const row = systemField(id);
   const label = row ? fieldLabel(row, t) : id;
   const origin = limit.locked ? "env" : limit.saved != null ? "app" : null;
-  const change = (value: number | null) => save.mutate({ [field]: value }, { onSettled: () => setDraft(null) });
+  // Só o rascunho que foi enviado sai do campo: o que se digitou enquanto gravava continua ali.
+  const change = (value: number | null) =>
+    save.mutate({ [field]: value }, { onSettled: () => setDraft((now) => (now === String(value) ? null : now)) });
   const commit = () => {
-    if (draft === null || save.isPending) return;
+    if (draft === null) return;
     const typed = Number(draft);
     const next = draft.trim() && Number.isFinite(typed)
       ? Math.max(limit.min, Math.min(limit.max, Math.round(typed)))
       : limit.value;
-    if (next === limit.value) return setDraft(null);
+    // Com uma gravação a caminho, o valor de agora é o dela.
+    const sending = save.isPending ? save.variables?.[field] : undefined;
+    if (next === (sending === undefined ? limit.value : sending)) {
+      if (sending === undefined) setDraft(null);
+      return;
+    }
     setDraft(String(next));
     change(next);
   };

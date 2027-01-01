@@ -38,6 +38,9 @@ três passos e começa aberto enquanto não há agendamento.
 - **Pular se a anterior ainda roda** (ligado por padrão): não abre outra execução em cima da anterior; a lista
   mostra que pulou.
 
+Também dá para pedir ao [Assistente](assistente.md#serviços-workflows-e-agendamentos), como "toda segunda às 9h, revise os PRs abertos": ele monta
+o agendamento, e você confere e aprova.
+
 Enquanto você edita, o diálogo mostra as **próximas 5 execuções**, já no seu fuso. No horário de verão, a hora
 que não existe passa para a próxima válida, e a hora repetida roda uma vez.
 
@@ -60,10 +63,10 @@ a CLI padrão do projeto. Com o workflow apagado, a próxima vez desliga o agend
 
 ## O daemon
 
-O daemon confere os agendamentos a cada 15 segundos enquanto está de pé; com o daemon embutido do app, isso só
-acontece com o app aberto. Para que os agendamentos rodem sem o app, deixe o `av daemon` rodando (ver
-[Daemon e app](../../comecar/daemon-e-app.md)). `AV_SCHEDULES=0` desliga os agendamentos (ver
-[Variáveis de ambiente](../../referencia/ambiente.md)).
+O daemon confere os agendamentos a cada 15 segundos enquanto está de pé, também com a janela fechada: ao fechar o
+app, escolha **Fechar e deixar rodando** ([O daemon do app](../../comecar/daemon-e-app.md#ao-fechar-a-janela)).
+Depois de ligar o computador, eles voltam a rodar quando você abre o app ou roda `av daemon`. `AV_SCHEDULES=0` desliga os
+agendamentos (ver [Variáveis de ambiente](../../referencia/ambiente.md)).
 
 A agenda simples do diálogo de delegar (**Agendar** com **Repetir todo dia**) continua valendo para uma tarefa
 só; para o que se repete, use os agendamentos.

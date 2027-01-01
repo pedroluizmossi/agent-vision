@@ -1,5 +1,5 @@
 // A visão Trabalho do quadro: colunas, Entrada, faixas e painel da sprint.
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { followDisabledIssues } from "@/lib/daemon/cache";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type IntegrationInfo, type PlannedWorkItem, type Project, type Task, type ListedWorkItem } from "@/api";
 import { dropAction, inboxEntries, listId, workLanes, type InboxEntry } from "@/components/board/work/model";
 import { indexWork } from "@/lib/planned-work";
+import { setProjectScope } from "@/lib/workspaces";
 import { createAppRouter } from "@/router";
 import { integrationInfoDefaults, taskCountsDefaults, taskDefaults, workItemDefaults } from "@/test/fixtures";
 
@@ -88,9 +89,11 @@ afterEach(() => {
 function renderApp(path = "/board?view=work") {
   const client: QueryClient = new QueryClient({ queryCache: followDisabledIssues(() => client), defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
+  lastClient = client;
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
   return router;
 }
+let lastClient: QueryClient;
 const column = async (name: string) => within(await screen.findByRole("region", { name }));
 
 test("as tarefas ficam pelo estado, com a execução ao vivo dentro do cartão e o resumo em cima", async () => {
@@ -428,4 +431,74 @@ test("o menu do cartão edita o item escolhido e o da Entrada traz para o projet
   fireEvent.contextMenu(await inbox.findByText("Pagar com Pix"));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Trazer como tarefa" }));
   await waitFor(() => expect(bring).toHaveBeenCalledWith("p1", expect.objectContaining({ kind: "task" })));
+});
+
+test("por feature, o resumo leva à faixa que tem o cartão, abrindo-a", async () => {
+  localStorage.setItem("av.boardWork", JSON.stringify({ grouping: "feature", lanes: { f1: false } }));
+  renderApp();
+  const lane = await column("Checkout novo");
+  expect(lane.queryByRole("link", { name: "Qual gateway?" })).toBeNull();
+  const summary = within(screen.getByRole("navigation", { name: "Resumo do quadro" }));
+  fireEvent.click(summary.getAllByRole("button")[0]!);
+  expect(lane.getByRole("link", { name: "Qual gateway?" })).toBeTruthy();
+  expect(document.activeElement?.contains(lane.getByRole("link", { name: "Qual gateway?" }))).toBe(true);
+});
+
+test("atualizar durante uma busca refaz a busca que falhou", async () => {
+  const list = vi.mocked(api.workItems);
+  const listed = await list("p1", "azure_devops", "");
+  let down = true;
+  list.mockImplementation(async (_project, _provider, q) => !q ? listed : down ? Promise.reject(new Error("az fora do ar")) : [work("9001", "Frete antigo", "Backlog")]);
+  renderApp();
+  const inbox = await column("Entrada");
+  await inbox.findByRole("link", { name: "Pagar com Pix" });
+  fireEvent.input(inbox.getByRole("textbox", { name: "Buscar nas fontes de itens" }), { target: { value: "antigo" } });
+  await inbox.findByRole("button", { name: "1 fonte com problema" });
+  down = false;
+  fireEvent.click(inbox.getByRole("button", { name: "Atualizar a Entrada" }));
+  expect(await inbox.findByRole("link", { name: "Frete antigo" })).toBeTruthy();
+  expect(inbox.queryByRole("button", { name: "1 fonte com problema" })).toBeNull();
+});
+
+test("no Plano, o título da próxima tarefa digitado durante a criação não se perde", async () => {
+  let finish = () => {};
+  const create = vi.spyOn(api, "createPlannedWork").mockImplementation((_project, input) =>
+    new Promise((resolve) => { finish = () => resolve(planned("t9", input.title!, { parent_id: "f1" })); }));
+  renderApp("/board/p1?view=plan");
+  fireEvent.click(await screen.findByRole("button", { name: "Adicionar tarefa em Checkout novo" }));
+  const field = await screen.findByRole<HTMLInputElement>("textbox", { name: "Título da nova tarefa em Checkout novo" });
+  fireEvent.input(field, { target: { value: "Primeira" } });
+  fireEvent.submit(field.closest("form")!);
+  await waitFor(() => expect(create).toHaveBeenCalled());
+  fireEvent.input(field, { target: { value: "Segunda" } });
+  await act(async () => finish());
+  expect(field.value).toBe("Segunda");
+});
+
+test("por feature, o recorte da lateral também vale para as faixas", async () => {
+  vi.mocked(api.projects).mockResolvedValue([loja, api2]);
+  vi.mocked(api.plannedWorkOverview).mockResolvedValue({
+    ...overview,
+    items: [...items, planned("f9", "Feature da api", { kind: "feature", status: "in_progress", project_id: "p2" })],
+  });
+  localStorage.setItem("av.boardWork", JSON.stringify({ grouping: "feature" }));
+  setProjectScope("project:p1");
+  try {
+    renderApp();
+    expect(await column("Checkout novo")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Feature da api" })).toBeNull();
+  } finally {
+    setProjectScope("all");
+  }
+});
+
+test("o painel da sprint continua com as colunas quando uma releitura da fonte falha", async () => {
+  renderApp("/board/p1?view=work");
+  fireEvent.click(await screen.findByRole("button", { name: "Painel da sprint", pressed: false }));
+  const panel = await column("Sprint do Azure DevOps");
+  await panel.findByText("Pagar com Pix");
+  vi.mocked(api.workItems).mockRejectedValue(new Error("az fora do ar"));
+  await act(async () => { await lastClient.invalidateQueries({ queryKey: ["work-items"] }); });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(panel.getByText("Pagar com Pix")).toBeTruthy();
 });

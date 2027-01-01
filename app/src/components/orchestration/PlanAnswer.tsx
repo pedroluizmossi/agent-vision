@@ -1,10 +1,10 @@
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
 import type { PlanState } from "@/api";
 import { ActionButton } from "@/components/ActionButton";
 import { useSendMessage } from "@/lib/daemon";
+import { taskDraftScope, useDraftState } from "@/lib/drafts";
 import type { PlanDecision } from "@/lib/orchestration";
 import { indexWork, useWorkOverview } from "@/lib/planned-work";
 import { Disclosure } from "@/components/Disclosure";
@@ -18,14 +18,16 @@ import { Disclosure } from "@/components/Disclosure";
  */
 export function PlanAnswer({ plan, need }: { plan: PlanState; need: Extract<PlanDecision, { kind: "answer" }> }) {
   const { t } = useTranslation();
-  const [text, setText] = useState("");
+  // No rascunho da tarefa: o link para responder na conversa fica ao lado, e ir até lá não apaga o texto. O rascunho é
+  // daquela pergunta: a seguinte começa vazia.
+  const [text, setText] = useDraftState(taskDraftScope(need.task), `planAnswer:${need.question ?? ""}`, "");
   const send = useSendMessage();
   const index = indexWork(useWorkOverview().data);
   const accepted = need.lead ? plan.items.filter((item) => item.kind === "task" && item.status === "accepted") : [];
   const submit = () => {
     const message = text.trim();
     if (!message || send.isPending) return;
-    send.mutate({ id: need.task, text: message }, { onSuccess: () => setText("") });
+    send.mutateAsync({ id: need.task, text: message }).then(() => setText(""), () => {});
   };
   return (
     <div className="flex flex-col gap-1.5">

@@ -234,6 +234,10 @@ impl Manager {
         let mut report = PruneReport { dry_run, ..PruneReport::default() };
         for task in self.inner.store.prune_candidates(before, include_review)? {
             let below = self.descendants(&task)?;
+            // Uma subtarefa por revisar segura a árvore: apagar levaria o que ela ainda não mesclou.
+            if !include_review && below.iter().any(|t| t.status == TaskStatus::Review) {
+                continue;
+            }
             if dry_run {
                 report.tasks += 1;
                 report.subtasks += below.len();
@@ -257,7 +261,10 @@ impl Manager {
         // Sem isto o arquivo do banco nunca encolhe: o SQLite só reaproveita o espaço.
         if report.tasks > 0 {
             match self.inner.store.compact() {
-                Ok(freed) => tracing::info!("limpeza: o banco devolveu {freed} bytes ao disco"),
+                Ok(freed) => {
+                    report.freed_bytes = freed;
+                    tracing::info!("limpeza: o banco devolveu {freed} bytes ao disco");
+                }
                 Err(e) => tracing::warn!("a limpeza apagou as tarefas, mas não deu para compactar o banco: {e:#}"),
             }
         }
@@ -443,6 +450,9 @@ impl Manager {
                     return false;
                 }
                 task.closed_at = closed.then(Utc::now);
+                if closed {
+                    task.limit_resume = None;
+                }
                 true
             })?
             .ok_or(ManagerError::NotFound(id))?;
@@ -569,13 +579,15 @@ impl Manager {
         let mut bus = self.subscribe();
         let deadline = tokio::time::Instant::now() + timeout;
         loop {
-            let tasks = ids.iter().map(|id| self.get_task(*id)).collect::<Result<Vec<_>>>()?;
+            let read = || ids.iter().map(|id| self.get_task(*id)).collect::<Result<Vec<_>>>();
+            let tasks = read()?;
             if tasks.iter().all(|t| t.status.is_settled()) {
                 return Ok(tasks);
             }
             loop {
                 match tokio::time::timeout_at(deadline, bus.recv()).await {
-                    Err(_) | Ok(Err(broadcast::error::RecvError::Closed)) => return Ok(tasks),
+                    // Relê: quem estava na fila pode ter começado durante a espera.
+                    Err(_) | Ok(Err(broadcast::error::RecvError::Closed)) => return read(),
                     Ok(Ok(BusMessage::TaskUpdated(t))) if ids.contains(&t.id) && t.status.is_settled() => break,
                     Ok(Ok(BusMessage::TaskDeleted(id))) if ids.contains(&id) => break,
                     // Ficou para trás no barramento: relê tudo.
@@ -604,6 +616,12 @@ impl Manager {
             crate::sessions::annotate_codex_edits(&homes, session, &projects, &mut events);
         }
         Ok(events)
+    }
+
+    /// Os textos das respostas do agent que citam um endereço `https`.
+    pub fn replies_with_urls(&self, id: Uuid) -> Result<Vec<String>> {
+        self.get_task(id)?;
+        Ok(self.inner.store.replies_with_urls(id)?)
     }
 
     /// Hora do último evento de cada tarefa com a CLI aberta agora.
@@ -678,6 +696,56 @@ mod tests {
         assert!(foreign.reset);
         assert_eq!(foreign.changes.iter().map(|c| c.seq).collect::<Vec<_>>(), vec![7, 8]);
         assert_eq!(foreign.next, 8);
+    }
+
+    #[tokio::test]
+    async fn a_espera_devolve_o_estado_do_fim_dela() {
+        let mgr = Manager::with_limits(Store::in_memory().unwrap(), Default::default(), Default::default()).unwrap();
+        let mut t = task();
+        mgr.inner.store.save_task(&t).unwrap();
+        let start = async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            t.status = TaskStatus::Running;
+            mgr.inner.store.save_task_state(&mut t).unwrap();
+        };
+        let ids = [mgr.changes(0, 1).unwrap().changes[0].task_id];
+        let (waited, ()) = tokio::join!(mgr.wait_tasks(&ids, Duration::from_millis(200)), start);
+        assert_eq!(waited.unwrap()[0].status, TaskStatus::Running);
+    }
+
+    #[test]
+    fn a_limpeza_diz_quanto_o_banco_encolheu() {
+        let dir = tempfile::tempdir().unwrap();
+        let mgr = Manager::with_limits(Store::open(&dir.path().join("av.db")).unwrap(), Default::default(), Default::default()).unwrap();
+        let mut old = task();
+        old.status = TaskStatus::Completed;
+        old.finished_at = Some(Utc::now() - chrono::Duration::days(60));
+        old.spec.prompt = "palavra ".repeat(100_000);
+        mgr.inner.store.save_task(&old).unwrap();
+        assert_eq!(mgr.prune(30, false, true).unwrap().freed_bytes, 0, "contar não apaga");
+        let report = mgr.prune(30, false, false).unwrap();
+        assert!(report.tasks == 1 && report.freed_bytes > 500_000, "{report:?}");
+    }
+
+    #[test]
+    fn so_as_respostas_com_endereco_sao_lidas() {
+        use crate::model::EventKind;
+        let mgr = Manager::with_limits(Store::in_memory().unwrap(), Default::default(), Default::default()).unwrap();
+        let t = task();
+        mgr.inner.store.save_task(&t).unwrap();
+        let text = |s: &str| s.to_owned();
+        let kinds = [
+            EventKind::UserMessage { text: text("https://x/pedido.png"), attachments: Vec::new(), message_id: None, from: None, author: None },
+            EventKind::Message { text: text("sem endereço") },
+            EventKind::Message { text: text("![a](https://x/a.png)\n\"fim\"") },
+        ];
+        for (seq, kind) in kinds.into_iter().enumerate() {
+            mgr.inner.store.append_event(&TaskEvent { task_id: t.id, seq: seq as u64, ts: Utc::now(), kind }).unwrap();
+        }
+        let result = serde_json::json!({ "task_id": t.id, "seq": 3, "ts": Utc::now(), "type": "result", "text": "veja https://x/b.png", "is_error": false });
+        mgr.inner.store.append_event(&serde_json::from_value(result).unwrap()).unwrap();
+        assert_eq!(mgr.replies_with_urls(t.id).unwrap(), ["![a](https://x/a.png)\n\"fim\"", "veja https://x/b.png"]);
+        assert!(matches!(mgr.replies_with_urls(Uuid::new_v4()), Err(ManagerError::NotFound(_))));
     }
 
     #[test]

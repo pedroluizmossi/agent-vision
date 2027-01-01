@@ -90,13 +90,14 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `settings` | `key`, `data` | Configurações do daemon em JSON, uma por chave (ver abaixo). |
 | `api_tokens` | `id`, `name`, `hash` (único), `scopes`, `created_at`, `last_used_at` | Os tokens com escopo da API, para sistemas externos. Só o SHA-256 do valor (`hash`), nunca o valor; `scopes` é uma lista JSON; `last_used_at` é gravado no máximo uma vez por minuto por token. Ver [Segurança](seguranca.md#token-da-api). |
 | `session_files`, `session_usage`, `session_tools` | | O índice das sessões locais das CLIs ([abaixo](#índice-das-sessões-locais)). |
-| `comms_events` | `agent`, `session`, `seq`, `kind`, `key`, `aux`, `at`, `data` | O que cada sessão local viu da comunicação entre agents. |
+| `comms_events` | `agent`, `session`, `seq`, `kind`, `key`, `aux`, `at`, `data` | O que cada sessão local viu da comunicação entre agents. Da sessão de uma tarefa, só as mensagens trocadas com outras sessões do Claude Code: o resto está no log dela. |
 | `task_changes` | `seq`, `task_id`, `kind`, `from_status`, `to_status`, `at` | O feed durável de mudanças das tarefas ([abaixo](#feed-de-mudanças)). |
 | `task_deliveries` | `id`, `parent`, `child`, `child_turn`, `state`, `reason`, `reason_code`, `sent_turn`, `cancelled_by_user`, `created_at`, `updated_at`; único por (`parent`, `child`, `child_turn`) | As [entregas de subtarefas](ciclo-da-tarefa.md#entregas-de-subtarefas). Apagar a tarefa que invocou apaga as dela; apagar a subtarefa deixa a entrega aberta pronta, com o motivo. `reason_code` é o que decide; `reason` é só o texto, e linhas antigas sem código o ganham na abertura. |
 | `task_reads` | `reader`, `child`, `turn` | O fim (turno) de cada tarefa que `wait`, `result` ou uma entrega já mostrou a quem a delegou: o id da tarefa ou `terminal:<sessão>`. |
 | `task_notes` | `id`, `parent`, `child`, `text`, `urgent`, `created_at`, `read_at`, `sending`, `severity`, `woke`, `sibling` | Os [avisos e achados](../guias/orquestracao.md#avisos-e-achados-no-meio-do-trabalho) de subtarefas para quem as delegou. `read_at` marca o que foi mostrado no `wait`, no meio do turno ou num turno de entrega; `sending`, o que saiu e a CLI ainda não confirmou. `severity` só existe num achado, e `woke` guarda o turno que ele abriu num pai parado. Com `sibling`, `parent` é a irmã que recebe; o que ela não leu passa a quem delegou as duas. Apagar a tarefa apaga os avisos que ela mandou e recebeu. |
-| `task_watches` | `id`, `waiter`, `target`, `title`, `state`, `outcome`, `deadline`, `reason`, `sent_turn`, `woken`, `created_at`, `updated_at`, `service` | O que cada conversa [espera de fora](../guias/orquestracao.md#esperar-algo-que-não-foi-delegado). `state`: `waiting`, `ready`, `sending`, `held`, `delivered` ou `cancelled`. `woken` conta os turnos abertos por avisos desde a última mensagem do usuário. Apagar a conversa apaga as esperas dela; apagar o alvo as deixa prontas, com `outcome` `deleted`. Com `service`, o alvo é a execução de um serviço ([aviso de queda](../guias/servicos.md#aviso-de-queda)). |
-| `assistant_actions` | `id`, `task_id`, `tool`, `summary`, `arguments`, `state`, `reason`, `result`, `decided_by`, `created_at`, `decided_at` | As mudanças que o [assistente](../guias/app/assistente.md) pediu em cada conversa: o que esperou o clique e o que executou direto. Guarda também a proposta de plano de uma [orquestração direta](../guias/app/assistente.md#orquestração-direta). É o que o app mostra na conversa e o que o teto por hora conta. Some com a conversa. |
+| `task_watches` | `id`, `waiter`, `target`, `title`, `state`, `outcome`, `deadline`, `reason`, `sent_turn`, `woken`, `created_at`, `updated_at`, `service`, `pull` | O que cada conversa [espera de fora](../guias/orquestracao.md#esperar-algo-que-não-foi-delegado). `state`: `waiting`, `ready`, `sending`, `held`, `delivered` ou `cancelled`. `woken` numera as mensagens de aviso desde a última mensagem do usuário (0: antes dela). Apagar a conversa apaga as esperas dela; apagar o alvo as deixa prontas, com `outcome` `deleted`. Com `service`, o alvo é a execução de um serviço ([aviso de queda](../guias/servicos.md#aviso-de-queda)). Com `pull`, são os checks do pull request nesse endereço. |
+| `agent_processes` | `pid`, `birth`, `task` | As CLIs que o daemon abriu para trabalhar nas tarefas, com a hora em que cada processo nasceu. Depois de uma queda no Linux, a [subida seguinte](ciclo-da-tarefa.md#interrompidas-na-subida-do-daemon) encerra as que ainda rodam e esvazia a tabela. |
+| `assistant_actions` | `id`, `task_id`, `tool`, `summary`, `arguments`, `state`, `reason`, `result`, `decided_by`, `created_at`, `decided_at`, `expires_at` | As mudanças que o [assistente](../guias/app/assistente.md) pediu em cada conversa: o que esperou o clique e o que executou direto. Guarda também a proposta de plano de uma [orquestração direta](../guias/app/assistente.md#orquestração-direta) e o que um [bot](../guias/app/bots.md#pedidos-de-aprovação) pediu. É o que o app mostra na conversa e o que o teto por hora conta. Some com a conversa. |
 | `search` | | O índice de busca de texto ([abaixo](#busca-fts5)). |
 | `vault_names` | `name`, `created_at` | Nomes cadastrados no [cofre](../guias/conexoes.md#cofre). O valor fica no chaveiro do sistema. |
 | `vault_events` | `id`, `name`, `action`, `at` | Últimas 100 mudanças por nome, sem valores. O histórico sobrevive à exclusão. |
@@ -152,11 +153,15 @@ Chaves conhecidas de `settings`:
 | `subtask_limits` | Os [limites de subtarefas](../referencia/ambiente.md#limites-de-subtarefas) escolhidos no app: `{max_active?, max_depth?, max_tree_tasks?, max_watches?, max_finding_wakes?}`. |
 | `run_defaults` | O agent, o modelo por CLI e a conta padrão de toda tarefa nova ([ADR 0065](../contribuir/decisoes/0065-escolha-de-execucao.md)). |
 | `service_prefs` | O que cada projeto escolheu sobre os serviços: [quais aparecem](../guias/servicos.md#escolher-o-que-aparece) e se as conversas cadastram, `{<id do projeto>: {shown, create}}`. |
+| `awake` | Se o [computador fica acordado](../referencia/configuracoes-do-app.md#sono-do-computador) com um agent trabalhando: `{enabled, on_battery}`. Sem a chave, só na tomada. |
 | `compaction` | O [limite de compactação](../guias/app/tarefa.md#limite-de-compactação) escolhido para cada CLI, em tokens: `{<agent>: tokens}`. A CLI ausente herda. |
 | `plugin_usage_days` | Por quantos dias guardar o uso dos plugins, de 0 a 90. `0`: desligado. Sem a chave, 30. |
 | `claude_code_mode` | Se as sessões novas do Claude Code nascem em [Code Mode](../guias/app/terminais.md#code-mode-do-claude-code): `true` ou `false`. Sem a chave, desligado. |
+| `agent_helpers` | As [ajudas ao agent](../referencia/configuracoes-do-app.md#ajudas-ao-agent): `{turn_notes, resume_on_limit, suggest_tasks, wrap_up}`. O campo que faltar fica no padrão. |
+| `worktree_include` | Se as worktrees novas recebem os arquivos do [`.worktreeinclude`](worktrees.md#arquivos-que-o-git-ignora): `true` ou `false`. Sem a chave, ligado. |
 | `model_levels` | Quem atende cada [nível de modelo](../guias/niveis-de-modelo.md). |
 | `favorite_prompts` | Os prompts favoritos. |
+| `preferences` | As [preferências para os agents](../guias/app/delegar.md#preferências-para-os-agents): `[{id, text, source, created_at}]`. |
 | `label_rules` | As regras de etiqueta automática. |
 | `skills` | Onde cada skill da biblioteca vale: `{<nome>: {everywhere, terminal}}`. O conteúdo das skills fica fora do banco ([abaixo](#fora-do-banco)). |
 | `skill_sources` | De onde veio cada skill importada: `{<nome>: {origin, place, place_name?, path, hash, imported_at}}`. O `hash` é o do conteúdo logo depois de importar, para saber se ela foi editada e se a pasta de origem mudou. |
@@ -197,7 +202,7 @@ Num banco de antes do feed, a tabela nasce vazia no `open`: o histórico começa
 A tabela virtual `search` é um índice FTS5 (`tokenize = 'unicode61 remove_diacritics 2'`, então a busca
 ignora acentos e maiúsculas) com:
 
-- uma linha por tarefa (`seq` 0): prompt, função e resultado;
+- uma linha por tarefa (`seq` 0): prompt, função, resultado e título;
 - uma linha por evento legível: mensagem do usuário e do agent, resultado, erro e chamada de ferramenta
   (nome e os primeiros 2.000 caracteres da entrada). Raciocínio, stderr e linhas cruas ficam de fora.
 
@@ -284,17 +289,20 @@ chaves com o prefixo `av.`:
 | `lib/user-settings.ts` | `av.settings` | As preferências de **Configurações** (idioma, tema, autonomia padrão, notificações, atalhos...). O agent, o modelo e a conta padrão ficam no daemon (`run_defaults`); os que uma versão antiga deixou aqui vão para lá na abertura. Ver [Configurações do app](../referencia/configuracoes-do-app.md). |
 | `lib/package-themes.ts` | `av.theme` | As cores do tema da [Loja](../guias/app/loja.md) em uso, para ele entrar antes da primeira pintura. Quem manda é a lista de pacotes do daemon: sem o tema lá, a chave some. |
 | `lib/layout.ts` | `av.layout.*` | Tamanhos dos painéis, detalhes da sessão e blocos da visão geral. |
+| `lib/opening-lines.ts` | `av.opening` | Só no app desktop: a posição e as bordas do cabeçalho, das faixas e dos painéis, para as linhas deles se desenharem na próxima abertura. |
 | `lib/slash-commands.ts` | `av.commands.recent` | Os últimos comandos escolhidos no menu `/`, por CLI. |
 | `lib/dismissed-attention.ts` | `av.attention.dismissed` | O que você dispensou de **Sua atenção** e de **Aguardando você**, com o estado de cada item na hora. |
+| `components/HelpPanel.tsx` | `av.help.chat`, `av.help.screen` | A conversa aberta na janela Assistente e se a mensagem leva a tela atual. |
 | `lib/tool-windows.ts` | `av.layout.windows` | Posição, visibilidade, flutuar e tela cheia das janelas de ferramentas. |
 | `components/PluginWindows.tsx` | `av.layout.pluginWindows` | As telas de plugin abertas em cada lado. |
 | `lib/bottom-panel.ts` | `av.layout.panel` | Abas abertas do painel inferior. |
-| `lib/task-workspace.tsx` | `av.workspace` | Abas de arquivos, por tarefa ou projeto, e mensagem não enviada, por tarefa ou sessão local. |
+| `lib/task-workspace.tsx` | `av.workspace` | Abas de arquivos, por tarefa ou projeto, e mensagem não enviada, por tarefa ou sessão local, com a tela atual da que voltou ao campo. |
 | `lib/file-drafts.ts` | `av.drafts` | O texto dos arquivos editados e ainda não salvos, até salvar, descartar ou fechar a aba. |
+| `components/live-wall/use-live-chats.ts` | `av.live.chats` | Os chats abertos nos cartões do Canvas do Ao vivo e o tamanho de cada um, das conversas na tela e das últimas 40 que saíram dela. |
 | `lib/sidebar-state.ts` | `av.sidebar` | Projetos expandidos, seções recolhidas, pastas ocultas (caminho e hora), filtro de sessões e última tela. |
 | `lib/work-items.ts` | `av.workItems` | Projeto, fonte, filtros, agrupamento e grupos recolhidos da janela Work Items. |
 | `lib/setup-wizard.ts` | `av.setup` | Se o assistente de configuração foi concluído ou dispensado, os passos pulados e feitos e se o guia **Primeiros passos** foi escondido. Nunca concluído nem dispensado, é também o sinal para abrir o assistente com o daemon fora do ar. |
-| `lib/workbench-tabs.ts` | `av.workbenchTabs` | Rotas abertas nas abas da área central e quais estão fixadas. |
+| `lib/workbench-tabs.ts` | `av.workbenchTabs` | Rotas abertas nas abas da área central, quais estão fixadas e os grupos (nome, cor e se está recolhido). |
 | `lib/services.ts` | `av.services.selected` | O serviço escolhido na janela Serviços. |
 | `components/ServicesPanel.tsx` | `av.services.suggestions` | A seção **Sugestões** da janela Serviços aberta ou recolhida. |
 | `lib/dnd.ts` | `av.dnd` | Até quando o "Não perturbe" cala os avisos de tarefa. |
@@ -325,6 +333,10 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   lê o que há ali, menos `<plugin>/data`, que ele cria com modo `0700` ao ligar o plugin (a única pasta em
   que o plugin grava) e nunca apaga ([Plugins](../guias/plugins.md)). O log de cada plugin fica fora dessa
   pasta, em `plugin-logs/<id>.log` ao lado do banco (até 1 MiB; o anterior vira `<id>.log.1`).
+- **Janela do app desktop:** `window-color`, a cor de fundo do tema em uso, para a janela abrir com ela, e `show-window`, um arquivo vazio
+  com que uma segunda abertura pede a janela [escondida na bandeja](../comecar/daemon-e-app.md#fechar-para-a-bandeja).
+- **Logs** do app e do daemon: pasta `logs` ao lado do banco, com modo `0700`
+  ([Logs](../comecar/daemon-e-app.md#logs)).
 - `plugin-data/<id>/`, ao lado do banco, é a pasta de dados de um plugin que vem com o app. Só o Navegador a usa: `profile/` é o
   perfil do Chrome sem janela, com os logins das páginas, `history.json` guarda até 500 páginas visitadas, `recordings/` tem as 20 últimas gravações em GIF, e `app-endpoint` é o endereço das abas do app desktop. O perfil dessas
   abas fica em `browser/`, no cache do CEF. Apagar as pastas com o app fechado desfaz os logins.

@@ -11,18 +11,21 @@ const DATE_TIME_FORMATS: [&str; 6] =
 const TIME_FORMATS: [&str; 2] = ["%H:%M", "%H:%M:%S"];
 
 /// Converte o `--at` em instante UTC. Aceita RFC 3339, data e hora locais
-/// (`2026-11-25 22:00`, `25/11/2026 22:00`) ou só a hora (`22:00`): hoje, ou amanhã se já passou.
+/// (`2026-11-25 22:00`, `25/11/2026 22:00`), só a hora (`22:00`: hoje, ou amanhã se já passou) ou daqui a um tempo (`+30m`).
+/// A hora que o horário de verão pulou vira a primeira válida depois dela, como nos agendamentos ([`av_core::schedules`]).
 pub fn parse_at<Tz: TimeZone>(input: &str, now: &DateTime<Tz>) -> anyhow::Result<DateTime<Utc>> {
     let input = input.trim();
     if let Ok(at) = DateTime::parse_from_rfc3339(input) {
         return future(at.to_utc(), now, input);
     }
+    if let Some(wait) = input.strip_prefix('+') {
+        return Ok(now.to_utc() + chrono::Duration::seconds(parse_since(wait).map_err(anyhow::Error::msg)?.into()));
+    }
     let tz = now.timezone();
     let local = |naive: NaiveDateTime| {
-        tz.from_local_datetime(&naive)
-            .earliest()
-            .map(|d| d.to_utc())
-            .ok_or_else(|| anyhow::anyhow!("`{input}` não existe no fuso local (mudança de horário de verão)"))
+        // Um pulo de relógio passa de minutos a poucas horas; um dia inteiro é só o limite.
+        let first = (0..=24 * 60).find_map(|step| tz.from_local_datetime(&(naive + chrono::Duration::minutes(step))).earliest());
+        first.map(|d| d.to_utc()).ok_or_else(|| anyhow::anyhow!("`{input}` não existe no fuso local"))
     };
     if let Some(naive) = DATE_TIME_FORMATS.iter().find_map(|f| NaiveDateTime::parse_from_str(input, f).ok()) {
         return future(local(naive)?, now, input);
@@ -36,7 +39,7 @@ pub fn parse_at<Tz: TimeZone>(input: &str, now: &DateTime<Tz>) -> anyhow::Result
         let tomorrow = today.checked_add_days(Days::new(1)).expect("data dentro do intervalo");
         return local(tomorrow.and_time(time));
     }
-    bail!("horário inválido: `{input}` (use \"2026-11-25 22:00\" ou \"22:00\")")
+    bail!("horário inválido: `{input}` (use \"2026-11-25 22:00\", \"22:00\" ou \"+30m\")")
 }
 
 fn future<Tz: TimeZone>(at: DateTime<Utc>, now: &DateTime<Tz>, input: &str) -> anyhow::Result<DateTime<Utc>> {
@@ -277,9 +280,9 @@ pub fn wait_code(tasks: &[av_core::Task]) -> i32 {
     }
 }
 
-/// Duração em segundos, até 24 h: "90s", "30m", "2h" ou só o número (minutos).
+/// Duração em segundos, até 24 h: "90s", "30m", "2h", "1h30m" ou só o número (minutos).
 pub fn parse_duration(text: &str) -> Result<u32, String> {
-    let secs = duration_secs(text)?;
+    let secs = duration_secs(text, false).ok_or_else(|| format!("tempo inválido: {text} (use 90s, 30m, 2h ou 1h30m)"))?;
     if secs == 0 || secs > 86_400 {
         return Err("o tempo máximo precisa ficar entre 1 segundo e 24 horas".into());
     }
@@ -289,30 +292,37 @@ pub fn parse_duration(text: &str) -> Result<u32, String> {
 /// O intervalo de `av logs --since`: como [`parse_duration`], mais "7d", até 365 dias. A CLI lê todos os eventos e corta aqui.
 pub fn parse_since(text: &str) -> Result<u32, String> {
     const DAY: u32 = 86_400;
-    let secs = match text.trim().strip_suffix('d') {
-        Some(days) => days.trim().parse::<u32>().ok().map(|days| days.saturating_mul(DAY)),
-        None => duration_secs(text).ok(),
-    };
-    let secs = secs.ok_or_else(|| format!("tempo inválido: {text} (use 90s, 30m, 2h ou 7d)"))?;
+    let secs = duration_secs(text, true).ok_or_else(|| format!("tempo inválido: {text} (use 90s, 30m, 2h, 1h30m ou 7d)"))?;
     if secs == 0 || secs > 365 * DAY {
         return Err("o intervalo precisa ficar entre 1 segundo e 365 dias".into());
     }
     Ok(secs)
 }
 
-fn duration_secs(text: &str) -> Result<u32, String> {
-    let text = text.trim();
-    let (number, unit) = match text.char_indices().find(|(_, c)| !c.is_ascii_digit()) {
-        Some((i, _)) => text.split_at(i),
-        None => (text, "m"),
-    };
-    let n: u32 = number.parse().map_err(|_| format!("tempo inválido: {text}"))?;
-    match unit.trim() {
-        "s" => Ok(n),
-        "m" | "min" => Ok(n.saturating_mul(60)),
-        "h" => Ok(n.saturating_mul(3600)),
-        _ => Err(format!("tempo inválido: {text} (use 90s, 30m ou 2h)")),
+/// As partes de um tempo, da maior unidade para a menor (`1d2h30m`), somadas. Sem unidade, um número só vale em minutos.
+fn duration_secs(text: &str, days: bool) -> Option<u32> {
+    let mut rest = text.trim();
+    if let Ok(minutes) = rest.parse::<u32>() {
+        return Some(minutes.saturating_mul(60));
     }
+    let (mut total, mut last) = (0u32, u32::MAX);
+    while !rest.is_empty() {
+        let (number, after) = rest.split_at(rest.find(|c: char| !c.is_ascii_digit())?);
+        let (unit, after) = after.split_at(after.find(|c: char| c.is_ascii_digit()).unwrap_or(after.len()));
+        let secs = match unit.trim() {
+            "s" => 1,
+            "m" | "min" => 60,
+            "h" => 3600,
+            "d" if days => 86_400,
+            _ => return None,
+        };
+        if secs >= last {
+            return None;
+        }
+        total = total.saturating_add(number.parse::<u32>().ok()?.saturating_mul(secs));
+        (last, rest) = (secs, after);
+    }
+    (last != u32::MAX).then_some(total)
 }
 
 /// O id começa com `query`, com ou sem hífens (`av projects --json` mostra com, o resto da CLI sem).
@@ -434,11 +444,62 @@ mod tests {
         assert_eq!(parse_at("15:30", &now()).unwrap(), utc("2026-11-25T18:30:00Z"));
     }
 
+    /// Fuso que em 25/11/2026 pula das 02:00 para as 03:00 (de UTC-3 para UTC-2).
+    #[derive(Clone, Copy, Debug)]
+    struct Pulo;
+
+    impl TimeZone for Pulo {
+        type Offset = FixedOffset;
+
+        fn from_offset(_: &FixedOffset) -> Self {
+            Pulo
+        }
+
+        fn offset_from_local_date(&self, local: &NaiveDate) -> chrono::LocalResult<FixedOffset> {
+            self.offset_from_local_datetime(&local.and_hms_opt(12, 0, 0).unwrap())
+        }
+
+        fn offset_from_local_datetime(&self, local: &NaiveDateTime) -> chrono::LocalResult<FixedOffset> {
+            let fits = |hours: i32| {
+                let offset = FixedOffset::west_opt(hours * 3600).unwrap();
+                let utc = *local + chrono::Duration::hours(hours.into());
+                (self.offset_from_utc_datetime(&utc) == offset).then_some(offset)
+            };
+            fits(3).or_else(|| fits(2)).map_or(chrono::LocalResult::None, chrono::LocalResult::Single)
+        }
+
+        fn offset_from_utc_date(&self, utc: &NaiveDate) -> FixedOffset {
+            self.offset_from_utc_datetime(&utc.and_hms_opt(0, 0, 0).unwrap())
+        }
+
+        fn offset_from_utc_datetime(&self, utc: &NaiveDateTime) -> FixedOffset {
+            let jump = NaiveDate::from_ymd_opt(2026, 11, 25).unwrap().and_hms_opt(5, 0, 0).unwrap();
+            FixedOffset::west_opt(if *utc < jump { 3 } else { 2 } * 3600).unwrap()
+        }
+    }
+
+    #[test]
+    fn at_na_hora_que_o_relogio_pula_vale_a_primeira_depois_dela() {
+        let now = Pulo.from_utc_datetime(&utc("2026-11-24T18:30:00Z").naive_utc());
+        for at in ["2026-11-25 02:30", "02:30"] {
+            assert_eq!(parse_at(at, &now).unwrap(), utc("2026-11-25T05:00:00Z"), "{at}");
+        }
+        assert_eq!(parse_at("2026-11-25 01:59", &now).unwrap(), utc("2026-11-25T04:59:00Z"));
+        assert_eq!(parse_at("2026-11-25 03:30", &now).unwrap(), utc("2026-11-25T05:30:00Z"));
+    }
+
     #[test]
     fn at_recusa_passado_e_formato_desconhecido() {
         assert!(parse_at("2026-11-24 10:00", &now()).unwrap_err().to_string().contains("já passou"));
         assert!(parse_at("amanhã", &now()).unwrap_err().to_string().contains("horário inválido"));
         assert!(parse_at("25:00", &now()).is_err());
+    }
+
+    #[test]
+    fn at_daqui_a_um_tempo() {
+        assert_eq!(parse_at("+1h30m", &now()).unwrap(), utc("2026-11-24T20:00:00Z"));
+        assert_eq!(parse_at("+45", &now()).unwrap(), utc("2026-11-24T19:15:00Z"));
+        assert!(parse_at("+", &now()).is_err() && parse_at("+0m", &now()).is_err() && parse_at("+amanhã", &now()).is_err());
     }
 
     fn strings(list: &[&str]) -> Vec<String> {
@@ -569,6 +630,11 @@ mod tests {
         assert_eq!(parse_duration("30m"), Ok(1800));
         assert_eq!(parse_duration("2h"), Ok(7200));
         assert_eq!(parse_duration("15"), Ok(900));
+        assert_eq!(parse_duration("1h30m"), Ok(5400));
+        assert_eq!(parse_duration("1h 5min 10s"), Ok(3910));
+        for bad in ["30m1h", "1h1h", "1h30", "h", "", "-5m"] {
+            assert!(parse_duration(bad).is_err(), "{bad}");
+        }
         assert!(parse_duration("0m").is_err());
         assert!(parse_duration("2d").is_err());
         assert!(parse_duration("25h").is_err());
@@ -578,6 +644,7 @@ mod tests {
     fn since_aceita_dias() {
         assert_eq!(parse_since("7d"), Ok(604_800));
         assert_eq!(parse_since("48h"), Ok(172_800));
+        assert_eq!(parse_since("1d12h"), Ok(129_600));
         assert_eq!(parse_since("15"), Ok(900));
         assert!(parse_since("0d").is_err());
         assert!(parse_since("366d").unwrap_err().contains("365 dias"));

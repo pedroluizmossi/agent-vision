@@ -7,6 +7,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="icone.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600;800&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="store.css">
 <style>
 :root{color-scheme:light dark;--sky:light-dark(#abdcff,#16294d);--sky2:light-dark(#d8efff,#24477a);--onsky:light-dark(#0f1830,#f7eedb);--h1:light-dark(#8cc6ee,#1e3a68);--h2:light-dark(#6d9fcb,#1a3057);--h3:light-dark(#4d6f9e,#152646);--slate:light-dark(#3d4969,#26304c);--cream:light-dark(#f7eedb,#131a2e);--paper:light-dark(#fffaf0,#1e2745);--ink:light-dark(#141c33,#f7eedb);--soft:light-dark(#4a5470,#b9c0d4);--line:light-dark(#dccfb3,#364264);--bark:light-dark(#7a4f36,#5d3d2d);--bark2:light-dark(#5c3825,#432a1f);--orange:#ff9f45;--blue:#58b6ff;--night:#121829;--run:light-dark(#0063b8,#7cc0ff);--ok:light-dark(#00703b,#5fd99a);--rev:light-dark(#8a4a00,#ffb469)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -44,13 +45,13 @@ nav .logo{font:800 23px Gabarito,sans-serif;margin-right:auto;gap:8px}nav .logo 
 .st{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;color:var(--c)}.st::before{content:"";flex:none;width:10px;height:10px;border-radius:50%;background:var(--c)}.st[data-s=r]{--c:#0063b8}.st[data-s=v]{--c:#8a4a00}.st[data-s=o]{--c:#00703b}.st[data-s=r]::before{animation:pulse 1s infinite alternate}@keyframes pulse{to{opacity:.25}}
 .note{font-size:15px;position:relative;z-index:2;margin-top:34px;color:#fff;max-width:none}
 @media(max-width:820px){nav .mid{display:none}.tags{grid-template-columns:1fr 1fr;gap:30px 16px}.tag:nth-child(n+3){margin-top:0}.tag:nth-child(-n+2){z-index:1}.tag:nth-child(n+3)::before{height:100px}}
-@media(max-width:600px){.top{grid-template-columns:1fr}.top>div{padding-top:14px}.owl{width:88%;justify-self:center}.orb{left:50%;top:380px;width:210px}nav .hide,nav .gh,nav .get-app{display:none}nav .logo{white-space:nowrap}nav{gap:16px}.tag{padding-inline:13px}.tag header{font-size:17px;gap:7px}.tag img{width:25px;height:25px}}
+@media(max-width:600px){.top{grid-template-columns:1fr}.top>div{padding-top:14px}.owl{width:88%;justify-self:center}.orb{left:50%;top:380px;width:210px}nav .hide,nav .gh,nav .get-app{display:none}nav .logo{white-space:nowrap;font-size:20px}nav .logo img{width:32px;height:32px;flex:none}nav{gap:13px}.tag{padding-inline:13px}.tag header{font-size:17px;gap:7px}.tag img{width:25px;height:25px}}
 </style>
 <header class="hero" id="topo">
 <div class="orb"></div>
 <svg class="land" viewBox="0 0 1600 620" preserveAspectRatio="none" aria-hidden="true"><path d="M0 250Q200 120 430 210T900 170T1320 130T1600 220V620H0z" fill="var(--h1)"/><path d="M0 400Q260 250 560 350T1120 300T1600 360V620H0z" fill="#0a102022"/><path d="M0 412Q260 262 560 362T1120 312T1600 372V620H0z" fill="var(--h2)"/><path d="M0 508Q330 400 720 474T1600 440V620H0z" fill="#0a102022"/><path d="M0 520Q330 412 720 486T1600 452V620H0z" fill="var(--h3)"/></svg>
 <div class="in">
-<nav aria-label="Principal"><a class="logo" href="#topo"><img src="icone.png" alt="" width="38" height="38">agent-vision</a><a class="hide" href="#revisar">Recursos</a><a class="hide mid" href="#bots">Bots</a><a class="hide mid" href="#como">Como funciona</a><a href="docs/index.html">Docs</a><a href="novidades.html">Novidades</a><a class="get-app" href="#instalar">Instalar</a><a class="gh" href="https://github.com/pedroluizmossi/agent-vision">GitHub</a></nav>
+<nav aria-label="Principal"><a class="logo" href="#topo"><img src="icone.png" alt="" width="38" height="38">agent-vision</a><a class="hide" href="#revisar">Recursos</a><a class="hide mid" href="#bots">Bots</a><a class="hide mid" href="#como">Como funciona</a><a href="loja.html">Loja</a><a href="docs/index.html">Docs</a><a href="novidades.html">Novidades</a><a class="get-app" href="#instalar">Instalar</a><a class="gh" href="https://github.com/pedroluizmossi/agent-vision">GitHub</a></nav>
 <div class="top"><div>
 <h1>Seus agents de código, todos à vista</h1>
 <p>Mande o trabalho para vários agents por um lugar só. Veja ao vivo o que cada um faz, o que mudou no código e quanto custou.</p>
@@ -133,7 +134,7 @@ nav .logo{font:800 23px Gabarito,sans-serif;margin-right:auto;gap:8px}nav .logo 
 </style>
 <section class="band orq"><div class="in two">
 <div><h2>Um agent chama outro</h2><p class="lead">Quem recebe a tarefa pode dividir o trabalho: um implementa, outro revisa, e cada resultado volta sozinho para quem pediu. Você vê a árvore inteira.</p>
-<ul class="facts"><li><b>4</b>subtarefas rodando juntas, por padrão</li><li><b>2</b>níveis de profundidade, por padrão</li></ul></div>
+<ul class="facts"><li><b>10</b>subtarefas rodando juntas, por padrão</li><li><b>2</b>níveis de profundidade, por padrão</li></ul></div>
 <div class="tree" id="tree"><div class="job"><img src="bots/compass.svg" alt=""><div><b>Cupom vencido no checkout</b><small>Claude Code, coordena</small></div><div class="st"></div></div>
 <div class="kids"><div class="job"><img src="bots/gear.svg" alt=""><div><b>Implementar a validação</b><small>Codex, numa worktree própria</small></div><div class="st"></div></div><div class="job"><img src="bots/book.svg" alt=""><div><b>Atualizar a documentação</b><small>Oh My Pi, numa worktree própria</small></div><div class="st"></div></div><div class="job"><img src="bots/lens.svg" alt=""><div><b>Revisar a implementação</b><small>Claude Code, só leitura</small></div><div class="st"></div></div></div></div>
 </div></section>
@@ -146,12 +147,12 @@ nav .logo{font:800 23px Gabarito,sans-serif;margin-right:auto;gap:8px}nav .logo 
 @media(max-width:820px){.casts{grid-template-columns:1fr 1fr}}@media(max-width:430px){.casts{grid-template-columns:1fr}.casts li{display:grid;grid-template-columns:84px minmax(0,1fr);gap:0 16px}.casts img{grid-row:1/4}}
 </style>
 <section class="band bots" id="bots"><div class="in">
-<h2>Bots com nome, rosto e missão</h2><p class="lead">Um bot é um agent que você cadastra uma vez. Ele age quando você chama, quando algo acontece no projeto ou na hora marcada.</p>
+<h2>Bots com nome, rosto e missão</h2><p class="lead">Um bot é um agent que você cadastra uma vez. Ele age quando você chama, quando algo acontece no projeto ou na hora marcada. Comece por um modelo pronto, como estes, ou monte o seu do zero.</p>
 <ul class="casts">
 <li><img src="bots/lens.svg" alt="" width="132" height="132"><small>Quando um PR abre</small><h3>Revisor de PR</h3><p>Lê cada pull request novo do GitHub. Também pode voltar a cada commit.</p></li>
 <li><img src="bots/fox.svg" alt="" width="132" height="132"><small>Quando entra um item no board</small><h3>Triagem de itens</h3><p>Resume o work item, estima e sugere o próximo passo.</p></li>
 <li><img src="bots/owl.svg" alt="" width="132" height="132"><small>Todo dia, na hora marcada</small><h3>Relatório diário</h3><p>Um agendamento faz o pedido e o relatório aparece como tarefa.</p></li>
-<li><img src="bots/robot.svg" alt="" width="132" height="132"><small>Quando uma tarefa falha</small><h3>O seu, do zero</h3><p>Escolha o agent, a missão e o gatilho. Ele pode, por exemplo, investigar falhas.</p></li>
+<li><img src="bots/robot.svg" alt="" width="132" height="132"><small>Quando os testes de um PR falham</small><h3>Cuida do CI</h3><p>Lê os logs, procura a causa e propõe a correção, que só começa depois do seu clique.</p></li>
 </ul></div>
 <div class="crowd" id="crowd" aria-hidden="true"></div><div class="ground"></div></section>
 
@@ -166,11 +167,20 @@ nav .logo{font:800 23px Gabarito,sans-serif;margin-right:auto;gap:8px}nav .logo 
 @media(max-width:700px){.app{grid-template-columns:1fr}.app aside{display:none}.app .main{padding:14px}.kpi b{font-size:18px}}
 </style>
 <section class="band"><div class="in">
-<h2>Com a sua cara</h2><p class="lead">O app tem 26 temas, em claro e escuro. Aqui vão alguns, com as cores de verdade. As fontes, os cantos e a densidade também mudam.</p>
+<h2>Com a sua cara</h2><p class="lead">O app vem com {{themeCount}} temas, em claro e escuro. Aqui vão alguns, com as cores de verdade. As fontes, os cantos e a densidade também mudam.</p>
 <div class="mode" id="mode" role="group" aria-label="Modo"><button type="button" aria-pressed="false">Claro</button><button type="button" aria-pressed="true">Escuro</button></div>
 <div class="th"><div class="sw" id="sw" role="group" aria-label="Tema"></div>
 <div class="app" id="app" role="img" aria-label="Exemplo simplificado do quadro do app no tema escolhido"><aside><b>Projetos</b><ul><li>loja-api</li><li>site-docs</li></ul></aside><div class="main"><div class="hd"><b>Quadro</b><span>Novo trabalho</span></div><div class="kpi"><div>Rodando<b>1</b></div><div>Sua atenção<b>2</b></div><div>Hoje<b>US$&nbsp;0,81</b></div></div>
 <div class="t"><img src="claude.svg" alt=""><div>Validação de cupom expirado<small>av/d22d6ec0, US$&nbsp;0,18</small></div><em>Revisar</em></div><div class="t"><img src="codex.svg" alt=""><div>Teste instável de pedidos<small>av/56815c39</small></div><em>Revisar</em></div><div class="t"><img src="claude.svg" alt=""><div>Carrinho em centavos inteiros<small>rodando, US$&nbsp;0,31</small></div><em>Abrir</em></div></div></div></div>
+</div></section>
+
+<style>
+.shop{background:light-dark(#ffe6c4,#231d35);padding-top:0}.shop .in{padding-top:clamp(44px,6vw,80px)}.shop .lead{color:inherit}.shop .feat{margin-top:36px}.shop .go{display:flex;flex-wrap:wrap;align-items:center;gap:14px 28px;margin-top:32px}.shop .go p{flex:1 1 320px;max-width:62ch}
+</style>
+<section class="band shop" id="loja"><div class="awning" aria-hidden="true"></div><div class="in">
+<h2>Uma loja dentro do app</h2><p class="lead">Instale com um clique outras cores, um mascote para acompanhar o agent, janelas novas como a do Git, ou agents já preparados para um tipo de trabalho. O que muda a aparência você experimenta no app inteiro antes de ficar com ele.</p>
+<div class="feat" id="feat" hidden></div>
+<div class="go"><a class="btn" href="loja.html">Ver a Loja</a><p id="shopsum">Você sempre vê o que um pacote traz e o que ele pede antes de instalar.</p></div>
 </div></section>
 
 <style>
@@ -182,6 +192,9 @@ nav .logo{font:800 23px Gabarito,sans-serif;margin-right:auto;gap:8px}nav .logo 
 <div><h3>Issues viram tarefas</h3><p>Itens do GitHub e do Azure DevOps aparecem no quadro, pelas CLIs <code>gh</code> e <code>az</code> que você já tem logadas.</p><a href="docs/guias/integracoes/github.html">GitHub</a></div>
 <div><h3>Tarefas viram PRs</h3><p>Em vez de mesclar na sua pasta, abra um pull request no GitHub direto da tarefa em revisão.</p><a href="docs/conceitos/worktrees.html">Worktrees</a></div>
 <div><h3>Do épico à tarefa</h3><p>Planeje épicos, features e tarefas, e delegue cada item a um agent, ou a feature inteira a um coordenador.</p><a href="docs/guias/app/planejamento.html">Planejamento</a></div>
+<div><h3>Um assistente ao lado</h3><p><code>Alt+3</code> abre, em qualquer tela, um agent que conhece o app. Ele diz o que precisa de atenção, tira dúvidas e prepara o que você pedir.</p><a href="docs/guias/app/assistente.html">Assistente</a></div>
+<div><h3>Processos que se repetem</h3><p>Num workflow, você monta os passos uma vez: um agent propõe, você confirma, outro aplica. Depois é só rodar de novo.</p><a href="docs/guias/app/workflows.html">Workflows</a></div>
+<div><h3>Todos numa tela só</h3><p>O Ao vivo mostra quem está trabalhando e quem espera por você. Dá para ver em lista, num desenho ou no Mundo, onde cada equipe tem uma ilha.</p><a href="docs/guias/app/ao-vivo.html">Ao vivo</a></div>
 <div><h3>Tudo no terminal</h3><p>O comando <code>av</code> cria, acompanha, revisa, mescla e descarta tarefas. Não depende do app aberto.</p><a href="docs/guias/cli.html">Guia da CLI</a></div>
 <div><h3>Aberto a ferramentas</h3><p>API REST, WebSocket, MCP, webhook e plugins para ligar o agent-vision ao que você usa.</p><a href="docs/referencia/api-rest.html">API REST</a></div>
 </div></div></section>
@@ -196,7 +209,7 @@ nav .logo{font:800 23px Gabarito,sans-serif;margin-right:auto;gap:8px}nav .logo 
 <section class="band" id="como"><div class="in">
 <h2>Tudo roda na sua máquina</h2><p class="lead">Um daemon em segundo plano abre as CLIs, lê o que elas respondem e guarda o histórico. O app e o <code>av</code> são duas formas de falar com ele.</p>
 <div class="flow"><div class="stk"><div class="node"><b>App</b></div><div class="node"><b>av</b></div></div><div class="arr"></div><div class="core"><b>Daemon</b><code>127.0.0.1:7317</code><div class="db">Banco SQLite local, com as conversas, as tarefas e os custos</div></div><div class="arr"></div><div class="stk"><div class="node"><img src="claude.svg" alt=""><b>claude</b></div><div class="node"><img src="codex.svg" alt=""><b>codex</b></div><div class="node"><img src="omp.png" alt=""><b>omp</b></div><div class="node"><img src="agy.png" alt=""><b>agy</b></div></div></div>
-<div class="notes"><div><h3>Só a sua máquina conecta</h3><p>Por padrão o daemon ouve apenas em 127.0.0.1 e exige um token, gravado num arquivo que só o seu usuário lê.</p></div><div><h3>Fechar a janela não para a tarefa</h3><p>Ela continua no daemon. A exceção é quando o próprio app subiu o daemon, que então fecha junto.</p></div><div><h3>Não é uma sandbox</h3><p>O agent age dentro da autonomia que você deu. <a href="docs/conceitos/seguranca.html">Leia o modelo de segurança</a>.</p></div></div>
+<div class="notes"><div><h3>Só a sua máquina conecta</h3><p>Por padrão o daemon ouve apenas em 127.0.0.1 e exige um token, gravado num arquivo que só o seu usuário lê.</p></div><div><h3>Fechar a janela não para a tarefa</h3><p>Ela continua no daemon. Se algo está rodando quando você fecha o app, ele pergunta se é para deixar assim ou parar tudo.</p></div><div><h3>Não é uma sandbox</h3><p>O agent age dentro da autonomia que você deu. <a href="docs/conceitos/seguranca.html">Leia o modelo de segurança</a>.</p></div></div>
 </div></section>
 
 <style>
@@ -243,17 +256,19 @@ cd app && pnpm install && pnpm tauri dev</pre><button id="copy" type="button">Co
 <div class="faq"><h2>Perguntas</h2>
 <details open><summary>Meu código vai para algum servidor do agent-vision?</summary><p>Não existe esse servidor. O daemon e o banco ficam na sua máquina. As CLIs continuam falando com os provedores delas, como já fazem no seu terminal.</p></details>
 <details><summary>Preciso de outra conta ou chave de API?</summary><p>Não. Ele usa o login que cada CLI já tem. Num plano por assinatura, o valor aparece como equivalente em API, sem contar como gasto.</p></details>
-<details><summary>Vários agents podem mexer no mesmo projeto?</summary><p>Sim. Com a opção de isolar, cada tarefa ganha a sua worktree. A cópia parte do último commit, então mudanças sem commit e arquivos ignorados não vão junto.</p></details>
+<details><summary>Vários agents podem mexer no mesmo projeto?</summary><p>Sim. Com a opção de isolar, cada tarefa ganha a sua worktree. A cópia parte do último commit, então mudanças sem commit não vão junto. Um arquivo que o git ignora, como o <code>.env</code>, só vai se você o listar num <a href="docs/conceitos/worktrees.html#arquivos-que-o-git-ignora"><code>.worktreeinclude</code></a>.</p></details>
 <details><summary>E se der conflito ao mesclar?</summary><p>O merge não mexe em nada e mostra os arquivos em conflito. Você pode pedir ao agent para atualizar a branch ou resolver pelo terminal.</p></details>
+<details><summary>O que a Loja instala pode mexer no meu computador?</summary><p>Tema, mascote e visual do Mundo são só cores e imagens. Um plugin é um programa e só liga depois que você aprova o que ele pede. No Linux ele roda isolado do resto do sistema; no Windows, não. O resto é texto ou configuração que os agents usam, e você lê antes de instalar.</p></details>
 <details><summary>Tem para macOS?</summary><p>Não. O agent-vision roda no Linux e no Windows.</p></details></div>
 </div></section>
 
 <style>
 footer{background:var(--night);color:#b9c0d4;padding:0 max(5vw,18px) 40px}footer .in{border-top:1px solid #364264;padding-top:28px;display:flex;flex-wrap:wrap;gap:4px 26px;align-items:center;font-size:16px}footer a{min-height:44px;display:inline-flex;align-items:center}footer span{margin-right:auto;display:flex;align-items:center;gap:12px}
 </style>
-<footer><div class="in"><span><img src="icone.png" alt="" width="48" height="48">agent-vision, código aberto sob licença MIT</span><a href="docs/index.html">Documentação</a><a href="docs/contribuir/desenvolvimento.html">Contribuir</a><a href="https://github.com/pedroluizmossi/agent-vision/blob/master/SECURITY.md">Segurança</a></div></footer>
+<footer><div class="in"><span><img src="icone.png" alt="" width="48" height="48">agent-vision, código aberto sob licença MIT</span><a href="docs/index.html">Documentação</a><a href="loja.html">Loja</a><a href="docs/contribuir/desenvolvimento.html">Contribuir</a><a href="https://github.com/pedroluizmossi/agent-vision/blob/master/SECURITY.md">Segurança</a></div></footer>
 
 <script src="releases.js"></script>
+<script src="store.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -376,6 +391,13 @@ const paint = () => {
 $('sw').onclick = e => { const b = e.target.closest('button'); if (b) { theme = b.dataset.k; paint(); } };
 all('button', $('mode')).forEach((b, i) => { b.onclick = () => { mode = i; paint(); }; });
 paint();
+
+// Loja: os destaques e a conta por tipo, lidos do catálogo
+LOJA.load().then(({ packages, featured }) => {
+  $('shopsum').textContent = `São ${packages.length} pacotes por enquanto, com ${LOJA.count(packages)}.`;
+  $('feat').append(...featured.slice(0, 3).map(({ pkg, title, text }, i) => LOJA.card(pkg, { title, text, big: !i })));
+  $('feat').hidden = !featured.length;
+}).catch(() => { /* a seção continua com o texto e o link */ });
 
 // Última versão, lida do GitHub
 AV.load().then(list => {

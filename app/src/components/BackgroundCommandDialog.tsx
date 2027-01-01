@@ -58,7 +58,10 @@ export function BackgroundCommandDialog({ taskId, item, running, detail, onClose
           </section>
         )}
         <section className="flex min-h-0 min-w-0 flex-col gap-1">
-          <h3 className="text-sm font-medium">{t("chat.backgroundOutput")}</h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-medium">{t("chat.backgroundOutput")}</h3>
+            {data?.output && <CopyButton text={data.output} label={t("chat.backgroundCopyOutput")} />}
+          </div>
           {data?.cut && <p className="text-muted-fg text-xs">{t("chat.backgroundCut")}</p>}
           {data?.output ? (
             <pre

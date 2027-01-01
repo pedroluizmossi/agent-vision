@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { isIdle, type Project, type SearchResult, type Task, type TaskFilter, type TaskSummary } from "@/api";
 import { refreshSoon } from "@/lib/task-invalidations";
-import { COMMS_KEY } from "@/lib/comms";
+import { refreshComms } from "@/lib/comms";
 import { itemRefs } from "@/lib/work-items";
 import { columnOf, matchesBoard } from "@/lib/board";
 import { isProjectConversation } from "@/lib/project-conversation";
@@ -87,7 +87,7 @@ export function upsertTask(qc: QueryClient, task: Task) {
   }
   // A comunicação vem da árvore de delegação e muda com ela; na raiz, a cada turno que abre ou acaba.
   if (task.root_id || before?.status !== task.status || before?.turns !== task.turns) {
-    void qc.invalidateQueries({ queryKey: [COMMS_KEY], predicate: (q) => String(q.queryKey[2]).startsWith("task:") });
+    void refreshComms(qc, [task.id, task.parent_id, task.root_id]);
   }
   // Etiquetas mudaram: a contagem das colunas filtradas por etiqueta e a lista de etiquetas mudam junto.
   const relabeled = !!before && (before.labels ?? []).join("\n") !== (task.labels ?? []).join("\n");
@@ -99,7 +99,7 @@ export function upsertTask(qc: QueryClient, task: Task) {
       qc.setQueryData<Task[]>(key, (old) => old && [...(fits ? [task] : []), ...old.filter((t) => t.id !== task.id)]);
     }
   }
-  if (task.source || task.related?.length) syncSourceTasks(qc, task);
+  syncSourceTasks(qc, task);
   syncConversations(qc, task);
   if (changed) refreshSoon(qc, keys.counts);
   // O estado da execução muda o que o item planejado aceita (`blocked`).
@@ -144,14 +144,17 @@ function costChanged(before: Task | null | undefined, task: Task): boolean {
   return before.cost_usd !== task.cost_usd || before.api_equivalent_usd !== task.api_equivalent_usd;
 }
 
-/** Troca a tarefa nas listas por item (de origem ou citado); se ela é nova num item listado, a lista relê. */
+/**
+ * Troca a tarefa nas listas por item (de origem ou citado) e a tira das de cujos itens ela saiu (desvinculada ou levada
+ * a outro); se ela é nova num item listado, a lista relê.
+ */
 function syncSourceTasks(qc: QueryClient, task: Task) {
   for (const [key, tasks] of qc.getQueriesData<Task[]>({ queryKey: ["source-tasks"] })) {
     const [, , provider, ids] = key as ReturnType<typeof keys.sourceTasks>;
-    if (!itemRefs(task).some((ref) => ref.provider === provider && ids.includes(ref.id))) continue;
+    const fits = itemRefs(task).some((ref) => ref.provider === provider && ids.includes(ref.id));
     if (tasks?.some((t) => t.id === task.id)) {
-      qc.setQueryData<Task[]>(key, tasks.map((t) => (t.id === task.id ? task : t)));
-    } else {
+      qc.setQueryData<Task[]>(key, fits ? tasks.map((t) => (t.id === task.id ? task : t)) : tasks.filter((t) => t.id !== task.id));
+    } else if (fits) {
       void qc.invalidateQueries({ queryKey: key, exact: true });
     }
   }

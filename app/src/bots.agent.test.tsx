@@ -5,6 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, ApiError, type Bot, type BotLink, type BotSummary, type LinkSummary, type PluginInfo, type Project, type Schedule, type ScheduleInput, type Task } from "@/api";
 import { runAction } from "@/lib/actions";
+import { keys } from "@/lib/daemon";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
@@ -255,6 +256,40 @@ test("pedir ao bot abre a tarefa da execução", async () => {
   await waitFor(() => expect(router.state.location.pathname).toBe("/tasks/t9"));
 });
 
+test("o bot criado fora do app, com ele aberto, já abre o pedido nele em vez de “Escolha um bot”", async () => {
+  const known = [bot, { ...bot, id: "b2", name: "Relatório" }];
+  setupDaemon({ bots: known });
+  let receive: ((m: { data: string }) => void) | undefined;
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    onmessage?: (m: { data: string }) => void;
+    constructor() {
+      queueMicrotask(() => this.onopen?.());
+      receive = (m) => this.onmessage?.(m);
+    }
+    send() {}
+    close() {}
+  });
+  // Como no app: a lista lida não vence sozinha, só com um aviso do daemon.
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  client.setQueryData(keys.bots, known);
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/bots"] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  await screen.findByRole("button", { name: "Pedir a Relatório" });
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+
+  const all = [...known, { ...bot, id: "b3", name: "Release AV", links: [], link_ids: [] }];
+  vi.mocked(api.bots).mockResolvedValue(all);
+  vi.mocked(api.botSummaries).mockResolvedValue(all.map((b): BotSummary => ({ bot: b, running: 0, last_run: null, next_schedule: null, recent: [] })));
+  // A lista já lida, sem o bot novo: a do `@` da conversa e a do diálogo.
+  act(() => { client.setQueryData(keys.bots, known); });
+  act(() => receive?.({ data: JSON.stringify({ kind: "bots_changed" }) }));
+
+  fireEvent.click(await screen.findByRole("button", { name: "Pedir a Release AV" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Pedir a Release AV" }));
+  expect(dialog.getByRole("button", { name: "Pedir" })).toHaveProperty("disabled", false);
+});
+
 test("pela paleta, Pedir ao bot… pergunta qual bot quando há mais de um", async () => {
   setupDaemon({ bots: [bot, { ...bot, id: "b2", name: "Relatório" }] });
   renderApp();
@@ -393,4 +428,51 @@ test("preset apagado: a tela avisa e pausar manda o bot sem a referência que su
   expect(input.paused).toBe(true);
   expect("preset_id" in input).toBe(false);
   expect(input.home_project).toBe("p-api");
+});
+
+test("bot novo: editar o agendamento que falhou o mantém em rascunho, e ele é criado uma vez só", async () => {
+  setupDaemon({ bots: [] });
+  vi.spyOn(api, "createBot").mockImplementation(async (input) => ({ ...bot, ...input, id: "b3" } as Bot));
+  vi.spyOn(api, "updateBot").mockImplementation(async (id, input) => ({ ...bot, ...input, id } as Bot));
+  const schedule = vi.spyOn(api, "createSchedule").mockRejectedValueOnce(new ApiError("falhou", 500))
+    .mockImplementation(async (input) => ({ ...input, id: "s1" }) as Schedule);
+  const router = renderApp("/bots");
+  fireEvent.click(await screen.findByRole("button", { name: /^Relatório diário/ }));
+  const wizard = within(await screen.findByRole("dialog", { name: "Novo bot" }));
+  for (let i = 0; i < 4; i++) fireEvent.click(await wizard.findByRole("button", { name: "Continuar" }));
+  fireEvent.click(await wizard.findByRole("button", { name: "Criar bot" }));
+  expect(await wizard.findByText("falhou")).toBeTruthy();
+  // O bot já existe: sair não o descarta.
+  fireEvent.click(wizard.getByRole("button", { name: "Cancelar" }));
+  const leave = within(await screen.findByRole("alertdialog", { name: "Sair sem terminar Relatório diário?" }));
+  fireEvent.click(leave.getByRole("button", { name: "Continuar editando" }));
+
+  fireEvent.click(wizard.getByRole("button", { name: /Gatilhos/ }));
+  fireEvent.click(await wizard.findByRole("button", { name: /^Editar / }));
+  const editor = within(await screen.findByRole("dialog", { name: "Novo agendamento" }));
+  fireEvent.input(editor.getByRole("textbox", { name: "Nome" }), { target: { value: "Resumo" } });
+  fireEvent.click(editor.getByRole("button", { name: "Adicionar" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Novo agendamento" })).toBeNull());
+  expect(schedule).toHaveBeenCalledTimes(1);
+  fireEvent.click(wizard.getByRole("button", { name: "Continuar" }));
+  fireEvent.click(await wizard.findByRole("button", { name: "Criar bot" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/bots/b3"));
+  expect(schedule).toHaveBeenCalledTimes(2);
+  expect(schedule.mock.calls[1]![0]).toMatchObject({ name: "Resumo", target: { bot_id: "b3" } });
+});
+
+test("gatilho que roda um workflow sem dizer qual volta ao passo dele, sem gravar o bot", async () => {
+  setupDaemon();
+  vi.spyOn(api, "workflows").mockResolvedValue([]);
+  const update = vi.spyOn(api, "updateBot").mockImplementation(async (id, input) => ({ ...bot, ...input, id } as Bot));
+  renderApp("/bots/b1");
+  fireEvent.click(await screen.findByRole("button", { name: "Editar" }));
+  const wizard = within(await screen.findByRole("dialog", { name: "Editar Revisor" }));
+  fireEvent.click(wizard.getByRole("button", { name: /Gatilhos/ }));
+  fireEvent.click(await wizard.findByRole("radio", { name: /workflow/i }));
+  fireEvent.click(wizard.getByRole("button", { name: "Continuar" }));
+  fireEvent.click(await wizard.findByRole("button", { name: /^Salvar/ }));
+  expect((await wizard.findByText("Escolha o workflow que o gatilho 1 roda."))).toBeTruthy();
+  expect(wizard.getByRole("radio", { name: /workflow/i })).toBeTruthy();
+  expect(update).not.toHaveBeenCalled();
 });

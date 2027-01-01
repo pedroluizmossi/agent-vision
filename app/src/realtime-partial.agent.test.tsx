@@ -22,6 +22,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -59,6 +60,29 @@ test("clear remove parcial pendente antes do quadro para não ressuscitar após 
   runFrame();
 
   expect(qc.getQueryData(keys.partial("t1"))).toBeUndefined();
+});
+
+test("depois de um quadro caro, a leva seguinte espera na medida do custo, e leva o texto mais novo de todas", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  const qc = new QueryClient();
+  const buffer = createPartialBuffer(qc);
+
+  buffer.push({ task_id: "t1", seq: 1, thinking: false, text: "a" });
+  runFrame();
+  vi.advanceTimersByTime(67); // desenhar a leva levou 67 ms: 50 além do quadro
+  runFrame();
+  vi.advanceTimersByTime(1);
+
+  buffer.push({ task_id: "t1", seq: 1, thinking: false, text: "ab" });
+  buffer.push({ task_id: "t2", seq: 1, thinking: false, text: "x" });
+  buffer.push({ task_id: "t1", seq: 1, thinking: false, text: "abc" });
+  vi.advanceTimersByTime(90);
+  expect(frames).toHaveLength(0);
+  vi.advanceTimersByTime(20);
+  expect(frames).toHaveLength(1);
+  runFrame();
+  expect(qc.getQueryData(keys.partial("t1"))).toMatchObject({ text: "abc" });
+  expect(qc.getQueryData(keys.partial("t2"))).toMatchObject({ text: "x" });
 });
 
 test("cancel descarta parciais pendentes no desmontar", () => {

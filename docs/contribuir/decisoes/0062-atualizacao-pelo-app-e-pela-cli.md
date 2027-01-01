@@ -20,7 +20,8 @@ atualizador que aceitasse o arquivo errado seria uma porta de entrada.
   assinado, e sem a versão na assinatura ele poderia oferecer um pacote antigo como novo.
 - **Só o job final do workflow vê a chave privada**, depois da compilação, para nenhum script de dependência alcançá-la.
 - **Quando interromper é escolha da pessoa.** Com o daemon embutido, o app pode esperar as tarefas acabarem. Com o daemon
-  separado, o app reabre sem afetar as tarefas, e o daemon só reinicia com `av update --restart`.
+  separado, o app reabre sem afetar as tarefas, e o daemon só reinicia com `av update --restart`. *Desde a
+  [0112](0112-o-app-abre-o-daemon-num-processo-proprio.md), o daemon do app segue rodando e troca de versão sozinho quando não há nada nele.*
 
 ## Alternativas descartadas
 

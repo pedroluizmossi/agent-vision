@@ -147,8 +147,15 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
   // O que fazer se o usuário descartar a edição (abrir outro preset, um novo...).
   const [leaving, setLeaving] = useState<{ go: () => void } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Para a resposta de uma gravação demorada saber o que há no formulário agora: quantas vezes ele foi aberto e o texto atual.
+  const openings = useRef(0);
+  const typed = useRef(draft);
+  useEffect(() => {
+    typed.current = draft;
+  }, [draft]);
 
   const edit = useCallback((preset: Preset | null) => {
+    openings.current += 1;
     setSelected(preset?.id ?? NEW);
     onSelect?.(preset?.id ?? null);
     const input = preset ? inputOf(preset) : blank(defaults);
@@ -204,20 +211,34 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
   const submit = async () => {
     if (!canSave) return;
     setError(null);
+    const opening = openings.current;
+    const sent = draft;
     try {
       const saved = await save.mutateAsync({
         id: current?.id ?? null,
         input: {
           ...draft,
+          // O formulário pode ser de antes de um preset ser apagado: ele já não tem caixa para desmarcar, e o daemon recusaria.
+          delegates_to: draft.delegates_to.filter((id) => presets.some((p) => p.id === id)),
           model: draft.model?.trim() || null,
           effort: draft.effort?.trim() || null,
         },
       });
-      edit(saved);
+      // Aberto outro enquanto gravava, o formulário é dele. Digitado mais, o texto fica, como edição do preset salvo.
+      if (openings.current === opening) {
+        if (typed.current === sent) edit(saved);
+        else {
+          setSelected(saved.id);
+          onSelect?.(saved.id);
+          setBase(inputOf(saved));
+        }
+      }
       onSaved?.(saved);
       toast.success(t("presets.saved", { name: saved.name }));
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("presets.saveError"));
+      const message = e instanceof Error ? e.message : t("presets.saveError");
+      if (openings.current === opening) setError(message);
+      else toast.error(message);
     }
   };
 

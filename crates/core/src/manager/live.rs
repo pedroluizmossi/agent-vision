@@ -272,6 +272,10 @@ impl LiveHandle {
         self.serial
     }
 
+    pub(super) fn agent(&self) -> AgentKind {
+        self.agent
+    }
+
     pub(super) fn thread_id(&self) -> Option<String> {
         self.thread_id.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
@@ -788,6 +792,7 @@ impl Manager {
             message_id: None,
             orchestration: self.orchestration_for(&task),
             attachments: Vec::new(),
+            author: None,
             deliveries: Vec::new(),
             notes: Vec::new(),
             watches: Vec::new(),
@@ -938,6 +943,7 @@ impl Manager {
                 return Err(format!("a CLI não abriu: {}", crate::process::spawn_error(&inv.program, &e)));
             }
         };
+        self.note_process(id, &child);
         let (Some(stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
             self.live_unreserve();
             child.terminate(TERMINATE_GRACE).await;
@@ -1058,6 +1064,7 @@ impl Manager {
             return Err(reason);
         }
         guard.keep();
+        self.watch_mcp(id, handle.clone());
         Ok((handle, out_rx, OPEN_CLAIM))
     }
 
@@ -1969,7 +1976,7 @@ done"#;
         let dummy_spec: crate::model::TaskSpec = serde_json::from_value(serde_json::json!({
             "agent": "claude_code", "prompt": "p", "cwd": std::env::temp_dir(),
         })).unwrap();
-        let dummy_turn = adapters::Turn { prompt: String::new(), resume: None, fork: false, message_id: None, orchestration: None, attachments: Vec::new(), deliveries: Vec::new(), notes: Vec::new(), watches: Vec::new(), panel: None, code_mode: false, subtask: false, asks_user: false, images_dir: None, rules_dir: None };
+        let dummy_turn = adapters::Turn { prompt: String::new(), resume: None, fork: false, message_id: None, orchestration: None, attachments: Vec::new(), author: None, deliveries: Vec::new(), notes: Vec::new(), watches: Vec::new(), panel: None, code_mode: false, subtask: false, asks_user: false, images_dir: None, rules_dir: None };
         let (handle, rx, claim) = mgr.live_open(id, AgentKind::ClaudeCode, cmd, inv, &dummy_spec, &dummy_turn).await.unwrap();
         handle.detach(rx, claim);
         // O dono sai do laço e fecha, com o processo ainda no mapa (como entre achar o processo e mandar a resposta).
@@ -2003,7 +2010,7 @@ done"#;
         let dummy_spec: crate::model::TaskSpec = serde_json::from_value(serde_json::json!({
             "agent": "claude_code", "prompt": "p", "cwd": std::env::temp_dir(),
         })).unwrap();
-        let dummy_turn = adapters::Turn { prompt: String::new(), resume: None, fork: false, message_id: None, orchestration: None, attachments: Vec::new(), deliveries: Vec::new(), notes: Vec::new(), watches: Vec::new(), panel: None, code_mode: false, subtask: false, asks_user: false, images_dir: None, rules_dir: None };
+        let dummy_turn = adapters::Turn { prompt: String::new(), resume: None, fork: false, message_id: None, orchestration: None, attachments: Vec::new(), author: None, deliveries: Vec::new(), notes: Vec::new(), watches: Vec::new(), panel: None, code_mode: false, subtask: false, asks_user: false, images_dir: None, rules_dir: None };
         let (handle, rx, first) = mgr.live_open(id, AgentKind::ClaudeCode, cmd, inv, &dummy_spec, &dummy_turn).await.unwrap();
 
         // A ordem ruim, sem depender de carga: o turno seguinte ocupa o processo antes de o fim do primeiro chegar

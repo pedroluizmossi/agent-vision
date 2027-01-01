@@ -4,6 +4,7 @@ import { Button } from "@ui-sdk/react/button";
 import type { Task } from "@/api";
 import { COLUMNS, groupByLabel, type BoardFilter, type Column } from "@/lib/board";
 import { BOARD_PAGE } from "@/lib/daemon";
+import { ColumnsState } from "./ColumnsState";
 import { ExecutionsList } from "./ExecutionsList";
 import { Lane } from "./Lane";
 import { useColumnQueries, type ListView } from "./list-view";
@@ -35,6 +36,7 @@ export function LabelLanes({
 
   return (
     <div className="flex flex-col gap-3">
+      <ColumnsState queries={queries} />
       {COLUMNS.every((c) => queries[c].isSuccess) && lanes.length === 0 && (
         <p className="text-muted-fg text-sm">{t("board.noTasks")}</p>
       )}

@@ -6,6 +6,7 @@ import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { ApiError, type PermissionAnswer } from "@/api";
 import { cx } from "@/lib/cx";
+import { taskDraftScope, useDraftState } from "@/lib/drafts";
 import { useAnswerPermission, useLiveLimits } from "@/lib/daemon";
 import { count, timeOfDay } from "@/lib/format";
 import { decisionKey, languageOf, offeredSuggestions, permissionPreview, suggestionLabel, type PermissionPreview } from "@/lib/permissions";
@@ -140,8 +141,10 @@ function ToolPermissionCard({ entry, taskId, docked }: { entry: PermissionEntry;
   const titleId = useId();
   const answer = useAnswerPermission();
   const { permissionTimeoutSecs } = useLiveLimits();
-  const [writing, setWriting] = useState(false);
-  const [message, setMessage] = useState("");
+  // O motivo escrito fica no rascunho da tarefa: ir a outra conversa desmonta o cartão, e o pedido continua aberto.
+  const [message, setMessage] = useDraftState(taskDraftScope(taskId), `permission:${entry.requestId}`, "");
+  const [asked, setAsked] = useState(false);
+  const writing = asked || message !== "";
   // `sent`: o daemon aceitou e a decisão está a caminho; `taken`: outra janela respondeu antes.
   const [state, setState] = useState<"open" | "sent" | "taken">("open");
   const [error, setError] = useState<string | null>(null);
@@ -204,7 +207,7 @@ function ToolPermissionCard({ entry, taskId, docked }: { entry: PermissionEntry;
           {t(reason ? "permission.denyWithMessage" : "permission.deny")}
         </Button>
         {!writing && (
-          <Button data-variant="ghost" className="text-muted-fg" onClick={() => setWriting(true)} disabled={closed}>
+          <Button data-variant="ghost" className="text-muted-fg" onClick={() => setAsked(true)} disabled={closed}>
             {t("permission.writeMessage")}
           </Button>
         )}
@@ -214,11 +217,13 @@ function ToolPermissionCard({ entry, taskId, docked }: { entry: PermissionEntry;
           <FieldLabel>{t("permission.message")}</FieldLabel>
           <Textarea
             rows={2}
-            autoFocus
+            // Só quando se acabou de pedir o campo: o motivo que voltou não tira o foco de quem chegou.
+            autoFocus={asked}
             value={message}
             maxLength={MESSAGE_MAX}
             disabled={closed}
-            onValueChange={setMessage}
+            // Quem mexe no motivo que voltou também pediu o campo: apagá-lo inteiro não o tira da tela.
+            onValueChange={(text) => { setAsked(true); setMessage(text); }}
           />
           <FieldDescription>{t("permission.messageHint")}</FieldDescription>
         </Field>

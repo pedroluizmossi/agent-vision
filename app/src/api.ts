@@ -1,4 +1,5 @@
 import i18next from "i18next";
+import { earlyToken, takeEarlyResponse } from "@/lib/early";
 import { tauri } from "@/lib/tauri";
 
 // Tipos gerados dos tipos Rust do core pelo ts-rs (`app/src/bindings/core.ts`). Depois de mudar um deles,
@@ -29,6 +30,13 @@ import type {
   PlannedWorkExternalLink as CorePlannedWorkExternalLink,
   PlannedWorkSyncDirection as CorePlannedWorkSyncDirection,
   AccountInfo,
+  AwakeSettings,
+  AwakeStatus,
+  AgentHelpers,
+  SuggestionAction,
+  TaskSuggestion,
+  TurnNote,
+  WrapUp,
   ActiveLine,
   ActiveLineKind,
   ActiveSession,
@@ -51,6 +59,10 @@ import type {
   Diagnostics,
   PluginLimit,
   PluginProblem,
+  Problem,
+  ProblemReport,
+  ProblemSeverity,
+  RemedyAction,
   PluginUsage,
   PluginUsageReport,
   ConnectionToolUsage,
@@ -192,13 +204,13 @@ export type { Collection, Featured, InstalledPackage, Localized, PackageContent,
 export type { BenchmarkCache, ModelBenchmark, UsageRecalculated };
 import type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
 export type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage };
-import type { ProjectOrigin, PullReport } from "@/bindings/core";
+import type { PendingApproval, Preference, ProjectOrigin, PullReport } from "@/bindings/core";
 import type { CodeDependent, CodeOverview, LibUse, ProjectCode } from "@/bindings/core";
 export type { CodeDependent, CodeOverview, LibUse, ProjectCode };
 import type { Feature, McpServer, McpState, RewindPreview } from "@/bindings/core";
 export type { Feature, McpServer, McpState, RewindPreview };
 export type { ItemColor, ItemIcon, ItemTexts } from "@/bindings/core";
-export type { ProjectOrigin, PullReport };
+export type { PendingApproval, Preference, ProjectOrigin, PullReport };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
 import type { DeliveryGroup, PlannedWorkCheck } from "@/bindings/core";
 export type { DeliveryGroup, PlannedWorkCheck };
@@ -211,6 +223,8 @@ export type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, T
 import type { CacheTtl, WarmOutcome } from "@/bindings/core";
 import type { CodeModeSetting, CompactionLimit, CompactionSetting, InheritedLimit } from "@/bindings/core";
 export type { CodeModeSetting, CompactionLimit, CompactionSetting, InheritedLimit };
+import type { WorktreeIncludeSetting } from "@/bindings/core";
+export type { WorktreeIncludeSetting };
 export type { CacheTtl, WarmOutcome };
 import type { ChoiceSource, RunChoice, RunDefaults, SavedRunDefaults } from "@/bindings/core";
 export type { ChoiceSource, RunChoice, RunDefaults, SavedRunDefaults };
@@ -325,6 +339,13 @@ export type { Job, JobProgress, JobStatus, UsageAttempt };
 
 export type {
   AccountInfo,
+  AwakeSettings,
+  AwakeStatus,
+  AgentHelpers,
+  SuggestionAction,
+  TaskSuggestion,
+  TurnNote,
+  WrapUp,
   Attachment,
   Delivery,
   DeliveryReason,
@@ -357,6 +378,10 @@ export type {
   Diagnostics,
   PluginLimit,
   PluginProblem,
+  Problem,
+  ProblemReport,
+  ProblemSeverity,
+  RemedyAction,
   PluginUsage,
   PluginUsageReport,
   ConnectionToolUsage,
@@ -566,6 +591,8 @@ export interface MessageOptions {
   panel?: { id: string; values: unknown };
   /** Na fila, entra no turno em andamento assim que o agent puder ler (ADR 0073). */
   enter_turn?: boolean;
+  /** Repete a mensagem que tem este `seq`: o daemon mantém quem a escreveu (ADR 0114). */
+  resend?: number;
 }
 
 export type BusMessage =
@@ -616,11 +643,42 @@ function filterParams(filter: TaskFilter, params = new URLSearchParams()) {
 /** Sintaxe do shell do daemon (`av_core::shell::ShellKind`). */
 export type ShellKind = "posix" | "powershell" | "cmd";
 
+/** Os arquivos de log do agent-vision: o app (com o daemon, se for o embutido), o daemon e o Chromium. */
+export type LogName = "app" | "daemon" | "cef";
+export type LogLevel = "trace" | "debug" | "info" | "warn" | "error";
+
+export interface LogsQuery {
+  file?: LogName;
+  /** Deste nível para cima. */
+  level?: LogLevel;
+  q?: string;
+  limit?: number;
+}
+
+export interface LogEntry {
+  /** `null` nos do Chromium, que não grava o ano. */
+  at: string | null;
+  level: LogLevel;
+  target: string;
+  text: string;
+  /** Quantos iguais e seguidos este representa. */
+  count: number;
+}
+
+/** `GET /api/logs`: do mais velho para o mais novo. */
+export interface LogsPage {
+  dir: string;
+  /** `null`: o do app e o do daemon, juntos pela hora. */
+  file: LogName | null;
+  files: { name: LogName; bytes: number; modified_at: string | null }[];
+  entries: LogEntry[];
+}
+
 export interface SystemInfo {
   version: string;
   addr: string;
   pid: number;
-  /** `av` quando sobe por `av daemon`; o binário do app quando é o daemon embutido. */
+  /** `av` quando sobe por `av daemon`; o binário do app quando foi ele que abriu. */
   executable: string | null;
   started_at: string;
   db_path: string;
@@ -672,6 +730,10 @@ export interface SystemInfo {
   editor_source?: BinarySource;
   /** Quais variáveis `AV_*` da aba Sistema estão definidas no ambiente do daemon (só os nomes). */
   env_set?: string[];
+  /** O log do processo do daemon: o arquivo, o filtro (`AV_LOG`) e o teto em MB (`AV_LOG_MB`). */
+  log_path?: string | null;
+  log_filter?: string | null;
+  log_max_mb?: number | null;
   /** Pasta do usuário do daemon; o "Copiar diagnóstico" a troca por `~`. */
   home?: string | null;
   /** Intervalo da indexação das sessões locais, em segundos; 0 = desligada. */
@@ -684,6 +746,8 @@ export interface SystemInfo {
   bot_pr_watch_secs?: number;
   /** Intervalo da vigia dos pull requests das tarefas (`AV_TASK_PR_WATCH_SECS`); 0 é desligada. */
   task_pr_watch_secs?: number;
+  /** Quantas vezes menos as vigias leem sem ninguém olhando o app (`AV_IDLE_WATCH_FACTOR`); 1 é o mesmo ritmo. */
+  idle_watch_factor?: number;
   /** Relógio dos agendamentos (`AV_SCHEDULES`): desligado, nada roda sozinho na hora marcada. */
   schedules_enabled?: boolean;
   /** Benchmarks e preços de modelos (`AV_BENCHMARKS_TTL_HOURS`, cache local). */
@@ -1051,6 +1115,12 @@ export interface DaemonHealth {
   terminals?: number;
   /** Serviços com processo. */
   services?: number;
+  /** O que ainda vai acontecer sozinho: agendamentos, bots com gatilho, workflows no meio e esperas. */
+  automations?: number | null;
+  /** Quem abriu o daemon: o app só encerra e troca o que ele mesmo abriu (ADR 0112). */
+  started_by?: "app" | "cli";
+  /** Já recebeu o pedido de parar, e ainda responde enquanto encerra os serviços e as tarefas. */
+  stopping?: boolean;
 }
 
 /** Consumo de um processo (`GET /usage`): `null` onde o daemon não sabe medir. */
@@ -1137,6 +1207,29 @@ export interface TaskCommand {
   told: boolean;
   /** Vai sozinho quando acabar; os outros esperam a próxima mensagem. */
   auto: boolean;
+  /** O agent já o recebeu inteiro. */
+  sent: boolean;
+  /** Não vai ao agent, a menos que o usuário peça. */
+  held: boolean;
+  /** Interrompido pelo botão da conversa. */
+  stopped: boolean;
+  /** O bloco de onde ele saiu, no nome que o app deu ao executar. */
+  block: string | null;
+  elapsed_ms: number;
+  /** Acabou e vai sozinho daqui a este tempo. */
+  sends_in_ms: number | null;
+  /** O que ele espera do usuário no terminal: uma senha, ou a tela toda (`vim`). */
+  needs: "password" | "screen" | null;
+}
+
+/** Quem recebe o resultado de um comando executado pela conversa, e como. */
+export interface CommandReport {
+  task_id: string;
+  max_chars: number;
+  auto: boolean;
+  enter_turn: boolean;
+  hold: boolean;
+  block: string;
 }
 
 /** A mensagem que continua uma sessão local (`POST /sessions/{agent}/{id}/continue`). */
@@ -1219,7 +1312,7 @@ function loadToken(): Promise<void> {
     const desktop = tauri();
     if (!desktop) return;
     try {
-      token = await desktop.core.invoke<string>("daemon_token");
+      token = await (earlyToken() ?? desktop.core.invoke<string>("daemon_token"));
     } catch {
       // Shell sem o comando: os pedidos saem sem credencial e o daemon responde 401 com o motivo.
       token = null;
@@ -1272,6 +1365,7 @@ const ERROR_CODES = new Set([
   "plugin_not_enabled",
   "bot_not_found",
   "schedule_not_found",
+  "preference_not_found",
   "workflow_not_found",
   "link_in_use",
   "model_blocked",
@@ -1304,7 +1398,9 @@ async function send(url: string, init?: RequestInit): Promise<Response> {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const resp = await send(`${base()}${path}`, {
+  // Na abertura, o `public/boot.js` já pediu os primeiros. Se um falhou, o pedido normal conta o motivo.
+  const read = !init?.method && !init?.body;
+  const resp = (read ? await takeEarlyResponse(path)?.catch(() => undefined) : undefined) ?? await send(`${base()}${path}`, {
     ...init,
     headers: { ...(init?.body ? { "Content-Type": "application/json" } : {}), ...(await authHeaders()) },
   });
@@ -1574,8 +1670,20 @@ export const api = {
   taskPatch,
   exportTasksCsv,
   health: () => request<DaemonHealth>("/health"),
+  /** Encerra o daemon e tudo o que roda nele. Responde antes de parar. */
+  shutdown: () => request<{ ok: boolean }>("/shutdown", { method: "POST" }),
   systemTools: () => request<SystemTools>("/system/tools"),
+  /** O que não está bem agora. `check` confere antes as CLIs e os logins: abre processos e leva segundos. */
+  problems: (check = false) => request<ProblemReport>(check ? "/problems?check=true" : "/problems"),
   system: () => request<SystemInfo>("/system"),
+  logs: ({ file, level, q, limit }: LogsQuery = {}) => {
+    const params = new URLSearchParams();
+    if (file) params.set("file", file);
+    if (level) params.set("level", level);
+    if (q?.trim()) params.set("q", q.trim());
+    if (limit) params.set("limit", String(limit));
+    return request<LogsPage>(`/logs?${params}`);
+  },
   liveSessions: () => request<LiveSessionsResponse>("/system/live-sessions"),
   closeLiveSession: (id: string) => request<{ closed: boolean }>(`/system/live-sessions/${id}/close`, { method: "POST" }),
   closeIdleLiveSessions: () => request<{ closed: number }>("/system/live-sessions/close-idle", { method: "POST" }),
@@ -1778,10 +1886,6 @@ export const api = {
   deleteBenchmarkKey: () => request<void>("/benchmarks/key", { method: "DELETE" }),
   refreshBenchmarks: () => request<Job>("/benchmarks/refresh", { method: "POST" }),
   clearBenchmarkCache: () => request<void>("/benchmarks/cache", { method: "DELETE" }),
-  /** Há um índice de código para o assistente de ajuda consultar. */
-  helpReady: () => request<{ ready: boolean }>("/help/assistant"),
-  /** O assistente de ajuda (o preset que existe ou um novo) e a pasta das conversas sem projeto. */
-  helpAssistant: () => request<{ preset: Preset; cwd: string }>("/help/assistant", { method: "POST" }),
   /** O que um índice de código sabe do repositório do projeto. */
   projectCode: (id: string, refresh = false) =>
     request<ProjectCode>(`/projects/${id}/code${refresh ? "?refresh=true" : ""}`),
@@ -1964,6 +2068,13 @@ export const api = {
     request<Task>(`/tasks/${id}/questions/${number}/answer`, { method: "POST", body: JSON.stringify(answer) }),
   sendMessage: (id: string, text: string, options: MessageOptions = {}) =>
     request<Task>(`/tasks/${id}/messages`, { method: "POST", body: JSON.stringify({ text, ...options }) }),
+  /** O clique numa tarefa que o agent sugeriu (`suggest_task`). Devolve a tarefa da conversa. */
+  resolveSuggestion: (id: string, number: number, action: SuggestionAction) =>
+    request<Task>(`/tasks/${id}/suggestions/${number}`, { method: "POST", body: JSON.stringify({ action }) }),
+  /** Pede que só esta conversa continue sozinha quando o limite do plano renovar (ADR 0106). */
+  askLimitResume: (id: string) => request<Task>(`/tasks/${id}/limit-resume`, { method: "PUT" }),
+  /** Desmarca a volta sozinha depois do limite do plano (ADR 0106). */
+  cancelLimitResume: (id: string) => request<Task>(`/tasks/${id}/limit-resume`, { method: "DELETE" }),
   /** Tira uma mensagem da fila da conversa sem enviá-la. */
   unqueueMessage: (id: string, item: string) => request<Task>(`/tasks/${id}/queue/${item}`, { method: "DELETE" }),
   /**
@@ -2111,14 +2222,18 @@ export const api = {
     request<TerminalInfo>("/terminals", { method: "POST", body: JSON.stringify(target) }),
   /**
    * Roda `command` num shell livre em `cwd`, a começar por `terminals`, ou num novo. Devolve o terminal usado. Com `report`, o
-   * resultado espera em `taskCommands` a próxima mensagem da conversa ou, com `auto`, só o fim do comando.
+   * resultado aparece em `taskCommands` e espera a próxima mensagem da conversa ou, com `auto`, só o fim do comando. Com
+   * `hold`, ele não vai ao agent.
    */
-  runInTerminal: (body: { cwd: string; command: string; terminals: string[]; cols: number; rows: number; report?: { task_id: string; max_chars: number; auto: boolean; enter_turn: boolean } }) =>
+  runInTerminal: (body: { cwd: string; command: string; terminals: string[]; cols: number; rows: number; report?: CommandReport }) =>
     request<TerminalInfo>("/terminals/run", { method: "POST", body: JSON.stringify(body) }),
-  /** Os comandos executados pela conversa que o agent ainda não recebeu. */
+  /** Os comandos executados pela conversa, com o resultado até aqui. */
   taskCommands: (id: string) => request<TaskCommand[]>(`/tasks/${id}/commands`),
-  /** Tira um deles: o agent não o recebe. */
-  dismissTaskCommand: (id: string, command: string) => request<void>(`/tasks/${id}/commands/${command}`, { method: "DELETE" }),
+  /** Decide se o agent recebe o resultado: `true` manda já, `false` segura. */
+  sendTaskCommand: (id: string, command: string, send: boolean) =>
+    request<void>(`/tasks/${id}/commands/${command}`, { method: "PUT", body: JSON.stringify({ send }) }),
+  /** Ctrl+C num comando que ainda roda. */
+  stopTaskCommand: (id: string, command: string) => request<void>(`/tasks/${id}/commands/${command}/stop`, { method: "POST" }),
   closeTerminal: (id: string) => request<void>(`/terminals/${id}/close`, { method: "POST" }),
   terminalWsUrl: (id: string) => `${wsBase()}/terminals/${id}/ws`,
   services: () => request<Service[]>("/services"),
@@ -2142,6 +2257,12 @@ export const api = {
     request<TaskService>(`/tasks/${taskId}/services/${serviceId}/${action}`, { method: "POST" }),
   /** Sugestões dos perfis de linguagem para o projeto, menos as já cadastradas. Só sugere. */
   resourceLimits: () => request<ResourceLimitsStatus>("/resource-limits"),
+  /** Não deixar o computador dormir com um agent trabalhando: a escolha e o estado de agora. */
+  agentHelpers: () => request<AgentHelpers>("/agent-helpers"),
+  /** Só o que veio muda. */
+  saveAgentHelpers: (change: Partial<AgentHelpers>) => request<AgentHelpers>("/agent-helpers", { method: "PUT", body: JSON.stringify(change) }),
+  awake: () => request<AwakeStatus>("/awake"),
+  saveAwake: (settings: AwakeSettings) => request<AwakeStatus>("/awake", { method: "PUT", body: JSON.stringify(settings) }),
   /** Se saiu uma versão nova. O daemon guarda a resposta por horas; `refresh` consulta de novo. */
   update: (refresh = false) => request<UpdateStatus>(`/update${refresh ? "?refresh=true" : ""}`),
   /** O canal de atualização desta máquina. Não consulta nada de fora. */
@@ -2217,7 +2338,9 @@ export const api = {
   /** O preset do assistente (criado na primeira vez, com a CLI e o modelo dados) e a pasta vazia da conversa. */
   openAssistant: (first: { agent?: AgentKind; model?: string | null } = {}) =>
     request<{ preset: Preset; cwd: string; settings: AssistantSettings }>("/assistant/open", { method: "POST", body: JSON.stringify(first) }),
-  /** As mudanças que a conversa do assistente pediu, da mais antiga para a mais nova. */
+  /** O que espera o clique do usuário em qualquer conversa: do assistente, da orquestração direta e dos bots (ADR 0109). */
+  approvals: () => request<PendingApproval[]>("/approvals"),
+  /** As mudanças que a conversa pediu, da mais antiga para a mais nova. */
   assistantActions: (taskId: string) => request<AssistantAction[]>(`/tasks/${taskId}/assistant/actions`),
   /** `version`: a da proposta que está na tela; se ela mudou em outra janela, aprovar é recusado. */
   decideAssistantAction: (taskId: string, actionId: string, approve: boolean, version?: number) =>
@@ -2239,12 +2362,20 @@ export const api = {
   codeMode: () => request<CodeModeSetting>("/claude-code-mode"),
   setCodeMode: (enabled: boolean) =>
     request<CodeModeSetting>("/claude-code-mode", { method: "PUT", body: JSON.stringify({ enabled }) }),
+  /** Se as worktrees novas recebem os arquivos do `.worktreeinclude` do projeto. */
+  worktreeInclude: () => request<WorktreeIncludeSetting>("/worktree-include"),
+  setWorktreeInclude: (enabled: boolean) =>
+    request<WorktreeIncludeSetting>("/worktree-include", { method: "PUT", body: JSON.stringify({ enabled }) }),
   /** O limite de compactação de cada CLI (ADR 0075); `null` herda dela. */
   compaction: () => request<CompactionSetting[]>("/compaction"),
   setCompaction: (agent: AgentKind, tokens: number | null) =>
     request<CompactionSetting[]>(`/compaction/${agent}`, { method: "PUT", body: JSON.stringify({ tokens }) }),
   modelLevels: () => request<ModelLevels>("/model-levels"),
   saveModelLevels: (levels: ModelLevels) => request<ModelLevels>("/model-levels", { method: "PUT", body: JSON.stringify(levels) }),
+  preferences: () => request<Preference[]>("/preferences"),
+  addPreference: (text: string) => request<Preference>("/preferences", { method: "POST", body: JSON.stringify({ text }) }),
+  editPreference: (id: string, text: string) => request<Preference>(`/preferences/${id}`, { method: "PUT", body: JSON.stringify({ text }) }),
+  removePreference: (id: string) => request<void>(`/preferences/${id}`, { method: "DELETE" }),
   labelRules: () => request<LabelRule[]>("/label-rules"),
   /** Troca a lista inteira de regras; o daemon valida, normaliza e devolve. */
   setLabelRules: (rules: LabelRule[]) =>

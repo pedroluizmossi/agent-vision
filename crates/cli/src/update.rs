@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, bail};
-use av_core::update::{MAX_PACKAGE_BYTES, UpdateChannel, manifest_url, url_override, verify};
+use av_core::update::{MAX_PACKAGE_BYTES, UpdateChannel, is_newer, manifest_url, url_override, verify};
 
 use crate::client::Client;
 
@@ -88,6 +88,11 @@ pub async fn run(client: &Client, addr: &str, check: bool, restart: bool, channe
 async fn daemon_step(client: &Client, addr: &str, exe: &Path, version: &str, restart: bool) -> anyhow::Result<()> {
     let Some(health) = client.health_info().await else { return Ok(()) };
     if health["version"] == version {
+        return Ok(());
+    }
+    // O do app, no canal beta: reiniciar com este `av` o levaria de volta.
+    if let Some(newer) = health["version"].as_str().filter(|running| is_newer(running, version)) {
+        eprintln!("o daemon no ar é mais novo que este av ({newer}) e continua como está");
         return Ok(());
     }
     if restart {
@@ -198,6 +203,16 @@ mod tests {
         assert_eq!(av_daemon::update::read_channel(&db) == UpdateChannel::Beta, UpdateChannel::BETA_SUPPORTED);
         choose(&db, Channel::Stable, None).unwrap();
         assert_eq!(av_daemon::update::read_channel(&db), UpdateChannel::Stable);
+    }
+
+    #[tokio::test]
+    async fn um_daemon_mais_novo_nao_e_reiniciado_na_versao_antiga() {
+        let app = axum::Router::new().route("/api/health", axum::routing::get(|| async { axum::Json(serde_json::json!({ "version": "99.0.0-beta.1" })) }));
+        let (client, server) = crate::client::tests::mock_client(app).await;
+        // Reiniciar daria erro: o executável não existe.
+        daemon_step(&client, "127.0.0.1:1", Path::new("/nao/existe/av"), CURRENT, true).await.unwrap();
+        assert!(daemon_step(&client, "127.0.0.1:1", Path::new("/nao/existe/av"), "100.0.0", true).await.is_err());
+        server.abort();
     }
 
     #[test]

@@ -83,3 +83,24 @@ test("a tarefa que termina faz o uso e os blocos do histórico de uso relerem ju
   await vi.advanceTimersByTimeAsync(5_000);
   expect(uses.map((key) => qc.getQueryState(key)!.isInvalidated)).toEqual([true, true]);
 });
+
+test("a tarefa desvinculada ou levada a outro item sai da lista do item antigo", () => {
+  const { qc } = client();
+  const key = keys.sourceTasks("a", "github", ["12", "13"]);
+  const source = (id: string) => ({ provider: "github" as const, id, url: `https://github.com/a/b/issues/${id}`, title: `item ${id}` });
+  const linked = (over: Partial<Task>) => chat({ id: "t1", chat: false, source: source("12"), ...over });
+  const listed = () => qc.getQueryData<Task[]>(key)!.map((t) => [t.id, t.source?.id]);
+
+  qc.setQueryData<Task[]>(key, [linked({})]);
+  upsertTask(qc, linked({ source: null }));
+  expect(listed()).toEqual([]);
+
+  qc.setQueryData<Task[]>(key, [linked({})]);
+  upsertTask(qc, linked({ source: source("99") }));
+  expect(listed()).toEqual([]);
+
+  // Ainda num item da lista: só troca.
+  qc.setQueryData<Task[]>(key, [linked({})]);
+  upsertTask(qc, linked({ source: source("13") }));
+  expect(listed()).toEqual([["t1", "13"]]);
+});

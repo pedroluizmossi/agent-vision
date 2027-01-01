@@ -68,7 +68,7 @@ impl Scene {
     pub fn write_cli(dir: &tempfile::TempDir) -> std::path::PathBuf {
         let body = r#"prompt=$(cat)
 printf '%s\n====\n' "$prompt" >> "$ctl/prompts"
-case "$prompt" in "["*) name=aviso ;; *) name=${prompt%% *} ;; esac
+case "$prompt" in "["*) name=aviso ;; *) name=${prompt%%[[:space:]]*} ;; esac
 while [ -f "$ctl/mudo-$name" ]; do pause 0.01; done
 echo '{"type":"system","subtype":"init","session_id":"sessao-'$$'","model":"fake"}'
 while [ ! -f "$ctl/go-$name" ]; do pause 0.01; done

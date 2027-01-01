@@ -9,6 +9,7 @@ import type { Task } from "@/api";
 import { cx } from "@/lib/cx";
 import { useAnnotateTask } from "@/lib/daemon";
 import type { AgentPlan } from "@/lib/plan";
+import { scaleOf } from "@/lib/scale";
 import { useUserSettings, useUpdateUserSettings } from "@/lib/settings-context";
 
 /** A partir de quantos passos feitos no começo da lista eles viram uma linha só. */
@@ -67,6 +68,8 @@ export function PlanBox({ plan, running, task, onDismissed, children }: {
           <ListChecksIcon aria-hidden className="size-3.5 shrink-0" />
           <span className={cx("font-medium", !ended && "text-fg/80")}>{t(ended ? "plan.ended" : "plan.title", { done, total: items.length })}</span>
           {now && !open && <span className="min-w-0 truncate">· {now.text}</span>}
+          {/* Só para os olhos: a quem ouve, o botão já diz se está aberto. */}
+          <span aria-hidden className="ms-auto shrink-0 ps-2 underline-offset-2 group-hover:underline">{t(open ? "assistant.actions.minimize" : "plan.expand")}</span>
         </CollapsibleTrigger>
         {!running && (
           <Button
@@ -123,7 +126,7 @@ function Steps({ now, label, children }: { now: number; label: string; children:
   useLayoutEffect(() => {
     const box = list.current;
     const step = box?.querySelector<HTMLElement>("[data-now]");
-    if (box && step) box.scrollTop += step.getBoundingClientRect().top - box.getBoundingClientRect().top - (box.clientHeight - step.offsetHeight) / 2;
+    if (box && step) box.scrollTop += (step.getBoundingClientRect().top - box.getBoundingClientRect().top) / scaleOf(box) - (box.clientHeight - step.offsetHeight) / 2;
   }, [now]);
   return (
     <ol ref={list} aria-label={label} className="mb-2.5 flex max-h-[min(14rem,30vh)] flex-col gap-1 overflow-y-auto overscroll-y-contain px-3">

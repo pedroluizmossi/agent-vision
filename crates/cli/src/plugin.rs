@@ -880,7 +880,9 @@ fn setting_value(field: &SettingFieldView, text: &str) -> anyhow::Result<Value> 
     let key = &field.key;
     Ok(match field.kind.as_str() {
         "number" => {
-            let number: f64 = text.trim().parse().with_context(|| format!("{key}: esperado um número, veio {text:?}"))?;
+            // `inf` e `nan` são números para o Rust e `null` no JSON: o daemon voltaria ao padrão sem avisar.
+            let number = text.trim().parse::<f64>().ok().filter(|n| n.is_finite());
+            let number = number.with_context(|| format!("{key}: esperado um número, veio {text:?}"))?;
             if number.fract() == 0.0 && number.abs() < 9e15 {
                 json!(number as i64)
             } else {
@@ -1024,6 +1026,7 @@ mod tests {
         assert_eq!(set(&[("limit", "2.5")]).unwrap()["limit"], json!(2.5));
         assert!(!set(&[("limit", "")]).unwrap().contains_key("limit"), "vazio volta ao padrão");
         assert!(set(&[("limit", "muitos")]).unwrap_err().to_string().contains("número"));
+        assert!(set(&[("limit", "inf")]).is_err() && set(&[("limit", "NaN")]).is_err() && set(&[("limit", "1e999")]).is_err());
         assert!(set(&[("dry", "talvez")]).unwrap_err().to_string().contains("true ou false"));
         assert!(set(&[("board", "z")]).unwrap_err().to_string().contains("a, b"));
         assert!(set(&[("senha", "x")]).unwrap_err().to_string().contains("limit, dry, board, prefix"));

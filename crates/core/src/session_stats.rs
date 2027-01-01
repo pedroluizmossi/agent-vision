@@ -69,7 +69,7 @@ impl UsageBucket {
 /// tarefas (`shell`, `file_change`, `web_search`), para as duas origens somarem juntas.
 fn codex_tool(kind: &str, name: Option<&str>) -> String {
     match (kind, name) {
-        ("local_shell_call", _) | (_, Some("exec" | "shell" | "exec_command" | "local_shell")) => "shell".into(),
+        ("local_shell_call", _) | (_, Some("exec" | "shell" | "shell_command" | "exec_command" | "local_shell" | "container.exec")) => "shell".into(),
         (_, Some("apply_patch")) => "file_change".into(),
         ("web_search_call", _) => "web_search".into(),
         (_, Some(name)) if !name.is_empty() => name.into(),
@@ -401,6 +401,14 @@ fn codex_row(row: &Value, at: Option<DateTime<Utc>>, state: &mut ParseState, out
                 out.bucket(at?, model.as_deref()).tool_errors += 1;
             }
         }
+        // O formato atual: o comando, a edição ou a chamada de MCP que acabou vem como item, com o estado.
+        (Some("event_msg"), Some("item_completed")) => {
+            let item = &payload["item"];
+            if item["status"] == "failed" && matches!(item["type"].as_str(), Some("CommandExecution" | "FileChange" | "McpToolCall")) {
+                let model = state.model.clone();
+                out.bucket(at?, model.as_deref()).tool_errors += 1;
+            }
+        }
         (Some("event_msg"), Some("patch_apply_end")) => {
             if payload["success"] == false {
                 let model = state.model.clone();
@@ -723,32 +731,51 @@ fn index(
     task_sessions: &std::collections::HashSet<String>,
     pricing: &crate::store::SessionPricing,
 ) -> anyhow::Result<ScanOutput> {
-    use std::io::{Read, Seek, SeekFrom};
-
-    let mut report = ScanReport::default();
-    let mut limits: HashMap<LimitKey, LimitReading> = HashMap::new();
-    let mut tallies: HashMap<AgentKind, crate::formats::Tally> = HashMap::new();
+    let mut run = Indexing { store, task_sessions, pricing, report: ScanReport::default(), limits: HashMap::new(), tallies: HashMap::new() };
     for (session, root) in sessions {
-        report.files += 1;
-        let Ok(meta) = std::fs::metadata(&session.path) else { continue };
+        run.report.files += 1;
+        if let Err(e) = run.file(&session, root) {
+            // Um arquivo sem permissão ou trocado no meio da leitura fica para a próxima passada, sem parar as outras.
+            if e.downcast_ref::<std::io::Error>().is_none() {
+                return Err(e);
+            }
+            tracing::warn!("não deu para ler a sessão {}: {e}", session.path.display());
+        }
+    }
+    Ok((run.report, run.limits, run.tallies))
+}
+
+/// Uma passada do indexador em andamento.
+struct Indexing<'a> {
+    store: &'a crate::Store,
+    task_sessions: &'a std::collections::HashSet<String>,
+    pricing: &'a crate::store::SessionPricing,
+    report: ScanReport,
+    limits: HashMap<LimitKey, LimitReading>,
+    tallies: HashMap<AgentKind, crate::formats::Tally>,
+}
+
+impl Indexing<'_> {
+    fn file(&mut self, session: &crate::sessions::IndexableSession, root: Option<String>) -> anyhow::Result<()> {
+        use std::io::{Read, Seek, SeekFrom};
+
+        let Ok(meta) = std::fs::metadata(&session.path) else { return Ok(()) };
         let size = meta.len();
         let mtime = mtime_secs(&meta);
         let path = session.path.display().to_string();
         // O subagente (e o neto) de uma tarefa do av já conta na tarefa, como ela.
         let skipped = [Some(&session.id), session.parent.as_ref(), root.as_ref()]
             .into_iter()
-            .any(|id| id.is_some_and(|id| task_sessions.contains(id)));
+            .any(|id| id.is_some_and(|id| self.task_sessions.contains(id)));
         let parent = session.parent.clone();
-        let previous = store.session_file(session.agent, &session.id)?;
+        let previous = self.store.session_file(session.agent, &session.id)?;
         let unchanged = |p: &SessionFile| p.path == path && p.size == size && p.mtime == mtime && p.skipped == skipped && p.parent == parent;
         if previous.as_ref().is_some_and(|p| unchanged(p) && p.root == root) {
-            continue;
+            return Ok(());
         }
-        // Só a raiz mudou (o pai apareceu ou sumiu da lista): regrava a linha sem reler o arquivo.
-        let root_only = previous.as_ref().is_some_and(unchanged);
         let (cwd, title) = (session.cwd.as_deref(), session.title.as_deref());
         let mut handle = std::fs::File::open(&session.path)?;
-        let cursor = store.history_session_cursor(session.agent, &session.id)?;
+        let cursor = self.store.history_session_cursor(session.agent, &session.id)?;
         let mut history_offset = cursor.as_ref().map_or(0, |c| c.offset);
         let mut history_valid = history_offset <= size;
         let mut legacy_baseline = None;
@@ -771,7 +798,7 @@ fn index(
         // Prefixo que não confere (log truncado ou reescrito): o que foi gravado fica, e o cursor
         // recomeça do início com um piso de horário (`floor`), que vale para esta e as próximas leituras.
         if !history_valid && cursor.is_some() {
-            store.rebase_history_session_cursor(session.agent, &session.id)?;
+            self.store.rebase_history_session_cursor(session.agent, &session.id)?;
             history_offset = 0;
             history_valid = true;
             legacy_baseline = None;
@@ -790,8 +817,14 @@ fn index(
         let mut pending: Vec<u8> = Vec::new();
         let mut buf = vec![0; CHUNK_BYTES];
         let mut saved = false;
+        let mut talked = false;
         loop {
-            let read = handle.read(&mut buf)?;
+            let read = match handle.read(&mut buf) {
+                Ok(read) => read,
+                // O que já foi gravado desta vez ainda é avisado; o resto fica para a próxima passada.
+                Err(_) if saved => break,
+                Err(e) => return Err(e.into()),
+            };
             if read == 0 {
                 break;
             }
@@ -802,18 +835,19 @@ fn index(
             // A posição refere-se a bytes do arquivo, não ao texto após substituição de UTF-8 inválido.
             let valid_utf8 = matches!(text, std::borrow::Cow::Borrowed(_));
             let mut parsed = parse_lines(session.agent, &text, &mut file.state);
-            tallies.entry(session.agent).or_default().merge(std::mem::take(&mut parsed.tally));
+            self.tallies.entry(session.agent).or_default().merge(std::mem::take(&mut parsed.tally));
+            talked |= skipped && parent.is_none() && parsed.comms.iter().any(|e| e.between_sessions(session.agent));
             let chunk_at = file.offset;
             file.offset += (end + 1) as u64;
             sidecar.append(&mut parsed.comms);
             let update = if history_valid && file.offset > history_offset {
-                Some((pricing, crate::store::SessionUpdate { expected_offset: history_offset, fingerprint: fingerprint(&handle, file.offset)?,
+                Some((self.pricing, crate::store::SessionUpdate { expected_offset: history_offset, fingerprint: fingerprint(&handle, file.offset)?,
                     after_legacy: legacy_baseline, reject_legacy, chunk_at, samples: if valid_utf8 { &parsed.usage } else { &[] } }))
             } else {
                 None
             };
             let updated_history = update.is_some();
-            store.save_indexed_session_chunk(session.agent, &session.id, cwd, title, &file, reset, &parsed.buckets, &sidecar, update)?;
+            self.store.save_indexed_session_chunk(session.agent, &session.id, cwd, title, &file, reset, &parsed.buckets, &sidecar, update)?;
             if updated_history {
                 history_offset = file.offset;
                 legacy_baseline = None;
@@ -826,22 +860,22 @@ fn index(
             if let Some(reading) = parsed.limits {
                 let account = (session.agent == AgentKind::ClaudeCode).then(|| crate::sessions::claude_account_of(&session.path)).flatten();
                 let key = (session.agent, account);
-                if limits.get(&key).is_none_or(|old| old.at < reading.at) {
-                    limits.insert(key, reading);
+                if self.limits.get(&key).is_none_or(|old| old.at < reading.at) {
+                    self.limits.insert(key, reading);
                 }
             }
         }
-        if reset || !sidecar.is_empty() || (root_only && !saved) {
-            // Nada completo para ler ainda; registra o arquivo para não começar de novo (ou a raiz nova).
-            store.save_session_chunk(session.agent, &session.id, cwd, title, &file, reset, &HashMap::new(), &sidecar)?;
+        if !saved {
+            // Nada completo para ler ainda; registra o arquivo (ou a raiz nova) para a próxima passada não o abrir de novo.
+            self.store.save_session_chunk(session.agent, &session.id, cwd, title, &file, reset, &HashMap::new(), &sidecar)?;
         }
-        // A sessão de execução tem histórico próprio e não produz avisos de navegação da CLI.
-        report.updated += usize::from(!skipped);
-        if !skipped && (saved || news) {
-            report.changed.push(crate::model::SessionRef { agent: session.agent, id: session.id.clone(), root: file.root.clone() });
+        // A sessão de execução tem histórico próprio e só produz aviso quando troca mensagem com outra.
+        self.report.updated += usize::from(!skipped);
+        if talked || (!skipped && (saved || news)) {
+            self.report.changed.push(crate::model::SessionRef { agent: session.agent, id: session.id.clone(), root: file.root.clone() });
         }
+        Ok(())
     }
-    Ok((report, limits, tallies))
 }
 
 /// Lê `buf` inteiro a partir de `offset` sem mexer na posição de leitura de `handle`: quem chama
@@ -1071,6 +1105,21 @@ mod tests {
     }
 
     #[test]
+    fn scan_soma_o_uso_dos_agents_de_um_workflow_do_claude() {
+        let (root, homes) = claude_home();
+        let run = root.join("claude/projects/-av-comms-proj/aaaa/subagents/workflows/wf_0a1b2c3d");
+        std::fs::create_dir_all(&run).unwrap();
+        let line = r#"{"sessionId":"aaaa","agentId":"c3d4","isSidechain":true,"type":"assistant","timestamp":"2026-11-25T01:00:07Z","message":{"id":"w1","model":"claude-haiku-5-5","content":[],"usage":{"input_tokens":1000,"output_tokens":1}}}"#;
+        std::fs::write(run.join("agent-c3d4.jsonl"), format!("{line}\n")).unwrap();
+        let store = crate::Store::in_memory().unwrap();
+        scan(&store, &homes, vec!["/av-comms/proj".to_owned()], &Default::default()).unwrap();
+        let stats = store.session_stat_rows(Some((AgentKind::ClaudeCode, "aaaa"))).unwrap();
+        let tokens: u64 = stats.iter().map(|r| r.tokens.input).sum();
+        assert_eq!(tokens, 1120);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn scan_liga_subagente_e_mensagem_entre_sessoes_do_claude() {
         use crate::comms::{Confidence, MessageStatus, NodeRef};
         let (root, homes) = claude_home();
@@ -1179,6 +1228,84 @@ mod tests {
         assert!(hot.changed.is_empty());
         let (hot, _, _) = scan_hot(&store, &projects, 0, || Ok(tasks.clone())).unwrap();
         assert_eq!((hot.updated, hot.changed.len()), (1, 0), "um pedaço de linha não vira aviso");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn codex_atual_conta_a_falha_do_item_e_o_shell_command_como_shell() {
+        let text = [
+            r#"{"timestamp":"2026-12-24T10:00:00Z","type":"turn_context","payload":{"model":"gpt-6.2-sol"}}"#,
+            r#"{"timestamp":"2026-12-24T10:00:01Z","type":"response_item","payload":{"type":"function_call","call_id":"c1","name":"shell_command"}}"#,
+            r#"{"timestamp":"2026-12-24T10:00:02Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","status":"failed","exit_code":1}}}"#,
+            r#"{"timestamp":"2026-12-24T10:00:03Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","status":"completed","exit_code":0}}}"#,
+            r#"{"timestamp":"2026-12-24T10:00:04Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage"}}}"#,
+        ].join("\n");
+        let parsed = parse_lines(AgentKind::Codex, &text, &mut ParseState::default());
+        let sum = total(&parsed);
+        assert_eq!((sum.tool_calls, sum.tool_errors), (1, 1));
+        assert!(parsed.buckets.values().any(|b| b.tools.contains_key("shell")));
+        assert!(unknown(&parsed).is_empty());
+    }
+
+    #[test]
+    fn um_arquivo_ilegivel_nao_para_a_passada_e_a_linha_pela_metade_nao_reabre_o_arquivo() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::Store::in_memory().unwrap();
+        let session = |id: &str| crate::sessions::IndexableSession {
+            agent: AgentKind::ClaudeCode, id: id.into(), path: dir.path().join(id), cwd: Some("/proj".into()), title: None, parent: None,
+        };
+        // Uma pasta no lugar do arquivo: existe, mas a leitura falha, como a de um arquivo sem permissão.
+        std::fs::create_dir(dir.path().join("ruim")).unwrap();
+        let line = r#"{"type":"assistant","timestamp":"2026-11-24T10:00:00Z","message":{"id":"m1","model":"claude-opus-5-5","content":[],"usage":{"input_tokens":2,"output_tokens":1}}}"#;
+        std::fs::write(dir.path().join("boa"), format!("{line}\n")).unwrap();
+        let pricing = store.history_session_pricing().unwrap();
+        let pass = || index(&store, [(session("ruim"), None), (session("boa"), None)], &Default::default(), &pricing).unwrap().0;
+        assert_eq!(pass().changed.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["boa"]);
+
+        // A CLI ainda escreve a linha seguinte: o tamanho visto fica gravado, e a posição continua no fim da última inteira.
+        std::fs::write(dir.path().join("boa"), format!("{line}\n{{\"type\"")).unwrap();
+        pass();
+        let saved = store.session_file(AgentKind::ClaudeCode, "boa").unwrap().unwrap();
+        assert_eq!((saved.size, saved.offset), (line.len() as u64 + 8, line.len() as u64 + 1));
+        assert_eq!(pass().updated, 0);
+        std::fs::write(dir.path().join("boa"), format!("{line}\n{}\n", line.replace("m1", "m2"))).unwrap();
+        pass();
+        let rows = store.session_stat_rows(Some((AgentKind::ClaudeCode, "boa"))).unwrap();
+        assert_eq!(rows.iter().map(|r| r.messages).sum::<u64>(), 2);
+    }
+
+    #[test]
+    fn mensagem_entre_conversas_do_av_entra_no_indice_sem_o_uso_nem_os_subagentes() {
+        use crate::comms::{MessageStatus, NodeRef};
+        let (root, homes) = claude_home();
+        let store = crate::Store::in_memory().unwrap();
+        let tasks = std::collections::HashSet::from(["aaaa".to_owned(), "bbbb".to_owned()]);
+        let (report, _, _) = scan(&store, &homes, vec!["/av-comms/proj".to_owned()], &tasks).unwrap();
+        // A tela precisa saber que a mensagem chegou.
+        let mut changed: Vec<_> = report.changed.iter().map(|s| s.id.as_str()).collect();
+        changed.sort_unstable();
+        assert_eq!(changed, ["aaaa", "bbbb"]);
+
+        let mut a = crate::comms::session_view(&store, AgentKind::ClaudeCode, "aaaa").unwrap();
+        assert!(a.children.is_empty(), "o subagente já vem do log da tarefa");
+        let task = uuid::Uuid::new_v4();
+        crate::comms::own_by_tasks(&mut a.messages, &HashMap::from([("bbbb".to_owned(), task.to_string())]));
+        let [sent] = &a.messages[..] else { panic!("{:?}", a.messages) };
+        assert_eq!((sent.from.clone(), sent.to.clone()), (Some(NodeRef::Session { agent: AgentKind::ClaudeCode, id: "aaaa".into() }), Some(NodeRef::Task { id: task })));
+        assert_eq!((sent.status, sent.body.as_deref()), (MessageStatus::Read, Some("Pode revisar?")));
+        let b = crate::comms::session_view(&store, AgentKind::ClaudeCode, "bbbb").unwrap();
+        assert_eq!((b.messages.len(), b.messages[0].id.as_str()), (1, "msg-1"));
+
+        // O laço curto vigia as duas, e a leitura seguinte não apaga nem repete o que já entrou.
+        let hot: Vec<_> = store.hot_session_files(0).unwrap().into_iter().map(|f| f.id).collect();
+        assert!(hot.contains(&"aaaa".to_owned()) && hot.contains(&"bbbb".to_owned()) && !hot.contains(&"a1b2".to_owned()), "{hot:?}");
+        let path = root.join("claude/projects/-av-comms-proj/aaaa.jsonl");
+        let more = r#"{"sessionId":"aaaa","cwd":"/av-comms/proj","type":"user","timestamp":"2026-11-25T01:05:00Z","message":{"role":"user","content":"siga"}}"#;
+        std::fs::write(&path, std::fs::read_to_string(&path).unwrap() + more + "\n").unwrap();
+        let (report, _, _) = scan_hot(&store, &["/av-comms/proj".to_owned()], 0, || Ok(tasks.clone())).unwrap();
+        assert!(report.changed.is_empty(), "sem mensagem nova não há aviso: {:?}", report.changed);
+        assert_eq!(crate::comms::session_view(&store, AgentKind::ClaudeCode, "aaaa").unwrap().messages.len(), 1);
+        assert!(store.session_stat_rows(Some((AgentKind::ClaudeCode, "aaaa"))).unwrap().is_empty());
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -109,6 +109,8 @@ function renderApp() {
 async function openEditor() {
   renderApp();
   await screen.findByText("conectado");
+  // A conversa carrega depois da casca.
+  await screen.findByRole("button", { name: "Arquivos" });
   await act(async () => {
     const result = await createAgent().act({ steps: [{ action: "press", ref: "Arquivos" }] });
     expect(result.ok, result.error?.message).toBe(true);

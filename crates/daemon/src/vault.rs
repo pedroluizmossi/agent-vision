@@ -57,6 +57,8 @@ pub(crate) enum VaultError {
     InvalidName(String),
     #[error("o valor do segredo está vazio")]
     EmptyValue,
+    #[error("o valor do segredo tem um caractere nulo, que não cabe numa variável de ambiente")]
+    NulValue,
     #[error("o segredo {0} não está definido")]
     Missing(String),
     /// Não há chaveiro neste sistema (ou ele está inacessível).
@@ -233,8 +235,11 @@ impl Vault {
 
     pub(crate) fn set(&self, name: &str, value: &str) -> Result<(), VaultError> {
         check_name(name)?;
-        if value.trim().is_empty() || value.contains('\0') {
+        if value.trim().is_empty() {
             return Err(VaultError::EmptyValue);
+        }
+        if value.contains('\0') {
+            return Err(VaultError::NulValue);
         }
         self.secrets.set(name, value)?;
         if let Some(names) = &self.names {
@@ -379,7 +384,8 @@ pub(crate) fn uses(manager: &Manager, plugins: &crate::plugins::Registry) -> Res
     }
     for plugin in plugins.approved(manager).map_err(|_| ManagerError::Invalid("não foi possível verificar as credenciais dos plugins".into()))? {
         let policy = plugin.extensions;
-        for source in policy.credentials.values().chain(policy.projects.values().flat_map(|p| p.credentials.values())) {
+        let grants = policy.http.iter().filter_map(|g| g.auth.as_ref()).map(|a| &a.source);
+        for source in policy.credentials.values().chain(policy.projects.values().flat_map(|p| p.credentials.values())).chain(grants) {
             if let CredentialSource::Vault { name } = source {
                 let entry = VaultUse { kind: "plugin", name: plugin.manifest.id.clone() };
                 let group = uses.entry(name.clone()).or_default();
@@ -507,6 +513,7 @@ mod tests {
         assert_eq!(store.vault_names().unwrap().len(), 1, "trocar o valor não duplica o nome");
 
         assert!(matches!(vault.set("vazio", "  \n"), Err(VaultError::EmptyValue)));
+        assert!(matches!(vault.set("nulo", "a\0b"), Err(VaultError::NulValue)));
         assert!(!vault.exists("vazio").unwrap());
 
         vault.delete("jira").unwrap();
@@ -533,6 +540,25 @@ mod tests {
         assert!(!format!("{names:?}").contains(VALUE));
         // Sem o registro dos nomes, a lista é vazia: o cofre não sai perguntando ao chaveiro.
         assert!(Vault::new(Arc::new(FakeSecrets::with("jira", VALUE))).list_names().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_credencial_de_um_dominio_de_plugin_conta_como_uso_do_cofre() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("jira");
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::write(dir.join("bin/plugin"), "#!/bin/sh\n").unwrap();
+        std::fs::write(dir.join("plugin.toml"), "id = \"jira\"\nname = \"Jira\"\nversion = \"0.1.0\"\napi = 1\ncommand = [\"bin/plugin\"]\n\n[contributes]\nevents = true\n\n[permissions]\nnetwork = true\n").unwrap();
+        let registry = crate::plugins::Registry::new(Some(tmp.path().to_owned()));
+        let manager = manager();
+        let digest = registry.get(&manager, "jira").unwrap().digest;
+        registry.enable(&manager, "jira", serde_json::from_value(serde_json::json!({ "network": true, "command": ["bin/plugin"], "digest": digest })).unwrap()).unwrap();
+        let policy = serde_json::from_value(serde_json::json!({
+            "http": [{ "host": "empresa.atlassian.net", "auth": { "source": { "from": "vault", "name": "jira-token" } } }]
+        })).unwrap();
+        registry.extensions(&manager, "jira", Some(policy)).unwrap();
+        let uses = uses(&manager, &registry).unwrap();
+        assert_eq!(uses.get("jira-token"), Some(&vec![VaultUse { kind: "plugin", name: "jira".into() }]));
     }
 
     #[test]

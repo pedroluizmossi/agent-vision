@@ -15,12 +15,21 @@ export type CompanionMood =
   /** Devia estar trabalhando, mas parou de dar sinal: cochilou. */
   | "stalled";
 
-/** O mascote de cada CLI até o usuário escolher outro: em **Um por CLI**, ele diz quem trabalha antes de qualquer texto. */
-export const CLI_MASCOT: Record<AgentKind, BuiltinMascot> = { claude_code: "cat", codex: "octopus", omp: "owl", agy: "robot" };
+/** O mascote de uma CLI até o usuário escolher outro. */
+export const DEFAULT_MASCOT: BuiltinMascot = "owl";
 
-/** `chosen` é o time do usuário (`cliMascots`); a CLI sem escolha fica com o dela. */
-export const mascotOf = (choice: Exclude<CompanionChoice, "off">, agent: AgentKind, chosen: CliMascots): Mascot =>
-  choice === "cli" ? chosen[agent] ?? CLI_MASCOT[agent] : choice;
+/** `chosen` é o time do usuário (`cliMascots`); a CLI sem escolha fica com o mascote do app. */
+export const mascotOf = (choice: Exclude<CompanionChoice, "off" | "shuffle">, agent: AgentKind, chosen: CliMascots): Mascot =>
+  choice === "cli" ? chosen[agent] ?? DEFAULT_MASCOT : choice;
+
+/** Com **Sortear**, o mascote de uma conversa: o mesmo `seed` dá sempre o mesmo, na conversa e no Mundo, sem guardar nada. */
+export function drawMascot(pool: readonly Mascot[], seed: string): Mascot {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < seed.length; i++) hash = Math.imul(hash ^ seed.charCodeAt(i), 0x01000193);
+  // Sem esta mistura, textos que só mudam no fim cairiam quase sempre em vizinhos.
+  hash = Math.imul(hash ^ (hash >>> 15), 0x2c1b3c6d);
+  return pool[((hash ^ (hash >>> 13)) >>> 0) % pool.length] ?? DEFAULT_MASCOT;
+}
 
 const TOOL_MOOD: Record<WorkKind, CompanionMood> = {
   command: "command", edit: "writing", read: "reading", search: "reading", web: "reading", thinking: "thinking", other: "working",
@@ -73,4 +82,21 @@ export function companionTrail(messages: ReadonlyArray<UIMessage>, startedAt: st
       p.type === "tool-call" && !parents?.[p.id] ? [{ id: p.id, kind: workKind(p.name), failed: failed.has(p.id) }] : []));
   }
   return turns.flat();
+}
+
+/** Blocos seguidos do mesmo tipo e com o mesmo resultado, num só. */
+export interface CompanionGroup extends CompanionBlock {
+  count: number;
+}
+
+/** Os últimos `limit` grupos do turno, e quantas ferramentas ficaram antes deles. */
+export function groupTrail(trail: readonly CompanionBlock[], limit: number): { groups: CompanionGroup[]; hidden: number } {
+  const all: CompanionGroup[] = [];
+  for (const block of trail) {
+    const last = all.at(-1);
+    if (last && last.kind === block.kind && last.failed === block.failed) last.count++;
+    else all.push({ ...block, count: 1 });
+  }
+  const groups = all.slice(-limit);
+  return { groups, hidden: trail.length - groups.reduce((sum, group) => sum + group.count, 0) };
 }

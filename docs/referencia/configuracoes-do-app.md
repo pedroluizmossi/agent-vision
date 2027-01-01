@@ -24,9 +24,11 @@ continua encontrando essas opções. Ao reativar a preferência, o app recupera 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Idioma** | Inglês, Português (Brasil), Sistema | Sistema | idioma da interface; **Sistema** segue o idioma do navegador ou do sistema (português se for `pt*`, senão inglês), também quando ele muda com o app aberto |
+| **Ao fechar o app** | Perguntar, Deixar rodando, Parar tudo | Perguntar | o que acontece com [o daemon que o app abriu](../comecar/daemon-e-app.md#ao-fechar-a-janela). **Perguntar** só aparece com algo rodando ou programado; sem nada, ele encerra junto |
 | **Contagem no título da janela** | Ligado, Desligado | Ligado | tarefas em execução (inclusive aguardando subtarefas ou com entrega retida) e falhas não vistas no título, como `(2 ▶ · 1 ✕) agent-vision` |
 | **Gasto de hoje na Atividade** | Ligado, Desligado | Ligado | soma o que as tarefas e as sessões locais das CLIs consumiram hoje (fuso local), como a tela Uso |
-| **Janela de ajuda** | Ligado, Desligado | Ligado | a janela **Ajuda**, do assistente que responde sobre o código (`Alt+3`) |
+| **Fechar para a bandeja** | Ligado, Desligado | Desligado | só no app desktop: fechar a janela só a esconde, com o ícone na bandeja do sistema, para reabrir na hora. **Ao fechar o app** passa a valer no **Sair** do ícone ([Fechar para a bandeja](../comecar/daemon-e-app.md#fechar-para-a-bandeja)) |
+| **Janela do assistente** | Ligado, Desligado | Ligado | a janela **Assistente**, ao lado de qualquer tela (`Alt+3`) |
 | **Contar subtarefas** | Ligado, Desligado | Desligado | as contagens do topo, da lateral e do título somam as subtarefas delegadas pelos agents |
 | **Chats no quadro e nas contagens** | Ligado, Desligado | Ligado | os seus chats e o que eles delegam entram no quadro, nas contagens, na página do projeto, na tabela, no CSV e no resumo do dia ([Quadro](../guias/app/quadro.md#chats)) |
 | **Falhas na Revisão** | Nenhuma, As de hoje, Últimos 7 dias | As de hoje | quais tarefas que falharam a janela [Revisão](../guias/app/revisao.md) lista |
@@ -34,10 +36,32 @@ continua encontrando essas opções. Ao reativar a preferência, o app recupera 
 | **Subtarefas como cartões no quadro** | Ligado, Desligado | Desligado | cada subtarefa ganha cartão próprio; desligado, ficam resumidas no cartão da mãe |
 | **Painel da sprint no quadro** | Ligado, Desligado | Desligado | o board da fonte, só leitura, embaixo da visão Trabalho ([Quadro](../guias/app/quadro.md#painel-da-sprint)) |
 
-O bloco **Renderização gráfica (Linux)** aparece apenas no app desktop Linux (salvo em `<dados>/cef-renderer`; vale ao reabrir o app e pode ser sobrescrito por [`AV_CEF_RENDERER`](ambiente.md#outras-variáveis)): **Automático** (padrão; sem VSync da GPU no Wayland/XWayland, com Vulkan ou, no driver da NVIDIA, OpenGL, e o padrão do CEF no X11 puro), **Vulkan** (na NVIDIA pode derrubar a renderização e deixar a janela cinza), **Máximo** (escolhe entre Vulkan e OpenGL do mesmo jeito e remove também o limite de quadros do Chromium, com alto uso de CPU e GPU) ou **Padrão do CEF**.
+O bloco **Renderização gráfica (Linux)** aparece apenas no app desktop Linux (salvo em `<dados>/cef-renderer`; vale ao reabrir o app e pode ser sobrescrito por [`AV_CEF_RENDERER`](ambiente.md#outras-variáveis)): **Automático** (padrão; sem VSync da GPU no Wayland/XWayland, com Vulkan ou, no driver da NVIDIA, OpenGL, e o padrão do CEF no X11 puro), **Vulkan** (na NVIDIA pode derrubar a renderização e deixar a janela cinza), **Máximo** (escolhe entre Vulkan e OpenGL do mesmo jeito e, no XWayland, desenha na taxa do monitor mais rápido: se não houver um monitor principal definido no XWayland, o app define esse enquanto está aberto; se houver, vale a taxa dele) ou **Padrão do CEF**.
 
 O bloco **Assistente de configuração** reabre o assistente da primeira abertura (idioma, tema e avisos, agents,
 projeto, padrões de delegação, ligações e primeira tarefa; ver [App desktop](../guias/app/README.md#primeiros-passos)).
+
+### Sono do computador
+
+O bloco **Sono do computador** (guardado pelo daemon, vale na hora) impede que o computador durma por inatividade no meio de um turno e
+mostra se ele está segurando agora.
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Não deixar o computador dormir com agent trabalhando** | Ligado, Desligado | Ligado | segura enquanto houver uma tarefa trabalhando, também com comandos em segundo plano, e solta alguns segundos depois da última |
+| **Também na bateria** | Ligado, Desligado | Desligado | desligado, o computador pode dormir enquanto a bateria descarrega; ao ligar na tomada, volta a segurar em até 30 segundos |
+
+- **O que não conta:** tarefa parada, na fila (horário, limite, vaga), esperando a sua resposta ou esperando uma subtarefa, que conta por si. A tarefa
+  [aberta no terminal](../guias/app/terminais.md) conta até 15 minutos depois da última coisa que a CLI escreveu na conversa.
+- **O que ainda faz dormir:** fechar a tampa ou suspender à mão pode suspender mesmo assim. Em alguns sistemas Linux acontece o
+  contrário, e o pedido de suspender é recusado enquanto o agent trabalha.
+- **A tela** apaga e bloqueia como sempre. A exceção é o Linux que recusa segurar o sono (uma sessão remota, por exemplo): ali o agent-vision
+  segura só a inatividade, e alguns ambientes usam esse sinal para apagar ou bloquear a tela.
+- **Requisitos:** no Linux, o `systemd-inhibit` (do systemd); no Windows, nada. Sem ele, ou se o sistema recusar, o bloco mostra
+  **Não disponível neste sistema** com o motivo, e o daemon só tenta de novo ao reiniciar ou quando você muda a opção. Se o
+  sistema só demorou a responder, ele tenta outra vez a cada 30 segundos enquanto houver trabalho.
+
+Para conferir por fora: `systemd-inhibit --list` no Linux, `powercfg /requests` (como administrador) no Windows.
 
 ## Uso e custos
 
@@ -65,6 +89,7 @@ Para manter colunas alinhadas no terminal, prefira uma das fontes Mono.
 | **Cor de destaque** | Do tema, Neutro, Indigo, Azul, Ciano, Verde, Âmbar, Rosa, Violeta | Do tema | cor dos botões principais e destaques |
 | **Onde entra o destaque** | Cabeçalho e lateral, Seleção, Blocos (qualquer combinação) | nenhum | além dos botões principais e do foco, onde a cor de destaque aparece: no fundo do cabeçalho e da lateral de projetos, no que está selecionado (link da tela, linha, cartão, aba) e no fundo dos blocos (só os de fora: o cartão dentro de outro fica no tom normal, e as bordas não mudam). O tom é sempre leve, para o texto continuar legível |
 | **Forma das peças** | Do tema, Plana, Relevo, Pixel | Do tema | como botões, campos e blocos são desenhados, em qualquer tema: sem sombra, em relevo como teclas, ou com o contorno em degrau do Pixel. Do tema usa a do Pixel no Pixel, o relevo no Estúdio, e a sombra leve nos outros |
+| **Ícone do app** | agent-vision ou um ícone da [Loja](../guias/app/loja.md) | agent-vision | o ícone do cabeçalho, da aba do navegador, da janela e da [bandeja](../comecar/daemon-e-app.md#fechar-para-a-bandeja). O menu de aplicativos e o executável ficam sempre com o do agent-vision, e no Linux as barras que leem o ícone do menu também |
 | **Fonte dos títulos** | Catálogo comum, Do tema | Do tema | fonte dos títulos e botões, em qualquer tema; cada opção aparece escrita nela. Do tema é a Geist, menos no Pixel (Jersey 10), no Estúdio (Barlow) e no Metrô (Overpass) |
 | **Fonte dos números** | Catálogo comum, Do tema | Do tema | fonte dos números grandes do Início, do Uso e da página do projeto. Do tema é a Geist, menos no Estúdio (7 segmentos) e no Metrô (Overpass) |
 | **Fonte da interface** | Catálogo comum | Geist | menus, rótulos, listas, lateral e quadro. **Instalada** pede o nome de uma fonte instalada no computador (só letras, números, espaço, ponto, hífen e sublinhado); sem ela, vale a Geist |
@@ -74,6 +99,9 @@ Para manter colunas alinhadas no terminal, prefira uma das fontes Mono.
 | **Densidade** | Confortável, Compacta | Confortável | espaçamento da interface |
 | **Janelas** | Do tema, Separadas, Coladas | Do tema | separadas: a lateral, a tela e as janelas da direita e de baixo têm moldura própria, com espaço entre elas, como no VS Code; coladas: encostam uma na outra, divididas por um traço; do tema: separadas nos temas de vidro e coladas nos outros |
 | **Espaço entre as janelas** | Do tema, 2, 4, 6, 8, 12, 16 px | Do tema | com as janelas separadas; do tema é 6 px, ou o espaço próprio dos temas de vidro com profundidade |
+| **Estilo dos grupos de abas** | Preenchido, Linha | Preenchido | como a barra de abas mostra um [grupo](../guias/app/chat.md): um fundo da cor dele, ou o nome numa caixa e uma linha da cor dele nas abas |
+| **Posição da linha do grupo** | Em cima, Embaixo | Em cima | no estilo Linha; embaixo, a linha da aba ativa fica mais grossa, para se destacar da do grupo |
+| **Cor da aba ativa no grupo** | Do tema, Do grupo | Do tema | a cor de destaque, como fora dos grupos, ou a do grupo em que a aba está |
 | **Arredondamento** | Nenhum, Pequeno, Médio | Nenhum | cantos dos componentes |
 | **Tamanho da letra no código e no terminal** | 11 a 16 (px) | 13 | código, editor e [terminais](../guias/app/terminais.md) |
 | **Reduzir animações** | Seguir sistema, Sempre, Nunca | Seguir sistema | vale para a abertura e o fechamento de diálogos, a entrada do texto e o cursor |
@@ -125,6 +153,7 @@ no lado maior no IndexedDB local. Voltar ao gradiente ou restaurar os ajustes ma
 | --- | --- | --- | --- |
 | **Contar ao agent o resultado dos comandos** | Não contar, Até 4.000, 16.000 ou 64.000 caracteres | Até 16.000 caracteres | [manda](../guias/app/terminais.md#o-agent-recebe-o-resultado) o código de saída e a saída do que você executou pela conversa |
 | **Quando mandar o resultado** | Assim que terminar, Com a próxima mensagem | Assim que terminar | assim que o comando termina, o agent continua sem outra mensagem sua; ou o resultado espera você no campo da mensagem |
+| **Abrir o terminal ao executar um comando** | Ligado, Desligado | Desligado | todo [comando executado pela conversa](../guias/app/terminais.md#executar-um-comando-da-conversa) mostra o terminal; desligado, só o que pede uma senha ou ocupa a tela toda |
 | **Terminal ocupa a área inteira** | Ligado, Desligado | Desligado | sem margem nem cantos arredondados no terminal |
 | **Desenhar o terminal pela GPU** | Ligado, Desligado | Ligado | desenha o terminal por WebGL; desligue se o texto sumir ou piscar, e ele passa a usar o desenho do navegador |
 
@@ -240,6 +269,8 @@ aparecem no Claude Code. O limite na barra do contexto da conversa (**Mudar**) a
 | **Abrir o Delegar com as Opções expandidas** | Ligado, Desligado | Desligado | mostra logo agent, modelo, execução e limites, em vez de só o resumo |
 | **Avisar de pedido repetido no Delegar** | Ligado, Desligado | Ligado | aponta uma tarefa parecida do mesmo projeto na fila, rodando ou concluída nas últimas 24 h |
 | **Avisar no Delegar quando as tarefas param com o app** | Ligado, Desligado | Ligado | com o [daemon embutido](../comecar/daemon-e-app.md#daemon-embutido-no-app), o Delegar lembra que fechar o app para as tarefas |
+| **Copiar os arquivos do .worktreeinclude para as worktrees** | Ligado, Desligado | Ligado | as tarefas isoladas novas recebem os [arquivos ignorados que o projeto lista](../conceitos/worktrees.md#arquivos-que-o-git-ignora); fica no daemon |
+| **Preferências para os agents** **(daemon)** | até 20 frases de até 300 caracteres | nenhuma | vão nas instruções de toda tarefa nova, de qualquer agent ([Delegar](../guias/app/delegar.md#preferências-para-os-agents)) |
 
 ### Monitoramento
 
@@ -265,13 +296,29 @@ para todo o sistema, nas tarefas e conversas novas. Veja [Painéis montados pelo
 | **Índice da conversa** | Automático, Só os traços, Desligado | Só os traços | a [lista de pedidos, turnos e subtarefas](../guias/app/tarefa.md#achar-um-ponto-da-conversa) ao lado da conversa; em Automático, a lista fica aberta e vira traços quando falta espaço |
 | **Plano do agent aberto** | Ligado, Desligado | Ligado | se os passos do [plano](../guias/app/tarefa.md#plano-do-agent) aparecem enquanto o agent trabalha; recolher ou abrir o plano numa conversa muda esta opção |
 | **Saída do comando ao vivo** | Ligado, Desligado | Ligado | a última linha que um comando demorado escreveu, na [linha acima do campo](../guias/app/tarefa.md#campo-da-conversa) |
-| **Companheiro no campo da conversa** | Desligado, Um por CLI, Robô, Gato, Polvo, Coruja, Raposa, Tartaruga, Abelha ou um mascote da [Loja](../guias/app/loja.md) | Desligado | um [mascote em cima do campo](../guias/app/tarefa.md#companheiro-no-campo) que mostra o que o agent faz |
-| **Mascote de cada CLI** | um dos sete mascotes, ou um da Loja, para cada CLI | Gato, Polvo, Coruja e Robô | quem aparece em **Um por CLI** e, com o companheiro desligado, no [Mundo](../guias/app/ao-vivo.md) |
+| **Companheiro no campo da conversa** | Desligado, Um por CLI, Sortear, Coruja ou um mascote da [Loja](../guias/app/loja.md) | Desligado | um [mascote em cima do campo](../guias/app/tarefa.md#companheiro-no-campo) que mostra o que o agent faz |
+| **Quem entra no sorteio** | a coruja e cada mascote instalado (qualquer combinação) | todos | quem pode aparecer em **Sortear**. Com todos marcados, o próximo que você instalar entra sozinho |
+| **Trocar de mascote** | A cada conversa, A cada resposta | A cada conversa | quando o **Sortear** escolhe outro. O sorteio pode repetir o mesmo |
+| **Mascote de cada CLI** | Coruja ou um mascote da Loja, para cada CLI | Coruja | quem aparece em **Um por CLI** e, com o companheiro desligado, no [Mundo](../guias/app/ao-vivo.md) |
 | **Marcar o que é novo** | Ligado, Desligado | Ligado | a linha “Novo desde que você saiu” e o [botão que leva até ela](../guias/app/tarefa.md#achar-um-ponto-da-conversa), quando a conversa continua com ela fechada ou com a janela escondida |
 | **Barra ao selecionar texto** | Ligado, Desligado | Ligado | selecionar um texto da conversa mostra **Copiar**, **Citar** e **Perguntar em paralelo** ao lado dele; desligada, [as mesmas ações](../guias/app/tarefa.md#achar-um-ponto-da-conversa) continuam no botão direito |
 | **Interfaces de ferramentas** | Uma linha, Interface inteira, Nada | Uma linha | o que a conversa mostra quando um agent usa uma ferramenta com [interface própria](../guias/app/tarefa.md#interfaces-de-ferramentas). Quem tinha desligado **Mostrar interfaces de MCP Apps** fica com **Nada** |
 | **Abrir subtarefa do índice** | Ao lado, Na tela inteira | Ao lado | onde abre a subtarefa clicada no índice; restaurar o padrão volta também a largura do painel |
 | **Detalhe da conversa** | Normal, Pensamento, Detalhado | Pensamento | o que a conversa mostra: respostas e ferramentas; mais o raciocínio do modelo; ou também as linhas técnicas da CLI. O cabeçalho da conversa muda a mesma opção |
+
+#### Ajudas ao agent
+
+Guardadas pelo daemon, valem para todo o sistema.
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Avisar o agent do que mudou em volta da conversa** | Ligado, Desligado | Ligado | junta à sua mensagem os [avisos ao agent](../guias/app/tarefa.md#avisos-ao-agent): pull request mesclado, outra branch, outra tarefa na pasta, turno cortado e servidor MCP que não abriu |
+| **Deixar o agent sugerir tarefas** | Ligado, Desligado | Ligado | mostra as [tarefas que ele sugere](../guias/app/tarefa.md#sugestões-do-agent) num cartão da conversa |
+| **Fechar o trabalho com resumo e próximos passos** | Ligado, Desligado | Ligado | o [cartão do fim do trabalho](../guias/app/tarefa.md#resumo-e-próximos-passos) |
+| **Continuar quando o limite do plano renovar** | Ligado, Desligado | Desligado | a conversa parada no limite [continua sozinha](../guias/app/tarefa.md#continuar-quando-o-limite-renovar) e gasta do plano sem perguntar na hora |
+
+Uma sessão que já está aberta fica com as ferramentas que recebeu ao abrir. Nela, a mudança nas sugestões e no resumo aparece quando a CLI
+reabrir. Desligar a última opção desmarca as conversas que iam continuar.
 
 ### Editor
 
@@ -288,8 +335,10 @@ para todo o sistema, nas tarefas e conversas novas. Veja [Painéis montados pelo
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Navegador dentro da janela** | Ligado, Desligado | Ligado | no app desktop, o [Navegador](../guias/integracoes/navegador.md) abre as páginas na janela, e os agents usam as mesmas abas; desligado, um Chrome sem janela mostrado em imagens |
+| **Abrir links no Navegador** | Todos, Só desta máquina, Nenhum | Todos | no app desktop, que links do app [abrem no Navegador](../guias/integracoes/navegador.md#abrir-os-links-do-app-aqui); os outros vão para o navegador do sistema, e **Ctrl** + clique inverte |
+| **Abas do navegador** | Em cima, Na lateral, Na lateral, só ícones | Em cima | onde ficam as [abas do Navegador](../guias/integracoes/navegador.md#organizar-as-abas); na lateral, cada tarefa tem o seu grupo |
 | **Acompanhar o agent no navegador** | Ligado, Desligado | Ligado | quando o agent da conversa aberta abre uma página, o painel do [Navegador](../guias/integracoes/navegador.md#acompanhar-o-agent) vai para a aba dele; desligado, a aba só aparece na lista |
-| **Mostrar o agent trabalhando no navegador** | Ligado, Desligado | Ligado | um halo pulsa em volta da página enquanto um agent a usa, e uma faixa diz qual agent e qual tarefa, com o botão **Parar** |
+| **Mostrar o agent trabalhando no navegador** | Ligado, Desligado | Ligado | um halo pulsa em volta da página enquanto um agent a usa, e a barra de endereço diz qual agent, com o botão **Parar** |
 | **Buscador do navegador** | Google, DuckDuckGo, Bing, Brave Search | Google | onde a barra de endereço do Navegador busca o que não é um endereço |
 
 ### Comunicação
@@ -386,7 +435,7 @@ Em **Extensões → Loja**. Ver [Loja](../guias/app/loja.md).
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Procurar versões novas** | ligado, desligado | ligado | pergunta à loja se o que você instalou tem versão nova, ao abrir e a cada 6 horas, e marca o botão da Loja no cabeçalho. Sem nada instalado, não pergunta |
-| **Atualizar sozinho** | ligado, desligado | desligado | instala sem perguntar as versões novas de temas, visuais do Mundo e mascotes. Plugin sempre espera o clique |
+| **Atualizar sozinho** | ligado, desligado | desligado | instala sem perguntar as versões novas de temas, visuais do Mundo, mascotes e ícones. Plugin sempre espera o clique |
 
 ## Manutenção
 
@@ -444,13 +493,14 @@ deles leva a **Configurar**.
   sem as tarefas), *acesso negado* (o daemon recusou o token), *daemon indisponível* (nem o `/api/health`
   responde) e, quando a última leitura falhou, o aviso de que a tela mostra a anterior. Ao lado, um resumo
   (versão, tempo no ar, tarefas rodando e na fila, processos de CLI, memória e CPU), **Verificar novamente**
-  (relê tudo e pede `--version` de novo às CLIs) e **Copiar diagnóstico**.
+  (relê tudo e pergunta de novo a versão e o login às CLIs) e **Copiar diagnóstico**.
 - **Atenção**: cada problema encontrado, os erros primeiro, com **Ver**, que abre o grupo, ou a página da CLI, e destaca a linha.
   Entram: CLI com `AV_*_BIN` apontando para um caminho que não existe (a CLI que só falta no PATH não é
-  problema, a não ser que falte todas), CLI que não responde a `--version`, `gh`/`az` sem login ou com
+  problema, a não ser que falte todas), CLI que não responde a `--version` ou está sem login na conta principal, `gh`/`az` sem login ou com
   caminho errado, editor não encontrado, sandbox dos plugins
   indisponível (menos no sistema sem sandbox), plugins com falha ou bloqueados, atualizações perdidas,
-  linhas de log desconhecidas e benchmarks desatualizados.
+  linhas de log desconhecidas e benchmarks desatualizados. O login que falta vem com o comando para copiar. Quem monta a lista é o
+  daemon (`GET /api/problems`): o painel do [assistente](../guias/app/assistente.md#ao-lado-de-qualquer-tela) e o `av doctor` mostram a mesma.
 - **Grupos**, que abrem e fecham (pelo teclado também: o título é um botão). Um grupo com problema abre
   sozinho uma vez. Cada linha mostra o valor em uso, a variável `AV_*` que o define (com copiar), se o valor
   é o padrão, foi salvo no app (nos limites de subtarefas) ou foi definido no ambiente (`env_set` de `GET /api/system`; o app não presume padrão quando
@@ -479,6 +529,9 @@ deles leva a **Configurar**.
     e o cache do estado dos repositórios.
   - **Benchmarks**: modelos em cache, plano, validade, de onde vem a chave (nunca o valor) e quando foram
     buscados.
+  - **Logs**: os últimos registros do app e do daemon juntos, do mais novo para o mais antigo, com filtro por arquivo, por nível e
+    busca, **Copiar** e, no app desktop, **Abrir pasta dos logs**. Embaixo, a pasta, o que é registrado (`AV_LOG`) e o tamanho máximo
+    (`AV_LOG_MB`). O que vai para cada arquivo está em [Logs](../comecar/daemon-e-app.md#logs).
   - **Compatibilidade dos logs**: por agent, as linhas JSON que o daemon leu desde que subiu, na saída das
     tarefas e nos logs das sessões locais, e quantas nenhum parser reconheceu, com os tipos mais frequentes.
     Os tipos que não trazem uso ficam numa lista de ignorados com o motivo de cada um (`session_stats.rs` e
@@ -493,7 +546,9 @@ diagnóstico** ou **Salvar em arquivo**. Ele tem só uma lista fechada de campos
 `app/src/lib/system-diagnostics.ts`): nunca token, credencial, conta logada ou valor de variável de ambiente (das variáveis,
 só os nomes das definidas). Com **Esconder caminhos pessoais** (ligado ao abrir), a pasta do usuário vira `~`. O uso de plugins
 e ferramentas vai com apelidos no lugar do que você nomeou: `conexão 1`, `ferramenta 1`, `plugin 1` e `domínio 1`. Só os plugins
-que vêm com o app e os domínios públicos deles saem pelo nome. No terminal, `av diagnostics export` mostra essa parte do uso em
+que vêm com o app e os domínios públicos deles saem pelo nome. No fim vão os últimos erros e avisos
+dos [logs](../comecar/daemon-e-app.md#logs) do app e do daemon. Eles saem como foram registrados, só com os segredos de formato conhecido
+mascarados: leia antes de mandar. No terminal, `av diagnostics export` mostra essa parte do uso em
 JSON, e `--output` a grava num arquivo.
 
 A busca da central de Configurações também acha as linhas do Sistema, pelo rótulo, pelo nome da variável

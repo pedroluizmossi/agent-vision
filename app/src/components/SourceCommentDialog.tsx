@@ -21,7 +21,7 @@ import { MessageSquareReplyIcon, SendIcon } from "lucide-react";
 import { AGENT_LABEL, api, type Task } from "@/api";
 import { costText, taskParts, useCostDisplay, type CostDisplay } from "@/lib/cost";
 import { commentFormat, sourceCommentLabel } from "@/lib/work-item-sources";
-import { WorkItemMarkdown } from "./WorkItemMarkdown";
+import { LazyMarkdown } from "./LazyMarkdown";
 
 /** Texto inicial do comentário: o resultado da tarefa, para o usuário revisar antes de enviar. */
 export function defaultComment(task: Task, t: TFunction, mode: CostDisplay = "equivalent"): string {
@@ -107,7 +107,7 @@ export function SourceCommentDialog({ task, controller }: { task: Task; controll
               <div role="region" aria-label={t("sourceComment.preview")} tabIndex={0}
                 className="border-line max-h-96 min-h-40 overflow-y-auto rounded-lg border px-3 py-2 text-sm">
                 {commentFormat(source.provider) === "markdown"
-                  ? <WorkItemMarkdown text={body} />
+                  ? <LazyMarkdown text={body} />
                   : <p className="whitespace-pre-wrap wrap-anywhere">{body}</p>}
               </div>
             ) : (

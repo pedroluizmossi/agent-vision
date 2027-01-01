@@ -123,6 +123,33 @@ fn is_invalid<T: std::fmt::Debug>(result: Result<T, ManagerError>) -> bool {
 }
 
 #[test]
+fn criar_editar_e_apagar_bot_ou_vinculo_avisa_quem_esta_olhando() {
+    let Setup { mgr, source, docs, bot } = setup();
+    let mut bus = mgr.subscribe();
+    let mut told = || {
+        let mut count = 0;
+        while let Ok(msg) = bus.try_recv() {
+            count += usize::from(matches!(msg, av_core::BusMessage::BotsChanged));
+        }
+        count
+    };
+    let other = mgr.save_bot(None, input(&mgr, "Release", vec![])).unwrap();
+    assert_eq!(told(), 1, "criar");
+    assert!(mgr.save_bot(None, input(&mgr, "Release", vec![])).is_err());
+    assert_eq!(told(), 0, "o recusado não muda nada");
+    mgr.save_bot(Some(other.id), BotInput { home_project: Some(docs.id), ..input(&mgr, "Release AV", vec![]) }).unwrap();
+    assert_eq!(told(), 1, "editar");
+    let free = mgr.save_link(None, link(docs.id, source.id)).unwrap();
+    assert_eq!(told(), 1, "criar vínculo");
+    mgr.delete_link(free.id).unwrap();
+    assert_eq!(told(), 1, "apagar vínculo");
+    mgr.remove_project(docs.id).unwrap();
+    assert_eq!(told(), 1, "o projeto da casa sumiu do bot");
+    mgr.delete_bot(bot.id).unwrap();
+    assert_eq!(told(), 1, "apagar");
+}
+
+#[test]
 fn cadastro_do_bot_confere_nome_presets_projetos_vinculos_e_padroes() {
     let Setup { mgr, source, docs, bot } = setup();
     assert_eq!(mgr.bots().unwrap(), vec![bot.clone()]);
@@ -420,6 +447,30 @@ async fn gatilhos_de_pr_nao_disparam_na_primeira_volta_e_disparam_uma_vez_cada()
 }
 
 #[tokio::test]
+async fn trocar_o_gatilho_para_pr_mesclado_abre_uma_execucao_propria_no_merge() {
+    let (mgr, t) = triggered();
+    open_pulls(&t.fake, &[(1, 'a')]);
+    assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty());
+    open_pulls(&t.fake, &[(1, 'a'), (3, 'c')]);
+    let fires = mgr.bot_watch_pulls(t.bot.id).await.unwrap();
+    let Ok(Opened::Task(opened)) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    wait_settled(&mgr, opened.id).await;
+
+    // O mesmo gatilho passa a ser "PR mesclado"; o PR 3 entra sem commit novo.
+    let merged = BotTriggerInput { id: Some(t.bot.triggers[0].id), event: TriggerEvent::PullMerged, enabled: Some(true), action: TriggerAction::Run, prompt: "Resuma o merge".into(), source: None, workflow: None };
+    mgr.save_bot(Some(t.bot.id), BotInput { name: "Revisor".into(), instructions: "Revise PRs.".into(), link_ids: t.bot.link_ids.clone(), triggers: vec![merged], ..BotInput::default() }).unwrap();
+    assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty(), "primeira volta do evento novo");
+    open_pulls(&t.fake, &[(1, 'a')]);
+    t.fake.respond("pulls/list merged", serde_json::json!({ "pulls": [provider::pull(3, "x", &"c".repeat(40))] }));
+    let fires = mgr.bot_watch_pulls(t.bot.id).await.unwrap();
+    assert_eq!(fired(&fires), vec![(TriggerEvent::PullMerged, 3)]);
+    let Ok(Opened::Task(run)) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    assert_ne!(run.id, opened.id, "o merge não é a execução de quando o PR abriu");
+    assert!(run.spec.prompt.starts_with("Resuma o merge"), "{}", run.spec.prompt);
+    wait_settled(&mgr, run.id).await;
+}
+
+#[tokio::test]
 async fn execucao_sem_ninguem_olhando_fica_abaixo_do_teto_dos_vinculos_e_do_projeto() {
     let Setup { mgr, source, docs, bot } = setup();
     let full = preset(&mgr, "Livre", Autonomy::Full);
@@ -529,6 +580,36 @@ fn at(minutes: i64) -> Option<String> {
 
 fn event_trigger(event: TriggerEvent, prompt: &str) -> BotTriggerInput {
     BotTriggerInput { id: None, event, enabled: None, action: TriggerAction::Run, prompt: prompt.into(), source: None, workflow: None }
+}
+
+#[test]
+fn automacoes_contam_so_o_que_ainda_vai_acontecer_sozinho() {
+    use av_core::schedules::{Recurrence, ScheduleInput, ScheduleTarget};
+    let Setup { mgr, source, bot, .. } = setup();
+    assert_eq!(mgr.automations().unwrap(), 0, "um bot sem gatilho só responde a quem o chama");
+    let input = |paused, enabled| BotInput {
+        home_project: Some(source.id),
+        link_ids: bot.link_ids.clone(),
+        paused: Some(paused),
+        triggers: vec![BotTriggerInput { enabled: Some(enabled), ..event_trigger(TriggerEvent::TaskFailed, "") }],
+        ..BotInput { name: "Investigador".into(), ..BotInput::default() }
+    };
+    for (paused, enabled, count) in [(false, true, 1), (true, true, 0), (false, false, 0)] {
+        mgr.save_bot(Some(bot.id), input(paused, enabled)).unwrap();
+        assert_eq!(mgr.automations().unwrap(), count, "pausado: {paused}, gatilho ligado: {enabled}");
+    }
+    let schedule = |enabled| ScheduleInput {
+        name: "Relatório".into(),
+        enabled: Some(enabled),
+        recurrence: Recurrence::Interval { minutes: 60 },
+        target: ScheduleTarget::Task { project_id: source.id, preset_id: None, prompt: "Resuma.".into() },
+        catch_up: None,
+        skip_if_running: None,
+    };
+    let saved = mgr.save_schedule(None, schedule(true)).unwrap();
+    assert_eq!(mgr.automations().unwrap(), 1);
+    mgr.save_schedule(Some(saved.id), schedule(false)).unwrap();
+    assert_eq!(mgr.automations().unwrap(), 0, "o agendamento desligado");
 }
 
 #[tokio::test]
@@ -717,6 +798,124 @@ async fn teto_por_hora_barra_as_execucoes_por_evento_e_nao_o_pedido_direto() {
         wait_settled(&mgr, run.id).await;
     }
     let _ = manual;
+}
+
+/// O CI intermitente: a cada commit falha, alguém reexecuta e ele passa. O gatilho não conta essas falhas como seguidas, nem abre outra
+/// tarefa quando o mesmo commit falha de novo.
+#[tokio::test]
+async fn o_ci_que_passa_ao_ser_reexecutado_nao_para_o_gatilho() {
+    let (mgr, t) = triggered();
+    let bot = ci_bot(&mgr, &t, &[TriggerEvent::ChecksFailed]);
+    let round = async |sha: char, checks: [u32; 3]| {
+        pulls_with_checks(&t.fake, &[(1, sha, checks)]);
+        mgr.bot_watch_pulls(bot.id).await.unwrap().len()
+    };
+    assert_eq!(round('0', [1, 0, 0]).await, 0);
+    for sha in ['1', '2', '3', '4', '5'] {
+        assert_eq!(round(sha, [0, 1, 0]).await, 1, "{sha}");
+        assert_eq!((round(sha, [0, 0, 1]).await, round(sha, [0, 1, 0]).await, round(sha, [1, 0, 0]).await), (0, 0, 0), "{sha}");
+    }
+    let runs = mgr.bot_runs(bot.id, 10).unwrap();
+    assert_eq!(runs.len(), 5);
+    let stopped = mgr.bot_events(bot.id, 50).unwrap().iter().filter(|e| e.text.contains("parou neste PR")).count();
+    assert_eq!(stopped, 0);
+    for run in runs {
+        wait_settled(&mgr, run.id).await;
+    }
+}
+
+/// Os PRs abertos, cada um com o commit e os checks (com sucesso, com falha, rodando).
+fn pulls_with_checks(fake: &Fake, pulls: &[(u32, char, [u32; 3])]) {
+    open_pulls(fake, &pulls.iter().map(|(n, sha, _)| (*n, *sha)).collect::<Vec<_>>());
+    for (number, sha, [passed, failed, pending]) in pulls {
+        let mut pull = provider::pull(*number, "x", &sha.to_string().repeat(40));
+        let failing: Vec<serde_json::Value> = (0..*failed).map(|i| serde_json::json!({ "name": format!("Teste {i}"), "url": "https://ci/1" })).collect();
+        pull["checks"] = serde_json::json!({ "passed": passed, "failed": failed, "pending": pending, "failing": failing });
+        fake.respond(&format!("pulls/view {number}"), serde_json::json!({ "pull": pull }));
+    }
+}
+
+/// Um bot só com gatilhos de CI, no mesmo repositório.
+fn ci_bot(mgr: &Manager, t: &Triggered, events: &[TriggerEvent]) -> Bot {
+    let triggers = events.iter().map(|event| event_trigger(*event, "Conserte o CI de {{pull.repo}}#{{pull.number}}: {{pull.checks}}")).collect();
+    mgr.save_bot(None, BotInput { instructions: "Cuide do CI.".into(), link_ids: t.bot.link_ids.clone(), triggers, ..BotInput { name: "CI".into(), ..BotInput::default() } }).unwrap()
+}
+
+/// As consultas de checks desde a última conferência.
+fn views(fake: &Fake) -> Vec<String> {
+    let calls = fake.calls().into_iter().filter(|call| call.starts_with("pulls/view")).collect();
+    fake.clear_calls();
+    calls
+}
+
+#[tokio::test]
+async fn o_ci_de_um_pr_dispara_uma_vez_por_commit_e_so_se_consulta_o_que_ainda_pode_disparar() {
+    use TriggerEvent::{ChecksFailed, ChecksPassed};
+    let (mgr, t) = triggered();
+    let bot = ci_bot(&mgr, &t, &[ChecksFailed, ChecksPassed]);
+    // O 1 já estava vermelho; o 2 ainda roda.
+    pulls_with_checks(&t.fake, &[(1, 'a', [1, 2, 0]), (2, 'b', [1, 0, 1])]);
+    assert!(mgr.bot_watch_pulls(bot.id).await.unwrap().is_empty());
+    assert_eq!(views(&t.fake), ["pulls/view 1", "pulls/view 2"], "uma leitura por PR para os dois gatilhos");
+
+    pulls_with_checks(&t.fake, &[(1, 'a', [1, 2, 0]), (2, 'b', [1, 1, 0])]);
+    let fires = mgr.bot_watch_pulls(bot.id).await.unwrap();
+    assert_eq!(fired(&fires), vec![(ChecksFailed, 2)]);
+    let Ok(Opened::Task(task)) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    assert!(task.spec.prompt.starts_with("Conserte o CI de acme/api#2: (checks do PR acme/api#2, nos dados abaixo)"), "{}", task.spec.prompt);
+    assert!(task.spec.prompt.contains("1 com falha") && task.spec.prompt.contains("- falhou: Teste 0 (https://ci/1)"), "{}", task.spec.prompt);
+    assert_eq!((task.title.as_deref(), task.meta["bot.source"].as_str()), (Some("CI: CI do PR falhou acme/api#2"), "checks_failed"));
+    assert!(task.spec.instructions.as_deref().unwrap().contains("Disparada por uma falha no CI do PR"));
+
+    // Reexecutado no mesmo commit, passa: só o outro gatilho dispara. Depois disso, nada mais se consulta neste commit.
+    views(&t.fake);
+    pulls_with_checks(&t.fake, &[(1, 'a', [1, 2, 0]), (2, 'b', [2, 0, 0])]);
+    assert_eq!(fired(&mgr.bot_watch_pulls(bot.id).await.unwrap()), vec![(ChecksPassed, 2)]);
+    views(&t.fake);
+    assert!(mgr.bot_watch_pulls(bot.id).await.unwrap().is_empty());
+    assert_eq!(views(&t.fake), ["pulls/view 1", "pulls/view 2"], "por duas horas, o resultado do commit ainda pode mudar");
+
+    // Commit novo no PR que estava vermelho desde antes: agora é notícia.
+    pulls_with_checks(&t.fake, &[(1, 'c', [0, 1, 0]), (2, 'b', [2, 0, 0])]);
+    assert_eq!(fired(&mgr.bot_watch_pulls(bot.id).await.unwrap()), vec![(ChecksFailed, 1)]);
+    for run in mgr.bot_runs(bot.id, 10).unwrap() {
+        wait_settled(&mgr, run.id).await;
+    }
+
+    // O gatilho de commit novo do outro bot não consulta checks.
+    views(&t.fake);
+    mgr.bot_watch_pulls(t.bot.id).await.unwrap();
+    assert!(views(&t.fake).is_empty());
+}
+
+#[tokio::test]
+async fn o_bot_que_nao_conserta_o_ci_para_e_o_login_sem_acesso_e_dito_uma_vez() {
+    let (mgr, t) = triggered();
+    let bot = ci_bot(&mgr, &t, &[TriggerEvent::ChecksFailed]);
+    pulls_with_checks(&t.fake, &[(1, '0', [1, 0, 0])]);
+    assert!(mgr.bot_watch_pulls(bot.id).await.unwrap().is_empty());
+    let mut fires = 0;
+    for sha in ['1', '2', '3', '4', '5'] {
+        pulls_with_checks(&t.fake, &[(1, sha, [0, 1, 0])]);
+        fires += mgr.bot_watch_pulls(bot.id).await.unwrap().len();
+    }
+    let said = |what: &str| mgr.bot_events(bot.id, 50).unwrap().iter().filter(|e| e.kind == BotEventKind::TriggerFailed && e.text.contains(what)).count();
+    assert_eq!((fires, said("parou neste PR até o CI passar")), (3, 1));
+
+    // Sem acesso aos checks, uma consulta por volta e uma linha no histórico.
+    let mut hidden = provider::pull(1, "x", &"6".repeat(40));
+    hidden["checks_error"] = "o login não pode ler os checks".into();
+    pulls_with_checks(&t.fake, &[(1, '6', [0, 0, 0]), (2, '7', [0, 0, 0])]);
+    t.fake.respond("pulls/view 1", serde_json::json!({ "pull": hidden }));
+    views(&t.fake);
+    for _ in 0..2 {
+        assert!(mgr.bot_watch_pulls(bot.id).await.unwrap().is_empty());
+    }
+    assert_eq!(views(&t.fake), ["pulls/view 1", "pulls/view 1"]);
+    assert_eq!(said("não deu para ler os checks: o login não pode"), 1);
+    for run in mgr.bot_runs(bot.id, 10).unwrap() {
+        wait_settled(&mgr, run.id).await;
+    }
 }
 
 #[tokio::test]
@@ -958,4 +1157,17 @@ async fn gatilho_roda_um_workflow_com_o_teto_do_bot() {
     let mut paused = input(saved.triggers[0].workflow.clone());
     (paused.paused, paused.triggers[0].id) = (Some(true), Some(saved.triggers[0].id));
     assert!(mgr.save_bot(Some(bot.id), paused).unwrap().paused);
+}
+
+/// O preset que pede worktree ("quando a pasta for um repositório git") não impede o bot numa pasta fora de um.
+#[tokio::test]
+async fn bot_com_preset_de_worktree_roda_na_pasta_que_nao_e_repositorio() {
+    let mgr = manager();
+    let notes = project(&mgr, &folder(), "notas");
+    let writer = preset(&mgr, "Escritor", Autonomy::Full);
+    let bot = mgr
+        .save_bot(None, BotInput { preset_id: Some(writer.id), home_project: Some(notes.id), ..input(&mgr, "Resumos", vec![]) })
+        .unwrap();
+    let task = mgr.bot_run(bot.id, BotRunInput { prompt: "Resuma a semana.".into(), ..BotRunInput::default() }).unwrap();
+    assert_eq!((task.spec.cwd.as_str(), task.spec.isolated), (notes.path.as_str(), false));
 }

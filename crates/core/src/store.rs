@@ -19,11 +19,12 @@ pub(crate) mod bots;
 mod catalog;
 mod changes;
 pub(crate) mod deliveries;
-mod events;
+pub(crate) mod events;
 mod filter;
 mod lock;
 pub(crate) mod notes;
 pub(crate) mod plugin_usage;
+mod processes;
 mod reports;
 pub(crate) mod schedules;
 mod search;
@@ -36,11 +37,13 @@ pub(crate) mod work;
 mod workflows;
 mod workspaces;
 
+pub use backup::copying;
 pub use backup::enabled as db_backup_enabled;
 pub use catalog::ApiToken;
 pub use changes::{CHANGES_KEEP_DAYS, CHANGES_MAX_ROWS};
 pub use filter::{StoreFilter, StoreSource};
 pub use search::{MARK_END, MARK_START, fts_query};
+pub(crate) use search::{Quoted, phrases};
 pub use sessions::{HotSessionFile, IndexedSession, SessionFile, SessionStatRow};
 pub use usage::{HistoryFilter, HistorySource, UsageAttribution, UsageHistory, UsageProject, UsagePurge, UsagePurged, UsageRecalculated};
 pub use vault::{MAX_VAULT_EVENTS, VaultAction, VaultEvent, VaultName};
@@ -157,6 +160,9 @@ impl Store {
              CREATE INDEX IF NOT EXISTS tasks_links ON tasks(created_at)
                  WHERE json_extract(data, '$.links') IS NOT NULL;
              CREATE INDEX IF NOT EXISTS tasks_related ON tasks(json_array_length(data, '$.related'));
+             CREATE INDEX IF NOT EXISTS tasks_open_worktree ON tasks(created_at) WHERE json_extract(data, '$.worktree.state') = 'active';
+             CREATE INDEX IF NOT EXISTS tasks_worktree_cleanup ON tasks(created_at) WHERE json_extract(data, '$.worktree.cleanup_pending') = 1;
+             CREATE INDEX IF NOT EXISTS tasks_merge_commit ON tasks(json_extract(data, '$.worktree.commit'));
              -- Envio idempotente: um `client_ref` só aparece numa tarefa, também sob concorrência.
              CREATE UNIQUE INDEX IF NOT EXISTS tasks_client_ref ON tasks(json_extract(data, '$.client_ref'))
                  WHERE json_extract(data, '$.client_ref') IS NOT NULL;
@@ -357,6 +363,7 @@ impl Store {
         schedules::init(&conn)?;
         workflows::init(&conn)?;
         plugin_usage::init(&conn)?;
+        processes::init(&conn)?;
         // Bancos de antes da ADR 0080. Com padrão, a versão anterior ainda grava na tabela.
         for (name, kind) in [("outcome", "TEXT NOT NULL DEFAULT ''"), ("bytes", "INTEGER"), ("cut", "INTEGER NOT NULL DEFAULT 0"), ("catalog_ms", "INTEGER NOT NULL DEFAULT 0")] {
             if !has_column(&conn, "tool_calls", name)? {
@@ -366,6 +373,7 @@ impl Store {
         migrate_review(&conn)?;
         vault::init(&conn)?;
         workspaces::init(&conn)?;
+        events::init(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.
         conn.execute_batch("PRAGMA optimize = 0x10002;")?;
         Ok(Self {

@@ -5,8 +5,8 @@
   <Sample label="Connected desktop" source="app/src-tauri/src/main.rs" values={["Quit app", "Already running", "Continues"]}>
     Tauri found a running daemon. Quitting disconnects only this client.
   </Sample>
-  <Sample label="Embedded desktop" source="app/src-tauri/src/main.rs" values={["Confirm exit", "Embedded", "Stops"]}>
-    The app started the daemon inside its own process. Exiting also stops its managed processes.
+  <Sample label="Desktop with its own daemon" source="app/src-tauri/src/daemon.rs" values={["Close window", "Own process", "Your choice"]}>
+    The app started the daemon in a separate process. With something running, it asks whether the agents go on or everything stops.
   </Sample>
   <Sample label="Terminal" source="crates/daemon/src/terminal.rs" values={["Disconnect", "Active PTY", "Continues"]}>
     Disconnecting the viewer releases its channel. The shell remains available for another connection while the daemon is running.

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { BanIcon, CalendarClockIcon, CornerDownRightIcon, MessageSquareIcon } from "lucide-react";
 import type { WorkItem } from "@/api";
 import { cx } from "@/lib/cx";
-import { age, count, dateTime, localDay } from "@/lib/format";
+import { age, count, dateTime, dueInstant, localDay } from "@/lib/format";
 import { dueState, isBlockedTag } from "@/lib/work-item-list";
 import type { SourceTasksSummary } from "@/lib/work-items";
 import { RunLabel } from "./WorkItemRuns";
@@ -72,7 +72,7 @@ export function WorkItemMeta({ item, context, parent, place, showAssignees, bloc
           {due && (
             <span className={cx("inline-flex shrink-0 items-center gap-1 tabular-nums", due === "late" ? "text-failed" : due === "soon" && "text-cancelled")}>
               <CalendarClockIcon aria-hidden className="size-3" />
-              {t(due === "late" ? "workItems.dueLate" : "workItems.due", { date: localDay(item.due_at!) })}
+              {t(due === "late" ? "workItems.dueLate" : "workItems.due", { date: localDay(dueInstant(item.due_at!)) })}
             </span>
           )}
           {!!item.comment_count && (

@@ -1,4 +1,4 @@
-//! O "Executar no terminal" da conversa (ADR 0068): escolhe um shell livre na pasta pedida, ou abre um, e entrega o comando.
+//! O "Executar" da conversa (ADR 0068): escolhe um shell livre na pasta pedida, ou abre um, e entrega o comando.
 //!
 //! - **Conferir e escrever é uma operação só** ([`Pty::type_if`]): dois pedidos ao mesmo tempo não caem no mesmo prompt.
 //! - Um terminal só é reaproveitado se for shell solto, vivo, no prompt principal, sem texto pendente (`crate::shell_line`),
@@ -126,10 +126,10 @@ impl Terminals {
         -> Result<(TerminalInfo, bool), TerminalError> {
         shell.check_terminal_command(&request.command).map_err(TerminalError::Invalid)?;
         let powershell = shell.kind == ShellKind::PowerShell;
-        let follow = request.report.map(|to| self.reports.capture(to));
+        let follow = request.report.as_ref().map(|to| self.reports.capture(to));
         let report = |term: &Terminal| {
-            if let (Some(to), Some(capture)) = (request.report, &follow) {
-                self.reports.add(to, term.id, request.command.clone(), request.cwd.clone(), capture.clone());
+            if let (Some(to), Some(capture)) = (&request.report, &follow) {
+                self.reports.add(to.clone(), term.id, request.command.clone(), request.cwd.clone(), capture.clone());
             }
         };
         let mut order = Order { shell: shell.clone(), command: request.command.clone(), follow: follow.clone(), pasted: None, scripted: None };

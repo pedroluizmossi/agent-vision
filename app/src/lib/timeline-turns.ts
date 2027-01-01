@@ -22,7 +22,7 @@ export interface TimelineTurn {
 
 /** Eventos que não são trabalho do turno: chegam com ele parado, ou só acompanham os outros. */
 const PASSIVE: ReadonlySet<string> = new Set([
-  "status", "background_tasks", "context", "plan", "stderr", "raw", "terminal", "settings_changed", "rewound", "worktree_closed", "notice", "delivery", "watched",
+  "status", "background_tasks", "context", "plan", "stderr", "raw", "terminal", "settings_changed", "rewound", "worktree_closed", "notice", "turn_notes", "delivery", "watched",
 ]);
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -40,7 +40,7 @@ export function buildTurns(events: readonly TaskEvent[], timeline: Timeline, opt
   for (const event of [...events].sort((a, b) => a.seq - b.seq)) {
     const at = Date.parse(event.ts) - timeline.origin;
     if (!Number.isFinite(at)) continue;
-    if (event.type === "user_message") begin("user", event.seq, at, requestSummary(event.text));
+    if (event.type === "user_message") begin("user", event.seq, at, (event.author ? `${event.author.name}: ` : "") + requestSummary(event.text));
     else if (event.type === "cli_turn") begin("agent", event.seq, at, event.summary ?? "");
     else if (event.type === "status") {
       if (event.status === "running") {

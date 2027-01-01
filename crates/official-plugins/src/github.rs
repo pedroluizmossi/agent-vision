@@ -14,7 +14,7 @@ use std::io::{BufRead, Write};
 use av_plugin_sdk::{Context, Error, HttpRequest, HttpResponse, Plugin, codes};
 use serde_json::{Map, Value, json};
 
-use crate::{Auth, Cli, GitHelper, Official, Scheme, found, hosts_in, invalid, item_id, required, segment, tool, tool_result};
+use crate::{Auth, Cli, GitHelper, Official, Scheme, found, hosts_in, invalid, item_id, required, segment, spread, tool, tool_result};
 
 pub const OFFICIAL: Official = Official {
     manifest: include_str!("../github/plugin.toml"),
@@ -83,7 +83,10 @@ const STATUS_BATCH: usize = 50;
 /// Páginas de checks de um PR (100 por página).
 const CHECK_PAGES: usize = 5;
 const MAX_FAILING: usize = 20;
-const MAX_TITLE: usize = 200;
+/// O teto do GitHub para o título de uma issue e de um pull request.
+const MAX_TITLE: usize = 256;
+/// Arquivos de uma publicação enviados ao mesmo tempo. O daemon aceita oito pedidos por plugin.
+const UPLOADS: usize = 4;
 
 /// Um repositório pedido pelo daemon, conferido antes de entrar num endereço ou numa busca.
 #[derive(Debug, Clone, PartialEq)]
@@ -399,16 +402,21 @@ impl Checks {
 }
 
 fn view(ctx: &Context, repo: &Repo, wanted: u64) -> Result<Value, Error> {
-    let query = format!(
-        "query($owner: String!, $name: String!, $number: Int!, $after: String) {{ repository(owner: $owner, name: $name) {{ \
-           pullRequest(number: $number) {{ {PULL} {STANDING} {CHECKS} closingIssuesReferences(first: 50) {{ nodes {{ number repository {{ name owner {{ login }} }} }} }} }} }} }}"
-    );
+    // As páginas seguintes são só dos checks: o resto já veio na primeira.
+    let query = |page: usize| {
+        let about = format!("{PULL} {STANDING} closingIssuesReferences(first: 50) {{ nodes {{ number repository {{ name owner {{ login }} }} }} }}");
+        format!(
+            "query($owner: String!, $name: String!, $number: Int!, $after: String) {{ repository(owner: $owner, name: $name) {{ \
+               pullRequest(number: $number) {{ {} {CHECKS} }} }} }}",
+            if page == 0 { &about } else { "" }
+        )
+    };
     let (mut nodes, mut after, mut out, mut problem) = (Vec::new(), Value::Null, Value::Null, None);
     for page in 0..CHECK_PAGES {
         let mut vars = repo.vars();
         vars["number"] = json!(wanted);
         vars["after"] = after.clone();
-        let reply = graphql(ctx, &repo.host, &query, vars)?;
+        let reply = graphql(ctx, &repo.host, &query(page), vars)?;
         let found = picked(&reply, "/repository/pullRequest")?;
         // Sem permissão para ler os checks eles vêm nulos, com o motivo em `errors`: não é o mesmo que não ter check.
         let hidden = |e: &&Value| e["path"].as_array().is_some_and(|path| path.iter().any(|p| p == "commits"));
@@ -487,15 +495,20 @@ fn publish(ctx: &Context, repo: &Repo, params: &Value) -> Result<Value, Error> {
         }
         Err(e) => return Err(e),
     };
+    let files = params["files"].as_array().map(Vec::as_slice).unwrap_or_default();
+    // O primeiro erro para os envios seguintes: insistir num limite de uso o prolonga. Quem ficou para trás não chega à árvore.
+    let failed = std::sync::atomic::AtomicBool::new(false);
+    let uploaded = spread(files, UPLOADS, |file| {
+        use std::sync::atomic::Ordering::Relaxed;
+        let Some(id) = file["file"].as_str().filter(|_| !failed.load(Relaxed)) else { return Ok(None) };
+        let body = json!({ "content": { "$file": id }, "encoding": "base64" });
+        rest(ctx, repo, "POST", "git/blobs", Some(body))
+            .and_then(|blob| sha(&blob["sha"], file["path"].as_str().unwrap_or_default()).map(Some))
+            .inspect_err(|_| failed.store(true, Relaxed))
+    });
     let mut entries = Vec::new();
-    for file in params["files"].as_array().into_iter().flatten() {
-        let blob = match file["file"].as_str() {
-            Some(id) => {
-                let body = json!({ "content": { "$file": id }, "encoding": "base64" });
-                Some(sha(&rest(ctx, repo, "POST", "git/blobs", Some(body))?["sha"], text("path"))?)
-            }
-            None => None,
-        };
+    for (file, blob) in files.iter().zip(uploaded) {
+        let blob = blob.unwrap_or_else(|| Err(Error::new("o envio de um arquivo parou")))?;
         let mode = if file["executable"] == true { "100755" } else { "100644" };
         entries.push(json!({ "path": file["path"], "mode": mode, "type": "blob", "sha": blob }));
     }
@@ -881,7 +894,11 @@ impl GitHub {
             "repos/status" => Ok(status(ctx, params)),
             "account/test" => {
                 let mut hosts = vec!["github.com".to_owned()];
-                hosts.extend(own_hosts(&config));
+                for host in own_hosts(&config) {
+                    if !hosts.contains(&host) {
+                        hosts.push(host);
+                    }
+                }
                 accounts(ctx, &hosts)
             }
             "tools/list" => Ok(tools()),

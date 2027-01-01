@@ -40,9 +40,9 @@ pub(crate) fn spawn(manager: Manager, reports: Reports) -> tokio::task::JoinHand
     tokio::spawn(async move {
         loop {
             match reports.next(Instant::now()) {
-                Next::Idle => reports.wake.notified().await,
+                Next::Idle => reports.signals.ended.notified().await,
                 Next::Wait(left) => {
-                    let _ = tokio::time::timeout(left, reports.wake.notified()).await;
+                    let _ = tokio::time::timeout(left, reports.signals.ended.notified()).await;
                 }
                 Next::Send { task, enter_turn } => {
                     let (manager, reports) = (manager.clone(), reports.clone());

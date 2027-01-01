@@ -1,13 +1,13 @@
 # Daemon e app
 
-Quem roda os agents é o daemon, não a CLI nem a janela do app. Esta página explica as três formas de
-ter um daemon (separado, subido pela CLI, embutido no app) e como usar só a UI no navegador.
+Quem roda os agents é o daemon, não a CLI nem a janela do app. Esta página explica quem sobe o daemon
+(você, a CLI ou o app), o que continua quando você fecha o app e como usar só a UI no navegador.
 
 ## O daemon é o dono dos processos
 
 O daemon (`av-daemon`) expõe a API REST e o WebSocket em `127.0.0.1:7317` e é quem executa as tarefas,
 os terminais e os serviços. A CLI `av` e o app são clientes: fechar a CLI ou a UI não interrompe os
-agents. A exceção é o daemon embutido do app, descrito abaixo.
+agents. Ao fechar o app, você escolhe se [o daemon que ele abriu](#o-daemon-do-app) continua.
 
 ```mermaid
 flowchart LR
@@ -17,6 +17,9 @@ flowchart LR
     d --> agents["claude / codex / omp"]
     d --> db[("SQLite")]
 ```
+
+Enquanto um agent trabalha, o daemon não deixa o computador dormir por inatividade
+([Sono do computador](../referencia/configuracoes-do-app.md#sono-do-computador)).
 
 O endereço padrão vale para todos os lados e muda com `AV_ADDR` (ou `--addr` na CLI); veja
 [Ambiente](../referencia/ambiente.md). A visão geral dos componentes está em
@@ -28,15 +31,15 @@ O endereço padrão vale para todos os lados e muda com `AV_ADDR` (ou `--addr` n
 av daemon
 ```
 
-Sobe o daemon em primeiro plano, com log no terminal (nível `info`; `RUST_LOG` muda o filtro), e para
+Sobe o daemon em primeiro plano, com o [log](#logs) no terminal e em `daemon.log`, e para
 com `Ctrl+C`, `SIGTERM` (systemd, `kill`) ou `SIGHUP` (o terminal fechou); no Windows, só com `Ctrl+C`.
 Com `--exit-on-eof`, também para quando a entrada padrão fecha (para quem sobe o daemon e quer que ele
 termine junto). Em todos ele para antes os serviços e as CLIs das tarefas em andamento, pela árvore de
 processos (o grupo no Linux, o Job Object no Windows), para nada do que abriu continuar rodando sem ele; as
 tarefas ficam como [interrompidas](../conceitos/ciclo-da-tarefa.md#interrompidas-na-subida-do-daemon) na
-próxima subida. Um `kill -9` não dá essa chance (no Windows, os jobs fecham com o daemon e levam tudo junto;
-ver [Windows](windows.md#o-que-muda-em-relação-ao-linux)). É a forma de manter os agents vivos
-independentemente do app: com um daemon já rodando, o app só se conecta a ele.
+próxima subida. Um `kill -9` não dá essa chance: no Linux, a subida seguinte encerra as CLIs que sobraram; no
+Windows, os jobs fecham com o daemon e levam tudo junto ([Windows](windows.md#o-que-muda-em-relação-ao-linux)). Com ele no ar, o app só se
+conecta, e nunca o encerra.
 
 ## Parar, ver e reiniciar: `av daemon stop`, `status` e `restart`
 
@@ -48,12 +51,13 @@ av daemon restart   # para, se estiver no ar, e sobe outro em segundo plano
 
 - `stop` pede ao daemon para parar (`POST /api/shutdown`). Ele segue o mesmo caminho do `SIGTERM`, que
   para serviços, plugins e CLIs das tarefas antes de sair, e a CLI espera até ele fechar a porta. Vale
-  para o daemon de `av daemon` e para o que a CLI sobe em segundo plano. O daemon que tem dono recusa:
-  o [embutido no app](#daemon-embutido-no-app) termina quando o app fecha.
+  para o daemon de `av daemon`, para o que a CLI sobe em segundo plano e para [o do app](#o-daemon-do-app).
+  Só o [embutido no app](#daemon-embutido-no-app) recusa: ele termina quando o app fecha.
 - `status` sai com código 1 se o daemon estiver parado; com `--json`, imprime `{running, addr,
   cli_version, health}`.
-- `restart` sobe o daemon novo como a CLI faz quando ele não está no ar (veja abaixo), com log em
-  `daemon.log`.
+- `restart` sobe o daemon novo como a CLI faz quando ele não está no ar (veja abaixo). Se era o do app, o
+  novo passa a ser o da CLI: fechar o app não mexe mais nele.
+- `logs` mostra o fim do [log](#logs), também com o daemon parado.
 
 ### Versão da CLI e do daemon
 
@@ -62,7 +66,7 @@ CLI, o que acontece depois de atualizar o `av` com um daemon antigo no ar, a CLI
 comando:
 
 ```text
-aviso: o daemon está na versão 0.4.0 e a CLI na 0.4.1; rode `av daemon restart` (se o daemon for o do app, reabra o app)
+aviso: o daemon está na versão 0.4.0 e a CLI na 0.4.1; rode `av daemon restart` (se ele roda dentro do app, reabra o app)
 ```
 
 Um daemon anterior à 0.4.1 não manda o cabeçalho e aparece como "numa versão anterior".
@@ -73,10 +77,9 @@ Um daemon anterior à 0.4.1 não manda o cabeçalho e aparece como "numa versão
 
 1. sobe `av --addr <endereço> daemon` em segundo plano, num grupo de processos próprio (um `Ctrl+C`
    no terminal não o derruba; no Windows, também sem console, então fechar o terminal não o derruba);
-2. grava a saída em `<pasta de dados>/agent-vision/daemon.log` e avisa
-   `daemon iniciado em segundo plano (log: ...)`. Se o arquivo passou de 5 MB, ele vira `daemon.log.1`
-   (o `.1` anterior é apagado) e o daemon novo começa um arquivo limpo;
-3. espera até 5 s pela resposta. Se o daemon anterior ainda está soltando o banco, sobe o novo de novo, até cinco
+2. avisa `daemon iniciado em segundo plano (log: ...)`, com o caminho do [`daemon.log`](#logs);
+3. espera até 12 s pela resposta (depois de uma queda, a subida leva uns segundos encerrando as CLIs que
+   sobraram). Se o daemon anterior ainda está soltando o banco, sobe o novo de novo, até cinco
    vezes. Se ele não subir, sai com erro, com o motivo que ele deu e o caminho do log.
 
 Os outros comandos não sobem o daemon: sem ele, saem com
@@ -84,38 +87,152 @@ Os outros comandos não sobem o daemon: sem ele, saem com
 
 O daemon subido assim continua rodando depois que a CLI sai. Para pará-lo, use `av daemon stop`.
 
-## Daemon embutido no app
+## O daemon do app
 
 Ao abrir, o app tenta conectar no endereço do daemon (por 300 ms):
 
-- **Daemon já rodando** (de `av daemon` ou subido pela CLI): o app só se conecta a ele. Fechar o app
-  não afeta as tarefas.
-- **Nenhum daemon:** o app sobe um embutido, no mesmo processo, que vive enquanto o app estiver aberto.
-  Vale igual no Linux e no Windows: o app do Windows traz o daemon e guarda os dados em
-  `%APPDATA%\agent-vision` ([Windows](windows.md)).
+- **Já há um no ar** (de `av daemon`, da CLI ou de uma janela anterior): o app só se conecta a ele.
+- **Nenhum:** o app abre o daemon num processo próprio, que pode continuar trabalhando sem a janela. É o mesmo
+  executável, sem interface (`agent-vision-app daemon`).
 
-O daemon embutido usa o mesmo banco e o mesmo token de um `av daemon` rodado pelo mesmo usuário (a pasta de
-dados do sistema, ou `AV_DB`), então dá para alternar entre os dois sem perder nada. O log do embutido vai
-para a saída de erro do app, que no Windows não tem console: para ver o erro de um daemon que não sobe, rode
-`av daemon` num terminal.
+Ele usa o mesmo banco e o mesmo token de um `av daemon` rodado pelo mesmo usuário (a pasta de dados do sistema, ou
+`AV_DB`), então dá para alternar entre os dois sem perder nada. No Linux com systemd, ele é a unidade temporária
+`agent-vision-daemon` do seu usuário; com outra porta no `AV_ADDR`, o nome ganha a porta no fim.
 
-O daemon embutido termina quando o app fecha, e as tarefas em andamento nele param junto. Por isso, ao
-fechar a janela, o app pede confirmação se houver tarefas rodando ou serviços com processo no daemon
-embutido (ou rascunhos que só estão na memória). Para que os agents sobrevivam ao app, rode `av daemon` separadamente antes de
-abri-lo.
+```sh
+systemctl --user status agent-vision-daemon
+```
 
-O app também avisa antes da hora de fechar: com o daemon embutido, o rodapé do
-[Delegar](../guias/app/delegar.md#avisos-antes-de-enviar) lembra que as tarefas param com o app, e a aba
-**Sistema** das configurações mostra o **Ciclo de vida** do daemon (subido pelo app ou separado). O app
-sabe disso pelo shell (comando `daemon_embedded` do Tauri); no navegador não há aviso, porque a UI sempre
-fala com um daemon de fora.
+As variáveis de ambiente dele são as do app que o abriu. Para mudar uma `AV_*`, pare o daemon (**Parar tudo e fechar** ou
+`av daemon stop`) e abra o app de novo: reabrir só a janela não as relê.
 
-Ao sair, o app desliga o daemon embutido pelo caminho normal: os [serviços](../guias/servicos.md) param
-pelo grupo de processos (`SIGTERM`, e `SIGKILL` depois de `AV_SERVICE_STOP_SECS`) e as CLIs das tarefas
-também (`SIGTERM`, e `SIGKILL` depois de 5 s), para não ficarem processos órfãos. No Windows, as CLIs são
+Em **Configurações → Sistema**, a linha **Ciclo de vida** diz de quem é o daemon em uso: aberto pelo app, dentro do app ou
+separado.
+
+### O que acontece ao abrir
+
+A janela aparece quando a página já tem as cores do seu tema, ou no máximo 1,5 s depois de criada. Enquanto o código da interface
+carrega, as linhas do cabeçalho, das faixas e dos painéis se desenham onde eles estavam (paradas, com **Reduzir animações**). Nesse
+meio tempo o app já pede ao daemon os projetos e as tarefas, e mostra a tela inicial com eles. Se o daemon ainda está subindo,
+entram as linhas de carregamento até ele responder.
+
+O daemon de uma versão nova [copia o banco](../conceitos/armazenamento.md#cópia-antes-de-trocar-de-versão) antes de atender. Com
+um banco grande isso leva alguns segundos, e o app mostra **Preparando a atualização**, ao abrir ou ao
+[trocar o daemon](#depois-de-atualizar-o-app).
+
+### Ao fechar a janela
+
+Depende do que há no daemon que o app abriu:
+
+| O que há nele | Ao fechar |
+| --- | --- |
+| Tarefa rodando ou na fila, serviço rodando, ou agendamento, bot ou workflow ligado | O app pergunta: **Fechar e deixar rodando** ou **Parar tudo e fechar**. |
+| Só terminais abertos | A janela fecha, e eles continuam. |
+| Nada disso | O daemon encerra junto. |
+
+Por exemplo: com uma tarefa longa no meio, escolha **Fechar e deixar rodando**. Ela continua, e ao abrir o app de novo a
+conversa já traz o que o agent fez. **Não perguntar de novo** guarda a escolha, que muda em **Configurações → App → Geral →
+[Ao fechar o app](../referencia/configuracoes-do-app.md#geral)**.
+
+Com **Parar tudo e fechar**, a janela some na hora e o daemon termina em seguida, pelo caminho normal: os
+[serviços](../guias/servicos.md) param pelo grupo de processos (`SIGTERM`, e `SIGKILL` depois de `AV_SERVICE_STOP_SECS`) e as
+CLIs das tarefas também (`SIGTERM`, e `SIGKILL` depois de 5 s), para não ficarem processos órfãos. No Windows, as CLIs são
 encerradas na hora pelo Job Object, e os serviços recebem um Ctrl+C antes
-([Windows](windows.md#o-que-muda-em-relação-ao-linux)). O app espera no máximo o prazo dos serviços mais
-8 s e fecha assim mesmo.
+([Windows](windows.md#o-que-muda-em-relação-ao-linux)).
+
+Fechar a janela nunca mexe num daemon que o app não abriu.
+
+### Fechar para a bandeja
+
+Os agents já continuam sem a janela. O que a bandeja acrescenta é reabrir na hora, sem carregar de novo, e deixar um ícone à
+vista. Em troca, o app segue ocupando memória, e por isso ela vem desligada.
+
+Com **Fechar para a bandeja** ligado em [Configurações → App → Geral](../referencia/configuracoes-do-app.md#geral), fechar a janela
+só a esconde, sem perguntar nada.
+
+- **Para reabrir**, clique no ícone da bandeja, escolha **Abrir o agent-vision** no menu dele ou abra o app outra vez.
+- **Para fechar de verdade**, use **Sair** no menu do ícone. É aí que vale a [escolha ao fechar](#ao-fechar-a-janela), e a janela
+  volta se houver algo a perguntar.
+- No Linux o ícone usa o StatusNotifierItem. **Sem uma bandeja na sessão** (o GNOME precisa de uma extensão), a janela fecha como
+  sempre, e o app avisa quando você liga a opção.
+
+### Se o daemon cair
+
+- **No Linux com systemd**, ele volta sozinho em cerca de 1 segundo, também com a janela fechada.
+- **No Linux sem systemd e no Windows**, a janela o abre de novo depois de 4 segundos, até 3 vezes em 10 minutos. Com ela
+  fechada, ele volta quando você abrir o app.
+
+As tarefas que estavam rodando ficam [interrompidas](../conceitos/ciclo-da-tarefa.md#interrompidas-na-subida-do-daemon) e
+podem continuar pela sessão. No Linux sem systemd, as CLIs delas ainda seguem sozinhas até o fim do turno, e o próximo daemon
+encerra as que encontrar rodando.
+
+Enquanto não há conexão, a faixa do topo tem **Abrir o daemon** e **Abrir pasta dos logs**. O daemon que parou a pedido, como
+num `av daemon stop`, só volta pelo botão.
+
+### Depois de atualizar o app
+
+O app abre já na versão nova, e o daemon continua na anterior até não haver tarefa, serviço nem terminal rodando. Enquanto
+isso, uma faixa mostra as duas versões, com **Trocar agora**
+([O que acontece com as tarefas](../guias/app/atualizar.md#o-que-acontece-com-as-tarefas)).
+
+### Daemon embutido no app
+
+Se o processo próprio não abrir, o app roda o daemon dentro dele, para você não ficar sem nenhum. O motivo fica no
+[`app.log`](#logs). Esse daemon termina com o app, e as tarefas param junto: com tarefa ou serviço rodando, o app confirma antes
+de fechar, e o rodapé do [Delegar](../guias/app/delegar.md#avisos-antes-de-enviar) lembra disso antes de enviar. Ao sair, o app
+espera ele parar por no máximo o prazo dos serviços mais 8 s.
+
+Para usar sempre o embutido, abra o app com `AV_EMBEDDED_DAEMON=1`. O `pnpm tauri` faz isso.
+
+## Logs
+
+O app e o daemon gravam o que deu errado e o que é útil para achar um problema em `<pasta de dados>/agent-vision/logs`
+(no Linux, `~/.local/share/agent-vision/logs`; com `AV_DB`, ao lado do banco):
+
+| Arquivo | Quem escreve | O que tem |
+| --- | --- | --- |
+| `app.log` | o app desktop | O app e a interface, com o [daemon embutido](#daemon-embutido-no-app) quando é ele que está no ar. |
+| `daemon.log` | o daemon | O de `av daemon`, o que a CLI sobe em segundo plano e o que o app abre. |
+| `cef.log` | o Chromium do app | Os avisos do próprio Chromium, em inglês. |
+| `daemon-stderr.log` | o daemon que a CLI ou o app abrem | O que derruba o processo sem passar pelo log, como um estouro de pilha. |
+
+O `app.log` e o `daemon.log` trocam de arquivo ao chegar a 5 MB, mesmo com o programa aberto, e guardam os dois anteriores
+(`app.log.1`, `app.log.2`). Esses dois não levam mensagem da conversa, conteúdo de arquivo nem o texto de uma busca, e os formatos
+conhecidos de senha e token saem como `[segredo removido]`. O motivo de uma falha é o que a CLI ou o sistema informou, e pode citar pastas.
+O `cef.log` é escrito direto pelo Chromium, sem esse cuidado, e pode citar endereços abertos no Navegador. Ele só troca quando o app abre.
+
+### Ver os logs
+
+- **No app:** **Configurações → Sistema → Logs** mostra os últimos registros do app e do daemon juntos, pela hora, com filtro por nível e
+  busca. **Abrir pasta dos logs** funciona também com o daemon parado, e aparece no aviso de que ele não respondeu.
+- **No terminal:** [`av daemon logs`](../referencia/cli.md#av-daemon-logs) lê os arquivos direto, com o daemon no ar ou não. Com `-f`, ele
+  acompanha o que chega, e com `--file` mostra só um deles.
+- **Para mandar a alguém:** o [Diagnóstico](../referencia/configuracoes-do-app.md#sistema) leva os últimos erros e avisos, e você lê tudo
+  antes de copiar.
+
+```sh
+av daemon logs --level warn        # só erros e avisos
+av daemon logs --search 57b64806   # uma tarefa, pelo começo do id
+av daemon logs -f                  # acompanha
+```
+
+### O que é registrado
+
+- **Tarefa que falhou**, com o agent, o tipo da falha e as linhas de erro da CLI. Se o único motivo é o texto da resposta, ele não entra: o
+  log diz que está na conversa. O andamento inteiro continua lá e no `av logs`.
+- **Tarefa interrompida** porque o daemon parou com ela em andamento.
+- **Pedido recusado, que falhou ou que passou de 3 segundos**, com a rota, o status e o começo do motivo. O resto da frase pode repetir o
+  que veio no pedido e não entra. A mesma recusa sai uma vez por minuto, com a conta das repetidas.
+- **Erro e travada da interface** (mais de 1 segundo sem responder), com a tela e o script que pesou. Se ela não volta, não há como
+  contar: o consumo daquele minuto é a pista.
+- **Queda de uma página ou do processo de GPU.** A da GPU só é notada no Linux.
+- **Memória e CPU de cada processo do app**, a cada minuto. A CPU é em porcentagem de um núcleo. Muda com `AV_LOG_USAGE_SECS`.
+- **Pânico do app ou do daemon**, com o rastro.
+
+Apagar a pasta com o app ou o daemon abertos não atrapalha: um arquivo novo começa no próximo registro.
+
+`AV_LOG=debug` detalha o que o agent-vision faz, e `AV_LOG_MB` muda o tamanho máximo ([Ambiente](../referencia/ambiente.md)). Um
+`daemon.log` direto na pasta de dados é de uma versão anterior e pode ser apagado.
 
 ## O app não abre no Linux
 
@@ -128,8 +245,7 @@ variável `DISPLAY` responde, por até 10 s. Se não responder, mostra a notific
 erro: o agent-vision não abriu. Não deu para conectar ao display X11 (DISPLAY=:1). O app precisa do X11 ou, numa sessão Wayland, do XWayland.
 ```
 
-A notificação vai pelo D-Bus. Sem um serviço de notificações, abra o app por um terminal para ver o motivo. Depois,
-confira:
+A notificação vai pelo D-Bus. Sem um serviço de notificações, o motivo está no [`app.log`](#logs). Depois, confira:
 
 | O que conferir | Como | Se falhar |
 | --- | --- | --- |
@@ -138,8 +254,8 @@ confira:
 | O socket existe | `ls -l /tmp/.X11-unix/` tem o `X1` do `DISPLAY=:1` | Alguém apagou o arquivo com o XWayland no ar. Veja [O socket X11 sumiu](#o-socket-x11-sumiu). |
 | O servidor aceita a conexão | Abra o app por um terminal: antes do erro aparece a mensagem da libX11, como `Authorization required` | O `XAUTHORITY` aponta para um arquivo de outra sessão, ou o app roda como outro usuário. Abra-o pela sessão atual, com o mesmo usuário dela. |
 
-Outras falhas na abertura, como um `AV_ADDR` inválido, mostram o mesmo aviso, e o detalhe sai no terminal. Abrir o app
-com ele já aberto não é uma falha: a segunda execução termina sem aviso.
+Outras falhas na abertura, como um `AV_ADDR` inválido, mostram o mesmo aviso, com o caminho do log onde está o
+detalhe. Abrir o app com ele já aberto não é uma falha: a segunda execução termina sem aviso.
 
 O daemon não depende do display: com o app fechado, `av daemon` e a CLI continuam funcionando.
 

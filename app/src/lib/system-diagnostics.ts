@@ -1,24 +1,19 @@
-// Regras puras da aba Sistema: o estado da conexão com o daemon, os problemas da lista "Atenção", o gasto
-// das últimas 24 h, a contagem dos plugins, os textos de duração e o relatório do "Copiar diagnóstico".
-// A tela só mostra o que sai daqui.
+// Regras puras da aba Sistema: o estado da conexão com o daemon, a contagem dos plugins, os textos de duração e o relatório do
+// "Copiar diagnóstico". A tela só mostra o que sai daqui. O que é um problema quem diz é o daemon (`lib/problems.ts`).
 import type { TFunction } from "i18next";
 import {
   ApiError,
   type AgentInfo,
   type AgentKind,
-  type CliLink,
   type DaemonHealth,
   type Diagnostics,
+  type LogEntry,
   type PluginInfo,
-  type PluginUsageReport,
   type SystemInfo,
   type SystemTools,
-  type ToolBinary,
-  type ToolCheck,
 } from "@/api";
 import { span } from "@/lib/format";
-import type { SettingsSection } from "@/lib/settings-registry";
-import { systemField, type SystemGroup } from "@/lib/system-fields";
+import type { SystemProblem } from "@/lib/problems";
 
 // ------------------------------------------------------------------------------------------- conexão
 
@@ -105,25 +100,11 @@ export const every = (t: TFunction, secs: number) => (secs > 0 ? t("settings.sys
 /** Validade de um cache: zero é consultar a cada uso. */
 export const cacheFor = (t: TFunction, secs: number) => (secs > 0 ? span(secs) : t("settings.system.everyUse"));
 
-// ---------------------------------------------------------------------------------------- problemas
+// ---------------------------------------------------------------------------------------- relatório
 
-export type Severity = "error" | "warning";
-
-export interface Problem {
-  /** Único na lista. */
-  id: string;
-  /** A linha (`SYSTEM_FIELDS`) onde está o detalhe. */
-  field: string;
-  group: SystemGroup;
-  severity: Severity;
-  /** Chave do i18n e os valores dela. */
-  key: string;
-  values?: Record<string, string | number>;
-  /** Traz um nome que o usuário escolheu: fica fora do relatório, que já tem a parte do uso com apelidos. */
-  named?: boolean;
-}
-
-export interface ProblemInput {
+export interface ReportInput {
+  connection: Connection;
+  problems: readonly SystemProblem[];
   system?: SystemInfo;
   health?: DaemonHealth;
   agents?: readonly AgentInfo[];
@@ -131,207 +112,21 @@ export interface ProblemInput {
   versionErrors?: readonly AgentKind[];
   tools?: SystemTools;
   plugins?: readonly PluginInfo[];
-  pluginUsage?: PluginUsageReport;
-}
-
-/** Executável pedido numa variável que não existe: o caminho configurado está errado. */
-const brokenEnv = (binary: Pick<ToolBinary, "source" | "path"> | Pick<ToolCheck, "source" | "path">) =>
-  binary.source === "env" && !binary.path;
-
-export function systemProblems({ system, health, agents, versionErrors, tools, plugins, pluginUsage }: ProblemInput): Problem[] {
-  const out: Problem[] = [];
-  const add = (field: string, severity: Severity, key: string, values?: Problem["values"], id = `${field}:${key}`) => {
-    const def = systemField(field);
-    if (def) out.push({ id, field, group: def.group, severity, key: `settings.system.problem.${key}`, values });
-  };
-
-  if (agents?.length) {
-    for (const agent of agents) {
-      if (!agent.available && agent.source === "env") {
-        add(`cli.${agent.kind}`, "error", "cliConfigured", { name: agent.label, env: agent.env_var ?? "", path: agent.requested ?? "" });
-      }
-    }
-    if (agents.every((agent) => !agent.available)) add(`cli.${agents[0]!.kind}`, "error", "noCli");
-  }
-  for (const kind of versionErrors ?? []) {
-    const agent = agents?.find((a) => a.kind === kind);
-    if (agent?.available) add(`cli.${kind}`, "warning", "cliVersion", { name: agent.label });
-  }
-
-  for (const tool of tools?.integrations ?? []) {
-    const field = `tool.${tool.provider}`;
-    const providerPlugin = plugins?.find((p) => (p.manifest?.provides?.provider ?? p.id) === tool.provider);
-    if (brokenEnv(tool)) add(field, "error", "toolConfigured", { name: tool.binary, env: tool.env_var ?? "", path: tool.requested ?? "" });
-    else if (tool.path && tool.error && providerPlugin?.status !== "disabled") add(field, "warning", "toolLogin", { name: tool.binary });
-  }
-  if (tools && !tools.editor.path) add("tool.editor", "warning", "editorMissing", { command: tools.editor.command });
-
-  const sandbox = system?.plugin_sandbox;
-  if (sandbox && !sandbox.available && sandbox.kind !== "unsupported") add("pluginSandbox", "warning", "sandbox");
-  if (plugins?.length) {
-    const counts = pluginCounts(plugins);
-    if (counts.failed) add("pluginCounts", "warning", "pluginsFailed", { count: counts.failed });
-    if (counts.blocked) add("pluginCounts", "warning", "pluginsBlocked", { count: counts.blocked });
-  }
-
-  // O bloqueado e o que caiu já estão na contagem acima.
-  for (const usage of pluginUsage && pluginUsage.keep_days > 0 ? pluginUsage.plugins : []) {
-    const { problem } = usage;
-    if (usage.health !== "attention" || !problem) continue;
-    const manifest = plugins?.find((p) => p.id === usage.plugin)?.manifest;
-    // A falta de login da CLI do serviço já tem a linha dela.
-    const provider = manifest?.provides?.provider ?? usage.plugin;
-    if (problem.kind === "failing" && problem.outcome === "login" && out.some((p) => p.field === `tool.${provider}`)) continue;
-    const name = manifest?.name ?? usage.plugin;
-    const reason = problem.kind === "failing" ? problem.outcome : problem.kind === "limit_low" ? "limitLow" : "unstable";
-    const values: Record<string, string | number> = { name, reason };
-    if (problem.kind === "unstable") values.crashes = problem.crashes;
-    out.push({ id: `plugin:${usage.plugin}`, field: "pluginCounts", group: "plugins", severity: "warning", named: true,
-      key: "settings.system.problem.pluginUsage", values });
-  }
-
-  if (health?.bus_lagged) add("busLagged", "warning", "busLagged", { count: health.bus_lagged });
-  if (health?.unknown_lines) add("formats", "warning", "unknownLines", { count: health.unknown_lines });
-  if (system?.benchmarks?.key_configured && system.benchmarks.stale) add("benchmarks", "warning", "benchmarksStale");
-
-  return out.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "error" ? -1 : 1));
-}
-
-/** Os grupos que têm algum problema: abrem sozinhos. */
-export const problemGroups = (problems: readonly Problem[]) => [...new Set(problems.map((p) => p.group))];
-
-export interface SettingsAttentionInput extends ProblemInput {
-  defaultAgent?: AgentKind;
-  cliLinks?: readonly CliLink[];
-}
-
-export interface SettingsAttention {
-  /** Aviso discreto no botão de Configurações do cabeçalho: só o que afeta o que o usuário usa. */
-  header: { severity: Severity; count: number } | null;
-  /** Severidade mais forte por área na barra lateral das Configurações. */
-  areas: Partial<Record<SettingsSection, Severity>>;
-  /** Severidade mais forte por subitem (`models/<agent>`, `extensions/plugins`, `extensions/providers`, `system/diagnostics`). */
-  topics: Partial<Record<string, Severity>>;
-}
-
-function bump<K extends string>(map: Partial<Record<K, Severity>>, key: K, severity: Severity) {
-  if (!map[key] || severity === "error") map[key] = severity;
-}
-
-function cliLinkNeedsAttention(cli: CliLink): boolean {
-  if (!cli.linked) return cli.available;
-  return !cli.command_found || cli.skill === "outdated" || cli.skill === "missing";
-}
-
-/**
- * Resume onde há problemas nas Configurações sem gerar ruído:
- * - No cabeçalho do app (`header`), só o que bloqueia o que está ativo (CLI padrão, plugins ligados, provedor ligado sem login, sandbox com plugin ligado).
- * - Na barra lateral (`areas` e `topics`), aponta qual área e tópico têm algo para conferir.
- */
-export function settingsAttention(input: SettingsAttentionInput): SettingsAttention {
-  const { defaultAgent, agents, versionErrors, cliLinks, plugins, pluginUsage, tools, system } = input;
-  const problems = systemProblems(input);
-  const areas: Partial<Record<SettingsSection, Severity>> = {};
-  const topics: Partial<Record<string, Severity>> = {};
-  let headerCount = 0;
-  let headerSeverity: Severity | null = null;
-  const raiseHeader = (severity: Severity) => {
-    headerCount++;
-    if (!headerSeverity || severity === "error") headerSeverity = severity;
-  };
-
-  // CLIs: cada CLI avisa na própria página e na área CLIs; no cabeçalho só se nenhuma disponível, env quebrada ou CLI padrão com falha.
-  if (agents?.length) {
-    const noneAvailable = agents.every((a) => !a.available);
-    if (noneAvailable) {
-      bump(areas, "models", "error");
-      raiseHeader("error");
-    }
-    for (const agent of agents) {
-      const broken = !agent.available && agent.source === "env";
-      const defaultMissing = !noneAvailable && agent.kind === defaultAgent && !agent.available;
-      if (broken || defaultMissing) {
-        bump(areas, "models", "error");
-        bump(topics, `models/${agent.kind}`, "error");
-        raiseHeader("error");
-      }
-    }
-  }
-  for (const kind of versionErrors ?? []) {
-    const agent = agents?.find((a) => a.kind === kind);
-    if (!agent?.available) continue;
-    bump(areas, "models", "warning");
-    bump(topics, `models/${kind}`, "warning");
-    if (kind === defaultAgent) raiseHeader("warning");
-  }
-  for (const cli of cliLinks ?? []) {
-    if (!cliLinkNeedsAttention(cli)) continue;
-    bump(areas, "models", "warning");
-    bump(topics, `models/${cli.agent}`, "warning");
-  }
-
-  // Extensões → Plugins: plugin com falha, bloqueado ou em atenção.
-  const counts = plugins?.length ? pluginCounts(plugins) : undefined;
-  const activePlugins = plugins?.some((p) => p.status === "enabled") ?? false;
-  if (counts && (counts.failed > 0 || counts.blocked > 0)) {
-    bump(areas, "extensions", "warning");
-    bump(topics, "extensions/plugins", "warning");
-    if (counts.failed > 0) raiseHeader("warning");
-    if (counts.blocked > 0) raiseHeader("warning");
-  }
-  for (const usage of pluginUsage && pluginUsage.keep_days > 0 ? pluginUsage.plugins : []) {
-    if (usage.health !== "attention" || !usage.problem) continue;
-    const plugin = plugins?.find((p) => p.id === usage.plugin);
-    if (plugin?.status === "disabled") continue;
-    bump(areas, "extensions", "warning");
-    bump(topics, "extensions/plugins", "warning");
-    raiseHeader("warning");
-  }
-
-  // Extensões → Provedores: AV_*_BIN inválido ou provedor ligado sem login.
-  for (const tool of tools?.integrations ?? []) {
-    const providerPlugin = plugins?.find((p) => (p.manifest?.provides?.provider ?? p.id) === tool.provider);
-    if (brokenEnv(tool)) {
-      bump(areas, "extensions", "error");
-      bump(topics, "extensions/providers", "error");
-      raiseHeader("error");
-    } else if (tool.path && tool.error && providerPlugin?.status !== "disabled") {
-      bump(areas, "extensions", "warning");
-      bump(topics, "extensions/providers", "warning");
-      if (providerPlugin?.status === "enabled") raiseHeader("warning");
-    }
-  }
-
-  // Sistema → Estado e diagnóstico: o resto dos problemas (sandbox, barramento, editor, logs desconhecidos, benchmarks).
-  const sandbox = system?.plugin_sandbox;
-  if (sandbox && !sandbox.available && sandbox.kind !== "unsupported" && activePlugins) {
-    raiseHeader("warning");
-  }
-  for (const problem of problems) {
-    const isCli = problem.field.startsWith("cli.");
-    const isPluginOrProvider = problem.field === "pluginCounts" || (problem.field.startsWith("tool.") && problem.field !== "tool.editor");
-    if (isCli || isPluginOrProvider) continue;
-    bump(areas, "system", problem.severity);
-    bump(topics, "system/diagnostics", problem.severity);
-  }
-
-  return {
-    header: headerCount > 0 && headerSeverity ? { severity: headerSeverity, count: headerCount } : null,
-    areas,
-    topics,
-  };
-}
-
-// ---------------------------------------------------------------------------------------- relatório
-
-export interface ReportInput extends ProblemInput {
-  connection: Connection;
-  problems: readonly Problem[];
   /** Plugins e ferramentas, já com apelidos no lugar dos nomes do usuário (`GET /diagnostics`). */
   usage?: Diagnostics;
   /** Versão que cada CLI informou. */
   versions?: Partial<Record<AgentKind, string>>;
+  /** Os últimos erros e avisos dos logs do agent-vision (`GET /logs`). */
+  logs?: readonly LogEntry[];
   now: Date;
+}
+
+/** Teto de um registro no relatório: o rastro de um erro cabe, um despejo não. */
+const MAX_LOG_TEXT = 1_500;
+
+/** Um registro do log em texto, para colar. */
+export function formatLogEntry({ at, level, target, text, count }: LogEntry): string {
+  return `${at ? `${at} ` : ""}${level.toUpperCase()}${count > 1 ? ` (${count}x)` : ""} ${target}: ${text}`;
 }
 
 /** Troca a pasta do usuário por `~` (e, sem ela, os padrões comuns de pasta de usuário). */
@@ -345,13 +140,26 @@ export function hideHome(text: string, home: string | null | undefined): string 
     .replace(/[A-Za-z]:\\Users\\[^\\\s;]+/gi, "~");
 }
 
+/** Os valores de um problema que podem sair: o nome de um plugin de fora identifica o trabalho do usuário, e só vai a contagem. */
+function reportValues(problem: SystemProblem): Record<string, string | number> {
+  switch (problem.kind) {
+    case "cli_configured": case "tool_configured": return { name: problem.name, env: problem.env, path: problem.path };
+    case "cli_version": case "cli_login": case "tool_login": return { name: problem.name };
+    case "editor_missing": return { command: problem.command };
+    case "plugins_failed": case "plugins_blocked": return { count: problem.plugins.length };
+    case "bus_lagged": case "unknown_lines": return { count: problem.count };
+    default: return {};
+  }
+}
+
 /**
  * Relatório em texto para colar numa issue. Só sai o que está nesta função, campo a campo: nunca token,
- * credencial, conta logada, valor de variável de ambiente ou o objeto inteiro de uma resposta. Com
+ * credencial, conta logada, valor de variável de ambiente ou o objeto inteiro de uma resposta. Os logs já vêm
+ * sem os segredos conhecidos, mas podem citar pastas e o erro de uma CLI: por isso a pessoa lê antes de mandar. Com
  * `hidePaths`, a pasta do usuário vira `~`.
  */
 export function diagnosticReport(input: ReportInput, { hidePaths }: { hidePaths: boolean }): string {
-  const { system, health, agents, versions, versionErrors, tools, plugins, connection, problems, usage, now } = input;
+  const { system, health, agents, versions, versionErrors, tools, plugins, connection, problems, usage, logs, now } = input;
   const p = (value: string | null | undefined) => (value == null ? "—" : hidePaths ? hideHome(value, system?.home) : value);
   const v = (value: string | number | boolean | null | undefined) => (value == null || value === "" ? "—" : String(value));
   const lines: string[] = ["# agent-vision diagnostics", `generated_at: ${now.toISOString()}`];
@@ -397,7 +205,7 @@ export function diagnosticReport(input: ReportInput, { hidePaths }: { hidePaths:
       ["db_backup", system.db_backup],
       ["session_scan_secs", system.session_scan_secs], ["session_watch_secs", system.session_watch_secs],
       ["work_watch_secs", system.work_watch_secs], ["bot_pr_watch_secs", system.bot_pr_watch_secs],
-      ["task_pr_watch_secs", system.task_pr_watch_secs], ["schedules_enabled", system.schedules_enabled],
+      ["task_pr_watch_secs", system.task_pr_watch_secs], ["idle_watch_factor", system.idle_watch_factor], ["schedules_enabled", system.schedules_enabled],
       ["service_stop_secs", system.service_stop_secs], ["service_health_secs", system.service_health_secs],
       ["task_services_max", system.task_services_max], ["credential_ttl_secs", system.credential_ttl_secs],
       ["stdio_idle_secs", system.stdio_idle_secs], ["tool_output_chars", system.tool_output_chars],
@@ -464,11 +272,21 @@ export function diagnosticReport(input: ReportInput, { hidePaths }: { hidePaths:
   }
 
   section("attention");
-  const listed = problems.filter((problem) => !problem.named);
+  // O uso de um plugin já foi, com apelido, na parte dele.
+  const listed = problems.filter((problem) => problem.kind !== "plugin_usage");
   if (listed.length === 0) lines.push("—");
   for (const problem of listed) {
-    const values = Object.entries(problem.values ?? {}).map(([k, value]) => `${k}=${typeof value === "string" ? p(value) : value}`).join(" ");
-    lines.push(`- ${problem.severity} ${problem.key.replace("settings.system.problem.", "")}${values ? ` (${values})` : ""}`);
+    const values = Object.entries(reportValues(problem)).map(([k, value]) => `${k}=${typeof value === "string" ? p(value) : value}`).join(" ");
+    lines.push(`- ${problem.severity} ${problem.kind}${values ? ` (${values})` : ""}`);
+  }
+
+  if (logs) {
+    section("log (last errors and warnings)");
+    if (logs.length === 0) lines.push("—");
+    for (const entry of logs) {
+      const text = p(formatLogEntry(entry));
+      lines.push(text.length > MAX_LOG_TEXT ? `${text.slice(0, MAX_LOG_TEXT)}…` : text);
+    }
   }
   return `${lines.join("\n")}\n`;
 }

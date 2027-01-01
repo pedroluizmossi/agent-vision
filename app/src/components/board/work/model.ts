@@ -78,8 +78,15 @@ export function workLanes(
   index: WorkIndex,
   cards: PlannedWorkItem[],
   grouping: WorkGrouping,
-  { projects, projectId, q }: { projects: Project[]; projectId?: string; q?: string },
+  { projects, projectId, q, inScope = () => true }: {
+    projects: Project[];
+    projectId?: string;
+    q?: string;
+    /** O recorte da lateral, quando o quadro não é de um projeto só. */
+    inScope?: (projectId: string) => boolean;
+  },
 ): WorkLane[] {
+  const shown = (item: PlannedWorkItem) => (projectId ? item.project_id === projectId : inScope(item.project_id));
   const lane = (key: string, all: PlannedWorkItem[], rest: Partial<WorkLane> = {}): WorkLane => {
     const tasks = all.filter((item) => item.kind === "task");
     return { key, items: [], accepted: tasks.filter((item) => item.status === "accepted").length, total: tasks.length, ...rest };
@@ -102,7 +109,7 @@ export function workLanes(
     else byFeature.set(key, [item]);
   }
   const lanes = index.items
-    .filter((item) => item.kind === "feature" && (!projectId || item.project_id === projectId))
+    .filter((item) => item.kind === "feature" && shown(item))
     // Feature em aberto tem faixa mesmo sem cartão, para receber da Entrada; na busca, só com cartão.
     .filter((feature) => byFeature.has(feature.id) || (!q && feature.status !== "accepted"))
     .map((feature) => lane(feature.id, index.items.filter((item) => item.parent_id === feature.id), {
@@ -111,7 +118,7 @@ export function workLanes(
     }));
   const loose = byFeature.get("");
   if (loose) {
-    lanes.push(lane("none", index.items.filter((item) => item.kind === "task" && !featureOf(index, item) && (!projectId || item.project_id === projectId)), { items: loose }));
+    lanes.push(lane("none", index.items.filter((item) => item.kind === "task" && !featureOf(index, item) && shown(item)), { items: loose }));
   }
   return lanes;
 }

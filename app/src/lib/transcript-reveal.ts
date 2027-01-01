@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { scaleOf } from "@/lib/scale";
 
 /**
  * Leva a rolagem até uma mensagem que a conversa ainda não montou (`useTranscriptWindow`). O painel de detalhes e a
@@ -84,7 +85,7 @@ export function scrollToMessage(root: HTMLElement, messageId: string, target: (r
   const settle = (left: number) => {
     if (!row.isConnected) return;
     const inside = target(row);
-    const top = (inside ?? row.getBoundingClientRect()).top - root.getBoundingClientRect().top;
+    const top = ((inside ?? row.getBoundingClientRect()).top - root.getBoundingClientRect().top) / scaleOf(root);
     root.scrollTop += top - (inside ? root.clientHeight / 3 : 16);
     if (left > 0) requestAnimationFrame(() => settle(left - 1));
   };

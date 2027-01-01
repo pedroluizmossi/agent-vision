@@ -3,9 +3,9 @@
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
-use super::Store;
+use super::{Store, has_column};
 use crate::ManagerError;
-use crate::bots::{Bot, BotEvent, BotEventKind, BotLink};
+use crate::bots::{Bot, BotEvent, BotEventKind, BotLink, RunSource, TriggerEvent};
 
 pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch(
@@ -17,7 +17,7 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
          );
          CREATE TABLE IF NOT EXISTS bot_seen (
             bot_id TEXT NOT NULL, trigger_id TEXT NOT NULL, home TEXT NOT NULL, number INTEGER NOT NULL,
-            head_sha TEXT NOT NULL, state TEXT NOT NULL, at TEXT NOT NULL,
+            head_sha TEXT NOT NULL, state TEXT NOT NULL, at TEXT NOT NULL, failed INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY(bot_id, trigger_id, home, number)
          );
          CREATE TABLE IF NOT EXISTS bot_item_seen (
@@ -30,13 +30,17 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
          );
          CREATE INDEX IF NOT EXISTS bot_events_bot ON bot_events(bot_id);",
     )?;
+    // Até a ADR 0107 nenhum gatilho olhava o CI.
+    if !has_column(conn, "bot_seen", "failed")? {
+        conn.execute("ALTER TABLE bot_seen ADD COLUMN failed INTEGER NOT NULL DEFAULT 0", [])?;
+    }
     migrate_links(conn)
 }
 
 /// Os bots gravados antes dos vínculos próprios levavam os vínculos no JSON (`links`): eles passam para a tabela
 /// `links`, com o mesmo id, e para `link_ids`. Idempotente: o bot migrado não tem mais `links` no JSON.
 fn migrate_links(conn: &Connection) -> anyhow::Result<()> {
-    let stored: Vec<Bot> = rows(conn, &format!("{BOT_SELECT} WHERE json_array_length(bots.data, '$.links') > 0"), [])?;
+    let stored: Vec<Bot> = rows(conn, &format!("{} WHERE json_array_length(bots.data, '$.links') > 0", *BOT_SELECT), [])?;
     for mut bot in stored {
         for link in std::mem::take(&mut bot.links) {
             conn.execute(
@@ -65,15 +69,22 @@ fn one<T: serde::de::DeserializeOwned>(conn: &Connection, sql: &str, args: impl 
     Ok(data.map(|data| serde_json::from_str(&data)).transpose()?)
 }
 
-/// Só gatilhos com uma ação que esta versão conhece entram: os outros ficam no banco e não disparam.
-const BOT_SELECT: &str = "SELECT json_set(data, '$.triggers', json((
+/// Só gatilhos com uma ação e um evento que esta versão conhece entram: os outros ficam no banco e não disparam. Sem isto, voltar de uma
+/// versão mais nova com um evento dela impediria de ler todos os bots.
+static BOT_SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    let events: Vec<String> = TriggerEvent::ALL.iter().map(|event| format!("'{}'", RunSource::from(*event).as_str())).collect();
+    format!(
+        "SELECT json_set(data, '$.triggers', json((
             SELECT json_group_array(json(value)) FROM json_each(bots.data, '$.triggers')
-            WHERE json_extract(value, '$.action') IN ('run', 'workflow')
-        ))) FROM bots";
+            WHERE json_extract(value, '$.action') IN ('run', 'workflow') AND json_extract(value, '$.event') IN ({})
+        ))) FROM bots",
+        events.join(", ")
+    )
+});
 
 /// Os bots, com os vínculos resolvidos.
 pub(crate) fn bots(conn: &Connection) -> anyhow::Result<Vec<Bot>> {
-    let mut bots: Vec<Bot> = rows(conn, &format!("{BOT_SELECT} ORDER BY rowid"), [])?;
+    let mut bots: Vec<Bot> = rows(conn, &format!("{} ORDER BY rowid", *BOT_SELECT), [])?;
     for bot in &mut bots {
         resolve_links(conn, bot)?;
     }
@@ -81,7 +92,7 @@ pub(crate) fn bots(conn: &Connection) -> anyhow::Result<Vec<Bot>> {
 }
 
 pub(crate) fn bot(conn: &Connection, id: Uuid) -> anyhow::Result<Option<Bot>> {
-    let Some(mut bot) = one::<Bot>(conn, &format!("{BOT_SELECT} WHERE id = ?1"), [id.to_string()])? else { return Ok(None) };
+    let Some(mut bot) = one::<Bot>(conn, &format!("{} WHERE id = ?1", *BOT_SELECT), [id.to_string()])? else { return Ok(None) };
     resolve_links(conn, &mut bot)?;
     Ok(Some(bot))
 }
@@ -137,27 +148,29 @@ pub(crate) fn delete_link(conn: &Connection, id: Uuid) -> anyhow::Result<bool> {
 pub(crate) struct SeenRow {
     pub number: u32,
     pub head_sha: String,
-    /// `open` ou `merged`.
+    /// `crate::bots::events::SeenState`, ou `primed` na marca da primeira volta.
     pub state: String,
     pub at: chrono::DateTime<chrono::Utc>,
+    /// Falhas seguidas do CI, nos gatilhos dele.
+    pub failed: u32,
 }
 
 /// As linhas de um gatilho num repositório; a de número 0 é a marca da primeira volta.
 pub(crate) fn seen(conn: &Connection, bot: Uuid, trigger: Uuid, home: &str) -> anyhow::Result<Vec<SeenRow>> {
     let mut stmt =
-        conn.prepare("SELECT number, head_sha, state, at FROM bot_seen WHERE bot_id = ?1 AND trigger_id = ?2 AND home = ?3")?;
+        conn.prepare("SELECT number, head_sha, state, at, failed FROM bot_seen WHERE bot_id = ?1 AND trigger_id = ?2 AND home = ?3")?;
     let rows = stmt.query_map(params![bot.to_string(), trigger.to_string(), home], |r| {
         let at = r.get::<_, String>(3)?.parse().unwrap_or_else(|_| chrono::Utc::now());
-        Ok(SeenRow { number: r.get(0)?, head_sha: r.get(1)?, state: r.get(2)?, at })
+        Ok(SeenRow { number: r.get(0)?, head_sha: r.get(1)?, state: r.get(2)?, at, failed: r.get(4)? })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
 pub(crate) fn remember(conn: &Connection, bot: Uuid, trigger: Uuid, home: &str, row: &SeenRow) -> anyhow::Result<()> {
     conn.execute(
-        "INSERT INTO bot_seen(bot_id, trigger_id, home, number, head_sha, state, at) VALUES (?1,?2,?3,?4,?5,?6,?7)
+        "INSERT INTO bot_seen(bot_id, trigger_id, home, number, head_sha, state, at, failed) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)
          ON CONFLICT(bot_id, trigger_id, home, number) DO UPDATE SET
-            head_sha = excluded.head_sha, state = excluded.state, at = excluded.at",
+            head_sha = excluded.head_sha, state = excluded.state, at = excluded.at, failed = excluded.failed",
         params![
             bot.to_string(),
             trigger.to_string(),
@@ -165,7 +178,8 @@ pub(crate) fn remember(conn: &Connection, bot: Uuid, trigger: Uuid, home: &str, 
             row.number,
             row.head_sha,
             row.state,
-            row.at.to_rfc3339()
+            row.at.to_rfc3339(),
+            row.failed
         ],
     )?;
     Ok(())
@@ -324,16 +338,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn acao_nao_suportada_nunca_vira_execucao() {
+    fn acao_ou_evento_de_outra_versao_nunca_vira_execucao_nem_esconde_o_bot() {
         let conn = Connection::open_in_memory().unwrap();
         init(&conn).unwrap();
         let id = Uuid::new_v4();
-        let trigger = |action: &str| serde_json::json!({
-            "id": Uuid::new_v4(), "event": "pull_opened", "enabled": true, "action": action
+        let trigger = |event: &str, action: &str| serde_json::json!({
+            "id": Uuid::new_v4(), "event": event, "enabled": true, "action": action
         });
-        let run = trigger("run");
+        let run = trigger("checks_failed", "run");
         let data = serde_json::json!({
-            "id": id, "name": "Revisor", "triggers": [trigger("desconhecida"), run],
+            "id": id, "name": "Revisor", "triggers": [trigger("pull_opened", "desconhecida"), trigger("lua_cheia", "run"), run],
             "created_at": chrono::Utc::now(), "updated_at": chrono::Utc::now()
         });
         conn.execute("INSERT INTO bots(id, data) VALUES (?1, ?2)", params![id.to_string(), data.to_string()]).unwrap();

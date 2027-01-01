@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
-import { ArrowUpIcon, AtSignIcon, ChevronDownIcon, ChevronRightIcon, FileTextIcon, PaperclipIcon, PlusIcon, SlashIcon, XIcon } from "lucide-react";
+import { ArrowRightLeftIcon, ArrowUpIcon, AtSignIcon, ChevronDownIcon, ChevronRightIcon, FileTextIcon, PaperclipIcon, PlusIcon, SlashIcon, XIcon } from "lucide-react";
 import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Button } from "@ui-sdk/react/button";
 import {
@@ -78,17 +78,30 @@ export function useAttachmentDraft(
     return () => void (mounted.current = false);
   }, []);
 
+  // Duas mudanças antes do próximo desenho (dois envios que falham juntos): a segunda parte do que a primeira deixou.
+  const setMarks = (text: string) => {
+    const { field } = latest.current;
+    if (!field) return;
+    latest.current.field = { ...field, text };
+    field.setText(text);
+  };
+  const changePending = (change: (list: PendingAttachment[]) => PendingAttachment[]) => {
+    latest.current.pending = change(latest.current.pending);
+    setPending(change);
+  };
+
   const remove = (key: string) => {
     const { pending, field } = latest.current;
     const at = imagesOf(pending).findIndex((p) => p.key === key);
-    if (field && mounted.current && at >= 0) field.setText(dropImageMark(field.text, at + 1));
-    setPending((list) => list.filter((p) => p.key !== key));
+    if (field && mounted.current && at >= 0) setMarks(dropImageMark(field.text, at + 1));
+    changePending((list) => list.filter((p) => p.key !== key));
   };
 
   /** `input` é o campo de texto: diz onde o marcador entra. Sem ele, no fim. */
   const addFiles = (files: File[], input?: HTMLTextAreaElement | null) => {
     if (disabled || !files.length) return;
     setError(null);
+    const { pending, field } = latest.current;
     const first = imagesOf(pending).length + 1;
     const marks = files
       .filter((file) => file.size <= MAX_ATTACHMENT_BYTES && isImage(file.type))
@@ -96,7 +109,7 @@ export function useAttachmentDraft(
     if (field && marks.length) {
       const end = field.text.length;
       const next = insertImageMarks(field.text, marks, input?.selectionStart ?? end, input?.selectionEnd ?? end);
-      field.setText(next.text);
+      setMarks(next.text);
       requestAnimationFrame(() => {
         input?.focus();
         input?.setSelectionRange(next.caret, next.caret);
@@ -108,7 +121,7 @@ export function useAttachmentDraft(
         continue;
       }
       const key = `${file.name}:${file.size}:${Math.random()}`;
-      setPending((list) => [...list, { key, file, saved: null }]);
+      changePending((list) => [...list, { key, file, saved: null }]);
       upload(file).then(
         (saved) => setPending((list) => list.map((p) => (p.key === key ? { ...p, saved } : p))),
         (e: Error) => {
@@ -123,6 +136,8 @@ export function useAttachmentDraft(
     pending,
     disabled,
     error,
+    /** O aviso de um arquivo recusado sai; os arquivos ficam. */
+    dismissError: () => setError(null),
     uploading: pending.some((p) => !p.saved),
     ready: pending.flatMap((p) => (p.saved ? [p.saved] : [])),
     addFiles,
@@ -131,6 +146,8 @@ export function useAttachmentDraft(
     take: () => {
       const kept = pending;
       setPending([]);
+      // O aviso de um arquivo recusado era desta mensagem: ela saiu sem ele.
+      setError(null);
       return kept;
     },
     /** Os que voltam entram antes dos anexados enquanto o envio corria. */
@@ -323,13 +340,18 @@ export function useHistoryKeys(entries: string[], text: string, setText: (text: 
   return {
     onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => {
       if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+      // Com modificador é seleção ou atalho, não o histórico.
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       const browsing = at >= 0 && text === history[at];
       if (!browsing && text !== "") return;
-      if (e.key === "ArrowUp" && e.currentTarget.selectionStart === 0 && at + 1 < history.length) {
+      // Fora do histórico (outro chat no mesmo campo, texto limpo por fora), a posição guardada não vale mais.
+      const next = browsing ? at + 1 : 0;
+      if (e.key === "ArrowUp" && e.currentTarget.selectionStart === 0 && next < history.length) {
         e.preventDefault();
-        setAt(at + 1);
-        setText(history[at + 1]);
-      } else if (e.key === "ArrowDown" && browsing) {
+        setAt(next);
+        setText(history[next]);
+        // Como o ↑ só sai do começo, o ↓ só sai do fim: no meio de um pedido de várias linhas, ele desce uma.
+      } else if (e.key === "ArrowDown" && browsing && e.currentTarget.selectionStart === text.length) {
         e.preventDefault();
         setAt(at - 1);
         setText(at - 1 >= 0 ? history[at - 1] : "");
@@ -480,7 +502,7 @@ export interface TurnBase {
  * `others` traz os outros agents, cada um num submenu: escolher um modelo ali troca também o agent
  * (`onAgentChange`). Os catálogos são adiantados: o do agent no mouse ou foco, os outros com o menu aberto.
  */
-export function TurnOptionsButton({ agent, account, base, options, setOptions, onOpen, others = [], onAgentChange, effortOnly = false, line = false, field }: {
+export function TurnOptionsButton({ agent, account, base, options, setOptions, onOpen, others = [], onAgentChange, effortOnly = false, line = false, field, handoff }: {
   agent: AgentKind | null;
   /** Conta do Claude Code de quem é o catálogo; sem ela, a principal. */
   account?: string | null;
@@ -496,6 +518,8 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
   line?: boolean;
   /** Num formulário, e não no campo de mensagem: o nome do campo. O botão ganha a forma de campo e mostra a CLI. */
   field?: string;
+  /** A conversa que já começou segue com outra CLI numa conversa nova; `blocked`: por que não agora. */
+  handoff?: { run: () => void; blocked: string | null };
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -633,6 +657,14 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
             </MenuRadioGroup>
           </MenuSubContent>
         </MenuSub>}
+        {handoff && <MenuSeparator />}
+        {handoff && <MenuItem value="handoff" disabled={handoff.blocked != null} onSelect={handoff.run}>
+          <ArrowRightLeftIcon aria-hidden className="size-4 shrink-0" />
+          <span className="flex min-w-0 flex-col">
+            {t("session.handoff")}
+            {handoff.blocked && <span className="text-muted-fg max-w-64 text-xs whitespace-normal">{handoff.blocked}</span>}
+          </span>
+        </MenuItem>}
         {!field && <MenuSeparator />}
         {!field && <p className="text-muted-fg px-2 py-1 text-xs">{t("task.composer.optionsHint")}</p>}
       </MenuContent>

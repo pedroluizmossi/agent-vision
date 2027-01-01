@@ -5,6 +5,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
+import { toast } from "@ui-sdk/react/toast";
 import type { StoreView } from "@/api";
 import { PlainButton } from "@/components/PlainButton";
 import { cx } from "@/lib/cx";
@@ -60,10 +61,14 @@ export function StoreScreen({ tab = "discover", type = "all", collection, item, 
   for (const part of trial ?? []) used.delete(part.id);
   const all = packageViews(store.data?.packages ?? [], installed.data ?? [], used);
   const collections = collectionViews(store.data?.collections ?? [], all);
-  const words = plain(search.trim());
+  const words = plain(search).split(/\s+/).filter(Boolean);
   const inType = (pkg: PackageView, wanted: StoreType) => wanted === "all" || pkg.items.some((one) => storeGroup(one.type) === wanted);
-  const listed = all.filter((pkg) => pkg.listed && inType(pkg, type)
-    && plain(`${localized(pkg.name, i18n.language)} ${localized(pkg.summary, i18n.language)} ${pkg.author} ${pkg.id}`).includes(words));
+  // Todas as palavras, em qualquer ordem, também no tipo: "tema neve" acha o tema Neve.
+  const found = (pkg: PackageView) => {
+    const text = plain([localized(pkg.name, i18n.language), localized(pkg.summary, i18n.language), pkg.author, pkg.id, ...pkg.items.map((one) => t(`store.type.${one.type}`))].join(" "));
+    return words.every((word) => text.includes(word));
+  };
+  const listed = all.filter((pkg) => pkg.listed && inType(pkg, type) && found(pkg));
   const here = all.filter((pkg) => pkg.installed);
   const updates = here.filter((pkg) => pkg.update).length;
   // Só os tipos que a loja tem agora, e o da URL.
@@ -75,7 +80,7 @@ export function StoreScreen({ tab = "discover", type = "all", collection, item, 
   const showCollection = (id: string) => onNavigate({ tab, type, collection: id });
   const scroll = useScrollPlace(tab, !!openItem || !!openCollection);
   const back = openItem && openCollection ? { name: localized(openCollection.name, i18n.language), go: () => showCollection(openCollection.id) } : { name: t("nav.store"), go: () => onNavigate({ tab, type }) };
-  const curated = type === "all" && !words;
+  const curated = type === "all" && words.length === 0;
 
   return (
     <section {...scroll} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-6 md:px-8">
@@ -94,7 +99,7 @@ export function StoreScreen({ tab = "discover", type = "all", collection, item, 
             <div className="flex max-w-full gap-2">
               <Input type="search" aria-label={t("store.search")} placeholder={t("store.search")} value={search} className="w-64 min-w-0"
                 onChange={(event) => { setSearch(event.target.value); if (event.target.value && tab !== "discover") onNavigate({ type }); }} />
-              <Button aria-label={t("store.refresh")} title={t("store.refresh")} disabled={refresh.isPending || store.isFetching} onClick={() => refresh.mutate()}>
+              <Button aria-label={t("store.refresh")} title={t("store.refresh")} disabled={refresh.isPending || store.isFetching} onClick={() => refresh.mutate(undefined, { onError: (error) => toast.error(t("store.unreachable", { reason: error.message })) })}>
                 <RefreshCwIcon aria-hidden className={cx("size-4", refresh.isPending && "animate-spin motion-reduce:animate-none")} />
               </Button>
             </div>
@@ -112,13 +117,13 @@ export function StoreScreen({ tab = "discover", type = "all", collection, item, 
                 {(["all", ...types] as const).map((value) => <SegmentedControlItem key={value} value={value}>{t(`store.types.${value}`)}</SegmentedControlItem>)}
               </SegmentedControl>
               {store.data && <Status store={store.data} />}
-              {store.isError ? <p role="alert" className="text-failed text-sm">{store.error.message}</p>
+              {store.isLoadingError ? <p role="alert" className="text-failed text-sm">{store.error.message}</p>
                 : store.isPending ? <p role="status" className="av-shimmer text-muted-fg text-sm">{t("store.loading")}</p>
                 : <>
                   {curated && <StoreHome list={listed} featured={store.data.featured ?? []} collections={collections} onItem={showItem} onCollection={showCollection} />}
                   {listed.length > 0 ? (
                     <section>
-                      <h2 className="mb-3 font-semibold">{t(words ? "store.results" : curated ? "store.everything" : `store.types.${type}`)}</h2>
+                      <h2 className="mb-3 font-semibold">{t(words.length > 0 ? "store.results" : curated ? "store.everything" : `store.types.${type}`)}</h2>
                       <ul aria-label={t("store.tab.discover")} className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(14rem,100%),1fr))]">
                         {listed.map((pkg) => <PackageCard key={pkg.id} pkg={pkg} onOpen={() => showItem(pkg.id)} />)}
                       </ul>
@@ -128,12 +133,13 @@ export function StoreScreen({ tab = "discover", type = "all", collection, item, 
             </TabsPanel>
             <TabsPanel value="collections" className="flex flex-col gap-4">
               {store.data && <Status store={store.data} />}
-              {store.isPending ? <p role="status" className="av-shimmer text-muted-fg text-sm">{t("store.loading")}</p>
+              {store.isLoadingError ? <p role="alert" className="text-failed text-sm">{store.error.message}</p>
+                : store.isPending ? <p role="status" className="av-shimmer text-muted-fg text-sm">{t("store.loading")}</p>
                 : collections.length > 0 ? <CollectionList collections={collections} onOpen={showCollection} /> : <p className="text-muted-fg text-sm">{t("store.collection.none")}</p>}
             </TabsPanel>
             <TabsPanel value="installed" className="flex flex-col gap-4">
               {updates > 0 && <p role="status" className="text-sm">{t("store.updates", { count: updates })}</p>}
-              {installed.isError ? <p role="alert" className="text-failed text-sm">{installed.error.message}</p>
+              {installed.isLoadingError ? <p role="alert" className="text-failed text-sm">{installed.error.message}</p>
                 : installed.isPending ? <p role="status" className="av-shimmer text-muted-fg text-sm">{t("store.loading")}</p>
                 : here.length > 0 ? <ul aria-label={t("store.tab.installed")} className="border-line divide-line divide-y rounded-lg border">{here.map((pkg) => <InstalledRow key={pkg.id} pkg={pkg} onOpen={() => showItem(pkg.id)} />)}</ul>
                 : <p className="text-muted-fg text-sm">{t("store.nothingInstalled")}</p>}

@@ -6,10 +6,12 @@
 //! Também cuida das worktrees das tarefas isoladas (`TaskSpec.isolated`; o agent roda em `Task::run_dir()`,
 //! não em `spec.cwd`): `create_worktree` (branch `av/<id>`), `review` (diff contra o commit de partida, que sai sempre de [`start_point`]),
 //! `patch` (o diff como `.patch`), `merge` (commit do que estiver solto + fast-forward ou commit de merge,
-//! sem sobrescrever mudanças locais do projeto) e `remove_worktree`. `recent_commits` liga o histórico às
+//! sem sobrescrever mudanças locais do projeto) e `remove_worktree`. A worktree de uma tarefa abre por [`include::open`], que
+//! esconde os arquivos copiados pelo `.worktreeinclude`. `recent_commits` liga o histórico às
 //! tarefas pelo `worktree.commit`, e `file_index` lista os arquivos para o `@arquivo` do Delegar.
 
 pub mod graph;
+pub(crate) mod include;
 mod start;
 
 use std::cell::OnceCell;
@@ -65,6 +67,37 @@ pub fn inspect(path: &Path) -> anyhow::Result<Option<GitInfo>> {
     inspect_within(path, home.as_deref())
 }
 
+/// Onde uma pasta está: a raiz do repositório e a branch atual (`None` com o HEAD destacado).
+pub(crate) struct Place {
+    pub root: String,
+    pub branch: Option<String>,
+}
+
+/// Só a raiz e a branch, sem ler o estado dos arquivos. `None` fora de um repositório.
+pub(crate) fn place(path: &Path) -> Option<Place> {
+    let repo = Repository::open_ext(path, git2::RepositoryOpenFlags::empty(), crate::paths::home().as_deref()).ok()?;
+    let head = repo.head();
+    Some(Place { root: root_of(&repo), branch: branch_of(&repo, head.as_ref().ok()) })
+}
+
+fn root_of(repo: &Repository) -> String {
+    // No Windows o git devolve `C:/a/b/`: a raiz sai com o separador do sistema, como a pasta do projeto.
+    let root = crate::paths::native(repo.workdir().unwrap_or_else(|| repo.path()));
+    crate::paths::trim_end(&root.to_string_lossy()).to_owned()
+}
+
+fn branch_of(repo: &Repository, head: Option<&git2::Reference<'_>>) -> Option<String> {
+    match head {
+        Some(head) if head.is_branch() => head.shorthand().ok().map(str::to_owned),
+        Some(_) => None,
+        // Sem commits, o HEAD ainda aponta para o nome da branch.
+        None => repo
+            .find_reference("HEAD")
+            .ok()
+            .and_then(|r| r.symbolic_target().ok().flatten().map(|t| t.trim_start_matches("refs/heads/").to_owned())),
+    }
+}
+
 /// Como [`inspect`], mas a busca pelo repositório não entra em `ceiling` nem acima dele.
 pub fn inspect_within(path: &Path, ceiling: Option<&Path>) -> anyhow::Result<Option<GitInfo>> {
     inspect_status(path, ceiling, None)
@@ -93,24 +126,15 @@ fn inspect_status(
         Err(e) if e.code() == ErrorCode::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
     };
-    // No Windows o git devolve `C:/a/b/`: a raiz sai com o separador do sistema, como a pasta do projeto.
-    let root = crate::paths::native(repo.workdir().unwrap_or_else(|| repo.path()));
-    let root = crate::paths::trim_end(&root.to_string_lossy()).to_owned();
+    include::hide_included(&repo)?;
+    let root = root_of(&repo);
 
     let head = match repo.head() {
         Ok(head) => Some(head),
         Err(e) if matches!(e.code(), ErrorCode::UnbornBranch | ErrorCode::NotFound) => None,
         Err(e) => return Err(e.into()),
     };
-    let branch = match &head {
-        Some(head) if head.is_branch() => head.shorthand().ok().map(str::to_owned),
-        Some(_) => None,
-        // Sem commits, o HEAD ainda aponta para o nome da branch.
-        None => repo
-            .find_reference("HEAD")
-            .ok()
-            .and_then(|r| r.symbolic_target().ok().flatten().map(|t| t.trim_start_matches("refs/heads/").to_owned())),
-    };
+    let branch = branch_of(&repo, head.as_ref());
     let commit = head.as_ref().and_then(|h| h.peel_to_commit().ok());
 
     let (mut upstream, mut ahead, mut behind) = (None, 0, 0);
@@ -384,7 +408,7 @@ fn status_options() -> StatusOptions {
 
 /// Os arquivos que um sparse checkout deixa fora da pasta (`skip-worktree` no índice). A libgit2 não olha a marca e os dá por
 /// apagados.
-struct Sparse<'r> {
+pub(crate) struct Sparse<'r> {
     repo: &'r Repository,
     /// Só lido quando algum arquivo falta na pasta.
     paths: OnceCell<HashSet<Vec<u8>>>,
@@ -394,7 +418,7 @@ impl<'r> Sparse<'r> {
     /// `GIT_INDEX_ENTRY_SKIP_WORKTREE`.
     const SKIP_WORKTREE: u16 = 1 << 14;
 
-    fn new(repo: &'r Repository) -> Self {
+    pub(crate) fn new(repo: &'r Repository) -> Self {
         Self { repo, paths: OnceCell::new() }
     }
 
@@ -405,6 +429,11 @@ impl<'r> Sparse<'r> {
         self.paths.get_or_init(|| read().unwrap_or_default()).contains(path)
     }
 
+    /// A falta de `delta` é só do sparse checkout.
+    pub(crate) fn hides(&self, delta: &git2::DiffDelta<'_>) -> bool {
+        delta.status() == Delta::Deleted && delta.old_file().path_bytes().is_some_and(|path| self.skips(path))
+    }
+
     /// O estado de `entry` sem a falta que é só do sparse checkout; vazio se não sobra nada.
     fn status(&self, entry: &git2::StatusEntry<'_>) -> git2::Status {
         let status = entry.status();
@@ -413,6 +442,22 @@ impl<'r> Sparse<'r> {
         }
         status
     }
+}
+
+/// As entradas do índice que o sparse checkout deixa fora da pasta.
+fn outside_sparse(index: &git2::Index) -> Vec<git2::IndexEntry> {
+    index.iter().filter(|entry| entry.flags_extended & Sparse::SKIP_WORKTREE != 0).collect()
+}
+
+/// Devolve ao índice o que o `update_all` tirou só por estar fora do sparse checkout: falta na pasta sem ter sido apagado.
+fn keep_outside(repo: &Repository, index: &mut git2::Index, outside: Vec<git2::IndexEntry>) -> Result<(), git2::Error> {
+    let root = repo.workdir().unwrap_or(Path::new(""));
+    for entry in outside {
+        if root.join(&*String::from_utf8_lossy(&entry.path)).symlink_metadata().is_err() {
+            index.add(&entry)?;
+        }
+    }
+    Ok(())
 }
 
 /// A pasta de `repo` tem alguma mudança das que `options` procura.
@@ -447,14 +492,17 @@ fn branch_name(repo: &Repository) -> Option<String> {
 fn task_diff<T>(
     wt: &TaskWorktree,
     source: Option<&Repository>,
-    use_diff: impl FnOnce(git2::Diff<'_>) -> Result<T, GitError>,
+    use_diff: impl FnOnce(git2::Diff<'_>, &dyn Fn(&git2::DiffDelta<'_>) -> bool) -> Result<T, GitError>,
 ) -> Result<T, GitError> {
     let base = start_point(wt)?;
     match wt.state {
         WorktreeState::Active => {
-            let repo = Repository::open(&wt.path)?;
+            let repo = include::open_from(&wt.path, base)?;
             let tree = repo.find_commit(base)?.tree()?;
-            use_diff(repo.diff_tree_to_workdir_with_index(Some(&tree), Some(&mut untracked_options()))?)
+            let sparse = Sparse::new(&repo);
+            use_diff(repo.diff_tree_to_workdir_with_index(Some(&tree), Some(&mut untracked_options()))?, &|delta| {
+                sparse.hides(delta)
+            })
         }
         WorktreeState::Merged => {
             let commit = wt.commit.as_deref().ok_or_else(|| {
@@ -470,7 +518,7 @@ fn task_diff<T>(
             };
             let old = source.find_commit(base)?.tree()?;
             let new = source.find_commit(Oid::from_str(commit)?)?.tree()?;
-            use_diff(source.diff_tree_to_tree(Some(&old), Some(&new), None)?)
+            use_diff(source.diff_tree_to_tree(Some(&old), Some(&new), None)?, &|_| false)
         }
         WorktreeState::Discarded => Err(GitError::Invalid(
             "as mudanças desta tarefa foram descartadas".into(),
@@ -503,28 +551,31 @@ pub(crate) fn only_commit_subject(path: &str, start: Oid) -> Result<Option<Strin
 pub fn review(wt: &TaskWorktree) -> Result<TaskReview, GitError> {
     let source = Repository::open(&wt.repo)?;
     let target_branch = branch_name(&source);
-    task_diff(wt, Some(&source), |diff| summarize(diff, target_branch))
+    task_diff(wt, Some(&source), |diff, skip| summarize_except(diff, target_branch, skip))
 }
 
 /// Fotografa o estado atual da worktree (incluindo edições sem commit e arquivos novos) numa árvore anônima no
 /// ODB do git, sem mexer no índice nem no HEAD. Serve como base para o diff do próximo turno.
 pub fn snapshot_tree(wt: &TaskWorktree) -> Result<String, GitError> {
-    Ok(current_tree(&Repository::open(&wt.path)?)?.to_string())
+    let start = start_point(wt).or_else(|_| Oid::from_str(&wt.base))?;
+    Ok(current_tree(&include::open_from(&wt.path, start)?, start)?.to_string())
 }
 
 /// Árvore com o conteúdo atual da pasta de `repo` (arquivos novos inclusive), montada num índice só em memória. Um
-/// repositório dentro da pasta entra como o commit em que está, como num submódulo.
-fn current_tree(repo: &Repository) -> Result<Oid, GitError> {
+/// repositório dentro da pasta entra como o commit em que está, como num submódulo. `start`: o commit de onde a tarefa parte.
+fn current_tree(repo: &Repository, start: Oid) -> Result<Oid, GitError> {
     let mut index = repo.index()?;
+    let outside = outside_sparse(&index);
     if index.has_conflicts() {
         // Um merge pela metade não vira árvore: vale o que está na pasta.
-        index.read_tree(&repo.head()?.peel_to_tree()?)?;
+        include::read_head(repo, &mut index, start)?;
     }
     let nested = nested_repositories(repo)?;
     index.add_all(["*"], IndexAddOption::DEFAULT, Some(&mut |path: &Path, _: &[u8]| {
         i32::from(nested.iter().any(|dir| path == Path::new(dir)))
     }))?;
     index.update_all(["*"], None)?;
+    keep_outside(repo, &mut index, outside)?;
     for dir in &nested {
         let head = Repository::open(repo.workdir().unwrap_or(Path::new("")).join(dir))
             .and_then(|inner| Ok(inner.head()?.peel_to_commit()?.id()));
@@ -573,9 +624,11 @@ fn stage_all(repo: &Repository) -> Result<git2::Index, GitError> {
         )));
     }
     let mut index = repo.index()?;
+    let outside = outside_sparse(&index);
     index.add_all(["*"], IndexAddOption::DEFAULT, None)?;
     // `add_all` não tira do índice o que foi apagado da pasta.
     index.update_all(["*"], None)?;
+    keep_outside(repo, &mut index, outside)?;
     Ok(index)
 }
 
@@ -587,7 +640,7 @@ pub fn review_since(wt: &TaskWorktree, tree_oid: &str) -> Result<TaskReview, Git
     let target_branch = branch_name(&source);
     let start = start_point(wt)?;
     let before = Oid::from_str(wt.start.as_deref().unwrap_or(&wt.base))?;
-    let repo = Repository::open(&wt.path)?;
+    let repo = include::open_from(&wt.path, start)?;
     // Árvore contra árvore: um arquivo novo que já estava na foto não está no índice, e a comparação com a pasta o
     // daria como apagado. A árvore atual fica só na memória.
     let odb = repo.odb()?;
@@ -614,7 +667,7 @@ pub fn review_since(wt: &TaskWorktree, tree_oid: &str) -> Result<TaskReview, Git
         }
         tree = repo.find_tree(moved.write_tree_to(&repo)?)?;
     }
-    let now = repo.find_tree(current_tree(&repo)?)?;
+    let now = repo.find_tree(current_tree(&repo, start)?)?;
     summarize(repo.diff_tree_to_tree(Some(&tree), Some(&now), None)?, target_branch)
 }
 
@@ -623,8 +676,11 @@ pub fn review_since(wt: &TaskWorktree, tree_oid: &str) -> Result<TaskReview, Git
 /// Arquivos binários aparecem só com o cabeçalho.
 pub fn patch(wt: &TaskWorktree) -> Result<Vec<u8>, GitError> {
     let mut out = Vec::new();
-    task_diff(wt, None, |diff| {
-        diff.print(git2::DiffFormat::Patch, |_, _, line| {
+    task_diff(wt, None, |diff, skip| {
+        diff.print(git2::DiffFormat::Patch, |delta, _, line| {
+            if skip(&delta) {
+                return true;
+            }
             if matches!(line.origin(), '+' | '-' | ' ') {
                 out.push(line.origin() as u8);
             }
@@ -644,6 +700,7 @@ pub fn working_changes(path: &Path) -> Result<Option<TaskReview>, GitError> {
         Err(e) if e.code() == ErrorCode::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
     };
+    include::hide_included(&repo)?;
     let Some(workdir) = repo.workdir() else {
         return Ok(None);
     };
@@ -661,9 +718,7 @@ pub fn working_changes(path: &Path) -> Result<Option<TaskReview>, GitError> {
     }
     let diff = repo.diff_tree_to_workdir_with_index(tree.as_ref(), Some(&mut options))?;
     let sparse = Sparse::new(&repo);
-    let mut review = summarize_except(diff, target_branch, |delta| {
-        delta.status() == Delta::Deleted && delta.old_file().path_bytes().is_some_and(|path| sparse.skips(path))
-    })?;
+    let mut review = summarize_except(diff, target_branch, |delta| sparse.hides(delta))?;
     if !prefix.is_empty() {
         let strip = |p: &mut String| {
             if let Some(rest) = p.strip_prefix(&format!("{prefix}/")) {
@@ -792,7 +847,7 @@ fn summarize_except(
 
 /// Identidade da árvore que seria integrada, sem escrever no índice nem no banco do projeto.
 pub(crate) fn snapshot(path: &str) -> Result<String, GitError> {
-    let repo = Repository::open(path)?;
+    let repo = include::open(path)?;
     let odb = repo.odb()?;
     let _memory = odb.add_new_mempack_backend(1000)?;
     if repo.index()?.has_conflicts() { return Err(GitError::Conflict("há conflitos na worktree".into())); }
@@ -874,7 +929,24 @@ fn on_remote(repo: &Repository, commit: Oid) -> Result<bool, git2::Error> {
 /// Se a worktree pode sair com o trabalho dela em `project`.
 fn check_ready(repo: &Repository, wt: &TaskWorktree, project: &Repository) -> Result<(), GitError> {
     check_finished(repo)?;
+    check_branch_kept(repo, wt, project)?;
+    include::check_commits(repo, wt)?;
     check_submodules(repo, &wt.base, project)
+}
+
+/// Os commits da branch da tarefa precisam estar no que vai ser mesclado, ou já no projeto: a limpeza apaga a branch, e
+/// uma worktree deixada em outro lugar (HEAD destacado, outra branch) os perderia.
+fn check_branch_kept(repo: &Repository, wt: &TaskWorktree, project: &Repository) -> Result<(), GitError> {
+    let Ok(branch) = repo.find_branch(&wt.branch, BranchType::Local) else { return Ok(()) };
+    let tip = branch.get().peel_to_commit()?.id();
+    let holds = |other: Oid| Ok::<_, git2::Error>(other == tip || repo.graph_descendant_of(other, tip)?);
+    if holds(repo.head()?.peel_to_commit()?.id())? || holds(project.head()?.peel_to_commit()?.id())? {
+        return Ok(());
+    }
+    Err(GitError::Conflict(format!(
+        "a worktree da tarefa saiu da branch {0}, e os commits dela ficariam de fora. Continue a tarefa pedindo ao agent para voltar a ela ou trazer os commits (ou apagar a branch, se não valem mais)",
+        wt.branch
+    )))
 }
 
 /// Os outros pais de um `git merge` que o agent resolveu e não commitou.
@@ -955,14 +1027,14 @@ pub(crate) fn merge_checked(wt: &TaskWorktree, summary: &str, expected: Option<&
     let branch = branch_head(&project)?.shorthand().unwrap_or_default().to_owned();
     {
         // A recusa sai antes de o que está solto virar commit na branch da tarefa.
-        let repo = Repository::open(&wt.path)?;
+        let repo = include::open(&wt.path)?;
         check_ready(&repo, wt, &project)?;
         let paths = conflict_paths(&rehearse(&repo, &project)?.1)?;
         if !paths.is_empty() {
             return Err(GitError::Conflict(conflict(&branch, &paths.join(", "))));
         }
     }
-    let theirs_id = commit_all(&Repository::open(&wt.path)?, summary, expected)?;
+    let theirs_id = commit_all(&include::open(&wt.path)?, summary, expected)?;
     // Sem saber de onde a branch parte, o merge ainda vale: quem o confere é o git, pelo histórico.
     if start_point(wt).map_or_else(|_| theirs_id.to_string() == wt.base, |start| theirs_id == start) {
         return Err(GitError::Invalid("a tarefa não alterou nenhum arquivo; não há o que mesclar".into()));
@@ -976,7 +1048,7 @@ pub(crate) fn merge_checked(wt: &TaskWorktree, summary: &str, expected: Option<&
 /// continua assim e o destino já o tem. Sem saber a base, ou com ela fora do destino, `None`: quem decide é o merge.
 pub(crate) fn unchanged(wt: &TaskWorktree, expected: &str) -> Result<Option<Oid>, GitError> {
     let Ok(start) = start_point(wt) else { return Ok(None) };
-    let repo = Repository::open(&wt.path)?;
+    let repo = include::open(&wt.path)?;
     check_ready(&repo, wt, &Repository::open(&wt.repo)?)?;
     let tree = repo.find_commit(start)?.tree_id();
     let same = expected == format!("{start}:{tree}") && snapshot(&wt.path)? == expected;
@@ -985,7 +1057,9 @@ pub(crate) fn unchanged(wt: &TaskWorktree, expected: &str) -> Result<Option<Oid>
 
 /// Grava num commit da branch da worktree o que está solto nela.
 pub(crate) fn commit_work(wt: &TaskWorktree, message: &str) -> Result<(), GitError> {
-    commit_all(&Repository::open(&wt.path)?, message, None).map(drop)
+    let repo = include::open(&wt.path)?;
+    include::check_commits(&repo, wt)?;
+    commit_all(&repo, message, None).map(drop)
 }
 
 /// Leva o trabalho de uma worktree para outra do mesmo repositório, sem mexer na pasta do projeto: o que está solto em
@@ -993,7 +1067,16 @@ pub(crate) fn commit_work(wt: &TaskWorktree, message: &str) -> Result<(), GitErr
 /// ficou no repositório. `into` precisa estar sem nada solto ([`commit_work`]).
 pub(crate) fn carry(from: &TaskWorktree, into: &TaskWorktree, summary: &str) -> Result<(), GitError> {
     let theirs = match (from.state, &from.commit) {
-        (WorktreeState::Active, _) => commit_all(&Repository::open(&from.path)?, summary, None)?,
+        (WorktreeState::Active, _) => {
+            let repo = include::open(&from.path)?;
+            include::check_commits(&repo, from)?;
+            // Do submódulo só viaja o ponteiro: o commit e o que está solto dentro dele ficam na origem.
+            check_submodules(&repo, &from.base, &Repository::open(&into.path)?).map_err(|e| match e {
+                GitError::Invalid(why) => GitError::Conflict(why),
+                other => other,
+            })?;
+            commit_all(&repo, summary, None)?
+        }
         (WorktreeState::Merged, Some(commit)) => Oid::from_str(commit)?,
         _ => return Err(GitError::Invalid("as mudanças desta tarefa foram descartadas".into())),
     };
@@ -1002,15 +1085,24 @@ pub(crate) fn carry(from: &TaskWorktree, into: &TaskWorktree, summary: &str) -> 
 
 /// Se `into` já tem todo o trabalho de `from`: nada solto na pasta, e o último commit dela está na branch de `into`.
 pub(crate) fn contains_work(into: &TaskWorktree, from: &TaskWorktree) -> Result<Option<Oid>, GitError> {
-    let repo = Repository::open(&from.path)?;
+    let repo = include::open(&from.path)?;
     let mut options = status_options();
     options.include_untracked(true).include_ignored(false).no_refresh(true);
-    if !repo.statuses(Some(&mut options))?.is_empty() {
+    if has_changes(&repo, &mut options)? {
         return Ok(None);
     }
     check_ready(&repo, from, &Repository::open(&into.path)?)?;
     let head = repo.head()?.peel_to_commit()?.id();
     Ok(contains_commit(&into.path, &head.to_string())?.then_some(head))
+}
+
+/// Se a worktree não tem trabalho próprio: nada solto na pasta, e o último commit ainda é o de onde ela partiu.
+pub(crate) fn untouched(wt: &TaskWorktree) -> Result<bool, GitError> {
+    let start = start_point(wt)?;
+    let repo = include::open_from(&wt.path, start)?;
+    let mut options = status_options();
+    options.include_untracked(true).include_ignored(false).no_refresh(true);
+    Ok(!has_changes(&repo, &mut options)? && repo.head()?.peel_to_commit()?.id() == start)
 }
 
 /// A branch em que `repo` está, que recebe o merge.
@@ -1069,19 +1161,57 @@ fn merge_commit(
 /// Leva a pasta de `repo` da árvore `ours` (a do HEAD) para `target`, sem sobrescrever nada que só exista na pasta.
 /// `Err` de dentro: o que impediu, com a pasta como estava.
 fn checkout(repo: &Repository, ours: &Tree<'_>, target: &Tree<'_>) -> Result<Result<(), String>, git2::Error> {
-    let blocked = untracked_in_the_way(repo, ours, &repo.diff_tree_to_tree(Some(ours), Some(target), None)?);
+    let diff = repo.diff_tree_to_tree(Some(ours), Some(target), None)?;
+    let blocked = untracked_in_the_way(repo, ours, &diff);
     if !blocked.is_empty() {
         return Ok(Err(blocked.join(", ")));
     }
-    // `safe` sozinho protege o arquivo novo, mas troca o ignorado. A conferência acima já o recusa; o
-    // `overwrite_ignored` cobre o que surgir entre ela e aqui.
-    let mut options = CheckoutBuilder::new();
-    options.safe().overwrite_ignored(false);
-    match repo.checkout_tree(target.as_object(), Some(&mut options)) {
-        Ok(()) => Ok(Ok(())),
-        Err(e) if e.code() == ErrorCode::Conflict => Ok(Err(e.message().to_owned())),
-        Err(e) => Err(e),
+    // O que o sparse checkout deixa fora da pasta muda só no índice: para a libgit2, a falta dele é uma mudança local e
+    // recusaria o merge. Com mudança no índice, é local mesmo.
+    let sparse = Sparse::new(repo);
+    let root = repo.workdir().unwrap_or(Path::new(""));
+    let index = repo.index()?;
+    let (outside, inside): (Vec<Vec<u8>>, Vec<Vec<u8>>) =
+        diff.deltas().filter_map(|delta| delta.new_file().path_bytes().map(<[u8]>::to_vec)).partition(|path| {
+            let name = String::from_utf8_lossy(path);
+            let file = Path::new(&*name);
+            sparse.skips(path)
+                && root.join(file).symlink_metadata().is_err()
+                && index.get_path(file, 0).map(|entry| entry.id) == ours.get_path(file).ok().map(|entry| entry.id())
+        });
+    if outside.is_empty() || !inside.is_empty() {
+        // `safe` sozinho protege o arquivo novo, mas troca o ignorado. A conferência acima já o recusa; o
+        // `overwrite_ignored` cobre o que surgir entre ela e aqui.
+        let mut options = CheckoutBuilder::new();
+        options.safe().overwrite_ignored(false);
+        if !outside.is_empty() {
+            options.disable_pathspec_match(true);
+            for path in inside {
+                options.path(path)?;
+            }
+        }
+        match repo.checkout_tree(target.as_object(), Some(&mut options)) {
+            Ok(()) => {}
+            Err(e) if e.code() == ErrorCode::Conflict => return Ok(Err(e.message().to_owned())),
+            Err(e) => return Err(e),
+        }
     }
+    if !outside.is_empty() {
+        let mut index = repo.index()?;
+        for path in outside {
+            let name = String::from_utf8_lossy(&path).into_owned();
+            let Some(mut entry) = index.get_path(Path::new(&name), 0) else { continue };
+            match target.get_path(Path::new(&name)) {
+                Ok(new) => {
+                    (entry.id, entry.mode) = (new.id(), new.filemode() as u32);
+                    index.add(&entry)?;
+                }
+                Err(_) => index.remove_path(Path::new(&name))?,
+            }
+        }
+        index.write()?;
+    }
+    Ok(Ok(()))
 }
 
 /// O que está na pasta de `repo` sem estar em `ours` (arquivo novo ou ignorado), no lugar de algo que `diff` escreveria.
@@ -1131,7 +1261,7 @@ fn untracked_in_the_way(repo: &Repository, ours: &Tree<'_>, diff: &Diff<'_>) -> 
 /// Simula o [`merge`] sem gravar nada ([`rehearse`]): o índice, as branches e as pastas ficam como estão. O que o merge recusa
 /// antes de comparar as branches ([`check_ready`]) é erro aqui também.
 pub fn merge_check(wt: &TaskWorktree) -> Result<MergeCheck, GitError> {
-    let (repo, project) = (Repository::open(&wt.path)?, Repository::open(&wt.repo)?);
+    let (repo, project) = (include::open(&wt.path)?, Repository::open(&wt.repo)?);
     check_ready(&repo, wt, &project)?;
     let review = review(wt)?;
     let mut check = MergeCheck {
@@ -1164,9 +1294,11 @@ pub fn merge_check(wt: &TaskWorktree) -> Result<MergeCheck, GitError> {
         .collect();
     let mut options = status_options();
     options.include_untracked(true).recurse_untracked_dirs(true).include_ignored(false).no_refresh(true);
+    let sparse = Sparse::new(&project);
     for status in project.statuses(Some(&mut options))?.iter() {
         if let Ok(path) = status.path()
             && touched.contains(Path::new(path))
+            && !sparse.status(&status).is_empty()
         {
             check.local_changes.push(path.to_owned());
         }
@@ -1221,6 +1353,7 @@ pub fn file_index(path: &Path) -> anyhow::Result<(Vec<String>, bool)> {
     let Some(repo) = repo.filter(|r| r.workdir().is_some()) else {
         return Ok(walk_files(&path));
     };
+    include::hide_included(&repo)?;
     let workdir = repo.workdir().expect("filtrado acima").canonicalize()?;
     let prefix = path
         .strip_prefix(&workdir)
@@ -1241,9 +1374,12 @@ pub fn file_index(path: &Path) -> anyhow::Result<(Vec<String>, bool)> {
         .include_untracked(true)
         .recurse_untracked_dirs(true)
         .include_ignored(false)
-        .exclude_submodules(true);
+        .exclude_submodules(true)
+        // Só interessa o que há na pasta: sem isto, a libgit2 também compara o índice com a árvore do último commit.
+        .show(git2::StatusShow::Workdir);
     if !prefix.is_empty() {
-        options.pathspec(&prefix)?;
+        // O nome da pasta vale como está escrito: `[`, `*` e `?` nele não são curingas.
+        options.pathspec(&prefix)?.disable_pathspec_match(true);
     }
     for status in repo.statuses(Some(&mut options))?.iter() {
         if status.status().contains(git2::Status::WT_NEW)
@@ -1270,6 +1406,7 @@ pub fn file_status(path: &Path) -> anyhow::Result<Option<(Vec<FileStatus>, bool)
         Err(e) if e.code() == ErrorCode::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
     };
+    include::hide_included(&repo)?;
     let Some(workdir) = repo.workdir() else { return Ok(None) };
     let prefix = path.strip_prefix(workdir.canonicalize()?).map(crate::paths::to_slash).unwrap_or_default();
     let prefix = if prefix.is_empty() { prefix } else { format!("{prefix}/") };
@@ -2064,6 +2201,39 @@ mod tests {
         }
     }
 
+    /// A junção de passos em paralelo leva só o ponteiro do submódulo: o commit que ele aponta ficaria para trás.
+    #[test]
+    fn juntar_nao_leva_o_ponteiro_de_um_commit_que_so_existe_no_submodulo_de_origem() {
+        let (lib, _) = repo_with_commit("juntar-lib");
+        let (dir, _) = repo_with_commit("juntar-submodulo");
+        let project = dir.display().to_string();
+        git(&project, &["submodule", "add", "-q", &lib.display().to_string(), "lib"]);
+        git(&project, &["commit", "-q", "-m", "submódulo"]);
+        let from = worktree(&dir, "juntar-de");
+        let into = worktree(&dir, "juntar-para");
+        git(&from.path, &["submodule", "update", "-q", "--init"]);
+        let inner = format!("{}/lib", from.path);
+        fs::write(Path::new(&inner).join("a.txt"), "do passo\n").unwrap();
+        let before = heads(&into);
+        let refused = |what: &str| {
+            let err = carry(&from, &into, "passo").unwrap_err();
+            assert!(matches!(&err, GitError::Conflict(m) if m.contains(what) && m.contains("lib")), "{err}");
+            assert_eq!(heads(&into), before);
+        };
+        refused("há mudanças sem commit dentro do submódulo");
+        git(&inner, &["commit", "-q", "-a", "-m", "muda a"]);
+        refused("só existe na worktree");
+        // Enviado, o commit está ao alcance de quem vem depois.
+        git(&inner, &["push", "-q", "origin", "HEAD:refs/heads/do-passo"]);
+        carry(&from, &into, "passo").unwrap();
+        for wt in [from, into] {
+            remove_worktree(&wt).unwrap();
+        }
+        for dir in [dir, lib] {
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
     #[test]
     fn arquivo_fora_do_sparse_checkout_nao_e_mudanca_e_o_apagado_de_verdade_e() {
         let (dir, repo) = repo_with_commit("esparso");
@@ -2097,6 +2267,105 @@ mod tests {
         for dir in [dir, mirror] {
             fs::remove_dir_all(dir).unwrap();
         }
+    }
+
+    /// Um projeto com as pastas `dentro` e `fora`, cada uma com `x.txt`.
+    fn duas_pastas(name: &str) -> (std::path::PathBuf, Repository) {
+        let (dir, repo) = repo_with_commit(name);
+        for folder in ["dentro", "fora"] {
+            fs::create_dir(dir.join(folder)).unwrap();
+            fs::write(dir.join(folder).join("x.txt"), format!("{folder}\n")).unwrap();
+        }
+        fs::write(dir.join("fora/y.txt"), "y\n").unwrap();
+        let path = dir.display().to_string();
+        git(&path, &["add", "-A"]);
+        git(&path, &["commit", "-q", "-m", "pastas"]);
+        (dir, repo)
+    }
+
+    fn saida(dir: &str, args: &[&str]) -> String {
+        String::from_utf8_lossy(&run_git(dir, args).stdout).into_owned()
+    }
+
+    #[test]
+    fn mescla_o_que_a_tarefa_mudou_fora_do_sparse_checkout_do_projeto() {
+        let (dir, repo) = duas_pastas("esparso-mescla");
+        let path = dir.display().to_string();
+        git(&path, &["sparse-checkout", "set", "--cone", "dentro"]);
+        let wt = create_worktree(&dir, &temp_dir("wt").join("sm1"), "sm1").unwrap();
+        fs::write(Path::new(&wt.path).join("fora/x.txt"), "mudou fora\n").unwrap();
+        fs::write(Path::new(&wt.path).join("dentro/x.txt"), "mudou dentro\n").unwrap();
+        fs::remove_file(Path::new(&wt.path).join("fora/y.txt")).unwrap();
+
+        assert_eq!(merge_check(&wt).unwrap().local_changes, Vec::<String>::new());
+        merge(&wt, "nas duas pastas").unwrap();
+
+        assert_eq!(fs::read_to_string(dir.join("dentro/x.txt")).unwrap(), "mudou dentro\n");
+        assert!(!dir.join("fora").exists(), "o que está fora do sparse checkout continua fora da pasta");
+        assert_eq!(saida(&path, &["show", "HEAD:fora/x.txt"]), "mudou fora\n");
+        assert_eq!(saida(&path, &["ls-files", "-v", "fora"]), "S fora/x.txt\n");
+        assert_eq!(saida(&path, &["status", "--porcelain"]), "");
+        remove_worktree(&wt).unwrap();
+        drop(repo);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn sparse_checkout_na_worktree_da_tarefa_nao_apaga_o_resto_do_projeto() {
+        let (dir, repo) = duas_pastas("esparso-tarefa");
+        let path = dir.display().to_string();
+        let wt = create_worktree(&dir, &temp_dir("wt").join("sm2"), "sm2").unwrap();
+        // O agent encolhe a própria worktree para trabalhar numa pasta só.
+        git(&wt.path, &["sparse-checkout", "set", "--cone", "dentro"]);
+        assert!(!Path::new(&wt.path).join("fora").exists());
+        fs::write(Path::new(&wt.path).join("dentro/x.txt"), "mudou dentro\n").unwrap();
+
+        assert_eq!(paths(&review(&wt).unwrap()), ["dentro/x.txt"]);
+        assert!(!String::from_utf8_lossy(&patch(&wt).unwrap()).contains("fora/"));
+        let before = snapshot_tree(&wt).unwrap();
+        assert_eq!(paths(&review_since(&wt, &before).unwrap()), Vec::<&str>::new());
+        merge(&wt, "só dentro").unwrap();
+
+        assert_eq!(fs::read_to_string(dir.join("fora/x.txt")).unwrap(), "fora\n");
+        assert_eq!(fs::read_to_string(dir.join("fora/y.txt")).unwrap(), "y\n");
+        assert_eq!(fs::read_to_string(dir.join("dentro/x.txt")).unwrap(), "mudou dentro\n");
+        assert_eq!(saida(&path, &["ls-tree", "-r", "--name-only", "HEAD", "fora"]), "fora/x.txt\nfora/y.txt\n");
+        remove_worktree(&wt).unwrap();
+        drop(repo);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn pasta_com_colchetes_no_nome_lista_os_arquivos_novos() {
+        let (dir, _repo) = repo_with_commit("colchetes");
+        let folder = dir.join("rotas [1]");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("nova.ts"), "x\n").unwrap();
+        assert_eq!(file_index(&folder).unwrap().0, ["nova.ts"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn mesclar_nao_perde_os_commits_da_branch_que_a_worktree_deixou_para_tras() {
+        let (dir, repo) = repo_with_commit("fora-da-branch");
+        let wt = worktree(&dir, "fb1");
+        fs::write(Path::new(&wt.path).join("a.txt"), "do agent\n").unwrap();
+        git(&wt.path, &["commit", "-qam", "do agent"]);
+        // O agent volta ao commit de partida para conferir algo e encerra o turno ali.
+        git(&wt.path, &["checkout", "-q", "--detach", &wt.base]);
+        fs::write(Path::new(&wt.path).join("b.txt"), "solto\n").unwrap();
+
+        let error = merge(&wt, "tarefa").unwrap_err().to_string();
+        assert!(error.contains("av/fb1"), "{error}");
+        assert!(merge_check(&wt).is_err());
+
+        assert!(!dir.join("b.txt").exists(), "a recusa não mescla nada");
+        git(&wt.path, &["checkout", "-q", "av/fb1"]);
+        merge(&wt, "tarefa").unwrap();
+        assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "do agent\n");
+        remove_worktree(&wt).unwrap();
+        drop(repo);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

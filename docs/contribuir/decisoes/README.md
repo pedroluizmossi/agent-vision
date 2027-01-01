@@ -143,3 +143,15 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0101](0101-a-loja-entrega-e-o-dono-guarda.md) | Servidor MCP, skill, preset e workflow da loja ficam com quem já cuida deles | 2026-12-31 |
 | [0102](0102-a-vitrine-fica-fora-do-pacote.md) | A vitrine da loja vem no catálogo, fora dos pacotes, e só informa | 2026-12-31 |
 | [0103](0103-espacos-de-trabalho-nos-paineis.md) | Espaços de trabalho nos painéis de arquivos e no formato do VS Code | 2026-12-30 |
+| [0104](0104-a-ajuda-e-o-assistente.md) | A Ajuda é o assistente ao lado de qualquer tela | 2026-12-31 |
+| [0105](0105-avisos-ao-agent-junto-da-mensagem.md) | O que mudou em volta da conversa vai junto da mensagem do usuário | 2026-12-31 |
+| [0106](0106-continuar-depois-do-limite-do-plano.md) | A conversa parada no limite do plano pode continuar sozinha | 2026-12-31 |
+| [0107](0107-ci-e-workflow-tambem-acordam.md) | O CI e o fim de um workflow também acordam quem espera, e a vigia lê menos sem ninguém olhando | 2026-12-31 |
+| [0108](0108-preferencias-em-toda-tarefa.md) | As preferências do usuário vão em toda tarefa nova | 2026-12-31 |
+| [0109](0109-o-bot-pede-e-voce-aprova-na-caixa.md) | O bot pede o que não faz sozinho, e a aprovação é na caixa | 2026-12-31 |
+| [0110](0110-problemas-e-consertos-no-core.md) | O assistente é só mais um cliente, e os problemas saem do core | 2026-12-31 |
+| [0111](0111-o-assistente-opera-o-que-ja-existe.md) | O assistente opera serviços, workflows, agendamentos e perguntas | 2026-12-31 |
+| [0112](0112-o-app-abre-o-daemon-num-processo-proprio.md) | O app abre o daemon num processo próprio, que pode continuar sem a janela | 2026-12-31 |
+| [0113](0113-esperas-que-nao-prendem.md) | Um comando esquecido não prende quem espera (só a fase 1 aceita; 2 e 3 são proposta) | 2026-12-31 |
+| [0114](0114-a-mensagem-diz-quem-a-escreveu.md) | A mensagem do assistente e do bot diz quem a escreveu | 2026-12-31 |
+| [0116](0116-padrao-novo-e-oferecido-uma-vez.md) | Um preset padrão novo é oferecido uma vez, e só o que mudou é reaplicado | 2026-12-31 |

@@ -19,6 +19,8 @@ enum Reply {
     Drop,
     /// Responde e manda um quadro do screencast.
     Frame(String),
+    /// O `result` escrito à mão, como o Chrome o manda, quando um `Value` não o representa.
+    Raw(&'static str),
 }
 
 struct Fake {
@@ -142,6 +144,7 @@ fn serve(mut stream: TcpStream, log: &Mutex<Vec<(String, Value)>>, state: &State
                 send(json!({ "id": asked["id"], "result": {} }));
                 send(json!({ "method": "Page.screencastFrame", "params": { "data": data, "sessionId": 1, "metadata": { "deviceWidth": 700, "deviceHeight": 400 } } }));
             }
+            Reply::Raw(result) => socket.send(Message::text(format!(r#"{{"id":{},"result":{result}}}"#, asked["id"]))).unwrap(),
         }
     }
 }
@@ -185,6 +188,14 @@ fn um_dialogo_da_pagina_e_dispensado_e_contado_ao_agent() {
     let reply = fake.call(&[("click", json!({ "x": 1, "y": 2 }))]).remove(0);
     assert_eq!(reply["structuredContent"]["dismissed_dialog"], "Apagar tudo?", "{reply}");
     assert_eq!(fake.params("Page.handleJavaScriptDialog"), [json!({ "accept": false })]);
+}
+
+#[test]
+fn um_texto_cortado_no_meio_de_um_emoji_nao_perde_a_resposta() {
+    // `page.js` corta por unidade UTF-16: a metade que sobra chega como `\ud83d`. A barra escrita na página continua sendo barra.
+    let fake = Fake::start(|method, _| (method == "Runtime.evaluate").then_some(Reply::Raw(r#"{"result":{"value":{"text":"oi \ud83d \\ud83d \ud83d\ude00"}}}"#)));
+    let reply = fake.call(&[("read_page", json!({}))]).remove(0);
+    assert_eq!(reply["structuredContent"]["text"], "oi \u{fffd} \\ud83d \u{1f600}", "{reply}");
 }
 
 #[test]
@@ -747,7 +758,9 @@ fn a_simulacao_muda_so_o_que_veio_e_o_reset_desfaz_tudo() {
     assert_eq!(network, [true, false]);
     assert_eq!((fake.count("Fetch.enable"), fake.count("Fetch.disable")), (1, 1));
     let wrong = fake.call(&[("simulate", json!({ "network": "offline", "mocks": [{ "url": "*", "status": 99 }] }))]).remove(0);
-    assert_eq!((wrong["isError"].clone(), fake.count("Network.emulateNetworkConditions")), (json!(true), 2), "um pedido errado não muda nada");
+    // Só os que desligam a rede: ao fim de cada sessão a escuta manda desfazer, sem hora certa.
+    let offline = fake.params("Network.emulateNetworkConditions").iter().filter(|p| p["offline"] == true).count();
+    assert_eq!((wrong["isError"].clone(), offline), (json!(true), 1), "um pedido errado não muda nada");
 }
 
 #[test]
@@ -764,4 +777,66 @@ fn o_arquivo_vem_do_daemon_e_sem_ele_nada_e_enviado() {
     assert_eq!(sent(&fake), 0);
     let reply = live.ask("tools/call", json!({ "name": "upload", "arguments": args, "context": { "task_id": "t1", "files": { "path": file } } }));
     assert_eq!((reply["structuredContent"]["files"].clone(), sent(&fake)), (json!(["a.txt"]), 1));
+}
+
+#[test]
+fn um_atalho_leva_os_modificadores_e_nao_escreve_no_campo() {
+    let fake = Fake::start(|_, _| None);
+    let keys = ["Control+K", "Shift+Tab", "ctrl+shift+p", "Control++", "F5", "/", "?", "a", "é"];
+    let replies = fake.call(&keys.map(|key| ("press", json!({ "key": key }))));
+    assert!(replies.iter().all(|r| r["isError"] == false), "{replies:?}");
+    let down: Vec<Value> = fake.params("Input.dispatchKeyEvent").into_iter().filter(|p| p["type"] != "keyUp").map(|p| json!([p["key"], p["code"], p["modifiers"], p["text"]])).collect();
+    assert_eq!(down, [
+        json!(["k", "KeyK", 2, null]), json!(["Tab", "Tab", 8, null]), json!(["P", "KeyP", 10, null]), json!(["+", "Equal", 2, null]),
+        json!(["F5", "F5", 0, null]), json!(["/", "Slash", 0, "/"]), json!(["?", "Slash", 0, "?"]), json!(["a", "KeyA", 0, "a"]),
+    ]);
+    assert_eq!(fake.params("Input.insertText"), [json!({ "text": "é" })], "a letra sem tecla própria entra como texto");
+    assert!(fake.call(&[("press", json!({ "key": "Control+Explodir" })), ("press", json!({ "key": "Hyper+k" }))]).iter().all(|r| r["isError"] == true));
+}
+
+/// Um navegador em que `page.js` acha o elemento em (10, 20).
+fn with_element() -> Fake {
+    Fake::start(|method, params| {
+        let asks = |name: &str| method == "Runtime.evaluate" && params["expression"].as_str().is_some_and(|e| e.contains(&format!("}})().{name}(")));
+        let value = if asks("point") {
+            json!({ "x": 10, "y": 20, "rect": { "x": 100, "y": 900, "width": 50, "height": 30 }, "scroll": [0, 700], "viewport": [900, 500], "was": [0, 40] })
+        } else if asks("grab") {
+            json!({ "ok": true })
+        } else {
+            return None;
+        };
+        Some(Reply::Result(json!({ "result": { "value": value } })))
+    })
+}
+
+#[test]
+fn digitar_acha_o_campo_pelo_seletor_e_com_clear_troca_o_que_ele_tinha() {
+    let fake = with_element();
+    let replies = fake.call(&[("type", json!({ "text": "novo", "selector": "#nome", "clear": true })), ("type", json!({ "text": "mais" }))]);
+    assert!(replies.iter().all(|r| r["isError"] == false), "{replies:?}");
+    let steps: Vec<String> = fake.seen.lock().unwrap().iter()
+        .filter(|(method, p)| method.starts_with("Input.") && p["type"] != "keyUp" && p["type"] != "mouseMoved" && p["type"] != "mouseReleased")
+        .map(|(_, p)| p["key"].as_str().or(p["text"].as_str()).unwrap_or("clique").to_owned()).collect();
+    assert_eq!(steps, ["clique", "Delete", "novo", "mais"]);
+}
+
+#[test]
+fn a_captura_de_um_elemento_so_traz_ele_e_devolve_a_rolagem() {
+    let fake = with_element();
+    let reply = fake.call(&[("screenshot", json!({ "selector": "#nota" }))]).remove(0);
+    assert_eq!(reply["isError"], false, "{reply}");
+    assert_eq!(fake.params("Page.captureScreenshot")[0]["clip"], json!({ "x": 84.0, "y": 884.0, "width": 82.0, "height": 62.0, "scale": 1 }));
+    assert!(fake.params("Runtime.evaluate").iter().any(|p| p["expression"].as_str().unwrap().contains("scrollTo({ left: 0, top: 40")), "quem só lê não muda a página de lugar");
+    assert!(reply["content"][1]["text"].as_str().unwrap().contains("Só o elemento"));
+}
+
+#[test]
+fn o_painel_le_as_abas_uma_vez_por_volta() {
+    let fake = one_frame_per_stream();
+    let mut live = Live::start(&fake, json!({ "cdp_url": fake.url }));
+    let first = live.call("app_state", json!({ "stream": true, "since": 0 }));
+    let seq = first["structuredContent"]["seq"].clone();
+    let before = fake.count("/json/list");
+    let next = live.call("app_state", json!({ "stream": true, "since": seq }));
+    assert_eq!((&next["structuredContent"]["unchanged"], fake.count("/json/list") - before), (&json!(true), 1), "{next}");
 }

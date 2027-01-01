@@ -681,7 +681,8 @@ impl Manager {
                 Some(line)
             }
             Some(name) if suite(name).is_none() => {
-                return Err(invalid("suíte desconhecida: use cargo, python, go, node ou custom"));
+                let names = suites().map(|(name, ..)| name).collect::<Vec<_>>().join(", ");
+                return Err(invalid(&format!("suíte desconhecida: use {names} ou {CUSTOM}")));
             }
             _ => None,
         };
@@ -812,6 +813,7 @@ impl Manager {
             }
         }
         let mut child = crate::process::spawn_agent(&mut cmd).map_err(anyhow::Error::from)?;
+        self.note_process(t.id, &child);
         let stop = Stop(child.tree().clone());
         let limit = Duration::from_secs(t.spec.timeout_secs.unwrap_or(600) as u64);
         let deadline = tokio::time::sleep(limit);

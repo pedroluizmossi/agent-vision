@@ -11,8 +11,8 @@ Linux; o resto da documentação vale igual.
    [CLIs dos agents](instalacao.md#clis-dos-agents)), e do `gh` e do `az`, se for usar as integrações.
 2. Instale o app (`.msi` ou `.exe` do [GitHub Release](instalacao.md#binários-prontos-github-release)). Para instalar
    só no seu perfil, escolha o `-setup.exe` (NSIS). Ele usa `%LOCALAPPDATA%\agent-vision` e registra
-   a desinstalação para seu usuário. O app traz o daemon: ao abrir, usa um daemon que já responda em `127.0.0.1:7317` ou sobe o embutido, que termina
-   com o app ([Daemon embutido no app](daemon-e-app.md#daemon-embutido-no-app)).
+   a desinstalação para seu usuário. O app traz o daemon: ao abrir, usa um que já responda em `127.0.0.1:7317` ou abre o dele, que pode continuar
+   com a janela fechada ([O daemon do app](daemon-e-app.md#o-daemon-do-app)).
 3. Para usar a CLI, rodar o daemon separado do app ou ligar as CLIs ao agent-vision
    ([Terminal](../guias/conexoes.md#terminal)), instale também o `av.exe`: extraia o
    `av-vX.Y.Z-x86_64-pc-windows-msvc.zip` do mesmo release numa pasta que esteja no `PATH`, ou compile com
@@ -20,7 +20,7 @@ Linux; o resto da documentação vale igual.
    o alvo MSVC e o Visual Studio Build Tools com o C++ (o libgit2 e o SQLite são compilados junto).
 4. Confira com `av agents`, que mostra as CLIs que o daemon encontrou.
 
-Os dados (banco, `token`, `daemon.log`) ficam em `%APPDATA%\agent-vision`
+Os dados (banco, `token`, `logs`) ficam em `%APPDATA%\agent-vision`
 ([Onde ficam os dados](instalacao.md#onde-ficam-os-dados)). No seletor de pasta do app, escolha a pasta do
 projeto no disco do Windows (`C:\...`).
 
@@ -29,9 +29,10 @@ projeto no disco do Windows (`C:\...`).
 - **Shell.** Os terminais soltos e os comandos dos serviços usam o `pwsh` (PowerShell 7), se estiver no
   `PATH`, senão o `powershell` (5.1), senão o `cmd`; `AV_SHELL` escolhe outro. Os comandos dos serviços são
   escritos para esse shell ([O shell que roda o comando](../guias/servicos.md#o-shell-que-roda-o-comando)).
-- **Executar no terminal.** O [comando da conversa](../guias/app/terminais.md#executar-um-comando-da-conversa) abre uma aba nova a
-  cada clique: no Windows o daemon ainda não sabe dizer se um terminal aberto está livre. No PowerShell, o comando roda sem
-  aparecer antes da saída. O `cmd` só recebe um comando de uma linha e sem tabs.
+- **Executar um comando da conversa.** O [comando](../guias/app/terminais.md#executar-um-comando-da-conversa) usa um terminal novo a
+  cada clique: no Windows o daemon ainda não sabe dizer se um terminal aberto está livre, nem se o comando espera uma senha, e por
+  isso o painel não abre sozinho para ela. No PowerShell, o comando roda sem aparecer antes da saída. O `cmd` só recebe um comando de
+  uma linha e sem tabs, e com ele o terminal sempre aparece.
 - **Saída do comando ao vivo.** A [última linha de um comando demorado](../guias/app/tarefa.md#campo-da-conversa) do Claude Code não foi conferida no
   Windows: se a CLI gravar a saída em outra pasta, a linha só não aparece.
 - **Encerrar é à força.** Cada CLI, ferramenta e serviço roda num Job Object, e encerrar mata a árvore
@@ -41,9 +42,13 @@ projeto no disco do Windows (`C:\...`).
 - **O fim do turno encerra o que a CLI deixou rodando.** Um servidor ou um processo que o agent largou em
   segundo plano morre quando o turno acaba. Para manter um processo de pé, use a janela
   [Serviços](../guias/servicos.md).
-- **O daemon leva tudo junto.** Se o daemon cair (ou o app com o embutido), os jobs fecham e nada do que ele
+- **O daemon leva tudo junto.** Se o daemon cair, os jobs fecham e nada do que ele
   abriu continua rodando; as tarefas ficam [interrompidas](../conceitos/ciclo-da-tarefa.md#interrompidas-na-subida-do-daemon)
   na próxima subida, como no Linux.
+- **Só a janela reabre o daemon do app.** Sem systemd, o daemon que cai com a janela fechada volta quando você abre o app
+  ([Se o daemon cair](daemon-e-app.md#se-o-daemon-cair)).
+- **Atualizar o app para o daemon dele.** O instalador troca o executável que o daemon usa
+  ([O que acontece com as tarefas](../guias/app/atualizar.md#o-que-acontece-com-as-tarefas)).
 - **`av daemon` para com `Ctrl+C`** ou `av daemon stop`; não há `SIGTERM` nem `SIGHUP`. O daemon que a CLI
   sobe em segundo plano roda sem console, e fechar o terminal não o derruba
   ([A CLI sobe o daemon se preciso](daemon-e-app.md#a-cli-sobe-o-daemon-se-preciso)).

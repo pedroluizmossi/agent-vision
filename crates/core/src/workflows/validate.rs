@@ -517,7 +517,7 @@ impl Validator<'_> {
             (OnError::Default, None) => {
                 self.push(DEFAULTS_MISSING, &format!("{path}.on_error"), "`on_error: default` sem `defaults`");
             }
-            (OnError::Default, Some(defaults)) if !step.outputs.is_empty() => {
+            (OnError::Default, Some(defaults)) if !step.output_names().is_empty() => {
                 let names = step.output_names();
                 for key in defaults.keys().filter(|k| !names.contains(&k.as_str())) {
                     self.push(DEFAULT_UNKNOWN, &format!("{path}.defaults"), format!("o passo `{}` não tem a saída `{key}`", step.id));
@@ -680,8 +680,16 @@ impl Validator<'_> {
             ReduceOp::Filter => need("where", reduce.filter.is_some(), "filter"),
             _ => {}
         }
-        if reduce.separator.is_some() && reduce.op != ReduceOp::Concat {
-            self.push(OUTPUT_HINT, &format!("{path}.separator"), "`separator` só vale em `op: concat`");
+        // Os campos que a operação escrita não lê.
+        for (field, op, given, used) in [
+            ("separator", "concat", reduce.separator.is_some(), reduce.op == ReduceOp::Concat),
+            ("path", "pick", reduce.path.is_some(), reduce.op == ReduceOp::Pick),
+            ("template", "template", reduce.template.is_some(), reduce.op == ReduceOp::Template),
+            ("where", "filter", reduce.filter.is_some(), reduce.op == ReduceOp::Filter),
+        ] {
+            if given && !used {
+                self.push(OUTPUT_HINT, &format!("{path}.{field}"), format!("`{field}` só vale em `op: {op}`"));
+            }
         }
         if let Some(template) = &reduce.template {
             self.template(graph, i, &format!("{path}.template"), template, false);
@@ -1132,6 +1140,17 @@ mod tests {
     }
 
     #[test]
+    fn redutor_avisa_do_campo_que_a_operacao_nao_le() {
+        let hints = |extra: &str| {
+            let src = format!("{BASE}steps:\n  - {{id: a, agent: codex, prompt: oi}}\n  - {{id: r, op: collect, from: \"{{{{ steps.a.output }}}}\", {extra}}}\n");
+            validate(&parse(&src).unwrap()).into_iter().map(|d| (d.code, d.path)).collect::<Vec<_>>()
+        };
+        for (field, value) in [("separator", "x"), ("path", "a.b"), ("template", "oi"), ("where", "item == 1")] {
+            assert_eq!(hints(&format!("{field}: \"{value}\"")), [("output_hint", format!("steps[1].{field}"))]);
+        }
+    }
+
+    #[test]
     fn referencias_e_needs_com_problema() {
         let src = format!(
             "{BASE}inputs:\n  - id: alvo\nsteps:\n  - id: a\n    agent: codex\n    prompt: \"{{{{ inputs.alvi }}}} {{{{ steps.z.output }}}}\"\n  - id: b\n    agent: codex\n    needs: [a, a, b, x]\n    prompt: \"{{{{ steps.a.json.k }}}} {{{{ steps.a.output | upper }}}}\"\n"
@@ -1293,6 +1312,23 @@ mod tests {
         assert_eq!(codes(&wf("", "nota")), [("no_outputs", 6)], "a nota é de cada item");
         assert_eq!(codes(&wf(", on_error: default, defaults: {result: []}", "result")), []);
         assert_eq!(codes(&wf(", on_error: default, defaults: {nota: 0}", "result")), [("default_unknown", 5)]);
+    }
+
+    #[test]
+    fn padrao_desconhecido_vale_para_saidas_que_o_passo_nao_declara() {
+        // `reduce` e o laço têm saídas sem `outputs`: o erro de digitação em `defaults` não passa calado.
+        let reduce = |defaults: &str| {
+            format!("{BASE}inputs: [{{id: l}}]\nsteps:\n  - {{id: r, type: reduce, op: count, from: \"{{{{ inputs.l }}}}\", on_error: default, defaults: {defaults}}}\n")
+        };
+        assert_eq!(codes(&reduce("{result: 0}")), []);
+        assert_eq!(codes(&reduce("{resultado: 0}")), [("default_unknown", 5)]);
+        let each = format!(
+            "{BASE}inputs: [{{id: l}}]\nsteps:\n  - {{id: a, agent: codex, prompt: x, for_each: \"{{{{ inputs.l }}}}\", max_items: 2, on_error: default, defaults: {{resultado: []}}}}\n"
+        );
+        assert_eq!(codes(&each), [("default_unknown", 5)]);
+        // Sem saídas próprias, os `defaults` são livres (lidos por `json.<campo>`).
+        let free = format!("{BASE}steps:\n  - {{id: a, agent: codex, prompt: x, on_error: default, defaults: {{nota: 0}}}}\n");
+        assert_eq!(codes(&free), []);
     }
 
     #[test]

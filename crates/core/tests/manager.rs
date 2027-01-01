@@ -97,6 +97,33 @@ async fn wait_terminal(mgr: &Manager, id: Uuid) -> av_core::Task {
 }
 
 #[tokio::test]
+async fn comecar_agora_recusa_quem_espera_as_dependencias_do_item() {
+    use av_core::work::{WorkFields, WorkKind};
+    let root = tempfile::tempdir().unwrap();
+    let mgr = manager(fake_claude("cat >/dev/null"));
+    let project = mgr.add_project(root.path().to_str().unwrap(), None).unwrap();
+    let create = |title: &str, dependencies| mgr.create_work_item(project.id, WorkKind::Task, WorkFields {
+        title: title.into(), criteria: vec!["Feito".into()], dependencies, ..Default::default()
+    }).unwrap();
+    let base = create("Base", Vec::new());
+    let next = create("Seguinte", vec![base.id]);
+    let options = av_core::SubmitOptions { work_id: Some(next.id), ..Default::default() };
+    let task = mgr.submit_with(TaskSpec { cwd: project.path.clone(), ..spec() }, options).unwrap().0;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while mgr.get_task(task.id).unwrap().waiting != Some(av_core::WaitReason::Dependency) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    let error = mgr.start_now(task.id).unwrap_err();
+    assert!(matches!(error, av_core::ManagerError::Conflict(_)), "{error}");
+    mgr.cancel(task.id).unwrap();
+    wait_terminal(&mgr, task.id).await;
+}
+
+#[tokio::test]
 async fn trabalho_planejado_espera_uma_declaracao_em_turno_bem_sucedido() {
     use av_core::work::{WorkFields, WorkKind, WorkStatus};
     let root = tempfile::tempdir().unwrap();
@@ -855,7 +882,7 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
     assert!(events.iter().any(|e| matches!(e.kind, EventKind::Result { cost_usd: Some(c), .. } if c == 0.5)));
     assert!(events.windows(2).all(|w| w[1].seq == w[0].seq + 1));
     let second: Vec<_> = events.iter().filter(|e| e.seq > first_turn).map(|e| &e.kind).collect();
-    assert_eq!(second[0], &EventKind::UserMessage { text: "e agora?".into(), attachments: vec![], message_id: None, from: None });
+    assert_eq!(second[0], &EventKind::UserMessage { text: "e agora?".into(), attachments: vec![], message_id: None, from: None, author: None });
     assert!(second.iter().any(
         |k| matches!(k, EventKind::Message { text } if text.contains("--resume sess-1"))
     ));
@@ -1054,6 +1081,65 @@ async fn tarefa_isolada_roda_na_worktree_e_o_merge_traz_o_resultado() {
         Err(av_core::ManagerError::Refused(av_core::model::DeliveryReason::WorktreeClosed, _))
     ));
     assert!(matches!(mgr.merge_worktree(task.id).await, Err(av_core::ManagerError::Invalid(_))));
+    cleanup(project);
+}
+
+/// O projeto de [`git_project`] com um `.env` ignorado e pedido pelo `.worktreeinclude`.
+fn project_with_env() -> PathBuf {
+    let project = git_project();
+    for (name, text) in [(".gitignore", ".env\n.worktreeinclude\n"), (".worktreeinclude", ".worktreeinclude\n.env\n"), (".env", "SEGREDO=1\n")] {
+        std::fs::write(project.join(name), text).unwrap();
+    }
+    project
+}
+
+fn notices(mgr: &Manager, id: Uuid) -> Vec<String> {
+    mgr.events(id, None).unwrap().into_iter()
+        .filter_map(|e| match e.kind { EventKind::Notice { text } => Some(text), _ => None })
+        .collect()
+}
+
+#[tokio::test]
+async fn worktree_recebe_o_worktreeinclude_e_a_conversa_conta() {
+    let project = project_with_env();
+    let mgr = manager(fake_claude("read prompt\ncat .env > lido.txt\necho '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}'"));
+    let isolated = TaskSpec { cwd: project.display().to_string(), isolated: true, ..spec() };
+    let task = mgr.submit(isolated.clone()).unwrap();
+    assert_eq!(wait_terminal(&mgr, task.id).await.status, TaskStatus::Review);
+    let told = notices(&mgr, task.id);
+    assert!(told.len() == 1 && told[0].contains(".env, .worktreeinclude") && !told[0].contains("SEGREDO"), "{told:?}");
+    // O agent leu o arquivo, e o diff só traz o que ele escreveu.
+    let review = mgr.task_review(task.id).await.unwrap();
+    assert_eq!(review.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["lido.txt"]);
+    assert!(review.files[0].patch.contains("+SEGREDO=1"));
+
+    assert!(!mgr.set_worktree_include(false).unwrap().enabled);
+    let task = mgr.submit(isolated).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    assert!(notices(&mgr, task.id).is_empty());
+    assert!(!PathBuf::from(task.worktree.unwrap().path).join(".env").exists());
+    cleanup(project);
+}
+
+#[tokio::test]
+async fn subtarefa_isolada_recebe_o_worktreeinclude_da_pasta_do_pai() {
+    use av_core::orchestration::call;
+    use serde_json::json;
+
+    let project = project_with_env();
+    let mgr = manager(fake_claude(ORCHESTRATED));
+    let parent = mgr
+        .submit(TaskSpec { prompt: "espera".into(), cwd: project.display().to_string(), autonomy: Autonomy::Full, isolated: true, ..spec() })
+        .unwrap();
+    let created = call(&mgr, parent.id, "delegate", &json!({ "agent": "claude", "prompt": "da subtarefa" })).await.unwrap();
+    let created: serde_json::Value = serde_json::from_str(&created).unwrap();
+    call(&mgr, parent.id, "wait", &json!({ "timeout_seconds": 10 })).await.unwrap();
+    let child = mgr.get_task(created["id"].as_str().unwrap().parse().unwrap()).unwrap();
+    let path = PathBuf::from(child.worktree.unwrap().path);
+    assert_eq!(std::fs::read_to_string(path.join(".env")).unwrap(), "SEGREDO=1\n");
+    assert_eq!(notices(&mgr, child.id).len(), 1);
+    mgr.cancel(parent.id).unwrap();
+    wait_terminal(&mgr, parent.id).await;
     cleanup(project);
 }
 
@@ -1510,6 +1596,8 @@ async fn ferramentas_delegam_esperam_e_mesclam_na_worktree_do_pai() {
 
     // Aceita o começo do id; o resultado traz o diff da worktree.
     let result = call(&mgr, parent.id, "result", &json!({ "id": &id[..8] })).await.unwrap();
+    assert!(result.contains("- feito.txt (+1 -0)") && !result.contains("+da subtarefa") && result.contains("`diff: true`"), "{result}");
+    let result = call(&mgr, parent.id, "result", &json!({ "id": &id[..8], "diff": true })).await.unwrap();
     assert!(result.contains("feito.txt") && result.contains("+da subtarefa"), "{result}");
 
     assert!(!parent_dir.join("feito.txt").exists());
@@ -1597,26 +1685,6 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"ok"}}'"#,
     .await
     .expect("o token continuou valendo depois do fim do turno");
     cleanup(dir);
-}
-
-#[tokio::test]
-async fn o_assistente_de_ajuda_nasce_sob_demanda_e_so_le() {
-    let mgr = manager(fake_claude("read prompt"));
-    // Nasce sob demanda; pedir de novo devolve o mesmo preset.
-    assert!(!mgr.has_help_assistant().unwrap());
-    let assistant = mgr.ensure_help_assistant().unwrap();
-    assert!(assistant.plugin_tools.is_empty(), "sem provedor no core, nenhum índice de código");
-    assert_eq!(assistant.autonomy, Autonomy::ReadOnly);
-    assert_eq!(mgr.ensure_help_assistant().unwrap().id, assistant.id);
-    let presets = mgr.presets().unwrap();
-    assert_eq!(presets.len(), 5, "o assistente e os quatro de trabalho");
-    for preset in presets {
-        assert!(preset.plugin_tools.is_empty(), "os plugins do preset {} são escolha do usuário", preset.name);
-    }
-
-    // Apagado, o assistente volta com o nome padrão.
-    mgr.delete_preset(assistant.id).unwrap();
-    assert_ne!(mgr.ensure_help_assistant().unwrap().id, assistant.id);
 }
 
 // ------------------------------------------------------------------ presets
@@ -1785,7 +1853,19 @@ async fn presets_vem_prontos_e_sao_validados() {
     let mgr = manager(fake_claude("true"));
     let starter = mgr.presets().unwrap();
     let lead = starter.iter().find(|p| p.name == "Tech lead").expect("presets iniciais");
-    assert_eq!(lead.delegates_to.len(), 3);
+    let mut names: Vec<&str> = starter.iter().map(|p| p.name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["Caçador de bugs", "Implementador", "Integrador", "Investigador", "Revisor", "Tech lead", "Testador"]);
+    let mut others: Vec<Uuid> = starter.iter().filter(|p| p.id != lead.id).map(|p| p.id).collect();
+    let mut targets = lead.delegates_to.clone();
+    others.sort_unstable();
+    targets.sort_unstable();
+    assert_eq!(targets, others, "o Tech lead delega a todos os outros");
+    let task = mgr.submit(TaskSpec { preset_id: Some(lead.id), autonomy: Autonomy::Full, ..spec() }).unwrap();
+    assert!(mgr.can_delegate(&task));
+    assert_eq!(mgr.delegable_presets(&task).unwrap().len(), 6);
+    let sent = task.spec.instructions.unwrap();
+    assert!(["o Testador a use", "use o Caçador de bugs", "use o Integrador"].iter().all(|text| sent.contains(text)), "{sent}");
 
     let created = mgr.create_preset(preset_input("Poeta")).unwrap();
     assert_eq!(created.model.as_deref(), Some("haiku"));
@@ -1836,12 +1916,18 @@ async fn presets_padrao_de_um_banco_antigo_sao_marcados_e_atualizados() {
 
     let mgr = open();
     let all = mgr.presets().unwrap();
-    assert_eq!(all.len(), 3, "o que foi apagado não volta");
+    assert!(!all.iter().any(|p| p.name == "Investigador"), "o que foi apagado não volta");
+    assert_eq!(all.len(), 6, "os três de antes e os três padrões novos");
     let by_id = |id: Uuid| all.iter().find(|p| p.id == id).unwrap();
+    let builtin = |key: &str| all.iter().find(|p| p.builtin.as_deref() == Some(key)).unwrap().id;
     assert_eq!(by_id(lead.id).builtin.as_deref(), Some("tech_lead"));
     assert_eq!(by_id(lead.id).avatar, Some(av_core::Avatar::Art { id: "compass".into() }), "adotado pelo nome, ganha a arte");
     assert!(by_id(lead.id).instructions.contains(&format!("{{{{preset:{}}}}}", reviewer.id)));
-    assert_eq!(by_id(lead.id).delegates_to, vec![reviewer.id, mine.id]);
+    assert_eq!(
+        by_id(lead.id).delegates_to,
+        vec![reviewer.id, builtin("bug_hunter"), builtin("tester"), builtin("integrator"), mine.id],
+        "os padrões, e depois o que o usuário acrescentou"
+    );
     assert_eq!(by_id(reviewer.id).model.as_deref(), Some("opus"));
     assert_eq!(by_id(mine.id), &mine);
     let updated = by_id(reviewer.id);
@@ -1855,6 +1941,228 @@ async fn presets_padrao_de_um_banco_antigo_sao_marcados_e_atualizados() {
     drop(mgr);
     let kept = open().presets().unwrap().into_iter().find(|p| p.id == lead.id).unwrap();
     assert_eq!((kept.name.as_str(), kept.instructions.as_str()), ("Líder", "minhas"));
+    std::fs::remove_file(&path).ok();
+}
+
+/// Os três padrões que chegaram na versão 4 das definições.
+const NEW_BUILTIN: [&str; 3] = ["bug_hunter", "tester", "integrator"];
+
+/// Um banco como a versão anterior do app o deixava: os quatro padrões, definições na versão 3 e nenhum registro do que já
+/// foi oferecido.
+fn database_before_new_builtins() -> std::path::PathBuf {
+    let path = std::env::temp_dir().join(format!("av-new-presets-{}.db", Uuid::new_v4()));
+    drop(open_presets(&path));
+    let store = Store::open(&path).unwrap();
+    let all = store.list_presets().unwrap();
+    let new: Vec<Uuid> = all.iter().filter(|p| is_new_builtin(p)).map(|p| p.id).collect();
+    assert_eq!(new.len(), 3);
+    for id in &new {
+        store.delete_preset(*id).unwrap();
+    }
+    for mut preset in all.into_iter().filter(|p| !new.contains(&p.id)) {
+        preset.delegates_to.retain(|id| !new.contains(id));
+        store.save_preset(&preset).unwrap();
+    }
+    drop(store);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute("DELETE FROM settings WHERE key = 'builtin_presets_revisions'", []).unwrap();
+    conn.execute("UPDATE settings SET data = '3' WHERE key = 'builtin_presets_version'", []).unwrap();
+    path
+}
+
+fn open_presets(path: &std::path::Path) -> Manager {
+    Manager::with_binaries(Store::open(path).unwrap(), HashMap::from([(AgentKind::ClaudeCode, fake_claude("true"))])).unwrap()
+}
+
+/// O registro em que cada chave de `older` está numa revisão antiga e as outras, na atual.
+fn received(older: &[(&str, u32)]) -> String {
+    let mut all: HashMap<&str, u32> = av_core::presets::BUILTIN.iter().map(|key| (*key, av_core::presets::VERSION)).collect();
+    all.extend(older.iter().copied());
+    serde_json::to_string(&all).unwrap()
+}
+
+fn is_new_builtin(preset: &av_core::Preset) -> bool {
+    preset.builtin.as_deref().is_some_and(|key| NEW_BUILTIN.contains(&key))
+}
+
+#[tokio::test]
+async fn quem_atualiza_ganha_os_padroes_novos_uma_vez_e_o_apagado_nao_volta() {
+    let path = database_before_new_builtins();
+    // Antes de atualizar: o Investigador apagado e um preset do usuário na lista do Tech lead.
+    let mine = {
+        let store = Store::open(&path).unwrap();
+        let all = store.list_presets().unwrap();
+        assert_eq!(all.len(), 4);
+        let get = |key: &str| all.iter().find(|p| p.builtin.as_deref() == Some(key)).unwrap().clone();
+        let researcher = get("researcher");
+        let mine = av_core::Preset { id: Uuid::new_v4(), name: "Meu".into(), builtin: None, ..researcher.clone() };
+        store.save_preset(&mine).unwrap();
+        store.delete_preset(researcher.id).unwrap();
+        let mut lead = get("tech_lead");
+        lead.delegates_to.retain(|id| *id != researcher.id);
+        lead.delegates_to.push(mine.id);
+        store.save_preset(&lead).unwrap();
+        mine
+    };
+
+    let mgr = open_presets(&path);
+    let all = mgr.presets().unwrap();
+    let id_of = |key: &str| all.iter().find(|p| p.builtin.as_deref() == Some(key)).map(|p| p.id);
+    assert_eq!(all.len(), 7, "três padrões antigos, o do usuário e os três novos");
+    assert_eq!(id_of("researcher"), None, "o padrão antigo apagado continua apagado");
+    assert!(all.iter().filter(|p| is_new_builtin(p)).all(|p| p.avatar.is_some()));
+    assert_eq!(all.iter().find(|p| p.id == mine.id), Some(&mine));
+    let lead = all.iter().find(|p| p.builtin.as_deref() == Some("tech_lead")).unwrap();
+    let expected = ["implementer", "reviewer", "bug_hunter", "tester", "integrator"].map(|key| id_of(key).unwrap());
+    assert_eq!(lead.delegates_to, [&expected[..], &[mine.id]].concat(), "ganha os três e mantém o do usuário");
+    for key in NEW_BUILTIN {
+        assert!(lead.instructions.contains(&av_core::presets::reference(id_of(key).unwrap())), "{key}");
+    }
+
+    // Apagado, não volta: nem reabrindo, nem com uma revisão nova das definições.
+    let tester = id_of("tester").unwrap();
+    mgr.delete_preset(tester).unwrap();
+    drop(mgr);
+    let without_tester = |when: &str| {
+        let all = open_presets(&path).presets().unwrap();
+        assert_eq!(all.len(), 6, "{when}");
+        assert!(!all.iter().any(|p| matches!(p.builtin.as_deref(), Some("tester" | "researcher"))), "{when}");
+        assert!(!all.iter().any(|p| p.delegates_to.contains(&tester)), "{when}");
+    };
+    without_tester("reabrir");
+    let store = Store::open(&path).unwrap();
+    store.set_setting("builtin_presets_version", "3").unwrap();
+    store.set_setting("builtin_presets_revisions", &received(&[("tester", 1), ("researcher", 1), ("tech_lead", 1)])).unwrap();
+    drop(store);
+    without_tester("revisão nova das definições");
+    std::fs::remove_file(&path).ok();
+}
+
+/// Todos os padrões de `path` como o usuário os editou: instruções dele e a worktree ao contrário.
+fn edit_all_presets(path: &std::path::Path) -> Vec<av_core::Preset> {
+    let store = Store::open(path).unwrap();
+    let edited: Vec<av_core::Preset> = store
+        .list_presets()
+        .unwrap()
+        .into_iter()
+        .map(|p| av_core::Preset { instructions: "minhas".into(), description: "minha".into(), isolated: !p.isolated, ..p })
+        .collect();
+    for preset in &edited {
+        assert!(store.save_preset(preset).unwrap());
+    }
+    edited
+}
+
+/// Das que o usuário editou, as chaves que a subida trocou.
+fn changed_keys(edited: &[av_core::Preset], now: &[av_core::Preset]) -> Vec<String> {
+    let mut keys: Vec<String> = edited
+        .iter()
+        .filter(|mine| now.iter().find(|p| p.id == mine.id) != Some(mine))
+        .map(|p| p.builtin.clone().unwrap())
+        .collect();
+    keys.sort_unstable();
+    keys
+}
+
+/// Da versão anterior do app para esta, só o Tech lead mudou: o Implementador com a worktree desligada continua assim.
+#[tokio::test]
+async fn a_atualizacao_so_reaplica_o_padrao_que_mudou() {
+    let path = database_before_new_builtins();
+    let edited = edit_all_presets(&path);
+    let implementer = edited.iter().find(|p| p.builtin.as_deref() == Some("implementer")).unwrap();
+    assert!(!implementer.isolated, "worktree desligada pelo usuário");
+
+    let all = open_presets(&path).presets().unwrap();
+    assert_eq!(changed_keys(&edited, &all), ["tech_lead"]);
+    let lead = all.iter().find(|p| p.builtin.as_deref() == Some("tech_lead")).unwrap();
+    let tester = all.iter().find(|p| p.builtin.as_deref() == Some("tester")).unwrap();
+    assert!(lead.instructions.contains(&av_core::presets::reference(tester.id)));
+
+    // A segunda subida não muda nada, nem o Tech lead que o usuário editar agora.
+    let edited = edit_all_presets(&path);
+    assert_eq!(edited.len(), 7);
+    let again = open_presets(&path).presets().unwrap();
+    assert_eq!(changed_keys(&edited, &again), Vec::<String>::new());
+    assert_eq!(again.len(), 7);
+    std::fs::remove_file(&path).ok();
+}
+
+/// Um banco mais antigo recebe o que mudou desde a versão gravada nele.
+#[tokio::test]
+async fn banco_antigo_recebe_o_que_mudou_desde_a_versao_dele() {
+    let every = ["implementer", "researcher", "reviewer", "tech_lead"];
+    for (version, expected) in [("0", &every[..]), ("1", &every[1..]), ("2", &every[1..]), ("3", &every[3..]), ("4", &[])] {
+        let path = database_before_new_builtins();
+        let edited = edit_all_presets(&path);
+        Store::open(&path).unwrap().set_setting("builtin_presets_version", version).unwrap();
+        let all = open_presets(&path).presets().unwrap();
+        assert_eq!(changed_keys(&edited, &all), expected, "versão {version}");
+        assert_eq!(all.len(), 7, "versão {version}: os três novos chegam em qualquer uma");
+        std::fs::remove_file(&path).ok();
+    }
+}
+
+/// Uma versão anterior do app só olha a versão gravada: tem de ver uma que não é menor que a dela, e o registro por padrão fica.
+#[tokio::test]
+async fn voltar_de_versao_e_atualizar_de_novo_nao_reaplica_nem_duplica() {
+    let path = database_before_new_builtins();
+    drop(open_presets(&path));
+    let store = Store::open(&path).unwrap();
+    let version: u32 = store.setting("builtin_presets_version").unwrap().unwrap().parse().unwrap();
+    assert!(version >= 3, "a versão anterior do app reaplicaria tudo");
+    drop(store);
+    // O usuário edita e apaga na versão anterior.
+    let edited = edit_all_presets(&path);
+    let gone = edited.iter().find(|p| p.builtin.as_deref() == Some("integrator")).unwrap();
+    Store::open(&path).unwrap().delete_preset(gone.id).unwrap();
+    let all = open_presets(&path).presets().unwrap();
+    assert_eq!(all.len(), 6);
+    assert_eq!(changed_keys(&edited, &all), ["integrator"], "só o apagado sumiu");
+
+    // Um banco que já esteve numa versão mais nova que esta: nada volta atrás, nem no preset nem no registro.
+    let store = Store::open(&path).unwrap();
+    store.set_setting("builtin_presets_version", "99").unwrap();
+    store.set_setting("builtin_presets_revisions", &received(&[("tech_lead", 99), ("do_futuro", 99)])).unwrap();
+    drop(store);
+    assert_eq!(open_presets(&path).presets().unwrap(), all);
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.setting("builtin_presets_version").unwrap().as_deref(), Some("99"));
+    let kept: HashMap<String, u32> = serde_json::from_str(&store.setting("builtin_presets_revisions").unwrap().unwrap()).unwrap();
+    assert_eq!((kept["tech_lead"], kept["do_futuro"]), (99, 99));
+    std::fs::remove_file(&path).ok();
+}
+
+/// O nome é único, e o de um padrão novo pode já ser de um preset do usuário: o dele fica como está.
+#[tokio::test]
+async fn preset_do_usuario_com_o_nome_de_um_padrao_fica_intacto() {
+    let path = database_before_new_builtins();
+    let (tester, reviewer) = {
+        let store = Store::open(&path).unwrap();
+        let all = store.list_presets().unwrap();
+        let old = all.iter().find(|p| p.builtin.as_deref() == Some("reviewer")).unwrap().clone();
+        let own = |name: &str| av_core::Preset {
+            id: Uuid::new_v4(), name: name.into(), builtin: None, avatar: None, instructions: "minhas".into(), ..old.clone()
+        };
+        let tester = own("testador");
+        store.save_preset(&tester).unwrap();
+        // Apagou o Revisor padrão e criou o dele, com o mesmo nome: a versão nova também não o adota.
+        store.delete_preset(old.id).unwrap();
+        let reviewer = own("Revisor");
+        assert!(store.save_preset(&reviewer).unwrap());
+        (tester, reviewer)
+    };
+    for _ in 0..2 {
+        let all = open_presets(&path).presets().unwrap();
+        for mine in [&tester, &reviewer] {
+            assert_eq!(all.iter().find(|p| p.id == mine.id), Some(mine));
+        }
+        let new = all.iter().find(|p| p.builtin.as_deref() == Some("tester")).unwrap();
+        assert_eq!(new.name, "Testador (padrão)");
+        let lead = all.iter().find(|p| p.builtin.as_deref() == Some("tech_lead")).unwrap();
+        assert!(lead.delegates_to.contains(&new.id) && !lead.delegates_to.contains(&tester.id));
+        assert!(!all.iter().any(|p| p.builtin.as_deref() == Some("reviewer")));
+        assert_eq!(all.len(), 8);
+    }
     std::fs::remove_file(&path).ok();
 }
 
@@ -2229,6 +2537,42 @@ async fn limpeza_apaga_tarefas_antigas_com_subtarefas_e_poupa_revisao() {
 }
 
 #[tokio::test]
+async fn limpeza_sem_revisao_poupa_a_tarefa_com_subtarefa_por_revisar() {
+    let store = Store::in_memory().unwrap();
+    let (parent, child) = (Uuid::new_v4(), Uuid::new_v4());
+    store.save_task(&stored(parent, "2026-01-01T00:00:00Z", None, None)).unwrap();
+    let mut waiting_review = stored(child, "2026-01-01T00:00:00Z", Some(parent), None);
+    waiting_review.status = TaskStatus::Review;
+    store.save_task(&waiting_review).unwrap();
+    let mgr = Manager::with_binaries(store, HashMap::new()).unwrap();
+
+    assert_eq!(mgr.prune(30, false, true).unwrap().tasks, 0);
+    let done = mgr.prune(30, false, false).unwrap();
+    assert_eq!((done.tasks, done.subtasks, done.skipped), (0, 0, 0));
+    assert!(mgr.get_task(parent).is_ok() && mgr.get_task(child).is_ok());
+
+    let done = mgr.prune(30, true, false).unwrap();
+    assert_eq!((done.tasks, done.subtasks), (1, 1));
+}
+
+#[tokio::test]
+async fn reinicio_nao_repete_o_pedido_original_da_subtarefa_que_ja_recebeu_outra_mensagem() {
+    let store = Store::in_memory().unwrap();
+    let (parent, child) = (Uuid::new_v4(), Uuid::new_v4());
+    store.save_task(&stored(parent, "2026-01-01T00:00:00Z", None, None)).unwrap();
+    // Cancelada ainda na fila, recebeu uma mensagem e voltou a esperar: o pedido da vez não é mais o `prompt`.
+    let mut task = stored(child, "2026-01-01T00:00:00Z", Some(parent), None);
+    task.status = TaskStatus::Queued;
+    (task.started_at, task.finished_at, task.turns) = (None, None, 2);
+    store.save_task(&task).unwrap();
+
+    let mgr = Manager::with_binaries(store, HashMap::new()).unwrap();
+    let after = mgr.get_task(child).unwrap();
+    assert_eq!(after.status, TaskStatus::Failed, "interrompida, para o usuário reenviar");
+    assert_eq!(mgr.resume_scheduled().unwrap(), 0);
+}
+
+#[tokio::test]
 async fn encadeada_roda_depois_de_uma_anterior_em_revisao() {
     let project = git_project();
     let mgr = manager(fake_claude(WRITES_FILE));
@@ -2458,6 +2802,17 @@ async fn indice_de_arquivos_respeita_o_gitignore_e_inclui_novos() {
     let (files, truncated) = mgr.project_file_index(project.id).await.unwrap();
     assert!(!truncated);
     assert_eq!(files, vec![".gitignore", "a.txt", "src/ui/botao.tsx"]);
+
+    // Vale o que está na pasta, seja qual for o estado no índice: novo já adicionado, tirado dele (e agora ignorado) e apagado.
+    let git = |args: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&dir).args(args).output().unwrap().status.success());
+    std::fs::write(dir.join("novo.txt"), "x").unwrap();
+    std::fs::write(dir.join("sai.txt"), "x").unwrap();
+    git(&["add", "novo.txt", "src", "sai.txt"]);
+    std::fs::remove_file(dir.join("sai.txt")).unwrap();
+    git(&["rm", "-q", "--cached", "a.txt"]);
+    assert_eq!(mgr.project_file_index(project.id).await.unwrap().0, vec![".gitignore", "a.txt", "novo.txt", "src/ui/botao.tsx"]);
+    std::fs::write(dir.join(".gitignore"), "segredo.txt\nbuild/\na.txt\n").unwrap();
+    assert_eq!(mgr.project_file_index(project.id).await.unwrap().0, vec![".gitignore", "novo.txt", "src/ui/botao.tsx"]);
 
     // Fora de um repositório: varredura que pula pastas ocultas e de dependências.
     let plain = std::env::temp_dir().join(format!("av-plain-{}", Uuid::new_v4()));
@@ -5766,8 +6121,6 @@ async fn com_uma_cli_so_os_padroes_nascem_nela() {
         let mgr = Manager::with_binaries(Store::in_memory().unwrap(), only(agent)).unwrap();
         assert_eq!(mgr.default_agent(), agent);
         mgr.ensure_assistant_preset(None, None).unwrap();
-        let help = mgr.ensure_help_assistant().unwrap();
-        assert_eq!(help.model.as_deref(), (agent == AgentKind::ClaudeCode).then_some("sonnet"));
         for preset in mgr.presets().unwrap() {
             assert_eq!(preset.agent, agent, "{}", preset.name);
         }
@@ -6202,4 +6555,88 @@ sleep 20"#,
     states.sort_by(|a, b| a.0.cmp(&b.0));
     assert_eq!(states, [("certo".into(), Completed), ("falhou".into(), Failed), ("lancado".into(), Running), ("retomado".into(), Running)]);
     mgr.cancel(task.id).unwrap();
+}
+
+/// A subtarefa isolada de quem roda numa worktree parte dela: tirar a de cima com a de baixo por mesclar a deixaria sem
+/// para onde ir.
+#[tokio::test]
+async fn worktree_nao_sai_enquanto_outra_que_parte_dela_tem_trabalho_por_mesclar() {
+    let dir = git_project();
+    let mgr = manager(fake_claude(
+        r#"while [ ! -f liberar ]; do sleep 0.02; done
+echo '{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}'
+echo '{"type":"result","subtype":"success","result":"ok"}'"#,
+    ));
+    let lead = mgr
+        .submit(TaskSpec { cwd: dir.display().to_string(), autonomy: Autonomy::Full, isolated: true, ..spec() })
+        .unwrap();
+    running(&mgr, lead.id).await;
+    let lead = mgr.get_task(lead.id).unwrap();
+    let lead_dir = PathBuf::from(&lead.worktree.as_ref().unwrap().dir);
+
+    let child = mgr.delegate(lead.id, av_core::Delegation { isolated: Some(true), ..delegation("escreva") }).unwrap();
+    running(&mgr, child.id).await;
+    let child_dir = PathBuf::from(&mgr.get_task(child.id).unwrap().worktree.unwrap().dir);
+    std::fs::write(child_dir.join("filha.txt"), "trabalho da filha\n").unwrap();
+    std::fs::write(child_dir.join("liberar"), "").unwrap();
+    wait_terminal(&mgr, child.id).await;
+    // Só o arquivo que soltou a CLI falsa: o da mãe tem o mesmo nome.
+    std::fs::remove_file(child_dir.join("liberar")).unwrap();
+
+    std::fs::write(lead_dir.join("mae.txt"), "trabalho da mãe\n").unwrap();
+    std::fs::write(lead_dir.join("liberar"), "").unwrap();
+    wait_terminal(&mgr, lead.id).await;
+
+    for refused in [mgr.merge_worktree(lead.id).await, mgr.discard_worktree(lead.id).await] {
+        let why = refused.expect_err("a subtarefa ainda não foi mesclada").to_string();
+        assert!(why.contains(&child.id.simple().to_string()[..8]), "{why}");
+    }
+    // Resolvida a de baixo, a de cima sai.
+    mgr.merge_worktree(child.id).await.unwrap();
+    mgr.merge_worktree(lead.id).await.unwrap();
+    assert_eq!(std::fs::read_to_string(dir.join("filha.txt")).unwrap(), "trabalho da filha\n");
+    cleanup(dir);
+}
+
+/// A subtarefa que não mudou nada não prende a de cima, mesmo quando esta reescreve o commit de onde a outra partiu.
+#[tokio::test]
+async fn subtarefa_sem_mudanca_nao_segura_a_worktree_de_cima() {
+    let dir = git_project();
+    let mgr = manager(fake_claude(
+        r#"while [ ! -f liberar ]; do sleep 0.02; done
+echo '{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}'
+echo '{"type":"result","subtype":"success","result":"ok"}'"#,
+    ));
+    let lead = mgr
+        .submit(TaskSpec { cwd: dir.display().to_string(), autonomy: Autonomy::Full, isolated: true, ..spec() })
+        .unwrap();
+    running(&mgr, lead.id).await;
+    let lead_dir = PathBuf::from(&mgr.get_task(lead.id).unwrap().worktree.unwrap().dir);
+    let commit = |args: &[&str]| {
+        let identity = ["-c", "user.name=Teste", "-c", "user.email=teste@example.com"];
+        let done = std::process::Command::new("git").arg("-C").arg(&lead_dir).args(identity).args(args).status().unwrap();
+        assert!(done.success(), "{args:?}");
+    };
+    std::fs::write(lead_dir.join("mae.txt"), "um\n").unwrap();
+    commit(&["add", "mae.txt"]);
+    commit(&["commit", "-q", "-m", "primeiro"]);
+
+    let child = mgr.delegate(lead.id, av_core::Delegation { isolated: Some(true), ..delegation("leia") }).unwrap();
+    running(&mgr, child.id).await;
+    let child_dir = PathBuf::from(&mgr.get_task(child.id).unwrap().worktree.unwrap().dir);
+    std::fs::write(child_dir.join("liberar"), "").unwrap();
+    wait_terminal(&mgr, child.id).await;
+    std::fs::remove_file(child_dir.join("liberar")).unwrap();
+
+    std::fs::write(lead_dir.join("mae.txt"), "um\ndois\n").unwrap();
+    commit(&["commit", "-q", "-a", "--amend", "-m", "reescrito"]);
+    std::fs::write(lead_dir.join("liberar"), "").unwrap();
+    wait_terminal(&mgr, lead.id).await;
+
+    mgr.merge_worktree(lead.id).await.unwrap();
+    assert_eq!(std::fs::read_to_string(dir.join("mae.txt")).unwrap(), "um\ndois\n");
+    // A que sobrou, sem nada próprio, ainda se descarta.
+    mgr.discard_worktree(child.id).await.unwrap();
+    assert!(!child_dir.exists());
+    cleanup(dir);
 }

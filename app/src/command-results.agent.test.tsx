@@ -20,6 +20,7 @@ const block = `<command-results>\nO usuário executou comandos.\n${JSON.stringif
 
 const command: TaskCommand = {
   id: "c1", terminal_id: "t1", command: "cargo test\n", cwd: "/home/dev/projeto", state: "done", exit_code: 101, output: "test falhou ... FAILED", truncated: false, told: false, auto: false,
+  sent: false, held: false, stopped: false, block: null, elapsed_ms: 40, sends_in_ms: null, needs: null,
 };
 
 const events = (...items: object[]) => items.map((e, i) => ({ ...e, task_id: task.id, seq: i + 1, ts }) as TaskEvent);
@@ -70,11 +71,11 @@ test("o campo mostra o que vai, deixa conferir e tirar, e manda sem texto nenhum
   expect(await screen.findByText("test falhou ... FAILED")).toBeTruthy();
   expect(screen.getByText("Pasta: /home/dev/projeto")).toBeTruthy();
 
-  const dismiss = vi.spyOn(api, "dismissTaskCommand").mockResolvedValue();
-  list.mockResolvedValue([command]);
+  const dismiss = vi.spyOn(api, "sendTaskCommand").mockResolvedValue();
+  list.mockResolvedValue([command, { ...running, held: true }]);
   fireEvent.click(due.getByRole("button", { name: "Não enviar o resultado de pnpm dev" }));
   await waitFor(() => expect(due.getAllByRole("listitem")).toHaveLength(1));
-  expect(dismiss).toHaveBeenCalledWith(task.id, "c2");
+  expect(dismiss).toHaveBeenCalledWith(task.id, "c2", false);
 
   const send = vi.spyOn(api, "sendMessage").mockResolvedValue(task);
   list.mockResolvedValue([]);
@@ -84,22 +85,11 @@ test("o campo mostra o que vai, deixa conferir e tirar, e manda sem texto nenhum
   await waitFor(() => expect(screen.queryByRole("list", { name: "Comandos que vão com a próxima mensagem" })).toBeNull());
 });
 
-test("o que vai sozinho diz isso no campo e some quando vai, sem mensagem nenhuma", async () => {
-  const running: TaskCommand = { ...command, state: "running", exit_code: null, output: "", auto: true };
-  const list = setup(events({ type: "user_message", text: "publique" }, { type: "message", text: "Rode." }), [running]);
-  const send = vi.spyOn(api, "sendMessage");
-  const waiting = within(await screen.findByRole("list", { name: "Comandos que vão ao agent assim que terminarem" }));
-  expect(waiting.getByRole("listitem").textContent).toBe("cargo testrodando, vai ao agent no fim");
-  list.mockResolvedValue([{ ...command, auto: true }]);
-  await waitFor(() => expect(waiting.getByRole("listitem").textContent).toBe("cargo testfalhou com código 101, indo ao agent"), { timeout: 3_000 });
-  list.mockResolvedValue([]);
-  await waitFor(() => expect(screen.queryByRole("list", { name: /^Comandos que vão ao agent/ })).toBeNull(), { timeout: 3_000 });
-  expect(send).not.toHaveBeenCalled();
-  cleanup();
-  // A conversa não pôde receber: o resultado volta a esperar a mensagem.
-  setup(events({ type: "user_message", text: "publique" }), [command, running]);
-  const mixed = within(await screen.findByRole("list", { name: "Comandos que esperam para ir ao agent" }));
-  expect(mixed.getAllByRole("listitem")[0]!.textContent).toBe("cargo testfalhou com código 101");
+test("o que vai sozinho, já foi ou não vai fica fora do campo", async () => {
+  const auto: TaskCommand = { ...command, id: "c2", command: "pnpm dev", state: "running", exit_code: null, output: "", auto: true };
+  setup(events({ type: "user_message", text: "publique" }), [auto, { ...command, id: "c3", sent: true }, { ...command, id: "c4", held: true }, command]);
+  const due = within(await screen.findByRole("list", { name: "Comandos que vão com a próxima mensagem" }));
+  expect(due.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["cargo testfalhou com código 101"]);
 });
 
 test("a conversa mostra o que o agent recebeu, separado do que o usuário escreveu", async () => {
@@ -117,18 +107,18 @@ test("a conversa mostra o que o agent recebeu, separado do que o usuário escrev
   await waitFor(() => expect(field.value).toBe("e agora?"));
 });
 
-test("o clique em executar pede o resultado para esta conversa, a menos que a opção esteja desligada", async () => {
+test("o clique em executar pede o resultado para esta conversa, e com a opção desligada ele fica só na tela", async () => {
   const terminal: TerminalInfo = { id: "t1", agent: null, cwd: task.cwd, session_id: null, exit_code: null, task_id: null };
   const log = events({ type: "user_message", text: "publique" }, { type: "message", text: "```bash\nls\n```" });
-  const asked = { task_id: task.id, max_chars: 16_000, auto: true, enter_turn: true };
+  const asked = { task_id: task.id, max_chars: 16_000, auto: true, enter_turn: true, hold: false, block: expect.any(String) };
   for (const [settings, report] of [
     [{}, asked], [{ commandResults: "4000", messageDuringTurn: "queue" }, { ...asked, max_chars: 4_000, enter_turn: false }],
-    [{ commandResultsWhen: "message" }, { ...asked, auto: false }], [{ commandResults: "off" }, undefined],
+    [{ commandResultsWhen: "message" }, { ...asked, auto: false }], [{ commandResults: "off" }, { ...asked, auto: false, hold: true }],
   ] as const) {
     const run = vi.spyOn(api, "runInTerminal").mockClear().mockResolvedValue(terminal);
     vi.spyOn(api, "terminals").mockResolvedValue([]);
     setup(log, [], settings);
-    fireEvent.click(await screen.findByRole("button", { name: "Executar no terminal" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Executar" }));
     await waitFor(() => expect(run).toHaveBeenCalledOnce());
     expect(run.mock.calls[0]![0].report).toEqual(report);
     cleanup();

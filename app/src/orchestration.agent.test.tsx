@@ -238,6 +238,25 @@ test("se a leitura seguinte falha, o plano continua na tela com o aviso", async 
   expect(section.getByRole("heading", { name: lead.title })).toBeTruthy();
 });
 
+test("trocar de plano não leva a orientação nem a confirmação de cancelar para o outro", async () => {
+  const other = { ...lead, id: "w-outro", title: "Trocar o banco", execution_id: "t-outro" };
+  const running: PlanState = { ...plan, next: "work", decisions: [], policy: { paused: false, check: null } };
+  vi.mocked(api.plannedWorkOverview).mockResolvedValue({ items: [lead, item1, item2, other], executions: [], links: [] } as never);
+  vi.mocked(api.planState).mockImplementation(async (id) => (id === "t-outro" ? { ...running, lead: other, items: [], tasks: [] } : running));
+  renderOrchestration();
+  const pick = async (name: RegExp) => fireEvent.click((await screen.findAllByRole("button", { name }))[0]!);
+  await pick(/To-do rápido/);
+  const inspector = async () => within(await screen.findByRole("complementary", { name: "Coordenador" }));
+  fireEvent.input((await inspector()).getByRole("textbox"), { target: { value: "troque o banco" } });
+  fireEvent.click((await inspector()).getByRole("button", { name: "Cancelar plano" }));
+  expect((await inspector()).getByRole("button", { name: "Voltar" })).toBeTruthy();
+
+  await pick(/Trocar o banco/);
+  await screen.findByRole("heading", { name: "Trocar o banco" });
+  expect((await inspector()).getByRole<HTMLInputElement>("textbox").value).toBe("");
+  expect((await inspector()).queryByRole("button", { name: "Voltar" })).toBeNull();
+});
+
 test.each([
   ["no painel da conversa", <PlanPanel id="t-lead" />],
   ["no inspetor da central", <PlanInspector planId="t-lead" plan={plan} selectedId="__lead__" onSelect={() => {}} />],

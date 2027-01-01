@@ -1,5 +1,5 @@
 // Monta o site do GitHub Pages em `site/dist`. Nada daqui é cópia: a documentação sai de `docs/`, os
-// personagens e as cores dos temas saem do app, e as novidades são lidas das releases pelo navegador.
+// personagens e as cores dos temas saem do app, e o navegador lê as novidades das releases e a Loja do catálogo publicado.
 //
 // O build falha se um link ou uma âncora da documentação ou das páginas não existir.
 import { cpSync, existsSync, globSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -25,7 +25,9 @@ const write = (path, text) => {
 const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const decode = (s) => s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(amp|lt|gt|quot));/gi, (_, hex, dec, name) =>
   name ? { amp: "&", lt: "<", gt: ">", quot: '"' }[name.toLowerCase()] : String.fromCodePoint(hex ? parseInt(hex, 16) : Number(dec)));
-const plain = (html) => decode(html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+// As tags de dentro da linha saem sem deixar espaço (`<code>watch</code>:` é "watch:"); as de bloco separam as palavras.
+const INLINE_TAG = /<\/?(?:a|abbr|b|code|del|em|i|kbd|mark|s|span|strong|sub|sup|u)(?:\s[^>]*)?>/gi;
+const plain = (html) => decode(html.replace(INLINE_TAG, "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
 const glob = (pattern, cwd) => globSync(pattern, { cwd }).map((f) => f.replaceAll("\\", "/")).sort();
 const relative = (from, to) => posix.relative(posix.dirname(from), to) || posix.basename(to);
 
@@ -259,9 +261,16 @@ function themes() {
   }));
 }
 
+/** Quantos temas vêm com o app. */
+function themeCount() {
+  const list = /export const PRESETS = \[([^\]]+)\]/.exec(read(ROOT, "app/src/lib/user-settings.ts"));
+  if (!list) throw new Error("a lista PRESETS não está mais em app/src/lib/user-settings.ts");
+  return String(list[1].match(/"[^"]+"/g).length);
+}
+
 rmSync(DIST, { recursive: true, force: true });
 cpSync(join(SITE, "public"), DIST, { recursive: true });
-for (const file of ["releases.js", "docs.js", "docs.css"]) write(file, read(SITE, "pages", file));
+for (const file of ["releases.js", "store.js", "store.css", "docs.js", "docs.css"]) write(file, read(SITE, "pages", file));
 for (const file of glob("*.svg", join(ROOT, "app/src/assets/avatars"))) {
   // No site o personagem fica solto: sai o fundo que o app pinta com a cor do tema.
   write(`bots/${file}`, read(ROOT, "app/src/assets/avatars", file).replace(/\s*<rect width="64" height="64" fill="currentColor"\/>/, ""));
@@ -272,7 +281,11 @@ for (const [name, path] of Object.entries(LIBS)) cpSync(join(SITE, "node_modules
 
 write("index.html", fill(read(SITE, "pages/index.html"), {
   themes: JSON.stringify(themes()),
+  themeCount: themeCount(),
   head: head({ path: "index.html", title: "agent-vision", description: "Mande o trabalho para o Claude Code, o Codex, o Oh My Pi e o Antigravity por um lugar só, veja ao vivo o que cada um faz e revise antes de aceitar." }),
+}));
+write("loja.html", fill(read(SITE, "pages/loja.html"), {
+  head: head({ path: "loja.html", title: "Loja do agent-vision", description: "Temas, mascotes, plugins, servidores MCP, skills, presets e workflows para instalar no agent-vision com um clique." }),
 }));
 write("novidades.html", fill(read(SITE, "pages/novidades.html"), {
   head: head({ path: "novidades.html", title: "Novidades do agent-vision", description: "O que mudou em cada versão do agent-vision, com destaques, correções e avisos de atualização." }),

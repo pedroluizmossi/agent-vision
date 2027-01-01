@@ -23,8 +23,14 @@
 //!   (`Store::delete_project`).
 //! - Toda mudança publica [`BusMessage::ServicesChanged`]; o daemon usa
 //!   [`Manager::notify_services_changed`] para avisar das mudanças de estado de execução.
+//! - Quem está no core e precisa subir um serviço ou ler a saída dele (o assistente) pede ao daemon por [`ServiceRunner`].
 
 use std::path::{Component, Path, PathBuf};
+use std::pin::Pin;
+use std::sync::Arc;
+
+use serde_json::Value;
+
 use crate::paths;
 
 use chrono::Utc;
@@ -35,7 +41,33 @@ use crate::service_profiles::{self, ServiceSuggestion};
 
 use super::{Manager, ManagerError, Result};
 
+/// A resposta de uma ferramenta de serviço: o texto para o agent, ou o motivo de não ter dado.
+pub type ServiceReply = Pin<Box<dyn Future<Output = std::result::Result<String, String>> + Send>>;
+
+/// Quem roda os serviços: o daemon. O `manager` vem no pedido: **quem implementa não guarda um `Manager`**, que guarda a porta.
+pub trait ServiceRunner: Send + Sync {
+    /// `service_start`, `service_stop`, `service_restart` ou `service_logs` num serviço do `project`, como o usuário pediria.
+    fn call(&self, manager: &Manager, project: Uuid, tool: &'static str, arguments: Value) -> ServiceReply;
+    /// Como o serviço está agora: estado, porta e endereço.
+    fn state(&self, manager: &Manager, service: &ServiceConfig) -> Value;
+}
+
 impl Manager {
+    /// Liga quem roda os serviços.
+    pub fn set_service_runner(&self, runner: Arc<dyn ServiceRunner>) {
+        let _ = self.inner.service_runner.set(runner);
+    }
+
+    pub(super) async fn run_service_tool(&self, project: Uuid, tool: &'static str, arguments: Value) -> Result<String> {
+        let runner = self.inner.service_runner.get().ok_or_else(|| ManagerError::Invalid("quem roda os serviços não está no ar".into()))?;
+        runner.call(self, project, tool, arguments).await.map_err(ManagerError::Invalid)
+    }
+
+    /// Nulo sem quem os rode.
+    pub(super) fn service_state(&self, service: &ServiceConfig) -> Value {
+        self.inner.service_runner.get().map_or(Value::Null, |runner| runner.state(self, service))
+    }
+
     /// Serviços de um projeto, por nome; com `None`, de todos os projetos.
     pub fn services(&self, project_id: Option<Uuid>) -> Result<Vec<ServiceConfig>> {
         if let Some(id) = project_id {
@@ -126,6 +158,11 @@ impl Manager {
     /// Avisa os clientes que o estado de execução de algum serviço mudou (o daemon chama).
     pub fn notify_services_changed(&self) {
         self.publish(BusMessage::ServicesChanged);
+    }
+
+    /// Avisa que um comando executado pela conversa mudou. O daemon é o dono dos terminais.
+    pub fn notify_task_commands(&self, task_id: Uuid) {
+        self.publish(BusMessage::TaskCommands { task_id });
     }
 
     /// Avisa que as sugestões precisam reler os arquivos de um projeto após uma preparação.

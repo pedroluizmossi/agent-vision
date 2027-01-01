@@ -1,6 +1,6 @@
 // O menu de comandos de barra do campo da conversa: abre com a `/` no campo vazio ou pelo botão, e o escolhido vai
 // para o começo da mensagem, e fica entre os recentes desta CLI. A lista é a que a CLI informou (`lib/slash-commands.ts`).
-import { useMemo, useRef, useState, type Ref } from "react";
+import { useCallback, useMemo, useRef, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Command, CommandEmpty, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList } from "@ui-sdk/react/command";
 import { Popover, PopoverContent, PopoverTitle } from "@ui-sdk/react/popover";
@@ -19,23 +19,26 @@ function SlashCommandPicker({ agent, commands, open, onOpenChange, onPick, ancho
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
+  // A busca recomeça a cada abertura, inclusive na feita por código (a `/` digitada, o menu `+`).
+  const [shown, setShown] = useState(open);
+  if (shown !== open) {
+    setShown(open);
+    setQuery("");
+  }
   // O Codex tem estes como pedidos do servidor, sem descrição.
-  const known = (name: string) => (name === "compact" || name === "review" ? t(`composer.command.${name}`) : undefined);
+  const known = useCallback((name: string) => (name === "compact" || name === "review" ? t(`composer.command.${name}`) : undefined), [t]);
   // Lidos ao abrir: a ordem não muda com o menu na tela.
   const recent = useMemo(() => (open ? recentCommands(agent) : []), [agent, open]);
   const groups = useMemo(() => {
-    const { recent: used, commands: own, skills } = groupCommands(commands, recent, query);
+    const { recent: used, commands: own, skills } = groupCommands(commands, recent, query, (c) => c.description ?? known(c.name) ?? "");
     return [
       { id: "recent", label: t("composer.commandsRecent"), items: used },
       { id: "commands", label: t("composer.commandsOwn"), items: own },
       { id: "skills", label: t("composer.commandsSkills"), items: skills },
     ].filter((group) => group.items.length > 0);
-  }, [commands, recent, query, t]);
+  }, [commands, recent, query, known, t]);
   return (
-    <Popover open={open} onOpenChange={(next) => {
-      if (next) setQuery("");
-      onOpenChange(next);
-    }}>
+    <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverContent anchor={anchor} finalFocus={finalFocus} align="start" className="w-[min(34rem,90vw)]">
         <PopoverTitle className="sr-only">{t("composer.commands")}</PopoverTitle>
         <Command filter={false} onAction={(value) => onPick(value)} query={query} onQueryChange={setQuery}>

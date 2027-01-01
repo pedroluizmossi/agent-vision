@@ -153,6 +153,10 @@ function pan(view: NonNullable<View>, natural: Size, stage: Size): View {
 }
 
 const TOOL = "av-viewer-button";
+/** A imagem sem nome é salva com a extensão do que ela é. */
+const EXTENSIONS: Record<string, string> = { "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/svg+xml": "svg", "image/avif": "avif" };
+
+export const unnamedImage = (name: string, blob?: Blob | null) => `${name}.${EXTENSIONS[blob?.type ?? ""] ?? "png"}`;
 
 function Viewer({ images, at, onMove }: { images: ViewerImage[]; at: number; onMove: (at: number | null) => void }) {
   const { t } = useTranslation();
@@ -173,7 +177,7 @@ function Viewer({ images, at, onMove }: { images: ViewerImage[]; at: number; onM
   const fit = size && stage.width ? Math.min(1, stage.width / size.width, stage.height / size.height) : 1;
   const scale = view?.scale ?? fit;
   const count = t("transcript.toolImages.title", { n: at + 1, count: images.length });
-  const filename = image.name ?? (image.attachment ? attachmentLabel(image.attachment.name) : "imagem.png");
+  const filename = image.name ?? (image.attachment ? attachmentLabel(image.attachment.name) : unnamedImage(t("image.defaultName"), image.blob));
 
   useLayoutEffect(() => {
     const el = stageRef.current;

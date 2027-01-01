@@ -11,31 +11,35 @@ routes: ["/store"]
 
 # Loja
 
-A **Loja** (`#/store`, no cabeçalho) traz novidades para o agent-vision sem esperar uma versão nova do app. Ela tem oito tipos de pacote:
+A **Loja** (`#/store`, no cabeçalho) traz novidades para o agent-vision sem esperar uma versão nova do app. Ela tem nove tipos de pacote:
 
 | Tipo | O que muda | Onde você vê |
 | --- | --- | --- |
 | **Tema** | as cores do app, no modo claro e no escuro. Fontes, cantos e formas continuam como você escolheu | no app inteiro |
 | **Visual do Mundo** | as ilhas, as construções, o barco e o céu | no [Mundo](ao-vivo.md#mundo), na tela Ao vivo |
 | **Mascote** | o [companheiro do campo](tarefa.md#companheiro-no-campo) e os agents do Mundo | nas conversas e no Mundo |
+| **Ícone do app** | o ícone do cabeçalho, da janela e da bandeja. O do menu de aplicativos não muda | no app inteiro |
 | **Plugin** | acrescenta telas, ferramentas para os agents e outros recursos | depende do plugin; veja [Plugins](../plugins.md) |
 | **Servidor MCP** | dá aos agents as ferramentas de um serviço, como a documentação de bibliotecas do Context7 | em [Conexões](../conexoes.md) |
 | **Skill** | ensina os agents a fazer algo | na [biblioteca de skills](../conexoes.md#skills) |
 | **Preset** | um agent pronto para um tipo de trabalho | em [Presets](../presets-e-modelos.md) |
 | **Workflow** | uma sequência de passos com agents | em [Workflows](workflows.md) |
 
-Os três primeiros só mudam a aparência e não executam nada. O plugin é um programa, e por isso tem [regras próprias](#plugins). Os quatro últimos mudam o que
+Os quatro primeiros só mudam a aparência e não executam nada. O plugin é um programa, e por isso tem [regras próprias](#plugins). Os quatro últimos mudam o que
 os agents fazem, e você [lê antes de instalar](#servidores-mcp-skills-presets-e-workflows).
 
 ## Achar o que serve para você
 
 **Descobrir** abre com os destaques, as coleções, o que chegou por último e, embaixo, a loja inteira. Os botões do alto deixam só um tipo, e a busca procura pelo
-nome, pelo resumo e pelo autor.
+nome, pelo resumo, pelo autor e pelo tipo, com as palavras em qualquer ordem.
 
 Clique na imagem de um pacote para abrir a página dele: para que serve, os prints, um exemplo do resultado, o que ele pede e o que cada versão mudou. Num
 plugin, **Aparece em** diz em que lugares do app ele entra, como uma faixa na conversa ou uma página nas Configurações. **Voltar** leva para onde você estava.
 
 A loja não mostra estrelas nem número de downloads: não há um servidor nosso para contar.
+
+Para ver os pacotes sem o app, ou mandar o link de um para alguém, abra a [Loja no site](https://pedroluizmossi.github.io/agent-vision/loja.html). Ela lê o mesmo
+catálogo, mas não instala nada.
 
 ### Coleções
 
@@ -47,7 +51,7 @@ Uma coleção junta pacotes que funcionam bem juntos, como o **Kit de revisão**
    skill vale. Dá para deixar para depois.
 
 Se um não entrar, os outros ficam, e o botão tenta de novo só os que faltam. Uma coleção que só muda a aparência tem **Experimentar** no lugar de **Instalar**, e mostra tudo
-junto no app.
+junto no app. Se os pacotes são alternativas, como vários ícones, ela instala todos de uma vez, e você escolhe qual usar.
 
 Depois de instalada, a coleção não prende nada: cada pacote se atualiza e se remove sozinho.
 
@@ -67,7 +71,8 @@ Um plugin não tem **Experimentar**, porque isso rodaria o código dele antes de
 1. Clique na imagem do plugin. **O que ele pede** mostra, antes de baixar, se ele usa a rede, que permissões quer na API, o comando que executa e o que
    precisa estar no seu computador, como o Node.js.
 2. Clique em **Instalar**. Ele entra desligado, e a aprovação abre em seguida.
-3. Confira e ligue. Se fechar a aprovação, ele fica instalado e desligado, e **Ligar** continua em **Instalados** e na página dele.
+3. Confira e ligue. Se fechar a aprovação, ele fica instalado e desligado, e **Ligar** continua em **Instalados** e na página dele. O mesmo vale
+   se a aprovação não puder ser aberta na hora: o aviso diz para olhar em **Instalados**.
 
 Ali também aparece se ele está ligado, com **Desligar** e **Configurar**, que leva às Configurações, onde ficam as opções e os logs.
 
@@ -86,7 +91,7 @@ ele fala, e a chave que ele pede. Só depois o botão **Instalar** da leitura cr
 O que chega fica junto do que você já tem, e se edita do mesmo jeito. Nada age sozinho:
 
 - **Servidor MCP:** entra desligado, e a conexão abre em seguida. Escolha de onde vem a chave (o [cofre](../conexoes.md#cofre) ou uma variável do daemon), clique em
-  **Testar** e ligue. A loja nunca traz uma chave.
+  **Testar** e ligue. A loja nunca traz uma chave. Se não der para abrir a conexão na hora, o aviso diz onde ligá-la.
 - **Skill:** não vale em lugar nenhum. Na própria leitura, ou depois em **Configurações → Skills**, marque **Toda tarefa** ou **Terminal**.
 - **Preset:** aparece na lista e só roda quando você o escolhe. A CLI e o modelo são os do [nível](../niveis-de-modelo.md) que o trabalho pede.
 - **Workflow:** entra na sua biblioteca, parado.
@@ -106,16 +111,17 @@ ferramenta ou passou a tratar outra como leitura, ele volta desligado, para voc�
 ## O que está instalado
 
 **Instalados** lista o que está neste computador, com ou sem internet. **Usar** troca para o pacote, e a lixeira remove. Se ele estiver em
-uso, o app volta ao padrão: o tema Carbono, o visual Ilha ou nenhum companheiro.
+uso, o app volta ao padrão: o tema Carbono, o visual Ilha, nenhum companheiro ou a coruja do agent-vision.
 
 O que você instala aparece também junto das opções do app: os temas em **Configurações → Aparência → Tema e cor**, os visuais em **Visual do
 Mundo e do companheiro** e os mascotes em **Companheiro no campo da conversa** e **Mascote de cada CLI**. Ali dá para usar um mascote numa
-CLI só.
+CLI só. Os ícones ficam em **Ícone do app**, junto dos temas. Um ícone pode vir com um tema que combina com ele: **Usar**, na Loja, põe os dois, e em
+Configurações o botão **Usar também o tema** aparece ao escolher o ícone.
 
 ### Versões novas
 
 Um ponto no botão da Loja, no cabeçalho, avisa que há versão nova de algo que você instalou, e **Atualizar** aparece em **Instalados**. Em
-**Configurações → Extensões → Loja**, você desliga essa procura ou liga a atualização automática, que vale só para temas, visuais e mascotes.
+**Configurações → Extensões → Loja**, você desliga essa procura ou liga a atualização automática, que vale só para temas, visuais, mascotes e ícones.
 
 ## Quando algo não dá certo
 

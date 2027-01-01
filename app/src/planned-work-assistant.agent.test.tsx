@@ -50,7 +50,7 @@ test("refina na mesma sessão, protege edições manuais e só grava ao salvar",
   fireEvent.click(screen.getByRole("button", { name: "Novo item de trabalho" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Novo item de trabalho" }));
   const title = dialog.getByRole("textbox", { name: "Título" });
-  const question = dialog.getByRole("textbox", { name: "Mensagem para o assistente de planejamento" });
+  const question = await dialog.findByRole("textbox", { name: "Mensagem para o assistente de planejamento" });
   const sendButton = dialog.getByRole<HTMLButtonElement>("button", { name: "Enviar ao assistente" });
   fireEvent.input(title, { target: { value: "Buscar produtos" } });
   fireEvent.input(question, { target: { value: "Como detalhar a busca?" } });
@@ -135,7 +135,7 @@ test("envia anexos no primeiro turno e nos seguintes, sem perdê-los se o envio 
   const dialog = within(await screen.findByRole("dialog", { name: "Novo item de trabalho" }));
   const questionName = "Mensagem para o assistente de planejamento";
   const sendName = "Enviar ao assistente";
-  const question = dialog.getByRole<HTMLTextAreaElement>("textbox", { name: questionName });
+  const question = await dialog.findByRole<HTMLTextAreaElement>("textbox", { name: questionName });
   const sendButton = dialog.getByRole<HTMLButtonElement>("button", { name: sendName });
   const attachButton = dialog.getByRole<HTMLButtonElement>("button", { name: "Anexar arquivo" });
   await waitFor(() => expect(attachButton.disabled).toBe(false));

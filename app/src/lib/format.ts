@@ -2,6 +2,7 @@ import type { Task } from "@/api";
 import i18n from "@/lib/i18n";
 // O Codex no Windows manda `C:\\repo\\src\\a.rs`: o nome sai pela regra de caminhos (`lib/paths.ts`).
 import { basename } from "@/lib/paths";
+import { inputFiles } from "@/lib/work-summary";
 
 type LocaleFormatters = {
   locale: string;
@@ -73,8 +74,9 @@ export function duration(task: Pick<Task, "started_at" | "finished_at">, now: nu
 /** Intervalo em milissegundos, com décimos de segundo abaixo de 10 s (passos da linha do tempo). */
 export function elapsed(ms: number): string {
   const { hours, minutes, seconds, fractionalSeconds, milliseconds } = getFormatters();
-  const value = Math.max(0, ms);
-  if (value < 1000) return milliseconds.format(Math.round(value));
+  // Arredonda antes de escolher a unidade: 999,6 ms é 1 s, não "1.000 ms".
+  const value = Math.max(0, Math.round(ms));
+  if (value < 1000) return milliseconds.format(value);
   if (value < 10_000) return fractionalSeconds.format(Math.floor(value / 100) / 10);
   const s = Math.floor(value / 1000);
   if (s < 60) return seconds.format(s);
@@ -183,6 +185,15 @@ export function dateTimeShort(iso: string): string {
     : "—";
 }
 
+/**
+ * O instante local de um prazo. O que tem só o dia chega como meia-noite UTC (`2026-12-31T00:00:00Z`), que no Brasil
+ * ainda é a véspera: vale o dia escrito.
+ */
+export function dueInstant(iso: string): string {
+  const day = /^(\d{4})-(\d{2})-(\d{2})(?:T00:00:00(?:\.0+)?Z)?$/.exec(iso);
+  return day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])).toISOString() : iso;
+}
+
 /** O dia local de um instante ("30/09/2026"); data inválida fica vazia. */
 export function localDay(iso: string): string {
   const timestamp = Date.parse(iso);
@@ -273,6 +284,10 @@ export function toolSummary(input: unknown): string {
       if (typeof obj[key] === "string") return obj[key] as string;
     }
   }
+  // O patch em texto (`edit` do Oh My Pi, `apply_patch` das sessões do Codex) diz os arquivos nos cabeçalhos.
+  const files = inputFiles(input);
+  if (files.length === 1) return files[0]!;
+  if (files.length > 1) return files.map(basename).join(", ");
   return JSON.stringify(input);
 }
 
