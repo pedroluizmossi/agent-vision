@@ -44,8 +44,8 @@ Até 64 conexões. Pela CLI: `av connections` lista e `av connections test <nome
 
 ## Cofre
 
-Em **Configurações → Cofre → Novo segredo**, dê um nome como `jira_token`, cole o valor e confirme
-o nome. Também dá para criar o segredo durante o cadastro da conexão. Use letras, números, `_` ou
+Em **Configurações → Cofre → Novo segredo**, dê um nome como `jira_token` e cole o valor.
+Também dá para criar o segredo durante o cadastro da conexão. Use letras, números, `_` ou
 `-`, começando por letra, até 64 caracteres. Um nome composto tem três partes, como `equipe/api/teste`.
 O nome fica visível. Nunca cole a chave no nome.
 

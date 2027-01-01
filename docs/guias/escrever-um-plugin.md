@@ -55,7 +55,7 @@ O que vale para qualquer plugin, em qualquer linguagem:
   diz a saída.
 - **A API só alcança os escopos aprovados.** Peça em `permissions.scopes` só o que o plugin usa; fora deles a
   ponte responde `403`. Com `tasks:write`, ele cria tarefas, e a tela avisa que pode executar código.
-- **Nada de segredo na configuração:** o esquema recusa campo secreto. O usuário pode vincular [credenciais](../referencia/extensoes.md#credenciais) pelo token mestre. O daemon envia os valores em `initialize.credentials` pelo canal privado. Nunca os inclua em respostas ou logs.
+- **Nada de segredo na configuração:** o esquema recusa campo secreto. Declare os [segredos](../referencia/plugins.md#segredos) de que o plugin precisa: o usuário os preenche na tela, e cada um chega só a ele, em `AV_PLUGIN_<name>`. Nunca os inclua em respostas ou logs.
 
 ### TypeScript e Python
 
@@ -204,6 +204,15 @@ capabilities = ["speech"]
 
 [provides.speech]
 models = [{ id = "gpt-transcribe", label = "GPT Transcribe" }]
+
+[[secrets]]
+name = "OPENAI_API_KEY"
+label = "Chave da API da OpenAI"
+url = "https://platform.openai.com/api-keys"
+
+[[http]]
+host = "api.openai.com"
+secret = "OPENAI_API_KEY"
 ```
 
 `main.py`:
@@ -240,15 +249,12 @@ if __name__ == "__main__":
 ```
 
 1. Instale e ligue: `av plugin install ./transcricao` e `av plugin enable transcricao`.
-2. Em [Acessos e extensões](../referencia/extensoes.md#chamadas-com-credencial), libere o endereço com a sua chave. O daemon a põe no pedido, e o plugin não a vê:
-
-   ```json
-   {"http":[{"host":"api.openai.com","auth":{"source":{"from":"env","var":"OPENAI_API_KEY"}}}]}
-   ```
+2. Em **Configurações → Extensões → Plugins**, cole a chave no cartão do plugin. O daemon a põe em cada pedido a `api.openai.com`.
 
 3. Escolha **OpenAI · GPT Transcribe** em **Configurações → Conversa → Modelo do ditado**.
 
-Para um servidor no seu computador, troque `URL` por `http://127.0.0.1:<porta>/...` e libere `http://127.0.0.1:<porta>`, com ou sem `auth`.
+Para um servidor no seu computador, tire `[[secrets]]` e `[[http]]`, troque `URL` por `http://127.0.0.1:<porta>/...` e libere `http://127.0.0.1:<porta>` em
+[Acessos e extensões](../referencia/extensoes.md#chamadas-com-credencial).
 
 Para mostrar o texto durante a fala, declare `streaming = true` e atenda também `speech/start`, `speech/audio` e `speech/cancel`. Os campos e os limites estão
 em [Fala](../referencia/provedores.md#fala).

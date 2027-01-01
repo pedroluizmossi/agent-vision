@@ -141,7 +141,10 @@ pub(crate) fn plan(spec: &Checked, tool: &Path, layout: &Layout, features: Featu
     }
     push(&[&"--die-with-parent", &"--new-session", &"--cap-drop", &"ALL"]);
 
-    push(&[&"--clearenv"]);
+    // O bwrap já abre com o ambiente vazio (`Plan::into_command`): sem isto, o plugin herda só os segredos que o daemon puser ali.
+    if !spec.secret_env {
+        push(&[&"--clearenv"]);
+    }
     push(&[&"--setenv", &"PATH", &PATH]);
     push(&[&"--setenv", &"HOME", &spec.data_dir]);
     push(&[&"--setenv", &"TMPDIR", &"/tmp"]);

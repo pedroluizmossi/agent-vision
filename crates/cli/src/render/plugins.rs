@@ -147,6 +147,14 @@ pub fn plugin_permissions_for_host(m: &crate::plugin::ManifestView, changes: &[S
             plugin_autonomy_text(p.max_autonomy.as_deref().unwrap_or("read_only"))
         ));
     }
+    if !m.secrets.is_empty() {
+        let list: Vec<&str> = m.secrets.iter().map(|s| s.label.as_str()).collect();
+        out.push_str(&format!("Segredos que você preenche, só para ele: {}\n", list.join(", ")));
+    }
+    if !m.http.is_empty() {
+        let list: Vec<&str> = m.http.iter().map(|s| s.host.as_str()).collect();
+        out.push_str(&format!("Sites que o agent-vision chama por ele: {}\n", list.join(", ")));
+    }
     let c = &m.contributes;
     let mut offers = Vec::new();
     if c.events {

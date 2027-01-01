@@ -575,7 +575,7 @@ Só o token mestre. A API nunca devolve valores. Codifique as barras dos nomes c
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/vault` | `{keyring, secrets, missing}`. Cada nome tem datas, `used_by`, `defined` e `state` (`defined`, `missing`, `locked` ou `unavailable`). |
-| PUT | `/api/vault/{name}` | `{value, confirm_name}` cria ou troca o valor. O nome precisa coincidir (422). Até 8192 caracteres, sujeito ao limite do chaveiro. |
+| PUT | `/api/vault/{name}` | `{value}` cria ou troca o valor. Até 8192 caracteres, sujeito ao limite do chaveiro. |
 | DELETE | `/api/vault/{name}` | Remove o valor e responde `{name, used_by}`. Os vínculos continuam e ficam sem valor. |
 | GET | `/api/vault/{name}/history` | `{events: [{action, at}]}` com até 100 operações, da mais recente à mais antiga. |
 
@@ -711,6 +711,8 @@ ou recebe `config_changed` antes da resposta.
 | GET | `/api/plugins/{id}/diagnostics` | [Protocolo, métricas, fila e histórico](extensoes.md#diagnóstico) de um plugin aprovado. Só o token mestre. |
 | GET, PUT | `/api/plugin-usage` | Como estão os plugins ligados nas últimas 24 horas: `{keep_days, plugins: [{plugin, health, problem, limits, requests, http_requests, origins, failures, crashes, paused_until}]}`. `health`: `ok`, `attention`, `stopped`, `not_ready` (o serviço local não está instalado ou configurado) ou `unused`. `problem.kind`: `failing` (com `outcome`, `host` e `at`), `limit_low` ou `unstable`. `paused_until`: até quando as consultas automáticas esperam o limite do serviço renovar. O PUT recebe `{keep_days}`, de 0 a 90; `0` desliga e apaga. Só o token mestre. |
 | GET | `/api/diagnostics` | O uso de plugins e ferramentas para mandar junto de um relato de problema: `{version, system, generated_at, days, keep_days, plugins, tools}`. Conexões, plugins de fora, as ferramentas deles e domínios que não são públicos saem com apelidos. Só o token mestre. |
+| PUT, DELETE | `/api/plugins/{id}/secrets/{name}` | Grava (`{value}`, uma linha de até 8192 caracteres) ou apaga um [segredo](plugins.md#segredos) que o manifesto declara, e reinicia o plugin. Devolve o plugin, com os nomes preenchidos em `filled_secrets` e nunca o valor. Nome não declarado: `400`. Só o token mestre. |
+| DELETE | `/api/plugins/{id}/secrets` | Apaga os valores que o plugin não declara mais. Com a pasta já removida, todos. `204`. Só o token mestre. |
 | GET | `/api/plugins/{id}/logs` | As últimas 500 linhas do log do plugin, mais antigas primeiro: `[{at, stream, level?, line}]`. `stream` é `stderr` (saída de erro do processo), `plugin` (método `log`, com `level`) ou `host` (avisos do daemon: subiu, caiu, linha inválida, lote não confirmado). Vazio se ele nunca rodou desde que o daemon subiu; o histórico fica no arquivo `plugin-logs/<id>.log` ao lado do banco. |
 
 Plugin que não existe responde `404` com `code` `plugin_not_found`.

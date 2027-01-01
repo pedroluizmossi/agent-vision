@@ -75,6 +75,8 @@ A leitura é estrita: um campo que o daemon não conhece invalida o manifesto. O
 | `contributes.connections` | não | [Conexões MCP](../guias/conexoes.md) sugeridas: `[[contributes.connections]]` com `label`, `name`, `transport` e `credential` opcional, no formato de `POST /api/connections`. O diálogo de conexão nova começa preenchido, e nada é criado sem o usuário salvar. Até 10. Num plugin de fora, só `transport = { kind = "http", url = "…" }` e credencial em variável ou no cofre: um comando rodaria fora do sandbox. |
 | `provides` | não | O [provedor](provedores.md) que o plugin é: as capacidades que atende (itens, pull requests, CI...) e as regras de endereço. |
 | `rate_limit` | não | Em que cabeçalhos da resposta o serviço informa o limite de uso ([abaixo](#limite-de-uso-do-serviço)). |
+| `secrets` | não | [Os segredos](#segredos) que o usuário preenche para o plugin: `[[secrets]]`. Até 8. |
+| `http` | não | [Os sites](#segredos) que o daemon chama pelo plugin: `[[http]]`. Até 16. |
 | `permissions.network` | não | No sandbox do Linux, rede ligada ou desligada (padrão desligada). No Windows o AV não restringe a rede. Não existe lista de domínios: o sandbox não teria como aplicar. |
 | `permissions.scopes` | não | Escopos da API que o plugin usa ([abaixo](#escopos)). Escopo desconhecido invalida o manifesto. |
 | `permissions.max_autonomy` | não | `read_only` ou `full` (`edit`, de manifestos antigos, vale `full`): teto da autonomia das tarefas que o plugin cria ou continua. Só vale com `tasks:write` (padrão `read_only`); sem ele, é erro. |
@@ -149,7 +151,40 @@ O arquivo de `contributes.settings` é JSON (até 64 KiB) num formato fechado, n
 - `project_only`: `true` num campo que só faz sentido por projeto. Ele fica fora da configuração geral e vale na dos
   [projetos](extensoes.md).
 - **Campo secreto é recusado** (`"secret": true`, `"type": "password"` e afins): a configuração fica no
-  banco em texto claro e aparece na tela. Para autenticação, vincule [referências de credenciais](extensoes.md#credenciais) pelo token mestre.
+  banco em texto claro e aparece na tela. Para autenticação, declare [segredos](#segredos).
+
+## Segredos
+
+O plugin declara a chave de que precisa e os sites onde ela vai. O usuário a preenche na configuração do plugin.
+
+```toml
+[[secrets]]
+name = "API_KEY"
+label = "Chave da API"
+description = "Use uma chave só de leitura."
+url = "https://exemplo.com/chaves"
+
+[[http]]
+host = "api.exemplo.com"
+secret = "API_KEY"
+scheme = { header = "X-Api-Key" }
+```
+
+| Campo de `secrets` | Regra |
+| --- | --- |
+| `name` | Letras maiúsculas, números e `_`, começando por letra, até 64 caracteres. Não pode ser `ID` nem `API`. |
+| `label` | O nome do campo na tela. |
+| `description` | Opcional. Uma ajuda curta. |
+| `url` | Opcional. A página `https://` onde o usuário consegue o valor. |
+| `required` | `true` por padrão: sem o valor, o plugin não abre, e a chamada diz o que falta. |
+
+- **O processo recebe o valor em `AV_PLUGIN_<name>`**, como `AV_PLUGIN_API_KEY`. Um opcional sem valor não cria a variável. Gravar ou apagar reinicia o plugin.
+- **Só ele lê.** O valor fica no chaveiro do sistema, fora do [Cofre](../guias/conexoes.md#cofre). O manifesto não consegue pedir o segredo de outro plugin, do Cofre nem do
+  sistema.
+- **`http`** libera o site para o [`http/request`](provedores.md#chamadas-com-o-login-do-usuário) sem outra configuração. `host` é um domínio público exato, e `secret`, um dos
+  segredos declarados. `scheme` é `bearer` (o padrão), `basic` (o valor é `usuário:senha`) ou `{ header = "<nome>" }`. Sem `secret`, o pedido sai sem credencial.
+- **Um segredo ou um site novo pede nova aprovação.** Atualizar o plugin mantém os valores. Remover o plugin os apaga.
+- **O log do plugin** troca o valor por um aviso. Mesmo assim, não o escreva em respostas nem em arquivos.
 
 ## O processo
 
@@ -171,6 +206,7 @@ No Linux, o daemon abre o plugin dentro do sandbox ([Segurança](../conceitos/se
   | -------- | ----- |
   | `AV_PLUGIN_ID` | O `id` do plugin. |
   | `AV_PLUGIN_API` | A versão do protocolo (`1`). |
+  | `AV_PLUGIN_<name>` | O valor de cada [segredo](#segredos) preenchido. |
 
 - **Canais:** a entrada e a saída padrão são o JSON-RPC; a saída de erro vai para o log do plugin, linha a
   linha (cada linha até 16 KiB).

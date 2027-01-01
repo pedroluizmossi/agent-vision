@@ -76,7 +76,7 @@ test("cofre: mostra os usos em plugins e serviços", async () => {
   expect(within(item).getByText(/Usado por: plugin plataforma, serviço plataforma\/gh/)).toBeTruthy();
 });
 
-test("cofre: lista sem valor, define com o nome digitado e apaga mostrando os usos", async () => {
+test("cofre: lista sem valor, define o valor e apaga mostrando os usos", async () => {
   setupDaemon();
   const list = vi.spyOn(api, "vault").mockResolvedValue(overview([jira, dify]));
   const set = vi.spyOn(api, "setVaultSecret").mockImplementation(async (name) => ({ ...jira, name, created_at: now, defined: true }));
@@ -92,19 +92,17 @@ test("cofre: lista sem valor, define com o nome digitado e apaga mostrando os us
   // Com chaveiro, a variável que o substitui não aparece.
   expect(within(dialog).queryByText(/AV_VAULT_JIRA/)).toBeNull();
 
-  // Definir: o nome digitado errado não deixa salvar.
+  // Definir: sem valor não salva.
   fireEvent.click(within(missing).getByRole("button", { name: "Definir o valor de jira" }));
   const form = await screen.findByRole("dialog", { name: "Valor de jira" });
   // Quem vai usar aparece antes de trocar.
   expect(within(within(form).getByRole("list", { name: "Quem vai usar:" })).getByText("conexão jira")).toBeTruthy();
-  fireEvent.input(within(form).getByLabelText("Valor"), { target: { value: SECRET } });
-  fireEvent.input(within(form).getByRole("textbox", { name: "Digite o nome para confirmar" }), { target: { value: "Jira" } });
   expect(within(form).getByRole("button", { name: "Salvar" })).toHaveProperty("disabled", true);
-  fireEvent.input(within(form).getByRole("textbox", { name: "Digite o nome para confirmar" }), { target: { value: "jira" } });
+  fireEvent.input(within(form).getByLabelText("Valor"), { target: { value: SECRET } });
   list.mockResolvedValue(overview([{ ...jira, created_at: now, defined: true }, dify]));
   const saved = await agent.act({ steps: [{ ref: "Salvar", action: "press" }] });
   expect(saved.ok, saved.error?.message).toBe(true);
-  await waitFor(() => expect(set).toHaveBeenCalledWith("jira", SECRET, "jira"));
+  await waitFor(() => expect(set).toHaveBeenCalledWith("jira", SECRET));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Valor de jira" })).toBeNull());
   const updated = await within(dialog).findByRole("listitem", { name: "jira" });
   await within(updated).findByText("definido");
@@ -140,9 +138,8 @@ test("cofre: valida nome e mostra erro de gravação", async () => {
   expect(within(form).getByText("Nome inválido.")).toBeTruthy();
   fireEvent.input(within(form).getByRole("textbox", { name: "Nome" }), { target: { value: "github" } });
   fireEvent.input(within(form).getByLabelText("Valor"), { target: { value: SECRET } });
-  fireEvent.input(within(form).getByRole("textbox", { name: "Digite o nome para confirmar" }), { target: { value: "github" } });
   fireEvent.click(within(form).getByRole("button", { name: "Salvar" }));
-  await waitFor(() => expect(set).toHaveBeenCalledWith("github", SECRET, "github"));
+  await waitFor(() => expect(set).toHaveBeenCalledWith("github", SECRET));
   expect((await within(form).findByRole("alert")).textContent).toContain("acesso negado");
 });
 

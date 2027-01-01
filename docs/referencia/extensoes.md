@@ -4,6 +4,8 @@ Com o token mestre, leia a política em `/api/plugins/{id}/extensions` e envie o
 
 ## Credenciais
 
+Para uma chave só do plugin, prefira os [segredos do manifesto](plugins.md#segredos), que o usuário preenche na tela. Use estas referências para uma chave que já está em outro lugar ou para restringir por projeto.
+
 Exemplo de política para um plugin de confiança que precisa autenticar no GitHub.
 
 ```json

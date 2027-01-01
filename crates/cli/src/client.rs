@@ -863,6 +863,12 @@ impl Client {
         self.get(&format!("/plugins/{}/logs", encode(id))).await
     }
 
+    /// Apaga do chaveiro os segredos que um plugin removido tinha.
+    pub async fn forget_plugin_secrets(&self, id: &str) -> anyhow::Result<()> {
+        let request = self.http().delete(format!("{}/plugins/{}/secrets", self.base, encode(id)));
+        check(request.send().await.map_err(|e| self.connect_error(e))?).await.map(|_| ())
+    }
+
     /// Aceita o UUID completo ou um prefixo único (como no `docker ps`).
     pub async fn resolve(&self, id_or_prefix: &str) -> anyhow::Result<Uuid> {
         if let Ok(id) = id_or_prefix.parse() {

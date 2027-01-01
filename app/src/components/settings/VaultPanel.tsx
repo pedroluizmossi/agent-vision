@@ -153,17 +153,15 @@ export function SecretDialog({ name, onClose, onSaved }: { onSaved?: (name: stri
   const vault = useVault(name !== undefined);
   const [newName, setNewName] = useState("");
   const [value, setValue] = useState("");
-  const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
   const target = name ?? newName.trim();
   const nameOk = target !== "" && validVaultName(target);
-  const valid = nameOk && value.trim() !== "" && confirm === target;
+  const valid = nameOk && value.trim() !== "";
   const uses = vault.data?.secrets.find((s) => s.name === target)?.used_by ?? [];
 
   const close = () => {
     setNewName("");
     setValue("");
-    setConfirm("");
     setError(null);
     save.reset();
     onClose();
@@ -172,7 +170,7 @@ export function SecretDialog({ name, onClose, onSaved }: { onSaved?: (name: stri
     if (!valid || save.isPending) return;
     setError(null);
     try {
-      await save.mutateAsync({ name: target, value, confirmName: confirm });
+      await save.mutateAsync({ name: target, value });
       onSaved?.(target);
       toast.success(t("vault.saved", { name: target }));
       close();
@@ -221,11 +219,6 @@ export function SecretDialog({ name, onClose, onSaved }: { onSaved?: (name: stri
           <Field>
             <FieldLabel>{t("vault.dialog.value")}</FieldLabel>
             <Input type="password" value={value} onChange={(e) => setValue(e.currentTarget.value)} autoComplete="new-password" spellCheck={false} />
-          </Field>
-          <Field>
-            <FieldLabel>{t("vault.dialog.confirm")}</FieldLabel>
-            <Input value={confirm} onChange={(e) => setConfirm(e.currentTarget.value)} autoComplete="off" spellCheck={false} className="font-mono" />
-            <FieldDescription>{t("vault.dialog.confirmHint", { name: target || "…" })}</FieldDescription>
           </Field>
           {error && <p role="alert" className="text-failed text-sm break-words">{error}</p>}
           <div className="flex justify-end gap-2">

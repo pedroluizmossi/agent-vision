@@ -15,6 +15,7 @@ use serde_json::{Map, Value, json};
 
 use super::{ApiError, ApiResult, manager_error, off_runtime};
 use crate::AppState;
+use crate::plugins::host::SecretError;
 use crate::plugins::registry::EnableRequest;
 use crate::plugins::{PluginError, PluginInfo};
 
@@ -30,6 +31,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/plugins/{id}/restart", post(restart))
         .route("/api/plugins/{id}/config", get(config).put(save_config))
         .route("/api/plugins/{id}/logs", get(logs))
+        .route("/api/plugins/{id}/secrets", axum::routing::delete(forget_secrets))
+        .route("/api/plugins/{id}/secrets/{name}", axum::routing::put(set_secret).delete(delete_secret))
         .route("/api/plugin-usage", get(usage).put(set_usage))
         .route("/api/diagnostics", get(diagnostics_export))
 }
@@ -182,7 +185,13 @@ async fn enable(State(s): State<AppState>, Path(id): Path<String>, Json(body): J
     if let Some(why) = s.packages.revoked_plugin(&id).await {
         return Err(PluginError::Revoked(why).into());
     }
-    change(&s, move |registry, manager| registry.enable(manager, &id, body)).await
+    let plugin = id.clone();
+    let info = change(&s, move |registry, manager| registry.enable(manager, &id, body)).await?;
+    // A versão aprovada pode pedir menos segredos do que a anterior.
+    if let Err(e) = s.plugin_hosts.forget_leftover_secrets(&plugin).await {
+        tracing::warn!("plugins: segredos que {plugin} não usa mais ficaram no chaveiro: {e}");
+    }
+    Ok(info)
 }
 
 async fn disable(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<PluginInfo>> {
@@ -214,6 +223,50 @@ async fn save_config(State(s): State<AppState>, Path(id): Path<String>, Json(val
     // O plugin rodando recebe `config_changed`.
     s.plugin_hosts.sync().await;
     Ok(Json(config).into_response())
+}
+
+impl From<SecretError> for ApiError {
+    fn from(e: SecretError) -> Self {
+        match e {
+            SecretError::Plugin(e) => e.into(),
+            SecretError::Vault(e) => super::vault::vault_error(e),
+        }
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SecretInput {
+    value: String,
+}
+
+/// O valor de um segredo que o plugin declarou. Nenhuma resposta o traz, nem a de um corpo malformado.
+async fn set_secret(State(s): State<AppState>, Path((id, name)): Path<(String, String)>, body: axum::body::Bytes) -> ApiResult<Json<PluginInfo>> {
+    let bad = |why: &str| ApiError::from(super::error(StatusCode::BAD_REQUEST, why));
+    let input: SecretInput = serde_json::from_slice(&body).map_err(|_| bad("corpo inválido: envie {value}"))?;
+    let value = input.value.trim();
+    // Ele vai numa variável de ambiente e num cabeçalho HTTP.
+    if value.is_empty() || value.chars().count() > super::vault::MAX_VALUE_CHARS || value.chars().any(char::is_control) {
+        return Err(bad("o valor precisa ser uma linha só, sem caracteres de controle"));
+    }
+    s.plugin_hosts.set_secret(&id, &name, Some(value.to_owned())).await?;
+    plugin_info(&s, id).await
+}
+
+async fn delete_secret(State(s): State<AppState>, Path((id, name)): Path<(String, String)>) -> ApiResult<Json<PluginInfo>> {
+    s.plugin_hosts.set_secret(&id, &name, None).await?;
+    plugin_info(&s, id).await
+}
+
+/// Apaga o que o plugin não declara mais. O `av plugin rm` chama depois de apagar a pasta, e aí vão todos.
+async fn forget_secrets(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult<StatusCode> {
+    s.plugin_hosts.forget_leftover_secrets(&id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn plugin_info(s: &AppState, id: String) -> ApiResult<Json<PluginInfo>> {
+    let info = blocking(s, move |registry, manager| registry.get(manager, &id)).await?;
+    Ok(Json(with_runtime(s, info)))
 }
 
 /// As últimas linhas do log do plugin (memória do hospedeiro; vazio se ele nunca rodou).

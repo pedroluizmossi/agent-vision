@@ -1,7 +1,7 @@
 //! `http/request`: o pedido HTTP(S) que o daemon faz pelo plugin, com a credencial que o plugin não vê (ADR 0071).
 //!
-//! - **Só os destinos liberados.** De um plugin oficial, os domínios que ele declara; dos outros, a lista `http` que o usuário
-//!   aprovou em Acessos e extensões. Aceita HTTPS na porta padrão (`api.exemplo.com`) ou HTTP em loopback com porta explícita
+//! - **Só os destinos liberados.** De um plugin oficial, os domínios que ele declara; dos outros, os do manifesto (`[[http]]`), que o
+//!   usuário aprova ao ligar, e a lista `http` que ele escreveu em Acessos e extensões, que vale primeiro. Aceita HTTPS na porta padrão (`api.exemplo.com`) ou HTTP em loopback com porta explícita
 //!   (`http://127.0.0.1:49374`, `http://localhost:49374`, `http://[::1]:49374`), sempre sem usuário na URL.
 //! - **O plugin não escolhe credencial nem cabeçalho de identidade** ([`header_allowed`]).
 //! - **Redirecionamento só para o mesmo host** ([`follows`]): a credencial nunca segue para outro lugar. Um `GET` segue qualquer um;
@@ -97,23 +97,47 @@ pub(crate) fn grant_key(url: &Url) -> String {
     }
 }
 
+fn is_domain(host: &str) -> bool {
+    let label = |l: &str| !l.is_empty() && l.len() <= 63 && l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    host.len() <= 253 && host.contains('.') && host.split('.').all(label) && host.parse::<std::net::IpAddr>().is_err()
+}
+
+impl Scheme {
+    fn check(&self) -> Result<(), String> {
+        match self {
+            Scheme::Header(name) if HeaderName::from_bytes(name.as_bytes()).is_err() || matches!(name.to_ascii_lowercase().as_str(), "host" | "content-length" | "transfer-encoding" | "connection") => {
+                Err("cabeçalho de credencial inválido em `http`".into())
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Os sites que o manifesto declara. Só domínios públicos: um serviço desta máquina, quem libera é o usuário.
+pub fn validate_sites(sites: &[super::manifest::Site]) -> Result<(), String> {
+    if sites.len() > MAX_GRANTS {
+        return Err(format!("`http` aceita até {MAX_GRANTS} sites"));
+    }
+    for site in sites {
+        if !is_domain(&site.host) {
+            return Err(format!("site inválido em `http`: {} (use o domínio exato, em minúsculas)", super::manifest::clip(&site.host, 64)));
+        }
+        site.scheme.check()?;
+    }
+    Ok(())
+}
+
 pub fn validate(grants: &mut [Grant]) -> Result<(), String> {
     if grants.len() > MAX_GRANTS {
         return Err(format!("`http` aceita até {MAX_GRANTS} domínios"));
     }
     for grant in grants {
-        let label = |l: &str| !l.is_empty() && l.len() <= 63 && l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-        let domain = grant.host.len() <= 253 && grant.host.contains('.') && grant.host.split('.').all(label) && grant.host.parse::<std::net::IpAddr>().is_err();
-        if !domain && !is_local_origin(&grant.host) {
+        if !is_domain(&grant.host) && !is_local_origin(&grant.host) {
             return Err("domínio inválido em `http`: use o nome exato em minúsculas ou `http://127.0.0.1:<porta>`".into());
         }
         if let Some(auth) = &mut grant.auth {
             auth.source = av_core::connections::validate_credential_source(&auth.source)?;
-            if let Scheme::Header(name) = &auth.scheme
-                && (HeaderName::from_bytes(name.as_bytes()).is_err() || matches!(name.to_ascii_lowercase().as_str(), "host" | "content-length" | "transfer-encoding" | "connection"))
-            {
-                return Err("cabeçalho de credencial inválido em `http`".into());
-            }
+            auth.scheme.check()?;
         }
     }
     Ok(())
@@ -128,6 +152,20 @@ pub(crate) fn basic(user: &str, password: &str) -> String {
 pub(crate) struct Credential {
     pub header: String,
     pub value: Authorization,
+}
+
+impl Credential {
+    pub fn new(scheme: &Scheme, value: &str) -> Self {
+        let header = |header: &str, value: String| Self { header: header.to_owned(), value: Authorization(value) };
+        match scheme {
+            Scheme::Bearer => header("authorization", format!("Bearer {value}")),
+            Scheme::Basic => {
+                let (user, password) = value.split_once(':').unwrap_or(("", value));
+                header("authorization", basic(user, password))
+            }
+            Scheme::Header(name) => header(name, value.to_owned()),
+        }
+    }
 }
 
 /// O que o plugin pede.

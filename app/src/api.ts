@@ -960,6 +960,19 @@ export interface PluginManifest {
   /** O provedor que o plugin é, e o que ele atende. */
   provides?: { provider: IntegrationProvider; label: string; capabilities: Capability[] };
   permissions: PluginPermissions;
+  /** Os segredos que o usuário preenche, lidos só por este plugin. */
+  secrets?: PluginSecret[];
+  /** Os sites que o daemon chama por ele, com o segredo que vai em cada um. */
+  http?: { host: string; secret?: string }[];
+}
+
+export interface PluginSecret {
+  name: string;
+  label: string;
+  description?: string;
+  /** Onde o usuário consegue o valor. */
+  url?: string;
+  required: boolean;
 }
 
 export interface PluginApproval extends PluginPermissions {
@@ -1052,6 +1065,8 @@ export interface PluginInfo {
   dir: string;
   manifest?: PluginManifest;
   has_settings: boolean;
+  /** Os segredos do manifesto que já têm valor. O valor nunca vem. */
+  filled_secrets?: string[];
   /** Já vem com o app: sem pasta, aprovação nem extensões. */
   embedded?: boolean;
   enabled: boolean;
@@ -1809,9 +1824,9 @@ export const api = {
   connectionUsage: (days: number) => request<ConnectionUsage>(`/connections/usage?days=${days}`),
   vault: () => request<VaultOverview>("/vault"),
   vaultHistory: (name: string) => request<{ events: VaultEvent[] }>(`/vault/${encodeURIComponent(name)}/history`),
-  /** Define ou troca o valor; `confirmName` é o nome digitado pela pessoa (o daemon recusa se não conferir). */
-  setVaultSecret: (name: string, value: string, confirmName: string) =>
-    request<VaultEntry>(`/vault/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ value, confirm_name: confirmName }) }),
+  /** Define ou troca o valor. */
+  setVaultSecret: (name: string, value: string) =>
+    request<VaultEntry>(`/vault/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ value }) }),
   deleteVaultSecret: (name: string) =>
     request<{ name: string; used_by: VaultUse[] }>(`/vault/${encodeURIComponent(name)}`, { method: "DELETE" }),
   skills: () => request<Skill[]>("/skills"),
@@ -1874,6 +1889,10 @@ export const api = {
   pluginConfig: (id: string) => request<PluginConfig>(`/plugins/${encodeURIComponent(id)}/config`),
   savePluginConfig: (id: string, values: Record<string, unknown>) =>
     request<PluginConfig>(`/plugins/${encodeURIComponent(id)}/config`, { method: "PUT", body: JSON.stringify(values) }),
+  setPluginSecret: (id: string, name: string, value: string) =>
+    request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ value }) }),
+  deletePluginSecret: (id: string, name: string) =>
+    request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}`, { method: "DELETE" }),
   pluginLogs: (id: string) => request<PluginLogLine[]>(`/plugins/${encodeURIComponent(id)}/logs`),
   benchmarks: () => request<BenchmarkSnapshot>("/benchmarks"),
   saveBenchmarkSource: (provider: IntegrationProvider) =>

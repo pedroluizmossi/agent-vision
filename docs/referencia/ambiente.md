@@ -161,6 +161,7 @@ O processo de um plugin não recebe nenhuma variável do daemon: só `PATH`, `HO
 | -------- | --------- |
 | `AV_PLUGIN_ID` | O `id` do plugin. |
 | `AV_PLUGIN_API` | A versão do protocolo entre daemon e plugin (`1`). |
+| `AV_PLUGIN_<name>` | O valor de um [segredo](plugins.md#segredos) que o plugin declara. |
 
 ### Só de teste
 

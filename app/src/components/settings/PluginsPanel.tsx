@@ -18,11 +18,13 @@ import { type PluginInfo, type PluginManifest, type PluginRuntime, type PluginSt
 import { StoreLink } from "./custom";
 import { PluginConfigForm } from "./PluginConfigForm";
 import { PluginExtensions } from "./PluginExtensions";
+import { PluginSecrets } from "./PluginSecrets";
 import { PluginHealth, PluginUsageDays } from "./PluginHealth";
 import { cx } from "@/lib/cx";
 import { useSystem } from "@/lib/daemon";
 import { dateTime } from "@/lib/format";
 import {
+  missingPluginSecrets,
   runsCode,
   scopeLabel,
   useApiScopes,
@@ -123,18 +125,22 @@ function PluginCard({ plugin }: { plugin: PluginInfo }) {
   const { t } = useTranslation();
   const error = usePluginOpError(plugin.id);
   const target = { kind: "plugin" as const, plugin };
-  const [open, setOpen] = useState<"config" | "logs" | "extensions" | null>(null);
+  // `undefined`: a pessoa ainda não escolheu. Ligado e sem um segredo obrigatório, o cartão já abre onde se preenche.
+  const [chosen, setOpen] = useState<"config" | "logs" | "extensions" | null | undefined>(undefined);
+  const missing = plugin.status === "enabled" ? missingPluginSecrets(plugin) : [];
+  const open = chosen === undefined ? (missing.length > 0 ? "config" : null) : chosen;
+  const configurable = plugin.has_settings || !!plugin.manifest?.secrets?.length;
   const manifest = plugin.manifest;
   const name = manifest?.name ?? plugin.id;
   const provider = plugin.embedded ? manifest?.provides?.provider : undefined;
-  const toggle = (panel: "config" | "logs" | "extensions") => setOpen((current) => (current === panel ? null : panel));
+  const toggle = (panel: "config" | "logs" | "extensions") => setOpen(open === panel ? null : panel);
   return (
     <RowMenu disabled={!manifest} items={<>
       {plugin.status === "enabled" ? <>
         <MenuItem onSelect={() => toggle("extensions")}>{t("plugins.extensions")}</MenuItem>
         <ActionMenuItem id="plugins.restart" target={target}>{t("plugins.restart")}</ActionMenuItem>
       </> : <ActionMenuItem id="plugins.approve" target={target} />}
-      {plugin.has_settings && <MenuItem onSelect={() => toggle("config")}>{t("plugins.settings")}</MenuItem>}
+      {configurable && <MenuItem onSelect={() => toggle("config")}>{t("plugins.settings")}</MenuItem>}
       <MenuItem onSelect={() => toggle("logs")}>{t("plugins.logs")}</MenuItem>
       <ActionMenuItem id="plugins.disable" target={target}>{t("plugins.disable")}</ActionMenuItem>
     </>}><li
@@ -179,7 +185,13 @@ function PluginCard({ plugin }: { plugin: PluginInfo }) {
           <span>{t("plugins.contentChanged")}</span>
         </p>
       )}
-      {plugin.status === "enabled" && (plugin.runtime === "blocked" || plugin.runtime === "crashed") && (
+      {missing.length > 0 && (
+        <p role="alert" className="text-failed flex items-start gap-1.5 text-sm">
+          <AlertTriangleIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+          <span>{t("plugins.secrets.missing", { list: missing.map((s) => s.label).join(", ") })}</span>
+        </p>
+      )}
+      {plugin.status === "enabled" && missing.length === 0 && (plugin.runtime === "blocked" || plugin.runtime === "crashed") && (
         <p role="alert" className="text-failed flex items-start gap-1.5 text-sm">
           <AlertTriangleIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
           <span className="break-words whitespace-pre-line">
@@ -205,7 +217,7 @@ function PluginCard({ plugin }: { plugin: PluginInfo }) {
           {plugin.status === "needs_approval" && (
             <ActionButton id="plugins.disable" target={target} />
           )}
-          {plugin.has_settings && (
+          {configurable && (
             <Button aria-expanded={open === "config"} onClick={() => toggle("config")}>
               {t("plugins.settings")}
             </Button>
@@ -217,7 +229,8 @@ function PluginCard({ plugin }: { plugin: PluginInfo }) {
       )}
       {error && <p role="alert" className="text-failed text-sm">{error.message}</p>}
       {open === "extensions" && plugin.status === "enabled" && <PluginExtensions id={plugin.id} embedded={plugin.embedded} suggestions={plugin.manifest?.contributes.actions} />}
-      {open === "config" && <PluginConfigForm id={plugin.id} name={name} active={plugin.status === "enabled"} provider={provider} />}
+      {open === "config" && <PluginSecrets plugin={plugin} />}
+      {open === "config" && plugin.has_settings && <PluginConfigForm id={plugin.id} name={name} active={plugin.status === "enabled"} provider={provider} />}
       {open === "logs" && <PluginLogs id={plugin.id} name={name} />}
     </li></RowMenu>
   );
@@ -359,6 +372,23 @@ export function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null;
                 <>
                   <dt className="text-muted-fg">{t("plugins.approve.maxAutonomy")}</dt>
                   <dd>{t(`task.autonomy.${permissions.max_autonomy}`)}</dd>
+                </>
+              )}
+
+              {!!manifest.secrets?.length && (
+                <>
+                  <dt className="text-muted-fg">{t("plugins.approve.secrets")}</dt>
+                  <dd className="flex flex-col">
+                    {manifest.secrets.map((s) => <span key={s.name}>{s.label}</span>)}
+                    <span className="text-muted-fg text-xs">{t("plugins.approve.secretsHelp")}</span>
+                  </dd>
+                </>
+              )}
+
+              {!!manifest.http?.length && (
+                <>
+                  <dt className="text-muted-fg">{t("plugins.approve.sites")}</dt>
+                  <dd className="break-all">{manifest.http.map((site) => site.host).join(", ")}</dd>
                 </>
               )}
 

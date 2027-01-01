@@ -51,6 +51,9 @@ pub struct SandboxSpec {
     /// As únicas variáveis que o plugin recebe (além de `PATH`, `HOME` e `TMPDIR`, que o sandbox
     /// define e que por isso não podem vir aqui).
     pub env: Vec<(String, String)>,
+    /// Quem abre o processo ainda vai pôr segredos no ambiente dele (`Command::env`). Por `env` eles iriam nos argumentos do
+    /// bwrap, que qualquer processo da máquina lê.
+    pub secret_env: bool,
 }
 
 /// Se o sandbox funciona nesta máquina.
@@ -183,6 +186,7 @@ pub(crate) struct Checked {
     pub command: Vec<String>,
     pub network: bool,
     pub env: Vec<(String, String)>,
+    pub secret_env: bool,
 }
 
 /// Confere a spec contra o disco: pastas existentes e canônicas, fora do `HOME` inteiro, e o
@@ -216,6 +220,7 @@ fn check(spec: &SandboxSpec, roots: &[PathBuf]) -> anyhow::Result<Checked> {
         command: spec.command.clone(),
         network: spec.network,
         env: spec.env.clone(),
+        secret_env: spec.secret_env,
     })
 }
 
@@ -360,6 +365,7 @@ impl ProbeDirs {
             command,
             network: false,
             env: Vec::new(),
+            secret_env: false,
         }
     }
 }
@@ -384,7 +390,7 @@ mod tests {
         std::fs::create_dir_all(&data_dir).unwrap();
         let program = std::env::current_exe().unwrap().canonicalize().unwrap();
         let command = vec![program.to_str().unwrap().to_owned()];
-        let spec = SandboxSpec { plugin_dir, data_dir, command, network: false, env: Vec::new() };
+        let spec = SandboxSpec { plugin_dir, data_dir, command, network: false, env: Vec::new(), secret_env: false };
         let cmd = host_command(&spec, true).unwrap();
         assert!(cmd.as_std().get_envs().any(|(key, value)| key == "PYTHONDONTWRITEBYTECODE" && value.is_some_and(|v| v == "1")));
     }
@@ -396,6 +402,7 @@ mod tests {
             command: vec!["/usr/bin/node".into(), "/dados/plugins/x/main.js".into()],
             network,
             env: vec![("AV_PLUGIN".into(), "x".into())],
+            secret_env: false,
         }
     }
 
@@ -577,6 +584,7 @@ mod tests {
                 command,
                 network: false,
                 env: vec![("AV_PLUGIN_VAR".into(), "valor".into())],
+                secret_env: false,
             }
         }
     }

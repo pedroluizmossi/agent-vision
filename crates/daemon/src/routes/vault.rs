@@ -2,8 +2,7 @@
 //!
 //! **Tudo aqui é só do token mestre** (nenhuma linha na tabela de escopos): o valor vira a credencial de
 //! conexões que rodam como o usuário. **Nenhuma resposta traz valor**; o corpo do `PUT` é lido à mão para
-//! nem a mensagem de um corpo malformado repetir o que veio nele. Definir exige `confirm_name` igual ao nome
-//! (a pessoa digita o nome), senão `422`. Trocar ou apagar um segredo esquece a credencial guardada e fecha o
+//! nem a mensagem de um corpo malformado repetir o que veio nele. Trocar ou apagar um segredo esquece a credencial guardada e fecha o
 //! processo stdio das conexões que o usam, para o próximo uso ler o valor novo. O histórico de cada nome
 //! (`GET /api/vault/{name}/history`) traz só a ação e a hora.
 //!
@@ -24,7 +23,7 @@ use crate::AppState;
 use crate::vault::{self, VaultError};
 
 /// Teto do valor de um segredo, em caracteres.
-const MAX_VALUE_CHARS: usize = 8192;
+pub(super) const MAX_VALUE_CHARS: usize = 8192;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -56,18 +55,13 @@ async fn list(State(s): State<AppState>) -> ApiResult {
 #[serde(deny_unknown_fields)]
 struct SetInput {
     value: String,
-    /// O nome digitado pela pessoa: precisa ser igual ao do caminho.
-    confirm_name: String,
 }
 
 /// Define ou troca o valor. Responde a entrada do segredo, sem o valor.
 async fn set(State(s): State<AppState>, Path(name): Path<String>, body: Bytes) -> ApiResult {
     // Sem repetir o motivo do serde: ele pode citar um pedaço do valor.
     let input: SetInput = serde_json::from_slice(&body)
-        .map_err(|_| super::error(StatusCode::BAD_REQUEST, "corpo inválido: envie {value, confirm_name}"))?;
-    if input.confirm_name != name {
-        return Err(coded(StatusCode::UNPROCESSABLE_ENTITY, "confirm_name", "o nome digitado não confere com o do segredo").into());
-    }
+        .map_err(|_| super::error(StatusCode::BAD_REQUEST, "corpo inválido: envie {value}"))?;
     if input.value.chars().count() > MAX_VALUE_CHARS {
         return Err(coded(StatusCode::BAD_REQUEST, "invalid", &format!("o valor passa de {MAX_VALUE_CHARS} caracteres")).into());
     }
@@ -117,7 +111,7 @@ fn coded(status: StatusCode, code: &str, message: &str) -> Response {
 }
 
 /// O erro do cofre na resposta. As mensagens nunca levam valor ([`VaultError`]).
-fn vault_error(error: VaultError) -> ApiError {
+pub(super) fn vault_error(error: VaultError) -> ApiError {
     let (status, code) = match &error {
         VaultError::InvalidName(_) | VaultError::EmptyValue | VaultError::NulValue => (StatusCode::BAD_REQUEST, "invalid"),
         VaultError::Missing(_) => (StatusCode::NOT_FOUND, "vault_not_found"),
@@ -186,11 +180,11 @@ mod tests {
         assert_eq!(body["secrets"][0]["defined"], false);
         assert_eq!(body["secrets"][0]["used_by"], json!([{ "kind": "connection", "name": "jira" }]));
 
-        let (status, entry) = call(&app, Method::PUT, "/api/vault/jira", Some(json!({ "value": VALUE, "confirm_name": "jira" }))).await;
+        let (status, entry) = call(&app, Method::PUT, "/api/vault/jira", Some(json!({ "value": VALUE }))).await;
         assert_eq!(status, 200, "{entry}");
         assert_eq!(entry["defined"], true);
         assert!(entry["created_at"].is_string());
-        call(&app, Method::PUT, "/api/vault/loja%2Fdify%2Fapi_key", Some(json!({ "value": VALUE, "confirm_name": "loja/dify/api_key" }))).await;
+        call(&app, Method::PUT, "/api/vault/loja%2Fdify%2Fapi_key", Some(json!({ "value": VALUE }))).await;
 
         let (_, body) = call(&app, Method::GET, "/api/vault", None).await;
         assert_eq!(body["missing"], json!([]));
@@ -201,18 +195,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn put_sem_confirmacao_e_recusado() {
+    async fn put_invalido_e_recusado() {
         let app = app();
-        let (status, body) = call(&app, Method::PUT, "/api/vault/jira", Some(json!({ "value": VALUE, "confirm_name": "Jira" }))).await;
-        assert_eq!((status, body["code"].as_str()), (422, Some("confirm_name")));
-        let (status, _) = call(&app, Method::PUT, "/api/vault/jira", Some(json!({ "value": VALUE }))).await;
-        assert_eq!(status, 400, "sem confirm_name");
         // Um corpo malformado não repete o que veio nele (a checagem do valor fica no `call`).
-        let (status, _) = call(&app, Method::PUT, "/api/vault/jira", Some(json!({ "value": [VALUE], "confirm_name": "jira" }))).await;
+        let (status, _) = call(&app, Method::PUT, "/api/vault/jira", Some(json!({ "value": [VALUE] }))).await;
         assert_eq!(status, 400);
-        let (status, body) = call(&app, Method::PUT, "/api/vault/1jira", Some(json!({ "value": VALUE, "confirm_name": "1jira" }))).await;
+        let (status, body) = call(&app, Method::PUT, "/api/vault/1jira", Some(json!({ "value": VALUE }))).await;
         assert_eq!((status, body["code"].as_str()), (400, Some("invalid")));
-        let (status, _) = call(&app, Method::PUT, "/api/vault/jira", Some(json!({ "value": "  ", "confirm_name": "jira" }))).await;
+        let (status, _) = call(&app, Method::PUT, "/api/vault/jira", Some(json!({ "value": "  " }))).await;
         assert_eq!(status, 400, "valor vazio");
 
         let (_, body) = call(&app, Method::GET, "/api/vault", None).await;
@@ -222,7 +212,7 @@ mod tests {
     #[tokio::test]
     async fn delete_devolve_os_usos() {
         let app = app();
-        call(&app, Method::PUT, "/api/vault/jira", Some(json!({ "value": VALUE, "confirm_name": "jira" }))).await;
+        call(&app, Method::PUT, "/api/vault/jira", Some(json!({ "value": VALUE }))).await;
         let (status, body) = call(&app, Method::DELETE, "/api/vault/jira", None).await;
         assert_eq!(status, 200, "{body}");
         assert_eq!(body, json!({ "name": "jira", "used_by": [{ "kind": "connection", "name": "jira" }] }));
@@ -238,7 +228,7 @@ mod tests {
         let (status, body) = call(&app, Method::GET, "/api/vault/jira/history", None).await;
         assert_eq!((status, body), (200, json!({ "events": [] })), "nunca definido");
         for _ in 0..2 {
-            call(&app, Method::PUT, "/api/vault/jira", Some(json!({ "value": VALUE, "confirm_name": "jira" }))).await;
+            call(&app, Method::PUT, "/api/vault/jira", Some(json!({ "value": VALUE }))).await;
         }
         let (_, body) = call(&app, Method::GET, "/api/vault", None).await;
         assert!(body["secrets"][0]["changed_at"].is_string(), "a troca aparece na lista: {body}");

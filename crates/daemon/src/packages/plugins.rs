@@ -122,6 +122,9 @@ impl Packages {
         let Plugins { registry, manager, hosts } = self.plugins()?.clone();
         let (plugin, database) = (id.to_owned(), manager.clone());
         hosts.while_stopped(id, move || registry.remove(&database, &plugin)).await.map_err(|e| StoreError::Disk(format!("interrompido: {e}")))??;
+        if let Err(e) = hosts.forget_leftover_secrets(id).await {
+            tracing::warn!("plugins: os segredos de {id} ficaram no chaveiro: {e}");
+        }
         manager.notify_plugins_changed();
         // O que veio com o app não tem registro na loja.
         let (dir, package) = (dir.to_owned(), package.to_owned());

@@ -17,6 +17,7 @@
 //! Nada aqui executa o plugin: quem abre o processo é o hospedeiro (`host.rs`), que pergunta ao registro
 //! o que está ligado e aprovado ([`Registry::approved`]) e preenche o estado de execução da lista.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -71,6 +72,9 @@ struct Stored {
     approved_at: Option<DateTime<Utc>>,
     #[serde(default)]
     config: Map<String, Value>,
+    /// Os segredos do manifesto que já têm valor no chaveiro, e quando foram gravados. O valor nunca fica aqui.
+    #[serde(default)]
+    secrets: BTreeMap<String, DateTime<Utc>>,
 }
 
 /// O que o usuário aprovou ao ligar. `version` é só registro: mudar a versão sem mudar o resto não
@@ -100,7 +104,10 @@ fn contributions(m: &Manifest) -> Vec<String> {
     // Um provedor novo ou com mais capacidades recebe mais do que o aprovado: código de pull requests, por exemplo.
     let provided = m.provides.iter().filter(|_| c.work_items.is_none()).flat_map(|p| &p.capabilities);
     let provided = provided.filter_map(|c| Some(format!("provides:{}", serde_json::to_value(c).ok()?.as_str()?)));
-    old.chain(provided).collect()
+    // Um segredo ou um site novo também é mais do que o aprovado.
+    let secrets = m.secrets.iter().map(|s| format!("secret:{}", s.name));
+    let sites = m.http.iter().map(|s| format!("http:{}:{}", s.host, s.secret.as_deref().unwrap_or_default()));
+    old.chain(provided).chain(secrets).chain(sites).collect()
 }
 
 /// Corpo de `POST /api/plugins/{id}/enable`: as permissões que a tela mostrou.
@@ -204,6 +211,9 @@ pub struct PluginInfo {
     pub manifest: Option<Manifest>,
     /// Tem esquema de configurações.
     pub has_settings: bool,
+    /// Os segredos de `manifest.secrets` que já têm valor.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub filled_secrets: Vec<String>,
     /// Já vem com o app: não tem pasta, aprovação nem remoção.
     pub embedded: bool,
     pub enabled: bool,
@@ -269,6 +279,16 @@ pub struct ApprovedPlugin {
     pub digest: Option<String>,
     /// Um plugin que já vem com o app, no lugar de um processo.
     pub embedded: bool,
+    /// Os segredos do manifesto que já têm valor.
+    pub filled_secrets: Vec<String>,
+}
+
+impl ApprovedPlugin {
+    /// O que falta preencher para ele abrir, como a mensagem que o usuário lê.
+    pub(crate) fn missing_secret(&self) -> Option<String> {
+        let missing = self.manifest.secrets.iter().find(|s| s.required && !self.filled_secrets.contains(&s.name))?;
+        Some(format!("falta preencher {} em Configurações → Plugins → {}", missing.label, self.manifest.name))
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -344,7 +364,8 @@ impl Registry {
 
     /// Põe no lugar um pacote novo, desligado.
     fn place(&self, manager: &Manager, id: &str, source: &Path, target: &Path) -> Result<PluginInfo, PluginError> {
-        let stored = Stored { config: load_stored(manager, id)?.config, ..Default::default() };
+        let old = load_stored(manager, id)?;
+        let stored = Stored { config: old.config, secrets: old.secrets, ..Default::default() };
         // Grava o estado só depois de a pasta estar no lugar: se a troca falhar, a aprovação antiga fica.
         std::fs::rename(source, target).map_err(|e| PluginError::Io(e.to_string()))?;
         manager.save_setting(&setting_key(id), &stored)?;
@@ -661,6 +682,33 @@ impl Registry {
         Ok(PluginConfig { schema: Some(schema), values })
     }
 
+    /// O segredo que o manifesto de agora declara. Só ele pode ser gravado: o nome vem do caminho da rota.
+    pub fn declares_secret(&self, id: &str, name: &str) -> Result<(), PluginError> {
+        let declared = embedded::get(id).is_none() && self.manifest(&self.folder(id)?)?.secrets.iter().any(|s| s.name == name);
+        if declared { Ok(()) } else { Err(PluginError::Invalid(format!("o plugin não declara o segredo {}", clip(name, 64)))) }
+    }
+
+    /// Anota que o segredo ganhou (`true`) ou perdeu o valor.
+    pub fn note_secret(&self, manager: &Manager, id: &str, name: &str, filled: bool) -> Result<(), PluginError> {
+        let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stored = load_stored(manager, id)?;
+        if filled {
+            stored.secrets.insert(name.to_owned(), Utc::now());
+        } else if stored.secrets.remove(name).is_none() {
+            return Ok(());
+        }
+        Ok(manager.save_setting(&setting_key(id), &stored)?)
+    }
+
+    /// Os segredos com valor que o plugin não declara mais. Com a pasta apagada, todos.
+    pub fn leftover_secrets(&self, manager: &Manager, id: &str) -> Result<Vec<String>, PluginError> {
+        let declared = match self.folder(id) {
+            Ok(folder) => self.manifest(&folder)?.secrets,
+            Err(_) => Vec::new(),
+        };
+        Ok(load_stored(manager, id)?.secrets.into_keys().filter(|name| !declared.iter().any(|s| s.name == *name)).collect())
+    }
+
     fn with_stored(&self, manager: &Manager, id: &str) -> Result<(Manifest, Stored), PluginError> {
         if let Some(e) = embedded::get(id) {
             return Ok((e.manifest.clone(), embedded_stored(manager, e)?));
@@ -735,7 +783,7 @@ impl Registry {
             .unwrap_or_default();
         let digest = digest_of(folder);
         if requires_approval(&stored, digest.as_ref()) { return Ok(None); }
-        Ok(Some(ApprovedPlugin { windows_trusted: stored.windows_trusted, generation: stored.generation, extensions: stored.extensions, dir: folder.to_owned(), data_dir: folder.join("data"), manifest, config, digest, embedded: false }))
+        Ok(Some(ApprovedPlugin { windows_trusted: stored.windows_trusted, generation: stored.generation, extensions: stored.extensions, dir: folder.to_owned(), data_dir: folder.join("data"), manifest, config, digest, embedded: false, filled_secrets: stored.secrets.into_keys().collect() }))
     }
 
     fn manifest(&self, folder: &Path) -> Result<Manifest, PluginError> {
@@ -773,6 +821,7 @@ impl Registry {
             error,
             dir: folder.display().to_string(),
             has_settings: manifest.as_ref().is_some_and(|m| m.settings_schema.is_some()),
+            filled_secrets: stored.secrets.keys().cloned().collect(),
             manifest,
             enabled: stored.enabled,
             approved: stored.approved.clone(),
@@ -862,6 +911,7 @@ fn embedded_info(e: &Embedded, stored: &Stored) -> PluginInfo {
         dir: String::new(),
         manifest: Some(e.manifest.clone()),
         has_settings: e.manifest.settings_schema.is_some(),
+        filled_secrets: Vec::new(),
         embedded: true,
         enabled: stored.enabled,
         approved: None,
@@ -897,6 +947,7 @@ fn approved_embedded(manager: &Manager) -> Result<Vec<ApprovedPlugin>, PluginErr
                 data_dir: PathBuf::new(),
                 digest: None,
                 embedded: true,
+                filled_secrets: Vec::new(),
             });
         }
     }

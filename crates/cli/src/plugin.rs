@@ -224,6 +224,19 @@ pub struct ManifestView {
     pub provides: Option<ProvidesView>,
     #[serde(default)]
     pub permissions: PermissionsView,
+    /// Os segredos que o usuário preenche para ele.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secrets: Vec<LabelView>,
+    /// Os sites que o daemon chama por ele.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub http: Vec<SiteView>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SiteView {
+    pub host: String,
+    #[serde(flatten)]
+    pub rest: serde_json::Map<String, serde_json::Value>,
 }
 
 /// O serviço que o plugin integra e o que ele atende (`[provides]`).
@@ -568,7 +581,7 @@ pub async fn run(client: &Client, action: PluginAction, json_out: bool) -> anyho
                 bail!("{id} já vem com o app e não tem pasta para apagar: use `av plugin disable {id}` para desligá-lo");
             }
             eprintln!(
-                "Isto apaga {} inteira, inclusive data/ (o estado do plugin), e não dá para desfazer. A configuração no banco fica.",
+                "Isto apaga {} inteira, inclusive data/ (o estado do plugin), e os segredos dele no chaveiro. Não dá para desfazer. A configuração no banco fica.",
                 entry.dir
             );
             if !confirm(&format!("Remover o plugin {id}?"), yes)? {
@@ -579,9 +592,13 @@ pub async fn run(client: &Client, action: PluginAction, json_out: bool) -> anyho
                 // Desligado antes: o processo para, e um plugin que volte para a pasta não sobe sozinho.
                 client.disable_plugin(&id).await?;
             }
+            let plugin = id.clone();
             let dir = tokio::task::spawn_blocking(move || av_daemon::plugin_dev::remove_installed(&plugins_dir, &id))
                 .await?
                 .map_err(anyhow::Error::msg)?;
+            if let Err(e) = client.forget_plugin_secrets(&plugin).await {
+                eprintln!("os segredos de {plugin} podem ter ficado no chaveiro: {e:#}");
+            }
             if json_out {
                 print_json(&json!({ "removed": dir }))?;
             } else {

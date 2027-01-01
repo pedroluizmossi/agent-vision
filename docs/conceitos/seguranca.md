@@ -272,7 +272,7 @@ O `av-core` não faz rede. O daemon faz requisições HTTP em poucos lugares:
   cada pacote e cada imagem, com o SHA-256 que está nele.
 
 - **[Provedores](../referencia/provedores.md):** o plugin de uma integração pede a requisição e o daemon a faz (`http/request`), só nos
-  domínios liberados: os do serviço, no GitHub e no Azure DevOps; os que você aprovou, nos outros. A credencial é posta pelo daemon e o
+  domínios liberados: os do serviço, no GitHub e no Azure DevOps; os que você aprovou ao ligar ou liberou depois, nos outros. A credencial é posta pelo daemon e o
   plugin não a recebe. O login do GitHub e do Azure DevOps sai de `gh auth token` e `az account get-access-token`, ou da variável
   `AZURE_DEVOPS_EXT_PAT`, e fica só em memória, por até 5 minutos. Um redirecionamento só é seguido para o mesmo host.
 
@@ -406,6 +406,7 @@ O sandbox limita o **processo** do plugin; o que ele faz **pela API** segue outr
   ao roteador do daemon com a identidade dele), e só alcança as rotas dos escopos que você aprovou ao
   ligar. Terminais, arquivos, serviços, configurações, tokens, plugins e sistema ficam de fora para
   qualquer plugin. Ele não chama `/mcp/` nem abre WebSocket.
+- **Segredos só dele.** O que o plugin declara em [`secrets`](../referencia/plugins.md#segredos) você preenche na tela dele. O valor fica no chaveiro, num nome que o Cofre, as conexões e os outros plugins não conseguem citar, e chega só ao processo dele, sem passar pela linha de comando. No Windows, sem sandbox, essa separação não vale contra um plugin malicioso.
 - **Concessões adicionais.** O token mestre pode liberar arquivos individuais por `project/read` e entregar credenciais ao processo. Os comandos de credencial são do usuário e rodam fora do sandbox. Nunca copie comandos de uma fonte que não conferiu.
 - **Criar tarefas é executar código fora do sandbox.** Com `tasks:write`, o agent que o plugin dispara
   roda como você, com a autonomia pedida. Por isso o plugin tem um **teto de autonomia**

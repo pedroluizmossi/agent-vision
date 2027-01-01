@@ -275,7 +275,17 @@ entradas ocultas (`.git`...), a `data/` da origem e, com um `Cargo.toml` na raiz
 primeiro para uma pasta oculta ao lado, é conferida como o daemon a leria e só então troca de lugar com a
 instalada; a `data/` instalada passa para a nova, e a configuração (guardada no banco pelo id) continua.
 
+## Segredos do plugin
+
+Um plugin que precisa de uma chave a pede na própria configuração. Depois de ligar, o cartão mostra o campo; cole o valor e clique em **Salvar**. O link
+**Onde conseguir**, se houver, abre a página do serviço.
+
+O valor fica no chaveiro do sistema e só esse plugin o lê. Para trocar ou apagar, abra **Configurações** no cartão. Atualizar o plugin mantém o valor, e
+remover o apaga.
+
 ## Credenciais do cofre
+
+Use o cofre quando a mesma chave serve a mais de um lugar.
 
 Nas permissões adicionais de um plugin aprovado, escolha **Adicionar credencial do cofre**.
 Indique o nome esperado pelo plugin e selecione o segredo. Revise a política e aplique a mudança.

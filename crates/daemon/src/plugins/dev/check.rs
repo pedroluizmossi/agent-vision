@@ -199,6 +199,7 @@ async fn talk(plugin_dir: &Path, report: &mut CheckReport) -> Result<(), String>
         command,
         network: manifest.permissions.network,
         env: vec![("AV_PLUGIN_ID".into(), manifest.id.clone()), ("AV_PLUGIN_API".into(), manifest.api.to_string())],
+        secret_env: false,
     };
     let started = Instant::now();
     let mut child = match tokio::task::spawn_blocking(move || sandbox::command(&spec)).await.map_err(|e| e.to_string())? {

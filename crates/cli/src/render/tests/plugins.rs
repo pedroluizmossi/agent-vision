@@ -48,6 +48,12 @@ fn permissoes_mostram_cada_escopo_a_autonomia_e_o_aviso_de_codigo() {
     assert!(text.contains("Escopos da API: nenhum\n") && text.contains("Oferece: nada além de rodar\n"));
     assert!(!text.contains("executar código") && !text.contains("Autonomia"));
 
+    let mut own = manifest();
+    own.secrets = serde_json::from_value(json!([{ "name": "CHAVE", "label": "Chave da API" }])).unwrap();
+    own.http = serde_json::from_value(json!([{ "host": "api.exemplo.com", "secret": "CHAVE" }])).unwrap();
+    let text = plugin_permissions(&own, &[], &[]);
+    assert!(text.contains("só para ele: Chave da API\n") && text.contains("chama por ele: api.exemplo.com\n"), "{text}");
+
     // `workflows:run` também executa código e precisa exibir o aviso.
     let mut wf = manifest();
     wf.permissions.scopes = vec!["workflows:run".into()];
