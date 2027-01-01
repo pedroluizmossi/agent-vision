@@ -70,8 +70,8 @@ pub enum UpdateChannel {
 }
 
 impl UpdateChannel {
-    /// O beta só é compilado para Linux x86_64 (`beta.yml`).
-    pub const BETA_SUPPORTED: bool = cfg!(all(target_os = "linux", target_arch = "x86_64"));
+    /// O beta é compilado para Linux e Windows x86_64 (`beta.yml`).
+    pub const BETA_SUPPORTED: bool = cfg!(all(any(target_os = "linux", windows), target_arch = "x86_64"));
 
     pub fn as_str(self) -> &'static str {
         match self {

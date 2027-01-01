@@ -81,8 +81,8 @@ Os quatro artefatos da execução ficam disponíveis por sete dias.
 
 ## Canal beta
 
-Para testar uma mudança no app instalado sem fazer uma release. Só para Linux x86_64, com o AppImage e a `av`. O workflow não
-roda testes nem espera o CI.
+Para testar uma mudança no app instalado sem fazer uma release. Para Linux e Windows x86_64, com o AppImage, o
+`-setup.exe` e a `av`. O workflow não roda testes nem espera o CI, e só publica com os pacotes dos dois sistemas prontos.
 
 ### Publicar um beta
 
@@ -127,7 +127,7 @@ reconhece.
 ### Sair do canal
 
 Escolha **Estável** no mesmo lugar, ou rode `av update --channel stable`. Você continua no beta até sair uma estável maior que ele.
-Para voltar na hora, instale por cima o AppImage e a `av` da
+Para voltar na hora, instale por cima o AppImage ou o `-setup.exe`, e a `av`, da
 [última estável](https://github.com/pedroluizmossi/agent-vision/releases/latest) e, se ela não abrir o banco que o beta mudou,
 restaure a cópia.
 
