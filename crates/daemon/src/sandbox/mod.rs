@@ -228,6 +228,7 @@ fn check(spec: &SandboxSpec, roots: &[PathBuf]) -> anyhow::Result<Checked> {
 /// em `plugin_dir`: a mesma regra de [`command`] (o caminho canônico, com os links seguidos, fica na
 /// pasta do plugin ou numa das pastas do sistema que o sandbox monta). Devolve o caminho canônico, ou o
 /// motivo da recusa. Serve ao `av plugin validate`, que avisa antes de o plugin ficar bloqueado.
+/// No Windows, sem sandbox, vale a regra do modo de confiança: um `.exe` de qualquer lugar.
 pub fn check_interpreter(program: &Path, plugin_dir: &Path) -> Result<PathBuf, String> {
     let plugin_dir = plugin_dir
         .canonicalize()
@@ -235,6 +236,10 @@ pub fn check_interpreter(program: &Path, plugin_dir: &Path) -> Result<PathBuf, S
     let exe = program
         .canonicalize()
         .map_err(|_| format!("o executável {} não existe", program.display()))?;
+    // No Windows não há pastas montadas: o modo de confiança roda qualquer `.exe` ([`host_command`]).
+    if cfg!(windows) && exe.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")) {
+        return Ok(exe);
+    }
     check_executable(&exe, &plugin_dir, &system_roots()).map_err(|e| e.to_string())?;
     Ok(exe)
 }
@@ -520,6 +525,10 @@ mod tests {
         assert!(check_interpreter(&outside.path().join("ausente"), &plugin.plugin).unwrap_err().contains("não existe"));
         #[cfg(target_os = "linux")]
         assert!(check_interpreter(Path::new("/bin/sh"), &plugin.plugin).is_ok());
+        // No Windows, o `node.exe` instalado roda no modo de confiança: conferir não pode recusá-lo.
+        let exe = outside.path().join("node.exe");
+        std::fs::write(&exe, "").unwrap();
+        assert_eq!(check_interpreter(&exe, &plugin.plugin).is_ok(), cfg!(windows));
     }
 
     #[test]
