@@ -432,6 +432,8 @@ export type UserSettings = {
   delegateMode: DelegateModeDefault;
   /** O Delegar começa com a tarefa isolada numa worktree (só em repositório git com commit). */
   delegateIsolated: boolean;
+  /** A conversa nova começa numa worktree, se o projeto não disser outra coisa. */
+  chatIsolated: boolean;
   /** O Delegar abre com as Opções expandidas. */
   delegateOptionsOpen: boolean;
 };
@@ -603,6 +605,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   coordinatorPreset: DEFAULT_COORDINATOR,
   delegateMode: "none",
   delegateIsolated: false,
+  chatIsolated: false,
   delegateOptionsOpen: false,
 };
 
@@ -816,6 +819,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     defaultModels: readModels(values.defaultModels),
     delegateMode: oneOf(DELEGATE_MODE_DEFAULTS, values.delegateMode, d.delegateMode),
     delegateIsolated: bool(values.delegateIsolated, d.delegateIsolated),
+    chatIsolated: bool(values.chatIsolated, d.chatIsolated),
     delegateOptionsOpen: bool(values.delegateOptionsOpen, d.delegateOptionsOpen),
     coordinatorPreset: isPresetChoice(values.coordinatorPreset) ? values.coordinatorPreset : d.coordinatorPreset,
     claudeAccount: typeof values.claudeAccount === "string" && values.claudeAccount.length <= 120 ? values.claudeAccount : d.claudeAccount,

@@ -60,7 +60,7 @@ mestre).
 | `tasks:write` | Criar e controlar tarefas (executa código: o agent roda com a autonomia pedida) | `POST /api/tasks`, `/api/tasks/preview`, `/api/run-choice`, `/api/tasks/cancel-all`, `/api/tasks/{id}/messages`, `/api/tasks/{id}/warm`, `DELETE /api/tasks/{id}/queue/{item}`, `/api/tasks/{id}/watches/{watch}`, `POST /api/tasks/{id}/queue/{item}/send`, `/move`, `/api/tasks/{id}/background`, `/cancel`, `/retry`, `/start-now`, `/annotate`, `/close`, `/promote`, `/api/sessions/{agent}/{id}/continue`; `PUT /api/tasks/{id}/meta` |
 | `tasks:delete` | Apagar tarefas | `DELETE /api/tasks/{id}`; `POST /api/tasks/prune` |
 | `worktrees:write` | Mesclar e descartar worktrees | `POST /api/tasks/{id}/worktree/merge`, `/worktree/discard` |
-| `projects:read` | Ler projetos | `GET /api/projects`, `/api/workspaces`, `/api/projects/{id}/git`, `/commits`, `/history`, `/api/repos/status`, `/api/providers` |
+| `projects:read` | Ler projetos | `GET /api/projects`, `/api/workspaces`, `/api/projects/{id}/git`, `/branches`, `/commits`, `/history`, `/api/repos/status`, `/api/providers` |
 | `projects:write` | Mudar projetos | `POST /api/workspaces`, `PUT /api/workspaces/{id}` (com restrições abaixo), `POST /api/projects`, `PUT` e `DELETE /api/projects/{id}`, `POST /api/projects/{id}/pause` |
 | `projects:clone` | Clonar projetos (usa o login do Git da máquina) | `POST /api/projects/clone` (só dos servidores de `AV_CLONE_HOSTS`, sem `into`), `POST /api/projects/{id}/fetch` |
 | `files:read` | Ver nomes de arquivos e pastas e o estado deles no git, sem o conteúdo | `GET /api/projects/{id}/files`, `/file-index`, `/file-status`, `/commits/{commit}` |
@@ -261,6 +261,7 @@ Só `agent`, `prompt` e `cwd` são obrigatórios.
 | `model`, `effort` | Modelo e esforço de raciocínio. Ausentes ou `null`, saem do preset ou dos [padrões de execução](#padroes-de-execucao); texto vazio (`""`) é o padrão da CLI. |
 | `autonomy` | Nível de autonomia (ver [Autonomia](autonomia.md)). |
 | `isolated` | Roda numa worktree e branch próprias (ver [Worktrees](../conceitos/worktrees.md)). |
+| `base_branch` | Com `isolated`, a [branch de partida](../conceitos/worktrees.md#escolher-a-branch-de-partida) da worktree, para onde o trabalho volta: `main` ou `origin/x`. Ausente, o `HEAD` da pasta. 400 se não existe. |
 | `source` | Issue ou work item de onde a tarefa saiu. |
 | `preset_id` | Com ele, a função, as instruções e os presets para os quais pode delegar vêm do preset, copiados no envio. |
 | `instructions`, `delegates_to` | Instruções de sistema e presets para os quais pode delegar (ausente: livre; lista vazia: não delega). Normalmente vêm do preset. |
@@ -339,6 +340,7 @@ Arquivo: `crates/daemon/src/routes/projects.rs` (mais arquivos, editor, integra�
 | PUT | `/api/projects/{id}/check` | `{check, command?}`: a suíte que confere as entregas do projeto (`cargo`, `python`, `go`, `node` ou `custom`, com o comando em `command`; `null` desliga). Só o token mestre, porque a suíte executa código do projeto. Ver [Verificação da entrega](../guias/app/backlog.md#verificação-da-entrega). |
 | POST | `/api/projects/{id}/context` | Só o token mestre. `{refs: [{kind: "task", id} \| {kind: "git"} \| {kind: "project_file", projectId, path}], task_id?}` → `{items: [{text}]}` na ordem dos `refs` (1 a 5, sem repetir). `task`: título, estado, pedido e resposta final de uma tarefa ou chat do mesmo projeto, nunca a de destino. `git`: branch, último commit e caminhos alterados, sem conteúdo, da pasta da tarefa de destino (a worktree, se isolada) ou do projeto. `project_file`: arquivo de texto relativo à raiz do projeto de origem, sem links nem projetos aninhados. A origem e o destino devem compartilhar um espaço diretamente a cada leitura. Cada texto passa pelo filtro de segredos e fica em até 3000 caracteres. Um pedido inválido falha por inteiro (`400` para escopo de projeto ou limites, `404` para IDs ausentes, `422` para formato inválido). |
 | GET | `/api/projects/{id}/git` | Branch, último commit, mudanças locais e distância do upstream (`null` fora de um repositório). |
+| GET | `/api/projects/{id}/branches` | As branches de onde uma worktree pode partir, da que mudou por último para a mais antiga (até 300): `[{name, remote, time}]` (`null` fora de um repositório). Sem as `av/` e sem a remota que já tem uma local. |
 | GET | `/api/projects/{id}/changes` | Diff da pasta do projeto contra o HEAD (com arquivos novos), no formato de `/api/tasks/{id}/review` (`null` fora de um repositório). |
 | GET | `/api/projects/{id}/commits?limit=` | Commits recentes da branch atual (`limit` padrão 30), cada um com a tarefa que o mesclou (`task`), ou `null` fora do git. |
 | GET | `/api/projects/{id}/commits/{commit}` | Um commit, pelo hash inteiro: `{id, parents, message, author, email, time, files: [{path, status}], truncated}`. Os arquivos são os que mudaram desde o primeiro pai, dentro da pasta do projeto e sem o texto; `status` pode ser também `renamed`. |

@@ -485,6 +485,17 @@ fn publish(ctx: &Context, repo: &Repo, params: &Value) -> Result<Value, Error> {
     if existing.is_some() && branch == base {
         return Err(Error::with_code(codes::CONFLICT, "a publicação não pode mover o branch padrão do repositório"));
     }
+    // A branch de onde a tarefa partiu. Um PR que já existe continua na dele.
+    let target = match text("base") {
+        asked if asked.is_empty() || asked == base || existing.is_some() => base,
+        asked => {
+            let path = asked.split('/').map(segment).collect::<Vec<_>>().join("/");
+            rest(ctx, repo, "GET", &format!("git/ref/heads/{path}"), None).map_err(|e| if e.code == codes::NOT_FOUND {
+                Error::with_code(codes::CONFLICT, format!("a branch {asked}, de onde a tarefa partiu, não está em {full}: publique-a no GitHub e tente de novo"))
+            } else { e })?;
+            asked.to_owned()
+        }
+    };
     let base_tree = match rest(ctx, repo, "GET", &format!("git/commits/{start}"), None) {
         Ok(commit) => sha(&commit["tree"]["sha"], "tree")?,
         Err(e) if e.code == codes::NOT_FOUND => {
@@ -539,7 +550,7 @@ fn publish(ctx: &Context, repo: &Repo, params: &Value) -> Result<Value, Error> {
         Some(number) => number,
         None => {
             let title = clip(&text("title").split_whitespace().collect::<Vec<_>>().join(" "), MAX_TITLE);
-            let body = json!({ "title": title, "body": params["body"], "head": branch, "base": base });
+            let body = json!({ "title": title, "body": params["body"], "head": branch, "base": target });
             match rest(ctx, repo, "POST", "pulls", Some(body)) {
                 Ok(created) => created["number"].as_u64().ok_or_else(|| Error::new("o GitHub não devolveu o número do pull request"))?,
                 Err(e) if e.message.contains("already exists") => {

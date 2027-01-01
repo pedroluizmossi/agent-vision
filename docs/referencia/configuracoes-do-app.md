@@ -256,6 +256,7 @@ aparecem no Claude Code. O limite na barra do contexto da conversa (**Mudar**) a
 | **Autonomia padrão** | Somente leitura, Total | Total | com o que o Delegar e os chats novos do painel começam (o padrão do projeto vale mais) ([Autonomia](autonomia.md)) |
 | **Tempo máximo padrão** | Sem limite, 15 min, 30 min, 1 h, 2 h | Sem limite | cada turno de uma tarefa nova para depois desse tempo e a tarefa falha |
 | **Isolar as tarefas numa worktree** | Ligado, Desligado | Desligado | o Delegar começa com a tarefa numa branch e numa cópia próprias (só em repositório git com commit); a chave no Delegar muda só aquele pedido |
+| **Começar as conversas numa worktree** | Ligado, Desligado | Desligado | a [conversa nova](../guias/app/chat.md#onde-começa) começa isolada; o padrão do projeto vale mais, e a escolha embaixo do campo muda só aquela conversa |
 
 ### Delegação
 

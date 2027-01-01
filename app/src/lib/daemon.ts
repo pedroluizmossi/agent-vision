@@ -34,6 +34,7 @@ export {
 export {
   useProjects,
   useProjectGit,
+  useProjectBranches,
   projectIntegrationsQuery,
   useProjectIntegrations,
   type WorkItemFilters,

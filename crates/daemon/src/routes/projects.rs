@@ -34,6 +34,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/projects/{id}", put(update_project).delete(delete_project))
         .route("/api/projects/{id}/context", post(project_context))
         .route("/api/projects/{id}/git", get(project_git))
+        .route("/api/projects/{id}/branches", get(project_branches))
         .route("/api/projects/{id}/changes", get(project_changes))
         .route("/api/projects/{id}/commits", get(project_commits))
         .route("/api/projects/{id}/commits/{commit}", get(project_commit))
@@ -288,6 +289,11 @@ async fn project_file_base(
         return refused;
     }
     respond(s.manager.project_file_base(id, q.path).await)
+}
+
+/// As branches de onde uma worktree pode partir; `null` fora de um repositório.
+async fn project_branches(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(s.manager.project_branches(id).await)
 }
 
 async fn project_file_index(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {

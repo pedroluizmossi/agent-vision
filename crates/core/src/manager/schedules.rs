@@ -500,6 +500,7 @@ impl Manager {
                 let isolated = wants_worktree
                     && !matches!(crate::git::check_worktree(std::path::Path::new(&project.path)), Err(crate::git::GitError::Invalid(_)));
                 let spec = TaskSpec {
+                    base_branch: None,
                     shared_dirs: Vec::new(),
                     panels: false,
                     agent: self.pick_agent(preset, &project)?,

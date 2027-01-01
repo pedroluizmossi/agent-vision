@@ -654,6 +654,7 @@ mod tests {
     #[test]
     fn also_copia_o_pedido_para_as_outras_clis_em_worktree() {
         let base = TaskSpec {
+            base_branch: None,
             shared_dirs: Vec::new(),
             panels: false,
             agent: AgentKind::ClaudeCode,

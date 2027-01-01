@@ -162,6 +162,9 @@ git com pelo menos um commit. As regras (o que vai junto, onde fica, como volta)
 [Worktrees](../../conceitos/worktrees.md); os botões de revisar e mesclar, em
 [Tela da tarefa](tarefa.md#revisar-mudanças).
 
+**Branch de partida** escolhe [de qual branch a worktree parte](../../conceitos/worktrees.md#escolher-a-branch-de-partida) e para onde o trabalho volta. Sem
+mudar nada, é a aberta na pasta do projeto.
+
 Com **Isolar numa worktree** ligado, **Revisar ao concluir com** escolhe um preset que revisa o diff
 quando a tarefa conclui: o daemon cria uma subtarefa na mesma worktree, com a autonomia do preset, o pedido
 original e o diff no prompt, e a resposta aparece na árvore de delegação da tarefa.

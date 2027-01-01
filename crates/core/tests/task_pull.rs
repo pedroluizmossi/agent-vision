@@ -93,6 +93,29 @@ fn open(fake: &Fake, number: u32, branch: &str, commit: &str) {
 }
 
 #[tokio::test]
+async fn o_pr_de_uma_tarefa_que_partiu_de_outra_branch_vai_para_ela() {
+    let fake = Fake::new();
+    let mgr = manager(&fake);
+    let (dir, base) = repo();
+    mgr.add_project(dir.to_str().unwrap(), Some("app".into())).unwrap();
+    {
+        let git = git2::Repository::open(&dir).unwrap();
+        git.branch("versao", &git.head().unwrap().peel_to_commit().unwrap(), false).unwrap();
+    }
+    let missing = mgr.submit(TaskSpec { base_branch: Some("sumiu".into()), ..spec(&dir) }).unwrap_err();
+    assert!(missing.to_string().contains("sumiu"), "{missing}");
+
+    let task = mgr.submit(TaskSpec { base_branch: Some(" versao ".into()), ..spec(&dir) }).unwrap();
+    let task = wait_idle(&mgr, task.id).await;
+    assert_eq!(task.worktree.as_ref().unwrap().target.as_deref(), Some("versao"));
+    none(&fake, &task);
+    fake.respond("pulls/publish", published(&"a".repeat(40), 7));
+    mgr.publish_task(task.id, false).await.unwrap();
+    let sent = fake.last("pulls/publish");
+    assert_eq!((&sent["base"], &sent["start"]), (&json!("versao"), &json!(base)));
+}
+
+#[tokio::test]
 async fn tarefa_em_revisao_vira_pr_e_segue_aberta_para_as_correcoes_do_ci() {
     let fake = Fake::new();
     let mgr = manager(&fake);

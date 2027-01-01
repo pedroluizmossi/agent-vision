@@ -281,6 +281,12 @@ pub(super) fn publish(ctx: &Context, repo: &Repo, params: &Value) -> Result<Valu
     if branch == base {
         return Err(conflict("a publicação não pode mover a branch padrão do repositório"));
     }
+    // A branch de onde a tarefa partiu. Um PR que já existe continua na dele.
+    let target = match text("base") {
+        asked if asked.is_empty() || asked == base || existing.is_some() => base,
+        asked if repo.branch(ctx, asked)?.is_some() => asked,
+        asked => return Err(conflict(format!("a branch {asked}, de onde a tarefa partiu, não está em {full}: publique-a no Azure DevOps e tente de novo"))),
+    };
     let start_root = root_of(ctx, repo, &start).map_err(|e| if e.code == codes::NOT_FOUND {
         conflict(format!("o commit de onde a tarefa partiu (@{}) não está em {full}: publique a branch do projeto no Azure DevOps e tente de novo", short(&start)))
     } else { e })?;
@@ -337,7 +343,7 @@ pub(super) fn publish(ctx: &Context, repo: &Repo, params: &Value) -> Result<Valu
         None => {
             let title: String = text("title").split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_TITLE).collect();
             let body = json!({
-                "sourceRefName": format!("refs/heads/{branch}"), "targetRefName": format!("refs/heads/{base}"),
+                "sourceRefName": format!("refs/heads/{branch}"), "targetRefName": format!("refs/heads/{target}"),
                 "title": title, "description": description(text("body")),
             });
             let opened = repo.call(ctx, "POST", "pullrequests", Some(body))

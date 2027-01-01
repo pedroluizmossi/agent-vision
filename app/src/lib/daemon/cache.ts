@@ -56,6 +56,7 @@ export const keys = {
   chats: ["chats"] as const,
   review: (id: string) => ["review", id] as const,
   git: (projectId: string) => ["git", projectId] as const,
+  branches: (projectId: string) => ["git", projectId, "branches"] as const,
   directories: (path: string) => ["directories", path] as const,
   changes: (projectId: string) => ["project-changes", projectId] as const,
   board: (filter: BoardFilter, column: Column, pageSize: number) => ["board", filter, column, pageSize] as const,

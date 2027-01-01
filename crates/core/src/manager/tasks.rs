@@ -265,6 +265,7 @@ impl Manager {
             crate::review_form::how_to_finish()
         );
         let spec = TaskSpec {
+            base_branch: None,
             shared_dirs: Vec::new(),
             panels: false,
             agent: preset.agent,
@@ -646,6 +647,8 @@ impl Manager {
         } else {
             spec.shared_dirs.clear();
         }
+        let isolated = spec.isolated;
+        spec.base_branch = spec.base_branch.map(|name| name.trim().to_owned()).filter(|name| isolated && !name.is_empty());
         Ok(spec)
     }
 
@@ -812,11 +815,11 @@ impl Manager {
         let gated = options.invoked || options.terminal.is_some();
         let mut included = None;
         let worktree = if spec.isolated && gated {
-            git::check_worktree(Path::new(&spec.cwd))?;
+            git::check_worktree_from(Path::new(&spec.cwd), spec.base_branch.as_deref())?;
             None
         } else if spec.isolated {
             let wt;
-            (wt, included) = self.create_worktree(id, &spec.cwd)?;
+            (wt, included) = self.create_worktree(id, &spec)?;
             if let Err(e) = self.carry_work(&options.carry, &wt) {
                 // A worktree que não serviu não fica para trás.
                 if let Err(err) = git::remove_worktree(&wt) {
@@ -916,9 +919,11 @@ impl Manager {
         Ok(self.start(task, program, turn, 0, start)?)
     }
 
-    pub(super) fn create_worktree(&self, id: Uuid, cwd: &str) -> Result<NewWorktree> {
+    pub(super) fn create_worktree(&self, id: Uuid, spec: &TaskSpec) -> Result<NewWorktree> {
         let short = &id.simple().to_string()[..8];
-        let wt = git::create_worktree(Path::new(cwd), &self.inner.worktrees.join(format!("av-{short}")), short)?;
+        let wt = git::create_worktree_from(
+            Path::new(&spec.cwd), &self.inner.worktrees.join(format!("av-{short}")), short, spec.base_branch.as_deref(),
+        )?;
         // A subpasta do projeto pode não ter nada rastreado e não existir na worktree.
         std::fs::create_dir_all(&wt.dir).map_err(anyhow::Error::from)?;
         let included = self.include_files(&wt);

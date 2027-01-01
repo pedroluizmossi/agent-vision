@@ -373,6 +373,7 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "work", topic: "delegate", block: "delegate", label: "settings.delegateMode", description: "settings.delegateModeDescription",
   }, "select"),
   onOff("delegateIsolated", { section: "work", topic: "delegate", block: "delegate", label: "settings.delegateIsolated", description: "settings.delegateIsolatedDescription" }),
+  onOff("chatIsolated", { section: "work", topic: "delegate", block: "delegate", label: "settings.chatIsolated", description: "settings.chatIsolatedDescription" }),
   choice("taskTimeout", TASK_TIMEOUTS, minutes, {
     section: "work", topic: "delegate", block: "delegate", label: "settings.taskTimeout", description: "settings.taskTimeoutDescription",
   }, "select"),

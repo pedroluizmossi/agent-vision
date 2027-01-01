@@ -376,7 +376,7 @@ impl Refs {
         let mine = |name: &str| name == wt.branch || Some(name) == current.as_deref();
 
         if let Ok(project) = Repository::open(&wt.repo)
-            && let Ok(target) = project.head()
+            && let Ok(target) = super::receiver(&project, wt).map(|into| into.head)
         {
             refs.shared.extend(target.target());
             let upstream = target.shorthand().ok()

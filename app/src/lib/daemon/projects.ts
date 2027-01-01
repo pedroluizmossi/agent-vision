@@ -22,6 +22,11 @@ export function useProjectGit(projectId: string | undefined, live = true) {
   });
 }
 
+/** As branches de onde uma worktree do projeto pode partir. */
+export function useProjectBranches(projectId: string) {
+  return useQuery({ queryKey: keys.branches(projectId), queryFn: () => api.projectBranches(projectId), staleTime: 10_000, retry: false });
+}
+
 /** Fontes de itens do projeto: as que os provedores dizem atender, pelo remote ou pela configuração deles. */
 export const projectIntegrationsQuery = (projectId: string) =>
   queryOptions({

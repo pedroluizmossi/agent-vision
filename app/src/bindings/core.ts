@@ -1471,6 +1471,19 @@ unknown_lines: number,
  */
 unknown_types: Array<UnknownType>, last_unknown_at: string | null, };
 
+/**
+ * Uma branch de onde uma worktree pode partir ([`branches`]).
+ */
+export type GitBranch = { 
+/**
+ * Como se pede em `TaskSpec.base_branch`: `main`, ou `origin/x` se ela só existe no remoto.
+ */
+name: string, remote: boolean, 
+/**
+ * Quando foi o último commit dela.
+ */
+time: string, };
+
 export type GitCommit = { id: string, short_id: string, summary: string, author: string, time: string, };
 
 export type GitInfo = { 
@@ -3905,6 +3918,11 @@ effort: string | null, autonomy: Autonomy,
  */
 isolated: boolean, 
 /**
+ * A branch de onde a worktree parte e para onde o trabalho volta (local, ou remota como `origin/x`). Ausente: o commit
+ * atual da pasta. Só vale com `isolated`.
+ */
+base_branch?: string, 
+/**
  * Issue ou work item de onde a tarefa saiu.
  */
 source: WorkItemRef | null, 
@@ -4305,6 +4323,11 @@ effort: string | null, autonomy: Autonomy,
  */
 isolated: boolean, 
 /**
+ * A branch de onde a worktree parte e para onde o trabalho volta (local, ou remota como `origin/x`). Ausente: o commit
+ * atual da pasta. Só vale com `isolated`.
+ */
+base_branch?: string, 
+/**
  * Issue ou work item de onde a tarefa saiu.
  */
 source: WorkItemRef | null, 
@@ -4471,6 +4494,10 @@ path: string,
  * Pasta dentro da worktree equivalente ao `cwd` da tarefa; é onde o agent roda.
  */
 dir: string, branch: string, 
+/**
+ * A branch escolhida no envio, que recebe o merge e o pull request. Ausente: a que o projeto tiver aberta ao mesclar.
+ */
+target?: string, 
 /**
  * Commit em que a worktree nasceu. A branch pode ter passado a partir de outro (`git reset`, rebase): quem compara
  * ou publica usa `git::start_point`.

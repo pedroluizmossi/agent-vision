@@ -353,6 +353,7 @@ impl Manager {
             body: &body,
             files,
             start: &start,
+            base: wt.target.as_deref(),
             parent,
             expected: moved.as_deref().or_else(|| previous.as_ref().map(|pull| pull.commit.as_str())),
             rebuild,

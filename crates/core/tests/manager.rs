@@ -43,6 +43,7 @@ fn manager(bin: PathBuf) -> Manager {
 
 fn spec() -> TaskSpec {
     TaskSpec {
+        base_branch: None,
         shared_dirs: Vec::new(),
         panels: false,
         agent: AgentKind::ClaudeCode,

@@ -93,6 +93,7 @@ import type {
   FileDiff,
   FormatSource,
   FormatStats,
+  GitBranch,
   GitCommit,
   GitInfo,
   HourActivity,
@@ -412,6 +413,7 @@ export type {
   FileDiff,
   FormatSource,
   FormatStats,
+  GitBranch,
   GitCommit,
   GitInfo,
   HourActivity,
@@ -1967,6 +1969,8 @@ export const api = {
   projectDeliveries: (id: string) =>
     request<DeliveryGroup[]>(`/projects/${id}/deliveries?days=30&tz_offset=${-new Date().getTimezoneOffset()}`),
   projectGit: (id: string) => request<GitInfo | null>(`/projects/${id}/git`),
+  /** `null` fora de um repositório. */
+  projectBranches: (id: string) => request<GitBranch[] | null>(`/projects/${id}/branches`),
   repoStatus: (refresh?: boolean) =>
     request<ProjectRepoStatus[]>(`/repos/status${refresh ? "?refresh=true" : ""}`),
   projectIntegrations: (id: string) => request<IntegrationInfo[]>(`/projects/${id}/integrations`),

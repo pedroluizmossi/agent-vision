@@ -915,6 +915,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 ),
             };
             let spec = TaskSpec {
+                base_branch: None,
                 shared_dirs: Vec::new(),
                 panels: false,
                 agent: match (&plan, preset) {

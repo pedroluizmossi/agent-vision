@@ -158,13 +158,15 @@ Um pull request é `{number, title, state, branch, commit, same_repo, created_at
 #### Publicar
 
 O pedido traz `branch`, `title`, `message` (do commit), `body`, `files` (`[{path, executable, file, blob}]`, com `file` nulo no arquivo
-apagado e `blob` com o SHA que o git dá ao conteúdo, para saber se ele já está lá), `start`, `parent`, `expected`, `rebuild` e `number` (nulo: abra um pull request; senão, só atualize a branch dele). O texto
+apagado e `blob` com o SHA que o git dá ao conteúdo, para saber se ele já está lá), `start`, `base`, `parent`, `expected`, `rebuild` e `number` (nulo: abra um pull request; senão, só atualize a branch dele). O texto
 já vem sem segredos e com as menções desarmadas, e quem pede é o usuário. Num provedor que vem com o app, o assistente também pode
 publicar sem o clique ([Pull requests](../guias/app/assistente.md#pull-requests)); num plugin de fora, nunca.
 
 1. O commit novo tem a árvore de `start` com os `files` por cima e `parent` como pai. Se `start` não está no serviço, responda `409`.
 2. Se a branch existe e não está em `expected`, responda `409`: alguém empurrou ali.
-3. Só mova a branch para um commit que não descende do atual com `rebuild: true`. Nunca mova a branch padrão.
+3. Um pull request novo vai contra `base`, a branch de onde a tarefa partiu, ou contra a padrão se ela vem nula. Se `base` não está
+   no serviço, responda `409` antes de publicar.
+4. Só mova a branch para um commit que não descende do atual com `rebuild: true`. Nunca mova a branch padrão.
 
 Com `number`, `title` e `body` não valem: a publicação nunca troca o texto de um pull request que já existe.
 

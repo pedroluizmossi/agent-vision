@@ -28,7 +28,18 @@ uma marca de chat. **Virar tarefa**, no menu **Mais**, o tira das conversas e o 
 - **+ → Novo chat no painel** abre a conversa ao lado da tela atual, no [painel inferior](painel-inferior.md).
 
 O começo tem o campo, **Quem responde** (o agent), a [conta do Claude Code](contas.md#com-que-conta-uma-tarefa-roda) quando há mais de uma, **Onde o chat roda** (a pasta) e a autonomia, com a padrão do projeto ou, sem ela, a
-das Configurações. O agent, a conta e o modelo começam pelos padrões do projeto e pelos seus; o que você não mudar fica com eles. O primeiro envio cria o chat e abre a conversa (`#/chat/<id>`), na largura toda. O campo é o
+das Configurações.
+
+Num projeto com Git, **Onde o agent trabalha** fica ao lado da pasta e mostra a branch aberta nela:
+
+- **Na pasta** muda direto os arquivos do projeto. Se outra tarefa ou conversa já escreve ali, um aviso oferece **Isolar**.
+- **Worktree isolada** dá à conversa uma branch e uma cópia próprias, e você [revisa e mescla](../../conceitos/worktrees.md) depois. Ao lado, escolha
+  [de qual branch ela parte](../../conceitos/worktrees.md#escolher-a-branch-de-partida).
+
+A conversa começa com o padrão do projeto ou, sem ele, com **Começar as conversas numa worktree**, das Configurações. Em **Planejar com agents**, que
+já trabalha isolado, só a branch se escolhe.
+
+O agent, a conta e o modelo começam pelos padrões do projeto e pelos seus; o que você não mudar fica com eles. O primeiro envio cria o chat e abre a conversa (`#/chat/<id>`), na largura toda. O campo é o
 mesmo da [tela da tarefa](tarefa.md#campo-da-conversa): fila, anexos de qualquer tipo, `@` de arquivos e pastas, modelo e esforço.
 
 O que você ainda não enviou (texto, anexos, referências, pasta e opções) continua no campo quando você vai a outra
