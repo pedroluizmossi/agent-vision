@@ -2,6 +2,7 @@
 //! **Com a máquina fora do ar**, o pedido, a mensagem e o cancelamento ficam gravados e saem quando ela voltar; o que depende do que se está
 //! vendo (diff, mesclar, descartar, publicar) falha na hora.
 
+use std::collections::HashSet;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -177,6 +178,12 @@ fn plain(text: &str) -> String {
     text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
 }
 
+/// O projeto deixou de ser liberado, e a máquina não conta mais nada da tarefa.
+fn withheld_text(task: &RemoteTask) -> Option<String> {
+    let since = task.confirmed_at.map_or_else(|| "antes disso".into(), |at| render::relative(at, Utc::now()));
+    task.withheld.then(|| format!("projeto não liberado; o que está aqui é de {since}"))
+}
+
 fn delivery_text(task: &RemoteTask) -> String {
     match task.delivery {
         RemoteDelivery::Waiting if task.online => "saindo".into(),
@@ -187,7 +194,10 @@ fn delivery_text(task: &RemoteTask) -> String {
         RemoteDelivery::Cancelled => "cancelada antes de começar".into(),
         RemoteDelivery::Accepted => {
             let status = task.task.as_ref().map_or_else(|| "aceita".into(), |t| render::status_text(t.status).to_owned());
-            // Fora de contato, o estado é o último conhecido.
+            // Fora de contato, ou com o projeto fechado, o estado é o último conhecido.
+            if let Some(why) = withheld_text(task) {
+                return format!("{status} ({why})");
+            }
             match task.task.as_ref().is_some_and(|t| t.status.is_settled()) || task.online {
                 true => status,
                 false => format!("{status} (sem contato)"),
@@ -226,6 +236,13 @@ fn action_text(action: &RemoteAction) -> String {
     }
 }
 
+/// As mensagens que a máquina já aceitou e que esperam o turno de lá acabar: fora da conversa ainda, e fora do que está pendente aqui. Só as
+/// que `seen` não tem, que entram nele.
+fn queued_lines(t: &RemoteTask, seen: &mut HashSet<Uuid>) -> Vec<String> {
+    let queue = t.task.iter().flat_map(|task| &task.queue).filter(|item| seen.insert(item.id));
+    queue.map(|item| format!("na fila de {}: {}", plain(&t.machine_name), plain(&item.text))).collect()
+}
+
 fn show_text(t: &RemoteTask) -> String {
     let mut out = format!("{} {}\n", render::short(t.id), title(t));
     let mut row = |name: &str, text: &str| out.push_str(&format!("{name:<12}{text}\n"));
@@ -245,6 +262,11 @@ fn show_text(t: &RemoteTask) -> String {
         let state = p.error.as_ref().map_or_else(|| "espera a máquina".to_owned(), |error| format!("recusada: {}", plain(error)));
         row("pendente", &format!("{} {} ({state})", render::short(p.id), action_text(&p.action)));
     }
+    for line in queued_lines(t, &mut HashSet::new()) {
+        out.push_str(&line);
+        out.push('\n');
+    }
+    let mut row = |name: &str, text: &str| out.push_str(&format!("{name:<12}{text}\n"));
     if t.delivery == RemoteDelivery::Unsure {
         row("decida", &format!("`av remote resolve {0} --resend` ou `av remote resolve {0} --close`", render::short(t.id)));
     }
@@ -349,19 +371,23 @@ async fn follow(client: &Client, id: Uuid, tail: Option<usize>, on_event: impl F
         log.emit(&event);
     }
     let mut told = String::new();
+    let mut queued = HashSet::new();
     let mut ended: Option<tokio::time::Instant> = None;
     let mut task = client.remote_task(id).await?;
     loop {
         let now = match task.delivery {
-            RemoteDelivery::Accepted if task.online || finished(&task).is_some() => String::new(),
+            RemoteDelivery::Accepted if (task.online && !task.withheld) || finished(&task).is_some() => String::new(),
             _ => delivery_text(&task),
         };
-        if now != told {
+        // "Há tantos minutos" muda sozinho, e não é novidade.
+        let key = if task.withheld { "projeto fechado".to_owned() } else { now.clone() };
+        if key != told {
             if !now.is_empty() {
                 eprintln!("{}: {now}", task.machine_name);
             }
-            told = now;
+            told = key;
         }
+        queued_lines(&task, &mut queued).iter().for_each(|line| eprintln!("{line}"));
         if let Some(code) = finished(&task) {
             log.read(client, id).await?;
             let whole = log.status == task.task.as_ref().map(|t| t.status);
@@ -496,6 +522,8 @@ pub async fn run(client: &Client, command: RemoteCommand, json: bool) -> anyhow:
                 print_json(&events)?;
             } else {
                 events.iter().for_each(render::event);
+                // Lida de novo: a que esperava pode ter entrado na conversa que acabou de sair.
+                queued_lines(&client.remote_task(task.id).await?, &mut HashSet::new()).iter().for_each(|line| eprintln!("{line}"));
             }
         }
         RemoteCommand::Send { id, message, follow: wait } => {
@@ -636,6 +664,30 @@ mod tests {
         let text = show_text(&parsed(off));
         assert!(["o motivo", "mensagem: oi (recusada: não pode)", "--resend"].iter().all(|part| text.contains(part)), "{text}");
         assert!(list_text(&[]).contains("av remote run"));
+
+        let mut closed = remote(id, "accepted", Some("running"));
+        closed["withheld"] = json!(true);
+        closed["confirmed_at"] = json!(Utc::now() - chrono::Duration::hours(2));
+        let closed = parsed(closed);
+        for text in [show_text(&closed), list_text(std::slice::from_ref(&closed))] {
+            assert!(text.contains("projeto não liberado; o que está aqui é de há 2"), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_mensagem_na_fila_da_maquina_aparece_uma_vez() {
+        let id = Uuid::new_v4();
+        let mut task = remote(id, "accepted", Some("running"));
+        let item = |n: u128, text: &str| json!({ "id": Uuid::from_u128(n), "text": text, "created_at": "2026-12-01T10:00:00Z" });
+        task["task"]["queue"] = json!([item(1, "depois\nrevise"), item(2, "e publique")]);
+        let text = show_text(&parsed(task.clone()));
+        assert!(text.contains("\nna fila de servidor: depois revise\nna fila de servidor: e publique\n"), "{text}");
+
+        let mut seen = HashSet::new();
+        assert_eq!(queued_lines(&parsed(task.clone()), &mut seen).len(), 2);
+        task["task"]["queue"] = json!([item(2, "e publique"), item(3, "mais uma")]);
+        assert_eq!(queued_lines(&parsed(task.clone()), &mut seen), ["na fila de servidor: mais uma"], "ao acompanhar, só a nova");
+        assert!(!show_text(&parsed(remote(id, "accepted", None))).contains("na fila"));
     }
 
     #[test]
