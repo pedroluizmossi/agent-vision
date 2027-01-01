@@ -15,8 +15,10 @@ import { ActionButton } from "./ActionButton";
 
 /** O comando que entra na conta em que a tarefa rodou. */
 export function useTaskLogin(task: TaskData): string {
-  const accounts = useClaudeAccounts(task.failure === "auth" && task.agent === "claude_code").data?.accounts;
-  const account = accounts?.find((a) => (task.account ? a.name === task.account : a.primary));
+  const claude = task.agent === "claude_code";
+  const accounts = useClaudeAccounts(task.failure === "auth" && claude).data?.accounts;
+  // A consulta desligada ainda devolve o que está no cache: sem conferir o agent, o Codex recebia o login do Claude.
+  const account = claude ? accounts?.find((a) => (task.account ? a.name === task.account : a.primary)) : undefined;
   return account?.login ?? LOGIN_COMMANDS[task.agent];
 }
 
