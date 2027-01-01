@@ -70,15 +70,16 @@ test("worktrees abertas mostram tamanho e descartam só depois de confirmar", as
     turns: 1,
     worktree: {
       repo: "/projetos/app", name: "av-aaaa", path: "/wt/av-aaaa", dir: "/wt/av-aaaa", branch: "av/aaaaaaaa", base: "abc", commit: null, state: "active" as const,
-      left: { pull: { number: 12, url: "https://github.com/acme/app/pull/12" }, commits: 2, files: 1, head: "def" },
+      delivery: { pull: { number: 12, url: "https://github.com/acme/app/pull/12" }, commits: 2, files: 1, head: "def", turns: 1, at: "2026-11-21T00:00:00Z" },
     },
   };
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
+  const delivered = { ...task, id: "bbbbbbbb-0000-4000-8000-000000000000", worktree: { ...task.worktree, branch: "av/bbbbbbbb", delivery: { ...task.worktree.delivery, commits: 0, files: 0 } } };
   const report = vi.spyOn(api, "worktrees")
-    .mockResolvedValueOnce({ open: [{ task, size_bytes: 2_500_000, size_partial: false }], orphans: ["/wt/av-velha"] })
+    .mockResolvedValueOnce({ open: [{ task, size_bytes: 2_500_000, size_partial: false }, { task: delivered, size_bytes: 0, size_partial: false }], orphans: ["/wt/av-velha"] })
     .mockResolvedValue({ open: [], orphans: [] });
   const discard = vi.spyOn(api, "discardWorktree").mockResolvedValue({ ...task, status: "completed", worktree: { ...task.worktree, state: "discarded" } });
   vi.stubGlobal("WebSocket", class {
@@ -94,9 +95,10 @@ test("worktrees abertas mostram tamanho e descartam só depois de confirmar", as
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Sistema" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Custo e manutenção" }));
-  expect(await dialog.findByText("1 worktree aberta ocupando 2,5 MB.")).toBeTruthy();
+  expect(await dialog.findByText("2 worktrees abertas ocupando 2,5 MB.")).toBeTruthy();
   expect(dialog.getByText("/wt/av-velha")).toBeTruthy();
   expect(dialog.getByText("O PR #12 foi mesclado, mas a worktree tem 2 commits e 1 arquivo fora dele.")).toBeTruthy();
+  expect(dialog.getByText("O PR #12 foi mesclado. A tarefa se encerra um dia depois; uma mensagem nova adia.")).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "Descartar a worktree av/aaaaaaaa" }));
   expect(discard).not.toHaveBeenCalled();
   // Dá para voltar atrás.

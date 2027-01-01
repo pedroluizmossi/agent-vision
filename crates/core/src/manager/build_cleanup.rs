@@ -6,8 +6,9 @@
 //! - **Só o que uma regra de [`RULES`] reconhece**, ignorado pelo git e sem nenhum arquivo rastreado. Nenhum link simbólico é seguido nem
 //!   apagado. `node_modules` fica de fora de propósito: ocupa pouco e precisa de rede para voltar.
 //! - A tarefa precisa estar parada ([`Manager::parked`]) e o build, sem mudança no prazo: alguém pode compilar ali por fora.
-//! - **A worktree fica ocupada só enquanto a pasta muda de nome** para a lixeira ([`TRASH`]); apagar vem depois. O que não muda de nome
-//!   (no Windows, um arquivo aberto) fica como está.
+//! - **A worktree fica ocupada só enquanto a pasta muda de nome** para a lixeira ([`TRASH`]); apagar vem depois, antes da tarefa
+//!   seguinte. O que não muda de nome (no Windows, um arquivo aberto) fica como está.
+//! - Com o daemon fechando, a lixeira para entre uma pasta e outra, e o resto sai na subida seguinte.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -97,7 +98,8 @@ fn touched(dir: &Path, since: SystemTime, levels: usize) -> io::Result<bool> {
     Ok(false)
 }
 
-fn empty_trash(root: &Path) -> io::Result<()> {
+/// Apaga o que há na lixeira, uma pasta por vez, até `stop`. A que não sai não segura as outras.
+fn empty_trash(root: &Path, stop: impl Fn() -> bool) -> io::Result<()> {
     let trash = root.join(TRASH);
     match trash.symlink_metadata() {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -105,12 +107,17 @@ fn empty_trash(root: &Path) -> io::Result<()> {
         Ok(meta) if !meta.is_dir() => return Err(io::Error::other("a lixeira do build não é uma pasta")),
         Ok(_) => {}
     }
+    let mut failed = None;
     for entry in std::fs::read_dir(&trash)? {
+        if stop() {
+            return Ok(());
+        }
         let entry = entry?;
         // `remove_dir_all` apaga os links sem entrar neles.
-        if entry.file_type()?.is_dir() { std::fs::remove_dir_all(entry.path())? } else { std::fs::remove_file(entry.path())? }
+        let gone = if entry.file_type()?.is_dir() { std::fs::remove_dir_all(entry.path()) } else { std::fs::remove_file(entry.path()) };
+        failed = failed.or(gone.err());
     }
-    std::fs::remove_dir(&trash)
+    failed.map_or_else(|| std::fs::remove_dir(&trash), Err)
 }
 
 fn stays(why: &str) -> ManagerError {
@@ -141,6 +148,14 @@ impl Manager {
         let quiet = if days == 0 { QUIET } else { Duration::from_secs(u64::from(days) * 24 * 60 * 60) };
         let since = SystemTime::now().checked_sub(quiet).ok_or_else(|| ManagerError::Invalid("o relógio do computador está errado".into()))?;
         let mut report = BuildReport { dry_run, ..BuildReport::default() };
+        let empty = || {
+            if let Err(e) = empty_trash(&self.inner.worktrees, || self.stopping()) {
+                tracing::warn!("a lixeira do build não esvaziou; a próxima limpeza tenta de novo: {e}");
+            }
+        };
+        if !dry_run {
+            empty();
+        }
         for task in self.inner.store.tasks_with_open_worktree()? {
             if self.stopping() {
                 break;
@@ -150,15 +165,15 @@ impl Manager {
                 Ok(Some(bytes)) => {
                     report.tasks += 1;
                     report.bytes += bytes;
+                    if !dry_run {
+                        empty();
+                    }
                 }
                 Err(e) => {
                     tracing::debug!(task = %task.id, "o build ficou: {e}");
                     report.skipped += 1;
                 }
             }
-        }
-        if !dry_run && let Err(e) = empty_trash(&self.inner.worktrees) {
-            tracing::warn!("o build saiu das worktrees, mas a lixeira não esvaziou; a próxima limpeza tenta de novo: {e}");
         }
         Ok(report)
     }
@@ -171,7 +186,7 @@ impl Manager {
     /// O que uma limpeza interrompida deixou. Chamado na subida do daemon.
     pub fn empty_build_trash(&self) -> Result<()> {
         let _one = self.inner.cleaning_builds.lock().unwrap_or_else(|e| e.into_inner());
-        Ok(empty_trash(&self.inner.worktrees).map_err(anyhow::Error::from)?)
+        Ok(empty_trash(&self.inner.worktrees, || self.stopping()).map_err(anyhow::Error::from)?)
     }
 
     /// Quanto o build da tarefa ocupa, já fora da worktree sem `dry_run`. `None`: a tarefa não entra ou não tem build.
@@ -423,6 +438,42 @@ mod tests {
         put(&trash.join("velho/debug/app"), "x");
         w.mgr.empty_build_trash().unwrap();
         assert!(!trash.exists() && !TRASH.starts_with("av-"));
+    }
+
+    #[test]
+    fn com_o_daemon_fechando_a_lixeira_para_entre_uma_pasta_e_outra() {
+        let root = tempfile::tempdir().unwrap();
+        let trash = root.path().join(TRASH);
+        for name in ["a", "b", "c"] {
+            put(&trash.join(name).join("debug/app"), "x");
+        }
+        let asked = std::cell::Cell::new(0);
+        empty_trash(root.path(), || asked.replace(asked.get() + 1) == 1).unwrap();
+        assert_eq!(std::fs::read_dir(&trash).unwrap().count(), 2, "uma saiu e as outras esperam a subida seguinte");
+        empty_trash(root.path(), || false).unwrap();
+        assert!(!trash.exists());
+    }
+
+    #[tokio::test]
+    async fn a_lixeira_esvazia_antes_da_tarefa_seguinte() {
+        let w = World::new();
+        let (_, first) = w.task("a", TaskStatus::Review, 9);
+        let (_, second) = w.task("b", TaskStatus::Review, 9);
+        let trash = w.dir.path().join("worktrees").join(TRASH);
+        // Quem pergunta pela pasta é a conferência de cada tarefa.
+        let other = Manager::build(Store::in_memory().unwrap(), HashMap::new(), w.dir.path().join("worktrees"), Default::default()).unwrap();
+        for task in w.mgr.inner.store.tasks_with_open_worktree().unwrap() {
+            other.inner.store.save_task(&task).unwrap();
+        }
+        let (seen, looked) = (std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)), trash.clone());
+        let full = seen.clone();
+        other.set_folder_watch(move |_| {
+            full.fetch_add(usize::from(looked.exists()), std::sync::atomic::Ordering::SeqCst);
+            false
+        });
+        assert_eq!(other.clean_builds(1, false).unwrap().tasks, 2);
+        assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 0, "nada do anterior estava na lixeira");
+        assert!(!trash.exists() && !first.join("target").exists() && !second.join("target").exists());
     }
 
     #[test]

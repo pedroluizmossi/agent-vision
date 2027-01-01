@@ -475,7 +475,7 @@ pub fn create_worktree_from(cwd: &Path, dest: &Path, id: &str, base: Option<&str
         turn_base_tree: None,
         state: WorktreeState::Active,
         cleanup_pending: false,
-        left: None,
+        delivery: None,
     })
 }
 

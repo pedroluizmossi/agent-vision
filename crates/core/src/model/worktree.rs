@@ -62,10 +62,10 @@ pub struct TaskWorktree {
     /// está na pasta). O daemon tenta de novo até conseguir.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cleanup_pending: bool,
-    /// O que um pull request mesclado deixou de fora, na última conferência (`manager/delivered.rs`). Some quando um turno abre.
+    /// O que a última conferência achou diante de um pull request mesclado (`manager/delivered.rs`). Some quando um turno abre.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub left: Option<WorktreeLeft>,
+    pub delivery: Option<WorktreeDelivery>,
 }
 
 /// O pull request mesclado que levou o trabalho de uma worktree.
@@ -76,15 +76,31 @@ pub struct MergedPull {
     pub url: String,
 }
 
-/// O que há numa worktree fora do pull request mesclado dela.
+/// A worktree diante do pull request mesclado dela. Sem nada fora dele, está entregue e se encerra depois do prazo.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
-pub struct WorktreeLeft {
+pub struct WorktreeDelivery {
     pub pull: MergedPull,
+    /// Os que ficaram fora dele.
     pub commits: usize,
     pub files: usize,
-    /// O último commit da worktree quando ela foi conferida.
+    /// O último commit da worktree e os turnos da tarefa quando ela foi conferida.
     pub head: String,
+    pub turns: u32,
+    /// Desde quando a conferência dá isto.
+    pub at: DateTime<Utc>,
+}
+
+impl WorktreeDelivery {
+    /// O trabalho todo está no pull request mesclado.
+    pub fn is_delivered(&self) -> bool {
+        self.commits + self.files == 0
+    }
+
+    /// A mesma situação da worktree, sem olhar o momento.
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        self.is_delivered() == other.is_delivered() && self.head == other.head && self.turns == other.turns
+    }
 }
 
 /// Se a worktree é encerrada sozinha quando o trabalho dela entra por um pull request mesclado (`Manager::close_when_merged`).

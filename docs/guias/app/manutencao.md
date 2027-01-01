@@ -43,8 +43,9 @@ tocadas.
 
 ## Encerrar quando o PR é mesclado
 
-**Encerrar a tarefa quando o PR for mesclado** nasce ligado. Quando o último commit da worktree está num pull request mesclado e nada ficou fora
-dele, o daemon apaga a worktree e a branch dela, e a tarefa vai para concluída. A conversa e o histórico ficam, mas ela não pode mais ser retomada.
+**Encerrar a tarefa quando o PR for mesclado** nasce ligado. Um dia depois de achar o último commit da worktree num pull request mesclado, sem nada
+fora dele, o daemon apaga a worktree e a branch dela, e a tarefa vai para concluída. A conversa fica para leitura, mas não continua. Até lá, a tarefa
+avisa que vai se encerrar, e uma mensagem nova recomeça o prazo.
 
 Com um commit ou um arquivo novo, a worktree continua aberta, e a lista de [Worktrees abertas](#worktrees-abertas) diz o que há fora do PR.
 Todas as condições estão em [Quando o pull request é mesclado](../../conceitos/worktrees.md#quando-o-pull-request-é-mesclado).
@@ -56,7 +57,7 @@ Todas as condições estão em [Quando o pull request é mesclado](../../conceit
 
 - **Limpar sozinho** nasce em 1 dia. Escolha 1, 3, 7 ou 30 dias, ou desligue. O daemon passa de hora em hora.
 - **Limpar agora** faz na hora: escolha o prazo ou **Todas as paradas**, clique em **Contar** e confira quantas tarefas e quanto espaço. Só o botão
-  **Apagar o build** muda algo.
+  **Apagar o build** muda algo. O espaço volta a cada tarefa limpa.
 
 A tarefa precisa estar parada nesse prazo, também sem mensagem na fila, pergunta aberta, subtarefa, serviço ou terminal na pasta, e o `target` não pode
 ter mudado nele. Com **Todas as paradas**, ele precisa estar quieto há 10 minutos. As que ficam por isso aparecem como puladas.

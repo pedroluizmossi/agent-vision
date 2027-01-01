@@ -18,18 +18,24 @@ sobrou trabalho local. O motivo continua certo. O que dá para conferir é outra
    o commit de origem do pull request, ou um ancestral dele. Nada está fora de um commit, também os arquivos ignorados que não existem iguais no
    projeto. Nenhum pull request criado pela tarefa está aberto, e ninguém usa a pasta. Revê o item 6 da 0038.
 2. **Na dúvida, fica como está.** Consulta que falhou, commit que não está no repositório local e operação do git pela metade não encerram nada.
-3. **A rede vem antes da trava.** Com a worktree ocupada, o commit, os arquivos e o estado são lidos de novo e precisam ser os mesmos.
-4. **O pull request é procurado também pela branch.** Quem o abre muitas vezes é a tarefa que delegou, e a que fez o trabalho não o tem nos vínculos.
+3. **Encerra 24 horas depois de achada entregue.** Encerrar também impede de continuar a conversa, e é comum escrever nela logo depois de mesclar.
+   A primeira conferência grava o pull request, o commit, os turnos e o momento na worktree, o que sobrevive a um reinício. Ela sai na primeira passada
+   depois do prazo em que uma consulta nova dê o mesmo, no mesmo commit e sem turno novo. Um turno, outro veredito ou a opção desligada apagam a
+   marca. Consulta que falha não apaga nem encerra. O prazo é fixo.
+4. **A rede vem antes da trava.** Com a worktree ocupada, o commit, os arquivos e o estado são lidos de novo e precisam ser os mesmos.
+5. **O pull request é procurado também pela branch.** Quem o abre muitas vezes é a tarefa que delegou, e a que fez o trabalho não o tem nos vínculos.
    O provedor ganha `state` em `pulls/find`.
-5. **O que sobrou é dito.** Com um pull request mesclado e commits ou arquivos fora dele, a tarefa mostra quantos, e a pessoa decide.
-6. **Passo de workflow e entrega de plano ficam de fora:** têm o próprio fechamento.
-7. **O build das worktrees paradas é apagado** (`manager/build_cleanup.rs`), por uma tabela de regras que hoje só tem o `target` do Cargo. A pasta muda de
-   nome para uma lixeira com a worktree ocupada e é apagada depois, sem prender a tarefa.
-8. **As duas opções nascem ligadas**, o build com prazo de 1 dia. O encerramento só apaga o que já foi entregue, e o build volta com um comando.
+6. **O que sobrou é dito.** Com um pull request mesclado e commits ou arquivos fora dele, a tarefa mostra quantos, e a pessoa decide.
+7. **Passo de workflow e entrega de plano ficam de fora:** têm o próprio fechamento.
+8. **O build das worktrees paradas é apagado** (`manager/build_cleanup.rs`), por uma tabela de regras que hoje só tem o `target` do Cargo. A pasta muda de
+   nome para uma lixeira com a worktree ocupada e é apagada depois, sem prender a tarefa. A lixeira esvazia antes da tarefa seguinte, e o que
+   sobra se o daemon fechar sai na subida.
+9. **As duas opções nascem ligadas**, o build com prazo de 1 dia. O encerramento só apaga o que já foi entregue, e o build volta com um comando.
 
 ## Alternativas descartadas
 
 - **Encerrar com o primeiro pull request mesclado.** Uma tarefa pode abrir vários, e a pasta sairia com o trabalho dos outros.
+- **Encerrar na primeira conferência.** A pessoa teria até 10 minutos depois do merge para continuar a conversa.
 - **Comparar com a branch de destino.** Com squash, o commit da tarefa nunca chega a ela, e a worktree nunca encerraria.
 - **Olhar só os pull requests ligados à tarefa.** O aberto pela tarefa que delegou ficaria de fora, que é o caso mais comum da orquestração.
 - **Limpar `node_modules` também.** Ocupa pouco perto do `target` e precisa de rede para voltar.

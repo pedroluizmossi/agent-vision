@@ -12,13 +12,16 @@
 //! - Passo de workflow e entrega de um item de plano ficam de fora: têm o próprio fechamento.
 //! - O publicado pela API (`Manager::publish_task`) tem outro commit, com os arquivos que ainda estão soltos na worktree. Ele não prova
 //!   a entrega nem diz o que sobrou: o usuário encerra.
-//! - Com a worktree fora do pull request mesclado, [`WorktreeLeft`] diz o que há, e some quando um turno abre.
+//! - **Encerrar também impede de continuar a conversa**, e é comum escrever nela logo depois de mesclar. A primeira conferência só grava que
+//!   a worktree está entregue; ela sai depois de [`GRACE`], com outra consulta que dê o mesmo, no mesmo commit e sem turno novo.
+//! - [`WorktreeDelivery`] diz isso ou o que ficou fora do pull request mesclado. Some quando um turno abre; consulta que falhou não mexe nela.
 
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
+use chrono::Utc;
 use git2::Oid;
 use uuid::Uuid;
 
@@ -26,7 +29,7 @@ use super::{Inner, Manager, ManagerError, Result, blocking_op};
 use crate::bots::PublishedState;
 use crate::conversation_links::LinkOrigin;
 use crate::git::{self, GitError, delivered::Local};
-use crate::model::{BusMessage, CloseWhenMerged, MergedPull, Task, TaskStatus, TaskWorktree, WorktreeLeft, WorktreeState};
+use crate::model::{BusMessage, CloseWhenMerged, MergedPull, Task, TaskStatus, TaskWorktree, WorktreeDelivery, WorktreeState};
 use crate::providers::pulls::{self, PullView, RepoId};
 use crate::providers::rules::link_url;
 use crate::providers::{Capability, LinkKind, Providers, detect};
@@ -37,6 +40,9 @@ const KEY: &str = "close_when_merged";
 const MAX_TASKS: usize = 20;
 /// Por quanto tempo a mesma worktree não é consultada de novo.
 const ASK_AGAIN: Duration = Duration::from_secs(30 * 60);
+
+/// Quanto a worktree entregue espera antes de encerrar.
+const GRACE: chrono::Duration = chrono::Duration::hours(24);
 
 /// O que a worktree e os pull requests conhecidos eram na última consulta.
 #[derive(Clone, PartialEq, Eq)]
@@ -135,6 +141,12 @@ fn own_pulls(task: &Task) -> Vec<Own> {
     own
 }
 
+/// A tarefa foi achada entregue neste mesmo ponto, há pelo menos [`GRACE`].
+fn is_due(task: &Task, head: Oid) -> bool {
+    let delivery = task.worktree.as_ref().and_then(|wt| wt.delivery.as_ref());
+    delivery.is_some_and(|d| d.is_delivered() && d.head == head.to_string() && d.turns == task.turns && Utc::now() - d.at >= GRACE)
+}
+
 fn failed(e: crate::integrations::IntegrationError) -> ManagerError {
     ManagerError::Invalid(e.to_string())
 }
@@ -225,16 +237,21 @@ impl Manager {
         Ok(CloseWhenMerged { enabled: self.load_setting::<Option<bool>>(KEY)?.unwrap_or(true) })
     }
 
-    /// Desligar também tira o que a última conferência disse que sobrou: ninguém mais o atualizaria.
+    /// Desligar também tira o que as conferências gravaram: ninguém mais o atualizaria.
     pub fn set_close_when_merged(&self, enabled: bool) -> Result<CloseWhenMerged> {
         self.save_setting(KEY, &enabled)?;
         if !enabled {
-            for task in self.inner.store.tasks_with_open_worktree()? {
-                self.save_left(task.id, task.turns, None)?;
-            }
-            self.inner.delivered.lock().unwrap().0.clear();
+            self.forget_deliveries()?;
         }
         self.close_when_merged()
+    }
+
+    fn forget_deliveries(&self) -> Result<()> {
+        for task in self.inner.store.tasks_with_open_worktree()? {
+            self.save_delivery(task.id, task.turns, None)?;
+        }
+        self.inner.delivered.lock().unwrap().0.clear();
+        Ok(())
     }
 
     /// Liga quem sabe se um serviço ou um terminal roda numa pasta: o daemon. Sem ele, toda pasta conta como em uso.
@@ -242,7 +259,7 @@ impl Manager {
         let _ = self.inner.folder_in_use.set(Box::new(in_use));
     }
 
-    /// Uma passada: encerra as worktrees entregues e anota o que sobrou nas outras. Devolve quantas encerrou.
+    /// Uma passada: encerra as worktrees entregues há um dia e anota as que acabaram de ser e o que sobrou nas outras. Devolve quantas encerrou.
     pub async fn close_delivered(&self) -> Result<usize> {
         sweep(&Arc::downgrade(&self.inner), &self.inner.providers.clone()).await
     }
@@ -273,6 +290,8 @@ impl Manager {
     /// As tarefas desta passada, as conferidas há mais tempo primeiro.
     fn delivery_candidates(&self) -> Result<Vec<Uuid>> {
         if !self.close_when_merged()?.enabled {
+            // A que estava ocupada quando a opção foi desligada.
+            self.forget_deliveries()?;
             return Ok(Vec::new());
         }
         let mut due = Vec::new();
@@ -298,15 +317,20 @@ impl Manager {
             return Ok(None);
         }
         let wt = self.worktree_of(&task)?;
-        let Some(local) = git::delivered::read(&wt)? else { return Ok(None) };
+        let Some(local) = git::delivered::read(&wt)? else {
+            self.save_delivery(id, task.turns, None)?;
+            return Ok(None);
+        };
         let own = own_pulls(&task);
         // Sem commit e sem pull request, não há o que procurar.
         if own.is_empty() && local.head == local.start {
+            self.save_delivery(id, task.turns, None)?;
             return Ok(None);
         }
         let asked = Asked { head: local.head, files: local.files, turns: task.turns, own: own.iter().map(|p| (p.number, p.state)).collect() };
         let known = self.inner.delivered.lock().unwrap().0.get(&id).and_then(|c| c.asked.clone());
-        if known.is_some_and(|(before, at)| before == asked && at.elapsed() < ASK_AGAIN) {
+        // Vencido o prazo, só falta a consulta que encerra.
+        if !is_due(&task, local.head) && known.is_some_and(|(before, at)| before == asked && at.elapsed() < ASK_AGAIN) {
             return Ok(None);
         }
         let remote = detect(Path::new(&wt.repo))?;
@@ -321,13 +345,22 @@ impl Manager {
         if let Some(checked) = self.inner.delivered.lock().unwrap().0.get_mut(&id) {
             checked.asked = Some((asked, Instant::now()));
         }
-        let left = match verdict {
+        let found = |pull, commits, files| Some(WorktreeDelivery { pull, commits, files, head: local.head.to_string(), turns, at: Utc::now() });
+        let delivery = match verdict {
             Verdict::Keep => None,
-            Verdict::Left { pull, commits, files } => Some(WorktreeLeft { pull, commits, files, head: local.head.to_string() }),
+            Verdict::Left { pull, commits, files } => found(pull, commits, files),
             Verdict::Close(pull) => {
                 // Ocupar a worktree fecha a sessão viva: só com tudo ainda no lugar.
-                self.still_delivered(&self.get_task(id)?, &wt, &local)?;
+                let task = self.get_task(id)?;
+                self.still_delivered(&task, &wt, &local)?;
+                if !is_due(&task, local.head) {
+                    self.save_delivery(id, turns, found(pull, 0, 0))?;
+                    return Ok(false);
+                }
                 self.close_with(id, Some(pull), |task, mut wt| {
+                    if !is_due(task, local.head) {
+                        return Err(GitError::Conflict("a tarefa voltou a trabalhar".into()));
+                    }
                     self.still_delivered(task, &wt, &local).map_err(|e| GitError::Conflict(e.to_string()))?;
                     wt.commit = Some(local.head.to_string());
                     wt.start = Some(local.start.to_string());
@@ -338,7 +371,7 @@ impl Manager {
                 return Ok(true);
             }
         };
-        self.save_left(id, turns, left)?;
+        self.save_delivery(id, turns, delivery)?;
         Ok(false)
     }
 
@@ -349,16 +382,23 @@ impl Manager {
         if same { Ok(()) } else { Err(ManagerError::Conflict("a worktree mudou durante a consulta".into())) }
     }
 
-    fn save_left(&self, id: Uuid, turns: u32, left: Option<WorktreeLeft>) -> Result<()> {
+    /// A mesma situação de antes guarda o momento em que começou.
+    fn save_delivery(&self, id: Uuid, turns: u32, mut delivery: Option<WorktreeDelivery>) -> Result<()> {
         let _claim = self.inner.claims.lock(id);
         let mut task = self.get_task(id)?;
         if !task.status.is_settled() || self.engaged(id) || task.turns != turns {
             return Ok(());
         }
-        match task.worktree.as_mut().filter(|w| w.state == WorktreeState::Active && w.left != left) {
-            Some(wt) => wt.left = left,
-            None => return Ok(()),
+        let Some(wt) = task.worktree.as_mut().filter(|w| w.state == WorktreeState::Active) else { return Ok(()) };
+        if let (Some(new), Some(old)) = (&mut delivery, &wt.delivery)
+            && new.same(old)
+        {
+            new.at = old.at;
         }
+        if wt.delivery == delivery {
+            return Ok(());
+        }
+        wt.delivery = delivery;
         self.inner.store.save_task_state(&mut task)?;
         self.publish(BusMessage::TaskUpdated(task));
         Ok(())

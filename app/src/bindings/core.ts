@@ -4691,9 +4691,9 @@ turn_base_tree?: string | null, state: WorktreeState,
  */
 cleanup_pending?: boolean, 
 /**
- * O que um pull request mesclado deixou de fora, na última conferência (`manager/delivered.rs`). Some quando um turno abre.
+ * O que a última conferência achou diante de um pull request mesclado (`manager/delivered.rs`). Some quando um turno abre.
  */
-left?: WorktreeLeft, };
+delivery?: WorktreeDelivery, };
 
 /**
  * A sessão do terminal de onde uma tarefa saiu.
@@ -5726,18 +5726,26 @@ repo: string, check: MergeCheck | null,
 error: string | null, };
 
 /**
+ * A worktree diante do pull request mesclado dela. Sem nada fora dele, está entregue e se encerra depois do prazo.
+ */
+export type WorktreeDelivery = { pull: MergedPull, 
+/**
+ * Os que ficaram fora dele.
+ */
+commits: number, files: number, 
+/**
+ * O último commit da worktree e os turnos da tarefa quando ela foi conferida.
+ */
+head: string, turns: number, 
+/**
+ * Desde quando a conferência dá isto.
+ */
+at: string, };
+
+/**
  * Se a worktree de uma tarefa nova recebe os arquivos do `.worktreeinclude` do projeto (`Manager::worktree_include`).
  */
 export type WorktreeIncludeSetting = { enabled: boolean, };
-
-/**
- * O que há numa worktree fora do pull request mesclado dela.
- */
-export type WorktreeLeft = { pull: MergedPull, commits: number, files: number, 
-/**
- * O último commit da worktree quando ela foi conferida.
- */
-head: string, };
 
 /**
  * Worktrees abertas e pastas na pasta de worktrees que nenhuma tarefa usa mais.

@@ -12,6 +12,7 @@ import { canPublish } from "@/lib/actions/tasks";
 import { cx } from "@/lib/cx";
 import { useNow } from "@/hooks/use-now";
 import { relative } from "@/lib/format";
+import { worktreeDelivery } from "@/lib/worktree-delivery";
 import { openExternal } from "@/lib/links";
 import { ActionButton } from "./ActionButton";
 import { FailingChecks, PullLine, pullFacts } from "./PullSummary";
@@ -45,7 +46,9 @@ export function TaskPullCard({ task }: { task: Task }) {
           <FailingChecks state={pull.state} checks={pull.checks} />
         </div>
       </div>
-      {pull.state === "merged" && task.worktree?.state === "active" && <p className="text-muted-fg text-xs">{t("pull.mergedHint")}</p>}
+      {/* A linha da worktree, nos mesmos detalhes, já diz se ela se encerra ou o que sobrou. */}
+      {pull.state === "merged" && task.worktree?.state === "active" && !worktreeDelivery(task.worktree, t)
+        && <p className="text-muted-fg text-xs">{t(pull.linked ? "pull.mergedLinkedHint" : "pull.mergedHint")}</p>}
       <div className="flex flex-wrap gap-1">
         <ActionButton id="task.pull.fix" target={target} className={SMALL} />
         <ActionButton id="task.pull.publish" target={target} className={SMALL} />

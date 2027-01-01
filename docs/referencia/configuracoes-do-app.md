@@ -728,7 +728,7 @@ Estas ficam guardadas no daemon:
 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
-| **Encerrar a tarefa quando o PR for mesclado** | Ligado, Desligado | Ligado | apaga a worktree e a branch [quando todo o trabalho está num PR mesclado](../guias/app/manutencao.md#encerrar-quando-o-pr-é-mesclado) |
+| **Encerrar a tarefa quando o PR for mesclado** | Ligado, Desligado | Ligado | apaga a worktree e a branch [um dia depois de todo o trabalho estar num PR mesclado](../guias/app/manutencao.md#encerrar-quando-o-pr-é-mesclado) |
 | **Limpar sozinho**, em Build das worktrees paradas | Desligado, ou depois de 1, 3, 7 ou 30 dias | Depois de 1 dia | apaga o [`target` do Cargo](../guias/app/manutencao.md#limpar-o-build-das-worktrees-paradas) nas worktrees das tarefas paradas |
 | **Encurtar sozinho** | Desligado, ou depois de 30, 90 ou 180 dias | Desligado | [encurta o detalhe das ferramentas](../guias/app/manutencao.md#encurtar-o-detalhe-das-tarefas-antigas) nas tarefas antigas |
 

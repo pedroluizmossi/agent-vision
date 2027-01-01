@@ -184,13 +184,52 @@ impl World {
         self.net.0.lock().unwrap().calls.len()
     }
 
-    /// Passa e diz se encerrou.
-    async fn pass(&self) -> bool {
+    /// Uma passada. Diz se encerrou.
+    async fn once(&self) -> bool {
         self.mgr.close_delivered().await.unwrap() == 1
     }
 
+    /// Passa, deixa vencer o prazo do que ficou entregue e passa de novo. Diz se encerrou.
+    async fn pass(&self) -> bool {
+        if self.once().await {
+            return true;
+        }
+        self.age(25);
+        self.once().await
+    }
+
+    /// Faz `hours` horas que a worktree foi achada entregue.
+    fn age(&self, hours: i64) {
+        self.change(|task| {
+            if let Some(delivery) = task.worktree.as_mut().and_then(|wt| wt.delivery.as_mut()).filter(|d| d.is_delivered()) {
+                delivery.at = Utc::now() - chrono::Duration::hours(hours);
+            }
+        });
+    }
+
+    fn delivery(&self) -> Option<WorktreeDelivery> {
+        self.task().worktree.unwrap().delivery
+    }
+
     fn left(&self) -> Option<(u32, usize, usize)> {
-        self.task().worktree.unwrap().left.map(|left| (left.pull.number, left.commits, left.files))
+        self.delivery().map(|found| (found.pull.number, found.commits, found.files))
+    }
+
+    /// Uma tarefa entregue por um pull request, já gravada assim há `hours` horas.
+    async fn delivered(hours: i64) -> (Self, String) {
+        let w = Self::new();
+        let head = w.commit("a");
+        w.created(&[(1, "merged", &head)]);
+        assert!(!w.once().await);
+        assert_eq!(w.left(), Some((1, 0, 0)));
+        w.age(hours);
+        (w, head)
+    }
+
+    /// O prazo recomeçou agora.
+    fn restarted(&self, why: &str) {
+        let delivery = self.delivery().expect(why);
+        assert!(delivery.is_delivered() && Utc::now() - delivery.at < chrono::Duration::hours(1), "{why}");
     }
 
     /// Não encerrou, e a pasta e a branch continuam.
@@ -258,7 +297,7 @@ async fn o_que_veio_depois_do_mesclado_fica_dito_ate_o_proximo_turno() {
     std::fs::write(w.wt().join("solto"), "x").unwrap();
     w.stays("há commit e arquivo novos").await;
     assert_eq!(w.left(), Some((1, 2, 1)));
-    assert_eq!(w.task().worktree.unwrap().left.unwrap().head, head);
+    assert_eq!(w.delivery().unwrap().head, head);
 
     let mut task = w.task();
     task.status = TaskStatus::Running;
@@ -326,7 +365,7 @@ async fn o_pull_request_de_outra_tarefa_e_achado_pela_branch_e_pelo_upstream() {
     w.answer("pulls/find conserto-publicado merged", json!({ "pulls": [view(5, "merged", "conserto-publicado", &head)] }));
     assert!(w.pass().await);
     let calls = w.net.0.lock().unwrap().calls.clone();
-    assert_eq!(calls, ["pulls/find av/teste merged".to_owned(), "pulls/find conserto merged".into(), "pulls/find conserto-publicado merged".into()]);
+    assert_eq!(calls[..3], ["pulls/find av/teste merged".to_owned(), "pulls/find conserto merged".into(), "pulls/find conserto-publicado merged".into()]);
 }
 
 #[tokio::test]
@@ -375,6 +414,11 @@ async fn o_que_muda_entre_a_consulta_e_a_trava_segura() {
         let path = w.wt();
         w.net.0.lock().unwrap().during = Some(Box::new(move || change(&path)));
         w.stays(why).await;
+        // O mesmo na consulta que encerraria.
+        let (w, _) = World::delivered(25).await;
+        let path = w.wt();
+        w.net.0.lock().unwrap().during = Some(Box::new(move || change(&path)));
+        w.stays(why).await;
     }
     let w = World::new();
     let head = w.commit("a");
@@ -382,6 +426,73 @@ async fn o_que_muda_entre_a_consulta_e_a_trava_segura() {
     let busy = w.busy.clone();
     w.net.0.lock().unwrap().during = Some(Box::new(move || busy.store(true, std::sync::atomic::Ordering::SeqCst)));
     w.stays("um serviço subiu no meio").await;
+}
+
+#[tokio::test]
+async fn entregue_so_encerra_um_dia_depois_e_com_outra_consulta() {
+    let (w, head) = World::delivered(0).await;
+    let first = w.delivery().unwrap();
+    assert_eq!((first.head.as_str(), first.turns), (head.as_str(), w.task().turns));
+    w.mgr.inner.delivered.lock().unwrap().0.clear();
+    assert!(!w.once().await);
+    assert_eq!(w.delivery().unwrap(), first, "conferir de novo não muda o momento");
+    w.age(23);
+    assert!(!w.once().await && w.wt().is_dir(), "antes do prazo");
+    w.age(25);
+    let (marked, asked) = (w.delivery(), w.calls());
+    let answer = w.net.0.lock().unwrap().answers.remove("pulls/view 1").unwrap();
+    assert!(!w.once().await && w.wt().is_dir());
+    assert_eq!(w.delivery(), marked, "a consulta que falha não zera nem encerra");
+    w.answer("pulls/view 1", answer);
+    assert!(w.once().await, "a consulta de há pouco não segura");
+    assert!(w.calls() > asked + 1 && w.delivery().is_none());
+}
+
+#[tokio::test]
+async fn o_que_muda_no_prazo_recomeca_a_contagem() {
+    let (w, _) = World::delivered(25).await;
+    let mut task = w.task();
+    task.status = TaskStatus::Running;
+    task.turns += 1;
+    w.mgr.inner.store.start_turn(&mut task, &Default::default()).unwrap();
+    assert!(w.delivery().is_none(), "um turno zera");
+    w.change(|task| task.status = TaskStatus::Review);
+    assert!(!w.once().await);
+    w.restarted("turno novo");
+
+    let (w, _) = World::delivered(25).await;
+    w.change(|task| task.turns += 1);
+    assert!(!w.once().await);
+    w.restarted("turno que não passou por start_turn");
+
+    let (w, _) = World::delivered(25).await;
+    w.change(|task| task.session_id = Some("s".into()));
+    w.mgr.begin_terminal_turn(w.id).unwrap().expect("o terminal abre um turno");
+    assert!(w.delivery().is_none(), "o turno no terminal também zera");
+
+    let (w, _) = World::delivered(25).await;
+    let head = w.commit("b");
+    w.answer("pulls/view 1", json!({ "pull": view(1, "merged", "x", &head) }));
+    assert!(!w.once().await);
+    w.restarted("outro commit");
+
+    let (w, head) = World::delivered(25).await;
+    w.answer("pulls/view 1", json!({ "pull": view(1, "open", "x", &head) }));
+    assert!(!w.once().await && w.delivery().is_none(), "o veredito virou outro");
+
+    let (w, _) = World::delivered(25).await;
+    w.mgr.set_close_when_merged(false).unwrap();
+    assert!(w.delivery().is_none());
+    w.mgr.set_close_when_merged(true).unwrap();
+    assert!(!w.once().await);
+    w.restarted("desligada e ligada de novo");
+
+    // Ocupada na hora de desligar, ela perde a marca na passada seguinte.
+    let (w, _) = World::delivered(25).await;
+    w.mgr.inner.merging.lock().unwrap().insert(w.id);
+    w.mgr.set_close_when_merged(false).unwrap();
+    w.mgr.inner.merging.lock().unwrap().remove(&w.id);
+    assert!(!w.once().await && w.delivery().is_none());
 }
 
 #[tokio::test]
