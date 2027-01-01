@@ -3,7 +3,7 @@ import { tauri } from "@/lib/tauri";
 import type { AppIcon } from "@/lib/user-settings";
 
 /** O desenho de cada ícone, em `public/app-icons/`. Os PNG do shell (`src-tauri/icons/`) saem dos mesmos arquivos. */
-export const appIconUrl = (icon: AppIcon) => `/app-icons/${icon}.svg`;
+export const appIconUrl = (icon: AppIcon) => `/app-icons/${icon}.${icon === "3d" ? "png" : "svg"}`;
 
 async function tellShell(icon: AppIcon) {
   try {

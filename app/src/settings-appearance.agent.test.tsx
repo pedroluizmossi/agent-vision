@@ -403,5 +403,5 @@ test("o ícone do app muda no cabeçalho, na aba e na janela do desktop, e fica 
 test("um ícone desconhecido volta ao padrão, e cada opção tem o desenho dela", () => {
   localStorage.setItem("av.settings", JSON.stringify({ appIcon: "../outro" }));
   expect(loadUserSettings().appIcon).toBe("geometric");
-  for (const icon of APP_ICONS) expect(readFileSync(`public${appIconUrl(icon)}`, "utf8")).toMatch(/^<svg [^]*<\/svg>\s*$/);
+  for (const icon of APP_ICONS) expect(readFileSync(`public${appIconUrl(icon)}`, "latin1")).toMatch(icon === "3d" ? /^\x89PNG/ : /^<svg [^]*<\/svg>\s*$/);
 });

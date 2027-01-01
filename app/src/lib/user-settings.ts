@@ -32,7 +32,7 @@ export const ACCENT_PLACES = ["chrome", "selection", "blocks", "messages"] as co
 /** Forma das peças (`styles/shapes.css`): a do tema, plana, em relevo ou com contorno de pixel. */
 export const SHAPES = ["theme", "flat", "relief", "pixel"] as const;
 /** As corujas do ícone do app, em `public/app-icons/`. */
-export const APP_ICONS = ["geometric", "feather", "geometric-tile", "feather-tile"] as const;
+export const APP_ICONS = ["geometric", "feather", "geometric-tile", "feather-tile", "pixel", "anime", "3d", "origami"] as const;
 export const FONT_SIZES = ["sm", "md", "lg"] as const;
 export const DENSITIES = ["comfortable", "compact"] as const;
 /**

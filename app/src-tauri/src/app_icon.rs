@@ -4,7 +4,7 @@
 //!   nascer com ele, antes de a interface carregar.
 //! - **O ícone do menu de aplicativos e do executável é sempre o padrão**: o sistema o lê dos arquivos instalados. No Wayland, a maioria
 //!   das barras também usa esse, e não o da janela.
-//! - Os desenhos saem de `app/public/app-icons/*.svg`.
+//! - Os desenhos saem de `app/public/app-icons/`. Todos são SVG, menos o 3D, que é a imagem de um modelo.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -20,10 +20,17 @@ enum Design {
     Feather,
     GeometricTile,
     FeatherTile,
+    Pixel,
+    Anime,
+    Render,
+    Origami,
 }
 
 impl Design {
-    const ALL: [Self; 4] = [Self::Geometric, Self::Feather, Self::GeometricTile, Self::FeatherTile];
+    const ALL: [Self; 8] = [
+        Self::Geometric, Self::Feather, Self::GeometricTile, Self::FeatherTile,
+        Self::Pixel, Self::Anime, Self::Render, Self::Origami,
+    ];
 
     fn parse(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|design| design.as_str() == name.trim())
@@ -36,6 +43,10 @@ impl Design {
             Self::Feather => "feather",
             Self::GeometricTile => "geometric-tile",
             Self::FeatherTile => "feather-tile",
+            Self::Pixel => "pixel",
+            Self::Anime => "anime",
+            Self::Render => "3d",
+            Self::Origami => "origami",
         }
     }
 
@@ -45,6 +56,10 @@ impl Design {
             Self::Feather => tauri::include_image!("icons/feather.png"),
             Self::GeometricTile => tauri::include_image!("icons/geometric-tile.png"),
             Self::FeatherTile => tauri::include_image!("icons/feather-tile.png"),
+            Self::Pixel => tauri::include_image!("icons/pixel.png"),
+            Self::Anime => tauri::include_image!("icons/anime.png"),
+            Self::Render => tauri::include_image!("icons/3d.png"),
+            Self::Origami => tauri::include_image!("icons/origami.png"),
         }
     }
 }
