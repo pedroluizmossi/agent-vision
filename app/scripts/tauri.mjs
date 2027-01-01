@@ -10,5 +10,8 @@ import { createRequire } from "node:module";
 import { xvfbEnv } from "./xvfb.mjs";
 
 Object.assign(process.env, xvfbEnv(process.env));
+// O `libcef.so` abre `libpulse.so.0` por `dlopen`: sem `DEPLOY_PULSE=1`, o `quick-sharun` não a leva no AppImage e o
+// CEF cai no ALSA cru, listando cada plugin PCM como microfone separado.
+if (process.platform === "linux") process.env.DEPLOY_PULSE ??= "1";
 process.env.AV_EMBEDDED_DAEMON ??= "1";
 createRequire(import.meta.url)("@tauri-apps/cli/tauri.js");

@@ -17,6 +17,7 @@ import { useActionHandler } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { activeCapture, capture, type Failure, type Phase, type Session } from "@/lib/voice/capture";
+import { audioInputOptions } from "@/lib/voice/devices";
 import { normalizeVoice, voiceContext } from "@/lib/voice/text";
 
 /** Segurar o atalho por este tempo é falar e soltar; um toque deixa gravando até o próximo. */
@@ -200,8 +201,7 @@ function VoiceOptions({ device, setDevice, words, setWords, keys }: {
   const items = [{ value: "", label: t("voice.default") }, ...devices];
   const list = (open: boolean) => {
     if (open) void navigator.mediaDevices?.enumerateDevices?.().then(found => setDevices(
-      found.filter(({ kind, deviceId }) => kind === "audioinput" && deviceId && deviceId !== "default")
-        .map(({ deviceId, label }, i) => ({ value: deviceId, label: label || t("voice.device", { n: i + 1 }) })),
+      audioInputOptions(found, n => t("voice.device", { n })),
     )).catch(() => {});
   };
   return (
@@ -215,7 +215,7 @@ function VoiceOptions({ device, setDevice, words, setWords, keys }: {
         <Field>
           <FieldLabel>{t("voice.mic")}</FieldLabel>
           <Select value={items.some(({ value }) => value === device) ? device : ""} items={items} onValueChange={(value) => typeof value === "string" && setDevice(value)}>
-            <SelectTrigger aria-label={t("voice.mic")} className="w-full justify-between"><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label={t("voice.mic")} className="w-full justify-between"><SelectValue className="min-w-0 truncate" /></SelectTrigger>
             <SelectContent>{items.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
           </Select>
         </Field>

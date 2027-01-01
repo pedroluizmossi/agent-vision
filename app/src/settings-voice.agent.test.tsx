@@ -39,11 +39,11 @@ const loud = () => new Float32Array(1600).fill(0.1).buffer;
 const silent = () => new Float32Array(1600).buffer;
 
 /** Microfone, áudio e reconhecedor de mentira: os testes dizem o que cada um manda. */
-function devices() {
+function devices(listed: Pick<MediaDeviceInfo, "kind" | "deviceId" | "label">[] = []) {
   const stop = vi.fn();
   const track = { stop, onended: null as null | (() => void) };
   const getUserMedia = vi.fn(async (_: MediaStreamConstraints) => ({ getTracks: () => [track], getAudioTracks: () => [track] }));
-  vi.stubGlobal("navigator", { userAgent: "", mediaDevices: { getUserMedia, enumerateDevices: async () => [] } });
+  vi.stubGlobal("navigator", { userAgent: "", mediaDevices: { getUserMedia, enumerateDevices: async () => listed } });
   const port = { postMessage: vi.fn(), onmessage: (_: { data: ArrayBuffer | null }) => {} };
   vi.stubGlobal("AudioWorkletNode", class { port = port; connect = vi.fn(); });
   vi.stubGlobal("AudioContext", class {
@@ -79,8 +79,8 @@ function Conversation({ insert, boxed = true }: { insert: (text: string) => void
   );
 }
 
-function setup(voiceModel = "") {
-  const fake = devices();
+function setup(voiceModel = "", listed: Pick<MediaDeviceInfo, "kind" | "deviceId" | "label">[] = []) {
+  const fake = devices(listed);
   const insert = vi.fn();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const ui = (boxed: boolean) => (
@@ -342,6 +342,20 @@ test("o modelo se escolhe nas opções de voz, e a tela diz para onde vai a voz"
   fireEvent.click(await screen.findByRole("button", { name: "Opções de voz" }));
   expect(await screen.findByText(/vão para o plugin Whisper/)).toBeTruthy();
   expect(screen.getByRole("combobox", { name: "Modelo do ditado" }).textContent).toContain("Whisper · Large");
+});
+
+test("o seletor de microfone agrupa variantes ALSA e esconde saídas", async () => {
+  setup("", [
+    { kind: "audioinput", deviceId: "default", label: "Default" },
+    { kind: "audioinput", deviceId: "communications", label: "Communications - Yamaha AG03MK2" },
+    { kind: "audioinput", deviceId: "hw", label: "Yamaha AG03MK2, USB Audio-Direct hardware device without any conversions" },
+    { kind: "audioinput", deviceId: "sysdefault", label: "Yamaha AG03MK2, USB Audio-Default Audio Device" },
+    { kind: "audioinput", deviceId: "usbstream", label: "HDA NVidia-USB Stream Output" },
+  ]);
+  fireEvent.click(await screen.findByRole("button", { name: "Opções de voz" }));
+  fireEvent.click(await screen.findByRole("combobox", { name: "Microfone" }));
+  const options = (await screen.findAllByRole("option")).map(item => item.textContent);
+  expect(options).toEqual(["Padrão do sistema", "Yamaha AG03MK2, USB Audio"]);
 });
 
 test("a preferência do modelo só guarda provedor e modelo", () => {

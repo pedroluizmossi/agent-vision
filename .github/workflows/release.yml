@@ -89,7 +89,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libgtk-4-dev libx11-dev patchelf
+            libgtk-4-dev libx11-dev libpulse0 patchelf
       - name: Garantir CMake e Ninja (wrapper do CEF)
         if: runner.os == 'Windows'
         shell: pwsh
