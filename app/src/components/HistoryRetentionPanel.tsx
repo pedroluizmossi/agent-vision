@@ -28,7 +28,8 @@ export function HistoryRetentionPanel() {
     <SettingsGroup title={t("historyRetention.title")} description={t("historyRetention.description")}>
       <SettingLine label={t("historyRetention.auto")} hint={t("historyRetention.autoHint")}
         detail={autoError && <p role="alert" className="text-failed text-xs">{autoError.message}</p>}>
-        <Select items={auto} value={String(setting.data?.days ?? OFF)} disabled={!setting.data || save.isPending}
+        {/* Sem a resposta do daemon, nada selecionado: "Desligado" seria um palpite. */}
+        <Select items={auto} value={setting.data ? String(setting.data.days ?? OFF) : null} placeholder="—" disabled={!setting.data || save.isPending}
           onValueChange={(value) => typeof value === "string" && save.mutate(value === OFF ? null : Number(value))}>
           <SelectTrigger aria-label={t("historyRetention.auto")} className="w-44"><SelectValue /></SelectTrigger>
           <SelectContent>{auto.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>

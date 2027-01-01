@@ -8,7 +8,6 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { CheckIcon, Trash2Icon } from "lucide-react";
 import { api, type PruneReport } from "@/api";
 import { bytes } from "@/lib/format";
-import { HistoryRetentionPanel } from "./HistoryRetentionPanel";
 import { WorktreesPanel } from "./WorktreesPanel";
 import { ConfigBundlePanel } from "./ConfigBundlePanel";
 
@@ -107,7 +106,6 @@ export function MaintenancePanel() {
         {done && done.freed_bytes > 0 && ` ${t("maintenance.freed", { size: bytes(done.freed_bytes) })}`}
       </div>
       {error !== null && <p role="alert" className="text-failed text-sm">{error || t("maintenance.error")}</p>}
-      <HistoryRetentionPanel />
       <WorktreesPanel />
       <ConfigBundlePanel />
     </>

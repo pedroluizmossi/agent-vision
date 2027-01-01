@@ -611,6 +611,7 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "system", topic: "maintenance", block: "cost", label: "settings.costDisplay", description: "settings.costDisplayDescription",
   }),
   { id: "maintenance", kind: "panel", section: "system", topic: "maintenance", block: "maintenance", label: "settings.tab.maintenance", description: "maintenance.description" },
+  { id: "historyRetention", kind: "panel", section: "system", topic: "maintenance", block: "maintenance", label: "historyRetention.title", description: "historyRetention.description" },
 ];
 
 export function settingKeys(def: SettingDef): readonly (keyof UserSettings)[] {
@@ -758,8 +759,12 @@ const aliases: Record<string, string> = {
   awake: "dormir suspender suspensão hibernar energia bateria tomada tampa sleep suspend battery power inhibit caffeine",
   resourceLimits: "travando lento engasgo ram processador desempenho performance cgroup slow memory limites limits",
   worktreeInclude: "env gitignore ignorados ignored segredos secrets",
+  historyRetention: "histórico banco espaço disco retenção encurtar diminuir history database space disk retention shorten trim",
   subtaskLimits: "subtarefas esperas delegar fila limites limits subtasks watches",
 };
+
+/** As outras palavras que levam a uma configuração, para a paleta. */
+export const settingKeywords = (def: SettingDef): string[] => aliases[def.id]?.split(" ") ?? [];
 
 /**
  * Cada palavra buscada precisa começar alguma palavra do rótulo, da descrição, das opções ou do nome da

@@ -2,9 +2,11 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type PruneReport } from "@/api";
+import { api, type HistoryRetention, type PruneReport } from "@/api";
 import { MaintenancePanel } from "@/components/MaintenancePanel";
+import { SETTINGS_PANELS } from "@/components/settings/panels";
 import i18n from "@/lib/i18n";
+import { searchSettings } from "@/lib/settings-registry";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
@@ -162,12 +164,11 @@ test("trocar as opções durante a contagem não muda o que o Apagar apaga", asy
   expect(await screen.findByText(/O banco devolveu 12 MB de disco\./)).toBeTruthy();
 });
 
-/** A tela sozinha, com a retenção do histórico do daemon em `days`. */
-async function openRetention(days: number | null) {
+/** O bloco sozinho, com a retenção do histórico do daemon em `days`, ou com a leitura que `read` der. */
+async function openRetention(days: number | null, read: Promise<HistoryRetention> = Promise.resolve({ days })) {
   await i18n.changeLanguage("pt-BR");
-  vi.spyOn(api, "worktrees").mockResolvedValue({ open: [], orphans: [] });
-  vi.spyOn(api, "historyRetention").mockResolvedValue({ days });
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MaintenancePanel /></QueryClientProvider>);
+  vi.spyOn(api, "historyRetention").mockReturnValue(read);
+  render(<QueryClientProvider client={new QueryClient()}>{SETTINGS_PANELS.historyRetention!({})}</QueryClientProvider>);
   return within(screen.getByRole("region", { name: "Detalhe das ferramentas nas tarefas antigas" }));
 }
 
@@ -208,4 +209,25 @@ test("trocar o prazo depois de contar tira o botão de encurtar", async () => {
   fireEvent.click(panel.getByRole("combobox", { name: "Paradas há mais de" }));
   fireEvent.click(await screen.findByRole("option", { name: "180 dias" }));
   await waitFor(() => expect(panel.queryByRole("button", { name: /^Encurtar/ })).toBeNull());
+});
+
+test("sem a resposta do daemon, encurtar sozinho não diz que está desligado", async () => {
+  let fail!: (error: Error) => void;
+  const panel = await openRetention(null, new Promise((_, reject) => { fail = reject; }));
+  const auto = panel.getByRole("combobox", { name: "Encurtar sozinho" });
+  const unknown = () => {
+    expect(auto.textContent).not.toContain("Desligado");
+    expect(auto.matches(":disabled, [aria-disabled=true], [data-disabled]")).toBe(true);
+  };
+  unknown();
+  fail(new Error("daemon fora do ar"));
+  expect((await panel.findByRole("alert")).textContent).toBe("daemon fora do ar");
+  unknown();
+});
+
+test("a busca das Configurações acha a retenção, na página de manutenção", async () => {
+  await i18n.changeLanguage("pt-BR");
+  for (const word of ["encurtar", "retenção", "histórico", "banco", "espaço", "disco"]) {
+    expect(searchSettings(word, i18n.t).find((s) => s.id === "historyRetention"), word).toMatchObject({ kind: "panel", section: "system", topic: "maintenance" });
+  }
 });

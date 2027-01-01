@@ -40,7 +40,7 @@ describe("permissionPreview", () => {
     expect(permissionPreview("Write", { file_path: "/p/a.ts", content }, 400)).toMatchObject({ cut: false, lines: 50 });
     expect(permissionPreview("Write", { file_path: "/p/a.ts", content: `${content}\n` }, 50)).toMatchObject({ cut: false, lines: 50 });
     // A conversa só guarda o começo de um arquivo grande: as linhas são as que ele tinha, e o corte aparece.
-    expect(toolPreview("Write", { file_path: "/p/a.ts", content }, undefined, { chars: 90_000, lines: 3000 })).toMatchObject({ kind: "write", content, cut: true, lines: 3000 });
+    expect(toolPreview("Write", { file_path: "/p/a.ts", content }, undefined, { chars: 90_000, lines: 3000 })).toMatchObject({ kind: "write", content, cut: true, lines: 3000, stored: 3000 });
     expect(toolPreview("Write", { file_path: "/p/a.ts", content })).toMatchObject({ cut: false, lines: 50 });
     expect(languageOf("/p/a.rs")).toBe("rust");
     expect(languageOf("/p/LEIAME")).toBe("text");
