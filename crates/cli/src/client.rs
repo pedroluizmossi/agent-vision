@@ -560,6 +560,11 @@ impl Client {
         self.get("/projects").await
     }
 
+    /// Cadastra uma pasta que existe no computador do daemon (`POST /api/projects`).
+    pub async fn add_project(&self, path: &str) -> anyhow::Result<Project> {
+        self.post("/projects", Some(&serde_json::json!({ "path": path }))).await
+    }
+
     /// O desfecho das entregas planejadas do projeto no período (parte de `GET /api/projects/{id}/deliveries`).
     pub async fn project_deliveries(&self, id: uuid::Uuid, days: u32, tz_offset: i32) -> anyhow::Result<Vec<av_core::model::DeliveryGroup>> {
         self.get(&format!("/projects/{id}/deliveries?days={days}&tz_offset={tz_offset}")).await
