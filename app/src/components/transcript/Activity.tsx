@@ -1,6 +1,6 @@
 // Uma ferramenta ou um raciocínio, numa linha que abre.
 
-import { useContext, useState } from "react";
+import { memo, useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FilePenIcon, GlobeIcon, TerminalIcon, WrenchIcon } from "lucide-react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
@@ -79,7 +79,7 @@ export function Activity({
   );
 }
 
-export function ToolActivity({
+export const ToolActivity = memo(function ToolActivity({
   call,
   result,
   running,
@@ -150,4 +150,4 @@ export function ToolActivity({
       {imagesInside && taskId && images?.length ? <ToolImages taskId={taskId} shots={[{ images, tool: name }]} /> : null}
     </Activity>
   );
-}
+});
