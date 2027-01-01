@@ -566,3 +566,36 @@ async fn parar_tudo_conta_cada_arvore_uma_vez_e_nada_acorda() {
     assert!(s.delivered(one.id).is_empty());
     assert!(s.states(one.id).iter().all(|(_, state)| *state == DeliveryState::Dropped));
 }
+
+/// O que o usuário pediu e a CLI não chegou a receber fica na conversa: sem isso o pedido sumia da tela e
+/// «Repetir a última mensagem» mandava a anterior.
+#[tokio::test]
+async fn mensagem_cancelada_antes_de_a_cli_abrir_fica_na_conversa() {
+    let s = Scene::new();
+    let project = s.mgr.add_project(s.dir.path().join("cwd").to_str().unwrap(), None).unwrap();
+    s.mgr.set_project_paused(project.id, true).unwrap();
+    let held = async |id| {
+        s.until(id, |t| t.waiting == Some(WaitReason::Paused)).await;
+        s.mgr.cancel(id).unwrap();
+        s.until(id, |t| t.status == TaskStatus::Cancelled).await;
+    };
+    let task = s.mgr.submit(s.spec("primeira")).unwrap();
+    held(task.id).await;
+    let bot = av_core::MessageAuthor { kind: av_core::AuthorKind::Bot, task: task.id, name: "Cuida do CI".into(), approved: true };
+    let options = av_core::MessageOptions { author: Some(bot.clone()), ..Default::default() };
+    s.mgr.send_message_with(task.id, "segunda".into(), options).unwrap();
+    held(task.id).await;
+    let said: Vec<(String, Option<av_core::MessageAuthor>)> = s
+        .mgr
+        .events(task.id, None)
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| match e.kind {
+            av_core::EventKind::UserMessage { text, author, .. } => Some((text, author)),
+            _ => None,
+        })
+        .collect();
+    // Quem a escreveu continua escrito junto, como na mensagem que chega à CLI.
+    assert_eq!(said, [("primeira".to_owned(), None), ("segunda".to_owned(), Some(bot))]);
+    assert!(s.prompts().is_empty(), "nada chegou à CLI");
+}

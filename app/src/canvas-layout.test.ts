@@ -2,7 +2,9 @@ import { expect, test } from "vitest";
 import type { CommsFlowCard } from "@/lib/comms";
 import { canvasPositions } from "@/lib/live-board";
 import type { Grow } from "@/lib/live-chats";
-import { CARD, chartPositions, COLUMN, HEIGHT, ROW } from "./components/CommsFlow";
+import { CARD, chartPositions, COLUMN, HEIGHT, ROW_GAP } from "./components/CommsFlow";
+
+const ROW = HEIGHT + ROW_GAP;
 
 const card = (key: string, parent: string | null, depth: number): CommsFlowCard =>
   ({ key, parent, depth, node: null, name: key, count: 0, rounds: 0, ask: null, answer: null });

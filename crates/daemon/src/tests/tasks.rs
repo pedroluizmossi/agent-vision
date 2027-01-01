@@ -834,6 +834,10 @@ async fn anexos_e_fila_da_conversa_pela_api() {
     let (_, token) = scoped_token(&app, &["tasks:write"]).await;
     let (status, _, _) = call_bytes(&app, &uri, "image/png", b"\x89PNG\r\n\x1a\n", &token).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+    // Nem cita numa mensagem o anexo que o usuário guardou, como ao criar uma tarefa ou continuar uma sessão.
+    let attached = json!({ "text": "x", "queue": true, "attachments": [log["name"]] });
+    let (status, body) = call_with(&app, Method::POST, &messages, Some(attached), Some(&token)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     let (status, _) = call_with(&app, Method::DELETE, &format!("/api/tasks/{}/queue/{}", task.id, Uuid::new_v4()), None, Some(&token)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let item = Uuid::new_v4();

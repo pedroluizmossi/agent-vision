@@ -51,6 +51,10 @@ fn valid_path(path: &str) -> bool {
         && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
 }
 
+fn too_many() -> PublishError {
+    PublishError::Stale(format!("a edição muda mais de {MAX_FILES} arquivos"))
+}
+
 /// Os arquivos que a tarefa mudou em relação a `start`, o commit de onde ela parte (`git::start_point`). Worktree ativa: a pasta, com
 /// arquivos novos e mudanças sem commit; mesclada: o commit mesclado. Descartada: erro.
 pub fn changed_files(wt: &TaskWorktree, start: Oid) -> Result<Vec<ChangedFile>, PublishError> {
@@ -70,9 +74,14 @@ pub fn changed_files(wt: &TaskWorktree, start: Oid) -> Result<Vec<ChangedFile>, 
         None => repo.diff_tree_to_workdir_with_index(Some(&old), Some(&mut options))?,
     };
     let root = (merged.is_none()).then(|| crate::nofollow::Dir::open(Path::new(&wt.path))).transpose().context("abrir a pasta da worktree")?;
+    // Na pasta, o que o sparse checkout deixou de fora falta sem ter sido apagado.
+    let sparse = merged.is_none().then(|| crate::git::Sparse::new(&repo));
     let mut files = Vec::new();
     let mut total = 0usize;
     for delta in diff.deltas() {
+        if sparse.as_ref().is_some_and(|sparse| sparse.hides(&delta)) {
+            continue;
+        }
         let refuse = |path: &str, why: &str| PublishError::Stale(format!("{}: {why}", clip_chars(path, 200)));
         let path_of = |file: &git2::DiffFile<'_>| -> Result<String, PublishError> {
             let path = file.path().and_then(Path::to_str).ok_or_else(|| PublishError::Stale("caminho fora do UTF-8 na worktree".into()))?;
@@ -120,12 +129,17 @@ pub fn changed_files(wt: &TaskWorktree, start: Oid) -> Result<Vec<ChangedFile>, 
         }
         let content = if root.is_some() { as_stored(&repo, &path, content)? } else { content };
         files.push(ChangedFile { path, content: Some(content), executable });
+        // Já para aqui: não lê o resto de uma edição que não vai sair.
         if files.len() > MAX_FILES {
-            return Err(PublishError::Stale(format!("a edição muda mais de {MAX_FILES} arquivos")));
+            return Err(too_many());
         }
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));
     files.dedup_by(|a, b| a.path == b.path);
+    // Os apagados pulam a conta do laço.
+    if files.len() > MAX_FILES {
+        return Err(too_many());
+    }
     Ok(files)
 }
 
@@ -164,6 +178,56 @@ fn read_nofollow(root: &crate::nofollow::Dir, path: &str) -> Result<Vec<u8>, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// O teto de arquivos (ADR 0038) vale também para os apagados, que antes passavam sem conta.
+    #[test]
+    fn apagar_mais_arquivos_que_o_teto_recusa_a_publicacao() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::paths::canonicalize(dir.path()).unwrap().join("repo");
+        let repo = Repository::init(&root).unwrap();
+        let mut index = repo.index().unwrap();
+        for i in 0..=MAX_FILES {
+            let name = format!("{i}.txt");
+            std::fs::write(root.join(&name), "x\n").unwrap();
+            index.add_path(Path::new(&name)).unwrap();
+        }
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let who = git2::Signature::now("Teste", "teste@example.com").unwrap();
+        let start = repo.commit(Some("HEAD"), &who, &who, "início", &tree, &[]).unwrap();
+
+        let wt = crate::git::create_worktree(&root, &dir.path().join("wt"), "abcd1234").unwrap();
+        for i in 0..=MAX_FILES {
+            std::fs::remove_file(Path::new(&wt.path).join(format!("{i}.txt"))).unwrap();
+        }
+        let refused = changed_files(&wt, start).unwrap_err().to_string();
+        assert!(refused.contains("mais de 100 arquivos"), "{refused}");
+    }
+
+    #[test]
+    fn o_que_o_sparse_checkout_deixou_de_fora_nao_e_publicado_como_apagado() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::paths::canonicalize(dir.path()).unwrap().join("repo");
+        let repo = Repository::init(&root).unwrap();
+        let mut index = repo.index().unwrap();
+        for name in ["dentro/x.txt", "fora/y.txt"] {
+            std::fs::create_dir_all(root.join(name).parent().unwrap()).unwrap();
+            std::fs::write(root.join(name), "x\n").unwrap();
+            index.add_path(Path::new(name)).unwrap();
+        }
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let who = git2::Signature::now("Teste", "teste@example.com").unwrap();
+        let start = repo.commit(Some("HEAD"), &who, &who, "início", &tree, &[]).unwrap();
+
+        let wt = crate::git::create_worktree(&root, &dir.path().join("wt"), "abcd1234").unwrap();
+        let sparse = std::process::Command::new("git").args(["-C", &wt.path, "sparse-checkout", "set", "--cone", "dentro"]).status().unwrap();
+        assert!(sparse.success() && !Path::new(&wt.path).join("fora").exists());
+        std::fs::write(Path::new(&wt.path).join("dentro/x.txt"), "mudou\n").unwrap();
+
+        let files = changed_files(&wt, start).unwrap();
+        assert_eq!(files.iter().map(|f| (f.path.as_str(), f.content.is_some())).collect::<Vec<_>>(), [("dentro/x.txt", true)]);
+    }
 
     #[test]
     fn a_pasta_com_crlf_publica_o_conteudo_que_o_git_guarda() {

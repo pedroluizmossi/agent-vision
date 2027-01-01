@@ -63,7 +63,7 @@ export function matchesBoard(task: Task, filter: BoardFilter, projects: Project[
     if (filter.project === "none" ? project : project?.id !== filter.project) return false;
   }
   const q = filter.q?.trim().toLowerCase();
-  if (q && !`${task.prompt} ${task.role ?? ""}`.toLowerCase().includes(q)) return false;
+  if (q && !`${task.prompt} ${task.role ?? ""} ${task.title ?? ""}`.toLowerCase().includes(q)) return false;
   if (filter.label && !task.labels?.includes(filter.label)) return false;
   const since = periodStart(filter.period, now);
   if (since && isSettled(task.status) && task.status !== "review") {

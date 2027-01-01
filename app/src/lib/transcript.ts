@@ -167,6 +167,11 @@ export function createTranscript() {
   const requests = new Map<string, TranscriptMessage>();
   const scriptOf = new Map<string, TranscriptMessage>();
   const scriptTitles = new Map<string, string>();
+  // As mensagens que estão na conversa da CLI, contadas como o daemon conta (`session_ops::standing`): a primeira delas não
+  // é ponto de volta, e o pedido que terminou sem a CLI abrir (cancelado na espera) não conta.
+  let standing: number[] = [];
+  let running = false;
+  let unsent = false;
 
   const reset = () => {
     messages = [];
@@ -185,6 +190,32 @@ export function createTranscript() {
     requests.clear();
     scriptOf.clear();
     scriptTitles.clear();
+    standing = [];
+    running = false;
+    unsent = false;
+  };
+
+  const follow = (e: TranscriptEvent) => {
+    switch (e.type) {
+      case "error":
+      case "notice":
+      case "turn_notes":
+        return;
+      case "status":
+        if (unsent && (e.status === "cancelled" || e.status === "failed")) standing.pop();
+        running = e.status === "running";
+        break;
+      case "user_message":
+      case "delivery":
+      case "watched":
+      case "panel_refused":
+        standing.push(e.seq);
+        break;
+      case "rewound":
+        standing = standing.filter((seq) => seq < e.to);
+        break;
+    }
+    unsent = !running && e.type === "user_message";
   };
 
   const push = (message: TranscriptMessage) => {
@@ -220,8 +251,8 @@ export function createTranscript() {
           role: "user",
           parts: [{ type: "text", content: e.text }],
           createdAt: new Date(e.ts),
-          ...(e.attachments?.length || e.from || e.author || (e.message_id && messages.length)
-            ? { metadata: { ...(e.from && { from: e.from }), ...(e.author && { author: e.author }), ...(e.attachments?.length && { attachments: e.attachments }), ...(e.message_id && messages.length > 0 && { rewindTo: e.seq }) } }
+          ...(e.attachments?.length || e.from || e.author || (e.message_id && standing.length)
+            ? { metadata: { ...(e.from && { from: e.from }), ...(e.author && { author: e.author }), ...(e.attachments?.length && { attachments: e.attachments }), ...(e.message_id && standing.length > 0 && { rewindTo: e.seq }) } }
             : {}),
         });
         break;
@@ -489,6 +520,7 @@ export function createTranscript() {
           }
         }
         apply(e);
+        follow(e);
       }
       processed = events.length;
       lastSeq = events.at(-1)?.seq ?? -1;

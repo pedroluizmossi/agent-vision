@@ -170,6 +170,20 @@ test("linha incompleta sai como está depois do tempo limite, e o resto dela tam
   formatter.dispose();
 });
 
+test("o tempo limite conta da linha atual, e não de um pedaço de uma linha anterior", () => {
+  vi.useFakeTimers();
+  const out: string[] = [];
+  const formatter = new LogFormatter((text) => out.push(text), { ...NORMAL, patterns: () => patterns });
+  formatter.write("primeira li");
+  vi.advanceTimersByTime(IDLE_MS - 10);
+  // A linha se completa e a seguinte começa no mesmo pedaço: ela tem o tempo inteiro para terminar.
+  formatter.write("nha\nINFO  [main] A - ");
+  vi.advanceTimersByTime(20);
+  formatter.write("b\n");
+  expect(out).toEqual(["primeira linha\n", `${sgr("32", "INFO")}  ${sgr("2", "[main]")} ${sgr("36", "A")} - b\n`]);
+  formatter.dispose();
+});
+
 test("reset recomeça o fluxo: descarta o pedaço pendente e o nível herdado", () => {
   const out: string[] = [];
   const formatter = new LogFormatter((text) => out.push(text), { ...NORMAL, patterns: () => patterns });

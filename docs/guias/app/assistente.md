@@ -146,7 +146,7 @@ cadastrado, o chat já abre com ele. **Quem responde** continua sendo a CLI que 
 Com ele escolhido, a tela muda:
 
 - **Saúde:** é a mesma do [painel](#ao-lado-de-qualquer-tela), com o que não está bem no app e como resolver.
-- **Sugestões:** são sobre o agent-vision, como o que espera por você, o que falhou, uma rotina ou um plano. Elas só preenchem o campo: complete e envie.
+- **Sugestões:** são sobre o agent-vision, como o que espera por você, o que falhou, uma rotina ou um plano. Elas só preenchem o campo, sem apagar o que você já tinha escrito: complete e envie.
 - **Conversas recentes:** mostra só as que você teve com ele, se houver alguma.
 - **Nível:** ao lado da pasta, escolha entre **Total** e **Perguntar** para a conversa que vai abrir. Sem escolher, vale o [padrão das Configurações](#níveis). O
   painel do `Alt+3` começa sempre em **Perguntar**.

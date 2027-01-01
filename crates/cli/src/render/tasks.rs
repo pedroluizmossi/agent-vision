@@ -376,15 +376,15 @@ pub fn search_text(results: &[av_core::SearchResult], color: bool) -> String {
     let mut out = String::new();
     for result in results {
         let task = &result.task;
-        let prompt: String = task.spec.prompt.lines().next().unwrap_or("").chars().take(70).collect();
+        let prompt: String = strip(task.spec.prompt.lines().next().unwrap_or("")).chars().take(70).collect();
         let _ = writeln!(out, "{}  {:<21}  {:<11}  {prompt}", short(task.id), status_text(task.status), task.spec.agent.label());
         for hit in &result.hits {
-            let snippet = hit
-                .snippet
-                .replace('\n', " ")
-                .replace(av_core::store::MARK_START, on)
-                .replace(av_core::store::MARK_END, off);
-            let _ = writeln!(out, "    {:<11} {snippet}", hit.author.as_deref().unwrap_or_else(|| hit_text(&hit.kind)));
+            // As marcas do achado são controles, que o `strip` tira junto com o que veio da CLI: trocadas antes por
+            // caracteres de uso privado e pintadas depois.
+            let marked = hit.snippet.replace(av_core::store::MARK_START, "\u{e000}").replace(av_core::store::MARK_END, "\u{e001}");
+            let snippet = strip(&marked).replace('\n', " ").replace('\u{e000}', on).replace('\u{e001}', off);
+            let from = hit.author.as_deref().map(strip);
+            let _ = writeln!(out, "    {:<11} {snippet}", from.as_deref().unwrap_or_else(|| hit_text(&hit.kind)));
         }
     }
     out

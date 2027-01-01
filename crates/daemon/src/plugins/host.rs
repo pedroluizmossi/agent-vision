@@ -454,6 +454,13 @@ impl Hosts {
         }).clone()
     }
 
+    /// A origem mudou (um segredo do Cofre trocado ou apagado): o valor guardado para os domínios de `http` não vale mais.
+    pub(crate) fn forget_credential(&self, source: &av_core::connections::CredentialSource) {
+        if let Some(credentials) = self.credentials.get() {
+            credentials.invalidate(source);
+        }
+    }
+
     /// Liga a ponte ao roteador do daemon (uma vez, logo depois de montá-lo).
     pub fn set_router(&self, router: Router) {
         let _ = self.router.set(router);

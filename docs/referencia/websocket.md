@@ -79,14 +79,15 @@ Cada mensagem tem `kind` e, quando há dados, `data`:
 | `workflow_run_changed` | `{run, notice?}` | Uma execução de workflow andou. `notice` (`{workflow, status, detail}`) vem quando ela espera uma resposta ou acaba. Só a quem tem `workflows:read`. |
 | `projects_changed` | (nenhum) | Projetos cadastrados, editados, pausados ou removidos. |
 | `presets_changed` | (nenhum) | Presets criados, editados ou apagados. |
-| `bots_changed` | (nenhum) | Um [bot](../guias/app/bots.md) ou um vínculo foi criado, editado ou apagado, por qualquer cliente. O cliente relê `GET /api/bots`. |
-| `limits_updated` | `AgentLimits` `{agent, account?, limits, plan?, updated_at}` | Um agent informou novos limites de uso do plano. |
+| `bots_changed` | (nenhum) | Um [bot](../guias/app/bots.md) ou um vínculo foi criado, editado ou apagado, por qualquer cliente. O cliente relê `GET /api/bots`. Só para o token mestre. |
+| `limits_updated` | `AgentLimits` `{agent, account?, limits, plan?, updated_at}` | Um agent informou novos limites de uso do plano. Só a quem tem `stats:read`. |
 | `panels_changed` | (nenhum) | A opção de [painéis](paineis.md) mudou. O cliente relê `GET /api/system`. Só para o token mestre. |
 | `preferences_changed` | (nenhum) | As [preferências para os agents](../guias/app/delegar.md#preferências-para-os-agents) mudaram. O cliente relê `GET /api/preferences`. Só para o token mestre. |
 | `run_defaults_changed` | (nenhum) | Os [padrões de execução](api-rest.md#padroes-de-execucao) mudaram. O cliente relê `GET /api/run-defaults` e `GET /api/run-choice`. Só para o token mestre. |
 | `subtask_limits_changed` | (nenhum) | Os [limites de subtarefas](configuracoes-do-app.md#limites-de-subtarefas) mudaram. O cliente relê `GET /api/system`. Só para o token mestre. |
-| `sessions_changed` | `[{agent, id, root?}]` | Sessões locais das CLIs que ganharam conteúdo na última passada do indexador. `root` aparece numa sessão filha: é o ancestral da lista onde o uso dela soma (estatísticas e comunicação mudam lá também). |
-| `services_changed` | (nenhum) | Configuração (criar, editar, apagar, projeto removido) ou estado de execução de um serviço. O cliente relê a lista. |
+| `sessions_changed` | `[{agent, id, root?}]` | Sessões locais das CLIs que ganharam conteúdo na última passada do indexador. `root` aparece numa sessão filha: é o ancestral da lista onde o uso dela soma (estatísticas e comunicação mudam lá também). Só a quem tem `stats:read`. |
+| `services_changed` | (nenhum) | Configuração (criar, editar, apagar, projeto removido) ou estado de execução de um serviço. O cliente relê a lista. Só para o token mestre. |
+| `work_watch_changed` | `{changes}` | A vigia dos work items leu as fontes, ou o usuário viu um item. `changes` traz só o que mudou agora; o cliente relê `GET /api/work-watch`. Só a quem tem `work_items:read`. |
 | `service_suggestions_changed` | `{project_id}` | Uma preparação terminou e pode ter alterado arquivos do projeto, inclusive se falhou ou foi interrompida. O cliente atualiza as sugestões desse projeto. Só para o token mestre. |
 | `job_changed` | um [job](api-rest.md#jobs) | Um job começou, andou (no máximo a cada 400 ms), recebeu pedido de cancelamento ou terminou. Vai só a quem alcança o job: os de hoje são só do token mestre. |
 | `plugins_changed` | (nenhum) | Um plugin subiu, caiu, parou ou foi bloqueado (estado de execução). O cliente relê `GET /api/plugins`. Ver [Plugins](../guias/plugins.md#estados-de-execução). |

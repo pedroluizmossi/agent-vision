@@ -25,6 +25,25 @@ export function FilePatch({ text, commenting }: { text: string; commenting?: Pat
   const [draft, setDraft] = useState("");
   const mine = commenting?.comments.filter((c) => c.path === commenting.path) ?? [];
   const edited = editing && (lines.find((line) => sameLine(line, editing)) ?? moved(lines, editing));
+  // Onde cada comentário aparece: na linha dele, para onde ela foi ou, se saiu do patch, antes de tudo. Ele
+  // continua contado no envio, então precisa continuar à vista para poder ser tirado.
+  const placed = mine.map((comment) => {
+    const target = { kind: comment.kind, line: comment.line, text: comment.code };
+    return { comment, at: lines.find((line) => sameLine(line, target)) ?? moved(lines, target) };
+  });
+  const note = (comment: ReviewComment) => (
+    <div key={`${comment.line}-${comment.text}`} className="border-primary bg-muted mx-3 my-1 flex items-start gap-2 rounded-md border-s-2 px-2 py-1 font-sans whitespace-pre-wrap">
+      <span className="min-w-0 flex-1">{comment.text}</span>
+      <Button
+        aria-label={t("review.removeComment", { line: comment.line })}
+        title={t("review.removeComment", { line: comment.line })}
+        onClick={() => commenting!.onChange(commenting!.comments.filter((c) => c !== comment))}
+        className="text-muted-fg h-5 border-transparent bg-transparent p-0.5 shadow-none"
+      >
+        <XIcon aria-hidden className="size-3" />
+      </Button>
+    </div>
+  );
 
   const cancel = () => {
     setEditing(null);
@@ -41,25 +60,14 @@ export function FilePatch({ text, commenting }: { text: string; commenting?: Pat
 
   return (
     <div className="overflow-x-auto py-2 font-mono text-xs leading-5">
+      {placed.filter(({ at }) => !at).map(({ comment }) => note(comment))}
       {lines.map((line) => {
-        const here = mine.filter((c) => c.line === line.line && c.kind === line.kind && c.code === line.text);
+        const here = placed.filter(({ at }) => at === line);
         return (
           // As linhas de um patch não têm identidade além da posição.
           <div key={line.index}>
             <PatchRow line={line} onComment={commenting && setEditing} />
-            {here.map((comment) => (
-              <div key={`${comment.line}-${comment.text}`} className="border-primary bg-muted mx-3 my-1 flex items-start gap-2 rounded-md border-s-2 px-2 py-1 font-sans whitespace-pre-wrap">
-                <span className="min-w-0 flex-1">{comment.text}</span>
-                <Button
-                  aria-label={t("review.removeComment", { line: comment.line })}
-                  title={t("review.removeComment", { line: comment.line })}
-                  onClick={() => commenting!.onChange(commenting!.comments.filter((c) => c !== comment))}
-                  className="text-muted-fg h-5 border-transparent bg-transparent p-0.5 shadow-none"
-                >
-                  <XIcon aria-hidden className="size-3" />
-                </Button>
-              </div>
-            ))}
+            {here.map(({ comment }) => note(comment))}
             {edited === line && (
               <div className="mx-3 my-1 flex flex-col gap-2 font-sans">
                 <Textarea

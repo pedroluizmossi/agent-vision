@@ -34,11 +34,12 @@ subtarefa faz a quem a delegou não aparece, porque quem responde é esse agent.
 
 - Arraste o fundo para andar e use a roda do mouse para o zoom. O botão de enquadrar mostra tudo, e o minimapa diz onde você
   está.
-- Arraste um cartão para mudá-lo de lugar: a equipe dele vai junto. A posição fica guardada em `av.live.moved`, e
-  **Arrumar** devolve todos ao lugar.
+- Arraste um cartão para mudá-lo de lugar: a equipe dele vai junto. Cada [arranjo](#exibição-e-vistas) guarda as
+  próprias posições, e **Arrumar** devolve todos ao lugar.
 - Clique num cartão para abrir a [conversa ao lado](#conversa-ao-lado). O ícone no canto do cartão abre a tarefa ou a sessão, e o botão
   direito traz as ações da tarefa.
-- A cor da faixa e da borda do cartão diz o estado, a mesma do ponto no canto dele:
+- A cor da faixa e da borda do cartão diz o estado, a mesma do ponto no canto dele, a não ser que você escolha outra em
+  [Exibição](#exibição-e-vistas):
 
   | Cor | Estado |
   | --- | --- |
@@ -66,7 +67,8 @@ O **X**, no mesmo cartão, fecha. Você pode deixar várias abertas: todas receb
 
 - **Abrir todos** abre as conversas em andamento ou na fila e enquadra o desenho, ao lado do que espera por você se houver largura. As que já terminaram ficam fechadas; abra-as uma a
   uma. **Fechar todos** fecha tudo.
-- As linhas, da árvore e entre equipes, contornam os chats abertos, também depois de você arrastar ou mudar o tamanho de um cartão.
+- O chat abre em qualquer [arranjo](#exibição-e-vistas), com o mesmo tamanho, e os cartões em volta abrem espaço. Em **Para baixo** e **Para o lado**, as
+  linhas contornam os chats abertos, também depois de você arrastar ou mudar o tamanho de um cartão.
 - Arraste a alça no canto do cartão para mudar o tamanho, ou use as setas com o foco nela. O mínimo é 320 × 320 e o duplo clique
   volta a 360 × 520. Os cartões em volta abrem espaço. Um cartão que você arrastou fica onde você o pôs em relação ao lugar dele, e pode
   ficar por baixo de um chat aberto ao lado; **Arrumar** resolve.
@@ -85,6 +87,29 @@ Você, as sessões do terminal, os subagentes da CLI e o resumo dos terminados n
 Cada chat aberto custa ao navegador. Com dez conversas escrevendo ao mesmo tempo, a tela continua fluida. Perto de vinte ela ainda responde
 bem, mas o texto chega em passos maiores e arrastar um cartão perde fluidez se as conversas forem longas
 ([medições](../../contribuir/consumo-de-recursos.md#muitas-conversas-abertas-no-canvas-regras-has-e-partes-redesenhadas)).
+
+### Exibição e vistas
+
+**Exibição**, no alto à direita, muda o Canvas na hora:
+
+| Opção | O que faz |
+| --- | --- |
+| **Arranjo** | **Para baixo** (padrão) ou **Para o lado**, com você no começo; **Por equipe**, uma coluna para cada; **Por estado**, uma coluna para quem precisa de você, roda, aguarda subtarefas, está na fila, sem atividade ou terminou |
+| **Tamanho do cartão** | **Mínimo**, **Médio** ou **Completo**: atalhos para os campos abaixo |
+| **No cartão, nesta ordem** | quais campos aparecem e em que ordem: arraste pela alça ou use as setas |
+| **Destacar** | apaga quem não mudou código ou quem não tem custo |
+| **Cor do cartão** | estado, agent, equipe ou nenhuma |
+| **Linhas** e **Fundo** | retas ou curvas; pontos, grade ou liso |
+| **Mostrar o que terminou agora** | liga e desliga essa parte |
+
+- Quem espera por você ou parou de dar sinal continua em destaque em qualquer opção, com **Responder** no cartão.
+- As linhas de mensagens e de revisão só aparecem nos arranjos **Para baixo** e **Para o lado**. No **Por estado**, os cartões não se
+  arrastam: o lugar deles é o estado.
+- As linhas curvas valem nos arranjos **Para baixo** e **Para o lado**.
+
+Uma **vista** guarda todas essas opções com um nome. O app traz **Tudo**, **Código**, **Custos** e **Telão** (o mínimo por cartão, para
+deixar em outra tela). Para criar a sua, escolha as opções, escreva um nome e clique em **Salvar vista**. Depois de mudar algo numa
+vista sua, **Atualizar** grava a mudança nela, e a lixeira apaga a vista sem mexer na tela. As vistas ficam neste computador.
 
 ## Mundo
 

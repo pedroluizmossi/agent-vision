@@ -13,7 +13,8 @@ type WaitingTask = Pick<Task, "status" | "waiting" | "after" | "start_at" | "ret
 /** Um texto por motivo: motivo novo no daemon é mais uma linha aqui (o tipo cobra). */
 const WAIT_TEXT: Record<WaitReasonKind, (task: WaitingTask, t: TFunction) => string | null> = {
   schedule: (task, t) => (task.start_at ? t("wait.schedule", { when: dateTime(task.start_at) }) : null),
-  dependency: (task, t) => (task.after ? t("wait.dependency", { id: shortId(task.after) }) : null),
+  // Sem `after`, a espera é a das dependências do item planejado que ela executa.
+  dependency: (task, t) => (task.after ? t("wait.dependency", { id: shortId(task.after) }) : t("wait.workDependencies")),
   slot: (_, t) => t("wait.slot"),
   paused: (_, t) => t("wait.paused"),
   subtask: (_, t) => t("wait.subtask"),

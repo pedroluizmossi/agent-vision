@@ -190,3 +190,19 @@ test("com o Assistente escolhido, nem a dica nem o seletor falam em bot, e o env
   expect(submit.mock.calls[0][0]).toMatchObject({ prompt: "@Revisor revise o diff", meta: { "assistant.role": "conversation" } });
   expect(runBot).not.toHaveBeenCalled();
 });
+
+test("uma sugestão não apaga o que já estava escrito, e outra sugestão ocupa o lugar da anterior", async () => {
+  renderAt("/chat?project=p1");
+  const chip = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  await field();
+  // Antes de os projetos chegarem, as sugestões são as do assistente.
+  await screen.findByRole("button", { name: "Explique a arquitetura" });
+  chip("Explique a arquitetura");
+  chip("Revise mudanças locais");
+  await waitFor(async () => expect((await field()).value).toBe("Revise as alterações locais no repositório e aponte riscos ou melhorias."));
+
+  await write("o login falha no Firefox");
+  chip("Explique a arquitetura");
+  await waitFor(async () => expect((await field()).value)
+    .toBe("o login falha no Firefox\n\nExplique a arquitetura deste projeto e os principais pontos de entrada."));
+});

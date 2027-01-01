@@ -264,6 +264,56 @@ async fn segundo_daemon_nao_toca_nas_tarefas_do_primeiro() {
     assert_eq!(status(), av_core::TaskStatus::Running);
 }
 
+/// Com a porta 0 o sistema escolhe a porta: é ela que o daemon mostra e passa adiante (os hooks das sessões), não o 0 pedido.
+#[tokio::test]
+async fn porta_zero_aparece_com_a_porta_que_o_sistema_deu() {
+    #[derive(Clone, Default)]
+    struct Saida(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for Saida {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let saida = Saida::default();
+    let para_o_log = saida.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || para_o_log.clone()).finish();
+    let _log = tracing::subscriber::set_default(subscriber);
+
+    let dir = tempfile::tempdir().unwrap();
+    let config = Config { addr: "127.0.0.1:0".parse().unwrap(), db_path: dir.path().join("agent-vision.db"), ..service_config() };
+    let (parar, parado) = tokio::sync::oneshot::channel::<()>();
+    let daemon = serve(config, async move {
+        let _ = parado.await;
+    });
+    let cliente = async {
+        let addr = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            loop {
+                let log = String::from_utf8_lossy(&saida.0.lock().unwrap()).into_owned();
+                if let Some(linha) = log.lines().find(|l| l.contains("daemon ouvindo")) {
+                    break linha.split("addr=").nth(1).unwrap().split_whitespace().next().unwrap().to_owned();
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("o daemon não subiu");
+        assert!(!addr.ends_with(":0"), "o log mostra a porta pedida: {addr}");
+        let body: serde_json::Value = reqwest::Client::builder().no_proxy().build().unwrap()
+            .get(format!("http://{addr}/api/system"))
+            .bearer_auth(crate::TEST_TOKEN)
+            .send().await.unwrap()
+            .json().await.unwrap();
+        assert_eq!(body["addr"], json!(addr), "{body}");
+        let _ = parar.send(());
+    };
+    let (servido, ()) = tokio::join!(daemon, cliente);
+    servido.unwrap();
+}
+
 /// Servidor HTTP local de teste: `/health` responde 200 ou 503 conforme `healthy`; `/redir`
 /// redireciona para `/health`.
 #[cfg(unix)] // Só o teste de serviço com sh POSIX usa.

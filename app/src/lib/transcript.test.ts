@@ -279,6 +279,22 @@ describe("entrega de subtarefas", () => {
 
 describe("voltar a uma mensagem", () => {
   const event = (seq: number, kind: object) => ({ task_id: "t1", seq, ts: `2026-11-24T00:00:${String(seq).padStart(2, "0")}Z`, ...kind }) as TaskEvent;
+
+  test("a primeira que a CLI recebeu não é ponto de volta, mesmo depois de um pedido cancelado na espera", () => {
+    const transcript = createTranscript();
+    const messages = transcript.update([
+      // Cancelado antes de a CLI abrir: fica no log, sem `message_id`, e a CLI nunca o viu.
+      event(1, { type: "user_message", text: "primeira" }), event(2, { type: "error", message: "a CLI não abriu" }),
+      event(3, { type: "status", status: "failed" }),
+      event(4, { type: "user_message", text: "segunda", message_id: "b" }), event(5, { type: "status", status: "running" }),
+      event(6, { type: "message", text: "ok" }), event(7, { type: "status", status: "completed" }),
+      event(8, { type: "user_message", text: "terceira", message_id: "c" }), event(9, { type: "status", status: "running" }),
+    ]);
+    const asked = messages.filter((m) => m.role === "user");
+    expect(asked.map((m) => [messageText(m), metadataOf(m)?.rewindTo])).toEqual([
+      ["primeira", undefined], ["segunda", undefined], ["terceira", 8],
+    ]);
+  });
   const said = [
     event(1, { type: "user_message", text: "um", message_id: "a" }), event(2, { type: "message", text: "ok um" }),
     event(3, { type: "user_message", text: "dois", message_id: "b" }), event(4, { type: "message", text: "ok dois" }),

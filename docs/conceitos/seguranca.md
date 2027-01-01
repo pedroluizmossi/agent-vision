@@ -410,7 +410,7 @@ O sandbox limita o **processo** do plugin; o que ele faz **pela API** segue outr
 - **Criar tarefas é executar código fora do sandbox.** Com `tasks:write`, o agent que o plugin dispara
   roda como você, com a autonomia pedida. Por isso o plugin tem um **teto de autonomia**
   (`max_autonomy`, aprovado junto) que vale no envio, no reenvio, na mensagem que continua uma tarefa, no
-  modelo e na sessão continuada, inclusive para tarefas acima do teto que não são dele; e só cria ou
+  começar agora de uma agendada, no modelo e na sessão continuada, inclusive para tarefas acima do teto que não são dele; e só cria ou
   continua tarefas **dentro de projetos cadastrados**. Com `full`, o agent roda sem sandbox nem
   aprovações: aprovar `full` num plugin é dar a ele o que um agent `full` faz.
 - **Age sobre qualquer tarefa do escopo.** Não há posse: com `tasks:write` ele cancela ou anota qualquer

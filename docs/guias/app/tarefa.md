@@ -178,7 +178,7 @@ quando há espaço (Automático) ou desliga.
 ## Campo da conversa
 
 - **Enter** envia, **Shift+Enter** quebra a linha. Com o campo vazio, **↑** traz os pedidos anteriores
-  (e **↓** volta).
+  (e **↓**, com o cursor no fim, volta).
 - Com o agent trabalhando o campo continua livre: a mensagem **entra no turno**, e o agent a lê depois da etapa atual, sem
   parar o que está fazendo. Até lá ela fica na **fila**, com o aviso **Entra depois da etapa atual**. Com **Mensagem com o
   agent trabalhando** em **Espera na fila** (Configurações → Conversa), ou num comando da CLI (`/compact`), ela só sai quando o
@@ -695,3 +695,6 @@ sessão com uma mensagem pedindo para seguir.
 
 **Começar agora**, na tela de uma tarefa que espera (horário, tarefa anterior, projeto pausado ou vaga
 na fila), abre a CLI já, fora da fila. O mesmo vale para `av start <id>`.
+
+A execução de um [item planejado](planejamento.md) que espera o aceite das dependências diz isso no motivo
+da espera e não pode ser adiantada: ela começa quando os itens de que depende forem aceitos.

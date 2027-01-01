@@ -441,11 +441,16 @@ fn import_tools(
 ) -> Result<Vec<String>> {
     let existing = mgr.connections()?;
     for mut input in connections {
+        let here = existing.iter().find(|c| c.name == input.name.trim());
+        // Reimportar onde o arquivo saiu: a daqui já usa essa credencial do cofre, não há o que escolher nem avisar.
+        if here.is_some_and(|c| crate::connections::same_server(&c.input(), &input)) {
+            continue;
+        }
         if matches!(input.credential.as_ref().map(|c| &c.source), Some(crate::connections::CredentialSource::Vault { .. })) {
             input.credential = None;
             report.warnings.push(format!("conexão {}: escolha a credencial do cofre local antes de ativar", input.name));
         }
-        if let Some(same) = existing.iter().find(|c| c.name == input.name.trim()) {
+        if let Some(same) = here {
             if !crate::connections::same_server(&same.input(), &input) {
                 report.warnings.push(format!("conexão {}: já existe aqui com outra configuração; ficou a daqui", same.name));
             }
@@ -512,10 +517,18 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
     for preset in &bundle.presets {
         let existing = mgr.presets()?.into_iter().find(|p| same(&p.name, &preset.input.name));
         let mut input = PresetInput { delegates_to: Vec::new(), ..preset.input.clone() };
-        // Servidores no formato antigo viram conexões aqui, desligadas como as outras do arquivo.
-        for name in mgr.adopt_legacy_servers(&std::mem::take(&mut input.mcp_servers), true)? {
-            if !input.connections.contains(&name) {
-                input.connections.push(name);
+        // Servidores no formato antigo viram conexões aqui, desligadas como as outras do arquivo. Um por vez: o que
+        // esta versão recusa vira aviso, sem levar os outros nem parar o resto do arquivo.
+        for server in std::mem::take(&mut input.mcp_servers) {
+            match mgr.adopt_legacy_servers(std::slice::from_ref(&server), true) {
+                Ok(names) => {
+                    for name in names {
+                        if !input.connections.contains(&name) {
+                            input.connections.push(name);
+                        }
+                    }
+                }
+                Err(e) => report.warnings.push(format!("preset {}: o servidor MCP {} ficou de fora: {e}", input.name, server.name)),
             }
         }
         drop_new_skills(&mut input.skills, &new_skills, &format!("preset {}", input.name), &mut report);
@@ -552,6 +565,9 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
         let mut ids = if preset.delegates_to_names.is_empty() { target.delegates_to.clone() } else { Vec::new() };
         for name in &preset.delegates_to_names {
             match all.iter().find(|p| same(&p.name, name)) {
+                Some(p) if p.id == target.id => {
+                    report.warnings.push(format!("preset {}: um preset não delega para si mesmo", target.name));
+                }
                 Some(p) => ids.push(p.id),
                 None => report.warnings.push(format!("preset {}: não existe o preset {name} para delegar", target.name)),
             }
@@ -572,7 +588,10 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
             skills: target.skills.clone(),
             avatar: target.avatar.clone(),
         };
-        mgr.update_preset(target.id, input)?;
+        // O preset já foi gravado: o que falhar aqui não pode deixar o resto do arquivo sem importar.
+        if let Err(e) = mgr.update_preset(target.id, input) {
+            report.warnings.push(format!("preset {}: a delegação ficou de fora: {e}", target.name));
+        }
     }
     let projects = mgr.projects()?;
     if !bundle.templates.is_empty() {
@@ -615,8 +634,13 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
         // Lista vazia no arquivo não apaga a daqui: só troca a lista que veio.
         let connections = (!item.connections.is_empty()).then_some(item.connections);
         let skills = (!item.skills.is_empty()).then_some(item.skills);
-        if connections.is_some() || skills.is_some() {
-            mgr.set_project_tools(project.id, connections, skills)?;
+        // Uma lista por vez: um nome inválido numa não segura a outra, nem o resto do arquivo.
+        for (connections, skills) in [(connections, None), (None, skills)] {
+            if (connections.is_some() || skills.is_some())
+                && let Err(e) = mgr.set_project_tools(project.id, connections, skills)
+            {
+                report.warnings.push(format!("projeto {}: {e}", item.path));
+            }
         }
         report.projects_updated += 1;
     }

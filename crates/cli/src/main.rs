@@ -1802,6 +1802,10 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             let result = client.test_connection(&connection.input()).await?;
             if cli.json {
                 print_json(&result)?;
+                // Com o JSON na saída padrão, quem diz ao script que falhou é o código de saída.
+                if result["ok"] != true {
+                    return Ok(ExitCode::FAILURE);
+                }
             } else if result["ok"] == true {
                 for tool in result["tools"].as_array().into_iter().flatten() {
                     let read = if tool["read_only"] == true { "leitura" } else { "escrita" };

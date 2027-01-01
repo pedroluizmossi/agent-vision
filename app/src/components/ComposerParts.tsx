@@ -136,6 +136,8 @@ export function useAttachmentDraft(
     pending,
     disabled,
     error,
+    /** O aviso de um arquivo recusado sai; os arquivos ficam. */
+    dismissError: () => setError(null),
     uploading: pending.some((p) => !p.saved),
     ready: pending.flatMap((p) => (p.saved ? [p.saved] : [])),
     addFiles,
@@ -144,6 +146,8 @@ export function useAttachmentDraft(
     take: () => {
       const kept = pending;
       setPending([]);
+      // O aviso de um arquivo recusado era desta mensagem: ela saiu sem ele.
+      setError(null);
       return kept;
     },
     /** Os que voltam entram antes dos anexados enquanto o envio corria. */
@@ -336,6 +340,8 @@ export function useHistoryKeys(entries: string[], text: string, setText: (text: 
   return {
     onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => {
       if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+      // Com modificador é seleção ou atalho, não o histórico.
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       const browsing = at >= 0 && text === history[at];
       if (!browsing && text !== "") return;
       // Fora do histórico (outro chat no mesmo campo, texto limpo por fora), a posição guardada não vale mais.
@@ -344,7 +350,8 @@ export function useHistoryKeys(entries: string[], text: string, setText: (text: 
         e.preventDefault();
         setAt(next);
         setText(history[next]);
-      } else if (e.key === "ArrowDown" && browsing) {
+        // Como o ↑ só sai do começo, o ↓ só sai do fim: no meio de um pedido de várias linhas, ele desce uma.
+      } else if (e.key === "ArrowDown" && browsing && e.currentTarget.selectionStart === text.length) {
         e.preventDefault();
         setAt(at - 1);
         setText(at - 1 >= 0 ? history[at - 1] : "");

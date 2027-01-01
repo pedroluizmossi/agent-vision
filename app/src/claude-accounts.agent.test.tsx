@@ -87,3 +87,21 @@ test("contas do claude: o botão põe o repasse do uso no statusline da conta", 
   fireEvent.click(work.getByRole("button", { name: "Parar de repassar o uso de claude-work" }));
   await waitFor(() => expect(toggle).toHaveBeenCalledWith("claude-work", false));
 });
+
+test("contas do claude: a releitura atualiza o formulário que ninguém editou, sem pedir para salvar o que era antigo", async () => {
+  // A tela foi aberta antes: o que está no cache ainda não tem a segunda conta.
+  vi.spyOn(api, "claudeAccounts").mockResolvedValue(detected);
+  applyLanguage("pt-BR");
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["claude-accounts"], { ...detected, accounts: [detected.accounts[0]] });
+  render(<QueryClientProvider client={client}><ClaudeAccountsSettings /></QueryClientProvider>);
+
+  expect(await screen.findByRole("listitem", { name: "claude-work" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Salvar contas" })).toBeNull();
+
+  // Com um apelido por salvar, uma releitura não o apaga.
+  fireEvent.change(screen.getByRole("textbox", { name: "Apelido de claude" }), { target: { value: "Pessoal" } });
+  client.setQueryData(["claude-accounts"], { ...detected, accounts: detected.accounts.map((a) => ({ ...a, has_sessions: false })) });
+  await waitFor(() => expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Apelido de claude" }).value).toBe("Pessoal"));
+  expect(screen.getByRole("button", { name: "Salvar contas" })).toBeTruthy();
+});

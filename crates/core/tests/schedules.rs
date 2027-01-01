@@ -471,3 +471,20 @@ async fn rodar_agora_que_termina_antes_nao_libera_a_vez_da_marcada_que_ainda_rod
     let next = mgr.fire_schedule(schedule.id, due).unwrap().expect("com todas acabadas, abre").task().unwrap().clone();
     wait_settled(&mgr, next.id).await;
 }
+
+/// O preset que pede worktree ("quando a pasta for um repositório git") roda na própria pasta fora de um.
+#[tokio::test]
+async fn preset_com_worktree_roda_na_pasta_que_nao_e_repositorio() {
+    let mgr = manager();
+    let portal = project(&mgr);
+    let preset: av_core::PresetInput =
+        serde_json::from_value(serde_json::json!({ "name": "Escritor", "agent": "claude_code", "isolated": true })).unwrap();
+    let preset = mgr.create_preset(preset).unwrap();
+    let target = ScheduleTarget::Task { project_id: portal.id, preset_id: Some(preset.id), prompt: "Resuma.".into() };
+    let schedule = mgr.save_schedule(None, input("Notas", Recurrence::Interval { minutes: 60 }, target)).unwrap();
+    let fired = mgr.fire_schedule(schedule.id, schedule.next_run.unwrap()).unwrap();
+    assert_eq!(mgr.schedule(schedule.id).unwrap().last_error, None);
+    let task = fired.expect("abre a tarefa").task().unwrap().clone();
+    assert!(!task.spec.isolated);
+    wait_settled(&mgr, task.id).await;
+}

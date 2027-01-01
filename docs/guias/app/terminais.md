@@ -24,7 +24,8 @@ mesmo diretório, retomando a conversa:
 | Codex | `codex resume <id>` |
 | Oh My Pi | `omp --resume <id>` |
 
-- O PTY é do daemon: sair da tela não encerra o processo, e voltar reconecta com o scrollback.
+- O PTY é do daemon: sair da tela não encerra o processo, e voltar reconecta com o scrollback. As perguntas que o
+  programa já fez ao terminal (posição do cursor, cor do fundo) não vão de novo, para a resposta não entrar como digitação.
 - Clicar de novo na mesma sessão reaproveita o terminal aberto.
 - **Fechar terminal** encerra o processo.
 - A CLI abre direto, sem shell, pelo caminho achado no PATH. No Windows, os [atalhos padrão do npm](../../comecar/windows.md)

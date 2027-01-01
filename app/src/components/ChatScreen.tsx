@@ -59,6 +59,8 @@ export function NewChatScreen({ projectId, workspaceId, coordinate }: { projectI
   const draft = useChatDraft(workspaceId ? `workspace:${workspaceId}` : "chat");
   const { setPrompt } = draft;
   const containerRef = useRef<HTMLDivElement>(null);
+  /** O texto que uma sugestão pôs no campo vazio. */
+  const suggested = useRef("");
   const chats = useChats(true, useScope().param).data ?? [];
   const projectQuery = useProjects();
   const projects = projectQuery.data ?? [];
@@ -83,13 +85,17 @@ export function NewChatScreen({ projectId, workspaceId, coordinate }: { projectI
     return <p role="alert" className="text-failed text-center text-sm">{spaces.error?.message ?? projectQuery.error?.message ?? t("ws.chatMissing")}</p>;
   }
 
+  // Uma sugestão não apaga o que já foi escrito: entra depois do texto. Só outra sugestão ocupa o lugar dela.
   const pickSuggestion = (text: string) => {
-    setPrompt(text);
+    const keep = draft.prompt.trim() !== "" && draft.prompt !== suggested.current;
+    const next = keep ? `${draft.prompt}\n\n${text}` : text;
+    suggested.current = keep ? "" : text;
+    setPrompt(next);
     requestAnimationFrame(() => {
       const textarea = containerRef.current?.querySelector("textarea");
       if (!textarea) return;
       textarea.focus();
-      textarea.setSelectionRange(text.length, text.length);
+      textarea.setSelectionRange(next.length, next.length);
     });
   };
 

@@ -89,7 +89,8 @@ function Frame({ id, floating = false, maximized = false, children }: {
     return focusInside(ref.current);
   }, [id, layout]);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Escape" || event.defaultPrevented || event.shiftKey) return;
+    // O Esc que cancela uma composição (IME) é dela.
+    if (event.key !== "Escape" || event.nativeEvent.isComposing || event.defaultPrevented || event.shiftKey) return;
     // Esc no terminal, no editor, em menus e diálogos é deles.
     const target = event.target as Element;
     if (target.closest(".xterm, .monaco-editor, [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']")) return;

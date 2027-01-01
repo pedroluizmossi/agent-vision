@@ -100,8 +100,12 @@ impl Capture {
         self.watch_screen(bytes);
         self.text = None;
         self.changed();
-        if self.code.is_some() && self.after.len() < TAIL_BYTES {
+        if self.code.is_some() {
             self.after.extend_from_slice(bytes);
+            // Grande demais para ser o prompt: é a saída da linha seguinte, que entra na ordem em que veio.
+            if self.after.len() > TAIL_BYTES {
+                self.keep_after();
+            }
         } else {
             self.keep(bytes);
         }
@@ -387,6 +391,25 @@ mod tests {
         run.tail = format!("partida\r\nMIIEmiolo\r\n{end}\r\nfim\r\n").into_bytes();
         let output = run.snapshot().output;
         assert!(output.starts_with("inicio") && output.ends_with("fim") && !output.contains("miolo"), "{output}");
+    }
+
+    #[test]
+    fn saida_longa_de_uma_linha_colada_depois_da_primeira_fica_na_ordem() {
+        let capture = Capture::shared(1000, Signals::default());
+        let mut run = capture.lock().unwrap();
+        run.started();
+        run.push(b"um\r\n");
+        // No bash cada linha colada avisa o fim: o que vem depois é a linha seguinte, ainda do mesmo comando.
+        run.command_ended(Some(0));
+        for i in 0..40_000 {
+            run.push(format!("linha {i}\r\n").as_bytes());
+        }
+        run.command_ended(Some(1));
+        run.push(b"$ ");
+        run.prompt(|| true);
+        let seen = run.snapshot();
+        assert_eq!((seen.state, seen.exit_code), (State::Done, Some(1)));
+        assert!(seen.output.starts_with("um\nlinha 0\n") && seen.output.ends_with("linha 39998\nlinha 39999"), "{}", seen.output);
     }
 
     #[test]

@@ -778,7 +778,7 @@ impl Manager {
         let mgr = self.clone();
         super::blocking_op(cuts::carry(move || {
             let projects = mgr.projects()?;
-            let rows: Vec<Value> = tasks.iter().map(|t| task_wait_row(t, super::projects::project_of(&projects, &t.spec.cwd))).collect();
+            let rows: Vec<Value> = tasks.iter().map(|t| task_wait_row(t, super::projects::project_of(&projects, t.origin()))).collect();
             Ok(compact(&Value::Array(rows)))
         }))
         .await

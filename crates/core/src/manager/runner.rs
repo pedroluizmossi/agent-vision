@@ -2450,6 +2450,14 @@ impl Runner {
 
     /// A tarefa termina sem abrir a CLI (cancelada ou falha numa das esperas), com o motivo no resumo.
     fn end_waiting(&mut self, status: TaskStatus, summary: Option<String>) {
+        // O pedido que a CLI não chegou a receber continua sendo de quem o escreveu: fora do log ele sumiria da conversa, e
+        // «Repetir a última mensagem» mandaria a anterior. Sem `message_id`: a CLI não tem como voltar a ele.
+        if !self.cli_turn && !self.recovering && !self.turn.by_daemon() {
+            self.emit(EventKind::UserMessage {
+                text: self.turn.prompt.clone(), attachments: self.turn.attachments.clone(), message_id: None, from: None,
+                author: self.turn.author.clone(),
+            });
+        }
         if status == TaskStatus::Failed {
             self.log_failure(summary.as_deref());
         }

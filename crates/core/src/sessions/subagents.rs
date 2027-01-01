@@ -369,6 +369,10 @@ fn end_of(agent: Agent, row: &Value) -> Option<End> {
                 Some("end_turn" | "stop_sequence") => Some(Completed),
                 _ => None,
             }),
+            // O agent de um workflow com esquema acaba entregando a saída por ferramenta, sem um `end_turn` depois.
+            "user" if row["message"]["content"].as_array().into_iter().flatten().any(|part| part["content"] == "Structured output provided successfully") => {
+                Some(Some(Completed))
+            }
             "user" => Some(None),
             _ => None,
         },
@@ -541,5 +545,27 @@ mod tests {
         let found = list(root.path(), Agent::Agy, "pai", &mut Cache::default());
         let [child] = found.as_slice() else { panic!("um só: {found:?}") };
         assert_eq!((child.id.as_str(), child.title.as_deref(), child.state, child.model.as_deref()), ("filho", Some("Contar"), CliSubagentState::Completed, Some("gemini-4-neon")));
+    }
+
+    /// O `Workflow` do Claude Code grava cada agent dele um nível abaixo, em `subagents/workflows/wf_<execução>/`.
+    #[test]
+    fn claude_mostra_os_agents_de_um_workflow_com_a_conversa() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("claude/projects/-proj");
+        write(&dir.join("s1.jsonl"), &[r#"{"type":"user","sessionId":"s1"}"#]);
+        let run = dir.join("s1/subagents/workflows/wf_0a1b2c3d");
+        write(&run.join("journal.jsonl"), &[r#"{"type":"started"}"#]);
+        write(&run.join("agent-w1.meta.json"), &[r#"{"agentType":"workflow-subagent"}"#]);
+        write(&run.join("agent-w1.jsonl"), &[
+            r#"{"type":"user","sessionId":"s1","isSidechain":true,"agentId":"w1","timestamp":"2026-12-25T10:00:00Z","message":{"role":"user","content":"revise o módulo"}}"#,
+            r#"{"type":"assistant","sessionId":"s1","isSidechain":true,"agentId":"w1","timestamp":"2026-12-25T10:00:05Z","message":{"id":"m","model":"claude-haiku-5-5","role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","id":"t","name":"StructuredOutput","input":{"ok":true}}]}}"#,
+            r#"{"type":"user","sessionId":"s1","isSidechain":true,"agentId":"w1","timestamp":"2026-12-25T10:00:06Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"Structured output provided successfully"}]}}"#,
+        ]);
+        let found = subagents(&homes(root.path()), Agent::ClaudeCode, "s1", None, &mut Cache::default());
+        let [one] = found.as_slice() else { panic!("o agent do workflow: {found:?}") };
+        assert_eq!((one.view.id.as_str(), one.view.agent_type.as_deref(), one.view.model.as_deref()), ("w1", Some("workflow-subagent"), Some("claude-haiku-5-5")));
+        assert_eq!(one.view.state, CliSubagentState::Completed);
+        let talk = indexed_conversation(&one.path, Agent::ClaudeCode, "w1").unwrap();
+        assert!(talk.len() >= 2, "a conversa dele abre: {}", talk.len());
     }
 }

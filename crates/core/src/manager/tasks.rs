@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::adapters::{self, Turn};
 use crate::git;
-use crate::model::{Autonomy, CancelledBy, Task, TaskSpec, TaskStatus, WorktreeState};
+use crate::model::{Autonomy, CancelledBy, Task, TaskSpec, TaskStatus, WaitReason, WorktreeState};
 
 use crate::store::deliveries::TurnStart;
 use super::{Manager, ManagerError, Result, RESUME_MESSAGE, SubmitOptions};
@@ -402,6 +402,15 @@ impl Manager {
             None => None,
         };
         let inside = |cwd: &str| dir.as_deref().is_none_or(|d| crate::paths::is_within(cwd, d));
+        let mut pending = std::collections::HashSet::new();
+        // As que esperam o plano renovar também param. Antes de ler o que está ativo: uma volta que saiu neste meio
+        // tempo já aparece rodando (a volta e o cancelamento dividem a trava da tarefa).
+        for task in self.inner.store.tasks_with_limit_resume()? {
+            if inside(task.origin()) {
+                self.cancel_limit_resume(task.id)?;
+                pending.insert(task.root());
+            }
+        }
         let mut roots = std::collections::HashSet::new();
         for status in [TaskStatus::Queued, TaskStatus::Running, TaskStatus::Waiting, TaskStatus::Blocked] {
             roots.extend(self.inner.store.tasks_with_status(status)?.iter().map(Task::root));
@@ -420,7 +429,6 @@ impl Manager {
         }
         // As que falharam e ainda iam sair de novo sozinhas também param.
         let retrying: Vec<Uuid> = self.inner.retrying.lock().unwrap().iter().copied().collect();
-        let mut pending = std::collections::HashSet::new();
         for id in retrying {
             if let Some(task) = self.inner.store.get_task(id)?.filter(|t| inside(t.origin()))
                 && self.inner.retrying.lock().unwrap().remove(&id)
@@ -442,6 +450,12 @@ impl Manager {
         let task = self.get_task(id)?;
         if task.status != TaskStatus::Queued || !self.inner.running.lock().unwrap().contains_key(&id) {
             return Err(ManagerError::NotRunning(id));
+        }
+        // A dependência do item planejado não é da fila: começar agora não a fura.
+        if task.waiting == Some(WaitReason::Dependency) && task.spec.after.is_none() && !self.work_dependencies_ready(id)? {
+            return Err(ManagerError::Conflict(
+                "esta execução espera as dependências do item planejado serem aceitas; aceite-as no planejamento para ela começar".into(),
+            ));
         }
         self.inner.forced.lock().unwrap().insert(id);
         self.inner.force_wake.notify_waiters();

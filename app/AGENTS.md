@@ -39,6 +39,7 @@ Interface web/desktop em React + Vite + TanStack Query/Router + `@ui-sdk/react` 
 - Mural ao vivo (`live-wall/LiveBoard.tsx`, regras em `lib/live-board.ts`): canvas e lista mostram o mesmo, então recurso novo
   entra nos dois. Subtarefa e subagente ficam embaixo de quem os abriu. Os cartões do canvas são os do Fluxo (`CommsFlow.tsx`).
   O mini chat do cartão (`CardChat.tsx`) é só do canvas e é o `ChatView` com `compact`: mude a conversa lá, não crie outra.
+  As opções de **Exibição** (arranjo, campos, cores e vistas) moram em `lib/live-view.ts` e só valem no Canvas.
 - Mundo (`live-wall/world/`, regras em `lib/live-world.ts`): o palco só sabe de terrenos, lugares e estados; a cara é do pacote em
   `src/skins/<nome>/`, que é só dado. **Nada compara o nome de um pacote.** Como criar um: `docs/contribuir/pacotes-visuais.md`.
 - Vitrine da loja (`lib/store-page.ts`, ADR 0102): páginas, coleções e capas **só informam**; o que um pacote pede a tela lê dos `items`. Uma capa nova é um `kind` em

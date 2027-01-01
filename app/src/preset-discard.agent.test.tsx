@@ -1,5 +1,5 @@
 // A edição pendente de um preset: trocar, criar outro ou fechar pergunta antes de descartar; sem mudança, não pergunta.
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from "@tanstack/react-router";
 import { useState } from "react";
@@ -193,4 +193,70 @@ test("usar agora no diálogo, com edição pendente, pergunta antes de fechar", 
   fireEvent.click(screen.getByRole("button", { name: "Usar agora" }));
   await answer("Descartar");
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+});
+
+test("depois de apagar um preset, salvar o que delegava para ele não manda o apagado de volta", async () => {
+  let saved: Preset[] = [reviewer, { ...builder, delegates_to: ["rev"] }];
+  vi.spyOn(api, "presets").mockImplementation(async () => saved);
+  // O daemon tira o apagado de quem delegava para ele, e recusa quem o mandar de volta.
+  vi.spyOn(api, "deletePreset").mockImplementation(async (id) => {
+    saved = saved.filter((p) => p.id !== id).map((p) => ({ ...p, delegates_to: p.delegates_to.filter((d) => d !== id) }));
+  });
+  const update = vi.spyOn(api, "updatePreset").mockImplementation(async (id, input) => ({ ...builder, ...input, id }));
+  await renderScreen("/");
+  fireEvent.click(screen.getByRole("button", { name: "Apagar" }));
+  await waitFor(() => expect(name().value).toBe("Implementador"));
+  type("Implementador sênior");
+  fireEvent.click(screen.getByRole("button", { name: "Salvar preset" }));
+  await waitFor(() => expect(update).toHaveBeenCalled());
+  expect(update.mock.calls[0]![1].delegates_to).toEqual([]);
+});
+
+/** A criação fica a caminho até `finish`. */
+function slowCreate() {
+  const saved = [reviewer, builder];
+  vi.spyOn(api, "presets").mockImplementation(async () => [...saved]);
+  let finish = () => {};
+  const create = vi.spyOn(api, "createPreset").mockImplementation((input) => new Promise((resolve) => {
+    finish = () => {
+      const preset = { ...reviewer, ...input, id: "novo" } as Preset;
+      saved.push(preset);
+      resolve(preset);
+    };
+  }));
+  return { create, finish: () => finish() };
+}
+
+test("o que se digita enquanto o preset grava não é apagado pela resposta", async () => {
+  await renderScreen();
+  const slow = slowCreate();
+  const update = vi.spyOn(api, "updatePreset").mockImplementation(async (id, input) => ({ ...reviewer, ...input, id }) as Preset);
+  fireEvent.click(screen.getByRole("button", { name: "Novo preset" }));
+  type("Primeiro");
+  fireEvent.click(screen.getByRole("button", { name: "Criar preset" }));
+  await waitFor(() => expect(slow.create).toHaveBeenCalledTimes(1));
+  type("Primeiro e mais");
+  await act(async () => slow.finish());
+  await screen.findByRole("form", { name: "Preset Primeiro" });
+  expect(name().value).toBe("Primeiro e mais");
+  // Já criado: salvar de novo muda o mesmo preset.
+  fireEvent.click(screen.getByRole("button", { name: "Salvar preset" }));
+  await waitFor(() => expect(update).toHaveBeenCalledWith("novo", expect.objectContaining({ name: "Primeiro e mais" })));
+  expect(slow.create).toHaveBeenCalledTimes(1);
+});
+
+test("abrir outro preset enquanto o anterior grava não volta para o anterior", async () => {
+  await renderScreen();
+  const slow = slowCreate();
+  fireEvent.click(screen.getByRole("button", { name: "Novo preset" }));
+  type("Primeiro");
+  fireEvent.click(screen.getByRole("button", { name: "Criar preset" }));
+  await waitFor(() => expect(slow.create).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole("option", { name: /Implementador/ }));
+  await answer("Descartar");
+  await waitFor(() => expect(name().value).toBe("Implementador"));
+  await act(async () => slow.finish());
+  await screen.findByRole("option", { name: /Primeiro/ });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(name().value).toBe("Implementador");
 });

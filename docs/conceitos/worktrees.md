@@ -91,7 +91,8 @@ Num workflow, o trabalho isolado segue as dependências. O passo com `worktree: 
 dele continua nela, vendo tudo o que ele mudou. Quando chega mais de um trabalho isolado, o passo diz o que quer:
 
 - `worktree: true`: uma worktree nova, que já nasce com todos juntos. Cada um entra como num merge; um conflito falha o
-  passo dizendo os arquivos. Acerte pela conversa de um dos passos e retome a execução.
+  passo dizendo os arquivos. Acerte pela conversa de um dos passos e retome a execução. O mesmo vale para um submódulo
+  com mudanças sem commit, ou num commit que nenhuma branch do remoto dele tem: só o ponteiro viajaria.
 - `worktree: false`: a pasta do projeto, sem ver o que está isolado.
 
 Um laço com `worktree: true` abre uma por item, e por isso conta como mais de um. O item que
@@ -139,6 +140,8 @@ O merge **não mexe em nada** quando:
 - o projeto tem mudanças locais em arquivos que a tarefa alterou (faça commit ou guarde-as antes);
 - o agent parou com um conflito não resolvido ou um rebase pela metade na worktree (peça a ele para terminar ou desfazer).
   Um `git merge` já resolvido, só sem o commit, entra normalmente;
+- a worktree saiu da branch da tarefa (`HEAD` destacado ou outra branch) e os commits dela ficariam de fora: a limpeza
+  apaga a branch. Peça ao agent para voltar a ela ou trazer os commits;
 - um commit da tarefa tem um arquivo [copiado do projeto](#arquivos-que-o-git-ignora);
 - um submódulo inicializado na worktree tem mudanças sem commit, ou um commit que nenhuma branch do remoto dele tem: o
   repositório do submódulo sai junto com a worktree, e esse trabalho se perderia. Faça o commit e o push dentro dele.
@@ -150,7 +153,9 @@ revisão (a automática ou a pedida com `review`) estiver na fila ou rodando, me
 "um revisor ainda roda nesta worktree"; espere ela terminar ou cancele-a. Apagar a tarefa, que leva a worktree
 junto, é recusado do mesmo jeito, e uma revisão não abre numa worktree que está sendo mesclada, descartada ou
 publicada. O mesmo vale enquanto um passo de workflow ou outra conversa (um ramo dela, uma subtarefa que você
-retomou) trabalha nela. Depois de mesclar ou descartar, a
+retomou) trabalha nela. A worktree de uma subtarefa de um
+agent isolado parte da dele: enquanto ela tiver mudanças que só existem lá, mesclar e descartar a de cima são recusados
+("mescle ou descarte a dela antes"). Depois de mesclar ou descartar, a
 worktree deixa de existir e a conversa não pode ser retomada; reenvie como tarefa nova.
 
 Antes de remover a pasta, o daemon fecha as sessões paradas que ainda estão nela, a da tarefa e as de quem a

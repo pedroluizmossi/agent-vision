@@ -383,7 +383,7 @@ identidade é o canal que o daemon abriu.
 ### Tarefas criadas por um plugin
 
 Nas rotas que criam ou continuam uma tarefa (`POST /api/tasks`, `/api/tasks/{id}/retry`,
-`/api/tasks/{id}/messages`, `/api/sessions/{agent}/{id}/continue`):
+`/api/tasks/{id}/messages`, `/api/tasks/{id}/start-now`, `/api/sessions/{agent}/{id}/continue`):
 
 - **A autonomia não passa de `max_autonomy`**: pedir mais responde `403` (`code: "forbidden"`). Vale
   também para reenviar ou mandar mensagem a uma tarefa que já está acima do teto (criada pelo usuário,

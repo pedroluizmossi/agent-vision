@@ -97,6 +97,33 @@ async fn wait_terminal(mgr: &Manager, id: Uuid) -> av_core::Task {
 }
 
 #[tokio::test]
+async fn comecar_agora_recusa_quem_espera_as_dependencias_do_item() {
+    use av_core::work::{WorkFields, WorkKind};
+    let root = tempfile::tempdir().unwrap();
+    let mgr = manager(fake_claude("cat >/dev/null"));
+    let project = mgr.add_project(root.path().to_str().unwrap(), None).unwrap();
+    let create = |title: &str, dependencies| mgr.create_work_item(project.id, WorkKind::Task, WorkFields {
+        title: title.into(), criteria: vec!["Feito".into()], dependencies, ..Default::default()
+    }).unwrap();
+    let base = create("Base", Vec::new());
+    let next = create("Seguinte", vec![base.id]);
+    let options = av_core::SubmitOptions { work_id: Some(next.id), ..Default::default() };
+    let task = mgr.submit_with(TaskSpec { cwd: project.path.clone(), ..spec() }, options).unwrap().0;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while mgr.get_task(task.id).unwrap().waiting != Some(av_core::WaitReason::Dependency) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    let error = mgr.start_now(task.id).unwrap_err();
+    assert!(matches!(error, av_core::ManagerError::Conflict(_)), "{error}");
+    mgr.cancel(task.id).unwrap();
+    wait_terminal(&mgr, task.id).await;
+}
+
+#[tokio::test]
 async fn trabalho_planejado_espera_uma_declaracao_em_turno_bem_sucedido() {
     use av_core::work::{WorkFields, WorkKind, WorkStatus};
     let root = tempfile::tempdir().unwrap();
@@ -2507,6 +2534,42 @@ async fn limpeza_apaga_tarefas_antigas_com_subtarefas_e_poupa_revisao() {
     // Um número de dias além da faixa das datas não derruba o daemon.
     assert_eq!(mgr.prune(u32::MAX, true, true).unwrap().tasks, 0);
     assert!(matches!(mgr.prune(0, false, true), Err(av_core::ManagerError::Invalid(_))));
+}
+
+#[tokio::test]
+async fn limpeza_sem_revisao_poupa_a_tarefa_com_subtarefa_por_revisar() {
+    let store = Store::in_memory().unwrap();
+    let (parent, child) = (Uuid::new_v4(), Uuid::new_v4());
+    store.save_task(&stored(parent, "2026-01-01T00:00:00Z", None, None)).unwrap();
+    let mut waiting_review = stored(child, "2026-01-01T00:00:00Z", Some(parent), None);
+    waiting_review.status = TaskStatus::Review;
+    store.save_task(&waiting_review).unwrap();
+    let mgr = Manager::with_binaries(store, HashMap::new()).unwrap();
+
+    assert_eq!(mgr.prune(30, false, true).unwrap().tasks, 0);
+    let done = mgr.prune(30, false, false).unwrap();
+    assert_eq!((done.tasks, done.subtasks, done.skipped), (0, 0, 0));
+    assert!(mgr.get_task(parent).is_ok() && mgr.get_task(child).is_ok());
+
+    let done = mgr.prune(30, true, false).unwrap();
+    assert_eq!((done.tasks, done.subtasks), (1, 1));
+}
+
+#[tokio::test]
+async fn reinicio_nao_repete_o_pedido_original_da_subtarefa_que_ja_recebeu_outra_mensagem() {
+    let store = Store::in_memory().unwrap();
+    let (parent, child) = (Uuid::new_v4(), Uuid::new_v4());
+    store.save_task(&stored(parent, "2026-01-01T00:00:00Z", None, None)).unwrap();
+    // Cancelada ainda na fila, recebeu uma mensagem e voltou a esperar: o pedido da vez não é mais o `prompt`.
+    let mut task = stored(child, "2026-01-01T00:00:00Z", Some(parent), None);
+    task.status = TaskStatus::Queued;
+    (task.started_at, task.finished_at, task.turns) = (None, None, 2);
+    store.save_task(&task).unwrap();
+
+    let mgr = Manager::with_binaries(store, HashMap::new()).unwrap();
+    let after = mgr.get_task(child).unwrap();
+    assert_eq!(after.status, TaskStatus::Failed, "interrompida, para o usuário reenviar");
+    assert_eq!(mgr.resume_scheduled().unwrap(), 0);
 }
 
 #[tokio::test]
@@ -6492,4 +6555,88 @@ sleep 20"#,
     states.sort_by(|a, b| a.0.cmp(&b.0));
     assert_eq!(states, [("certo".into(), Completed), ("falhou".into(), Failed), ("lancado".into(), Running), ("retomado".into(), Running)]);
     mgr.cancel(task.id).unwrap();
+}
+
+/// A subtarefa isolada de quem roda numa worktree parte dela: tirar a de cima com a de baixo por mesclar a deixaria sem
+/// para onde ir.
+#[tokio::test]
+async fn worktree_nao_sai_enquanto_outra_que_parte_dela_tem_trabalho_por_mesclar() {
+    let dir = git_project();
+    let mgr = manager(fake_claude(
+        r#"while [ ! -f liberar ]; do sleep 0.02; done
+echo '{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}'
+echo '{"type":"result","subtype":"success","result":"ok"}'"#,
+    ));
+    let lead = mgr
+        .submit(TaskSpec { cwd: dir.display().to_string(), autonomy: Autonomy::Full, isolated: true, ..spec() })
+        .unwrap();
+    running(&mgr, lead.id).await;
+    let lead = mgr.get_task(lead.id).unwrap();
+    let lead_dir = PathBuf::from(&lead.worktree.as_ref().unwrap().dir);
+
+    let child = mgr.delegate(lead.id, av_core::Delegation { isolated: Some(true), ..delegation("escreva") }).unwrap();
+    running(&mgr, child.id).await;
+    let child_dir = PathBuf::from(&mgr.get_task(child.id).unwrap().worktree.unwrap().dir);
+    std::fs::write(child_dir.join("filha.txt"), "trabalho da filha\n").unwrap();
+    std::fs::write(child_dir.join("liberar"), "").unwrap();
+    wait_terminal(&mgr, child.id).await;
+    // Só o arquivo que soltou a CLI falsa: o da mãe tem o mesmo nome.
+    std::fs::remove_file(child_dir.join("liberar")).unwrap();
+
+    std::fs::write(lead_dir.join("mae.txt"), "trabalho da mãe\n").unwrap();
+    std::fs::write(lead_dir.join("liberar"), "").unwrap();
+    wait_terminal(&mgr, lead.id).await;
+
+    for refused in [mgr.merge_worktree(lead.id).await, mgr.discard_worktree(lead.id).await] {
+        let why = refused.expect_err("a subtarefa ainda não foi mesclada").to_string();
+        assert!(why.contains(&child.id.simple().to_string()[..8]), "{why}");
+    }
+    // Resolvida a de baixo, a de cima sai.
+    mgr.merge_worktree(child.id).await.unwrap();
+    mgr.merge_worktree(lead.id).await.unwrap();
+    assert_eq!(std::fs::read_to_string(dir.join("filha.txt")).unwrap(), "trabalho da filha\n");
+    cleanup(dir);
+}
+
+/// A subtarefa que não mudou nada não prende a de cima, mesmo quando esta reescreve o commit de onde a outra partiu.
+#[tokio::test]
+async fn subtarefa_sem_mudanca_nao_segura_a_worktree_de_cima() {
+    let dir = git_project();
+    let mgr = manager(fake_claude(
+        r#"while [ ! -f liberar ]; do sleep 0.02; done
+echo '{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}'
+echo '{"type":"result","subtype":"success","result":"ok"}'"#,
+    ));
+    let lead = mgr
+        .submit(TaskSpec { cwd: dir.display().to_string(), autonomy: Autonomy::Full, isolated: true, ..spec() })
+        .unwrap();
+    running(&mgr, lead.id).await;
+    let lead_dir = PathBuf::from(&mgr.get_task(lead.id).unwrap().worktree.unwrap().dir);
+    let commit = |args: &[&str]| {
+        let identity = ["-c", "user.name=Teste", "-c", "user.email=teste@example.com"];
+        let done = std::process::Command::new("git").arg("-C").arg(&lead_dir).args(identity).args(args).status().unwrap();
+        assert!(done.success(), "{args:?}");
+    };
+    std::fs::write(lead_dir.join("mae.txt"), "um\n").unwrap();
+    commit(&["add", "mae.txt"]);
+    commit(&["commit", "-q", "-m", "primeiro"]);
+
+    let child = mgr.delegate(lead.id, av_core::Delegation { isolated: Some(true), ..delegation("leia") }).unwrap();
+    running(&mgr, child.id).await;
+    let child_dir = PathBuf::from(&mgr.get_task(child.id).unwrap().worktree.unwrap().dir);
+    std::fs::write(child_dir.join("liberar"), "").unwrap();
+    wait_terminal(&mgr, child.id).await;
+    std::fs::remove_file(child_dir.join("liberar")).unwrap();
+
+    std::fs::write(lead_dir.join("mae.txt"), "um\ndois\n").unwrap();
+    commit(&["commit", "-q", "-a", "--amend", "-m", "reescrito"]);
+    std::fs::write(lead_dir.join("liberar"), "").unwrap();
+    wait_terminal(&mgr, lead.id).await;
+
+    mgr.merge_worktree(lead.id).await.unwrap();
+    assert_eq!(std::fs::read_to_string(dir.join("mae.txt")).unwrap(), "um\ndois\n");
+    // A que sobrou, sem nada próprio, ainda se descarta.
+    mgr.discard_worktree(child.id).await.unwrap();
+    assert!(!child_dir.exists());
+    cleanup(dir);
 }

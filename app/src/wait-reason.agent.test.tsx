@@ -63,3 +63,25 @@ test("a tarefa rodando diz que espera o segundo plano, sem o botão de começar 
   expect((await screen.findAllByText("esperando o que roda em segundo plano")).length).toBeGreaterThan(0);
   expect(screen.queryByRole("button", { name: "Começar agora" })).toBeNull();
 });
+
+test("a execução de um item que espera as dependências diz isso, sem o botão que não a adiantaria", async () => {
+  const planned: Task = { ...base, id: "eeeeeeee-2222-3333-4444-555555555555", prompt: "integrar o módulo", waiting: "dependency" };
+  vi.spyOn(api, "tasks").mockResolvedValue([planned]);
+  vi.spyOn(api, "task").mockResolvedValue(planned);
+  vi.spyOn(api, "events").mockResolvedValue([]);
+  vi.spyOn(api, "taskTree").mockResolvedValue([planned]);
+  vi.spyOn(api, "taskCounts").mockResolvedValue({ ...taskCountsDefaults, queued: 1 });
+  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "agents").mockResolvedValue([]);
+  vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [], unreadable: 0 });
+  vi.stubGlobal("WebSocket", class {
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  });
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [`/tasks/${planned.id}`] }))} /></QueryClientProvider>);
+  expect((await screen.findAllByText("esperando o aceite das dependências do item")).length).toBeGreaterThan(0);
+  expect(screen.queryByRole("button", { name: "Começar agora" })).toBeNull();
+});

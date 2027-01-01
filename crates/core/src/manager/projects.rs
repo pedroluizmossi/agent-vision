@@ -337,6 +337,21 @@ impl Manager {
             ));
         }
         self.check_no_step(id)?;
+        // A worktree de uma subtarefa parte desta e é mesclada nela: sem esta, o que só existe lá ficaria sem para onde ir.
+        for other in self.inner.store.tasks_with_open_worktree()? {
+            let Some(based) = other.worktree.as_ref().filter(|w| other.id != id && crate::paths::is_within(&w.repo, &claimed.1.path))
+            else {
+                continue;
+            };
+            // Sem conseguir conferir, conta como trabalho pendente: descartar a de lá sempre dá. A que não mudou nada não
+            // tem o que perder, mesmo que o commit de onde partiu tenha sido reescrito aqui.
+            if git::contains_work(&claimed.1, based).ok().flatten().is_none() && !git::untouched(based).unwrap_or(false) {
+                return Err(ManagerError::Invalid(format!(
+                    "a tarefa {} tem uma worktree criada a partir desta, com mudanças por mesclar; mescle ou descarte a dela antes",
+                    &other.id.simple().to_string()[..8]
+                )));
+            }
+        }
         // Quem trabalha nesta pasta sem ser o dono: um ramo da conversa, uma subtarefa que o usuário retomou.
         // O que espera subtarefas volta a rodar nela quando as entregas chegam.
         for status in [TaskStatus::Queued, TaskStatus::Running, TaskStatus::Waiting, TaskStatus::Blocked] {

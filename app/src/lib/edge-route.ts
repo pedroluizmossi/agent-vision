@@ -185,6 +185,13 @@ function around(a: Box, b: Box, ax: number, bx: number, lane: number, shift: num
 /** Os pontos de um caminho do React Flow só com retas. */
 export const pointsOf = (path: string): Point[] => [...path.matchAll(/(-?[\d.]+(?:e-?\d+)?)[ ,]+(-?[\d.]+(?:e-?\d+)?)/g)].map(([, x, y]) => [Number(x), Number(y)]);
 
+/** Uma curva de Bézier (as pontas e os dois controles, na ordem do caminho) em retas curtas, para conferir por onde ela passa. */
+export const alongCurve = ([a, b, c, d]: readonly Point[]): Point[] => Array.from({ length: 33 }, (_, i) => {
+  const [t, u] = [i / 32, 1 - i / 32];
+  const mix = (axis: 0 | 1) => u ** 3 * a![axis] + 3 * u * u * t * b![axis] + 3 * u * t * t * c![axis] + t ** 3 * d![axis];
+  return [mix(0), mix(1)] as const;
+});
+
 /** Se algum trecho passa por dentro de um cartão. */
 export const crosses = (points: readonly Point[], boxes: Iterable<Box>): boolean => {
   for (const box of boxes) for (let n = 1; n < points.length; n += 1) if (hits(box, points[n - 1]!, points[n]!)) return true;

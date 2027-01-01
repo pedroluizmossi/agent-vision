@@ -2021,7 +2021,10 @@ impl Manager {
                 WorkflowStepStatus::Failed => true,
                 _ => continue,
             };
-            let outputs = row.outputs.as_ref().and_then(|o| o.as_object()).cloned().unwrap_or_default();
+            // De um passo que falhou, só valem as saídas dos `defaults`: as de um trabalho recusado na revisão ficam
+            // gravadas na linha, para a tela, e não passam adiante.
+            let kept = row.outputs.as_ref().filter(|_| !failed || step.on_error == OnError::Default);
+            let outputs = kept.and_then(|o| o.as_object()).cloned().unwrap_or_default();
             let value = StepValue {
                 text: row.output.clone().unwrap_or_default(),
                 json: row.output_json.clone(),

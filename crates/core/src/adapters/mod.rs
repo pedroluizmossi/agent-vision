@@ -114,7 +114,7 @@ impl Tuning {
 
     /// A invocação com os ajustes, no modo por turno e na sessão viva (`live`).
     pub fn apply(&self, agent: AgentKind, inv: Invocation, live: bool) -> Invocation {
-        let mut inv = if agent == AgentKind::ClaudeCode { claude::with_cache_ttl(inv, self.cache_ttl) } else { inv };
+        let mut inv = if agent == AgentKind::ClaudeCode { claude::with_background_ceiling(claude::with_cache_ttl(inv, self.cache_ttl)) } else { inv };
         if agent == AgentKind::Agy && live {
             // O hub ignora a variável da CLI: o valor herdado também vai pela ponte.
             if let Some(limit) = self.compaction(None, None) {

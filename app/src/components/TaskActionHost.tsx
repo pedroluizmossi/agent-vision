@@ -14,7 +14,7 @@ import { fullTaskOf, isTaskTarget, taskOf, type TaskData } from "@/lib/actions/t
 import { MAX_COMPARE, compareCandidates } from "@/lib/compare";
 import {
   useAnnotateTask, useCancelTask, useCloseTask, useMergeWorktree, usePromoteChat, useRetryDeliveries, useRetryTask,
-  useAgentFeature, useDeleteTask, useTaskPull, useTaskTree, useTasks,
+  useAgentFeature, useDeleteTask, useTask, useTaskPull, useTaskTree, useTasks,
 } from "@/lib/daemon";
 import { openExternal } from "@/lib/links";
 import { refreshTaskCommands } from "@/lib/command-results";
@@ -190,8 +190,7 @@ export function TaskActionHost() {
   const dismiss = () => setModal(undefined);
   return <>
     {commenting?.source && <SourceCommentDialog key={commenting.id} task={commenting} controller={comment} />}
-    <Suspense>{modal?.kind === "review" && modal.task.worktree &&
-      <ReviewDialog task={modal.task} worktree={modal.task.worktree} open onOpenChange={(next) => { if (!next) dismiss(); }} />}</Suspense>
+    <Suspense>{modal?.kind === "review" && <MenuReview task={modal.task} close={dismiss} />}</Suspense>
     {modal?.kind === "rename" && <Dialog open onOpenChange={(next) => { if (!next) dismiss(); }}>
       <DialogBackdrop />
       <DialogContent className="modal-sm">
@@ -230,28 +229,45 @@ export function TaskActionHost() {
         </div>
       </AlertDialogContent>
     </AlertDialog>}
-    {modal?.kind === "cancel" && <AlertDialog open onOpenChange={(next, details) => {
-      if (next) return;
-      dismiss();
-      if (details.returnValue === "confirm" && !isSettled(modal.task.status)) void doCancel(modal.task);
+    {modal?.kind === "cancel" && <CancelDialog task={modal.task} close={dismiss} cancel={(task) => void doCancel(task)} />}
+  </>;
+}
+
+/** A revisão aberta por um menu segue a tarefa ao vivo: a linha do menu só entrega o retrato do clique. */
+function MenuReview({ task, close }: { task: TaskData; close: () => void }) {
+  const live = useTask(task.id).data ?? task;
+  const worktree = live.worktree ?? task.worktree;
+  return worktree && <ReviewDialog task={live} worktree={worktree} open onOpenChange={(next) => { if (!next) close(); }} />;
+}
+
+/** Segue a tarefa ao vivo, como a revisão: se ela termina com o diálogo aberto, "Cancelar tudo" trava. */
+function CancelDialog({ task, close, cancel }: { task: TaskData; close: () => void; cancel: (task: TaskData) => void }) {
+  const { t } = useTranslation();
+  const live = useTask(task.id).data ?? task;
+  return (
+    <AlertDialog open onOpenChange={(open, details) => {
+      if (open) return;
+      close();
+      if (details.returnValue === "confirm" && !isSettled(live.status)) cancel(live);
     }}>
       <AlertDialogBackdrop />
       <AlertDialogContent className="modal-confirm">
         <AlertDialogTitle>{t("task.cancelAllTitle")}</AlertDialogTitle>
-        <AlertDialogDescription>{t("contextMenu.stop", { name: taskName(modal.task) })}</AlertDialogDescription>
+        <AlertDialogDescription>{t("contextMenu.stop", { name: taskName(live) })}</AlertDialogDescription>
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("shortcuts.close")}</AlertDialogClose>
-          <AlertDialogClose value="confirm" data-agent-confirm={t("task.cancelConfirm")} disabled={isSettled(modal.task.status)}
+          <AlertDialogClose value="confirm" data-agent-confirm={t("task.cancelConfirm")} disabled={isSettled(live.status)}
             className="text-failed">{t("task.cancelAll")}</AlertDialogClose>
         </div>
       </AlertDialogContent>
-    </AlertDialog>}
-  </>;
+    </AlertDialog>
+  );
 }
 
 function RemoveDialog({ task, close }: { task: Task; close: () => void }) {
-  const tree = useTaskTree(task);
-  return <DeleteTaskDialog task={task} subtasks={tree.data && descendants(tree.data, task.id).length} close={close} />;
+  const live = useTask(task.id).data ?? task;
+  const tree = useTaskTree(live);
+  return <DeleteTaskDialog task={live} subtasks={tree.data && descendants(tree.data, task.id).length} close={close} />;
 }
 
 function DeleteTaskDialog({ task, subtasks, close }: {

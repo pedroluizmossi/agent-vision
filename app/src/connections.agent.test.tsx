@@ -1,9 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type CliLinks, type Connection, type ConnectionCandidate, type Preset, type Skill, type SkillCandidate } from "@/api";
+import { api, type CliLinks, type Connection, type ConnectionCandidate, type ConnectionTestResult, type Preset, type Skill, type SkillCandidate } from "@/api";
 import { runAction } from "@/lib/actions";
 import { ConnectionDialog } from "@/components/settings/ConnectionDialog";
 import { SkillDialog } from "@/components/settings/SkillsPanel";
@@ -546,4 +546,50 @@ test("com muitas skills, a busca acha pelo nome ou pela descrição", async () =
   expect(dialog.getByRole("listitem", { name: "g" })).toBeTruthy();
   fireEvent.change(search, { target: { value: "nada disso" } });
   expect(await dialog.findByText("Nenhuma skill combina com isso.")).toBeTruthy();
+});
+
+test("conexão: o teste do servidor de antes não lista as ferramentas sob o endereço novo", async () => {
+  await i18n.changeLanguage("pt-BR");
+  vi.spyOn(api, "plugins").mockResolvedValue([]);
+  let finish!: (result: ConnectionTestResult) => void;
+  const run = vi.spyOn(api, "testConnection").mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <ConnectionDialog open editing={docs} onClose={() => {}} />
+  </QueryClientProvider>);
+  const form = await screen.findByRole("dialog", { name: "Conexão docs" });
+  fireEvent.click(within(form).getByRole("button", { name: "Testar" }));
+  await waitFor(() => expect(run).toHaveBeenCalled());
+  // O servidor demora a subir, e o usuário troca o endereço nesse meio-tempo.
+  fireEvent.input(within(form).getByRole("textbox", { name: "URL" }), { target: { value: "https://outro.exemplo.com/mcp" } });
+  await act(async () => finish({ ok: true, tools: [{ name: "antiga", read_only_hint: true, read_only: true, offered: true }] }));
+  await waitFor(() => expect(within(form).getByRole("button", { name: "Testar" })).toHaveProperty("disabled", false));
+  expect(within(form).queryByRole("checkbox", { name: "Oferecer: antiga" })).toBeNull();
+});
+
+test("skills: depois de uma falha no meio, a que já entrou sai da escolha em vez de ficar marcada e travada", async () => {
+  setupDaemon();
+  vi.spyOn(api, "skills").mockResolvedValue([revisar]);
+  const lint = candidate({ name: "lint", path: "/home/u/.claude/skills/lint", hash: "h2" });
+  let deployed = false;
+  vi.spyOn(api, "skillCandidates").mockImplementation(async () => [candidate(deployed ? { status: "same" } : {}), lint]);
+  const imported = vi.spyOn(api, "importSkill").mockImplementation(async (_origin, name) => {
+    if (name === "lint") throw new Error("SKILL.md sem descrição");
+    deployed = true;
+    return { ...revisar, name };
+  });
+  const dialog = await openSection("Skills");
+  fireEvent.click(await within(dialog).findByRole("button", { name: "Importar das CLIs" }));
+  const importing = await screen.findByRole("dialog", { name: "Importar skills das CLIs" });
+  const box = async (name: string) => await within(importing).findByRole("checkbox", { name: `${name} (Claude Code)` });
+  fireEvent.click(await box("deploy"));
+  fireEvent.click(await box("lint"));
+  fireEvent.click(within(importing).getByRole("button", { name: "Importar 2" }));
+
+  expect(await within(importing).findByText("lint: SKILL.md sem descrição")).toBeTruthy();
+  await within(importing).findByRole("button", { name: "Importar 1" });
+  expect((await box("deploy")).getAttribute("aria-checked")).toBe("false");
+  imported.mockClear();
+  fireEvent.click(within(importing).getByRole("button", { name: "Importar 1" }));
+  await waitFor(() => expect(imported).toHaveBeenCalledTimes(1));
+  expect(imported.mock.calls[0]![1]).toBe("lint");
 });

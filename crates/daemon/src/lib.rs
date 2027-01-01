@@ -284,6 +284,8 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     let listener = tokio::net::TcpListener::bind(config.addr)
         .await
         .map_err(|e| anyhow::anyhow!("não deu para ouvir em {}: {e}", config.addr))?;
+    // Com `AV_ADDR` na porta 0 o sistema escolhe a porta: daqui em diante (log, `/api/system`, hooks das sessões, MCP) vale a verdadeira.
+    config.addr = listener.local_addr()?;
     let manager = Manager::open_with_limits(&config.db_path, config.limits)?;
     // Antes de religar qualquer tarefa: uma CLI que sobreviveu à queda do daemon trabalharia na mesma pasta da que vai continuar.
     match manager.stop_leftovers().await {
@@ -298,8 +300,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     if let Ok(Err(e)) = tokio::task::spawn_blocking(move || limited.apply_resource_limits()).await {
         tracing::warn!("o limite de CPU e memória não entrou: {e}");
     }
-    // Com `AV_ADDR` na porta 0 o sistema escolhe a porta; os agents precisam da verdadeira.
-    manager.enable_orchestration(&format!("http://{}/mcp", listener.local_addr()?));
+    manager.enable_orchestration(&format!("http://{}/mcp", config.addr));
     // Antes de religar as interrompidas: elas entram como em andamento para o gatilho `task_failed`.
     let task_failures = bots::spawn_task_failures(manager.clone());
     spawn_auto_prune(manager.clone());

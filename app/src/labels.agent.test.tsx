@@ -114,6 +114,29 @@ test("adicionar e remover etiquetas na tela da tarefa salva no daemon", async ()
   expect(await within(section).findByText("Nenhuma etiqueta ainda.")).toBeTruthy();
 });
 
+test("enquanto a etiqueta salva, o campo continua com o foco para a próxima", async () => {
+  vi.spyOn(api, "task").mockResolvedValue(docs);
+  vi.spyOn(api, "taskTree").mockResolvedValue([docs]);
+  let finish = (_task: Task) => {};
+  const annotate = vi.spyOn(api, "annotateTask").mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+  renderApp(`/tasks/${docs.id}`);
+  const section = await screen.findByRole("region", { name: "Etiquetas" });
+  const input = within(section).getByRole<HTMLInputElement>("combobox", { name: "Adicionar etiqueta" });
+  input.focus();
+  fireEvent.input(input, { target: { value: "urgente" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(annotate).toHaveBeenCalledTimes(1));
+  // Um campo desativado perde o foco no navegador; só leitura, não.
+  await waitFor(() => expect(input.readOnly).toBe(true));
+  expect(input.disabled).toBe(false);
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(annotate).toHaveBeenCalledTimes(1);
+  finish({ ...docs, labels: ["urgente"] });
+  await waitFor(() => expect(input.value).toBe(""));
+  expect(input.readOnly).toBe(false);
+  expect(document.activeElement).toBe(input);
+});
+
 test("clicar na etiqueta de uma execução filtra a lista e o filtro volta a mostrar tudo", async () => {
   renderApp("/board?view=executions");
   await screen.findByRole("heading", { name: "Quadro" });

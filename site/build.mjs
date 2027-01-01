@@ -25,7 +25,9 @@ const write = (path, text) => {
 const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const decode = (s) => s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(amp|lt|gt|quot));/gi, (_, hex, dec, name) =>
   name ? { amp: "&", lt: "<", gt: ">", quot: '"' }[name.toLowerCase()] : String.fromCodePoint(hex ? parseInt(hex, 16) : Number(dec)));
-const plain = (html) => decode(html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+// As tags de dentro da linha saem sem deixar espaço (`<code>watch</code>:` é "watch:"); as de bloco separam as palavras.
+const INLINE_TAG = /<\/?(?:a|abbr|b|code|del|em|i|kbd|mark|s|span|strong|sub|sup|u)(?:\s[^>]*)?>/gi;
+const plain = (html) => decode(html.replace(INLINE_TAG, "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
 const glob = (pattern, cwd) => globSync(pattern, { cwd }).map((f) => f.replaceAll("\\", "/")).sort();
 const relative = (from, to) => posix.relative(posix.dirname(from), to) || posix.basename(to);
 

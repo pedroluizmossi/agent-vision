@@ -11,7 +11,7 @@ import { ToolFields } from "@/components/workflows/ToolFields";
 import { useAgents, usePresets } from "@/lib/daemon";
 import { MODEL_LEVELS } from "@/lib/daemon/model-levels";
 import {
-  fieldText, isGraph, moveStep, needsOf, references, removeStep, renameStep, setNeeds, setStep, setStepInput, stepsBefore, type StepDoc, type WorkflowDoc,
+  fieldText, isGraph, moveStep, needsOf, references, removeStep, renameStep, setIn, setNeeds, setStep, setStepInput, stepsBefore, type StepDoc, type WorkflowDoc,
 } from "@/lib/workflow-doc";
 import { PlainButton } from "@/components/PlainButton";
 
@@ -74,7 +74,11 @@ export function StepInspector({ doc, step, onEdit, onSelect, onReveal }: {
       </header>
       <TextRow label={t("workflows.field.name")} value={field("name")} onChange={put("name")} />
       {step.type === "agent" && <AgentFields step={step} refs={refs} set={set} put={put} />}
-      {step.type === "agent" && <ReviewFields step={step} refs={refs} set={set} />}
+      {step.type === "agent" && (
+        <ReviewFields step={step} refs={refs} set={set}
+          // Campo a campo: gravar o `review` inteiro apagaria os comentários e juntaria o texto de várias linhas numa só.
+          patch={(fields) => onEdit((source) => Object.entries(fields).reduce((next, [key, value]) => setIn(next, ["steps", index, "review", key], value), source))} />
+      )}
       {step.type === "confirm" && (
         <>
           <AreaRow label={t("workflows.field.message")} rows={4} value={field("message")} references={refs} onChange={put("message")} />
@@ -198,7 +202,7 @@ function AgentFields({ step, refs, set, put }: { step: StepDoc; refs: readonly s
 }
 
 /** Quem confere o trabalho antes de o passo acabar: outro agent, você ou os dois. */
-function ReviewFields({ step, refs, set }: { step: StepDoc; refs: readonly string[]; set: Set }) {
+function ReviewFields({ step, refs, set, patch }: { step: StepDoc; refs: readonly string[]; set: Set; patch: Set }) {
   const { t } = useTranslation();
   const presets = usePresets().data ?? [];
   const review = step.fields.review && typeof step.fields.review === "object" ? (step.fields.review as Record<string, unknown>) : undefined;
@@ -208,7 +212,7 @@ function ReviewFields({ step, refs, set }: { step: StepDoc; refs: readonly strin
   const byAgent = Boolean(level || agent || preset);
   const who = !review ? "none" : level ? `level:${level}` : agent ? `agent:${kind ? CLI_NAME[kind] : agent}` : preset ? `preset:${preset}` : "me";
   const change = (fields: Record<string, unknown>) =>
-    set({ review: Object.fromEntries(Object.entries({ ...review, ...fields }).filter(([, value]) => value !== undefined)) });
+    review ? patch(fields) : set({ review: Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) });
   const choices: Choice[] = [
     { value: "none", label: t("workflows.review.none") },
     { value: "me", label: t("workflows.review.me") },

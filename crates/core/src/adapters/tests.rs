@@ -899,6 +899,20 @@ mod captured {
     }
 
     #[test]
+    fn a_edicao_do_omp_leva_o_diff_que_a_cli_mandou() {
+        let events = events(AgentKind::Omp, include_str!("fixtures/omp1.jsonl"));
+        let patches: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                EventKind::ToolResult { patch: Some(patch), .. } => Some((patch.added, patch.removed, patch.diff.as_str())),
+                _ => None,
+            })
+            .collect();
+        // O número de cada linha (`-1|`) sai: o app mostra o diff como o das outras CLIs.
+        assert_eq!(patches, [(1, 1, "-linha um\n+linha 1\n linha dois")]);
+    }
+
+    #[test]
     fn saida_cortada_diz_o_tamanho_que_tinha() {
         let limit = tool_output_chars();
         assert_eq!(truncate("curta"), ("curta".into(), None));
@@ -1801,4 +1815,21 @@ fn codex_mostra_uma_vez_a_chamada_que_abriu_o_subagent() {
     }).collect();
     assert_eq!(calls, [("c1".to_owned(), "spawn_agent", "f1"), ("a2".to_owned(), "spawn_agent", "f2")]);
     assert_eq!(events.iter().filter(|e| matches!(e, EventKind::ToolResult { is_error: false, .. })).count(), 2);
+}
+
+/// Sem a variável, o Claude Code encerra em 10 min o comando ou o workflow em segundo plano de um turno cuja entrada acabou.
+#[test]
+fn claude_espera_o_segundo_plano_ate_o_teto_do_daemon() {
+    use crate::adapters::{Tuning, live};
+    let ceiling = (crate::manager::Limits::from_env().live_background_secs * 1000).to_string();
+    let wanted = ("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS".to_owned(), ceiling);
+    for agent in AgentKind::ALL {
+        let s: TaskSpec = serde_json::from_value(serde_json::json!({ "agent": agent, "prompt": "oi", "cwd": "/p" })).unwrap();
+        let turn = Turn::first(&s);
+        let per_turn = Tuning::default().apply(agent, build_invocation(&s, "cli".into(), &turn), false);
+        let live = live::invocation(&s, "cli".into(), &turn, &Tuning::default(), None, std::path::Path::new("/anexos"));
+        for inv in [per_turn, live] {
+            assert_eq!(inv.env.contains(&wanted), agent == AgentKind::ClaudeCode, "{agent:?}: {:?}", inv.env);
+        }
+    }
 }

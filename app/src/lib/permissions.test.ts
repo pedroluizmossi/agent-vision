@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { PREVIEW_LINES, decisionKey, languageOf, offeredSuggestions, permissionPreview, ruleText, suggestionLabel } from "@/lib/permissions";
+import { PREVIEW_LINES, decisionKey, languageOf, offeredSuggestions, permissionPreview, ruleText, suggestionLabel, toolPreview } from "@/lib/permissions";
 
 describe("permissionPreview", () => {
   test("Bash mostra o comando e a descrição", () => {
@@ -83,4 +83,17 @@ test("a decisão diz quem decidiu", () => {
   expect(decisionKey({ allow: false, by: "timeout" })).toBe("permission.decision.timeout");
   expect(decisionKey({ allow: false, by: "cancelled" })).toBe("permission.decision.cancelled");
   expect(decisionKey({ allow: false, by: "shutdown" })).toBe("permission.decision.shutdown");
+});
+
+describe("toolPreview", () => {
+  const patch = { added: 1, removed: 1, diff: "-linha um\n+linha 1\n linha dois" };
+
+  test("o edit do Oh My Pi, um patch próprio na entrada, mostra o diff que a CLI mandou", () => {
+    expect(toolPreview("edit", { input: "[a.txt#4877]\nPUT 1.=1:\n+linha 1" }, patch))
+      .toEqual({ kind: "edit", path: "a.txt", diff: patch.diff, edits: 1, added: 1, removed: 1, cut: false });
+  });
+
+  test("um patch de vários arquivos não diz de quem é cada linha: fica a entrada", () => {
+    expect(toolPreview("edit", { input: "[a.txt#1]\nPUT 1.=1:\n+a\n[b.txt#2]\nPUT 1.=1:\n+b" }, patch).kind).toBe("other");
+  });
 });

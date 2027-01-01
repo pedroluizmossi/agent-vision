@@ -1539,6 +1539,29 @@ async fn o_bot_recebe_o_pedido_como_subtarefa_e_com_o_acesso_dele() {
     assert!(reply.contains("mais acesso que o teto do projeto"), "{reply}");
 }
 
+/// A tarefa que roda na worktree de outra (a subtarefa de uma isolada) continua sendo do projeto para o assistente.
+#[tokio::test]
+async fn tarefa_na_worktree_de_outra_continua_do_projeto_para_o_assistente() {
+    let mgr = manager(Limits::default());
+    let dir = repo();
+    let app = mgr.add_project(dir.to_str().unwrap(), Some("App".into())).unwrap();
+    let chat_in = |cwd: &std::path::Path, isolated: bool| {
+        let spec: TaskSpec =
+            serde_json::from_value(json!({ "agent": "claude_code", "prompt": "oi", "cwd": cwd, "autonomy": "full", "chat": true, "isolated": isolated })).unwrap();
+        mgr.submit(spec).unwrap().id
+    };
+    let owner = settled(&mgr, chat_in(&dir, true)).await;
+    let worktree = PathBuf::from(&owner.worktree.expect("a isolada tem worktree").path);
+    let inside = settled(&mgr, chat_in(&worktree, false)).await;
+
+    // Chamado de dentro dela, o assistente sabe de que projeto é e acha a própria conversa que o chamou.
+    let helper = settled(&mgr, mgr.assistant_ask(inside.id, "veja esta conversa").unwrap().id).await;
+    let detail = parsed(&mgr.assistant_call(helper.id, "conversation", &json!({ "id": inside.id })).await.unwrap());
+    assert_eq!(detail["project"], json!(app.name), "{detail}");
+    let listed = parsed(&mgr.assistant_call(helper.id, "conversations", &json!({ "type": "chat" })).await.unwrap());
+    assert!(listed.as_array().unwrap().iter().any(|row| row["id"] == json!(inside.id)), "{listed}");
+}
+
 /// Sem a sessão viva não há como entrar no turno: a mensagem espera na fila e abre o seguinte.
 #[tokio::test]
 async fn a_mensagem_a_uma_tarefa_rodando_sem_a_sessao_viva_espera_na_fila() {

@@ -463,3 +463,66 @@ fn bundle_acha_o_bot_daqui_com_acento_em_outra_caixa() {
     assert_eq!((report.bots_updated, report.bots_created, report.warnings), (1, 0, Vec::<String>::new()));
     assert_eq!(target.bots().unwrap().len(), 1);
 }
+
+#[test]
+fn preset_que_delega_para_si_mesmo_vira_aviso_e_a_importacao_segue() {
+    let target = manager();
+    let mut bundle = Bundle::empty();
+    let preset = |name: &str, to: &[&str]| bundle::BundlePreset {
+        input: preset_input(name),
+        delegates_to_names: to.iter().map(|s| (*s).to_owned()).collect(),
+    };
+    bundle.presets = vec![preset("Sozinho", &["Sozinho", "Outro"]), preset("Outro", &[])];
+    bundle.favorite_prompts = vec!["revise o PR".into()];
+    let report = bundle::import(&target, bundle).expect("a delegação inválida vira aviso");
+    assert_eq!((report.presets_created, report.favorites_added), (2, 1));
+    assert!(report.warnings.iter().any(|w| w.contains("Sozinho")), "{:?}", report.warnings);
+    let all = target.presets().unwrap();
+    let by = |name: &str| all.iter().find(|p| p.name == name).unwrap().clone();
+    assert_eq!(by("Sozinho").delegates_to, vec![by("Outro").id], "a delegação que vale fica");
+}
+
+#[test]
+fn projeto_com_conexao_ou_skill_de_nome_invalido_vira_aviso_e_a_importacao_segue() {
+    let target = manager();
+    let here = folder();
+    project(&target, &here, "api");
+    let mut bundle = Bundle::empty();
+    bundle.projects = vec![serde_json::from_value(serde_json::json!({
+        "path": here, "instructions": "Leia o AGENTS.md.", "connections": ["docs"], "skills": ["Nome Ruim"]
+    }))
+    .unwrap()];
+    bundle.favorite_prompts = vec!["revise o PR".into()];
+    let report = bundle::import(&target, bundle).expect("o nome inválido vira aviso");
+    assert_eq!((report.projects_updated, report.favorites_added), (1, 1));
+    assert!(report.warnings.iter().any(|w| w.contains("Nome Ruim")), "{:?}", report.warnings);
+    let after = target.projects().unwrap().remove(0);
+    assert_eq!((after.instructions.as_str(), after.connections), ("Leia o AGENTS.md.", vec!["docs".to_owned()]));
+}
+
+#[test]
+fn preset_com_servidor_mcp_antigo_invalido_vira_aviso_e_a_importacao_segue() {
+    let target = manager();
+    let mut bundle = Bundle::empty();
+    let broken = av_core::model::McpServerRef { name: "docs".into(), url: "http://exemplo.com/mcp".into(), token_env: None };
+    bundle.presets = vec![
+        bundle::BundlePreset { input: PresetInput { mcp_servers: vec![broken], ..preset_input("Antigo") }, delegates_to_names: Vec::new() },
+        bundle::BundlePreset { input: preset_input("Bom"), delegates_to_names: Vec::new() },
+    ];
+    let report = bundle::import(&target, bundle).expect("o servidor inválido vira aviso");
+    assert_eq!(report.presets_created, 2);
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+}
+
+#[test]
+fn reimportar_onde_a_conexao_ja_usa_o_cofre_nao_avisa_nada() {
+    let mgr = manager();
+    mgr.save_connection(None, serde_json::from_value(serde_json::json!({
+        "name": "jira",
+        "transport": {"kind":"http", "url":"https://jira.example.com/mcp"},
+        "credential": {"source":{"from":"vault","name":"jira"}, "target":{"to":"bearer"}}
+    })).unwrap()).unwrap();
+    let report = bundle::import(&mgr, bundle::export(&mgr).unwrap()).unwrap();
+    assert_eq!((report.connections_created, report.warnings), (0, Vec::<String>::new()));
+    assert!(mgr.connections().unwrap()[0].credential.is_some());
+}

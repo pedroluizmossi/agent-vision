@@ -152,10 +152,12 @@ flowchart LR
    envio. Subtarefas não entram na fila: o pai já ocupa a vaga.
 
 **Começar agora** (`av start`, `POST /api/tasks/{id}/start-now`) marca a tarefa como forçada e ela pula
-todas as esperas que ainda faltam, inclusive a fila (roda fora dela, sem ocupar vaga).
+todas as esperas que ainda faltam, inclusive a fila (roda fora dela, sem ocupar vaga), exceto as dependências do item
+planejado: quem espera o aceite delas é recusado.
 
 Cancelar durante qualquer espera leva a tarefa a `cancelled` sem abrir a CLI, com o motivo no resumo
-(por exemplo "cancelada enquanto esperava na fila").
+(por exemplo "cancelada enquanto esperava na fila"). A mensagem que esperava fica na conversa, para você
+ler ou mandar de novo, mesmo sem o agent tê-la recebido.
 
 ### Fila de subtarefas
 
@@ -252,7 +254,7 @@ apagado, ele usa o que a tarefa tinha copiado.
 
 Com a opção ligada ([Ajudas ao agent](../referencia/configuracoes-do-app.md#ajudas-ao-agent)), uma tarefa do usuário que falha com `rate_limit` guarda em
 `limit_resume` a hora em que o plano renova, com uma folga de 30 segundos a quatro minutos e meio. Na hora, o daemon manda uma mensagem pela
-mesma sessão. Quem ainda tem tentativa automática segue por ela. As regras estão na
+mesma sessão. Quem ainda tem tentativa automática segue por ela, e **Parar tudo** desmarca a volta. As regras estão na
 [ADR 0106](../contribuir/decisoes/0106-continuar-depois-do-limite-do-plano.md).
 
 ## Continuar a conversa
@@ -470,7 +472,8 @@ segundo daemon não mexe em nada):
   reiniciado". As que já tinham sessão ficam marcadas como `interrupted`: dá para continuar a conversa
   de onde parou.
 - A exceção são as que **nunca abriram a CLI**: as agendadas voltam a esperar o horário, e as subtarefas e as
-  tarefas dos terminais voltam à fila, na mesma ordem (`resume_scheduled`).
+  tarefas dos terminais voltam à fila, na mesma ordem (`resume_scheduled`). A que já tinha recebido outra mensagem
+  não volta: o que sairia é o pedido original.
 - A que estava aberta no terminal volta a `completed`, e a mensagem que esperava ele fechar é enviada.
 - Com `AV_RESUME_INTERRUPTED` ligado, o daemon continua sozinho, uma vez, as tarefas **do usuário**
   interrompidas que têm sessão, mandando pela sessão a mensagem "A execução anterior foi interrompida

@@ -377,6 +377,8 @@ export function useDelegateForm(defaults: UserSettings) {
     setPlanned(null);
     setError(null);
     if (next) {
+      // O rascunho e os anexos ficam, mas o aviso de um arquivo recusado era da abertura anterior.
+      attachments.dismissError();
       setIsolate(defaults.delegateIsolated);
       // As conexões e as skills eram do pedido anterior, mesmo que ele não tenha sido enviado.
       setTools({ connections: null, skills: null });

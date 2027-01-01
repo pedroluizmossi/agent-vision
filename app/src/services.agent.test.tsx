@@ -1110,3 +1110,17 @@ test("na tela de um projeto, a janela mostra os serviços escolhidos para ele, d
   await waitFor(() => expect(set).toHaveBeenLastCalledWith("p1", { shown: ["s2", "s1"], create: true }));
   expect(await list.findByText("API")).toBeTruthy();
 });
+
+test("uma releitura que falha não troca a janela pelo erro: a lista já carregada continua", async () => {
+  const list = vi.spyOn(api, "services").mockResolvedValue([service({})]);
+  const client = renderApp();
+  const services = await panel();
+  expect(await services.findByRole("heading", { name: "loja" })).toBeTruthy();
+  list.mockRejectedValue(new Error("daemon reiniciando"));
+  await act(async () => { await client.invalidateQueries({ queryKey: SERVICES_KEY }); });
+  expect(client.getQueryState(SERVICES_KEY)?.status).toBe("error");
+  // O Query avisa as telas num próximo ciclo.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(services.queryByRole("alert")).toBeNull();
+  expect(services.getByRole("heading", { name: "loja" })).toBeTruthy();
+});

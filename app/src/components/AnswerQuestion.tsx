@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { SendHorizontalIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -7,6 +7,7 @@ import type { Task } from "@/api";
 import { optionAnswer, type AskedQuestion, type UserQuestion } from "@/lib/asked-question";
 import { cx } from "@/lib/cx";
 import { useAnswerQuestion } from "@/lib/daemon";
+import { taskDraftScope, useDraftState } from "@/lib/drafts";
 
 /** As opções que o agent deu, uma por botão. A resposta é uma mensagem comum da conversa. */
 export function AnswerOptions({ asked, disabled, onAnswer }: {
@@ -36,16 +37,20 @@ export function AnswerOptions({ asked, disabled, onAnswer }: {
 
 /** Responder a uma pergunta de uma tarefa: o texto, as opções e um campo para outra resposta. */
 export function AnswerQuestion({ task, question: { number, asked, reason }, written }: {
-  task: Pick<Task, "id">;
+  task: Pick<Task, "id" | "turns">;
   question: UserQuestion;
   /** No lugar do campo do cartão: na conversa, a resposta se escreve no campo dela. */
   written?: ReactNode;
 }) {
   const { t } = useTranslation();
   const send = useAnswerQuestion();
-  const [text, setText] = useState("");
+  // No rascunho da tarefa: fechar o popover ou trocar de tela não apaga o que foi escrito. A pergunta sem número é a do
+  // turno: a do turno seguinte começa vazia.
+  const [text, setText] = useDraftState(taskDraftScope(task.id), `answer:${number ?? `end:${task.turns}`}`, "");
   const answer = (value: string, option?: string) => {
-    if (value.trim() && !send.isPending) send.mutate({ id: task.id, number, option, text: value.trim() });
+    if (!value.trim() || send.isPending) return;
+    // A promessa resolve mesmo com o cartão já fora da tela; a recusa aparece embaixo e o texto fica.
+    send.mutateAsync({ id: task.id, number, option, text: value.trim() }).then(() => setText(""), () => {});
   };
   return (
     <div className="flex flex-col gap-1.5">

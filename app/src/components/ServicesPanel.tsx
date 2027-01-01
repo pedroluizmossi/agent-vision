@@ -225,14 +225,16 @@ export function ServicesPanel() {
   const [suggestFor, setSuggestFor] = useState<string | null>(null);
   const suggestProject = known(suggestFor) ?? contextProject ?? firstProject(projects)?.id ?? null;
   const empty = list.length === 0;
-  const { data: suggestions, isPending: searching } = useServiceSuggestions(services.isSuccess ? suggestProject : null);
+  // Uma releitura que falha não apaga o que já veio: a janela só dá o lugar ao erro sem nada carregado.
+  const loaded = services.data !== undefined;
+  const { data: suggestions, isPending: searching } = useServiceSuggestions(loaded ? suggestProject : null);
   const [suggestionsOpen, setSuggestionsOpen] = usePersistentState("av.services.suggestions", false);
   const reviewing = review && review.projectId === suggestProject ? review.suggestion : null;
   // Sem serviços não há log para mostrar: a primeira sugestão já abre em revisão.
   const first = suggestions?.[0];
   useEffect(() => {
-    if (services.isSuccess && empty && !reviewing && first && suggestProject) showReview({ projectId: suggestProject, suggestion: first });
-  }, [services.isSuccess, empty, reviewing, first, suggestProject, showReview]);
+    if (loaded && empty && !reviewing && first && suggestProject) showReview({ projectId: suggestProject, suggestion: first });
+  }, [loaded, empty, reviewing, first, suggestProject, showReview]);
   const create = useCreateService();
   // O que nasce com a janela filtrada entra na escolha: senão, sumiria ao salvar.
   const show = (id: string) => {
@@ -360,7 +362,7 @@ export function ServicesPanel() {
         </div>
       </header>
 
-      {services.isError ? (
+      {services.isLoadingError ? (
         <p role="alert" className="text-failed p-4 text-sm">
           {t("services.loadError", { message: services.error.message })}
         </p>

@@ -200,7 +200,8 @@ function NewQuestion({ screen, decorate, onStarted }: {
   useDropEmptyDraft(HELP_DRAFT, question !== "" || draft.pending.length > 0);
   const canSend = ready && question.trim() !== "" && !sending && !draft.uploading;
 
-  const send = async (text: string) => {
+  // `written`: o pedido é o do campo. Uma sugestão vai sozinha, e o que estava escrito (com os anexos dele) fica.
+  const send = async (text: string, written = false) => {
     if (!ready || !text.trim() || sending) return;
     setError(null);
     setSending(true);
@@ -215,9 +216,9 @@ function NewQuestion({ screen, decorate, onStarted }: {
         chat: true,
         // No painel toda mudança pede o clique; o usuário afrouxa na própria conversa.
         meta: { [ASSISTANT_ROLE]: ASSISTANT_CONVERSATION, [ASSISTANT_LEVEL]: "ask" },
-        ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
+        ...(written && draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
       });
-      clearDraft(HELP_DRAFT);
+      if (written) clearDraft(HELP_DRAFT);
       onStarted(task.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -232,7 +233,7 @@ function NewQuestion({ screen, decorate, onStarted }: {
       className="flex h-full flex-col gap-4 overflow-y-auto p-3"
       onSubmit={(e) => {
         e.preventDefault();
-        void send(question);
+        void send(question, true);
       }}
       onDragOver={draft.onDragOver}
       onDrop={draft.onDrop}

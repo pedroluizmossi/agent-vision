@@ -210,3 +210,39 @@ test("o painel redimensiona pela alça e guarda o tamanho; a preferência escond
   await screen.findByRole("button", { name: "Configurações" });
   expect(screen.queryByRole("button", { name: "Perguntar ao assistente" })).toBeNull();
 });
+
+test("clicar numa sugestão não apaga a pergunta que estava sendo escrita", async () => {
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(chat);
+  renderAt("/");
+  const { panel } = await openPanel();
+  fireEvent.input(panel.getByRole("textbox", { name: "Pergunta" }), { target: { value: "por que a minha tarefa parou" } });
+  const list = panel.getByRole("list", { name: "Sugestões" });
+  fireEvent.click(within(list).getAllByRole("button")[0]!);
+  await waitFor(() => expect(submit).toHaveBeenCalled());
+  fireEvent.click(await panel.findByRole("button", { name: "Nova conversa" }));
+  expect((panel.getByRole("textbox", { name: "Pergunta" }) as HTMLTextAreaElement).value).toBe("por que a minha tarefa parou");
+});
+
+test("o envio que falhou leva a tela de novo na tentativa seguinte", async () => {
+  localStorage.setItem("av.help.chat", JSON.stringify(chat.id));
+  // Com sessão, a conversa pode ser continuada.
+  vi.spyOn(api, "task").mockResolvedValue({ ...chat, session_id: "s1" });
+  const send = vi.spyOn(api, "sendMessage").mockRejectedValueOnce(new Error("daemon fora do ar")).mockResolvedValue(chat);
+  renderAt("/schedules");
+  const { panel } = await openPanel();
+  await panel.findByRole("button", { name: /Vendo:.*Agenda/ });
+  const field = await panel.findByRole<HTMLTextAreaElement>("textbox", { name: "Continuar a conversa" });
+  const press = async () => {
+    const button = panel.getByRole("button", { name: "Enviar ao agent" });
+    await waitFor(() => expect(button).toHaveProperty("disabled", false));
+    fireEvent.click(button);
+  };
+  fireEvent.input(field, { target: { value: "e agora?" } });
+  await press();
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(field.value).toBe("e agora?"));
+  await press();
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  expect(send.mock.calls[0]![1]).toContain("[Tela atual:");
+  expect(send.mock.calls[1]![1]).toContain("[Tela atual:");
+});

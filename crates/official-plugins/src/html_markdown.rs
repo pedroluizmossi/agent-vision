@@ -291,6 +291,7 @@ fn entity(name: &str) -> Option<char> {
             Some(hex) => u32::from_str_radix(hex, 16).ok()?,
             None => number.parse().ok()?,
         };
+        let code = windows_1252(code);
         return Some(char::from_u32(code).unwrap_or('\u{fffd}'));
     }
     const NAMED: &[(&str, char)] = &[
@@ -311,6 +312,16 @@ fn entity(name: &str) -> Option<char> {
         ("uarr", '↑'), ("darr", '↓'), ("harr", '↔'), ("sbquo", '‚'), ("bdquo", '„'), ("shy", '\u{200b}'), ("zwj", '\u{200d}'),
     ];
     NAMED.iter().find(|(n, _)| *n == name).map(|(_, c)| *c)
+}
+
+/// `&#128;` a `&#159;` são do windows-1252 (a regra do HTML): como Unicode seriam controles, e sumiriam com as aspas
+/// e os travessões do texto. Os cinco que ele não define ficam como estão.
+fn windows_1252(code: u32) -> u32 {
+    const TABLE: [char; 32] = [
+        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}',
+        '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
+    ];
+    code.checked_sub(0x80).and_then(|at| TABLE.get(at as usize)).map_or(code, |&c| c as u32)
 }
 
 /// Controles, espaços de largura zero e marcas de direção: invisíveis, e servem para disfarçar texto.
@@ -1380,6 +1391,10 @@ mod tests {
     fn entidades() {
         assert_eq!(md("a&nbsp;b &lt;tag&gt; &#233; &#x41; &foo; &eacute; &#0;x &amp;lt;"), "a b \\<tag\\> é A \\&foo; é x \\&lt;");
         assert_eq!(md("&ge; 10 e &le; 20 m&sup2;, si&shy;lada"), "≥ 10 e ≤ 20 m², silada");
+        // Referências de 128 a 159 (HTML velho, do Word e do Outlook) são do windows-1252, como no navegador.
+        assert_eq!(md("don&#146;t &#147;citado&#148; &#150; 5&#x80;&#133;"), "don’t “citado” – 5€…");
+        // O que o windows-1252 não define segue sem aparecer.
+        assert_eq!(md("a&#129;b"), "ab");
     }
 
     #[test]

@@ -1,10 +1,11 @@
-import { getSmoothStepPath, Position } from "@xyflow/react";
+import { getBezierPath, getSmoothStepPath, Position } from "@xyflow/react";
 import { expect, test } from "vitest";
-import { crosses, pointsOf } from "@/lib/edge-route";
+import { alongCurve, crosses, pointsOf } from "@/lib/edge-route";
 import type { CommsFlowCard } from "@/lib/comms";
 import type { NodeRef, Task, TaskStatus } from "@/api";
 import { taskDefaults } from "@/test/fixtures";
 import { chartPositions, flowElements } from "./components/CommsFlow";
+import { DEFAULT_VIEW, fieldRows, sidePositions } from "@/lib/live-view";
 import { laneColor, type LaneNames } from "./components/CommsLanes";
 
 const card = (key: string, parent: string | null, depth: number): CommsFlowCard =>
@@ -108,4 +109,38 @@ test("no canvas as pontas das linhas vêm com o cartão, para elas não sumirem 
   const { measured, handles } = nodes.find(({ id }) => id === "a")!;
   expect(measured).toEqual({ width: 400, height: 600 });
   expect(handles!.find(({ id }) => id === "bottom")).toMatchObject({ x: 200, y: 600 });
+});
+
+test("deitado ou com linhas curvas, nenhuma linha passa por um chat aberto", () => {
+  const person = (key: string, parent: string, depth: number) => ({ ...card(key, parent, depth), node: { kind: "task" as const, id: key } });
+  const cards: CommsFlowCard[] = [card("user", null, 0), person("a", "user", 1), ...["a1", "a2", "a3", "a4", "a5", "a6", "a7"].map((key) => person(key, "a", 2)), person("b", "user", 1)];
+  const names = { current: { kind: "task", id: "" }, title: () => null, task: (node: { id: string }) => ({ ...taskDefaults, id: node.id, status: "running" }), agent: () => "codex", link: () => null } as unknown as LaneNames;
+  const rows = fieldRows(DEFAULT_VIEW);
+  const draw = (links: "down" | "right", curved: boolean, open: string[]) => {
+    const grow = (key: string) => (open.includes(key) ? { w: 400, h: 420 } : { w: 0, h: 0 });
+    const at = links === "down" ? chartPositions(cards, grow) : sidePositions(cards, ({ key }) => (key === "user" ? 48 : 176 + grow(key).h), 336, undefined, grow);
+    const { nodes, edges } = flowElements({
+      cards, talks: [{ from: "a1", to: "b", messages: [] }], reviews: [{ reviewer: "a1", task: "a3", approved: true, findings: 0 }] as never, names, selection: null, onSelect: () => {},
+      narrow: false, width: 0, at, movable: true, byState: true, grow, look: { rows, messages: true, highlight: "all", links, curved, draggable: true }, mode: "spent", t: ((key: string) => key) as never,
+    });
+    const boxes = new Map(nodes.map(({ id, position, data }) => [id, { ...position, width: data.width, height: data.height }]));
+    const chats = open.map((key) => boxes.get(key)!);
+    const end = (key: string, handle: string) => {
+      const { x, y, width, height } = boxes.get(key)!;
+      return { top: [x + width / 2, y, Position.Top], bottom: [x + width / 2, y + height, Position.Bottom], left: [x, y + height / 2, Position.Left], right: [x + width, y + height / 2, Position.Right] }[handle] as [number, number, Position];
+    };
+    const crossing = edges.filter((edge) => {
+      const route = edge.data?.route as { path: string } | undefined;
+      const [[sourceX, sourceY, sourcePosition], [targetX, targetY, targetPosition]] = [end(edge.source, edge.sourceHandle!), end(edge.target, edge.targetHandle!)];
+      const ends = { sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition };
+      if (!route && edge.type === "default") return crosses(alongCurve(pointsOf(getBezierPath(ends)[0])), chats);
+      return crosses(pointsOf(route?.path ?? getSmoothStepPath({ ...ends, ...(edge as { pathOptions?: object }).pathOptions, borderRadius: 0 })[0]), chats);
+    });
+    return { crossing: crossing.map(({ id }) => id), types: edges.filter(({ id }) => id.startsWith("tree:")).map(({ type }) => type) };
+  };
+  for (const links of ["down", "right"] as const) for (const curved of [false, true]) {
+    for (const open of [[], ["a2"], ["a1", "a2"], ["a", "a2", "a5", "b"]]) expect(draw(links, curved, open).crossing, `${links} ${curved} ${open.join("+")}`).toEqual([]);
+  }
+  // Sem chat aberto, a linha curva continua curva.
+  expect(new Set(draw("down", true, []).types)).toEqual(new Set(["default"]));
 });
