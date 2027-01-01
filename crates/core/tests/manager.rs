@@ -3923,6 +3923,24 @@ async fn a_mesma_tarefa_diaria_em_duas_clis_repete_nas_duas() {
 }
 
 #[tokio::test]
+async fn a_mesma_tarefa_diaria_de_duas_branches_repete_nas_duas() {
+    let project = git_project();
+    let repo = git2::Repository::open(&project).unwrap();
+    let head = repo.head().unwrap().peel_to_commit().unwrap();
+    let mgr = manager(fake_claude(ANSWERS));
+    let at = chrono::Utc::now() + chrono::Duration::milliseconds(300);
+    for name in ["dois", "um"] {
+        repo.branch(name, &head, false).unwrap();
+        let task = TaskSpec { cwd: project.display().to_string(), isolated: true, base_branch: Some(name.into()), start_at: Some(at), repeat_daily: true, ..spec() };
+        wait_terminal(&mgr, mgr.submit(task).unwrap().id).await;
+    }
+    let mut next: Vec<_> =
+        mgr.list_tasks(10, None, &all()).unwrap().into_iter().filter(|t| t.spec.start_at.is_some_and(|s| s > at)).filter_map(|t| t.spec.base_branch).collect();
+    next.sort();
+    assert_eq!(next, ["dois", "um"]);
+}
+
+#[tokio::test]
 async fn a_repeticao_que_nao_pode_continuar_avisa_na_conversa() {
     let mgr = manager(fake_claude(ANSWERS));
     let at = chrono::Utc::now() + chrono::Duration::milliseconds(300);

@@ -602,7 +602,8 @@ retomando a conversa. Ver [Terminais](terminais.md).
 Numa tarefa isolada numa worktree (ver [Delegar tarefa](delegar.md#isolar-numa-worktree)), **Revisar
 mudanças** mostra o diff e deixa escolher:
 
-- **Mesclar:** leva o trabalho da worktree para a branch atual do projeto e atualiza a pasta dele. Se
+- **Mesclar:** leva o trabalho da worktree para a branch de partida escolhida no envio ou, sem escolha, para a atual do projeto. Se ela
+  está aberta na pasta do projeto, a pasta é atualizada. Se
   houver conflito, ou se o projeto tiver mudanças locais nos mesmos arquivos, nada é alterado.
 - **Descartar:** apaga a worktree e a branch. Excluir a tarefa faz o mesmo.
 

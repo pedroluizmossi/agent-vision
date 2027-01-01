@@ -47,7 +47,7 @@ Valem em qualquer posição da linha de comando.
 - [`av search`](#av-search): Busca texto nos prompts, resultados e conversas das tarefas.
 - [`av tree`](#av-tree): Mostra a árvore de delegação de uma tarefa (quem delegou o quê), com o custo total.
 - [`av diff`](#av-diff): Mostra o diff da worktree de uma tarefa isolada contra o commit de onde ela partiu.
-- [`av merge`](#av-merge): Mescla o trabalho da worktree da tarefa na branch atual do projeto e remove a worktree.
+- [`av merge`](#av-merge): Mescla o trabalho da worktree da tarefa na branch de partida (ou na atual do projeto) e remove a worktree.
 - [`av discard`](#av-discard): Joga fora a worktree e a branch de uma tarefa isolada.
 - [`av kill`](#av-kill): Cancela uma tarefa em execução.
 - [`av start`](#av-start): Faz uma tarefa na fila começar já (ignora horário, tarefa anterior, pausa e vaga).
@@ -686,7 +686,7 @@ av diff [opções] <ID>
 
 ### `av merge`
 
-Mescla o trabalho da worktree da tarefa na branch atual do projeto e remove a worktree.
+Mescla o trabalho da worktree da tarefa na branch de partida (ou na atual do projeto) e remove a worktree.
 
 ```sh
 av merge <ID>

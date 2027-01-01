@@ -33,6 +33,7 @@ impl Manager {
         let same = |s: &TaskSpec| {
             s.repeat_daily && s.start_at == Some(at) && s.prompt == spec.prompt && s.cwd == spec.cwd && s.agent == spec.agent
                 && s.preset_id == spec.preset_id && s.model == spec.model && s.effort == spec.effort && account(s) == account(&spec)
+                && s.isolated == spec.isolated && s.base_branch == spec.base_branch
         };
         let queued = self.inner.store.tasks_with_status(TaskStatus::Queued).unwrap_or_default();
         if queued.iter().any(|t| same(&t.spec)) {

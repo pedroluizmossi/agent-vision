@@ -2176,6 +2176,21 @@ mod tests {
     }
 
     #[test]
+    fn rebase_na_branch_que_so_existe_no_remoto_nao_traz_o_trabalho_dos_outros() {
+        let (origin_dir, origin) = repo_with_version("so-no-remoto");
+        let dir = temp_dir("so-no-remoto-clone");
+        Repository::clone(origin_dir.to_str().unwrap(), &dir).unwrap();
+        let wt = worktree_from(&dir, "base4", "origin/versao");
+        save(&wt, "b.txt", "b\n");
+        origin.set_head("refs/heads/versao").unwrap();
+        commit(&origin, "dos-outros.txt", "x\n", "de outra pessoa");
+        git(&wt.path, &["fetch", "-q"]);
+        git(&wt.path, &["rebase", "-q", "origin/versao"]);
+        let seen = review(&wt).unwrap();
+        assert_eq!(seen.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["b.txt"]);
+    }
+
+    #[test]
     fn merge_faz_fast_forward_e_atualiza_a_pasta_do_projeto() {
         let (dir, repo) = repo_with_commit("wt-ff");
         let mut wt = worktree(&dir, "av-2");

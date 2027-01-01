@@ -277,7 +277,7 @@ av run claude -C ~/projeto -w "refatore o módulo X"   # isolada numa worktree (
 av diff 1f81                             # diff colorido contra o commit de partida
 av diff 1f81 --stat                      # só o resumo por arquivo
 av diff 1f81 --patch > x.patch           # diff inteiro para git apply
-av merge 1f81                            # mescla na branch atual do projeto e remove a worktree
+av merge 1f81                            # mescla na branch de partida (ou na atual do projeto) e remove a worktree
 av discard 1f81                          # joga fora a worktree e a branch av/<id>
 ```
 

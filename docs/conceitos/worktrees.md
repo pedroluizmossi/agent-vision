@@ -183,7 +183,8 @@ A [revisão automática](ciclo-da-tarefa.md#revisão-automática) roda na mesma 
 ### De onde a branch parte
 
 O commit em que a worktree nasceu fica em `base`, mas o agent pode levar a branch para outro. O daemon lê o reflog do
-`HEAD` da worktree para saber de onde ela parte agora. O **tronco** é a branch atual do projeto, o upstream dela e a
+`HEAD` da worktree para saber de onde ela parte agora. O **tronco** é a branch que recebe o trabalho (a escolhida no
+envio ou a atual do projeto; se ela só existe no remoto, a de lá), o upstream dela e a
 `main` ou `master`, local e de cada remoto. A branch do projeto deixa de contar enquanto for a da própria tarefa, como
 depois de um `git checkout` dela, ou da branch do pull request, para testar.
 

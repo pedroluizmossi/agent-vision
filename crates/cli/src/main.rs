@@ -355,7 +355,7 @@ enum Command {
         #[arg(long, conflicts_with = "stat")]
         patch: bool,
     },
-    /// Mescla o trabalho da worktree da tarefa na branch atual do projeto e remove a worktree.
+    /// Mescla o trabalho da worktree da tarefa na branch de partida (ou na atual do projeto) e remove a worktree.
     Merge {
         /// Id da tarefa (ou o começo dele).
         id: String,
