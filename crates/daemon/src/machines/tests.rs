@@ -35,8 +35,8 @@ fn tuning(host: &str) -> Tuning {
     }
 }
 
-/// Um endereço de loopback que ninguém mais usa: a porta livre que o teste acha continua livre até o daemon abrir, e entre duas
-/// subidas. Em `127.0.0.1`, outro teste ou uma conexão de saída pode ficar com ela.
+/// Um endereço de loopback que ninguém mais usa: a porta das máquinas que o sistema escolheu continua livre entre duas subidas do central.
+/// Em `127.0.0.1`, outro teste ou uma conexão de saída pode ficar com ela.
 fn own_loopback() -> SocketAddr {
     static NEXT: AtomicUsize = AtomicUsize::new(1);
     let (pid, n) = (std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
@@ -46,6 +46,10 @@ fn own_loopback() -> SocketAddr {
 fn db_in(dir: &Path) -> PathBuf {
     dir.join("agent-vision.db")
 }
+
+/// Os segredos sem chaveiro, ao lado de [`db_in`].
+const TOKEN_FILE: &str = "machine-token-agent-vision.db";
+const KEY_FILE: &str = "machine-key-agent-vision.db";
 
 /// Um daemon de pé.
 struct Node {
@@ -61,15 +65,21 @@ impl Node {
     }
 
     async fn start_with(dir: &Path, machines_tuning: Tuning, machines_addr: Option<SocketAddr>) -> Self {
-        let addr = std::net::TcpListener::bind(own_loopback()).unwrap().local_addr().unwrap();
+        // Aberta aqui e entregue aberta: entre achar uma porta livre e abri-la de novo, outro processo ficaria com ela.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let addr = listener.local_addr().unwrap();
         let config = Config { addr, db_path: db_in(dir), machines_addr, machines_tuning, ..Config::for_tests() };
         let (stop, stopped) = tokio::sync::oneshot::channel();
         // Um runtime por daemon, que acaba com ele: os laços de fundo do `serve` seguram o banco até o fim do processo.
         let served = tokio::task::spawn_blocking(move || {
             let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
-            let served = runtime.block_on(crate::serve(config, async move {
-                let _ = stopped.await;
-            }));
+            let served = runtime.block_on(async move {
+                crate::serve_on(TcpListener::from_std(listener)?, config, async move {
+                    let _ = stopped.await;
+                })
+                .await
+            });
             runtime.shutdown_timeout(Duration::from_secs(5));
             served
         });
@@ -293,8 +303,58 @@ async fn convite_usado_vencido_e_errado_dao_a_mesma_recusa_e_as_tentativas_tem_l
     for _ in 0..7 {
         enroll(&used, identity()).await.unwrap_err();
     }
-    let good = central.invite().await;
-    assert!(enroll(&good, identity()).await.unwrap_err().contains("tentativas demais"), "nem o convite bom entra");
+    assert!(enroll(&used, identity()).await.unwrap_err().contains("tentativas demais"));
+    // O limite é dos códigos errados: um vizinho que erra não barra quem tem o convite.
+    enroll(&central.invite().await, identity()).await.expect("o convite bom entra");
+    assert_eq!(enroll(&used, identity()).await.unwrap_err(), refusals[0], "e a conta recomeça");
+    central.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn um_endereco_com_conexoes_ociosas_nao_impede_outro_de_entrar() {
+    let dir = tempfile::tempdir().unwrap();
+    let central = Node::start(dir.path(), "a", any()).await;
+    let (invite, addr) = (central.invite().await, central.machines_addr().await);
+    let begun = std::time::Instant::now();
+    let mut idle = Vec::new();
+    for _ in 0..80 {
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        // Este teste entra por outro endereço de origem, o que o sistema escolher.
+        socket.bind("127.0.0.2:0".parse().unwrap()).unwrap();
+        idle.push(socket.connect(addr).await.unwrap());
+    }
+    enroll(&invite, identity()).await.expect("há lugar para outro endereço");
+
+    // As que ficaram também não duram: o prazo do TLS é bem menor que o do pedido.
+    for mut stream in idle {
+        let closed = tokio::time::timeout(Duration::from_secs(15).saturating_sub(begun.elapsed()), stream.read(&mut [0; 1])).await;
+        assert!(matches!(closed, Ok(Ok(0) | Err(_))), "{closed:?}");
+    }
+    central.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sair_com_o_chaveiro_trancado_deixa_a_ligacao_como_estava() {
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let ring = keyring_of(&db_in(b.path()));
+    let (central, machine) = pair(a.path(), b.path()).await;
+    let id = central.overview().await["machines"][0]["id"].as_str().unwrap().to_owned();
+    ring.trouble(Some(|| VaultError::Locked));
+    let (status, body) = machine.call("DELETE", "/api/machines/central", json!({})).await;
+    assert_eq!((status, body["code"].as_str()), (409, Some("secret_unavailable")), "{body}");
+    let message = body["error"].as_str().unwrap();
+    assert!(message.contains("não saiu do central") && message.contains("bloqueado"), "{message}");
+
+    // Ligada de verdade, e não só no que ela diz: o central ainda fala com ela.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(state(&machine.overview().await), "connected");
+    let (status, body) = central.call("GET", &format!("/api/machines/{id}/status"), json!({})).await;
+    assert_eq!(status, 200, "{body}");
+
+    ring.trouble(None);
+    assert_eq!(machine.call("DELETE", "/api/machines/central", json!({})).await.0, 204);
+    assert!(machine.overview().await["central"].is_null());
+    machine.stop().await;
     central.stop().await;
 }
 
@@ -646,7 +706,7 @@ async fn pasta_copiada_para_outro_computador_fica_suspensa_ate_um_convite_novo()
     let original = now["identity"].clone();
     machine.stop().await;
     Store::open(&db_in(b.path())).unwrap().compact().unwrap();
-    for name in ["agent-vision.db", "machine-mark", "machine-token"] {
+    for name in ["agent-vision.db", "machine-mark-agent-vision.db", TOKEN_FILE] {
         std::fs::copy(b.path().join(name), c.path().join(name)).unwrap();
     }
 
@@ -657,12 +717,12 @@ async fn pasta_copiada_para_outro_computador_fica_suspensa_ate_um_convite_novo()
     assert_ne!(copied["identity"]["machine_id"], original["machine_id"]);
     assert_ne!(copied["identity"]["generation"], original["generation"]);
     for _ in 0..500 {
-        if !c.path().join("machine-token").exists() {
+        if !c.path().join(TOKEN_FILE).exists() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert!(!c.path().join("machine-token").exists(), "o token que veio junto saiu");
+    assert!(!c.path().join(TOKEN_FILE).exists(), "o token que veio junto saiu");
     let list = central.until("a original", connected).await;
     assert_eq!((list["machines"].as_array().unwrap().len(), &list["machines"][0]["id"]), (1, &original["machine_id"]));
 
@@ -684,7 +744,7 @@ async fn chaveiro_trancado_e_erro_e_nao_gasta_o_convite() {
     let invite = central.invite().await;
     let (status, body) = machine.join(&invite).await;
     assert_eq!((status, body["code"].as_str()), (409, Some("secret_unavailable")), "{body}");
-    assert!(!b.path().join("machine-token").exists());
+    assert!(!b.path().join(TOKEN_FILE).exists());
     enroll(&invite, identity()).await.expect("o convite ainda vale");
     machine.stop().await;
     central.stop().await;
@@ -720,7 +780,7 @@ async fn a_sessao_sem_chaveiro_usa_o_arquivo_e_nao_grava_por_cima_do_que_esta_no
     assert_eq!(state(&now), "waiting", "continua pareada");
     let now = central.until("o aviso da chave", |o| o["listener"]["error"].is_string()).await;
     assert!(now["listener"]["error"].as_str().unwrap().contains("esta sessão não alcança"), "{now}");
-    assert!(!a.path().join("machine-key").exists() && !b.path().join("machine-token").exists());
+    assert!(!a.path().join(KEY_FILE).exists() && !b.path().join(TOKEN_FILE).exists());
 
     // O chaveiro volta a atender: tudo segue, com o mesmo certificado e o mesmo token.
     ring_a.trouble(None);
@@ -733,7 +793,7 @@ async fn a_sessao_sem_chaveiro_usa_o_arquivo_e_nao_grava_por_cima_do_que_esta_no
     ring_b.trouble(no_session);
     let (status, body) = machine.join(&central.invite().await).await;
     assert_eq!((status, body["state"].as_str()), (200, Some("connected")), "{body}");
-    assert!(b.path().join("machine-token").exists());
+    assert!(b.path().join(TOKEN_FILE).exists());
     machine.stop().await;
     ring_b.trouble(None);
     let machine = Node::start(b.path(), "b", None).await;

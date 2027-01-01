@@ -143,6 +143,8 @@ pub(crate) enum JoinError {
     Own,
     #[error("o token não teria onde ficar: {0}")]
     Secret(String),
+    #[error("esta máquina não saiu do central, porque o token dela não pôde ser apagado: {0}. Nada mudou; rode `av machine leave` de novo depois de resolver isso")]
+    Leave(String),
     #[error("{0}")]
     Central(String),
     #[error(transparent)]
@@ -212,12 +214,19 @@ impl Machines {
     }
 
     /// Desliga e esquece o central. `false` se não havia um.
-    pub(crate) async fn leave(&self) -> Result<bool, JoinError> {
+    pub(crate) async fn leave(self: &Arc<Self>) -> Result<bool, JoinError> {
         let _one = self.joined.changing.lock().await;
         let Some(central) = blocking(&self.manager, |m| m.machine_central()).await? else { return Ok(false) };
+        // Antes de desligar: com o chaveiro trancado, a ligação continua como estava.
+        self.secrets.delete(Which::Token).await.map_err(JoinError::Leave)?;
         self.unfollow().await;
-        self.secrets.delete(Which::Token).await.map_err(JoinError::Secret)?;
-        blocking(&self.manager, |m| m.set_machine_central(None)).await?;
+        if let Err(e) = blocking(&self.manager, |m| m.set_machine_central(None)).await {
+            // O banco ainda aponta para o central: a ligação volta a dizer como está, e não o último estado de quando vivia.
+            if central.stopped.is_none() {
+                self.follow(central);
+            }
+            return Err(e.into());
+        }
         tracing::info!("máquinas: esta máquina saiu do central {}", central.name);
         Ok(true)
     }
@@ -245,7 +254,11 @@ impl Machines {
     async fn keep(&self, central: Central, stop: CancellationToken) {
         let mut wait = self.tuning.retry_min;
         let token = loop {
-            let reason = match self.secrets.get(Which::Token, central.token).await {
+            let found = tokio::select! {
+                _ = stop.cancelled() => return,
+                found = self.secrets.get(Which::Token, central.token) => found,
+            };
+            let reason = match found {
                 Ok(Some(token)) => break token,
                 Ok(None) => "o token desta máquina não está mais onde foi guardado; rode `av machine leave` e entre com um convite novo".to_owned(),
                 Err(e) => format!("o token desta máquina não pôde ser lido: {e}"),
@@ -294,7 +307,7 @@ impl Machines {
             tracing::error!("máquinas: {e:#}");
         }
         // O token não serve para mais nada.
-        if let Err(e) = self.secrets.delete(Which::Token).await {
+        if let Err(e) = self.secrets.discard(Which::Token).await {
             tracing::warn!("máquinas: o token recusado não foi apagado: {e}");
         }
         // Por último: quem vê "parada" já pode entrar de novo.

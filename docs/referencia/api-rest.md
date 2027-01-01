@@ -603,7 +603,7 @@ um `code`.
 | GET | `/api/machines` | Os dois lados da ligação: `{identity, name, listener, machines, central}`. `identity` é `{machine_id, generation}`, ou `null` se este daemon nunca usou máquinas. `listener` é a porta: `{configured, addr, fingerprint, error, warning}`, com `configured` nulo quando `AV_MACHINES_ADDR` está vazia. Cada item de `machines` tem `id`, `generation`, `name`, `os`, `version`, `created_at`, `last_seen_at`, `connected` e `connected_since`. `central` é aonde este daemon liga, ou `null`: `{addr, id, name, fingerprint, joined_at, state, since, reason, warning}`, com `state` em `connecting`, `connected`, `waiting` (vai tentar de novo), `stopped` (só um convite novo resolve) ou `failed`. `warning` avisa que o segredo ficou num arquivo. |
 | POST | `/api/machines/invites` | No central, `{addr?}` cria um convite (`201`): `{invite, addr, fingerprint, expires_at}`. O texto em `invite` é segredo e só aparece aqui. `400` com `bad_addr`, ou `addr_needed` quando o daemon ouve em todas as redes e falta dizer o endereço; `409` com `machines_off` ou `not_listening`. |
 | POST | `/api/machines/central` | Na máquina, `{invite}` troca o convite por um token e liga. Espera até 5 s a primeira ligação e devolve o `central` de `GET /api/machines`. `400` com `bad_invite`; `409` com `already_joined`, `own_invite`, `secret_unavailable` (o token não teria onde ficar, e o convite não foi gasto) ou `central_refused`. |
-| DELETE | `/api/machines/central` | Na máquina, desliga do central e apaga o token (`204`). `404` com `not_joined`. |
+| DELETE | `/api/machines/central` | Na máquina, desliga do central e apaga o token (`204`). `404` com `not_joined`; `409` com `secret_unavailable` se o chaveiro não deixou apagar o token, e a ligação continua como estava. |
 | DELETE | `/api/machines/{id}` | No central, remove a máquina: o token para de valer e a ligação cai (`204`). `404` com `machine_not_found`. |
 | GET | `/api/machines/{id}/status` | Pergunta à máquina como está: `{machine_id, generation, name, status: {version, os, uptime_secs, agents: [{kind, label, installed}], tasks}}`, com `tasks` contando as tarefas por estado. `404` com `machine_not_found`; `409` com `machine_offline`, `machine_timeout` ou `machine_refused`. |
 
@@ -615,7 +615,7 @@ recusa pedido de navegador (com `Origin`). As mensagens da ligação estão no
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| POST | `/machines/v1/enroll` | `{code, machine_id, generation, name, os, version}` troca o código do convite por `{token, central_id, central_name}`. `403` com `bad_invite` para código errado, vencido ou usado, sem dizer qual; `409` com `self` ou `full` (50 máquinas); `429` depois de 10 tentativas por minuto do mesmo endereço. Corpo de até 16 KiB. |
+| POST | `/machines/v1/enroll` | `{code, machine_id, generation, name, os, version}` troca o código do convite por `{token, central_id, central_name}`. `403` com `bad_invite` para código errado, vencido ou usado, sem dizer qual; `409` com `self` ou `full` (50 máquinas); `429` no lugar do `403` depois de 10 códigos errados por minuto do mesmo endereço. Corpo de até 16 KiB. |
 | GET | `/machines/v1/link` | O WebSocket da ligação, com `Authorization: Bearer <token da máquina>` e o subprotocolo `av.machines.v1`. `401` com um token desconhecido ou revogado. Mensagens de até 256 KiB. |
 
 ## Conexões, skills e o MCP do terminal

@@ -1,8 +1,9 @@
 //! O lado do central: a porta das máquinas, a entrada pelo convite e as ligações abertas.
 //!
-//! A porta atende quem ainda não provou nada, então cada passo tem teto: [`MAX_OPEN`] conexões, [`REQUEST`] para uma delas virar ligação
-//! ou acabar, corpo de [`MAX_ENROLL`] e [`ATTEMPTS`] tentativas de entrada por minuto e endereço. Pedido com `Origin` vem de um navegador e
-//! é recusado. Aberta a ligação, ela sai dessa conta: fica uma por máquina.
+//! A porta atende quem ainda não provou nada, então cada passo tem teto: [`MAX_OPEN`] conexões, [`MAX_OPEN_EACH`] de cada endereço,
+//! [`HANDSHAKE`] para o TLS, [`REQUEST`] para uma delas virar ligação ou acabar, corpo de [`MAX_ENROLL`] e [`ATTEMPTS`] códigos errados por
+//! minuto e endereço. O código certo sempre entra: ele tem 256 bits, e o limite só poupa o log. Pedido com `Origin` vem de um navegador e é
+//! recusado. Aberta a ligação, ela sai dessa conta: fica uma por máquina.
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
@@ -28,7 +29,7 @@ use hyper_util::service::TowerToHyperService;
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{Semaphore, mpsc, oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio_rustls::TlsAcceptor;
 use uuid::Uuid;
 
@@ -44,10 +45,14 @@ use crate::vault::Secret;
 
 /// Conexões que ainda não viraram ligação.
 const MAX_OPEN: usize = 64;
+/// As de um endereço só: um computador não ocupa a porta inteira.
+const MAX_OPEN_EACH: usize = 8;
+/// Quanto uma conexão tem para completar o TLS. Abrir e ficar calado não custa nada a quem o faz.
+const HANDSHAKE: Duration = Duration::from_secs(5);
 /// Quanto uma conexão tem, com o TLS, para virar ligação ou acabar.
 const REQUEST: Duration = Duration::from_secs(20);
 const MAX_ENROLL: usize = 16 * 1024;
-/// Tentativas de entrada por minuto, de cada endereço.
+/// Códigos errados por minuto, de cada endereço, até a resposta mudar.
 const ATTEMPTS: u32 = 10;
 const WINDOW: Duration = Duration::from_secs(60);
 /// Endereços lembrados no limite de tentativas.
@@ -62,7 +67,51 @@ pub(super) struct Central {
     listening: Mutex<Listening>,
     links: Mutex<HashMap<Uuid, Link>>,
     serial: AtomicU64,
-    attempts: Mutex<HashMap<IpAddr, (u32, Instant)>>,
+    misses: Mutex<HashMap<IpAddr, (u32, Instant)>>,
+    open: Open,
+}
+
+/// De quem é a conta de um limite. No IPv6, a rede /64: quem tem um endereço dela costuma poder usar qualquer outro.
+fn source(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => IpAddr::V6((u128::from(v6) >> 64 << 64).into()),
+        v4 => v4,
+    }
+}
+
+/// As conexões que ainda não viraram ligação, por [`source`].
+#[derive(Clone, Default)]
+struct Open(Arc<Mutex<HashMap<IpAddr, usize>>>);
+
+/// O lugar de uma delas, devolvido ao sair.
+struct Seat {
+    open: Open,
+    source: IpAddr,
+}
+
+impl Open {
+    /// `None`: não cabe.
+    fn enter(&self, ip: IpAddr) -> Option<Seat> {
+        let source = source(ip);
+        let mut open = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        if open.values().sum::<usize>() >= MAX_OPEN || open.get(&source).is_some_and(|n| *n >= MAX_OPEN_EACH) {
+            return None;
+        }
+        *open.entry(source).or_default() += 1;
+        Some(Seat { open: self.clone(), source })
+    }
+}
+
+impl Drop for Seat {
+    fn drop(&mut self) {
+        let mut open = self.open.0.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(n) = open.get_mut(&self.source) {
+            *n -= 1;
+            if *n == 0 {
+                open.remove(&self.source);
+            }
+        }
+    }
 }
 
 enum Listening {
@@ -133,7 +182,8 @@ impl Central {
             listening: Mutex::new(if addr.is_some() { Listening::Starting } else { Listening::Off }),
             links: Mutex::default(),
             serial: AtomicU64::new(1),
-            attempts: Mutex::default(),
+            misses: Mutex::default(),
+            open: Open::default(),
         }
     }
 
@@ -186,22 +236,18 @@ impl Central {
         }
     }
 
-    /// Conta a tentativa de `ip` e diz se ela ainda cabe. Conta antes de conferir: pedidos juntos não passam do limite.
-    fn attempt(&self, ip: IpAddr) -> bool {
-        let mut attempts = self.attempts.lock().unwrap_or_else(|p| p.into_inner());
+    /// Conta um código errado de `ip` e diz se ele ainda cabe no limite.
+    fn miss(&self, ip: IpAddr) -> bool {
+        let mut misses = self.misses.lock().unwrap_or_else(|p| p.into_inner());
         let now = Instant::now();
-        let key = match ip {
-            // Quem tem um IPv6 costuma ter a rede /64 inteira.
-            IpAddr::V6(v6) if v6.to_ipv4_mapped().is_none() => IpAddr::V6((u128::from(v6) >> 64 << 64).into()),
-            ip => ip.to_canonical(),
-        };
-        if attempts.len() >= MAX_ADDRS && !attempts.contains_key(&key) {
-            attempts.retain(|_, (_, since)| now.duration_since(*since) < WINDOW);
-            if attempts.len() >= MAX_ADDRS {
+        let source = source(ip);
+        if misses.len() >= MAX_ADDRS && !misses.contains_key(&source) {
+            misses.retain(|_, (_, since)| now.duration_since(*since) < WINDOW);
+            if misses.len() >= MAX_ADDRS {
                 return false;
             }
         }
-        let entry = attempts.entry(key).or_insert((0, now));
+        let entry = misses.entry(source).or_insert((0, now));
         if now.duration_since(entry.1) >= WINDOW {
             *entry = (0, now);
         }
@@ -210,7 +256,7 @@ impl Central {
     }
 
     fn forgive(&self, ip: IpAddr) {
-        self.attempts.lock().unwrap_or_else(|p| p.into_inner()).remove(&ip.to_canonical());
+        self.misses.lock().unwrap_or_else(|p| p.into_inner()).remove(&source(ip));
     }
 }
 
@@ -273,7 +319,6 @@ impl Machines {
 
     async fn accept(self: Arc<Self>, listener: TcpListener, acceptor: TlsAcceptor) {
         let app = router(self.clone());
-        let room = Arc::new(Semaphore::new(MAX_OPEN));
         loop {
             let (stream, peer) = tokio::select! {
                 _ = self.stop.cancelled() => return,
@@ -288,10 +333,10 @@ impl Machines {
                 },
             };
             // Cheio: fecha sem responder.
-            let Ok(room) = room.clone().try_acquire_owned() else { continue };
+            let Some(seat) = self.central.open.enter(peer.ip()) else { continue };
             let (app, acceptor, stop) = (app.clone().layer(Extension(peer.ip())), acceptor.clone(), self.stop.clone());
             tokio::spawn(async move {
-                let _room = room;
+                let _seat = seat;
                 tokio::select! {
                     _ = stop.cancelled() => {}
                     _ = tokio::time::timeout(REQUEST, connection(stream, acceptor, app)) => {}
@@ -304,7 +349,7 @@ impl Machines {
 /// Um pedido por conexão. Quando ele vira WebSocket, esta função acaba e a ligação segue em [`Machines::link`].
 async fn connection(stream: TcpStream, acceptor: TlsAcceptor, app: Router) {
     let _ = stream.set_nodelay(true);
-    let Ok(tls) = acceptor.accept(stream).await else { return };
+    let Ok(Ok(tls)) = tokio::time::timeout(HANDSHAKE, acceptor.accept(stream)).await else { return };
     let served = hyper::server::conn::http1::Builder::new()
         .timer(TokioTimer::new())
         .header_read_timeout(STEP)
@@ -346,11 +391,6 @@ fn internal(e: &ManagerError) -> Response {
 // --------------------------------------------------------------------------- a entrada
 
 async fn enroll(State(s): State<Arc<Machines>>, Extension(ip): Extension<IpAddr>, body: axum::body::Bytes) -> Response {
-    if !s.central.attempt(ip) {
-        let mut refused = refuse(StatusCode::TOO_MANY_REQUESTS, "too_many_attempts", "tentativas demais; espere um minuto");
-        refused.headers_mut().insert(header::RETRY_AFTER, WINDOW.as_secs().into());
-        return refused;
-    }
     // O motivo do serde citaria o corpo, que tem o código.
     let Ok(request) = serde_json::from_slice::<EnrollRequest>(&body) else {
         return refuse(StatusCode::BAD_REQUEST, "invalid", "pedido inválido");
@@ -377,6 +417,11 @@ async fn enroll(State(s): State<Arc<Machines>>, Extension(ip): Extension<IpAddr>
     match blocking(&s.manager, move |m| m.enroll_machine(&code, &digest, &machine)).await {
         Ok(Enrolled::Done) => {}
         Ok(Enrolled::BadCode) => {
+            if !s.central.miss(ip) {
+                let mut refused = refuse(StatusCode::TOO_MANY_REQUESTS, "too_many_attempts", "tentativas demais; confira o convite e espere um minuto");
+                refused.headers_mut().insert(header::RETRY_AFTER, WINDOW.as_secs().into());
+                return refused;
+            }
             tracing::warn!("máquinas: {ip} tentou entrar com um convite que não vale");
             return refuse(StatusCode::FORBIDDEN, "bad_invite", "o convite não vale: errado, vencido ou já usado");
         }
@@ -636,18 +681,37 @@ impl Machines {
 mod tests {
     use super::*;
 
+    fn ip(text: &str) -> IpAddr {
+        text.parse().unwrap()
+    }
+
     #[test]
-    fn tentativas_contam_por_endereco_e_a_entrada_zera() {
+    fn os_codigos_errados_contam_por_endereco_e_a_entrada_zera() {
         let central = Central::new(None);
-        let ip: IpAddr = "10.0.0.2".parse().unwrap();
-        assert!((0..ATTEMPTS).all(|_| central.attempt(ip)));
-        assert!(!central.attempt(ip));
-        assert!(!central.attempt("::ffff:10.0.0.2".parse().unwrap()), "o mesmo, visto por uma porta IPv6");
-        assert!(central.attempt("10.0.0.3".parse().unwrap()));
-        central.forgive(ip);
-        assert!(central.attempt(ip));
-        // Um IPv6 conta pela rede.
-        assert!((0..ATTEMPTS).all(|n| central.attempt(format!("2001:db8::{n}").parse().unwrap())));
-        assert!(!central.attempt("2001:db8::ffff".parse().unwrap()));
+        // No IPv6 a conta é da rede /64, tanto para contar quanto para zerar.
+        for (one, same, other) in [("10.0.0.2", "::ffff:10.0.0.2", "10.0.0.3"), ("2001:db8::1", "2001:db8::ffff", "2001:db8:0:1::1")] {
+            assert!((0..ATTEMPTS).all(|_| central.miss(ip(one))));
+            assert!(!central.miss(ip(one)) && !central.miss(ip(same)), "{same} é o mesmo que {one}");
+            assert!(central.miss(ip(other)));
+            central.forgive(ip(same));
+            assert!(central.miss(ip(one)));
+        }
+    }
+
+    #[test]
+    fn um_endereco_lotado_nao_ocupa_o_lugar_dos_outros() {
+        let open = Open::default();
+        for (one, same, other) in [("10.0.0.2", "::ffff:10.0.0.2", "10.0.0.3"), ("2001:db8::1", "2001:db8::ffff", "2001:db8:0:1::1")] {
+            let mut seats: Vec<Seat> = (0..MAX_OPEN_EACH).map(|_| open.enter(ip(one)).unwrap()).collect();
+            assert!(open.enter(ip(one)).is_none() && open.enter(ip(same)).is_none());
+            assert!(open.enter(ip(other)).is_some());
+            seats.pop();
+            assert!(open.enter(ip(same)).is_some(), "quem sai devolve o lugar");
+        }
+        assert!(open.0.lock().unwrap().is_empty(), "ninguém fica na conta");
+
+        let seats: Vec<Seat> = (0..MAX_OPEN).map(|n| open.enter(ip(&format!("10.0.1.{n}"))).unwrap()).collect();
+        assert!(open.enter(ip("10.0.2.1")).is_none(), "o total também tem teto");
+        drop(seats);
     }
 }

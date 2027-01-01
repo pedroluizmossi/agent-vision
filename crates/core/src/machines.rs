@@ -6,10 +6,11 @@
 //! Um daemon é `(machine_id, generation)`. Ela só nasce no primeiro uso ([`ensure`]): quem não liga máquinas não ganha arquivo nenhum.
 //! Daí em diante, a cada subida ([`check`]), o banco diz quem era e duas testemunhas de fora dele dizem se ainda é:
 //!
-//! - **A marca**, um valor ao acaso no banco e no arquivo `machine-mark`, ao lado dele. Ela troca a cada subida e a cada parada limpa
-//!   ([`seal`]). Banco com marca diferente da do arquivo é um banco trocado por outro: `generation` nova ([`Continuity::Restored`]).
+//! - **A marca**, um valor ao acaso no banco e no arquivo `machine-mark-<banco>`, ao lado dele ([`file_beside`]). Ela troca a cada subida
+//!   e a cada parada limpa ([`seal`]). Banco com marca diferente da do arquivo é um banco trocado por outro: `generation` nova ([`Continuity::Restored`]).
 //! - **O computador**, o identificador do sistema junto com o caminho do banco, guardado só como hash. Mudou: a pasta foi copiada, e
-//!   `machine_id` e `generation` são novos ([`Continuity::Copied`]).
+//!   `machine_id` e `generation` são novos ([`Continuity::Copied`]). A exceção é o computador que não tinha identificador e passou a ter: com
+//!   a marca certa e o mesmo caminho, é o mesmo.
 //!
 //! A troca da marca são três passos (a próxima no banco, o arquivo, a atual no banco): uma queda no meio deixa o arquivo igual à
 //! atual ou à próxima, e a subida seguinte ainda reconhece o banco.
@@ -18,10 +19,12 @@
 //!
 //! - A pasta inteira restaurada no mesmo lugar: a marca volta junto com o banco.
 //! - Um banco copiado com o daemon no ar e devolvido depois de uma queda (sem parada limpa), antes de outra subida.
-//! - Uma cópia entre dois sistemas sem `/etc/machine-id` (containers) no mesmo caminho. Com a mesma identificação nos dois, também.
+//! - Uma cópia entre dois sistemas sem `/etc/machine-id` (containers) no mesmo caminho, ou de um sem para um com. Com a mesma identificação
+//!   nos dois, também.
 //!
-//! No sentido contrário, mover a pasta de lugar e reinstalar o sistema contam como cópia, e uma queda de energia que desfaz as últimas
-//! gravações do banco conta como restauração. Na dúvida, a identidade muda: pedir um convite de novo custa menos que dois com o mesmo nome.
+//! No sentido contrário, mover a pasta de lugar, reinstalar o sistema e trocar a imagem de um container por outra com um `/etc/machine-id`
+//! diferente (ou sem ele, se a anterior tinha) contam como cópia, e uma queda de energia que desfaz as últimas gravações do banco conta como
+//! restauração. Na dúvida, a identidade muda: pedir um convite de novo custa menos que dois com o mesmo nome.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -35,7 +38,7 @@ use uuid::Uuid;
 
 use crate::store::Store;
 
-/// O arquivo da marca, na pasta do banco.
+/// O arquivo da marca.
 const MARK_FILE: &str = "machine-mark";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -158,11 +161,14 @@ pub(crate) fn check(store: &Store, db: &Path, host: &Host) -> anyhow::Result<Opt
     let _one = CHANGING.lock().unwrap_or_else(|p| p.into_inner());
     let Some(mut record) = store.machine_identity()? else { return Ok(None) };
     let now = host.hash(db);
+    // O computador ganhou um identificador que não tinha, e o caminho, que entra no hash, é o mesmo. Quem decide é a marca.
+    let learned = matches!(host, Host::Known(_)) && record.host == Host::Absent.hash(db);
     let found = match (&record.host, &now) {
-        (Some(before), Some(now)) if before != now => Continuity::Copied,
+        (Some(before), Some(now)) if before != now && !learned => Continuity::Copied,
         _ if in_memory(db) => Continuity::Same,
         _ => match read_mark(db)? {
             Some(mark) if mark == record.mark || Some(&mark) == record.next.as_ref() => Continuity::Same,
+            _ if learned => Continuity::Copied,
             _ => Continuity::Restored,
         },
     };
@@ -203,12 +209,21 @@ fn in_memory(db: &Path) -> bool {
     db.as_os_str().is_empty() || db == Path::new(":memory:")
 }
 
-fn mark_path(db: &Path) -> PathBuf {
-    db.with_file_name(MARK_FILE)
+/// O arquivo `kind` do banco `db`, na pasta dele. `None` para banco em memória. Leva o nome do banco, porque a mesma pasta pode ter mais de
+/// um. O nome vem no fim para `agent-vision.db*`, que é como se copia um banco com o WAL, não levar junto a marca nem os segredos.
+pub fn file_beside(db: &Path, kind: &str) -> Option<PathBuf> {
+    let mut name = std::ffi::OsString::from(kind);
+    name.push("-");
+    name.push(db.file_name()?);
+    (!in_memory(db)).then(|| db.with_file_name(name))
+}
+
+fn mark_path(db: &Path) -> Option<PathBuf> {
+    file_beside(db, MARK_FILE)
 }
 
 fn read_mark(db: &Path) -> anyhow::Result<Option<String>> {
-    let path = mark_path(db);
+    let Some(path) = mark_path(db) else { return Ok(None) };
     match std::fs::read_to_string(&path) {
         Ok(text) => Ok(Some(text.trim().to_owned())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -217,10 +232,7 @@ fn read_mark(db: &Path) -> anyhow::Result<Option<String>> {
 }
 
 fn write_mark(db: &Path, mark: &str) -> anyhow::Result<()> {
-    if in_memory(db) {
-        return Ok(());
-    }
-    let path = mark_path(db);
+    let Some(path) = mark_path(db) else { return Ok(()) };
     let dir = db.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let write = || -> anyhow::Result<()> {
         let mut file = tempfile::Builder::new().prefix(".machine-mark-").tempfile_in(dir)?;
@@ -326,7 +338,7 @@ mod tests {
         let boot = |host: &Host| check(&Store::open(&db).unwrap(), &db, host).unwrap();
 
         assert_eq!(boot(&here), None, "sem uso, sem identidade");
-        assert!(!mark_path(&db).exists());
+        assert!(!mark_path(&db).unwrap().exists());
         let first = ensure(&Store::open(&db).unwrap(), &db, &here).unwrap();
         assert_eq!(ensure(&Store::open(&db).unwrap(), &db, &here).unwrap(), first);
         for _ in 0..3 {
@@ -355,10 +367,47 @@ mod tests {
         let (from, to) = (a.path().join("av.db"), b.path().join("av.db"));
         let first = ensure(&Store::open(&from).unwrap(), &from, &host("a")).unwrap();
         copy(&from, &to);
-        std::fs::copy(mark_path(&from), mark_path(&to)).unwrap();
+        std::fs::copy(mark_path(&from).unwrap(), mark_path(&to).unwrap()).unwrap();
         let (copied, found) = check(&Store::open(&to).unwrap(), &to, &host("a")).unwrap().unwrap();
         assert_eq!(found, Continuity::Copied);
         assert_ne!(copied.machine_id, first.machine_id);
+    }
+
+    #[test]
+    fn o_computador_que_ganha_identificador_e_o_mesmo_se_a_marca_bate() {
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (db, other) = (a.path().join("av.db"), b.path().join("av.db"));
+        let boot = |db: &Path, host: &Host| check(&Store::open(db).unwrap(), db, host).unwrap().unwrap();
+        let first = ensure(&Store::open(&db).unwrap(), &db, &Host::Absent).unwrap();
+
+        // Noutro caminho continua sendo cópia, mesmo com a marca junto.
+        copy(&db, &other);
+        std::fs::copy(mark_path(&db).unwrap(), mark_path(&other).unwrap()).unwrap();
+        assert_eq!(boot(&other, &host("a")).1, Continuity::Copied);
+
+        assert_eq!(boot(&db, &host("a")), (first, Continuity::Same));
+        assert_eq!(boot(&db, &host("a")), (first, Continuity::Same), "e passa a ser esse");
+        assert_eq!(boot(&db, &host("b")).1, Continuity::Copied);
+
+        // Sem a marca certa não há como saber.
+        let absent = boot(&db, &Host::Absent).0;
+        write_mark(&db, "outra").unwrap();
+        let (copied, found) = boot(&db, &host("a"));
+        assert_eq!(found, Continuity::Copied);
+        assert_ne!(copied.machine_id, absent.machine_id);
+    }
+
+    #[test]
+    fn dois_bancos_na_mesma_pasta_tem_cada_um_a_sua_marca() {
+        let dir = tempfile::tempdir().unwrap();
+        let here = host("a");
+        let [x, y] = ["x.db", "y.db"].map(|name| dir.path().join(name));
+        let [first_x, first_y] = [&x, &y].map(|db| ensure(&Store::open(db).unwrap(), db, &here).unwrap());
+        for _ in 0..2 {
+            for (db, first) in [(&x, first_x), (&y, first_y)] {
+                assert_eq!(check(&Store::open(db).unwrap(), db, &here).unwrap(), Some((first, Continuity::Same)));
+            }
+        }
     }
 
     #[test]
@@ -391,7 +440,7 @@ mod tests {
             }
             assert_eq!(check(&store, &db, &here).unwrap().unwrap().1, Continuity::Same);
         }
-        std::fs::remove_file(mark_path(&db)).unwrap();
+        std::fs::remove_file(mark_path(&db).unwrap()).unwrap();
         assert_eq!(check(&store, &db, &here).unwrap().unwrap().1, Continuity::Restored, "sem o arquivo não há como saber");
     }
 }

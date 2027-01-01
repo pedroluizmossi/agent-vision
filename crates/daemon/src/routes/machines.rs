@@ -65,7 +65,7 @@ fn join_error(e: JoinError) -> Response {
         JoinError::Invite(_) => (StatusCode::BAD_REQUEST, "bad_invite"),
         JoinError::Already(_) => (StatusCode::CONFLICT, "already_joined"),
         JoinError::Own => (StatusCode::CONFLICT, "own_invite"),
-        JoinError::Secret(_) => (StatusCode::CONFLICT, "secret_unavailable"),
+        JoinError::Secret(_) | JoinError::Leave(_) => (StatusCode::CONFLICT, "secret_unavailable"),
         JoinError::Central(_) => (StatusCode::CONFLICT, "central_refused"),
         JoinError::Manager(_) => {
             let JoinError::Manager(e) = e else { unreachable!() };
@@ -85,12 +85,15 @@ async fn join(State(s): State<AppState>, Json(body): Json<JoinBody>) -> ApiResul
     })
 }
 
-async fn leave(State(s): State<AppState>) -> Response {
-    match s.machines.leave().await {
+async fn leave(State(s): State<AppState>) -> ApiResult {
+    // Até o fim, como o `join`: no meio, o token já saiu e o banco ainda aponta para o central.
+    let machines = s.machines.clone();
+    let left = super::to_the_end(async move { machines.leave().await }).await?;
+    Ok(match left {
         Ok(true) => StatusCode::NO_CONTENT.into_response(),
         Ok(false) => refused(StatusCode::NOT_FOUND, "not_joined", &"esta máquina não está ligada a um central"),
         Err(e) => join_error(e),
-    }
+    })
 }
 
 async fn remove(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {

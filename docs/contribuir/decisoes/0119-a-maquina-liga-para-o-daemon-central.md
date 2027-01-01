@@ -32,21 +32,32 @@ foi removido sem nunca ter funcionado, e o token simples ficou.
    chaveiro, num arquivo ao lado do banco, com aviso no log e em `av machine status`: `0600` no Linux e, no Windows, com as permissões da pasta,
    como o arquivo `token`. Não ter chaveiro é o Linux sem sessão gráfica, o container e, no Windows, a sessão SSH: é um logon de rede, e o
    Gerenciador de Credenciais responde `ERROR_NO_SUCH_LOGON_SESSION` (1312; medido num Windows 11). Um chaveiro trancado, ou qualquer outra
-   falha dele, é erro, e não motivo para usar o arquivo.
+   falha dele, é erro, e não motivo para usar o arquivo. O `leave` com o chaveiro trancado também falha, e a ligação continua como estava.
+   O nome do arquivo leva o do banco (`machine-token-agent-vision.db`), porque uma pasta pode ter mais de um.
 
    O mesmo banco pode subir ora com chaveiro, ora sem. Por isso o banco anota onde cada segredo ficou, e a leitura só procura ali. O que está no
    arquivo se lê nos dois casos. O que está no chaveiro que esta sessão não alcança é um aviso, e não "não pareado": nenhum token ou
    certificado novo é gravado por cima, e a ligação volta quando o daemon subir numa sessão que o alcance.
+
+   Com `av daemon autostart`, o daemon pode subir antes do chaveiro. Uma conexão que falhou é tentada de novo, sem reiniciar. Para isso o
+   cofre usa `keyring-core` com o armazenamento de cada sistema: o crate `keyring`, que os embrulha, guarda a primeira falha até o processo
+   acabar. A consulta que espera a senha do usuário não segura a parada do daemon.
 7. **Identidade e geração.** Cada daemon tem um `machine_id` e uma `generation`. Reiniciar não muda nada. Banco restaurado de um backup troca
    a geração. Pasta de dados copiada para outro computador troca as duas, e a ligação fica suspensa até um convite novo, para duas máquinas não
    responderem pelo mesmo nome. Mudar a pasta de lugar conta como cópia, porque uma cópia no mesmo computador não se distingue dela; os casos que
-   o daemon não percebe estão em `av_core::machines`. Toda referência a algo de outra máquina é `(machine_id, generation, id local)`.
+   o daemon não percebe estão em `av_core::machines`. O computador que não tinha identificador e passa a ter é o mesmo, se o caminho e a marca
+   da última subida batem. Um container cujo `/etc/machine-id` muda com a imagem conta como cópia a cada troca. Toda referência a algo de outra máquina é `(machine_id, generation, id local)`.
 8. **Perder a ligação não é falha.** O estado vira "sem contato desde". Nada é repetido nem passado a outra máquina por causa disso.
 
 ## Protocolo (fase 0)
 
 - `POST /machines/v1/enroll`: `{code, machine_id, generation, name, os, version}` → `{token, central_id, central_name}`. Código errado, vencido ou
-  usado: a mesma resposta 403. Tentativas são limitadas.
+  usado: a mesma resposta 403.
+- O código é conferido antes de qualquer limite, e só os errados contam: depois de 10 por minuto do mesmo endereço, a resposta vira 429. O código
+  tem 256 bits: adivinhá-lo é inviável com ou sem limite, e barrar o endereço inteiro só impediria a entrada de quem tem o convite.
+- A porta aceita 64 conexões que ainda não viraram ligação, no máximo 8 de cada endereço, e dá 5 s para o TLS e 20 s para o total. No IPv6, os
+  limites contam pela rede /64: um computador costuma poder usar qualquer endereço dela. Por isso um vizinho da mesma /64 ainda pode ocupar as
+  8 vagas dela, e oito endereços juntos, todas.
 - `GET /machines/v1/link`: WebSocket, subprotocolo `av.machines.v1`, com `Authorization: Bearer <token>`. Token desconhecido: 401.
 - Mensagens em JSON, com `type`. A primeira da máquina é `hello {protocol, version, machine_id, generation, name, os}`; a do central, `welcome
   {protocol, central_id, generation}` ou `refused {code, message}`. `protocol` é um número, e um que o outro lado não conhece é recusado com um

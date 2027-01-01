@@ -296,13 +296,18 @@ const SHUTDOWN_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
 const GOODBYE_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// Sobe o daemon e atende até `shutdown` completar.
-pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send + 'static) -> anyhow::Result<()> {
+pub async fn serve(config: Config, shutdown: impl Future<Output = ()> + Send + 'static) -> anyhow::Result<()> {
     // A porta antes do banco: abrir o banco marca como interrompido o que estava rodando, e isso só
     // pode acontecer num daemon que vai mesmo atender. Com a porta ocupada, nada é tocado; o banco
     // tem ainda a própria trava (`Store::open`), para dois daemons em portas diferentes.
     let listener = tokio::net::TcpListener::bind(config.addr)
         .await
         .map_err(|e| anyhow::anyhow!("não deu para ouvir em {}: {e}", config.addr))?;
+    serve_on(listener, config, shutdown).await
+}
+
+/// O [`serve`] com a porta já aberta: um teste que procura uma livre não a solta no meio.
+async fn serve_on(listener: tokio::net::TcpListener, mut config: Config, shutdown: impl Future<Output = ()> + Send + 'static) -> anyhow::Result<()> {
     // Com `AV_ADDR` na porta 0 o sistema escolhe a porta: daqui em diante (log, `/api/system`, hooks das sessões, MCP) vale a verdadeira.
     config.addr = listener.local_addr()?;
     let manager = Manager::open_with_limits(&config.db_path, config.limits)?;

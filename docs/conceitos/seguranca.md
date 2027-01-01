@@ -334,11 +334,12 @@ A exclusão local não revoga a chave no provedor. Se houve exposição, revogue
 - **O central só pergunta o que está numa lista**, e hoje ela tem um item: versão, sistema, tempo no ar, CLIs instaladas e quantas tarefas há
   em cada estado. Nenhum prompt, caminho ou conteúdo sai da máquina.
 - **O que a máquina diz de si é texto de fora**: nome, sistema e versão são cortados e ficam sem caracteres de controle.
-- **Contra quem só alcança a porta**: até 64 conexões sem ligação ao mesmo tempo, 20 segundos para cada uma, corpo e mensagens com teto e 10
-  tentativas de entrada por minuto de cada endereço. Alguém na rede ainda pode ocupar essas vagas e atrasar a volta de uma máquina; não
-  exponha a porta à internet.
+- **Contra quem só alcança a porta**: até 64 conexões sem ligação ao mesmo tempo, 8 de cada endereço, com 5 segundos para o TLS e 20 no
+  total, corpo e mensagens com teto e, depois de 10 códigos errados por minuto de um endereço, uma recusa sem registro no log. O código certo
+  sempre entra. No IPv6, o endereço é a rede /64. Vários endereços juntos, ou um vizinho da mesma /64, ainda podem ocupar as vagas e atrasar a
+  volta de uma máquina; não exponha a porta à internet.
 - **Os segredos ficam no chaveiro**, com nomes que o cofre, as conexões e os plugins não conseguem citar. Sem chaveiro nesta sessão (Linux sem
-  sessão gráfica, container ou o logon de rede de um SSH no Windows), vão para `machine-key` e `machine-token`, ao lado do banco, com modo
+  sessão gráfica, container ou o logon de rede de um SSH no Windows), vão para `machine-key-<banco>` e `machine-token-<banco>`, ao lado do banco, com modo
   `0600`; no Windows, com as permissões da pasta, como o arquivo `token`. Chaveiro trancado é erro, e um segredo que está no chaveiro nunca é
   refeito só porque esta sessão não o alcança.
 

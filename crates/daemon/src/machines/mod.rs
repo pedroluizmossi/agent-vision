@@ -10,7 +10,7 @@
 //!   certificadora, "confiar na primeira vez" nem opção de ignorar.
 //! - **Segredos** (código do convite, token, chave do certificado) são [`crate::vault::Secret`] em memória e ficam no chaveiro
 //!   ([`secrets`]). Nunca vão para log, argv, evento, mensagem de erro ou `Debug`. Do código e do token, o central só tem o SHA-256.
-//! - **O convite vale uma vez, por 10 minutos.** Errado, vencido ou usado dão a mesma resposta, e as tentativas por endereço têm limite.
+//! - **O convite vale uma vez, por 10 minutos.** Errado, vencido ou usado dão a mesma resposta, e os códigos errados de cada endereço têm limite.
 //! - **Remover a máquina vale na hora**: a linha sai do banco e a ligação aberta cai. Quem entra confere de novo o token *depois* de se
 //!   registrar, para a remoção feita no meio não escapar.
 //! - **Uma ligação por máquina**: a nova substitui a anterior.

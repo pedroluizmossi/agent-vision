@@ -60,12 +60,13 @@ novo sozinha, com esperas de 1 a 30 segundos, também depois de reiniciar. Rode 
 | `não tem o certificado do convite` | Outro programa atende naquele endereço, ou o central criou um certificado novo. Nada foi enviado. Se foi o central, rode `av machine leave` e entre com um convite novo. |
 | `peça um convite novo` | A máquina foi removida do central, ou a pasta de dados dela foi copiada de outro lugar. Ela não insiste mais: rode o `join` com um convite novo. |
 | `atualize o av do lado mais antigo` | As versões não se entendem. Depois da atualização, a ligação volta sozinha. |
-| `está no chaveiro do sistema, que esta sessão não alcança` | O daemon foi aberto de um jeito (SSH, sem sessão gráfica) e o token foi guardado de outro. Abra-o pela sua sessão normal, ou rode `av machine leave` e entre com um convite novo. |
+| `está no chaveiro do sistema, que esta sessão não alcança` | O daemon foi aberto de um jeito (SSH, sem sessão gráfica) e o token foi guardado de outro. Se ele [subiu com o computador](../comecar/daemon-e-app.md#subir-sozinho-com-o-computador-av-daemon-autostart) antes do chaveiro, espere: ele tenta de novo a cada 5 minutos. Senão, abra-o pela sua sessão normal, ou rode `av machine leave` e entre com um convite novo. |
 
 ## Remover
 
 `av machine remove <nome>` no central tira a máquina: o token dela para de valer e a ligação cai na hora. `av machine leave` na máquina faz
-o contrário, e ela continua na lista do central até você a remover lá.
+o contrário, e ela continua na lista do central até você a remover lá. Com o chaveiro trancado, o `leave` falha e a ligação continua como
+estava: destranque-o e rode de novo.
 
 ## Backup, cópia e mudança de pasta
 
@@ -80,8 +81,12 @@ Cada daemon tem uma identidade própria, que o central usa para não confundir d
 Há cópias que o daemon não percebe: a pasta inteira restaurada no mesmo lugar, e um container cuja imagem não tem `/etc/machine-id`
 (ou tem o mesmo em todos), copiado para o mesmo caminho. Nesses casos, rode `av machine leave` na cópia e entre com um convite novo.
 
+Num **container**, o `/etc/machine-id` costuma vir da imagem. Se ele muda quando você a atualiza, o daemon acha que a pasta foi copiada e pede um
+convite novo a cada troca. Para evitar isso, mantenha o mesmo `/etc/machine-id` entre as imagens, com um volume, por exemplo, e um diferente em
+cada container.
+
 ## Onde ficam os segredos
 
-No chaveiro do sistema. Sem um (Linux sem sessão gráfica, container ou Windows por SSH), ficam num arquivo ao lado do banco, que só o seu
-usuário lê, e `av machine status` avisa. As regras estão em [Segurança](../conceitos/seguranca.md#outras-máquinas); a decisão, em
+No chaveiro do sistema. Sem um (Linux sem sessão gráfica, container ou Windows por SSH), ficam num arquivo ao lado do banco, com o nome dele, que
+só o seu usuário lê, e `av machine status` avisa. As regras estão em [Segurança](../conceitos/seguranca.md#outras-máquinas); a decisão, em
 [ADR 0119](../contribuir/decisoes/0119-a-maquina-liga-para-o-daemon-central.md).
