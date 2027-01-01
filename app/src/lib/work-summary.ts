@@ -1,5 +1,5 @@
 import type { UIMessage } from "@tanstack/ai";
-import type { ToolPatch } from "@/bindings/core";
+import type { ContentSize, ToolPatch } from "@/bindings/core";
 import { editDiff } from "./line-diff";
 import { isWindowsPath, pathDepth, relativeTo, trimPath } from "./paths";
 
@@ -138,10 +138,10 @@ const lines = (text: unknown) => (typeof text === "string" && text !== "" ? text
 
 /**
  * O que as chamadas de edição bem-sucedidas mudaram, por arquivo. As linhas são contadas pela entrada (o diff do
- * trecho trocado no `Edit`, o conteúdo inteiro no `Write` de um arquivo novo) ou pelo diff que a CLI mandou (`patch`): é
- * uma estimativa, não o diff do git.
+ * trecho trocado no `Edit`, o conteúdo inteiro no `Write` de um arquivo novo, ou o tamanho que ele tinha antes de a retenção o encurtar, `full`)
+ * ou pelo diff que a CLI mandou (`patch`): é uma estimativa, não o diff do git.
  */
-export function fileChanges(calls: { name: string; input: unknown; failed: boolean; patch?: ToolPatch }[]): FileChange[] {
+export function fileChanges(calls: EditCall[]): FileChange[] {
   const byPath = new Map<string, FileChange>();
   for (const call of calls) {
     if (call.failed || workKind(call.name) !== "edit") continue;
@@ -154,7 +154,7 @@ export function fileChanges(calls: { name: string; input: unknown; failed: boole
     const counted: [number, number] | null =
       call.patch ? [call.patch.added, call.patch.removed]
       : edits ? edits.map(editDiff).reduce<[number, number]>((sum, diff) => [sum[0] + diff.added, sum[1] + diff.removed], [0, 0])
-      : call.name === "Write" || call.name === "write" ? [lines(input.content), 0]
+      : call.name === "Write" || call.name === "write" ? [call.full?.lines ?? lines(input.content), 0]
       : null;
     const files = call.name === "file_change" ? codexFileChanges(call.input)
       : inputFiles(call.input).map((path) => ({ path, added: counted?.[0] ?? null, removed: counted?.[1] ?? null }));
@@ -187,7 +187,7 @@ export function changePath(path: string, roots: ReadonlyArray<string | null | un
   return relative ? relative : trimPath(path);
 }
 
-type EditCall = { name: string; input: unknown; failed: boolean; patch?: ToolPatch };
+export type EditCall = { name: string; input: unknown; failed: boolean; patch?: ToolPatch; full?: ContentSize };
 
 function conversationCalls(messages: ReadonlyArray<UIMessage>): EditCall[] {
   const failed = new Set<string>();
@@ -195,9 +195,9 @@ function conversationCalls(messages: ReadonlyArray<UIMessage>): EditCall[] {
     for (const part of message.parts) if (part.type === "tool-result" && part.state === "error") failed.add(part.toolCallId);
   }
   return messages.flatMap((message) => {
-    const patches = (message as { metadata?: { patches?: Record<string, ToolPatch> } }).metadata?.patches;
+    const { patches, fullContent } = (message as { metadata?: { patches?: Record<string, ToolPatch>; fullContent?: Record<string, ContentSize> } }).metadata ?? {};
     return message.parts.flatMap((part) =>
-      part.type === "tool-call" ? [{ name: part.name, input: part.input, failed: failed.has(part.id), patch: patches?.[part.id] }] : []);
+      part.type === "tool-call" ? [{ name: part.name, input: part.input, failed: failed.has(part.id), patch: patches?.[part.id], full: fullContent?.[part.id] }] : []);
   });
 }
 
@@ -211,18 +211,19 @@ export type EditedFile = FileChange & { patch: string };
 
 /**
  * As edições da conversa por arquivo, com o diff do que o agent mandou às ferramentas. Vale em qualquer pasta e mesmo depois de um
- * commit, porque não depende do git; o que um comando mudou (`sed`, script) não aparece.
+ * commit, porque não depende do git; o que um comando mudou (`sed`, script) não aparece. O arquivo que a retenção encurtou acaba
+ * em `…`.
  */
 export function conversationEdits(messages: ReadonlyArray<UIMessage>): EditedFile[] {
   const calls = conversationCalls(messages);
   const patches = new Map<string, string[]>();
-  for (const { name, input, failed, patch } of calls) {
+  for (const { name, input, failed, patch, full } of calls) {
     if (failed || workKind(name) !== "edit") continue;
     const files = inputFiles(input);
     const record = (input ?? {}) as Record<string, unknown>;
     const texts = patch ? [patch.diff]
       : (name === "Write" || name === "write") && typeof record.content === "string"
-        ? [record.content.replace(/\n$/, "").split("\n").map((line) => `+${line}`).join("\n")]
+        ? [record.content.replace(/\n$/, "").split("\n").map((line) => `+${line}`).join("\n") + (full ? "\n …" : "")]
       : (Array.isArray(record.edits) ? record.edits : [record])
         .filter((edit): edit is Record<string, unknown> => edit != null && typeof edit === "object")
         .map((edit) => editDiff(edit).lines.join("\n"));

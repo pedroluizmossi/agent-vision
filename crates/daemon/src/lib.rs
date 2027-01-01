@@ -17,7 +17,7 @@ mod mcp;
 mod mcp_client;
 mod integrations;
 pub mod logging;
-/// A ligação com outros computadores (ADR 0119).
+/// A ligação com outros computadores (ADR 0121).
 pub mod machines;
 mod packages;
 pub(crate) mod plugins;
@@ -25,6 +25,7 @@ pub(crate) mod plugins;
 pub use av_core::memory::limit_allocator;
 /// Para quem escreve plugins: o que o `av plugin` usa sem passar pelo daemon (conferir uma pasta...).
 pub use plugins::dev as plugin_dev;
+pub mod av_cli;
 mod project_context;
 mod remote_image;
 mod routes;
@@ -324,10 +325,16 @@ async fn serve_on(listener: tokio::net::TcpListener, mut config: Config, shutdow
     if let Ok(Err(e)) = tokio::task::spawn_blocking(move || limited.apply_resource_limits()).await {
         tracing::warn!("o limite de CPU e memória não entrou: {e}");
     }
+    // Antes da orquestração, que já grava o caminho do `av` para o Antigravity.
+    let db = config.db_path.clone();
+    if let Err(e) = tokio::task::spawn_blocking(move || av_cli::keep_bundled(&db)).await {
+        tracing::warn!("a cópia do av do app parou no meio: {e}");
+    }
     manager.enable_orchestration(&format!("http://{}/mcp", config.addr));
     // Antes de religar as interrompidas: elas entram como em andamento para o gatilho `task_failed`.
     let task_failures = bots::spawn_task_failures(manager.clone());
     spawn_auto_prune(manager.clone());
+    spawn_history_retention(manager.clone());
     spawn_trim_changes(manager.clone());
     spawn_session_scan(manager.clone(), config.session_scan_secs);
     spawn_session_watch(manager.clone(), config.session_watch_secs);
@@ -509,6 +516,25 @@ fn spawn_auto_prune(manager: Manager) {
                 }
                 Ok(_) => {}
                 Err(e) => tracing::warn!("limpeza automática falhou: {e}"),
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(24 * 60 * 60)).await;
+        }
+    });
+}
+
+/// Com a opção ligada, encurta o detalhe das tarefas antigas ao subir e depois uma vez por dia. A opção é lida a cada passada: ligar
+/// ou desligar não pede reinício.
+fn spawn_history_retention(manager: Manager) {
+    tokio::spawn(async move {
+        loop {
+            let shortening = manager.clone();
+            match tokio::task::spawn_blocking(move || shortening.apply_history_retention()).await {
+                Ok(Ok(Some(report))) if report.tasks > 0 => {
+                    tracing::info!("detalhe antigo: {} tarefa(s) encurtada(s), {} bytes devolvidos ao disco", report.tasks, report.freed_bytes)
+                }
+                Ok(Ok(_)) => {}
+                Ok(Err(e)) => tracing::warn!("encurtar o detalhe antigo falhou: {e}"),
+                Err(e) => tracing::warn!("encurtar o detalhe antigo foi interrompido: {e}"),
             }
             tokio::time::sleep(std::time::Duration::from_secs(24 * 60 * 60)).await;
         }

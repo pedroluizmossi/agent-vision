@@ -13,6 +13,7 @@ import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { api, AGENT_LABEL, type TerminalInfo } from "@/api";
 import { AgentChip } from "@/components/StatusBadge";
 import { colorResolver, currentAppearance, subscribeAppearance } from "@/lib/appearance";
+import { useSurroundingZoom } from "@/lib/pane-zoom";
 import { useUserSettings } from "@/lib/settings-context";
 import { cx } from "@/lib/cx";
 import { handleTerminalKey } from "@/lib/terminal-keys";
@@ -219,10 +220,13 @@ export function TerminalScreen({
 
   // Trocar o tema ou a fonte repinta a tela aberta, sem refazer a conexão nem receber o scrollback de novo.
   const appearance = useSyncExternalStore(subscribeAppearance, currentAppearance);
-  const drawn = useRef(appearance);
+  // O terminal sai do zoom do CSS, que erraria a seleção com o mouse: nele, muda o tamanho da letra.
+  const zoom = useSurroundingZoom();
+  const look = `${appearance}|${zoom}`;
+  const drawn = useRef(look);
   useEffect(() => {
-    if (drawn.current === appearance) return;
-    drawn.current = appearance;
+    if (drawn.current === look) return;
+    drawn.current = look;
     const el = host.current;
     // Ainda abrindo: o xterm nasce já com a aparência nova.
     if (!el || !termRef.current) return;
@@ -239,7 +243,7 @@ export function TerminalScreen({
       refit.current?.();
     });
     return () => void (stale = true);
-  }, [appearance]);
+  }, [look]);
 
   useEffect(() => {
     if (!interactive || !root.current) return;
@@ -413,7 +417,7 @@ export function TerminalScreen({
       ref={root}
       data-scope={interactive ? TERMINAL_SCOPE : undefined}
       data-terminal={interactive ? id : undefined}
-      className={cx("flex min-h-0 min-w-0 flex-col overflow-hidden", !fullBleed && "px-3 py-2")}
+      className={cx("av-own-zoom flex min-h-0 min-w-0 flex-col overflow-hidden", !fullBleed && "px-3 py-2")}
     >
       {interactive && searching && (
         <div className={cx("shrink-0", fullBleed ? "px-2 py-1" : "pb-2")}>
@@ -442,7 +446,7 @@ function fontOf(el: HTMLElement) {
   const style = getComputedStyle(el);
   return {
     fontFamily: `${style.getPropertyValue("--ui-font-mono").trim() || "monospace"}, ${NERD_FONTS}`,
-    fontSize: parseFloat(style.getPropertyValue("--av-code-font-size")) || 13,
+    fontSize: Math.round((parseFloat(style.getPropertyValue("--av-code-font-size")) || 13) * (parseFloat(style.getPropertyValue("--av-pane-zoom")) || 1)),
   };
 }
 

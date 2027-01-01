@@ -12,7 +12,7 @@ import { useUserSettings } from "@/lib/settings-context";
 import { CallInStatusLine } from "@/lib/turn-status";
 import { toolLabel } from "@/lib/tool-label";
 import { useRevealed } from "@/lib/transcript-reveal";
-import type { ToolPatch } from "@/bindings/core";
+import type { ContentSize, ToolPatch } from "@/bindings/core";
 import { elapsed } from "@/lib/format";
 import { toolPreview } from "@/lib/permissions";
 import { alikeCommands, isStep, shortDetail, stepsOf, type Step } from "@/lib/work-steps";
@@ -37,6 +37,8 @@ type WorkInfo = {
   command?: string;
   script?: string;
   patch?: ToolPatch;
+  /** O tamanho do arquivo escrito, quando a retenção o encurtou na conversa. */
+  full?: ContentSize;
   span?: { start: string; end?: string };
 };
 
@@ -215,7 +217,7 @@ function spent(calls: WorkInfo[]): number | null {
   return ms >= 1000 ? ms : null;
 }
 
-const editCalls = (calls: WorkInfo[]) => calls.map(({ name, input, failed, patch }) => ({ name, input, failed, patch }));
+const editCalls = (calls: WorkInfo[]) => calls.map(({ name, input, failed, patch, full }) => ({ name, input, failed, patch, full }));
 
 /** Os arquivos que o bloco mudou, um por linha com as edições somadas: cada um abre os diffs dele, em ordem. */
 function EditedFiles({ calls }: { calls: WorkInfo[] }) {
@@ -225,7 +227,7 @@ function EditedFiles({ calls }: { calls: WorkInfo[] }) {
   if (changes.length === 0) return null;
   const previews = calls.flatMap((call) => {
     if (call.failed || call.kind !== "edit") return [];
-    const preview = toolPreview(call.name, call.input, call.patch);
+    const preview = toolPreview(call.name, call.input, call.patch, call.full);
     return isEditPreview(preview) && preview.kind !== "files" ? [preview] : [];
   });
   const rows = changes.map((change) => {

@@ -436,7 +436,7 @@ pub(crate) mod tests {
             EventKind::SessionStarted { session_id: "omp-1".into(), model: None, commands: Vec::new(), command_details: Vec::new() },
             EventKind::Context { used: Some(180), window: None },
             EventKind::Thinking { text: "Análise".into() },
-            EventKind::ToolCall { id: Some("call-1".into()), name: "read".into(), input: json!({"path":"README.md"}), parent: None, script: None },
+            EventKind::ToolCall { id: Some("call-1".into()), name: "read".into(), input: json!({"path":"README.md"}), parent: None, script: None, full_content: None },
             EventKind::ToolResult { id: Some("call-1".into()), output: "olá".into(), is_error: false, full_chars: None, parent: None, images: Vec::new(), patch: None },
             EventKind::Partial { thinking: false, text: "Feito".into() },
             EventKind::Context { used: Some(35), window: None },
@@ -487,7 +487,7 @@ pub(crate) mod tests {
                 EventKind::ToolCall {
                     id: Some("tu1".into()),
                     name: "Bash".into(),
-                    input: json!({"command":"ls"}), parent: None, script: None },
+                    input: json!({"command":"ls"}), parent: None, script: None, full_content: None },
                 EventKind::ToolResult {
                     id: Some("tu1".into()),
                     output: "a.txt".into(),
@@ -919,6 +919,38 @@ mod captured {
         assert_eq!(truncate("curta"), ("curta".into(), None));
         let (kept, full) = truncate(&"é".repeat(limit + 5));
         assert!(kept.starts_with('é') && full == Some(limit as u64 + 5));
+    }
+
+    #[test]
+    fn so_o_arquivo_escrito_inteiro_pode_ser_encurtado() {
+        // "é" tem dois bytes: um corte por bytes cairia no meio dele.
+        let big = "é\n".repeat(50);
+        let cut = |name: &str, mut input: Value, limit| {
+            let full = cut_written(name, &mut input, limit);
+            (input, full)
+        };
+        for (name, path, key) in [("Write", "file_path", "content"), ("write", "path", "content"), ("write_file", "Path", "Content")] {
+            let (input, full) = cut(name, json!({ path: "/p/a.ts", key: big }), 5);
+            assert_eq!(input, json!({ path: "/p/a.ts", key: "é\né\né" }), "{name}");
+            assert_eq!(full, Some(ContentSize { chars: 100, lines: 50 }), "{name}");
+            assert_eq!(cut(name, input.clone(), 5), (input, None), "cortar de novo não muda nada");
+        }
+        // No teto exato nada sai. Sem a quebra no fim, a última linha também conta.
+        assert_eq!(cut("Write", json!({ "content": "ééé" }), 3), (json!({ "content": "ééé" }), None));
+        assert_eq!(cut("Write", json!({ "content": "a\nb\né" }), 4).1, Some(ContentSize { chars: 5, lines: 3 }));
+        // As outras chamadas ficam inteiras: a edição, a de um plugin ou MCP e, no Oh My Pi, o `write` num endereço.
+        let whole = [
+            ("Edit", json!({ "file_path": "/p/a.ts", "old_string": big, "new_string": big })),
+            ("MultiEdit", json!({ "file_path": "/p/a.ts", "edits": [{ "old_string": big, "new_string": "" }] })),
+            ("mcp__agent_vision__excalidraw__write", json!({ "path": "a", "content": big })),
+            ("agent_vision.excalidraw__write", json!({ "path": "a", "content": big })),
+            ("write", json!({ "path": "agent://Revisor", "content": big })),
+            ("write", json!({ "path": "xd://excalidraw__draw", "content": big })),
+            ("write", json!({ "content": big })),
+        ];
+        for (name, input) in whole {
+            assert_eq!(cut(name, input.clone(), 5), (input, None), "{name}");
+        }
     }
 }
 

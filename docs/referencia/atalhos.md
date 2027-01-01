@@ -46,6 +46,9 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Mostrar ou ocultar a lateral | `[` ou `Alt+1` | Exibição | - | sim | `view.toggleSidebar` |
 | Mostrar ou esconder o painel de chats e terminais | `Ctrl+J` ou `Alt+2` | Exibição | campo de texto, editor, terminal | sim | `view.togglePanel` |
 | Novo chat no painel | - | Exibição | - | sim | `view.newChat` |
+| Aumentar a tela ou janela em uso | `Ctrl+Scroll ↑` ou `Ctrl+=` | Exibição | campo de texto, editor, terminal | sim | `view.zoomIn` |
+| Diminuir a tela ou janela em uso | `Ctrl+Scroll ↓` ou `Ctrl+-` | Exibição | campo de texto, editor, terminal | sim | `view.zoomOut` |
+| Tela ou janela no tamanho normal | `Ctrl+0` | Exibição | campo de texto, editor, terminal | sim | `view.zoomReset` |
 | Mostrar ou ocultar a janela Serviços | `Alt+4` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `view.toggleServices` |
 | Mostrar ou ocultar a janela Work items | `Alt+5` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `view.toggleWorkItems` |
 | Mostrar ou ocultar a janela Atividade | `Alt+6` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `view.toggleActivity` |

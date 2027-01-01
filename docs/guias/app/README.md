@@ -329,6 +329,25 @@ ferramentas** ficam em volta da tela atual:
 
 Os atalhos mudam em **Configurações → Atalhos** (ver [Atalhos e paleta](atalhos-e-paleta.md)).
 
+## Tamanho de cada tela e janela
+
+Segure `Ctrl` e gire a rodinha sobre uma tela ou janela para aumentar ou diminuir só ela, de 50% a 300%. Cada aba guarda o seu
+tamanho, e mudar uma não mexe nas outras:
+
+- Cada conversa, projeto e quadro, na tela ou no painel ao lado, e cada tela do topo.
+- Cada janela de ferramentas, como **Projetos** e **Serviços**, e a conversa do **Assistente**.
+- Cada aba do painel inferior. Nos terminais, muda o tamanho da letra.
+- Cada tela de plugin, na janela de plugins e na rota dela.
+
+O botão com a porcentagem aparece no cabeçalho (ou no cabeçalho da janela, ou acima do corpo quando a tela de plugin está sozinha)
+quando o tamanho não é 100%, e volta ao normal.
+Pelo teclado, `Ctrl+=`, `Ctrl+-` e `Ctrl+0` valem para a área com o foco ou, sem ele, para a última que você usou. As teclas e o gesto
+[podem ser trocados](atalhos-e-paleta.md#mudar-as-teclas).
+
+Um arquivo aberto tem [o tamanho dele](../arquivos-da-tarefa.md#tamanho-do-texto), e nos diagramas interativos a rodinha continua sendo o
+zoom do diagrama. O **Navegador** fica de fora: ele desenha uma página de verdade por fora do CSS e mede posições. Um plugin com zoom
+próprio, como o **Excalidraw**, continua com o dele.
+
 ## Primeiros passos
 
 Na primeira abertura (sem projetos, sem tarefas), o app abre o **assistente de configuração**,
@@ -339,7 +358,9 @@ um modal no centro da tela com o app esmaecido atrás. São seis passos, e todo 
    sistema com o estado dela e **Testar notificação**). Tudo vale na hora, inclusive o idioma do próprio
    assistente, e é o único passo que funciona sem o daemon.
 2. **CLIs**: um cartão por CLI (Claude Code, Codex, Oh My Pi), com o caminho, a versão, as contas do
-   Claude Code e o login de cada uma. A CLI ausente mostra como instalar. O login vem do comando de status da
+   Claude Code e o login de cada uma. A CLI ausente mostra como instalar, só com o que funciona no seu
+   computador: o comando do `winget` no Windows, o do `npm`, ou o aviso de que falta o Node.js. Sem o Git, o passo avisa: o app funciona,
+   menos para clonar projetos, mas os agents costumam precisar dele. O login vem do comando de status da
    própria CLI (`claude auth status`, `codex login status`), conferido quando um passo precisa dele (e guardado
    por alguns minutos) ou em **Conferir de novo**; o Oh My Pi não tem esse comando, então mostra só binário e
    versão. Com mais de uma conta do Claude Code, o passo dá o apelido de cada uma e escolhe a **Conta das
@@ -353,9 +374,10 @@ um modal no centro da tela com o app esmaecido atrás. São seis passos, e todo 
    **Configurações → IA**. Se a CLI padrão está sem login e outra tem, o passo já começa com a que tem.
    Embaixo, os **Presets prontos** que o daemon criou na primeira subida (nome, agent e para que servem), com
    **Gerenciar presets**.
-5. **Ligações** (opcional): ligar as CLIs ao agent-vision, importar os servidores MCP delas como conexões e o
-   estado das integrações. Nada acontece sem clique. Sem a CLI `av` no `PATH` do daemon
-   (o caso comum de quem só instalou o app), o bloco explica como instalá-la e tem **Conferir de novo**.
+5. **Ligações** (opcional): um botão por CLI encontrada, que a liga ao agent-vision e instala a skill. Depois de ligada, ela oferece
+   os eventos de sessão. As CLIs ausentes e **O que muda ao ligar** ficam recolhidos. O passo também importa os servidores MCP delas
+   como conexões e mostra o estado das integrações. Nada acontece sem clique. Se faltar o `av`, **Instalar o av** o baixa
+   ([Terminal](../conexoes.md#terminal)).
 6. **Primeira tarefa**: pedidos prontos só leitura que abrem o Delegar preenchido com o projeto do passo 3,
    ou **Escrever o meu**. **Quem faz** escolhe a CLI padrão ou um dos presets. Se a CLI disse que o agent
    escolhido está sem login, o passo avisa antes, com o comando de login e **Ir ao passo CLIs**; login não

@@ -18,7 +18,7 @@ import type {
   TurnNote,
   PlanItem,
 } from "@/api";
-import type { MessageAuthor, ToolPatch } from "@/bindings/core";
+import type { ContentSize, MessageAuthor, ToolPatch } from "@/bindings/core";
 
 /** Um pedido de permissão de ferramenta (ADR 0028): aberto enquanto não tem `decision`. */
 export interface PermissionEntry {
@@ -101,6 +101,8 @@ export interface TranscriptMetadata {
   patches?: Record<string, ToolPatch>;
   /** Quando cada chamada começou e acabou (horários dos eventos). */
   spans?: Record<string, { start: string; end?: string }>;
+  /** Tamanho original do arquivo que a chamada escreveu, quando a retenção encurtou o conteúdo. */
+  fullContent?: Record<string, ContentSize>;
   /** Tamanho original das saídas cortadas, pela chamada. */
   fullChars?: Record<string, number>;
   /** Imagens que as ferramentas devolveram, pela chamada (o arquivo fica na pasta de anexos da tarefa). */
@@ -408,6 +410,7 @@ export function createTranscript() {
           const title = scriptTitles.get(e.script);
           if (title) (calls.scriptTitles ??= {})[e.script] = title;
         }
+        if (e.full_content) (calls.fullContent ??= {})[part.id] = e.full_content;
         if (e.parent) message.metadata = { ...message.metadata, parents: { ...message.metadata?.parents, [part.id]: e.parent } };
         if (!e.id && e.name !== "file_change" && e.name !== "web_search") pendingWithoutId.push(part);
         break;

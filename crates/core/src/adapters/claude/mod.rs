@@ -358,6 +358,7 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                             input: block["input"].clone(),
                             parent: parent.clone(),
                             script: script_of(block, &v["message"]),
+                            full_content: None,
                         });
                     }
                     _ => {}

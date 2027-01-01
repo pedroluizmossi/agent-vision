@@ -438,3 +438,21 @@ test("o menu da aba cria um grupo, que ganha nome e cor, recolhe e se desfaz", a
   await waitFor(() => expect(names()).toEqual(["Corrigir login", "Refatorar API"]));
   expect(within(bar).queryByRole("button", { name: /^Grupo/ })).toBeNull();
 });
+
+test("a aba de nome longo encolhe e tem teto de 40rem, não mais 320 px", async () => {
+  const longTitle = "Corrigir o login quando a sessão expira no meio do envio";
+  const longTask: Task = { ...taskA, title: longTitle };
+  vi.spyOn(api, "tasks").mockResolvedValue([longTask, taskB]);
+  vi.spyOn(api, "task").mockResolvedValue(longTask);
+  vi.spyOn(api, "taskTree").mockResolvedValue([longTask]);
+
+  renderApp(["/tasks/task-a"]);
+  const bar = await screen.findByRole("tablist", { name: "Abas abertas" });
+  const tab = await within(bar).findByRole("tab", { name: longTitle });
+  const wrap = tab.closest<HTMLElement>("[data-tab-key]")!;
+
+  // O jsdom não calcula layout: as classes dizem que a aba pode encolher e qual é o teto do nome.
+  expect(wrap.className).toMatch(/\bshrink!/);
+  expect(tab.className).not.toMatch(/\bmax-w-80!?\b/);
+  expect(tab.className).toMatch(/\bmax-w-\[40rem\]!/);
+});

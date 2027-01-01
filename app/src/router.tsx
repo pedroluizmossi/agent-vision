@@ -51,6 +51,7 @@ import { BotDialogs } from "@/components/bots/BotDialogs";
 import { PluginNavGhost, PluginNavMenu, usePluginNavDrag, usePluginNavDrop } from "@/components/PluginNav";
 import { PluginNavBadge, PluginStripes, usePluginWindows } from "@/components/PluginWindows";
 import { CenterEditorSplit } from "@/components/CenterEditorSplit";
+import { PaneZoomButton, ZoomPane } from "@/components/ZoomPane";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import { ActivityButton } from "@/components/ActivityButton";
@@ -105,6 +106,7 @@ import { useVersions } from "@/lib/update";
 import { splitSettings, useSaveRunDefaults, useSettingsWithRunDefaults } from "@/lib/run-choice";
 import { panel, usePanel } from "@/lib/bottom-panel";
 import { PLUGIN_WINDOW, isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
+import { tabIdentity, tabKeyOf } from "@/lib/workbench-tabs";
 import { Workbench } from "@/components/workbench/Workbench";
 import { WorkbenchSplitPane } from "@/components/workbench/SplitPane";
 import { WorkbenchTabs } from "@/components/workbench/WorkbenchTabs";
@@ -212,6 +214,18 @@ function AppShell() {
   );
   useShortcutDispatcher();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const pluginParams = useParams({ strict: false }) as { pluginId?: string; screenId?: string };
+  const pluginAction = pathname.startsWith("/plugins/")
+    ? plugins?.find((p) => p.id === pluginParams.pluginId && p.status === "enabled")
+      ?.actions?.find((a) => a.location === "screen" && a.id === pluginParams.screenId)
+    : undefined;
+  // A tela de plugin tem o mesmo tamanho na rota e na janela (`plugin:<plugin>/<tela>`); o Navegador fica sem área de zoom,
+  // porque desenha uma página de verdade por fora do CSS. Trocar o id não remonta a tela quando a lista de plugins carrega.
+  const zoomId = pathname.startsWith("/plugins/")
+    ? pluginAction?.native_browser || !pluginParams.pluginId || !pluginParams.screenId
+      ? null
+      : `plugin:${pluginParams.pluginId}/${pluginParams.screenId}`
+    : tabIdentity(tabKeyOf(pathname));
   const previousPath = useRef(pathname);
   // A troca de tela da abertura (a última tela, reaberta no lugar da inicial) não é uma navegação do usuário:
   // o painel em tela cheia gravado continua em tela cheia.
@@ -302,6 +316,7 @@ function AppShell() {
         </nav>
         {settings.workbenchTabs && <WorkbenchTabs pluginNavigation={pluginWindows.navigation} />}
         <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1 2xl:gap-2">
+          <PaneZoomButton id={zoomId} />
           <CommandPalette />
           <ConnectionIndicator connection={connection} />
           <UpdateButton />
@@ -358,7 +373,7 @@ function AppShell() {
               help: <Suspense fallback={null}><HelpPanel onClose={() => toolWindows.hide("help")} /></Suspense>,
             }}
           >
-            <CenterEditorSplit><Outlet /></CenterEditorSplit>
+            <CenterEditorSplit><ZoomPane id={zoomId} main><Outlet /></ZoomPane></CenterEditorSplit>
           </Workbench>
           </PluginStripes>
           <SetupDialog connection={connection} />

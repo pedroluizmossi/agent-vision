@@ -124,6 +124,18 @@ test("com os atalhos de uma tecla desligados, só a paleta responde", async () =
   expect(screen.queryByRole("dialog", { name: "Atalhos de teclado" })).toBeNull();
 });
 
+test("a paleta acha uma configuração pelas palavras de busca dela", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Paleta de comandos" }));
+  const palette = within(await screen.findByRole("dialog", { name: "Paleta de comandos" }));
+  for (const word of ["encurtar", "retenção"]) {
+    fireEvent.change(palette.getByRole("combobox"), { target: { value: word } });
+    expect(await palette.findByRole("option", { name: /Detalhe das ferramentas nas tarefas antigas/ }), word).toBeTruthy();
+  }
+});
+
 test("um atalho mudado em Configurações → Atalhos passa a valer, e a mesma tecla de outra ação é avisada", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));

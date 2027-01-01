@@ -36,6 +36,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/hub/delegation/{project}", axum::routing::put(set_delegation))
         .route("/api/hub/services", get(service_prefs))
         .route("/api/hub/services/{project}", axum::routing::put(set_service_prefs))
+        .route("/api/hub/av", post(crate::av_cli::install_job))
         .route("/api/hub/clis", get(cli_links))
         .route("/api/hub/clis/{agent}", post(link_cli).delete(unlink_cli))
         .route("/api/hub/clis/{agent}/skill", post(install_skill).delete(uninstall_skill))
@@ -280,7 +281,7 @@ async fn set_link(s: AppState, agent: String, account: Option<String>, on: bool)
     let av = match av_binary() {
         Some(av) => av,
         None if !on => std::path::PathBuf::new(),
-        None => return error(StatusCode::BAD_REQUEST, "a CLI `av` não foi encontrada no PATH do daemon; instale-a para ligar as CLIs"),
+        None => return error(StatusCode::BAD_REQUEST, "o daemon não achou o `av`; instale-o para ligar as CLIs"),
     };
     links_response(blocking(&s.manager, move |m| m.set_cli_link(agent, account.as_deref(), on, &av)).await)
 }
@@ -294,7 +295,7 @@ async fn set_skill(s: AppState, agent: String, account: Option<String>, on: bool
 
 async fn install_hooks(State(s): State<AppState>, Path(agent): Path<AgentKind>, Query(q): Query<AccountQuery>) -> Response {
     let Some(av) = av_binary() else {
-        return error(StatusCode::BAD_REQUEST, "a CLI `av` não foi encontrada no PATH do daemon");
+        return error(StatusCode::BAD_REQUEST, "o daemon não achou o `av`");
     };
     let addr = s.addr.to_string();
     let db = s.system.db_path.clone();
@@ -343,6 +344,19 @@ mod tests {
         let status = resp.status().as_u16();
         let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
         (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    /// Baixar um executável e saber o que há no computador são só do token mestre.
+    #[tokio::test]
+    async fn o_assistente_ve_os_programas_e_so_o_token_mestre_instala_o_av() {
+        let app = router(av_core::Manager::new(av_core::Store::in_memory().unwrap()).unwrap(), &Config::for_tests());
+        let (status, tools) = call(&app, Method::GET, "/api/setup/tools", None).await;
+        assert_eq!((status, tools["os"].as_str()), (200, Some(std::env::consts::OS)));
+        // Os testes de outras rotas já chamam o `git` pelo nome.
+        assert!(tools["git"]["path"].is_string() && tools["git"]["needs_restart"] == false, "{tools}");
+        for uri in ["/api/setup/tools", "/api/hub/av"] {
+            assert!(!crate::scopes::ROUTES.iter().any(|route| format!("{route:?}").contains(uri)), "{uri}");
+        }
     }
 
     #[tokio::test]

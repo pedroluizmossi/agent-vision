@@ -23,6 +23,7 @@ import { layoutStorage } from "@/lib/layout";
 import { isUp, useServices } from "@/lib/services";
 import { unseenCount, useWorkWatch } from "@/lib/work-watch";
 import {
+  PLUGIN_WINDOW,
   TOOL_WINDOWS,
   isVisible,
   toolWindows,
@@ -31,6 +32,7 @@ import {
   type Anchor,
   type Layout,
 } from "@/lib/tool-windows";
+import { ZoomPane } from "../ZoomPane";
 import { StripeDragOverlay, useDraggedEntry, useDropIndex, useStripeDrag, type StripeItem } from "./StripeDrag";
 import { ToolWindowContext, ToolWindowMenu } from "./ToolWindowMenu";
 
@@ -77,6 +79,9 @@ function focusInside(el: HTMLElement) {
   };
 }
 
+/** O painel de baixo tem um tamanho por aba, o assistente só na conversa (ele flutua) e cada tela de plugin tem o zoom próprio no `PluginStack`: a janela delas não pode ter uma área dentro de outra. */
+const OWN_ZOOM: ReadonlySet<string> = new Set(["console", "help", ...Object.values(PLUGIN_WINDOW)]);
+
 function Frame({ id, floating = false, maximized = false, children }: {
   id: string;
   floating?: boolean;
@@ -110,7 +115,9 @@ function Frame({ id, floating = false, maximized = false, children }: {
       onKeyDown={onKeyDown}
       className={floating ? "contents" : cx(PANEL, "h-full")}
     >
-      <ToolWindowContext value={{ id, floating, maximized }}>{children}</ToolWindowContext>
+      <ToolWindowContext value={{ id, floating, maximized }}>
+        {OWN_ZOOM.has(id) ? children : <ZoomPane id={`tool:${id}`}>{children}</ZoomPane>}
+      </ToolWindowContext>
     </div>
   );
 }

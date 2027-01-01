@@ -224,8 +224,8 @@ export type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, T
 import type { CacheTtl, WarmOutcome } from "@/bindings/core";
 import type { CodeModeSetting, CompactionLimit, CompactionSetting, InheritedLimit } from "@/bindings/core";
 export type { CodeModeSetting, CompactionLimit, CompactionSetting, InheritedLimit };
-import type { WorktreeIncludeSetting } from "@/bindings/core";
-export type { WorktreeIncludeSetting };
+import type { HistoryReport, HistoryRetention, WorktreeIncludeSetting } from "@/bindings/core";
+export type { HistoryReport, HistoryRetention, WorktreeIncludeSetting };
 export type { CacheTtl, WarmOutcome };
 import type { ChoiceSource, RunChoice, RunDefaults, SavedRunDefaults } from "@/bindings/core";
 export type { ChoiceSource, RunChoice, RunDefaults, SavedRunDefaults };
@@ -1176,6 +1176,22 @@ export interface SystemTools {
   editor: { command: string; path: string | null } & Partial<Omit<ToolBinary, "path">>;
 }
 
+/** Um programa de que as instruções de instalação dependem. */
+export interface SetupTool {
+  path: string | null;
+  /** Instalado, mas fora do PATH do daemon, que abriu antes. */
+  needs_restart: boolean;
+}
+
+/** `GET /setup/tools`: o que há neste computador para instalar o resto. */
+export interface SetupTools {
+  /** `linux` ou `windows`. */
+  os: string;
+  git: SetupTool;
+  npm: SetupTool;
+  winget: SetupTool;
+}
+
 /** Estado de execução de um serviço (só na memória do daemon). */
 export type ServiceStatus = "stopped" | "preparing" | "starting" | "running" | "ready" | "stopping" | "exited";
 
@@ -1692,6 +1708,7 @@ export const api = {
   /** Encerra o daemon e tudo o que roda nele. Responde antes de parar. */
   shutdown: () => request<{ ok: boolean }>("/shutdown", { method: "POST" }),
   systemTools: () => request<SystemTools>("/system/tools"),
+  setupTools: () => request<SetupTools>("/setup/tools"),
   /** O que não está bem agora. `check` confere antes as CLIs e os logins: abre processos e leva segundos. */
   problems: (check = false) => request<ProblemReport>(check ? "/problems?check=true" : "/problems"),
   system: () => request<SystemInfo>("/system"),
@@ -1849,6 +1866,8 @@ export const api = {
   importSkill: (origin: string, name: string, opts: { path?: string; target?: string } = {}) =>
     request<Skill>("/skills/import", { method: "POST", body: JSON.stringify({ origin, name, ...opts }) }),
   cliLinks: () => request<CliLinks>("/hub/clis"),
+  /** Baixa o `av` da versão do daemon, num job. */
+  installAv: () => request<Job>("/hub/av", { method: "POST" }),
   /** `account` é a conta do Claude Code (`CliLink.account`); sem ela, a principal. */
   setCliSessionHooks: (agent: AgentKind, on: boolean, account?: string | null) =>
     request<CliLinks>(`/hub/clis/${agent}/hooks${accountQuery(account)}`, { method: on ? "POST" : "DELETE" }),
@@ -2395,6 +2414,13 @@ export const api = {
   worktreeInclude: () => request<WorktreeIncludeSetting>("/worktree-include"),
   setWorktreeInclude: (enabled: boolean) =>
     request<WorktreeIncludeSetting>("/worktree-include", { method: "PUT", body: JSON.stringify({ enabled }) }),
+  /** Depois de quantos dias parada uma tarefa tem o detalhe das ferramentas encurtado; `null`: desligado. */
+  historyRetention: () => request<HistoryRetention>("/history-retention"),
+  setHistoryRetention: (days: number | null) =>
+    request<HistoryRetention>("/history-retention", { method: "PUT", body: JSON.stringify({ days }) }),
+  /** Encurta (ou, com `dryRun`, conta) o detalhe das tarefas paradas há mais de `days` dias. */
+  shortenHistory: (days: number, dryRun: boolean) =>
+    request<HistoryReport>("/history-retention/run", { method: "POST", body: JSON.stringify({ days, dry_run: dryRun }) }),
   /** O limite de compactação de cada CLI (ADR 0075); `null` herda dela. */
   compaction: () => request<CompactionSetting[]>("/compaction"),
   setCompaction: (agent: AgentKind, tokens: number | null) =>

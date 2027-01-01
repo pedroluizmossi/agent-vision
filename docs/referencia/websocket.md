@@ -135,7 +135,7 @@ Um `TaskEvent` é `{task_id, seq, ts}` mais os campos do evento, achatados, com 
 | `session_started` | `session_id`, `model?`, `commands?` | A CLI abriu (ou retomou) a sessão. `commands`: os comandos de barra que o Claude Code aceita nela, sem a barra (o campo da conversa os oferece). |
 | `message` | `text` | Texto do agent. |
 | `thinking` | `text` | Raciocínio. |
-| `tool_call` | `id?`, `name`, `input`, `script?` | Chamada de ferramenta. `id` liga ao resultado; vem `null` quando a CLI não fornece ou a ação já chega concluída. `script`: o script do [Code Mode](../guias/app/terminais.md#code-mode-do-claude-code) que fez a chamada; as do mesmo script têm o mesmo valor. |
+| `tool_call` | `id?`, `name`, `input`, `script?`, `full_content?` | Chamada de ferramenta. `id` liga ao resultado; vem `null` quando a CLI não fornece ou a ação já chega concluída. `script`: o script do [Code Mode](../guias/app/terminais.md#code-mode-do-claude-code) que fez a chamada; as do mesmo script têm o mesmo valor. `full_content`: `{chars, lines}` do arquivo que a chamada escreveu inteiro, só quando a [retenção do detalhe](../guias/app/manutencao.md#encurtar-o-detalhe-das-tarefas-antigas) encurtou o conteúdo em `input`. |
 | `script` | `id`, `title` | O que faz o script `id`, nas palavras do agent. Pode chegar depois das chamadas dele, e falta quando o agent não o descreveu. |
 | `tool_result` | `id?`, `output`, `is_error`, `patch?` | Resultado da ferramenta (saída limitada a 4.000 caracteres). `patch`: `{added, removed, diff}`, o que uma escrita do Claude Code mudou num arquivo que já existia (diff com o mesmo limite). |
 | `result` | `text?`, `is_error`, `cost_usd?`, `duration_ms?`, `tokens?`, `model?` | Fim do turno, com custo, duração e tokens quando a CLI informa. |

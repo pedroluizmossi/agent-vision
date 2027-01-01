@@ -391,19 +391,16 @@ dependencies = [
  "base64 0.23.1",
  "chrono",
  "clap",
- "flate2",
  "futures-util",
  "owo-colors",
  "reqwest",
  "serde",
  "serde_json",
- "tar",
  "tempfile",
  "tokio",
  "tokio-tungstenite 0.30.0",
  "tracing",
  "uuid",
- "zip",
 ]
 
 [[package]]
@@ -485,6 +482,7 @@ dependencies = [
  "which",
  "windows-native-keyring-store",
  "zbus-secret-service-keyring-store",
+ "zip",
 ]
 
 [[package]]

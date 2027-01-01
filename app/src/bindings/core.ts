@@ -1096,6 +1096,15 @@ env?: { [key in string]: string },
 cwd?: string | null, };
 
 /**
+ * Quanto um conteúdo tinha antes de a retenção o encurtar ([`EventKind::ToolCall`]).
+ */
+export type ContentSize = { chars: number, 
+/**
+ * Como o git conta: a quebra no fim do arquivo não abre outra linha.
+ */
+lines: number, };
+
+/**
  * Quanto da janela do modelo a conversa ocupa. Sem `window`, a CLI não disse o tamanho.
  */
 export type ContextUse = { used: number, window?: number, 
@@ -1396,7 +1405,12 @@ parent?: string,
  * O script que fez a chamada (Code Mode do Claude Code); `None` na chamada direta. As chamadas do mesmo script
  * são um passo só na conversa.
  */
-script?: string, } | { "type": "script", id: string, title: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
+script?: string, 
+/**
+ * O tamanho do arquivo que a chamada escreveu, quando a retenção encurtou o conteúdo em `input` (ADR 0120). Na gravação
+ * ele vai inteiro, sem este campo.
+ */
+full_content?: ContentSize, } | { "type": "script", id: string, title: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
 /**
  * Quantos caracteres a saída tinha, quando foi cortada.
  */
@@ -1521,6 +1535,32 @@ head: GitCommit | null,
  * Branch remota que a atual acompanha, como `origin/main`.
  */
 upstream: string | null, ahead: number, behind: number, staged: number, unstaged: number, untracked: number, conflicted: number, };
+
+/**
+ * Resultado de encurtar o detalhe das tarefas antigas (`POST /api/history-retention/run`).
+ */
+export type HistoryReport = { 
+/**
+ * Tarefas com algo encurtado (ou a encurtar, na contagem).
+ */
+tasks: number, 
+/**
+ * Quanto os eventos delas perdem, em bytes.
+ */
+bytes: number, dry_run: boolean, 
+/**
+ * Quanto o arquivo do banco encolheu, em bytes.
+ */
+freed_bytes: number, };
+
+/**
+ * Depois de quantos dias parada uma tarefa tem o detalhe das ferramentas encurtado (`Manager::history_retention`).
+ */
+export type HistoryRetention = { 
+/**
+ * 30, 90 ou 180. `null`: desligada.
+ */
+days: number | null, };
 
 /**
  * Atividade por dia da semana e hora local (`GET /api/stats/hours`): tarefas criadas naquela hora
@@ -4233,7 +4273,12 @@ parent?: string,
  * O script que fez a chamada (Code Mode do Claude Code); `None` na chamada direta. As chamadas do mesmo script
  * são um passo só na conversa.
  */
-script?: string, } | { "type": "script", id: string, title: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
+script?: string, 
+/**
+ * O tamanho do arquivo que a chamada escreveu, quando a retenção encurtou o conteúdo em `input` (ADR 0120). Na gravação
+ * ele vai inteiro, sem este campo.
+ */
+full_content?: ContentSize, } | { "type": "script", id: string, title: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
 /**
  * Quantos caracteres a saída tinha, quando foi cortada.
  */

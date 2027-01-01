@@ -220,7 +220,7 @@ mod tests {
     }
 
     fn call(id: &str, input: serde_json::Value) -> EventKind {
-        EventKind::ToolCall { id: Some(id.into()), name: "Bash".into(), input, parent: None, script: None }
+        EventKind::ToolCall { id: Some(id.into()), name: "Bash".into(), input, parent: None, script: None, full_content: None }
     }
 
     fn result(id: &str) -> EventKind {

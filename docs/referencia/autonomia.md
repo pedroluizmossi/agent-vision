@@ -43,7 +43,7 @@ valem `full`.
 - Ainda no Antigravity, com o MCP do daemon a tarefa ganha `mcp(agent_vision/*)` no `allow`: sem regra, o `agy` nega as
   ferramentas MCP no modo sem terminal. O servidor chega pela pasta `<dados>/agy-mcp` (`--add-dir`), cujo
   `.agents/mcp_config.json` abre a ponte stdio `av mcp task`; o endereço e o token da tarefa ficam só no ambiente
-  (`AV_MCP_URL` e `AV_MCP_TOKEN`). Sem o `av` no `PATH` do daemon, a tarefa roda sem o MCP.
+  (`AV_MCP_URL` e `AV_MCP_TOKEN`). Se o daemon não acha o `av`, a tarefa roda sem o MCP.
   Ao continuar a tarefa no terminal, se você ligou o `Shared Server` no `/config` do `agy`, o agent-vision passa `--no-server`: o
   servidor compartilhado não recebe esse ambiente, e as ferramentas ficariam sem o token.
 - No **Codex**, ao retomar uma sessão (`exec resume`, que não aceita `-s`), a sandbox do `read-only` vai por config:

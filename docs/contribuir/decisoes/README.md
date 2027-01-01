@@ -157,4 +157,6 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0116](0116-padrao-novo-e-oferecido-uma-vez.md) | Um preset padrão novo é oferecido uma vez, e só o que mudou é reaplicado | 2026-12-31 |
 | [0117](0117-fala-como-capacidade.md) | O reconhecimento de fala é uma capacidade, e o TinyASR é só o padrão | 2027-01-01 |
 | [0118](0118-segredos-que-o-plugin-declara.md) | O plugin declara os segredos de que precisa, e só ele os lê | 2027-01-01 |
-| [0119](0119-a-maquina-liga-para-o-daemon-central.md) | A outra máquina liga para este daemon, com TLS e um token dela | 2027-01-01 |
+| [0119](0119-o-app-traz-o-av.md) | O app traz o `av`, e o daemon mantém uma cópia dele | 2027-01-01 |
+| [0120](0120-retencao-do-detalhe-das-ferramentas.md) | O detalhe das ferramentas encurta nas tarefas antigas, só se o usuário ligar | 2027-01-01 |
+| [0121](0121-a-maquina-liga-para-o-daemon-central.md) | A outra máquina liga para este daemon, com TLS e um token dela | 2027-01-01 |

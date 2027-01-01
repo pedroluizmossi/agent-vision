@@ -390,7 +390,7 @@ fn item_started(item: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> 
         return Some(Vec::new());
     }
     state.calls.insert(id.clone());
-    Some(vec![EventKind::ToolCall { id: Some(id), name, input, parent: None, script: None }])
+    Some(vec![EventKind::ToolCall { id: Some(id), name, input, parent: None, script: None, full_content: None }])
 }
 
 /// Um item acabou: o resultado da ferramenta, com a chamada antes se o começo dela não apareceu.
@@ -402,7 +402,7 @@ fn item_completed(item: &Value, state: &mut ParseState) -> Option<Vec<EventKind>
         return Some(out);
     }
     if !id.as_ref().is_some_and(|id| state.calls.remove(id)) {
-        out.push(EventKind::ToolCall { id: id.clone(), name, input, parent: None, script: None });
+        out.push(EventKind::ToolCall { id: id.clone(), name, input, parent: None, script: None, full_content: None });
     }
     let failed = matches!(item["status"].as_str(), Some("failed" | "declined"));
     out.push(match kind {

@@ -843,6 +843,7 @@ impl Runner {
                     input: serde_json::json!({ "path": generated.path }),
                     parent: None,
                     script: None,
+                    full_content: None,
                 });
                 self.emit(EventKind::ToolResult {
                     id,

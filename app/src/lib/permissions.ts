@@ -1,5 +1,5 @@
 import type { PermissionBy, PermissionSuggestion, ToolRule } from "@/api";
-import type { ToolPatch } from "@/bindings/core";
+import type { ContentSize, ToolPatch } from "@/bindings/core";
 import { toolSummary } from "@/lib/format";
 import { editDiff } from "@/lib/line-diff";
 import { codexFileChanges, inputFiles } from "@/lib/work-summary";
@@ -10,8 +10,9 @@ export const PREVIEW_LINES = 40;
 /** O que um pedido de permissão quer fazer, em forma de ler (ADR 0028). */
 export type PermissionPreview =
   | { kind: "command"; command: string; description?: string }
-  | { kind: "write"; path: string; content: string; lines: number; cut: boolean }
-  | { kind: "edit"; path: string; diff: string; edits: number; added: number; removed: number; cut: boolean }
+  // `stored`: as linhas que o arquivo tinha, quando a retenção deixou só o começo dele na conversa.
+  | { kind: "write"; path: string; content: string; lines: number; cut: boolean; stored?: number }
+  | { kind: "edit"; path: string; diff: string; edits: number; added: number; removed: number; cut: boolean; stored?: number }
   | { kind: "files"; files: ReturnType<typeof codexFileChanges> }
   | { kind: "other"; summary: string; json: string };
 
@@ -84,16 +85,17 @@ export function permissionPreview(tool: string, input: unknown, limit = PREVIEW_
 
 /**
  * A edição como a conversa a mostra: a escrita sobre um arquivo que já existia e o `edit` do Oh My Pi (a entrada é um
- * patch próprio, sem o trecho antigo) aparecem pelo diff que a CLI mandou.
+ * patch próprio, sem o trecho antigo) aparecem pelo diff que a CLI mandou. `full`: o tamanho do arquivo que a retenção
+ * encurtou na conversa.
  */
-export function toolPreview(tool: string, input: unknown, patch?: ToolPatch): PermissionPreview {
+export function toolPreview(tool: string, input: unknown, patch?: ToolPatch, full?: ContentSize): PermissionPreview {
   const preview = permissionPreview(tool, input, TRANSCRIPT_LINES);
-  if (!patch) return preview;
+  if (!patch) return full && preview.kind === "write" ? { ...preview, lines: full.lines, cut: true, stored: full.lines } : preview;
   // Um diff de vários arquivos numa chamada só não diz de quem é cada linha.
   const files = preview.kind === "write" ? [preview.path] : tool === "edit" ? inputFiles(input) : [];
   if (files.length !== 1) return preview;
   const { text: diff, cut } = firstLines(patch.diff.split("\n"), TRANSCRIPT_LINES);
-  return { kind: "edit", path: files[0]!, diff, edits: 1, added: patch.added, removed: patch.removed, cut };
+  return { kind: "edit", path: files[0]!, diff, edits: 1, added: patch.added, removed: patch.removed, cut, ...(full && { stored: full.lines }) };
 }
 
 /** Uma regra como o usuário a reconhece: o comando de um Bash (`npm test …` para o prefixo `npm test:*`). */

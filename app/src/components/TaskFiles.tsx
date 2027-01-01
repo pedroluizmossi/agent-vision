@@ -471,7 +471,7 @@ function OpenFiles({ files }: { files: FilesContext }) {
   const folders = useMemo(() => folderHints(tabs.map((tab) => tab.path)), [tabs]);
   const use = (event: { currentTarget: Element }) => { lastFiles = event.currentTarget; };
   return (
-    <section onFocusCapture={use} onPointerDownCapture={use} aria-label={t("editor.title")} data-scope={FILES_SCOPE} className="bg-bg flex min-h-0 min-w-0 flex-col">
+    <section onFocusCapture={use} onPointerDownCapture={use} aria-label={t("editor.title")} data-scope={FILES_SCOPE} className="av-own-zoom bg-bg flex min-h-0 min-w-0 flex-col">
       <Tabs value={current?.path ?? null} activation="manual" className="min-h-0 min-w-0 flex-1"
         onValueChange={(path) => path && update((state) => ({ ...state, active: path }))}>
         <TabsList ref={wheelSideways} aria-label={t("editor.tabs")} className={cx(TAB_BAR_CLASS, "gap-0.5 overflow-x-auto")}>
@@ -641,7 +641,7 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
   useActionHandler("files.zoomIn", () => zoomTo(1), undefined, undefined, here);
   useActionHandler("files.zoomOut", () => zoomTo(-1), undefined, undefined, here);
   useActionHandler("files.zoomReset", () => zoomTo(0), undefined, undefined, here);
-  useWheelShortcuts(panel);
+  useWheelShortcuts(panel, { scope: FILES_SCOPE });
   const [confirming, setConfirming] = useState(false);
   const save = useMutation({
     mutationFn: () => saveDraft(client, scope, path, gone),

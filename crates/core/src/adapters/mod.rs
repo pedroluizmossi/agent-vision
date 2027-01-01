@@ -35,7 +35,7 @@ use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
 use crate::compaction;
-use crate::model::{AgentKind, Attachment, Autonomy, ContextUse, EventKind, LoginMethod, LoginState, TaskSpec, TokenUsage, ToolImage, UsageLimit};
+use crate::model::{AgentKind, Attachment, Autonomy, ContentSize, ContextUse, EventKind, LoginMethod, LoginState, TaskSpec, TokenUsage, ToolImage, UsageLimit};
 
 /// Limite de caracteres guardado por saída de ferramenta, para não inflar o banco (`AV_TOOL_OUTPUT_CHARS`).
 pub fn tool_output_chars() -> usize {
@@ -721,13 +721,46 @@ pub(crate) fn tool_image(block: &Value) -> Option<ToolImage> {
 
 /// A saída que fica guardada e, se foi cortada, quantos caracteres ela tinha.
 pub(crate) fn truncate(s: &str) -> (String, Option<u64>) {
-    let limit = tool_output_chars();
+    truncate_at(s, tool_output_chars())
+}
+
+/// [`truncate`] com outro teto.
+pub(crate) fn truncate_at(s: &str, limit: usize) -> (String, Option<u64>) {
     let total = s.chars().count();
     if total <= limit {
         return (s.to_string(), None);
     }
     let cut: String = s.chars().take(limit).collect();
     (format!("{cut}\n… [saída truncada]"), Some(total as u64))
+}
+
+/// O texto do arquivo, numa chamada que escreve um arquivo inteiro. `None` em todas as outras: a edição (o diff da conversa sai
+/// dela), a ferramenta de um plugin ou MCP (a interface dela recebe a entrada inteira) e, no Oh My Pi, o `write` num endereço
+/// (`agent://` é uma mensagem a outro agent, `xd://` chama uma ferramenta).
+fn written_content<'a>(name: &str, input: &'a mut Value) -> Option<&'a mut String> {
+    let key = match name {
+        "Write" => "content",
+        "write" if !input["path"].as_str()?.contains("://") => "content",
+        "write_file" => "Content",
+        _ => return None,
+    };
+    match input.get_mut(key) {
+        Some(Value::String(content)) => Some(content),
+        _ => None,
+    }
+}
+
+/// Deixa no máximo `limit` caracteres do arquivo que a chamada escreveu. Devolve quanto ele tinha, se cortou. Só a retenção
+/// (`store/history.rs`) chama: na gravação, o arquivo fica inteiro (ADR 0120).
+pub(crate) fn cut_written(name: &str, input: &mut Value, limit: usize) -> Option<ContentSize> {
+    let content = written_content(name, input)?;
+    let (end, _) = content.char_indices().nth(limit)?;
+    let full = ContentSize {
+        chars: content.chars().count() as u64,
+        lines: content.strip_suffix('\n').unwrap_or(content).split('\n').count() as u64,
+    };
+    content.truncate(end);
+    Some(full)
 }
 
 /// O diff do `Write` do Claude Code, igual no stream e no histórico.

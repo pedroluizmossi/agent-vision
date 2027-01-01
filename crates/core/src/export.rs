@@ -147,7 +147,7 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
                 let quoted: Vec<String> = text.trim().lines().map(|l| format!("> {l}")).collect();
                 let _ = writeln!(out, "> _raciocínio_\n>\n{}\n", quoted.join("\n"));
             }
-            EventKind::ToolCall { name, input, .. } if options.tools => {
+            EventKind::ToolCall { name, input, full_content, .. } if options.tools => {
                 if last_speaker != "agent" {
                     let _ = writeln!(out, "## {}\n", task.spec.agent.label());
                     last_speaker = "agent";
@@ -155,6 +155,9 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
                 let _ = writeln!(out, "**Ferramenta `{name}`**\n");
                 let input = serde_json::to_string_pretty(input).unwrap_or_default();
                 code_block(&mut out, "json", &input);
+                if let Some(full) = full_content {
+                    let _ = writeln!(out, "_O conteúdo do arquivo foi encurtado: tinha {} caracteres e {} linhas._\n", full.chars, full.lines);
+                }
             }
             EventKind::ToolResult { output, is_error, images, .. } if options.tools => {
                 let label = if *is_error { "Erro da ferramenta" } else { "Saída" };

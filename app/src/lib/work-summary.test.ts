@@ -1,5 +1,7 @@
 import type { UIMessage } from "@tanstack/ai";
 import { expect, test } from "vitest";
+import type { TaskEvent } from "@/api";
+import { transcriptMessages } from "./transcript";
 import { changePath, conversationChanges, conversationEdits, fileChanges, inputFiles, workCounts, workKind } from "./work-summary";
 
 test("o arquivo mudado aparece relativo à pasta conhecida mais funda; fora dela, inteiro", () => {
@@ -60,6 +62,9 @@ test("as mudanças do turno somam linhas por arquivo e ignoram chamadas que falh
   ]);
   // A quebra no fim do arquivo não é mais uma linha.
   expect(fileChanges([{ name: "Write", input: { file_path: "b.ts", content: "1\n2\n3\n" }, failed: false }])).toEqual([{ path: "b.ts", added: 3, removed: 0 }]);
+  // Encurtado pela retenção: vale o tamanho que o evento diz.
+  expect(fileChanges([{ name: "Write", input: { file_path: "b.ts", content: "1\n2" }, failed: false, full: { chars: 90_000, lines: 3000 } }]))
+    .toEqual([{ path: "b.ts", added: 3000, removed: 0 }]);
   // Eventos antigos sem diff no histórico ficam sem contagem.
   expect(fileChanges([{ name: "file_change", input: [{ path: "d.md", kind: "update" }], failed: false }]))
     .toEqual([{ path: "d.md", added: null, removed: null }]);
@@ -112,6 +117,15 @@ test("cada arquivo editado leva o diff das edições dele, na ordem, sem as que 
     { path: "/p/a.ts", added: 2, removed: 2, patch: "@@ @@\n-x\n+y\n@@ @@\n-p\n+q" },
     { path: "/p/b.ts", added: 2, removed: 0, patch: "@@ @@\n+um\n+dois" },
   ]);
+});
+
+test("o arquivo que a retenção encurtou conta as linhas que tinha, do evento até os arquivos da conversa", () => {
+  const ts = "2027-01-01T00:00:00Z";
+  const messages = transcriptMessages([
+    { task_id: "t", seq: 1, ts, type: "tool_call", id: "w", name: "Write", input: { file_path: "/p/b.ts", content: "um\ndo" }, full_content: { chars: 90_000, lines: 3000 } },
+    { task_id: "t", seq: 2, ts, type: "tool_result", id: "w", output: "ok", is_error: false },
+  ] as TaskEvent[]);
+  expect(conversationEdits(messages)).toEqual([{ path: "/p/b.ts", added: 3000, removed: 0, patch: "@@ @@\n+um\n+do\n …" }]);
 });
 
 test("a edição do Oh My Pi, que diz o arquivo no cabeçalho do patch, entra nos arquivos alterados", () => {

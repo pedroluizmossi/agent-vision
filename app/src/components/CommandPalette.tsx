@@ -51,7 +51,7 @@ import {
 import { GLOBAL_SCOPE, keysOf } from "@/lib/keymap";
 import { ActionKeys, BindingList } from "@/components/ActionKeys";
 import { shortId } from "@/lib/format";
-import { SETTINGS } from "@/lib/settings-registry";
+import { SETTINGS, settingKeywords } from "@/lib/settings-registry";
 import { FILES_SCOPE } from "@/lib/task-workspace";
 import { TERMINAL_SCOPE } from "@/lib/terminal-target";
 import { TaskMark } from "./TaskFace";
@@ -272,7 +272,7 @@ function PaletteCommands({ query, onQueryChange: setQuery, onClose }: { query: s
               const section = t(`settings.tab.${def.section}`);
               return (
                 <CommandItem key={def.id} value={`setting:${def.id}`} label={label}
-                  keywords={[section, def.description ? t(def.description) : ""].filter(Boolean)}>
+                  keywords={[section, def.description ? t(def.description) : "", ...settingKeywords(def)].filter(Boolean)}>
                   <CommandItemIcon><SlidersHorizontalIcon aria-hidden /></CommandItemIcon>
                   <span className="min-w-0 flex-1 truncate">{label}</span>
                   <span className="text-muted-fg truncate text-xs">{section}</span>

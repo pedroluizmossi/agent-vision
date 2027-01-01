@@ -326,7 +326,7 @@ impl Manager {
                     ConversationKind::Thinking { text } if text.trim().is_empty() => continue,
                     ConversationKind::Thinking { text } => EventKind::Thinking { text },
                     ConversationKind::Script { id, title } => EventKind::Script { id, title },
-                    ConversationKind::ToolCall { id, name, input, script } => EventKind::ToolCall { id: Some(id), name, input, parent: None, script },
+                    ConversationKind::ToolCall { id, name, input, script } => EventKind::ToolCall { id: Some(id), name, input, parent: None, script, full_content: None },
                     ConversationKind::ToolResult { id, output, is_error, patch } => {
                         let (output, full_chars) = crate::adapters::truncate(&output);
                         EventKind::ToolResult { id: Some(id), output, is_error, full_chars, parent: None, images: Vec::new(), patch }

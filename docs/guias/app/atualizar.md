@@ -63,7 +63,8 @@ A primeira versão com esse aviso é a 0.28.0. Quem usa uma anterior baixa essa 
 
 ## Pela CLI
 
-O app e a CLI `av` são instalados separados, então cada um se atualiza:
+Atualizar o app atualiza também o `av` que as CLIs ligadas usam, sem ligá-las de novo. A CLI `av` que você instalou à parte se
+atualiza sozinha:
 
 ```sh
 av update --check     # só diz se há versão nova

@@ -1,4 +1,4 @@
-//! Outras máquinas: a ligação entre o daemon **central** (o do usuário, com o app) e as **máquinas**, que rodam o mesmo `av` (ADR 0119).
+//! Outras máquinas: a ligação entre o daemon **central** (o do usuário, com o app) e as **máquinas**, que rodam o mesmo `av` (ADR 0121).
 //! Um daemon pode ser os dois. Nesta fase a ligação só responde `status`.
 //!
 //! # Regras

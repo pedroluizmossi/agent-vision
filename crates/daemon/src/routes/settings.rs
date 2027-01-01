@@ -24,6 +24,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/agent-helpers", get(agent_helpers).put(set_agent_helpers))
         .route("/api/claude-code-mode", get(code_mode).put(set_code_mode))
         .route("/api/worktree-include", get(worktree_include).put(set_worktree_include))
+        .route("/api/history-retention", get(history_retention).put(set_history_retention))
+        .route("/api/history-retention/run", post(shorten_history))
         .route("/api/accounts/claude", get(claude_accounts).put(set_claude_accounts))
         .route("/api/accounts/claude/{account}/statusline", post(install_claude_statusline).delete(remove_claude_statusline))
         .route("/api/accounts/claude/{account}/cache-ttl", put(set_claude_cache_ttl))
@@ -76,6 +78,27 @@ async fn worktree_include(State(s): State<AppState>) -> Response {
 
 async fn set_worktree_include(State(s): State<AppState>, Json(body): Json<av_core::model::WorktreeIncludeSetting>) -> Response {
     respond(blocking(&s.manager, move |m| m.set_worktree_include(body.enabled)).await)
+}
+
+/// Encurtar o detalhe das tarefas antigas (ADR 0120): só do token mestre (sem linha em `scopes::ROUTES`).
+async fn history_retention(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| m.history_retention()).await)
+}
+
+async fn set_history_retention(State(s): State<AppState>, Json(body): Json<av_core::model::HistoryRetention>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_history_retention(body)).await)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShortenBody {
+    days: u32,
+    #[serde(default)]
+    dry_run: bool,
+}
+
+async fn shorten_history(State(s): State<AppState>, Json(body): Json<ShortenBody>) -> Response {
+    respond(blocking(&s.manager, move |m| m.shorten_history(body.days, body.dry_run)).await)
 }
 
 #[derive(serde::Deserialize)]

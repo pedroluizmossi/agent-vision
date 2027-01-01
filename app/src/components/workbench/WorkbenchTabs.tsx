@@ -292,7 +292,7 @@ function TabItemView({
           style={group && seriesStyle(groupColor(group))}
           className={cx(
             TAB_WRAP_CLASS,
-            // Com espaço, o nome aparece mais inteiro; sem, as de nome longo encolhem antes de a barra rolar.
+            // Com espaço, o nome aparece inteiro até 40rem; sem, as de nome longo encolhem antes de a barra rolar.
             meta.label.length > LONG_LABEL && "min-w-52 shrink!",
             look.mark,
             "data-group-end:before:rounded-e-sm data-group-end:before:end-0",
@@ -306,7 +306,7 @@ function TabItemView({
             title={meta.tooltip}
             className={cx(
               TAB_BUTTON_CLASS,
-              "mb-0 h-8 min-w-0 max-w-80! shrink! cursor-pointer select-none border-0 py-0 ps-2.5 font-normal pe-7 text-[13px] transition-colors",
+              "mb-0 h-8 min-w-0 max-w-[40rem]! shrink! cursor-pointer select-none border-0 py-0 ps-2.5 font-normal pe-7 text-[13px] transition-colors",
               !canClose && !tab.pinned && "pe-3",
               look.selected,
             )}

@@ -404,18 +404,20 @@ const NOTCH = 50;
 
 /**
  * Os atalhos com a rodinha dentro de `box`. Fica na área, e não na janela: um ouvinte que pode impedir a rolagem deixaria
- * o app todo mais lento para rolar.
+ * o app todo mais lento para rolar. Com `scope`, só as ações dele contam; `on` desliga.
  */
-export function useWheelShortcuts(box: RefObject<HTMLElement | null>) {
+export function useWheelShortcuts(box: RefObject<HTMLElement | null>, { scope, on = true }: { scope?: Scope; on?: boolean } = {}) {
   useEffect(() => {
     const el = box.current;
-    if (!el) return;
+    if (!el || !on) return;
     const dispatch = createDispatcher(() => shortcutConfig);
     let rolled = 0;
     const listen = (event: WheelEvent) => {
+      // Num diagrama interativo, a rodinha é o zoom dele.
+      if (event.target instanceof Element && event.target.closest(".react-flow")) return;
       const chord = wheelChordOf(event);
       const { keymap, enabled } = shortcutConfig;
-      if (!chord || !enabled || !actionCatalog().some((def) => def.wheel && keysOf(def, keymap).includes(chord))) return;
+      if (!chord || !enabled || !actionCatalog().some((def) => def.wheel && (!scope || def.scope === scope) && keysOf(def, keymap).includes(chord))) return;
       // Também nos passos pequenos: senão o navegador amplia a página inteira, e o editor rola.
       event.preventDefault();
       event.stopPropagation();
@@ -429,5 +431,5 @@ export function useWheelShortcuts(box: RefObject<HTMLElement | null>) {
     // Na descida e sem `passive`: o Monaco trata a rodinha antes de ela subir.
     el.addEventListener("wheel", listen, { passive: false, capture: true });
     return () => el.removeEventListener("wheel", listen, { capture: true });
-  }, [box]);
+  }, [box, scope, on]);
 }

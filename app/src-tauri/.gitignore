@@ -1,2 +1,4 @@
 /target
 /gen/schemas
+# O `av` que vai nos pacotes, compilado por `app/scripts/sidecar.mjs`.
+/binaries

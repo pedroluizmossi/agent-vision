@@ -7,7 +7,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import { cx } from "@/lib/cx";
 import { count, toolSummary } from "@/lib/format";
 import type { ToolImage } from "@/api";
-import type { ToolPatch } from "@/bindings/core";
+import type { ContentSize, ToolPatch } from "@/bindings/core";
 import { CodeBlock } from "@/components/Content";
 import { ToolImages } from "@/components/ToolImages";
 import { isEditPreview, ToolEdit } from "@/components/EditPreview";
@@ -89,6 +89,7 @@ export const ToolActivity = memo(function ToolActivity({
   imagesInside = false,
   diffInside = true,
   patch,
+  full,
 }: {
   call?: ToolCall;
   result?: ToolResult;
@@ -103,12 +104,14 @@ export const ToolActivity = memo(function ToolActivity({
   diffInside?: boolean;
   /** O diff de uma escrita sobre um arquivo que já existia. */
   patch?: ToolPatch;
+  /** O tamanho do arquivo escrito, quando a retenção o encurtou na conversa. */
+  full?: ContentSize;
 }) {
   const { t } = useTranslation();
   const name = call?.name;
   const roots = useContext(ChangeRoots);
   const inLine = useContext(CallInStatusLine).call;
-  const preview = call ? toolPreview(call.name, call.input, patch) : null;
+  const preview = call ? toolPreview(call.name, call.input, patch, full) : null;
   const edit = preview && isEditPreview(preview) ? preview : null;
   const Icon = (name && TOOL_ICONS[name]) || WrenchIcon;
   const failed = result?.state === "error";

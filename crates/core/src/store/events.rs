@@ -21,11 +21,16 @@ pub(crate) fn wait_kind(tool: &str) -> TaskWaitKind {
     if tool == QUESTION_TOOL { TaskWaitKind::Question } else { TaskWaitKind::Permission }
 }
 
-/// Só as mensagens com autor (ADR 0114), que são poucas: achar as de uma conversa em outras tarefas não lê o log delas.
-/// A condição não interpreta o JSON, para o índice nascer rápido num log grande; a consulta precisa repeti-la igual.
+/// `events_author`: só as mensagens com autor (ADR 0114), que são poucas: achar as de uma conversa em outras tarefas não lê o log
+/// delas. `events_tool_calls`: só as chamadas de ferramenta, com tudo o que [`Store::tool_usage`] usa delas.
+///
+/// As condições não interpretam o JSON, para o índice nascer rápido num log grande; a consulta precisa repeti-las iguais. Elas
+/// aceitam um evento que só cita o trecho: o tipo vai no segundo índice para a consulta o conferir sem ler a linha.
 pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch(
-        "CREATE INDEX IF NOT EXISTS events_author ON events(json_extract(data, '$.author.task')) WHERE instr(data, '\"author\":{') > 0;",
+        "CREATE INDEX IF NOT EXISTS events_author ON events(json_extract(data, '$.author.task')) WHERE instr(data, '\"author\":{') > 0;
+         CREATE INDEX IF NOT EXISTS events_tool_calls ON events(task_id, json_extract(data, '$.name'), json_extract(data, '$.type'))
+             WHERE instr(data, '\"type\":\"tool_call\"') > 0;",
     )?;
     Ok(())
 }

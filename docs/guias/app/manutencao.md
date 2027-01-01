@@ -26,6 +26,20 @@ A exclusão também remove subtarefas e worktrees associadas.
 - Na CLI: `av prune -d 30` (`-n` só conta). A limpeza automática do daemon é `AV_PRUNE_DAYS` (ver
   [Ambiente](../../referencia/ambiente.md)).
 
+## Encurtar o detalhe das tarefas antigas
+
+Para diminuir o banco sem perder conversas, use **Detalhe das ferramentas nas tarefas antigas**. Cada saída de ferramenta e cada arquivo
+escrito pelo agent ficam com os primeiros 2.000 caracteres. Mensagens, respostas, perguntas, plano, diffs, imagens, custo e busca ficam como estão, e a
+conversa continua dizendo o tamanho original. Os arquivos do projeto não mudam, mas o de uma worktree descartada ou de uma pasta temporária
+pode só existir no histórico. **Não tem volta.**
+
+- **Encurtar sozinho** nasce desligado. Com 30, 90 ou 180 dias, o daemon encurta as tarefas paradas há mais que isso ao subir e depois uma vez por
+  dia. Ao ligar, a primeira passada vem até um dia depois, ou quando o daemon reiniciar.
+- **Encurtar agora** faz na hora: escolha a idade, clique em **Contar** e confira quantas tarefas e quanto espaço. Só o botão **Encurtar** muda algo.
+
+Vale também para as tarefas que aguardam revisão, porque o trabalho delas está na worktree. As que estão na fila, rodando ou abertas no terminal nunca são
+tocadas.
+
 ## Presets, bots e configurações
 
 **Presets, bots e configurações** exporta os presets, as configurações dos projetos, os

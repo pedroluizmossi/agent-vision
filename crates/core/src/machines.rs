@@ -1,4 +1,4 @@
-//! Outras máquinas (ADR 0119): a identidade deste daemon e o que o banco guarda da ligação. **Sem rede e sem segredo**: quem liga,
+//! Outras máquinas (ADR 0121): a identidade deste daemon e o que o banco guarda da ligação. **Sem rede e sem segredo**: quem liga,
 //! atende e guarda o token é o daemon (`av-daemon`, `machines/`); aqui só entram hashes, a impressão do certificado e onde o segredo ficou.
 //!
 //! # Identidade

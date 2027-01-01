@@ -56,7 +56,7 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
 - `plugins/local.rs` + `plugins/cli.rs` (ADR 0074): os pedidos `server/*` e `cli/run`, **só dos oficiais**: o servidor do próprio usuário
   e a CLI dele (ai-memory e Code Index). O plugin recebe o endereço, nunca o token, e a pasta é a que o daemon pôs no contexto. O que
   sabe de cada serviço fica no plugin: **nada de `if` por id no daemon, no core ou no app**.
-- `machines/` + `routes/machines.rs` (ADR 0119, com `av_core::machines`): a ligação com outros computadores. **É a única porta aberta à rede, à parte da API e
+- `machines/` + `routes/machines.rs` (ADR 0121, com `av_core::machines`): a ligação com outros computadores. **É a única porta aberta à rede, à parte da API e
   desligada por padrão**: nenhum token de uma vale na outra, o certificado é conferido pela impressão antes de qualquer segredo sair, e a máquina só responde
   métodos de uma lista. Regras no `//!`.
 - `plugins/programs.rs`: o programa que um oficial deixa aberto (`process/*`, o Chrome do Navegador). **Só existe dentro da sessão do plugin.**
@@ -65,6 +65,8 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
 
 - `launch.rs` (ADR 0112): abrir o daemon como processo próprio, para a CLI (solto) e o app (pelo systemd do usuário, se houver). **Quem o abre não pode levá-lo
   junto ao sair, e ele não herda nada de quem o abriu além do ambiente.**
+- `av_cli.rs` (ADR 0119): o `av` que as CLIs abrem. O daemon do app mantém uma cópia do que veio no pacote, e **ninguém abre o da pasta do app**, que o
+  instalador precisa trocar. Um binário só toma o lugar do outro depois de rodar.
 - `logging.rs` + `logging/`: o log em arquivo do daemon e do app, a leitura dele e o registro dos pedidos recusados. **Mensagem da
   conversa, conteúdo de arquivo e a busca de um pedido nunca vão para o log**; texto que vem de uma CLI passa por `redaction::redact` antes.
 - `editor.rs`: só abre pastas de tarefas e projetos que o daemon conhece, nunca um caminho vindo do cliente.

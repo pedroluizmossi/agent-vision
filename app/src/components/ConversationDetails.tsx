@@ -11,6 +11,7 @@ import { FolderIcon, ChartPieIcon, XIcon } from "lucide-react";
 import type { TaskWorktree } from "@/api";
 import type { AgentFolder } from "@/bindings/core";
 import { cx } from "@/lib/cx";
+import { scaleOf } from "@/lib/scale";
 import type { LedOrchestration } from "@/lib/led-orchestrations";
 import { ChatServers } from "./ChatServers";
 import { PluginTaskDetails, useContributions } from "./PluginSurfaces";
@@ -33,6 +34,7 @@ export function DetailsPanel({ id, label, closeLabel, onClose, width, resize, se
   const settings = useUserSettings();
   const update = useUpdateUserSettings();
   const [preview, setPreview] = useState<number>();
+  const scale = useRef(1);
   const start = useRef<number | null>(null);
   const { value, clamp, save } = resize ?? { value: settings.detailWidth, clamp: detailWidth, save: (next: number) => update({ detailWidth: next }) };
   const size = preview ?? value;
@@ -41,7 +43,7 @@ export function DetailsPanel({ id, label, closeLabel, onClose, width, resize, se
     <aside id={id} data-dragging={preview !== undefined ? "" : undefined} data-density={settings.detailDensity} data-reduce-motion={settings.detailMotion}
       style={width ? undefined : { width: size }} aria-label={label} className={cx(
       "av-details border-line absolute inset-y-0 end-0 z-10 flex flex-col border-s shadow-lg lg:relative lg:shadow-none",
-      width ?? "max-w-full lg:max-w-[max(280px,60%)]",
+      width ?? "max-w-full lg:max-w-[max(calc(280px/var(--av-pane-zoom,1)),60%)]",
     )}>
       {/* Não é o `Resizable`: em tela estreita o painel flutua sobre a conversa, sem um vizinho para dividir o espaço. */}
       {!width && <div role="separator" tabIndex={0} aria-orientation="vertical" aria-controls={id}
@@ -56,10 +58,12 @@ export function DetailsPanel({ id, label, closeLabel, onClose, width, resize, se
         }}
         onPointerDown={e => {
           if (e.button !== 0) return;
-          start.current = e.clientX + e.currentTarget.parentElement!.getBoundingClientRect().width;
+          const aside = e.currentTarget.parentElement!;
+          scale.current = scaleOf(aside);
+          start.current = e.clientX + aside.getBoundingClientRect().width;
           e.currentTarget.setPointerCapture(e.pointerId);
         }}
-        onPointerMove={e => { if (start.current !== null) setPreview(clamp(start.current - e.clientX)); }}
+        onPointerMove={e => { if (start.current !== null) setPreview(clamp((start.current - e.clientX) / scale.current)); }}
         onLostPointerCapture={() => {
           if (preview !== undefined) save(preview);
           setPreview(undefined);

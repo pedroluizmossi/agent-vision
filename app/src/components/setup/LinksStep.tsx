@@ -2,13 +2,13 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { DownloadIcon } from "lucide-react";
-import { CliLinksBlock } from "@/components/settings/CliLinksBlock";
 import { ConnectionImportDialog } from "@/components/settings/ConnectionsPanel";
 import { ToolsSection } from "@/components/settings/system/SystemAgents";
 import { useConnections } from "@/lib/connections";
+import { CliLinksSetup } from "./CliLinksSetup";
 
 /**
- * Passo 4, opcional: as mesmas peças das Configurações. Ligar as CLIs, importar os servidores MCP delas e o
+ * Passo 5, opcional: ligar as CLIs, importar os servidores MCP delas e o
  * estado das CLIs que guardam o login dos provedores; nada muda sem um clique.
  */
 export function LinksStep() {
@@ -18,7 +18,7 @@ export function LinksStep() {
   const count = connections.data?.length ?? 0;
   return (
     <div className="flex flex-col gap-4">
-      <CliLinksBlock />
+      <CliLinksSetup />
       <section aria-labelledby="setup-links-import" className="border-line flex flex-col gap-2 rounded-lg border p-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-0.5">

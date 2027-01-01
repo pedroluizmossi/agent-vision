@@ -204,6 +204,69 @@ test("o × fecha uma das telas juntas que um layout antigo tinha levado para out
   await closeSecond();
 });
 
+const paneZoom = (text: string) => screen.getByText(text).closest<HTMLElement>("[data-zoom-pane]")!.style.getPropertyValue("--av-pane-zoom") || "1";
+
+test("cada tela de plugin tem o próprio tamanho, e o botão volta ao normal", async () => {
+  await openWindow(true);
+  fireEvent.contextMenu(button("dois"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Mostrar junto com a que está aberta" }));
+  expect(await screen.findByText("Conteúdo dois")).toBeTruthy();
+  const first = screen.getByText("Conteúdo um");
+  fireEvent.wheel(first, { deltaY: -100, ctrlKey: true });
+  fireEvent.wheel(first, { deltaY: -100, ctrlKey: true });
+  fireEvent.wheel(screen.getByText("Conteúdo dois"), { deltaY: 100, ctrlKey: true });
+  expect([paneZoom("Conteúdo um"), paneZoom("Conteúdo dois")]).toEqual(["1.2", "0.9"]);
+  expect(screen.getByText("Conteúdo um")).toBe(first);
+  fireEvent.click(screen.getByRole("button", { name: "Em 120%. Voltar ao tamanho normal" }));
+  expect([paneZoom("Conteúdo um"), paneZoom("Conteúdo dois")]).toEqual(["1", "0.9"]);
+  expect(screen.queryByRole("button", { name: /Em 120%/ })).toBeNull();
+});
+
+test("com uma tela só, a linha do zoom aparece só fora de 100% e o corpo não remonta", async () => {
+  const view = within(await openWindow(true));
+  const text = view.getByText("Conteúdo um");
+  const body = text.closest<HTMLElement>("[id$='-body']")!;
+  expect(body.previousElementSibling).toBeNull();
+  expect(view.queryByRole("button", { name: /Voltar ao tamanho normal/ })).toBeNull();
+  fireEvent.wheel(text, { deltaY: -100, ctrlKey: true });
+  expect(view.getByRole("button", { name: "Em 110%. Voltar ao tamanho normal" })).toBeTruthy();
+  expect(body.previousElementSibling).not.toBeNull();
+  expect(paneZoom("Conteúdo um")).toBe("1.1");
+  expect(view.getByText("Conteúdo um")).toBe(text);
+  expect(text.closest<HTMLElement>("[id$='-body']")).toBe(body);
+  fireEvent.click(view.getByRole("button", { name: "Em 110%. Voltar ao tamanho normal" }));
+  expect(view.queryByRole("button", { name: /Voltar ao tamanho normal/ })).toBeNull();
+  expect(body.previousElementSibling).toBeNull();
+  expect(view.getByText("Conteúdo um")).toBe(text);
+  expect(text.closest<HTMLElement>("[id$='-body']")).toBe(body);
+});
+
+test("o Navegador não tem área de zoom na janela nem na rota", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", toolWindowStripes: true }));
+  const browser = plugin("navegador");
+  browser.actions![0]!.native_browser = true;
+  browser.actions![0]!.navigation = true;
+  vi.spyOn(api, "plugins").mockResolvedValue([browser]);
+  vi.spyOn(api, "pluginAction").mockImplementation(async (id) => ({ text: `Conteúdo ${id}`, fields: {} }));
+  renderApp();
+  await screen.findByRole("link", { name: /Tela navegador/ });
+  act(() => toolWindows.show("plugins"));
+  const inWindow = await screen.findByText("Conteúdo navegador");
+  expect(inWindow.closest("[data-zoom-pane]")).toBeNull();
+  fireEvent.wheel(inWindow, { deltaY: -100, ctrlKey: true });
+  expect(inWindow.closest("[data-zoom-pane]")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Voltar ao tamanho normal/ })).toBeNull();
+
+  act(() => toolWindows.hide("plugins"));
+  await waitFor(() => expect(screen.queryByText("Conteúdo navegador")).toBeNull());
+  fireEvent.click(await screen.findByRole("link", { name: /Tela navegador/ }));
+  const onRoute = await screen.findByText("Conteúdo navegador");
+  expect(onRoute.closest("[data-zoom-pane]")).toBeNull();
+  fireEvent.wheel(onRoute, { deltaY: -100, ctrlKey: true });
+  expect(onRoute.closest("[data-zoom-pane]")).toBeNull();
+});
+
 test("o × fecha uma das telas juntas embaixo depois de restaurar o layout padrão", async () => {
   const layout = defaultLayout();
   await openSaved({

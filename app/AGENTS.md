@@ -74,7 +74,7 @@ comando novo pode atendê-la** (o `only_ui` no `main.rs` e a capacidade por webv
 (`open_url`) abre só `https://` (e `http://` em host local).
 
 `pnpm tauri` passa por `scripts/tauri.mjs`, que impede o build do AppImage de tomar o display X11 da sessão
-(`scripts/xvfb.mjs`). Não chame a CLI do Tauri por fora dele para empacotar.
+(`scripts/xvfb.mjs`) e compila o `av` que vai nos pacotes (`scripts/sidecar.mjs`, ADR 0119). Não chame a CLI do Tauri por fora dele para empacotar.
 
 ## Preferências do app
 

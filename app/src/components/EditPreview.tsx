@@ -76,7 +76,11 @@ export function ToolEdit({ preview, collapsed = false, bare = false }: {
           language={write ? languageOf(preview.path) : "diff"}
         />
       </div>
-      {preview.cut && <p className="text-muted-fg text-xs">{t("transcript.edit.cut")}</p>}
+      {preview.cut && (
+        <p className="text-muted-fg text-xs">
+          {preview.stored == null ? t("transcript.edit.cut") : t("transcript.edit.stored", { count: preview.stored })}
+        </p>
+      )}
     </>
   );
   if (bare) return <div className="flex flex-col gap-1">{body}</div>;

@@ -9,19 +9,26 @@ use crate::estimate::EstimateSample;
 use crate::model::{HourActivity, Task, ToolUsage};
 use super::{SUCCEEDED, Store, StoreFilter, agent_of, json_rows};
 
+/// A consulta de [`Store::tool_usage`]. As chamadas saem só do índice `events_tool_calls` (`store/events.rs`), e por isso são
+/// separadas antes de agrupar: no `GROUP BY` direto, o SQLite leva a linha inteira do evento para a ordenação.
+pub(super) const TOOL_USAGE: &str = "WITH calls AS MATERIALIZED (
+         SELECT e.task_id AS task, json_extract(e.data, '$.name') AS tool
+         FROM tasks t JOIN events e ON e.task_id = t.id
+         WHERE t.created_at >= ?1 AND instr(e.data, '\"type\":\"tool_call\"') > 0 AND json_extract(e.data, '$.type') = 'tool_call'
+     ), per_task AS (
+         SELECT task, tool, COUNT(*) AS calls FROM calls GROUP BY task, tool
+     )
+     SELECT json_extract(t.data, '$.agent'), p.tool, SUM(p.calls), COUNT(*)
+     FROM per_task p JOIN tasks t ON t.id = p.task
+     GROUP BY 1, 2
+     ORDER BY 3 DESC, 2
+     LIMIT ?2";
+
 impl Store {
-    /// Contagem por status do que o filtro deixa passar; o `status` do filtro é ignorado.
     /// Chamadas de ferramenta por agent nas tarefas criadas a partir de `since`, das mais usadas.
     pub fn tool_usage(&self, since: DateTime<Utc>, limit: usize) -> anyhow::Result<Vec<ToolUsage>> {
         let conn = self.read();
-        let mut stmt = conn.prepare(
-            "SELECT json_extract(t.data, '$.agent'), json_extract(e.data, '$.name'), COUNT(*), COUNT(DISTINCT e.task_id)
-             FROM events e JOIN tasks t ON t.id = e.task_id
-             WHERE json_extract(e.data, '$.type') = 'tool_call' AND t.created_at >= ?1
-             GROUP BY 1, 2
-             ORDER BY 3 DESC, 2
-             LIMIT ?2",
-        )?;
+        let mut stmt = conn.prepare(TOOL_USAGE)?;
         let rows = stmt.query_map(params![since.to_rfc3339(), limit as i64], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?))
         })?;

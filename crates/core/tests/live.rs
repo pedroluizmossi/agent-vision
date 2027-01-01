@@ -5,7 +5,8 @@
 //! A pasta de controle guarda o que a CLI viu: `opens` (uma linha por processo, com os argumentos), `messages`,
 //! `controls`, `token` e `exits`. O comportamento sai do texto da mensagem: `espera` segura o turno até o arquivo
 //! `go` (ou o `interrupt`), `segundo-plano` deixa um comando vivo até `bg-done` (ou o `stop_task`) e `tarde` abre,
-//! depois do `result`, um turno sem mensagem quando aparece `tarde-go`. Com `recusar`, o `initialize` falha. Sem
+//! depois do `result`, um turno sem mensagem quando aparece `tarde-go`. `solta` escreve, depois do turno e sem abrir outro, a linha que
+//! aparecer em `solta-go`. Com `recusar`, o `initialize` falha. Sem
 //! `--input-format`, ela roda como no modo por turno.
 //!
 //! Pedido de ferramenta: `pede` faz a CLI chamar o Bash e mandar um `can_use_tool`; a resposta do host (sempre uma
@@ -223,6 +224,7 @@ turn() {
   say '{"type":"system","subtype":"session_state_changed","state":"idle"}'
   rm -f "$st/turning"
   case "$2" in *tarde*) late & ;; esac
+  case "$2" in *solta*) { while [ ! -f "$ctl/solta-go" ]; do pause 0.02; done; cat "$ctl/solta-go"; } & ;; esac
 }
 reply() { say '{"type":"control_response","response":{"subtype":"success","request_id":"'"$1"'","response":'"$2"'}}'; }
 while IFS= read -r line; do
@@ -399,6 +401,34 @@ async fn wait(ok: impl Fn() -> bool) {
     })
     .await
     .expect("a condição não chegou a tempo");
+}
+
+/// O arquivo que o agent escreve fica inteiro no histórico (ADR 0120), também quando a chamada chega sem turno.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn arquivo_grande_da_saida_atrasada_fica_inteiro_ao_vivo_e_no_banco() {
+    let s = Live::new(limits(4));
+    let id = s.submit("solta");
+    s.settled(id).await;
+    let settled = s.events(id).len();
+    let mut bus = s.mgr.subscribe();
+    let content = "0123456789\n".repeat(av_core::adapters::tool_output_chars());
+    let line = serde_json::json!({ "type": "assistant", "message": { "model": "fake", "content": [
+        { "type": "tool_use", "id": "grande", "name": "Write", "input": { "file_path": "/p/a.txt", "content": content } }] } });
+    let ready = s.dir.path().join("solta-go.tmp");
+    std::fs::write(&ready, format!("{line}\n")).unwrap();
+    std::fs::rename(ready, s.dir.path().join("solta-go")).unwrap();
+
+    let whole = |kind: &EventKind| matches!(kind, EventKind::ToolCall { id: Some(call), input, full_content: None, .. } if call == "grande" && input["content"] == content);
+    wait(|| s.events(id).len() > settled).await;
+    let late = s.events(id).split_off(settled);
+    assert!(matches!(&late[..], [only] if whole(only)), "só a chamada, inteira, e nenhum turno novo: {} evento(s)", late.len());
+    assert_eq!(s.mgr.get_task(id).unwrap().turns, 1);
+    let live = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let av_core::BusMessage::TaskEvent(event) = bus.recv().await.unwrap() { break event.kind }
+        }
+    }).await.expect("o barramento não avisou");
+    assert!(whole(&live), "no barramento");
 }
 
 /// O servidor MCP que não abriu é contado na mensagem seguinte, uma vez, e o que só pede login não (ADR 0105).

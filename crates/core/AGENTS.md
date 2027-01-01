@@ -144,7 +144,7 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 - `compaction.rs` + `manager/compaction.rs` (ADR 0075): até onde a conversa cresce antes de a CLI compactar. **Só duas camadas, o valor do
   agent-vision para a CLI ou o que ela já tem**: não crie um por projeto, preset ou conversa. O que o daemon ajusta no processo além do
   pedido da tarefa (isto e o prazo do cache) vai por `adapters::Tuning`, lido uma vez por turno.
-- `machines.rs` + `manager/machines.rs` (ADR 0119): a identidade do daemon entre computadores (reinício, backup restaurado, pasta copiada) e o que o banco guarda da
+- `machines.rs` + `manager/machines.rs` (ADR 0121): a identidade do daemon entre computadores (reinício, backup restaurado, pasta copiada) e o que o banco guarda da
   ligação. **Sem rede e sem segredo**: só hashes e onde o segredo ficou.
 - `awake.rs` + `manager/awake.rs`: o computador não dorme com um agent trabalhando. **Um pedido só ao sistema, ligado apenas pelo `serve`**, atrás
   da porta `SleepPort` (falsa nos testes), e quem trabalha sai do barramento, não do banco. O inibidor abre fora do `process::spawn` de propósito.
@@ -220,6 +220,8 @@ As tabelas estão descritas em `docs/conceitos/armazenamento.md`. O esquema e as
 
 - **Fonte da verdade:** SQLite via `rusqlite` (WAL). Uma conexão grava (`conn()`) e várias só leem (`read()`): **use `read()` em todo método que só lê.** As rotas chamam o `Manager` por `blocking` (`spawn_blocking`).
 - Toda gravação de tarefa passa por `upsert_task`, que grava o feed `task_changes` na mesma transação; nada grava `tasks` por fora.
+- `store/history.rs` + `manager/history_retention.rs` (ADR 0120): a retenção do detalhe das ferramentas. Um evento gravado só muda com `UPDATE`,
+  que não refaz o índice da busca. **Na gravação, o arquivo que o agent escreve fica inteiro**: só a retenção o corta.
 - Índices sobre expressões JSON: a consulta precisa usar a expressão idêntica à do índice para ele valer.
 - Mudanças de esquema usam `CREATE TABLE IF NOT EXISTS` no `open`. **Bancos existentes precisam continuar abrindo.**
 

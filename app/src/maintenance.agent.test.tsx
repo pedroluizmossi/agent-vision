@@ -2,9 +2,11 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type PruneReport } from "@/api";
+import { api, type HistoryRetention, type PruneReport } from "@/api";
 import { MaintenancePanel } from "@/components/MaintenancePanel";
+import { SETTINGS_PANELS } from "@/components/settings/panels";
 import i18n from "@/lib/i18n";
+import { searchSettings } from "@/lib/settings-registry";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
@@ -160,4 +162,72 @@ test("trocar as opções durante a contagem não muda o que o Apagar apaga", asy
   fireEvent.click(screen.getByRole("button", { name: "Apagar 3 tarefas" }));
   await waitFor(() => expect(prune).toHaveBeenLastCalledWith(180, false, false));
   expect(await screen.findByText(/O banco devolveu 12 MB de disco\./)).toBeTruthy();
+});
+
+/** O bloco sozinho, com a retenção do histórico do daemon em `days`, ou com a leitura que `read` der. */
+async function openRetention(days: number | null, read: Promise<HistoryRetention> = Promise.resolve({ days })) {
+  await i18n.changeLanguage("pt-BR");
+  vi.spyOn(api, "historyRetention").mockReturnValue(read);
+  render(<QueryClientProvider client={new QueryClient()}>{SETTINGS_PANELS.historyRetention!({})}</QueryClientProvider>);
+  return within(screen.getByRole("region", { name: "Detalhe das ferramentas nas tarefas antigas" }));
+}
+
+test("encurtar sozinho nasce desligado e guarda o prazo no daemon", async () => {
+  const save = vi.spyOn(api, "setHistoryRetention").mockImplementation(async (days) => ({ days }));
+  const panel = await openRetention(null);
+  const auto = panel.getByRole("combobox", { name: "Encurtar sozinho" });
+  await waitFor(() => expect(auto.textContent).toContain("Desligado"));
+  fireEvent.click(auto);
+  fireEvent.click(await screen.findByRole("option", { name: "Depois de 90 dias" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(90));
+  await waitFor(() => expect(auto.textContent).toContain("Depois de 90 dias"));
+  fireEvent.click(auto);
+  fireEvent.click(await screen.findByRole("option", { name: "Desligado" }));
+  await waitFor(() => expect(save).toHaveBeenLastCalledWith(null));
+});
+
+test("encurtar agora conta as tarefas e o espaço antes de mudar algo", async () => {
+  const run = vi.spyOn(api, "shortenHistory")
+    .mockResolvedValueOnce({ tasks: 12, bytes: 300_000_000, dry_run: true, freed_bytes: 0 })
+    .mockResolvedValueOnce({ tasks: 12, bytes: 300_000_000, dry_run: false, freed_bytes: 310_000_000 });
+  const panel = await openRetention(null);
+  expect(panel.queryByRole("button", { name: /^Encurtar/ })).toBeNull();
+  fireEvent.click(panel.getByRole("button", { name: "Contar" }));
+  expect(await panel.findByText("Paradas há mais de 30 dias: 12 tarefas, 300 MB a encurtar.")).toBeTruthy();
+  expect(run.mock.calls).toEqual([[30, true]]);
+  fireEvent.click(panel.getByRole("button", { name: "Encurtar 12 tarefas" }));
+  expect(await panel.findByText("12 tarefas encurtadas. O banco devolveu 310 MB de disco.")).toBeTruthy();
+  expect(run).toHaveBeenLastCalledWith(30, false);
+  expect(panel.queryByRole("button", { name: /^Encurtar/ })).toBeNull();
+});
+
+test("trocar o prazo depois de contar tira o botão de encurtar", async () => {
+  vi.spyOn(api, "shortenHistory").mockResolvedValue({ tasks: 1, bytes: 5_000_000, dry_run: true, freed_bytes: 0 });
+  const panel = await openRetention(null);
+  fireEvent.click(panel.getByRole("button", { name: "Contar" }));
+  expect(await panel.findByRole("button", { name: "Encurtar 1 tarefa" })).toBeTruthy();
+  fireEvent.click(panel.getByRole("combobox", { name: "Paradas há mais de" }));
+  fireEvent.click(await screen.findByRole("option", { name: "180 dias" }));
+  await waitFor(() => expect(panel.queryByRole("button", { name: /^Encurtar/ })).toBeNull());
+});
+
+test("sem a resposta do daemon, encurtar sozinho não diz que está desligado", async () => {
+  let fail!: (error: Error) => void;
+  const panel = await openRetention(null, new Promise((_, reject) => { fail = reject; }));
+  const auto = panel.getByRole("combobox", { name: "Encurtar sozinho" });
+  const unknown = () => {
+    expect(auto.textContent).not.toContain("Desligado");
+    expect(auto.matches(":disabled, [aria-disabled=true], [data-disabled]")).toBe(true);
+  };
+  unknown();
+  fail(new Error("daemon fora do ar"));
+  expect((await panel.findByRole("alert")).textContent).toBe("daemon fora do ar");
+  unknown();
+});
+
+test("a busca das Configurações acha a retenção, na página de manutenção", async () => {
+  await i18n.changeLanguage("pt-BR");
+  for (const word of ["encurtar", "retenção", "histórico", "banco", "espaço", "disco"]) {
+    expect(searchSettings(word, i18n.t).find((s) => s.id === "historyRetention"), word).toMatchObject({ kind: "panel", section: "system", topic: "maintenance" });
+  }
 });

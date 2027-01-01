@@ -320,7 +320,7 @@ A exclusão local não revoga a chave no provedor. Se houve exposição, revogue
 ### Outras máquinas
 
 [Outros computadores](../guias/outras-maquinas.md) podem ligar para este daemon (decisão
-[0119](../contribuir/decisoes/0119-a-maquina-liga-para-o-daemon-central.md)). É a única porta que se abre à rede de propósito, e só com
+[0121](../contribuir/decisoes/0121-a-maquina-liga-para-o-daemon-central.md)). É a única porta que se abre à rede de propósito, e só com
 `AV_MACHINES_ADDR`. O código fica em `crates/daemon/src/machines/`.
 
 - **Uma porta que não é a da API.** Ela só conhece a entrada pelo convite e a ligação. O token mestre não abre nada nela, e o de uma máquina

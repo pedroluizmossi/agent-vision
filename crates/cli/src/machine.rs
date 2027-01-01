@@ -1,4 +1,4 @@
-//! `av machine`: ligar outros computadores a este daemon (ADR 0119). No central: `invite`, `list`, `status <máquina>` e `remove`. Na
+//! `av machine`: ligar outros computadores a este daemon (ADR 0121). No central: `invite`, `list`, `status <máquina>` e `remove`. Na
 //! máquina: `join`, `status` e `leave`. **O convite é segredo enquanto vale**: o `join` o aceita pela entrada padrão (`-`), para ele não
 //! ficar na linha de comando, e nenhuma mensagem daqui o repete.
 
