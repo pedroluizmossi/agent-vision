@@ -251,7 +251,7 @@ if __name__ == "__main__":
 1. Instale e ligue: `av plugin install ./transcricao` e `av plugin enable transcricao`.
 2. Em **Configurações → Extensões → Plugins**, cole a chave no cartão do plugin. O daemon a põe em cada pedido a `api.openai.com`.
 
-3. Escolha **OpenAI · GPT Transcribe** em **Configurações → Conversa → Modelo do ditado**.
+3. Escolha **OpenAI · GPT Transcribe** em **Configurações → Conversa → Voz → Modelo do ditado**.
 
 Para um servidor no seu computador, tire `[[secrets]]` e `[[http]]`, troque `URL` por `http://127.0.0.1:<porta>/...` e libere `http://127.0.0.1:<porta>` em
 [Acessos e extensões](../referencia/extensoes.md#chamadas-com-credencial).

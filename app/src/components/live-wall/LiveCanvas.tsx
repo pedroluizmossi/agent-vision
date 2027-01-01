@@ -65,6 +65,10 @@ export interface LiveCanvasProps {
   teams: LiveTeam[];
   sessions: ActiveSession[];
   finished: Task[];
+  /** Os de `finished` que esperam uma resposta: têm cartão em qualquer vista. */
+  asking: ReadonlySet<string>;
+  /** Todas as tarefas: a que tinha o chat aberto e saiu das listas de cima continua no Canvas até o chat fechar. */
+  tasks: readonly Task[];
   opened: { kind: "task" | "session"; id: string } | null;
   onOpen: (opened: { kind: "task" | "session"; id: string }) => void;
   /** O agent a trazer para o meio da vista; `n` muda a cada pedido. */
@@ -79,7 +83,7 @@ export interface LiveCanvasProps {
 
 const sessionKey = (session: Pick<ActiveSession, "agent" | "id">) => nodeKey({ kind: "session", agent: session.agent, id: session.id });
 
-function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, helpers, helperLink, onHelper, stalled }: LiveCanvasProps) {
+function Canvas({ teams, sessions, finished, asking, tasks, opened, onOpen, focus, covered, helpers, helperLink, onHelper, stalled }: LiveCanvasProps) {
   const { t } = useTranslation();
   const flow = useReactFlow();
   const mode = useCostDisplay();
@@ -91,6 +95,17 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
   // Os de baixo somam o de quem está em cima, e a equipe anda junta.
   const [moved, setMoved] = useMoves(arrange);
   const trees = useCommsTrees([...teams.map(({ root }) => root.id), ...finished.map((task) => task.id)]);
+  // Onde estava o cartão que abre, fecha ou muda de tamanho: ele fica parado na tela, e os outros se arrumam em volta.
+  const places = useRef<ReadonlyMap<string, { x: number; y: number }>>(new Map());
+  const anchor = useRef<{ key: string; x: number; y: number; reveal: boolean } | null>(null);
+  // As conversas que já tiveram cartão desde que a tela abriu.
+  const [seen] = useState(() => new Set<string>());
+  const chats = useLiveChats(seen, opened?.id, (id) => {
+    const key = `task:${id}`;
+    const spot = places.current.get(key);
+    if (spot) anchor.current = { key, ...spot, reveal: !chats.isOpen(id) };
+  });
+  const { saved } = chats;
   const { cards, talks, reviews, zone } = useMemo(() => {
     const blank: Omit<CommsFlowCard, "key"> = { node: null, name: null, parent: null, depth: 1, count: 0, rounds: 0, ask: null, answer: null };
     const terminals = sessions.map((session): CommsFlowCard => ({
@@ -100,23 +115,28 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
         source: session.desktop ? "Claude Desktop" : t("live.badgeSession"),
       },
     }));
-    const zone = (view.finished ? finished : []).map((task): CommsFlowCard => ({ ...blank, key: `task:${task.id}`, node: { kind: "task", id: task.id }, name: taskName(task), depth: 0 }));
+    const ended = (task: Task): CommsFlowCard => ({ ...blank, key: `task:${task.id}`, node: { kind: "task", id: task.id }, name: taskName(task), depth: 0 });
+    // Quem lê a conversa no cartão não a perde porque o turno acabou.
+    const reading = (task: Task) => saved[task.id]?.open === true && seen.has(task.id);
+    const recent = finished.filter((task) => view.finished || asking.has(task.id) || reading(task)).map(ended);
     const main = liveFlow(teams, new Map(Object.entries(trees)), {
       open: unfolded,
       label: (done, failed) => [done > 0 && t("live.board.done", { count: done }), failed > 0 && t("live.board.failed", { count: failed })].filter(Boolean).join(" · "),
-    }, [...terminals, ...zone]);
+    }, [...terminals, ...recent]);
+    const placed = new Set([...main.cards, ...recent].map((card) => card.key));
+    const zone = [...recent, ...tasks.filter((task) => isSettled(task.status) && reading(task)).map(ended).filter((card) => !placed.has(card.key))];
     const known = new Set([...main.cards, ...terminals].map((card) => card.key));
     const subs = helpers.filter((helper) => known.has(helper.parent)).map((helper): CommsFlowCard => ({
       ...blank, key: helper.key, node: { kind: "session", agent: helper.agent, id: helper.id }, name: helper.title ?? t("session.untitled"), parent: helper.parent, depth: 3,
       live: { text: helper.text ?? t("live.noLines"), at: helper.at, active: helper.active, source: t("comms.kind.subagent") },
     }));
     return { ...main, cards: [...main.cards, ...terminals, ...subs], zone };
-  }, [teams, trees, unfolded, sessions, helpers, finished, view.finished, t]);
+  }, [teams, trees, unfolded, sessions, helpers, finished, asking, tasks, saved, seen, view.finished, t]);
 
   const names = useMemo<LaneNames>(() => {
-    const tasks = new Map([...teams.flatMap(({ root, members }) => [root, ...members.map(({ task }) => task)]), ...finished].map((task) => [task.id, task]));
+    const known = new Map([...tasks, ...teams.flatMap(({ root, members }) => [root, ...members.map(({ task }) => task)]), ...finished].map((task) => [task.id, task]));
     const byHelper = new Map(helpers.map((helper) => [helper.id, helper]));
-    const task = (node: NodeRef) => (node.kind === "task" ? tasks.get(node.id) ?? null : null);
+    const task = (node: NodeRef) => (node.kind === "task" ? known.get(node.id) ?? null : null);
     return {
       current: NOBODY,
       title: () => null,
@@ -126,7 +146,7 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
         ? (byHelper.has(node.id) ? helperLink(byHelper.get(node.id)!) : <Link to="/sessions/$agent/$sessionId" params={{ agent: node.agent, sessionId: node.id }} />)
         : <Link to={conversationRoute(task(node) ?? { parent_id: null })} params={{ taskId: node.id }} />,
     };
-  }, [teams, finished, helpers, helperLink]);
+  }, [teams, finished, tasks, helpers, helperLink]);
 
   const rows = useMemo(() => fieldRows(view), [view]);
   const all = useMemo(() => [...cards, ...zone], [cards, zone]);
@@ -134,15 +154,7 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
   const closed = useMemo(() => new Map(all.map((card) => [card.key, lookHeight(card, card.node && names.task(card.node), rows)])), [all, names, rows]);
   // Só tarefas têm mini chat: sessão, subagente, o usuário e o resumo dos terminados não são conversas do agent-vision.
   const talking = all.flatMap((card) => (card.node?.kind === "task" && names.task(card.node)) || []);
-  // Onde estava o cartão que abre, fecha ou muda de tamanho: ele fica parado na tela, e os outros se arrumam em volta.
-  const places = useRef<ReadonlyMap<string, { x: number; y: number }>>(new Map());
-  const anchor = useRef<{ key: string; x: number; y: number; reveal: boolean } | null>(null);
-  const chats = useLiveChats(new Set(talking.map((task) => task.id)), opened?.id, (id) => {
-    const key = `task:${id}`;
-    const spot = places.current.get(key);
-    if (spot) anchor.current = { key, ...spot, reveal: !chats.isOpen(id) };
-  });
-  const { saved } = chats;
+  useEffect(() => { for (const { id } of talking) seen.add(id); });
   const grow = useMemo(() => {
     const sizes = new Map(all.flatMap(({ key, node }) => {
       if (node?.kind !== "task" || !saved[node.id]?.open) return [];
@@ -209,7 +221,11 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
   // Arrastar só muda os lugares: com o mesmo conteúdo, nenhum cartão se redesenha a cada passo do mouse.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- tudo o que `flowElements` recebe, menos `at`
   const contents = useMemo(() => new Map(placed.map(({ id, data }) => [id, data])), [all, view, talks, reviews, names, stalled, saved, grow, mode, t, selected, unfolded, helpers, opened, onOpen, onHelper]);
-  const nodes = placed.map((node) => ({ ...node, data: contents.get(node.id)! }));
+  // Cada cartão fica na ordem em que apareceu: ao mudar de ordem, o React tiraria o elemento do lugar, e o navegador zeraria a rolagem
+  // do chat dentro dele. Onde ele aparece na tela quem diz é `position`.
+  const [ranks] = useState(() => new Map<string, number>());
+  for (const { id } of placed) if (!ranks.has(id)) ranks.set(id, ranks.size);
+  const nodes = placed.map((node) => ({ ...node, data: contents.get(node.id)! })).sort((a, b) => ranks.get(a.id)! - ranks.get(b.id)!);
   const label = base.labels.map(({ id, text, x, y }): LabelNode =>
     ({ id: `label:${id}`, type: "label", position: { x, y }, data: { text }, draggable: false, selectable: false, initialWidth: CARD, initialHeight: 20 }));
 

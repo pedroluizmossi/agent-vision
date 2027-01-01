@@ -735,7 +735,7 @@ mod tests {
         mgr.inner.store.save_task(&t).unwrap();
         let text = |s: &str| s.to_owned();
         let kinds = [
-            EventKind::UserMessage { text: text("https://x/pedido.png"), attachments: Vec::new(), message_id: None, from: None, author: None },
+            EventKind::UserMessage { text: text("https://x/pedido.png"), attachments: Vec::new(), message_id: None, from: None, author: None, by_tool: false },
             EventKind::Message { text: text("sem endereço") },
             EventKind::Message { text: text("![a](https://x/a.png)\n\"fim\"") },
         ];

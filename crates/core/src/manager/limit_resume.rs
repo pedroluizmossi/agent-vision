@@ -13,6 +13,7 @@
 //! - **Uma conversa pode pedir a dela** ([`Manager::ask_limit_resume`]), com a opção geral desligada.
 //! - **Um comando em segundo plano não a perde**: a resposta falhou e a tarefa segue `running` ([`held`]). A volta é marcada ali, e na
 //!   hora a mensagem entra pela fila, sem parar o comando. Se ele acabar antes, a tarefa falha com a volta já marcada.
+//!   Se a CLI abre um turno sozinha com o fim do comando, e ele também para no limite, vale o que o usuário escolheu na pausa.
 //! - **O agendamento mora na tarefa** ([`crate::model::Task::limit_resume`]) e sobrevive ao reinício. Qualquer turno novo, reenvio,
 //!   conclusão, volta a uma mensagem anterior ou cancelamento o tira. A volta confere e envia sob a mesma trava do cancelamento.
 
@@ -147,6 +148,33 @@ impl Manager {
     pub fn cancel_limit_resume(&self, id: Uuid) -> Result<Task> {
         let _claim = self.inner.claims.lock(id);
         self.change_limit_resume(id, None)
+    }
+
+    /// Desmarca a volta e devolve a que estava marcada: o agent recomeçou a trabalhar.
+    pub(super) fn take_limit_resume(&self, id: Uuid) -> Result<Option<LimitResume>> {
+        let _claim = self.inner.claims.lock(id);
+        let before = self.get_task(id)?.limit_resume;
+        self.change_limit_resume(id, None)?;
+        Ok(before)
+    }
+
+    /// O limite recusou de novo o turno que a CLI abriu sozinha: a volta que o usuário pediu na pausa continua valendo.
+    pub(super) fn keep_asked_resume(&self, task: &mut Task, asked: LimitResume, rejected: &[UsageLimit]) {
+        if task.failure == Some(FailureKind::RateLimit) && own(task) {
+            let at = self.limit_reset(task, rejected, Utc::now()).map_or(asked.at, |at| at + spread(task.id));
+            task.limit_resume = Some(LimitResume { at, ..asked });
+        }
+    }
+
+    /// O mesmo com um comando ainda em segundo plano: grava já, sem esperar por ele.
+    pub(super) fn hold_asked_resume(&self, task: &Task, asked: LimitResume, rejected: &[UsageLimit]) {
+        let _claim = self.inner.claims.lock(task.id);
+        let mut planned = task.clone();
+        planned.limit_resume = None;
+        self.keep_asked_resume(&mut planned, asked, rejected);
+        if let Err(e) = self.change_limit_resume(task.id, planned.limit_resume) {
+            tracing::warn!(task = %task.id, "a volta depois do limite não foi marcada: {e}");
+        }
     }
 
     /// A conversa dessa sessão foi para outro agent: ela não volta a trabalhar sozinha na mesma pasta.

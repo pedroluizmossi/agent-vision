@@ -64,6 +64,11 @@ background() {
   say '{"type":"system","subtype":"background_tasks_changed","tasks":[]}'
   say '{"type":"system","subtype":"init","session_id":"sessao-viva","model":"fake"}'
   say '{"type":"assistant","message":{"model":"fake","content":[{"type":"text","text":"o segundo plano acabou"}]}}'
+  if [ -f "$ctl/volta-falha" ]; then
+    say '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":'"$(cat "$ctl/limite")"',"rateLimitType":"five_hour"}}'
+    say '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"You'"'"'ve hit your usage limit","terminal_reason":"completed","queued_turn_count":0,"origin":{"kind":"task-notification"},"total_cost_usd":0.01}'
+    return
+  fi
   say '{"type":"result","subtype":"success","is_error":false,"result":"segundo plano visto","terminal_reason":"completed","queued_turn_count":0,"origin":{"kind":"task-notification"},"total_cost_usd":0.01}'
 }
 late() {
@@ -603,6 +608,41 @@ async fn a_conversa_pede_a_volta_com_a_opcao_desligada() {
     let done = s.turns(id, 2).await;
     assert_eq!((done.status, done.limit_resume), (TaskStatus::Completed, None));
     assert!(matches!(s.mgr.ask_limit_resume(id), Err(av_core::ManagerError::Conflict(_))), "só uma parada no limite");
+}
+
+/// O comando acaba sozinho, a CLI abre um turno para comentar, e ele também para no limite: vale o que o usuário escolheu na pausa.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_que_o_usuario_escolheu_na_pausa_vale_se_o_turno_da_cli_para_no_limite_de_novo() {
+    let fails_again = |s: &Live| {
+        s.mark("volta-falha");
+        s.mark("bg-done");
+    };
+    // Pediu a volta, com a opção geral desligada.
+    let (s, id) = held_by_limit(false).await;
+    let asked = s.mgr.ask_limit_resume(id).unwrap().limit_resume.unwrap();
+    fails_again(&s);
+    let failed = s.settled(id).await;
+    assert_eq!((failed.status, failed.limit_resume.as_ref()), (TaskStatus::Failed, Some(&asked)));
+    assert_eq!(s.mgr.resume_limited(asked.at), 1);
+    s.turns(id, 2).await;
+
+    // Cancelou a volta, com a opção ligada.
+    let (s, id) = held_by_limit(true).await;
+    s.mgr.cancel_limit_resume(id).unwrap();
+    fails_again(&s);
+    let failed = s.settled(id).await;
+    assert_eq!((failed.status, failed.limit_resume), (TaskStatus::Failed, None));
+
+    // Continuou com outro agent: a conversa antiga não volta para a mesma pasta.
+    let (s, id) = held_by_limit(true).await;
+    s.mgr.cancel_session_resume(AgentKind::ClaudeCode, "sessao-viva");
+    fails_again(&s);
+    assert_eq!(s.settled(id).await.limit_resume, None);
+
+    // Não mexeu em nada: a volta é marcada como sempre.
+    let (s, id) = held_by_limit(true).await;
+    fails_again(&s);
+    assert!(s.settled(id).await.limit_resume.is_some_and(|resume| !resume.asked));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -2703,6 +2743,19 @@ async fn a_mensagem_do_assistente_entra_no_turno_de_uma_tarefa_rodando() {
         assert_eq!(read.contains("O usuário aprovou o envio"), !own, "{read}");
         assistant_got(&s, chat, id, own).await;
     }
+}
+
+/// A resposta falhou e só o comando segue rodando: a fila espera o usuário, e o assistente não diz que a mensagem será lida.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_mensagem_do_assistente_espera_na_fila_de_uma_tarefa_que_falhou() {
+    let s = Live::new(limits(4));
+    let chat = assistant(&s).await;
+    let id = assistant_target(&s, chat, false, "segundo-plano sem-cota").await;
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background) && t.failure.is_some()).await;
+    let sent = assistant_message(&s, chat, id, "olha isto").await;
+    assert_eq!(sent["delivery"], "queued", "{sent}");
+    assert!(sent["note"].as_str().unwrap().contains("falhou"), "{sent}");
+    assert_eq!(s.mgr.get_task(id).unwrap().queue.len(), 1);
 }
 
 /// O caso do relato: a resposta já saiu, e o chat segue rodando por um servidor em segundo plano.

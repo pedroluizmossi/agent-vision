@@ -321,7 +321,7 @@ impl Manager {
             for event in events {
                 let at = event.at().unwrap_or_else(Utc::now);
                 let kind = match event.kind().clone() {
-                    ConversationKind::UserMessage { text } => EventKind::UserMessage { text, attachments: Vec::new(), message_id: None, from: None, author: None },
+                    ConversationKind::UserMessage { text } => EventKind::UserMessage { text, attachments: Vec::new(), message_id: None, from: None, author: None, by_tool: false },
                     ConversationKind::Message { text } => EventKind::Message { text },
                     ConversationKind::Thinking { text } if text.trim().is_empty() => continue,
                     ConversationKind::Thinking { text } => EventKind::Thinking { text },

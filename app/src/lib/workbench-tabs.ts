@@ -125,11 +125,14 @@ export function visibleTabs({ tabs, groups, activeKey, splitKey }: Pick<Workbenc
   return tabs.filter((t) => !t.group || !collapsed.has(t.group) || t.key === activeKey || t.key === splitKey);
 }
 
-/** No teto, sai a aba não fixada mais antiga que não está em `keep` (a que abre agora e a do painel dividido). */
-function withinLimit(tabs: WorkbenchTab[], ...keep: (string | null)[]): WorkbenchTab[] {
-  if (tabs.length <= MAX_TABS) return tabs;
-  const oldest = tabs.findIndex((t) => !t.pinned && !keep.includes(t.key));
-  return oldest === -1 ? tabs : tabs.filter((_, i) => i !== oldest);
+/**
+ * No teto, sai a aba não fixada mais antiga que não está em `keep` (a que abre agora e a do painel dividido), e ela vai para as
+ * fechadas. As de um grupo só saem quando não há outra: num recolhido, ninguém a veria sumir.
+ */
+function withinLimit(tabs: WorkbenchTab[], closed: readonly WorkbenchTab[], ...keep: (string | null)[]): Pick<WorkbenchTabsState, "tabs" | "closed"> {
+  const free = (t: WorkbenchTab) => !t.pinned && !keep.includes(t.key);
+  const oldest = tabs.length <= MAX_TABS ? undefined : tabs.find((t) => free(t) && !t.group) ?? tabs.find(free);
+  return oldest ? { tabs: tabs.filter((t) => t !== oldest), closed: pushClosed(closed, [oldest]) } : { tabs, closed };
 }
 
 function readGroups(raw: unknown): TabGroup[] {
@@ -314,7 +317,7 @@ export const workbenchTabs = {
       commit({ ...s, tabs, activeKey: key, splitKey: nextSplit });
       return;
     }
-    commit({ ...s, tabs: withinLimit([...s.tabs, { key, href }], key, s.splitKey), activeKey: key });
+    commit({ ...s, ...withinLimit([...s.tabs, { key, href }], s.closed, key, s.splitKey), activeKey: key });
   },
 
   /** A tela da aba ativa virou outra (a sessão que passou a ser um chat): a aba segue com o endereço novo, no lugar dela. */
@@ -465,10 +468,30 @@ export const workbenchTabs = {
     commit({ ...s, tabs: rest });
   },
 
-  /** Troca a aba de lugar com a vizinha do mesmo grupo (fixadas ou não). `false` se ela já está na ponta. */
+  /**
+   * Troca a aba de lugar com a vizinha do mesmo grupo (fixadas ou não). `false` se ela já está na ponta. Um grupo recolhido é uma
+   * peça só: a aba passa por ele inteiro, e a que está à vista dentro dele o leva junto.
+   */
   shift(key: string, delta: 1 | -1): boolean {
-    const target = shiftTarget(visibleTabs(current()), key, delta);
+    const s = current();
+    const target = shiftTarget(visibleTabs(s), key, delta);
     if (!target) return false;
+    const shut = (id: string | undefined) => id !== undefined && s.groups.some((g) => g.id === id && g.collapsed);
+    const from = s.tabs.findIndex((t) => t.key === key);
+    const tab = s.tabs[from]!;
+    if (shut(tab.group) && s.tabs.find((t) => t.key === target)!.group !== tab.group) {
+      workbenchTabs.shiftGroup(tab.group!, delta);
+      return true;
+    }
+    const passed = s.tabs[from + delta]?.group;
+    if (passed !== tab.group && shut(passed)) {
+      const tabs = s.tabs.filter((t) => t.key !== key);
+      const at = delta === 1 ? tabs.findLastIndex((t) => t.group === passed) + 1 : tabs.findIndex((t) => t.group === passed);
+      tabs.splice(at, 0, tab);
+      tabs[at] = plain(tab, groupAt(tabs, at));
+      commit({ ...s, tabs });
+      return true;
+    }
     workbenchTabs.move(key, target);
     return true;
   },
@@ -496,8 +519,7 @@ export const workbenchTabs = {
     }
     const restored = plain(last, last.group);
     const reopened = last.group ? placeAfter(s.tabs, last.group, restored) : [...s.tabs, restored];
-    const tabs = withinLimit(reopened, restored.key, s.splitKey);
-    commit({ ...s, tabs, activeKey: restored.key, splitKey: s.splitKey, closed });
+    commit({ ...s, ...withinLimit(reopened, closed, restored.key, s.splitKey), activeKey: restored.key, splitKey: s.splitKey });
     return restored;
   },
 

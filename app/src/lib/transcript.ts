@@ -206,6 +206,10 @@ export function createTranscript() {
         running = e.status === "running";
         break;
       case "user_message":
+        // Lida por uma ferramenta, ela não é uma mensagem na conversa da CLI.
+        if (e.by_tool) return;
+        standing.push(e.seq);
+        break;
       case "delivery":
       case "watched":
       case "panel_refused":

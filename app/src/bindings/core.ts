@@ -1324,7 +1324,11 @@ from?: string,
 /**
  * Quem a escreveu, se não foi o usuário nem quem delegou a tarefa. Ausente nas de antes da ADR 0114: não se sabe.
  */
-author?: MessageAuthor, } | { "type": "turn_notes", notes: Array<TurnNote>, } | { "type": "rewound", to: number, 
+author?: MessageAuthor, 
+/**
+ * O agent a leu por uma ferramenta (a resposta a uma pergunta dele): na conversa da CLI ela não é uma mensagem.
+ */
+by_tool?: boolean, } | { "type": "turn_notes", notes: Array<TurnNote>, } | { "type": "rewound", to: number, 
 /**
  * Os arquivos que voltaram junto.
  */
@@ -4153,7 +4157,11 @@ from?: string,
 /**
  * Quem a escreveu, se não foi o usuário nem quem delegou a tarefa. Ausente nas de antes da ADR 0114: não se sabe.
  */
-author?: MessageAuthor, } | { "type": "turn_notes", notes: Array<TurnNote>, } | { "type": "rewound", to: number, 
+author?: MessageAuthor, 
+/**
+ * O agent a leu por uma ferramenta (a resposta a uma pergunta dele): na conversa da CLI ela não é uma mensagem.
+ */
+by_tool?: boolean, } | { "type": "turn_notes", notes: Array<TurnNote>, } | { "type": "rewound", to: number, 
 /**
  * Os arquivos que voltaram junto.
  */

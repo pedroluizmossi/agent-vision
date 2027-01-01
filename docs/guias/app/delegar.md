@@ -59,7 +59,7 @@ O diálogo abre curto: projeto, **Modo**, instruções e anexos. O modo preenche
 - **Opções** guarda o resto (preset, item, critérios, agent, execução, ferramentas, limites e prévia), com um
   resumo numa linha. Fechar não perde nada do que foi escolhido. Ela abre expandida ao editar e reenviar ou partir
   de um item. O que impede o envio aparece mesmo com ela fechada.
-- Em **Configurações → Delegação**, **Modo padrão do Delegar** escolhe com qual ele abre (**Nenhum** fica com
+- Em **Configurações → Trabalho → Delegação**, **Modo padrão do Delegar** escolhe com qual ele abre (**Nenhum** fica com
   os seus padrões; padrão), **Isolar as tarefas numa worktree** decide se ele começa com a worktree ligada, e
   **Abrir o Delegar com as Opções expandidas** pula o resumo. Mudar a chave da worktree no Delegar vale só
   para aquele pedido. O modo padrão não vale em projeto com preset ou worktree nos próprios padrões.
@@ -67,7 +67,7 @@ O diálogo abre curto: projeto, **Modo**, instruções e anexos. O modo preenche
 ## Padrões
 
 - A CLI padrão fica em **Configurações → CLIs** e a autonomia em
-  **Configurações → Autonomia e permissões**. Os níveis estão em
+  **Configurações → Trabalho → Delegação**. Os níveis estão em
   [Autonomia](../../referencia/autonomia.md).
 - **Configurações → CLIs** → página da CLI → **Modelo padrão** escolhe o modelo que o Delegar já deixa
   preenchido para cada CLI; vazio usa o padrão da própria CLI. O agent e o modelo padrão ficam no daemon e valem também
@@ -140,14 +140,14 @@ A decisão está no [ADR 0108](../../contribuir/decisoes/0108-preferencias-em-to
   aparece; o critério está em [Custos e limites](../../conceitos/custos-e-limites.md#estimativa-antes-de-delegar).
 - Se o prompt repete uma tarefa do mesmo projeto que está na fila, rodando ou foi concluída nas
   últimas 24 h, um aviso com link para ela aparece acima do botão, sem impedir o envio. Desligue em
-  **Configurações → Delegação → Avisar de pedido repetido no Delegar**.
+  **Configurações → Trabalho → Delegação → Avisar de pedido repetido no Delegar**.
 - Se a tarefa vai escrever direto na pasta e outra tarefa ativa já escreve nela sem worktree, um aviso com
   link para a outra aparece, sem impedir o envio.
 - Com o [daemon embutido](../../comecar/daemon-e-app.md#daemon-embutido-no-app) (a reserva que roda dentro do
   app e termina com ele), uma linha no rodapé lembra que fechar o app para as tarefas. Desligue em
-  **Configurações → Delegação → Avisar no Delegar quando as tarefas param com o app**.
+  **Configurações → Trabalho → Delegação → Avisar no Delegar quando as tarefas param com o app**.
 - O Delegar avisa quando o agent escolhido passou da porcentagem de **Avisar dos limites do plano**
-  (Configurações → Monitoramento; padrão 80%) ou já está bloqueado.
+  (Configurações → Trabalho → Acompanhamento; padrão 80%) ou já está bloqueado.
 - **O que o agent vai receber**, no fim do Delegar, pede ao daemon a prévia do envio sem criar nada: as
   instruções de sistema finais (preset, critérios de aceite e instruções do projeto), as etiquetas
   automáticas e o comando da CLI com os argumentos.
@@ -179,7 +179,7 @@ bloqueado, por exemplo), as outras seguem, e um aviso diz qual ficou de fora e p
 ### Tempo máximo
 
 **Tempo máximo** (também `av run --timeout 30m` e `timeout_secs` na API): passado esse tempo num turno,
-a CLI é encerrada e a tarefa falha com o motivo. O padrão do Delegar fica em **Configurações → Autonomia e permissões
+a CLI é encerrada e a tarefa falha com o motivo. O padrão do Delegar fica em **Configurações → Trabalho → Delegação
 → Tempo máximo padrão** (sem limite, 15 min, 30 min, 1 h ou 2 h; padrão sem limite).
 
 ### Se falhar, tentar de novo
@@ -207,7 +207,7 @@ rodar. A tela da tarefa mostra de quem ela depende. Reenviar uma tarefa encadead
 
 ## Etiquetas automáticas
 
-As regras de **Configurações → Planejamento → Etiquetas automáticas** etiquetam as tarefas já no envio:
+As regras de **Configurações → Trabalho → Planejamento e quadro → Etiquetas automáticas** etiquetam as tarefas já no envio:
 
 - Cada regra tem uma etiqueta e uma ou mais condições: o prompt contém um texto (**Prompt contém**), a
   pasta é de um projeto (**Projeto**), o agent é tal CLI (**Agent**). Todas as preenchidas precisam

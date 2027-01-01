@@ -67,6 +67,10 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         author: Option<MessageAuthor>,
+        /// O agent a leu por uma ferramenta (a resposta a uma pergunta dele): na conversa da CLI ela não é uma mensagem.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(optional, as = "Option<bool>")]
+        by_tool: bool,
     },
     /// O que o daemon contou ao agent junto da mensagem de cima (ADR 0105).
     TurnNotes {

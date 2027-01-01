@@ -60,7 +60,7 @@ const equal = (a: WorldPlot, b: WorldPlot) =>
   && a.actors.length === b.actors.length && a.actors.every((actor, i) => actor.key === b.actors[i]!.key && actor.mood === b.actors[i]!.mood && actor.task === b.actors[i]!.task)
   && a.helpers.length === b.helpers.length && a.helpers.every((helper, i) => helper.key === b.helpers[i]!.key && helper.title === b.helpers[i]!.title);
 
-function World({ teams, sessions, finished, helpers, opened, onOpen, onHelper, focus, panels, services, stalled }: Omit<LiveCanvasProps, "helperLink" | "covered"> & {
+function World({ teams, sessions, finished, helpers, opened, onOpen, onHelper, focus, panels, services, stalled }: Omit<LiveCanvasProps, "helperLink" | "covered" | "asking" | "tasks"> & {
   services: Service[];
   /** Os painéis por cima do palco, em cima à esquerda. */
   panels: RefObject<HTMLElement | null>;

@@ -5,6 +5,7 @@ import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } f
 import { useTranslation } from "react-i18next";
 import { api, ApiError, type InstalledPackage, type Localized, type PackageContent, type PackageInstall, type PackageItem, type PackagePage, type PackageRef, type StorePackage, type StoreView } from "@/api";
 import type { IconChoice, PackageArt, PackageChoice } from "@/lib/package-art";
+import { DEFAULT_MASCOT } from "@/lib/companion";
 import { classOf, isPackageItem, packageItemId, packageOf, type PackageType } from "@/lib/package-id";
 import { applyPackageThemes, saveBootTheme, themeCss, type PackageTheme } from "@/lib/package-themes";
 import { PLUGINS_KEY } from "@/lib/plugins";
@@ -64,9 +65,16 @@ export const packagePlanQuery = (wanted: Omit<PackageInstall, "replace">) => ({
   queryKey: ["package-plan", wanted], queryFn: () => api.planPackage({ ...wanted, replace: [] }), retry: false, staleTime: 0, gcTime: 0,
 });
 
-export function useRemovePackage() {
+/** `onRemoved` corre antes de a lista ser relida: uma preferência que ainda o citasse o traria de volta (`useMovedMascots`). */
+export function useRemovePackage(onRemoved: (id: string) => void) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: (id: string) => api.removePackage(id), onSuccess: () => reread(qc) });
+  return useMutation({
+    mutationFn: (id: string) => api.removePackage(id),
+    onSuccess: (_, id) => {
+      onRemoved(id);
+      return reread(qc);
+    },
+  });
 }
 
 // ---- O que um pacote tem
@@ -248,7 +256,13 @@ export function usePackageLook(saved: UserSettings) {
   const settings = useMemo(() => {
     const known = active && new Set<string>(active.flatMap((pkg) => pkg.items.map((item) => packageItemId(pkg.id, item.id))));
     // Antes de a lista chegar não dá para saber: fica como está, com o tema que o script de abertura pôs.
-    const patch = { ...(known && patchWithout(saved, (id) => !known.has(id))), ...(trial && trialPatch(trial)) };
+    const waits = known && isPackageItem(saved.companion) && !known.has(saved.companion) && isMovedPackage(packageOf(saved.companion)!);
+    const patch = {
+      ...(known && patchWithout(saved, (id) => !known.has(id))),
+      // O que foi para a loja e ainda não voltou (sem rede, ou com a procura desligada): o companheiro não some.
+      ...(waits && { companion: DEFAULT_MASCOT }),
+      ...(trial && trialPatch(trial)),
+    };
     return Object.keys(patch).length > 0 ? { ...saved, ...patch } : saved;
   }, [saved, active, trial]);
 

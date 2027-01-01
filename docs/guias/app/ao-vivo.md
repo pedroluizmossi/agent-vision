@@ -75,6 +75,7 @@ O **X**, no mesmo cartão, fecha. Você pode deixar várias abertas: todas receb
 - O cabeçalho do cartão já tem o nome e o link da conversa. Embaixo dele aparecem só o custo, o motivo da espera e **Cancelar tudo**,
   quando houver. As outras ações, como **Virar tarefa**, estão no botão direito do cabeçalho.
 - Solte um arquivo em qualquer ponto do chat: ele vai para o campo daquela conversa.
+- O cartão com o chat aberto continua no Canvas quando o turno acaba, em qualquer vista, até você fechar o chat ou sair da tela.
 - Mandar uma mensagem a quem já terminou tira o cartão de **Terminou agora**. O cartão em uso fica parado na tela, e o resto se arruma em volta.
 - Dentro do chat, a roda do mouse rola a conversa e arrastar seleciona o texto. Para mover o cartão, arraste pelo cabeçalho.
 - Com a mesma conversa aberta [ao lado](#conversa-ao-lado), o campo de mensagem fica só no painel, e o que você digitou vai junto.
@@ -142,7 +143,7 @@ Cada equipe ou sessão do terminal tem um terreno, com uma placa que diz o nome 
 - A ilha cresce com a equipe, até 12 mascotes. Passando disso, a placa mostra quantos ficaram de fora, e a Lista mostra todos. Quem
   espera por você ou tem um problema aparece antes dos outros; quem já acabou é o primeiro a sair.
 - O controle no canto troca o visual, entre **Ilha**, **Pixel art** e os que você instalou pela [Loja](loja.md); é a mesma opção de
-  Configurações → Trabalho → Monitoramento. No modo escuro, é noite. Para criar outro visual, veja
+  Configurações → Trabalho → Acompanhamento. No modo escuro, é noite. Para criar outro visual, veja
   [Pacotes visuais](../../contribuir/pacotes-visuais.md).
 
 ## Equipes
@@ -207,7 +208,7 @@ enquanto eles acabam, só no fim do próximo turno. Quando um subagent acaba, a 
 ## Sessões do terminal
 
 As sessões das CLIs mexidas há pouco entram embaixo de você no Canvas e depois das equipes na Lista, com o que fazem agora, o
-projeto e o modelo. "Há pouco" é a **Janela de sessão ativa no Ao vivo** (Configurações → Monitoramento: 1, 2, 5, 10, 15, 30
+projeto e o modelo. "Há pouco" é a **Janela de sessão ativa no Ao vivo** (Configurações → Trabalho → Acompanhamento: 1, 2, 5, 10, 15, 30
 ou 60 min; padrão 5 min). A sessão encerrada sai da tela. A sessão de uma tarefa do av não aparece à parte, porque a tarefa já
 está aqui.
 
@@ -224,7 +225,7 @@ numa tarefa ou numa sessão do terminal, com a última coisa que fizeram. Clicar
 ## Jobs e serviços
 
 - Os **jobs em segundo plano** (operações da [Atividade](atividade.md)) mostram o andamento e o botão de cancelar.
-  **Configurações → Monitoramento** desliga.
+  **Configurações → Trabalho → Acompanhamento** desliga.
 - Os **serviços com processo** mostram o estado, a porta (com link), a memória e a CPU
   ([Consumo de recursos](../../referencia/consumo-de-recursos.md)) e os botões de abrir o log na janela **Serviços**,
   reiniciar e parar. **Configurações → Serviços → Mostrar o consumo dos serviços** desliga a memória e a CPU. A janela em si

@@ -668,7 +668,7 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
           data-more-start={overflow.start ? "" : undefined}
           data-more-end={overflow.end ? "" : undefined}
           /* `pe-0.5`: a marca do grupo passa 1 px da aba arrastada, e sem a folga ela contaria como aba escondida. */
-          className="av-tab-bar flex min-w-0 scroll-px-8 border-0 items-center gap-0.5 overflow-x-auto pe-0.5"
+          className="av-tab-bar av-tab-bar-scroll flex min-w-0 scroll-px-8 border-0 items-center gap-0.5 overflow-x-auto pe-0.5"
         >
           {tabs.flatMap((tab, index) => {
             const group = groups.find((g) => g.id === tab.group);
