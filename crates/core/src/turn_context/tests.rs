@@ -8,7 +8,7 @@ fn task(turns: u32, status: &str) -> Task {
 }
 
 fn row(meter: &mut Meter) -> TurnContext {
-    meter.take(&task(1, "running"), Some(200_000), Some(160_000), None).expect("houve medida")
+    meter.take(&task(1, "running"), Some(200_000), Some(160_000)).expect("houve medida")
 }
 
 #[test]
@@ -49,7 +49,7 @@ fn depois_de_uma_compactacao_sem_medida_o_fim_fica_nulo() {
 fn sem_medida_nao_ha_linha() {
     let mut meter = Meter::default();
     meter.session("s1");
-    assert_eq!(meter.take(&task(1, "failed"), Some(200_000), None, None), None);
+    assert_eq!(meter.take(&task(1, "failed"), Some(200_000), None), None);
 }
 
 #[test]

@@ -386,13 +386,20 @@ impl LiveHandle {
     }
 
     /// Manda um pedido que não é turno e espera a resposta até `wait` ([`Cmd::Query`]).
-    pub(super) async fn query(&self, build: impl FnOnce(&str) -> String + Send + 'static, wait: Duration) -> Result<serde_json::Value, String> {
+    /// O pedido sai já na chamada, antes do que se mandar depois; só a resposta é esperada.
+    pub(super) fn query<B>(&self, build: B, wait: Duration) -> impl Future<Output = Result<serde_json::Value, String>> + Send + use<B>
+    where
+        B: FnOnce(&str) -> String + Send + 'static,
+    {
         let (tx, rx) = oneshot::channel();
-        self.cmd.send(Cmd::Query(Box::new(build), tx)).map_err(|_| "o processo já tinha fechado".to_owned())?;
-        match tokio::time::timeout(wait, rx).await {
-            Ok(Ok(outcome)) => outcome,
-            Ok(Err(_)) => Err("o processo saiu antes de responder".into()),
-            Err(_) => Err(format!("sem resposta em {} s", wait.as_secs())),
+        let sent = self.cmd.send(Cmd::Query(Box::new(build), tx)).map_err(|_| "o processo já tinha fechado".to_owned());
+        async move {
+            sent?;
+            match tokio::time::timeout(wait, rx).await {
+                Ok(Ok(outcome)) => outcome,
+                Ok(Err(_)) => Err("o processo saiu antes de responder".into()),
+                Err(_) => Err(format!("sem resposta em {} s", wait.as_secs())),
+            }
         }
     }
 

@@ -6,7 +6,7 @@ use rusqlite::named_params;
 use super::query::{FILTER, HistorySql};
 use super::*;
 use crate::model::TaskEvent;
-use crate::turn_context::{ContextHistory, ContextTask, ContextTurn, LOGGED, TurnContext, reconstruct};
+use crate::turn_context::{ContextGroup, ContextHistory, ContextTask, ContextTurn, LOGGED, TurnContext, reconstruct};
 
 /// O log de antes desta tabela já foi lido ([`Store::backfill_turn_context`]).
 const DONE: &str = "usage_context_v1";
@@ -23,15 +23,20 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
     )?)
 }
 
-/// O que pode estar na coluna `data`: a composição fica à parte, para a lista de tarefas não a ler.
-fn write(conn: &Connection, mut row: TurnContext, seq: u64, replace: bool) -> anyhow::Result<usize> {
-    let parts = row.groups.take().map(|groups| serde_json::to_string(&groups)).transpose()?;
+/// A composição fica fora daqui, na coluna `parts`: ela chega depois, e a lista de tarefas não a lê.
+fn write(conn: &Connection, row: TurnContext, seq: u64, replace: bool) -> anyhow::Result<usize> {
     let verb = if replace { "REPLACE" } else { "IGNORE" };
     Ok(conn.prepare_cached(&format!(
-        "INSERT OR {verb} INTO usage_context (task, turn, at, project, agent, model, preset, seq, data, parts)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"
+        "INSERT OR {verb} INTO usage_context (task, turn, at, project, agent, model, preset, seq, data)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"
     ))?.execute(params![row.task_id.to_string(), row.turn, row.at.timestamp_micros(), row.project.id.map(|id| id.to_string()), row.agent.as_str(),
-        row.model, row.preset_id.map(|id| id.to_string()), i64::try_from(seq)?, serde_json::to_string(&row)?, parts])?)
+        row.model, row.preset_id.map(|id| id.to_string()), i64::try_from(seq)?, serde_json::to_string(&row)?])?)
+}
+
+/// A conversa voltou ou foi compactada entre os dois eventos.
+fn rewrote(conn: &Connection, task: Uuid, from: i64, to: i64) -> anyhow::Result<bool> {
+    Ok(conn.query_row("SELECT EXISTS (SELECT 1 FROM events WHERE task_id = ?1 AND seq > ?2 AND seq <= ?3
+         AND json_extract(data,'$.type') IN ('rewound','compacted'))", params![task.to_string(), from, to], |r| r.get(0))?)
 }
 
 fn stored(conn: &Connection, task: Uuid, turn: u32) -> anyhow::Result<Option<(TurnContext, i64)>> {
@@ -102,11 +107,18 @@ impl Store {
         row.preset_id = a.preset_id;
         if let Some((old, _)) = stored(&tx, row.task_id, row.turn)? { row.follow(old); }
         if row.turn > 1 && let Some((_, from)) = stored(&tx, row.task_id, row.turn - 1)? {
-            row.rewritten |= tx.query_row::<bool, _, _>("SELECT EXISTS (SELECT 1 FROM events WHERE task_id = ?1 AND seq > ?2 AND seq <= ?3
-                 AND json_extract(data,'$.type') IN ('rewound','compacted'))", params![row.task_id.to_string(), from, i64::try_from(seq)?], |r| r.get(0))?;
+            row.rewritten |= rewrote(&tx, row.task_id, from, i64::try_from(seq)?)?;
         }
         write(&tx, row, seq, true)?;
         Ok(tx.commit()?)
+    }
+
+    /// Junta à linha do turno o que ocupava o contexto no fim dele. Sem efeito se ela foi limpa ou se outra resposta do mesmo
+    /// turno já a trocou (o `seq` mudou).
+    pub(crate) fn save_context_groups(&self, task: Uuid, turn: u32, seq: u64, groups: &[ContextGroup]) -> anyhow::Result<()> {
+        self.conn().execute("UPDATE usage_context SET parts = ?4 WHERE task = ?1 AND turn = ?2 AND seq = ?3",
+            params![task.to_string(), turn, i64::try_from(seq)?, serde_json::to_string(groups)?])?;
+        Ok(())
     }
 
     /// Refaz pelo log as linhas de antes da tabela, uma vez por banco. Cada tarefa é lida numa conexão de leitura e gravada
@@ -138,7 +150,17 @@ impl Store {
                 if purged_by(&tx, HistorySource::Tasks, a.project.id, Some(row.at), None)? { continue }
                 row.project = a.project.clone();
                 row.preset_id = a.preset_id;
-                written += write(&tx, row, seq, false)?;
+                let turn = row.turn;
+                if write(&tx, row, seq, false)? == 0 { continue }
+                written += 1;
+                // O turno seguinte pode ter acabado antes, sem esta linha para se comparar.
+                if let Some((mut next, to)) = stored(&tx, task.id, turn + 1)?
+                    && !next.rewritten && rewrote(&tx, task.id, i64::try_from(seq)?, to)?
+                {
+                    next.rewritten = true;
+                    tx.execute("UPDATE usage_context SET data = ?3 WHERE task = ?1 AND turn = ?2",
+                        params![task.id.to_string(), turn + 1, serde_json::to_string(&next)?])?;
+                }
             }
             tx.commit()?;
         }

@@ -16,8 +16,9 @@ fn save(store: &Store, task: &mut Task, turn: u32, used: &[u64]) {
     let mut meter = Meter::default();
     for used in used { meter.measured(*used); }
     let groups = vec![ContextGroup::new("skills", "Skills", 7, [("revisar".to_owned(), 7)])];
-    let row = meter.take(task, Some(1000), None, Some(groups)).unwrap();
+    let row = meter.take(task, Some(1000), None).unwrap();
     store.save_turn_context(task, row, u64::from(turn) * 10).unwrap();
+    store.save_context_groups(task.id, turn, u64::from(turn) * 10, &groups).unwrap();
 }
 
 fn old_log(store: &Store, task: &Task, ends: &[u64]) {
@@ -111,6 +112,40 @@ fn voltar_a_conversa_entre_dois_turnos_nao_parece_economia() {
     store.append_events(&[rewound.unwrap()]).unwrap();
     save(&store, &mut t, 2, &[90]);
     assert_eq!(history(&store, Some(t.id)).turns[1].break_reason, Some(ContextBreak::Rewritten));
+}
+
+#[test]
+fn o_log_antigo_que_entra_depois_do_turno_seguinte_nao_esconde_a_volta() {
+    let store = Store::in_memory().unwrap();
+    let mut t = task(&store, 1, "/a");
+    old_log(&store, &t, &[500]);
+    let status = |status| EventKind::Status { status, cancelled_by: None };
+    let rewound = serde_json::from_value(serde_json::json!({ "type": "rewound", "to": 1, "files": [] })).unwrap();
+    let later = [rewound, status(TaskStatus::Running), EventKind::Context { used: Some(90), window: Some(1000) }, status(TaskStatus::Completed)];
+    let later: Vec<_> = later.into_iter().enumerate().map(|(i, kind)| TaskEvent { task_id: t.id, seq: i as u64 + 10, ts: Utc::now(), kind }).collect();
+    store.append_events(&later).unwrap();
+    // O turno 2 acaba antes de o preenchimento chegar à tarefa: ainda não há com o que o comparar.
+    save(&store, &mut t, 2, &[90]);
+    store.save_task(&t).unwrap();
+    assert_eq!(store.backfill_turn_context().unwrap(), 1);
+    let rows = history(&store, Some(t.id)).turns;
+    assert_eq!(rows.iter().map(|t| (t.context.end, t.growth, t.break_reason)).collect::<Vec<_>>(),
+        [(Some(500), None, Some(ContextBreak::First)), (Some(90), None, Some(ContextBreak::Rewritten))]);
+    assert!(rows[1].context.groups.is_some() && !rows[1].context.reconstructed, "o resto da linha continua");
+}
+
+#[test]
+fn a_composicao_que_chega_tarde_so_entra_na_linha_que_a_pediu() {
+    let store = Store::in_memory().unwrap();
+    let mut t = task(&store, 1, "/a");
+    let late = [ContextGroup::new("messages", "Messages", 1, [])];
+    save(&store, &mut t, 1, &[100]);
+    // Outra resposta do mesmo turno já trocou a linha.
+    store.save_context_groups(t.id, 1, 9, &late).unwrap();
+    assert_eq!(history(&store, Some(t.id)).turns[0].context.groups.as_ref().unwrap()[0].name, "Skills");
+    purge(&store);
+    store.save_context_groups(t.id, 1, 10, &late).unwrap();
+    assert!(history(&store, None).tasks.is_empty(), "a linha limpa não volta");
 }
 
 #[test]

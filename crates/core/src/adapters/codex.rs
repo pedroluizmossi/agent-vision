@@ -105,7 +105,7 @@ const CODEX_IGNORED: &[&str] = &[
 
 /// Modelo, limites e tokens do fim do arquivo da sessão.
 fn codex_session(probe: &SessionProbe) -> Option<TurnExtras> {
-    crate::sessions::codex_turn(probe.codex_home.as_deref()?, &probe.session)
+    crate::sessions::codex_turn(probe.codex_home.as_deref()?, &probe.session, probe.turn_started)
 }
 
 /// A lista de tarefas que o Codex mantém (`todo_list`), inteira: o plano dele. Ele só diz feito ou não; o primeiro

@@ -358,7 +358,7 @@ impl Meter {
     }
 
     /// A linha do turno, ainda sem o que só o banco sabe (projeto e `rewritten`).
-    pub fn take(&mut self, task: &Task, window: Option<u64>, limit: Option<u64>, groups: Option<Vec<ContextGroup>>) -> Option<TurnContext> {
+    pub fn take(&mut self, task: &Task, window: Option<u64>, limit: Option<u64>) -> Option<TurnContext> {
         if !self.seen() {
             return None;
         }
@@ -373,7 +373,6 @@ impl Meter {
             limit,
             measures: Some(meter.measures),
             compactions: meter.compactions,
-            groups,
             ..blank(task, task.turns, Utc::now())
         })
     }
