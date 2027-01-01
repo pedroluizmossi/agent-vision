@@ -5,6 +5,7 @@
 //   cargo build -p av && cd app
 //   node scripts/medir-chats.mjs                         # 1, 5, 10 e 20 chats, conversas curtas e longas
 //   node scripts/medir-chats.mjs --chats 10 --longas     # um caso só (--curtas, --longas)
+//   node scripts/medir-chats.mjs --linhas 0             # sem linhas entre equipes no desenho
 //   node scripts/medir-chats.mjs --dist /tmp/antes       # um build pronto, para comparar com outra versão
 //
 // CHROME aponta o navegador, se ele não estiver no lugar de costume.
@@ -30,11 +31,24 @@ const TEXTS = [
   "Os testes do carrinho passaram. Falta conferir o caso em que o cupom zera o valor dos produtos, porque ali o frete ainda é cobrado.",
 ];
 
+const NOTICE = "Avise as conversas";
+
 /** `history` passos de uma vez, para a conversa já ter tamanho, e depois texto aos pedaços até o fim da medição. */
 async function fakeCli(history, args) {
   if (args.includes("--version")) return console.log("2.1.334 (Claude Code)");
   if (args[0] === "auth") return console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", subscriptionType: "max" }));
   if (!args.includes("-p")) return;
+  /** Chama uma ferramenta do agent-vision, como a CLI faria. */
+  const call = async (name, input) => {
+    const [{ url, headers = {} }] = Object.values(JSON.parse(args[args.indexOf("--mcp-config") + 1]).mcpServers);
+    const head = { "content-type": "application/json", accept: "application/json, text/event-stream" };
+    for (const [key, value] of Object.entries(headers)) head[key] = value.replace(/\$\{?(\w+)\}?/g, (_, variable) => process.env[variable] ?? "");
+    for (const [method, params] of [["initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "medir", version: "1" } }], ["tools/call", { name, arguments: input }]]) {
+      const response = await fetch(url, { method: "POST", headers: head, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+      head["mcp-session-id"] = response.headers.get("mcp-session-id") ?? head["mcp-session-id"] ?? "";
+      await response.text();
+    }
+  };
   const session_id = args.includes("--resume") ? args[args.indexOf("--resume") + 1] : randomUUID();
   const out = (frame) => process.stdout.write(JSON.stringify({ session_id, uuid: randomUUID(), ...frame }) + "\n");
   const usage = { input_tokens: 1200, output_tokens: 300, cache_read_input_tokens: 18000, cache_creation_input_tokens: 900 };
@@ -51,6 +65,7 @@ async function fakeCli(history, args) {
     stream({ type: "content_block_stop", index: 0 });
     stream({ type: "message_stop" });
   };
+  let writing = false;
   for await (const line of createInterface({ input: process.stdin })) {
     const frame = JSON.parse(line);
     if (frame.type === "control_request") {
@@ -62,8 +77,19 @@ async function fakeCli(history, args) {
     out({ type: "system", subtype: "init", cwd: process.cwd(), model: "claude-sonnet-5-6", permissionMode: "default", tools: [], mcp_servers: [], claude_code_version: "2.1.334" });
     out({ type: "command_lifecycle", command_uuid: id, state: "started" });
     out({ type: "user", message: frame.message, uuid: id, isReplay: true, parent_tool_use_id: null });
+    // O recado que chega no meio do turno só aparece na conversa: a escrita é uma por agent.
+    if (writing) {
+      out({ type: "command_lifecycle", command_uuid: id, state: "completed" });
+      continue;
+    }
+    writing = true;
     void (async () => {
       const text = JSON.stringify(frame.message.content);
+      // O assistente, que escreve às outras conversas: cada recado é uma linha entre equipes no desenho.
+      if (text.includes(NOTICE)) {
+        for (const [task] of text.matchAll(/[0-9a-f]{8}-[0-9a-f-]{27}/g)) await call("task_message", { id: task, text: "O frete agora vem do CEP." });
+        return out({ type: "result", subtype: "success", is_error: false, duration_ms: 1000, duration_api_ms: 900, num_turns: 1, result: "Avisei.", total_cost_usd: 0, usage, stop_reason: "end_turn" });
+      }
       for (let step = [...text].reduce((sum, char) => sum + char.charCodeAt(0), 0), done = 0; ; step += 1, done += 1) {
         const fast = done < history;
         await say(TEXTS[step % 5] + "\n\n" + TEXTS[(step + 1) % 5], fast);
@@ -89,6 +115,8 @@ const counts = (option("--chats") ?? "1,5,10,20").split(",").map(Number);
 // Cerca de 350 e de 1.100 elementos por conversa.
 const sizes = [["curtas", 4], ["longas", 28]].filter(([name]) => args.includes("--" + name) || !(args.includes("--curtas") || args.includes("--longas")));
 const TASKS = 20;
+// Linhas entre equipes: recados do assistente a estas conversas, espalhadas pelo desenho.
+const LINES = Number(option("--linhas") ?? 8);
 const chrome = [process.env.CHROME, "/opt/google/chrome/chrome", "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"].find((file) => file && existsSync(file));
 const av = path.join(process.env.CARGO_TARGET_DIR ?? path.resolve(APP, "../target"), "debug/av");
 if (!chrome) throw new Error("Chrome não encontrado: aponte em CHROME");
@@ -147,6 +175,13 @@ async function seed(history) {
   await api("POST", "/projects", { name: "Loja", path: project });
   const ids = [];
   for (let i = 1; i <= TASKS; i += 1) ids.push((await api("POST", "/tasks", { agent: "claude_code", prompt: "Parte " + i + " da loja.", cwd: project, autonomy: "full", model: "sonnet" })).id);
+  if (LINES > 0) {
+    const told = ids.filter((_, i) => i % Math.max(1, Math.floor(TASKS / LINES)) === 0).slice(0, LINES);
+    const assistant = await api("POST", "/tasks", { agent: "claude_code", prompt: NOTICE + " " + told.join(" "), cwd: project, autonomy: "full", model: "sonnet", meta: { "assistant.role": "conversation" } });
+    const asked = async () => (await api("GET", "/tasks/" + assistant.id + "/assistant/actions")).filter(({ state }) => state === "pending");
+    await waitFor("O assistente", async () => (await asked()).length === told.length);
+    for (const { id } of await asked()) await api("POST", "/tasks/" + assistant.id + "/assistant/actions/" + id, { approve: true });
+  }
   await sleep(8000 + history * 450);
   return ids;
 }
@@ -217,6 +252,7 @@ async function measure(page, ids, open) {
     const chats = [...document.querySelectorAll(chat)];
     return chats.length === open && chats.every((el) => el.querySelectorAll("*").length > 150);
   }, CHAT, open));
+  await waitFor("As linhas entre equipes", () => page.run((lines) => document.querySelectorAll(".react-flow__edge title").length === lines, LINES));
   await page.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
   await sleep(4000);
   const elements = await page.run((chat) => { const all = [...document.querySelectorAll(chat)]; return Math.round(all.reduce((sum, el) => sum + el.querySelectorAll("*").length, 0) / all.length); }, CHAT);

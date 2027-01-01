@@ -128,6 +128,15 @@ tempo, a tela caía para 28 quadros por segundo com 20 conversas curtas e 12 com
 
 As curtas têm uns 330 elementos por conversa, e as longas, uns 1.000. Uma medição varia cerca de 10% para a outra.
 
+**Com linhas entre equipes.** Com oito linhas no desenho, que desviam dos chats, e as pontas delas calculadas sem medir o cartão a cada passo do arraste:
+
+| Conversas | Chats | Quadros por segundo | Arrastar | Zoom | Digitar: mediana / p95 |
+|---|---|---|---|---|---|
+| Curtas | 10 | 59 | 59 | 60 | 17 / 29 ms |
+| Curtas | 20 | 48 | 56 | 43 | 31 / 77 ms |
+| Longas | 10 | 55 | 57 | 59 | 17 / 25 ms |
+| Longas | 20 | 41 | 27 | 41 | 40 / 168 ms |
+
 **O que não ajudou.** `content-visibility: auto` nas partes da resposta em andamento rendeu num teste com a página parada, mas não com o
 texto chegando. Tirar o desfoque, os cantos ou o minimapa também não mudou nada.
 
