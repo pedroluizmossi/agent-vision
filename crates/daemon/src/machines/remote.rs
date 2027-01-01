@@ -768,4 +768,6 @@ impl From<ManagerError> for CopyError {
 }
 
 #[cfg(test)]
+mod pair;
+#[cfg(test)]
 mod tests;

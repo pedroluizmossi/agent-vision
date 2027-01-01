@@ -144,6 +144,9 @@ pub struct Config {
     pub remote_cache_mb: u64,
     #[doc(hidden)]
     pub machines_tuning: machines::Tuning,
+    /// As CLIs dos agents. `None`: as do ambiente. Só os testes mudam.
+    #[doc(hidden)]
+    pub binaries: Option<std::collections::HashMap<av_core::AgentKind, PathBuf>>,
 }
 
 /// Intervalo padrão da indexação das sessões locais.
@@ -227,6 +230,7 @@ impl Config {
             machines_addr: machines_addr_from(std::env::var("AV_MACHINES_ADDR").ok().as_deref())?,
             remote_cache_mb: std::env::var("AV_REMOTE_CACHE_MB").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0),
             machines_tuning: Default::default(),
+            binaries: None,
         })
     }
 
@@ -260,6 +264,7 @@ impl Config {
             machines_addr: None,
             remote_cache_mb: 0,
             machines_tuning: Default::default(),
+            binaries: None,
         }
     }
 }
@@ -315,7 +320,10 @@ pub async fn serve(config: Config, shutdown: impl Future<Output = ()> + Send + '
 async fn serve_on(listener: tokio::net::TcpListener, mut config: Config, shutdown: impl Future<Output = ()> + Send + 'static) -> anyhow::Result<()> {
     // Com `AV_ADDR` na porta 0 o sistema escolhe a porta: daqui em diante (log, `/api/system`, hooks das sessões, MCP) vale a verdadeira.
     config.addr = listener.local_addr()?;
-    let manager = Manager::open_with_limits(&config.db_path, config.limits)?;
+    let manager = match config.binaries.take() {
+        Some(binaries) => Manager::open_as(&config.db_path, config.limits, binaries)?,
+        None => Manager::open_with_limits(&config.db_path, config.limits)?,
+    };
     // Antes de religar qualquer tarefa: uma CLI que sobreviveu à queda do daemon trabalharia na mesma pasta da que vai continuar.
     match manager.stop_leftovers().await {
         0 => {}

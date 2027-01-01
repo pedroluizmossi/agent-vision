@@ -126,7 +126,7 @@ impl Node {
         panic!("esperava {what}: {:#}", self.overview().await);
     }
 
-    async fn machines_addr(&self) -> SocketAddr {
+    pub(super) async fn machines_addr(&self) -> SocketAddr {
         self.until("a porta das máquinas", |o| o["listener"]["addr"].is_string()).await["listener"]["addr"].as_str().unwrap().parse().unwrap()
     }
 

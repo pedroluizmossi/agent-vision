@@ -966,10 +966,16 @@ impl Manager {
 
     /// Abre o banco com os limites da configuração do daemon.
     pub fn open_with_limits(db_path: &Path, limits: Limits) -> anyhow::Result<Self> {
+        Self::open_as(db_path, limits, env_binaries())
+    }
+
+    /// Com as CLIs escolhidas por quem abre: os testes que sobem daemons inteiros.
+    #[doc(hidden)]
+    pub fn open_as(db_path: &Path, limits: Limits, binaries: HashMap<AgentKind, PathBuf>) -> anyhow::Result<Self> {
         let worktrees = std::env::var_os("AV_WORKTREES").map(PathBuf::from).unwrap_or_else(|| {
             db_path.parent().unwrap_or(Path::new(".")).join("worktrees")
         });
-        let manager = Self::build(Store::open(db_path)?, env_binaries(), worktrees, limits)?;
+        let manager = Self::build(Store::open(db_path)?, binaries, worktrees, limits)?;
         manager.set_attachments_dir(db_path.parent().unwrap_or(Path::new(".")).join("attachments"));
         manager.set_avatars_dir(db_path.parent().unwrap_or(Path::new(".")).join("avatars"));
         let data = db_path.parent().unwrap_or(Path::new("."));
