@@ -278,16 +278,24 @@ anterior fica ao lado com o sufixo `.av-hooks-backup`.
 
 ### A skill agent-vision
 
-O `av` traz embutida uma skill que ensina a CLI a usar o MCP e a `av`: quando delegar, o ciclo até o `merge` e os
-cuidados. Ligar uma CLI a instala em `skills/agent-vision/SKILL.md` da CLI (Claude Code, na conta escolhida; Codex;
-Oh My Pi), e desligar a tira. Numa CLI já ligada, `av mcp install` só instala ou atualiza a skill.
+O `av` traz embutidas duas skills, que andam juntas:
+
+- **`agent-vision`** ensina a CLI a usar o MCP e a `av`: quando delegar, o ciclo até o `merge` e os cuidados. Ela manda
+  ignorá-la quem está dentro de uma tarefa.
+- **`agent-vision-plugin`** ensina a [escrever um plugin](escrever-um-plugin.md#pedir-a-um-agent) e deixá-lo instalado para você
+  ligar. Vale também nas conversas do agent-vision.
+
+Ligar uma CLI as instala na pasta `skills` dela (Claude Code, na conta escolhida; Codex; Oh My Pi; Antigravity), e desligar as
+tira. Numa CLI já ligada, `av mcp install` só instala ou atualiza as skills. Quem ligou a CLI antes de a segunda existir vê a
+skill como **desatualizada** até atualizar.
 
 **Configurações → Sistema** e **Configurações → Conexões** mostram, por CLI, se o MCP está ligado (e se o programa
 registrado existe) e se a skill está instalada, desatualizada ou editada, com os botões de instalar e tirar. Pela
-CLI, `av mcp clis`. Uma skill editada por você, ou que seja um link simbólico, nunca é sobrescrita nem apagada. Ela
-não aparece em **Importar das CLIs**, e manda ignorá-la quem está dentro de uma tarefa.
+CLI, `av mcp clis`. Uma skill editada por você, ou que seja um link simbólico, nunca é sobrescrita nem apagada. Elas
+não aparecem em **Importar das CLIs**.
 
-Noutra CLI com suporte a skills, grave o texto na pasta dela: `av mcp skill > <pasta>/agent-vision/SKILL.md`.
+Noutra CLI com suporte a skills, grave o texto na pasta dela: `av mcp skill > <pasta>/agent-vision/SKILL.md` e
+`av mcp skill agent-vision-plugin > <pasta>/agent-vision-plugin/SKILL.md`.
 
 ## Delegar do terminal
 

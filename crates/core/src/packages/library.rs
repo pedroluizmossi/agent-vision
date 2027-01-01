@@ -187,7 +187,7 @@ impl PresetSpec {
 
 /// Os arquivos de uma skill, pelo caminho dentro dela.
 pub(super) fn check_skill(id: &str, files: &[String]) -> Result<(), String> {
-    if !skills::valid_name(id) || id == crate::cli_skill::NAME {
+    if !skills::valid_name(id) || crate::cli_skill::reserved(id) {
         return Err("nome de skill inválido".into());
     }
     let sorted = files.is_sorted_by(|a, b| a < b);

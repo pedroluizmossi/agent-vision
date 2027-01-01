@@ -169,8 +169,9 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   no arquivo nunca é copiado.
 - `cli_link.rs`: registra `av mcp` como servidor `agent-vision` nas CLIs, só a pedido do usuário: pelo
   `mcp add` da própria CLI (também o `agy`), e no Oh My Pi pelo `mcp.json` com backup.
-- `cli_skill.rs` + `agent_vision_skill.md`: a skill embutida que ensina as CLIs a usar o MCP e a `av`. Só mexe na
-  cópia com o carimbo dela; mudou uma ferramenta ou um comando que ela cita? Atualize o texto.
+- `cli_skill.rs`: as skills embutidas, `agent_vision_skill.md` (usar o MCP e a `av`) e `agent_vision_plugin_skill.md` (escrever um
+  plugin, que vale também dentro de uma tarefa). Só mexe na cópia com o carimbo dela; mudou uma ferramenta ou um comando que elas
+  citam? Atualize o texto.
 - `jobs.rs` + `manager/jobs.rs` (ADR 0017): operações longas pedidas pelo usuário rodam como job
   (`Manager::start_job`), com a rota respondendo `202`. Operação nova desse tipo vira job em vez de inventar
   trava própria; confira o pedido antes de abrir o job e chame `check_cancelled` nos pontos seguros.
