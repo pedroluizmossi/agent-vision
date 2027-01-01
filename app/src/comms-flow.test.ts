@@ -88,7 +88,7 @@ function teams(open: Record<string, { w: number; h: number }>, moved: Record<str
     })[0];
     return crosses(pointsOf(path), boxes.values());
   });
-  return { crossing: crossing.map(({ id }) => id), edges };
+  return { crossing: crossing.map(({ id }) => id), edges, nodes };
 }
 
 test("nenhuma linha passa por um chat aberto: entre equipes, na árvore e na revisão, também ao redimensionar e arrastar", () => {
@@ -101,4 +101,11 @@ test("nenhuma linha passa por um chat aberto: entre equipes, na árvore e na rev
   const dragged = teams({ b: big, c: { w: 400, h: 1400 } }, { a4: { x: 3600, y: 200 }, c: { x: 0, y: -100 }, b1: { x: -200, y: 900 } });
   expect(dragged.crossing).toEqual([]);
   expect(dragged.edges.find((edge) => edge.id === "tree:a4")?.type).toBe("talk");
+});
+
+test("no canvas as pontas das linhas vêm com o cartão, para elas não sumirem enquanto ele é arrastado", () => {
+  const { nodes } = teams({ a: { w: 400, h: 600 } });
+  const { measured, handles } = nodes.find(({ id }) => id === "a")!;
+  expect(measured).toEqual({ width: 400, height: 600 });
+  expect(handles!.find(({ id }) => id === "bottom")).toMatchObject({ x: 200, y: 600 });
 });

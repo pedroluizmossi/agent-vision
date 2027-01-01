@@ -2,7 +2,7 @@ import { cloneElement, memo, useEffect, useMemo, useState, type CSSProperties, t
 import { useTranslation } from "react-i18next";
 import {
   Background, BackgroundVariant, BaseEdge, ConnectionMode, Handle, MarkerType, Panel, Position, ReactFlow, ReactFlowProvider, getSmoothStepPath, useReactFlow,
-  type Edge, type EdgeProps, type Node, type NodeProps,
+  type Edge, type EdgeProps, type Node, type NodeHandle, type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
 import type { TFunction } from "i18next";
@@ -361,6 +361,11 @@ interface FlowInput extends ReturnType<typeof commsFlow> {
   onSelect: (selection: Selection) => void;
 }
 
+/** As pontas das linhas de um cartão: as mesmas do `AgentCard`. */
+const handlesOf = ({ width, height }: { width: number; height: number }): NodeHandle[] => ([
+  ["top", Position.Top, width / 2, 0], ["bottom", Position.Bottom, width / 2, height], ["stem", Position.Bottom, 12, height], ["left", Position.Left, 0, height / 2], ["right", Position.Right, width, height / 2],
+] as const).map(([id, position, x, y]) => ({ id, type: "source", position, x, y, width: 0, height: 0 }));
+
 /** Os cartões e as linhas do React Flow, com cada cartão na posição de `at`. */
 export function flowElements({ cards, talks, names, reviews, selection, onSelect, narrow, width, at, movable, byState = false, avoid, stalled, chatOf, grow = sameSize, mode, t }: FlowInput & {
   narrow: boolean;
@@ -394,6 +399,8 @@ export function flowElements({ cards, talks, names, reviews, selection, onSelect
       position: at.get(card.key)!,
       initialWidth: size.width,
       initialHeight: size.height,
+      // O tamanho já é conhecido: sem isto, o React Flow mede o cartão de novo a cada passo do arraste e some com as linhas até acabar.
+      ...(movable && { measured: size, handles: handlesOf(size) }),
       draggable: movable,
       selectable: false,
       data: {
