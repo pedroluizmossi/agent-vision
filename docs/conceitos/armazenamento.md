@@ -341,6 +341,8 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   pasta, em `plugin-logs/<id>.log` ao lado do banco (até 1 MiB; o anterior vira `<id>.log.1`).
 - **Janela do app desktop:** `window-color`, a cor de fundo do tema em uso, para a janela abrir com ela, e `show-window`, um arquivo vazio
   com que uma segunda abertura pede a janela [escondida na bandeja](../comecar/daemon-e-app.md#fechar-para-a-bandeja).
+- **A cópia do `av`** que veio com o app, que as CLIs ligadas abrem: pasta `bin` ao lado do banco, com o `av.stamp`, que diz de qual
+  arquivo ela saiu ([Onde o daemon acha o `av`](../comecar/instalacao.md#onde-o-daemon-acha-o-av)).
 - **Logs** do app e do daemon: pasta `logs` ao lado do banco, com modo `0700`
   ([Logs](../comecar/daemon-e-app.md#logs)).
 - `plugin-data/<id>/`, ao lado do banco, é a pasta de dados de um plugin que vem com o app. Só o Navegador a usa: `profile/` é o

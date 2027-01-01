@@ -27,6 +27,8 @@ pub const PUBLIC_KEY: &str = include_str!("update.pub");
 const MANIFEST_URL: &str = "https://github.com/pedroluizmossi/agent-vision/releases/latest/download/latest.json";
 /// O manifesto do canal beta: a maior versão publicada, beta ou estável.
 const BETA_MANIFEST_URL: &str = "https://github.com/pedroluizmossi/agent-vision/releases/download/beta/latest.json";
+/// Os arquivos de cada release, também o manifesto dela.
+const DOWNLOAD_URL: &str = "https://github.com/pedroluizmossi/agent-vision/releases/download/v";
 const RELEASES_URL: &str = "https://github.com/pedroluizmossi/agent-vision/releases/tag/v";
 
 /// As releases mais recentes, com as notas de cada uma.
@@ -168,6 +170,16 @@ pub fn manifest_url_from(url_override: Option<&str>, channel: UpdateChannel) -> 
         (Some(url), _) => Some(url.to_owned()),
         (None, UpdateChannel::Stable) => Some(MANIFEST_URL.to_owned()),
         (None, UpdateChannel::Beta) => Some(BETA_MANIFEST_URL.to_owned()),
+    }
+}
+
+/// O manifesto da release `version`, e não o da mais recente: é de onde sai o `av` da mesma versão do daemon (ADR 0119). `AV_UPDATE_URL`
+/// ganha, e `0` desliga.
+pub fn own_manifest_url(url_override: Option<&str>, version: &str) -> Option<String> {
+    match url_override {
+        Some("0") => None,
+        Some(url) => Some(url.to_owned()),
+        None => Some(format!("{DOWNLOAD_URL}{version}/latest.json")),
     }
 }
 
@@ -366,6 +378,9 @@ mod tests {
             assert_eq!(manifest_url_from(Some("0"), channel), None);
             assert_eq!(manifest_url_from(Some("https://espelho/latest.json"), channel).as_deref(), Some("https://espelho/latest.json"));
         }
+        assert!(own_manifest_url(None, "1.2.3").unwrap().ends_with("/releases/download/v1.2.3/latest.json"));
+        assert_eq!(own_manifest_url(Some("0"), "1.2.3"), None);
+        assert_eq!(own_manifest_url(Some("https://espelho/latest.json"), "1.2.3").as_deref(), Some("https://espelho/latest.json"));
         assert!(is_allowed_url("https://github.com/x") && is_allowed_url("http://127.0.0.1:8000/a") && is_allowed_url("http://localhost/a"));
         assert!(!is_allowed_url("http://exemplo.com/a") && !is_allowed_url("http://127.0.0.1.exemplo.com/a") && !is_allowed_url("file:///etc/passwd"));
         assert!(!is_allowed_url("http://localhost@exemplo.com/a") && !is_allowed_url("http://localhost:80@exemplo.com/a"));

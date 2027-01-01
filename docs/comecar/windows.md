@@ -22,8 +22,8 @@ Linux; o resto da documentação vale igual.
    só no seu perfil, escolha o `-setup.exe` (NSIS). Ele usa `%LOCALAPPDATA%\agent-vision` e registra
    a desinstalação para seu usuário. O app traz o daemon: ao abrir, usa um que já responda em `127.0.0.1:7317` ou abre o dele, que pode continuar
    com a janela fechada ([O daemon do app](daemon-e-app.md#o-daemon-do-app)).
-3. Para usar a CLI, rodar o daemon separado do app ou ligar as CLIs ao agent-vision
-   ([Terminal](../guias/conexoes.md#terminal)), instale também o `av.exe`: extraia o
+3. O app já traz o `av.exe` que as CLIs ligadas usam ([Terminal](../guias/conexoes.md#terminal)). Para usar o `av` no
+   PowerShell ou rodar o daemon separado do app, instale também a CLI: extraia o
    `av-vX.Y.Z-x86_64-pc-windows-msvc.zip` do mesmo release numa pasta que esteja no `PATH`, ou compile com
    `cargo install --path crates/cli` ([CLI `av`](instalacao.md#cli-av)). Compilar no Windows pede o Rust com
    o alvo MSVC e o Visual Studio Build Tools com o C++ (o libgit2 e o SQLite são compilados junto).

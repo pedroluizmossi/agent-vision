@@ -58,6 +58,7 @@ export {
   useSavePanels, useSaveSubtaskLimits, useSystem,
   useCheckSuites,
   useHealth,
+  useSetupTools,
   useSystemTools,
   useModelName,
   useModels,

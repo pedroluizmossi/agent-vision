@@ -28,6 +28,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/shutdown", post(shutdown))
         .route("/api/system", get(system))
         .route("/api/system/tools", get(system_tools))
+        .route("/api/setup/tools", get(setup_tools))
         .route("/api/logs", get(logs))
         .route("/api/problems", get(problems))
         .route("/api/resource-limits", get(resource_limits).put(set_resource_limits))
@@ -174,6 +175,55 @@ async fn system_tools(State(s): State<AppState>) -> Json<serde_json::Value> {
             "env_var": editor.env_var,
         },
     }))
+}
+
+/// Os programas de que as instruções de instalação dependem, para o assistente de configuração só sugerir o que funciona aqui.
+async fn setup_tools() -> ApiResult<Json<serde_json::Value>> {
+    Ok(Json(
+        off_runtime(|| {
+            json!({
+                "os": std::env::consts::OS,
+                "git": SetupTool::find("git"),
+                "npm": SetupTool::find("npm"),
+                "winget": SetupTool::find("winget"),
+            })
+        })
+        .await?,
+    ))
+}
+
+#[derive(Serialize)]
+struct SetupTool {
+    /// Onde o daemon o acha.
+    path: Option<std::path::PathBuf>,
+    /// Está instalado, mas fora do PATH deste daemon, que abriu antes: só reabrindo ele o usa.
+    needs_restart: bool,
+}
+
+impl SetupTool {
+    fn find(name: &str) -> Self {
+        let path = which::which(name).ok();
+        let needs_restart = path.is_none() && installed_outside_path(name);
+        Self { path, needs_restart }
+    }
+}
+
+/// Os lugares em que o instalador do Git e o do Node põem os programas no Windows.
+#[cfg(windows)]
+fn installed_outside_path(name: &str) -> bool {
+    let file = match name {
+        "git" => r"Git\cmd\git.exe",
+        "npm" => r"nodejs\npm.cmd",
+        _ => return false,
+    };
+    let machine = std::env::var_os("ProgramFiles").map(std::path::PathBuf::from);
+    let user = std::env::var_os("LOCALAPPDATA").map(|dir| std::path::PathBuf::from(dir).join("Programs"));
+    machine.into_iter().chain(user).any(|dir| dir.join(file).is_file())
+}
+
+#[cfg(not(windows))]
+fn installed_outside_path(_: &str) -> bool {
+    false
 }
 
 /// O editor veio de `AV_EDITOR` ou é o padrão (`code`).

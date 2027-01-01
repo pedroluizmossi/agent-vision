@@ -1174,6 +1174,22 @@ export interface SystemTools {
   editor: { command: string; path: string | null } & Partial<Omit<ToolBinary, "path">>;
 }
 
+/** Um programa de que as instruções de instalação dependem. */
+export interface SetupTool {
+  path: string | null;
+  /** Instalado, mas fora do PATH do daemon, que abriu antes. */
+  needs_restart: boolean;
+}
+
+/** `GET /setup/tools`: o que há neste computador para instalar o resto. */
+export interface SetupTools {
+  /** `linux` ou `windows`. */
+  os: string;
+  git: SetupTool;
+  npm: SetupTool;
+  winget: SetupTool;
+}
+
 /** Estado de execução de um serviço (só na memória do daemon). */
 export type ServiceStatus = "stopped" | "preparing" | "starting" | "running" | "ready" | "stopping" | "exited";
 
@@ -1690,6 +1706,7 @@ export const api = {
   /** Encerra o daemon e tudo o que roda nele. Responde antes de parar. */
   shutdown: () => request<{ ok: boolean }>("/shutdown", { method: "POST" }),
   systemTools: () => request<SystemTools>("/system/tools"),
+  setupTools: () => request<SetupTools>("/setup/tools"),
   /** O que não está bem agora. `check` confere antes as CLIs e os logins: abre processos e leva segundos. */
   problems: (check = false) => request<ProblemReport>(check ? "/problems?check=true" : "/problems"),
   system: () => request<SystemInfo>("/system"),
@@ -1847,6 +1864,8 @@ export const api = {
   importSkill: (origin: string, name: string, opts: { path?: string; target?: string } = {}) =>
     request<Skill>("/skills/import", { method: "POST", body: JSON.stringify({ origin, name, ...opts }) }),
   cliLinks: () => request<CliLinks>("/hub/clis"),
+  /** Baixa o `av` da versão do daemon, num job. */
+  installAv: () => request<Job>("/hub/av", { method: "POST" }),
   /** `account` é a conta do Claude Code (`CliLink.account`); sem ela, a principal. */
   setCliSessionHooks: (agent: AgentKind, on: boolean, account?: string | null) =>
     request<CliLinks>(`/hub/clis/${agent}/hooks${accountQuery(account)}`, { method: on ? "POST" : "DELETE" }),

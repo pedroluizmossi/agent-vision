@@ -31,6 +31,7 @@ paravam todos os agents. Para evitar isso, era preciso conhecer o `av daemon` e 
 - **Um serviço instalado, de pé desde o login:** gastaria memória de quem não pediu, e o arquivo da unidade apontaria para um AppImage que pode mudar de lugar.
   Quem quer isso cria uma unidade com o `av daemon`, e o app se conecta a ela.
 - **Levar o `av` no pacote do app:** mais um executável para assinar, que poderia ficar numa versão diferente da do app.
+  Revista na [ADR 0119](0119-o-app-traz-o-av.md): o `av` vai no pacote, mas o daemon continua sendo o executável do app.
 - **Só esconder a janela, com o daemon dentro do app:** uma queda do Chromium ainda o levaria, e o app inteiro continuaria na memória. **Fechar para a
   bandeja** existe como opção, para reabrir na hora.
 - **Um processo guardião por tarefa, para a CLI sobreviver também à queda do daemon:** é outro problema, com o protocolo de cada CLI no meio. Fora do app, o

@@ -22,6 +22,7 @@ pub(crate) mod plugins;
 pub use av_core::memory::limit_allocator;
 /// Para quem escreve plugins: o que o `av plugin` usa sem passar pelo daemon (conferir uma pasta...).
 pub use plugins::dev as plugin_dev;
+pub mod av_cli;
 mod project_context;
 mod remote_image;
 mod routes;
@@ -299,6 +300,11 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     let limited = manager.clone();
     if let Ok(Err(e)) = tokio::task::spawn_blocking(move || limited.apply_resource_limits()).await {
         tracing::warn!("o limite de CPU e memória não entrou: {e}");
+    }
+    // Antes da orquestração, que já grava o caminho do `av` para o Antigravity.
+    let db = config.db_path.clone();
+    if let Err(e) = tokio::task::spawn_blocking(move || av_cli::keep_bundled(&db)).await {
+        tracing::warn!("a cópia do av do app parou no meio: {e}");
     }
     manager.enable_orchestration(&format!("http://{}/mcp", config.addr));
     // Antes de religar as interrompidas: elas entram como em andamento para o gatilho `task_failed`.

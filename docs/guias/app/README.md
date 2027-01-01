@@ -339,7 +339,9 @@ um modal no centro da tela com o app esmaecido atrás. São seis passos, e todo 
    sistema com o estado dela e **Testar notificação**). Tudo vale na hora, inclusive o idioma do próprio
    assistente, e é o único passo que funciona sem o daemon.
 2. **CLIs**: um cartão por CLI (Claude Code, Codex, Oh My Pi), com o caminho, a versão, as contas do
-   Claude Code e o login de cada uma. A CLI ausente mostra como instalar. O login vem do comando de status da
+   Claude Code e o login de cada uma. A CLI ausente mostra como instalar, só com o que funciona no seu
+   computador: o comando do `winget` no Windows, o do `npm`, ou o aviso de que falta o Node.js. Sem o Git, o passo avisa: o app funciona,
+   menos para clonar projetos, mas os agents costumam precisar dele. O login vem do comando de status da
    própria CLI (`claude auth status`, `codex login status`), conferido quando um passo precisa dele (e guardado
    por alguns minutos) ou em **Conferir de novo**; o Oh My Pi não tem esse comando, então mostra só binário e
    versão. Com mais de uma conta do Claude Code, o passo dá o apelido de cada uma e escolhe a **Conta das
@@ -353,9 +355,10 @@ um modal no centro da tela com o app esmaecido atrás. São seis passos, e todo 
    **Configurações → IA**. Se a CLI padrão está sem login e outra tem, o passo já começa com a que tem.
    Embaixo, os **Presets prontos** que o daemon criou na primeira subida (nome, agent e para que servem), com
    **Gerenciar presets**.
-5. **Ligações** (opcional): ligar as CLIs ao agent-vision, importar os servidores MCP delas como conexões e o
-   estado das integrações. Nada acontece sem clique. Sem a CLI `av` no `PATH` do daemon
-   (o caso comum de quem só instalou o app), o bloco explica como instalá-la e tem **Conferir de novo**.
+5. **Ligações** (opcional): um botão por CLI encontrada, que a liga ao agent-vision e instala a skill. Depois de ligada, ela oferece
+   os eventos de sessão. As CLIs ausentes e **O que muda ao ligar** ficam recolhidos. O passo também importa os servidores MCP delas
+   como conexões e mostra o estado das integrações. Nada acontece sem clique. Se faltar o `av`, **Instalar o av** o baixa
+   ([Terminal](../conexoes.md#terminal)).
 6. **Primeira tarefa**: pedidos prontos só leitura que abrem o Delegar preenchido com o projeto do passo 3,
    ou **Escrever o meu**. **Quem faz** escolhe a CLI padrão ou um dos presets. Se a CLI disse que o agent
    escolhido está sem login, o passo avisa antes, com o comando de login e **Ir ao passo CLIs**; login não

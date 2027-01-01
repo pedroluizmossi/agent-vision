@@ -50,6 +50,10 @@ trash = "5"
 tempfile = "3"
 cron = "0.17"
 
+[target.'cfg(windows)'.dependencies]
+# O pacote da CLI `av` (`av_cli.rs`).
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+
 [target.'cfg(unix)'.dependencies]
 # `ETXTBSY` (`ai_memory.rs`), `sysconf` (`usage.rs`) e `kill` no sandbox e no `lib.rs`.
 libc = "0.2"
@@ -57,6 +61,7 @@ libc = "0.2"
 [dev-dependencies]
 git2 = { version = "0.22", default-features = false, features = ["vendored-libgit2"] }
 av-fake-cli = { workspace = true }
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 # O WebSocket do ditado, do lado do app.
 tokio-tungstenite = "0.30"
 # O plugin de exemplo (`examples/plugin_exemplo.rs`) é escrito sobre o SDK.

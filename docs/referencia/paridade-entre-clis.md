@@ -141,7 +141,7 @@ uma mensagem e outra da mesma tarefa.
 
 <!-- /matriz:hoje -->
 
-No Antigravity, a tabela vale com o `av` no `PATH` do daemon. Sem ele, a CLI abre a cada mensagem, e **Enviar agora** espera o
+No Antigravity, a tabela vale se o daemon acha o `av` ([a ordem](../comecar/instalacao.md#onde-o-daemon-acha-o-av)). Sem ele, a CLI abre a cada mensagem, e **Enviar agora** espera o
 fim do turno, e somem os recursos que pedem algo à sessão aberta: servidores MCP, pergunta paralela, voltar e mandar um comando para o segundo plano. O mesmo vale para
 qualquer CLI com a sessão viva desligada.
 
