@@ -578,6 +578,11 @@ async fn o_cursor_conta_toda_mudanca_e_a_tarefa_sai_sem_o_que_e_da_maquina() {
     let entry = &last.tasks[0];
     assert_eq!((entry.client_ref, entry.last_seq), (reference, m.mgr.events(task, None).unwrap().last().unwrap().seq));
 
+    // Um evento sozinho, sem a tarefa mudar, também conta.
+    assert!(m.mgr.notice_idle(task, "aviso".into()).unwrap());
+    let noticed = m.sync(Some(&last.cursor));
+    assert_eq!(noticed.tasks.iter().map(|t| t.last_seq).collect::<Vec<_>>(), [entry.last_seq + 1]);
+
     m.mgr.set_meta(task, [("segredo.a".to_owned(), Some("valor-secreto".to_owned()))].into(), None).unwrap();
     m.mgr.annotate(task, None, Some("nota-secreta".into()), None).unwrap();
     let sent = m.sync(Some(&last.cursor)).tasks.remove(0).task.unwrap();

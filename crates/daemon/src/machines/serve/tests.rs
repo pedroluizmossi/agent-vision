@@ -22,8 +22,14 @@ use crate::Config;
 use crate::vault::Vault;
 use crate::vault::fake::keyring_of;
 
-/// `espera` segura o turno até `go`. `prompts` guarda uma linha por turno aberto.
-const CLI: &str = r#"case " $* " in *" --safe-mode "*) exit 1 ;; esac
+/// `espera` segura o turno até `go`, e o arquivo `lento` faz o mesmo com a consulta dos modelos. `prompts` guarda uma linha por turno aberto.
+const CLI: &str = r#"case " $* " in *" --safe-mode "*)
+    if [ -f "$ctl/lento" ]; then
+        : > "$ctl/consultou"
+        while [ ! -f "$ctl/go" ]; do [ -d "$ctl" ] || exit 0; sleep 0.02; done
+    fi
+    exit 1 ;;
+esac
 prompt=$(cat)
 printf '%s\n' "$prompt" >> "$ctl/prompts"
 echo '{"type":"system","subtype":"init","session_id":"s","model":"fake"}'
@@ -233,6 +239,28 @@ async fn cria_acompanha_conversa_e_a_revogacao_cala_a_maquina() {
     let sync = link.ask("tasks.sync", json!({ "cursor": null })).await.unwrap();
     assert_eq!((&sync["tasks"], &sync["withheld"]), (&json!([]), &json!([id])));
     assert_eq!(s.turns(), 2, "a local e a primeira: a mensagem da fila não abriu turno");
+    s.machines.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_leitura_em_andamento_quando_a_liberacao_sai_nao_e_respondida() {
+    let s = Scene::new().await;
+    std::fs::write(s.dir.path().join("lento"), "").unwrap();
+    let mut link = s.link().await;
+    let id = link.send("catalog", json!({})).await;
+    // A máquina já leu os projetos e espera os modelos da CLI.
+    let asked = s.dir.path().join("consultou");
+    for _ in 0..400 {
+        if asked.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(asked.exists(), "a consulta começou");
+    s.mgr.remove_machine_grant(s.project).unwrap();
+    s.go();
+    assert_eq!(link.answer(id).await.unwrap_err(), "busy");
+    assert_eq!(link.ask("catalog", json!({})).await.unwrap()["projects"], json!([]));
     s.machines.shutdown().await;
 }
 
