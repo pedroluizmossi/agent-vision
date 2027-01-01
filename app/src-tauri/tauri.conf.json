@@ -29,7 +29,14 @@
     "active": true,
     "targets": "all",
     "windows": {
-      "nsis": { "installMode": "currentUser", "compression": "bzip2" }
+      "nsis": {
+        "installMode": "currentUser",
+        "compression": "bzip2",
+        "languages": ["English", "PortugueseBR"],
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "installerHooks": "installer/tela.nsh"
+      }
     },
     "linux": {
       "rpm": { "compression": { "type": "zstd", "level": 9 } }

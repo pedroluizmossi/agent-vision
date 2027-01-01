@@ -160,3 +160,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0119](0119-o-app-traz-o-av.md) | O app traz o `av`, e o daemon mantém uma cópia dele | 2027-01-01 |
 | [0120](0120-retencao-do-detalhe-das-ferramentas.md) | O detalhe das ferramentas encurta nas tarefas antigas, só se o usuário ligar | 2027-01-01 |
 | [0121](0121-worktree-entregue-e-build-das-paradas.md) | A worktree entregue por um pull request se encerra, e o build das paradas é apagado | 2027-01-01 |
+| [0122](0122-instalador-do-windows-em-uma-tela.md) | O instalador do Windows tem uma tela só, por cima do modelo do Tauri | 2027-01-01 |
