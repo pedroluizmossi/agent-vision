@@ -1,4 +1,4 @@
-//! Gera e confere `docs/referencia/suporte-por-linguagem.md` (ADR 0122): o que cada perfil atende. Só existe nos testes.
+//! Gera e confere `docs/referencia/suporte-por-linguagem.md` (ADR 0123): o que cada perfil atende. Só existe nos testes.
 //!
 //! - **O "não" sai do perfil** ([`works`]): a tabela não tem como prometer o que o código não faz. Onde a resposta depende de uma
 //!   entrada (sugerir serviços, ler a saída da suíte), ela vem de um exemplo.

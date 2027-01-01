@@ -131,7 +131,7 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 - `direct.rs` + `manager/direct.rs` (ADR 0076): a orquestração direta, a conversa raiz que propõe o plano e o coordena ela mesma. **Sem
   plano aprovado ela é só leitura e não abre subtarefa por caminho nenhum** (`awaiting_plan`), nunca recebe as ferramentas do
   assistente, e só o token mestre aprova. Caminho novo que crie subtarefa passa por `check_tree_room`.
-- `service_profiles/` (ADR 0122): os perfis de linguagem, para os serviços, as suítes, a limpeza do build, as buscas e a atividade ao vivo. **O que
+- `service_profiles/` (ADR 0123): os perfis de linguagem, para os serviços, as suítes, a limpeza do build, as buscas e a atividade ao vivo. **O que
   depende da linguagem é um método do perfil, sem padrão**, nunca uma lista em outro módulo. Um perfil novo é
   um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`). Mudou o que um atende? Regere a
   tabela com `UPDATE_REFERENCE_DOCS=1 cargo test -p av-core suporte_em_dia`.

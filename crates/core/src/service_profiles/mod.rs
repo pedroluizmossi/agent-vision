@@ -1,4 +1,4 @@
-//! Perfis de linguagem (ADR 0122): tudo o que depende da linguagem ou do framework de um projeto fica aqui,
+//! Perfis de linguagem (ADR 0123): tudo o que depende da linguagem ou do framework de um projeto fica aqui,
 //! atrás de [`LanguageProfile`]. Quem usa só conhece esta interface: a janela Serviços (`manager/services.rs` e
 //! `crates/daemon/src/service.rs`), a suíte que confere as entregas (`manager/work/verification.rs`), a limpeza do build
 //! (`manager/build_cleanup.rs`), as buscas que pulam pastas geradas ([`is_generated_dir`]) e a atividade ao vivo do app.

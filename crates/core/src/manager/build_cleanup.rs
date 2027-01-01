@@ -3,7 +3,7 @@
 //! # Regras
 //!
 //! - **Só dentro da worktree de uma tarefa, na pasta de worktrees do daemon.** Nunca na pasta do projeto.
-//! - **Só o que um perfil de linguagem reconhece** (`LanguageProfile::build_dirs`, ADR 0122), ignorado pelo git e sem nenhum arquivo
+//! - **Só o que um perfil de linguagem reconhece** (`LanguageProfile::build_dirs`, ADR 0123), ignorado pelo git e sem nenhum arquivo
 //!   rastreado. Nenhum link simbólico é seguido nem apagado.
 //! - A tarefa precisa estar parada ([`Manager::parked`]) e o build, sem mudança no prazo: alguém pode compilar ali por fora.
 //! - **A worktree fica ocupada só enquanto a pasta muda de nome** para a lixeira ([`TRASH`]); apagar vem depois, antes da tarefa

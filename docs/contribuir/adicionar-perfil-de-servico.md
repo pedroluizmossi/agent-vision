@@ -3,7 +3,7 @@
 Como ensinar ao agent-vision uma linguagem ou framework novo: o que é um perfil de linguagem, o que cada parte faz, as
 regras que ele precisa seguir e como testar. O perfil nasceu para a janela [Serviços](../guias/servicos.md) e hoje responde também
 pela suíte que confere as entregas, pela limpeza do build, pelas pastas que as buscas pulam e pelos comandos da atividade ao vivo
-([ADR 0122](decisoes/0122-perfil-de-linguagem.md)). O que cada um já atende está em
+([ADR 0123](decisoes/0123-perfil-de-linguagem.md)). O que cada um já atende está em
 [Suporte por linguagem](../referencia/suporte-por-linguagem.md). O código fica em `crates/core/src/service_profiles/`.
 
 ## O que é um perfil

@@ -28,7 +28,7 @@ sobrou trabalho local. O motivo continua certo. O que dá para conferir é outra
 6. **O que sobrou é dito.** Com um pull request mesclado e commits ou arquivos fora dele, a tarefa mostra quantos, e a pessoa decide.
 7. **Passo de workflow e entrega de plano ficam de fora:** têm o próprio fechamento.
 8. **O build das worktrees paradas é apagado** (`manager/build_cleanup.rs`), pelas regras dos
-   [perfis de linguagem](0122-perfil-de-linguagem.md): o `target` do Cargo e o do Maven. A pasta muda de
+   [perfis de linguagem](0123-perfil-de-linguagem.md): o `target` do Cargo e o do Maven. A pasta muda de
    nome para uma lixeira com a worktree ocupada e é apagada depois, sem prender a tarefa. A lixeira esvazia antes da tarefa seguinte, e o que
    sobra se o daemon fechar sai na subida.
 9. **As duas opções nascem ligadas**, o build com prazo de 7 dias. O encerramento só apaga o que já foi entregue, e o build volta com um comando.

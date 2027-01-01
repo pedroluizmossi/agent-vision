@@ -70,7 +70,7 @@ export function PackageState({ pkg }: { pkg: PackageView }) {
   return status ? <StatusPill status={status} /> : null;
 }
 
-/** O próximo passo de um pacote, para o cartão: um botão só, ou que ele já está aqui. O resto fica na página dele e em Instalados. */
+/** O próximo passo de um pacote, para o cartão: um botão (ou Experimentar e Instalar em aparência), ou que ele já está aqui. O resto fica na página dele e em Instalados. */
 export function QuickAction({ pkg }: { pkg: PackageView }) {
   const { t } = useTranslation();
   const target = { kind: "package" as const, pkg };
@@ -78,7 +78,15 @@ export function QuickAction({ pkg }: { pkg: PackageView }) {
   if (pkg.needsApp) return null;
   if (pkg.update) return <ActionButton id="packages.update" target={target} noIcon className="bg-primary text-primary-fg border-primary" />;
   if (pkg.installed) return look && !pkg.used ? <ActionButton id="packages.use" target={target} noIcon /> : <span className="text-muted-fg text-sm">{t(pkg.used ? "store.used" : "store.here")}</span>;
-  return <ActionButton id={look ? "packages.try" : "packages.install"} target={target} noIcon />;
+  if (look) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <ActionButton id="packages.try" target={target} noIcon />
+        <ActionButton id="packages.install" target={target} noIcon />
+      </div>
+    );
+  }
+  return <ActionButton id="packages.install" target={target} noIcon />;
 }
 
 /** O que dá para fazer com o pacote agora. Cada botão só aparece quando se aplica. `main` destaca o primeiro passo. */

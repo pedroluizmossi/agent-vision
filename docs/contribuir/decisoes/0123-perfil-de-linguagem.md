@@ -1,4 +1,4 @@
-# 0122. O perfil de linguagem responde por tudo o que depende da linguagem do projeto
+# 0123. O perfil de linguagem responde por tudo o que depende da linguagem do projeto
 
 - **Estado:** aceita
 - **Data:** 2027-01-01
