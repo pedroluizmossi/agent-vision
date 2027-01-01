@@ -1,5 +1,6 @@
 @import "@ui-sdk/core/layer.css";
 @import "tailwindcss";
+/* Na compilação, entra a versão de `build/narrow-has.ts`: as mesmas regras, sem as que recalculam a página inteira. */
 @import "@ui-sdk/core/web.css" layer(components);
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
@@ -709,15 +710,16 @@
     max-width: none;
     padding: 0;
     overflow: hidden;
+  }
 
-    & > [data-slot="command"] {
-      width: 100%;
-      min-height: 0;
-      border: 0;
-      background: transparent;
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
-    }
+  /* Fora da regra de cima de propósito: o que fica abaixo de um `:has()` custa à página inteira (build/narrow-has.ts). */
+  :root [data-slot="popover-content"]:not(._) > [data-slot="command"] {
+    width: 100%;
+    min-height: 0;
+    border: 0;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
   /* Command dentro de um modal (a paleta): o modal já é a caixa, então o Command ocupa o modal inteiro,

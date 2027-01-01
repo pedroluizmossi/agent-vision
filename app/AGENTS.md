@@ -94,6 +94,9 @@ Para adicionar uma preferência de UI:
   `text-failed`, `primary`...), não cores fixas: temas e cor de destaque são configuráveis.
   Os cantos também são configuráveis: as classes `rounded-*` seguem `--ui-radius`. Use `rounded-pill` para
   pílulas e pontos, **nunca `rounded-full`**, que fica redondo mesmo com cantos retos.
+- `:has()` fora do alvo (`x:has(y) > z`) só com classe ou id em `z`: terminando em `[data-slot]` ou numa tag, cada elemento novo recalcula a
+  página inteira. As regras assim do `web.css` são trocadas na compilação por `build/narrow-has.ts`; ao atualizar o ui-sdk, reveja-as
+  (`docs/contribuir/consumo-de-recursos.md`).
 - Cores de marca dos provedores de IA: `src/lib/brands.ts` + tokens `--brand-*` em `index.css`. Use
   `data-brand` com `text-brand`/`bg-brand` (ou `AgentChip`/`BrandDot`) em vez de cores fixas por agent.
 - Ícones: `lucide-react`, sempre com `aria-hidden` e rótulo acessível no controle.
