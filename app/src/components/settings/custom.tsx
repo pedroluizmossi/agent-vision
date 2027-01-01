@@ -26,7 +26,8 @@ import { KeymapSettings } from "@/components/KeymapSettings";
 import { DndButton } from "@/components/DndButton";
 import { useAgents, usePresets } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
-import { PackageArtContext } from "@/lib/package-art";
+import { APP_ICON } from "@/lib/app-icon";
+import { PackageArtContext, useNeedArt } from "@/lib/package-art";
 import { exportTheme } from "@/lib/package-themes";
 import { isPackageItem } from "@/lib/package-id";
 import { localized } from "@/lib/packages";
@@ -35,7 +36,7 @@ import { notifyTest, requestSystemPermission, systemPermission, type SystemPermi
 import { coordinatorPreset } from "@/lib/delegate-form";
 import {
   ACCENTS, ACCENT_PLACES, CODE_FONTS, COMPANIONS, DEFAULT_COORDINATOR, DEFAULT_MAIN_SURFACE_COLOR, FIGURE_FONTS, MAIN_SURFACES, MASCOTS, MAX_FONT_NAME, PRESETS, TEXT_FONTS, TITLE_FONTS, UI_FONTS,
-  fontName, hexColor, isOneOf, surfaceTone, type CompanionChoice, type Mascot, type MainSurface as MainSurfaceOption, type UserSettings,
+  fontName, hexColor, isOneOf, surfaceTone, type AppIconChoice as AppIconChoiceId, type CompanionChoice, type Mascot, type MainSurface as MainSurfaceOption, type UserSettings,
 } from "@/lib/user-settings";
 
 export type CustomProps = {
@@ -645,6 +646,44 @@ function CliFaces({ settings, update, label, description }: CustomProps) {
   );
 }
 
+function AppIconChoice({ id, name }: { id: AppIconChoiceId; name: string }) {
+  useNeedArt(id);
+  const url = use(PackageArtContext).icons.get(id) ?? (id === "default" ? APP_ICON : undefined);
+  return (
+    <label className="border-line flex items-center gap-3 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary">
+      <img src={url} alt="" className="size-12 shrink-0 object-contain" />
+      <span className="flex min-w-0 items-center gap-1.5">
+        <Radio value={id}>
+          <RadioIndicator />
+        </Radio>
+        <span className="truncate">{name}</span>
+      </span>
+    </label>
+  );
+}
+
+function AppIconPicker({ settings, update, label, description }: CustomProps) {
+  const { t, i18n } = useTranslation();
+  const { icon: icons, theme: themes } = use(PackageArtContext).choices;
+  // O tema que combina com o ícone é só oferecido: quem escolheu as cores pode querer ficar com elas.
+  const match = icons.find((icon) => icon.id === settings.appIcon)?.theme;
+  const theme = match && match !== settings.preset ? themes.find(({ id }) => id === match) : undefined;
+  return (
+    <Field className="@container min-w-0">
+      <FieldLabel><Match text={label} /></FieldLabel>
+      {description && <FieldDescription className="text-[13px]"><Match text={description} /></FieldDescription>}
+      <RadioGroup value={settings.appIcon} onValueChange={(v) => (v === "default" || isPackageItem(v)) && update({ appIcon: v })} className="grid grid-cols-1 gap-2 @sm:grid-cols-2 @3xl:grid-cols-4">
+        <AppIconChoice id="default" name={t("settings.appIcon.default")} />
+        {icons.map(({ id, name }) => <AppIconChoice key={id} id={id} name={localized(name, i18n.language)} />)}
+      </RadioGroup>
+      <div className="flex flex-wrap gap-2">
+        {theme && <Button onClick={() => update({ preset: match! })}>{t("settings.appIcon.useTheme", { name: localized(theme.name, i18n.language) })}</Button>}
+        <StoreLink type="look" label={t("store.moreIcons")} />
+      </div>
+    </Field>
+  );
+}
+
 function CompanionPicker({ settings, update, label, description }: CustomProps) {
   const { t, i18n } = useTranslation();
   const mascots = use(PackageArtContext).choices.mascot;
@@ -749,4 +788,5 @@ export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> 
   cliFaces: CliFaces,
   companion: CompanionPicker,
   cliMascots: CliMascotsPicker,
+  appIcon: AppIconPicker,
 };

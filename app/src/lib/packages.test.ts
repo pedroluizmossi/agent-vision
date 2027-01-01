@@ -5,6 +5,7 @@ import { isPackageItem, packageOf } from "./package-id";
 import { roundedColor, themeCss, THEME_VARS, themeVars, type ThemeColors } from "./package-themes";
 import { loadArt, packagesInUse, packageViews, patchFor, patchWithout } from "./packages";
 import { buildMascot, SKIN_SPECS } from "./skins";
+import { fitTogether } from "./store-page";
 import { DEFAULT_SETTINGS, parseUserSettings } from "./user-settings";
 
 const name = { pt: "Neve", en: "Snow" };
@@ -49,6 +50,21 @@ test("usar um pacote muda só as preferências do que ele traz, e tirá-lo devol
   expect(packagesInUse(settings)).toEqual(new Set(["snow-theme", "cat"]));
   expect(patchWithout(settings, (id) => packageOf(id) === "cat")).toEqual({ companion: DEFAULT_SETTINGS.companion, cliMascots: { omp: "owl" } });
   expect(patchWithout(settings, () => false)).toEqual({});
+  // O pacote com ícone e tema põe os dois; a escolha de só um é da pessoa, em Configurações.
+  const icon: PackageItem = { id: "owl", name, type: "icon", path: "", art: "owl.svg", theme: "snow" };
+  expect(patchFor("snow-theme", [theme, icon])).toEqual({ preset: "pkg:snow-theme/snow", appIcon: "pkg:snow-theme/owl" });
+  const dressed = { ...DEFAULT_SETTINGS, appIcon: "pkg:owl-icon/owl" } as const;
+  expect(packagesInUse(dressed)).toEqual(new Set(["owl-icon"]));
+  expect(patchWithout(dressed, () => true)).toEqual({ appIcon: "default" });
+});
+
+test("uma coleção se experimenta junta só quando os pacotes não disputam o mesmo lugar", () => {
+  const view = (id: string, ...types: PackageItem["type"][]) => ({ ...packageViews([{ ...listed, id }], [], new Set())[0]!, items: types.map((type) => ({ id, name, type }) as PackageItem) });
+  expect(fitTogether([view("space", "skin"), view("axolotl", "mascot")])).toBe(true);
+  expect(fitTogether([view("pixel", "icon"), view("origami", "icon", "theme")])).toBe(false);
+  // Um pacote com dois mascotes não disputa com ninguém.
+  expect(fitTogether([view("cat", "mascot", "mascot")])).toBe(true);
+  expect(fitTogether([view("todo", "plugin")])).toBe(false);
 });
 
 test("a loja junta o catálogo com o que está instalado, e o que saiu do catálogo continua na lista", () => {
@@ -67,6 +83,7 @@ test("as imagens viram um visual e um mascote; um item que não monta fica de fo
     items: [
       { id: "moon", name, type: "skin", path: "skin", spec: { name, base, pieces: { house: { art: "house.svg", size: [10, 20] } } } },
       { id: "axo", name, type: "mascot", path: "", spec: { art: "axo.png", size: [162, 162], frames: 2, moods: ["resting", "working"] } },
+      { id: "owl", name, type: "icon", path: "skin", art: "house.svg" },
       { id: "torto", name, type: "mascot", path: "", spec: { art: "falta.png", size: [1, 1], moods: ["resting"] } },
     ],
     files: { "skin/house.svg": file, "axo.png": { mime: "image/png", data: btoa("x") } },
@@ -74,6 +91,7 @@ test("as imagens viram um visual e um mascote; um item que não monta fica de fo
   expect(art.skins.get("pkg:duo/moon")?.pieces.house.url).toMatch(/^blob:/);
   expect(art.skins.get("pkg:duo/moon")?.pieces.tower.url).not.toMatch(/^blob:/);
   expect(art.mascots.get("pkg:duo/axo")).toMatchObject({ width: 162, frames: 2 });
+  expect(art.icons.get("pkg:duo/owl")).toMatch(/^blob:/);
   expect([...art.mascots.keys()]).toEqual(["pkg:duo/axo"]);
   expect(warn).toHaveBeenCalledTimes(1);
 });

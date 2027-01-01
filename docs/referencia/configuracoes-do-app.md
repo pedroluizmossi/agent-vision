@@ -89,6 +89,7 @@ Para manter colunas alinhadas no terminal, prefira uma das fontes Mono.
 | **Cor de destaque** | Do tema, Neutro, Indigo, Azul, Ciano, Verde, Âmbar, Rosa, Violeta | Do tema | cor dos botões principais e destaques |
 | **Onde entra o destaque** | Cabeçalho e lateral, Seleção, Blocos (qualquer combinação) | nenhum | além dos botões principais e do foco, onde a cor de destaque aparece: no fundo do cabeçalho e da lateral de projetos, no que está selecionado (link da tela, linha, cartão, aba) e no fundo dos blocos (só os de fora: o cartão dentro de outro fica no tom normal, e as bordas não mudam). O tom é sempre leve, para o texto continuar legível |
 | **Forma das peças** | Do tema, Plana, Relevo, Pixel | Do tema | como botões, campos e blocos são desenhados, em qualquer tema: sem sombra, em relevo como teclas, ou com o contorno em degrau do Pixel. Do tema usa a do Pixel no Pixel, o relevo no Estúdio, e a sombra leve nos outros |
+| **Ícone do app** | agent-vision ou um ícone da [Loja](../guias/app/loja.md) | agent-vision | o ícone do cabeçalho, da aba do navegador, da janela e da [bandeja](../comecar/daemon-e-app.md#fechar-para-a-bandeja). O menu de aplicativos e o executável ficam sempre com o do agent-vision, e no Linux as barras que leem o ícone do menu também |
 | **Fonte dos títulos** | Catálogo comum, Do tema | Do tema | fonte dos títulos e botões, em qualquer tema; cada opção aparece escrita nela. Do tema é a Geist, menos no Pixel (Jersey 10), no Estúdio (Barlow) e no Metrô (Overpass) |
 | **Fonte dos números** | Catálogo comum, Do tema | Do tema | fonte dos números grandes do Início, do Uso e da página do projeto. Do tema é a Geist, menos no Estúdio (7 segmentos) e no Metrô (Overpass) |
 | **Fonte da interface** | Catálogo comum | Geist | menus, rótulos, listas, lateral e quadro. **Instalada** pede o nome de uma fonte instalada no computador (só letras, números, espaço, ponto, hífen e sublinhado); sem ela, vale a Geist |
@@ -429,7 +430,7 @@ Em **Extensões → Loja**. Ver [Loja](../guias/app/loja.md).
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Procurar versões novas** | ligado, desligado | ligado | pergunta à loja se o que você instalou tem versão nova, ao abrir e a cada 6 horas, e marca o botão da Loja no cabeçalho. Sem nada instalado, não pergunta |
-| **Atualizar sozinho** | ligado, desligado | desligado | instala sem perguntar as versões novas de temas, visuais do Mundo e mascotes. Plugin sempre espera o clique |
+| **Atualizar sozinho** | ligado, desligado | desligado | instala sem perguntar as versões novas de temas, visuais do Mundo, mascotes e ícones. Plugin sempre espera o clique |
 
 ## Manutenção
 

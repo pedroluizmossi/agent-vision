@@ -14,19 +14,26 @@ export interface PackageChoice {
   name: Localized;
 }
 
+/** Um ícone, com o tema que combina com ele. */
+export interface IconChoice extends PackageChoice {
+  theme: PackageItemId | null;
+}
+
 export interface PackageArt {
   /** Só os já carregados: os em uso, os em prévia e os que uma tela pediu. */
   skins: ReadonlyMap<string, Skin>;
   mascots: ReadonlyMap<string, MascotSheet>;
+  /** O endereço de cada ícone do app. */
+  icons: ReadonlyMap<string, string>;
   /** Tudo o que está instalado e dá para escolher. */
-  choices: { theme: readonly (PackageChoice & PackageTheme)[]; skin: readonly PackageChoice[]; mascot: readonly PackageChoice[] };
+  choices: { theme: readonly (PackageChoice & PackageTheme)[]; skin: readonly PackageChoice[]; mascot: readonly PackageChoice[]; icon: readonly IconChoice[] };
   /** A lista dos instalados ou as imagens de um deles ainda estão chegando. */
   loading: boolean;
   /** Pede as imagens de um pacote que ninguém está usando. */
   need: (pkg: string) => void;
 }
 
-const NONE: PackageArt = { skins: new Map(), mascots: new Map(), choices: { theme: [], skin: [], mascot: [] }, loading: false, need: () => {} };
+const NONE: PackageArt = { skins: new Map(), mascots: new Map(), icons: new Map(), choices: { theme: [], skin: [], mascot: [], icon: [] }, loading: false, need: () => {} };
 export const PackageArtContext = createContext<PackageArt>(NONE);
 
 /** O visual pelo id. Enquanto as imagens de um da loja não chegam, e se elas falharem, vale o padrão. */

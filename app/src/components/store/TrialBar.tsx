@@ -46,7 +46,7 @@ function Bar({ trial }: { trial: Trial }) {
       {companion && companion !== "off" && companion !== "cli" ? <SkinCompanion skin={liveSkin} mascot={companion} mood="working" /> : <EyeIcon aria-hidden className="size-4 shrink-0" />}
       <p role="status" className="min-w-0 flex-1">
         <span className="font-medium">{t("store.trial.title", { name: names })}</span>{" "}
-        <span className="text-muted-fg">{t("store.trial.text")}{companion && ` ${t("store.trial.mascot")}`}</span>
+        <span className="text-muted-fg">{t("store.trial.text")}{companion && ` ${t("store.trial.mascot")}`}{has("icon") && ` ${t("store.trial.icon")}`}</span>
       </p>
       {error && <p role="alert" className="text-failed basis-full">{error}</p>}
       {/* Um visual só aparece no Mundo: o link leva até lá. */}

@@ -10,6 +10,7 @@ const TYPES = {
   theme: ['Tema', 'temas', 'Troca as cores do app, no modo claro e no escuro.', 'sprout'],
   skin: ['Visual do Mundo', 'visuais do Mundo', 'Troca o cenário do Mundo, a tela em que cada equipe de agents trabalha num terreno.', 'planet'],
   mascot: ['Mascote', 'mascotes', 'O companheiro que aparece na conversa e mostra, com gestos, o que o agent está fazendo.', 'cat'],
+  icon: ['Ícone do app', 'ícones do app', 'Troca o ícone do cabeçalho, da janela e da bandeja do sistema.', 'owl'],
   connection: ['Servidor MCP', 'servidores MCP', 'Dá aos agents as ferramentas de um serviço de fora, como a consulta à documentação de uma biblioteca.', 'compass'],
   skill: ['Skill', 'skills', 'Um texto que ensina os agents a fazer algo do jeito certo. Você lê inteiro antes de instalar.', 'book'],
   preset: ['Preset', 'presets', 'Um agent já configurado para um tipo de trabalho.', 'robot'],
@@ -75,6 +76,9 @@ const mascot = (pkg, mood) => {
   });
 };
 
+/** O ícone, sozinho no meio da capa. */
+const iconCover = pkg => { const item = pkg.items.find(i => i.type === 'icon'); return [make('img', { src: art(pkg, item, item.art), alt: '', loading: 'lazy' })]; };
+
 /** O app em miniatura, metade no claro e metade no escuro. */
 const themeCover = pkg => {
   const { colors } = pkg.items.find(i => i.type === 'theme');
@@ -116,6 +120,7 @@ const cover = pkg => {
   try {
     if (c?.kind === 'image') return box('image', [shot(c.image)]);
     if (DRAWN[c?.kind]) return box(c.kind, DRAWN[c.kind](c));
+    if (pkg.types.includes('icon')) return box('icon', iconCover(pkg));
     if (pkg.types.includes('theme')) return box('theme', themeCover(pkg));
     if (pkg.types.includes('mascot')) return box('mascot', MOODS.map(m => mascot(pkg, m)));
     if (pkg.types.includes('skin')) return box('skin', skinCover(pkg));

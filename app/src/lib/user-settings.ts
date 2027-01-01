@@ -133,6 +133,8 @@ function isPresetChoice(value: unknown): value is string {
 export type Preset = (typeof PRESETS)[number];
 /** O tema em uso: um do app ou um da loja. */
 export type PresetChoice = Preset | PackageItemId;
+/** O ícone do app ou um da loja. */
+export type AppIconChoice = "default" | PackageItemId;
 export type TitleFont = (typeof TITLE_FONTS)[number];
 export type FigureFont = (typeof FIGURE_FONTS)[number];
 export type UiFont = (typeof UI_FONTS)[number];
@@ -202,6 +204,8 @@ export type UserSettings = {
   glassBackdrop: (typeof GLASS_BACKDROPS)[number];
   theme: Theme;
   preset: PresetChoice;
+  /** O ícone do cabeçalho, da janela e da bandeja. */
+  appIcon: AppIconChoice;
   titleFont: TitleFont;
   titleFontName: string;
   figureFont: FigureFont;
@@ -446,6 +450,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   glassBackdrop: "gradient",
   theme: "system",
   preset: "carbon",
+  appIcon: "default",
   titleFont: "theme",
   titleFontName: "",
   figureFont: "theme",
@@ -656,6 +661,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     glassBackdrop: oneOf(GLASS_BACKDROPS, values.glassBackdrop, d.glassBackdrop),
     theme: oneOf(THEMES, values.theme, d.theme),
     preset: isPackageItem(values.preset) ? values.preset : oneOf(PRESETS, values.preset, d.preset),
+    appIcon: isPackageItem(values.appIcon) ? values.appIcon : d.appIcon,
     titleFontName: fontName(values.titleFontName),
     titleFont: oneOf(TITLE_FONTS, values.titleFont, d.titleFont),
     figureFontName: fontName(values.figureFontName),

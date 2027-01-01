@@ -4,6 +4,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { XIcon } from "lucide-react";
 import { runAction } from "@/lib/actions";
+import { useAppIcon } from "@/lib/app-icon";
 import { cx } from "@/lib/cx";
 import { useOwnDaemon } from "@/lib/daemon";
 import { useUserSettings } from "@/lib/settings-context";
@@ -15,6 +16,7 @@ import { PlainButton } from "@/components/PlainButton";
 export function Brand() {
   const { t } = useTranslation();
   const { app } = useVersions();
+  const { url, loading } = useAppIcon();
   const update = useUpdate(useUserSettings().updateCheck);
   const news = update.app || update.daemon;
   const label = news ? t("news.openAvailable", { version: app, latest: update.latest }) : t("news.open", { version: app });
@@ -22,7 +24,7 @@ export function Brand() {
     <Button aria-label={label} title={label} onClick={() => runAction("help.news")}
       className="shrink-0 gap-2 border-0 bg-transparent px-0 font-semibold tracking-tight whitespace-nowrap shadow-none">
       <span className="relative size-7">
-        <img src="/app-icon.svg" alt="" draggable={false} className="size-full" />
+        {!loading && <img src={url} alt="" draggable={false} className="size-full" />}
         {news && <span data-update-dot className="bg-running rounded-pill absolute -end-0.5 -top-0.5 size-2" />}
       </span>
       <span className="max-[1650px]:sr-only">agent-vision</span>
