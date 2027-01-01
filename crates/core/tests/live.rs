@@ -875,6 +875,35 @@ async fn a_mensagem_entra_sozinha_no_turno_sem_interromper_nada() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_mensagem_do_central_sem_a_conversa_liberada_nao_entra_no_turno() {
+    use av_core::machines::{Central, SecretPlace};
+    use av_core::remote::{ActParams, CreateParams, ProjectGrant, RemoteAction, RemotePermission};
+    let s = Live::new(limits(4));
+    let central = Central {
+        addr: "a:1".into(), fingerprint: "ab".into(), id: Uuid::new_v4(), name: "casa".into(), joined_at: chrono::Utc::now(), token: SecretPlace::File, stopped: None,
+    };
+    s.mgr.set_machine_central(Some(&central)).unwrap();
+    let project = s.mgr.add_project(&s.spec("x").cwd, None).unwrap().id;
+    let share = |permissions: &[RemotePermission]| {
+        s.mgr.set_machine_grant(ProjectGrant { project_id: project, permissions: permissions.to_vec(), full: true }).unwrap().unwrap()
+    };
+    share(&[RemotePermission::Talk]);
+    let spec = serde_json::from_value(serde_json::json!({ "project_id": project, "prompt": "etapas", "autonomy": "full", "agent": "claude_code" })).unwrap();
+    let id = s.mgr.inbox_create(central.owner(), CreateParams { client_ref: Uuid::new_v4(), spec }).await.unwrap().task_id;
+    s.says(id, "trabalhando").await;
+    let action = RemoteAction::Message { text: "do central".into() };
+    s.mgr.inbox_act(central.owner(), ActParams { task_id: id, action_id: Uuid::new_v4(), action }).await.unwrap();
+    share(&[]);
+    // A daqui não espera por ela.
+    s.mgr.queue_message_opts(id, "olha isto".into(), entering()).unwrap();
+    wait(|| s.lines("messages").len() == 2).await;
+    s.mark("etapa");
+    let task = s.settled(id).await;
+    assert_eq!((task.turns, task.queue.len()), (1, 1));
+    assert_eq!(s.user_messages(id), ["etapas", "olha isto"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_mensagem_no_meio_do_turno_so_tira_a_marca_do_usuario() {
     // (o turno é do usuário, a mensagem é do usuário) → o que vale antes de o modelo a ler e no fim.
     for (turn, message, left) in [(true, false, false), (false, true, false), (true, true, true)] {

@@ -121,7 +121,7 @@ pub(super) async fn send_message(
             let options = av_core::MessageOptions { attachments, effort: body.effort, enter_turn: body.enter_turn, note, from_user, author, ..Default::default() };
             m.queue_message_opts(id, body.text, options)?
         } else {
-            let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note, from_user, from: None, author, action: None };
+            let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note, from_user, author, ..Default::default() };
             m.send_message_with(id, body.text, options)?
         };
         match taken {
@@ -224,7 +224,7 @@ pub(super) async fn answer_question(
         let taken = pending.take(id);
         let note = taken.as_ref().map(Taken::note);
         let attachments = m.resolve_attachments(id, &body.attachments)?;
-        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note, from_user: true, from: None, author: None, action: None };
+        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note, from_user: true, ..Default::default() };
         let task = m.answer_question_with(id, number, &body.answer, options)?;
         match taken {
             Some(taken) => taken.sent(&task.queue),

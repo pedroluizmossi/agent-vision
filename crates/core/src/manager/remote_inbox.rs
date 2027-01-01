@@ -100,7 +100,7 @@ pub(super) fn start_error(e: anyhow::Error) -> ManagerError {
     }
 }
 
-fn denied_error(reason: String) -> ManagerError {
+pub(super) fn denied_error(reason: String) -> ManagerError {
     ManagerError::Refused(crate::model::DeliveryReason::Other, reason)
 }
 
@@ -256,9 +256,9 @@ impl Manager {
         self.inner.grants_epoch.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    /// Recusa o turno de uma tarefa do central cujo projeto não o libera mais.
-    pub(super) fn check_remote_turn(&self, task: &Task) -> Result<()> {
-        self.inner.store.turn_denied(task)?.map_or(Ok(()), |reason| Err(denied_error(reason)))
+    /// Recusa o turno de uma tarefa do central cujo projeto não o libera mais. `message`: ele leva uma mensagem do central.
+    pub(super) fn check_remote_turn(&self, task: &Task, message: bool) -> Result<()> {
+        self.inner.store.turn_denied(task, message)?.map_or(Ok(()), |reason| Err(denied_error(reason)))
     }
 
     // ------------------------------------------------------------------------------- catálogo

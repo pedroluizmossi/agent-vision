@@ -4,7 +4,8 @@
 //!   tarefa sem referência nem referência sem tarefa. Apagada a tarefa, a linha fica como lápide, e o pedido repetido não a recria.
 //! - **`rev` é a ordem das mudanças.** Cada gravação da tarefa (`upsert_task`) e cada evento da conversa passam a linha para o fim da fila, na
 //!   mesma transação. É o cursor de `tasks.sync`: nada do que se vê na tarefa muda sem ele andar, também com a ligação caída.
-//! - **A liberação vale na transação do turno** ([`denied`]): nenhum turno de uma tarefa do central começa depois de ela sair.
+//! - **A liberação vale na transação do turno** ([`denied`]): nenhum turno de uma tarefa do central começa depois de ela sair, e nenhum com uma
+//!   mensagem dele começa sem a permissão de conversar.
 //! - **Uma ação que abre ou enfileira uma mensagem é gravada junto com a mensagem** ([`record_action`]). As outras se marcam antes
 //!   ([`Store::begin_inbox_action`]) e depois ([`Store::finish_inbox_action`]).
 
@@ -14,7 +15,7 @@ use uuid::Uuid;
 use super::{Store, json_row};
 use crate::machines::Central;
 use crate::model::{Autonomy, Task, TaskEvent};
-use crate::remote::ProjectGrant;
+use crate::remote::{ProjectGrant, RemotePermission};
 
 pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch(
@@ -145,8 +146,8 @@ fn grant(conn: &Connection, central: Uuid, project: Uuid) -> anyhow::Result<Opti
 }
 
 /// Por que um turno de `task` não pode começar agora. Vale para a tarefa que o central pediu e para tudo o que ela delegou. `None`: pode, ou
-/// ninguém de fora a pediu.
-pub(super) fn denied(conn: &Connection, task: &Task) -> anyhow::Result<Option<String>> {
+/// ninguém de fora a pediu. `message`: o turno leva uma mensagem do central, que precisa da permissão de conversar.
+pub(super) fn denied(conn: &Connection, task: &Task, message: bool) -> anyhow::Result<Option<String>> {
     let origin = conn
         .prepare_cached("SELECT central, project_id FROM remote_inbox WHERE task_id = ?1")?
         .query_row([task.root().to_string()], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
@@ -156,6 +157,9 @@ pub(super) fn denied(conn: &Connection, task: &Task) -> anyhow::Result<Option<St
         None => Some("o projeto não está mais liberado para o central que pediu esta tarefa (veja `av machine shares`)".into()),
         Some(grant) if task.spec.autonomy == Autonomy::Full && !grant.full => {
             Some("este projeto não aceita mais tarefas do central em acesso total (veja `av machine shares`)".into())
+        }
+        Some(grant) if message && !grant.permissions.contains(&RemotePermission::Talk) => {
+            Some("o projeto não libera mais as mensagens do central (veja `av machine shares`)".into())
         }
         Some(_) => None,
     })
@@ -220,8 +224,8 @@ impl Store {
     }
 
     /// [`denied`], fora da transação do turno.
-    pub(crate) fn turn_denied(&self, task: &Task) -> anyhow::Result<Option<String>> {
-        denied(&self.read(), task)
+    pub(crate) fn turn_denied(&self, task: &Task, message: bool) -> anyhow::Result<Option<String>> {
+        denied(&self.read(), task, message)
     }
 
     pub(crate) fn inbox_by_ref(&self, central: Uuid, client_ref: Uuid) -> anyhow::Result<Option<InboxRow>> {

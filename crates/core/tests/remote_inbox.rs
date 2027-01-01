@@ -443,6 +443,43 @@ async fn o_mesmo_id_com_outro_certificado_e_outro_central() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn sem_a_conversa_a_mensagem_do_central_fica_na_fila_e_a_daqui_sai() {
+    let m = Machine::new(&ALL, false);
+    let task = m.created(m.spec("espera")).await;
+    m.until(task, "a sessão", |t| t.session_id.is_some()).await;
+    m.act(task, Uuid::new_v4(), message("do central")).await.unwrap();
+    m.mgr.queue_message(task, "daqui".into(), Vec::new()).unwrap();
+    m.share(&[RemotePermission::Review], false);
+    let held = m.mgr.get_task(task).unwrap().queue[0].id;
+    assert!(m.mgr.send_queued_now(task, held).unwrap_err().to_string().contains("mensagens do central"));
+    m.go();
+    let told = |t: &Task| {
+        let why = |e: &av_core::TaskEvent| matches!(&e.kind, EventKind::Notice { text } if text.contains("mensagens do central"));
+        // Um aviso no fim de cada turno: depois do segundo, mais nada mexe na fila.
+        t.status.is_settled() && t.turns == 2 && m.mgr.events(task, None).unwrap().iter().filter(|e| why(e)).count() == 2
+    };
+    let now = m.until(task, "o turno da mensagem daqui e o motivo", told).await;
+    assert_eq!((m.messages(task, "daqui"), m.messages(task, "do central"), m.turns()), (1, 0, 2));
+    assert_eq!(now.queue.iter().map(|q| q.id).collect::<Vec<_>>(), [held], "retida, e não perdida");
+    assert!(m.mgr.send_queued_now(task, held).is_err(), "nem parada");
+
+    m.share(&ALL, false);
+    m.mgr.send_queued_now(task, held).unwrap();
+    m.until(task, "a retida", |t| t.status.is_settled() && t.queue.is_empty()).await;
+    assert_eq!(m.messages(task, "do central"), 1);
+
+    // A que já abriu o turno e só esperava a vez também não chega ao agent.
+    m.mgr.set_project_paused(m.project, true).unwrap();
+    m.act(task, Uuid::new_v4(), message("esperando")).await.unwrap();
+    m.until(task, "a espera", |t| t.waiting.is_some()).await;
+    m.share(&[], false);
+    m.mgr.set_project_paused(m.project, false).unwrap();
+    let ended = m.settled(task).await;
+    assert_eq!((ended.status, m.turns()), (TaskStatus::Failed, 3));
+    assert!(ended.summary.unwrap().contains("mensagens do central"));
+}
+
 // ---------------------------------------------------------------------------------- ações
 
 #[tokio::test(flavor = "multi_thread")]
@@ -506,6 +543,51 @@ async fn a_resposta_a_uma_pergunta_vale_uma_vez() {
     assert_eq!(code_of(m.act(task, Uuid::new_v4(), answer).await), code::INVALID, "já respondida");
     let gone = RemoteAction::Permission { request_id: "x".into(), body: json!({ "decision": "allow" }) };
     assert_eq!(code_of(m.act(task, Uuid::new_v4(), gone).await), code::INVALID);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queda_ao_responder_nao_deixa_a_pergunta_aberta_com_a_resposta_entregue() {
+    let m = Machine::new(&ALL, false);
+    let ask = |task, text: &str| {
+        let question = av_core::questions::QuestionInput { text: text.into(), ..Default::default() };
+        m.mgr.create_question(task, question).unwrap().0.number
+    };
+    // A falha vem ao gravar a pergunta fechada.
+    const FAIL: &str = "CREATE TRIGGER falha BEFORE UPDATE ON tasks WHEN json_extract(NEW.data, '$.questions[#-1].state') = 'answered'
+                        BEGIN SELECT RAISE(ABORT, 'queda'); END;";
+    let task = m.created(m.spec("espera")).await;
+    m.until(task, "a sessão", |t| t.session_id.is_some()).await;
+    for (turns, queued) in [(1, 1), (2, 0)] {
+        let number = ask(task, &format!("Qual, com {turns}?"));
+        let (id, answer) = (Uuid::new_v4(), RemoteAction::Answer { number, option: None, text: Some("esta".into()) });
+        m.sql(FAIL);
+        assert_eq!(code_of(m.act(task, id, answer.clone()).await), code::INTERNAL);
+        let now = m.mgr.get_task(task).unwrap();
+        assert!(now.questions.last().unwrap().is_open() && now.queue.is_empty() && now.turns == turns, "{now:?}");
+        m.sql("DROP TRIGGER falha;");
+        m.act(task, id, answer.clone()).await.unwrap();
+        m.act(task, id, answer).await.unwrap();
+        let now = m.mgr.get_task(task).unwrap();
+        assert!(!now.questions.last().unwrap().is_open() && now.queue.len() == queued, "{now:?}");
+        m.go();
+        m.until(task, "a resposta", |t| t.status.is_settled() && t.queue.is_empty() && t.turns == turns + 1).await;
+    }
+    assert_eq!(m.turns(), 3, "cada resposta foi uma vez");
+
+    // Sem a conversa liberada, a resposta na fila não chega ao agent pela ferramenta: para ele, a pergunta segue aberta.
+    m.hold();
+    m.mgr.send_message(task, "espera".into()).unwrap();
+    m.until(task, "o turno", |_| m.turns() == 4).await;
+    let number = ask(task, "E agora?");
+    m.act(task, Uuid::new_v4(), RemoteAction::Answer { number, option: None, text: Some("secreta".into()) }).await.unwrap();
+    m.share(&[], false);
+    let read = m.mgr.read_questions(task, Some(number)).unwrap();
+    assert!(read[0].is_open() && read[0].answer.is_none(), "{read:?}");
+    assert_eq!(m.mgr.get_task(task).unwrap().queue.len(), 1);
+    m.share(&ALL, false);
+    assert_eq!(m.mgr.read_questions(task, Some(number)).unwrap()[0].answer.as_deref(), Some("secreta"));
+    m.go();
+    m.settled(task).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -99,6 +99,10 @@ pub(crate) struct TurnStart {
     pub request: Option<super::remote_inbox::InboxRequest>,
     /// A ação de um central que este turno cumpre.
     pub action: Option<super::remote_inbox::InboxAction>,
+    /// A mensagem que abre o turno veio do central: só com a permissão de conversar ([`crate::model::QueuedMessage::remote`]).
+    pub remote: bool,
+    /// A pergunta que a mensagem responde, fechada junto.
+    pub closes: Option<crate::questions::Closing>,
 }
 
 fn now() -> String {
@@ -181,13 +185,16 @@ impl Store {
         if let Some(request) = &start.request {
             super::remote_inbox::insert(&tx, request, task.id)?;
         }
-        if let Some(reason) = super::remote_inbox::denied(&tx, task)? {
+        if let Some(reason) = super::remote_inbox::denied(&tx, task, start.remote)? {
             return Err(super::remote_inbox::TurnDenied(reason).into());
         }
         if let Some(action) = &start.action {
             super::remote_inbox::record_action(&tx, action, task.turns)?;
         }
         keep_user_fields(&tx, task)?;
+        if let Some(closing) = &start.closes {
+            closing.apply(&mut task.questions, None);
+        }
         super::work::claim_targets(&tx, task, &start.targets)?;
         // A pergunta era do turno anterior; este pode ser a resposta.
         let answering = task.asking;

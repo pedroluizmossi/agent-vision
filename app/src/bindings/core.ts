@@ -3133,7 +3133,11 @@ from?: string,
 /**
  * Quem a escreveu, se não foi o usuário ([`MessageAuthor`]). Não decide nada: só diz de quem é o texto.
  */
-author?: MessageAuthor, };
+author?: MessageAuthor, 
+/**
+ * Veio do central que pediu a tarefa (ADR 0126): só sai com o projeto liberando a conversa na hora. Sem isso, fica na fila.
+ */
+remote?: boolean, };
 
 /**
  * Uma execução recente de um bot, só o que a lista mostra.

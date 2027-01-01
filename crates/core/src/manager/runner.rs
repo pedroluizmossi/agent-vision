@@ -64,6 +64,8 @@ struct Runner {
     unconfirmed: bool,
     /// O turno foi aberto pela CLI da sessão viva, sem mensagem (`Manager::open_cli_turn`): não espera nada, só lê.
     cli_turn: bool,
+    /// A mensagem do turno veio do central: a permissão de conversar é conferida de novo quando a espera acaba (ADR 0126).
+    remote: bool,
     /// O turno rodou num processo vivo: o token do MCP é do processo e não cai com o turno.
     keeps_token: bool,
     /// Só uma retomada do plano pode repetir a abertura, antes de qualquer trabalho.
@@ -416,6 +418,7 @@ impl Manager {
             fix_failed: false,
             unconfirmed: !start.deliveries.is_empty() || !start.notes.is_empty() || !start.watches.is_empty(),
             cli_turn,
+            remote: start.remote,
             keeps_token: false,
             listed: false,
             recoverable: !start.targets.is_empty() || start.recovery.is_some(),
@@ -499,7 +502,7 @@ impl Runner {
             }
         };
         // A liberação pode ter saído enquanto ele esperava a vez (ADR 0126). O que a CLI abriu sozinha foi conferido ao abrir.
-        if !self.cli_turn && let Err(e) = off_runtime(|| self.mgr.check_remote_turn(&self.task)) {
+        if !self.cli_turn && let Err(e) = off_runtime(|| self.mgr.check_remote_turn(&self.task, self.remote)) {
             return self.end_waiting(TaskStatus::Failed, Some(e.to_string()));
         }
         self.task.failure = None;
@@ -1884,7 +1887,8 @@ impl Runner {
     /// aberta elas esperam a decisão; a que pede outra invocação sai no fim do turno, e as de trás não a passam.
     fn pull_now(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec, program: &Path) {
         let id = self.task.id;
-        let Some(queue) = off_runtime(|| self.mgr.get_task(id)).ok().map(|task| task.queue) else { return };
+        // A do central que perdeu a permissão de conversar conta como fora da fila, onde continua.
+        let Some(queue) = off_runtime(|| self.mgr.get_task(id).ok().map(|task| self.mgr.sendable(&task).0)) else { return };
         // O usuário tirou da fila uma que já foi escrita: a CLI a esquece, se ainda não a leu.
         for gone in lt.entering.extract_if(.., |e| e.queued().is_some_and(|item| !queue.iter().any(|q| q.id == item.id))) {
             handle.send_control(Control::CancelMessage(gone.uuid.clone()));
@@ -1893,7 +1897,7 @@ impl Runner {
         if lt.ending.is_some() || !lt.asking.is_empty() || !lt.busy() {
             return;
         }
-        let wanted = self.mgr.wants_send_now(id);
+        let wanted = self.mgr.wants_send_now(id).filter(|wanted| queue.iter().any(|q| q.id == *wanted));
         match adapters::live::send_now(spec.agent) {
             SendNow::Steer => {
                 let next = wanted.or_else(|| queue.first().filter(|q| q.enter_turn).map(|q| q.id));
