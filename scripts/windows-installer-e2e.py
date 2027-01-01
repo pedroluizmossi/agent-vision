@@ -234,7 +234,7 @@ def check(old, new):
     assert av_in_path() == 1, "Instalar por cima não repete a pasta no PATH"
     uninstall()
     assert installed() is None and not HOME.exists()
-    assert user_path() == path, "Desinstalar devolve o PATH como estava"
+    assert user_path() == path, f"Desinstalar devolve o PATH como estava: era {path}, ficou {user_path()}"
     print("Desinstalar: OK")
 
 

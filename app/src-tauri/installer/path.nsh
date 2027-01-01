@@ -76,7 +76,9 @@
   ${If} $3 <> 0
     System::Call 'shlwapi::StrStrIW(p r3, w ";$9;") p .r7'
     ${If} $7 = 0
-      ; Com o PATH vazio ou já terminado em `;`, o buffer acaba em `;;`: um deles serve de separador.
+      ; Com o PATH vazio ou já terminado em `;` (o de um Windows recém-instalado), o buffer acaba em `;;`: um deles serve de separador.
+      ; O `;` do fim continua no fim, para desinstalar devolver o texto igual.
+      StrCpy $R0 "$9;"
       System::Call 'kernel32::lstrlenW(p r3) i .r5'
       IntOp $7 $5 - 2
       IntOp $7 $7 * 2
@@ -85,8 +87,9 @@
       ${If} $6 = 59
         IntPtrOp $8 $8 + 2
         System::Call '*$8(&i2 0)'
+        ${IfThen} $5 > 2 ${|} StrCpy $R0 "$9;;" ${|}
       ${EndIf}
-      System::Call 'kernel32::lstrcatW(p r3, w "$9;")'
+      System::Call 'kernel32::lstrcatW(p r3, w R0)'
       !insertmacro AV_PATH_GRAVA
     ${EndIf}
   ${EndIf}
