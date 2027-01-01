@@ -56,7 +56,8 @@ impl Manager {
         Ok(self.inner.store.update_machine(token_hash, change)?)
     }
 
-    pub fn remove_machine(&self, id: Uuid) -> Result<bool> {
+    /// As tarefas de lá que mudaram com a saída dela; `None` se ela não existia.
+    pub fn remove_machine(&self, id: Uuid) -> Result<Option<Vec<Uuid>>> {
         Ok(self.inner.store.remove_machine(id)?)
     }
 

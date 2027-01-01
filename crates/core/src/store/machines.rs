@@ -36,7 +36,7 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
 }
 
 /// Com a mesma largura sempre, para o SQL comparar como texto.
-fn stamp(at: DateTime<Utc>) -> String {
+pub(super) fn stamp(at: DateTime<Utc>) -> String {
     at.to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
@@ -144,13 +144,25 @@ impl Store {
         Ok(true)
     }
 
-    pub(crate) fn remove_machine(&self, id: Uuid) -> anyhow::Result<bool> {
-        Ok(self.conn().query_row("DELETE FROM machines WHERE id = ?1 RETURNING 1", [id.to_string()], |_| Ok(())).optional()?.is_some())
+    /// Apaga a máquina e, na mesma transação, encerra a fila de tarefas dela (`remote_tasks`). Devolve as tarefas que mudaram; `None` se ela não
+    /// existia.
+    pub(crate) fn remove_machine(&self, id: Uuid) -> anyhow::Result<Option<Vec<Uuid>>> {
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if tx.query_row("DELETE FROM machines WHERE id = ?1 RETURNING 1", [id.to_string()], |_| Ok(())).optional()?.is_none() {
+            return Ok(None);
+        }
+        let changed = super::remote_tasks::detach(&tx, id)?;
+        tx.commit()?;
+        Ok(Some(changed))
     }
 
     /// Esta pasta virou outro daemon: nada do que o de antes autorizou vale aqui.
     pub(crate) fn forget_machines(&self) -> anyhow::Result<()> {
-        self.conn().execute_batch("DELETE FROM machines; DELETE FROM machine_invites;")?;
+        for machine in self.machines()? {
+            self.remove_machine(machine.id)?;
+        }
+        self.clear_machine_invites()?;
         self.set_machines_certificate(None)
     }
 }
@@ -164,6 +176,7 @@ mod tests {
     fn machine() -> Machine {
         Machine {
             id: Uuid::new_v4(),
+            entry: Uuid::new_v4(),
             generation: Uuid::new_v4(),
             name: "servidor".into(),
             os: "linux".into(),
@@ -192,7 +205,7 @@ mod tests {
         assert!(!store.update_machine("t1", |m| m.name = "x".into()).unwrap());
         assert!(store.update_machine("t3", |m| m.name = "novo".into()).unwrap());
         assert_eq!(store.machine(first.id).unwrap().unwrap().name, "novo");
-        assert!(store.remove_machine(first.id).unwrap() && !store.remove_machine(first.id).unwrap());
+        assert!(store.remove_machine(first.id).unwrap().is_some() && store.remove_machine(first.id).unwrap().is_none());
     }
 
     #[test]

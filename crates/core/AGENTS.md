@@ -146,6 +146,8 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   pedido da tarefa (isto e o prazo do cache) vai por `adapters::Tuning`, lido uma vez por turno.
 - `machines.rs` + `manager/machines.rs` (ADR 0121): a identidade do daemon entre computadores (reinício, backup restaurado, pasta copiada) e o que o banco guarda da
   ligação. **Sem rede e sem segredo**: só hashes e onde o segredo ficou.
+- `store/remote_tasks.rs` + `manager/remote_tasks.rs` (ADR 0122): a fila e a cópia das tarefas pedidas a outras máquinas, **fora de `tasks`**. Tudo o que vem de uma
+  máquina passa por `fence`: a mesma entrada e a mesma geração.
 - `awake.rs` + `manager/awake.rs`: o computador não dorme com um agent trabalhando. **Um pedido só ao sistema, ligado apenas pelo `serve`**, atrás
   da porta `SleepPort` (falsa nos testes), e quem trabalha sai do barramento, não do banco. O inibidor abre fora do `process::spawn` de propósito.
 - `limits.rs` (ADR 0048): o limite opcional de CPU e memória, um cgroup só para a soma do que o daemon abre (Linux com

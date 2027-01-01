@@ -259,6 +259,9 @@ pub enum SecretPlace {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Machine {
     pub id: Uuid,
+    /// Muda a cada convite usado: distingue quem saiu e entrou de novo (ADR 0122). Nulo nas que entraram antes deste campo.
+    #[serde(default)]
+    pub entry: Uuid,
     pub generation: Uuid,
     pub name: String,
     pub os: String,

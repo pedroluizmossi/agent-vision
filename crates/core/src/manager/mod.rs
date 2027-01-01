@@ -131,6 +131,7 @@ mod problems;
 mod project_clone;
 mod projects;
 mod questions;
+mod remote_tasks;
 pub use questions::{MAX_WAIT as QUESTION_WAIT_MAX, QuestionWait};
 mod workspaces;
 mod run_choice;
