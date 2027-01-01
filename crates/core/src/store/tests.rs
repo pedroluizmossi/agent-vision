@@ -872,6 +872,41 @@ fn ferramentas_mais_usadas_por_agent() {
         (AgentKind::Codex, "shell", 1, 1),
     ]);
 }
+
+#[test]
+fn uso_de_ferramentas_sai_so_do_indice_e_confere_o_tipo() {
+    let store = Store::in_memory().unwrap();
+    let a = task("2026-11-24T10:00:00Z", "claude_code", None, "completed", 0.0);
+    let b = task("2026-11-25T10:00:00Z", "claude_code", None, "completed", 0.0);
+    for t in [&a, &b] {
+        store.save_task(t).unwrap();
+    }
+    let call = |t, seq, name: &str| event(t, seq, serde_json::json!({"type": "tool_call", "id": null, "name": name, "input": {"command": "x"}}));
+    // Os dois últimos só citam o trecho que a condição do índice procura: no texto e num objeto dentro da entrada.
+    let quoted = serde_json::json!({"type": "message", "text": r#"{"type":"tool_call","name":"Falsa"}"#});
+    let nested = serde_json::json!({"type": "permission_request", "request_id": "p", "tool": "Falsa", "name": "Falsa", "input": {"type": "tool_call"}});
+    for event in [call(&a, 1, "Bash"), call(&a, 2, "Bash"), call(&b, 1, "Bash"), call(&b, 2, "Read"), event(&b, 3, quoted), event(&b, 4, nested)] {
+        store.append_event(&event).unwrap();
+    }
+    let conn = store.read();
+    let cited: i64 = conn.query_row("SELECT COUNT(*) FROM events WHERE instr(data, '\"type\":\"tool_call\"') > 0", [], |r| r.get(0)).unwrap();
+    assert_eq!(cited, 5, "o pedido de permissão entra no índice");
+    let rows = |sql: &str| -> Vec<(String, String, i64, i64)> {
+        let mut stmt = conn.prepare(sql).unwrap();
+        let rows = stmt.query_map(params!["2026-11-01T00:00:00+00:00", 10], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap();
+        rows.collect::<Result<_, _>>().unwrap()
+    };
+    // A consulta de antes do índice.
+    let before = "SELECT json_extract(t.data, '$.agent'), json_extract(e.data, '$.name'), COUNT(*), COUNT(DISTINCT e.task_id)
+        FROM events e JOIN tasks t ON t.id = e.task_id WHERE json_extract(e.data, '$.type') = 'tool_call' AND t.created_at >= ?1
+        GROUP BY 1, 2 ORDER BY 3 DESC, 2 LIMIT ?2";
+    assert_eq!(rows(reports::TOOL_USAGE), rows(before));
+    assert_eq!(rows(before), [("claude_code".into(), "Bash".into(), 3, 2), ("claude_code".into(), "Read".into(), 1, 1)]);
+    let plan: Vec<String> = conn.prepare(&format!("EXPLAIN QUERY PLAN {}", reports::TOOL_USAGE)).unwrap()
+        .query_map(params!["x", 10], |r| r.get(3)).unwrap().collect::<Result<_, _>>().unwrap();
+    assert!(plan.iter().any(|step| step.contains("USING COVERING INDEX events_tool_calls")), "{plan:?}");
+}
+
 #[test]
 fn amostras_da_estimativa_filtram_modelo_preset_e_periodo() {
     let store = Store::in_memory().unwrap();
