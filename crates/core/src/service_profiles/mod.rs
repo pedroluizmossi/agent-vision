@@ -64,6 +64,8 @@ mod node;
 mod python;
 mod rust;
 mod spring;
+#[cfg(test)]
+mod support;
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};

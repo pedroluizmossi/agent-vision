@@ -337,8 +337,8 @@ commit do PR não está no repositório local, a worktree fica como está. Passo
 Worktrees ocupam disco, então o daemon oferece estes caminhos:
 
 - **Encerrar quando o PR é mesclado** ([acima](#quando-o-pull-request-é-mesclado)): apaga a pasta e a branch do que foi entregue há um dia.
-- **Build das worktrees paradas** ([Manutenção](../guias/app/manutencao.md#limpar-o-build-das-worktrees-paradas)): apaga só o `target` do Cargo, que é quase todo o
-  espaço de um projeto Rust. O trabalho fica, e o próximo build recomeça do zero.
+- **Build das worktrees paradas** ([Manutenção](../guias/app/manutencao.md#limpar-o-build-das-worktrees-paradas)): apaga só o `target` do Cargo e o do
+  Maven. O do Cargo é quase todo o espaço de um projeto Rust. O trabalho fica, e o próximo build recomeça do zero.
 - **Worktrees abertas** (**Configurações → Manutenção**, `GET /api/worktrees`): lista cada worktree que
   ainda existe com tarefa, branch, idade e espaço em disco, com um botão para descartar. O tamanho
   soma os arquivos sem seguir links e para depois de 200 mil entradas; nesse caso aparece como parcial.
