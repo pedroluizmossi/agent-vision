@@ -282,11 +282,11 @@ test("sem a resposta do daemon, as opções das worktrees ficam travadas e sem v
 });
 
 test("limpar o build sozinho guarda o prazo no daemon", async () => {
-  vi.spyOn(api, "buildCleanup").mockResolvedValue({ days: 1 });
+  vi.spyOn(api, "buildCleanup").mockResolvedValue({ days: 7 });
   const save = vi.spyOn(api, "setBuildCleanup").mockImplementation(async (days) => ({ days }));
   const panel = await openBuilds();
   const auto = panel.getByRole("combobox", { name: "Limpar sozinho" });
-  await waitFor(() => expect(auto.textContent).toContain("Depois de 1 dia"));
+  await waitFor(() => expect(auto.textContent).toContain("Depois de 7 dias"));
   fireEvent.click(auto);
   fireEvent.click(await screen.findByRole("option", { name: "Desligado" }));
   await waitFor(() => expect(save).toHaveBeenCalledWith(null));
@@ -294,7 +294,7 @@ test("limpar o build sozinho guarda o prazo no daemon", async () => {
 });
 
 test("limpar o build agora conta antes e apaga o que contou", async () => {
-  vi.spyOn(api, "buildCleanup").mockResolvedValue({ days: 1 });
+  vi.spyOn(api, "buildCleanup").mockResolvedValue({ days: 7 });
   const run = vi.spyOn(api, "cleanBuilds")
     .mockResolvedValueOnce({ tasks: 3, bytes: 42_000_000_000, skipped: 1, dry_run: true })
     .mockRejectedValueOnce(new Error("disco ocupado"))

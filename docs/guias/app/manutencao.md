@@ -55,7 +55,7 @@ Todas as condições estão em [Quando o pull request é mesclado](../../conceit
 **Build das worktrees paradas** apaga a pasta `target` do Cargo nas worktrees das tarefas paradas. O código e o histórico não mudam.
 **O próximo build recomeça do zero.**
 
-- **Limpar sozinho** nasce em 1 dia. Escolha 1, 3, 7 ou 30 dias, ou desligue. O daemon passa de hora em hora.
+- **Limpar sozinho** nasce em 7 dias. Escolha 1, 3, 7 ou 30 dias, ou desligue. O daemon passa de hora em hora.
 - **Limpar agora** faz na hora: escolha o prazo ou **Todas as paradas**, clique em **Contar** e confira quantas tarefas e quanto espaço. Só o botão
   **Apagar o build** muda algo. O espaço volta a cada tarefa limpa.
 

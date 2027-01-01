@@ -132,7 +132,7 @@ Cada tag `vX.Y.Z` gera um GitHub Release com:
 | Plataforma | App desktop | CLI `av` |
 | ---------- | ----------- | -------- |
 | Linux x86_64 (`x86_64-unknown-linux-gnu`) | `.deb`, `.rpm` e AppImage | `av-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz` |
-| Windows x86_64 (`x86_64-pc-windows-msvc`) | `.msi` e `.exe` (NSIS) | `av-vX.Y.Z-x86_64-pc-windows-msvc.zip` |
+| Windows x86_64 (`x86_64-pc-windows-msvc`) | `-setup.exe` (o mais simples) e `.msi` | `av-vX.Y.Z-x86_64-pc-windows-msvc.zip` |
 
 - O pacote da CLI tem o binário (`av` ou `av.exe`) e o `README.md`, e vem com um `.sha256` ao lado para
   conferir o download: `sha256sum -c av-...tar.gz.sha256` no Linux; no Windows, compare o valor do arquivo

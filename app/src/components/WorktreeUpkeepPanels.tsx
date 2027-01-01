@@ -39,7 +39,7 @@ export function BuildCleanupPanel() {
   const setting = useBuildCleanup();
   const save = useSetBuildCleanup();
   const run = useCleanBuilds();
-  const [age, setAge] = useState("1");
+  const [age, setAge] = useState("7");
   const report = run.data;
   const scope = (days: number) => (days === 0 ? t("buildCleanup.all") : t("buildCleanup.idle", { count: days }));
   const auto = [{ value: OFF, label: t("buildCleanup.off") }, ...DAYS.map((n) => ({ value: String(n), label: t("buildCleanup.after", { count: n }) }))];
