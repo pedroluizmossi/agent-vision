@@ -79,8 +79,9 @@ O **X**, no mesmo cartão, fecha. Você pode deixar várias abertas: todas receb
 
 Você, as sessões do terminal, os subagentes da CLI e o resumo dos terminados não têm chat no cartão.
 
-Cada chat aberto custa ao navegador. Com muitas conversas escrevendo ao mesmo tempo, o texto passa a chegar em passos maiores e
-arrastar os cartões perde fluidez. Até umas dez fica confortável; perto de vinte, a tela fica lenta. Feche as que não estiver lendo.
+Cada chat aberto custa ao navegador. Com dez conversas escrevendo ao mesmo tempo, a tela continua fluida. Perto de vinte ela ainda responde
+bem, mas o texto chega em passos maiores e arrastar um cartão perde fluidez se as conversas forem longas
+([medições](../../contribuir/consumo-de-recursos.md#muitas-conversas-abertas-no-canvas-regras-has-e-partes-redesenhadas)).
 
 ## Mundo
 
