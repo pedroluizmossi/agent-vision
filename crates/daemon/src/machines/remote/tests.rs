@@ -717,7 +717,11 @@ async fn o_limite_de_espaco_corta_a_conversa_antiga() {
     fake.brain().page = 1000;
     let id = submit(&node, &fake).await;
     until(&node, id, "o aceite", |t| delivery(t) == "accepted").await;
-    fake.brain().touch(id, |t| (t.status, t.last_seq) = ("completed", 9000));
+    // A conversa inteira chega antes do fim da tarefa: a que ainda roda não é cortada, e a que assentou é, sem nenhum evento novo.
+    fake.brain().touch(id, |t| t.last_seq = 9000);
+    let now = until(&node, id, "a conversa inteira", |t| t["last_seq"] == 9000).await;
+    assert_eq!(now["trimmed"], false);
+    fake.brain().touch(id, |t| t.status = "completed");
     let now = until(&node, id, "o corte", |t| t["trimmed"] == true).await;
     assert_eq!((now["last_seq"].as_u64(), now["task"]["summary"].as_str()), (Some(9000), Some("fim completed")));
     assert_eq!(seqs(&node, id).await, [9000]);

@@ -458,7 +458,8 @@ impl Machines {
         if poll || pending.tasks {
             self.sync_tasks(s).await?;
         }
-        let mut grew = false;
+        // A tarefa que acaba de assentar já pode ser cortada, mesmo sem evento novo.
+        let mut grew = poll || pending.tasks;
         for (task_id, last_seq) in pending.events {
             let found = blocking(&self.manager, move |m| m.remote_by_task(source, task_id)).await?;
             if let Some(lag) = found.filter(|lag| lag.last_seq < last_seq) {

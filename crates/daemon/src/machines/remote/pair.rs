@@ -225,7 +225,8 @@ async fn cria_acompanha_ate_o_fim_e_recusa_o_que_nao_foi_liberado() {
 
     p.share(&machine, &["talk"], false).await;
     let id = p.submit(&central, p.spec("espera um pouco")).await;
-    let now = until(&central, id, "o começo", |t| t["task"]["status"] == "running").await;
+    // O catálogo novo vem por um aviso à parte, e aqui ninguém esperou por ele para pedir.
+    let now = until(&central, id, "o começo", |t| t["task"]["status"] == "running" && t["project_name"] != "").await;
     assert_eq!((now["project_name"].as_str(), now["permissions"].as_array().map(Vec::len)), (Some("site"), Some(1)), "{now}");
     p.go();
     let now = until(&central, id, "o fim", is("completed")).await;
