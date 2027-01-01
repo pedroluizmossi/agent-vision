@@ -10,8 +10,8 @@ use std::io::{IsTerminal, Write};
 use std::pin::Pin;
 use std::time::Duration;
 
-use av_core::{BusMessage, Task, TaskEvent, TaskStatus};
-use chrono::Utc;
+use av_core::{BusMessage, Task, TaskEvent};
+use chrono::{DateTime, Utc};
 use futures_util::{Stream, StreamExt};
 use uuid::Uuid;
 
@@ -67,6 +67,19 @@ struct State {
     tasks: HashMap<Uuid, Task>,
     /// Ferramenta ou mensagem mais recente de cada tarefa.
     activity: HashMap<Uuid, String>,
+    /// Quem terminou até aqui e não está em `tasks` já tinha acabado (ou já teve a linha do fim).
+    since: DateTime<Utc>,
+}
+
+impl State {
+    /// `task` chega com um status novo em relação a este estado.
+    fn status_changed(&self, task: &Task) -> bool {
+        match self.tasks.get(&task.id) {
+            Some(before) => before.status != task.status,
+            // Uma edição numa encerrada que não conhecemos não é o fim dela.
+            None => !task.status.is_settled() || task.finished_at.is_some_and(|at| at > self.since),
+        }
+    }
 }
 
 /// Devolve o terminal ao normal mesmo se o `av watch` sair por erro.
@@ -118,10 +131,11 @@ impl<W: Write> Watch<W> {
 
     /// Assina o barramento e lê o estado, nesta ordem, para não perder mudanças no intervalo.
     async fn open(&self, client: &Client) -> anyhow::Result<(Bus, State)> {
+        let since = Utc::now();
         let bus = tokio::time::timeout(CONNECT_TIMEOUT, client.subscribe())
             .await
             .map_err(|_| anyhow::anyhow!("o daemon em {} não respondeu", client.addr()))??;
-        Ok((Box::pin(bus), self.fetch(client).await?))
+        Ok((Box::pin(bus), State { since, ..self.fetch(client).await? }))
     }
 
     /// Mostra as mudanças até a conexão cair, e devolve o motivo da queda.
@@ -184,8 +198,9 @@ impl<W: Write> Watch<W> {
         // Sem `--all`, todas as ativas (até 1000), não só as `limit` mostradas: quando uma termina, a
         // próxima já está no mapa.
         let limit = if self.all { self.limit } else { 1000 };
+        let since = Utc::now();
         let tasks = client.tasks(limit, &TaskQuery { active: !self.all, ..Default::default() }).await?;
-        let mut state = State::default();
+        let mut state = State { since, ..Default::default() };
         if self.mode == Mode::Screen {
             let working = tasks.iter().filter(|task| !task.status.is_idle()).map(|task| async {
                 let known = self.state.activity.get(&task.id).cloned();
@@ -219,7 +234,7 @@ impl<W: Write> Watch<W> {
             let before = old.tasks.get(&task.id);
             match self.mode {
                 Mode::Screen => break,
-                Mode::Lines if before.map(|t| t.status) != Some(task.status) => {
+                Mode::Lines if old.status_changed(task) => {
                     writeln!(self.out, "{}", render::watch_status_line(task, now))?;
                 }
                 Mode::Lines => {}
@@ -268,10 +283,9 @@ impl<W: Write> Watch<W> {
             // Chats do painel ficam fora, como na primeira carga (a lista do REST não os traz) e no `av ps`.
             BusMessage::TaskUpdated(task) if task.spec.chat => {}
             BusMessage::TaskUpdated(task) => {
-                let before: Option<TaskStatus> = self.state.tasks.get(&task.id).map(|t| t.status);
                 match self.mode {
                     Mode::Json => writeln!(self.out, "{}", serde_json::to_string(&task)?)?,
-                    Mode::Lines if before != Some(task.status) => {
+                    Mode::Lines if self.state.status_changed(&task) => {
                         writeln!(self.out, "{}", render::watch_status_line(&task, Utc::now()))?
                     }
                     _ => {}
@@ -307,12 +321,13 @@ impl<W: Write> Watch<W> {
         if self.state.tasks.len() <= keep {
             return;
         }
-        let mut done: Vec<(chrono::DateTime<Utc>, Uuid)> =
+        let mut done: Vec<(DateTime<Utc>, Uuid)> =
             self.state.tasks.values().filter(|t| t.status.is_settled()).map(|t| (t.created_at, t.id)).collect();
         done.sort();
         let extra = self.state.tasks.len() - keep;
         for (_, id) in done.into_iter().take(extra) {
-            self.state.tasks.remove(&id);
+            let ended = self.state.tasks.remove(&id).and_then(|task| task.finished_at);
+            self.state.since = self.state.since.max(ended.unwrap_or_default());
         }
     }
 }
@@ -321,7 +336,7 @@ impl<W: Write> Watch<W> {
 mod tests {
     use super::*;
     use crate::client::tests::{event_fixture, mock_client, task_fixture};
-    use av_core::EventKind;
+    use av_core::{EventKind, TaskStatus};
     use axum::{Json, Router, extract::RawQuery, routing::get};
     use std::sync::{Arc, Mutex};
 
@@ -535,6 +550,41 @@ mod tests {
             ("nova".to_owned(), TaskStatus::Running),
             ("segue".to_owned(), TaskStatus::Failed),
         ]);
+    }
+
+    #[test]
+    fn nas_linhas_editar_uma_encerrada_fora_do_mapa_nao_anuncia_o_fim() {
+        let mut watch = Watch { all: false, limit: 20, mode: Mode::Lines, out: Vec::new(), state: State::default() };
+        watch.state.since = Utc::now();
+        let ended = |n: u128, prompt: &str, minutes: i64| {
+            let mut task = named(n, prompt, "completed");
+            task.finished_at = Some(Utc::now() + chrono::Duration::minutes(minutes));
+            task
+        };
+        let mut printed = |task: Task| {
+            watch.out.clear();
+            watch.handle(BusMessage::TaskUpdated(task)).unwrap();
+            String::from_utf8(watch.out.clone()).unwrap()
+        };
+        assert_eq!(printed(ended(1, "antiga", -60)), "", "já tinha terminado antes do watch");
+        assert!(printed(named(1, "antiga", "running")).contains("rodando"), "retomada");
+        assert!(printed(ended(1, "antiga", 1)).contains("concluída"), "terminou de novo");
+        assert!(printed(ended(2, "fora da lista", 1)).contains("concluída"), "terminou agora, sem estar no mapa");
+        assert_eq!(printed(ended(2, "fora da lista", 1)), "", "editada depois do fim");
+
+        // A que saiu do mapa por ser antiga já teve a linha dela.
+        for n in 3..=103 {
+            printed(ended(n, "outra", 2));
+        }
+        assert_eq!(printed(ended(1, "antiga", 1)), "", "editada depois de sair do mapa");
+
+        // Na recarga, a antiga que entra na lista das mais recentes também não é novidade.
+        watch.out.clear();
+        watch.state = State { since: Utc::now(), ..Default::default() };
+        let tasks = [ended(1, "antiga", -60), ended(2, "terminou na queda", 1)];
+        watch.replace(State { tasks: tasks.into_iter().map(|t| (t.id, t)).collect(), ..Default::default() }).unwrap();
+        let text = String::from_utf8(watch.out.clone()).unwrap();
+        assert!(text.lines().count() == 1 && text.contains("terminou na queda"), "{text}");
     }
 
     #[test]
