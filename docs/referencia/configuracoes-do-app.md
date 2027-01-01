@@ -575,6 +575,17 @@ Em **Extensões → Loja**. Ver [Loja](../guias/app/loja.md).
 | **Procurar versões novas** | ligado, desligado | ligado | pergunta à loja se o que você instalou tem versão nova, ao abrir e a cada 6 horas, e marca o botão da Loja no cabeçalho. Sem nada instalado, não pergunta |
 | **Atualizar sozinho** | ligado, desligado | desligado | instala sem perguntar as versões novas de temas, visuais do Mundo, mascotes e ícones. Plugin sempre espera o clique |
 
+### Máquinas
+
+Em **Extensões → Máquinas**, sem preferências do app. Ver [Outras máquinas](../guias/outras-maquinas.md).
+
+- **Outras máquinas** lista as que se ligam a este computador: se estão em contato ou desde quando não estão, o sistema, a versão e o que cada uma
+  libera. **Gerar convite** mostra o comando uma única vez, com **Copiar** e a hora em que vence. **Remover** pede confirmação.
+  Com `AV_MACHINES_ADDR` vazia, a página explica como ligar.
+- **Este computador atende …** aparece quando ele próprio é a máquina de outro. Cada projeto tem uma chave para liberar e, liberado, as permissões
+  **conversar**, **ver o diff**, **mesclar e descartar**, **publicar pull request** e **aceitar acesso total**, todas desligadas no começo.
+  Liberar um projeto e aceitar acesso total pedem confirmação: a conversa passa a sair daqui, e o acesso total roda com o acesso da sua conta, sem sandbox.
+
 ## Segurança
 
 ### Cofre
@@ -733,6 +744,6 @@ banco (apagar tarefas antigas, exportar e importar presets, bots e configuraçõ
 Fora da janela Configurações, o app lembra escolhas de tela em chaves `av.*` do `localStorage`:
 `av.layout.*` (tamanhos e janelas), `av.zoom` (o tamanho de cada tela e janela), `av.board`, `av.boardView`, `av.boardPlan`, `av.boardWork`, `av.sidebar`, `av.taskView`, `av.taskTable`, `av.usage`, `av.commsLayout`,
 `av.live.*`, `av.services.list`, `av.services.suggestions`, `av.workItems`, `av.dnd`, `av.workspace`, `av.drafts`, `av.setup` (o
-assistente de configuração e o guia Primeiros passos) e
-`av.delegateDraft`. Cada uma está descrita no guia da tela correspondente. Ver
+assistente de configuração e o guia Primeiros passos),
+`av.delegateDraft` e `av.lastMachine` (a última máquina escolhida em Delegar). Cada uma está descrita no guia da tela correspondente. Ver
 [Armazenamento](../conceitos/armazenamento.md).

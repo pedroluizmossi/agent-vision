@@ -5,6 +5,12 @@ import { tauri } from "@/lib/tauri";
 // Tipos gerados dos tipos Rust do core pelo ts-rs (`app/src/bindings/core.ts`). Depois de mudar um deles,
 // rode `cargo bindings`; o CI confere se o arquivo gerado está em dia.
 import type {
+  MachineCatalog,
+  ProjectGrant,
+  RemoteAction,
+  RemoteReview,
+  RemoteSpec,
+  RemoteTask,
   Attachment,
   Delivery,
   DeliveryReason,
@@ -337,6 +343,7 @@ export type {
   TriggerEvent,
 };
 export type { Job, JobProgress, JobStatus, UsageAttempt };
+export type { Catalog, CatalogAgent, MachineCatalog, PendingAction, ProjectGrant, RemoteAction, RemoteDelivery, RemotePermission, RemoteReview, RemoteSpec, RemoteTask, SharedProject } from "@/bindings/core";
 
 export type {
   AccountInfo,
@@ -603,6 +610,46 @@ export type BusMessage =
   | { kind: "resync"; data?: { seqs: Record<string, number> } }
   /** Resposta ao `watch`: o último evento gravado das tarefas que o cliente passou a acompanhar. */
   | { kind: "watching"; data: { seqs: Record<string, number> } };
+
+/** Uma máquina ligada a este computador (ADR 0121). */
+export interface MachineInfo {
+  id: string;
+  generation: string;
+  name: string;
+  os: string;
+  version: string;
+  created_at: string;
+  last_seen_at: string | null;
+  connected: boolean;
+  connected_since: string | null;
+}
+
+/** O central a que este computador se liga. `waiting` tenta de novo sozinho; `stopped` só volta com um convite novo. */
+export interface CentralInfo {
+  addr: string;
+  id: string;
+  name: string;
+  fingerprint: string;
+  joined_at: string;
+  state: "connecting" | "connected" | "waiting" | "stopped" | "failed";
+  since: string;
+  reason: string | null;
+  warning: string | null;
+}
+
+/** Os dois lados da ligação (`GET /machines`). `listener.configured` nulo: `AV_MACHINES_ADDR` está vazia. */
+export interface MachinesOverview {
+  name: string;
+  listener: { configured: string | null; addr: string | null; fingerprint: string | null; error: string | null; warning: string | null };
+  machines: MachineInfo[];
+  central: CentralInfo | null;
+}
+
+/** `invite` é segredo e só vem na resposta de quem o pediu. */
+export interface MachineInvite { invite: string; addr: string; fingerprint: string; expires_at: string }
+
+/** O que este computador liberou para o central dele. */
+export interface MachineGrants { central: { id: string; name: string } | null; grants: (ProjectGrant & { name: string })[] }
 
 /** Recorte de `GET /tasks` e `GET /tasks/counts` (`status` só vale na lista). */
 export interface TaskFilter {
@@ -2094,6 +2141,31 @@ export const api = {
   /** Confere o login e a configuração de um provedor; `config` é a da tela, ainda não salva. */
   testProvider: (provider: IntegrationProvider, config?: Record<string, unknown>) =>
     request<ConnectionTest>(`/providers/${encodeURIComponent(provider)}/test`, { method: "POST", body: JSON.stringify({ config }) }),
+  machines: () => request<MachinesOverview>("/machines"),
+  inviteMachine: (addr?: string) => request<MachineInvite>("/machines/invites", { method: "POST", body: JSON.stringify(addr ? { addr } : {}) }),
+  removeMachine: (id: string) => request<void>(`/machines/${id}`, { method: "DELETE" }),
+  /** O que dá para pedir à máquina; com ela fora do ar, o último que ela contou. */
+  machineCatalog: (id: string) => request<MachineCatalog>(`/machines/${id}/catalog`),
+  machineGrants: () => request<MachineGrants>("/machine-grants"),
+  setMachineGrant: (project: string, grant: Omit<ProjectGrant, "project_id">) =>
+    request<ProjectGrant>(`/machine-grants/${project}`, { method: "PUT", body: JSON.stringify(grant) }),
+  removeMachineGrant: (project: string) => request<void>(`/machine-grants/${project}`, { method: "DELETE" }),
+  remoteTasks: () => request<RemoteTask[]>("/remote-tasks"),
+  /** `id` é de quem pede: repetir com o mesmo id e o mesmo corpo não cria outra tarefa. */
+  createRemoteTask: (body: { id: string; machine_id: string; spec: RemoteSpec }) =>
+    request<RemoteTask>("/remote-tasks", { method: "POST", body: JSON.stringify(body) }),
+  /** Os eventos da cópia da conversa, com o id daqui. */
+  remoteEvents: (id: string, after?: number) =>
+    request<TaskEvent[]>(`/remote-tasks/${id}/events${after ? `?after=${after}` : ""}`),
+  /** `id`: a referência da ação. Repetir com o mesmo não a faz duas vezes. */
+  remoteAction: (id: string, body: { id: string; action: RemoteAction }) =>
+    request<RemoteTask>(`/remote-tasks/${id}/actions`, { method: "POST", body: JSON.stringify(body) }),
+  dropRemoteAction: (id: string, action: string) => request<RemoteTask>(`/remote-tasks/${id}/actions/${action}`, { method: "DELETE" }),
+  resolveRemoteTask: (id: string, resend: boolean) =>
+    request<RemoteTask>(`/remote-tasks/${id}/resolve`, { method: "POST", body: JSON.stringify({ resend }) }),
+  remoteReview: (id: string) => request<RemoteReview>(`/remote-tasks/${id}/review`),
+  /** `force`: apaga só a cópia daqui, sem esperar a máquina. */
+  deleteRemoteTask: (id: string, force = false) => request<void>(`/remote-tasks/${id}${force ? "?force=true" : ""}`, { method: "DELETE" }),
   events: (id: string, after?: number) =>
     request<TaskEvent[]>(`/tasks/${id}/events${after != null ? `?after=${after}` : ""}`),
   /** Os últimos `n` eventos, em ordem. */

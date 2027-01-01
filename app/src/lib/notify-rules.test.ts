@@ -2,13 +2,14 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import { toast } from "@ui-sdk/react/toast";
-import { api, type AssistantAction, type Job, type Task, type WorkItemChange } from "@/api";
+import { api, type AssistantAction, type Job, type RemoteTask, type Task, type WorkItemChange } from "@/api";
 import { keys } from "@/lib/daemon/cache";
 import { setDnd } from "@/lib/dnd";
 import * as notify from "@/lib/notify";
 import { closeSystemNotice, systemNotices } from "@/lib/system-notice";
 import { DEFAULT_SETTINGS, type UserSettings } from "@/lib/user-settings";
 import { taskDefaults } from "@/test/fixtures";
+import { MACHINE, remoteTask } from "@/test/remote";
 
 const ts = "2026-12-01T10:00:00Z";
 const running = {
@@ -19,6 +20,9 @@ const ended = (status: Task["status"]): Task => ({ ...running, status, finished_
 const question = { number: 1, text: "Sigo?", options: [], state: "open", created_at: ts };
 const action = { id: "a1", task_id: running.id, tool: "worktree_merge", summary: "Mesclar", arguments: {}, state: "pending", created_at: ts } as unknown as AssistantAction;
 const change = { provider: "github", id: "7", title: "Erro", url: "", kind: "state", at: ts, projects: [], seen: false } as unknown as WorkItemChange;
+
+const remote = (patch: Partial<RemoteTask> = {}) => remoteTask({ id: running.id, task: running, ...patch });
+const remoteAt = `#/machines/${MACHINE}/tasks/${running.id}`;
 
 let qc: QueryClient;
 let system: string[] = [];
@@ -55,6 +59,9 @@ const CASES: Record<string, Case> = {
   "pedido de aprovação": { by: "notifyRequest", send: () => void notify.notifyRequest(qc, running, action), off: { notifyApproval: false }, seenAt: at },
   // O custo avisa também quem olha a conversa: ali nada mais o conta.
   custo: { by: "notifyCostAlert", send: () => notify.notifyCostAlert(qc, { ...running, cost_usd: 2 }, running), off: { costAlertUsd: null } },
+  "fim em outra máquina": { by: "notifyRemote", send: () => notify.notifyRemote(remote(), remote({ task: ended("completed") }), new Set()), off: { notifyCompleted: false }, seenAt: remoteAt },
+  "pergunta em outra máquina": { by: "notifyRemote", send: () => notify.notifyRemote(remote(), remote({ task: { ...running, questions: [question] } as Task }), new Set()), off: { notifyApproval: false }, seenAt: remoteAt },
+  "recusa de outra máquina": { by: "notifyRemote", send: () => notify.notifyRemote(remote({ delivery: "sent", task: undefined }), remote({ delivery: "rejected", task: undefined }), new Set()), off: { notifyFailed: false }, seenAt: remoteAt },
   "workflow parado": { by: "notifyWorkflow", send: () => notify.notifyWorkflow("run-1", { workflow: "w", status: "waiting_human", detail: "?" }), off: { notifyApproval: false }, seenAt: "#/workflows?run=run-1" },
   "workflow que acabou": { by: "notifyWorkflow", send: () => notify.notifyWorkflow("run-1", { workflow: "w", status: "succeeded", detail: "" }), off: { notifyCompleted: false }, seenAt: "#/workflows?run=run-1" },
   "resumo do dia": { by: "notifySummary", send: () => notify.notifySummary("Hoje", "1 tarefa") },

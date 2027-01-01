@@ -317,8 +317,8 @@ export function useDelegateForm(defaults: UserSettings) {
   });
   const currentSpec = (): TaskSpecInput => withTools(buildSpec(fields, { prompt, cwd, preset, presets, isolated, waitable }));
 
-  const submit = async () => {
-    if (!canSubmit) return;
+  const submit = async (): Promise<boolean> => {
+    if (!canSubmit) return false;
     setError(null);
     setSubmitting(true);
     const files = attachments.pending.map((p) => p.file);
@@ -363,8 +363,10 @@ export function useDelegateForm(defaults: UserSettings) {
       }
       if (others.length > 0) void navigate({ to: "/compare", search: { ids: [task, ...others].map((x) => x.id).join(",") } });
       else void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s });
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : "");
+      return false;
     } finally {
       setSubmitting(false);
     }

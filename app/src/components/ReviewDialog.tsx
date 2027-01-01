@@ -262,7 +262,7 @@ export function ReviewDialog({
   );
 }
 
-function FileCard({ file, defaultOpen, commenting }: { file: FileDiff; defaultOpen: boolean; commenting?: PatchComments }) {
+export function FileCard({ file, defaultOpen, commenting }: { file: FileDiff; defaultOpen: boolean; commenting?: PatchComments }) {
   const { t } = useTranslation();
   return (
     <Collapsible defaultOpen={defaultOpen} className="border-line rounded-lg border">
