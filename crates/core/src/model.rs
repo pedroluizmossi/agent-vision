@@ -623,6 +623,14 @@ pub fn asks_question(text: &str) -> bool {
 
 /// O texto da pergunta com que `text` termina o turno, sem o "Pergunta:" nem as opções. `None` se ele não pergunta.
 pub(crate) fn asked_text(text: &str) -> Option<String> {
+    let at = asked_at(text)?;
+    let lines: Vec<&str> = text.lines().collect();
+    let asked: Vec<&str> = lines[at..].iter().enumerate().take_while(|(i, line)| *i == 0 || !(line.trim().is_empty() || is_option(line, 'A'))).map(|(_, line)| *line).collect();
+    asked.join(" ").split_once(':').map(|(_, rest)| rest.trim_start_matches([' ', '*', '_']).to_owned())
+}
+
+/// A linha de `text` em que começa a pergunta que termina o turno. `None` se ele não pergunta.
+pub(crate) fn asked_at(text: &str) -> Option<usize> {
     if !asks_question(text) {
         return None;
     }
@@ -630,9 +638,7 @@ pub(crate) fn asked_text(text: &str) -> Option<String> {
     let heads = lines.iter().enumerate().filter(|(_, line)| asks_line(line)).map(|(at, _)| at);
     let first = lines.iter().position(|line| !line.trim().is_empty())?;
     // Como em `asks_question`: a resposta que já começa perguntando, ou a linha seguida das opções.
-    let at = heads.clone().find(|at| *at == first).or_else(|| heads.clone().find(|at| asks_question(&lines[*at..].join("\n")) && lines[*at + 1..].iter().any(|l| is_option(l, 'A'))))?;
-    let asked: Vec<&str> = lines[at..].iter().enumerate().take_while(|(i, line)| *i == 0 || !(line.trim().is_empty() || is_option(line, 'A'))).map(|(_, line)| *line).collect();
-    asked.join(" ").split_once(':').map(|(_, rest)| rest.trim_start_matches([' ', '*', '_']).to_owned())
+    heads.clone().find(|at| *at == first).or_else(|| heads.clone().find(|at| asks_question(&lines[*at..].join("\n")) && lines[*at + 1..].iter().any(|l| is_option(l, 'A'))))
 }
 
 fn asks_line(line: &str) -> bool {

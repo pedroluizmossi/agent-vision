@@ -9,6 +9,10 @@ test("a grafia do projeto tem prioridade e não altera trechos de outras palavra
   expect(normalizeVoice("mygithub e C++", { ...place, words: "c++ = C Plus Plus" }, false)).toBe("mygithub e C Plus Plus");
 });
 
+test("só o primeiro sinal de igual separa o que se fala da grafia", () => {
+  expect(normalizeVoice("rode com dry run", { ...place, words: "dry run = --dry-run=client" }, false)).toBe("rode com --dry-run=client");
+});
+
 test("o nome do projeto e o da branch voltam à grafia deles", () => {
   const here = { ...place, project: "agent-vision", branch: "feat/ditado-tinyasr-local" };
   expect(normalizeVoice("No agent vision, olhe a feat ditado tinyasr local.", here, false)).toBe("No agent-vision, olhe a feat/ditado-tinyasr-local.");

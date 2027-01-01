@@ -99,7 +99,8 @@ export function summarizeSourceTasks(tasks: readonly Task[], source?: ItemSource
       (task.parent_id && known.has(task.parent_id) ? own.subtasks : own.tasks).push(task);
     }
     for (const ref of task.related ?? []) {
-      if (here(ref) && ref.id !== task.source?.id && !task.parent_id) entry(ref.id).mentions.push(task);
+      const isOrigin = task.source && here(task.source) && ref.id === task.source.id;
+      if (here(ref) && !isOrigin && !task.parent_id) entry(ref.id).mentions.push(task);
     }
   }
   const out = new Map<string, SourceTasksSummary>();
