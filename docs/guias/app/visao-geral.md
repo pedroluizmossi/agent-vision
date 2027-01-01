@@ -107,7 +107,8 @@ linha do resultado, pronta para copiar num status ou na daily. O seletor de proj
 quantos são.
 
 A aba **Notas de versão** lista só as tarefas mescladas no período, por projeto, com o commit de cada
-uma. **Baixar arquivo .md** salva o texto que está na tela, das duas abas.
+uma. Vale a hora do merge, mesmo que a tarefa tenha terminado antes; nas mescladas por uma versão que não guardava essa hora,
+vale o fim da tarefa. **Baixar arquivo .md** salva o texto que está na tela, das duas abas.
 
 ## Personalizar
 

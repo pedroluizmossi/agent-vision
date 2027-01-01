@@ -250,8 +250,8 @@ pub struct TaskFilter {
     pub status: Option<TaskStatus>,
     /// Trecho do prompt ou da função, sem diferenciar maiúsculas.
     pub text: Option<String>,
-    /// Esconde as tarefas que terminaram antes disso. As que não assentaram e as em revisão
-    /// aparecem sempre.
+    /// Esconde as tarefas que terminaram antes disso, menos as mescladas a partir dali. As que não
+    /// assentaram e as em revisão aparecem sempre.
     pub since: Option<DateTime<Utc>>,
     /// Só tarefas com esta etiqueta (normalizada como em [`normalize_label`]).
     pub label: Option<String>,

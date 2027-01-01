@@ -64,6 +64,7 @@ test("o filtro do quadro segue o critério do daemon", () => {
   // O período não esconde o que está ativo nem o que aguarda revisão.
   const old = { finished_at: "2026-01-01T00:00:00Z" };
   expect(matchesBoard(task(old), { period: "day" }, projects, now)).toBe(false);
+  expect(matchesBoard(task({ ...old, worktree: { ...worktree("merged"), merged_at: "2026-11-24T10:00:00Z" } }), { period: "day" }, projects, now)).toBe(true);
   expect(matchesBoard(task({ ...old, status: "review", worktree: worktree("active") }), { period: "day" }, projects, now)).toBe(true);
   expect(matchesBoard(task({ ...old, status: "waiting" }), { period: "day" }, projects, now)).toBe(true);
   expect(matchesBoard(task({ status: "running", finished_at: null }), { period: "day" }, projects, now)).toBe(true);

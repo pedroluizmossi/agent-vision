@@ -4798,6 +4798,10 @@ published?: Array<string>,
  */
 commit: string | null, 
 /**
+ * Quando foi mesclada. Ausente nas mescladas por uma versão anterior.
+ */
+merged_at?: string, 
+/**
  * Árvore da worktree no início do turno mais recente, para alternar entre diff acumulado e diff do último turno.
  */
 turn_base_tree?: string | null, state: WorktreeState, 

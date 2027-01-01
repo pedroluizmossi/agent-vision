@@ -634,7 +634,7 @@ export interface TaskFilter {
   agent?: AgentKind;
   status?: TaskStatus;
   q?: string;
-  /** ISO 8601: esconde as tarefas paradas que terminaram antes. */
+  /** ISO 8601: esconde as tarefas paradas que terminaram, e foram mescladas, antes. */
   since?: string;
   /** Só tarefas com esta etiqueta. */
   label?: string;

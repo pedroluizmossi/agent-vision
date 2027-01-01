@@ -92,7 +92,7 @@ export function dailySummary(
 export function releaseNotes(tasks: Task[], projects: Project[], period: SummaryPeriod, now: Date, t: TFunction): string {
   const range = periodRange(period, now);
   const merged = tasks.filter((task) =>
-    task.worktree?.state === "merged" && within(Date.parse(task.finished_at ?? task.created_at), range, period));
+    task.worktree?.state === "merged" && within(Date.parse(task.worktree.merged_at ?? task.finished_at ?? task.created_at), range, period));
   const lines = [`## ${t(`notes.heading.${period}`)}`, ""];
   if (merged.length === 0) return [...lines, t("notes.none")].join("\n");
   for (const [name, list] of groupByProject(merged, projects, t)) {

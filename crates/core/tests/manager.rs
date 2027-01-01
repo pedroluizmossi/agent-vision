@@ -1093,8 +1093,13 @@ async fn tarefa_isolada_roda_na_worktree_e_o_merge_traz_o_resultado() {
 
     let seq = mgr.last_change_seq().unwrap();
     let mut bus = mgr.subscribe();
+    let before_merge = chrono::Utc::now();
+    assert!(done.finished_at.unwrap() < before_merge);
     let merged = mgr.merge_worktree(task.id).await.unwrap();
     assert_eq!(merged.status, TaskStatus::Completed);
+    // O período conta a hora do merge, não só a do último turno.
+    let since = |since| mgr.list_tasks(10, None, &TaskFilter { since: Some(since), ..all() }).unwrap().len();
+    assert_eq!((since(before_merge), since(chrono::Utc::now() + chrono::Duration::hours(1))), (1, 0));
     // O estado e a worktree saem juntos: um aviso e uma mudança só.
     let published = std::iter::from_fn(|| bus.try_recv().ok()).find_map(|m| match m {
         BusMessage::TaskUpdated(t) if t.id == task.id => Some(t),

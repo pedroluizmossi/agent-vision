@@ -407,7 +407,8 @@ impl Manager {
 
     /// Grava a worktree mesclada ou descartada e, na mesma gravação, o estado: a tarefa em revisão conclui.
     fn close_worktree(&self, mut task: Task, wt: TaskWorktree, pull: Option<MergedPull>) -> Result<Task> {
-        task.worktree = Some(TaskWorktree { delivery: None, unchanged: false, ..wt });
+        let merged_at = (wt.state == WorktreeState::Merged).then(Utc::now);
+        task.worktree = Some(TaskWorktree { delivery: None, unchanged: false, merged_at, ..wt });
         task.status = task.settled_as(task.status);
         // A tarefa foi lida antes de uma operação de git demorada: o que o usuário anotou nesse meio
         // tempo fica.

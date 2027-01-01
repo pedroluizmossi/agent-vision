@@ -473,6 +473,7 @@ pub fn create_worktree_from(cwd: &Path, dest: &Path, id: &str, base: Option<&str
         trail: Vec::new(),
         published: Vec::new(),
         commit: None,
+        merged_at: None,
         turn_base_tree: None,
         state: WorktreeState::Active,
         cleanup_pending: false,
