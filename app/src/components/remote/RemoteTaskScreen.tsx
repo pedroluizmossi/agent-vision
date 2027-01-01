@@ -201,7 +201,7 @@ function DeleteRemote({ remote }: { remote: RemoteTask }) {
         {blocked && <p role="status" className="text-cancelled text-sm">{t(blocked, { machine })}</p>}
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
-          <AlertDialogClose value="confirm" disabled={!!blocked} title={blocked ? t(blocked, { machine }) : undefined} className="text-failed">{t("remote.delete.action")}</AlertDialogClose>
+          <AlertDialogClose value="confirm" disabled={!!blocked} title={blocked ? t(blocked, { machine }) : undefined} className="text-failed disabled:opacity-50">{t("remote.delete.action")}</AlertDialogClose>
         </div>
       </AlertDialogContent>
     </AlertDialog>
