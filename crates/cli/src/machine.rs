@@ -1,0 +1,339 @@
+//! `av machine`: ligar outros computadores a este daemon (ADR 0119). No central: `invite`, `list`, `status <máquina>` e `remove`. Na
+//! máquina: `join`, `status` e `leave`. **O convite é segredo enquanto vale**: o `join` o aceita pela entrada padrão (`-`), para ele não
+//! ficar na linha de comando, e nenhuma mensagem daqui o repete.
+
+use std::io::Read;
+
+use anyhow::Context;
+use av_core::TaskCounts;
+use chrono::{DateTime, Local, Utc};
+use clap::Subcommand;
+use serde::Deserialize;
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::client::Client;
+use crate::{args, print_json, render};
+
+#[derive(Subcommand)]
+pub enum MachineAction {
+    /// No central: cria um convite de uso único, que vale 10 minutos, e mostra o comando para rodar na outra máquina. Exige `AV_MACHINES_ADDR`.
+    Invite {
+        /// Endereço deste computador como a outra máquina o alcança (sem a porta, vale a de `AV_MACHINES_ADDR`). Não é o `--addr`, que
+        /// diz com que daemon a `av` fala.
+        #[arg(long, value_name = "HOST:PORTA")]
+        host: Option<String>,
+    },
+    /// Na outra máquina: entra no central do convite e fica ligada a ele, também depois de reiniciar.
+    Join {
+        /// O texto de `av machine invite`, ou `-` para ler da entrada padrão e não deixá-lo na linha de comando.
+        #[arg(value_name = "CONVITE")]
+        invite: String,
+    },
+    /// No central: lista as máquinas que entraram e se estão em contato.
+    List,
+    /// Com uma máquina, pergunta a ela como está. Sem nenhuma, mostra a ligação deste computador.
+    Status {
+        /// Nome da máquina, id ou o começo dele.
+        machine: Option<String>,
+    },
+    /// No central: remove uma máquina. O token dela para de valer e a ligação aberta cai na hora.
+    Remove {
+        /// Nome da máquina, id ou o começo dele.
+        machine: String,
+    },
+    /// Na outra máquina: desliga do central e apaga o token.
+    Leave,
+}
+
+#[derive(Debug, Deserialize)]
+struct Overview {
+    identity: Option<Identity>,
+    name: String,
+    listener: Listener,
+    machines: Vec<Machine>,
+    central: Option<Central>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Identity {
+    machine_id: Uuid,
+}
+
+#[derive(Debug, Deserialize)]
+struct Listener {
+    configured: Option<String>,
+    addr: Option<String>,
+    fingerprint: Option<String>,
+    error: Option<String>,
+    warning: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Machine {
+    id: Uuid,
+    name: String,
+    os: String,
+    version: String,
+    last_seen_at: Option<DateTime<Utc>>,
+    connected: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct Central {
+    addr: String,
+    name: String,
+    state: String,
+    since: DateTime<Utc>,
+    reason: Option<String>,
+    warning: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Answer {
+    machine_id: Uuid,
+    name: String,
+    status: Status,
+}
+
+#[derive(Debug, Deserialize)]
+struct Status {
+    version: String,
+    os: String,
+    uptime_secs: u64,
+    agents: Vec<Agent>,
+    tasks: TaskCounts,
+}
+
+#[derive(Debug, Deserialize)]
+struct Agent {
+    label: String,
+    installed: bool,
+}
+
+fn when(at: DateTime<Utc>) -> String {
+    at.with_timezone(&Local).format("%d/%m/%Y %H:%M").to_string()
+}
+
+fn list_text(machines: &[Machine]) -> String {
+    if machines.is_empty() {
+        return "nenhuma máquina (crie um convite com `av machine invite`)\n".into();
+    }
+    let width = machines.iter().map(|m| m.name.chars().count()).max().unwrap_or_default();
+    let line = |m: &Machine| {
+        let contact = match (m.connected, m.last_seen_at) {
+            (true, _) => "em contato".to_owned(),
+            (false, Some(at)) => format!("sem contato desde {}", when(at)),
+            (false, None) => "sem contato desde que entrou".to_owned(),
+        };
+        format!("{}  {:width$}  {} · av {} · {contact}\n", render::short(m.id), m.name, m.os, m.version)
+    };
+    machines.iter().map(line).collect()
+}
+
+fn central_text(central: &Central) -> String {
+    let mut text = match central.state.as_str() {
+        "connected" => format!("central: ligada a {} ({}) desde {}\n", central.name, central.addr, when(central.since)),
+        "connecting" => format!("central: ligando a {} ({})\n", central.name, central.addr),
+        "stopped" => format!("central: {} ({}) não aceita mais esta máquina\n", central.name, central.addr),
+        _ => format!("central: sem contato com {} ({}) desde {}\n", central.name, central.addr, when(central.since)),
+    };
+    if let Some(reason) = &central.reason {
+        text += &format!("  {reason}\n");
+    }
+    if let Some(warning) = &central.warning {
+        text += &format!("  aviso: {warning}\n");
+    }
+    text
+}
+
+fn overview_text(o: &Overview) -> String {
+    let mut text = match &o.identity {
+        Some(identity) => format!("este computador: {} ({})\n", o.name, render::short(identity.machine_id)),
+        None => format!("este computador: {}\n", o.name),
+    };
+    let l = &o.listener;
+    text += &match (&l.addr, &l.error, &l.configured) {
+        (Some(addr), ..) => format!("recebe máquinas em {addr} · {} em contato de {}\n", o.machines.iter().filter(|m| m.connected).count(), o.machines.len()),
+        (None, Some(error), _) => format!("recebe máquinas: a porta não abriu: {error}\n"),
+        (None, None, Some(addr)) => format!("recebe máquinas: abrindo {addr}\n"),
+        (None, None, None) => "recebe máquinas: não (AV_MACHINES_ADDR está vazia)\n".into(),
+    };
+    if let Some(fingerprint) = &l.fingerprint {
+        text += &format!("  impressão do certificado: {fingerprint}\n");
+    }
+    if let Some(warning) = &l.warning {
+        text += &format!("  aviso: {warning}\n");
+    }
+    text + &o.central.as_ref().map_or_else(|| "central: nenhum\n".into(), central_text)
+}
+
+fn answer_text(a: &Answer) -> String {
+    let s = &a.status;
+    let (hours, minutes) = (s.uptime_secs / 3600, s.uptime_secs % 3600 / 60);
+    let installed: Vec<&str> = s.agents.iter().filter(|a| a.installed).map(|a| a.label.as_str()).collect();
+    let t = &s.tasks;
+    let counts = [
+        (t.running, "rodando"),
+        (t.queued, "na fila"),
+        (t.waiting, "esperando"),
+        (t.blocked, "bloqueadas"),
+        (t.review, "em revisão"),
+        (t.completed, "concluídas"),
+        (t.failed, "com falha"),
+        (t.cancelled, "canceladas"),
+    ];
+    let tasks: Vec<String> = counts.iter().filter(|(n, _)| *n > 0).map(|(n, label)| format!("{n} {label}")).collect();
+    let or = |list: Vec<String>, none: &str| if list.is_empty() { none.to_owned() } else { list.join(", ") };
+    format!(
+        "{} ({})\n{} · av {} · no ar há {hours} h {minutes} min\nCLIs: {}\ntarefas: {}\n",
+        a.name,
+        render::short(a.machine_id),
+        s.os,
+        s.version,
+        or(installed.into_iter().map(str::to_owned).collect(), "nenhuma instalada"),
+        or(tasks, "nenhuma"),
+    )
+}
+
+async fn overview(client: &Client) -> anyhow::Result<(Overview, Value)> {
+    let raw = client.machines().await?;
+    Ok((serde_json::from_value(raw.clone())?, raw))
+}
+
+async fn find(client: &Client, query: &str) -> anyhow::Result<(Uuid, String)> {
+    let machines = overview(client).await?.0.machines;
+    let found = args::find_named(&machines, query, |m| (m.name.as_str(), m.id), "computador", "av machine list")?;
+    Ok((found.id, found.name.clone()))
+}
+
+/// O convite do argumento ou, com `-`, da entrada padrão.
+fn read_invite(argument: String, mut input: impl Read) -> anyhow::Result<String> {
+    if argument != "-" {
+        return Ok(argument);
+    }
+    let mut text = String::new();
+    input.by_ref().take(64 * 1024).read_to_string(&mut text).context("não deu para ler o convite da entrada padrão")?;
+    anyhow::ensure!(!text.trim().is_empty(), "a entrada padrão veio vazia; mande nela o texto de `av machine invite`");
+    Ok(text)
+}
+
+pub async fn run(client: &Client, action: MachineAction, json: bool) -> anyhow::Result<()> {
+    client.ensure_daemon().await?;
+    match action {
+        MachineAction::Invite { host } => {
+            let created = client.machine_invite(host.as_deref()).await?;
+            if json {
+                return print_json(&created);
+            }
+            let text = |key: &str| created[key].as_str().unwrap_or_default().to_owned();
+            let until = text("expires_at").parse::<DateTime<Utc>>().map(|at| at.with_timezone(&Local).format("%H:%M").to_string()).unwrap_or_default();
+            eprintln!("Rode na outra máquina, até as {until}. O convite vale uma vez, e quem o tiver entra:\n");
+            println!("av machine join {}", text("invite"));
+            eprintln!("\nEla vai ligar para {}.", text("addr"));
+        }
+        MachineAction::Join { invite } => {
+            let central = client.machine_join(&read_invite(invite, std::io::stdin())?).await?;
+            if json {
+                return print_json(&central);
+            }
+            print!("{}", central_text(&serde_json::from_value(central)?));
+        }
+        MachineAction::List => {
+            let (overview, raw) = overview(client).await?;
+            if json {
+                return print_json(&raw["machines"]);
+            }
+            print!("{}", list_text(&overview.machines));
+        }
+        MachineAction::Status { machine: None } => {
+            let (overview, raw) = overview(client).await?;
+            if json {
+                return print_json(&raw);
+            }
+            print!("{}", overview_text(&overview));
+        }
+        MachineAction::Status { machine: Some(query) } => {
+            let answer = client.machine_status(find(client, &query).await?.0).await?;
+            if json {
+                return print_json(&answer);
+            }
+            print!("{}", answer_text(&serde_json::from_value(answer)?));
+        }
+        MachineAction::Remove { machine } => {
+            let (id, name) = find(client, &machine).await?;
+            client.machine_remove(id).await?;
+            eprintln!("{name} removida: o token dela não vale mais");
+        }
+        MachineAction::Leave => {
+            client.machine_leave().await?;
+            eprintln!("este computador saiu do central; lá, apague-o da lista com `av machine remove`");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::extract::Path;
+    use axum::http::StatusCode;
+    use axum::routing::{delete, get};
+    use axum::{Json, Router};
+    use serde_json::json;
+
+    fn sample() -> Value {
+        json!({
+            "identity": { "machine_id": "11111111-0000-4000-8000-000000000000", "generation": Uuid::nil() }, "name": "casa",
+            "listener": { "configured": "0.0.0.0:7318", "addr": "0.0.0.0:7318", "fingerprint": "ab", "error": null, "warning": null },
+            "machines": [
+                { "id": "aaaaaaaa-0000-4000-8000-000000000000", "generation": Uuid::nil(), "name": "servidor", "os": "linux x86_64", "version": "1",
+                  "created_at": "2027-01-01T10:00:00Z", "last_seen_at": "2027-01-01T10:00:00Z", "connected": true, "connected_since": null },
+                { "id": "bbbbbbbb-0000-4000-8000-000000000000", "generation": Uuid::nil(), "name": "pc", "os": "windows x86_64", "version": "1",
+                  "created_at": "2027-01-01T10:00:00Z", "last_seen_at": "2027-01-01T10:00:00Z", "connected": false, "connected_since": null },
+            ],
+            "central": null,
+        })
+    }
+
+    #[test]
+    fn textos() {
+        let overview: Overview = serde_json::from_value(sample()).unwrap();
+        let list = list_text(&overview.machines);
+        assert!(list.contains("aaaaaaaa  servidor  linux x86_64 · av 1 · em contato\n"), "{list}");
+        assert!(list.contains("bbbbbbbb  pc        windows x86_64 · av 1 · sem contato desde 01/01/2027"), "{list}");
+        assert!(list_text(&[]).contains("av machine invite"));
+        let text = overview_text(&overview);
+        assert!(text.contains("recebe máquinas em 0.0.0.0:7318 · 1 em contato de 2") && text.contains("central: nenhum"), "{text}");
+        let stopped = central_text(
+            &serde_json::from_value(json!({
+                "addr": "a:1", "name": "casa", "state": "stopped", "since": "2027-01-01T10:00:00Z", "reason": "peça um convite novo", "warning": "arquivo",
+            }))
+            .unwrap(),
+        );
+        assert_eq!(stopped, "central: casa (a:1) não aceita mais esta máquina\n  peça um convite novo\n  aviso: arquivo\n");
+    }
+
+    #[test]
+    fn o_convite_vem_do_argumento_ou_da_entrada() {
+        assert_eq!(read_invite("avm1.x".into(), &b"outro"[..]).unwrap(), "avm1.x");
+        assert_eq!(read_invite("-".into(), &b"avm1.y\n"[..]).unwrap(), "avm1.y\n");
+        assert!(read_invite("-".into(), &b" \n"[..]).is_err());
+    }
+
+    #[tokio::test]
+    async fn acha_pelo_nome_ou_pelo_comeco_do_id_e_mostra_o_erro_do_daemon() {
+        let app = Router::new()
+            .route("/api/health", get(|| async { Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") })) }))
+            .route("/api/machines", get(|| async { Json(sample()) }))
+            .route("/api/machines/{id}", delete(|Path(id): Path<String>| async move { if id.starts_with("bbbb") { StatusCode::NO_CONTENT } else { StatusCode::NOT_FOUND } }))
+            .route("/api/machines/{id}/status", get(|| async { (StatusCode::CONFLICT, Json(json!({ "error": "pc está sem contato desde ontem", "code": "machine_offline" }))) }));
+        let (client, server) = crate::client::tests::mock_client(app).await;
+        assert_eq!(find(&client, "SERVIDOR").await.unwrap().1, "servidor");
+        assert!(find(&client, "nada").await.unwrap_err().to_string().contains("av machine list"));
+        run(&client, MachineAction::Remove { machine: "bbbb".into() }, false).await.unwrap();
+        let error = run(&client, MachineAction::Status { machine: Some("pc".into()) }, false).await.unwrap_err();
+        assert!(error.to_string().contains("sem contato desde"), "{error}");
+        server.abort();
+    }
+}

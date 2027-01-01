@@ -1,0 +1,87 @@
+---
+id: outras-maquinas
+title: Outras máquinas
+title_en: Other machines
+category: automation
+order: 60
+icon: Network
+keywords: [máquina, computador, servidor, rede, remoto, convite, machine, remote, daemon]
+---
+
+# Outras máquinas
+
+Ligue outro computador ao agent-vision que você usa, para acompanhar daqui os agents de lá. Por enquanto a ligação só
+responde como a máquina está: a versão, o sistema, quais CLIs ela tem e quantas tarefas há em cada estado. Enviar tarefas para
+ela ainda não dá.
+
+O seu computador, com o app, é o **central**. O outro é a **máquina**, e roda o mesmo `av`, sem tela. É a máquina que liga para o
+central: ela não abre porta nenhuma, e o central precisa estar numa rede que ela alcance (a mesma rede local ou uma VPN).
+
+## Ligar uma máquina
+
+1. No central, defina `AV_MACHINES_ADDR` no ambiente do daemon e reinicie-o. `0.0.0.0:7318` ouve em todas as redes do computador; o IP de
+   uma delas ouve só nela. Libere a porta no firewall, se houver um.
+2. Ainda no central, crie o convite com o endereço pelo qual a máquina chega até ele:
+
+   ```sh
+   av machine invite --host 192.168.0.10:7318
+   ```
+
+   Sem `--host`, com o daemon ouvindo em todas as redes, o comando sugere os endereços deste computador.
+3. Na máquina, com o `av` [instalado](../comecar/instalacao.md), rode o comando que apareceu:
+
+   ```sh
+   av machine join avm1.eyJhZGRyIjoi...
+   ```
+
+   Para o convite não ficar na lista de processos nem no histórico do shell, mande-o pela entrada padrão: `av machine join -`, cole o
+   texto e termine com `Ctrl+D` (no Windows, `Ctrl+Z` e `Enter`).
+
+O `join` responde `central: ligada a ...`. De volta ao central, `av machine list` mostra a máquina `em contato`, e
+`av machine status <nome>` pergunta a ela como está:
+
+```text
+servidor (3f2a91c0)
+linux x86_64 · av 0.46.0 · no ar há 5 h 12 min
+CLIs: Claude Code, Codex
+tarefas: 1 rodando, 14 concluídas
+```
+
+O convite vale **10 minutos e uma vez só**. Quem o tiver nesse tempo põe um computador no seu central: trate-o como uma senha.
+
+## Quando a ligação cai
+
+Nada acontece com as tarefas: a máquina termina o que está fazendo. O central passa a mostrar `sem contato desde`, e a máquina tenta de
+novo sozinha, com esperas de 1 a 30 segundos, também depois de reiniciar. Rode `av machine status` nela para ver o motivo.
+
+| O que aparece na máquina | O que fazer |
+| --- | --- |
+| `não deu para alcançar` ou `não respondeu a tempo` | Confira se o central está ligado, o endereço, a porta e o firewall. |
+| `não tem o certificado do convite` | Outro programa atende naquele endereço, ou o central criou um certificado novo. Nada foi enviado. Se foi o central, rode `av machine leave` e entre com um convite novo. |
+| `peça um convite novo` | A máquina foi removida do central, ou a pasta de dados dela foi copiada de outro lugar. Ela não insiste mais: rode o `join` com um convite novo. |
+| `atualize o av do lado mais antigo` | As versões não se entendem. Depois da atualização, a ligação volta sozinha. |
+| `está no chaveiro do sistema, que esta sessão não alcança` | O daemon foi aberto de um jeito (SSH, sem sessão gráfica) e o token foi guardado de outro. Abra-o pela sua sessão normal, ou rode `av machine leave` e entre com um convite novo. |
+
+## Remover
+
+`av machine remove <nome>` no central tira a máquina: o token dela para de valer e a ligação cai na hora. `av machine leave` na máquina faz
+o contrário, e ela continua na lista do central até você a remover lá.
+
+## Backup, cópia e mudança de pasta
+
+Cada daemon tem uma identidade própria, que o central usa para não confundir duas máquinas.
+
+- **Reiniciar ou atualizar** não muda nada.
+- **Restaurar o banco de um backup** mantém a ligação, mas o central sabe que é um estado anterior. Se o restaurado for o **central**,
+  confira `av machine list`: uma máquina que você removeu depois do backup volta a valer.
+- **Copiar a pasta de dados** para outro computador, ou **mudá-la de lugar**, cria outra identidade. A cópia fica desligada até um convite
+  novo, e a original continua como estava. Num central copiado, todas as máquinas precisam de convite.
+
+Há cópias que o daemon não percebe: a pasta inteira restaurada no mesmo lugar, e um container cuja imagem não tem `/etc/machine-id`
+(ou tem o mesmo em todos), copiado para o mesmo caminho. Nesses casos, rode `av machine leave` na cópia e entre com um convite novo.
+
+## Onde ficam os segredos
+
+No chaveiro do sistema. Sem um (Linux sem sessão gráfica, container ou Windows por SSH), ficam num arquivo ao lado do banco, que só o seu
+usuário lê, e `av machine status` avisa. As regras estão em [Segurança](../conceitos/seguranca.md#outras-máquinas); a decisão, em
+[ADR 0119](../contribuir/decisoes/0119-a-maquina-liga-para-o-daemon-central.md).

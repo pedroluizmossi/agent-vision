@@ -806,6 +806,32 @@ impl Client {
         check(resp).await.map(|_| ())
     }
 
+    pub async fn machines(&self) -> anyhow::Result<serde_json::Value> {
+        self.get("/machines").await
+    }
+
+    pub async fn machine_invite(&self, addr: Option<&str>) -> anyhow::Result<serde_json::Value> {
+        self.post("/machines/invites", Some(&serde_json::json!({ "addr": addr }))).await
+    }
+
+    pub async fn machine_join(&self, invite: &str) -> anyhow::Result<serde_json::Value> {
+        self.post("/machines/central", Some(&serde_json::json!({ "invite": invite }))).await
+    }
+
+    pub async fn machine_status(&self, id: Uuid) -> anyhow::Result<serde_json::Value> {
+        self.get(&format!("/machines/{id}/status")).await
+    }
+
+    pub async fn machine_remove(&self, id: Uuid) -> anyhow::Result<()> {
+        let request = self.http().delete(format!("{}/machines/{id}", self.base));
+        check(request.send().await.map_err(|e| self.connect_error(e))?).await.map(|_| ())
+    }
+
+    pub async fn machine_leave(&self) -> anyhow::Result<()> {
+        let request = self.http().delete(format!("{}/machines/central", self.base));
+        check(request.send().await.map_err(|e| self.connect_error(e))?).await.map(|_| ())
+    }
+
     /// `GET /api/system`, só com o que a CLI usa (a pasta dos plugins e o sandbox).
     pub async fn system_info(&self) -> anyhow::Result<serde_json::Value> {
         self.get("/system").await

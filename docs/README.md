@@ -55,6 +55,7 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 - [Arquivos da tarefa](guias/arquivos-da-tarefa.md)
 - [Serviços](guias/servicos.md): rodar e acompanhar os serviços dos projetos.
 - [Statusline do Claude Code](guias/statusline.md)
+- [Outras máquinas](guias/outras-maquinas.md): ligar outro computador a este daemon e ver como ele está.
 - [Automação pela API](guias/automacao.md): um sistema externo com token com escopo, envio idempotente,
   `meta` e o feed de mudanças.
 - [Plugins](guias/plugins.md): onde ficam, aprovação das permissões, quando rodam, estados e logs.

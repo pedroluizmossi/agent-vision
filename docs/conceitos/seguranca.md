@@ -29,7 +29,7 @@ conteúdo que o daemon lê mas não controla.
 
 ## De quem
 
-- **Outras máquinas da rede**: não devem alcançar a porta.
+- **Outras máquinas da rede**: não devem alcançar a porta da API. A que recebe [outras máquinas](#outras-máquinas) é separada e vem desligada.
 - **Outros usuários da mesma máquina** e processos que não rodam como você: alcançam `127.0.0.1`, mas
   não leem o arquivo do token.
 - **Sites abertos no navegador**: uma página qualquer pode tentar mandar requisições para
@@ -316,6 +316,31 @@ autorizações para um destino concreto. Um processo que recebe uma chave pode u
 Confira o plugin, a URL, os comandos e o código que será executado antes de autorizar. O chaveiro
 desbloqueado pode ser acessível a outros programas da mesma conta, inclusive CLIs com acesso ao shell.
 A exclusão local não revoga a chave no provedor. Se houve exposição, revogue-a no provedor também.
+
+### Outras máquinas
+
+[Outros computadores](../guias/outras-maquinas.md) podem ligar para este daemon (decisão
+[0119](../contribuir/decisoes/0119-a-maquina-liga-para-o-daemon-central.md)). É a única porta que se abre à rede de propósito, e só com
+`AV_MACHINES_ADDR`. O código fica em `crates/daemon/src/machines/`.
+
+- **Uma porta que não é a da API.** Ela só conhece a entrada pelo convite e a ligação. O token mestre não abre nada nela, e o de uma máquina
+  não abre nada na API local, que continua em `127.0.0.1`.
+- **A máquina sabe com quem fala.** O convite leva a impressão (SHA-256) do certificado do central. A máquina compara a impressão e confere que
+  o outro lado tem a chave antes de mandar o código ou o token. Não há opção de ignorar.
+- **O convite é uma senha de 10 minutos.** Vale uma vez. Com o token mestre, qualquer agent em `full` no central consegue criar um, como
+  consegue abrir um shell.
+- **Cada máquina tem o próprio token**, e o central guarda só o SHA-256 do código e do token. Remover a máquina apaga a linha e derruba a
+  ligação aberta. **Restaurar um backup do central traz de volta as máquinas removidas depois dele**: confira a lista.
+- **O central só pergunta o que está numa lista**, e hoje ela tem um item: versão, sistema, tempo no ar, CLIs instaladas e quantas tarefas há
+  em cada estado. Nenhum prompt, caminho ou conteúdo sai da máquina.
+- **O que a máquina diz de si é texto de fora**: nome, sistema e versão são cortados e ficam sem caracteres de controle.
+- **Contra quem só alcança a porta**: até 64 conexões sem ligação ao mesmo tempo, 20 segundos para cada uma, corpo e mensagens com teto e 10
+  tentativas de entrada por minuto de cada endereço. Alguém na rede ainda pode ocupar essas vagas e atrasar a volta de uma máquina; não
+  exponha a porta à internet.
+- **Os segredos ficam no chaveiro**, com nomes que o cofre, as conexões e os plugins não conseguem citar. Sem chaveiro nesta sessão (Linux sem
+  sessão gráfica, container ou o logon de rede de um SSH no Windows), vão para `machine-key` e `machine-token`, ao lado do banco, com modo
+  `0600`; no Windows, com as permissões da pasta, como o arquivo `token`. Chaveiro trancado é erro, e um segredo que está no chaveiro nunca é
+  refeito só porque esta sessão não o alcança.
 
 ### Conexões e skills
 

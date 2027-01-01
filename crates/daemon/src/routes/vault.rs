@@ -116,7 +116,7 @@ pub(super) fn vault_error(error: VaultError) -> ApiError {
         VaultError::InvalidName(_) | VaultError::EmptyValue | VaultError::NulValue => (StatusCode::BAD_REQUEST, "invalid"),
         VaultError::Missing(_) => (StatusCode::NOT_FOUND, "vault_not_found"),
         VaultError::Locked => (StatusCode::LOCKED, "vault_locked"),
-        VaultError::NoKeyring(_) => (StatusCode::SERVICE_UNAVAILABLE, "vault_unavailable"),
+        VaultError::NoKeyring(_) | VaultError::NoSession => (StatusCode::SERVICE_UNAVAILABLE, "vault_unavailable"),
         VaultError::Keyring(_) => (StatusCode::BAD_GATEWAY, "vault_failed"),
         VaultError::Names(why) => {
             tracing::error!("cofre: {why}");

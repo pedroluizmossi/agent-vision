@@ -16,6 +16,8 @@ mod mcp;
 mod mcp_client;
 mod integrations;
 pub mod logging;
+/// A ligação com outros computadores (ADR 0119).
+pub mod machines;
 mod packages;
 pub(crate) mod plugins;
 /// Para quem hospeda o daemon (app e CLI) chamar no começo do `main`.
@@ -134,6 +136,10 @@ pub struct Config {
     /// Validade em horas do cache local de benchmarks (`AV_BENCHMARKS_TTL_HOURS`,
     /// padrão 24; 0 marca sempre como desatualizado).
     pub benchmarks_ttl_hours: u64,
+    /// Onde as outras máquinas ligam (`AV_MACHINES_ADDR`): uma porta à parte, com TLS. `None`, o padrão: nada escuta.
+    pub machines_addr: Option<SocketAddr>,
+    #[doc(hidden)]
+    pub machines_tuning: machines::Tuning,
 }
 
 /// Intervalo padrão da indexação das sessões locais.
@@ -214,6 +220,8 @@ impl Config {
                 .ok()
                 .and_then(|v| v.trim().parse().ok())
                 .unwrap_or(benchmarks::DEFAULT_TTL_HOURS),
+            machines_addr: machines_addr_from(std::env::var("AV_MACHINES_ADDR").ok().as_deref())?,
+            machines_tuning: Default::default(),
         })
     }
 
@@ -244,7 +252,17 @@ impl Config {
             idle_watch_factor: presence::DEFAULT_FACTOR,
             schedules: false,
             benchmarks_ttl_hours: benchmarks::DEFAULT_TTL_HOURS,
+            machines_addr: None,
+            machines_tuning: Default::default(),
         }
+    }
+}
+
+/// Vazia é desligada. Um valor errado impede a subida, como o `AV_ADDR`: a porta aberta no lugar errado seria pior.
+fn machines_addr_from(var: Option<&str>) -> anyhow::Result<Option<SocketAddr>> {
+    match var.map(str::trim).filter(|v| !v.is_empty()) {
+        Some(text) => Ok(Some(text.parse().map_err(|_| anyhow::anyhow!("AV_MACHINES_ADDR: use IP:porta (ex.: 0.0.0.0:7318), e não {text:?}"))?)),
+        None => Ok(None),
     }
 }
 
@@ -353,6 +371,8 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         Ok(0) | Err(_) => {}
         Ok(n) => tracing::info!("{n} execução(ões) de workflow voltaram a andar"),
     }
+    let machines = state.machines.clone();
+    machines.start().await;
     let work_watch = work_watch::spawn(state.clone());
     let command_results = terminal::auto_send::spawn(manager.clone(), state.terminals.reports.clone());
     let command_news = terminal::watch::spawn(manager.clone(), state.terminals.clone());
@@ -377,6 +397,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
             _ = api => tracing::info!("desligamento pedido pela API"),
         }
         stage.send_replace(Stage::Stopping);
+        machines.shutdown().await;
         work_sync.abort();
         let _ = work_sync.await;
         follow_tasks.abort();
@@ -386,6 +407,8 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
             let _ = watch.await;
         }
         tokio::join!(services.stop_all(), manager.shutdown(), plugin_hosts.shutdown(), connections.shutdown());
+        machines.seal().await;
+        plugin_hosts.clear_router();
         // Quem está ouvindo fica sabendo que a saída foi pedida; cada um solta o canal depois de se despedir.
         stage.send_replace(Stage::Leaving);
         let _ = tokio::time::timeout(GOODBYE_WAIT, stage.closed()).await;
@@ -548,6 +571,8 @@ struct AppState {
     presence: std::sync::Arc<presence::Presence>,
     /// O cofre de segredos com o registro dos nomes (`vault.rs`, rotas em `routes/vault.rs`).
     vault: std::sync::Arc<vault::Vault>,
+    /// A ligação com outros computadores (`machines/`).
+    machines: std::sync::Arc<machines::Machines>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -574,6 +599,7 @@ struct SystemStatic {
     task_pr_watch_secs: u64,
     idle_watch_factor: u32,
     schedules: bool,
+    machines_addr: Option<SocketAddr>,
     addr: SocketAddr,
     db_path: PathBuf,
     started_at: chrono::DateTime<chrono::Utc>,
@@ -636,7 +662,9 @@ pub(crate) fn router_parts(
     services.set_vault(vault.clone());
     let store_plugins = packages::Plugins { registry: registry.clone(), manager: manager.clone(), hosts: plugin_hosts.clone() };
     let store_library = packages::Library { manager: manager.clone(), connections: connections.clone() };
+    let machines = machines::Machines::new(manager.clone(), vault.clone(), config);
     let state = AppState {
+        machines,
         integrations: manager.integrations(),
         code: std::sync::Arc::default(),
         mcp_servers: std::sync::Arc::default(),
@@ -669,6 +697,7 @@ pub(crate) fn router_parts(
             task_pr_watch_secs: config.task_pr_watch_secs,
             idle_watch_factor: config.idle_watch_factor,
             schedules: config.schedules,
+            machines_addr: config.machines_addr,
             addr: config.addr,
             db_path: config.db_path.clone(),
             started_at: chrono::Utc::now(),
@@ -745,6 +774,7 @@ pub(crate) fn router_parts(
         .merge(routes::plugins::routes())
         .merge(routes::connections::routes())
         .merge(routes::vault::routes())
+        .merge(routes::machines::routes())
         .merge(routes::bots::routes())
         .merge(routes::schedules::routes())
         .merge(routes::workflows::routes())

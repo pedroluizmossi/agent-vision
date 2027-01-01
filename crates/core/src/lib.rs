@@ -35,6 +35,7 @@ pub mod integrations;
 pub mod jobs;
 pub mod levels;
 pub mod limits;
+pub mod machines;
 pub mod redaction;
 pub mod run_choice;
 pub mod manager;

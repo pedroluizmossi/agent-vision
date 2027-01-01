@@ -64,6 +64,9 @@ pub(crate) enum VaultError {
     /// Não há chaveiro neste sistema (ou ele está inacessível).
     #[error("o chaveiro do sistema não está disponível ({0})")]
     NoKeyring(String),
+    /// O chaveiro existe, mas não para esta sessão: no Windows, o Gerenciador de Credenciais não atende um logon de rede (SSH).
+    #[error("o chaveiro do sistema não atende esta sessão (um daemon aberto por SSH no Windows, por exemplo)")]
+    NoSession,
     #[error("chaveiro bloqueado ou acesso negado")]
     Locked,
     #[error("o chaveiro recusou a operação: {0}")]
@@ -128,12 +131,19 @@ fn backend_error(error: keyring::Error) -> VaultError {
     use keyring::Error;
     match error {
         Error::NoDefaultStore => VaultError::NoKeyring("o sistema não tem um chaveiro padrão".into()),
+        Error::NoStorageAccess(inner) if no_logon_session(inner.as_ref()) => VaultError::NoSession,
         Error::NoStorageAccess(_) => VaultError::Locked,
         Error::PlatformFailure(_) => VaultError::NoKeyring("falha da plataforma".into()),
         Error::TooLong(attr, max) => VaultError::Keyring(format!("{attr} passa do limite de {max} caracteres do chaveiro")),
         Error::BadEncoding(_) | Error::BadDataFormat(..) => VaultError::Keyring("o valor guardado não é um texto válido".into()),
         _ => VaultError::Keyring("operação não aceita pelo chaveiro".into()),
     }
+}
+
+/// O erro 1312 do Windows. O crate o devolve na mesma variante do chaveiro trancado, com um tipo que não exporta: só o texto os
+/// separa. Se o texto mudar, volta a contar como trancado, que é erro, e não um segredo noutro lugar.
+fn no_logon_session(inner: &(dyn std::error::Error + Send + Sync + 'static)) -> bool {
+    inner.to_string().contains("ERROR_NO_SUCH_LOGON_SESSION")
 }
 
 /// Onde ficam os nomes (a tabela `vault_names`): nunca o valor.
@@ -209,12 +219,25 @@ impl Vault {
         self.secrets.delete(&Self::plugin_entry(plugin, name))
     }
 
+    /// Os segredos da ligação com outras máquinas (`machines/secrets.rs`), também fora da gramática pública.
+    pub(crate) fn machine_secret(&self, name: &str) -> Result<Option<Secret>, VaultError> {
+        self.secrets.get(&format!("machines.{name}"))
+    }
+
+    pub(crate) fn set_machine_secret(&self, name: &str, value: &str) -> Result<(), VaultError> {
+        self.secrets.set(&format!("machines.{name}"), value)
+    }
+
+    pub(crate) fn delete_machine_secret(&self, name: &str) -> Result<(), VaultError> {
+        self.secrets.delete(&format!("machines.{name}"))
+    }
+
     pub(crate) fn new(secrets: Arc<dyn SecretStore>) -> Self {
         Self { secrets, names: None }
     }
 
     /// O cofre do sistema (o chaveiro nativo). Não abre nada até o primeiro uso. Nos testes, um chaveiro falso
-    /// vazio, para nenhum teste (o das rotas, o das conexões) falar com o chaveiro de verdade.
+    /// por banco ([`fake::keyring_of`]), para nenhum teste (o das rotas, o das conexões) falar com o chaveiro de verdade.
     pub(crate) fn system(db: &std::path::Path) -> Self {
         #[cfg(not(test))]
         let secrets: Arc<dyn SecretStore> = {
@@ -227,9 +250,7 @@ impl Vault {
             Arc::new(KeyringStore(service))
         };
         #[cfg(test)]
-        let _ = db;
-        #[cfg(test)]
-        let secrets: Arc<dyn SecretStore> = Arc::new(fake::FakeSecrets::default());
+        let secrets: Arc<dyn SecretStore> = fake::keyring_of(db);
         Self::new(secrets)
     }
 
@@ -428,6 +449,29 @@ pub(crate) mod fake {
 
     use super::*;
 
+    static KEYRINGS: Mutex<Vec<(std::path::PathBuf, Arc<FakeSecrets>)>> = Mutex::new(Vec::new());
+
+    /// O chaveiro falso do banco `db`: o mesmo entre duas subidas, como o de verdade. Banco em memória ganha um novo a cada vez.
+    pub(crate) fn keyring_of(db: &std::path::Path) -> Arc<FakeSecrets> {
+        if db.as_os_str().is_empty() {
+            return Arc::default();
+        }
+        let mut all = KEYRINGS.lock().unwrap();
+        if let Some((_, found)) = all.iter().find(|(path, _)| path == db) {
+            return found.clone();
+        }
+        let new = Arc::<FakeSecrets>::default();
+        all.push((db.to_owned(), new.clone()));
+        new
+    }
+
+    /// Troca o chaveiro de `db` (sem chaveiro, trancado) para as próximas subidas.
+    pub(crate) fn set_keyring(db: &std::path::Path, keyring: FakeSecrets) {
+        let mut all = KEYRINGS.lock().unwrap();
+        all.retain(|(path, _)| path != db);
+        all.push((db.to_owned(), Arc::new(keyring)));
+    }
+
     #[derive(Default)]
     pub(crate) struct FakeSecrets {
         values: Mutex<HashMap<String, String>>,
@@ -435,11 +479,24 @@ pub(crate) mod fake {
         pub(crate) reads: Mutex<usize>,
         /// Sem chaveiro: toda operação devolve [`VaultError::NoKeyring`].
         pub(crate) missing_keyring: bool,
+        /// O que toda operação devolve enquanto o chaveiro existe e não atende.
+        pub(crate) trouble: Mutex<Option<fn() -> VaultError>>,
     }
 
     impl FakeSecrets {
         pub(crate) fn without_keyring() -> Self {
             Self { missing_keyring: true, ..Self::default() }
+        }
+
+        pub(crate) fn locked() -> Self {
+            let fake = Self::default();
+            fake.trouble(Some(|| VaultError::Locked));
+            fake
+        }
+
+        /// Passa a falhar assim, ou volta a atender, sem perder o que guardava.
+        pub(crate) fn trouble(&self, trouble: Option<fn() -> VaultError>) {
+            *self.trouble.lock().unwrap() = trouble;
         }
 
         pub(crate) fn with(name: &str, value: &str) -> Self {
@@ -453,6 +510,9 @@ pub(crate) mod fake {
         }
 
         fn gate(&self) -> Result<(), VaultError> {
+            if let Some(trouble) = *self.trouble.lock().unwrap() {
+                return Err(trouble());
+            }
             if self.missing_keyring { Err(VaultError::NoKeyring("sem chaveiro (teste)".into())) } else { Ok(()) }
         }
     }
@@ -626,5 +686,14 @@ mod tests {
         assert!(!format!("{bad:?} {bad}").contains(VALUE));
         assert!(matches!(backend_error(keyring::Error::NoDefaultStore), VaultError::NoKeyring(_)));
         assert!(matches!(backend_error(keyring::Error::TooLong("password".into(), 10)), VaultError::Keyring(_)));
+    }
+
+    /// O texto é o do `PlatformError` do `windows-native-keyring-store`, que só existe no Windows.
+    #[test]
+    fn a_sessao_sem_chaveiro_nao_e_chaveiro_trancado_nem_outra_falha() {
+        let no_access = |text: &str| backend_error(keyring::Error::NoStorageAccess(text.into()));
+        assert!(matches!(no_access("Windows ERROR_NO_SUCH_LOGON_SESSION"), VaultError::NoSession));
+        assert!(matches!(no_access("SS error: prompt dismissed"), VaultError::Locked));
+        assert!(matches!(backend_error(keyring::Error::PlatformFailure("Windows error code 5".into())), VaultError::NoKeyring(_)));
     }
 }

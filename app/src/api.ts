@@ -782,6 +782,8 @@ export interface SystemInfo {
   limits_dir?: string | null;
   /** Pasta onde nascem os projetos clonados (`AV_PROJECTS`). */
   projects_dir?: string;
+  /** Porta à parte em que outras máquinas ligam (`AV_MACHINES_ADDR`); nula: desligada. */
+  machines_addr?: string | null;
   /** Servidores de onde tokens com escopo podem clonar (`AV_CLONE_HOSTS`). */
   clone_hosts?: string[];
   /** Pasta dos plugins (`AV_PLUGINS_DIR` ou `plugins` ao lado do banco). */

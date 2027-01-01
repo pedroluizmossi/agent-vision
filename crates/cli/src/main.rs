@@ -5,6 +5,7 @@ mod args;
 mod client;
 #[cfg(test)]
 mod docs;
+mod machine;
 mod mcp;
 mod mode;
 mod plugin;
@@ -34,7 +35,7 @@ struct Cli {
 
     /// Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, kill, start, rm, send, answer, retry, merge,
     /// discard, watch, usage, doctor, agents, presets, models, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config
-    /// import, favorites, bot, schedule, workflow, plugin).
+    /// import, favorites, bot, schedule, workflow, machine, plugin).
     #[arg(long, global = true)]
     json: bool,
 
@@ -259,6 +260,11 @@ enum Command {
     Workflow {
         #[command(subcommand)]
         action: workflow::WorkflowAction,
+    },
+    /// Outras máquinas: convida um computador para este daemon, mostra como cada um está e remove; no outro, entra e sai.
+    Machine {
+        #[command(subcommand)]
+        action: machine::MachineAction,
     },
     /// Lista os modelos que a CLI de um agent aceita em `--model`.
     Models {
@@ -1150,6 +1156,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 println!("{}", render::schedule_toggled(&updated, chrono::Utc::now()));
             }
         }
+        Command::Machine { action } => machine::run(&client, action, cli.json).await?,
         Command::Workflow { action } => return workflow::run(&client, action, cli.json).await,
         Command::Projects => {
             let projects = client.projects().await?;
@@ -2484,6 +2491,24 @@ mod tests {
         assert_eq!(without_favorite(list.clone(), 2).unwrap(), vec!["a", "c"]);
         assert!(without_favorite(list.clone(), 0).is_err());
         assert!(without_favorite(list, 4).is_err());
+    }
+
+    #[test]
+    fn machine_le_os_subcomandos() {
+        use machine::MachineAction;
+        let machine = |args: &[&str]| match parse(args).unwrap().command {
+            Command::Machine { action } => action,
+            _ => panic!("{args:?}"),
+        };
+        assert!(matches!(machine(&["machine", "join", "-"]), MachineAction::Join { invite } if invite == "-"));
+        // O `--addr` é global, o do daemon: o endereço do convite tem outro nome, e um não entra no lugar do outro.
+        let cli = parse(&["--addr", "127.0.0.1:9", "machine", "invite", "--host", "10.0.0.2:7318"]).unwrap();
+        assert_eq!(cli.addr, "127.0.0.1:9");
+        assert!(matches!(cli.command, Command::Machine { action: MachineAction::Invite { host: Some(host) } } if host == "10.0.0.2:7318"));
+        assert!(matches!(machine(&["machine", "invite"]), MachineAction::Invite { host: None }));
+        assert!(matches!(machine(&["machine", "status"]), MachineAction::Status { machine: None }));
+        assert!(matches!(machine(&["machine", "leave"]), MachineAction::Leave));
+        assert!(parse(&["machine", "join"]).is_err() && parse(&["machine", "remove"]).is_err());
     }
 
     #[test]

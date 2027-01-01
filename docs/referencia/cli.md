@@ -25,7 +25,7 @@ Valem em qualquer posição da linha de comando.
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `--addr <ADDR>` | `127.0.0.1:7317` | Endereço do daemon. Variável de ambiente: `AV_ADDR`. |
-| `--json` | - | Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, kill, start, rm, send, answer, retry, merge, discard, watch, usage, doctor, agents, presets, models, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config import, favorites, bot, schedule, workflow, plugin). |
+| `--json` | - | Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, kill, start, rm, send, answer, retry, merge, discard, watch, usage, doctor, agents, presets, models, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config import, favorites, bot, schedule, workflow, machine, plugin). |
 
 ## Comandos
 
@@ -48,6 +48,7 @@ Valem em qualquer posição da linha de comando.
 - [`av bot`](#av-bot): Bots (agents com missão, cadastrados no app): lista, pede e mostra as execuções.
 - [`av schedule`](#av-schedule): Agendamentos do app (de bots e de tarefas): lista, roda agora, liga e desliga.
 - [`av workflow`](#av-workflow): Workflows da biblioteca: lista, roda, mostra as execuções, cancela e retoma.
+- [`av machine`](#av-machine): Outras máquinas: convida um computador para este daemon, mostra como cada um está e remove; no outro, entra e sai.
 - [`av models`](#av-models): Lista os modelos que a CLI de um agent aceita em `--model`.
 - [`av show`](#av-show): Mostra detalhes de uma tarefa.
 - [`av wait`](#av-wait): Espera tarefas terminarem; sai com 0 se todas concluíram, 1 se alguma falhou ou foi cancelada e 2 se o tempo acabou.
@@ -552,6 +553,80 @@ av workflow resume [opções] <RUN>
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `-w, --wait` | - | Acompanha até a execução terminar. |
+
+### `av machine`
+
+Outras máquinas: convida um computador para este daemon, mostra como cada um está e remove; no outro, entra e sai.
+
+```sh
+av machine <subcomando>
+```
+
+Subcomandos: `av machine invite`, `av machine join`, `av machine list`, `av machine status`, `av machine remove`, `av machine leave`.
+
+### `av machine invite`
+
+No central: cria um convite de uso único, que vale 10 minutos, e mostra o comando para rodar na outra máquina. Exige `AV_MACHINES_ADDR`.
+
+```sh
+av machine invite [opções]
+```
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--host <HOST:PORTA>` | - | Endereço deste computador como a outra máquina o alcança (sem a porta, vale a de `AV_MACHINES_ADDR`). Não é o `--addr`, que diz com que daemon a `av` fala. |
+
+### `av machine join`
+
+Na outra máquina: entra no central do convite e fica ligada a ele, também depois de reiniciar.
+
+```sh
+av machine join <CONVITE>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<CONVITE>` | sim | O texto de `av machine invite`, ou `-` para ler da entrada padrão e não deixá-lo na linha de comando. |
+
+### `av machine list`
+
+No central: lista as máquinas que entraram e se estão em contato.
+
+```sh
+av machine list
+```
+
+### `av machine status`
+
+Com uma máquina, pergunta a ela como está. Sem nenhuma, mostra a ligação deste computador.
+
+```sh
+av machine status [MACHINE]
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `[MACHINE]` | não | Nome da máquina, id ou o começo dele. |
+
+### `av machine remove`
+
+No central: remove uma máquina. O token dela para de valer e a ligação aberta cai na hora.
+
+```sh
+av machine remove <MACHINE>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<MACHINE>` | sim | Nome da máquina, id ou o começo dele. |
+
+### `av machine leave`
+
+Na outra máquina: desliga do central e apaga o token.
+
+```sh
+av machine leave
+```
 
 ### `av models`
 

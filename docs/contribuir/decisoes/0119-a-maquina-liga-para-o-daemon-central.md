@@ -28,12 +28,19 @@ foi removido sem nunca ter funcionado, e o token simples ficou.
 5. **Um token por máquina, que se revoga sozinho.** `av machine remove` no central apaga o token e fecha a ligação aberta na hora. O token só
    vale em `/machines/v1/*`: nunca é o token mestre, e nenhum dos dois serve no lugar do outro. A máquina recusada para de insistir e diz
    que precisa de um convite novo.
-6. **Onde ficam os segredos.** No cofre do sistema, com nome fora da gramática pública, como os dos plugins. Sem chaveiro (Linux sem
-   sessão gráfica, container), num arquivo `0600` ao lado do banco, com aviso no log e em `av machine status`. Um chaveiro trancado é erro, e
-   não motivo para usar o arquivo.
+6. **Onde ficam os segredos.** No cofre do sistema, com nome fora da gramática pública, como os dos plugins. Quando a sessão do daemon não tem
+   chaveiro, num arquivo ao lado do banco, com aviso no log e em `av machine status`: `0600` no Linux e, no Windows, com as permissões da pasta,
+   como o arquivo `token`. Não ter chaveiro é o Linux sem sessão gráfica, o container e, no Windows, a sessão SSH: é um logon de rede, e o
+   Gerenciador de Credenciais responde `ERROR_NO_SUCH_LOGON_SESSION` (1312; medido num Windows 11). Um chaveiro trancado, ou qualquer outra
+   falha dele, é erro, e não motivo para usar o arquivo.
+
+   O mesmo banco pode subir ora com chaveiro, ora sem. Por isso o banco anota onde cada segredo ficou, e a leitura só procura ali. O que está no
+   arquivo se lê nos dois casos. O que está no chaveiro que esta sessão não alcança é um aviso, e não "não pareado": nenhum token ou
+   certificado novo é gravado por cima, e a ligação volta quando o daemon subir numa sessão que o alcance.
 7. **Identidade e geração.** Cada daemon tem um `machine_id` e uma `generation`. Reiniciar não muda nada. Banco restaurado de um backup troca
    a geração. Pasta de dados copiada para outro computador troca as duas, e a ligação fica suspensa até um convite novo, para duas máquinas não
-   responderem pelo mesmo nome. Toda referência a algo de outra máquina é `(machine_id, generation, id local)`.
+   responderem pelo mesmo nome. Mudar a pasta de lugar conta como cópia, porque uma cópia no mesmo computador não se distingue dela; os casos que
+   o daemon não percebe estão em `av_core::machines`. Toda referência a algo de outra máquina é `(machine_id, generation, id local)`.
 8. **Perder a ligação não é falha.** O estado vira "sem contato desde". Nada é repetido nem passado a outra máquina por causa disso.
 
 ## Protocolo (fase 0)

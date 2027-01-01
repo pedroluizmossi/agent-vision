@@ -119,6 +119,7 @@ mod limits;
 mod live;
 mod local_images;
 mod login;
+mod machines;
 mod orchestration_profiles;
 mod packages;
 mod panels;

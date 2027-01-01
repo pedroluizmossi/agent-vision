@@ -22,6 +22,7 @@ pub(crate) mod deliveries;
 pub(crate) mod events;
 mod filter;
 mod lock;
+mod machines;
 pub(crate) mod notes;
 pub(crate) mod plugin_usage;
 mod processes;
@@ -42,6 +43,7 @@ pub use backup::enabled as db_backup_enabled;
 pub use catalog::ApiToken;
 pub use changes::{CHANGES_KEEP_DAYS, CHANGES_MAX_ROWS};
 pub use filter::{StoreFilter, StoreSource};
+pub use machines::MAX_MACHINES;
 pub use search::{MARK_END, MARK_START, fts_query};
 pub(crate) use search::{Quoted, phrases};
 pub use sessions::{HotSessionFile, IndexedSession, SessionFile, SessionStatRow};
@@ -377,6 +379,7 @@ impl Store {
         }
         migrate_review(&conn)?;
         vault::init(&conn)?;
+        machines::init(&conn)?;
         workspaces::init(&conn)?;
         events::init(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.

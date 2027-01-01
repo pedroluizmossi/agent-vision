@@ -20,6 +20,11 @@ export function DaemonRows({ info, health }: { info: SystemInfo; health?: Daemon
   return (
     <SystemRows>
       <SystemRow id="address" mono copy={addr}>{addr}</SystemRow>
+      {info.machines_addr !== undefined && (
+        <SystemRow id="machinesAddr" mono={info.machines_addr !== null} tone={info.machines_addr ? undefined : "muted"} copy={info.machines_addr}>
+          {info.machines_addr ?? t("settings.system.machinesAddrOff")}
+        </SystemRow>
+      )}
       <SystemRow id="process" mono copy={info.executable}>
         {info.executable ?? "—"} · {t("settings.system.pidValue", { pid: info.pid })}
       </SystemRow>
