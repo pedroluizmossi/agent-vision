@@ -808,16 +808,25 @@ impl Manager {
         Ok(task)
     }
 
-    /// A fila sem as mensagens do central que não podem sair agora, e por que elas ficam (ADR 0126). As do usuário da máquina não as esperam.
-    pub(super) fn sendable(&self, task: &Task) -> (Vec<QueuedMessage>, Option<String>) {
+    /// Por que as mensagens do central que estão na fila não podem sair agora (ADR 0126). `None`: podem, ou não há nenhuma.
+    pub(super) fn remote_held(&self, task: &Task) -> Option<String> {
         if !task.queue.iter().any(|q| q.remote) {
-            return (task.queue.clone(), None);
+            return None;
         }
-        let held = self.inner.store.turn_denied(task, true).unwrap_or_else(|e| {
+        self.inner.store.turn_denied(task, true).unwrap_or_else(|e| {
             tracing::warn!(task = %task.id, "não deu para conferir o que o projeto libera: {e:#}");
             Some("não deu para conferir o que o projeto libera para o central".into())
-        });
-        (task.queue.iter().filter(|q| !q.remote || held.is_none()).cloned().collect(), held)
+        })
+    }
+
+    /// A fila sem as mensagens do central que não podem sair agora, e por que elas ficam. As do usuário da máquina não as esperam.
+    pub(super) fn sendable(&self, task: Task) -> (Vec<QueuedMessage>, Option<String>) {
+        let held = self.remote_held(&task);
+        let mut queue = task.queue;
+        if held.is_some() {
+            queue.retain(|q| !q.remote);
+        }
+        (queue, held)
     }
 
     /// A primeira mensagem da fila que pode sair, se `fits` a aceita, entregue por `send` e só então tirada da fila: se `send`
@@ -829,7 +838,7 @@ impl Manager {
         send: impl FnOnce(&QueuedMessage) -> bool,
     ) -> Option<QueuedMessage> {
         let _claim = self.inner.claims.lock(id);
-        let first = self.sendable(&self.get_task(id).ok()?).0.into_iter().next().filter(|q| fits(q))?;
+        let first = self.sendable(self.get_task(id).ok()?).0.into_iter().next().filter(|q| fits(q))?;
         if !send(&first) {
             tracing::warn!(task = %id, "a mensagem da fila não foi entregue e continua na fila");
             return None;
@@ -1035,7 +1044,8 @@ impl Manager {
         self.inner.send_now.lock().unwrap().remove(&id);
         self.drop_ignored_notes(id);
         let Ok(task) = self.get_task(id) else { return };
-        let (queue, kept) = self.sendable(&task);
+        let status = task.status;
+        let (queue, kept) = self.sendable(task);
         let next = queue.into_iter().next();
         // A de quem delegou pede a trava dele antes desta ([`Manager::deliver_from_parent`]).
         if next.as_ref().is_some_and(|next| next.from.is_some()) {
@@ -1044,7 +1054,7 @@ impl Manager {
             return;
         }
         // Esperando subtarefas o turno também acabou bem; só falha e cancelamento seguram a fila.
-        let held = !task.status.is_idle() || matches!(task.status, TaskStatus::Failed | TaskStatus::Cancelled);
+        let held = !status.is_idle() || matches!(status, TaskStatus::Failed | TaskStatus::Cancelled);
         if held || self.engaged(id) {
             return;
         }
@@ -1166,6 +1176,23 @@ mod tests {
         mgr.inner.send_now.lock().unwrap().insert(task.id, item);
         mgr.unqueue_message(task.id, item).unwrap();
         assert_eq!(mgr.wants_send_now(task.id), None);
+    }
+
+    #[test]
+    fn consultar_a_fila_nao_copia_as_mensagens() {
+        use crate::store::Store;
+        let mgr = Manager::with_limits(Store::in_memory().unwrap(), Default::default(), Default::default()).unwrap();
+        let task: Task = serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(), "agent": "claude_code", "prompt": "p", "cwd": std::env::temp_dir(), "status": "running",
+            "created_at": "2027-01-01T10:00:00Z", "started_at": null, "finished_at": null, "exit_code": null,
+            "session_id": "s", "cost_usd": null, "summary": null, "retry_of": null,
+            "queue": [{ "id": Uuid::new_v4(), "text": "segue", "created_at": "2027-01-01T10:00:00Z" }],
+        }))
+        .unwrap();
+        let text = task.queue[0].text.as_ptr();
+        assert_eq!(mgr.remote_held(&task), None);
+        let (queue, held) = mgr.sendable(task);
+        assert!(std::ptr::eq(queue[0].text.as_ptr(), text) && held.is_none(), "a fila sai da tarefa lida, sem cópia");
     }
 
     #[test]

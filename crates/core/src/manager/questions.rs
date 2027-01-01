@@ -69,8 +69,7 @@ fn answer_prefix(number: u32) -> String {
 impl Manager {
     /// As perguntas cuja resposta veio do central e não pode chegar ao agent agora (ADR 0126).
     fn held_answers(&self, task: &Task) -> Vec<u32> {
-        let (_, held) = self.sendable(task);
-        if held.is_none() {
+        if self.remote_held(task).is_none() {
             return Vec::new();
         }
         let waits = |q: &&AgentQuestion| {

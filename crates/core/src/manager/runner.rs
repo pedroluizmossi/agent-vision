@@ -1912,7 +1912,7 @@ impl Runner {
     fn pull_now(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec, program: &Path) {
         let id = self.task.id;
         // A do central que perdeu a permissão de conversar conta como fora da fila, onde continua.
-        let Some(queue) = off_runtime(|| self.mgr.get_task(id).ok().map(|task| self.mgr.sendable(&task).0)) else { return };
+        let Some(queue) = off_runtime(|| self.mgr.get_task(id).ok().map(|task| self.mgr.sendable(task).0)) else { return };
         // O usuário tirou da fila uma que já foi escrita: a CLI a esquece, se ainda não a leu.
         for gone in lt.entering.extract_if(.., |e| e.queued().is_some_and(|item| !queue.iter().any(|q| q.id == item.id))) {
             handle.send_control(Control::CancelMessage(gone.uuid.clone()));
