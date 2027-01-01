@@ -113,3 +113,31 @@ test("cada arquivo editado leva o diff das edições dele, na ordem, sem as que 
     { path: "/p/b.ts", added: 2, removed: 0, patch: "@@ @@\n+um\n+dois" },
   ]);
 });
+
+test("a edição do Oh My Pi, que diz o arquivo no cabeçalho do patch, entra nos arquivos alterados", () => {
+  // Como sai no stream do omp (`crates/core/src/adapters/fixtures/omp1.jsonl`): a entrada é só o texto do patch.
+  const input = { input: "[a.txt#4877]\nPUT 1.=1:\n+linha 1" };
+  expect(inputFiles(input)).toEqual(["a.txt"]);
+  // Sem o trecho trocado na entrada, as linhas ficam sem contagem, em vez de "+0 −0".
+  expect(fileChanges([{ name: "edit", input, failed: false }])).toEqual([{ path: "a.txt", added: null, removed: null }]);
+  const many = "*** Begin Patch\n[src/b.ts#1A2B]\nCUT 2.=3\n[greet.py#A1B2]\nPUT 5.=5:\n+greet(\"[x#0000]\")\nMV \"lib/bem vindo.py\"\n*** End Patch";
+  expect(inputFiles({ input: many })).toEqual(["src/b.ts", "lib/bem vindo.py"]);
+  // Um `input` de texto qualquer não é um patch.
+  expect(inputFiles({ input: "resuma [isto#1234] para mim" })).toEqual([]);
+});
+
+test("o apply_patch das sessões do Codex, que vem como texto, entra nos arquivos alterados", () => {
+  // Como o daemon lê a sessão local (`custom_tool_call`): a entrada é o próprio texto do patch.
+  const patch = "*** Begin Patch\n*** Update File: src/a.rs\n*** Move to: src/b.rs\n@@\n-x\n+y\n*** Add File: c.md\n+z\n*** Delete File: velho.rs\n*** End Patch";
+  expect(inputFiles(patch)).toEqual(["src/b.rs", "c.md", "velho.rs"]);
+  expect(inputFiles({ input: patch })).toEqual(["src/b.rs", "c.md", "velho.rs"]);
+  expect(fileChanges([{ name: "apply_patch", input: "*** Begin Patch\n*** Update File: README.md\n@@\n-a\n+b\n*** End Patch", failed: false }]))
+    .toEqual([{ path: "README.md", added: null, removed: null }]);
+  // Um script que só cita um patch não edita por esta entrada.
+  expect(inputFiles("text(await tools.apply_patch(x))\n*** Update File: nada.rs")).toEqual([]);
+});
+
+test("o glob do Oh My Pi conta como busca, como o Glob do Claude Code", () => {
+  // O omp roda em só leitura com `--tools=read,grep,glob` (`adapters/omp.rs`).
+  expect(["read", "grep", "glob"].map(workKind)).toEqual(["read", "search", "search"]);
+});

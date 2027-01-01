@@ -44,6 +44,7 @@ Um link de tarefa para um chat abre aqui, e um arquivo citado na resposta abre a
 
 Cada conversa ocupa uma aba. Para mudar a ordem, arraste a aba pelo título: ela segue o mouse, as outras
 abrem espaço, e a barra rola sozinha perto das pontas. Não é preciso manter o mouse sobre a barra, e `Esc` desiste.
+Quando as abas não cabem, os nomes longos encurtam e uma barra de rolagem fina aparece embaixo delas.
 Pelo teclado, `Alt+Shift+PageUp` e `Alt+Shift+PageDown` movem a aba ativa; o clique direito na aba também tem **Mover para a
 esquerda** e **Mover para a direita**.
 
@@ -53,7 +54,20 @@ clique direito, faz o mesmo. Vale para conversas, projetos, quadros e sessões l
 Quando as abas não cabem na barra, a ponta esmaece e aparece um botão com todas elas, com busca pelo nome. `Alt+Shift+A` abre essa
 lista a qualquer momento.
 
-As abas fixadas ficam à esquerda e só trocam de posição entre si. O app lembra a ordem ao reabrir.
+Para juntar abas do mesmo assunto, use **Adicionar a um novo grupo**, no clique direito, e dê um nome e uma cor. O nome fica na barra, antes das
+abas do grupo:
+
+- **Recolher ou expandir:** clique no nome. Recolhido, ele mostra quantas abas tem, e só a que está na tela continua à vista.
+- **Editar:** clique com o botão direito no nome para mudar o nome e a cor, desagrupar ou fechar as abas dele.
+- **Mover:** arraste o nome para levar o grupo inteiro. O clique direito nele também tem **Mover grupo para a esquerda** e **Mover grupo
+  para a direita**.
+- **Pôr e tirar abas:** arraste a aba para cima das do grupo, ou para fora delas. A linha colorida embaixo da aba mostra, antes de
+  soltar, se ela está dentro. O clique direito na aba tem **Adicionar ao grupo** e
+  **Remover do grupo**.
+
+Uma aba fixada não fica em grupo: fixar tira dele. **Reabrir aba fechada** devolve a aba ao grupo em que ela estava.
+
+As abas fixadas ficam à esquerda e só trocam de posição entre si. O app lembra a ordem e os grupos ao reabrir.
 Em janelas com menos de 1920 px de largura, as abas ficam numa linha própria, abaixo dos botões.
 
 Uma conversa longa abre pelo fim, e as mensagens antigas entram conforme você rola para cima. Enviar uma mensagem volta ao fim. Para ver tudo de

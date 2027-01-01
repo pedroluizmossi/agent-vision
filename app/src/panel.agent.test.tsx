@@ -619,6 +619,17 @@ test("os detalhes do chat mostram os servidores do projeto e o que roda em segun
   expect(within(dialog).getByText("pronto em 2 s")).toBeTruthy();
 });
 
+test("um workflow do Claude Code em segundo plano aparece pelo nome, e não pelo tipo cru", async () => {
+  setup({ route: `/chat/${chat.id}` });
+  vi.spyOn(api, "task").mockResolvedValue({ ...chat, status: "running", worktree: null });
+  vi.spyOn(api, "events").mockResolvedValue([
+    { type: "background_tasks", tasks: [{ task_id: "w1", kind: "local_workflow", description: "revisar tudo" }], task_id: chat.id, seq: 1, ts: chat.created_at },
+  ]);
+  const details = await screen.findByRole("complementary", { name: "Detalhes da conversa" });
+  const background = await within(details).findByRole("list", { name: "Comandos em segundo plano" });
+  expect(within(background).getByText(/Workflow · há/)).toBeTruthy();
+});
+
 test("sem serviço cadastrado o painel do chat oferece abrir a janela Serviços; tarefa parada não tem segundo plano", async () => {
   setup({ route: `/chat/${chat.id}` });
   vi.spyOn(api, "events").mockResolvedValue([

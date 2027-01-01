@@ -10,6 +10,7 @@ import { toast } from "@ui-sdk/react/toast";
 import { Link } from "@tanstack/react-router";
 import { planDecisions, planDelivery, planQuery, planSummary, planTimeline, type PlanDecision } from "@/lib/orchestration";
 import { useTaskReview } from "@/lib/daemon";
+import { planDraftScope, useDraftState } from "@/lib/drafts";
 import { WorkLink, WORK_STATUS_TEXT } from "./WorkTrail";
 import { NetworkIcon, ArrowRightIcon, GitBranchIcon, ChevronRightIcon } from "lucide-react";
 import { AGENT_LABEL, api, type PlanState } from "@/api";
@@ -155,7 +156,7 @@ export function PlanPanel({ id, central = false, own = false, changes = false }:
   const [expanded, setExpanded] = useState(false);
   const direction = useRef<HTMLInputElement>(null);
   const plan = query.data;
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useDraftState(planDraftScope(id), "direction", "");
   const [confirm, setConfirm] = useState<string | null>(null);
   const command = useMutation({
     mutationFn: (body: Parameters<typeof api.planCommand>[1]) => api.planCommand(id, body),

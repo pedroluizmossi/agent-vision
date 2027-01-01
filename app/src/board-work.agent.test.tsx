@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type IntegrationInfo, type PlannedWorkItem, type Project, type Task, type ListedWorkItem } from "@/api";
 import { dropAction, inboxEntries, listId, workLanes, type InboxEntry } from "@/components/board/work/model";
 import { indexWork } from "@/lib/planned-work";
+import { setProjectScope } from "@/lib/workspaces";
 import { createAppRouter } from "@/router";
 import { integrationInfoDefaults, taskCountsDefaults, taskDefaults, workItemDefaults } from "@/test/fixtures";
 
@@ -88,9 +89,11 @@ afterEach(() => {
 function renderApp(path = "/board?view=work") {
   const client: QueryClient = new QueryClient({ queryCache: followDisabledIssues(() => client), defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
+  lastClient = client;
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
   return router;
 }
+let lastClient: QueryClient;
 const column = async (name: string) => within(await screen.findByRole("region", { name }));
 
 test("as tarefas ficam pelo estado, com a execução ao vivo dentro do cartão e o resumo em cima", async () => {
@@ -470,4 +473,32 @@ test("no Plano, o título da próxima tarefa digitado durante a criação não s
   fireEvent.input(field, { target: { value: "Segunda" } });
   await act(async () => finish());
   expect(field.value).toBe("Segunda");
+});
+
+test("por feature, o recorte da lateral também vale para as faixas", async () => {
+  vi.mocked(api.projects).mockResolvedValue([loja, api2]);
+  vi.mocked(api.plannedWorkOverview).mockResolvedValue({
+    ...overview,
+    items: [...items, planned("f9", "Feature da api", { kind: "feature", status: "in_progress", project_id: "p2" })],
+  });
+  localStorage.setItem("av.boardWork", JSON.stringify({ grouping: "feature" }));
+  setProjectScope("project:p1");
+  try {
+    renderApp();
+    expect(await column("Checkout novo")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Feature da api" })).toBeNull();
+  } finally {
+    setProjectScope("all");
+  }
+});
+
+test("o painel da sprint continua com as colunas quando uma releitura da fonte falha", async () => {
+  renderApp("/board/p1?view=work");
+  fireEvent.click(await screen.findByRole("button", { name: "Painel da sprint", pressed: false }));
+  const panel = await column("Sprint do Azure DevOps");
+  await panel.findByText("Pagar com Pix");
+  vi.mocked(api.workItems).mockRejectedValue(new Error("az fora do ar"));
+  await act(async () => { await lastClient.invalidateQueries({ queryKey: ["work-items"] }); });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(panel.getByText("Pagar com Pix")).toBeTruthy();
 });

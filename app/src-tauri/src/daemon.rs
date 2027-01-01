@@ -185,7 +185,7 @@ pub fn daemon_token(daemon: tauri::State<'_, Daemon>) -> String {
 
 /// A UI pergunta se o daemon é o embutido: as tarefas dele param quando o app fecha, e a UI avisa antes da hora de fechar. Só responde
 /// quando o daemon atende ou o app desistiu de abri-lo, e a página espera isto para conectar. Dali em diante, só muda depois de um
-/// [`daemon_start`].
+/// [`daemon_start`] ou de o embutido falhar ao subir.
 #[tauri::command]
 pub async fn daemon_embedded() -> bool {
     let _ = SETTLED.subscribe().wait_for(|settled| *settled).await;
@@ -256,6 +256,8 @@ fn embed(mut config: av_daemon::Config) {
             }
         };
         if let Err(e) = av_daemon::serve(config, shutdown).await {
+            // Não há daemon neste processo: o que um `daemon_start` abrir depois não pode continuar contando como embutido.
+            EMBEDDED.store(false, Ordering::Relaxed);
             startup::daemon_failed(&e);
         }
         let _ = finished.send(());

@@ -9,6 +9,7 @@ import { Input } from "@ui-sdk/react/input";
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
 import { ApiError, type PermissionAnswer } from "@/api";
 import { cx } from "@/lib/cx";
+import { taskDraftScope, useDraftState } from "@/lib/drafts";
 import { useAnswerPermission, useLiveLimits } from "@/lib/daemon";
 import { timeOfDay } from "@/lib/format";
 import { answerOf, type Question } from "@/lib/questions";
@@ -20,6 +21,7 @@ const ANSWER_MAX = 2000;
 const OPTION = "border-line flex items-start gap-2 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary";
 
 type Draft = { picked: string[]; other: string };
+const NO_ANSWERS: Record<string, Draft> = {};
 
 /**
  * O cartão de perguntas aberto: cada pergunta com as opções (uma ou várias) e "Outra resposta". Enviar só com todas
@@ -36,7 +38,8 @@ export function QuestionCard({ entry, questions, taskId, docked = false }: {
   const titleId = useId();
   const answer = useAnswerPermission();
   const { permissionTimeoutSecs } = useLiveLimits();
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  // No rascunho da tarefa: ir a outra conversa desmonta o cartão, e o pedido continua aberto na volta.
+  const [drafts, setDrafts] = useDraftState(taskDraftScope(taskId), `question:${entry.requestId}`, NO_ANSWERS);
   const [state, setState] = useState<"open" | "sent" | "taken">("open");
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);

@@ -386,6 +386,47 @@ fn manager_with_fake_claude(dir: &std::path::Path) -> Manager {
     Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap()
 }
 
+/// Repetir a mensagem do assistente não a torna do usuário, e o cliente não escolhe o autor (ADR 0114).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mensagem_repetida_continua_de_quem_a_escreveu() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = av_fake_cli::sh(&dir.path().join("claude"), "read prompt\necho '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s1\"}'\necho '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}'");
+    // A conversa já traz uma mensagem do assistente.
+    let store = av_core::Store::in_memory().unwrap();
+    let id = Uuid::new_v4();
+    store.save_task(&serde_json::from_value(json!({
+        "id": id, "agent": "claude_code", "prompt": "oi", "cwd": dir.path(), "autonomy": "full", "status": "completed", "created_at": "2026-12-31T10:00:00Z",
+        "started_at": null, "finished_at": null, "exit_code": null, "session_id": "s1", "cost_usd": null, "summary": null, "retry_of": null,
+    })).unwrap()).unwrap();
+    let author = json!({ "kind": "assistant", "task": Uuid::new_v4(), "name": "Assistente", "approved": true });
+    let event = json!({ "task_id": id, "seq": 1, "ts": "2026-12-31T10:00:00Z", "type": "user_message", "text": "mescle", "author": author });
+    store.append_event(&serde_json::from_value(event).unwrap()).unwrap();
+    let manager = Manager::with_binaries(store, [(AgentKind::ClaudeCode, bin)].into()).unwrap();
+    let app = router(manager.clone(), &Config::for_tests());
+    let idle = async || {
+        for _ in 0..500 {
+            if manager.get_task(id).unwrap().status.is_idle() { return }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("o turno não acabou");
+    };
+
+    let uri = format!("/api/tasks/{id}/messages");
+    let last = || serde_json::to_value(manager.events(id, None).unwrap().into_iter().rfind(|e| matches!(e.kind, av_core::EventKind::UserMessage { .. })).unwrap()).unwrap();
+    for (body, expected) in [
+        (json!({ "text": "mescle", "resend": 1 }), author.clone()),
+        (json!({ "text": "outra coisa", "resend": 1 }), json!(null)),
+        (json!({ "text": "mescle", "author": author }), json!(null)),
+    ] {
+        let (status, answer) = call(&app, Method::POST, &uri, Some(body)).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
+        idle().await;
+        assert_eq!(last()["author"], expected);
+        // Só o que o usuário escreveu conta como pedido dele, que é o que libera cadastrar um serviço.
+        assert_eq!(manager.get_task(id).unwrap().asked_by_user, expected.is_null());
+    }
+}
+
 /// O comando executado pela conversa chega ao agent com a próxima mensagem do usuário (ADR 0068, issue #263).
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
@@ -793,6 +834,10 @@ async fn anexos_e_fila_da_conversa_pela_api() {
     let (_, token) = scoped_token(&app, &["tasks:write"]).await;
     let (status, _, _) = call_bytes(&app, &uri, "image/png", b"\x89PNG\r\n\x1a\n", &token).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+    // Nem cita numa mensagem o anexo que o usuário guardou, como ao criar uma tarefa ou continuar uma sessão.
+    let attached = json!({ "text": "x", "queue": true, "attachments": [log["name"]] });
+    let (status, body) = call_with(&app, Method::POST, &messages, Some(attached), Some(&token)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     let (status, _) = call_with(&app, Method::DELETE, &format!("/api/tasks/{}/queue/{}", task.id, Uuid::new_v4()), None, Some(&token)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let item = Uuid::new_v4();

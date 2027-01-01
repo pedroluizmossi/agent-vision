@@ -322,6 +322,8 @@ struct Inner {
     data_root: PathBuf,
     /// Teto de execuções de tarefas de pé.
     task_max: usize,
+    /// Uma execução de tarefa sobe de cada vez: o teto é conferido antes de ela entrar em `runs`.
+    task_starts: tokio::sync::Mutex<()>,
     /// A porta dada a cada par (tarefa, serviço), até a worktree da tarefa acabar.
     ports: Mutex<HashMap<(Uuid, Uuid), u16>>,
 }
@@ -355,6 +357,7 @@ impl Services {
                 ops: Mutex::default(),
                 data_root: std::env::temp_dir().join("agent-vision-service-data"),
                 task_max: DEFAULT_TASK_MAX,
+                task_starts: Default::default(),
                 ports: Mutex::default(),
             }),
         }
@@ -467,10 +470,7 @@ impl Services {
     /// As últimas `lines` linhas da saída da execução atual (ou da última), sem as sequências do terminal. `None`:
     /// o serviço não rodou desde que o daemon subiu.
     pub fn tail(&self, id: Uuid, lines: usize) -> Option<String> {
-        let bytes = match self.pty(id)?.attach() {
-            terminal::Attach::Running(bytes, _) | terminal::Attach::Exited(bytes, _) => bytes,
-        };
-        let all = service_profiles::plain_lines(&bytes);
+        let all = service_profiles::plain_lines(&self.pty(id)?.scrollback());
         Some(all[all.len().saturating_sub(lines)..].join("\n"))
     }
 
@@ -694,6 +694,10 @@ impl Services {
         if self.run(key).is_some_and(|run| group_alive(&run)) && !self.stop_locked(key).await {
             return Err(ServiceError::Conflict(format!("o que o serviço {} deixou rodando não parou", config.input.name)));
         }
+        let _slot = match task {
+            Some(_) => Some(self.inner.task_starts.lock().await),
+            None => None,
+        };
         if task.is_some() {
             let up = self.inner.runs.lock().unwrap().values().filter(|r| r.task.is_some() && !r.finished()).count();
             if up >= self.inner.task_max {
@@ -1383,6 +1387,37 @@ mod tests {
         let out = log(bare.id, "t=").await;
         assert!(out.contains("t=a{port}b{data} p=8080"), "{out}");
         services.stop_all().await;
+    }
+
+    // O comando do serviço é sh POSIX.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn teto_de_servicos_de_tarefas_vale_para_pedidos_ao_mesmo_tempo() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), Default::default()).unwrap();
+        let services = Services::new(manager, Duration::from_secs(1), Duration::from_secs(1)).with_task_runs(Some(dir.path().join("dados")), 1);
+        let service = |name: &str| ServiceConfig {
+            id: Uuid::new_v4(),
+            project_id: Uuid::new_v4(),
+            input: av_core::ServiceInput {
+                name: name.into(),
+                command: "sleep 30".into(),
+                env: [("PORT".to_owned(), "{port:1111}".to_owned())].into(),
+                ..Default::default()
+            },
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        };
+        let (api, web) = (service("API"), service("Web"));
+        let place = || TaskPlace { task: Uuid::new_v4(), siblings: Vec::new() };
+        let (first, second) = (place(), place());
+        let (a, b) = tokio::join!(
+            services.start_for_task(&api, dir.path(), &first, None),
+            services.start_for_task(&web, dir.path(), &second, None),
+        );
+        let up = [a, b].into_iter().filter(Result::is_ok).count();
+        services.stop_all().await;
+        assert_eq!(up, 1, "o teto é um serviço de tarefa de pé");
     }
 
     #[test]

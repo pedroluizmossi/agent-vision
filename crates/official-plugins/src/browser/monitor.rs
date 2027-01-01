@@ -19,7 +19,7 @@ use av_plugin_sdk::Error;
 use serde_json::{Value, json};
 use tungstenite::Message;
 
-use super::cdp::Endpoint;
+use super::cdp::{self, Endpoint};
 use super::mask;
 
 const DOMAINS: [&str; 3] = ["Runtime", "Log", "Network"];
@@ -335,7 +335,7 @@ impl Monitor {
                 Err(tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => continue,
                 Err(e) => return Err(Error::new(format!("não deu para escutar a aba: {e}"))),
             };
-            let Ok(message) = serde_json::from_str::<Value>(&text) else { continue };
+            let Some(message) = cdp::message(&text) else { continue };
             if message["id"] == DOMAINS.len() {
                 break;
             }
@@ -375,7 +375,7 @@ impl Monitor {
                     }
                     match socket.read() {
                         Ok(Message::Text(text)) => {
-                            if let Ok(message) = serde_json::from_str::<Value>(&text) {
+                            if let Some(message) = cdp::message(&text) {
                                 if let Some(back) = message["id"].as_u64().and_then(|id| waiting.remove(&id)) {
                                     let _ = back.send(match message["error"]["message"].as_str() {
                                         Some(why) => Err(why.to_owned()),

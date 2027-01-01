@@ -223,7 +223,7 @@ quando há espaço (Automático) ou desliga.
 ## Campo da conversa
 
 - **Enter** envia, **Shift+Enter** quebra a linha. Com o campo vazio, **↑** traz os pedidos anteriores
-  (e **↓** volta).
+  (e **↓**, com o cursor no fim, volta).
 - Com o agent trabalhando o campo continua livre: a mensagem **entra no turno**, e o agent a lê depois da etapa atual, sem
   parar o que está fazendo. Até lá ela fica na **fila**, com o aviso **Entra depois da etapa atual**. Com **Mensagem com o
   agent trabalhando** em **Espera na fila** (Configurações → Conversa), ou num comando da CLI (`/compact`), ela só sai quando o
@@ -379,7 +379,7 @@ lugar do campo da conversa: cada uma com as opções (uma só, ou várias quando
 **Outra resposta**, para escrever a sua. **Enviar respostas** só vale com todas respondidas; **Pular** (ou **Esc**)
 avisa o agent que você preferiu não responder, e ele segue sem. O cartão diz até que horas espera
 (`AV_PERMISSION_TIMEOUT_SECS`, padrão 30 min). Enquanto isso, o cabeçalho da tarefa e os cartões do quadro e do Ao vivo
-dizem **esperando a sua resposta**, e o app [avisa](notificacoes.md#fim-de-tarefa) se você estiver em outra tela. Depois, a conversa mostra cada pergunta com a resposta dada.
+dizem **esperando a sua resposta**, e o app [avisa](notificacoes.md#quando-o-app-avisa) se você estiver em outra tela. Depois, a conversa mostra cada pergunta com a resposta dada.
 
 Nas outras tarefas (subtarefas, revisões, agendadas, repetições, Oh My Pi e o modo por turno) essa ferramenta não
 existe ou é negada na hora, e vale a pergunta no fim do turno.
@@ -399,7 +399,7 @@ Pergunta: Manter a coluna antiga?
 
 - **Na conversa**, cada opção é um botão acima do campo. Para outra resposta, escreva no campo.
 - **Em qualquer tela**, a pergunta aparece em [**Aguardando você**](README.md#aguardando-você), e dá para responder ali.
-- O app avisa com o texto da pergunta, pela opção **Espera a sua resposta** das [notificações](notificacoes.md#fim-de-tarefa).
+- O app avisa com o texto da pergunta, pela opção **Espera a sua resposta** das [notificações](notificacoes.md#quando-o-app-avisa).
 - A resposta é uma mensagem comum: abre outro turno na mesma sessão. Uma tarefa encadeada a esta espera por ele.
 
 ### Pergunta sem parar o trabalho
@@ -740,3 +740,6 @@ sessão com uma mensagem pedindo para seguir.
 
 **Começar agora**, na tela de uma tarefa que espera (horário, tarefa anterior, projeto pausado ou vaga
 na fila), abre a CLI já, fora da fila. O mesmo vale para `av start <id>`.
+
+A execução de um [item planejado](planejamento.md) que espera o aceite das dependências diz isso no motivo
+da espera e não pode ser adiantada: ela começa quando os itens de que depende forem aceitos.

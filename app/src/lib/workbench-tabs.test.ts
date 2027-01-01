@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { canSplit, tabKeyOf, workbenchTabs } from "./workbench-tabs";
+import { canShiftGroup, canSplit, tabKeyOf, visibleTabs, workbenchTabs } from "./workbench-tabs";
 
 beforeEach(() => {
   localStorage.removeItem("av.workbenchTabs");
@@ -250,4 +250,144 @@ it("no teto de abas, a do painel dividido e as fixadas ficam", () => {
   expect(workbenchTabs.get().tabs).toHaveLength(30);
   workbenchTabs.reset();
   expect(workbenchTabs.get().tabs[0]).toMatchObject({ key: "/tasks/t0", pinned: true });
+});
+
+describe("grupos", () => {
+  const open = (ids: string) => { for (const id of ids) workbenchTabs.syncRoute(`/tasks/${id}`); };
+  const key = (id: string) => `/tasks/${id}`;
+  /** As abas na ordem, com as de cada grupo entre parênteses. */
+  const bar = () => {
+    let out = "", now: string | undefined;
+    for (const tab of [...workbenchTabs.get().tabs, { key: "", group: undefined }]) {
+      if (tab.group !== now) out += (now ? ")" : "") + (tab.group ? "(" : "");
+      now = tab.group;
+      out += tab.key.slice(-1);
+    }
+    return out;
+  };
+  const shown = () => visibleTabs(workbenchTabs.get()).map((tab) => tab.key.slice(-1)).join("");
+
+  it("as abas de um grupo ficam juntas ao entrar, sair e virar outro grupo", () => {
+    open("abcd");
+    const first = workbenchTabs.createGroup(key("a"))!;
+    workbenchTabs.setGroup(key("c"), first);
+    expect(bar()).toBe("(ac)bd");
+    workbenchTabs.setGroup(key("a"), null);
+    expect(bar()).toBe("(c)abd");
+    workbenchTabs.setGroup(key("d"), first);
+    workbenchTabs.createGroup(key("c"));
+    expect(bar()).toBe("(d)(c)ab");
+    expect(new Set(workbenchTabs.get().groups.map((g) => g.color)).size).toBe(2);
+    // Sem abas, o grupo deixa de existir.
+    workbenchTabs.setGroup(key("d"), null);
+    expect(workbenchTabs.get().groups).toHaveLength(1);
+  });
+
+  it("arrastar para o meio de um grupo entra nele, e para longe sai", () => {
+    open("abcd");
+    const id = workbenchTabs.createGroup(key("a"))!;
+    workbenchTabs.setGroup(key("b"), id);
+    workbenchTabs.move(key("d"), key("b"));
+    expect(bar()).toBe("(adb)c");
+    workbenchTabs.move(key("a"), key("d"));
+    expect(bar()).toBe("(dab)c");
+    workbenchTabs.move(key("d"), key("c"));
+    expect(bar()).toBe("(ab)cd");
+    // Sozinha no grupo, a aba o leva junto.
+    workbenchTabs.setGroup(key("a"), null);
+    workbenchTabs.move(key("b"), key("d"));
+    expect(bar()).toBe("acd(b)");
+  });
+
+  it("a aba solta fica no lugar e no grupo que o arraste mostrou, sem partir um grupo recolhido", () => {
+    open("abcd");
+    const id = workbenchTabs.createGroup(key("a"))!;
+    const chip = (collapsed: boolean) => ({ chip: id, collapsed, color: "" });
+    workbenchTabs.drop(key("b"), { after: { tab: key("a"), group: id }, group: id });
+    expect(bar()).toBe("(ab)cd");
+    workbenchTabs.drop(key("d"), { after: chip(false), group: id });
+    expect(bar()).toBe("(dab)c");
+    workbenchTabs.drop(key("d"), { after: null, group: undefined });
+    expect(bar()).toBe("d(ab)c");
+    workbenchTabs.drop(key("d"), { after: chip(true), group: undefined });
+    expect(bar()).toBe("(ab)dc");
+    workbenchTabs.drop(key("c"), { after: chip(true), group: id });
+    expect(bar()).toBe("(abc)d");
+    // Depois da aba à vista de um grupo recolhido, mas fora dele.
+    workbenchTabs.drop(key("d"), { after: { tab: key("a"), group: id }, group: undefined });
+    expect(bar()).toBe("(abc)d");
+    workbenchTabs.setGroup(key("b"), null);
+    workbenchTabs.setGroup(key("c"), null);
+    workbenchTabs.drop(key("a"), { after: chip(false), group: undefined });
+    expect([bar(), workbenchTabs.get().groups]).toEqual(["acbd", []]);
+  });
+
+  it("fixar tira do grupo, e agrupar desafixa", () => {
+    open("ab");
+    workbenchTabs.createGroup(key("b"));
+    workbenchTabs.togglePin(key("b"));
+    expect(workbenchTabs.get()).toMatchObject({ groups: [], tabs: [{ key: key("b"), pinned: true }, { key: key("a") }] });
+    workbenchTabs.createGroup(key("b"));
+    expect(workbenchTabs.get().tabs.some((tab) => tab.pinned)).toBe(false);
+  });
+
+  it("recolhido, o grupo só mostra a aba da tela, e os atalhos e o fechar pulam as escondidas", () => {
+    open("abcd");
+    const id = workbenchTabs.createGroup(key("a"))!;
+    workbenchTabs.setGroup(key("b"), id);
+    workbenchTabs.updateGroup(id, { collapsed: true });
+    expect(shown()).toBe("cd");
+    expect(workbenchTabs.step(1)?.key).toBe(key("c"));
+    workbenchTabs.syncRoute(key("b"));
+    expect(shown()).toBe("bcd");
+    expect(workbenchTabs.close(key("b"))).toBe(key("c"));
+  });
+
+  it("o grupo anda inteiro, troca com outro grupo e não passa das fixadas", () => {
+    open("abcde");
+    workbenchTabs.togglePin(key("a"));
+    const first = workbenchTabs.createGroup(key("b"))!;
+    workbenchTabs.setGroup(key("c"), first);
+    const second = workbenchTabs.createGroup(key("d"))!;
+    workbenchTabs.setGroup(key("e"), second);
+    workbenchTabs.shiftGroup(first, 1);
+    expect(bar()).toBe("a(de)(bc)");
+    expect([canShiftGroup(workbenchTabs.get().tabs, second, -1), canShiftGroup(workbenchTabs.get().tabs, first, 1)]).toEqual([false, false]);
+    workbenchTabs.ungroup(second);
+    expect(bar()).toBe("ade(bc)");
+    workbenchTabs.moveGroup(first, 0);
+    expect(bar()).toBe("a(bc)de");
+    workbenchTabs.moveGroup(first, 3);
+    expect(bar()).toBe("a(bc)de");
+  });
+
+  it("fechar o grupo leva à vizinha, e reabrir devolve as abas a ele", () => {
+    open("abc");
+    const id = workbenchTabs.createGroup(key("b"))!;
+    workbenchTabs.setGroup(key("c"), id);
+    workbenchTabs.updateGroup(id, { title: "Loja" });
+    expect(workbenchTabs.closeGroup(id)).toBe(key("a"));
+    expect(bar()).toBe("a");
+    workbenchTabs.reopenClosed();
+    workbenchTabs.reopenClosed();
+    expect(bar()).toBe("a(cb)");
+    expect(workbenchTabs.get().groups).toMatchObject([{ id, title: "Loja" }]);
+    workbenchTabs.ungroup(id);
+    expect(bar()).toBe("acb");
+  });
+
+  it("volta com o app, e o que está gravado errado não parte um grupo em dois", () => {
+    open("abc");
+    const id = workbenchTabs.createGroup(key("a"))!;
+    workbenchTabs.updateGroup(id, { title: "Loja", color: "pink", collapsed: true });
+    workbenchTabs.reset();
+    expect(workbenchTabs.get().groups).toEqual([{ id, title: "Loja", color: "pink", collapsed: true }]);
+    localStorage.setItem("av.workbenchTabs", JSON.stringify({
+      tabs: [{ href: "/tasks/a", group: "g" }, { href: "/tasks/b", group: "sumiu" }, { href: "/tasks/c", group: "g" }],
+      groups: [{ id: "g", title: 1, color: "roxo" }, { id: "vazio", title: "x", color: "blue" }, null],
+    }));
+    workbenchTabs.reset();
+    expect(bar()).toBe("(ac)b");
+    expect(workbenchTabs.get().groups).toEqual([{ id: "g", title: "", color: "neutral" }]);
+  });
 });

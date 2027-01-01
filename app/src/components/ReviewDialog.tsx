@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { DownloadIcon, GitBranchIcon, GitMergeIcon, SendIcon, Trash2Icon, XIcon } from "lucide-react";
@@ -27,10 +27,13 @@ import { api, isIdle, isSettled, type FileDiff, type Task, type TaskWorktree } f
 import { saveBlob } from "@/lib/image-actions";
 import { canResume } from "@/lib/bulk";
 import { refreshTaskCommands } from "@/lib/command-results";
-import { isStartUnknown, useDiscardWorktree, useMergeWorktree, useTaskReview } from "@/lib/daemon";
+import { isStartUnknown, keys, useDiscardWorktree, useMergeWorktree, useTaskReview } from "@/lib/daemon";
+import { taskDraftScope, useDraftState } from "@/lib/drafts";
 import { FilePatch, type PatchComments } from "./FilePatch";
 import { reviewMessage, type ReviewComment } from "@/lib/review-comments";
 import { PlainButton } from "@/components/PlainButton";
+
+const NO_COMMENTS: ReviewComment[] = [];
 
 /**
  * Revisão da worktree de uma tarefa. Sem `open`, tem o próprio botão; com `open` e
@@ -61,6 +64,13 @@ export function ReviewDialog({
   // O merge segue o histórico do git e não depende da base: sem o diff, ele continua valendo, como no daemon.
   const blind = isStartUnknown(all.error);
   const queryClient = useQueryClient();
+  // O turno acabou (ou outro começou) com a revisão montada: a pasta mudou, e o merge levaria o que a tela não mostrou.
+  const seenStatus = useRef(task.status);
+  useEffect(() => {
+    if (seenStatus.current === task.status) return;
+    seenStatus.current = task.status;
+    void queryClient.invalidateQueries({ queryKey: keys.review(task.id) });
+  }, [queryClient, task.id, task.status]);
   const merge = useMergeWorktree();
   const discard = useDiscardWorktree();
   const data = review.data;
@@ -70,10 +80,14 @@ export function ReviewDialog({
   const settled = isSettled(task.status);
   const busy = merge.isPending || discard.isPending;
   const target = (whole ?? data)?.target_branch;
-  // Comentários por linha: ficam só na memória até virarem uma mensagem para o agent.
-  const [comments, setComments] = useState<ReviewComment[]>([]);
+  // Comentários por linha: ficam só na memória até virarem uma mensagem para o agent. No rascunho da tarefa,
+  // porque a revisão aberta por um menu ou pela fila é desmontada ao fechar.
+  const [comments, setComments] = useDraftState(taskDraftScope(task.id), "reviewComments", NO_COMMENTS);
   const [sending, setSending] = useState(false);
   const canComment = active && canResume(task);
+  // Comentários de um arquivo que o diff mostrado não tem (o turno seguinte o desfez, ou o recorte não o alcança): ainda
+  // serão enviados, então precisam aparecer para poder ser tirados.
+  const elsewhere = data ? comments.filter((c) => !data.files.some((file) => file.path === c.path)) : [];
   const downloadPatch = async () => {
     try {
       saveBlob(await api.taskPatch(task.id), `${t("export.taskFile")}-${task.id.slice(0, 8)}.patch`);
@@ -87,7 +101,11 @@ export function ReviewDialog({
     try {
       await api.sendMessage(task.id, reviewMessage(comments, t("review.commentsIntro"), t("review.removedLine")));
       void refreshTaskCommands(queryClient, task.id);
-      setComments([]);
+      // Sai o que foi enviado: o que se comentou enquanto o envio corria fica para o próximo.
+      setComments((current) => {
+        const left = current.filter((c) => !comments.includes(c));
+        return left.length ? left : NO_COMMENTS;
+      });
       setOpen(false);
       toast.success(t("review.commentsSent", { count: comments.length }));
     } catch (e) {
@@ -163,6 +181,25 @@ export function ReviewDialog({
               ))}
               {data.omitted > 0 && (
                 <li className="text-muted-fg text-sm">{t("review.omitted", { count: data.omitted })}</li>
+              )}
+              {canComment && elsewhere.length > 0 && (
+                <li className="flex flex-col gap-1">
+                  <p className="text-muted-fg text-sm">{t("review.commentsElsewhere")}</p>
+                  {elsewhere.map((comment) => (
+                    <div key={`${comment.path}:${comment.line}:${comment.text}`} className="border-primary bg-muted flex items-start gap-2 rounded-md border-s-2 px-2 py-1 text-sm whitespace-pre-wrap">
+                      <span className="text-muted-fg shrink-0 font-mono text-xs">{comment.path}:{comment.line}</span>
+                      <span className="min-w-0 flex-1 break-words">{comment.text}</span>
+                      <PlainButton
+                        aria-label={t("review.removeComment", { line: comment.line })}
+                        title={t("review.removeComment", { line: comment.line })}
+                        onClick={() => setComments((current) => current.filter((c) => c !== comment))}
+                        className="text-muted-fg hover:text-fg shrink-0"
+                      >
+                        <XIcon aria-hidden className="size-3.5" />
+                      </PlainButton>
+                    </div>
+                  ))}
+                </li>
               )}
             </ul>
           </>

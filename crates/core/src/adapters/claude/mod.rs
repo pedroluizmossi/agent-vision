@@ -111,6 +111,20 @@ pub fn with_cache_ttl(mut inv: Invocation, ttl: Option<crate::model::CacheTtl>) 
     inv
 }
 
+/// Quanto o Claude Code espera o segundo plano depois que a entrada acaba, como no modo por turno. Sem a variável são
+/// 10 min, e ele encerra o comando ou o workflow no meio.
+pub const BG_WAIT_CEILING_ENV: &str = "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS";
+
+/// A invocação com o teto de espera do daemon ([`crate::manager::Limits`], `AV_LIVE_BACKGROUND_SECS`). Quem já definiu a
+/// variável no ambiente do daemon fica com o próprio valor.
+pub fn with_background_ceiling(mut inv: Invocation) -> Invocation {
+    if std::env::var_os(BG_WAIT_CEILING_ENV).is_none() {
+        let ms = crate::manager::Limits::from_env().live_background_secs.saturating_mul(1000);
+        inv.env.push((BG_WAIT_CEILING_ENV.to_owned(), ms.to_string()));
+    }
+    inv
+}
+
 fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
     invocation_for(spec, program, turn, false)
 }

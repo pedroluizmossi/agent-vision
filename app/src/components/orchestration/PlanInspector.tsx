@@ -30,6 +30,7 @@ import { useTaskReview } from "@/lib/daemon";
 import { count, money } from "@/lib/format";
 import { planDecisions, planDelivery, planQuery, planSummary, useOrchestrationProfiles } from "@/lib/orchestration";
 import { cx } from "@/lib/cx";
+import { planDraftScope, useDraftState } from "@/lib/drafts";
 import { AgentFace } from "../TaskFace";
 import { StatusBadge } from "../StatusBadge";
 import { PlanTimelineRail } from "./PlanTimelineRail";
@@ -143,7 +144,7 @@ export function PlanInspector({
   const { t } = useTranslation();
   const command = usePlanCommand(planId);
   const profiles = useOrchestrationProfiles().data ?? [];
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useDraftState(planDraftScope(planId), "direction", "");
   const [confirmCancel, setConfirmCancel] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -161,15 +162,15 @@ export function PlanInspector({
   const finishRuns = plan.finish_runs ?? [];
 
   const run = (action: string, value?: string | number) => {
-    command.mutate(
-      { version: plan.version, action, value },
-      {
-        onSuccess: () => {
-          // Só o envio esvazia a orientação; retomar ou pausar deixa o que está sendo escrito.
-          if (action === "redirect") setMessage((now) => (now === value ? "" : now));
-          setConfirmCancel(false);
-        },
+    // A promessa, e não o `onSuccess` do `mutate`: a resposta que chega com a tela fora ainda esvazia o rascunho.
+    command.mutateAsync({ version: plan.version, action, value }).then(
+      () => {
+        // Só o envio esvazia a orientação; retomar ou pausar deixa o que está sendo escrito.
+        if (action === "redirect") setMessage((now) => (now === value ? "" : now));
+        setConfirmCancel(false);
       },
+      // O aviso do erro é do `usePlanCommand`.
+      () => {},
     );
   };
 
@@ -496,7 +497,8 @@ export function PlanInspector({
                 value={message}
                 onValueChange={setMessage}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && message.trim() && !busy && !paused) {
+                  // O Enter que confirma uma composição (IME) é do método de entrada, não um envio.
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing && message.trim() && !busy && !paused) {
                     e.preventDefault();
                     run("redirect", message);
                   }

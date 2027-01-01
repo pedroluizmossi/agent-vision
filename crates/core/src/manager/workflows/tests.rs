@@ -883,3 +883,18 @@ async fn laco_que_falha_com_um_item_perguntando_religa_o_prazo() {
     s.finish(run, "l[1]", TaskStatus::Failed, "quebrou");
     assert_eq!((s.row(run, "l").status, waiting()), (WorkflowStepStatus::Failed, None));
 }
+
+/// O trabalho recusado na revisão não passa adiante: o passo falhou, e as saídas dele não valem.
+#[tokio::test(flavor = "multi_thread")]
+async fn revisao_recusada_com_on_error_continue_nao_passa_as_saidas_adiante() {
+    let s = Scene::new();
+    s.global(
+        "revisao",
+        "steps:\n  - {id: a, agent: claude, prompt: x, on_error: continue, output: {format: json}, outputs: {nota: {type: number}}, review: {confirm: true}}\n  - {id: b, agent: claude, needs: [a], when: \"exists(steps.a.outputs.nota)\", prompt: \"nota {{ steps.a.outputs.nota }}\"}\n",
+    );
+    let run = s.start("revisao");
+    s.finish(run, "a", TaskStatus::Completed, "{\"nota\": 9}");
+    s.mgr.answer_workflow(run, "a", ConfirmAnswer::Reject(None)).unwrap();
+    assert_eq!(s.row(run, "a").status, WorkflowStepStatus::Failed);
+    assert_eq!(s.row(run, "b").status, WorkflowStepStatus::Skipped, "a nota recusada não existe para os outros passos");
+}

@@ -115,7 +115,7 @@ tarefas que já existem. O que vale para qualquer projeto fica nas [preferência
   **Começar agora**, na tela de uma tarefa pausada, roda-a mesmo assim (ver
   [Tela da tarefa](tarefa.md#começar-agora)).
 - **Parar tudo** cancela de uma vez as tarefas rodando ou na fila daquele projeto (com as subtarefas), e as
-  tentativas automáticas que ainda iam sair.
+  tentativas automáticas que ainda iam sair e as voltas marcadas para quando o limite do plano renovar.
   Na paleta de comandos, **Parar todas as tarefas** faz o mesmo para todos os projetos. Os dois pedem
   confirmação, e as worktrees ficam para revisar.
 - **Exportar tarefas (CSV)** baixa as tarefas e os chats do projeto numa planilha (id, data, estado, agent,

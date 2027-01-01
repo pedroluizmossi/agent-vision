@@ -18,7 +18,7 @@ import type {
   TurnNote,
   PlanItem,
 } from "@/api";
-import type { ToolPatch } from "@/bindings/core";
+import type { MessageAuthor, ToolPatch } from "@/bindings/core";
 
 /** Um pedido de permissão de ferramenta (ADR 0028): aberto enquanto não tem `decision`. */
 export interface PermissionEntry {
@@ -79,6 +79,8 @@ export interface TranscriptMetadata {
   attachments?: Attachment[];
   /** A tarefa que delegou esta mandou a mensagem no meio do turno (ADR 0094). */
   from?: string;
+  /** O assistente ou o bot que a escreveu: `role` segue `user`, porque é um pedido ao agent, mas não é do usuário (ADR 0114). */
+  author?: MessageAuthor;
   /** A mensagem veio da tarefa aberta no terminal, não da conversa do app. */
   terminal?: boolean;
   /** Primeira mensagem depois de a conversa trocar de lugar: a tela põe um divisor antes dela. */
@@ -165,6 +167,11 @@ export function createTranscript() {
   const requests = new Map<string, TranscriptMessage>();
   const scriptOf = new Map<string, TranscriptMessage>();
   const scriptTitles = new Map<string, string>();
+  // As mensagens que estão na conversa da CLI, contadas como o daemon conta (`session_ops::standing`): a primeira delas não
+  // é ponto de volta, e o pedido que terminou sem a CLI abrir (cancelado na espera) não conta.
+  let standing: number[] = [];
+  let running = false;
+  let unsent = false;
 
   const reset = () => {
     messages = [];
@@ -183,6 +190,32 @@ export function createTranscript() {
     requests.clear();
     scriptOf.clear();
     scriptTitles.clear();
+    standing = [];
+    running = false;
+    unsent = false;
+  };
+
+  const follow = (e: TranscriptEvent) => {
+    switch (e.type) {
+      case "error":
+      case "notice":
+      case "turn_notes":
+        return;
+      case "status":
+        if (unsent && (e.status === "cancelled" || e.status === "failed")) standing.pop();
+        running = e.status === "running";
+        break;
+      case "user_message":
+      case "delivery":
+      case "watched":
+      case "panel_refused":
+        standing.push(e.seq);
+        break;
+      case "rewound":
+        standing = standing.filter((seq) => seq < e.to);
+        break;
+    }
+    unsent = !running && e.type === "user_message";
   };
 
   const push = (message: TranscriptMessage) => {
@@ -218,8 +251,8 @@ export function createTranscript() {
           role: "user",
           parts: [{ type: "text", content: e.text }],
           createdAt: new Date(e.ts),
-          ...(e.attachments?.length || e.from || (e.message_id && messages.length)
-            ? { metadata: { ...(e.from && { from: e.from }), ...(e.attachments?.length && { attachments: e.attachments }), ...(e.message_id && messages.length > 0 && { rewindTo: e.seq }) } }
+          ...(e.attachments?.length || e.from || e.author || (e.message_id && standing.length)
+            ? { metadata: { ...(e.from && { from: e.from }), ...(e.author && { author: e.author }), ...(e.attachments?.length && { attachments: e.attachments }), ...(e.message_id && standing.length > 0 && { rewindTo: e.seq }) } }
             : {}),
         });
         break;
@@ -487,6 +520,7 @@ export function createTranscript() {
           }
         }
         apply(e);
+        follow(e);
       }
       processed = events.length;
       lastSeq = events.at(-1)?.seq ?? -1;
@@ -605,7 +639,7 @@ export function userHistory(messages: ReadonlyArray<UIMessage>): string[] {
   const out: string[] = [];
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
-    if (m.role !== "user") continue;
+    if (m.role !== "user" || metadataOf(m)?.author) continue;
     const whole = messageText(m);
     const text = isDaemonText(whole) ? "" : ownText(whole).trim();
     if (text && !seen.has(text)) {

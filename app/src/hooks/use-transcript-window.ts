@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { scaleOf } from "@/lib/scale";
 import { onReveal } from "@/lib/transcript-reveal";
 
 /** Mensagens montadas ao abrir a conversa. Se não enchem a tela, o observador traz as de cima. */
@@ -58,7 +59,7 @@ export function useTranscriptWindow(messages: ReadonlyArray<Identified>, enabled
     const kept = anchor.current;
     anchor.current = null;
     const scroller = kept?.el.isConnected ? scrollerOf(kept.el) : null;
-    if (kept && scroller) scroller.scrollTop += kept.el.getBoundingClientRect().top - kept.top;
+    if (kept && scroller) scroller.scrollTop += (kept.el.getBoundingClientRect().top - kept.top) / scaleOf(scroller);
   }, [start]);
 
   const latest = useRef(reveal);

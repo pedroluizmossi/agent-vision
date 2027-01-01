@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, type Project, type Workspace } from "@/api";
 import { useProjects } from "./daemon/projects";
@@ -26,7 +26,31 @@ export function inScope(id: string | undefined, scope: ProjectScope, spaces: Wor
 
 export function setProjectScope(scope: ProjectScope) {
   updateSidebarState(state => ({ ...state, scope }));
+  setScopeFirst(true);
 }
+
+/**
+ * O recorte foi escolhido depois da tela atual? Entre ele e o projeto da conversa aberta, os painéis de arquivos mostram o que o
+ * usuário escolheu por último. Só em memória: ao reabrir o app, vale a tela.
+ */
+let scopeFirst = false;
+const firstListeners = new Set<() => void>();
+
+function setScopeFirst(next: boolean) {
+  if (next === scopeFirst) return;
+  scopeFirst = next;
+  firstListeners.forEach(listener => listener());
+}
+
+/** O usuário foi a outra tela: o projeto dela passa a ser a escolha mais recente. */
+export const screenChanged = () => setScopeFirst(false);
+
+const subscribeFirst = (listener: () => void) => {
+  firstListeners.add(listener);
+  return () => void firstListeners.delete(listener);
+};
+
+export const useScopeFirst = () => useSyncExternalStore(subscribeFirst, () => scopeFirst);
 
 export function useProjectScope() {
   return useSidebarState(s => s.scope ?? "all");

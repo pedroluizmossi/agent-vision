@@ -107,7 +107,11 @@ function KeymapRow({ def, label, keymap, conflicts, onChange }: {
     if (!chord) return;
     event.preventDefault();
     event.stopPropagation();
-    if (chord === "escape" && chords.current.length === 0) {
+    // Esc desiste, mesmo depois da primeira tecla de uma sequência.
+    if (chord === "escape") {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      chords.current = [];
       setRecording(false);
       return;
     }

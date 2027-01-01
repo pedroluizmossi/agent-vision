@@ -532,7 +532,7 @@ async fn avisos_seguidos_param_ate_o_usuario_falar() {
     }
     let extra = s.submit("extra").await;
     let error = refused(&s.mgr, a.id, extra.id);
-    assert!(error.contains("10 turnos seguidos") && error.contains("sem mensagem do usuário"), "{error}");
+    assert!(error.contains("10 avisos seguidos") && error.contains("sem mensagem do usuário"), "{error}");
     s.go("aviso");
     s.at(a.id, 11, TaskStatus::Completed).await;
     s.go("usuario");

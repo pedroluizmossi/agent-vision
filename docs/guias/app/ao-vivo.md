@@ -34,11 +34,12 @@ subtarefa faz a quem a delegou não aparece, porque quem responde é esse agent.
 
 - Arraste o fundo para andar e use a roda do mouse para o zoom. O botão de enquadrar mostra tudo, e o minimapa diz onde você
   está.
-- Arraste um cartão para mudá-lo de lugar: a equipe dele vai junto. A posição fica guardada em `av.live.moved`, e
-  **Arrumar** devolve todos ao lugar.
+- Arraste um cartão para mudá-lo de lugar: a equipe dele vai junto. Cada [arranjo](#exibição-e-vistas) guarda as
+  próprias posições, e **Arrumar** devolve todos ao lugar.
 - Clique num cartão para abrir a [conversa ao lado](#conversa-ao-lado). O ícone no canto do cartão abre a tarefa ou a sessão, e o botão
   direito traz as ações da tarefa.
-- A cor da faixa e da borda do cartão diz o estado, a mesma do ponto no canto dele:
+- A cor da faixa e da borda do cartão diz o estado, a mesma do ponto no canto dele, a não ser que você escolha outra em
+  [Exibição](#exibição-e-vistas):
 
   | Cor | Estado |
   | --- | --- |
@@ -53,9 +54,62 @@ subtarefa faz a quem a delegou não aparece, porque quem responde é esse agent.
   | Neutra, apagada | você, o resumo dos terminados, e a sessão do terminal ou o subagente sem atividade |
 
   Quem já terminou fica mais apagado do que quem trabalha. Sessão ou subagente com atividade usa a cor de rodando.
-- A linha tracejada entre dois agents, sem cor, são as mensagens trocadas de lado, fora da delegação.
+- A linha tracejada entre dois cartões, sem cor, são as mensagens trocadas fora da delegação, também entre equipes diferentes: por
+  exemplo, o Assistente que escreveu a uma conversa sua. Ela mostra quantas foram, e a seta aponta para quem recebeu. Só aparece com os dois
+  cartões na tela, e desvia dos outros. Clique nela para abrir a conversa de quem recebeu a última.
 - Os cartões e as linhas são os mesmos do [Fluxo](comunicacao.md#fluxo) da aba Comunicação: pedido, atividade, código,
   revisão, tempo e custo. Lá, a cor é a de cada participante.
+
+### Chat no cartão
+
+O balão no canto de baixo do cartão abre a conversa ali mesmo, com o histórico, as ferramentas, as imagens e o campo de mensagem.
+O **X**, no mesmo cartão, fecha. Você pode deixar várias abertas: todas recebem o texto ao mesmo tempo, em qualquer zoom.
+
+- **Abrir todos** abre as conversas em andamento ou na fila e enquadra o desenho, ao lado do que espera por você se houver largura. As que já terminaram ficam fechadas; abra-as uma a
+  uma. **Fechar todos** fecha tudo.
+- O chat abre em qualquer [arranjo](#exibição-e-vistas), com o mesmo tamanho, e os cartões em volta abrem espaço. Em **Para baixo** e **Para o lado**, as
+  linhas contornam os chats abertos, também depois de você arrastar ou mudar o tamanho de um cartão.
+- Arraste a alça no canto do cartão para mudar o tamanho, ou use as setas com o foco nela. O mínimo é 320 × 320 e o duplo clique
+  volta a 360 × 520. Os cartões em volta abrem espaço. Um cartão que você arrastou fica onde você o pôs em relação ao lugar dele, e pode
+  ficar por baixo de um chat aberto ao lado; **Arrumar** resolve.
+- O cabeçalho do cartão já tem o nome e o link da conversa. Embaixo dele aparecem só o custo, o motivo da espera e **Cancelar tudo**,
+  quando houver. As outras ações, como **Virar tarefa**, estão no botão direito do cabeçalho.
+- Solte um arquivo em qualquer ponto do chat: ele vai para o campo daquela conversa.
+- Mandar uma mensagem a quem já terminou tira o cartão de **Terminou agora**. O cartão em uso fica parado na tela, e o resto se arruma em volta.
+- Dentro do chat, a roda do mouse rola a conversa e arrastar seleciona o texto. Para mover o cartão, arraste pelo cabeçalho.
+- Com a mesma conversa aberta [ao lado](#conversa-ao-lado), o campo de mensagem fica só no painel, e o que você digitou vai junto.
+- O texto entra direto, sem a [animação de entrada](../../referencia/configuracoes-do-app.md), para o desenho não pesar.
+- O tamanho e quais estão abertos ficam em `av.live.chats`, neste aparelho: das conversas na tela e das
+  últimas 40 que saíram dela.
+
+Você, as sessões do terminal, os subagentes da CLI e o resumo dos terminados não têm chat no cartão.
+
+Cada chat aberto custa ao navegador. Com dez conversas escrevendo ao mesmo tempo, a tela continua fluida. Perto de vinte ela ainda responde
+bem, mas o texto chega em passos maiores e arrastar um cartão perde fluidez se as conversas forem longas
+([medições](../../contribuir/consumo-de-recursos.md#muitas-conversas-abertas-no-canvas-regras-has-e-partes-redesenhadas)).
+
+### Exibição e vistas
+
+**Exibição**, no alto à direita, muda o Canvas na hora:
+
+| Opção | O que faz |
+| --- | --- |
+| **Arranjo** | **Para baixo** (padrão) ou **Para o lado**, com você no começo; **Por equipe**, uma coluna para cada; **Por estado**, uma coluna para quem precisa de você, roda, aguarda subtarefas, está na fila, sem atividade ou terminou |
+| **Tamanho do cartão** | **Mínimo**, **Médio** ou **Completo**: atalhos para os campos abaixo |
+| **No cartão, nesta ordem** | quais campos aparecem e em que ordem: arraste pela alça ou use as setas |
+| **Destacar** | apaga quem não mudou código ou quem não tem custo |
+| **Cor do cartão** | estado, agent, equipe ou nenhuma |
+| **Linhas** e **Fundo** | retas ou curvas; pontos, grade ou liso |
+| **Mostrar o que terminou agora** | liga e desliga essa parte |
+
+- Quem espera por você ou parou de dar sinal continua em destaque em qualquer opção, com **Responder** no cartão.
+- As linhas de mensagens e de revisão só aparecem nos arranjos **Para baixo** e **Para o lado**. No **Por estado**, os cartões não se
+  arrastam: o lugar deles é o estado.
+- As linhas curvas valem nos arranjos **Para baixo** e **Para o lado**.
+
+Uma **vista** guarda todas essas opções com um nome. O app traz **Tudo**, **Código**, **Custos** e **Telão** (o mínimo por cartão, para
+deixar em outra tela). Para criar a sua, escolha as opções, escreva um nome e clique em **Salvar vista**. Depois de mudar algo numa
+vista sua, **Atualizar** grava a mudança nela, e a lixeira apaga a vista sem mexer na tela. As vistas ficam neste computador.
 
 ## Mundo
 
@@ -100,6 +154,7 @@ mostra o que faz agora e há quanto tempo.
   Na Lista, a equipe dele sobe.
 - Com mais de três terminados, eles viram um resumo, como **10 concluídos · 1 falhou**. Clique para ver todos.
 - Na Lista, **Fluxo** abre a conversa da equipe já no desenho dela.
+- Na Lista, a linha tracejada do Canvas é uma linha no pé da equipe, como **Coordenar a entrega → Montar a página · 2 mensagens**.
 
 ### Conversa ao lado
 

@@ -2,6 +2,7 @@ import type { Task } from "@/api";
 import i18n from "@/lib/i18n";
 // O Codex no Windows manda `C:\\repo\\src\\a.rs`: o nome sai pela regra de caminhos (`lib/paths.ts`).
 import { basename } from "@/lib/paths";
+import { inputFiles } from "@/lib/work-summary";
 
 type LocaleFormatters = {
   locale: string;
@@ -283,6 +284,10 @@ export function toolSummary(input: unknown): string {
       if (typeof obj[key] === "string") return obj[key] as string;
     }
   }
+  // O patch em texto (`edit` do Oh My Pi, `apply_patch` das sessões do Codex) diz os arquivos nos cabeçalhos.
+  const files = inputFiles(input);
+  if (files.length === 1) return files[0]!;
+  if (files.length > 1) return files.map(basename).join(", ");
   return JSON.stringify(input);
 }
 

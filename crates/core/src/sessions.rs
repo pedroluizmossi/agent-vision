@@ -28,6 +28,7 @@
 
 use serde::Serialize;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader};
@@ -326,11 +327,12 @@ fn omp_title(title: &str) -> Option<String> {
     preview(title.trim_start_matches(|c: char| private(c) || c.is_whitespace()))
 }
 
-fn first_text(content: &Value) -> Option<String> {
-    content.as_str().and_then(preview).or_else(|| {
+/// O primeiro pedido de uma mensagem: o texto dela, ou o da primeira parte de texto que `title` aceitar.
+fn first_text(content: &Value, title: fn(&str) -> Option<String>) -> Option<String> {
+    content.as_str().and_then(title).or_else(|| {
         content.as_array()?.iter()
             .filter(|part| part["type"] == "text")
-            .find_map(|part| part["text"].as_str().and_then(preview))
+            .find_map(|part| part["text"].as_str().and_then(title))
     })
 }
 
@@ -471,8 +473,9 @@ fn read_head(path: &Path, agent: Agent, id: &str, labeled: bool, roots: &Roots) 
                 if head.cwd.is_none() {
                     head.cwd = row["cwd"].as_str().map(session_cwd);
                 }
-                if head.prompt.is_none() && row["type"] == "user" && row["isMeta"] != true {
-                    head.prompt = first_text(&row["message"]["content"]);
+                if head.prompt.is_none() && row["type"] == "user" && row["isMeta"] != true && row["isCompactSummary"] != true {
+                    // O comando de barra que abre a sessão vale como foi digitado.
+                    head.prompt = first_text(&row["message"]["content"], |text| preview(&claude_typed(text)?));
                 }
             }
             Agent::Codex => {
@@ -502,7 +505,7 @@ fn read_head(path: &Path, agent: Agent, id: &str, labeled: bool, roots: &Roots) 
                     }
                 }
                 Some("message") if head.prompt.is_none() && row["message"]["role"] == "user" => {
-                    head.prompt = first_text(&row["message"]["content"]);
+                    head.prompt = first_text(&row["message"]["content"], preview);
                 }
                 _ => {}
             },
@@ -613,9 +616,10 @@ fn collect_sessions(claude: &[PathBuf], codex: &Path, omp: &Path, agy: &Path, ro
     (list, paths)
 }
 
-/// Subagente do Claude: as linhas trazem o `sessionId` do pai e `isSidechain`; o arquivo é só dele.
+/// Subagente do Claude: as linhas trazem o `sessionId` do pai e `isSidechain`; o arquivo é só dele. Os de um workflow
+/// ficam dois níveis abaixo, em `subagents/workflows/wf_<execução>/`.
 fn is_child_file(agent: Agent, path: &Path) -> bool {
-    agent == Agent::ClaudeCode && path.parent().and_then(Path::file_name).is_some_and(|n| n == "subagents")
+    agent == Agent::ClaudeCode && path.ancestors().skip(1).take(3).any(|dir| dir.file_name().is_some_and(|n| n == "subagents"))
 }
 
 fn conversation(path: &Path, agent: Agent, id: &str) -> io::Result<Vec<ConversationEvent>> {
@@ -691,7 +695,7 @@ fn read_tail(path: &Path, max: u64) -> io::Result<Vec<u8>> {
 }
 
 /// Evento da conversa como linha curta do mural; raciocínio, resultados sem erro e avisos internos
-/// (texto do usuário que começa com uma tag, como `<command-name>`) ficam de fora.
+/// (texto do usuário que começa com uma tag, como `<task-notification>`) ficam de fora.
 fn active_line(event: ConversationEvent) -> Option<crate::session_stats::ActiveLine> {
     use crate::session_stats::{ActiveLine, ActiveLineKind as Kind};
     let (kind, text) = match event.kind {
@@ -875,7 +879,11 @@ impl<'a> ConversationParser<'a> {
             Agent::ClaudeCode => {
                 // `isMeta` de outro agent (outra sessão, o pai do subagente) é mensagem; as demais são internas.
                 let from_agent = matches!(row["origin"]["kind"].as_str(), Some("peer" | "coordinator"));
-                if (!child && (row["sessionId"] != id || row["isSidechain"] == true)) || (row["isMeta"] == true && !from_agent) {
+                // `isCompactSummary`: o resumo que a compactação grava no papel do usuário, que a própria CLI esconde.
+                if (!child && (row["sessionId"] != id || row["isSidechain"] == true))
+                    || (row["isMeta"] == true && !from_agent)
+                    || row["isCompactSummary"] == true
+                {
                     return;
                 }
                 let role = row["type"].as_str();
@@ -883,7 +891,11 @@ impl<'a> ConversationParser<'a> {
                 if !matches!(role, Some("user" | "assistant")) {
                     return;
                 }
-                if let Some(text) = content.as_str().and_then(|text| message_text(text, role == Some("user"))) {
+                let said = |text: &str| match role {
+                    Some("user") => claude_typed(text).and_then(|typed| message_text(&typed, true)),
+                    _ => message_text(text, false),
+                };
+                if let Some(text) = content.as_str().and_then(said) {
                     self.events.push(timestamp(text));
                 }
                 if let Some(parts) = content.as_array() {
@@ -893,7 +905,7 @@ impl<'a> ConversationParser<'a> {
                     for part in parts {
                         self.events.extend(claude_scripts::script_of(part).map(timestamp));
                         let kind = match part["type"].as_str() {
-                            Some("text") => part["text"].as_str().and_then(|text| message_text(text, role == Some("user"))),
+                            Some("text") => part["text"].as_str().and_then(said),
                             // Como na conversa ao vivo: é a fala do agent no meio do turno.
                             Some("thinking") if crate::adapters::claude::is_speech(row, part) => part["thinking"].as_str().and_then(|text| message_text(text, false)),
                             Some("thinking") => part["thinking"].as_str().map(|text| ConversationKind::Thinking { text: text.to_owned() }),
@@ -963,7 +975,10 @@ impl<'a> ConversationParser<'a> {
                 let message = &row["message"];
                 let role = message["role"].as_str();
                 if role == Some("toolResult") {
-                    if let Some(kind) = tool_result(message, "toolCallId", "content", "isError") {
+                    if let Some(mut kind) = tool_result(message, "toolCallId", "content", "isError") {
+                        if let ConversationKind::ToolResult { patch, is_error: false, .. } = &mut kind && message["toolName"] == "edit" {
+                            *patch = crate::adapters::omp::edit_patch(&message["details"]);
+                        }
                         self.events.push(timestamp(kind));
                     }
                     return;
@@ -1031,6 +1046,30 @@ fn codex_failure(kind: ConversationKind) -> ConversationKind {
         }
         kind => kind,
     }
+}
+
+/// Uma mensagem do usuário do Claude Code como a pessoa a digitou. Um comando de barra fica gravado em marcas
+/// (`<command-name>`, `<command-args>`): vira `/nome argumentos`. `None`: a saída de um comando local, ou um comando local
+/// sem argumentos (`/clear`, `/model`), que não é um pedido. O de uma skill ou comando do projeto começa pelo
+/// `<command-message>` e fica mesmo sem argumentos (`/init`).
+fn claude_typed(text: &str) -> Option<Cow<'_, str>> {
+    let marks = text.trim_start();
+    if marks.starts_with("<local-command-") {
+        return None;
+    }
+    let local = marks.starts_with("<command-name>");
+    let tag = |name: &str| {
+        let (_, rest) = marks.split_once(&format!("<{name}>"))?;
+        rest.split_once(&format!("</{name}>")).map(|(value, _)| value.trim())
+    };
+    let command = tag("command-name").filter(|c| !c.is_empty() && (local || marks.starts_with("<command-message>")));
+    let Some(command) = command else { return Some(Cow::Borrowed(text)) };
+    let args = tag("command-args").unwrap_or_default();
+    if local && args.is_empty() {
+        return None;
+    }
+    let slash = if command.starts_with('/') { "" } else { "/" };
+    Some(Cow::Owned(format!("{slash}{command} {args}").trim_end().to_owned()))
 }
 
 fn message_text(text: &str, user: bool) -> Option<ConversationKind> {
@@ -1521,13 +1560,9 @@ pub(crate) fn is_local_command(text: &str) -> bool {
     text.starts_with("<local-command-") || (["<command-name>", "<command-message>"].iter().any(|p| text.starts_with(p)) && args.trim().is_empty())
 }
 
-/// Eventos de um trecho da sessão `id`, para a conversa da tarefa aberta no terminal. Os comandos locais
-/// da CLI (`/mcp`, `/clear`) são gravados como mensagens do usuário e ficam de fora.
+/// Eventos de um trecho da sessão `id`, para a conversa da tarefa aberta no terminal.
 pub(crate) fn chunk_events(agent: Agent, id: &str, text: &str) -> Vec<ConversationEvent> {
-    let mut events = parse_conversation(io::Cursor::new(text.as_bytes()), agent, id, false).unwrap_or_default();
-    events.retain(|e| !matches!(&e.kind, ConversationKind::UserMessage { text }
-        if ["<command-name>", "<command-message>", "<local-command-"].iter().any(|p| text.trim_start().starts_with(p))));
-    events
+    parse_conversation(io::Cursor::new(text.as_bytes()), agent, id, false).unwrap_or_default()
 }
 
 #[cfg(windows)]
@@ -1665,13 +1700,17 @@ pub fn indexable_sessions(homes: &Homes, projects: Vec<String>) -> Vec<Indexable
     out
 }
 
-/// Subagentes de uma sessão do Claude Code: `<projeto>/<sessão>/subagents/agent-<agentId>.jsonl`.
-/// O id da sessão filha é o `agentId`; o título vem do `description` do `.meta.json`.
+/// Subagentes de uma sessão do Claude Code: `<projeto>/<sessão>/subagents/agent-<agentId>.jsonl` e, os de um workflow,
+/// `subagents/workflows/wf_<execução>/agent-<agentId>.jsonl`. O id da sessão filha é o `agentId`; o título vem do
+/// `description` do `.meta.json`.
 fn claude_subagents(transcript: &Path, parent: &str, cwd: Option<&str>) -> Vec<IndexableSession> {
     let dir = transcript.with_extension("").join("subagents");
     let mut unreadable = 0;
-    let mut found: Vec<IndexableSession> = directories(&dir, &mut unreadable)
-        .into_iter()
+    let mut folders = vec![dir.clone()];
+    folders.extend(directories(&dir.join("workflows"), &mut unreadable).into_iter().filter(|(_, kind)| kind.is_dir()).map(|(path, _)| path));
+    let mut found: Vec<IndexableSession> = folders
+        .iter()
+        .flat_map(|folder| directories(folder, &mut unreadable))
         .filter(|(path, kind)| kind.is_file() && path.extension().is_some_and(|ext| ext == "jsonl"))
         .filter_map(|(path, _)| {
             let id = path.file_stem()?.to_str()?.strip_prefix("agent-")?.to_owned();
@@ -2306,6 +2345,51 @@ mod tests {
     }
 
     #[test]
+    fn o_comando_de_barra_que_abre_a_sessao_do_claude_vira_o_titulo() {
+        let row = |content: &str| serde_json::json!({ "type": "user", "sessionId": "c1", "cwd": "/projeto", "message": { "role": "user", "content": content } }).to_string() + "\n";
+        let log = [
+            row("<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>"),
+            row("<command-message>revisar</command-message>\n<command-name>/revisar</command-name>\n<command-args>o PR 12</command-args>"),
+            row("agora corrija"),
+        ]
+        .concat();
+        let root = tempfile::tempdir().unwrap();
+        let reader = claude_reader(root.path(), &[("-projeto", "c1", log)]);
+        assert_eq!(reader.list(vec!["/projeto".into()]).sessions[0].title.as_deref(), Some("/revisar o PR 12"));
+    }
+
+    #[test]
+    fn o_resumo_da_compactacao_do_claude_nao_e_mensagem_do_usuario() {
+        // Linhas reais (encurtadas, 2.1.358): depois do `compact_boundary` a CLI grava o resumo no papel do usuário.
+        let summary = r#"{"type":"user","sessionId":"c1","cwd":"/projeto","isSidechain":false,"isVisibleInTranscriptOnly":true,"isCompactSummary":true,"message":{"role":"user","content":"This session is being continued from a previous conversation that ran out of context."}}"#;
+        let asked = claude_line("c1", "/projeto");
+        let log = format!("{}{summary}\n", asked.replace(r#""type":"user""#, r#""type":"user","isSidechain":false"#));
+        assert_eq!(texts(parse_conversation(log.as_bytes(), Agent::ClaudeCode, "c1", false).unwrap()), ["Primeiro pedido"]);
+
+        // A sessão que começa pelo resumo (continuada num arquivo novo) não leva ele no título.
+        let root = tempfile::tempdir().unwrap();
+        let reader = claude_reader(root.path(), &[("-projeto", "c1", format!("{summary}\n{asked}"))]);
+        assert_eq!(reader.list(vec!["/projeto".into()]).sessions[0].title.as_deref(), Some("Primeiro pedido"));
+    }
+
+    #[test]
+    fn comandos_de_barra_do_claude_aparecem_como_foram_digitados() {
+        let row = |content: &str| serde_json::json!({ "type": "user", "sessionId": "c1", "message": { "role": "user", "content": content } }).to_string() + "\n";
+        let log = [
+            row("<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args></command-args>"),
+            row("<local-command-stdout>Set model to opus</local-command-stdout>"),
+            row("<command-message>revisar</command-message>\n<command-name>/revisar</command-name>\n<command-args>o PR 12</command-args>"),
+            row("<command-message>init</command-message>\n<command-name>/init</command-name>"),
+            row("corrija o login"),
+        ]
+        .concat();
+        let typed = ["/revisar o PR 12", "/init", "corrija o login"];
+        assert_eq!(texts(parse_conversation(log.as_bytes(), Agent::ClaudeCode, "c1", false).unwrap()), typed);
+        // A conversa da tarefa no terminal também: a resposta não fica sem a pergunta.
+        assert_eq!(texts(chunk_events(Agent::ClaudeCode, "c1", &log)), typed);
+    }
+
+    #[test]
     fn a_fala_do_claude_aparece_com_o_resumo_do_raciocinio_ligado() {
         let line = |signature: &str, text: &str| serde_json::json!({
             "type": "assistant", "sessionId": "c1", "thinkingDisplay": "summarized",
@@ -2417,6 +2501,16 @@ mod tests {
         assert!(images[0].image.data.is_some());
         assert!(codex_generated_images(root.path(), "../t1", turn).is_empty());
         assert!(codex_generated_images(root.path(), "outra", turn).is_empty());
+    }
+
+    #[test]
+    fn a_conversa_guardada_do_omp_leva_o_diff_da_edicao() {
+        let row = r#"{"type":"message","timestamp":"2026-11-23T02:00:00Z","message":{"role":"toolResult","toolCallId":"e1","toolName":"edit","content":[{"type":"text","text":"[a.txt#13A4]"}],"details":{"diff":" 1|antes\n+2|nova","path":"/projeto/a.txt","op":"update"},"isError":false}}"#;
+        let events = parse_conversation(row.as_bytes(), Agent::Omp, "s", false).unwrap();
+        let [ConversationKind::ToolResult { patch: Some(patch), .. }] = events.iter().map(|e| &e.kind).collect::<Vec<_>>()[..] else {
+            panic!("sem o diff da edição")
+        };
+        assert_eq!((patch.added, patch.removed, patch.diff.as_str()), (1, 0, " antes\n+nova"));
     }
 
     #[test]

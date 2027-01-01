@@ -27,6 +27,8 @@ export interface IndexEntry {
   at: number;
   /** O pedido foi escrito pelo daemon a partir de um clique: `text` traz só o que interessa. */
   note?: DaemonNote;
+  /** Quem escreveu o pedido, se não foi o usuário. */
+  author?: string;
   /** Quantas subtarefas entregaram resultado, numa linha `delivery`. */
   results?: number;
   task?: Task;
@@ -70,7 +72,7 @@ export function conversationIndex(
         kind: message.role === "user" ? "request" : meta?.deliveries ? "delivery" : "agent",
         status: null, asking: false, at: time(message.createdAt),
       };
-      if (message.role === "user") Object.assign(entry, requestText(message));
+      if (message.role === "user") Object.assign(entry, requestText(message), meta?.author && { author: meta.author.name });
       else if (meta?.deliveries) {
         const from = new Set([...meta.deliveries, ...(meta.deliveryNotes ?? [])].map((item) => item.child));
         entry.results = new Set(meta.deliveries.map((item) => item.child)).size;

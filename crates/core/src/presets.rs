@@ -6,9 +6,13 @@
 //!
 //! - Banco novo: todos são criados, menos o Assistente de ajuda, que nenhuma tela usa mais (ADR 0104): fica só em quem já o tem,
 //!   como um preset comum.
-//! - Subiu [`VERSION`]: os que existem recebem a definição nova (descrição, instruções, autonomia, worktree
-//!   e delegação); nome, modelo, esforço, conexões, skills e plugins continuam os do usuário.
-//!   Acessos antigos às integrações são preservados.
+//! - Padrão novo num banco que já existe: é criado uma vez (ADR 0116). O banco guarda a última revisão que cada chave
+//!   recebeu; a que está lá e não tem preset foi apagada pelo usuário e não volta, nem com uma revisão nova. Se o nome já é
+//!   de um preset do usuário, o dele fica intacto e o padrão nasce com um nome livre ([`free_name`]).
+//! - Subiu a [`Definition::revision`] de um padrão: só ele recebe a definição nova (descrição, instruções, autonomia, worktree
+//!   e delegação), também sobre o que o usuário editou. Os outros não são tocados. Nome, modelo,
+//!   esforço, conexões, skills e plugins continuam os do usuário. Acessos antigos às integrações são
+//!   preservados.
 //! - Os de trabalho (todos menos o Assistente de ajuda, que só lê) vêm com Total e sem plugins, que são
 //!   escolha do usuário. Um preset padrão apagado não volta.
 //! - A CLI de cada um é a primeira instalada na ordem de preferência ([`Definition::agents`], sempre com todas as de
@@ -22,18 +26,27 @@ use uuid::Uuid;
 
 use crate::model::{AgentKind, Autonomy, Avatar, Preset, PresetInput};
 
-/// Versão das definições abaixo. Mudou uma definição? Suba o número: os bancos existentes são atualizados.
-pub const VERSION: u32 = 3;
+/// A maior [`Definition::revision`]. Mudou uma definição? Suba este número e ponha-o na revisão dela, e só dela.
+/// Continua gravada no banco porque é o que as versões do app de antes da revisão por padrão olham: menor que a delas,
+/// reaplicariam todas as definições.
+pub const VERSION: u32 = 4;
 
 pub const IMPLEMENTER: &str = "implementer";
 pub const REVIEWER: &str = "reviewer";
 pub const RESEARCHER: &str = "researcher";
+pub const BUG_HUNTER: &str = "bug_hunter";
+pub const TESTER: &str = "tester";
+pub const INTEGRATOR: &str = "integrator";
 pub const TECH_LEAD: &str = "tech_lead";
 /// O agent de ajuda do app (o botão flutuante procura o preset por esta chave, que os bancos antigos já têm).
 pub const HELP_ASSISTANT: &str = "code_index_assistant";
 
 /// As chaves, na ordem de criação: quem é citado vem antes de quem cita.
-pub const BUILTIN: [&str; 5] = [IMPLEMENTER, REVIEWER, RESEARCHER, HELP_ASSISTANT, TECH_LEAD];
+pub const BUILTIN: [&str; 8] = [IMPLEMENTER, REVIEWER, RESEARCHER, BUG_HUNTER, TESTER, INTEGRATOR, HELP_ASSISTANT, TECH_LEAD];
+
+/// As chaves que já existiam quando o banco passou a guardar a revisão de cada uma. Num banco sem esse registro, elas estão na
+/// revisão da versão gravada, e uma delas sem preset foi apagada. Lista fechada: um padrão novo não entra aqui.
+pub const BEFORE_REVISIONS: [&str; 5] = [IMPLEMENTER, REVIEWER, RESEARCHER, HELP_ASSISTANT, TECH_LEAD];
 
 /// A ordem de quem não tem um motivo para começar por outra CLI (também a do assistente).
 pub const CLAUDE_FIRST: [AgentKind; 4] = [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::Omp, AgentKind::Agy];
@@ -56,8 +69,12 @@ pub fn rescue(preset: &Preset, key: &str, preference: &[AgentKind], installed: i
 /// Definição de um preset padrão.
 pub struct Definition {
     pub key: &'static str,
-    /// Nome com que o preset era criado antes da marca `builtin`: é por ele que um banco antigo é adotado.
-    pub legacy_name: &'static str,
+    /// A [`VERSION`] em que o que a atualização troca (ver [`apply`]) mudou pela última vez. O banco que recebeu uma menor é
+    /// atualizado.
+    pub revision: u32,
+    /// Nome com que o preset era criado antes da marca `builtin`: é por ele que um banco antigo é adotado. `None` no que
+    /// nasceu depois da marca: um preset com o nome dele é do usuário.
+    pub legacy_name: Option<&'static str>,
     /// CLIs na ordem de preferência; vale a primeira instalada.
     pub agents: &'static [AgentKind],
     /// Chaves dos presets para quem este delega.
@@ -95,7 +112,8 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
     let mut definition = match key {
         IMPLEMENTER => Definition {
             key: IMPLEMENTER,
-            legacy_name: "Implementador",
+            revision: 1,
+            legacy_name: Some("Implementador"),
             agents: codex_first,
             delegates: &[],
             input: input(
@@ -112,7 +130,8 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
         },
         REVIEWER => Definition {
             key: REVIEWER,
-            legacy_name: "Revisor",
+            revision: 3,
+            legacy_name: Some("Revisor"),
             agents: claude_first,
             delegates: &[],
             input: input(
@@ -145,13 +164,93 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
                  resposta."
                     .into(),
             );
-            Definition { key: RESEARCHER, legacy_name: "Investigador", agents: claude_first, delegates: &[], input }
+            Definition { key: RESEARCHER, revision: 3, legacy_name: Some("Investigador"), agents: claude_first, delegates: &[], input }
         }
+        BUG_HUNTER => Definition {
+            key: BUG_HUNTER,
+            revision: 4,
+            legacy_name: None,
+            agents: claude_first,
+            delegates: &[],
+            input: input(
+                "Caçador de bugs",
+                "Procura bugs numa área inteira do projeto, sem partir de um diff, e prova cada um. Não corrige. Para conferir \
+                 uma mudança, use o Revisor.",
+                AgentKind::ClaudeCode,
+                Autonomy::Full,
+                false,
+                "Procure erros de comportamento na área pedida do projeto, sem depender de um diff. Se o pedido não \
+                 disser a área, proponha uma e combine com quem pediu antes de começar. Veja primeiro o que já se \
+                 sabe (o pedido, as issues abertas, os comentários no código) e não repita. Leia os caminhos do \
+                 começo ao fim e tente quebrá-los: entrada vazia, enorme ou inválida, ordem trocada, repetição, \
+                 duas coisas ao mesmo tempo, falha no meio. Só chame de bug o que você reproduziu ou provou no \
+                 código; o resto vai numa lista à parte, como suspeita. Não aponte estilo. Não corrija nem altere \
+                 o repositório: o que precisar escrever para reproduzir fica fora dele e é apagado no fim, sem \
+                 tocar nos dados do usuário nem no que ele tem aberto. Liste os bugs do mais grave ao menos grave, \
+                 cada um com a gravidade, o arquivo e a linha, como reproduzir, o que acontece e o que deveria \
+                 acontecer, e o conserto sugerido. Termine com o que você cobriu e o que ficou sem olhar, também \
+                 se não achar nada."
+                    .into(),
+            ),
+        },
+        TESTER => Definition {
+            key: TESTER,
+            revision: 4,
+            legacy_name: None,
+            agents: claude_first,
+            delegates: &[],
+            input: input(
+                "Testador",
+                "Usa o programa de verdade, como um usuário, para conferir se uma mudança ou função faz o que promete. Não \
+                 corrige. Para analisar o código de uma mudança, use o Revisor.",
+                AgentKind::ClaudeCode,
+                Autonomy::Full,
+                false,
+                "Confira se a mudança ou a função pedida faz o que promete usando o programa de verdade, como um \
+                 usuário: abra a tela, rode o comando, chame a API. Rodar a suíte de testes não substitui isso. \
+                 Suba uma instância só sua, com dados e portas separados, sem tocar no que o usuário tem aberto \
+                 nem nos dados reais; o que não der para separar, não teste e diga por quê. Cubra o caminho \
+                 principal, o erro, o vazio e a volta atrás (cancelar, desfazer, reabrir). Em tela, traga \
+                 capturas. Não corrija nem altere os arquivos do projeto. No fim, encerre tudo o que abriu e \
+                 apague os dados de teste, menos as capturas. Comece a resposta dizendo se funciona. Depois conte, \
+                 passo a passo, o que fez, o que esperava e o que viu. Separe o que não conseguiu testar, com o \
+                 motivo, e não dê como testado o que você só leu no código."
+                    .into(),
+            ),
+        },
+        INTEGRATOR => Definition {
+            key: INTEGRATOR,
+            revision: 4,
+            legacy_name: None,
+            agents: codex_first,
+            delegates: &[],
+            input: input(
+                "Integrador",
+                "Deixa uma branch ou um pull request pronto para entrar: atualiza, resolve conflitos e conserta o CI, numa \
+                 worktree própria. Para código novo, use o Implementador.",
+                AgentKind::Codex,
+                Autonomy::Full,
+                true,
+                "Leve a branch ou o pull request pedido até poder entrar, sem acrescentar o que não foi pedido. \
+                 Trabalhe na sua worktree, a partir do último commit da branch pedida, sem mexer na cópia aberta em \
+                 outra pasta. Traga a branch de destino com um merge. Em cada conflito, entenda o que cada lado \
+                 queria e mantenha os dois comportamentos; se um exclui o outro, pergunte em vez de escolher. Se o \
+                 CI falhou, leia o log e ache a causa: é ela, e não uma segunda rodada que passou, que separa o \
+                 teste intermitente do erro real. Conserte o que for da branch e relate o que já falha no destino. \
+                 Não apague, pule nem afrouxe um teste para ele passar. Rode os testes e verificações do que mudou \
+                 e faça o commit na sua worktree. Não faça push, não mescle o pull request e não force o histórico, \
+                 a menos que peçam. Não fique esperando o CI. Na resposta final, diga em que branch está o \
+                 resultado, como resolveu cada conflito, a causa de cada falha, o que você rodou e o que falta \
+                 conferir."
+                    .into(),
+            ),
+        },
         TECH_LEAD => Definition {
             key: TECH_LEAD,
-            legacy_name: "Tech lead",
+            revision: 4,
+            legacy_name: Some("Tech lead"),
             agents: claude_first,
-            delegates: &[IMPLEMENTER, REVIEWER, RESEARCHER],
+            delegates: &[IMPLEMENTER, REVIEWER, RESEARCHER, BUG_HUNTER, TESTER, INTEGRATOR],
             input: input(
                 "Tech lead",
                 "Recebe uma tarefa maior, divide o trabalho, delega a implementação e a revisão e junta o resultado.",
@@ -166,10 +265,18 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
                      da subtarefa do {implementer}: ele roda dentro da worktree dela e acha o diff sozinho, \
                      então diga só o que foi pedido e o que conferir, sem colar o diff. Se ele pedir \
                      mudanças, devolva ao mesmo {implementer} com `send`. Só use `merge` no que foi \
-                     aprovado. No fim, resuma o que foi feito, o que foi mesclado e o que ficou pendente.",
+                     aprovado. Se a mudança aparece para quem usa (tela, comando, API), peça antes do `merge` que \
+                     o {tester} a use de verdade, também com `review` = id da subtarefa do {implementer}. Para \
+                     procurar bugs numa área inteira, sem um diff, use o {bug_hunter} e passe ao {implementer} só \
+                     o que foi confirmado. Para atualizar uma branch ou um pull request, resolver conflitos ou \
+                     consertar o CI, use o {integrator}. No fim, resuma o que foi feito, o que foi mesclado e o \
+                     que ficou pendente.",
                     researcher = cite(RESEARCHER),
                     implementer = cite(IMPLEMENTER),
                     reviewer = cite(REVIEWER),
+                    bug_hunter = cite(BUG_HUNTER),
+                    tester = cite(TESTER),
+                    integrator = cite(INTEGRATOR),
                 ),
             ),
         },
@@ -195,7 +302,8 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
             );
             Definition {
                 key: HELP_ASSISTANT,
-                legacy_name: "Assistente code-index",
+                revision: 1,
+                legacy_name: Some("Assistente code-index"),
                 agents: claude_first,
                 delegates: &[],
                 input,
@@ -223,6 +331,9 @@ fn art(key: &str) -> &'static str {
         IMPLEMENTER => "robot",
         REVIEWER => "owl",
         RESEARCHER => "lens",
+        BUG_HUNTER => "shield",
+        TESTER => "turtle",
+        INTEGRATOR => "octopus",
         TECH_LEAD => "compass",
         _ => "bulb",
     }
@@ -231,6 +342,17 @@ fn art(key: &str) -> &'static str {
 /// A primeira CLI instalada na ordem de preferência; nenhuma instalada, a preferida.
 pub fn pick_agent(preference: &[AgentKind], installed: impl Fn(AgentKind) -> bool) -> AgentKind {
     preference.iter().copied().find(|&agent| installed(agent)).unwrap_or(preference[0])
+}
+
+/// O nome com que um padrão novo nasce: o dele, ou "<nome> (padrão)", "<nome> (padrão 2)"... se um preset do usuário já o usa
+/// (sem diferenciar maiúsculas).
+pub fn free_name(name: &str, presets: &[Preset]) -> String {
+    let taken: std::collections::HashSet<String> = presets.iter().map(|p| p.name.to_lowercase()).collect();
+    std::iter::once(name.to_owned())
+        .chain(std::iter::once(format!("{name} (padrão)")))
+        .chain((2..).map(|n| format!("{name} (padrão {n})")))
+        .find(|candidate| !taken.contains(&candidate.to_lowercase()))
+        .expect("sempre há um número livre")
 }
 
 /// O preset existente com a definição nova aplicada, sem mexer no que é escolha do usuário (ver o `//!`).
@@ -340,13 +462,47 @@ mod tests {
             assert!(def.delegates.iter().all(|d| BUILTIN.iter().position(|k| k == d) < BUILTIN.iter().position(|k| *k == key)));
         }
         assert!(definition("outro", |_| None).is_none());
-        for key in [IMPLEMENTER, REVIEWER, RESEARCHER, TECH_LEAD] {
+        let newest = BUILTIN.into_iter().map(|key| definition(key, |_| None).unwrap().revision).max();
+        assert_eq!(newest, Some(VERSION), "a versão é a maior revisão");
+        for key in BUILTIN.into_iter().filter(|key| *key != HELP_ASSISTANT) {
             let input = definition(key, |_| None).unwrap().input;
             assert_eq!(input.autonomy, Autonomy::Full, "{key}");
             assert!(input.plugin_tools.is_empty(), "{key}: os plugins são escolha do usuário");
         }
         let help = definition(HELP_ASSISTANT, |_| None).unwrap().input;
         assert_eq!(help.autonomy, Autonomy::ReadOnly);
+    }
+
+    #[test]
+    fn cada_padrao_tem_uma_arte_so_dele_que_existe_no_app() {
+        let arts = concat!(env!("CARGO_MANIFEST_DIR"), "/../../app/src/assets/avatars");
+        let mut seen = std::collections::HashSet::new();
+        for key in BUILTIN {
+            assert!(seen.insert(art(key)), "{key}: arte repetida");
+            assert!(std::path::Path::new(arts).join(format!("{}.svg", art(key))).is_file(), "{key}: arte sem arquivo");
+        }
+    }
+
+    /// Sem avatar escolhido, o app sorteia a arte pelo nome: a raposa é a do "Assistente", e a abelha, a do modelo de bot
+    /// "CI fixer". Iguais, os dois se confundiriam no Ao vivo e nas notificações.
+    #[test]
+    fn nenhum_padrao_tem_a_cara_do_assistente() {
+        assert!(BUILTIN.into_iter().all(|key| art(key) != "fox"));
+        assert_eq!(art(BUG_HUNTER), "shield");
+    }
+
+    #[test]
+    fn so_quem_escreve_codigo_na_propria_branch_tem_worktree() {
+        let isolated: Vec<&str> = BUILTIN.into_iter().filter(|key| definition(key, |_| None).unwrap().input.isolated).collect();
+        assert_eq!(isolated, [IMPLEMENTER, INTEGRATOR]);
+    }
+
+    #[test]
+    fn nome_ocupado_ganha_um_livre() {
+        let taken = |names: &[&str]| free_name("Testador", &names.iter().map(|n| preset(n)).collect::<Vec<_>>());
+        assert_eq!(taken(&["Outro"]), "Testador");
+        assert_eq!(taken(&["TESTADOR"]), "Testador (padrão)");
+        assert_eq!(taken(&["Testador", "testador (Padrão)"]), "Testador (padrão 2)");
     }
 
     #[test]

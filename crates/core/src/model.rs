@@ -679,11 +679,13 @@ impl Task {
     }
 
     /// Está na fila sem nunca ter aberto a CLI e, por ser agendada, subtarefa ou de um terminal, volta a esperar
-    /// depois de um reinício. A mensagem mandada a uma agendada cancelada não: o que voltaria é o pedido original.
+    /// depois de um reinício. Quem já recebeu outra mensagem não (uma cancelada na fila que o usuário retomou): o que
+    /// voltaria é o pedido original.
     pub(crate) fn waits_again(&self) -> bool {
         self.status == TaskStatus::Queued
             && self.started_at.is_none()
-            && ((self.spec.start_at.is_some() && self.turns == 1) || self.parent_id.is_some() || self.terminal.is_some())
+            && self.turns == 1
+            && (self.spec.start_at.is_some() || self.parent_id.is_some() || self.terminal.is_some())
     }
 
     /// Raiz da árvore de delegação a que a tarefa pertence.

@@ -14,6 +14,7 @@ import {
   HouseIcon,
   LinkIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   ListTodoIcon,
   MessageSquareIcon,
   MessageSquarePlusIcon,
@@ -34,7 +35,7 @@ import {
 } from "lucide-react";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@ui-sdk/react/command";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
-import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator } from "@ui-sdk/react/menu";
+import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "@ui-sdk/react/menu";
 import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
 import { AGENT_LABEL, isAgentKind, type AgentKind, type Bot, type Project, type Task, type TaskStatus } from "@/api";
 import { StatusDot } from "@/components/StatusBadge";
@@ -44,13 +45,15 @@ import { cx } from "@/lib/cx";
 import { useBots, useProjects, useTask, useTasks } from "@/lib/daemon";
 import { useLocalSession } from "@/lib/sessions";
 import { taskName } from "@/lib/task-name";
-import { startTabDrag, type TabDrag } from "@/lib/tab-drag";
+import { seriesStyle } from "@/lib/usage";
+import { startGroupDrag, startTabDrag, type Stop, type TabDrag } from "@/lib/tab-drag";
 import { useOverflow } from "@/hooks/use-overflow";
 import { DROP_PREVIEW, DragGhost } from "./DragGhost";
 import { useFlip } from "@/lib/use-flip";
 import { usePointerDrag, type DragPoint } from "@/lib/use-pointer-drag";
-import { canSplit, shiftTarget, useWorkbenchTabs, workbenchTabs, type WorkbenchTab } from "@/lib/workbench-tabs";
+import { canSplit, shiftTarget, useWorkbenchTabs, visibleTabs, workbenchTabs, type TabGroup, type WorkbenchTab } from "@/lib/workbench-tabs";
 import { PlainButton } from "@/components/PlainButton";
+import { GroupChip, GroupEditor, GroupName, groupColor } from "./TabGroups";
 
 export interface PluginTabEntry {
   plugin: string;
@@ -236,6 +239,10 @@ interface TabItemProps {
   tab: WorkbenchTab;
   index: number;
   tabs: readonly WorkbenchTab[];
+  /** As que aparecem na barra: é entre elas que a aba anda. */
+  shown: readonly WorkbenchTab[];
+  groups: readonly TabGroup[];
+  onEditGroup: (id: string | null) => void;
   selected: boolean;
   inSplit: boolean;
   soleHome: boolean;
@@ -253,6 +260,9 @@ function TabItemView({
   tab,
   index,
   tabs,
+  shown,
+  groups,
+  onEditGroup,
   selected,
   inSplit,
   soleHome,
@@ -266,6 +276,8 @@ function TabItemView({
   const hasOthers = tabs.some((other) => other.key !== tab.key && !other.pinned);
   const hasRight = tabs.slice(index + 1).some((other) => !other.pinned);
   const hasAnyClosable = tabs.some((other) => !other.pinned) && !soleHome;
+  const group = groups.find((g) => g.id === tab.group);
+  const otherGroups = groups.filter((g) => g !== group);
 
   return (
     <Menu>
@@ -273,8 +285,14 @@ function TabItemView({
         <div
           data-tab-key={tab.key}
           data-flip-id={tab.key}
+          data-grouped={group ? "" : undefined}
+          style={group && seriesStyle(groupColor(group))}
           className={cx(
             TAB_WRAP_CLASS,
+            // Com espaço, o nome aparece mais inteiro; sem, as de nome longo encolhem antes de a barra rolar.
+            meta.label.length > LONG_LABEL && "min-w-52 shrink!",
+            // A linha do grupo passa por cima do vão, para as abas dele parecerem uma peça só.
+            "data-grouped:after:bg-series data-grouped:after:pointer-events-none data-grouped:after:absolute data-grouped:after:-inset-x-px data-grouped:after:bottom-0 data-grouped:after:h-0.5",
             "data-dragging:z-10 data-dragging:rounded-sm data-dragging:bg-[var(--av-surface,var(--ui-background))] data-dragging:shadow-md data-dragging:[&_*]:cursor-grabbing",
           )}
           {...(canClose ? middleClickClose(() => onNavigateHref(workbenchTabs.close(tab.key))) : {})}
@@ -285,8 +303,10 @@ function TabItemView({
             title={meta.tooltip}
             className={cx(
               TAB_BUTTON_CLASS,
-              "mb-0 h-8 max-w-52 cursor-pointer select-none border-0 py-0 ps-2.5 font-normal pe-7 text-[13px] transition-colors",
+              "mb-0 h-8 min-w-0 max-w-80! shrink! cursor-pointer select-none border-0 py-0 ps-2.5 font-normal pe-7 text-[13px] transition-colors",
               !canClose && !tab.pinned && "pe-3",
+              // No grupo, a linha é só a dele: a da aba ativa por baixo faria duas, e o canto redondo abriria um vão.
+              "group-data-grouped/tab:rounded-b-none group-data-grouped/tab:shadow-none!",
             )}
           >
             <TabIcon meta={meta} />
@@ -332,8 +352,30 @@ function TabItemView({
         <MenuItem onSelect={() => workbenchTabs.togglePin(tab.key)}>
           {t(tab.pinned ? "tabs.unpin" : "tabs.pin")}
         </MenuItem>
+        <MenuSeparator />
+        {otherGroups.length === 0 ? (
+          <MenuItem onSelect={() => onEditGroup(workbenchTabs.createGroup(tab.key))}>{t("tabs.group.new")}</MenuItem>
+        ) : (
+          <MenuSub>
+            <MenuSubTrigger>
+              {t(group ? "tabs.group.moveTo" : "tabs.group.addTo")}
+              <ChevronRightIcon aria-hidden className="ms-auto size-3.5" />
+            </MenuSubTrigger>
+            <MenuSubContent>
+              <MenuItem onSelect={() => onEditGroup(workbenchTabs.createGroup(tab.key))}>{t("tabs.group.newShort")}</MenuItem>
+              <MenuSeparator />
+              {otherGroups.map((other) => (
+                <MenuItem key={other.id} onSelect={() => workbenchTabs.setGroup(tab.key, other.id)}>
+                  <GroupName group={other} />
+                </MenuItem>
+              ))}
+            </MenuSubContent>
+          </MenuSub>
+        )}
+        {group && <MenuItem onSelect={() => workbenchTabs.setGroup(tab.key, null)}>{t("tabs.group.remove")}</MenuItem>}
+        <MenuSeparator />
         {([["tabs.moveLeft", -1], ["tabs.moveRight", 1]] as const).map(([label, delta]) => (
-          <MenuItem key={label} disabled={!shiftTarget(tabs, tab.key, delta)} onSelect={() => void workbenchTabs.shift(tab.key, delta)}>
+          <MenuItem key={label} disabled={!shiftTarget(shown, tab.key, delta)} onSelect={() => void workbenchTabs.shift(tab.key, delta)}>
             {t(label)}
           </MenuItem>
         ))}
@@ -366,9 +408,13 @@ function TabItemView({
   );
 }
 
+/** A partir de quantas letras o nome passa da largura mínima da aba (`min-w-52`): só essas podem encolher. */
+const LONG_LABEL = 28;
+
 /** Todas as abas abertas, com busca pelo nome: o caminho para as que não cabem na barra. */
-function TabList({ tabs, activeKey, maps, open, onOpenChange, onPick }: {
+function TabList({ tabs, groups, activeKey, maps, open, onOpenChange, onPick }: {
   tabs: readonly WorkbenchTab[];
+  groups: readonly TabGroup[];
   activeKey: string | null;
   maps: TabMaps;
   open: boolean;
@@ -392,16 +438,18 @@ function TabList({ tabs, activeKey, maps, open, onOpenChange, onPick }: {
           <CommandInput aria-label={t("tabs.listSearch")} placeholder={t("tabs.listSearch")} />
           <CommandEmpty>{t("tabs.listEmpty")}</CommandEmpty>
           <CommandList aria-label={t("tabs.bar")}>
-            {tabs.map((tab) => (
-              <TabMetaOf key={tab.key} tab={tab} maps={maps}>{(meta) => (
+            {tabs.map((tab) => {
+              const group = groups.find((g) => g.id === tab.group);
+              return <TabMetaOf key={tab.key} tab={tab} maps={maps}>{(meta) => (
                 <CommandItem value={tab.key} label={meta.label} aria-current={tab.key === activeKey ? "page" : undefined}>
                   <TabIcon meta={meta} />
                   <span className="min-w-0 flex-1 truncate text-sm">{meta.label}</span>
+                  {group && <GroupName group={group} className="text-muted-fg max-w-28 shrink-0 text-xs" />}
                   {tab.pinned && <PinIcon aria-hidden className="text-muted-fg size-3.5 shrink-0" />}
                   {tab.key === activeKey && <CheckIcon aria-hidden className="text-primary size-3.5 shrink-0" />}
                 </CommandItem>
-              )}</TabMetaOf>
-            ))}
+              )}</TabMetaOf>;
+            })}
           </CommandList>
         </Command>
       </PopoverContent>
@@ -446,7 +494,13 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
   const { t } = useTranslation();
   const navigate = useNavigate();
   const href = useRouterState({ select: (s) => s.location.href });
-  const { tabs, activeKey, splitKey, closed } = useWorkbenchTabs();
+  const state = useWorkbenchTabs();
+  const { tabs, activeKey, splitKey, closed } = state;
+  const shown = visibleTabs(state);
+  // Na ordem da barra, e não na de criação: o arraste mede as peças por ela.
+  const startOf = (group: TabGroup) => tabs.findIndex((tab) => tab.group === group.id);
+  const groups = state.groups.filter((group) => startOf(group) !== -1).sort((a, b) => startOf(a) - startOf(b));
+  const [editing, setEditing] = useState<string | null>(null);
   const { data: tasks = [] } = useTasks();
   const { data: projects = [] } = useProjects();
   const { data: bots = [] } = useBots();
@@ -532,7 +586,7 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
   const dragging = useRef<TabDrag | null>(null);
   const area = useRef<DOMRect | null>(null);
   const [splitDrop, setSplitDrop] = useState<SplitDrop | null>(null);
-  const finish = (commit: ((target: string) => void) | null) => {
+  const finish = (commit: boolean) => {
     dragging.current?.end(commit);
     dragging.current = null;
     area.current = null;
@@ -545,37 +599,51 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
     if (!box || !tab || !canSplit(key) || (key === activeKey && tabs.length < 2)) return null;
     return y > box.top && x > box.left + box.width * SPLIT_FROM ? { tab, area: box, x, y } : null;
   };
-  // Só o botão da aba pega: o × e o clique do meio continuam como são.
-  const drag = usePointerDrag<string>({
+  // Só o botão da aba e o nome do grupo pegam: o × e o clique do meio continuam como são.
+  const drag = usePointerDrag<{ tab: string } | { group: string }>({
     // Puxar para baixo também pega a aba, mas um clique tremido não.
     threshold: { x: 5, y: 16 },
     grab: (event) => {
       const handle = (event.target as Element).closest<HTMLElement>('[role="tab"]');
-      const item = handle?.closest<HTMLElement>("[data-tab-key]")?.dataset.tabKey;
-      return handle && item ? { handle, item } : null;
+      const tab = handle?.closest<HTMLElement>("[data-tab-key]")?.dataset.tabKey;
+      if (handle && tab) return { handle, item: { tab } };
+      const chip = (event.target as Element).closest<HTMLElement>("[data-tab-group] button");
+      const group = chip?.closest<HTMLElement>("[data-tab-group]")?.dataset.tabGroup;
+      return chip && group ? { handle: chip, item: { group } } : null;
     },
-    start: (key, point) => {
-      const pinned = !!tabs.find((tab) => tab.key === key)?.pinned;
-      const peers = tabs.filter((tab) => !!tab.pinned === pinned).map((tab) => tab.key);
-      dragging.current = barRef.current && startTabDrag(barRef.current, key, peers, point.fromX);
+    start: (item, point) => {
+      const pinned = "tab" in item && !!tabs.find((tab) => tab.key === item.tab)?.pinned;
+      const peers = shown.filter((tab) => !!tab.pinned === pinned);
+      const stops = peers.map((tab): Stop => ({ tab: tab.key, group: tab.group }));
+      if (!pinned) for (const group of groups) {
+        const first = tabs.findIndex((tab) => tab.group === group.id);
+        // Antes da primeira aba à vista que vem depois dele, seja ou não do grupo.
+        const next = peers.find((tab) => tabs.indexOf(tab) >= first);
+        const at = next ? stops.findIndex((stop) => "tab" in stop && stop.tab === next.key) : stops.length;
+        stops.splice(at, 0, { chip: group.id, collapsed: !!group.collapsed, color: groupColor(group) });
+      }
+      const bar = barRef.current;
+      dragging.current = !bar ? null : "tab" in item
+        ? startTabDrag(bar, item.tab, stops, point.fromX, (drop) => workbenchTabs.drop(item.tab, drop))
+        : startGroupDrag(bar, item.group, stops, point.fromX, (to) => workbenchTabs.moveGroup(item.group, to));
       area.current = splitArea();
     },
-    move: (key, point) => {
-      const next = splitAt(key, point);
+    move: (item, point) => {
+      const next = "tab" in item ? splitAt(item.tab, point) : null;
       if (next) dragging.current?.rest();
       else dragging.current?.move(point.x);
       if (next || splitDrop) setSplitDrop(next);
     },
-    drop: (key, point) => {
-      if (!splitAt(key, point)) return finish((target) => workbenchTabs.move(key, target));
-      finish(null);
-      const href = workbenchTabs.splitWith(key);
+    drop: (item, point) => {
+      if (!("tab" in item) || !splitAt(item.tab, point)) return finish(true);
+      finish(false);
+      const href = workbenchTabs.splitWith(item.tab);
       if (href) goHref(href);
     },
-    cancel: () => finish(null),
+    cancel: () => finish(false),
   });
   // Uma aba abriu, fechou ou mudou de grupo no meio do arraste: as medidas não valem mais.
-  const order = tabs.map((tab) => `${tab.key}${tab.pinned ? "*" : ""}`).join("\n");
+  const order = shown.map((tab) => `${tab.key}${tab.pinned ? "*" : ""}${tab.group ?? ""}`).join("\n");
   const { cancel: cancelDrag } = drag;
   useEffect(() => cancelDrag, [order]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -597,28 +665,45 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
           aria-label={t("tabs.bar")}
           data-more-start={overflow.start ? "" : undefined}
           data-more-end={overflow.end ? "" : undefined}
-          className="av-tab-bar flex min-w-0 scroll-px-8 border-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          /* `pe-0.5`: a linha do grupo passa 1 px da última aba, e sem a folga ela contaria como aba escondida. */
+          className="av-tab-bar flex min-w-0 scroll-px-8 border-0 items-center gap-0.5 overflow-x-auto pe-0.5"
         >
-          {tabs.map((tab, index) => (
-            <WorkbenchTabItem
-              key={tab.key}
-              tab={tab}
-              index={index}
-              tabs={tabs}
-              selected={tab.key === activeKey}
-              inSplit={tab.key === splitKey}
-              soleHome={soleHome}
-              hasClosed={closed.length > 0}
-              maps={maps}
-              activeRef={activeRef}
-              onNavigateHref={goHref}
-            />
-          ))}
+          {tabs.flatMap((tab, index) => {
+            const group = groups.find((g) => g.id === tab.group);
+            const starts = group && tabs[index - 1]?.group !== group.id;
+            return [
+              starts && (
+                <GroupChip key={`group:${group.id}`} group={group} count={tabs.filter((other) => other.group === group.id).length}
+                  onEdit={() => setEditing(group.id)} />
+              ),
+              shown.includes(tab) && (
+                <WorkbenchTabItem
+                  key={tab.key}
+                  tab={tab}
+                  index={index}
+                  tabs={tabs}
+                  shown={shown}
+                  groups={groups}
+                  onEditGroup={setEditing}
+                  selected={tab.key === activeKey}
+                  inSplit={tab.key === splitKey}
+                  soleHome={soleHome}
+                  hasClosed={closed.length > 0}
+                  maps={maps}
+                  activeRef={activeRef}
+                  onNavigateHref={goHref}
+                />
+              ),
+            ];
+          })}
         </TabsList>
       </Tabs>
       {(overflow.start || overflow.end || listing) && (
-        <TabList tabs={tabs} activeKey={activeKey} maps={maps} open={listing} onOpenChange={setListing} onPick={goHref} />
+        <TabList tabs={tabs} groups={groups} activeKey={activeKey} maps={maps} open={listing} onOpenChange={setListing} onPick={goHref} />
       )}
+      {groups.filter((group) => group.id === editing).map((group) => (
+        <GroupEditor key={group.id} group={group} tabs={tabs} onClose={() => setEditing(null)} onNavigateHref={goHref} />
+      ))}
       {splitDrop && <SplitPreview drop={splitDrop} maps={maps} />}
       <PlainButton
         aria-label={t("tabs.newChat")}

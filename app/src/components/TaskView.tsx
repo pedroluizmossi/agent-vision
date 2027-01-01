@@ -56,6 +56,7 @@ import { SubtaskPanel, SubtaskScope } from "./SubtaskPanel";
 import { useUserSettings } from "@/lib/settings-context";
 import { keys } from "@/lib/daemon/cache";
 import { useNewSince } from "@/lib/last-seen";
+import { useNoticePlace } from "@/lib/notice-open";
 import { withPartialText } from "@/lib/transcript";
 import { ConversationScroll } from "./ConversationScroll";
 import { EarlierConversation } from "./EarlierConversation";
@@ -90,6 +91,11 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
   const composer = useRef<HTMLTextAreaElement>(null);
   const reading = useReadingPoint(task.id, true);
   const { controller: scrollController, scrollToEnd } = useScrollToEnd();
+  const [answering, setAnswering] = useState<{ number: number | null }>();
+  useNoticePlace(task.id, (question) => {
+    scrollToEnd();
+    if (question !== undefined) setAnswering({ number: question });
+  });
   const { subtaskOpen, newMessagesLine } = useUserSettings();
   const navigate = useNavigate();
   const referenceFile = (reference: string) => {
@@ -348,6 +354,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
         // Arquivos e editor podem remontar a conversa. O formulário fica fora das divisórias.
         columnWidth="var(--av-transcript-w, 100%)"
         inputRef={composer}
+        answering={answering}
         startup={chat.startup}
         line={turnLine}
         history={chat.history}

@@ -495,6 +495,10 @@ impl Manager {
                     None => project.defaults.preset_id.and_then(|id| presets.iter().find(|p| p.id == id)),
                 };
                 let defaults = &project.defaults;
+                // O preset e o projeto pedem worktree "quando der": fora de um repositório com commits, roda na pasta.
+                let wants_worktree = preset.map(|p| p.isolated).or(defaults.isolated).unwrap_or(false);
+                let isolated = wants_worktree
+                    && !matches!(crate::git::check_worktree(std::path::Path::new(&project.path)), Err(crate::git::GitError::Invalid(_)));
                 let spec = TaskSpec {
                     shared_dirs: Vec::new(),
                     panels: false,
@@ -506,7 +510,7 @@ impl Manager {
                     effort: None,
                     // Ninguém aprova nada numa execução agendada.
                     autonomy: preset.map(|p| p.autonomy).or(defaults.autonomy).unwrap_or_default(),
-                    isolated: preset.map(|p| p.isolated).or(defaults.isolated).unwrap_or(false),
+                    isolated,
                     source: None,
                     related: Vec::new(),
                     preset_id: preset.map(|p| p.id),

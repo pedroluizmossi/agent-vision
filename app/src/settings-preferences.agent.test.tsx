@@ -91,3 +91,13 @@ test("cheia, a lista não recebe outra, e a busca das configurações a acha", a
   expect(screen.getByRole("textbox", { name: "Nova preferência" })).toHaveProperty("disabled", true);
   expect(searchSettings("preferências agents", i18n.getFixedT("pt-BR")).map((def) => def.id)).toContain("agentPreferences");
 });
+
+test("se o daemon recusa o desfazer, a tela avisa em vez de perder a preferência calada", async () => {
+  const calls = daemon([preference("a", "Responda em português")]);
+  calls.add.mockRejectedValue(new Error("a lista está cheia"));
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Apagar a preferência: Responda em português" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Desfazer" }));
+  expect(await screen.findByText("Não deu para recuperar a preferência")).toBeTruthy();
+  expect(screen.getByText("a lista está cheia")).toBeTruthy();
+});

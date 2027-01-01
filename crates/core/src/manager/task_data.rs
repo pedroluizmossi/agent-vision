@@ -234,6 +234,10 @@ impl Manager {
         let mut report = PruneReport { dry_run, ..PruneReport::default() };
         for task in self.inner.store.prune_candidates(before, include_review)? {
             let below = self.descendants(&task)?;
+            // Uma subtarefa por revisar segura a árvore: apagar levaria o que ela ainda não mesclou.
+            if !include_review && below.iter().any(|t| t.status == TaskStatus::Review) {
+                continue;
+            }
             if dry_run {
                 report.tasks += 1;
                 report.subtasks += below.len();
@@ -731,7 +735,7 @@ mod tests {
         mgr.inner.store.save_task(&t).unwrap();
         let text = |s: &str| s.to_owned();
         let kinds = [
-            EventKind::UserMessage { text: text("https://x/pedido.png"), attachments: Vec::new(), message_id: None, from: None },
+            EventKind::UserMessage { text: text("https://x/pedido.png"), attachments: Vec::new(), message_id: None, from: None, author: None },
             EventKind::Message { text: text("sem endereço") },
             EventKind::Message { text: text("![a](https://x/a.png)\n\"fim\"") },
         ];

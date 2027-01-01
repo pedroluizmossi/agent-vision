@@ -168,7 +168,8 @@ impl Manager {
             return Ok(row);
         }
         let task = self.assistant_task(id)?;
-        let project = access.project(&task.spec.cwd);
+        // A tarefa na worktree de outra é do projeto de onde a worktree saiu (`Task::origin`).
+        let project = access.project(task.origin());
         if access.scope.is_some() && project.is_none() {
             return Err(missing());
         }
@@ -190,7 +191,11 @@ impl Manager {
             t.asking || t.waiting.is_some() || matches!(t.status, TaskStatus::Failed | TaskStatus::Review) || t.questions.iter().any(|q| q.is_open())
         };
         let n = limit(args, 20, MAX_TASKS)?;
-        let mut found = self.dashboard_tasks()?.into_iter().filter(|t| t.id != caller && waits(t)).filter(|t| access.scope.is_none() || access.project(&t.cwd).is_some());
+        let inside = |cwd: &str| {
+            let origin = self.origin_dir(cwd).ok().flatten();
+            access.project(origin.as_deref().unwrap_or(cwd)).is_some()
+        };
+        let mut found = self.dashboard_tasks()?.into_iter().filter(|t| t.id != caller && waits(t)).filter(|t| access.scope.is_none() || inside(&t.cwd));
         let ids: Vec<Uuid> = found.by_ref().take(n).map(|t| t.id).collect();
         if found.next().is_some() {
             crate::cuts::note();
@@ -198,7 +203,7 @@ impl Manager {
         let mut rows = Vec::with_capacity(ids.len());
         for id in ids {
             let task = self.get_task(id)?;
-            rows.push(task_row(&task, access.project(&task.spec.cwd)));
+            rows.push(task_row(&task, access.project(task.origin())));
         }
         Ok(rows.into())
     }
@@ -249,7 +254,7 @@ impl Manager {
                 self.list_tasks(n, None, &filter)?
             };
             for task in tasks {
-                let project = access.project(&task.spec.cwd);
+                let project = access.project(task.origin());
                 if access.scope.is_none() || project.is_some() {
                     listed.insert(task.id.to_string());
                     rows.push((task.created_at.timestamp_millis(), task_row(&task, project)));

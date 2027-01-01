@@ -118,7 +118,9 @@ pub(crate) fn host_command(spec: &SandboxSpec, trusted: bool) -> anyhow::Result<
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
             .kill_on_drop(true).env_clear()
             .envs(checked.env).env("HOME", &checked.data_dir).env("USERPROFILE", &checked.data_dir)
-            .env("TEMP", &checked.data_dir).env("TMP", &checked.data_dir).env("PYTHONUTF8", "1");
+            .env("TEMP", &checked.data_dir).env("TMP", &checked.data_dir).env("PYTHONUTF8", "1")
+            // Sem sandbox a pasta do plugin é gravável: o `__pycache__` do Python mudaria o resumo aprovado.
+            .env("PYTHONDONTWRITEBYTECODE", "1");
         for key in ["SystemRoot", "WINDIR", "PATH", "PATHEXT", "ComSpec"] {
             if let Some(value) = std::env::var_os(key) { cmd.env(key, value); }
         }
@@ -371,6 +373,21 @@ impl Drop for ProbeDirs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// No modo de confiança a pasta do plugin é gravável, e o Python não pode deixar `__pycache__` nela.
+    #[cfg(windows)]
+    #[test]
+    fn confianca_no_windows_nao_deixa_o_python_gravar_na_pasta_do_plugin() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugin_dir = tmp.path().canonicalize().unwrap();
+        let data_dir = plugin_dir.join("data");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let program = std::env::current_exe().unwrap().canonicalize().unwrap();
+        let command = vec![program.to_str().unwrap().to_owned()];
+        let spec = SandboxSpec { plugin_dir, data_dir, command, network: false, env: Vec::new() };
+        let cmd = host_command(&spec, true).unwrap();
+        assert!(cmd.as_std().get_envs().any(|(key, value)| key == "PYTHONDONTWRITEBYTECODE" && value.is_some_and(|v| v == "1")));
+    }
 
     fn fake(network: bool) -> Checked {
         Checked {

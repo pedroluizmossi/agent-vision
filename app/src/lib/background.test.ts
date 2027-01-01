@@ -38,3 +38,8 @@ test("o que segura o turno: comandos, subagentes ou os dois, também quando a CL
   expect([backgroundKind([]), backgroundKind([bash]), backgroundKind([sub]), backgroundKind([bash, sub])]).toEqual(["command", "command", "subagent", "both"]);
   expect([backgroundKind([], true), backgroundKind([bash], true)]).toEqual(["subagent", "both"]);
 });
+
+test("um workflow em segundo plano é trabalho de agent, e não um comando", () => {
+  const [bash, workflow] = [{ kind: "local_bash" }, { kind: "local_workflow" }];
+  expect([backgroundKind([workflow]), backgroundKind([bash, workflow]), backgroundKind([workflow], true)]).toEqual(["subagent", "both", "subagent"]);
+});

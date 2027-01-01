@@ -104,3 +104,9 @@ test("a duração arredonda antes de escolher a unidade", async () => {
   expect(elapsed(999.6)).toBe("1s");
   expect(elapsed(-5)).toBe("0ms");
 });
+
+test("a linha de uma edição em patch diz o arquivo, e não o JSON da entrada", async () => {
+  expect(toolSummary({ input: "[a.txt#4877]\nPUT 1.=1:\n+linha 1" })).toBe("a.txt");
+  expect(toolSummary("*** Begin Patch\n*** Update File: src/a.rs\n@@\n-x\n+y\n*** Add File: c.md\n+z\n*** End Patch")).toBe("a.rs, c.md");
+  expect(toolSummary({ input: "qualquer" })).toBe('{"input":"qualquer"}');
+});

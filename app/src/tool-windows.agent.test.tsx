@@ -246,3 +246,12 @@ test("a documentação da janela abre o guia do painel, busca outro guia e volta
   fireEvent.click(docs.getByRole("button", { name: "Fechar documentação" }));
   expect(await screen.findByRole("heading", { name: "Visão geral" })).toBe(home);
 });
+
+test("o Esc que cancela uma composição (IME) não fecha a janela que flutua", async () => {
+  renderApp();
+  await screen.findByRole("heading", { name: "Visão geral" });
+  await agent.act({ steps: [{ ref: "Perguntar ao assistente", action: "press" }] });
+  const floating = await screen.findByRole("region", { name: "Assistente" });
+  fireEvent.keyDown(within(floating).getByRole("textbox", { name: "Pergunta" }), { key: "Escape", isComposing: true });
+  expect(screen.getByRole("region", { name: "Assistente" })).toBeTruthy();
+});

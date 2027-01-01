@@ -1,3 +1,5 @@
+import { scaleOf } from "@/lib/scale";
+
 /** Onde a leitura parou: a mensagem no topo da área visível e quanto dela já tinha passado. */
 export type ReadingPoint = { atBottom: boolean; message?: string; offset: number };
 
@@ -37,11 +39,14 @@ export function rememberReading(taskId: string, el: HTMLElement) {
   }
   const top = el.getBoundingClientRect().top;
   const row = messageAt(el, top);
-  points.set(taskId, { atBottom, message: row?.dataset.message, offset: row ? row.getBoundingClientRect().top - top : 0 });
+  points.set(taskId, { atBottom, message: row?.dataset.message, offset: row ? (row.getBoundingClientRect().top - top) / scaleOf(el) : 0 });
 }
 
 /** A mensagem em que a leitura parou; nada quando a conversa estava no fim. */
 export const readingMessage = (taskId: string) => points.get(taskId)?.message;
+
+/** A próxima abertura da conversa vai ao fim dela. */
+export const forgetReading = (taskId: string) => void points.delete(taskId);
 
 export function restoreReading(taskId: string, el: HTMLElement) {
   const saved = points.get(taskId);
@@ -50,5 +55,5 @@ export function restoreReading(taskId: string, el: HTMLElement) {
   if (!row) return;
   // Fora da tela, o `content-visibility: auto` dá a ela uma altura provisória, menor que o trecho já lido.
   row.style.contentVisibility = "visible";
-  el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - saved.offset;
+  el.scrollTop += (row.getBoundingClientRect().top - el.getBoundingClientRect().top) / scaleOf(el) - saved.offset;
 }

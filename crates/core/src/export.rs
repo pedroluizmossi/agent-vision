@@ -128,8 +128,9 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
                 let _ = writeln!(out, "> _A conversa voltou a uma mensagem anterior: o que veio depois dela, até aqui, saiu do contexto do agent._\n");
                 last_speaker = "";
             }
-            EventKind::UserMessage { text, attachments, .. } => {
-                let _ = writeln!(out, "## Você\n\n{}\n", text.trim());
+            EventKind::UserMessage { text, attachments, author, .. } => {
+                let who = author.as_ref().map_or_else(|| "Você".to_owned(), |author| author.label());
+                let _ = writeln!(out, "## {who}\n\n{}\n", text.trim());
                 for a in attachments {
                     let _ = writeln!(out, "- anexo: `{}`\n", a.name);
                 }
@@ -272,6 +273,12 @@ mod tests {
 }
 
 /// Tarefas em CSV (RFC 4180, separador `sep`), uma linha por tarefa, para planilhas.
+/// Texto livre numa célula: a planilha leria como fórmula o que começa por `=`, `+`, `-` ou `@` (um prompt que é uma
+/// lista, um rótulo com `+`...), e o apóstrofo diz que é texto.
+pub(crate) fn csv_text(value: &str) -> String {
+    if value.trim_start_matches(' ').starts_with(['=', '+', '-', '@', '\t', '\r', '\n']) { format!("'{value}") } else { value.to_owned() }
+}
+
 pub fn tasks_csv(tasks: &[Task], sep: char) -> String {
     let cell = |value: &str| {
         if value.contains(sep) || value.contains('"') || value.contains('\n') || value.contains('\r') {
@@ -300,15 +307,15 @@ pub fn tasks_csv(tasks: &[Task], sep: char) -> String {
             t.created_at.to_rfc3339(),
             t.status.as_str().to_owned(),
             t.spec.agent.as_str().to_owned(),
-            t.spec.model.clone().unwrap_or_default(),
-            t.spec.role.clone().unwrap_or_default(),
-            t.spec.prompt.clone(),
-            t.spec.cwd.clone(),
+            csv_text(t.spec.model.as_deref().unwrap_or_default()),
+            csv_text(t.spec.role.as_deref().unwrap_or_default()),
+            csv_text(&t.spec.prompt),
+            csv_text(&t.spec.cwd),
             t.cost_usd.map(decimal).unwrap_or_default(),
             duration,
             t.turns.to_string(),
-            t.worktree.as_ref().map(|w| w.branch.clone()).unwrap_or_default(),
-            t.labels.join(" "),
+            csv_text(t.worktree.as_ref().map(|w| w.branch.as_str()).unwrap_or_default()),
+            csv_text(&t.labels.join(" ")),
             t.parent_id.map(|p| p.to_string()).unwrap_or_default(),
         ];
         out.push_str(&row.iter().map(|v| cell(v)).collect::<Vec<_>>().join(&sep.to_string()));
@@ -338,5 +345,21 @@ mod csv_tests {
         assert!(row.contains(";0,5000;90,0000;1;"), "{row}");
         assert!(row.contains(";bug ui;"), "{row}");
         assert!(tasks_csv(&[task], ',').contains(",0.5000,90.0000,1,"));
+    }
+
+    #[test]
+    fn csv_de_tarefas_nao_deixa_a_planilha_ler_texto_como_formula() {
+        let task: Task = serde_json::from_value(serde_json::json!({
+            "id": "11111111-2222-3333-4444-555555555555", "agent": "codex",
+            "prompt": "- corrigir o login\n- rodar os testes", "role": "=HYPERLINK(\"http://x\")",
+            "cwd": "/p", "status": "completed", "created_at": "2026-11-24T00:00:00Z", "started_at": null,
+            "finished_at": null, "exit_code": 0, "session_id": null, "cost_usd": null, "summary": null,
+            "retry_of": null, "labels": ["+urgente"]
+        }))
+        .unwrap();
+        let row = tasks_csv(&[task], ';');
+        assert!(row.contains(";\"'- corrigir o login\n- rodar os testes\";"), "{row}");
+        assert!(row.contains(";\"'=HYPERLINK(\"\"http://x\"\")\";"), "{row}");
+        assert!(row.contains(";'+urgente;"), "{row}");
     }
 }

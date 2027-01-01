@@ -86,7 +86,15 @@ async fn daemon() -> Daemon {
         .route("/api/tasks/{id}/cancel", post(|| async { StatusCode::ACCEPTED }))
         .route("/api/tasks/{id}/start-now", post(|| async { StatusCode::ACCEPTED }))
         .route("/api/tasks/{id}/messages", post(|| async { Json(task(ID, "running")) }))
-        .route("/api/tasks/{id}/retry", post(|| async { Json(task(NEW, "queued")) }));
+        .route("/api/tasks/{id}/retry", post(|| async { Json(task(NEW, "queued")) }))
+        .route("/api/health", get(|| async { Json(json!({ "ok": true })) }))
+        .route("/api/connections", get(|| async {
+            Json(json!([{
+                "name": "docs", "transport": { "kind": "http", "url": "http://127.0.0.1:1/mcp" },
+                "created_at": "2026-11-24T10:00:00Z", "updated_at": "2026-11-24T10:00:00Z",
+            }]))
+        }))
+        .route("/api/connections/test", post(|| async { Json(json!({ "ok": false, "error": "sem resposta" })) }));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap().to_string();
     tokio::spawn(async { axum::serve(listener, app).await.unwrap() });
@@ -153,6 +161,16 @@ async fn os_oito_comandos_saem_em_json() {
     let all: Vec<u64> = (1..=10).collect();
     assert_eq!(av.seqs(&["send", ID, "oi", "-f", "--json"]).await, all);
     assert_eq!(av.seqs(&["retry", ID, "-f", "--json"]).await, all);
+}
+
+/// Um script confia no código de saída: a conexão que não responde falha com e sem `--json`.
+#[tokio::test(flavor = "multi_thread")]
+async fn teste_de_conexao_que_falha_sai_com_erro_tambem_em_json() {
+    let av = daemon().await;
+    let output = av.av(&["connections", "test", "docs", "--json"]).await;
+    assert_eq!(output.status.code(), Some(1), "{}", String::from_utf8_lossy(&output.stdout));
+    assert_eq!(serde_json::from_slice::<Value>(&output.stdout).unwrap()["error"], "sem resposta");
+    assert_eq!(av.av(&["connections", "test", "docs"]).await.status.code(), Some(1));
 }
 
 #[tokio::test(flavor = "multi_thread")]

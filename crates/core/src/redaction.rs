@@ -102,6 +102,9 @@ fn token_at(chars: &[char], i: usize) -> Option<usize> {
     } else if starts("xapp-") {
         // `xapp-1-A0…`; `xapp-symbolic-icons` é um pacote.
         body.get(5).is_some_and(char::is_ascii_digit)
+    } else if starts("pypi-") {
+        // Os tokens do PyPI são `pypi-AgE…`; `pypi-proxy/simple` é o caminho de um espelho.
+        starts("pypi-AgE")
     } else if starts("eyJ") {
         // JWT: três partes. Só o começo é um JSON qualquer em base64.
         body.iter().filter(|c| **c == '.').count() >= 2
@@ -138,6 +141,16 @@ fn is_variable(value: &str) -> bool {
             || rest.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
                 && rest.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':' | '.' | '>' | '[' | ']' | ')'))
     })
+}
+
+/// Ler uma variável de ambiente no código (`process.env.TOKEN`, `os.environ["TOKEN"]`) não mostra o segredo.
+const ENV_READS: &[&str] = &["process.env.", "process.env[", "import.meta.env.", "Deno.env.", "os.environ[", "os.environ.", "ENV["];
+
+/// Entre aspas, um nome de tipo (`typeof token === "undefined"`) ou uma regra de campo do Laravel
+/// (`'password' => 'required|min:8'`), que não são o segredo.
+fn is_label(value: &str) -> bool {
+    const WORDS: &[&str] = &["string", "boolean", "number", "unknown", "object", "undefined", "function", "hashed", "encrypted", "required"];
+    WORDS.contains(&value.to_ascii_lowercase().as_str()) || ["required|", "nullable|", "sometimes|"].iter().any(|rule| value.starts_with(rule))
 }
 
 /// Código no lugar do valor, sempre sem aspas: um tipo (`token: String`) ou uma chamada (`token = getToken()`). `spaced`: há
@@ -183,6 +196,14 @@ fn assignment_at(chars: &[char], i: usize) -> Option<(usize, usize)> {
     let quoted_name = chars[name_end..j].iter().any(|c| matches!(c, '"' | '\''));
     let mut spaced = chars[j - 1] == ' ';
     j += 1;
+    // `=>`, `:=` e `==` antes de um valor entre aspas (Ruby, PHP, Go). Sem aspas, o que vem depois é código.
+    let mut after_operator = j;
+    skip(&mut after_operator, &['=', '>']);
+    let mut value_at = after_operator;
+    skip(&mut value_at, &[' ', '\\']);
+    if chars.get(value_at).is_some_and(|c| matches!(c, '"' | '\'')) {
+        j = after_operator;
+    }
     spaced |= chars.get(j) == Some(&' ');
     skip(&mut j, &[' ', '\\']);
     let quote = chars.get(j).copied().filter(|c| matches!(c, '"' | '\''));
@@ -195,8 +216,12 @@ fn assignment_at(chars: &[char], i: usize) -> Option<(usize, usize)> {
         return None;
     }
     // `Authorization: Bearer xyz`: o segredo é a palavra depois do esquema.
-    let scheme: String = chars[j.min(chars.len())..chars.len().min(j + 7)].iter().collect::<String>().to_lowercase();
-    let schemes: &[&str] = if *key == "authorization" { &["bearer ", "basic ", "token "] } else { &["bearer ", "basic "] };
+    let scheme: String = chars[j.min(chars.len())..chars.len().min(j + 9)].iter().collect::<String>().to_lowercase();
+    let schemes: &[&str] = if *key == "authorization" {
+        &["bearer ", "basic ", "token ", "apikey ", "api-key ", "key ", "bot ", "ssws ", "splunk ", "geniekey ", "oauth "]
+    } else {
+        &["bearer ", "basic "]
+    };
     if let Some(name) = schemes.iter().find(|name| scheme.starts_with(**name)) {
         j += name.len();
         skip(&mut j, &[' ']);
@@ -216,7 +241,8 @@ fn assignment_at(chars: &[char], i: usize) -> Option<(usize, usize)> {
     let value: String = chars[start..end].iter().collect();
     // Um texto já filtrado passa de novo sem mudar.
     let filtered = chars[start..].iter().take(REDACTED.chars().count()).copied().eq(REDACTED.chars());
-    let reference = filtered || is_variable(&value) || (quote.is_none() && is_code(&value, &chars[start..], typed, spaced)) || value.starts_with('<') || value == "null" || value == "true" || value == "false";
+    let code = |value: &str| is_code(value, &chars[start..], typed, spaced) || ENV_READS.iter().any(|read| value.starts_with(read));
+    let reference = filtered || is_variable(&value) || (quote.is_none() && code(&value)) || (quote.is_some() && is_label(&value)) || value.starts_with('<') || value == "null" || value == "true" || value == "false";
     (end - start >= 6 && !reference).then_some((start, end))
 }
 
@@ -312,6 +338,46 @@ mod tests {
     }
 
     #[test]
+    fn filtro_esconde_a_credencial_depois_de_qualquer_esquema_do_authorization() {
+        for scheme in ["ApiKey", "Api-Key", "Key", "Bot", "SSWS", "Splunk", "GenieKey", "OAuth"] {
+            let clean = redact(&format!("Authorization: {scheme} MTk4NjIyNDgzNDcxOTI1MjQ4 fim"));
+            assert_eq!(clean, format!("Authorization: {scheme} [segredo removido] fim"));
+            assert_eq!(redact(&clean), clean, "filtrar de novo não muda");
+        }
+    }
+
+    #[test]
+    fn filtro_pega_o_valor_depois_de_seta_ou_dois_pontos_e_igual() {
+        for (text, clean) in [
+            (r#"'password' => 'hunter2hunter',"#, r#"'password' => '[segredo removido]',"#),
+            (r#"{"password"=>"hunter2hunter"}"#, r#"{"password"=>"[segredo removido]"}"#),
+            (r#"password := "hunter2hunter""#, r#"password := "[segredo removido]""#),
+            (r#"if password == "hunter2hunter" {"#, r#"if password == "[segredo removido]" {"#),
+        ] {
+            assert_eq!(redact(text), clean);
+            assert_eq!(redact(clean), clean, "filtrar de novo não muda");
+        }
+        // Sem aspas, o que vem depois da seta é código.
+        for text in ["password => password.length > 0", "token := os.Getenv(name)", "token == expected"] {
+            assert_eq!(redact(text), text);
+        }
+    }
+
+    #[test]
+    fn filtro_deixa_nome_de_tipo_regra_e_endereco_que_parecem_segredo() {
+        for text in [
+            r#"if (typeof token === "undefined") {"#,
+            r#"typeof password === "string""#,
+            "'password' => 'hashed',",
+            "'password' => 'required|min:8',",
+            "https://nexus.corp/repository/pypi-proxy/simple",
+        ] {
+            assert_eq!(redact(text), text);
+        }
+        assert_eq!(redact("usa pypi-AgEIcHlwaS5vcmcCJGI0ZjE4 aqui"), "usa [segredo removido] aqui");
+    }
+
+    #[test]
     fn filtro_conhece_os_tokens_de_outros_servicos() {
         for prefix in ["rk_test_", "whsec_", "gsk_", "glrt-", "dckr_pat_", "dop_v1_", "lin_api_", "shpat_", "tskey-", "ATATT3", "xapp-"] {
             assert_eq!(redact(&format!("usa {prefix}0123456789abcdef aqui")), "usa [segredo removido] aqui", "{prefix}");
@@ -335,6 +401,21 @@ mod tests {
         ] {
             assert_eq!(redact(text), text);
         }
+    }
+
+    #[test]
+    fn filtro_deixa_a_leitura_de_variavel_de_ambiente_no_codigo() {
+        for text in [
+            "const token = process.env.GITHUB_TOKEN;",
+            r#"apiKey: process.env["API_KEY"],"#,
+            "const password = import.meta.env.VITE_PASSWORD",
+            r#"token = os.environ["GITHUB_TOKEN"]"#,
+            r#"password = ENV["DB_PASSWORD"]"#,
+        ] {
+            assert_eq!(redact(text), text);
+        }
+        // Um literal de reserva ao lado continua sendo tratado como antes.
+        assert_eq!(redact("token = segredo123456"), "token = [segredo removido]");
     }
 
     #[test]

@@ -19,6 +19,8 @@ enum Reply {
     Drop,
     /// Responde e manda um quadro do screencast.
     Frame(String),
+    /// O `result` escrito à mão, como o Chrome o manda, quando um `Value` não o representa.
+    Raw(&'static str),
 }
 
 struct Fake {
@@ -142,6 +144,7 @@ fn serve(mut stream: TcpStream, log: &Mutex<Vec<(String, Value)>>, state: &State
                 send(json!({ "id": asked["id"], "result": {} }));
                 send(json!({ "method": "Page.screencastFrame", "params": { "data": data, "sessionId": 1, "metadata": { "deviceWidth": 700, "deviceHeight": 400 } } }));
             }
+            Reply::Raw(result) => socket.send(Message::text(format!(r#"{{"id":{},"result":{result}}}"#, asked["id"]))).unwrap(),
         }
     }
 }
@@ -185,6 +188,14 @@ fn um_dialogo_da_pagina_e_dispensado_e_contado_ao_agent() {
     let reply = fake.call(&[("click", json!({ "x": 1, "y": 2 }))]).remove(0);
     assert_eq!(reply["structuredContent"]["dismissed_dialog"], "Apagar tudo?", "{reply}");
     assert_eq!(fake.params("Page.handleJavaScriptDialog"), [json!({ "accept": false })]);
+}
+
+#[test]
+fn um_texto_cortado_no_meio_de_um_emoji_nao_perde_a_resposta() {
+    // `page.js` corta por unidade UTF-16: a metade que sobra chega como `\ud83d`. A barra escrita na página continua sendo barra.
+    let fake = Fake::start(|method, _| (method == "Runtime.evaluate").then_some(Reply::Raw(r#"{"result":{"value":{"text":"oi \ud83d \\ud83d \ud83d\ude00"}}}"#)));
+    let reply = fake.call(&[("read_page", json!({}))]).remove(0);
+    assert_eq!(reply["structuredContent"]["text"], "oi \u{fffd} \\ud83d \u{1f600}", "{reply}");
 }
 
 #[test]

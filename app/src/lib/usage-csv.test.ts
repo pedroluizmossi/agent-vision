@@ -33,6 +33,13 @@ test("escapa aspas, separador e quebra de linha segundo a RFC 4180", () => {
   expect(toCsv([["a", 1.5], ["b", 2]], "semicolon")).toBe(`${CSV_BOM}a;1,5\r\nb;2\r\n`);
 });
 
+test("o texto que a planilha leria como fórmula sai marcado como texto, e o número não", () => {
+  expect(csvCell("=HYPERLINK(\"http://x\")", "comma")).toBe(`"'=HYPERLINK(""http://x"")"`);
+  for (const text of ["+1", "-item", "@soma", " =1+1", "\tx"]) expect(csvCell(text, "comma")).toBe(`'${text}`);
+  expect(csvCell(-2.5, "semicolon")).toBe("-2,5");
+  expect(csvCell("a = b", "comma")).toBe("a = b");
+});
+
 test("por dia soma dia × grupo dentro do período e traduz grupos especiais", () => {
   const rows = [
     row("2026-11-24", "/p/app", 2),

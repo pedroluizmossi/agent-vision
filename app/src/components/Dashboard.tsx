@@ -689,7 +689,7 @@ function AgentPerformance() {
         <Link to="/usage" search={(s) => s} className="text-muted-fg text-xs no-underline hover:underline">{t("home.analysis")}</Link>
       </div>
       <p className="text-muted-fg mt-0.5 text-xs">{t("home.perf.hint", { count: PERF_DAYS })}</p>
-      {usage.isError ? (
+      {usage.isLoadingError ? (
         <p role="alert" className="text-failed mt-2 text-sm">
           {t("usage.error")}
         </p>

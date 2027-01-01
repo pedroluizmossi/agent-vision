@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { isIdle, type Attachment, type Autonomy, type Task, type TaskEvent } from "@/api";
+import type { MessageAuthor } from "@/bindings/core";
 import { agentStartup } from "./agent-startup";
 import { useAnswerQuestion, useSendMessage, useTaskPartialMode } from "@/lib/daemon";
 import { isCommand } from "@/lib/slash-commands";
@@ -80,6 +81,24 @@ export function answeredAsChosen(
 export interface LastRequest {
   text: string;
   attachments: Attachment[];
+  /** De quem é e o `seq` dele, se não foi o usuário que o escreveu: repetido, ele continua sendo de quem era. */
+  resend?: Resend;
+}
+
+/**
+ * A mensagem do assistente ou de um bot que a conversa acabou de tirar ao voltar até ela, com o texto dela no campo: mandada
+ * sem edição, ela continua de quem a escreveu.
+ */
+export function rewoundMessage(events: readonly TaskEvent[] | undefined): { text: string; resend: Resend } | null {
+  const back = events?.findLast((event) => event.type === "rewound" || event.type === "user_message");
+  if (back?.type !== "rewound") return null;
+  const said = events!.find((event) => event.seq === back.to);
+  return said?.type === "user_message" && said.author ? { text: said.text, resend: { seq: said.seq, author: said.author } } : null;
+}
+
+export interface Resend {
+  seq: number;
+  author: MessageAuthor;
 }
 
 /**
@@ -139,10 +158,10 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
     sending: send.isPending || answer.isPending,
     /**
      * `question`: o número da pergunta registrada que esta mensagem responde. `decorate` junta ao texto o que acompanha a mensagem
-     * (a tela atual), menos num comando, na resposta a uma pergunta e na que já leva a tela em que foi escrita.
+     * (a tela atual), menos num comando, na resposta a uma pergunta, numa repetida de outro autor e na que já leva a tela em que foi escrita.
      */
-    send: async (written: string, attachments: Attachment[] = [], options: TurnOptions = {}, question?: number, decorate?: (text: string) => string) => {
-      const bare = question != null || written.trimStart().startsWith("/") || !!splitScreen(splitCommandResults(written).text).screen;
+    send: async (written: string, attachments: Attachment[] = [], options: TurnOptions = {}, question?: number, resend?: Resend, decorate?: (text: string) => string) => {
+      const bare = question != null || !!resend || written.trimStart().startsWith("/") || !!splitScreen(splitCommandResults(written).text).screen;
       const line = bare ? null : held.take(written);
       const text = line ? withScreen(written, line) : bare || !decorate ? written : decorate(written);
       if (!running) {
@@ -156,6 +175,7 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
             metadata: {
               at: new Date().toISOString(),
               ...(attachments.length ? { attachments } : {}),
+              ...(resend && { author: resend.author }),
             },
           } as TranscriptMessage,
         });
@@ -165,6 +185,7 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
           id: task.id,
           text,
           ...(attachments.length ? { attachments: attachments.map((a) => a.name) } : {}),
+          ...(resend && { resend: resend.seq }),
           // Na fila só o esforço vai com a mensagem.
           ...(running ? (options.effort === undefined ? {} : { effort: options.effort }) : options),
           // Um comando da CLI só vale como mensagem própria: no meio do turno ele seria só texto.
@@ -184,5 +205,12 @@ export function useTaskChat(task: Task, events: TaskEvent[]) {
 function lastUserRequest(messages: ReadonlyArray<TranscriptMessage>): LastRequest | null {
   const last = messages.findLast((m) => m.role === "user");
   if (!last) return null;
-  return { text: messageText(last), attachments: metadataOf(last)?.attachments ?? [] };
+  const meta = metadataOf(last);
+  // O id é `u-<seq>`.
+  const seq = Number(last.id.slice(2));
+  return {
+    text: messageText(last),
+    attachments: meta?.attachments ?? [],
+    ...(meta?.author && Number.isInteger(seq) && { resend: { seq, author: meta.author } }),
+  };
 }

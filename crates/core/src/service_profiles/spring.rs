@@ -354,25 +354,38 @@ fn port_value(value: &str) -> Option<u16> {
     value.parse::<u16>().ok().filter(|port| *port != 0)
 }
 
+/// O valor que só o Spring sabe ler (com escape, ou em várias linhas): conta como dinâmico, igual a um `${...}`, e só
+/// deixa a URL em branco se for de uma chave que muda o endereço.
+const DYNAMIC: &str = "$";
+
 fn properties(text: &str) -> Option<HashMap<String, String>> {
     let mut values = HashMap::new();
-    for line in text.lines().map(str::trim) {
+    let mut lines = text.lines().map(str::trim);
+    // A linha que termina num número ímpar de `\\` continua na de baixo.
+    let continues = |line: &str| (line.len() - line.trim_end_matches('\\').len()) % 2 == 1;
+    while let Some(line) = lines.next() {
         if line.is_empty() || line.starts_with(['#', '!']) {
             if matches!(line, "#---" | "!---") {
                 return None;
             }
             continue;
         }
-        if line.contains('\\') {
-            return None;
+        let escaped = line.contains('\\');
+        let mut line = line.to_owned();
+        while continues(&line) {
+            line.pop();
+            line.push_str(lines.next().unwrap_or_default());
         }
         let at = line.find(|ch: char| ch.is_ascii_whitespace() || ch == '=' || ch == ':');
-        let (key, value) = at.map_or((line, ""), |at| {
+        let (key, value) = at.map_or((line.as_str(), ""), |at| {
             let (key, tail) = line.split_at(at);
             let tail = tail.trim_start();
             (key, tail.strip_prefix(['=', ':']).unwrap_or(tail).trim())
         });
-        values.insert(key.to_owned(), value.to_owned());
+        if key.contains('\\') {
+            return None;
+        }
+        values.insert(key.to_owned(), if escaped { DYNAMIC } else { value }.to_owned());
     }
     Some(values)
 }
@@ -383,6 +396,8 @@ fn yaml_scalars(text: &str) -> Option<HashMap<String, String>> {
     let mut parents = Vec::new();
     let mut first = true;
     let mut list: Option<usize> = None;
+    // Estas listas trazem outros arquivos, que podem mudar tudo.
+    let brings_files = |path: &str| matches!(path, "spring.config.import" | "spring.profiles" | "spring.profiles.include" | "spring.profiles.active");
     let is_item = |line: &str| line == "-" || line.starts_with("- ");
     for raw in text.lines() {
         let line = raw.trim();
@@ -395,8 +410,8 @@ fn yaml_scalars(text: &str) -> Option<HashMap<String, String>> {
         }
         first = false;
         let indent = raw.len() - raw.trim_start().len();
-        // Listas (`include:\n  - health`, rotas do gateway) não mudam nenhum escalar: os itens e o que vem
-        // recuado dentro deles ficam de fora, em vez de invalidar o arquivo inteiro.
+        // Listas (`include:\n  - health`, rotas do gateway) e textos em bloco (`|`, `>`) não mudam nenhum outro escalar:
+        // o que vem recuado dentro deles fica de fora, em vez de invalidar o arquivo inteiro.
         if let Some(at) = list {
             if indent > at || (indent == at && is_item(line)) {
                 continue;
@@ -404,18 +419,20 @@ fn yaml_scalars(text: &str) -> Option<HashMap<String, String>> {
             list = None;
         }
         if is_item(line) {
-            // Estas listas trazem outros arquivos, que podem mudar tudo.
             let path = parents.iter().map(|(_, key)| *key).collect::<Vec<_>>().join(".");
-            if matches!(path.as_str(), "spring.config.import" | "spring.profiles.include" | "spring.profiles.active") {
+            if brings_files(&path) {
                 return None;
             }
             list = Some(indent);
             continue;
         }
         let (key, value) = line.split_once(':')?;
-        if key.is_empty() || !key.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')) {
+        // `"[org.springframework]": DEBUG` é chave de um mapa do usuário: com um nome que nenhuma regra daqui lê.
+        let key = key.trim_matches(['"', '\'']);
+        if key.is_empty() {
             return None;
         }
+        let key = if key.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')) { key } else { "?" };
         while parents.last().is_some_and(|(level, _)| *level >= indent) {
             parents.pop();
         }
@@ -424,18 +441,46 @@ fn yaml_scalars(text: &str) -> Option<HashMap<String, String>> {
             parents.push((indent, key));
             continue;
         }
-        if value.starts_with(['{', '[', '>', '|', '&', '*', '!']) {
+        if value.starts_with(['&', '*', '!']) {
             return None;
         }
         let mut path: Vec<_> = parents.iter().map(|(_, key)| *key).collect();
         path.push(key);
         let path = path.join(".");
-        if path == "spring.config.activate.on-profile" || path == "spring.profiles" {
+        if path == "spring.config.activate.on-profile" {
             return None;
+        }
+        // Lista ou mapa na mesma linha: só o que fecha nela, e o mapa fora do que muda o endereço.
+        if value.starts_with('[') {
+            if !value.ends_with(']') || brings_files(&path) {
+                return None;
+            }
+            continue;
+        }
+        if value.starts_with('{') {
+            if !value.ends_with('}') || changes_address(&path) {
+                return None;
+            }
+            continue;
+        }
+        if path == "spring.profiles" {
+            return None;
+        }
+        if value.starts_with(['|', '>']) {
+            list = Some(indent);
+            values.insert(path, DYNAMIC.to_owned());
+            continue;
         }
         values.insert(path, value.trim_matches(['"', '\'']).to_owned());
     }
     Some(values)
+}
+
+/// A chave pode mudar a porta, o SSL ou o caminho, ou trazer outro arquivo de configuração.
+fn changes_address(path: &str) -> bool {
+    let path = relaxed(path);
+    let within = |prefix: &str| path.strip_prefix(prefix).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
+    path == "spring" || ["server", "management", "spring.profiles", "spring.config", "spring.webflux"].into_iter().any(within)
 }
 
 /// Nome legível, sem caracteres de controle.
@@ -726,6 +771,42 @@ mod tests {
         assert!(!values.keys().any(|k| k.contains("include.")));
     }
     use crate::service_profiles::suggestions_posix as suggestions;
+
+    #[test]
+    fn saude_nao_some_por_configuracao_que_nao_muda_o_endereco() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(root, "pom.xml", BOOT_POM);
+        let url = Some("http://localhost:8181/actuator/health");
+        for (name, text) in [
+            ("yml", "server:\n  port: 8181\nmanagement:\n  endpoints:\n    web:\n      exposure:\n        include: [health, info]\n"),
+            ("yml", "jwt:\n  public-key: |\n    -----BEGIN PUBLIC KEY-----\n    MIIBIjANBgkqh\n\n    -----END PUBLIC KEY-----\nserver:\n  port: 8181\n"),
+            ("yml", "app:\n  message: >-\n    uma frase: com dois pontos\n    e outra\nserver:\n  port: 8181\n"),
+            ("yml", "logging:\n  level:\n    \"[org.springframework]\": DEBUG\n    'org.hibernate.SQL': DEBUG\nserver:\n  \"port\": 8181\n"),
+            ("properties", "server.port=8181\nfile.upload-dir=C:\\\\dados\\\\envios\n"),
+            ("properties", "app.message=primeira \\\n  server.port=1\\\n  fim\nserver.port=8181\n"),
+        ] {
+            let path = format!("src/main/resources/application.{name}");
+            write(root, &path, text);
+            assert_eq!(brief(root)[0].3.as_deref(), url, "{text}");
+            fs::remove_file(root.join(path)).unwrap();
+        }
+        // O que pode mudar o endereço continua deixando a URL em branco.
+        for (name, text) in [
+            ("yml", "server: {port: 8181}\n"),
+            ("yml", "server:\n  port: >-\n    8181\n"),
+            ("yml", "spring:\n  config:\n    import: [optional:file:./dev.yml]\n"),
+            ("yml", "spring:\n  profiles:\n    include: [comum]\n"),
+            ("yml", "app:\n  lista: [a,\n    b]\nserver:\n  port: 8181\n"),
+            ("properties", "server.port=81\\\n81\n"),
+            ("properties", "server.servlet.context-path=\\u002fapi\n"),
+        ] {
+            let path = format!("src/main/resources/application.{name}");
+            write(root, &path, text);
+            assert_eq!(brief(root)[0].3, None, "{text}");
+            fs::remove_file(root.join(path)).unwrap();
+        }
+    }
 
     const BOOT_POM: &str = r#"<project>
   <parent><artifactId>spring-boot-starter-parent</artifactId></parent>

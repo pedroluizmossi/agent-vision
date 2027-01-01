@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { GlobeIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
+import { toast } from "@ui-sdk/react/toast";
 import { shortUrl } from "@/lib/browser-address";
 import { callBrowser, HISTORY_KEY, useBrowserHistory } from "@/lib/browser-plugin";
 import { cx } from "@/lib/cx";
@@ -24,6 +25,7 @@ export function StartPage({ pluginId, onGo }: { pluginId: string; onGo: (url: st
   const client = useQueryClient();
   const clear = useMutation({
     mutationFn: () => callBrowser(pluginId, "app_history_clear"),
+    onError: (error) => toast.error(t("nativeBrowser.clearError", { error: error.message })),
     onSettled: () => client.invalidateQueries({ queryKey: HISTORY_KEY }),
   });
   return (

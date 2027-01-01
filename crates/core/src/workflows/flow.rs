@@ -700,7 +700,9 @@ pub fn reduce(
         }
         ReduceOp::Template => {
             let text = step.template.as_deref().unwrap_or_default();
-            Value::String(Template::parse(text).map_err(|e| e.message)?.render(ctx).map_err(|e| e.to_string())?)
+            // Sem as marcas `<data>`: o resultado é um valor (comparado num `when`, mostrado num `confirm`, mandado a um
+            // plugin). O passo que o cita num pedido é quem o marca como dado.
+            Value::String(Template::parse(text).map_err(|e| e.message)?.render_raw(ctx).map_err(|e| e.to_string())?)
         }
         ReduceOp::Filter => {
             let condition = Condition::parse(step.filter.as_deref().unwrap_or_default()).map_err(|e| e.message)?;
@@ -870,6 +872,11 @@ mod tests {
         assert_eq!(
             run(ReduceOp::Template, vec![], |s| s.template = Some("modo {{ inputs.modo }}".into())),
             Ok(json!("modo rapido"))
+        );
+        // O texto montado é um valor, não um pedido: as marcas `<data>` entram só quando outro passo o cita.
+        assert_eq!(
+            run(ReduceOp::Template, vec![], |s| s.template = Some("risco {{ steps.rev.outputs.risco }}".into())),
+            Ok(json!("risco alto"))
         );
         assert_eq!(run(ReduceOp::Filter, list.clone(), |s| s.filter = Some("item.n > 1".into())), Ok(json!([{"n": 2, "b": "y"}])));
         assert_eq!(

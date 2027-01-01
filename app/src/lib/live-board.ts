@@ -1,9 +1,10 @@
 import { isSettled, type ActiveSession, type AgentKind, type CliSubagent, type CommsTree, type Task } from "@/api";
 import type { CommsReview } from "@/bindings/core";
-import { buildCommsTree, commsFlow, nodeKey, sortMessages, USER_KEY, type CommsFlowCard, type CommsFlowTalk } from "@/lib/comms";
+import { buildCommsTree, commsFlow, nodeKey, sideTalks, sortMessages, USER_KEY, type CommsFlowCard, type CommsFlowTalk } from "@/lib/comms";
 import { byStart } from "@/lib/live";
 import { taskName } from "@/lib/task-name";
 import { openQuestions } from "@/lib/asked-question";
+import { sameSize, type Grow } from "@/lib/live-chats";
 import { attentionSections, type AttentionSections } from "@/lib/attention";
 
 /** Uma equipe em andamento: quem começou e, embaixo, o que foi delegado, com a profundidade de cada um. */
@@ -70,16 +71,25 @@ export function foldDone(members: LiveTeam["members"], open: boolean): { members
 }
 
 /**
+ * As conversas de lado entre os cartões à vista, de equipes iguais ou diferentes. A mensagem entre duas árvores está nas
+ * duas com o mesmo id, e conta uma vez.
+ */
+export function liveTalks(cards: readonly Pick<CommsFlowCard, "key" | "parent">[], trees: Iterable<CommsTree>): CommsFlowTalk[] {
+  const messages = new Map([...trees].flatMap((tree) => tree.messages.map((message) => [message.id, message])));
+  // Quem está solto na tela (o que terminou agora) também é do usuário: a conversa dos dois não é de lado.
+  return sideTalks(sortMessages([...messages.values()]), new Map(cards.map(({ key, parent }) => [key, key === USER_KEY ? null : parent ?? USER_KEY])));
+}
+
+/**
  * Todas as equipes num fluxo só, com o usuário no topo. `trees` traz a comunicação de cada raiz, de onde saem os pedidos,
  * as conversas de lado e as revisões; enquanto ela não chega, os cartões já aparecem com o que a tarefa diz. Os terminados
- * de uma equipe viram um cartão só, a não ser nas de `folds.open`.
+ * de uma equipe viram um cartão só, a não ser nas de `folds.open`. `others` são os outros cartões da tela, para as conversas com eles.
  */
-export function liveFlow(teams: readonly LiveTeam[], trees: ReadonlyMap<string, CommsTree>, folds: { open: ReadonlySet<string>; label: (done: number, failed: number) => string }): ReturnType<typeof commsFlow> & { reviews: CommsReview[] } {
+export function liveFlow(teams: readonly LiveTeam[], trees: ReadonlyMap<string, CommsTree>, folds: { open: ReadonlySet<string>; label: (done: number, failed: number) => string }, others: readonly CommsFlowCard[] = []): ReturnType<typeof commsFlow> & { reviews: CommsReview[] } {
   const key = (task: Pick<Task, "id">) => nodeKey({ kind: "task", id: task.id });
   const user: CommsFlowCard = { key: USER_KEY, node: null, name: null, parent: null, depth: 0, count: 0, rounds: 0, ask: null, answer: null };
   const cards = [user];
   const blank = { ...user };
-  const talks: CommsFlowTalk[] = [];
   const reviews: CommsReview[] = [];
   for (const { root, members: all } of teams) {
     const { members, done } = foldDone(all, folds.open.has(root.id));
@@ -101,21 +111,24 @@ export function liveFlow(teams: readonly LiveTeam[], trees: ReadonlyMap<string, 
       cards.push({ ...blank, key: `${DONE_KEY}${root.id}`, name: root.id, parent: key(root), depth: 2, note: folds.label(done.length - failed, failed), folded: done });
     }
     user.count += known.get(USER_KEY)?.count ?? 0;
-    talks.push(...(flow?.talks ?? []).filter((talk) => here.has(talk.from) && here.has(talk.to)));
     reviews.push(...(tree?.reviews ?? []));
   }
-  return { cards, talks, reviews };
+  return { cards, talks: liveTalks([...cards, ...others], trees.values()), reviews };
 }
 
 type Spot = { x: number; y: number };
 
-/** As posições do canvas: as equipes como no organograma e, embaixo de tudo, a fileira do que terminou agora. */
-export function canvasPositions(main: ReadonlyMap<string, Spot>, zone: readonly Pick<CommsFlowCard, "key">[], column: number, row: number): { at: Map<string, Spot>; label: Spot } {
+/** As posições do canvas: as equipes como no organograma e, embaixo de tudo, a fileira do que terminou agora. `grow`: os cartões com o mini chat aberto. */
+export function canvasPositions(main: ReadonlyMap<string, Spot>, zone: readonly Pick<CommsFlowCard, "key">[], column: number, row: number, grow: Grow = sameSize): { at: Map<string, Spot>; label: Spot } {
   const spots = [...main.values()];
   const x = Math.min(0, ...spots.map((spot) => spot.x));
-  const y = Math.max(0, ...spots.map((spot) => spot.y)) + row + 40;
+  const y = Math.max(0, ...[...main].map(([key, spot]) => spot.y + grow(key).h)) + row + 40;
   const at = new Map(main);
-  zone.forEach((card, i) => at.set(card.key, { x: x + i * column, y }));
+  let next = x;
+  for (const card of zone) {
+    at.set(card.key, { x: next, y });
+    next += column + grow(card.key).w;
+  }
   return { at, label: { x, y: y - 32 } };
 }
 

@@ -1,6 +1,6 @@
 // O texto do agent e o cartão do resultado.
 
-import { useContext, useEffect, useState } from "react";
+import { memo, useContext, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckCircle2Icon, XCircleIcon } from "lucide-react";
 import { cx } from "@/lib/cx";
@@ -44,7 +44,7 @@ function AgentText(props: { text: string; live?: boolean; caret?: boolean; arriv
 }
 
 /** Um texto do agent; o mesmo componente serve à resposta ao vivo e ao texto gravado que a substitui. */
-export function TextPart({ text, live, caret, busy }: { text: string; live: boolean; caret: boolean; busy: boolean }) {
+export const TextPart = memo(function TextPart({ text, live, caret, busy }: { text: string; live: boolean; caret: boolean; busy: boolean }) {
   // Uma parte já recebida só anima na entrada. O Streamdown bloqueia as ações e segue a rolagem
   // dos blocos enquanto isAnimating vale, inclusive quando já não chega texto.
   const [entered, setEntered] = useState(false);
@@ -58,4 +58,4 @@ export function TextPart({ text, live, caret, busy }: { text: string; live: bool
       <MessageMenu text={busy ? text : panelsAsText(text)}><AgentText text={text} live={live && (busy || !entered)} caret={caret} arriving={busy} /></MessageMenu>
     </div>
   );
-}
+});

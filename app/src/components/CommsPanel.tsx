@@ -496,9 +496,10 @@ function MessageItem({ message, names, short, continued }: {
             message.status === "failed" && "border-failed/60",
           )}
         >
-          {(message.handback || message.tag || message.confidence !== "exact") && (
+          {(message.handback || message.tag || message.author?.approved || message.confidence !== "exact") && (
             <div className="flex flex-wrap items-center gap-1.5">
               {message.tag && <MessageTagChip tag={message.tag} />}
+              {message.author?.approved && <Tag className="text-muted-fg">{t("transcript.author.approved")}</Tag>}
               {message.handback && (
                 <Tag className="text-completed border-completed/40" title={t("comms.handbackHint")}>
                   <FileCheckIcon aria-hidden className="size-3" /> {t("comms.handback")}

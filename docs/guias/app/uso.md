@@ -78,6 +78,9 @@ falhas, às que falharam). Se a coluna da ordem sai da tabela (**Sessões** não
 O separador segue o idioma (`;` e vírgula decimal em português, `,` e ponto em inglês) e pode ser
 trocado no próprio menu.
 
+O texto que começa por `=`, `+`, `-` ou `@` sai com um apóstrofo na frente, para a planilha não o ler como fórmula. Vale
+também para o CSV da tabela de tarefas.
+
 Período, agrupamento, métrica e separador ficam no navegador (`av.usage`).
 
 ## Histórico persistente

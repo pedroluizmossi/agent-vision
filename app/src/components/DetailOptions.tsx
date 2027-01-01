@@ -1,14 +1,13 @@
 import { NumericPreference } from "./settings/PreferenceControls";
-import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowDownIcon, ArrowUpIcon, CheckIcon, GripVerticalIcon, Settings2Icon } from "lucide-react";
-import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
+import { Settings2Icon } from "lucide-react";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { Button } from "@ui-sdk/react/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
-import { DETAIL_PRESETS, detailPreset, detailWidth, type DetailSection } from "@/lib/detail-layout";
+import { DETAIL_PRESETS, detailPreset, detailWidth } from "@/lib/detail-layout";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { SETTINGS, resetPatch } from "@/lib/settings-registry";
+import { ReorderList } from "./ReorderList";
 import type { CustomProps } from "./settings/custom";
 
 const labels = {
@@ -20,20 +19,6 @@ export function DetailOptions({ settings, update, label }: Pick<CustomProps, "se
   const { t } = useTranslation();
   const layout = settings.detailLayout;
   const { order, hidden } = layout;
-  const list = useRef<HTMLUListElement>(null);
-  function rowAt(y: number) {
-    const rows = Array.from(list.current?.children ?? []);
-    return rows.findIndex(row => {
-      const rect = row.getBoundingClientRect();
-      return y >= rect.top && y < rect.bottom;
-    });
-  }
-  const [target, setTarget] = useState<DetailSection>();
-  function move(id: DetailSection, index: number) {
-    const next = order.filter(item => item !== id);
-    next.splice(index, 0, id);
-    update({ detailLayout: { ...layout, order: next } });
-  }
   return (
     <div className="flex min-w-0 flex-col gap-3 text-sm">
       <h4 className="font-medium">{label}</h4>
@@ -45,42 +30,7 @@ export function DetailOptions({ settings, update, label }: Pick<CustomProps, "se
             onClick={() => update({ detailLayout: preset })}>{t("details." + key)}</Button>;
         })}
       </div>
-      <ul ref={list} className="divide-line divide-y">
-        {order.map((id, i) => {
-          const name = t(labels[id]);
-          return (
-            <li key={id} className={target === id ? "bg-primary/10 flex items-center" : "flex items-center"}>
-              <span aria-hidden className="text-muted-fg touch-none cursor-grab py-2 pe-2 select-none active:cursor-grabbing"
-                onPointerDown={e => {
-                  if (e.button === 0) e.currentTarget.setPointerCapture(e.pointerId);
-                }}
-                onPointerMove={e => {
-                  if (e.currentTarget.hasPointerCapture(e.pointerId)) setTarget(order[rowAt(e.clientY)]);
-                }}
-                onPointerUp={e => {
-                  const index = rowAt(e.clientY);
-                  if (e.currentTarget.hasPointerCapture(e.pointerId) && index >= 0 && index !== i) move(id, index);
-                }}
-                onLostPointerCapture={() => setTarget(undefined)}>
-                <GripVerticalIcon aria-hidden className="size-4" />
-              </span>
-              <label className="flex flex-1 items-center gap-2">
-                <Checkbox checked={!hidden.includes(id)} onCheckedChange={show => update({
-                  detailLayout: { ...layout, hidden: show ? hidden.filter(item => item !== id) : [...hidden, id] },
-                })}><CheckboxIndicator><CheckIcon aria-hidden /></CheckboxIndicator></Checkbox>
-                {name}
-              </label>
-              {([-1, 1] as const).map(delta => {
-                const Icon = delta < 0 ? ArrowUpIcon : ArrowDownIcon;
-                return <Button key={delta} disabled={!order[i + delta]} aria-label={t(delta < 0 ? "details.up" : "details.down", { name })}
-                  className="text-muted-fg size-7 border-transparent bg-transparent p-0 shadow-none" onClick={() => move(id, i + delta)}>
-                  <Icon aria-hidden />
-                </Button>;
-              })}
-            </li>
-          );
-        })}
-      </ul>
+      <ReorderList order={order} hidden={hidden} nameOf={(id) => t(labels[id])} onChange={(next) => update({ detailLayout: { ...layout, ...next } })} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         {t("details.width")}
         <NumericPreference label={t("details.width")} min={280} max={640} value={settings.detailWidth}

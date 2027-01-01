@@ -1,7 +1,7 @@
 //! Oh My Pi.
 
 use super::*;
-use crate::model::{Autonomy, CompactTrigger, PlanItem, PlanStatus, StopReason};
+use crate::model::{Autonomy, CompactTrigger, PlanItem, PlanStatus, StopReason, ToolPatch};
 
 pub(super) struct Omp;
 
@@ -467,7 +467,11 @@ fn parse_omp(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
             }
         }
         Some("tool_execution_end") => {
-            out.push(tool_result_of(str_field(&v["toolCallId"]), &v["result"], v["isError"] == true, None));
+            let mut result = tool_result_of(str_field(&v["toolCallId"]), &v["result"], v["isError"] == true, None);
+            if let EventKind::ToolResult { patch, is_error: false, .. } = &mut result && v["toolName"] == "edit" {
+                *patch = edit_patch(&v["result"]["details"]);
+            }
+            out.push(result);
             let job = &v["result"]["details"]["async"];
             if job["state"] == "running" && let Some(id) = str_field(&job["jobId"]) {
                 state.jobs.insert(id);
@@ -527,6 +531,27 @@ fn parse_omp(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
     Some(out)
 }
 
+
+/// O diff que o `edit` devolve em `details`: a entrada dele é um patch próprio, de onde o app não tira o que mudou. O de
+/// vários arquivos vem somado, sem dizer de qual é cada linha: fica de fora.
+pub(crate) fn edit_patch(details: &Value) -> Option<ToolPatch> {
+    if details["path"].as_str().is_none() || details["perFileResults"].as_array().is_some_and(|files| files.len() > 1) {
+        return None;
+    }
+    let lines: Vec<String> = details["diff"].as_str()?.lines().map(unnumbered).collect();
+    let count = |sign| u32::try_from(lines.iter().filter(|line| line.starts_with(sign)).count()).unwrap_or(u32::MAX);
+    Some(ToolPatch { added: count('+'), removed: count('-'), diff: truncate(&lines.join("\n")).0 })
+}
+
+/// `-12|texto` → `-texto`: cada linha do diff do Oh My Pi leva o número dela.
+fn unnumbered(line: &str) -> String {
+    let mut chars = line.chars();
+    let Some(sign @ ('+' | '-' | ' ')) = chars.next() else { return line.to_owned() };
+    match chars.as_str().split_once('|') {
+        Some((number, text)) if number.trim().bytes().all(|b| b.is_ascii_digit()) => format!("{sign}{text}"),
+        _ => line.to_owned(),
+    }
+}
 
 /// O plano da ferramenta `todo`: o resultado traz a lista inteira, em fases. O item abandonado sai.
 fn plan(phases: &Value) -> Option<EventKind> {

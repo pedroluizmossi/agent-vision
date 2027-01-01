@@ -106,7 +106,7 @@ export function WorkView({ projectId, q, itemId, onItem }: BoardScreenProps) {
   const flip = useFlip<HTMLDivElement>({ enter: false });
 
   const cards = workCards(index, { projectId, q, period, now }).filter(item => !!projectId || scope.includes(item.project_id));
-  const lanes = workLanes(index, cards, grouping, { projects, projectId, q });
+  const lanes = workLanes(index, cards, grouping, { projects, projectId, q, inScope: scope.includes });
   const byKey = new Map(lanes.map((lane) => [lane.key, lane]));
   const visible = inbox.entries.filter((entry) =>
     (kinds.length === 0 || (entry.item.kind !== null && kinds.includes(entry.item.kind)))

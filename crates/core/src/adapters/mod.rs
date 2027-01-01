@@ -114,7 +114,7 @@ impl Tuning {
 
     /// A invocação com os ajustes, no modo por turno e na sessão viva (`live`).
     pub fn apply(&self, agent: AgentKind, inv: Invocation, live: bool) -> Invocation {
-        let mut inv = if agent == AgentKind::ClaudeCode { claude::with_cache_ttl(inv, self.cache_ttl) } else { inv };
+        let mut inv = if agent == AgentKind::ClaudeCode { claude::with_background_ceiling(claude::with_cache_ttl(inv, self.cache_ttl)) } else { inv };
         if agent == AgentKind::Agy && live {
             // O hub ignora a variável da CLI: o valor herdado também vai pela ponte.
             if let Some(limit) = self.compaction(None, None) {
@@ -217,6 +217,8 @@ pub struct Turn {
     /// `image` da mensagem (ADR 0030); o resto (SVG e AVIF também) vai pelo caminho no fim do prompt (lido pela
     /// ferramenta de leitura da CLI), com a pasta liberada no Claude.
     pub attachments: Vec<Attachment>,
+    /// Quem escreveu a mensagem, se não foi o usuário: vai ao log, e o `Runner` o diz à CLI antes do texto.
+    pub author: Option<crate::model::MessageAuthor>,
     /// Entregas de subtarefas que este turno leva: foi o daemon que o abriu, não o usuário.
     pub deliveries: Vec<crate::model::DeliveryItem>,
     /// Avisos e achados de subtarefas que este turno leva, com ou sem entrega.
@@ -248,6 +250,7 @@ impl Turn {
             message_id: None,
             orchestration: None,
             attachments: Vec::new(),
+            author: None,
             deliveries: Vec::new(),
             notes: Vec::new(),
             watches: Vec::new(),
@@ -568,12 +571,13 @@ fn persona(spec: &TaskSpec, turn: &Turn) -> Option<String> {
     });
     let shared = shared_guide(spec);
     let asking = if turn.subtask { Some(SUBTASK_GUIDE) } else { turn.asks_user.then_some(USER_GUIDE) };
+    let commands = turn.subtask.then(|| live::subtask_commands_guide(spec.agent));
     let images = images_guide(spec, turn);
     let plan = plan_guide(spec, turn);
     let delegating = turn.orchestration.as_ref().is_some_and(|o| o.delegate).then_some(DELEGATE_GUIDE);
     let panels = spec.panels.then_some(crate::panels::GUIDE);
     let parts: Vec<&str> =
-        role.as_deref().into_iter().chain(non_empty(&spec.instructions)).chain(shared.as_deref()).chain(asking).chain(images.as_deref()).chain(plan.as_deref()).chain(delegating).chain(panels).collect();
+        role.as_deref().into_iter().chain(non_empty(&spec.instructions)).chain(shared.as_deref()).chain(asking).chain(commands).chain(images.as_deref()).chain(plan.as_deref()).chain(delegating).chain(panels).collect();
     (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 

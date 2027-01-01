@@ -38,6 +38,8 @@ Interface web/desktop em React + Vite + TanStack Query/Router + `@ui-sdk/react` 
 - Plugins e tokens: a lista dos escopos vem do daemon (`useApiScopes`, `GET /api/scopes`); não copie a lista no app.
 - Mural ao vivo (`live-wall/LiveBoard.tsx`, regras em `lib/live-board.ts`): canvas e lista mostram o mesmo, então recurso novo
   entra nos dois. Subtarefa e subagente ficam embaixo de quem os abriu. Os cartões do canvas são os do Fluxo (`CommsFlow.tsx`).
+  O mini chat do cartão (`CardChat.tsx`) é só do canvas e é o `ChatView` com `compact`: mude a conversa lá, não crie outra.
+  As opções de **Exibição** (arranjo, campos, cores e vistas) moram em `lib/live-view.ts` e só valem no Canvas.
 - Mundo (`live-wall/world/`, regras em `lib/live-world.ts`): o palco só sabe de terrenos, lugares e estados; a cara é do pacote em
   `src/skins/<nome>/`, que é só dado. **Nada compara o nome de um pacote.** Como criar um: `docs/contribuir/pacotes-visuais.md`.
 - Vitrine da loja (`lib/store-page.ts`, ADR 0102): páginas, coleções e capas **só informam**; o que um pacote pede a tela lê dos `items`. Uma capa nova é um `kind` em
@@ -66,7 +68,7 @@ Interface web/desktop em React + Vite + TanStack Query/Router + `@ui-sdk/react` 
 `daemon.rs` (ADR 0112) usa um daemon já rodando ou abre outro: **este mesmo executável com o argumento `daemon`**, num processo próprio que
 segue sem a janela. O embutido (o `serve` numa task do runtime do Tauri, desligado no `RunEvent::Exit`) é a reserva, e o que o `pnpm tauri` usa
 (`AV_EMBEDDED_DAEMON=1`). Na UI, `lib/daemon/process.ts` o abre, encerra e troca de versão, **e nunca mexe num daemon que o app não abriu** (`useOwnDaemon`). `browser.rs` (ADR 0083) põe as abas do Navegador na janela como webviews filhas e as entrega ao plugin: **uma aba é um site, e nenhum
-comando novo pode atendê-la** (o `only_ui` no `main.rs` e a capacidade por webview cuidam disso). `logs.rs` põe no `app.log` os erros da interface (`src/lib/ui-log.ts`), as quedas e o consumo: **o console só entra até a interface abrir**, porque uma biblioteca pode escrever nele a conversa. `look.rs` mostra a janela só com o tema na página, e `tray.rs` cuida do **Fechar para a bandeja**. `startup.rs` confere o display X11 antes do Tauri e conta por que o app não abriu. `links.rs`
+comando novo pode atendê-la** (o `only_ui` no `main.rs` e a capacidade por webview cuidam disso). `logs.rs` põe no `app.log` os erros da interface (`src/lib/ui-log.ts`), as quedas e o consumo: **o console só entra até a interface abrir**, porque uma biblioteca pode escrever nele a conversa. `look.rs` mostra a janela só com o tema na página, e `tray.rs` cuida do **Fechar para a bandeja**. `notices.rs` tira da tela a notificação do sistema já respondida e diz se o servidor do Linux interpreta marcação no corpo (mostrar e ouvir o clique é da UI, em `lib/system-notice.ts`). `startup.rs` confere o display X11 antes do Tauri e conta por que o app não abriu. `links.rs`
 (`open_url`) abre só `https://` (e `http://` em host local).
 
 `pnpm tauri` passa por `scripts/tauri.mjs`, que impede o build do AppImage de tomar o display X11 da sessão
@@ -93,6 +95,9 @@ Para adicionar uma preferência de UI:
   `text-failed`, `primary`...), não cores fixas: temas e cor de destaque são configuráveis.
   Os cantos também são configuráveis: as classes `rounded-*` seguem `--ui-radius`. Use `rounded-pill` para
   pílulas e pontos, **nunca `rounded-full`**, que fica redondo mesmo com cantos retos.
+- `:has()` fora do alvo (`x:has(y) > z`) só com classe ou id em `z`: terminando em `[data-slot]` ou numa tag, cada elemento novo recalcula a
+  página inteira. As regras assim do `web.css` são trocadas na compilação por `build/narrow-has.ts`; ao atualizar o ui-sdk, reveja-as
+  (`docs/contribuir/consumo-de-recursos.md`).
 - Cores de marca dos provedores de IA: `src/lib/brands.ts` + tokens `--brand-*` em `index.css`. Use
   `data-brand` com `text-brand`/`bg-brand` (ou `AgentChip`/`BrandDot`) em vez de cores fixas por agent.
 - Ícones: `lucide-react`, sempre com `aria-hidden` e rótulo acessível no controle.

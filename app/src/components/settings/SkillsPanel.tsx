@@ -424,6 +424,8 @@ function ImportSkillsDialog({ open, onClose }: { open: boolean; onClose: () => v
       const target = picked[c.path].trim();
       try {
         await importSkill.mutateAsync({ origin: c.origin, name: c.name, path: c.path, target: target === c.name ? undefined : target });
+        // A que já entrou sai da escolha: numa falha adiante ela volta como "já importada", com a caixa travada.
+        toggle(c, false);
       } catch (e) {
         failed.push(`${c.name}: ${e instanceof Error ? e.message : ""}`);
       }

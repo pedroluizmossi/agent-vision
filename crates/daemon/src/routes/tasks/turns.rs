@@ -25,7 +25,11 @@ pub(super) async fn cancel_all(State(s): State<AppState>, Json(body): Json<Cance
     Ok(Json(json!({ "cancelled": cancelled })))
 }
 
-pub(super) async fn start_now(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+pub(super) async fn start_now(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+    // Começar agora põe o agent para rodar: vale o teto de quem continua a tarefa.
+    if let Some(denied) = plugin_limits_for_task(&s, &caller, id).await {
+        return Err(denied.into());
+    }
     blocking(&s.manager, move |m| m.start_now(id)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -66,6 +70,8 @@ pub(super) struct MessageBody {
     /// Com `queue` e um turno em andamento, entra nele em vez de esperar o fim (ADR 0073).
     #[serde(default)]
     enter_turn: bool,
+    /// O `seq` da mensagem que esta repete, com o mesmo texto: ela continua sendo de quem a escreveu (ADR 0114).
+    resend: Option<u64>,
 }
 
 /// Um comando da CLI (`/compact`), que só vale sozinho. Um caminho (`/home/ana`) não é um.
@@ -79,6 +85,10 @@ pub(super) async fn send_message(
     Path(id): Path<Uuid>,
     Json(body): Json<MessageBody>,
 ) -> ApiResult {
+    // Como ao criar a tarefa: o anexo é arquivo gravado pelo daemon, e só o token mestre o usa.
+    if !body.attachments.is_empty() && !caller.is_master() {
+        return Err(crate::scopes::forbidden("só o token mestre anexa arquivos").into());
+    }
     if let Some(denied) = plugin_limits_for_task(&s, &caller, id).await {
         return Err(denied.into());
     }
@@ -101,13 +111,17 @@ pub(super) async fn send_message(
         let attachments = m.resolve_attachments(id, &body.attachments)?;
         let before = if body.panel.is_some() { m.get_task(id)?.queue.last().map(|q| q.id) } else { None };
         // Só uma mensagem do próprio usuário leva o resultado dos comandos que ele executou pela conversa (ADR 0068).
+        // O autor sai do log, nunca do cliente.
+        let author = body.resend.map(|seq| m.author_of(id, seq, &body.text)).transpose()?.flatten();
+        // Repetir o que o assistente escreveu não torna o pedido do usuário (`asked_by_user`), como no envio original.
+        let from_user = from_user && author.is_none();
         let taken = if from_user && body.panel.is_none() && !is_cli_command(&body.text) { pending.take(id) } else { None };
         let note = taken.as_ref().map(Taken::note);
         let mut task = if body.queue {
-            let options = av_core::MessageOptions { attachments, effort: body.effort, enter_turn: body.enter_turn, note, from_user, ..Default::default() };
+            let options = av_core::MessageOptions { attachments, effort: body.effort, enter_turn: body.enter_turn, note, from_user, author, ..Default::default() };
             m.queue_message_opts(id, body.text, options)?
         } else {
-            let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note, from_user, from: None };
+            let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note, from_user, from: None, author };
             m.send_message_with(id, body.text, options)?
         };
         match taken {
@@ -237,7 +251,7 @@ pub(super) async fn answer_question(
         let taken = pending.take(id);
         let note = taken.as_ref().map(Taken::note);
         let attachments = m.resolve_attachments(id, &body.attachments)?;
-        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note, from_user: true, from: None };
+        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note, from_user: true, from: None, author: None };
         let task = m.answer_question_with(id, number, &body.answer, options)?;
         match taken {
             Some(taken) => taken.sent(&task.queue),
@@ -301,13 +315,17 @@ pub(super) async fn stop_background(State(s): State<AppState>, Path((id, task_id
 }
 
 /// Tira uma mensagem da fila da tarefa sem enviá-la. O resultado dos comandos que ia com ela volta a esperar a próxima.
-pub(super) async fn unqueue_message(State(s): State<AppState>, Path((id, item)): Path<(Uuid, Uuid)>) -> Response {
+/// Mexer na fila é mexer na conversa: um plugin segue o teto dele, como ao mandar mensagem.
+pub(super) async fn unqueue_message(State(s): State<AppState>, caller: Caller, Path((id, item)): Path<(Uuid, Uuid)>) -> ApiResult {
+    if let Some(denied) = plugin_limits_for_task(&s, &caller, id).await {
+        return Err(denied.into());
+    }
     let reports = s.terminals.reports.clone();
-    respond(blocking(&s.manager, move |m| {
+    Ok(respond(blocking(&s.manager, move |m| {
         let task = m.unqueue_message(id, item)?;
         reports.unsent(id, item);
         Ok(task)
-    }).await)
+    }).await))
 }
 
 /// "Enviar agora" de uma mensagem da fila (ADR 0030): parada, a tarefa recebe já; no meio de um turno, ela vai para o
@@ -326,7 +344,10 @@ pub(super) struct MoveBody {
     to: usize,
 }
 
-/// Muda a posição de uma mensagem na fila.
-pub(super) async fn move_queued(State(s): State<AppState>, Path((id, item)): Path<(Uuid, Uuid)>, Json(body): Json<MoveBody>) -> Response {
-    respond(blocking(&s.manager, move |m| m.move_queued(id, item, body.to)).await)
+/// Muda a posição de uma mensagem na fila. Um plugin segue o teto dele, como ao mandar mensagem.
+pub(super) async fn move_queued(State(s): State<AppState>, caller: Caller, Path((id, item)): Path<(Uuid, Uuid)>, Json(body): Json<MoveBody>) -> ApiResult {
+    if let Some(denied) = plugin_limits_for_task(&s, &caller, id).await {
+        return Err(denied.into());
+    }
+    Ok(respond(blocking(&s.manager, move |m| m.move_queued(id, item, body.to)).await))
 }

@@ -309,7 +309,10 @@ pub fn conversation_context(events: &[crate::model::TaskEvent]) -> Option<String
     let mut size = 0;
     for event in events.iter().rev() {
         let entry = match &event.kind {
-            EventKind::UserMessage { text, .. } if !text.trim().is_empty() => format!("**Usuário:** {}", clip(text)),
+            EventKind::UserMessage { text, author, .. } if !text.trim().is_empty() => {
+                let who = author.as_ref().map_or_else(|| "Usuário".to_owned(), |author| author.label());
+                format!("**{who}:** {}", clip(text))
+            }
             EventKind::Message { text } if !text.trim().is_empty() => format!("**Agent:** {}", clip(text)),
             _ => continue,
         };

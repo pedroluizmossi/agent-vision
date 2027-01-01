@@ -21,7 +21,7 @@ máquina e lista as worktrees que ainda ocupam disco.
 
 - Tarefas rodando nunca são tocadas. Uma tarefa com subtarefa ainda rodando é pulada.
 - As que aguardam revisão só entram se você marcar **Apagar também as que aguardam revisão** (as
-  worktrees são descartadas).
+  worktrees são descartadas). Sem isso, uma subtarefa por revisar segura a tarefa que a criou.
 - Na CLI: `av prune -d 30` (`-n` só conta). A limpeza automática do daemon é `AV_PRUNE_DAYS` (ver
   [Ambiente](../../referencia/ambiente.md)).
 

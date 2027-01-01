@@ -154,6 +154,22 @@ test("↑ no campo vazio traz o pedido anterior e ↓ volta", async () => {
   expect(field().value).toBe("");
 });
 
+test("no pedido trazido pelo ↑, o ↓ no meio do texto ou com Shift só anda o cursor", async () => {
+  renderTask(base);
+  await screen.findByText("Há um arquivo.", { selector: "p" });
+  fireEvent.keyDown(field(), { key: "ArrowUp" });
+  expect(field().value).toBe("liste os arquivos");
+  // Com o cursor no meio do pedido trazido, `↓` é do campo (ex.: descer uma linha), e não troca o texto.
+  field().setSelectionRange(3, 3);
+  fireEvent.keyDown(field(), { key: "ArrowDown" });
+  expect(field().value).toBe("liste os arquivos");
+  field().setSelectionRange(field().value.length, field().value.length);
+  fireEvent.keyDown(field(), { key: "ArrowDown", shiftKey: true });
+  expect(field().value).toBe("liste os arquivos");
+  fireEvent.keyDown(field(), { key: "ArrowDown" });
+  expect(field().value).toBe("");
+});
+
 test("com o agent rodando, a mensagem entra no turno e dá para tirá-la antes de lida", async () => {
   const running: Task = { ...base, status: "running", finished_at: null, summary: null };
   setup(running);
