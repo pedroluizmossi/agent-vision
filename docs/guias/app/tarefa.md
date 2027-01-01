@@ -755,14 +755,22 @@ que continua à vista com a máquina desligada.
 | **Aguardando a máquina** | ainda não saiu daqui | nada: sai quando ela voltar. **Cancelar** a retira |
 | **Enviada, aguardando a resposta** | saiu, e a máquina não respondeu ainda | nada: a pergunta se repete sem criar outra tarefa |
 | **Recusada** | a máquina não aceitou | leia o motivo, ajuste lá e mande outra |
-| **Não sabemos se chegou** | a resposta se perdeu, e a máquina mudou desde então | **Enviar de novo** (pode rodar duas vezes) ou **Encerrar sem enviar** |
+| **Cancelada** | foi cancelada aqui antes de a máquina aceitar, ou enviada de novo | nada: o motivo aparece no alto da conversa |
+| **Não sabemos se chegou** | a resposta se perdeu, e a máquina mudou desde então | **Enviar de novo** (pode rodar duas vezes), que abre a tarefa nova, ou **Encerrar sem enviar**. Com a máquina removida, só encerrar |
 | **Sem contato desde…** | a máquina sumiu; a tarefa pode ter andado | espere ela voltar: o que faltou chega sozinho |
+| **Projeto não liberado…** | a máquina deixou de liberar o projeto e não mostra mais a tarefa; o que está aqui é da hora indicada | libere-o lá: a conversa volta a andar sozinha |
 
 - **Mensagens e respostas** saem na hora com a máquina em contato. Sem ela, esperam acima do campo, cada uma com **Retirar**. A que a máquina
   recusar fica ali com o motivo, para tentar de novo ou dispensar. **Cancelar** também espera.
+- **A mensagem mandada com o agent trabalhando** fica em **Na fila de** e o nome da máquina, acima do campo, até entrar na conversa. Daqui não dá para
+  tirá-la nem mudar a ordem: isso se faz na máquina.
+- **Se a resposta a um pedido se perder** (a ligação caiu ou a máquina demorou demais), repita-o: enquanto o app estiver aberto, o mesmo pedido não é
+  feito duas vezes, nem **Mesclar** ou **Publicar PR**.
 - **Revisar mudanças**, **Mesclar**, **Descartar**, **Publicar PR** e responder a um pedido de permissão precisam da máquina em contato.
 - O que o projeto não liberou lá fica desabilitado, com o motivo no campo ou ao passar o mouse.
-- **Apagar** apaga aqui e na máquina. Marque **Apagar só a cópia daqui** para deixar a tarefa lá.
+- **Apagar** apaga aqui e na máquina. Sem contato, a tarefa continua na lista com **Será apagada quando** ela voltar, e sai com a confirmação.
+  Até lá, o rascunho fica, e **Retirar** desiste. Com a worktree ainda aberta, a máquina precisa liberar **mesclar e descartar** no projeto. Marque
+  **Apagar só a cópia daqui** para deixar a tarefa lá; isso sempre pode.
 - Se a máquina for [removida](../outras-maquinas.md#remover), a cópia fica só para ler.
 
 Os anexos, as imagens, os arquivos e o terminal ficam na máquina: abra o agent-vision de lá para vê-los. Nessas conversas também

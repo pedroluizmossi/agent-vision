@@ -23,6 +23,8 @@ A tela ajusta o número de colunas ao espaço entre os painéis.
   perguntas, entregas retidas, revisões e decisões de planejamento. **Ver pedido** e **Responder** abrem
   a tarefa. **Revisar** abre as mudanças da worktree, e a falha traz [o que a resolve](tarefa.md#falhas), como **Reenviar** ou **Fazer login**.
   A lista começa com 20 itens; **Mostrar mais** traz os seguintes.
+  Se tarefas de [outras máquinas](tarefa.md#tarefa-em-outra-máquina) esperam você, uma linha no alto diz quantas e leva a elas. Elas não entram nos totais
+  nem em **Sua atenção**, que são deste computador.
   **Em andamento** mostra a fila e a atividade mais recente das outras tarefas, com acesso ao mural ao vivo.
 - **Concluídas recentemente** mostra até cinco tarefas e conversas pelo horário de término, sem repetir as que
   aguardam revisão ou resposta. **Agents** aparece quando falta alguma CLI.

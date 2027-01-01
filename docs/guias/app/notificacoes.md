@@ -30,6 +30,8 @@ embaixo dele no mesmo aviso.
 
 Uma tarefa de [outra máquina](tarefa.md#tarefa-em-outra-máquina) avisa pelas mesmas opções, com o nome da máquina: quando termina, falha, pergunta,
 pede permissão ou é recusada. O que aconteceu com o app fechado não gera aviso ao abri-lo, e uma ligação que cai e volta não repete nenhum.
+Quando muitos fins se juntam num aviso só e um deles é de outra máquina, **Ver tarefas** abre [Todas as tarefas](tarefas.md#todas-as-tarefas), onde
+as de lá aparecem.
 
 O aviso diz quem fala (o Assistente, o bot, o agent salvo ou o título da conversa), o projeto ou o número da
 pergunta, e o que aconteceu: o começo da resposta final, a causa da falha ou a pergunta. O que parece senha ou
