@@ -241,6 +241,10 @@ async fn pareia_responde_status_e_ids_iguais_nao_se_misturam() {
     let token = keyring_of(&db_in(b.path())).get("machines.token").unwrap().unwrap();
     for dir in [a.path(), b.path()] {
         for file in std::fs::read_dir(dir).unwrap().flatten().filter(|f| f.path().is_file()) {
+            // No Windows, a trava do banco não deixa ninguém ler o arquivo dela, que é vazio.
+            if file.path().extension().is_some_and(|e| e == "lock") {
+                continue;
+            }
             let bytes = std::fs::read(file.path()).unwrap();
             assert!(!bytes.windows(64).any(|w| w == token.expose().as_bytes()), "{:?}", file.path());
         }
