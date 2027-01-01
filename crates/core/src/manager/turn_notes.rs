@@ -27,6 +27,12 @@ const MCP_CHECKS: [Duration; 3] = [Duration::from_secs(3), Duration::from_secs(1
 /// Eventos lidos do fim do log atrás dos comandos que uma queda deixou.
 const INTERRUPTED_TAIL: usize = 400;
 
+/// As respostas dos comandos de plugin que o usuário rodou desde a última mensagem.
+fn note_commands(marks: &mut TurnMarks) -> Option<TurnNote> {
+    let commands = std::mem::take(&mut marks.commands);
+    (!commands.is_empty()).then_some(TurnNote::CommandRan { commands })
+}
+
 /// O pull request mesclado da branch atual, entre os da conversa. Um aberto na mesma branch o substitui.
 fn merged_pull<'a>(links: &'a [ConversationLink], branch: &str, repo: Option<&RepoId>) -> Option<&'a ConversationLink> {
     let mine = |l: &&ConversationLink| {
@@ -52,6 +58,7 @@ impl Manager {
             note_merged(&task, place.as_ref(), marks),
             self.note_sharing(&task, place.as_ref(), marks),
             self.note_mcp(&task, marks),
+            note_commands(marks),
         ]
         .into_iter()
         .flatten()

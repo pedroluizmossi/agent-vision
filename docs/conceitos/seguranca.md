@@ -118,7 +118,7 @@ daemon para garantir isso.
 | Plugin | Nenhum segredo: o hospedeiro de plugins chama o roteador dentro do processo | Só as rotas dos escopos aprovados ao ligar, com teto de autonomia nas tarefas (ver [abaixo](#o-que-um-plugin-alcança)). |
 
 - **Fora de qualquer escopo** (só o mestre): tudo o que abre shell, lê ou grava o conteúdo de arquivos (terminais,
-  arquivos da tarefa e do projeto, diff da worktree e do projeto, `@arquivo`), serviços, abrir no
+  arquivos da tarefa e do projeto, diff do projeto, `@arquivo`), cadastrar serviços e ver o comando, as variáveis e o log deles, abrir no
   editor, configurações do daemon (plugins, contas, favoritos, regras de
   etiqueta, exportar e importar), os próprios tokens, o sistema (`/api/system`, `/api/usage`, versões,
   modelos e login das CLIs, que abrem processos), as pastas sugeridas pelas sessões, a reindexação das sessões e tudo das
@@ -414,8 +414,12 @@ O sandbox limita o **processo** do plugin; o que ele faz **pela API** segue outr
 
 - **Escopos aprovados, negar por padrão.** O plugin chama a API pelo próprio canal stdio (a ponte repassa
   ao roteador do daemon com a identidade dele), e só alcança as rotas dos escopos que você aprovou ao
-  ligar. Terminais, arquivos, serviços, configurações, tokens, plugins e sistema ficam de fora para
-  qualquer plugin. Ele não chama `/mcp/` nem abre WebSocket.
+  ligar. Terminais, o conteúdo dos arquivos fora da pesquisa, a configuração dos serviços, configurações, tokens, plugins e sistema ficam de
+  fora para qualquer plugin. Ele não chama `/mcp/` nem abre WebSocket.
+- **O diff e os serviços, só o combinado** ([0125](../contribuir/decisoes/0125-comandos-da-conversa-e-o-que-falta-expor.md)). Com `changes:read`, ou
+  como provedor de [conferências](../referencia/provedores.md#conferência-das-mudanças), o plugin lê o diff das tarefas como ele está, com um
+  segredo que o agent tenha escrito. Com `services:control`, ele sobe um serviço que você cadastrou, e não escolhe nem vê o comando.
+- **Os comandos da conversa são seus.** Um plugin oferece um, e só você o roda. Nenhum agent, plugin ou token com escopo consegue.
 - **Segredos só dele.** O que o plugin declara em [`secrets`](../referencia/plugins.md#segredos) você preenche na tela dele. O valor fica no chaveiro, num nome que o Cofre, as conexões e os outros plugins não conseguem citar, e chega só ao processo dele, sem passar pela linha de comando. No Windows, sem sandbox, essa separação não vale contra um plugin malicioso.
 - **Concessões adicionais.** O token mestre pode liberar arquivos individuais por `project/read` e entregar credenciais ao processo. Os comandos de credencial são do usuário e rodam fora do sandbox. Nunca copie comandos de uma fonte que não conferiu.
 - **Criar tarefas é executar código fora do sandbox.** Com `tasks:write`, o agent que o plugin dispara

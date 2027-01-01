@@ -98,7 +98,9 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/tasks/{id}/review", get(worktree::task_review))
         .route("/api/tasks/{id}/patch", get(worktree::task_patch))
         .route("/api/tasks/{id}/worktree/merge", post(worktree::merge_worktree))
-        .route("/api/tasks/{id}/pull", post(worktree::publish_pull))
+        // As conferências de plugins no diff: sem linha em `scopes.rs`, porque perguntar manda o diff a eles.
+        .route("/api/tasks/{id}/review-checks", get(worktree::review_checks))
+        .route("/api/tasks/{id}/pull", get(worktree::task_pull).post(worktree::publish_pull))
         .route("/api/tasks/{id}/pull/text", get(worktree::pull_draft).put(worktree::edit_pull))
         .route("/api/tasks/{id}/pull/candidates", get(worktree::pull_candidates))
         .route("/api/tasks/{id}/pull/link", post(worktree::link_pull))
@@ -241,6 +243,10 @@ async fn create_task(
     }
     let spec: TaskSpec = serde_json::from_value(body)
         .map_err(|e| error(StatusCode::UNPROCESSABLE_ENTITY, &format!("corpo inválido: {e}")))?;
+    // Um comando nosso trabalha sobre uma conversa, e a CLI não o conhece.
+    if av_core::adapters::split_command(&spec.prompt).and_then(|(name, _)| av_core::chat_commands::split_name(name)).is_some_and(|(prefix, _)| prefix == av_core::chat_commands::PREFIX) {
+        return Err(error(StatusCode::BAD_REQUEST, "um comando do agent-vision roda numa conversa que já começou: mande uma mensagem antes").into());
+    }
     if let Some(denied) = check_meta_keys(&s, &caller, meta.keys()) {
         return Err(denied.into());
     }

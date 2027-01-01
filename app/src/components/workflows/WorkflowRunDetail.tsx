@@ -247,7 +247,7 @@ function RunOrigin({ run }: { run: WorkflowRun }) {
   const schedules = useSchedules(run.origin === "schedule").data;
   // O assistente roda em nome do usuário: a conversa que pediu é só o id.
   if (run.origin === "user" && run.origin_id) {
-    return <Link to="/chat/$taskId" params={{ taskId: run.origin_id }} search={(s) => validateRootSearch(s)} className={LINK}>{t("workflows.origin.assistant")}</Link>;
+    return <Link to="/chat/$taskId" params={{ taskId: run.origin_id }} search={(s) => validateRootSearch(s)} className={LINK}>{t("workflows.origin.conversation")}</Link>;
   }
   if (!run.origin || run.origin === "user") return null;
   const bot = bots?.find((b) => b.id === run.origin_id);

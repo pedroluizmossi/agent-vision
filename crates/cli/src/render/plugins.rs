@@ -102,6 +102,7 @@ fn capability_text(name: &str) -> &str {
         "account" => "teste de conexão",
         "models" => "benchmarks e preços de modelos",
         "speech" => "reconhecimento de fala",
+        "review_checks" => "conferência das mudanças de uma tarefa, que recebe o diff",
         other => other,
     }
 }
@@ -147,6 +148,9 @@ pub fn plugin_permissions_for_host(m: &crate::plugin::ManifestView, changes: &[S
             plugin_autonomy_text(p.max_autonomy.as_deref().unwrap_or("read_only"))
         ));
     }
+    if p.scopes.iter().any(|s| s == "services:control") {
+        out.push_str("Atenção: este plugin sobe, para e reinicia os serviços que você cadastrou, com o comando salvo em cada um.\n");
+    }
     if !m.secrets.is_empty() {
         let list: Vec<&str> = m.secrets.iter().map(|s| s.label.as_str()).collect();
         out.push_str(&format!("Segredos que você preenche, só para ele: {}\n", list.join(", ")));
@@ -166,6 +170,9 @@ pub fn plugin_permissions_for_host(m: &crate::plugin::ManifestView, changes: &[S
     let names = |list: &[crate::plugin::LabelView]| list.iter().map(|v| v.label.as_str()).collect::<Vec<_>>().join(", ");
     if !c.triggers.is_empty() {
         offers.push(format!("eventos que podem disparar os bots em que você os escolher ({})", names(&c.triggers)));
+    }
+    if !c.chat_commands.is_empty() {
+        offers.push(format!("comandos da conversa, que só você roda ({})", names(&c.chat_commands)));
     }
     if !c.connections.is_empty() {
         offers.push(format!("conexões sugeridas ({})", names(&c.connections)));

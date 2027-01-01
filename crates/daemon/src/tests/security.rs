@@ -552,3 +552,47 @@ async fn os_logs_saem_so_com_o_token_mestre_e_so_os_arquivos_da_pasta() {
     let secret = call(&app, Method::POST, "/api/tokens", Some(json!({ "name": "fora", "scopes": ["tasks:read"] }))).await.1["token"].as_str().unwrap().to_owned();
     assert_eq!(call_with(&app, Method::GET, "/api/logs", None, Some(&secret)).await.0, StatusCode::FORBIDDEN);
 }
+
+/// Só o usuário roda um comando do agent-vision, e a CLI nunca recebe o que era para nós (ADR 0125).
+#[tokio::test]
+async fn comando_da_conversa_e_so_do_mestre_e_nao_chega_a_cli() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("projeto");
+    std::fs::create_dir_all(&folder).unwrap();
+    let cli = av_fake_cli::sh(&dir.path().join("claude"), "read prompt\necho '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}'");
+    let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(av_core::AgentKind::ClaudeCode, cli)].into()).unwrap();
+    manager.set_workflows_dir(dir.path().join("workflows"));
+    let app = router(manager.clone(), &Config::for_tests());
+    call(&app, Method::POST, "/api/projects", Some(json!({ "path": folder }))).await;
+    let spec = |prompt: &str| json!({ "agent": "claude_code", "prompt": prompt, "cwd": folder, "chat": true, "autonomy": "read_only" });
+    let (status, body) = call(&app, Method::POST, "/api/tasks", Some(spec("/av:fix o login"))).await;
+    assert!(status == StatusCode::BAD_REQUEST && body["error"].as_str().unwrap().contains("já começou"), "{body}");
+
+    let (_, chat) = call(&app, Method::POST, "/api/tasks", Some(spec("oi"))).await;
+    let id: uuid::Uuid = chat["id"].as_str().unwrap().parse().unwrap();
+    let uri = format!("/api/tasks/{id}/messages");
+    for _ in 0..500 {
+        if manager.get_task(id).unwrap().status.is_idle() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let (_, token) = scoped_token(&app, &["tasks:read", "tasks:write", "workflows:run"]).await;
+    let (status, body) = call_with(&app, Method::POST, &uri, Some(json!({ "text": "/av:review" })), Some(&token)).await;
+    assert_eq!((status, &body["code"]), (StatusCode::FORBIDDEN, &json!("forbidden")), "{body}");
+    assert_eq!(call_with(&app, Method::GET, "/api/chat-commands", None, Some(&token)).await.0, StatusCode::FORBIDDEN);
+
+    let (_, commands) = call(&app, Method::GET, &format!("/api/chat-commands?task={id}"), None).await;
+    let names: Vec<&str> = commands.as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["av:fix", "av:optimize", "av:review"]);
+    // O recusado e o desconhecido com o nosso prefixo não viram mensagem.
+    for text in ["/av:fix o login", "/av:nada"] {
+        let (status, body) = call(&app, Method::POST, &uri, Some(json!({ "text": text }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    assert_eq!(manager.get_task(id).unwrap().turns, 1);
+    let (status, body) = call(&app, Method::POST, &uri, Some(json!({ "text": "/av:review o cache", "queue": true }))).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let logged = manager.events(id, None).unwrap().into_iter().find_map(|e| match e.kind { av_core::EventKind::ChatCommand { command, text, run, .. } => Some((command, text, run.is_some())), _ => None });
+    assert_eq!(logged, Some(("av:review".into(), "o cache".into(), true)));
+}

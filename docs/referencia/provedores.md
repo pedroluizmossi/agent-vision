@@ -51,6 +51,7 @@ com `work_items`, que vale para todo projeto. Um manifesto usa uma das duas. Pas
 | `code_insights` | `code/overview` | [A visão do código](#código) no projeto |
 | `models` | `models/list` | [Benchmarks e preços de modelos](#modelos), no seletor de modelos e no custo |
 | `speech` | `speech/finish` e, com prévia, `speech/start`, `audio`, `cancel` | [O modelo do ditado](#fala) |
+| `review_checks` | `review/check` | [As conferências](#conferência-das-mudanças) ao revisar uma tarefa |
 | `git_auth` | nenhum | Login do git ao clonar. Só nos plugins que vêm com o app: é um comando fora do sandbox. |
 
 Um método que o plugin não implementa responde `-32601`, e o app diz que o serviço não oferece aquilo.
@@ -264,6 +265,27 @@ O áudio é sempre PCM de 16 bits, mono, 16 kHz. Cada ditado tem um id em `sessi
 - Um ditado vai até 10 minutos. No limite, o app fecha a gravação e pede o texto.
 
 O texto que volta é cortado em 50 mil caracteres e perde os caracteres de controle. O áudio fica só na memória do daemon e some com o ditado.
+
+### Conferência das mudanças
+
+`review/check` recebe o que uma tarefa mudou e devolve os problemas que o plugin achou. Eles aparecem em **Revisar mudanças** e vão ao agent que
+revisa a tarefa, que os confirma antes de aceitar. Eles não impedem o merge: para isso há o [gancho](extensoes.md#interceptação) `before_merge`.
+
+```json
+{"project": {"id": "0193…", "name": "app", "path": "/home/u/app", "remote": null}, "task_id": "0193…", "commit": "9f2c…", "target_branch": "master",
+ "files": [{"path": "src/a.rs", "old_path": null, "change": "modified", "additions": 1, "deletions": 0, "binary": false, "truncated": false, "patch": "@@ …"}], "omitted": 0}
+```
+
+```json
+{"summary": "12 regras", "findings": [{"severity": "high", "problem": "Chave de API no código", "file": "src/a.rs", "line": 3, "fix": "Leia de uma variável"}]}
+```
+
+- `commit` é onde a worktree está. O diff também traz o que ainda não foi para um commit.
+- O diff vai como está, sem tirar segredos. O pedido leva até 700 KiB dele: o arquivo que não cabe vem com `truncated` e sem `patch`. `omitted`
+  conta os que ficaram de fora da lista.
+- `findings` é obrigatório, e vazio quer dizer que está tudo certo. Em cada um, `severity` (`high`, `medium` ou `low`) e `problem` são
+  obrigatórios. O que vier fora do formato é descartado, com o motivo no log do plugin. Valem os 50 primeiros.
+- O mesmo diff não é mandado de novo por 10 minutos, a menos que o usuário clique em **Conferir de novo**.
 
 ### Conferir a configuração
 

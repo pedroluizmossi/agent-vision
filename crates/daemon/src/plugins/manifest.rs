@@ -18,8 +18,10 @@ use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 use av_core::Autonomy;
+use av_core::chat_commands::{CommandText, PREFIX};
 use av_core::connections::{ConnectionInput, ConnectionTransport, Credential, CredentialSource};
 use av_core::integrations::ProviderId;
+use av_core::workflows::MAX_COMMAND_NAME;
 use av_core::providers::{Capability, ItemFeatures, ModelFeatures, ProviderInfo, PullFeatures, SpeechFeatures, SpeechModel, UrlRules, rules};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -47,6 +49,7 @@ const MAX_OPTION_VALUE: usize = 200;
 /// Eventos e conexões sugeridas por plugin.
 const MAX_TRIGGERS: usize = 20;
 const MAX_CONNECTIONS: usize = 10;
+const MAX_CHAT_COMMANDS: usize = 20;
 /// Itens de um campo de lista (`projects`, `labels`).
 const MAX_LIST: usize = 200;
 /// Teto de um valor de texto na configuração.
@@ -232,6 +235,8 @@ struct RawContributes {
     triggers: Vec<TriggerContribution>,
     #[serde(default)]
     connections: Vec<SuggestedConnection>,
+    #[serde(default)]
+    chat_commands: Vec<ChatCommandContribution>,
 }
 
 #[derive(Deserialize)]
@@ -307,6 +312,9 @@ pub struct Contributes {
     /// Servidores MCP que ele sugere ao criar uma conexão.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub connections: Vec<SuggestedConnection>,
+    /// Os comandos da conversa que ele oferece, `/<id do plugin>:<id>`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub chat_commands: Vec<ChatCommandContribution>,
 }
 
 /// `[[contributes.triggers]]`: um evento que pode disparar um bot. Só dispara o bot em que o usuário o escolheu.
@@ -349,6 +357,68 @@ fn check_triggers(mut triggers: Vec<TriggerContribution>) -> Result<Vec<TriggerC
         };
     }
     Ok(triggers)
+}
+
+/// `[[contributes.chat_commands]]`: um comando da conversa (ADR 0125). Só o usuário o roda. Com `workflow`, ele roda um da biblioteca do
+/// usuário; sem, o plugin o atende (`chat/command`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChatCommandContribution {
+    /// `^[a-z0-9][a-z0-9-]{0,31}$`: o que vem depois do id do plugin.
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// O texto depois do comando: `none`, `optional` ou `required`.
+    #[serde(default)]
+    pub text: CommandText,
+    /// O que escrever depois dele.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<String>,
+    /// As entradas do workflow que recebem o texto e o fim da conversa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<String>,
+}
+
+fn check_chat_commands(plugin: &str, mut commands: Vec<ChatCommandContribution>, permissions: &Permissions) -> Result<Vec<ChatCommandContribution>, String> {
+    const AT: &str = "contributes.chat_commands";
+    if commands.len() > MAX_CHAT_COMMANDS {
+        return Err(format!("`{AT}` aceita até {MAX_CHAT_COMMANDS} comandos"));
+    }
+    if !commands.is_empty() && plugin == PREFIX {
+        return Err(format!("o prefixo `/{PREFIX}:` é dos comandos do agent-vision: um plugin com este id não oferece comandos"));
+    }
+    let mut ids = std::collections::HashSet::new();
+    for command in &mut commands {
+        let b = command.id.as_bytes();
+        let valid = (1..=MAX_COMMAND_NAME).contains(&b.len()) && b[0] != b'-' && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-');
+        if !valid || !ids.insert(command.id.clone()) {
+            return Err(format!("`{AT}`: id inválido ou repetido (use ^[a-z0-9][a-z0-9-]{{0,31}}$)"));
+        }
+        command.label = clean_line(&format!("{AT}.label"), &command.label, MAX_LABEL)?;
+        for (key, text) in [("description", &mut command.description), ("hint", &mut command.hint)] {
+            *text = match text.take() {
+                Some(t) if !t.trim().is_empty() => Some(clean_text(&format!("{AT}.{key}"), t.trim(), MAX_DESCRIPTION)?),
+                _ => None,
+            };
+        }
+        if command.workflow.is_none() && (command.input.is_some() || command.conversation.is_some()) {
+            return Err(format!("`{AT}`: `input` e `conversation` só valem com `workflow`"));
+        }
+        // Sem a entrada, o texto do usuário sumiria.
+        if command.workflow.is_some() && command.input.is_none() && command.text != CommandText::None {
+            return Err(format!("`{AT}`: com `workflow`, diga em `input` a entrada que recebe o texto, ou use `text = \"none\"`"));
+        }
+        // Apontar para um workflow é rodá-lo: vale o escopo e o teto de quem roda pela API.
+        if command.workflow.is_some() && !permissions.scopes.iter().any(|s| s == "workflows:run") {
+            return Err(format!("`{AT}` com `workflow` pede o escopo `workflows:run`"));
+        }
+    }
+    Ok(commands)
 }
 
 /// Um plugin de fora só sugere um servidor HTTP, sem comando: uma conexão por comando roda como o usuário, fora do sandbox, e
@@ -526,6 +596,7 @@ pub fn load_as(dir: &Path, folder: Option<&str>, is_known_scope: &dyn Fn(&str) -
     let program = check_command(&root, &raw.command)?;
 
     let permissions = check_permissions(raw.permissions, is_known_scope)?;
+    let chat_commands = check_chat_commands(&raw.id, raw.contributes.chat_commands, &permissions)?;
 
     if super::embedded::get(&raw.id).is_some() {
         return Err(format!("o id `{}` é de um plugin que já vem com o app", raw.id));
@@ -585,6 +656,7 @@ pub fn load_as(dir: &Path, folder: Option<&str>, is_known_scope: &dyn Fn(&str) -
             work_items,
             triggers: check_triggers(raw.contributes.triggers)?,
             connections: check_connections(raw.contributes.connections, false)?,
+            chat_commands,
         },
         provides,
         rate_limit: raw.rate_limit.map(check_rate_limit).transpose()?,
@@ -671,6 +743,7 @@ pub(crate) fn embedded(text: &str, schema: &str) -> Result<Manifest, String> {
     let raw: RawManifest = toml::from_str(text).map_err(|e| e.to_string())?;
     super::extensions::validate_actions(&raw.contributes.actions).map_err(|e| e.to_string())?;
     let provides = raw.provides.map(|p| check_provides(&raw.id, p, true)).transpose()?;
+    let permissions = check_permissions(raw.permissions, &super::is_known_scope)?;
     Ok(Manifest {
         name: raw.name,
         version: raw.version,
@@ -686,10 +759,11 @@ pub(crate) fn embedded(text: &str, schema: &str) -> Result<Manifest, String> {
             work_items: None,
             triggers: check_triggers(raw.contributes.triggers)?,
             connections: check_connections(raw.contributes.connections, true)?,
+            chat_commands: check_chat_commands(&raw.id, raw.contributes.chat_commands, &permissions)?,
         },
         provides,
         rate_limit: raw.rate_limit.map(check_rate_limit).transpose()?,
-        permissions: check_permissions(raw.permissions, &super::is_known_scope)?,
+        permissions,
         // O login de um oficial é do daemon (`embedded.rs`).
         secrets: Vec::new(),
         http: Vec::new(),
@@ -1243,6 +1317,27 @@ actions = [{id="painel",label="Painel",location="screen",sidebar=true,badge=true
     fn autonomia_sem_tasks_write_e_recusada() {
         let manifesto = VALIDO.replace("\"tasks:write\", ", "");
         assert!(erro(&manifesto).contains("max_autonomy"));
+    }
+
+    #[test]
+    fn comandos_da_conversa_so_com_id_curto_e_o_escopo_de_quem_roda_workflow() {
+        let t = tempfile::tempdir().unwrap();
+        let parse = |extra: &str| load(&plugin_dir(&t.path().join(uuid::Uuid::new_v4().to_string()), "workflow", &format!("{VALIDO}\n{extra}")), &known);
+        let base = "[[contributes.chat_commands]]\nid = \"sync\"\nlabel = \"Sincronizar\"\n";
+        let ok = parse(base).unwrap().contributes.chat_commands;
+        assert_eq!((ok[0].id.as_str(), ok[0].text, ok[0].workflow.as_ref()), ("sync", CommandText::Optional, None));
+        for (extra, wanted) in [
+            (format!("{base}{base}"), "repetido"),
+            (base.replace("sync", "Sync"), "id inválido"),
+            (base.replace("sync", &"x".repeat(33)), "id inválido"),
+            (format!("{base}input = \"a\"\n"), "só valem com `workflow`"),
+            (format!("{base}workflow = \"w\"\n"), "diga em `input`"),
+            (format!("{base}workflow = \"w\"\ninput = \"a\"\n"), "workflows:run"),
+            (format!("{base}atalho = true\n"), "atalho"),
+        ] {
+            let why = parse(&extra).unwrap_err();
+            assert!(why.contains(wanted), "{extra}: {why}");
+        }
     }
 
     #[test]

@@ -1,0 +1,37 @@
+version: 3
+name: av-fix
+title: Corrigir
+description: Reproduz o erro, corrige, testa, e outro agent revisa a correção.
+command: { name: fix, input: erro, conversation: conversa }
+inputs:
+  - { id: erro, prompt: O que está errado, type: text, default: "" }
+  - { id: conversa, type: text, default: "" }
+limits: { max_duration: 120m }
+steps:
+  - id: corrigir
+    name: Achar a causa e corrigir
+    level: standard
+    permission: full
+    timeout: 60m
+    review:
+      level: strong
+      prompt: |
+        Confira se a correção ataca a causa, e não só o sintoma, se há um teste que falharia sem ela e se ela não muda o que não
+        foi pedido.
+    prompt: |
+      Corrija o erro descrito abaixo neste projeto.
+
+      1. Reproduza o erro antes de mudar qualquer coisa, de preferência com um teste que falha. Se não der para reproduzir, diga
+         o que tentou e pare sem mudar arquivos.
+      2. Ache a causa e corrija nela, com a menor mudança que resolve. Não refatore o resto.
+      3. Rode o teste de novo e os relacionados ao que mudou.
+
+      Já pode haver mudanças sem commit na pasta, que são do usuário: não as desfaça. Não faça commit.
+
+      Termine com a causa, o que mudou (`arquivo:linha`) e o que você rodou, com o resultado.
+
+      O erro, nas palavras do usuário (vazio: é o último problema de que a conversa trata):
+      {{ inputs.erro }}
+
+      O fim da conversa de onde veio o pedido, só como contexto:
+      {{ inputs.conversa }}

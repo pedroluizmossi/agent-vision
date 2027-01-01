@@ -5,6 +5,7 @@
 //! - os textos (`prompt`, `message`) escritos certo, citando só entradas declaradas e só passos que rodam **antes**
 //!   no grafo (dependência direta ou indireta); `steps.x.json` só de passo com `output.format: json`;
 //! - entradas coerentes (`choice` com opções, padrão entre elas) e `limits.max_parallel` de 1 a [`MAX_PARALLEL`];
+//! - o comando da conversa (`command`): nome curto e as entradas que ele preenche, sem sobrar uma obrigatória sem valor;
 //! - o controle de fluxo: `when` legível e citando só passos anteriores, `retry` nos tetos, `on_error:
 //!   default` com `defaults`, `outputs` com nomes e tipos coerentes, `for_each` com `max_items` e uma referência só, e
 //!   o `reduce` com os campos que a operação pede; `item` só num passo com `for_each` (ou no `where` do `filter`);
@@ -30,6 +31,8 @@ use crate::model::valid_effort;
 
 /// Passos num workflow.
 pub const MAX_STEPS: usize = 50;
+/// Caracteres do nome de um comando da conversa.
+pub const MAX_COMMAND_NAME: usize = 32;
 /// Entradas num workflow.
 pub const MAX_INPUTS: usize = 50;
 
@@ -39,6 +42,10 @@ const INVALID_ID: Rule =
     Rule::error("invalid_id", "Use só letras minúsculas, dígitos e `_`, começando por letra (até 40).");
 const DUPLICATE_ID: Rule = Rule::error("duplicate_id", "Dê a cada passo um id diferente.");
 const DUPLICATE_INPUT: Rule = Rule::error("duplicate_input", "Dê a cada entrada um id diferente.");
+const COMMAND_INVALID: Rule = Rule::error(
+    "command_invalid",
+    "Use em `command` um nome curto (minúsculas, dígitos e hífen, até 32) e, em `input` e `conversation`, entradas de texto deste workflow.",
+);
 const NO_STEPS: Rule = Rule::error("no_steps", "Acrescente ao menos um passo em `steps`.");
 const TOO_MANY_STEPS: Rule = Rule::error("too_many_steps", "Divida o workflow em outros menores.");
 const TOO_MANY_INPUTS: Rule = Rule::error("too_many_inputs", "Junte entradas ou divida o workflow.");
@@ -129,6 +136,7 @@ pub fn validate(w: &Workflow) -> Vec<Diagnostic> {
     let mut v = Validator { w, ds: Vec::new() };
     v.top();
     v.inputs();
+    v.chat_command();
     let graph = Graph::build(w);
     v.steps(&graph);
     super::sort(&mut v.ds);
@@ -261,6 +269,31 @@ impl Validator<'_> {
         let alone = |s: &Step| s.needs.is_none() && s.for_each.as_ref().is_none_or(|each| each.workers() == 1);
         if w.limits.max_parallel.is_some() && w.steps.iter().all(alone) {
             self.push(PARALLEL_WITHOUT_NEEDS, "limits.max_parallel", "`max_parallel` sem `needs` não tem efeito");
+        }
+    }
+
+    fn chat_command(&mut self) {
+        let w = self.w;
+        let Some(command) = &w.command else { return };
+        if !valid_name(&command.name) || command.name.len() > MAX_COMMAND_NAME {
+            self.push(COMMAND_INVALID, "command", format!("nome de comando inválido `{}`", command.name));
+        }
+        let fields = [("command.input", &command.input), ("command.conversation", &command.conversation)];
+        for (path, id) in fields.into_iter().filter_map(|(path, id)| Some((path, id.as_ref()?))) {
+            match w.input(id) {
+                None => self.push(COMMAND_INVALID, path, format!("o workflow não tem a entrada `{id}`")),
+                Some(input) if !matches!(input.kind, InputKind::String | InputKind::Text) => {
+                    self.push(COMMAND_INVALID, path, format!("a entrada `{id}` não é de texto"));
+                }
+                Some(_) => {}
+            }
+        }
+        if command.input.is_some() && command.input == command.conversation {
+            self.push(COMMAND_INVALID, "command.conversation", "o texto do comando e a conversa precisam de entradas diferentes");
+        }
+        let filled = |id: &String| command.input.as_ref() == Some(id) || command.conversation.as_ref() == Some(id);
+        for input in w.inputs.iter().filter(|i| i.required && i.default.is_none() && !filled(&i.id)) {
+            self.push(COMMAND_INVALID, "command", format!("a entrada obrigatória `{}` ficaria sem valor: dê um `default` a ela ou a cite no comando", input.id));
         }
     }
 

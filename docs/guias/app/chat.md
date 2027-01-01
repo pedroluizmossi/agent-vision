@@ -205,9 +205,9 @@ planejamento ficam nas telas delas. Veja como [transformar a conversa em tarefa]
 
 ## No campo da conversa
 
-- **/** no campo vazio (ou **+ → Comandos de barra**) abre os comandos de barra e as skills que a CLI do agent informou na sessão. O
-  escolhido vai no começo da mensagem, e quem o executa é a CLI. Os que só funcionam na TUI ficam de fora, e antes do
-  primeiro turno o menu não aparece. Os que você escolheu por último com aquela CLI vêm no topo, depois os comandos e as
+- **/** no campo vazio (ou **+ → Comandos de barra**) abre os [comandos do agent-vision](#comandos-do-agent-vision), os comandos de barra e as
+  skills que a CLI do agent informou na sessão. O escolhido vai no começo da mensagem. Os da CLI, quem os executa é ela: os que só funcionam
+  na TUI ficam de fora, e eles só aparecem depois do primeiro turno. Os que você escolheu por último com aquela CLI vêm no topo, depois os comandos e as
   skills, cada um com a descrição que a CLI dá, em que a busca procura quando nenhum nome casa. O que cada CLI oferece:
   - **Claude Code**: os embutidos, os do projeto e as skills (`/compact`, `/code-review`...).
   - **Codex**: `/compact`, `/review` (as mudanças sem commit, ou o que você escrever depois dele) e as skills.
@@ -232,6 +232,29 @@ planejamento ficam nas telas delas. Veja como [transformar a conversa em tarefa]
   linhas dele. A lista de arquivos de cada edição do Codex (com as contagens recuperadas do histórico local, quando
   disponíveis) fica dentro da chamada, em qualquer opção, para não repetir o resumo. Quando só parte das edições
   tem contagem, o total aparece como parcial.
+
+## Comandos do agent-vision
+
+Estes comandos valem com qualquer CLI e rodam um [workflow](workflows.md) a partir da conversa. Escreva, por exemplo, `/av:fix o login aceita senha
+vazia`:
+
+| Comando | O que acontece |
+| --- | --- |
+| `/av:fix` | Um agent reproduz o erro, corrige e testa. Outro revisa, e os problemas voltam a quem corrigiu. Sem texto, trata do último problema da conversa. |
+| `/av:optimize` | Um agent mede e propõe. Você confirma, outro aplica e mede de novo. Sem ganho, ele desfaz o que mudou. |
+| `/av:review` | Dois modelos revisam as mudanças sem ver um ao outro, e um terceiro confere e junta os problemas. Não muda nada. |
+
+- **Onde aparece:** um cartão na conversa mostra o estado e os passos, com **Abrir execução** e, numa confirmação, **Responder**. No fim, o
+  agent da conversa recebe o resultado e continua dali.
+- **Onde trabalha:** na mesma pasta da conversa. Numa conversa isolada, é a worktree dela.
+- **Com que acesso:** até o da conversa. O `/av:fix` e o `/av:optimize` pedem **Total**. Se ela é **Somente leitura**, o comando é recusado, a não ser
+  que você escolha **Total** para essa mensagem.
+- **Quando:** com o agent parado, numa conversa que já começou. Só você roda um comando: um agent não consegue.
+- **Anexos** não vão com o comando.
+
+Para mudar o que um deles faz, ou criar o seu, dê a um workflow o [campo `command`](../../referencia/workflows.md#comando-da-conversa). Os plugins
+podem oferecer os deles, com o nome do plugin na frente (`/jira:sync`). O que um plugin responde aparece no cartão e vai ao agent com a sua próxima
+mensagem.
 
 ## Transformar uma conversa em tarefa
 

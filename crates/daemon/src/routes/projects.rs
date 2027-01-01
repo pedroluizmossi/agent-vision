@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::jobs::accepted;
 use super::services::{lifecycle, service_error};
-use super::{ApiResult, BaseQuery, blocking, respond};
+use super::{error, ApiResult, BaseQuery, blocking, respond};
 use crate::AppState;
 use av_core::git::graph::Scope;
 use av_core::git_remote::Source;
@@ -35,6 +35,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/projects/{id}/context", post(project_context))
         .route("/api/projects/{id}/git", get(project_git))
         .route("/api/projects/{id}/branches", get(project_branches))
+        .route("/api/projects/{id}/pulls", get(project_pulls))
+        .route("/api/projects/{id}/pulls/{number}", get(project_pull))
         .route("/api/projects/{id}/changes", get(project_changes))
         .route("/api/projects/{id}/commits", get(project_commits))
         .route("/api/projects/{id}/commits/{commit}", get(project_commit))
@@ -44,6 +46,29 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/projects/{id}/file-index", get(project_file_index))
         .route("/api/projects/{id}/file-status", get(project_file_status))
         .route("/api/projects/{id}/base", get(project_file_base))
+}
+
+#[derive(Deserialize)]
+struct PullsQuery {
+    /// `open` (o padrão) ou `merged`.
+    #[serde(default)]
+    state: Option<String>,
+}
+
+/// Os pull requests do repositório do projeto, pelo provedor dele, sem os checks.
+async fn project_pulls(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<PullsQuery>) -> Response {
+    let merged = match q.state.as_deref() {
+        None | Some("open") => false,
+        Some("merged") => true,
+        Some(_) => return error(StatusCode::BAD_REQUEST, "`state` precisa ser `open` ou `merged`"),
+    };
+    let found = s.manager.project_pulls(id, merged).await;
+    respond(found.map(|list| serde_json::json!({ "pulls": list.iter().map(|p| p.to_value()).collect::<Vec<_>>() })))
+}
+
+/// Um pull request do repositório do projeto, com os checks do último commit.
+async fn project_pull(State(s): State<AppState>, Path((id, number)): Path<(Uuid, u32)>) -> Response {
+    respond(s.manager.project_pull(id, number).await.map(|pull| serde_json::json!({ "pull": pull.to_value() })))
 }
 
 async fn workspaces(State(s): State<AppState>) -> Response {

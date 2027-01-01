@@ -364,6 +364,12 @@ fn repository(cwd: &Path) -> Result<(Repository, std::path::PathBuf), GitError> 
     Ok((repo, root))
 }
 
+/// O commit em que a pasta está.
+pub fn head_sha(path: &Path) -> Option<String> {
+    let repo = Repository::open(path).ok()?;
+    head_commit(&repo).ok().map(|commit| commit.id().to_string())
+}
+
 fn head_commit(repo: &Repository) -> Result<git2::Commit<'_>, GitError> {
     repo.head().and_then(|h| h.peel_to_commit()).map_err(|_| {
         GitError::Invalid("o repositório ainda não tem commits; não há de onde criar a worktree".into())

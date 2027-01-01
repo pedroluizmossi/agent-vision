@@ -676,3 +676,48 @@ async fn ia_do_servico_roda_so_leitura_na_pasta_do_projeto_e_devolve_o_rascunho_
     // Sem o token mestre, a rota não existe para quem tem escopo.
     assert!(crate::scopes::required(&Method::POST, "/api/projects/{id}/services/assist").is_none());
 }
+
+/// `services:*` mostra o nome e o estado, e nunca o comando, a pasta, as variáveis ou o motivo de um serviço não abrir.
+#[tokio::test]
+async fn servicos_por_escopo_nao_contam_o_comando_nem_o_ambiente() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("projeto");
+    std::fs::create_dir_all(&folder).unwrap();
+    let app = router(Manager::new(av_core::Store::in_memory().unwrap()).unwrap(), &Config::for_tests());
+    let (_, project) = call(&app, Method::POST, "/api/projects", Some(json!({ "path": folder }))).await;
+    let project = project["id"].as_str().unwrap().to_owned();
+    // A variável não expande: o serviço não abre, e o motivo a cita.
+    let body = json!({ "name": "Api", "command": "rodar-segredo", "env": { "TOKEN_SEGREDO": "{port.outro-segredo}" } });
+    let (status, service) = call(&app, Method::POST, &format!("/api/projects/{project}/services"), Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{service}");
+    let id = service["id"].as_str().unwrap().to_owned();
+    let (_, reader) = scoped_token(&app, &["services:read"]).await;
+    let (_, control) = scoped_token(&app, &["services:control"]).await;
+
+    for uri in ["/api/services".to_owned(), format!("/api/services/{id}"), format!("/api/projects/{project}/services")] {
+        let (status, seen) = call_with(&app, Method::GET, &uri, None, Some(&reader)).await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {seen}");
+        let one = if seen.is_array() { seen[0].clone() } else { seen.clone() };
+        assert_eq!((&one["name"], &one["status"]), (&json!("Api"), &json!("stopped")));
+        assert!(!seen.to_string().to_lowercase().contains("segredo") && one.get("command").is_none(), "{uri}: {seen}");
+        let (_, whole) = call(&app, Method::GET, &uri, None).await;
+        assert!(whole.to_string().contains("rodar-segredo"), "o mestre vê tudo");
+    }
+    let start = format!("/api/services/{id}/start");
+    assert_eq!(call_with(&app, Method::POST, &start, None, Some(&reader)).await.0, StatusCode::FORBIDDEN);
+    let (status, why) = call_with(&app, Method::POST, &start, None, Some(&control)).await;
+    assert!(status.is_client_error() && !why.to_string().to_lowercase().contains("segredo"), "{status} {why}");
+    let (_, whole) = call(&app, Method::POST, &start, None).await;
+    assert!(whole.to_string().contains("TOKEN_SEGREDO"), "{whole}");
+    let (status, stopped) = call_with(&app, Method::POST, &format!("/api/services/{id}/stop"), None, Some(&control)).await;
+    assert!(status.is_success() && !stopped.to_string().to_lowercase().contains("segredo"), "{stopped}");
+
+    // Cadastrar, mudar, apagar, preparar e ver o log continuam só do mestre.
+    let (_, both) = scoped_token(&app, &["services:read", "services:control"]).await;
+    for (method, uri) in [
+        (Method::POST, format!("/api/projects/{project}/services")), (Method::PUT, format!("/api/services/{id}")), (Method::DELETE, format!("/api/services/{id}")),
+        (Method::POST, format!("/api/services/{id}/prepare")), (Method::GET, format!("/api/services/{id}/ws")),
+    ] {
+        assert_eq!(call_with(&app, method.clone(), &uri, Some(json!({ "name": "x", "command": "x" })), Some(&both)).await.0, StatusCode::FORBIDDEN, "{method} {uri}");
+    }
+}

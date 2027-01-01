@@ -23,6 +23,7 @@ use crate::integrations::{IntegrationError, ProjectRef, ProviderId};
 
 pub mod code;
 pub mod pulls;
+pub mod review;
 pub mod rules;
 pub mod speech;
 
@@ -52,6 +53,8 @@ pub enum Capability {
     Models,
     /// `speech/*`: a fala do ditado em texto.
     Speech,
+    /// `review/check`: o que há de errado no diff de uma tarefa.
+    ReviewChecks,
 }
 
 /// O ícone dos itens de uma fonte. Um conjunto fechado: o app desenha, o plugin só escolhe.

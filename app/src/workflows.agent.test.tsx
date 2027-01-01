@@ -232,7 +232,7 @@ test("a execução que o assistente pediu em seu nome leva à conversa, e a que 
   runs = [asked("Pelo assistente", { origin_id: "c9" }), asked("Por mim", {})];
   renderApp("/workflows?tab=runs");
   const mine = within(await screen.findByRole("article", { name: "Pelo assistente" }));
-  expect(mine.getByRole("link", { name: "pedida pelo assistente" }).getAttribute("href")).toContain("/chat/c9");
+  expect(mine.getByRole("link", { name: "pedida numa conversa" }).getAttribute("href")).toContain("/chat/c9");
   fireEvent.click(screen.getByRole("button", { name: /Por mim/ }));
   const other = within(await screen.findByRole("article", { name: "Por mim" }));
   expect(other.queryByText(/pedida/)).toBeNull();

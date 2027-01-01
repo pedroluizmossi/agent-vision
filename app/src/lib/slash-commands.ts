@@ -18,16 +18,19 @@ export function commandsOf(messages: ReadonlyArray<UIMessage>): CommandDetail[] 
   return names?.map((name) => known.get(name) ?? { name, skill: false }) ?? [];
 }
 
-export type CommandGroups = { recent: CommandDetail[]; commands: CommandDetail[]; skills: CommandDetail[] };
+/** Um comando no menu. `own`: quem o atende é o agent-vision, e não a CLI (`lib/chat-commands.ts`). */
+export type MenuCommand = CommandDetail & { own?: true };
+
+export type CommandGroups = { recent: MenuCommand[]; own: MenuCommand[]; commands: MenuCommand[]; skills: MenuCommand[] };
 
 /** O menu: sem busca, os usados há pouco vêm antes; com busca, só os que casam, cada um no seu grupo. */
 export function groupCommands(
-  all: readonly CommandDetail[], recent: readonly string[], query: string, describe?: (command: CommandDetail) => string,
+  all: readonly MenuCommand[], recent: readonly string[], query: string, describe?: (command: MenuCommand) => string,
 ): CommandGroups {
   const matches = rankCommands(all, query, describe);
   const used = query.trim().replace(/^\//, "") ? [] : recent.flatMap((name) => all.find((c) => c.name === name) ?? []);
   const rest = matches.filter((c) => !used.includes(c));
-  return { recent: used, commands: rest.filter((c) => !c.skill), skills: rest.filter((c) => c.skill) };
+  return { recent: used, own: rest.filter((c) => c.own), commands: rest.filter((c) => !c.skill && !c.own), skills: rest.filter((c) => c.skill) };
 }
 
 const RECENT_KEY = "av.commands.recent";
@@ -65,8 +68,8 @@ export const typedSlash = (before: string, after: string): boolean => before ===
 
 /** Os que casam com a busca: os que começam com ela e os que a contêm; sem nenhum, os que a têm na descrição. Na ordem da CLI. */
 export function rankCommands(
-  commands: readonly CommandDetail[], query: string, describe = (c: CommandDetail) => c.description ?? "",
-): CommandDetail[] {
+  commands: readonly MenuCommand[], query: string, describe = (c: MenuCommand) => c.description ?? "",
+): MenuCommand[] {
   const q = query.trim().replace(/^\//, "").toLowerCase();
   if (!q) return [...commands];
   const starts = commands.filter((c) => c.name.toLowerCase().startsWith(q));

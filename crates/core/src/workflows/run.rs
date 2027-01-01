@@ -70,10 +70,15 @@ pub struct WorkflowRun {
     /// Quem pediu a execução; `None` nas gravadas antes deste campo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<WorkflowRunOrigin>,
-    /// O agendamento ou o bot que pediu, nas origens `schedule` e `bot`; na `user`, a conversa do assistente que pediu em nome da pessoa.
+    /// O agendamento ou o bot que pediu, nas origens `schedule` e `bot`; na `user`, a conversa de onde a pessoa pediu: a do
+    /// assistente ou a de um comando (ADR 0125).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub origin_id: Option<Uuid>,
+    /// A tarefa em cuja worktree a execução trabalha, no lugar da pasta do projeto: a conversa isolada que a pediu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub base: Option<Uuid>,
     /// Os arquivos do pedido, na pasta de anexos da execução. Vão com o pedido de cada passo de agent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<crate::model::Attachment>>")]
@@ -120,6 +125,7 @@ impl WorkflowRun {
             resumed_from: None,
             origin: None,
             origin_id: None,
+            base: None,
             attachments: Vec::new(),
         }
     }

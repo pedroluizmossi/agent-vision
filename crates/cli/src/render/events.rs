@@ -146,6 +146,13 @@ pub fn event(ev: &TaskEvent) {
         EventKind::PanelRefused { problems, attempt, max, .. } => {
             outln!("{time} {}", format!("o painel tinha erro; correção pedida ao agent ({attempt} de {max}): {}", one_line(&problems.join(" · "), 200)).yellow());
         }
+        EventKind::ChatCommand { command, text, run, output, .. } => {
+            let what = match (run, output) {
+                (Some(run), _) => format!("execução {}", &run.simple().to_string()[..8]),
+                (None, output) => one_line(output.as_deref().unwrap_or_default(), 200),
+            };
+            outln!("{time} {} {}", format!("/{} {}", strip(command), one_line(text, 120)).magenta(), what.dimmed());
+        }
         EventKind::TurnNotes { notes } => {
             for note in notes {
                 outln!("{time} {}", format!("aviso ao agent: {}", one_line(&note.text(), 200)).dimmed());

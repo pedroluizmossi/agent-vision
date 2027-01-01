@@ -47,6 +47,10 @@ pub struct WorkflowInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub description: Option<String>,
+    /// O comando da conversa que o roda.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub command: Option<workflows::CommandSpec>,
     pub inputs: Vec<Input>,
     pub steps: usize,
     /// O maior acesso que algum passo pede.
@@ -144,6 +148,7 @@ impl Manager {
             permission: w.max_permission(),
             title: w.title,
             description: w.description,
+            command: w.command,
             inputs: w.inputs,
             errors: diagnostics.into_iter().filter(Diagnostic::is_error).collect(),
         }

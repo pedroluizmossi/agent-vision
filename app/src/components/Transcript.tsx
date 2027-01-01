@@ -27,6 +27,7 @@ import { RunFolder, ToldCommands } from "./RunCommand";
 import { type AgentLink, MessageId, type TaskResult } from "./transcript/transcript-parts";
 import { CliTurnRow, DeliveryRow, NewDivider, PanelFixRow, SectionDivider, WatchedRow } from "./transcript/rows";
 import { ResultCard, TextPart } from "./transcript/ResultCard";
+import { ChatCommandRow } from "./transcript/ChatCommandRow";
 import { TranscriptItem } from "./transcript/TranscriptItem";
 import { userImages, UserMessage } from "./transcript/UserMessage";
 import { AssistantMessage, InlineMcpApps } from "./transcript/AssistantMessage";
@@ -207,6 +208,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
                     />
                   </RefusedPanels></MessageId>
                 )}
+                {metadataOf(m)?.commandRuns?.map((line) => <ChatCommandRow key={line.seq} line={line} />)}
                 {metadataOf(m)?.rewound && <RewoundRow files={metadataOf(m)!.rewound!.files} />}
               </TranscriptItem>
               {extrasAt(index)}

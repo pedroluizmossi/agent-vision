@@ -77,6 +77,9 @@ pub struct Workflow {
     pub title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// O comando `/av:<nome>` que o roda de uma conversa.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<CommandSpec>,
     pub inputs: Vec<Input>,
     pub limits: Limits,
     pub steps: Vec<Step>,
@@ -117,6 +120,22 @@ impl Workflow {
     pub fn max_permission(&self) -> Permission {
         self.steps.iter().filter_map(Step::permission).max().unwrap_or_default()
     }
+}
+
+/// `command:`: o workflow também roda por um comando da conversa (ADR 0125).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts", rename = "WorkflowCommand")]
+pub struct CommandSpec {
+    /// O nome depois de `/av:`.
+    pub name: String,
+    /// A entrada que recebe o que foi escrito depois do comando. Sem ela, o comando não aceita texto.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub input: Option<String>,
+    /// A entrada que recebe o fim da conversa, já entre `<data>` e `</data>`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub conversation: Option<String>,
 }
 
 /// Um campo do formulário de execução.

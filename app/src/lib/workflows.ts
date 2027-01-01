@@ -16,6 +16,10 @@ export const WORKFLOW_NAME_META = "workflow-run.name";
 export const workflowTitle = (w: Pick<WorkflowInfo, "name" | "title">) => w.title?.trim() || w.name;
 export const runTitle = (run: Pick<WorkflowRun, "workflow" | "title">) => run.title?.trim() || run.workflow;
 
+/** O começo do pedido de uma execução: a primeira entrada com texto. O fim da conversa que um comando leva (`<data>`) não é o pedido. */
+export const runRequest = (inputs: Readonly<Record<string, string>>) =>
+  Object.values(inputs).map((value) => value.trim()).find((value) => value && !value.startsWith("<data>"))?.split("\n", 1)[0];
+
 const MAX_NAME = 64;
 
 /** O nome do arquivo tirado do título: sem acento, minúsculas e hífen, sem cortar palavra quando dá. */

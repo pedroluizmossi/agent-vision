@@ -52,7 +52,7 @@ site/                                         site do GitHub Pages; o build lê 
   `crates/plugin-sdk`: mudou o SDK? Leve a cópia nova na próxima versão deles. `crates/daemon/src/plugins/distributed.json` tem os resumos dos pacotes
   que o app já distribuiu e não cresce.
 - **Provedores** (ADR 0071): o core conhece **capacidades** (`work_items`, `pulls`, `repo_status`, `links`, `git_auth`,
-  `account`, `code_insights`), nunca um site pelo nome. `crates/official-plugins` **não depende do core nem do daemon**.
+  `account`, `code_insights`, `models`, `speech`, `review_checks`), nunca um site pelo nome. `crates/official-plugins` **não depende do core nem do daemon**.
   Tela, rota ou regra nova sai da capacidade ou do `[provides]` do manifesto, sem `if` por id. Mudou o `[provides]`?
   Rode `UPDATE_PROVIDERS=1 cargo test -p av-daemon provedores_do_app_em_dia`.
 - **Plataformas** (ADR 0027): suporte nativo a Linux e Windows (sem macOS). O que difere fica atrás de três módulos do core:

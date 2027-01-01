@@ -30,6 +30,17 @@ impl Extensions {
         {
             return key.parse::<Uuid>().is_ok_and(|id| id.to_string() == key && self.project(Some(key)).is_ok());
         }
+        // Os serviços, também: ver e operar são escopos à parte, e o que não é do plugin a rota recusa.
+        if let Some(rest) = params["path"].as_str().and_then(|p| p.strip_prefix("/api/services/")) {
+            let id = rest.split('/').next().unwrap_or_default();
+            let project = id.parse::<Uuid>().ok().and_then(|id| manager.service(id).ok()).map(|service| service.project_id.to_string());
+            return project.is_some_and(|project| self.project(Some(&project)).is_ok());
+        }
+        if let Some((task, rest)) = params["path"].as_str().and_then(|p| p.strip_prefix("/api/tasks/")).and_then(|s| s.split_once('/'))
+            && (rest == "services" || rest.starts_with("services/"))
+        {
+            return task.parse().is_ok_and(|id| self.permits_task(manager, id));
+        }
         // Como `bridge::parse_method`, sem diferenciar maiúsculas.
         if !params["method"].as_str().is_some_and(|m| m.eq_ignore_ascii_case("GET")) {
             return false;
@@ -42,7 +53,8 @@ impl Extensions {
             .and_then(|s| s.split_once('/'))
         {
             let commit = resource.strip_prefix("commits/").is_some_and(|id| !id.contains('/'));
-            if !commit && !matches!(resource, "health" | "git" | "commits" | "history") {
+            let pull = resource.strip_prefix("pulls/").is_some_and(|number| !number.contains('/'));
+            if !commit && !pull && !matches!(resource, "health" | "git" | "commits" | "history" | "services" | "pulls") {
                 return false;
             }
             return key
@@ -50,7 +62,7 @@ impl Extensions {
                 .is_ok_and(|id| id.to_string() == key && self.project(Some(key)).is_ok());
         }
         path.strip_prefix("/api/tasks/")
-            .and_then(|key| key.strip_suffix("/brief").unwrap_or(key).parse().ok())
+            .and_then(|key| ["/brief", "/patch", "/review", "/pull"].iter().find_map(|end| key.strip_suffix(end)).unwrap_or(key).parse().ok())
             .is_some_and(|id| self.permits_task(manager, id))
     }
 
@@ -139,4 +151,19 @@ async fn ponte_restrita_le_a_tarefa_e_o_resumo_dela_so_no_projeto_permitido() {
     let allowed = |task: Uuid, rest: &str| policy.permits_bridge(&m, &json!({ "method": "GET", "path": format!("/api/tasks/{task}{rest}") }));
     assert!(allowed(ids[0].1, "") && allowed(ids[0].1, "/brief") && !allowed(ids[0].1, "/events"));
     assert!(!allowed(ids[1].1, "") && !allowed(ids[1].1, "/brief"));
+    for rest in ["/patch", "/review", "/pull", "/services"] {
+        assert!(allowed(ids[0].1, rest) && !allowed(ids[1].1, rest), "{rest}");
+    }
+    // Um serviço se acha pelo projeto dele, também para operar.
+    let input = |name: &str| serde_json::from_value(json!({ "name": name, "command": "true" })).unwrap();
+    let [inside, outside] = [0, 1].map(|i| m.create_service(ids[i].0, input("api")).unwrap().id);
+    let service = |id: Uuid, rest: &str| policy.permits_bridge(&m, &json!({ "method": "POST", "path": format!("/api/services/{id}{rest}") }));
+    assert!(service(inside, "/start") && !service(outside, "/start") && !service(Uuid::new_v4(), ""));
+    let started = |task: Uuid| policy.permits_bridge(&m, &json!({ "method": "POST", "path": format!("/api/tasks/{task}/services/{inside}/start") }));
+    assert!(started(ids[0].1) && !started(ids[1].1));
+    let project = |i: usize, rest: &str| policy.permits_bridge(&m, &json!({ "method": "GET", "path": format!("/api/projects/{}/{rest}", ids[i].0) }));
+    for rest in ["services", "pulls", "pulls/7"] {
+        assert!(project(0, rest) && !project(1, rest), "{rest}");
+    }
+    assert!(!project(0, "pulls/7/x"));
 }

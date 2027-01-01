@@ -129,11 +129,16 @@ export interface TranscriptMetadata {
   rewindTo?: number;
   /** A conversa voltou para logo depois desta mensagem, com tantos arquivos. */
   rewound?: { files: number };
+  /** Os comandos do agent-vision que o usuário rodou depois desta mensagem. */
+  commandRuns?: ChatCommandLine[];
   /** Os comandos de barra que a CLI informou no começo do turno (`session_started`). */
   commands?: string[];
   /** O que a CLI diz deles, uma vez por processo. */
   commandDetails?: CommandDetail[];
 }
+
+/** Um comando do agent-vision na conversa. */
+export type ChatCommandLine = Omit<Extract<EventKind, { type: "chat_command" }>, "type"> & { seq: number };
 
 export type TranscriptMessage = UIMessage & { metadata?: TranscriptMetadata };
 
@@ -202,6 +207,7 @@ export function createTranscript() {
       case "error":
       case "notice":
       case "turn_notes":
+      case "chat_command":
         return;
       case "status":
         if (unsent && (e.status === "cancelled" || e.status === "failed")) standing.pop();
@@ -335,6 +341,15 @@ export function createTranscript() {
         const { message } = ensureAssistant(e);
         const notice: NoticeLine = { seq: e.seq, ts: e.ts, text: e.text, at: message.parts.length };
         message.metadata = { ...message.metadata, notices: [...(message.metadata?.notices ?? []), notice] };
+        break;
+      }
+      case "chat_command": {
+        // Não é mensagem da conversa da CLI: fica depois da última, e o que vier abre outra.
+        const last = messages.at(-1);
+        if (!last) break;
+        const { seq, command, text, title, run, output, failed } = e;
+        last.metadata = { ...last.metadata, commandRuns: [...(last.metadata?.commandRuns ?? []), { seq, command, text, title, run, output, failed }] };
+        touched.add(last);
         break;
       }
       case "turn_notes": {

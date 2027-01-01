@@ -6,6 +6,7 @@ pub mod agent_folder;
 pub mod awake;
 pub mod benchmarks;
 pub mod bundle;
+pub mod chat_commands;
 mod cache;
 mod catalog;
 pub mod command_results;

@@ -434,6 +434,23 @@ impl Manager {
         .await
     }
 
+    /// Os pull requests abertos (ou os mesclados) do repositório do projeto, os mexidos por último primeiro, sem os checks.
+    pub async fn project_pulls(&self, project: Uuid, merged: bool) -> Result<Vec<PullView>> {
+        let repo = self.pulls_repo(project).await?;
+        pulls::list(&self.inner.providers, &repo, merged).await.map_err(failed)
+    }
+
+    /// Um pull request do repositório do projeto, com os checks do último commit.
+    pub async fn project_pull(&self, project: Uuid, number: u32) -> Result<PullView> {
+        let repo = self.pulls_repo(project).await?;
+        pulls::view(&self.inner.providers, Capability::Pulls, &repo, number).await.map_err(failed)
+    }
+
+    async fn pulls_repo(&self, project: Uuid) -> Result<RepoId> {
+        let mgr = self.clone();
+        blocking_op(move || super::bot_registry::pulls_of(&mgr.inner.providers, &mgr.project(project)?)).await
+    }
+
     /// O título e a descrição para o usuário revisar: os que sairiam agora ou, com o PR aberto, os que estão no serviço. Só
     /// lê.
     pub async fn task_pull_draft(&self, id: Uuid) -> Result<PullDraft> {
