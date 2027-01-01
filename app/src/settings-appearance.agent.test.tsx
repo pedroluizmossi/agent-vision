@@ -403,5 +403,29 @@ test("o ícone do app muda no cabeçalho, na aba e na janela do desktop, e fica 
 test("um ícone desconhecido volta ao padrão, e cada opção tem o desenho dela", () => {
   localStorage.setItem("av.settings", JSON.stringify({ appIcon: "../outro" }));
   expect(loadUserSettings().appIcon).toBe("geometric");
-  for (const icon of APP_ICONS) expect(readFileSync(`public${appIconUrl(icon)}`, "latin1")).toMatch(icon === "3d" ? /^\x89PNG/ : /^<svg [^]*<\/svg>\s*$/);
+  for (const icon of APP_ICONS) expect(readFileSync(`public${appIconUrl(icon)}`, "utf8")).toMatch(/^<svg [^]*<\/svg>\s*$/);
+});
+
+test("um mascote vira o ícone do app, e a janela recebe o desenho dele", async () => {
+  const invoke = vi.fn(async (_command: string, _args?: unknown): Promise<unknown> => undefined);
+  const context = { drawImage: () => {}, getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }) };
+  const canvas = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as never);
+  Object.assign(HTMLImageElement.prototype, { decode: async () => {} });
+  setupDaemon();
+  Object.assign(window, { __TAURI__: { core: { invoke } } });
+  try {
+    renderApp();
+    const brand = (await screen.findByRole("button", { name: /see what's new/ })).querySelector("img")!;
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
+    fireEvent.click(dialog.getByRole("tab", { name: "Appearance" }));
+    fireEvent.click(within(dialog.getByRole("radiogroup", { name: "App icon" })).getByRole("radio", { name: "Fox" }));
+    await waitFor(() => expect(brand.getAttribute("src")).toBe("/app-icons/fox.svg"));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("set_app_icon", { name: "mascot", pixels: btoa("\0".repeat(128 * 128 * 4)) }));
+    expect(loadUserSettings().appIcon).toBe("fox");
+  } finally {
+    canvas.mockRestore();
+    Reflect.deleteProperty(HTMLImageElement.prototype, "decode");
+    Reflect.deleteProperty(window, "__TAURI__");
+  }
 });

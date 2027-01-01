@@ -45,9 +45,9 @@ test("um tema só põe no CSS as variáveis dele, e uma cor fora do formato derr
 
 test("usar um pacote muda só as preferências do que ele traz, e tirá-lo devolve o padrão", () => {
   expect(patchFor("snow-theme", [theme])).toEqual({ preset: "pkg:snow-theme/snow" });
-  const settings = { ...DEFAULT_SETTINGS, preset: "pkg:snow-theme/snow", companion: "pkg:cat/cat", cliMascots: { codex: "pkg:cat/cat", omp: "owl" } } as const;
+  const settings = { ...DEFAULT_SETTINGS, preset: "pkg:snow-theme/snow", companion: "pkg:cat/cat", appIcon: "pkg:cat/cat", cliMascots: { codex: "pkg:cat/cat", omp: "owl" } } as const;
   expect(packagesInUse(settings)).toEqual(new Set(["snow-theme", "cat"]));
-  expect(patchWithout(settings, (id) => packageOf(id) === "cat")).toEqual({ companion: DEFAULT_SETTINGS.companion, cliMascots: { omp: "owl" } });
+  expect(patchWithout(settings, (id) => packageOf(id) === "cat")).toEqual({ companion: DEFAULT_SETTINGS.companion, appIcon: DEFAULT_SETTINGS.appIcon, cliMascots: { omp: "owl" } });
   expect(patchWithout(settings, () => false)).toEqual({});
 });
 

@@ -138,7 +138,7 @@ export function patchFor(pkg: string, items: readonly PackageItem[]): Partial<Us
   return { ...(preset && { preset }), ...(liveSkin && { liveSkin }), ...(companion && { companion }) };
 }
 
-const inUse = (settings: UserSettings) => [settings.preset, settings.liveSkin, settings.companion, ...Object.values(settings.cliMascots)].filter(isPackageItem);
+const inUse = (settings: UserSettings) => [settings.preset, settings.liveSkin, settings.companion, settings.appIcon, ...Object.values(settings.cliMascots)].filter(isPackageItem);
 /** Os pacotes que as preferências citam. */
 export const packagesInUse = (settings: UserSettings): Set<string> => new Set(inUse(settings).map((id) => packageOf(id)!));
 
@@ -150,6 +150,7 @@ export function patchWithout(settings: UserSettings, gone: (id: string) => boole
     ...(lost(settings.preset) && { preset: DEFAULT_SETTINGS.preset }),
     ...(lost(settings.liveSkin) && { liveSkin: DEFAULT_SETTINGS.liveSkin }),
     ...(lost(settings.companion) && { companion: DEFAULT_SETTINGS.companion }),
+    ...(lost(settings.appIcon) && { appIcon: DEFAULT_SETTINGS.appIcon }),
     ...(mascots.some(([, mascot]) => lost(mascot)) && { cliMascots: Object.fromEntries(mascots.filter(([, mascot]) => !lost(mascot))) }),
   };
 }

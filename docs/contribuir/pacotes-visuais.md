@@ -105,7 +105,8 @@ Um mascote novo aparece nos dois visuais, então são dois desenhos. Os gestos j
 3. Em `app/src/locales/foundation.ts`, dê o nome dele em inglês e em português, em `settings.companion.<id>`.
 4. Abra `http://localhost:1420/skins.html` e olhe os doze gestos, de dia e de noite. Braço solto ou boca fora do lugar é encaixe errado.
 5. Para a Pixel art, o corpo é um modelo no gerador do Parkoon. Sem ele, o app mostra ali o desenho em SVG, e nada quebra.
-6. Atualize a lista de mascotes no [guia da tarefa](../guias/app/tarefa.md#companheiro-no-campo) e nas
+6. Gere o ícone do app dele com `UPDATE_APP_ICONS=1 pnpm vitest run src/app-icon.test.tsx`.
+7. Atualize a lista de mascotes no [guia da tarefa](../guias/app/tarefa.md#companheiro-no-campo) e nas
    [configurações do app](../referencia/configuracoes-do-app.md), e rode `pnpm vitest run src/lib/companion.test.ts src/lib/skins.test.ts`.
 
 Para ele representar uma CLI por padrão, mude `CLI_MASCOT`, em `app/src/lib/companion.ts`.
