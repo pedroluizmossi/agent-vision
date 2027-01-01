@@ -1,7 +1,8 @@
 import i18next from "i18next";
 import { expect, test } from "vitest";
 import type { WorkItemChange, WorkWatchStatus } from "@/api";
-import { planWorkItemNotification } from "@/lib/notify";
+import { planDelivery } from "@/lib/notice-delivery";
+import { workItemRule } from "@/lib/notify";
 import { DEFAULT_SETTINGS } from "@/lib/user-settings";
 import { boardCheck, changeText, isUnseen, unseenCount, unseenItems, unseenMention } from "@/lib/work-watch";
 
@@ -78,10 +79,9 @@ test("cada mudança vira uma linha legível", async () => {
 });
 
 test("o aviso das mudanças segue o liga e desliga e o canal", () => {
-  const changes = [change({})];
-  expect(planWorkItemNotification(changes, DEFAULT_SETTINGS, false)).toEqual({ event: "cost", system: true, toast: false, sound: false });
-  expect(planWorkItemNotification(changes, DEFAULT_SETTINGS, true)).toEqual({ event: "cost", system: false, toast: true, sound: false });
-  expect(planWorkItemNotification([], DEFAULT_SETTINGS, false)).toBeNull();
-  expect(planWorkItemNotification(changes, { ...DEFAULT_SETTINGS, notifyWorkItems: false }, false)).toBeNull();
-  expect(planWorkItemNotification(changes, { ...DEFAULT_SETTINGS, notifications: false }, false)).toBeNull();
+  const plan = (settings: typeof DEFAULT_SETTINGS, focused: boolean) => planDelivery(workItemRule(settings), settings, focused);
+  expect(plan(DEFAULT_SETTINGS, false)).toEqual({ event: "cost", system: true, toast: false, sound: false });
+  expect(plan(DEFAULT_SETTINGS, true)).toEqual({ event: "cost", system: false, toast: true, sound: false });
+  expect(plan({ ...DEFAULT_SETTINGS, notifyWorkItems: false }, false)).toBeNull();
+  expect(plan({ ...DEFAULT_SETTINGS, notifications: false }, false)).toBeNull();
 });

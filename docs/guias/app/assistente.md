@@ -367,7 +367,7 @@ O nível diz quanto ele faz sem perguntar. Ler nunca pergunta.
 - **Total** (o padrão): o que segue o nível executa e fica registrado na conversa. A própria conversa roda com
   autonomia `full`: o assistente instala uma ferramenta, confere um estado ou roda um teste sem delegar.
 - **Perguntar**: cada mudança vira um pedido acima do campo da conversa e em [**Aguardando você**](README.md#aguardando-você), com
-  **Aprovar** e **Recusar** nos dois lugares. O assistente recebe o resultado numa mensagem e continua dali. A conversa roda só leitura: comando e edição vão
+  **Aprovar** e **Recusar** nos dois lugares. Com a conversa fora da vista, um [aviso](notificacoes.md#quando-o-app-avisa) chega na hora. O assistente recebe o resultado numa mensagem e continua dali. A conversa roda só leitura: comando e edição vão
   por uma tarefa delegada, que você aprova.
 
 Quem decide a autonomia da conversa é o nível, não o preset nem quem a abriu, e a troca de nível vale do turno

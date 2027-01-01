@@ -399,6 +399,132 @@ test("o pedido de um bot se responde no aviso, e some quando é decidido em outr
   await waitFor(() => expect(toast.toasts().some((one) => one.id === `task:${bot.id}`)).toBe(false));
 });
 
+const ACTION = { id: "a1", tool: "worktree_merge", summary: "Mesclar o trabalho de Login", arguments: {}, state: "pending", guarded: true, created_at: ts };
+const helper = { ...running, title: "Assistente: login", meta: { "assistant.role": "conversation", "assistant.level": "ask" } } as Task;
+/** A caixa do daemon: muda a lista e avisa pelo barramento, como ele. */
+async function withRequests(path?: string) {
+  let list: PendingApproval[] = [];
+  const read = vi.spyOn(api, "approvals").mockImplementation(async () => list);
+  vi.spyOn(api, "assistantActions").mockResolvedValue([]);
+  const view = await open(path);
+  await waitFor(() => expect(view.client.getQueryData(["approvals"])).toEqual([]));
+  const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+  const ask = async (task: Task, by: string, ...ids: string[]) => {
+    list = ids.length ? [{ task, actions: ids.map((id) => ({ ...ACTION, id, task_id: by })) }] as unknown as PendingApproval[] : [];
+    bus("assistant_actions", { task_id: by });
+    await settle();
+  };
+  return { ...view, ask, read, settle };
+}
+
+test("o pedido do Assistente avisa uma vez, o fim do mesmo turno não avisa por cima, e respondido ele sai", async () => {
+  const { ask } = await withRequests();
+  const said = [vi.spyOn(toast, "info"), vi.spyOn(toast, "success")];
+  const calls = () => said.reduce((sum, spy) => sum + spy.mock.calls.length, 0);
+  update(helper);
+  await ask(helper, helper.id, "a1");
+  const notice = await card("Assistente pede aprovação");
+  expect(notice.getByText("Mesclar o trabalho de Login")).toBeTruthy();
+  await ask(helper, helper.id, "a1");
+  update(done(helper, { summary: "Pedi a sua aprovação." }));
+  await act(async () => {});
+  expect(calls()).toBe(1);
+  expect(notice.queryByText(/terminou/)).toBeNull();
+  // Cada pedido avisa, também quando dois chegam juntos.
+  await ask(helper, helper.id, "a1", "a2", "a3");
+  expect(calls()).toBe(3);
+  await ask(helper, helper.id);
+  await waitFor(() => expect(shown()).toBe(0));
+});
+
+test("o fim que chega antes da lista dos pedidos espera por ela", async () => {
+  const { ask, read, settle } = await withRequests();
+  const success = vi.spyOn(toast, "success");
+  update(helper);
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const list = [{ task: helper, actions: [{ ...ACTION, task_id: helper.id }] }] as unknown as PendingApproval[];
+  read.mockImplementation(async () => { await gate; return list; });
+  bus("assistant_actions", { task_id: helper.id });
+  update(done(helper));
+  release();
+  await settle();
+  await card("Assistente pede aprovação");
+  expect(success).not.toHaveBeenCalled();
+  // No turno seguinte, com o pedido ainda aberto, a resposta avisa embaixo dele.
+  read.mockImplementation(async () => list);
+  update({ ...helper, turns: 2 });
+  update(done(helper, { turns: 2 }));
+  expect((await card("Assistente pede aprovação")).getByText(/^Assistente terminou\./)).toBeTruthy();
+  await ask(helper, helper.id);
+});
+
+test("o pedido do @assistente avisa na conversa que o chamou, e quem a olha não recebe", async () => {
+  const { ask, router } = await withRequests();
+  const scoped = other(2).id;
+  update(running);
+  window.location.hash = `#/chat/${running.id}`;
+  await ask(running, scoped, "a1");
+  expect(shown()).toBe(0);
+  window.location.hash = "";
+  await ask(running, scoped, "a1", "a2");
+  const notice = await card("Assistente pede aprovação");
+  expect(shown()).toBe(1);
+  fireEvent.click(notice.getByRole("button", { name: "Abrir conversa" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/chat/${running.id}`));
+});
+
+test("o pedido que apareceu com a conversa à vista avisa no fim do turno, se o usuário já saiu de lá", async () => {
+  const { ask } = await withRequests();
+  update(helper);
+  window.location.hash = `#/chat/${helper.id}`;
+  await ask(helper, helper.id, "a1");
+  expect(shown()).toBe(0);
+  window.location.hash = "";
+  update(done(helper));
+  await card("Assistente pede aprovação");
+  expect(shown()).toBe(1);
+  await ask(helper, helper.id);
+});
+
+test("com a opção desligada o pedido não avisa, e o fim do turno volta a avisar", async () => {
+  settings({ notifyApproval: false });
+  const { ask } = await withRequests();
+  update(helper);
+  await ask(helper, helper.id, "a1");
+  expect(shown()).toBe(0);
+  update(done(helper));
+  await card("Assistente terminou");
+});
+
+test("o pedido que o Não perturbe calou avisa quando o turno acaba", async () => {
+  const { ask } = await withRequests();
+  update(helper);
+  setDnd(Date.now() + 60_000);
+  await ask(helper, helper.id, "a1");
+  expect(shown()).toBe(0);
+  setDnd(null);
+  update(done(helper));
+  await card("Assistente pede aprovação");
+  expect(shown()).toBe(1);
+});
+
+test("no sistema, o que vem depois não esconde o pedido", async () => {
+  settings({ notifyChannel: "system" });
+  const sent = browserNotification();
+  const { ask } = await withRequests();
+  update(helper);
+  await ask(helper, helper.id, "a1");
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]!.title).toBe("Assistente pede aprovação · loja");
+  update(done(helper, { status: "failed", failure: "network" }));
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent[1]!.title).toBe("Assistente pede aprovação · loja");
+  expect(sent[1]!.options.body).toMatch(/^Mesclar o trabalho de Login\nAssistente falhou\./);
+  await ask(helper, helper.id);
+  await waitFor(() => expect(sent[1]!.close).toHaveBeenCalled());
+});
+
 test("a pergunta no meio do turno traz o texto, responde no aviso e some quando o agent volta a andar", async () => {
   await open();
   const said = vi.spyOn(toast, "info");

@@ -501,7 +501,7 @@ Para conferir por fora: `systemd-inhibit --list` no Linux, `powercfg /requests` 
 | **Falha** | marcado ou não | marcado | |
 | **É cancelada** | marcado ou não | desmarcado | |
 | **Fica pronta para revisar** | marcado ou não | marcado | worktree aguardando merge |
-| **Espera a sua resposta** | marcado ou não | marcado | o agent parou para [perguntar](../guias/app/tarefa.md#perguntas-do-agent) |
+| **Espera a sua resposta** | marcado ou não | marcado | o agent parou para [perguntar](../guias/app/tarefa.md#perguntas-do-agent), ou o Assistente ou um bot [pediu uma aprovação](../guias/app/notificacoes.md#quando-o-app-avisa) |
 | **Avisar também de subtarefas delegadas por outros agents** | marcado ou não | desmarcado | |
 | **Avisar quando um work item mudar** | Ligado, Desligado | Ligado | o que a [vigia do board](../guias/integracoes/azure-devops.md#vigia-do-board) viu: comentário, estado, coluna, responsável, prazo, bloqueio, item que entrou ou saiu e menções |
 | **Avisar quando uma tarefa passar de (US$)** | valor | vazio (desligado) | um aviso, uma vez, enquanto a tarefa roda |

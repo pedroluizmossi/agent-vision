@@ -14,13 +14,18 @@ O webhook, que avisa mesmo com o app fechado, está em [Webhook](../integracoes/
 
 ## Quando o app avisa
 
-O app avisa quando uma tarefa termina ou falha, e quando ela espera você: uma pergunta, uma permissão ou o
-pedido de um bot. É uma notificação do sistema se a janela estiver fora de foco, ou um aviso dentro do app se
+O app avisa quando uma tarefa termina ou falha, e quando ela espera você: uma pergunta, uma permissão ou um
+pedido de aprovação, de um bot ou do [Assistente](assistente.md#níveis). É uma notificação do sistema se a janela estiver fora de foco, ou um aviso dentro do app se
 você estiver em outra tela. Com a tarefa aberta e a janela em foco, não avisa: o cartão já está na conversa.
 
 Cada pergunta avisa uma vez só: a que o agent deixa enquanto trabalha, quando aparece; a do fim do turno,
 quando ele acaba. Se o turno acabar com a mesma pergunta ainda aberta, não há um segundo aviso, a não ser que o primeiro não
 tenha aparecido porque você estava na conversa.
+
+Cada pedido de aprovação também avisa uma vez, na hora em que aparece. O do [`@assistente`](assistente.md#de-dentro-de-outra-conversa)
+avisa na conversa que o chamou. O fim do turno que fez o pedido não gera outro aviso, a não ser que o primeiro não tenha
+aparecido porque você estava na conversa: aí o pedido avisa nessa hora. O fim ou a pergunta que vier depois, com ele ainda aberto, entra
+embaixo dele no mesmo aviso.
 
 O aviso diz quem fala (o Assistente, o bot, o agent salvo ou o título da conversa), o projeto ou o número da
 pergunta, e o que aconteceu: o começo da resposta final, a causa da falha ou a pergunta. O que parece senha ou
@@ -60,13 +65,14 @@ Em **Configurações → Notificações**:
 | Opção | Padrão |
 | --- | --- |
 | **Avisar quando uma tarefa termina**: liga ou desliga tudo | ligado |
-| **Avisar quando uma tarefa**: **Termina**, **Falha**, **É cancelada**, **Fica pronta para revisar** (worktree aguardando merge), **Espera a sua resposta** ([pergunta do agent](tarefa.md#perguntas-do-agent), no meio ou no fim do turno, ou [pedido de um bot](bots.md#pedidos-de-aprovação)) | todas menos **É cancelada** |
+| **Avisar quando uma tarefa**: **Termina**, **Falha**, **É cancelada**, **Fica pronta para revisar** (worktree aguardando merge), **Espera a sua resposta** ([pergunta do agent](tarefa.md#perguntas-do-agent), no meio ou no fim do turno, ou pedido de aprovação de um [bot](bots.md#pedidos-de-aprovação) ou do [Assistente](assistente.md#níveis)) | todas menos **É cancelada** |
 | **Avisar também de subtarefas delegadas por outros agents** | desligado |
 | **Avisar quando um job em segundo plano terminar**: benchmarks e as outras operações da [Atividade](atividade.md), quando terminam ou falham (não quando você cancela) | ligado |
 | **Onde avisar**: **Sistema + app**, **Só no app** ou **Só do sistema** | **Sistema + app** |
 | **Tocar um som curto** (um bipe) | desligado |
 
-O botão **Testar notificação** mostra um aviso de exemplo com as escolhas atuais.
+O botão **Testar notificação** mostra um aviso de exemplo com as escolhas atuais, mesmo com os avisos desligados ou no
+**Não perturbe**.
 
 A linha **Permissão do sistema** mostra se a notificação do sistema pode aparecer: **Concedida**, **Negada**,
 **Ainda não pedida** ou **Não suportada aqui**. Enquanto ninguém respondeu, **Pedir permissão** faz o pedido
@@ -93,4 +99,4 @@ chats de hoje, quantas concluíram, quantas falharam e o custo. Com os avisos de
 
 O **Não perturbe** fica em Configurações → Notificações e na paleta. Ligado, o horário em que acaba aparece no
 cabeçalho, e um clique nele muda ou desliga. Ele cala todos os avisos por 1 hora ou até
-amanhã às 8h, sem mudar as configurações. A pergunta que chegou nesse tempo continua em **Aguardando você**. Fica só neste app, em `av.dnd`.
+amanhã às 8h, sem mudar as configurações. A pergunta ou o pedido que chegou nesse tempo continua em **Aguardando você**. Fica só neste app, em `av.dnd`.

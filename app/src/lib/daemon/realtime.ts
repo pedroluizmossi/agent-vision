@@ -1,10 +1,10 @@
 import type { PartialMode } from "@/lib/turn-status";
-import { APPROVALS_KEY, freshBotRequest, invalidateAssistantActions, mayCloseRequest } from "@/lib/assistant";
+import { APPROVALS_KEY, mayCloseRequest } from "@/lib/assistant";
 import { useEffect, useState } from "react";
 import i18next from "i18next";
 import { QueryClient, notifyManager, queryOptions, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { knownTask, notifyRequest, notifyWorkflow, notifyWorkItemChanges, taskNotices } from "@/lib/notify";
-import { api, isIdle, type BusMessage, type PendingApproval, type TaskEvent, type TaskPartial, type ToolsReport } from "@/api";
+import { knownTask, notifyWorkflow, notifyWorkItemChanges, taskNotices } from "@/lib/notify";
+import { api, isIdle, type BusMessage, type TaskEvent, type TaskPartial, type ToolsReport } from "@/api";
 import { takeEarlySocket } from "@/lib/early";
 import { refreshTaskCommands } from "@/lib/command-results";
 import { COMMS_KEY, refreshComms } from "@/lib/comms";
@@ -187,16 +187,6 @@ async function refreshCodexEdits(qc: QueryClient, id: string) {
   );
 }
 
-/** Relê os pedidos da conversa. O de um bot vira aviso, uma vez: ninguém está na conversa dele para ver. */
-async function refreshRequests(qc: QueryClient, taskId: string, told: Set<string>) {
-  const before = qc.getQueryData<PendingApproval[]>(APPROVALS_KEY);
-  await invalidateAssistantActions(qc, taskId);
-  const fresh = freshBotRequest(before, qc.getQueryData<PendingApproval[]>(APPROVALS_KEY), taskId);
-  if (!fresh || told.has(fresh.action.id)) return;
-  told.add(fresh.action.id);
-  notifyRequest(qc, fresh.task, fresh.action);
-}
-
 function invalidateBusQueries(qc: QueryClient) {
   void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "events" });
 }
@@ -312,8 +302,6 @@ export function useDaemonSync(): Connection {
     let openingUntil = 0;
     const partials = createPartialBuffer(qc);
     const recover = conversationRecovery(qc, partials, () => disposed);
-    // Os pedidos de bots já avisados: dois avisos do daemon seguidos leem a mesma lista.
-    const told = new Set<string>();
     const notices = taskNotices(qc);
     // A última lista enviada nesta conexão; `null` força o envio (conexão nova).
     let watched: string | null = null;
@@ -388,7 +376,7 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "task_note") void qc.invalidateQueries({ queryKey: [COMMS_KEY], predicate: (q) => String(q.queryKey[2]).startsWith("task:") });
         else if (bus.kind === "task_watches") void qc.invalidateQueries({ queryKey: keys.watches(bus.data.task_id) });
         else if (bus.kind === "task_commands") void refreshTaskCommands(qc, bus.data.task_id);
-        else if (bus.kind === "assistant_actions") void refreshRequests(qc, bus.data.task_id, told);
+        else if (bus.kind === "assistant_actions") void notices.requested(bus.data.task_id);
         else if (bus.kind === "projects_changed") {
           void invalidateProjects(qc);
           void qc.invalidateQueries({ queryKey: ["run-choice"] });

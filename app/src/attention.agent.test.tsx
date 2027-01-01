@@ -410,7 +410,7 @@ test("o pedido de mesclar mostra as mudanças antes, e o trabalho não aparece d
   expect(document.querySelector("[aria-label='Aguardando você']")).toBeTruthy();
 });
 
-test("o pedido novo de um bot avisa uma vez, com o nome do bot; o do assistente não", async () => {
+test("o pedido novo avisa uma vez, com o nome de quem pediu: o assistente ou o bot", async () => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, notifyChannel: "app" }));
   tasks = [botRun];
   chats = [assistantChat];
@@ -427,7 +427,7 @@ test("o pedido novo de um bot avisa uma vez, com o nome do bot; o do assistente 
   bus({ kind: "assistant_actions", data: { task_id: botRun.id } });
   await waitFor(() => expect(notice).toHaveBeenCalledWith(expect.stringMatching(/^Cuida do CI pede aprovação/), expect.objectContaining({ description: botRequest.summary })));
   await act(() => new Promise((done) => setTimeout(done, 50)));
-  expect(notice).toHaveBeenCalledTimes(1);
+  expect(notice.mock.calls.map(([title]) => title)).toEqual([expect.stringMatching(/^Assistente pede aprovação/), expect.stringMatching(/^Cuida do CI pede aprovação/)]);
 });
 
 test("uma dispensa gravada não esconde a tarefa que espera permissão", async () => {

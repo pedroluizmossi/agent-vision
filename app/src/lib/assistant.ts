@@ -172,14 +172,14 @@ export const invalidateAssistantActions = (qc: QueryClient, taskId: string) => P
   qc.invalidateQueries({ queryKey: APPROVALS_KEY }),
 ]);
 
-/** O pedido de um bot que apareceu entre as duas leituras. O do assistente não conta: quem pediu está na conversa dele. */
-export function freshBotRequest(before: PendingApproval[] | undefined, after: PendingApproval[] | undefined, taskId: string) {
-  const item = before && after?.find(({ task }) => task.id === taskId);
-  if (!item || !isBotRun(item.task)) return null;
-  const known = new Set(before.flatMap(({ actions }) => actions.map((action) => action.id)));
-  const action = item.actions.find((one) => !known.has(one.id));
-  return action ? { task: item.task, action } : null;
-}
+/**
+ * Os pedidos que a conversa `taskId` fez e que avisam o usuário: os do assistente e os de um bot. `task` é a conversa que os mostra, e a
+ * do `@assistente` é quem o chamou. O plano da orquestração direta fica de fora: o fim do turno dela já avisa.
+ */
+export const userRequests = (approvals: PendingApproval[] | undefined, taskId: string) =>
+  (approvals ?? []).flatMap(({ task, actions }) => actions
+    .filter((action) => action.task_id === taskId && (taskId !== task.id || isBotRun(task) || isAssistantConversation(task)))
+    .map((action) => ({ task, action })));
 
 /**
  * A resposta do usuário a um pedido pendente. `taskId` é a conversa cuja lista está na tela; o pedido pode ser de
