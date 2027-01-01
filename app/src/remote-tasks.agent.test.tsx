@@ -138,7 +138,7 @@ test("a lateral e a tabela mostram as tarefas da máquina com o estado de cada u
   ] });
   open("/tasks");
   const sidebar = within(await screen.findByRole("region", { name: "Tarefas de servidor" }));
-  const table = within(screen.getByRole("table"));
+  const table = within(await screen.findByRole("table", { name: "Todas as tarefas" }));
   for (const place of [sidebar, table]) {
     expect(await place.findByText("Aguardando a máquina")).toBeTruthy();
     expect(place.getByText("Recusada")).toBeTruthy();
