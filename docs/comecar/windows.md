@@ -26,8 +26,9 @@ Linux; o resto da documentação vale igual.
 
    ![O instalador do agent-vision, com o botão Instalar e as opções](../imagens/comecar/instalador-windows.png)
 
-3. O app já traz o `av.exe` que as CLIs ligadas usam ([Terminal](../guias/conexoes.md#terminal)). Para usar o `av` no
-   PowerShell ou rodar o daemon separado do app, instale também a CLI: extraia o
+3. O app já traz o `av.exe` que as CLIs ligadas usam ([Terminal](../guias/conexoes.md#terminal)), e o `-setup.exe` o põe no `PATH` do seu
+   usuário: abra um PowerShell novo e use `av`. Desinstalar o app o tira de lá. Quem instalou pelo `.msi`, ou quer rodar o daemon
+   separado do app, instala também a CLI: extraia o
    `av-vX.Y.Z-x86_64-pc-windows-msvc.zip` do mesmo release numa pasta que esteja no `PATH`, ou compile com
    `cargo install --path crates/cli` ([CLI `av`](instalacao.md#cli-av)). Compilar no Windows pede o Rust com
    o alvo MSVC e o Visual Studio Build Tools com o C++ (o libgit2 e o SQLite são compilados junto).

@@ -34,4 +34,5 @@ As opções dele trocam imagens e textos, não as páginas.
 - A desinstalação passa a ter português e o ícone do app, com as páginas do MUI2.
 - **Desinstalar** deixa de ser oferecido ao abrir de novo a mesma versão: fica nas Configurações do Windows.
 - O gancho depende dos nomes das macros do MUI2, das variáveis do Tauri e da ordem das páginas. Os dois primeiros param a compilação; a ordem, o teste.
+- O mesmo gancho põe o `av` no `PATH` do usuário (`installer/path.nsh`, [ADR 0119](0119-o-app-traz-o-av.md)).
 - O aviso do SmartScreen não muda: o instalador continua sem assinatura.

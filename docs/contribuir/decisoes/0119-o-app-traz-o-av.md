@@ -36,6 +36,8 @@ dele.
 ## Consequências
 
 - Os instaladores crescem mais ou menos o tamanho do pacote da CLI (uns 25 MB comprimidos), e a cópia ocupa o espaço do `av` outra vez na pasta de dados.
-- O `.deb` e o `.rpm` instalam também o `/usr/bin/av`. No Windows, o `av` não entra no PATH: quem quer usá-lo no terminal instala a CLI.
+- O `.deb` e o `.rpm` instalam também o `/usr/bin/av`. No Windows, o `-setup.exe` põe no `PATH` do usuário a pasta da cópia
+  (`%APPDATA%\agent-vision\bin`), no fim, para um `av` instalado à parte continuar valendo; desinstalar a tira. Na primeira versão desta
+  decisão ele ficava fora do `PATH`, e os agents não o achavam. O `.msi` e o AppImage não mexem no `PATH`.
 - No Windows, a versão antiga que ainda está aberta vira `av.exe.old` e sai na troca seguinte.
 - Desinstalar o app não apaga a pasta de dados, nem a cópia.

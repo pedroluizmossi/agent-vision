@@ -140,7 +140,7 @@ Cada tag `vX.Y.Z` gera um GitHub Release com:
 - Os pacotes de Linux são compilados no Ubuntu 22.04, com uma glibc mais antiga, para rodar em mais
   distribuições.
 - O app traz o daemon e o `av` nas duas plataformas ([Daemon e app](daemon-e-app.md)). O pacote da CLI é para usar o `av` no terminal; no
-  Linux, o `.deb` e o `.rpm` já põem o `av` em `/usr/bin`. O workflow
+  Linux, o `.deb` e o `.rpm` já põem o `av` em `/usr/bin`, e no Windows o `-setup.exe` o põe no `PATH` do seu usuário. O workflow
   não assina o instalador nem o `av.exe`, então o Windows pode mostrar o aviso do SmartScreen.
 
 Como publicar uma versão: [Release](../contribuir/release.md).

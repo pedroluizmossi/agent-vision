@@ -21,6 +21,7 @@
 
 !include nsDialogs.nsh
 !include LogicLib.nsh
+!include "${__FILEDIR__}\path.nsh"
 
 ; Cores em RRGGBB; as `_BGR` são as mesmas no formato do Windows.
 ; Guardada já: dentro de uma macro, `__FILEDIR__` seria a pasta do `installer.nsi`.
@@ -472,6 +473,9 @@ FunctionEnd
 
 ; ---- Ganchos do Tauri ------------------------------------------------------------------------------------------------------------
 
+; Onde o daemon mantém a cópia do `av` (`crates/daemon/src/av_cli.rs`). Ela aparece quando o app abre pela primeira vez.
+!define AV_PASTA_DO_AV "$APPDATA\${PRODUCTNAME}\bin"
+
 !macro AV_CONFERE NOME
   !ifndef ${NOME}
     !error "O installer.nsi do Tauri mudou (${NOME}): reveja app/src-tauri/installer/tela.nsh."
@@ -484,4 +488,12 @@ FunctionEnd
   !insertmacro AV_CONFERE AV_TROCOU_COPIA
   !insertmacro AV_CONFERE AV_TROCOU_FIM
   !insertmacro AV_CONFERE AV_TROCOU_TEXTOS
+  !insertmacro AV_PATH_POE "${AV_PASTA_DO_AV}"
+!macroend
+
+; Numa atualização, o desinstalador roda só para trocar os arquivos.
+!macro NSIS_HOOK_POSTUNINSTALL
+  ${If} $UpdateMode <> 1
+    !insertmacro AV_PATH_TIRA "${AV_PASTA_DO_AV}"
+  ${EndIf}
 !macroend
