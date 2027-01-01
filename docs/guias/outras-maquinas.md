@@ -95,7 +95,7 @@ precisam: o da CLI do agent e, para publicar, o do provedor. Abra o daemon com e
 
 Vale na hora. O central deixa de ler e de mudar as tarefas do projeto, e nada mais delas sai da máquina; a cópia que ele já tem continua lá.
 
-- **O turno em andamento termina, e nenhum outro começa.** Para interromper já, cancele a tarefa na máquina, com `av cancel`.
+- **O turno em andamento termina, e nenhum outro começa.** Para interromper já, cancele a tarefa na máquina, com `av kill`.
 - **As mensagens na fila ficam nela**, e a conversa diz por quê. A tarefa que ainda esperava a vez acaba com falha, sem abrir o agent.
 - **Rodar `share` sem `--full`** faz o mesmo com as tarefas em acesso total. As de só leitura continuam.
 - Isso vale também para o que você escrever na conversa dessas tarefas pela máquina. Para continuar o trabalho por lá, reenvie a tarefa: o reenvio é seu, e
