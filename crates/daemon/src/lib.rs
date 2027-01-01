@@ -304,6 +304,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     // Antes de religar as interrompidas: elas entram como em andamento para o gatilho `task_failed`.
     let task_failures = bots::spawn_task_failures(manager.clone());
     spawn_auto_prune(manager.clone());
+    spawn_history_retention(manager.clone());
     spawn_trim_changes(manager.clone());
     spawn_session_scan(manager.clone(), config.session_scan_secs);
     spawn_session_watch(manager.clone(), config.session_watch_secs);
@@ -480,6 +481,25 @@ fn spawn_auto_prune(manager: Manager) {
                 }
                 Ok(_) => {}
                 Err(e) => tracing::warn!("limpeza automática falhou: {e}"),
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(24 * 60 * 60)).await;
+        }
+    });
+}
+
+/// Com a opção ligada, encurta o detalhe das tarefas antigas ao subir e depois uma vez por dia. A opção é lida a cada passada: ligar
+/// ou desligar não pede reinício.
+fn spawn_history_retention(manager: Manager) {
+    tokio::spawn(async move {
+        loop {
+            let shortening = manager.clone();
+            match tokio::task::spawn_blocking(move || shortening.apply_history_retention()).await {
+                Ok(Ok(Some(report))) if report.tasks > 0 => {
+                    tracing::info!("detalhe antigo: {} tarefa(s) encurtada(s), {} bytes devolvidos ao disco", report.tasks, report.freed_bytes)
+                }
+                Ok(Ok(_)) => {}
+                Ok(Err(e)) => tracing::warn!("encurtar o detalhe antigo falhou: {e}"),
+                Err(e) => tracing::warn!("encurtar o detalhe antigo foi interrompido: {e}"),
             }
             tokio::time::sleep(std::time::Duration::from_secs(24 * 60 * 60)).await;
         }

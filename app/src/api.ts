@@ -224,8 +224,8 @@ export type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, T
 import type { CacheTtl, WarmOutcome } from "@/bindings/core";
 import type { CodeModeSetting, CompactionLimit, CompactionSetting, InheritedLimit } from "@/bindings/core";
 export type { CodeModeSetting, CompactionLimit, CompactionSetting, InheritedLimit };
-import type { WorktreeIncludeSetting } from "@/bindings/core";
-export type { WorktreeIncludeSetting };
+import type { HistoryReport, HistoryRetention, WorktreeIncludeSetting } from "@/bindings/core";
+export type { HistoryReport, HistoryRetention, WorktreeIncludeSetting };
 export type { CacheTtl, WarmOutcome };
 import type { ChoiceSource, RunChoice, RunDefaults, SavedRunDefaults } from "@/bindings/core";
 export type { ChoiceSource, RunChoice, RunDefaults, SavedRunDefaults };
@@ -2393,6 +2393,13 @@ export const api = {
   worktreeInclude: () => request<WorktreeIncludeSetting>("/worktree-include"),
   setWorktreeInclude: (enabled: boolean) =>
     request<WorktreeIncludeSetting>("/worktree-include", { method: "PUT", body: JSON.stringify({ enabled }) }),
+  /** Depois de quantos dias parada uma tarefa tem o detalhe das ferramentas encurtado; `null`: desligado. */
+  historyRetention: () => request<HistoryRetention>("/history-retention"),
+  setHistoryRetention: (days: number | null) =>
+    request<HistoryRetention>("/history-retention", { method: "PUT", body: JSON.stringify({ days }) }),
+  /** Encurta (ou, com `dryRun`, conta) o detalhe das tarefas paradas há mais de `days` dias. */
+  shortenHistory: (days: number, dryRun: boolean) =>
+    request<HistoryReport>("/history-retention/run", { method: "POST", body: JSON.stringify({ days, dry_run: dryRun }) }),
   /** O limite de compactação de cada CLI (ADR 0075); `null` herda dela. */
   compaction: () => request<CompactionSetting[]>("/compaction"),
   setCompaction: (agent: AgentKind, tokens: number | null) =>

@@ -82,7 +82,8 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | Tabela | Colunas | O que guarda |
 | ------ | ------- | ------------ |
 | `tasks` | `id`, `status`, `created_at`, `data` | As tarefas (`Task` em JSON), com a fila de mensagens e as perguntas do agent (`questions`, as 30 últimas). Lista paginada por cursor (`before` = id da última tarefa da página). |
-| `events` | `task_id`, `seq`, `data` | O log de eventos de cada tarefa (`TaskEvent` em JSON), **só de inserção**. A rota aceita leitura incremental (`events?after=<seq>`), que o app usa no `resync`. O índice `events_tool_calls` só tem as chamadas de ferramenta, para somar o uso delas sem ler o log. |
+| `events` | `task_id`, `seq`, `data` | O log de eventos de cada tarefa (`TaskEvent` em JSON), **só de inserção**, menos quando a [retenção do detalhe](#espaço-em-disco) encurta um evento antigo. A rota aceita leitura incremental (`events?after=<seq>`), que o app usa no `resync`. O índice `events_tool_calls` só tem as chamadas de ferramenta, para somar o uso delas sem ler o log. |
+| `history_shortened` | `task_id`, `seq` | Até que evento a [retenção do detalhe](#espaço-em-disco) já passou em cada tarefa. |
 | `workspaces` | `id`, `data` | Configurações compartilhadas e revisão do espaço. |
 | `workspace_projects` | `workspace_id`, `project_id` | Vínculos e indicação da única origem de padrões por projeto. |
 | `projects` | `id`, `path` (único), `data` | As pastas que você cadastrou como projetos. |
@@ -160,6 +161,7 @@ Chaves conhecidas de `settings`:
 | `claude_code_mode` | Se as sessões novas do Claude Code nascem em [Code Mode](../guias/app/terminais.md#code-mode-do-claude-code): `true` ou `false`. Sem a chave, desligado. |
 | `agent_helpers` | As [ajudas ao agent](../referencia/configuracoes-do-app.md#ajudas-ao-agent): `{turn_notes, resume_on_limit, suggest_tasks, wrap_up}`. O campo que faltar fica no padrão. |
 | `worktree_include` | Se as worktrees novas recebem os arquivos do [`.worktreeinclude`](worktrees.md#arquivos-que-o-git-ignora): `true` ou `false`. Sem a chave, ligado. |
+| `history_retention` | Depois de quantos dias parada uma tarefa tem o [detalhe encurtado](#espaço-em-disco): `30`, `90`, `180` ou `null`. Sem a chave, desligado. |
 | `model_levels` | Quem atende cada [nível de modelo](../guias/niveis-de-modelo.md). |
 | `favorite_prompts` | Os prompts favoritos. |
 | `preferences` | As [preferências para os agents](../guias/app/delegar.md#preferências-para-os-agents): `[{id, text, source, created_at}]`. |
@@ -263,14 +265,21 @@ a indicação de aceite pendente de processamento e o turno que recebeu o aviso
 
 ### Espaço em disco
 
-Nada é apagado sozinho: sem `AV_PRUNE_DAYS` ([Ambiente](../referencia/ambiente.md)), tarefas e eventos
-ficam para sempre, e o índice de busca guarda uma segunda cópia do texto. A aba **Sistema** mostra o
-tamanho do banco.
+Por padrão, nada sai sozinho: as tarefas e os eventos ficam para sempre, e o índice de busca guarda uma segunda cópia
+do texto. A aba **Sistema** mostra o tamanho do banco.
 
-Apagar linhas não encolhe o arquivo: o SQLite só reaproveita as páginas. Por isso toda limpeza por idade
-que apaga alguma tarefa termina com `Store::compact`:
+Na gravação, cada saída de ferramenta e cada arquivo que o agent escreve inteiro param em `AV_TOOL_OUTPUT_CHARS`
+([Ambiente](../referencia/ambiente.md)), e o evento diz quanto havia. Duas opções, desligadas, diminuem o que já está gravado:
 
-- o banco usa `auto_vacuum = INCREMENTAL`, e a limpeza solta as páginas livres e trunca o WAL;
+- **Encurtar o detalhe** ([Manutenção](../guias/app/manutencao.md#encurtar-o-detalhe-das-tarefas-antigas)): nas tarefas paradas há mais de 30, 90 ou
+  180 dias, a saída das ferramentas e o arquivo escrito ficam com 2.000 caracteres. Nenhuma tarefa é apagada, e mensagens, diffs, imagens, custo e busca
+  não mudam ([ADR 0119](../contribuir/decisoes/0119-detalhe-das-ferramentas-tem-teto-e-prazo.md)).
+- **Apagar tarefas inteiras**: `AV_PRUNE_DAYS` ([Ambiente](../referencia/ambiente.md)).
+
+Apagar ou encurtar linhas não encolhe o arquivo: o SQLite só reaproveita as páginas. Por isso toda limpeza por idade
+que muda alguma tarefa termina com `Store::compact`:
+
+- o banco usa `auto_vacuum = INCREMENTAL`, e a limpeza solta as páginas livres aos poucos, sem travar quem grava, e trunca o WAL;
 - um banco criado antes dessa opção é reescrito uma vez (`VACUUM`) na primeira limpeza, o que demora em
   bancos grandes, precisa de espaço livre do tamanho do banco e segura as gravações enquanto roda.
 

@@ -637,6 +637,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn encurtar_o_historico_e_so_do_token_mestre_e_nasce_desligado() {
+        let manager = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let uri = "/api/history-retention";
+        let run = "/api/history-retention/run";
+        assert_eq!(call(&app, uri).await, (200.try_into().unwrap(), json!({ "days": null })));
+        assert_eq!(send(&app, Method::PUT, uri, json!({ "days": 90 }), TEST_TOKEN).await, (200.try_into().unwrap(), json!({ "days": 90 })));
+        assert_eq!(call(&app, uri).await.1, json!({ "days": 90 }));
+        assert_eq!(send(&app, Method::PUT, uri, json!({ "days": 7 }), TEST_TOKEN).await.0, 400);
+        let nothing = json!({ "tasks": 0, "bytes": 0, "dry_run": true, "freed_bytes": 0 });
+        assert_eq!(send(&app, Method::POST, run, json!({ "days": 7, "dry_run": true }), TEST_TOKEN).await, (200.try_into().unwrap(), nothing));
+        assert_eq!(send(&app, Method::POST, run, json!({ "days": 0 }), TEST_TOKEN).await.0, 400);
+
+        let every: Vec<&str> = crate::scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (_, created) = send(&app, Method::POST, "/api/tokens", json!({ "name": "tudo", "scopes": every }), TEST_TOKEN).await;
+        let token = created["token"].as_str().unwrap();
+        assert_eq!(send(&app, Method::PUT, uri, json!({ "days": null }), token).await.0, 403);
+        assert_eq!(send(&app, Method::POST, run, json!({ "days": 7 }), token).await.0, 403);
+    }
+
+    #[tokio::test]
     async fn ajudas_ao_agent_mudam_uma_a_uma_e_so_pelo_token_mestre() {
         let manager = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
         let app = router(manager, &Config::for_tests());

@@ -721,7 +721,11 @@ pub(crate) fn tool_image(block: &Value) -> Option<ToolImage> {
 
 /// A saída que fica guardada e, se foi cortada, quantos caracteres ela tinha.
 pub(crate) fn truncate(s: &str) -> (String, Option<u64>) {
-    let limit = tool_output_chars();
+    truncate_at(s, tool_output_chars())
+}
+
+/// [`truncate`] com outro teto.
+pub(crate) fn truncate_at(s: &str, limit: usize) -> (String, Option<u64>) {
     let total = s.chars().count();
     if total <= limit {
         return (s.to_string(), None);

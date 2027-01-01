@@ -525,7 +525,7 @@ apaga). Depois de apagar, a limpeza [devolve o espaço ao disco](armazenamento.m
 
 ## Eventos
 
-O log de uma tarefa é uma sequência de eventos (`EventKind`), numerados por `seq` e só de inserção: a
+O log de uma tarefa é uma sequência de eventos (`EventKind`), numerados por `seq` e só de inserção (a [retenção do detalhe](armazenamento.md#espaço-em-disco), se ligada, encurta os antigos): a
 instrução enviada (`user_message`), a sessão aberta, o texto e o raciocínio do agent, as chamadas de
 ferramenta e os resultados, o `result` do fim de cada turno, o stderr, as linhas que o adapter não
 entendeu (`raw`) e os erros. A lista com os campos de cada tipo está em

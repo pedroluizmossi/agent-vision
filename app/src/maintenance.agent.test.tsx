@@ -161,3 +161,51 @@ test("trocar as opções durante a contagem não muda o que o Apagar apaga", asy
   await waitFor(() => expect(prune).toHaveBeenLastCalledWith(180, false, false));
   expect(await screen.findByText(/O banco devolveu 12 MB de disco\./)).toBeTruthy();
 });
+
+/** A tela sozinha, com a retenção do histórico do daemon em `days`. */
+async function openRetention(days: number | null) {
+  await i18n.changeLanguage("pt-BR");
+  vi.spyOn(api, "worktrees").mockResolvedValue({ open: [], orphans: [] });
+  vi.spyOn(api, "historyRetention").mockResolvedValue({ days });
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MaintenancePanel /></QueryClientProvider>);
+  return within(screen.getByRole("region", { name: "Detalhe das ferramentas nas tarefas antigas" }));
+}
+
+test("encurtar sozinho nasce desligado e guarda o prazo no daemon", async () => {
+  const save = vi.spyOn(api, "setHistoryRetention").mockImplementation(async (days) => ({ days }));
+  const panel = await openRetention(null);
+  const auto = panel.getByRole("combobox", { name: "Encurtar sozinho" });
+  await waitFor(() => expect(auto.textContent).toContain("Desligado"));
+  fireEvent.click(auto);
+  fireEvent.click(await screen.findByRole("option", { name: "Depois de 90 dias" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(90));
+  await waitFor(() => expect(auto.textContent).toContain("Depois de 90 dias"));
+  fireEvent.click(auto);
+  fireEvent.click(await screen.findByRole("option", { name: "Desligado" }));
+  await waitFor(() => expect(save).toHaveBeenLastCalledWith(null));
+});
+
+test("encurtar agora conta as tarefas e o espaço antes de mudar algo", async () => {
+  const run = vi.spyOn(api, "shortenHistory")
+    .mockResolvedValueOnce({ tasks: 12, bytes: 300_000_000, dry_run: true, freed_bytes: 0 })
+    .mockResolvedValueOnce({ tasks: 12, bytes: 300_000_000, dry_run: false, freed_bytes: 310_000_000 });
+  const panel = await openRetention(null);
+  expect(panel.queryByRole("button", { name: /^Encurtar/ })).toBeNull();
+  fireEvent.click(panel.getByRole("button", { name: "Contar" }));
+  expect(await panel.findByText("Paradas há mais de 30 dias: 12 tarefas, 300 MB a encurtar.")).toBeTruthy();
+  expect(run.mock.calls).toEqual([[30, true]]);
+  fireEvent.click(panel.getByRole("button", { name: "Encurtar 12 tarefas" }));
+  expect(await panel.findByText("12 tarefas encurtadas. O banco devolveu 310 MB de disco.")).toBeTruthy();
+  expect(run).toHaveBeenLastCalledWith(30, false);
+  expect(panel.queryByRole("button", { name: /^Encurtar/ })).toBeNull();
+});
+
+test("trocar o prazo depois de contar tira o botão de encurtar", async () => {
+  vi.spyOn(api, "shortenHistory").mockResolvedValue({ tasks: 1, bytes: 5_000_000, dry_run: true, freed_bytes: 0 });
+  const panel = await openRetention(null);
+  fireEvent.click(panel.getByRole("button", { name: "Contar" }));
+  expect(await panel.findByRole("button", { name: "Encurtar 1 tarefa" })).toBeTruthy();
+  fireEvent.click(panel.getByRole("combobox", { name: "Paradas há mais de" }));
+  fireEvent.click(await screen.findByRole("option", { name: "180 dias" }));
+  await waitFor(() => expect(panel.queryByRole("button", { name: /^Encurtar/ })).toBeNull());
+});

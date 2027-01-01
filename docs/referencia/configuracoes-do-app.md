@@ -724,8 +724,9 @@ vale mais, e o campo aparece travado com o nome dela
 | --- | --- | --- | --- |
 | **Custo mostrado** | Gasto + equivalente em API, Só o gasto real | Gasto + equivalente em API | o que entra em todo custo do app; com o equivalente em API, as assinaturas contam e o valor leva `~` ([Custos e limites](../conceitos/custos-e-limites.md#custo-mostrado-no-app)) |
 
-Sem preferências: ações sobre o banco do daemon (apagar tarefas antigas, exportar e importar presets,
-bots e configurações, worktrees abertas). Ver [Manutenção](../guias/app/manutencao.md).
+**Encurtar sozinho** (Desligado, ou depois de 30, 90 ou 180 dias; padrão: Desligado) fica guardado no daemon e
+[encurta o detalhe das ferramentas](../guias/app/manutencao.md#encurtar-o-detalhe-das-tarefas-antigas) nas tarefas antigas. O resto são ações sobre o
+banco (apagar tarefas antigas, exportar e importar presets, bots e configurações, worktrees abertas). Ver [Manutenção](../guias/app/manutencao.md).
 
 ## Outras preferências guardadas no navegador
 

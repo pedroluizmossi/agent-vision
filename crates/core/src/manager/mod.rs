@@ -110,6 +110,7 @@ mod delegation;
 mod deliveries;
 mod bot_registry;
 pub mod hub;
+mod history_retention;
 mod conversation_links;
 mod jobs;
 mod leftovers;

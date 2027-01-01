@@ -21,6 +21,7 @@ mod changes;
 pub(crate) mod deliveries;
 pub(crate) mod events;
 mod filter;
+mod history;
 mod lock;
 pub(crate) mod notes;
 pub(crate) mod plugin_usage;
@@ -379,6 +380,7 @@ impl Store {
         vault::init(&conn)?;
         workspaces::init(&conn)?;
         events::init(&conn)?;
+        history::init(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.
         conn.execute_batch("PRAGMA optimize = 0x10002;")?;
         Ok(Self {
@@ -447,18 +449,20 @@ impl Store {
     /// Devolve ao sistema o espaço das linhas apagadas (o SQLite, sozinho, só reaproveita as páginas
     /// e o arquivo nunca encolhe). Retorna quantos bytes o banco perdeu.
     ///
-    /// Com `auto_vacuum = INCREMENTAL` solta as páginas livres, o que é rápido. Um banco criado antes
+    /// Com `auto_vacuum = INCREMENTAL` solta as páginas livres aos poucos, e quem espera para gravar entra no meio. Um banco criado antes
     /// dessa opção é reescrito uma vez (`VACUUM`) para passar a tê-la: demora e segura a gravação
     /// enquanto roda, por isso só é chamado depois de uma limpeza que apagou tarefas.
     pub fn compact(&self) -> anyhow::Result<u64> {
-        let conn = self.conn();
+        /// Páginas soltas de cada vez.
+        const SLICE: i64 = 1_000;
+        let mut conn = self.conn();
         let size = |conn: &Connection| -> anyhow::Result<u64> {
             let pages: i64 = conn.query_row("PRAGMA page_count", [], |r| r.get(0))?;
             let page: i64 = conn.query_row("PRAGMA page_size", [], |r| r.get(0))?;
             Ok((pages * page) as u64)
         };
         // Os PRAGMAs daqui devolvem linhas; é preciso ler todas para eles terminarem.
-        let drain = |sql: &str| -> anyhow::Result<()> {
+        let drain = |conn: &Connection, sql: &str| -> anyhow::Result<()> {
             let mut stmt = conn.prepare(sql)?;
             let mut rows = stmt.query([])?;
             while rows.next()?.is_some() {}
@@ -467,12 +471,22 @@ impl Store {
         let before = size(&conn)?;
         let incremental: i64 = conn.query_row("PRAGMA auto_vacuum", [], |r| r.get(0))?;
         if incremental == 2 {
-            drain("PRAGMA incremental_vacuum")?;
+            let free = |conn: &Connection| conn.query_row("PRAGMA freelist_count", [], |r| r.get::<_, i64>(0));
+            let mut left = free(&conn)?;
+            while left > 0 {
+                drain(&conn, &format!("PRAGMA incremental_vacuum({SLICE})"))?;
+                // Sem a pausa, esta thread pegaria a conexão de novo antes de quem já a esperava.
+                drop(conn);
+                std::thread::sleep(Duration::from_millis(1));
+                conn = self.conn();
+                // O que sobrou, e não mais que isso: o que outra gravação soltar agora fica para a próxima vez.
+                left = free(&conn)?.min(left - SLICE);
+            }
         } else {
             conn.execute_batch("PRAGMA auto_vacuum = INCREMENTAL; VACUUM;")?;
         }
         // O que foi solto só sai do disco quando o WAL é aplicado e truncado.
-        drain("PRAGMA wal_checkpoint(TRUNCATE)")?;
+        drain(&conn, "PRAGMA wal_checkpoint(TRUNCATE)")?;
         Ok(before.saturating_sub(size(&conn)?))
     }
 

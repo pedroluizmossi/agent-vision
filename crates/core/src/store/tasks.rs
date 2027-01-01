@@ -419,6 +419,7 @@ impl Store {
         notes::task_deleted(&tx, id)?;
         watches::task_deleted(&tx, id)?;
         assistant::task_deleted(&tx, id)?;
+        super::history::task_deleted(&tx, id)?;
         let previous: Option<String> = tx
             .query_row("DELETE FROM tasks WHERE id = ?1 RETURNING status", [id.to_string()], |r| r.get(0))
             .optional()?;

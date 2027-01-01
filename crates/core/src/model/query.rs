@@ -128,6 +128,30 @@ pub struct TaskCounts {
     pub cancelled: u64,
 }
 
+/// Depois de quantos dias parada uma tarefa tem o detalhe das ferramentas encurtado (`Manager::history_retention`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(deny_unknown_fields)]
+pub struct HistoryRetention {
+    /// 30, 90 ou 180. `null`: desligada.
+    pub days: Option<u32>,
+}
+
+/// Resultado de encurtar o detalhe das tarefas antigas (`POST /api/history-retention/run`).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct HistoryReport {
+    /// Tarefas com algo encurtado (ou a encurtar, na contagem).
+    pub tasks: usize,
+    /// Quanto os eventos delas perdem, em bytes.
+    #[ts(type = "number")]
+    pub bytes: u64,
+    pub dry_run: bool,
+    /// Quanto o arquivo do banco encolheu, em bytes.
+    #[ts(type = "number")]
+    pub freed_bytes: u64,
+}
+
 /// Resultado da limpeza de tarefas antigas (`POST /api/tasks/prune`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]

@@ -1536,6 +1536,32 @@ head: GitCommit | null,
 upstream: string | null, ahead: number, behind: number, staged: number, unstaged: number, untracked: number, conflicted: number, };
 
 /**
+ * Resultado de encurtar o detalhe das tarefas antigas (`POST /api/history-retention/run`).
+ */
+export type HistoryReport = { 
+/**
+ * Tarefas com algo encurtado (ou a encurtar, na contagem).
+ */
+tasks: number, 
+/**
+ * Quanto os eventos delas perdem, em bytes.
+ */
+bytes: number, dry_run: boolean, 
+/**
+ * Quanto o arquivo do banco encolheu, em bytes.
+ */
+freed_bytes: number, };
+
+/**
+ * Depois de quantos dias parada uma tarefa tem o detalhe das ferramentas encurtado (`Manager::history_retention`).
+ */
+export type HistoryRetention = { 
+/**
+ * 30, 90 ou 180. `null`: desligada.
+ */
+days: number | null, };
+
+/**
  * Atividade por dia da semana e hora local (`GET /api/stats/hours`): tarefas criadas naquela hora
  * ou, nas sessões locais, sessões que tiveram uso nela.
  */
