@@ -1833,7 +1833,7 @@ export const api = {
   worktrees: () => request<WorktreeReport>("/worktrees"),
   /** O que o merge de cada worktree aberta encontraria agora (só o token mestre). */
   worktreeChecks: () => request<WorktreeCheck[]>("/worktrees/checks"),
-  /** O que há em cada worktree em revisão, e o que já morreu (ADR 0122). */
+  /** O que há em cada worktree em revisão, e o que já morreu (ADR 0124). */
   worktreeTriage: () => request<TriageReport>("/worktrees/triage"),
   /** Descarta as marcadas, com uma cópia de cada uma antes. */
   buryWorktrees: (picks: TriagePick[]) =>

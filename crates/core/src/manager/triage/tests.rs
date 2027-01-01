@@ -42,7 +42,7 @@ impl World {
         repo.config().unwrap().set_bool("core.autocrlf", false).unwrap();
         repo.set_head("refs/heads/main").unwrap();
         commit(&project, ".gitignore", ".env\n");
-        let mgr = Manager::build(Store::in_memory().unwrap(), binaries, dir.path().join("worktrees"), Default::default()).unwrap();
+        let mgr = Manager::build(Store::open(&dir.path().join("av.db")).unwrap(), binaries, dir.path().join("worktrees"), Default::default()).unwrap();
         mgr.set_attachments_dir(dir.path().join("attachments"));
         let busy = Arc::new(AtomicBool::new(false));
         let seen = busy.clone();
@@ -207,6 +207,32 @@ async fn sem_gravar_a_copia_a_tarefa_fica() {
     let out = w.mgr.bury_worktrees(vec![pick]).await.unwrap();
     assert!(out[0].error.is_some() && w.folder(id).join("novo.txt").is_file());
     assert_eq!(w.get(id).status, TaskStatus::Review);
+}
+
+#[tokio::test]
+async fn a_copia_fica_se_a_gravacao_falha_depois_de_a_worktree_sair() {
+    let w = World::new();
+    let id = w.task("review", None, 1);
+    commit(&w.folder(id), "novo.txt", "conteudo novo do arquivo\n");
+    let (pick, folder) = (w.pick(id).await, w.folder(id));
+    // Só a gravação do fim da worktree falha: a que vem depois da remoção.
+    let db = rusqlite::Connection::open(w.dir.path().join("av.db")).unwrap();
+    db.execute_batch("CREATE TRIGGER cheio BEFORE UPDATE ON tasks WHEN json_extract(NEW.data, '$.worktree.state') <> 'active'
+        BEGIN SELECT RAISE(ABORT, 'disco cheio'); END;").unwrap();
+    let out = w.mgr.bury_worktrees(vec![pick]).await.unwrap();
+    assert!(!folder.exists());
+    assert!(out[0].error.as_ref().unwrap().contains("disco cheio"), "{out:?}");
+    assert_eq!(w.patches(), 1, "a cópia é o que resta do trabalho");
+    let patch = std::fs::read_to_string(out[0].patch.as_ref().unwrap()).unwrap();
+    assert!(patch.contains("+conteudo novo do arquivo"));
+
+    // A tarefa não fica presa: a triagem seguinte a vê sem nada, e o descarte a tira da fila.
+    let item = w.item(id).await;
+    assert_eq!((item.task.status, item.fate, item.discardable), (TaskStatus::Review, WorktreeFate::Gone, true));
+    db.execute_batch("DROP TRIGGER cheio").unwrap();
+    let out = w.mgr.bury_worktrees(vec![TriagePick { id, stamp: item.stamp }]).await.unwrap();
+    assert!(out[0].error.is_none() && out[0].patch.is_none(), "{out:?}");
+    assert_eq!((w.get(id).status, w.patches()), (TaskStatus::Completed, 1));
 }
 
 #[tokio::test]

@@ -109,6 +109,19 @@ test("só descarta depois de confirmar, diz o que se perde e mostra cada resulta
   expect(result.getByText("a tarefa está em uso agora")).toBeTruthy();
 });
 
+test("se a worktree saiu e a gravação falhou, mostra o erro e onde a cópia ficou", async () => {
+  vi.spyOn(api, "buryWorktrees").mockResolvedValue([
+    { id: "u1", error: "em uso", patch: null }, { id: "m1", error: "disco cheio", patch: "/dados/discarded/m1.patch" },
+  ]);
+  const view = await open();
+  fireEvent.click(await view.findByRole("button", { name: "Descartar 3" }));
+  fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Descartar 3" }));
+  const result = within(await view.findByRole("region", { name: "Resultado do descarte" }));
+  expect(result.getByRole("status").textContent).toContain("1 ficou como estava. 1 perdeu a worktree, mas continua na revisão; a cópia ficou.");
+  expect(result.getByText("disco cheio")).toBeTruthy();
+  expect(result.getByText("/dados/discarded/m1.patch")).toBeTruthy();
+});
+
 test("o laudo avisa que gasta do plano, vai só para as incertas e as desmarca", async () => {
   const asked = vi.spyOn(api, "askOpinions").mockResolvedValue([]);
   const view = await open();

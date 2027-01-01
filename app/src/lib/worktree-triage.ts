@@ -1,4 +1,4 @@
-// A triagem do Coveiro (ADR 0122): a ordem dos grupos e o que está marcado. O destino de cada tarefa vem do daemon.
+// A triagem do Coveiro (ADR 0124): a ordem dos grupos e o que está marcado. O destino de cada tarefa vem do daemon.
 import { useSyncExternalStore } from "react";
 import type { WorktreeFate, WorktreeTriage } from "@/api";
 

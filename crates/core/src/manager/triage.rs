@@ -1,4 +1,4 @@
-//! O Coveiro: diz quais tarefas em revisão já morreram e descarta, com cópia, as que o usuário marcar (ADR 0122).
+//! O Coveiro: diz quais tarefas em revisão já morreram e descarta, com cópia, as que o usuário marcar (ADR 0124).
 //!
 //! # Regras
 //!
@@ -149,16 +149,18 @@ impl Manager {
         let mut done = Vec::with_capacity(picks.len());
         for pick in picks {
             let (mgr, id) = (self.clone(), pick.id);
-            let (patch, error) = match blocking_op(move || mgr.bury(&pick)).await {
-                Ok(patch) => (patch.map(|path| path.display().to_string()), None),
-                Err(e) => (None, Some(e.to_string())),
-            };
-            done.push(TriageOutcome { id, error, patch });
+            let (patch, error) = blocking_op(move || {
+                let mut saved = None;
+                let error = mgr.bury(&pick, &mut saved).err();
+                Ok((saved, error.map(|e| e.to_string())))
+            }).await.unwrap_or_else(|e| (None, Some(e.to_string())));
+            done.push(TriageOutcome { id, error, patch: patch.map(|path| path.display().to_string()) });
         }
         Ok(done)
     }
 
-    fn bury(&self, pick: &TriagePick) -> Result<Option<PathBuf>> {
+    /// `saved`: a cópia que ficou no disco. Com erro, só fica a de uma worktree que já começou a sair.
+    fn bury(&self, pick: &TriagePick, saved: &mut Option<PathBuf>) -> Result<()> {
         let changed = || ManagerError::Conflict("a tarefa mudou depois da triagem; confira de novo antes de descartar".into());
         let check = |item: &WorktreeTriage| match item.fate {
             WorktreeFate::Busy => Err(ManagerError::Conflict("a tarefa está em uso agora".into())),
@@ -173,7 +175,7 @@ impl Manager {
         }
         // Antes de ocupar: ocupar fecha a sessão viva.
         check(&self.triage_of(task, &mut History::default())?)?;
-        let mut saved = None;
+        let mut removing = false;
         let closed = self.close_with(pick.id, None, |task, wt| {
             let conflict = |e: ManagerError| GitError::Conflict(e.to_string());
             let held = self.held(task).map_err(conflict)?;
@@ -181,23 +183,29 @@ impl Manager {
             check(&item).map_err(conflict)?;
             if item.fate != WorktreeFate::Gone {
                 let (patch, stamp) = git::triage::backup(&wt, &format!("Tarefa {}: {}", task.id, title_of(task)))?;
-                saved = Some(self.save_patch(task.id, &patch)?);
+                *saved = Some(self.save_patch(task.id, &patch)?);
                 // Algo de fora pode ter escrito enquanto a cópia era feita.
                 if stamp != pick.stamp || git::triage::stamp(&wt)? != pick.stamp {
                     return Err(conflict(changed()));
                 }
             }
+            removing = true;
             Ok(self.discarded(task, wt))
         });
         if let Err(e) = closed {
+            if removing {
+                // O erro veio da gravação, com a worktree já apagada: a cópia é o que resta do trabalho.
+                tracing::error!(task = %pick.id, patch = ?saved, "a worktree saiu, mas o fim dela não foi gravado: {e}");
+                return Err(anyhow::anyhow!("a worktree já saiu, mas não deu para gravar isso na tarefa, que continua na revisão: {e}").into());
+            }
             // A worktree ficou: a cópia só confundiria.
-            if let Some(path) = saved {
+            if let Some(path) = saved.take() {
                 let _ = std::fs::remove_file(path);
             }
             return Err(e);
         }
         tracing::info!(task = %pick.id, patch = ?saved, "worktree descartada pelo Coveiro");
-        Ok(saved)
+        Ok(())
     }
 
     fn save_patch(&self, id: Uuid, patch: &[u8]) -> std::result::Result<PathBuf, GitError> {

@@ -1,4 +1,4 @@
-// O Coveiro: a triagem das worktrees em revisão, o descarte com cópia e os laudos (ADR 0122).
+// O Coveiro: a triagem das worktrees em revisão, o descarte com cópia e os laudos (ADR 0124).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type ModelLevel, type WorktreeTriage } from "@/api";
 

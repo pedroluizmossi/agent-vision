@@ -53,6 +53,7 @@ atrasado, rode `git fetch` antes.
 **Descartar** pede confirmação e apaga a worktree e a branch de cada uma, como o descarte comum: a conversa fica para leitura, mas não continua. Antes de cada
 uma, o daemon examina de novo e salva um `.patch` com os commits, o que não foi commitado, os arquivos novos e os binários. A que mudou, está em uso
 ou não teve a cópia salva fica como estava, e as outras seguem. No fim, a tela diz o que houve com cada uma e onde ficou a cópia.
+Se a worktree saiu e só a gravação na tarefa falhou (disco cheio, por exemplo), a cópia fica, e a tarefa volta em "nada mais aqui para recuperar".
 
 Os arquivos que o git ignora, como um `.env` editado, **não entram na cópia**. A tarefa que tem um só dela nunca vem marcada, e a confirmação diz os nomes.
 As pastas ignoradas inteiras, como `target` e `node_modules`, somem sem aviso.
@@ -70,7 +71,7 @@ linha da tarefa e não muda a marca nem descarta nada.
 
 Uma subtarefa que termina sem nenhum commit nem arquivo novo sai da fila sozinha, um dia depois de ela e a tarefa que a delegou terminarem. Ela vai para
 concluída com a worktree aberta, então dá para continuar a conversa. Os motivos estão na decisão
-[0122](../../contribuir/decisoes/0122-coveiro-triagem-das-worktrees-paradas.md).
+[0124](../../contribuir/decisoes/0124-coveiro-triagem-das-worktrees-paradas.md).
 
 ## Como o conflito é conferido
 

@@ -1,4 +1,4 @@
-//! A triagem das worktrees paradas em revisão: o Coveiro (ADR 0122).
+//! A triagem das worktrees paradas em revisão: o Coveiro (ADR 0124).
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -159,6 +159,6 @@ pub struct TriageOutcome {
     pub id: Uuid,
     /// `null`: feito.
     pub error: Option<String>,
-    /// A cópia do que foi descartado. `null` quando não havia o que copiar.
+    /// A cópia do que foi descartado. `null` quando não havia o que copiar. Com `error`, a worktree já saiu e só a gravação falhou.
     pub patch: Option<String>,
 }

@@ -21,7 +21,7 @@ pub(super) async fn worktree_checks(State(s): State<AppState>) -> Response {
     respond(s.manager.worktree_checks().await)
 }
 
-/// O Coveiro (ADR 0122): o que há nas worktrees em revisão.
+/// O Coveiro (ADR 0124): o que há nas worktrees em revisão.
 pub(super) async fn worktree_triage(State(s): State<AppState>) -> Response {
     respond(s.manager.worktree_triage().await)
 }

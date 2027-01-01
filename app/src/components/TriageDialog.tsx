@@ -318,20 +318,23 @@ function AskConfirm({ open, onClose, items, onAsked }: {
 function Outcomes({ outcomes, names }: { outcomes: readonly TriageOutcome[]; names: ReadonlyMap<string, string> }) {
   const { t } = useTranslation();
   const failed = outcomes.filter((one) => one.error !== null);
+  // Erro com cópia: a worktree já tinha saído, e só a gravação falhou.
+  const unsaved = failed.filter((one) => one.patch !== null).length;
+  const kept = failed.length - unsaved;
   return (
     <section aria-label={t("triage.result")} className="border-line rounded-lg border px-3 py-2">
       <p role="status" className="text-sm font-medium">
-        {t("triage.buried", { count: outcomes.length - failed.length })}{failed.length > 0 && ` ${t("triage.kept", { count: failed.length })}`}
+        {t("triage.buried", { count: outcomes.length - failed.length })}{kept > 0 && ` ${t("triage.kept", { count: kept })}`}
+        {unsaved > 0 && ` ${t("triage.unsaved", { count: unsaved })}`}
       </p>
       <ul className="mt-1 flex max-h-48 flex-col gap-1 overflow-y-auto text-xs">
         {[...failed, ...outcomes.filter((one) => one.error === null)].map((one) => (
           <li key={one.id} className="min-w-0">
             <span>{names.get(one.id)}</span>
-            {one.error !== null
-              ? <span className="text-failed block">{one.error}</span>
-              : one.patch === null
-                ? <span className="text-muted-fg block">{t("triage.noCopy")}</span>
-                : <span className="text-muted-fg flex min-w-0 items-center gap-1"><span title={one.patch} className="truncate font-mono">{one.patch}</span><CopyButton text={one.patch} label={t("triage.copyPath")} /></span>}
+            {one.error !== null && <span className="text-failed block">{one.error}</span>}
+            {one.patch === null
+              ? one.error === null && <span className="text-muted-fg block">{t("triage.noCopy")}</span>
+              : <span className="text-muted-fg flex min-w-0 items-center gap-1"><span title={one.patch} className="truncate font-mono">{one.patch}</span><CopyButton text={one.patch} label={t("triage.copyPath")} /></span>}
           </li>
         ))}
       </ul>

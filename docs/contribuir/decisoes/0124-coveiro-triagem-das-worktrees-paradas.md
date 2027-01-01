@@ -1,4 +1,4 @@
-# 0122. O Coveiro diz o que já morreu na revisão, e só a pessoa descarta
+# 0124. O Coveiro diz o que já morreu na revisão, e só a pessoa descarta
 
 - **Estado:** aceita
 - **Data:** 2027-01-01

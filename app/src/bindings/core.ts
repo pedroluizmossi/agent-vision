@@ -4860,7 +4860,7 @@ export type TriageOutcome = { id: string,
  */
 error: string | null, 
 /**
- * A cópia do que foi descartado. `null` quando não havia o que copiar.
+ * A cópia do que foi descartado. `null` quando não havia o que copiar. Com `error`, a worktree já saiu e só a gravação falhou.
  */
 patch: string | null, };
 
