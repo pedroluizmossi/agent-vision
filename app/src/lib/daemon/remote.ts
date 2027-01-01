@@ -149,7 +149,8 @@ export function useResolveRemote(id: string) {
   return useMutation({
     mutationFn: (resend: boolean) => api.resolveRemoteTask(id, resend),
     onSuccess: (remote) => upsertRemote(qc, remote, true),
-    onSettled: () => qc.invalidateQueries({ queryKey: remoteKeys.tasks }),
+    // Sem esperar por ela: a tela vai logo para a tarefa que voltou.
+    onSettled: () => void qc.invalidateQueries({ queryKey: remoteKeys.tasks }),
   });
 }
 

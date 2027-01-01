@@ -66,6 +66,7 @@ export const deletionPending = (remote: RemoteTask) => remote.pending.some((p) =
 export function remoteBlock(remote: RemoteTask, type: RemoteActionType): string | null {
   // Apagar tira ao menos a cópia daqui, em qualquer estado.
   if (type === "delete") return null;
+  if (remote.delivery === "rejected" || remote.delivery === "cancelled") return `remote.block.${remote.delivery}`;
   if (remote.detached) return "remote.block.detached";
   // Um pedido que ainda não foi aceito só dá para cancelar.
   if (remote.delivery !== "accepted" || !remote.task) {

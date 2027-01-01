@@ -154,6 +154,10 @@ export const en = {
   "remote.waitingYou_one": "{{count, number}} task on another machine is waiting for you",
   "remote.waitingYou_other": "{{count, number}} tasks on other machines are waiting for you",
   "notify.open.tasks": "Open tasks",
+  "remote.cancelled": "This task was cancelled here",
+  "remote.cancelledUnsent": "It never left for {{machine}}.",
+  "remote.block.rejected": "{{machine}} refused the task: there is no conversation to continue. Fix what is missing there and send another one.",
+  "remote.block.cancelled": "This task was cancelled: there is no conversation to continue.",
 };
 
 export const pt: Record<string, string> = {
@@ -314,4 +318,8 @@ export const pt: Record<string, string> = {
   "remote.waitingYou_many": "{{count, number}} de tarefas em outras máquinas esperam você",
   "remote.waitingYou_other": "{{count, number}} tarefas em outras máquinas esperam você",
   "notify.open.tasks": "Ver tarefas",
+  "remote.cancelled": "Esta tarefa foi cancelada aqui",
+  "remote.cancelledUnsent": "Ela não chegou a sair para {{machine}}.",
+  "remote.block.rejected": "{{machine}} recusou a tarefa: não há conversa para continuar. Ajuste o que falta lá e mande outra.",
+  "remote.block.cancelled": "Esta tarefa foi cancelada: não há conversa para continuar.",
 };

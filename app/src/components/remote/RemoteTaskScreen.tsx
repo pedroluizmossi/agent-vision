@@ -136,9 +136,16 @@ function LiveRemote({ id, messages, running, ...props }: { id: string; messages:
 function Notices({ remote }: { remote: RemoteTask }) {
   const { t } = useTranslation();
   const resolve = useResolveRemote(remote.id);
+  const navigate = useNavigate();
   const state = remoteState(remote);
   const machine = remote.machine_name;
-  const decide = (resend: boolean) => resolve.mutate(resend, { onError: (e) => toast.error(t("remote.resolveError"), { description: e.message }) });
+  const decide = (resend: boolean) => resolve.mutate(resend, {
+    // Enviar de novo cria outra tarefa: é ela que interessa agora.
+    onSuccess: ({ id, machine_id }) => {
+      if (id !== remote.id) void navigate({ to: "/machines/$machineId/tasks/$remoteId", params: { machineId: machine_id, remoteId: id }, search: (s) => s });
+    },
+    onError: (e) => toast.error(t("remote.resolveError"), { description: e.message }),
+  });
   const box = (children: ReactNode, tone = "border-line") => <div role="status" className={cx("flex flex-col gap-2 rounded-lg border p-3 text-sm", tone)}>{children}</div>;
   if (remote.delivery === "unsure") {
     return box(<>
@@ -151,6 +158,7 @@ function Notices({ remote }: { remote: RemoteTask }) {
     </>, "border-blocked/60");
   }
   if (remote.delivery === "rejected") return box(<><p className="text-failed font-medium">{t("remote.rejected", { machine })}</p><p className="break-words">{remote.error}</p></>, "border-failed/60");
+  if (remote.delivery === "cancelled") return box(<><p className="font-medium">{t("remote.cancelled")}</p><p className="text-muted-fg break-words">{remote.error ?? t("remote.cancelledUnsent", { machine })}</p></>);
   if (remote.detached) return box(<p>{t("remote.detachedNote", { machine })}</p>);
   if (state === "waiting" && !remote.online) return box(<p>{t("remote.waitingNote", { machine })}</p>);
   if (remote.delivery === "accepted" && !remote.online) return box(<p>{t("remote.offlineNote", { machine, since: dateTimeShort(lastKnown(remote)) })}</p>);

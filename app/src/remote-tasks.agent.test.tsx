@@ -456,3 +456,25 @@ test("o aviso que junta vários fins leva às tarefas, onde as das outras máqui
   fireEvent.click(await screen.findByRole("button", { name: "Ver tarefas" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/tasks"));
 });
+
+test("enviar de novo leva à tarefa nova, e a antiga diz o que houve", async () => {
+  const again = other(1, { delivery: "waiting" });
+  const old = remoteTask({ delivery: "cancelled", task: undefined, error: "pedida de novo, num envio à parte" });
+  let list = [remoteTask({ delivery: "unsure", task: undefined })];
+  fakeDaemon({ "GET /remote-tasks": () => list, [`GET /remote-tasks/${REMOTE}/events`]: [], [`GET /remote-tasks/${again.id}/events`]: [],
+    [`POST /remote-tasks/${REMOTE}/resolve`]: () => { list = [again, old]; return again; } });
+  const { router } = open(conversation);
+  fireEvent.click(await screen.findByRole("button", { name: "Enviar de novo" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/machines/${MACHINE}/tasks/${again.id}`));
+  await act(async () => { await router.navigate({ to: "/machines/$machineId/tasks/$remoteId", params: { machineId: MACHINE, remoteId: REMOTE } }); });
+  expect(await screen.findByText("pedida de novo, num envio à parte")).toBeTruthy();
+  expect(screen.getByText("Esta tarefa foi cancelada: não há conversa para continuar.")).toBeTruthy();
+});
+
+test("a recusada diz no campo por que não há conversa, e a cancelada sem motivo, que não chegou a sair", async () => {
+  fakeDaemon({ "GET /remote-tasks": [remoteTask({ delivery: "rejected", task: undefined, error: "o projeto não está liberado" })], [`GET /remote-tasks/${REMOTE}/events`]: [] });
+  open(conversation);
+  expect(await screen.findByText("servidor recusou a tarefa: não há conversa para continuar. Ajuste o que falta lá e mande outra.")).toBeTruthy();
+  await send("remote_task_updated", remoteTask({ delivery: "cancelled", task: undefined }));
+  expect(await screen.findByText("Ela não chegou a sair para servidor.")).toBeTruthy();
+});
