@@ -16,7 +16,7 @@
 //! `retirar` faz a CLI desistir do pedido (como um hook que respondeu antes), o `interrupt` também, e `cai` derruba o
 //! processo.
 //!
-//! A resposta é `feito`; com `duvida`, termina numa pergunta, e com `relata`, conta o que achou.
+//! A resposta é `feito`; com `sem-cota`, o turno acaba com o erro de limite de uso; com `duvida`, termina numa pergunta, e com `relata`, conta o que achou.
 //!
 //! "Enviar agora" (ADR 0030): a mensagem que chega com um turno no meio fica pendente (`queued`); o `interrupt` com
 //! `send_now` a põe no turno em andamento, que acaba com um `result` listando as duas. Sem ele, ela abre o turno
@@ -198,7 +198,10 @@ turn() {
   else
     said=feito
     case "$2" in *duvida*) said="Pergunta: qual porta eu uso?" ;; *relata*) said="achei três falhas" ;; esac
-    say '{"type":"result","subtype":"success","is_error":false,"result":"'"$said"'","terminal_reason":"completed","queued_turn_count":0,"user_message_uuids":["'"$u"'"],"total_cost_usd":0.01}'
+    ok='"subtype":"success","is_error":false'
+    case "$2" in *sem-cota*) [ -f "$ctl/limite" ] && say '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":'"$(cat "$ctl/limite")"',"rateLimitType":"five_hour"}}' ;; esac
+    case "$2" in *sem-cota*) ok='"subtype":"error_during_execution","is_error":true'; said="You've hit your usage limit" ;; esac
+    say '{"type":"result",'"$ok"',"result":"'"$said"'","terminal_reason":"completed","queued_turn_count":0,"user_message_uuids":["'"$u"'"],"total_cost_usd":0.01}'
     say '{"type":"command_lifecycle","command_uuid":"'"$u"'","state":"completed"}'
   fi
   case "$2" in *rajada*) spontaneous "o teste acabou" "logo depois" ;; esac
@@ -522,6 +525,92 @@ async fn segundo_plano_assenta_uma_vez_e_entrega_uma_vez_ao_pai() {
     assert_eq!(s.mgr.deliveries(parent).unwrap().len(), 1, "uma entrega ao pai");
     s.mark("go");
     s.settled(parent).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_falha_da_resposta_aparece_antes_de_o_segundo_plano_acabar() {
+    let s = Live::new(limits(4));
+    let id = s.submit("segundo-plano sem-cota");
+    let waiting = until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+    assert_eq!((waiting.status, waiting.failure), (TaskStatus::Running, Some(av_core::model::FailureKind::RateLimit)));
+    // O turno que a CLI abre com o fim do comando deu certo: a falha de antes não fica.
+    s.mark("bg-done");
+    let done = s.settled(id).await;
+    assert_eq!((done.status, done.failure), (TaskStatus::Completed, None));
+
+    let s = Live::new(limits(4));
+    let id = s.submit("segundo-plano sem-cota");
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+    s.mgr.stop_background(id, "bg1").await.unwrap();
+    let done = s.settled(id).await;
+    assert_eq!((done.status, done.failure), (TaskStatus::Failed, Some(av_core::model::FailureKind::RateLimit)));
+}
+
+/// Parada no limite, com a renovação daqui a uma hora e o comando do segundo plano ainda rodando.
+async fn held_by_limit(option: bool) -> (Live, Uuid) {
+    let s = Live::new(limits(4));
+    s.mgr.set_agent_helpers(av_core::manager::AgentHelpersPatch { resume_on_limit: Some(option), ..Default::default() }).unwrap();
+    std::fs::write(s.dir.path().join("limite"), (chrono::Utc::now() + chrono::Duration::hours(1)).timestamp().to_string()).unwrap();
+    let id = s.submit("segundo-plano sem-cota");
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background) && (!option || t.limit_resume.is_some())).await;
+    (s, id)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_limite_renova_com_o_segundo_plano_rodando_e_a_conversa_continua_sem_parar_o_comando() {
+    let (s, id) = held_by_limit(true).await;
+    let at = s.mgr.get_task(id).unwrap().limit_resume.unwrap().at;
+    assert_eq!(s.mgr.resume_limited(at - chrono::Duration::seconds(1)), 0);
+    assert_eq!(s.mgr.resume_limited(at), 1);
+    let back = until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background) && t.failure.is_none()).await;
+    assert_eq!((back.status, back.limit_resume, back.queue.len(), back.marks.limit_resumes), (TaskStatus::Running, None, 0, 1));
+    assert_eq!(s.user_messages(id).last().map(String::as_str), Some(av_core::manager::LIMIT_MESSAGE));
+    assert_eq!(s.mgr.resume_limited(at), 0);
+    s.mark("bg-done");
+    assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
+    assert_eq!(s.opens(), (1, 0), "o mesmo processo, com o comando de pé");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_volta_marcada_com_o_segundo_plano_sobrevive_ao_fim_dele_e_o_cancelamento_tambem() {
+    let (s, id) = held_by_limit(true).await;
+    let planned = s.mgr.get_task(id).unwrap().limit_resume;
+    s.mgr.stop_background(id, "bg1").await.unwrap();
+    let failed = s.settled(id).await;
+    assert_eq!((failed.status, &failed.limit_resume), (TaskStatus::Failed, &planned));
+    // O comando acabou depois da renovação: a volta sai na primeira conferência.
+    assert_eq!(s.mgr.resume_limited(planned.unwrap().at + chrono::Duration::hours(3)), 1);
+    assert_eq!(s.turns(id, 2).await.status, TaskStatus::Completed);
+
+    let (s, id) = held_by_limit(true).await;
+    assert!(s.mgr.cancel_limit_resume(id).unwrap().limit_resume.is_none());
+    s.mgr.stop_background(id, "bg1").await.unwrap();
+    assert_eq!(s.settled(id).await.limit_resume, None, "cancelada, não é marcada de novo");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_conversa_pede_a_volta_com_a_opcao_desligada() {
+    let (s, id) = held_by_limit(false).await;
+    assert!(s.mgr.get_task(id).unwrap().limit_resume.is_none());
+    let asked = s.mgr.ask_limit_resume(id).unwrap().limit_resume.unwrap();
+    assert!(asked.asked);
+    // Desligar a opção geral não mexe no que foi pedido.
+    s.mgr.set_agent_helpers(av_core::manager::AgentHelpersPatch { resume_on_limit: Some(true), ..Default::default() }).unwrap();
+    s.mgr.set_agent_helpers(av_core::manager::AgentHelpersPatch { resume_on_limit: Some(false), ..Default::default() }).unwrap();
+    s.mgr.stop_background(id, "bg1").await.unwrap();
+    assert_eq!(s.settled(id).await.limit_resume.as_ref(), Some(&asked));
+    assert_eq!(s.mgr.resume_limited(asked.at), 1);
+    let done = s.turns(id, 2).await;
+    assert_eq!((done.status, done.limit_resume), (TaskStatus::Completed, None));
+    assert!(matches!(s.mgr.ask_limit_resume(id), Err(av_core::ManagerError::Conflict(_))), "só uma parada no limite");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_sessao_aberta_com_segundo_plano_nao_e_retomada_em_outra_tarefa() {
+    let (s, id) = held_by_limit(true).await;
+    assert!(matches!(s.mgr.continue_session(s.spec("continue"), "sessao-viva".into()), Err(av_core::ManagerError::Conflict(_))));
+    s.mgr.cancel_session_resume(AgentKind::ClaudeCode, "sessao-viva");
+    assert!(s.mgr.get_task(id).unwrap().limit_resume.is_none(), "foi para outro agent: não volta sozinha");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

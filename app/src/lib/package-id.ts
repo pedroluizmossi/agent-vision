@@ -3,7 +3,7 @@
 import type { PackageItem } from "@/api";
 
 export type PackageType = PackageItem["type"];
-export const PACKAGE_TYPES = ["theme", "skin", "mascot", "plugin", "connection", "skill", "preset", "workflow"] as const satisfies readonly PackageType[];
+export const PACKAGE_TYPES = ["theme", "skin", "mascot", "icon", "plugin", "connection", "skill", "preset", "workflow"] as const satisfies readonly PackageType[];
 
 /**
  * O que um tipo pode fazer, e por isso o que a loja pergunta antes de instalar: mudar a aparência, rodar código ou virar algo da pessoa
@@ -11,11 +11,11 @@ export const PACKAGE_TYPES = ["theme", "skin", "mascot", "plugin", "connection",
  */
 export type PackageClass = "look" | "plugin" | "owned";
 export const classOf = (type: PackageType): PackageClass =>
-  type === "plugin" ? "plugin" : type === "theme" || type === "skin" || type === "mascot" ? "look" : "owned";
+  type === "plugin" ? "plugin" : type === "theme" || type === "skin" || type === "mascot" || type === "icon" ? "look" : "owned";
 
 /** Como a loja junta os tipos no filtro. */
 export const STORE_GROUPS = {
-  plugin: ["plugin"], connection: ["connection"], guide: ["skill", "preset"], workflow: ["workflow"], look: ["theme", "skin", "mascot"],
+  plugin: ["plugin"], connection: ["connection"], guide: ["skill", "preset"], workflow: ["workflow"], look: ["theme", "skin", "mascot", "icon"],
 } as const satisfies Record<string, readonly PackageType[]>;
 export type StoreGroup = keyof typeof STORE_GROUPS;
 export const STORE_GROUP_IDS = Object.keys(STORE_GROUPS) as StoreGroup[];

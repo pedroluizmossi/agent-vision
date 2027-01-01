@@ -19,7 +19,7 @@ export function Boat({ skin, helpers, at, onHelper }: { skin: Skin; helpers: Liv
   return (
     <div className="absolute" style={{ left: at[0] - boat.foot[0], top: at[1] - boat.foot[1], width: boat.width, height: boat.height }}>
       {helpers.slice(0, Math.min(SEATED, boat.seats.length)).map((helper, i) => {
-        const look = mascot(helper.agent);
+        const look = mascot(helper.agent, { id: helper.key });
         const hit = hitBox(look.sheet, boat.seats[i]!, true);
         const label = t("live.world.helper", { name: helper.title ?? t("session.untitled") });
         return (
@@ -41,7 +41,7 @@ export function Farewell({ skin, actors, at }: { skin: Skin; actors: WorldActor[
   return (
     <div aria-hidden className="av-world-farewell absolute" style={{ left: at[0] - boat.foot[0], top: at[1] - boat.foot[1], width: boat.width, height: boat.height }}>
       {actors.slice(0, boat.seats.length).map((actor, i) => {
-        const look = mascot(actor.agent);
+        const look = mascot(actor.agent, { id: actor.open.id, turn: actor.task?.started_at });
         const { foot } = mascotBox(look.sheet, true);
         return (
           <span key={actor.key} className="absolute" style={{ left: boat.seats[i]![0] - foot[0], top: boat.seats[i]![1] - foot[1] }}>

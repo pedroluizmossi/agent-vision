@@ -186,6 +186,12 @@ export function useResolveSuggestion() {
   });
 }
 
+/** A conversa parada no limite do plano continua sozinha quando ele renovar. */
+export function useAskLimitResume() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (id: string) => api.askLimitResume(id), onSuccess: (task) => upsertTask(qc, task) });
+}
+
 /** A conversa parada no limite do plano não continua mais sozinha. */
 export function useCancelLimitResume() {
   const qc = useQueryClient();

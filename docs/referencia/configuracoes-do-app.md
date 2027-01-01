@@ -89,6 +89,7 @@ Para manter colunas alinhadas no terminal, prefira uma das fontes Mono.
 | **Cor de destaque** | Do tema, Neutro, Indigo, Azul, Ciano, Verde, Âmbar, Rosa, Violeta | Do tema | cor dos botões principais e destaques |
 | **Onde entra o destaque** | Cabeçalho e lateral, Seleção, Blocos (qualquer combinação) | nenhum | além dos botões principais e do foco, onde a cor de destaque aparece: no fundo do cabeçalho e da lateral de projetos, no que está selecionado (link da tela, linha, cartão, aba) e no fundo dos blocos (só os de fora: o cartão dentro de outro fica no tom normal, e as bordas não mudam). O tom é sempre leve, para o texto continuar legível |
 | **Forma das peças** | Do tema, Plana, Relevo, Pixel | Do tema | como botões, campos e blocos são desenhados, em qualquer tema: sem sombra, em relevo como teclas, ou com o contorno em degrau do Pixel. Do tema usa a do Pixel no Pixel, o relevo no Estúdio, e a sombra leve nos outros |
+| **Ícone do app** | agent-vision ou um ícone da [Loja](../guias/app/loja.md) | agent-vision | o ícone do cabeçalho, da aba do navegador, da janela e da [bandeja](../comecar/daemon-e-app.md#fechar-para-a-bandeja). O menu de aplicativos e o executável ficam sempre com o do agent-vision, e no Linux as barras que leem o ícone do menu também |
 | **Fonte dos títulos** | Catálogo comum, Do tema | Do tema | fonte dos títulos e botões, em qualquer tema; cada opção aparece escrita nela. Do tema é a Geist, menos no Pixel (Jersey 10), no Estúdio (Barlow) e no Metrô (Overpass) |
 | **Fonte dos números** | Catálogo comum, Do tema | Do tema | fonte dos números grandes do Início, do Uso e da página do projeto. Do tema é a Geist, menos no Estúdio (7 segmentos) e no Metrô (Overpass) |
 | **Fonte da interface** | Catálogo comum | Geist | menus, rótulos, listas, lateral e quadro. **Instalada** pede o nome de uma fonte instalada no computador (só letras, números, espaço, ponto, hífen e sublinhado); sem ela, vale a Geist |
@@ -98,6 +99,9 @@ Para manter colunas alinhadas no terminal, prefira uma das fontes Mono.
 | **Densidade** | Confortável, Compacta | Confortável | espaçamento da interface |
 | **Janelas** | Do tema, Separadas, Coladas | Do tema | separadas: a lateral, a tela e as janelas da direita e de baixo têm moldura própria, com espaço entre elas, como no VS Code; coladas: encostam uma na outra, divididas por um traço; do tema: separadas nos temas de vidro e coladas nos outros |
 | **Espaço entre as janelas** | Do tema, 2, 4, 6, 8, 12, 16 px | Do tema | com as janelas separadas; do tema é 6 px, ou o espaço próprio dos temas de vidro com profundidade |
+| **Estilo dos grupos de abas** | Preenchido, Linha | Preenchido | como a barra de abas mostra um [grupo](../guias/app/chat.md): um fundo da cor dele, ou o nome numa caixa e uma linha da cor dele nas abas |
+| **Posição da linha do grupo** | Em cima, Embaixo | Em cima | no estilo Linha; embaixo, a linha da aba ativa fica mais grossa, para se destacar da do grupo |
+| **Cor da aba ativa no grupo** | Do tema, Do grupo | Do tema | a cor de destaque, como fora dos grupos, ou a do grupo em que a aba está |
 | **Arredondamento** | Nenhum, Pequeno, Médio | Nenhum | cantos dos componentes |
 | **Tamanho da letra no código e no terminal** | 11 a 16 (px) | 13 | código, editor e [terminais](../guias/app/terminais.md) |
 | **Reduzir animações** | Seguir sistema, Sempre, Nunca | Seguir sistema | vale para a abertura e o fechamento de diálogos, a entrada do texto e o cursor |
@@ -293,8 +297,10 @@ para todo o sistema, nas tarefas e conversas novas. Veja [Painéis montados pelo
 | **Índice da conversa** | Automático, Só os traços, Desligado | Só os traços | a [lista de pedidos, turnos e subtarefas](../guias/app/tarefa.md#achar-um-ponto-da-conversa) ao lado da conversa; em Automático, a lista fica aberta e vira traços quando falta espaço |
 | **Plano do agent aberto** | Ligado, Desligado | Ligado | se os passos do [plano](../guias/app/tarefa.md#plano-do-agent) aparecem enquanto o agent trabalha; recolher ou abrir o plano numa conversa muda esta opção |
 | **Saída do comando ao vivo** | Ligado, Desligado | Ligado | a última linha que um comando demorado escreveu, na [linha acima do campo](../guias/app/tarefa.md#campo-da-conversa) |
-| **Companheiro no campo da conversa** | Desligado, Um por CLI, Robô, Gato, Polvo, Coruja, Raposa, Tartaruga, Abelha ou um mascote da [Loja](../guias/app/loja.md) | Desligado | um [mascote em cima do campo](../guias/app/tarefa.md#companheiro-no-campo) que mostra o que o agent faz |
-| **Mascote de cada CLI** | um dos sete mascotes, ou um da Loja, para cada CLI | Gato, Polvo, Coruja e Robô | quem aparece em **Um por CLI** e, com o companheiro desligado, no [Mundo](../guias/app/ao-vivo.md) |
+| **Companheiro no campo da conversa** | Desligado, Um por CLI, Sortear, Coruja ou um mascote da [Loja](../guias/app/loja.md) | Desligado | um [mascote em cima do campo](../guias/app/tarefa.md#companheiro-no-campo) que mostra o que o agent faz |
+| **Quem entra no sorteio** | a coruja e cada mascote instalado (qualquer combinação) | todos | quem pode aparecer em **Sortear**. Com todos marcados, o próximo que você instalar entra sozinho |
+| **Trocar de mascote** | A cada conversa, A cada resposta | A cada conversa | quando o **Sortear** escolhe outro. O sorteio pode repetir o mesmo |
+| **Mascote de cada CLI** | Coruja ou um mascote da Loja, para cada CLI | Coruja | quem aparece em **Um por CLI** e, com o companheiro desligado, no [Mundo](../guias/app/ao-vivo.md) |
 | **Marcar o que é novo** | Ligado, Desligado | Ligado | a linha “Novo desde que você saiu” e o [botão que leva até ela](../guias/app/tarefa.md#achar-um-ponto-da-conversa), quando a conversa continua com ela fechada ou com a janela escondida |
 | **Barra ao selecionar texto** | Ligado, Desligado | Ligado | selecionar um texto da conversa mostra **Copiar**, **Citar** e **Perguntar em paralelo** ao lado dele; desligada, [as mesmas ações](../guias/app/tarefa.md#achar-um-ponto-da-conversa) continuam no botão direito |
 | **Interfaces de ferramentas** | Uma linha, Interface inteira, Nada | Uma linha | o que a conversa mostra quando um agent usa uma ferramenta com [interface própria](../guias/app/tarefa.md#interfaces-de-ferramentas). Quem tinha desligado **Mostrar interfaces de MCP Apps** fica com **Nada** |
@@ -430,7 +436,7 @@ Em **Extensões → Loja**. Ver [Loja](../guias/app/loja.md).
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Procurar versões novas** | ligado, desligado | ligado | pergunta à loja se o que você instalou tem versão nova, ao abrir e a cada 6 horas, e marca o botão da Loja no cabeçalho. Sem nada instalado, não pergunta |
-| **Atualizar sozinho** | ligado, desligado | desligado | instala sem perguntar as versões novas de temas, visuais do Mundo e mascotes. Plugin sempre espera o clique |
+| **Atualizar sozinho** | ligado, desligado | desligado | instala sem perguntar as versões novas de temas, visuais do Mundo, mascotes e ícones. Plugin sempre espera o clique |
 
 ## Manutenção
 

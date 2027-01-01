@@ -157,3 +157,17 @@ test("a volta do limite diz a hora e dá para cancelar", async () => {
   await waitFor(() => expect(cancel).toHaveBeenCalledWith(task.id));
   await waitFor(() => expect(hint.textContent).toContain("Reenvie mais tarde"));
 });
+
+test("sem a volta marcada, dá para pedi-la só nesta conversa", async () => {
+  const stopped: Task = { ...task, status: "failed", failure: "rate_limit", session_id: "s1" };
+  const ask = vi.spyOn(api, "askLimitResume").mockRejectedValueOnce(new Error("a CLI não disse a hora"))
+    .mockResolvedValue({ ...stopped, limit_resume: { at: new Date().toISOString(), attempt: 1, max: 3, asked: true } });
+  open(stopped);
+  const hint = await screen.findByRole("status", { name: "Por que a tarefa falhou" });
+  fireEvent.click(within(hint).getByRole("button", { name: "Continuar quando renovar" }));
+  expect((await within(hint).findByRole("alert")).textContent).toBe("a CLI não disse a hora");
+  fireEvent.click(within(hint).getByRole("button", { name: "Continuar quando renovar" }));
+  await waitFor(() => expect(hint.textContent).toContain("continua sozinha às"));
+  expect(ask).toHaveBeenLastCalledWith(task.id);
+  expect(within(hint).queryByRole("button", { name: "Continuar quando renovar" })).toBeNull();
+});

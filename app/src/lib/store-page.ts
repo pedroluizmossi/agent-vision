@@ -49,8 +49,14 @@ export const collectionViews = (collections: readonly Collection[], all: readonl
 
 export const inCollection = (list: readonly CollectionView[], id: string) => list.filter((one) => one.packages.some(({ pkg }) => pkg.id === id));
 
-/** Se tudo o que está ali só muda a aparência: dá para experimentar junto, sem ler nada antes. */
-export const onlyLooks = (list: readonly PackageView[]) => list.length > 0 && list.every((pkg) => packageClass(pkg) === "look");
+/**
+ * Se dá para experimentar tudo junto, sem ler nada antes: só muda a aparência, e dois pacotes não disputam o mesmo lugar. Seis ícones são
+ * alternativas: a pessoa instala os seis e escolhe um.
+ */
+export function fitTogether(list: readonly PackageView[]): boolean {
+  const types = list.flatMap((pkg) => [...new Set(pkg.items.map((item) => item.type))]);
+  return list.length > 0 && list.every((pkg) => packageClass(pkg) === "look") && new Set(types).size === types.length;
+}
 
 /** O que a versão nova de um plugin pede e a daqui não pedia. `null` se ela pede o mesmo, ou menos. */
 export function newAsks(pkg: PackageView): { network: boolean; scopes: string[]; command: boolean; autonomy: boolean } | null {

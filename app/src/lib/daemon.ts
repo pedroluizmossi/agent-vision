@@ -109,6 +109,7 @@ export {
   useAnswerQuestion, useSendMessage,
   useMoveToBackground,
   useResolveSuggestion,
+  useAskLimitResume,
   useCancelLimitResume,
   useUnqueueMessage,
   useQueueAction,

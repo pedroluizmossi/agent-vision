@@ -37,7 +37,7 @@ import { SkillActionHost } from "@/components/SkillActionHost";
 import { PackageActionHost } from "@/components/store/PackageActionHost";
 import { TrialBar } from "@/components/store/TrialBar";
 import { PackageArtContext } from "@/lib/package-art";
-import { PackageShellContext, usePackageLook, usePackageUpdates } from "@/lib/packages";
+import { PackageShellContext, usePackageLook, useMovedMascots, usePackageUpdates } from "@/lib/packages";
 import { PluginAdminActionHost } from "@/components/PluginAdminActionHost";
 import { ApiTokenActionHost } from "@/components/ApiTokenActionHost";
 import { ServiceActionHost } from "@/components/ServiceActionHost";
@@ -81,6 +81,7 @@ import { UpdateUserSettingsContext, UserSettingsContext } from "@/lib/settings-c
 import { useGlassWallpaper } from "@/lib/glass-wallpaper";
 import { useLinksInBrowser, useNativeBrowserLink } from "@/lib/native-browser";
 import { usePlugins } from "@/lib/plugins";
+import { AppIconSync } from "@/lib/app-icon";
 import { applyAppearance, loadUserSettings, saveUserSettings, type UserSettings } from "@/lib/user-settings";
 import { getSidebarState, setLastLocation } from "@/lib/sidebar-state";
 import { searchText, tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, validateStoreSearch, validateTaskTableSearch } from "@/router-search";
@@ -158,8 +159,8 @@ function AppShell() {
   // Funcional: duas mudanças no mesmo instante (um controle que grava dois campos) não se perdem.
   const updateSettings = useCallback((patch: Partial<UserSettings>) => {
     const { run, local: own } = splitSettings(patch);
-    // Escolher outro tema, visual ou companheiro encerra a prévia da loja: ela cobriria a escolha.
-    if (["preset", "liveSkin", "companion"].some((key) => key in own)) stopTrial();
+    // Escolher outro tema, visual, companheiro ou ícone encerra a prévia da loja: ela cobriria a escolha.
+    if (["preset", "liveSkin", "companion", "appIcon"].some((key) => key in own)) stopTrial();
     if (run) saveRunDefaults(run, { onError: (e) => toast.error(t("settings.runDefaultsError"), { description: e.message }) });
     if (Object.keys(own).length === 0) return;
     setLocal((current) => {
@@ -192,6 +193,7 @@ function AppShell() {
   useNoticeOpener();
   useProviders();
   const storeUpdates = usePackageUpdates(settings, connection === "online");
+  useMovedMascots(local, connection === "online");
   const layout = useLayout();
   const pluginWindows = usePluginWindows(settings, updateSettings);
   const pluginNavDrag = usePluginNavDrag((key) => pluginWindows.navigation.find((a) => a.key === key)?.nav);
@@ -230,6 +232,7 @@ function AppShell() {
     <UserSettingsContext value={settings}>
     <PackageArtContext value={art}>
     <PackageShellContext value={shell}>
+    <AppIconSync />
     <TitleTooltip />
     <PluginNavGhost />
     <div className="relative flex h-dvh flex-col overflow-clip">

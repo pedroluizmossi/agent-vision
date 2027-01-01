@@ -630,7 +630,7 @@ test("o companheiro só aparece ligado, segue o turno e comemora só o fim que o
   expect(stage()).toBeNull();
   cleanup();
 
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, companion: "cat" }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, companion: "owl" }));
   const sockets: { url: string; onmessage?: (event: { data: string }) => void }[] = [];
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;
@@ -661,7 +661,7 @@ test("o companheiro só aparece ligado, segue o turno e comemora só o fim que o
 });
 
 test("as ferramentas seguidas iguais dividem um bloco com o número, e a que falhou fica de fora", async () => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, companion: "cat" }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, companion: "owl" }));
   const calls = ["ok", "ok", "ok", "erro", "ok"].flatMap((result, i) => [
     { type: "tool_call", id: `c${i}`, name: "Bash", input: { command: "ls" } },
     { type: "tool_result", id: `c${i}`, output: result, is_error: result === "erro" },
@@ -674,11 +674,11 @@ test("as ferramentas seguidas iguais dividem um bloco com o número, e a que fal
 });
 
 test("o companheiro segue o visual do Mundo", async () => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, companion: "cat", liveSkin: "pixel" }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", openFiles: false, companion: "owl", liveSkin: "pixel" }));
   setup(base, working);
   renderTask(base);
   await screen.findByText("Rodando Bash");
   const mascot = document.querySelector("[data-companion] .av-sheet")!;
-  expect([mascot.getAttribute("data-mascot"), mascot.getAttribute("data-mood")]).toEqual(["cat", "command"]);
+  expect([mascot.getAttribute("data-mascot"), mascot.getAttribute("data-mood")]).toEqual(["owl", "command"]);
   expect(document.querySelector("[data-companion] svg.av-companion")).toBeNull();
 });

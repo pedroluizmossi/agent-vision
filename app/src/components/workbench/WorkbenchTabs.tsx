@@ -52,8 +52,9 @@ import { DROP_PREVIEW, DragGhost } from "./DragGhost";
 import { useFlip } from "@/lib/use-flip";
 import { usePointerDrag, type DragPoint } from "@/lib/use-pointer-drag";
 import { canSplit, shiftTarget, useWorkbenchTabs, visibleTabs, workbenchTabs, type TabGroup, type WorkbenchTab } from "@/lib/workbench-tabs";
+import { useUserSettings } from "@/lib/settings-context";
 import { PlainButton } from "@/components/PlainButton";
-import { GroupChip, GroupEditor, GroupName, groupColor } from "./TabGroups";
+import { GroupChip, GroupEditor, GroupName, groupColor, groupLook } from "./TabGroups";
 
 export interface PluginTabEntry {
   plugin: string;
@@ -278,6 +279,7 @@ function TabItemView({
   const hasAnyClosable = tabs.some((other) => !other.pinned) && !soleHome;
   const group = groups.find((g) => g.id === tab.group);
   const otherGroups = groups.filter((g) => g !== group);
+  const look = groupLook(useUserSettings());
 
   return (
     <Menu>
@@ -286,13 +288,14 @@ function TabItemView({
           data-tab-key={tab.key}
           data-flip-id={tab.key}
           data-grouped={group ? "" : undefined}
+          data-group-end={group && shown[shown.indexOf(tab) + 1]?.group !== group.id ? "" : undefined}
           style={group && seriesStyle(groupColor(group))}
           className={cx(
             TAB_WRAP_CLASS,
             // Com espaço, o nome aparece mais inteiro; sem, as de nome longo encolhem antes de a barra rolar.
             meta.label.length > LONG_LABEL && "min-w-52 shrink!",
-            // A linha do grupo passa por cima do vão, para as abas dele parecerem uma peça só.
-            "data-grouped:after:bg-series data-grouped:after:pointer-events-none data-grouped:after:absolute data-grouped:after:-inset-x-px data-grouped:after:bottom-0 data-grouped:after:h-0.5",
+            look.mark,
+            "data-group-end:before:rounded-e-sm data-group-end:before:end-0",
             "data-dragging:z-10 data-dragging:rounded-sm data-dragging:bg-[var(--av-surface,var(--ui-background))] data-dragging:shadow-md data-dragging:[&_*]:cursor-grabbing",
           )}
           {...(canClose ? middleClickClose(() => onNavigateHref(workbenchTabs.close(tab.key))) : {})}
@@ -305,8 +308,7 @@ function TabItemView({
               TAB_BUTTON_CLASS,
               "mb-0 h-8 min-w-0 max-w-80! shrink! cursor-pointer select-none border-0 py-0 ps-2.5 font-normal pe-7 text-[13px] transition-colors",
               !canClose && !tab.pinned && "pe-3",
-              // No grupo, a linha é só a dele: a da aba ativa por baixo faria duas, e o canto redondo abriria um vão.
-              "group-data-grouped/tab:rounded-b-none group-data-grouped/tab:shadow-none!",
+              look.selected,
             )}
           >
             <TabIcon meta={meta} />
@@ -665,7 +667,7 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
           aria-label={t("tabs.bar")}
           data-more-start={overflow.start ? "" : undefined}
           data-more-end={overflow.end ? "" : undefined}
-          /* `pe-0.5`: a linha do grupo passa 1 px da última aba, e sem a folga ela contaria como aba escondida. */
+          /* `pe-0.5`: a marca do grupo passa 1 px da aba arrastada, e sem a folga ela contaria como aba escondida. */
           className="av-tab-bar flex min-w-0 scroll-px-8 border-0 items-center gap-0.5 overflow-x-auto pe-0.5"
         >
           {tabs.flatMap((tab, index) => {
@@ -674,6 +676,7 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
             return [
               starts && (
                 <GroupChip key={`group:${group.id}`} group={group} count={tabs.filter((other) => other.group === group.id).length}
+                  alone={!shown.some((other) => other.group === group.id)}
                   onEdit={() => setEditing(group.id)} />
               ),
               shown.includes(tab) && (

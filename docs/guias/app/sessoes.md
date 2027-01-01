@@ -101,11 +101,19 @@ worktree.
 ## Continuar com outro agent
 
 Quando a sessão parou (acabou a cota, o login venceu), **Continuar com outro agent** segue a conversa noutra CLI. Fica
-no menu **Mais** da sessão, da tarefa e do chat parados e no aviso de falha por limite de uso ou login. No campo da sessão, a
+no menu **Mais** da sessão, da tarefa e do chat parados, no menu do modelo da conversa e no aviso de falha por limite de uso ou login. No campo da sessão, a
 escolha é a primeira da linha de baixo. **Continuar com** escolhe a CLI: a mesma retoma a sessão; outra começa uma conversa nova que recebe, como contexto, o
 pedido original, os arquivos que a sessão tocou e as últimas mensagens (até 20 mil caracteres). A outra CLI não abre a
 sessão anterior: ela deve conferir os arquivos antes de supor o que foi feito. A conversa nova mostra no topo de qual
 sessão veio, com o link. O porquê está na [ADR 0049](../../contribuir/decisoes/0049-continuar-com-outro-agent.md).
+
+Um comando em segundo plano não impede a troca: se a resposta falhou e só ele segura a conversa, o aviso de falha já aparece. **A troca não para o
+comando.** Ele continua na mesma pasta, ligado à conversa original, que pode voltar a trabalhar quando ele acabar. Se não precisar dele, pare-o em
+**Em segundo plano**, no painel de detalhes, antes de trocar. Com ele rodando, **Continuar com** só mostra as outras CLIs, porque a mesma abriria a
+sessão duas vezes. Trocar também desmarca a [volta depois do limite](tarefa.md#continuar-quando-o-limite-renovar) da conversa original.
+
+Enquanto o agent trabalha, a opção fica desligada no menu do modelo, com o motivo. Uma conversa em [worktree](../../conceitos/worktrees.md) também não troca de agent:
+a sessão dela está numa pasta fora dos projetos, e a worktree continua sendo da conversa original.
 
 ## Abrir no terminal
 

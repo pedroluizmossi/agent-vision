@@ -29,8 +29,10 @@ type Target = "chat" | "task";
  * com", a mesma CLI retoma a sessão; outra recebe o histórico dela como contexto (ADR 0049). `handoff` abre já
  * numa outra CLI instalada.
  */
-export function ContinueSessionDialog({ agent, sessionId, cwd, onDismiss, handoff = false }: {
+export function ContinueSessionDialog({ agent, sessionId, cwd, onDismiss, handoff = false, background = false }: {
   onDismiss?: () => void; agent: AgentKind; sessionId: string; cwd: string; handoff?: boolean;
+  /** A conversa de origem deixou algo em segundo plano, que segue rodando. */
+  background?: boolean;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -53,7 +55,7 @@ export function ContinueSessionDialog({ agent, sessionId, cwd, onDismiss, handof
   const moving = to !== agent;
 
   const submit = async () => {
-    if (!prompt.trim() || start.isPending) return;
+    if (!prompt.trim() || start.isPending || (background && !moving)) return;
     setError(null);
     try {
       const task = await start.mutateAsync({ agent, sessionId, prompt, autonomy, chat: target === "chat", to });
@@ -94,13 +96,14 @@ export function ContinueSessionDialog({ agent, sessionId, cwd, onDismiss, handof
             <Select
               value={to}
               onValueChange={(value) => typeof value === "string" && setPicked(value as AgentKind)}
-              items={[agent, ...others.map((a) => a.kind)].map((kind) => ({ value: kind, label: AGENT_LABEL[kind] }))}
+              items={[...(background ? [] : [agent]), ...others.map((a) => a.kind)].map((kind) => ({ value: kind, label: AGENT_LABEL[kind] }))}
             >
               <SelectTrigger aria-label={t("session.continueWith")} className="justify-between">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={agent}>{t("session.continueSame", { agent: AGENT_LABEL[agent] })}</SelectItem>
+                {/* Com a conversa de origem ainda de pé, seriam dois processos na mesma sessão. */}
+                {!background && <SelectItem value={agent}>{t("session.continueSame", { agent: AGENT_LABEL[agent] })}</SelectItem>}
                 {others.map((a) => <SelectItem key={a.kind} value={a.kind}>{AGENT_LABEL[a.kind]}</SelectItem>)}
               </SelectContent>
             </Select>
@@ -129,9 +132,10 @@ export function ContinueSessionDialog({ agent, sessionId, cwd, onDismiss, handof
               ? <FieldError match>{error || t("session.continueError")}</FieldError>
               : <FieldDescription>{t("session.continueHint")}</FieldDescription>}
           </Field>
+          {moving && background && <p role="note" className="border-line bg-muted rounded-md border px-3 py-2 text-xs">{t("session.handoffBackground", { agent: AGENT_LABEL[agent] })}</p>}
           <div className="flex justify-end gap-2">
             <DialogClose>{t("projects.cancel")}</DialogClose>
-            <Button type="submit" disabled={!prompt.trim() || start.isPending} className="bg-primary text-primary-fg border-primary">
+            <Button type="submit" disabled={!prompt.trim() || start.isPending || (background && !moving)} className="bg-primary text-primary-fg border-primary">
               <SendIcon aria-hidden /> {t("session.continueSubmit")}
             </Button>
           </div>

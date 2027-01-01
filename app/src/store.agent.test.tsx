@@ -13,9 +13,11 @@ const colors = Object.fromEntries(Object.keys(THEME_VARS).map((key) => [key, ["o
 const about = { version: "1.0.0", author: "agent-vision", license: "MIT" };
 const snowItems: PackageItem[] = [{ id: "snow", name: both("Neve", "Snow"), type: "theme", colors }];
 const axoItems: PackageItem[] = [{ id: "axolotl", name: both("Axolote", "Axolotl"), type: "mascot", path: "", spec: { art: "axo.png", size: [162, 162], frames: 2, moods: ["resting", "working"] } }];
+const owlItems: PackageItem[] = [...snowItems, { id: "owl", name: both("Coruja de neve", "Snowy owl"), type: "icon", path: "", art: "owl.png", theme: "snow" }];
 const listed = { size: 10_263, needs_app: null, installed: null, update: false, page: null };
 const snow: StorePackage = { ...about, ...listed, id: "snow-theme", sha256: "s1", name: both("Neve", "Snow"), summary: both("Azul bem claro."), items: snowItems };
 const axolotl: StorePackage = { ...about, ...listed, id: "axolotl-mascot", sha256: "a1", name: both("Axolote", "Axolotl"), summary: both("Um axolote de cachecol."), items: axoItems };
+const owl: StorePackage = { ...about, ...listed, id: "owl-icon", sha256: "o1", name: both("Coruja de neve", "Snowy owl"), summary: both("Uma coruja branca."), items: owlItems };
 const view = (packages: StorePackage[], extra: Partial<StoreView> = {}): StoreView => ({ state: "ready", packages, collections: [], featured: [], generated_at: "2026-12-30T12:00:00Z", checked_at: "2026-12-30T12:00:00Z", error: null, ...extra });
 const asInstalled = ({ id, version, sha256, name, summary, author, license, items }: StorePackage): InstalledPackage =>
   ({ id, version, sha256, name, summary, author, license, items, installed_at: "2026-12-30T12:00:00Z" });
@@ -257,6 +259,52 @@ test("um mascote instalado aparece nas Configurações ao lado dos do app e pode
   press(await card("Axolote"), "Usar");
   expect(saved().companion).toBe("pkg:axolotl-mascot/axolotl");
   expect(within(await card("Axolote")).getByText("Em uso")).toBeTruthy();
+});
+
+test("o ícone da loja vai ao cabeçalho, à aba e à janela, e o tema dele é só oferecido", async () => {
+  const invoke = vi.fn(async (_command: string, _args?: unknown): Promise<unknown> => undefined);
+  const favicon = document.head.appendChild(Object.assign(document.createElement("link"), { rel: "icon", href: "/app-icon.svg" }));
+  const context = { fillRect: () => {}, drawImage: () => {}, getImageData: () => ({ data: new Uint8ClampedArray(8) }) };
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as never);
+  Object.assign(HTMLImageElement.prototype, { decode: async () => {} });
+  Object.assign(window, { __TAURI__: { core: { invoke } } });
+  vi.mocked(api.packageContent).mockResolvedValue({ id: owl.id, version: "1.0.0", items: owlItems, files: { "owl.png": { mime: "image/png", data: btoa("x") } } });
+  here = [asInstalled(owl)];
+  try {
+    open("/");
+    const brand = () => document.querySelector("header img");
+    await waitFor(() => expect(brand()?.getAttribute("src")).toBe("/app-icon.svg"));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("set_app_icon", { pixels: null }));
+    fireEvent.click(screen.getByRole("button", { name: "Configurações" }));
+    openTab("Aparência");
+    const choices = within(await screen.findByRole("radiogroup", { name: "Ícone do app" }));
+    fireEvent.click(choices.getByRole("radio", { name: "Coruja de neve" }));
+    await waitFor(() => expect(brand()?.getAttribute("src")).toBe("blob:arte"));
+    expect(favicon.getAttribute("href")).toBe("blob:arte");
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("set_app_icon", { pixels: btoa("\0".repeat(8)) }));
+    expect(saved()).toMatchObject({ appIcon: "pkg:owl-icon/owl", preset: "carbon" });
+    fireEvent.click(screen.getByRole("button", { name: "Usar também o tema Neve" }));
+    await waitFor(() => expect(saved().preset).toBe("pkg:owl-icon/snow"));
+    expect(screen.queryByRole("button", { name: "Usar também o tema Neve" })).toBeNull();
+  } finally {
+    favicon.remove();
+    Reflect.deleteProperty(HTMLImageElement.prototype, "decode");
+    Reflect.deleteProperty(window, "__TAURI__");
+  }
+});
+
+test("quem usava um mascote que foi para a loja o recebe de volta, e removê-lo não o traz outra vez", async () => {
+  const items: PackageItem[] = [{ ...axoItems[0]!, id: "cat", name: both("Gato", "Cat") } as PackageItem];
+  store = view([{ ...axolotl, id: "cat-mascot", sha256: "c1", name: both("Gato", "Cat"), items }, { ...axolotl, id: "fox-mascot", sha256: "f1" }]);
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", companion: "cat" }));
+  open("/store?tab=installed");
+  await waitFor(() => expect(api.installPackage).toHaveBeenCalledWith({ id: "cat-mascot", sha256: "c1", language: "pt", replace: [] }));
+  expect(api.installPackage).toHaveBeenCalledTimes(1);
+  expect(within(await card("Gato")).getByText("Em uso")).toBeTruthy();
+  press(await card("Gato"), "Remover");
+  press(await screen.findByRole("alertdialog", { name: "Remover Gato?" }), "Remover");
+  await waitFor(() => expect(saved().companion).toBe("off"));
+  expect(api.installPackage).toHaveBeenCalledTimes(1);
 });
 
 test("com a opção ligada, a versão nova entra sozinha; sem ela, a loja só avisa", async () => {

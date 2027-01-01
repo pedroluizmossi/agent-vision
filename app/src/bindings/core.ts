@@ -1676,7 +1676,11 @@ appearance: ItemAppearance, };
  */
 export type ItemIcon = "list" | "issue" | "board";
 
-export type ItemKind = { "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, } | { "type": "plugin", path: string, asks: PluginAsks, offers: PluginOffers, 
+export type ItemKind = { "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, } | { "type": "icon", path: string, art: string, 
+/**
+ * O tema que combina com ele, pelo `id` no mesmo pacote. O app oferece, sem aplicar.
+ */
+theme?: string | null, } | { "type": "plugin", path: string, asks: PluginAsks, offers: PluginOffers, 
 /**
  * O que precisa estar instalado no computador, em palavras.
  */
@@ -1784,7 +1788,11 @@ export type LimitResume = { at: string,
 /**
  * Qual volta seguida esta é, sem uma mensagem do usuário no meio, e quantas cabem.
  */
-attempt: number, max: number, };
+attempt: number, max: number, 
+/**
+ * O usuário a pediu nesta conversa: vale mesmo com a opção geral desligada.
+ */
+asked?: boolean, };
 
 /**
  * Situação de uma janela de limite de uso.
@@ -2155,7 +2163,11 @@ export type PackageItem = {
 /**
  * Único no pacote. No app, um item é `<pacote>/<item>`.
  */
-id: string, name: Localized, } & ({ "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, } | { "type": "plugin", path: string, asks: PluginAsks, offers: PluginOffers, 
+id: string, name: Localized, } & ({ "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, } | { "type": "icon", path: string, art: string, 
+/**
+ * O tema que combina com ele, pelo `id` no mesmo pacote. O app oferece, sem aplicar.
+ */
+theme?: string | null, } | { "type": "plugin", path: string, asks: PluginAsks, offers: PluginOffers, 
 /**
  * O que precisa estar instalado no computador, em palavras.
  */

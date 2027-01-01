@@ -50,6 +50,9 @@ struct UserFields {
     /// Não é escrita pelo usuário, mas também só muda fora da cópia de quem roda a tarefa.
     #[serde(default)]
     asked_by_user: bool,
+    /// Marcada e desmarcada por fora do turno enquanto só o segundo plano roda.
+    #[serde(default)]
+    limit_resume: Option<crate::model::LimitResume>,
     #[serde(default)]
     closed_at: Option<DateTime<Utc>>,
     /// O estado gravado: não é do usuário, só diz se a tarefa voltou a trabalhar.
@@ -92,6 +95,10 @@ pub(super) fn keep_user_fields(conn: &Connection, task: &mut Task) -> anyhow::Re
         task.dismissed_plan = user.dismissed_plan;
         task.asked_by_user = user.asked_by_user;
         let before = user.status.unwrap_or(task.status);
+        // Com a resposta já falha e só o segundo plano de pé, a volta é marcada e desmarcada por fora.
+        if before == TaskStatus::Running && task.status == TaskStatus::Running && task.waiting == Some(crate::model::WaitReason::Background) {
+            task.limit_resume = user.limit_resume;
+        }
         task.closed_at = user.closed_at.filter(|_| Task::keeps_closed(before, task.status));
     }
     Ok(())
@@ -442,7 +449,7 @@ impl Store {
 
     /// As conversas paradas no limite do plano com a volta marcada (ADR 0106).
     pub(crate) fn tasks_with_limit_resume(&self) -> anyhow::Result<Vec<Task>> {
-        json_rows(&self.read(), "SELECT data FROM tasks WHERE status = 'failed' AND json_extract(data, '$.limit_resume') IS NOT NULL", [])
+        json_rows(&self.read(), "SELECT data FROM tasks WHERE status IN ('failed', 'running') AND json_extract(data, '$.limit_resume') IS NOT NULL", [])
     }
 
     /// Tarefas com a worktree encerrada cuja pasta ou branch ainda não saiu.
