@@ -12,7 +12,7 @@ use std::io;
 #[cfg(target_os = "linux")]
 use std::path::Path;
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use crate::logging;
@@ -83,7 +83,10 @@ impl Stderr {
 
 /// O daemon que acabou de abrir, para saber se ele saiu antes de responder.
 pub enum Opened {
-    Process(Child),
+    #[cfg(not(windows))]
+    Process(std::process::Child),
+    #[cfg(windows)]
+    Process(av_core::process::Detached),
     /// A unidade do systemd ([`supervised`]).
     #[cfg(target_os = "linux")]
     Unit(String),
@@ -102,7 +105,11 @@ impl Opened {
     /// Quem o abriu pode ficar no ar (o app): sem isto, o daemon que sair vira zumbi.
     fn reap(self) {
         match self {
+            #[cfg(not(windows))]
             Opened::Process(mut child) => drop(std::thread::spawn(move || child.wait())),
+            // No Windows não há zumbi: basta soltar o handle.
+            #[cfg(windows)]
+            Opened::Process(process) => drop(process),
             #[cfg(target_os = "linux")]
             Opened::Unit(_) => {}
         }
@@ -110,7 +117,10 @@ impl Opened {
 
     async fn exited(&mut self) -> io::Result<bool> {
         match self {
+            #[cfg(not(windows))]
             Opened::Process(child) => Ok(child.try_wait()?.is_some()),
+            #[cfg(windows)]
+            Opened::Process(process) => process.exited(),
             // Entre uma queda e a volta, ela fica em `activating`.
             #[cfg(target_os = "linux")]
             Opened::Unit(unit) => {
@@ -126,18 +136,19 @@ impl Opened {
 pub fn detached(cmd: &mut Command, stderr: &Stderr) -> io::Result<Opened> {
     // O daemon não é da tarefa que por acaso o subiu: os terminais dele herdariam a marca.
     cmd.env_remove(av_core::adapters::TASK_ENV).env_remove(av_core::adapters::MCP_TOKEN_ENV);
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(logging::open_append(&stderr.path)?);
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(cmd, 0);
-    av_core::process::inherit_only_stdio(cmd);
-    // Sem console e em grupo próprio: fechar o terminal ou `Ctrl+C` nele não derruba o daemon.
-    #[cfg(windows)]
+    let stderr = logging::open_append(&stderr.path)?;
+    #[cfg(not(windows))]
     {
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        std::os::windows::process::CommandExt::creation_flags(cmd, DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+        use std::process::Stdio;
+        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(stderr);
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(cmd, 0);
+        av_core::process::inherit_only_stdio(cmd);
+        Ok(Opened::Process(cmd.spawn()?))
     }
-    Ok(Opened::Process(cmd.spawn()?))
+    // Fechar o terminal, `Ctrl+C` nele ou o fim da sessão SSH não derrubam o daemon.
+    #[cfg(windows)]
+    Ok(Opened::Process(av_core::process::spawn_detached(cmd, &stderr)?))
 }
 
 /// Entrega `cmd` ao systemd do usuário, como a unidade temporária `unit`, com o ambiente que `cmd` teria. `stop`: quanto ele espera o

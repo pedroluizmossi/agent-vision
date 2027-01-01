@@ -86,7 +86,7 @@ Um daemon anterior à 0.4.1 não manda o cabeçalho e aparece como "numa versão
 `av run` confere se o daemon responde em `GET /api/health`. Se não responder:
 
 1. sobe `av --addr <endereço> daemon` em segundo plano, num grupo de processos próprio (um `Ctrl+C`
-   no terminal não o derruba; no Windows, também sem console, então fechar o terminal não o derruba);
+   no terminal não o derruba; no Windows, também sem console e fora do job da sessão, então fechar o terminal ou a sessão SSH não o derruba);
 2. avisa `daemon iniciado em segundo plano (log: ...)`, com o caminho do [`daemon.log`](#logs);
 3. espera até 12 s pela resposta (depois de uma queda, a subida leva uns segundos encerrando as CLIs que
    sobraram). Se o daemon anterior ainda está soltando o banco, sobe o novo de novo, até cinco

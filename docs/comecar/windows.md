@@ -59,7 +59,7 @@ projeto no disco do Windows (`C:\...`).
 - **Atualizar o app para o daemon dele.** O instalador troca o executável que o daemon usa
   ([O que acontece com as tarefas](../guias/app/atualizar.md#o-que-acontece-com-as-tarefas)).
 - **`av daemon` para com `Ctrl+C`** ou `av daemon stop`; não há `SIGTERM` nem `SIGHUP`. O daemon que a CLI
-  sobe em segundo plano roda sem console, e fechar o terminal não o derruba
+  sobe em segundo plano roda sem console, e fechar o terminal ou a sessão SSH não o derruba
   ([A CLI sobe o daemon se preciso](daemon-e-app.md#a-cli-sobe-o-daemon-se-preciso)).
 - **Token.** O arquivo `token` não tem o modo `0600` do Linux: fica protegido pelas permissões da pasta do
   perfil (`%APPDATA%`), que só o seu usuário e os administradores leem
