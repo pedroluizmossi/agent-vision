@@ -9,11 +9,15 @@ keywords: ["preferências", "sempre", "instruções gerais", "preferences", "cus
 
 # Delegar tarefa
 
-O diálogo **Delegar tarefa** monta e envia uma tarefa para uma CLI: projeto, agent, modelo, esforço,
-instruções e as opções de execução. No cabeçalho, escolha **Novo trabalho → Delegar tarefa**, ou abra
-direto por `N`, pela paleta ou por **Mais opções** no Delegar rápido da [visão geral](visao-geral.md).
-Para cadastrar um épico, uma feature ou uma tarefa sem abrir a CLI, escolha
-**Novo trabalho → Novo item de trabalho**.
+Pressione `N` ou escolha **Novo trabalho → Delegar tarefa**. Você também pode abrir o diálogo pela
+paleta ou por **Mais opções** no Delegar rápido da [visão geral](visao-geral.md).
+
+1. Confira o projeto e escolha o agent ou preset.
+2. Descreva o resultado esperado. Por exemplo, peça “Localize os testes do login e explique o que cada um verifica”.
+3. Para esse exemplo, escolha **Somente leitura** e clique em **Delegar**.
+4. Acompanhe a resposta na [tela da tarefa](tarefa.md). Se faltar contexto, continue a conversa ali.
+
+Para registrar trabalho futuro sem executar a CLI, escolha **Novo trabalho → Novo item de trabalho**.
 
 Na criação e na edição, o painel **Insights do item** acima dos campos acompanha o rascunho e mostra
 lacunas, vínculos, títulos parecidos, andamento dos filhos e totais das execuções disponíveis, conforme o tipo do item.

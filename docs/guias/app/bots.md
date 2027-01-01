@@ -9,11 +9,10 @@ routes: ["/bots", "/bots/$botId", "/agents", "/links"]
 
 # Bots
 
-Um bot é um agent cadastrado uma vez, com nome e rosto, que você chama quando quiser ou que age sozinho quando
-algo acontece nos projetos ou numa hora marcada. Um revisa o código do
-PR, outro faz um relatório toda segunda às 9h. Toda execução de um bot é uma tarefa comum: aparece no quadro,
-na Atividade, no Uso e nas notificações. As razões do desenho estão na
-[decisão 0034](../../contribuir/decisoes/0034-bots-genericos-vinculos-e-agendamentos.md).
+Crie um bot para repetir um pedido com o mesmo agent e as mesmas instruções.
+Por exemplo, peça uma revisão de código a cada PR ou [agende](agendamentos.md) um relatório semanal.
+Cada execução aparece como tarefa no quadro, na Atividade, no Uso e nas notificações.
+Veja a [decisão 0034](../../contribuir/decisoes/0034-bots-genericos-vinculos-e-agendamentos.md).
 
 Um bot tem quatro partes:
 

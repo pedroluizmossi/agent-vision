@@ -8,10 +8,10 @@ icon: Workflow
 
 # Ciclo da tarefa
 
-O que acontece com uma tarefa do envio ao fim: os estados, as esperas antes de abrir a CLI (horário,
-dependência, pausa, vaga), a revisão e a tentativa automáticas, o que o daemon faz com
-as tarefas que rodavam quando ele parou e como continuar uma conversa. As regras estão no `//!` de
-`crates/core/src/manager/mod.rs` e no `Runner` (`manager/runner.rs`).
+Se a tarefa ainda não começou, confira as [esperas antes de abrir a CLI](#esperas-antes-de-abrir-a-cli).
+Se o agent já respondeu, consulte os [estados](#estados) para saber se ainda falta uma revisão.
+Se o daemon reiniciou, veja [como retomar tarefas interrompidas](#interrompidas-na-subida-do-daemon).
+As regras estão no `//!` de `crates/core/src/manager/mod.rs` e no `Runner` (`manager/runner.rs`).
 
 ## Estados
 

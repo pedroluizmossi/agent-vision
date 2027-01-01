@@ -9,11 +9,11 @@ routes: ["/projects/$projectId/backlog"]
 
 # Backlog do projeto
 
-O backlog organiza o trabalho de um projeto em **épicos**, **features** e **tarefas de trabalho**, sem abrir
-uma CLI. Ele fica na visão **Plano** do quadro ([Planejamento](planejamento.md#o-plano)): abra pelo quadro, pela
-visão do projeto ou cadastre um item por **Novo trabalho → Novo item de trabalho** (o
-formulário e o assistente de planejamento estão em [Delegar tarefa](delegar.md)). As regras de fundo estão nas
-decisões [0016](../../contribuir/decisoes/0016-planejamento-e-execucao-de-tarefas.md) e
+Abra **Plano** pelo quadro ou pela visão do projeto para consultar o backlog.
+Para registrar uma ideia sem iniciar um agent, escolha **Novo trabalho → Novo item de trabalho**.
+Organize o item em [Planejamento](planejamento.md#o-plano) e, quando estiver pronto,
+[delegue a tarefa](#delegar-uma-tarefa). Veja também o [formulário de criação](delegar.md)
+e as decisões [0016](../../contribuir/decisoes/0016-planejamento-e-execucao-de-tarefas.md) e
 [0018](../../contribuir/decisoes/0018-feature-executada-por-um-coordenador.md).
 
 O estado do item diz **o que falta entregar**: aberto, em andamento, esperando, em revisão ou aceito. O

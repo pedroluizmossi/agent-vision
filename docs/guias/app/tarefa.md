@@ -10,10 +10,10 @@ routes: ["/tasks/$taskId"]
 
 # Tela da tarefa
 
-A tela de uma tarefa (`#/tasks/<id>`) mostra a conversa com o agent, a linha do tempo, a comunicação
-com outros agents, os detalhes e as ações: revisar e mesclar o diff, reenviar, comparar, exportar,
-abrir no editor ou no terminal. Os arquivos da tarefa (painel de arquivos e editor) estão em
-[Arquivos da tarefa](../arquivos-da-tarefa.md).
+Abra a tarefa pelo [Quadro](quadro.md) para acompanhar a conversa e a linha do tempo (`#/tasks/<id>`).
+Se a execução parar, confira as [perguntas do agent](#perguntas-do-agent) e as [falhas](#falhas).
+Quando terminar, leia o [resultado](#resultado) e [revise as mudanças](#revisar-mudanças)
+antes de mesclar. Para abrir um arquivo ao lado da conversa, veja [Arquivos da tarefa](../arquivos-da-tarefa.md).
 
 ## Ditar uma mensagem
 

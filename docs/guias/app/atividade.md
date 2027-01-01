@@ -9,11 +9,10 @@ panels: ["activity"]
 
 # Atividade
 
-A janela **Atividade** mostra o que roda em segundo plano, num lugar só
-([decisão 0017](../../contribuir/decisoes/0017-operacoes-longas-como-jobs-e-tela-de-atividade.md)).
-Abra pelo botão **Atividade** na faixa da direita. Também dá para
-usar a paleta (**Mostrar ou ocultar a janela Atividade**) ou `Alt+6`. A janela fica à direita
-por padrão e se move como as outras janelas de ferramentas.
+Pressione `Alt+6` para conferir o andamento das operações em segundo plano.
+Você também pode clicar em **Atividade** na faixa da direita ou procurar **Mostrar ou ocultar a janela Atividade**
+na paleta. A janela abre à direita por padrão e pode ser movida. Veja a
+[decisão 0017](../../contribuir/decisoes/0017-operacoes-longas-como-jobs-e-tela-de-atividade.md).
 
 O botão soma as tarefas em execução do recorte atual e os jobs globais; os serviços contam no botão deles.
 Com as faixas desligadas, o botão fica no cabeçalho, soma também os serviços e abre um resumo com o atalho

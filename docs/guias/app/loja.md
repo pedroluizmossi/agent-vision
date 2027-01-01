@@ -11,7 +11,8 @@ routes: ["/store"]
 
 # Loja
 
-A **Loja** (`#/store`, no cabeçalho) traz novidades para o agent-vision sem esperar uma versão nova do app. Ela tem nove tipos de pacote:
+Abra **Loja** no cabeçalho (`#/store`) para personalizar o app ou instalar uma integração.
+Use a tabela para identificar o tipo de pacote e onde procurar a mudança depois da instalação.
 
 | Tipo | O que muda | Onde você vê |
 | --- | --- | --- |

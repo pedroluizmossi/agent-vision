@@ -10,10 +10,10 @@ panels: ["workItems"]
 
 # Planejamento: épicos, features e tarefas
 
-Cada projeto tem um backlog com **épicos**, **features** e **tarefas planejadas**, separado das
-execuções dos agents (a decisão está na [ADR 0016](../../contribuir/decisoes/0016-planejamento-e-execucao-de-tarefas.md)).
-O item responde **o que falta entregar**; a execução responde **o que a CLI está fazendo**. Uma tarefa
-planejada pode ter várias execuções, e um auxiliar que a execução delegou trabalha para o mesmo item.
+Abra **Quadro → Plano** para dividir uma entrega em épicos, features e tarefas planejadas.
+Por exemplo, “Recuperar acesso” pode ser uma feature com duas tarefas, “Enviar o link” e “Validar o link”.
+Se um agent precisar tentar de novo, acompanhe as duas execuções no mesmo item planejado.
+A [decisão 0016](../../contribuir/decisoes/0016-planejamento-e-execucao-de-tarefas.md) explica essa separação.
 
 A visão **Plano** do [quadro](quadro.md) (`#/board?view=plan`, ou `#/board/<projeto>?view=plan`) é onde se cria,
 edita, delega, aceita e liga o item a um backlog externo. Com `&item=<id>`, o quadro abre com aquele item no

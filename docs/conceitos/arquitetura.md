@@ -9,6 +9,10 @@ keywords: ["daemon", "backend", "WebSocket", "métricas", "SQLite", "MCP", "work
 
 # Arquitetura
 
+Para acompanhar um pedido do envio até a resposta, comece pelo mapa. Selecione um componente
+para ver as conexões com o restante do sistema. Para entender por que a tarefa pode continuar
+com a janela fechada, acompanhe o caminho entre o app, o daemon e o banco.
+
 ## Visão geral
 
 <!-- av:interactive arquitetura -->

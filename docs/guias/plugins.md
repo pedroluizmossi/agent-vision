@@ -10,12 +10,12 @@ panels: ["plugins", "pluginsLeft", "pluginsBottom"]
 
 # Plugins
 
-Um plugin é um programa de terceiros que conversa com o daemon: recebe as mudanças das tarefas, oferece
-ferramentas aos agents e chama a API com as permissões que o usuário aprovou. O daemon só executa plugins ligados.
+Para instalar uma integração, comece pela [Loja](#instalar-pela-loja). Confira antes se ela
+[já vem com o app](#os-que-já-vêm-com-o-app). Um plugin pode receber eventos, oferecer ferramentas
+aos agents e chamar a API conforme as permissões aprovadas. O daemon só executa plugins ligados.
 No Linux, o sandbox é obrigatório. No Windows, cada versão exige confirmação para rodar sem sandbox.
-A decisão de arquitetura está em
-[0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-identidades.md); o manifesto campo a campo e o
-protocolo, em [Plugins: manifesto e protocolo](../referencia/plugins.md).
+Para desenvolver uma integração, consulte o [manifesto e o protocolo](../referencia/plugins.md)
+e a [decisão 0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-identidades.md).
 
 ## Os que já vêm com o app
 

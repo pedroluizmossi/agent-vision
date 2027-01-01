@@ -9,9 +9,9 @@ panels: ["review"]
 
 # Revisão
 
-A janela **Revisão** junta, de todos os projetos, o que espera uma decisão sua. Abra pelo botão na faixa da
-direita, pela paleta (**Mostrar ou ocultar a janela Revisão**) ou com `Alt+7`. Ela se move como as outras
-janelas de ferramentas.
+Pressione `Alt+7` para ver as decisões pendentes em todos os projetos. A janela **Revisão**
+também abre pelo botão na faixa da direita ou pela ação **Mostrar ou ocultar a janela Revisão**
+na paleta. Você pode movê-la como as outras janelas de ferramentas.
 
 O número no botão soma as tarefas em revisão e as bloqueadas. As listas e o número incluem subtarefas só com
 **Contar subtarefas** ligado, também as delegadas por um [chat](chat.md).

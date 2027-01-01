@@ -10,9 +10,9 @@ panels: ["help"]
 
 # App desktop
 
-Guias de cada tela e janela do app (Tauri + React) e os conceitos comuns da interface: projetos,
-lateral, cabeçalho e janelas de ferramentas. Para o daemon do app e a UI no navegador, veja
-[Daemon e app](../../comecar/daemon-e-app.md).
+Use a lateral para escolher o projeto e o cabeçalho para abrir uma tela. Para acompanhar o trabalho
+sem perder a conversa, abra uma [janela de ferramentas](#janelas-de-ferramentas).
+Se acabou de instalar o app, siga o roteiro da [primeira tarefa](../../comecar/primeira-tarefa.md#pelo-app).
 
 Como compilar e abrir o app está em [Instalação](../../comecar/instalacao.md#app-desktop). O app usa um
 daemon que já esteja rodando ou abre o dele. Ao fechar a janela com algo rodando, você escolhe se os
@@ -28,7 +28,7 @@ Siga o **Tutorial do app** para conhecer as telas, abra o **Guia avançado** par
 ou consulte **Referência** para comandos, rotas e variáveis de ambiente. **Início do app** explica a tela inicial do AV.
 
 Em **Buscar guia**, digite parte do título ou uma expressão do texto, mesmo sem acentos.
-Por exemplo, procure `cinco referencias por mensagem` para localizar o limite de referências no Chat.
+Por exemplo, procure `referencias mensagem` e escolha **Contexto na mensagem** no grupo **Chat**.
 Os resultados aparecem por guia, com os termos destacados. Use ↑ e ↓ para escolher uma seção e `Enter` para abrir.
 No campo de busca, `Enter` abre o primeiro resultado. `Esc` limpa a busca e volta ao menu.
 A paleta de comandos também encontra guias pelo título, categoria ou palavra-chave.

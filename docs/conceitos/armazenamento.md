@@ -9,9 +9,10 @@ keywords: ["SQLite", "banco de dados"]
 
 # Armazenamento
 
-Onde o agent-vision guarda os dados: o banco SQLite do daemon, que é a fonte da verdade, e o
-`localStorage` do app, que guarda só preferências de interface. O código do banco está em
-`crates/core/src/store.rs` e, por assunto, na pasta `store/` ao lado.
+Procure tarefas e histórico no [banco SQLite do daemon](#o-banco-do-daemon).
+O [armazenamento local do app](#o-que-o-app-guarda) conserva preferências da interface.
+Para localizar arquivos auxiliares, veja [Fora do banco](#fora-do-banco).
+O código do banco está em `crates/core/src/store.rs` e nos módulos de `store/`.
 
 O hospedeiro de plugins mantém a fila e o histórico de tentativas em `settings`, chave `plugin-queue:<id>`. A geração identifica a política que autorizou os dados. A fila deixa de valer quando a geração muda. Veja [entrega e recuperação](../referencia/extensoes.md#entrega-e-recuperação).
 

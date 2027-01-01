@@ -9,10 +9,9 @@ panels: ["services"]
 
 # Serviços
 
-A janela **Serviços** roda os serviços dos seus projetos, como a janela Services/Run do IntelliJ: por
-projeto, você cadastra configurações de execução (um comando qualquer, como `mvn spring-boot:run` ou
-`pnpm dev`) e o daemon roda cada uma como dono do processo, guarda o log e deixa os clientes acompanharem
-ao vivo. Esta página cobre a configuração, a execução, os perfis de linguagem e a janela no app.
+Abra **Serviços** para iniciar um servidor do projeto e acompanhar o log sem ocupar uma aba de terminal.
+Cadastre um comando como `pnpm dev` em um projeto que tenha esse script. O daemon mantém o processo
+e o log disponível para os clientes conectados.
 
 ## Configuração
 

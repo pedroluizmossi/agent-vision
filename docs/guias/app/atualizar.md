@@ -9,7 +9,8 @@ keywords: [atualização, nova versão, upgrade, update, release, instalar, cana
 
 # Atualizar o agent-vision
 
-Quando sai uma versão nova, o cabeçalho do app mostra **Atualizar**. Nada é baixado nem instalado sem você pedir.
+Clique no número da versão no cabeçalho para ler as novidades. Quando houver uma versão
+disponível, escolha **Atualizar**. O app só baixa e instala a atualização quando você pede.
 
 ## Novidades
 

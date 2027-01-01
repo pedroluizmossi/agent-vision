@@ -10,8 +10,9 @@ routes: ["/tasks", "/search", "/compare"]
 
 # Todas as tarefas, Busca e Comparar
 
-Três telas para achar e confrontar tarefas: a tabela **Todas as tarefas** (`#/tasks`), a **Busca** em
-tarefas, conversas e sessões locais (`#/search`) e a comparação lado a lado (`#/compare`).
+Se lembra de uma frase da conversa, procure-a em [Busca](#busca) (`#/search`), que também consulta
+as sessões locais. Se lembra da data ou do agent, abra [Todas as tarefas](#todas-as-tarefas) (`#/tasks`).
+Para conferir dois resultados lado a lado, use [Comparar](#comparar) (`#/compare`).
 
 ## Todas as tarefas
 

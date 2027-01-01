@@ -10,8 +10,9 @@ routes: ["/live"]
 
 # Mural ao vivo
 
-O **Mural ao vivo** (`#/live`, **Ao vivo** no cabeçalho) mostra o que está rodando agora e o que espera por você:
-tarefas, conversas, sessões das CLIs no terminal e serviços. Tudo se atualiza sozinho.
+Abra **Ao vivo** no cabeçalho (`#/live`) para acompanhar tarefas, conversas, sessões de terminal
+e serviços. Comece por [Precisa de você](#precisa-de-você) para encontrar pendências.
+O mural se atualiza automaticamente.
 
 A tela tem três formas, e o app lembra a última (`av.live.layout`):
 

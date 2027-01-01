@@ -10,8 +10,10 @@ keywords: [painel, gráfico, formulário, tabela, json-render, spec, panel, char
 
 # Painéis montados pelo agent
 
-Em vez de só escrever, o agent pode montar um painel na resposta: números em destaque, tabela, gráfico, abas ou um
-formulário que você preenche ali mesmo. O painel aparece na conversa enquanto o agent escreve.
+Peça um painel quando precisar comparar opções ou preencher campos na conversa.
+O agent pode combinar números, gráficos, tabelas, abas e formulários. O painel aparece
+enquanto ele escreve. Confira [o que cada controle faz](#o-que-o-painel-pode-fazer)
+e os [limites atuais](#limites-de-hoje).
 
 **É experimental e vem ligado.** Para desligar, abra **Configurações → Conversa → Ajudas e mascotes** e desmarque **Deixar os agents montarem painéis**.
 A opção vale para todo o sistema, nas tarefas e conversas criadas a partir daí. Ela ensina o agent a montar painéis, o que

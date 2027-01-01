@@ -9,9 +9,9 @@ icon: UserRound
 
 # Contas do Claude Code
 
-Como usar mais de uma conta do Claude Code com o av: cada conta é uma pasta de configuração
-(`CLAUDE_CONFIG_DIR`), com login, histórico e limites do plano próprios. As pastas ficam em
-**Configurações → CLIs → Claude Code**.
+Abra **Configurações → CLIs → Claude Code** para separar, por exemplo, a conta pessoal da
+conta de trabalho. Cada uma usa uma pasta própria (`CLAUDE_CONFIG_DIR`) com login, histórico
+e limites do plano independentes. Confira [qual conta executa a tarefa](#com-que-conta-uma-tarefa-roda).
 
 ## Várias contas
 

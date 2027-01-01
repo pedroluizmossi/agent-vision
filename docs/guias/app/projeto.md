@@ -12,8 +12,9 @@ panels: ["projects"]
 
 # Visão do projeto
 
-A **visão do projeto** (`#/projects/<id>`, pelo menu `…` do projeto na lateral ou pela paleta de
-comandos) junta num lugar o estado de um projeto e as configurações que valem para as tarefas dele.
+Abra o menu `…` do projeto na lateral ou procure o projeto na paleta de comandos.
+Na **visão do projeto** (`#/projects/<id>`), confira a branch, as tarefas ativas e os custos.
+Antes de delegar, você pode ajustar os [padrões do projeto](#padrões-ao-delegar).
 
 ## O que a tela mostra
 

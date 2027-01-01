@@ -10,9 +10,10 @@ keywords: [paridade, compatibilidade, matriz, versões, claude, codex, oh my pi,
 
 # Compatibilidade entre as CLIs
 
-O agent-vision entrega as tarefas a quatro programas de linha de comando: Claude Code, Codex, Oh My Pi e Antigravity. Cada um
-tem os próprios comandos, então nem todo recurso funciona igual em todos. Esta página mostra com quais versões o agent-vision foi
-conferido, o que funciona em cada CLI, o que ainda dá para acrescentar e como cada integração funciona.
+Antes de trocar de agent, procure o recurso em [O que funciona hoje](#o-que-funciona-hoje).
+Compare as colunas de Claude Code, Codex, Oh My Pi e Antigravity e confira
+[as versões verificadas](#versões). A seção [Como cada CLI se integra](#como-cada-cli-se-integra)
+explica as diferenças de comportamento.
 
 As tabelas de versões e de recursos saem do código (`crates/core/src/features.rs`) e um teste confere se estão em dia. Para
 mudá-las, edite o código e rode `UPDATE_REFERENCE_DOCS=1 cargo test -p av-core matriz_em_dia`.

@@ -31,6 +31,25 @@ o que muda se eu editar um arquivo entre a prévia de uma referência e o envio?
 As responsabilidades do daemon, o transporte dos eventos e as métricas globais ficam em
 [Arquitetura](../conceitos/arquitetura.md). Mantenha uma única entrada **Chat** no menu.
 
+### Revisar um guia pelo percurso do leitor
+
+Use [Chat](../guias/app/chat.md) como exemplo. A abertura identifica a ação e o lugar onde ela começa.
+O guia oferece um pedido que a pessoa pode copiar, mostra o que esperar e explica como continuar
+quando o contexto muda. As decisões internas ficam no fim, em **Por dentro**.
+
+<!-- av:static -->
+
+Compare a [abertura antiga do Chat](../imagens/central/chat-antes.png) com o
+[guia revisado](../imagens/central/chat-depois.png). Na primeira tela, confira se é possível
+identificar onde começar, escolher um exemplo e encontrar a seção seguinte sem perder o menu.
+
+<!-- /av:static -->
+
+Para um tutorial com várias telas, escolha um exemplo que continue fazendo sentido na etapa seguinte.
+Em [Primeira tarefa](../comecar/primeira-tarefa.md#do-primeiro-pedido-à-revisão), o leitor identifica
+um arquivo, pede uma alteração isolada e confere a entrega. Separe operações destrutivas dos comandos
+que a pessoa pode copiar em sequência. Nas referências, comece pela consulta que a página resolve.
+
 ## Markdown e MDX na central
 
 O arquivo `.md` em `docs/` é a página que o GitHub e o app compartilham. Escreva nele o conteúdo

@@ -9,8 +9,9 @@ keywords: [níveis, modelos, leve, médio, forte, economizar, levels, models, li
 
 # Níveis de modelo
 
-Um modelo forte decide, e modelos mais baratos executam. Para isso, o agent que divide o trabalho pede um **nível**, e
-você diz num lugar só quem atende cada um.
+Associe um modelo a cada nível de trabalho. Por exemplo, reserve o nível forte para investigar
+uma falha e o médio para implementar a correção planejada. Ao delegar, o agent pede um nível
+e o app usa a configuração correspondente.
 
 | Nível | No `delegate` | Para que serve | Padrão |
 | --- | --- | --- | --- |

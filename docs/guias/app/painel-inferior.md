@@ -10,8 +10,8 @@ panels: ["console"]
 
 # Painel inferior
 
-O **painel inferior** é a janela de ferramentas **Chats e terminais**: guarda chats e terminais soltos,
-em abas, abaixo de qualquer tela.
+Abra **Chats e terminais** para conversar com um agent enquanto consulta outra tela.
+O painel aparece embaixo e mantém cada chat ou terminal em uma aba própria.
 
 ## Abrir e posicionar
 

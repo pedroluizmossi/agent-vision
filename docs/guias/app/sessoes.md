@@ -9,9 +9,10 @@ routes: ["/sessions", "/sessions/$agent/$sessionId"]
 
 # Sessões locais
 
-As conversas que você teve com o Claude Code, o Codex e o Oh My Pi fora do app, nos projetos
-cadastrados. O daemon só lê o histórico das CLIs; o app deixa ler, responder, buscar, exportar e abrir
-essas sessões no terminal (`#/sessions/<agent>/<id>`).
+Para retomar uma conversa iniciada fora do app, localize o projeto [na lateral](#na-lateral)
+e escolha a sessão. Você pode [responder no app](#responder-à-sessão), [abrir no terminal](#abrir-no-terminal)
+ou [exportar](#exportar). O daemon lê os históricos locais do Claude Code, Codex e Oh My Pi nos projetos cadastrados
+(`#/sessions/<agent>/<id>`).
 
 ## Claude Desktop
 

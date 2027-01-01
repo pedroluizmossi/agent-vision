@@ -9,9 +9,9 @@ routes: ["/usage"]
 
 # Uso
 
-A tela **Uso** (`#/usage`, no cabeçalho) mostra quanto os agents gastaram e trabalharam: custo, tarefas,
-tokens, tempo, gráficos por dia, a tabela por grupo, o calendário do ano e as ferramentas mais usadas.
-No fim, um resumo de como o custo é contado.
+Abra **Uso** no cabeçalho (`#/usage`) para comparar custos, tokens, tempo e volume de tarefas.
+Para investigar um pico, localize o dia no [gráfico](#gráfico-por-dia) e consulte a [tabela](#tabela).
+Para analisar os dados fora do app, [baixe o CSV](#baixar-csv).
 
 A seleção da lateral filtra os totais, o gráfico diário, a tabela, o calendário e os CSVs.
 Em **Todos os projetos** também aparecem limites do plano, atividade por hora, tarefas mais caras,

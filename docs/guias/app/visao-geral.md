@@ -10,8 +10,9 @@ routes: ["/"]
 
 # Visão geral
 
-A tela **Início** (`#/`) adapta as colunas à largura disponível entre os painéis. Em **Personalizar**,
-você pode mover ou esconder os blocos.
+Abra **Início** (`#/`) e procure **Sua atenção** no bloco **Agora**. Ali ficam os pedidos de aprovação
+e outras pendências. Para deixar esse bloco mais à vista, abra [Personalizar](#personalizar).
+A tela ajusta o número de colunas ao espaço entre os painéis.
 
 ## Blocos
 

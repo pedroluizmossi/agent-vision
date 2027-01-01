@@ -9,9 +9,9 @@ routes: ["/terminals/$terminalId"]
 
 # Terminais
 
-O app abre terminais num PTY do daemon: a TUI interativa de um agent, retomando uma conversa, ou o seu
-shell numa pasta de projeto. Esta página cobre como eles funcionam e os efeitos visuais; as abas de
-terminal do painel de baixo estão em [Painel inferior](painel-inferior.md).
+Abra um terminal para usar o shell na pasta do projeto ou retomar uma conversa na interface da CLI.
+O daemon mantém o terminal em um pseudoterminal (PTY). Para alternar entre abas sem sair da tela atual,
+veja [Painel inferior](painel-inferior.md).
 
 ## Abrir no terminal
 

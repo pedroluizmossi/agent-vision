@@ -10,10 +10,10 @@ keywords: ["@assistente", "orquestrador", "cadastrar projeto", "delegar", "níve
 
 # Assistente
 
-O assistente é o agent que cuida do próprio agent-vision para você: vê os projetos, os agents e as tarefas,
-cadastra um projeto e delega trabalho a outros agents. No nível total ele também executa direto: roda comandos e
-edita arquivos pela própria CLI, e delega o que é longo, paralelo ou merece revisão numa worktree. As decisões estão no
-[ADR 0039](../../contribuir/decisoes/0039-assistente-que-controla-o-agent-vision.md).
+Peça ao **Assistente** para localizar um projeto ou explicar uma configuração do agent-vision.
+Para coordenar vários agents, siga [Orquestrar uma entrega](#orquestrar-uma-entrega).
+Confira os [níveis](#níveis) antes de pedir alterações. No nível total, ele também pode executar
+comandos e editar arquivos pela CLI. Veja a [decisão 0039](../../contribuir/decisoes/0039-assistente-que-controla-o-agent-vision.md).
 
 ## Ao lado de qualquer tela
 

@@ -10,9 +10,9 @@ keywords: ["workflow", "fluxo", "processo", "passos", "automação", "confirmaç
 
 # Workflows
 
-Um workflow é um processo que você monta uma vez e roda quantas vezes quiser. Cada passo é feito por um agent, por uma
-ferramenta de plugin ou por você. Por exemplo: um agent propõe a mudança, você confirma e outro aplica numa cópia
-isolada do projeto.
+Abra **Workflows → Novo workflow** para montar uma sequência que você pretende repetir.
+Por exemplo, um agent propõe uma mudança, você aprova e outro agent aplica a mudança numa cópia
+isolada. Um passo também pode chamar uma ferramenta de plugin.
 
 Use um workflow quando os passos são sempre os mesmos. Quando o caminho depende do pedido, a
 [orquestração](../orquestracao.md) deixa um agent planejar e dividir o trabalho.

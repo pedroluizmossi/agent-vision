@@ -9,7 +9,8 @@ routes: ["/board", "/board/$projectId"]
 
 # Quadro
 
-O **Quadro** (`#/board`, ou `#/board/<projeto>` para um projeto) tem três visões, escolhidas no alto:
+Abra **Quadro** (`#/board`) e escolha uma visão no alto. Para localizar a tarefa que acabou de
+delegar, comece por **Execuções**. Para decidir o que fazer depois, abra **Plano**.
 
 | Visão | Responde | Mostra |
 | --- | --- | --- |

@@ -11,10 +11,10 @@ keywords: ["agendar", "agendamento"]
 
 # Agendamentos
 
-Um agendamento roda algo numa hora marcada, de uma vez ou sempre: pede a um [bot](bots.md), abre uma tarefa
-comum num projeto ou roda um [workflow](workflows.md). Ficam na **Agenda**, item próprio da barra do cabeçalho (ou **Abrir agendamentos** na
-[paleta](atalhos-e-paleta.md)), num lugar só para o app inteiro. O **Como funciona** da Agenda resume o fluxo em
-três passos e começa aberto enquanto não há agendamento.
+Abra **Agenda** no cabeçalho ou procure **Abrir agendamentos** na [paleta](atalhos-e-paleta.md).
+Escolha uma tarefa de projeto, um pedido a um [bot](bots.md) ou um [workflow](workflows.md).
+Você pode executar uma vez ou repetir, por exemplo, toda segunda-feira. Na primeira visita,
+**Como funciona** mostra as três etapas de configuração.
 
 ## Criar
 

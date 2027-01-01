@@ -10,11 +10,9 @@ keywords: ["por dentro", "mensagem", "inside", "message"]
 
 # Chat
 
-O chat é a conversa direta com um agent numa pasta de projeto, como abrir o Claude Code no terminal: você escreve,
-o agent trabalha ali mesmo e responde. Por baixo é uma tarefa com `chat: true` (custo, sessão viva, fila,
-aprovações e continuação como as outras). Ele aparece no [quadro](quadro.md#chats), nas contagens e no resumo do dia, com
-uma marca de chat. **Virar tarefa**, no menu **Mais**, o tira das conversas e o passa para a lista de tarefas. As decisões estão nos ADRs [0031](../../contribuir/decisoes/0031-chat-como-porta-de-entrada.md) e
-[0072](../../contribuir/decisoes/0072-uma-tela-so-de-conversa.md).
+Abra **Chat** para conversar com um agent na pasta do projeto. Comece com uma pergunta,
+acompanhe a resposta e envie outra mensagem para continuar. Para incluir arquivos ou uma tarefa
+anterior, veja [Contexto na mensagem](#contexto-na-mensagem).
 
 ## Onde começa
 
@@ -93,17 +91,6 @@ Se o agent demorar mais de 20 segundos para iniciar na primeira mensagem, aparec
 campo. O tempo começa quando o pedido sai da fila e vai até a abertura da sessão ou o primeiro sinal
 de atividade do agent. O aviso mostra a duração até o próximo turno. Para mudar o prazo ou desligar o
 aviso, abra **Configurações → Trabalho → Acompanhamento → Avisar de inicialização lenta**.
-
-## Por dentro do Chat
-
-Como saber quais mudanças entraram numa revisão? Imagine que você anexou **Alterações do Git** e pediu
-“Resuma o que mudou nesta branch”. Se você editar mais um arquivo enquanto espera, ele entra na revisão?
-A resposta depende de [quando o contexto foi capturado](#contexto-na-mensagem).
-
-Se editar o arquivo depois da prévia e antes de enviar, a nova consulta pode incluir esse caminho.
-Se a mensagem já entrou na fila, envie outra com a referência atualizada para incluir a mudança.
-
-Para conhecer os componentes do sistema e consultar as métricas do daemon no app, abra [Arquitetura](../../conceitos/arquitetura.md).
 
 ## Contexto na mensagem
 
@@ -193,8 +180,7 @@ estreitas o painel cobre a conversa.
 - O **↑** no campo vazio do começo traz os pedidos dos chats recentes.
 
 Essas listas mostram só as suas conversas (`chat_kind` `panel`): as antigas do bot de ajuda e as do assistente do
-planejamento ficam nas telas delas. Uma subtarefa que o chat delega o acompanha: **Virar
-tarefa** leva a árvore inteira para a lista de tarefas.
+planejamento ficam nas telas delas. Veja como [transformar a conversa em tarefa](#transformar-uma-conversa-em-tarefa).
 
 ## No campo da conversa
 
@@ -225,5 +211,26 @@ tarefa** leva a árvore inteira para a lista de tarefas.
   linhas dele. A lista de arquivos de cada edição do Codex (com as contagens recuperadas do histórico local, quando
   disponíveis) fica dentro da chamada, em qualquer opção, para não repetir o resumo. Quando só parte das edições
   tem contagem, o total aparece como parcial.
+
+## Transformar uma conversa em tarefa
+
+Abra **Mais → Virar tarefa**. A conversa sai da lista de chats e passa à lista de tarefas
+com as subtarefas que delegou. Confira a mudança no [quadro](quadro.md#chats).
+
+## Por dentro do Chat
+
+Como saber quais mudanças entraram numa revisão? Imagine que você anexou **Alterações do Git** e pediu
+“Resuma o que mudou nesta branch”. Se você editar mais um arquivo enquanto espera, ele entra na revisão?
+A resposta depende de [quando o contexto foi capturado](#contexto-na-mensagem).
+
+Se editar o arquivo depois da prévia e antes de enviar, a nova consulta pode incluir esse caminho.
+Se a mensagem já entrou na fila, envie outra com a referência atualizada para incluir a mudança.
+
+Para conhecer os componentes do sistema e consultar as métricas do daemon no app, abra [Arquitetura](../../conceitos/arquitetura.md).
+
+O daemon registra cada chat como uma tarefa com `chat: true`. Por isso, o chat participa das contagens
+e do resumo do dia e usa as mesmas regras de custo, fila, aprovação e continuação de uma tarefa.
+Veja as decisões [0031](../../contribuir/decisoes/0031-chat-como-porta-de-entrada.md) e
+[0072](../../contribuir/decisoes/0072-uma-tela-so-de-conversa.md).
 
 <!-- av:interactive chat-guias -->
