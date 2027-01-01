@@ -200,3 +200,158 @@ async fn cancelar_a_ultima_pergunta_aberta_em_tarefa_parada_limpa_asking() {
     call(&s, task.id, "question_cancel", json!({ "id": 1, "reason": "não precisa mais" })).await.unwrap();
     assert!(!s.mgr.get_task(task.id).unwrap().asking, "asking continuou preso depois de cancelar a última pergunta");
 }
+
+#[tokio::test]
+async fn ignorar_com_o_agent_trabalhando_fecha_so_aquela_e_avisa_dentro_do_turno() {
+    let s = Scene::new();
+    let task = s.submit("pai").await;
+    s.until(task.id, |t| t.status == TaskStatus::Running).await;
+    for n in 1..=5 {
+        call(&s, task.id, "question_create", json!({ "text": format!("Pergunta {n}?") })).await.unwrap();
+    }
+    let after = s.mgr.ignore_question(task.id, 2).unwrap();
+    assert_eq!(after.questions.iter().filter(|q| q.is_open()).map(|q| q.number).collect::<Vec<_>>(), [1, 3, 4, 5]);
+    assert_eq!((after.questions[1].state, after.questions[1].answer.as_deref()), (QuestionState::Ignored, None));
+    assert!(after.queue.len() == 1 && after.queue[0].enter_turn && after.queue[0].text.starts_with("[agent-vision] O usuário ignorou a pergunta #2: Pergunta 2?"), "{:?}", after.queue);
+    // Fechada de vez: nem de novo, nem com uma resposta ou uma desistência por cima.
+    assert!(matches!(s.mgr.ignore_question(task.id, 2), Err(ManagerError::Conflict(_))));
+    assert!(s.mgr.answer_question(task.id, 2, &QuestionAnswer { option: None, text: Some("sim".into()) }).is_err());
+    assert!(call(&s, task.id, "question_cancel", json!({ "id": 2 })).await.is_err());
+    // Ela deixou de contar no limite.
+    call(&s, task.id, "question_create", json!({ "text": "Mais uma?" })).await.unwrap();
+    // O agent que consulta já sabe: o aviso sai da fila.
+    let status = call(&s, task.id, "question_status", json!({ "id": 2 })).await.unwrap();
+    assert_eq!((status["questions"][0]["state"].as_str(), &status["questions"][0]["answer"]), (Some("ignored"), &Value::Null));
+    assert!(status["questions"][0]["note"].as_str().unwrap().contains("ignorou"));
+    assert!(s.mgr.get_task(task.id).unwrap().queue.is_empty());
+    s.go("pai");
+}
+
+#[tokio::test]
+async fn ignorar_solta_o_wait_na_hora() {
+    let s = Scene::new();
+    let task = s.submit("pai").await;
+    s.until(task.id, |t| t.status == TaskStatus::Running).await;
+    call(&s, task.id, "question_create", port()).await.unwrap();
+    let started = std::time::Instant::now();
+    let (waited, _) = tokio::join!(call(&s, task.id, "question_wait", json!({ "timeout_secs": 30 })), async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        s.mgr.ignore_question(task.id, 1).unwrap();
+    });
+    let waited = waited.unwrap();
+    assert_eq!((waited["outcome"].as_str(), waited["questions"][0]["state"].as_str()), (Some("ignored"), Some("ignored")));
+    assert!(started.elapsed() < Duration::from_secs(5), "question_wait não saiu ao ignorar: {:?}", started.elapsed());
+    s.go("pai");
+}
+
+/// O aviso que ninguém leu não vira um turno depois de o agent parar, nem troca o resultado dele.
+#[tokio::test]
+async fn o_aviso_nao_lido_some_com_o_fim_do_turno() {
+    let s = Scene::new();
+    let task = s.submit("pai").await;
+    s.until(task.id, |t| t.status == TaskStatus::Running).await;
+    call(&s, task.id, "question_create", port()).await.unwrap();
+    s.mgr.ignore_question(task.id, 1).unwrap();
+    s.go("pai");
+    let done = s.until(task.id, |t| t.status.is_settled() && t.queue.is_empty()).await;
+    s.quiet().await;
+    let now = s.mgr.get_task(task.id).unwrap();
+    assert_eq!((done.asking, now.turns, now.summary.as_deref()), (false, 1, Some("feito: pai")));
+    assert!(!s.prompts().contains("ignorou"));
+}
+
+#[tokio::test]
+async fn ignorar_a_ultima_com_a_tarefa_parada_solta_a_encadeada_sem_abrir_turno() {
+    let s = Scene::new();
+    let first = s.submit("pai").await;
+    let next = s.mgr.submit(TaskSpec { after: Some(first.id), ..s.spec("b") }).unwrap();
+    s.until(first.id, |t| t.status == TaskStatus::Running).await;
+    call(&s, first.id, "question_create", port()).await.unwrap();
+    call(&s, first.id, "question_create", json!({ "text": "E o nome?" })).await.unwrap();
+    s.go("pai");
+    s.go("b");
+    assert!(s.until(first.id, |t| t.status == TaskStatus::Completed).await.asking);
+    assert!(s.mgr.ignore_question(first.id, 1).unwrap().asking, "a outra ainda espera");
+    s.quiet().await;
+    assert_eq!(s.mgr.get_task(next.id).unwrap().status, TaskStatus::Queued);
+    let after = s.mgr.ignore_question(first.id, 2).unwrap();
+    assert!(!after.asking && after.queue.is_empty());
+    s.until(next.id, |t| t.status == TaskStatus::Completed).await;
+    assert_eq!(s.mgr.get_task(first.id).unwrap().turns, 1);
+}
+
+#[tokio::test]
+async fn ignorar_a_ultima_abre_a_revisao_automatica_que_ela_segurava() {
+    let s = Scene::new();
+    s.git();
+    let input = serde_json::from_value(json!({ "name": "Revisor da ignorada", "agent": "claude_code", "autonomy": "read_only" }));
+    let reviewer = s.mgr.create_preset(input.unwrap()).unwrap();
+    let task = s.submit_spec(TaskSpec { isolated: true, review_with: Some(reviewer.id), ..s.spec("pai") }).await;
+    s.until(task.id, |t| t.status == TaskStatus::Running).await;
+    call(&s, task.id, "question_create", port()).await.unwrap();
+    s.go("pai");
+    s.go("Revise");
+    s.until(task.id, |t| t.status == TaskStatus::Review && t.asking).await;
+    s.quiet().await;
+    assert!(s.mgr.children(task.id).unwrap().is_empty());
+    s.mgr.ignore_question(task.id, 1).unwrap();
+    assert_eq!(s.mgr.children(task.id).unwrap().len(), 1, "a revisão não abriu");
+}
+
+#[tokio::test]
+async fn ignorar_a_ultima_poe_o_item_planejado_para_andar() {
+    use av_core::work::{WorkFields, WorkKind, WorkStatus};
+    let s = Scene::new();
+    let cwd = s.dir.path().join("cwd").canonicalize().unwrap().display().to_string();
+    let project = s.mgr.add_project(&cwd, None).unwrap();
+    let fields = WorkFields { title: "Entrega".into(), criteria: vec!["passou".into()], ..Default::default() };
+    let item = s.mgr.create_work_item(project.id, WorkKind::Task, fields).unwrap();
+    let options = av_core::SubmitOptions { work_id: Some(item.id), ..Default::default() };
+    let (task, _) = s.mgr.submit_with(s.spec("pai"), options).unwrap();
+    s.until(task.id, |t| t.status == TaskStatus::Running).await;
+    call(&s, task.id, "question_create", port()).await.unwrap();
+    s.go("pai");
+    s.until(task.id, |t| t.status == TaskStatus::Completed).await;
+    assert_eq!(s.mgr.work_item(project.id, item.id).unwrap().status, WorkStatus::Waiting);
+    s.mgr.ignore_question(task.id, 1).unwrap();
+    let item = s.mgr.work_item(project.id, item.id).unwrap();
+    assert_eq!((item.status, item.note), (WorkStatus::InProgress, None));
+}
+
+/// A resposta final que só repete a pergunta registrada não a traz de volta.
+#[tokio::test]
+async fn ignorar_vale_tambem_para_a_repetida_no_fim_do_turno() {
+    let s = Scene::new();
+    s.mark("pergunta-pai");
+    for before in [true, false] {
+        let task = s.submit("pai").await;
+        s.until(task.id, |t| t.status == TaskStatus::Running).await;
+        call(&s, task.id, "question_create", json!({ "text": "Qual porta usar em pai?" })).await.unwrap();
+        if before {
+            s.mgr.ignore_question(task.id, 1).unwrap();
+        }
+        s.go("pai");
+        let ended = s.until(task.id, |t| t.status == TaskStatus::Completed).await;
+        assert_eq!(ended.asking, !before);
+        if !before {
+            assert!(!s.mgr.ignore_question(task.id, 1).unwrap().asking);
+        }
+        s.unmark("go-pai");
+    }
+}
+
+#[tokio::test]
+async fn a_ignorada_continua_ignorada_depois_de_reabrir_o_banco() {
+    let s = Scene::new();
+    let task = s.submit("pai").await;
+    s.until(task.id, |t| t.status == TaskStatus::Running).await;
+    call(&s, task.id, "question_create", port()).await.unwrap();
+    s.go("pai");
+    s.until(task.id, |t| t.status == TaskStatus::Completed && t.asking).await;
+    s.mgr.ignore_question(task.id, 1).unwrap();
+    let Scene { dir, mgr } = s;
+    mgr.shutdown().await;
+    drop(mgr);
+    let again = Scene::reopen(&dir, Default::default()).await.get_task(task.id).unwrap();
+    assert_eq!((again.questions[0].state, again.asking), (QuestionState::Ignored, false));
+}

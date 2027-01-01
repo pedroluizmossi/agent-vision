@@ -1818,6 +1818,7 @@ impl Runner {
         if !lt.waits_background() || !(matches!(lt.last, Some((false, _))) || renewed()) {
             return;
         }
+        off_runtime(|| self.mgr.drop_ignored_notes(self.task.id));
         if self.write_queued(handle, lt, spec, program, None).is_some()
             || self.pull_mail(handle, lt, spec, true)
             || self.pull_watches(handle, lt, spec)
@@ -1831,6 +1832,7 @@ impl Runner {
         if lt.ending.is_some() || !lt.asking.is_empty() || lt.steer.is_some() {
             return;
         }
+        off_runtime(|| self.mgr.drop_ignored_notes(self.task.id));
         if self.write_queued(handle, lt, spec, program, None).is_some()
             || self.pull_mail(handle, lt, spec, true)
             || self.pull_watches(handle, lt, spec)
@@ -2521,7 +2523,7 @@ impl Runner {
         let seq = self.seq + 1;
         // Só o turno que terminou bem pergunta; a falha também deixa texto em `summary`.
         self.task.asking = status.succeeded()
-            && (self.task.summary.as_deref().is_some_and(crate::model::asks_question) || off_runtime(|| self.mgr.has_open_question(self.task.id)));
+            && off_runtime(|| self.mgr.still_asks(self.task.id, self.task.summary.as_deref()));
         self.work_done = off_runtime(|| self.mgr.close_turn(&mut self.task, status, Some(seq)));
         self.seq = seq;
         // A próxima da fila não espera o que vem depois do fim do turno.

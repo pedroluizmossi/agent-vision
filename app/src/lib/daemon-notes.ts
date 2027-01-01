@@ -1,11 +1,12 @@
 // Os textos que o daemon escreve no lugar do usuário (`assistant::outcome_message` e `manager/questions.rs`).
 
-export type DaemonNote = "approved" | "approvedFailed" | "denied" | "expired" | "answer";
+export type DaemonNote = "approved" | "approvedFailed" | "denied" | "expired" | "answer" | "ignored";
 
 const NOTES: readonly [DaemonNote, RegExp][] = [
   ["approved", /^\[agent-vision\] O usuário aprovou: (.+?)\.?(?:\n|$)/],
   ["approvedFailed", /^\[agent-vision\] O usuário aprovou, mas a execução falhou: (.+?)\.?(?:\n|$)/],
   ["denied", /^\[agent-vision\] O usuário recusou: (.+?)\.(?: Não tente de novo sem ele pedir\.)?(?:\n|$)/],
+  ["ignored", /^\[agent-vision\] O usuário ignorou a pergunta #\d+: (.+?)(?:\n|$)/],
   ["expired", /^\[agent-vision\] O pedido (?:venceu sem resposta do usuário|deixou de valer): (.+?)\.?(?:\n|$)/],
 ];
 

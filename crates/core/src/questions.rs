@@ -28,6 +28,8 @@ pub enum QuestionState {
     Answered,
     /// O agent desistiu de perguntar.
     Cancelled,
+    /// O usuário decidiu não responder (ADR 0053). Só ele ignora, pelo app.
+    Ignored,
 }
 
 /// Uma pergunta do agent ao usuário. As opções são as letras A, B, C..., na ordem.
@@ -60,10 +62,15 @@ pub struct AgentQuestion {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub author: Option<crate::model::MessageAuthor>,
-    /// A mensagem da fila que leva a resposta, se ela não saiu na hora e não tem nada além do que está em `answer`.
+    /// A mensagem da fila que leva a resposta, se ela não saiu na hora e não tem nada além do que está em `answer`. Na ignorada,
+    /// a que avisa o agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub message: Option<Uuid>,
+    /// Quando o usuário a ignorou.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub ignored_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -93,6 +100,11 @@ fn cut(text: &str, max: usize) -> String {
 
 fn some(text: Option<String>, max: usize) -> Option<String> {
     text.map(|t| cut(&t, max)).filter(|t| !t.is_empty())
+}
+
+/// O texto sem o negrito, a caixa e as quebras, para comparar duas perguntas.
+fn plain(text: &str) -> String {
+    text.replace("**", "").replace("__", "").replace('`', "").to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// `a`, `A)` e `"A"` são a mesma letra.
@@ -137,6 +149,7 @@ impl AgentQuestion {
             answer: None,
             author: None,
             message: None,
+            ignored_at: None,
             created_at: Utc::now(),
         };
         if let Some(option) = input.recommended.filter(|o| !o.trim().is_empty()) {
@@ -183,6 +196,19 @@ impl AgentQuestion {
         }
     }
 
+    /// Se a resposta final `text`, que termina perguntando, só repete esta pergunta, inteira ou abreviada. A mesma regra do app
+    /// (`repeats`, em `lib/asked-question.ts`).
+    pub(crate) fn repeated_by(&self, text: &str) -> bool {
+        let Some(asked) = crate::model::asked_text(text).map(|t| plain(&t)) else { return false };
+        let own = plain(&self.text);
+        let own = own.trim_end_matches('?').trim_end();
+        let (first, more) = asked.split_once('?').map_or((asked.as_str(), None), |(first, more)| (first, Some(more)));
+        if first.is_empty() || more.is_some_and(|more| more.contains('?')) {
+            return false;
+        }
+        first == own || (self.options.is_empty() && more.is_some() && first.split(' ').count() >= 6 && own.starts_with(&format!("{first} ")))
+    }
+
     /// Fecha a pergunta com a resposta. `false`: o texto não coube inteiro, e só a mensagem o tem.
     pub(crate) fn answered(&mut self, text: &str) -> bool {
         let kept = cut(text, MAX_ANSWER);
@@ -208,6 +234,23 @@ mod tests {
             assert_eq!(question.answer_text(&question.answer_from(said)).unwrap(), expected);
         }
         assert!(question.answer_text(&question.answer_from("  ")).is_err());
+    }
+
+    #[test]
+    fn a_resposta_final_que_so_repete_a_pergunta_e_reconhecida() {
+        let question = AgentQuestion::new(1, input(&[])).unwrap();
+        for (text, same) in [
+            ("Pergunta: Manter a coluna?", true),
+            ("**Pergunta:** manter a **coluna**?\n\nEla ainda é lida.", true),
+            ("Já fiz o resto.\n\nPergunta: Manter a coluna?\n- A) Sim\n- B) Não", true),
+            ("Pergunta: Manter a tabela?", false),
+            ("Pergunta: Manter a coluna? E a tabela?", false),
+            ("Mantive a coluna.", false),
+        ] {
+            assert_eq!(question.repeated_by(text), same, "{text}");
+        }
+        let long = AgentQuestion::new(1, QuestionInput { text: "Qual conta do servidor devo usar para publicar a versão nova?".into(), ..Default::default() }).unwrap();
+        assert!(long.repeated_by("Pergunta: Qual conta do servidor devo usar?"));
     }
 
     #[test]

@@ -8,6 +8,10 @@
 //!   assim entra na conversa mesmo assim, com o autor, no meio do turno ([`Manager::take_read_answers`], ADR 0114).
 //! - O turno que acaba com pergunta aberta deixa a tarefa em `asking`, como o que termina com "Pergunta:": o trabalho não
 //!   acabou.
+//! - **Ignorar é só do usuário** ([`Manager::ignore_question`]), pela rota do token mestre. O agent trabalhando é avisado dentro do
+//!   turno; o aviso que ele não leu sai da fila quando ele para, porque não abre turno ([`Manager::drop_ignored_notes`]).
+//! - Fechada sem resposta a última pergunta de uma tarefa parada, vale o fim do turno que ela segurava: o item planejado, a
+//!   revisão, o workflow e a encadeada seguem ([`Manager::close_question`]).
 //! - Tudo sob `claims`, como a fila.
 
 use std::time::Duration;
@@ -16,7 +20,7 @@ use uuid::Uuid;
 
 use super::chat::{MessageOptions, TurnOrigin};
 use super::{Manager, ManagerError, Result};
-use crate::model::{BusMessage, EventKind, Task, TaskStatus};
+use crate::model::{BusMessage, EventKind, Task, TaskStatus, WaitReason};
 use crate::questions::{AgentQuestion, MAX_KEPT, MAX_OPEN, QuestionAnswer, QuestionInput, QuestionState};
 use crate::store::off_runtime;
 
@@ -29,6 +33,8 @@ pub const MAX_WAIT: Duration = Duration::from_secs(50);
 pub enum QuestionWait {
     Answered,
     Cancelled,
+    /// O usuário ignorou a pergunta: a resposta não vem.
+    Ignored,
     NoOpen,
     StillOpen,
 }
@@ -41,7 +47,13 @@ fn find(task: &Task, number: u32) -> Result<&AgentQuestion> {
     task.questions.iter().find(|q| q.number == number).ok_or_else(|| ManagerError::Invalid(format!("esta tarefa não tem a pergunta #{number}")))
 }
 
-/// A resposta espera na fila: o agent ainda não a viu.
+/// O que o agent trabalhando recebe de uma pergunta ignorada. O app reconhece o começo (`lib/daemon-notes.ts`).
+fn ignored_note(question: &AgentQuestion) -> String {
+    let text = question.text.split_whitespace().collect::<Vec<_>>().join(" ");
+    format!("[agent-vision] O usuário ignorou a pergunta #{}: {text}\nA resposta não vem. Siga sem ela e não repita a pergunta.", question.number)
+}
+
+/// A resposta (ou o aviso de que ela não vem) espera na fila: o agent ainda não a viu.
 fn unread(task: &Task, question: &AgentQuestion) -> bool {
     question.message.is_some_and(|m| task.queue.iter().any(|q| q.id == m))
 }
@@ -106,28 +118,74 @@ impl Manager {
         self.change_open(id, number, |q| q.recommend(option, reason))
     }
 
+    /// O agent desistiu da pergunta, com o motivo.
     pub fn cancel_question(&self, id: Uuid, number: u32, reason: Option<String>) -> Result<AgentQuestion> {
-        let _claim = self.inner.claims.lock(id);
-        let mut question = find(&self.get_task(id)?, number)?.clone();
+        let reason = reason.map(|r| r.trim().chars().take(300).collect()).filter(|r: &String| !r.is_empty());
+        let task = self.close_question(id, number, |question| {
+            question.state = QuestionState::Cancelled;
+            question.answer = reason;
+        })?;
+        find(&task, number).cloned()
+    }
+
+    /// O usuário não vai responder à pergunta (ADR 0053). O agent trabalhando é avisado dentro do turno; parado, nenhum turno abre,
+    /// e ele a vê ignorada se a consultar.
+    pub fn ignore_question(&self, id: Uuid, number: u32) -> Result<Task> {
+        self.close_question(id, number, |question| {
+            question.state = QuestionState::Ignored;
+            question.ignored_at = Some(chrono::Utc::now());
+        })
+    }
+
+    /// Fecha sem resposta uma pergunta aberta. Se a tarefa está parada e era só isso que ela esperava, o turno que acabou
+    /// perguntando passa a valer como o fim do trabalho.
+    fn close_question(&self, id: Uuid, number: u32, change: impl FnOnce(&mut AgentQuestion)) -> Result<Task> {
+        let claim = self.inner.claims.lock(id);
+        let before = self.get_task(id)?;
+        let mut question = find(&before, number)?.clone();
         if !question.is_open() {
             return Err(conflict(format!("a pergunta #{number} não está mais aberta")));
         }
-        question.state = QuestionState::Cancelled;
-        question.answer = reason.map(|r| r.trim().chars().take(300).collect()).filter(|r: &String| !r.is_empty());
-        let saved = question.clone();
-        self.change_questions(id, |task| {
-            if let Some(slot) = task.questions.iter_mut().find(|q| q.number == number) {
-                *slot = saved;
+        change(&mut question);
+        // Quem já respondeu e só espera um comando está parado: avisar seria outra rodada do modelo.
+        let working = !before.status.is_idle() && before.waiting != Some(WaitReason::Background);
+        if question.state == QuestionState::Ignored && working {
+            let options = MessageOptions { enter_turn: true, from_user: true, ..MessageOptions::default() };
+            match self.queue_locked(id, ignored_note(&question), options) {
+                Ok(sent) => question.message = sent.queue.iter().map(|q| q.id).find(|item| !before.queue.iter().any(|q| q.id == *item)),
+                // Com a fila cheia a pergunta fecha do mesmo jeito: `question_status` conta.
+                Err(e) => tracing::warn!(task = %id, "o agent não foi avisado da pergunta ignorada: {e}"),
             }
-            if task.status.is_idle()
-                && task.asking
-                && !task.questions.iter().any(AgentQuestion::is_open)
-                && !task.summary.as_deref().is_some_and(crate::model::asks_question)
-            {
+        }
+        let mut task = self.change_questions(id, |task| {
+            if let Some(slot) = task.questions.iter_mut().find(|q| q.number == number) {
+                *slot = question;
+            }
+            if task.status.is_idle() && task.asking && !task.still_asks(task.summary.as_deref()) {
                 task.asking = false;
             }
         })?;
-        Ok(question)
+        let released = before.asking && !task.asking && task.status.succeeded() && task.closed_at.is_none() && !self.engaged(id);
+        if !released {
+            return Ok(task);
+        }
+        if let Err(e) = self.release_work(id) {
+            tracing::warn!(task = %id, "o item que esperava a resposta não voltou a andar: {e}");
+        }
+        let status = task.status;
+        let done = self.close_locked(&mut task, status, None);
+        drop(claim);
+        self.turn_ended(&task, done);
+        self.get_task(id)
+    }
+
+    /// Tira da fila os avisos de pergunta ignorada que o agent não leu: com ele parado, um aviso não abre turno.
+    pub(super) fn drop_ignored_notes(&self, id: Uuid) {
+        let note = |task: &Task, item: Uuid| task.questions.iter().any(|q| q.state == QuestionState::Ignored && q.message == Some(item));
+        let Ok(task) = self.get_task(id) else { return };
+        for item in task.queue.iter().map(|q| q.id).filter(|item| note(&task, *item)) {
+            self.remove_queued(id, item);
+        }
     }
 
     /// A resposta do usuário. A mensagem sai antes de a pergunta fechar: se ela não pode ser entregue (worktree
@@ -245,8 +303,20 @@ impl Manager {
         for number in closed(&task) {
             read.extend(off_runtime(|| self.read_questions(id, Some(number)))?);
         }
-        let answered = read.iter().any(|q| q.state == QuestionState::Answered);
-        Ok((if answered { QuestionWait::Answered } else { QuestionWait::Cancelled }, read))
+        let any = |state| read.iter().any(|q| q.state == state);
+        let outcome = if any(QuestionState::Answered) {
+            QuestionWait::Answered
+        } else if any(QuestionState::Ignored) {
+            QuestionWait::Ignored
+        } else {
+            QuestionWait::Cancelled
+        };
+        Ok((outcome, read))
+    }
+
+    /// [`Task::still_asks`] com as perguntas de agora: quem grava o andamento tem uma cópia antiga delas.
+    pub(super) fn still_asks(&self, id: Uuid, text: Option<&str>) -> bool {
+        self.get_task(id).map_or_else(|_| text.is_some_and(crate::model::asks_question), |task| task.still_asks(text))
     }
 
     /// Se a tarefa tem pergunta aberta: o fim do turno não é o fim do trabalho. Lida do banco, porque quem grava o

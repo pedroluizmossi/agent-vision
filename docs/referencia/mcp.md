@@ -193,7 +193,7 @@ Mantém a lista de passos que o usuário acompanha acima do campo da conversa. U
 
 ## Perguntas ao usuário
 
-A tarefa que fala com o usuário (sem pai, que não é revisão) recebe estas ferramentas para deixar uma pergunta e continuar trabalhando, menos com `AV_AGENT_QUESTIONS=0`. No Oh My Pi elas saem por `av_call`. A só leitura as recebe quando já tem o MCP por outro motivo. A pergunta aparece no app em [Aguardando você](../guias/app/README.md#aguardando-você) e na conversa. **Nenhuma ferramenta responde**: só o usuário, pelo app ou por `POST /api/tasks/{id}/questions/{number}/answer` com o token mestre. Até 5 abertas por tarefa. Se a ferramenta estiver indisponível, o agent pode terminar o turno com a pergunta ([Perguntas do agent](../guias/app/tarefa.md#perguntas-do-agent)).
+A tarefa que fala com o usuário (sem pai, que não é revisão) recebe estas ferramentas para deixar uma pergunta e continuar trabalhando, menos com `AV_AGENT_QUESTIONS=0`. No Oh My Pi elas saem por `av_call`. A só leitura as recebe quando já tem o MCP por outro motivo. A pergunta aparece no app em [Aguardando você](../guias/app/README.md#aguardando-você) e na conversa. **Nenhuma ferramenta responde nem ignora**: só o usuário, pelo app ou por `POST /api/tasks/{id}/questions/{number}/answer` e `/ignore` com o token mestre. Até 5 abertas por tarefa. Se a ferramenta estiver indisponível, o agent pode terminar o turno com a pergunta ([Perguntas do agent](../guias/app/tarefa.md#perguntas-do-agent)).
 
 > Para uma escolha que é do usuário, use `question_create` e continue com o que não depende dela: a resposta chega como mensagem. Só ele responde.
 
@@ -221,7 +221,7 @@ Põe ou troca a recomendação de uma pergunta sua ainda aberta.
 
 ### `question_status`
 
-Mostra as suas perguntas, com a resposta das respondidas; com `id`, só aquela. A resposta que você lê aqui não chega de novo como mensagem. `answered_by` só aparece quando não foi o usuário quem a escreveu.
+Mostra as suas perguntas, com a resposta das respondidas; com `id`, só aquela. A resposta que você lê aqui não chega de novo como mensagem. `answered_by` só aparece quando não foi o usuário quem a escreveu. O estado `ignored` é de uma pergunta que o usuário decidiu não responder.
 
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|
@@ -229,7 +229,7 @@ Mostra as suas perguntas, com a resposta das respondidas; com `id`, só aquela. 
 
 ### `question_wait`
 
-Espera até 50 s por uma resposta (`outcome`: `answered`, `cancelled`, `no_open` ou `still_open`). Não chame em laço: sem resposta, continue o trabalho ou encerre o turno, que ela chega como mensagem.
+Espera até 50 s por uma resposta (`outcome`: `answered`, `ignored` pelo usuário, `cancelled`, `no_open` ou `still_open`). Não chame em laço: sem resposta, continue o trabalho ou encerre o turno, que ela chega como mensagem.
 
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|

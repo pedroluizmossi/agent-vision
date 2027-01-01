@@ -62,7 +62,9 @@ export interface UserQuestion {
   reason?: string;
 }
 
-type Asking = { asking?: boolean; parent_id?: string | null; summary?: string | null; questions?: AgentQuestion[]; status?: Task["status"] };
+type Asking = {
+  asking?: boolean; parent_id?: string | null; summary?: string | null; questions?: AgentQuestion[]; status?: Task["status"]; started_at?: string | null;
+};
 
 /** As que o agent registrou e esperam resposta, também com ele trabalhando. As de uma tarefa cancelada não esperam mais. */
 export const openQuestions = (task: Asking): AgentQuestion[] =>
@@ -99,12 +101,16 @@ function repeats(ending: AskedQuestion, open: UserQuestion[]): boolean {
   });
 }
 
+/** As que o usuário ignorou desde que o turno começou: a resposta final que só repete uma delas não a traz de volta (`Task::still_asks`). */
+const ignoredNow = ({ questions = [], started_at }: Asking) =>
+  questions.filter((q) => q.state === "ignored" && !(started_at && q.ignored_at && Date.parse(q.ignored_at) < Date.parse(started_at)));
+
 /** Tudo o que a tarefa pergunta ao usuário, da mais antiga para a mais nova. A pergunta de subtarefa é de quem a delegou. */
 export function questionsForUser(task: Asking): UserQuestion[] {
   if (task.parent_id) return [];
   const ending = task.asking ? askedQuestion(task.summary) : null;
   const questions = openQuestions(task).map(registered);
-  if (ending && !repeats(ending, questions)) questions.push({ number: null, asked: ending });
+  if (ending && !repeats(ending, questions) && !ignoredNow(task).some((q) => repeats(ending, [registered(q)]))) questions.push({ number: null, asked: ending });
   return questions;
 }
 

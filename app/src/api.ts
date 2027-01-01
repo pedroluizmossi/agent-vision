@@ -2086,6 +2086,8 @@ export const api = {
   promoteChat: (id: string) => request<Task>(`/tasks/${id}/promote`, { method: "POST" }),
   startNow: (id: string) => request<void>(`/tasks/${id}/start-now`, { method: "POST" }),
   retry: (id: string) => request<Task>(`/tasks/${id}/retry`, { method: "POST" }),
+  /** O usuário não vai responder à pergunta #`number`: ela fecha, e o agent fica sabendo. */
+  ignoreQuestion: (id: string, number: number) => request<Task>(`/tasks/${id}/questions/${number}/ignore`, { method: "POST" }),
   /** Responde a uma pergunta que o agent registrou (`question_create`): a letra de uma opção ou uma mensagem da conversa. */
   answerQuestion: (id: string, number: number, answer: { option: string } | ({ text: string } & Omit<MessageOptions, "queue">)) =>
     request<Task>(`/tasks/${id}/questions/${number}/answer`, { method: "POST", body: JSON.stringify(answer) }),

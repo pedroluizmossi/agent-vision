@@ -61,7 +61,7 @@ import { SuggestedTasks } from "./SuggestedTasks";
 import { WrapUpCard } from "./WrapUpCard";
 import { returnToDraft, useTaskDraft, useTaskWorkspaceUpdate } from "@/lib/task-workspace";
 import { catalogName } from "@/lib/model-variants";
-import { ownText, returnedText } from "@/lib/own-text";
+import { isIgnoredNote, ownText, returnedText } from "@/lib/own-text";
 import { answeredAsChosen, changedOptions, NO_OPTIONS, queuedEffort, rewoundMessage, type LastRequest, type Resend, type TurnOptions } from "@/lib/task-chat";
 import { handoffBlock, handoffOf, openHandoff } from "@/lib/handoff";
 import { registerComposeFiles } from "@/lib/mcp-apps";
@@ -724,7 +724,7 @@ function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => voi
                 </QueueButton>
               </>
             )}
-            {!item.attachments?.length && (
+            {!item.attachments?.length && !isIgnoredNote(item.text) && (
               <QueueButton
                 label={t("task.queue.edit")}
                 disabled={busy}
@@ -748,9 +748,11 @@ function QueuedText({ text: whole }: { text: string }) {
   const { t } = useTranslation();
   const { results } = splitCommandResults(whole);
   const text = ownText(whole);
+  // Sem isto, o aviso ao agent pareceria a própria pergunta.
+  const ignored = isIgnoredNote(whole);
   return (
     <>
-      <span className="min-w-0 flex-1 truncate" title={text}>{text || results.map((r) => r.command.trim()).join(", ")}</span>
+      <span className="min-w-0 flex-1 truncate" title={text}>{ignored && <span className="font-medium">{t("conversationNav.note.ignored")}: </span>}{text || results.map((r) => r.command.trim()).join(", ")}</span>
       {results.length > 0 && <span className="text-muted-fg shrink-0 text-xs">{t("commandResults.queued", { count: results.length })}</span>}
     </>
   );

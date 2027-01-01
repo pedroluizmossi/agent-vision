@@ -235,9 +235,14 @@ answer?: string,
  */
 author?: MessageAuthor, 
 /**
- * A mensagem da fila que leva a resposta, se ela não saiu na hora e não tem nada além do que está em `answer`.
+ * A mensagem da fila que leva a resposta, se ela não saiu na hora e não tem nada além do que está em `answer`. Na ignorada,
+ * a que avisa o agent.
  */
-message?: string, created_at: string, };
+message?: string, 
+/**
+ * Quando o usuário a ignorou.
+ */
+ignored_at?: string, created_at: string, };
 
 /**
  * Por que o trabalho revisado espera a pessoa. A tela o diz no idioma dela; [`AskReason::text`] é o texto do daemon.
@@ -2958,7 +2963,7 @@ export type PullStanding = { draft: boolean, merge?: PullMerge, review?: PullRev
  */
 export type PullWords = { title: string, body: string, };
 
-export type QuestionState = "open" | "answered" | "cancelled";
+export type QuestionState = "open" | "answered" | "cancelled" | "ignored";
 
 /**
  * Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).

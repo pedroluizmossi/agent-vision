@@ -51,6 +51,9 @@ test("a resposta a uma pergunta se separa da pergunta, com aspas, parênteses e 
     expect(daemonNote(`Resposta à pergunta #4 ("${question}"): ${sent}`)).toEqual({ note: "answer", question, text });
   }
   expect(daemonNote("Resposta à pergunta #4: sim")).toBeNull();
+  const ignored = "[agent-vision] O usuário ignorou a pergunta #4: Qual porta?\nA resposta não vem. Siga sem ela e não repita a pergunta.";
+  expect(daemonNote(ignored)).toEqual({ note: "ignored", text: "Qual porta?" });
+  expect(isDaemonText(ignored)).toBe(true);
   const whole = 'Resposta à pergunta #4 ("Pode?"): A) Sim\n\n[Tela atual: Início (/)]';
   expect(ownText(whole)).toBe("Sim");
   expect(isDaemonText(whole)).toBe(false);

@@ -972,6 +972,21 @@ impl Manager {
         }))
     }
 
+    /// A pergunta que segurava o item da execução foi fechada sem resposta: ele volta a andar sem um turno novo. O diagnóstico
+    /// à espera da liberação continua esperando.
+    pub(super) fn release_work(&self, execution: Uuid) -> Result<()> {
+        off_runtime(|| self.inner.store.write_work(|conn| {
+            let Some(mut item) = db::execution_item_id(conn, execution)?.map(|id| db::get(conn, id)).transpose()?.flatten()
+                .filter(|item| item.execution_id == Some(execution) && item.status == WorkStatus::Waiting && !item.diagnosis_held)
+                else { return Ok(()) };
+            item.status = WorkStatus::InProgress;
+            item.note = None;
+            db::save(conn, &item)?;
+            start_ancestors(conn, &item)?;
+            Ok(())
+        }))
+    }
+
     pub(super) fn finish_work(&self, task: &Task, status: TaskStatus) -> Result<bool> {
         off_runtime(|| self.inner.store.write_work(|conn| {
             let Some(id) = db::execution_item_id(conn, task.id)? else { return Ok(true); };

@@ -572,3 +572,55 @@ test("a resposta escrita para uma pergunta não aparece na pergunta de um turno 
   await item.findByText("Qual banco?");
   expect((item.getByRole("textbox", { name: "Outra resposta" }) as HTMLInputElement).value).toBe("");
 });
+
+/** O daemon fecha a pergunta ignorada e devolve a tarefa. */
+const ignores = () => vi.spyOn(api, "ignoreQuestion").mockImplementation(async (id, number) => {
+  const now = tasks.find((t) => t.id === id)!;
+  const questions = now.questions!.map((q) => (q.number === number ? { ...q, state: "ignored" as const, ignored_at: new Date().toISOString() } : q));
+  tasks = [{ ...now, questions, asking: now.asking && questions.some((q) => q.state === "open") }];
+  return tasks[0]!;
+});
+
+test("ignorar a registrada, no Aguardando você, a tira da caixa sem responder", async () => {
+  tasks = [working];
+  const ignore = ignores();
+  const answer = vi.spyOn(api, "answerQuestion");
+  renderAt();
+  await openInbox("1 aguardando você");
+  fireEvent.click((await row("migrar o banco")).getByRole("button", { name: "Ignorar a pergunta #2" }));
+  await waitFor(() => expect(ignore).toHaveBeenCalledWith(base.id, 2));
+  await screen.findByText("Nada aguardando sua ação agora.");
+  expect(answer).not.toHaveBeenCalled();
+});
+
+test.each(["running", "completed"] as const)("na conversa (%s), ignorar tira só aquele cartão, e ele não volta quando a tarefa muda", async (status) => {
+  tasks = [{ ...working, status, asking: status === "completed", questions: [registered, { ...registered, number: 3, text: "Qual banco?" }] }];
+  const ignore = ignores();
+  renderAt(`/tasks/${base.id}`);
+  const card = within(await screen.findByRole("region", { name: "Pergunta #2 do agent" }));
+  const button = card.getByRole("button", { name: "Ignorar a pergunta #2" });
+  // Um botão comum, na ordem do teclado.
+  expect(button.tagName).toBe("BUTTON");
+  button.focus();
+  expect(document.activeElement).toBe(button);
+  fireEvent.click(button);
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Pergunta #2 do agent" })).toBeNull());
+  expect(ignore).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("Respondendo à pergunta #3")).toBeTruthy();
+  bus({ kind: "task_updated", data: { ...tasks[0], cost_usd: 1 } });
+  expect(screen.queryByRole("region", { name: "Pergunta #2 do agent" })).toBeNull();
+  expect(screen.getByRole("region", { name: "Pergunta #3 do agent" })).toBeTruthy();
+});
+
+test("a recusa ao ignorar aparece no cartão, e a pergunta do fim do turno não tem o botão", async () => {
+  tasks = [{ ...base, questions: [registered] }];
+  vi.spyOn(api, "ignoreQuestion").mockRejectedValue(new Error("a pergunta #2 não está mais aberta"));
+  renderAt();
+  await openInbox("1 aguardando você");
+  const item = await row("migrar o banco");
+  expect(item.getByText("Manter a coluna antiga?")).toBeTruthy();
+  const buttons = item.getAllByRole("button", { name: /^Ignorar/ });
+  expect(buttons).toHaveLength(1);
+  fireEvent.click(buttons[0]!);
+  expect((await item.findByRole("alert")).textContent).toBe("a pergunta #2 não está mais aberta");
+});
