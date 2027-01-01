@@ -162,6 +162,8 @@ export const en = {
   "remote.pending.refusedTitle_other": "{{count}} requests refused",
   "remote.unsure.detached": "{{machine}} was removed: there is nowhere to send it again.",
   "remote.block.delete": "{{machine}} does not allow merging or discarding in this project, and this task has an open worktree that would be deleted with it.",
+  "remote.queue.title_one": "In the queue of {{machine}}: {{count}} message",
+  "remote.queue.title_other": "In the queue of {{machine}}: {{count}} messages",
 };
 
 export const pt: Record<string, string> = {
@@ -331,4 +333,7 @@ export const pt: Record<string, string> = {
   "remote.pending.refusedTitle_other": "{{count}} pedidos recusados",
   "remote.unsure.detached": "{{machine}} foi removida: não há para onde enviar de novo.",
   "remote.block.delete": "{{machine}} não libera mesclar nem descartar neste projeto, e esta tarefa tem uma worktree aberta, que seria apagada junto.",
+  "remote.queue.title_one": "Na fila de {{machine}}: {{count}} mensagem",
+  "remote.queue.title_many": "Na fila de {{machine}}: {{count}} de mensagens",
+  "remote.queue.title_other": "Na fila de {{machine}}: {{count}} mensagens",
 };

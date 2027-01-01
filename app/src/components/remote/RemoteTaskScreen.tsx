@@ -119,7 +119,7 @@ function Conversation({ remote }: { remote: RemoteTask }) {
             <ArrowDownIcon aria-hidden />
           </ScrollAreaScrollToEnd>
         </ScrollArea>
-        <RemoteComposer remote={remote} messages={messages} history={history} onSent={scrollToEnd} />
+        <RemoteComposer remote={remote} events={events} messages={messages} history={history} onSent={scrollToEnd} />
       </section>
     </RemoteConversation>
   );

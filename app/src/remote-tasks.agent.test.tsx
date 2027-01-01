@@ -7,6 +7,7 @@ import type { MachineCatalog, RemoteTask } from "@/api";
 import { Notifications } from "@/components/Notifications";
 import { remoteKeys } from "@/lib/daemon/cache";
 import { upsertRemote } from "@/lib/daemon/remote";
+import { queuedThere } from "@/lib/remote-tasks";
 import { remoteSpec, type RemoteFields } from "@/lib/remote-delegate";
 import { createAppRouter } from "@/router";
 import { FakeSocket, MACHINE, PROJECT, REMOTE, Refusal, copy, fakeDaemon, machine, overview, remoteTask, said } from "@/test/remote";
@@ -536,4 +537,34 @@ test("a recusa da máquina ao apagar aparece, e a tarefa fica", async () => {
   await waitFor(() => expect(error).toHaveBeenCalledWith("Não deu para apagar a tarefa", { description: "servidor recusou: o projeto não libera descartar a worktree" }));
   expect(router.state.location.pathname).toBe(conversation);
   expect(screen.getByRole("region", { name: "Tarefas de servidor" })).toBeTruthy();
+});
+
+test("a mensagem aceita com o agent trabalhando fica à vista na fila da máquina, uma vez só até entrar na conversa", async () => {
+  const waiting = { id: "a1", action: { type: "message" as const, text: "rode os testes" }, created_at: "2026-12-30T10:01:00Z" };
+  const queued = { id: "q1", text: "rode os testes", created_at: "2026-12-30T10:01:01Z" };
+  fakeDaemon({ "GET /remote-tasks": [remoteTask({ pending: [waiting] })], [`GET /remote-tasks/${REMOTE}/events`]: [said(1, "corrija o login", "user_message")] });
+  open(conversation);
+  expect(await screen.findByRole("region", { name: "1 pedido à espera de servidor" })).toBeTruthy();
+  // A cópia pode trazer a fila antes de o pedido ser dado como entregue.
+  await send("remote_task_updated", remoteTask({ last_seq: 1, pending: [waiting], task: copy({ queue: [queued] }) }));
+  expect(screen.getAllByText("rode os testes")).toHaveLength(1);
+
+  await send("remote_task_updated", remoteTask({ last_seq: 1, task: copy({ queue: [queued] }) }));
+  const list = within(await screen.findByRole("region", { name: "Na fila de servidor: 1 mensagem" }));
+  expect(list.getByText("rode os testes")).toBeTruthy();
+  expect(list.queryByRole("button")).toBeNull();
+  expect(screen.getAllByText("rode os testes")).toHaveLength(1);
+
+  // A conversa também pode chegar antes de a fila esvaziar.
+  await send("remote_task_events", { id: REMOTE, events: [{ ...said(2, "rode os testes", "user_message"), ts: "2026-12-30T10:05:00Z" }] });
+  await waitFor(() => expect(screen.queryByRole("region", { name: /Na fila de/ })).toBeNull());
+  expect(await screen.findAllByText("rode os testes")).toHaveLength(1);
+});
+
+test("uma mensagem igual a outra já lida continua na fila", () => {
+  const item = (id: string, created_at: string) => ({ id, text: "continue", created_at });
+  const remote = remoteTask({ task: copy({ queue: [item("q1", "2026-12-30T10:01:00Z"), item("q2", "2026-12-30T10:02:00Z")] }) });
+  const read = (seq: number, ts: string) => ({ ...said(seq, "continue", "user_message"), ts });
+  expect(queuedThere(remote, [read(1, "2026-12-30T10:00:00Z")]).map((q) => q.id)).toEqual(["q1", "q2"]);
+  expect(queuedThere(remote, [read(1, "2026-12-30T10:00:00Z"), read(2, "2026-12-30T10:03:00Z")]).map((q) => q.id)).toEqual(["q2"]);
 });

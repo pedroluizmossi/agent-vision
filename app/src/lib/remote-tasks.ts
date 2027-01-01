@@ -1,6 +1,6 @@
 // As tarefas de outra máquina (ADR 0126), só as regras: em que pé está cada uma, o que dá para pedir agora e por que não.
 // A máquina confere tudo de novo; aqui é para a tela não oferecer o que ela recusaria.
-import { isIdle, isSettled, type AgentKind, type RemoteAction, type RemotePermission, type RemoteTask, type Task } from "@/api";
+import { isIdle, isSettled, type AgentKind, type QueuedMessage, type TaskEvent, type RemoteAction, type RemotePermission, type RemoteTask, type Task } from "@/api";
 
 export type RemoteActionType = RemoteAction["type"];
 
@@ -82,6 +82,25 @@ export function remoteBlock(remote: RemoteTask, type: RemoteActionType): string 
 /** Há o que cancelar: ainda não acabou, nem aqui nem lá. */
 export const canCancelRemote = (remote: RemoteTask) =>
   !remoteBlock(remote, "cancel") && (!remote.task || !isSettled(remote.task.status)) && !remote.pending.some((p) => p.action.type === "cancel" && !p.error);
+
+/**
+ * As mensagens que a máquina aceitou e que esperam a vez na fila dela. A mesma mensagem passa do pedido para a fila e da fila para a
+ * conversa em avisos separados, sem um id em comum: a que já se vê num dos outros dois lugares não entra aqui.
+ */
+export function queuedThere(remote: RemoteTask, events: readonly TaskEvent[]): QueuedMessage[] {
+  const queue = remote.task?.queue ?? [];
+  if (!queue.length) return queue;
+  const read = events.flatMap((event) => (event.type === "user_message" ? [event] : []));
+  const sent = remote.pending.flatMap(({ action, error }) => (action.type === "message" && !error ? [action.text] : []));
+  /** Cada uma vale por uma só: duas mensagens iguais são duas. */
+  const take = <T,>(list: T[], test: (item: T) => boolean) => {
+    const at = list.findIndex(test);
+    if (at >= 0) list.splice(at, 1);
+    return at >= 0;
+  };
+  return queue.filter((item) =>
+    !take(read, (event) => event.text === item.text && Date.parse(event.ts) >= Date.parse(item.created_at)) && !take(sent, (text) => text === item.text));
+}
 
 /** O que se sabe de uma máquina vale até aqui: a última confirmação ou, sem nenhuma, o pedido. */
 export const lastKnown = (remote: RemoteTask) => remote.confirmed_at ?? remote.created_at;
