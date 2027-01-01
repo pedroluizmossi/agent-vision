@@ -521,7 +521,8 @@ fn spawn_history_retention(manager: Manager) {
 const UPKEEP_FIRST: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 const DELIVERED_EVERY: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
-/// Apaga o build das worktrees paradas, de hora em hora (`Manager::apply_build_cleanup`). Esvazia já na subida a lixeira que uma
+/// Apaga o build das worktrees paradas, de hora em hora (`Manager::apply_build_cleanup`), e tira da revisão as subtarefas sem nenhuma
+/// mudança (`Manager::release_unchanged`). Esvazia já na subida a lixeira que uma
 /// limpeza interrompida deixou.
 fn spawn_build_cleanup(manager: Manager) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
@@ -541,6 +542,13 @@ fn spawn_build_cleanup(manager: Manager) -> tokio::task::JoinHandle<()> {
                 Ok(Ok(_)) => {}
                 Ok(Err(e)) => tracing::warn!("limpar o build das worktrees paradas falhou: {e}"),
                 Err(e) => tracing::warn!("limpar o build das worktrees paradas foi interrompido: {e}"),
+            }
+            let releasing = manager.clone();
+            match tokio::task::spawn_blocking(move || releasing.release_unchanged()).await {
+                Ok(Ok(n)) if n > 0 => tracing::info!("{n} subtarefa(s) sem nenhuma mudança saíram da revisão"),
+                Ok(Ok(_)) => {}
+                Ok(Err(e)) => tracing::warn!("não deu para conferir as subtarefas sem mudanças: {e}"),
+                Err(e) => tracing::warn!("conferir as subtarefas sem mudanças foi interrompido: {e}"),
             }
             tokio::time::sleep(std::time::Duration::from_secs(60 * 60)).await;
         }
