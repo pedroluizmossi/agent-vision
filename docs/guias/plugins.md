@@ -5,7 +5,7 @@ category: automation
 order: 50
 icon: Puzzle
 routes: ["/plugins/$pluginId/$screenId"]
-panels: ["plugins", "pluginsLeft"]
+panels: ["plugins", "pluginsLeft", "pluginsBottom"]
 ---
 
 # Plugins
@@ -57,6 +57,8 @@ Instalar pela loja precisa de internet. O que já está instalado funciona sem e
 Em **Acessos e extensões**, se o manifesto sugerir ações, clique em **Substituir ações do rascunho pelas sugestões do plugin**. Confira a lista antes de aplicar. As ações podem acrescentar entradas ao menu do topo e botões com contador à faixa de ferramentas. O botão da faixa abre a janela sem sair da conversa.
 
 Cada botão da faixa abre e fecha a tela dele, no lugar da que estava aberta daquele lado. Para ver duas juntas, como o Explorador em cima do Git, arraste o botão de uma para cima da outra, ou use **Mostrar junto com a que está aberta** no botão direito. Elas seguem juntas até você fechar uma. Arraste a divisória para mudar a altura, clique no nome para recolher e no **×** para fechar. O app guarda quais estão abertas e o tamanho de cada uma. Com as **Barras das janelas de ferramentas** desligadas, os botões das telas ficam na parte superior da janela.
+
+O autor escolhe só o lado inicial. Para mudar uma tela de lugar, arraste o botão dela para outra altura, para a outra faixa ou para a parte de baixo da faixa esquerda, ou use **Mover para** no botão direito. Só ela muda: os outros plugins ficam onde estavam.
 
 Para pôr uma tela no menu do topo, arraste o botão dela da faixa de ferramentas até o cabeçalho. Para tirar, puxe o ícone para fora do cabeçalho. O botão direito nos dois tem **Mostrar no menu do topo** e **Tirar do menu do topo**. A escolha fica neste app e vale mais que a do autor do plugin. Uma tela sem botão na faixa começa no topo, e com **Barras das janelas de ferramentas** desligadas todas começam lá.
 

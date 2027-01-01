@@ -3,6 +3,7 @@
 - **Estado:** aceita e implementada
 - **Data:** 2026-12-30
 - A [0097](0097-pesquisa-por-plugin-e-edicao-de-arquivos.md) dá escopos próprios à pesquisa no texto.
+- Desde 2027-01-01, o `side` da decisão 5 é só o lado inicial: cada tela tem lugar próprio nas faixas, e há uma janela de plugins também embaixo.
 - Completa a [0011](0011-plugins-fora-do-processo-e-identidades.md) e a [0085](0085-interface-do-plugin-fica-no-painel.md).
 
 ## Contexto

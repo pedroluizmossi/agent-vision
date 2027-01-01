@@ -26,11 +26,11 @@ import {
   isVisible,
   toolWindows,
   useLayout,
-  windowsAt,
+  stripeAt,
   type Anchor,
   type Layout,
 } from "@/lib/tool-windows";
-import { StripeDragOverlay, useDraggedId, useDropIndex, useStripeDrag, type StripeItem } from "./StripeDrag";
+import { StripeDragOverlay, useDraggedEntry, useDropIndex, useStripeDrag, type StripeItem } from "./StripeDrag";
 import { ToolWindowContext, ToolWindowMenu } from "./ToolWindowMenu";
 
 const PANEL = "grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] p-0";
@@ -45,6 +45,7 @@ export const TOOL_WINDOW_UI: Record<string, { icon: LucideIcon; label: string; a
   activity: { icon: ActivityIcon, label: "activity.title", action: "view.toggleActivity" },
   plugins: { icon: PuzzleIcon, label: "plugins.window", action: "view.togglePluginWindow" },
   pluginsLeft: { icon: PuzzleIcon, label: "plugins.windowLeft", action: "view.togglePluginWindowLeft" },
+  pluginsBottom: { icon: PuzzleIcon, label: "plugins.windowBottom", action: "view.togglePluginWindowBottom" },
   review: { icon: FileDiffIcon, label: "reviewQueue.title", action: "view.toggleReview" },
 };
 
@@ -145,7 +146,8 @@ function StripeButton({ id, layout, anchor, plugin, items }: { plugin?: PluginSt
   const unseen = usePluginUnseen(plugin?.key.split("/")[0]);
   const fromPlugin = usePluginBadge(plugin?.badge ? plugin.key : undefined);
   const count = plugin ? fromPlugin : own;
-  const draggedId = useDraggedId();
+  const dragged = useDraggedEntry();
+  const entry = plugin?.key ?? id;
   const key = plugin ? `${id}/${plugin.key}` : id;
   // Quem arrasta lê daqui o que o botão mostra; só importa no instante em que ele é pego.
   useEffect(() => {
@@ -153,10 +155,12 @@ function StripeButton({ id, layout, anchor, plugin, items }: { plugin?: PluginSt
     const map = items.current;
     map.set(key, {
       id,
+      entry,
       label: plugin?.nav.label ?? t(ui.label),
       icon: plugin?.icon ?? ui.icon,
       show: plugin?.show ?? (() => toolWindows.show(id, { focus: true })),
       join: plugin?.join,
+      place: plugin?.place,
       nav: plugin?.nav,
     });
     return () => void map.delete(key);
@@ -168,7 +172,7 @@ function StripeButton({ id, layout, anchor, plugin, items }: { plugin?: PluginSt
   const restore = id === "console" && layout.maximized === id;
   const hint = id !== "console" ? label : restore ? t("panel.restoreHint") : visible ? t("panel.hide") : t("panel.openHint");
   return (
-    <ToolWindowMenu id={id} extra={plugin && <>
+    <ToolWindowMenu id={id} place={plugin?.place} extra={plugin && <>
       {/* O mesmo que arrastar para cima da janela, para o teclado e o toque. */}
       {plugin.join && <MenuItem onSelect={plugin.join}>{t("toolWindow.join")}</MenuItem>}
       <PluginNavMenuItem item={plugin.nav} />
@@ -177,9 +181,9 @@ function StripeButton({ id, layout, anchor, plugin, items }: { plugin?: PluginSt
         <TooltipTrigger
           render={
             <Button
-              data-stripe-button={id}
+              data-stripe-button={entry}
               data-stripe-key={key}
-              data-dragging={draggedId === id ? "" : undefined}
+              data-dragging={dragged === entry ? "" : undefined}
               aria-label={label}
               aria-pressed={visible}
               onClick={() => {
@@ -202,7 +206,7 @@ function StripeButton({ id, layout, anchor, plugin, items }: { plugin?: PluginSt
           {unseen && count === 0 && <span aria-hidden data-unseen="" className="bg-primary rounded-pill absolute end-0.5 top-0.5 size-2" />}
         </TooltipTrigger>
         {/* No arraste, o rótulo já vai junto do ponteiro. */}
-        {draggedId === null && (
+        {dragged === null && (
           <TooltipContent sideOffset={8} side={anchor === "right" ? "left" : "right"}>
             {keys && !restore ? `${hint} (${keys})` : hint}
           </TooltipContent>
@@ -228,10 +232,10 @@ function StripeGroup({ anchor, available, layout, items, className }: {
   className?: string;
 }) {
   const { t } = useTranslation();
-  const dragged = useDraggedId();
+  const dragged = useDraggedEntry();
   const dropIndex = useDropIndex(anchor);
   const plugins = useContext(PluginStripes);
-  const ids = windowsAt(layout, anchor, available);
+  const ids = stripeAt(layout, anchor, available, plugins);
   // O arrastado não conta na ordem: a linha fica antes do botão que hoje está na posição dele.
   const others = ids.filter((id) => id !== dragged);
   return (
@@ -246,14 +250,15 @@ function StripeGroup({ anchor, available, layout, items, className }: {
         className,
       )}
     >
-      {ids.map((id) => (
-        <Fragment key={id}>
-          {dropIndex !== null && others[dropIndex] === id && <DropLine />}
-          {id === "plugins" || id === "pluginsLeft"
-            ? plugins.filter((plugin) => plugin.window === id).map((plugin) => <StripeButton key={plugin.key} plugin={plugin} id={id} layout={layout} anchor={anchor} items={items} />)
-            : <StripeButton id={id} layout={layout} anchor={anchor} items={items} />}
-        </Fragment>
-      ))}
+      {ids.map((id) => {
+        const plugin = plugins.find((p) => p.key === id);
+        return (
+          <Fragment key={id}>
+            {dropIndex !== null && others[dropIndex] === id && <DropLine />}
+            <StripeButton plugin={plugin} id={plugin?.window ?? id} layout={layout} anchor={anchor} items={items} />
+          </Fragment>
+        );
+      })}
       {dropIndex !== null && dropIndex >= others.length && <DropLine />}
     </div>
   );

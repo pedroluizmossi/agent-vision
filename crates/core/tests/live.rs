@@ -2688,8 +2688,8 @@ async fn a_mensagem_do_assistente_entra_no_turno_de_uma_tarefa_rodando() {
         s.says(id, "trabalhando").await;
         let sent = assistant_message(&s, chat, id, "olha isto").await;
         assert_eq!((&sent["delivery"], &sent["status"]), (&"enters_turn".into(), &"running".into()), "{own}: {sent}");
-        // O aviso da aprovação, que vai à conversa do assistente pela mesma CLI falsa, cita o texto e pode chegar antes.
-        let read = || s.lines("messages").into_iter().find(|m| m.contains("olha isto") && !m.contains("O usuário aprovou:"));
+        // O resultado da ação aprovada também cita o texto, vai para a conversa e pode chegar à CLI falsa antes da mensagem da tarefa.
+        let read = || s.lines("messages").into_iter().find(|m| m.contains("olha isto") && !m.contains("[agent-vision] O usuário aprovou: "));
         wait(|| read().is_some()).await;
         s.mark("etapa");
         let task = s.settled(id).await;
