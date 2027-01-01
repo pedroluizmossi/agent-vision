@@ -20,12 +20,14 @@
 //!   parou não é queda. Depois disso vale tudo o que está aqui: o prazo, a vez do usuário e os limites.
 //! - **Os checks de um pull request** ([`Manager::watch_pull`]): o alvo é um endereço que um provedor reconhece, e só se lê dele. O
 //!   laço chama [`Manager::check_pull_watches`] de tempos em tempos; sem espera aberta, nada é consultado. A primeira falha já avisa.
-//!   Um commit recém-enviado ainda não tem check nenhum: isso só vale como fim depois de [`NO_CHECKS_AFTER`].
+//!   Um commit recém-enviado ainda não tem check nenhum: isso só vale como fim depois de [`NO_CHECKS_AFTER`], contado de quando este
+//!   commit foi visto assim ([`Bare`]), e não do pedido de espera, que pode ser bem mais antigo que o envio.
 //! - **O fim de uma execução de workflow**: o alvo é o id dela, do projeto da conversa ou pedida por ela. A confirmação que a execução
 //!   pede ao usuário não acorda a conversa: só o fim. O aviso leva como acabou cada passo e a última saída ([`Manager::run_summary`]).
 //! - **O texto do alvo é dado**: título e resposta vão entre `<data>`, com o fecho desarmado.
 
-use std::time::Duration;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use tokio::sync::broadcast::error::RecvError;
@@ -56,8 +58,8 @@ const MAX_CHAIN: u32 = 10;
 const PER_TURN: usize = 10;
 /// De quanto em quanto tempo o laço confere os prazos.
 const TICK: Duration = Duration::from_secs(15);
-/// Quanto um pull request pode ficar sem check nenhum antes de isso contar como fim.
-const NO_CHECKS_AFTER: chrono::Duration = chrono::Duration::minutes(3);
+/// Quanto um commit pode ficar sem check nenhum antes de isso contar como fim.
+const NO_CHECKS_AFTER: Duration = Duration::from_secs(3 * 60);
 /// De quanto em quanto tempo se consultam os pull requests que alguém espera.
 const PULLS_EVERY: Duration = Duration::from_secs(20);
 /// Pull requests que uma volta consulta.
@@ -90,8 +92,24 @@ fn pull_at(url: &str) -> Result<(ConversationLink, String)> {
     Ok((link.clone(), url))
 }
 
-/// O que o pull request já decidiu, com o detalhe para o aviso; `None`: os checks ainda rodam. `waited`: há quanto se espera.
-fn pull_outcome(view: &PullView, waited: chrono::Duration) -> Option<(WatchOutcome, String)> {
+/// O commit de cada pull request esperado e quando ele foi visto pela primeira vez. Só na memória: um reinício recomeça a contagem, o que
+/// no máximo atrasa o aviso. Trava folha.
+#[derive(Default)]
+pub(super) struct Bare(HashMap<String, (String, Instant)>);
+
+impl Bare {
+    /// Há quanto `commit` é o último de `url`. Um envio novo recomeça do zero.
+    fn age(&mut self, url: &str, commit: &str, now: Instant) -> Duration {
+        let seen = self.0.entry(url.to_owned()).or_insert_with(|| (commit.to_owned(), now));
+        if seen.0 != commit {
+            *seen = (commit.to_owned(), now);
+        }
+        now.saturating_duration_since(seen.1)
+    }
+}
+
+/// O que o pull request já decidiu, com o detalhe para o aviso; `None`: os checks ainda rodam. `age`: há quanto o último commit está lá.
+fn pull_outcome(view: &PullView, age: Duration) -> Option<(WatchOutcome, String)> {
     if view.state == PublishedState::Closed {
         return Some((WatchOutcome::Cancelled, "O pull request foi fechado sem merge.".into()));
     }
@@ -113,7 +131,7 @@ fn pull_outcome(view: &PullView, waited: chrono::Duration) -> Option<(WatchOutco
         return None;
     }
     if checks.passed == 0 {
-        return (waited >= NO_CHECKS_AFTER).then(|| (WatchOutcome::Finished, "Nenhum check apareceu neste pull request.".into()));
+        return (age >= NO_CHECKS_AFTER).then(|| (WatchOutcome::Finished, "Nenhum check apareceu neste pull request.".into()));
     }
     Some((WatchOutcome::Finished, format!("Checks: {count}.")))
 }
@@ -325,7 +343,7 @@ impl Manager {
         let name = format!("{}#{} {}", link.full_repo(), link.number, view.title.as_deref().unwrap_or_default());
         let name = assistant::clip(name.trim(), MAX_TITLE);
         let target = super::workflows::run_id_of(&format!("pull:{}", url.to_lowercase()));
-        if let Some((outcome, detail)) = pull_outcome(&view, chrono::Duration::zero()) {
+        if let Some((outcome, detail)) = pull_outcome(&view, Duration::ZERO) {
             return Ok(Watching::Already(WatchItem {
                 watch: Uuid::nil(), target, title: name, outcome, service: false, workflow: false, pull: Some(url), status: None, summary: Some(detail),
             }));
@@ -345,7 +363,8 @@ impl Manager {
     pub async fn check_pull_watches(&self) -> Result<()> {
         let mgr = self.clone();
         let waited = super::blocking_op(move || Ok(mgr.inner.store.waited_pulls()?)).await?;
-        for (url, since) in waited.into_iter().take(MAX_PULLS) {
+        self.inner.bare_pulls.lock().unwrap().0.retain(|url, _| waited.contains(url));
+        for url in waited.into_iter().take(MAX_PULLS) {
             if self.stopping() {
                 return Ok(());
             }
@@ -358,7 +377,8 @@ impl Manager {
                     continue;
                 }
             };
-            let Some((outcome, detail)) = pull_outcome(&view, Utc::now() - since) else { continue };
+            let age = self.inner.bare_pulls.lock().unwrap().age(&url, &view.commit, Instant::now());
+            let Some((outcome, detail)) = pull_outcome(&view, age) else { continue };
             let mgr = self.clone();
             super::blocking_op(move || {
                 mgr.inner.store.pull_ended(&url, outcome, &detail)?;
@@ -788,6 +808,17 @@ mod tests {
         // Fora de qualquer projeto, só a mesma pasta.
         let loose = mgr.watch_scope(&task(&folder("fora"))).unwrap();
         assert!(loose.reaches(&task(&folder("fora"))) && !loose.reaches(&task(&folder("outra"))) && !loose.reaches(&task(&folder("app"))));
+    }
+
+    #[test]
+    fn o_prazo_sem_checks_conta_do_commit_e_um_envio_o_recomeca() {
+        let (mut bare, start) = (Bare::default(), Instant::now());
+        let after = |secs| start + Duration::from_secs(secs);
+        assert_eq!(bare.age("pr", "a", start), Duration::ZERO);
+        assert_eq!(bare.age("pr", "a", after(600)), Duration::from_secs(600));
+        assert_eq!(bare.age("pr", "b", after(601)), Duration::ZERO, "o commit novo ainda não tem check nenhum");
+        assert_eq!(bare.age("outro", "a", after(601)), Duration::ZERO);
+        assert!(bare.age("pr", "b", after(601 + 179)) < NO_CHECKS_AFTER && bare.age("pr", "b", after(601 + 180)) >= NO_CHECKS_AFTER);
     }
 
     #[test]

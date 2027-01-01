@@ -2,7 +2,7 @@
 //! A descoberta só lê fontes e manifestos e monta um comando go run com caminho relativo validado.
 
 use super::{
-    LanguageProfile, MANIFEST_DEPTH, PortMarker, ProjectFiles, ServiceSuggestion, SourceQuery,
+    BuildDir, DevCommand, DevCommands, LanguageProfile, MANIFEST_DEPTH, PortMarker, ProjectFiles, ServiceSuggestion, SourceQuery,
     StackFramePattern, SuggestContext, ancestors, detected, join, parent_dir, reported_path,
 };
 
@@ -19,6 +19,22 @@ impl LanguageProfile for GoProfile {
         const EMPTY: &str = "[no tests to run]";
         let ran = output.lines().any(|l| l.split_once('\t').is_some_and(|(head, rest)| head.trim_end() == "ok" && !rest.contains(EMPTY)));
         !ran && (output.contains("[no test files]") || output.contains(EMPTY))
+    }
+
+    /// O build fica no cache do Go, fora da worktree.
+    fn build_dirs(&self) -> &'static [BuildDir] {
+        &[]
+    }
+
+    fn generated_dirs(&self) -> &'static [&'static str] {
+        &["vendor"]
+    }
+
+    fn dev_commands(&self) -> DevCommands {
+        DevCommands {
+            test: &[DevCommand { programs: &["go"], args: &["test"] }],
+            build: &[DevCommand { programs: &["go"], args: &["build"] }],
+        }
     }
 
     fn id(&self) -> &'static str {

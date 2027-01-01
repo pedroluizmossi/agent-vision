@@ -1,3 +1,5 @@
+import commands from "@/bindings/dev-commands.json";
+
 export type LiveLine = { seq: number; at?: string; kind: "user" | "agent" | "tool" | "error" | "result" | "thinking"; text: string };
 
 /**
@@ -62,12 +64,28 @@ export function byStart<T extends { id: string; started_at: string | null }>(a: 
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
+/** Opções entre o programa e o subcomando, cada uma com o valor dela: `mvn -B -pl loja test`. Não passa para outro comando. O valor nunca começa como uma
+ * opção: se pudesse, cada opção entre aspas dobraria o tempo da busca. */
+const OPTIONS = String.raw`(?:[ \t]+['"]?[-+][^\s;&|]*(?:[ \t]+(?!['"]?[-+])[^\s;&|]+)?)*`;
+
+/** Acha um dos comandos que os perfis de linguagem do core reconhecem, em qualquer lugar do texto: depois de um `cd x &&`, num script. */
+function commandPattern(list: { programs: string[]; args: string[] }[]): RegExp {
+  const any = list.map(({ programs, args }) => {
+    const program = String.raw`(?:${programs.join("|")})(?:\.(?:bat|cmd|exe))?`;
+    return program + (args.length ? String.raw`${OPTIONS}[ \t]+${args.join(String.raw`[ \t]+`)}` : "");
+  });
+  return new RegExp(String.raw`\b(?:${any.join("|")})\b`, "i");
+}
+
+const TEST = commandPattern(commands.test);
+const BUILD = commandPattern(commands.build);
+
 export function toolAction(text: string) {
   const [name] = text.toLowerCase().split(/\s+/, 1);
   if (/^(bash|shell|exec|exec_command|run_command|command|terminal|powershell)$/.test(name)) {
-    if (/\b(?:vitest|pytest|jest|cargo test|(?:npm|pnpm|yarn) (?:run )?test)\b/i.test(text)) return "test";
+    if (TEST.test(text)) return "test";
     if (/\b(?:tsc|typecheck)\b/i.test(text)) return "types";
-    if (/\b(?:cargo|npm|pnpm|yarn) (?:run )?build\b/i.test(text)) return "build";
+    if (BUILD.test(text)) return "build";
     return "command";
   }
   if (/^(apply_patch|edit|write|multiedit|file_change|write_file)$/.test(name)) return "edit";

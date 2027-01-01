@@ -3,8 +3,8 @@
 //! # Regras
 //!
 //! - **Só dentro da worktree de uma tarefa, na pasta de worktrees do daemon.** Nunca na pasta do projeto.
-//! - **Só o que uma regra de [`RULES`] reconhece**, ignorado pelo git e sem nenhum arquivo rastreado. Nenhum link simbólico é seguido nem
-//!   apagado. `node_modules` fica de fora de propósito: ocupa pouco e precisa de rede para voltar.
+//! - **Só o que um perfil de linguagem reconhece** (`LanguageProfile::build_dirs`, ADR 0123), ignorado pelo git e sem nenhum arquivo
+//!   rastreado. Nenhum link simbólico é seguido nem apagado.
 //! - A tarefa precisa estar parada ([`Manager::parked`]) e o build, sem mudança no prazo: alguém pode compilar ali por fora.
 //! - **A worktree fica ocupada só enquanto a pasta muda de nome** para a lixeira ([`TRASH`]); apagar vem depois, antes da tarefa
 //!   seguinte. O que não muda de nome (no Windows, um arquivo aberto) fica como está.
@@ -21,6 +21,7 @@ use super::task_data::days_ago;
 use super::{Manager, ManagerError, Result};
 use crate::git::{self, GitError};
 use crate::model::{BuildCleanup, BuildReport, Task, TaskWorktree, WorktreeState};
+use crate::service_profiles::{BuildDir, Mark, PROFILES};
 
 /// Chave da tabela `settings`: os dias, com 0 para desligada. Ausente vale [`DEFAULT_DAYS`].
 const KEY: &str = "build_cleanup";
@@ -34,15 +35,11 @@ const MAX_DEPTH: usize = 6;
 /// Entradas somadas por build.
 const MAX_ENTRIES: usize = 2_000_000;
 
-/// Como reconhecer uma pasta de build.
-struct Rule {
-    dir: &'static str,
-    /// Um arquivo dentro dela e um ao lado.
-    inside: &'static str,
-    beside: &'static str,
+/// Um build achado, e até onde procurar uma mudança recente nele ([`BuildDir::depth`]).
+struct Build {
+    path: PathBuf,
+    depth: usize,
 }
-
-const RULES: [Rule; 1] = [Rule { dir: "target", inside: "CACHEDIR.TAG", beside: "Cargo.toml" }];
 
 fn is_file(path: &Path) -> bool {
     path.symlink_metadata().is_ok_and(|meta| meta.is_file())
@@ -52,8 +49,17 @@ fn is_dir(path: &Path) -> bool {
     path.symlink_metadata().is_ok_and(|meta| meta.is_dir())
 }
 
-/// As pastas de build da worktree em `root`.
-fn builds(root: &Path) -> std::result::Result<Vec<PathBuf>, GitError> {
+/// `name`, dentro de `parent`, é um build que `rule` reconhece.
+fn matches(rule: &BuildDir, parent: &Path, name: &str) -> bool {
+    let marked = |path: PathBuf| match rule.inside {
+        Mark::File(mark) => is_file(&path.join(mark)),
+        Mark::Dir(mark) => is_dir(&path.join(mark)),
+    };
+    rule.dir == name && marked(parent.join(name)) && is_file(&parent.join(rule.beside))
+}
+
+/// As pastas de build da worktree em `root`. A que mais de um perfil reconhece sai uma vez só.
+fn builds(root: &Path) -> std::result::Result<Vec<Build>, GitError> {
     let repo = git::include::open(root)?;
     let index = repo.index()?;
     let tracked = |dir: &str| index.iter().any(|entry| entry.path.starts_with(dir.as_bytes()));
@@ -69,20 +75,20 @@ fn builds(root: &Path) -> std::result::Result<Vec<PathBuf>, GitError> {
             }
             let (path, rel) = (entry.path(), format!("{prefix}{name}/"));
             if repo.is_path_ignored(&rel)? {
-                let known = RULES.iter().any(|rule| rule.dir == name && is_file(&path.join(rule.inside)) && is_file(&dir.join(rule.beside)));
-                if known && !tracked(&rel) {
-                    found.push(path);
+                let known = PROFILES.iter().flat_map(|p| p.build_dirs()).filter(|rule| matches(rule, &dir, &name)).map(|rule| rule.depth).max();
+                if let Some(depth) = known.filter(|_| !tracked(&rel)) {
+                    found.push(Build { path, depth });
                 }
             } else if depth < MAX_DEPTH && path.join(".git").symlink_metadata().is_err() {
                 stack.push((path, rel, depth + 1));
             }
         }
     }
-    found.sort();
+    found.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(found)
 }
 
-/// Algo em `dir`, até dois níveis abaixo, mudou depois de `since`.
+/// Algo em `dir`, até `levels` níveis abaixo, mudou depois de `since`.
 fn touched(dir: &Path, since: SystemTime, levels: usize) -> io::Result<bool> {
     let meta = dir.symlink_metadata()?;
     if meta.modified()? > since {
@@ -200,7 +206,7 @@ impl Manager {
             return Ok(None);
         }
         self.check_quiet(task, &found, since)?;
-        let sizes: Vec<u64> = found.iter().map(|dir| dir_size(dir, MAX_ENTRIES).0).collect();
+        let sizes: Vec<u64> = found.iter().map(|build| dir_size(&build.path, MAX_ENTRIES).0).collect();
         if dry_run {
             return Ok(Some(sizes.iter().sum()));
         }
@@ -214,7 +220,7 @@ impl Manager {
     }
 
     /// Com a worktree ocupada: confere de novo e tira os builds dela. Diz quais saíram.
-    fn trash_builds(&self, seen: &Task, held: &Task, found: &[PathBuf], since: SystemTime) -> Result<Vec<bool>> {
+    fn trash_builds(&self, seen: &Task, held: &Task, found: &[Build], since: SystemTime) -> Result<Vec<bool>> {
         if held.turns != seen.turns || held.worktree.as_ref().map(|w| &w.path) != seen.worktree.as_ref().map(|w| &w.path) {
             return Err(stays("a tarefa voltou a trabalhar"));
         }
@@ -225,16 +231,16 @@ impl Manager {
         {
             return Err(anyhow::Error::from(e).into());
         }
-        let moved: Vec<bool> = found.iter().map(|dir| is_dir(dir) && std::fs::rename(dir, trash.join(Uuid::new_v4().simple().to_string())).is_ok()).collect();
+        let moved: Vec<bool> = found.iter().map(|Build { path, .. }| is_dir(path) && std::fs::rename(path, trash.join(Uuid::new_v4().simple().to_string())).is_ok()).collect();
         if moved.contains(&true) { Ok(moved) } else { Err(stays("o build não saiu da worktree")) }
     }
 
-    fn check_quiet(&self, task: &Task, found: &[PathBuf], since: SystemTime) -> Result<()> {
+    fn check_quiet(&self, task: &Task, found: &[Build], since: SystemTime) -> Result<()> {
         if !self.parked(task)? {
             return Err(stays("algo ainda usa a worktree"));
         }
-        for dir in found {
-            if touched(dir, since, 2).map_err(anyhow::Error::from)? {
+        for build in found {
+            if touched(&build.path, since, build.depth).map_err(anyhow::Error::from)? {
                 return Err(stays("o build mudou há pouco"));
             }
         }
@@ -295,7 +301,7 @@ mod tests {
             let project = dir.path().join("app");
             std::fs::create_dir(&project).unwrap();
             let repo = git2::Repository::init(&project).unwrap();
-            for (file, text) in [(".gitignore", "target/\nnode_modules/\n/link\n"), ("Cargo.toml", "[workspace]"), ("crates/a/Cargo.toml", "[package]"), ("src/main.rs", "fn main() {}")] {
+            for (file, text) in [(".gitignore", "target/\nnode_modules/\nbuild/\ndist/\n.venv/\n/link\n"), ("Cargo.toml", "[workspace]"), ("crates/a/Cargo.toml", "[package]"), ("src/main.rs", "fn main() {}"), ("java/pom.xml", "<project/>"), ("java/loja/pom.xml", "<project/>")] {
                 put(&project.join(file), text);
             }
             let mut index = repo.index().unwrap();
@@ -328,6 +334,13 @@ mod tests {
             put(&target.join("debug/deps/app"), &"x".repeat(600));
             age(target, days);
         }
+    }
+
+    /// Um `target` do Maven de 1.000 bytes.
+    fn maven(target: &Path, days: u64) {
+        put(&target.join("maven-status/maven-compiler-plugin/compile/default-compile/inputFiles.lst"), &"x".repeat(400));
+        put(&target.join("classes/com/exemplo/loja/Pedido.class"), &"x".repeat(600));
+        age(target, days);
     }
 
     fn counts(report: BuildReport) -> (usize, u64, usize) {
@@ -379,6 +392,72 @@ mod tests {
         for kept in [plain.join("target"), lonely.join("src/target"), tracked.join("target"), shown.join("target")] {
             assert!(kept.join("debug/deps/app").is_file(), "{}", kept.display());
         }
+    }
+
+    #[tokio::test]
+    async fn o_target_do_maven_sai_uma_vez_so_e_o_que_parece_build_fica() {
+        let w = World::new();
+        let (_, path) = w.task("a", TaskStatus::Review, 9);
+        std::fs::remove_dir_all(path.join("target")).unwrap();
+        // Java e Spring reconhecem os dois módulos.
+        maven(&path.join("java/target"), 9);
+        maven(&path.join("java/loja/target"), 9);
+        // Sem `pom.xml` ao lado, sem `maven-status`, com um arquivo no lugar dela, e as pastas de outras linguagens.
+        maven(&path.join("src/target"), 9);
+        let (_, unmarked) = w.task("b", TaskStatus::Review, 9);
+        std::fs::remove_dir_all(unmarked.join("target")).unwrap();
+        put(&unmarked.join("java/target/classes/A.class"), "x");
+        put(&unmarked.join("java/loja/target/maven-status"), "x");
+        for dir in ["build", "dist", "node_modules", ".venv"] {
+            maven(&path.join("java").join(dir), 9);
+            put(&path.join("java").join(dir).join("CACHEDIR.TAG"), "x");
+        }
+        age(&path.join("java"), 9);
+        age(&unmarked.join("java"), 9);
+        let (_, tracked) = w.task("c", TaskStatus::Review, 9);
+        std::fs::remove_dir_all(tracked.join("target")).unwrap();
+        maven(&tracked.join("java/target"), 9);
+        let repo = git2::Repository::open(&tracked).unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_all(["java/target/classes"], git2::IndexAddOption::FORCE, None).unwrap();
+        index.write().unwrap();
+
+        assert_eq!(counts(w.mgr.clean_builds(1, true).unwrap()), (1, 2_000, 0), "cada pasta conta uma vez");
+        assert_eq!(counts(w.mgr.clean_builds(1, false).unwrap()), (1, 2_000, 0));
+        assert!(!path.join("java/target").exists() && !path.join("java/loja/target").exists());
+        for kept in ["src/target", "java/build", "java/dist", "java/node_modules", "java/.venv"] {
+            assert!(path.join(kept).join("classes/com/exemplo/loja/Pedido.class").is_file(), "{kept}");
+        }
+        assert!(unmarked.join("java/target/classes/A.class").is_file() && unmarked.join("java/loja/target/maven-status").is_file());
+        assert!(tracked.join("java/target/maven-status").is_dir());
+    }
+
+    #[tokio::test]
+    async fn uma_classe_recompilada_la_no_fundo_segura_o_target_do_maven() {
+        let w = World::new();
+        let (_, path) = w.task("a", TaskStatus::Review, 9);
+        std::fs::remove_dir_all(path.join("target")).unwrap();
+        maven(&path.join("java/target"), 9);
+        // No lugar, sem mudar a data de nenhuma pasta.
+        std::fs::write(path.join("java/target/classes/com/exemplo/loja/Pedido.class"), "nova").unwrap();
+        assert_eq!(counts(w.mgr.clean_builds(1, false).unwrap()), (0, 0, 1));
+        assert!(path.join("java/target/maven-status").is_dir());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn o_target_do_maven_com_link_no_lugar_da_pasta_ou_da_marca_fica() {
+        let w = World::new();
+        let outside = w.dir.path().join("de-fora/target");
+        maven(&outside, 9);
+        let (_, path) = w.task("a", TaskStatus::Review, 9);
+        std::fs::remove_dir_all(path.join("target")).unwrap();
+        std::os::unix::fs::symlink(&outside, path.join("java/target")).unwrap();
+        put(&path.join("java/loja/target/classes/A.class"), "x");
+        std::os::unix::fs::symlink(outside.join("maven-status"), path.join("java/loja/target/maven-status")).unwrap();
+        age(&path.join("java/loja/target"), 9);
+        assert_eq!(counts(w.mgr.clean_builds(0, false).unwrap()), (0, 0, 0));
+        assert!(path.join("java/loja/target/classes/A.class").is_file() && outside.join("maven-status").is_dir());
     }
 
     #[cfg(unix)]

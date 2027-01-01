@@ -4,7 +4,7 @@ title_en: Maintenance
 category: settings
 order: 40
 icon: Wrench
-keywords: [disco, espaço, worktree, target, build, disk, cleanup]
+keywords: [disco, espaço, worktree, target, build, cargo, maven, disk, cleanup]
 ---
 
 # Manutenção
@@ -52,7 +52,7 @@ Todas as condições estão em [Quando o pull request é mesclado](../../conceit
 
 ## Limpar o build das worktrees paradas
 
-**Build das worktrees paradas** apaga a pasta `target` do Cargo nas worktrees das tarefas paradas. O código e o histórico não mudam.
+**Build das worktrees paradas** apaga a pasta `target` do Cargo e a do Maven nas worktrees das tarefas paradas. O código e o histórico não mudam.
 **O próximo build recomeça do zero.**
 
 - **Limpar sozinho** nasce em 7 dias. Escolha 1, 3, 7 ou 30 dias, ou desligue. O daemon passa de hora em hora.
@@ -62,8 +62,13 @@ Todas as condições estão em [Quando o pull request é mesclado](../../conceit
 A tarefa precisa estar parada nesse prazo, também sem mensagem na fila, pergunta aberta, subtarefa, serviço ou terminal na pasta, e o `target` não pode
 ter mudado nele. Com **Todas as paradas**, ele precisa estar quieto há 10 minutos. As que ficam por isso aparecem como puladas.
 
-Só sai o `target` que o Cargo marcou (com `CACHEDIR.TAG`), ao lado de um `Cargo.toml`, ignorado pelo Git e sem arquivo versionado. Links simbólicos,
-`node_modules` e a pasta do projeto nunca são tocados. O tamanho soma os arquivos, e os que o Cargo liga em dois lugares contam duas vezes.
+Só sai o `target` que a própria ferramenta marcou, ignorado pelo Git e sem arquivo versionado:
+
+- **Cargo:** com `CACHEDIR.TAG` dentro e um `Cargo.toml` ao lado.
+- **Maven:** com a pasta `maven-status` dentro e um `pom.xml` ao lado.
+
+O `build` do Gradle, o `node_modules`, links simbólicos e a pasta do projeto nunca são tocados. O motivo de cada linguagem está em
+[Suporte por linguagem](../../referencia/suporte-por-linguagem.md). O tamanho soma os arquivos, e os que o Cargo liga em dois lugares contam duas vezes.
 
 ## Presets, bots e configurações
 

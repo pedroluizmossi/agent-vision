@@ -22,8 +22,11 @@
 
 use std::collections::HashMap;
 
+use super::java::{
+    MAVEN_CLEAN_COMPILE, MAVEN_CLEAN_PACKAGE, MAVEN_CLEAN_TEST, MAVEN_COMPILE, MAVEN_PACKAGE, MAVEN_TEST,
+};
 use super::{
-    LanguageProfile, MAX_NAME, PortMarker, ProjectFiles, ServiceSuggestion, SourceQuery, StackFramePattern, SuggestContext, ancestors,
+    BuildDir, DevCommand, DevCommands, LanguageProfile, MAX_NAME, PortMarker, ProjectFiles, ServiceSuggestion, SourceQuery, StackFramePattern, SuggestContext, ancestors,
     join, parent_dir,
 };
 use crate::model::ServiceInput;
@@ -120,6 +123,44 @@ impl LanguageProfile for SpringProfile {
 
     fn log_lines(&self) -> &'static [&'static str] {
         super::java::LOG_LINES
+    }
+
+    /// Nenhuma própria: um projeto Maven usa a do perfil `java`.
+    fn test_suite(&self) -> Option<(&'static str, &'static [&'static str])> {
+        None
+    }
+
+    fn no_tests(&self, _output: &str) -> bool {
+        false
+    }
+
+    /// Só o Maven. O `build` do Gradle não tem uma marca que só ele grave.
+    fn build_dirs(&self) -> &'static [BuildDir] {
+        super::java::BUILD_DIRS
+    }
+
+    fn generated_dirs(&self) -> &'static [&'static str] {
+        &["target", "build", "out"]
+    }
+
+    fn dev_commands(&self) -> DevCommands {
+        const GRADLE: &[&str] = &["gradle", "gradlew"];
+        DevCommands {
+            test: &[
+                MAVEN_TEST,
+                MAVEN_CLEAN_TEST,
+                DevCommand { programs: GRADLE, args: &["test"] },
+                DevCommand { programs: GRADLE, args: &["clean", "test"] },
+            ],
+            build: &[
+                MAVEN_PACKAGE,
+                MAVEN_COMPILE,
+                MAVEN_CLEAN_PACKAGE,
+                MAVEN_CLEAN_COMPILE,
+                DevCommand { programs: GRADLE, args: &["build"] },
+                DevCommand { programs: GRADLE, args: &["clean", "build"] },
+            ],
+        }
     }
 
     fn source_path(&self, symbol: &str, file: &str) -> Option<SourceQuery> {

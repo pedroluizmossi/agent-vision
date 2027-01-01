@@ -27,7 +27,8 @@ sobrou trabalho local. O motivo continua certo. O que dá para conferir é outra
    O provedor ganha `state` em `pulls/find`.
 6. **O que sobrou é dito.** Com um pull request mesclado e commits ou arquivos fora dele, a tarefa mostra quantos, e a pessoa decide.
 7. **Passo de workflow e entrega de plano ficam de fora:** têm o próprio fechamento.
-8. **O build das worktrees paradas é apagado** (`manager/build_cleanup.rs`), por uma tabela de regras que hoje só tem o `target` do Cargo. A pasta muda de
+8. **O build das worktrees paradas é apagado** (`manager/build_cleanup.rs`), pelas regras dos
+   [perfis de linguagem](0123-perfil-de-linguagem.md): o `target` do Cargo e o do Maven. A pasta muda de
    nome para uma lixeira com a worktree ocupada e é apagada depois, sem prender a tarefa. A lixeira esvazia antes da tarefa seguinte, e o que
    sobra se o daemon fechar sai na subida.
 9. **As duas opções nascem ligadas**, o build com prazo de 7 dias. O encerramento só apaga o que já foi entregue, e o build volta com um comando.
@@ -47,4 +48,4 @@ sobrou trabalho local. O motivo continua certo. O que dá para conferir é outra
 - Se o serviço acrescentou um commit que não foi trazido para cá (**Update branch**), não há como comparar, e a worktree fica.
 - Depois de encerrada, o diff da tarefa depende do commit que ficou sem branch. Quando o git o recolher, o diff deixa de abrir.
 - O primeiro build depois da limpeza recomeça do zero.
-- Uma pasta de build nova entra em `RULES`, com um arquivo dentro e um ao lado que a identifiquem.
+- Uma pasta de build nova entra no perfil da linguagem, com uma marca dentro e um manifesto ao lado que a identifiquem.

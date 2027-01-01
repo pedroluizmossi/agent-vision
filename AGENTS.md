@@ -132,5 +132,6 @@ cd app && pnpm typecheck       # tsc -b (pnpm build também roda)
   - `cargo test -p av referencia_da_cli_em_dia` (`docs/referencia/cli.md`)
   - `cargo test -p av-core referencia_mcp_em_dia` (`docs/referencia/mcp.md`)
   - `cargo test -p av-core matriz_em_dia` (`docs/referencia/paridade-entre-clis.md`)
+  - `cargo test -p av-core suporte_em_dia` (`docs/referencia/suporte-por-linguagem.md`)
   - `pnpm vitest run src/docs-atalhos.test.ts` em `app/` (`docs/referencia/atalhos.md`)
   Commite o resultado. O `README.md` fica curto (o que é, começo rápido e links).

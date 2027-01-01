@@ -509,15 +509,10 @@ impl Manager {
     }
 }
 
-/// O Rust não tem perfil de serviço; as outras suítes vêm dos perfis ([`crate::service_profiles::PROFILES`]), e o
-/// nome é o `id` do perfil.
-const CARGO: (&str, &str, &[&str]) = ("cargo", "cargo", &["test", "--locked"]);
-
-/// As suítes fixas, na ordem em que as telas as oferecem: a do Rust e as dos perfis de serviço.
+/// As suítes fixas, na ordem em que as telas as oferecem, que é a dos perfis ([`crate::service_profiles::PROFILES`]). O nome é o
+/// `id` do perfil.
 fn suites() -> impl Iterator<Item = (&'static str, &'static str, &'static [&'static str])> {
-    std::iter::once(CARGO).chain(
-        crate::service_profiles::PROFILES.iter().filter_map(|p| p.test_suite().map(|(program, args)| (p.id(), program, args))),
-    )
+    crate::service_profiles::PROFILES.iter().filter_map(|p| p.test_suite().map(|(program, args)| (p.id(), program, args)))
 }
 
 // O nome é o identificador autorizado pelo usuário, nunca um comando vindo do modelo.
@@ -525,23 +520,35 @@ pub(super) fn suite(name: &str) -> Option<(&'static str, &'static [&'static str]
     suites().find(|(id, ..)| *id == name).map(|(_, program, args)| (program, args))
 }
 
-// Drena as duas saídas sem crescer com o log. Só o retorno da ferramenta leva o diagnóstico.
-async fn tail(mut pipe: impl tokio::io::AsyncRead + Unpin) -> String {
+/// Fim de cada saída que o perfil lê para saber se algum teste rodou: num workspace, os crates sem teste podem vir todos no fim.
+const READ: usize = 256 * 1024;
+/// Fim de cada saída que entra no diagnóstico.
+const SHOWN: usize = 4096;
+
+// Drena a saída sem crescer com o log: fica com pelo menos os últimos [`READ`] bytes.
+async fn tail(mut pipe: impl tokio::io::AsyncRead + Unpin) -> Vec<u8> {
     use tokio::io::AsyncReadExt;
     let mut bytes = Vec::new();
     let mut buf = [0; 4096];
     while let Ok(n @ 1..) = pipe.read(&mut buf).await {
         bytes.extend_from_slice(&buf[..n]);
-        bytes.drain(..bytes.len().saturating_sub(4096));
+        if bytes.len() > 2 * READ {
+            bytes.drain(..bytes.len() - READ);
+        }
     }
-    crate::redaction::redact(&String::from_utf8_lossy(&bytes))
+    bytes
+}
+
+/// O fim de uma saída para o diagnóstico. Só o retorno da ferramenta o leva.
+fn shown(bytes: &[u8]) -> String {
+    crate::redaction::redact(&String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(SHOWN)..]))
 }
 
 /// A suíte que confere as entregas de um projeto: um dos comandos fixos ou o comando que o usuário
 /// escreveu ([`crate::Project::check_command`]). Nunca vem do modelo.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ProjectCheck {
-    /// `cargo`, o `id` de um perfil de serviço com suíte (`python`, `go`, `node`, `java`) ou `custom`.
+    /// O `id` de um perfil de linguagem com suíte (`cargo`, `java`, `node`, `python`, `go`) ou `custom`.
     pub name: String,
     /// O comando por extenso: o que aparece nas telas e o que identifica a prova.
     pub command: String,
@@ -842,15 +849,15 @@ impl Manager {
                 }
             }
         };
-        let (status, diagnostics) = match result {
-            Some((status, out, err)) => (
-                Some(status.map_err(anyhow::Error::from)?),
-                format!("{out}\n{err}"),
-            ),
-            None => (None, "verificação interrompida ou prazo esgotado".into()),
+        let (status, diagnostics, empty) = match result {
+            Some((status, out, err)) => {
+                let output = format!("{}\n{}", String::from_utf8_lossy(&out), String::from_utf8_lossy(&err));
+                // Quem sabe ler "nenhum teste" é o perfil da suíte; a `custom` não tem essa leitura.
+                let empty = crate::service_profiles::profile(&suite.name).is_some_and(|p| p.no_tests(&output));
+                (Some(status.map_err(anyhow::Error::from)?), format!("{}\n{}", shown(&out), shown(&err)), empty)
+            }
+            None => (None, "verificação interrompida ou prazo esgotado".into(), false),
         };
-        // Quem sabe ler "nenhum teste" é o perfil da suíte; `cargo` e `custom` não têm essa leitura.
-        let empty = crate::service_profiles::profile(&suite.name).is_some_and(|p| p.no_tests(&diagnostics));
         Ok(SuiteRun { passed: !empty && status.is_some_and(|s| s.success()), code: status.and_then(|s| s.code()), diagnostics })
     }
 
@@ -939,6 +946,7 @@ mod tests {
     #[test]
     fn as_suites_fixas_vem_dos_perfis_e_mantem_os_nomes_gravados() {
         let names: Vec<&str> = suites().map(|(name, ..)| name).collect();
+        assert_eq!(names, ["cargo", "java", "node", "python", "go"], "a ordem das telas");
         // Os nomes que os projetos já guardam continuam valendo, com os mesmos comandos.
         for (name, command) in [
             ("cargo", "cargo test --locked"),
@@ -950,9 +958,7 @@ mod tests {
             assert_eq!(format!("{program} {}", args.join(" ")), command);
         }
         assert!(suite("python").is_some_and(|(_, args)| args == ["-I", "-B", "-m", "unittest", "discover"]));
-        // Todo nome além do `cargo` é o `id` de um perfil, sem repetir; perfil sem suíte (Spring) fica de fora.
-        assert!(names.iter().filter(|n| **n != "cargo").all(|n| crate::service_profiles::profile(n).is_some()));
-        assert_eq!(names.len(), names.iter().collect::<std::collections::HashSet<_>>().len());
+        // Perfil sem suíte (Spring) fica de fora.
         assert!(suite(CUSTOM).is_none() && suite("java-spring").is_none());
     }
 
@@ -967,6 +973,17 @@ mod tests {
         assert!(empty("java", "[INFO] No tests to run."));
         assert!(empty("java", "[INFO] Tests run: 0, Failures: 0, Errors: 0, Skipped: 0"));
         assert!(!empty("java", "[INFO] Tests run: 0, Failures: 0\n[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0"));
-        assert!(!empty("cargo", "running 0 tests"));
+        assert!(empty("cargo", "running 0 tests"));
+    }
+
+    #[tokio::test]
+    async fn os_crates_vazios_no_fim_nao_escondem_o_que_rodou() {
+        let block = |n: usize| format!("running {n} tests\n\ntest result: ok. {n} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n");
+        let output = block(3) + &block(0).repeat(200);
+        let kept = tail(output.as_bytes()).await;
+        let cargo = crate::service_profiles::profile("cargo").unwrap();
+        assert!(!cargo.no_tests(&String::from_utf8_lossy(&kept)));
+        assert_eq!(shown(&kept).len(), SHOWN, "o diagnóstico continua curto");
+        assert!(tail(&vec![b'x'; 5 * READ][..]).await.len() <= 2 * READ);
     }
 }
