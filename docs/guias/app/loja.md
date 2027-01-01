@@ -11,20 +11,21 @@ routes: ["/store"]
 
 # Loja
 
-A **Loja** (`#/store`, no cabeçalho) traz novidades para o agent-vision sem esperar uma versão nova do app. Ela tem oito tipos de pacote:
+A **Loja** (`#/store`, no cabeçalho) traz novidades para o agent-vision sem esperar uma versão nova do app. Ela tem nove tipos de pacote:
 
 | Tipo | O que muda | Onde você vê |
 | --- | --- | --- |
 | **Tema** | as cores do app, no modo claro e no escuro. Fontes, cantos e formas continuam como você escolheu | no app inteiro |
 | **Visual do Mundo** | as ilhas, as construções, o barco e o céu | no [Mundo](ao-vivo.md#mundo), na tela Ao vivo |
 | **Mascote** | o [companheiro do campo](tarefa.md#companheiro-no-campo) e os agents do Mundo | nas conversas e no Mundo |
+| **Ícone do app** | o ícone do cabeçalho, da janela e da bandeja. O do menu de aplicativos não muda | no app inteiro |
 | **Plugin** | acrescenta telas, ferramentas para os agents e outros recursos | depende do plugin; veja [Plugins](../plugins.md) |
 | **Servidor MCP** | dá aos agents as ferramentas de um serviço, como a documentação de bibliotecas do Context7 | em [Conexões](../conexoes.md) |
 | **Skill** | ensina os agents a fazer algo | na [biblioteca de skills](../conexoes.md#skills) |
 | **Preset** | um agent pronto para um tipo de trabalho | em [Presets](../presets-e-modelos.md) |
 | **Workflow** | uma sequência de passos com agents | em [Workflows](workflows.md) |
 
-Os três primeiros só mudam a aparência e não executam nada. O plugin é um programa, e por isso tem [regras próprias](#plugins). Os quatro últimos mudam o que
+Os quatro primeiros só mudam a aparência e não executam nada. O plugin é um programa, e por isso tem [regras próprias](#plugins). Os quatro últimos mudam o que
 os agents fazem, e você [lê antes de instalar](#servidores-mcp-skills-presets-e-workflows).
 
 ## Achar o que serve para você
@@ -50,7 +51,7 @@ Uma coleção junta pacotes que funcionam bem juntos, como o **Kit de revisão**
    skill vale. Dá para deixar para depois.
 
 Se um não entrar, os outros ficam, e o botão tenta de novo só os que faltam. Uma coleção que só muda a aparência tem **Experimentar** no lugar de **Instalar**, e mostra tudo
-junto no app.
+junto no app. Se os pacotes são alternativas, como vários ícones, ela instala todos de uma vez, e você escolhe qual usar.
 
 Depois de instalada, a coleção não prende nada: cada pacote se atualiza e se remove sozinho.
 
@@ -110,16 +111,17 @@ ferramenta ou passou a tratar outra como leitura, ele volta desligado, para voc�
 ## O que está instalado
 
 **Instalados** lista o que está neste computador, com ou sem internet. **Usar** troca para o pacote, e a lixeira remove. Se ele estiver em
-uso, o app volta ao padrão: o tema Carbono, o visual Ilha ou nenhum companheiro.
+uso, o app volta ao padrão: o tema Carbono, o visual Ilha, nenhum companheiro ou a coruja do agent-vision.
 
 O que você instala aparece também junto das opções do app: os temas em **Configurações → Aparência → Tema e cor**, os visuais em **Visual do
 Mundo e do companheiro** e os mascotes em **Companheiro no campo da conversa** e **Mascote de cada CLI**. Ali dá para usar um mascote numa
-CLI só.
+CLI só. Os ícones ficam em **Ícone do app**, junto dos temas. Um ícone pode vir com um tema que combina com ele: **Usar**, na Loja, põe os dois, e em
+Configurações o botão **Usar também o tema** aparece ao escolher o ícone.
 
 ### Versões novas
 
 Um ponto no botão da Loja, no cabeçalho, avisa que há versão nova de algo que você instalou, e **Atualizar** aparece em **Instalados**. Em
-**Configurações → Extensões → Loja**, você desliga essa procura ou liga a atualização automática, que vale só para temas, visuais e mascotes.
+**Configurações → Extensões → Loja**, você desliga essa procura ou liga a atualização automática, que vale só para temas, visuais, mascotes e ícones.
 
 ## Quando algo não dá certo
 

@@ -4,8 +4,8 @@ Como criar um visual novo para o [Mundo](../guias/app/ao-vivo.md#mundo), do Ao v
 `skin.json`, sem código. O app acha a pasta sozinho e a oferece nas opções.
 
 Para publicar sem esperar uma versão do app, ponha o pacote na [Loja](../guias/app/loja.md): o `skin.json` é o mesmo, com as regras do
-[formato da loja](https://github.com/pedroluizmossi/agent-vision-store/blob/main/docs/formato.md). Um mascote da loja é um arquivo só dele, com
-uma folha de gestos, e não precisa dos passos de [Criar um mascote](#criar-um-mascote).
+[formato da loja](https://github.com/pedroluizmossi/agent-vision-store/blob/main/docs/formato.md). Um mascote é sempre da loja; veja
+[Criar um mascote](#criar-um-mascote).
 
 ## Quem cuida de quê
 
@@ -61,7 +61,7 @@ As medidas são em pontos da arte, a partir do canto de cima à esquerda. O tipo
 | `home` | o terreno do usuário, com os lugares de `house`, `mill` e `tower` |
 | `terrains` | os terrenos das equipes, do menor para o maior |
 | `pieces` | `house`, `tower`, `mill`, `cloud`, `flag`, `crates`, `tent`, `boat` e `mail` |
-| `mascots` | os mascotes do pacote; o que faltar é o do companheiro, em SVG |
+| `mascots` | a coruja neste visual; sem ela, vale a do companheiro, em SVG |
 
 Toda arte é um SVG ou PNG da pasta e aceita:
 
@@ -79,20 +79,20 @@ luz, e o barco, **`seats`**.
 
 ## Mascotes
 
-Sem `mascots`, o pacote usa os mascotes do companheiro, em SVG. Os próprios vêm em `art`, com um arquivo para cada mascote
-(`"cat": "mascot-cat.png"`): dá para trazer só alguns. Cada arquivo tem os gestos em fila, na ordem de `moods`, com os quadros de
-cada gesto juntos. O gesto que o arquivo não traz usa o desenho do companheiro.
+O app traz um mascote só, a coruja, para o Mundo e o companheiro funcionarem sem internet. Os outros são pacotes da loja, cada um com a
+própria folha de gestos. Mascote novo vai para lá, e não para cá.
 
-Na imagem, a cor da CLI é a de **Um por CLI**: com um mascote fixo para todas, quem diz qual é a CLI é o texto que aparece ao
-passar o mouse. O mesmo vale para o mascote trocado em **Mascote de cada CLI**.
+Num pacote do app, `mascots` traz a coruja naquele visual (`"owl": "mascot-owl.png"`): os gestos em fila, na ordem de `moods`, com os
+quadros de cada gesto juntos. Sem `mascots`, ou no gesto que o arquivo não traz, vale o desenho do companheiro, em SVG. Na imagem, a cor da CLI não aparece:
+quem diz qual é ela é o texto que surge ao passar o mouse.
 
 ### Criar um mascote
 
-Um mascote novo aparece nos dois visuais, então são dois desenhos. Os gestos já existem: você desenha só o corpo.
+Os gestos já existem no app (`components/companion/poses.tsx`): você desenha só o corpo, no agent-vision-store. Só **descansando** é obrigatório, mas o gerador
+faz os doze.
 
-1. Em `app/src/lib/user-settings.ts`, ponha o id em `MASCOTS`. O typecheck passa a apontar o que falta.
-2. Em `app/src/components/companion/mascots.tsx`, desenhe o corpo em SVG e diga os encaixes. O desenho ocupa de 0 a 64 na largura, com
-   os pés perto de 82 na altura:
+1. Crie `fontes/<nome>.mjs`, com os campos de `Body` (`app/src/components/companion/mascots.tsx`). O desenho ocupa de 0 a 64 na largura, com os pés perto de 82 na
+   altura:
 
    | Campo | O que é |
    | --- | --- |
@@ -100,15 +100,11 @@ Um mascote novo aparece nos dois visuais, então são dois desenhos. Os gestos j
    | `eyes`, `mouth` | o centro de cada olho e da boca; `mouth` é `null` se o desenho já tem uma, como o bico da coruja |
    | `shoulders` | de onde saem os braços |
    | `limb` | a cor e a grossura do braço, e a cor da mão |
+   | `css` | opcional: as cores do rosto |
 
-   Pinte um enfeite com `var(--brand)`: é a cor da CLI. Confira se ele não some no pelo com as quatro cores.
-3. Em `app/src/locales/foundation.ts`, dê o nome dele em inglês e em português, em `settings.companion.<id>`.
-4. Abra `http://localhost:1420/skins.html` e olhe os doze gestos, de dia e de noite. Braço solto ou boca fora do lugar é encaixe errado.
-5. Para a Pixel art, o corpo é um modelo no gerador do Parkoon. Sem ele, o app mostra ali o desenho em SVG, e nada quebra.
-6. Atualize a lista de mascotes no [guia da tarefa](../guias/app/tarefa.md#companheiro-no-campo) e nas
-   [configurações do app](../referencia/configuracoes-do-app.md), e rode `pnpm vitest run src/lib/companion.test.ts src/lib/skins.test.ts`.
-
-Para ele representar uma CLI por padrão, mude `CLI_MASCOT`, em `app/src/lib/companion.ts`.
+2. Rode `node fontes/mascote.mjs <nome> <pasta do agent-vision>`. Ele grava a folha e o `mascot.json` no pacote. Olhe os doze gestos na imagem: braço solto ou boca fora do
+   lugar é encaixe errado.
+3. Siga o [formato da loja](https://github.com/pedroluizmossi/agent-vision-store/blob/main/docs/formato.md) para o resto do pacote.
 
 ## De onde vem a Ilha
 

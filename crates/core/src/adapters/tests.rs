@@ -123,6 +123,7 @@ pub(crate) mod tests {
 
     pub(crate) fn spec(agent: AgentKind) -> TaskSpec {
         TaskSpec {
+            base_branch: None,
             shared_dirs: Vec::new(),
             panels: false,
             agent,

@@ -240,7 +240,7 @@ mod tests {
     }
 
     fn user(text: &str) -> EventKind {
-        EventKind::UserMessage { text: text.into(), attachments: Vec::new(), message_id: None, from: None, author: None }
+        EventKind::UserMessage { text: text.into(), attachments: Vec::new(), message_id: None, from: None, author: None, by_tool: false }
     }
 
     #[test]

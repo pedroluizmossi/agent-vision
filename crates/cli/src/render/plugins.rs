@@ -101,6 +101,7 @@ fn capability_text(name: &str) -> &str {
         "code_insights" => "análise do código",
         "account" => "teste de conexão",
         "models" => "benchmarks e preços de modelos",
+        "speech" => "reconhecimento de fala",
         other => other,
     }
 }
@@ -145,6 +146,14 @@ pub fn plugin_permissions_for_host(m: &crate::plugin::ManifestView, changes: &[S
             "Atenção: este plugin pode executar código. As tarefas que ele cria rodam agents fora do sandbox, com até \"{}\".\n",
             plugin_autonomy_text(p.max_autonomy.as_deref().unwrap_or("read_only"))
         ));
+    }
+    if !m.secrets.is_empty() {
+        let list: Vec<&str> = m.secrets.iter().map(|s| s.label.as_str()).collect();
+        out.push_str(&format!("Segredos que você preenche, só para ele: {}\n", list.join(", ")));
+    }
+    if !m.http.is_empty() {
+        let list: Vec<&str> = m.http.iter().map(|s| s.host.as_str()).collect();
+        out.push_str(&format!("Sites que o agent-vision chama por ele: {}\n", list.join(", ")));
     }
     let c = &m.contributes;
     let mut offers = Vec::new();

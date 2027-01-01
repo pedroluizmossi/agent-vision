@@ -109,6 +109,26 @@ export function useSavePluginConfig(id: string) {
   });
 }
 
+/** Os segredos obrigatórios que o usuário ainda não preencheu: sem eles o plugin não abre. */
+export function missingPluginSecrets(plugin: PluginInfo) {
+  return (plugin.manifest?.secrets ?? []).filter((s) => s.required && !plugin.filled_secrets?.includes(s.name));
+}
+
+/** Grava (`value`) ou apaga o segredo de um plugin. O valor só vai: a mutação não o guarda depois de terminar. */
+export function usePluginSecret(id: string) {
+  const update = useListUpdate();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ name, value }: { name: string; value?: string }) =>
+      value === undefined ? api.deletePluginSecret(id, name) : api.setPluginSecret(id, name, value),
+    gcTime: 0,
+    onSuccess: (plugin) => {
+      update(plugin);
+      invalidatePluginSurfaces(qc, id);
+    },
+  });
+}
+
 export function usePluginLogs(id: string, enabled: boolean) {
   return useQuery({
     queryKey: [...KEY, id, "logs"],

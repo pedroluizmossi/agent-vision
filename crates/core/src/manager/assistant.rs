@@ -90,6 +90,10 @@ fn message_delivery(task: &Task, queued: Option<&QueuedMessage>) -> (&'static st
         Some(item) if item.at_turn_end || task.status != TaskStatus::Running => {
             ("queued", "ainda não foi lida: está na fila e abre outro turno quando o de agora acabar bem")
         }
+        // Depois de uma falha a fila espera o usuário (`Runner::pull_queue`).
+        Some(_) if task.waiting == Some(WaitReason::Background) && task.failure.is_some() => {
+            ("queued", "ainda não foi lida: a última resposta da tarefa falhou, e a mensagem espera na fila até o usuário retomar a conversa")
+        }
         Some(_) if task.waiting == Some(WaitReason::Background) => {
             ("enters_turn", "o agent só espera um comando em segundo plano: lê a mensagem em seguida, e o comando continua")
         }

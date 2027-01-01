@@ -389,6 +389,163 @@ done"#;
     d.hosts.shutdown().await;
 }
 
+/// O segredo que o plugin declara (ADR 0118): o usuário preenche, só ele recebe, na variável dele, e o daemon o põe no site que o
+/// manifesto liga a ele. Outro plugin com o mesmo nome de segredo não o vê, e ninguém o lê no argv, no log nem na API.
+#[tokio::test]
+async fn segredo_declarado_chega_so_ao_plugin_que_o_declarou() {
+    if !sandbox_ready() { return; }
+    const VALUE: &str = "valor-do-dono-1234";
+    let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = sent.clone();
+    let http: crate::plugins::http::Sender = Arc::new(move |call| {
+        let key = call.headers.iter().find(|(name, _)| name == "x-api-key").map(|(_, v)| v.to_str().unwrap().to_owned());
+        assert!(!call.trusted_host, "o site do manifesto não alcança a rede interna");
+        seen.lock().unwrap().push((call.url.to_string(), key));
+        Box::pin(async { Ok(crate::plugins::http::Answer { status: 200, body: b"ok".to_vec(), ..Default::default() }) })
+    });
+    let d = Daemon::new(HostOptions { timings: fast(), http, ..HostOptions::default() });
+    let script = r#"
+while IFS= read -r line; do
+  case "$line" in
+    *initialize*)
+      echo "tamanho ${#AV_PLUGIN_CHAVE} nomes $(env | cut -d= -f1 | grep -v '^_$' | sort | tr '\n' ' ')" >&2;
+      echo "valor $AV_PLUGIN_CHAVE" >&2;
+      echo '{"jsonrpc":"2.0","id":1,"result":{}}';
+      echo '{"jsonrpc":"2.0","id":71,"method":"http/request","params":{"method":"GET","url":"https://api.dono.com/x"}}' ;;
+    *shutdown*) exit ;;
+  esac;
+done"#;
+    let script = script.lines().map(str::trim).collect::<Vec<_>>().join(" ");
+    let secrets = "[[secrets]]\nname = \"CHAVE\"\nlabel = \"Chave da API\"\n";
+    let site = "[[http]]\nhost = \"api.dono.com\"\nsecret = \"CHAVE\"\nscheme = { header = \"x-api-key\" }\n";
+    d.install("dono", &(manifesto_sh("dono", &script) + secrets + site), None);
+    d.install("outro", &(manifesto_sh("outro", &script) + secrets), None);
+    d.install("curioso", &manifesto_sh("curioso", &script), None);
+    for id in ["dono", "outro", "curioso"] {
+        d.enable(id).await;
+    }
+    // Sem o valor, não abre, e o motivo diz o que preencher.
+    let blocked = d.wait_runtime("dono", 10, |r| matches!(r, Some(Runtime::Blocked { .. }))).await;
+    assert!(format!("{blocked:?}").contains("falta preencher Chave da API"), "{blocked:?}");
+
+    let put = async |id: &str, name: &str, value: &str| d.call(Method::PUT, &format!("/api/plugins/{id}/secrets/{name}"), Some(json!({ "value": value }))).await;
+    assert_eq!(put("curioso", "CHAVE", "x").await.0, 400, "só o que o manifesto declara");
+    assert_eq!(put("dono", "OUTRA", "x").await.0, 400);
+    let (code, body) = put("dono", "CHAVE", "valor-do-dono\n1234").await;
+    assert!(code == 400 && !body.to_string().contains("valor-do-dono"), "{body}");
+    let (code, info) = put("dono", "CHAVE", &format!(" {VALUE}\n")).await;
+    assert_eq!((code, &info["filled_secrets"]), (200, &json!(["CHAVE"])), "{info}");
+    assert!(!info.to_string().contains(VALUE));
+
+    d.wait_runtime("dono", 10, running).await;
+    d.wait_log("dono", 10, |line| line.contains(&format!("tamanho {} ", VALUE.len()))).await;
+    assert!(!alive(VALUE), "o valor apareceu na lista de processos");
+    d.wait_log("dono", 10, |line| line.contains("valor ")).await;
+    let log = d.log("dono").join("\n");
+    assert!(!log.contains(VALUE), "{log}");
+    // O ambiente do daemon não entra junto.
+    let names = log.split("nomes ").nth(1).unwrap().lines().next().unwrap();
+    assert!(names.contains("AV_PLUGIN_CHAVE") && names.split_whitespace().all(|n| n.starts_with("AV_PLUGIN_") || ["HOME", "LANG", "PATH", "PWD", "SHLVL", "OLDPWD", "TMPDIR", "TZ", "LC_ALL"].contains(&n)), "{names}");
+    until("o pedido ao site do manifesto", || !sent.lock().unwrap().is_empty()).await;
+    assert_eq!(sent.lock().unwrap()[0], ("https://api.dono.com/x".to_owned(), Some(VALUE.to_owned())));
+
+    // Os outros: um continua sem o dele, o outro roda sem variável nenhuma e sem o site.
+    assert!(matches!(d.hosts.runtime("outro"), Some(Runtime::Blocked { .. })));
+    d.wait_log("curioso", 10, |line| line.contains("tamanho 0 ")).await;
+    assert_eq!(sent.lock().unwrap().len(), 1);
+    // Nem o Cofre o lista, nem uma credencial consegue citá-lo.
+    let (_, vault) = d.call(Method::GET, "/api/vault", None).await;
+    assert!(!vault.to_string().contains("CHAVE"), "{vault}");
+    let steal = json!({ "credentials": { "chave": { "from": "vault", "name": "plugin.dono.CHAVE" } } });
+    assert_ne!(d.call(Method::PUT, "/api/plugins/curioso/extensions", Some(steal)).await.0, 200);
+
+    // Apagar para o plugin; remover a pasta leva o valor do chaveiro.
+    let (code, info) = d.call(Method::DELETE, "/api/plugins/dono/secrets/CHAVE", None).await;
+    assert!(code == 200 && info["filled_secrets"].is_null(), "{info}");
+    d.wait_runtime("dono", 10, |r| matches!(r, Some(Runtime::Blocked { .. }))).await;
+    put("dono", "CHAVE", VALUE).await;
+    d.wait_runtime("dono", 10, running).await;
+    d.disable("dono").await;
+    std::fs::remove_dir_all(d.root.join("plugins/dono")).unwrap();
+    assert_eq!(d.call(Method::DELETE, "/api/plugins/dono/secrets", None).await.0, 204);
+    assert!(d.state.vault.plugin_secret("dono", "CHAVE").unwrap().is_none());
+    d.hosts.shutdown().await;
+}
+
+/// O ditado por um plugin de fora, do WebSocket do app ao serviço: a prévia durante a fala, e a gravação inteira no fim, num
+/// formulário que o plugin monta sem ver o áudio.
+#[tokio::test]
+async fn ditado_por_um_plugin_mostra_a_previa_e_manda_a_gravacao_ao_servico() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
+    if !sandbox_ready() { return; }
+    let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = sent.clone();
+    let http: crate::plugins::http::Sender = Arc::new(move |call| {
+        seen.lock().unwrap().push(call.body.unwrap_or_default());
+        Box::pin(async { Ok(crate::plugins::http::Answer { status: 200, body: b"abra_o_cargo".to_vec(), ..Default::default() }) })
+    });
+    let d = Daemon::new(HostOptions { timings: fast(), http, ..HostOptions::default() });
+    let script = r#"
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed 's/.*"id":\([0-9][0-9]*\).*/\1/');
+  file=$(printf '%s' "$line" | sed 's/.*"file":"\([0-9a-f]*\)".*/\1/');
+  case "$line" in
+    *'"speech/audio"'*) echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"text\":\"abra\"}}" ;;
+    *'"speech/finish"'*) last=$id;
+      echo "{\"jsonrpc\":\"2.0\",\"id\":900,\"method\":\"http/request\",\"params\":{\"method\":\"POST\",\"url\":\"https://api.fala.com/v1\",\"form\":{\"file\":{\"\$file\":\"$file\",\"name\":\"fala.wav\"}}}}" ;;
+    *abra_o_cargo*) echo "{\"jsonrpc\":\"2.0\",\"id\":$last,\"result\":{\"text\":\"abra o Cargo.toml\"}}" ;;
+    *'"shutdown"'*) exit ;;
+    *) echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{}}" ;;
+  esac;
+done"#;
+    let manifest = manifesto_sh("fala", &script.lines().map(str::trim).collect::<Vec<_>>().join(" ")) + r#"
+[provides]
+label = "Fala"
+capabilities = ["speech"]
+[provides.speech]
+streaming = true
+models = [{ id = "grande", label = "Grande" }]
+"#;
+    d.install("fala", &manifest, None);
+    d.enable("fala").await;
+    let (code, value) = d.call(Method::PUT, "/api/plugins/fala/extensions", Some(json!({ "http": [{ "host": "api.fala.com" }] }))).await;
+    assert_eq!(code, 200, "{value}");
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}/api/speech", listener.local_addr().unwrap());
+    let app = d.app.clone();
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let open = async |model: &str| {
+        let mut request = url.as_str().into_client_request().unwrap();
+        request.headers_mut().insert(header::HOST, "127.0.0.1:7317".parse().unwrap());
+        request.headers_mut().insert(header::AUTHORIZATION, format!("Bearer {TEST_TOKEN}").parse().unwrap());
+        let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+        let project = d.manager.projects().unwrap()[0].id;
+        socket.send(Message::text(json!({ "provider": "fala", "model": model, "language": "pt", "project": project }).to_string())).await.unwrap();
+        socket
+    };
+    let refused = open("pequeno").await.next().await.unwrap().unwrap();
+    assert!(refused.to_text().unwrap().contains("não oferece mais o modelo"), "{refused}");
+
+    let mut socket = open("grande").await;
+    let second = vec![7u8; av_core::providers::speech::SECOND];
+    socket.send(Message::binary(second.clone())).await.unwrap();
+    let mut heard = Vec::new();
+    while let Some(Ok(message)) = tokio::time::timeout(Duration::from_secs(20), socket.next()).await.expect("o ditado parou") {
+        let Ok(reply) = serde_json::from_str::<Value>(message.to_text().unwrap_or_default()) else { continue };
+        if reply["type"] == "partial" {
+            socket.send(Message::text(r#"{"type":"finish"}"#)).await.unwrap();
+        }
+        heard.push(reply);
+    }
+    assert_eq!(heard, [json!({ "type": "ready" }), json!({ "type": "partial", "text": "abra" }), json!({ "type": "done", "text": "abra o Cargo.toml", "limit": false })]);
+    d.hosts.shutdown().await;
+    let sent = sent.lock().unwrap();
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].windows(second.len()).any(|part| part == second), "a gravação não chegou inteira");
+}
+
 /// Um provedor de fora, com repositório: preso a um projeto só recebe o dele; desligado, continua na lista para os vínculos
 /// salvos abrirem e saírem.
 #[tokio::test]
@@ -1144,7 +1301,7 @@ async fn http_request_aceita_origem_local_aprovada_com_credencial_e_recusa_outra
         .hosts
         .http_request(
             "ai-memory",
-            &policy,
+            (&policy, &Sites::default()),
             (&recorder, None),
             json!({ "method": "POST", "url": format!("{origin}/mcp"), "headers": { "mcp-session-id": "sess-0" }, "json": { "ping": 1 } }),
         )
@@ -1160,13 +1317,47 @@ async fn http_request_aceita_origem_local_aprovada_com_credencial_e_recusa_outra
         .hosts
         .http_request(
             "ai-memory",
-            &policy,
+            (&policy, &Sites::default()),
             (&recorder, None),
             json!({ "method": "POST", "url": format!("http://127.0.0.1:{other_port}/mcp") }),
         )
         .await
         .unwrap_err();
     assert_eq!(refused.code, crate::plugins::rpc::REFUSED);
+    d.hosts.shutdown().await;
+}
+
+/// `http://localhost`, como a pessoa escreve, libera a porta 80 com a credencial, e nenhuma outra.
+#[tokio::test]
+async fn http_request_alcanca_a_porta_80_local_liberada_sem_escrever_a_porta() {
+    use crate::plugins::extensions::Extensions;
+    use crate::plugins::http::{Answer, Grant, GrantAuth, Scheme, Sender};
+    use crate::plugins::telemetry::Telemetry;
+    use av_core::connections::CredentialSource;
+
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let seen = sent.clone();
+    let http: Sender = Arc::new(move |call| {
+        let auth = call.headers.iter().any(|(name, value)| name == "authorization" && value == "Bearer segredo-local");
+        seen.lock().unwrap().push((call.url.to_string(), auth));
+        Box::pin(async { Ok(Answer { status: 200, body: b"{}".to_vec(), ..Default::default() }) })
+    });
+    let d = Daemon::new(HostOptions { http, timings: fast(), ..HostOptions::default() });
+    d.state.vault.set("dify-token", "segredo-local").unwrap();
+    let auth = GrantAuth { source: CredentialSource::Vault { name: "dify-token".into() }, scheme: Scheme::Bearer };
+    let mut policy = Extensions { http: vec![Grant { host: "http://localhost".into(), auth: Some(auth) }], ..Default::default() };
+    policy.validate().unwrap();
+    let recorder = Telemetry::new(d.manager.clone()).recorder("dify", "0.1.0");
+    let ask = |url: &str| json!({ "method": "GET", "url": url });
+    for url in ["http://localhost/openapi/v1/_health", "http://localhost:80/openapi/v1/_health"] {
+        assert_eq!(d.hosts.http_request("dify", (&policy, &Sites::default()), (&recorder, None), ask(url)).await.unwrap()["status"], 200, "{url}");
+    }
+    for url in ["http://localhost:7317/api/tasks", "http://127.0.0.1/openapi/v1/_health"] {
+        let refused = d.hosts.http_request("dify", (&policy, &Sites::default()), (&recorder, None), ask(url)).await.unwrap_err();
+        assert_eq!(refused.code, crate::plugins::rpc::REFUSED, "{url}");
+    }
+    let expected = ("http://localhost/openapi/v1/_health".to_owned(), true);
+    assert_eq!(*sent.lock().unwrap(), [expected.clone(), expected]);
     d.hosts.shutdown().await;
 }
 
@@ -1195,10 +1386,11 @@ async fn trocar_o_segredo_do_cofre_vale_no_pedido_seguinte_do_plugin() {
         ..Default::default()
     };
     let recorder = Telemetry::new(d.manager.clone()).recorder("teste", "1");
-    let send = || d.hosts.http_request("teste", &policy, (&recorder, None), json!({ "method": "GET", "url": "https://api.exemplo.com/" }));
+    let sites = Sites::default();
+    let send = || d.hosts.http_request("teste", (&policy, &sites), (&recorder, None), json!({ "method": "GET", "url": "https://api.exemplo.com/" }));
     send().await.unwrap();
 
-    let (status, body) = d.call(Method::PUT, "/api/vault/token-da-api", Some(json!({ "value": "novo", "confirm_name": "token-da-api" }))).await;
+    let (status, body) = d.call(Method::PUT, "/api/vault/token-da-api", Some(json!({ "value": "novo" }))).await;
     assert_eq!(status, 200, "{body}");
     send().await.unwrap();
     assert_eq!(*seen.lock().unwrap(), ["Bearer velho", "Bearer novo"]);

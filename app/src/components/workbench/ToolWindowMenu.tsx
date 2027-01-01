@@ -4,6 +4,7 @@ import { createContext, useContext, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { EllipsisVerticalIcon } from "lucide-react";
 import { Menu, MenuContextTrigger, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
+import type { PlaceScreen } from "../PluginWindows";
 import { cx } from "@/lib/cx";
 import { ANCHORS, TOOL_WINDOWS, isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
 
@@ -24,7 +25,7 @@ export function useToolWindow(): ToolWindowInfo | null {
  * Opções de uma janela de ferramentas: mudar de posição, ocupar a tela, flutuar e ocultar. Cada
  * janela põe este menu no próprio cabeçalho.
  */
-export function ToolWindowMenu({ id: given, className, children, extra }: { children?: ReactNode; id?: string; className?: string; extra?: ReactNode }) {
+export function ToolWindowMenu({ id: given, className, children, extra, place }: { /** Numa tela de plugin, muda só ela de lugar. */ place?: PlaceScreen; children?: ReactNode; id?: string; className?: string; extra?: ReactNode }) {
   const { t } = useTranslation();
   const info = useToolWindow();
   const layout = useLayout();
@@ -53,7 +54,7 @@ export function ToolWindowMenu({ id: given, className, children, extra }: { chil
             {ANCHORS.map((anchor) => (
               <MenuItem
                 key={anchor}
-                onSelect={() => toolWindows.move(id, anchor)} disabled={!floating && window.anchor === anchor}
+                onSelect={() => (place ?? ((to) => toolWindows.move(id, to)))(anchor)} disabled={!floating && window.anchor === anchor}
               >
                 {t(`toolWindow.anchor.${anchor}`)}
               </MenuItem>

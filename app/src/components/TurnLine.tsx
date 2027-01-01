@@ -1,5 +1,5 @@
 // O que o turno faz agora, numa linha acima do campo da conversa.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -58,6 +58,7 @@ export function TurnLine({ task, status, question = false, background, plain = f
   const { t } = useTranslation();
   const has = useAgentFeature();
   const { commandOutput } = useUserSettings();
+  const line = useRef<HTMLDivElement>(null);
   const spin = "animate-spin motion-reduce:animate-none";
   const free = status.kind === "background";
   const call: (RunningCall & { ended?: boolean }) | null = status.kind === "tool" ? status : free ? status.call ?? null : null;
@@ -81,13 +82,13 @@ export function TurnLine({ task, status, question = false, background, plain = f
     </>
   );
   return (
-    <div className="@container">
+    <div ref={line} className="@container">
       <div className={cx("flex h-6 min-w-0 items-center gap-2 text-xs [&_svg]:size-3.5 [&_svg]:shrink-0", tone)}>
         <p role="status" className="flex min-w-0 shrink">
           {call ? (
             <Button
               title={[detail, t("task.turn.show")].filter(Boolean).join("\n")}
-              onClick={() => jumpToCall(call)}
+              onClick={() => jumpToCall(call, line.current)}
               className="hover:text-fg h-6 min-w-0 justify-start gap-2 border-transparent bg-transparent p-0 text-xs font-normal text-inherit shadow-none"
             >
               {said}
@@ -97,7 +98,7 @@ export function TurnLine({ task, status, question = false, background, plain = f
         {command && commandOutput && <OutputTail key={call.id} task={task} call={call} />}
         <span className="ms-auto flex shrink-0 items-center gap-2">
           {command && !free && has(task.agent, "to_background") && <ToBackgroundButton key={`background-${call.id}`} taskId={task.id} ended={call.ended} />}
-          {others && <OtherCalls task={task} calls={others} />}
+          {others && <OtherCalls task={task} calls={others} line={line} />}
           {call?.since && <RunningFor key={`time-${call.id}`} since={call.since} />}
           {task.started_at && <TurnTime task={task} compact={call != null} narrow={free && stop != null} />}
           {free && stop && (
@@ -171,7 +172,7 @@ function TurnTime({ task, compact, narrow }: { task: Task; compact: boolean; nar
 }
 
 /** Quantas chamadas rodam junto, e quais. */
-function OtherCalls({ task, calls }: { task: Task; calls: RunningCall[] }) {
+function OtherCalls({ task, calls, line }: { task: Task; calls: RunningCall[]; line: RefObject<HTMLElement | null> }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
@@ -189,7 +190,7 @@ function OtherCalls({ task, calls }: { task: Task; calls: RunningCall[] }) {
           {calls.map((call) => (
             <li key={call.id}>
               <Button
-                onClick={() => { setOpen(false); jumpToCall(call); }}
+                onClick={() => { setOpen(false); jumpToCall(call, line.current); }}
                 className="hover:bg-muted h-auto w-full min-w-0 justify-start gap-2 border-transparent bg-transparent px-1.5 py-1 text-xs font-normal shadow-none"
               >
                 <span className="shrink-0">{callText(call, t)}</span>

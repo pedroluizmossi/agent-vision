@@ -92,7 +92,7 @@ no navegador (`av.boardWork`).
 
 ### Painel da sprint
 
-O botão **Painel da sprint** (ou **Painel da sprint no quadro**, em Configurações → Geral) mostra embaixo,
+O botão **Painel da sprint** (ou **Painel da sprint no quadro**, em Configurações → Trabalho → Planejamento e quadro) mostra embaixo,
 só para leitura, o board da fonte dos itens. Os filtros **Atribuídos a
 mim** e **Sprint atual** da Entrada valem também aqui: com **Sprint atual** desligado, aparece o board
 inteiro, com os itens que não estão em sprint nenhuma. Só entram itens não encerrados. As colunas
@@ -124,7 +124,7 @@ Uma tarefa **Na fila** diz por que ainda não começou: agendada para um horári
 anterior terminar ou esperando vaga no projeto (`Task.waiting`, que some quando ela começa). Num projeto
 pausado, a linha diz "o projeto está pausado". O mesmo motivo aparece na tela da tarefa e no mural.
 
-Uma tarefa rodando que não manda evento há mais que o limite de **Configurações → Monitoramento → Avisar de
+Uma tarefa rodando que não manda evento há mais que o limite de **Configurações → Trabalho → Acompanhamento → Avisar de
 tarefa parada** (padrão 10 min) ganha o aviso "sem atividade há N min" no quadro, no mural Ao vivo e
 na tela dela. O daemon guarda em memória a hora do último evento de cada CLI aberta
 (`GET /api/tasks/activity`).
@@ -147,9 +147,9 @@ As subtarefas delegadas pelos agents não viram linhas próprias nem entram nas 
   o mouse mostra quantas estão rodando, concluídas, com falha e canceladas.
 - A árvore é buscada logo quando o quadro sabe que a tarefa tem subtarefas (pelas subtarefas recentes)
   e, senão, só ao passar o mouse ou focar a linha.
-- **Subtarefas como cartões no quadro** (Configurações → Geral) volta a mostrar cada subtarefa numa
+- **Subtarefas como cartões no quadro** (Configurações → Trabalho → Planejamento e quadro) volta a mostrar cada subtarefa numa
   linha própria.
-- **Mostrar custo da árvore nos cartões** (Configurações → Geral) desliga o custo e a barra.
+- **Mostrar custo da árvore nos cartões** (Configurações → Trabalho → Planejamento e quadro) desliga o custo e a barra.
 
 A delegação entre agents está em [Orquestração](../orquestracao.md).
 

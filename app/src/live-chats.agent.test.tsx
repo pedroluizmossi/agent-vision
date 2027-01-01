@@ -212,6 +212,39 @@ test("quem terminou numa pergunta tem cartão no Canvas, para ser respondido ali
   expect(await mini.findByRole("button", { name: /Laranja/, hidden: true })).toBeTruthy();
 });
 
+const finish = (one: Task) => act(() => sockets.find((ws) => /\/ws(?:\?|$)/.test(ws.url))!
+  .emit({ kind: "task_updated", data: { ...one, status: "completed", finished_at: new Date().toISOString() } }));
+
+test("o chat aberto continua na tela quando o turno acaba, também na vista que não mostra os terminados", async () => {
+  localStorage.setItem("av.live.view", JSON.stringify({ view: { finished: false } }));
+  setup([cart, page]);
+  fireEvent.click(await button("Abrir o chat de Arrumar o carrinho no cartão"));
+  await chat("Arrumar o carrinho");
+  finish(cart);
+  finish(page);
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Abrir o chat de Página de pagamento no cartão", hidden: true })).toBeNull());
+  expect(chats()).toEqual(["Arrumar o carrinho"]);
+  // Fechado, o cartão sai como os outros.
+  fireEvent.click(await button("Fechar o chat de Arrumar o carrinho"));
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^Arrumar o carrinho/, hidden: true })).toBeNull());
+});
+
+test("o cartão de quem terminou não muda de lugar no documento, o que zeraria a rolagem do chat", async () => {
+  setup([cart, page]);
+  fireEvent.click(await button("Abrir o chat de Arrumar o carrinho no cartão"));
+  const mini = await chat("Arrumar o carrinho");
+  const order = () => [...document.querySelectorAll<HTMLElement>(".react-flow__node")].map((node) => node.dataset.id!).filter((id) => id.startsWith("task:"));
+  const before = order();
+  expect(before).toHaveLength(2);
+  const moved: Node[] = [];
+  const watch = new MutationObserver((list) => { for (const { removedNodes } of list) moved.push(...removedNodes); });
+  watch.observe(mini.closest(".react-flow__nodes")!, { childList: true });
+  finish(cart);
+  await waitFor(() => expect(document.querySelector(".react-flow__node[data-id='label:finished']")).toBeTruthy());
+  watch.disconnect();
+  expect([order(), moved.some((node) => node.contains(mini))]).toEqual([before, false]);
+});
+
 test("o cartão em uso fica parado na tela quando o layout o muda de lugar", async () => {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);

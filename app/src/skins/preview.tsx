@@ -30,7 +30,7 @@ function Preview({ skin }: { skin: Skin }) {
         <figure key={i} className="relative" style={{ width: terrain.width, height: terrain.height }}>
           <PieceArt art={terrain} />
           {"spots" in terrain && terrain.spots.map((spot, n) => (
-            <span key={n} className="absolute" style={{ left: spot[0] - foot[0], top: spot[1] - foot[1] }}><WorldMascot look={mascot(AGENTS[n % AGENTS.length]!)} agent={AGENTS[n % AGENTS.length]!} mood="resting" /></span>
+            <span key={n} className="absolute" style={{ left: spot[0] - foot[0], top: spot[1] - foot[1] }}><WorldMascot look={mascot(AGENTS[n % AGENTS.length]!, { id: `${n}` })} agent={AGENTS[n % AGENTS.length]!} mood="resting" /></span>
           ))}
           {"spots" in terrain
             ? terrain.spots.map((spot, n) => <Mark key={n} at={spot} text={`${n + 1}`} />)

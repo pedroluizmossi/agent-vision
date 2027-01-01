@@ -34,7 +34,7 @@
 
 pub(super) mod delivery;
 use axum::http::StatusCode;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -62,6 +62,7 @@ async fn stop_plugin(child: &mut Child, grace: Duration) {
 use tokio::sync::watch;
 
 use super::logs::PluginLog;
+use super::PluginError;
 use super::registry::{ApprovedPlugin, Registry, Runtime};
 use super::rpc::{self, Handler, METHOD_NOT_FOUND, Peer, RpcError};
 use super::{LogLine, bridge};
@@ -289,6 +290,22 @@ enum End {
     Stopped,
     Idle,
     Crashed(String),
+}
+
+/// Os sites do manifesto e os segredos que vão neles.
+#[derive(Default)]
+struct Sites {
+    list: Vec<super::manifest::Site>,
+    secrets: BTreeMap<String, String>,
+}
+
+/// Por que gravar ou apagar um segredo de plugin falhou. Nenhuma mensagem leva o valor.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum SecretError {
+    #[error(transparent)]
+    Plugin(#[from] PluginError),
+    #[error(transparent)]
+    Vault(#[from] crate::vault::VaultError),
 }
 
 enum LaunchError {
@@ -824,6 +841,7 @@ impl Hosts {
                 ("AV_PLUGIN_ID".into(), plugin.manifest.id.clone()),
                 ("AV_PLUGIN_API".into(), plugin.manifest.api.to_string()),
             ],
+            secret_env: !plugin.manifest.secrets.is_empty(),
         })
     }
 
@@ -845,6 +863,9 @@ impl Hosts {
             Ok(Availability::Unavailable { reason, .. }) => return Err(LaunchError::Blocked(format!("sandbox indisponível: {reason}"))),
             Err(e) => return Err(LaunchError::Failed(format!("não deu para conferir o sandbox: {e}"))),
         }
+        if let Some(missing) = plugin.missing_secret() {
+            return Err(LaunchError::Blocked(missing));
+        }
         let spec = Self::spec(&plugin).map_err(LaunchError::Blocked)?;
         let mut command = tokio::task::spawn_blocking(move || sandbox::host_command(&spec, trusted))
             .await
@@ -853,6 +874,7 @@ impl Hosts {
         #[cfg(target_os = "linux")]
         plugin.extensions.limits.apply(&mut command);
         let secrets = plugin.extensions.resolve(self.vault.get()).await.map_err(LaunchError::Transient)?;
+        let own = self.own_secrets(&plugin).await.map_err(LaunchError::Transient)?;
         // Um comando de credencial pode demorar. Confira novamente antes de entregar os valores.
         let (registry, manager, id) = (self.registry.clone(), self.manager.clone(), host.id.clone());
         let current = tokio::task::spawn_blocking(move || registry.approved_plugin(&manager, &id)).await
@@ -860,7 +882,12 @@ impl Hosts {
         if !current.is_some_and(|p| p.generation == plugin.generation && p.windows_trusted == plugin.windows_trusted && p.manifest == plugin.manifest && p.extensions == plugin.extensions && p.digest == plugin.digest) {
             return Err(LaunchError::Blocked("o código ou as permissões mudaram durante a inicialização".into()));
         }
-        host.log.protect(secrets.values().cloned().collect());
+        host.log.protect(secrets.values().chain(own.values()).cloned().collect());
+        for secret in &plugin.manifest.secrets {
+            if let Some(value) = own.get(&secret.name) {
+                command.env(secret.env(), value);
+            }
+        }
         #[cfg(windows)]
         let spawned = av_core::process::spawn(&mut command);
         #[cfg(not(windows))]
@@ -881,7 +908,7 @@ impl Hosts {
             }
         });
         let log = host.log.clone();
-        let mut peer = rpc::start(stdout, stdin, self.handler(host, &plugin), Arc::new(move |line| log.host(&line)));
+        let mut peer = rpc::start(stdout, stdin, self.handler(host, &plugin, own), Arc::new(move |line| log.host(&line)));
         let mode = if trusted { "sem sandbox, por autorização no Windows" } else { "no sandbox" };
         host.log.host(&format!("processo aberto {mode} (pid {})", child.id().unwrap_or_default()));
         peer.usage = Some(self.recorder(&plugin.manifest));
@@ -918,8 +945,62 @@ impl Hosts {
         }
     }
 
-    fn handler(self: &Arc<Self>, host: &Arc<Host>, plugin: &ApprovedPlugin) -> Arc<PluginHandler> {
+    /// Os segredos que o plugin declarou, só os dele ([`crate::vault::Vault::plugin_secret`]).
+    async fn own_secrets(&self, plugin: &ApprovedPlugin) -> Result<BTreeMap<String, String>, String> {
+        let names: Vec<String> = plugin.manifest.secrets.iter().map(|s| s.name.clone()).filter(|name| plugin.filled_secrets.contains(name)).collect();
+        if names.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let (vault, id) = (self.vault.get().cloned().ok_or("cofre indisponível")?, plugin.manifest.id.clone());
+        tokio::task::spawn_blocking(move || {
+            let read = |name: String| match vault.plugin_secret(&id, &name) {
+                Ok(Some(value)) => Ok((name, value.expose().to_owned())),
+                Ok(None) => Err(format!("o segredo {name} não está mais no chaveiro: preencha de novo na configuração do plugin")),
+                Err(e) => Err(format!("o segredo {name} não pôde ser lido: {e}")),
+            };
+            names.into_iter().map(read).collect()
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+
+    /// Grava ou apaga o valor de um segredo que o plugin declarou e o reinicia com ele.
+    pub(crate) async fn set_secret(self: &Arc<Self>, id: &str, name: &str, value: Option<String>) -> Result<(), SecretError> {
+        let vault = self.vault.get().cloned().ok_or_else(|| crate::vault::VaultError::NoKeyring("cofre indisponível".into()))?;
+        let (registry, manager, plugin, secret) = (self.registry.clone(), self.manager.clone(), id.to_owned(), name.to_owned());
+        tokio::task::spawn_blocking(move || -> Result<(), SecretError> {
+            registry.declares_secret(&plugin, &secret)?;
+            match &value {
+                Some(value) => vault.set_plugin_secret(&plugin, &secret, value)?,
+                None => vault.delete_plugin_secret(&plugin, &secret)?,
+            }
+            Ok(registry.note_secret(&manager, &plugin, &secret, value.is_some())?)
+        })
+        .await
+        .map_err(|e| PluginError::Io(e.to_string()))??;
+        self.restart(id).await;
+        self.manager.notify_plugins_changed();
+        Ok(())
+    }
+
+    /// Apaga os valores que o plugin não declara mais. Com a pasta dele apagada, todos: outro plugin com o mesmo id não os herda.
+    pub(crate) async fn forget_leftover_secrets(&self, id: &str) -> Result<(), SecretError> {
+        let Some(vault) = self.vault.get().cloned() else { return Ok(()) };
+        let (registry, manager, id) = (self.registry.clone(), self.manager.clone(), id.to_owned());
+        tokio::task::spawn_blocking(move || -> Result<(), SecretError> {
+            for name in registry.leftover_secrets(&manager, &id)? {
+                vault.delete_plugin_secret(&id, &name)?;
+                registry.note_secret(&manager, &id, &name, false)?;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|e| PluginError::Io(e.to_string()))?
+    }
+
+    fn handler(self: &Arc<Self>, host: &Arc<Host>, plugin: &ApprovedPlugin, secrets: BTreeMap<String, String>) -> Arc<PluginHandler> {
         Arc::new(PluginHandler {
+            sites: Arc::new(Sites { list: plugin.manifest.http.clone(), secrets }),
             in_hook: host.in_hook.clone(),
             hosts: Arc::downgrade(self),
             policy: Arc::new(plugin.extensions.clone()),
@@ -951,7 +1032,7 @@ impl Hosts {
         let embedded = super::embedded::get(&plugin.manifest.id).ok_or_else(|| failed("plugin desconhecido".into()))?;
         let (output, input, ended) = super::embedded::start(embedded).map_err(|e| failed(format!("não deu para abrir a thread: {e}")))?;
         let log = host.log.clone();
-        let mut peer = rpc::start(output, input, self.handler(host, plugin), Arc::new(move |line| log.host(&line)));
+        let mut peer = rpc::start(output, input, self.handler(host, plugin, Default::default()), Arc::new(move |line| log.host(&line)));
         peer.usage = Some(self.recorder(&plugin.manifest));
         let mut body = Body::Embedded { ended, over: false };
         let init = json!({
@@ -1104,6 +1185,9 @@ impl Hosts {
             .map_err(|e| e.to_string())?
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("o plugin {id} está desligado ou precisa de aprovação"))?;
+        if let Some(missing) = plugin.missing_secret() {
+            return Err(missing);
+        }
         let contributes = &plugin.manifest.contributes;
         match what {
             Demand::Tools if !contributes.tools => return Err(format!("o plugin {id} não oferece ferramentas")),
@@ -1234,7 +1318,7 @@ impl Hosts {
     async fn http_request(
         &self,
         id: &str,
-        policy: &super::extensions::Extensions,
+        (policy, sites): (&super::extensions::Extensions, &Sites),
         (usage, names): (&super::telemetry::Recorder, Option<&super::manifest::RateLimit>),
         params: Value,
     ) -> Result<Value, RpcError> {
@@ -1248,7 +1332,7 @@ impl Hosts {
         let embedded = super::embedded::get(id);
         let answer = match embedded {
             Some(embedded) => self.embedded_request(embedded, &request, target, &host).await,
-            None => self.granted_request(id, policy, &request, target, &target_key).await,
+            None => self.granted_request(id, (policy, sites), &request, target, &target_key).await,
         };
         match &answer {
             Ok(answer) => {
@@ -1267,18 +1351,27 @@ impl Hosts {
         Ok(http::reply(answer?, request.save, &self.files, id))
     }
 
-    /// O pedido de um plugin de fora, com a credencial que o usuário deu ao domínio.
+    /// O pedido de um plugin de fora, com a credencial que o usuário deu ao domínio ou com o segredo do próprio plugin.
     async fn granted_request(
         &self,
         id: &str,
-        policy: &super::extensions::Extensions,
+        (policy, sites): (&super::extensions::Extensions, &Sites),
         request: &super::http::Request,
         target: (reqwest::Method, reqwest::Url),
         host: &str,
     ) -> Result<super::http::Answer, RpcError> {
-        use super::http::{self, Credential, Scheme};
+        use super::http::{self, Credential};
         let refused = |why: String| RpcError::new(rpc::REFUSED, why);
         let grant = policy.http.iter().find(|g| g.host == host);
+        if grant.is_none() && let Some(site) = sites.list.iter().find(|s| s.host == host) {
+            let credential = match &site.secret {
+                // Um segredo opcional que o usuário deixou vazio.
+                Some(name) => Some(sites.secrets.get(name).ok_or_else(|| refused(format!("falta preencher {name} na configuração do plugin")))?),
+                None => None,
+            }.map(|value| Credential::new(&site.scheme, value));
+            let call = http::prepare(request, target, credential.as_ref(), false, &self.files, id)?;
+            return Ok((self.options.http)(call).await?);
+        }
         for last in [false, true] {
             let credential = {
                 let grant = grant.ok_or_else(|| refused(format!("{host} não está liberado em Acessos e extensões")))?;
@@ -1286,14 +1379,7 @@ impl Hosts {
                     None => None,
                     Some(auth) => {
                         let value = self.credentials().get(&auth.source).await.map_err(|_| refused(format!("credencial de {host} indisponível")).because(UsageOutcome::Login))?;
-                        Some(match &auth.scheme {
-                            Scheme::Bearer => Credential { header: "authorization".into(), value: super::embedded::Authorization(format!("Bearer {value}")) },
-                            Scheme::Basic => {
-                                let (user, password) = value.split_once(':').unwrap_or(("", &value));
-                                Credential { header: "authorization".into(), value: super::embedded::Authorization(http::basic(user, password)) }
-                            }
-                            Scheme::Header(name) => Credential { header: name.clone(), value: super::embedded::Authorization(value) },
-                        })
+                        Some(Credential::new(&auth.scheme, &value))
                     }
                 }
             };
@@ -1875,6 +1961,7 @@ const MAX_LOGINS: usize = 8;
 
 /// O que o plugin pede ao daemon: `api` (pela ponte) e `log`.
 struct PluginHandler {
+    sites: Arc<Sites>,
     in_hook: Arc<tokio::sync::Mutex<()>>,
     policy: Arc<super::extensions::Extensions>,
     limits: super::limits::Limits,
@@ -1952,11 +2039,11 @@ impl Handler for PluginHandler {
         match method.as_str() {
             "http/request" => {
                 let hosts = self.hosts.upgrade();
-                let (policy, id) = (self.policy.clone(), self.plugin_id.clone());
+                let (policy, sites, id) = (self.policy.clone(), self.sites.clone(), self.plugin_id.clone());
                 let (usage, names) = (self.usage.clone(), self.rate_limit.clone());
                 Box::pin(async move {
                     let hosts = hosts.ok_or_else(|| RpcError::new(rpc::CLOSED, "o daemon está encerrando"))?;
-                    hosts.http_request(&id, &policy, (&usage, names.as_ref()), params).await
+                    hosts.http_request(&id, (&policy, &sites), (&usage, names.as_ref()), params).await
                 })
             }
             "server/info" | "server/request" | "server/post" | "server/tools" | "server/call" | "cli/run" | "process/start" | "process/status" | "process/stop" => {

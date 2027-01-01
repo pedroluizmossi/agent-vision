@@ -24,8 +24,10 @@ use crate::integrations::{IntegrationError, ProjectRef, ProviderId};
 pub mod code;
 pub mod pulls;
 pub mod rules;
+pub mod speech;
 
 pub use rules::{LinkKind, Remote, UrlRules};
+pub use speech::{SpeechFeatures, SpeechModel};
 
 /// O que um provedor sabe fazer. O reconhecimento de endereços não é uma capacidade: são as regras do manifesto.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
@@ -48,6 +50,8 @@ pub enum Capability {
     CodeInsights,
     /// `models/list`: benchmarks e preços de modelos.
     Models,
+    /// `speech/*`: a fala do ditado em texto.
+    Speech,
 }
 
 /// O ícone dos itens de uma fonte. Um conjunto fechado: o app desenha, o plugin só escolhe.
@@ -233,6 +237,8 @@ pub struct ProviderInfo {
     pub pulls: PullFeatures,
     #[serde(default)]
     pub models: ModelFeatures,
+    #[serde(default)]
+    pub speech: SpeechFeatures,
     #[serde(default)]
     pub rules: UrlRules,
 }
@@ -454,6 +460,7 @@ mod tests {
             rules: UrlRules::default(),
             pulls: PullFeatures::default(),
             models: ModelFeatures::default(),
+            speech: SpeechFeatures::default(),
         };
         let providers = Providers::default();
         let hint = |providers: &Providers, url: &str| providers.git_login(&Source::parse(url).unwrap()).hint;

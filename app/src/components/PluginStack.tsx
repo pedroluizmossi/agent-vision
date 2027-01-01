@@ -4,6 +4,7 @@ import { ChevronRightIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { createResizableController, Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { layoutStorage } from "@/lib/layout";
+import { TOOL_WINDOWS } from "@/lib/tool-windows";
 import type { PluginScreenEntry } from "./PluginWindows";
 
 /** A altura do cabeçalho, o que sobra de uma tela recolhida. */
@@ -39,7 +40,7 @@ export function PluginStack({ id, screens, hide, render }: {
   }, [keys]);
   return (
     <Resizable orientation="vertical" autoSaveId={`plugins-${id}`} storage={layoutStorage} controller={stack}
-      aria-label={t(id === "pluginsLeft" ? "plugins.windowLeft" : "plugins.window")} className="min-h-0 flex-1 rounded-none border-0">
+      aria-label={t(TOOL_WINDOWS.find((spec) => spec.id === id)!.title)} className="min-h-0 flex-1 rounded-none border-0">
       {screens.flatMap((a, index) => [
         index > 0 && <ResizableHandle key={`handle-${a.key}`} aria-label={t("toolWindow.resize", { title: a.label })} title={t("toolWindow.resizeHint")} />,
         <ResizablePanel key={a.key} id={panelId(a)} minSize={many ? "110px" : 0} collapsible={many} collapsedSize={HEADER}

@@ -1967,6 +1967,7 @@ impl Manager {
         // Nunca acima do teto do passo.
         let autonomy = preset.as_ref().map_or(ceiling, |p| p.autonomy).min(ceiling);
         Ok(TaskSpec {
+            base_branch: None,
             agent: target.agent,
             prompt,
             cwd: active.project.path.clone(),

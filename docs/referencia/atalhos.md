@@ -52,6 +52,7 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Mostrar ou ocultar a janela Revisão | `Alt+7` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `view.toggleReview` |
 | Alternar janela de plugins | - | Janelas de ferramentas | - | sim | `view.togglePluginWindow` |
 | Alternar janela de plugins à esquerda | - | Janelas de ferramentas | - | sim | `view.togglePluginWindowLeft` |
+| Alternar janela de plugins embaixo | - | Janelas de ferramentas | - | sim | `view.togglePluginWindowBottom` |
 | Esconder ou restaurar todas as janelas de ferramentas | `Ctrl+Shift+F12` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `window.hideAll` |
 | Esconder a janela de ferramentas em foco | `Shift+Esc` | Janelas de ferramentas | campo de texto, editor, terminal | não | `window.hideActive` |
 | Restaurar o layout padrão das janelas | - | Janelas de ferramentas | - | sim | `window.reset` |
@@ -77,6 +78,7 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Ir ao pedido anterior | `Alt+↑` | Tarefas | campo de texto | sim | `conversation.previous` |
 | Ir ao próximo pedido | `Alt+↓` | Tarefas | campo de texto | sim | `conversation.next` |
 | Ir à pergunta ou falha pendente | `Alt+P` | Tarefas | campo de texto | sim | `conversation.pending` |
+| Começar ou parar o ditado na conversa; segurando as teclas, fale e solte para concluir | `Ctrl+Shift+Space` | Tarefas | campo de texto | sim | `conversation.dictate` |
 | Paleta de comandos | `Ctrl+K` | Ajuda | campo de texto | não | `palette.open` |
 | Documentação | - | Ajuda | - | sim | `help.docs` |
 | A versão que você usa, a mais recente e as notas de cada uma. | - | Ajuda | - | sim | `help.news` |

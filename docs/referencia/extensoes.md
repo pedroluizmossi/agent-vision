@@ -4,6 +4,8 @@ Com o token mestre, leia a política em `/api/plugins/{id}/extensions` e envie o
 
 ## Credenciais
 
+Para uma chave só do plugin, prefira os [segredos do manifesto](plugins.md#segredos), que o usuário preenche na tela. Use estas referências para uma chave que já está em outro lugar ou para restringir por projeto.
+
 Exemplo de política para um plugin de confiança que precisa autenticar no GitHub.
 
 ```json
@@ -25,7 +27,8 @@ contrário de `credentials`, o plugin não recebe o valor.
 ```
 
 `source` é uma variável, um comando ou um segredo do [cofre](../guias/conexoes.md#cofre). `scheme` é `bearer` (o padrão), `basic` (o valor é `usuário:senha`) ou
-`{"header": "<nome>"}`. Sem `auth`, o pedido sai sem credencial. Até 16 domínios, com o nome exato, só de endereço público. Liberar um domínio vale
+`{"header": "<nome>"}`. Sem `auth`, o pedido sai sem credencial. Até 16 domínios, com o nome exato, só de endereço público, ou uma origem desta máquina, como
+`http://localhost:49374` (sem porta, a 80). `localhost` e `127.0.0.1` são origens diferentes. Liberar um domínio vale
 para qualquer método (`GET`, `POST`...). Com restrição de projeto, `http` não aceita `auth`.
 
 ## Ferramentas
@@ -118,7 +121,7 @@ window = true
 badge = true
 ```
 
-Em telas, `navigation` cria uma entrada no menu do topo (o usuário [pode mudar isso](../guias/plugins.md#integrar-uma-tela-ao-app)), e `window` ganha um botão próprio na faixa de ferramentas. `sidebar` criava um link acima dos projetos: ainda é aceito, mas nenhum plugin aparece mais ali, e a tela que só tem ele vai para o menu do topo. A posição de encaixe é compartilhada pelas telas do mesmo lado: `side`, só com `window`, escolhe a faixa `right` (padrão) ou `left`. Uma aparece por vez, e o usuário [pode empilhar duas](../guias/plugins.md#integrar-uma-tela-ao-app). `native_browser` troca a tela pelo navegador da janela no app desktop, e só vale num plugin que vem com o app. Os ícones aceitos são `list_checks`, `notebook`, `timer`, `calendar`, `globe`, `pencil_ruler`, `files`, `git_branch`, `search` e `puzzle` (padrão). `badge` mostra um contador no botão da faixa e no do topo. Todos vêm desligados. Com contador ativo e o botão à vista, o app consulta `ui/render` a cada 30 segundos em primeiro plano e após interações. Para exibir a contagem, inclua `badge` inteiro de 0 a 999999 na resposta. Omita para esconder. Renderizar sem interação deve ser uma leitura sem efeitos colaterais. As contribuições `palette` e `screen` registram ações configuráveis com id `plugin.<id>/<ação>`, sem teclas padrão.
+Em telas, `navigation` cria uma entrada no menu do topo (o usuário [pode mudar isso](../guias/plugins.md#integrar-uma-tela-ao-app)), e `window` ganha um botão próprio na faixa de ferramentas. `sidebar` criava um link acima dos projetos: ainda é aceito, mas nenhum plugin aparece mais ali, e a tela que só tem ele vai para o menu do topo. A posição de encaixe é compartilhada pelas telas do mesmo lado: `side`, só com `window`, escolhe a faixa inicial, `right` (padrão) ou `left`, e o usuário pode mover cada tela para outra posição, inclusive embaixo. Uma aparece por vez, e o usuário [pode empilhar duas](../guias/plugins.md#integrar-uma-tela-ao-app). `native_browser` troca a tela pelo navegador da janela no app desktop, e só vale num plugin que vem com o app. Os ícones aceitos são `list_checks`, `notebook`, `timer`, `calendar`, `globe`, `pencil_ruler`, `files`, `git_branch`, `search` e `puzzle` (padrão). `badge` mostra um contador no botão da faixa e no do topo. Todos vêm desligados. Com contador ativo e o botão à vista, o app consulta `ui/render` a cada 30 segundos em primeiro plano e após interações. Para exibir a contagem, inclua `badge` inteiro de 0 a 999999 na resposta. Omita para esconder. Renderizar sem interação deve ser uma leitura sem efeitos colaterais. As contribuições `palette` e `screen` registram ações configuráveis com id `plugin.<id>/<ação>`, sem teclas padrão.
 
 ### Blocos interativos
 

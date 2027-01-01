@@ -53,7 +53,7 @@ export function SessionActionHost() {
   }, (ctx) => sessionOf(ctx)?.session.id !== opening);
 
   if (handoff) return <ContinueSessionDialog key={`handoff:${handoff.sessionId}`} handoff agent={handoff.agent}
-    sessionId={handoff.sessionId} cwd={handoff.cwd} onDismiss={closeHandoff} />;
+    sessionId={handoff.sessionId} cwd={handoff.cwd} background={handoff.background} onDismiss={closeHandoff} />;
   return resuming?.cwd && <ContinueSessionDialog key={resuming.id} agent={resuming.agent} sessionId={resuming.id}
     cwd={resuming.cwd} onDismiss={() => setResuming(undefined)} />;
 }

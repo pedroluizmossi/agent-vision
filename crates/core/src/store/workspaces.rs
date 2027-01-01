@@ -350,6 +350,7 @@ mod tests {
         };
         let mut owner = make(&root);
         owner.worktree = Some(TaskWorktree {
+            target: None,
             path: work.display().to_string(),
             repo: root.display().to_string(),
             dir: work.join("api").display().to_string(),

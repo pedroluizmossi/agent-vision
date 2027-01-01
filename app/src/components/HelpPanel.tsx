@@ -7,6 +7,7 @@ import { api } from "@/api";
 import { PlainButton } from "@/components/PlainButton";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { ASSISTANT_CONVERSATION, ASSISTANT_LEVEL, ASSISTANT_ROLE } from "@/lib/assistant";
+import { useHelpChat } from "@/lib/assistant-news";
 import { cx } from "@/lib/cx";
 import { useAgents, useSubmitTask, useTask } from "@/lib/daemon";
 import { clearDraft, useDraftState, useDropEmptyDraft } from "@/lib/drafts";
@@ -46,7 +47,7 @@ function clampSize(value: unknown): Size {
  */
 export function HelpPanel({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
-  const [chatId, setChatId] = usePersistentState<string | null>("av.help.chat", null);
+  const [chatId, setChatId] = useHelpChat();
   const [saved, setSaved] = usePersistentState<Size>("av.layout.help", DEFAULT_SIZE, 300);
   const [withScreen, setWithScreen] = usePersistentState("av.help.screen", true);
   const size = clampSize(saved);

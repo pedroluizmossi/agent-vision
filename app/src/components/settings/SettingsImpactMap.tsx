@@ -16,7 +16,7 @@ export function SettingsImpactMap({
   active: SettingDef | null;
   fallback: SettingImpact;
   settings: UserSettings;
-  /** Quando divide espaço com a prévia de texto, fica um pouco mais enxuto. */
+  /** Mais baixo, para dividir o alto fixo da página com a prévia de texto ou os atalhos dos blocos. Some na janela estreita. */
   compact?: boolean;
 }) {
   const { t } = useTranslation();
@@ -48,14 +48,15 @@ export function SettingsImpactMap({
       data-impact-zone={zone}
       aria-live="polite"
       className={cx(
-        "bg-muted border-line flex items-center gap-4 rounded-lg border p-3 shadow-sm",
-        compact && "min-w-0 flex-1",
+        "bg-muted border-line flex items-center rounded-lg border shadow-sm",
+        compact ? "min-w-0 flex-1 gap-3 p-2 @max-xl/settings:hidden" : "gap-4 p-3",
       )}
     >
       {/* Miniatura esquemática da janela do app */}
       <div
         aria-hidden="true"
-        className="border-line flex h-[5.75rem] w-44 shrink-0 flex-col overflow-hidden rounded-md border bg-[var(--av-chrome,var(--ui-background))] p-1 shadow-xs"
+        className={cx("border-line flex h-[5.75rem] w-44 shrink-0 flex-col overflow-hidden rounded-md border bg-[var(--av-chrome,var(--ui-background))] p-1 shadow-xs",
+          compact && "[zoom:0.7]")}
       >
         {/* Barra de título do SO */}
         <div
@@ -204,7 +205,7 @@ export function SettingsImpactMap({
         ) : (
           <p className="text-muted-fg text-xs">{t("settings.impact.hint")}</p>
         )}
-        <p className="text-muted-fg line-clamp-2 text-xs">{t(`settings.impactDesc.${zone}`)}</p>
+        <p className={cx("text-muted-fg line-clamp-2 text-xs", compact && "@max-3xl/settings:hidden")}>{t(`settings.impactDesc.${zone}`)}</p>
       </div>
     </div>
   );

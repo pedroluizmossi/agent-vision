@@ -254,7 +254,9 @@ apagado, ele usa o que a tarefa tinha copiado.
 
 Com a opção ligada ([Ajudas ao agent](../referencia/configuracoes-do-app.md#ajudas-ao-agent)), uma tarefa do usuário que falha com `rate_limit` guarda em
 `limit_resume` a hora em que o plano renova, com uma folga de 30 segundos a quatro minutos e meio. Na hora, o daemon manda uma mensagem pela
-mesma sessão. Quem ainda tem tentativa automática segue por ela, e **Parar tudo** desmarca a volta. As regras estão na
+mesma sessão. Quem ainda tem tentativa automática segue por ela, e **Parar tudo** desmarca a volta.
+O usuário também pode pedi-la numa conversa só, com a opção desligada. Se um comando em segundo plano ainda segura a tarefa, a volta é marcada
+assim que a resposta falha, e na hora a mensagem entra no mesmo processo, sem parar o comando. As regras estão na
 [ADR 0106](../contribuir/decisoes/0106-continuar-depois-do-limite-do-plano.md).
 
 ## Continuar a conversa

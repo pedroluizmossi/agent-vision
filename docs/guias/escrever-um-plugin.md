@@ -65,7 +65,7 @@ O que vale para qualquer plugin, em qualquer linguagem:
   diz a saída.
 - **A API só alcança os escopos aprovados.** Peça em `permissions.scopes` só o que o plugin usa; fora deles a
   ponte responde `403`. Com `tasks:write`, ele cria tarefas, e a tela avisa que pode executar código.
-- **Nada de segredo na configuração:** o esquema recusa campo secreto. O usuário pode vincular [credenciais](../referencia/extensoes.md#credenciais) pelo token mestre. O daemon envia os valores em `initialize.credentials` pelo canal privado. Nunca os inclua em respostas ou logs.
+- **Nada de segredo na configuração:** o esquema recusa campo secreto. Declare os [segredos](../referencia/plugins.md#segredos) de que o plugin precisa: o usuário os preenche na tela, e cada um chega só a ele, em `AV_PLUGIN_<name>`. Nunca os inclua em respostas ou logs.
 
 ### TypeScript e Python
 
@@ -192,6 +192,82 @@ configuração; se ele estava ligado, reinicia.
 
 `av plugin rm meu-plugin` desliga e apaga a pasta inteira, com a `data/` (pergunta antes; não dá para desfazer).
 A configuração guardada no banco fica e volta se o plugin voltar.
+
+## Reconhecer a fala do ditado
+
+Um plugin com a capacidade `speech` acrescenta modelos ao [ditado](app/tarefa.md#escolher-o-modelo). O mais simples recebe a gravação pronta e
+devolve o texto. Este usa a API de transcrição da OpenAI, e serve a outra com o mesmo formato. Gere a pasta com
+`av plugin new transcricao --lang python`, apague o `settings.schema.json` e troque os dois arquivos.
+
+`plugin.toml`:
+
+```toml
+id = "transcricao"
+name = "Transcrição"
+version = "0.1.0"
+api = 1
+command = ["/usr/bin/python3", "../main.py"]
+
+[provides]
+label = "OpenAI"
+capabilities = ["speech"]
+
+[provides.speech]
+models = [{ id = "gpt-transcribe", label = "GPT Transcribe" }]
+
+[[secrets]]
+name = "OPENAI_API_KEY"
+label = "Chave da API da OpenAI"
+url = "https://platform.openai.com/api-keys"
+
+[[http]]
+host = "api.openai.com"
+secret = "OPENAI_API_KEY"
+```
+
+`main.py`:
+
+```python
+"""Transcreve o ditado do agent-vision com a API de áudio da OpenAI, ou outra com o mesmo formato."""
+
+import json
+
+from av_plugin_sdk import Plugin, PluginError, run
+
+URL = "https://api.openai.com/v1/audio/transcriptions"
+
+
+class Transcricao(Plugin):
+    def extension(self, ctx, method, params):
+        if method != "speech/finish":
+            return NotImplemented
+        form = {
+            "model": params["model"],
+            "file": {"$file": params["file"], "name": "ditado.wav", "type": "audio/wav"},
+            "keywords[]": [word for word in params["words"] if not set("<>") & set(word)],
+        }
+        if params["language"]:
+            form["languages[]"] = [params["language"]]
+        reply = ctx.http("POST", URL, form=form)
+        if reply["status"] != 200:
+            raise PluginError("o serviço respondeu %s" % reply["status"])
+        return {"text": json.loads(reply["text"])["text"]}
+
+
+if __name__ == "__main__":
+    run(Transcricao())
+```
+
+1. Instale e ligue: `av plugin install ./transcricao` e `av plugin enable transcricao`.
+2. Em **Configurações → Extensões → Plugins**, cole a chave no cartão do plugin. O daemon a põe em cada pedido a `api.openai.com`.
+
+3. Escolha **OpenAI · GPT Transcribe** em **Configurações → Conversa → Voz → Modelo do ditado**.
+
+Para um servidor no seu computador, tire `[[secrets]]` e `[[http]]`, troque `URL` por `http://127.0.0.1:<porta>/...` e libere `http://127.0.0.1:<porta>` em
+[Acessos e extensões](../referencia/extensoes.md#chamadas-com-credencial).
+
+Para mostrar o texto durante a fala, declare `streaming = true` e atenda também `speech/start`, `speech/audio` e `speech/cancel`. Os campos e os limites estão
+em [Fala](../referencia/provedores.md#fala).
 
 ## Extensões dos três SDKs
 

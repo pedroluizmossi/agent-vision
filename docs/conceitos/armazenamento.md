@@ -292,7 +292,8 @@ chaves com o prefixo `av.`:
 | `lib/opening-lines.ts` | `av.opening` | Só no app desktop: a posição e as bordas do cabeçalho, das faixas e dos painéis, para as linhas deles se desenharem na próxima abertura. |
 | `lib/slash-commands.ts` | `av.commands.recent` | Os últimos comandos escolhidos no menu `/`, por CLI. |
 | `lib/dismissed-attention.ts` | `av.attention.dismissed` | O que você dispensou de **Sua atenção** e de **Aguardando você**, com o estado de cada item na hora. |
-| `components/HelpPanel.tsx` | `av.help.chat`, `av.help.screen` | A conversa aberta na janela Assistente e se a mensagem leva a tela atual. |
+| `components/HelpPanel.tsx` | `av.help.screen` | Se a mensagem da janela Assistente leva a tela atual. |
+| `lib/assistant-news.ts` | `av.help.chat`, `av.help.seen` | A conversa aberta na janela Assistente e até onde você a viu, para a marca do botão. |
 | `lib/tool-windows.ts` | `av.layout.windows` | Posição, visibilidade, flutuar e tela cheia das janelas de ferramentas. |
 | `components/PluginWindows.tsx` | `av.layout.pluginWindows` | As telas de plugin abertas em cada lado. |
 | `lib/bottom-panel.ts` | `av.layout.panel` | Abas abertas do painel inferior. |
@@ -305,6 +306,7 @@ chaves com o prefixo `av.`:
 | `lib/workbench-tabs.ts` | `av.workbenchTabs` | Rotas abertas nas abas da área central, quais estão fixadas e os grupos (nome, cor e se está recolhido). |
 | `lib/services.ts` | `av.services.selected` | O serviço escolhido na janela Serviços. |
 | `components/ServicesPanel.tsx` | `av.services.suggestions` | A seção **Sugestões** da janela Serviços aberta ou recolhida. |
+| `components/VoiceInput.tsx` | `av.voice.device`, `av.voice.words.<projeto>` | O microfone escolhido para o [ditado](../guias/app/tarefa.md#ditar-uma-mensagem) e o vocabulário de cada projeto (sem projeto, o da pasta). |
 | `lib/dnd.ts` | `av.dnd` | Até quando o "Não perturbe" cala os avisos de tarefa. |
 | `lib/update.ts` | `av.update.skipped`, `av.update.seen` | A versão que você pulou, para o aviso de atualização não voltar, e a da última abertura, para avisar uma vez depois de atualizar. |
 | `lib/summary-reminder.ts` | `av.summarySent` | O dia do último aviso de resumo, para não avisar duas vezes. |

@@ -1503,10 +1503,11 @@ pre code {
 }
 .av-tab-bar[data-more-start] { --more-start: 2rem; }
 .av-tab-bar[data-more-end] { --more-end: 2rem; }
-/* A rolagem fica na folga de baixo do cabeçalho: a margem devolve a altura dela, e as abas não saem do lugar. */
+/* A rolagem fica na folga de baixo do cabeçalho: a margem devolve a altura dela, e as abas não saem do lugar. Só na barra que a
+   mostra: o Navegador a esconde. */
 .av-tab-bar::-webkit-scrollbar { height: 6px; }
 .av-tab-bar::-webkit-scrollbar-thumb { border-width: 1px; }
-.av-tab-bar:is([data-more-start], [data-more-end]) { margin-bottom: -6px; }
+.av-tab-bar-scroll:is([data-more-start], [data-more-end]) { margin-bottom: -6px; }
 
 /* A cópia que segue o ponteiro enquanto um cartão do quadro é arrastado. */
 [data-slot="board-card"][data-drag-preview] {

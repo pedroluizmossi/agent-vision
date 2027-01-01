@@ -19,7 +19,8 @@ pedido de um bot. É uma notificação do sistema se a janela estiver fora de fo
 você estiver em outra tela. Com a tarefa aberta e a janela em foco, não avisa: o cartão já está na conversa.
 
 Cada pergunta avisa uma vez só: a que o agent deixa enquanto trabalha, quando aparece; a do fim do turno,
-quando ele acaba. Se o turno acabar com a mesma pergunta ainda aberta, não há um segundo aviso.
+quando ele acaba. Se o turno acabar com a mesma pergunta ainda aberta, não há um segundo aviso, a não ser que o primeiro não
+tenha aparecido porque você estava na conversa.
 
 O aviso diz quem fala (o Assistente, o bot, o agent salvo ou o título da conversa), o projeto ou o número da
 pergunta, e o que aconteceu: o começo da resposta final, a causa da falha ou a pergunta. O que parece senha ou
@@ -34,7 +35,8 @@ token aparece como `•••`.
   resposta não chegar ao daemon, o aviso fica e diz o erro.
 - O aviso que espera uma resposta fica até você responder ou fechar, e sai sozinho se ela for respondida em
   outro lugar, retirada ou se a conversa for cancelada. Os outros somem em 5 segundos.
-- Uma conversa tem um aviso por vez: o seguinte atualiza o que está na tela. Quando vários trabalhos terminam
+- Uma conversa tem um aviso por vez: o seguinte atualiza o que está na tela. O de custo e o de permissão aparecem à parte, sem
+  tirar o que já estava ali. Quando vários trabalhos terminam
   quase juntos, dois aparecem e o resto vira um resumo.
 - **F6** leva o foco aos avisos e de volta; **Esc** fecha o que está com o foco, sem abrir a conversa.
 
@@ -78,8 +80,8 @@ navegador: a permissão e o pedido são os do sistema operacional.
 
 ## Alerta de custo
 
-Em **Avisar quando uma tarefa passar de (US$)**, o app avisa uma vez, enquanto a tarefa roda, quando o
-custo dela passa do valor escolhido. Vazio desliga (o padrão).
+Em **Avisar quando uma tarefa passar de (US$)**, o app avisa uma vez quando o
+custo dela passa do valor escolhido. As CLIs informam o custo no fim de cada turno, então ele costuma chegar junto do aviso de fim. Vazio desliga (o padrão).
 
 ## Resumo do dia
 

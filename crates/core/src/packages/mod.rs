@@ -2,7 +2,7 @@
 //! rotas são do daemon (`av_daemon::packages`); aqui não há rede.
 //!
 //! - [`catalog`]: o `index.json` assinado do repositório `agent-vision-store`, com as versões e as revogadas.
-//! - [`look`]: os tipos que só mudam a aparência (tema, visual do Mundo e mascote).
+//! - [`look`]: os tipos que só mudam a aparência (tema, visual do Mundo, mascote e ícone).
 //! - [`plugin`]: o plugin, que executa código. Vem sozinho no pacote, vai para a pasta dos plugins e entra desligado (ADR 0100).
 //! - [`showcase`]: a vitrine, que só informa: a página de cada pacote, as coleções e os destaques (ADR 0102).
 //! - [`library`]: o servidor MCP, a skill, o preset e o workflow, que viram algo do usuário e ficam com quem já cuida deles (ADR 0101).
@@ -101,6 +101,14 @@ pub enum ItemKind {
         #[ts(type = "unknown")]
         spec: look::MascotSpec,
     },
+    /// O ícone do app: a imagem `art`, quadrada, na pasta `path`.
+    Icon {
+        path: String,
+        art: String,
+        /// O tema que combina com ele, pelo `id` no mesmo pacote. O app oferece, sem aplicar.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        theme: Option<String>,
+    },
     /// Um plugin. O `id` do item é o dele, e `path` é a pasta dos arquivos dele no pacote.
     Plugin {
         path: String,
@@ -140,7 +148,7 @@ pub enum Class {
 impl ItemKind {
     pub fn class(&self) -> Class {
         match self {
-            Self::Theme { .. } | Self::Skin { .. } | Self::Mascot { .. } => Class::Look,
+            Self::Theme { .. } | Self::Skin { .. } | Self::Mascot { .. } | Self::Icon { .. } => Class::Look,
             Self::Skill { .. } | Self::Preset { .. } | Self::Workflow { .. } => Class::Guide,
             Self::Connection { .. } => Class::Connection,
             Self::Plugin { .. } => Class::Plugin,
@@ -157,6 +165,7 @@ impl PackageItem {
             ItemKind::Theme { colors } => look::check_theme(colors),
             ItemKind::Skin { path, spec } => folder(path).and_then(|()| spec.check()),
             ItemKind::Mascot { path, spec } => folder(path).and_then(|()| spec.check()),
+            ItemKind::Icon { path, art, .. } => folder(path).and_then(|()| look::art(art)),
             ItemKind::Plugin { path, .. } if path.is_empty() => Err("falta a pasta do plugin".into()),
             ItemKind::Plugin { path, asks, offers, .. } => folder(path).and_then(|()| asks.check()).and_then(|()| offers.check()),
             ItemKind::Connection { server, .. } => server.check(&self.id),
@@ -172,6 +181,7 @@ impl PackageItem {
         match &self.kind {
             ItemKind::Skin { path, spec } => spec.arts().into_iter().map(|art| join(path, art)).collect(),
             ItemKind::Mascot { path, spec } => vec![join(path, &spec.art)],
+            ItemKind::Icon { path, art, .. } => vec![join(path, art)],
             _ => Vec::new(),
         }
     }
@@ -193,6 +203,11 @@ fn check_items(items: &[PackageItem]) -> Result<(), String> {
             && let Some(missing) = preset.skills.iter().find(|id| !has(id))
         {
             return Err(format!("{}: a skill {missing} não está no pacote", item.id));
+        }
+        if let ItemKind::Icon { theme: Some(theme), .. } = &item.kind
+            && !items.iter().any(|other| other.id == *theme && matches!(other.kind, ItemKind::Theme { .. }))
+        {
+            return Err(format!("{}: o tema {theme} não está no pacote", item.id));
         }
     }
     Ok(())
@@ -536,6 +551,21 @@ mod tests {
         for bad in ["", "/a", "a//b", "../a", "a/../b", ".a", "a/.b", "a\\b", "a b", "c:x"] {
             assert!(!safe_path(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn o_icone_so_aponta_um_tema_do_mesmo_pacote() {
+        let name = serde_json::json!({ "pt": "Origami", "en": "Origami" });
+        let icon = |art: &str, theme: Option<&str>| -> PackageItem {
+            serde_json::from_value(serde_json::json!({ "id": "owl", "name": name, "type": "icon", "path": "", "art": art, "theme": theme })).unwrap()
+        };
+        let colors: BTreeMap<_, _> = look::COLORS.iter().map(|color| (*color, ["oklch(0.9 0.01 180)", "oklch(0.2 0.01 180)"])).collect();
+        let theme: PackageItem = serde_json::from_value(serde_json::json!({ "id": "origami", "name": name, "type": "theme", "colors": colors })).unwrap();
+        check_items(&[icon("owl.svg", None)]).unwrap();
+        check_items(&[theme, icon("owl.svg", Some("origami"))]).unwrap();
+        assert!(check_items(&[icon("owl.svg", Some("origami"))]).unwrap_err().contains("não está no pacote"));
+        assert!(check_items(&[icon("../owl.svg", None)]).is_err());
+        assert_eq!(icon("owl.svg", None).files(), ["owl.svg"]);
     }
 
     #[test]

@@ -2,7 +2,7 @@ import { AgentFace } from "@/components/TaskFace";
 import { AGENT_LABEL, isAgentKind, type ProblemSeverity } from "@/api";
 import { AGENT_KINDS, AgentPage, AgentsOverview, DefaultBadge } from "@/components/settings/AgentPage";
 import { Match, SettingQuery } from "./SettingTools";
-import { Fragment, useEffect, useRef, useState, type ComponentType } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import {
@@ -23,9 +23,11 @@ import {
   GlobeIcon,
   KeyRoundIcon,
   KeyboardIcon,
+  LayoutDashboardIcon,
   ListFilterIcon,
   ListTodoIcon,
   MessagesSquareIcon,
+  MicIcon,
   PaletteIcon,
   PanelLeftIcon,
   PanelRightIcon,
@@ -59,6 +61,8 @@ import {
 } from "@ui-sdk/react/dialog";
 import { Input } from "@ui-sdk/react/input";
 import { Tabs, TabsList, TabsPanel, TabsTab, TabsTabIcon } from "@ui-sdk/react/tabs";
+import { BLOCK_ICON } from "@/components/settings/block-icons";
+import { useCefRendererStatus } from "@/components/settings/CefRendererPanel";
 import { SettingRow } from "@/components/settings/SettingRow";
 import { SettingsImpactMap } from "@/components/settings/SettingsImpactMap";
 import { PluginSettingsSection, useContributions, type PluginContribution } from "@/components/PluginSurfaces";
@@ -79,14 +83,18 @@ import {
   isModified,
   resetPatch,
   resolveSettingsView,
+  searchPlaces,
   searchSettings,
   settingLocation,
   settingView,
   type SettingDef,
   type SettingImpact,
+  type SettingsBlock,
+  type SettingsPlace,
   type SettingsSection,
   type SettingsTopic,
 } from "@/lib/settings-registry";
+import { motionReduced } from "@/lib/text-motion";
 import { settingsAttention } from "@/lib/problems";
 import { useProblems } from "@/lib/use-system-problems";
 import { isOneOf, type UserSettings } from "@/lib/user-settings";
@@ -108,6 +116,9 @@ const SECTION_ICON: Record<SettingsSection, IconComponent> = {
 
 const TOPIC_ICON: Record<SettingsTopic, IconComponent> = {
   messages: MessagesSquareIcon,
+  voice: MicIcon,
+  output: WrenchIcon,
+  helpers: SparklesIcon,
   details: PanelRightIcon,
   delegate: ListTodoIcon,
   planning: CalendarDaysIcon,
@@ -119,7 +130,7 @@ const TOPIC_ICON: Record<SettingsTopic, IconComponent> = {
   browser: GlobeIcon,
   theme: PaletteIcon,
   fonts: TypeIcon,
-  layout: SlidersHorizontalIcon,
+  layout: LayoutDashboardIcon,
   sidebar: PanelLeftIcon,
   general: Settings2Icon,
   notifications: BellIcon,
@@ -139,13 +150,15 @@ const TOPIC_ICON: Record<SettingsTopic, IconComponent> = {
   maintenance: WrenchIcon,
 };
 
-const BLOCK_HINT: Partial<Record<string, string>> = { delegate: "settings.taskDefaults" };
+const BLOCK_HINT: Partial<Record<SettingsBlock, string>> = { delegate: "settings.taskDefaults" };
 const PREVIEW_VIEWS = new Set(["appearance/theme", "appearance/fonts", "appearance/layout"]);
 const IMPACT_TOPIC_DEFAULT: Partial<Record<string, SettingImpact>> = {
   "general/general": "header",
   "appearance/layout": "conversation",
   "appearance/sidebar": "sidebar",
   "conversation/messages": "conversation",
+  "conversation/output": "conversation",
+  "conversation/helpers": "conversation",
   "conversation/details": "details",
   "work/planning": "board",
   "tools/terminal": "terminal",
@@ -197,6 +210,7 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
   const found = searching ? searchSettings(query, t)
     : view === "modified" ? modifiedDefs
     : [];
+  const places = searching ? searchPlaces(query, t) : [];
 
   // As linhas da aba Sistema (só leitura) entram na busca pelo registro delas, com a variável `AV_*`.
   const systemFound = searching ? searchSystemFields(query, t) : [];
@@ -230,6 +244,12 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
     select(value, field);
   }
 
+  /** Abre a página que a busca achou e, com um bloco, rola até ele. */
+  const openPlace = (place: SettingsPlace) => {
+    navigate(place.view);
+    if (place.block) setFocus(`block:${place.block}`);
+  };
+
   const openSystem = (field: SystemField) =>
     navigate(field.agent ? agentView(field.agent) : field.view ?? "system/diagnostics", systemTarget(field.id));
 
@@ -252,6 +272,11 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
     let row: HTMLElement | null | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const frame = requestAnimationFrame(() => {
+      if (focus.startsWith("block:")) {
+        revealBlock(content.current, focus.slice("block:".length), motionReduced(settings.reduceMotion));
+        setFocus(null);
+        return;
+      }
       row = content.current?.querySelector<HTMLElement>(`[data-setting="${focus}"]`);
       if (!row) return;
       row.scrollIntoView?.({ block: "center" });
@@ -263,7 +288,7 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
       cancelAnimationFrame(frame);
       clearTimeout(timer);
     };
-  }, [open, focus, view]);
+  }, [open, focus, view, settings.reduceMotion]);
 
   const showAll = () => {
     // A largura que o usuário arrastou na janela pequena não serve para a completa.
@@ -539,7 +564,7 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
               <SettingQuery.Provider value={query}>
                 <TabsPanel key={view} value={view} className="min-h-0 flex-1 scroll-pt-36 overflow-y-auto overscroll-y-contain p-5 @max-xl/settings:p-3">
                   {searching || view === "modified" ? (
-                    <SearchResults found={found} system={systemFound} title={title} query={query} settings={settings} update={update}
+                    <SearchResults places={places} onOpenPlace={openPlace} found={found} system={systemFound} title={title} query={query} settings={settings} update={update}
                       onOpen={(def) => navigate(settingView(def, settings), def.id)} onOpenSystem={openSystem} />
                   ) : agentPage ? (
                     <AgentPage key={`${agentPage}:${target}`} agent={agentPage} settings={settings} update={update} target={target} />
@@ -569,17 +594,41 @@ function subsections(section: SettingsSection, t: TFunction): (readonly [id: str
   return areaTopics(section).map((id) => [id, t(`settings.topic.${id}`)] as const);
 }
 
-type Chunk = { kind: "block"; block?: string; defs: SettingDef[] } | { kind: "panel"; def: Extract<SettingDef, { kind: "panel" }> };
+type PanelDef = Extract<SettingDef, { kind: "panel" }>;
+type Group = { key: string; block?: SettingsBlock; defs: SettingDef[] };
 
-function chunks(defs: readonly SettingDef[]): Chunk[] {
-  const out: Chunk[] = [];
+/** Os blocos da página, na ordem da primeira opção de cada um. Painel sem bloco fica sozinho. */
+function blockGroups(defs: readonly SettingDef[]): Group[] {
+  const out: Group[] = [];
   for (const def of defs) {
-    const group = out.find((item) => item.kind === "block" && item.block === def.block);
-    if (def.kind === "panel") out.push({ kind: "panel", def });
-    else if (group?.kind === "block") group.defs.push(def);
-    else out.push({ kind: "block", block: def.block, defs: [def] });
+    const group = def.block && out.find((item) => item.block === def.block);
+    if (group) group.defs.push(def);
+    else out.push({ key: def.block ?? def.id, block: def.block, defs: [def] });
   }
   return out;
+}
+
+/** As partes de um bloco: linhas seguidas dividem uma caixa, e cada painel tem a própria. */
+function blockParts(defs: readonly SettingDef[]): (PanelDef | SettingDef[])[] {
+  const out: (PanelDef | SettingDef[])[] = [];
+  for (const def of defs) {
+    const last = out.at(-1);
+    if (def.kind === "panel") out.push(def);
+    else if (Array.isArray(last)) last.push(def);
+    else out.push([def]);
+  }
+  return out;
+}
+
+/** Leva a página e o foco ao título do bloco. O recuo do alto fixo vem do `scroll-padding` da página. */
+function revealBlock(root: HTMLElement | null | undefined, block: string, reduced: boolean) {
+  const section = root?.querySelector<HTMLElement>(`[data-settings-block="${block}"]`);
+  if (!section) return;
+  // O bloco de um painel só usa o título do próprio painel.
+  const title = section.querySelector<HTMLElement>("h3") ?? section;
+  title.tabIndex = -1;
+  section.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+  title.focus({ preventScroll: true });
 }
 
 function SectionReset({ section, topic, settings, update }: {
@@ -613,15 +662,36 @@ function SectionView({ section, topic, settings, update, target, onOpen }: {
   update: Update;
 }) {
   const { t } = useTranslation();
+  const cefSupported = useCefRendererStatus().data?.supported ?? false;
+  // O agent padrão se escolhe na lista das CLIs, e o painel do CEF só existe no app do Linux.
   const defs = SETTINGS.filter((def) => def.section === section && !def.agent && (!topic || def.topic === topic)
-    && (def.id === target || !def.disabledWhen?.(settings)));
-  const pageTitle = topic ? t(`settings.topic.${topic}`) : t(`settings.tab.${section}`);
+    && (def.id === target || !def.disabledWhen?.(settings)) && def.id !== "agent" && (def.id !== "cefRenderer" || cefSupported));
   const topicKey = topic ? `${section}/${topic}` : section;
   const showPreview = topic != null && PREVIEW_VIEWS.has(topicKey);
   const impactFallback = topic != null ? IMPACT_TOPIC_DEFAULT[topicKey] : undefined;
   const [hovered, setHovered] = useState<SettingDef | null>(null);
   useEffect(() => { setHovered(null); }, [topicKey]);
-  const items = chunks(defs.filter((def) => def.id !== "agent"));
+  const groups = blockGroups(defs);
+  const shortcuts = groups.flatMap(({ block, defs }) => (block ? [{ block, count: defs.length }] : []));
+  const showShortcuts = shortcuts.length > 1;
+  const pinned = showPreview || impactFallback != null || showShortcuts;
+  const page = useRef<HTMLDivElement>(null);
+  const pinnedBar = useRef<HTMLDivElement>(null);
+  // O alto fixo muda de altura com a largura da janela: a rolagem até uma opção ou um bloco para logo abaixo dele.
+  useLayoutEffect(() => {
+    const bar = pinnedBar.current;
+    const scroller = bar?.closest<HTMLElement>('[role="tabpanel"]');
+    if (!bar || !scroller) return;
+    const fit = () => { scroller.style.scrollPaddingTop = `${bar.offsetHeight + 8}px`; };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      scroller.style.scrollPaddingTop = "";
+    };
+  }, [pinned]);
+  const inspect = (def: SettingDef) => (impactFallback && def.impact ? () => setHovered(def) : undefined);
   const previewCard = (
     <div className={cx(
       "bg-muted border-line flex items-center gap-3 rounded-lg border p-3 shadow-sm",
@@ -635,87 +705,106 @@ function SectionView({ section, topic, settings, update, target, onOpen }: {
         </div>
         <p key={settings.textAnimation} className="av-text-enter av-markdown text-sm">{t("settings.sample")}</p>
       </div>
-      <code className="bg-bg rounded-md px-2 py-1 font-mono text-[length:var(--av-code-font-size)] @max-lg/settings:hidden">pnpm test</code>
+      <code className="bg-bg rounded-md px-2 py-1 font-mono text-[length:var(--av-code-font-size)] @max-3xl/settings:hidden">pnpm test</code>
     </div>
   );
   return (
-    <div className="flex flex-col gap-5">
-      {(showPreview || impactFallback) && (
-        <div className="bg-bg/95 sticky -top-5 z-10 -mx-5 -mt-5 -mb-2 px-5 pt-5 pb-2 backdrop-blur-sm @max-xl/settings:-top-3 @max-xl/settings:-mx-3 @max-xl/settings:-mt-3 @max-xl/settings:px-3 @max-xl/settings:pt-3">
+    <div ref={page} className="flex flex-col gap-5">
+      {pinned && (
+        <div ref={pinnedBar} className="bg-bg/95 sticky -top-5 z-10 -mx-5 -mt-5 -mb-2 flex flex-col gap-2 px-5 pt-5 pb-2 backdrop-blur-sm @max-xl/settings:-top-3 @max-xl/settings:-mx-3 @max-xl/settings:-mt-3 @max-xl/settings:px-3 @max-xl/settings:pt-3">
           {showPreview && impactFallback ? (
             <div className="flex flex-col gap-3 @2xl/settings:flex-row">
               {previewCard}
               <SettingsImpactMap active={hovered} fallback={impactFallback} settings={settings} compact />
             </div>
           ) : showPreview ? previewCard : impactFallback ? (
-            <SettingsImpactMap active={hovered} fallback={impactFallback} settings={settings} />
+            <SettingsImpactMap active={hovered} fallback={impactFallback} settings={settings} compact={showShortcuts} />
           ) : null}
+          {showShortcuts && (
+            <nav aria-label={t("settings.blockNav")} className="flex flex-wrap gap-1.5">
+              {shortcuts.map(({ block, count }) => {
+                const Icon = BLOCK_ICON[block];
+                return (
+                  <Button key={block} onClick={() => revealBlock(page.current, block, motionReduced(settings.reduceMotion))}
+                    className="h-7 gap-1.5 px-2.5 text-xs shadow-none">
+                    <Icon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
+                    <span>{t(`settings.block.${block}`)}</span>
+                    <span className="text-muted-fg tabular-nums">{count}</span>
+                  </Button>
+                );
+              })}
+            </nav>
+          )}
         </div>
       )}
       {section === "models" && <AgentsOverview settings={settings} update={update} onOpen={(agent) => onOpen(agentView(agent))} />}
-      {/* O agent padrão se escolhe na lista das CLIs. */}
       <div
         className="flex flex-col gap-5"
         onMouseLeave={impactFallback ? () => setHovered(null) : undefined}
       >
-        {items.map((chunk) =>
-          chunk.kind === "panel" ? (
-            <div
-              key={chunk.def.id}
-              data-setting={chunk.def.id}
-              onMouseEnter={impactFallback && chunk.def.impact ? () => setHovered(chunk.def) : undefined}
-              onFocusCapture={impactFallback && chunk.def.impact ? () => setHovered(chunk.def) : undefined}
-              className="flex flex-col gap-3 rounded-lg data-highlight:bg-primary/10"
-            >
-              {chunk.def.manualSave && <div className="text-muted-fg text-xs">{t("settings.manualSave")}</div>}
-              {SETTINGS_PANELS[chunk.def.id]?.({ target })}
-            </div>
-          ) : (
-            <Block
-              key={chunk.defs[0]!.id}
-              hideHeading={items.length === 1 || (!!chunk.block && pageTitle === t(`settings.block.${chunk.block}`))}
-              block={chunk.block}
-              defs={chunk.defs}
-              settings={settings}
-              update={update}
-              onInspect={impactFallback ? setHovered : undefined}
-            />
-          ),
-        )}
+        {groups.map(({ key, block, defs }) => {
+          // Um painel sozinho já traz o título dele; a página de um bloco só já diz do que ele trata no alto.
+          const heading = block && (defs.length > 1 || defs[0]!.kind !== "panel") ? block : undefined;
+          const hint = heading && BLOCK_HINT[heading];
+          const headingId = `settings-block-${key}`;
+          return (
+            <section key={key} data-settings-block={block} aria-labelledby={heading ? headingId : undefined} className="flex flex-col gap-2">
+              {heading && (
+                <div className="flex flex-col gap-0.5">
+                  <BlockTitle id={headingId} icon={BLOCK_ICON[heading]} title={t(`settings.block.${heading}`)}
+                    hidden={groups.length === 1 && defs.every((def) => def.kind !== "panel")} />
+                  {hint && <p className="text-muted-fg text-[13px]">{t(hint)}</p>}
+                </div>
+              )}
+              <div className="flex flex-col gap-4">
+                {blockParts(defs).map((part) => Array.isArray(part) ? (
+                  <RowBox key={part[0]!.id} defs={part} settings={settings} update={update} onInspect={impactFallback ? setHovered : undefined} />
+                ) : (
+                  <div
+                    key={part.id}
+                    data-setting={part.id}
+                    onMouseEnter={inspect(part)}
+                    onFocusCapture={inspect(part)}
+                    className="flex flex-col gap-3 rounded-lg data-highlight:bg-primary/10"
+                  >
+                    {part.manualSave && <div className="text-muted-fg text-xs">{t("settings.manualSave")}</div>}
+                    {SETTINGS_PANELS[part.id]?.({ target })}
+                  </div>
+                ))}
+              </div>
+            </section>
+          );
+        })}
       </div>
     </div>
   );
 }
 
-function Block({ block, defs, settings, update, title, hideHeading, onInspect }: {
-  hideHeading?: boolean;
-  block?: string;
-  defs: SettingDef[];
-  settings: UserSettings;
-  update: Update;
-  title?: string;
-  onInspect?: (def: SettingDef) => void;
-}) {
-  const { t } = useTranslation();
-  const heading = title ?? (block ? t(`settings.block.${block}`) : undefined);
-  const hint = block ? BLOCK_HINT[block] : undefined;
-  const id = `settings-block-${block ?? defs[0]!.id}`;
+function BlockTitle({ id, icon: Icon, title, hidden }: { id: string; icon?: IconComponent; title: string; hidden?: boolean }) {
   return (
-    <section aria-labelledby={heading ? id : undefined} className="flex flex-col gap-2">
-      {heading && (
-        <div className="flex flex-col gap-0.5">
-          <h3 id={id} className={hideHeading ? "sr-only" : "text-sm font-medium"}><Match text={heading} /></h3>
-          {hint && !title && <p className="text-muted-fg text-[13px]">{t(hint)}</p>}
-        </div>
-      )}
-      <div className="border-line divide-line flex flex-col divide-y rounded-lg border">
-        {defs.map((def) => <SettingRow key={def.id} def={def} settings={settings} update={update} onInspect={onInspect} />)}
-      </div>
-    </section>
+    <h3 id={id} tabIndex={-1} className={hidden ? "sr-only" : "flex items-center gap-2 text-sm font-medium"}>
+      {Icon && <Icon aria-hidden className="text-muted-fg size-4 shrink-0" />}
+      <span><Match text={title} /></span>
+    </h3>
   );
 }
 
-function SearchResults({ found, system, title, query, settings, update, onOpen, onOpenSystem }: {
+function RowBox({ defs, settings, update, onInspect }: {
+  defs: SettingDef[];
+  settings: UserSettings;
+  update: Update;
+  onInspect?: (def: SettingDef) => void;
+}) {
+  return (
+    <div className="border-line divide-line flex flex-col divide-y rounded-lg border">
+      {defs.map((def) => <SettingRow key={def.id} def={def} settings={settings} update={update} onInspect={onInspect} />)}
+    </div>
+  );
+}
+
+function SearchResults({ places, found, system, title, query, settings, update, onOpen, onOpenPlace, onOpenSystem }: {
+  places: SettingsPlace[];
+  onOpenPlace: (place: SettingsPlace) => void;
   found: SettingDef[];
   system: SystemField[];
   title: string;
@@ -727,7 +816,7 @@ function SearchResults({ found, system, title, query, settings, update, onOpen, 
 }) {
   const { t } = useTranslation();
 
-  if (found.length === 0 && system.length === 0) {
+  if (places.length === 0 && found.length === 0 && system.length === 0) {
     return (
       <p role="status" className="text-muted-fg p-6 text-sm">
         {query.trim() ? t("settings.searchEmpty", { query: query.trim() }) : t("settings.emptyList")}
@@ -736,13 +825,13 @@ function SearchResults({ found, system, title, query, settings, update, onOpen, 
   }
 
   // Agrupa resultados na ordem das áreas e tópicos, preservando a localização legível.
-  const groups: { key: string; title: string; targetLabel: string; defs: SettingDef[] }[] = [];
+  const groups: { key: string; title: string; icon: IconComponent; targetLabel: string; defs: SettingDef[] }[] = [];
   for (const area of SETTINGS_AREAS) {
     const areaDefs = found.filter((def) => def.section === area.id);
     if (areaDefs.length === 0) continue;
     if (area.topics.length === 0) {
       const label = t(`settings.tab.${area.id}`);
-      groups.push({ key: area.id, title: label, targetLabel: label, defs: areaDefs });
+      groups.push({ key: area.id, title: label, icon: SECTION_ICON[area.id], targetLabel: label, defs: areaDefs });
       continue;
     }
     for (const topicId of area.topics) {
@@ -752,6 +841,7 @@ function SearchResults({ found, system, title, query, settings, update, onOpen, 
       groups.push({
         key: `${area.id}/${topicId}`,
         title: `${t(`settings.tab.${area.id}`)} › ${topicLabel}`,
+        icon: TOPIC_ICON[topicId],
         targetLabel: topicLabel,
         defs: topicDefs,
       });
@@ -760,13 +850,38 @@ function SearchResults({ found, system, title, query, settings, update, onOpen, 
 
   return (
     <div role="region" aria-label={title} className="flex flex-col gap-6">
+      {places.length > 0 && (
+        <section aria-labelledby="settings-search-places" className="flex flex-col gap-2">
+          <h3 id="settings-search-places" className="text-sm font-medium">{t("settings.goTo")}</h3>
+          <ul aria-labelledby="settings-search-places" className="border-line divide-line flex flex-col divide-y overflow-hidden rounded-lg border">
+            {places.map((place) => {
+              const Icon = place.block ? BLOCK_ICON[place.block] : place.topic ? TOPIC_ICON[place.topic] : SECTION_ICON[place.section];
+              return (
+                <li key={`${place.view}:${place.block ?? ""}`}>
+                  <Button onClick={() => onOpenPlace(place)}
+                    className="hover:bg-muted h-auto w-full justify-start gap-3 rounded-none border-0 bg-transparent px-4 py-2 text-left font-normal whitespace-normal shadow-none">
+                    <Icon aria-hidden className="text-muted-fg size-4 shrink-0" />
+                    <span className="flex min-w-0 flex-col">
+                      <span className="text-sm font-medium"><Match text={place.label} /></span>
+                      {place.location && <> <span className="text-muted-fg text-xs">{place.location}</span></>}
+                    </span>
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
       {groups.map((group) => {
         const rows = group.defs.filter((def) => def.kind !== "panel");
         const panels = group.defs.filter((def) => def.kind === "panel");
         return (
           <div key={group.key} className="flex flex-col gap-2">
             {rows.length > 0 && (
-              <Block block={`search-${group.key}`} title={group.title} defs={rows} settings={settings} update={update} />
+              <section aria-labelledby={`settings-search-${group.key}`} className="flex flex-col gap-2">
+                <BlockTitle id={`settings-search-${group.key}`} icon={group.icon} title={group.title} />
+                <RowBox defs={rows} settings={settings} update={update} />
+              </section>
             )}
             {panels.map((def) => (
               <div key={def.id} className="border-line flex items-center justify-between gap-4 rounded-lg border px-4 py-3">

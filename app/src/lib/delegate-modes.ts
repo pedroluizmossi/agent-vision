@@ -105,7 +105,7 @@ const overlaps = (a: string, b: string) => isWithin(a, b) || isWithin(b, a);
 /** A tarefa ativa que escreve direto na pasta (ou numa dentro da outra) em que a nova vai escrever. */
 export function folderConflict(
   tasks: Task[],
-  { cwd, fields, isolated }: { cwd: string; fields: DelegateFields; isolated: boolean },
+  { cwd, fields, isolated }: { cwd: string; fields: Pick<DelegateFields, "autonomy" | "schedule" | "after">; isolated: boolean },
   now = Date.now(),
 ): Task | null {
   if (!cwd || isolated || fields.autonomy === "read_only" || fields.schedule) return null;

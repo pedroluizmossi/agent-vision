@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type PluginInfo } from "@/api";
-import { toolWindows } from "@/lib/tool-windows";
+import { LAYOUT_KEY, defaultLayout, toolWindows } from "@/lib/tool-windows";
 import { act } from "react";
 import { renderApp, resetSettingsTest, setupDaemon } from "@/test/settings-app";
 
@@ -133,4 +133,84 @@ test("o botão direito junta as telas sem arrastar", async () => {
   fireEvent.click(await screen.findByRole("menuitem", { name: "Mostrar junto com a que está aberta" }));
   expect(await view.findByText("Conteúdo dois")).toBeTruthy();
   expect(view.getByText("Conteúdo um")).toBeTruthy();
+});
+
+const stripeOf = (name: string) => button(name).closest<HTMLElement>("[data-stripe-group]")!.dataset.stripeGroup;
+
+test("arrastar um plugin para a outra faixa move só o ícone dele", async () => {
+  const view = within(await openWindow(true));
+  const mouse = { pointerId: 1, pointerType: "mouse", button: 0 };
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains("av-workbench")) return new DOMRect(0, 100, 1080, 800);
+    if (this.dataset.stripe) return new DOMRect(this.dataset.stripe === "left" ? 0 : 1040, 100, 40, 800);
+    if (this.dataset.stripeGroup) return this.dataset.stripeGroup === "bottom" ? new DOMRect(0, 830, 40, 70) : new DOMRect(0, 100, 40, 40);
+    return new DOMRect(0, 0, 0, 0);
+  });
+  const from = document.querySelector<HTMLElement>('[data-stripe-key$="dois/tela"]')!;
+  from.setPointerCapture = vi.fn();
+  fireEvent.pointerDown(from, { ...mouse, clientX: 1060, clientY: 120 });
+  fireEvent.pointerMove(from, { ...mouse, clientX: 20, clientY: 200 });
+  expect([...document.querySelectorAll<HTMLElement>("[data-dragging]")].map((b) => b.dataset.stripeButton)).toEqual(["dois/tela"]);
+  fireEvent.pointerUp(from, { ...mouse, clientX: 20, clientY: 200 });
+  fireEvent.click(from, { detail: 1 });
+
+  await waitFor(() => expect(document.querySelector('[data-stripe-group=left] [data-stripe-button="dois/tela"]')).not.toBeNull());
+  expect(stripeOf("um")).toBe("right");
+  // A janela aberta não muda, e a tela movida só abre quando pedirem.
+  expect(view.getByText("Conteúdo um")).toBeTruthy();
+  expect(screen.queryByText("Conteúdo dois")).toBeNull();
+  fireEvent.click(document.querySelector('[data-stripe-button="dois/tela"]')!);
+  expect((await screen.findByText("Conteúdo dois")).closest<HTMLElement>("[data-tool-window]")!.dataset.toolWindow).toBe("pluginsLeft");
+  expect(view.getByText("Conteúdo um")).toBeTruthy();
+});
+
+test("Mover para leva a tela aberta para baixo, ainda aberta, e a outra fica", async () => {
+  await openWindow(true);
+  fireEvent.contextMenu(button("um"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Mover para" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Embaixo" }));
+  await waitFor(() => expect(screen.getByText("Conteúdo um").closest<HTMLElement>("[data-tool-window]")!.dataset.toolWindow).toBe("pluginsBottom"));
+  expect(stripeOf("dois")).toBe("right");
+  expect(screen.queryByText("Conteúdo dois")).toBeNull();
+});
+
+/** Abre o app com o layout e as telas escolhidas que estavam gravados, com "um" e "dois" juntas na mesma janela. */
+async function openSaved(layout: object, chosen: Record<string, string[]>) {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", toolWindowStripes: true }));
+  localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
+  localStorage.setItem("av.layout.pluginWindows", JSON.stringify(chosen));
+  toolWindows.reload();
+  vi.spyOn(api, "plugins").mockResolvedValue([plugin("um"), plugin("dois")]);
+  vi.spyOn(api, "pluginAction").mockImplementation(async (id) => ({ text: `Conteúdo ${id}`, fields: {} }));
+  renderApp();
+  expect(await screen.findByText("Conteúdo um")).toBeTruthy();
+  expect(await screen.findByText("Conteúdo dois")).toBeTruthy();
+}
+
+async function closeSecond() {
+  fireEvent.click(await screen.findByRole("button", { name: "Fechar Tela dois" }));
+  await waitFor(() => expect(screen.queryByText("Conteúdo dois")).toBeNull());
+  expect(screen.getByText("Conteúdo um")).toBeTruthy();
+}
+
+test("o × fecha uma das telas juntas que um layout antigo tinha levado para outra posição", async () => {
+  const { v, windows: { pluginsBottom: _, ...windows } } = defaultLayout();
+  await openSaved({
+    v, windows: { ...windows, plugins: { anchor: "left", order: 20, mode: "docked" } },
+    visible: { left: "plugins", right: null, bottom: null }, floating: [], maximized: null, stashed: null,
+  }, { plugins: ["um/tela", "dois/tela"] });
+  expect(screen.getByText("Conteúdo um").closest<HTMLElement>("[data-tool-window]")!.dataset.toolWindow).toBe("pluginsLeft");
+  await closeSecond();
+});
+
+test("o × fecha uma das telas juntas embaixo depois de restaurar o layout padrão", async () => {
+  const layout = defaultLayout();
+  await openSaved({
+    ...layout, visible: { ...layout.visible, bottom: "pluginsBottom" },
+    screens: { "um/tela": { anchor: "bottom", order: 20 }, "dois/tela": { anchor: "bottom", order: 21 } },
+  }, { plugins: [], pluginsBottom: ["um/tela", "dois/tela"] });
+  act(() => { toolWindows.reset(); toolWindows.show("plugins"); });
+  await waitFor(() => expect(screen.getByText("Conteúdo um").closest<HTMLElement>("[data-tool-window]")!.dataset.toolWindow).toBe("plugins"));
+  await closeSecond();
 });

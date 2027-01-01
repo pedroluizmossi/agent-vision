@@ -145,6 +145,7 @@ impl Manager {
             .unwrap_or(parent.spec.autonomy)
             .min(parent.spec.autonomy);
         let spec = |isolated| TaskSpec {
+            base_branch: None,
             shared_dirs: Vec::new(),
             panels: false,
             agent,
@@ -277,7 +278,7 @@ impl Manager {
             self.check_review(&target, task.parent_id == Some(target.id)).map_err(failed)?;
         }
         if task.spec.isolated && task.worktree.is_none() {
-            return self.create_worktree(task.id, &task.spec.cwd).map(Some)
+            return self.create_worktree(task.id, &task.spec).map(Some)
                 .map_err(|e| (TaskStatus::Failed, format!("não deu para criar a worktree: {e}")));
         }
         Ok(None)

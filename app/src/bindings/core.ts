@@ -612,7 +612,7 @@ export type CandidateStatus = "new" | "same" | "updated" | "different";
 /**
  * O que um provedor sabe fazer. O reconhecimento de endereços não é uma capacidade: são as regras do manifesto.
  */
-export type Capability = "work_items" | "pulls" | "repo_status" | "links" | "git_auth" | "account" | "code_insights" | "models";
+export type Capability = "work_items" | "pulls" | "repo_status" | "links" | "git_auth" | "account" | "code_insights" | "models" | "speech";
 
 /**
  * De onde veio um chat ([`TaskSpec::chat`]). As conversas do usuário (o painel, a lateral, a tela de chat e as
@@ -1310,7 +1310,11 @@ from?: string,
 /**
  * Quem a escreveu, se não foi o usuário nem quem delegou a tarefa. Ausente nas de antes da ADR 0114: não se sabe.
  */
-author?: MessageAuthor, } | { "type": "turn_notes", notes: Array<TurnNote>, } | { "type": "rewound", to: number, 
+author?: MessageAuthor, 
+/**
+ * O agent a leu por uma ferramenta (a resposta a uma pergunta dele): na conversa da CLI ela não é uma mensagem.
+ */
+by_tool?: boolean, } | { "type": "turn_notes", notes: Array<TurnNote>, } | { "type": "rewound", to: number, 
 /**
  * Os arquivos que voltaram junto.
  */
@@ -1470,6 +1474,19 @@ unknown_lines: number,
  * Os tipos desconhecidos mais frequentes, do maior para o menor.
  */
 unknown_types: Array<UnknownType>, last_unknown_at: string | null, };
+
+/**
+ * Uma branch de onde uma worktree pode partir ([`branches`]).
+ */
+export type GitBranch = { 
+/**
+ * Como se pede em `TaskSpec.base_branch`: `main`, ou `origin/x` se ela só existe no remoto.
+ */
+name: string, remote: boolean, 
+/**
+ * Quando foi o último commit dela.
+ */
+time: string, };
 
 export type GitCommit = { id: string, short_id: string, summary: string, author: string, time: string, };
 
@@ -1663,7 +1680,11 @@ appearance: ItemAppearance, };
  */
 export type ItemIcon = "list" | "issue" | "board";
 
-export type ItemKind = { "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, } | { "type": "plugin", path: string, asks: PluginAsks, offers: PluginOffers, 
+export type ItemKind = { "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, } | { "type": "icon", path: string, art: string, 
+/**
+ * O tema que combina com ele, pelo `id` no mesmo pacote. O app oferece, sem aplicar.
+ */
+theme?: string | null, } | { "type": "plugin", path: string, asks: PluginAsks, offers: PluginOffers, 
 /**
  * O que precisa estar instalado no computador, em palavras.
  */
@@ -1771,7 +1792,11 @@ export type LimitResume = { at: string,
 /**
  * Qual volta seguida esta é, sem uma mensagem do usuário no meio, e quantas cabem.
  */
-attempt: number, max: number, };
+attempt: number, max: number, 
+/**
+ * O usuário a pediu nesta conversa: vale mesmo com a opção geral desligada.
+ */
+asked?: boolean, };
 
 /**
  * Situação de uma janela de limite de uso.
@@ -2142,7 +2167,11 @@ export type PackageItem = {
 /**
  * Único no pacote. No app, um item é `<pacote>/<item>`.
  */
-id: string, name: Localized, } & ({ "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, } | { "type": "plugin", path: string, asks: PluginAsks, offers: PluginOffers, 
+id: string, name: Localized, } & ({ "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, } | { "type": "icon", path: string, art: string, 
+/**
+ * O tema que combina com ele, pelo `id` no mesmo pacote. O app oferece, sem aplicar.
+ */
+theme?: string | null, } | { "type": "plugin", path: string, asks: PluginAsks, offers: PluginOffers, 
 /**
  * O que precisa estar instalado no computador, em palavras.
  */
@@ -2783,7 +2812,7 @@ official: boolean,
  * O assistente, no nível total, abre e atualiza sem o clique o pull request do que ele delegou. É a configuração
  * `auto_pulls` do plugin, e só um oficial a tem: um de fora sempre pede o clique.
  */
-auto_pulls: boolean, cli: ProviderCli | null, work_items: ItemFeatures, pulls: PullFeatures, models: ModelFeatures, rules: UrlRules, };
+auto_pulls: boolean, cli: ProviderCli | null, work_items: ItemFeatures, pulls: PullFeatures, models: ModelFeatures, speech: SpeechFeatures, rules: UrlRules, };
 
 /**
  * A CLI que guarda o login do serviço, quando o provedor usa uma.
@@ -3568,6 +3597,24 @@ blocked?: string | null, };
 export type SkillState = "missing" | "current" | "outdated" | "foreign";
 
 /**
+ * O reconhecimento de fala do provedor (`[provides.speech]`).
+ */
+export type SpeechFeatures = { 
+/**
+ * Atende `speech/start`, `speech/audio` e `speech/cancel`: o texto aparece enquanto o usuário fala.
+ */
+streaming: boolean, 
+/**
+ * Vazio: o provedor tem um só, e decide qual.
+ */
+models: Array<SpeechModel>, };
+
+/**
+ * Um modelo que o usuário pode escolher.
+ */
+export type SpeechModel = { id: string, label: string, };
+
+/**
  * Linha de stack trace que o app transforma em link: expressão regular (sintaxe do JavaScript, com
  * a flag `g`) com o grupo nomeado `file` e os grupos opcionais `symbol` e `line`.
  */
@@ -3905,6 +3952,11 @@ effort: string | null, autonomy: Autonomy,
  */
 isolated: boolean, 
 /**
+ * A branch de onde a worktree parte e para onde o trabalho volta (local, ou remota como `origin/x`). Ausente: o commit
+ * atual da pasta. Só vale com `isolated`.
+ */
+base_branch?: string, 
+/**
  * Issue ou work item de onde a tarefa saiu.
  */
 source: WorkItemRef | null, 
@@ -4086,7 +4138,11 @@ from?: string,
 /**
  * Quem a escreveu, se não foi o usuário nem quem delegou a tarefa. Ausente nas de antes da ADR 0114: não se sabe.
  */
-author?: MessageAuthor, } | { "type": "turn_notes", notes: Array<TurnNote>, } | { "type": "rewound", to: number, 
+author?: MessageAuthor, 
+/**
+ * O agent a leu por uma ferramenta (a resposta a uma pergunta dele): na conversa da CLI ela não é uma mensagem.
+ */
+by_tool?: boolean, } | { "type": "turn_notes", notes: Array<TurnNote>, } | { "type": "rewound", to: number, 
 /**
  * Os arquivos que voltaram junto.
  */
@@ -4305,6 +4361,11 @@ effort: string | null, autonomy: Autonomy,
  */
 isolated: boolean, 
 /**
+ * A branch de onde a worktree parte e para onde o trabalho volta (local, ou remota como `origin/x`). Ausente: o commit
+ * atual da pasta. Só vale com `isolated`.
+ */
+base_branch?: string, 
+/**
  * Issue ou work item de onde a tarefa saiu.
  */
 source: WorkItemRef | null, 
@@ -4471,6 +4532,10 @@ path: string,
  * Pasta dentro da worktree equivalente ao `cwd` da tarefa; é onde o agent roda.
  */
 dir: string, branch: string, 
+/**
+ * A branch escolhida no envio, que recebe o merge e o pull request. Ausente: a que o projeto tiver aberta ao mesclar.
+ */
+target?: string, 
 /**
  * Commit em que a worktree nasceu. A branch pode ter passado a partir de outro (`git reset`, rebase): quem compara
  * ou publica usa `git::start_point`.

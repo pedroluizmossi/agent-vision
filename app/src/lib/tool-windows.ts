@@ -36,7 +36,24 @@ export const TOOL_WINDOWS: readonly ToolWindowSpec[] = [
   // Os plugins que pedem o lado esquerdo (`side`), como uma árvore de arquivos: convivem com os da direita.
   { id: "pluginsLeft", title: "plugins.windowLeft", anchor: "left", size: 280, minSize: 200, visible: false },
   { id: "review", title: "reviewQueue.title", anchor: "right", size: 360, minSize: 280, visible: false },
+  // Só recebe as telas que o usuário põe embaixo: nenhum plugin pede este lado.
+  { id: "pluginsBottom", title: "plugins.windowBottom", anchor: "bottom", size: 320, minSize: 160, visible: false },
 ];
+
+/** A janela que mostra as telas de plugin de cada posição. Ela não sai do lugar: quem muda de posição é cada tela. */
+export const PLUGIN_WINDOW = { left: "pluginsLeft", right: "plugins", bottom: "pluginsBottom" } as const satisfies Record<Anchor, string>;
+export type PluginWindowId = (typeof PLUGIN_WINDOW)[Anchor];
+/** O lado que o manifesto da tela pede (`side`), pela janela dele. */
+export type PluginHomeId = "plugins" | "pluginsLeft";
+const PLUGIN_HOMES: readonly PluginHomeId[] = ["plugins", "pluginsLeft"];
+export const isPluginWindow = (id: unknown): id is PluginWindowId => Object.values(PLUGIN_WINDOW).includes(id as PluginWindowId);
+const isHome = (id: string): id is PluginHomeId => PLUGIN_HOMES.includes(id as PluginHomeId);
+
+/** O lugar de um botão nas faixas. */
+export interface Spot {
+  anchor: Anchor;
+  order: number;
+}
 
 export interface ToolWindowState {
   anchor: Anchor;
@@ -47,6 +64,10 @@ export interface ToolWindowState {
 export interface Layout {
   v: 1;
   windows: Record<string, ToolWindowState>;
+  /** Onde ficam as telas de plugin que o usuário não moveu, pelo lado que o manifesto pede. */
+  homes: Record<PluginHomeId, Spot>;
+  /** As telas de plugin que têm lugar próprio, por `plugin/tela`. */
+  screens: Record<string, Spot>;
   /** A janela encaixada que aparece em cada posição. */
   visible: Record<Anchor, string | null>;
   /** Janelas flutuantes abertas. */
@@ -65,6 +86,11 @@ const isAnchor = (value: unknown): value is Anchor => ANCHORS.includes(value as 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 
+const homesOf = (windows: Record<string, ToolWindowState>): Layout["homes"] => {
+  const home = (id: PluginHomeId): Spot => ({ anchor: windows[id]!.anchor, order: windows[id]!.order });
+  return { plugins: home("plugins"), pluginsLeft: home("pluginsLeft") };
+};
+
 export function defaultLayout(): Layout {
   const windows: Record<string, ToolWindowState> = {};
   const visible: Record<Anchor, string | null> = { left: null, right: null, bottom: null };
@@ -76,14 +102,15 @@ export function defaultLayout(): Layout {
     if (mode === "floating") floating.push(spec.id);
     else visible[spec.anchor] ??= spec.id;
   });
-  return { v: 1, windows, visible, floating, maximized: null, stashed: null };
+  return { v: 1, windows, homes: homesOf(windows), screens: {}, visible, floating, maximized: null, stashed: null };
 }
 
 function readVisible(value: unknown, windows: Record<string, ToolWindowState>, mode: Mode): Record<Anchor, string | null> {
   const out: Record<Anchor, string | null> = { left: null, right: null, bottom: null };
   if (!isRecord(value)) return out;
   for (const anchor of ANCHORS) {
-    const id = value[anchor];
+    // Antes de cada tela ter o seu lugar, a janela de plugins inteira mudava de posição.
+    const id = isPluginWindow(value[anchor]) ? PLUGIN_WINDOW[anchor] : value[anchor];
     if (typeof id === "string" && windows[id]?.anchor === anchor && windows[id].mode === mode) out[anchor] = id;
   }
   return out;
@@ -93,6 +120,11 @@ const readFloating = (value: unknown, windows: Record<string, ToolWindowState>) 
   (Array.isArray(value) ? value : []).filter(
     (id, i, list): id is string => typeof id === "string" && windows[id]?.mode === "floating" && list.indexOf(id) === i,
   );
+
+function readSpot(value: unknown): Spot | null {
+  if (!isRecord(value) || !isAnchor(value.anchor) || typeof value.order !== "number" || !Number.isFinite(value.order)) return null;
+  return { anchor: value.anchor, order: value.order };
+}
 
 /** Confere o que veio do armazenamento: janelas desconhecidas saem, as novas entram no padrão. */
 export function readLayout(raw: unknown): Layout {
@@ -110,13 +142,24 @@ export function readLayout(raw: unknown): Layout {
       };
     }
   }
+  // Um layout de antes dos lugares por tela: as telas continuam onde a janela delas estava.
+  const homes = homesOf(windows);
+  if (isRecord(raw.homes)) for (const id of PLUGIN_HOMES) homes[id] = readSpot(raw.homes[id]) ?? base.homes[id];
+  for (const anchor of ANCHORS) windows[PLUGIN_WINDOW[anchor]] = { ...windows[PLUGIN_WINDOW[anchor]]!, anchor };
+  const screens: Layout["screens"] = {};
+  for (const [key, value] of Object.entries(isRecord(raw.screens) ? raw.screens : {})) {
+    const spot = readSpot(value);
+    if (spot && key.includes("/")) screens[key] = spot;
+  }
   const visible = readVisible(raw.visible, windows, "docked");
   const floating = readFloating(raw.floating, windows);
-  const maximized = typeof raw.maximized === "string" && Object.values(visible).includes(raw.maximized) ? raw.maximized : null;
+  const shownAt = isRecord(raw.visible) ? raw.visible : {};
+  const full = ANCHORS.find((anchor) => typeof raw.maximized === "string" && shownAt[anchor] === raw.maximized);
+  const maximized = full ? visible[full] : null;
   const stashed = isRecord(raw.stashed)
     ? { visible: readVisible(raw.stashed.visible, windows, "docked"), floating: readFloating(raw.stashed.floating, windows) }
     : null;
-  return { v: 1, windows, visible, floating, maximized, stashed };
+  return { v: 1, windows, homes, screens, visible, floating, maximized, stashed };
 }
 
 function readJson(key: string): unknown {
@@ -172,12 +215,31 @@ export function isVisible(layout: Layout, id: string): boolean {
   return layout.floating.includes(id) || Object.values(layout.visible).includes(id);
 }
 
-/** Janelas de uma posição, na ordem das faixas. */
-export function windowsAt(layout: Layout, anchor: Anchor, available?: readonly string[]): string[] {
-  return Object.entries(layout.windows)
-    .filter(([id, w]) => w.anchor === anchor && (!available || available.includes(id)))
+/**
+ * O que o layout guarda numa posição, na ordem das faixas: as janelas, as telas de plugin com lugar próprio e, em `plugins` e
+ * `pluginsLeft`, o lugar das telas que ninguém moveu.
+ */
+export function windowsAt(layout: Layout, anchor: Anchor): string[] {
+  const windows = Object.entries(layout.windows).filter(([id]) => !isPluginWindow(id));
+  return [...windows, ...Object.entries(layout.homes), ...Object.entries(layout.screens)]
+    .filter(([, spot]) => spot.anchor === anchor)
     .sort(([, a], [, b]) => a.order - b.order)
     .map(([id]) => id);
+}
+
+export interface PluginScreenSpec {
+  key: string;
+  home: PluginHomeId;
+}
+
+export const screenAnchor = (layout: Layout, { key, home }: PluginScreenSpec): Anchor => (layout.screens[key] ?? layout.homes[home]).anchor;
+
+/** Os botões de uma posição: os ids das janelas e as chaves (`plugin/tela`) das telas de plugin. */
+export function stripeAt(layout: Layout, anchor: Anchor, available: readonly string[], screens: readonly PluginScreenSpec[]): string[] {
+  return windowsAt(layout, anchor).flatMap((id) => {
+    if (isHome(id)) return screens.filter((s) => s.home === id && !layout.screens[s.key]).map((s) => s.key);
+    return available.includes(id) || screens.some((s) => s.key === id) ? [id] : [];
+  });
 }
 
 const selector = (id: string) => `[data-tool-window="${id}"]`;
@@ -239,19 +301,36 @@ export const toolWindows = {
     if (layout.windows[id]?.mode !== "docked") return;
     set({ ...layout, maximized: maximized ? id : layout.maximized === id ? null : layout.maximized });
   },
-  /** Muda de posição (e de ordem na faixa); encaixa se estava flutuando. */
-  move(id: string, anchor: Anchor, index?: number) {
+  /**
+   * Muda de posição (e de ordem na faixa) uma janela ou uma tela de plugin (`plugin/tela`); encaixa se estava flutuando.
+   * `stripe` são os outros botões que a faixa mostra ali, na ordem, e `index` conta sobre eles. As telas de plugin que
+   * estão nela ganham lugar próprio.
+   */
+  move(id: string, anchor: Anchor, index?: number, stripe?: readonly string[]) {
     const layout = current();
     const window = layout.windows[id];
-    if (!window) return;
-    const visibleBefore = isVisible(layout, id);
-    const base = without(layout, id);
-    const others = windowsAt(base, anchor).filter((other) => other !== id);
+    const screen = id.includes("/");
+    if (isPluginWindow(id) || (!window && !screen)) return;
+    const visibleBefore = !screen && isVisible(layout, id);
+    const base = screen ? layout : without(layout, id);
+    const known = windowsAt(base, anchor).filter((other) => other !== id);
+    const others = (stripe ?? known).filter((other) => other !== id);
     const at = Math.max(0, Math.min(index ?? others.length, others.length));
     const ordered = [...others.slice(0, at), id, ...others.slice(at)];
-    const windows = { ...base.windows, [id]: { ...window, anchor, mode: "docked" as Mode } };
-    ordered.forEach((other, order) => { windows[other] = { ...windows[other]!, order }; });
-    const next = { ...base, windows };
+    // O que a faixa não mostra agora (janela desligada, plugin parado) segue depois de quem já vinha antes dele.
+    known.forEach((other, i) => {
+      if (!ordered.includes(other)) ordered.splice(i === 0 ? 0 : ordered.indexOf(known[i - 1]!) + 1, 0, other);
+    });
+    const windows = { ...base.windows };
+    const homes = { ...base.homes };
+    const screens = { ...base.screens };
+    if (window) windows[id] = { ...window, anchor, mode: "docked" };
+    ordered.forEach((other, order) => {
+      if (isHome(other)) homes[other] = { anchor, order };
+      else if (windows[other]) windows[other] = { ...windows[other], order };
+      else screens[other] = { anchor, order };
+    });
+    const next = { ...base, windows, homes, screens };
     set(visibleBefore ? shown(next, id) : next);
   },
   setMode(id: string, mode: Mode) {

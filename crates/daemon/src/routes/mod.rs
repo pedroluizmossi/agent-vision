@@ -28,6 +28,7 @@ pub(super) mod assistant;
 pub(super) mod services;
 pub(super) mod sessions;
 pub(super) mod settings;
+pub(super) mod speech;
 pub(super) mod stats;
 pub(super) mod store;
 pub(super) mod system;

@@ -13,8 +13,7 @@ export function useVault(enabled = true) {
 export function useSetVaultSecret() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ name, value, confirmName }: { name: string; value: string; confirmName: string }) =>
-      api.setVaultSecret(name, value, confirmName),
+    mutationFn: ({ name, value }: { name: string; value: string }) => api.setVaultSecret(name, value),
     gcTime: 0,
     onSuccess: () => void qc.invalidateQueries({ queryKey: VAULT_KEY }),
   });

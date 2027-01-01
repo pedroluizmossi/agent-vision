@@ -20,7 +20,7 @@ use std::path::{Component, Path, PathBuf};
 use av_core::Autonomy;
 use av_core::connections::{ConnectionInput, ConnectionTransport, Credential, CredentialSource};
 use av_core::integrations::ProviderId;
-use av_core::providers::{Capability, ItemFeatures, ModelFeatures, ProviderInfo, PullFeatures, UrlRules, rules};
+use av_core::providers::{Capability, ItemFeatures, ModelFeatures, ProviderInfo, PullFeatures, SpeechFeatures, SpeechModel, UrlRules, rules};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -79,6 +79,80 @@ struct RawManifest {
     rate_limit: Option<RateLimit>,
     #[serde(default)]
     permissions: RawPermissions,
+    #[serde(default)]
+    secrets: Vec<SecretField>,
+    #[serde(default)]
+    http: Vec<Site>,
+}
+
+/// `[[secrets]]`: um segredo que o plugin pede ao usuário, na tela de configuração dele. É só dele: o valor fica fora dos nomes do
+/// cofre ([`crate::vault::Vault::plugin_secret`]) e chega ao processo em `AV_PLUGIN_<NOME>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecretField {
+    pub name: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Onde o usuário consegue o valor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Sem ele o plugin não abre.
+    #[serde(default = "yes")]
+    pub required: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl SecretField {
+    pub fn env(&self) -> String {
+        format!("AV_PLUGIN_{}", self.name)
+    }
+}
+
+/// `[[http]]`: um site que o plugin chama por `http/request`, com um segredo dele posto pelo daemon. Ligar o plugin o libera.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Site {
+    pub host: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<String>,
+    #[serde(default)]
+    pub scheme: super::http::Scheme,
+}
+
+const MAX_SECRETS: usize = 8;
+
+fn check_secrets(mut secrets: Vec<SecretField>, sites: Vec<Site>) -> Result<(Vec<SecretField>, Vec<Site>), String> {
+    if secrets.len() > MAX_SECRETS {
+        return Err(format!("`secrets` aceita até {MAX_SECRETS} segredos"));
+    }
+    let mut names = std::collections::HashSet::new();
+    for secret in &mut secrets {
+        let name = secret.name.as_bytes();
+        let valid = (1..=64).contains(&name.len()) && name[0].is_ascii_uppercase() && name.iter().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || *b == b'_');
+        // As variáveis do próprio protocolo (`AV_PLUGIN_ID`, `AV_PLUGIN_API`).
+        if !valid || matches!(secret.name.as_str(), "ID" | "API") {
+            return Err("`secrets.name` usa A-Z, 0-9 e _, começando por letra, e não pode ser `ID` nem `API`".into());
+        }
+        if !names.insert(secret.name.clone()) {
+            return Err(format!("`secrets` repete o nome {}", secret.name));
+        }
+        secret.label = clean_line("secrets.label", &secret.label, MAX_SOURCE_LABEL)?;
+        if let Some(text) = &mut secret.description {
+            *text = clean_line("secrets.description", text, MAX_SECRET_TEXT)?;
+        }
+        if secret.url.as_ref().is_some_and(|url| av_core::integrations::untrusted::url(&Value::String(url.clone())).is_empty()) {
+            return Err("`secrets.url` só aceita endereços https://".into());
+        }
+    }
+    super::http::validate_sites(&sites)?;
+    if let Some(site) = sites.iter().find(|s| s.secret.as_ref().is_some_and(|name| !names.contains(name))) {
+        return Err(format!("`http` de {} usa um segredo que o plugin não declara em `secrets`", site.host));
+    }
+    Ok((secrets, sites))
 }
 
 /// `[rate_limit]`: em que cabeçalhos da resposta o serviço diz o limite de uso. Quem os lê é o daemon; o plugin não os recebe.
@@ -125,6 +199,8 @@ struct RawProvides {
     pulls: PullFeatures,
     #[serde(default)]
     models: ModelFeatures,
+    #[serde(default)]
+    speech: SpeechFeatures,
     #[serde(default)]
     remotes: Vec<rules::RemoteRule>,
     #[serde(default)]
@@ -193,6 +269,10 @@ pub struct Manifest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
     pub permissions: Permissions,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub secrets: Vec<SecretField>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub http: Vec<Site>,
     /// Programa do `command[0]` resolvido (links seguidos): o que o hospedeiro executa.
     #[serde(skip)]
     pub program: PathBuf,
@@ -317,6 +397,8 @@ pub struct Provides {
     #[serde(skip)]
     pub models: ModelFeatures,
     #[serde(skip)]
+    pub speech: SpeechFeatures,
+    #[serde(skip)]
     pub rules: UrlRules,
     /// `account/test` diz a conta sem depender da configuração.
     #[serde(skip)]
@@ -340,6 +422,7 @@ impl Provides {
             work_items: self.work_items.clone(),
             pulls: self.pulls.clone(),
             models: self.models.clone(),
+            speech: self.speech.clone(),
             rules: self.rules.clone().with_hosts(&hosts),
         }
     }
@@ -353,6 +436,10 @@ impl Provides {
 
 /// Lugares em que um provedor procura o modelo de pull request.
 const MAX_TEMPLATES: usize = 10;
+const MAX_SECRET_TEXT: usize = 200;
+/// Modelos de reconhecimento de fala de um provedor, e o tamanho do id de um.
+const MAX_SPEECH_MODELS: usize = 30;
+const MAX_SPEECH_MODEL: usize = 100;
 /// Teto do rótulo da fonte de work items.
 pub const MAX_SOURCE_LABEL: usize = 40;
 
@@ -466,12 +553,14 @@ pub fn load_as(dir: &Path, folder: Option<&str>, is_known_scope: &dyn Fn(&str) -
             work_items: ItemFeatures::default(),
             pulls: PullFeatures::default(),
             models: ModelFeatures::default(),
+            speech: SpeechFeatures::default(),
             rules: UrlRules::default(),
             reports_account: false,
         }),
         (None, None) => None,
     };
 
+    let (secrets, http) = check_secrets(raw.secrets, raw.http)?;
     Ok(Manifest {
         id: raw.id,
         name,
@@ -491,6 +580,8 @@ pub fn load_as(dir: &Path, folder: Option<&str>, is_known_scope: &dyn Fn(&str) -
         provides,
         rate_limit: raw.rate_limit.map(check_rate_limit).transpose()?,
         permissions,
+        secrets,
+        http,
         program,
         settings_schema,
     })
@@ -535,6 +626,17 @@ fn check_provides(id: &str, mut raw: RawProvides, official: bool) -> Result<Prov
     if !https(&raw.models.site) || !https(&raw.models.keys) {
         return Err("`provides.models` só aceita endereços https://".into());
     }
+    let models = &mut raw.speech.models;
+    if models.len() > MAX_SPEECH_MODELS {
+        return Err(format!("`provides.speech.models` aceita até {MAX_SPEECH_MODELS} modelos"));
+    }
+    for at in 0..models.len() {
+        let id = clean_line("provides.speech.models.id", &models[at].id, MAX_SPEECH_MODEL)?;
+        if models[..at].iter().any(|other| other.id == id) {
+            return Err("`provides.speech.models` tem dois modelos com o mesmo `id`".into());
+        }
+        models[at] = SpeechModel { label: clean_line("provides.speech.models.label", &models[at].label, MAX_SOURCE_LABEL)?, id };
+    }
     let rules = UrlRules { remotes: raw.remotes, links: raw.links, places: raw.places, creators: raw.creators, separate_numbers: raw.separate_numbers };
     if !official {
         rules.validate()?;
@@ -549,6 +651,7 @@ fn check_provides(id: &str, mut raw: RawProvides, official: bool) -> Result<Prov
         work_items: raw.work_items,
         pulls: raw.pulls,
         models: raw.models,
+        speech: raw.speech,
         rules,
         reports_account,
     })
@@ -577,6 +680,9 @@ pub(crate) fn embedded(text: &str, schema: &str) -> Result<Manifest, String> {
         provides,
         rate_limit: raw.rate_limit.map(check_rate_limit).transpose()?,
         permissions: check_permissions(raw.permissions, &super::is_known_scope)?,
+        // O login de um oficial é do daemon (`embedded.rs`).
+        secrets: Vec::new(),
+        http: Vec::new(),
         program: PathBuf::new(),
         settings_schema: Some(SettingsSchema::parse(schema)?),
         id: raw.id,
@@ -1053,6 +1159,42 @@ actions = [{id="painel",label="Painel",location="screen",sidebar=true,badge=true
         assert!(ruim("labels.fr.item = \"Ticket\"").contains("fr"));
         assert!(ruim("labels.en.board = \"\"").contains("labels.en.board"));
         assert!(ruim(&format!("labels.pt.comment = \"{}\"", "x".repeat(MAX_SOURCE_LABEL + 1))).contains("labels.pt.comment"));
+    }
+
+    #[test]
+    fn modelos_de_fala_com_nome_e_sem_repetir() {
+        let com = |speech: &str| format!("{VALIDO}\n[provides]\nlabel = \"Whisper\"\ncapabilities = [\"speech\"]\n[provides.speech]\n{speech}");
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = plugin_dir(tmp.path(), "workflow", &com("streaming = true\nmodels = [{ id = \"v3\", label = \" Large v3 \" }]"));
+        let speech = load(&dir, &known).unwrap().provides.unwrap().speech;
+        assert_eq!(speech, SpeechFeatures { streaming: true, models: vec![SpeechModel { id: "v3".into(), label: "Large v3".into() }] });
+        assert!(erro(&com("models = [{ id = \"a\", label = \"A\" }, { id = \"a\", label = \"B\" }]")).contains("mesmo `id`"));
+        assert!(erro(&com("models = [{ id = \"\", label = \"A\" }]")).contains("models.id"));
+        assert!(erro(&com("url = \"x\"")).contains("url"));
+    }
+
+    #[test]
+    fn segredos_e_sites_so_os_do_proprio_plugin() {
+        let com = |text: &str| format!("{VALIDO}\n{text}");
+        let key = "[[secrets]]\nname = \"API_KEY\"\nlabel = \" Chave \"\nurl = \"https://x.com/chaves\"\n";
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = plugin_dir(tmp.path(), "workflow", &com(&format!("{key}[[http]]\nhost = \"api.x.com\"\nsecret = \"API_KEY\"\nscheme = {{ header = \"x-api-key\" }}")));
+        let manifest = load(&dir, &known).unwrap();
+        let secret = &manifest.secrets[0];
+        assert_eq!((secret.env().as_str(), secret.label.as_str(), secret.required), ("AV_PLUGIN_API_KEY", "Chave", true));
+        assert_eq!(manifest.http[0].scheme, super::super::http::Scheme::Header("x-api-key".into()));
+        // Um nome só: nada de caminho do cofre, de outro plugin ou de variável do daemon.
+        for name in ["ID", "API", "api_key", "1KEY", "outro/API_KEY", "outro.API_KEY", "A-B", ""] {
+            assert!(erro(&com(&format!("[[secrets]]\nname = \"{name}\"\nlabel = \"x\""))).contains("secrets.name"), "{name}");
+        }
+        assert!(erro(&com(&format!("{key}{key}"))).contains("repete"));
+        assert!(erro(&com("[[secrets]]\nname = \"A\"\nlabel = \"x\"\nurl = \"http://x.com\"")).contains("https://"));
+        assert!(erro(&com("[[secrets]]\nname = \"A\"\nlabel = \"x\"\nsource = { from = \"vault\", name = \"jira\" }")).contains("source"));
+        assert!(erro(&com("[[http]]\nhost = \"api.x.com\"\nsecret = \"DE_OUTRO\"")).contains("não declara"));
+        for host in ["http://127.0.0.1:7317", "localhost", "10.0.0.1", "*.x.com", "API.x.com"] {
+            assert!(erro(&com(&format!("[[http]]\nhost = \"{host}\""))).contains("http"), "{host}");
+        }
+        assert!(erro(&com("[[http]]\nhost = \"api.x.com\"\nscheme = { header = \"host\" }")).contains("cabeçalho"));
     }
 
     #[test]

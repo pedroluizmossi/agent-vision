@@ -22,13 +22,18 @@ descobrir por que algo não funciona ou pedir que ele cuide de uma tarefa ou con
 
 - **Saúde:** antes da primeira pergunta, o painel mostra o que não está bem no app, com o botão que leva ao conserto e o que pergunta ao
   assistente. Se falta só o login de uma CLI, **Fazer login** abre um terminal com o comando. Isso funciona mesmo sem nenhuma CLI de agent
-  instalada, e a lista é a mesma da [aba Sistema](../../referencia/configuracoes-do-app.md#o-que-a-aba-mostra) e do `av doctor`.
+  instalada, e a lista é a mesma da [aba Sistema](../../referencia/configuracoes-do-app.md#estado-e-diagnóstico) e do `av doctor`.
 - **A tela atual:** a mensagem leva o nome da tela, da tarefa ou do projeto aberto, para "esta tarefa" fazer sentido. O topo do painel mostra o
   que vai, e um clique ali desliga. Na conversa, ela aparece numa linha embaixo da sua mensagem (**Em: …**), que abre a tela, a tarefa ou o
   projeto. O que já não existe fica só com o nome. A mesma tela não se repete a cada mensagem.
 - **Respostas pela documentação:** ele procura na documentação da sua versão e termina com links que abrem a tela ou a seção certa.
 - **Toda mudança espera o seu clique:** a conversa aberta por aqui começa no nível [**Perguntar**](#níveis), mesmo que o padrão das
   Configurações seja o total. Você muda o nível na própria conversa.
+
+Com a conversa fora da vista, o botão do Assistente na faixa ganha um ponto quando há algo que você ainda não viu. O ponto tem a cor de
+destaque quando ele respondeu ou o turno falhou, e a cor de espera quando há uma pergunta ou um pedido de aprovação. A dica do botão diz o motivo. A marca
+some quando você abre a conversa, na janela ou no chat, e continua ali se você recarregar o app. Com as
+[barras das janelas de ferramentas](../../referencia/configuracoes-do-app.md) desligadas não há botão, então não há marca.
 
 O motivo de ser uma coisa só está no [ADR 0104](../../contribuir/decisoes/0104-a-ajuda-e-o-assistente.md).
 

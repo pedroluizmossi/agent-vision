@@ -50,6 +50,7 @@ com `work_items`, que vale para todo projeto. Um manifesto usa uma das duas. Pas
 | `account` | `account/test` | **Testar conexão** |
 | `code_insights` | `code/overview` | [A visão do código](#código) no projeto |
 | `models` | `models/list` | [Benchmarks e preços de modelos](#modelos), no seletor de modelos e no custo |
+| `speech` | `speech/finish` e, com prévia, `speech/start`, `audio`, `cancel` | [O modelo do ditado](#fala) |
 | `git_auth` | nenhum | Login do git ao clonar. Só nos plugins que vêm com o app: é um comando fora do sandbox. |
 
 Um método que o plugin não implementa responde `-32601`, e o app diz que o serviço não oferece aquilo.
@@ -71,8 +72,8 @@ Se dois provedores declaram o mesmo endereço, vale o que vem com o app.
 
 Os pedidos `work_items/*` levam `project` (`{id, path, name, remote}`), com `remote` nulo ou `{provider, host, owner, repo}`, e
 `filters`. Os outros levam `repo` (`{host, owner, repo}`). `config` vem quando o projeto tem uma configuração própria ou quando o
-usuário testa uma que ainda não salvou; sem ela, vale a do `initialize`. O prazo é de 30 s, 60 s em `repos/status` e 10 min em
-`pulls/publish`.
+usuário testa uma que ainda não salvou; sem ela, vale a do `initialize`. O prazo é de 30 s, 60 s em `repos/status`, 2 min em
+`speech/finish` e 10 min em `pulls/publish`.
 
 Para um erro do serviço, use um destes códigos. A mensagem chega ao usuário:
 
@@ -158,13 +159,15 @@ Um pull request é `{number, title, state, branch, commit, same_repo, created_at
 #### Publicar
 
 O pedido traz `branch`, `title`, `message` (do commit), `body`, `files` (`[{path, executable, file, blob}]`, com `file` nulo no arquivo
-apagado e `blob` com o SHA que o git dá ao conteúdo, para saber se ele já está lá), `start`, `parent`, `expected`, `rebuild` e `number` (nulo: abra um pull request; senão, só atualize a branch dele). O texto
+apagado e `blob` com o SHA que o git dá ao conteúdo, para saber se ele já está lá), `start`, `base`, `parent`, `expected`, `rebuild` e `number` (nulo: abra um pull request; senão, só atualize a branch dele). O texto
 já vem sem segredos e com as menções desarmadas, e quem pede é o usuário. Num provedor que vem com o app, o assistente também pode
 publicar sem o clique ([Pull requests](../guias/app/assistente.md#pull-requests)); num plugin de fora, nunca.
 
 1. O commit novo tem a árvore de `start` com os `files` por cima e `parent` como pai. Se `start` não está no serviço, responda `409`.
 2. Se a branch existe e não está em `expected`, responda `409`: alguém empurrou ali.
-3. Só mova a branch para um commit que não descende do atual com `rebuild: true`. Nunca mova a branch padrão.
+3. Um pull request novo vai contra `base`, a branch de onde a tarefa partiu, ou contra a padrão se ela vem nula. Se `base` não está
+   no serviço, responda `409` antes de publicar.
+4. Só mova a branch para um commit que não descende do atual com `rebuild: true`. Nunca mova a branch padrão.
 
 Com `number`, `title` e `body` não valem: a publicação nunca troca o texto de um pull request que já existe.
 
@@ -225,6 +228,43 @@ De cada modelo, só `slug` e `name` são obrigatórios. `id` é o identificador 
 
 `[provides.models]` aceita `site`, a página do serviço, que aparece no crédito dos dados, e `keys`, onde se consegue uma chave. Os dois em `https://`.
 
+### Fala
+
+O provedor transforma a fala do [ditado](../guias/app/tarefa.md#escolher-o-modelo) em texto. Cada modelo declarado aparece em **Modelo do ditado**.
+Há um [exemplo completo](../guias/escrever-um-plugin.md#reconhecer-a-fala-do-ditado) em Python.
+
+```toml
+[provides]
+label = "Exemplo"
+capabilities = ["speech"]
+
+[provides.speech]
+streaming = true
+models = [{ id = "grande", label = "Grande" }, { id = "rapido", label = "Rápido" }]
+```
+
+| Campo | Regra |
+| --- | --- |
+| `models` | Até 30, com `id` e `label`. Sem nenhum, o provedor aparece uma vez, e `model` chega nulo. |
+| `streaming` | `true`: o provedor acompanha a fala e atende também `start`, `audio` e `cancel`. Sem ele, só `finish`. |
+
+O áudio é sempre PCM de 16 bits, mono, 16 kHz. Cada ditado tem um id em `session`.
+
+| Método | Pedido | Resposta |
+| --- | --- | --- |
+| `speech/finish` | `session`, `model`, `language`, `project`, `branch`, `words`, `sample_rate`, `seconds` e `file` | `{"text": "..."}`, o ditado inteiro. Sem fala, mande o texto vazio. |
+| `speech/start` | os mesmos, sem `seconds` e `file` | `{}`. O áudio só começa depois dela. |
+| `speech/audio` | `session`, `project` e `audio` (o pedaço em base64, de até 10 s) | `{"text": "..."}` com tudo o que já foi reconhecido, e não só o pedaço, ou `{}` se nada mudou. |
+| `speech/cancel` | `session` e `project` | `{}`. O usuário desistiu, ou a sessão falhou: solte o que guardou dela. |
+
+- `language` é `pt`, `en`, `es`, `it` ou nulo, quando o usuário deixa no automático. `project` é nulo fora de um projeto cadastrado.
+- `words` traz até 200 termos prováveis: o nome do projeto, o vocabulário do usuário e os nomes técnicos comuns.
+- `file` é a gravação inteira num WAV, [por referência](#arquivos-por-referência). Mande-a ao serviço com [`form`](#formulário-com-arquivo). Quem acompanhou a fala pode ignorá-la. O plugin não lê o arquivo: para reconhecer a fala no próprio processo, use `streaming`.
+- Um pedaço só chega depois da resposta do anterior: se o provedor demora, o seguinte vem maior.
+- Um ditado vai até 10 minutos. No limite, o app fecha a gravação e pede o texto.
+
+O texto que volta é cortado em 50 mil caracteres e perde os caracteres de controle. O áudio fica só na memória do daemon e some com o ditado.
+
 ### Conferir a configuração
 
 `config/check` recebe `config` quando o usuário salva a configuração de um plugin que vem com o app. Responda `400` com o motivo se um campo depende de
@@ -242,10 +282,11 @@ outro que falta. É opcional.
 {"jsonrpc":"2.0","id":3,"result":{"status":200,"text":"{\"issues\":[]}"}}
 ```
 
-- **Domínios e origens locais:** só os que o usuário liberou em `http`, nas [extensões](extensoes.md#chamadas-com-credencial). Aceita domínios HTTPS na porta padrão (ex.: `empresa.atlassian.net`) ou origens HTTP em loopback com porta explícita (ex.: `http://127.0.0.1:49374`, `http://localhost:49374`, `http://[::1]:49374`). Funciona com
+- **Domínios e origens locais:** só os do [`http` do manifesto](plugins.md#segredos), aprovados ao ligar, e os que o usuário liberou nas [extensões](extensoes.md#chamadas-com-credencial), que vencem os do manifesto. As extensões aceitam domínios HTTPS na porta padrão (ex.: `empresa.atlassian.net`) ou origens HTTP em loopback, na porta exata (ex.: `http://127.0.0.1:49374`, `http://localhost:49374`, `http://[::1]:49374`). Sem porta, `http://localhost` libera só a 80. Funciona com
   `permissions.network = false`.
 - **Cabeçalhos:** `accept`, `accept-language`, `content-type`, `if-match`, `if-none-match`, `mcp-session-id`, `mcp-protocol-version` e `x-*`. O de autenticação é do daemon. Quando o servidor devolve `Mcp-Session-Id`, ele volta em `result.headers["mcp-session-id"]`.
 - **Redirecionamento:** só para o mesmo esquema, host e porta. Um `GET` segue qualquer um; os outros métodos, só o `307` e o `308`, que repetem o pedido como ele é.
+- **Corpo:** `json` ou [`form`](#formulário-com-arquivo), não os dois.
 - **Limites:** 60 s e 8 MB de resposta. Um `404` não é erro de protocolo: vem em `status`.
 - **401:** o daemon resolve a credencial de novo e repete o pedido uma vez.
 
@@ -254,6 +295,17 @@ outro que falta. É opcional.
 Uma mensagem do protocolo tem 1 MiB, então os conteúdos grandes ficam no daemon e o plugin só vê o id. No corpo, `{"$file": "<id>"}`
 vira o conteúdo em base64: `{"content": {"$file": "f1"}, "encoding": "base64"}`. Com `save: true`, a resposta (até 12 MB) fica guardada
 e volta como `file`. Cada id é só do plugin a que foi entregue e some no fim da operação, ou em 10 min.
+
+### Formulário com arquivo
+
+Com `form`, o corpo sai em `multipart/form-data`, o formato em que os serviços recebem arquivo. O daemon monta o corpo e o `content-type`:
+
+```json
+{"method":"POST","url":"https://api.exemplo.com/v1/audio","form":{"model":"grande","words[]":["Cargo.toml","clippy"],"file":{"$file":"<id>","name":"ditado.wav","type":"audio/wav"}}}
+```
+
+Cada campo é um texto, um número, um booleano, um arquivo ou uma lista deles, que repete o campo. No arquivo, `name` e `type` são opcionais, e o conteúdo
+vai inteiro, sem base64.
 
 ## Os que vêm com o app
 

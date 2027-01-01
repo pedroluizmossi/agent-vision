@@ -289,6 +289,10 @@ pub struct HttpRequest {
     /// O corpo em JSON. Um valor `{"$file": "<id>"}` vira o conteúdo do arquivo em base64.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub json: Option<Value>,
+    /// Os campos de um formulário com arquivo (`multipart/form-data`), no lugar de `json`. Um arquivo do daemon é
+    /// `{"$file": "<id>", "name": "fala.wav", "type": "audio/wav"}`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub form: Option<Map<String, Value>>,
     /// Guarda a resposta num arquivo do daemon e devolve só o id dele.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub save: bool,
@@ -301,6 +305,11 @@ impl HttpRequest {
 
     pub fn json(mut self, body: Value) -> Self {
         self.json = Some(body);
+        self
+    }
+
+    pub fn field(mut self, name: &str, value: impl Into<Value>) -> Self {
+        self.form.get_or_insert_default().insert(name.into(), value.into());
         self
     }
 

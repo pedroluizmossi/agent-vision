@@ -57,6 +57,10 @@
       "site": null,
       "keys": null
     },
+    "speech": {
+      "streaming": false,
+      "models": []
+    },
     "rules": {
       "remotes": [
         {
@@ -204,6 +208,10 @@
     "models": {
       "site": null,
       "keys": null
+    },
+    "speech": {
+      "streaming": false,
+      "models": []
     },
     "rules": {
       "remotes": [
@@ -425,6 +433,10 @@
     "models": {
       "site": null,
       "keys": null
+    },
+    "speech": {
+      "streaming": false,
+      "models": []
     },
     "rules": {
       "remotes": [],

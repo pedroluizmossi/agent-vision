@@ -67,6 +67,8 @@ export function nextAfter(shown: readonly BrowserTab[], closing: readonly string
 export const browserTabs = {
   /** Guarda a ordem em que as abas apareceram: a lista do Chrome sem janela põe na frente a usada por último, e elas mudariam de lugar a cada clique. */
   see: (ids: readonly string[]) => {
+    // O painel que acabou de abrir ainda não tem a lista: vazia, ela apagaria a ordem escolhida.
+    if (!ids.length) return;
     const order = [...now.order.filter((id) => ids.includes(id)), ...ids.filter((id) => !now.order.includes(id))];
     if (order.join() !== now.order.join()) set({ order });
   },

@@ -183,7 +183,7 @@ function deliver(event: string, delivery: Delivery | null, notice: Notice) {
 
 const viewOf = (id: string): ViewState => ({ focused: document.hasFocus(), viewing: isConversationShown(id) });
 
-/** Uma conversa tem um aviso por vez. */
+/** Uma conversa tem um aviso por vez, menos o do custo e o da permissão: eles não tomam o lugar de outro que ainda vale. */
 const conversationNotice = (qc: QueryClient, task: Task): Pick<Notice, "id" | "aside" | "task" | "open" | "at"> =>
   ({ id: `task:${task.id}`, aside: projectName(qc, task), task, open: conversationTarget(task), at: Date.now() });
 
@@ -221,6 +221,7 @@ export function notifyCostAlert(qc: QueryClient, task: Task, before: Pick<Task, 
   const cost = costText(taskParts(task), mode) ?? money(after ?? 0);
   deliver(`cost:${task.id}:${settings.costAlertUsd}`, delivery, {
     ...conversationNotice(qc, task),
+    id: `cost:${task.id}`,
     title: i18next.t("notify.cost", { name: speaker(qc, task), cost }),
     text: i18next.t("notify.costText", { limit: money(settings.costAlertUsd ?? 0) }),
   });
@@ -257,10 +258,13 @@ export function planApprovalNotification(settings: UserSettings, view: ViewState
   };
 }
 
-function notifyQuestion(qc: QueryClient, task: Task, fresh: readonly UserQuestion[]) {
+/** Diz se avisou: quem já olha a conversa não recebe o aviso. */
+function notifyQuestion(qc: QueryClient, task: Task, fresh: readonly UserQuestion[], ended: boolean): boolean {
   const { number, asked } = fresh.at(-1)!;
   const base = conversationNotice(qc, task);
-  deliver(`question:${task.id}:${number ?? task.finished_at}`, planApprovalNotification(loadUserSettings(), viewOf(task.id)), {
+  const delivery = planApprovalNotification(loadUserSettings(), viewOf(task.id));
+  // O fim do turno é outro acontecimento: a janela em foco já tinha ficado com o da pergunta, sem mostrar nada.
+  deliver([`question:${task.id}`, number, ended && task.finished_at].filter(Boolean).join(":"), delivery, {
     ...base,
     title: i18next.t("notify.question", { name: speaker(qc, task) }),
     aside: questionAside(number) ?? base.aside,
@@ -269,6 +273,7 @@ function notifyQuestion(qc: QueryClient, task: Task, fresh: readonly UserQuestio
     ask: { kind: "questions", numbers: fresh.map((q) => q.number) },
     open: conversationTarget(task, number),
   });
+  return delivery != null;
 }
 
 /** Quanto esperar pelo texto do pedido antes de avisar sem ele. */
@@ -294,7 +299,7 @@ async function notifyPermission(qc: QueryClient, task: Task) {
   // Respondido enquanto o texto chegava.
   if (knownTask(qc, task.id)?.waiting !== "permission") return;
   deliver(`permission:${task.id}:${task.turns}:${words.text}`, planApprovalNotification(loadUserSettings(), viewOf(task.id)), {
-    ...conversationNotice(qc, task), ...words, status: "waiting", ask: { kind: "permission" },
+    ...conversationNotice(qc, task), id: `permission:${task.id}`, ...words, status: "waiting", ask: { kind: "permission" },
   });
 }
 
@@ -361,8 +366,8 @@ export function taskNotices(qc: QueryClient) {
       const fresh = asked.filter(({ number }) => (number == null ? ended : !told.has(key(number)) && (ended || !known.has(number))));
       if (ended && (task.status === "failed" || !asked.length)) notifyTaskFinished(qc, task);
       else if (fresh.length && !dndUntil()) {
-        for (const { number } of fresh) if (number != null) told.add(key(number));
-        notifyQuestion(qc, task, fresh);
+        // Com a conversa à vista não houve aviso: se o turno acabar com ela ainda aberta e o usuário longe, ele sai.
+        if (notifyQuestion(qc, task, fresh, ended)) for (const { number } of fresh) if (number != null) told.add(key(number));
       }
       notifyCostAlert(qc, task, before);
       if (before.waiting !== "permission" && task.waiting === "permission") void notifyPermission(qc, task);

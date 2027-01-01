@@ -43,6 +43,7 @@ fn manager(bin: PathBuf) -> Manager {
 
 fn spec() -> TaskSpec {
     TaskSpec {
+        base_branch: None,
         shared_dirs: Vec::new(),
         panels: false,
         agent: AgentKind::ClaudeCode,
@@ -882,7 +883,7 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
     assert!(events.iter().any(|e| matches!(e.kind, EventKind::Result { cost_usd: Some(c), .. } if c == 0.5)));
     assert!(events.windows(2).all(|w| w[1].seq == w[0].seq + 1));
     let second: Vec<_> = events.iter().filter(|e| e.seq > first_turn).map(|e| &e.kind).collect();
-    assert_eq!(second[0], &EventKind::UserMessage { text: "e agora?".into(), attachments: vec![], message_id: None, from: None, author: None });
+    assert_eq!(second[0], &EventKind::UserMessage { text: "e agora?".into(), attachments: vec![], message_id: None, from: None, author: None, by_tool: false });
     assert!(second.iter().any(
         |k| matches!(k, EventKind::Message { text } if text.contains("--resume sess-1"))
     ));
@@ -3919,6 +3920,24 @@ async fn a_mesma_tarefa_diaria_em_duas_clis_repete_nas_duas() {
         mgr.list_tasks(10, None, &all()).unwrap().into_iter().filter(|t| t.spec.start_at.is_some_and(|s| s > at)).map(|t| t.spec.agent).collect();
     next.sort();
     assert_eq!(next, agents);
+}
+
+#[tokio::test]
+async fn a_mesma_tarefa_diaria_de_duas_branches_repete_nas_duas() {
+    let project = git_project();
+    let repo = git2::Repository::open(&project).unwrap();
+    let head = repo.head().unwrap().peel_to_commit().unwrap();
+    let mgr = manager(fake_claude(ANSWERS));
+    let at = chrono::Utc::now() + chrono::Duration::milliseconds(300);
+    for name in ["dois", "um"] {
+        repo.branch(name, &head, false).unwrap();
+        let task = TaskSpec { cwd: project.display().to_string(), isolated: true, base_branch: Some(name.into()), start_at: Some(at), repeat_daily: true, ..spec() };
+        wait_terminal(&mgr, mgr.submit(task).unwrap().id).await;
+    }
+    let mut next: Vec<_> =
+        mgr.list_tasks(10, None, &all()).unwrap().into_iter().filter(|t| t.spec.start_at.is_some_and(|s| s > at)).filter_map(|t| t.spec.base_branch).collect();
+    next.sort();
+    assert_eq!(next, ["dois", "um"]);
 }
 
 #[tokio::test]

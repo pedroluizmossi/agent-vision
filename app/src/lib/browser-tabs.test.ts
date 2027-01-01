@@ -35,6 +35,15 @@ test("a ordem é a em que as abas apareceram, mesmo que a lista mude, e a que fe
   expect(result.current.order).toEqual(["a", "c"]);
 });
 
+test("o painel que reabre ainda sem a lista não apaga a ordem escolhida", () => {
+  const { result } = renderHook(() => useBrowserArrangement());
+  act(() => browserTabs.see(["a", "b"]));
+  act(() => browserTabs.move(["a", "b"], "b", "a"));
+  act(() => browserTabs.see([]));
+  act(() => browserTabs.see(["a", "b"]));
+  expect(result.current.order).toEqual(["b", "a"]);
+});
+
 test("a última fechada volta primeiro, e a vazia não é lembrada", () => {
   browserTabs.remember([tab("a"), tab("vazia", { url: "about:blank" })]);
   browserTabs.remember([tab("b")]);

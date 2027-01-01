@@ -31,6 +31,7 @@ import {
   LinkIcon,
   MessageSquareIcon,
   MessageSquarePlusIcon,
+  MicIcon,
   MessagesSquareIcon,
   SendIcon,
   OctagonXIcon,
@@ -335,6 +336,17 @@ export const APP_ACTIONS: ActionDef[] = [
     },
   },
   {
+    // Tratada pela conversa aberta com o ditado ligado (`VoiceInput`).
+    id: "conversation.dictate",
+    title: "voice.action",
+    description: "voice.actionDescription",
+    icon: MicIcon,
+    category: "tasks",
+    keys: ["mod+shift+space"],
+    keywords: ["voz", "voice", "microfone", "microphone", "ditar", "dictation", "falar"],
+    allowIn: ["input"],
+  },
+  {
     id: "app.settings",
     title: "settings.title",
     icon: SettingsIcon,
@@ -429,6 +441,12 @@ export const APP_ACTIONS: ActionDef[] = [
   {
     id: "view.togglePluginWindowLeft",
     title: "plugins.toggleWindowLeft",
+    icon: PuzzleIcon,
+    category: "window",
+  },
+  {
+    id: "view.togglePluginWindowBottom",
+    title: "plugins.toggleWindowBottom",
     icon: PuzzleIcon,
     category: "window",
   },

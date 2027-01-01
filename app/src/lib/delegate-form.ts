@@ -38,6 +38,8 @@ export interface DelegateFields {
   timeout: number;
   /** Preset que revisa o diff ao concluir (só com worktree). */
   reviewWith: string | null;
+  /** Branch de onde a worktree parte; `null`: a aberta na pasta do projeto. */
+  baseBranch: string | null;
   /** Critérios de aceite, um por linha. */
   criteria: string;
   schedule: Schedule | null;
@@ -91,6 +93,7 @@ export function initialFields(defaults: DelegateDefaults): DelegateFields {
     autoRetry: 0,
     timeout: Number(defaults.taskTimeout),
     reviewWith: null,
+    baseBranch: null,
     criteria: "",
     schedule: null,
   };
@@ -115,6 +118,7 @@ export function openFields(defaults: DelegateDefaults, projectId: string | null)
     alsoTo: [],
     autoRetry: 0,
     reviewWith: null,
+    baseBranch: null,
     criteria: "",
   };
 }
@@ -122,6 +126,7 @@ export function openFields(defaults: DelegateDefaults, projectId: string | null)
 /** O que volta ao padrão depois de enviar (o rascunho também some, mas fica fora daqui). */
 export const SUBMITTED_PATCH: Partial<DelegateFields> = {
   alsoTo: [],
+  baseBranch: null,
   source: null,
   related: [],
   role: "",
@@ -182,7 +187,7 @@ export function switchProjectPatch(
   fields: DelegateFields, previous: Project | undefined, next: Project | undefined, presets: Preset[], defaults: DelegateDefaults,
 ): Partial<DelegateFields> {
   const old = projectDefaultsPatch(previous, presets, defaults.defaultModels);
-  const reset: Partial<DelegateFields> = {};
+  const reset: Partial<DelegateFields> = { baseBranch: null };
   const base = openFields(defaults, next?.id ?? null);
   // Uma função livre só altera o texto. Um preset escolhido explicitamente traz seus próprios padrões.
   const selectedPreset = fields.role !== old.role && findPreset(presets, fields.role);
@@ -211,6 +216,7 @@ export function taskPatch(task: Task, presets: Preset[], projects: Project[]): P
     account: task.account ?? null,
     autonomy: task.autonomy,
     presetIsolate: task.isolated ?? false,
+    baseBranch: task.base_branch ?? null,
     source: task.source ?? null,
     related: task.related ?? [],
     ...(origin ? { projectId: origin.id } : {}),
@@ -289,6 +295,7 @@ export function buildSpec(fields: DelegateFields, { prompt, cwd, preset, presets
     effort: effort ?? "",
     autonomy,
     isolated,
+    ...(isolated && fields.baseBranch ? { base_branch: fields.baseBranch } : {}),
     source,
     ...(fields.related.length > 0 ? { related: fields.related } : {}),
     // Só vai quando há espera: sem ela o pedido fica igual ao de antes.

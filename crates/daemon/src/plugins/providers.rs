@@ -27,6 +27,8 @@ pub const TIMEOUT: Duration = Duration::from_secs(30);
 const PUBLISH_TIMEOUT: Duration = Duration::from_secs(600);
 /// Vários repositórios numa consulta só.
 const STATUS_TIMEOUT: Duration = Duration::from_secs(60);
+/// Transcrever um ditado longo de uma vez, com o envio do áudio.
+const SPEECH_TIMEOUT: Duration = Duration::from_secs(120);
 
 #[derive(Default)]
 pub(crate) struct Snapshot {
@@ -173,6 +175,7 @@ impl ProviderHost for PluginProviders {
             let timeout = match method {
                 "pulls/publish" => PUBLISH_TIMEOUT,
                 "repos/status" | "models/list" => STATUS_TIMEOUT,
+                "speech/finish" => SPEECH_TIMEOUT,
                 _ => TIMEOUT,
             };
             hosts.provider_request(&plugin, method, params, timeout).await.map_err(|e| error(&label, e))

@@ -191,6 +191,24 @@ impl Vault {
         self.secrets.delete(host)
     }
 
+    /// O segredo que um plugin declarou (ADR 0118). O ponto, como no domínio, deixa o nome fora da gramática pública: nem outro
+    /// plugin, nem uma conexão ou um serviço conseguem citá-lo.
+    fn plugin_entry(plugin: &str, name: &str) -> String {
+        format!("plugin.{plugin}.{name}")
+    }
+
+    pub(crate) fn plugin_secret(&self, plugin: &str, name: &str) -> Result<Option<Secret>, VaultError> {
+        self.secrets.get(&Self::plugin_entry(plugin, name))
+    }
+
+    pub(crate) fn set_plugin_secret(&self, plugin: &str, name: &str, value: &str) -> Result<(), VaultError> {
+        self.secrets.set(&Self::plugin_entry(plugin, name), value)
+    }
+
+    pub(crate) fn delete_plugin_secret(&self, plugin: &str, name: &str) -> Result<(), VaultError> {
+        self.secrets.delete(&Self::plugin_entry(plugin, name))
+    }
+
     pub(crate) fn new(secrets: Arc<dyn SecretStore>) -> Self {
         Self { secrets, names: None }
     }

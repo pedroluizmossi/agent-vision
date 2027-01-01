@@ -415,7 +415,8 @@ pub(super) fn check_commits(repo: &Repository, wt: &TaskWorktree) -> Result<(), 
         return Ok(());
     }
     // O que já é do projeto não veio da tarefa.
-    let project = Repository::open(&wt.repo)?.head().ok().and_then(|head| head.target());
+    let project = Repository::open(&wt.repo)?;
+    let project = super::receiver(&project, wt).ok().and_then(|into| into.head.target());
     let known: Vec<_> = [Oid::from_str(&wt.base).ok(), start_point(wt).ok(), project]
         .into_iter()
         .flatten()

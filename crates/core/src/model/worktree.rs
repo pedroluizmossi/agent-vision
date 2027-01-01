@@ -29,6 +29,10 @@ pub struct TaskWorktree {
     /// Pasta dentro da worktree equivalente ao `cwd` da tarefa; é onde o agent roda.
     pub dir: String,
     pub branch: String,
+    /// A branch escolhida no envio, que recebe o merge e o pull request. Ausente: a que o projeto tiver aberta ao mesclar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub target: Option<String>,
     /// Commit em que a worktree nasceu. A branch pode ter passado a partir de outro (`git reset`, rebase): quem compara
     /// ou publica usa `git::start_point`.
     pub base: String,

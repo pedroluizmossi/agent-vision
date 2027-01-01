@@ -24,11 +24,21 @@ function isLocal(url: string) {
   }
 }
 
-function belongsInApp(url: string) {
+function canOpenInApp(url: string) {
   if (!inApp || !/^https?:/i.test(url)) return false;
   // Atrás de um diálogo aberto o painel não apareceria. A confirmação do link não conta: ela fecha com o clique.
   if (document.querySelector('[data-slot="dialog-content"]:not([data-link-confirm]), [data-slot="alert-dialog-content"]')) return false;
-  const preferred = inApp.links === "all" || (inApp.links === "local" && isLocal(url));
+  return true;
+}
+
+/** O link abre no Navegador do app num clique sem Ctrl. */
+export function prefersInApp(url: string) {
+  return canOpenInApp(url) && (inApp!.links === "all" || (inApp!.links === "local" && isLocal(url)));
+}
+
+function belongsInApp(url: string) {
+  if (!canOpenInApp(url)) return false;
+  const preferred = prefersInApp(url);
   // Ctrl (ou Cmd) no clique vai para o outro lugar. O evento em curso evita passar por todos os botões que abrem um link.
   const click = window.event;
   return click instanceof MouseEvent && (click.ctrlKey || click.metaKey) ? !preferred : preferred;
@@ -43,7 +53,8 @@ export function openExternal(url: string): Promise<void> {
   });
 }
 
-function openInSystem(url: string): Promise<void> {
+/** Abre no navegador do sistema, qualquer que seja a preferência. */
+export function openInSystem(url: string): Promise<void> {
   const core = tauriCore();
   if (core) return core.invoke<void>("open_url", { url });
   window.open(url, "_blank", "noopener,noreferrer");

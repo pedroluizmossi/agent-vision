@@ -301,10 +301,11 @@ export class Context {
   }
   /**
    * Um pedido HTTPS a um domínio liberado em `http` (Acessos e extensões). A credencial é posta pelo daemon, e o plugin não
-   * a vê. `json`: o corpo; um `{"$file": id}` vira o conteúdo do arquivo em base64. `save`: a resposta fica num arquivo do
-   * daemon, e volta só o id dele.
+   * a vê. `json`: o corpo; um `{"$file": id}` vira o conteúdo do arquivo em base64. `form`: os campos de um
+   * formulário com arquivo, no lugar de `json`; um arquivo do daemon é `{"$file": id, name: "fala.wav", type: "audio/wav"}`.
+   * `save`: a resposta fica num arquivo do daemon, e volta só o id dele.
    */
-  http(method: string, url: string, options: { headers?: Record<string, string>; json?: unknown; save?: boolean } = {}) {
+  http(method: string, url: string, options: { headers?: Record<string, string>; json?: unknown; form?: Record<string, unknown>; save?: boolean } = {}) {
     return this.request("http/request", { method, url, headers: {}, save: false, ...options }) as Promise<{ status: number; text: string; file?: string }>;
   }
   #closed = false;

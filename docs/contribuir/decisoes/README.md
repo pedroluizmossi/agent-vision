@@ -155,3 +155,5 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0113](0113-esperas-que-nao-prendem.md) | Um comando esquecido não prende quem espera (só a fase 1 aceita; 2 e 3 são proposta) | 2026-12-31 |
 | [0114](0114-a-mensagem-diz-quem-a-escreveu.md) | A mensagem do assistente e do bot diz quem a escreveu | 2026-12-31 |
 | [0116](0116-padrao-novo-e-oferecido-uma-vez.md) | Um preset padrão novo é oferecido uma vez, e só o que mudou é reaplicado | 2026-12-31 |
+| [0117](0117-fala-como-capacidade.md) | O reconhecimento de fala é uma capacidade, e o TinyASR é só o padrão | 2027-01-01 |
+| [0118](0118-segredos-que-o-plugin-declara.md) | O plugin declara os segredos de que precisa, e só ele os lê | 2027-01-01 |

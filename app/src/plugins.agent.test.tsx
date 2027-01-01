@@ -316,6 +316,57 @@ test("configurações geradas do esquema, logs vazios e estado vazio", async () 
   expect(await within(card).findByText("Sem logs desde que o daemon subiu.")).toBeTruthy();
 });
 
+test("o segredo que o plugin declara é preenchido no cartão, sem passar pelo Cofre", async () => {
+  setupDaemon();
+  const key = { name: "CHAVE", label: "Chave da API", url: "https://exemplo.com/chaves", required: true };
+  const plugin: PluginInfo = { ...enabled, has_settings: false, runtime: "blocked", runtime_reason: "falta preencher",
+    manifest: { ...workflow, secrets: [key], http: [{ host: "api.exemplo.com", secret: "CHAVE" }] } };
+  const filled: PluginInfo = { ...plugin, filled_secrets: ["CHAVE"], runtime: "running", runtime_reason: undefined };
+  const list = vi.spyOn(api, "plugins").mockResolvedValue([plugin]);
+  const set = vi.spyOn(api, "setPluginSecret").mockRejectedValueOnce(new Error("chaveiro trancado")).mockResolvedValue(filled);
+  const remove = vi.spyOn(api, "deletePluginSecret").mockResolvedValue(plugin);
+  const dialog = await openPlugins();
+  const card = await within(dialog).findByRole("listitem", { name: "Gerenciador de workflow" });
+
+  // Já aberto onde falta, com um aviso só.
+  expect(within(card).getAllByRole("alert").map((e) => e.textContent)).toEqual(["Para abrir, falta preencher: Chave da API."]);
+  const form = within(card).getByRole("form", { name: "Chave da API" });
+  expect(within(form).getByRole("link", { name: "Onde conseguir" }).getAttribute("href")).toBe(key.url);
+  const input = within(form).getByLabelText("Chave da API");
+  expect(input.getAttribute("type")).toBe("password");
+  fireEvent.input(input, { target: { value: "valor-secreto" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Salvar" }));
+  expect(await within(form).findByText("chaveiro trancado")).toBeTruthy();
+
+  list.mockResolvedValue([filled]);
+  fireEvent.click(within(form).getByRole("button", { name: "Salvar" }));
+  await waitFor(() => expect(set).toHaveBeenLastCalledWith("workflow", "CHAVE", "valor-secreto"));
+  await waitFor(() => expect(within(card).queryByRole("form")).toBeNull());
+  expect(within(card).queryByRole("alert")).toBeNull();
+
+  // Preenchido, a configuração mostra só que tem valor, e dá para apagar.
+  fireEvent.click(within(card).getByRole("button", { name: "Configurações" }));
+  expect(within(card).getByText("Preenchido")).toBeTruthy();
+  expect((within(card).getByLabelText("Chave da API", { selector: "input" }) as HTMLInputElement).value).toBe("");
+  list.mockResolvedValue([plugin]);
+  fireEvent.click(within(card).getByRole("button", { name: "Apagar Chave da API" }));
+  await waitFor(() => expect(remove).toHaveBeenCalledWith("workflow", "CHAVE"));
+});
+
+test("a aprovação mostra os segredos e os sites que o plugin pede", async () => {
+  setupDaemon();
+  const manifest = { ...workflow, secrets: [{ name: "CHAVE", label: "Chave da API", required: true }], http: [{ host: "api.exemplo.com", secret: "CHAVE" }] };
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...disabled, manifest }]);
+  const dialog = await openPlugins();
+  const card = await within(dialog).findByRole("listitem", { name: "Gerenciador de workflow" });
+  // Desligado, não cobra o segredo.
+  expect(within(card).queryByRole("alert")).toBeNull();
+  fireEvent.click(within(card).getByRole("button", { name: /Ligar/ }));
+  const view = within(await screen.findByRole("dialog", { name: "Ligar Gerenciador de workflow?" }));
+  expect(view.getByText("Chave da API")).toBeTruthy();
+  expect(view.getByText("api.exemplo.com")).toBeTruthy();
+});
+
 test("sem plugins explica onde colocar um", async () => {
   setupDaemon();
   vi.spyOn(api, "plugins").mockResolvedValue([]);

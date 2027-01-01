@@ -118,6 +118,9 @@ test("a aparência vale na hora e, com os padrões de delegação, após reabrir
     ["Densidade", "Compacta"],
     ["Janelas", "Coladas"],
     ["Espaço entre as janelas", "12 px"],
+    ["Estilo dos grupos de abas", "Linha"],
+    ["Posição da linha do grupo", "Embaixo"],
+    ["Cor da aba ativa no grupo", "Do grupo"],
     ["Arredondamento", "Médio"],
     ["Reduzir animações", "Sempre"],
   ]) await run(option(ref!, label!));
@@ -140,6 +143,7 @@ test("a aparência vale na hora e, com os padrões de delegação, após reabrir
   const rootAttributes = () =>
     Object.fromEntries(Object.keys(appearance).map((name) => [name, document.documentElement.getAttribute(name)]));
   expect(rootAttributes()).toEqual(appearance);
+  expect(loadUserSettings()).toMatchObject({ tabGroupStyle: "line", tabGroupLine: "bottom", tabGroupActive: "group" });
   app.unmount();
 
   renderApp();
@@ -327,27 +331,55 @@ test("o campo de modelo consulta a CLI ao abrir e omite os modelos bloqueados", 
 test("o companheiro do campo começa desligado e é escolhido pelo mascote", async () => {
   await openSettings();
   openTab("Conversa");
+  openTab("Ajudas e mascotes");
   const pick = (name: string) => within(screen.getByRole("radiogroup", { name: "Companheiro no campo da conversa" })).getByRole("radio", { name });
   expect(pick("Desligado").getAttribute("aria-checked")).toBe("true");
-  fireEvent.click(pick("Polvo"));
-  await waitFor(() => expect(loadUserSettings().companion).toBe("octopus"));
+  fireEvent.click(pick("Coruja"));
+  await waitFor(() => expect(loadUserSettings().companion).toBe("owl"));
   fireEvent.click(pick("Um por CLI"));
   await waitFor(() => expect(loadUserSettings().companion).toBe("cli"));
-  localStorage.setItem("av.settings", JSON.stringify({ companion: "dragao", cliMascots: { codex: "dragao", gemini: "cat", omp: "bee" } }));
-  expect(loadUserSettings()).toMatchObject({ companion: "off", cliMascots: { omp: "bee" } });
+  localStorage.setItem("av.settings", JSON.stringify({ companion: "dragao", cliMascots: { codex: "dragao", gemini: "owl", omp: "owl" } }));
+  expect(loadUserSettings()).toMatchObject({ companion: "off", cliMascots: { omp: "owl" } });
 });
 
-test("cada CLI ganha o mascote escolhido, e voltar ao dela apaga a escolha", async () => {
+const foxName = { pt: "Raposa", en: "Fox" };
+const foxPackage = {
+  id: "fox-mascot", version: "1.0.0", sha256: "f1", name: foxName, summary: foxName, author: "ana", license: "MIT", installed_at: "2027-01-01T00:00:00Z",
+  items: [{ id: "fox", name: foxName, type: "mascot" as const, path: "", spec: { art: "fox.png", size: [1, 1], moods: ["resting"] } }],
+};
+
+test("Sortear deixa escolher quem entra, e a lista só vale com ele ligado", async () => {
+  vi.spyOn(api, "packages").mockResolvedValue([foxPackage]);
   await openSettings();
   openTab("Conversa");
+  openTab("Ajudas e mascotes");
+  const pool = () => within(screen.getByRole("group", { name: "Quem entra no sorteio" }));
+  const inPool = (name: string) => pool().getByRole("checkbox", { name });
+  expect(screen.queryByRole("group", { name: "Quem entra no sorteio" })).toBeNull();
+  fireEvent.click(within(screen.getByRole("radiogroup", { name: "Companheiro no campo da conversa" })).getByRole("radio", { name: "Sortear" }));
+  await waitFor(() => expect(loadUserSettings().companion).toBe("shuffle"));
+  await waitFor(() => expect(inPool("Raposa").getAttribute("aria-checked")).toBe("true"));
+  fireEvent.click(inPool("Coruja"));
+  await waitFor(() => expect(loadUserSettings().companionPool).toEqual(["pkg:fox-mascot/fox"]));
+  // O último não sai, e marcar todos volta à lista vazia, que é todos.
+  fireEvent.click(inPool("Raposa"));
+  expect(loadUserSettings().companionPool).toEqual(["pkg:fox-mascot/fox"]);
+  fireEvent.click(inPool("Coruja"));
+  await waitFor(() => expect(loadUserSettings().companionPool).toEqual([]));
+});
+
+test("cada CLI ganha o mascote escolhido, e voltar à coruja apaga a escolha", async () => {
+  vi.spyOn(api, "packages").mockResolvedValue([foxPackage]);
+  await openSettings();
+  openTab("Conversa");
+  openTab("Ajudas e mascotes");
   const group = () => screen.getByRole("group", { name: "Mascote de cada CLI" });
   const pick = async (name: string) => {
     fireEvent.click(within(group()).getByRole("combobox", { name: "Codex" }));
     fireEvent.click(await screen.findByRole("option", { name }));
   };
   await pick("Raposa");
-  await waitFor(() => expect(loadUserSettings().cliMascots).toEqual({ codex: "fox" }));
-  expect(group().querySelector("[data-mascot=fox]")).toBeTruthy();
-  await pick("Polvo");
+  await waitFor(() => expect(loadUserSettings().cliMascots).toEqual({ codex: "pkg:fox-mascot/fox" }));
+  await pick("Coruja");
   await waitFor(() => expect(loadUserSettings().cliMascots).toEqual({}));
 });

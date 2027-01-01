@@ -26,14 +26,17 @@ const ACTIVE_LABEL = {
   default: "settings.cefRenderer.activeDefault",
 } as const satisfies Record<EffectiveCefRenderer, string>;
 
+/** O estado do CEF; `supported` falso ou ausente (fora do app no Linux) deixa o painel vazio. */
+export const useCefRendererStatus = () => useQuery({
+  queryKey: ["cef-renderer-status"],
+  queryFn: cefRendererStatus,
+  staleTime: Infinity,
+});
+
 export function CefRendererPanel() {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const query = useQuery({
-    queryKey: ["cef-renderer-status"],
-    queryFn: cefRendererStatus,
-    staleTime: Infinity,
-  });
+  const query = useCefRendererStatus();
   const save = useMutation({
     mutationFn: (mode: CefRendererMode) => setCefRenderer(mode),
     onSuccess: (next) => qc.setQueryData(["cef-renderer-status"], next),
