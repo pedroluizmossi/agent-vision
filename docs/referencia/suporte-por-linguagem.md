@@ -61,5 +61,5 @@ perfil e rode `UPDATE_REFERENCE_DOCS=1 cargo test -p av-core suporte_em_dia`. Pa
   [confere cada entrega](../guias/app/backlog.md#verificação-da-entrega). **Outro comando** roda qualquer suíte, mas só o código de
   saída conta.
 - **Limpar o build**: o [build das worktrees paradas](../guias/app/manutencao.md#limpar-o-build-das-worktrees-paradas).
-- **Reconhecer teste e build na atividade ao vivo**: a linha de cada agent trabalhando diz que ele está testando ou compilando, e
-  não só rodando um comando.
+- **Reconhecer teste e build na atividade ao vivo**: no Mural ao vivo, o painel de uma sessão do terminal diz **Executando testes**
+  ou **Compilando projeto** no lugar de **Executando comando**.
