@@ -370,6 +370,36 @@ fn a_tarefa_que_volta_a_aparecer_deixa_de_estar_retida() {
 }
 
 #[test]
+fn a_resposta_atrasada_nao_mexe_na_copia_retida() {
+    let (store, source) = joined();
+    let (id, there) = accepted(&store, source);
+    let at = |minutes| Utc::now() + chrono::Duration::minutes(minutes);
+    let shown = |status, rev| RemoteSynced { rev: Some(rev), ..synced(id, there, status, 1) };
+    store.remote_synced(source, &page(&store, source, vec![shown("running", 5)], "a"), at(1)).unwrap().unwrap();
+    let action = Uuid::new_v4();
+    store.remote_act(id, action, &say("oi"), Utc::now()).unwrap().unwrap();
+    send(&store, source).unwrap();
+    let lag = store.remote_by_task(source, there).unwrap().unwrap();
+    store.remote_synced(source, &RemotePage { withheld: vec![there], ..page(&store, source, vec![], "b") }, at(2)).unwrap().unwrap();
+    let before = get(&store, id);
+
+    // A resposta da fila, a de uma ação direta (com a mesma revisão e com uma mais nova) e um trecho da conversa.
+    let late = RemoteOutcome::Done { task_id: there, task: Some(task(id, "completed")), rev: Some(5) };
+    store.remote_settled(source, action, &late, at(3)).unwrap();
+    for rev in [5, 9] {
+        store.remote_store_task(source, id, there, &task(id, "completed"), Some(rev), at(4)).unwrap();
+    }
+    assert!(store.remote_append(source, lag, vec![message(1, "tarde")], false, false).unwrap().is_none());
+    let now = get(&store, id);
+    assert!(now.pending.is_empty(), "a ação foi feita");
+    assert_eq!((now.withheld, now.confirmed_at, now.task.unwrap().status.as_str(), now.last_seq), (true, before.confirmed_at, "running", 0));
+
+    store.remote_synced(source, &page(&store, source, vec![shown("completed", 9)], "c"), at(5)).unwrap().unwrap();
+    let back = get(&store, id);
+    assert!(!back.withheld && back.confirmed_at > before.confirmed_at && back.task.unwrap().status.as_str() == "completed");
+}
+
+#[test]
 fn a_resposta_atrasada_nao_volta_o_estado_e_a_geracao_nova_recomeca_a_conta() {
     let (store, source) = joined();
     let (id, there) = accepted(&store, source);

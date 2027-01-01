@@ -14,6 +14,7 @@
 //!   da geração, e recomeça com ela.
 //! - **Só entra a tarefa que este central pediu**, achada pelo `client_ref`, que é o id daqui. Aparecer ali prova que o pedido chegou, também o que
 //!   consta como recusado: a resposta da criação se perdeu, e a repetição encontrou o projeto fechado. Só o encerrado pelo usuário fica de fora.
+//! - **Retida (`withheld`), a cópia não muda**, nem a hora da última confirmação, até `tasks.sync` mostrar a tarefa de novo.
 //! - **Só `task: null` apaga.** A linha que o daemon não entendeu entra em `withheld` ou `kept`, e a cópia dela fica.
 //! - Uma fotografia nova (`reset`) numera as linhas que traz (`epoch`); no fim sai o que ela não trouxe, menos o que foi aceito depois do pedido
 //!   dela (`accept_no`) e o que é de outra entrada ou geração, que fica só para ler.
@@ -493,9 +494,10 @@ fn newer(copy: &Copy, source: RemoteSource, rev: Option<u64>) -> bool {
     copy.generation != Some(source.generation) || copy.rev.is_none_or(|known| stored_rev(rev).is_some_and(|rev| rev >= known))
 }
 
-/// O estado que veio numa resposta, se a cópia não tem um mais novo.
+/// O estado que veio numa resposta, se a cópia não tem um mais novo. A que a máquina deixou de mostrar só volta a mudar quando a sincronização a
+/// mostrar de novo ([`take`]): a resposta é de antes disso.
 fn store_task(tx: &Transaction<'_>, source: RemoteSource, copy: &Copy, task: &Task, rev: Option<u64>, now: &str) -> anyhow::Result<()> {
-    if newer(copy, source, rev) {
+    if !copy.withheld && newer(copy, source, rev) {
         tx.execute(
             "UPDATE remote_tasks SET task = ?2, rev = ?3, confirmed_at = ?4 WHERE id = ?1",
             params![copy.id.to_string(), serde_json::to_string(task)?, stored_rev(rev), now],
@@ -1009,12 +1011,12 @@ impl Store {
     }
 
     /// Grava uma página de eventos pedida a partir de `lag.last_seq` e devolve os que são novos, com o id daqui. `None`: a ligação não vale mais,
-    /// ou a conversa já andou por outra resposta. Um pulo no `seq`
+    /// a conversa já andou por outra resposta, ou a máquina deixou de mostrar a tarefa. Um pulo no `seq`
     /// não é falha: o número do lote que a máquina não conseguiu gravar não volta a ser usado, e o que falta numa página não existe lá.
     pub(crate) fn remote_append(&self, source: RemoteSource, lag: RemoteLag, mut events: Vec<TaskEvent>, more: bool, poll: bool) -> anyhow::Result<Option<Vec<TaskEvent>>> {
         self.remote_write(|tx| {
             let Some(copy) = Copy::find(tx, lag.id)? else { return Ok(None) };
-            if fence(tx, source)?.is_none_or(|m| !copy.current(Some(&m))) || copy.remote_id != Some(lag.task_id) || copy.last_seq as u64 != lag.last_seq {
+            if fence(tx, source)?.is_none_or(|m| !copy.current(Some(&m))) || copy.remote_id != Some(lag.task_id) || copy.last_seq as u64 != lag.last_seq || copy.withheld {
                 return Ok(None);
             }
             events.retain(|event| event.seq > lag.last_seq && event.seq <= i64::MAX as u64);
