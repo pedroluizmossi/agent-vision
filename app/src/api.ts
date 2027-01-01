@@ -16,6 +16,12 @@ import type {
   QueuedMessage,
   TaskPartial,
   BusMessage as CoreBusMessage,
+  ContextBreak,
+  ContextGroup,
+  ContextHistory,
+  ContextPart,
+  ContextTask,
+  ContextTurn,
   UsageHistory,
   UsagePurged,
   UsageRecalculated,
@@ -202,6 +208,7 @@ import type {
 import type { BenchmarkCache, ModelBenchmark } from "@/bindings/core";
 import type { Collection, Featured, InstalledPackage, Localized, PackageContent, PackageInstall, PackageItem, PackagePage, PackagePlan, PackageRef, PageChange, PageCover, PageImage, PageShot, PlannedItem, StorePackage, StoreView } from "@/bindings/core";
 export type { Collection, Featured, InstalledPackage, Localized, PackageContent, PackageInstall, PackageItem, PackagePage, PackagePlan, PackageRef, PageChange, PageCover, PageImage, PageShot, PlannedItem, StorePackage, StoreView };
+export type { ContextBreak, ContextGroup, ContextHistory, ContextPart, ContextTask, ContextTurn };
 export type { BenchmarkCache, ModelBenchmark, UsageRecalculated };
 import type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
 export type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage };
@@ -1772,6 +1779,11 @@ export const api = {
     request<UsageRow[]>(
       `/stats/usage?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}${source === "tasks" ? "" : `&source=${source}`}`,
     ),
+  /** O contexto por turno: as tarefas que mais crescem desde `from` e, com `task`, a série dela. */
+  contextHistory: ({ from, project, task, limit }: { from: string; project?: string; task?: string; limit?: number }) =>
+    request<ContextHistory>(`/stats/context?${new URLSearchParams({
+      from, ...(project ? { project } : {}), ...(task ? { task } : {}), ...(limit ? { limit: String(limit) } : {}),
+    })}`),
   exportUsageHistory,
   usageHistorySummary: ({ source, from, to }: UsageHistoryScope) =>
     request<UsageHistorySummary>(`/stats/usage/history?${new URLSearchParams({ source, from, to, limit: "1" })}`),

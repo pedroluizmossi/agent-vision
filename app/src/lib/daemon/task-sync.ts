@@ -113,6 +113,7 @@ export function upsertTask(qc: QueryClient, task: Task) {
     refreshSoon(qc, ["usage"]);
     refreshSoon(qc, ["usage-history"]);
     refreshSoon(qc, ["costliest-tasks"]);
+    refreshSoon(qc, ["usage-context"]);
   } else if (costChanged(before, task)) {
     // O daemon grava o uso a cada turno (`Runner::save_usage`) e publica a tarefa com o custo novo: só
     // então o uso das tarefas (o custo de hoje, a tela Uso) relê, não a cada evento da conversa.

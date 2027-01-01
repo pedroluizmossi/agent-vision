@@ -23,6 +23,24 @@ export function useCostliestTasks(days: number, limit: number, enabled = true) {
   });
 }
 
+/** As tarefas cujo contexto mais cresce. `from`: o começo do período; `project`: o recorte da barra de projetos. */
+export function useContextTasks(from: string, project: string | undefined, limit: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ["usage-context", "tasks", from, project ?? null, limit],
+    queryFn: () => api.contextHistory({ from, project, limit }),
+    placeholderData: (previous) => previous,
+    enabled,
+  });
+}
+
+/** O contexto de cada turno de uma tarefa no período. */
+export function useContextTurns(task: string, from: string) {
+  return useQuery({
+    queryKey: ["usage-context", "turns", task, from],
+    queryFn: () => api.contextHistory({ from, task }),
+  });
+}
+
 export function useUsage(days: number, source: UsageSource = "tasks") {
   return useQuery({
     queryKey: keys.usage(days, source),
