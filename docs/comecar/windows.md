@@ -33,6 +33,26 @@ Os dados (banco, `token`, `logs`) ficam em `%APPDATA%\agent-vision`
 ([Onde ficam os dados](instalacao.md#onde-ficam-os-dados)). No seletor de pasta do app, escolha a pasta do
 projeto no disco do Windows (`C:\...`).
 
+## Subir sozinho ao entrar
+
+```powershell
+av daemon autostart enable
+```
+
+Cria uma tarefa agendada só do seu usuário, sem pedir administrador. Quando você entra no Windows, ela abre o daemon em segundo plano,
+sem janela, e termina: o daemon segue sozinho, e a tarefa aparece como concluída no Agendador. `av daemon autostart status`
+mostra se está ligado e com qual executável, e `disable` apaga a tarefa. O resto vale como em
+[Subir sozinho com o computador](daemon-e-app.md#subir-sozinho-com-o-computador-av-daemon-autostart).
+
+- **Antes do login, não.** Subir com o computador, sem ninguém entrar, pede um administrador, e o comando não faz isso. Numa máquina
+  sem ninguém, um administrador pode criar no Agendador uma tarefa que roda com o usuário conectado ou não.
+- **Se o daemon cair**, a tarefa não o abre de novo até a próxima entrada. `av daemon restart` o traz de volta antes.
+- **Por SSH também serve.** O daemon que a tarefa abre roda na sua sessão do Windows, com o [cofre](../conceitos/seguranca.md#cofre) disponível. O
+  que o `av run` abre dentro de uma sessão SSH não alcança o cofre, que responde que está bloqueado.
+- **Outras variáveis `AV_*`** valem se forem variáveis de ambiente do seu usuário no Windows.
+- **Antivírus de empresa.** Para não mostrar uma janela, a tarefa roda o `av.exe` pelo `conhost.exe --headless`, do próprio Windows. Alguns
+  produtos de segurança tratam esse uso como suspeito.
+
 ## O que muda em relação ao Linux
 
 - **Shell.** Os terminais soltos e os comandos dos serviços usam o `pwsh` (PowerShell 7), se estiver no

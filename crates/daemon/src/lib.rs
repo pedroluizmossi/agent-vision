@@ -11,6 +11,7 @@ mod bots;
 mod editor;
 mod files;
 /// Subir o daemon como processo próprio, para a CLI e o app.
+pub mod autostart;
 pub mod launch;
 mod mcp;
 mod mcp_client;

@@ -2,6 +2,7 @@
 
 mod agy_hub;
 mod args;
+mod autostart;
 mod client;
 #[cfg(test)]
 mod docs;
@@ -639,6 +640,11 @@ enum DaemonAction {
     /// Para o daemon, se estiver no ar, e sobe outro em segundo plano, com log em `logs/daemon.log`. Use
     /// depois de atualizar o `av`, para o daemon ficar na mesma versão da CLI.
     Restart,
+    /// Faz o daemon subir sozinho com o computador: no Linux, pelo systemd do usuário; no Windows, por uma tarefa agendada ao entrar.
+    Autostart {
+        #[command(subcommand)]
+        action: autostart::Action,
+    },
     /// Mostra o fim do log do agent-vision, com as falhas do daemon e do app. Lê o arquivo direto, então serve com o daemon
     /// parado. O andamento de uma tarefa está em `av logs`.
     Logs {
@@ -847,6 +853,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             }
             client.ensure_daemon().await?;
         }
+        Command::Daemon { action: Some(DaemonAction::Autostart { action }), .. } => return autostart::run(&client, &cli.addr, action, cli.json).await,
         Command::Daemon { action: Some(DaemonAction::Logs { file, level, search, lines, follow }), .. } => {
             daemon_logs(file, Filter { level, text: search.unwrap_or_default(), limit: lines }, follow, cli.json).await?;
         }
@@ -2436,6 +2443,10 @@ mod tests {
         assert!(matches!(parse(&["daemon", "logs", "--file", "cef", "--level", "warn", "-f"]).unwrap().command, Command::Daemon { action: Some(DaemonAction::Logs { follow: true, .. }), .. }));
         assert!(parse(&["daemon", "logs", "--file", "../token"]).is_err(), "só os arquivos da pasta dos logs");
         assert!(parse(&["daemon", "logs", "--level", "tudo"]).is_err());
+        for action in ["enable", "disable", "status"] {
+            assert!(matches!(parse(&["daemon", "autostart", action]).unwrap().command, Command::Daemon { action: Some(DaemonAction::Autostart { .. }), .. }));
+        }
+        assert!(parse(&["daemon", "autostart"]).is_err());
         assert!(matches!(parse(&["daemon", "restart"]).unwrap().command, Command::Daemon { action: Some(DaemonAction::Restart), .. }));
         // A opção só vale para subir em primeiro plano.
         assert!(parse(&["daemon", "--exit-on-eof", "stop"]).is_err());

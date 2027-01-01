@@ -27,7 +27,7 @@ mostram a ajuda de cada comando.
 - **Endereço do daemon:** `--addr` ou `AV_ADDR`, padrão `127.0.0.1:7317`. Um daemon desta máquina é chamado
   direto, sem o proxy de `http_proxy`.
 - **Daemon:** `av daemon` sobe o daemon em primeiro plano; `av daemon stop`, `status` e `restart` cuidam
-  do que já roda. `av run` sobe o daemon sozinho se ele não responder; os outros
+  do que já roda, e `av daemon autostart enable` o deixa subindo com o computador. `av run` sobe o daemon sozinho se ele não responder; os outros
   comandos pedem para rodar `av daemon`. Detalhes em
   [Daemon e app](../comecar/daemon-e-app.md).
 - **Cores** só quando a saída vai para um terminal: `av diff > x.patch` sai em texto puro. `NO_COLOR` com

@@ -93,7 +93,7 @@ av daemon [opções] [subcomando]
 |---|---|---|
 | `--exit-on-eof` | - | Para o daemon quando a entrada padrão fecha: quem o sobe como processo filho e segura a entrada faz ele terminar junto; um daemon assim recusa `av daemon stop`. |
 
-Subcomandos: `av daemon stop`, `av daemon status`, `av daemon restart`, `av daemon logs`.
+Subcomandos: `av daemon stop`, `av daemon status`, `av daemon restart`, `av daemon autostart`, `av daemon logs`.
 
 ### `av daemon stop`
 
@@ -117,6 +117,40 @@ Para o daemon, se estiver no ar, e sobe outro em segundo plano, com log em `logs
 
 ```sh
 av daemon restart
+```
+
+### `av daemon autostart`
+
+Faz o daemon subir sozinho com o computador: no Linux, pelo systemd do usuário; no Windows, por uma tarefa agendada ao entrar.
+
+```sh
+av daemon autostart <subcomando>
+```
+
+Subcomandos: `av daemon autostart enable`, `av daemon autostart disable`, `av daemon autostart status`.
+
+### `av daemon autostart enable`
+
+Liga, e já abre o daemon se não houver um no ar. Ele sobe com este executável e com os valores de agora de `AV_ADDR` (ou `--addr`), `AV_DB` e `AV_MACHINES_ADDR`. Rode de novo para trocar.
+
+```sh
+av daemon autostart enable
+```
+
+### `av daemon autostart disable`
+
+Desliga. O daemon que está no ar continua.
+
+```sh
+av daemon autostart disable
+```
+
+### `av daemon autostart status`
+
+Diz se está ligado e com qual executável. Sai com código 1 se estiver desligado.
+
+```sh
+av daemon autostart status
 ```
 
 ### `av daemon logs`

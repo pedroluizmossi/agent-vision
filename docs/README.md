@@ -24,9 +24,9 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 
 ## Começar
 
-- [Instalação](comecar/instalacao.md): requisitos, compilar a CLI e o app, binários prontos.
+- [Instalação](comecar/instalacao.md): requisitos, compilar a CLI e o app, binários prontos, máquina sem tela.
 - [Primeira tarefa](comecar/primeira-tarefa.md): do zero até uma tarefa concluída, pela CLI e pelo app.
-- [Daemon e app](comecar/daemon-e-app.md): quem sobe o daemon, o que continua quando você fecha o app, os logs, e só a UI no navegador.
+- [Daemon e app](comecar/daemon-e-app.md): quem sobe o daemon, como ele sobe com o computador, o que continua quando você fecha o app, os logs, e só a UI no navegador.
 - [Windows](comecar/windows.md): instalar e rodar no Windows nativo, e o que muda em relação ao Linux.
 
 ## Guias
