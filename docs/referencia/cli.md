@@ -25,7 +25,7 @@ Valem em qualquer posição da linha de comando.
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `--addr <ADDR>` | `127.0.0.1:7317` | Endereço do daemon. Variável de ambiente: `AV_ADDR`. |
-| `--json` | - | Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, kill, start, rm, send, answer, retry, merge, discard, watch, usage, doctor, agents, presets, models, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config import, favorites, bot, schedule, workflow, machine, plugin). |
+| `--json` | - | Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, kill, start, rm, send, answer, retry, merge, discard, watch, usage, doctor, agents, presets, models, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config import, favorites, bot, schedule, workflow, machine, remote, plugin). |
 
 ## Comandos
 
@@ -49,6 +49,7 @@ Valem em qualquer posição da linha de comando.
 - [`av schedule`](#av-schedule): Agendamentos do app (de bots e de tarefas): lista, roda agora, liga e desliga.
 - [`av workflow`](#av-workflow): Workflows da biblioteca: lista, roda, mostra as execuções, cancela e retoma.
 - [`av machine`](#av-machine): Outras máquinas: convida um computador para este daemon, mostra como cada um está e remove; no outro, entra e sai.
+- [`av remote`](#av-remote): Manda tarefas a outras máquinas ligadas a este daemon e as acompanha daqui.
 - [`av models`](#av-models): Lista os modelos que a CLI de um agent aceita em `--model`.
 - [`av show`](#av-show): Mostra detalhes de uma tarefa.
 - [`av wait`](#av-wait): Espera tarefas terminarem; sai com 0 se todas concluíram, 1 se alguma falhou ou foi cancelada e 2 se o tempo acabou.
@@ -661,6 +662,248 @@ Na outra máquina: desliga do central e apaga o token.
 ```sh
 av machine leave
 ```
+
+### `av remote`
+
+Manda tarefas a outras máquinas ligadas a este daemon e as acompanha daqui.
+
+```sh
+av remote <subcomando>
+```
+
+Subcomandos: `av remote catalog`, `av remote run`, `av remote ls`, `av remote show`, `av remote logs`, `av remote send`, `av remote answer`, `av remote cancel`, `av remote diff`, `av remote merge`, `av remote discard`, `av remote publish`, `av remote resolve`, `av remote dismiss`, `av remote rm`.
+
+### `av remote catalog`
+
+Mostra o que uma máquina libera: projetos, permissões, CLIs, contas, modelos e presets. Com ela fora do ar, o último que ela disse.
+
+```sh
+av remote catalog <MACHINE>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<MACHINE>` | sim | Nome da máquina, id ou o começo dele. |
+
+### `av remote run`
+
+Manda uma tarefa a outra máquina. Com ela fora do ar, o pedido espera e sai sozinho quando ela voltar.
+
+```sh
+av remote run [opções] <MACHINE> <PROJECT> <PROMPT>...
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<MACHINE>` | sim | Nome da máquina, id ou o começo dele. |
+| `<PROJECT>` | sim | Projeto liberado nela (nome, id ou o começo dele; veja `av remote catalog`). |
+| `<PROMPT>...` | sim | Instruções para o agent. |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-a, --autonomy <AUTONOMY>` | - | read-only (só lê) ou full (edita e roda comandos com o acesso da conta do daemon de lá; o projeto precisa liberar). |
+| `--agent <AGENT>` | - | claude, codex, omp ou agy. Padrão: o da máquina. |
+| `--preset <PRESET>` | - | Preset da máquina (nome, id ou o começo dele). |
+| `--account <CONTA>` | - | Conta da CLI na máquina. Padrão: a dela. |
+| `-m, --model <MODEL>` | - | Modelo da CLI. Padrão: o da máquina. |
+| `-e, --effort <EFFORT>` | - | Esforço de raciocínio (low, medium, high...). |
+| `-w, --worktree` | - | Roda numa worktree e branch próprias, sem tocar na pasta do projeto de lá. |
+| `--base <SHA>` | - | O commit de partida da worktree, com o SHA inteiro. Padrão: o atual da máquina. |
+| `--title <TITLE>` | - | Nome da tarefa. |
+| `-f, --follow` | - | Acompanha a saída até a tarefa terminar. |
+
+### `av remote ls`
+
+Lista as tarefas mandadas a outras máquinas, das mais novas para as mais antigas.
+
+```sh
+av remote ls [opções] [MACHINE]
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `[MACHINE]` | não | Só as desta máquina (o nome dela, ou o começo do id). |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-n, --limit <LIMIT>` | `20` | Quantas mostrar. |
+
+### `av remote show`
+
+Mostra uma tarefa: a entrega, o andamento, a resposta e o que espera a máquina.
+
+```sh
+av remote show <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+
+### `av remote logs`
+
+Mostra a conversa copiada, também com a máquina fora do ar.
+
+```sh
+av remote logs [opções] <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-f, --follow` | - | Acompanha os eventos novos até a tarefa terminar, inclusive se a máquina cair e voltar. |
+| `-n, --tail <N>` | - | Só os últimos N eventos (de 1 a 1000); com --follow, os últimos N e depois os novos. |
+
+### `av remote send`
+
+Manda uma mensagem à tarefa. Espera a máquina, se ela estiver fora do ar.
+
+```sh
+av remote send [opções] <ID> <MESSAGE>...
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+| `<MESSAGE>...` | sim | Texto da mensagem. |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-f, --follow` | - | Acompanha a saída até a tarefa terminar. |
+
+### `av remote answer`
+
+Responde a uma pergunta que o agent deixou. Sem resposta, mostra as que estão abertas.
+
+```sh
+av remote answer [opções] <ID> [ANSWER]...
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+| `[ANSWER]...` | não | A letra ou o texto de uma opção, ou uma resposta escrita. |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-q, --question <QUESTION>` | - | O número da pergunta, se houver mais de uma aberta. |
+
+### `av remote cancel`
+
+Cancela a tarefa. A que ainda não saiu daqui nunca sai.
+
+```sh
+av remote cancel <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+
+### `av remote diff`
+
+Mostra o que a tarefa mudou na worktree. Pede a máquina ligada.
+
+```sh
+av remote diff [opções] <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--stat` | - | Só a lista de arquivos, com as linhas de cada um. |
+
+### `av remote merge`
+
+Mescla a worktree da tarefa no projeto de lá. Pede a máquina ligada.
+
+```sh
+av remote merge <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+
+### `av remote discard`
+
+Descarta a worktree da tarefa. Pede a máquina ligada.
+
+```sh
+av remote discard <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+
+### `av remote publish`
+
+Publica o pull request da tarefa, com o login que está na máquina. Pede a máquina ligada.
+
+```sh
+av remote publish [opções] <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--rebuild` | - | Refaz a branch do pull request com o que há agora. |
+
+### `av remote resolve`
+
+Decide um envio que ficou sem resposta de uma máquina que já não é a mesma (estado "sem resposta").
+
+```sh
+av remote resolve [opções] <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--resend` | - | Manda de novo, como outra tarefa. Se a primeira chegou, são duas. |
+| `--close` | - | Encerra sem mandar de novo. |
+
+### `av remote dismiss`
+
+Tira da fila uma ação que a máquina recusou, ou que ainda não saiu.
+
+```sh
+av remote dismiss <ID> <ACTION>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+| `<ACTION>` | sim | Id da ação (ou o começo dele), como em `av remote show`. |
+
+### `av remote rm`
+
+Apaga a tarefa na máquina e a cópia daqui. Com a máquina fora do ar, espera por ela.
+
+```sh
+av remote rm [opções] <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id da tarefa (ou o começo dele). |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--force` | - | Apaga só a cópia, já, sem pedir nada à máquina. |
 
 ### `av models`
 

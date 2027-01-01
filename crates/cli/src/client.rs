@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, bail};
 use av_daemon::launch;
 use av_core::jobs::Job;
+use av_core::remote::{RemoteAction, RemoteReview, RemoteSpec, RemoteTask};
 use av_core::{
     AgentInfo, AgentKind, BusMessage, EventKind, ModelInfo, Project, PruneReport, SearchResult, Task, TaskEvent, TaskReview, TaskSpec,
     TaskStatus, UsageRow,
@@ -829,6 +830,48 @@ impl Client {
 
     pub async fn machine_leave(&self) -> anyhow::Result<()> {
         let request = self.http().delete(format!("{}/machines/central", self.base));
+        check(request.send().await.map_err(|e| self.connect_error(e))?).await.map(|_| ())
+    }
+
+    pub async fn machine_catalog(&self, id: Uuid) -> anyhow::Result<av_core::remote::MachineCatalog> {
+        self.get(&format!("/machines/{id}/catalog")).await
+    }
+
+    pub async fn remote_tasks(&self) -> anyhow::Result<Vec<RemoteTask>> {
+        self.get("/remote-tasks").await
+    }
+
+    pub async fn remote_task(&self, id: Uuid) -> anyhow::Result<RemoteTask> {
+        self.get(&format!("/remote-tasks/{id}")).await
+    }
+
+    pub async fn remote_submit(&self, machine: Uuid, spec: &RemoteSpec) -> anyhow::Result<RemoteTask> {
+        self.post("/remote-tasks", Some(&serde_json::json!({ "id": Uuid::new_v4(), "machine_id": machine, "spec": spec }))).await
+    }
+
+    pub async fn remote_events(&self, id: Uuid, after: u64) -> anyhow::Result<Vec<TaskEvent>> {
+        self.get(&format!("/remote-tasks/{id}/events?after={after}")).await
+    }
+
+    pub async fn remote_act(&self, id: Uuid, action: &RemoteAction) -> anyhow::Result<RemoteTask> {
+        self.post(&format!("/remote-tasks/{id}/actions"), Some(&serde_json::json!({ "id": Uuid::new_v4(), "action": action }))).await
+    }
+
+    pub async fn remote_dismiss(&self, id: Uuid, action: Uuid) -> anyhow::Result<RemoteTask> {
+        let request = self.http().delete(format!("{}/remote-tasks/{id}/actions/{action}", self.base));
+        decode(request.send().await.map_err(|e| self.connect_error(e))?).await
+    }
+
+    pub async fn remote_resolve(&self, id: Uuid, resend: bool) -> anyhow::Result<RemoteTask> {
+        self.post(&format!("/remote-tasks/{id}/resolve"), Some(&serde_json::json!({ "resend": resend }))).await
+    }
+
+    pub async fn remote_review(&self, id: Uuid) -> anyhow::Result<RemoteReview> {
+        self.get(&format!("/remote-tasks/{id}/review")).await
+    }
+
+    pub async fn remote_delete(&self, id: Uuid, force: bool) -> anyhow::Result<()> {
+        let request = self.http().delete(format!("{}/remote-tasks/{id}?force={force}", self.base));
         check(request.send().await.map_err(|e| self.connect_error(e))?).await.map(|_| ())
     }
 

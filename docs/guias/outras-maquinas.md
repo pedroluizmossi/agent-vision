@@ -10,9 +10,7 @@ keywords: [máquina, computador, servidor, rede, remoto, convite, machine, remot
 
 # Outras máquinas
 
-Ligue outro computador ao agent-vision que você usa, para acompanhar daqui os agents de lá. Por enquanto a ligação só
-responde como a máquina está: a versão, o sistema, quais CLIs ela tem e quantas tarefas há em cada estado. Enviar tarefas para
-ela ainda não dá.
+Ligue outro computador ao agent-vision que você usa, mande tarefas para ele e acompanhe daqui o que os agents de lá fazem.
 
 O seu computador, com o app, é o **central**. O outro é a **máquina**, e roda o mesmo `av`, sem tela. É a máquina que liga para o
 central: ela não abre porta nenhuma, e o central precisa estar numa rede que ela alcance (a mesma rede local ou uma VPN).
@@ -49,6 +47,74 @@ tarefas: 1 rodando, 14 concluídas
 
 O convite vale **10 minutos e uma vez só**. Quem o tiver nesse tempo põe um computador no seu central: trate-o como uma senha.
 
+## Mandar uma tarefa
+
+Os comandos desta parte rodam no central. A máquina só aceita tarefas nos projetos que alguém liberou nela. Veja quais são, com as
+CLIs, as contas, os modelos e os presets que ela tem:
+
+```sh
+av remote catalog servidor
+```
+
+```text
+projeto  7c1e02aa site  conversar, ver o diff, só leitura
+cli      Codex  modelos: gpt-5.5
+```
+
+Mande o pedido com o nome da máquina, o do projeto e o que o agent pode fazer (`read-only` só lê; `full` edita e roda comandos, e o
+projeto precisa liberar):
+
+```sh
+av remote run servidor site "Explique como o menu é montado" --autonomy read-only --follow
+```
+
+O que você não escolher (CLI, conta, modelo, esforço) sai dos padrões **da máquina**. Com `--worktree`, o agent trabalha numa cópia do
+projeto, em uma branch própria, sem mexer na pasta de lá.
+
+Essas tarefas ficam à parte das suas: não aparecem em `av ps`, não ocupam a fila nem os limites deste computador e não entram nos custos
+daqui.
+
+## Acompanhar e continuar a conversa
+
+| Comando | O que faz |
+| --- | --- |
+| `av remote ls` | Lista o que você mandou, com a máquina, o projeto e o estado. |
+| `av remote show <id>` | Mostra a resposta, o motivo de uma recusa e o que ainda espera a máquina. |
+| `av remote logs <id> -f` | Mostra a conversa e acompanha o que chega. Continua se a máquina cair e voltar. |
+| `av remote send <id> "..."` | Manda outra mensagem. Com o agent trabalhando, ela entra na fila da tarefa. |
+| `av remote answer <id> ...` | Responde a uma pergunta do agent. Sem resposta, mostra as que estão abertas. |
+| `av remote cancel <id>` | Cancela. |
+| `av remote diff <id>` | Mostra o que mudou na worktree. |
+| `av remote merge`, `discard`, `publish` | Mesclam ou descartam a worktree, ou publicam o pull request com o login que está na máquina. |
+| `av remote rm <id>` | Apaga a tarefa na máquina e, com a confirmação dela, a cópia daqui. |
+
+Conversar, ver o diff, mexer na worktree e publicar dependem do que o projeto liberou. O que a máquina recusa aparece com o motivo dela. Uma
+mensagem recusada fica em `av remote show` até você a dispensar com `av remote dismiss`.
+
+## Com a máquina fora do ar
+
+Nada vira erro só porque a máquina está desligada:
+
+- **O pedido espera.** Ele aparece como `aguardando a máquina` e sai sozinho, uma vez só, quando ela voltar. Reiniciar o central não o perde.
+  Cancelado antes disso, ele nunca sai.
+- **Mensagem, resposta, cancelamento e exclusão também esperam**, na ordem em que você os fez.
+- **Diff, mesclar, descartar e publicar pedem a máquina ligada**, porque dependem do que está lá agora.
+- **A conversa continua legível.** O central guarda uma cópia do estado, da conversa e da resposta final. O estado mostrado é o último que a
+  máquina contou, e `confirmado` em `av remote show` diz de quando ele é.
+
+Se a ligação cair bem na hora do envio, o central repete o pedido com a mesma referência, e a máquina reconhece que já o recebeu: a tarefa não
+roda duas vezes. Só quando a máquina já não é a mesma (foi removida, entrou com outro convite ou voltou de um backup) é que não dá para saber.
+A tarefa fica `sem resposta`, e quem decide é você:
+
+```sh
+av remote resolve <id> --resend   # manda de novo, como outra tarefa; se a primeira chegou, são duas
+av remote resolve <id> --close    # encerra sem mandar
+```
+
+A cópia fica até você apagar a tarefa. Para limitar o espaço dela, defina
+[`AV_REMOTE_CACHE_MB`](../referencia/ambiente.md#endereço-armazenamento-e-segurança) no central: o começo das conversas mais antigas, só de tarefas
+acabadas, sai primeiro, e a resposta final fica. Apagar uma tarefa na máquina apaga também a cópia.
+
 ## Quando a ligação cai
 
 Nada acontece com as tarefas: a máquina termina o que está fazendo. O central passa a mostrar `sem contato desde`, e a máquina tenta de
@@ -67,6 +133,9 @@ novo sozinha, com esperas de 1 a 30 segundos, também depois de reiniciar. Rode 
 `av machine remove <nome>` no central tira a máquina: o token dela para de valer e a ligação cai na hora. `av machine leave` na máquina faz
 o contrário, e ela continua na lista do central até você a remover lá. Com o chaveiro trancado, o `leave` falha e a ligação continua como
 estava: destranque-o e rode de novo.
+
+As tarefas que você mandou a uma máquina removida continuam aqui, só para ler. Os pedidos que ainda não tinham saído são cancelados, e os que
+saíram sem resposta ficam à espera da sua decisão. Se ela entrar de novo e ainda reconhecer as tarefas, as cópias voltam a andar.
 
 ## Backup, cópia e mudança de pasta
 

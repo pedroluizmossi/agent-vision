@@ -201,7 +201,7 @@ async fn overview(client: &Client) -> anyhow::Result<(Overview, Value)> {
     Ok((serde_json::from_value(raw.clone())?, raw))
 }
 
-async fn find(client: &Client, query: &str) -> anyhow::Result<(Uuid, String)> {
+pub(crate) async fn find(client: &Client, query: &str) -> anyhow::Result<(Uuid, String)> {
     let machines = overview(client).await?.0.machines;
     let found = args::find_named(&machines, query, |m| (m.name.as_str(), m.id), "computador", "av machine list")?;
     Ok((found.id, found.name.clone()))
