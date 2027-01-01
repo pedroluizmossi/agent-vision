@@ -109,6 +109,7 @@ export function upsertTask(qc: QueryClient, task: Task) {
     refreshSoon(qc, ["git"]);
     refreshSoon(qc, keys.worktreeChecks);
   }
+  if (finished) rereadComposition(qc, task.id);
   if (finished || worktreeChanged || (isIdle(task.status) && costChanged(before, task))) {
     refreshSoon(qc, ["usage"]);
     refreshSoon(qc, ["usage-history"]);
@@ -119,6 +120,14 @@ export function upsertTask(qc: QueryClient, task: Task) {
     // então o uso das tarefas (o custo de hoje, a tela Uso) relê, não a cada evento da conversa.
     void qc.invalidateQueries({ queryKey: ["usage"], predicate: (q) => q.queryKey[2] === "tasks" });
   }
+}
+
+/** O prazo da CLI para dizer o que ocupa o contexto (`CONTEXT_TIMEOUT`, 500 ms no daemon), com folga para a gravação. */
+const COMPOSITION_MS = 700;
+
+/** A composição entra no histórico depois do fim do turno, sem aviso: os turnos da tarefa relêem mais uma vez, se estão abertos. */
+function rereadComposition(qc: QueryClient, task: string) {
+  setTimeout(() => void qc.invalidateQueries({ queryKey: ["usage-context", "turns", task] }), COMPOSITION_MS);
 }
 
 /** Se a tarefa entra numa lista que pediu os chats (`WITH_CHATS`) ou só as tarefas comuns. */

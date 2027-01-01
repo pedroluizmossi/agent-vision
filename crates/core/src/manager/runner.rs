@@ -60,6 +60,8 @@ struct Runner {
     before_fix: Option<Option<String>>,
     /// A correção do painel não terminou: a tarefa voltou ao que era.
     fix_failed: bool,
+    /// O turno já viu o pedido de cancelar, e o fim dele o leva em conta.
+    cancel_seen: bool,
     /// O turno leva entregas e a CLI ainda não escreveu nada.
     unconfirmed: bool,
     /// O turno foi aberto pela CLI da sessão viva, sem mensagem (`Manager::open_cli_turn`): não espera nada, só lê.
@@ -418,6 +420,7 @@ impl Manager {
             work_done: false,
             before_fix: None,
             fix_failed: false,
+            cancel_seen: false,
             unconfirmed: !start.deliveries.is_empty() || !start.notes.is_empty() || !start.watches.is_empty(),
             cli_turn,
             keeps_token: false,
@@ -767,7 +770,10 @@ impl Runner {
             Err(e) => (TaskStatus::Failed, None, Some(format!("{e:#}"))),
         };
         // Cancelada enquanto o uso era consolidado: o pedido foi aceito, e a fila espera como no meio do turno.
-        let (status, exit_code, failure) = if cancel.try_recv().is_ok() { (TaskStatus::Cancelled, None, None) } else { (status, exit_code, failure) };
+        // O que chegar daqui em diante é visto no fechamento ([`Manager::close_turn`]).
+        let asked = cancel.try_recv();
+        self.cancel_seen = asked != Err(oneshot::error::TryRecvError::Empty);
+        let (status, exit_code, failure) = if asked.is_ok() { (TaskStatus::Cancelled, None, None) } else { (status, exit_code, failure) };
         if let Some(message) = failure {
             self.emit(EventKind::Error {
                 message: message.clone(),
@@ -2592,6 +2598,7 @@ impl Runner {
     fn finish(&mut self, status: TaskStatus) {
         // "Começar agora" vale para este turno: o pedido que chegou com a CLI já abrindo não fura a pausa do seguinte.
         self.mgr.inner.forced.lock().unwrap().remove(&self.task.id);
+        let cancellable = !self.cancel_seen && self.before_fix.is_none();
         let status = match self.before_fix.take() {
             Some(before) => self.end_fix(status, before),
             None => status,
@@ -2612,7 +2619,7 @@ impl Runner {
         // Só o turno que terminou bem pergunta; a falha também deixa texto em `summary`.
         self.task.asking = status.succeeded()
             && off_runtime(|| self.mgr.still_asks(self.task.id, self.task.summary.as_deref()));
-        self.work_done = off_runtime(|| self.mgr.close_turn(&mut self.task, status, Some(seq)));
+        self.work_done = off_runtime(|| self.mgr.close_turn(&mut self.task, status, Some(seq), cancellable));
         self.seq = seq;
         // A próxima da fila não espera o que vem depois do fim do turno.
         self.ticket = None;
