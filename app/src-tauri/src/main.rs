@@ -18,7 +18,6 @@ mod renderer;
 mod startup;
 mod tray;
 mod update;
-mod voice;
 
 use std::process::ExitCode;
 use std::sync::Mutex;
@@ -212,7 +211,6 @@ fn run() -> ExitCode {
             notices::close_notice,
             notices::notice_markup,
             memory::app_memory_breakdown,
-            voice::voice_shortcut,
             renderer::cef_renderer_status, renderer::set_cef_renderer,
             update::update_support, update::update_download, update::update_install,
             browser::browser_endpoint, browser::browser_tabs, browser::browser_place, browser::browser_raise, browser::browser_devtools, browser::browser_open,

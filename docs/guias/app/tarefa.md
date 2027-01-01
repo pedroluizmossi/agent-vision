@@ -17,48 +17,37 @@ abrir no editor ou no terminal. Os arquivos da tarefa (painel de arquivos e edit
 
 ## Ditar uma mensagem
 
-Em **Configurações**, ative **Ditado por voz**. Clique no microfone junto aos anexos ou segure
-**Ctrl + Shift + Espaço** com a conversa aberta. Espere a indicação **Ouvindo** antes de falar.
-No primeiro uso, permita o acesso ao microfone. Acompanhe a prévia e o nível de áudio. Clique
-na marca de confirmação ou solte o atalho para acrescentar o texto ao rascunho. **Esc** descarta a gravação.
+Ative **Ditado por voz** em **Configurações → Conversa**. Um microfone aparece junto aos anexos: clique nele, fale e
+confirme para acrescentar o texto ao rascunho. O ditado nunca envia a mensagem. No primeiro uso, permita o acesso ao microfone.
 
-No desktop, **Atalho global de ditado** muda o comportamento dessa combinação. Com uma conversa
-disponível, pressione uma vez para trazer a janela à frente e começar, outra vez para parar.
-No Linux, o atalho global precisa do X11. Se outro programa já usa a combinação, desative essa opção.
+Pelo teclado, **Ctrl+Shift+Espaço** faz o mesmo na conversa em foco. Um toque começa e o seguinte conclui. Segurando, basta
+falar e soltar. A combinação muda em **Configurações → Atalhos**. **Esc** no campo descarta a gravação.
+
+A gravação começa no clique, mesmo com o reconhecimento ainda carregando: a prévia aparece em seguida, com o que você já disse.
+Um pedido de permissão do agent no meio da fala não a interrompe. Sair da conversa descarta o ditado.
+
+O ditado para sozinho, e o texto vai para o rascunho, quando:
+
+- passa um minuto sem uma palavra nova;
+- a janela é minimizada ou fica escondida;
+- o microfone é desconectado.
+
+Se o microfone não mandar som por 5 segundos, a prévia avisa que ele pode estar mudo.
 
 ### Idioma, microfone e vocabulário
 
-- **Idioma do ditado** aceita português, inglês, espanhol e italiano. **Automático** usa os primeiros
-  segundos de cada fala para escolher um desses idiomas. Em falas curtas, prefira selecionar o idioma.
-  Termos em inglês podem aparecer no ditado em português, mas a identificação não alterna modelos no meio da frase.
-- Abra a seta junto ao microfone para selecionar a entrada. Alguns navegadores só listam os nomes
-  depois de concedida a permissão. Nessa mesma área, escreva um termo por linha no vocabulário do projeto.
-  Para ensinar uma grafia, use `cargo toml = Cargo.toml`. O app também consulta os nomes de arquivos indexados no projeto.
-- **Limpar o ditado** remove hesitações e palavras repetidas. Confira nomes, caminhos e comandos antes de enviar.
-- Para revisar com o agent, use o botão de brilho ao lado do microfone depois de ditar. Ao confirmar,
-  o app envia o texto ditado para uma nova tarefa somente leitura com o agent da conversa.
-  A revisão pode gerar custo e fica no histórico. O resultado substitui o trecho ditado se o rascunho
-  continuar igual. Encerrar a conversa não cancela a tarefa de revisão.
-
-### Conversar sem usar as mãos
-
-Com o rascunho vazio, abra a seta ao lado do microfone e escolha **Iniciar conversa e enviar após pausas**.
-Use fones para evitar que a resposta volte pelo microfone. **Cada pausa de cerca de 1,5 segundo
-pode enviar uma mensagem sem revisão** à conversa aberta. Valem as permissões e a autonomia da tarefa.
-Fale durante a leitura para interrompê-la. A marca de confirmação encerra o modo e deixa o trecho
-pendente no rascunho. **Esc** encerra e descarta a fala pendente. Mensagens já enviadas continuam na tarefa.
-
-A conversa contínua lê um trecho da resposta. Para ouvir também fora desse modo, ative **Ler respostas
-em voz alta** ou escolha **Ler última resposta** no menu de voz. **Ler notificações em voz alta**
-lê os títulos dos avisos, inclusive em segundo plano. A leitura exige uma voz local do idioma
-disponível no navegador ou no sistema. Se não houver voz compatível, a conversa continua em texto.
+- **Idioma do ditado** aceita português, inglês, espanhol e italiano. **Automático** escolhe um deles depois de ouvir cerca de
+  3 segundos de fala, e vale para o ditado inteiro. Em falas curtas, prefira escolher o idioma.
+- A seta ao lado do microfone escolhe a entrada de áudio e guarda o **vocabulário do projeto**, um termo por linha. Para ensinar
+  uma grafia, use `cargo toml = Cargo.toml`. O reconhecimento dá preferência a esses termos, ao nome do projeto e às palavras
+  da branch. O texto final usa a grafia deles e a dos arquivos do projeto.
+- **Limpar o ditado** tira hesitações e palavras repetidas em seguida.
 
 ### Downloads e privacidade
 
-O [TinyASR](https://github.com/dkaraush/tinyasr) processa o áudio no dispositivo.
-O primeiro uso baixa do GitHub cerca de 34 MB para português ou 72 MB no modo automático.
-A transcrição funciona sem rede enquanto o navegador mantiver os modelos em cache.
-Os envios ao agent, inclusive a revisão opcional, seguem as regras do provedor configurado.
+O [TinyASR](https://github.com/dkaraush/tinyasr) reconhece a fala no seu computador, e o áudio não sai dele. O primeiro uso
+baixa o modelo do GitHub: cerca de 35 MB para um idioma, ou 72 MB no automático. Depois disso o ditado funciona sem rede, enquanto
+o navegador mantiver os modelos em cache.
 
 ## Cabeçalho e painel
 

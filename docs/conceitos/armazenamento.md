@@ -305,6 +305,7 @@ chaves com o prefixo `av.`:
 | `lib/workbench-tabs.ts` | `av.workbenchTabs` | Rotas abertas nas abas da área central, quais estão fixadas e os grupos (nome, cor e se está recolhido). |
 | `lib/services.ts` | `av.services.selected` | O serviço escolhido na janela Serviços. |
 | `components/ServicesPanel.tsx` | `av.services.suggestions` | A seção **Sugestões** da janela Serviços aberta ou recolhida. |
+| `components/VoiceInput.tsx` | `av.voice.device`, `av.voice.words.<projeto>` | O microfone escolhido para o [ditado](../guias/app/tarefa.md#ditar-uma-mensagem) e o vocabulário de cada projeto (sem projeto, o da pasta). |
 | `lib/dnd.ts` | `av.dnd` | Até quando o "Não perturbe" cala os avisos de tarefa. |
 | `lib/update.ts` | `av.update.skipped`, `av.update.seen` | A versão que você pulou, para o aviso de atualização não voltar, e a da última abertura, para avisar uma vez depois de atualizar. |
 | `lib/summary-reminder.ts` | `av.summarySent` | O dia do último aviso de resumo, para não avisar duas vezes. |

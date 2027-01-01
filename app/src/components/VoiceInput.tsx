@@ -1,265 +1,225 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { AudioLinesIcon, CheckIcon, ChevronDownIcon, MicIcon, SparklesIcon, Volume2Icon, VolumeXIcon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, MicIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { api, type Task } from "@/api";
+import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import { Textarea } from "@ui-sdk/react/textarea";
+import { api, type Project, type Task } from "@/api";
+import { useActionKeysLabel } from "@/components/ActionKeys";
+import { TOOL_BUTTON } from "@/components/ComposerParts";
+import { useFolderGit } from "@/components/DetailSections";
+import { usePersistentState } from "@/hooks/use-persistent-state";
+import { useActionHandler } from "@/lib/actions";
+import { cx } from "@/lib/cx";
 import { useUserSettings } from "@/lib/settings-context";
-import { capture, type Failure, type Phase } from "@/lib/voice/capture";
-import { normalizeVoice, refineVoice } from "@/lib/voice/text";
-import { speak, stopSpeech } from "@/lib/voice/speech";
-import { useVoiceShortcut } from "@/lib/voice/shortcut";
+import { activeCapture, capture, type Failure, type Phase, type Session } from "@/lib/voice/capture";
+import { normalizeVoice, voiceContext } from "@/lib/voice/text";
 
-interface Props {
-  panelHost?: HTMLDivElement | null;
+/** Segurar o atalho por este tempo é falar e soltar; um toque deixa gravando até o próximo. */
+const HOLD_MS = 500;
+const BARS = 40;
+const DEVICE_KEY = "av.voice.device";
+
+/**
+ * O ditado de uma conversa. Fica fora da caixa da mensagem, que dá lugar a um pedido de permissão no meio da fala:
+ * só os botões vão para dentro dela (`buttons`). O texto entra no rascunho e nunca é enviado daqui.
+ */
+export function VoiceInput({ task, project, insert, buttons }: {
+  task: Task;
+  project?: Project;
   insert: (text: string) => void;
-  task?: Task;
-  projectId?: string;
-  reply?: string;
-  draft?: string;
-  replace?: (text: string) => void;
-  send?: (text: string) => Promise<boolean>;
-}
-
-const button = "size-8 shrink-0 rounded-md border-transparent bg-transparent p-0 shadow-none";
-const panel = "rounded-lg border border-line bg-bg p-3 text-xs shadow-md motion-safe:transition-all";
-
-export function VoiceInput(props: Props) {
-  const { panelHost } = props;
+  /** Onde os botões aparecem. Sem ele, a caixa está fora da tela e a gravação segue. */
+  buttons: HTMLElement | null;
+}) {
   const { t } = useTranslation();
-  const { voiceLanguage, voiceSpeak, voiceClean, voiceGlobal, keyboardShortcuts } = useUserSettings();
+  const { voiceLanguage, voiceClean } = useUserSettings();
+  const { git } = useFolderGit(task.cwd, task.worktree ?? null);
   const [phase, setPhase] = useState<Phase>("start");
+  const [ready, setReady] = useState(false);
+  const [muted, setMuted] = useState(false);
   const [failure, setFailure] = useState<Failure>();
   const [preview, setPreview] = useState("");
   const [seconds, setSeconds] = useState(0);
   const [levels, setLevels] = useState<number[]>([]);
-  const [live, setLive] = useState(false);
-  const [options, setOptions] = useState(false);
-  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
-  const [device, setDevice] = useState(() => localStorage.getItem("av.voice.device") ?? "");
-  const scope = "av.voice.words." + (props.projectId ?? props.task?.cwd ?? "default");
-  const [words, setWords] = useState(() => localStorage.getItem(scope) ?? "");
-  const [last, setLast] = useState("");
-  const [refining, setRefining] = useState(false);
-  const [speaking, setSpeaking] = useState(false);
-  const language = useRef(voiceLanguage === "auto" ? "pt" : String(voiceLanguage));
-  const active = useRef<ReturnType<typeof capture>>(null);
-  const review = useRef<AbortController | null>(null);
-  const current = useRef(props);
-  current.current = props;
-  const idle = phase === "start";
-  const recording = phase === "stop";
-  const previous = useRef(props.reply);
-  const sending = useRef(false);
-  const root = useVoiceShortcut(voiceGlobal, () => start(false), () => active.current?.finish(),
-    () => active.current ? active.current.finish() : start(false), () => setFailure("globalError"));
-
-  useEffect(() => {
-    setWords(localStorage.getItem(scope) ?? "");
-  }, [scope]);
-
-  useEffect(() => {
-    if (voiceLanguage !== "auto") language.current = voiceLanguage;
-  }, [voiceLanguage]);
-
-  function read(text: string) {
-    if (speak(text, language.current, () => setSpeaking(false))) setSpeaking(true);
-    else setFailure("noVoice");
-  }
-
-  useEffect(() => {
-    if (props.task?.status === "running" || props.task?.status === "queued") return;
-    const changed = previous.current !== props.reply;
-    previous.current = props.reply;
-    if (changed && props.reply && (live || (idle && voiceSpeak)) && !document.hidden) read(props.reply);
-  }, [props.task?.status, props.reply, live, idle, voiceSpeak]);
+  const [device, setDevice] = usePersistentState(DEVICE_KEY, "");
+  const [words, setWords] = usePersistentState(`av.voice.words.${project?.id ?? task.origin_dir ?? task.cwd}`, "", 400);
+  const root = useRef<HTMLDivElement>(null);
+  const active = useRef<Session>(null);
+  const current = useRef({ insert });
+  current.current = { insert };
+  const recording = phase === "recording";
 
   useEffect(() => {
     if (!recording) return;
-    const timer = window.setInterval(() => setSeconds(value => value + 1), 1000);
-    return () => window.clearInterval(timer);
+    const timer = setInterval(() => setSeconds(value => value + 1), 1000);
+    return () => clearInterval(timer);
   }, [recording]);
 
   useEffect(() => {
     if (!failure) return;
-    const timer = window.setTimeout(() => setFailure(undefined), 8000);
-    return () => window.clearTimeout(timer);
+    const timer = setTimeout(() => setFailure(undefined), 8000);
+    return () => clearTimeout(timer);
   }, [failure]);
 
+  // Sair da conversa descarta o ditado. Esconder a janela só para de gravar: o que foi dito fica no rascunho.
   useEffect(() => {
-    function hide() {
-      if (document.hidden) {
-        active.current?.cancel();
-        stopSpeech();
-      }
-    }
-    function escape(event: KeyboardEvent) {
-      if (event.key === "Escape" && (active.current || options || speaking)) {
-        event.stopPropagation();
-        active.current?.cancel();
-        stopSpeech();
-        setSpeaking(false);
-        setOptions(false);
-      }
-    }
-    function outside(event: PointerEvent) {
-      if (!panelHost?.contains(event.target as Node) && !root.current?.contains(event.target as Node)) setOptions(false);
-    }
+    const hide = () => { if (document.hidden) active.current?.finish(); };
     document.addEventListener("visibilitychange", hide);
-    window.addEventListener("keydown", escape, true);
-    document.addEventListener("pointerdown", outside);
     return () => {
       document.removeEventListener("visibilitychange", hide);
-      window.removeEventListener("keydown", escape, true);
-      document.removeEventListener("pointerdown", outside);
+      active.current?.cancel();
     };
-  }, [root, panelHost, options, speaking]);
-
-  useEffect(() => () => {
-    active.current?.cancel();
-    review.current?.abort();
-    stopSpeech();
   }, []);
 
-  function start(conversation: boolean) {
-    if (active.current || review.current || document.querySelector("[data-voice-active]")) return;
-    stopSpeech();
-    setOptions(false);
-    setSpeaking(false);
-    setLast("");
+  // Gravando, o Esc desta conversa é do ditado, antes de parar o turno ou fechar a janela.
+  const busy = phase !== "start";
+  useEffect(() => {
+    const form = root.current?.closest("form");
+    if (!busy || !form) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      active.current?.cancel();
+    };
+    form.addEventListener("keydown", escape, true);
+    return () => form.removeEventListener("keydown", escape, true);
+  }, [busy]);
+
+  function start() {
     setFailure(undefined);
-    setLive(conversation);
     setPreview("");
     setSeconds(0);
     setLevels([]);
-    setPhase("loading");
+    setReady(false);
+    setMuted(false);
+    const place = { words, project: project?.name, branch: task.worktree?.branch ?? git?.branch ?? undefined };
     let files: string[] = [];
-    if (props.projectId) void api.projectFileIndex(props.projectId).then(index => { files = index.files ?? []; }).catch(() => {});
+    if (project) void api.projectFileIndex(project.id).then(index => { files = index.files ?? []; }).catch(() => {});
     active.current = capture({
-      device, conversation, language: voiceLanguage, phase: setPhase,
-      level: value => setLevels(history => [...history.slice(-39), value]),
-      partial: text => {
-        if (text && conversation && window.speechSynthesis?.speaking) stopSpeech();
-        setPreview(text);
+      device, language: voiceLanguage, context: voiceContext(place), phase: setPhase, muted: setMuted, partial: setPreview,
+      ready: () => setReady(true),
+      level: value => setLevels(history => [...history.slice(1 - BARS), value]),
+      result: text => {
+        const value = normalizeVoice(text, { ...place, files }, voiceClean);
+        if (value) current.current.insert(value);
       },
-      result: (text, lang, turn) => {
-        language.current = lang ?? "pt";
-        const value = normalizeVoice(text, words, files, voiceClean);
-        if (!value) return;
-        const { send, insert } = current.current;
-        if (turn && send && !sending.current && !document.hidden && !/^[/@]/.test(value.trimStart())) {
-          const session = active.current;
-          sending.current = true;
-          void send(value).then(ok => {
-            if (!ok && active.current === session) session?.cancel("busy");
-          }).finally(() => { sending.current = false; });
-        } else {
-          if (turn) active.current?.cancel("busy");
-          insert(value);
-          setLast(value);
-        }
-      },
-      end: error => {
+      end: reason => {
         active.current = null;
         setPhase("start");
-        setLive(false);
-        setFailure(error);
-        if (conversation) stopSpeech();
+        setFailure(reason);
       },
     });
   }
 
-  async function refine() {
-    if (!props.task || !window.confirm(t("voice.confirm"))) return;
-    const controller = new AbortController();
-    review.current = controller;
-    setRefining(true);
-    try {
-      const value = await refineVoice(props.task, last, controller.signal);
-      if (controller.signal.aborted) return;
-      if (props.draft !== current.current.draft) throw Error();
-      current.current.replace?.(props.draft!.slice(0, -last.length) + value);
-      setLast("");
-    } catch {
-      if (!controller.signal.aborted) setFailure("refineError");
-    } finally {
-      review.current = null;
-      setRefining(false);
+  useActionHandler("conversation.dictate", ({ event }) => {
+    // A tecla segurada se repete: o primeiro toque já começou.
+    if (event?.repeat) return true;
+    const running = activeCapture();
+    if (running) {
+      running.finish();
+      return true;
     }
-  }
+    start();
+    if (!event) return true;
+    const began = performance.now();
+    const release = ({ code, type }: Event & { code?: string }) => {
+      // Soltar o Ctrl antes da tecla não conta; perder o foco da janela, sim.
+      if (type === "keyup" && code !== event.code) return;
+      removeEventListener("keyup", release, true);
+      removeEventListener("blur", release);
+      if (performance.now() - began >= HOLD_MS) active.current?.finish();
+    };
+    addEventListener("keyup", release, true);
+    addEventListener("blur", release);
+    return true;
+  }, undefined, undefined, () => !!root.current?.closest("form")?.contains(document.activeElement));
 
-  function toggleOptions() {
-    setOptions(!options);
-    setFailure(undefined);
-    if (!options) void navigator.mediaDevices?.enumerateDevices?.()
-      .then(list => setDevices(list.filter(item => item.kind === "audioinput"))).catch(() => setFailure("microphone"));
-  }
-
-  const label = voiceLanguage === "pt" ? t("voice.start") : t("voice.startOther", { language: t(`voice.lang.${voiceLanguage}`) });
-  const stop = live ? t("voice.end") : t("voice.stop");
-  const controls = (<>
-      {failure && !options && <div role="alert" className={panel}>{t(`voice.${failure}`)}</div>}
-      {options && <div className={panel + " grid max-h-[55vh] gap-3 overflow-auto"}>
-        <label className="grid gap-1">{t("voice.mic")}
-          <select className="rounded-md border border-line bg-bg p-1.5" value={device}
-            onChange={e => { setDevice(e.target.value); localStorage.setItem("av.voice.device", e.target.value); }}>
-            <option value="">{t("voice.default")}</option>
-            {devices.filter(d => d.deviceId && d.deviceId !== "default").map((d, i) =>
-              <option key={d.deviceId} value={d.deviceId}>{d.label || t("voice.device", { n: i + 1 })}</option>)}
-          </select>
-        </label>
-        <label className="grid gap-1">{t("voice.dict")}
-          <textarea rows={2} maxLength={4096} value={words} className="resize-y rounded-md border border-line bg-bg p-2"
-            placeholder={t("voice.example")} onChange={e => { setWords(e.target.value); localStorage.setItem(scope, e.target.value); }} />
-        </label>
-        {keyboardShortcuts && !voiceGlobal && <p className="text-muted-fg">{t("voice.hold")}</p>}
-        {props.reply && <Button type="button" onClick={() => { setOptions(false); read(props.reply!); }}>
-          <Volume2Icon aria-hidden className="size-4" />{t("voice.read")}
-        </Button>}
-        <p className="text-muted-fg">{t("voice.warning")}</p>
-        <Button type="button" disabled={!props.send} onClick={() => start(true)}>
-          <AudioLinesIcon aria-hidden className="size-4" />{t("voice.continuous")}
-        </Button>
-      </div>}
-      {!idle && <div className={panel + " grid gap-2"}>
-        <div role="status" className="max-h-20 overflow-auto break-words text-sm">
-          {recording ? preview.slice(-220) || t("voice.listen") : t(`voice.${phase}`)}
-        </div>
-        {live && <strong className="text-failed">{t("voice.live")}</strong>}
-        <div className="flex items-center gap-2">
-          <Button type="button" className={button} aria-label={t("voice.cancel")} title={t("voice.cancel")} onClick={() => active.current?.cancel()}>
-            <XIcon aria-hidden className="size-4" />
-          </Button>
-          <span className="size-2 rounded-pill bg-failed motion-safe:animate-pulse" aria-hidden />
-          <span className="tabular-nums">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</span>
-          <div className="flex h-8 min-w-0 flex-1 items-center gap-0.5" aria-hidden>
-            {Array.from({ length: 40 }, (_, i) => <span key={i} className="flex-1 rounded-pill bg-primary motion-safe:transition-[height] motion-safe:duration-100"
-              style={{ height: 3 + (levels[i + levels.length - 40] ?? 0) * 27 }} />)}
-          </div>
-          {recording && <Button type="button" aria-label={stop} title={stop} className="size-8 rounded-pill bg-primary p-0 text-primary-fg" onClick={() => active.current?.finish()}>
-            <CheckIcon aria-hidden className="size-4" />
-          </Button>}
-        </div>
-      </div>}
-  </>);
+  const keys = useActionKeysLabel("conversation.dictate");
+  const language = voiceLanguage === "auto" ? t("voice.start") : t("voice.startIn", { language: t(`voice.lang.${voiceLanguage}`) });
+  const label = busy ? t("voice.stop") : language;
+  const status = phase === "permission" || phase === "finishing" ? t(`voice.${phase}`)
+    : muted ? t("voice.muted")
+    : preview.slice(-220) || t(ready ? "voice.listen" : "voice.loading");
   return (
-    <div ref={root} data-voice-active={!idle || undefined} className="flex items-center">
-      {panelHost ? createPortal(controls, panelHost) : controls}
-      {idle && <>
-        <Button type="button" className={button} title={label} aria-label={label} disabled={refining} onClick={() => start(false)}>
-          <MicIcon aria-hidden className="size-4" />
-        </Button>
-        <Button type="button" className={button + " w-5"} aria-expanded={options} title={t("voice.options")} aria-label={t("voice.options")} onClick={toggleOptions}>
-          <ChevronDownIcon aria-hidden className="size-3" />
-        </Button>
-        {last && props.draft?.endsWith(last) && <Button type="button" className={button} title={t("voice.refine")} aria-label={t("voice.refine")} disabled={refining} onClick={refine}>
-          <SparklesIcon aria-hidden className="size-4" />
-        </Button>}
-        {refining && <div className={panel} role="status">{t("voice.refining")}</div>}
-      </>}
-      {speaking && <Button type="button" className={button} aria-label={t("voice.stopSpeech")} onClick={() => { stopSpeech(); setSpeaking(false); }}>
-        <VolumeXIcon aria-hidden className="size-4" />
-      </Button>}
+    <div ref={root} className="grid gap-2 empty:hidden">
+      {failure && <div role="alert" className="border-line bg-bg rounded-lg border p-3 text-xs">{t(`voice.${failure}`)}</div>}
+      {busy && (
+        <div className="border-line bg-bg grid gap-2 rounded-lg border p-3 text-xs">
+          <div role="status" className={cx("max-h-20 overflow-auto text-sm break-words", muted && recording && "text-failed")}>{status}</div>
+          <div className="flex items-center gap-2">
+            <Button type="button" className={TOOL_BUTTON} aria-label={t("voice.cancel")} title={t("voice.cancel")} onClick={() => active.current?.cancel()}>
+              <XIcon aria-hidden className="size-4" />
+            </Button>
+            <span className={cx("size-2 rounded-pill", recording ? "bg-failed animate-pulse motion-reduce:animate-none" : "bg-muted-fg")} aria-hidden />
+            <span className="tabular-nums">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</span>
+            <div className="flex h-8 min-w-0 flex-1 items-center gap-0.5" aria-hidden>
+              {Array.from({ length: BARS }, (_, i) => (
+                <span key={i} className="bg-primary rounded-pill flex-1" style={{ height: 3 + (levels[i + levels.length - BARS] ?? 0) * 27 }} />
+              ))}
+            </div>
+            {recording && (
+              <Button type="button" data-variant="solid" aria-label={t("voice.stop")} title={t("voice.stop")} className="size-8 shrink-0 p-0" onClick={() => active.current?.finish()}>
+                <CheckIcon aria-hidden className="size-4" />
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+      {buttons && createPortal(
+        <>
+          <Button type="button" className={cx(TOOL_BUTTON, busy && "text-failed!")} aria-pressed={busy} aria-label={label} title={[label, keys && `(${keys})`].filter(Boolean).join(" ")}
+            onClick={() => (active.current ? active.current.finish() : start())}>
+            <MicIcon aria-hidden className="size-4" />
+          </Button>
+          {!busy && <VoiceOptions device={device} setDevice={setDevice} words={words} setWords={setWords} keys={keys} />}
+        </>,
+        buttons,
+      )}
     </div>
+  );
+}
+
+function VoiceOptions({ device, setDevice, words, setWords, keys }: {
+  device: string;
+  setDevice: (id: string) => void;
+  words: string;
+  setWords: (words: string) => void;
+  keys: string | null;
+}) {
+  const { t } = useTranslation();
+  const [devices, setDevices] = useState<{ value: string; label: string }[]>([]);
+  const items = [{ value: "", label: t("voice.default") }, ...devices];
+  const list = (open: boolean) => {
+    if (open) void navigator.mediaDevices?.enumerateDevices?.().then(found => setDevices(
+      found.filter(({ kind, deviceId }) => kind === "audioinput" && deviceId && deviceId !== "default")
+        .map(({ deviceId, label }, i) => ({ value: deviceId, label: label || t("voice.device", { n: i + 1 }) })),
+    )).catch(() => {});
+  };
+  return (
+    <Popover onOpenChange={list}>
+      <PopoverTrigger render={<Button />} aria-label={t("voice.options")} title={t("voice.options")} className={cx(TOOL_BUTTON, "-ms-1 w-5")}>
+        <ChevronDownIcon aria-hidden className="size-3" />
+      </PopoverTrigger>
+      <PopoverContent align="start" className="grid w-80 gap-3">
+        <PopoverTitle className="text-sm font-semibold">{t("voice.options")}</PopoverTitle>
+        <Field>
+          <FieldLabel>{t("voice.mic")}</FieldLabel>
+          <Select value={items.some(({ value }) => value === device) ? device : ""} items={items} onValueChange={(value) => typeof value === "string" && setDevice(value)}>
+            <SelectTrigger aria-label={t("voice.mic")} className="w-full justify-between"><SelectValue /></SelectTrigger>
+            <SelectContent>{items.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+          </Select>
+        </Field>
+        <Field>
+          <FieldLabel>{t("voice.dict")}</FieldLabel>
+          <Textarea rows={3} maxLength={4096} value={words} onValueChange={setWords} placeholder={t("voice.example")} />
+          <FieldDescription>{t("voice.dictHint")}</FieldDescription>
+        </Field>
+        {keys && <p className="text-muted-fg text-xs">{t("voice.hold", { keys })}</p>}
+      </PopoverContent>
+    </Popover>
   );
 }

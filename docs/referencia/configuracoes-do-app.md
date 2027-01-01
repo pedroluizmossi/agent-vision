@@ -284,6 +284,9 @@ para todo o sistema, nas tarefas e conversas novas. Veja [Painéis montados pelo
 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
+| **Ditado por voz** | Ligado, Desligado | Desligado | o microfone que [dita a mensagem](../guias/app/tarefa.md#ditar-uma-mensagem) no campo da conversa |
+| **Idioma do ditado** | Português, Inglês, Espanhol, Italiano, Automático | Português | o idioma reconhecido; **Automático** o descobre pela fala e baixa um modelo a mais |
+| **Limpar o ditado** | Ligado, Desligado | Desligado | tira hesitações e palavras repetidas do texto ditado |
 | **Mensagem com o agent trabalhando** | Entra no turno, Espera na fila | Entra no turno | se a [mensagem mandada no meio do trabalho](../guias/app/tarefa.md#campo-da-conversa) é lida depois da etapa atual ou só quando o turno acaba |
 | **Ferramentas na conversa** | Fechadas, Abertas durante o trabalho, Abertas | Fechadas | como os blocos de chamadas de ferramenta da [conversa](../guias/app/tarefa.md#conversa-linha-do-tempo-e-comunicação) começam. **Abertas durante o trabalho** abre só o bloco do trabalho atual, enquanto a tarefa roda |
 | **Imagens das ferramentas** | Na conversa, Dentro da ferramenta | Na conversa | onde ficam as imagens que uma ferramenta devolve: abaixo dela, à vista mesmo com o bloco fechado, ou só com a ferramenta aberta |

@@ -38,7 +38,7 @@ import { commandsOf, isCommand } from "@/lib/slash-commands";
 import { useUserSettings } from "@/lib/settings-context";
 import { useSlashCommands } from "./SlashCommandPicker";
 import { QUESTION_TOOL } from "@/lib/questions";
-import { messageText, openPermission } from "@/lib/transcript";
+import { openPermission } from "@/lib/transcript";
 import { backgroundKind, runningBackground } from "@/lib/background";
 import { useSubagentScope } from "./SubagentScope";
 import type { TurnStatus } from "@/lib/turn-status";
@@ -356,9 +356,7 @@ export function Composer({
   // O comando da CLI espera o fim do turno mesmo assim.
   const queues = waitsInQueue || (running && isCommand(text));
   const sendLabel = queues ? "task.composer.queue" : running && !free ? "task.composer.enter" : "task.composer.send";
-  const [voicePanel, setVoicePanel] = useState<HTMLDivElement | null>(null);
-  const spokenReply = voiceInput && messages.findLast(m => m.role === "assistant" && messageText(m));
-  const allowVoiceTurn = !sending && !text.trim() && !draft.pending.length && !context.hasItems && !answering && !due.length;
+  const [voiceButtons, setVoiceButtons] = useState<HTMLSpanElement | null>(null);
   const shownError = error ?? draft.error;
   // Quem muda o acesso não é a mensagem: na orquestração direta é a aprovação do plano (ADR 0076); com o assistente, o nível (ADR 0039).
   const ownMode = isDirectOrchestration(task) || isAssistantConversation(task);
@@ -452,7 +450,7 @@ export function Composer({
             {!shownPlan && statusLine}
           </CompanionStage>
         )}
-        {voiceInput && <div ref={setVoicePanel} className="empty:hidden" />}
+        {voiceInput && !blocked && <VoiceInput key={`${task.id} ${project?.id}`} task={task} project={project} insert={appendText} buttons={voiceButtons} />}
         {/* O pedido de permissão aberto toma o lugar do campo: é para onde o olho vai (ADR 0028, fase B da conversa). */}
         {permission ? <PermissionCard key={permission.requestId} entry={permission} taskId={task.id} docked /> : <MessageBox
           draft={draft}
@@ -462,10 +460,7 @@ export function Composer({
           start={
             <>
               <AddMenu draft={draft} trigger={setAddButton} disabled={blocked} onReference={mention.show} onCommands={slash.show} />
-              {!blocked && voiceInput && <VoiceInput panelHost={voicePanel} key={task.id} insert={appendText} task={task}
-                projectId={project?.id} reply={spokenReply ? messageText(spokenReply) : undefined}
-                draft={text} replace={setText}
-                send={allowVoiceTurn ? value => deliver(value, [], changedOptions(turnBase, running ? { effort: options.effort } : options), () => giveBack(value)) : undefined} />}
+              {!blocked && voiceInput && <span ref={setVoiceButtons} className="flex items-center" />}
               {!blocked && <PluginComposerToolbar task={task.id} project={project?.id}
                 insert={(value) => setText([textRef.current, value].filter(Boolean).join("\n\n"))}
                 submit={(value) => onSend(value, [], {})} />}

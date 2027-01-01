@@ -31,6 +31,7 @@ import {
   LinkIcon,
   MessageSquareIcon,
   MessageSquarePlusIcon,
+  MicIcon,
   MessagesSquareIcon,
   SendIcon,
   OctagonXIcon,
@@ -333,6 +334,17 @@ export const APP_ACTIONS: ActionDef[] = [
       form.dispatchEvent(new Event(MODE_EVENT));
       return true;
     },
+  },
+  {
+    // Tratada pela conversa aberta com o ditado ligado (`VoiceInput`).
+    id: "conversation.dictate",
+    title: "voice.action",
+    description: "voice.actionDescription",
+    icon: MicIcon,
+    category: "tasks",
+    keys: ["mod+shift+space"],
+    keywords: ["voz", "voice", "microfone", "microphone", "ditar", "dictation", "falar"],
+    allowIn: ["input"],
   },
   {
     id: "app.settings",
