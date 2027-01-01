@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "vitest";
-import { LAYOUT_KEY, defaultLayout, isVisible, readLayout, toolWindows, windowsAt } from "./tool-windows";
+import { LAYOUT_KEY, defaultLayout, isVisible, readLayout, stripeAt, toolWindows, windowsAt } from "./tool-windows";
 
 beforeEach(() => {
   localStorage.clear();
@@ -72,4 +72,46 @@ test("esconder todas e restaurar respeita uma janela movida no meio", () => {
   const layout = toolWindows.get();
   expect(layout.visible.left).toBeNull();
   expect(layout.windows.projects?.anchor).toBe("right");
+});
+
+const SCREENS = [
+  { key: "explorer/files", home: "pluginsLeft" },
+  { key: "browser/panel", home: "plugins" },
+  { key: "excalidraw/board", home: "plugins" },
+  { key: "todo/agenda", home: "plugins" },
+] as const;
+const ALL = ["projects", "console", "services", "workItems", "activity", "review"];
+const at = (anchor: "left" | "right" | "bottom", available = ALL) => stripeAt(toolWindows.get(), anchor, available, SCREENS);
+
+test("mover uma tela de plugin leva só ela, e a ordem entre as telas também muda", () => {
+  toolWindows.move("excalidraw/board", "left", 1, at("left"));
+  expect(at("left")).toEqual(["projects", "excalidraw/board", "explorer/files"]);
+  expect(at("right")).toEqual(["workItems", "activity", "browser/panel", "todo/agenda", "review"]);
+
+  toolWindows.move("todo/agenda", "right", 0, at("right").filter((id) => id !== "todo/agenda"));
+  expect(at("right")).toEqual(["todo/agenda", "workItems", "activity", "browser/panel", "review"]);
+  // Sem ordem (o menu), vai para o fim. O que foi gravado volta igual.
+  toolWindows.move("browser/panel", "bottom");
+  toolWindows.reload();
+  expect(at("bottom")).toEqual(["console", "services", "browser/panel"]);
+  expect(at("right")).toEqual(["todo/agenda", "workItems", "activity", "review"]);
+});
+
+test("mover não tira do lugar a janela que a faixa não mostra", () => {
+  const shown = ALL.filter((id) => id !== "activity");
+  toolWindows.move("browser/panel", "right", 0, ["workItems", "excalidraw/board", "todo/agenda", "review"]);
+  expect(at("right", shown)).toEqual(["browser/panel", "workItems", "excalidraw/board", "todo/agenda", "review"]);
+  expect(at("right")).toEqual(["browser/panel", "workItems", "activity", "excalidraw/board", "todo/agenda", "review"]);
+});
+
+test("um layout antigo, com a janela de plugins inteira em outra posição, deixa as telas onde estavam", () => {
+  const old = defaultLayout();
+  localStorage.setItem(LAYOUT_KEY, JSON.stringify({
+    v: 1, windows: { ...old.windows, pluginsBottom: undefined, plugins: { anchor: "left", order: 20, mode: "docked" } },
+    visible: { left: "plugins", right: null, bottom: null }, floating: [], maximized: "plugins", stashed: null,
+  }));
+  toolWindows.reload();
+  expect(at("left")).toEqual(["projects", "explorer/files", "browser/panel", "excalidraw/board", "todo/agenda"]);
+  expect(toolWindows.get()).toMatchObject({ visible: { left: "pluginsLeft" }, maximized: "pluginsLeft" });
+  expect(readLayout(JSON.parse(JSON.stringify(toolWindows.get())))).toEqual(toolWindows.get());
 });

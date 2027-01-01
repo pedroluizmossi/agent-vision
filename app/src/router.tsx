@@ -102,7 +102,7 @@ import { Brand, VersionMismatch } from "@/components/VersionStatus";
 import { useVersions } from "@/lib/update";
 import { splitSettings, useSaveRunDefaults, useSettingsWithRunDefaults } from "@/lib/run-choice";
 import { panel, usePanel } from "@/lib/bottom-panel";
-import { isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
+import { PLUGIN_WINDOW, isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
 import { Workbench } from "@/components/workbench/Workbench";
 import { WorkbenchSplitPane } from "@/components/workbench/SplitPane";
 import { WorkbenchTabs } from "@/components/workbench/WorkbenchTabs";
@@ -335,7 +335,7 @@ function AppShell() {
         <TaskWorkspaceProvider>
           <PluginStripes value={pluginWindows.stripes}>
           <Workbench
-            available={["projects", "console", "services", "workItems", "activity", "review", ...(settings.helpBot ? ["help"] : []), ...(["plugins", "pluginsLeft"] as const).filter((id) => pluginWindows.panels[id])]}
+            available={["projects", "console", "services", "workItems", "activity", "review", ...(settings.helpBot ? ["help"] : []), ...Object.values(PLUGIN_WINDOW).filter((id) => pluginWindows.panels[id])]}
             stripes={settings.toolWindowStripes}
             split={settings.workbenchTabs ? <WorkbenchSplitPane /> : null}
             contents={{

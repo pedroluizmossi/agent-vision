@@ -2688,7 +2688,9 @@ async fn a_mensagem_do_assistente_entra_no_turno_de_uma_tarefa_rodando() {
         s.says(id, "trabalhando").await;
         let sent = assistant_message(&s, chat, id, "olha isto").await;
         assert_eq!((&sent["delivery"], &sent["status"]), (&"enters_turn".into(), &"running".into()), "{own}: {sent}");
-        wait(|| s.lines("messages").iter().any(|m| m.contains("olha isto"))).await;
+        // O resultado da ação aprovada também cita o texto, vai para a conversa e pode chegar à CLI falsa antes da mensagem da tarefa.
+        let read = || s.lines("messages").into_iter().find(|m| m.contains("olha isto") && !m.contains("[agent-vision] O usuário aprovou: "));
+        wait(|| read().is_some()).await;
         s.mark("etapa");
         let task = s.settled(id).await;
         assert_eq!((task.status, task.turns, task.queue.len()), (TaskStatus::Completed, 1, 0), "{own}");
@@ -2697,7 +2699,7 @@ async fn a_mensagem_do_assistente_entra_no_turno_de_uma_tarefa_rodando() {
         let (from, author) = s.events(id).into_iter().rev().find_map(|e| match e { EventKind::UserMessage { from, author, .. } => Some((from, author)), _ => None }).unwrap();
         let author = author.unwrap();
         assert_eq!((from, author.task, author.approved), (own.then_some(chat), chat, !own));
-        let read = s.lines("messages").into_iter().find(|m| m.contains("olha isto")).unwrap();
+        let read = read().unwrap();
         assert_eq!(read.contains("O usuário aprovou o envio"), !own, "{read}");
         assistant_got(&s, chat, id, own).await;
     }

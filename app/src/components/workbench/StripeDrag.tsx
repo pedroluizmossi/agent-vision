@@ -2,10 +2,11 @@ import { useSyncExternalStore, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { LucideIcon } from "lucide-react";
 import { overHeader, showPluginNavDrop, type PluginNavItem } from "../PluginNav";
+import type { PlaceScreen } from "../PluginWindows";
 import { DROP_PREVIEW, DragGhost } from "./DragGhost";
 import { cx } from "@/lib/cx";
 import { dropAt, type DropGeometry, type ToolWindowDrop } from "@/lib/tool-window-drop";
-import { ANCHORS, TOOL_WINDOWS, toolWindows, windowsAt, type Anchor } from "@/lib/tool-windows";
+import { ANCHORS, TOOL_WINDOWS, toolWindows, type Anchor } from "@/lib/tool-windows";
 import { usePointerDrag, type DragPoint } from "@/lib/use-pointer-drag";
 
 /**
@@ -14,13 +15,18 @@ import { usePointerDrag, type DragPoint } from "@/lib/use-pointer-drag";
  * arraste, e não a tela atual.
  */
 export interface StripeItem {
+  /** A janela que ele abre. */
   id: string;
+  /** O botão em si: o id da janela ou, numa tela de plugin, a chave dela. */
+  entry: string;
   label: string;
   icon: LucideIcon;
   /** Abre a janela; um plugin escolhe também a tela dele. */
   show: () => void;
   /** Junta a tela de um plugin às que já estão na janela aberta. */
   join?: () => void;
+  /** Leva uma tela de plugin para outro lugar, sozinha; `open` a mostra lá. */
+  place?: PlaceScreen;
   /** A tela de um plugin também pode ir para o menu do topo. */
   nav?: PluginNavItem;
 }
@@ -48,15 +54,15 @@ function set(next: Dragging | null) {
   listeners.forEach((listener) => listener());
 }
 
-/** O id da janela arrastada, para o botão dela esmaecer. */
-export const useDraggedId = () => useSyncExternalStore(subscribe, () => dragging?.item.id ?? null);
+/** O botão arrastado (`entry`), para só ele esmaecer. */
+export const useDraggedEntry = () => useSyncExternalStore(subscribe, () => dragging?.item.entry ?? null);
 
 /** Neste grupo, a ordem em que a janela cairia (`null`: não é aqui). */
 export const useDropIndex = (anchor: Anchor) =>
   useSyncExternalStore(subscribe, () => (dragging?.drop?.anchor === anchor ? dragging.drop.index : null));
 
 /** As medidas valem para o arraste inteiro: nada nas faixas muda de lugar enquanto ele dura. */
-function measure(workbench: HTMLElement, id: string): typeof geometry {
+function measure(workbench: HTMLElement, { id, entry }: StripeItem): typeof geometry {
   const stripe = (side: string) => workbench.querySelector<HTMLElement>(`[data-stripe="${side}"]`)?.getBoundingClientRect();
   const group = (anchor: Anchor) => workbench.querySelector<HTMLElement>(`[data-stripe-group="${anchor}"]`);
   const left = stripe("left");
@@ -65,16 +71,13 @@ function measure(workbench: HTMLElement, id: string): typeof geometry {
   const ids: Record<Anchor, string[]> = { left: [], right: [], bottom: [] };
   const middles: Record<Anchor, number[]> = { left: [], right: [], bottom: [] };
   for (const anchor of ANCHORS) {
-    // Os plugins têm um botão por tela e uma janela só: contam como um.
-    const spans = new Map<string, { top: number; bottom: number }>();
     for (const button of group(anchor)?.querySelectorAll<HTMLElement>("[data-stripe-button]") ?? []) {
       const key = button.dataset.stripeButton!;
-      if (key === id) continue;
+      if (key === entry) continue;
       const box = button.getBoundingClientRect();
-      spans.set(key, { top: spans.get(key)?.top ?? box.top, bottom: box.bottom });
+      ids[anchor].push(key);
+      middles[anchor].push((box.top + box.bottom) / 2);
     }
-    ids[anchor] = [...spans.keys()];
-    middles[anchor] = [...spans.values()].map((span) => (span.top + span.bottom) / 2);
   }
   return {
     area: workbench.getBoundingClientRect(),
@@ -117,7 +120,7 @@ export function useStripeDrag(items: { current: Map<string, StripeItem> }) {
     },
     start: (item) => {
       const workbench = document.querySelector<HTMLElement>(".av-workbench");
-      geometry = workbench && measure(workbench, item.id);
+      geometry = workbench && measure(workbench, item);
     },
     move: at,
     drop: (item, point) => {
@@ -128,16 +131,16 @@ export function useStripeDrag(items: { current: Map<string, StripeItem> }) {
       const { x, y } = point;
       const drop = geometry && dropAt(x, y, geometry);
       const join = joins(item, point, drop);
-      const next = drop && drop.index !== null ? geometry!.ids[drop.anchor][drop.index] : undefined;
+      const others = drop ? geometry!.ids[drop.anchor] : [];
       clear();
       if (join) return item.join!();
       if (!drop) return;
-      const layout = toolWindows.get();
-      const window = layout.windows[item.id];
-      // A faixa não mostra as janelas indisponíveis, mas a ordem guardada as conta.
-      const index = next === undefined ? undefined : windowsAt(layout, drop.anchor).filter((id) => id !== item.id).indexOf(next);
+      const window = toolWindows.get().windows[item.id];
+      const index = drop.index ?? undefined;
       // Solta na tela, a janela aparece ali, como a prévia mostrou; na faixa, muda só o lugar do botão.
-      if (drop.index !== null || window?.anchor !== drop.anchor || window.mode !== "docked") toolWindows.move(item.id, drop.anchor, index);
+      const moves = drop.index !== null || window?.anchor !== drop.anchor || window.mode !== "docked";
+      if (moves && item.place) return item.place(drop.anchor, { index, stripe: others, open: drop.index === null });
+      if (moves) toolWindows.move(item.id, drop.anchor, index, others);
       if (drop.index === null) item.show();
     },
     cancel: clear,
