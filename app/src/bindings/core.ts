@@ -4693,7 +4693,12 @@ cleanup_pending?: boolean,
 /**
  * O que a última conferência achou diante de um pull request mesclado (`manager/delivered.rs`). Some quando um turno abre.
  */
-delivery?: WorktreeDelivery, };
+delivery?: WorktreeDelivery, 
+/**
+ * A subtarefa terminou sem mudar nada, e quem a delegou também: a worktree segue aberta, para a conversa poder continuar, mas
+ * não espera revisão (`manager/triage.rs`). Some quando um turno abre.
+ */
+unchanged?: boolean, };
 
 /**
  * A sessão do terminal de onde uma tarefa saiu.
@@ -4791,6 +4796,94 @@ export type ToolUsage = { agent: AgentKind, tool: string, calls: number,
  * Tarefas diferentes em que a ferramenta apareceu.
  */
 tasks: number, };
+
+/**
+ * O que a triagem contou.
+ */
+export type TriageFacts = { folder: boolean, branch: boolean, 
+/**
+ * Commits próprios da tarefa.
+ */
+commits: number, 
+/**
+ * Arquivos mudados sem commit, sem os ignorados.
+ */
+uncommitted: number, 
+/**
+ * Arquivos que o trabalho todo muda, e quantos deles são novos ou apagados.
+ */
+files: number, new_files: number, removed_files: number, additions: number, deletions: number, 
+/**
+ * A branch com que foi comparada.
+ */
+into: string | null, 
+/**
+ * `into` é a branch principal do projeto ou a escolhida no envio, e não só a que a pasta do projeto tem aberta.
+ */
+in_main: boolean, 
+/**
+ * O commit de `into` com o mesmo patch.
+ */
+proof: string | null, 
+/**
+ * Quantos por cento das linhas acrescentadas já estão no mesmo arquivo de `into`.
+ */
+similarity: number | null, 
+/**
+ * Nomes dos arquivos que o git ignora e só existem assim na worktree: não entram na cópia.
+ */
+ignored: Array<string>, ignored_more: number, };
+
+/**
+ * O laudo de um agent, pedido pelo usuário. Só informa.
+ */
+export type TriageOpinion = { 
+/**
+ * A tarefa que o escreve.
+ */
+task_id: string, status: TaskStatus, 
+/**
+ * `null` enquanto ela trabalha, ou se a resposta não disse.
+ */
+verdict: TriageVerdict | null, text: string | null, 
+/**
+ * O trabalho mudou depois do laudo.
+ */
+stale: boolean, at: string, };
+
+/**
+ * O que aconteceu com uma tarefa marcada.
+ */
+export type TriageOutcome = { id: string, 
+/**
+ * `null`: feito.
+ */
+error: string | null, 
+/**
+ * A cópia do que foi descartado. `null` quando não havia o que copiar.
+ */
+patch: string | null, };
+
+/**
+ * Uma tarefa que o usuário marcou, com o selo que ele viu.
+ */
+export type TriagePick = { id: string, stamp: string, };
+
+/**
+ * Por que a triagem deu aquele destino.
+ */
+export type TriageReason = "no_changes" | "merge_changes_nothing" | "same_patch" | "similar_lines" | "different_lines" | "partly_compared" | "nothing_to_compare" | "nets_to_nothing" | "left_out_of_pull" | "unreadable" | "folder_missing" | "nothing_left" | "closes_itself" | "in_use" | "parent_active";
+
+/**
+ * O que há nas worktrees em revisão (`GET /api/worktrees/triage`).
+ */
+export type TriageReport = { items: Array<WorktreeTriage>, 
+/**
+ * Onde as cópias ficam.
+ */
+patches: string, };
+
+export type TriageVerdict = "merged" | "superseded" | "stands" | "unknown";
 
 /**
  * O que um gatilho faz.
@@ -5743,6 +5836,11 @@ head: string, turns: number,
 at: string, };
 
 /**
+ * O destino que a triagem sugere para uma worktree.
+ */
+export type WorktreeFate = "unchanged" | "merged" | "likely" | "doubtful" | "lost" | "gone" | "delivered" | "busy";
+
+/**
  * Se a worktree de uma tarefa nova recebe os arquivos do `.worktreeinclude` do projeto (`Manager::worktree_include`).
  */
 export type WorktreeIncludeSetting = { enabled: boolean, };
@@ -5753,6 +5851,27 @@ export type WorktreeIncludeSetting = { enabled: boolean, };
 export type WorktreeReport = { open: Array<OpenWorktree>, orphans: Array<string>, };
 
 export type WorktreeState = "active" | "merged" | "discarded";
+
+/**
+ * Uma tarefa em revisão diante da triagem.
+ */
+export type WorktreeTriage = { task: Task, fate: WorktreeFate, reason: TriageReason, facts: TriageFacts, error: string | null, 
+/**
+ * É entrega de um plano ou passo de um workflow, que têm o próprio fechamento.
+ */
+planned: boolean, 
+/**
+ * Pode vir marcada para o descarte.
+ */
+preselect: boolean, 
+/**
+ * Dá para descartar por aqui.
+ */
+discardable: boolean, 
+/**
+ * O que foi examinado. O descarte o manda de volta, e recusa se mudou.
+ */
+stamp: string, opinion: TriageOpinion | null, };
 
 /**
  * O fecho de um trabalho de várias etapas.

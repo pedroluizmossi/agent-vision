@@ -28,7 +28,7 @@ O estado (`TaskStatus`) é o do **trabalho**, e não só o da CLI: o turno pode 
 | `waiting` | O turno acabou bem e há [entregas de subtarefas](#entregas-de-subtarefas) em aberto. |
 | `blocked` | O turno acabou bem e há uma entrega retida, que espera o usuário. |
 | `review` | A tarefa terminou bem e a [worktree](worktrees.md) própria continua aberta, para mesclar ou descartar. |
-| `completed` | A tarefa terminou bem e não tem worktree própria aberta. |
+| `completed` | A tarefa terminou bem e não tem nada para revisar: sem worktree própria aberta, ou uma [subtarefa que não mudou nada](../guias/app/revisao.md#subtarefas-que-não-mudaram-nada). |
 | `failed` | A CLI terminou com erro, passou do tempo máximo, não abriu, ou o daemon caiu com ela rodando. |
 | `cancelled` | O usuário cancelou, ou a dependência dela não terminou bem. |
 
@@ -40,8 +40,8 @@ Cada regra olha um de dois grupos:
 | trabalho acabado (`is_settled`) | `review`, `completed`, `failed`, `cancelled` | `after`, revisão automática, `wait`, avisos, webhook, limpeza, mesclar e descartar |
 
 Quem **terminou bem** (`succeeded`) está em `review` ou `completed`. Dos estados de trabalho acabado a tarefa
-só sai se você continuar a conversa, com uma exceção: mesclar ou descartar a worktree leva `review` a
-`completed`, na mesma gravação. Uma tarefa `failed` ou `cancelled` que perde a worktree continua como estava.
+só sai se você continuar a conversa, com duas exceções: mesclar ou descartar a worktree leva `review` a
+`completed`, na mesma gravação, e a subtarefa que não mudou nada passa a `completed` um dia depois de quem a delegou terminar. Uma tarefa `failed` ou `cancelled` que perde a worktree continua como estava.
 
 
 ```mermaid

@@ -14,6 +14,7 @@ pub(crate) mod delivered;
 pub mod graph;
 pub(crate) mod include;
 mod start;
+pub(crate) mod triage;
 
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
@@ -476,6 +477,7 @@ pub fn create_worktree_from(cwd: &Path, dest: &Path, id: &str, base: Option<&str
         state: WorktreeState::Active,
         cleanup_pending: false,
         delivery: None,
+        unchanged: false,
     })
 }
 

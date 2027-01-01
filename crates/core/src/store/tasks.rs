@@ -61,11 +61,12 @@ struct UserFields {
 }
 
 /// Bancos de antes do estado `review`: a concluída com a worktree aberta passa para ele, na coluna e no
-/// JSON. Não passa por [`upsert_task`] porque nada aconteceu com a tarefa: o feed não ganha linha.
+/// JSON, menos a que não tem o que revisar (`TaskWorktree::unchanged`). Não passa por [`upsert_task`] porque nada aconteceu com a tarefa: o feed não ganha linha.
 pub(super) fn migrate_review(conn: &Connection) -> anyhow::Result<()> {
     conn.execute(
         "UPDATE tasks SET status = 'review', data = json_set(data, '$.status', 'review')
-         WHERE status = 'completed' AND json_extract(data, '$.worktree.state') = 'active'",
+         WHERE status = 'completed' AND json_extract(data, '$.worktree.state') = 'active'
+             AND json_extract(data, '$.worktree.unchanged') IS NULL",
         [],
     )?;
     Ok(())
@@ -465,6 +466,11 @@ impl Store {
 
     pub fn tasks_with_status(&self, status: TaskStatus) -> anyhow::Result<Vec<Task>> {
         json_rows(&self.read(), "SELECT data FROM tasks WHERE status = ?1", [status.as_str()])
+    }
+
+    /// Os laudos pedidos ao Coveiro (`manager/triage.rs`), do mais antigo ao mais novo.
+    pub(crate) fn triage_opinions(&self) -> anyhow::Result<Vec<Task>> {
+        json_rows(&self.read(), "SELECT data FROM tasks WHERE json_extract(data, '$.meta.\"triage.of\"') IS NOT NULL ORDER BY created_at", [])
     }
 
     /// As conversas paradas no limite do plano com a volta marcada (ADR 0106).

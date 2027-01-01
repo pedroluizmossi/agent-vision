@@ -298,6 +298,7 @@ fn merge_e_descarte_mostram_commit_e_branch() {
         state: WorktreeState::Merged,
         cleanup_pending: false,
         delivery: None,
+        unchanged: false,
     });
     let m = strip(&merged(&t));
     assert!(m.contains("(commit 01234567)") && m.contains("branch av/00000000 removidas"), "{m}");
@@ -364,6 +365,7 @@ fn comentario_padrao_traz_resultado_branch_e_custo() {
         state: WorktreeState::Active,
         cleanup_pending: false,
         delivery: None,
+        unchanged: false,
     });
     assert!(default_comment(&t).ends_with("(o agent não deixou mensagem final)\n\nBranch: av/00000005"));
 }

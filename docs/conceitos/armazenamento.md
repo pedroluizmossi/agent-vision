@@ -365,6 +365,8 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   quando o projeto sai da lista.
 - **Workflows:** pasta `workflows` ao lado do banco, um arquivo YAML por workflow. Só o que está ali roda: o daemon
   não lê workflows da pasta de um projeto.
+- **Cópias do que foi descartado:** pasta `discarded` ao lado do banco, um `.patch` por tarefa descartada pelo
+  [Coveiro](../guias/app/revisao.md#descartar-as-marcadas), legível só por você. Nada as apaga.
 - **Anexos das mensagens:** pasta `attachments` ao lado do banco, uma subpasta por tarefa ou execução de workflow, com os
   arquivos anexados à conversa (de qualquer tipo; nome `<32 hex>-<nome limpo>`, gerado pelo daemon). Os da primeira mensagem esperam o envio em
   `attachments/pending` (os que ninguém usa somem em 24 horas), e a lista

@@ -66,6 +66,11 @@ pub struct TaskWorktree {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub delivery: Option<WorktreeDelivery>,
+    /// A subtarefa terminou sem mudar nada, e quem a delegou também: a worktree segue aberta, para a conversa poder continuar, mas
+    /// não espera revisão (`manager/triage.rs`). Some quando um turno abre.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub unchanged: bool,
 }
 
 /// O pull request mesclado que levou o trabalho de uma worktree.

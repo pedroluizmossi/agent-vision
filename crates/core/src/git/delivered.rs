@@ -25,7 +25,7 @@ pub(crate) struct Local {
     /// O commit de onde o trabalho parte (`start_point`).
     pub start: Oid,
     /// A ponta da branch da tarefa: ela sai com a worktree, mesmo que o HEAD esteja em outra.
-    tip: Option<Oid>,
+    pub(crate) tip: Option<Oid>,
     /// As branches que um pull request deste trabalho pode ter: a do HEAD, a da tarefa e os upstreams delas.
     pub branches: Vec<String>,
     /// Arquivos fora de qualquer commit.
@@ -92,14 +92,25 @@ fn branches(repo: &Repository, wt: &TaskWorktree, current: Option<String>) -> Re
 
 /// Quantos arquivos da pasta nenhum commit tem.
 fn loose(repo: &Repository, wt: &TaskWorktree) -> Result<usize, GitError> {
+    let (seen, hidden) = loose_files(repo, wt)?;
+    Ok(seen + hidden.len())
+}
+
+/// O que nenhum commit tem: quantos arquivos o git mostra como mudados e os nomes dos que ele não mostra (os ignorados e os que o
+/// usuário mandou não conferir). Estes últimos não entram num patch.
+pub(super) fn loose_files(repo: &Repository, wt: &TaskWorktree) -> Result<(usize, Vec<String>), GitError> {
     let mut options = status_options();
     options.include_untracked(true).recurse_untracked_dirs(true).include_ignored(true).recurse_ignored_dirs(false).no_refresh(true);
     let sparse = Sparse::new(repo);
-    let mut count = 0;
+    let (mut count, mut hidden) = (0, Vec::new());
+    let name = |path: &[u8]| String::from_utf8_lossy(path).into_owned();
     for entry in repo.statuses(Some(&mut options))?.iter() {
         let status = sparse.status(&entry);
-        let held = if status == Status::IGNORED { ignored_is_loose(wt, entry.path_bytes()) } else { !status.is_empty() };
-        count += usize::from(held);
+        if status != Status::IGNORED {
+            count += usize::from(!status.is_empty());
+        } else if ignored_is_loose(wt, entry.path_bytes()) {
+            hidden.push(name(entry.path_bytes()));
+        }
     }
     // O git não confere estes, e a mudança neles não aparece acima.
     for entry in repo.index()?.iter() {
@@ -107,15 +118,15 @@ fn loose(repo: &Repository, wt: &TaskWorktree) -> Result<usize, GitError> {
             continue;
         }
         let Ok(path) = std::str::from_utf8(&entry.path) else {
-            count += 1;
+            hidden.push(name(&entry.path));
             continue;
         };
         let path = Path::new(&wt.path).join(path);
         if path.symlink_metadata().is_ok() && Oid::hash_file(git2::ObjectType::Blob, &path).ok() != Some(entry.id) {
-            count += 1;
+            hidden.push(name(&entry.path));
         }
     }
-    Ok(count)
+    Ok((count, hidden))
 }
 
 /// Um arquivo ignorado que só existe assim na worktree. O que não dá para comparar conta.

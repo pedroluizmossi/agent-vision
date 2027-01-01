@@ -42,7 +42,7 @@ const MAX_TASKS: usize = 20;
 const ASK_AGAIN: Duration = Duration::from_secs(30 * 60);
 
 /// Quanto a worktree entregue espera antes de encerrar.
-const GRACE: chrono::Duration = chrono::Duration::hours(24);
+pub(super) const GRACE: chrono::Duration = chrono::Duration::hours(24);
 
 /// O que a worktree e os pull requests conhecidos eram na última consulta.
 #[derive(Clone, PartialEq, Eq)]
@@ -280,7 +280,7 @@ impl Manager {
     }
 
     /// O trabalho da worktree pode ser encerrado por aqui?
-    fn delivers(&self, task: &Task) -> Result<bool> {
+    pub(super) fn delivers(&self, task: &Task) -> Result<bool> {
         Ok(matches!(task.status, TaskStatus::Review | TaskStatus::Completed)
             && task.has_open_worktree()
             && !task.meta.contains_key(super::workflows::META_RUN)

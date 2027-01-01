@@ -279,19 +279,21 @@ impl Manager {
     /// encerra como integrada: não há trabalho a perder, e a descartada prenderia o item do plano.
     pub async fn discard_worktree(&self, id: Uuid) -> Result<Task> {
         let manager = self.clone();
-        self.with_worktree(id, move |task, mut wt| {
-            let unchanged = manager.plan_merge_stamp(task).ok().flatten()
-                .and_then(|key| git::unchanged(&wt, &key).ok().flatten());
-            if let Some(start) = unchanged {
-                git::settle_start(&mut wt);
-                wt.commit = Some(start.to_string());
-                wt.state = WorktreeState::Merged;
-                return Ok(cleaned(wt));
-            }
+        self.with_worktree(id, move |task, wt| Ok(manager.discarded(task, wt))).await
+    }
+
+    /// O corpo de [`Self::discard_worktree`], com a worktree já ocupada.
+    pub(super) fn discarded(&self, task: &Task, mut wt: TaskWorktree) -> TaskWorktree {
+        let unchanged = self.plan_merge_stamp(task).ok().flatten()
+            .and_then(|key| git::unchanged(&wt, &key).ok().flatten());
+        if let Some(start) = unchanged {
+            git::settle_start(&mut wt);
+            wt.commit = Some(start.to_string());
+            wt.state = WorktreeState::Merged;
+        } else {
             wt.state = WorktreeState::Discarded;
-            Ok(cleaned(wt))
-        })
-        .await
+        }
+        cleaned(wt)
     }
 
     /// Roda `action` sobre a worktree da tarefa, que fica ocupada até o resultado estar gravado. Tudo na mesma
@@ -405,7 +407,7 @@ impl Manager {
 
     /// Grava a worktree mesclada ou descartada e, na mesma gravação, o estado: a tarefa em revisão conclui.
     fn close_worktree(&self, mut task: Task, wt: TaskWorktree, pull: Option<MergedPull>) -> Result<Task> {
-        task.worktree = Some(TaskWorktree { delivery: None, ..wt });
+        task.worktree = Some(TaskWorktree { delivery: None, unchanged: false, ..wt });
         task.status = task.settled_as(task.status);
         // A tarefa foi lida antes de uma operação de git demorada: o que o usuário anotou nesse meio
         // tempo fica.
