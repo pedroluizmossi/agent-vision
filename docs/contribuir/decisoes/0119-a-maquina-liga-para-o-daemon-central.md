@@ -25,7 +25,7 @@ foi removido sem nunca ter funcionado, e o token simples ficou.
 4. **Convite de uso único.** `av machine invite` no central mostra um texto que vale 10 minutos, com endereço, impressão e código.
    `av machine join <convite>` na máquina troca o código por um token dela. O central guarda só o SHA-256 do código e do token.
    Gerar o convite é o consentimento de um lado, e rodar o `join`, o do outro.
-5. **Um token por máquina, que se revoga sozinho.** `av machine remove` no central apaga o token e fecha a ligação aberta na hora. O token só
+5. **Um token por máquina, e cada um se revoga sem afetar os outros.** `av machine remove` no central apaga o token e fecha a ligação aberta na hora. O token só
    vale em `/machines/v1/*`: nunca é o token mestre, e nenhum dos dois serve no lugar do outro. A máquina recusada para de insistir e diz
    que precisa de um convite novo.
 6. **Onde ficam os segredos.** No cofre do sistema, com nome fora da gramática pública, como os dos plugins. Sem chaveiro (Linux sem
