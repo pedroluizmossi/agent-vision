@@ -74,6 +74,10 @@ test("com um comando em segundo plano, a falha já aparece e a troca avisa que e
   fireEvent.click(await why.findByRole("button", { name: "Continuar com outro agent" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Continuar com outro agent" }));
   expect(dialog.getByRole("note").textContent).toContain("O que o Claude Code deixou em segundo plano continua rodando");
+  // A mesma CLI abriria um segundo processo na sessão que ainda está de pé.
+  fireEvent.click(dialog.getByRole("combobox", { name: "Continuar com" }));
+  expect(await screen.findByRole("option", { name: "Oh My Pi" })).toBeTruthy();
+  expect(screen.queryByRole("option", { name: /retoma a sessão/ })).toBeNull();
 });
 
 test("o menu do modelo também troca de agent, sem o aviso numa conversa parada", async () => {

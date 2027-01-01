@@ -109,7 +109,8 @@ sessão veio, com o link. O porquê está na [ADR 0049](../../contribuir/decisoe
 
 Um comando em segundo plano não impede a troca: se a resposta falhou e só ele segura a conversa, o aviso de falha já aparece. **A troca não para o
 comando.** Ele continua na mesma pasta, ligado à conversa original, que pode voltar a trabalhar quando ele acabar. Se não precisar dele, pare-o em
-**Em segundo plano**, no painel de detalhes, antes de trocar.
+**Em segundo plano**, no painel de detalhes, antes de trocar. Com ele rodando, **Continuar com** só mostra as outras CLIs, porque a mesma abriria a
+sessão duas vezes. Trocar também desmarca a [volta depois do limite](tarefa.md#continuar-quando-o-limite-renovar) da conversa original.
 
 Enquanto o agent trabalha, a opção fica desligada no menu do modelo, com o motivo. Uma conversa em [worktree](../../conceitos/worktrees.md) também não troca de agent:
 a sessão dela está numa pasta fora dos projetos, e a worktree continua sendo da conversa original.

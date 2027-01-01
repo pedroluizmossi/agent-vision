@@ -431,6 +431,7 @@ async fn hand_off(
     let manager = s.manager.clone();
     let task = blocking(&manager, move |m| {
         let (task, _) = m.submit_with(spec, options)?;
+        m.cancel_session_resume(from, &id);
         Ok(named(m, task, place.title))
     })
     .await?;

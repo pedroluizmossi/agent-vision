@@ -10,6 +10,9 @@
 //!   de workflow tem a tentativa dele.
 //! - **Até [`MAX_RESUMES`] seguidas** sem uma mensagem do usuário, espalhadas por até [`SPREAD`] segundos para as conversas da mesma
 //!   conta não voltarem todas juntas.
+//! - **Uma conversa pode pedir a dela** ([`Manager::ask_limit_resume`]), com a opção geral desligada.
+//! - **Um comando em segundo plano não a perde**: a resposta falhou e a tarefa segue `running` ([`held`]). A volta é marcada ali, e na
+//!   hora a mensagem entra pela fila, sem parar o comando. Se ele acabar antes, a tarefa falha com a volta já marcada.
 //! - **O agendamento mora na tarefa** ([`crate::model::Task::limit_resume`]) e sobrevive ao reinício. Qualquer turno novo, reenvio,
 //!   conclusão, volta a uma mensagem anterior ou cancelamento o tira. A volta confere e envia sob a mesma trava do cancelamento.
 
@@ -20,7 +23,7 @@ use uuid::Uuid;
 
 use super::chat::TurnOrigin;
 use super::{Manager, ManagerError, MessageOptions, Result};
-use crate::model::{BusMessage, FailureKind, LimitResume, LimitStatus, Task, TaskStatus, UsageLimit};
+use crate::model::{AgentKind, BusMessage, FailureKind, LimitResume, LimitStatus, Task, TaskStatus, UsageLimit, WaitReason};
 
 /// O pedido que o daemon manda no lugar do usuário.
 pub const LIMIT_MESSAGE: &str = "[agent-vision] O limite de uso do plano renovou. Continue de onde parou.";
@@ -51,6 +54,16 @@ fn spread(id: Uuid) -> chrono::Duration {
     chrono::Duration::seconds(MARGIN + (id.as_u128() % SPREAD as u128) as i64)
 }
 
+/// A resposta parou no limite, e só um comando em segundo plano mantém a tarefa de pé.
+fn held(task: &Task) -> bool {
+    task.status == TaskStatus::Running && task.waiting == Some(WaitReason::Background) && task.failure == Some(FailureKind::RateLimit)
+}
+
+/// Só a conversa do próprio usuário volta sozinha, e só com uma sessão para continuar.
+fn own(task: &Task) -> bool {
+    task.session_id.is_some() && task.parent_id.is_none() && task.terminal.is_none() && !task.meta.contains_key(super::workflows::META_RUN)
+}
+
 impl Manager {
     /// `rejected`: as janelas que o turno viu recusadas, que valem seja qual for o nome.
     fn limit_reset(&self, task: &Task, rejected: &[UsageLimit], now: DateTime<Utc>) -> Option<DateTime<Utc>> {
@@ -65,15 +78,38 @@ impl Manager {
     pub(super) fn plan_limit_resume(&self, task: &mut Task, retries: bool, rejected: &[UsageLimit]) {
         let fits = task.failure == Some(FailureKind::RateLimit)
             && !retries
-            && task.session_id.is_some()
-            && task.parent_id.is_none()
-            && task.terminal.is_none()
-            && !task.meta.contains_key(super::workflows::META_RUN)
+            && own(task)
             && task.marks.limit_resumes < MAX_RESUMES;
         if fits && self.agent_helpers().resume_on_limit {
             let now = Utc::now();
-            task.limit_resume = self.limit_reset(task, rejected, now).map(|at| LimitResume { at: at + spread(task.id), attempt: task.marks.limit_resumes + 1, max: MAX_RESUMES });
+            task.limit_resume = self.limit_reset(task, rejected, now).map(|at| LimitResume { at: at + spread(task.id), attempt: task.marks.limit_resumes + 1, max: MAX_RESUMES, asked: false });
         }
+    }
+
+    /// A resposta falhou com um comando ainda em segundo plano: marca a volta já, sem esperar por ele. Diz se marcou.
+    pub(super) fn plan_held_resume(&self, task: &Task, rejected: &[UsageLimit]) -> bool {
+        let _claim = self.inner.claims.lock(task.id);
+        let mut planned = task.clone();
+        planned.limit_resume = None;
+        self.plan_limit_resume(&mut planned, false, rejected);
+        let marked = planned.limit_resume.is_some();
+        self.change_limit_resume(task.id, planned.limit_resume).inspect_err(|e| {
+            tracing::warn!(task = %task.id, "a volta depois do limite não foi marcada: {e}");
+        }).is_ok() && marked
+    }
+
+    /// O usuário quer que esta conversa continue sozinha quando o limite renovar, esteja a opção geral ligada ou não.
+    pub fn ask_limit_resume(&self, id: Uuid) -> Result<Task> {
+        let _claim = self.inner.claims.lock(id);
+        let task = self.get_task(id)?;
+        let stopped = task.status == TaskStatus::Failed && task.failure == Some(FailureKind::RateLimit) && task.closed_at.is_none();
+        if !(stopped || held(&task)) || !own(&task) {
+            return Err(ManagerError::Conflict("só uma conversa sua parada no limite de uso pode continuar quando ele renovar".into()));
+        }
+        let at = self.limit_reset(&task, &[], Utc::now()).ok_or_else(|| ManagerError::Conflict(
+            "não há uma renovação pela frente: a CLI não disse a hora, ou o limite já renovou. Mande uma mensagem para continuar".into(),
+        ))?;
+        self.change_limit_resume(id, Some(LimitResume { at: at + spread(id), attempt: 1, max: MAX_RESUMES, asked: true }))
     }
 
     /// O mesmo depois de a CLI dizer os limites por um comando, com o turno `turns` já gravado.
@@ -92,7 +128,14 @@ impl Manager {
     }
 
     fn change_limit_resume(&self, id: Uuid, to: Option<LimitResume>) -> Result<Task> {
-        let updated = self.inner.store.update_task(id, |task| std::mem::replace(&mut task.limit_resume, to.clone()) != to)?;
+        let updated = self.inner.store.update_task(id, |task| {
+            // Desmarcada, o pedido que já esperava na fila também sai.
+            let queued = task.queue.len();
+            if to.is_none() {
+                task.queue.retain(|item| item.text != LIMIT_MESSAGE);
+            }
+            std::mem::replace(&mut task.limit_resume, to.clone()) != to || task.queue.len() != queued
+        })?;
         let (task, changed) = updated.ok_or(ManagerError::NotFound(id))?;
         if changed {
             self.publish(BusMessage::TaskUpdated(task.clone()));
@@ -106,9 +149,20 @@ impl Manager {
         self.change_limit_resume(id, None)
     }
 
-    /// A opção foi desligada: nada do que estava agendado volta.
+    /// A conversa dessa sessão foi para outro agent: ela não volta a trabalhar sozinha na mesma pasta.
+    pub fn cancel_session_resume(&self, agent: AgentKind, session: &str) {
+        let planned = self.inner.store.tasks_with_limit_resume().unwrap_or_default();
+        for task in planned.into_iter().filter(|task| task.spec.agent == agent && task.session_id.as_deref() == Some(session)) {
+            if let Err(e) = self.cancel_limit_resume(task.id) {
+                tracing::warn!(task = %task.id, "a volta depois do limite não foi cancelada: {e}");
+            }
+        }
+    }
+
+    /// A opção foi desligada: só volta o que o usuário pediu numa conversa.
     pub(super) fn cancel_limit_resumes(&self) {
-        for task in self.inner.store.tasks_with_limit_resume().unwrap_or_default() {
+        let planned = self.inner.store.tasks_with_limit_resume().unwrap_or_default();
+        for task in planned.into_iter().filter(|task| task.limit_resume.as_ref().is_some_and(|r| !r.asked)) {
             if let Err(e) = self.cancel_limit_resume(task.id) {
                 tracing::warn!(task = %task.id, "a volta depois do limite não foi cancelada: {e}");
             }
@@ -127,7 +181,8 @@ impl Manager {
         let Ok(task) = self.get_task(id) else { return false };
         // Pode ter mudado desde a leitura da lista.
         let Some(resume) = task.limit_resume.clone().filter(|r| r.at <= now) else { return false };
-        if task.status != TaskStatus::Failed || task.closed_at.is_some() || !self.agent_helpers().resume_on_limit {
+        let waits = held(&task);
+        if !(waits || task.status == TaskStatus::Failed) || task.closed_at.is_some() || !(resume.asked || self.agent_helpers().resume_on_limit) {
             let _ = self.change_limit_resume(id, None);
             return false;
         }
@@ -138,6 +193,21 @@ impl Manager {
         }
         // Continua o mesmo pedido, de quem ele for.
         let options = MessageOptions { from_user: task.asked_by_user, ..Default::default() };
+        if waits {
+            // Ela segue marcada até o agent voltar a trabalhar (`Runner::set_waiting`): se o comando acabar antes de a mensagem
+            // sair da fila, a tarefa falha e a volta vai pelo caminho de sempre.
+            if task.queue.iter().any(|item| item.text == LIMIT_MESSAGE) {
+                return false;
+            }
+            return self.queue_locked(id, LIMIT_MESSAGE.to_owned(), options)
+                .inspect_err(|e| tracing::warn!(task = %id, "a volta depois do limite não entrou na fila: {e}")).is_ok();
+        }
+        if task.queue.iter().any(|item| item.text == LIMIT_MESSAGE) {
+            let _ = self.inner.store.update_task(id, |task| {
+                task.queue.retain(|item| item.text != LIMIT_MESSAGE);
+                true
+            });
+        }
         match self.send_locked(id, LIMIT_MESSAGE.to_owned(), options, TurnOrigin::User) {
             Ok(_) => true,
             // O usuário chegou antes: o turno dele já tirou o agendamento.

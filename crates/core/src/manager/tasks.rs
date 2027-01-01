@@ -144,6 +144,10 @@ impl Manager {
             return Err(ManagerError::Invalid("sessão sem id".into()));
         }
         crate::model::validate_meta(&options.meta).map_err(ManagerError::Invalid)?;
+        let held = |t: &Task| t.waiting == Some(WaitReason::Background) && t.spec.agent == spec.agent && t.session_id.as_deref() == Some(session_id.trim());
+        if self.inner.store.tasks_with_status(TaskStatus::Running)?.iter().any(held) {
+            return Err(ManagerError::Conflict("esta sessão está aberta numa conversa com algo em segundo plano; continue por ela, ou pare o comando antes".into()));
+        }
         // A sessão pode ser a de uma tarefa com o processo vivo aberto (ADR 0028): ele fecha antes.
         self.close_live_session(spec.agent, session_id.trim());
         spec.isolated = false;

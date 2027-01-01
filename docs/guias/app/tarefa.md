@@ -684,6 +684,12 @@ padrão), a conversa que parou no limite do plano continua sozinha, na mesma ses
 continua sozinha às 14:32**, e **Cancelar** desmarca. Mandar uma mensagem, reenviar, concluir a
 tarefa ou voltar a uma mensagem anterior também desmarca.
 
+Com a opção desligada, **Continuar quando renovar**, no mesmo aviso, pede a volta só para aquela conversa, uma vez. Se a hora da renovação não
+é conhecida, ou se o limite já renovou, o aviso diz isso e nada é marcado.
+
+Um comando em segundo plano não atrasa a volta: na hora, o agent continua e o comando segue rodando. No Antigravity, a hora só é lida quando o
+comando acaba.
+
 Ela só é marcada quando a CLI diz a hora em que o limite renova, e continua até três vezes seguidas sem uma mensagem sua. Não vale para
 subtarefas, para o que um terminal delegou nem para uma tarefa que ainda tem tentativas automáticas.
 

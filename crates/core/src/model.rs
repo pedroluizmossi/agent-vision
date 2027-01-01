@@ -577,6 +577,10 @@ pub struct LimitResume {
     /// Qual volta seguida esta é, sem uma mensagem do usuário no meio, e quantas cabem.
     pub attempt: u32,
     pub max: u32,
+    /// O usuário a pediu nesta conversa: vale mesmo com a opção geral desligada.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub asked: bool,
 }
 
 /// A sessão do terminal de onde uma tarefa saiu.

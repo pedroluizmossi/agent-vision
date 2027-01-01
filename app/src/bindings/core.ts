@@ -1771,7 +1771,11 @@ export type LimitResume = { at: string,
 /**
  * Qual volta seguida esta é, sem uma mensagem do usuário no meio, e quantas cabem.
  */
-attempt: number, max: number, };
+attempt: number, max: number, 
+/**
+ * O usuário a pediu nesta conversa: vale mesmo com a opção geral desligada.
+ */
+asked?: boolean, };
 
 /**
  * Situação de uma janela de limite de uso.
