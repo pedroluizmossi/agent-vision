@@ -397,7 +397,7 @@ impl Machines {
                                 return End::Stop(Stopped::OtherCentral);
                             }
                             welcomed = true;
-                            watching.spawn(serve::watch(self.manager.clone(), central.id, self.manager.subscribe(), found.clone()));
+                            watching.spawn(serve::watch(self.manager.clone(), central.owner(), self.manager.subscribe(), found.clone()));
                             heard = tokio::time::Instant::now();
                             self.joined.set(State::Connected, None);
                             tracing::info!("máquinas: ligada ao central {}", central.name);
@@ -411,7 +411,7 @@ impl Machines {
                                 let _ = done.try_send((id, Err(error)));
                                 continue;
                             }
-                            let (manager, asker, uptime) = (self.manager.clone(), central.id, self.started.elapsed().as_secs());
+                            let (manager, asker, uptime) = (self.manager.clone(), central.owner(), self.started.elapsed().as_secs());
                             busy.spawn(async move {
                                 let outcome = serve::answer(&manager, asker, uptime, &method, params).await;
                                 let _ = done.send((id, outcome)).await;

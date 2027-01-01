@@ -203,7 +203,7 @@ impl Store {
         tx.execute(
             "INSERT INTO machine_grants (project_id, central, data) VALUES (?1, ?2, ?3)
              ON CONFLICT(project_id) DO UPDATE SET central = excluded.central, data = excluded.data",
-            params![grant.project_id.to_string(), central.id.to_string(), serde_json::to_string(grant)?],
+            params![grant.project_id.to_string(), central.owner().to_string(), serde_json::to_string(grant)?],
         )?;
         touch_project(&tx, &grant.project_id.to_string())?;
         tx.commit()?;

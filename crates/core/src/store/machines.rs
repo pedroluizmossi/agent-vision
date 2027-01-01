@@ -90,7 +90,7 @@ impl Store {
             }
         }
         // O que foi liberado era para o central de antes (ADR 0126).
-        super::remote_inbox::drop_grants(&tx, central.map(|central| central.id))?;
+        super::remote_inbox::drop_grants(&tx, central.map(Central::owner))?;
         Ok(tx.commit()?)
     }
 

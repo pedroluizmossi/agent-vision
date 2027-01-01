@@ -1017,11 +1017,12 @@ async fn o_turno_que_a_cli_abre_depois_da_revogacao_fecha_o_processo() {
     let s = Live::new(limits(4));
     let central = Uuid::new_v4();
     let joined = serde_json::json!({ "addr": "a:1", "fingerprint": "ab", "id": central, "name": "casa", "joined_at": "2027-01-01T10:00:00Z", "token": "file", "stopped": null });
-    s.mgr.set_machine_central(Some(&serde_json::from_value(joined).unwrap())).unwrap();
+    let joined: av_core::machines::Central = serde_json::from_value(joined).unwrap();
+    s.mgr.set_machine_central(Some(&joined)).unwrap();
     let project_id = s.mgr.add_project(s.dir.path().join("cwd").to_str().unwrap(), None).unwrap().id;
     s.mgr.set_machine_grant(ProjectGrant { project_id, permissions: Vec::new(), full: false }).unwrap();
     let spec = serde_json::from_value(serde_json::json!({ "project_id": project_id, "prompt": "tarde", "autonomy": "read_only" })).unwrap();
-    let id = s.mgr.inbox_create(central, CreateParams { client_ref: Uuid::new_v4(), spec }).await.unwrap().task_id;
+    let id = s.mgr.inbox_create(joined.owner(), CreateParams { client_ref: Uuid::new_v4(), spec }).await.unwrap().task_id;
     s.settled(id).await;
     assert_eq!(s.mgr.live_sessions(), 1);
     s.mgr.remove_machine_grant(project_id).unwrap();

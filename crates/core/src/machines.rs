@@ -320,6 +320,15 @@ pub struct Central {
     pub stopped: Option<Stopped>,
 }
 
+impl Central {
+    /// De quem são as liberações e as tarefas pedidas (ADR 0126): o id que o central informa **e** a impressão do certificado, a que o TLS confere.
+    /// Quem aparece com o mesmo id e outro certificado é outro dono, e não vê nada do anterior.
+    pub fn owner(&self) -> Uuid {
+        let digest = sha2::Sha256::digest(format!("{}:{}", self.id, self.fingerprint.to_ascii_lowercase()));
+        uuid::Builder::from_random_bytes(digest[..16].try_into().expect("o resumo tem 32 bytes")).into_uuid()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

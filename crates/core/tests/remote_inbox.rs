@@ -32,6 +32,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"feito"}'"#
 struct Machine {
     dir: tempfile::TempDir,
     mgr: Manager,
+    /// O dono das liberações e das tarefas (`Central::owner`).
     central: Uuid,
     project: Uuid,
     /// Os commits do projeto, do primeiro ao último.
@@ -72,10 +73,10 @@ impl Machine {
         bins.insert(AgentKind::ClaudeCode, cli);
         let store = Store::open(&dir.path().join("av.db")).unwrap();
         let mgr = Manager::with_limits(store, bins, Limits::default()).unwrap();
-        let central_id = Uuid::new_v4();
-        mgr.set_machine_central(Some(&central(central_id))).unwrap();
+        let central = central(Uuid::new_v4());
+        mgr.set_machine_central(Some(&central)).unwrap();
         let project = mgr.add_project(repo.to_str().unwrap(), Some("app".into())).unwrap().id;
-        let machine = Self { dir, mgr, central: central_id, project, commits };
+        let machine = Self { dir, mgr, central: central.owner(), project, commits };
         machine.share(permissions, full);
         machine
     }
@@ -391,12 +392,13 @@ async fn sair_do_central_ou_entrar_em_outro_apaga_as_liberacoes() {
     let mgr = m.mgr.clone();
     let grants = || mgr.machine_grants().unwrap();
     assert_eq!(grants().1.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["app"]);
-    m.mgr.set_machine_central(Some(&Central { name: "outro nome".into(), ..central(m.central) })).unwrap();
+    let first = grants().0.unwrap();
+    m.mgr.set_machine_central(Some(&Central { name: "outro nome".into(), ..first.clone() })).unwrap();
     assert_eq!(grants().1.len(), 1, "o mesmo central");
     m.mgr.set_machine_central(Some(&central(Uuid::new_v4()))).unwrap();
     assert!(grants().1.is_empty());
 
-    m.mgr.set_machine_central(Some(&central(m.central))).unwrap();
+    m.mgr.set_machine_central(Some(&first)).unwrap();
     m.share(&[], false);
     let epoch = m.mgr.grants_epoch();
     m.mgr.remove_project(m.project).unwrap();
@@ -407,6 +409,38 @@ async fn sair_do_central_ou_entrar_em_outro_apaga_as_liberacoes() {
     assert!(grants().0.is_none() && grants().1.is_empty());
     let grant = ProjectGrant { project_id: m.project, permissions: Vec::new(), full: true };
     assert!(m.mgr.set_machine_grant(grant).unwrap().is_none(), "sem central não há para quem liberar");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn o_mesmo_id_com_outro_certificado_e_outro_central() {
+    let m = Machine::new(&ALL, false);
+    m.go();
+    let task = m.created(m.spec("oi")).await;
+    m.settled(task).await;
+    let before = m.mgr.machine_central().unwrap().unwrap();
+    let other = Central { fingerprint: "cd".into(), ..before.clone() };
+    assert_ne!(other.owner(), m.central);
+    assert_eq!(Central { addr: "b:2".into(), fingerprint: "AB".into(), ..before.clone() }.owner(), m.central, "só o id e a impressão contam");
+    for leave in [true, false] {
+        if leave {
+            m.mgr.set_machine_central(None).unwrap();
+        }
+        m.mgr.set_machine_central(Some(&other)).unwrap();
+        assert!(m.mgr.machine_grants().unwrap().1.is_empty());
+        m.share(&ALL, false);
+        let page = m.mgr.inbox_sync(other.owner(), &SyncParams::default()).unwrap();
+        assert!(page.tasks.is_empty() && page.withheld.is_empty(), "nem que ela existe");
+        let delete = ActParams { task_id: task, action_id: Uuid::new_v4(), action: RemoteAction::Delete };
+        assert_eq!(code_of(m.mgr.inbox_act(other.owner(), delete).await), code::NOT_FOUND);
+        assert!(m.mgr.send_message(task, "x".into()).is_err(), "e ela não roda com a liberação dele");
+
+        // De volta ao mesmo central: a tarefa continua dele, e a liberação não.
+        m.mgr.set_machine_central(Some(&before)).unwrap();
+        assert!(m.mgr.machine_grants().unwrap().1.is_empty());
+        assert_eq!(m.sync(None).withheld, [task]);
+        m.share(&ALL, false);
+        assert_eq!(m.sync(None).tasks[0].task_id, task);
+    }
 }
 
 // ---------------------------------------------------------------------------------- ações

@@ -45,6 +45,8 @@ struct Scene {
     listener: TcpListener,
     acceptor: tokio_rustls::TlsAcceptor,
     central: Uuid,
+    /// O dono das tarefas (`Central::owner`).
+    owner: Uuid,
     project: Uuid,
 }
 
@@ -79,6 +81,7 @@ impl Scene {
             token: SecretPlace::Keyring,
             stopped: None,
         };
+        let owner = joined.owner();
         mgr.set_machine_central(Some(&joined)).unwrap();
         keyring_of(&db).put("machines.token", "t");
         let tuning = Tuning {
@@ -93,7 +96,7 @@ impl Scene {
         let config = Config { db_path: db.clone(), machines_tuning: tuning, ..Config::for_tests() };
         let machines = Machines::new(mgr.clone(), Arc::new(Vault::system(&db)), &config);
         machines.start().await;
-        let scene = Self { dir, mgr, machines, listener, acceptor: tls::acceptor(pair.cert, pair.key).unwrap(), central, project };
+        let scene = Self { dir, mgr, machines, listener, acceptor: tls::acceptor(pair.cert, pair.key).unwrap(), central, owner, project };
         scene.share(&[RemotePermission::Talk]);
         scene
     }
@@ -325,10 +328,10 @@ async fn os_avisos_vao_em_lotes_e_quem_nao_le_nao_os_acumula() {
     let s = Scene::new().await;
     s.go();
     let params = serde_json::from_value(json!({ "client_ref": Uuid::new_v4(), "spec": s.spec("oi") })).unwrap();
-    let task = s.mgr.inbox_create(s.central, params).await.unwrap().task_id;
+    let task = s.mgr.inbox_create(s.owner, params).await.unwrap().task_id;
     let (bus, feed) = broadcast::channel(64);
     let (tx, mut batches) = mpsc::channel(1);
-    let watcher = tokio::spawn(watch(s.mgr.clone(), s.central, feed, tx));
+    let watcher = tokio::spawn(watch(s.mgr.clone(), s.owner, feed, tx));
     let event = |seq| BusMessage::TaskEvent(TaskEvent { task_id: task, seq, ts: chrono::Utc::now(), kind: EventKind::Notice { text: "x".into() } });
     bus.send(event(1)).unwrap();
     let first = batches.recv().await.unwrap().allowed(&s.mgr);
