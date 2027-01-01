@@ -84,7 +84,8 @@ mod tests {
             json!({ "type": "tool_call", "id": "e", "name": "Edit", "input": { "file_path": "/p/a.ts", "old_string": big, "new_string": "x" } }),
             // Já cortada na gravação.
             json!({ "type": "tool_result", "id": "e", "output": format!("{big}\n… [saída truncada]"), "is_error": false, "full_chars": 90_000 }),
-            json!({ "type": "tool_call", "id": "c", "name": "Write", "input": { "file_path": "/p/b.ts", "content": big }, "full_content": { "chars": 70_000, "lines": 9_000 } }),
+            // Encurtado por uma passada anterior.
+            json!({ "type": "tool_call", "id": "c", "name": "Write", "input": { "file_path": "/p/b.ts", "content": big[..2_000] }, "full_content": { "chars": 70_000, "lines": 9_000 } }),
             json!({ "type": "message", "text": format!("resposta {big}") }),
             json!({ "type": "result", "text": format!("resposta {big}"), "is_error": false, "cost_usd": 0.5, "duration_ms": 1 }),
         ]
@@ -129,14 +130,14 @@ mod tests {
         let usage = store.tool_usage(chrono::DateTime::<chrono::Utc>::MIN_UTC, 10).unwrap();
 
         let counted = mgr.shorten_history(30, true).unwrap();
-        assert!(counted.tasks == 2 && counted.bytes > 40_000 && counted.dry_run && counted.freed_bytes == 0, "{counted:?}");
+        assert!(counted.tasks == 2 && counted.bytes > 30_000 && counted.dry_run && counted.freed_bytes == 0, "{counted:?}");
         assert_eq!(log(&mgr, &done), before, "contar não muda nada");
 
         let report = mgr.shorten_history(30, false).unwrap();
         assert_eq!((report.tasks, report.bytes), (counted.tasks, counted.bytes), "encurta o que contou");
         let after = log(&mgr, &done);
-        for i in [0, 3, 6, 7] {
-            assert_eq!(after[i], before[i], "o evento {i} não é detalhe de ferramenta");
+        for i in [0, 3, 5, 6, 7] {
+            assert_eq!(after[i], before[i], "o evento {i} não tem o que encurtar");
         }
         let chars = |value: &Value| value.as_str().unwrap().chars().count();
         let marked = 2_000 + "\n… [saída truncada]".chars().count();
@@ -144,7 +145,6 @@ mod tests {
         assert_eq!((chars(&after[2]["output"]), &after[2]["full_chars"]), (marked, &json!(8_006)));
         assert_eq!((&after[2]["patch"], &after[2]["images"]), (&before[2]["patch"], &before[2]["images"]));
         assert_eq!((chars(&after[4]["output"]), &after[4]["full_chars"]), (marked, &json!(90_000)), "o tamanho é o de antes do primeiro corte");
-        assert_eq!(after[5]["full_content"], json!({ "chars": 70_000, "lines": 9_000 }));
         assert_eq!(log(&mgr, &review)[1]["full_content"]["chars"], 8_000, "a que aguarda revisão também");
         for t in untouched.iter().chain([&engaged]) {
             assert_eq!(chars(&log(&mgr, t)[1]["input"]["content"]), 8_000, "{:?}", t.status);

@@ -922,27 +922,24 @@ mod captured {
     }
 
     #[test]
-    fn so_o_arquivo_escrito_inteiro_e_cortado_na_gravacao() {
-        let limit = tool_output_chars();
-        let big = "é\n".repeat(limit);
-        let cap = |name: &str, input: Value| {
-            let mut kind = EventKind::ToolCall { id: None, name: name.into(), input, parent: None, script: None, full_content: None };
-            cap_written(&mut kind);
-            let once = serde_json::to_value(&kind).unwrap();
-            cap_written(&mut kind);
-            assert_eq!(serde_json::to_value(&kind).unwrap(), once, "cortar de novo não muda nada");
-            let EventKind::ToolCall { input, full_content, .. } = kind else { unreachable!() };
-            (input, full_content)
+    fn so_o_arquivo_escrito_inteiro_pode_ser_encurtado() {
+        // "é" tem dois bytes: um corte por bytes cairia no meio dele.
+        let big = "é\n".repeat(50);
+        let cut = |name: &str, mut input: Value, limit| {
+            let full = cut_written(name, &mut input, limit);
+            (input, full)
         };
         for (name, path, key) in [("Write", "file_path", "content"), ("write", "path", "content"), ("write_file", "Path", "Content")] {
-            let (input, full) = cap(name, json!({ path: "/p/a.ts", key: big }));
-            assert_eq!(input[path], "/p/a.ts");
-            assert_eq!(input[key].as_str().unwrap(), big.chars().take(limit).collect::<String>(), "{name}");
-            assert_eq!(full, Some(ContentSize { chars: 2 * limit as u64, lines: limit as u64 }), "{name}");
+            let (input, full) = cut(name, json!({ path: "/p/a.ts", key: big }), 5);
+            assert_eq!(input, json!({ path: "/p/a.ts", key: "é\né\né" }), "{name}");
+            assert_eq!(full, Some(ContentSize { chars: 100, lines: 50 }), "{name}");
+            assert_eq!(cut(name, input.clone(), 5), (input, None), "cortar de novo não muda nada");
         }
-        // No teto exato nada sai, e as outras chamadas ficam inteiras: a edição, a de um plugin ou MCP e a mensagem entre agents.
+        // No teto exato nada sai. Sem a quebra no fim, a última linha também conta.
+        assert_eq!(cut("Write", json!({ "content": "ééé" }), 3), (json!({ "content": "ééé" }), None));
+        assert_eq!(cut("Write", json!({ "content": "a\nb\né" }), 4).1, Some(ContentSize { chars: 5, lines: 3 }));
+        // As outras chamadas ficam inteiras: a edição, a de um plugin ou MCP e, no Oh My Pi, o `write` num endereço.
         let whole = [
-            ("Write", json!({ "file_path": "/p/a.ts", "content": "x".repeat(limit) })),
             ("Edit", json!({ "file_path": "/p/a.ts", "old_string": big, "new_string": big })),
             ("MultiEdit", json!({ "file_path": "/p/a.ts", "edits": [{ "old_string": big, "new_string": "" }] })),
             ("mcp__agent_vision__excalidraw__write", json!({ "path": "a", "content": big })),
@@ -952,14 +949,8 @@ mod captured {
             ("write", json!({ "content": big })),
         ];
         for (name, input) in whole {
-            assert_eq!(cap(name, input.clone()), (input, None), "{name}");
+            assert_eq!(cut(name, input.clone(), 5), (input, None), "{name}");
         }
-        // O pedido de permissão é o que o usuário aprova.
-        let mut asked: EventKind = serde_json::from_value(json!({
-            "type": "permission_request", "request_id": "p", "tool": "Write", "input": { "file_path": "/p/a.ts", "content": big },
-        })).unwrap();
-        cap_written(&mut asked);
-        assert!(matches!(asked, EventKind::PermissionRequest { input, .. } if input["content"] == big));
     }
 }
 

@@ -156,7 +156,7 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
                 let input = serde_json::to_string_pretty(input).unwrap_or_default();
                 code_block(&mut out, "json", &input);
                 if let Some(full) = full_content {
-                    let _ = writeln!(out, "_O conteúdo do arquivo foi cortado: tinha {} caracteres e {} linhas._\n", full.chars, full.lines);
+                    let _ = writeln!(out, "_O conteúdo do arquivo foi encurtado: tinha {} caracteres e {} linhas._\n", full.chars, full.lines);
                 }
             }
             EventKind::ToolResult { output, is_error, images, .. } if options.tools => {

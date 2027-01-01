@@ -268,12 +268,12 @@ a indicação de aceite pendente de processamento e o turno que recebeu o aviso
 Por padrão, nada sai sozinho: as tarefas e os eventos ficam para sempre, e o índice de busca guarda uma segunda cópia
 do texto. A aba **Sistema** mostra o tamanho do banco.
 
-Na gravação, cada saída de ferramenta e cada arquivo que o agent escreve inteiro param em `AV_TOOL_OUTPUT_CHARS`
-([Ambiente](../referencia/ambiente.md)), e o evento diz quanto havia. Duas opções, desligadas, diminuem o que já está gravado:
+Na gravação, só a saída de ferramenta tem teto (`AV_TOOL_OUTPUT_CHARS`, em [Ambiente](../referencia/ambiente.md)), e o evento diz quanto havia. O
+arquivo que o agent escreve fica inteiro: às vezes o histórico é a única cópia. Duas opções, desligadas, diminuem o que já está gravado:
 
 - **Encurtar o detalhe** ([Manutenção](../guias/app/manutencao.md#encurtar-o-detalhe-das-tarefas-antigas)): nas tarefas paradas há mais de 30, 90 ou
   180 dias, a saída das ferramentas e o arquivo escrito ficam com 2.000 caracteres. Nenhuma tarefa é apagada, e mensagens, diffs, imagens, custo e busca
-  não mudam ([ADR 0119](../contribuir/decisoes/0119-detalhe-das-ferramentas-tem-teto-e-prazo.md)).
+  não mudam ([ADR 0119](../contribuir/decisoes/0119-retencao-do-detalhe-das-ferramentas.md)).
 - **Apagar tarefas inteiras**: `AV_PRUNE_DAYS` ([Ambiente](../referencia/ambiente.md)).
 
 Apagar ou encurtar linhas não encolhe o arquivo: o SQLite só reaproveita as páginas. Por isso toda limpeza por idade

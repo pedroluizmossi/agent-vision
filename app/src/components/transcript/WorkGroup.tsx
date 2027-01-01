@@ -37,7 +37,7 @@ type WorkInfo = {
   command?: string;
   script?: string;
   patch?: ToolPatch;
-  /** O tamanho do arquivo escrito, quando a conversa só guarda o começo dele. */
+  /** O tamanho do arquivo escrito, quando a retenção o encurtou na conversa. */
   full?: ContentSize;
   span?: { start: string; end?: string };
 };

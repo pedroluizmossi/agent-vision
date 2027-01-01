@@ -63,8 +63,7 @@ pub(super) struct TerminalMark {
 pub(super) type SharedMark = Arc<tokio::sync::Mutex<TerminalMark>>;
 
 impl TerminalMark {
-    fn push(&mut self, task: Uuid, ts: DateTime<Utc>, mut kind: EventKind) {
-        crate::adapters::cap_written(&mut kind);
+    fn push(&mut self, task: Uuid, ts: DateTime<Utc>, kind: EventKind) {
         self.seq += 1;
         self.pending.push(TaskEvent { task_id: task, seq: self.seq, ts, kind });
     }

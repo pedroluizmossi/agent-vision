@@ -30,7 +30,8 @@ A exclusão também remove subtarefas e worktrees associadas.
 
 Para diminuir o banco sem perder conversas, use **Detalhe das ferramentas nas tarefas antigas**. Cada saída de ferramenta e cada arquivo
 escrito pelo agent ficam com os primeiros 2.000 caracteres. Mensagens, respostas, perguntas, plano, diffs, imagens, custo e busca ficam como estão, e a
-conversa continua dizendo o tamanho original. Os arquivos do projeto não mudam. **Não tem volta.**
+conversa continua dizendo o tamanho original. Os arquivos do projeto não mudam, mas o de uma worktree descartada ou de uma pasta temporária
+pode só existir no histórico. **Não tem volta.**
 
 - **Encurtar sozinho** nasce desligado. Com 30, 90 ou 180 dias, o daemon encurta as tarefas paradas há mais que isso ao subir e depois uma vez por
   dia. Ao ligar, a primeira passada vem até um dia depois, ou quando o daemon reiniciar.

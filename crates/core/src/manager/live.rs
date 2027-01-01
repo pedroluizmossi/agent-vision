@@ -1217,7 +1217,6 @@ fn append_late(mgr: &Weak<Inner>, id: Uuid, events: Vec<EventKind>) {
                 let now = chrono::Utc::now();
                 let mut events = events;
                 for kind in &mut events {
-                    crate::adapters::cap_written(kind);
                     if let EventKind::ToolResult { images, .. } = kind {
                         if images.iter().any(|i| i.source_path.is_some())
                             && let Ok(task) = mgr.get_task(id)

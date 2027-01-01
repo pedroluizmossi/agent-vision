@@ -62,7 +62,7 @@ test("as mudanças do turno somam linhas por arquivo e ignoram chamadas que falh
   ]);
   // A quebra no fim do arquivo não é mais uma linha.
   expect(fileChanges([{ name: "Write", input: { file_path: "b.ts", content: "1\n2\n3\n" }, failed: false }])).toEqual([{ path: "b.ts", added: 3, removed: 0 }]);
-  // Cortado na gravação: vale o tamanho que o evento diz.
+  // Encurtado pela retenção: vale o tamanho que o evento diz.
   expect(fileChanges([{ name: "Write", input: { file_path: "b.ts", content: "1\n2" }, failed: false, full: { chars: 90_000, lines: 3000 } }]))
     .toEqual([{ path: "b.ts", added: 3000, removed: 0 }]);
   // Eventos antigos sem diff no histórico ficam sem contagem.
@@ -119,7 +119,7 @@ test("cada arquivo editado leva o diff das edições dele, na ordem, sem as que 
   ]);
 });
 
-test("o arquivo cortado na gravação conta as linhas que tinha, do evento até os arquivos da conversa", () => {
+test("o arquivo que a retenção encurtou conta as linhas que tinha, do evento até os arquivos da conversa", () => {
   const ts = "2027-01-01T00:00:00Z";
   const messages = transcriptMessages([
     { task_id: "t", seq: 1, ts, type: "tool_call", id: "w", name: "Write", input: { file_path: "/p/b.ts", content: "um\ndo" }, full_content: { chars: 90_000, lines: 3000 } },

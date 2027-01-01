@@ -104,7 +104,7 @@ export const ToolActivity = memo(function ToolActivity({
   diffInside?: boolean;
   /** O diff de uma escrita sobre um arquivo que já existia. */
   patch?: ToolPatch;
-  /** O tamanho do arquivo escrito, quando a conversa só guarda o começo dele. */
+  /** O tamanho do arquivo escrito, quando a retenção o encurtou na conversa. */
   full?: ContentSize;
 }) {
   const { t } = useTranslation();

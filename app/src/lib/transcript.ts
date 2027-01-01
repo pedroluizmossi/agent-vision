@@ -101,7 +101,7 @@ export interface TranscriptMetadata {
   patches?: Record<string, ToolPatch>;
   /** Quando cada chamada começou e acabou (horários dos eventos). */
   spans?: Record<string, { start: string; end?: string }>;
-  /** Tamanho original do arquivo que a chamada escreveu, quando o conteúdo foi cortado. */
+  /** Tamanho original do arquivo que a chamada escreveu, quando a retenção encurtou o conteúdo. */
   fullContent?: Record<string, ContentSize>;
   /** Tamanho original das saídas cortadas, pela chamada. */
   fullChars?: Record<string, number>;

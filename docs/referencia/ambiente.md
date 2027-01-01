@@ -120,7 +120,7 @@ O processo da CLI que fica aberto entre os turnos de uma tarefa (ver
 | `AV_PANEL_FIXES` | `2` | Quantas vezes seguidas o agent-vision pede ao agent que corrija um [painel](paineis.md) com erro, de 0 a 5. Cada pedido é um turno a mais. Com `0`, só o app avisa. | sim |
 | `AV_SIBLING_NOTES` | `1` | Com `0`, as subtarefas deixam de receber as ferramentas para [avisar as outras da mesma tarefa](../guias/orquestracao.md#entre-subtarefas). | sim |
 | `AV_AGENT_QUESTIONS` | `1` | Com `0`, as tarefas suas deixam de receber a orientação de [deixar uma pergunta](../guias/app/tarefa.md#perguntas-do-agent) quando uma escolha é sua, e as ferramentas `question_*`. As subtarefas continuam perguntando a quem as delegou. | sim |
-| `AV_TOOL_OUTPUT_CHARS` | `16000` | Caracteres guardados de cada saída de ferramenta e de cada arquivo que o agent escreve inteiro (`Write`); o que passa é cortado e a conversa mostra o tamanho original da saída e as linhas que o arquivo tinha. O arquivo no disco não muda. Valores maiores aumentam o banco. |
+| `AV_TOOL_OUTPUT_CHARS` | `16000` | Caracteres guardados de cada saída de ferramenta; o que passa é cortado e a conversa mostra o tamanho original. Valores maiores aumentam o banco. |
 
 ### Serviços
 

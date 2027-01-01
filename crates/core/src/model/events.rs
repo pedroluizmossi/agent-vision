@@ -214,7 +214,8 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         script: Option<String>,
-        /// O tamanho do arquivo que a chamada escreveu, quando o conteúdo em `input` foi cortado.
+        /// O tamanho do arquivo que a chamada escreveu, quando a retenção encurtou o conteúdo em `input` (ADR 0119). Na gravação
+        /// ele vai inteiro, sem este campo.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         full_content: Option<ContentSize>,
@@ -324,7 +325,7 @@ pub enum EventKind {
     },
 }
 
-/// Quanto um conteúdo tinha antes de ser cortado ([`EventKind::ToolCall`]).
+/// Quanto um conteúdo tinha antes de a retenção o encurtar ([`EventKind::ToolCall`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct ContentSize {

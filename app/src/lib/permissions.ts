@@ -10,7 +10,7 @@ export const PREVIEW_LINES = 40;
 /** O que um pedido de permissão quer fazer, em forma de ler (ADR 0028). */
 export type PermissionPreview =
   | { kind: "command"; command: string; description?: string }
-  // `stored`: as linhas que o arquivo tinha, quando a conversa só guarda o começo dele.
+  // `stored`: as linhas que o arquivo tinha, quando a retenção deixou só o começo dele na conversa.
   | { kind: "write"; path: string; content: string; lines: number; cut: boolean; stored?: number }
   | { kind: "edit"; path: string; diff: string; edits: number; added: number; removed: number; cut: boolean; stored?: number }
   | { kind: "files"; files: ReturnType<typeof codexFileChanges> }
@@ -85,8 +85,8 @@ export function permissionPreview(tool: string, input: unknown, limit = PREVIEW_
 
 /**
  * A edição como a conversa a mostra: a escrita sobre um arquivo que já existia e o `edit` do Oh My Pi (a entrada é um
- * patch próprio, sem o trecho antigo) aparecem pelo diff que a CLI mandou. `full`: o tamanho do arquivo de que a conversa só
- * guarda o começo.
+ * patch próprio, sem o trecho antigo) aparecem pelo diff que a CLI mandou. `full`: o tamanho do arquivo que a retenção
+ * encurtou na conversa.
  */
 export function toolPreview(tool: string, input: unknown, patch?: ToolPatch, full?: ContentSize): PermissionPreview {
   const preview = permissionPreview(tool, input, TRANSCRIPT_LINES);

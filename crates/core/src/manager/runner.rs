@@ -2303,7 +2303,6 @@ impl Runner {
             self.save();
         }
         self.settle(&mut kind);
-        adapters::cap_written(&mut kind);
         self.announce_scripts(&kind);
         // Imagem de ferramenta vai para a pasta de anexos; o evento segue só com o nome.
         if let EventKind::ToolResult { images, .. } = &mut kind && !images.is_empty() {

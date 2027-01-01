@@ -37,7 +37,7 @@ use serde_json::{Value, json};
 use crate::compaction;
 use crate::model::{AgentKind, Attachment, Autonomy, ContentSize, ContextUse, EventKind, LoginMethod, LoginState, TaskSpec, TokenUsage, ToolImage, UsageLimit};
 
-/// Limite de caracteres guardado por saída de ferramenta e por arquivo que uma chamada escreve, para não inflar o banco (`AV_TOOL_OUTPUT_CHARS`).
+/// Limite de caracteres guardado por saída de ferramenta, para não inflar o banco (`AV_TOOL_OUTPUT_CHARS`).
 pub fn tool_output_chars() -> usize {
     static LIMIT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *LIMIT.get_or_init(|| {
@@ -750,7 +750,8 @@ fn written_content<'a>(name: &str, input: &'a mut Value) -> Option<&'a mut Strin
     }
 }
 
-/// Deixa no máximo `limit` caracteres do arquivo que a chamada escreveu. Devolve quanto ele tinha, se cortou.
+/// Deixa no máximo `limit` caracteres do arquivo que a chamada escreveu. Devolve quanto ele tinha, se cortou. Só a retenção
+/// (`store/history.rs`) chama: na gravação, o arquivo fica inteiro (ADR 0119).
 pub(crate) fn cut_written(name: &str, input: &mut Value, limit: usize) -> Option<ContentSize> {
     let content = written_content(name, input)?;
     let (end, _) = content.char_indices().nth(limit)?;
@@ -760,16 +761,6 @@ pub(crate) fn cut_written(name: &str, input: &mut Value, limit: usize) -> Option
     };
     content.truncate(end);
     Some(full)
-}
-
-/// O teto do conteúdo de arquivo que um evento guarda ([`tool_output_chars`], como o da saída). Todo evento de uma CLI passa por
-/// aqui antes do banco e do barramento, para a conversa ao vivo e a recarregada mostrarem o mesmo.
-pub(crate) fn cap_written(kind: &mut EventKind) {
-    if let EventKind::ToolCall { name, input, full_content, .. } = kind
-        && let Some(full) = cut_written(name, input, tool_output_chars())
-    {
-        full_content.get_or_insert(full);
-    }
 }
 
 /// O diff do `Write` do Claude Code, igual no stream e no histórico.

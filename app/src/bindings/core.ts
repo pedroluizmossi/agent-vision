@@ -1096,7 +1096,7 @@ env?: { [key in string]: string },
 cwd?: string | null, };
 
 /**
- * Quanto um conteúdo tinha antes de ser cortado ([`EventKind::ToolCall`]).
+ * Quanto um conteúdo tinha antes de a retenção o encurtar ([`EventKind::ToolCall`]).
  */
 export type ContentSize = { chars: number, 
 /**
@@ -1407,7 +1407,8 @@ parent?: string,
  */
 script?: string, 
 /**
- * O tamanho do arquivo que a chamada escreveu, quando o conteúdo em `input` foi cortado.
+ * O tamanho do arquivo que a chamada escreveu, quando a retenção encurtou o conteúdo em `input` (ADR 0119). Na gravação
+ * ele vai inteiro, sem este campo.
  */
 full_content?: ContentSize, } | { "type": "script", id: string, title: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
 /**
@@ -4274,7 +4275,8 @@ parent?: string,
  */
 script?: string, 
 /**
- * O tamanho do arquivo que a chamada escreveu, quando o conteúdo em `input` foi cortado.
+ * O tamanho do arquivo que a chamada escreveu, quando a retenção encurtou o conteúdo em `input` (ADR 0119). Na gravação
+ * ele vai inteiro, sem este campo.
  */
 full_content?: ContentSize, } | { "type": "script", id: string, title: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
 /**

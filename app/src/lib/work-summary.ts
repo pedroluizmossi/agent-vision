@@ -138,7 +138,7 @@ const lines = (text: unknown) => (typeof text === "string" && text !== "" ? text
 
 /**
  * O que as chamadas de edição bem-sucedidas mudaram, por arquivo. As linhas são contadas pela entrada (o diff do
- * trecho trocado no `Edit`, o conteúdo inteiro no `Write` de um arquivo novo, ou o tamanho que ele tinha antes do corte, `full`)
+ * trecho trocado no `Edit`, o conteúdo inteiro no `Write` de um arquivo novo, ou o tamanho que ele tinha antes de a retenção o encurtar, `full`)
  * ou pelo diff que a CLI mandou (`patch`): é uma estimativa, não o diff do git.
  */
 export function fileChanges(calls: EditCall[]): FileChange[] {
@@ -211,8 +211,8 @@ export type EditedFile = FileChange & { patch: string };
 
 /**
  * As edições da conversa por arquivo, com o diff do que o agent mandou às ferramentas. Vale em qualquer pasta e mesmo depois de um
- * commit, porque não depende do git; o que um comando mudou (`sed`, script) não aparece. O arquivo de que a conversa só guarda o
- * começo acaba em `…`.
+ * commit, porque não depende do git; o que um comando mudou (`sed`, script) não aparece. O arquivo que a retenção encurtou acaba
+ * em `…`.
  */
 export function conversationEdits(messages: ReadonlyArray<UIMessage>): EditedFile[] {
   const calls = conversationCalls(messages);
