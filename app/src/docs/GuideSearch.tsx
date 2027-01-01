@@ -60,7 +60,7 @@ export function GuideSearch({ query, onChange, follow, language }: {
 }) {
   const { t } = useTranslation();
   const field = useRef<HTMLInputElement>(null);
-  const [limit, setLimit] = useState(4);
+  const [limits, setLimits] = useState<Record<string, number>>({});
   const words = useMemo(() => normalizeSearch(query).split(/\s+/).filter(Boolean), [query]);
   const { data, isLoading, isError } = useQuery({
     queryKey: ["documentation-search"], queryFn: loadIndex, enabled: !!words.length, staleTime: Infinity,
@@ -87,13 +87,14 @@ export function GuideSearch({ query, onChange, follow, language }: {
       <div className="relative">
         <Search aria-hidden className="text-muted-fg pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2" />
         <Input ref={field} type="search" aria-label={t("docs.search")} placeholder={t("docs.search")} className="w-full ps-8"
-          value={query} onChange={(e) => { setLimit(4); onChange(e.currentTarget.value); }} />
+          value={query} onChange={(e) => { setLimits({}); onChange(e.currentTarget.value); }} />
       </div>
       {!!words.length && <div className="min-h-0 overflow-y-auto overscroll-contain text-sm">
         {isLoading && <p role="status">{t("docs.searching")}</p>}
         {isError && <p role="alert">{t("docs.searchError")}</p>}
         {!results.length && data && <p role="status">{t("docs.empty")}</p>}
         {results.map(({ page, hits }) => {
+          const limit = limits[page.id] ?? 4;
           const Icon = icons[page.icon];
           return <section key={page.id} className="border-line border-b pb-2">
             <h3 className="text-muted-fg flex items-center gap-2 px-2 py-2 text-xs font-semibold">
@@ -106,7 +107,7 @@ export function GuideSearch({ query, onChange, follow, language }: {
                 {snippet && <span className="text-muted-fg mt-1 block text-xs leading-5">{highlight(snippet, words)}</span>}
               </PlainButton>
             ))}
-            {hits.length > limit && <PlainButton className="text-running px-2 text-xs" onClick={() => setLimit(limit + 8)}>
+            {hits.length > limit && <PlainButton className="text-running px-2 text-xs" onClick={() => setLimits((old) => ({ ...old, [page.id]: limit + 8 }))}>
               {t("docs.more", { page: page[language] })}
             </PlainButton>}
           </section>;

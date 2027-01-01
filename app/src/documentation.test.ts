@@ -1,7 +1,7 @@
 import { connections, graph, vertices, views } from "@/docs/architecture/model";
 import { existsSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { readCatalog } from "../build/doc-index";
+import { readCatalog, searchSections } from "../build/doc-index";
 import { join, resolve } from "node:path";
 import { createProcessor } from "@mdx-js/mdx";
 import GithubSlugger from "github-slugger";
@@ -157,4 +157,12 @@ test("a central mantém os dois diagramas originais como alternativas expansíve
   expect(text).toContain("## Veja também");
   const sample = "~~~md\n<!-- av:static -->\nexemplo\n<!-- /av:static -->\n~~~";
   expect(docParts(sample)).toEqual([{ text: sample }]);
+});
+
+test("a busca separa células, omite diagramas e preserva comandos", () => {
+  const [section] = searchSections([
+    "# Referência", "", "| Campo | Valor |", "| --- | --- |", "| Estado | **Ativo** |", "",
+    "```mermaid", "graph TD", "A --> B", "```", "", "```sh", "av ps -a", "```",
+  ].join("\n"));
+  expect(section.text.trim()).toBe("Campo Valor Estado Ativo av ps -a");
 });

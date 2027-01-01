@@ -16,7 +16,15 @@ anterior, veja [Contexto na mensagem](#contexto-na-mensagem).
 
 ## Onde começa
 
+<!-- av:static -->
+Confira a pasta em **Onde o chat roda** e o agent em **Quem responde**. Experimente perguntar
+“Mostre como este projeto está organizado e indique por onde começar a ler o código”.
+<!-- /av:static -->
+
 <!-- av:interactive chat-exemplos -->
+
+Para revisar alterações em **Somente leitura**, cole o diff na mensagem. Nesse nível de
+[autonomia](../../referencia/autonomia.md), o agent não executa comandos como `git diff`.
 
 - **Chat** no cabeçalho, ou a tecla **C** (e `Ctrl+Shift+O`), abre a tela de chat (`#/chat`). Aberta da página ou do
   quadro de um projeto, a pasta já começa nele (`#/chat?project=<id>`); senão, na última usada.

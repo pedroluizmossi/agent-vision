@@ -2,6 +2,8 @@ import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import GithubSlugger from "github-slugger";
 import { fromMarkdown } from "mdast-util-from-markdown";
+import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
+import { gfmTable } from "micromark-extension-gfm-table";
 import { toString } from "mdast-util-to-string";
 import { docParts, withoutMetadata } from "../src/lib/doc-content.ts";
 import { parse } from "yaml";
@@ -78,13 +80,20 @@ export function searchSections(raw: string) {
   const sections: { heading: string; hash: string; text: string }[] = [];
   for (const part of docParts(withoutMetadata(raw))) {
     if ("block" in part || part.diagram) continue;
-    for (const node of fromMarkdown(part.text).children) {
+    const tree = fromMarkdown(part.text, {
+      extensions: [gfmTable()],
+      mdastExtensions: [gfmTableFromMarkdown()],
+    });
+    for (const node of tree.children) {
+      if (node.type === "code" && node.lang?.toLowerCase() === "mermaid") continue;
       if (node.type === "heading") {
         const heading = toString(node);
         const hash = slugger.slug(heading);
         sections.push({ heading, hash: node.depth === 1 ? "" : hash, text: "" });
       } else if (node.type !== "html" && sections.length) {
-        const text = "children" in node ? node.children.map((child) => toString(child)).join(" ") : toString(node);
+        const text = node.type === "table"
+          ? node.children.flatMap((row) => row.children.map((cell) => toString(cell))).join(" ")
+          : "children" in node ? node.children.map((child) => toString(child)).join(" ") : toString(node);
         sections.at(-1)!.text += text.replace(/\s+/g, " ") + " ";
       }
     }

@@ -67,6 +67,7 @@ export default function DocsLibrary({ initial, expanded, onExpand }: {
   const currentLink = useRef<HTMLButtonElement>(null);
   const [sections, setSections] = useState<string[]>([]);
   const [currentSection, setCurrentSection] = useState(0);
+  const focusOnNavigate = useRef(false);
   const article = useRef<HTMLElement>(null);
   const { data: guide, isError } = useQuery({
     queryKey: ["documentation", path],
@@ -115,7 +116,16 @@ export default function DocsLibrary({ initial, expanded, onExpand }: {
     const headings = Array.from(container.querySelectorAll("h2"));
     setCurrentSection(0);
     setSections(headings.map((el) => el.textContent ?? ""));
-    if (hash) anchorTarget(container, hash)?.scrollIntoView?.();
+    const target = hash ? anchorTarget(container, hash) : undefined;
+    target?.scrollIntoView?.();
+    if (guide && focusOnNavigate.current) {
+      focusOnNavigate.current = false;
+      const heading = target ?? container.querySelector("h1");
+      if (heading instanceof HTMLElement) {
+        heading.tabIndex = -1;
+        heading.focus({ preventScroll: true });
+      }
+    }
     function trackSection() {
       if (!container || !headings.length) return;
       if (!container.clientHeight) return;
@@ -140,6 +150,7 @@ export default function DocsLibrary({ initial, expanded, onExpand }: {
     const again = next === location && next.split("#")[1];
     if (again && article.current) anchorTarget(article.current, again)?.scrollIntoView?.();
     if (next === location && !again) article.current?.scrollTo?.(0, 0);
+    focusOnNavigate.current = next !== location;
     setHistory((old) => old.at(-1) === next ? old : [...old, next]);
   }
   return (
@@ -156,6 +167,7 @@ export default function DocsLibrary({ initial, expanded, onExpand }: {
           aria-label={t("docs.back")} title={t("docs.back")} onClick={() => {
             setPanel(null);
             setQuery("");
+            focusOnNavigate.current = true;
             setHistory((old) => old.slice(0, -1));
           }}>
           <ArrowLeft aria-hidden className="size-4" />
@@ -234,7 +246,7 @@ export default function DocsLibrary({ initial, expanded, onExpand }: {
                 </Disclosure>
                 : <Markdown key={i} text={part.text} components={components} />)}
             </DocNavigate>
-            {page && <nav className="border-line mt-10 grid grid-cols-2 gap-3 border-t pt-5">
+            {page && <nav aria-label={t("docs.pagination")} className="border-line mt-10 grid grid-cols-2 gap-3 border-t pt-5">
               {[ordered[position - 1], ordered[position + 1]].map((neighbor, i) => neighbor && (
                 <PlainButton key={neighbor.id}
                   className={`border-line hover:border-running hover:bg-muted/40 flex items-center gap-2 rounded-lg border p-3 text-sm ${i ? "col-start-2 justify-end text-end" : "text-start"}`}

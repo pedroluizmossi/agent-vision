@@ -121,4 +121,20 @@ test("a busca destaca palavras sem exigir acentos e abre a seção com o teclado
   fireEvent.change(input, { target: { value: "cinco referencias por mensagem" } });
   fireEvent.keyDown(input, { key: "Enter" });
   await waitFor(() => expect(inArticle().some((el) => el.textContent === "Contexto na mensagem")).toBe(true));
+  expect(document.activeElement?.textContent).toBe("Contexto na mensagem");
+});
+
+test("Mais em expande apenas o guia escolhido", async () => {
+  await i18n.changeLanguage("pt-BR");
+  await open("chat");
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "estado" } });
+  const more = await screen.findAllByRole("button", { name: /^Mais em / }, { timeout: 10000 });
+  expect(more.length).toBeGreaterThan(1);
+  const [first, second] = more.map((button) => button.closest("section")!);
+  const count = (group: Element) => Array.from(group.querySelectorAll("button"))
+    .filter((button) => !button.textContent?.startsWith("Mais em ")).length;
+  expect(count(first)).toBe(4);
+  fireEvent.click(more[0]);
+  expect(count(first)).toBeGreaterThan(4);
+  expect(count(second)).toBe(4);
 });

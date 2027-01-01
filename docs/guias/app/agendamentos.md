@@ -13,8 +13,8 @@ keywords: ["agendar", "agendamento"]
 
 Abra **Agenda** no cabeçalho ou procure **Abrir agendamentos** na [paleta](atalhos-e-paleta.md).
 Escolha uma tarefa de projeto, um pedido a um [bot](bots.md) ou um [workflow](workflows.md).
-Você pode executar uma vez ou repetir, por exemplo, toda segunda-feira. Na primeira visita,
-**Como funciona** mostra as três etapas de configuração.
+Você pode executar uma vez ou repetir, por exemplo, toda segunda-feira.
+Enquanto não há agendamentos, **Como funciona a agenda** abre por padrão e mostra as três etapas de configuração.
 
 ## Criar
 

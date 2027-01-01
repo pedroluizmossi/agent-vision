@@ -12,9 +12,9 @@ keywords: ["preferências", "sempre", "instruções gerais", "preferences", "cus
 Pressione `N` ou escolha **Novo trabalho → Delegar tarefa**. Você também pode abrir o diálogo pela
 paleta ou por **Mais opções** no Delegar rápido da [visão geral](visao-geral.md).
 
-1. Confira o projeto e escolha o agent ou preset.
+1. Confira o projeto. Abra **Opções** e escolha o agent ou preset.
 2. Descreva o resultado esperado. Por exemplo, peça “Localize os testes do login e explique o que cada um verifica”.
-3. Para esse exemplo, escolha **Somente leitura** e clique em **Delegar**.
+3. Em **Opções → Autonomia**, selecione **Somente leitura** para esse pedido. Depois clique em **Delegar**.
 4. Acompanhe a resposta na [tela da tarefa](tarefa.md). Se faltar contexto, continue a conversa ali.
 
 Para registrar trabalho futuro sem executar a CLI, escolha **Novo trabalho → Novo item de trabalho**.

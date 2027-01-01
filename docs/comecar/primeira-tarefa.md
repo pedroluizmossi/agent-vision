@@ -22,7 +22,8 @@ e de pelo menos uma CLI de agent com login. Os comandos abaixo usam Claude Code 
 av daemon
 ```
 
-Ele fica em primeiro plano em `127.0.0.1:7317` e para com `Ctrl+C`. O passo é opcional: `av run` sobe
+Ele fica em primeiro plano em `127.0.0.1:7317` e para com `Ctrl+C`. Deixe esse terminal aberto
+e use outro para os próximos passos. Este passo é opcional, pois `av run` sobe
 o daemon em segundo plano se ele não estiver respondendo (veja [Daemon e app](daemon-e-app.md)).
 
 ### 2. Confira as CLIs
@@ -50,11 +51,11 @@ Sem `-f`, o `av run` imprime o id da tarefa e volta na hora. A tarefa continua n
 
 ### 4. Acompanhe
 
-Use outra janela do terminal se o primeiro comando ainda estiver rodando. Substitua `1f81` pelo
+Substitua `1f81` pelo
 prefixo do ID da sua tarefa. Prefira o ID completo se houver mais de uma com o mesmo prefixo.
 
 ```sh
-av ps                    # tarefas ativas
+av ps -a                 # inclui as tarefas finalizadas
 av logs 1f81 -f          # eventos da tarefa, ao vivo (o id aceita prefixo)
 av watch                 # tabela ao vivo de todas as tarefas ativas (Ctrl+C sai)
 av show 1f81             # detalhes: status, custo, resultado
@@ -108,17 +109,19 @@ Mais detalhes em [Worktrees](../conceitos/worktrees.md) e no [guia da CLI](../gu
    e a caixa de mensagem continua a conversa depois que o turno termina.
 
 As telas do app estão nos [guias do app](../guias/app/README.md); o diálogo de envio, em [Delegar tarefa](../guias/app/delegar.md). A tarefa criada pelo app aparece também em
-`av ps`, e a criada pela CLI aparece no app: os dois falam com o mesmo daemon.
+`av ps -a`, e a criada pela CLI aparece no app: os dois falam com o mesmo daemon.
 
 ## Do primeiro pedido à revisão
 
 1. **Explore.** Abra o [Chat](../guias/app/chat.md#onde-começa) e pergunte “Onde o projeto explica a instalação?”.
    Confira os caminhos sugeridos antes de escolher o arquivo a melhorar.
-2. **Isole a alteração.** Em um projeto Git, [delegue uma tarefa](../guias/app/delegar.md)
-   com permissão para editar em uma [worktree](../conceitos/worktrees.md).
+2. **Isole a alteração.** Abra **Novo trabalho → [Delegar tarefa](../guias/app/delegar.md)** e escolha um projeto Git.
+   Em **Opções**, selecione **Total** para permitir edições e comandos e marque **Isolar numa worktree**.
    Peça “Documente um comando de instalação que já existe no projeto. Altere apenas o README”.
 3. **Acompanhe.** Abra [Quadro → Execuções](../guias/app/quadro.md#execuções) e localize a tarefa.
    Se houver uma pergunta, responda na conversa para o agent continuar.
 4. **Confira a entrega.** Abra [Revisar mudanças](../guias/app/tarefa.md#revisar-mudanças).
    Verifique se só o README mudou e se o comando existe. Se faltar um requisito, peça o ajuste
    na mesma conversa antes de decidir sobre a integração.
+5. **Conclua a revisão.** Escolha [Mesclar ou Descartar](../conceitos/worktrees.md#revisar-mesclar-e-descartar).
+   **Mesclar** integra a alteração na branch de destino. **Descartar** remove a worktree e suas alterações.

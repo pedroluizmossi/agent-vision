@@ -28,7 +28,7 @@ Siga o **Tutorial do app** para conhecer as telas, abra o **Guia avançado** par
 ou consulte **Referência** para comandos, rotas e variáveis de ambiente. **Início do app** explica a tela inicial do AV.
 
 Em **Buscar guia**, digite parte do título ou uma expressão do texto, mesmo sem acentos.
-Por exemplo, procure `referencias mensagem` e escolha **Contexto na mensagem** no grupo **Chat**.
+Por exemplo, procure `cinco referencias`, acrescente `por mensagem` e escolha **Contexto na mensagem** no grupo **Chat**.
 Os resultados aparecem por guia, com os termos destacados. Use ↑ e ↓ para escolher uma seção e `Enter` para abrir.
 No campo de busca, `Enter` abre o primeiro resultado. `Esc` limpa a busca e volta ao menu.
 A paleta de comandos também encontra guias pelo título, categoria ou palavra-chave.
