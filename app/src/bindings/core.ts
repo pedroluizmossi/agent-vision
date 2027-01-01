@@ -3222,6 +3222,15 @@ export type PullWords = { title: string, body: string, };
 export type QuestionState = "open" | "answered" | "cancelled" | "ignored";
 
 /**
+ * A resposta que uma mensagem da fila leva e o agent ainda não leu. O texto da mensagem tem mais: a pergunta e, às vezes, uma nota do daemon.
+ */
+export type QueuedAnswer = { number: number, 
+/**
+ * Como a pergunta a guarda, cortado se for longo.
+ */
+text: string, };
+
+/**
  * Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).
  */
 export type QueuedMessage = { id: string, text: string, attachments?: Array<Attachment>, 
@@ -3257,7 +3266,7 @@ remote?: boolean,
 /**
  * A pergunta do agent que ela responde ([`crate::questions`]). Tirada da fila sem ser entregue, a pergunta reabre.
  */
-answers?: number, };
+answers?: QueuedAnswer, };
 
 /**
  * Uma execução recente de um bot, só o que a lista mostra.

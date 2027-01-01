@@ -81,7 +81,8 @@ const SHARES: &str = "(veja `av machine shares`)";
 
 /// O último turno de `task` nem abriu a CLI, porque a liberação saiu antes: não é uma falha do trabalho.
 pub(crate) fn refused_turn(task: &Task) -> bool {
-    task.status == TaskStatus::Failed && task.summary.as_deref().is_some_and(|summary| summary.ends_with(SHARES))
+    // A mensagem recusada voltou para a fila: sem nenhuma do central nela, o texto é do próprio trabalho.
+    task.status == TaskStatus::Failed && task.queue.iter().any(|q| q.remote) && task.summary.as_deref().is_some_and(|summary| summary.ends_with(SHARES))
 }
 
 /// Uma linha de `remote_inbox`.

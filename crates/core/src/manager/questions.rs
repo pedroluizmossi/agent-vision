@@ -75,7 +75,7 @@ impl Manager {
             return Vec::new();
         }
         let waits = |q: &&AgentQuestion| {
-            q.state == QuestionState::Answered && task.queue.iter().any(|m| m.remote && m.answers == Some(q.number))
+            q.state == QuestionState::Answered && task.queue.iter().any(|m| m.remote && m.answers.as_ref().is_some_and(|a| a.number == q.number))
         };
         task.questions.iter().filter(waits).map(|q| q.number).collect()
     }
@@ -128,7 +128,8 @@ impl Manager {
         change(&mut question).map_err(ManagerError::Invalid)?;
         let saved = question.clone();
         self.change_questions(id, |task| {
-            if let Some(slot) = task.questions.iter_mut().find(|q| q.number == number) {
+            // [`Manager::answer_entered`] não usa `claims`, e a resposta que o agent leu vale mais.
+            if let Some(slot) = task.questions.iter_mut().find(|q| q.number == number && q.is_open()) {
                 *slot = saved;
             }
         })?;
@@ -179,7 +180,7 @@ impl Manager {
             }
         }
         let mut task = self.change_questions(id, |task| {
-            if let Some(slot) = task.questions.iter_mut().find(|q| q.number == number) {
+            if let Some(slot) = task.questions.iter_mut().find(|q| q.number == number && q.is_open()) {
                 *slot = question;
             }
             if task.status.is_idle() && task.asking && !task.still_asks(task.summary.as_deref()) {
@@ -250,7 +251,10 @@ impl Manager {
         let wanted = |q: &AgentQuestion| number.is_none_or(|n| n == q.number);
         let held = self.held_answers(&task);
         let read: Vec<Uuid> = task.questions.iter().filter(|q| wanted(q) && unread(&task, q) && !held.contains(&q.number)).filter_map(|q| q.message).collect();
-        if !read.is_empty() {
+        // A que leva mais do que a ferramenta mostra continua na fila, mas a resposta já foi lida: tirá-la de lá não reabre a pergunta.
+        let seen: Vec<u32> = task.questions.iter().filter(|q| wanted(q) && !q.is_open() && !held.contains(&q.number)).map(|q| q.number).collect();
+        let answers_seen = |m: &QueuedMessage| m.answers.as_ref().is_some_and(|a| seen.contains(&a.number));
+        if !read.is_empty() || task.queue.iter().any(answers_seen) {
             // Sem isto, nada na conversa diria que não foi o usuário quem respondeu.
             let authored: Vec<EventKind> = task.queue.iter().filter(|q| read.contains(&q.id) && q.author.is_some()).map(|q| EventKind::UserMessage {
                 text: q.text.clone(), attachments: Vec::new(), message_id: None, from: q.from, author: q.author.clone(), by_tool: true,
@@ -260,6 +264,7 @@ impl Manager {
                 // A resposta entra no turno agora, como uma mensagem.
                 task.asked_by_user &= task.queue.iter().all(|q| q.from_user || !read.contains(&q.id));
                 task.queue.retain(|q| !read.contains(&q.id));
+                task.queue.iter_mut().filter(|m| answers_seen(m)).for_each(|m| m.answers = None);
             })?;
             if !authored.is_empty() {
                 self.inner.read_answers.lock().unwrap().entry(id).or_default().extend(authored);
@@ -277,11 +282,10 @@ impl Manager {
     /// O agent leu no meio do turno a mensagem `item`. Se ela leva uma resposta que o usuário tirou da fila tarde demais, a pergunta que
     /// reabriu fecha com ela.
     pub(super) fn answer_entered(&self, id: Uuid, item: &QueuedMessage) {
-        let Some(number) = item.answers else { return };
+        let Some(answer) = &item.answers else { return };
         let closed = self.inner.store.update_task(id, |task| {
-            let Some(question) = task.questions.iter_mut().find(|q| q.number == number && q.is_open()) else { return false };
-            let text = item.text.strip_prefix(&answer_opening(number, &question.text)).unwrap_or(&item.text);
-            question.answered(text);
+            let Some(question) = task.questions.iter_mut().find(|q| q.number == answer.number && q.is_open()) else { return false };
+            question.answered(&answer.text);
             question.author = item.author.clone();
             true
         });
@@ -317,7 +321,16 @@ impl Manager {
         };
         // Até a resposta, este turno só espera o usuário: não segura o computador acordado.
         let _awaiting = self.inner.awake.awaiting_user(id);
-        while off_runtime(|| closed(&task)).is_empty() {
+        let read = loop {
+            let mut read = Vec::new();
+            for number in off_runtime(|| closed(&task)) {
+                read.extend(off_runtime(|| self.read_questions(id, Some(number)))?);
+            }
+            // O usuário pode tirar a resposta da fila antes desta leitura: a pergunta reabriu, e a espera continua.
+            read.retain(|q| !q.is_open());
+            if !read.is_empty() {
+                break read;
+            }
             if matches!(task.status, TaskStatus::Cancelled | TaskStatus::Failed) || task.closed_at.is_some() {
                 return Ok((QuestionWait::StillOpen, Vec::new()));
             }
@@ -336,11 +349,7 @@ impl Manager {
                 return Ok((QuestionWait::StillOpen, Vec::new()));
             }
             task = off_runtime(|| self.get_task(id))?;
-        }
-        let mut read = Vec::new();
-        for number in off_runtime(|| closed(&task)) {
-            read.extend(off_runtime(|| self.read_questions(id, Some(number)))?);
-        }
+        };
         let any = |state| read.iter().any(|q| q.state == state);
         let outcome = if any(QuestionState::Answered) {
             QuestionWait::Answered

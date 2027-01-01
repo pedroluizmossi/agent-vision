@@ -799,7 +799,7 @@ impl Manager {
             return self.send_locked(id, text, MessageOptions { attachments, effort, from_user, author, action, remote, closes, ..Default::default() }, TurnOrigin::User);
         }
         let at_turn_end = enter_turn && task.status == TaskStatus::Running && !self.live_open_for(id);
-        let answers = closes.as_ref().map(|closing| closing.number);
+        let answers = closes.as_ref().map(crate::questions::Closing::queued);
         let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, effort, from_user, created_at: Utc::now(), at_turn_end, enter_turn, from, author, remote, answers };
         let (task, _) = self
             .inner
@@ -899,7 +899,8 @@ impl Manager {
                 // O painel volta a valer: a resposta dele nunca saiu.
                 task.panel_answers.retain(|a| a.message != Some(item));
                 // `message` acha a da fila gravada antes de existir `answers`.
-                let answered = |q: &&mut AgentQuestion| q.state == QuestionState::Answered && (answers == Some(q.number) || q.message == Some(item));
+                let number = answers.map(|a| a.number);
+                let answered = |q: &&mut AgentQuestion| q.state == QuestionState::Answered && (number == Some(q.number) || q.message == Some(item));
                 if let Some(question) = task.questions.iter_mut().find(answered) {
                     question.reopen();
                 }
@@ -1210,7 +1211,9 @@ mod tests {
         task.questions.push(AgentQuestion::new(1, asked).unwrap());
         mgr.inner.store.save_task(&task).unwrap();
         let answer = |text: &str| crate::questions::QuestionAnswer { option: None, text: Some(text.into()) };
-        let item = mgr.answer_question(task.id, 1, &answer("esta")).unwrap().queue.remove(0);
+        // Com a nota do daemon, que não é parte da resposta.
+        let options = MessageOptions { note: Some("<nota>".into()), ..Default::default() };
+        let item = mgr.answer_question_with(task.id, 1, &answer("esta"), options).unwrap().queue.remove(0);
         assert!(mgr.unqueue_message(task.id, item.id).unwrap().questions[0].is_open());
         mgr.answer_entered(task.id, &item);
         let kept = || mgr.get_task(task.id).unwrap().questions.remove(0).answer;
@@ -1222,6 +1225,35 @@ mod tests {
         mgr.answer_question(task.id, 1, &answer("nova")).unwrap();
         mgr.answer_entered(task.id, &item);
         assert_eq!(kept().as_deref(), Some("nova"));
+    }
+
+    #[test]
+    fn a_mensagem_recusada_so_volta_como_resposta_se_leva_a_que_fechou_a_pergunta() {
+        let mgr = Manager::with_limits(crate::store::Store::in_memory().unwrap(), Default::default(), Default::default()).unwrap();
+        let mut task: Task = serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(), "agent": "claude_code", "prompt": "p", "cwd": "/tmp", "status": "running",
+            "created_at": "2027-01-01T10:00:00Z", "started_at": null, "finished_at": null, "exit_code": null,
+            "session_id": "s", "cost_usd": null, "summary": null, "retry_of": null,
+        }))
+        .unwrap();
+        let asked = crate::questions::QuestionInput { text: "Qual?".into(), ..Default::default() };
+        let mut question = AgentQuestion::new(1, asked).unwrap();
+        question.answered("esta");
+        task.questions.push(question);
+        mgr.inner.store.save_task(&task).unwrap();
+        for (said, whole, linked) in [("outra coisa", false, false), ("esta\n\n<nota>", false, true), ("esta", true, true)] {
+            let turn = Turn {
+                prompt: format!("{}{said}", super::super::questions::answer_opening(1, "Qual?")), resume: None, fork: false, message_id: None,
+                orchestration: None, attachments: Vec::new(), author: None, deliveries: Vec::new(), notes: Vec::new(), watches: Vec::new(), panel: None,
+                code_mode: false, subtask: false, asks_user: false, images_dir: None, rules_dir: None,
+            };
+            assert!(mgr.requeue_refused(task.id, &turn));
+            let now = mgr.get_task(task.id).unwrap();
+            assert_eq!(now.queue[0].answers.as_ref().map(|a| (a.number, a.text.as_str())), linked.then_some((1, "esta")), "{said}");
+            assert_eq!(now.questions[0].message, whole.then_some(now.queue[0].id), "{said}");
+            assert_eq!(mgr.unqueue_message(task.id, now.queue[0].id).unwrap().questions[0].is_open(), linked, "{said}");
+            mgr.inner.store.update_task(task.id, |t| t.questions[0].answered("esta")).unwrap();
+        }
     }
 
     #[test]

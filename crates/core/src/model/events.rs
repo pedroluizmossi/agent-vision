@@ -676,7 +676,16 @@ pub struct QueuedMessage {
     /// A pergunta do agent que ela responde ([`crate::questions`]). Tirada da fila sem ser entregue, a pergunta reabre.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub answers: Option<u32>,
+    pub answers: Option<QueuedAnswer>,
+}
+
+/// A resposta que uma mensagem da fila leva e o agent ainda não leu. O texto da mensagem tem mais: a pergunta e, às vezes, uma nota do daemon.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct QueuedAnswer {
+    pub number: u32,
+    /// Como a pergunta a guarda, cortado se for longo.
+    pub text: String,
 }
 
 /// Quem escreveu uma mensagem em nome do usuário (ADR 0114). **Só diz a autoria:** entrega, alcance e aprovação não a leem.

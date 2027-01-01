@@ -43,8 +43,8 @@ use super::{Manager, ManagerError, MessageOptions, PermissionAnswer, Result, Sub
 use crate::adapters::Turn;
 use crate::git;
 use crate::machines::Central;
-use crate::model::{Autonomy, BusMessage, EventKind, ModelInfo, QueuedMessage, Task, TaskEvent, TaskSpec, WorktreeState};
-use crate::questions::{AgentQuestion, QuestionAnswer, QuestionState};
+use crate::model::{Autonomy, BusMessage, EventKind, ModelInfo, QueuedAnswer, QueuedMessage, Task, TaskEvent, TaskSpec, WorktreeState};
+use crate::questions::{QuestionAnswer, QuestionState};
 use crate::remote::{
     ActParams, Catalog, CatalogAccount, CatalogAgent, CatalogModel, CatalogPreset, CreateParams, EventsParams, EventsReply, MAX_TEXT, ProjectGrant,
     RemoteAction, RemotePermission, RemoteReview, RemoteSpec, SharedProject, SyncParams, SyncReply, SyncedTask, TaskReply, code, text_fits,
@@ -277,10 +277,20 @@ impl Manager {
     /// gravar.
     pub(super) fn requeue_refused(&self, id: Uuid, turn: &Turn) -> bool {
         let back = self.inner.store.update_task(id, |task| {
-            let answered = |q: &&AgentQuestion| q.state == QuestionState::Answered && turn.prompt.starts_with(&answer_opening(q.number, &q.text));
-            let answers = task.questions.iter().find(answered).map(|q| q.number);
+            let id = Uuid::new_v4();
+            let answers = task.questions.iter_mut().filter(|q| q.state == QuestionState::Answered).find_map(|q| {
+                let text = q.answer.clone()?;
+                let said = turn.prompt.strip_prefix(&answer_opening(q.number, &q.text))?;
+                // Só a resposta que fechou a pergunta: outra mensagem pode começar igual.
+                if !said.starts_with(text.strip_suffix('…').unwrap_or(&text)) {
+                    return None;
+                }
+                // Inteira na pergunta, ela sai da fila quando o agent a lê por lá.
+                q.message = (said == text && turn.attachments.is_empty()).then_some(id);
+                Some(QueuedAnswer { number: q.number, text })
+            });
             let item = QueuedMessage {
-                id: Uuid::new_v4(), text: turn.prompt.clone(), attachments: turn.attachments.clone(), effort: None, from_user: true,
+                id, text: turn.prompt.clone(), attachments: turn.attachments.clone(), effort: None, from_user: true,
                 created_at: chrono::Utc::now(), at_turn_end: false, enter_turn: false, from: None, author: turn.author.clone(), remote: true, answers,
             };
             task.queue.insert(0, item);

@@ -236,6 +236,11 @@ pub struct Closing {
 }
 
 impl Closing {
+    /// O que a mensagem da fila guarda dela.
+    pub(crate) fn queued(&self) -> crate::model::QueuedAnswer {
+        crate::model::QueuedAnswer { number: self.number, text: cut(&self.text, MAX_ANSWER) }
+    }
+
     /// `message`: a da fila, se a resposta não saiu na hora.
     pub(crate) fn apply(&self, questions: &mut [AgentQuestion], message: Option<Uuid>) {
         if let Some(question) = questions.iter_mut().find(|q| q.number == self.number) {

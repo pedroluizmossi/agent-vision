@@ -152,6 +152,9 @@ async fn resposta_com_nota_do_daemon_fica_na_fila_mesmo_depois_de_lida() {
     call(&s, task.id, "question_wait", json!({ "id": 1 })).await.unwrap();
     let queue = s.mgr.get_task(task.id).unwrap().queue;
     assert!(queue.len() == 1 && queue[0].text.starts_with("Resposta à pergunta #1") && queue[0].text.ends_with("\n\n<nota>"), "{queue:?}");
+    // Tirar o resto da fila não desfaz o que o agent já leu.
+    let after = s.mgr.unqueue_message(task.id, queue[0].id).unwrap();
+    assert_eq!((after.questions[0].is_open(), after.questions[0].answer.is_some()), (false, true), "{:?}", after.questions);
     s.go("Resposta");
     s.go("pai");
 }
