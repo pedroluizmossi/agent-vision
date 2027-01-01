@@ -366,6 +366,11 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     let bot_pr_watch = bots::spawn_watch(manager.clone(), config.bot_pr_watch_secs);
     let pull_watch = task_pulls::spawn_watch(manager.clone(), config.task_pr_watch_secs, state.presence.clone());
     let scheduler = scheduler::spawn(manager.clone(), config.schedules);
+    let delivered = tokio::spawn(av_core::origin::scope(
+        av_core::plugin_usage::UsageOrigin::Watch,
+        manager.clone().run_delivered(UPKEEP_FIRST, DELIVERED_EVERY),
+    ));
+    let build_cleanup = spawn_build_cleanup(manager.clone());
     let stage = state.stage.clone();
     let work_sync = routes::work_sync::spawn(state);
     // Ao receber o sinal, para os serviços, os plugins e as CLIs das tarefas pelo grupo de processos
@@ -388,7 +393,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         let _ = work_sync.await;
         follow_tasks.abort();
         let _ = follow_tasks.await;
-        for watch in [work_watch, bot_pr_watch, pull_watch, scheduler, Some(task_failures), Some(watches), Some(limit_resumes), Some(awake), Some(command_results), Some(command_news)].into_iter().flatten() {
+        for watch in [work_watch, bot_pr_watch, pull_watch, scheduler, Some(task_failures), Some(watches), Some(limit_resumes), Some(awake), Some(command_results), Some(command_news), Some(delivered), Some(build_cleanup)].into_iter().flatten() {
             watch.abort();
             let _ = watch.await;
         }
@@ -510,6 +515,36 @@ fn spawn_history_retention(manager: Manager) {
             tokio::time::sleep(std::time::Duration::from_secs(24 * 60 * 60)).await;
         }
     });
+}
+
+/// Quanto as passadas que apagam worktree e build esperam depois da subida: o que o daemon religa vem antes.
+const UPKEEP_FIRST: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+const DELIVERED_EVERY: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// Apaga o build das worktrees paradas, de hora em hora (`Manager::apply_build_cleanup`). Esvazia já na subida a lixeira que uma
+/// limpeza interrompida deixou.
+fn spawn_build_cleanup(manager: Manager) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let emptying = manager.clone();
+        match tokio::task::spawn_blocking(move || emptying.empty_build_trash()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => tracing::warn!("a lixeira do build não esvaziou: {e}"),
+            Err(e) => tracing::warn!("esvaziar a lixeira do build foi interrompido: {e}"),
+        }
+        tokio::time::sleep(UPKEEP_FIRST).await;
+        loop {
+            let cleaning = manager.clone();
+            match tokio::task::spawn_blocking(move || cleaning.apply_build_cleanup()).await {
+                Ok(Ok(Some(report))) if report.tasks > 0 => {
+                    tracing::info!("build das worktrees paradas: {} tarefa(s), {} bytes", report.tasks, report.bytes)
+                }
+                Ok(Ok(_)) => {}
+                Ok(Err(e)) => tracing::warn!("limpar o build das worktrees paradas falhou: {e}"),
+                Err(e) => tracing::warn!("limpar o build das worktrees paradas foi interrompido: {e}"),
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(60 * 60)).await;
+        }
+    })
 }
 
 /// Retenção do feed de mudanças (`Manager::trim_changes`) ao subir e depois a cada hora. Não depende
@@ -717,6 +752,12 @@ pub(crate) fn router_parts(
     };
     // O assistente opera os serviços pelo core, e quem os roda é o daemon.
     state.manager.set_service_runner(std::sync::Arc::new(service_tools::UserServices(state.services.downgrade())));
+    // Antes de apagar algo de uma worktree, o core pergunta se alguém roda nela.
+    let (services, terminals) = (state.services.downgrade(), state.terminals.clone());
+    state.manager.set_folder_watch(move |dir| {
+        let real = av_core::paths::canonicalize(std::path::Path::new(dir)).map(|p| p.display().to_string()).unwrap_or_else(|_| dir.to_owned());
+        [dir, &real].into_iter().any(|dir| terminals.runs_in(dir) || services.upgrade().is_none_or(|s| s.runs_in(dir)))
+    });
     // Os fatos que faltam ao core para dizer o que não está bem.
     state.manager.set_problem_host(problem_facts::DaemonFacts::new(&state));
     let origins: Vec<HeaderValue> = config

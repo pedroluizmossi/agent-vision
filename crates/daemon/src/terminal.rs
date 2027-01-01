@@ -768,6 +768,15 @@ impl Terminals {
         self.inner.lock().unwrap().get(&id).cloned()
     }
 
+    /// Algum terminal com processo está em `dir` ou abaixo: pela pasta em que abriu ou, no Linux, pela de agora.
+    pub(crate) fn runs_in(&self, dir: &str) -> bool {
+        let inside = |cwd: &str| av_core::paths::is_within(cwd, dir);
+        self.inner.lock().unwrap().values().filter(|term| term.pty.exit_code().is_none()).any(|term| {
+            let now = term.pty.pid().and_then(|pid| std::fs::read_link(format!("/proc/{pid}/cwd")).ok());
+            inside(&term.cwd) || now.is_some_and(|cwd| inside(&cwd.display().to_string()))
+        })
+    }
+
     /// Encerra o processo (se ainda roda) e esquece o terminal.
     pub fn close(&self, id: Uuid) -> bool {
         let Some(term) = self.inner.lock().unwrap().remove(&id) else {
@@ -1018,6 +1027,30 @@ printf 'recebi:%s\n' "$line"
             assert!(std::time::Instant::now() < deadline, "terminal não encerrou");
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pasta_de_um_terminal_aberto_conta_como_em_uso_tambem_depois_de_um_cd() {
+        let (opened, moved) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let path = |dir: &tempfile::TempDir| av_core::paths::canonicalize(dir.path()).unwrap().display().to_string();
+        let (opened_path, moved_path) = (path(&opened), path(&moved));
+        let terms = Terminals::default();
+        let info = terms.spawn("/bin/sh".into(), TerminalSpec {
+            agent: None, cwd: opened_path.clone(), session_id: None, cols: 80, rows: 24, config_dir: None, task_id: None,
+            extra_args: Vec::new(), extra_env: Vec::new(),
+        }).unwrap();
+        assert!(terms.runs_in(&opened_path) && !terms.runs_in(&moved_path));
+        if cfg!(target_os = "linux") {
+            terms.get(info.id).unwrap().pty.write(format!("cd '{moved_path}'\n").as_bytes()).unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while !terms.runs_in(&moved_path) {
+                assert!(std::time::Instant::now() < deadline, "a pasta nova não apareceu");
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
+        terms.close(info.id);
+        assert!(!terms.runs_in(&opened_path) && !terms.runs_in(&moved_path));
     }
 
     #[test]

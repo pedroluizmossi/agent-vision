@@ -3,7 +3,7 @@
 //!
 //! Um `impl Manager` por assunto: `runner` (o `Runner`: esperas, execução da CLI, eventos e fim do
 //! turno), `live` (o processo vivo do Claude Code, ADR 0028), `tasks` (ciclo de vida),`task_data` (consulta e manutenção), `delegation`, `projects` (e
-//! worktrees), `presets`, `services` (configurações da janela Serviços), `accounts`, `sessions` (indexação e comms), `limits`,
+//! worktrees), `delivered` e `build_cleanup` (as worktrees que o daemon encerra ou limpa sozinho, ADR 0121), `presets`, `services` (configurações da janela Serviços), `accounts`, `sessions` (indexação e comms), `limits`,
 //! `awake` (o computador não dorme com um agent trabalhando), `login` (login das CLIs, a pedido), `problems` (o que não está bem, ADR 0110), `settings`,
 //! `subtask_limits` (os limites de subtarefas que o usuário
 //! muda) e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
@@ -99,6 +99,7 @@ mod avatars;
 pub mod awake;
 mod bots;
 mod browse;
+mod build_cleanup;
 mod chat;
 mod cli_subagents;
 mod code_mode;
@@ -107,6 +108,7 @@ mod api_tokens;
 mod compaction;
 mod connections;
 mod delegation;
+mod delivered;
 mod deliveries;
 mod bot_registry;
 pub mod hub;
@@ -318,6 +320,8 @@ pub struct ServiceTransition {
 
 type DefaultPlugins = dyn Fn(Option<Uuid>) -> Vec<String> + Send + Sync;
 
+type FolderInUse = dyn Fn(&str) -> bool + Send + Sync;
+
 struct Inner {
     service_transitions: broadcast::Sender<ServiceTransition>,
     default_plugins: OnceLock<Arc<DefaultPlugins>>,
@@ -380,6 +384,12 @@ struct Inner {
     problems: problems::State,
     /// Quem roda os serviços: o daemon.
     service_runner: OnceLock<Arc<dyn ServiceRunner>>,
+    /// Um serviço ou um terminal roda na pasta ([`Manager::set_folder_watch`]).
+    folder_in_use: OnceLock<Box<FolderInUse>>,
+    /// O que já foi conferido das worktrees entregues ([`delivered`]).
+    delivered: Mutex<delivered::Checks>,
+    /// Uma limpeza de build por vez ([`build_cleanup`]).
+    cleaning_builds: Mutex<()>,
     /// Status de repositórios grandes demora; várias janelas pedem o mesmo projeto.
     git: TtlCache<Uuid, Option<crate::GitInfo>>,
     /// Quem atende as capacidades (issues, PRs, CI...): os plugins, que o daemon registra.
@@ -902,6 +912,9 @@ impl Manager {
                 versions: TtlCache::new(MODELS_TTL),
                 problems: Default::default(),
                 service_runner: OnceLock::new(),
+                folder_in_use: OnceLock::new(),
+                delivered: Mutex::default(),
+                cleaning_builds: Mutex::default(),
                 git: TtlCache::new(GIT_TTL),
                 integrations: Arc::new(Integrations::new(providers.clone())),
                 providers,
