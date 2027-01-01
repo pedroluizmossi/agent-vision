@@ -1116,7 +1116,7 @@ mod win {
         startup.StartupInfo.hStdOutput = nul.0;
         startup.StartupInfo.hStdError = stderr.0;
         startup.lpAttributeList = inherited.as_ptr();
-        let open = |extra: u32| {
+        let open = |extra: u32| -> io::Result<Detached> {
             // O `CreateProcessW` pode escrever na linha de comando.
             let mut line = command_line(std::iter::once(cmd.get_program()).chain(cmd.get_args()))?;
             // SAFETY: todo ponteiro é de memória que vive até o fim da chamada, e os textos terminam em zero.
