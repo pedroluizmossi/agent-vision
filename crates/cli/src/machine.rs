@@ -48,11 +48,11 @@ pub enum MachineAction {
     /// Na outra máquina: deixa o central criar tarefas num projeto daqui, ler a conversa delas, cancelar e apagar. O resto vai em `--allow`.
     /// Repetir troca o que estava liberado do projeto.
     Share {
-        /// Nome, id ou pasta do projeto (`.` é a pasta atual).
+        /// Nome, id ou pasta do projeto (`.` é a pasta atual). A pasta que ainda não é projeto é cadastrada.
         #[arg(value_name = "PROJETO")]
         project: String,
         /// O que mais o central pode fazer: `talk` (mandar mensagem e responder perguntas), `review` (ver o diff), `worktree` (mesclar e
-        /// descartar) e `publish` (abrir o pull request com o login deste computador).
+        /// descartar, e apagar tarefa com a worktree aberta) e `publish` (abrir o pull request com o login deste computador).
         #[arg(long, value_enum, value_delimiter = ',', value_name = "PERMISSÕES", hide_possible_values = true)]
         allow: Vec<Allow>,
         /// Aceita tarefas em acesso total: o agent roda com a conta que abriu o daemon, sem sandbox, e alcança o que ela alcança. Sem isto, só
@@ -134,7 +134,8 @@ fn shares_text(shares: &Shares) -> String {
 
 /// O que quem libera precisa saber, na hora em que libera.
 fn share_warning(full: bool) -> String {
-    let mut text = "A conversa dessas tarefas vai para o central como está, com os caminhos e as saídas que aparecerem nela.\n\
+    let mut text = "O central recebe os caminhos das pastas do projeto e da worktree das tarefas que ele pedir.\n\
+                    A conversa dessas tarefas vai para ele como está, com os caminhos e as saídas que aparecerem nela.\n\
                     Só leitura impede o agent de escrever, mas ele ainda pode ler fora da pasta do projeto."
         .to_owned();
     if full {
@@ -148,6 +149,23 @@ async fn project(client: &Client, query: &str) -> anyhow::Result<(Uuid, String)>
     let cwd = std::env::current_dir()?;
     let found = args::find_project(&projects, query, &cwd.to_string_lossy())?;
     Ok((found.id, found.name.clone()))
+}
+
+/// O projeto a liberar. Uma pasta que ainda não é projeto é cadastrada: sem tela, não há outro jeito de cadastrar a que já existe.
+async fn project_to_share(client: &Client, query: &str) -> anyhow::Result<(Uuid, String)> {
+    let projects = client.projects().await?;
+    let cwd = std::env::current_dir()?;
+    let dir = match args::project_or_folder(&projects, query, &cwd.to_string_lossy())? {
+        args::ProjectTarget::Known(found) => return Ok((found.id, found.name.clone())),
+        args::ProjectTarget::Folder(dir) => dir,
+    };
+    // Fora de um central, liberar falharia depois de a pasta já estar cadastrada.
+    if client.machine_grants().await?["central"].is_null() {
+        anyhow::bail!("este computador não está em nenhum central; entre num com `av machine join` antes de liberar um projeto");
+    }
+    let added = client.add_project(&dir.display().to_string()).await?;
+    eprintln!("pasta cadastrada como o projeto {}: {}", added.name, added.path);
+    Ok((added.id, added.name))
 }
 
 #[derive(Debug, Deserialize)]
@@ -375,7 +393,7 @@ pub async fn run(client: &Client, action: MachineAction, json: bool) -> anyhow::
             eprintln!("este computador saiu do central; lá, apague-o da lista com `av machine remove`");
         }
         MachineAction::Share { project: query, allow, full } => {
-            let (id, name) = project(client, &query).await?;
+            let (id, name) = project_to_share(client, &query).await?;
             let permissions: Vec<RemotePermission> = allow.into_iter().map(Into::into).collect();
             let grant = client.machine_share(id, &permissions, full).await?;
             if json {
@@ -457,7 +475,58 @@ mod tests {
             "liberado para casa:\n  api   acesso total · criar, ler, cancelar e apagar · conversar · publicar o pull request\n  \
              site  só leitura · criar, ler, cancelar e apagar\n"
         );
+        assert!(share_warning(false).contains("caminhos das pastas do projeto e da worktree"));
         assert!(share_warning(true).contains("sem sandbox") && !share_warning(false).contains("sem sandbox"));
+    }
+
+    #[tokio::test]
+    async fn liberar_uma_pasta_cadastra_a_que_falta_e_so_num_central() {
+        use std::sync::{Arc, Mutex};
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("site novo");
+        std::fs::create_dir(&folder).unwrap();
+        // As pastas cadastradas, e se este computador está num central.
+        let (added, joined) = (Arc::new(Mutex::new(Vec::<String>::new())), Arc::new(Mutex::new(false)));
+        let project = |path: &str| {
+            json!({ "id": Uuid::nil(), "name": "site novo", "path": path, "created_at": "2027-01-01T10:00:00Z", "instructions": "", "defaults": {} })
+        };
+        let (list, post, central) = (added.clone(), added.clone(), joined.clone());
+        let app = Router::new()
+            .route("/api/health", get(|| async { Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") })) }))
+            .route(
+                "/api/projects",
+                get(move || async move { Json(list.lock().unwrap().iter().map(|path| project(path)).collect::<Vec<_>>()) }).post(
+                    move |Json(body): Json<Value>| async move {
+                        let path = body["path"].as_str().unwrap().to_owned();
+                        post.lock().unwrap().push(path.clone());
+                        (StatusCode::CREATED, Json(project(&path)))
+                    },
+                ),
+            )
+            .route(
+                "/api/machine-grants",
+                get(move || async move {
+                    let central = central.lock().unwrap().then(|| json!({ "id": Uuid::nil(), "name": "casa" }));
+                    Json(json!({ "central": central, "grants": [] }))
+                }),
+            )
+            .route(
+                "/api/machine-grants/{id}",
+                axum::routing::put(|| async { Json(json!({ "project_id": Uuid::nil(), "permissions": [], "full": false })) }),
+            );
+        let (client, server) = crate::client::tests::mock_client(app).await;
+        let share = async |path: &std::path::Path| {
+            run(&client, MachineAction::Share { project: path.display().to_string(), allow: Vec::new(), full: false }, false).await
+        };
+        assert!(share(&folder).await.unwrap_err().to_string().contains("av machine join"));
+        *joined.lock().unwrap() = true;
+        assert!(share(&dir.path().join("nada")).await.unwrap_err().to_string().contains("não existe"));
+        assert!(added.lock().unwrap().is_empty(), "nada foi cadastrado");
+        share(&folder).await.unwrap();
+        share(&folder).await.expect("já cadastrada");
+        let real = av_core::paths::canonicalize(&folder).unwrap().display().to_string();
+        assert_eq!(*added.lock().unwrap(), [real]);
+        server.abort();
     }
 
     #[test]

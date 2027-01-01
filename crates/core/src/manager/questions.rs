@@ -2,7 +2,10 @@
 //!
 //! - **Só a tarefa que fala com o usuário pergunta** ([`Manager::asks_user`]), e só nas próprias perguntas: quem chama é
 //!   provado pelo token da tarefa no MCP. **Nenhuma ferramenta responde**: responder é a rota do token mestre.
-//! - **A resposta é uma mensagem comum**: abre um turno na tarefa parada ou entra na fila da que está rodando.
+//! - **A resposta é uma mensagem comum**: abre um turno na tarefa parada ou entra na fila da que está rodando. A pergunta fecha na mesma
+//!   transação ([`Closing`]): não há resposta entregue com a pergunta aberta.
+//! - A resposta do central que perdeu a permissão de conversar fica na fila, e para o agent a pergunta continua aberta
+//!   ([`Manager::held_answers`]).
 //! - Se o agent a lê antes, por `question_status` ou `question_wait`, ela sai da fila, para não chegar duas vezes. A que
 //!   leva mais do que a ferramenta mostra (anexo, esforço, texto cortado) fica na fila. A do assistente ou de um bot lida
 //!   assim entra na conversa mesmo assim, com o autor, no meio do turno ([`Manager::take_read_answers`], ADR 0114).
@@ -21,7 +24,7 @@ use uuid::Uuid;
 use super::chat::{MessageOptions, TurnOrigin};
 use super::{Manager, ManagerError, Result};
 use crate::model::{BusMessage, EventKind, Task, TaskStatus, WaitReason};
-use crate::questions::{AgentQuestion, MAX_KEPT, MAX_OPEN, QuestionAnswer, QuestionInput, QuestionState};
+use crate::questions::{AgentQuestion, Closing, MAX_KEPT, MAX_OPEN, QuestionAnswer, QuestionInput, QuestionState};
 use crate::store::off_runtime;
 
 /// Espera máxima de `question_wait`: algumas CLIs cortam uma chamada de ferramenta em 60 s.
@@ -58,7 +61,24 @@ fn unread(task: &Task, question: &AgentQuestion) -> bool {
     question.message.is_some_and(|m| task.queue.iter().any(|q| q.id == m))
 }
 
+/// Como começa a mensagem que leva uma resposta.
+fn answer_prefix(number: u32) -> String {
+    format!("Resposta à pergunta #{number} (")
+}
+
 impl Manager {
+    /// As perguntas cuja resposta veio do central e não pode chegar ao agent agora (ADR 0126).
+    fn held_answers(&self, task: &Task) -> Vec<u32> {
+        let (_, held) = self.sendable(task);
+        if held.is_none() {
+            return Vec::new();
+        }
+        let waits = |q: &&AgentQuestion| {
+            q.state == QuestionState::Answered && task.queue.iter().any(|m| m.remote && m.text.starts_with(&answer_prefix(q.number)))
+        };
+        task.questions.iter().filter(waits).map(|q| q.number).collect()
+    }
+
     fn change_questions(&self, id: Uuid, change: impl FnOnce(&mut Task)) -> Result<Task> {
         let (task, _) = self
             .inner
@@ -188,8 +208,7 @@ impl Manager {
         }
     }
 
-    /// A resposta do usuário. A mensagem sai antes de a pergunta fechar: se ela não pode ser entregue (worktree
-    /// encerrada), a pergunta continua aberta e o erro volta.
+    /// A resposta do usuário. Se a mensagem não pode ser entregue (worktree encerrada), a pergunta continua aberta e o erro volta.
     pub fn answer_question(&self, id: Uuid, number: u32, answer: &QuestionAnswer) -> Result<Task> {
         self.answer_question_with(id, number, answer, MessageOptions::default())
     }
@@ -207,24 +226,16 @@ impl Manager {
             Err(_) if !options.attachments.is_empty() && answer.option.is_none() => "veja o anexo".to_owned(),
             text => text.map_err(ManagerError::Invalid)?,
         };
-        let author = options.author.clone();
         let extra = !options.attachments.is_empty() || options.effort.is_some() || options.note.is_some();
-        let prompt = options.with_note(format!("Resposta à pergunta #{number} (\"{}\"): {text}", question.text));
-        let sent = if before.status.is_idle() && !self.engaged(id) {
-            self.send_locked(id, prompt, options, TurnOrigin::User)?
+        let prompt = options.with_note(format!("{}\"{}\"): {text}", answer_prefix(number), question.text));
+        options.closes = Some(Closing { number, text, author: options.author.clone(), extra });
+        if before.status.is_idle() && !self.engaged(id) {
+            self.send_locked(id, prompt, options, TurnOrigin::User)
         } else if options.autonomy.is_some() || options.model.is_some() {
-            return Err(ManagerError::Busy(id));
+            Err(ManagerError::Busy(id))
         } else {
-            self.queue_locked(id, prompt, options)?
-        };
-        let message = sent.queue.iter().map(|q| q.id).find(|item| !before.queue.iter().any(|q| q.id == *item));
-        self.change_questions(id, |task| {
-            if let Some(question) = task.questions.iter_mut().find(|q| q.number == number) {
-                let whole = question.answered(&text);
-                question.author = author;
-                question.message = message.filter(|_| whole && !extra);
-            }
-        })
+            self.queue_locked(id, prompt, options)
+        }
     }
 
     /// As perguntas da tarefa para o agent (todas, ou só a `number`). As respostas que ainda esperavam na fila saem dela:
@@ -236,7 +247,8 @@ impl Manager {
             find(&task, number)?;
         }
         let wanted = |q: &AgentQuestion| number.is_none_or(|n| n == q.number);
-        let read: Vec<Uuid> = task.questions.iter().filter(|q| wanted(q) && unread(&task, q)).filter_map(|q| q.message).collect();
+        let held = self.held_answers(&task);
+        let read: Vec<Uuid> = task.questions.iter().filter(|q| wanted(q) && unread(&task, q) && !held.contains(&q.number)).filter_map(|q| q.message).collect();
         if !read.is_empty() {
             // Sem isto, nada na conversa diria que não foi o usuário quem respondeu.
             let authored: Vec<EventKind> = task.queue.iter().filter(|q| read.contains(&q.id) && q.author.is_some()).map(|q| EventKind::UserMessage {
@@ -252,7 +264,13 @@ impl Manager {
                 self.inner.read_answers.lock().unwrap().entry(id).or_default().extend(authored);
             }
         }
-        Ok(task.questions.into_iter().filter(wanted).collect())
+        let shown = |mut q: AgentQuestion| {
+            if held.contains(&q.number) {
+                (q.state, q.answer, q.author, q.message) = (QuestionState::Open, None, None, None);
+            }
+            q
+        };
+        Ok(task.questions.into_iter().filter(wanted).map(shown).collect())
     }
 
     /// As respostas de outro autor que o agent leu por uma ferramenta e ainda não estão no log. Quem as grava é quem numera os
@@ -275,11 +293,12 @@ impl Manager {
             return Ok((QuestionWait::NoOpen, Vec::new()));
         }
         let closed = |task: &Task| -> Vec<u32> {
-            task.questions.iter().filter(|q| watched.contains(&q.number) && !q.is_open()).map(|q| q.number).collect()
+            let held = self.held_answers(task);
+            task.questions.iter().filter(|q| watched.contains(&q.number) && !q.is_open() && !held.contains(&q.number)).map(|q| q.number).collect()
         };
         // Até a resposta, este turno só espera o usuário: não segura o computador acordado.
         let _awaiting = self.inner.awake.awaiting_user(id);
-        while closed(&task).is_empty() {
+        while off_runtime(|| closed(&task)).is_empty() {
             if matches!(task.status, TaskStatus::Cancelled | TaskStatus::Failed) || task.closed_at.is_some() {
                 return Ok((QuestionWait::StillOpen, Vec::new()));
             }
@@ -300,7 +319,7 @@ impl Manager {
             task = off_runtime(|| self.get_task(id))?;
         }
         let mut read = Vec::new();
-        for number in closed(&task) {
+        for number in off_runtime(|| closed(&task)) {
             read.extend(off_runtime(|| self.read_questions(id, Some(number)))?);
         }
         let any = |state| read.iter().any(|q| q.state == state);

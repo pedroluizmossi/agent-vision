@@ -3133,7 +3133,11 @@ from?: string,
 /**
  * Quem a escreveu, se não foi o usuário ([`MessageAuthor`]). Não decide nada: só diz de quem é o texto.
  */
-author?: MessageAuthor, };
+author?: MessageAuthor, 
+/**
+ * Veio do central que pediu a tarefa (ADR 0126): só sai com o projeto liberando a conversa na hora. Sem isso, fica na fila.
+ */
+remote?: boolean, };
 
 /**
  * Uma execução recente de um bot, só o que a lista mostra.
@@ -3288,6 +3292,10 @@ confirmed_at?: string,
  * A ligação com a máquina está de pé. Fora dela, o estado da cópia é o último conhecido, e não o atual.
  */
 online: boolean, 
+/**
+ * A máquina não mostra mais esta tarefa, porque o projeto dela deixou de ser liberado: o que está aqui é de `confirmed_at`.
+ */
+withheld: boolean, 
 /**
  * A máquina foi removida deste central: só dá para ler.
  */
@@ -3709,7 +3717,8 @@ api_equivalent_usd: number | null, plan: string | null, messages: number, tool_c
 export type SettingChange = { setting: TurnSetting, from: string | null, to: string | null, };
 
 /**
- * Um projeto liberado, como o central o vê: sem o caminho.
+ * Um projeto liberado, como o central o vê no catálogo. O caminho não vai aqui, e nenhum pedido o leva; o central só o recebe nas tarefas
+ * que pediu (a pasta do projeto e a da worktree), e para encurtar os caminhos da conversa.
  */
 export type SharedProject = { id: string, name: string, 
 /**

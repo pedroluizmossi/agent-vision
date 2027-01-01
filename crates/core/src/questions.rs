@@ -219,6 +219,27 @@ impl AgentQuestion {
     }
 }
 
+/// A resposta que fecha uma pergunta. Vai com a mensagem que a leva, para as duas ficarem gravadas juntas ou nenhuma.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Closing {
+    pub(crate) number: u32,
+    pub(crate) text: String,
+    pub(crate) author: Option<crate::model::MessageAuthor>,
+    /// A mensagem leva mais do que a pergunta guarda (anexo, esforço, nota).
+    pub(crate) extra: bool,
+}
+
+impl Closing {
+    /// `message`: a da fila, se a resposta não saiu na hora.
+    pub(crate) fn apply(&self, questions: &mut [AgentQuestion], message: Option<Uuid>) {
+        if let Some(question) = questions.iter_mut().find(|q| q.number == self.number) {
+            let whole = question.answered(&self.text);
+            question.author = self.author.clone();
+            question.message = message.filter(|_| whole && !self.extra);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

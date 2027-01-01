@@ -16,12 +16,17 @@
 //! - **Uma ação em andamento é uma só.** A repetição que chega enquanto ela roda espera e recebe o mesmo resultado, e ela vai até o fim mesmo
 //!   se a ligação cair.
 //! - **Uma recusa não fica gravada**: a mesma referência pode tentar de novo depois de o motivo sair.
+//! - **A mesma referência com outro corpo, ou noutra tarefa, é conflito antes de qualquer outra resposta**, também depois de a tarefa sair.
+//! - **O que não se desfaz é conferido de novo na hora** ([`Manager::inbox_allowed`]): publicar, mesclar, descartar e apagar perguntam pela
+//!   permissão logo antes do efeito, e não só ao chegar o pedido. Apagar uma worktree aberta é descartá-la, e pede a mesma permissão.
+//! - **O estado da tarefa só sai com o projeto liberado na hora da resposta** ([`Manager::inbox_reply`]). O que já foi feito fica registrado
+//!   como feito: a resposta é `denied`, diz isso, e a mesma referência devolve o resultado se o projeto for liberado de novo.
 //! - **A mensagem de um erro não leva caminho da máquina**, e uma falha interna só diz que houve uma.
 //! - **O que sai cabe na ligação**: texto grande é cortado, e nada some sem aviso.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Serialize, de::DeserializeOwned};
@@ -100,9 +105,27 @@ pub(super) fn start_error(e: anyhow::Error) -> ManagerError {
     }
 }
 
-fn denied_error(reason: String) -> ManagerError {
+pub(super) fn denied_error(reason: String) -> ManagerError {
     ManagerError::Refused(crate::model::DeliveryReason::Other, reason)
 }
+
+/// A conferência feita logo antes de um efeito que não se desfaz.
+pub(super) type Allowed = Arc<dyn Fn() -> Result<()> + Send + Sync>;
+
+/// Quem pede é o usuário desta máquina.
+pub(super) fn always() -> Allowed {
+    Arc::new(|| Ok(()))
+}
+
+/// A recusa que uma conferência no meio da ação deu, para ela sair como `denied`, e não como um erro da ação.
+type Stopped = Arc<Mutex<Option<Refusal>>>;
+
+const KNOWN_DENIED: &str = "a máquina já tinha aceitado este pedido, e a tarefa existe nela, mas o projeto não está mais liberado; libere-o nela \
+    com `av machine share` para voltar a acompanhá-la";
+const OPEN_WORKTREE: &str = "a tarefa, ou uma subtarefa dela, tem uma worktree aberta, e a máquina não libera descartá-la neste projeto; mude isso \
+    nela com `av machine share` e `--allow worktree`, ou apague a tarefa por lá";
+const DONE_DENIED: &str = "a ação foi feita na máquina, mas o projeto deixou de ser liberado, e o estado da tarefa não sai dela; libere-o nela \
+    com `av machine share` para voltar a acompanhá-la";
 
 /// Uma liberação com o nome do projeto, como a máquina a mostra.
 #[derive(Debug, Clone, Serialize)]
@@ -202,10 +225,6 @@ fn outgoing_event(mut event: TaskEvent) -> TaskEvent {
     })
 }
 
-fn reply(task: Task) -> TaskReply {
-    TaskReply { task_id: task.id, task: Some(outgoing(task)) }
-}
-
 /// Uma ação que pode rodar: a tarefa dela foi pedida por este central, e o projeto a libera.
 struct Admitted {
     row: InboxRow,
@@ -256,9 +275,9 @@ impl Manager {
         self.inner.grants_epoch.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    /// Recusa o turno de uma tarefa do central cujo projeto não o libera mais.
-    pub(super) fn check_remote_turn(&self, task: &Task) -> Result<()> {
-        self.inner.store.turn_denied(task)?.map_or(Ok(()), |reason| Err(denied_error(reason)))
+    /// Recusa o turno de uma tarefa do central cujo projeto não o libera mais. `message`: ele leva uma mensagem do central.
+    pub(super) fn check_remote_turn(&self, task: &Task, message: bool) -> Result<()> {
+        self.inner.store.turn_denied(task, message)?.map_or(Ok(()), |reason| Err(denied_error(reason)))
     }
 
     // ------------------------------------------------------------------------------- catálogo
@@ -343,7 +362,7 @@ impl Manager {
             match mgr.submit_inner_with(spec, None, None, None, options) {
                 Ok(task) => {
                     tracing::info!(task = %task.id, project = %params.spec.project_id, "máquinas: o central criou uma tarefa");
-                    Ok(reply(task))
+                    mgr.inbox_reply(central, task.id, KNOWN_DENIED)
                 }
                 // A chave única do banco parou a gravação: outra com a mesma referência já entrou, e vale a dela.
                 Err(e) => match mgr.inbox_known(central, &params, &hash)? {
@@ -373,8 +392,17 @@ impl Manager {
         if row.deleted {
             return Err(refuse(code::GONE, "a tarefa deste pedido foi apagada na máquina"));
         }
-        self.inbox_grant(central, row.project)?;
-        Ok(Some(reply(self.get_task(row.task_id)?)))
+        self.inbox_reply(central, row.task_id, KNOWN_DENIED).map(Some)
+    }
+
+    /// A tarefa como está agora, se o projeto segue liberado: os dois são lidos no mesmo instante. `denied`: o que dizer se ele não está.
+    fn inbox_reply(&self, central: Uuid, task: Uuid, denied: &str) -> Answer<TaskReply> {
+        let found = self.inner.store.inbox_entry(central, task).map_err(ManagerError::from)?;
+        let entry = found.ok_or_else(|| refuse(code::NOT_FOUND, "a tarefa não existe na máquina"))?;
+        if !entry.shared {
+            return Err(refuse(code::DENIED, denied));
+        }
+        Ok(TaskReply { task_id: task, task: entry.task.map(outgoing), rev: Some(entry.row.rev) })
     }
 
     fn inbox_grant(&self, central: Uuid, project: Uuid) -> Answer<ProjectGrant> {
@@ -511,7 +539,7 @@ impl Manager {
                 bytes += 40;
             } else {
                 let task = entry.task.filter(|_| !row.deleted).map(outgoing);
-                let item = SyncedTask { task_id: row.task_id, client_ref: row.client_ref, task, last_seq: entry.last_seq };
+                let item = SyncedTask { task_id: row.task_id, client_ref: row.client_ref, task, last_seq: entry.last_seq, rev: Some(row.rev) };
                 let this = size(&item);
                 if !out.tasks.is_empty() && bytes + this > PAGE {
                     out.more = true;
@@ -592,26 +620,30 @@ impl Manager {
 
     async fn inbox_act_now(&self, central: Uuid, params: ActParams) -> Answer<TaskReply> {
         let ActParams { task_id, action_id, action } = params;
-        let (mgr, needs, deletes) = (self.clone(), action.needs(), matches!(action, RemoteAction::Delete));
-        let admitted = detached(move || mgr.inbox_admit(central, task_id, needs)).await?;
-        if admitted.row.deleted {
-            return if deletes { Ok(TaskReply { task_id, task: None }) } else { Err(refuse(code::GONE, "a tarefa foi apagada na máquina")) };
-        }
         let claim = InboxAction { central, id: action_id, task: task_id, hash: digest(&(task_id, &action))? };
-        self.inbox_once(claim, action, admitted.grant).await?;
-        let mgr = self.clone();
-        detached(move || {
-            if deletes {
-                return Ok(TaskReply { task_id, task: None });
+        let (mgr, needs, deletes, asked) = (self.clone(), action.needs(), matches!(action, RemoteAction::Delete), claim.clone());
+        let admitted = detached(move || {
+            let known = mgr.inner.store.inbox_action(central, action_id).map_err(ManagerError::from)?;
+            if known.is_some_and(|row| row.hash != asked.hash) {
+                return Err(other_body());
             }
-            Ok(reply(mgr.get_task(task_id)?))
+            mgr.inbox_admit(central, task_id, needs)
         })
-        .await
+        .await?;
+        if admitted.row.deleted {
+            return if deletes { Ok(TaskReply { task_id, task: None, rev: Some(admitted.row.rev) }) } else { Err(refuse(code::GONE, "a tarefa foi apagada na máquina")) };
+        }
+        self.inbox_once(claim, action, admitted.grant).await?;
+        if deletes {
+            // Nada da tarefa vai nesta resposta.
+            return Ok(TaskReply { task_id, task: None, rev: None });
+        }
+        let mgr = self.clone();
+        detached(move || mgr.inbox_reply(central, task_id, DONE_DENIED)).await
     }
 
     /// Roda a ação, ou espera a mesma que já roda, ou reconhece a que já foi feita.
     async fn inbox_once(&self, claim: InboxAction, action: RemoteAction, grant: ProjectGrant) -> Answer<()> {
-        let other_body = || refuse(code::CONFLICT, "esta referência já foi usada com outra ação");
         let key = (claim.central, claim.id);
         let entered = {
             let mut running = self.inner.inbox_running.lock().unwrap_or_else(|p| p.into_inner());
@@ -665,6 +697,7 @@ impl Manager {
             Ok((now.turns, now.worktree.map(|w| w.state)))
         })
         .await?;
+        let (allowed, stopped) = self.inbox_allowed(claim.central, task, action.needs());
         let mgr = self.clone();
         let outcome = match action {
             RemoteAction::Permission { request_id, body } => match serde_json::from_value::<PermissionAnswer>(body) {
@@ -675,22 +708,39 @@ impl Manager {
             RemoteAction::Cancel if resumed.is_some_and(|before| before != turn) => Ok(()),
             RemoteAction::Cancel => detached(move || mgr.inbox_cancel(task)).await,
             RemoteAction::Merge if resumed.is_some() && worktree == Some(WorktreeState::Merged) => Ok(()),
-            RemoteAction::Merge => self.merge_worktree(task).await.map(drop).map_err(Refusal::from),
+            RemoteAction::Merge => self.merge_worktree_if(task, allowed).await.map(drop).map_err(Refusal::from),
             // Descartar uma entrega sem mudanças de um plano a encerra como integrada.
             RemoteAction::Discard if resumed.is_some() && worktree.is_some_and(|state| state != WorktreeState::Active) => Ok(()),
-            RemoteAction::Discard => self.discard_worktree(task).await.map(drop).map_err(Refusal::from),
+            RemoteAction::Discard => self.discard_worktree_if(task, allowed).await.map(drop).map_err(Refusal::from),
             RemoteAction::Publish { rebuild, title, body } => {
-                self.publish_task_with(task, rebuild, PullText { title, body }).await.map(drop).map_err(Refusal::from)
+                self.publish_task_if(task, rebuild, PullText { title, body }, &allowed).await.map(drop).map_err(Refusal::from)
             }
-            RemoteAction::Delete => self.inbox_delete(task).await,
+            RemoteAction::Delete => self.inbox_delete(claim.central, task).await,
             RemoteAction::Message { .. } | RemoteAction::Answer { .. } => unreachable!("gravadas acima"),
         };
+        // O texto é o do erro: ele diz o que já tinha saído quando a permissão faltou.
+        let refused = stopped.lock().unwrap_or_else(|p| p.into_inner()).take();
+        let outcome = outcome.map_err(|e| Refusal { code: refused.map_or(e.code, |refusal| refusal.code), ..e });
         let (mgr, done) = (self.clone(), outcome.is_ok());
         let kept = detached(move || Ok(mgr.inner.store.finish_inbox_action(&claim, done).map_err(ManagerError::from)?)).await;
         if let Err(e) = kept {
             tracing::warn!(%task, "máquinas: a ação do central foi feita, mas o registro dela não foi fechado: {e}");
         }
         outcome
+    }
+
+    /// A conferência que uma ação já começada repete logo antes do efeito. A recusa dela fica em [`Stopped`].
+    fn inbox_allowed(&self, central: Uuid, task: Uuid, needs: Option<RemotePermission>) -> (Allowed, Stopped) {
+        let (mgr, stopped) = (self.clone(), Stopped::default());
+        let refused = stopped.clone();
+        let allowed = move || {
+            mgr.inbox_admit(central, task, needs).map(drop).map_err(|refusal| {
+                let error = denied_error(refusal.message.clone());
+                *refused.lock().unwrap_or_else(|p| p.into_inner()) = Some(refusal);
+                error
+            })
+        };
+        (Arc::new(allowed), stopped)
     }
 
     /// Como o app manda a mensagem digitada: parada, abre um turno; rodando, espera a vez na fila.
@@ -720,12 +770,22 @@ impl Manager {
         }
     }
 
-    /// Apaga a tarefa. A que acabou de ser cancelada ainda fecha a CLI: espera um pouco por ela.
-    async fn inbox_delete(&self, id: Uuid) -> Answer<()> {
+    /// Apaga a tarefa. A que acabou de ser cancelada ainda fecha a CLI: espera um pouco por ela. Com uma worktree aberta, dela ou de uma
+    /// subtarefa, apagar é descartar o que só existe ali.
+    async fn inbox_delete(&self, central: Uuid, id: Uuid) -> Answer<()> {
         let deadline = tokio::time::Instant::now() + ENDING_WAIT;
         loop {
             let mgr = self.clone();
-            match blocking_op(move || mgr.delete_task(id)).await {
+            let (any, stopped) = self.inbox_allowed(central, id, None);
+            let (worktree, kept) = self.inbox_allowed(central, id, Some(RemotePermission::Worktree));
+            let deleted = blocking_op(move || mgr.delete_task_if(id, &|open| { any()?; if open { worktree() } else { Ok(()) } })).await;
+            if let Some(refusal) = stopped.lock().unwrap_or_else(|p| p.into_inner()).take() {
+                return Err(refusal);
+            }
+            if kept.lock().unwrap_or_else(|p| p.into_inner()).take().is_some() {
+                return Err(refuse(code::DENIED, OPEN_WORKTREE));
+            }
+            match deleted {
                 Ok(()) | Err(ManagerError::NotFound(_)) => return Ok(()),
                 Err(ManagerError::Busy(busy)) => {
                     let ending = !self.inner.running.lock().unwrap().contains_key(&busy);
@@ -738,6 +798,10 @@ impl Manager {
             }
         }
     }
+}
+
+fn other_body() -> Refusal {
+    refuse(code::CONFLICT, "esta referência já foi usada com outra ação")
 }
 
 /// A ação em andamento; sai da lista quando acaba, também num pânico.

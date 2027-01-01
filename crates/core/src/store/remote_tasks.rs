@@ -10,7 +10,11 @@
 //! - **Sem resposta, repete-se só para a mesma entrada e a mesma geração** ([`Store::remote_link_up`]). Fora disso o pedido vira `unsure`, e a
 //!   ação, uma recusa que o usuário decide.
 //! - **Cópia e cursor na mesma transação**, e só sobre o cursor que foi pedido: uma resposta atrasada não volta o estado.
-//! - **Só entra a tarefa que este central pediu**, achada pelo `client_ref`, que é o id daqui.
+//! - **Entre duas respostas vale a de `rev` maior** ([`newer`]): a de uma ação pode chegar depois da sincronização que já contou o fim. A conta é
+//!   da geração, e recomeça com ela.
+//! - **Só entra a tarefa que este central pediu**, achada pelo `client_ref`, que é o id daqui. Aparecer ali prova que o pedido chegou, também o que
+//!   consta como recusado: a resposta da criação se perdeu, e a repetição encontrou o projeto fechado. Só o encerrado pelo usuário fica de fora.
+//! - **Só `task: null` apaga.** A linha que o daemon não entendeu entra em `withheld` ou `kept`, e a cópia dela fica.
 //! - Uma fotografia nova (`reset`) numera as linhas que traz (`epoch`); no fim sai o que ela não trouxe, menos o que foi aceito depois do pedido
 //!   dela (`accept_no`) e o que é de outra entrada ou geração, que fica só para ler.
 
@@ -107,7 +111,7 @@ pub enum RemoteActed {
 /// A resposta da máquina a uma ação da fila.
 #[derive(Debug, Clone)]
 pub enum RemoteOutcome {
-    Done { task_id: Uuid, task: Option<Box<Task>> },
+    Done { task_id: Uuid, task: Option<Box<Task>>, rev: Option<u64> },
     /// A tarefa não existe mais lá.
     Gone(String),
     Refused(String),
@@ -118,8 +122,11 @@ pub enum RemoteOutcome {
 pub struct RemoteSynced {
     pub task_id: Uuid,
     pub client_ref: Uuid,
+    /// `None`: apagada na máquina.
     pub task: Option<Box<Task>>,
     pub last_seq: u64,
+    /// [`crate::remote::SyncedTask::rev`].
+    pub rev: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -127,8 +134,11 @@ pub struct RemotePage {
     /// O cursor que foi pedido.
     pub asked: RemoteCursor,
     pub tasks: Vec<RemoteSynced>,
-    /// Existem na máquina, mas o projeto não está liberado agora: a cópia fica como está, também numa fotografia nova.
+    /// Existem na máquina, mas o projeto não está liberado agora: a cópia fica como está, também numa fotografia nova, e diz isso
+    /// ([`RemoteTask::withheld`]).
     pub withheld: Vec<Uuid>,
+    /// As das linhas que não deu para entender, pelo id da máquina, pelo daqui ou pelos dois: a cópia também fica.
+    pub kept: Vec<Uuid>,
     pub cursor: String,
     pub more: bool,
     pub reset: bool,
@@ -176,6 +186,7 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
              error        TEXT,
              remote_id    TEXT,
              task         TEXT,
+             rev          INTEGER,
              epoch        INTEGER NOT NULL DEFAULT 0,
              accept_no    INTEGER NOT NULL DEFAULT 0,
              last_seq     INTEGER NOT NULL DEFAULT 0,
@@ -183,6 +194,7 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
              quiet        INTEGER NOT NULL DEFAULT 0,
              bytes        INTEGER NOT NULL DEFAULT 0,
              trimmed      INTEGER NOT NULL DEFAULT 0,
+             withheld     INTEGER NOT NULL DEFAULT 0,
              created_at   TEXT NOT NULL,
              confirmed_at TEXT
          );
@@ -269,13 +281,15 @@ struct Copy {
     error: Option<String>,
     remote_id: Option<Uuid>,
     task: Option<String>,
+    rev: Option<i64>,
+    withheld: bool,
     last_seq: i64,
     trimmed: bool,
     created_at: String,
     confirmed_at: Option<String>,
 }
 
-const COLUMNS: &str = "id, machine_id, entry, generation, machine_name, project_name, spec, delivery, error, remote_id, task, last_seq, trimmed, created_at, confirmed_at";
+const COLUMNS: &str = "id, machine_id, entry, generation, machine_name, project_name, spec, delivery, error, remote_id, task, last_seq, trimmed, created_at, confirmed_at, rev, withheld";
 
 impl Copy {
     fn read(r: &Row<'_>) -> rusqlite::Result<Self> {
@@ -295,6 +309,8 @@ impl Copy {
             trimmed: r.get(12)?,
             created_at: r.get(13)?,
             confirmed_at: r.get(14)?,
+            rev: r.get(15)?,
+            withheld: r.get(16)?,
         })
     }
 
@@ -352,9 +368,9 @@ impl Around {
         let detached = copy.detached(self.machine.as_ref());
         let spec: RemoteSpec = serde_json::from_str(&copy.spec)?;
         let shared = self.catalog.iter().flat_map(|c| &c.projects).find(|p| p.id == spec.project_id);
-        // A última sincronização inteira confirma também o que não mudou nela.
+        // A última sincronização inteira confirma também o que não mudou nela, menos o que a máquina deixou de mostrar.
         let confirmed = match copy.delivery {
-            RemoteDelivery::Accepted if !detached => copy.confirmed_at.max(self.confirmed_at.clone()),
+            RemoteDelivery::Accepted if !detached && !copy.withheld => copy.confirmed_at.max(self.confirmed_at.clone()),
             _ => copy.confirmed_at,
         };
         Ok(RemoteTask {
@@ -373,6 +389,7 @@ impl Around {
             created_at: utc(Some(copy.created_at)).unwrap_or_default(),
             confirmed_at: utc(confirmed),
             online: false,
+            withheld: copy.withheld,
             detached,
         })
     }
@@ -413,6 +430,7 @@ fn freeze_confirmed(tx: &Transaction<'_>, machine: &str) -> anyhow::Result<()> {
     tx.execute(
         "UPDATE remote_tasks SET confirmed_at = s.confirmed_at FROM remote_sync s
           WHERE remote_tasks.machine_id = ?1 AND s.machine_id = ?1 AND remote_tasks.delivery = 'accepted' AND s.confirmed_at IS NOT NULL
+            AND NOT remote_tasks.withheld
             AND remote_tasks.entry = s.entry AND remote_tasks.generation = s.generation
             AND (remote_tasks.confirmed_at IS NULL OR remote_tasks.confirmed_at < s.confirmed_at)",
         [machine],
@@ -466,8 +484,23 @@ fn accept(tx: &Transaction<'_>, source: RemoteSource, id: Uuid, task_id: Uuid, n
     Ok(true)
 }
 
-fn store_task(tx: &Transaction<'_>, id: Uuid, task: &Task, now: &str) -> anyhow::Result<()> {
-    tx.execute("UPDATE remote_tasks SET task = ?2, confirmed_at = ?3 WHERE id = ?1", [&id.to_string(), &serde_json::to_string(task)?, now])?;
+fn stored_rev(rev: Option<u64>) -> Option<i64> {
+    rev.map(|rev| i64::try_from(rev).unwrap_or(i64::MAX))
+}
+
+/// O estado de revisão `rev` não é mais velho que o da cópia. Outra geração é outra conta.
+fn newer(copy: &Copy, source: RemoteSource, rev: Option<u64>) -> bool {
+    copy.generation != Some(source.generation) || copy.rev.is_none_or(|known| stored_rev(rev).is_some_and(|rev| rev >= known))
+}
+
+/// O estado que veio numa resposta, se a cópia não tem um mais novo.
+fn store_task(tx: &Transaction<'_>, source: RemoteSource, copy: &Copy, task: &Task, rev: Option<u64>, now: &str) -> anyhow::Result<()> {
+    if newer(copy, source, rev) {
+        tx.execute(
+            "UPDATE remote_tasks SET task = ?2, rev = ?3, confirmed_at = ?4 WHERE id = ?1",
+            params![copy.id.to_string(), serde_json::to_string(task)?, stored_rev(rev), now],
+        )?;
+    }
     Ok(())
 }
 
@@ -782,22 +815,20 @@ impl Store {
     }
 
     /// A máquina criou a tarefa (ou já a tinha criado). `false`: a resposta não é mais para gravar.
-    pub(crate) fn remote_accepted(&self, source: RemoteSource, id: Uuid, task_id: Uuid, task: Option<&Task>, now: DateTime<Utc>) -> anyhow::Result<bool> {
+    pub(crate) fn remote_accepted(&self, source: RemoteSource, id: Uuid, task_id: Uuid, task: Option<(&Task, Option<u64>)>, now: DateTime<Utc>) -> anyhow::Result<bool> {
         self.remote_write(|tx| {
             if fence(tx, source)?.is_none() {
                 return Ok(false);
             }
             // Só o que esperava resposta: a sincronização pode ter chegado antes, com um estado mais novo.
-            if Copy::find(tx, id)?.is_none_or(|copy| copy.delivery != RemoteDelivery::Sent) {
-                return Ok(false);
-            }
+            let Some(copy) = Copy::find(tx, id)?.filter(|copy| copy.delivery == RemoteDelivery::Sent) else { return Ok(false) };
             let now = stamp(now);
             if !accept(tx, source, id, task_id, &now)? {
                 set_delivery(tx, id, RemoteDelivery::Rejected, Some("a máquina respondeu com a tarefa de outro pedido"))?;
                 return Ok(true);
             }
-            if let Some(task) = task {
-                store_task(tx, id, task, &now)?;
+            if let Some((task, rev)) = task {
+                store_task(tx, source, &copy, task, rev, &now)?;
             }
             Ok(true)
         })
@@ -811,8 +842,8 @@ impl Store {
             }
             set_delivery(tx, id, RemoteDelivery::Rejected, Some(why))?;
             tx.execute(
-                "UPDATE remote_actions SET state = 'failed', error = 'a máquina recusou a tarefa' WHERE task_id = ?1 AND state IN ('waiting', 'sent')",
-                [id.to_string()],
+                "UPDATE remote_actions SET state = 'failed', error = ?2 WHERE task_id = ?1 AND state IN ('waiting', 'sent')",
+                [&id.to_string(), &format!("a tarefa não foi confirmada pela máquina: {why}")],
             )?;
             Ok(true)
         })
@@ -846,11 +877,11 @@ impl Store {
                     changes.deleted.push(id);
                     return Ok(changes);
                 }
-                RemoteOutcome::Done { task_id, task } => {
+                RemoteOutcome::Done { task_id, task, rev } => {
                     // O conteúdo sai; o resumo fica, para o mesmo pedido repetido não ir de novo.
                     tx.execute("UPDATE remote_actions SET state = 'done', data = NULL, error = NULL WHERE id = ?1", [action_id.to_string()])?;
                     if let Some(task) = task.as_ref().filter(|_| copy.remote_id == Some(*task_id)) {
-                        store_task(tx, id, task, &stamp(now))?;
+                        store_task(tx, source, &copy, task, *rev, &stamp(now))?;
                     }
                 }
                 RemoteOutcome::Gone(why) | RemoteOutcome::Refused(why) => {
@@ -863,12 +894,13 @@ impl Store {
     }
 
     /// O estado que veio na resposta de uma ação direta.
-    pub(crate) fn remote_store_task(&self, source: RemoteSource, id: Uuid, task_id: Uuid, task: &Task, now: DateTime<Utc>) -> anyhow::Result<bool> {
+    pub(crate) fn remote_store_task(&self, source: RemoteSource, id: Uuid, task_id: Uuid, task: &Task, rev: Option<u64>, now: DateTime<Utc>) -> anyhow::Result<bool> {
         self.remote_write(|tx| {
-            if fence(tx, source)?.is_none() || Copy::find(tx, id)?.is_none_or(|copy| copy.remote_id != Some(task_id)) {
+            if fence(tx, source)?.is_none() {
                 return Ok(false);
             }
-            store_task(tx, id, task, &stamp(now))?;
+            let Some(copy) = Copy::find(tx, id)?.filter(|copy| copy.remote_id == Some(task_id)) else { return Ok(false) };
+            store_task(tx, source, &copy, task, rev, &stamp(now))?;
             Ok(true)
         })
     }
@@ -911,6 +943,17 @@ impl Store {
             }
             for task_id in &page.withheld {
                 tx.execute("UPDATE remote_tasks SET epoch = ?3 WHERE machine_id = ?1 AND remote_id = ?2", params![machine, task_id.to_string(), epoch])?;
+                // A confirmação dela para aqui: a sincronização seguinte já não fala da tarefa.
+                changes.updated.extend(ids(
+                    tx,
+                    "UPDATE remote_tasks SET withheld = 1, confirmed_at = nullif(max(ifnull(confirmed_at, ''), ifnull(
+                            (SELECT s.confirmed_at FROM remote_sync s WHERE s.machine_id = ?1 AND s.entry = remote_tasks.entry AND s.generation = remote_tasks.generation), '')), '')
+                      WHERE machine_id = ?1 AND remote_id = ?2 AND delivery = 'accepted' AND NOT withheld RETURNING id",
+                    [&machine, &task_id.to_string()],
+                )?);
+            }
+            for id in &page.kept {
+                tx.execute("UPDATE remote_tasks SET epoch = ?3 WHERE machine_id = ?1 AND ?2 IN (id, remote_id)", params![machine, id.to_string(), epoch])?;
             }
             if let Some(accepts) = floor.filter(|_| !page.more) {
                 let missing = ids(
@@ -966,7 +1009,8 @@ impl Store {
     }
 
     /// Grava uma página de eventos pedida a partir de `lag.last_seq` e devolve os que são novos, com o id daqui. `None`: a ligação não vale mais,
-    /// ou a conversa já andou por outra resposta. O que a máquina não manda numa página não existe lá: os avisos nunca viram evento.
+    /// ou a conversa já andou por outra resposta. Um pulo no `seq`
+    /// não é falha: o número do lote que a máquina não conseguiu gravar não volta a ser usado, e o que falta numa página não existe lá.
     pub(crate) fn remote_append(&self, source: RemoteSource, lag: RemoteLag, mut events: Vec<TaskEvent>, more: bool, poll: bool) -> anyhow::Result<Option<Vec<TaskEvent>>> {
         self.remote_write(|tx| {
             let Some(copy) = Copy::find(tx, lag.id)? else { return Ok(None) };
@@ -1101,13 +1145,23 @@ fn take(tx: &Transaction<'_>, source: RemoteSource, synced: &RemoteSynced, epoch
     match copy.delivery {
         RemoteDelivery::Accepted => {}
         // A prova de que o pedido chegou: a resposta se perdeu, ou este banco voltou de um backup.
-        RemoteDelivery::Waiting | RemoteDelivery::Sent | RemoteDelivery::Unsure => {
+        // A recusada também: ela foi aceita antes, e a repetição é que encontrou o projeto fechado.
+        RemoteDelivery::Waiting | RemoteDelivery::Sent | RemoteDelivery::Unsure | RemoteDelivery::Rejected => {
             if !accept(tx, source, id, synced.task_id, now)? {
                 return Ok(());
             }
         }
         // O usuário já encerrou o assunto.
-        RemoteDelivery::Rejected | RemoteDelivery::Cancelled => return Ok(()),
+        RemoteDelivery::Cancelled => return Ok(()),
+    }
+    let detached = copy.detached(machine_of(tx, source.machine)?.as_ref());
+    if accepted && !newer(&copy, source, synced.rev) {
+        // Pedida antes de uma resposta que já entrou: a tarefa existe, e a próxima página traz o estado dela.
+        tx.execute("UPDATE remote_tasks SET entry = ?2, epoch = ?3, withheld = 0 WHERE id = ?1", params![id.to_string(), source.entry.to_string(), epoch])?;
+        if detached || copy.withheld {
+            changes.updated.push(id);
+        }
+        return Ok(());
     }
     let last_seq = i64::try_from(synced.last_seq).unwrap_or(i64::MAX);
     // O histórico de lá é outro (um backup restaurado): a conversa copiada é refeita.
@@ -1116,10 +1170,10 @@ fn take(tx: &Transaction<'_>, source: RemoteSource, synced: &RemoteSynced, epoch
         tx.execute("UPDATE remote_tasks SET last_seq = 0, bytes = 0, trimmed = 0 WHERE id = ?1", [id.to_string()])?;
     }
     let data = serde_json::to_string(task)?;
-    let changed = !accepted || copy.detached(machine_of(tx, source.machine)?.as_ref()) || copy.task.as_ref() != Some(&data);
+    let changed = !accepted || detached || copy.withheld || copy.task.as_ref() != Some(&data);
     tx.execute(
-        "UPDATE remote_tasks SET entry = ?2, generation = ?3, epoch = ?4, known_seq = ?5, quiet = 0, task = ?6, confirmed_at = ?7 WHERE id = ?1",
-        params![id.to_string(), source.entry.to_string(), source.generation.to_string(), epoch, last_seq, data, now],
+        "UPDATE remote_tasks SET entry = ?2, generation = ?3, epoch = ?4, known_seq = ?5, quiet = 0, task = ?6, confirmed_at = ?7, rev = ?8, withheld = 0 WHERE id = ?1",
+        params![id.to_string(), source.entry.to_string(), source.generation.to_string(), epoch, last_seq, data, now, stored_rev(synced.rev)],
     )?;
     if changed {
         changes.updated.push(id);

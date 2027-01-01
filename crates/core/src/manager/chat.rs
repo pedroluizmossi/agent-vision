@@ -109,6 +109,10 @@ pub struct MessageOptions {
     pub author: Option<MessageAuthor>,
     /// A ação de um central que a mensagem cumpre, gravada junto com ela (ADR 0126).
     pub action: Option<InboxAction>,
+    /// Veio do central ([`QueuedMessage::remote`]). A que cumpre uma `action` veio.
+    pub remote: bool,
+    /// A pergunta que ela responde, fechada junto com ela.
+    pub closes: Option<crate::questions::Closing>,
 }
 
 impl MessageOptions {
@@ -124,7 +128,7 @@ impl MessageOptions {
 
 impl From<&QueuedMessage> for MessageOptions {
     fn from(item: &QueuedMessage) -> Self {
-        Self { attachments: item.attachments.clone(), effort: item.effort.clone(), from_user: item.from_user, from: item.from, author: item.author.clone(), ..Self::default() }
+        Self { attachments: item.attachments.clone(), effort: item.effort.clone(), from_user: item.from_user, from: item.from, author: item.author.clone(), remote: item.remote, ..Self::default() }
     }
 }
 
@@ -563,7 +567,8 @@ impl Manager {
             self.check_model(task.spec.agent, task.spec.model.as_deref(), task.spec.effort.as_deref())?;
         }
         // Antes de qualquer gravação; a que vale é a conferência na transação do turno.
-        self.check_remote_turn(&task)?;
+        let remote = options.remote || options.action.is_some();
+        self.check_remote_turn(&task, remote)?;
         let program = self.program_for(task.spec.agent)?;
         task.status = TaskStatus::Queued;
         task.finished_at = None;
@@ -619,7 +624,7 @@ impl Manager {
             images_dir: None,
             rules_dir: None,
         };
-        let action = options.action;
+        let (action, closes) = (options.action, options.closes);
         let start = match origin {
             TurnOrigin::User => TurnStart { by_user: true, asked_by_user: options.from_user, ..TurnStart::default() },
             TurnOrigin::Panel(_) => TurnStart::default(),
@@ -636,7 +641,7 @@ impl Manager {
                 TurnStart { deliveries: items.iter().map(|i| i.delivery).collect(), notes: notes.iter().map(|n| n.note).collect(), ..TurnStart::default() }
             }
         };
-        self.start(task, program, turn, seq, TurnStart { action, ..start }).map_err(super::remote_inbox::start_error)
+        self.start(task, program, turn, seq, TurnStart { action, remote, closes, ..start }).map_err(super::remote_inbox::start_error)
     }
 
     /// O que a conversa já tinha quando a mensagem `prompt` abre uma sessão nova, porque a tarefa parou antes de a CLI
@@ -684,7 +689,7 @@ impl Manager {
             return Err(ManagerError::Busy(id));
         }
         let session = task.session_id.clone().ok_or_else(|| ManagerError::Invalid("a tarefa não registrou sessão".into()))?;
-        if let Err(e) = self.check_remote_turn(&task) {
+        if let Err(e) = self.check_remote_turn(&task, false) {
             // A CLI já começou a trabalhar sozinha: sem turno, ninguém a acompanharia.
             self.close_live(id, super::live::Close::Revoked);
             return Err(e);
@@ -771,16 +776,17 @@ impl Manager {
     }
 
     pub(super) fn queue_locked(&self, id: Uuid, text: String, options: MessageOptions) -> Result<Task> {
-        let MessageOptions { attachments, effort, enter_turn, from_user, from, author, action, .. } = options;
+        let MessageOptions { attachments, effort, enter_turn, from_user, from, author, action, remote, closes, .. } = options;
+        let remote = remote || action.is_some();
         validate_message(&text, &attachments)?;
         let effort = clean_effort(effort)?;
         let task = self.get_task(id)?;
         let busy = !task.status.is_idle() || self.engaged(id);
         if !busy && task.queue.is_empty() {
-            return self.send_locked(id, text, MessageOptions { attachments, effort, from_user, author, action, ..Default::default() }, TurnOrigin::User);
+            return self.send_locked(id, text, MessageOptions { attachments, effort, from_user, author, action, remote, closes, ..Default::default() }, TurnOrigin::User);
         }
         let at_turn_end = enter_turn && task.status == TaskStatus::Running && !self.live_open_for(id);
-        let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, effort, from_user, created_at: Utc::now(), at_turn_end, enter_turn, from, author };
+        let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, effort, from_user, created_at: Utc::now(), at_turn_end, enter_turn, from, author, remote };
         let (task, _) = self
             .inner
             .store
@@ -789,6 +795,9 @@ impl Manager {
                     return false;
                 }
                 task.queue.push(item.clone());
+                if let Some(closing) = &closes {
+                    closing.apply(&mut task.questions, Some(item.id));
+                }
                 true
             })?
             .ok_or(ManagerError::NotFound(id))?;
@@ -799,7 +808,19 @@ impl Manager {
         Ok(task)
     }
 
-    /// A primeira mensagem da fila, se `fits` a aceita, entregue por `send` e só então tirada da fila: se `send`
+    /// A fila sem as mensagens do central que não podem sair agora, e por que elas ficam (ADR 0126). As do usuário da máquina não as esperam.
+    pub(super) fn sendable(&self, task: &Task) -> (Vec<QueuedMessage>, Option<String>) {
+        if !task.queue.iter().any(|q| q.remote) {
+            return (task.queue.clone(), None);
+        }
+        let held = self.inner.store.turn_denied(task, true).unwrap_or_else(|e| {
+            tracing::warn!(task = %task.id, "não deu para conferir o que o projeto libera: {e:#}");
+            Some("não deu para conferir o que o projeto libera para o central".into())
+        });
+        (task.queue.iter().filter(|q| !q.remote || held.is_none()).cloned().collect(), held)
+    }
+
+    /// A primeira mensagem da fila que pode sair, se `fits` a aceita, entregue por `send` e só então tirada da fila: se `send`
     /// falha, ela continua lá. Sob `claims`, como quem mexe na fila. Na sessão viva, `send` escreve no processo.
     pub(super) fn send_first_queued(
         &self,
@@ -808,7 +829,7 @@ impl Manager {
         send: impl FnOnce(&QueuedMessage) -> bool,
     ) -> Option<QueuedMessage> {
         let _claim = self.inner.claims.lock(id);
-        let first = self.get_task(id).ok()?.queue.first().filter(|q| fits(q))?.clone();
+        let first = self.sendable(&self.get_task(id).ok()?).0.into_iter().next().filter(|q| fits(q))?;
         if !send(&first) {
             tracing::warn!(task = %id, "a mensagem da fila não foi entregue e continua na fila");
             return None;
@@ -914,6 +935,9 @@ impl Manager {
             self.remove_queued(id, item);
             return Ok(self.get_task(id).unwrap_or(sent));
         }
+        if queued.remote {
+            self.check_remote_turn(&task, true)?;
+        }
         self.move_queued_locked(id, item, 0)?;
         let (task, _) = self.mark_at_turn_end(id, item, !self.live_open_for(id))?;
         self.inner.send_now.lock().unwrap().insert(id, item);
@@ -1011,9 +1035,10 @@ impl Manager {
         self.inner.send_now.lock().unwrap().remove(&id);
         self.drop_ignored_notes(id);
         let Ok(task) = self.get_task(id) else { return };
-        let Some(next) = task.queue.first().cloned() else { return };
+        let (queue, kept) = self.sendable(&task);
+        let next = queue.into_iter().next();
         // A de quem delegou pede a trava dele antes desta ([`Manager::deliver_from_parent`]).
-        if next.from.is_some() {
+        if next.as_ref().is_some_and(|next| next.from.is_some()) {
             drop(_claim);
             self.deliver_from_parent(id);
             return;
@@ -1023,14 +1048,19 @@ impl Manager {
         if held || self.engaged(id) {
             return;
         }
+        let unsent = |e: ManagerError| {
+            tracing::warn!(task = %id, "a mensagem da fila não foi enviada: {e}");
+            if let Err(e) = self.note_unsent(id, &e) {
+                tracing::warn!(task = %id, "não deu para avisar na conversa: {e:#}");
+            }
+        };
+        if let Some(why) = kept {
+            unsent(super::remote_inbox::denied_error(why));
+        }
+        let Some(next) = next else { return };
         match self.send_locked(id, next.text.clone(), MessageOptions::from(&next), TurnOrigin::User) {
             Ok(_) => self.remove_queued(id, next.id),
-            Err(e) => {
-                tracing::warn!(task = %id, "a mensagem da fila não foi enviada: {e}");
-                if let Err(e) = self.note_unsent(id, &e) {
-                    tracing::warn!(task = %id, "não deu para avisar na conversa: {e:#}");
-                }
-            }
+            Err(e) => unsent(e),
         }
     }
 
