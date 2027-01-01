@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as glassWallpaper from "@/lib/glass-wallpaper";
-import { loadUserSettings } from "@/lib/user-settings";
+import { appIconUrl } from "@/lib/app-icon";
+import { APP_ICONS, loadUserSettings } from "@/lib/user-settings";
 import { agent, check, openSettings, openTab, option, renderApp, resetSettingsTest, run, setupDaemon } from "@/test/settings-app";
 
 afterEach(resetSettingsTest);
@@ -373,4 +375,33 @@ test("o mini-mapa destaca a região afetada ao passar o mouse ou focar uma confi
   fireEvent.mouseEnter(titleRow);
   expect(map().getAttribute("data-impact-zone")).toBe("titlebar");
   expect(within(map()).getByText("Barra de título da janela")).toBeTruthy();
+});
+
+test("o ícone do app muda no cabeçalho, na aba e na janela do desktop, e fica gravado", async () => {
+  const invoke = vi.fn(async (_command: string, _args?: unknown): Promise<unknown> => undefined);
+  const favicon = document.head.appendChild(Object.assign(document.createElement("link"), { rel: "icon", href: "/app-icons/geometric.svg" }));
+  setupDaemon();
+  Object.assign(window, { __TAURI__: { core: { invoke } } });
+  try {
+    renderApp();
+    const brand = (await screen.findByRole("button", { name: /see what's new/ })).querySelector("img")!;
+    expect(brand.getAttribute("src")).toBe("/app-icons/geometric.svg");
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
+    fireEvent.click(dialog.getByRole("tab", { name: "Appearance" }));
+    fireEvent.click(within(dialog.getByRole("radiogroup", { name: "App icon" })).getByRole("radio", { name: "With feather" }));
+    await waitFor(() => expect(brand.getAttribute("src")).toBe("/app-icons/feather.svg"));
+    expect(favicon.getAttribute("href")).toBe("/app-icons/feather.svg");
+    expect(invoke).toHaveBeenCalledWith("set_app_icon", { name: "feather" });
+    expect(loadUserSettings().appIcon).toBe("feather");
+  } finally {
+    favicon.remove();
+    Reflect.deleteProperty(window, "__TAURI__");
+  }
+});
+
+test("um ícone desconhecido volta ao padrão, e cada opção tem o desenho dela", () => {
+  localStorage.setItem("av.settings", JSON.stringify({ appIcon: "../outro" }));
+  expect(loadUserSettings().appIcon).toBe("geometric");
+  for (const icon of APP_ICONS) expect(readFileSync(`public${appIconUrl(icon)}`, "utf8")).toMatch(/^<svg [^]*<\/svg>\s*$/);
 });

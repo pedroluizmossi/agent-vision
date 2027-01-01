@@ -92,6 +92,7 @@ import { TaskWorkspaceProvider } from "@/lib/task-workspace";
 import { CloseGuard } from "@/components/CloseGuard";
 import { DaemonOffline } from "@/components/DaemonBanner";
 import { PreparingNotice } from "@/components/PreparingNotice";
+import { useAppIcon } from "@/lib/app-icon";
 import { useTray } from "@/lib/tray";
 import { useOpeningLines } from "@/lib/opening-lines";
 import { useWindowColor } from "@/lib/window-color";
@@ -176,6 +177,7 @@ function AppShell() {
   useLayoutEffect(() => applyAppearance(document.documentElement, settings), [settings]);
   useWindowColor(settings);
   useOpeningLines();
+  useAppIcon(settings.appIcon);
   useTray(settings.closeToTray, settings.language);
   useLayoutEffect(() => {
     const update = () => applyLanguage(settings.language);

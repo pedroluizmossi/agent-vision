@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use av_core::redaction::{clip, redact};
 use av_daemon::logging;
 use serde::Deserialize;
-use tauri::{App, Webview, WebviewWindow, WebviewWindowBuilder};
+use tauri::{App, Manager, Webview, WebviewWindow, WebviewWindowBuilder};
 use tauri::webview::WebContentProcessTermination;
 use tauri_runtime_cef::{ConsoleMessageLevel, WebviewWindowBuilderCefExt};
 
@@ -62,6 +62,9 @@ pub fn ui_window(app: &App, color: Option<tauri::window::Color>) -> tauri::Resul
             }
         })
         .build()?;
+    if let Err(e) = window.set_icon(app.state::<crate::app_icon::AppIcon>().image()) {
+        tracing::warn!("não deu para pôr o ícone da janela: {e}");
+    }
     crate::look::show_when_ready(&window);
     Ok(window)
 }

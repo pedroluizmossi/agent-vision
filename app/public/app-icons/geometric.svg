@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="face" gradientUnits="userSpaceOnUse" x1="0" y1="200" x2="0" y2="940"><stop offset="0" stop-color="#8492FF"/><stop offset="1" stop-color="#6474F0"/></linearGradient>
+    <clipPath id="head"><path d="M128 112C256 196 388 206 512 206C636 206 768 196 896 112C948 232 952 322 930 396C980 496 978 636 922 738C846 878 684 940 512 940C340 940 178 878 102 738C46 636 44 496 94 396C72 322 76 232 128 112Z"/></clipPath>
+  </defs>
+  <g>
+    <g clip-path="url(#head)">
+      <path fill="#2F3B73" d="M0 0H1024V308C800 308 628 372 512 498C396 372 224 308 0 308Z"/>
+      <path fill="url(#face)" d="M0 300C224 300 396 364 512 490C628 364 800 300 1024 300V1024H0Z"/>
+    </g>
+    <g fill="#fff"><circle cx="310" cy="584" r="186"/><circle cx="714" cy="584" r="186"/></g>
+    <g fill="#171D38"><circle cx="310" cy="584" r="128"/><circle cx="714" cy="584" r="128"/></g>
+    <g fill="#fff"><circle cx="310" cy="584" r="56"/><circle cx="714" cy="584" r="56"/></g>
+    <path fill="#FF9F45" stroke="#FF9F45" stroke-width="20" stroke-linejoin="round" d="M512 662L568 742L512 850L456 742Z"/>
+  </g>
+</svg>

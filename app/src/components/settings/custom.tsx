@@ -19,6 +19,7 @@ import { SettingLine } from "./SettingsGroup";
 import { AGENT_LABEL, type AgentKind } from "@/api";
 import { SkinCompanion } from "@/components/companion/SkinCompanion";
 import { AvatarButton } from "@/components/AvatarPicker";
+import { appIconUrl } from "@/lib/app-icon";
 import { CLI_FACE } from "@/lib/agent-faces";
 import { AGENT_BRAND } from "@/lib/brands";
 import { CLI_MASCOT, mascotOf } from "@/lib/companion";
@@ -34,7 +35,7 @@ import { validateRootSearch, type StoreType } from "@/router-search";
 import { notifyTest, requestSystemPermission, systemPermission, type SystemPermission } from "@/lib/notify";
 import { coordinatorPreset } from "@/lib/delegate-form";
 import {
-  ACCENTS, ACCENT_PLACES, CODE_FONTS, COMPANIONS, DEFAULT_COORDINATOR, DEFAULT_MAIN_SURFACE_COLOR, FIGURE_FONTS, MAIN_SURFACES, MASCOTS, MAX_FONT_NAME, PRESETS, TEXT_FONTS, TITLE_FONTS, UI_FONTS,
+  ACCENTS, ACCENT_PLACES, APP_ICONS, CODE_FONTS, COMPANIONS, DEFAULT_COORDINATOR, DEFAULT_MAIN_SURFACE_COLOR, FIGURE_FONTS, MAIN_SURFACES, MASCOTS, MAX_FONT_NAME, PRESETS, TEXT_FONTS, TITLE_FONTS, UI_FONTS,
   fontName, hexColor, isOneOf, surfaceTone, type CompanionChoice, type Mascot, type MainSurface as MainSurfaceOption, type UserSettings,
 } from "@/lib/user-settings";
 
@@ -645,6 +646,32 @@ function CliFaces({ settings, update, label, description }: CustomProps) {
   );
 }
 
+function AppIconPicker({ settings, update, label, description }: CustomProps) {
+  const { t } = useTranslation();
+  return (
+    <Field className="@container min-w-0">
+      <FieldLabel><Match text={label} /></FieldLabel>
+      {description && <FieldDescription className="text-[13px]"><Match text={description} /></FieldDescription>}
+      <RadioGroup value={settings.appIcon} onValueChange={(v) => isOneOf(APP_ICONS, v) && update({ appIcon: v })} className="grid grid-cols-1 gap-2 @sm:grid-cols-2 @3xl:grid-cols-4">
+        {APP_ICONS.map((icon) => (
+          <label
+            key={icon}
+            className="border-line flex items-center gap-3 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary"
+          >
+            <img src={appIconUrl(icon)} alt="" className="size-12 shrink-0" />
+            <span className="flex min-w-0 items-center gap-1.5">
+              <Radio value={icon}>
+                <RadioIndicator />
+              </Radio>
+              <span className="truncate">{t(`settings.appIcon.${icon}`)}</span>
+            </span>
+          </label>
+        ))}
+      </RadioGroup>
+    </Field>
+  );
+}
+
 function CompanionPicker({ settings, update, label, description }: CustomProps) {
   const { t, i18n } = useTranslation();
   const mascots = use(PackageArtContext).choices.mascot;
@@ -747,6 +774,7 @@ export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> 
   claudeAccount: ClaudeAccount,
   keymap: Keymap,
   cliFaces: CliFaces,
+  appIcon: AppIconPicker,
   companion: CompanionPicker,
   cliMascots: CliMascotsPicker,
 };

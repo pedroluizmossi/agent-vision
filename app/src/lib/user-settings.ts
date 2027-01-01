@@ -31,6 +31,8 @@ export const ACCENTS = ["preset", "neutral", "indigo", "blue", "cyan", "green", 
 export const ACCENT_PLACES = ["chrome", "selection", "blocks", "messages"] as const;
 /** Forma das peças (`styles/shapes.css`): a do tema, plana, em relevo ou com contorno de pixel. */
 export const SHAPES = ["theme", "flat", "relief", "pixel"] as const;
+/** As corujas do ícone do app, em `public/app-icons/`. */
+export const APP_ICONS = ["geometric", "feather", "geometric-tile", "feather-tile"] as const;
 export const FONT_SIZES = ["sm", "md", "lg"] as const;
 export const DENSITIES = ["comfortable", "compact"] as const;
 /**
@@ -141,6 +143,7 @@ export type CodeFont = (typeof CODE_FONTS)[number];
 export type Accent = (typeof ACCENTS)[number];
 export type AccentPlace = (typeof ACCENT_PLACES)[number];
 export type Shape = (typeof SHAPES)[number];
+export type AppIcon = (typeof APP_ICONS)[number];
 export type FontSize = (typeof FONT_SIZES)[number];
 export type Density = (typeof DENSITIES)[number];
 export type Panes = (typeof PANES)[number];
@@ -220,6 +223,8 @@ export type UserSettings = {
   /** Cor hex (`#rrggbb`) da área central quando `mainSurface` é `"custom"`. */
   mainSurfaceColor: string;
   shape: Shape;
+  /** O ícone no cabeçalho, na aba do navegador, na janela e na bandeja. */
+  appIcon: AppIcon;
   fontSize: FontSize;
   density: Density;
   panes: Panes;
@@ -461,6 +466,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   mainSurface: "theme",
   mainSurfaceColor: DEFAULT_MAIN_SURFACE_COLOR,
   shape: "theme",
+  appIcon: "geometric",
   fontSize: "md",
   density: "comfortable",
   panes: "theme",
@@ -673,6 +679,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     mainSurface: oneOf(MAIN_SURFACES, values.mainSurface, d.mainSurface),
     mainSurfaceColor: hexColor(values.mainSurfaceColor) || d.mainSurfaceColor,
     shape: oneOf(SHAPES, values.shape, d.shape),
+    appIcon: oneOf(APP_ICONS, values.appIcon, d.appIcon),
     fontSize: oneOf(FONT_SIZES, values.fontSize, d.fontSize),
     detailLayout: readDetailLayout(values.detailLayout),
     detailWidth: typeof values.detailWidth === "number" && Number.isFinite(values.detailWidth) ? detailWidth(values.detailWidth) : d.detailWidth,

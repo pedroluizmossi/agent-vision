@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="face" gradientUnits="userSpaceOnUse" x1="0" y1="64" x2="0" y2="960"><stop offset="0" stop-color="#8492FF"/><stop offset="1" stop-color="#6474F0"/></linearGradient>
+    <clipPath id="tile"><rect x="64" y="64" width="896" height="896" rx="208"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <path fill="#232C55" d="M64 64H960V298C780 298 620 368 512 498C404 368 244 298 64 298Z"/>
+    <path fill="url(#face)" d="M64 290C244 290 404 360 512 490C620 360 780 290 960 290V960H64Z"/>
+    <g fill="#fff"><circle cx="318" cy="580" r="178"/><circle cx="706" cy="580" r="178"/></g>
+    <g fill="#171D38"><circle cx="318" cy="580" r="122"/><circle cx="706" cy="580" r="122"/></g>
+    <g fill="#fff"><circle cx="318" cy="580" r="54"/><circle cx="706" cy="580" r="54"/></g>
+    <path fill="#FF9F45" stroke="#FF9F45" stroke-width="20" stroke-linejoin="round" d="M512 654L566 732L512 836L458 732Z"/>
+  </g>
+</svg>
