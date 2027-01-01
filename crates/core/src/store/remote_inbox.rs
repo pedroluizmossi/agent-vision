@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use super::{Store, json_row};
 use crate::machines::Central;
-use crate::model::{Autonomy, Task, TaskEvent};
+use crate::model::{Autonomy, Task, TaskEvent, TaskStatus};
 use crate::remote::{ProjectGrant, RemotePermission};
 
 pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
@@ -75,6 +75,14 @@ pub struct InboxAction {
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
 pub(crate) struct TurnDenied(pub String);
+
+/// Como termina toda recusa de [`denied`].
+const SHARES: &str = "(veja `av machine shares`)";
+
+/// O último turno de `task` nem abriu a CLI, porque a liberação saiu antes: não é uma falha do trabalho.
+pub(crate) fn refused_turn(task: &Task) -> bool {
+    task.status == TaskStatus::Failed && task.summary.as_deref().is_some_and(|summary| summary.ends_with(SHARES))
+}
 
 /// Uma linha de `remote_inbox`.
 #[derive(Debug, Clone)]
@@ -155,12 +163,12 @@ pub(super) fn denied(conn: &Connection, task: &Task, message: bool) -> anyhow::R
         .optional()?;
     let Some((central, project)) = origin else { return Ok(None) };
     Ok(match grant(conn, central.parse()?, project.parse()?)? {
-        None => Some("o projeto não está mais liberado para o central que pediu esta tarefa (veja `av machine shares`)".into()),
+        None => Some(format!("o projeto não está mais liberado para o central que pediu esta tarefa {SHARES}")),
         Some(grant) if task.spec.autonomy == Autonomy::Full && !grant.full => {
-            Some("este projeto não aceita mais tarefas do central em acesso total (veja `av machine shares`)".into())
+            Some(format!("este projeto não aceita mais tarefas do central em acesso total {SHARES}"))
         }
         Some(grant) if message && !grant.permissions.contains(&RemotePermission::Talk) => {
-            Some("o projeto não libera mais as mensagens do central (veja `av machine shares`)".into())
+            Some(format!("o projeto não libera mais as mensagens do central {SHARES}"))
         }
         Some(_) => None,
     })
@@ -243,6 +251,20 @@ impl Store {
     /// [`denied`], fora da transação do turno.
     pub(crate) fn turn_denied(&self, task: &Task, message: bool) -> anyhow::Result<Option<String>> {
         denied(&self.read(), task, message)
+    }
+
+    /// As tarefas que o central de agora pediu em `project` e que têm mensagem dele na fila.
+    pub(crate) fn inbox_queued(&self, project: Uuid) -> anyhow::Result<Vec<Uuid>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT i.task_id FROM remote_inbox i
+             JOIN machine_grants g ON g.project_id = i.project_id AND g.central = i.central
+             JOIN tasks t ON t.id = i.task_id
+             WHERE i.project_id = ?1 AND EXISTS (SELECT 1 FROM json_each(t.data, '$.queue') WHERE json_extract(value, '$.remote'))
+             ORDER BY i.rowid",
+        )?;
+        let ids = stmt.query_map([project.to_string()], |r| r.get::<_, String>(0))?;
+        ids.map(|id| Ok(id?.parse()?)).collect()
     }
 
     pub(crate) fn inbox_by_ref(&self, central: Uuid, client_ref: Uuid) -> anyhow::Result<Option<InboxRow>> {

@@ -42,7 +42,7 @@ use crate::model::{Attachment, Autonomy, BusMessage, DeliveryReason, EventKind, 
 use super::{Manager, ManagerError, Result};
 use crate::questions::{AgentQuestion, QuestionState};
 use crate::store::deliveries::TurnStart;
-use crate::store::remote_inbox::InboxAction;
+use crate::store::remote_inbox::{InboxAction, refused_turn};
 use crate::store::off_runtime;
 
 /// Maior anexo aceito.
@@ -645,6 +645,18 @@ impl Manager {
         self.start(task, program, turn, seq, TurnStart { action, remote, closes, ..start }).map_err(super::remote_inbox::start_error)
     }
 
+    /// [`Manager::send_locked`] para quem fala com uma tarefa parada. A mensagem do central que já esperava na fila vai primeiro, e a nova dele
+    /// entra atrás.
+    pub(super) fn send_in_order(&self, id: Uuid, text: String, options: MessageOptions) -> Result<Task> {
+        let waiting = match options.action {
+            Some(_) => self.get_task(id)?.queue.iter().find(|q| q.remote).map(|q| q.id),
+            None => None,
+        };
+        let Some(first) = waiting else { return self.send_locked(id, text, options, TurnOrigin::User) };
+        self.send_queued_now_locked(id, first)?;
+        self.queue_locked(id, text, options)
+    }
+
     /// O que a conversa já tinha quando a mensagem `prompt` abre uma sessão nova, porque a tarefa parou antes de a CLI
     /// registrar a dela: o texto para juntar ao pedido e os anexos das mensagens de antes. O log já tem `prompt`.
     pub(super) fn unread_requests(&self, task: &Task, prompt: &str) -> Result<(String, Vec<Attachment>)> {
@@ -1051,7 +1063,8 @@ impl Manager {
         self.inner.send_now.lock().unwrap().remove(&id);
         self.drop_ignored_notes(id);
         let Ok(task) = self.get_task(id) else { return };
-        let status = task.status;
+        // Esperando subtarefas o turno também acabou bem; só falha e cancelamento seguram a fila, e o turno que a liberação recusou não falhou.
+        let held = !task.status.is_idle() || task.status == TaskStatus::Cancelled || (task.status == TaskStatus::Failed && !refused_turn(&task));
         let (queue, kept) = self.sendable(task);
         let next = queue.into_iter().next();
         // A de quem delegou pede a trava dele antes desta ([`Manager::deliver_from_parent`]).
@@ -1060,8 +1073,6 @@ impl Manager {
             self.deliver_from_parent(id);
             return;
         }
-        // Esperando subtarefas o turno também acabou bem; só falha e cancelamento seguram a fila.
-        let held = !status.is_idle() || matches!(status, TaskStatus::Failed | TaskStatus::Cancelled);
         if held || self.engaged(id) {
             return;
         }

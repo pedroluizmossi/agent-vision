@@ -108,8 +108,10 @@ Vale na hora. O central deixa de ler e de mudar as tarefas do projeto, e nada ma
 aparece como `projeto não liberado`, com a hora da última vez em que a máquina a confirmou, mesmo que ela continue rodando.
 
 - **O turno em andamento termina, e nenhum outro começa.** Para interromper já, cancele a tarefa na máquina, com `av kill`.
-- **As mensagens na fila ficam nela**, e a conversa diz por quê. A tarefa que ainda esperava a vez acaba com falha, sem abrir o agent.
-- **Tirar só `talk`** segura as mensagens do central que estavam na fila. As que você escrever na máquina saem normalmente.
+- **As mensagens na fila ficam nela**, e a conversa diz por quê. A tarefa que ainda esperava a vez acaba com falha, sem abrir o agent, e a
+  mensagem do central que ia abrir o turno volta para a fila.
+- **Tirar só `talk`** segura as mensagens do central que estavam na fila. As que você escrever na máquina saem normalmente. Com `talk` de volta, as
+  retidas saem na ordem. Na máquina, você também pode tirá-las da fila: a pergunta que uma delas respondia fica aberta de novo.
 - **Mesclar, descartar, publicar e apagar conferem a liberação de novo** logo antes de agir. Se ela sair no meio, nada acontece. O que já tinha
   acontecido fica, e o central recebe uma recusa que diz isso.
 - **Rodar `share` sem `--full`** faz o mesmo com as tarefas em acesso total. As de só leitura continuam.

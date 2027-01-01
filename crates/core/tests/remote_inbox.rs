@@ -482,7 +482,6 @@ async fn sem_a_conversa_a_mensagem_do_central_fica_na_fila_e_a_daqui_sai() {
     assert!(m.mgr.send_queued_now(task, held).is_err(), "nem parada");
 
     m.share(&ALL, false);
-    m.mgr.send_queued_now(task, held).unwrap();
     m.until(task, "a retida", |t| t.status.is_settled() && t.queue.is_empty()).await;
     assert_eq!(m.messages(task, "do central"), 1);
 
@@ -495,6 +494,77 @@ async fn sem_a_conversa_a_mensagem_do_central_fica_na_fila_e_a_daqui_sai() {
     let ended = m.settled(task).await;
     assert_eq!((ended.status, m.turns()), (TaskStatus::Failed, 3));
     assert!(ended.summary.unwrap().contains("mensagens do central"));
+    assert_eq!((ended.queue.len(), m.messages(task, "esperando")), (1, 0), "voltou para a fila");
+    m.share(&ALL, false);
+    let ended = m.until(task, "a que voltou", |t| t.status.is_settled() && t.queue.is_empty()).await;
+    assert_eq!((ended.status, m.turns(), m.messages(task, "esperando")), (TaskStatus::Completed, 4, 1));
+}
+
+/// As mensagens do central na conversa, na ordem, sem o pedido.
+fn said(m: &Machine, task: Uuid) -> Vec<String> {
+    let text = |e: av_core::TaskEvent| match e.kind {
+        EventKind::UserMessage { text, .. } => Some(text),
+        _ => None,
+    };
+    m.mgr.events(task, None).unwrap().into_iter().filter_map(text).skip(1).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversa_que_volta_solta_as_retidas_na_ordem_e_uma_vez() {
+    let m = Machine::new(&ALL, false);
+    let task = m.created(m.spec("espera")).await;
+    m.until(task, "a sessão", |t| t.session_id.is_some()).await;
+    for text in ["um", "dois", "tres"] {
+        m.act(task, Uuid::new_v4(), message(text)).await.unwrap();
+    }
+    m.share(&[], false);
+    m.go();
+    assert_eq!(m.settled(task).await.queue.len(), 3);
+    // Sem esperar: a troca também pega um turno que ainda ia abrir.
+    for n in 0..20 {
+        m.share(&ALL, false);
+        if n % 2 == 0 {
+            m.share(&[], false);
+        } else {
+            m.mgr.remove_machine_grant(m.project).unwrap();
+        }
+    }
+    m.share(&ALL, false);
+    m.until(task, "a fila", |t| t.status.is_settled() && t.queue.is_empty()).await;
+    m.share(&ALL, false);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!((said(&m, task), m.turns()), (["um", "dois", "tres"].map(str::to_owned).to_vec(), 4));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mensagem_nova_do_central_nao_passa_na_frente_das_que_esperam() {
+    let m = Machine::new(&ALL, false);
+    let task = m.created(m.spec("espera")).await;
+    m.until(task, "a sessão", |t| t.session_id.is_some()).await;
+    m.act(task, Uuid::new_v4(), message("antiga")).await.unwrap();
+    let question = av_core::questions::QuestionInput { text: "Qual?".into(), ..Default::default() };
+    let number = m.mgr.create_question(task, question).unwrap().0.number;
+    // Cancelado o turno, a fila fica à espera de alguém falar.
+    m.act(task, Uuid::new_v4(), RemoteAction::Cancel).await.unwrap();
+    assert_eq!(m.settled(task).await.queue.len(), 1);
+    m.go();
+    let id = Uuid::new_v4();
+    m.act(task, id, message("nova")).await.unwrap();
+    m.act(task, id, message("nova")).await.unwrap();
+    m.until(task, "a fila", |t| t.status.is_settled() && t.queue.is_empty()).await;
+    assert_eq!(said(&m, task), ["antiga", "nova"]);
+
+    // A resposta a uma pergunta é uma mensagem como as outras.
+    m.hold();
+    m.act(task, Uuid::new_v4(), message("espera")).await.unwrap();
+    m.until(task, "o turno", |_| m.turns() == 4).await;
+    m.act(task, Uuid::new_v4(), message("outra antiga")).await.unwrap();
+    m.act(task, Uuid::new_v4(), RemoteAction::Cancel).await.unwrap();
+    m.settled(task).await;
+    m.go();
+    m.act(task, Uuid::new_v4(), RemoteAction::Answer { number, option: None, text: Some("esta".into()) }).await.unwrap();
+    m.until(task, "a fila", |t| t.status.is_settled() && t.queue.is_empty()).await;
+    assert_eq!(said(&m, task)[3..], ["outra antiga", "Resposta à pergunta #1 (\"Qual?\"): esta"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

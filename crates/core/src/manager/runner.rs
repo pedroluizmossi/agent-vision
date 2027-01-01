@@ -512,7 +512,11 @@ impl Runner {
         };
         // A liberação pode ter saído enquanto ele esperava a vez (ADR 0126). O que a CLI abriu sozinha foi conferido ao abrir.
         if !self.cli_turn && let Err(e) = off_runtime(|| self.mgr.check_remote_turn(&self.task, self.remote)) {
-            return self.end_waiting(TaskStatus::Failed, Some(e.to_string()));
+            let why = Some(e.to_string());
+            if self.remote && off_runtime(|| self.mgr.requeue_refused(id, &self.turn)) {
+                return self.end_unopened(TaskStatus::Failed, why);
+            }
+            return self.end_waiting(TaskStatus::Failed, why);
         }
         self.task.failure = None;
         if self.recovering && !matches!(off_runtime(|| self.mgr.worker_context(&self.task)), Ok(Some(_))) {
@@ -2595,6 +2599,11 @@ impl Runner {
                 author: self.turn.author.clone(), by_tool: false,
             });
         }
+        self.end_unopened(status, summary);
+    }
+
+    /// [`Self::end_waiting`] sem pôr na conversa o pedido do turno, que voltou para a fila.
+    fn end_unopened(&mut self, status: TaskStatus, summary: Option<String>) {
         if status == TaskStatus::Failed {
             self.log_failure(summary.as_deref());
         }

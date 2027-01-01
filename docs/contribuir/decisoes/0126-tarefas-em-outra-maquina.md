@@ -16,7 +16,8 @@ vezes ou perca o que ela respondeu.
 2. **Quem libera é a máquina.** Nenhum projeto vem liberado. `av machine share` na máquina escolhe o projeto e as permissões: conversar, ver o diff, mexer na
    worktree e publicar o PR. Criar, ler, cancelar e apagar vêm com a liberação, menos apagar com uma worktree aberta (da tarefa ou de uma subtarefa
    dela): isso descarta o trabalho, e pede a permissão da worktree. `full` é à parte, desligado por padrão, e vale o que está liberado **na hora de
-   cada turno**: tirar a liberação impede o próximo, e tirar só a de conversar segura na fila as mensagens do central, e não as da máquina. Publicar,
+   cada turno**: tirar a liberação impede o próximo, e tirar só a de conversar segura na fila as mensagens do central, e não as da máquina, até
+   a permissão voltar. Publicar,
    mesclar, descartar e apagar conferem de novo logo antes do efeito. O que já aconteceu não se desfaz: a resposta é `denied`, sem os dados da
    tarefa, e a referência guarda o resultado. Sair do central ou entrar em outro apaga as liberações.
 3. **O central só vê o que ele pediu.** As tarefas locais da máquina não aparecem, nem as que outro central pediu. O central é o id dele **mais a

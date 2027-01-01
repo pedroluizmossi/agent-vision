@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
-use super::chat::{MessageOptions, TurnOrigin};
+use super::chat::MessageOptions;
 use super::{Manager, ManagerError, Result};
 use crate::model::{BusMessage, EventKind, QueuedMessage, Task, TaskStatus, WaitReason};
 use crate::questions::{AgentQuestion, Closing, MAX_KEPT, MAX_OPEN, QuestionAnswer, QuestionInput, QuestionState};
@@ -231,7 +231,7 @@ impl Manager {
         let prompt = options.with_note(format!("{}{text}", answer_opening(number, &question.text)));
         options.closes = Some(Closing { number, text, author: options.author.clone(), extra });
         if before.status.is_idle() && !self.engaged(id) {
-            self.send_locked(id, prompt, options, TurnOrigin::User)
+            self.send_in_order(id, prompt, options)
         } else if options.autonomy.is_some() || options.model.is_some() {
             Err(ManagerError::Busy(id))
         } else {

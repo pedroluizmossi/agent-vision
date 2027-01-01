@@ -9,6 +9,8 @@
 //!   para a mensagem da fila, a entrega de uma subtarefa, a retomada depois de um reinício e o que o usuário da máquina escrever ali. Quem
 //!   esperava vaga é conferido de novo ao sair da espera, e o turno que a CLI abre sozinha fecha o processo dela. Vale para a tarefa pedida e
 //!   para as que ela delegou. Um reenvio ou um ramo feito na máquina é uma tarefa local, sem esse limite.
+//! - **A mensagem do central que a falta da liberação segurou sai quando ela volta** ([`Manager::set_machine_grant`]), na ordem: fica na fila, ou
+//!   volta para ela se o turno que ia abrir foi recusado. Uma nova não passa na frente ([`Manager::send_in_order`]).
 //! - **Repetir não faz de novo.** A criação é gravada com a tarefa, e a mensagem (ou a resposta a uma pergunta), com a própria mensagem: uma
 //!   queda deixa as duas ou nenhuma. As outras ações têm um efeito que não cabe no banco (a CLI, o git, o provedor), então se marcam antes e
 //!   depois. A que ficou no meio roda de novo, e cada uma reconhece o que já aconteceu: o pedido de permissão que não está mais aberto, a
@@ -35,13 +37,14 @@ use sha2::Digest;
 use tokio::sync::watch;
 use uuid::Uuid;
 
-use super::chat::TurnOrigin;
+use super::questions::answer_opening;
 use super::tasks::client_ref_key;
 use super::{Manager, ManagerError, MessageOptions, PermissionAnswer, Result, SubmitOptions, blocking_op};
+use crate::adapters::Turn;
 use crate::git;
 use crate::machines::Central;
-use crate::model::{Autonomy, BusMessage, EventKind, ModelInfo, Task, TaskEvent, TaskSpec, WorktreeState};
-use crate::questions::QuestionAnswer;
+use crate::model::{Autonomy, BusMessage, EventKind, ModelInfo, QueuedMessage, Task, TaskEvent, TaskSpec, WorktreeState};
+use crate::questions::{AgentQuestion, QuestionAnswer, QuestionState};
 use crate::remote::{
     ActParams, Catalog, CatalogAccount, CatalogAgent, CatalogModel, CatalogPreset, CreateParams, EventsParams, EventsReply, MAX_TEXT, ProjectGrant,
     RemoteAction, RemotePermission, RemoteReview, RemoteSpec, SharedProject, SyncParams, SyncReply, SyncedTask, TaskReply, code, text_fits,
@@ -252,7 +255,44 @@ impl Manager {
             return Ok(None);
         }
         self.grants_changed();
+        if grant.permissions.contains(&RemotePermission::Talk)
+            && let Err(e) = self.resume_held(grant.project_id)
+        {
+            tracing::warn!(project = %grant.project_id, "máquinas: as mensagens retidas do central não voltaram a sair: {e}");
+        }
         Ok(Some(grant))
+    }
+
+    /// As tarefas paradas com mensagens do central na fila voltam a andar. A que roda manda as dela no fim do turno.
+    fn resume_held(&self, project: Uuid) -> Result<()> {
+        for id in self.inner.store.inbox_queued(project)? {
+            if self.get_task(id).is_ok_and(|task| task.status.is_idle()) {
+                self.deliver_queued(id);
+            }
+        }
+        Ok(())
+    }
+
+    /// A mensagem do central que ia abrir o turno volta para o começo da fila: a liberação saiu antes, e o agent não a leu. `false`: não deu para
+    /// gravar.
+    pub(super) fn requeue_refused(&self, id: Uuid, turn: &Turn) -> bool {
+        let back = self.inner.store.update_task(id, |task| {
+            let answered = |q: &&AgentQuestion| q.state == QuestionState::Answered && turn.prompt.starts_with(&answer_opening(q.number, &q.text));
+            let answers = task.questions.iter().find(answered).map(|q| q.number);
+            let item = QueuedMessage {
+                id: Uuid::new_v4(), text: turn.prompt.clone(), attachments: turn.attachments.clone(), effort: None, from_user: true,
+                created_at: chrono::Utc::now(), at_turn_end: false, enter_turn: false, from: None, author: turn.author.clone(), remote: true, answers,
+            };
+            task.queue.insert(0, item);
+            true
+        });
+        match back {
+            Ok(found) => found.is_some(),
+            Err(e) => {
+                tracing::warn!(task = %id, "máquinas: a mensagem do central não voltou para a fila: {e:#}");
+                false
+            }
+        }
     }
 
     /// Tira a liberação. `false` se não havia.
@@ -752,7 +792,7 @@ impl Manager {
         let options = MessageOptions { from_user: true, action: Some(claim), ..Default::default() };
         let _claim = self.inner.claims.lock(id);
         if self.get_task(id)?.status.is_idle() && !self.engaged(id) {
-            self.send_locked(id, text, options, TurnOrigin::User)?;
+            self.send_in_order(id, text, options)?;
         } else {
             self.queue_locked(id, text, options)?;
         }
