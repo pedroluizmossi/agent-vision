@@ -298,3 +298,10 @@ describe("voltar a uma mensagem", () => {
     expect(eventsToMessages(task, [...said, event(5, { type: "rewound", to: 3 })]).map(messageText)).toEqual(["um", "ok um"]);
   });
 });
+
+test("a mensagem do assistente guarda quem a escreveu e não volta pelo ↑ do campo", () => {
+  const author = { kind: "assistant", task: "chat", name: "Assistente", approved: true };
+  const messages = eventsToMessages(task, [ev({ type: "user_message", text: "liste" }), ev({ type: "message", text: "Pronto." }), ev({ type: "user_message", text: "mescle", author })]);
+  expect(messages.filter((m) => m.role === "user").map((m) => metadataOf(m)?.author?.name)).toEqual([undefined, "Assistente"]);
+  expect(userHistory(messages)).toEqual(["liste"]);
+});

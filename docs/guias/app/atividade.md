@@ -32,7 +32,7 @@ aparece diretamente na barra.
 | **Botão de atividade no cabeçalho** | Configurações → Geral | ligado |
 | **Jobs em segundo plano no mural Ao vivo**: um painel com o andamento e o botão de cancelar | Configurações → Monitoramento | ligado |
 | **Jobs em segundo plano na barra lateral**: acima dos projetos, só enquanto rodam | Configurações → Barra lateral | desligado |
-| **Avisar quando um job em segundo plano terminar** | Configurações → Notificações ([Notificações](notificacoes.md#fim-de-tarefa)) | ligado |
+| **Avisar quando um job em segundo plano terminar** | Configurações → Notificações ([Notificações](notificacoes.md#o-que-avisar)) | ligado |
 
 Em todos esses lugares, o job mostra o mesmo que na janela: andamento, custo e **Cancelar**.
 
@@ -56,7 +56,7 @@ atualização de benchmarks, a varredura e o recálculo não aceitam cancelar.
 Um job roda no daemon, não na tela que o pediu: trocar de tela não o interrompe, e ao voltar a tela mostra o
 andamento. Fechar o app só o interrompe se o daemon parar junto
 ([Ao fechar a janela](../../comecar/daemon-e-app.md#ao-fechar-a-janela)). Quando ele termina, o app relê o que mudou (os benchmarks, o
-uso) e avisa pelo canal das [notificações](notificacoes.md#fim-de-tarefa), com **Avisar quando um job em
+uso) e avisa pelo canal das [notificações](notificacoes.md#o-que-avisar), com **Avisar quando um job em
 segundo plano terminar**. Reiniciar o daemon interrompe os jobs que estavam rodando.
 
 Os jobs terminados ficam na lista por 24 horas, até 50. A API está em

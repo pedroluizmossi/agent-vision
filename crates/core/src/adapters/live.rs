@@ -347,6 +347,27 @@ pub(crate) fn wakes_after_background(agent: AgentKind) -> bool {
     matches!(agent, AgentKind::ClaudeCode | AgentKind::Agy)
 }
 
+/// A CLI espera o comando em segundo plano com o turno aberto, sem fechar a resposta que já deu. As outras a fecham com um
+/// `Result` antes.
+pub(crate) fn rests_mid_turn(agent: AgentKind) -> bool {
+    agent == AgentKind::Omp
+}
+
+/// O que uma subtarefa sabe do comando que ela deixa vivo: ele segura a entrega a quem a delegou (ADR 0113). O Antigravity
+/// solta sozinho o comando demorado, então ali o pedido é esperar por ele.
+pub(crate) fn subtask_commands_guide(agent: AgentKind) -> &'static str {
+    match agent {
+        AgentKind::Agy => {
+            "Um comando ainda rodando segura a entrega da sua resposta, e a sua CLI solta sozinha em segundo plano o que passa de 10 \
+             segundos: não termine antes dele. Não vigie o CI nem deixe um servidor ligado: termine dizendo o que falta conferir."
+        }
+        _ => {
+            "Um comando deixado em segundo plano segura a entrega da sua resposta até acabar. Não vigie o CI nem deixe um servidor \
+             ligado: termine dizendo o que falta conferir."
+        }
+    }
+}
+
 /// Interromper o turno pode deixar um comando rodando: quem cancela pede o fim dele à parte ([`stop_commands`]).
 pub(crate) fn leaves_commands(agent: AgentKind) -> bool {
     matches!(agent, AgentKind::Codex | AgentKind::Omp | AgentKind::Agy)

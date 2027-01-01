@@ -162,6 +162,9 @@ preset **Assistente** para outra tarefa, ou ser subtarefa da conversa, não dá 
 esperam você e qual é o plano; **Ver e decidir** abre o cartão de novo. Nada é aprovado nem recusado por ali, e o que você já aceitou ou
 estava editando fica como estava.
 
+Com o plano em execução, **Minimizar** deixa na faixa o nome dele e quantas tarefas foram aceitas; **Expandir** o traz de volta. A faixa
+também soma as decisões que os planos da conversa esperam de você, mesmo com um pedido pendente.
+
 A escolha vale por conversa e continua ao reabrir o app. Um pedido novo, ou a mesma proposta refeita pelo agent, abre o cartão sozinho.
 
 ## Do pedido ao plano
@@ -281,6 +284,11 @@ A mensagem dele chega também a uma tarefa que está rodando, como a que você d
 só falta um comando em segundo plano, o agent a lê logo, e o comando continua. O resultado do pedido diz se ela abriu um
 turno, entra no de agora ou ficou na fila. Se o turno falhar ou for interrompido antes de o agent a ler, a mensagem a uma
 tarefa que ele não delegou continua na fila, e a de uma que ele delegou é descartada: o assistente recebe o fim e decide.
+
+Na conversa que a recebe, a mensagem aparece com o nome do Assistente, o link da conversa dele e, se você clicou para enviar, **aprovado por
+você**. O agent também fica sabendo: antes do texto, ele lê que foi o Assistente quem escreveu e que você aprovou o envio. Vale o mesmo para a
+mensagem que um [bot](bots.md) pediu para mandar, e para a resposta que o Assistente leva a uma pergunta. Se você voltar a conversa até uma
+mensagem dessas e a reenviar sem mexer no texto, ela continua sendo de quem a escreveu; editada, passa a ser sua.
 
 A tarefa que ele delega fica ligada à conversa, como subtarefa dela: aparece debaixo da conversa, mostra de onde
 veio, e o resultado volta sozinho para o assistente quando ela termina, sem ele ficar esperando. A pausa e os

@@ -14,7 +14,7 @@ use crate::adapters::claude::session::{self, Control, Frame, Lifecycle, Reconcil
 use crate::adapters::live::SendNow;
 use crate::adapters::{self, Invocation, ParseState, Turn};
 use crate::process::{CappedLines, Line, Spawned};
-use crate::model::{BusMessage, EventKind, PermissionBy, QueuedMessage, SettingChange, Task, TaskEvent, TaskSpec, TaskStatus, TurnSetting, WaitReason};
+use crate::model::{BusMessage, EventKind, MessageAuthor, PermissionBy, QueuedMessage, SettingChange, Task, TaskEvent, TaskSpec, TaskStatus, TurnSetting, WaitReason};
 
 use super::Manager;
 use super::live::{self, Close, LiveHandle, Out, Reserve};
@@ -230,6 +230,15 @@ struct LiveTurn {
     scripts_at: Option<tokio::time::Instant>,
     /// Ele só espera: a tarefa está com [`WaitReason::Background`] por isso.
     waits_scripts: bool,
+}
+
+/// O texto de `author` como a CLI o recebe. O de quem delegou a tarefa (`parent`) vai como sempre foi, e um comando da CLI só vale
+/// sozinho.
+fn told(author: &MessageAuthor, parent: Option<Uuid>, text: &str) -> String {
+    if parent == Some(author.task) || adapters::live::split_command(text).is_some() {
+        return text.to_owned();
+    }
+    author.told(text)
 }
 
 /// Uma mensagem do meio do turno, na CLI que a recebe por um pedido próprio.
@@ -971,9 +980,12 @@ impl Runner {
                 }
                 _ => EventKind::UserMessage {
                     text: self.turn.prompt.clone(), attachments: self.turn.attachments.clone(), message_id: self.turn.message_id.clone(),
-                    from: None,
+                    from: None, author: self.turn.author.clone(),
                 },
             });
+            if let Some(author) = &self.turn.author {
+                self.turn.prompt = told(author, self.task.parent_id, &self.turn.prompt);
+            }
         }
         if let Some(text) = self.included.take() {
             self.emit(EventKind::Notice { text });
@@ -1704,6 +1716,26 @@ impl Runner {
     /// No meio de um turno do usuário ela não tira a marca dele: o mesmo conteúdo já entrava ali pelo `wait`. A resposta que
     /// ela abre é do daemon.
     fn pull_mail(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec, quiet: bool) -> bool {
+        self.pull_notice(handle, lt, spec, quiet, |mgr, id, send| mgr.with_mail(id, quiet, send))
+    }
+
+    /// Os avisos das esperas (ADR 0079) para quem já respondeu e só espera o segundo plano: abrem uma resposta, no mesmo turno e
+    /// com o comando vivo ([`Manager::with_watches`]).
+    fn pull_watches(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec) -> bool {
+        // A trava da pergunta lê a resposta no banco.
+        self.flush_events();
+        self.pull_notice(handle, lt, spec, true, |mgr, id, send| mgr.with_watches(id, send))
+    }
+
+    /// Escreve na CLI a mensagem que `take` entrega, com o evento que a mostra na conversa.
+    fn pull_notice(
+        &mut self,
+        handle: &LiveHandle,
+        lt: &mut LiveTurn,
+        spec: &TaskSpec,
+        quiet: bool,
+        take: impl FnOnce(&Manager, Uuid, &mut dyn FnMut(&super::deliveries::Mail) -> bool) -> super::Result<bool>,
+    ) -> bool {
         let id = self.task.id;
         if lt.steer.is_some() || lt.entering.iter().any(|e| matches!(e.what, Entry::Mail(_))) {
             return false;
@@ -1714,8 +1746,8 @@ impl Runner {
         let resume = self.turn.resume.clone().or_else(|| self.task.session_id.clone());
         let mut sent = None;
         let written = off_runtime(|| {
-            self.mgr.with_mail(id, quiet, |mail| {
-                let turn = Turn { prompt: mail.text.clone(), attachments: Vec::new(), resume, ..self.turn.clone() };
+            take(&self.mgr, id, &mut |mail| {
+                let turn = Turn { prompt: mail.text.clone(), attachments: Vec::new(), resume: resume.clone(), ..self.turn.clone() };
                 let line = if steers {
                     adapters::live::steer_message(spec.agent, &turn, &uuid, thread_id.as_deref(), handle.turn_id().as_deref())
                 } else {
@@ -1733,7 +1765,7 @@ impl Runner {
             Ok(true) => {}
             Ok(false) => return false,
             Err(e) => {
-                tracing::warn!(task = %id, "não deu para levar o que veio das subtarefas ao turno: {e}");
+                tracing::warn!(task = %id, "não deu para levar o que chegou ao turno: {e}");
                 return false;
             }
         }
@@ -1764,7 +1796,10 @@ impl Runner {
         if !lt.waits_background() || !matches!(lt.last, Some((false, _))) {
             return;
         }
-        if self.write_queued(handle, lt, spec, program, None).is_some() || self.pull_mail(handle, lt, spec, true) {
+        if self.write_queued(handle, lt, spec, program, None).is_some()
+            || self.pull_mail(handle, lt, spec, true)
+            || self.pull_watches(handle, lt, spec)
+        {
             self.set_waiting(None);
         }
     }
@@ -1774,7 +1809,10 @@ impl Runner {
         if lt.ending.is_some() || !lt.asking.is_empty() || lt.steer.is_some() {
             return;
         }
-        if self.write_queued(handle, lt, spec, program, None).is_some() || self.pull_mail(handle, lt, spec, true) {
+        if self.write_queued(handle, lt, spec, program, None).is_some()
+            || self.pull_mail(handle, lt, spec, true)
+            || self.pull_watches(handle, lt, spec)
+        {
             lt.resting = false;
             self.set_waiting(None);
         }
@@ -1852,10 +1890,11 @@ impl Runner {
         match what {
             Entry::Queued(item) => {
                 off_runtime(|| self.mgr.remove_queued(self.task.id, item.id));
+                self.user_spoke(&item);
                 if let Some(effort) = &item.effort {
                     self.change_effort(Some(effort.clone()).filter(|e| !e.is_empty()));
                 }
-                self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()), from: item.from });
+                self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()), from: item.from, author: item.author });
             }
             Entry::Mail(event) => {
                 self.emit(event);
@@ -1868,6 +1907,13 @@ impl Runner {
         lt.mine = Some(uuid);
         lt.awaiting = true;
         lt.started = false;
+    }
+
+    /// Uma mensagem da fila entrou no turno. A de quem delegou não é do usuário.
+    fn user_spoke(&self, item: &QueuedMessage) {
+        if item.from.is_none() {
+            off_runtime(|| self.mgr.user_spoke(self.task.id));
+        }
     }
 
     /// O esforço que passou a valer com uma mensagem da fila.
@@ -1884,7 +1930,8 @@ impl Runner {
     fn fit(&self, handle: &LiveHandle, spec: &TaskSpec, program: &Path, item: &QueuedMessage, effort: Option<String>) -> Option<Fit> {
         // A conversa já começou: na CLI em que a função e as instruções vão na primeira mensagem, elas não se repetem.
         let resume = self.turn.resume.clone().or_else(|| self.task.session_id.clone());
-        let turn = Turn { prompt: item.text.clone(), attachments: item.attachments.clone(), resume, ..self.turn.clone() };
+        let prompt = item.author.as_ref().map_or_else(|| item.text.clone(), |author| told(author, self.task.parent_id, &item.text));
+        let turn = Turn { prompt, attachments: item.attachments.clone(), resume, ..self.turn.clone() };
         let spec = TaskSpec { effort, ..spec.clone() };
         let next = self.mgr.live_invocation(self.task.id, &spec, program.to_path_buf(), &turn, &self.tuning);
         match adapters::live::reconcile(spec.agent, &handle.current(), &next) {
@@ -1965,6 +2012,7 @@ impl Runner {
             off_runtime(|| self.mgr.waits_turn_end(id, unfit));
         }
         let item = item?;
+        self.user_spoke(&item);
         if fresh && item.from_user {
             off_runtime(|| self.mgr.set_asked_by_user(id, true));
         }
@@ -1973,7 +2021,7 @@ impl Runner {
             lt.steer = Some(Steer { uuid: uuid.clone(), turn, accepted: None });
         }
         self.change_effort(effort);
-        self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()), from: item.from });
+        self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()), from: item.from, author: item.author });
         if noted {
             self.told = Some(marks);
         }
@@ -2266,6 +2314,11 @@ impl Runner {
             _ => {}
         }
 
+        // A resposta que uma ferramenta leu entra logo depois do resultado dela e, no máximo, antes do fim do turno.
+        let answers_after = matches!(kind, EventKind::ToolResult { .. });
+        if matches!(kind, EventKind::Result { .. }) {
+            self.log_read_answers();
+        }
         self.seq += 1;
         self.pending.push(TaskEvent {
             task_id: self.task.id,
@@ -2273,6 +2326,9 @@ impl Runner {
             ts: at,
             kind,
         });
+        if answers_after {
+            self.log_read_answers();
+        }
         if !measured.is_empty() {
             self.save_usage(self.turn_usage.len(), &measured);
             self.turn_usage.extend(measured);
@@ -2286,6 +2342,13 @@ impl Runner {
             self.save();
         } else if !self.batching {
             self.flush_events();
+        }
+    }
+
+    fn log_read_answers(&mut self) {
+        for kind in self.mgr.take_read_answers(self.task.id) {
+            self.seq += 1;
+            self.pending.push(TaskEvent { task_id: self.task.id, seq: self.seq, ts: Utc::now(), kind });
         }
     }
 
@@ -2407,6 +2470,7 @@ impl Runner {
         };
         self.task.waiting = None;
         self.task.retry = None;
+        self.log_read_answers();
         // O contexto deste turno, uma vez só: `Task.context` guarda só o último.
         if let Some(c) = self.task.context.filter(|_| std::mem::take(&mut self.context_seen)) {
             self.seq += 1;

@@ -328,7 +328,8 @@ diante só não paga a abertura da CLI. As regras estão no `//!` de `crates/cor
 - **Fila.** A próxima mensagem da fila vai pelo stdin do mesmo processo. Com um comando em segundo plano vivo
   depois de um `result` que acabou bem, ela já vai, no mesmo turno da tarefa (sem somar em `turns`), com os anexos e o
   esforço dela. A que pede outro processo (voltar ao esforço padrão) espera o fim do turno, com `at_turn_end`. No Oh My Pi
-  o turno da CLI fica aberto enquanto o comando roda, e a mensagem entra nele.
+  o turno da CLI fica aberto enquanto o comando roda, e a mensagem entra nele. O resultado de uma subtarefa e o
+  [aviso de uma espera](../guias/orquestracao.md#esperar-algo-que-não-foi-delegado) entram do mesmo jeito, depois da fila.
 - **Scripts do Claude Code (Code Mode).** O agent escreve um script e espera o resultado com o turno aberto. A CLI não conta essa
   espera ao daemon, que a lê no histórico da sessão quando um comando do script passa de 3 segundos: a tarefa fica com
   `waiting = background`, e a mensagem que entra no turno acaba a espera na hora. A que está na fila continua nela.
@@ -475,7 +476,8 @@ segundo daemon não mexe em nada):
   interrompidas que têm sessão, mandando pela sessão a mensagem "A execução anterior foi interrompida
   (o orquestrador reiniciou). Continue de onde parou." As subtarefas ficam a cargo de quem as delegou.
 - As entregas em `sending` voltam a `ready`, e o que está pronto é entregue. Uma subtarefa interrompida é
-  entregue como falha; um pai interrompido retém as dele até o próximo turno que acabar bem.
+  entregue como falha, com a última resposta que ela já tinha dado, marcada como possivelmente parcial (o resumo dela continua
+  "interrompida"); um pai interrompido retém as dele até o próximo turno que acabar bem.
 
 ## Campos do usuário
 

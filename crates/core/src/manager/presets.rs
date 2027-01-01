@@ -1,11 +1,16 @@
 //! Presets de agent.
 
+use std::collections::BTreeMap;
+
 use chrono::Utc;
 use uuid::Uuid;
 
 use crate::model::{AgentKind, BusMessage, Preset, PresetInput};
 
 use super::{Manager, ManagerError, Result};
+
+/// Onde o banco guarda a última revisão que cada preset padrão recebeu (JSON, por chave).
+const REVISIONS_KEY: &str = "builtin_presets_revisions";
 
 impl Manager {
     pub fn presets(&self) -> Result<Vec<Preset>> {
@@ -91,8 +96,7 @@ impl Manager {
     }
 
     /// Uma vez por banco: os presets padrão criados antes dos avatares ganham a arte deles. Não sobe
-    /// [`crate::presets::VERSION`], que reaplicaria as definições (instruções, descrição) por cima do que o
-    /// usuário mudou; e um avatar já escolhido fica.
+    /// a revisão deles, que reaplicaria as definições (instruções, descrição) por cima do que o usuário mudou; e um avatar já escolhido fica.
     fn give_builtin_presets_art(&self) -> Result<()> {
         const DONE_KEY: &str = "builtin_preset_avatars";
         let store = &self.inner.store;
@@ -137,17 +141,30 @@ impl Manager {
         Ok(())
     }
 
+    /// A última revisão de cada preset padrão que este banco recebeu ([`crate::presets::Definition::revision`]). Uma chave
+    /// daqui sem preset foi apagada pelo usuário. `stored` é a versão gravada, de antes da revisão por padrão.
+    fn builtin_revisions(&self, fresh: bool, stored: u32) -> Result<BTreeMap<String, u32>> {
+        if fresh {
+            return Ok(BTreeMap::new());
+        }
+        Ok(match self.inner.store.setting(REVISIONS_KEY)? {
+            // Ilegível: na dúvida, nada volta e nada é reaplicado.
+            Some(data) => serde_json::from_str(&data).unwrap_or_else(|_| {
+                crate::presets::BUILTIN.iter().map(|key| ((*key).to_owned(), crate::presets::VERSION)).collect()
+            }),
+            None => crate::presets::BEFORE_REVISIONS.iter().map(|key| ((*key).to_owned(), stored)).collect(),
+        })
+    }
+
     /// Cria ou atualiza os presets padrão ([`crate::presets`], regras no `//!` de lá). Roda na subida:
-    /// cria tudo num banco novo (`fresh`) e atualiza os existentes quando [`crate::presets::VERSION`] sobe.
-    /// Um banco de antes da marca `builtin` tem os presets adotados pelo nome com que eram criados.
+    /// cria os que o banco ainda não recebeu (todos, num banco novo: `fresh`) e atualiza só os que têm uma revisão nova. Um
+    /// banco de antes da marca `builtin` tem os presets adotados pelo nome com que eram criados.
     pub(super) fn sync_builtin_presets(&self, fresh: bool) -> Result<()> {
         const VERSION_KEY: &str = "builtin_presets_version";
         let store = &self.inner.store;
         let stored = store.setting(VERSION_KEY)?.and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
-        if !fresh && stored >= crate::presets::VERSION {
-            self.rescue_builtin_presets()?;
-            return self.give_builtin_presets_art();
-        }
+        let mut revisions = self.builtin_revisions(fresh, stored)?;
+        self.rescue_builtin_presets()?;
         let mut all = self.presets()?;
         let installed = |agent: AgentKind| self.resolve_binary(agent).is_some();
         let mut changed = 0;
@@ -158,8 +175,19 @@ impl Manager {
             let definition = crate::presets::definition(key, id_of).expect("chave conhecida");
             let delegates: Vec<Uuid> = definition.delegates.iter().filter_map(|k| id_of(k)).collect();
             let marked = all.iter().position(|p| p.builtin.as_deref() == Some(key));
-            let legacy = || all.iter().position(|p| p.builtin.is_none() && p.name.eq_ignore_ascii_case(definition.legacy_name));
+            // Fora do registro, foi criado por uma subida que caiu antes de gravá-lo: já nasceu nesta revisão.
+            if marked.is_some() {
+                revisions.entry(key.to_owned()).or_insert(definition.revision);
+            }
+            let received = revisions.get(key).copied();
+            // Só num banco de antes da marca, que chegou junto com a versão. Depois dela, um preset sem marca é do usuário,
+            // também o que ele criou com o nome de um padrão que apagou.
+            let legacy = || {
+                let name = definition.legacy_name.filter(|_| stored == 0)?;
+                all.iter().position(|p| p.builtin.is_none() && p.name.eq_ignore_ascii_case(name))
+            };
             let preset = match marked.or_else(legacy) {
+                Some(_) if received.is_some_and(|revision| revision >= definition.revision) => continue,
                 Some(index) => {
                     let existing = &all[index];
                     // A CLI do usuário fica, a menos que não esteja instalada.
@@ -178,15 +206,18 @@ impl Manager {
                     preset
                 }
                 // Apagado pelo usuário: não volta.
-                None if !fresh => continue,
+                None if received.is_some() => continue,
                 // O painel de ajuda virou o do assistente (ADR 0104): quem já tem o preset fica com ele, e ninguém o ganha.
-                None if key == crate::presets::HELP_ASSISTANT => continue,
+                None if key == crate::presets::HELP_ASSISTANT => {
+                    revisions.insert(key.to_owned(), definition.revision);
+                    continue;
+                }
                 None => {
                     let input = definition.input;
                     let now = Utc::now();
                     Preset {
                         id: Uuid::new_v4(),
-                        name: input.name,
+                        name: crate::presets::free_name(&input.name, &all),
                         description: input.description,
                         agent: crate::presets::pick_agent(definition.agents, installed),
                         model: input.model,
@@ -210,15 +241,18 @@ impl Manager {
                 tracing::warn!("preset padrão {key} não foi gravado: já existe um preset chamado {}", preset.name);
                 continue;
             }
+            revisions.insert(key.to_owned(), definition.revision);
             changed += 1;
             match all.iter_mut().find(|p| p.id == preset.id) {
                 Some(slot) => *slot = preset,
                 None => all.push(preset),
             }
         }
-        store.set_setting(VERSION_KEY, &crate::presets::VERSION.to_string())?;
+        store.set_setting(REVISIONS_KEY, &serde_json::to_string(&revisions).map_err(anyhow::Error::from)?)?;
+        // Quem volta de uma versão mais nova do app fica com a versão que já recebeu.
+        store.set_setting(VERSION_KEY, &stored.max(crate::presets::VERSION).to_string())?;
         if changed > 0 {
-            tracing::info!("{changed} preset(s) padrão criados ou atualizados (versão {})", crate::presets::VERSION);
+            tracing::info!("{changed} preset(s) padrão criados ou atualizados");
             self.publish(BusMessage::PresetsChanged);
         }
         // Depois da adoção pelo nome: um preset de um banco de antes da marca `builtin` também ganha a arte.

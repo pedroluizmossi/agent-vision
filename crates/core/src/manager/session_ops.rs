@@ -431,7 +431,7 @@ mod tests {
     }
 
     fn says(id: &str) -> EventKind {
-        EventKind::UserMessage { text: id.into(), attachments: Vec::new(), message_id: Some(id.into()), from: None }
+        EventKind::UserMessage { text: id.into(), attachments: Vec::new(), message_id: Some(id.into()), from: None, author: None }
     }
 
     #[test]

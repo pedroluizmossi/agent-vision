@@ -37,7 +37,7 @@ use chrono::Utc;
 use uuid::Uuid;
 
 use crate::adapters::Turn;
-use crate::model::{Attachment, Autonomy, BusMessage, DeliveryReason, EventKind, QueuedMessage, SettingChange, Task, TaskEvent, TaskSpec, TaskStatus, TurnSetting, WorktreeState};
+use crate::model::{Attachment, Autonomy, BusMessage, DeliveryReason, EventKind, MessageAuthor, QueuedMessage, SettingChange, Task, TaskEvent, TaskSpec, TaskStatus, TurnSetting, WorktreeState};
 
 use super::{Manager, ManagerError, Result};
 use crate::store::deliveries::TurnStart;
@@ -104,6 +104,8 @@ pub struct MessageOptions {
     pub from_user: bool,
     /// A tarefa que delegou esta e a mandou ([`QueuedMessage::from`]).
     pub from: Option<Uuid>,
+    /// Quem a escreveu, se não foi o usuário. Não muda de quem é o pedido nem o que ela faz ([`MessageAuthor`]).
+    pub author: Option<MessageAuthor>,
 }
 
 impl MessageOptions {
@@ -119,7 +121,7 @@ impl MessageOptions {
 
 impl From<&QueuedMessage> for MessageOptions {
     fn from(item: &QueuedMessage) -> Self {
-        Self { attachments: item.attachments.clone(), effort: item.effort.clone(), from_user: item.from_user, from: item.from, ..Self::default() }
+        Self { attachments: item.attachments.clone(), effort: item.effort.clone(), from_user: item.from_user, from: item.from, author: item.author.clone(), ..Self::default() }
     }
 }
 
@@ -587,6 +589,7 @@ impl Manager {
             message_id: None,
             orchestration: None,
             attachments: options.attachments,
+            author: options.author,
             deliveries: match &origin {
                 TurnOrigin::Deliveries(items, _) => items.clone(),
                 _ => Vec::new(),
@@ -634,20 +637,20 @@ impl Manager {
     /// registrar a dela: o texto para juntar ao pedido e os anexos das mensagens de antes. O log já tem `prompt`.
     pub(super) fn unread_requests(&self, task: &Task, prompt: &str) -> Result<(String, Vec<Attachment>)> {
         let mut attachments = Vec::new();
-        let mut earlier: Vec<(&str, String)> = Vec::new();
+        let mut earlier: Vec<(String, String)> = Vec::new();
         let events = self.inner.store.tail_messages(task.id, UNREAD_MESSAGES)?;
         // Cancelada ainda na fila, a primeira mensagem não chegou ao log.
         if !events.iter().any(|e| matches!(&e.kind, EventKind::UserMessage { text, .. } if *text == task.spec.prompt)) {
-            earlier.push(("Usuário", task.spec.prompt.clone()));
+            earlier.push(("Usuário".into(), task.spec.prompt.clone()));
             attachments.extend(self.first_attachments(task.id));
         }
         for event in events {
             match event.kind {
-                EventKind::UserMessage { text, attachments: files, .. } => {
+                EventKind::UserMessage { text, attachments: files, author, .. } => {
                     attachments.extend(files);
-                    earlier.push(("Usuário", text));
+                    earlier.push((author.map_or_else(|| "Usuário".into(), |author| author.label()), text));
                 }
-                EventKind::Message { text } => earlier.push((task.spec.agent.label(), text)),
+                EventKind::Message { text } => earlier.push((task.spec.agent.label().into(), text)),
                 _ => {}
             }
         }
@@ -690,6 +693,7 @@ impl Manager {
             message_id: None,
             orchestration: None,
             attachments: Vec::new(),
+            author: None,
             deliveries: Vec::new(),
             notes: Vec::new(),
             watches: Vec::new(),
@@ -711,15 +715,16 @@ impl Manager {
 
     /// A mensagem que outro escreveu em nome do usuário (o assistente, ou um bot com o clique dele), como o app manda a digitada:
     /// parada, abre um turno; rodando, entra no turno ou espera na fila. Um comando da CLI só vale sozinho e não entra no meio.
-    /// Devolve a tarefa e a mensagem, se ela foi para a fila.
-    pub(super) fn send_or_queue(&self, id: Uuid, text: String) -> Result<(Task, Option<QueuedMessage>)> {
+    /// `author` diz quem foi. Devolve a tarefa e a mensagem, se ela foi para a fila.
+    pub(super) fn send_or_queue(&self, id: Uuid, text: String, author: MessageAuthor) -> Result<(Task, Option<QueuedMessage>)> {
         let _claim = self.inner.claims.lock(id);
         // Mesclando a worktree não há turno em que ela entre: `send_locked` recusa.
         if self.get_task(id)?.status.is_idle() && !self.inner.running.lock().unwrap().contains_key(&id) {
-            return Ok((self.send_locked(id, text, MessageOptions::default(), TurnOrigin::User)?, None));
+            let options = MessageOptions { author: Some(author), ..Default::default() };
+            return Ok((self.send_locked(id, text, options, TurnOrigin::User)?, None));
         }
         let enter_turn = crate::adapters::live::split_command(&text).is_none();
-        let task = self.queue_locked(id, text, MessageOptions { enter_turn, ..Default::default() })?;
+        let task = self.queue_locked(id, text, MessageOptions { enter_turn, author: Some(author), ..Default::default() })?;
         let queued = task.queue.last().cloned();
         Ok((task, queued))
     }
@@ -745,17 +750,26 @@ impl Manager {
         self.queue_locked(id, text, options)
     }
 
+    /// Quem escreveu a mensagem `seq` da conversa, para repeti-la sem ela virar do usuário. `None`: foi ele, ou o texto é outro.
+    pub fn author_of(&self, id: Uuid, seq: u64, text: &str) -> Result<Option<MessageAuthor>> {
+        let found = self.inner.store.event_at(id, seq)?;
+        Ok(match found.map(|event| event.kind) {
+            Some(EventKind::UserMessage { text: said, author, .. }) if said == text => author,
+            _ => None,
+        })
+    }
+
     pub(super) fn queue_locked(&self, id: Uuid, text: String, options: MessageOptions) -> Result<Task> {
-        let MessageOptions { attachments, effort, enter_turn, from_user, from, .. } = options;
+        let MessageOptions { attachments, effort, enter_turn, from_user, from, author, .. } = options;
         validate_message(&text, &attachments)?;
         let effort = clean_effort(effort)?;
         let task = self.get_task(id)?;
         let busy = !task.status.is_idle() || self.engaged(id);
         if !busy && task.queue.is_empty() {
-            return self.send_locked(id, text, MessageOptions { attachments, effort, from_user, ..Default::default() }, TurnOrigin::User);
+            return self.send_locked(id, text, MessageOptions { attachments, effort, from_user, author, ..Default::default() }, TurnOrigin::User);
         }
         let at_turn_end = enter_turn && task.status == TaskStatus::Running && !self.live_open_for(id);
-        let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, effort, from_user, created_at: Utc::now(), at_turn_end, enter_turn, from };
+        let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, effort, from_user, created_at: Utc::now(), at_turn_end, enter_turn, from, author };
         let (task, _) = self
             .inner
             .store

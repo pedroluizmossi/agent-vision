@@ -11,7 +11,8 @@
 //!   dos checks por [`Store::pull_ended`]. Também é um fato: um commit novo depois do aviso pede outra espera.
 //! - **O alvo pode ser uma execução de workflow** (`workflow = 1`): a linha muda na transação que grava a execução ([`run_saved`]).
 //!   Acabada, ela não volta a rodar: retomar é outra execução.
-//! - `woken` conta os turnos abertos por avisos desde a última mensagem do usuário ([`Store::watch_chain`]).
+//! - `woken` numera as mensagens de aviso desde a última do usuário ([`Store::watch_chain`]): as que levaram a mesma têm o mesmo
+//!   número. O turno não serve para contar, porque na pausa de um comando em segundo plano vários entram no mesmo.
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -130,12 +131,24 @@ pub(super) fn task_deleted(conn: &Connection, id: Uuid) -> anyhow::Result<()> {
 /// O turno que abre agora leva estes avisos. Uma mensagem do usuário (`by_user`) recomeça a conta dos turnos seguidos.
 pub(super) fn turn_started(conn: &Connection, waiter: &Task, ids: &[Uuid], by_user: bool) -> anyhow::Result<()> {
     if by_user {
-        conn.execute("UPDATE task_watches SET woken = 0 WHERE waiter = ?1 AND woken", [waiter.id.to_string()])?;
+        restart_chain(conn, waiter.id)?;
     }
+    sending(conn, waiter.id, waiter.turns, ids)
+}
+
+fn restart_chain(conn: &Connection, waiter: Uuid) -> anyhow::Result<()> {
+    conn.execute("UPDATE task_watches SET woken = 0 WHERE waiter = ?1 AND woken", [waiter.to_string()])?;
+    Ok(())
+}
+
+/// Uma mensagem leva os avisos `ids` a `waiter`, no turno `turn`.
+fn sending(conn: &Connection, waiter: Uuid, turn: u32, ids: &[Uuid]) -> anyhow::Result<()> {
+    let woken: u32 =
+        conn.query_row("SELECT IFNULL(MAX(woken), 0) + 1 FROM task_watches WHERE waiter = ?1", [waiter.to_string()], |r| r.get(0))?;
     for id in ids {
         conn.execute(
-            "UPDATE task_watches SET state = 'sending', sent_turn = ?2, woken = 1, updated_at = ?3 WHERE id = ?1",
-            params![id.to_string(), waiter.turns, now()],
+            "UPDATE task_watches SET state = 'sending', sent_turn = ?2, woken = ?3, updated_at = ?4 WHERE id = ?1",
+            params![id.to_string(), turn, woken, now()],
         )?;
     }
     Ok(())
@@ -372,10 +385,37 @@ impl Store {
         rows.map(|r| Ok(r?.parse()?)).collect()
     }
 
-    /// Quantos turnos seguidos os avisos abriram em `waiter`, sem mensagem do usuário no meio.
+    /// Os avisos `ids` entram no turno `turn` de `waiter`, já aberto. `false`: algum deixou de estar pronto, e nenhum foi marcado.
+    pub(crate) fn enter_watches(&self, waiter: Uuid, turn: u32, ids: &[Uuid]) -> anyhow::Result<bool> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        for id in ids {
+            let ready: bool =
+                tx.query_row("SELECT EXISTS(SELECT 1 FROM task_watches WHERE id = ?1 AND state = 'ready')", [id.to_string()], |r| r.get(0))?;
+            if !ready {
+                return Ok(false);
+            }
+        }
+        sending(&tx, waiter, turn, ids)?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// A mensagem com os avisos não foi escrita: eles voltam a ficar prontos.
+    pub(crate) fn unsend_watches(&self, waiter: Uuid) -> anyhow::Result<()> {
+        unsend(&self.conn(), Some(waiter))
+    }
+
+    /// O usuário falou no meio do turno de `waiter`: a conta dos avisos seguidos recomeça, como num turno que ele abre.
+    pub(crate) fn restart_watch_chain(&self, waiter: Uuid) -> anyhow::Result<()> {
+        restart_chain(&self.conn(), waiter)
+    }
+
+    /// Quantos avisos seguidos `waiter` recebeu, sem mensagem do usuário no meio. Os que foram juntos contam como um. O turno
+    /// também entra na conta pelas linhas de antes de `woken` ser um número.
     pub(crate) fn watch_chain(&self, waiter: Uuid) -> anyhow::Result<u32> {
         Ok(self.read().query_row(
-            "SELECT COUNT(DISTINCT sent_turn) FROM task_watches WHERE waiter = ?1 AND woken",
+            "SELECT COUNT(*) FROM (SELECT DISTINCT sent_turn, woken FROM task_watches WHERE waiter = ?1 AND woken)",
             [waiter.to_string()],
             |r| r.get(0),
         )?)
