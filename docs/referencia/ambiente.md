@@ -33,6 +33,7 @@ ausente, salvo quando a tabela diz outra coisa.
 | Variável | Padrão | Descrição | Na aba Sistema |
 | -------- | ------ | --------- | -------------- |
 | `AV_ADDR` | `127.0.0.1:7317` | Endereço do daemon. A CLI `av` também lê (`--addr`). Na porta 0, o sistema escolhe a porta. Fora de loopback, a checagem de `Host` é desligada (ver [Segurança](../conceitos/seguranca.md)). | sim (endereço) |
+| `AV_MACHINES_ADDR` | vazio (desligado) | Endereço, com porta própria, em que o daemon central recebe as [outras máquinas](../contribuir/decisoes/0119-a-maquina-liga-para-o-daemon-central.md), com TLS. A API de `AV_ADDR` não atende por ele. | não |
 | `AV_DB` | `~/.local/share/agent-vision/agent-vision.db` (`dirs::data_dir()/agent-vision/agent-vision.db`) | Caminho do banco SQLite. | sim |
 | `AV_DB_BACKUP` | ligado | [Cópia do banco](../conceitos/armazenamento.md#cópia-antes-de-trocar-de-versão) antes de abri-lo em outra versão do agent-vision. Sem a cópia o daemon não sobe; `0` desliga e abre assim mesmo. | sim |
 | `AV_LOG` | `info` | O que vai para o [log](../comecar/daemon-e-app.md#logs) do daemon e do app: `off`, `error`, `warn`, `info`, `debug` ou `trace` (os dois últimos detalham só o agent-vision, e não as bibliotecas), ou um filtro por módulo como `info,av_core=debug`. Sem ela vale a `RUST_LOG`. Um valor que não é nem uma coisa nem outra é recusado, com um aviso no log. | sim |

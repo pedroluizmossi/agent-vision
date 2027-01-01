@@ -68,6 +68,7 @@ av daemon restart   # para, se estiver no ar, e sobe outro em segundo plano
 - `restart` sobe o daemon novo como a CLI faz quando ele não está no ar (veja abaixo). Se era o do app, o
   novo passa a ser o da CLI: fechar o app não mexe mais nele.
 - `logs` mostra o fim do [log](#logs), também com o daemon parado.
+- `autostart` faz o daemon [subir com o computador](#subir-sozinho-com-o-computador-av-daemon-autostart).
 
 ### Versão da CLI e do daemon
 
@@ -96,6 +97,42 @@ Os outros comandos não sobem o daemon: sem ele, saem com
 `não foi possível falar com o daemon em 127.0.0.1:7317 (rode `av daemon`)`.
 
 O daemon subido assim continua rodando depois que a CLI sai. Para pará-lo, use `av daemon stop`.
+
+## Subir sozinho com o computador: `av daemon autostart`
+
+Por padrão nada abre o daemon quando o computador liga, e um agendamento espera o app ou o `av`. Para deixá-lo sempre no ar,
+rode com o usuário que vai rodar os agents:
+
+```sh
+av daemon autostart enable    # liga, e já abre o daemon se não houver um no ar
+av daemon autostart status    # ligado? com qual executável?
+av daemon autostart disable   # desliga; o daemon no ar continua
+```
+
+- **No Linux** ele vira a unidade `agent-vision-autostart` do systemd do seu usuário, e volta sozinho depois de uma queda. Ela sobe
+  quando você entra e para quando você sai. Para subir com o computador e continuar sem ninguém na sessão, rode também
+  `loginctl enable-linger` (por SSH, ele pode pedir `sudo`). O `av` só avisa, e não roda isso por você.
+- **No Windows** é uma tarefa agendada do seu usuário, ao entrar ([Windows](windows.md#subir-sozinho-ao-entrar)).
+
+Ele sobe com o `av` que você usou e com os valores que `AV_ADDR` (ou `--addr`), `AV_DB` e `AV_MACHINES_ADDR` tinham ao ligar. No
+Linux, também com o `PATH`, para achar as CLIs dos agents. Mudou um valor ou a pasta do `av`? Rode `enable` de novo.
+
+Outras variáveis `AV_*` não são gravadas, porque podem ter uma senha: o comando diz o nome das que ficaram de fora. No Linux,
+acrescente a que precisar com `systemctl --user edit agent-vision-autostart`:
+
+```ini
+[Service]
+Environment=AV_LOG=debug
+```
+
+O comando só muda e apaga o que ele mesmo criou. Se já houver uma unidade ou tarefa com esse nome feita por outra pessoa ou
+programa, ele recusa e não mexe nela.
+
+O app convive com isso: ao abrir, ele se conecta ao daemon que já está no ar e não o encerra. Depois de atualizar o `av` no Linux, use
+`systemctl --user restart agent-vision-autostart`. O `av daemon restart` também funciona, mas o daemon novo fica fora da unidade, e
+não volta sozinho de uma queda, até a próxima vez que ela subir.
+
+Se ele não subir, o motivo está em `av daemon logs` e, no Linux, em `journalctl --user -u agent-vision-autostart`.
 
 ## O daemon do app
 

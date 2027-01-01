@@ -63,7 +63,12 @@ pub struct Stderr {
 impl Stderr {
     /// Prepara o arquivo para um daemon novo.
     pub fn open() -> io::Result<Self> {
-        let path = logging::file_in(&logging::dir(), "daemon-stderr");
+        Self::open_in(&logging::dir())
+    }
+
+    /// Como [`Self::open`], na pasta de logs `dir`: a de um banco que não é o do ambiente.
+    pub(crate) fn open_in(dir: &std::path::Path) -> io::Result<Self> {
+        let path = logging::file_in(dir, "daemon-stderr");
         logging::rotate(&path, STDERR_MAX_BYTES, 2);
         // Já com o modo certo: o systemd criaria um que todos leem.
         let start = logging::open_append(&path)?.metadata()?.len();
@@ -176,6 +181,14 @@ pub fn supervised(cmd: &Command, unit: &str, stop: Duration, stderr: &Stderr) ->
 
 #[cfg(target_os = "linux")]
 fn properties(stop: Duration, stderr: &Path) -> Vec<String> {
+    let mut properties = keep_alive(stop);
+    properties.push(format!("StandardError=append:{}", stderr.display()));
+    properties
+}
+
+/// O que mantém o daemon de pé, também na unidade permanente ([`crate::autostart`]).
+#[cfg(target_os = "linux")]
+pub(crate) fn keep_alive(stop: Duration) -> Vec<String> {
     vec![
         // Volta depois de uma queda, e desiste do que cai sempre ao subir. Sair por bem (`av daemon stop`) não é queda.
         "Restart=on-failure".into(),
@@ -188,7 +201,6 @@ fn properties(stop: Duration, stderr: &Path) -> Vec<String> {
         // O kernel encerrou um processo de uma tarefa por falta de memória: o padrão pararia o daemon inteiro.
         "OOMPolicy=continue".into(),
         "StandardOutput=null".into(),
-        format!("StandardError=append:{}", stderr.display()),
     ]
 }
 
@@ -220,7 +232,7 @@ fn environment(cmd: &Command) -> std::collections::BTreeMap<String, String> {
 }
 
 /// O que o daemon em `addr` diz de si; `None` se ele não responde.
-async fn health(addr: &str) -> Option<serde_json::Value> {
+pub(crate) async fn health(addr: &str) -> Option<serde_json::Value> {
     // Sem o proxy do ambiente: o daemon é desta máquina.
     let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(1)).build().ok()?;
     client.get(format!("http://{addr}/api/health")).send().await.ok()?.error_for_status().ok()?.json().await.ok()

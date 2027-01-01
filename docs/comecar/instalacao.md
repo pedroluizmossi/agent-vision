@@ -134,6 +134,54 @@ Cada tag `vX.Y.Z` gera um GitHub Release com:
 
 Como publicar uma versão: [Release](../contribuir/release.md).
 
+## Máquina sem tela
+
+Num servidor ou num computador que fica ligado só para os agents, basta a CLI: o `av` já traz o daemon. No Linux, entre por
+SSH com o usuário que vai rodar os agents e siga os passos. No Windows, os passos 1 a 3 estão em [Windows](windows.md#instalar).
+
+1. Baixe o pacote da [versão](#binários-prontos-github-release) e ponha o `av` numa pasta do `PATH`:
+
+   ```sh
+   tar xzf av-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz
+   mkdir -p ~/.local/bin
+   install av-vX.Y.Z-x86_64-unknown-linux-gnu/av ~/.local/bin/
+   av --version
+   ```
+
+   Se o `av` não for encontrado, `~/.local/bin` não está no `PATH`: saia e entre de novo, ou acrescente a pasta no arquivo de
+   início do seu shell.
+2. Instale o `git` e [as CLIs dos agents](#clis-dos-agents), e faça o login de cada uma com esse mesmo usuário. Não use o `root`:
+   o Claude Code recusa a autonomia `full` nele.
+3. Deixe o daemon subindo sozinho e confira:
+
+   ```sh
+   av daemon autostart enable
+   loginctl enable-linger      # sobe com o computador, sem ninguém entrar; pode pedir sudo
+   av daemon autostart status
+   av agents                   # as CLIs que o daemon encontrou
+   ```
+
+4. Reinicie a máquina quando puder, entre de novo e rode `av daemon status`: ele já deve estar no ar.
+
+O que o comando grava, e como mudar, está em
+[Subir sozinho com o computador](daemon-e-app.md#subir-sozinho-com-o-computador-av-daemon-autostart).
+
+### Um usuário só para os agents
+
+Com a autonomia `full`, um agent roda qualquer comando com as permissões do usuário do daemon. Um usuário separado no sistema,
+sem `sudo`, limita isso: o agent não muda os seus arquivos nem usa os seus logins. No Linux:
+
+```sh
+sudo useradd --create-home --shell /bin/bash agents
+sudo chmod 700 /home/agents
+sudo loginctl enable-linger agents
+```
+
+Entre como ele por SSH ou com `sudo machinectl shell agents@` e faça os passos acima. Com `su` ou `sudo -u` o
+`av daemon autostart` recusa, porque esses não abrem uma sessão do systemd. Os projetos, o login do git e os das CLIs passam a ser os
+desse usuário. Confira também se a sua pasta pessoal não pode ser lida pelos outros (`chmod 700 ~`). No Windows, crie uma conta
+comum e faça a instalação dentro dela.
+
 ## Onde ficam os dados
 
 O daemon guarda tarefas, eventos, projetos e configurações num SQLite em
