@@ -54,7 +54,8 @@ ocupando uma sessão viva. O `watch` passou a aceitar o endereço de um pull req
 - **Quem decide é o `Manager`**, que lê o PR pela capacidade `links` do provedor a cada 20 segundos, só com espera aberta. O banco não tem
   como saber do CI. A espera continua na mesma tabela (coluna `pull`) e segue as mesmas regras de vez, prazo e limite.
 - **A primeira falha já avisa.** Esperar os outros checks atrasaria a correção.
-- **Nenhum check não é o fim** nos primeiros 3 minutos: o commit recém-enviado ainda não tem nenhum.
+- **Nenhum check não é o fim** nos primeiros 3 minutos: o commit recém-enviado ainda não tem nenhum. *Corrigido em 2027-01-01:* o prazo conta
+  do último commit visto, e não do pedido de espera, que um envio no meio dela deixava vencido.
 - **O provedor fora do ar não encerra a espera**: quem a encerra é o prazo.
 
 ## Alternativas consideradas

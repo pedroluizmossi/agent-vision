@@ -86,7 +86,8 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 - [Provedores: as capacidades de um plugin](referencia/provedores.md): itens de trabalho, pull requests, estado dos
   repositórios, links e login do Git, e o que o plugin responde em cada uma.
 - [Variáveis de ambiente](referencia/ambiente.md) · [Configurações do app](referencia/configuracoes-do-app.md)
-- [Autonomia](referencia/autonomia.md) · [Compatibilidade entre as CLIs](referencia/paridade-entre-clis.md) · [Consumo de memória e CPU](referencia/consumo-de-recursos.md)
+- [Autonomia](referencia/autonomia.md) · [Compatibilidade entre as CLIs](referencia/paridade-entre-clis.md) ·
+  [Suporte por linguagem](referencia/suporte-por-linguagem.md) *(gerada)* · [Consumo de memória e CPU](referencia/consumo-de-recursos.md)
 
 ## Conceitos
 

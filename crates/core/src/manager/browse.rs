@@ -17,6 +17,7 @@ use serde::Serialize;
 
 use super::{Manager, ManagerError, Result};
 use crate::paths::expand_home;
+use crate::service_profiles::is_generated_dir;
 
 /// Uma subpasta: `name` é o nome e `path` o caminho absoluto, para navegar até ela.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -42,9 +43,6 @@ const MAX_DEPTH: usize = 8;
 const MAX_VISITED: usize = 20_000;
 /// Projetos que a busca devolve.
 const MAX_FOUND: usize = 500;
-
-/// Pastas de dependências e de build: cheias de manifestos que não são projetos do usuário.
-const SKIPPED: [&str; 8] = ["node_modules", "target", "build", "dist", "out", "vendor", "venv", "__pycache__"];
 
 /// Arquivos que marcam a raiz de um projeto fora do git.
 const MANIFESTS: [&str; 9] = [
@@ -166,7 +164,7 @@ impl Scan {
             // `file_type` não segue links: um link para cima faria a busca dar voltas.
             match entry.file_type() {
                 Ok(kind) if kind.is_dir() => {
-                    if !name.starts_with('.') && !SKIPPED.contains(&name.as_ref()) {
+                    if !name.starts_with('.') && !is_generated_dir(&name) {
                         dirs.push(entry.path());
                     }
                 }
@@ -259,6 +257,13 @@ mod tests {
             names(root.path()),
             [("api".into(), true), ("web".into(), true), ("scripts".into(), false), ("worktree".into(), true)]
         );
+    }
+
+    #[test]
+    fn pula_as_pastas_geradas_e_entra_em_bin() {
+        let root = tempfile::tempdir().unwrap();
+        tree(root.path(), &["bin/ferramenta/.git", "obj/modelo/.git", "venv/dep/.git", "out/dep/.git", "target/dep/.git"], &[]);
+        assert_eq!(names(root.path()), [("ferramenta".into(), true), ("modelo".into(), true)]);
     }
 
     #[test]

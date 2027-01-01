@@ -455,9 +455,11 @@ async fn sugestoes_perfis_e_resolucao_de_arquivo_do_stack_trace() {
 
     let (status, profiles) = call(&app, Method::GET, "/api/service-profiles", None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(profiles[0]["id"], "java-spring");
-    assert!(profiles[0]["stack_frame"]["pattern"].as_str().unwrap().contains("(?<file>"));
-    assert!(profiles[0]["stack_frame"]["library"].as_array().unwrap().contains(&json!("java.")));
+    // O Rust não tem formato de log nem de stack trace: o app o vê sem nada a aplicar.
+    assert_eq!(profiles[0], json!({ "id": "cargo", "label": "Rust", "stack_frame": null, "log_lines": [] }));
+    let spring = profiles.as_array().unwrap().iter().find(|p| p["id"] == "java-spring").unwrap();
+    assert!(spring["stack_frame"]["pattern"].as_str().unwrap().contains("(?<file>"));
+    assert!(spring["stack_frame"]["library"].as_array().unwrap().contains(&json!("java.")));
     // Formatos de linha de log, que o app usa para colorir e compactar o log.
     for profile in profiles.as_array().unwrap() {
         let lines = profile["log_lines"].as_array().unwrap();

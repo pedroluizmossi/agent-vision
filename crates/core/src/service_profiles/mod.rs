@@ -1,9 +1,16 @@
-//! Perfis de linguagem da janela Serviços: tudo o que depende da linguagem ou do framework de um
-//! serviço fica aqui, atrás de [`LanguageProfile`]. O núcleo dos serviços (`manager/services.rs` e
-//! `crates/daemon/src/service.rs`) só conhece esta interface.
+//! Perfis de linguagem (ADR 0123): tudo o que depende da linguagem ou do framework de um projeto fica aqui,
+//! atrás de [`LanguageProfile`]. Quem usa só conhece esta interface: a janela Serviços (`manager/services.rs` e
+//! `crates/daemon/src/service.rs`), a suíte que confere as entregas (`manager/work/verification.rs`), a limpeza do build
+//! (`manager/build_cleanup.rs`), as buscas que pulam pastas geradas ([`is_generated_dir`]) e a atividade ao vivo do app.
 //!
 //! # Regras
 //!
+//! - **Uma função nova que dependa da linguagem é um método do trait, sem implementação padrão**: cada perfil responde, nem que
+//!   seja "nada". O que cada um atende sai em `docs/referencia/suporte-por-linguagem.md`, gerada por `support.rs`.
+//! - **A limpeza apaga o que [`LanguageProfile::build_dirs`] reconhece.** Só entra ali uma pasta com uma marca que a própria
+//!   ferramenta grava; um nome comum (`build`, `dist`) não basta.
+//! - **Os comandos de teste e de build são dados** ([`DevCommand`]): o app os recebe em
+//!   `app/src/bindings/dev-commands.json`, por `cargo bindings`, e monta a busca.
 //! - **Um perfil é dados mais funções puras**, compilado junto com o daemon e listado em [`PROFILES`].
 //!   Não é sistema de plugins: nada de código externo. Um perfil novo (Node, Python...) implementa
 //!   [`LanguageProfile`] num arquivo ao lado e entra em [`PROFILES`]; o núcleo e o app não mudam.
@@ -55,7 +62,10 @@ mod go;
 pub mod jdk;
 mod node;
 mod python;
+mod rust;
 mod spring;
+#[cfg(test)]
+mod support;
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -82,8 +92,8 @@ pub const MAX_ENTRIES: usize = 20_000;
 pub const MAX_NAME: usize = 60;
 /// Comando de uma sugestão.
 pub const MAX_COMMAND: usize = 500;
-/// Pastas que nunca entram nas buscas, além das ocultas (que começam com `.`).
-pub const IGNORED_DIRS: &[&str] = &["target", "build", "out", "node_modules", "dist", "bin", "obj", "vendor", "__pycache__"];
+/// Saídas de build que só a busca dos serviços pula: em muitos projetos `bin/` é código do usuário.
+const SERVICE_SKIPPED: &[&str] = &["bin", "obj"];
 
 const MANIFEST_DEPTH: usize = 4;
 const MANIFEST_ENTRIES: usize = MAX_ENTRIES / 2;
@@ -194,6 +204,36 @@ pub enum PortMarker {
     Address(&'static str),
 }
 
+/// Uma pasta de build que a limpeza das worktrees pode apagar (`manager/build_cleanup.rs`).
+pub struct BuildDir {
+    pub dir: &'static str,
+    /// O que a ferramenta grava dentro dela.
+    pub inside: Mark,
+    /// O manifesto ao lado dela.
+    pub beside: &'static str,
+    /// Quantos níveis abaixo dela um build sempre muda algo: até onde procurar uma mudança recente.
+    pub depth: usize,
+}
+
+/// A marca de uma pasta de build. Um link simbólico nunca vale.
+pub enum Mark {
+    File(&'static str),
+    Dir(&'static str),
+}
+
+/// Um comando que a atividade ao vivo reconhece: um dos programas, seguido dos argumentos (opções podem vir antes deles).
+/// Sem argumentos, basta o programa.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct DevCommand {
+    pub programs: &'static [&'static str],
+    pub args: &'static [&'static str],
+}
+
+pub struct DevCommands {
+    pub test: &'static [DevCommand],
+    pub build: &'static [DevCommand],
+}
+
 /// Tudo o que é específico de uma linguagem ou framework. Ver as regras no topo do módulo.
 pub trait LanguageProfile: Send + Sync {
     /// Identificador estável, usado nas rotas (`java-spring`).
@@ -214,15 +254,31 @@ pub trait LanguageProfile: Send + Sync {
     fn source_path(&self, symbol: &str, file: &str) -> Option<SourceQuery>;
     /// A suíte de testes da linguagem (programa do `PATH` e argumentos fixos), que o projeto pode escolher para
     /// conferir as entregas (ADR 0044). O nome da suíte é o `id` do perfil; o perfil sem suíte fica de fora.
-    fn test_suite(&self) -> Option<(&'static str, &'static [&'static str])> { None }
+    fn test_suite(&self) -> Option<(&'static str, &'static [&'static str])>;
     /// A saída da suíte diz que nenhum teste rodou: a rodada não vale como prova, mesmo com código 0.
-    fn no_tests(&self, _output: &str) -> bool { false }
+    fn no_tests(&self, output: &str) -> bool;
+    /// As pastas de build que a limpeza das worktrees paradas pode apagar.
+    fn build_dirs(&self) -> &'static [BuildDir];
+    /// Pastas que não são código do usuário (build e dependências): as buscas as pulam pelo nome.
+    fn generated_dirs(&self) -> &'static [&'static str];
+    /// Os comandos de teste e de build que a atividade ao vivo reconhece.
+    fn dev_commands(&self) -> DevCommands;
 }
 
-/// Os perfis conhecidos, na ordem de prioridade das sugestões.
+/// Os perfis conhecidos, na ordem de prioridade das sugestões e na das suítes nas telas. O Rust não sugere nada: na frente, ele não
+/// tira leituras dos outros ([`suggestions_with`]).
 pub static PROFILES: &[&dyn LanguageProfile] = &[
-    &spring::SpringProfile, &java::JavaProfile, &node::NodeProfile, &python::PythonProfile, &go::GoProfile,
+    &rust::RustProfile, &spring::SpringProfile, &java::JavaProfile, &node::NodeProfile, &python::PythonProfile, &go::GoProfile,
 ];
+
+/// A pasta é de build ou de dependências em alguma linguagem. Vale para todas as buscas em pastas de projeto.
+pub fn is_generated_dir(name: &str) -> bool {
+    PROFILES.iter().any(|p| p.generated_dirs().contains(&name))
+}
+
+fn skipped_for_services(name: &str) -> bool {
+    is_generated_dir(name) || SERVICE_SKIPPED.contains(&name)
+}
 
 pub fn profile(id: &str) -> Option<&'static dyn LanguageProfile> {
     PROFILES.iter().copied().find(|p| p.id() == id)
@@ -603,7 +659,7 @@ impl ProjectFiles {
     fn manifest_index(&self) -> &[(String, HashSet<String>)] {
         self.manifests.get_or_init(|| {
             let mut index = Vec::new();
-            self.walk("", MANIFEST_DEPTH, IGNORED_DIRS, MANIFEST_ENTRIES, |rel, entries| {
+            self.walk("", MANIFEST_DEPTH, skipped_for_services, MANIFEST_ENTRIES, |rel, entries| {
                 let names: HashSet<_> = entries.iter().filter(|(_, kind)| *kind == Kind::File)
                     .map(|(name, _)| name.clone()).collect();
                 if !names.is_empty() {
@@ -631,7 +687,7 @@ impl ProjectFiles {
     pub fn find_ext(&self, dir: &str, ext: &str, max_depth: usize, limit: usize) -> Vec<String> {
         let suffix = format!(".{ext}");
         let mut found = Vec::new();
-        self.walk(dir, max_depth, &[], MAX_ENTRIES, |rel, entries| {
+        self.walk(dir, max_depth, |_| false, MAX_ENTRIES, |rel, entries| {
             found.extend(entries.iter()
                 .filter(|(name, kind)| *kind == Kind::File && name.ends_with(&suffix))
                 .take(limit.saturating_sub(found.len()))
@@ -642,7 +698,7 @@ impl ProjectFiles {
     }
 
     fn walk(
-        &self, start: &str, max_depth: usize, ignored: &[&str], ceiling: usize,
+        &self, start: &str, max_depth: usize, skip: fn(&str) -> bool, ceiling: usize,
         mut visit: impl FnMut(&str, &[(String, Kind)]) -> bool,
     ) {
         let mut queue = VecDeque::from([(start.to_owned(), 0)]);
@@ -657,7 +713,7 @@ impl ProjectFiles {
             }
             if depth < max_depth {
                 queue.extend(entries.into_iter().filter(|(name, kind)| {
-                    *kind == Kind::Dir && !name.starts_with('.') && !ignored.contains(&name.as_str())
+                    *kind == Kind::Dir && !name.starts_with('.') && !skip(name)
                 }).map(|(name, _)| (join(&rel, &name), depth + 1)));
             }
         }
@@ -748,7 +804,7 @@ fn resolve_reported(files: &ProjectFiles, cwd: &str, reported: &str) -> Option<S
 
 fn resolve_suffix(files: &ProjectFiles, suffix: &str, preferred: &[&str]) -> Option<String> {
     let mut best: Option<(usize, usize, String)> = None;
-    files.walk("", SOURCE_DEPTH, IGNORED_DIRS, MAX_ENTRIES, |rel, _| {
+    files.walk("", SOURCE_DEPTH, skipped_for_services, MAX_ENTRIES, |rel, _| {
         let candidate = join(rel, suffix);
         if files.is_file(&candidate) {
             let rank = preferred.iter().position(|p| rel == *p || rel.ends_with(&format!("/{p}")))
@@ -949,6 +1005,51 @@ mod tests {
             let pattern = profile(id).unwrap().stack_frame().unwrap().pattern;
             assert!(app_test.contains(&pattern), "stack-trace.test.ts desatualizado para {id}");
         }
+    }
+
+    #[test]
+    fn as_pastas_geradas_de_todos_os_perfis_sao_uma_lista_so() {
+        for dir in ["node_modules", "target", "build", "dist", "out", "vendor", "venv", "__pycache__"] {
+            assert!(is_generated_dir(dir) && skipped_for_services(dir), "{dir}");
+        }
+        for dir in ["bin", "obj"] {
+            assert!(!is_generated_dir(dir) && skipped_for_services(dir), "{dir}: só a busca dos serviços pula");
+        }
+        assert!(!is_generated_dir("src") && !skipped_for_services("src"));
+    }
+
+    #[test]
+    fn o_rust_nao_sugere_nem_tira_leituras_dos_outros() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("Cargo.toml"), "[package]\nname = 'app'").unwrap();
+        fs::write(dir.path().join("package.json"), r#"{"scripts":{"dev":"vite"}}"#).unwrap();
+        let found: Vec<_> = suggestions(dir.path()).into_iter().map(|s| s.profile).collect();
+        assert_eq!(found, ["node"]);
+        assert_eq!(PROFILES[0].id(), "cargo");
+    }
+
+    /// O app recebe os comandos prontos, para a atividade ao vivo não esperar o daemon. O nome casa com o filtro do
+    /// `cargo bindings`, que regera o arquivo.
+    #[test]
+    fn comandos_do_app_core_ts_em_dia() {
+        let all = |pick: fn(DevCommands) -> &'static [DevCommand]| {
+            let mut out: Vec<&DevCommand> = Vec::new();
+            for command in PROFILES.iter().flat_map(|p| pick(p.dev_commands())) {
+                if !out.contains(&command) {
+                    out.push(command);
+                }
+            }
+            out
+        };
+        let table = serde_json::json!({ "test": all(|c| c.test), "build": all(|c| c.build) });
+        let wanted = format!("{}\n", serde_json::to_string_pretty(&table).unwrap());
+        let root = std::env::var_os("CARGO_MANIFEST_DIR").expect("rode pelo cargo");
+        let file = Path::new(&root).join("../../app/src/bindings/dev-commands.json");
+        if std::env::var_os("CORE_TS_UPDATE").is_some() {
+            fs::write(&file, &wanted).unwrap();
+        }
+        let current = fs::read_to_string(&file).unwrap_or_default().replace("\r\n", "\n");
+        assert!(current == wanted, "app/src/bindings/dev-commands.json está desatualizado: rode `cargo bindings` e commite");
     }
 
     #[test]
