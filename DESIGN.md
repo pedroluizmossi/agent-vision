@@ -289,7 +289,8 @@ Peças próprias do app que devem ser reaproveitadas:
 Regras gerais:
 
 - **Ícones** do `lucide-react`, `size-3.5` ao lado de texto `text-xs`/`text-sm` e `size-4` em botões só de
-  ícone, sempre com `aria-hidden`.
+  ícone, sempre com `aria-hidden`. O Coveiro é a exceção: `CrowIcon` é a arte do corvo dos avatares,
+  com as próprias cores, e usa `size-5` num botão só de ícone.
   O controle leva o rótulo acessível (`aria-label` ou texto visível).
   Botão com `aria-label`, ícone **e** texto põe o texto num `<span>`: o `web.css` trata como botão só de
   ícone (32px de largura) o que tem `aria-label` e um único elemento filho, e texto solto não conta.

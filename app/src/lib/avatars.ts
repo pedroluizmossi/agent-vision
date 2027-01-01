@@ -56,6 +56,8 @@ export interface AvatarArt {
   id: string;
   /** Matiz (oklch) do fundo. */
   hue: number;
+  /** Só por escolha: fora do sorteio por nome, para quem nunca escolheu não trocar de avatar. */
+  pickOnly?: boolean;
 }
 
 /** As artes, na ordem do seletor. O id é o nome do arquivo em `assets/avatars/` e a chave `avatar.art.<id>`. */
@@ -80,7 +82,10 @@ export const AVATAR_ART: readonly AvatarArt[] = [
   { id: "compass", hue: 60 },
   { id: "planet", hue: 20 },
   { id: "bolt", hue: 270 },
+  { id: "crow", hue: 45, pickOnly: true },
 ];
+
+const DRAWN = AVATAR_ART.filter((art) => !art.pickOnly);
 
 const SOURCES = import.meta.glob<string>("../assets/avatars/*.svg", { query: "?raw", import: "default", eager: true });
 
@@ -148,7 +153,7 @@ export const AVATAR_ICON_NAMES = Object.keys(AVATAR_ICONS);
 
 /** A arte de quem não escolheu avatar: tirada do nome, sempre a mesma para o mesmo nome. */
 export function defaultAvatar(name: string): Extract<Avatar, { kind: "art" }> {
-  const art = AVATAR_ART[nameHash(name.trim().toLowerCase()) % AVATAR_ART.length]!;
+  const art = DRAWN[nameHash(name.trim().toLowerCase()) % DRAWN.length]!;
   return { kind: "art", id: art.id };
 }
 
