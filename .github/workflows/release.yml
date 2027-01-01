@@ -137,7 +137,7 @@ jobs:
           # O `av` chega junto, e o daemon do app o usa num computador sem Rust, Git nem Node (ADR 0119).
           python scripts/bundled-av-check.py "$env:LOCALAPPDATA\agent-vision\agent-vision-app.exe" '${{ needs.prepare.outputs.version }}'
           if ($LASTEXITCODE -ne 0) { throw 'O app instalado não traz um av que funcione' }
-      # Sem o `av` no AppImage o app ainda funciona e oferece baixá-lo: ali a falha só avisa.
+      # Sem a cópia, uma CLI ligada pelo AppImage aponta para a pasta temporária dele e perde o `av` quando o app reabre.
       - name: Conferir o av dos pacotes do Linux
         if: runner.os == 'Linux'
         env:
@@ -147,8 +147,7 @@ jobs:
           dpkg-deb -x "$bundle"/deb/*.deb "$RUNNER_TEMP/deb"
           test "$("$RUNNER_TEMP/deb/usr/bin/av" --version | awk '{print $NF}')" = "$VERSION"
           chmod +x "$bundle"/appimage/*.AppImage
-          APPIMAGE_EXTRACT_AND_RUN=1 python3 scripts/bundled-av-check.py "$bundle"/appimage/*.AppImage "$VERSION" \
-            || echo "::warning::O daemon do AppImage não usa o av do pacote."
+          APPIMAGE_EXTRACT_AND_RUN=1 python3 scripts/bundled-av-check.py "$bundle"/appimage/*.AppImage "$VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ matrix.name }}

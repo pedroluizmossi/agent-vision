@@ -33,18 +33,21 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// pacote, não faz nada. A falha só vai para o log: a cópia anterior, se houver, continua valendo.
 pub(crate) fn keep_bundled(db: &Path) {
     let Some(target) = crate::token::sibling(db, "bin").map(|dir| dir.join(AV_FILE)) else { return };
-    let Some(bundled) = std::env::current_exe().ok().filter(|exe| exe.file_stem().is_some_and(|name| name != "av")).map(|exe| exe.with_file_name(AV_FILE)) else {
-        return;
-    };
-    if !bundled.is_file() {
-        return;
-    }
+    let Some(exe) = std::env::current_exe().ok().filter(|exe| exe.file_stem().is_some_and(|name| name != "av")) else { return };
+    let Some(bundled) = beside(&exe) else { return };
     if let Err(e) = keep(&bundled, &target, VERSION) {
         tracing::warn!("não deu para copiar o av do app para {}: {e:#}", target.display());
     }
     if target.is_file() {
         set_kept_av(target);
     }
+}
+
+/// O `av` que veio com o app `exe`. No AppImage, o que fica ao lado é um lançador (`sharun`), que procura o programa pelo próprio
+/// nome e só funciona na pasta dele: vale o de verdade, em `shared/bin`.
+fn beside(exe: &Path) -> Option<PathBuf> {
+    let unpacked = exe.parent()?.parent().map(|root| root.join("shared/bin").join(AV_FILE));
+    unpacked.into_iter().chain([exe.with_file_name(AV_FILE)]).find(|av| av.is_file())
 }
 
 /// Copia `bundled` para `target`, se ele mudou desde a última cópia.
@@ -301,6 +304,25 @@ mod tests {
         // Nada sobra na pasta.
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
         assert!(install(&exe, b"nada", "9.9.9").is_err());
+    }
+
+    /// A pasta do AppImage: em `bin`, todo programa é o mesmo lançador, que procura o de verdade em `shared/bin` pelo próprio nome.
+    #[cfg(unix)]
+    #[test]
+    fn a_copia_do_av_do_appimage_roda_sem_a_pasta_dele() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (app, kept) = (dir.path().join("appimage"), dir.path().join("dados/bin/av"));
+        for (file, script) in [("bin/av", "#!/bin/sh\nexec \"$(dirname \"$0\")/../shared/bin/$(basename \"$0\")\" \"$@\"\n"), ("shared/bin/av", "#!/bin/sh\necho av 1.0.0\n")] {
+            let file = app.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, script).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert!(ask_version(&app.join("bin/av")).unwrap().status.success(), "na pasta dele, o lançador funciona");
+        keep(&beside(&app.join("bin/agent-vision-app")).unwrap(), &kept, "1.0.0").unwrap();
+        std::fs::remove_dir_all(&app).unwrap();
+        assert_eq!(ask_version(&kept).unwrap().stdout, b"av 1.0.0\n");
     }
 
     #[cfg(unix)]
