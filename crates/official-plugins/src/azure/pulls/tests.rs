@@ -367,7 +367,11 @@ fn as_listas_separam_abertos_concluidos_e_forks() {
         if url.contains("/refs?") { (200, json!({ "value": [] })) } else { (200, json!({ "value": [fork, raw_pull(json!({}))] })) }
     });
     assert_eq!(out["pulls"].as_array().unwrap().iter().map(|p| p["number"].as_u64().unwrap()).collect::<Vec<_>>(), [7], "a branch de um fork é de outro repositório");
-    assert!(sent[0].1.contains("sourceRefName=refs%2Fheads%2Fav%2Fx&"));
+    assert!(sent[0].1.contains("sourceRefName=refs%2Fheads%2Fav%2Fx&") && sent[0].1.contains("status=active"));
+    let done = raw_pull(json!({ "status": "completed" }));
+    let (out, sent) = ask(&OFFICIAL, "pulls/find", json!({ "repo": repo(), "branch": "av/x", "state": "merged" }), move |_, _, _| (200, json!({ "value": [done] })));
+    assert_eq!((&out["pulls"][0]["state"], sent.len()), (&json!("merged"), 1), "o commit é o que foi mesclado, e não o da branch agora");
+    assert!(sent[0].1.contains("status=completed"));
 }
 
 #[test]

@@ -70,7 +70,7 @@ fn wanted(caller: &Caller, watching: Option<&HashSet<Uuid>>, msg: &BusMessage) -
             | BusMessage::TaskCommands { .. }) => {
             caller.is_master()
         }
-        // As tarefas das outras máquinas têm rotas só do mestre (ADR 0122).
+        // As tarefas das outras máquinas têm rotas só do mestre (ADR 0126).
         (_, BusMessage::MachinesChanged | BusMessage::RemoteTaskUpdated(_) | BusMessage::RemoteTaskEvents { .. } | BusMessage::RemoteTaskPartial(_)
             | BusMessage::RemoteTaskDeleted(_)) => caller.is_master(),
         // As mudanças do assistente seguem as rotas delas: só o token mestre (ADR 0039).

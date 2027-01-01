@@ -112,6 +112,11 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   usuário, ou do assistente para o que ele delegou (`auto_pulls` do plugin oficial, ADR 0039)**, pela capacidade `pulls` do provedor (sem `git push`), e a tarefa segue em revisão com a worktree de
   pé. **O texto que sai passa por `redaction::redact`** e sai com as menções desarmadas. Ele descreve a mudança, nunca o pedido, e o de um PR aberto só muda a pedido e se ninguém o editou no serviço. Refazer o
   branch só com `rebuild`, depois do `PublishWarn`.
+- `git/delivered.rs` + `manager/delivered.rs` e `manager/build_cleanup.rs` (ADR 0121): a worktree encerrada quando o pull request é mesclado e o build das
+  paradas. **Apagam pastas: o que não deu para saber deixa como está.** Quem passa a usar a pasta de uma tarefa entra em `Manager::parked` ou, no daemon, em
+  `set_folder_watch`.
+- `git/triage.rs` + `manager/triage.rs` (ADR 0124): o Coveiro. A triagem só lê, sem rede; **só a pessoa descarta, e a cópia conferida vem antes**. Quem está em
+  uso é dito por `parked` e `engaged`, nunca por um critério novo.
 - `conversation_links.rs` + `manager/conversation_links.rs` (ADR 0069): os PRs e itens ligados à conversa, achados no fim do turno
   pelas regras de link dos provedores. **Só lê do provedor**, e o que o usuário tirou fica `hidden`, para não voltar. O que conta como criação sai de `creates`.
 - `assistant.rs` + `manager/assistant.rs` + `store/assistant.rs` (ADR 0039): o assistente que controla o agent-vision.
@@ -128,8 +133,10 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 - `direct.rs` + `manager/direct.rs` (ADR 0076): a orquestração direta, a conversa raiz que propõe o plano e o coordena ela mesma. **Sem
   plano aprovado ela é só leitura e não abre subtarefa por caminho nenhum** (`awaiting_plan`), nunca recebe as ferramentas do
   assistente, e só o token mestre aprova. Caminho novo que crie subtarefa passa por `check_tree_room`.
-- `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é
-  um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`).
+- `service_profiles/` (ADR 0123): os perfis de linguagem, para os serviços, as suítes, a limpeza do build, as buscas e a atividade ao vivo. **O que
+  depende da linguagem é um método do perfil, sem padrão**, nunca uma lista em outro módulo. Um perfil novo é
+  um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`). Mudou o que um atende? Regere a
+  tabela com `UPDATE_REFERENCE_DOCS=1 cargo test -p av-core suporte_em_dia`.
   O conteúdo do projeto não é confiável: leitura limitada por `ProjectFiles` e comando sempre montado pelo perfil.
 - `agent_folder.rs`: a pasta em que o agent está, se a CLI o levou para outra worktree no meio da conversa. **Só para mostrar**: `Task::run_dir()`
   não muda. Outra CLI informa pelo mesmo `EventKind::AgentFolder`.
@@ -144,11 +151,11 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 - `compaction.rs` + `manager/compaction.rs` (ADR 0075): até onde a conversa cresce antes de a CLI compactar. **Só duas camadas, o valor do
   agent-vision para a CLI ou o que ela já tem**: não crie um por projeto, preset ou conversa. O que o daemon ajusta no processo além do
   pedido da tarefa (isto e o prazo do cache) vai por `adapters::Tuning`, lido uma vez por turno.
-- `machines.rs` + `manager/machines.rs` (ADR 0121): a identidade do daemon entre computadores (reinício, backup restaurado, pasta copiada) e o que o banco guarda da
+- `machines.rs` + `manager/machines.rs` (ADR 0125): a identidade do daemon entre computadores (reinício, backup restaurado, pasta copiada) e o que o banco guarda da
   ligação. **Sem rede e sem segredo**: só hashes e onde o segredo ficou.
-- `store/remote_tasks.rs` + `manager/remote_tasks.rs` (ADR 0122): a fila e a cópia das tarefas pedidas a outras máquinas, **fora de `tasks`**. Tudo o que vem de uma
+- `store/remote_tasks.rs` + `manager/remote_tasks.rs` (ADR 0126): a fila e a cópia das tarefas pedidas a outras máquinas, **fora de `tasks`**. Tudo o que vem de uma
   máquina passa por `fence`: a mesma entrada e a mesma geração.
-- `remote.rs` + `manager/remote_inbox.rs` + `store/remote_inbox.rs` (ADR 0122): o contrato das tarefas em outra máquina e o lado que as executa. **Cada pedido do
+- `remote.rs` + `manager/remote_inbox.rs` + `store/remote_inbox.rs` (ADR 0126): o contrato das tarefas em outra máquina e o lado que as executa. **Cada pedido do
   central é conferido de novo, e a liberação vale na transação que abre o turno** (`Store::start_turn`). O que repete um pedido não o faz duas vezes: a
   referência é gravada junto com o efeito.
 - `awake.rs` + `manager/awake.rs`: o computador não dorme com um agent trabalhando. **Um pedido só ao sistema, ligado apenas pelo `serve`**, atrás

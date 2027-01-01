@@ -62,6 +62,80 @@ pub struct TaskWorktree {
     /// está na pasta). O daemon tenta de novo até conseguir.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cleanup_pending: bool,
+    /// O que a última conferência achou diante de um pull request mesclado (`manager/delivered.rs`). Some quando um turno abre.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub delivery: Option<WorktreeDelivery>,
+    /// A subtarefa terminou sem mudar nada, e quem a delegou também: a worktree segue aberta, para a conversa poder continuar, mas
+    /// não espera revisão (`manager/triage.rs`). Some quando um turno abre.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub unchanged: bool,
+}
+
+/// O pull request mesclado que levou o trabalho de uma worktree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct MergedPull {
+    pub number: u32,
+    pub url: String,
+}
+
+/// A worktree diante do pull request mesclado dela. Sem nada fora dele, está entregue e se encerra depois do prazo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct WorktreeDelivery {
+    pub pull: MergedPull,
+    /// Os que ficaram fora dele.
+    pub commits: usize,
+    pub files: usize,
+    /// O último commit da worktree e os turnos da tarefa quando ela foi conferida.
+    pub head: String,
+    pub turns: u32,
+    /// Desde quando a conferência dá isto.
+    pub at: DateTime<Utc>,
+}
+
+impl WorktreeDelivery {
+    /// O trabalho todo está no pull request mesclado.
+    pub fn is_delivered(&self) -> bool {
+        self.commits + self.files == 0
+    }
+
+    /// A mesma situação da worktree, sem olhar o momento.
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        self.is_delivered() == other.is_delivered() && self.head == other.head && self.turns == other.turns
+    }
+}
+
+/// Se a worktree é encerrada sozinha quando o trabalho dela entra por um pull request mesclado (`Manager::close_when_merged`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(deny_unknown_fields)]
+pub struct CloseWhenMerged {
+    pub enabled: bool,
+}
+
+/// Depois de quantos dias parada uma tarefa perde o build da worktree (`Manager::build_cleanup`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(deny_unknown_fields)]
+pub struct BuildCleanup {
+    /// 1, 3, 7 ou 30. `null`: desligada.
+    pub days: Option<u32>,
+}
+
+/// Resultado de limpar o build das worktrees paradas (`POST /api/build-cleanup/run`).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct BuildReport {
+    /// Tarefas com build apagado (ou a apagar, na contagem).
+    pub tasks: usize,
+    #[ts(type = "number")]
+    pub bytes: u64,
+    /// Tarefas paradas cujo build ficou: algo usa a pasta, ele mudou há pouco ou não deu para mexer.
+    pub skipped: usize,
+    pub dry_run: bool,
 }
 
 /// Se a worktree de uma tarefa nova recebe os arquivos do `.worktreeinclude` do projeto (`Manager::worktree_include`).

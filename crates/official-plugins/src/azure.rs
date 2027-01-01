@@ -869,7 +869,7 @@ impl AzureDevOps {
             "work_items/mentions" => Ok(json!({ "items": here()?.mentions(ctx)? })),
             "work_items/image" => here()?.image(ctx, text("url")),
             "pulls/view" => Ok(json!({ "pull": pulls::view(ctx, &repo()?, wanted())? })),
-            "pulls/find" => Ok(json!({ "pulls": pulls::find(ctx, &repo()?, text("branch"))? })),
+            "pulls/find" => Ok(json!({ "pulls": pulls::find(ctx, &repo()?, text("branch"), text("state") == "merged")? })),
             "pulls/list" => {
                 let limit = params["limit"].as_u64().and_then(|n| usize::try_from(n).ok()).unwrap_or(pulls::LISTED);
                 Ok(json!({ "pulls": pulls::list(ctx, &repo()?, text("state") == "merged", limit)? }))

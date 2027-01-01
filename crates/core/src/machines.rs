@@ -1,4 +1,4 @@
-//! Outras máquinas (ADR 0121): a identidade deste daemon e o que o banco guarda da ligação. **Sem rede e sem segredo**: quem liga,
+//! Outras máquinas (ADR 0125): a identidade deste daemon e o que o banco guarda da ligação. **Sem rede e sem segredo**: quem liga,
 //! atende e guarda o token é o daemon (`av-daemon`, `machines/`); aqui só entram hashes, a impressão do certificado e onde o segredo ficou.
 //!
 //! # Identidade
@@ -265,7 +265,7 @@ pub enum SecretPlace {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Machine {
     pub id: Uuid,
-    /// Muda a cada convite usado: distingue quem saiu e entrou de novo (ADR 0122). Nulo nas que entraram antes deste campo.
+    /// Muda a cada convite usado: distingue quem saiu e entrou de novo (ADR 0126). Nulo nas que entraram antes deste campo.
     #[serde(default)]
     pub entry: Uuid,
     pub generation: Uuid,

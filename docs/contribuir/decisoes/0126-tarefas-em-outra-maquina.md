@@ -1,11 +1,11 @@
-# 0122. Tarefas em outra máquina: a máquina é a dona, e o central guarda a fila e uma cópia
+# 0126. Tarefas em outra máquina: a máquina é a dona, e o central guarda a fila e uma cópia
 
 - **Estado:** aceita
 - **Data:** 2027-01-01
 
 ## Contexto
 
-A ligação do [ADR 0121](0121-a-maquina-liga-para-o-daemon-central.md) só respondia `status`. As fases 1 e 2 do Multi-daemon (#402, #403) pedem
+A ligação do [ADR 0125](0125-a-maquina-liga-para-o-daemon-central.md) só respondia `status`. As fases 1 e 2 do Multi-daemon (#402, #403) pedem
 mandar uma tarefa a outro computador, acompanhá-la ao vivo, conversar com ela e revisar o resultado, sem que uma queda de rede a faça rodar duas
 vezes ou perca o que ela respondeu.
 

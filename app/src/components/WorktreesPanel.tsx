@@ -11,6 +11,8 @@ import { api, isIdle, isSettled } from "@/api";
 import { useDiscardWorktree } from "@/lib/daemon";
 import { bytes, relative } from "@/lib/format";
 import { taskTitle } from "@/lib/task-actions";
+import { worktreeDelivery } from "@/lib/worktree-delivery";
+import { cx } from "@/lib/cx";
 import { StatusBadge } from "./StatusBadge";
 
 /** Worktrees abertas das tarefas, com tamanho e idade, para liberar espaço; e pastas órfãs. */
@@ -58,11 +60,13 @@ export function WorktreesPanel() {
           {open.length > 0 && (
             <ul aria-label={t("worktrees.title")} className="border-line divide-line flex flex-col divide-y rounded-lg border">
               {open.map(({ task, size_bytes, size_partial }) => {
+                const delivery = worktreeDelivery(task.worktree, t);
                 return (
                 <li key={task.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
                   <TaskMenu task={task} extra={<MenuItem className="text-failed" onSelect={() => setConfirming(task.id)} disabled={!isSettled(task.status) || discard.isPending}>{t("worktrees.discard", { branch: task.worktree?.branch })}</MenuItem>}><span className="flex min-w-0 flex-1 flex-col">
                     <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="truncate">{taskTitle(task)}</Link>
                     <span className="text-muted-fg truncate font-mono text-xs">{task.worktree?.branch}</span>
+                    {delivery && <span className={cx("text-xs", delivery.delivered ? "text-muted-fg" : "text-cancelled")}>{delivery.text}</span>}
                   </span>
                   <StatusBadge status={task.status} />
                   <span className="text-muted-fg text-xs tabular-nums">{relative(task.created_at, now)}</span>

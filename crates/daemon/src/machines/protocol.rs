@@ -1,4 +1,4 @@
-//! As mensagens da ligação, em JSON com `type` (ADR 0121). Campo desconhecido é ignorado, e tipo desconhecido vira `Unknown`.
+//! As mensagens da ligação, em JSON com `type` (ADR 0125). Campo desconhecido é ignorado, e tipo desconhecido vira `Unknown`.
 //!
 //! **O número do protocolo se lê antes do resto** ([`protocol_of`]): uma versão futura pode mudar o `hello` inteiro, e a recusa precisa sair
 //! legível mesmo assim.
@@ -79,7 +79,7 @@ pub(super) enum FromMachine {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<RpcError>,
     },
-    /// Um aviso que ninguém pediu (ADR 0122).
+    /// Um aviso que ninguém pediu (ADR 0126).
     Push {
         #[serde(flatten)]
         push: av_core::remote::LinkPush,

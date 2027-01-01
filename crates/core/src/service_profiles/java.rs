@@ -64,7 +64,7 @@ use super::spring::{
     wrapper_path,
 };
 use super::{
-    LanguageProfile, ProjectFiles, ServiceSuggestion, SourceQuery, StackFramePattern, SuggestContext, SuggestionWarning,
+    BuildDir, DevCommand, DevCommands, LanguageProfile, Mark, ProjectFiles, ServiceSuggestion, SourceQuery, StackFramePattern, SuggestContext, SuggestionWarning,
     jdk, join, parent_dir,
 };
 use crate::model::{ServiceInput, ServicePrepare};
@@ -122,6 +122,21 @@ pub(super) const LOG_LINES: &[&str] = &[
     ),
 ];
 
+/// O `target` do Maven, também nos projetos Spring. O compilador grava `maven-status`, mas pode trocar só uma classe lá no fundo de um
+/// pacote: a procura por mudança recente olha a pasta inteira, que é pequena perto da do Cargo.
+pub(super) const BUILD_DIRS: &[BuildDir] =
+    &[BuildDir { dir: "target", inside: Mark::Dir("maven-status"), beside: "pom.xml", depth: usize::MAX }];
+
+const fn maven(args: &'static [&'static str]) -> DevCommand {
+    DevCommand { programs: &["mvn", "mvnw"], args }
+}
+pub(super) const MAVEN_TEST: DevCommand = maven(&["test"]);
+pub(super) const MAVEN_CLEAN_TEST: DevCommand = maven(&["clean", "test"]);
+pub(super) const MAVEN_PACKAGE: DevCommand = maven(&["package"]);
+pub(super) const MAVEN_COMPILE: DevCommand = maven(&["compile"]);
+pub(super) const MAVEN_CLEAN_PACKAGE: DevCommand = maven(&["clean", "package"]);
+pub(super) const MAVEN_CLEAN_COMPILE: DevCommand = maven(&["clean", "compile"]);
+
 impl LanguageProfile for JavaProfile {
     /// O Maven do `PATH`: o `mvnw` de dentro da pasta é conteúdo do projeto, e a suíte recusa executável dali.
     fn test_suite(&self) -> Option<(&'static str, &'static [&'static str])> {
@@ -133,6 +148,21 @@ impl LanguageProfile for JavaProfile {
     fn no_tests(&self, output: &str) -> bool {
         let ran = output.lines().any(|l| l.contains("Tests run: ") && !l.contains("Tests run: 0, "));
         !ran && (output.contains("No tests to run.") || output.contains("Tests run: 0, "))
+    }
+
+    fn build_dirs(&self) -> &'static [BuildDir] {
+        BUILD_DIRS
+    }
+
+    fn generated_dirs(&self) -> &'static [&'static str] {
+        &["target"]
+    }
+
+    fn dev_commands(&self) -> DevCommands {
+        DevCommands {
+            test: &[MAVEN_TEST, MAVEN_CLEAN_TEST],
+            build: &[MAVEN_PACKAGE, MAVEN_COMPILE, MAVEN_CLEAN_PACKAGE, MAVEN_CLEAN_COMPILE],
+        }
     }
 
     fn id(&self) -> &'static str {

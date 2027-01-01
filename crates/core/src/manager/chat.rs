@@ -107,7 +107,7 @@ pub struct MessageOptions {
     pub from: Option<Uuid>,
     /// Quem a escreveu, se não foi o usuário. Não muda de quem é o pedido nem o que ela faz ([`MessageAuthor`]).
     pub author: Option<MessageAuthor>,
-    /// A ação de um central que a mensagem cumpre, gravada junto com ela (ADR 0122).
+    /// A ação de um central que a mensagem cumpre, gravada junto com ela (ADR 0126).
     pub action: Option<InboxAction>,
 }
 

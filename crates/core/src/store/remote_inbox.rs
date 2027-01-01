@@ -1,4 +1,4 @@
-//! O que esta máquina guarda do central dela (ADR 0122): o que cada projeto libera, as tarefas que ele pediu e as ações que já fez nelas.
+//! O que esta máquina guarda do central dela (ADR 0126): o que cada projeto libera, as tarefas que ele pediu e as ações que já fez nelas.
 //!
 //! - **A referência nasce com a tarefa.** A linha de `remote_inbox` entra na transação que grava a tarefa ([`Store::start_turn`]): não há
 //!   tarefa sem referência nem referência sem tarefa. Apagada a tarefa, a linha fica como lápide, e o pedido repetido não a recria.

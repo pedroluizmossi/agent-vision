@@ -188,6 +188,9 @@ impl Manager {
         task.waiting = None;
         // A pergunta era do turno anterior; este pode ser a resposta.
         task.asking = false;
+        if let Some(wt) = &mut task.worktree {
+            wt.delivery = None;
+        }
         let opened = std::mem::take(&mut mark.pending);
         let (tx, cancel) = oneshot::channel();
         self.inner.running.lock().unwrap().insert(id, tx);

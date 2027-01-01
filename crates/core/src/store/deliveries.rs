@@ -95,7 +95,7 @@ pub(crate) struct TurnStart {
     pub targets: Vec<Uuid>,
     /// O aviso do que o `.worktreeinclude` levou para a worktree, criada antes do turno.
     pub included: Option<String>,
-    /// O pedido de um central que a tarefa nova atende (ADR 0122).
+    /// O pedido de um central que a tarefa nova atende (ADR 0126).
     pub request: Option<super::remote_inbox::InboxRequest>,
     /// A ação de um central que este turno cumpre.
     pub action: Option<super::remote_inbox::InboxAction>,
@@ -193,6 +193,11 @@ impl Store {
         let answering = task.asking;
         task.asking = false;
         task.asked_by_user = start.asked_by_user;
+        // O turno pode mudar o que há na worktree: a próxima conferência diz de novo.
+        if let Some(wt) = &mut task.worktree {
+            wt.delivery = None;
+            wt.unchanged = false;
+        }
         upsert_task(&tx, task)?;
         // Um turno novo: o cancelamento do anterior não é o fim deste.
         tx.execute(

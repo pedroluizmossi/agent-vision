@@ -103,7 +103,7 @@ export const keys = {
   scheduleAgenda: (days: number) => [...SCHEDULES_KEY, "agenda", days] as const,
 };
 
-/** Do que é de outra máquina (ADR 0122), à parte das locais e com a máquina na chave. */
+/** Do que é de outra máquina (ADR 0126), à parte das locais e com a máquina na chave. */
 export const remoteKeys = {
   machines: ["machines"] as const,
   catalogs: ["machine-catalog"] as const,

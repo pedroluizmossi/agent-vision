@@ -1010,7 +1010,7 @@ async fn turno_aberto_pela_cli_sem_turno_do_daemon_vira_turno_da_tarefa() {
     assert_eq!(s.opens(), (1, 0));
 }
 
-/// O projeto deixou de ser liberado para o central que pediu a tarefa (ADR 0122): a CLI que volta a trabalhar sozinha é encerrada.
+/// O projeto deixou de ser liberado para o central que pediu a tarefa (ADR 0126): a CLI que volta a trabalhar sozinha é encerrada.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn o_turno_que_a_cli_abre_depois_da_revogacao_fecha_o_processo() {
     use av_core::remote::{CreateParams, ProjectGrant};

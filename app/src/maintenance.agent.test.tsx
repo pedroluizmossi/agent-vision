@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type HistoryRetention, type PruneReport } from "@/api";
+import { api, type BuildCleanup, type CloseWhenMerged, type HistoryRetention, type PruneReport } from "@/api";
 import { MaintenancePanel } from "@/components/MaintenancePanel";
 import { SETTINGS_PANELS } from "@/components/settings/panels";
 import i18n from "@/lib/i18n";
@@ -68,14 +68,18 @@ test("worktrees abertas mostram tamanho e descartam só depois de confirmar", as
     summary: null,
     retry_of: null,
     turns: 1,
-    worktree: { repo: "/projetos/app", name: "av-aaaa", path: "/wt/av-aaaa", dir: "/wt/av-aaaa", branch: "av/aaaaaaaa", base: "abc", commit: null, state: "active" as const },
+    worktree: {
+      repo: "/projetos/app", name: "av-aaaa", path: "/wt/av-aaaa", dir: "/wt/av-aaaa", branch: "av/aaaaaaaa", base: "abc", commit: null, state: "active" as const,
+      delivery: { pull: { number: 12, url: "https://github.com/acme/app/pull/12" }, commits: 2, files: 1, head: "def", turns: 1, at: "2026-11-21T00:00:00Z" },
+    },
   };
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
+  const delivered = { ...task, id: "bbbbbbbb-0000-4000-8000-000000000000", worktree: { ...task.worktree, branch: "av/bbbbbbbb", delivery: { ...task.worktree.delivery, commits: 0, files: 0 } } };
   const report = vi.spyOn(api, "worktrees")
-    .mockResolvedValueOnce({ open: [{ task, size_bytes: 2_500_000, size_partial: false }], orphans: ["/wt/av-velha"] })
+    .mockResolvedValueOnce({ open: [{ task, size_bytes: 2_500_000, size_partial: false }, { task: delivered, size_bytes: 0, size_partial: false }], orphans: ["/wt/av-velha"] })
     .mockResolvedValue({ open: [], orphans: [] });
   const discard = vi.spyOn(api, "discardWorktree").mockResolvedValue({ ...task, status: "completed", worktree: { ...task.worktree, state: "discarded" } });
   vi.stubGlobal("WebSocket", class {
@@ -91,8 +95,10 @@ test("worktrees abertas mostram tamanho e descartam só depois de confirmar", as
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Sistema" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Custo e manutenção" }));
-  expect(await dialog.findByText("1 worktree aberta ocupando 2,5 MB.")).toBeTruthy();
+  expect(await dialog.findByText("2 worktrees abertas ocupando 2,5 MB.")).toBeTruthy();
   expect(dialog.getByText("/wt/av-velha")).toBeTruthy();
+  expect(dialog.getByText("O PR #12 foi mesclado, mas a worktree tem 2 commits e 1 arquivo fora dele.")).toBeTruthy();
+  expect(dialog.getByText("O PR #12 foi mesclado. A tarefa se encerra um dia depois; uma mensagem nova adia.")).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "Descartar a worktree av/aaaaaaaa" }));
   expect(discard).not.toHaveBeenCalled();
   // Dá para voltar atrás.
@@ -230,4 +236,89 @@ test("a busca das Configurações acha a retenção, na página de manutenção"
   for (const word of ["encurtar", "retenção", "histórico", "banco", "espaço", "disco"]) {
     expect(searchSettings(word, i18n.t).find((s) => s.id === "historyRetention"), word).toMatchObject({ kind: "panel", section: "system", topic: "maintenance" });
   }
+});
+
+/** Um bloco da manutenção das worktrees sozinho. */
+async function openUpkeep(id: "closeWhenMerged" | "buildCleanup", name: string) {
+  await i18n.changeLanguage("pt-BR");
+  render(<QueryClientProvider client={new QueryClient()}>{SETTINGS_PANELS[id]!({})}</QueryClientProvider>);
+  return within(screen.getByRole("region", { name }));
+}
+const openBuilds = () => openUpkeep("buildCleanup", "Build das worktrees paradas");
+const blocked = (control: HTMLElement) => control.matches(":disabled, [aria-disabled=true], [data-disabled]");
+
+test("encerrar com o PR mesclado mostra e muda o valor do daemon", async () => {
+  vi.spyOn(api, "closeWhenMerged").mockResolvedValue({ enabled: true });
+  const save = vi.spyOn(api, "setCloseWhenMerged").mockImplementation(async (enabled) => ({ enabled }));
+  const panel = await openUpkeep("closeWhenMerged", "Tarefas mescladas");
+  const toggle = panel.getByRole("switch", { name: "Encerrar a tarefa quando o PR for mesclado" });
+  await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
+  expect(panel.queryByText("—")).toBeNull();
+  fireEvent.click(toggle);
+  await waitFor(() => expect(save).toHaveBeenCalledWith(false));
+  await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
+});
+
+test("sem a resposta do daemon, as opções das worktrees ficam travadas e sem valor", async () => {
+  let failMerged!: (error: Error) => void;
+  let failBuilds!: (error: Error) => void;
+  vi.spyOn(api, "closeWhenMerged").mockReturnValue(new Promise<CloseWhenMerged>((_, reject) => { failMerged = reject; }));
+  vi.spyOn(api, "buildCleanup").mockReturnValue(new Promise<BuildCleanup>((_, reject) => { failBuilds = reject; }));
+  const merged = await openUpkeep("closeWhenMerged", "Tarefas mescladas");
+  const builds = await openBuilds();
+  const unknown = () => {
+    expect(merged.getByText("—")).toBeTruthy();
+    expect(blocked(merged.getByRole("switch"))).toBe(true);
+    const auto = builds.getByRole("combobox", { name: "Limpar sozinho" });
+    expect(auto.textContent).not.toMatch(/Desligado|dia/);
+    expect(blocked(auto)).toBe(true);
+  };
+  unknown();
+  failMerged(new Error("fora do ar"));
+  failBuilds(new Error("sem resposta"));
+  expect((await merged.findByRole("alert")).textContent).toBe("fora do ar");
+  expect((await builds.findByRole("alert")).textContent).toBe("sem resposta");
+  unknown();
+});
+
+test("limpar o build sozinho guarda o prazo no daemon", async () => {
+  vi.spyOn(api, "buildCleanup").mockResolvedValue({ days: 7 });
+  const save = vi.spyOn(api, "setBuildCleanup").mockImplementation(async (days) => ({ days }));
+  const panel = await openBuilds();
+  const auto = panel.getByRole("combobox", { name: "Limpar sozinho" });
+  await waitFor(() => expect(auto.textContent).toContain("Depois de 7 dias"));
+  fireEvent.click(auto);
+  fireEvent.click(await screen.findByRole("option", { name: "Desligado" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(null));
+  await waitFor(() => expect(auto.textContent).toContain("Desligado"));
+});
+
+test("limpar o build agora conta antes e apaga o que contou", async () => {
+  vi.spyOn(api, "buildCleanup").mockResolvedValue({ days: 7 });
+  const run = vi.spyOn(api, "cleanBuilds")
+    .mockResolvedValueOnce({ tasks: 3, bytes: 42_000_000_000, skipped: 1, dry_run: true })
+    .mockRejectedValueOnce(new Error("disco ocupado"))
+    .mockResolvedValueOnce({ tasks: 3, bytes: 42_000_000_000, skipped: 0, dry_run: false });
+  const panel = await openBuilds();
+  expect(panel.getByText(/O próximo build recomeça do zero\./)).toBeTruthy();
+  fireEvent.click(panel.getByRole("combobox", { name: "Quais tarefas" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Todas as paradas" }));
+  expect(panel.queryByRole("button", { name: /^Apagar/ })).toBeNull();
+  fireEvent.click(panel.getByRole("button", { name: "Contar" }));
+  expect(await panel.findByText("Todas as paradas: 3 tarefas, 42 GB a apagar. 1 pulada: em uso ou mexida há pouco.")).toBeTruthy();
+  expect(run.mock.calls).toEqual([[0, true]]);
+  fireEvent.click(panel.getByRole("button", { name: "Apagar o build de 3 tarefas" }));
+  expect((await panel.findByRole("alert")).textContent).toBe("disco ocupado");
+  expect(run).toHaveBeenLastCalledWith(0, false);
+  expect(panel.queryByRole("button", { name: /^Apagar/ })).toBeNull();
+  fireEvent.click(panel.getByRole("button", { name: "Contar" }));
+  expect(await panel.findByText("Build de 3 tarefas apagado, 42 GB.")).toBeTruthy();
+});
+
+test("a busca das Configurações acha as opções das worktrees", async () => {
+  await i18n.changeLanguage("pt-BR");
+  const found = (word: string) => searchSettings(word, i18n.t).map((s) => s.id);
+  for (const word of ["disco", "espaço", "worktree", "disk"]) expect(found(word), word).toEqual(expect.arrayContaining(["closeWhenMerged", "buildCleanup"]));
+  for (const word of ["target", "build"]) expect(found(word), word).toContain("buildCleanup");
+  for (const word of ["PR", "mesclado", "merged"]) expect(found(word), word).toContain("closeWhenMerged");
 });

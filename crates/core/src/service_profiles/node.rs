@@ -6,7 +6,7 @@ use serde::Deserialize;
 use std::collections::HashMap;
 
 use super::{
-    LanguageProfile, MANIFEST_DEPTH, PortMarker, ProjectFiles, ServiceSuggestion, SourceQuery,
+    BuildDir, DevCommand, DevCommands, LanguageProfile, MANIFEST_DEPTH, PortMarker, ProjectFiles, ServiceSuggestion, SourceQuery,
     StackFramePattern, SuggestContext, ancestors, detected, join, parent_dir, reported_path,
 };
 
@@ -43,6 +43,28 @@ impl LanguageProfile for NodeProfile {
 
     fn no_tests(&self, output: &str) -> bool {
         output.lines().any(|l| matches!(l.trim(), "# tests 0" | "ℹ tests 0"))
+    }
+
+    /// O `node_modules` precisa de rede para voltar, e `dist` e `build` não têm marca.
+    fn build_dirs(&self) -> &'static [BuildDir] {
+        &[]
+    }
+
+    fn generated_dirs(&self) -> &'static [&'static str] {
+        &["node_modules", "dist", "build", "out"]
+    }
+
+    fn dev_commands(&self) -> DevCommands {
+        const MANAGERS: &[&str] = &["npm", "pnpm", "yarn", "bun"];
+        DevCommands {
+            test: &[
+                DevCommand { programs: &["vitest", "jest"], args: &[] },
+                DevCommand { programs: MANAGERS, args: &["test"] },
+                DevCommand { programs: MANAGERS, args: &["run", "test"] },
+                DevCommand { programs: &["node"], args: &["--test"] },
+            ],
+            build: &[DevCommand { programs: MANAGERS, args: &["build"] }, DevCommand { programs: MANAGERS, args: &["run", "build"] }],
+        }
     }
 
     fn id(&self) -> &'static str {

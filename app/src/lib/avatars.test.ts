@@ -13,6 +13,13 @@ describe("defaultAvatar", () => {
     expect(AVATAR_ART.some((a) => a.id === defaultAvatar("Revisor").id)).toBe(true);
   });
 
+  test("a arte só de escolha fica fora do sorteio, e ninguém troca de avatar por causa dela", () => {
+    const drawn = new Set(Array.from({ length: 400 }, (_, i) => defaultAvatar(`nome ${i}`).id));
+    expect(drawn.size).toBe(AVATAR_ART.filter((a) => !a.pickOnly).length);
+    expect(drawn.has("crow")).toBe(false);
+    expect(shownAvatar({ kind: "art", id: "crow" }, "X")).toEqual({ kind: "art", id: "crow" });
+  });
+
   test("nomes diferentes se espalham pelas artes", () => {
     const names = ["Implementador", "Revisor", "Investigador", "Tech lead", "Caçador de bugs", "Testador", "Integrador", "Docs", "Relatório", "QA", "Bot de PR"];
     expect(new Set(names.map((n) => defaultAvatar(n).id)).size).toBeGreaterThan(3);

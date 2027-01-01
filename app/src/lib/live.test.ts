@@ -54,6 +54,39 @@ describe("byStart", () => {
   });
 });
 
+test.each([
+  ["test", [
+    "vitest run", "npx jest", "pytest -q", "cargo test -p av-core", "npm test", "npm run test", "pnpm test:unit", "pnpm run test", "yarn test",
+    "cargo nextest run", "cargo +nightly test", "go test ./...", "mvn test", "./mvnw -B -pl loja test", "mvn -q clean test", "./mvnw.cmd test",
+    "gradle test", "./gradlew --offline test", "gradlew.bat test", "python -m pytest", "python3 -m unittest discover", ".venv/bin/python -I -B -m unittest",
+    "node --test", "node --import tsx --test src", "bun test", "cd api && go test ./...", "cd x && ./mvnw -B test", "pnpm --filter web test",
+  ]],
+  ["build", [
+    "cargo build --release", "cargo run build", "npm run build", "pnpm build", "yarn run build", "go build ./cmd/api", "mvn package", "./mvnw -DskipTests package",
+    "mvn clean package", "mvn compile", "gradle build", "./gradlew build", "bun run build", "cd api && go build",
+  ]],
+  ["command", [
+    "git status", "go vet ./...", "cargo clippy", "mvn -v", "gradle tasks", "python -m http.server", "node index.js", "bun install",
+    // O `test` é de outro comando.
+    "cargo --version && test -f Cargo.toml", "go version; test -d src", "node server.js | grep test", "ls build", "cat testes.md",
+  ]],
+])("reconhece %s nos comandos de cada linguagem", (action, lines) => {
+  for (const line of lines) expect(toolAction(`Bash ${line}`), line).toBe(action);
+});
+
+test("muitas opções entre aspas não travam o reconhecimento", () => {
+  const options = Array.from({ length: 60 }, (_, i) => `"-Popcao${i}=1"`).join(" ");
+  const start = performance.now();
+  expect(toolAction(`Bash ./gradlew ${options} assemble`)).toBe("command");
+  expect(toolAction(`Bash ./gradlew ${options} test`)).toBe("test");
+  expect(performance.now() - start).toBeLessThan(1000);
+});
+
+test("o texto de um commit que cita um teste continua como era", () => {
+  expect(toolAction('Bash git commit -m "cargo test"')).toBe("test");
+  expect(toolAction('Bash git commit -m "ajusta os testes"')).toBe("command");
+});
+
 test("identifica ações de ferramentas sem mostrar o script no resumo", () => {
   expect(toolAction("exec await eval(load(''))('pnpm vitest run')")).toBe("test");
   expect(toolAction("mcp__Claude_Browser__navigate http://localhost")).toBe("browser");

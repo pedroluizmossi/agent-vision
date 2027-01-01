@@ -1,4 +1,4 @@
-//! As tarefas que este central pediu às máquinas (ADR 0122): a fila que sai, a cópia que volta e as ações que o usuário pede agora.
+//! As tarefas que este central pediu às máquinas (ADR 0126): a fila que sai, a cópia que volta e as ações que o usuário pede agora.
 //!
 //! # Regras
 //!

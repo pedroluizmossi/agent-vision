@@ -31,6 +31,10 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         commit: Option<String>,
+        /// O pull request mesclado que a encerrou. O trabalho entrou por ele, e `commit` fica ausente.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        pull: Option<super::MergedPull>,
     },
     /// A CLI resumiu a conversa para caber no contexto. Campo ausente: a CLI não disse.
     Compacted {
@@ -772,7 +776,7 @@ pub enum BusMessage {
     RunDefaultsChanged,
     /// A lista de preferências do usuário mudou ([`crate::preferences`]). O cliente relê `GET /api/preferences`. Só o token mestre recebe.
     PreferencesChanged,
-    /// Uma máquina entrou, saiu, ligou, caiu ou mudou o que libera (ADR 0122). O cliente relê `GET /api/machines`. Só o token mestre recebe,
+    /// Uma máquina entrou, saiu, ligou, caiu ou mudou o que libera (ADR 0126). O cliente relê `GET /api/machines`. Só o token mestre recebe,
     /// como nas de baixo.
     MachinesChanged,
     /// Uma tarefa de outra máquina nasceu ou mudou.

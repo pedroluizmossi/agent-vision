@@ -128,6 +128,19 @@ fn pull_request_traz_checks_de_todas_as_paginas_e_as_issues_que_fecha() {
 }
 
 #[test]
+fn a_busca_pela_branch_traz_os_abertos_ou_os_mesclados() {
+    let node = json!({ "number": 12, "title": "PR", "state": "MERGED", "headRefName": "av/x", "headRefOid": SHA, "isCrossRepository": false });
+    let find = |state: Value| {
+        let reply = data(json!({ "repository": { "pullRequests": { "nodes": [node] } } }));
+        let (out, sent) = call("pulls/find", json!({ "repo": repo(), "branch": "av/x", "state": state }), reply);
+        assert_eq!(sent[0].2["variables"]["branch"], "av/x");
+        (out["pulls"][0]["state"].clone(), sent[0].2["query"].as_str().unwrap().contains("states: MERGED"))
+    };
+    assert_eq!(find(json!("merged")), (json!("merged"), true));
+    assert!(!find(json!("open")).1 && !find(Value::Null).1, "sem dizer, os abertos");
+}
+
+#[test]
 fn check_repetido_no_commit_conta_so_a_execucao_mais_nova() {
     let run = |id: Value, event: &str, conclusion: &str| json!({ "databaseId": id, "name": "test", "status": "COMPLETED", "conclusion": conclusion,
         "checkSuite": { "workflowRun": { "event": event, "workflow": { "name": "CI" } } } });

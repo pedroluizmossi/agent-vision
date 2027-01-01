@@ -1,4 +1,4 @@
-//! Tarefas em outras máquinas (`/api/remote-tasks`), do lado de quem pede (ADR 0122). **Só o token mestre** (sem linha em `scopes::ROUTES`):
+//! Tarefas em outras máquinas (`/api/remote-tasks`), do lado de quem pede (ADR 0126). **Só o token mestre** (sem linha em `scopes::ROUTES`):
 //! pedir uma tarefa a outra máquina é agir nela. Os ids vêm do cliente: repetir um pedido com o mesmo id não o faz duas vezes.
 
 use av_core::remote::{RemoteAction, RemoteSpec};

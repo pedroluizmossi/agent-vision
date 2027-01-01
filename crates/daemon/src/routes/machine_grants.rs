@@ -1,4 +1,4 @@
-//! O que esta máquina libera para o central dela (`/api/machine-grants`, ADR 0122). **Só o token mestre** (sem linha em `scopes::ROUTES`), e só
+//! O que esta máquina libera para o central dela (`/api/machine-grants`, ADR 0126). **Só o token mestre** (sem linha em `scopes::ROUTES`), e só
 //! aqui: nada na ligação muda uma liberação.
 
 use av_core::remote::{ProjectGrant, RemotePermission};

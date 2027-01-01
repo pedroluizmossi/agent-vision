@@ -498,7 +498,7 @@ impl Runner {
                 None => return,
             }
         };
-        // A liberação pode ter saído enquanto ele esperava a vez (ADR 0122). O que a CLI abriu sozinha foi conferido ao abrir.
+        // A liberação pode ter saído enquanto ele esperava a vez (ADR 0126). O que a CLI abriu sozinha foi conferido ao abrir.
         if !self.cli_turn && let Err(e) = off_runtime(|| self.mgr.check_remote_turn(&self.task)) {
             return self.end_waiting(TaskStatus::Failed, Some(e.to_string()));
         }

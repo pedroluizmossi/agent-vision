@@ -1,13 +1,14 @@
 # Adicionar um perfil de serviço
 
-Como ensinar a janela Serviços uma linguagem ou framework novo (Node, Python...): o que é um perfil de
-linguagem, o que cada parte faz, as regras que ele precisa seguir e como testar. O uso da janela está
-em [Serviços](../guias/servicos.md); o código fica em `crates/core/src/service_profiles/`.
+Como ensinar ao agent-vision uma linguagem ou framework novo: o que é um perfil de linguagem, o que cada parte faz, as
+regras que ele precisa seguir e como testar. O perfil nasceu para a janela [Serviços](../guias/servicos.md) e hoje responde também
+pela suíte que confere as entregas, pela limpeza do build, pelas pastas que as buscas pulam e pelos comandos da atividade ao vivo
+([ADR 0123](decisoes/0123-perfil-de-linguagem.md)). O que cada um já atende está em
+[Suporte por linguagem](../referencia/suporte-por-linguagem.md). O código fica em `crates/core/src/service_profiles/`.
 
 ## O que é um perfil
 
-Tudo o que depende da linguagem de um serviço fica atrás do trait `LanguageProfile`. O núcleo dos
-serviços (`crates/core/src/manager/services.rs` e `crates/daemon/src/service.rs`) e o app só conhecem
+Tudo o que depende da linguagem de um projeto fica atrás do trait `LanguageProfile`. O core, o daemon e o app só conhecem
 essa interface: um perfil novo é **um arquivo ao lado**, listado em `PROFILES`, e o núcleo e o app não
 mudam.
 
@@ -18,6 +19,7 @@ Perfis disponíveis:
 
 | Arquivo | `id` | O que cobre |
 | ------- | ---- | ----------- |
+| `rust.rs` | `cargo` | A suíte, o `target` e os comandos do Cargo. Não sugere serviços. O `id` é o nome da suíte que os projetos já guardam. |
 | `spring.rs` | `java-spring` | Spring Boot com Maven (`spring-boot-maven-plugin`), Gradle (`org.springframework.boot`) e configurações de execução do IntelliJ (`.run/*.run.xml`); porta no log, URL de saúde do Actuator, stack trace e resolução do arquivo de uma classe. |
 | `java.rs` | `java` | Módulos Java/Maven executáveis **sem** Spring Boot (classe com `main`, `maven-assembly-plugin`), com a escolha do JDK; pula os módulos que o `java-spring` reconhece. Define as linhas de log de Java, que o `java-spring` reusa. |
 | `node.rs` | `node` | Scripts `dev`/`start` em projetos npm, pnpm e Yarn. |
@@ -39,8 +41,11 @@ pub trait LanguageProfile: Send + Sync {
     fn stack_frame(&self) -> Option<StackFramePattern>;
     fn log_lines(&self) -> &'static [&'static str];
     fn source_path(&self, symbol: &str, file: &str) -> Option<SourceQuery>;
-    fn test_suite(&self) -> Option<(&'static str, &'static [&'static str])> { None }
-    fn no_tests(&self, _output: &str) -> bool { false }
+    fn test_suite(&self) -> Option<(&'static str, &'static [&'static str])>;
+    fn no_tests(&self, output: &str) -> bool;
+    fn build_dirs(&self) -> &'static [BuildDir];
+    fn generated_dirs(&self) -> &'static [&'static str];
+    fn dev_commands(&self) -> DevCommands;
 }
 ```
 
@@ -56,6 +61,22 @@ pub trait LanguageProfile: Send + Sync {
 | `source_path` | Onde procurar o arquivo de um símbolo de stack trace (fim do caminho e pastas preferidas). | `resolve_source`, `GET /api/projects/{id}/resolve-source` |
 | `test_suite` | A suíte de testes da linguagem: programa do `PATH` e argumentos fixos, nunca um executável da pasta do projeto. O nome da suíte é o `id` do perfil. | a verificação das entregas ([0044](decisoes/0044-verificacao-por-execucao-e-desfechos.md)), `check_suites` de `GET /api/system` |
 | `no_tests` | Se a saída da suíte mostra que nenhum teste rodou; essa rodada não vale como prova. | a verificação das entregas |
+| `build_dirs` | As pastas de build que podem ser apagadas: o nome, a marca que a ferramenta grava dentro, o manifesto ao lado e até quantos níveis abaixo procurar uma mudança recente. | a [limpeza do build](../guias/app/manutencao.md#limpar-o-build-das-worktrees-paradas) |
+| `generated_dirs` | Nomes de pastas de build e de dependências, que não são código do usuário. | as buscas: serviços, `@arquivo` fora de um repositório e projetos dentro de uma pasta |
+| `dev_commands` | Os comandos de teste e de build: os programas e os argumentos depois deles. | a atividade ao vivo do app, por `app/src/bindings/dev-commands.json` |
+
+Um método sem nada a dizer devolve vazio, `None` ou `false`. Os métodos novos não têm implementação padrão, para nenhum perfil ficar
+sem resposta.
+
+### `build_dirs`
+
+**O que entra aqui é apagado.** A marca precisa ser algo que só aquela ferramenta grava (`CACHEDIR.TAG`, `maven-status`). Um nome comum, como
+`build` ou `dist`, não basta: sem marca, devolva vazio e registre o motivo na tabela de suporte. Em `depth`, use dois níveis se todo build
+muda algo perto da raiz, ou `usize::MAX` se ele pode trocar só um arquivo no fundo.
+
+### `generated_dirs`
+
+A lista vale para projetos de todas as linguagens. Não inclua um nome que outra linguagem use para código, como `bin`.
 
 ### `suggest`
 
@@ -99,8 +120,7 @@ O conteúdo do projeto **não é confiável**: os agents editam essas pastas. Po
 - **Toda leitura passa por `ProjectFiles`:** só dentro da pasta, sem seguir links, arquivos regulares de
   até `MAX_FILE_BYTES` (256 KiB), no máximo `MAX_READS` (200) leituras e `MAX_ENTRIES` (20 mil) entradas
   de pasta por consulta, profundidade limitada. Use `read`, `is_file`, `is_dir`, `list`, `find` e
-  `find_ext`; as buscas pulam as pastas ocultas e as de `IGNORED_DIRS` (`target`, `build`, `out`,
-  `node_modules`, `dist`, `bin`, `obj`).
+  `find_ext`; as buscas pulam as pastas ocultas, as de `generated_dirs` de todos os perfis, `bin` e `obj`.
 - **O comando é sempre montado pelo perfil** a partir de formas conhecidas (`./mvnw spring-boot:run`,
   `<gradlew|gradle> bootRun`). Texto lido de arquivo só entra depois de passar por um conjunto de
   caracteres restrito, e nunca como comando.
@@ -130,7 +150,10 @@ O conteúdo do projeto **não é confiável**: os agents editam essas pastas. Po
    `pt`).
 5. Se a sugestão depender de algo da máquina (como o JDK), leve a informação pelo `SuggestContext`, que
    os testes montam com pastas temporárias.
-6. Documente o perfil em [Serviços](../guias/servicos.md).
+6. Em `support.rs`, dê ao perfil um projeto de exemplo, as saídas da suíte e o motivo de cada "não". Regere a
+   [tabela](../referencia/suporte-por-linguagem.md) com `UPDATE_REFERENCE_DOCS=1 cargo test -p av-core suporte_em_dia`.
+7. Rode `cargo bindings`, para o app receber os comandos de `dev_commands`, e cubra-os em `app/src/lib/live.test.ts`.
+8. Documente o perfil em [Serviços](../guias/servicos.md), se ele sugere serviços.
 
 ## Testes
 
@@ -164,7 +187,7 @@ Rode só os testes relacionados:
 
 ```sh
 cargo test -p av-core service_profiles
-cd app && pnpm vitest run src/lib/log-format.test.ts src/lib/stack-trace.test.ts
+cd app && pnpm vitest run src/lib/log-format.test.ts src/lib/stack-trace.test.ts src/lib/live.test.ts
 ```
 
 Mais sobre testes em [Testes](testes.md).

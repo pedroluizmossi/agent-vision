@@ -150,7 +150,8 @@ As variáveis estão em [Ambiente](../referencia/ambiente.md).
 
 O que depende da linguagem fica num perfil (**Java/Spring Boot**, **Java/Maven**, **Node.js**, **Python** e **Go**): sugestões de
 serviço, marcas de porta, formato de stack trace (com os pacotes das bibliotecas conhecidas), formatos das
-linhas de log e URL de saúde sugerida. Para criar um perfil, veja
+linhas de log e URL de saúde sugerida. O Rust também tem um perfil, mas ele não sugere serviços: cadastre o comando à mão. O que cada
+linguagem tem está em [Suporte por linguagem](../referencia/suporte-por-linguagem.md). Para criar um perfil, veja
 [Adicionar um perfil de serviço](../contribuir/adicionar-perfil-de-servico.md).
 
 ### Sugestões

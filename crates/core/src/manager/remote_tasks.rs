@@ -1,4 +1,4 @@
-//! As tarefas que este central pediu a outras máquinas, para o daemon (`crate::remote`, ADR 0122). As regras da fila e da cópia estão em
+//! As tarefas que este central pediu a outras máquinas, para o daemon (`crate::remote`, ADR 0126). As regras da fila e da cópia estão em
 //! `store/remote_tasks.rs`; a ligação é do daemon, que também sabe se ela está de pé (`RemoteTask::online`) e publica os avisos.
 
 use std::collections::HashSet;

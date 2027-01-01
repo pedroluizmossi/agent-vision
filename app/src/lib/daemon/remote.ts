@@ -1,4 +1,4 @@
-// O cache das outras máquinas e das tarefas delas (ADR 0122). As chaves são próprias, com a máquina, e nenhuma lista local as recebe:
+// O cache das outras máquinas e das tarefas delas (ADR 0126). As chaves são próprias, com a máquina, e nenhuma lista local as recebe:
 // filas, custos e contagens daqui não contam o que roda lá.
 import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { ApiError, api, isIdle, type ProjectGrant, type RemoteAction, type RemoteSpec, type RemoteTask, type TaskEvent, type TaskPartial } from "@/api";

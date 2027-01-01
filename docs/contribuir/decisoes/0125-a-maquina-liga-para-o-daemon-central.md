@@ -1,4 +1,4 @@
-# 0121. A outra máquina liga para este daemon, com TLS e um token dela
+# 0125. A outra máquina liga para este daemon, com TLS e um token dela
 
 - **Estado:** aceita para a fase 0 (a ligação); o envio de tarefas é da fase 1
 - **Data:** 2027-01-01

@@ -1,4 +1,4 @@
-//! As outras máquinas (`crate::machines`, ADR 0121): `machines` e `machine_invites` no central e, em `settings`, a identidade deste
+//! As outras máquinas (`crate::machines`, ADR 0125): `machines` e `machine_invites` no central e, em `settings`, a identidade deste
 //! daemon, o certificado e o central a que ele liga. **Do código e do token, só o SHA-256**; o valor nunca passa por aqui.
 //!
 //! Gastar o convite e gravar a máquina são uma transação: dois pedidos com o mesmo código não entram os dois.
@@ -89,7 +89,7 @@ impl Store {
                 tx.execute("DELETE FROM settings WHERE key = ?1", [CENTRAL])?;
             }
         }
-        // O que foi liberado era para o central de antes (ADR 0122).
+        // O que foi liberado era para o central de antes (ADR 0126).
         super::remote_inbox::drop_grants(&tx, central.map(|central| central.id))?;
         Ok(tx.commit()?)
     }

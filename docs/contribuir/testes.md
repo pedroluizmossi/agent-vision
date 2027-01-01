@@ -115,6 +115,7 @@ conferem a documentação rodam sempre, no Rust do Linux e no app. Na `master` n
 | **Rust (core, daemon, cli, Windows)** | Não roda nada, só exige o sucesso das quatro partes. O `release.yml` espera este check pelo nome: não o renomeie. |
 | **Tauri (shell do app)** | Instala `libgtk-4-dev` e `libx11-dev` e roda `cargo clippy --locked -p agent-vision-app --all-targets` e `cargo test --locked -p agent-vision-app` com o `dist` do frontend (o `generate_context!` embute o frontend). |
 | **Tauri (shell do app, Windows)** | `cargo clippy` e `cargo test` do `agent-vision-app` no Windows, que compila o daemon junto e o abre sem a janela (`tests/daemon.rs`). |
+| **Instalador do Windows** | `scripts/windows-installer-e2e.py`: empacota um app de mentira com a tela do nosso instalador e clica nela para instalar, atualizar, voltar de versão e desinstalar ([ADR 0122](decisoes/0122-instalador-do-windows-em-uma-tela.md)). |
 
 ### Labels do PR
 

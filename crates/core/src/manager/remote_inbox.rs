@@ -1,4 +1,4 @@
-//! O lado da máquina (ADR 0122): o que ela libera e como atende o que o central dela pede. Sem rede: quem recebe o pedido é o daemon
+//! O lado da máquina (ADR 0126): o que ela libera e como atende o que o central dela pede. Sem rede: quem recebe o pedido é o daemon
 //! (`machines/serve.rs`), e as tabelas são de `store/remote_inbox.rs`.
 //!
 //! # Regras
@@ -156,7 +156,7 @@ fn fit<T: Serialize + DeserializeOwned>(value: T, budget: usize) -> Option<T> {
     None
 }
 
-/// A tarefa como ela sai da máquina: sem o que é só dela (ADR 0122, item 9) e sem a contabilidade do daemon.
+/// A tarefa como ela sai da máquina: sem o que é só dela (ADR 0126, item 9) e sem a contabilidade do daemon.
 fn outgoing(mut task: Task) -> Task {
     task.session_id = None;
     task.meta.clear();

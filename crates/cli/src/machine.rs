@@ -1,5 +1,5 @@
-//! `av machine`: ligar outros computadores a este daemon (ADR 0121). No central: `invite`, `list`, `status <máquina>` e `remove`. Na
-//! máquina: `join`, `status`, `leave` e o que ela libera para o central (ADR 0122): `share`, `unshare` e `shares`. **O convite é segredo enquanto vale**: o `join` o aceita pela entrada padrão (`-`), para ele não
+//! `av machine`: ligar outros computadores a este daemon (ADR 0125). No central: `invite`, `list`, `status <máquina>` e `remove`. Na
+//! máquina: `join`, `status`, `leave` e o que ela libera para o central (ADR 0126): `share`, `unshare` e `shares`. **O convite é segredo enquanto vale**: o `join` o aceita pela entrada padrão (`-`), para ele não
 //! ficar na linha de comando, e nenhuma mensagem daqui o repete.
 
 use std::io::Read;

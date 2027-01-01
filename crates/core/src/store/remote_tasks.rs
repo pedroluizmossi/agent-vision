@@ -1,4 +1,4 @@
-//! As tarefas que este central pediu a outras máquinas (ADR 0122): a fila de envio e a cópia do que elas contaram. **Fora de `tasks` de
+//! As tarefas que este central pediu a outras máquinas (ADR 0126): a fila de envio e a cópia do que elas contaram. **Fora de `tasks` de
 //! propósito**: filas, limites, custos e worktrees daqui não as enxergam.
 //!
 //! # Regras

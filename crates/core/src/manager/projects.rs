@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::git::{self, TaskReview};
 use crate::integrations::Integrations;
 use crate::providers::{self, Capability, Providers};
-use crate::model::{BusMessage, EventKind, OpenWorktree, Project, Task, TaskEvent, TaskStatus, TaskWorktree, WorktreeCheck, WorktreeReport, WorktreeState};
+use crate::model::{BusMessage, EventKind, MergedPull, OpenWorktree, Project, Task, TaskEvent, TaskStatus, TaskWorktree, WorktreeCheck, WorktreeReport, WorktreeState};
 
 use super::{Manager, ManagerError, ProjectRepoStatus, Result, blocking, blocking_op};
 use crate::paths::expand_home;
@@ -25,7 +25,7 @@ const CLEANUP_MAX_WAIT: Duration = Duration::from_secs(600);
 
 /// Remove a worktree que acabou de ser mesclada ou descartada. O trabalho já está onde devia: a pasta ou a branch que
 /// não sair vira uma pendência ([`TaskWorktree::cleanup_pending`]), não uma falha do merge.
-fn cleaned(mut wt: TaskWorktree) -> TaskWorktree {
+pub(super) fn cleaned(mut wt: TaskWorktree) -> TaskWorktree {
     if let Err(e) = git::remove_worktree(&wt) {
         tracing::warn!(worktree = %wt.path, "a worktree foi encerrada, mas ainda não saiu; o daemon tenta de novo: {e}");
         wt.cleanup_pending = true;
@@ -279,19 +279,21 @@ impl Manager {
     /// encerra como integrada: não há trabalho a perder, e a descartada prenderia o item do plano.
     pub async fn discard_worktree(&self, id: Uuid) -> Result<Task> {
         let manager = self.clone();
-        self.with_worktree(id, move |task, mut wt| {
-            let unchanged = manager.plan_merge_stamp(task).ok().flatten()
-                .and_then(|key| git::unchanged(&wt, &key).ok().flatten());
-            if let Some(start) = unchanged {
-                git::settle_start(&mut wt);
-                wt.commit = Some(start.to_string());
-                wt.state = WorktreeState::Merged;
-                return Ok(cleaned(wt));
-            }
+        self.with_worktree(id, move |task, wt| Ok(manager.discarded(task, wt))).await
+    }
+
+    /// O corpo de [`Self::discard_worktree`], com a worktree já ocupada.
+    pub(super) fn discarded(&self, task: &Task, mut wt: TaskWorktree) -> TaskWorktree {
+        let unchanged = self.plan_merge_stamp(task).ok().flatten()
+            .and_then(|key| git::unchanged(&wt, &key).ok().flatten());
+        if let Some(start) = unchanged {
+            git::settle_start(&mut wt);
+            wt.commit = Some(start.to_string());
+            wt.state = WorktreeState::Merged;
+        } else {
             wt.state = WorktreeState::Discarded;
-            Ok(cleaned(wt))
-        })
-        .await
+        }
+        cleaned(wt)
     }
 
     /// Roda `action` sobre a worktree da tarefa, que fica ocupada até o resultado estar gravado. Tudo na mesma
@@ -302,19 +304,26 @@ impl Manager {
         action: impl FnOnce(&Task, TaskWorktree) -> std::result::Result<TaskWorktree, git::GitError> + Send + 'static,
     ) -> Result<Task> {
         let mgr = self.clone();
-        blocking_op(move || {
-            let (task, wt, busy) = mgr.claim_worktree(id)?;
-            let done = match action(&task, wt) {
-                Ok(wt) => mgr.close_worktree(task, wt),
-                Err(e) => Err(e.into()),
-            };
-            drop(busy);
-            // O que chegou enquanto ela estava ocupada.
-            mgr.deliver(id);
-            mgr.deliver_queued(id);
-            done
-        })
-        .await
+        blocking_op(move || mgr.close_with(id, None, action)).await
+    }
+
+    /// O corpo de [`Self::with_worktree`]. `pull`: o pull request mesclado que a encerra.
+    pub(super) fn close_with(
+        &self,
+        id: Uuid,
+        pull: Option<MergedPull>,
+        action: impl FnOnce(&Task, TaskWorktree) -> std::result::Result<TaskWorktree, git::GitError>,
+    ) -> Result<Task> {
+        let (task, wt, busy) = self.claim_worktree(id)?;
+        let done = match action(&task, wt) {
+            Ok(wt) => self.close_worktree(task, wt, pull),
+            Err(e) => Err(e.into()),
+        };
+        drop(busy);
+        // O que chegou enquanto ela estava ocupada.
+        self.deliver(id);
+        self.deliver_queued(id);
+        done
     }
 
     pub(super) fn worktree_of(&self, task: &Task) -> Result<TaskWorktree> {
@@ -397,14 +406,14 @@ impl Manager {
     }
 
     /// Grava a worktree mesclada ou descartada e, na mesma gravação, o estado: a tarefa em revisão conclui.
-    fn close_worktree(&self, mut task: Task, wt: TaskWorktree) -> Result<Task> {
-        task.worktree = Some(wt);
+    fn close_worktree(&self, mut task: Task, wt: TaskWorktree, pull: Option<MergedPull>) -> Result<Task> {
+        task.worktree = Some(TaskWorktree { delivery: None, unchanged: false, ..wt });
         task.status = task.settled_as(task.status);
         // A tarefa foi lida antes de uma operação de git demorada: o que o usuário anotou nesse meio
         // tempo fica.
         self.inner.store.save_task_state(&mut task)?;
         // A worktree já saiu: um log que não grava não desfaz isso.
-        if let Err(e) = self.log_worktree_closed(&task) {
+        if let Err(e) = self.log_worktree_closed(&task, pull) {
             tracing::warn!(task = %task.id, "falha ao gravar o fim da worktree no log: {e}");
         }
         if task.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Merged)
@@ -419,11 +428,11 @@ impl Manager {
     }
 
     /// O `Merging` de quem chama segura os turnos, e `claims`, quem grava com a tarefa parada (`notice_idle`).
-    fn log_worktree_closed(&self, task: &Task) -> Result<()> {
+    fn log_worktree_closed(&self, task: &Task, pull: Option<MergedPull>) -> Result<()> {
         let Some(wt) = &task.worktree else { return Ok(()) };
         let _claim = self.inner.claims.lock(task.id);
-        let commit = wt.commit.clone().filter(|_| wt.state == WorktreeState::Merged);
-        let kind = EventKind::WorktreeClosed { state: wt.state, commit };
+        let commit = wt.commit.clone().filter(|_| wt.state == WorktreeState::Merged && pull.is_none());
+        let kind = EventKind::WorktreeClosed { state: wt.state, commit, pull };
         let event = TaskEvent { task_id: task.id, seq: self.inner.store.last_seq(task.id)? + 1, ts: Utc::now(), kind };
         self.inner.store.append_event(&event)?;
         self.publish(BusMessage::TaskEvent(event));
@@ -732,7 +741,7 @@ impl Manager {
 }
 
 /// Soma o tamanho dos arquivos sob `dir` sem seguir links; para depois de `limit` entradas.
-fn dir_size(dir: &Path, limit: usize) -> (u64, bool) {
+pub(super) fn dir_size(dir: &Path, limit: usize) -> (u64, bool) {
     let mut total = 0u64;
     let mut seen = 0usize;
     let mut stack = vec![dir.to_path_buf()];

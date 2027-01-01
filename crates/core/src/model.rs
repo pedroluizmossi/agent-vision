@@ -12,6 +12,7 @@ mod events;
 mod mcp;
 mod meta;
 mod query;
+mod triage;
 mod usage;
 mod watches;
 mod worktree;
@@ -23,6 +24,7 @@ pub use events::*;
 pub use mcp::*;
 pub use meta::*;
 pub use query::*;
+pub use triage::*;
 pub use usage::*;
 pub use watches::*;
 pub use worktree::*;
@@ -294,7 +296,7 @@ pub enum TaskStatus {
     Blocked,
     /// Terminou bem e a worktree própria continua aberta, à espera de mesclar ou descartar.
     Review,
-    /// Terminou bem e sem worktree própria aberta.
+    /// Terminou bem e sem nada para revisar.
     Completed,
     Failed,
     Cancelled,
@@ -704,11 +706,12 @@ impl Task {
     }
 
     /// O estado que a tarefa grava ao terminar em `status`: quem terminou bem fica em revisão enquanto
-    /// a worktree própria estiver aberta e conclui quando ela é mesclada ou descartada.
+    /// a worktree própria estiver aberta e conclui quando ela é mesclada ou descartada, ou quando se sabe que não há o que
+    /// revisar nela ([`TaskWorktree::unchanged`]).
     pub fn settled_as(&self, status: TaskStatus) -> TaskStatus {
         match status {
             s if !s.succeeded() => s,
-            _ if self.has_open_worktree() => TaskStatus::Review,
+            _ if self.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Active && !w.unchanged) => TaskStatus::Review,
             _ => TaskStatus::Completed,
         }
     }

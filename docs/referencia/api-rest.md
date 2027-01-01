@@ -69,7 +69,7 @@ mestre).
 | `tasks:read` | Ler tarefas | `GET /api/tasks`, `/api/tasks/dashboard`, `/api/tasks/counts`, `/api/tasks/export.csv`, `/api/tasks/activity`, `/api/search`, `/api/labels`, `/api/worktrees`, `/api/projects/{id}/deliveries`, `/api/tasks/{id}`, `/events`, `/export`, `/tree`, `/comms`, `/tools`, `/watches`; `POST /api/tasks/wait` |
 | `tasks:write` | Criar e controlar tarefas (executa código: o agent roda com a autonomia pedida) | `POST /api/tasks`, `/api/tasks/preview`, `/api/run-choice`, `/api/tasks/cancel-all`, `/api/tasks/{id}/messages`, `/api/tasks/{id}/warm`, `DELETE /api/tasks/{id}/queue/{item}`, `/api/tasks/{id}/watches/{watch}`, `POST /api/tasks/{id}/queue/{item}/send`, `/move`, `/api/tasks/{id}/background`, `/cancel`, `/retry`, `/start-now`, `/annotate`, `/close`, `/promote`, `/api/sessions/{agent}/{id}/continue`; `PUT /api/tasks/{id}/meta` |
 | `tasks:delete` | Apagar tarefas | `DELETE /api/tasks/{id}`; `POST /api/tasks/prune` |
-| `worktrees:write` | Mesclar e descartar worktrees | `POST /api/tasks/{id}/worktree/merge`, `/worktree/discard` |
+| `worktrees:write` | Mesclar e descartar worktrees | `POST /api/tasks/{id}/worktree/merge`, `/worktree/discard`, `GET /api/worktrees/triage`, `POST /api/worktrees/triage/discard` |
 | `projects:read` | Ler projetos | `GET /api/projects`, `/api/workspaces`, `/api/projects/{id}/git`, `/branches`, `/commits`, `/history`, `/api/repos/status`, `/api/providers` |
 | `projects:write` | Mudar projetos | `POST /api/workspaces`, `PUT /api/workspaces/{id}` (com restrições abaixo), `POST /api/projects`, `PUT` e `DELETE /api/projects/{id}`, `POST /api/projects/{id}/pause` |
 | `projects:clone` | Clonar projetos (usa o login do Git da máquina) | `POST /api/projects/clone` (só dos servidores de `AV_CLONE_HOSTS`, sem `into`), `POST /api/projects/{id}/fetch` |
@@ -311,8 +311,11 @@ Só `agent`, `prompt` e `cwd` são obrigatórios.
 | PUT | `/api/tasks/{id}/links` | Vincula à conversa um pull request ou uma issue de um provedor (`{"url": "https://github.com/dono/repo/pull/42", "linked": true}`) ou o tira (`linked: false`; a detecção não o traz de volta). Para tirar também vale `{"target": {"kind", "host", "owner", "repo", "number"}, "linked": false}`, que funciona com o plugin do provedor desligado. Devolve a tarefa, com a lista em `links`. 400 se o endereço não for de um PR ou de uma issue. Só com o token mestre. |
 | POST | `/api/tasks/{id}/links/refresh` | Consulta agora os vínculos (título, estado, checks, o que falta para mesclar em `standing` e o tamanho em `size`) e devolve a tarefa. Só com o token mestre. |
 | PUT, POST | `/api/tasks/{id}/github-links`, `/api/tasks/{id}/github-links/refresh` | Os nomes antigos das duas rotas acima. Na resposta, a lista vem em `links`. |
-| GET | `/api/worktrees` | Worktrees abertas `{open: [{task, size_bytes, size_partial}], orphans: [pasta]}`. |
+| GET | `/api/worktrees` | Worktrees abertas `{open: [{task, size_bytes, size_partial}], orphans: [pasta]}`. `task.worktree.delivery` (`{pull: {number, url}, commits, files, head, turns, at}`) só existe quando [há um PR mesclado com o trabalho dela](../conceitos/worktrees.md#quando-o-pull-request-é-mesclado): com `commits` e `files` em 0, ela está entregue desde `at`; senão, é o que ficou de fora. |
 | GET | `/api/worktrees/checks` | O que o merge de cada worktree aberta (as 50 mais novas) encontraria agora, simulado sem gravar nada: `[{task_id, repo, check, error}]`, com `check` = `{paths, files, additions, deletions, target_branch, conflicts, local_changes}` ou `null` e o motivo em `error`. Só o token mestre. |
+| GET | `/api/worktrees/triage` | O [Coveiro](../guias/app/revisao.md#coveiro-o-que-já-morreu): o que há em cada worktree em revisão, lido sem gravar nada: `{items: [{task, fate, reason, facts, error, planned, preselect, discardable, stamp, opinion}], patches}`. `fate`: `unchanged`, `merged`, `likely`, `doubtful`, `lost` (sem a pasta), `gone` (sem a pasta e sem a branch), `delivered` ou `busy`. `facts`: `{folder, branch, commits, uncommitted, files, new_files, removed_files, additions, deletions, into, in_main, proof, similarity, ignored, ignored_more}`, com os nomes dos arquivos ignorados só dela em `ignored`. `opinion`, o último laudo: `{task_id, status, verdict, text, stale, at}`, com `verdict` `merged`, `superseded`, `stands`, `unknown` ou `null`. `patches`: a pasta das cópias. |
+| POST | `/api/worktrees/triage/discard` | Descarta as marcadas, `{picks: [{id, stamp}]}` (até 500), com o `stamp` que a triagem deu. Cada uma é examinada de novo e copiada num `.patch` antes. Responde `200` com `[{id, error, patch}]`, na ordem do pedido: `error` diz por que ela ficou, e `patch` é o caminho da cópia (`null` se não havia o que copiar). Com os dois, a worktree já saiu e só a gravação na tarefa falhou: a cópia fica, e a triagem seguinte mostra a tarefa como `gone`. |
+| POST | `/api/worktrees/triage/opinions` | Pede a um agent o laudo de até 10 tarefas `likely` ou `doubtful`: `{ids, level}`, com `level` `light` ou `standard`. Abre uma tarefa só de leitura por laudo e as devolve. Uma que não pode ter laudo recusa o pedido inteiro. Gasta do plano. Só o token mestre. |
 
 ### Arquivos da tarefa
 
@@ -520,6 +523,9 @@ Arquivo: `crates/daemon/src/routes/settings.rs`.
 | GET, PUT | `/api/worktree-include` | Se as worktrees novas recebem os arquivos do [`.worktreeinclude`](../conceitos/worktrees.md#arquivos-que-o-git-ignora): `{enabled}`, ligado por padrão. Só o token mestre. |
 | GET, PUT | `/api/history-retention` | Depois de quantos dias parada uma tarefa tem o [detalhe das ferramentas encurtado](../guias/app/manutencao.md#encurtar-o-detalhe-das-tarefas-antigas): `{days}`, com 30, 90, 180 ou `null` (desligado, o padrão). Outro valor responde `400`. Só o token mestre. |
 | POST | `/api/history-retention/run` | Encurta agora, com a opção ligada ou não. Corpo `{days, dry_run?}`, com `days` a partir de 1 → `{tasks, bytes, dry_run, freed_bytes}`: as tarefas com algo a encurtar, quanto os eventos delas perdem e quanto o arquivo do banco encolheu. Com `dry_run`, só conta. Não tem volta. Só o token mestre. |
+| GET, PUT | `/api/close-when-merged` | Se a worktree é encerrada [quando o pull request é mesclado](../conceitos/worktrees.md#quando-o-pull-request-é-mesclado): `{enabled}`, ligado por padrão. Desligar também apaga o `worktree.delivery` das tarefas. Só o token mestre. |
+| GET, PUT | `/api/build-cleanup` | Depois de quantos dias parada uma tarefa perde o [build da worktree](../guias/app/manutencao.md#limpar-o-build-das-worktrees-paradas): `{days}`, com 1, 3, 7 (o padrão), 30 ou `null` (desligado). Outro valor responde `400`. Só o token mestre. |
+| POST | `/api/build-cleanup/run` | Apaga o build agora, com a opção ligada ou não. Corpo `{days, dry_run?}`, com `days` 1, 3, 7, 30 ou 0 (todas as paradas) → `{tasks, bytes, skipped, dry_run}`: as tarefas com build, quanto ele ocupa e quantas ficaram por estar em uso, ter mudado há pouco ou não dar para mexer. Com `dry_run`, só conta. O próximo build recomeça do zero. Só o token mestre. |
 | GET, PUT | `/api/model-levels` | Os [níveis de modelo](../guias/niveis-de-modelo.md): `{light, standard, strong}`, cada um `{agent, model?, effort?}`. O PUT troca os três; modelo ou esforço inválido responde `400`. Só o token mestre. |
 | GET, PUT | `/api/label-rules` | Regras de etiqueta automática `[{label, prompt_contains?, project?, agent?}]` (o PUT troca a lista inteira, até 50, cada uma com pelo menos uma condição). |
 | GET | `/api/accounts/claude` | Contas do Claude Code: `[{name, path, login, label?, primary, detected, has_sessions, statusline, limits_at?, cache_ttl?, cache_ttl_effective, cache_ttl_default}]`. `login` é o comando que entra na conta, para colar no terminal. `cache_ttl` é o prazo do cache de prompt escolhido para a conta (`"5m"` ou `"1h"`); `cache_ttl_effective`, o que vale: o escolhido ou, sem escolha, o padrão do Claude Code (`"1h"` numa assinatura, reconhecida pelos limites do plano que a conta já registrou; `"5m"` senão); `cache_ttl_default`, esse padrão do Claude Code, com ou sem escolha (o rótulo da opção de não mexer). |
@@ -614,7 +620,7 @@ um `code`.
 ### Tarefas em outras máquinas
 
 Arquivo: `crates/daemon/src/routes/remote_tasks.rs`. Uso em [Mandar uma tarefa](../guias/outras-maquinas.md#mandar-uma-tarefa); a decisão, no
-[ADR 0122](../contribuir/decisoes/0122-tarefas-em-outra-maquina.md). **Só o token mestre.** O central grava o pedido e o manda quando a máquina estiver
+[ADR 0126](../contribuir/decisoes/0126-tarefas-em-outra-maquina.md). **Só o token mestre.** O central grava o pedido e o manda quando a máquina estiver
 ligada. Os ids são UUIDs gerados pelo cliente: repetir um pedido com o mesmo id e corpo não o faz de novo.
 
 | Método | Rota | Descrição |
@@ -646,12 +652,12 @@ Uma mudança chega ao app como `machines_changed` no WebSocket.
 
 `AV_MACHINES_ADDR` abre um segundo servidor, com TLS 1.3, que só tem estas rotas. Nem o token mestre nem os tokens com escopo valem nele, e ele
 recusa pedido de navegador (com `Origin`). As mensagens da ligação estão no
-[ADR 0121](../contribuir/decisoes/0121-a-maquina-liga-para-o-daemon-central.md#protocolo-fase-0).
+[ADR 0125](../contribuir/decisoes/0125-a-maquina-liga-para-o-daemon-central.md#protocolo-fase-0).
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | POST | `/machines/v1/enroll` | `{code, machine_id, generation, name, os, version}` troca o código do convite por `{token, central_id, central_name}`. `403` com `bad_invite` para código errado, vencido ou usado, sem dizer qual; `409` com `self` ou `full` (50 máquinas); `429` no lugar do `403` depois de 10 códigos errados por minuto do mesmo endereço. Corpo de até 16 KiB. |
-| GET | `/machines/v1/link` | O WebSocket da ligação, com `Authorization: Bearer <token da máquina>` e o subprotocolo `av.machines.v1`. `401` com um token desconhecido ou revogado. Mensagens de até 1 MiB. Os métodos das tarefas estão no [ADR 0122](../contribuir/decisoes/0122-tarefas-em-outra-maquina.md) e em `av_core::remote`. |
+| GET | `/machines/v1/link` | O WebSocket da ligação, com `Authorization: Bearer <token da máquina>` e o subprotocolo `av.machines.v1`. `401` com um token desconhecido ou revogado. Mensagens de até 1 MiB. Os métodos das tarefas estão no [ADR 0126](../contribuir/decisoes/0126-tarefas-em-outra-maquina.md) e em `av_core::remote`. |
 
 ## Conexões, skills e o MCP do terminal
 

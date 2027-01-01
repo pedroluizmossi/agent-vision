@@ -1,4 +1,4 @@
-//! O que esta máquina responde ao central e o que ela avisa sem ninguém pedir (ADR 0122).
+//! O que esta máquina responde ao central e o que ela avisa sem ninguém pedir (ADR 0126).
 //!
 //! - **Só métodos de uma lista** ([`answer`]). Método novo que devolva caminho, prompt ou conteúdo muda o que a máquina revela: é decisão da
 //!   fase dele, e não um acréscimo aqui. As conferências (o central, a tarefa, o projeto e a permissão) são do core, em cada pedido.

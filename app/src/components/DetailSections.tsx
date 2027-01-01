@@ -18,6 +18,7 @@ import { isStartUnknown, useProjectChanges, useProjectGit, useProjects, useTask,
 import { runAction } from "@/lib/actions";
 import { contextCeiling, limitOrigin } from "@/lib/compaction";
 import { compactCount, count } from "@/lib/format";
+import { worktreeDelivery } from "@/lib/worktree-delivery";
 import { cx } from "@/lib/cx";
 import { useLedChanges, type LedOrchestration } from "@/lib/led-orchestrations";
 import { projectOf } from "@/lib/projects";
@@ -41,10 +42,12 @@ export function BranchMeta({ worktree, git }: { worktree: TaskWorktree | null; g
   const { t } = useTranslation();
   const branch = worktree?.branch ?? git?.branch;
   if (!branch) return null;
+  const delivery = worktreeDelivery(worktree, t);
   const value = worktree ? t(`task.worktree.${worktree.state}`, { branch }) : branch;
   return (
     <>
       <Meta label={t(worktree ? "task.worktree" : "chat.branch")} value={value} mono wide copy={{ text: branch, label: t("chat.copyBranch") }} />
+      {delivery && <Meta label={delivery.label} value={delivery.text} wide wrap />}
       {worktree?.cleanup_pending && <Meta label={t("task.worktree.cleanup")} value={t("task.worktree.cleanupPending")} wide wrap />}
     </>
   );

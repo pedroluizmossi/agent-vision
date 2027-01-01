@@ -3,7 +3,7 @@
 > Registro histórico. As referências ao diário e à revisão automática de documentação foram superadas.
 
 - **Data:** 2026-12-14
-- **Estado:** aceita
+- **Estado:** aceita (o item 6 foi revisto pela [0121](0121-worktree-entregue-e-build-das-paradas.md))
 
 ## Contexto
 
@@ -41,7 +41,8 @@ com o `gh` ([0033](0033-bot-de-documentacao.md)).
    e os checks pelo `gh pr view`. **Enviar falhas do CI ao agent** manda uma mensagem comum do usuário com os
    checks que falharam e o endereço de cada um; o agent corrige na worktree e o usuário atualiza o PR.
 6. **O daemon não mescla o PR nem apaga a worktree por conta dele.** Com o PR mesclado no GitHub, a tarefa
-   mostra o estado e o usuário descarta a worktree.
+   mostra o estado e o usuário descarta a worktree. *Revisto em 2027-01-01:* a worktree é encerrada sozinha quando todo o
+   trabalho dela está num pull request mesclado ([0121](0121-worktree-entregue-e-build-das-paradas.md)).
 7. **O texto que vai ao GitHub tem as menções desarmadas e passa pelo filtro de segredos** (título, commit e
    corpo, `redaction::redact`): o resumo é texto de modelo, um `@nome` avisaria uma pessoa de verdade, e o pedido
    pode citar uma chave num repositório público. *Revisto em 2026-12-27:* o texto descreve a mudança, e o pedido não

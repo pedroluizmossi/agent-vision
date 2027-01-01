@@ -221,7 +221,7 @@ pub(super) enum Close {
     User,
     /// A conversa voltou a uma mensagem ou foi copiada (`session_ops`): o próximo turno reabre no ponto novo.
     Rewound,
-    /// O projeto não está mais liberado para o central que pediu a tarefa (ADR 0122).
+    /// O projeto não está mais liberado para o central que pediu a tarefa (ADR 0126).
     Revoked,
     /// O `Manager` foi largado.
     Dropped,

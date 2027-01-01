@@ -1,4 +1,4 @@
-//! `av remote`: mandar tarefas a outra máquina e acompanhá-las pela cópia que fica aqui (ADR 0122). Ligar as máquinas é do `av machine`.
+//! `av remote`: mandar tarefas a outra máquina e acompanhá-las pela cópia que fica aqui (ADR 0126). Ligar as máquinas é do `av machine`.
 //! **Com a máquina fora do ar**, o pedido, a mensagem e o cancelamento ficam gravados e saem quando ela voltar; o que depende do que se está
 //! vendo (diff, mesclar, descartar, publicar) falha na hora.
 

@@ -170,12 +170,15 @@ pub async fn view(providers: &Providers, capability: Capability, repo: &RepoId, 
     if found.number == wanted { Ok(found) } else { Err(malformed("veio outro pull request")) }
 }
 
-/// Os pull requests abertos que saem de `branch`, no mesmo repositório.
-pub async fn find(providers: &Providers, repo: &RepoId, branch: &str) -> Result<Vec<PullView>> {
-    let reply = providers.call(&repo.provider, Capability::Pulls, "pulls/find", json!({ "repo": repo.value(), "branch": branch })).await?;
+/// Os pull requests abertos (ou os mesclados) que saem de `branch`, no mesmo repositório. Um plugin que não conhece `state`
+/// devolve os abertos: vale o estado de cada um na resposta.
+pub async fn find(providers: &Providers, repo: &RepoId, branch: &str, merged: bool) -> Result<Vec<PullView>> {
+    let (state, wanted) = if merged { ("merged", PublishedState::Merged) } else { ("open", PublishedState::Open) };
+    let params = json!({ "repo": repo.value(), "branch": branch, "state": state });
+    let reply = providers.call(&repo.provider, Capability::Pulls, "pulls/find", params).await?;
     let list = reply["pulls"].as_array().ok_or_else(|| malformed("lista de pull requests"))?;
     let found = list.iter().map(|value| pull(value, repo)).collect::<Result<Vec<_>>>()?;
-    Ok(found.into_iter().filter(|p| p.same_repo && p.branch == branch && p.state == PublishedState::Open).collect())
+    Ok(found.into_iter().filter(|p| p.same_repo && p.branch == branch && p.state == wanted).collect())
 }
 
 /// Os abertos (ou os mesclados), os mexidos por último primeiro. O que veio fora do formato fica de fora.

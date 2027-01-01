@@ -1,4 +1,4 @@
-// As tarefas de outra máquina (ADR 0122), só as regras: em que pé está cada uma, o que dá para pedir agora e por que não.
+// As tarefas de outra máquina (ADR 0126), só as regras: em que pé está cada uma, o que dá para pedir agora e por que não.
 // A máquina confere tudo de novo; aqui é para a tela não oferecer o que ela recusaria.
 import { isIdle, isSettled, type AgentKind, type RemoteAction, type RemotePermission, type RemoteTask, type Task } from "@/api";
 

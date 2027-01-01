@@ -10,9 +10,11 @@
 //! esconde os arquivos copiados pelo `.worktreeinclude`. `recent_commits` liga o histórico às
 //! tarefas pelo `worktree.commit`, e `file_index` lista os arquivos para o `@arquivo` do Delegar.
 
+pub(crate) mod delivered;
 pub mod graph;
 pub(crate) mod include;
 mod start;
+pub(crate) mod triage;
 
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
@@ -485,6 +487,8 @@ pub fn create_worktree_from(cwd: &Path, dest: &Path, id: &str, base: Option<&str
         turn_base_tree: None,
         state: WorktreeState::Active,
         cleanup_pending: false,
+        delivery: None,
+        unchanged: false,
     })
 }
 
@@ -506,7 +510,7 @@ pub(crate) struct Sparse<'r> {
 
 impl<'r> Sparse<'r> {
     /// `GIT_INDEX_ENTRY_SKIP_WORKTREE`.
-    const SKIP_WORKTREE: u16 = 1 << 14;
+    pub(crate) const SKIP_WORKTREE: u16 = 1 << 14;
 
     pub(crate) fn new(repo: &'r Repository) -> Self {
         Self { repo, paths: OnceCell::new() }
@@ -1677,7 +1681,6 @@ pub struct FileStatus {
 }
 
 fn walk_files(root: &Path) -> (Vec<String>, bool) {
-    const SKIP: [&str; 6] = ["node_modules", "target", "dist", "build", "__pycache__", "vendor"];
     let mut out = Vec::new();
     let mut stack = vec![(root.to_path_buf(), 0usize)];
     while let Some((dir, depth)) = stack.pop() {
@@ -1685,11 +1688,11 @@ fn walk_files(root: &Path) -> (Vec<String>, bool) {
         for entry in entries.flatten() {
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            if name.starts_with('.') || SKIP.contains(&name.as_ref()) {
+            if name.starts_with('.') {
                 continue;
             }
             let Ok(kind) = entry.file_type() else { continue };
-            if kind.is_dir() && depth < 12 {
+            if kind.is_dir() && depth < 12 && !crate::service_profiles::is_generated_dir(&name) {
                 stack.push((entry.path(), depth + 1));
             } else if kind.is_file()
                 && let Ok(rel) = entry.path().strip_prefix(root)
@@ -1960,6 +1963,19 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         // No Windows a pasta temporária pode vir com nome curto (`RUNNER~1`); o git devolve o longo.
         crate::paths::canonicalize(&dir).unwrap()
+    }
+
+    #[test]
+    fn a_varredura_fora_do_git_pula_as_pastas_geradas_e_mostra_bin() {
+        let dir = temp_dir("varredura");
+        for file in ["bin/rodar.sh", "obj/modelo.txt", "src/a.rs", "scripts/build", "sub/out", "venv/b.py", "out/c.js", "target/d", "sub/vendor/e.go"] {
+            let path = dir.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "x").unwrap();
+        }
+        // Um arquivo com nome de pasta gerada (`scripts/build`) é código do usuário.
+        assert_eq!(file_index(&dir).unwrap().0, ["bin/rodar.sh", "obj/modelo.txt", "scripts/build", "src/a.rs", "sub/out"]);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

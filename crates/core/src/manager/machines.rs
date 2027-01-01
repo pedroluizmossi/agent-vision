@@ -1,4 +1,4 @@
-//! As outras máquinas, para o daemon (`crate::machines`, ADR 0121): identidade, convites, máquinas e o central desta. Só hashes e
+//! As outras máquinas, para o daemon (`crate::machines`, ADR 0125): identidade, convites, máquinas e o central desta. Só hashes e
 //! referências; a rede e os segredos são do daemon.
 
 use std::path::Path;

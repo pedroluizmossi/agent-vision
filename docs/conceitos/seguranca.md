@@ -320,7 +320,7 @@ A exclusão local não revoga a chave no provedor. Se houve exposição, revogue
 ### Outras máquinas
 
 [Outros computadores](../guias/outras-maquinas.md) podem ligar para este daemon (decisão
-[0121](../contribuir/decisoes/0121-a-maquina-liga-para-o-daemon-central.md)). É a única porta que se abre à rede de propósito, e só com
+[0125](../contribuir/decisoes/0125-a-maquina-liga-para-o-daemon-central.md)). É a única porta que se abre à rede de propósito, e só com
 `AV_MACHINES_ADDR`. O código fica em `crates/daemon/src/machines/`.
 
 - **Uma porta que não é a da API.** Ela só conhece a entrada pelo convite e a ligação. O token mestre não abre nada nela, e o de uma máquina
@@ -334,7 +334,7 @@ A exclusão local não revoga a chave no provedor. Se houve exposição, revogue
 - **O central só pede o que está numa lista.** Sem nenhum projeto liberado, a máquina conta a versão, o sistema, o tempo no ar, as CLIs
   instaladas e quantas tarefas há em cada estado, e mais nada.
 - **Quem libera é a máquina** ([como](../guias/outras-maquinas.md#liberar-um-projeto-na-máquina), decisão
-  [0122](../contribuir/decisoes/0122-tarefas-em-outra-maquina.md)), por projeto e por ação, com o token mestre dela. Nada que chega pela ligação muda uma
+  [0126](../contribuir/decisoes/0126-tarefas-em-outra-maquina.md)), por projeto e por ação, com o token mestre dela. Nada que chega pela ligação muda uma
   liberação. Em cada pedido ela confere de novo se a tarefa foi pedida por aquele central, se o projeto segue liberado e se a ação é permitida. O central
   manda o id do projeto, nunca um caminho.
 - **O acesso total é à parte e desligado.** Ele é conferido ao criar a tarefa e de novo no começo de cada turno, na mesma transação que o abre: a

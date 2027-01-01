@@ -94,7 +94,10 @@ pub fn event(ev: &TaskEvent) {
             let list: Vec<String> = changes.iter().map(setting_change).collect();
             outln!("{time} {}", format!("── {} ──", list.join("; ")).dimmed());
         }
-        EventKind::WorktreeClosed { state, commit } => {
+        EventKind::WorktreeClosed { pull: Some(pull), .. } => {
+            outln!("{time} {}", format!("── worktree encerrada porque o PR #{} foi mesclado ──", pull.number).dimmed());
+        }
+        EventKind::WorktreeClosed { state, commit, .. } => {
             let what = if *state == av_core::WorktreeState::Merged { "mesclada" } else { "descartada" };
             let commit = commit.as_deref().map(|c| format!(" ({})", c.get(..8).unwrap_or(c))).unwrap_or_default();
             outln!("{time} {}", format!("── worktree {what}{commit} ──").dimmed());

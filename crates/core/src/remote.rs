@@ -1,4 +1,4 @@
-//! Tarefas em outra máquina (ADR 0122): o contrato entre o daemon central, a máquina e o app. **Só tipos**, sem rede nem banco.
+//! Tarefas em outra máquina (ADR 0126): o contrato entre o daemon central, a máquina e o app. **Só tipos**, sem rede nem banco.
 //!
 //! - **A máquina é a dona.** Ela guarda o original, decide o que cada projeto libera ([`ProjectGrant`]) e confere isso em todo pedido.
 //! - **O central guarda a intenção antes de enviar** e uma cópia do que recebeu ([`RemoteTask`]), com um id próprio. Esse id é o `client_ref`

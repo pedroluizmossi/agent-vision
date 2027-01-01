@@ -888,7 +888,8 @@ impl GitHub {
             "work_items/set_state" => set_state(ctx, &repo()?, text("id"), text("state")),
             "pulls/view" => view(ctx, &repo()?, params["number"].as_u64().unwrap_or_default()),
             "pulls/find" => {
-                let found = pulls(ctx, &repo()?, "states: OPEN, headRefName: $branch", json!({ "branch": text("branch") }))?;
+                let states = if text("state") == "merged" { "states: MERGED, headRefName: $branch" } else { "states: OPEN, headRefName: $branch" };
+                let found = pulls(ctx, &repo()?, states, json!({ "branch": text("branch") }))?;
                 Ok(json!({ "pulls": found }))
             }
             "pulls/list" => {

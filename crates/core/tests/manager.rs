@@ -1105,7 +1105,7 @@ async fn tarefa_isolada_roda_na_worktree_e_o_merge_traz_o_resultado() {
     assert_eq!(changes.iter().map(|c| (c.from_status, c.to_status)).collect::<Vec<_>>(), [(Some(TaskStatus::Review), Some(TaskStatus::Completed))]);
     let merged_wt = merged.worktree.unwrap();
     assert_eq!(merged_wt.state, av_core::WorktreeState::Merged);
-    let closed = EventKind::WorktreeClosed { state: av_core::WorktreeState::Merged, commit: merged_wt.commit.clone() };
+    let closed = EventKind::WorktreeClosed { state: av_core::WorktreeState::Merged, commit: merged_wt.commit.clone(), pull: None };
     assert!(merged_wt.commit.is_some() && kinds(&mgr, task.id).last() == Some(&closed));
     assert!(project.join("feito.txt").exists());
     assert!(!std::path::Path::new(&wt.path).exists());
@@ -1264,7 +1264,7 @@ async fn descartar_ou_apagar_a_tarefa_remove_a_worktree() {
     assert_eq!(discarded.status, TaskStatus::Completed);
     let discarded = discarded.worktree.unwrap();
     assert_eq!(discarded.state, av_core::WorktreeState::Discarded);
-    let closed = EventKind::WorktreeClosed { state: av_core::WorktreeState::Discarded, commit: None };
+    let closed = EventKind::WorktreeClosed { state: av_core::WorktreeState::Discarded, commit: None, pull: None };
     assert_eq!(kinds(&mgr, first.id).last(), Some(&closed));
     assert!(!std::path::Path::new(&discarded.path).exists());
     assert!(mgr.task_review(first.id).await.is_err());

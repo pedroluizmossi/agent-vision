@@ -224,4 +224,4 @@ cada container.
 
 No chaveiro do sistema. Sem um (Linux sem sessão gráfica, container ou Windows por SSH), ficam num arquivo ao lado do banco, com o nome dele, que
 só o seu usuário lê, e `av machine status` avisa. As regras estão em [Segurança](../conceitos/seguranca.md#outras-máquinas); a decisão, em
-[ADR 0121](../contribuir/decisoes/0121-a-maquina-liga-para-o-daemon-central.md).
+[ADR 0125](../contribuir/decisoes/0125-a-maquina-liga-para-o-daemon-central.md).
