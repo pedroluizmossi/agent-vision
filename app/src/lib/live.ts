@@ -64,8 +64,9 @@ export function byStart<T extends { id: string; started_at: string | null }>(a: 
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-/** Opções entre o programa e o subcomando, cada uma com o valor dela: `mvn -B -pl loja test`. Não passa para outro comando. */
-const OPTIONS = String.raw`(?:[ \t]+['"]?[-+][^\s;&|]*(?:[ \t]+[^-+\s;&|][^\s;&|]*)?)*`;
+/** Opções entre o programa e o subcomando, cada uma com o valor dela: `mvn -B -pl loja test`. Não passa para outro comando. O valor nunca começa como uma
+ * opção: se pudesse, cada opção entre aspas dobraria o tempo da busca. */
+const OPTIONS = String.raw`(?:[ \t]+['"]?[-+][^\s;&|]*(?:[ \t]+(?!['"]?[-+])[^\s;&|]+)?)*`;
 
 /** Acha um dos comandos que os perfis de linguagem do core reconhecem, em qualquer lugar do texto: depois de um `cd x &&`, num script. */
 function commandPattern(list: { programs: string[]; args: string[] }[]): RegExp {

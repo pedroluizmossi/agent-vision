@@ -74,6 +74,14 @@ test.each([
   for (const line of lines) expect(toolAction(`Bash ${line}`), line).toBe(action);
 });
 
+test("muitas opções entre aspas não travam o reconhecimento", () => {
+  const options = Array.from({ length: 60 }, (_, i) => `"-Popcao${i}=1"`).join(" ");
+  const start = performance.now();
+  expect(toolAction(`Bash ./gradlew ${options} assemble`)).toBe("command");
+  expect(toolAction(`Bash ./gradlew ${options} test`)).toBe("test");
+  expect(performance.now() - start).toBeLessThan(1000);
+});
+
 test("o texto de um commit que cita um teste continua como era", () => {
   expect(toolAction('Bash git commit -m "cargo test"')).toBe("test");
   expect(toolAction('Bash git commit -m "ajusta os testes"')).toBe("command");
