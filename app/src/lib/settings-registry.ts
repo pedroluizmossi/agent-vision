@@ -179,10 +179,6 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("shape", SHAPES, (v, t) => t(`settings.shape.${v}`), {
     section: "appearance", topic: "theme", block: "theme", label: "settings.shape", description: "settings.shapeDescription",
   }),
-  {
-    id: "appIcon", kind: "custom", keys: ["appIcon"], layout: "stacked", impact: "header",
-    section: "appearance", topic: "theme", block: "theme", label: "settings.appIcon", description: "settings.appIconDescription",
-  },
   { id: "glassBackdrop", kind: "custom", keys: ["glassBackdrop"], layout: "stacked",
     section: "appearance", topic: "theme", block: "glass", label: "glass.backdrop", description: "glass.hint" },
   ...(["glassTransparency", "glassBlur", "glassShine", "glassDepth"] as const).map(key =>

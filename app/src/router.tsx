@@ -92,7 +92,6 @@ import { TaskWorkspaceProvider } from "@/lib/task-workspace";
 import { CloseGuard } from "@/components/CloseGuard";
 import { DaemonOffline } from "@/components/DaemonBanner";
 import { PreparingNotice } from "@/components/PreparingNotice";
-import { AppIconSync } from "@/lib/app-icon";
 import { useTray } from "@/lib/tray";
 import { useOpeningLines } from "@/lib/opening-lines";
 import { useWindowColor } from "@/lib/window-color";
@@ -231,7 +230,6 @@ function AppShell() {
     <UserSettingsContext value={settings}>
     <PackageArtContext value={art}>
     <PackageShellContext value={shell}>
-    <AppIconSync />
     <TitleTooltip />
     <PluginNavGhost />
     <div className="relative flex h-dvh flex-col overflow-clip">

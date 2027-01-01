@@ -79,8 +79,7 @@ fn build(app: &AppHandle, show_label: &str, quit_label: &str) -> tauri::Result<T
         &MenuItem::with_id(app, SHOW, show_label, true, None::<&str>)?,
         &MenuItem::with_id(app, QUIT, quit_label, true, None::<&str>)?,
     ])?;
-    TrayIconBuilder::with_id(ID)
-        .icon(app.state::<crate::app_icon::AppIcon>().image())
+    let mut builder = TrayIconBuilder::with_id(ID)
         .title("agent-vision")
         .tooltip("agent-vision")
         .menu(&menu)
@@ -89,18 +88,11 @@ fn build(app: &AppHandle, show_label: &str, quit_label: &str) -> tauri::Result<T
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
                 show(tray.app_handle());
             }
-        })
-        .build(app)
-}
-
-/// Troca o desenho do ícone que está na bandeja, se houver um.
-pub fn set_image(app: &AppHandle, image: tauri::image::Image<'static>) {
-    let Some(icon) = app.state::<Tray>().icon().clone() else { return };
-    match on_thread(move || icon.set_icon(Some(image))) {
-        Some(Ok(())) => {}
-        Some(Err(e)) => tracing::warn!("não deu para trocar o ícone da bandeja: {e}"),
-        None => tracing::warn!("a bandeja não respondeu à troca do ícone"),
+        });
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
     }
+    builder.build(app)
 }
 
 /// A escolha no menu do ícone. O `main.rs` a registra uma vez: o Tauri nunca tira o ouvinte de um ícone, e com um por ícone refeito (ao
