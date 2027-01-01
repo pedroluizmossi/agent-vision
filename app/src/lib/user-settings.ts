@@ -40,6 +40,12 @@ export const DENSITIES = ["comfortable", "compact"] as const;
 export const PANES = ["theme", "separated", "joined"] as const;
 /** O espaço entre as janelas separadas, em px; `theme` segue o tema (os vidros com profundidade têm o próprio). */
 export const PANE_GAPS = ["theme", "2", "4", "6", "8", "12", "16"] as const;
+/** Como a barra de abas mostra um grupo: um fundo da cor dele, ou o nome numa caixa e uma linha nas abas. */
+export const TAB_GROUP_STYLES = ["filled", "line"] as const;
+/** De que lado das abas fica a linha do grupo, no estilo `line`. */
+export const TAB_GROUP_LINES = ["top", "bottom"] as const;
+/** A cor da aba ativa dentro de um grupo: a de destaque do tema, como fora dele, ou a do grupo. */
+export const TAB_GROUP_ACTIVES = ["theme", "group"] as const;
 export const RADII = ["none", "sm", "md"] as const;
 export const MOTIONS = ["system", "always", "never"] as const;
 /** Como o texto novo entra na tela (`lib/text-motion.ts`). */
@@ -145,6 +151,9 @@ export type FontSize = (typeof FONT_SIZES)[number];
 export type Density = (typeof DENSITIES)[number];
 export type Panes = (typeof PANES)[number];
 export type PaneGap = (typeof PANE_GAPS)[number];
+export type TabGroupStyle = (typeof TAB_GROUP_STYLES)[number];
+export type TabGroupLine = (typeof TAB_GROUP_LINES)[number];
+export type TabGroupActive = (typeof TAB_GROUP_ACTIVES)[number];
 export type Radius = (typeof RADII)[number];
 export type ReduceMotion = (typeof MOTIONS)[number];
 export type TextAnimation = (typeof TEXT_ANIMATIONS)[number];
@@ -317,6 +326,10 @@ export type UserSettings = {
   toolWindowStripes: boolean;
   /** Barra de abas na área central para manter várias telas abertas ao mesmo tempo. */
   workbenchTabs: boolean;
+  /** Visual dos grupos na barra de abas. */
+  tabGroupStyle: TabGroupStyle;
+  tabGroupLine: TabGroupLine;
+  tabGroupActive: TabGroupActive;
   /** Liga/desliga geral dos avisos de fim de tarefa; os campos `notify*` refinam quais e como. */
   notifications: boolean;
   notifyCompleted: boolean;
@@ -537,6 +550,9 @@ export const DEFAULT_SETTINGS: UserSettings = {
   helpBot: true,
   toolWindowStripes: true,
   workbenchTabs: true,
+  tabGroupStyle: "filled",
+  tabGroupLine: "top",
+  tabGroupActive: "theme",
   notifications: true,
   notifyCompleted: true,
   notifyFailed: true,
@@ -751,6 +767,9 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     helpBot: bool(values.helpBot, d.helpBot),
     toolWindowStripes: bool(values.toolWindowStripes, d.toolWindowStripes),
     workbenchTabs: bool(values.workbenchTabs, d.workbenchTabs),
+    tabGroupStyle: oneOf(TAB_GROUP_STYLES, values.tabGroupStyle, d.tabGroupStyle),
+    tabGroupLine: oneOf(TAB_GROUP_LINES, values.tabGroupLine, d.tabGroupLine),
+    tabGroupActive: oneOf(TAB_GROUP_ACTIVES, values.tabGroupActive, d.tabGroupActive),
     notifications: bool(values.notifications, d.notifications),
     notifyCompleted: bool(values.notifyCompleted, d.notifyCompleted),
     notifyFailed: bool(values.notifyFailed, d.notifyFailed),

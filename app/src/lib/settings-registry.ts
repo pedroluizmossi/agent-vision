@@ -21,6 +21,9 @@ import {
   DELEGATE_MODE_DEFAULTS,
   DENSITIES,
   PANES,
+  TAB_GROUP_ACTIVES,
+  TAB_GROUP_LINES,
+  TAB_GROUP_STYLES,
   PANE_GAPS,
   EDITOR_SPLITS,
   FONT_SIZES,
@@ -227,6 +230,18 @@ export const SETTINGS: readonly SettingDef[] = [
   }),
   onOff("toolWindowStripes", { section: "appearance", topic: "layout", block: "text", impact: "stripes", label: "settings.toolWindowStripes", description: "settings.toolWindowStripesDescription" }),
   onOff("workbenchTabs", { section: "appearance", topic: "layout", block: "text", impact: "header", label: "settings.workbenchTabs", description: "settings.workbenchTabsDescription" }),
+  choice("tabGroupStyle", TAB_GROUP_STYLES, (v, t) => t(`settings.tabGroupStyle.${v}`), {
+    section: "appearance", topic: "layout", block: "text", impact: "header", label: "settings.tabGroupStyle", description: "settings.tabGroupStyleDescription",
+    disabledWhen: (s) => !s.workbenchTabs,
+  }),
+  choice("tabGroupLine", TAB_GROUP_LINES, (v, t) => t(`settings.tabGroupLine.${v}`), {
+    section: "appearance", topic: "layout", block: "text", impact: "header", label: "settings.tabGroupLine", description: "settings.tabGroupLineDescription",
+    disabledWhen: (s) => !s.workbenchTabs || s.tabGroupStyle !== "line",
+  }),
+  choice("tabGroupActive", TAB_GROUP_ACTIVES, (v, t) => t(`settings.tabGroupActive.${v}`), {
+    section: "appearance", topic: "layout", block: "text", impact: "header", label: "settings.tabGroupActive", description: "settings.tabGroupActiveDescription",
+    disabledWhen: (s) => !s.workbenchTabs,
+  }),
   choice("reduceMotion", MOTIONS, (v, t) => t(v === "system" ? "settings.followSystem" : v === "always" ? "settings.always" : "settings.never"), {
     section: "appearance", topic: "layout", block: "motion", impact: "conversation", label: "settings.reduceMotion",
   }),

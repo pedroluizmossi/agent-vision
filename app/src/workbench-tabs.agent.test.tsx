@@ -207,6 +207,22 @@ test("arrastar uma aba inativa muda a ordem, com as abas deslizando, sem navegar
   expect(JSON.parse(localStorage.getItem("av.workbenchTabs")!).tabs[0].key).toBe("/tasks/task-b");
 });
 
+test("a marca do grupo vai do nome à última aba dele à vista", async () => {
+  const tab = (id: string, group?: string) => ({ key: `/tasks/${id}`, href: `/tasks/${id}`, group });
+  localStorage.setItem("av.workbenchTabs", JSON.stringify({
+    tabs: [tab("task-a", "g"), tab("task-b", "g"), tab("task-c")], groups: [{ id: "g", title: "Loja", color: "blue" }],
+    activeKey: "/tasks/task-a", splitKey: null,
+  }));
+  workbenchTabs.reset();
+  renderApp(["/tasks/task-a"]);
+  const chip = await screen.findByRole("button", { name: /^Grupo Loja/ });
+  const keys = (selector: string) => [...document.querySelectorAll<HTMLElement>(`[data-tab-key]${selector}`)].map((el) => el.dataset.tabKey);
+  expect([keys("[data-grouped]"), keys("[data-group-end]")]).toEqual([["/tasks/task-a", "/tasks/task-b"], ["/tasks/task-b"]]);
+  // Recolhido, só a ativa fica à vista: a marca termina nela.
+  fireEvent.click(chip);
+  await waitFor(() => expect(keys("[data-group-end]")).toEqual(["/tasks/task-a"]));
+});
+
 test("arrastar o nome do grupo leva o grupo inteiro, e soltar não o recolhe", async () => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     const items = [...(this.closest("[role=tablist]")?.querySelectorAll("[data-flip-id]") ?? [])];

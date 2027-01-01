@@ -118,6 +118,9 @@ test("a aparência vale na hora e, com os padrões de delegação, após reabrir
     ["Densidade", "Compacta"],
     ["Janelas", "Coladas"],
     ["Espaço entre as janelas", "12 px"],
+    ["Estilo dos grupos de abas", "Linha"],
+    ["Posição da linha do grupo", "Embaixo"],
+    ["Cor da aba ativa no grupo", "Do grupo"],
     ["Arredondamento", "Médio"],
     ["Reduzir animações", "Sempre"],
   ]) await run(option(ref!, label!));
@@ -140,6 +143,7 @@ test("a aparência vale na hora e, com os padrões de delegação, após reabrir
   const rootAttributes = () =>
     Object.fromEntries(Object.keys(appearance).map((name) => [name, document.documentElement.getAttribute(name)]));
   expect(rootAttributes()).toEqual(appearance);
+  expect(loadUserSettings()).toMatchObject({ tabGroupStyle: "line", tabGroupLine: "bottom", tabGroupActive: "group" });
   app.unmount();
 
   renderApp();

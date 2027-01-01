@@ -98,6 +98,9 @@ Para manter colunas alinhadas no terminal, prefira uma das fontes Mono.
 | **Densidade** | Confortável, Compacta | Confortável | espaçamento da interface |
 | **Janelas** | Do tema, Separadas, Coladas | Do tema | separadas: a lateral, a tela e as janelas da direita e de baixo têm moldura própria, com espaço entre elas, como no VS Code; coladas: encostam uma na outra, divididas por um traço; do tema: separadas nos temas de vidro e coladas nos outros |
 | **Espaço entre as janelas** | Do tema, 2, 4, 6, 8, 12, 16 px | Do tema | com as janelas separadas; do tema é 6 px, ou o espaço próprio dos temas de vidro com profundidade |
+| **Estilo dos grupos de abas** | Preenchido, Linha | Preenchido | como a barra de abas mostra um [grupo](../guias/app/chat.md): um fundo da cor dele, ou o nome numa caixa e uma linha da cor dele nas abas |
+| **Posição da linha do grupo** | Em cima, Embaixo | Em cima | no estilo Linha; embaixo, a linha da aba ativa fica mais grossa, para se destacar da do grupo |
+| **Cor da aba ativa no grupo** | Do tema, Do grupo | Do tema | a cor de destaque, como fora dos grupos, ou a do grupo em que a aba está |
 | **Arredondamento** | Nenhum, Pequeno, Médio | Nenhum | cantos dos componentes |
 | **Tamanho da letra no código e no terminal** | 11 a 16 (px) | 13 | código, editor e [terminais](../guias/app/terminais.md) |
 | **Reduzir animações** | Seguir sistema, Sempre, Nunca | Seguir sistema | vale para a abertura e o fechamento de diálogos, a entrada do texto e o cursor |

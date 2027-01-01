@@ -55,13 +55,15 @@ Quando as abas não cabem na barra, a ponta esmaece e aparece um botão com toda
 lista a qualquer momento.
 
 Para juntar abas do mesmo assunto, use **Adicionar a um novo grupo**, no clique direito, e dê um nome e uma cor. O nome fica na barra, antes das
-abas do grupo:
+abas do grupo, e a cor dele junta todas. Em [**Configurações → Aparência → Layout e
+movimento**](../../referencia/configuracoes-do-app.md) você escolhe o estilo (fundo preenchido ou linha), de que lado fica a linha e a cor da aba
+ativa:
 
 - **Recolher ou expandir:** clique no nome. Recolhido, ele mostra quantas abas tem, e só a que está na tela continua à vista.
 - **Editar:** clique com o botão direito no nome para mudar o nome e a cor, desagrupar ou fechar as abas dele.
 - **Mover:** arraste o nome para levar o grupo inteiro. O clique direito nele também tem **Mover grupo para a esquerda** e **Mover grupo
   para a direita**.
-- **Pôr e tirar abas:** arraste a aba para cima das do grupo, ou para fora delas. A linha colorida embaixo da aba mostra, antes de
+- **Pôr e tirar abas:** arraste a aba para cima das do grupo, ou para fora delas. A cor do grupo na aba mostra, antes de
   soltar, se ela está dentro. O clique direito na aba tem **Adicionar ao grupo** e
   **Remover do grupo**.
 
