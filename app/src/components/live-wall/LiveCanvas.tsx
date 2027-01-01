@@ -27,6 +27,9 @@ const THEME = { colorScheme: "inherit", "--xy-background-color": "transparent" }
 // O primeiro enquadramento não encolhe até sumir: o que não couber fica fora da vista, e o minimapa mostra.
 const FIRST_FIT = { padding: { x: "40px", top: "56px", bottom: "72px" }, minZoom: 0.65, maxZoom: 1 } as const;
 const FIT = { ...FIRST_FIT, minZoom: 0.1 } as const;
+// O painel do que espera por você fica por cima, à esquerda. Os enquadramentos desviam dele se ainda sobrar largura para um chat.
+const BESIDE_PANEL = { x: undefined, left: "430px", right: "40px" } as const;
+const ROOM_BESIDE_PANEL = 430 + 40 + 360;
 
 type LabelNode = Node<{ text: string }, "label">;
 const Label = ({ data }: NodeProps<LabelNode>) => <h2 className="text-muted-fg text-sm font-semibold whitespace-nowrap">{data.text}</h2>;
@@ -219,6 +222,10 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [at, flow, grow]);
 
+  const frameAll = () => {
+    const beside = covered && (area.current?.clientWidth ?? 0) >= ROOM_BESIDE_PANEL;
+    return flow.fitView({ ...FIT, ...(beside && { padding: { ...FIT.padding, ...BESIDE_PANEL } }), duration: 300 });
+  };
   const active = talking.filter((task) => !isSettled(task.status));
   // Cada "Abrir todos" enquadra, mesmo com todos já abertos.
   const [framed, setFramed] = useState(0);
@@ -228,9 +235,11 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
   };
   useEffect(() => {
     if (framed === 0) return;
-    const frame = requestAnimationFrame(() => void flow.fitView({ ...FIT, duration: 300 }));
+    const frame = requestAnimationFrame(() => void frameAll());
     return () => cancelAnimationFrame(frame);
-  }, [flow, framed]);
+    // Só a pedido: o painel que aparece ou some depois não mexe na vista.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [framed]);
 
   return (
     <div ref={area} className="h-full w-full" onFocusCapture={({ target, currentTarget }) => {
@@ -239,7 +248,7 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
     }}>
     <ReactFlow
       style={THEME} nodes={[...nodes, ...label]} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} connectionMode={ConnectionMode.Loose} onNodesChange={move}
-      fitView fitViewOptions={covered ? { ...FIRST_FIT, padding: { ...FIRST_FIT.padding, x: undefined, left: "430px", right: "40px" } } : FIRST_FIT} minZoom={0.1} maxZoom={2} nodeDragThreshold={4}
+      fitView fitViewOptions={covered ? { ...FIRST_FIT, padding: { ...FIRST_FIT.padding, ...BESIDE_PANEL } } : FIRST_FIT} minZoom={0.1} maxZoom={2} nodeDragThreshold={4}
       nodesConnectable={false} nodesFocusable={false} edgesFocusable={false} deleteKeyCode={null}
       onEdgeClick={(_, edge) => {
         const node = all.find((card) => card.key === (edge.data?.open ?? edge.data?.from))?.node;
@@ -250,7 +259,7 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
       <Background variant={BackgroundVariant.Dots} gap={22} size={1.5} color="color-mix(in oklab, var(--color-fg) 22%, transparent)" />
       {/* À direita fica o minimapa: numa tela estreita, os botões quebram a linha antes dele. */}
       <Panel position="bottom-left" className="flex max-w-[calc(100%-14rem)] flex-wrap-reverse gap-1">
-        {([["zoomOut", MinusIcon, () => flow.zoomOut()], ["zoomIn", PlusIcon, () => flow.zoomIn()], ["fit", ScanIcon, () => flow.fitView({ ...FIT, duration: 300 })]] as const).map(([key, Icon, act]) => (
+        {([["zoomOut", MinusIcon, () => flow.zoomOut()], ["zoomIn", PlusIcon, () => flow.zoomIn()], ["fit", ScanIcon, frameAll]] as const).map(([key, Icon, act]) => (
           <Button key={key} aria-label={t(`workflows.editor.${key}`)} title={t(`workflows.editor.${key}`)} onClick={() => void act()}><Icon aria-hidden className="size-4" /></Button>
         ))}
         {Object.keys(moved).length > 0 && (

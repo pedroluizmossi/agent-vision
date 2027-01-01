@@ -64,7 +64,7 @@ subtarefa faz a quem a delegou não aparece, porque quem responde é esse agent.
 O balão no canto de baixo do cartão abre a conversa ali mesmo, com o histórico, as ferramentas, as imagens e o campo de mensagem.
 O **X**, no mesmo cartão, fecha. Você pode deixar várias abertas: todas recebem o texto ao mesmo tempo, em qualquer zoom.
 
-- **Abrir todos** abre as conversas em andamento ou na fila e enquadra o desenho. As que já terminaram ficam fechadas; abra-as uma a
+- **Abrir todos** abre as conversas em andamento ou na fila e enquadra o desenho, ao lado do que espera por você se houver largura. As que já terminaram ficam fechadas; abra-as uma a
   uma. **Fechar todos** fecha tudo.
 - As linhas, da árvore e entre equipes, contornam os chats abertos, também depois de você arrastar ou mudar o tamanho de um cartão.
 - Arraste a alça no canto do cartão para mudar o tamanho, ou use as setas com o foco nela. O mínimo é 320 × 320 e o duplo clique
