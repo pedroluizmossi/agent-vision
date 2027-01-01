@@ -53,7 +53,7 @@ export function LineSelect({ label, title, value, items, onChange, placeholder, 
           >
             <span className="flex flex-col">
               {item.label}
-              {item.detail && <span className="text-muted-fg text-xs">{item.detail}</span>}
+              {item.detail && <span className="text-muted-fg max-w-80 text-xs whitespace-normal">{item.detail}</span>}
             </span>
           </SelectItem>
         ))}

@@ -502,7 +502,7 @@ impl Client {
         self.get(&format!("/tasks/{id}/review")).await
     }
 
-    /// Mescla o trabalho da worktree na branch atual do projeto e remove a worktree.
+    /// Mescla o trabalho da worktree na branch de partida (ou na atual do projeto) e remove a worktree.
     pub async fn set_project_paused(&self, id: Uuid, paused: bool) -> anyhow::Result<Project> {
         self.post(&format!("/projects/{id}/pause"), Some(&serde_json::json!({ "paused": paused }))).await
     }

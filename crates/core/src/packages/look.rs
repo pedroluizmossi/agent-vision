@@ -1,4 +1,4 @@
-//! Os tipos que só mudam a aparência: tema, visual do Mundo e mascote.
+//! Os tipos que só mudam a aparência: tema, visual do Mundo, mascote e ícone.
 //!
 //! O app escreve estes valores no estilo da página, então cada texto tem formato fechado: cor em números, filtro de uma lista de
 //! funções e nome de arquivo sem barra. O resto é número ou uma palavra conhecida. Contraste, medida das imagens e lugares fora do
@@ -61,7 +61,7 @@ fn is_filter(text: &str) -> bool {
         })
 }
 
-fn art(name: &str) -> Check {
+pub(super) fn art(name: &str) -> Check {
     if !name.contains('/') && super::safe_path(name) { Ok(()) } else { Err(format!("nome de imagem inválido: {name}")) }
 }
 

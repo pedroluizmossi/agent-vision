@@ -19,8 +19,8 @@ na mesma CLI (`--resume`), e uma CLI não abre a sessão de outra: os formatos e
   o aviso de que é histórico e não instrução.
 - A tarefa nova guarda `handoff.agent` e `handoff.session` em `meta` e herda o nome da sessão. A tela mostra
   "Continua uma conversa do …" com o link para a sessão de origem.
-- A tela oferece **Continuar com outro agent** no menu da sessão, no menu da tarefa (com sessão e parada) e no aviso de
-  falha por limite de uso ou login.
+- A tela oferece **Continuar com outro agent** no menu da sessão, no menu da tarefa (com sessão e parada), no menu do modelo da
+  conversa e no aviso de falha por limite de uso ou login. Um comando em segundo plano não impede a troca e não para com ela: o diálogo avisa.
 
 ## Regras
 

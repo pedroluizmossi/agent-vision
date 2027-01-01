@@ -654,10 +654,14 @@ mod tests {
         let task = uuid::Uuid::new_v4();
         assert_eq!(send(&app, Method::PUT, uri, json!({ "wrap_up": false }), token).await.0, 403);
         assert_eq!(send(&app, Method::POST, &format!("/api/tasks/{task}/suggestions/1"), json!({ "action": "start" }), token).await.0, 403);
-        assert_eq!(send(&app, Method::DELETE, &format!("/api/tasks/{task}/limit-resume"), json!({}), token).await.0, 403);
+        for method in [Method::PUT, Method::DELETE] {
+            assert_eq!(send(&app, method, &format!("/api/tasks/{task}/limit-resume"), json!({}), token).await.0, 403);
+        }
         // A tarefa não existe, mas a rota chega ao core.
         assert_eq!(send(&app, Method::POST, &format!("/api/tasks/{task}/suggestions/1"), json!({ "action": "start" }), TEST_TOKEN).await.0, 404);
-        assert_eq!(send(&app, Method::DELETE, &format!("/api/tasks/{task}/limit-resume"), json!({}), TEST_TOKEN).await.0, 404);
+        for method in [Method::PUT, Method::DELETE] {
+            assert_eq!(send(&app, method, &format!("/api/tasks/{task}/limit-resume"), json!({}), TEST_TOKEN).await.0, 404);
+        }
     }
 
     #[tokio::test]

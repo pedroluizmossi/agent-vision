@@ -153,7 +153,8 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
             {form.checkingSource && <p role="status" className="text-muted-fg text-xs">{t("workItems.checkingSource")}</p>}
             {!form.planned && <CitedItems form={form} />}
             {form.duplicate && <DuplicateNotice duplicate={form.duplicate} onOpen={() => form.setOpen(false)} />}
-            {form.conflict && <FolderNotice task={form.conflict} onOpen={() => form.setOpen(false)} />}
+            {form.conflict && <FolderNotice task={form.conflict} onOpen={() => form.setOpen(false)}
+              onIsolate={form.canIsolate ? () => form.changeIsolate(true) : undefined} />}
 
             <OptionsSection form={form}>
               <div className="grid gap-6 pt-4 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,26rem)]">
@@ -192,6 +193,10 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                     hasRepo={form.hasRepo}
                     comparing={form.comparing}
                     onIsolateChange={form.changeIsolate}
+                    projectId={form.hasRepo ? project?.id : undefined}
+                    branch={form.branch}
+                    baseBranch={fields.baseBranch}
+                    onBaseBranchChange={set.baseBranch}
                     agent={fields.agent}
                     alsoTo={fields.alsoTo}
                     onCompareChange={set.compare}

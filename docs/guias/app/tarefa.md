@@ -304,9 +304,15 @@ lateral, na paleta e nas abas do painel. Vazio volta à primeira linha.
 
 ### Companheiro no campo
 
-**Companheiro no campo da conversa**, em Configurações → Conversa, põe um mascote em cima do campo: robô, gato,
-polvo, coruja, raposa, tartaruga ou abelha, com a cor da CLI num detalhe. Vem desligado. Em **Um por CLI**, o Claude Code é o gato,
-o Codex é o polvo, o Oh My Pi é a coruja e o Antigravity é o robô; troque qualquer um em **Mascote de cada CLI**, logo abaixo.
+**Companheiro no campo da conversa**, em Configurações → Conversa, põe um mascote em cima do campo. Vem desligado. O app traz a coruja,
+com a cor da CLI num detalhe, e a [Loja](loja.md) tem os outros: a coleção **Mascotes de sempre** instala o robô, o gato, o polvo, a raposa, a tartaruga e a
+abelha de uma vez. Em **Um por CLI**, escolha quem é quem em **Mascote de cada CLI**, logo abaixo; a CLI sem escolha fica com a coruja.
+
+**Sortear** põe um mascote diferente em cada conversa, ou a cada resposta. Em **Quem entra no sorteio**, desmarque os que você não quer. Com **A cada conversa**, ela
+fica sempre com o mesmo mascote, que também aparece no Mundo.
+
+Até a 0.45.0, todos vinham com o app. Se você usava um deles, o app o instala pela Loja ao atualizar. Sem internet, ou com a procura da Loja desligada, a coruja
+fica no lugar.
 Ele troca o ícone da linha de estado por um gesto; o texto, o tempo e os botões da linha continuam.
 
 - **Trabalhando:** ele pensa, digita (na resposta e nas edições), usa a lupa (leituras e buscas) ou martela (comandos). Pesca
@@ -318,7 +324,7 @@ Ele troca o ícone da linha de estado por um gesto; o texto, o tempo e os botõe
   bloco das que deram certo. Numa coluna estreita os blocos somem.
 - **Mascotes menores:** um por subagente da CLI trabalhando, até três.
 
-O companheiro usa o mesmo visual do [Mundo](ao-vivo.md#mundo): em **Pixel art**, ele também aparece em pixel art. A opção é **Visual do
+A coruja usa o mesmo visual do [Mundo](ao-vivo.md#mundo): em **Pixel art**, ela também aparece em pixel art. A opção é **Visual do
 Mundo e do companheiro**, em Configurações → Trabalho → Monitoramento. Um mascote da [Loja](loja.md) tem o próprio desenho em qualquer
 visual e entra nas mesmas listas. Se ele não traz um dos gestos, trabalha ou descansa no lugar dele.
 
@@ -650,7 +656,8 @@ retomando a conversa. Ver [Terminais](terminais.md).
 Numa tarefa isolada numa worktree (ver [Delegar tarefa](delegar.md#isolar-numa-worktree)), **Revisar
 mudanças** mostra o diff e deixa escolher:
 
-- **Mesclar:** leva o trabalho da worktree para a branch atual do projeto e atualiza a pasta dele. Se
+- **Mesclar:** leva o trabalho da worktree para a branch de partida escolhida no envio ou, sem escolha, para a atual do projeto. Se ela
+  está aberta na pasta do projeto, a pasta é atualizada. Se
   houver conflito, ou se o projeto tiver mudanças locais nos mesmos arquivos, nada é alterado.
 - **Descartar:** apaga a worktree e a branch. Excluir a tarefa faz o mesmo.
 
@@ -719,6 +726,8 @@ de uso, login, rede, contexto ou tempo máximo). A tela da tarefa explica e ofer
 | contexto acabou | **Nova tarefa com resumo** |
 | tempo máximo | **Editar e reenviar** (reenviar igual repetiria o mesmo limite) |
 
+Se a resposta falhou e um comando em segundo plano ainda segura a conversa, o aviso já aparece, sem **Reenviar**: a tarefa só termina com o fim do comando.
+
 A causa também aparece no cartão do quadro, na lateral, na tela Tarefas, na comparação, na notificação, no webhook e na CLI (`av ps`,
 `av show`, `av wait`). **Sua atenção**, no Início, e [**Aguardando você**](README.md#aguardando-você) trazem os mesmos botões, e o
 `av doctor` lista as falhas sem reenvio com o que resolve cada uma.
@@ -729,6 +738,12 @@ Com **Continuar quando o limite do plano renovar** ligado ([Ajudas ao agent](../
 padrão), a conversa que parou no limite do plano continua sozinha, na mesma sessão. O aviso da falha mostra a hora, como **Esta conversa
 continua sozinha às 14:32**, e **Cancelar** desmarca. Mandar uma mensagem, reenviar, concluir a
 tarefa ou voltar a uma mensagem anterior também desmarca.
+
+Com a opção desligada, **Continuar quando renovar**, no mesmo aviso, pede a volta só para aquela conversa, uma vez. Se a hora da renovação não
+é conhecida, ou se o limite já renovou, o aviso diz isso e nada é marcado.
+
+Um comando em segundo plano não atrasa a volta: na hora, o agent continua e o comando segue rodando. No Antigravity, a hora só é lida quando o
+comando acaba.
 
 Ela só é marcada quando a CLI diz a hora em que o limite renova, e continua até três vezes seguidas sem uma mensagem sua. Não vale para
 subtarefas, para o que um terminal delegou nem para uma tarefa que ainda tem tentativas automáticas.

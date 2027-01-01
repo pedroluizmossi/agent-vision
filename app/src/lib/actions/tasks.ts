@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { providerOf } from "@/lib/providers";
 import { isIdle, isSettled, type Task, type TaskSummary } from "@/api";
+import { handoffBlock } from "@/lib/handoff";
 import type { ActionContext, ActionDef } from "@/lib/actions";
 import { runAction } from "@/lib/actions";
 import { bulkApplies, canMessage } from "@/lib/bulk";
@@ -130,7 +131,7 @@ export const TASK_ACTIONS: ActionDef[] = [
   // A conversa parou (cota, login): segue noutra CLI, com o histórico da sessão como contexto (ADR 0049).
   task({
     id: "task.handoff", full: true, title: "session.handoff", icon: ArrowRightLeftIcon, menu: [1, 8],
-    visible: (task) => !!task.session_id && isIdle(task.status) && !task.worktree,
+    visible: (task) => handoffBlock(task) === null,
   }),
   // Reenviar abre uma tarefa nova; a encerrada pelo usuário só reabre.
   task({

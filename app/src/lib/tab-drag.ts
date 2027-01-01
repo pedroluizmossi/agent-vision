@@ -185,8 +185,8 @@ export function startTabDrag(bar: HTMLElement, key: string, stops: readonly Stop
   const origin = stops[from] as Extract<Stop, { tab: string }>;
   let group = origin.group;
 
-  /** A linha do grupo já aparece na aba enquanto ela é arrastada: dá para ver se entrou ou saiu antes de soltar. */
-  const line = (id: string | undefined) => {
+  /** A cor do grupo já aparece na aba enquanto ela é arrastada: dá para ver se entrou ou saiu antes de soltar. */
+  const tint = (id: string | undefined) => {
     const chip = stops.find((stop) => "chip" in stop && stop.chip === id);
     if (chip && "chip" in chip) {
       dragged.dataset.grouped = "";
@@ -204,7 +204,7 @@ export function startTabDrag(bar: HTMLElement, key: string, stops: readonly Stop
     pastEnd: stops.some((stop) => "chip" in stop) ? PAST_END : 0,
     onMove: (to, past, resting) => {
       const next = resting ? origin.group : groupOf(stops, from, to, past);
-      if (next !== group) line(next);
+      if (next !== group) tint(next);
       group = next;
     },
     onDrop: (to) => {
@@ -213,7 +213,7 @@ export function startTabDrag(bar: HTMLElement, key: string, stops: readonly Stop
       return () => save(drop);
     },
     // Como o React deixou: é ele quem grava o grupo novo.
-    onEnd: () => { if (group !== origin.group) line(origin.group); },
+    onEnd: () => { if (group !== origin.group) tint(origin.group); },
   });
 }
 

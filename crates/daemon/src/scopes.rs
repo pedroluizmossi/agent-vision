@@ -123,6 +123,7 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     // projects:read
     ("GET", "/api/projects", "projects:read"),
     ("GET", "/api/projects/{id}/git", "projects:read"),
+    ("GET", "/api/projects/{id}/branches", "projects:read"),
     ("GET", "/api/projects/{id}/commits", "projects:read"),
     ("GET", "/api/projects/{id}/history", "projects:read"),
     ("GET", "/api/providers", "projects:read"),

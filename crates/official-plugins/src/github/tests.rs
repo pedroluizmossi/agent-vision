@@ -190,6 +190,25 @@ fn publish(extra: Value) -> Value {
 }
 
 #[test]
+fn o_pull_request_vai_para_a_branch_de_onde_a_tarefa_partiu() {
+    let mut api = git_api(None);
+    let (_, sent) = ask(&OFFICIAL, "pulls/publish", publish(json!({ "base": "versao/2" })), move |verb, url, body| match url {
+        url if url.ends_with("/git/ref/heads/versao/2") => (200, json!({ "object": { "sha": SHA } })),
+        _ => api(verb, url, body),
+    });
+    assert_eq!(sent.iter().find(|(verb, url, _)| verb == "POST" && url.ends_with("/pulls")).unwrap().2["base"], "versao/2");
+
+    // Fora do GitHub, nada é publicado: contra a padrão, o PR levaria os commits da outra branch.
+    let mut api = git_api(None);
+    let (out, sent) = ask(&OFFICIAL, "pulls/publish", publish(json!({ "base": "so-aqui" })), move |verb, url, body| match url {
+        url if url.ends_with("/git/ref/heads/so-aqui") => (404, json!({ "message": "Not Found" })),
+        _ => api(verb, url, body),
+    });
+    assert!(out.to_string().contains("so-aqui"), "{out}");
+    assert!(!sent.iter().any(|(verb, _, _)| verb == "POST"));
+}
+
+#[test]
 fn publica_por_referencia_e_abre_o_pull_request_contra_o_branch_padrao() {
     let (out, sent) = ask(&OFFICIAL, "pulls/publish", publish(json!({})), git_api(None));
     assert_eq!(out, json!({ "number": 5, "commit": "b".repeat(40), "url": "https://github.com/dono/app/pull/5" }));

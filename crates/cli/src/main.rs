@@ -355,7 +355,7 @@ enum Command {
         #[arg(long, conflicts_with = "stat")]
         patch: bool,
     },
-    /// Mescla o trabalho da worktree da tarefa na branch atual do projeto e remove a worktree.
+    /// Mescla o trabalho da worktree da tarefa na branch de partida (ou na atual do projeto) e remove a worktree.
     Merge {
         /// Id da tarefa (ou o começo dele).
         id: String,
@@ -915,6 +915,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 ),
             };
             let spec = TaskSpec {
+                base_branch: None,
                 shared_dirs: Vec::new(),
                 panels: false,
                 agent: match (&plan, preset) {

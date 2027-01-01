@@ -7,7 +7,7 @@ import { useClaudeAccounts, useProjects } from "@/lib/daemon";
 import { runAction } from "@/lib/actions";
 import type { TaskData } from "@/lib/actions/tasks";
 import { cx } from "@/lib/cx";
-import { openHandoff } from "@/lib/handoff";
+import { handoffOf, onlyBackground, openHandoff } from "@/lib/handoff";
 import { projectOf } from "@/lib/projects";
 import { LOGIN_COMMANDS, remediesOf } from "@/lib/remedies";
 import { useRunInTerminal } from "@/lib/terminals";
@@ -34,7 +34,9 @@ export function FailureActions({ task, compact = false, title = "", className }:
   // O login não depende da pasta, e o terminal só abre nas que o daemon conhece: para a tarefa de fora dos projetos, a de um deles.
   const projects = useProjects().data ?? [];
   const folder = projectOf(task.cwd, projects) ? task.cwd : (projects[0]?.path ?? task.cwd);
-  const actions = remediesOf(task).filter((action) => !compact || action !== "handoff");
+  const actions = remediesOf(task).filter((action) => !compact || action !== "handoff")
+    // Reenviar toma o lugar da tarefa, que ainda está de pé pelo segundo plano.
+    .filter((action) => !onlyBackground(task) || (action !== "retry" && action !== "edit_retry"));
   // O resumo das listas não tem o modelo nem a autonomia: quem edita precisa da tarefa inteira.
   const edit = () => (compact ? api.task(task.id) : Promise.resolve(task as Task)).then(
     (full) => void runAction("tasks.delegate", full),
@@ -48,7 +50,7 @@ export function FailureActions({ task, compact = false, title = "", className }:
       prompt: t("failure.freshPrompt", { prompt: task.prompt, summary: task.summary ?? "" }),
       cwd: task.cwd,
     }),
-    handoff: () => openHandoff({ agent: task.agent, sessionId: task.session_id!, cwd: task.cwd }),
+    handoff: () => openHandoff(handoffOf(task)),
   };
   return actions.map((action, index) => {
     const style = cx(className, index === 0 && !compact && "bg-primary text-primary-fg border-primary");

@@ -4,11 +4,11 @@ import type { UIMessage } from "@tanstack/ai";
 import { FilePenIcon, FileTextIcon, GlobeIcon, SearchIcon, TerminalIcon, WrenchIcon, XIcon, type LucideIcon } from "lucide-react";
 import type { Task } from "@/api";
 import { AGENT_BRAND } from "@/lib/brands";
-import { companionMood, companionTrail, groupTrail, mascotOf } from "@/lib/companion";
+import { companionMood, companionTrail, groupTrail } from "@/lib/companion";
 import { count } from "@/lib/format";
+import { useMascotPick } from "@/lib/package-art";
 import { useUserSettings } from "@/lib/settings-context";
 import type { TurnStatus } from "@/lib/turn-status";
-import type { CompanionChoice } from "@/lib/user-settings";
 import type { WorkKind } from "@/lib/work-summary";
 import { SkinCompanion } from "./SkinCompanion";
 
@@ -36,8 +36,7 @@ function useParty(task: Task) {
 }
 
 /** A faixa em cima do campo. A altura é fixa e ele não sai dali: começar ou acabar um turno não mexe na conversa. */
-export function CompanionStage({ choice, task, line, messages, asking, helpers, children }: {
-  choice: Exclude<CompanionChoice, "off">;
+export function CompanionStage({ task, line, messages, asking, helpers, children }: {
   task: Task;
   line: TurnStatus | null;
   messages: ReadonlyArray<UIMessage>;
@@ -48,8 +47,8 @@ export function CompanionStage({ choice, task, line, messages, asking, helpers, 
   /** A linha de estado, que vira a fala dele. */
   children?: ReactNode;
 }) {
-  const { liveSkin, cliMascots } = useUserSettings();
-  const mascot = mascotOf(choice, task.agent, cliMascots);
+  const { liveSkin } = useUserSettings();
+  const mascot = useMascotPick()(task.agent, { id: task.id, turn: task.started_at });
   const party = useParty(task);
   const mood = party ? "done" : companionMood(task.status, line, asking);
   const { groups, hidden } = useMemo(() => groupTrail(companionTrail(messages, task.started_at), BLOCKS), [messages, task.started_at]);

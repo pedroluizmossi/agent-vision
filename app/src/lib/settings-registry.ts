@@ -21,12 +21,15 @@ import {
   DELEGATE_MODE_DEFAULTS,
   DENSITIES,
   PANES,
+  TAB_GROUP_ACTIVES,
+  TAB_GROUP_LINES,
+  TAB_GROUP_STYLES,
   PANE_GAPS,
   EDITOR_SPLITS,
   FONT_SIZES,
   LIMIT_WARN_PERCENTS,
   LIVE_SESSION_MINUTES,
-  COMMAND_RESULTS, COMMAND_RESULTS_WHEN, CONVERSATION_INDEX, MESSAGES_DURING_TURN, MOTIONS, SUBTASK_OPENS, TEXT_ANIMATIONS, TOOL_DIFFS, TOOL_GROUPS, MCP_APPS, TOOL_IMAGE_SIZES, TOOL_IMAGES, TRANSCRIPT_LEVELS,
+  COMMAND_RESULTS, COMMAND_RESULTS_WHEN, COMPANION_EVERY, CONVERSATION_INDEX, MESSAGES_DURING_TURN, MOTIONS, SUBTASK_OPENS, TEXT_ANIMATIONS, TOOL_DIFFS, TOOL_GROUPS, MCP_APPS, TOOL_IMAGE_SIZES, TOOL_IMAGES, TRANSCRIPT_LEVELS,
   NOTIFY_CHANNELS,
   RADII,
   REPO_STATUS_REFRESH_MINUTES,
@@ -179,6 +182,10 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("shape", SHAPES, (v, t) => t(`settings.shape.${v}`), {
     section: "appearance", topic: "theme", block: "theme", label: "settings.shape", description: "settings.shapeDescription",
   }),
+  {
+    id: "appIcon", kind: "custom", keys: ["appIcon"], layout: "stacked", impact: "header",
+    section: "appearance", topic: "theme", block: "theme", label: "settings.appIcon", description: "settings.appIconDescription",
+  },
   { id: "glassBackdrop", kind: "custom", keys: ["glassBackdrop"], layout: "stacked",
     section: "appearance", topic: "theme", block: "glass", label: "glass.backdrop", description: "glass.hint" },
   ...(["glassTransparency", "glassBlur", "glassShine", "glassDepth"] as const).map(key =>
@@ -227,6 +234,18 @@ export const SETTINGS: readonly SettingDef[] = [
   }),
   onOff("toolWindowStripes", { section: "appearance", topic: "layout", block: "text", impact: "stripes", label: "settings.toolWindowStripes", description: "settings.toolWindowStripesDescription" }),
   onOff("workbenchTabs", { section: "appearance", topic: "layout", block: "text", impact: "header", label: "settings.workbenchTabs", description: "settings.workbenchTabsDescription" }),
+  choice("tabGroupStyle", TAB_GROUP_STYLES, (v, t) => t(`settings.tabGroupStyle.${v}`), {
+    section: "appearance", topic: "layout", block: "text", impact: "header", label: "settings.tabGroupStyle", description: "settings.tabGroupStyleDescription",
+    disabledWhen: (s) => !s.workbenchTabs,
+  }),
+  choice("tabGroupLine", TAB_GROUP_LINES, (v, t) => t(`settings.tabGroupLine.${v}`), {
+    section: "appearance", topic: "layout", block: "text", impact: "header", label: "settings.tabGroupLine", description: "settings.tabGroupLineDescription",
+    disabledWhen: (s) => !s.workbenchTabs || s.tabGroupStyle !== "line",
+  }),
+  choice("tabGroupActive", TAB_GROUP_ACTIVES, (v, t) => t(`settings.tabGroupActive.${v}`), {
+    section: "appearance", topic: "layout", block: "text", impact: "header", label: "settings.tabGroupActive", description: "settings.tabGroupActiveDescription",
+    disabledWhen: (s) => !s.workbenchTabs,
+  }),
   choice("reduceMotion", MOTIONS, (v, t) => t(v === "system" ? "settings.followSystem" : v === "always" ? "settings.always" : "settings.never"), {
     section: "appearance", topic: "layout", block: "motion", impact: "conversation", label: "settings.reduceMotion",
   }),
@@ -373,6 +392,7 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "work", topic: "delegate", block: "delegate", label: "settings.delegateMode", description: "settings.delegateModeDescription",
   }, "select"),
   onOff("delegateIsolated", { section: "work", topic: "delegate", block: "delegate", label: "settings.delegateIsolated", description: "settings.delegateIsolatedDescription" }),
+  onOff("chatIsolated", { section: "work", topic: "delegate", block: "delegate", label: "settings.chatIsolated", description: "settings.chatIsolatedDescription" }),
   choice("taskTimeout", TASK_TIMEOUTS, minutes, {
     section: "work", topic: "delegate", block: "delegate", label: "settings.taskTimeout", description: "settings.taskTimeoutDescription",
   }, "select"),
@@ -458,6 +478,14 @@ export const SETTINGS: readonly SettingDef[] = [
     id: "companion", kind: "custom", keys: ["companion"], layout: "stacked", section: "conversation", topic: "messages", block: "conversation", impact: "conversation",
     label: "settings.companion", description: "settings.companionDescription",
   },
+  {
+    id: "companionPool", kind: "custom", keys: ["companionPool"], layout: "stacked", section: "conversation", topic: "messages", block: "conversation", impact: "conversation",
+    label: "settings.companionPool", description: "settings.companionPoolDescription", disabledWhen: (s) => s.companion !== "shuffle",
+  },
+  choice("companionEvery", COMPANION_EVERY, (v, t) => t(`settings.companionEvery.${v}`), {
+    section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.companionEvery", description: "settings.companionEveryDescription",
+    disabledWhen: (s) => s.companion !== "shuffle",
+  }),
   {
     id: "cliMascots", kind: "custom", keys: ["cliMascots"], layout: "stacked", section: "conversation", topic: "messages", block: "conversation", impact: "conversation",
     label: "settings.cliMascots", description: "settings.cliMascotsDescription",

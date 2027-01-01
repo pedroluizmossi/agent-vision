@@ -27,7 +27,8 @@ contrário de `credentials`, o plugin não recebe o valor.
 ```
 
 `source` é uma variável, um comando ou um segredo do [cofre](../guias/conexoes.md#cofre). `scheme` é `bearer` (o padrão), `basic` (o valor é `usuário:senha`) ou
-`{"header": "<nome>"}`. Sem `auth`, o pedido sai sem credencial. Até 16 domínios, com o nome exato, só de endereço público. Liberar um domínio vale
+`{"header": "<nome>"}`. Sem `auth`, o pedido sai sem credencial. Até 16 domínios, com o nome exato, só de endereço público, ou uma origem desta máquina, como
+`http://localhost:49374` (sem porta, a 80). `localhost` e `127.0.0.1` são origens diferentes. Liberar um domínio vale
 para qualquer método (`GET`, `POST`...). Com restrição de projeto, `http` não aceita `auth`.
 
 ## Ferramentas

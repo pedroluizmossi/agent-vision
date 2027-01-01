@@ -329,6 +329,14 @@ const MAX_PATCH: usize = 256 * 1024;
 
 /// Se dá para criar uma worktree a partir de `cwd`, sem criar nada.
 pub fn check_worktree(cwd: &Path) -> Result<(), GitError> {
+    check_worktree_from(cwd, None)
+}
+
+/// Como [`check_worktree`], para uma worktree que parte da branch `base`.
+pub fn check_worktree_from(cwd: &Path, base: Option<&str>) -> Result<(), GitError> {
+    if let Some(base) = base {
+        return base_commit(&repository(cwd)?.0, base).map(drop);
+    }
     let (repo, _) = repository(cwd)?;
     head_commit(&repo).map(drop)
 }
@@ -356,12 +364,78 @@ fn head_commit(repo: &Repository) -> Result<git2::Commit<'_>, GitError> {
     })
 }
 
+/// Uma branch de onde uma worktree pode partir ([`branches`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct GitBranch {
+    /// Como se pede em `TaskSpec.base_branch`: `main`, ou `origin/x` se ela só existe no remoto.
+    pub name: String,
+    pub remote: bool,
+    /// Quando foi o último commit dela.
+    pub time: DateTime<Utc>,
+}
+
+/// Quantas branches [`branches`] devolve, das que mudaram por último.
+const MAX_BRANCHES: usize = 300;
+
+/// As branches do repositório de `path`, da que mudou por último para a mais antiga. Ficam de fora as das tarefas (`av/`) e a
+/// remota que já tem uma local com o mesmo nome. `None` fora de um repositório.
+pub fn branches(path: &Path) -> anyhow::Result<Option<Vec<GitBranch>>> {
+    let Ok((repo, _)) = repository(path) else { return Ok(None) };
+    let mut found = Vec::new();
+    let mut local = HashSet::new();
+    for (branch, kind) in repo.branches(Some(BranchType::Local))?.chain(repo.branches(Some(BranchType::Remote))?).flatten() {
+        // Fora do UTF-8 não dá para pedir pelo nome.
+        let Some(name) = branch.name().ok().map(str::to_owned) else { continue };
+        let remote = kind == BranchType::Remote;
+        let short = if remote { without_remote(&repo, &name) } else { name.clone() };
+        if short.starts_with("av/") || remote && (short == "HEAD" || local.contains(&short)) {
+            continue;
+        }
+        let Ok(commit) = branch.get().peel_to_commit() else { continue };
+        let Some(time) = DateTime::from_timestamp(commit.time().seconds(), 0) else { continue };
+        if !remote {
+            local.insert(name.clone());
+        }
+        found.push(GitBranch { name, remote, time });
+    }
+    found.sort_by(|a, b| b.time.cmp(&a.time).then_with(|| a.name.cmp(&b.name)));
+    found.truncate(MAX_BRANCHES);
+    Ok(Some(found))
+}
+
+/// `origin/x` sem o nome do remoto, que pode ter barras.
+fn without_remote(repo: &Repository, name: &str) -> String {
+    let remotes = repo.remotes().ok();
+    let known = remotes.iter().flat_map(|list| list.iter()).filter_map(|remote| remote.ok())
+        .filter_map(|remote| name.strip_prefix(remote)?.strip_prefix('/')).min_by_key(|rest| rest.len());
+    known.or_else(|| name.split_once('/').map(|(_, rest)| rest)).unwrap_or(name).to_owned()
+}
+
+/// O último commit da branch `name` e o nome local dela, para onde o trabalho volta. A local vale antes da remota.
+fn base_commit<'r>(repo: &'r Repository, name: &str) -> Result<(git2::Commit<'r>, String), GitError> {
+    if let Ok(branch) = repo.find_branch(name, BranchType::Local) {
+        return Ok((branch.get().peel_to_commit()?, name.to_owned()));
+    }
+    let branch = repo.find_branch(name, BranchType::Remote)
+        .map_err(|_| GitError::Invalid(format!("a branch {name} não existe neste repositório; escolha outra para a worktree")))?;
+    Ok((branch.get().peel_to_commit()?, without_remote(repo, name)))
+}
+
 /// Cria a branch `av/<id>` no HEAD do repositório de `cwd` e a worktree `av-<id>` dela em `dest`.
 /// Mudanças sem commit na pasta do projeto não vão junto.
 pub fn create_worktree(cwd: &Path, dest: &Path, id: &str) -> Result<TaskWorktree, GitError> {
+    create_worktree_from(cwd, dest, id, None)
+}
+
+/// Como [`create_worktree`], a partir da branch `base`, sem mexer na que a pasta do projeto tem aberta.
+pub fn create_worktree_from(cwd: &Path, dest: &Path, id: &str, base: Option<&str>) -> Result<TaskWorktree, GitError> {
     let name = format!("av-{id}");
     let (repo, root) = repository(cwd)?;
-    let head = head_commit(&repo)?;
+    let (head, target) = match base {
+        Some(base) => base_commit(&repo, base).map(|(commit, target)| (commit, Some(target)))?,
+        None => (head_commit(&repo)?, None),
+    };
 
     let branch_name = format!("av/{id}");
     let branch = repo.branch(&branch_name, &head, false)?;
@@ -386,6 +460,7 @@ pub fn create_worktree(cwd: &Path, dest: &Path, id: &str) -> Result<TaskWorktree
         path: dest.display().to_string(),
         dir: dir.display().to_string(),
         branch: branch_name,
+        target,
         base: head.id().to_string(),
         start: None,
         start_unknown: false,
@@ -550,7 +625,7 @@ pub(crate) fn only_commit_subject(path: &str, start: Oid) -> Result<Option<Strin
 /// sem commit). Depois do merge, compara com o commit mesclado.
 pub fn review(wt: &TaskWorktree) -> Result<TaskReview, GitError> {
     let source = Repository::open(&wt.repo)?;
-    let target_branch = branch_name(&source);
+    let target_branch = target_name(&source, wt);
     task_diff(wt, Some(&source), |diff, skip| summarize_except(diff, target_branch, skip))
 }
 
@@ -637,7 +712,7 @@ fn stage_all(repo: &Repository) -> Result<git2::Index, GitError> {
 /// trabalho do turno.
 pub fn review_since(wt: &TaskWorktree, tree_oid: &str) -> Result<TaskReview, GitError> {
     let source = Repository::open(&wt.repo)?;
-    let target_branch = branch_name(&source);
+    let target_branch = target_name(&source, wt);
     let start = start_point(wt)?;
     let before = Oid::from_str(wt.start.as_deref().unwrap_or(&wt.base))?;
     let repo = include::open_from(&wt.path, start)?;
@@ -940,7 +1015,7 @@ fn check_branch_kept(repo: &Repository, wt: &TaskWorktree, project: &Repository)
     let Ok(branch) = repo.find_branch(&wt.branch, BranchType::Local) else { return Ok(()) };
     let tip = branch.get().peel_to_commit()?.id();
     let holds = |other: Oid| Ok::<_, git2::Error>(other == tip || repo.graph_descendant_of(other, tip)?);
-    if holds(repo.head()?.peel_to_commit()?.id())? || holds(project.head()?.peel_to_commit()?.id())? {
+    if holds(repo.head()?.peel_to_commit()?.id())? || holds(receiver(project, wt)?.head.peel_to_commit()?.id())? {
         return Ok(());
     }
     Err(GitError::Conflict(format!(
@@ -990,13 +1065,13 @@ fn write_commit(repo: &Repository, message: &str, expected: Option<&str>, target
     Ok(id)
 }
 
-/// O merge da worktree `repo` na branch atual de `project`, só em memória: o commit do projeto e o índice que sairia, com os
+/// O merge da worktree `repo` na branch que a recebe em `project`, só em memória: o commit do projeto e o índice que sairia, com os
 /// conflitos. A partir daqui, tudo o que se grava por `repo` fica na memória.
-fn rehearse<'r>(repo: &'r Repository, project: &Repository) -> Result<(git2::Commit<'r>, git2::Index), GitError> {
+fn rehearse<'r>(repo: &'r Repository, wt: &TaskWorktree, project: &Repository) -> Result<(git2::Commit<'r>, git2::Index), GitError> {
     let odb = repo.odb()?;
     // Prioridade acima da dos objetos em disco.
     odb.add_new_mempack_backend(1000)?;
-    let ours = repo.find_commit(project.head()?.peel_to_commit()?.id())?;
+    let ours = repo.find_commit(receiver(project, wt)?.head.peel_to_commit()?.id())?;
     let theirs = repo.find_commit(write_commit(repo, "", None, None)?)?;
     let merged = repo.merge_commits(&ours, &theirs, None)?;
     Ok((ours, merged))
@@ -1009,8 +1084,8 @@ fn signature(repo: &Repository) -> Result<Signature<'static>, GitError> {
     }
 }
 
-/// Leva o trabalho da tarefa para a branch atual do projeto: grava um commit com o que estiver
-/// solto na worktree, faz fast-forward ou um commit de merge e atualiza a pasta do projeto.
+/// Leva o trabalho da tarefa para a branch que o recebe ([`receiver`]): grava um commit com o que estiver
+/// solto na worktree, faz fast-forward ou um commit de merge e, se ela é a aberta no projeto, atualiza a pasta dele.
 /// Não mexe em nada se houver conflito ou se mudanças locais do projeto fossem sobrescritas.
 /// Devolve o commit da tarefa. Não remove a worktree.
 pub fn merge(wt: &TaskWorktree, summary: &str) -> Result<Oid, GitError> {
@@ -1024,12 +1099,14 @@ pub(crate) fn merge_checked(wt: &TaskWorktree, summary: &str, expected: Option<&
         )
     };
     let project = Repository::open(&wt.repo)?;
-    let branch = branch_head(&project)?.shorthand().unwrap_or_default().to_owned();
+    let into = receiver(&project, wt)?;
+    into.check(&project)?;
+    let branch = into.name();
     {
         // A recusa sai antes de o que está solto virar commit na branch da tarefa.
         let repo = include::open(&wt.path)?;
         check_ready(&repo, wt, &project)?;
-        let paths = conflict_paths(&rehearse(&repo, &project)?.1)?;
+        let paths = conflict_paths(&rehearse(&repo, wt, &project)?.1)?;
         if !paths.is_empty() {
             return Err(GitError::Conflict(conflict(&branch, &paths.join(", "))));
         }
@@ -1040,7 +1117,7 @@ pub(crate) fn merge_checked(wt: &TaskWorktree, summary: &str, expected: Option<&
         return Err(GitError::Invalid("a tarefa não alterou nenhum arquivo; não há o que mesclar".into()));
     }
 
-    merge_commit(&project, theirs_id, &wt.branch, summary, conflict)?;
+    merge_commit(&project, &into, theirs_id, &wt.branch, summary, conflict)?;
     Ok(theirs_id)
 }
 
@@ -1052,7 +1129,9 @@ pub(crate) fn unchanged(wt: &TaskWorktree, expected: &str) -> Result<Option<Oid>
     check_ready(&repo, wt, &Repository::open(&wt.repo)?)?;
     let tree = repo.find_commit(start)?.tree_id();
     let same = expected == format!("{start}:{tree}") && snapshot(&wt.path)? == expected;
-    Ok((same && contains_commit(&wt.repo, &start.to_string())?).then_some(start))
+    let project = Repository::open(&wt.repo)?;
+    let into = receiver(&project, wt)?.head.peel_to_commit()?.id();
+    Ok((same && (into == start || project.graph_descendant_of(into, start)?)).then_some(start))
 }
 
 /// Grava num commit da branch da worktree o que está solto nela.
@@ -1080,7 +1159,8 @@ pub(crate) fn carry(from: &TaskWorktree, into: &TaskWorktree, summary: &str) -> 
         (WorktreeState::Merged, Some(commit)) => Oid::from_str(commit)?,
         _ => return Err(GitError::Invalid("as mudanças desta tarefa foram descartadas".into())),
     };
-    merge_commit(&Repository::open(&into.path)?, theirs, &from.branch, summary, |_, paths| format!("conflito em {paths}"))
+    let repo = Repository::open(&into.path)?;
+    merge_commit(&repo, &Receiver { head: branch_head(&repo)?, in_folder: true }, theirs, &from.branch, summary, |_, paths| format!("conflito em {paths}"))
 }
 
 /// Se `into` já tem todo o trabalho de `from`: nada solto na pasta, e o último commit dela está na branch de `into`.
@@ -1114,18 +1194,71 @@ fn branch_head(repo: &Repository) -> Result<git2::Reference<'_>, GitError> {
     Ok(head)
 }
 
-/// Põe o commit `theirs_id` na branch atual de `repo`, por fast-forward ou por um commit de merge, e atualiza a pasta.
+/// A branch que recebe o trabalho de uma tarefa ([`receiver`]).
+pub(crate) struct Receiver<'r> {
+    pub(crate) head: git2::Reference<'r>,
+    /// Ela é a aberta na pasta do projeto, que o merge atualiza. Senão, só a branch anda.
+    in_folder: bool,
+}
+
+impl Receiver<'_> {
+    fn name(&self) -> String {
+        self.head.shorthand().unwrap_or_default().to_owned()
+    }
+
+    /// Recusa mover uma branch por baixo de outra pasta que a tem aberta: os arquivos de lá ficariam como mudanças locais.
+    fn check(&self, project: &Repository) -> Result<(), GitError> {
+        if self.in_folder {
+            return branch_head(project).map(drop);
+        }
+        let name = self.name();
+        let mut trees: Vec<std::path::PathBuf> = Repository::open(project.commondir()).ok()
+            .and_then(|main| main.workdir().map(Path::to_path_buf)).into_iter().collect();
+        for tree in project.worktrees()?.iter().filter_map(|tree| tree.ok()) {
+            trees.extend(project.find_worktree(tree).ok().map(|tree| tree.path().to_path_buf()));
+        }
+        let holds = |tree: &&std::path::PathBuf| Repository::open(tree).is_ok_and(|repo| branch_name(&repo).as_deref() == Some(&*name));
+        match trees.iter().find(holds) {
+            Some(tree) => Err(GitError::Invalid(format!(
+                "a branch {name} está aberta em outra pasta ({}); troque a branch de lá antes de mesclar, ou abra um pull request",
+                tree.display()
+            ))),
+            None => Ok(()),
+        }
+    }
+}
+
+/// A branch que recebe o trabalho de `wt`: a escolhida no envio ou, sem ela, a aberta no projeto.
+pub(crate) fn receiver<'r>(project: &'r Repository, wt: &TaskWorktree) -> Result<Receiver<'r>, GitError> {
+    match wt.target.as_deref().filter(|target| branch_name(project).as_deref() != Some(target)) {
+        None => Ok(Receiver { head: project.head()?, in_folder: true }),
+        Some(target) => {
+            let branch = project.find_branch(target, BranchType::Local).map_err(|_| GitError::Invalid(format!(
+                "a branch {target}, de onde a tarefa partiu, não existe neste computador; crie-a antes de mesclar, ou abra um pull request"
+            )))?;
+            Ok(Receiver { head: branch.into_reference(), in_folder: false })
+        }
+    }
+}
+
+/// O nome da branch que recebe `wt`; `None` com o HEAD do projeto solto.
+fn target_name(project: &Repository, wt: &TaskWorktree) -> Option<String> {
+    wt.target.clone().or_else(|| branch_name(project))
+}
+
+/// Põe o commit `theirs_id` na branch `into`, por fast-forward ou por um commit de merge, e atualiza a pasta que a tem aberta.
 /// `conflict` escreve o erro a partir da branch e dos arquivos.
 fn merge_commit(
     repo: &Repository,
+    into: &Receiver<'_>,
     theirs_id: Oid,
     from: &str,
     summary: &str,
     conflict: impl FnOnce(&str, &str) -> String,
 ) -> Result<(), GitError> {
-    let head = branch_head(repo)?;
+    let head = &into.head;
     let head_ref = head.name()?.to_owned();
-    let branch = head.shorthand().unwrap_or_default().to_owned();
+    let branch = into.name();
     let ours = head.peel_to_commit()?;
     let theirs = repo.find_commit(theirs_id)?;
 
@@ -1147,11 +1280,13 @@ fn merge_commit(
     };
 
     if target != ours.id() {
-        checkout(repo, &ours.tree()?, &repo.find_commit(target)?.tree()?)?.map_err(|what| {
-            GitError::Conflict(format!(
-                "o projeto tem mudanças locais em arquivos que a tarefa alterou; faça commit ou guarde-as antes de mesclar ({what})"
-            ))
-        })?;
+        if into.in_folder {
+            checkout(repo, &ours.tree()?, &repo.find_commit(target)?.tree()?)?.map_err(|what| {
+                GitError::Conflict(format!(
+                    "o projeto tem mudanças locais em arquivos que a tarefa alterou; faça commit ou guarde-as antes de mesclar ({what})"
+                ))
+            })?;
+        }
         repo.find_reference(&head_ref)?
             .set_target(target, &format!("agent-vision: merge de {from}"))?;
     }
@@ -1278,9 +1413,15 @@ pub fn merge_check(wt: &TaskWorktree) -> Result<MergeCheck, GitError> {
         return Ok(check);
     }
 
-    let (ours, mut merged) = rehearse(&repo, &project)?;
+    let into = receiver(&project, wt)?;
+    into.check(&project)?;
+    let (ours, mut merged) = rehearse(&repo, wt, &project)?;
     check.conflicts = conflict_paths(&merged)?;
     if !check.conflicts.is_empty() {
+        return Ok(check);
+    }
+    // Sem a pasta do projeto no caminho, nada nela impede o merge.
+    if !into.in_folder {
         return Ok(check);
     }
 
@@ -1947,6 +2088,107 @@ mod tests {
         assert!(!root.exists());
         assert!(repo.find_branch("av/1", BranchType::Local).is_err());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Um repositório em `main` com a branch `versao`, que tem um commit só dela.
+    fn repo_with_version(name: &str) -> (std::path::PathBuf, Repository) {
+        let (dir, repo) = repo_with_commit(name);
+        {
+            let first = repo.head().unwrap().peel_to_commit().unwrap();
+            repo.branch("versao", &first, false).unwrap();
+            repo.set_head("refs/heads/versao").unwrap();
+            commit(&repo, "versao.txt", "2\n", "só da versão");
+            repo.set_head("refs/heads/main").unwrap();
+            repo.checkout_head(Some(CheckoutBuilder::new().force().remove_untracked(true))).unwrap();
+        }
+        (dir, repo)
+    }
+
+    fn worktree_from(dir: &Path, id: &str, base: &str) -> TaskWorktree {
+        create_worktree_from(dir, &temp_dir("wt").join(id), id, Some(base)).unwrap()
+    }
+
+    #[test]
+    fn worktree_de_outra_branch_volta_para_ela_sem_mexer_na_pasta() {
+        let (dir, repo) = repo_with_version("wt-base");
+        let tip = |name: &str| repo.find_branch(name, BranchType::Local).unwrap().get().target().unwrap();
+        let main = tip("main");
+        let wt = worktree_from(&dir, "base1", "versao");
+        assert_eq!((wt.base.as_str(), wt.target.as_deref()), (tip("versao").to_string().as_str(), Some("versao")));
+        fs::write(Path::new(&wt.path).join("b.txt"), "b\n").unwrap();
+        // No caminho do merge, se ele fosse na pasta do projeto.
+        fs::write(dir.join("b.txt"), "meu\n").unwrap();
+
+        let seen = review(&wt).unwrap();
+        assert_eq!(seen.target_branch.as_deref(), Some("versao"));
+        assert_eq!(seen.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["b.txt"], "o commit da versão não é da tarefa");
+        let check = merge_check(&wt).unwrap();
+        assert_eq!((check.conflicts.len(), check.local_changes.len()), (0, 0));
+
+        let done = merge(&wt, "b").unwrap();
+        assert_eq!((tip("versao"), tip("main")), (done, main));
+        assert_eq!(fs::read_to_string(dir.join("b.txt")).unwrap(), "meu\n");
+        assert!(!dir.join("versao.txt").exists());
+        remove_worktree(&wt).unwrap();
+    }
+
+    #[test]
+    fn a_branch_de_destino_aberta_no_projeto_atualiza_a_pasta_e_em_outra_pasta_recusa() {
+        let (dir, repo) = repo_with_version("wt-base-aberta");
+        let wt = worktree_from(&dir, "base2", "versao");
+        fs::write(Path::new(&wt.path).join("b.txt"), "b\n").unwrap();
+
+        let other = temp_dir("wt").join("outra");
+        let branch = repo.find_branch("versao", BranchType::Local).unwrap();
+        let mut options = WorktreeAddOptions::new();
+        options.reference(Some(branch.get()));
+        let tree = repo.worktree("outra", &other, Some(&options)).unwrap();
+        for refused in [merge_check(&wt).map(drop), merge(&wt, "b").map(drop)] {
+            assert!(matches!(&refused, Err(GitError::Invalid(why)) if why.contains("aberta em outra pasta")), "{refused:?}");
+        }
+        assert!(Repository::open(&wt.path).unwrap().head().unwrap().target().unwrap().to_string() == wt.base, "nada virou commit");
+
+        fs::remove_dir_all(&other).unwrap();
+        tree.prune(None).unwrap();
+        repo.set_head("refs/heads/versao").unwrap();
+        repo.checkout_head(Some(CheckoutBuilder::new().force())).unwrap();
+        merge(&wt, "b").unwrap();
+        assert_eq!(fs::read_to_string(dir.join("b.txt")).unwrap(), "b\n");
+    }
+
+    #[test]
+    fn lista_as_branches_e_parte_da_remota() {
+        let (origin_dir, origin) = repo_with_version("branches-origem");
+        let dir = temp_dir("branches");
+        let repo = Repository::clone(origin_dir.to_str().unwrap(), &dir).unwrap();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.branch("av/12345678", &head, false).unwrap();
+        let mut names: Vec<_> = branches(&dir).unwrap().unwrap().into_iter().map(|b| (b.name, b.remote)).collect();
+        names.sort();
+        assert_eq!(names, [("main".to_owned(), false), ("origin/versao".to_owned(), true)]);
+        assert_eq!(branches(&temp_dir("sem-git")).unwrap(), None);
+
+        let wt = worktree_from(&dir, "base3", "origin/versao");
+        let tip = origin.find_branch("versao", BranchType::Local).unwrap().get().target().unwrap();
+        assert_eq!((wt.base, wt.target.as_deref()), (tip.to_string(), Some("versao")));
+        let missing = create_worktree_from(&dir, &temp_dir("wt").join("x"), "x", Some("sumiu"));
+        assert!(matches!(missing, Err(GitError::Invalid(why)) if why.contains("sumiu")));
+    }
+
+    #[test]
+    fn rebase_na_branch_que_so_existe_no_remoto_nao_traz_o_trabalho_dos_outros() {
+        let (origin_dir, origin) = repo_with_version("so-no-remoto");
+        let dir = temp_dir("so-no-remoto-clone");
+        // O clone não herda o `core.autocrlf` do repositório de teste, e o do Git do Windows mudaria os arquivos da versão.
+        Repository::clone(origin_dir.to_str().unwrap(), &dir).unwrap().config().unwrap().set_bool("core.autocrlf", false).unwrap();
+        let wt = worktree_from(&dir, "base4", "origin/versao");
+        save(&wt, "b.txt", "b\n");
+        git(&origin_dir.display().to_string(), &["checkout", "-q", "versao"]);
+        commit(&origin, "dos-outros.txt", "x\n", "de outra pessoa");
+        git(&wt.path, &["fetch", "-q"]);
+        git(&wt.path, &["rebase", "-q", "origin/versao"]);
+        let seen = review(&wt).unwrap();
+        assert_eq!(seen.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["b.txt"]);
     }
 
     #[test]

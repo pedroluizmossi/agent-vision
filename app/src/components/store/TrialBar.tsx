@@ -5,6 +5,7 @@ import { EyeIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { SkinCompanion } from "@/components/companion/SkinCompanion";
 import { openInWorld } from "@/lib/live-layout";
+import { isPackageItem } from "@/lib/package-id";
 import { localized, storeLanguage, type Trial, trialPatch, useInstallPackage, usePackages, usePackageShell } from "@/lib/packages";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { validateRootSearch } from "@/router-search";
@@ -43,10 +44,10 @@ function Bar({ trial }: { trial: Trial }) {
   return (
     <section aria-label={t("store.trial.label")} className="border-line bg-primary/10 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2 text-sm">
       {/* O companheiro só aparece numa conversa aberta ou com agents trabalhando: aqui ele se mostra em qualquer tela. */}
-      {companion && companion !== "off" && companion !== "cli" ? <SkinCompanion skin={liveSkin} mascot={companion} mood="working" /> : <EyeIcon aria-hidden className="size-4 shrink-0" />}
+      {isPackageItem(companion) ? <SkinCompanion skin={liveSkin} mascot={companion} mood="working" /> : <EyeIcon aria-hidden className="size-4 shrink-0" />}
       <p role="status" className="min-w-0 flex-1">
         <span className="font-medium">{t("store.trial.title", { name: names })}</span>{" "}
-        <span className="text-muted-fg">{t("store.trial.text")}{companion && ` ${t("store.trial.mascot")}`}</span>
+        <span className="text-muted-fg">{t("store.trial.text")}{companion && ` ${t("store.trial.mascot")}`}{has("icon") && ` ${t("store.trial.icon")}`}</span>
       </p>
       {error && <p role="alert" className="text-failed basis-full">{error}</p>}
       {/* Um visual só aparece no Mundo: o link leva até lá. */}

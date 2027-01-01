@@ -10,7 +10,7 @@ import { Section } from "./Section";
 /** Execução: agenda e encadeamento, worktree e revisão, comparar com outros agents. */
 export const RunSection = memo(function RunSection({
   schedule, scheduleInvalid, onScheduleChange, waitable, after, onAfterChange, isolated, canIsolate, hasRepo, comparing,
-  onIsolateChange, agent, alsoTo, onCompareChange, presets, reviewWith, onReviewWithChange, planned,
+  onIsolateChange, projectId, branch, baseBranch, onBaseBranchChange, agent, alsoTo, onCompareChange, presets, reviewWith, onReviewWithChange, planned,
 }: {
   schedule: Schedule | null;
   scheduleInvalid: boolean;
@@ -23,6 +23,10 @@ export const RunSection = memo(function RunSection({
   hasRepo: boolean;
   comparing: boolean;
   onIsolateChange: (value: boolean) => void;
+  projectId: string | undefined;
+  branch: string | null;
+  baseBranch: string | null;
+  onBaseBranchChange: (branch: string | null) => void;
   agent: AgentKind;
   alsoTo: AgentKind[];
   onCompareChange: (agent: AgentKind, on: boolean) => void;
@@ -49,6 +53,10 @@ export const RunSection = memo(function RunSection({
         canIsolate={canIsolate}
         comparing={comparing}
         onIsolateChange={onIsolateChange}
+        projectId={projectId}
+        branch={branch}
+        baseBranch={baseBranch}
+        onBaseBranchChange={onBaseBranchChange}
         presets={presets}
         reviewWith={reviewWith}
         onReviewWithChange={onReviewWithChange}

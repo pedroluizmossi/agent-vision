@@ -150,6 +150,11 @@ pub struct TaskSpec {
     /// Roda numa worktree e branch próprias do repositório, em vez da pasta do projeto.
     #[serde(default)]
     pub isolated: bool,
+    /// A branch de onde a worktree parte e para onde o trabalho volta (local, ou remota como `origin/x`). Ausente: o commit
+    /// atual da pasta. Só vale com `isolated`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub base_branch: Option<String>,
     /// Issue ou work item de onde a tarefa saiu.
     #[serde(default)]
     pub source: Option<WorkItemRef>,
@@ -577,6 +582,10 @@ pub struct LimitResume {
     /// Qual volta seguida esta é, sem uma mensagem do usuário no meio, e quantas cabem.
     pub attempt: u32,
     pub max: u32,
+    /// O usuário a pediu nesta conversa: vale mesmo com a opção geral desligada.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub asked: bool,
 }
 
 /// A sessão do terminal de onde uma tarefa saiu.

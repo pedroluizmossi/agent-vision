@@ -1,8 +1,9 @@
 //! `http/request`: o pedido HTTP(S) que o daemon faz pelo plugin, com a credencial que o plugin não vê (ADR 0071).
 //!
 //! - **Só os destinos liberados.** De um plugin oficial, os domínios que ele declara; dos outros, os do manifesto (`[[http]]`), que o
-//!   usuário aprova ao ligar, e a lista `http` que ele escreveu em Acessos e extensões, que vale primeiro. Aceita HTTPS na porta padrão (`api.exemplo.com`) ou HTTP em loopback com porta explícita
-//!   (`http://127.0.0.1:49374`, `http://localhost:49374`, `http://[::1]:49374`), sempre sem usuário na URL.
+//!   usuário aprova ao ligar, e a lista `http` que ele escreveu em Acessos e extensões, que vale primeiro. Aceita HTTPS na porta padrão
+//!   (`api.exemplo.com`) ou, só nessa lista, HTTP em loopback na porta exata (`http://127.0.0.1:49374`, `http://localhost:49374`,
+//!   `http://[::1]:49374`; sem porta, a 80), sempre sem usuário na URL.
 //! - **O plugin não escolhe credencial nem cabeçalho de identidade** ([`header_allowed`]).
 //! - **Redirecionamento só para o mesmo host** ([`follows`]): a credencial nunca segue para outro lugar. Um `GET` segue qualquer um;
 //!   outro método, só o 307 e o 308, que mandam repetir o pedido como ele é (um repositório renomeado no GitHub).
@@ -72,7 +73,8 @@ fn is_loopback_host(host: Option<&str>) -> bool {
 }
 
 /// Origem HTTP local explicitamente aprovada (`http://127.0.0.1:49374`, `http://localhost:49374`, `http://[::1]:49374`).
-/// Fixa esquema, loopback e porta exata para não abrir outros serviços da máquina.
+/// Fixa esquema, loopback e porta exata para não abrir outros serviços da máquina. Sem porta escrita, vale só a 80: a leitura da
+/// URL descarta o `:80`, que é o padrão do `http`, e não dá para distinguir as duas formas.
 pub(crate) fn is_local_origin(value: &str) -> bool {
     if !value.starts_with("http://") || value.ends_with('/') {
         return false;
@@ -81,17 +83,17 @@ pub(crate) fn is_local_origin(value: &str) -> bool {
     url.scheme() == "http"
         && url.username().is_empty()
         && url.password().is_none()
-        && url.port().is_some()
         && url.path() == "/"
         && url.query().is_none()
         && url.fragment().is_none()
         && is_loopback_host(url.host_str())
 }
 
-/// Chave que casa uma URL com [`Grant::host`]: `http://host:porta` para loopback local, ou só `host` para HTTPS.
+/// Chave que casa uma URL com [`Grant::host`]: `http://host:porta` para loopback local, com a porta sempre escrita (também a 80), ou
+/// só `host` para HTTPS.
 pub(crate) fn grant_key(url: &Url) -> String {
     let host = url.host_str().unwrap_or_default();
-    match (url.scheme(), url.port()) {
+    match (url.scheme(), url.port_or_known_default()) {
         ("http", Some(port)) => format!("http://{host}:{port}"),
         _ => host.to_owned(),
     }
@@ -132,7 +134,12 @@ pub fn validate(grants: &mut [Grant]) -> Result<(), String> {
         return Err(format!("`http` aceita até {MAX_GRANTS} domínios"));
     }
     for grant in grants {
-        if !is_domain(&grant.host) && !is_local_origin(&grant.host) {
+        if is_local_origin(&grant.host) {
+            // `http://localhost` e `http://localhost:80` são a mesma liberação: guarda a forma que [`grant_key`] procura.
+            if let Ok(url) = Url::parse(&grant.host) {
+                grant.host = grant_key(&url);
+            }
+        } else if !is_domain(&grant.host) {
             return Err("domínio inválido em `http`: use o nome exato em minúsculas ou `http://127.0.0.1:<porta>`".into());
         }
         if let Some(auth) = &mut grant.auth {
@@ -240,9 +247,9 @@ pub(crate) fn check(request: &Request) -> Result<(reqwest::Method, Url), RpcErro
     let url = Url::parse(&request.url).map_err(|_| RpcError::new(INVALID_PARAMS, "endereço inválido"))?;
     let no_user = url.username().is_empty() && url.password().is_none();
     let https = url.scheme() == "https" && url.port().is_none();
-    let local_http = url.scheme() == "http" && url.port().is_some() && is_loopback_host(url.host_str());
+    let local_http = url.scheme() == "http" && is_loopback_host(url.host_str());
     if !no_user || (!https && !local_http) || url.host_str().is_none() || request.url.len() > MAX_URL {
-        return Err(RpcError::new(REFUSED, "só endereços https na porta padrão ou http local (127.0.0.1/localhost com porta), sem usuário"));
+        return Err(RpcError::new(REFUSED, "só endereços https na porta padrão ou http local (127.0.0.1/localhost), sem usuário"));
     }
     Ok((method, url))
 }
@@ -424,13 +431,13 @@ mod tests {
     }
 
     #[test]
-    fn so_https_na_porta_padrao_ou_http_local_com_porta_e_sem_usuario() {
-        for url in ["http://api.x.com/", "http://10.0.0.5:49374/", "http://127.0.0.1/", "https://api.x.com:8443/", "https://u@api.x.com/", "http://u@127.0.0.1:49374/", "https://u:p@api.x.com/", "file:///etc/passwd", "x"] {
+    fn so_https_na_porta_padrao_ou_http_local_e_sem_usuario() {
+        for url in ["http://api.x.com/", "http://10.0.0.5:49374/", "http://api.x.com:80/", "https://api.x.com:8443/", "https://u@api.x.com/", "http://u@127.0.0.1:49374/", "https://u:p@api.x.com/", "file:///etc/passwd", "x"] {
             assert!(check(&request(json!({ "method": "GET", "url": url }))).is_err(), "{url}");
         }
         assert!(check(&request(json!({ "method": "TRACE", "url": "https://api.x.com/" }))).is_err());
         assert!(check(&request(json!({ "method": "get", "url": "https://api.x.com/a?b=1" }))).is_ok());
-        for url in ["http://127.0.0.1:49374/mcp", "http://localhost:49374/mcp", "http://[::1]:49374/mcp"] {
+        for url in ["http://127.0.0.1:49374/mcp", "http://localhost:49374/mcp", "http://[::1]:49374/mcp", "http://localhost/mcp", "http://localhost:80/mcp"] {
             assert!(check(&request(json!({ "method": "POST", "url": url }))).is_ok(), "{url}");
         }
     }
@@ -513,10 +520,36 @@ mod tests {
         assert!(grant("http://[::1]:49374").is_ok());
         for host in [
             "*.atlassian.net", "Empresa.com", "127.0.0.1", "localhost", "a.com/x", "a.com:80", "",
-            "http://127.0.0.1", "http://127.0.0.1:49374/", "http://127.0.0.1:49374/mcp",
+            "http://127.0.0.1/", "http://127.0.0.1:49374/", "http://127.0.0.1:49374/mcp",
             "http://10.0.0.5:49374", "https://127.0.0.1:49374", "http://u@127.0.0.1:49374",
+            "http://10.0.0.5", "http://10.0.0.5:80", "http://localhost.evil.com", "https://localhost",
         ] {
             assert!(grant(host).is_err(), "{host}");
         }
+    }
+
+    #[test]
+    fn origem_local_sem_porta_e_a_80_e_so_ela() {
+        let saved = |host: &str| {
+            let mut grants = [Grant { host: host.into(), auth: None }];
+            validate(&mut grants).unwrap();
+            let [grant] = grants;
+            grant.host
+        };
+        let key = |url: &str| grant_key(&Url::parse(url).unwrap());
+        for host in ["localhost", "127.0.0.1", "[::1]"] {
+            let origin = format!("http://{host}:80");
+            assert_eq!(saved(&format!("http://{host}")), origin);
+            assert_eq!(saved(&origin), origin);
+            assert_eq!(key(&format!("http://{host}/openapi/v1/mcp")), origin);
+            assert_eq!(key(&format!("http://{host}:80/openapi/v1/mcp")), origin);
+            assert_ne!(key(&format!("http://{host}:7317/api/tasks")), origin);
+        }
+        // Os nomes de loopback não se misturam, e o domínio público continua sem esquema nem porta.
+        assert_ne!(saved("http://localhost"), saved("http://127.0.0.1"));
+        assert_eq!(saved("empresa.atlassian.net"), key("https://empresa.atlassian.net/x"));
+        let local = Url::parse("http://localhost/mcp").unwrap();
+        assert!(follows(&reqwest::Method::POST, 307, &local, &Url::parse("http://localhost:80/mcp/").unwrap()));
+        assert!(!follows(&reqwest::Method::GET, 307, &local, &Url::parse("http://localhost:7317/api/tasks").unwrap()));
     }
 }

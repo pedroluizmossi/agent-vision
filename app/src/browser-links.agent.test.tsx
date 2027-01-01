@@ -110,6 +110,24 @@ test("o link da conversa ainda pede confirmação, e depois abre no app", async 
   fireEvent.click(await screen.findByRole("button", { name: "PR" }));
   await screen.findByRole("dialog", { name: "Abrir link externo?" });
   expect(sent("browser_open")).toEqual([]);
-  fireEvent.click(screen.getByRole("button", { name: "Abrir link" }));
+  fireEvent.click(screen.getByRole("button", { name: "Abrir no app" }));
   await waitFor(() => expect(sent("browser_open")).toEqual([{ url: PR }]));
+  expect(sent("open_url")).toEqual([]);
+});
+
+test("a confirmação também abre o link fora do app", async () => {
+  use("all");
+  render(<Markdown text={`Veja o [PR](${PR}).`} />);
+  fireEvent.click(await screen.findByRole("button", { name: "PR" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Abrir fora do app" }));
+  await waitFor(() => expect(sent("open_url")).toEqual([{ url: PR }]));
+  expect(sent("browser_open")).toEqual([]);
+});
+
+test("sem preferir o Navegador, a confirmação só tem um jeito de abrir", async () => {
+  use("local");
+  render(<Markdown text={`Veja o [PR](${PR}).`} />);
+  fireEvent.click(await screen.findByRole("button", { name: "PR" }));
+  await screen.findByRole("button", { name: "Abrir link" });
+  expect(screen.queryByRole("button", { name: "Abrir fora do app" })).toBeNull();
 });

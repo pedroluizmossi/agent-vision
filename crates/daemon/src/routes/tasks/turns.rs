@@ -274,6 +274,11 @@ pub(super) async fn resolve_suggestion(State(s): State<AppState>, Path((id, numb
     respond(blocking(&s.manager, move |m| m.resolve_suggestion(id, number, body.action)).await)
 }
 
+/// O usuário pediu que a conversa parada no limite do plano continue quando ele renovar, mesmo com a opção geral desligada.
+pub(super) async fn ask_limit_resume(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(blocking(&s.manager, move |m| m.ask_limit_resume(id)).await)
+}
+
 /// A conversa parada no limite do plano não continua mais sozinha (ADR 0106).
 pub(super) async fn cancel_limit_resume(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
     respond(blocking(&s.manager, move |m| m.cancel_limit_resume(id)).await)

@@ -1,15 +1,15 @@
 // A loja e os pacotes instalados (ADR 0099). O daemon baixa, confere e guarda; aqui ficam as consultas e o que o shell faz com o que está
-// instalado: põe os temas na página, monta visuais e mascotes e aplica a prévia do Experimentar.
+// instalado: põe os temas na página, monta visuais, mascotes e ícones e aplica a prévia do Experimentar.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, ApiError, type InstalledPackage, type Localized, type PackageContent, type PackageInstall, type PackageItem, type PackagePage, type PackageRef, type StorePackage, type StoreView } from "@/api";
-import type { PackageArt, PackageChoice } from "@/lib/package-art";
+import type { IconChoice, PackageArt, PackageChoice } from "@/lib/package-art";
 import { classOf, isPackageItem, packageItemId, packageOf, type PackageType } from "@/lib/package-id";
 import { applyPackageThemes, saveBootTheme, themeCss, type PackageTheme } from "@/lib/package-themes";
 import { PLUGINS_KEY } from "@/lib/plugins";
 import { buildMascot, buildPackageSkin, setPackageSkins, type MascotSheet, type MascotSpec, type Skin, type SkinSpec } from "@/lib/skins";
-import { DEFAULT_SETTINGS, type UserSettings } from "@/lib/user-settings";
+import { DEFAULT_SETTINGS, isMovedPackage, type UserSettings } from "@/lib/user-settings";
 import { WORKFLOWS_KEY } from "@/lib/workflows";
 
 export const PACKAGES_KEY = ["packages"] as const;
@@ -75,6 +75,7 @@ export function useRemovePackage() {
 export interface LoadedArt {
   skins: ReadonlyMap<string, Skin>;
   mascots: ReadonlyMap<string, MascotSheet>;
+  icons: ReadonlyMap<string, string>;
 }
 
 function blobUrl(mime: string, data: string): string {
@@ -85,15 +86,20 @@ function blobUrl(mime: string, data: string): string {
 export function loadArt({ id: pkg, items, files }: PackageContent): LoadedArt {
   const skins = new Map<string, Skin>();
   const mascots = new Map<string, MascotSheet>();
+  const icons = new Map<string, string>();
   const urls = new Map(Object.entries(files).filter(([, file]) => file.mime.startsWith("image/")).map(([path, file]) => [path, blobUrl(file.mime, file.data)]));
   for (const item of items) {
-    if (item.type !== "skin" && item.type !== "mascot") continue;
+    if (item.type !== "skin" && item.type !== "mascot" && item.type !== "icon") continue;
     const id = packageItemId(pkg, item.id);
     const prefix = item.path ? `${item.path}/` : "";
     const own = Object.fromEntries([...urls].filter(([path]) => path.startsWith(prefix)).map(([path, url]) => [path.slice(prefix.length), url]));
     try {
       if (item.type === "skin") skins.set(id, buildPackageSkin(id, item.spec as SkinSpec, own));
-      else {
+      else if (item.type === "icon") {
+        const url = own[item.art];
+        if (!url) throw new Error(`falta a imagem ${item.art}`);
+        icons.set(id, url);
+      } else {
         const spec = item.spec as MascotSpec;
         const url = own[spec.art];
         if (!url) throw new Error(`falta a imagem ${spec.art}`);
@@ -103,11 +109,11 @@ export function loadArt({ id: pkg, items, files }: PackageContent): LoadedArt {
       console.warn(`pacote ${pkg}: ${item.id} não monta`, error);
     }
   }
-  return { skins, mascots };
+  return { skins, mascots, icons };
 }
 
-const needsArt = (items: readonly PackageItem[]) => items.some((item) => item.type === "skin" || item.type === "mascot");
-const NO_ART: LoadedArt = { skins: new Map(), mascots: new Map() };
+const needsArt = (items: readonly PackageItem[]) => items.some((item) => item.type === "skin" || item.type === "mascot" || item.type === "icon");
+const NO_ART: LoadedArt = { skins: new Map(), mascots: new Map(), icons: new Map() };
 
 const previewKey = ({ id, sha256 }: PackageRef) => ["package-preview", id, sha256] as const;
 
@@ -134,11 +140,11 @@ export function patchFor(pkg: string, items: readonly PackageItem[]): Partial<Us
     const item = items.find((item) => item.type === type);
     return item && packageItemId(pkg, item.id);
   };
-  const [preset, liveSkin, companion] = [first("theme"), first("skin"), first("mascot")];
-  return { ...(preset && { preset }), ...(liveSkin && { liveSkin }), ...(companion && { companion }) };
+  const [preset, liveSkin, companion, appIcon] = [first("theme"), first("skin"), first("mascot"), first("icon")];
+  return { ...(preset && { preset }), ...(liveSkin && { liveSkin }), ...(companion && { companion }), ...(appIcon && { appIcon }) };
 }
 
-const inUse = (settings: UserSettings) => [settings.preset, settings.liveSkin, settings.companion, ...Object.values(settings.cliMascots)].filter(isPackageItem);
+const inUse = (settings: UserSettings) => [settings.preset, settings.liveSkin, settings.companion, settings.appIcon, ...Object.values(settings.cliMascots)].filter(isPackageItem);
 /** Os pacotes que as preferências citam. */
 export const packagesInUse = (settings: UserSettings): Set<string> => new Set(inUse(settings).map((id) => packageOf(id)!));
 
@@ -150,6 +156,8 @@ export function patchWithout(settings: UserSettings, gone: (id: string) => boole
     ...(lost(settings.preset) && { preset: DEFAULT_SETTINGS.preset }),
     ...(lost(settings.liveSkin) && { liveSkin: DEFAULT_SETTINGS.liveSkin }),
     ...(lost(settings.companion) && { companion: DEFAULT_SETTINGS.companion }),
+    ...(lost(settings.appIcon) && { appIcon: DEFAULT_SETTINGS.appIcon }),
+    ...(settings.companionPool.some(lost) && { companionPool: settings.companionPool.filter((mascot) => !lost(mascot)) }),
     ...(mascots.some(([, mascot]) => lost(mascot)) && { cliMascots: Object.fromEntries(mascots.filter(([, mascot]) => !lost(mascot))) }),
   };
 }
@@ -218,6 +226,9 @@ export interface PackageShell {
 export const PackageShellContext = createContext<PackageShell>({ trial: null, start: async () => {}, stop: () => {} });
 export const usePackageShell = () => useContext(PackageShellContext);
 
+const iconsOf = (pkg: string, items: readonly PackageItem[]): IconChoice[] =>
+  items.flatMap((item) => (item.type === "icon" ? [{ id: packageItemId(pkg, item.id), name: item.name, theme: item.theme ? packageItemId(pkg, item.theme) : null }] : []));
+
 const themesOf = (pkg: string, items: readonly PackageItem[]): (PackageChoice & PackageTheme)[] =>
   items.flatMap((item) => (item.type === "theme" ? [{ id: packageItemId(pkg, item.id), name: item.name, colors: item.colors }] : []));
 
@@ -262,7 +273,8 @@ export function usePackageLook(saved: UserSettings) {
     return {
       skins: new Map(all.flatMap((one) => [...one.skins])),
       mascots: new Map(all.flatMap((one) => [...one.mascots])),
-      choices: { theme: themes, skin: choices("skin"), mascot: choices("mascot") },
+      icons: new Map(all.flatMap((one) => [...one.icons])),
+      choices: { theme: themes, skin: choices("skin"), mascot: choices("mascot"), icon: (active ?? []).flatMap((pkg) => iconsOf(pkg.id, pkg.items)) },
       loading: isPending || waiting,
       need,
     };
@@ -283,6 +295,26 @@ export function usePackageLook(saved: UserSettings) {
   }, [qc]);
   const stop = useCallback(() => setTrial(null), []);
   return { settings, art, shell: useMemo((): PackageShell => ({ trial, start, stop }), [trial, start, stop]) };
+}
+
+/**
+ * Instala os mascotes que vinham com o app e a pessoa já usava, para ela não ficar sem. Uma tentativa por pacote a cada abertura; sem rede,
+ * fica para a próxima. `saved` são as preferências gravadas: uma prévia não instala nada.
+ */
+export function useMovedMascots(saved: UserSettings, online: boolean) {
+  const { data: here } = usePackages();
+  const missing = [...packagesInUse(saved)].filter((pkg) => isMovedPackage(pkg) && here && !here.some((other) => other.id === pkg));
+  const store = useQuery({ ...storeQuery, enabled: online && saved.storeCheck && missing.length > 0 }).data;
+  const install = useInstallPackage().mutate;
+  const language = storeLanguage(useTranslation().i18n.language);
+  const tried = useRef(new Set<string>());
+  useEffect(() => {
+    for (const { id, sha256, needs_app } of store?.packages ?? []) {
+      if (needs_app || !missing.includes(id) || tried.current.has(id)) continue;
+      tried.current.add(id);
+      install({ id, sha256, language, replace: [] });
+    }
+  });
 }
 
 const CHECK_EVERY_MS = 6 * 60 * 60_000;

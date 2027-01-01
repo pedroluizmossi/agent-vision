@@ -231,7 +231,7 @@ impl Manager {
         .await
     }
 
-    /// Leva o trabalho da tarefa para a branch atual do projeto e remove a worktree.
+    /// Leva o trabalho da tarefa para a branch escolhida no envio, ou a atual do projeto, e remove a worktree.
     pub async fn merge_worktree(&self, id: Uuid) -> Result<Task> {
         if self.inner.task_gate.get().is_some() {
             let manager = self.clone();
@@ -702,6 +702,14 @@ impl Manager {
     }
 
     /// Estado do git do projeto; `None` se a pasta não estiver num repositório.
+    /// As branches de onde uma worktree do projeto pode partir; `None` fora de um repositório.
+    pub async fn project_branches(&self, id: Uuid) -> Result<Option<Vec<crate::git::GitBranch>>> {
+        let manager = self.clone();
+        tokio::task::spawn_blocking(move || Ok(crate::git::branches(&manager.project_path(id)?)?))
+            .await
+            .map_err(anyhow::Error::from)?
+    }
+
     pub async fn project_git(&self, id: Uuid) -> Result<Option<crate::GitInfo>> {
         let manager = self.clone();
         let path = tokio::task::spawn_blocking(move || manager.project_path(id))

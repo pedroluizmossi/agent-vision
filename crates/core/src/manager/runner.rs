@@ -72,6 +72,8 @@ struct Runner {
     context_seen: bool,
     /// As janelas do plano que o provedor recusou, sem o agent ter voltado a trabalhar depois disso.
     rejected: Vec<crate::model::UsageLimit>,
+    /// A volta depois do limite já foi marcada, com o segundo plano ainda rodando.
+    planned_resume: bool,
     /// As marcas da mensagem que foi à CLI com os avisos, até a CLI a receber (ADR 0105).
     told: Option<crate::turn_notes::TurnMarks>,
     /// A branch da pasta quando o agent começou a trabalhar. `None`: ele está parado, ou nada foi à CLI.
@@ -414,6 +416,7 @@ impl Manager {
             scripts_tried: None,
             context_seen: false,
             rejected: Vec::new(),
+            planned_resume: false,
             told: None,
             start_branch: None,
             tuning: Default::default(),
@@ -754,8 +757,8 @@ impl Runner {
         }
         self.task.exit_code = exit_code;
         self.task.finished_at = Some(Utc::now());
+        self.task.failure = if status == TaskStatus::Failed { self.failure_kind() } else { None };
         if status == TaskStatus::Failed {
-            self.task.failure = self.failure_kind();
             self.log_failure(None);
         }
         self.mark_branch();
@@ -765,7 +768,11 @@ impl Runner {
         let retries = status == TaskStatus::Failed && self.task.spec.auto_retry > 0 && self.task.turns == 1;
         // Quem só diz os limites por um comando ainda não os leu: planeja depois dele.
         let asks_limits = adapters::of(self.task.spec.agent).usage_limits_args().is_some();
-        if status == TaskStatus::Failed && !asks_limits {
+        // Marcada (ou desmarcada pelo usuário) enquanto o segundo plano rodava: vale o que está gravado.
+        let planned = std::mem::take(&mut self.planned_resume);
+        let stored = off_runtime(|| self.mgr.get_task(id)).ok().and_then(|task| task.limit_resume);
+        self.task.limit_resume = stored.filter(|resume| status == TaskStatus::Failed && (planned || resume.asked));
+        if status == TaskStatus::Failed && !asks_limits && !planned && self.task.limit_resume.is_none() {
             off_runtime(|| self.mgr.plan_limit_resume(&mut self.task, retries, &self.rejected));
         }
         if retries {
@@ -1625,7 +1632,20 @@ impl Runner {
         if lt.ending.is_none() {
             // A mensagem da fila abre uma resposta nova daqui, como no começo de um turno.
             self.mark_branch();
+            // A tarefa só assenta com o fim do comando, e quem espera precisa saber já que a resposta falhou e por quê.
+            let failed = matches!(lt.last, Some((true, stop)) if stop != Some(crate::model::StopReason::Aborted));
+            let failure = if failed { self.failure_kind() } else { None };
+            let fresh = self.task.waiting != Some(WaitReason::Background);
+            if self.task.failure != failure {
+                self.task.failure = failure;
+                self.save();
+            }
             self.set_waiting(Some(WaitReason::Background));
+            // Quem ainda tem tentativa automática segue por ela, e quem só diz os limites por um comando espera o fim da tarefa.
+            let retries = self.task.spec.auto_retry > 0 && self.task.turns == 1;
+            if fresh && failure.is_some() && !retries && adapters::of(self.task.spec.agent).usage_limits_args().is_none() {
+                self.planned_resume = off_runtime(|| self.mgr.plan_held_resume(&self.task, &self.rejected));
+            }
             let secs = self.mgr.limits().live_background_secs;
             lt.bg_deadline.get_or_insert_with(|| tokio::time::Instant::now() + Duration::from_secs(secs));
             self.pull_queue(handle, lt, spec, program);
@@ -1793,7 +1813,9 @@ impl Runner {
     /// invocação (anexo numa pasta que o processo não liberou) espera o fim do turno, como hoje. Ela só sai da fila
     /// depois de entregue ao processo ([`Manager::send_first_queued`]).
     fn pull_queue(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec, program: &Path) {
-        if !lt.waits_background() || !matches!(lt.last, Some((false, _))) {
+        // Depois de uma falha a fila espera o usuário, menos quando o limite que a causou renovou.
+        let renewed = || off_runtime(|| self.mgr.get_task(self.task.id)).is_ok_and(|task| task.queue.iter().any(|item| item.text == super::LIMIT_MESSAGE));
+        if !lt.waits_background() || !(matches!(lt.last, Some((false, _))) || renewed()) {
             return;
         }
         if self.write_queued(handle, lt, spec, program, None).is_some()
@@ -2012,6 +2034,8 @@ impl Runner {
             off_runtime(|| self.mgr.waits_turn_end(id, unfit));
         }
         let item = item?;
+        let resumes = if item.text == super::LIMIT_MESSAGE { marks.limit_resumes + 1 } else if item.from_user { 0 } else { marks.limit_resumes };
+        (marks.limit_resumes, self.task.marks.limit_resumes) = (resumes, resumes);
         self.user_spoke(&item);
         if fresh && item.from_user {
             off_runtime(|| self.mgr.set_asked_by_user(id, true));
@@ -2422,6 +2446,14 @@ impl Runner {
 
     fn set_waiting(&mut self, reason: Option<WaitReason>) {
         if self.task.waiting != reason {
+            // A falha da resposta anterior vale até o agent voltar a trabalhar.
+            if self.task.waiting == Some(WaitReason::Background) && self.task.failure.take().is_some() {
+                self.planned_resume = false;
+                self.task.limit_resume = None;
+                if let Err(e) = off_runtime(|| self.mgr.cancel_limit_resume(self.task.id)) {
+                    tracing::warn!(task = %self.task.id, "a volta depois do limite não foi desmarcada: {e}");
+                }
+            }
             self.task.waiting = reason;
             self.save();
         }

@@ -204,6 +204,8 @@ pub struct Publish<'a> {
     pub files: Vec<ChangedFile>,
     /// O commit cuja árvore os arquivos alteram: o de onde a worktree parte. Precisa estar no provedor.
     pub start: &'a str,
+    /// A branch que recebe o pull request novo. Sem ela, a padrão do repositório.
+    pub base: Option<&'a str>,
     /// O pai do commit novo: o mesmo, na primeira publicação; depois, o commit publicado antes.
     pub parent: &'a str,
     /// Onde a branch precisa estar para poder andar. Em outro commit, a publicação é recusada.
@@ -231,7 +233,7 @@ pub async fn publish(providers: &Providers, repo: &RepoId, request: Publish<'_>)
         .collect();
     let params = json!({
         "repo": repo.value(), "number": request.number, "branch": request.branch, "title": request.title, "message": request.message,
-        "body": request.body, "files": files, "start": request.start, "parent": request.parent, "expected": request.expected,
+        "body": request.body, "files": files, "start": request.start, "base": request.base, "parent": request.parent, "expected": request.expected,
         "rebuild": request.rebuild,
     });
     let reply = providers.call(&repo.provider, Capability::Pulls, "pulls/publish", params).await?;

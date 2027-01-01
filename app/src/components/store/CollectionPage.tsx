@@ -5,7 +5,7 @@ import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { toast } from "@ui-sdk/react/toast";
 import { PlainButton } from "@/components/PlainButton";
 import { localized, packageClass, packageType, usePackageShell, type PackageView } from "@/lib/packages";
-import { onlyLooks, type CollectionView } from "@/lib/store-page";
+import { fitTogether, type CollectionView } from "@/lib/store-page";
 import { CollectionInstall } from "./CollectionInstall";
 import { PackageNotice, PackageState } from "./PackageCard";
 import { useTypeLine } from "./PackageContents";
@@ -29,7 +29,7 @@ export function CollectionPage({ collection, onOpen }: { collection: CollectionV
   const [loading, setLoading] = useState(false);
   const missing = collection.packages.map(({ pkg }) => pkg).filter((pkg) => !pkg.installed && !pkg.needsApp);
   const chosen = missing.filter((pkg) => !out.has(pkg.id));
-  const looks = onlyLooks(collection.packages.map(({ pkg }) => pkg));
+  const looks = fitTogether(chosen);
   const toggle = (id: string, on: boolean) => setOut((prev) => { const next = new Set(prev); if (on) next.delete(id); else next.add(id); return next; });
   const act = () => {
     if (!looks) return setInstalling(chosen);

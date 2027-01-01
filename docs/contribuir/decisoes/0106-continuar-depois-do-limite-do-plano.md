@@ -17,7 +17,12 @@ As CLIs informam quando cada janela do plano renova, e o daemon já guarda isso 
   uma janela esgotada, vale a última a renovar. A janela de outro modelo não conta: a semanal do Opus não segura uma conversa no Sonnet.
 - **Na mesma sessão**, com uma mensagem do daemon que aparece na conversa.
 - **O usuário vê a hora e pode cancelar.** O aviso da falha diz "continua sozinha às 14:32", com **Cancelar**. Qualquer mensagem, reenvio,
-  conclusão, volta a uma mensagem anterior ou cancelamento desmarca, e desligar a opção desmarca todas.
+  conclusão, volta a uma mensagem anterior ou cancelamento desmarca, e desligar a opção desmarca todas, menos as pedidas numa conversa.
+- **O usuário pode pedir numa conversa só.** **Continuar quando renovar**, no aviso da falha, vale com a opção desligada e para uma volta. O
+  clique já é o pedido que a opção desligada esperava, e por isso ele não conta o teto das três.
+- **O segundo plano não adia a volta.** Com um comando ainda rodando, a tarefa só falha quando ele acaba, e até lá o limite pode já ter renovado.
+  A volta é marcada quando a resposta falha, e na hora a mensagem vai ao mesmo processo. Trocar de agent
+  ([ADR 0049](0049-continuar-com-outro-agent.md)) a desmarca: seriam dois agents na mesma pasta.
 - **Até três vezes seguidas** sem uma mensagem do usuário. Depois disso, a conversa espera por ele.
 - **Com um atraso de até quatro minutos e meio**, fixo por tarefa, para as conversas da mesma conta não voltarem todas no mesmo segundo.
 - **Só a tarefa do usuário.** A falha de uma subtarefa, ou do que um terminal delegou, é de quem delegou, e o passo de workflow tem a tentativa dele.

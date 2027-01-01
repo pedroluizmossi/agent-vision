@@ -509,6 +509,7 @@ impl Manager {
             });
         }
         let spec = TaskSpec {
+            base_branch: None,
             shared_dirs: Vec::new(),
             panels: false,
             agent: self.pick_agent(preset.as_ref(), &project)?,

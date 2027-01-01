@@ -159,13 +159,15 @@ Um pull request é `{number, title, state, branch, commit, same_repo, created_at
 #### Publicar
 
 O pedido traz `branch`, `title`, `message` (do commit), `body`, `files` (`[{path, executable, file, blob}]`, com `file` nulo no arquivo
-apagado e `blob` com o SHA que o git dá ao conteúdo, para saber se ele já está lá), `start`, `parent`, `expected`, `rebuild` e `number` (nulo: abra um pull request; senão, só atualize a branch dele). O texto
+apagado e `blob` com o SHA que o git dá ao conteúdo, para saber se ele já está lá), `start`, `base`, `parent`, `expected`, `rebuild` e `number` (nulo: abra um pull request; senão, só atualize a branch dele). O texto
 já vem sem segredos e com as menções desarmadas, e quem pede é o usuário. Num provedor que vem com o app, o assistente também pode
 publicar sem o clique ([Pull requests](../guias/app/assistente.md#pull-requests)); num plugin de fora, nunca.
 
 1. O commit novo tem a árvore de `start` com os `files` por cima e `parent` como pai. Se `start` não está no serviço, responda `409`.
 2. Se a branch existe e não está em `expected`, responda `409`: alguém empurrou ali.
-3. Só mova a branch para um commit que não descende do atual com `rebuild: true`. Nunca mova a branch padrão.
+3. Um pull request novo vai contra `base`, a branch de onde a tarefa partiu, ou contra a padrão se ela vem nula. Se `base` não está
+   no serviço, responda `409` antes de publicar.
+4. Só mova a branch para um commit que não descende do atual com `rebuild: true`. Nunca mova a branch padrão.
 
 Com `number`, `title` e `body` não valem: a publicação nunca troca o texto de um pull request que já existe.
 
@@ -280,7 +282,7 @@ outro que falta. É opcional.
 {"jsonrpc":"2.0","id":3,"result":{"status":200,"text":"{\"issues\":[]}"}}
 ```
 
-- **Domínios e origens locais:** só os do [`http` do manifesto](plugins.md#segredos), aprovados ao ligar, e os que o usuário liberou nas [extensões](extensoes.md#chamadas-com-credencial), que vencem os do manifesto. As extensões aceitam domínios HTTPS na porta padrão (ex.: `empresa.atlassian.net`) ou origens HTTP em loopback com porta explícita (ex.: `http://127.0.0.1:49374`, `http://localhost:49374`, `http://[::1]:49374`). Funciona com
+- **Domínios e origens locais:** só os do [`http` do manifesto](plugins.md#segredos), aprovados ao ligar, e os que o usuário liberou nas [extensões](extensoes.md#chamadas-com-credencial), que vencem os do manifesto. As extensões aceitam domínios HTTPS na porta padrão (ex.: `empresa.atlassian.net`) ou origens HTTP em loopback, na porta exata (ex.: `http://127.0.0.1:49374`, `http://localhost:49374`, `http://[::1]:49374`). Sem porta, `http://localhost` libera só a 80. Funciona com
   `permissions.network = false`.
 - **Cabeçalhos:** `accept`, `accept-language`, `content-type`, `if-match`, `if-none-match`, `mcp-session-id`, `mcp-protocol-version` e `x-*`. O de autenticação é do daemon. Quando o servidor devolve `Mcp-Session-Id`, ele volta em `result.headers["mcp-session-id"]`.
 - **Redirecionamento:** só para o mesmo esquema, host e porta. Um `GET` segue qualquer um; os outros métodos, só o `307` e o `308`, que repetem o pedido como ele é.

@@ -1301,7 +1301,7 @@ async fn http_request_aceita_origem_local_aprovada_com_credencial_e_recusa_outra
         .hosts
         .http_request(
             "ai-memory",
-            (&policy, &Sites { list: Vec::new(), secrets: BTreeMap::new() }),
+            (&policy, &Sites::default()),
             (&recorder, None),
             json!({ "method": "POST", "url": format!("{origin}/mcp"), "headers": { "mcp-session-id": "sess-0" }, "json": { "ping": 1 } }),
         )
@@ -1317,13 +1317,47 @@ async fn http_request_aceita_origem_local_aprovada_com_credencial_e_recusa_outra
         .hosts
         .http_request(
             "ai-memory",
-            (&policy, &Sites { list: Vec::new(), secrets: BTreeMap::new() }),
+            (&policy, &Sites::default()),
             (&recorder, None),
             json!({ "method": "POST", "url": format!("http://127.0.0.1:{other_port}/mcp") }),
         )
         .await
         .unwrap_err();
     assert_eq!(refused.code, crate::plugins::rpc::REFUSED);
+    d.hosts.shutdown().await;
+}
+
+/// `http://localhost`, como a pessoa escreve, libera a porta 80 com a credencial, e nenhuma outra.
+#[tokio::test]
+async fn http_request_alcanca_a_porta_80_local_liberada_sem_escrever_a_porta() {
+    use crate::plugins::extensions::Extensions;
+    use crate::plugins::http::{Answer, Grant, GrantAuth, Scheme, Sender};
+    use crate::plugins::telemetry::Telemetry;
+    use av_core::connections::CredentialSource;
+
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let seen = sent.clone();
+    let http: Sender = Arc::new(move |call| {
+        let auth = call.headers.iter().any(|(name, value)| name == "authorization" && value == "Bearer segredo-local");
+        seen.lock().unwrap().push((call.url.to_string(), auth));
+        Box::pin(async { Ok(Answer { status: 200, body: b"{}".to_vec(), ..Default::default() }) })
+    });
+    let d = Daemon::new(HostOptions { http, timings: fast(), ..HostOptions::default() });
+    d.state.vault.set("dify-token", "segredo-local").unwrap();
+    let auth = GrantAuth { source: CredentialSource::Vault { name: "dify-token".into() }, scheme: Scheme::Bearer };
+    let mut policy = Extensions { http: vec![Grant { host: "http://localhost".into(), auth: Some(auth) }], ..Default::default() };
+    policy.validate().unwrap();
+    let recorder = Telemetry::new(d.manager.clone()).recorder("dify", "0.1.0");
+    let ask = |url: &str| json!({ "method": "GET", "url": url });
+    for url in ["http://localhost/openapi/v1/_health", "http://localhost:80/openapi/v1/_health"] {
+        assert_eq!(d.hosts.http_request("dify", (&policy, &Sites::default()), (&recorder, None), ask(url)).await.unwrap()["status"], 200, "{url}");
+    }
+    for url in ["http://localhost:7317/api/tasks", "http://127.0.0.1/openapi/v1/_health"] {
+        let refused = d.hosts.http_request("dify", (&policy, &Sites::default()), (&recorder, None), ask(url)).await.unwrap_err();
+        assert_eq!(refused.code, crate::plugins::rpc::REFUSED, "{url}");
+    }
+    let expected = ("http://localhost/openapi/v1/_health".to_owned(), true);
+    assert_eq!(*sent.lock().unwrap(), [expected.clone(), expected]);
     d.hosts.shutdown().await;
 }
 
@@ -1352,7 +1386,7 @@ async fn trocar_o_segredo_do_cofre_vale_no_pedido_seguinte_do_plugin() {
         ..Default::default()
     };
     let recorder = Telemetry::new(d.manager.clone()).recorder("teste", "1");
-    let sites = Sites { list: Vec::new(), secrets: BTreeMap::new() };
+    let sites = Sites::default();
     let send = || d.hosts.http_request("teste", (&policy, &sites), (&recorder, None), json!({ "method": "GET", "url": "https://api.exemplo.com/" }));
     send().await.unwrap();
 

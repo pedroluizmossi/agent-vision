@@ -22,7 +22,7 @@ import {
 import { AGENT_LABEL, api, isIdle, isSettled, type Attachment, type Autonomy, type Task } from "@/api";
 import { answeredByField, optionAnswer, questionsForUser, type AnswerChoice } from "@/lib/asked-question";
 import { nextMode } from "@/lib/autonomy";
-import { useAgentFeature, useBots, useCancelTask, useClaudeAccounts, useModels, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage, useTaskEvents } from "@/lib/daemon";
+import { useAgentFeature, useAgents, useBots, useCancelTask, useClaudeAccounts, useModels, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage, useTaskEvents } from "@/lib/daemon";
 import { botMention } from "@/lib/bot-mention";
 import { useContextDraft } from "./ContextChips";
 import { VoiceInput } from "./VoiceInput";
@@ -63,6 +63,7 @@ import { returnToDraft, useTaskDraft, useTaskWorkspaceUpdate } from "@/lib/task-
 import { catalogName } from "@/lib/model-variants";
 import { ownText, returnedText } from "@/lib/own-text";
 import { answeredAsChosen, changedOptions, NO_OPTIONS, queuedEffort, rewoundMessage, type LastRequest, type Resend, type TurnOptions } from "@/lib/task-chat";
+import { handoffBlock, handoffOf, openHandoff } from "@/lib/handoff";
 import { registerComposeFiles } from "@/lib/mcp-apps";
 import { ComposerLine, LineAutonomy } from "./ComposerLine";
 import {
@@ -224,6 +225,10 @@ export function Composer({
   const [sending, setSending] = useState(false);
   const [options, setOptions] = useDraftState(scope, "options", NO_OPTIONS);
   const has = useAgentFeature();
+  // Trocar de CLI abre outra conversa (ADR 0049): só aparece com outra para escolher.
+  const others = useAgents().data?.some((agent) => agent.available && agent.kind !== task.agent);
+  const moveBlock = handoffBlock(task);
+  const handoff = others ? { run: () => openHandoff(handoffOf(task)), blocked: moveBlock && t(`session.handoffBlocked.${moveBlock}`) } : undefined;
   // Rodando, só o esforço muda, e a partir do que a fila já pediu.
   const turnBase = running ? { ...task, effort: queuedEffort(task) } : task;
   const canSubmit = !blocked && !sending && !draft.uploading && (text.trim() !== "" || draft.ready.length > 0 || (due.length > 0 && !answering));
@@ -446,7 +451,7 @@ export function Composer({
           <AnswerOptions asked={asked} disabled={sending} onAnswer={(option) => void deliver(optionAnswer(option), [], {}, () => {})} />
         )}
         {companion !== "off" && (
-          <CompanionStage choice={companion} task={task} line={line} messages={messages} asking={questions.length > 0} helpers={running ? helpers : 0}>
+          <CompanionStage task={task} line={line} messages={messages} asking={questions.length > 0} helpers={running ? helpers : 0}>
             {!shownPlan && statusLine}
           </CompanionStage>
         )}
@@ -536,7 +541,7 @@ export function Composer({
           autonomy={running || ownMode ? task.autonomy : options.autonomy ?? task.autonomy}
           onAutonomy={running || blocked || ownMode ? undefined : (autonomy) => setOptions({ ...options, autonomy })}
           model={!blocked && !permission && (!running || has(task.agent, "live_effort")) && (
-            <TurnOptionsButton line agent={task.agent} account={task.account} base={turnBase} options={running ? { effort: options.effort } : options} effortOnly={running}
+            <TurnOptionsButton line agent={task.agent} account={task.account} base={turnBase} options={running ? { effort: options.effort } : options} effortOnly={running} handoff={handoff}
               setOptions={running ? ({ effort }) => setOptions({ ...options, effort }) : chooseOptions} />
           )}
         />

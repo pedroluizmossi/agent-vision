@@ -293,6 +293,7 @@ enum End {
 }
 
 /// Os sites do manifesto e os segredos que vão neles.
+#[derive(Default)]
 struct Sites {
     list: Vec<super::manifest::Site>,
     secrets: BTreeMap<String, String>,

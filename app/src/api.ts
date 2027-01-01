@@ -93,6 +93,7 @@ import type {
   FileDiff,
   FormatSource,
   FormatStats,
+  GitBranch,
   GitCommit,
   GitInfo,
   HourActivity,
@@ -412,6 +413,7 @@ export type {
   FileDiff,
   FormatSource,
   FormatStats,
+  GitBranch,
   GitCommit,
   GitInfo,
   HourActivity,
@@ -1986,6 +1988,8 @@ export const api = {
   projectDeliveries: (id: string) =>
     request<DeliveryGroup[]>(`/projects/${id}/deliveries?days=30&tz_offset=${-new Date().getTimezoneOffset()}`),
   projectGit: (id: string) => request<GitInfo | null>(`/projects/${id}/git`),
+  /** `null` fora de um repositório. */
+  projectBranches: (id: string) => request<GitBranch[] | null>(`/projects/${id}/branches`),
   repoStatus: (refresh?: boolean) =>
     request<ProjectRepoStatus[]>(`/repos/status${refresh ? "?refresh=true" : ""}`),
   projectIntegrations: (id: string) => request<IntegrationInfo[]>(`/projects/${id}/integrations`),
@@ -2090,6 +2094,8 @@ export const api = {
   /** O clique numa tarefa que o agent sugeriu (`suggest_task`). Devolve a tarefa da conversa. */
   resolveSuggestion: (id: string, number: number, action: SuggestionAction) =>
     request<Task>(`/tasks/${id}/suggestions/${number}`, { method: "POST", body: JSON.stringify({ action }) }),
+  /** Pede que só esta conversa continue sozinha quando o limite do plano renovar (ADR 0106). */
+  askLimitResume: (id: string) => request<Task>(`/tasks/${id}/limit-resume`, { method: "PUT" }),
   /** Desmarca a volta sozinha depois do limite do plano (ADR 0106). */
   cancelLimitResume: (id: string) => request<Task>(`/tasks/${id}/limit-resume`, { method: "DELETE" }),
   /** Tira uma mensagem da fila da conversa sem enviá-la. */

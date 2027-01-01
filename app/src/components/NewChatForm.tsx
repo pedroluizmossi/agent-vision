@@ -13,7 +13,8 @@ import { ASSISTANT_CONVERSATION, ASSISTANT_FOLDER, ASSISTANT_LEVEL, ASSISTANT_LE
 import { profileInstruction, useOrchestrationProfiles } from "@/lib/orchestration";
 import { cx } from "@/lib/cx";
 import { clearDraft, useDraftState, useDropEmptyDraft } from "@/lib/drafts";
-import { useAgents, useChats, usePrefetchModels, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
+import { useAgents, useChats, usePrefetchModels, useProjectGit, useProjects, useSubmitTask, useTask, useTasks } from "@/lib/daemon";
+import { folderConflict } from "@/lib/delegate-modes";
 import { basename } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import { splitScreen } from "@/lib/screen-line";
@@ -24,7 +25,9 @@ import { useContextDraft } from "./ContextChips";
 import { LineAccount } from "./AccountPicker";
 import { ComposerLine, LineAutonomy, LineSelect } from "./ComposerLine";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys, useOpeningBot } from "./ComposerParts";
+import { FolderNotice } from "./delegate/FolderNotice";
 import { AgentFace } from "./TaskFace";
+import { WorkplaceLine } from "./WorkplaceLine";
 import { knownMode, OrchestrateMode, profileOf } from "./orchestration/OrchestrateMode";
 import { isRecipe, type Recipe, useStartRecipe } from "@/lib/recipes";
 import { validateRootSearch } from "@/router-search";
@@ -158,6 +161,17 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
     setAccount(null);
   };
   const autonomy = chosenAutonomy ?? project?.defaults?.autonomy ?? settings.autonomy;
+  // Onde ela trabalha. `null`: o padrão do projeto da pasta, senão a preferência do app. A branch vale para a pasta em que foi escolhida.
+  const [chosenIsolated, setIsolated] = useDraftState<boolean | null>(scope, "isolated", null);
+  const [chosenBase, setBase] = useDraftState<{ path: string; branch: string | null } | null>(scope, "base", null);
+  const placed = !own && !assistant && !recipe;
+  const git = useProjectGit(placed ? project?.id : undefined).data;
+  const isolated = placed && !!project && git !== null && (git === undefined || git.head != null)
+    && (coordinate ? chosenProfile?.isolated ?? true : chosenIsolated ?? project.defaults?.isolated ?? settings.chatIsolated);
+  const startBranch = isolated && chosenBase?.path === folder?.path ? chosenBase?.branch ?? null : null;
+  const tasks = useTasks(placed && !coordinate).data;
+  const busy = placed && !coordinate && folder
+    ? folderConflict([...(tasks ?? []), ...(recent ?? [])], { cwd: folder.path, fields: { autonomy, schedule: null, after: null }, isolated }) : null;
   // Os bots só importam ao escrever: pede ao daemon quando o formulário é usado, não ao
   // abrir a Home.
   const [engaged, setEngaged] = useState(false);
@@ -259,6 +273,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
       const task = await (own ? own.send(request) : submit.mutateAsync({
         ...request,
         chat: true,
+        ...(isolated ? { isolated: true, ...(startBranch ? { base_branch: startBranch } : {}) } : {}),
         // A autonomia quem decide é o daemon: só leitura até a aprovação do plano, completa depois.
         ...(coordinate ? { autonomy: "full", isolated: chosenProfile?.isolated ?? true, meta: { [ORCHESTRATION_ROLE]: DIRECT_ORCHESTRATION, ...(chosenProfile && { [ORCHESTRATION_PROFILE]: chosenProfile.id }) } } : {}),
       }));
@@ -391,6 +406,15 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
           placeholder={t("delegate.chooseProject")}
           onChange={setChosen}
         />}
+        {placed && project && git && folder && (!coordinate || isolated) && <WorkplaceLine
+          projectId={project.id}
+          git={git}
+          fixed={coordinate}
+          isolated={isolated}
+          onIsolatedChange={setIsolated}
+          base={startBranch}
+          onBaseChange={(branch) => setBase({ path: folder.path, branch })}
+        />}
         {!assistant && !coordinate && <LineAutonomy value={autonomy} onChange={setAutonomy} />}
         {assistant && assistantLevel && <LineSelect
           label={t("assistant.level.label")}
@@ -400,6 +424,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
           onChange={(next) => setLevel(next as AssistantLevel)}
         />}
       </ComposerLine>
+      {busy && <FolderNotice task={busy} onIsolate={git?.head ? () => setIsolated(true) : undefined} />}
       {assistant && assistantLevel && (
         <p className={cx("text-xs", assistantLevel === "full" ? "text-blocked" : "text-muted-fg")}>{t(`assistant.hint.${assistantLevel}`)}</p>
       )}

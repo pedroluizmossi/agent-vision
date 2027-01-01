@@ -375,9 +375,14 @@ impl Refs {
         let current = repo.head().ok().filter(|h| h.is_branch()).and_then(|h| h.shorthand().ok().map(str::to_owned));
         let mine = |name: &str| name == wt.branch || Some(name) == current.as_deref();
 
-        if let Ok(project) = Repository::open(&wt.repo)
-            && let Ok(target) = project.head()
-        {
+        // A branch de partida que só existe no remoto: a ponta dela lá é o tronco.
+        let mut remote_target = None;
+        let project = Repository::open(&wt.repo).ok();
+        let target = project.as_ref().and_then(|project| super::receiver(project, wt).ok()).map(|into| into.head);
+        if target.is_none() {
+            remote_target = wt.target.as_deref();
+        }
+        if let (Some(project), Some(target)) = (&project, target) {
             refs.shared.extend(target.target());
             let upstream = target.shorthand().ok()
                 .and_then(|name| project.find_branch(name, BranchType::Local).ok())
@@ -397,7 +402,7 @@ impl Refs {
             if mine(name) && !(main && kind == BranchType::Remote) || name.starts_with("av/") {
                 continue;
             }
-            if mine(name) {
+            if mine(name) || (kind == BranchType::Remote && Some(name) == remote_target) {
                 refs.shared.push(tip);
             } else if main {
                 refs.trunk.push(tip);
