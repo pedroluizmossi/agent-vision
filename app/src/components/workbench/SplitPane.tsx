@@ -7,7 +7,8 @@ import { AGENT_LABEL, type AgentKind } from "@/api";
 import { useProjects, useTask } from "@/lib/daemon";
 import { useLocalSession } from "@/lib/sessions";
 import { taskName } from "@/lib/task-name";
-import { useWorkbenchTabs, workbenchTabs } from "@/lib/workbench-tabs";
+import { tabIdentity, useWorkbenchTabs, workbenchTabs } from "@/lib/workbench-tabs";
+import { PaneZoomButton, ZoomPane } from "../ZoomPane";
 
 const ConversationScreen = lazy(() => import("@/components/ConversationScreen").then((m) => ({ default: m.ConversationScreen })));
 const ProjectView = lazy(() => import("@/components/ProjectView").then((m) => ({ default: m.ProjectView })));
@@ -74,6 +75,7 @@ export function WorkbenchSplitPane() {
         <Columns2Icon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
         <SplitTitle tabKey={tab.key} />
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          <PaneZoomButton id={tabIdentity(tab.key)} className="h-6" />
           <Button
             type="button"
             aria-label={t("tabs.focusMain")}
@@ -97,10 +99,12 @@ export function WorkbenchSplitPane() {
           </Button>
         </div>
       </header>
-      <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
-        <Suspense fallback={null}>
-          <SplitContent tabKey={tab.key} />
-        </Suspense>
+      <div className="min-h-0 min-w-0 flex-1">
+        <ZoomPane id={tabIdentity(tab.key)}>
+          <Suspense fallback={null}>
+            <SplitContent tabKey={tab.key} />
+          </Suspense>
+        </ZoomPane>
       </div>
     </section>
   );

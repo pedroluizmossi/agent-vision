@@ -79,7 +79,7 @@ export function tabKeyOf(href: string): string {
 }
 
 /** Chat e detalhe são duas telas da mesma tarefa. A última rota visitada define a tela da aba. */
-function identity(key: string): string {
+export function tabIdentity(key: string): string {
   return key.replace(/^\/chat\/([^/]+)$/, "/tasks/$1");
 }
 
@@ -160,7 +160,7 @@ function readTabs(raw: unknown, active: string | null, groups: readonly TabGroup
     const key = tabKeyOf(href);
     if (isEphemeral(key) || isPrimaryNavKey(key)) continue;
     const pinned = (item as { pinned?: unknown }).pinned === true;
-    const existing = out.find((tab) => identity(tab.key) === identity(key));
+    const existing = out.find((tab) => tabIdentity(tab.key) === tabIdentity(key));
     if (existing) {
       if (pinned) {
         existing.pinned = true;
@@ -244,8 +244,8 @@ function subscribe(listener: () => void) {
 function pushClosed(closed: readonly WorkbenchTab[], removed: WorkbenchTab[]): WorkbenchTab[] {
   const keep = removed.filter((t) => !isEphemeral(t.key));
   if (keep.length === 0) return [...closed];
-  const keys = new Set(keep.map((t) => identity(t.key)));
-  return [...closed.filter((t) => !keys.has(identity(t.key))), ...keep].slice(-MAX_CLOSED);
+  const keys = new Set(keep.map((t) => tabIdentity(t.key)));
+  return [...closed.filter((t) => !keys.has(tabIdentity(t.key))), ...keep].slice(-MAX_CLOSED);
 }
 
 /** A aba que assume quando a de `removedIndex` fecha: a seguinte ou a anterior, de preferência fora de um grupo recolhido. */
@@ -306,7 +306,7 @@ export const workbenchTabs = {
       commit({ ...s, activeKey: null });
       return;
     }
-    const index = s.tabs.findIndex((t) => identity(t.key) === identity(key));
+    const index = s.tabs.findIndex((t) => tabIdentity(t.key) === tabIdentity(key));
     if (index !== -1) {
       const existing = s.tabs[index]!;
       const nextSplit = s.splitKey === existing.key ? null : s.splitKey;
@@ -325,7 +325,7 @@ export const workbenchTabs = {
     const href = normalizeHref(rawHref);
     const key = tabKeyOf(href);
     const s = current();
-    if (s.activeKey !== from || s.tabs.some((t) => identity(t.key) === identity(key))) return;
+    if (s.activeKey !== from || s.tabs.some((t) => tabIdentity(t.key) === tabIdentity(key))) return;
     commit({ ...s, tabs: s.tabs.map((t) => (t.key === from ? { ...t, key, href } : t)), activeKey: key });
   },
 
@@ -512,7 +512,7 @@ export const workbenchTabs = {
     if (s.closed.length === 0) return null;
     const closed = [...s.closed];
     const last = closed.pop()!;
-    const existing = s.tabs.find((t) => identity(t.key) === identity(last.key));
+    const existing = s.tabs.find((t) => tabIdentity(t.key) === tabIdentity(last.key));
     if (existing) {
       commit({ ...s, activeKey: existing.key, splitKey: s.splitKey === existing.key ? null : s.splitKey, closed });
       return existing;

@@ -4,12 +4,27 @@ import { ChevronRightIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { createResizableController, Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { layoutStorage } from "@/lib/layout";
+import { usePaneZoom } from "@/lib/pane-zoom";
 import { TOOL_WINDOWS } from "@/lib/tool-windows";
 import type { PluginScreenEntry } from "./PluginWindows";
+import { PaneZoomButton, ZoomPane } from "./ZoomPane";
 
 /** A altura do cabeçalho, o que sobra de uma tela recolhida. */
 const HEADER = "30px";
 const panelId = (a: PluginScreenEntry) => `pw-${a.key.replace("/", "-")}`;
+
+const zoomIdOf = (a: PluginScreenEntry) => (a.native_browser ? null : `plugin:${a.key}`);
+
+/** Numa tela só, a porcentagem fica numa linha fina acima do corpo, e só fora de 100%; o corpo tem `key` e não remonta. */
+function SingleZoomLine({ id }: { id: string | null }) {
+  const zoom = usePaneZoom(id ?? "");
+  if (!id || zoom === 100) return null;
+  return (
+    <div className="flex shrink-0 items-center justify-end pe-1 py-0.5">
+      <PaneZoomButton id={id} className="h-6" />
+    </div>
+  );
+}
 
 /**
  * As telas de plugin abertas do mesmo lado, uma sobre a outra, com divisória. Cada uma fica sempre no mesmo lugar da árvore:
@@ -55,14 +70,18 @@ export function PluginStack({ id, screens, hide, render }: {
                     <ChevronRightIcon aria-hidden className={collapsed ? "size-3.5 shrink-0" : "size-3.5 shrink-0 rotate-90"} />
                     <span className="truncate">{a.label}</span>
                   </Button>
+                  <PaneZoomButton id={zoomIdOf(a)} />
                   <Button aria-label={t("toolWindow.closeScreen", { title: a.label })} title={t("toolWindow.closeScreen", { title: a.label })}
                     onClick={() => hide(a)} className="text-muted-fg size-6 shrink-0 border-transparent bg-transparent p-0 shadow-none">
                     <XIcon aria-hidden className="size-3.5" />
                   </Button>
                 </div>
               )}
+              {!many && <SingleZoomLine id={zoomIdOf(a)} />}
               {/* Recolhida, segue montada, mas fora do foco e da leitura. */}
-              <div key="body" id={`${panelId(a)}-body`} inert={many && collapsed} className="min-h-0 flex-1">{render(a)}</div>
+              <div key="body" id={`${panelId(a)}-body`} inert={many && collapsed} className="min-h-0 flex-1">
+                <ZoomPane id={zoomIdOf(a)}>{render(a)}</ZoomPane>
+              </div>
             </div>
           )} />,
       ])}

@@ -20,6 +20,7 @@ import { useShownConversation } from "@/lib/shown-conversation";
 import { ChatView } from "./ChatView";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, useAttachmentDraft } from "./ComposerParts";
 import { SystemHealth } from "./SystemHealth";
+import { PaneZoomButton, ZoomPane } from "./ZoomPane";
 import { ToolWindowMenu, useToolWindow } from "./workbench/ToolWindowMenu";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
@@ -87,6 +88,7 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
               <PlusIcon aria-hidden className="size-4" />
             </Button>
           )}
+          <PaneZoomButton id="tool:help" />
           <ToolWindowMenu id="help" />
           <Button className={ghost} aria-label={t("help.close")} title={t("help.close")} onClick={onClose}>
             <XIcon aria-hidden className="size-4" />
@@ -95,9 +97,11 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
       </header>
       {screen && <ScreenBar screen={screen} on={withScreen} onChange={setWithScreen} />}
       <div className="min-h-0 flex-1">
-        {conversation
-          ? <ChatView task={conversation} compact decorate={decorate} />
-          : <NewQuestion screen={withScreen ? screen : null} decorate={decorate} onStarted={setChatId} />}
+        <ZoomPane id="tool:help">
+          {conversation
+            ? <ChatView task={conversation} compact decorate={decorate} />
+            : <NewQuestion screen={withScreen ? screen : null} decorate={decorate} onStarted={setChatId} />}
+        </ZoomPane>
       </div>
     </section>
   );

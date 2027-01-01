@@ -109,6 +109,40 @@ function hostContext(theme: ReturnType<typeof readTheme>, locale: string, projec
 
 const displayModeOf = (panel: boolean, fullscreen: boolean) => (panel || fullscreen ? "fullscreen" : "inline");
 
+const ZOOM_KEYS: Readonly<Record<string, true>> = { "=": true, "+": true, "-": true, "0": true };
+const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const flag = (value: unknown): value is boolean => typeof value === "boolean";
+
+/** A mensagem vem de código não confiável: só passa o gesto de zoom bem formado, e o evento sintético segue para o `ZoomPane`. */
+function zoomWheelFrom(raw: unknown, frame: HTMLIFrameElement): WheelEvent | null {
+  if (!raw || typeof raw !== "object") return null;
+  const d = raw as Record<string, unknown>;
+  if (!finite(d.deltaX) || !finite(d.deltaY) || !finite(d.deltaMode)) return null;
+  if (!flag(d.ctrlKey) || !flag(d.metaKey) || !flag(d.shiftKey) || !flag(d.altKey)) return null;
+  if (!d.ctrlKey && !d.metaKey) return null;
+  const rect = frame.getBoundingClientRect();
+  return new WheelEvent("wheel", {
+    deltaX: d.deltaX, deltaY: d.deltaY, deltaMode: d.deltaMode,
+    ctrlKey: d.ctrlKey, metaKey: d.metaKey, shiftKey: d.shiftKey, altKey: d.altKey,
+    clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2,
+    bubbles: true, cancelable: true,
+  });
+}
+
+function zoomKeyFrom(raw: unknown): KeyboardEvent | null {
+  if (!raw || typeof raw !== "object") return null;
+  const d = raw as Record<string, unknown>;
+  if (typeof d.key !== "string" || ZOOM_KEYS[d.key] !== true) return null;
+  if (typeof d.code !== "string" || d.code.length > 32) return null;
+  if (!flag(d.ctrlKey) || !flag(d.metaKey) || !flag(d.shiftKey)) return null;
+  if (!d.ctrlKey && !d.metaKey) return null;
+  return new KeyboardEvent("keydown", {
+    key: d.key, code: d.code,
+    ctrlKey: d.ctrlKey, metaKey: d.metaKey, shiftKey: d.shiftKey,
+    bubbles: true, cancelable: true,
+  });
+}
+
 /** O texto de um `ui/message`: `content` em lista, como na especificação, ou um bloco só. */
 function messageText(params: Record<string, unknown>): string {
   if (typeof params.text === "string") return params.text.trim();
@@ -356,13 +390,14 @@ export function McpAppHost({
   // Ponte JSON-RPC MCP Apps (iframe ↔ host)
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
-      const win = frameRef.current?.contentWindow;
-      if (!win || event.source !== win) return;
+      const el = frameRef.current;
+      const win = el?.contentWindow;
+      if (!el || !win || event.source !== win) return;
       const data = event.data as Record<string, unknown> | null;
       if (!data || typeof data !== "object") return;
 
       // Mensagens de ciclo de vida da casca isolada
-      const frame = data.__av_mcp_frame as { ready?: boolean; mounted?: boolean; error?: string } | undefined;
+      const frame = data.__av_mcp_frame as { ready?: boolean; mounted?: boolean; error?: string; zoomWheel?: unknown; zoomKey?: unknown } | undefined;
       if (frame) {
         if (frame.ready) {
           setBoot((n) => n + 1);
@@ -375,6 +410,15 @@ export function McpAppHost({
         if (frame.mounted) setMounted(true);
         // O navegador avisa assim que uma medida ficou para o quadro seguinte, ao arrastar uma divisória: não é erro do app.
         if (typeof frame.error === "string" && !frame.error.startsWith("ResizeObserver loop")) setFrameError(frame.error.slice(0, 300));
+        // A casca manda o gesto de zoom que o plugin não tratou; o evento sobe até o `ZoomPane` em volta.
+        if (frame.zoomWheel !== undefined) {
+          const wheel = zoomWheelFrom(frame.zoomWheel, el);
+          if (wheel) el.dispatchEvent(wheel);
+        }
+        if (frame.zoomKey !== undefined && document.activeElement === el) {
+          const key = zoomKeyFrom(frame.zoomKey);
+          if (key) el.dispatchEvent(key);
+        }
         return;
       }
 

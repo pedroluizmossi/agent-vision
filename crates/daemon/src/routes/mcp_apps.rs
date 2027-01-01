@@ -199,6 +199,7 @@ mod tests {
         assert!(APP_FRAME_CSP.contains("default-src 'none'"));
         assert!(FRAME.contains("nonce=\"NONCE\"") && FRAME.contains("RTCPeerConnection"));
         assert!(!FRAME.contains("http"));
+        assert!(FRAME.contains("zoomWheel") && FRAME.contains("zoomKey"));
         let (scripts, _) = APP_FRAME_CSP.split_once("style-src").unwrap();
         assert!(!scripts.contains("blob:") && !scripts.contains("unsafe-inline"), "um quadro criado pelo app rodaria script com WebRTC");
     }

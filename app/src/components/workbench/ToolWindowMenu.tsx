@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { EllipsisVerticalIcon } from "lucide-react";
 import { Menu, MenuContextTrigger, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import type { PlaceScreen } from "../PluginWindows";
+import { PaneZoomButton } from "../ZoomPane";
 import { cx } from "@/lib/cx";
 import { ANCHORS, TOOL_WINDOWS, isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
 
@@ -36,7 +37,9 @@ export function ToolWindowMenu({ id: given, className, children, extra, place }:
   const title = t(spec.title);
   const floating = window.mode === "floating";
   const maximized = layout.maximized === id;
-  return (
+  return <>
+    {/* No cabeçalho da janela, e não no botão da faixa. */}
+    {!children && <PaneZoomButton />}
     <Menu>
       <MenuContextTrigger className="contents" aria-label={t("toolWindow.options", { title })}>
         {children ?? <MenuTrigger
@@ -79,5 +82,5 @@ export function ToolWindowMenu({ id: given, className, children, extra, place }:
         <MenuItem onSelect={() => toolWindows.hide(id)} disabled={!isVisible(layout, id)}>{t("toolWindow.hide")}</MenuItem>
       </MenuContent>
     </Menu>
-  );
+  </>;
 }

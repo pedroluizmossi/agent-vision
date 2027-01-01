@@ -737,7 +737,7 @@ O resto são ações sobre o banco e o disco (apagar tarefas antigas, exportar e
 ## Outras preferências guardadas no navegador
 
 Fora da janela Configurações, o app lembra escolhas de tela em chaves `av.*` do `localStorage`:
-`av.layout.*` (tamanhos e janelas), `av.board`, `av.boardView`, `av.boardPlan`, `av.boardWork`, `av.sidebar`, `av.taskView`, `av.taskTable`, `av.usage`, `av.commsLayout`,
+`av.layout.*` (tamanhos e janelas), `av.zoom` (o tamanho de cada tela e janela), `av.board`, `av.boardView`, `av.boardPlan`, `av.boardWork`, `av.sidebar`, `av.taskView`, `av.taskTable`, `av.usage`, `av.commsLayout`,
 `av.live.*`, `av.services.list`, `av.services.suggestions`, `av.workItems`, `av.dnd`, `av.workspace`, `av.drafts`, `av.setup` (o
 assistente de configuração e o guia Primeiros passos) e
 `av.delegateDraft`. Cada uma está descrita no guia da tela correspondente. Ver

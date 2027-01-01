@@ -304,6 +304,7 @@ chaves com o prefixo `av.`:
 | `lib/user-settings.ts` | `av.settings` | As preferências de **Configurações** (idioma, tema, autonomia padrão, notificações, atalhos...). O agent, o modelo e a conta padrão ficam no daemon (`run_defaults`); os que uma versão antiga deixou aqui vão para lá na abertura. Ver [Configurações do app](../referencia/configuracoes-do-app.md). |
 | `lib/package-themes.ts` | `av.theme` | As cores do tema da [Loja](../guias/app/loja.md) em uso, para ele entrar antes da primeira pintura. Quem manda é a lista de pacotes do daemon: sem o tema lá, a chave some. |
 | `lib/layout.ts` | `av.layout.*` | Tamanhos dos painéis, detalhes da sessão e blocos da visão geral. |
+| `lib/pane-zoom.ts` | `av.zoom` | O tamanho de cada tela e janela, de 50% a 300%, guardado por tela ou janela. |
 | `lib/opening-lines.ts` | `av.opening` | Só no app desktop: a posição e as bordas do cabeçalho, das faixas e dos painéis, para as linhas deles se desenharem na próxima abertura. |
 | `lib/slash-commands.ts` | `av.commands.recent` | Os últimos comandos escolhidos no menu `/`, por CLI. |
 | `lib/dismissed-attention.ts` | `av.attention.dismissed` | O que você dispensou de **Sua atenção** e de **Aguardando você**, com o estado de cada item na hora. |

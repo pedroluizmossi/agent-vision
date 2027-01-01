@@ -108,6 +108,8 @@ O resultado da ação abre um painel com texto simples e blocos opcionais. O obj
 
 A localização `screen` registra uma tela na paleta e na rota `/plugins/$pluginId/$screenId`. O app pede `screen:true` e o daemon chama `ui/render`, que devolve o mesmo formato do painel. A leitura pode se repetir, portanto o plugin deve renderizar sem efeitos colaterais.
 
+`Ctrl` + rodinha e `Ctrl+=`, `Ctrl+-` e `Ctrl+0` não tratados pelo plugin mudam o tamanho da tela dele; o plugin que chama `preventDefault()` nesses eventos continua com o próprio zoom, como o Excalidraw.
+
 O autor pode sugerir ações no manifesto. Ao ligar, o diálogo de aprovação (e o `av plugin enable`) já libera as que o usuário deixar marcadas; depois, ele pode copiá-las para o rascunho e revisar antes de conceder. Só as ações da política aprovada aparecem no app. Um exemplo de declaração é
 
 ```toml

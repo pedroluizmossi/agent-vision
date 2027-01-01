@@ -122,6 +122,18 @@ body { background: var(--ui-background, #fff); color: var(--ui-foreground, #111)
           (0, eval)(s.text);
         }
       }
+      // Registrados depois dos scripts do plugin: um ouvinte dele em `window` roda antes, e o `preventDefault()` dele vale no despacho.
+      const zoomKeys = ["=", "+", "-", "0"];
+      window.addEventListener("wheel", (event) => {
+        if (!(event.ctrlKey || event.metaKey) || event.defaultPrevented) return;
+        event.preventDefault();
+        host.postMessage({ __av_mcp_frame: { zoomWheel: { deltaX: event.deltaX, deltaY: event.deltaY, deltaMode: event.deltaMode, ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey, altKey: event.altKey } } }, "*");
+      }, { passive: false });
+      window.addEventListener("keydown", (event) => {
+        if (!(event.ctrlKey || event.metaKey) || event.altKey || event.defaultPrevented || !zoomKeys.includes(event.key)) return;
+        event.preventDefault();
+        host.postMessage({ __av_mcp_frame: { zoomKey: { key: event.key, code: event.code, ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey } } }, "*");
+      });
       host.postMessage({ __av_mcp_frame: { mounted: true } }, "*");
     } catch (error) {
       host.postMessage({ __av_mcp_frame: { error: String(error).slice(0, 300) } }, "*");

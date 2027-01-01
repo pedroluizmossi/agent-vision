@@ -7,6 +7,7 @@ import { Button } from "@ui-sdk/react/button";
 import { entryPreview, type IndexEntry } from "@/lib/conversation-index";
 import { cx } from "@/lib/cx";
 import { dateTimeShort } from "@/lib/format";
+import { scaleOf } from "@/lib/scale";
 import { STATUS_BG, StatusDot } from "./StatusBadge";
 import { PlainButton } from "@/components/PlainButton";
 
@@ -189,7 +190,7 @@ function usePeek() {
     // De uma linha para a outra a prévia troca na hora; o pequeno prazo para sumir cobre o vão entre elas.
     timer.current = setTimeout(() => setPeek(() => {
       const root = row?.closest("nav");
-      return entry && row && root ? { key: entry.key, top: row.getBoundingClientRect().top - root.getBoundingClientRect().top } : null;
+      return entry && row && root ? { key: entry.key, top: (row.getBoundingClientRect().top - root.getBoundingClientRect().top) / scaleOf(root) } : null;
     }), entry && !peek ? PEEK_DELAY : entry ? 0 : FADE);
   }, [peek]);
   const hide = useCallback(() => { clearTimeout(timer.current); setPeek(null); }, []);

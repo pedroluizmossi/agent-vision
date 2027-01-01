@@ -1619,6 +1619,11 @@ pre code {
   max-width: calc(100cqi / var(--av-file-zoom, 1) - 3rem);
   translate: -50%;
 }
+/* O tamanho de uma tela ou janela (`ZoomPane`). Diagramas interativos, arquivos abertos, editores e terminais medem o ponteiro por
+   conta própria e têm o zoom deles: aqui voltam a 100%. */
+[data-zoom-pane] :is(.react-flow, .av-own-zoom, .monaco-editor):not(:is(.react-flow, .av-own-zoom) *) {
+  zoom: calc(1 / var(--av-pane-zoom, 1));
+}
 /* Nos vidros o `--ui-background` é translúcido; a tela cheia precisa cobrir o app (`--av-pane` é o tom cheio). */
 [data-streamdown="mermaid-fullscreen"], [data-streamdown="table-fullscreen"] {
   background: var(--av-pane, var(--ui-background));

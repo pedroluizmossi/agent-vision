@@ -36,10 +36,14 @@ import { NewChatForm, useFolders } from "./NewChatForm";
 import { TerminalMenu, terminalActions } from "./menus/TerminalMenu";
 import { TerminalScreen } from "./TerminalView";
 import { TAB_BAR_CLASS, TAB_BUTTON_CLASS, TAB_CLOSE_CLASS, TAB_WRAP_CLASS, middleClickClose, wheelSideways } from "./TabStrip";
+import { PaneZoomButton, ZoomPane } from "./ZoomPane";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
 import { PlainButton } from "@/components/PlainButton";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
+
+/** A conversa daqui tem o tamanho dela, e não o da mesma conversa na tela. */
+const zoomIdOf = (tab: PanelTab) => `panel:${(tab.kind === "chat" ? tab.taskId : tab.terminalId) ?? tab.id}`;
 
 /** O nome do chat (ou a primeira linha do pedido), curto, para o nome da aba e a lista de chats. */
 export function chatTitle(task: Pick<Task, "prompt" | "title">): string {
@@ -148,6 +152,7 @@ export function BottomPanel() {
             </div>
           )}
           <div className="ms-auto flex shrink-0 items-center gap-1">
+            {active && <PaneZoomButton id={zoomIdOf(active)} />}
             <NewMenu />
             <Button
               aria-label={t(state.maximized ? "panel.restore" : "panel.maximize")}
@@ -169,7 +174,9 @@ export function BottomPanel() {
           state.tabs.map((tab) => (
             // Terminais continuam montados ao trocar de aba: a tela não pisca nem reenvia o scrollback.
             <TabsPanel key={tab.id} value={tab.id} keepMounted={tab.kind === "terminal"} className="min-h-0 flex-1 p-0">
-              {tab.kind === "terminal" ? <TerminalTab tabId={tab.id} terminalId={tab.terminalId} /> : <ChatTab tab={tab} />}
+              <ZoomPane id={zoomIdOf(tab)}>
+                {tab.kind === "terminal" ? <TerminalTab tabId={tab.id} terminalId={tab.terminalId} /> : <ChatTab tab={tab} />}
+              </ZoomPane>
             </TabsPanel>
           ))
         )}

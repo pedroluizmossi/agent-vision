@@ -1,5 +1,9 @@
 import { setPanelFolder, usePanelFolder } from "@/lib/panel-folder";
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
+import "@/lib/app-actions";
+import { configureShortcuts, useShortcutDispatcher } from "@/lib/actions";
+import { reloadPaneZoom } from "@/lib/pane-zoom";
+import { ZoomPane } from "./components/ZoomPane";
 import i18n from "@/lib/i18n";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { act } from "react";
@@ -8,6 +12,11 @@ import { api } from "./api";
 import { McpAppHost } from "./components/mcp-apps/McpAppHost";
 import * as links from "./lib/links";
 import { McpAppConversation, publishMcpAppToolResult, registerActiveCompose, type McpAppControlRef } from "./lib/mcp-apps";
+
+function Shortcuts() {
+  useShortcutDispatcher();
+  return null;
+}
 
 function renderWithProviders(ui: React.ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -36,6 +45,7 @@ describe("McpAppHost", () => {
   await i18n.changeLanguage("pt-BR");
     vi.restoreAllMocks();
   });
+  afterEach(() => configureShortcuts({ keymap: {}, enabled: true }));
 
   it("monta iframe isolado sem allow-same-origin e carrega recurso ui://", async () => {
     const resourceSpy = vi.spyOn(api, "mcpAppResource").mockResolvedValue({
@@ -370,6 +380,69 @@ describe("McpAppHost", () => {
     expect(app.results()).toHaveLength(2);
     app.rerender(result(2));
     expect(app.results()).toHaveLength(2);
+  });
+
+  it("a casca manda o zoom para a área em volta, e só o gesto bem formado passa", async () => {
+    configureShortcuts({ keymap: {}, enabled: true });
+    localStorage.removeItem("av.zoom");
+    act(reloadPaneZoom);
+    const app = await mounted(() => (
+      <>
+        <Shortcuts />
+        <ZoomPane id="plugin:a/tela">
+          <McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" />
+        </ZoomPane>
+      </>
+    ));
+    const pane = app.frame.closest<HTMLElement>("[data-zoom-pane]")!;
+    const zoom = () => pane.style.getPropertyValue("--av-pane-zoom") || "1";
+    vi.spyOn(app.frame, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 20, 100, 60));
+    vi.spyOn(document, "elementFromPoint").mockReturnValue(app.frame);
+    const wheelEvents: WheelEvent[] = [];
+    const recordWheel = (event: Event) => { wheelEvents.push(event as WheelEvent); };
+    window.addEventListener("wheel", recordWheel, true);
+    const see = (payload: object, source: unknown = app.frame.contentWindow) => app.post({ __av_mcp_frame: payload }, source);
+    const wheel = (more: Record<string, unknown> = {}) => ({ deltaX: 0, deltaY: -100, deltaMode: 0, ctrlKey: true, metaKey: false, shiftKey: false, altKey: false, ...more });
+    const key = (more: Record<string, unknown> = {}) => ({ key: "=", code: "Equal", ctrlKey: true, metaKey: false, shiftKey: false, ...more });
+
+    for (const bad of [
+      { zoomWheel: null },
+      { zoomWheel: { ...wheel(), deltaX: "0" } },
+      { zoomWheel: { ...wheel(), deltaY: Number.NaN } },
+      { zoomWheel: { ...wheel(), deltaMode: Number.POSITIVE_INFINITY } },
+      { zoomWheel: { ...wheel(), altKey: undefined } },
+      { zoomWheel: { ...wheel(), ctrlKey: false, metaKey: false } },
+      { zoomKey: { ...key(), key: "a" } },
+      { zoomKey: { ...key(), code: 7 } },
+      { zoomKey: { ...key(), shiftKey: undefined } },
+      { zoomKey: { ...key(), ctrlKey: false, metaKey: false } },
+      { outro: true },
+    ]) see(bad);
+    see({ zoomWheel: wheel() }, window);
+    see({ zoomWheel: wheel() }, { postMessage: vi.fn() });
+    expect(zoom()).toBe("1");
+    expect(wheelEvents).toHaveLength(0);
+
+    see({ zoomWheel: wheel() });
+    expect(zoom()).toBe("1.1");
+    expect(wheelEvents).toHaveLength(1);
+    const event = wheelEvents[0]!;
+    expect([event.clientX, event.clientY, event.bubbles, event.cancelable]).toEqual([60, 50, true, true]);
+    window.removeEventListener("wheel", recordWheel, true);
+    expect(screen.getByTitle("App")).toBe(app.frame);
+
+    const focus = vi.spyOn(document, "activeElement", "get");
+    focus.mockReturnValue(document.body);
+    see({ zoomKey: key() });
+    expect(zoom()).toBe("1.1");
+    focus.mockReturnValue(app.frame);
+    see({ zoomKey: key() });
+    expect(zoom()).toBe("1.2");
+    see({ zoomWheel: wheel({ ctrlKey: false, metaKey: true, deltaY: 100 }) });
+    expect(zoom()).toBe("1.1");
+    expect(screen.getByTitle("App")).toBe(app.frame);
+    focus.mockRestore();
+    act(() => { localStorage.removeItem("av.zoom"); reloadPaneZoom(); });
   });
 
   it("antes de sair, o app é avisado, e a resposta dele libera na hora", async () => {
