@@ -24,7 +24,7 @@ Parada, a barra de endereço destaca o site. Clique nela para ver e editar o end
 No app desktop, os links da conversa, dos PRs e dos itens, e as portas dos serviços, abrem numa aba sua do Navegador, e o painel aparece. Se
 você já tem uma aba nesse endereço, ela volta à frente. A confirmação dos links escritos por um agent continua.
 
-- **Ctrl + clique** abre no navegador do sistema.
+- **Ctrl + clique** abre no navegador do sistema. Na confirmação de um link da conversa, **Abrir fora do app** faz o mesmo.
 - Em **Configurações → Ferramentas → Navegador**, **Abrir links no Navegador** aceita **Todos**, **Só desta máquina** (as portas dos
   serviços e outros endereços `localhost`) ou **Nenhum**. Com **Nenhum**, é o **Ctrl + clique** que abre aqui.
 
