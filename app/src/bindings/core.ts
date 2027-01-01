@@ -3709,7 +3709,8 @@ api_equivalent_usd: number | null, plan: string | null, messages: number, tool_c
 export type SettingChange = { setting: TurnSetting, from: string | null, to: string | null, };
 
 /**
- * Um projeto liberado, como o central o vê: sem o caminho.
+ * Um projeto liberado, como o central o vê no catálogo. O caminho não vai aqui, e nenhum pedido o leva; o central só o recebe nas tarefas
+ * que pediu (a pasta do projeto e a da worktree), e para encurtar os caminhos da conversa.
  */
 export type SharedProject = { id: string, name: string, 
 /**

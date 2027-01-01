@@ -82,7 +82,8 @@ pub struct ProjectGrant {
     pub full: bool,
 }
 
-/// Um projeto liberado, como o central o vê: sem o caminho.
+/// Um projeto liberado, como o central o vê no catálogo. O caminho não vai aqui, e nenhum pedido o leva; o central só o recebe nas tarefas
+/// que pediu (a pasta do projeto e a da worktree), e para encurtar os caminhos da conversa.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct SharedProject {
@@ -334,6 +335,9 @@ pub struct TaskReply {
     /// O id da tarefa na máquina: depois de apagada, só ele volta.
     pub task_id: Uuid,
     pub task: Option<Task>,
+    /// A revisão de `task` ([`SyncedTask::rev`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rev: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -367,9 +371,13 @@ pub struct SyncReply {
 pub struct SyncedTask {
     pub task_id: Uuid,
     pub client_ref: Uuid,
-    /// `None`: apagada na máquina.
+    /// `null`: apagada na máquina. O campo sempre vai: a ausência dele não quer dizer isso.
     pub task: Option<Task>,
     pub last_seq: u64,
+    /// Cresce a cada mudança da tarefa, e diz qual de duas respostas é a mais nova. Só se compara dentro da mesma geração da máquina: um
+    /// backup restaurado recomeça a conta.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rev: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

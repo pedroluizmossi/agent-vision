@@ -13,6 +13,7 @@ use crate::integrations::Integrations;
 use crate::providers::{self, Capability, Providers};
 use crate::model::{BusMessage, EventKind, MergedPull, OpenWorktree, Project, Task, TaskEvent, TaskStatus, TaskWorktree, WorktreeCheck, WorktreeReport, WorktreeState};
 
+use super::remote_inbox::Allowed;
 use super::{Manager, ManagerError, ProjectRepoStatus, Result, blocking, blocking_op};
 use crate::paths::expand_home;
 
@@ -233,6 +234,11 @@ impl Manager {
 
     /// Leva o trabalho da tarefa para a branch escolhida no envio, ou a atual do projeto, e remove a worktree.
     pub async fn merge_worktree(&self, id: Uuid) -> Result<Task> {
+        self.merge_worktree_if(id, super::remote_inbox::always()).await
+    }
+
+    /// [`Manager::merge_worktree`], se `allowed` ainda deixar logo antes de o projeto mudar.
+    pub(super) async fn merge_worktree_if(&self, id: Uuid, allowed: Allowed) -> Result<Task> {
         if self.inner.task_gate.get().is_some() {
             let manager = self.clone();
             blocking_op(move || manager.check_gate(&manager.get_task(id)?.spec, None, Some(id))).await?;
@@ -249,6 +255,7 @@ impl Manager {
                 Some(key) => git::unchanged(&wt, key)?,
                 None => None,
             };
+            allowed().map_err(|e| git::GitError::Invalid(e.to_string()))?;
             let commit = match unchanged {
                 Some(start) => start,
                 None => git::merge_checked(&wt, &summary, expected.as_deref())?,
@@ -278,8 +285,17 @@ impl Manager {
     /// Joga fora a worktree e a branch da tarefa. A entrega sem mudanças de um plano isolado, que o merge aceitaria,
     /// encerra como integrada: não há trabalho a perder, e a descartada prenderia o item do plano.
     pub async fn discard_worktree(&self, id: Uuid) -> Result<Task> {
+        self.discard_worktree_if(id, super::remote_inbox::always()).await
+    }
+
+    /// [`Manager::discard_worktree`], se `allowed` ainda deixar com a worktree já ocupada.
+    pub(super) async fn discard_worktree_if(&self, id: Uuid, allowed: Allowed) -> Result<Task> {
         let manager = self.clone();
-        self.with_worktree(id, move |task, wt| Ok(manager.discarded(task, wt))).await
+        self.with_worktree(id, move |task, wt| {
+            allowed().map_err(|e| git::GitError::Invalid(e.to_string()))?;
+            Ok(manager.discarded(task, wt))
+        })
+        .await
     }
 
     /// O corpo de [`Self::discard_worktree`], com a worktree já ocupada.

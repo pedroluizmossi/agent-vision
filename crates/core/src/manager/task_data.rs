@@ -165,9 +165,16 @@ impl Manager {
 
     /// Apaga uma tarefa parada, as subtarefas dela e todo o histórico.
     pub fn delete_task(&self, id: Uuid) -> Result<()> {
+        self.delete_task_if(id, &|_| Ok(()))
+    }
+
+    /// [`Manager::delete_task`], se `allowed` deixar. Ele recebe se há uma worktree aberta, que sai com o trabalho que só existe nela: é
+    /// perguntado pela árvore inteira antes de qualquer perda, e de novo em cada tarefa.
+    pub(super) fn delete_task_if(&self, id: Uuid, allowed: &dyn Fn(bool) -> Result<()>) -> Result<()> {
         let task = self.get_task(id)?;
         let mut doomed = self.descendants(&task)?;
         doomed.push(task);
+        allowed(doomed.iter().any(Task::has_open_worktree))?;
         {
             if let Some(busy) = doomed.iter().find(|t| !t.status.is_idle() || self.engaged(t.id)) {
                 return Err(ManagerError::Busy(busy.id));
@@ -185,6 +192,7 @@ impl Manager {
                 return Err(ManagerError::Busy(task.id));
             }
             self.check_no_reviewer(&task)?;
+            allowed(task.has_open_worktree())?;
             self.close_live(task.id, super::live::Close::Deleted);
             // O que não foi mesclado vai embora junto com a tarefa.
             if let Some(wt) = task.worktree.as_ref().filter(|w| w.state == WorktreeState::Active || w.cleanup_pending) {

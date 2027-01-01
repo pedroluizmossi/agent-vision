@@ -117,6 +117,23 @@ impl Machine {
         std::fs::read_to_string(self.dir.path().join("prompts")).unwrap_or_default().lines().count()
     }
 
+    /// As liberações saem quando `when` acontece em `remote_inbox_actions`, no meio da ação.
+    fn revoke_on(&self, when: &str) {
+        self.sql(&format!("CREATE TRIGGER revoga AFTER {when} ON remote_inbox_actions BEGIN DELETE FROM machine_grants; END;"));
+    }
+
+    fn worktree(&self, task: &Task) -> PathBuf {
+        PathBuf::from(&task.worktree.as_ref().unwrap().path)
+    }
+
+    /// Uma tarefa em revisão, com `NOTAS.md` só na worktree dela.
+    async fn review(&self) -> Task {
+        let id = self.created(RemoteSpec { isolated: true, autonomy: Autonomy::Full, ..self.spec("escreve") }).await;
+        let task = self.settled(id).await;
+        assert_eq!(task.status, TaskStatus::Review);
+        task
+    }
+
     /// Outra conexão no mesmo banco.
     fn sql(&self, sql: &str) {
         let db = rusqlite::Connection::open(self.dir.path().join("av.db")).unwrap();
@@ -480,6 +497,132 @@ async fn sem_a_conversa_a_mensagem_do_central_fica_na_fila_e_a_daqui_sai() {
     assert!(ended.summary.unwrap().contains("mensagens do central"));
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_revogacao_no_meio_da_publicacao_nao_publica() {
+    let m = Machine::new(&ALL, true);
+    m.go();
+    let fake = provider::Fake::new();
+    m.mgr.providers().set_host(Arc::new(fake.clone()));
+    let task = m.review().await;
+    for branch in [&task.worktree.as_ref().unwrap().branch, &av_core::task_pull::branch_name(&task)] {
+        fake.respond(&format!("pulls/find {branch}"), json!({ "pulls": [] }));
+    }
+    fake.respond("pulls/publish", json!({ "number": 7, "commit": "a".repeat(40), "url": "https://github.com/acme/app/pull/7" }));
+    fake.slow(Duration::from_millis(300));
+    let publish = RemoteAction::Publish { rebuild: false, title: Some("Nome".into()), body: None };
+    let (id, calls) = (Uuid::new_v4(), |what: &str| fake.calls().iter().filter(|call| call.starts_with(what)).count());
+    let during = async |what: &str, revoke: &dyn Fn()| {
+        let asked = m.act(task.id, id, publish.clone());
+        let revoked = async {
+            while calls(what) == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            revoke();
+        };
+        tokio::join!(asked, revoked).0
+    };
+
+    // Durante a consulta: só a permissão de publicar, e depois o projeto inteiro.
+    let keep = [RemotePermission::Talk, RemotePermission::Worktree];
+    assert_eq!(code_of(during("pulls/find", &|| m.share(&keep, true)).await), code::DENIED);
+    m.share(&ALL, true);
+    fake.clear_calls();
+    assert_eq!(code_of(during("pulls/find", &|| drop(m.mgr.remove_machine_grant(m.project))).await), code::DENIED);
+    assert_eq!(calls("pulls/publish"), 0);
+    assert!(m.mgr.get_task(task.id).unwrap().pull.is_none());
+
+    // Com o pedido de publicar já no provedor: saiu, fica registrado, e a resposta não leva a tarefa.
+    m.share(&ALL, true);
+    let late = during("pulls/publish", &|| drop(m.mgr.remove_machine_grant(m.project))).await.unwrap_err();
+    assert!(late.code == code::DENIED && late.message.contains("foi feita"), "{late}");
+    assert_eq!(m.mgr.get_task(task.id).unwrap().pull.unwrap().number, 7);
+    m.share(&ALL, true);
+    assert_eq!(m.act(task.id, id, publish.clone()).await.unwrap().task.unwrap().pull.unwrap().number, 7);
+    assert_eq!(calls("pulls/publish"), 1, "a mesma referência não publica de novo");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_revogacao_entre_o_pedido_e_o_efeito_nao_mescla_nem_descarta_nem_apaga() {
+    let m = Machine::new(&ALL, true);
+    m.go();
+    let task = m.review().await;
+    let merged = m.dir.path().join("projeto/NOTAS.md");
+    for action in [RemoteAction::Merge, RemoteAction::Discard, RemoteAction::Delete] {
+        m.revoke_on("INSERT");
+        assert_eq!(code_of(m.act(task.id, Uuid::new_v4(), action.clone()).await), code::DENIED, "{action:?}");
+        m.sql("DROP TRIGGER revoga;");
+        assert!(m.worktree(&task).join("NOTAS.md").is_file() && !merged.exists(), "{action:?}");
+        assert_eq!(m.mgr.get_task(task.id).unwrap().worktree.unwrap().state, WorktreeState::Active);
+        m.share(&ALL, true);
+    }
+
+    // Depois do efeito: ele fica, e a resposta não leva a tarefa.
+    m.revoke_on("UPDATE");
+    let id = Uuid::new_v4();
+    let late = m.act(task.id, id, RemoteAction::Merge).await.unwrap_err();
+    m.sql("DROP TRIGGER revoga;");
+    assert!(late.code == code::DENIED && late.message.contains("foi feita") && merged.is_file(), "{late}");
+    m.share(&ALL, true);
+    let now = m.act(task.id, id, RemoteAction::Merge).await.unwrap().task.unwrap();
+    assert_eq!(now.worktree.unwrap().state, WorktreeState::Merged);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_criacao_ja_aceita_com_o_projeto_fechado_diz_que_foi_aceita() {
+    let m = Machine::new(&[], false);
+    m.go();
+    // A liberação sai na transação em que a tarefa nasce.
+    m.sql("CREATE TRIGGER revoga AFTER INSERT ON task_changes BEGIN DELETE FROM machine_grants; END;");
+    let id = Uuid::new_v4();
+    let first = m.create(id, m.spec("oi")).await.unwrap_err();
+    m.sql("DROP TRIGGER revoga;");
+    let again = m.create(id, m.spec("oi")).await.unwrap_err();
+    for refusal in [first, again] {
+        assert!(refusal.code == code::DENIED && refusal.message.contains("já tinha aceitado"), "{refusal}");
+    }
+    let hidden = m.sync(None);
+    assert!(hidden.tasks.is_empty() && hidden.withheld.len() == 1);
+    m.share(&[], false);
+    let back = m.sync(Some(&hidden.cursor));
+    assert_eq!(back.tasks.iter().map(|t| (t.client_ref, t.task.is_some())).collect::<Vec<_>>(), [(id, true)], "liberado de novo, ela vem sozinha");
+    m.create(id, m.spec("oi")).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn apagar_com_worktree_aberta_pede_a_permissao_dela() {
+    let m = Machine::new(&[RemotePermission::Talk], true);
+    m.go();
+    m.mgr.enable_orchestration("http://127.0.0.1:1/mcp");
+    let task = m.review().await;
+    // Uma raiz sem worktree, com a de uma subtarefa.
+    m.hold();
+    let root = m.created(RemoteSpec { autonomy: Autonomy::Full, ..m.spec("espera") }).await;
+    m.until(root, "a sessão", |t| t.session_id.is_some()).await;
+    let request = av_core::Delegation {
+        preset: None, agent: Some(AgentKind::ClaudeCode), prompt: "escreve".into(), role: None, model: None, effort: None,
+        autonomy: Some(Autonomy::Full), isolated: Some(true), work_item: None, review: None,
+    };
+    let child = m.mgr.delegate(root, request).unwrap().id;
+    let child = m.settled(child).await;
+    m.go();
+    m.until(root, "o fim", |t| t.status.is_settled()).await;
+    for (asked, holder) in [(task.id, &task), (root, &child)] {
+        let refusal = m.act(asked, Uuid::new_v4(), RemoteAction::Delete).await.unwrap_err();
+        assert!(refusal.code == code::DENIED && refusal.message.contains("worktree aberta"), "{refusal}");
+        assert!(m.worktree(holder).join("NOTAS.md").is_file() && m.mgr.get_task(asked).is_ok() && m.mgr.get_task(holder.id).is_ok());
+    }
+    m.share(&[RemotePermission::Worktree], true);
+    for (asked, holder) in [(task.id, &task), (root, &child)] {
+        m.act(asked, Uuid::new_v4(), RemoteAction::Delete).await.unwrap();
+        assert!(!m.worktree(holder).exists() && m.mgr.get_task(asked).is_err());
+    }
+    // Sem worktree, apagar continua vindo com a liberação.
+    m.share(&[], false);
+    let plain = m.created(m.spec("oi")).await;
+    m.settled(plain).await;
+    m.act(plain, Uuid::new_v4(), RemoteAction::Delete).await.unwrap();
+}
+
 // ---------------------------------------------------------------------------------- ações
 
 #[tokio::test(flavor = "multi_thread")]
@@ -588,6 +731,27 @@ async fn a_queda_ao_responder_nao_deixa_a_pergunta_aberta_com_a_resposta_entregu
     assert_eq!(m.mgr.read_questions(task, Some(number)).unwrap()[0].answer.as_deref(), Some("secreta"));
     m.go();
     m.settled(task).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_referencia_de_uma_acao_vale_depois_de_a_tarefa_sair() {
+    let m = Machine::new(&ALL, false);
+    m.go();
+    let (gone, kept) = (m.created(m.spec("oi")).await, m.created(m.spec("oi")).await);
+    m.settled(gone).await;
+    m.settled(kept).await;
+    let id = Uuid::new_v4();
+    m.act(gone, id, message("mais")).await.unwrap();
+    m.settled(gone).await;
+    m.act(gone, Uuid::new_v4(), RemoteAction::Delete).await.unwrap();
+    assert_eq!(code_of(m.act(kept, id, message("mais")).await), code::CONFLICT);
+    assert_eq!((m.messages(kept, "mais"), m.turns()), (0, 3));
+    assert_eq!(code_of(m.act(gone, id, message("mais")).await), code::GONE);
+    // O conflito vem antes de qualquer outra resposta: a tarefa que não existe, a apagada e o projeto fechado.
+    assert_eq!(code_of(m.act(Uuid::new_v4(), id, message("mais")).await), code::CONFLICT);
+    assert_eq!(code_of(m.act(gone, id, message("outra")).await), code::CONFLICT);
+    m.mgr.remove_machine_grant(m.project).unwrap();
+    assert_eq!(code_of(m.act(kept, id, message("mais")).await), code::CONFLICT);
 }
 
 #[tokio::test(flavor = "multi_thread")]
