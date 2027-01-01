@@ -223,7 +223,7 @@ async fn a_primeira_mensagem_depois_da_queda_conta_os_comandos_que_ficaram() {
     }))
     .unwrap();
     store.save_task(&running).unwrap();
-    let call = EventKind::ToolCall { id: Some("t".into()), name: "Bash".into(), input: json!({ "command": "cargo test" }), parent: None, script: None };
+    let call = EventKind::ToolCall { id: Some("t".into()), name: "Bash".into(), input: json!({ "command": "cargo test" }), parent: None, script: None, full_content: None };
     store.append_event(&av_core::TaskEvent { task_id: running.id, seq: 1, ts: Utc::now(), kind: call }).unwrap();
     let s = Scene::with(store);
     s.say(running.id, RESUME_MESSAGE).await;

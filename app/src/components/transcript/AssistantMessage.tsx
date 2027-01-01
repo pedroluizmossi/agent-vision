@@ -83,14 +83,14 @@ export const AssistantMessage = memo(function AssistantMessage({
   );
   const turn = turnOf(message);
   const {
-    streaming, parents = {}, fullChars = {}, toolImages = {}, permissions = [], notices = [], turnNotes, scripts = {}, scriptTitles, patches = {}, spans = {},
+    streaming, parents = {}, fullChars = {}, toolImages = {}, permissions = [], notices = [], turnNotes, scripts = {}, scriptTitles, patches = {}, fullContent = {}, spans = {},
   } = metadataOf(message) ?? {};
   const copyText = panelsAsText(messageText(message));
   // O que o turno mudou nos arquivos, num resumo só no fim do turno (ou da mensagem, quando o histórico não traz o
   // fim, como em sessões locais); só a chamada que falhou fica de fora.
   const changes = turn?.outcome || !running
     ? fileChanges(message.parts.filter((p): p is ToolCall => p.type === "tool-call")
-      .map((p) => ({ name: p.name, input: p.input, failed: results.get(p.id)?.state === "error", patch: patches[p.id] })))
+      .map((p) => ({ name: p.name, input: p.input, failed: results.get(p.id)?.state === "error", patch: patches[p.id], full: fullContent[p.id] })))
     : [];
   // As imagens de uma chamada: dentro da ferramenta ou à vista, abaixo dela (`pictures`), pela preferência.
   const imagesInside = imagesAt === "inside";
@@ -100,7 +100,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   // arquivos de um `file_change` também: o resumo do turno já junta os arquivos.
   const editRow = (call: ToolCall, key: string) => {
     if (diffsInside || results.get(call.id)?.state === "error") return undefined;
-    const preview = toolPreview(call.name, call.input, patches[call.id]);
+    const preview = toolPreview(call.name, call.input, patches[call.id], fullContent[call.id]);
     return isEditPreview(preview) && preview.kind !== "files" ? <ToolEdit key={`edit-${key}`} preview={preview} collapsed /> : undefined;
   };
   // À vista, abaixo da ferramenta (ou do bloco em que ela entrou): as imagens e, com `edits`, a linha de cada edição.
@@ -225,7 +225,7 @@ export const AssistantMessage = memo(function AssistantMessage({
             key,
             node: (
               <PermissionBlock key={key} entry={permission} taskId={answerTask} attached docked={docked}>
-                <ToolActivity call={part} result={done} running={running} fullChars={fullChars[part.id]} {...imageProps(part.id)} diffInside={diffsInside} patch={patches[part.id]} />
+                <ToolActivity call={part} result={done} running={running} fullChars={fullChars[part.id]} {...imageProps(part.id)} diffInside={diffsInside} patch={patches[part.id]} full={fullContent[part.id]} />
               </PermissionBlock>
             ),
             ...outside(part.id, key, part.name, part, true),
@@ -247,9 +247,9 @@ export const AssistantMessage = memo(function AssistantMessage({
           work: {
             name: part.name, kind, files: inputFiles(part.input), failed: done?.state === "error", pending: running && !done, input: part.input,
             ...(kind === "command" && { command: toolSummary(part.input) }),
-            script: scripts[part.id], patch: patches[part.id], span: spans[part.id],
+            script: scripts[part.id], patch: patches[part.id], full: fullContent[part.id], span: spans[part.id],
           },
-          node: <ToolActivity key={key} call={part} result={done} running={running} fullChars={fullChars[part.id]} {...imageProps(part.id)} diffInside={!each} patch={patches[part.id]} />,
+          node: <ToolActivity key={key} call={part} result={done} running={running} fullChars={fullChars[part.id]} {...imageProps(part.id)} diffInside={!each} patch={patches[part.id]} full={fullContent[part.id]} />,
           // Sozinha, a edição já é uma linha: a da ferramenta em cima dela só repetiria o arquivo.
           alone: each || !done ? undefined : editRow(part, key),
           ...outside(part.id, key, part.name, part, each),

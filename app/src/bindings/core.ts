@@ -1096,6 +1096,15 @@ env?: { [key in string]: string },
 cwd?: string | null, };
 
 /**
+ * Quanto um conteúdo tinha antes de ser cortado ([`EventKind::ToolCall`]).
+ */
+export type ContentSize = { chars: number, 
+/**
+ * Como o git conta: a quebra no fim do arquivo não abre outra linha.
+ */
+lines: number, };
+
+/**
  * Quanto da janela do modelo a conversa ocupa. Sem `window`, a CLI não disse o tamanho.
  */
 export type ContextUse = { used: number, window?: number, 
@@ -1396,7 +1405,11 @@ parent?: string,
  * O script que fez a chamada (Code Mode do Claude Code); `None` na chamada direta. As chamadas do mesmo script
  * são um passo só na conversa.
  */
-script?: string, } | { "type": "script", id: string, title: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
+script?: string, 
+/**
+ * O tamanho do arquivo que a chamada escreveu, quando o conteúdo em `input` foi cortado.
+ */
+full_content?: ContentSize, } | { "type": "script", id: string, title: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
 /**
  * Quantos caracteres a saída tinha, quando foi cortada.
  */
@@ -4233,7 +4246,11 @@ parent?: string,
  * O script que fez a chamada (Code Mode do Claude Code); `None` na chamada direta. As chamadas do mesmo script
  * são um passo só na conversa.
  */
-script?: string, } | { "type": "script", id: string, title: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
+script?: string, 
+/**
+ * O tamanho do arquivo que a chamada escreveu, quando o conteúdo em `input` foi cortado.
+ */
+full_content?: ContentSize, } | { "type": "script", id: string, title: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
 /**
  * Quantos caracteres a saída tinha, quando foi cortada.
  */

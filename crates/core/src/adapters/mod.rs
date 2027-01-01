@@ -35,9 +35,9 @@ use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
 use crate::compaction;
-use crate::model::{AgentKind, Attachment, Autonomy, ContextUse, EventKind, LoginMethod, LoginState, TaskSpec, TokenUsage, ToolImage, UsageLimit};
+use crate::model::{AgentKind, Attachment, Autonomy, ContentSize, ContextUse, EventKind, LoginMethod, LoginState, TaskSpec, TokenUsage, ToolImage, UsageLimit};
 
-/// Limite de caracteres guardado por saída de ferramenta, para não inflar o banco (`AV_TOOL_OUTPUT_CHARS`).
+/// Limite de caracteres guardado por saída de ferramenta e por arquivo que uma chamada escreve, para não inflar o banco (`AV_TOOL_OUTPUT_CHARS`).
 pub fn tool_output_chars() -> usize {
     static LIMIT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *LIMIT.get_or_init(|| {
@@ -728,6 +728,44 @@ pub(crate) fn truncate(s: &str) -> (String, Option<u64>) {
     }
     let cut: String = s.chars().take(limit).collect();
     (format!("{cut}\n… [saída truncada]"), Some(total as u64))
+}
+
+/// O texto do arquivo, numa chamada que escreve um arquivo inteiro. `None` em todas as outras: a edição (o diff da conversa sai
+/// dela), a ferramenta de um plugin ou MCP (a interface dela recebe a entrada inteira) e, no Oh My Pi, o `write` num endereço
+/// (`agent://` é uma mensagem a outro agent, `xd://` chama uma ferramenta).
+fn written_content<'a>(name: &str, input: &'a mut Value) -> Option<&'a mut String> {
+    let key = match name {
+        "Write" => "content",
+        "write" if !input["path"].as_str()?.contains("://") => "content",
+        "write_file" => "Content",
+        _ => return None,
+    };
+    match input.get_mut(key) {
+        Some(Value::String(content)) => Some(content),
+        _ => None,
+    }
+}
+
+/// Deixa no máximo `limit` caracteres do arquivo que a chamada escreveu. Devolve quanto ele tinha, se cortou.
+pub(crate) fn cut_written(name: &str, input: &mut Value, limit: usize) -> Option<ContentSize> {
+    let content = written_content(name, input)?;
+    let (end, _) = content.char_indices().nth(limit)?;
+    let full = ContentSize {
+        chars: content.chars().count() as u64,
+        lines: content.strip_suffix('\n').unwrap_or(content).split('\n').count() as u64,
+    };
+    content.truncate(end);
+    Some(full)
+}
+
+/// O teto do conteúdo de arquivo que um evento guarda ([`tool_output_chars`], como o da saída). Todo evento de uma CLI passa por
+/// aqui antes do banco e do barramento, para a conversa ao vivo e a recarregada mostrarem o mesmo.
+pub(crate) fn cap_written(kind: &mut EventKind) {
+    if let EventKind::ToolCall { name, input, full_content, .. } = kind
+        && let Some(full) = cut_written(name, input, tool_output_chars())
+    {
+        full_content.get_or_insert(full);
+    }
 }
 
 /// O diff do `Write` do Claude Code, igual no stream e no histórico.

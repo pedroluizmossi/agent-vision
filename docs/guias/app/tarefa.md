@@ -292,7 +292,7 @@ quando há espaço (Automático) ou desliga.
   que vale da próxima mensagem em diante. Numa subtarefa, ela não passa da de quem a delegou. O
   modelo que respondeu só aparece quando não é o escolhido. No Codex ele é lido ao fim de cada turno.
 - Um [subagente da CLI](#subagentes-da-cli) é uma linha que abre a conversa dele. Uma saída cortada (`AV_TOOL_OUTPUT_CHARS`) diz o
-  tamanho que tinha, e um turno que parou antes de acabar diz por quê.
+  tamanho que tinha, um arquivo novo muito grande mostra só o começo, com a conta certa de linhas, e um turno que parou antes de acabar diz por quê.
 - Depois de um turno que falhou ou foi cancelado, **Repetir a última mensagem** manda o último pedido de
   novo, com os anexos e com o modelo, o esforço e a autonomia que você tiver escolhido para o próximo envio.
 - Se o envio for recusado (por exemplo, worktree encerrada), o texto continua no campo.

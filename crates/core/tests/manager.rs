@@ -409,6 +409,40 @@ async fn coordenadora_devolve_tarefa_em_revisao_mas_nao_desfaz_aceite_do_usuario
     cleanup(dir);
 }
 
+/// Uma linha do Claude Code com um `Write` de `lines` linhas.
+fn write_line(id: &str, lines: usize) -> String {
+    serde_json::json!({ "type": "assistant", "sessionId": "s1", "timestamp": "2026-11-29T10:00:00Z", "message": { "id": format!("m-{id}"), "role": "assistant", "model": "claude-opus-5-5",
+        "content": [{ "type": "tool_use", "id": id, "name": "Write", "input": { "file_path": "/p/a.txt", "content": "0123456789\n".repeat(lines) } }] } }).to_string()
+}
+
+/// Os caracteres guardados do arquivo da chamada `id` e as linhas que ele tinha.
+fn written(events: &[av_core::TaskEvent], id: &str) -> (usize, Option<u64>) {
+    events.iter().find_map(|e| match &e.kind {
+        EventKind::ToolCall { id: Some(call), input, full_content, .. } if call == id => {
+            Some((input["content"].as_str().unwrap().chars().count(), full_content.map(|full| full.lines)))
+        }
+        _ => None,
+    }).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn arquivo_grande_sai_cortado_igual_ao_vivo_e_no_banco() {
+    let mgr = manager(fake_claude(&format!(
+        "cat >/dev/null\necho '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s1\",\"model\":\"fake\"}}'\ncat <<'FIM'\n{}\nFIM\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}}'",
+        write_line("grande", 5000),
+    )));
+    let mut bus = mgr.subscribe();
+    let task = mgr.submit(spec()).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    let mut live = Vec::new();
+    while let Ok(message) = bus.try_recv() {
+        if let BusMessage::TaskEvent(event) = message { live.push(event) }
+    }
+    let expected = (av_core::adapters::tool_output_chars(), Some(5000));
+    assert_eq!(written(&live, "grande"), expected);
+    assert_eq!(written(&mgr.events(task.id, None).unwrap(), "grande"), expected);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn terminal_da_tarefa_abre_um_turno_e_soma_o_uso_da_sessao() {
     let root = std::env::temp_dir().join(format!("av-terminal-turno-{}", Uuid::new_v4()));
@@ -438,11 +472,12 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
     assert!(mgr.begin_terminal_turn(task.id).is_err(), "um terminal por vez");
 
     let mut file = std::fs::OpenOptions::new().append(true).open(sessions.join("s1.jsonl")).unwrap();
-    std::io::Write::write_all(&mut file, format!("{}\n", line("no-terminal", 10)).as_bytes()).unwrap();
+    std::io::Write::write_all(&mut file, format!("{}\n{}\n", line("no-terminal", 10), write_line("grande", 5000)).as_bytes()).unwrap();
     mgr.end_terminal_turn(task.id, Some(0), false).await;
     let closed = mgr.get_task(task.id).unwrap();
     assert_eq!(closed.status, TaskStatus::Completed);
     assert!(mgr.terminal_turns().is_empty());
+    assert_eq!(written(&mgr.events(task.id, None).unwrap(), "grande"), (av_core::adapters::tool_output_chars(), Some(5000)));
     let opus = closed.usage_by_model.iter().find(|u| u.model == "claude-opus-5-5").expect("uso do turno do terminal");
     assert_eq!(opus.tokens.output, 10, "só o trecho escrito com o terminal aberto");
     assert!(closed.cost_usd.unwrap_or_default() >= task.cost_usd.unwrap_or_default());

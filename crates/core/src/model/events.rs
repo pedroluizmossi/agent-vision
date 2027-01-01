@@ -214,6 +214,10 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         script: Option<String>,
+        /// O tamanho do arquivo que a chamada escreveu, quando o conteúdo em `input` foi cortado.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        full_content: Option<ContentSize>,
     },
     /// O que faz o script `id` ([`EventKind::ToolCall`]), nas palavras do agent. Pode vir depois das chamadas: a CLI
     /// só o conta no histórico, que ela grava com atraso.
@@ -318,6 +322,17 @@ pub enum EventKind {
         /// Uma ferramenta da CLI acabou de levar o agent até lá. `false`: a CLI só informou onde ele está.
         moved: bool,
     },
+}
+
+/// Quanto um conteúdo tinha antes de ser cortado ([`EventKind::ToolCall`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ContentSize {
+    #[ts(type = "number")]
+    pub chars: u64,
+    /// Como o git conta: a quebra no fim do arquivo não abre outra linha.
+    #[ts(type = "number")]
+    pub lines: u64,
 }
 
 /// Uma nova tentativa da CLI depois de uma falha do provedor do modelo ([`Task::retry`]). Campo ausente: a CLI não disse.

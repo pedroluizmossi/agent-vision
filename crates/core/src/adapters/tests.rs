@@ -436,7 +436,7 @@ pub(crate) mod tests {
             EventKind::SessionStarted { session_id: "omp-1".into(), model: None, commands: Vec::new(), command_details: Vec::new() },
             EventKind::Context { used: Some(180), window: None },
             EventKind::Thinking { text: "Análise".into() },
-            EventKind::ToolCall { id: Some("call-1".into()), name: "read".into(), input: json!({"path":"README.md"}), parent: None, script: None },
+            EventKind::ToolCall { id: Some("call-1".into()), name: "read".into(), input: json!({"path":"README.md"}), parent: None, script: None, full_content: None },
             EventKind::ToolResult { id: Some("call-1".into()), output: "olá".into(), is_error: false, full_chars: None, parent: None, images: Vec::new(), patch: None },
             EventKind::Partial { thinking: false, text: "Feito".into() },
             EventKind::Context { used: Some(35), window: None },
@@ -487,7 +487,7 @@ pub(crate) mod tests {
                 EventKind::ToolCall {
                     id: Some("tu1".into()),
                     name: "Bash".into(),
-                    input: json!({"command":"ls"}), parent: None, script: None },
+                    input: json!({"command":"ls"}), parent: None, script: None, full_content: None },
                 EventKind::ToolResult {
                     id: Some("tu1".into()),
                     output: "a.txt".into(),
@@ -919,6 +919,47 @@ mod captured {
         assert_eq!(truncate("curta"), ("curta".into(), None));
         let (kept, full) = truncate(&"é".repeat(limit + 5));
         assert!(kept.starts_with('é') && full == Some(limit as u64 + 5));
+    }
+
+    #[test]
+    fn so_o_arquivo_escrito_inteiro_e_cortado_na_gravacao() {
+        let limit = tool_output_chars();
+        let big = "é\n".repeat(limit);
+        let cap = |name: &str, input: Value| {
+            let mut kind = EventKind::ToolCall { id: None, name: name.into(), input, parent: None, script: None, full_content: None };
+            cap_written(&mut kind);
+            let once = serde_json::to_value(&kind).unwrap();
+            cap_written(&mut kind);
+            assert_eq!(serde_json::to_value(&kind).unwrap(), once, "cortar de novo não muda nada");
+            let EventKind::ToolCall { input, full_content, .. } = kind else { unreachable!() };
+            (input, full_content)
+        };
+        for (name, path, key) in [("Write", "file_path", "content"), ("write", "path", "content"), ("write_file", "Path", "Content")] {
+            let (input, full) = cap(name, json!({ path: "/p/a.ts", key: big }));
+            assert_eq!(input[path], "/p/a.ts");
+            assert_eq!(input[key].as_str().unwrap(), big.chars().take(limit).collect::<String>(), "{name}");
+            assert_eq!(full, Some(ContentSize { chars: 2 * limit as u64, lines: limit as u64 }), "{name}");
+        }
+        // No teto exato nada sai, e as outras chamadas ficam inteiras: a edição, a de um plugin ou MCP e a mensagem entre agents.
+        let whole = [
+            ("Write", json!({ "file_path": "/p/a.ts", "content": "x".repeat(limit) })),
+            ("Edit", json!({ "file_path": "/p/a.ts", "old_string": big, "new_string": big })),
+            ("MultiEdit", json!({ "file_path": "/p/a.ts", "edits": [{ "old_string": big, "new_string": "" }] })),
+            ("mcp__agent_vision__excalidraw__write", json!({ "path": "a", "content": big })),
+            ("agent_vision.excalidraw__write", json!({ "path": "a", "content": big })),
+            ("write", json!({ "path": "agent://Revisor", "content": big })),
+            ("write", json!({ "path": "xd://excalidraw__draw", "content": big })),
+            ("write", json!({ "content": big })),
+        ];
+        for (name, input) in whole {
+            assert_eq!(cap(name, input.clone()), (input, None), "{name}");
+        }
+        // O pedido de permissão é o que o usuário aprova.
+        let mut asked: EventKind = serde_json::from_value(json!({
+            "type": "permission_request", "request_id": "p", "tool": "Write", "input": { "file_path": "/p/a.ts", "content": big },
+        })).unwrap();
+        cap_written(&mut asked);
+        assert!(matches!(asked, EventKind::PermissionRequest { input, .. } if input["content"] == big));
     }
 }
 

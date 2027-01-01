@@ -1,5 +1,5 @@
 import type { PermissionBy, PermissionSuggestion, ToolRule } from "@/api";
-import type { ToolPatch } from "@/bindings/core";
+import type { ContentSize, ToolPatch } from "@/bindings/core";
 import { toolSummary } from "@/lib/format";
 import { editDiff } from "@/lib/line-diff";
 import { codexFileChanges, inputFiles } from "@/lib/work-summary";
@@ -84,11 +84,12 @@ export function permissionPreview(tool: string, input: unknown, limit = PREVIEW_
 
 /**
  * A edição como a conversa a mostra: a escrita sobre um arquivo que já existia e o `edit` do Oh My Pi (a entrada é um
- * patch próprio, sem o trecho antigo) aparecem pelo diff que a CLI mandou.
+ * patch próprio, sem o trecho antigo) aparecem pelo diff que a CLI mandou. `full`: o tamanho do arquivo de que a conversa só
+ * guarda o começo.
  */
-export function toolPreview(tool: string, input: unknown, patch?: ToolPatch): PermissionPreview {
+export function toolPreview(tool: string, input: unknown, patch?: ToolPatch, full?: ContentSize): PermissionPreview {
   const preview = permissionPreview(tool, input, TRANSCRIPT_LINES);
-  if (!patch) return preview;
+  if (!patch) return full && preview.kind === "write" ? { ...preview, lines: full.lines, cut: true } : preview;
   // Um diff de vários arquivos numa chamada só não diz de quem é cada linha.
   const files = preview.kind === "write" ? [preview.path] : tool === "edit" ? inputFiles(input) : [];
   if (files.length !== 1) return preview;
