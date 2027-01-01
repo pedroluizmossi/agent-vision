@@ -172,7 +172,7 @@ pub fn claude_status(places: &Places, programs: &dyn Fn(AgentKind) -> Option<Pat
         config: places.claude_json.display().to_string(),
         command_found: found(claude.as_ref()),
         skill: crate::cli_skill::state(skills),
-        skill_path: crate::cli_skill::file(skills).display().to_string(),
+        skill_path: crate::cli_skill::MAIN.file(skills).display().to_string(),
         session_hooks: Some(crate::cli_hooks::installed(places, AgentKind::ClaudeCode)),
     }
 }
@@ -192,7 +192,7 @@ pub fn status(places: &Places, programs: &dyn Fn(AgentKind) -> Option<PathBuf>) 
     let omp = read_json(&places.omp_mcp).map(|doc| doc["mcpServers"][SERVER_NAME].clone()).filter(|v| !v.is_null());
     let codex_json = codex.as_ref().and_then(|v| serde_json::to_value(v).ok());
     let skill = |agent| crate::cli_skill::state(places.skills(agent));
-    let skill_path = |agent| crate::cli_skill::file(places.skills(agent)).display().to_string();
+    let skill_path = |agent| crate::cli_skill::MAIN.file(places.skills(agent)).display().to_string();
     vec![
         claude_status(places, programs),
         CliLink {

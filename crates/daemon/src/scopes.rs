@@ -189,6 +189,7 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     // stats:read
     ("GET", "/api/projects/{id}/deliveries", "tasks:read"),
     ("GET", "/api/stats/usage", "stats:read"),
+    ("GET", "/api/stats/context", "stats:read"),
     ("GET", "/api/stats/tools", "stats:read"),
     ("GET", "/api/stats/hours", "stats:read"),
     ("GET", "/api/stats/top-tasks", "stats:read"),

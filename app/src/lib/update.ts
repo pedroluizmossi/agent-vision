@@ -102,8 +102,8 @@ export function isNewer(a: string | null | undefined, b: string | null | undefin
 
 export const isBeta = (version: string | null | undefined) => version?.includes("-beta.") ?? false;
 
-/** O beta só sai como AppImage: num `.deb` ou `.rpm` o app não tem o que instalar. Sem pacote, é o navegador ou um compilado. */
-export const betaFits = (support: UpdateSupport | null) => !support?.package || support.package === "appimage";
+/** O beta só sai como AppImage e `-setup.exe`: num `.deb`, `.rpm` ou `.msi` o app não tem o que instalar. Sem pacote, é o navegador ou um compilado. */
+export const betaFits = (support: UpdateSupport | null) => !support?.package || ["appimage", "nsis"].includes(support.package);
 
 export const updateQuery = queryOptions({ queryKey: ["update"], queryFn: () => api.update(), retry: false, staleTime: CHECK_INTERVAL });
 

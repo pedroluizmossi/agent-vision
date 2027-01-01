@@ -380,7 +380,7 @@ impl Manager {
         // O `summary` só muda quando o terminal escreveu: a pergunta é a do texto deste turno.
         task.asking = !cancelled && task.still_asks(mark.last_text.as_deref());
         off_runtime(|| super::turn_notes::mark_branch(&mut task, mark.branch.as_deref()));
-        self.close_turn(&mut task, status, None);
+        self.close_turn(&mut task, status, None, false);
         if self.stopping() { return; }
         // Olhar a tarefa no terminal não pede outra revisão automática.
         off_runtime(|| self.turn_ended(&task, false));

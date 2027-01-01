@@ -55,6 +55,7 @@ import { ToolUsagePanel } from "./ToolUsagePanel";
 import { UsageCalendar } from "./UsageCalendar";
 import { UsageChart } from "./UsageChart";
 import { UsageAttemptsPanel } from "./UsageAttemptsPanel";
+import { UsageContextPanel } from "./UsageContextPanel";
 import { UsageHistoryActions } from "./UsageHistoryActions";
 import { UsageWorkPanel } from "./UsageWorkPanel";
 import { useUserSettings } from "@/lib/settings-context";
@@ -264,6 +265,9 @@ export function UsageView() {
           {global && <HourHeatmap days={prefs.period} source={prefs.source} />}
         </div>
       )}
+
+      {/* O contexto é medido por turno de tarefa: as sessões locais não têm. */}
+      {prefs.source !== "sessions" && <UsageContextPanel days={prefs.period} project={scope.param} />}
 
       {/* Os relatórios abaixo e a limpeza do histórico abrangem todos os projetos. */}
       {global && <>

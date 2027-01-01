@@ -22,6 +22,7 @@ pub(crate) fn routes() -> Router<AppState> {
         // Sem entrada em scopes::ROUTES: exportar, recalcular ou apagar histórico requer o token mestre.
         .route("/api/stats/usage/purge", post(usage_purge))
         .route("/api/stats/usage/recalculate", post(usage_recalculate))
+        .route("/api/stats/context", get(context_stats))
         .route("/api/stats/tools", get(tool_stats))
         .route("/api/stats/hours", get(hour_stats))
         .route("/api/stats/top-tasks", get(top_task_stats))
@@ -121,6 +122,31 @@ async fn usage_history(State(s): State<AppState>, Query(q): Query<HistoryFilter>
         return error(StatusCode::BAD_REQUEST, "período de uso inválido");
     }
     respond(blocking(&s.manager, move |m| m.usage_history(&q)).await)
+}
+
+/// Parâmetros de `GET /api/stats/context`; vazios não filtram.
+#[derive(Deserialize)]
+struct ContextQuery {
+    from: Option<chrono::DateTime<chrono::Utc>>,
+    to: Option<chrono::DateTime<chrono::Utc>>,
+    /// O mesmo recorte da lista de tarefas: um projeto, `workspace:<id>`, `unassigned` ou `none`.
+    project: Option<String>,
+    task: Option<Uuid>,
+    /// Quantas tarefas (padrão 20, máximo 200).
+    limit: Option<usize>,
+}
+
+/// O contexto por turno: as tarefas que mais crescem e, com `task`, os turnos dela.
+async fn context_stats(State(s): State<AppState>, Query(q): Query<ContextQuery>) -> Response {
+    if q.from.zip(q.to).is_some_and(|(from, to)| from >= to) {
+        return error(StatusCode::BAD_REQUEST, "período de uso inválido");
+    }
+    let filter = HistoryFilter { from: q.from, to: q.to, limit: q.limit, ..Default::default() };
+    let scope = match super::tasks::project_scope(q.project) {
+        Ok(scope) => scope,
+        Err(e) => return super::manager_error(e),
+    };
+    respond(blocking(&s.manager, move |m| m.context_history(&filter, scope, q.task)).await)
 }
 
 async fn usage_export(State(s): State<AppState>, Query(q): Query<HistoryFilter>) -> ApiResult {

@@ -22,6 +22,12 @@ import type {
   QueuedMessage,
   TaskPartial,
   BusMessage as CoreBusMessage,
+  ContextBreak,
+  ContextGroup,
+  ContextHistory,
+  ContextPart,
+  ContextTask,
+  ContextTurn,
   UsageHistory,
   UsagePurged,
   UsageRecalculated,
@@ -216,6 +222,7 @@ import type {
 import type { BenchmarkCache, ModelBenchmark } from "@/bindings/core";
 import type { Collection, Featured, InstalledPackage, Localized, PackageContent, PackageInstall, PackageItem, PackagePage, PackagePlan, PackageRef, PageChange, PageCover, PageImage, PageShot, PlannedItem, StorePackage, StoreView } from "@/bindings/core";
 export type { Collection, Featured, InstalledPackage, Localized, PackageContent, PackageInstall, PackageItem, PackagePage, PackagePlan, PackageRef, PageChange, PageCover, PageImage, PageShot, PlannedItem, StorePackage, StoreView };
+export type { ContextBreak, ContextGroup, ContextHistory, ContextPart, ContextTask, ContextTurn };
 export type { BenchmarkCache, ModelBenchmark, UsageRecalculated };
 import type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
 export type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage };
@@ -1170,6 +1177,14 @@ export interface PluginConfig {
   values: Record<string, unknown>;
 }
 
+/** O código de um plugin instalado (`GET /api/plugins/{id}/source`). */
+export interface PluginSource {
+  digest: string;
+  truncated: boolean;
+  /** Sem `text`: um binário, um link ou um arquivo grande demais. */
+  files: { path: string; bytes: number; text?: string; link?: string }[];
+}
+
 export interface PluginLogLine {
   at: string;
   /** `stderr` (saída de erro do processo), `plugin` (método `log`) ou `host` (avisos do daemon). */
@@ -1857,6 +1872,11 @@ export const api = {
     request<UsageRow[]>(
       `/stats/usage?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}${source === "tasks" ? "" : `&source=${source}`}`,
     ),
+  /** O contexto por turno: as tarefas que mais crescem desde `from` e, com `task`, a série dela. */
+  contextHistory: ({ from, project, task, limit }: { from: string; project?: string; task?: string; limit?: number }) =>
+    request<ContextHistory>(`/stats/context?${new URLSearchParams({
+      from, ...(project ? { project } : {}), ...(task ? { task } : {}), ...(limit ? { limit: String(limit) } : {}),
+    })}`),
   exportUsageHistory,
   usageHistorySummary: ({ source, from, to }: UsageHistoryScope) =>
     request<UsageHistorySummary>(`/stats/usage/history?${new URLSearchParams({ source, from, to, limit: "1" })}`),
@@ -2007,6 +2027,7 @@ export const api = {
     request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ value }) }),
   deletePluginSecret: (id: string, name: string) =>
     request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  pluginSource: (id: string) => request<PluginSource>(`/plugins/${encodeURIComponent(id)}/source`),
   pluginLogs: (id: string) => request<PluginLogLine[]>(`/plugins/${encodeURIComponent(id)}/logs`),
   benchmarks: () => request<BenchmarkSnapshot>("/benchmarks"),
   saveBenchmarkSource: (provider: IntegrationProvider) =>

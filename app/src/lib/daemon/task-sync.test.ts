@@ -1,4 +1,4 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Task } from "@/api";
 import { taskDefaults } from "@/test/fixtures";
@@ -82,6 +82,31 @@ test("a tarefa que termina faz o uso e os blocos do histórico de uso relerem ju
   upsertTask(qc, chat({ status: "completed", finished_at: "2026-12-20T12:00:00Z" }));
   await vi.advanceTimersByTimeAsync(5_000);
   expect(uses.map((key) => qc.getQueryState(key)!.isInvalidated)).toEqual([true, true]);
+});
+
+test("o turno que termina relê o contexto mais uma vez, para a composição que a CLI demorou a dizer", async () => {
+  vi.useFakeTimers();
+  const { qc } = client();
+  const reads: string[] = [];
+  const open = (...key: string[]) => new QueryObserver(qc, {
+    queryKey: ["usage-context", ...key], queryFn: () => { reads.push(key.join(" ")); return []; }, staleTime: Infinity, initialData: [],
+  }).subscribe(() => {});
+  const close = open("turns", "c1");
+  open("turns", "c2");
+  open("tasks");
+  qc.setQueryData(keys.task("c1"), chat());
+  upsertTask(qc, chat({ status: "completed", finished_at: "2026-12-20T12:00:00Z" }));
+  await vi.advanceTimersByTimeAsync(500);
+  expect(reads.sort()).toEqual(["tasks", "turns c1", "turns c2"]);
+  // Passado o prazo da CLI, só a tarefa que terminou, e uma vez.
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(reads.slice(3)).toEqual(["turns c1"]);
+
+  // Com o detalhe fechado, nada é buscado para ele.
+  close();
+  upsertTask(qc, chat({ status: "completed", turns: 2, finished_at: "2026-12-20T13:00:00Z" }));
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(reads.slice(4).sort()).toEqual(["tasks", "turns c2"]);
 });
 
 test("a tarefa desvinculada ou levada a outro item sai da lista do item antigo", () => {

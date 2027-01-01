@@ -733,11 +733,31 @@ async fn after_install(client: &Client, id: &str, replaced: bool) -> anyhow::Res
             eprintln!("estava ligado: reiniciado ({})", render::plugin_line(&info, false));
         }
         "enabled" => {}
-        "needs_approval" => eprintln!("código ou permissões mudaram desde a aprovação: aprove de novo com `av plugin enable {id}`"),
         "invalid" => eprintln!("o daemon vê {id} como inválido: {}", entry.error.as_deref().unwrap_or("sem detalhe")),
-        _ => eprintln!("instalado e desligado: ligue com `av plugin enable {id}`, que mostra as permissões antes"),
+        status => eprintln!("{}", waiting_notice(id, status == "needs_approval", in_task())),
     }
     Ok(())
+}
+
+/// Este `av` foi chamado por um agent, de dentro de uma tarefa do agent-vision.
+pub fn in_task() -> bool {
+    std::env::var_os(av_core::adapters::TASK_ENV).is_some()
+}
+
+/// A linha que a conversa do app troca pelo cartão **Revisar e ligar** (`app/src/lib/plugin-review.ts`).
+const REVIEW_MARK: &str = "agent-vision:plugin-review";
+
+/// O que falta para o plugin instalado rodar. Numa tarefa, quem liga é o usuário, pelo cartão.
+fn waiting_notice(id: &str, changed: bool, in_task: bool) -> String {
+    let state = if changed { "código ou permissões mudaram desde a aprovação" } else { "instalado e desligado" };
+    if in_task {
+        return format!("{state}: o usuário revisa e liga pelo cartão desta conversa, ou em Configurações → Plugins\n{REVIEW_MARK} {id}");
+    }
+    if changed {
+        format!("{state}: aprove de novo com `av plugin enable {id}`")
+    } else {
+        format!("{state}: ligue com `av plugin enable {id}`, que mostra as permissões antes")
+    }
 }
 
 /// O laço do `av plugin dev`: copia, reinicia e segue o log; repete a cada mudança na pasta de origem.
@@ -943,6 +963,17 @@ pub fn new_log_lines<'a>(seen: &[PluginLogLine], current: &'a [PluginLogLine]) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numa_tarefa_o_aviso_leva_a_marca_do_cartao_e_nao_ensina_a_ligar() {
+        for changed in [false, true] {
+            let notice = waiting_notice("contador", changed, true);
+            assert_eq!(notice.lines().last(), Some("agent-vision:plugin-review contador"));
+            assert!(!notice.contains("enable"));
+            let terminal = waiting_notice("contador", changed, false);
+            assert!(terminal.contains("av plugin enable contador") && !terminal.contains(REVIEW_MARK));
+        }
+    }
 
     fn line(secs: i64, text: &str) -> PluginLogLine {
         PluginLogLine {

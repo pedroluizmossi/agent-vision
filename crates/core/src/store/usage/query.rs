@@ -15,7 +15,7 @@ const SPENT: &str = "CASE WHEN json_type(o.data,'$.money.spent_reported_usd') <>
 const DURATION: &str = "coalesce(json_extract(o.data,'$.active_seconds'), CASE WHEN o.source = 'sessions' AND o.session_parent IS NULL
     THEN max(0, (julianday(json_extract(o.data,'$.last_at')) - julianday(json_extract(o.data,'$.first_at'))) * 86400) END)";
 const TOKENS: &str ="coalesce(json_extract(o.data,'$.tokens.input'),0) + coalesce(json_extract(o.data,'$.tokens.output'),0)";
-const FILTER: &str = "(:source = 'all' OR o.source = :source) AND (:from IS NULL OR o.at >= :from)
+pub(super) const FILTER: &str = "(:source = 'all' OR o.source = :source) AND (:from IS NULL OR o.at >= :from)
     AND (:to IS NULL OR o.at < :to) AND (:project IS NULL OR o.project = :project)
     AND (:agent IS NULL OR o.agent = :agent) AND (:model IS NULL OR o.model = :model)
     AND (:preset IS NULL OR o.preset = :preset)
@@ -43,7 +43,7 @@ fn attempts_page() -> String {
     )
 }
 
-struct HistorySql<'a> {
+pub(super) struct HistorySql<'a> {
     source: &'static str,
     from: Option<i64>,
     to: Option<i64>,
@@ -55,13 +55,13 @@ struct HistorySql<'a> {
 }
 
 impl<'a> HistorySql<'a> {
-    fn new(filter: &'a HistoryFilter) -> Self {
+    pub(super) fn new(filter: &'a HistoryFilter) -> Self {
         Self { source: filter.source.as_str(), from: timestamp(filter.from), to: timestamp(filter.to),
             project: filter.project.map(|id| id.to_string()), agent: filter.agent.map(AgentKind::as_str), model: filter.model.as_deref(),
             preset: filter.preset.map(|id| id.to_string()), result: filter.result.map(|r| super::usage_result(r).as_str()) }
     }
 
-    fn params(&self) -> [(&str, &dyn rusqlite::ToSql); 8] {
+    pub(super) fn params(&self) -> [(&str, &dyn rusqlite::ToSql); 8] {
         [(":source", &self.source), (":from", &self.from), (":to", &self.to), (":project", &self.project),
             (":agent", &self.agent), (":model", &self.model), (":preset", &self.preset), (":result", &self.result)]
     }
@@ -273,6 +273,7 @@ impl Store {
             "DELETE FROM usage_attempts WHERE (?1 = 'tasks' OR ?1 = 'all') AND {scope} AND ?5 IS NOT NULL"
         ), filter)?;
         tx.execute(&format!("DELETE FROM usage_accepted WHERE (?1 = 'tasks' OR ?1 = 'all') AND {scope} AND ?5 IS NOT NULL"), filter)?;
+        super::context::purge(&tx, scope, filter)?;
         tx.execute(&format!("DELETE FROM usage_overlap WHERE (?1 = 'sessions' OR ?1 = 'all') AND {scope} AND ?5 IS NOT NULL"), filter)?;
         tx.commit()?;
         Ok(UsagePurged { observations, attempts })
@@ -303,6 +304,9 @@ impl Store {
             while let Some(row) = rows.next()? {
                 csv.attempt(&serde_json::from_str(&row.get::<_, String>(0)?)?);
             }
+        }
+        for turn in super::context::export(&tx, &sql, filter.limit.map(|n| n.clamp(1, 1000)), filter.offset.unwrap_or_default())? {
+            csv.context(&turn);
         }
         Ok(csv.out)
     }

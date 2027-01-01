@@ -150,6 +150,13 @@ turn() {
   say '{"type":"user","isReplay":true,"uuid":"'"$u"'","message":{"role":"user","content":"eco"}}'
   say '{"type":"assistant","message":{"model":"fake","content":[{"type":"text","text":"trabalhando"}]}}'
   case "$2" in *contexto*) say '{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":900,"output_tokens":100}}}' ;; esac
+  # Três chamadas ao modelo com uma compactação antes da última.
+  case "$2" in *compacta*)
+    say '{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":400,"output_tokens":100}}}'
+    say '{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":700,"output_tokens":100}}}'
+    say '{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":950,"post_tokens":60}}'
+    say '{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":80,"output_tokens":10}}}' ;;
+  esac
   # A chamada feita de dentro de um script fecha uma resposta com o uso zerado.
   case "$2" in *script*)
     say '{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":0,"cache_creation_input_tokens":null,"cache_read_input_tokens":null,"output_tokens":0}}}'
@@ -258,6 +265,9 @@ while IFS= read -r line; do
           fi
           reply "$rid" '{}' ;;
         stop_task) touch "$st/stop"; reply "$rid" '{}' ;;
+        get_context_usage)
+          printf '%s\n' "$sub" >> "$ctl/composicoes"
+          if [ -f "$ctl/composicao" ]; then reply "$rid" "$(cat "$ctl/composicao")"; elif [ ! -f "$ctl/composicao-muda" ]; then reply "$rid" '{}'; fi ;;
         mcp_status) if [ -f "$ctl/mcp" ]; then reply "$rid" "$(cat "$ctl/mcp")"; else reply "$rid" '{}'; fi ;;
         background_tasks)
           if [ -f "$st/holding" ]; then
@@ -343,6 +353,10 @@ impl Live {
 
     fn events(&self, id: Uuid) -> Vec<EventKind> {
         self.mgr.events(id, None).unwrap().into_iter().map(|e| e.kind).collect()
+    }
+
+    fn context(&self, id: Uuid) -> Vec<av_core::turn_context::ContextTurn> {
+        self.mgr.context_history(&Default::default(), None, Some(id)).unwrap().turns
     }
 
     fn user_messages(&self, id: Uuid) -> Vec<String> {
@@ -494,6 +508,93 @@ async fn cancelar_no_meio_de_um_script_nao_zera_o_contexto() {
     assert_eq!((task.status, used(task)), (TaskStatus::Cancelled, Some(1000)));
     let history: Vec<_> = s.events(id).into_iter().filter_map(|e| match e { EventKind::Context { used, .. } => Some(used), _ => None }).collect();
     assert_eq!(history, [Some(1000)]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_contexto_de_cada_turno_vai_para_o_historico_com_a_composicao() {
+    let s = Live::new(limits(4));
+    std::fs::write(s.dir.path().join("composicao"), r#"{"categories":[{"id":"messages","name":"Messages","tokens":90,"kind":"used"},{"id":"free_space","name":"Free space","tokens":900,"kind":"free"}]}"#).unwrap();
+    let id = s.submit("contexto");
+    s.settled(id).await;
+    s.mgr.send_message(id, "compacta".into()).unwrap();
+    s.turns(id, 2).await;
+    // Sem medida, o turno não tem linha, e nada é perguntado à CLI.
+    s.mgr.send_message(id, "oi".into()).unwrap();
+    s.turns(id, 3).await;
+    // Cancelado depois de medir.
+    s.mgr.send_message(id, "contexto espera".into()).unwrap();
+    until(&s.mgr, id, |t| t.turns == 4 && t.status == TaskStatus::Running).await;
+    s.says_times(id, "trabalhando", 4).await;
+    s.mgr.cancel(id).unwrap();
+    assert_eq!(s.settled(id).await.status, TaskStatus::Cancelled);
+    // Com falha depois de medir.
+    s.mgr.send_message(id, "contexto sem-cota".into()).unwrap();
+    assert_eq!(s.turns(id, 5).await.status, TaskStatus::Failed);
+
+    // A composição entra na linha depois do fim do turno.
+    wait(|| s.context(id).iter().all(|t| t.context.groups.is_some())).await;
+    let rows = s.context(id);
+    let seen: Vec<_> = rows.iter().map(|t| (t.context.turn, t.context.start, t.context.peak, t.context.end, t.context.measures, t.break_reason)).collect();
+    use av_core::turn_context::{ContextBreak, ContextPart};
+    assert_eq!(seen, [
+        (1, Some(1000), Some(1000), Some(1000), Some(1), Some(ContextBreak::First)),
+        (2, Some(500), Some(950), Some(90), Some(3), Some(ContextBreak::Compacted)),
+        (4, Some(1000), Some(1000), Some(1000), Some(1), Some(ContextBreak::Gap)),
+        (5, Some(1000), Some(1000), Some(1000), Some(1), None),
+    ]);
+    for row in &rows {
+        let groups = row.context.groups.as_ref().unwrap();
+        assert_eq!(groups.iter().map(|g| (g.kind, g.tokens)).collect::<Vec<_>>(), [(ContextPart::Messages, 90)]);
+        assert_eq!(row.context.session_id.as_deref(), Some("sessao-viva"));
+    }
+    assert_eq!(s.lines("composicoes").len(), 4);
+    let log = serde_json::to_string(&s.events(id)).unwrap();
+    assert!(!log.contains("Free space"), "a resposta não entra na conversa");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cli_que_nao_diz_a_composicao_nao_segura_nem_falha_o_turno() {
+    let s = Live::new(limits(4));
+    std::fs::write(s.dir.path().join("composicao-muda"), "").unwrap();
+    let id = s.submit("contexto");
+    let started = std::time::Instant::now();
+    assert_eq!(s.settled(id).await.status, TaskStatus::Completed);
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(s.context(id)[0].context.groups, None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cancelar_enquanto_a_cli_diz_a_composicao_vale_e_a_fila_espera() {
+    let s = Live::new(limits(4));
+    s.mark("composicao-muda");
+    let id = s.submit("contexto espera");
+    s.says(id, "trabalhando").await;
+    s.mgr.queue_message(id, "etapas".into(), Vec::new()).unwrap();
+    s.mgr.queue_message(id, "etapas de novo".into(), Vec::new()).unwrap();
+    s.mark("go");
+    wait(|| s.lines("composicoes").len() == 1).await;
+    // O turno já acabou: o pedido aceito pega o fim dele ou o turno que a fila abriu, e nunca se perde.
+    wait(|| s.mgr.cancel(id).is_ok()).await;
+    let turns = s.settled(id).await.turns;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let task = s.mgr.get_task(id).unwrap();
+    assert_eq!((task.status, task.turns), (TaskStatus::Cancelled, turns), "a fila espera o usuário");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn desligar_enquanto_a_cli_diz_a_composicao_nao_interrompe_o_turno_que_acabou() {
+    let s = Live::new(limits(4));
+    s.mark("composicao-muda");
+    let id = s.submit("contexto");
+    wait(|| s.lines("composicoes").len() == 1).await;
+    let started = std::time::Instant::now();
+    s.mgr.shutdown().await;
+    assert!(started.elapsed() < Duration::from_secs(3));
+    wait(|| !s.context(id).is_empty()).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    // O que a próxima subida acharia no banco.
+    let task = s.mgr.get_task(id).unwrap();
+    assert_eq!((task.status, task.failure), (TaskStatus::Completed, None));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -137,6 +137,15 @@ async fn rotas_de_busca_uso_limpeza_e_exportacao() {
     assert_eq!((scan["kind"].as_str(), scan["status"].as_str()), (Some("sessions.scan"), Some("done")));
     assert_eq!(scan["result"], json!({ "files": 0, "updated": 0 }));
     assert_eq!(call(&app, Method::GET, "/api/sessions/codex/x/stats", None).await.0, StatusCode::NOT_FOUND);
+    let empty = json!({ "tasks": [], "more_tasks": false, "turns": [] });
+    assert_eq!(call(&app, Method::GET, "/api/stats/context?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z&limit=5", None).await, (StatusCode::OK, empty.clone()));
+    let one = format!("/api/stats/context?task={id}&project={id}", id = uuid::Uuid::nil());
+    assert_eq!(call(&app, Method::GET, &one, None).await, (StatusCode::OK, empty));
+    // O recorte da barra de projetos, como na lista de tarefas.
+    assert_eq!(call(&app, Method::GET, &format!("/api/stats/context?project=workspace:{}", uuid::Uuid::nil()), None).await.0, StatusCode::OK);
+    assert_eq!(call(&app, Method::GET, "/api/stats/context?project=none", None).await.0, StatusCode::OK);
+    assert_eq!(call(&app, Method::GET, "/api/stats/context?project=x", None).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(call(&app, Method::GET, "/api/stats/context?from=2027-02-01T00:00:00Z&to=2027-01-01T00:00:00Z", None).await.0, StatusCode::BAD_REQUEST);
     assert_eq!(call(&app, Method::GET, "/api/stats/tools?days=7", None).await, (StatusCode::OK, json!([])));
     assert_eq!(call(&app, Method::GET, "/api/stats/tools?days=7&source=all", None).await, (StatusCode::OK, json!([])));
     assert_eq!(call(&app, Method::GET, "/api/stats/tools?source=x", None).await.0, StatusCode::BAD_REQUEST);

@@ -103,6 +103,8 @@ pub struct Translator {
     ended: Option<Background>,
     usage: BTreeMap<String, Usage>,
     window: Option<u64>,
+    /// O que ocupava o contexto na última chamada ao modelo (`tokenBreakdown`).
+    context: Option<Value>,
     error: Option<String>,
     /// Por que a ponte parou o turno por conta própria: ele falha, em vez de sair como cancelado.
     failed: Option<String>,
@@ -221,6 +223,7 @@ impl Translator {
             ended: None,
             usage: BTreeMap::new(),
             window: None,
+            context: None,
             error: None,
             failed: None,
             questions: HashMap::new(),
@@ -413,12 +416,20 @@ impl Translator {
         }
     }
 
-    /// O tamanho da janela do modelo, quando muda.
+    /// O que ocupa o contexto da conversa, como o hub o divide. Vazio até a primeira chamada ao modelo e depois de uma
+    /// compactação.
+    pub fn context(&self) -> Value {
+        self.context.clone().unwrap_or_else(|| json!({}))
+    }
+
+    /// O tamanho da janela do modelo, quando muda, e a composição do contexto.
     fn window(&mut self, u: &Value, acts: &mut Vec<Act>) {
         let list = u["mainTrajectoryUpdate"]["generatorMetadatasUpdate"]["generatorMetadatas"].as_array();
-        let window = list.into_iter().flatten().rev().find_map(|g| {
-            Some(number(&g["chatModel"]["chatStartMetadata"]["contextWindowMetadata"]["maxContextTokens"])).filter(|n| *n > 0)
-        });
+        let about = |g: &Value| g["chatModel"]["chatStartMetadata"]["contextWindowMetadata"].clone();
+        let window = list.into_iter().flatten().rev().find_map(|g| Some(number(&about(g)["maxContextTokens"])).filter(|n| *n > 0));
+        // O hub repete as chamadas antigas sem a divisão (1.6.7): vale a última que a traz.
+        let context = list.into_iter().flatten().rev().map(|g| about(g)["tokenBreakdown"].take()).find(|b| b["groups"].is_array());
+        self.context = context.or(self.context.take());
         if window.is_some() && window != self.window {
             self.window = window;
             acts.push(hub("window", json!({ "tokens": window })));
@@ -586,6 +597,7 @@ impl Translator {
         }
         self.spend(&step["metadata"]["modelUsage"]);
         if conversation == self.id {
+            self.context = None;
             acts.push(self.step_line(json!({ "step_index": index, "step_type": "checkpoint", "state": "DONE" })));
         }
     }

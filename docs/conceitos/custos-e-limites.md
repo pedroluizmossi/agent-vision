@@ -114,6 +114,36 @@ diante, os turnos contam tudo, e a sessão retomada não soma de novo o que pass
 
 O **consumo** soma gasto e equivalente em API (`Task::consumed_usd`).
 
+## Contexto por turno
+
+O contexto é o tamanho da conversa em cada chamada ao modelo. Não é o uso, que soma todas as chamadas do turno. No fim de cada
+turno de tarefa, também dos que falham ou são cancelados, o histórico de uso guarda:
+
+- o contexto no **início**, no **pico** e no **fim** do turno, e quantas vezes a CLI o mediu;
+- a janela do modelo e o limite de compactação em uso;
+- as compactações, com o tamanho de antes e de depois quando a CLI diz;
+- o que ocupava o contexto no fim: prompt do sistema, ferramentas, MCP, skills, regras e memória, subagentes, plugins e mensagens.
+  Só nomes e números, com os 40 maiores itens de cada grupo.
+
+O que a CLI não informa fica vazio. O turno sem nenhuma medida nem compactação não tem linha. A composição é a estimativa da
+própria CLI, pedida sem chamar o modelo e só com a sessão viva: a soma dos grupos pode não dar o fim do turno. O turno não espera a
+resposta, que entra no histórico logo depois; se ela não vem em meio segundo, a composição fica vazia. O Codex não a informa
+([Paridade entre CLIs](../referencia/paridade-entre-clis.md)).
+
+O **crescimento** de um turno é o fim dele menos o fim do turno anterior. Quando os dois não se comparam, o turno traz o motivo
+em vez de um número, para uma queda não parecer economia:
+
+| Motivo | Quando |
+| ------ | ------ |
+| `first` | É o primeiro turno da tarefa. |
+| `gap` | Falta a medida do turno anterior ou a deste. |
+| `session` | A conversa passou para outra sessão da CLI. |
+| `compacted` | A CLI compactou a conversa neste turno. |
+| `rewritten` | A conversa voltou a uma mensagem, ou foi compactada entre os dois turnos. |
+
+Os turnos de antes deste histórico são refeitos pelo log da tarefa e saem marcados (`reconstructed`): o início e o número de
+medidas se perderam, e o pico é só um mínimo.
+
 ## Estimativa antes de delegar
 
 O **Delegar tarefa** mostra, abaixo do formulário, o custo e a duração típicos das tarefas parecidas

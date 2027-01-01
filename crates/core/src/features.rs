@@ -86,7 +86,7 @@ impl Feature {
 
     /// Só existe com a sessão viva. Os outros valem também com a CLI aberta a cada mensagem, inteiros ou em parte.
     pub fn needs_live(self) -> bool {
-        matches!(self, Feature::McpStatus | Feature::SideQuestion | Feature::RewindConversation | Feature::RewindFiles | Feature::ToBackground | Feature::BackgroundOutput | Feature::StopBackground)
+        matches!(self, Feature::McpStatus | Feature::SideQuestion | Feature::RewindConversation | Feature::RewindFiles | Feature::ContextBreakdown | Feature::ToBackground | Feature::BackgroundOutput | Feature::StopBackground)
     }
 
     /// O nome na documentação.
@@ -228,7 +228,7 @@ fn claude(feature: Feature) -> Answer {
         Feature::Plan => answer(Native, "Pela ferramenta `update_plan` do agent-vision, sempre carregada: a da CLI fica atrás de uma busca que o agent não faz sozinho (conferido com a 2.1.358). Tarefa só leitura não a recebe."),
         Feature::RewindFiles => answer(Native, "Voltam os arquivos que as ferramentas de edição da CLI mudaram ou criaram, inteiros: uma edição sua neles desde então se perde. O que um comando mudou fica."),
         Feature::SlashCommands => answer(Native, "Os embutidos, os do projeto e as skills. Os que só servem à TUI ficam de fora."),
-        Feature::ContextBreakdown => answer(Available, "Controle `get_context_usage`. Respondeu na 2.1.357, com MCP, skills e o resto em separado."),
+        Feature::ContextBreakdown => answer(Native, "Pelo controle `get_context_usage`, sem chamar o modelo. Conferido com a 2.1.358."),
         Feature::LiveEffort => YES,
         Feature::ToBackground => answer(Native, "Também passa os subagents que seguram o turno. A CLI só aceita uns segundos depois de o comando começar."),
         Feature::BackgroundOutput => answer(Native, "Lida do arquivo em que a CLI grava a saída. Um subagent não tem: o trabalho dele aparece na conversa."),
@@ -264,7 +264,7 @@ fn codex(feature: Feature) -> Answer {
         Feature::SideQuestion => answer(Adapted, "A pergunta vai a uma cópia só leitura da conversa, que não é gravada."),
         Feature::RewindFiles => answer(Missing, "O `thread/revert` muda só o histórico: a descrição dele diz que os arquivos ficam como estão."),
         Feature::SlashCommands => answer(Adapted, "`/compact`, `/review` e as skills, cada um pelo pedido próprio do `app-server`, só com a sessão viva. O `/review` e o `/compact` foram conferidos só até o turno abrir, sem resposta do modelo."),
-        Feature::ContextBreakdown => UNKNOWN,
+        Feature::ContextBreakdown => answer(Missing, "A CLI só informa os totais: não há um pedido que dê a divisão no `app-server` da 0.179.0."),
         Feature::LiveEffort => answer(Native, "Vale a partir do turno seguinte. No meio de um turno, a CLI depende de um recurso ainda em desenvolvimento."),
         Feature::ToBackground => answer(Adapted, "Uma mensagem curta entra no turno e pede para o agent seguir sem esperar o comando."),
         Feature::BackgroundOutput => answer(Native, "A CLI não manda a primeira linha da saída."),
@@ -304,7 +304,7 @@ fn omp(feature: Feature) -> Answer {
         Feature::RewindConversation => answer(Adapted, "A CLI grava uma sessão nova até antes da mensagem, e a tarefa passa para ela. A antiga continua na lista de sessões."),
         Feature::RewindFiles => answer(Missing, "Voltar a conversa não mexe nos arquivos (conferido com a 19.8.6)."),
         Feature::SlashCommands => answer(Native, "`/compact`, `/context`, `/usage`, as skills, os comandos em arquivo e os prompts de MCP, só com a sessão viva. Os que são código (`/review`) ficam de fora: podem abrir um diálogo que ninguém responde. Conferido com a 19.8.14."),
-        Feature::ContextBreakdown => UNKNOWN,
+        Feature::ContextBreakdown => answer(Native, "Pelo comando `get_context_breakdown`, sem chamar o modelo. Conferido com a 19.9.1."),
         Feature::LiveEffort => YES,
         Feature::ToBackground => answer(Adapted, "Uma mensagem curta entra no turno e solta o comando. A CLI também o solta sozinha depois de 60 segundos."),
         Feature::BackgroundOutput => YES,
@@ -348,7 +348,7 @@ fn agy(feature: Feature) -> Answer {
         Feature::SideQuestion => answer(Adapted, "A pergunta vai a uma cópia só leitura da conversa, apagada no fim."),
         Feature::RewindFiles => answer(Native, "Voltam os arquivos que as ferramentas de edição da CLI mudaram ou criaram, inteiros: uma edição sua neles desde então se perde. O que um comando mudou fica."),
         Feature::SlashCommands => answer(Native, "Os da CLI (`/plan`, `/goal`...) e as skills, só com a sessão viva. O `/compact` não funciona por mensagem e fica de fora."),
-        Feature::ContextBreakdown => UNKNOWN,
+        Feature::ContextBreakdown => answer(Native, "O hub a manda com cada chamada ao modelo. Conferido com a 1.6.7."),
         Feature::LiveEffort => answer(Native, "O esforço escolhe a variante do modelo, que vai em cada mensagem."),
         Feature::ToBackground => answer(Missing, "A CLI não tem um pedido para isso, e nem precisa: ela espera um comando por até 10 segundos e o deixa em segundo plano."),
         Feature::BackgroundOutput => answer(Native, "Lida do arquivo em que a CLI grava a saída, na pasta da conversa."),

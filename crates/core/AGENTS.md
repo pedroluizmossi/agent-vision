@@ -167,6 +167,8 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   leitura: nunca escreva nessas pastas.** As exceções são o statusline (`statusline.rs`) e ligar as CLIs ao
   agent-vision (`cli_link.rs`), e só a pedido do usuário. `session_folders` olha fora dos projetos só atrás do caminho e da
   data, para o assistente de configuração sugerir pastas (rota só do token mestre).
+- `turn_context.rs` + `store/usage/context.rs`: o contexto por turno (início, pico, fim e composição) no histórico de uso. **Não é o uso, que soma as
+  chamadas**, e a regra do crescimento e da quebra mora só em `ContextTurn::after`. O que a CLI não informou fica nulo.
 - `sessions/subagents.rs` + `manager/cli_subagents.rs` (ADR 0070): os subagentes que a CLI abriu numa tarefa, lidos do histórico a
   partir da sessão dela. **É só para mostrar: não passa pelo índice nem pelo uso**, e um subagente só abre pelo id que saiu da lista.
 - `connections.rs` (ADR 0013): conexões, os servidores MCP do usuário. **A credencial é só referência**
@@ -178,8 +180,9 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   no arquivo nunca é copiado.
 - `cli_link.rs`: registra `av mcp` como servidor `agent-vision` nas CLIs, só a pedido do usuário: pelo
   `mcp add` da própria CLI (também o `agy`), e no Oh My Pi pelo `mcp.json` com backup.
-- `cli_skill.rs` + `agent_vision_skill.md`: a skill embutida que ensina as CLIs a usar o MCP e a `av`. Só mexe na
-  cópia com o carimbo dela; mudou uma ferramenta ou um comando que ela cita? Atualize o texto.
+- `cli_skill.rs`: as skills embutidas, `agent_vision_skill.md` (usar o MCP e a `av`) e `agent_vision_plugin_skill.md` (escrever um
+  plugin, que vale também dentro de uma tarefa). Só mexe na cópia com o carimbo dela; mudou uma ferramenta ou um comando que elas
+  citam? Atualize o texto.
 - `jobs.rs` + `manager/jobs.rs` (ADR 0017): operações longas pedidas pelo usuário rodam como job
   (`Manager::start_job`), com a rota respondendo `202`. Operação nova desse tipo vira job em vez de inventar
   trava própria; confira o pedido antes de abrir o job e chame `check_cancelled` nos pontos seguros.

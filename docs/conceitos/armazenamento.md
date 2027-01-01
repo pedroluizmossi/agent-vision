@@ -262,6 +262,12 @@ observações. Quando o log de uma sessão é truncado ou reescrito, o que já f
 recomeça com um piso de horário: só entra uso posterior ao último já registrado da sessão. Um item
 reaberto sai de `usage_accepted` até o próximo aceite, que vale como a data da entrega.
 
+`usage_context` guarda o [contexto de cada turno](custos-e-limites.md#contexto-por-turno): uma linha por tarefa e turno, com as
+medidas em `data` e a composição em `parts`, sem conteúdo da conversa. Segue as mesmas regras: sobrevive à tarefa, e a limpeza do
+histórico de uso a apaga com os mesmos filtros. Na primeira subida depois da atualização, o daemon lê o log uma vez, já
+atendendo, e refaz as linhas dos turnos antigos (chave `usage_context_v1` em `settings`). O log não traz o número do turno: a
+tarefa em que a contagem dos turnos não fecha fica de fora.
+
 O [planejamento](../contribuir/decisoes/0016-planejamento-e-execucao-de-tarefas.md) guarda os itens
 em `work_items`, a associação com a fila em `work_executions` e os aceites em `work_acceptances`. O vínculo
 de um item com a fonte externa fica em `work_external` (um por item, e um externo só em um item), e a
