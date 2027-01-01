@@ -61,6 +61,16 @@ test("as registradas vêm antes da do fim do turno, e as fechadas e as de tarefa
   expect(openQuestions({ ...task, status: "cancelled" })).toEqual([]);
 });
 
+test("a resposta final que repete a ignorada neste turno não a traz de volta", () => {
+  const question = { text: "Qual porta?", options: [], created_at: "" };
+  const ignored = { ...question, number: 1, state: "ignored" as const, ignored_at: "2027-01-01T10:05:00Z" };
+  const other = { ...question, number: 2, text: "E o nome?", state: "open" as const };
+  const all = (started_at: string) => questionsForUser({ asking: true, started_at, summary: "Pergunta: qual porta?", questions: [ignored, other] }).map((q) => q.number);
+  expect(all("2027-01-01T10:00:00Z")).toEqual([2]);
+  // Num turno seguinte ela é uma pergunta nova.
+  expect(all("2027-01-01T11:00:00Z")).toEqual([2, null]);
+});
+
 test("uma pergunta repetida no fim preserva o número e as opções da registrada", () => {
   const question = { number: 1, text: "Qual porta?", options: ["8080", "9090"], state: "open" as const, created_at: "" };
   const all = (summary: string) => questionsForUser({ asking: true, summary, questions: [question] }).map((q) => q.number);

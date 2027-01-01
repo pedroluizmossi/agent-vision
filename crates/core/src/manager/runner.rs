@@ -1848,6 +1848,7 @@ impl Runner {
         if !lt.waits_background() || !(matches!(lt.last, Some((false, _))) || renewed()) {
             return;
         }
+        off_runtime(|| self.mgr.drop_ignored_notes(self.task.id));
         if self.write_queued(handle, lt, spec, program, None).is_some()
             || self.pull_mail(handle, lt, spec, true)
             || self.pull_watches(handle, lt, spec)
@@ -1862,6 +1863,7 @@ impl Runner {
         if lt.ending.is_some() || !lt.asking.is_empty() || lt.steer.is_some() {
             return;
         }
+        off_runtime(|| self.mgr.drop_ignored_notes(self.task.id));
         if self.write_queued(handle, lt, spec, program, None).is_some()
             || self.pull_mail(handle, lt, spec, true)
             || self.pull_watches(handle, lt, spec)
@@ -2244,7 +2246,31 @@ impl Runner {
         self.emit(adapter.parse_stderr(line));
     }
 
+    /// Guarda onde a CLI diz que o agent está ([`crate::agent_folder`]).
+    fn agent_at(&mut self, dir: &str, moved: bool) {
+        use crate::agent_folder::{Seen, locate};
+        let folder = match off_runtime(|| locate(self.task.run_dir(), dir, moved)) {
+            Seen::Home => None,
+            Seen::Away(folder) => Some(folder),
+            Seen::Elsewhere => return,
+        };
+        if self.task.agent_folder != folder {
+            self.task.agent_folder = folder;
+            self.save();
+        }
+    }
+
     fn emit(&mut self, mut kind: EventKind) {
+        if let EventKind::AgentFolder { dir, moved } = &kind {
+            self.agent_at(dir, *moved);
+            return;
+        }
+        // Fora da pasta da tarefa, o agent pode trocar de branch com qualquer ferramenta.
+        if matches!(kind, EventKind::ToolResult { .. }) && let Some(at) = self.task.agent_folder.clone()
+            && std::path::Path::new(&at.dir).is_dir()
+        {
+            self.agent_at(&at.dir, true);
+        }
         if let EventKind::BackgroundTasks { tasks } = &kind {
             self.listed = !tasks.is_empty();
         }
@@ -2559,7 +2585,7 @@ impl Runner {
         let seq = self.seq + 1;
         // Só o turno que terminou bem pergunta; a falha também deixa texto em `summary`.
         self.task.asking = status.succeeded()
-            && (self.task.summary.as_deref().is_some_and(crate::model::asks_question) || off_runtime(|| self.mgr.has_open_question(self.task.id)));
+            && off_runtime(|| self.mgr.still_asks(self.task.id, self.task.summary.as_deref()));
         self.work_done = off_runtime(|| self.mgr.close_turn(&mut self.task, status, Some(seq)));
         self.seq = seq;
         // A próxima da fila não espera o que vem depois do fim do turno.

@@ -874,6 +874,7 @@ impl Manager {
             retry: None,
             meter: None,
             marks: Default::default(),
+            agent_folder: None,
             limit_resume: None,
             suggestions: Vec::new(),
             wrap_up: None,

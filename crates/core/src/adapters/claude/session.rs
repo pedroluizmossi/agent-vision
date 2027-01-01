@@ -749,6 +749,8 @@ mod tests {
     const TURNS: &str = include_str!("../fixtures/claude_live_turns.jsonl");
     const BACKGROUND: &str = include_str!("../fixtures/claude_live_background.jsonl");
     const QUEUE: &str = include_str!("../fixtures/claude_live_queue.jsonl");
+    /// Quatro turnos de uma sessão da 2.1.358: entra numa worktree, trabalha nela, sai e trabalha na pasta de origem.
+    const WORKTREE: &str = include_str!("../fixtures/claude_worktree.jsonl");
     /// O que o host escreveu e a CLI aceitou.
     const HOST: &str = include_str!("../fixtures/claude_live_host.jsonl");
 
@@ -769,6 +771,36 @@ mod tests {
 
     fn json(line: &str) -> Value {
         serde_json::from_str(line).unwrap()
+    }
+
+    fn folders(jsonl: &str) -> Vec<(String, bool)> {
+        read(jsonl).0.into_iter().filter_map(|e| match e {
+            EventKind::AgentFolder { dir, moved } => Some((dir, moved)),
+            _ => None,
+        }).collect()
+    }
+
+    #[test]
+    fn entrar_e_sair_de_uma_worktree_dizem_a_pasta_e_cada_turno_a_confirma() {
+        let (home, away) = ("/projeto".to_owned(), "/projeto/.claude/worktrees/terceira".to_owned());
+        assert_eq!(folders(WORKTREE), [
+            (home.clone(), false), (away.clone(), true),
+            (away.clone(), false),
+            (away, false), (home.clone(), true),
+            (home, false),
+        ]);
+    }
+
+    /// O subagente em worktree própria não move a conversa, nem a chamada recusada ou a saída de outra ferramenta.
+    #[test]
+    fn so_a_troca_da_propria_conversa_move_o_agent() {
+        let enter = WORKTREE.lines().skip(1).take(2).collect::<Vec<_>>().join("\n");
+        assert_eq!(folders(&enter).len(), 1);
+        assert!(folders(&enter.replace("\"parent_tool_use_id\":null", "\"parent_tool_use_id\":\"id-9\"")).is_empty());
+        assert!(folders(&enter.replace("\"name\":\"EnterWorktree\"", "\"name\":\"Agent\"")).is_empty());
+        let mut refused = json(enter.lines().nth(1).unwrap());
+        refused["tool_use_result"] = json!("Error: Must not already be in a worktree");
+        assert!(folders(&format!("{}\n{refused}", enter.lines().next().unwrap())).is_empty());
     }
 
     #[test]

@@ -2,7 +2,8 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import { toast } from "@ui-sdk/react/toast";
 import type { Task } from "@/api";
-import { beep, notifyTest, planApprovalNotification, planJobNotification, planNotification, planTestNotification, taskEvent } from "@/lib/notify";
+import { beep, planDelivery, planTestNotification } from "@/lib/notice-delivery";
+import { endingRule, jobRule, notifyTest, taskEvent, waitingRule } from "@/lib/notify";
 import { DEFAULT_SETTINGS, loadUserSettings, type UserSettings } from "@/lib/user-settings";
 
 type Finished = Pick<Task, "status" | "parent_id">;
@@ -11,6 +12,10 @@ const qc = new QueryClient();
 const completed: Finished = { status: "completed", parent_id: null };
 const away = { focused: false, viewing: false };
 const elsewhere = { focused: true, viewing: false };
+type View = { focused: boolean; viewing: boolean };
+const planNotification = (task: Finished, s: UserSettings, view: View) => planDelivery(endingRule(task, s, view.viewing), s, view.focused);
+const planApprovalNotification = (s: UserSettings, view: View) => planDelivery(waitingRule(s, view.viewing), s, view.focused);
+const planJobNotification = (job: Parameters<typeof jobRule>[0], s: UserSettings, focused: boolean) => planDelivery(jobRule(job, s), s, focused);
 const settings = (patch: Partial<UserSettings> = {}): UserSettings => ({ ...DEFAULT_SETTINGS, ...patch });
 
 afterEach(() => {

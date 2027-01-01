@@ -25,6 +25,15 @@ usuário, o **Aguardando você**, e um caminho para a resposta, a mensagem da co
   que não é. Antes o cartão tinha um campo próprio, e quem respondia pelo da conversa deixava a pergunta aberta.
 - **Só o usuário responde.** Nenhuma ferramenta responde, e a rota é só do token mestre. O agent recomenda, muda a
   recomendação ou cancela, sempre nas próprias perguntas.
+- **Ignorar também é só do usuário** (2027-01-01). Ele fecha a pergunta registrada sem responder, pela rota do token mestre. O
+  estado é próprio, `ignored`, com a hora: não é resposta, nem a desistência do agent (`cancelled`). O `question_status` e o
+  `question_wait` o mostram.
+  - **Com o agent trabalhando**, um aviso curto entra no turno pela fila. Se o turno acaba antes de ele o ler, o aviso sai da
+    fila: viraria um turno a mais, e a resposta dele trocaria o resultado da tarefa.
+  - **Com o agent parado**, nenhum turno abre. Ignorada a última pergunta, o turno que acabou perguntando vale como o fim do
+    trabalho, e seguem o item planejado, a revisão automática, o workflow e a tarefa encadeada.
+  - **A pergunta do fim do turno fica de fora.** Ela é só o texto da resposta, sem número nem registro, e ignorá-la pediria
+    outro mecanismo. A que só repete uma registrada é ignorada junto com ela, no mesmo turno.
 - **Pergunta aberta no fim do turno é trabalho por acabar**: a tarefa fica em `asking`, o item planejado espera, a revisão
   automática não abre e a tarefa encadeada não começa.
 - Só a tarefa que fala com o usuário recebe as ferramentas. A só leitura não liga o MCP por causa delas, como na 0026.
@@ -41,3 +50,4 @@ usuário, o **Aguardando você**, e um caminho para a resposta, a mensagem da co
 - Cinco ferramentas a mais no catálogo de cada tarefa do usuário. `AV_AGENT_QUESTIONS=0` as tira, com a orientação.
 - Uma tarefa cujo preset não delega passa a ligar o MCP do daemon, para receber as perguntas.
 - Uma resposta clicada com o agent trabalhando só chega no fim do turno, se ele não a procurar antes.
+- Uma versão anterior a `ignored` não lê a tarefa que tem uma pergunta ignorada.

@@ -106,7 +106,7 @@ export {
   usePromoteChat,
   useRetryTask,
   useTaskTree,
-  useAnswerQuestion, useSendMessage,
+  useAnswerQuestion, useIgnoreQuestion, useSendMessage,
   useMoveToBackground,
   useResolveSuggestion,
   useAskLimitResume,

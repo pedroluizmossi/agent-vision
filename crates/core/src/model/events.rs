@@ -309,6 +309,15 @@ pub enum EventKind {
         thinking: bool,
         text: String,
     },
+    /// A pasta em que a CLI diz que o agent está. Não vai para o log: o `Runner` guarda em [`crate::model::Task::agent_folder`]
+    /// ([`crate::agent_folder`]).
+    #[serde(skip)]
+    #[ts(skip)]
+    AgentFolder {
+        dir: String,
+        /// Uma ferramenta da CLI acabou de levar o agent até lá. `false`: a CLI só informou onde ele está.
+        moved: bool,
+    },
 }
 
 /// Uma nova tentativa da CLI depois de uma falha do provedor do modelo ([`Task::retry`]). Campo ausente: a CLI não disse.

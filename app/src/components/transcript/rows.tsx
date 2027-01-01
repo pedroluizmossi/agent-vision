@@ -3,7 +3,7 @@
 import { Fragment, useMemo, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { BellIcon, BellRingIcon, CheckIcon, ChevronRightIcon, ClockIcon, MessageSquareIcon, InboxIcon, InfoIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon, XIcon } from "lucide-react";
+import { BellIcon, BellRingIcon, CheckIcon, MessageCircleOffIcon, ChevronRightIcon, ClockIcon, MessageSquareIcon, InboxIcon, InfoIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon, XIcon } from "lucide-react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { AGENT_LABEL, type DeliveryItem, type DeliveryNote, type Task, type TaskStatus, type TurnNote, type WatchItem } from "@/api";
 import { OpenBeside } from "@/components/SubtaskPanel";
@@ -116,7 +116,7 @@ export function DeliveryRow({ items, notes = [], taskLabel, taskFace }: {
   );
 }
 
-const OUTCOME_ICON = { approved: CheckIcon, approvedFailed: TriangleAlertIcon, denied: XIcon, expired: ClockIcon };
+const OUTCOME_ICON = { approved: CheckIcon, approvedFailed: TriangleAlertIcon, denied: XIcon, expired: ClockIcon, ignored: MessageCircleOffIcon };
 
 const isStatus = (status: string | null | undefined): status is TaskStatus => !!status && Object.hasOwn(STATUS_TEXT, status);
 

@@ -262,6 +262,11 @@ pub(super) async fn answer_question(
     respond(blocking(&s.manager, answer).await)
 }
 
+/// O usuário não vai responder à pergunta. Devolve a tarefa. Só o token mestre, como em [`answer_question`].
+pub(super) async fn ignore_question(State(s): State<AppState>, Path((id, number)): Path<(Uuid, u32)>) -> Response {
+    respond(blocking(&s.manager, move |m| m.ignore_question(id, number)).await)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SuggestionBody {

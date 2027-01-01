@@ -850,6 +850,26 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
         assert!(answer(master.clone(), json!({ "option": "B" })).await.is_success());
         assert_eq!(answer(master, json!({ "option": "A" })).await, StatusCode::CONFLICT);
         assert_eq!(manager.get_task(run.id).unwrap().questions[0].answer.as_deref(), Some("B) 9090"));
+
+        // Ignorar também é só do usuário: nem o token da tarefa nem uma ferramenta chegam lá.
+        assert!(crate::scopes::required(&axum::http::Method::POST, "/api/tasks/{id}/questions/{number}/ignore").is_none());
+        let token = manager.issue_task_token_for_tests(run.id);
+        rpc(&app, &uri, &token, "tools/call", json!({ "name": "question_create", "arguments": { "text": "E o nome?" } })).await;
+        let ignore = |token: String| {
+            let app = app.clone();
+            let uri = format!("/api/tasks/{}/questions/2/ignore", run.id);
+            async move {
+                let req = axum::http::Request::post(uri).header("host", "127.0.0.1:7317").header("authorization", format!("Bearer {token}")).body(axum::body::Body::empty()).unwrap();
+                tower::ServiceExt::oneshot(app, req).await.unwrap().status()
+            }
+        };
+        assert_eq!(ignore(token.clone()).await, StatusCode::UNAUTHORIZED);
+        let tried = rpc(&app, &uri, &token, "tools/call", json!({ "name": "question_ignore", "arguments": { "id": 2 } })).await;
+        assert!(tried["error"].is_object() || tried["result"]["isError"] == true, "{tried}");
+        assert!(manager.get_task(run.id).unwrap().questions[1].is_open());
+        assert!(ignore(crate::TEST_TOKEN.to_owned()).await.is_success());
+        assert_eq!(manager.get_task(run.id).unwrap().questions[1].state, av_core::questions::QuestionState::Ignored);
+        assert_eq!(ignore(crate::TEST_TOKEN.to_owned()).await, StatusCode::CONFLICT);
     }
 
     /// A tarefa sugerida e o fecho: o agent só os registra, e as opções tiram as ferramentas da lista.

@@ -20,6 +20,8 @@ Interface web/desktop em React + Vite + TanStack Query/Router + `@ui-sdk/react` 
   (`rg -l NomeDoComponente app/src`). Regras puras ficam em `src/lib/` com testes ao lado.
   `ProjectSidebar.tsx` e `Transcript.tsx` só montam a tela: as partes ficam em `sidebar/` e
   `transcript/`; o Ao vivo inteiro fica em `live-wall/`, e peça nova vai no arquivo do assunto ali.
+- Avisos (`lib/notify.ts`): um aviso novo é uma `NoticeRule` (a opção que o liga) e o conteúdo, e sai por `sendNotice`
+  (`lib/notice-delivery.ts`), que cuida do Não perturbe, do canal, do foco e do som. Ponha-o na lista de `notify-rules.test.ts`.
 - Janelas de ferramentas (`lib/tool-windows.ts`, `components/workbench/`): **a tela atual (`<Outlet />`)
   nunca muda de lugar na árvore**; janelas entram e saem como painéis irmãos e a tela cheia esconde o `main`
   sem desmontá-lo. Janela nova: spec em `TOOL_WINDOWS`, ícone e ação em `TOOL_WINDOW_UI`, ação de alternar em

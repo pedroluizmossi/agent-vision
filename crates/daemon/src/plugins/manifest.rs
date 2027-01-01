@@ -221,6 +221,8 @@ struct RawContributes {
     #[serde(default)]
     events: bool,
     #[serde(default)]
+    waiting: bool,
+    #[serde(default)]
     tools: bool,
     #[serde(default)]
     settings: Option<String>,
@@ -288,6 +290,9 @@ pub struct Contributes {
     pub actions: Vec<super::extensions::Action>,
     /// Recebe as mudanças das tarefas.
     pub events: bool,
+    /// Junto com `events`: recebe também as linhas `waiting`, de quando uma tarefa passa a esperar o usuário.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub waiting: bool,
     /// Oferece ferramentas MCP aos agents.
     pub tools: bool,
     /// Arquivo do esquema das configurações, relativo à pasta do plugin.
@@ -541,6 +546,9 @@ pub fn load_as(dir: &Path, folder: Option<&str>, is_known_scope: &dyn Fn(&str) -
         None => None,
     };
 
+    if raw.contributes.waiting && !raw.contributes.events {
+        return Err("`contributes.waiting` só vale com `contributes.events`".into());
+    }
     let provides = match (raw.provides, &work_items) {
         (Some(_), Some(_)) => return Err("use `[provides]` ou `contributes.work_items`, não os dois".into()),
         (Some(p), None) => Some(check_provides(&raw.id, p, false)?),
@@ -571,6 +579,7 @@ pub fn load_as(dir: &Path, folder: Option<&str>, is_known_scope: &dyn Fn(&str) -
         contributes: Contributes {
             actions: raw.contributes.actions,
             events: raw.contributes.events,
+            waiting: raw.contributes.waiting,
             tools: raw.contributes.tools,
             settings: raw.contributes.settings,
             work_items,
@@ -671,6 +680,7 @@ pub(crate) fn embedded(text: &str, schema: &str) -> Result<Manifest, String> {
         contributes: Contributes {
             actions: raw.contributes.actions,
             events: raw.contributes.events,
+            waiting: raw.contributes.waiting,
             tools: raw.contributes.tools,
             settings: raw.contributes.settings,
             work_items: None,
@@ -1315,6 +1325,17 @@ actions = [{id="painel",label="Painel",location="screen",sidebar=true,badge=true
     #[test]
     fn command_vazio_e_recusado() {
         assert!(erro(&VALIDO.replace("[\"bin/plugin\", \"--modo\", \"stdio\"]", "[]")).contains("command"));
+    }
+
+    #[test]
+    fn as_esperas_so_valem_para_quem_recebe_as_mudancas() {
+        let com = |events: &str| VALIDO.replace("events = true", events);
+        let waiting = |manifest: &str| {
+            let tmp = tempfile::tempdir().unwrap();
+            load(&plugin_dir(tmp.path(), "workflow", manifest), &known).unwrap().contributes.waiting
+        };
+        assert!(!waiting(VALIDO) && waiting(&com("events = true\nwaiting = true")));
+        assert!(erro(&com("waiting = true")).contains("contributes.events"));
     }
 
     #[test]

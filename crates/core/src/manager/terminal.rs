@@ -375,8 +375,7 @@ impl Manager {
         task.exit_code = exit_code;
         let status = if cancelled { TaskStatus::Cancelled } else { TaskStatus::Completed };
         // O `summary` só muda quando o terminal escreveu: a pergunta é a do texto deste turno.
-        task.asking = !cancelled
-            && (mark.last_text.as_deref().is_some_and(crate::model::asks_question) || task.questions.iter().any(crate::questions::AgentQuestion::is_open));
+        task.asking = !cancelled && task.still_asks(mark.last_text.as_deref());
         off_runtime(|| super::turn_notes::mark_branch(&mut task, mark.branch.as_deref()));
         self.close_turn(&mut task, status, None);
         if self.stopping() { return; }

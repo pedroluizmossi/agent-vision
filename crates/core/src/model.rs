@@ -471,6 +471,11 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub limit_resume: Option<LimitResume>,
+    /// Onde o agent está, se a CLI o levou para outra worktree no meio da conversa. Só para mostrar: a tarefa continua rodando em
+    /// [`Task::run_dir`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub agent_folder: Option<crate::agent_folder::AgentFolder>,
     /// O que os avisos ao agent comparam e já disseram (ADR 0105).
     #[serde(default, skip_serializing_if = "is_default")]
     #[ts(optional, as = "Option<crate::turn_notes::TurnMarks>")]
@@ -614,6 +619,20 @@ pub fn asks_question(text: &str) -> bool {
     })
 }
 
+/// O texto da pergunta com que `text` termina o turno, sem o "Pergunta:" nem as opções. `None` se ele não pergunta.
+pub(crate) fn asked_text(text: &str) -> Option<String> {
+    if !asks_question(text) {
+        return None;
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    let heads = lines.iter().enumerate().filter(|(_, line)| asks_line(line)).map(|(at, _)| at);
+    let first = lines.iter().position(|line| !line.trim().is_empty())?;
+    // Como em `asks_question`: a resposta que já começa perguntando, ou a linha seguida das opções.
+    let at = heads.clone().find(|at| *at == first).or_else(|| heads.clone().find(|at| asks_question(&lines[*at..].join("\n")) && lines[*at + 1..].iter().any(|l| is_option(l, 'A'))))?;
+    let asked: Vec<&str> = lines[at..].iter().enumerate().take_while(|(i, line)| *i == 0 || !(line.trim().is_empty() || is_option(line, 'A'))).map(|(_, line)| *line).collect();
+    asked.join(" ").split_once(':').map(|(_, rest)| rest.trim_start_matches([' ', '*', '_']).to_owned())
+}
+
 fn asks_line(line: &str) -> bool {
     let start = line.trim_start().trim_start_matches(['#', '>', '*', '_', ' ']);
     let head: String = start.chars().take(9).collect::<String>().to_lowercase();
@@ -630,6 +649,13 @@ impl Task {
     /// A tarefa trabalha, ou o último turno acabou desde `since`.
     pub(crate) fn active_since(&self, since: DateTime<Utc>) -> bool {
         !self.status.is_idle() || self.finished_at.unwrap_or(self.created_at) >= since
+    }
+
+    /// Com o turno acabado em `text`, ainda há o que o usuário responder: uma pergunta aberta, ou a do fim do turno. A do fim que só
+    /// repete uma ignorada desde que o turno começou não conta.
+    pub(crate) fn still_asks(&self, text: Option<&str>) -> bool {
+        let ignored = |text: &str| self.questions.iter().any(|q| q.ignored_at.is_some_and(|at| self.started_at.is_none_or(|start| at >= start)) && q.repeated_by(text));
+        self.questions.iter().any(|q| q.is_open()) || text.is_some_and(|text| asks_question(text) && !ignored(text))
     }
 
     /// O que o agent espera saber do usuário, com o turno acabado: a pergunta aberta mais antiga ou o fim que é a pergunta.

@@ -189,3 +189,88 @@ fn ligado_sem_endereco_a_configuracao_e_recusada() {
     assert_eq!(check(json!({ "url": "", "enabled": false })), json!({}));
     assert_eq!(check(json!({})), json!({}));
 }
+
+fn wait(kind: &str, id: Value, extra: Value) -> Value {
+    let mut wait = json!({ "kind": kind, "id": id, "who": "Vigia", "title": "corrigir o login", "text": null, "tool": null });
+    wait.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    wait
+}
+
+fn waiting(seq: u64, kind: &str, id: &str) -> Value {
+    json!({ "seq": seq, "task_id": "t1", "kind": "waiting", "from_status": null, "to_status": null, "at": Utc::now().to_rfc3339(), "wait": { "kind": kind, "id": id } })
+}
+
+#[test]
+fn o_que_espera_o_usuario_vem_desligado_e_so_avisa_enquanto_espera() {
+    let lot = [batch(&[waiting(5, "question", "1"), waiting(6, "permission", "r1"), waiting(7, "approval", "a1")])];
+    let task = |waits: Value| brief(json!({ "status": "running", "waits": waits }));
+    let all = json!([
+        wait("question", json!("1"), json!({ "text": "Mesclo agora?" })),
+        wait("permission", json!("r1"), json!({ "tool": "Bash" })),
+        wait("approval", json!("a1"), json!({ "who": "Assistente", "tool": "mesclar o trabalho de uma tarefa" })),
+    ]);
+    let on = json!({ "question": true, "permission": true, "approval": true });
+    let defaults: Value = serde_json::from_str(OFFICIAL.schema).unwrap();
+    for key in WAITS {
+        assert_eq!(defaults["fields"].as_array().unwrap().iter().find(|f| f["key"] == key).unwrap()["default"], json!(false), "{key}");
+    }
+    assert!(session(config(json!({})), task(all.clone()), &lot, &[]).1.is_empty(), "desligados");
+    assert_eq!(session(config(on.clone()), task(all.clone()), &lot, &[]).1, [
+        "Vigia perguntou: corrigir o login\nMesclo agora?",
+        "Vigia pede permissão para usar Bash: corrigir o login",
+        "Assistente pede a sua aprovação para mesclar o trabalho de uma tarefa: corrigir o login",
+    ]);
+    // Cada um tem a própria opção, e os filtros valem.
+    assert_eq!(session(config(json!({ "approval": true })), task(all.clone()), &lot, &[]).1.len(), 1);
+    assert!(session(config(json!({ "approval": true, "labels": ["outra"] })), task(all.clone()), &lot, &[]).1.is_empty());
+    // Respondida a 1, a 2 continua aberta: só ela avisa.
+    let next = [batch(&[waiting(5, "question", "1"), waiting(6, "question", "2")])];
+    let left = task(json!([wait("question", json!("2"), json!({ "text": "E a outra?" }))]));
+    assert_eq!(session(config(on), left, &next, &[]).1, ["Vigia perguntou: corrigir o login\nE a outra?"]);
+}
+
+#[test]
+fn o_corpo_da_espera_nao_leva_o_pedido_a_pasta_nem_o_resumo() {
+    let task = brief(json!({ "status": "running", "prompt": "use a senha", "cwd": "/segredo", "summary": "rodei rm" }));
+    let (kind, body) = wait_payload("approval", &task, &wait("approval", json!("a1"), json!({ "tool": "rodar um workflow" })), "json");
+    let value: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(kind, "application/json");
+    assert_eq!(value, json!({
+        "text": "Vigia pede a sua aprovação para rodar um workflow: corrigir o login",
+        "content": "Vigia pede a sua aprovação para rodar um workflow: corrigir o login",
+        "event": "approval",
+        "task": { "id": "t1", "agent": "codex", "title": "corrigir o login", "labels": ["urgente"], "parent_id": null, "status": "running" },
+        "ask": { "who": "Vigia", "text": null, "tool": "rodar um workflow" },
+    }));
+}
+
+#[test]
+fn o_turno_que_acaba_perguntando_avisa_uma_vez() {
+    let lot = [batch(&[change(5, "running", "completed")])];
+    let asked = brief(json!({ "waits": [wait("question", Value::Null, json!({ "text": "Mesclo agora?" }))] }));
+    let question = "Vigia perguntou: corrigir o login\nMesclo agora?";
+    assert_eq!(session(config(json!({ "question": true })), asked.clone(), &lot, &[]).1, [question]);
+    assert_eq!(session(config(json!({ "question": true, "completed": false })), asked.clone(), &lot, &[]).1, [question]);
+    // Sem a opção, o fim é o de sempre. E o fim que não pergunta não muda com ela.
+    assert_eq!(session(config(json!({})), asked, &lot, &[]).1, ["Tarefa do Codex concluiu: corrigir o login (US$ 0.50)\nfeito"]);
+    let plain = brief(json!({ "waits": [] }));
+    assert_eq!(session(config(json!({ "question": true })), plain.clone(), &lot, &[]).1.len(), 1);
+    assert!(session(config(json!({ "question": true, "completed": false })), plain, &lot, &[]).1.is_empty());
+}
+
+#[test]
+fn respondida_entre_duas_tentativas_ela_nao_avisa() {
+    let (mut reads, mut sent) = (0, 0);
+    let replies = ask_configured(&OFFICIAL, config(json!({ "question": true })), &[batch(&[waiting(5, "question", "1")])], |method, _| Ok(match method {
+        "api" => {
+            reads += 1;
+            let waits = if reads == 1 { json!([wait("question", json!("1"), json!({}))]) } else { json!([]) };
+            json!({ "status": 200, "body": brief(json!({ "waits": waits })) })
+        }
+        _ => {
+            sent += 1;
+            json!({ "status": 500 })
+        }
+    }));
+    assert_eq!((replies, reads, sent), (vec![json!({})], 2, 1));
+}

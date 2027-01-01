@@ -1385,6 +1385,25 @@ async fn pergunta_espera_o_usuario_e_volta_com_as_respostas() {
     assert!(s.events(id).iter().any(|e| matches!(e, EventKind::ToolResult { output, .. } if output == "respondido: Chá ou café?:Café")));
 }
 
+/// O que se conta fora do app (o webhook): a pergunta enquanto ela espera, e mais nada depois da resposta.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pergunta_no_meio_do_turno_e_uma_espera_ate_a_resposta() {
+    let s = Live::new(limits(4));
+    let id = s.submit("pergunta");
+    let rid = s.asked(id).await;
+    let waits = s.mgr.user_waits(&s.mgr.get_task(id).unwrap()).unwrap();
+    assert_eq!(waits.len(), 1, "{waits:?}");
+    let open = &waits[0];
+    assert_eq!((open.kind, open.id.as_deref(), open.text.as_deref(), open.tool.as_deref()), (av_core::TaskWaitKind::Question, Some(rid.as_str()), Some("Chá ou café?"), None));
+    let told: Vec<_> = s.mgr.changes_with_waits(0, 100).unwrap().changes.into_iter().filter_map(|c| c.wait).collect();
+    assert_eq!(told, [av_core::TaskWait { kind: av_core::TaskWaitKind::Question, id: rid.clone() }]);
+    s.mgr.answer_permission(id, &rid, PermissionAnswer::default()).await.unwrap();
+    // Quem grava a decisão é o turno, um instante depois de a resposta chegar à CLI.
+    wait(|| !s.decisions(id).is_empty()).await;
+    assert!(s.mgr.user_waits(&s.mgr.get_task(id).unwrap()).unwrap().is_empty());
+    s.settled(id).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn fechar_a_pergunta_avisa_o_modelo_e_resposta_escrita_vai_como_dele() {
     let s = Live::new(limits(4));

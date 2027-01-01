@@ -1019,6 +1019,58 @@ fn feed_grava_nascimento_mudanca_de_estado_e_exclusao_e_ignora_o_resto() {
     assert_eq!((oldest, last), (1, 4));
 }
 
+/// A espera pelo usuário entra uma vez, na ordem do feed, e só aparece para quem pede.
+#[test]
+fn feed_conta_uma_vez_o_que_passa_a_esperar_o_usuario() {
+    use crate::model::{TaskChangeKind, TaskWait, TaskWaitKind};
+    let store = Store::in_memory().unwrap();
+    let mut t = task("2026-11-24T10:00:00Z", "codex", None, "running", 0.0);
+    store.save_task(&t).unwrap();
+    let question = |number: u32, state: &str| -> crate::questions::AgentQuestion {
+        serde_json::from_value(serde_json::json!({ "number": number, "text": "Sigo?", "state": state, "created_at": "2026-11-24T10:00:00Z" })).unwrap()
+    };
+    let asked = |list: Vec<crate::questions::AgentQuestion>| store.update_task(t.id, |t| { t.questions = list; true }).unwrap();
+    asked(vec![question(1, "open")]);
+    asked(vec![question(1, "open")]);
+    asked(vec![question(1, "answered"), question(2, "open")]);
+    asked(vec![question(1, "answered"), question(2, "answered")]);
+    let request = |seq: u64, id: &str, tool: &str| -> TaskEvent {
+        serde_json::from_value(serde_json::json!({ "task_id": t.id, "seq": seq, "ts": "2026-11-24T10:00:00Z", "type": "permission_request", "request_id": id, "tool": tool, "input": {} })).unwrap()
+    };
+    store.append_events(&[request(1, "r1", "AskUserQuestion"), request(2, "r2", "Bash")]).unwrap();
+    t.status = TaskStatus::Completed;
+    store.save_task_state(&mut t).unwrap();
+
+    let all = store.changes_page(0, 100, true).unwrap().0;
+    assert!(sem_buracos(&all));
+    let waits: Vec<_> = all.iter().filter_map(|c| c.wait.clone().map(|w| (c.kind, c.from_status, c.to_status, w))).collect();
+    let wait = |kind, id: &str| (TaskChangeKind::Waiting, None, None, TaskWait { kind, id: id.into() });
+    assert_eq!(waits, [wait(TaskWaitKind::Question, "1"), wait(TaskWaitKind::Question, "2"), wait(TaskWaitKind::Question, "r1"), wait(TaskWaitKind::Permission, "r2")]);
+    // Quem já seguia o feed continua vendo o de sempre, com o mesmo formato.
+    let plain = feed(&store);
+    assert_eq!(plain.iter().map(|c| c.kind).collect::<Vec<_>>(), [TaskChangeKind::Created, TaskChangeKind::Status]);
+    assert!(serde_json::to_value(&plain[1]).unwrap().get("wait").is_none());
+    // Para uma versão anterior, que não conhece a coluna, a linha é um estado que não mudou.
+    let old: i64 = store.conn().query_row("SELECT COUNT(*) FROM task_changes WHERE wait IS NOT NULL AND kind = 'status' AND from_status = to_status", [], |r| r.get(0)).unwrap();
+    assert_eq!(old, 4);
+}
+
+#[test]
+fn o_feed_de_um_banco_de_antes_das_esperas_ganha_a_coluna() {
+    let dir = std::env::temp_dir().join(format!("av-feed-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("av.db");
+    {
+        let store = Store::open(&path).unwrap();
+        store.save_task(&task("2026-11-24T10:00:00Z", "codex", None, "queued", 0.0)).unwrap();
+        store.conn().execute_batch("ALTER TABLE task_changes DROP COLUMN wait").unwrap();
+    }
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.changes_page(0, 10, true).unwrap().0.len(), 1);
+    drop(store);
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn feed_nao_perde_linha_com_gravacoes_concorrentes() {
     let store = std::sync::Arc::new(Store::in_memory().unwrap());

@@ -99,7 +99,7 @@ pub struct Approval {
 /// As contribuições do manifesto que entram na aprovação, em ordem fixa.
 fn contributions(m: &Manifest) -> Vec<String> {
     let c = &m.contributes;
-    let old = [("events", c.events), ("tools", c.tools), ("work_items", c.work_items.is_some())];
+    let old = [("events", c.events), ("waiting", c.waiting), ("tools", c.tools), ("work_items", c.work_items.is_some())];
     let old = old.into_iter().filter(|(_, on)| *on).map(|(name, _)| name.to_owned());
     // Um provedor novo ou com mais capacidades recebe mais do que o aprovado: código de pull requests, por exemplo.
     let provided = m.provides.iter().filter(|_| c.work_items.is_none()).flat_map(|p| &p.capabilities);

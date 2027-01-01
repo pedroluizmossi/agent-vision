@@ -72,13 +72,16 @@ pub fn inspect(path: &Path) -> anyhow::Result<Option<GitInfo>> {
 pub(crate) struct Place {
     pub root: String,
     pub branch: Option<String>,
+    /// A pasta do git que as worktrees do mesmo repositório dividem.
+    pub common: std::path::PathBuf,
 }
 
 /// Só a raiz e a branch, sem ler o estado dos arquivos. `None` fora de um repositório.
 pub(crate) fn place(path: &Path) -> Option<Place> {
     let repo = Repository::open_ext(path, git2::RepositoryOpenFlags::empty(), crate::paths::home().as_deref()).ok()?;
     let head = repo.head();
-    Some(Place { root: root_of(&repo), branch: branch_of(&repo, head.as_ref().ok()) })
+    let common = crate::paths::canonicalize(repo.commondir()).unwrap_or_else(|_| repo.commondir().to_owned());
+    Some(Place { root: root_of(&repo), branch: branch_of(&repo, head.as_ref().ok()), common })
 }
 
 fn root_of(repo: &Repository) -> String {

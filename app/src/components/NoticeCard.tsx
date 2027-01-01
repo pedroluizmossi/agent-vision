@@ -62,7 +62,7 @@ function TaskNotice({ notice, task: told, close }: { notice: Notice; task: Task;
   );
 }
 
-/** O pedido de um bot, com o cartão da conversa dele. */
+/** O pedido de um bot ou do Assistente, com o cartão da conversa dele. */
 function RequestAnswer({ task, action, onOpen }: { task: Task; action: AssistantAction; onOpen: () => void }) {
   const decide = useDecideAssistantAction(task.id);
   return (

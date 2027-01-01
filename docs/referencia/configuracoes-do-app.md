@@ -466,7 +466,7 @@ Ver [Sessões locais](../guias/app/sessoes.md#na-lateral).
 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
-| **Contagem no título da janela** | Ligado, Desligado | Ligado | tarefas em execução (inclusive aguardando subtarefas ou com entrega retida) e falhas não vistas no título, como `(2 ▶ · 1 ✕) agent-vision` |
+| **Contagem no título da janela** | Ligado, Desligado | Ligado | tarefas em execução (inclusive aguardando subtarefas ou com entrega retida) e falhas não vistas no título, como `(2 ▶ · 1 ✕) agent-vision`, mais um `✦` com algo [não visto do Assistente](../guias/app/assistente.md#o-que-você-ainda-não-viu) |
 | **Contar subtarefas** | Ligado, Desligado | Desligado | as contagens do topo, da lateral e do título somam as subtarefas delegadas pelos agents |
 | **Chats no quadro e nas contagens** | Ligado, Desligado | Ligado | os seus chats e o que eles delegam entram no quadro, nas contagens, na página do projeto, na tabela, no CSV e no resumo do dia ([Quadro](../guias/app/quadro.md#chats)) |
 | **Falhas na Revisão** | Nenhuma, As de hoje, Últimos 7 dias | As de hoje | quais tarefas que falharam a janela [Revisão](../guias/app/revisao.md) lista |
@@ -511,7 +511,7 @@ Para conferir por fora: `systemd-inhibit --list` no Linux, `powercfg /requests` 
 | **Falha** | marcado ou não | marcado | |
 | **É cancelada** | marcado ou não | desmarcado | |
 | **Fica pronta para revisar** | marcado ou não | marcado | worktree aguardando merge |
-| **Espera a sua resposta** | marcado ou não | marcado | o agent parou para [perguntar](../guias/app/tarefa.md#perguntas-do-agent) |
+| **Espera a sua resposta** | marcado ou não | marcado | o agent parou para [perguntar](../guias/app/tarefa.md#perguntas-do-agent), ou o Assistente ou um bot [pediu uma aprovação](../guias/app/notificacoes.md#quando-o-app-avisa) |
 | **Avisar também de subtarefas delegadas por outros agents** | marcado ou não | desmarcado | |
 | **Avisar quando um work item mudar** | Ligado, Desligado | Ligado | o que a [vigia do board](../guias/integracoes/azure-devops.md#vigia-do-board) viu: comentário, estado, coluna, responsável, prazo, bloqueio, item que entrou ou saiu e menções |
 | **Avisar quando uma tarefa passar de (US$)** | valor | vazio (desligado) | um aviso, uma vez, enquanto a tarefa roda |

@@ -1,5 +1,6 @@
 //! `GET /api/tasks/{id}/brief`: a tarefa em poucas linhas, para quem avisa alguém dela (o plugin de webhook, um bot de chat).
-//! Só texto: o painel que o agent montou na resposta vira texto simples, e o nome do agent vem pronto.
+//! Só texto: o painel que o agent montou na resposta vira texto simples, e o nome do agent vem pronto. `waits` é o que ela ainda espera do
+//! usuário (`av_core::manager::waits`), sem o comando nem os argumentos.
 
 use av_core::{Manager, ManagerError, Task};
 use axum::extract::{Path, State};
@@ -39,6 +40,7 @@ fn brief(manager: &Manager, task: &Task) -> Result<Value, ManagerError> {
         "cost_usd": task.cost_usd,
         "summary": task.summary.as_deref().map(av_core::panels::to_text),
         "branch": task.worktree.as_ref().map(|w| w.branch.clone()),
+        "waits": manager.user_waits(task)?,
     }))
 }
 

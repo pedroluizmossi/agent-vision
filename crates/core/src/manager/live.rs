@@ -1831,6 +1831,7 @@ impl Actor {
                 !matches!(
                     e,
                     EventKind::Partial { .. } | EventKind::Context { .. } | EventKind::Retry { .. } | EventKind::RateLimit { .. } | EventKind::SessionStarted { .. } | EventKind::Status { .. }
+                        | EventKind::AgentFolder { .. }
                 )
             })
             .collect();

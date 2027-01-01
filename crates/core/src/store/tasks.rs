@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use uuid::Uuid;
 
 use crate::model::{LabelCount, Task, TaskCounts, TaskStatus};
-use super::changes::record_change;
+use super::changes::{self, record_change};
 use super::{Store, StoreFilter, TurnUsage, UNSETTLED, assistant, deliveries, json_row, json_rows, notes, usage, watches};
 
 /// Campos da tarefa que só o usuário muda ([`Store::update_task`]); quem grava o andamento
@@ -104,6 +104,21 @@ pub(super) fn keep_user_fields(conn: &Connection, task: &mut Task) -> anyhow::Re
     Ok(())
 }
 
+/// As perguntas abertas que a tarefa gravada ainda não tem.
+fn new_questions(conn: &Connection, task: &Task) -> anyhow::Result<Vec<u32>> {
+    let mut open: Vec<u32> = task.questions.iter().filter(|q| q.is_open()).map(|q| q.number).collect();
+    if open.is_empty() {
+        return Ok(open);
+    }
+    // O número só cresce, e a mais nova fica no fim da lista.
+    let last: Option<u32> = conn
+        .query_row("SELECT json_extract(data, '$.questions[#-1].number') FROM tasks WHERE id = ?1", [task.id.to_string()], |r| r.get(0))
+        .optional()?
+        .flatten();
+    open.retain(|number| last.is_none_or(|last| *number > last));
+    Ok(open)
+}
+
 /// O único lugar que grava uma tarefa. Sempre dentro de uma transação de quem chama: lê o estado
 /// anterior e, se a tarefa nasceu ou mudou de estado, grava a linha do feed `task_changes` junto,
 /// então o feed nunca perde nem inventa uma mudança.
@@ -116,6 +131,7 @@ pub(super) fn upsert_task(conn: &Connection, task: &Task) -> anyhow::Result<()> 
     let previous: Option<String> = conn
         .query_row("SELECT status FROM tasks WHERE id = ?1", [task.id.to_string()], |r| r.get(0))
         .optional()?;
+    let asked = new_questions(conn, task)?;
     conn.execute(
         "INSERT INTO tasks (id, status, created_at, data) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT(id) DO UPDATE SET status = excluded.status, data = excluded.data",
@@ -132,6 +148,9 @@ pub(super) fn upsert_task(conn: &Connection, task: &Task) -> anyhow::Result<()> 
             record_change(conn, task.id, TaskChangeKind::Status, before.parse().ok(), Some(task.status))?
         }
         Some(_) => {}
+    }
+    for number in asked {
+        changes::record_wait(conn, task.id, crate::model::TaskWaitKind::Question, number.to_string())?;
     }
     deliveries::task_saved(conn, task)?;
     watches::task_saved(conn, task)?;

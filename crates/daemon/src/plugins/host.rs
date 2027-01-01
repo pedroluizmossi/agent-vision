@@ -1783,7 +1783,10 @@ impl Hosts {
     /// Segue o feed de mudanças para um plugin com `contributes.events`, enquanto a conexão vive.
     async fn follow_changes(self: Arc<Self>, host: Arc<Host>, peer: Peer) {
         let t = self.options.timings.clone();
-        let policy = Arc::new(host.plugin.lock().unwrap().extensions.clone());
+        let (policy, waiting) = {
+            let plugin = host.plugin.lock().unwrap();
+            (Arc::new(plugin.extensions.clone()), plugin.manifest.contributes.waiting)
+        };
         let key = format!("{CURSOR_KEY}{}", host.id);
         let mut bus = self.manager.subscribe();
         // Erro de leitura não é "primeira vez": gravar um cursor de reserva perderia ou repetiria o feed.
@@ -1806,7 +1809,8 @@ impl Hosts {
             let manager = self.manager.clone();
             let filter = policy.clone();
             let page = match tokio::task::spawn_blocking(move || {
-                manager.changes(cursor, CHANGES_BATCH).map(|mut page| {
+                let page = if waiting { manager.changes_with_waits(cursor, CHANGES_BATCH) } else { manager.changes(cursor, CHANGES_BATCH) };
+                page.map(|mut page| {
                     if filter.restricted() { page.changes.retain(|change| filter.permits_task(&manager, change.task_id)); }
                     page
                 })
@@ -1913,7 +1917,7 @@ async fn task_changed(bus: &mut tokio::sync::broadcast::Receiver<av_core::BusMes
     use tokio::sync::broadcast::error::RecvError;
     loop {
         match bus.recv().await {
-            Ok(av_core::BusMessage::TaskUpdated(_) | av_core::BusMessage::TaskDeleted(_)) | Err(RecvError::Lagged(_)) => return,
+            Ok(av_core::BusMessage::TaskUpdated(_) | av_core::BusMessage::TaskDeleted(_) | av_core::BusMessage::AssistantActions { .. }) | Err(RecvError::Lagged(_)) => return,
             Ok(_) => {}
             Err(RecvError::Closed) => return tokio::time::sleep(poll).await,
         }

@@ -68,8 +68,11 @@ pub(super) fn task_deleted(conn: &Connection, id: Uuid) -> anyhow::Result<()> {
 }
 
 impl Store {
+    /// O que espera o clique entra também no feed, na conversa que o mostra: o pedido de quem foi chamado por `@assistente` é de quem o chamou.
     pub(crate) fn add_assistant_action(&self, action: &AssistantAction) -> anyhow::Result<()> {
-        self.conn().execute(
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute(
             &format!("INSERT INTO assistant_actions ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)"),
             params![
                 action.id.to_string(),
@@ -87,6 +90,19 @@ impl Store {
                 action.expires_at.map(|at| at.to_rfc3339()),
             ],
         )?;
+        if action.state == ActionState::Pending {
+            let caller: Option<String> = tx
+                .query_row(
+                    "SELECT json_extract(data, '$.parent_id') FROM tasks WHERE id = ?1 AND json_extract(data, '$.meta.\"assistant.role\"') = ?2",
+                    [action.task_id.to_string().as_str(), crate::assistant::ROLE_SCOPED],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .flatten();
+            let shown = caller.and_then(|id| id.parse().ok()).unwrap_or(action.task_id);
+            super::changes::record_wait(&tx, shown, crate::model::TaskWaitKind::Approval, action.id.to_string())?;
+        }
+        tx.commit()?;
         Ok(())
     }
 

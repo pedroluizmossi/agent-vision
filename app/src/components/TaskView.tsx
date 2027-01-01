@@ -32,6 +32,7 @@ import { useConversationDetailsOpen } from "@/lib/layout";
 import { useReadingPoint } from "@/hooks/use-reading-point";
 import { useScrollToEnd } from "@/hooks/use-scroll-to-end";
 import { useTranscriptWidth } from "@/hooks/use-transcript-width";
+import { agentDir } from "@/lib/agent-folder";
 import { basename } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { useLedOrchestrations } from "@/lib/led-orchestrations";
@@ -246,7 +247,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
             <StallBadge task={task} className="text-sm" />
             <QuestionBadge task={task} className="text-sm" />
             <span className="text-muted-fg flex min-w-0 items-center gap-2 text-xs">
-              <code className="min-w-0 truncate font-mono" title={task.cwd}>{basename(task.cwd)}</code>
+              <code className="min-w-0 truncate font-mono" title={agentDir(task)}>{basename(agentDir(task))}</code>
               <span>{t(`delegate.autonomy.${task.autonomy}`)}</span>
               {spent && <span className="tabular-nums">{spent}</span>}
             </span>

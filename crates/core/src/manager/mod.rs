@@ -153,6 +153,7 @@ mod terminal;
 mod turn_notes;
 mod vault;
 mod service_prefs;
+mod waits;
 mod watches;
 pub use watches::{Watching, title as watch_title};
 mod work;

@@ -19,6 +19,7 @@ import { cx } from "@/lib/cx";
 import { pointerFocusProps } from "@/lib/pointer-focus";
 import { usePromoteChat, useTaskEvents, useTaskTree } from "@/lib/daemon";
 import { ActionButton, ActionMenuItem } from "./ActionButton";
+import { agentDir } from "@/lib/agent-folder";
 import { basename } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { useReadingPoint } from "@/hooks/use-reading-point";
@@ -125,7 +126,7 @@ export function ChatView({ task, compact = false, details, subagent, decorate, f
           </span>
         )}
         status={<>
-          {!compact && <code className="min-w-0 truncate font-mono" title={task.cwd}>{basename(task.cwd)}</code>}
+          {!compact && <code className="min-w-0 truncate font-mono" title={agentDir(task)}>{basename(agentDir(task))}</code>}
           {!compact && <span>{t(`delegate.autonomy.${task.autonomy}`)}</span>}
           {spent && <span className="tabular-nums">{spent}</span>}
           <WaitReason task={task} />

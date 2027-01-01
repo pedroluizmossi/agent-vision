@@ -57,7 +57,7 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
   const cacheHit = detailTokens && task.tokens ? cacheHitPercent(task.tokens) : null;
 
   return (
-    <ConversationDetails cwd={task.cwd} worktree={task.worktree} messages={messages} taskId={task.id} led={led} running={task.status === "running"} subagentsAlive={alive} stopSubagentsIn={has(task.agent, "stop_background") ? task.id : undefined}
+    <ConversationDetails cwd={task.cwd} worktree={task.worktree} agentFolder={task.agent_folder} messages={messages} taskId={task.id} led={led} running={task.status === "running"} subagentsAlive={alive} stopSubagentsIn={has(task.agent, "stop_background") ? task.id : undefined}
       identity={
         // O rosto já está no cabeçalho da conversa, ao lado.
         <div>

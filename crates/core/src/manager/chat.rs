@@ -998,6 +998,7 @@ impl Manager {
         let _claim = self.inner.claims.lock(id);
         // O pedido de entregar já acaba com o turno: a mensagem, primeira da fila, sai agora ou fica lá.
         self.inner.send_now.lock().unwrap().remove(&id);
+        self.drop_ignored_notes(id);
         let Ok(task) = self.get_task(id) else { return };
         let Some(next) = task.queue.first().cloned() else { return };
         // A de quem delegou pede a trava dele antes desta ([`Manager::deliver_from_parent`]).

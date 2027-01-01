@@ -9,6 +9,7 @@ import { DetailGroup } from "./DetailGroup";
 import { DetailMenu } from "./DetailOptions";
 import { FolderIcon, ChartPieIcon, XIcon } from "lucide-react";
 import type { TaskWorktree } from "@/api";
+import type { AgentFolder } from "@/bindings/core";
 import { cx } from "@/lib/cx";
 import type { LedOrchestration } from "@/lib/led-orchestrations";
 import { ChatServers } from "./ChatServers";
@@ -78,9 +79,11 @@ export function DetailsPanel({ id, label, closeLabel, onClose, width, resize, se
   );
 }
 
-export function ConversationDetails({ cwd, worktree, messages, taskId, led, running, subagentsAlive, stopSubagentsIn, identity, sections, environment, pull, usageLabel, usage, children }: {
+export function ConversationDetails({ cwd, worktree, agentFolder, messages, taskId, led, running, subagentsAlive, stopSubagentsIn, identity, sections, environment, pull, usageLabel, usage, children }: {
   cwd: string | null;
   worktree?: TaskWorktree | null;
+  /** A worktree em que o agent entrou no meio da conversa: o ambiente mostra a pasta e a branch dela. */
+  agentFolder?: AgentFolder;
   messages: ReadonlyArray<UIMessage>;
   taskId?: string;
   /** As orquestrações que esta conversa do Assistente iniciou. */
@@ -101,6 +104,7 @@ export function ConversationDetails({ cwd, worktree, messages, taskId, led, runn
 }) {
   const { t } = useTranslation();
   const { project, git } = useFolderGit(cwd, worktree);
+  const dir = agentFolder?.dir ?? cwd;
   const usageTitle = usageLabel ?? t("chat.contextCost");
   const { detailFullPath, detailLayout, detailIdentity } = useUserSettings();
   const content: Partial<Record<DetailSection, ReactNode>> = {
@@ -108,9 +112,9 @@ export function ConversationDetails({ cwd, worktree, messages, taskId, led, runn
     environment: (
       <DetailGroup id="environment" label={t("chat.env")} icon={FolderIcon}>
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-          <Meta label={t("task.directory")} value={cwd ? (detailFullPath ? cwd : basename(cwd)) : t("session.noProject")} mono wide wrap={detailFullPath}
-            copy={cwd ? { text: cwd, label: t("chat.copyDirectory") } : undefined} />
-          <BranchMeta worktree={worktree ?? null} git={git} />
+          <Meta label={t("task.directory")} value={dir ? (detailFullPath ? dir : basename(dir)) : t("session.noProject")} mono wide wrap={detailFullPath}
+            copy={dir ? { text: dir, label: t("chat.copyDirectory") } : undefined} />
+          {agentFolder ? <BranchMeta worktree={null} git={agentFolder} /> : <BranchMeta worktree={worktree ?? null} git={git} />}
           {environment}
         </dl>
         {pull}

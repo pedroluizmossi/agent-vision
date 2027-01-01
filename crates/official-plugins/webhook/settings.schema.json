@@ -8,6 +8,9 @@
     { "key": "review", "label": "Pronta para revisar", "type": "boolean", "default": true },
     { "key": "failed", "label": "Falhou", "type": "boolean", "default": true },
     { "key": "cancelled", "label": "Cancelada", "type": "boolean", "default": false },
+    { "key": "question", "label": "Pergunta aberta", "type": "boolean", "default": false },
+    { "key": "permission", "label": "Permissão no meio do turno", "type": "boolean", "default": false },
+    { "key": "approval", "label": "Pedido de aprovação", "type": "boolean", "default": false },
     { "key": "subtasks", "label": "Também as subtarefas", "type": "boolean", "default": false },
     { "key": "projects", "label": "Projetos", "type": "projects", "default": [], "description": "Só as tarefas dentro deles. Nenhum marcado: todos." },
     { "key": "labels", "label": "Etiquetas", "type": "labels", "default": [], "description": "Só as tarefas com alguma delas. Vazio: todas." }

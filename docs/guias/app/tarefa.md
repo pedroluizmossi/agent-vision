@@ -425,9 +425,13 @@ da conversa, com o contexto, as opções e o motivo da recomendação. Podem ser
   Comandos (`/compact`) e pedidos a um bot ou ao assistente não contam como resposta.
 - **Você responde quando quiser.** Com o agent trabalhando, a resposta entra na [fila](#campo-da-conversa) e sai no fim do
   turno. Se ele a ler antes pela ferramenta, ela só chega de novo se tiver anexo, esforço próprio ou texto muito longo.
+- **Ignorar**, no cartão, fecha a pergunta sem resposta, na conversa e no **Aguardando você**. Se o agent estiver trabalhando, ele é
+  avisado no meio do turno; se estiver parado, nada é enviado. Quando era a última pergunta aberta, o que esperava por
+  ela segue: a tarefa encadeada, a revisão automática e o item planejado. Não há como desfazer. A
+  [pergunta no fim do turno](#pergunta-no-fim-do-turno) não tem esse botão.
 - **Na conversa**, a sua resposta aparece com a pergunta citada acima dela. Copiar leva só a resposta.
 - **Se ele terminar com perguntas abertas**, a tarefa mostra que fez uma pergunta, e a sua resposta abre outro turno.
-- O agent pode mudar a recomendação ou desistir da pergunta, mas nunca responder por você.
+- O agent pode mudar a recomendação ou desistir da pergunta, mas nunca responder nem ignorar por você.
 
 ### Desligar
 
@@ -567,6 +571,9 @@ ficam na aba **Detalhes** do painel à direita. Ela também tem as seções dos 
 a barra do contexto, **Alterações**, **Servidores** e, quando há, **Em segundo plano**. **Ocultar detalhes** (ou o X do painel) fecha o painel para dar espaço à
 conversa. Em telas estreitas o painel abre por cima da conversa; nas abas Linha do tempo, Comunicação e Resumo ele
 fica mais largo.
+
+Se o agent entrar em outra worktree no meio da conversa, o diretório e a branch mostrados aqui, no cabeçalho e embaixo do campo passam a ser
+[os dela](../../conceitos/worktrees.md#worktree-aberta-pelo-agent).
 
 A tela também mostra, quando for o caso: os **Critérios de aceite**, para quando a tarefa está
 agendada, de quem ela depende (**Começar depois de**), quantas tentativas automáticas ainda restam e

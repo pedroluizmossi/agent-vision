@@ -18,6 +18,9 @@ export function isDaemonText(message: string): boolean {
   return !!note && note !== "answer";
 }
 
+/** O aviso de que o usuário ignorou uma pergunta. */
+export const isIgnoredNote = (message: string): boolean => daemonNote(message)?.note === "ignored";
+
 /** A última tela que estas mensagens contaram ao agent. */
 export function toldScreen(messages: readonly string[]): string | null {
   for (const message of messages.toReversed()) {
