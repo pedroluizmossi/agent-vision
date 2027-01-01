@@ -1,0 +1,46 @@
+/* Blocos MDX dos guias (site/blocks.mjs). As variáveis de cor vêm de docs.css. */
+.av-blocks{--av-accent:var(--link);margin:0 0 22px}
+.av-blocks :where(p,ul,ol,figure){margin:0}.av-blocks p+p{margin-top:10px}
+.av-blocks>*+*{margin-top:18px}
+.av-blocks .av-icon{display:inline-flex;flex:none}.av-blocks .av-icon svg{width:18px;height:18px}
+
+.av-blocks .av-steps{list-style:none;padding:0;counter-reset:av-step}
+.av-blocks .av-steps>li{counter-increment:av-step;position:relative;min-height:28px;margin:0;padding-left:42px}.av-blocks .av-steps>li+li{margin-top:12px}
+.av-blocks .av-steps>li::before{content:counter(av-step);position:absolute;left:0;top:0;display:grid;place-items:center;width:28px;height:28px;border-radius:9px;background:color-mix(in oklch,var(--av-accent) 14%,transparent);color:var(--av-accent);font:600 15px/1 Geist,system-ui,sans-serif}
+
+.av-blocks .av-example+.av-example{margin-top:16px}.av-blocks .av-example>*+*{margin-top:12px}
+.av-blocks .av-example-title{font-weight:600;margin:0 0 8px}
+.av-blocks .av-tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:2px solid var(--line);margin:0 0 14px}
+.av-blocks .av-tabs button{flex:none;border:0;border-radius:10px 10px 0 0;background:none;color:var(--soft);font-weight:500;box-shadow:none}
+.av-blocks .av-tabs button:hover{background:var(--hover);color:var(--ink)}
+.av-blocks .av-tabs [aria-selected=true]{color:var(--ink);font-weight:600;box-shadow:inset 0 -3px var(--orange)}
+.av-blocks .av-tabs button:focus-visible,.av-blocks summary:focus-visible{outline-offset:-3px}
+
+.av-blocks .av-snippet{border:2px solid var(--line);border-radius:14px;overflow:hidden}
+.av-blocks .av-snippet figcaption{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:4px 8px 4px 18px;background:var(--side);color:var(--soft);font-size:15px}
+.av-blocks .av-snippet button{flex:none;min-height:38px;padding:0 12px;font-size:14px}
+.av-blocks .av-snippet pre{margin:0;padding:16px 18px;background:var(--code);font-size:14.5px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+
+.av-blocks .av-callout{--av-accent:light-dark(#0b5cab,#8ec8ff);border-left:4px solid var(--av-accent);border-radius:12px;background:color-mix(in oklch,var(--av-accent) 9%,transparent);padding:14px 18px}
+.av-blocks .av-callout.av-tip{--av-accent:light-dark(#6b3fa0,#cdb0ff)}
+.av-blocks .av-callout.av-warning{--av-accent:light-dark(#875000,#ffc078)}
+.av-blocks .av-callout.av-danger{--av-accent:light-dark(#a82a22,#ffa59c)}
+.av-blocks .av-callout.av-success{--av-accent:light-dark(#1f6b3a,#92dba8)}
+.av-blocks .av-callout-title{display:flex;align-items:center;gap:8px;margin-bottom:4px;color:var(--av-accent)}
+
+.av-blocks .av-expand{border:2px solid var(--line);border-radius:14px}
+.av-blocks .av-expand>summary{display:flex;align-items:center;gap:12px;min-height:48px;padding:8px 18px;border-radius:12px;cursor:pointer;list-style:none;font-weight:600}
+.av-blocks .av-expand>summary::-webkit-details-marker{display:none}.av-blocks .av-expand>summary:hover{background:var(--hover)}
+.av-blocks .av-expand>summary::before{content:"";flex:none;width:8px;height:8px;border:solid var(--soft);border-width:0 2px 2px 0;rotate:-45deg;transition:rotate .15s}.av-blocks .av-expand[open]>summary::before{rotate:45deg}
+.av-blocks .av-expand>div{padding:4px 18px 16px;color:var(--soft)}
+.av-blocks :is(.av-callout,.av-expand)>div>*+*{margin-top:10px}
+
+.av-blocks .av-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px;list-style:none;padding:0}
+.av-blocks .av-cards>li{display:flex;margin:0}
+.av-blocks .av-cards a{display:flex;flex-direction:column;gap:6px;width:100%;border:2px solid var(--line);border-radius:16px;padding:16px 18px;color:var(--ink);text-decoration:none}
+.av-blocks .av-cards a:hover{border-color:var(--orange);background:var(--side)}
+.av-blocks .av-card-title{display:flex;align-items:center;gap:10px;font:600 18.5px/1.25 Gabarito,sans-serif}
+.av-blocks .av-card-title .av-icon{color:var(--av-accent)}.av-blocks .av-card-title .av-icon:last-child{margin-left:auto;color:var(--soft)}
+.av-blocks .av-card-text{color:var(--soft);font-size:15.5px;line-height:1.5}
+.av-blocks [hidden]{display:none}
+@media(prefers-reduced-motion:reduce){.av-blocks .av-expand>summary::before{transition:none}}

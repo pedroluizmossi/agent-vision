@@ -4,6 +4,8 @@
 // O build falha se um link ou uma âncora da documentação ou das páginas não existir.
 import { cpSync, existsSync, globSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
+import { exportDocs, siteMarkdown } from "./exports.mjs";
+import { renderBlocks } from "./blocks.mjs";
 import GithubSlugger from "github-slugger";
 import { Marked } from "marked";
 import { createHighlighter } from "shiki";
@@ -113,8 +115,28 @@ function markdownFor(page) {
   });
 }
 
+const categories = parseYaml(read(DOCS, "categorias.yaml"));
+const catalog = new Map();
+for (const page of pages.values()) {
+  const { id, category } = page.meta;
+  if (!id) continue;
+  if (catalog.has(id) || !categories[category]) throw new Error(`Guia inválido: ${page.file}`);
+  catalog.set(id, page);
+}
+
+const symbols = new Map();
+function icon(page, name = "FileText") {
+  if (!/^[A-Z][A-Za-z0-9]*$/.test(name)) throw new Error(`Ícone inválido: ${name}`);
+  if (!symbols.has(name)) {
+    const slug = name.replace(/([a-z0-9])([A-Z0-9])/g, "$1-$2").toLowerCase();
+    const svg = read(SITE, "node_modules/lucide-static/icons", slug + ".svg");
+    symbols.set(name, svg.replace(/<svg[^>]*>/, `<symbol id="${name}" viewBox="0 0 24 24">`).replace("</svg>", "</symbol>"));
+  }
+  return `<svg class="doc-icon" aria-hidden="true" width="18" height="18"><use href="${relative(page.out, "icons.svg")}#${name}"/></svg>`;
+}
+
 /** No site, um bloco interativo de comparação vira uma tabela com todos os exemplos. O mapa só existe no app. */
-function interactive(name) {
+function interactive(page, name) {
   const file = [`${name}.pt.mdx`, `${name}.mdx`].map((f) => join(DOCS, "interativos", f)).find(existsSync);
   if (!file) {
     errors.push(`bloco interativo sem arquivo: ${name}`);
@@ -122,6 +144,28 @@ function interactive(name) {
   }
   const source = read(file);
   if (/<Architecture\b/.test(source)) return `<p class="only-app">O mapa interativo desta seção está na documentação dentro do app, no ícone de livro.</p>`;
+  if (!source.includes("<Compare ")) {
+    return renderBlocks(source, {
+      guide(topic) {
+        const dest = catalog.get(topic);
+        if (!dest) throw new Error(`Cartão sem guia: ${topic}`);
+        return { title: dest.meta.title ?? dest.title, href: relative(page.out, dest.out), icon: icon(page, dest.meta.icon) };
+      },
+      markdown: (text) => {
+        const inline = markdownFor(page);
+        inline.use({ renderer: {
+          html() { throw new Error("HTML livre em bloco interativo"); },
+          image() { throw new Error("Use o Markdown da página para imagens"); },
+          link({ href, tokens }) {
+            if (!/^https?:/.test(new URL(href, URL_BASE).protocol)) throw new Error("Protocolo de link inválido");
+            return `<a href="${escapeHtml(resolveLink(page, href))}">${this.parser.parseInline(tokens)}</a>`;
+          },
+        } });
+        return inline.parseInline(text);
+      },
+      escapeHtml,
+    });
+  }
   return [...source.matchAll(/<Compare title="([^"]+)" columns=\{(\[.*?\])\}[^>]*>([\s\S]*?)<\/Compare>/g)]
     .map(([, title, columns, samples]) => {
       const rows = [...samples.matchAll(/<Sample label="([^"]+)" source="([^"]+)" values=\{(\[.*?\])\}>([\s\S]*?)<\/Sample>/g)]
@@ -135,8 +179,7 @@ function interactive(name) {
 
 for (const page of pages.values()) {
   page.html = markdownFor(page)
-    .parse(page.body)
-    .replace(/<!-- av:interactive ([a-z0-9-]+) -->/g, (_, name) => interactive(name))
+    .parse(siteMarkdown(page.body))
     .replace(/<!-- \/?av:[a-z]+ -->\n?/g, "");
   for (const [, id] of page.body.matchAll(/<a\s+(?:name|id)=["']([^"']+)["']/gi)) page.ids.add(id);
   page.title = plain(/<h1[^>]*>([\s\S]*?)<\/h1>/.exec(page.html)?.[1] ?? "");
@@ -145,27 +188,19 @@ for (const page of pages.values()) {
   if (page.description.length > 158) page.description = page.description.slice(0, 156).replace(/\s+\S*$/, "") + "…";
 }
 for (const page of pages.values()) {
+  page.html = page.html.replace(/<!-- av:interactive ([a-z0-9-]+) -->/g, (_, name) => {
+    try { return interactive(page, name); }
+    catch (error) {
+      errors.push(`${page.file} → ${name}: ${error.message}`);
+      return "";
+    }
+  });
   for (const { target, hash, href } of page.links) {
     if (hash && !pages.get(target).ids.has(hash)) errors.push(`docs/${page.file} → ${href} (âncora inexistente)`);
   }
 }
 
 // --- Menu: a ordem e os nomes vêm do índice `docs/README.md` -------------------------------------
-
-/** Os guias do app são muitos para uma lista só: seguem as categorias, a ordem e os nomes curtos da central do app. */
-function byCategory(section) {
-  const isAppGuide = (item) => item.file.startsWith("guias/app/");
-  if (!section.items.length || !section.items.every(isAppGuide)) return [section];
-  const categories = parseYaml(read(DOCS, "categorias.yaml"));
-  return Object.entries(categories).map(([id, labels]) => ({
-    title: labels.pt,
-    items: section.items
-      .map((item) => ({ ...item, page: pages.get(item.file) }))
-      .filter(({ page }) => page.meta.category === id)
-      .sort((a, b) => a.page.meta.order - b.page.meta.order)
-      .map(({ file, page }) => ({ file, label: page.meta.title ?? page.title })),
-  }));
-}
 
 function readMenu() {
   const menu = [];
@@ -197,28 +232,37 @@ function readMenu() {
     if (parent) parent.items.push({ file: page.file, label: page.title });
     else errors.push(`docs/${page.file} não aparece no índice docs/README.md`);
   }
-  return menu.map((g) => ({ ...g, sections: g.sections.flatMap(byCategory).filter((s) => s.items.length) })).filter((g) => g.sections.length);
+  // Primeiro o catálogo do app. As demais páginas mantêm a organização do índice do repositório.
+  const guides = Object.entries(categories).map(([key, category]) => ({
+    title: category.pt, icon: category.icon,
+    sections: [{ items: [...catalog.values()].filter((p) => p.meta.category === key)
+      .sort((a, b) => a.meta.order - b.meta.order || a.meta.id.localeCompare(b.meta.id))
+      .map((p) => ({ file: p.file, label: p.meta.title ?? p.title })) }],
+  }));
+  const extra = menu.map((g) => ({
+    title: g.title + " · repositório", icon: "Folder",
+    sections: g.sections.map((s) => ({ ...s, items: s.items.filter((i) => !pages.get(i.file).meta.id) }))
+      .filter((s) => s.items.length),
+  }));
+  return [...guides, ...extra].filter((g) => g.sections.some((s) => s.items.length));
 }
 const menu = readMenu();
-const order = [{ file: "README.md", label: "Início" }, ...menu.flatMap((g) => g.sections.flatMap((s) => s.items))];
+const order = menu.flatMap((g) => g.sections.flatMap((s) => s.items));
 const groupOf = (file) => menu.find((g) => g.sections.some((s) => s.items.some((i) => i.file === file)));
 const DECISIONS = "contribuir/decisoes/README.md";
-const FACES = { Começar: "rocket", Guias: "compass", Referência: "book", Conceitos: "bulb", Diagramas: "planet", Contribuir: "gear" };
-
 function sidebar(page) {
   // As decisões são muitas para o menu: ficam no índice delas, que segue marcado.
   const current = page.file.startsWith("contribuir/decisoes/") ? DECISIONS : page.file;
   const link = ({ file, label }) =>
-    `<li><a href="${relative(page.out, pages.get(file).out)}"${file === page.file ? ' aria-current="page"' : file === current ? ' class="on"' : ""}>${escapeHtml(label)}</a></li>`;
+    `<li><a href="${relative(page.out, pages.get(file).out)}"${file === page.file ? ' aria-current="page"' : file === current ? ' class="on"' : ""}>${icon(page, pages.get(file).meta.icon)}<span>${escapeHtml(label)}</span></a></li>`;
   const has = (section) => section.items.some((i) => i.file === current);
   const list = (section) => `<ul>${section.items.map(link).join("")}</ul>`;
-  // Só o caminho até a página atual vem aberto. O `name` fecha o grupo vizinho quando outro abre.
-  const section = (s) => (s.title ? `<details class="sub" name="secao"${has(s) ? " open" : ""}><summary>${escapeHtml(s.title)}</summary>${list(s)}</details>` : list(s));
-  const group = (g) => {
-    const face = relative(page.out, `bots/${FACES[g.title] ?? "owl"}.svg`);
-    return `<details class="group" name="grupo"${g.sections.some(has) ? " open" : ""}><summary><img src="${face}" alt="" width="28" height="28">${escapeHtml(g.title)}</summary><div>${g.sections.map(section).join("")}</div></details>`;
-  };
-  return `<ul class="home">${link(order[0])}</ul>${menu.map(group).join("")}`;
+  const section = (s) => s.title
+    ? `<details class="sub"${has(s) ? " open" : ""}><summary>${escapeHtml(s.title)}</summary>${list(s)}</details>`
+    : list(s);
+  return menu.map((g) =>
+    `<details class="group"${g.sections.some(has) ? " open" : ""}><summary>${icon(page, g.icon)}${escapeHtml(g.title)}</summary><div>${g.sections.map(section).join("")}</div></details>`
+  ).join("");
 }
 
 // --- Saída ---------------------------------------------------------------------------------------
@@ -291,6 +335,7 @@ write("novidades.html", fill(read(SITE, "pages/novidades.html"), {
   head: head({ path: "novidades.html", title: "Novidades do agent-vision", description: "O que mudou em cada versão do agent-vision, com destaques, correções e avisos de atualização." }),
 }));
 
+exportDocs({ pages, base: URL_BASE, write, resolveLink, categories, menu });
 const template = read(SITE, "pages/docs.html");
 const index = [];
 for (const page of pages.values()) {
@@ -304,6 +349,7 @@ for (const page of pages.values()) {
     title: escapeHtml(page.title),
     head: head({ path: page.out, title: `${page.title} · agent-vision`, description: page.description }),
     sidebar: sidebar(page),
+    markdown: relative(page.out, "docs/" + page.file),
     group: escapeHtml(group),
     content: page.html,
     toc: toc.length > 1 ? `<h2>Nesta página</h2><ul>${toc.map(([, d, id, html]) => `<li class="d${d}"><a href="#${id}">${escapeHtml(plain(html))}</a></li>`).join("")}</ul>` : "",
@@ -322,6 +368,8 @@ for (const page of pages.values()) {
     })],
   });
 }
+write("icons.svg", `<svg xmlns="http://www.w3.org/2000/svg">${[...symbols.values()].join("")}</svg>`);
+cpSync(join(SITE, "node_modules/lucide-static/LICENSE"), join(DIST, "lucide-license.txt"));
 write("docs/busca.json", JSON.stringify(index));
 
 cpSync(join(DOCS, "imagens"), join(DIST, "docs/imagens"), { recursive: true });

@@ -31,6 +31,17 @@ o que muda se eu editar um arquivo entre a prévia de uma referência e o envio?
 As responsabilidades do daemon, o transporte dos eventos e as métricas globais ficam em
 [Arquitetura](../conceitos/arquitetura.md). Mantenha uma única entrada **Chat** no menu.
 
+### Um roteiro para pessoas e agents
+
+Abra com a tarefa, o ponto de entrada e os pré-requisitos. Mostre um exemplo curto que funcione
+no escopo indicado. Antes de uma ação que grava dados, indique a permissão, a pasta afetada e
+o que é reversível. Termine com o resultado observável e uma forma de verificá-lo. Se a operação
+falhar, aponte para o sintoma em [Diagnóstico](../agents/recuperacao-de-erros.md).
+
+Use os nomes da tela e os identificadores exatos da CLI ou do MCP. Dê contexto suficiente para
+entender uma seção encontrada pela busca. Separe condições em listas ou tabelas quando mudarem
+a decisão. Omita etapas que não se aplicam. Confira exemplos no código e identifique simulações.
+
 ### Revisar um guia pelo percurso do leitor
 
 Use [Chat](../guias/app/chat.md) como exemplo. A abertura identifica a ação e o lugar onde ela começa.
@@ -109,10 +120,13 @@ A pasta `site/` tem só a página inicial, os modelos e o gerador (`build.mjs`):
 cada build e nada gerado entra no git. Um push na `master` que mexa em `docs/` ou em `site/` publica de novo
 (`.github/workflows/pages.yml`).
 
-- O menu segue as seções e os links do [índice](../README.md). Os guias do app usam a categoria, a ordem e o nome
-  curto do cabeçalho, como na central. Uma página que o índice não cita entra no fim da
-  seção que tem mais páginas da mesma pasta. As decisões ficam só no [índice delas](decisoes/README.md).
-- Um bloco `Compare` vira uma tabela com todos os exemplos. O mapa de arquitetura só existe no app.
+- A navegação começa pelo catálogo do app, com ícones, títulos curtos, categorias e ordem compartilhados.
+  O restante segue o [índice](../README.md). As decisões ficam no [índice delas](decisoes/README.md).
+- Os cartões, passos, exemplos, avisos e detalhes usam o MDX em português. Um bloco `Compare` vira
+  uma tabela com todos os exemplos. O mapa interativo de arquitetura só existe no app.
+- O link **Markdown** abre a página sem front matter, com links absolutos para uso fora do site.
+  O build publica `llms.txt` (guias), `llms-full.txt` (texto completo) e `docs/index.json`
+  (títulos, categorias, palavras-chave, URLs e âncoras). Essas versões usam o Markdown sem os blocos MDX.
 - O build falha com um link ou uma âncora inexistente.
 
 Para ver o site no seu computador, em `site/`, rode `pnpm install`, `pnpm build` e `pnpm preview`, e abra

@@ -15,6 +15,21 @@ Se a execução parar, confira as [perguntas do agent](#perguntas-do-agent) e as
 Quando terminar, leia o [resultado](#resultado) e [revise as mudanças](#revisar-mudanças)
 antes de mesclar. Para abrir um arquivo ao lado da conversa, veja [Arquivos da tarefa](../arquivos-da-tarefa.md).
 
+## O que fazer em cada estado
+
+| Estado | O que fazer |
+| --- | --- |
+| **Na fila** | veja o motivo da espera nos [detalhes](#detalhes). [**Começar agora**](#começar-agora) pula a fila |
+| **Rodando** | acompanhe, ou mande uma mensagem para mudar o rumo: ela [entra no turno](#campo-da-conversa) |
+| **Aguardando subtarefas** | nada, se não houver pergunta: o resultado delas abre outro turno sozinho |
+| **Entrega retida** | leia o motivo no topo e use **Tentar de novo** |
+| **Para revisar** | confira o diff e escolha [**Mesclar** ou **Descartar**](#revisar-mudanças) |
+| **Concluída** | leia o [resultado](#resultado). Sem worktree, as edições já estão na pasta |
+| **Falhou** | veja a causa e a ação em [Falhas](#falhas) |
+| **Cancelada** | mande outra mensagem para continuar, ou reenvie como tarefa nova |
+
+O significado exato de cada estado está em [Ciclo da tarefa](../../conceitos/ciclo-da-tarefa.md#estados).
+
 ## Ditar uma mensagem
 
 Ative **Ditado por voz** em **Configurações → Conversa → Voz**. Um microfone aparece junto aos anexos: clique nele, fale e
@@ -661,7 +676,13 @@ retomando a conversa. Ver [Terminais](terminais.md).
 ## Revisar mudanças
 
 Numa tarefa isolada numa worktree (ver [Delegar tarefa](delegar.md#isolar-numa-worktree)), **Revisar
-mudanças** mostra o diff e deixa escolher:
+mudanças** mostra o diff. Antes de escolher:
+
+1. Veja se só mudaram os arquivos que você pediu.
+2. Leia no [resultado](#resultado) o que o agent testou. Se ele não rodou uma conferência importante, peça na mesma conversa.
+3. Se faltar algo, comente a linha do diff ou mande uma mensagem. O ajuste sai na mesma worktree.
+
+Depois, escolha:
 
 - **Mesclar:** leva o trabalho da worktree para a branch de partida escolhida no envio ou, sem escolha, para a atual do projeto. Se ela
   está aberta na pasta do projeto, a pasta é atualizada. Se

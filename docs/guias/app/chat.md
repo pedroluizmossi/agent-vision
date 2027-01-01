@@ -23,8 +23,13 @@ Confira a pasta em **Onde o chat roda** e o agent em **Quem responde**. Experime
 
 <!-- av:interactive chat-exemplos -->
 
+**O que esperar:** a resposta aparece enquanto é escrita, e a conversa ganha uma aba. Confira os caminhos citados: clique num deles para
+abrir o arquivo ao lado. Para continuar, envie outra mensagem no mesmo campo, por exemplo “Quais testes cobrem esse fluxo?”.
+
 Para revisar alterações em **Somente leitura**, cole o diff na mensagem. Nesse nível de
 [autonomia](../../referencia/autonomia.md), o agent não executa comandos como `git diff`.
+
+### Abrir e escolher a pasta
 
 - **Chat** no cabeçalho, ou a tecla **C** (e `Ctrl+Shift+O`), abre a tela de chat (`#/chat`). Aberta da página ou do
   quadro de um projeto, a pasta já começa nele (`#/chat?project=<id>`); senão, na última usada.
@@ -50,6 +55,8 @@ já trabalha isolado, só a branch se escolhe.
 O agent, a conta e o modelo começam pelos padrões do projeto e pelos seus; o que você não mudar fica com eles. O primeiro envio cria o chat e abre a conversa (`#/chat/<id>`), na largura toda. O campo é o
 mesmo da [tela da tarefa](tarefa.md#campo-da-conversa): fila, anexos de qualquer tipo, `@` de arquivos e pastas, modelo e esforço.
 
+### Rascunhos
+
 O que você ainda não enviou (texto, anexos, referências, pasta e opções) continua no campo quando você vai a outra
 aba e volta, até o envio dar certo. A tela de chat tem um rascunho só, com a pasta em que ele começou: abrir o **Chat** a
 partir de outro projeto traz o mesmo rascunho. O bloco da Visão geral, cada aba do painel inferior, a conversa de cada
@@ -60,6 +67,8 @@ trabalho) são recuperados: confira a pasta ao voltar e escolha os anexos de nov
 
 A tela é a mesma da [tarefa](tarefa.md): arquivos e editor ao lado, terminal, **Encerrar**, o menu **Mais** e os avisos.
 Um link de tarefa para um chat abre aqui, e um arquivo citado na resposta abre ao lado da conversa.
+
+### Abas
 
 Cada conversa ocupa uma aba. Para mudar a ordem, arraste a aba pelo título: ela segue o mouse, as outras
 abrem espaço, e a barra rola sozinha perto das pontas. Não é preciso manter o mouse sobre a barra, e `Esc` desiste.
@@ -90,6 +99,8 @@ Uma aba fixada não fica em grupo: fixar tira dele. **Reabrir aba fechada** devo
 
 As abas fixadas ficam à esquerda e só trocam de posição entre si. O app lembra a ordem e os grupos ao reabrir.
 Em janelas com menos de 1920 px de largura, as abas ficam numa linha própria, abaixo dos botões.
+
+### Conversa longa e início lento
 
 Uma conversa longa abre pelo fim, e as mensagens antigas entram conforme você rola para cima. Enviar uma mensagem volta ao fim. Para ver tudo de
 uma vez, use **Mostrar N mensagens anteriores**, no topo. Ao trocar de aba e voltar, a conversa reabre na

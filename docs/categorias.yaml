@@ -34,6 +34,10 @@ settings:
   icon: Settings
   pt: Configurações
   en: Settings
+operations:
+  icon: Wrench
+  pt: Operação e diagnóstico
+  en: Operations and troubleshooting
 reference:
   icon: BookOpen
   pt: Referência
