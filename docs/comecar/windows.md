@@ -54,6 +54,8 @@ mostra se está ligado e com qual executável, e `disable` apaga a tarefa. O res
 - **Se o daemon cair**, a tarefa não o abre de novo até a próxima entrada. `av daemon restart` o traz de volta antes.
 - **Por SSH também serve.** O daemon que a tarefa abre roda na sua sessão do Windows, com o [cofre](../conceitos/seguranca.md#cofre) disponível. O
   que o `av run` abre dentro de uma sessão SSH não alcança o cofre, que responde que está bloqueado.
+- **Um daemon só por vez.** Dois daemons abertos na mesma conta, com portas e bancos diferentes, disputam o grupo de processos das tarefas,
+  e as de um deles podem falhar com "Acesso negado". Com o daemon do app no ar, não abra outro ao lado.
 - **Outras variáveis `AV_*`** valem se forem variáveis de ambiente do seu usuário no Windows.
 - **Antivírus de empresa.** Para não mostrar uma janela, a tarefa roda o `av.exe` pelo `conhost.exe --headless`, do próprio Windows. Alguns
   produtos de segurança tratam esse uso como suspeito.
