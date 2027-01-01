@@ -1978,7 +1978,10 @@ impl Runner {
         let Some(Entering { uuid, what }) = lt.take_entering(uuid) else { return };
         match what {
             Entry::Queued(item) => {
-                off_runtime(|| self.mgr.remove_queued(self.task.id, item.id));
+                off_runtime(|| {
+                    self.mgr.remove_queued(self.task.id, item.id);
+                    self.mgr.answer_entered(self.task.id, &item);
+                });
                 self.user_spoke(&item);
                 if let Some(effort) = &item.effort {
                     self.change_effort(Some(effort.clone()).filter(|e| !e.is_empty()));

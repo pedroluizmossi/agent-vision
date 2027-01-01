@@ -209,6 +209,12 @@ impl AgentQuestion {
         first == own || (self.options.is_empty() && more.is_some() && first.split(' ').count() >= 6 && own.starts_with(&format!("{first} ")))
     }
 
+    /// A resposta saiu da fila sem chegar ao agent: a pergunta volta a esperar uma.
+    pub(crate) fn reopen(&mut self) {
+        self.state = QuestionState::Open;
+        (self.answer, self.author, self.message) = (None, None, None);
+    }
+
     /// Fecha a pergunta com a resposta. `false`: o texto não coube inteiro, e só a mensagem o tem.
     pub(crate) fn answered(&mut self, text: &str) -> bool {
         let kept = cut(text, MAX_ANSWER);

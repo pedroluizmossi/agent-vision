@@ -498,6 +498,41 @@ async fn sem_a_conversa_a_mensagem_do_central_fica_na_fila_e_a_daqui_sai() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_resposta_retida_que_sai_da_fila_reabre_a_pergunta() {
+    let m = Machine::new(&ALL, false);
+    let task = m.created(m.spec("espera")).await;
+    m.until(task, "a sessão", |t| t.session_id.is_some()).await;
+    // Inteira na pergunta, e cortada nela.
+    for text in ["secreta".to_owned(), "secreta ".repeat(500)] {
+        m.share(&ALL, false);
+        let question = av_core::questions::QuestionInput { text: format!("Com {}?", text.len()), ..Default::default() };
+        let number = m.mgr.create_question(task, question).unwrap().0.number;
+        let answer = |text: &str| RemoteAction::Answer { number, option: None, text: Some(text.into()) };
+        m.act(task, Uuid::new_v4(), answer(&text)).await.unwrap();
+        m.share(&[], false);
+        let item = m.mgr.get_task(task).unwrap().queue[0].id;
+        // Uma gravação só: se a pergunta não reabre, a mensagem fica.
+        m.sql("CREATE TRIGGER falha BEFORE UPDATE ON tasks WHEN json_extract(NEW.data, '$.questions[#-1].state') = 'open'
+               BEGIN SELECT RAISE(ABORT, 'queda'); END;");
+        assert!(m.mgr.unqueue_message(task, item).is_err());
+        m.sql("DROP TRIGGER falha;");
+        assert_eq!(m.mgr.get_task(task).unwrap().queue.len(), 1);
+        m.mgr.unqueue_message(task, item).unwrap();
+        for share in [false, true] {
+            if share {
+                m.share(&ALL, false);
+            }
+            let read = m.mgr.read_questions(task, Some(number)).unwrap();
+            assert!(read[0].is_open() && read[0].answer.is_none() && read[0].message.is_none(), "{read:?}");
+        }
+        m.act(task, Uuid::new_v4(), answer("outra")).await.expect("aberta, ela aceita outra resposta");
+        assert_eq!(m.mgr.read_questions(task, Some(number)).unwrap()[0].answer.as_deref(), Some("outra"));
+    }
+    m.go();
+    m.settled(task).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_revogacao_no_meio_da_publicacao_nao_publica() {
     let m = Machine::new(&ALL, true);
     m.go();

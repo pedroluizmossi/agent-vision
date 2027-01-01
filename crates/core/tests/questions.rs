@@ -121,6 +121,25 @@ async fn resposta_com_anexo_fica_na_fila_mesmo_depois_de_lida() {
     s.go("pai");
 }
 
+/// Com ou sem anexo: na fila, a resposta ainda não chegou ao agent.
+#[tokio::test]
+async fn resposta_tirada_da_fila_reabre_a_pergunta() {
+    let s = Scene::new();
+    let task = s.submit("pai").await;
+    s.until(task.id, |t| t.status == TaskStatus::Running).await;
+    call(&s, task.id, "question_create", port()).await.unwrap();
+    let log = s.mgr.save_attachment(task.id, Some("erro.log"), "", b"falhou").unwrap();
+    for attachments in [Vec::new(), vec![log]] {
+        let options = MessageOptions { attachments, ..Default::default() };
+        let item = s.mgr.answer_question_with(task.id, 1, &letter("A"), options).unwrap().queue[0].id;
+        let after = s.mgr.unqueue_message(task.id, item).unwrap();
+        assert!(after.queue.is_empty() && after.questions[0].is_open() && after.questions[0].answer.is_none(), "{:?}", after.questions);
+        let status = call(&s, task.id, "question_status", json!({ "id": 1 })).await.unwrap();
+        assert_eq!((status["questions"][0]["state"].as_str(), &status["questions"][0]["answer"]), (Some("open"), &Value::Null));
+    }
+    s.go("pai");
+}
+
 /// O resultado dos comandos do usuário (ADR 0068) vai com a resposta: ler a pergunta pela ferramenta não o tira da fila.
 #[tokio::test]
 async fn resposta_com_nota_do_daemon_fica_na_fila_mesmo_depois_de_lida() {

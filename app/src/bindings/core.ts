@@ -3253,7 +3253,11 @@ author?: MessageAuthor,
 /**
  * Veio do central que pediu a tarefa (ADR 0126): só sai com o projeto liberando a conversa na hora. Sem isso, fica na fila.
  */
-remote?: boolean, };
+remote?: boolean, 
+/**
+ * A pergunta do agent que ela responde ([`crate::questions`]). Tirada da fila sem ser entregue, a pergunta reabre.
+ */
+answers?: number, };
 
 /**
  * Uma execução recente de um bot, só o que a lista mostra.

@@ -40,6 +40,7 @@ use crate::adapters::Turn;
 use crate::model::{Attachment, Autonomy, BusMessage, DeliveryReason, EventKind, MessageAuthor, QueuedMessage, SettingChange, Task, TaskEvent, TaskSpec, TaskStatus, TurnSetting, WorktreeState};
 
 use super::{Manager, ManagerError, Result};
+use crate::questions::{AgentQuestion, QuestionState};
 use crate::store::deliveries::TurnStart;
 use crate::store::remote_inbox::InboxAction;
 use crate::store::off_runtime;
@@ -786,7 +787,8 @@ impl Manager {
             return self.send_locked(id, text, MessageOptions { attachments, effort, from_user, author, action, remote, closes, ..Default::default() }, TurnOrigin::User);
         }
         let at_turn_end = enter_turn && task.status == TaskStatus::Running && !self.live_open_for(id);
-        let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, effort, from_user, created_at: Utc::now(), at_turn_end, enter_turn, from, author, remote };
+        let answers = closes.as_ref().map(|closing| closing.number);
+        let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, effort, from_user, created_at: Utc::now(), at_turn_end, enter_turn, from, author, remote, answers };
         let (task, _) = self
             .inner
             .store
@@ -872,7 +874,7 @@ impl Manager {
         }
     }
 
-    /// Tira uma mensagem da fila (ela não é enviada).
+    /// Tira uma mensagem da fila (ela não é enviada). A pergunta que ela respondia reabre na mesma gravação.
     pub fn unqueue_message(&self, id: Uuid, item: Uuid) -> Result<Task> {
         let _claim = self.inner.claims.lock(id);
         self.forget_send_now(id, item);
@@ -880,11 +882,16 @@ impl Manager {
             .inner
             .store
             .update_task(id, |task| {
-                let before = task.queue.len();
-                task.queue.retain(|q| q.id != item);
+                let Some(at) = task.queue.iter().position(|q| q.id == item) else { return false };
+                let answers = task.queue.remove(at).answers;
                 // O painel volta a valer: a resposta dele nunca saiu.
                 task.panel_answers.retain(|a| a.message != Some(item));
-                task.queue.len() != before
+                // `message` acha a da fila gravada antes de existir `answers`.
+                let answered = |q: &&mut AgentQuestion| q.state == QuestionState::Answered && (answers == Some(q.number) || q.message == Some(item));
+                if let Some(question) = task.questions.iter_mut().find(answered) {
+                    question.reopen();
+                }
+                true
             })?
             .ok_or(ManagerError::NotFound(id))?;
         if !changed {
@@ -1176,6 +1183,34 @@ mod tests {
         mgr.inner.send_now.lock().unwrap().insert(task.id, item);
         mgr.unqueue_message(task.id, item).unwrap();
         assert_eq!(mgr.wants_send_now(task.id), None);
+    }
+
+    #[test]
+    fn a_resposta_tirada_tarde_demais_fecha_a_pergunta_de_novo() {
+        use crate::store::Store;
+        let mgr = Manager::with_limits(Store::in_memory().unwrap(), Default::default(), Default::default()).unwrap();
+        let mut task: Task = serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(), "agent": "claude_code", "prompt": "p", "cwd": std::env::temp_dir(), "status": "running",
+            "created_at": "2027-01-01T10:00:00Z", "started_at": null, "finished_at": null, "exit_code": null,
+            "session_id": "s", "cost_usd": null, "summary": null, "retry_of": null,
+        }))
+        .unwrap();
+        let asked = crate::questions::QuestionInput { text: "Qual?".into(), ..Default::default() };
+        task.questions.push(AgentQuestion::new(1, asked).unwrap());
+        mgr.inner.store.save_task(&task).unwrap();
+        let answer = |text: &str| crate::questions::QuestionAnswer { option: None, text: Some(text.into()) };
+        let item = mgr.answer_question(task.id, 1, &answer("esta")).unwrap().queue.remove(0);
+        assert!(mgr.unqueue_message(task.id, item.id).unwrap().questions[0].is_open());
+        mgr.answer_entered(task.id, &item);
+        let kept = || mgr.get_task(task.id).unwrap().questions.remove(0).answer;
+        assert_eq!(kept().as_deref(), Some("esta"));
+        // A que o usuário já respondeu de novo fica com a resposta nova.
+        mgr.unqueue_message(task.id, item.id).unwrap_err();
+        let again = crate::questions::QuestionInput { text: "E agora?".into(), ..Default::default() };
+        mgr.inner.store.update_task(task.id, |t| { t.questions = vec![AgentQuestion::new(1, again).unwrap()]; true }).unwrap();
+        mgr.answer_question(task.id, 1, &answer("nova")).unwrap();
+        mgr.answer_entered(task.id, &item);
+        assert_eq!(kept().as_deref(), Some("nova"));
     }
 
     #[test]

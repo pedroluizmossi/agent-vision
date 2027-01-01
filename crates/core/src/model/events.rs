@@ -673,6 +673,10 @@ pub struct QueuedMessage {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub remote: bool,
+    /// A pergunta do agent que ela responde ([`crate::questions`]). Tirada da fila sem ser entregue, a pergunta reabre.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub answers: Option<u32>,
 }
 
 /// Quem escreveu uma mensagem em nome do usuário (ADR 0114). **Só diz a autoria:** entrega, alcance e aprovação não a leem.

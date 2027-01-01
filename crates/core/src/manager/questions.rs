@@ -6,6 +6,8 @@
 //!   transação ([`Closing`]): não há resposta entregue com a pergunta aberta.
 //! - A resposta do central que perdeu a permissão de conversar fica na fila, e para o agent a pergunta continua aberta
 //!   ([`Manager::held_answers`]).
+//! - **A resposta tirada da fila não vale** ([`Manager::unqueue_message`]): a pergunta reabre, na mesma gravação. Se o agent já a tinha lido,
+//!   ela fecha de novo ([`Manager::answer_entered`]).
 //! - Se o agent a lê antes, por `question_status` ou `question_wait`, ela sai da fila, para não chegar duas vezes. A que
 //!   leva mais do que a ferramenta mostra (anexo, esforço, texto cortado) fica na fila. A do assistente ou de um bot lida
 //!   assim entra na conversa mesmo assim, com o autor, no meio do turno ([`Manager::take_read_answers`], ADR 0114).
@@ -23,7 +25,7 @@ use uuid::Uuid;
 
 use super::chat::{MessageOptions, TurnOrigin};
 use super::{Manager, ManagerError, Result};
-use crate::model::{BusMessage, EventKind, Task, TaskStatus, WaitReason};
+use crate::model::{BusMessage, EventKind, QueuedMessage, Task, TaskStatus, WaitReason};
 use crate::questions::{AgentQuestion, Closing, MAX_KEPT, MAX_OPEN, QuestionAnswer, QuestionInput, QuestionState};
 use crate::store::off_runtime;
 
@@ -61,9 +63,9 @@ fn unread(task: &Task, question: &AgentQuestion) -> bool {
     question.message.is_some_and(|m| task.queue.iter().any(|q| q.id == m))
 }
 
-/// Como começa a mensagem que leva uma resposta.
-fn answer_prefix(number: u32) -> String {
-    format!("Resposta à pergunta #{number} (")
+/// O que vem antes da resposta na mensagem que a leva.
+pub(super) fn answer_opening(number: u32, question: &str) -> String {
+    format!("Resposta à pergunta #{number} (\"{question}\"): ")
 }
 
 impl Manager {
@@ -73,7 +75,7 @@ impl Manager {
             return Vec::new();
         }
         let waits = |q: &&AgentQuestion| {
-            q.state == QuestionState::Answered && task.queue.iter().any(|m| m.remote && m.text.starts_with(&answer_prefix(q.number)))
+            q.state == QuestionState::Answered && task.queue.iter().any(|m| m.remote && m.answers == Some(q.number))
         };
         task.questions.iter().filter(waits).map(|q| q.number).collect()
     }
@@ -226,7 +228,7 @@ impl Manager {
             text => text.map_err(ManagerError::Invalid)?,
         };
         let extra = !options.attachments.is_empty() || options.effort.is_some() || options.note.is_some();
-        let prompt = options.with_note(format!("{}\"{}\"): {text}", answer_prefix(number), question.text));
+        let prompt = options.with_note(format!("{}{text}", answer_opening(number, &question.text)));
         options.closes = Some(Closing { number, text, author: options.author.clone(), extra });
         if before.status.is_idle() && !self.engaged(id) {
             self.send_locked(id, prompt, options, TurnOrigin::User)
@@ -270,6 +272,24 @@ impl Manager {
             q
         };
         Ok(task.questions.into_iter().filter(wanted).map(shown).collect())
+    }
+
+    /// O agent leu no meio do turno a mensagem `item`. Se ela leva uma resposta que o usuário tirou da fila tarde demais, a pergunta que
+    /// reabriu fecha com ela.
+    pub(super) fn answer_entered(&self, id: Uuid, item: &QueuedMessage) {
+        let Some(number) = item.answers else { return };
+        let closed = self.inner.store.update_task(id, |task| {
+            let Some(question) = task.questions.iter_mut().find(|q| q.number == number && q.is_open()) else { return false };
+            let text = item.text.strip_prefix(&answer_opening(number, &question.text)).unwrap_or(&item.text);
+            question.answered(text);
+            question.author = item.author.clone();
+            true
+        });
+        match closed {
+            Ok(Some((task, true))) => self.publish(BusMessage::TaskUpdated(task)),
+            Ok(_) => {}
+            Err(e) => tracing::warn!(task = %id, "não deu para fechar a pergunta que o agent já tem respondida: {e:#}"),
+        }
     }
 
     /// As respostas de outro autor que o agent leu por uma ferramenta e ainda não estão no log. Quem as grava é quem numera os
