@@ -97,7 +97,7 @@ No fim da tela, com origem Tarefas, Sessões ou Tudo, o bloco do histórico pers
   parciais vêm marcados. O título aparece quando a tarefa ainda existe.
 
 Para tarefas e sessões locais, **Exportar histórico de uso** baixa as observações persistentes do
-período. **Limpar histórico de uso** pede confirmação da origem e do período e apaga só as métricas,
+período e, nas tarefas, o [contexto de cada turno](../../conceitos/custos-e-limites.md#contexto-por-turno). **Limpar histórico de uso** pede confirmação da origem e do período e apaga só as métricas,
 sem apagar as tarefas ou as conversas.
 O saldo de cada lançamento continua contando até completar 24 horas.
 
