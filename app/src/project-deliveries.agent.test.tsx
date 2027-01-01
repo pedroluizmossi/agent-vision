@@ -57,11 +57,14 @@ test("as entregas planejadas mostram o desfecho por agent e a suíte do projeto 
   fireEvent.click(screen.getByRole("combobox", { name: "Suíte que confere cada entrega" }));
   fireEvent.click(await screen.findByRole("option", { name: "cargo test --locked" }));
   await waitFor(() => expect(check).toHaveBeenCalledWith("p1", "cargo", undefined));
+  // Escolher fecha a lista: dentro de um <label>, o clique na opção a reabria.
+  await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
 
   // Outro comando: escolher só abre o campo; quem grava é o Salvar.
   fireEvent.click(screen.getByRole("combobox", { name: "Suíte que confere cada entrega" }));
   fireEvent.click(await screen.findByRole("option", { name: "Outro comando…" }));
   const command = await screen.findByRole("textbox", { name: "Comando da suíte" });
+  await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
   expect(check).toHaveBeenCalledTimes(1);
   fireEvent.input(command, { target: { value: " pnpm test " } });
   fireEvent.click(screen.getByRole("button", { name: "Salvar" }));

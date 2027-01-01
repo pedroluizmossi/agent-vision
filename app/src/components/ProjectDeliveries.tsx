@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
 import { toast } from "@ui-sdk/react/toast";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import type { Project } from "@/api";
 import { count, money } from "@/lib/format";
 import { useCheckSuites, useProjectDeliveries, useSetProjectCheck } from "@/lib/daemon";
@@ -42,15 +42,16 @@ export function ProjectDeliveries({ project }: { project: Project }) {
           <h2 id="pv-deliveries" className="text-sm font-medium">{t("deliveries.title")}</h2>
           <p className="text-muted-fg text-xs">{t("deliveries.hint")}</p>
         </div>
-        <label className="flex min-w-0 flex-col gap-1 text-xs">
-          <span className="text-muted-fg">{t("deliveries.suite")}</span>
+        {/* Não use um <label> em volta: a lista abre dentro dele, e escolher uma opção clicaria de novo no seletor. */}
+        <div className="flex min-w-0 flex-col gap-1 text-xs">
           <Select value={selected} items={options} disabled={setCheck.isPending}
             onValueChange={(value) => {
               if (!value) return;
               if (value === CUSTOM_SUITE) setCustom(project.check_command ?? "");
               else save(value === NO_SUITE ? null : value);
             }}>
-            <SelectTrigger aria-label={t("deliveries.suite")}><SelectValue /></SelectTrigger>
+            <SelectLabel className="text-muted-fg font-normal">{t("deliveries.suite")}</SelectLabel>
+            <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>{options.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}</SelectContent>
           </Select>
           {selected === CUSTOM_SUITE && (
@@ -65,7 +66,7 @@ export function ProjectDeliveries({ project }: { project: Project }) {
               </Button>
             </form>
           )}
-        </label>
+        </div>
       </div>
       {deliveries.isLoadingError ? <p role="alert">{deliveries.error.message}</p> : deliveries.isPending ? null : groups.length === 0 ? <p className="text-muted-fg text-sm">{t("deliveries.empty")}</p> : (
         <div className="overflow-x-auto">
