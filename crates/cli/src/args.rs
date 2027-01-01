@@ -88,28 +88,29 @@ pub fn also_specs(base: &TaskSpec, also: &[AgentKind]) -> Vec<TaskSpec> {
     out
 }
 
-/// Acha o projeto por `.` (o que contém `cwd`), pasta (também relativa a `cwd`), nome (sem maiúsculas) ou prefixo do id.
+/// Acha o projeto por `.` (o que contém `cwd`), pasta (também relativa a `cwd`), nome (sem maiúsculas) ou prefixo do id. O caminho vale como
+/// foi escrito: um espaço no fim faz parte dele. Só o nome e o id perdem os das pontas.
 /// Um nome repetido é erro: agir no primeiro poderia pausar ou buscar o projeto errado.
 pub fn find_project<'a>(projects: &'a [av_core::Project], query: &str, cwd: &str) -> anyhow::Result<&'a av_core::Project> {
-    let query = query.trim();
+    let text = query.trim();
     let found: Vec<&av_core::Project> = if query == "." {
         projects.iter().filter(|p| av_core::paths::is_within(cwd, &p.path)).max_by_key(|p| p.path.len()).into_iter().collect()
     } else if let Some(p) = projects.iter().find(|p| av_core::paths::same(&p.path, query)) {
         vec![p]
     } else {
-        let name = query.to_lowercase();
+        let name = text.to_lowercase();
         let named: Vec<&av_core::Project> = projects.iter().filter(|p| p.name.to_lowercase() == name).collect();
         if named.len() > 1 {
             bail!("há {} projetos chamados `{query}`; use o id (veja `av projects`) ou a pasta", named.len());
         }
         let dir = std::path::Path::new(cwd).join(query);
-        let dir = av_core::paths::canonicalize(dir).ok().filter(|_| !query.is_empty()).map(|d| d.display().to_string());
+        let dir = av_core::paths::canonicalize(dir).ok().filter(|_| !text.is_empty()).map(|d| d.display().to_string());
         if !named.is_empty() {
             named
         } else if let Some(p) = projects.iter().find(|p| dir.as_deref().is_some_and(|d| av_core::paths::same(&p.path, d))) {
             vec![p]
         } else {
-            projects.iter().filter(|p| id_prefix(p.id, query)).collect()
+            projects.iter().filter(|p| id_prefix(p.id, text)).collect()
         }
     };
     match found.as_slice() {
@@ -135,8 +136,9 @@ fn is_path(query: &str) -> bool {
 /// [`find_project`], que aceita também uma pasta ainda não cadastrada. O nome vem antes da pasta homônima, menos quando o texto é um caminho.
 pub fn project_or_folder<'a>(projects: &'a [av_core::Project], query: &str, cwd: &str) -> anyhow::Result<ProjectTarget<'a>> {
     use av_core::paths;
-    let query = query.trim();
-    let dir = paths::canonicalize(std::path::Path::new(cwd).join(paths::expand_home(query))).ok().filter(|dir| !query.is_empty() && dir.is_dir());
+    let text = query.trim();
+    let path = std::path::Path::new(cwd).join(paths::expand_home(query));
+    let dir = paths::canonicalize(&path).ok().filter(|dir| !text.is_empty() && dir.is_dir());
     let at = |dir: &std::path::Path| projects.iter().find(|p| paths::same(&p.path, &dir.display().to_string()));
     if is_path(query) {
         // Numa subpasta, `.` é o projeto em volta, como no resto da CLI.
@@ -148,11 +150,15 @@ pub fn project_or_folder<'a>(projects: &'a [av_core::Project], query: &str, cwd:
         let Some(dir) = dir else { bail!("a pasta `{query}` não existe") };
         return Ok(at(&dir).map_or(ProjectTarget::Folder(dir), ProjectTarget::Known));
     }
-    let named = projects.iter().any(|p| p.name.to_lowercase() == query.to_lowercase());
+    let named = projects.iter().any(|p| p.name.to_lowercase() == text.to_lowercase());
     match (find_project(projects, query, cwd), dir) {
         // Achado só pelo começo do id, com uma pasta do mesmo nome: liberar o errado não se percebe.
-        (Ok(found), Some(dir)) if !named && at(&dir).is_none() && id_prefix(found.id, query) => {
+        (Ok(found), Some(dir)) if !named && at(&dir).is_none() && id_prefix(found.id, text) => {
             bail!("`{query}` é o começo do id do projeto {} e também uma pasta daqui; use `./{query}` ou mais letras do id", found.name)
+        }
+        // O mesmo com os espaços das pontas, que só a pasta tem.
+        (Ok(found), Some(dir)) if query != text && at(&dir).is_none_or(|p| p.id != found.id) => {
+            bail!("`{query}` é uma pasta daqui, e `{text}`, o projeto {}; use `./{query}` ou o nome sem os espaços", found.name)
         }
         (Ok(found), _) => Ok(ProjectTarget::Known(found)),
         (Err(_), Some(dir)) if !named => Ok(ProjectTarget::Folder(dir)),
@@ -646,6 +652,37 @@ mod tests {
             assert_eq!(find(&root.join("site").display().to_string().to_uppercase().replace('\\', "/"), &cwd).unwrap(), site);
             assert!(find(r"C:\nao\existe", &cwd).unwrap_err().to_string().contains("não existe"));
         }
+    }
+
+    /// No Windows, o sistema ignora o espaço no fim de um nome.
+    #[cfg(unix)]
+    #[test]
+    fn o_caminho_e_literal_e_so_o_nome_e_o_id_perdem_os_espacos() {
+        use super::{ProjectTarget, project_or_folder};
+        let root = tempfile::tempdir().unwrap();
+        let root = av_core::paths::canonicalize(root.path()).unwrap();
+        for dir in ["api", "api ", "web ", "web"] {
+            std::fs::create_dir(root.join(dir)).unwrap();
+        }
+        let project = |id: &str, name: &str, path: std::path::PathBuf| -> av_core::Project {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "name": name, "path": path.display().to_string(), "created_at": "2026-11-24T00:00:00Z"
+            }))
+            .unwrap()
+        };
+        let cwd = root.display().to_string();
+        let list = [project("11111111-0000-4000-8000-000000000000", "api", root.join("api")), project("22222222-0000-4000-8000-000000000000", "Site", root.join("web"))];
+        let find = |query: &str| project_or_folder(&list, query, &cwd);
+        assert_eq!(find("./api ").unwrap(), ProjectTarget::Folder(root.join("api ")));
+        assert_eq!(find(&format!("{cwd}/api ")).unwrap(), ProjectTarget::Folder(root.join("api ")));
+        assert_eq!(find("./api").unwrap(), ProjectTarget::Known(&list[0]));
+        assert!(find(" ./api").unwrap_err().to_string().contains("não existe"));
+        assert!(find("api ").unwrap_err().to_string().contains("`./api `"), "a pasta e o projeto");
+        assert_eq!(find("web ").unwrap(), ProjectTarget::Folder(root.join("web ")), "e não a cadastrada, sem o espaço");
+        assert_eq!(find(" site ").unwrap(), ProjectTarget::Known(&list[1]), "o nome");
+        assert_eq!(find(" 1111 ").unwrap(), ProjectTarget::Known(&list[0]), "o id");
+        assert_eq!(find_project(&list, " site ", &cwd).unwrap().name, "Site");
+        assert!(find_project(&list, "./api ", &cwd).is_err());
     }
 
     #[test]
