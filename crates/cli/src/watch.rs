@@ -10,7 +10,7 @@ use std::io::{IsTerminal, Write};
 use std::pin::Pin;
 use std::time::Duration;
 
-use av_core::{BusMessage, Task, TaskEvent};
+use av_core::{BusMessage, Task, TaskEvent, TaskStatus};
 use chrono::{DateTime, Utc};
 use futures_util::{Stream, StreamExt};
 use uuid::Uuid;
@@ -209,10 +209,16 @@ impl<W: Write> Watch<W> {
             state.activity = futures_util::stream::iter(working).buffer_unordered(ACTIVITY_READS).filter_map(std::future::ready).collect().await;
         }
         state.tasks = tasks.into_iter().map(|task| (task.id, task)).collect();
+        // A que espera revisão já terminou, mas mesclar ou descartar ainda muda o status dela: sem conhecê-la,
+        // as linhas não teriam como separar isso de uma edição.
+        if self.mode == Mode::Lines {
+            let review = client.tasks(1000, &TaskQuery { status: Some(TaskStatus::Review), ..Default::default() }).await?;
+            state.tasks.extend(review.into_iter().map(|task| (task.id, task)));
+        }
         // As linhas e o JSON contam o fim de cada tarefa: a que acabou no intervalo não vem na lista das ativas.
         if self.mode != Mode::Screen {
             for (id, task) in &self.state.tasks {
-                if !task.status.is_settled()
+                if (!task.status.is_settled() || (self.mode == Mode::Lines && task.status == TaskStatus::Review))
                     && !state.tasks.contains_key(id)
                     && let Some(task) = client.find_task(*id).await?
                 {
@@ -315,14 +321,15 @@ impl<W: Write> Watch<W> {
         self.draw()
     }
 
-    /// Não deixa o mapa crescer sem fim num `av watch` longo: só as encerradas mais antigas saem.
+    /// Não deixa o mapa crescer sem fim num `av watch` longo: só as encerradas mais antigas saem. Nas linhas, a que
+    /// espera revisão fica, porque o status dela ainda muda.
     fn forget_old(&mut self) {
         let keep = self.limit.max(50) * 2;
         if self.state.tasks.len() <= keep {
             return;
         }
-        let mut done: Vec<(DateTime<Utc>, Uuid)> =
-            self.state.tasks.values().filter(|t| t.status.is_settled()).map(|t| (t.created_at, t.id)).collect();
+        let kept = |t: &Task| !t.status.is_settled() || (self.mode == Mode::Lines && t.status == TaskStatus::Review);
+        let mut done: Vec<(DateTime<Utc>, Uuid)> = self.state.tasks.values().filter(|t| !kept(t)).map(|t| (t.created_at, t.id)).collect();
         done.sort();
         let extra = self.state.tasks.len() - keep;
         for (_, id) in done.into_iter().take(extra) {
@@ -336,7 +343,7 @@ impl<W: Write> Watch<W> {
 mod tests {
     use super::*;
     use crate::client::tests::{event_fixture, mock_client, task_fixture};
-    use av_core::{EventKind, TaskStatus};
+    use av_core::EventKind;
     use axum::{Json, Router, extract::RawQuery, routing::get};
     use std::sync::{Arc, Mutex};
 
@@ -585,6 +592,41 @@ mod tests {
         watch.replace(State { tasks: tasks.into_iter().map(|t| (t.id, t)).collect(), ..Default::default() }).unwrap();
         let text = String::from_utf8(watch.out.clone()).unwrap();
         assert!(text.lines().count() == 1 && text.contains("terminou na queda"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn nas_linhas_mesclar_uma_que_ja_esperava_revisao_ganha_linha() {
+        let (merged, dropped) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let waiting = Arc::new(Mutex::new(vec![task_fixture(merged, "review"), task_fixture(dropped, "review")]));
+        let app = Router::new()
+            .route("/api/tasks", get({
+                let waiting = waiting.clone();
+                move |RawQuery(query): RawQuery| {
+                    let review = query.is_some_and(|q| q.contains("status=review"));
+                    let tasks = if review { waiting.lock().unwrap().clone() } else { Vec::new() };
+                    async move { Json(tasks) }
+                }
+            }))
+            .route("/api/tasks/{id}", get(move || async move { Json(task_fixture(dropped, "completed")) }));
+        let (client, server) = mock_client(app).await;
+        let mut watch = Watch { all: false, limit: 20, mode: Mode::Lines, out: Vec::new(), state: State::default() };
+        watch.state = watch.fetch(&client).await.unwrap();
+        let printed = |watch: &mut Watch<Vec<u8>>, task: Task| {
+            watch.out.clear();
+            watch.handle(BusMessage::TaskUpdated(task)).unwrap();
+            String::from_utf8(watch.out.clone()).unwrap()
+        };
+        assert_eq!(printed(&mut watch, task_fixture(merged, "review")), "", "só editada");
+        assert!(printed(&mut watch, task_fixture(merged, "completed")).contains("concluída"), "mesclada");
+
+        // Mesclada com a conexão caída: sai na recarga.
+        waiting.lock().unwrap().clear();
+        watch.out.clear();
+        let state = watch.fetch(&client).await.unwrap();
+        watch.replace(state).unwrap();
+        let text = String::from_utf8(watch.out.clone()).unwrap();
+        assert!(text.lines().count() == 1 && text.contains("concluída"), "{text}");
+        server.abort();
     }
 
     #[test]
