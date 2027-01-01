@@ -80,7 +80,7 @@ async fn set_worktree_include(State(s): State<AppState>, Json(body): Json<av_cor
     respond(blocking(&s.manager, move |m| m.set_worktree_include(body.enabled)).await)
 }
 
-/// Encurtar o detalhe das tarefas antigas (ADR 0119): só do token mestre (sem linha em `scopes::ROUTES`).
+/// Encurtar o detalhe das tarefas antigas (ADR 0120): só do token mestre (sem linha em `scopes::ROUTES`).
 async fn history_retention(State(s): State<AppState>) -> Response {
     respond(blocking(&s.manager, |m| m.history_retention()).await)
 }

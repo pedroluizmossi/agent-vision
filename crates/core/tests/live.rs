@@ -403,7 +403,7 @@ async fn wait(ok: impl Fn() -> bool) {
     .expect("a condição não chegou a tempo");
 }
 
-/// O arquivo que o agent escreve fica inteiro no histórico (ADR 0119), também quando a chamada chega sem turno.
+/// O arquivo que o agent escreve fica inteiro no histórico (ADR 0120), também quando a chamada chega sem turno.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn arquivo_grande_da_saida_atrasada_fica_inteiro_ao_vivo_e_no_banco() {
     let s = Live::new(limits(4));

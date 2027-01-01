@@ -1,4 +1,4 @@
-//! Encurtar o detalhe das ferramentas nas tarefas paradas há muito tempo (ADR 0119): a opção, a contagem e a passada. O que muda
+//! Encurtar o detalhe das ferramentas nas tarefas paradas há muito tempo (ADR 0120): a opção, a contagem e a passada. O que muda
 //! num evento está em `store/history.rs`.
 //!
 //! **Não tem volta, por isso nasce desligada.** Nunca toca uma tarefa na fila, rodando ou com um turno aberto.

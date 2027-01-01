@@ -1,4 +1,4 @@
-# 0119. O detalhe das ferramentas encurta nas tarefas antigas, só se o usuário ligar
+# 0120. O detalhe das ferramentas encurta nas tarefas antigas, só se o usuário ligar
 
 - **Status:** aceita
 - **Data:** 2027-01-01

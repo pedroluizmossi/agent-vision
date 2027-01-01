@@ -1407,7 +1407,7 @@ parent?: string,
  */
 script?: string, 
 /**
- * O tamanho do arquivo que a chamada escreveu, quando a retenção encurtou o conteúdo em `input` (ADR 0119). Na gravação
+ * O tamanho do arquivo que a chamada escreveu, quando a retenção encurtou o conteúdo em `input` (ADR 0120). Na gravação
  * ele vai inteiro, sem este campo.
  */
 full_content?: ContentSize, } | { "type": "script", id: string, title: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
@@ -4275,7 +4275,7 @@ parent?: string,
  */
 script?: string, 
 /**
- * O tamanho do arquivo que a chamada escreveu, quando a retenção encurtou o conteúdo em `input` (ADR 0119). Na gravação
+ * O tamanho do arquivo que a chamada escreveu, quando a retenção encurtou o conteúdo em `input` (ADR 0120). Na gravação
  * ele vai inteiro, sem este campo.
  */
 full_content?: ContentSize, } | { "type": "script", id: string, title: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 

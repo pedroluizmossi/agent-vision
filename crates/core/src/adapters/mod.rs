@@ -751,7 +751,7 @@ fn written_content<'a>(name: &str, input: &'a mut Value) -> Option<&'a mut Strin
 }
 
 /// Deixa no máximo `limit` caracteres do arquivo que a chamada escreveu. Devolve quanto ele tinha, se cortou. Só a retenção
-/// (`store/history.rs`) chama: na gravação, o arquivo fica inteiro (ADR 0119).
+/// (`store/history.rs`) chama: na gravação, o arquivo fica inteiro (ADR 0120).
 pub(crate) fn cut_written(name: &str, input: &mut Value, limit: usize) -> Option<ContentSize> {
     let content = written_content(name, input)?;
     let (end, _) = content.char_indices().nth(limit)?;

@@ -218,7 +218,7 @@ As tabelas estão descritas em `docs/conceitos/armazenamento.md`. O esquema e as
 
 - **Fonte da verdade:** SQLite via `rusqlite` (WAL). Uma conexão grava (`conn()`) e várias só leem (`read()`): **use `read()` em todo método que só lê.** As rotas chamam o `Manager` por `blocking` (`spawn_blocking`).
 - Toda gravação de tarefa passa por `upsert_task`, que grava o feed `task_changes` na mesma transação; nada grava `tasks` por fora.
-- `store/history.rs` + `manager/history_retention.rs` (ADR 0119): a retenção do detalhe das ferramentas. Um evento gravado só muda com `UPDATE`,
+- `store/history.rs` + `manager/history_retention.rs` (ADR 0120): a retenção do detalhe das ferramentas. Um evento gravado só muda com `UPDATE`,
   que não refaz o índice da busca. **Na gravação, o arquivo que o agent escreve fica inteiro**: só a retenção o corta.
 - Índices sobre expressões JSON: a consulta precisa usar a expressão idêntica à do índice para ele valer.
 - Mudanças de esquema usam `CREATE TABLE IF NOT EXISTS` no `open`. **Bancos existentes precisam continuar abrindo.**

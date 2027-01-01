@@ -1,4 +1,4 @@
-// Encurtar o detalhe das ferramentas nas tarefas antigas (ADR 0119). A opção fica no daemon.
+// Encurtar o detalhe das ferramentas nas tarefas antigas (ADR 0120). A opção fica no daemon.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api";
 

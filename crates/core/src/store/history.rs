@@ -1,4 +1,4 @@
-//! A retenção do detalhe das ferramentas (ADR 0119): encurta a saída e o arquivo escrito nos eventos das tarefas paradas.
+//! A retenção do detalhe das ferramentas (ADR 0120): encurta a saída e o arquivo escrito nos eventos das tarefas paradas.
 //!
 //! - Nada é apagado, e só estes dois textos mudam. O evento continua dizendo o tamanho original.
 //! - Grava com `UPDATE`: os gatilhos da busca são de `INSERT`, e um `INSERT OR REPLACE` refaria o índice.

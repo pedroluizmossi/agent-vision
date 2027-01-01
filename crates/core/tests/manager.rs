@@ -420,7 +420,7 @@ fn write_line(id: &str) -> String {
         "content": [{ "type": "tool_use", "id": id, "name": "Write", "input": { "file_path": "/p/a.txt", "content": big_file() } }] } }).to_string()
 }
 
-/// A chamada `id` guarda o arquivo inteiro, sem dizer que foi encurtado (ADR 0119).
+/// A chamada `id` guarda o arquivo inteiro, sem dizer que foi encurtado (ADR 0120).
 fn keeps_whole(events: &[av_core::TaskEvent], id: &str) -> bool {
     events.iter().any(|e| matches!(&e.kind, EventKind::ToolCall { id: Some(call), input, full_content: None, .. }
         if call == id && input["content"] == big_file()))

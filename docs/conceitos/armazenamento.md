@@ -273,7 +273,7 @@ arquivo que o agent escreve fica inteiro: às vezes o histórico é a única có
 
 - **Encurtar o detalhe** ([Manutenção](../guias/app/manutencao.md#encurtar-o-detalhe-das-tarefas-antigas)): nas tarefas paradas há mais de 30, 90 ou
   180 dias, a saída das ferramentas e o arquivo escrito ficam com 2.000 caracteres. Nenhuma tarefa é apagada, e mensagens, diffs, imagens, custo e busca
-  não mudam ([ADR 0119](../contribuir/decisoes/0119-retencao-do-detalhe-das-ferramentas.md)).
+  não mudam ([ADR 0120](../contribuir/decisoes/0120-retencao-do-detalhe-das-ferramentas.md)).
 - **Apagar tarefas inteiras**: `AV_PRUNE_DAYS` ([Ambiente](../referencia/ambiente.md)).
 
 Apagar ou encurtar linhas não encolhe o arquivo: o SQLite só reaproveita as páginas. Por isso toda limpeza por idade

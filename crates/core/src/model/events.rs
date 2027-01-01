@@ -214,7 +214,7 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         script: Option<String>,
-        /// O tamanho do arquivo que a chamada escreveu, quando a retenção encurtou o conteúdo em `input` (ADR 0119). Na gravação
+        /// O tamanho do arquivo que a chamada escreveu, quando a retenção encurtou o conteúdo em `input` (ADR 0120). Na gravação
         /// ele vai inteiro, sem este campo.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
