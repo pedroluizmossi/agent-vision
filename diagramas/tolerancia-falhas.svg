@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="508" viewBox="0 0 1040 508" role="img" aria-labelledby="t d" font-family="DejaVu Sans, sans-serif"><title id="t">O envio chegou ao destino?</title><desc id="d">Se o destinatário mudou de identidade ou não responde, a tarefa fica em reconciliação. Não mover para outro PC.</desc><defs><marker id="end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#586479"/></marker></defs>
+<rect x="0" y="0" width="1040" height="508" fill="#f4f7fb" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="32" y="42" text-anchor="start" font-size="24" fill="#172232" font-weight="700">O envio chegou ao destino?</text>
+<text x="32" y="481" text-anchor="start" font-size="16" fill="#526379" font-weight="400">Se o destinatário mudou de identidade ou não responde, a tarefa fica em reconciliação. Não mover para outro PC.</text>
+<rect x="32" y="87" width="271" height="78" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="32" y="97" width="5" height="58" fill="#ae481c" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="167.5" y="122.0" text-anchor="middle" font-size="18" fill="#ae481c" font-weight="700">Resposta perdida</text>
+<text x="167.5" y="146.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">Intenção registrada</text>
+<rect x="389" y="87" width="276" height="78" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="389" y="97" width="5" height="58" fill="#135fb0" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="527.0" y="122.0" text-anchor="middle" font-size="18" fill="#135fb0" font-weight="700">Consultar referência</text>
+<text x="527.0" y="146.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">Mesmo par e geração</text>
+<path d="M303 126H387" stroke="#586479" stroke-width="2.2" fill="none"  marker-end="url(#end)"/>
+<path d="M527 165V209H179V287" stroke="#586479" stroke-width="2.2" fill="none"  marker-end="url(#end)"/>
+<rect x="60" y="233" width="238" height="37" fill="#f4f7fb" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="179" y="258" text-anchor="middle" font-size="16" fill="#087564" font-weight="700">Encontrada</text>
+<rect x="32" y="289" width="294" height="94" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="32" y="299" width="5" height="74" fill="#087564" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="179.0" y="332.0" text-anchor="middle" font-size="18" fill="#087564" font-weight="700">Vincular à tarefa</text>
+<text x="179.0" y="356.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">Atualizar cursor e eventos</text>
+<path d="M527 165V209H520V287" stroke="#586479" stroke-width="2.2" fill="none"  marker-end="url(#end)"/>
+<rect x="401" y="233" width="238" height="37" fill="#f4f7fb" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="520" y="258" text-anchor="middle" font-size="16" fill="#135fb0" font-weight="700">Ausência confirmada</text>
+<rect x="373" y="289" width="294" height="94" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="373" y="299" width="5" height="74" fill="#135fb0" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="520.0" y="332.0" text-anchor="middle" font-size="18" fill="#135fb0" font-weight="700">Repetir intenção</text>
+<text x="520.0" y="356.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">Mesmo corpo e referência</text>
+<path d="M527 165V209H861V287" stroke="#586479" stroke-width="2.2" fill="none"  marker-end="url(#end)"/>
+<rect x="742" y="233" width="238" height="37" fill="#f4f7fb" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="861" y="258" text-anchor="middle" font-size="16" fill="#ae481c" font-weight="700">Incerta ou removida</text>
+<rect x="714" y="289" width="294" height="94" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="714" y="299" width="5" height="74" fill="#ae481c" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="861.0" y="332.0" text-anchor="middle" font-size="18" fill="#ae481c" font-weight="700">Suspender</text>
+<text x="861.0" y="356.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">Revisão do operador</text>
+</svg>

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="508" viewBox="0 0 1040 508" role="img" aria-labelledby="t d" font-family="DejaVu Sans, sans-serif"><title id="t">Pareamento por convite</title><desc id="d">A autorização vale em um sentido. O certificado do cliente identifica o painel ou coordenador.</desc><defs><marker id="end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#586479"/></marker></defs>
+<rect x="0" y="0" width="1040" height="508" fill="#f4f7fb" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="32" y="42" text-anchor="start" font-size="24" fill="#172232" font-weight="700">Pareamento por convite</text>
+<text x="32" y="481" text-anchor="start" font-size="16" fill="#526379" font-weight="400">A autorização vale em um sentido. O certificado do cliente identifica o painel ou coordenador.</text>
+<rect x="32" y="85" width="290" height="94" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="32" y="95" width="5" height="74" fill="#135fb0" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="177.0" y="128.0" text-anchor="middle" font-size="18" fill="#135fb0" font-weight="700">1   Habilitar</text>
+<text x="177.0" y="152.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">PC 2 · interface privada</text>
+<rect x="375" y="85" width="290" height="94" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="375" y="95" width="5" height="74" fill="#135fb0" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="520.0" y="128.0" text-anchor="middle" font-size="18" fill="#135fb0" font-weight="700">2   Criar convite</text>
+<text x="520.0" y="152.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">PC 2 · uso único, 5 min</text>
+<rect x="718" y="85" width="290" height="94" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="718" y="95" width="5" height="74" fill="#135fb0" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="863.0" y="128.0" text-anchor="middle" font-size="18" fill="#135fb0" font-weight="700">3   Conferir servidor</text>
+<text x="863.0" y="152.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">PC 1 · impressão do convite</text>
+<rect x="718" y="262" width="290" height="94" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="718" y="272" width="5" height="74" fill="#087564" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="863.0" y="305.0" text-anchor="middle" font-size="18" fill="#087564" font-weight="700">4   Pedir vínculo</text>
+<text x="863.0" y="329.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">PC 1 · chave e prova de posse</text>
+<rect x="375" y="262" width="290" height="94" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="375" y="272" width="5" height="74" fill="#087564" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="520.0" y="305.0" text-anchor="middle" font-size="18" fill="#087564" font-weight="700">5   Aprovar no destino</text>
+<text x="520.0" y="329.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">PC 2 · projetos e ações</text>
+<rect x="32" y="262" width="290" height="94" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="32" y="272" width="5" height="74" fill="#087564" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="177.0" y="305.0" text-anchor="middle" font-size="18" fill="#087564" font-weight="700">6   Conectar</text>
+<text x="177.0" y="329.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">PC 1 · mTLS e hello</text>
+<path d="M322 132H373" stroke="#586479" stroke-width="2.2" fill="none"  marker-end="url(#end)"/>
+<path d="M665 132H716" stroke="#586479" stroke-width="2.2" fill="none"  marker-end="url(#end)"/>
+<path d="M863 179V260" stroke="#586479" stroke-width="2.2" fill="none"  marker-end="url(#end)"/>
+<path d="M718 309H667" stroke="#586479" stroke-width="2.2" fill="none"  marker-end="url(#end)"/>
+<path d="M375 309H324" stroke="#586479" stroke-width="2.2" fill="none"  marker-end="url(#end)"/>
+<rect x="32" y="386" width="976" height="55" fill="#e5edf7" stroke="none" rx="6" stroke-width="1.6"/>
+<text x="520" y="420" text-anchor="middle" font-size="18" fill="#135fb0" font-weight="700">Revogar no PC 2 encerra canais e bloqueia novos pedidos daquele par.</text>
+</svg>

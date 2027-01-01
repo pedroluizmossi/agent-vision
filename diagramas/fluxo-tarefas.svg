@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="508" viewBox="0 0 1040 508" role="img" aria-labelledby="t d" font-family="DejaVu Sans, sans-serif"><title id="t">Autenticação</title><desc id="d">As setas indicam pré-requisitos. A etapa 7 espera a aprovação das etapas 5 e 6.</desc><defs><marker id="end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#586479"/></marker></defs>
+<rect x="0" y="0" width="1040" height="508" fill="#f4f7fb" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="32" y="42" text-anchor="start" font-size="24" fill="#172232" font-weight="700">Autenticação</text>
+<text x="32" y="481" text-anchor="start" font-size="16" fill="#526379" font-weight="400">As setas indicam pré-requisitos. A etapa 7 espera a aprovação das etapas 5 e 6.</text>
+<rect x="264" y="12" width="235" height="41" fill="white" stroke="#ae481c" rx="5" stroke-width="1.6"/>
+<text x="381" y="38" text-anchor="middle" font-size="16" fill="#ae481c" font-weight="700">PC 1  ·  Claude A</text>
+<rect x="512" y="12" width="235" height="41" fill="white" stroke="#087564" rx="5" stroke-width="1.6"/>
+<text x="629" y="38" text-anchor="middle" font-size="16" fill="#087564" font-weight="700">PC 2  ·  Claude B</text>
+<rect x="760" y="12" width="235" height="41" fill="white" stroke="#135fb0" rx="5" stroke-width="1.6"/>
+<text x="877" y="38" text-anchor="middle" font-size="16" fill="#135fb0" font-weight="700">PC 3  ·  Codex</text>
+<rect x="27" y="211" width="196" height="78" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="27" y="221" width="5" height="58" fill="#ae481c" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="125.0" y="246.0" text-anchor="middle" font-size="18" fill="#ae481c" font-weight="700">1  Contrato</text>
+<text x="125.0" y="270.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">Base comum</text>
+<rect x="290" y="86" width="196" height="78" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="290" y="96" width="5" height="58" fill="#087564" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="388.0" y="121.0" text-anchor="middle" font-size="18" fill="#087564" font-weight="700">3  Interface</text>
+<text x="388.0" y="145.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">Tela de login</text>
+<rect x="290" y="211" width="196" height="78" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="290" y="221" width="5" height="58" fill="#ae481c" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="388.0" y="246.0" text-anchor="middle" font-size="18" fill="#ae481c" font-weight="700">2  API</text>
+<text x="388.0" y="270.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">Backend</text>
+<rect x="290" y="336" width="196" height="78" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="290" y="346" width="5" height="58" fill="#135fb0" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="388.0" y="371.0" text-anchor="middle" font-size="18" fill="#135fb0" font-weight="700">4  Banco</text>
+<text x="388.0" y="395.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">Migração</text>
+<rect x="554" y="86" width="196" height="78" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="554" y="96" width="5" height="58" fill="#087564" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="652.0" y="121.0" text-anchor="middle" font-size="18" fill="#087564" font-weight="700">5  Testes</text>
+<text x="652.0" y="145.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">Interface</text>
+<rect x="554" y="272" width="196" height="78" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="554" y="282" width="5" height="58" fill="#135fb0" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="652.0" y="307.0" text-anchor="middle" font-size="18" fill="#135fb0" font-weight="700">6  Revisão</text>
+<text x="652.0" y="331.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">API, UI e banco</text>
+<rect x="814" y="192" width="196" height="78" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="814" y="202" width="5" height="58" fill="#ae481c" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="912.0" y="227.0" text-anchor="middle" font-size="18" fill="#ae481c" font-weight="700">7  Integração</text>
+<text x="912.0" y="251.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">PR e validação</text>
+<path d="M223 250H288" stroke="#586479" stroke-width="2.2" fill="none"  marker-end="url(#end)"/>
+<path d="M251 250V125H288" stroke="#586479" stroke-width="2.2" fill="none"  marker-end="url(#end)"/>
+<path d="M251 250V375H288" stroke="#586479" stroke-width="2.2" fill="none"  marker-end="url(#end)"/>
+<path d="M486 125H552" stroke="#586479" stroke-width="2.2" fill="none"  marker-end="url(#end)"/>
+<path d="M486 250H517V311H552" stroke="#586479" stroke-width="2.2" fill="none"  marker-end="url(#end)"/>
+<path d="M486 375H517V311" stroke="#586479" stroke-width="2.2" fill="none" />
+<path d="M486 157H539V287H552" stroke="#586479" stroke-width="2.2" fill="none"  marker-end="url(#end)"/>
+<path d="M750 125H912V190" stroke="#586479" stroke-width="2.2" fill="none"  marker-end="url(#end)"/>
+<path d="M750 311H912V272" stroke="#586479" stroke-width="2.2" fill="none"  marker-end="url(#end)"/>
+</svg>

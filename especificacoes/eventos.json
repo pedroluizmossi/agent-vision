@@ -1,0 +1,187 @@
+{
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Avisos WSS av.fleet.v1 emitidos pelo destino",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "daemon_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "generation": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "task.changed"
+          ]
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "daemon_id",
+        "generation",
+        "kind",
+        "at",
+        "id",
+        "revision"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "daemon_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "generation": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "task.activity"
+          ]
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "daemon_id",
+        "generation",
+        "kind",
+        "at",
+        "id",
+        "seq"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "daemon_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "generation": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "resync"
+          ]
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "lag",
+            "policy",
+            "restart"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "daemon_id",
+        "generation",
+        "kind",
+        "at",
+        "reason"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "daemon_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "generation": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "heartbeat"
+          ]
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "daemon_id",
+        "generation",
+        "kind",
+        "at"
+      ]
+    }
+  ],
+  "examples": [
+    {
+      "daemon_id": "00000000-0000-4000-8000-000000000001",
+      "generation": "00000000-0000-4000-8000-000000000002",
+      "kind": "task.changed",
+      "at": "2026-05-01T12:00:05Z",
+      "id": "00000000-0000-4000-8000-000000000004",
+      "revision": 2
+    },
+    {
+      "daemon_id": "00000000-0000-4000-8000-000000000001",
+      "generation": "00000000-0000-4000-8000-000000000002",
+      "kind": "task.activity",
+      "at": "2026-05-01T12:00:05Z",
+      "id": "00000000-0000-4000-8000-000000000004",
+      "seq": 14
+    },
+    {
+      "daemon_id": "00000000-0000-4000-8000-000000000001",
+      "generation": "00000000-0000-4000-8000-000000000002",
+      "kind": "resync",
+      "at": "2026-05-01T12:00:05Z",
+      "reason": "lag"
+    },
+    {
+      "daemon_id": "00000000-0000-4000-8000-000000000001",
+      "generation": "00000000-0000-4000-8000-000000000002",
+      "kind": "heartbeat",
+      "at": "2026-05-01T12:00:05Z"
+    }
+  ]
+}

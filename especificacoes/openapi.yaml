@@ -1,0 +1,1513 @@
+openapi: 3.1.0
+info:
+  title: Agent Vision • Interface privada proposta
+  version: 1.0.0
+  description: Estudo. Domínios reservados para exemplo. Endpoints independentes de
+    /api.
+servers:
+- url: https://maquina.invalid/fleet/v1
+paths:
+  /enroll:
+    post:
+      operationId: enroll
+      summary: Trocar convite e CSR assinado por certificado
+      responses:
+        '201':
+          description: Trocar convite e CSR assinado por certificado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Certificate'
+        '400':
+          description: Corpo inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Ação não concedida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ausente ou fora do escopo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Revisão, base, geração ou corpo divergente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Limite local, sem criação
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      description: Segredo aleatório de 32 bytes em base64url sem padding. Confirmação
+        local da impressão e escopos durante o pedido. Consumir uma vez. Se perder
+        a resposta, revogar o par antes de repetir o pareamento.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InviteRequest'
+      security: []
+      servers:
+      - url: https://convite.invalid/bootstrap/v1
+        description: Listener temporário, TLS com impressão conferida por fora.
+  /hello:
+    get:
+      operationId: hello
+      summary: Identificar destino e concessões
+      responses:
+        '200':
+          description: Identificar destino e concessões
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Hello'
+        '400':
+          description: Corpo inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Ação não concedida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ausente ou fora do escopo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Revisão, base, geração ou corpo divergente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Limite local, sem criação
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      description: Identificar destino e concessões
+  /tasks:
+    post:
+      operationId: createTask
+      summary: Criar tarefa isolada no projeto concedido
+      responses:
+        '201':
+          description: Criar tarefa isolada no projeto concedido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '200':
+          description: Repetição da mesma intenção
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          description: Corpo inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Ação não concedida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ausente ou fora do escopo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Revisão, base, geração ou corpo divergente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Limite local, sem criação
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '410':
+          description: Intenção já removida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      description: Sempre usar worktree. Retornar 409 em BASE_MISSING, GENERATION_CHANGED
+        ou REF_CONFLICT. Verificar par e permissão antes de resolver duplicatas.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewTask'
+    get:
+      operationId: listTasks
+      summary: Obter fotografia autorizada e cursor do mesmo instante
+      responses:
+        '200':
+          description: Obter fotografia autorizada e cursor do mesmo instante
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Snapshot'
+        '400':
+          description: Corpo inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Ação não concedida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ausente ou fora do escopo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Revisão, base, geração ou corpo divergente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Limite local, sem criação
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '410':
+          description: Intenção já removida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      description: Filtro client_ref no espaço do par chamador. A consulta filtrada
+        não avança o checkpoint global. Limite do piloto de 500 registros visíveis.
+        Acima disso responder 409 SNAPSHOT_TOO_LARGE até implementar paginação consistente.
+      parameters:
+      - name: client_ref
+        in: query
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+        required: false
+  /tasks/{id}:
+    get:
+      operationId: getTask
+      summary: Consultar tarefa autorizada
+      responses:
+        '200':
+          description: Consultar tarefa autorizada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          description: Corpo inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Ação não concedida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ausente ou fora do escopo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Revisão, base, geração ou corpo divergente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Limite local, sem criação
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      description: Consultar tarefa autorizada
+      parameters:
+      - name: id
+        in: path
+        schema:
+          type: string
+          format: uuid
+        required: true
+  /tasks/{id}/cancel:
+    post:
+      operationId: cancelTask
+      summary: Registrar pedido condicional de cancelamento
+      responses:
+        '202':
+          description: Registrar pedido condicional de cancelamento
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          description: Corpo inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Ação não concedida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ausente ou fora do escopo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Revisão, base, geração ou corpo divergente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Limite local, sem criação
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      description: Comparar geração e revisão em transação. Elevar revisão ao registrar.
+        Conflito requer releitura.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Cancel'
+      parameters:
+      - name: id
+        in: path
+        schema:
+          type: string
+          format: uuid
+        required: true
+  /changes:
+    get:
+      operationId: changes
+      summary: Ler alterações por cursor opaco
+      responses:
+        '200':
+          description: Ler alterações por cursor opaco
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Changes'
+        '400':
+          description: Corpo inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Ação não concedida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ausente ou fora do escopo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Revisão, base, geração ou corpo divergente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Limite local, sem criação
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      description: Cursor vinculado a par, escopo e geração. reset exige uma fotografia
+        integral. Repetir até esvaziar, depois seguir em intervalos regulares.
+      parameters:
+      - name: after
+        in: query
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 256
+        required: true
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 100
+        required: false
+  /tasks/{id}/events:
+    get:
+      operationId: events
+      summary: Recuperar atividade autorizada
+      responses:
+        '200':
+          description: Recuperar atividade autorizada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Events'
+        '400':
+          description: Corpo inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Ação não concedida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ausente ou fora do escopo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Revisão, base, geração ou corpo divergente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Limite local, sem criação
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      description: Até 100 registros saneados por página. next é a última sequência
+        examinada. Enquanto more, consultar novamente.
+      parameters:
+      - name: id
+        in: path
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - name: after
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+        required: false
+  /ws:
+    get:
+      operationId: stream
+      summary: Upgrade WSS autenticado
+      description: Subprotocolo av.fleet.v1. Avisos conforme eventos.json. Em falha
+        de upgrade usar polling autorizado.
+      parameters:
+      - name: Sec-WebSocket-Protocol
+        in: header
+        schema:
+          type: string
+          enum:
+          - av.fleet.v1
+        required: true
+      responses:
+        '101':
+          description: Switching Protocols
+        '403':
+          description: Sem permissão
+  /tasks/{id}/delivery:
+    get:
+      operationId: getDelivery
+      summary: Consultar entrega do executor
+      responses:
+        '200':
+          description: Consultar entrega do executor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delivery'
+        '400':
+          description: Corpo inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Ação não concedida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ausente ou fora do escopo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Revisão, base, geração ou corpo divergente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Limite local, sem criação
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      description: Disponível ao coordenador autorizado após conclusão. Antes disso
+        devolver 409 NOT_READY. Conferir publicação, base, revisão, testes e SHA fora
+        do texto da CLI.
+      parameters:
+      - name: id
+        in: path
+        schema:
+          type: string
+          format: uuid
+        required: true
+      x-capability: delivery
+      tags:
+      - Extensão opcional
+      x-phase: 3
+  /plans:
+    post:
+      operationId: createPlan
+      summary: Criar rascunho no coordenador
+      responses:
+        '201':
+          description: Criar rascunho no coordenador
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+        '200':
+          description: Repetição do mesmo plano
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+        '400':
+          description: Corpo inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Ação não concedida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ausente ou fora do escopo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Revisão, base, geração ou corpo divergente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Limite local, sem criação
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      description: Idempotente no par e client_ref. Validar vínculos previamente cadastrados,
+        unicidade, dependências internas e ausência de ciclos. Um rascunho não dispara
+        tarefas.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanInput'
+      x-capability: plans
+      tags:
+      - Extensão opcional
+      x-phase: 3
+  /plans/{id}:
+    get:
+      operationId: readPlan
+      summary: Obter avanço do plano e revisão
+      responses:
+        '200':
+          description: Obter avanço do plano e revisão
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+        '400':
+          description: Corpo inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Ação não concedida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ausente ou fora do escopo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Revisão, base, geração ou corpo divergente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Limite local, sem criação
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      description: Obter avanço do plano e revisão
+      parameters:
+      - name: id
+        in: path
+        schema:
+          type: string
+          format: uuid
+        required: true
+      x-capability: plans
+      tags:
+      - Extensão opcional
+      x-phase: 3
+  /plans/{id}/commands:
+    post:
+      operationId: commandPlan
+      summary: Alterar plano na revisão observada
+      responses:
+        '202':
+          description: Alterar plano na revisão observada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+        '400':
+          description: Corpo inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Ação não concedida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ausente ou fora do escopo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Revisão, base, geração ou corpo divergente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Limite local, sem criação
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      description: Confirmar concessão do operador. approve só para draft, hold para
+        active, resume para held e cancel para não terminais. Cancelamento só se conclui
+        após reconciliação dos executores.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanCommand'
+      parameters:
+      - name: id
+        in: path
+        schema:
+          type: string
+          format: uuid
+        required: true
+      x-capability: plans
+      tags:
+      - Extensão opcional
+      x-phase: 3
+  /capacity:
+    get:
+      operationId: capacity
+      summary: Obter recursos autorizados
+      responses:
+        '200':
+          description: Obter recursos autorizados
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Capacity'
+        '400':
+          description: Corpo inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Ação não concedida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ausente ou fora do escopo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Revisão, base, geração ou corpo divergente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Limite local, sem criação
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      description: Telemetria do executor, opcional por política. Nunca transportar
+        a linha de comando dos processos.
+      x-capability: capacity
+      tags:
+      - Extensão opcional
+      x-phase: 4
+  /usage:
+    get:
+      operationId: usage
+      summary: Consultar turnos autorizados
+      responses:
+        '200':
+          description: Consultar turnos autorizados
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Usage'
+        '400':
+          description: Corpo inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Ação não concedida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ausente ou fora do escopo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Revisão, base, geração ou corpo divergente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Limite local, sem criação
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Temporariamente indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      description: Sem cursor, iniciar pelo primeiro registro retido. Ao expirar um
+        cursor devolver 409 e reler com deduplicação por turno.
+      parameters:
+      - name: after
+        in: query
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 256
+        required: false
+      x-capability: usage
+      tags:
+      - Extensão opcional
+      x-phase: 4
+components:
+  securitySchemes:
+    PeerTLS:
+      type: mutualTLS
+  schemas:
+    Hello:
+      type: object
+      properties:
+        daemon_id:
+          type: string
+          format: uuid
+        generation:
+          type: string
+          format: uuid
+        major:
+          const: 1
+          type: integer
+        capabilities:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 256
+        bindings:
+          type: array
+          items:
+            type: object
+            properties:
+              binding_id:
+                type: string
+                format: uuid
+              project:
+                type: string
+                minLength: 1
+                maxLength: 256
+              agents:
+                type: array
+                items:
+                  type: string
+                  minLength: 1
+                  maxLength: 256
+              actions:
+                type: array
+                items:
+                  type: string
+                  enum:
+                  - read
+                  - send
+                  - full
+                  - cancel
+                  - events
+                  - delivery
+                  - plans
+                  - capacity
+                  - usage
+            additionalProperties: false
+            required:
+            - binding_id
+            - project
+            - agents
+            - actions
+      additionalProperties: false
+      required:
+      - daemon_id
+      - generation
+      - major
+      - capabilities
+      - bindings
+    NewTask:
+      type: object
+      properties:
+        daemon_id:
+          type: string
+          format: uuid
+        generation:
+          type: string
+          format: uuid
+        client_ref:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+        binding_id:
+          type: string
+          format: uuid
+        agent:
+          type: string
+          minLength: 1
+          maxLength: 256
+        autonomy:
+          type: string
+          enum:
+          - full
+          - read_only
+        base_sha:
+          type: string
+          pattern: ^([a-f0-9]{40}|[a-f0-9]{64})$
+        prompt:
+          type: string
+          minLength: 1
+          maxLength: 16384
+      additionalProperties: false
+      required:
+      - daemon_id
+      - generation
+      - client_ref
+      - binding_id
+      - agent
+      - autonomy
+      - base_sha
+      - prompt
+    Task:
+      type: object
+      properties:
+        daemon_id:
+          type: string
+          format: uuid
+        generation:
+          type: string
+          format: uuid
+        client_ref:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+        binding_id:
+          type: string
+          format: uuid
+        id:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          minimum: 1
+        state:
+          type: string
+          enum:
+          - queued
+          - running
+          - waiting
+          - blocked
+          - review
+          - completed
+          - failed
+          - cancelled
+          - unknown
+        updated_at:
+          type: string
+          format: date-time
+      additionalProperties: false
+      required:
+      - daemon_id
+      - generation
+      - client_ref
+      - binding_id
+      - id
+      - revision
+      - state
+      - updated_at
+    Snapshot:
+      type: object
+      properties:
+        tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Task'
+        cursor:
+          type: string
+          minLength: 1
+          maxLength: 256
+      additionalProperties: false
+      required:
+      - tasks
+      - cursor
+    Changes:
+      type: object
+      properties:
+        next:
+          type: string
+          minLength: 1
+          maxLength: 256
+        reset:
+          type: boolean
+        changes:
+          type: array
+          items:
+            type: object
+            properties:
+              kind:
+                type: string
+                enum:
+                - upsert
+                - deleted
+              id:
+                type: string
+                format: uuid
+              revision:
+                type: integer
+                minimum: 1
+            additionalProperties: false
+            required:
+            - kind
+            - id
+            - revision
+      additionalProperties: false
+      required:
+      - next
+      - reset
+      - changes
+    Events:
+      type: object
+      properties:
+        events:
+          type: array
+          items:
+            type: object
+            properties:
+              seq:
+                type: integer
+                minimum: 1
+              at:
+                type: string
+                format: date-time
+              kind:
+                type: string
+                minLength: 1
+                maxLength: 256
+              summary:
+                type: string
+                maxLength: 1024
+            additionalProperties: false
+            required:
+            - seq
+            - at
+            - kind
+            - summary
+        next:
+          type: integer
+          minimum: 0
+        more:
+          type: boolean
+      additionalProperties: false
+      required:
+      - events
+      - next
+      - more
+    Cancel:
+      type: object
+      properties:
+        daemon_id:
+          type: string
+          format: uuid
+        generation:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          minimum: 1
+      additionalProperties: false
+      required:
+      - daemon_id
+      - generation
+      - revision
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 256
+        message:
+          type: string
+          minLength: 1
+          maxLength: 256
+        request_id:
+          type: string
+          format: uuid
+      additionalProperties: false
+      required:
+      - code
+      - message
+      - request_id
+    InviteRequest:
+      type: object
+      properties:
+        secret:
+          type: string
+          writeOnly: true
+          minLength: 43
+          maxLength: 43
+        csr_pem:
+          type: string
+          maxLength: 8192
+          minLength: 100
+      additionalProperties: false
+      required:
+      - secret
+      - csr_pem
+    Certificate:
+      type: object
+      properties:
+        daemon_id:
+          type: string
+          format: uuid
+        generation:
+          type: string
+          format: uuid
+        peer_id:
+          type: string
+          format: uuid
+        client_cert_pem:
+          type: string
+          minLength: 100
+        expires_at:
+          type: string
+          format: date-time
+      additionalProperties: false
+      required:
+      - daemon_id
+      - generation
+      - peer_id
+      - client_cert_pem
+      - expires_at
+    Delivery:
+      type: object
+      properties:
+        task_id:
+          type: string
+          format: uuid
+        task_revision:
+          type: integer
+          minimum: 1
+        base_sha:
+          type: string
+          pattern: ^([a-f0-9]{40}|[a-f0-9]{64})$
+        commit:
+          type: string
+          pattern: ^([a-f0-9]{40}|[a-f0-9]{64})$
+        checks:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+                minLength: 1
+                maxLength: 256
+              result:
+                type: string
+                enum:
+                - pass
+                - fail
+                - skipped
+            additionalProperties: false
+            required:
+            - name
+            - result
+        summary:
+          type: string
+          maxLength: 2048
+        published:
+          type: boolean
+      additionalProperties: false
+      required:
+      - task_id
+      - task_revision
+      - base_sha
+      - commit
+      - checks
+      - summary
+      - published
+    Capacity:
+      type: object
+      properties:
+        daemon_id:
+          type: string
+          format: uuid
+        generation:
+          type: string
+          format: uuid
+        at:
+          type: string
+          format: date-time
+        free_slots:
+          type: integer
+          minimum: 0
+        cpu_free_pct:
+          type:
+          - number
+          - 'null'
+          minimum: 0
+          maximum: 100
+        ram_free_mib:
+          type:
+          - integer
+          - 'null'
+          minimum: 0
+        disk_free_mib:
+          type:
+          - integer
+          - 'null'
+          minimum: 0
+        paused:
+          type: boolean
+      additionalProperties: false
+      required:
+      - daemon_id
+      - generation
+      - at
+      - free_slots
+      - cpu_free_pct
+      - ram_free_mib
+      - disk_free_mib
+      - paused
+    Usage:
+      type: object
+      properties:
+        daemon_id:
+          type: string
+          format: uuid
+        generation:
+          type: string
+          format: uuid
+        turns:
+          type: array
+          items:
+            type: object
+            properties:
+              task_id:
+                type: string
+                format: uuid
+              turn_id:
+                type: string
+                format: uuid
+              profile_alias:
+                type: string
+                minLength: 1
+                maxLength: 256
+              at:
+                type: string
+                format: date-time
+              tokens:
+                type: integer
+                minimum: 0
+              amount_usd:
+                type:
+                - number
+                - 'null'
+                minimum: 0
+              basis:
+                type: string
+                enum:
+                - reported
+                - estimated
+                - equivalent
+                - unknown
+            additionalProperties: false
+            required:
+            - task_id
+            - turn_id
+            - profile_alias
+            - at
+            - tokens
+            - amount_usd
+            - basis
+        next:
+          type: string
+          minLength: 1
+          maxLength: 256
+        more:
+          type: boolean
+      additionalProperties: false
+      required:
+      - daemon_id
+      - generation
+      - turns
+      - next
+      - more
+    Step:
+      type: object
+      properties:
+        step_id:
+          type: string
+          format: uuid
+        executor:
+          type: string
+          format: uuid
+        binding_id:
+          type: string
+          format: uuid
+        agent:
+          type: string
+          minLength: 1
+          maxLength: 256
+        autonomy:
+          type: string
+          enum:
+          - read_only
+          - full
+        acceptance:
+          type: string
+          minLength: 1
+          maxLength: 256
+        depends_on:
+          type: array
+          items:
+            type: string
+            format: uuid
+          uniqueItems: true
+        prompt:
+          type: string
+          minLength: 1
+          maxLength: 16384
+      additionalProperties: false
+      required:
+      - step_id
+      - executor
+      - binding_id
+      - agent
+      - autonomy
+      - acceptance
+      - depends_on
+      - prompt
+    PlanInput:
+      type: object
+      properties:
+        daemon_id:
+          type: string
+          format: uuid
+        generation:
+          type: string
+          format: uuid
+        client_ref:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+        project_id:
+          type: string
+          format: uuid
+        base_sha:
+          type: string
+          pattern: ^([a-f0-9]{40}|[a-f0-9]{64})$
+        steps:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Step'
+      additionalProperties: false
+      required:
+      - daemon_id
+      - generation
+      - client_ref
+      - project_id
+      - base_sha
+      - steps
+    Plan:
+      type: object
+      properties:
+        daemon_id:
+          type: string
+          format: uuid
+        generation:
+          type: string
+          format: uuid
+        id:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          minimum: 1
+        state:
+          type: string
+          enum:
+          - draft
+          - active
+          - held
+          - cancelling
+          - cancelled
+          - done
+        steps:
+          type: array
+          items:
+            type: object
+            properties:
+              step_id:
+                type: string
+                format: uuid
+              state:
+                type: string
+                minLength: 1
+                maxLength: 256
+              attempt:
+                type: integer
+                minimum: 0
+              task_id:
+                type:
+                - string
+                - 'null'
+                format: uuid
+            additionalProperties: false
+            required:
+            - step_id
+            - state
+            - attempt
+            - task_id
+      additionalProperties: false
+      required:
+      - daemon_id
+      - generation
+      - id
+      - revision
+      - state
+      - steps
+    PlanCommand:
+      type: object
+      properties:
+        daemon_id:
+          type: string
+          format: uuid
+        generation:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          minimum: 1
+        action:
+          type: string
+          enum:
+          - approve
+          - hold
+          - resume
+          - cancel
+      additionalProperties: false
+      required:
+      - daemon_id
+      - generation
+      - revision
+      - action
+security:
+- PeerTLS: []

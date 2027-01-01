@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="508" viewBox="0 0 1040 508" role="img" aria-labelledby="t d" font-family="DejaVu Sans, sans-serif"><title id="t">Um pedido atravessa três fronteiras</title><desc id="d">O acesso externo termina na interface privada. O núcleo e os processos ficam na máquina executora.</desc><defs><marker id="end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#586479"/></marker></defs>
+<rect x="0" y="0" width="1040" height="508" fill="#f4f7fb" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="32" y="42" text-anchor="start" font-size="24" fill="#172232" font-weight="700">Um pedido atravessa três fronteiras</text>
+<text x="32" y="481" text-anchor="start" font-size="16" fill="#526379" font-weight="400">O acesso externo termina na interface privada. O núcleo e os processos ficam na máquina executora.</text>
+<rect x="32" y="75" width="290" height="358" fill="#e7eef6" stroke="none" rx="9" stroke-width="1.6"/>
+<text x="177" y="113" text-anchor="middle" font-size="16" fill="#135fb0" font-weight="700">PC 1   /   DESKTOP</text>
+<rect x="47" y="136" width="260" height="90" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="47" y="146" width="5" height="70" fill="#135fb0" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="177.0" y="177.0" text-anchor="middle" font-size="18" fill="#135fb0" font-weight="700">React e Query</text>
+<text x="177.0" y="201.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">Vista por origem</text>
+<rect x="47" y="304" width="260" height="90" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="47" y="314" width="5" height="70" fill="#135fb0" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="177.0" y="345.0" text-anchor="middle" font-size="18" fill="#135fb0" font-weight="700">Tauri em Rust</text>
+<text x="177.0" y="369.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">Cofre e caixa de saída</text>
+<path d="M177 226V302" stroke="#586479" stroke-width="2.2" fill="none" marker-start="url(#end)" marker-end="url(#end)"/>
+<rect x="375" y="75" width="290" height="358" fill="#e7eef6" stroke="none" rx="9" stroke-width="1.6"/>
+<text x="520" y="113" text-anchor="middle" font-size="16" fill="#7549a0" font-weight="700">PC 2   /   DAEMON</text>
+<rect x="390" y="136" width="260" height="90" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="390" y="146" width="5" height="70" fill="#7549a0" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="520.0" y="177.0" text-anchor="middle" font-size="18" fill="#7549a0" font-weight="700">Política local</text>
+<text x="520.0" y="201.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">Par, vínculo e ação</text>
+<rect x="390" y="304" width="260" height="90" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="390" y="314" width="5" height="70" fill="#7549a0" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="520.0" y="345.0" text-anchor="middle" font-size="18" fill="#7549a0" font-weight="700">Roteador privado</text>
+<text x="520.0" y="369.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">DTOs permitidos</text>
+<path d="M520 226V302" stroke="#586479" stroke-width="2.2" fill="none" marker-start="url(#end)" marker-end="url(#end)"/>
+<rect x="718" y="75" width="290" height="358" fill="#e7eef6" stroke="none" rx="9" stroke-width="1.6"/>
+<text x="863" y="113" text-anchor="middle" font-size="16" fill="#087564" font-weight="700">PC 2   /   NÚCLEO</text>
+<rect x="733" y="136" width="260" height="90" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="733" y="146" width="5" height="70" fill="#087564" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="863.0" y="177.0" text-anchor="middle" font-size="18" fill="#087564" font-weight="700">Store e SQLite</text>
+<text x="863.0" y="201.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">Tarefa e intenção</text>
+<rect x="733" y="304" width="260" height="90" fill="white" stroke="#c6d3df" rx="7" stroke-width="1.6"/>
+<rect x="733" y="314" width="5" height="70" fill="#087564" stroke="none" rx="0" stroke-width="1.6"/>
+<text x="863.0" y="345.0" text-anchor="middle" font-size="18" fill="#087564" font-weight="700">Manager</text>
+<text x="863.0" y="369.0" text-anchor="middle" font-size="16" fill="#526379" font-weight="500">CLI e worktree</text>
+<path d="M863 226V302" stroke="#586479" stroke-width="2.2" fill="none" marker-start="url(#end)" marker-end="url(#end)"/>
+<path d="M307 349H388" stroke="#586479" stroke-width="2.2" fill="none" marker-start="url(#end)" marker-end="url(#end)"/>
+<text x="348" y="331" text-anchor="middle" font-size="15" fill="#586479" font-weight="700">mTLS</text>
+<path d="M650 349H731" stroke="#586479" stroke-width="2.2" fill="none" marker-start="url(#end)" marker-end="url(#end)"/>
+<text x="691" y="331" text-anchor="middle" font-size="15" fill="#586479" font-weight="700">local</text>
+</svg>
