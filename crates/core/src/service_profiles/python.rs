@@ -4,7 +4,7 @@
 //! A descoberta não importa módulos nem ativa o ambiente virtual.
 
 use super::{
-    LanguageProfile, MANIFEST_DEPTH, PortMarker, ProjectFiles, ServiceSuggestion, SourceQuery,
+    BuildDir, DevCommand, DevCommands, LanguageProfile, MANIFEST_DEPTH, PortMarker, ProjectFiles, ServiceSuggestion, SourceQuery,
     StackFramePattern, SuggestContext, ancestors, detected, join, parent_dir, reported_path,
 };
 use crate::shell::Syntax;
@@ -18,6 +18,25 @@ impl LanguageProfile for PythonProfile {
 
     fn no_tests(&self, output: &str) -> bool {
         output.contains("Ran 0 tests in ")
+    }
+
+    /// O ambiente virtual precisa de rede para voltar, e o resto ocupa pouco.
+    fn build_dirs(&self) -> &'static [BuildDir] {
+        &[]
+    }
+
+    fn generated_dirs(&self) -> &'static [&'static str] {
+        &["venv", "__pycache__", "build", "dist"]
+    }
+
+    fn dev_commands(&self) -> DevCommands {
+        DevCommands {
+            test: &[
+                DevCommand { programs: &["pytest"], args: &[] },
+                DevCommand { programs: &["python", "python3", "py"], args: &["-m", "unittest"] },
+            ],
+            build: &[],
+        }
     }
 
     fn id(&self) -> &'static str {

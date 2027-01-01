@@ -1,0 +1,228 @@
+{
+  "test": [
+    {
+      "programs": [
+        "cargo"
+      ],
+      "args": [
+        "test"
+      ]
+    },
+    {
+      "programs": [
+        "cargo"
+      ],
+      "args": [
+        "nextest"
+      ]
+    },
+    {
+      "programs": [
+        "mvn",
+        "mvnw"
+      ],
+      "args": [
+        "test"
+      ]
+    },
+    {
+      "programs": [
+        "mvn",
+        "mvnw"
+      ],
+      "args": [
+        "clean",
+        "test"
+      ]
+    },
+    {
+      "programs": [
+        "gradle",
+        "gradlew"
+      ],
+      "args": [
+        "test"
+      ]
+    },
+    {
+      "programs": [
+        "gradle",
+        "gradlew"
+      ],
+      "args": [
+        "clean",
+        "test"
+      ]
+    },
+    {
+      "programs": [
+        "vitest",
+        "jest"
+      ],
+      "args": []
+    },
+    {
+      "programs": [
+        "npm",
+        "pnpm",
+        "yarn",
+        "bun"
+      ],
+      "args": [
+        "test"
+      ]
+    },
+    {
+      "programs": [
+        "npm",
+        "pnpm",
+        "yarn",
+        "bun"
+      ],
+      "args": [
+        "run",
+        "test"
+      ]
+    },
+    {
+      "programs": [
+        "node"
+      ],
+      "args": [
+        "--test"
+      ]
+    },
+    {
+      "programs": [
+        "pytest"
+      ],
+      "args": []
+    },
+    {
+      "programs": [
+        "python",
+        "python3",
+        "py"
+      ],
+      "args": [
+        "-m",
+        "unittest"
+      ]
+    },
+    {
+      "programs": [
+        "go"
+      ],
+      "args": [
+        "test"
+      ]
+    }
+  ],
+  "build": [
+    {
+      "programs": [
+        "cargo"
+      ],
+      "args": [
+        "build"
+      ]
+    },
+    {
+      "programs": [
+        "cargo"
+      ],
+      "args": [
+        "run",
+        "build"
+      ]
+    },
+    {
+      "programs": [
+        "mvn",
+        "mvnw"
+      ],
+      "args": [
+        "package"
+      ]
+    },
+    {
+      "programs": [
+        "mvn",
+        "mvnw"
+      ],
+      "args": [
+        "compile"
+      ]
+    },
+    {
+      "programs": [
+        "mvn",
+        "mvnw"
+      ],
+      "args": [
+        "clean",
+        "package"
+      ]
+    },
+    {
+      "programs": [
+        "mvn",
+        "mvnw"
+      ],
+      "args": [
+        "clean",
+        "compile"
+      ]
+    },
+    {
+      "programs": [
+        "gradle",
+        "gradlew"
+      ],
+      "args": [
+        "build"
+      ]
+    },
+    {
+      "programs": [
+        "gradle",
+        "gradlew"
+      ],
+      "args": [
+        "clean",
+        "build"
+      ]
+    },
+    {
+      "programs": [
+        "npm",
+        "pnpm",
+        "yarn",
+        "bun"
+      ],
+      "args": [
+        "build"
+      ]
+    },
+    {
+      "programs": [
+        "npm",
+        "pnpm",
+        "yarn",
+        "bun"
+      ],
+      "args": [
+        "run",
+        "build"
+      ]
+    },
+    {
+      "programs": [
+        "go"
+      ],
+      "args": [
+        "build"
+      ]
+    }
+  ]
+}
