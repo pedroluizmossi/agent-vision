@@ -2,7 +2,7 @@
 // filas, custos e contagens daqui não contam o que roda lá.
 import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { ApiError, api, isIdle, type ProjectGrant, type RemoteAction, type RemoteSpec, type RemoteTask, type TaskEvent, type TaskPartial } from "@/api";
-import { olderThan, remoteRunning } from "@/lib/remote-tasks";
+import { olderThan, onlyCopy, remoteRunning } from "@/lib/remote-tasks";
 import { clearDraft, taskDraftScope } from "@/lib/drafts";
 import { forgetWorkspace } from "@/lib/task-workspace";
 import { remoteKeys } from "./cache";
@@ -78,8 +78,8 @@ export function upsertRemote(qc: QueryClient, remote: RemoteTask, answer = false
   if (fetchStatus === "fetching") void qc.invalidateQueries({ queryKey: remoteKeys.tasks });
 }
 
-function dropRemote(qc: QueryClient, id: string) {
-  const known = remoteTaskIn(qc, id);
+function dropRemote(qc: QueryClient, id: string, known = remoteTaskIn(qc, id)) {
+  const { fetchStatus } = qc.getQueryState(remoteKeys.tasks) ?? {};
   qc.setQueryData<RemoteTask[]>(remoteKeys.tasks, (list) => list?.filter((remote) => remote.id !== id));
   if (known) {
     qc.removeQueries({ queryKey: remoteKeys.events(known.machine_id, id) });
@@ -87,6 +87,8 @@ function dropRemote(qc: QueryClient, id: string) {
   }
   forgetWorkspace(id);
   clearDraft(taskDraftScope(id));
+  // A leitura em voo pode ser de antes, e traria a tarefa de volta.
+  if (fetchStatus === "fetching") void qc.invalidateQueries({ queryKey: remoteKeys.tasks });
 }
 
 function refreshMachines(qc: QueryClient) {
@@ -95,9 +97,12 @@ function refreshMachines(qc: QueryClient) {
 
 /**
  * O id de cada pedido que ainda não teve resposta. Se ela se perdeu, mandar o mesmo de novo repete o id, e o daemon não o faz duas
- * vezes. Uma recusa encerra o pedido: o próximo é outro. "offline" não é recusa, porque a ligação pode ter caído com o pedido já lá.
+ * vezes. Uma recusa encerra o pedido: o próximo é outro.
  */
 const unanswered = new Map<string, string>();
+
+/** Não são recusas: a ligação caiu, o prazo passou ou a máquina parou no meio, com o pedido já lá. */
+const UNKNOWN_OUTCOME: ReadonlySet<string | undefined> = new Set(["offline", "machine_timeout", "internal"]);
 
 async function once<T>(body: string, run: (id: string) => Promise<T>): Promise<T> {
   const id = unanswered.get(body) ?? crypto.randomUUID();
@@ -107,7 +112,7 @@ async function once<T>(body: string, run: (id: string) => Promise<T>): Promise<T
     unanswered.delete(body);
     return answer;
   } catch (error) {
-    if (error instanceof ApiError && error.status < 500 && error.code !== "offline") unanswered.delete(body);
+    if (error instanceof ApiError && error.status < 500 && !UNKNOWN_OUTCOME.has(error.code)) unanswered.delete(body);
     throw error;
   }
 }
@@ -144,15 +149,29 @@ export function useResolveRemote(id: string) {
   return useMutation({
     mutationFn: (resend: boolean) => api.resolveRemoteTask(id, resend),
     onSuccess: (remote) => upsertRemote(qc, remote, true),
-    onSettled: () => qc.invalidateQueries({ queryKey: remoteKeys.tasks }),
+    // Sem esperar por ela: a tela vai logo para a tarefa que voltou.
+    onSettled: () => void qc.invalidateQueries({ queryKey: remoteKeys.tasks }),
   });
 }
 
+/**
+ * `true`: a tarefa saiu. `false`: o pedido ficou na fila até a máquina confirmar. O daemon responde o mesmo nos dois casos, então quem
+ * diz é a lista: até lá a tarefa e o rascunho ficam, e `remote_task_deleted` os tira.
+ */
 export function useDeleteRemote() {
   const qc = useQueryClient();
+  const reread = () => qc.refetchQueries({ queryKey: remoteKeys.tasks, exact: true });
   return useMutation({
-    mutationFn: ({ id, force }: { id: string; force: boolean }) => api.deleteRemoteTask(id, force),
-    onSuccess: (_, { id }) => dropRemote(qc, id),
+    mutationFn: async ({ remote, force }: { remote: RemoteTask; force: boolean }) => {
+      await api.deleteRemoteTask(remote.id, force);
+      if (!force && !onlyCopy(remoteTaskIn(qc, remote.id) ?? remote)) {
+        await reread();
+        if (remoteTaskIn(qc, remote.id)) return false;
+      }
+      dropRemote(qc, remote.id, remote);
+      return true;
+    },
+    onError: () => void reread(),
   });
 }
 

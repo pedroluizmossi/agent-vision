@@ -97,9 +97,11 @@ function merged(notice: Notice): Notice {
   if (!more && shown.filter((other) => other.ending).length < MAX_ENDINGS) return notice;
   const bundled = { ...more?.bundled, [notice.id]: notice.title };
   const titles = Object.values(bundled);
+  // O Início não lista as tarefas das outras máquinas.
+  const elsewhere = notice.open?.kind === "remote" || more?.open?.kind === "tasks";
   return {
     id: MORE_ID, title: i18next.t("notify.more", { count: titles.length }), text: titles.join(" · "), bundled,
-    open: { kind: "home" }, at: notice.at,
+    open: { kind: elsewhere ? "tasks" : "home" }, at: notice.at,
   };
 }
 

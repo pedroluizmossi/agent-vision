@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import { type Diagnostics, ApiError, api, type Problem, type SubtaskLimits } from "@/api";
@@ -538,4 +538,28 @@ test("a CLI de um serviço opcional que falta aparece como opcional, sem alarme"
   const row = await waitFor(() => dialog.querySelector<HTMLElement>('[data-system-field="tool.ai-memory"]')!);
   expect(within(row).getByText("(opcional)")).toBeTruthy();
   expect(row.querySelector(".text-failed, .bg-failed")).toBeNull();
+});
+
+test("o teto da cópia das conversas só aparece em quem recebe máquinas, e 0 é sem limite", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const system = vi.spyOn(api, "system").mockResolvedValue({ ...systemInfoDefaults, machines_addr: "0.0.0.0:7318", remote_cache_mb: 512 });
+  const label = "Cópia das conversas de outras máquinas";
+  const openDaemon = async () => {
+    const opened = await openSystem();
+    const group = await within(opened.dialog).findByRole("button", { name: /^Daemon/ });
+    if (group.getAttribute("aria-expanded") !== "true") fireEvent.click(group);
+    return opened;
+  };
+  const first = await openDaemon();
+  expect(await first.value(label)).toBe("512 MB");
+  cleanup();
+  system.mockResolvedValue({ ...systemInfoDefaults, machines_addr: "0.0.0.0:7318", remote_cache_mb: 0 });
+  const second = await openDaemon();
+  expect(await second.value(label)).toBe("sem limite");
+  cleanup();
+  system.mockResolvedValue({ ...systemInfoDefaults, machines_addr: null, remote_cache_mb: 0 });
+  const third = await openDaemon();
+  expect(await third.value("Porta das outras máquinas")).toBe("desligada; nenhuma outra máquina liga aqui");
+  expect(within(third.dialog).queryByText(label)).toBeNull();
 });

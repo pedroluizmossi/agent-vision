@@ -19,7 +19,7 @@ import { dateTimeShort } from "@/lib/format";
 import { externalHttpsUrl, openExternal } from "@/lib/links";
 import { useNoticePlace } from "@/lib/notice-open";
 import { pointerFocusProps } from "@/lib/pointer-focus";
-import { canCancelRemote, lastKnown, remoteAgent, remoteRunning, remoteState, taskOf } from "@/lib/remote-tasks";
+import { canCancelRemote, lastKnown, onlyCopy, remoteAgent, remoteBlock, remoteRunning, remoteState, taskOf } from "@/lib/remote-tasks";
 import { taskHeading } from "@/lib/task-name";
 import { createTranscript, updateTranscript, userHistory, withPartial, type TranscriptMessage } from "@/lib/transcript";
 import { isSettled, succeeded, type RemoteTask } from "@/api";
@@ -30,7 +30,7 @@ import { TranscriptLevelMenu } from "@/components/TranscriptLevelMenu";
 import { RemoteComposer } from "./RemoteComposer";
 import { RemotePublish } from "./RemotePublish";
 import { RemoteReviewDialog } from "./RemoteReviewDialog";
-import { LastConfirmed, RemoteStatus } from "./RemoteStatus";
+import { LastConfirmed, RemoteStatus, deletionText } from "./RemoteStatus";
 
 /** A conversa de uma tarefa de outra máquina. O id só existe nas rotas dela: nada aqui pede `/api/tasks`. */
 export function RemoteTaskScreen({ remoteId }: { remoteId: string }) {
@@ -66,13 +66,14 @@ function Conversation({ remote }: { remote: RemoteTask }) {
   const pull = remote.task?.pull;
   const pullUrl = pull && externalHttpsUrl(pull.url)?.href;
   const worktree = remote.task?.worktree;
+  const cancelBlock = remoteBlock(remote, "cancel");
 
   return (
     <RemoteConversation value={act.mutateAsync}>
       <section aria-label={t("remote.conversation", { machine: remote.machine_name })}
         className="grid h-full min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[max-content_minmax(min(20%,4rem),1fr)_minmax(0,max-content)]">
         <ConversationHeader
-          lead={agent && <span className="flex items-center gap-1.5"><TaskFace task={task} size="md" status={task.status} /><TaskCli task={task} /></span>}
+          lead={agent && <span className="flex items-center gap-1.5"><TaskFace task={task} size="md" status={remoteState(remote) === "task" ? task.status : undefined} /><TaskCli task={task} /></span>}
           title={<h1 title={task.prompt} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">{taskHeading(task)}</h1>}
           status={<>
             <RemoteStatus remote={remote} className="text-sm" />
@@ -93,7 +94,7 @@ function Conversation({ remote }: { remote: RemoteTask }) {
               <Button onClick={() => void openExternal(pullUrl)} title={pullUrl}><ExternalLinkIcon aria-hidden /> <span>#{pull.number}</span></Button>
             )}
             {canCancelRemote(remote) && (
-              <Button className="text-failed" disabled={act.isPending}
+              <Button className="text-failed" disabled={act.isPending || !!cancelBlock} title={cancelBlock ? t(cancelBlock, { machine: remote.machine_name }) : undefined}
                 onClick={() => act.mutate({ type: "cancel" }, { onError: (e) => toast.error(t("task.cancelError"), { description: e.message }) })}>
                 <SquareIcon aria-hidden /> {t("task.cancel")}
               </Button>
@@ -119,7 +120,7 @@ function Conversation({ remote }: { remote: RemoteTask }) {
             <ArrowDownIcon aria-hidden />
           </ScrollAreaScrollToEnd>
         </ScrollArea>
-        <RemoteComposer remote={remote} messages={messages} history={history} onSent={scrollToEnd} />
+        <RemoteComposer remote={remote} events={events} messages={messages} history={history} onSent={scrollToEnd} />
       </section>
     </RemoteConversation>
   );
@@ -136,22 +137,32 @@ function LiveRemote({ id, messages, running, ...props }: { id: string; messages:
 function Notices({ remote }: { remote: RemoteTask }) {
   const { t } = useTranslation();
   const resolve = useResolveRemote(remote.id);
+  const navigate = useNavigate();
   const state = remoteState(remote);
   const machine = remote.machine_name;
-  const decide = (resend: boolean) => resolve.mutate(resend, { onError: (e) => toast.error(t("remote.resolveError"), { description: e.message }) });
+  const decide = (resend: boolean) => resolve.mutate(resend, {
+    // Enviar de novo cria outra tarefa: é ela que interessa agora.
+    onSuccess: ({ id, machine_id }) => {
+      if (id !== remote.id) void navigate({ to: "/machines/$machineId/tasks/$remoteId", params: { machineId: machine_id, remoteId: id }, search: (s) => s });
+    },
+    onError: (e) => toast.error(t("remote.resolveError"), { description: e.message }),
+  });
   const box = (children: ReactNode, tone = "border-line") => <div role="status" className={cx("flex flex-col gap-2 rounded-lg border p-3 text-sm", tone)}>{children}</div>;
   if (remote.delivery === "unsure") {
     return box(<>
       <p className="font-medium">{t("remote.unsure.title")}</p>
       <p className="text-muted-fg">{t("remote.unsure.text", { machine })}</p>
       <div className="flex flex-wrap gap-2">
-        <Button onClick={() => decide(true)} disabled={resolve.isPending}>{t("remote.unsure.resend")}</Button>
+        <Button onClick={() => decide(true)} disabled={resolve.isPending || remote.detached} title={remote.detached ? t("remote.unsure.detached", { machine }) : undefined}>{t("remote.unsure.resend")}</Button>
         <Button onClick={() => decide(false)} disabled={resolve.isPending}>{t("remote.unsure.close")}</Button>
       </div>
+      {remote.detached && <p className="text-muted-fg text-xs">{t("remote.unsure.detached", { machine })}</p>}
     </>, "border-blocked/60");
   }
   if (remote.delivery === "rejected") return box(<><p className="text-failed font-medium">{t("remote.rejected", { machine })}</p><p className="break-words">{remote.error}</p></>, "border-failed/60");
+  if (remote.delivery === "cancelled") return box(<><p className="font-medium">{t("remote.cancelled")}</p><p className="text-muted-fg break-words">{remote.error ?? t("remote.cancelledUnsent", { machine })}</p></>);
   if (remote.detached) return box(<p>{t("remote.detachedNote", { machine })}</p>);
+  if (remote.withheld) return box(<p>{t("remote.withheldNote", { machine, since: dateTimeShort(lastKnown(remote)) })}</p>);
   if (state === "waiting" && !remote.online) return box(<p>{t("remote.waitingNote", { machine })}</p>);
   if (remote.delivery === "accepted" && !remote.online) return box(<p>{t("remote.offlineNote", { machine, since: dateTimeShort(lastKnown(remote)) })}</p>);
   return null;
@@ -163,14 +174,14 @@ function DeleteRemote({ remote }: { remote: RemoteTask }) {
   const remove = useDeleteRemote();
   const [onlyHere, setOnlyHere] = useState(false);
   const machine = remote.machine_name;
-  // Sem nada do outro lado, ou sem como chegar lá, só há a cópia.
-  const local = remote.detached || ["waiting", "rejected", "cancelled"].includes(remote.delivery);
+  const local = onlyCopy(remote);
+  const blocked = onlyHere ? null : remoteBlock(remote, "delete");
   return (
     <AlertDialog onOpenChange={(open, details) => {
       if (open) return setOnlyHere(false);
       if (details.returnValue !== "confirm") return;
-      remove.mutateAsync({ id: remote.id, force: onlyHere }).then(
-        () => void navigate({ to: "/", search: (s) => s }),
+      remove.mutateAsync({ remote, force: onlyHere }).then(
+        (gone) => { if (gone) void navigate({ to: "/", search: (s) => s }); else toast.info(deletionText(remote, t)); },
         (e: Error) => toast.error(t("remote.delete.error"), { description: e.message }),
       );
     }}>
@@ -187,9 +198,10 @@ function DeleteRemote({ remote }: { remote: RemoteTask }) {
             <span>{t("remote.delete.onlyHere", { machine })}</span>
           </label>
         )}
+        {blocked && <p role="status" className="text-cancelled text-sm">{t(blocked, { machine })}</p>}
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
-          <AlertDialogClose value="confirm" className="text-failed">{t("remote.delete.action")}</AlertDialogClose>
+          <AlertDialogClose value="confirm" disabled={!!blocked} title={blocked ? t(blocked, { machine }) : undefined} className="text-failed disabled:opacity-50">{t("remote.delete.action")}</AlertDialogClose>
         </div>
       </AlertDialogContent>
     </AlertDialog>

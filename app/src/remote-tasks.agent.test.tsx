@@ -4,8 +4,10 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { toast } from "@ui-sdk/react/toast";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { MachineCatalog, RemoteTask } from "@/api";
+import { Notifications } from "@/components/Notifications";
 import { remoteKeys } from "@/lib/daemon/cache";
 import { upsertRemote } from "@/lib/daemon/remote";
+import { queuedThere } from "@/lib/remote-tasks";
 import { remoteSpec, type RemoteFields } from "@/lib/remote-delegate";
 import { createAppRouter } from "@/router";
 import { FakeSocket, MACHINE, PROJECT, REMOTE, Refusal, copy, fakeDaemon, machine, overview, remoteTask, said } from "@/test/remote";
@@ -182,24 +184,24 @@ test("a conversa segue ao vivo, busca só o que falta e não repete eventos nem 
 });
 
 test("a mensagem que perdeu a resposta é repetida com o mesmo id; a recusada sai com outro", async () => {
-  const answers: unknown[] = [new TypeError("rede"), new Refusal(409, "offline", "sem contato"), new Refusal(409, "denied", "não liberado"), remoteTask()];
+  const answers: unknown[] = [new TypeError("rede"), new Refusal(409, "offline", "sem contato"), new Refusal(409, "machine_timeout", "não respondeu"), new Refusal(409, "denied", "não liberado"), remoteTask()];
   const daemon = fakeDaemon({
     "GET /remote-tasks": [remoteTask()], [`GET /remote-tasks/${REMOTE}/events`]: [],
     [`POST /remote-tasks/${REMOTE}/actions`]: () => { const answer = answers.shift(); if (answer instanceof TypeError) throw answer; return answer; },
   });
   open(conversation);
   const field = await screen.findByRole("textbox", { name: "Continuar a conversa" });
-  for (let n = 1; n <= 4; n++) {
+  for (let n = 1; n <= 5; n++) {
     if (n === 1) fireEvent.input(field, { target: { value: "rode os testes" } });
     await waitFor(() => expect(screen.getByRole("button", { name: "Enviar ao agent" })).toHaveProperty("disabled", false));
     fireEvent.click(screen.getByRole("button", { name: "Enviar ao agent" }));
     await waitFor(() => expect(daemon.sent("POST", `/remote-tasks/${REMOTE}/actions`)).toHaveLength(n));
     // A que falhou volta ao campo.
-    if (n < 4) await waitFor(() => expect((field as HTMLTextAreaElement).value).toBe("rode os testes"));
+    if (n < 5) await waitFor(() => expect((field as HTMLTextAreaElement).value).toBe("rode os testes"));
   }
   const ids = daemon.sent("POST", `/remote-tasks/${REMOTE}/actions`).map((call) => (call.body as { id: string }).id);
-  expect(new Set(ids.slice(0, 3)).size).toBe(1);
-  expect(ids[3]).not.toBe(ids[2]);
+  expect(new Set(ids.slice(0, 4)).size).toBe(1);
+  expect(ids[4]).not.toBe(ids[3]);
   expect(daemon.sent("POST", `/remote-tasks/${REMOTE}/actions`)[0]!.body).toMatchObject({ action: { type: "message", text: "rode os testes" } });
 });
 
@@ -350,4 +352,251 @@ test("a pergunta avisa e a preferência desligada cala o aviso", async () => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", notifyFailed: false }));
   await send("remote_task_updated", remoteTask({ last_seq: 9, task: copy({ status: "failed", finished_at: "2026-12-30T11:00:00Z" }) }));
   expect(error).not.toHaveBeenCalled();
+});
+
+test("mesclar de novo depois do prazo da máquina repete o mesmo pedido, e não faz outro", async () => {
+  const remote = remoteTask({ task: copy({ status: "review", worktree }) });
+  const path = `/remote-tasks/${REMOTE}/actions`;
+  const answers = [new Refusal(409, "machine_timeout", "servidor não respondeu a tempo"), remote];
+  const daemon = fakeDaemon({ "GET /remote-tasks": [remote], [`GET /remote-tasks/${REMOTE}/events`]: [], [`POST ${path}`]: () => answers.shift(),
+    [`GET /remote-tasks/${REMOTE}/review`]: { truncated: false, review: { files: [{ path: "a.ts", change: "modified", additions: 1, deletions: 0, binary: false, truncated: false, patch: "@@ -1 +1 @@\n+a" }], omitted: 0, additions: 1, deletions: 0, target_branch: "main" } } });
+  open(conversation);
+  fireEvent.click(await screen.findByRole("button", { name: "Revisar mudanças" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Revisão em servidor" }));
+  await dialog.findByText("a.ts");
+  for (const n of [1, 2]) {
+    await waitFor(() => expect(dialog.getByRole("button", { name: "Mesclar em main" })).toHaveProperty("disabled", false));
+    fireEvent.click(dialog.getByRole("button", { name: "Mesclar em main" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Mesclar" }));
+    await waitFor(() => expect(daemon.sent("POST", path)).toHaveLength(n));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  }
+  const [first, second] = daemon.sent("POST", path);
+  expect(first!.body).toMatchObject({ action: { type: "merge" } });
+  expect(second!.body).toEqual(first!.body);
+});
+
+test("apagar com a máquina fora do ar espera por ela: a tarefa e o rascunho ficam até a confirmação", async () => {
+  const offline = remoteTask({ online: false });
+  let list = [offline];
+  const daemon = fakeDaemon({ "GET /remote-tasks": () => list, [`GET /remote-tasks/${REMOTE}/events`]: [], [`DELETE /remote-tasks/${REMOTE}`]: () => {
+    list = [{ ...offline, pending: [{ id: "d1", action: { type: "delete" }, created_at: "2026-12-30T10:01:00Z" }] }];
+    return null;
+  } });
+  const info = vi.spyOn(toast, "info");
+  const { router } = open(conversation);
+  const field = await screen.findByRole("textbox", { name: "Continuar a conversa" }) as HTMLTextAreaElement;
+  fireEvent.input(field, { target: { value: "um rascunho" } });
+  fireEvent.click(screen.getByRole("button", { name: "Apagar" }));
+  fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Apagar" }));
+  const sidebar = within(await screen.findByRole("region", { name: "Tarefas de servidor" }));
+  expect(await sidebar.findByText("Será apagada quando servidor voltar")).toBeTruthy();
+  await waitFor(() => expect(info).toHaveBeenCalledWith("Será apagada quando servidor voltar"));
+  expect(router.state.location.pathname).toBe(conversation);
+  expect(field.value).toBe("um rascunho");
+  expect(within(screen.getByRole("region", { name: "1 pedido à espera de servidor" })).getByText("Apagar a tarefa")).toBeTruthy();
+  expect(daemon.calls.find((call) => call.method === "DELETE")?.path).toBe(`/remote-tasks/${REMOTE}`);
+
+  list = [];
+  await send("remote_task_deleted", REMOTE);
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Tarefas de servidor" })).toBeNull());
+  expect(await screen.findByText("Esta tarefa não está mais aqui.")).toBeTruthy();
+});
+
+test("apagar o que não chegou à máquina tira a tarefa na hora", async () => {
+  fakeDaemon({ "GET /remote-tasks": [remoteTask({ delivery: "unsure", task: undefined, online: false })], [`GET /remote-tasks/${REMOTE}/events`]: [], [`DELETE /remote-tasks/${REMOTE}`]: null });
+  const { router } = open(conversation);
+  fireEvent.click(await screen.findByRole("button", { name: "Apagar" }));
+  const dialog = within(await screen.findByRole("alertdialog"));
+  expect(dialog.queryByRole("checkbox")).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "Apagar" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  expect(screen.queryByRole("region", { name: "Tarefas de servidor" })).toBeNull();
+});
+
+const other = (n: number, patch: Partial<RemoteTask> = {}) => {
+  const id = `bbbbbbbb-0000-4000-8000-00000000001${n}`;
+  return remoteTask({ id, ...patch, task: patch.task && { ...patch.task, id } });
+};
+
+test("os filtros da lateral contam as tarefas das outras máquinas, e o Início diz quantas esperam", async () => {
+  fakeDaemon({ "GET /projects": local, "GET /remote-tasks": [other(1, { task: copy({ status: "failed" }) }), other(2, { task: copy({ status: "failed" }) }), other(3, { task: copy() })] });
+  const { router } = open();
+  const filters = within(await screen.findByRole("radiogroup", { name: "Filtrar tarefas" }));
+  await waitFor(() => expect(filters.getByRole("radio", { name: "Falhas" }).textContent).toBe("Falhas2"));
+  expect(filters.getByRole("radio", { name: "Todas" }).textContent).toBe("Todas3");
+  expect(filters.getByRole("radio", { name: "Ativas" }).textContent).toBe("Ativas1");
+  // Os números deste computador continuam só dele.
+  const totals = within(await screen.findByRole("region", { name: "Agora" }));
+  expect(screen.queryByText("Nada pendente")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Aguardando você" }));
+  const inbox = within(await screen.findByRole("dialog", { name: "Aguardando você" }));
+  expect(inbox.getByRole("link", { name: "2 tarefas em outras máquinas esperam você" })).toBeTruthy();
+  expect(inbox.queryByText("Nada aguardando sua ação agora.")).toBeNull();
+  fireEvent.click(totals.getByRole("link", { name: "2 tarefas em outras máquinas esperam você" }));
+  await waitFor(() => expect(router.state.location).toMatchObject({ pathname: "/tasks", search: { status: "failed" } }));
+  expect(within(await screen.findByRole("table", { name: "Todas as tarefas" })).getAllByText("servidor · site")).toHaveLength(2);
+});
+
+test("uma só à espera abre a conversa dela, e o que já foi pedido não espera mais ninguém", async () => {
+  const unsure = other(1, { delivery: "unsure" });
+  const answered = other(2, { task: copy({ status: "failed" }), pending: [{ id: "m", action: { type: "message", text: "de novo" }, created_at: "2026-12-30T10:01:00Z" }] });
+  fakeDaemon({ "GET /projects": local, "GET /remote-tasks": [unsure, answered, other(3, { detached: true, online: false, task: copy({ status: "failed" }) })] });
+  const { router } = open();
+  fireEvent.click(await screen.findByRole("link", { name: "1 tarefa em outra máquina espera você" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/machines/${MACHINE}/tasks/${unsure.id}`));
+});
+
+test("o aviso que junta vários fins leva às tarefas, onde as das outras máquinas aparecem", async () => {
+  const running = [1, 2, 3].map((n) => other(n, { task: copy() }));
+  fakeDaemon({ "GET /remote-tasks": running });
+  const { router } = open();
+  render(<Notifications />);
+  await screen.findByRole("region", { name: "Tarefas de servidor" });
+  for (const remote of running) await send("remote_task_updated", { ...remote, last_seq: 2, task: { ...remote.task!, status: "completed", finished_at: "2026-12-30T11:00:00Z" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Ver tarefas" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/tasks"));
+});
+
+test("enviar de novo leva à tarefa nova, e a antiga diz o que houve", async () => {
+  const again = other(1, { delivery: "waiting" });
+  const old = remoteTask({ delivery: "cancelled", task: undefined, error: "pedida de novo, num envio à parte" });
+  let list = [remoteTask({ delivery: "unsure", task: undefined })];
+  fakeDaemon({ "GET /remote-tasks": () => list, [`GET /remote-tasks/${REMOTE}/events`]: [], [`GET /remote-tasks/${again.id}/events`]: [],
+    [`POST /remote-tasks/${REMOTE}/resolve`]: () => { list = [again, old]; return again; } });
+  const { router } = open(conversation);
+  fireEvent.click(await screen.findByRole("button", { name: "Enviar de novo" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/machines/${MACHINE}/tasks/${again.id}`));
+  await act(async () => { await router.navigate({ to: "/machines/$machineId/tasks/$remoteId", params: { machineId: MACHINE, remoteId: REMOTE } }); });
+  expect(await screen.findByText("pedida de novo, num envio à parte")).toBeTruthy();
+  expect(screen.getByText("Esta tarefa foi cancelada: não há conversa para continuar.")).toBeTruthy();
+});
+
+test("a recusada diz no campo por que não há conversa, e a cancelada sem motivo, que não chegou a sair", async () => {
+  fakeDaemon({ "GET /remote-tasks": [remoteTask({ delivery: "rejected", task: undefined, error: "o projeto não está liberado" })], [`GET /remote-tasks/${REMOTE}/events`]: [] });
+  open(conversation);
+  expect(await screen.findByText("servidor recusou a tarefa: não há conversa para continuar. Ajuste o que falta lá e mande outra.")).toBeTruthy();
+  await send("remote_task_updated", remoteTask({ delivery: "cancelled", task: undefined }));
+  expect(await screen.findByText("Ela não chegou a sair para servidor.")).toBeTruthy();
+});
+
+const refusedMessage = { id: "r1", action: { type: "message" as const, text: "rode os testes" }, created_at: "2026-12-30T10:01:00Z", error: "a máquina foi removida deste central" };
+
+test("com a máquina removida, a ação recusada se dispensa e não se repete, com o motivo à vista", async () => {
+  const remote = remoteTask({ detached: true, online: false, permissions: [], pending: [refusedMessage] });
+  const daemon = fakeDaemon({ "GET /remote-tasks": [remote], [`GET /remote-tasks/${REMOTE}/events`]: [], [`DELETE /remote-tasks/${REMOTE}/actions/r1`]: { ...remote, pending: [] } });
+  open(conversation);
+  const list = within(await screen.findByRole("region", { name: "1 pedido recusado" }));
+  expect(list.getByRole("button", { name: "Tentar de novo" })).toHaveProperty("disabled", true);
+  expect(list.getByText("A máquina foi removida: esta conversa é só para ler.")).toBeTruthy();
+  fireEvent.click(list.getByRole("button", { name: "Dispensar" }));
+  await waitFor(() => expect(screen.queryByText("rode os testes")).toBeNull());
+  expect(daemon.sent("DELETE", `/remote-tasks/${REMOTE}/actions/r1`)).toHaveLength(1);
+
+  await send("remote_task_updated", remoteTask({ detached: true, online: false, delivery: "unsure", task: undefined }));
+  expect(await screen.findByRole("button", { name: "Enviar de novo" })).toHaveProperty("disabled", true);
+  expect(screen.getByText("servidor foi removida: não há para onde enviar de novo.")).toBeTruthy();
+});
+
+test("o título separa o que espera do que foi recusado, e repetir um pedido de apagar não acusa erro", async () => {
+  const waiting = { id: "a1", action: { type: "message" as const, text: "e agora?" }, created_at: "2026-12-30T10:02:00Z" };
+  const remote = remoteTask({ pending: [waiting, { ...refusedMessage, action: { type: "delete" as const }, error: "a tarefa ainda está rodando" }] });
+  const path = `/remote-tasks/${REMOTE}/actions`;
+  // O daemon troca a recusada pela tentativa nova: a antiga já não está lá para dispensar.
+  const daemon = fakeDaemon({ "GET /remote-tasks": [remote], [`GET /remote-tasks/${REMOTE}/events`]: [], [`POST ${path}`]: remote, [`DELETE ${path}/r1`]: new Refusal(404, "action_not_found", "nenhuma ação") });
+  const error = vi.spyOn(toast, "error");
+  open(conversation);
+  const list = within(await screen.findByRole("region", { name: "1 pedido à espera de servidor · 1 pedido recusado" }));
+  fireEvent.click(list.getByRole("button", { name: "Tentar de novo" }));
+  await waitFor(() => expect(daemon.sent("DELETE", `${path}/r1`)).toHaveLength(1));
+  await waitFor(() => expect(list.getByRole("button", { name: "Tentar de novo" })).toHaveProperty("disabled", false));
+  expect(error).not.toHaveBeenCalled();
+});
+
+test("sem a permissão da worktree, apagar lá fica desabilitado com o motivo, e só a cópia daqui pode sair", async () => {
+  const daemon = fakeDaemon({ "GET /remote-tasks": [remoteTask({ permissions: ["talk"], task: copy({ status: "review", worktree }) })], [`GET /remote-tasks/${REMOTE}/events`]: [], [`DELETE /remote-tasks/${REMOTE}`]: null });
+  const { router } = open(conversation);
+  fireEvent.click(await screen.findByRole("button", { name: "Apagar" }));
+  const dialog = within(await screen.findByRole("alertdialog"));
+  expect(dialog.getByText(/servidor não libera mesclar nem descartar neste projeto, e esta tarefa tem uma worktree aberta/)).toBeTruthy();
+  expect(dialog.getByRole("button", { name: "Apagar" })).toHaveProperty("disabled", true);
+  fireEvent.click(dialog.getByRole("checkbox"));
+  await waitFor(() => expect(dialog.getByRole("button", { name: "Apagar" })).toHaveProperty("disabled", false));
+  fireEvent.click(dialog.getByRole("button", { name: "Apagar" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  expect(daemon.calls.find((call) => call.method === "DELETE")?.path).toBe(`/remote-tasks/${REMOTE}?force=true`);
+});
+
+test("a recusa da máquina ao apagar aparece, e a tarefa fica", async () => {
+  fakeDaemon({ "GET /remote-tasks": [remoteTask({ task: copy({ status: "review", worktree }) })], [`GET /remote-tasks/${REMOTE}/events`]: [],
+    [`DELETE /remote-tasks/${REMOTE}`]: new Refusal(409, "denied", "servidor recusou: o projeto não libera descartar a worktree") });
+  const error = vi.spyOn(toast, "error");
+  const { router } = open(conversation);
+  fireEvent.click(await screen.findByRole("button", { name: "Apagar" }));
+  fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Apagar" }));
+  await waitFor(() => expect(error).toHaveBeenCalledWith("Não deu para apagar a tarefa", { description: "servidor recusou: o projeto não libera descartar a worktree" }));
+  expect(router.state.location.pathname).toBe(conversation);
+  expect(screen.getByRole("region", { name: "Tarefas de servidor" })).toBeTruthy();
+});
+
+test("a mensagem aceita com o agent trabalhando fica à vista na fila da máquina, uma vez só até entrar na conversa", async () => {
+  const waiting = { id: "a1", action: { type: "message" as const, text: "rode os testes" }, created_at: "2026-12-30T10:01:00Z" };
+  const queued = { id: "q1", text: "rode os testes", created_at: "2026-12-30T10:01:01Z" };
+  fakeDaemon({ "GET /remote-tasks": [remoteTask({ pending: [waiting] })], [`GET /remote-tasks/${REMOTE}/events`]: [said(1, "corrija o login", "user_message")] });
+  open(conversation);
+  expect(await screen.findByRole("region", { name: "1 pedido à espera de servidor" })).toBeTruthy();
+  // A cópia pode trazer a fila antes de o pedido ser dado como entregue.
+  await send("remote_task_updated", remoteTask({ last_seq: 1, pending: [waiting], task: copy({ queue: [queued] }) }));
+  expect(screen.getAllByText("rode os testes")).toHaveLength(1);
+
+  await send("remote_task_updated", remoteTask({ last_seq: 1, task: copy({ queue: [queued] }) }));
+  const list = within(await screen.findByRole("region", { name: "Na fila de servidor: 1 mensagem" }));
+  expect(list.getByText("rode os testes")).toBeTruthy();
+  expect(list.queryByRole("button")).toBeNull();
+  expect(screen.getAllByText("rode os testes")).toHaveLength(1);
+
+  // A conversa também pode chegar antes de a fila esvaziar.
+  await send("remote_task_events", { id: REMOTE, events: [{ ...said(2, "rode os testes", "user_message"), ts: "2026-12-30T10:05:00Z" }] });
+  await waitFor(() => expect(screen.queryByRole("region", { name: /Na fila de/ })).toBeNull());
+  expect(await screen.findAllByText("rode os testes")).toHaveLength(1);
+});
+
+test("uma mensagem igual a outra já lida continua na fila", () => {
+  const item = (id: string, created_at: string) => ({ id, text: "continue", created_at });
+  const remote = remoteTask({ task: copy({ queue: [item("q1", "2026-12-30T10:01:00Z"), item("q2", "2026-12-30T10:02:00Z")] }) });
+  const read = (seq: number, ts: string) => ({ ...said(seq, "continue", "user_message"), ts });
+  expect(queuedThere(remote, [read(1, "2026-12-30T10:00:00Z")]).map((q) => q.id)).toEqual(["q1", "q2"]);
+  expect(queuedThere(remote, [read(1, "2026-12-30T10:00:00Z"), read(2, "2026-12-30T10:03:00Z")]).map((q) => q.id)).toEqual(["q2"]);
+});
+
+test("com a liberação retirada, a tarefa não finge que roda, e volta ao normal quando o projeto é liberado de novo", async () => {
+  const remote = remoteTask({ last_seq: 2, task: copy({ worktree }) });
+  fakeDaemon({ "GET /projects": local, "GET /remote-tasks": [{ ...remote, withheld: undefined }], [`GET /remote-tasks/${REMOTE}/events`]: [said(1, "corrija o login", "user_message"), said(2, "Lendo o código.")] });
+  open(conversation);
+  const filters = within(await screen.findByRole("radiogroup", { name: "Filtrar tarefas" }));
+  await waitFor(() => expect(filters.getByRole("radio", { name: "Ativas" }).textContent).toBe("Ativas1"));
+  expect(await screen.findByText(/^Trabalhando/)).toBeTruthy();
+  const conversationArea = within(screen.getByRole("region", { name: "Conversa em servidor" }));
+
+  // Até aqui sem o campo, como num daemon de antes dele.
+  await send("remote_task_updated", { ...remote, withheld: true });
+  expect(await conversationArea.findByText(/^Projeto não liberado; o que está aqui é de/)).toBeTruthy();
+  expect(screen.queryByText(/^Trabalhando/)).toBeNull();
+  expect(filters.getByRole("radio", { name: "Ativas" }).textContent).toBe("Ativas0");
+  expect(filters.getByRole("radio", { name: "Todas" }).textContent).toBe("Todas1");
+  const why = "servidor não libera mais este projeto. Libere-o lá para continuar.";
+  for (const name of ["Cancelar", "Revisar mudanças", "Publicar PR"]) {
+    const button = conversationArea.getByRole("button", { name });
+    expect(button, name).toHaveProperty("disabled", true);
+    expect(button.title, name).toBe(why);
+  }
+  expect(conversationArea.getByRole("textbox", { name: "Continuar a conversa" })).toHaveProperty("disabled", true);
+  expect(conversationArea.getByText(why)).toBeTruthy();
+  expect(conversationArea.getByRole("button", { name: "Apagar" })).toHaveProperty("disabled", false);
+
+  await send("remote_task_updated", { ...remote, withheld: false });
+  expect(await screen.findByText(/^Trabalhando/)).toBeTruthy();
+  expect(filters.getByRole("radio", { name: "Ativas" }).textContent).toBe("Ativas1");
+  expect(conversationArea.getByRole("button", { name: "Cancelar" })).toHaveProperty("disabled", false);
+  expect(conversationArea.getByRole("textbox", { name: "Continuar a conversa" })).toHaveProperty("disabled", false);
 });

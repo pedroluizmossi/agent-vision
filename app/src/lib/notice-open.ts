@@ -60,6 +60,9 @@ export function useNoticeOpener() {
         }
         case "work-items":
           return showWindow("workItems");
+        case "tasks":
+          uncover();
+          return void navigate({ to: "/tasks", search: (s) => validateRootSearch(s) });
         case "home":
           uncover();
           return void navigate({ to: "/", search: (s) => validateRootSearch(s) });

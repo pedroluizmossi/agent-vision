@@ -41,11 +41,11 @@ test("o convite diz o que falta, aparece uma vez com o prazo e some", async () =
   const daemon = fakeDaemon({
     "POST /machines/invites": ({ body }: { body: unknown }) => (body as { addr?: string }).addr
       ? { invite: "avm1.segredo", addr: "192.0.2.10:7318", fingerprint: "ff", expires_at: new Date(Date.now() + 600_000).toISOString() }
-      : new Refusal(400, "addr_needed", "diga o endereço"),
+      : new Refusal(400, "addr_needed", "o daemon ouve em todas as redes: use --host"),
   });
   const panel = await openMachines();
   fireEvent.click(panel.getByRole("button", { name: "Gerar convite" }));
-  expect(await panel.findByText("diga o endereço")).toBeTruthy();
+  expect(await panel.findByText(/Preencha o endereço deste computador/)).toBeTruthy();
   fireEvent.input(panel.getByRole("textbox", { name: "Endereço deste computador" }), { target: { value: "192.0.2.10:7318" } });
   fireEvent.click(panel.getByRole("button", { name: "Gerar convite" }));
   expect((await panel.findByRole("textbox", { name: "Comando com o convite" }) as HTMLTextAreaElement).value).toBe("av machine join avm1.segredo");
@@ -78,7 +78,7 @@ test("na máquina, liberar um projeto e aceitar acesso total avisam antes; retir
   const path = `/machine-grants/${project}`;
   fireEvent.click(await panel.findByRole("switch", { name: "Liberar site" }));
   const share = within(await screen.findByRole("alertdialog"));
-  expect(share.getByText(/saem deste computador/)).toBeTruthy();
+  expect(share.getByText(/conversas .* e os caminhos das pastas do projeto e da worktree saem deste computador/)).toBeTruthy();
   expect(daemon.sent("PUT", path)).toHaveLength(0);
   fireEvent.click(share.getByRole("button", { name: "Liberar" }));
   fireEvent.click(await panel.findByRole("checkbox", { name: "conversar" }));

@@ -1470,6 +1470,24 @@ const ERROR_CODES = new Set([
   "link_in_use",
   "model_blocked",
   "start_unknown",
+  // As outras máquinas (ADR 0126). O que leva o motivo dela (`denied`, `busy`, `machine_refused`...) fica como veio.
+  "bad_addr",
+  "addr_needed",
+  "machines_off",
+  "not_listening",
+  "machine_not_found",
+  "catalog_not_found",
+  "remote_task_not_found",
+  "offline",
+  "machine_offline",
+  "machine_timeout",
+  "not_accepted",
+  "detached",
+  "already_sent",
+  "action_not_found",
+  "not_unsure",
+  "not_joined",
+  "not_shared",
 ]);
 
 /** Monta o erro de uma resposta recusada: JSON do daemon (`error` e `code`) ou texto puro do axum. */

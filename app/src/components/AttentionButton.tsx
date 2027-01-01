@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { InboxIcon } from "lucide-react";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
-import type { PendingApproval, Project, Task, WorkflowRunItem } from "@/api";
+import type { PendingApproval, Project, RemoteTask, Task, WorkflowRunItem } from "@/api";
 import { AnswerRow, ApprovalRow, FailedRow, WorkflowRow } from "@/components/attention/AnswerRows";
 import { AttentionSection } from "@/components/attention/AttentionSection";
 import { ReviewSection } from "@/components/attention/ReviewSection";
@@ -17,12 +17,14 @@ import { attentionTaskKey, attentionTaskStamp, isTaskDismissed } from "@/lib/hom
 import { projectOf } from "@/lib/projects";
 import { useScope } from "@/lib/workspaces";
 import { OPEN_RUNS, WORKFLOW_RUN_META } from "@/lib/workflows";
+import { RemoteWaiting, useRemoteWaiting } from "@/components/remote/RemoteWaiting";
 import { PlainButton } from "@/components/PlainButton";
 
 const NO_RUNS: WorkflowRunItem[] = [];
 const NO_TASKS: Task[] = [];
 const NO_PROJECTS: Project[] = [];
 const NO_APPROVALS: PendingApproval[] = [];
+const NO_REMOTES: RemoteTask[] = [];
 
 /**
  * Inbox único de "Aguardando você" no cabeçalho, em três partes: o que espera uma resposta (perguntas e pedidos do assistente, dos bots e
@@ -50,6 +52,7 @@ export function AttentionButton() {
   const unread = lists.find((query) => query.isLoadingError)?.error;
   const loading = [...lists, runsQuery].some((query) => query.isPending);
   const { data: projects = NO_PROJECTS } = useProjects();
+  const { data: elsewhere = NO_REMOTES } = useRemoteWaiting();
   const [dismissed, setDismissed] = useDismissedAttention();
   const waiting = openRuns.filter((run) => run.status === "waiting_human" && scope.includes(run.project));
 
@@ -120,7 +123,8 @@ export function AttentionButton() {
         <PopoverTitle className="px-1">{t("attention.title")}</PopoverTitle>
         {unread && <p role="alert" className="text-failed px-1 text-xs wrap-anywhere">{t("attention.error", { message: unread.message })}</p>}
         {runsQuery.isLoadingError && <p role="alert" className="text-failed px-1 text-xs wrap-anywhere">{t("attention.workflowsError", { message: runsQuery.error.message })}</p>}
-        {total === 0 ? !unread && (
+        <RemoteWaiting remotes={elsewhere} onOpen={() => setOpen(false)} />
+        {total === 0 ? !unread && !elsewhere.length && (
           <p role={loading ? "status" : undefined} className={cx("text-muted-fg px-1 py-2 text-xs", loading && "av-shimmer")}>
             {t(loading ? "attention.loading" : "attention.empty")}
           </p>

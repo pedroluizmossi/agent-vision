@@ -1,8 +1,9 @@
-import type { Task } from "@/api";
+import type { RemoteTask, Task } from "@/api";
 import { asksUser } from "./asked-question";
 import { awaitsPlan } from "./assistant";
 import { waitsPermission } from "./home-tasks";
 import { taskName } from "./task-name";
+import { taskOf } from "./remote-tasks";
 
 /** O que o usuário responde ou destrava. */
 export type AnswerKind = "permission" | "blocked" | "question";
@@ -17,6 +18,16 @@ export function attentionKind(task: Task): AttentionKind | null {
   if (task.status === "review" && !awaitsPlan(task)) return "review";
   if (task.status === "failed") return "failed";
   return null;
+}
+
+/**
+ * Uma tarefa de outra máquina que espera o usuário. A que já tem um pedido na fila espera a máquina, e a de uma máquina removida, ou de
+ * um projeto que ela deixou de liberar, é só para ler, a não ser que falte decidir se ela chegou.
+ */
+export function remoteWaits(remote: RemoteTask): boolean {
+  if (remote.delivery === "unsure" || remote.pending.some((p) => p.error)) return true;
+  if (remote.pending.length || remote.detached || remote.withheld) return false;
+  return remote.delivery === "rejected" || (remote.delivery === "accepted" && attentionKind(taskOf(remote)) !== null);
 }
 
 const ANSWER_ORDER: AnswerKind[] = ["permission", "blocked", "question"];

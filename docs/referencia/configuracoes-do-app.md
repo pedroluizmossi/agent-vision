@@ -584,7 +584,7 @@ Em **Extensões → Máquinas**, sem preferências do app. Ver [Outras máquinas
   Com `AV_MACHINES_ADDR` vazia, a página explica como ligar.
 - **Este computador atende …** aparece quando ele próprio é a máquina de outro. Cada projeto tem uma chave para liberar e, liberado, as permissões
   **conversar**, **ver o diff**, **mesclar e descartar**, **publicar pull request** e **aceitar acesso total**, todas desligadas no começo.
-  Liberar um projeto e aceitar acesso total pedem confirmação: a conversa passa a sair daqui, e o acesso total roda com o acesso da sua conta, sem sandbox.
+  Liberar um projeto e aceitar acesso total pedem confirmação: a conversa e os caminhos das pastas do projeto e da worktree passam a sair daqui, e o acesso total roda com o acesso da sua conta, sem sandbox.
 
 ## Segurança
 

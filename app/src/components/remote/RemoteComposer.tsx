@@ -4,16 +4,17 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { XIcon } from "lucide-react";
-import { isIdle, type RemoteTask } from "@/api";
+import { isIdle, type RemoteTask, type TaskEvent } from "@/api";
 import { answeredByField, optionAnswer, questionsForUser, type AnswerChoice } from "@/lib/asked-question";
 import { useRemoteAction } from "@/lib/daemon";
-import { remoteBlock, remoteRunning, taskOf } from "@/lib/remote-tasks";
+import { queuedThere, remoteBlock, remoteRunning, taskOf } from "@/lib/remote-tasks";
 import { useTaskDraft } from "@/lib/task-workspace";
 import { openPermission } from "@/lib/transcript";
 import { AnswerOptions, AnswerQuestion } from "@/components/AnswerQuestion";
 import { MESSAGE_FIELD, MessageBox, SendButton, useAttachmentDraft, useHistoryKeys } from "@/components/ComposerParts";
 import { PermissionCard } from "@/components/PermissionCard";
 import { RemotePending } from "./RemotePending";
+import { RemoteQueue } from "./RemoteQueue";
 
 const noUpload = () => Promise.reject(new Error("sem anexos"));
 
@@ -21,7 +22,7 @@ const noUpload = () => Promise.reject(new Error("sem anexos"));
  * O campo da conversa de outra máquina: mensagem, respostas e pedidos de permissão. Não há anexos, comandos, bots nem troca de modelo,
  * que dependem de arquivos e CLIs que só ela tem. A mensagem espera a máquina se ela estiver fora do ar; a permissão, não.
  */
-export function RemoteComposer({ remote, messages, history, onSent }: { remote: RemoteTask; messages: ReadonlyArray<UIMessage>; history: string[]; onSent: () => void }) {
+export function RemoteComposer({ remote, events, messages, history, onSent }: { remote: RemoteTask; events: readonly TaskEvent[]; messages: ReadonlyArray<UIMessage>; history: string[]; onSent: () => void }) {
   const { t } = useTranslation();
   const task = taskOf(remote);
   const { text, setText } = useTaskDraft(task);
@@ -58,12 +59,14 @@ export function RemoteComposer({ remote, messages, history, onSent }: { remote: 
     keys.reset();
     void send(value, () => setText(value));
   };
+  const queue = useMemo(() => queuedThere(remote, events), [remote, events]);
   const permissionBlock = permission && remoteBlock(remote, "permission");
 
   return (
     <form data-scope="conversation" className="flex min-h-0 max-w-full flex-col overflow-y-auto overscroll-y-contain px-4 pt-2 pb-3 md:px-8"
       onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <div className="mx-auto flex min-h-0 w-full max-w-4xl flex-col gap-2 *:shrink-0">
+        <RemoteQueue machine={remote.machine_name} queue={queue} />
         <RemotePending remote={remote} />
         {open.filter((q) => q.number != null).map((question) => (
           <section key={question.number} aria-label={t("question.registered", { number: question.number })}

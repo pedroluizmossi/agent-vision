@@ -32,7 +32,7 @@ import { conversationRoute } from "@/lib/chats";
 import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
 import { PlainButton } from "@/components/PlainButton";
-import { RemoteStatus } from "./remote/RemoteStatus";
+import { DeletionPending, RemoteStatus } from "./remote/RemoteStatus";
 
 const COLUMNS: SortKey[] = ["created", "status", "agent", "duration", "cost"];
 const ALL = "__all";
@@ -290,6 +290,7 @@ const Row = memo(function Row({ task, remote, now, costMode }: { task: Task; rem
       <td className="py-1.5">
         {remote ? <RemoteStatus remote={remote} /> : <StatusBadge status={task.status} />}
         {remote?.delivery === "rejected" && <span className="text-failed block max-w-80 truncate text-xs" title={remote.error}>{remote.error}</span>}
+        {remote && <DeletionPending remote={remote} />}
         {task.status === "failed" && task.failure && (
           <span className="text-failed block text-xs">{t(`failure.${task.failure}.title`)}</span>
         )}

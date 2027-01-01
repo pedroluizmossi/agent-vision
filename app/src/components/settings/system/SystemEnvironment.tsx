@@ -25,6 +25,13 @@ export function DaemonRows({ info, health }: { info: SystemInfo; health?: Daemon
           {info.machines_addr ?? t("settings.system.machinesAddrOff")}
         </SystemRow>
       )}
+      {/* Só quem recebe máquinas guarda cópia das conversas delas. */}
+      {info.machines_addr && info.remote_cache_mb != null && (
+        <SystemRow id="remoteCache">
+          {/* Como a variável foi escrita: 512 é "512 MB". */}
+          {info.remote_cache_mb > 0 ? bytes(info.remote_cache_mb * 1_000_000) : t("settings.system.noLimit")}
+        </SystemRow>
+      )}
       <SystemRow id="process" mono copy={info.executable}>
         {info.executable ?? "—"} · {t("settings.system.pidValue", { pid: info.pid })}
       </SystemRow>

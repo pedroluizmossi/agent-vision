@@ -24,6 +24,8 @@ export type NoticeTarget =
   | { kind: "activity" }
   | { kind: "work-item"; change: Pick<WorkItemChange, "provider" | "id" | "url" | "projects"> }
   | { kind: "work-items" }
+  /** A tabela de todas as tarefas, com as das outras máquinas. */
+  | { kind: "tasks" }
   | { kind: "home" };
 
 /** O que o aviso espera do usuário. Sem isto, ele só informa. */
