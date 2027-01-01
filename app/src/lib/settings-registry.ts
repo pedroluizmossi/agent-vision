@@ -611,6 +611,8 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "system", topic: "maintenance", block: "cost", label: "settings.costDisplay", description: "settings.costDisplayDescription",
   }),
   { id: "maintenance", kind: "panel", section: "system", topic: "maintenance", block: "maintenance", label: "settings.tab.maintenance", description: "maintenance.description" },
+  { id: "closeWhenMerged", kind: "panel", section: "system", topic: "maintenance", block: "maintenance", label: "closeWhenMerged.enable", description: "closeWhenMerged.description" },
+  { id: "buildCleanup", kind: "panel", section: "system", topic: "maintenance", block: "maintenance", label: "buildCleanup.title", description: "buildCleanup.description" },
   { id: "historyRetention", kind: "panel", section: "system", topic: "maintenance", block: "maintenance", label: "historyRetention.title", description: "historyRetention.description" },
 ];
 
@@ -759,6 +761,8 @@ const aliases: Record<string, string> = {
   awake: "dormir suspender suspensão hibernar energia bateria tomada tampa sleep suspend battery power inhibit caffeine",
   resourceLimits: "travando lento engasgo ram processador desempenho performance cgroup slow memory limites limits",
   worktreeInclude: "env gitignore ignorados ignored segredos secrets",
+  closeWhenMerged: "worktree PR pull request mesclado merge mesclar encerrar concluir disco espaço merged close finish disk space",
+  buildCleanup: "disco espaço worktree target build compilação cargo rust limpar limpeza disk space clean compile",
   historyRetention: "histórico banco espaço disco retenção encurtar diminuir history database space disk retention shorten trim",
   subtaskLimits: "subtarefas esperas delegar fila limites limits subtasks watches",
 };

@@ -211,6 +211,7 @@ test("os eventos do daemon viram passos, com quem cancelou e o que mudou", () =>
     { type: "interrupted", ts: at(40) },
     { type: "worktree_closed", state: "merged", commit: "0123456789abcdef", ts: at(50) },
     { type: "worktree_closed", state: "discarded", ts: at(51) },
+    { type: "worktree_closed", state: "merged", pull: { number: 12, url: "https://x/12" }, ts: at(52) },
   ].map((e, i) => ({ ...e, task_id: "t1", seq: i + 1 }) as TaskEvent);
   const { steps } = buildTimeline(log, { origin: start, running: false, now: start });
   expect(steps.map((s) => [s.kind, s.start, s.duration])).toEqual([
@@ -223,7 +224,9 @@ test("os eventos do daemon viram passos, com quem cancelou e o que mudou", () =>
     ["interrupted", 40_000, 0],
     ["merged", 50_000, 0],
     ["discarded", 51_000, 0],
+    ["merged", 52_000, 0],
   ]);
+  expect(steps.at(-1)).toMatchObject({ summary: "", mergedPull: 12 });
   const [, retry, , compacted, cancelled, settings, , merged] = steps;
   expect(retry).toMatchObject({ attempt: { number: 2, max: 10 }, summary: "overloaded (529)" });
   expect(compacted!.tokens).toEqual({ before: 900, after: 100 });

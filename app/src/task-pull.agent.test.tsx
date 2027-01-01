@@ -57,6 +57,12 @@ function renderApp(shown: Task) {
   render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>);
 }
 
+test("os detalhes dizem o que ficou fora do pull request mesclado", async () => {
+  const left = { pull: { number: 7, url: pull.url }, commits: 1, files: 0, head: "def" };
+  renderApp({ ...task, pull: { ...pull, state: "merged" }, worktree: { ...worktree, left } });
+  expect(await screen.findByText("O PR #7 foi mesclado, mas a worktree tem 1 commit fora dele.")).toBeTruthy();
+});
+
 test("tarefa em revisão abre o pull request pelo painel de detalhes", async () => {
   const publish = vi.spyOn(api, "publishTaskPull").mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ ...task, pull });
   vi.spyOn(api, "taskPullDraft").mockResolvedValue({ number: null, title: "feat: troca o título", body: "## Resumo\n\nFeito.", template: true, suggested: null });

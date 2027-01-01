@@ -224,8 +224,8 @@ export type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, T
 import type { CacheTtl, WarmOutcome } from "@/bindings/core";
 import type { CodeModeSetting, CompactionLimit, CompactionSetting, InheritedLimit } from "@/bindings/core";
 export type { CodeModeSetting, CompactionLimit, CompactionSetting, InheritedLimit };
-import type { HistoryReport, HistoryRetention, WorktreeIncludeSetting } from "@/bindings/core";
-export type { HistoryReport, HistoryRetention, WorktreeIncludeSetting };
+import type { BuildCleanup, BuildReport, CloseWhenMerged, HistoryReport, HistoryRetention, WorktreeIncludeSetting } from "@/bindings/core";
+export type { BuildCleanup, BuildReport, CloseWhenMerged, HistoryReport, HistoryRetention, WorktreeIncludeSetting };
 export type { CacheTtl, WarmOutcome };
 import type { ChoiceSource, RunChoice, RunDefaults, SavedRunDefaults } from "@/bindings/core";
 export type { ChoiceSource, RunChoice, RunDefaults, SavedRunDefaults };
@@ -2419,6 +2419,17 @@ export const api = {
   /** Encurta (ou, com `dryRun`, conta) o detalhe das tarefas paradas há mais de `days` dias. */
   shortenHistory: (days: number, dryRun: boolean) =>
     request<HistoryReport>("/history-retention/run", { method: "POST", body: JSON.stringify({ days, dry_run: dryRun }) }),
+  /** Se a worktree é encerrada quando o trabalho dela entra por um pull request mesclado. */
+  closeWhenMerged: () => request<CloseWhenMerged>("/close-when-merged"),
+  setCloseWhenMerged: (enabled: boolean) =>
+    request<CloseWhenMerged>("/close-when-merged", { method: "PUT", body: JSON.stringify({ enabled }) }),
+  /** Depois de quantos dias parada uma tarefa perde o build da worktree; `null`: desligado. */
+  buildCleanup: () => request<BuildCleanup>("/build-cleanup"),
+  setBuildCleanup: (days: number | null) =>
+    request<BuildCleanup>("/build-cleanup", { method: "PUT", body: JSON.stringify({ days }) }),
+  /** Apaga (ou, com `dryRun`, conta) o build das paradas há pelo menos `days` dias; 0: todas as paradas. */
+  cleanBuilds: (days: number, dryRun: boolean) =>
+    request<BuildReport>("/build-cleanup/run", { method: "POST", body: JSON.stringify({ days, dry_run: dryRun }) }),
   /** O limite de compactação de cada CLI (ADR 0075); `null` herda dela. */
   compaction: () => request<CompactionSetting[]>("/compaction"),
   setCompaction: (agent: AgentKind, tokens: number | null) =>

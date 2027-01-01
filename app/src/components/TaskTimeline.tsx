@@ -297,7 +297,7 @@ function Legend({ color, label }: { color?: string; label: string }) {
   );
 }
 
-const stepLabel = (step: TimelineStep, t: TFunction) => step.name ?? t(`timeline.kind.${step.kind}`);
+const stepLabel = (step: TimelineStep, t: TFunction) => step.name ?? t(`timeline.kind.${step.mergedPull ? "closed" : step.kind}`);
 
 /** O que depende do idioma ou do nome do modelo; o resto do resumo já vem pronto. */
 function stepDetail(step: TimelineStep, t: TFunction): string {
@@ -306,6 +306,7 @@ function stepDetail(step: TimelineStep, t: TFunction): string {
     // Ids diferentes com o mesmo nome curto: mostra os ids, senão a troca não diria nada.
     return from === to ? `${step.models.from} → ${step.models.to}` : `${from} → ${to}`;
   }
+  if (step.mergedPull) return t("timeline.mergedBy", { number: step.mergedPull });
   if (step.cancelledBy) return t(`timeline.cancelledBy.${step.cancelledBy}`);
   if (step.changes) {
     return step.changes.map(({ setting, from, to }) => {

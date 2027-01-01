@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { LabelRulesSettings } from "@/components/LabelRulesSettings";
 import { HistoryRetentionPanel } from "@/components/HistoryRetentionPanel";
 import { MaintenancePanel } from "@/components/MaintenancePanel";
+import { BuildCleanupPanel, CloseWhenMergedPanel } from "@/components/WorktreeUpkeepPanels";
 import { AgentHelpersPanel } from "@/components/settings/AgentHelpersPanel";
 import { AgentPreferencesPanel } from "@/components/settings/AgentPreferencesPanel";
 import { ApiTokensPanel } from "@/components/settings/ApiTokensPanel";
@@ -48,6 +49,8 @@ export const SETTINGS_PANELS: Record<string, (props: { target?: string }) => Rea
   subtaskLimits: () => <SubtaskLimitsPanel />,
   worktreeInclude: () => <WorktreeIncludePanel />,
   maintenance: () => <MaintenancePanel />,
+  closeWhenMerged: () => <CloseWhenMergedPanel />,
+  buildCleanup: () => <BuildCleanupPanel />,
   historyRetention: () => <HistoryRetentionPanel />,
   system: ({ target }) => <SystemPanel active target={target} />,
   cefRenderer: () => <CefRendererPanel />,
