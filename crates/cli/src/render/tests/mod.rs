@@ -8,7 +8,7 @@ mod watch_usage;
 mod workflows;
 
 use crate::render::diff::NO_CHANGES;
-use crate::render::events::delivery_line;
+use crate::render::events::{delivery_line, session_line};
 use av_core::{TaskSpec, TaskWorktree, WorktreeState};
 
 #[test]
@@ -21,6 +21,14 @@ fn entrega_no_log_mostra_a_subtarefa_e_nao_fala_pelo_usuario() {
     assert!(done.contains(&strip(&status_label(TaskStatus::Completed))), "{done}");
     assert!(!done.contains("você"));
     assert_eq!(strip(&delivery_line(&item(None, None))), "entrega: ab000000 apagada");
+}
+
+#[test]
+fn a_linha_da_sessao_so_diz_o_que_veio() {
+    assert_eq!(session_line("s1", Some("opus")).as_deref(), Some("sessão s1 (opus)"));
+    assert_eq!(session_line("s1", None).as_deref(), Some("sessão s1"));
+    assert_eq!(session_line("", Some("opus")).as_deref(), Some("sessão (opus)"), "a de outra máquina vem sem o id");
+    assert_eq!(session_line("", None), None);
 }
 
 #[test]
