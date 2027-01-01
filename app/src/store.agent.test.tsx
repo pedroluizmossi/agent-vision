@@ -77,6 +77,17 @@ test("experimentar um tema muda o app inteiro sem instalar nem gravar, e desfaze
   expect(preset()).toBe("carbon");
 });
 
+test("instalar um pacote de aparência direto do cartão guarda sem pôr em uso e oferece Usar", async () => {
+  open();
+  const item = await card("Neve");
+  expect(within(item).getByRole("button", { name: "Experimentar" })).toBeTruthy();
+  press(item, "Instalar");
+  await waitFor(() => expect(api.installPackage).toHaveBeenCalledWith({ id: "snow-theme", sha256: "s1", language: "pt", replace: [] }));
+  expect(preset()).toBe("carbon");
+  expect(saved().preset).toBeUndefined();
+  expect(await within(await card("Neve")).findByRole("button", { name: "Usar" })).toBeTruthy();
+});
+
 test("manter instala o que a pessoa viu, põe em uso e guarda as cores para a próxima abertura", async () => {
   open();
   press(await card("Neve"), "Experimentar");
