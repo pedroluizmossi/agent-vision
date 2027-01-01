@@ -186,6 +186,12 @@ import type {
   PullDraft,
   TaskPull,
   TaskWorktree,
+  TriageFacts,
+  TriageOpinion,
+  TriageOutcome,
+  TriagePick,
+  TriageReason,
+  TriageReport,
   TokenUsage,
   Provider,
   ToolCheck,
@@ -202,8 +208,10 @@ import type {
   WorkItemRelative,
   WorkItemState,
   WorktreeCheck,
+  WorktreeFate,
   WorktreeReport,
   WorktreeState,
+  WorktreeTriage,
 } from "@/bindings/core";
 import type { BenchmarkCache, ModelBenchmark } from "@/bindings/core";
 import type { Collection, Featured, InstalledPackage, Localized, PackageContent, PackageInstall, PackageItem, PackagePage, PackagePlan, PackageRef, PageChange, PageCover, PageImage, PageShot, PlannedItem, StorePackage, StoreView } from "@/bindings/core";
@@ -506,6 +514,12 @@ export type {
   PullDraft,
   TaskPull,
   TaskWorktree,
+  TriageFacts,
+  TriageOpinion,
+  TriageOutcome,
+  TriagePick,
+  TriageReason,
+  TriageReport,
   TokenUsage,
   Provider,
   ToolCheck,
@@ -522,8 +536,10 @@ export type {
   WorkItemRelative,
   WorkItemState,
   WorktreeCheck,
+  WorktreeFate,
   WorktreeReport,
   WorktreeState,
+  WorktreeTriage,
 };
 
 /**
@@ -1829,6 +1845,14 @@ export const api = {
   worktrees: () => request<WorktreeReport>("/worktrees"),
   /** O que o merge de cada worktree aberta encontraria agora (só o token mestre). */
   worktreeChecks: () => request<WorktreeCheck[]>("/worktrees/checks"),
+  /** O que há em cada worktree em revisão, e o que já morreu (ADR 0124). */
+  worktreeTriage: () => request<TriageReport>("/worktrees/triage"),
+  /** Descarta as marcadas, com uma cópia de cada uma antes. */
+  buryWorktrees: (picks: TriagePick[]) =>
+    request<TriageOutcome[]>("/worktrees/triage/discard", { method: "POST", body: JSON.stringify({ picks }) }),
+  /** Abre uma tarefa só de leitura por laudo. Gasta do plano. */
+  askOpinions: (ids: string[], level: ModelLevel) =>
+    request<Task[]>("/worktrees/triage/opinions", { method: "POST", body: JSON.stringify({ ids, level }) }),
   /** Tokens com escopo da API (só o token mestre lista, cria e revoga). */
   tokens: () => request<ApiToken[]>("/tokens"),
   /** Os escopos que o daemon conhece, na ordem dele (`scopes::ALL`). */

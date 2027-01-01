@@ -57,6 +57,8 @@ import {
   ZoomOutIcon,
   StoreIcon,
 } from "lucide-react";
+import { CrowIcon } from "@/components/CrowIcon";
+import { setTriageOpen } from "@/lib/worktree-triage";
 import { dndUntil, nextMorning, setDnd } from "@/lib/dnd";
 import { defineActions, runAction, type ActionContext, type ActionDef } from "@/lib/actions";
 import { panel } from "@/lib/bottom-panel";
@@ -431,6 +433,18 @@ export const APP_ACTIONS: ActionDef[] = [
     keys: ["alt+7"],
     allowIn: ["input", "editor", "terminal"],
     run: () => toolWindows.toggle("review", { focus: true }),
+  },
+  {
+    id: "view.openTriage",
+    title: "triage.open",
+    icon: CrowIcon,
+    category: "window",
+    keywords: ["coveiro", "gravedigger", "triagem", "triage", "worktree", "descartar", "discard", "limpar", "clean", "corvo", "crow"],
+    // A janela Revisão é quem mostra a tela.
+    run: () => {
+      toolWindows.show("review", { focus: true });
+      setTriageOpen(true);
+    },
   },
   {
     id: "view.togglePluginWindow",

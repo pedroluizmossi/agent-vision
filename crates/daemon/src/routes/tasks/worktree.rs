@@ -21,6 +21,34 @@ pub(super) async fn worktree_checks(State(s): State<AppState>) -> Response {
     respond(s.manager.worktree_checks().await)
 }
 
+/// O Coveiro (ADR 0124): o que há nas worktrees em revisão.
+pub(super) async fn worktree_triage(State(s): State<AppState>) -> Response {
+    respond(s.manager.worktree_triage().await)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BuryBody {
+    picks: Vec<av_core::model::TriagePick>,
+}
+
+/// Descarta as marcadas, cada uma com a cópia salva antes. Responde 200 mesmo com alguma recusada: o motivo vem em cada uma.
+pub(super) async fn bury_worktrees(State(s): State<AppState>, Json(body): Json<BuryBody>) -> Response {
+    respond(s.manager.bury_worktrees(body.picks).await)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct OpinionsBody {
+    ids: Vec<Uuid>,
+    level: av_core::levels::ModelLevel,
+}
+
+/// Abre a tarefa de cada laudo. Gasta do plano do usuário: sem linha na tabela de escopos, só o token mestre.
+pub(super) async fn request_opinions(State(s): State<AppState>, Json(body): Json<OpinionsBody>) -> Response {
+    respond(s.manager.request_opinions(body.ids, body.level).await)
+}
+
 pub(super) async fn task_file_base(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<BaseQuery>) -> Response {
     if let Some(refused) = q.check() {
         return refused;

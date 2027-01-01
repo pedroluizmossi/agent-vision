@@ -53,6 +53,7 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Mostrar ou ocultar a janela Work items | `Alt+5` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `view.toggleWorkItems` |
 | Mostrar ou ocultar a janela Atividade | `Alt+6` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `view.toggleActivity` |
 | Mostrar ou ocultar a janela Revisão | `Alt+7` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `view.toggleReview` |
+| Coveiro: achar as tarefas que já morreram | - | Janelas de ferramentas | - | sim | `view.openTriage` |
 | Alternar janela de plugins | - | Janelas de ferramentas | - | sim | `view.togglePluginWindow` |
 | Alternar janela de plugins à esquerda | - | Janelas de ferramentas | - | sim | `view.togglePluginWindowLeft` |
 | Alternar janela de plugins embaixo | - | Janelas de ferramentas | - | sim | `view.togglePluginWindowBottom` |

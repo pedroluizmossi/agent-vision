@@ -115,6 +115,8 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 - `git/delivered.rs` + `manager/delivered.rs` e `manager/build_cleanup.rs` (ADR 0121): a worktree encerrada quando o pull request é mesclado e o build das
   paradas. **Apagam pastas: o que não deu para saber deixa como está.** Quem passa a usar a pasta de uma tarefa entra em `Manager::parked` ou, no daemon, em
   `set_folder_watch`.
+- `git/triage.rs` + `manager/triage.rs` (ADR 0124): o Coveiro. A triagem só lê, sem rede; **só a pessoa descarta, e a cópia conferida vem antes**. Quem está em
+  uso é dito por `parked` e `engaged`, nunca por um critério novo.
 - `conversation_links.rs` + `manager/conversation_links.rs` (ADR 0069): os PRs e itens ligados à conversa, achados no fim do turno
   pelas regras de link dos provedores. **Só lê do provedor**, e o que o usuário tirou fica `hidden`, para não voltar. O que conta como criação sai de `creates`.
 - `assistant.rs` + `manager/assistant.rs` + `store/assistant.rs` (ADR 0039): o assistente que controla o agent-vision.

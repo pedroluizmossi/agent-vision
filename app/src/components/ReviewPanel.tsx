@@ -19,8 +19,11 @@ import { disputes, mergeBlock, splitReview, type Dispute } from "@/lib/review-qu
 import { useUserSettings } from "@/lib/settings-context";
 import { taskName } from "@/lib/task-name";
 import { toolWindows } from "@/lib/tool-windows";
+import { setTriageOpen } from "@/lib/worktree-triage";
+import { CrowIcon } from "./CrowIcon";
 import { Confirm, ReviewDialog } from "./ReviewDialog";
 import { StatusBadge } from "./StatusBadge";
+import { TriageDialog } from "./TriageDialog";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
@@ -68,6 +71,9 @@ export function ReviewPanel() {
         <FileDiffIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
         <h2 className="truncate px-1 text-sm font-medium">{t("reviewQueue.title")}</h2>
         <div className="ms-auto flex shrink-0 items-center gap-1">
+          <Button aria-label={t("triage.open")} title={t("triage.open")} onClick={() => setTriageOpen(true)} className={ghost}>
+            <CrowIcon aria-hidden className="size-5" />
+          </Button>
           <Button aria-label={t("reviewQueue.refresh")} title={t("reviewQueue.refresh")}
             onClick={() => void checks.refetch()} disabled={checks.isFetching} className={ghost}>
             <RefreshCwIcon aria-hidden className="size-3.5" />
@@ -105,6 +111,7 @@ export function ReviewPanel() {
           </div>
         )}
       </div>
+      <TriageDialog />
       {open?.worktree && (
         <ReviewDialog task={open} worktree={open.worktree} open onOpenChange={(next) => !next && setReviewing(null)} />
       )}

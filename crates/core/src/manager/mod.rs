@@ -3,7 +3,7 @@
 //!
 //! Um `impl Manager` por assunto: `runner` (o `Runner`: esperas, execução da CLI, eventos e fim do
 //! turno), `live` (o processo vivo do Claude Code, ADR 0028), `tasks` (ciclo de vida),`task_data` (consulta e manutenção), `delegation`, `projects` (e
-//! worktrees), `delivered` e `build_cleanup` (as worktrees que o daemon encerra ou limpa sozinho, ADR 0121), `presets`, `services` (configurações da janela Serviços), `accounts`, `sessions` (indexação e comms), `limits`,
+//! worktrees), `delivered` e `build_cleanup` (as worktrees que o daemon encerra ou limpa sozinho, ADR 0121), `triage` (o Coveiro, ADR 0124), `presets`, `services` (configurações da janela Serviços), `accounts`, `sessions` (indexação e comms), `limits`,
 //! `awake` (o computador não dorme com um agent trabalhando), `login` (login das CLIs, a pedido), `problems` (o que não está bem, ADR 0110), `settings`,
 //! `subtask_limits` (os limites de subtarefas que o usuário
 //! muda) e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
@@ -153,6 +153,7 @@ pub use subtask_limits::{PinnedLimits, SubtaskLimit, SubtaskLimits, SubtaskLimit
 mod task_data;
 mod tasks;
 mod terminal;
+mod triage;
 mod turn_notes;
 mod vault;
 mod service_prefs;
