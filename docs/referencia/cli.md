@@ -596,7 +596,7 @@ Outras máquinas: convida um computador para este daemon, mostra como cada um es
 av machine <subcomando>
 ```
 
-Subcomandos: `av machine invite`, `av machine join`, `av machine list`, `av machine status`, `av machine remove`, `av machine leave`.
+Subcomandos: `av machine invite`, `av machine join`, `av machine list`, `av machine status`, `av machine remove`, `av machine leave`, `av machine share`, `av machine unshare`, `av machine shares`.
 
 ### `av machine invite`
 
@@ -656,10 +656,47 @@ av machine remove <MACHINE>
 
 ### `av machine leave`
 
-Na outra máquina: desliga do central e apaga o token.
+Na outra máquina: desliga do central, apaga o token e tira o que estava liberado para ele.
 
 ```sh
 av machine leave
+```
+
+### `av machine share`
+
+Na outra máquina: deixa o central criar tarefas num projeto daqui, ler a conversa delas, cancelar e apagar. O resto vai em `--allow`. Repetir troca o que estava liberado do projeto.
+
+```sh
+av machine share [opções] <PROJETO>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<PROJETO>` | sim | Nome, id ou pasta do projeto (`.` é a pasta atual). |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--allow <PERMISSÕES>` | - | O que mais o central pode fazer: `talk` (mandar mensagem e responder perguntas), `review` (ver o diff), `worktree` (mesclar e descartar) e `publish` (abrir o pull request com o login deste computador). Valores: `talk`, `review`, `worktree`, `publish`. |
+| `--full` | - | Aceita tarefas em acesso total: o agent roda com a conta que abriu o daemon, sem sandbox, e alcança o que ela alcança. Sem isto, só leitura. |
+
+### `av machine unshare`
+
+Na outra máquina: o central não cria, não lê nem muda mais nada no projeto. O turno em andamento termina, e nenhum novo começa.
+
+```sh
+av machine unshare <PROJETO>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<PROJETO>` | sim | Nome, id ou pasta do projeto (`.` é a pasta atual). |
+
+### `av machine shares`
+
+Na outra máquina: mostra os projetos liberados e o que cada um permite.
+
+```sh
+av machine shares
 ```
 
 ### `av models`
