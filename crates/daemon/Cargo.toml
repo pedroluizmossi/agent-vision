@@ -5,7 +5,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-keyring = "4.2"
+# O chaveiro do sistema, sem o crate `keyring`, que não tenta de novo depois de uma falha (`vault.rs`).
+keyring-core = "1.1"
 av-core = { workspace = true }
 # GitHub e Azure DevOps, os plugins que já vêm com o app (`plugins/embedded.rs`).
 av-official-plugins = { workspace = true }
@@ -60,8 +61,12 @@ tempfile = "3"
 cron = "0.17"
 
 [target.'cfg(unix)'.dependencies]
+zbus-secret-service-keyring-store = { version = "1.0", features = ["crypto-rust"] }
 # `ETXTBSY` (`ai_memory.rs`), `sysconf` (`usage.rs`) e `kill` no sandbox e no `lib.rs`.
 libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-native-keyring-store = "1.1"
 
 [dev-dependencies]
 git2 = { version = "0.22", default-features = false, features = ["vendored-libgit2"] }
