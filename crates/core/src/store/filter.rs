@@ -192,8 +192,10 @@ impl StoreFilter {
         if let Some(since) = self.since {
             sql.push_str(&format!(
                 " AND (status IN {UNSETTLED} OR status = 'review'
-                       OR julianday(json_extract(data, '$.finished_at')) >= julianday(?))"
+                       OR julianday(json_extract(data, '$.finished_at')) >= julianday(?)
+                       OR julianday(json_extract(data, '$.worktree.merged_at')) >= julianday(?))"
             ));
+            args.push(since.to_rfc3339().into());
             args.push(since.to_rfc3339().into());
         }
         if !columns {

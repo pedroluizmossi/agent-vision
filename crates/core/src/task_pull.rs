@@ -99,7 +99,9 @@ fn plain(line: &str) -> String {
     let mut line = line.trim();
     loop {
         let digits = line.trim_start_matches(|c: char| c.is_ascii_digit());
-        let rest = line.strip_prefix(['#', '>']).or_else(|| ["- ", "* ", "+ "].iter().find_map(|mark| line.strip_prefix(mark)))
+        // Sem espaço depois, o `#` não é título: `#42` cita uma issue.
+        let heading = Some(line.trim_start_matches('#')).filter(|rest| rest.len() < line.len() && (rest.is_empty() || rest.starts_with(char::is_whitespace)));
+        let rest = heading.or_else(|| line.strip_prefix('>')).or_else(|| ["- ", "* ", "+ "].iter().find_map(|mark| line.strip_prefix(mark)))
             .or_else(|| (digits.len() < line.len()).then(|| digits.strip_prefix(". ")).flatten());
         match rest {
             Some(rest) => line = rest.trim_start(),
@@ -406,6 +408,11 @@ mod tests {
             ("Corrija o bug do @time", "Corrija o bug do @\u{200b}time"),
             ("Arrume /home/ana/x/y.rs agora", "Arrume [caminho local removido] agora"),
             ("**", "Tarefa do agent-vision"),
+            ("#42 quebra ao salvar", "#42 quebra ao salvar"),
+            ("- #42 quebra ao salvar", "#42 quebra ao salvar"),
+            ("# Objetivo", "Objetivo"),
+            ("### #42 quebra", "#42 quebra"),
+            ("##\n>citação", "citação"),
         ] {
             assert_eq!(title(&task(Some(source), "x")), expected, "{source}");
         }

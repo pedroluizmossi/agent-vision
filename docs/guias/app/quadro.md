@@ -171,7 +171,8 @@ A delegação entre agents está em [Orquestração](../orquestracao.md).
 ### Filtros
 
 - A lista é paginada e filtrada pelo daemon: por projeto, agent, etiqueta, texto do título, do prompt ou da função e
-  período (hoje, 7 dias ou tudo). O período não esconde o que está ativo nem o que aguarda revisão.
+  período (hoje, 7 dias ou tudo). O período não esconde o que está ativo nem o que aguarda revisão, e a
+  tarefa mesclada conta também pela hora do merge.
 - Os grupos de estado podem ser recolhidos.
 
 ### Teclado

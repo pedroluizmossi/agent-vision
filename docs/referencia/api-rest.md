@@ -163,8 +163,8 @@ inválido responde 400.
 - `status`: `queued`, `running`, `waiting`, `blocked`, `review`, `completed`, `failed` ou `cancelled`
   ([Estados](../conceitos/ciclo-da-tarefa.md#estados)).
 - `q`: trecho do prompt ou da função, sem diferenciar maiúsculas.
-- `since`: data RFC 3339; esconde as tarefas que terminaram antes (as que não terminaram e as em
-  `review` sempre aparecem).
+- `since`: data RFC 3339; esconde as tarefas que terminaram antes (as que não terminaram, as em
+  `review` e as mescladas a partir da data sempre aparecem).
 - `label`: só as tarefas com esta etiqueta (normalizada como no `annotate`).
 - `chat`: os chats do painel inferior ficam de fora sem o parâmetro (ou com `false`); `true` traz só
   os chats, `all` traz chats e tarefas.

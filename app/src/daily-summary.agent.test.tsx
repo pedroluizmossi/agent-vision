@@ -47,6 +47,25 @@ test("dois projetos com o mesmo nome não se misturam, e o resultado cortado lev
   expect(text).toMatch(/: curto$/);
 });
 
+test("as notas de versão usam a hora do merge, e sem ela o fim da tarefa", () => {
+  const now = new Date(2027, 0, 20, 15, 0);
+  const t = ((key: string) => key) as never;
+  const task = (id: string, finished: Date, merged?: Date) => ({
+    ...taskDefaults, id, prompt: id, cwd: "/p", status: "completed", created_at: finished.toISOString(), finished_at: finished.toISOString(),
+    worktree: { repo: "/p", name: "x", path: "/w", dir: "/w", branch: "av/x", base: "a", commit: "abcdef0123", state: "merged", merged_at: merged?.toISOString() },
+  }) as Task;
+  const tasks = [
+    task("esperou-revisao", new Date(2027, 0, 10), new Date(2027, 0, 20, 9, 0)),
+    task("sem-hora-do-merge", new Date(2027, 0, 19, 12, 0)),
+  ];
+  const notes = (period: summaries.SummaryPeriod) => summaries.releaseNotes(tasks, [], period, now, t);
+  expect(notes("today")).toContain("esperou-revisao");
+  expect(notes("today")).not.toContain("sem-hora-do-merge");
+  expect(notes("yesterday")).not.toContain("esperou-revisao");
+  expect(notes("yesterday")).toContain("sem-hora-do-merge");
+  expect(notes("week")).toContain("esperou-revisao");
+});
+
 test("o resumo pede a semana inteira, página por página, com os chats só quando a opção vale", async () => {
   const now = new Date(2026, 10, 24, 15, 0);
   const page = Array.from({ length: 1000 }, (_, i) => ({ ...taskDefaults, id: `t${i}` }) as Task);
