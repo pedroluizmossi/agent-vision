@@ -69,7 +69,7 @@ av machine shares                                     # o que está liberado
 av machine unshare api                                # tira tudo
 ```
 
-`.` vale pelo projeto da pasta atual. Rodar `share` de novo troca a liberação inteira: o que você não repetir em `--allow` sai.
+`.` vale pelo projeto da pasta atual. `unshare` aceita os mesmos nomes e caminhos, e nunca cadastra uma pasta. Rodar `share` de novo troca a liberação inteira: o que você não repetir em `--allow` sai.
 
 | Em `--allow` | O que o central passa a poder fazer nas tarefas que ele pediu |
 | --- | --- |

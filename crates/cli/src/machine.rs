@@ -144,11 +144,14 @@ fn share_warning(full: bool) -> String {
     text
 }
 
-async fn project(client: &Client, query: &str) -> anyhow::Result<(Uuid, String)> {
+/// O projeto a fechar, achado como [`project_to_share`] o acha. Nunca cadastra.
+async fn project_to_unshare(client: &Client, query: &str) -> anyhow::Result<(Uuid, String)> {
     let projects = client.projects().await?;
     let cwd = std::env::current_dir()?;
-    let found = args::find_project(&projects, query, &cwd.to_string_lossy())?;
-    Ok((found.id, found.name.clone()))
+    match args::project_or_folder(&projects, query, &cwd.to_string_lossy())? {
+        args::ProjectTarget::Known(found) => Ok((found.id, found.name.clone())),
+        args::ProjectTarget::Folder(dir) => anyhow::bail!("a pasta {} não é um projeto cadastrado (veja `av machine shares`)", dir.display()),
+    }
 }
 
 /// O projeto a liberar. Uma pasta que ainda não é projeto é cadastrada: sem tela, não há outro jeito de cadastrar a que já existe.
@@ -403,7 +406,7 @@ pub async fn run(client: &Client, action: MachineAction, json: bool) -> anyhow::
             eprintln!("\n{}", share_warning(full));
         }
         MachineAction::Unshare { project: query } => {
-            let (id, name) = project(client, &query).await?;
+            let (id, name) = project_to_unshare(client, &query).await?;
             client.machine_unshare(id).await?;
             eprintln!("{name} não está mais liberado; um turno em andamento termina, e nenhum novo começa");
         }
@@ -526,6 +529,42 @@ mod tests {
         share(&folder).await.expect("já cadastrada");
         let real = av_core::paths::canonicalize(&folder).unwrap().display().to_string();
         assert_eq!(*added.lock().unwrap(), [real]);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn retirar_entende_os_mesmos_caminhos_que_liberar_e_nunca_cadastra() {
+        use std::sync::{Arc, Mutex};
+        let cwd = av_core::paths::canonicalize(std::env::current_dir().unwrap()).unwrap();
+        let home = av_core::paths::canonicalize(av_core::paths::home().unwrap()).unwrap();
+        let (here, house) = (Uuid::new_v4(), Uuid::new_v4());
+        let project = |id: Uuid, name: &str, path: &std::path::Path| {
+            json!({ "id": id, "name": name, "path": path.display().to_string(), "created_at": "2027-01-01T10:00:00Z", "instructions": "", "defaults": {} })
+        };
+        let projects = json!([project(here, "aqui", &cwd), project(house, "casa", &home)]);
+        // O que chegou ao daemon, na ordem. Cadastrar não tem rota: seria um erro.
+        let closed = Arc::new(Mutex::new(Vec::new()));
+        let seen = closed.clone();
+        let app = Router::new()
+            .route("/api/health", get(|| async { Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") })) }))
+            .route("/api/projects", get(move || async move { Json(projects) }))
+            .route(
+                "/api/machine-grants/{id}",
+                delete(move |Path(id): Path<Uuid>| async move {
+                    seen.lock().unwrap().push(id);
+                    StatusCode::NO_CONTENT
+                }),
+            );
+        let (client, server) = crate::client::tests::mock_client(app).await;
+        let unshare = async |project: &str| run(&client, MachineAction::Unshare { project: project.into() }, false).await;
+        let relative = format!("../{}", cwd.file_name().unwrap().to_string_lossy());
+        for (path, id) in [("~", house), ("~/", house), ("~/.", house), (".", here), ("./", here), (relative.as_str(), here), ("aqui", here)] {
+            unshare(path).await.unwrap_or_else(|e| panic!("{path}: {e}"));
+            assert_eq!(closed.lock().unwrap().pop(), Some(id), "{path}");
+        }
+        assert!(unshare("./src").await.unwrap_err().to_string().contains("não é um projeto cadastrado"));
+        assert!(unshare("./nada").await.unwrap_err().to_string().contains("não existe"));
+        assert!(closed.lock().unwrap().is_empty());
         server.abort();
     }
 

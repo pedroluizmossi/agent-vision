@@ -133,7 +133,8 @@ fn is_path(query: &str) -> bool {
     matches!(query, "." | "..") || query.contains('/') || query.starts_with('~') || (cfg!(windows) && windows())
 }
 
-/// [`find_project`], que aceita também uma pasta ainda não cadastrada. O nome vem antes da pasta homônima, menos quando o texto é um caminho.
+/// [`find_project`], que aceita também `~` e uma pasta ainda não cadastrada. O nome vem antes da pasta homônima, menos quando o texto é um
+/// caminho. O projeto cuja pasta saiu do disco ainda é achado pelo caminho dele.
 pub fn project_or_folder<'a>(projects: &'a [av_core::Project], query: &str, cwd: &str) -> anyhow::Result<ProjectTarget<'a>> {
     use av_core::paths;
     let text = query.trim();
@@ -147,7 +148,13 @@ pub fn project_or_folder<'a>(projects: &'a [av_core::Project], query: &str, cwd:
         {
             return Ok(ProjectTarget::Known(found));
         }
-        let Some(dir) = dir else { bail!("a pasta `{query}` não existe") };
+        let Some(dir) = dir else {
+            let gone = std::path::absolute(&path).ok().filter(|path| !path.exists());
+            return match gone.and_then(|path| at(&path)) {
+                Some(found) => Ok(ProjectTarget::Known(found)),
+                None => bail!("a pasta `{query}` não existe"),
+            };
+        };
         return Ok(at(&dir).map_or(ProjectTarget::Folder(dir), ProjectTarget::Known));
     }
     let named = projects.iter().any(|p| p.name.to_lowercase() == text.to_lowercase());
@@ -646,6 +653,11 @@ mod tests {
         }
         assert!(find("nada", &cwd).unwrap_err().to_string().contains("nenhum projeto casa"));
         assert!(find("", &cwd).is_err());
+        // A pasta do projeto saiu do disco: o caminho dele ainda o acha, para tirar a liberação.
+        std::fs::remove_dir(root.join("longe")).unwrap();
+        for path in [root.join("longe").display().to_string(), "./longe/".into()] {
+            assert_eq!(find(&path, &cwd).unwrap(), api, "{path}");
+        }
         #[cfg(windows)]
         {
             assert_eq!(find(r".\site\", &cwd).unwrap(), site);
