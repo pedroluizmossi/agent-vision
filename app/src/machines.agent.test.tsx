@@ -41,11 +41,11 @@ test("o convite diz o que falta, aparece uma vez com o prazo e some", async () =
   const daemon = fakeDaemon({
     "POST /machines/invites": ({ body }: { body: unknown }) => (body as { addr?: string }).addr
       ? { invite: "avm1.segredo", addr: "192.0.2.10:7318", fingerprint: "ff", expires_at: new Date(Date.now() + 600_000).toISOString() }
-      : new Refusal(400, "addr_needed", "diga o endereço"),
+      : new Refusal(400, "addr_needed", "o daemon ouve em todas as redes: use --host"),
   });
   const panel = await openMachines();
   fireEvent.click(panel.getByRole("button", { name: "Gerar convite" }));
-  expect(await panel.findByText("diga o endereço")).toBeTruthy();
+  expect(await panel.findByText(/Preencha o endereço deste computador/)).toBeTruthy();
   fireEvent.input(panel.getByRole("textbox", { name: "Endereço deste computador" }), { target: { value: "192.0.2.10:7318" } });
   fireEvent.click(panel.getByRole("button", { name: "Gerar convite" }));
   expect((await panel.findByRole("textbox", { name: "Comando com o convite" }) as HTMLTextAreaElement).value).toBe("av machine join avm1.segredo");
