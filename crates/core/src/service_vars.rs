@@ -8,7 +8,7 @@
 //! - `{port}` é a porta deste serviço; `{port.<nome>}` é a de outro serviço do mesmo projeto, pelo nome, sem
 //!   diferenciar maiúsculas. Com `:<número>` (`{port:1420}`, `{port.api:7400}`) a marca tem a porta que vale
 //!   na pasta do projeto; na worktree de uma tarefa, quem dá a porta é o daemon. Sem o número, o serviço só
-//!   sobe para uma tarefa.
+//!   sobe para uma tarefa. O nome pode ter dois-pontos (`{port.dev:api}`): só um número no fim é porta.
 //! - `{data}` é uma pasta de dados do daemon, uma por projeto e uma por tarefa, a mesma para todos os
 //!   serviços dali (o banco de um e o token que o outro lê ficam juntos).
 //! - O que não é exatamente uma dessas marcas fica como está: um valor em JSON continua intacto.
@@ -33,8 +33,11 @@ fn parse(inner: &str) -> Option<Var<'_>> {
     }
     let rest = inner.strip_prefix("port")?;
     let (target, default) = match rest.rsplit_once(':') {
-        Some((target, number)) => (target, Some(number.parse::<u16>().ok().filter(|p| *p > 0)?)),
-        None => (rest, None),
+        Some((target, number)) if number.bytes().all(|b| b.is_ascii_digit()) => {
+            (target, Some(number.parse::<u16>().ok().filter(|p| *p > 0)?))
+        }
+        // O que vem depois dos dois-pontos não é porta: faz parte do nome (`{port.dev:api}`).
+        _ => (rest, None),
     };
     let service = match target {
         "" => None,
@@ -131,6 +134,23 @@ mod tests {
         assert!(in_project("{port}", "/d").unwrap_err().contains("{port:<número>}"));
         assert!(in_project("{port.api}", "/d").unwrap_err().contains("{port.api:<número>}"));
         assert_eq!(in_project("sem marca", "/d").unwrap(), "sem marca");
+    }
+
+    #[test]
+    fn dois_pontos_no_nome_do_servico() {
+        let error = in_project("http://localhost:{port.dev:api}", "/d").unwrap_err();
+        assert!(error.contains("{port.dev:api:<número>}"), "{error}");
+        assert!(has_vars("{port.dev:api}"));
+        assert_eq!(in_project("{port.dev:api:7400}", "/d").unwrap(), "7400");
+        let named = expand("{port.dev:api}", &mut |var| {
+            assert_eq!(var, Var::Port { service: Some("dev:api"), default: None });
+            Ok("6000".into())
+        });
+        assert_eq!(named.unwrap(), "6000");
+        // Porta impossível não vira nome, e sem o ponto não há serviço.
+        for text in ["{port.api:0}", "{port.api:99999}", "{port.api:}", "{port:api}"] {
+            assert!(!has_vars(text), "{text}");
+        }
     }
 
     #[test]
