@@ -31,6 +31,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/plugins/{id}/restart", post(restart))
         .route("/api/plugins/{id}/config", get(config).put(save_config))
         .route("/api/plugins/{id}/logs", get(logs))
+        .route("/api/plugins/{id}/source", get(source))
         .route("/api/plugins/{id}/secrets", axum::routing::delete(forget_secrets))
         .route("/api/plugins/{id}/secrets/{name}", axum::routing::put(set_secret).delete(delete_secret))
         .route("/api/plugin-usage", get(usage).put(set_usage))
@@ -267,6 +268,11 @@ async fn forget_secrets(State(s): State<AppState>, Path(id): Path<String>) -> Ap
 async fn plugin_info(s: &AppState, id: String) -> ApiResult<Json<PluginInfo>> {
     let info = blocking(s, move |registry, manager| registry.get(manager, &id)).await?;
     Ok(Json(with_runtime(s, info)))
+}
+
+/// Os arquivos do plugin, para o usuário ler antes de ligar.
+async fn source(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult {
+    Ok(Json(blocking(&s, move |registry, _| registry.source(&id)).await?).into_response())
 }
 
 /// As últimas linhas do log do plugin (memória do hospedeiro; vazio se ele nunca rodou).

@@ -1665,6 +1665,10 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             client.revoke_token(token.id).await?;
             eprintln!("token {} ({}) revogado", token.id, token.name);
         }
+        // Ligar é o usuário aceitar que o código rode. Evita o descuido de um agent, mas não o isola: ele alcança o token mestre.
+        Command::Plugin { action: plugin::PluginAction::Enable { ref id, .. } } if plugin::in_task() => {
+            bail!("quem liga um plugin é o usuário: ele revisa e liga o {id} pelo cartão da conversa, ou em Configurações → Plugins")
+        }
         Command::Plugin { action } => return plugin::run(&client, action, cli.json).await,
         Command::Mcp { action: None } => {
             // O protocolo é a saída padrão: nada de avisos nela.

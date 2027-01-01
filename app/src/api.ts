@@ -1103,6 +1103,14 @@ export interface PluginConfig {
   values: Record<string, unknown>;
 }
 
+/** O código de um plugin instalado (`GET /api/plugins/{id}/source`). */
+export interface PluginSource {
+  digest: string;
+  truncated: boolean;
+  /** Sem `text`: um binário, um link ou um arquivo grande demais. */
+  files: { path: string; bytes: number; text?: string; link?: string }[];
+}
+
 export interface PluginLogLine {
   at: string;
   /** `stderr` (saída de erro do processo), `plugin` (método `log`) ou `host` (avisos do daemon). */
@@ -1914,6 +1922,7 @@ export const api = {
     request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ value }) }),
   deletePluginSecret: (id: string, name: string) =>
     request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  pluginSource: (id: string) => request<PluginSource>(`/plugins/${encodeURIComponent(id)}/source`),
   pluginLogs: (id: string) => request<PluginLogLine[]>(`/plugins/${encodeURIComponent(id)}/logs`),
   benchmarks: () => request<BenchmarkSnapshot>("/benchmarks"),
   saveBenchmarkSource: (provider: IntegrationProvider) =>

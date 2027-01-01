@@ -43,6 +43,7 @@ pub mod limits;
 pub mod logs;
 pub mod manifest;
 pub mod registry;
+pub mod source;
 pub mod rpc;
 pub(crate) mod telemetry;
 

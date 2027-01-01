@@ -18,6 +18,8 @@ import { PermissionBlock } from "@/components/PermissionCard";
 import { isServiceProposal, proposalOf } from "@/lib/service-proposal";
 import { isEditPreview, ToolEdit } from "@/components/EditPreview";
 import { ProposalFolder, ServiceProposal } from "@/components/ServiceProposal";
+import { PluginReview } from "@/components/PluginReview";
+import { pluginToReview } from "@/lib/plugin-review";
 import { toolPreview } from "@/lib/permissions";
 import { panelsAsText } from "@/lib/agent-panel-text";
 import { daemonTool, McpAppConversation, openMcpAppInSidePanel } from "@/lib/mcp-apps";
@@ -107,6 +109,12 @@ export const AssistantMessage = memo(function AssistantMessage({
   const lastReview = message.parts.findLast((p) =>
     p.type === "tool-call" && results.get(p.id)?.state === "complete" && daemonTool(p.name, p.input) === "finish_review");
   const lastReviewId = lastReview?.type === "tool-call" ? lastReview.id : undefined;
+  // O plugin que o agent instalou e espera ligar: um cartão por plugin, na última instalação da mensagem.
+  const reviews = new Map<string, string>();
+  if (taskId) for (const [callId, { content }] of results) {
+    const plugin = pluginToReview(content);
+    if (plugin) reviews.set(plugin, callId);
+  }
   const outside = (id: string, key: string, tool?: string, call?: ToolCall, edits = false): Pick<PartItem, "pictures" | "shots"> => {
     const images = toolImages[id];
     const files = call ? inputFiles(call.input) : [];
@@ -116,6 +124,8 @@ export const AssistantMessage = memo(function AssistantMessage({
     const done = results.get(id);
     const proposal = call && (taskId || folder) && isServiceProposal(call.name, call.input) && done?.state === "complete" ? proposalOf(typeof done.content === "string" ? done.content : undefined) : null;
     if (proposal) return { pictures: <ServiceProposal key={`proposal-${key}`} proposal={proposal} taskId={taskId} cwd={folder} /> };
+    const review = [...reviews].filter(([, callId]) => callId === id).map(([plugin]) => <PluginReview key={`plugin-${plugin}`} id={plugin} />);
+    if (review.length > 0) return { pictures: <>{review}</>, shots };
     // A ficha que o revisor registrou: só a última, que é a que vale.
     const form = call && id === lastReviewId ? reviewFormOf(call.name, call.input) : null;
     if (form) return { pictures: <ReviewFormCard key={`review-${key}`} form={form} /> };

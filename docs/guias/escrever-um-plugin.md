@@ -20,7 +20,8 @@ Numa conversa do agent-vision ou no terminal, peça: **"Crie um plugin do agent-
 três dias"**. Com a CLI [ligada](conexoes.md#a-skill-agent-vision), o agent segue os passos desta página: gera a pasta, escreve o
 código, confere e instala. Precisa do `av` e da autonomia total, porque a tarefa só leitura não roda comandos.
 
-O plugin chega **desligado**. Em **Configurações → Plugins**, confira o que ele pede e ligue. No Windows ele roda sem sandbox, com o
+O plugin chega **desligado**. Numa conversa do agent-vision, aparece um cartão com o que ele pede, **Ver o código** e **Revisar e
+ligar**; quem vem do terminal liga em **Configurações → Plugins**. Dentro de uma tarefa, o `av plugin enable` recusa: ligar é só seu. No Windows ele roda sem sandbox, com o
 mesmo acesso que você: leia o código antes. Se o agent não reconhecer o pedido, cite a skill `agent-vision-plugin`.
 
 ## 1. Gerar a pasta

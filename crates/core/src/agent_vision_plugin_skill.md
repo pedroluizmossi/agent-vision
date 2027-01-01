@@ -6,11 +6,12 @@ description: Cria, altera ou conserta um plugin do agent-vision (AV) pela CLI `a
 # Plugin do agent-vision
 
 Vale também dentro de uma tarefa do agent-vision. Você escreve e instala. **Quem liga é o usuário**: nunca rode
-`av plugin enable`, nem ligue pela API. Ligar é ele aceitar que o código rode no computador dele.
+`av plugin enable`, nem ligue pela API. Ligar é ele aceitar que o código rode no computador dele. Dentro de uma tarefa, o
+`av plugin install` já mostra a ele o cartão **Revisar e ligar**, com as permissões e o código.
 
 ## Antes
 
-- O `av` precisa estar no PATH. Sem ele, use a cópia que o app mantém: `%APPDATA%\agent-vision\bin\av.exe` no
+- O `av` está no PATH de quem instalou o app. Se não estiver, use a cópia que o app mantém: `%APPDATA%\agent-vision\bin\av.exe` no
   Windows, `~/.local/share/agent-vision/bin/av` no Linux.
 - Combine o que o plugin faz e o que ele precisa alcançar: rede, tarefas, arquivos. Na dúvida, pergunte.
 - Os detalhes ficam no guia, que vale mais que a sua memória. Leia a parte que for usar:
@@ -33,7 +34,8 @@ Vale também dentro de uma tarefa do agent-vision. Você escreve e instala. **Qu
    abre o plugin no sandbox. No Windows não há sandbox, e o `check` só confere: o primeiro teste é depois de o usuário ligar.
 4. **Instalar.** `av plugin install <pasta>/<id>` copia o plugin e não o liga. Para trocar uma versão que já está lá, some
    `--yes`. Só instale por cima de um plugin que você fez a pedido do usuário.
-5. **Entregar.** Diga o que o plugin faz, o que ele pede e por quê, e onde ligar: **Configurações → Plugins**, no app.
+5. **Entregar.** Diga o que o plugin faz, o que ele pede e por quê, e onde ligar: no cartão da conversa ou em
+   **Configurações → Plugins**, no app.
    No Windows, avise que ele roda sem sandbox, com o mesmo acesso do usuário. Dê um exemplo de pedido ou de clique para ele
    testar.
 6. **Depois de ligado.** `av plugin ls` mostra o estado e `av plugin logs <id>`, os erros. Corrija na pasta de origem,
