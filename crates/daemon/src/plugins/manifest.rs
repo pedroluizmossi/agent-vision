@@ -20,7 +20,7 @@ use std::path::{Component, Path, PathBuf};
 use av_core::Autonomy;
 use av_core::connections::{ConnectionInput, ConnectionTransport, Credential, CredentialSource};
 use av_core::integrations::ProviderId;
-use av_core::providers::{Capability, ItemFeatures, ModelFeatures, ProviderInfo, PullFeatures, UrlRules, rules};
+use av_core::providers::{Capability, ItemFeatures, ModelFeatures, ProviderInfo, PullFeatures, SpeechFeatures, SpeechModel, UrlRules, rules};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -125,6 +125,8 @@ struct RawProvides {
     pulls: PullFeatures,
     #[serde(default)]
     models: ModelFeatures,
+    #[serde(default)]
+    speech: SpeechFeatures,
     #[serde(default)]
     remotes: Vec<rules::RemoteRule>,
     #[serde(default)]
@@ -317,6 +319,8 @@ pub struct Provides {
     #[serde(skip)]
     pub models: ModelFeatures,
     #[serde(skip)]
+    pub speech: SpeechFeatures,
+    #[serde(skip)]
     pub rules: UrlRules,
     /// `account/test` diz a conta sem depender da configuração.
     #[serde(skip)]
@@ -340,6 +344,7 @@ impl Provides {
             work_items: self.work_items.clone(),
             pulls: self.pulls.clone(),
             models: self.models.clone(),
+            speech: self.speech.clone(),
             rules: self.rules.clone().with_hosts(&hosts),
         }
     }
@@ -353,6 +358,9 @@ impl Provides {
 
 /// Lugares em que um provedor procura o modelo de pull request.
 const MAX_TEMPLATES: usize = 10;
+/// Modelos de reconhecimento de fala de um provedor, e o tamanho do id de um.
+const MAX_SPEECH_MODELS: usize = 30;
+const MAX_SPEECH_MODEL: usize = 100;
 /// Teto do rótulo da fonte de work items.
 pub const MAX_SOURCE_LABEL: usize = 40;
 
@@ -466,6 +474,7 @@ pub fn load_as(dir: &Path, folder: Option<&str>, is_known_scope: &dyn Fn(&str) -
             work_items: ItemFeatures::default(),
             pulls: PullFeatures::default(),
             models: ModelFeatures::default(),
+            speech: SpeechFeatures::default(),
             rules: UrlRules::default(),
             reports_account: false,
         }),
@@ -535,6 +544,17 @@ fn check_provides(id: &str, mut raw: RawProvides, official: bool) -> Result<Prov
     if !https(&raw.models.site) || !https(&raw.models.keys) {
         return Err("`provides.models` só aceita endereços https://".into());
     }
+    let models = &mut raw.speech.models;
+    if models.len() > MAX_SPEECH_MODELS {
+        return Err(format!("`provides.speech.models` aceita até {MAX_SPEECH_MODELS} modelos"));
+    }
+    for at in 0..models.len() {
+        let id = clean_line("provides.speech.models.id", &models[at].id, MAX_SPEECH_MODEL)?;
+        if models[..at].iter().any(|other| other.id == id) {
+            return Err("`provides.speech.models` tem dois modelos com o mesmo `id`".into());
+        }
+        models[at] = SpeechModel { label: clean_line("provides.speech.models.label", &models[at].label, MAX_SOURCE_LABEL)?, id };
+    }
     let rules = UrlRules { remotes: raw.remotes, links: raw.links, places: raw.places, creators: raw.creators, separate_numbers: raw.separate_numbers };
     if !official {
         rules.validate()?;
@@ -549,6 +569,7 @@ fn check_provides(id: &str, mut raw: RawProvides, official: bool) -> Result<Prov
         work_items: raw.work_items,
         pulls: raw.pulls,
         models: raw.models,
+        speech: raw.speech,
         rules,
         reports_account,
     })
@@ -1053,6 +1074,18 @@ actions = [{id="painel",label="Painel",location="screen",sidebar=true,badge=true
         assert!(ruim("labels.fr.item = \"Ticket\"").contains("fr"));
         assert!(ruim("labels.en.board = \"\"").contains("labels.en.board"));
         assert!(ruim(&format!("labels.pt.comment = \"{}\"", "x".repeat(MAX_SOURCE_LABEL + 1))).contains("labels.pt.comment"));
+    }
+
+    #[test]
+    fn modelos_de_fala_com_nome_e_sem_repetir() {
+        let com = |speech: &str| format!("{VALIDO}\n[provides]\nlabel = \"Whisper\"\ncapabilities = [\"speech\"]\n[provides.speech]\n{speech}");
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = plugin_dir(tmp.path(), "workflow", &com("streaming = true\nmodels = [{ id = \"v3\", label = \" Large v3 \" }]"));
+        let speech = load(&dir, &known).unwrap().provides.unwrap().speech;
+        assert_eq!(speech, SpeechFeatures { streaming: true, models: vec![SpeechModel { id: "v3".into(), label: "Large v3".into() }] });
+        assert!(erro(&com("models = [{ id = \"a\", label = \"A\" }, { id = \"a\", label = \"B\" }]")).contains("mesmo `id`"));
+        assert!(erro(&com("models = [{ id = \"\", label = \"A\" }]")).contains("models.id"));
+        assert!(erro(&com("url = \"x\"")).contains("url"));
     }
 
     #[test]

@@ -3,6 +3,7 @@ import { SurfaceColor } from "./SurfaceColor";
 import { Match } from "./SettingTools";
 import { UpdateChannel } from "./UpdateChannel";
 import { UpdateNow } from "./UpdateNow";
+import { VoiceModel } from "./VoiceModel";
 import { DetailOptions } from "../DetailOptions";
 import { createContext, use, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -749,4 +750,5 @@ export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> 
   cliFaces: CliFaces,
   companion: CompanionPicker,
   cliMascots: CliMascotsPicker,
+  voiceModel: VoiceModel,
 };

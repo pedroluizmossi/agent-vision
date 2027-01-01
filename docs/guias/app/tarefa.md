@@ -24,20 +24,34 @@ Pelo teclado, **Ctrl+Shift+Espaço** faz o mesmo na conversa em foco. Um toque c
 falar e soltar. A combinação muda em **Configurações → Atalhos**. **Esc** no campo descarta a gravação.
 
 A gravação começa no clique, mesmo com o reconhecimento ainda carregando: a prévia aparece em seguida, com o que você já disse.
+Se ele falhar no meio, o que a prévia já mostrava vai para o rascunho.
 Um pedido de permissão do agent no meio da fala não a interrompe. Sair da conversa descarta o ditado.
 
 O ditado para sozinho, e o texto vai para o rascunho, quando:
 
-- passa um minuto sem uma palavra nova;
+- passa um minuto sem uma palavra nova, ou sem fala quando o modelo não mostra prévia;
 - a janela é minimizada ou fica escondida;
 - o microfone é desconectado.
 
 Se o microfone não mandar som por 5 segundos, a prévia avisa que ele pode estar mudo.
 
+### Escolher o modelo
+
+**Modelo do ditado** diz quem reconhece a fala. Ele fica em **Configurações → Conversa** e, com um plugin de fala ligado, também na seta ao lado do
+microfone.
+
+- **Neste computador (TinyASR)** é o padrão. O áudio não sai da máquina.
+- Os outros modelos vêm de [plugins](../plugins.md). O áudio, o vocabulário e os nomes do projeto e da branch vão para o plugin, que pode mandá-los a um serviço
+  na internet, com a sua conta e o preço dele. Cada ditado vai até 10 minutos.
+
+Alguns plugins só mostram o texto quando você para. Se o plugin escolhido estiver desligado, o ditado diz o motivo, sem trocar de modelo sozinho.
+Para criar um, veja [Reconhecer a fala do ditado](../escrever-um-plugin.md#reconhecer-a-fala-do-ditado).
+
 ### Idioma, microfone e vocabulário
 
-- **Idioma do ditado** aceita português, inglês, espanhol e italiano. **Automático** escolhe um deles depois de ouvir cerca de
-  3 segundos de fala, e vale para o ditado inteiro. Em falas curtas, prefira escolher o idioma.
+- **Idioma do ditado** aceita português, inglês, espanhol e italiano. No TinyASR, **Automático** escolhe um deles
+  depois de ouvir cerca de 3 segundos de fala, e vale para o ditado inteiro: em falas curtas, prefira escolher o idioma. Num plugin, quem
+  descobre o idioma é o modelo dele.
 - A seta ao lado do microfone escolhe a entrada de áudio e guarda o **vocabulário do projeto**, um termo por linha. Para ensinar
   uma grafia, use `cargo toml = Cargo.toml`. O reconhecimento dá preferência a esses termos, ao nome do projeto e às palavras
   da branch. O texto final usa a grafia deles e a dos arquivos do projeto.

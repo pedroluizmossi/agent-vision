@@ -1,7 +1,7 @@
 # WebSocket
 
-O daemon tem um WebSocket para o barramento (`/api/ws`) e um por terminal
-ou serviço para a saída do processo. As rotas HTTP estão em [API REST](api-rest.md).
+O daemon tem um WebSocket para o barramento (`/api/ws`), um por terminal
+ou serviço para a saída do processo e um por [ditado](#ditado). As rotas HTTP estão em [API REST](api-rest.md).
 
 Todos passam pelas mesmas checagens de `Host` e `Origin` das rotas HTTP (ver
 [Segurança](../conceitos/seguranca.md)) e exigem o token mestre, de um destes jeitos:
@@ -15,7 +15,7 @@ Sem credencial, o upgrade responde `401`.
 
 Um [token com escopo](api-rest.md#escopos-dos-tokens) (`avt_...`) também abre o barramento, pelos mesmos
 dois jeitos, se tiver o escopo `events:read`; sem ele, o upgrade responde `403`. Os WebSockets dos
-terminais e dos serviços são só do token mestre. O barramento é ao vivo e perde o que acontece com o
+terminais, dos serviços e do ditado são só do token mestre. O barramento é ao vivo e perde o que acontece com o
 cliente desconectado (ver `resync` abaixo); para acompanhar tarefas sem perder nada, um sistema externo
 segue o feed durável `GET /api/changes` (ver [Automação](../guias/automacao.md)).
 
@@ -197,3 +197,22 @@ sequenceDiagram
     D-->>C: texto: {"type":"exit","code":0}
     D--xC: fecha
 ```
+
+## Ditado
+
+`GET /api/speech` (em `crates/daemon/src/routes/speech.rs`) leva a fala a um provedor com a capacidade [`speech`](provedores.md#fala), uma conexão por ditado.
+O TinyASR roda no app e não passa por aqui.
+
+1. O cliente abre com um texto: `{"provider": "transcricao", "model": "gpt-transcribe", "language": "pt", "project": "<id>", "branch": "main", "words": ["Cargo.toml"]}`.
+   Só `provider` é obrigatório.
+2. Manda o áudio em mensagens binárias: PCM de 16 bits, mono, 16 kHz, até 256 KB cada. Não precisa esperar o `ready`.
+3. Manda `{"type": "finish"}` quando a fala acaba. Fechar antes do `done` cancela o ditado.
+
+| Resposta | Quando |
+| --- | --- |
+| `{"type": "ready"}` | O provedor aceitou o ditado. |
+| `{"type": "partial", "text"}` | O texto até aqui, nos provedores com prévia. |
+| `{"type": "done", "text", "limit"}` | O texto final. `limit: true`: a gravação chegou aos 10 minutos e foi fechada pelo daemon. |
+| `{"type": "error", "message"}` | Não deu, com o motivo para o usuário. |
+
+O daemon fecha a conexão depois do `done` ou do `error`.

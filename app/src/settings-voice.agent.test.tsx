@@ -3,10 +3,11 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { VoiceInput } from "@/components/VoiceInput";
-import { api, type Project, type Task } from "@/api";
+import { api, type Project, type Provider, type Task } from "@/api";
 import { configureShortcuts, useShortcutDispatcher } from "@/lib/actions";
 import "@/lib/app-actions";
-import { parseUserSettings } from "@/lib/user-settings";
+import { UserSettingsContext } from "@/lib/settings-context";
+import { DEFAULT_SETTINGS, parseUserSettings } from "@/lib/user-settings";
 import { searchSettings } from "@/lib/settings-registry";
 import i18n from "@/lib/i18n";
 
@@ -14,6 +15,7 @@ beforeEach(() => {
   localStorage.clear();
   configureShortcuts({ keymap: {}, enabled: true });
   vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "providers").mockResolvedValue([]);
   vi.spyOn(api, "projectFileIndex").mockResolvedValue({ files: [], truncated: false });
   return void i18n.changeLanguage("pt-BR");
 });
@@ -77,11 +79,15 @@ function Conversation({ insert, boxed = true }: { insert: (text: string) => void
   );
 }
 
-function setup() {
+function setup(voiceModel = "") {
   const fake = devices();
   const insert = vi.fn();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const ui = (boxed: boolean) => <QueryClientProvider client={client}><Conversation insert={insert} boxed={boxed} /></QueryClientProvider>;
+  const ui = (boxed: boolean) => (
+    <QueryClientProvider client={client}>
+      <UserSettingsContext value={{ ...DEFAULT_SETTINGS, voiceModel }}><Conversation insert={insert} boxed={boxed} /></UserSettingsContext>
+    </QueryClientProvider>
+  );
   const view = render(ui(true));
   return { ...fake, insert, view, showBox: (boxed: boolean) => view.rerender(ui(boxed)) };
 }
@@ -246,4 +252,100 @@ test("esconder a janela para de gravar e mantém o que foi dito", async () => {
   expect(port.postMessage).toHaveBeenCalledWith("flush");
   await emit("done", "Guardado.");
   expect(insert).toHaveBeenCalledWith("Guardado.");
+});
+
+/** Um plugin ligado que reconhece fala, e o WebSocket do daemon. */
+function plugin(streaming: boolean) {
+  const provider = { id: "whisper", label: "Whisper", enabled: true, capabilities: ["speech"], speech: { streaming, models: [{ id: "large", label: "Large" }] } };
+  vi.spyOn(api, "providers").mockResolvedValue([provider as Provider]);
+  const sent: unknown[] = [];
+  const close = vi.fn();
+  let socket: { readyState: number; onopen: () => void; onclose: (() => void) | null; onmessage: (e: { data: string }) => void };
+  vi.stubGlobal("WebSocket", class {
+    static CONNECTING = 0;
+    static OPEN = 1;
+    readyState = 0;
+    onopen = () => {};
+    onclose = () => {};
+    onmessage = () => {};
+    send = (message: unknown) => sent.push(message);
+    close = close;
+    constructor() { socket = this; }
+  });
+  return {
+    sent, close,
+    open: () => act(async () => { socket.readyState = 1; socket.onopen(); }),
+    say: (message: object) => act(async () => socket.onmessage({ data: JSON.stringify(message) })),
+    drop: () => act(async () => socket.onclose?.()),
+  };
+}
+
+test("o modelo de um plugin recebe o pedido e o áudio em 16 bits, também o de antes de conectar", async () => {
+  const { sent, open, say, close } = plugin(true);
+  const { chunk, insert } = setup("whisper/large");
+  await start();
+  await chunk(new Float32Array([0, 1, -1]).buffer);
+  expect(sent).toEqual([]);
+  await open();
+  expect(JSON.parse(sent[0] as string)).toMatchObject({ provider: "whisper", model: "large", language: "pt", project: "p", branch: "fix/login-do-agent" });
+  expect([...new Int16Array(sent[1] as ArrayBuffer)]).toEqual([0, 32_767, -32_767]);
+  await say({ type: "ready" });
+  await say({ type: "partial", text: "abra o" });
+  expect(screen.getByRole("status").textContent).toBe("abra o");
+  fireEvent.click(finishButton());
+  await chunk(null);
+  expect(sent.at(-1)).toBe('{"type":"finish"}');
+  await say({ type: "done", text: "Abra o cargo toml.", limit: false });
+  expect(insert).toHaveBeenCalledExactlyOnceWith("Abra o Cargo.toml.");
+  expect(close).toHaveBeenCalled();
+});
+
+test("a falha do plugin mostra o motivo dele e guarda o que já foi ouvido", async () => {
+  const { open, say, drop } = plugin(true);
+  const { insert } = setup("whisper/large");
+  await start();
+  await open();
+  await say({ type: "error", message: "Whisper: a chave não vale" });
+  expect(screen.getByRole("alert").textContent).toBe("Whisper: a chave não vale");
+  expect(insert).not.toHaveBeenCalled();
+  await start();
+  await open();
+  await say({ type: "partial", text: "primeira parte" });
+  await drop();
+  expect(screen.getByRole("alert").textContent).toContain("O plugin parou de responder");
+  expect(insert).toHaveBeenCalledExactlyOnceWith("primeira parte");
+});
+
+test("sem prévia, quem ainda fala não é parado, e o ruído constante não conta como fala", async () => {
+  vi.useFakeTimers();
+  const { open, say } = plugin(false);
+  const { chunk, port } = setup("whisper/large");
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  await start();
+  await open();
+  await say({ type: "ready" });
+  expect(screen.getByRole("status").textContent).toBe("Ouvindo… O texto aparece quando você parar.");
+  const noise = () => new Float32Array(1600).fill(0.012).buffer;
+  await chunk(noise());
+  await act(() => vi.advanceTimersByTimeAsync(50_000));
+  await chunk(loud());
+  await act(() => vi.advanceTimersByTimeAsync(50_000));
+  await chunk(noise());
+  expect(port.postMessage).not.toHaveBeenCalled();
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  expect(port.postMessage).toHaveBeenCalledWith("flush");
+});
+
+test("o modelo se escolhe nas opções de voz, e a tela diz para onde vai a voz", async () => {
+  plugin(false);
+  setup("whisper/large");
+  fireEvent.click(await screen.findByRole("button", { name: "Opções de voz" }));
+  expect(await screen.findByText(/vão para o plugin Whisper/)).toBeTruthy();
+  expect(screen.getByRole("combobox", { name: "Modelo do ditado" }).textContent).toContain("Whisper · Large");
+});
+
+test("a preferência do modelo só guarda provedor e modelo", () => {
+  expect(parseUserSettings({}).voiceModel).toBe("");
+  expect(parseUserSettings({ voiceModel: "whisper/large-v3" }).voiceModel).toBe("whisper/large-v3");
+  expect(parseUserSettings({ voiceModel: "qualquer coisa" }).voiceModel).toBe("");
 });

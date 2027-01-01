@@ -2233,6 +2233,8 @@ export const api = {
   /** Ctrl+C num comando que ainda roda. */
   stopTaskCommand: (id: string, command: string) => request<void>(`/tasks/${id}/commands/${command}/stop`, { method: "POST" }),
   closeTerminal: (id: string) => request<void>(`/terminals/${id}/close`, { method: "POST" }),
+  /** Um ditado reconhecido por um plugin. */
+  speechWsUrl: () => `${wsBase()}/speech`,
   terminalWsUrl: (id: string) => `${wsBase()}/terminals/${id}/ws`,
   services: () => request<Service[]>("/services"),
   resourceUsage: () => request<ResourceUsage>("/usage"),

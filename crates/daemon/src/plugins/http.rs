@@ -8,6 +8,7 @@
 //!   outro método, só o 307 e o 308, que mandam repetir o pedido como ele é (um repositório renomeado no GitHub).
 //! - **Endereço interno** só vale para um host que o próprio usuário escreveu (um GitHub Enterprise na rede da empresa).
 //! - **`{"$file": "<id>"}`** no corpo vira o conteúdo do arquivo em base64 ([`super::files`]), sem passar pelo plugin.
+//! - **`form`** monta um `multipart/form-data`, o formato em que os serviços recebem arquivo ([`multipart`]). O `{"$file"}` vai inteiro, sem base64.
 //! - **401 com login guardado:** o login é resolvido de novo e o pedido repetido uma vez.
 
 use std::sync::Arc;
@@ -140,6 +141,8 @@ pub(crate) struct Request {
     #[serde(default)]
     pub json: Option<Value>,
     #[serde(default)]
+    pub form: Option<Map<String, Value>>,
+    #[serde(default)]
     pub save: bool,
 }
 
@@ -220,6 +223,43 @@ fn fill_files(value: &mut Value, files: &Files, plugin: &str) -> Result<(), RpcE
     }
 }
 
+/// O corpo `multipart/form-data` e o tipo dele. Cada campo é um texto, um número, um booleano, um arquivo do daemon
+/// (`{"$file": id, "name": "fala.wav", "type": "audio/wav"}`) ou uma lista deles.
+fn multipart(form: &Map<String, Value>, files: &Files, plugin: &str) -> Result<(Vec<u8>, HeaderValue), RpcError> {
+    let bad = |field: &str| RpcError::new(INVALID_PARAMS, format!("campo inválido em `form`: {}", super::logs_safe(field)));
+    // Nada aqui pode fechar as aspas nem abrir outra linha do cabeçalho.
+    let plain = |text: &str| !text.is_empty() && text.len() <= 200 && !text.contains(['"', '\\']) && !text.chars().any(char::is_control);
+    let boundary = format!("av-{}", uuid::Uuid::new_v4().simple());
+    let mut body = Vec::new();
+    // Uma lista é o mesmo campo repetido (`keywords[]`).
+    let fields = form.iter().flat_map(|(name, value)| match value {
+        Value::Array(list) => list.iter().map(|value| (name, value)).collect(),
+        value => vec![(name, value)],
+    });
+    for (name, value) in fields {
+        if !plain(name) {
+            return Err(bad(name));
+        }
+        body.extend_from_slice(format!("--{boundary}\r\ncontent-disposition: form-data; name=\"{name}\"").as_bytes());
+        match value {
+            Value::String(text) => body.extend_from_slice(format!("\r\n\r\n{text}").as_bytes()),
+            Value::Number(_) | Value::Bool(_) => body.extend_from_slice(format!("\r\n\r\n{value}").as_bytes()),
+            Value::Object(file) if file.keys().all(|key| matches!(key.as_str(), "$file" | "name" | "type")) => {
+                let text = |key: &str, fallback: &'static str| file.get(key).map_or(Some(fallback), Value::as_str).filter(|text| plain(text)).ok_or_else(|| bad(name));
+                let (filename, kind) = (text("name", "file")?, text("type", "application/octet-stream")?);
+                let bytes = file.get("$file").and_then(Value::as_str).and_then(|id| files.read(plugin, id)).ok_or_else(|| RpcError::new(INVALID_PARAMS, "arquivo desconhecido no formulário"))?;
+                body.extend_from_slice(format!("; filename=\"{filename}\"\r\ncontent-type: {kind}\r\n\r\n").as_bytes());
+                body.extend_from_slice(&bytes);
+            }
+            _ => return Err(bad(name)),
+        }
+        body.extend_from_slice(b"\r\n");
+    }
+    body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    let kind = HeaderValue::from_str(&format!("multipart/form-data; boundary={boundary}")).expect("só letras, dígitos e hífen");
+    Ok((body, kind))
+}
+
 /// Monta o pedido, já conferido, com a credencial.
 pub(crate) fn prepare(
     request: &Request,
@@ -238,8 +278,15 @@ pub(crate) fn prepare(
             _ => return Err(RpcError::new(INVALID_PARAMS, format!("cabeçalho não aceito: {}", super::logs_safe(&name)))),
         }
     }
-    let body = match &request.json {
-        Some(json) => {
+    let body = match (&request.json, &request.form) {
+        (Some(_), Some(_)) => return Err(RpcError::new(INVALID_PARAMS, "use `json` ou `form`, não os dois")),
+        (None, Some(form)) => {
+            let (body, kind) = multipart(form, files, plugin)?;
+            headers.retain(|(name, _)| name != reqwest::header::CONTENT_TYPE);
+            headers.push((reqwest::header::CONTENT_TYPE, kind));
+            Some(body)
+        }
+        (Some(json), None) => {
             let mut json = json.clone();
             fill_files(&mut json, files, plugin)?;
             if !headers.iter().any(|(name, _)| name == reqwest::header::CONTENT_TYPE) {
@@ -247,7 +294,7 @@ pub(crate) fn prepare(
             }
             Some(json.to_string().into_bytes())
         }
-        None => None,
+        (None, None) => None,
     };
     if let Some(credential) = credential {
         let bad = || RpcError::new(REFUSED, "credencial fora do formato");
@@ -392,6 +439,31 @@ mod tests {
         let body = |plugin: &str| prepare(&request, check(&request).unwrap(), None, false, &files, plugin).map(|c| String::from_utf8(c.body.unwrap()).unwrap());
         assert_eq!(body("github").unwrap(), r#"{"content":"b2k=","n":1}"#);
         assert!(body("outro").is_err());
+    }
+
+    #[test]
+    fn formulario_leva_o_arquivo_inteiro_e_nao_deixa_forjar_outro_campo() {
+        let files = Files::default();
+        let id = files.put("whisper", b"RIFF\x00\xff".to_vec());
+        let make = |form: Value, plugin: &str| {
+            let request = request(json!({ "method": "POST", "url": "https://api.x.com/", "headers": { "content-type": "text/plain" }, "form": form }));
+            prepare(&request, check(&request).unwrap(), None, false, &files, plugin)
+        };
+        let call = make(json!({ "model": "large", "temperature": 0, "file": { "$file": id, "name": "fala.wav", "type": "audio/wav" } }), "whisper").unwrap_or_else(|e| panic!("{}", e.message));
+        let [(_, kind)] = call.headers.as_slice() else { panic!("um content-type só") };
+        let boundary = kind.to_str().unwrap().strip_prefix("multipart/form-data; boundary=").unwrap();
+        let mut wanted = format!("--{boundary}\r\ncontent-disposition: form-data; name=\"model\"\r\n\r\nlarge\r\n--{boundary}\r\ncontent-disposition: form-data; name=\"temperature\"\r\n\r\n0\r\n--{boundary}\r\ncontent-disposition: form-data; name=\"file\"; filename=\"fala.wav\"\r\ncontent-type: audio/wav\r\n\r\n").into_bytes();
+        wanted.extend_from_slice(b"RIFF\x00\xff\r\n");
+        wanted.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+        assert_eq!(call.body.unwrap(), wanted);
+        let repeated = String::from_utf8(make(json!({ "k[]": ["a", "b"] }), "whisper").unwrap_or_else(|e| panic!("{}", e.message)).body.unwrap()).unwrap();
+        assert_eq!(repeated.matches("name=\"k[]\"").count(), 2);
+        assert!(make(json!({ "file": { "$file": id } }), "outro").is_err());
+        for form in [json!({ "a\"\r\nx": "1" }), json!({ "f": { "$file": id, "name": "a\"; x=\"b" } }), json!({ "f": { "$file": id, "type": "a\r\nb: c" } }), json!({ "f": [[1]] }), json!({ "f": null }), json!({ "f": { "$file": id, "outro": 1 } })] {
+            assert!(make(form.clone(), "whisper").is_err(), "{form}");
+        }
+        let both = request(json!({ "method": "POST", "url": "https://api.x.com/", "json": {}, "form": {} }));
+        assert!(prepare(&both, check(&both).unwrap(), None, false, &files, "whisper").is_err());
     }
 
     #[test]

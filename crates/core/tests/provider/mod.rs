@@ -40,6 +40,7 @@ fn official(text: &str) -> ProviderInfo {
         cli: None,
         work_items: provides["work_items"].clone().try_into().unwrap(),
         models: provides.get("models").cloned().map(|p| p.try_into().unwrap()).unwrap_or_default(),
+        speech: Default::default(),
         pulls: provides.get("pulls").cloned().map(|p| p.try_into().unwrap()).unwrap_or_default(),
         rules: provides.try_into::<UrlRules>().unwrap(),
     }
@@ -165,6 +166,7 @@ pub fn jira(work_items: ItemFeatures) -> ProviderInfo {
         cli: None,
         work_items,
         models: Default::default(),
+        speech: Default::default(),
         pulls: PullFeatures::default(),
         rules: UrlRules::default(),
     }

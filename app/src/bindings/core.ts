@@ -612,7 +612,7 @@ export type CandidateStatus = "new" | "same" | "updated" | "different";
 /**
  * O que um provedor sabe fazer. O reconhecimento de endereços não é uma capacidade: são as regras do manifesto.
  */
-export type Capability = "work_items" | "pulls" | "repo_status" | "links" | "git_auth" | "account" | "code_insights" | "models";
+export type Capability = "work_items" | "pulls" | "repo_status" | "links" | "git_auth" | "account" | "code_insights" | "models" | "speech";
 
 /**
  * De onde veio um chat ([`TaskSpec::chat`]). As conversas do usuário (o painel, a lateral, a tela de chat e as
@@ -2783,7 +2783,7 @@ official: boolean,
  * O assistente, no nível total, abre e atualiza sem o clique o pull request do que ele delegou. É a configuração
  * `auto_pulls` do plugin, e só um oficial a tem: um de fora sempre pede o clique.
  */
-auto_pulls: boolean, cli: ProviderCli | null, work_items: ItemFeatures, pulls: PullFeatures, models: ModelFeatures, rules: UrlRules, };
+auto_pulls: boolean, cli: ProviderCli | null, work_items: ItemFeatures, pulls: PullFeatures, models: ModelFeatures, speech: SpeechFeatures, rules: UrlRules, };
 
 /**
  * A CLI que guarda o login do serviço, quando o provedor usa uma.
@@ -3566,6 +3566,24 @@ hash: string, imported_at: string,
 blocked?: string | null, };
 
 export type SkillState = "missing" | "current" | "outdated" | "foreign";
+
+/**
+ * O reconhecimento de fala do provedor (`[provides.speech]`).
+ */
+export type SpeechFeatures = { 
+/**
+ * Atende `speech/start`, `speech/audio` e `speech/cancel`: o texto aparece enquanto o usuário fala.
+ */
+streaming: boolean, 
+/**
+ * Vazio: o provedor tem um só, e decide qual.
+ */
+models: Array<SpeechModel>, };
+
+/**
+ * Um modelo que o usuário pode escolher.
+ */
+export type SpeechModel = { id: string, label: string, };
 
 /**
  * Linha de stack trace que o app transforma em link: expressão regular (sintaxe do JavaScript, com

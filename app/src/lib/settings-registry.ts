@@ -429,6 +429,7 @@ export const SETTINGS: readonly SettingDef[] = [
   { id: "bots", kind: "panel", section: "work", topic: "bots", label: "botLinks.settings.title", description: "botLinks.settings.description" },
 
   onOff("voiceInput", { section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.voiceInput", description: "settings.voiceInputDescription" }),
+  { id: "voiceModel", kind: "custom", keys: ["voiceModel"], layout: "inline", section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.voiceModel", description: "settings.voiceModelDescription" },
   choice("voiceLanguage", ["pt", "en", "es", "it", "auto"], (v, t) => t(`voice.lang.${v}`), { section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.voiceLanguage", description: "settings.voiceLanguageDescription" }),
   onOff("voiceClean", { section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.voiceClean", description: "settings.voiceCleanDescription" }),
   choice("messageDuringTurn", MESSAGES_DURING_TURN, (v, t) => t(`settings.messageDuringTurn.${v}`), {

@@ -389,6 +389,80 @@ done"#;
     d.hosts.shutdown().await;
 }
 
+/// O ditado por um plugin de fora, do WebSocket do app ao serviço: a prévia durante a fala, e a gravação inteira no fim, num
+/// formulário que o plugin monta sem ver o áudio.
+#[tokio::test]
+async fn ditado_por_um_plugin_mostra_a_previa_e_manda_a_gravacao_ao_servico() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
+    if !sandbox_ready() { return; }
+    let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = sent.clone();
+    let http: crate::plugins::http::Sender = Arc::new(move |call| {
+        seen.lock().unwrap().push(call.body.unwrap_or_default());
+        Box::pin(async { Ok(crate::plugins::http::Answer { status: 200, body: b"abra_o_cargo".to_vec(), ..Default::default() }) })
+    });
+    let d = Daemon::new(HostOptions { timings: fast(), http, ..HostOptions::default() });
+    let script = r#"
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed 's/.*"id":\([0-9][0-9]*\).*/\1/');
+  file=$(printf '%s' "$line" | sed 's/.*"file":"\([0-9a-f]*\)".*/\1/');
+  case "$line" in
+    *'"speech/audio"'*) echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"text\":\"abra\"}}" ;;
+    *'"speech/finish"'*) last=$id;
+      echo "{\"jsonrpc\":\"2.0\",\"id\":900,\"method\":\"http/request\",\"params\":{\"method\":\"POST\",\"url\":\"https://api.fala.com/v1\",\"form\":{\"file\":{\"\$file\":\"$file\",\"name\":\"fala.wav\"}}}}" ;;
+    *abra_o_cargo*) echo "{\"jsonrpc\":\"2.0\",\"id\":$last,\"result\":{\"text\":\"abra o Cargo.toml\"}}" ;;
+    *'"shutdown"'*) exit ;;
+    *) echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{}}" ;;
+  esac;
+done"#;
+    let manifest = manifesto_sh("fala", &script.lines().map(str::trim).collect::<Vec<_>>().join(" ")) + r#"
+[provides]
+label = "Fala"
+capabilities = ["speech"]
+[provides.speech]
+streaming = true
+models = [{ id = "grande", label = "Grande" }]
+"#;
+    d.install("fala", &manifest, None);
+    d.enable("fala").await;
+    let (code, value) = d.call(Method::PUT, "/api/plugins/fala/extensions", Some(json!({ "http": [{ "host": "api.fala.com" }] }))).await;
+    assert_eq!(code, 200, "{value}");
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}/api/speech", listener.local_addr().unwrap());
+    let app = d.app.clone();
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let open = async |model: &str| {
+        let mut request = url.as_str().into_client_request().unwrap();
+        request.headers_mut().insert(header::HOST, "127.0.0.1:7317".parse().unwrap());
+        request.headers_mut().insert(header::AUTHORIZATION, format!("Bearer {TEST_TOKEN}").parse().unwrap());
+        let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+        let project = d.manager.projects().unwrap()[0].id;
+        socket.send(Message::text(json!({ "provider": "fala", "model": model, "language": "pt", "project": project }).to_string())).await.unwrap();
+        socket
+    };
+    let refused = open("pequeno").await.next().await.unwrap().unwrap();
+    assert!(refused.to_text().unwrap().contains("não oferece mais o modelo"), "{refused}");
+
+    let mut socket = open("grande").await;
+    let second = vec![7u8; av_core::providers::speech::SECOND];
+    socket.send(Message::binary(second.clone())).await.unwrap();
+    let mut heard = Vec::new();
+    while let Some(Ok(message)) = tokio::time::timeout(Duration::from_secs(20), socket.next()).await.expect("o ditado parou") {
+        let Ok(reply) = serde_json::from_str::<Value>(message.to_text().unwrap_or_default()) else { continue };
+        if reply["type"] == "partial" {
+            socket.send(Message::text(r#"{"type":"finish"}"#)).await.unwrap();
+        }
+        heard.push(reply);
+    }
+    assert_eq!(heard, [json!({ "type": "ready" }), json!({ "type": "partial", "text": "abra" }), json!({ "type": "done", "text": "abra o Cargo.toml", "limit": false })]);
+    d.hosts.shutdown().await;
+    let sent = sent.lock().unwrap();
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].windows(second.len()).any(|part| part == second), "a gravação não chegou inteira");
+}
+
 /// Um provedor de fora, com repositório: preso a um projeto só recebe o dele; desligado, continua na lista para os vínculos
 /// salvos abrirem e saírem.
 #[tokio::test]

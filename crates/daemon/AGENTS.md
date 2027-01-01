@@ -77,6 +77,7 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
 - `task_pulls.rs` (ADR 0038): vigia dos pull requests das tarefas (`AV_TASK_PR_WATCH_SECS`); só consulta.
 - `presence.rs` (ADR 0107): se alguém olha o app e o compasso das vigias. **Vigia nova que só alimenta a tela usa `Pace`**; a que alguém espera, não.
 - `routes/code.rs` (+ `av_core::providers::code`): visão do código de um projeto (capacidade `code_insights`).
+- `routes/speech.rs` (+ `av_core::providers::speech`, ADR 0117): o ditado reconhecido por um plugin (capacidade `speech`). O áudio fica só em memória.
 - `work_watch.rs` (+ `av_core::work_watch`): vigia dos work items (`AV_WORK_WATCH_SECS`); **tudo só em memória**.
 - `bots.rs` + `routes/bots.rs` (ADR 0034): recebem os gatilhos e expõem o cadastro de bots e vínculos (`AV_BOT_PR_WATCH_SECS`). Rotas só do token mestre.
 - `scheduler.rs` + `routes/schedules.rs` (ADR 0034): relógio dos agendamentos (a cada 15 s, `AV_SCHEDULES`). `routes/avatars.rs`: envio e leitura de avatares, só do token mestre.

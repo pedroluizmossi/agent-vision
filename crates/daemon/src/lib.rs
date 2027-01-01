@@ -729,6 +729,7 @@ pub(crate) fn router_parts(
         .merge(routes::services::routes())
         .merge(routes::assistant::routes())
         .merge(routes::ws::routes())
+        .merge(routes::speech::routes())
         .merge(routes::jobs::routes())
         .merge(routes::mcp_apps::routes())
         .merge(routes::panels::routes())

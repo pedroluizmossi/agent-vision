@@ -12,9 +12,10 @@ import { useActionKeysLabel } from "@/components/ActionKeys";
 import { TOOL_BUTTON } from "@/components/ComposerParts";
 import { useFolderGit } from "@/components/DetailSections";
 import { usePersistentState } from "@/hooks/use-persistent-state";
+import { useVoiceModels } from "@/hooks/use-voice-models";
 import { useActionHandler } from "@/lib/actions";
 import { cx } from "@/lib/cx";
-import { useUserSettings } from "@/lib/settings-context";
+import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { activeCapture, capture, type Failure, type Phase, type Session } from "@/lib/voice/capture";
 import { normalizeVoice, voiceContext } from "@/lib/voice/text";
 
@@ -35,12 +36,14 @@ export function VoiceInput({ task, project, insert, buttons }: {
   buttons: HTMLElement | null;
 }) {
   const { t } = useTranslation();
-  const { voiceLanguage, voiceClean } = useUserSettings();
+  const { voiceLanguage, voiceClean, voiceModel } = useUserSettings();
+  const { model } = useVoiceModels(voiceModel);
+  const previews = !voiceModel || !!model?.streaming;
   const { git } = useFolderGit(task.cwd, task.worktree ?? null);
   const [phase, setPhase] = useState<Phase>("start");
   const [ready, setReady] = useState(false);
   const [muted, setMuted] = useState(false);
-  const [failure, setFailure] = useState<Failure>();
+  const [failure, setFailure] = useState<{ reason: Failure; detail?: string }>();
   const [preview, setPreview] = useState("");
   const [seconds, setSeconds] = useState(0);
   const [levels, setLevels] = useState<number[]>([]);
@@ -100,17 +103,19 @@ export function VoiceInput({ task, project, insert, buttons }: {
     let files: string[] = [];
     if (project) void api.projectFileIndex(project.id).then(index => { files = index.files ?? []; }).catch(() => {});
     active.current = capture({
-      device, language: voiceLanguage, context: voiceContext(place), phase: setPhase, muted: setMuted, partial: setPreview,
+      device, previews, phase: setPhase,
+      speech: { model: voiceModel, language: voiceLanguage, context: voiceContext(place), project: project?.id, branch: place.branch },
+      muted: setMuted, partial: setPreview,
       ready: () => setReady(true),
       level: value => setLevels(history => [...history.slice(1 - BARS), value]),
       result: text => {
         const value = normalizeVoice(text, { ...place, files }, voiceClean);
         if (value) current.current.insert(value);
       },
-      end: reason => {
+      end: (reason, detail) => {
         active.current = null;
         setPhase("start");
-        setFailure(reason);
+        setFailure(reason && { reason, detail });
       },
     });
   }
@@ -143,10 +148,10 @@ export function VoiceInput({ task, project, insert, buttons }: {
   const label = busy ? t("voice.stop") : language;
   const status = phase === "permission" || phase === "finishing" ? t(`voice.${phase}`)
     : muted ? t("voice.muted")
-    : preview.slice(-220) || t(ready ? "voice.listen" : "voice.loading");
+    : preview.slice(-220) || t(!ready ? "voice.loading" : previews ? "voice.listen" : "voice.listenOnly");
   return (
     <div ref={root} className="grid gap-2 empty:hidden">
-      {failure && <div role="alert" className="border-line bg-bg rounded-lg border p-3 text-xs">{t(`voice.${failure}`)}</div>}
+      {failure && <div role="alert" className="border-line bg-bg rounded-lg border p-3 text-xs">{failure.detail ?? t(failure.reason === "error" && voiceModel ? "voice.errorPlugin" : `voice.${failure.reason}`)}</div>}
       {busy && (
         <div className="border-line bg-bg grid gap-2 rounded-lg border p-3 text-xs">
           <div role="status" className={cx("max-h-20 overflow-auto text-sm break-words", muted && recording && "text-failed")}>{status}</div>
@@ -171,7 +176,7 @@ export function VoiceInput({ task, project, insert, buttons }: {
       )}
       {buttons && createPortal(
         <>
-          <Button type="button" className={cx(TOOL_BUTTON, busy && "text-failed!")} aria-pressed={busy} aria-label={label} title={[label, keys && `(${keys})`].filter(Boolean).join(" ")}
+          <Button type="button" className={cx(TOOL_BUTTON, busy && "text-failed!")} aria-pressed={busy} aria-label={label} title={[label, model && `· ${model.label}`, keys && `(${keys})`].filter(Boolean).join(" ")}
             onClick={() => (active.current ? active.current.finish() : start())}>
             <MicIcon aria-hidden className="size-4" />
           </Button>
@@ -206,6 +211,7 @@ function VoiceOptions({ device, setDevice, words, setWords, keys }: {
       </PopoverTrigger>
       <PopoverContent align="start" className="grid w-80 gap-3">
         <PopoverTitle className="text-sm font-semibold">{t("voice.options")}</PopoverTitle>
+        <VoiceModel />
         <Field>
           <FieldLabel>{t("voice.mic")}</FieldLabel>
           <Select value={items.some(({ value }) => value === device) ? device : ""} items={items} onValueChange={(value) => typeof value === "string" && setDevice(value)}>
@@ -221,5 +227,24 @@ function VoiceOptions({ device, setDevice, words, setWords, keys }: {
         {keys && <p className="text-muted-fg text-xs">{t("voice.hold", { keys })}</p>}
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** O modelo do ditado. Só aparece com mais de um para escolher, ou com o escolhido fora do ar. */
+function VoiceModel() {
+  const { t } = useTranslation();
+  const { voiceModel } = useUserSettings();
+  const update = useUpdateUserSettings();
+  const { items, hint } = useVoiceModels(voiceModel);
+  if (items.length < 2) return null;
+  return (
+    <Field>
+      <FieldLabel>{t("settings.voiceModel")}</FieldLabel>
+      <Select value={voiceModel} items={items} onValueChange={(value) => typeof value === "string" && update({ voiceModel: value })}>
+        <SelectTrigger aria-label={t("settings.voiceModel")} className="w-full justify-between"><SelectValue className="min-w-0 truncate" /></SelectTrigger>
+        <SelectContent>{items.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+      </Select>
+      {voiceModel && <FieldDescription>{hint}</FieldDescription>}
+    </Field>
   );
 }

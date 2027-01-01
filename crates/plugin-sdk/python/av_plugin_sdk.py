@@ -202,13 +202,16 @@ class Context:
         event = {"trigger": trigger, "key": key, "title": title, "url": url, "body": body, "project_id": project_id}
         return self._request("triggers/fire", {k: v for k, v in event.items() if v is not None})["fired"]
 
-    def http(self, method, url, headers=None, json=None, save=False):
+    def http(self, method, url, headers=None, json=None, save=False, form=None):
         """Um pedido HTTPS a um domínio liberado em ``http`` (Acessos e extensões). A credencial é posta pelo daemon, e o
-        plugin não a vê. ``json``: o corpo; um ``{"$file": id}`` vira o conteúdo do arquivo em base64. ``save``: a resposta
-        fica num arquivo do daemon. Devolve ``{"status": ..., "text": ..., "file": ...}``."""
+        plugin não a vê. ``json``: o corpo; um ``{"$file": id}`` vira o conteúdo do arquivo em base64. ``form``: os
+        campos de um formulário com arquivo, no lugar de ``json``; um arquivo do daemon é ``{"$file": id, "name": "fala.wav",
+        "type": "audio/wav"}``. ``save``: a resposta fica num arquivo do daemon. Devolve ``{"status": ..., "text": ..., "file": ...}``."""
         params = {"method": method, "url": url, "headers": headers or {}, "save": save}
         if json is not None:
             params["json"] = json
+        if form is not None:
+            params["form"] = form
         return self._request("http/request", params)
 
     def _request(self, method, params):

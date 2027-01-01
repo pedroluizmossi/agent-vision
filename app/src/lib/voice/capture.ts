@@ -1,19 +1,22 @@
-import type { UserSettings } from "@/lib/user-settings";
-import type { VoiceContext, WorkerOptions } from "./tinyasr.worker";
+import { openRecognizer, type Heard, type Recognizer, type SpeechOptions } from "./recognizer";
 
 /** `start`: parado. O microfone grava desde o clique; o modelo carrega em paralelo (`ready`). */
 export type Phase = "start" | "permission" | "recording" | "finishing";
-export type Failure = "error" | "microphone" | "empty" | "silence";
+export type Failure = "error" | "microphone" | "empty" | "silence" | "limit";
 
 /** Sem palavra nova por este tempo, o ditado foi esquecido: para e guarda o que já ouviu. */
 const FORGOTTEN_MS = 60_000;
 /** Blocos de 100 ms em zero absoluto até avisar que o microfone está mudo. Um ambiente quieto ainda tem ruído. */
 const DEAD_CHUNKS = 50;
 const ZERO = 1 / 32_768;
+/** Sem prévia, fala é o que passa bem do som de fundo: 10 dB de potência. O fundo acompanha o ambiente aos poucos. */
+const ABOVE_NOISE = 10;
+const NOISE_RISE = 1.01;
 
 interface Capture {
-  language: UserSettings["voiceLanguage"];
-  context: VoiceContext;
+  speech: SpeechOptions;
+  /** O reconhecedor mostra o texto durante a fala. */
+  previews: boolean;
   device: string;
   phase: (value: Phase) => void;
   /** O modelo carregou, e a prévia já acompanha a fala. */
@@ -22,7 +25,8 @@ interface Capture {
   muted: (value: boolean) => void;
   partial: (value: string) => void;
   result: (text: string) => void;
-  end: (reason?: Failure) => void;
+  /** `detail`: o que o reconhecedor disse da falha. */
+  end: (reason?: Failure, detail?: string) => void;
 }
 
 export interface Session {
@@ -47,7 +51,7 @@ async function openMicrophone(device: string) {
 
 export function capture(ui: Capture): Session | null {
   if (current) return null;
-  let worker: Worker | undefined;
+  let recognizer: Recognizer | undefined;
   let context: AudioContext | undefined;
   let stream: MediaStream | undefined;
   let node: AudioWorkletNode | undefined;
@@ -57,6 +61,7 @@ export function capture(ui: Capture): Session | null {
   let stopped: Failure | undefined;
   let heard = "";
   let dead = 0;
+  let noise = Infinity;
 
   function release() {
     clearTimeout(forgotten);
@@ -64,13 +69,13 @@ export function capture(ui: Capture): Session | null {
     stream = undefined;
     if (context && context.state !== "closed") void context.close();
   }
-  function cancel(reason?: Failure) {
+  function cancel(reason?: Failure, detail?: string) {
     if (closed) return;
     closed = true;
     if (current === session) current = null;
     release();
-    worker?.terminate();
-    ui.end(reason);
+    recognizer?.close();
+    ui.end(reason, detail);
   }
   /** Para de gravar e espera o texto. O que o modelo ainda não leu está na fila dele. */
   function finish(reason?: Failure) {
@@ -95,8 +100,29 @@ export function capture(ui: Capture): Session | null {
     ui.level(Math.min(1, 1.5 * Math.sqrt(Math.sqrt(power / (samples.length || 1)))));
     dead = peak > ZERO ? 0 : dead + 1;
     if (dead === 0 || dead === DEAD_CHUNKS) ui.muted(dead > 0);
+    noise = Math.min(noise * NOISE_RISE, power);
+    if (!ui.previews && forgotten && power > noise * ABOVE_NOISE) listening();
   }
-  async function listen(audio: AudioContext, recognizer: Worker) {
+  function heed(said: Heard) {
+    if (closed) return;
+    switch (said.type) {
+      case "ready":
+        listening();
+        return ui.ready();
+      case "error":
+        // O que a prévia já mostrava não se perde com a falha.
+        if (heard) ui.result(heard);
+        return cancel("error", said.message);
+      case "partial":
+        if (said.text !== heard) listening();
+        heard = said.text;
+        return ui.partial(said.text);
+      case "done":
+        if (said.text) ui.result(said.text);
+        cancel(stopped ?? (said.limit ? "limit" : said.text ? undefined : "empty"));
+    }
+  }
+  async function listen(audio: AudioContext, to: Recognizer) {
     ui.phase("permission");
     try {
       const [opened] = await Promise.all([
@@ -115,7 +141,7 @@ export function capture(ui: Capture): Session | null {
         if (closed) return;
         if (pcm === null) release();
         else hear(new Float32Array(pcm));
-        recognizer.postMessage(pcm, pcm ? [pcm] : []);
+        to.send(pcm);
       };
       audio.createMediaStreamSource(opened).connect(node).connect(audio.destination);
       await audio.resume();
@@ -129,26 +155,8 @@ export function capture(ui: Capture): Session | null {
   current = session;
   try {
     context = new AudioContext({ sampleRate: 16000 });
-    worker = new Worker(new URL("./tinyasr.worker.ts", import.meta.url), { type: "module" });
-    worker.onerror = () => cancel("error");
-    worker.onmessage = ({ data }) => {
-      if (closed) return;
-      switch (data.type) {
-        case "ready":
-          listening();
-          return ui.ready();
-        case "error": return cancel("error");
-        case "partial":
-          if (data.text !== heard) listening();
-          heard = data.text;
-          return ui.partial(data.text);
-        case "done":
-          if (data.text) ui.result(data.text);
-          cancel(stopped ?? (data.text ? undefined : "empty"));
-      }
-    };
-    worker.postMessage({ language: ui.language, context: ui.context } satisfies WorkerOptions);
-    void listen(context, worker);
+    recognizer = openRecognizer(ui.speech, heed);
+    void listen(context, recognizer);
   } catch {
     cancel("error");
     return null;

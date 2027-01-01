@@ -101,6 +101,7 @@ fn capability_text(name: &str) -> &str {
         "code_insights" => "análise do código",
         "account" => "teste de conexão",
         "models" => "benchmarks e preços de modelos",
+        "speech" => "reconhecimento de fala",
         other => other,
     }
 }
