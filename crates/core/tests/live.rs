@@ -16,7 +16,7 @@
 //! `retirar` faz a CLI desistir do pedido (como um hook que respondeu antes), o `interrupt` também, e `cai` derruba o
 //! processo.
 //!
-//! A resposta é `feito`; com `duvida`, termina numa pergunta, e com `relata`, conta o que achou.
+//! A resposta é `feito`; com `sem-cota`, o turno acaba com o erro de limite de uso; com `duvida`, termina numa pergunta, e com `relata`, conta o que achou.
 //!
 //! "Enviar agora" (ADR 0030): a mensagem que chega com um turno no meio fica pendente (`queued`); o `interrupt` com
 //! `send_now` a põe no turno em andamento, que acaba com um `result` listando as duas. Sem ele, ela abre o turno
@@ -198,7 +198,9 @@ turn() {
   else
     said=feito
     case "$2" in *duvida*) said="Pergunta: qual porta eu uso?" ;; *relata*) said="achei três falhas" ;; esac
-    say '{"type":"result","subtype":"success","is_error":false,"result":"'"$said"'","terminal_reason":"completed","queued_turn_count":0,"user_message_uuids":["'"$u"'"],"total_cost_usd":0.01}'
+    ok='"subtype":"success","is_error":false'
+    case "$2" in *sem-cota*) ok='"subtype":"error_during_execution","is_error":true'; said="You've hit your usage limit" ;; esac
+    say '{"type":"result",'"$ok"',"result":"'"$said"'","terminal_reason":"completed","queued_turn_count":0,"user_message_uuids":["'"$u"'"],"total_cost_usd":0.01}'
     say '{"type":"command_lifecycle","command_uuid":"'"$u"'","state":"completed"}'
   fi
   case "$2" in *rajada*) spontaneous "o teste acabou" "logo depois" ;; esac
@@ -522,6 +524,25 @@ async fn segundo_plano_assenta_uma_vez_e_entrega_uma_vez_ao_pai() {
     assert_eq!(s.mgr.deliveries(parent).unwrap().len(), 1, "uma entrega ao pai");
     s.mark("go");
     s.settled(parent).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_falha_da_resposta_aparece_antes_de_o_segundo_plano_acabar() {
+    let s = Live::new(limits(4));
+    let id = s.submit("segundo-plano sem-cota");
+    let waiting = until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+    assert_eq!((waiting.status, waiting.failure), (TaskStatus::Running, Some(av_core::model::FailureKind::RateLimit)));
+    // O turno que a CLI abre com o fim do comando deu certo: a falha de antes não fica.
+    s.mark("bg-done");
+    let done = s.settled(id).await;
+    assert_eq!((done.status, done.failure), (TaskStatus::Completed, None));
+
+    let s = Live::new(limits(4));
+    let id = s.submit("segundo-plano sem-cota");
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+    s.mgr.stop_background(id, "bg1").await.unwrap();
+    let done = s.settled(id).await;
+    assert_eq!((done.status, done.failure), (TaskStatus::Failed, Some(av_core::model::FailureKind::RateLimit)));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

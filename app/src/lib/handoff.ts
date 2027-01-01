@@ -1,11 +1,27 @@
 import { useSyncExternalStore } from "react";
-import type { AgentKind } from "@/api";
+import { isIdle, type AgentKind, type Task } from "@/api";
 
 /**
  * Pedido de "Continuar com outro agent" (ADR 0049): a sessão de uma CLI segue numa outra. Quem pede (o menu da
  * sessão, o da tarefa, o aviso de falha) só chama `openHandoff`; o `SessionActionHost` mostra o diálogo.
  */
-export type HandoffRequest = { agent: AgentKind; sessionId: string; cwd: string };
+export type HandoffRequest = { agent: AgentKind; sessionId: string; cwd: string; /** A conversa deixou algo em segundo plano, que não para com a troca. */ background?: boolean };
+
+type Moving = Pick<Task, "status" | "waiting" | "session_id" | "worktree">;
+
+/** O turno acabou, e a conversa só está de pé pelo que o agent deixou em segundo plano. */
+export const onlyBackground = (task: Pick<Task, "status" | "waiting">) => task.status === "running" && task.waiting === "background";
+
+/** Por que a conversa não pode seguir com outro agent agora; `null`: pode. A outra CLI lê a sessão, e a de uma worktree não sai dela. */
+export function handoffBlock(task: Moving): "working" | "session" | "worktree" | null {
+  if (task.worktree) return "worktree";
+  if (!isIdle(task.status) && !onlyBackground(task)) return "working";
+  return task.session_id ? null : "session";
+}
+
+/** O pedido de troca de uma tarefa em que `handoffBlock` deixa. */
+export const handoffOf = (task: Moving & Pick<Task, "agent" | "cwd">): HandoffRequest =>
+  ({ agent: task.agent, sessionId: task.session_id!, cwd: task.cwd, background: onlyBackground(task) });
 
 let current: HandoffRequest | undefined;
 const listeners = new Set<() => void>();

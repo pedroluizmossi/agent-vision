@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
-import { ArrowUpIcon, AtSignIcon, ChevronDownIcon, ChevronRightIcon, FileTextIcon, PaperclipIcon, PlusIcon, SlashIcon, XIcon } from "lucide-react";
+import { ArrowRightLeftIcon, ArrowUpIcon, AtSignIcon, ChevronDownIcon, ChevronRightIcon, FileTextIcon, PaperclipIcon, PlusIcon, SlashIcon, XIcon } from "lucide-react";
 import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Button } from "@ui-sdk/react/button";
 import {
@@ -502,7 +502,7 @@ export interface TurnBase {
  * `others` traz os outros agents, cada um num submenu: escolher um modelo ali troca também o agent
  * (`onAgentChange`). Os catálogos são adiantados: o do agent no mouse ou foco, os outros com o menu aberto.
  */
-export function TurnOptionsButton({ agent, account, base, options, setOptions, onOpen, others = [], onAgentChange, effortOnly = false, line = false, field }: {
+export function TurnOptionsButton({ agent, account, base, options, setOptions, onOpen, others = [], onAgentChange, effortOnly = false, line = false, field, handoff }: {
   agent: AgentKind | null;
   /** Conta do Claude Code de quem é o catálogo; sem ela, a principal. */
   account?: string | null;
@@ -518,6 +518,8 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
   line?: boolean;
   /** Num formulário, e não no campo de mensagem: o nome do campo. O botão ganha a forma de campo e mostra a CLI. */
   field?: string;
+  /** A conversa que já começou segue com outra CLI numa conversa nova; `blocked`: por que não agora. */
+  handoff?: { run: () => void; blocked: string | null };
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -655,6 +657,14 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
             </MenuRadioGroup>
           </MenuSubContent>
         </MenuSub>}
+        {handoff && <MenuSeparator />}
+        {handoff && <MenuItem value="handoff" disabled={handoff.blocked != null} onSelect={handoff.run}>
+          <ArrowRightLeftIcon aria-hidden className="size-4 shrink-0" />
+          <span className="flex min-w-0 flex-col">
+            {t("session.handoff")}
+            {handoff.blocked && <span className="text-muted-fg max-w-64 text-xs whitespace-normal">{handoff.blocked}</span>}
+          </span>
+        </MenuItem>}
         {!field && <MenuSeparator />}
         {!field && <p className="text-muted-fg px-2 py-1 text-xs">{t("task.composer.optionsHint")}</p>}
       </MenuContent>

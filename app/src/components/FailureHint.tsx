@@ -4,18 +4,20 @@ import { AlertTriangleIcon, XIcon } from "lucide-react";
 import type { Task } from "@/api";
 import { useCancelLimitResume } from "@/lib/daemon";
 import { dayMonth, shortTime } from "@/lib/format";
+import { onlyBackground } from "@/lib/handoff";
 import { remediesOf } from "@/lib/remedies";
 import { CopyButton } from "./CopyButton";
 import { FailureActions, useTaskLogin } from "./FailureActions";
 
 const isToday = (at: string) => new Date(at).toDateString() === new Date().toDateString();
 
-/** Numa tarefa que falhou por um motivo reconhecido (limite, login, rede, contexto), diz o que fazer. */
+/** Numa tarefa que falhou, ou cuja resposta falhou com algo ainda em segundo plano, por um motivo reconhecido (limite, login, rede, contexto), diz o que fazer. */
 export function FailureHint({ task }: { task: Task }) {
   const { t } = useTranslation();
   const login = useTaskLogin(task);
   const cancel = useCancelLimitResume();
-  if (task.status !== "failed" || !task.failure) return null;
+  const held = onlyBackground(task);
+  if ((task.status !== "failed" && !held) || !task.failure) return null;
   // A conversa parada no limite que vai continuar sozinha diz quando, no lugar do conserto.
   const back = task.limit_resume;
   return (
@@ -26,6 +28,7 @@ export function FailureHint({ task }: { task: Task }) {
         {back
           ? t(isToday(back.at) ? "limitResume.at" : "limitResume.on", { date: dayMonth(back.at), time: shortTime(back.at) })
           : t(`failure.${task.failure}.hint`)}
+        {held && <span className="text-muted-fg block text-xs">{t("failure.background")}</span>}
         {cancel.isError && <span role="alert" className="text-failed block text-xs">{cancel.error.message}</span>}
         {remediesOf(task).includes("login") && (
           <span className="mt-1 flex min-w-0 items-center gap-1">

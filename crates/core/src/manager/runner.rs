@@ -754,8 +754,8 @@ impl Runner {
         }
         self.task.exit_code = exit_code;
         self.task.finished_at = Some(Utc::now());
+        self.task.failure = if status == TaskStatus::Failed { self.failure_kind() } else { None };
         if status == TaskStatus::Failed {
-            self.task.failure = self.failure_kind();
             self.log_failure(None);
         }
         self.mark_branch();
@@ -1625,6 +1625,13 @@ impl Runner {
         if lt.ending.is_none() {
             // A mensagem da fila abre uma resposta nova daqui, como no começo de um turno.
             self.mark_branch();
+            // A tarefa só assenta com o fim do comando, e quem espera precisa saber já que a resposta falhou e por quê.
+            let failed = matches!(lt.last, Some((true, stop)) if stop != Some(crate::model::StopReason::Aborted));
+            let failure = if failed { self.failure_kind() } else { None };
+            if self.task.failure != failure {
+                self.task.failure = failure;
+                self.save();
+            }
             self.set_waiting(Some(WaitReason::Background));
             let secs = self.mgr.limits().live_background_secs;
             lt.bg_deadline.get_or_insert_with(|| tokio::time::Instant::now() + Duration::from_secs(secs));
@@ -2422,6 +2429,10 @@ impl Runner {
 
     fn set_waiting(&mut self, reason: Option<WaitReason>) {
         if self.task.waiting != reason {
+            // A falha da resposta anterior vale até o agent voltar a trabalhar.
+            if self.task.waiting == Some(WaitReason::Background) {
+                self.task.failure = None;
+            }
             self.task.waiting = reason;
             self.save();
         }

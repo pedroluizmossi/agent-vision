@@ -671,6 +671,8 @@ de uso, login, rede, contexto ou tempo máximo). A tela da tarefa explica e ofer
 | contexto acabou | **Nova tarefa com resumo** |
 | tempo máximo | **Editar e reenviar** (reenviar igual repetiria o mesmo limite) |
 
+Se a resposta falhou e um comando em segundo plano ainda segura a conversa, o aviso já aparece, sem **Reenviar**: a tarefa só termina com o fim do comando.
+
 A causa também aparece no cartão do quadro, na lateral, na tela Tarefas, na comparação, na notificação, no webhook e na CLI (`av ps`,
 `av show`, `av wait`). **Sua atenção**, no Início, e [**Aguardando você**](README.md#aguardando-você) trazem os mesmos botões, e o
 `av doctor` lista as falhas sem reenvio com o que resolve cada uma.

@@ -29,8 +29,10 @@ type Target = "chat" | "task";
  * com", a mesma CLI retoma a sessão; outra recebe o histórico dela como contexto (ADR 0049). `handoff` abre já
  * numa outra CLI instalada.
  */
-export function ContinueSessionDialog({ agent, sessionId, cwd, onDismiss, handoff = false }: {
+export function ContinueSessionDialog({ agent, sessionId, cwd, onDismiss, handoff = false, background = false }: {
   onDismiss?: () => void; agent: AgentKind; sessionId: string; cwd: string; handoff?: boolean;
+  /** A conversa de origem deixou algo em segundo plano, que segue rodando. */
+  background?: boolean;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -129,6 +131,7 @@ export function ContinueSessionDialog({ agent, sessionId, cwd, onDismiss, handof
               ? <FieldError match>{error || t("session.continueError")}</FieldError>
               : <FieldDescription>{t("session.continueHint")}</FieldDescription>}
           </Field>
+          {moving && background && <p role="note" className="border-line bg-muted rounded-md border px-3 py-2 text-xs">{t("session.handoffBackground", { agent: AGENT_LABEL[agent] })}</p>}
           <div className="flex justify-end gap-2">
             <DialogClose>{t("projects.cancel")}</DialogClose>
             <Button type="submit" disabled={!prompt.trim() || start.isPending} className="bg-primary text-primary-fg border-primary">
