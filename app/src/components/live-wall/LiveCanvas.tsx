@@ -100,10 +100,11 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
   // Só tarefas têm mini chat: sessão, subagente, o usuário e o resumo dos terminados não são conversas do agent-vision.
   const talking = all.flatMap((card) => (card.node?.kind === "task" && names.task(card.node)) || []);
   // Onde estava o cartão que abre, fecha ou muda de tamanho: ele fica parado na tela, e os outros se arrumam em volta.
+  const places = useRef<ReadonlyMap<string, { x: number; y: number }>>(new Map());
   const anchor = useRef<{ key: string; x: number; y: number; reveal: boolean } | null>(null);
   const chats = useLiveChats(new Set(talking.map((task) => task.id)), opened?.id, (id) => {
     const key = `task:${id}`;
-    const spot = at.get(key);
+    const spot = places.current.get(key);
     if (spot) anchor.current = { key, ...spot, reveal: !chats.isOpen(id) };
   });
   const { saved } = chats;
@@ -129,7 +130,7 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
   }, [all, base, moved]);
 
   const selected = opened && all.find((card) => card.node?.id === opened.id)?.key;
-  const { nodes, edges } = flowElements({
+  const { nodes: placed, edges } = flowElements({
     cards: all, talks, reviews, names, narrow: false, width: 0, at, movable: true, byState: true, stalled, chatOf: (task) => chats.of(task.id), grow, mode, t,
     selection: selected ? { a: selected } : null,
     onSelect: (next) => {
@@ -141,6 +142,10 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
       if (node) onOpen({ kind: node.kind, id: node.id });
     },
   });
+  // Arrastar só muda os lugares: com o mesmo conteúdo, nenhum cartão se redesenha a cada passo do mouse.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- tudo o que `flowElements` recebe, menos `at`
+  const contents = useMemo(() => new Map(placed.map(({ id, data }) => [id, data])), [all, talks, reviews, names, stalled, saved, grow, mode, t, selected, unfolded, helpers, opened, onOpen, onHelper]);
+  const nodes = placed.map((node) => ({ ...node, data: contents.get(node.id)! }));
   const label: LabelNode[] = zone.length > 0
     ? [{ id: "label:finished", type: "label", position: base.label, data: { text: t("live.board.finished") }, draggable: false, selectable: false, initialWidth: 160, initialHeight: 20 }] : [];
 
@@ -195,6 +200,7 @@ function Canvas({ teams, sessions, finished, opened, onOpen, focus, covered, hel
     return inView(x + from.x * zoom, CARD + grow(key).w, area.current.clientWidth) && inView(y + from.y * zoom, HEIGHT + grow(key).h, area.current.clientHeight) ? from : null;
   };
   useLayoutEffect(() => {
+    places.current = at;
     const from = anchor.current ?? held();
     const spot = from && at.get(from.key);
     anchor.current = null;

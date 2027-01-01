@@ -1,4 +1,4 @@
-import { cloneElement, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { cloneElement, memo, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Background, BackgroundVariant, ConnectionMode, Handle, MarkerType, Panel, Position, ReactFlow, ReactFlowProvider, useReactFlow,
@@ -238,7 +238,8 @@ function AgentCard({ data: { card, link, label, cli, task, width, narrow, height
   );
 }
 
-export const nodeTypes = { agent: AgentCard };
+// O cartão só depende do conteúdo dele. O React Flow também passa a posição, que muda a cada passo ao arrastar.
+export const nodeTypes = { agent: memo(AgentCard, (before, after) => before.data === after.data) };
 
 /** Mais filhos sem ninguém embaixo do que isto dobram em duas fileiras, para o organograma não encolher até sumir. */
 const WRAP = 5;
