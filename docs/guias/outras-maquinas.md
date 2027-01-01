@@ -51,7 +51,16 @@ O convite vale **10 minutos e uma vez só**. Quem o tiver nesse tempo põe um co
 
 ## Liberar um projeto na máquina
 
-Nenhum projeto vem liberado, e só quem está na máquina muda isso. Nela, com o projeto [já cadastrado](app/projeto.md), rode:
+Nenhum projeto vem liberado, e só quem está na máquina muda isso. Se ela ainda não tem o projeto, há dois jeitos de
+colocá-lo sem abrir o app:
+
+```sh
+av clone https://github.com/acme/api --into ~/projetos     # baixa o repositório e o cadastra
+av machine share ~/projetos/site                           # a pasta já existe: cadastra e libera
+```
+
+`share` aceita o nome do projeto, o id ou o caminho da pasta (no Windows, também `D:\projetos\site`). Se a pasta ainda não é um projeto, ela é cadastrada, e o
+comando diz isso. Com um projeto e uma pasta de mesmo nome, vale o projeto; para a pasta, escreva `./site`.
 
 ```sh
 av machine share api                                  # só leitura: criar, ler, cancelar e apagar
@@ -66,13 +75,15 @@ av machine unshare api                                # tira tudo
 | --- | --- |
 | `talk` | Mandar mensagem e responder às perguntas do agent. |
 | `review` | Ver o diff da worktree. |
-| `worktree` | Mesclar e descartar a worktree. |
+| `worktree` | Mesclar e descartar a worktree, e apagar uma tarefa que ainda tem a dela aberta. |
 | `publish` | Abrir o pull request, com o login do GitHub ou do Azure DevOps que está **na máquina**. |
 
 Antes de liberar, saiba o que sai da máquina:
 
 - **O central só vê as tarefas que ele pediu.** As que você criou na máquina não aparecem para ele. As que uma tarefa dele delegar rodam na
   máquina e também não aparecem.
+- **Apagar não leva trabalho junto.** Com uma worktree aberta, da tarefa ou de uma subtarefa dela, o central só apaga com `worktree` liberado.
+- **Os caminhos das pastas vão com a tarefa.** O central recebe onde ficam, na máquina, o projeto e a worktree das tarefas que ele pediu.
 - **A conversa vai como está**, com os caminhos e as saídas de comando que aparecerem nela. Para escolher como rodar, o central também recebe
   os nomes dos projetos liberados, das CLIs, dos modelos, das contas e dos presets da máquina.
 - **Só leitura impede escrever, e não ler.** O agent ainda pode abrir um arquivo fora da pasta do projeto e citá-lo na resposta.
@@ -93,15 +104,21 @@ precisam: o da CLI do agent e, para publicar, o do provedor. Abra o daemon com e
 
 ### Tirar a liberação
 
-Vale na hora. O central deixa de ler e de mudar as tarefas do projeto, e nada mais delas sai da máquina; a cópia que ele já tem continua lá.
+Vale na hora. O central deixa de ler e de mudar as tarefas do projeto, e nada mais delas sai da máquina. A cópia que ele já tem continua lá, parada: a tarefa
+aparece como `projeto não liberado`, com a hora da última vez em que a máquina a confirmou, mesmo que ela continue rodando.
 
 - **O turno em andamento termina, e nenhum outro começa.** Para interromper já, cancele a tarefa na máquina, com `av kill`.
 - **As mensagens na fila ficam nela**, e a conversa diz por quê. A tarefa que ainda esperava a vez acaba com falha, sem abrir o agent.
+- **Tirar só `talk`** segura as mensagens do central que estavam na fila. As que você escrever na máquina saem normalmente.
+- **Mesclar, descartar, publicar e apagar conferem a liberação de novo** logo antes de agir. Se ela sair no meio, nada acontece. O que já tinha
+  acontecido fica, e o central recebe uma recusa que diz isso.
 - **Rodar `share` sem `--full`** faz o mesmo com as tarefas em acesso total. As de só leitura continuam.
 - Isso vale também para o que você escrever na conversa dessas tarefas pela máquina. Para continuar o trabalho por lá, reenvie a tarefa: o reenvio é seu, e
   não do central.
 
-Liberado de novo, o central volta a ver as tarefas. `av machine leave` e a entrada em outro central tiram todas as liberações.
+Liberado de novo, o central volta a ver as tarefas, também a que constava como recusada por a liberação ter saído antes da resposta. `av machine leave`
+e a entrada em outro central tiram todas as liberações. Um central com outro certificado é outro central, mesmo no endereço de antes: ele não vê as tarefas
+que o anterior pediu.
 
 ### Manter a máquina disponível
 
@@ -155,7 +172,8 @@ daqui.
 | `av remote rm <id>` | Apaga a tarefa na máquina e, com a confirmação dela, a cópia daqui. |
 
 Conversar, ver o diff, mexer na worktree e publicar dependem do que o projeto liberou. O que a máquina recusa aparece com o motivo dela. Uma
-mensagem recusada fica em `av remote show` até você a dispensar com `av remote dismiss`.
+mensagem que chegou no meio de um turno aparece em `show` e em `logs` como `na fila de <máquina>`, até o agent a ler. Uma mensagem
+recusada fica em `av remote show` até você a dispensar com `av remote dismiss`.
 
 ## Com a máquina fora do ar
 
