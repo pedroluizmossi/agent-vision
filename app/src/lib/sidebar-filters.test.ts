@@ -72,6 +72,8 @@ test("título da janela mostra rodando e falhas não vistas", () => {
   expect(documentTitle(2, 1)).toBe("(2 ▶ · 1 ✕) agent-vision");
   expect(documentTitle(3, 0)).toBe("(3 ▶) agent-vision");
   expect(documentTitle(0, 4)).toBe("(4 ✕) agent-vision");
+  expect(documentTitle(2, 1, true)).toBe("(2 ▶ · 1 ✕ · ✦) agent-vision");
+  expect(documentTitle(0, 0, true)).toBe("(✦) agent-vision");
 });
 
 test("falhas não vistas são as novas desde a última olhada", () => {

@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type AssistantAction, type PendingApproval, type Task } from "@/api";
+import { toolWindows } from "@/lib/tool-windows";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
@@ -64,13 +65,13 @@ afterEach(() => {
 
 const seen = () => JSON.parse(localStorage.getItem("av.help.seen") ?? "null") as { end: string | null } | null;
 
-/** Abre o app e espera a conversa ser conferida. */
-async function open(path = "/schedules") {
+/** Abre o app e espera a conversa ser conferida. `stripes`: com as faixas de ferramentas na tela. */
+async function open(path = "/schedules", stripes = true) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
   render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>);
   await waitFor(() => expect(seen()).toBeTruthy());
-  await waitFor(() => expect(button()).toBeTruthy());
+  if (stripes) await waitFor(() => expect(button()).toBeTruthy());
   // A conexão relê tudo ao abrir: a releitura atrasada não pode desfazer o que o teste manda.
   await waitFor(() => expect(queryClient.isFetching()).toBe(0));
   return router;
@@ -213,4 +214,60 @@ test("na primeira abertura, o que já estava na conversa não é novidade", asyn
   await open();
   expect(seen()!.end).toBe(now.finished_at);
   expect(dot()).toBeNull();
+});
+
+const setting = (patch: object) =>
+  localStorage.setItem("av.settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("av.settings")!), ...patch }));
+const inHeader = () => within(document.querySelector<HTMLElement>(".app-header")!).queryByRole("button", { name: /^Assistente: / });
+
+test("sem as faixas, o cabeçalho mostra o botão só enquanto há algo não visto, e o clique abre o painel", async () => {
+  setting({ toolWindowStripes: false });
+  await open("/schedules", false);
+  expect(inHeader()).toBeNull();
+  await update(running);
+  expect(inHeader()).toBeNull();
+  await update(ended(2));
+  expect(inHeader()!.getAttribute("aria-label")).toBe("Assistente: resposta nova");
+  expect(inHeader()!.title).toBe("Assistente: resposta nova");
+  expect(inHeader()!.querySelector("[data-unseen]")!.className).toContain("bg-primary");
+  await update({ ...running, turns: 3, waiting: "permission" });
+  expect(inHeader()!.getAttribute("aria-label")).toBe("Assistente: parado, à espera da sua resposta");
+  expect(inHeader()!.querySelector("[data-unseen]")!.className).toContain("bg-waiting");
+  fireEvent.click(inHeader()!);
+  const panel = await screen.findByRole("region", { name: "Assistente" });
+  await waitFor(() => expect(inHeader()).toBeNull());
+  // O botão sumiu com o foco nele: quem usa o teclado segue dentro do painel.
+  await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+  act(() => toolWindows.hide("help"));
+});
+
+test("com as faixas, ou com a janela Assistente desligada, o cabeçalho não tem o botão", async () => {
+  await open();
+  await update(running);
+  await update(ended(2));
+  expect(dot()).toBeTruthy();
+  expect(inHeader()).toBeNull();
+  cleanup();
+  setting({ toolWindowStripes: false, helpBot: false });
+  await open("/schedules", false);
+  expect(inHeader()).toBeNull();
+  expect(document.title).toBe("agent-vision");
+});
+
+test("o título da janela ganha o sinal junto das contagens, e a opção o desliga", async () => {
+  vi.mocked(api.taskCounts).mockResolvedValue({ ...taskCountsDefaults, running: 2 });
+  await open();
+  await waitFor(() => expect(document.title).toBe("(2 ▶) agent-vision"));
+  await update(running);
+  await update(ended(2));
+  await waitFor(() => expect(document.title).toBe("(2 ▶ · ✦) agent-vision"));
+  await togglePanel(true);
+  await waitFor(() => expect(document.title).toBe("(2 ▶) agent-vision"));
+  await togglePanel(false);
+  cleanup();
+  setting({ titleCounts: false });
+  now = ended(3);
+  await open();
+  await waitFor(() => expect(dot()).toBeTruthy());
+  expect(document.title).toBe("agent-vision");
 });

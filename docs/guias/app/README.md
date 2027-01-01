@@ -230,7 +230,8 @@ mensagem mostram o trecho para revisão antes do envio ao plugin.
 - **Em execução**, na Atividade, no título da janela e na Home, é o que saiu da fila e não acabou: rodando,
   aguardando subtarefas ou com entrega retida. A dica da Atividade e a Home dizem quantas estão em cada espera.
 - O título da janela mostra quantas tarefas estão em execução e quantas falharam desde a última vez que você
-  olhou, por exemplo `(2 ▶ · 1 ✕) agent-vision` (desligue em **Configurações → Geral → Contagem no
+  olhou, por exemplo `(2 ▶ · 1 ✕) agent-vision`. Um `✦` diz que o Assistente tem algo
+  [que você ainda não viu](assistente.md#o-que-você-ainda-não-viu) (desligue em **Configurações → Geral → Contagem no
   título da janela**).
 - O resumo no alto da janela [Atividade](atividade.md) soma o que as tarefas e as sessões locais das CLIs consumiram hoje (fuso local), pelo
   momento de cada turno, como a tela **Uso**: uma tarefa criada ontem e retomada hoje entra com o que
@@ -241,7 +242,8 @@ mensagem mostram o trecho para revisão antes do envio ao plugin.
 - Dois avisos só aparecem quando existem: o daemon conectando ou fora do ar, e o **Não perturbe** ligado (ver
   [Notificações](notificacoes.md#não-perturbe)).
 - **Atividade**, **Chats e terminais** e a documentação ficam nas [faixas das janelas de ferramentas](#janelas-de-ferramentas).
-  Com as faixas desligadas, os três passam para o cabeçalho.
+  Com as faixas desligadas, os três passam para o cabeçalho, e o Assistente ganha um botão ali enquanto tiver algo
+  [que você ainda não viu](assistente.md#o-que-você-ainda-não-viu).
 
 ### Aguardando você
 

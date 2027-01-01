@@ -30,10 +30,16 @@ descobrir por que algo não funciona ou pedir que ele cuide de uma tarefa ou con
 - **Toda mudança espera o seu clique:** a conversa aberta por aqui começa no nível [**Perguntar**](#níveis), mesmo que o padrão das
   Configurações seja o total. Você muda o nível na própria conversa.
 
+### O que você ainda não viu
+
 Com a conversa fora da vista, o botão do Assistente na faixa ganha um ponto quando há algo que você ainda não viu. O ponto tem a cor de
 destaque quando ele respondeu ou o turno falhou, e a cor de espera quando há uma pergunta ou um pedido de aprovação. A dica do botão diz o motivo. A marca
-some quando você abre a conversa, na janela ou no chat, e continua ali se você recarregar o app. Com as
-[barras das janelas de ferramentas](../../referencia/configuracoes-do-app.md) desligadas não há botão, então não há marca.
+some quando você abre a conversa, na janela ou no chat, e continua ali se você recarregar o app.
+
+- **Sem as faixas:** com as [barras das janelas de ferramentas](../../referencia/configuracoes-do-app.md) desligadas, um botão do Assistente aparece
+  no cabeçalho só enquanto houver algo não visto, com o mesmo ponto e a mesma dica. O clique abre a janela.
+- **No título da janela:** um `✦` aparece junto das contagens, como `(2 ▶ · 1 ✕ · ✦) agent-vision`. Vale a opção
+  [**Contagem no título da janela**](../../referencia/configuracoes-do-app.md).
 
 O motivo de ser uma coisa só está no [ADR 0104](../../contribuir/decisoes/0104-a-ajuda-e-o-assistente.md).
 
