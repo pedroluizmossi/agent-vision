@@ -31,7 +31,7 @@ fn old_log(store: &Store, task: &Task, ends: &[u64]) {
     store.append_events(&events).unwrap();
 }
 
-fn history(store: &Store, task: Option<Uuid>) -> ContextHistory { store.context_history(&HistoryFilter::default(), task).unwrap() }
+fn history(store: &Store, task: Option<Uuid>) -> ContextHistory { store.context_history(&HistoryFilter::default(), task, |_| true).unwrap() }
 
 fn purge(store: &Store) {
     let now = Utc::now();
@@ -56,8 +56,23 @@ fn serie_de_uma_tarefa_e_lista_das_que_mais_crescem() {
     assert_eq!(one.turns[0].context.groups.as_ref().unwrap()[0].items[0].name, "revisar");
     assert_eq!(one.tasks.len(), 1);
 
-    let page = store.context_history(&HistoryFilter { limit: Some(1), ..Default::default() }, None).unwrap();
+    let page = store.context_history(&HistoryFilter { limit: Some(1), ..Default::default() }, None, |_| true).unwrap();
     assert_eq!((page.tasks.len(), page.more_tasks), (1, true));
+}
+
+#[test]
+fn o_recorte_de_espaco_deixa_so_os_projetos_dele() {
+    let store = Store::in_memory().unwrap();
+    for path in ["/a", "/b"] {
+        store.conn().execute("INSERT INTO projects (id, path, data) VALUES (?1, ?2, '{}')", params![Uuid::new_v4().to_string(), path]).unwrap();
+        save(&store, &mut task(&store, 1, path), 1, &[100]);
+    }
+    save(&store, &mut task(&store, 1, "/solta"), 1, &[100]);
+    let paths = |inside: &dyn Fn(Option<&str>) -> bool| -> Vec<Option<String>> {
+        store.context_history(&HistoryFilter::default(), None, |p| inside(p.path.as_deref())).unwrap().tasks.into_iter().map(|t| t.project.path).collect()
+    };
+    assert_eq!(paths(&|path| path == Some("/b")), [Some("/b".to_owned())]);
+    assert_eq!(paths(&|path| path.is_none()), [None]);
 }
 
 #[test]
@@ -68,7 +83,7 @@ fn o_periodo_compara_com_o_turno_de_antes_dele() {
     std::thread::sleep(std::time::Duration::from_millis(2));
     let from = Utc::now();
     save(&store, &mut t, 2, &[140]);
-    let period = store.context_history(&HistoryFilter { from: Some(from), ..Default::default() }, Some(t.id)).unwrap();
+    let period = store.context_history(&HistoryFilter { from: Some(from), ..Default::default() }, Some(t.id), |_| true).unwrap();
     assert_eq!(period.turns.iter().map(|t| (t.context.turn, t.growth)).collect::<Vec<_>>(), [(2, Some(40))]);
 }
 

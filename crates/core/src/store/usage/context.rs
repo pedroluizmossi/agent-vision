@@ -146,10 +146,11 @@ impl Store {
         Ok(written)
     }
 
-    /// As tarefas que mais crescem no filtro e, com `task`, os turnos dela.
-    pub(crate) fn context_history(&self, filter: &HistoryFilter, task: Option<Uuid>) -> anyhow::Result<ContextHistory> {
+    /// As tarefas que mais crescem no filtro, só nos projetos de `inside`, e, com `task`, os turnos dela.
+    pub(crate) fn context_history(&self, filter: &HistoryFilter, task: Option<Uuid>, inside: impl Fn(&UsageProject) -> bool) -> anyhow::Result<ContextHistory> {
         let conn = self.read();
-        let turns = turns(&conn, &HistorySql::new(filter), task, task.is_some())?;
+        let mut turns = turns(&conn, &HistorySql::new(filter), task, task.is_some())?;
+        turns.retain(|t| inside(&t.context.project));
         let mut tasks: Vec<ContextTask> = turns.chunk_by(|a, b| a.context.task_id == b.context.task_id).filter_map(ContextTask::of).collect();
         tasks.sort_by(|a, b| b.growth.cmp(&a.growth).then_with(|| b.peak.cmp(&a.peak)).then_with(|| a.task_id.cmp(&b.task_id)));
         let limit = filter.limit.unwrap_or(20).clamp(1, 200);

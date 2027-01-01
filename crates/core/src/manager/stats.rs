@@ -81,8 +81,24 @@ impl Manager {
     }
 
     /// O contexto por turno: as tarefas que mais crescem no período e, com `task`, a série dela ([`crate::turn_context`]).
-    pub fn context_history(&self, filter: &crate::store::HistoryFilter, task: Option<Uuid>) -> Result<crate::turn_context::ContextHistory> {
-        Ok(self.inner.store.context_history(filter, task)?)
+    /// `scope` é o recorte da barra de projetos, com os espaços.
+    pub fn context_history(
+        &self, filter: &crate::store::HistoryFilter, scope: Option<ProjectScope>, task: Option<Uuid>,
+    ) -> Result<crate::turn_context::ContextHistory> {
+        let mut filter = filter.clone();
+        let includes = match scope {
+            Some(ProjectScope::Project(id)) => {
+                filter.project = Some(id);
+                None
+            }
+            Some(scope) => Some((matches!(scope, ProjectScope::Outside), self.scope_matcher(scope)?)),
+            None => None,
+        };
+        // Turno sem projeto só está no recorte de fora de todos.
+        let inside = |project: &crate::store::UsageProject| {
+            includes.as_ref().is_none_or(|(outside, within)| project.path.as_deref().map_or(*outside, within))
+        };
+        Ok(self.inner.store.context_history(&filter, task, inside)?)
     }
 
     /// Refaz pelo log o contexto dos turnos de antes do histórico dele, uma vez por banco. Devolve quantos gravou.

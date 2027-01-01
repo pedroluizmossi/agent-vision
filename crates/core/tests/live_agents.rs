@@ -491,7 +491,7 @@ async fn o_contexto_do_turno_tem_a_composicao_na_cli_que_a_informa() {
         let s = Cli::new(agent);
         let id = s.submit("oi");
         s.settled(id, 1).await;
-        let rows = || s.mgr.context_history(&Default::default(), Some(id)).unwrap().turns;
+        let rows = || s.mgr.context_history(&Default::default(), None, Some(id)).unwrap().turns;
         s.wait(|_| !rows().is_empty()).await;
         let row = rows().remove(0).context;
         assert_eq!((row.start, row.end, row.window, row.measures), (Some(used), Some(used), Some(window), Some(measures)), "{agent:?}");

@@ -129,7 +129,8 @@ async fn usage_history(State(s): State<AppState>, Query(q): Query<HistoryFilter>
 struct ContextQuery {
     from: Option<chrono::DateTime<chrono::Utc>>,
     to: Option<chrono::DateTime<chrono::Utc>>,
-    project: Option<Uuid>,
+    /// O mesmo recorte da lista de tarefas: um projeto, `workspace:<id>`, `unassigned` ou `none`.
+    project: Option<String>,
     task: Option<Uuid>,
     /// Quantas tarefas (padrão 20, máximo 200).
     limit: Option<usize>,
@@ -140,8 +141,12 @@ async fn context_stats(State(s): State<AppState>, Query(q): Query<ContextQuery>)
     if q.from.zip(q.to).is_some_and(|(from, to)| from >= to) {
         return error(StatusCode::BAD_REQUEST, "período de uso inválido");
     }
-    let filter = HistoryFilter { from: q.from, to: q.to, project: q.project, limit: q.limit, ..Default::default() };
-    respond(blocking(&s.manager, move |m| m.context_history(&filter, q.task)).await)
+    let filter = HistoryFilter { from: q.from, to: q.to, limit: q.limit, ..Default::default() };
+    let scope = match super::tasks::project_scope(q.project) {
+        Ok(scope) => scope,
+        Err(e) => return super::manager_error(e),
+    };
+    respond(blocking(&s.manager, move |m| m.context_history(&filter, scope, q.task)).await)
 }
 
 async fn usage_export(State(s): State<AppState>, Query(q): Query<HistoryFilter>) -> ApiResult {
