@@ -804,6 +804,29 @@ async fn os_checks_de_um_pull_request_abrem_um_turno_quando_terminam_ou_na_prime
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn um_envio_no_meio_de_uma_espera_antiga_nao_vira_fim_sem_checks() {
+    let s = Scene::new();
+    let fake = provider::Fake::new();
+    s.mgr.providers().set_host(std::sync::Arc::new(fake.clone()));
+    s.go("a");
+    let a = s.submit("a").await;
+    s.at(a.id, 1, TaskStatus::Completed).await;
+    fake.respond("pulls/view 7", pull_with("open", json!({ "passed": 1, "pending": 2, "failed": 0 })));
+    orchestration::watch_any(&s.mgr, a.id, "watch", &json!({ "id": "https://github.com/acme/app/pull/7" })).await.unwrap();
+    s.mgr.check_pull_watches().await.unwrap();
+    // O pedido já tem dez minutos quando chega um commit novo, que o CI ainda não viu.
+    let db = rusqlite::Connection::open(s.dir.path().join("av.db")).unwrap();
+    let old = (chrono::Utc::now() - chrono::Duration::minutes(10)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    assert_eq!(db.execute("UPDATE task_watches SET created_at = ?1", [old]).unwrap(), 1);
+    let mut pushed = pull_with("open", json!({ "passed": 0, "pending": 0, "failed": 0 }));
+    pushed["pull"]["commit"] = json!("b".repeat(40));
+    fake.respond("pulls/view 7", pushed);
+    s.mgr.check_pull_watches().await.unwrap();
+    s.quiet().await;
+    assert_eq!((s.mgr.get_task(a.id).unwrap().turns, s.mgr.watches(a.id).unwrap().len()), (1, 1), "a espera continua");
+}
+
 /// Um projeto na pasta da cena com um workflow que pede a confirmação do usuário e depois roda um agent.
 fn workflow(s: &Scene) -> Uuid {
     s.mgr.set_workflows_dir(s.dir.path().join("workflows"));

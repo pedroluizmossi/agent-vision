@@ -239,7 +239,8 @@ quando acontecer ([ADR 0079](../contribuir/decisoes/0079-esperas-por-tarefas-de-
   [assistente](app/assistente.md) acompanha qualquer projeto. Um id fora disso é recusado como um que não existe.
 - **Pull requests:** com o endereço de um PR, `watch` espera os checks (o CI) dele. Avisa quando todos terminam, na primeira falha
   (com o nome e o endereço do check) ou se o PR for fechado sem merge. O agent-vision consulta o provedor ligado a cada 20 segundos, só enquanto há
-  uma espera aberta. Um PR sem nenhum check só conta como terminado depois de 3 minutos, porque o commit recém-enviado ainda não os tem.
+  uma espera aberta. Sem nenhum check, o PR só conta como terminado 3 minutos depois de o último commit aparecer. Um envio durante a espera
+  recomeça esse prazo, porque o commit novo ainda não tem checks.
 - **Workflows:** com o id de uma execução, `watch` avisa quando ela acaba: como terminou cada passo, por que parou e a última saída. A
   confirmação que ela pede a você não acorda a conversa. O [assistente](app/assistente.md#serviços-workflows-e-agendamentos) espera sozinho
   pelo workflow que ele roda ([ADR 0107](../contribuir/decisoes/0107-ci-e-workflow-tambem-acordam.md)).

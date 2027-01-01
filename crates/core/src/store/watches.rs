@@ -315,14 +315,12 @@ impl Store {
         Ok(saved)
     }
 
-    /// Os pull requests que alguém ainda espera, com a hora em que a espera mais nova por ele começou.
-    pub(crate) fn waited_pulls(&self) -> anyhow::Result<Vec<(String, DateTime<Utc>)>> {
+    /// Os pull requests que alguém ainda espera.
+    pub(crate) fn waited_pulls(&self) -> anyhow::Result<Vec<String>> {
         let conn = self.read();
-        let mut stmt = conn.prepare(
-            "SELECT pull, MAX(created_at) FROM task_watches WHERE state = 'waiting' AND pull IS NOT NULL GROUP BY pull ORDER BY MIN(created_at)",
-        )?;
-        let rows = stmt.query_map([], |r| Ok((r.get(0)?, utc(Some(r.get(1)?)).unwrap_or_default())))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut stmt =
+            conn.prepare("SELECT pull FROM task_watches WHERE state = 'waiting' AND pull IS NOT NULL GROUP BY pull ORDER BY MIN(created_at)")?;
+        Ok(stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Os checks do pull request em `url` chegaram a um fim: as esperas por ele ficam prontas. `detail` vai no aviso.
