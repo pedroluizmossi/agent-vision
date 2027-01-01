@@ -78,7 +78,7 @@ test("na máquina, liberar um projeto e aceitar acesso total avisam antes; retir
   const path = `/machine-grants/${project}`;
   fireEvent.click(await panel.findByRole("switch", { name: "Liberar site" }));
   const share = within(await screen.findByRole("alertdialog"));
-  expect(share.getByText(/saem deste computador/)).toBeTruthy();
+  expect(share.getByText(/conversas .* e os caminhos das pastas do projeto e da worktree saem deste computador/)).toBeTruthy();
   expect(daemon.sent("PUT", path)).toHaveLength(0);
   fireEvent.click(share.getByRole("button", { name: "Liberar" }));
   fireEvent.click(await panel.findByRole("checkbox", { name: "conversar" }));

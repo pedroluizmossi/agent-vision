@@ -19,7 +19,7 @@ import { dateTimeShort } from "@/lib/format";
 import { externalHttpsUrl, openExternal } from "@/lib/links";
 import { useNoticePlace } from "@/lib/notice-open";
 import { pointerFocusProps } from "@/lib/pointer-focus";
-import { canCancelRemote, lastKnown, onlyCopy, remoteAgent, remoteRunning, remoteState, taskOf } from "@/lib/remote-tasks";
+import { canCancelRemote, lastKnown, onlyCopy, remoteAgent, remoteBlock, remoteRunning, remoteState, taskOf } from "@/lib/remote-tasks";
 import { taskHeading } from "@/lib/task-name";
 import { createTranscript, updateTranscript, userHistory, withPartial, type TranscriptMessage } from "@/lib/transcript";
 import { isSettled, succeeded, type RemoteTask } from "@/api";
@@ -173,6 +173,7 @@ function DeleteRemote({ remote }: { remote: RemoteTask }) {
   const [onlyHere, setOnlyHere] = useState(false);
   const machine = remote.machine_name;
   const local = onlyCopy(remote);
+  const blocked = onlyHere ? null : remoteBlock(remote, "delete");
   return (
     <AlertDialog onOpenChange={(open, details) => {
       if (open) return setOnlyHere(false);
@@ -195,9 +196,10 @@ function DeleteRemote({ remote }: { remote: RemoteTask }) {
             <span>{t("remote.delete.onlyHere", { machine })}</span>
           </label>
         )}
+        {blocked && <p role="status" className="text-cancelled text-sm">{t(blocked, { machine })}</p>}
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
-          <AlertDialogClose value="confirm" className="text-failed">{t("remote.delete.action")}</AlertDialogClose>
+          <AlertDialogClose value="confirm" disabled={!!blocked} title={blocked ? t(blocked, { machine }) : undefined} className="text-failed">{t("remote.delete.action")}</AlertDialogClose>
         </div>
       </AlertDialogContent>
     </AlertDialog>

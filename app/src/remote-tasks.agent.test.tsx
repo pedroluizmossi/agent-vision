@@ -511,3 +511,29 @@ test("o título separa o que espera do que foi recusado, e repetir um pedido de 
   await waitFor(() => expect(list.getByRole("button", { name: "Tentar de novo" })).toHaveProperty("disabled", false));
   expect(error).not.toHaveBeenCalled();
 });
+
+test("sem a permissão da worktree, apagar lá fica desabilitado com o motivo, e só a cópia daqui pode sair", async () => {
+  const daemon = fakeDaemon({ "GET /remote-tasks": [remoteTask({ permissions: ["talk"], task: copy({ status: "review", worktree }) })], [`GET /remote-tasks/${REMOTE}/events`]: [], [`DELETE /remote-tasks/${REMOTE}`]: null });
+  const { router } = open(conversation);
+  fireEvent.click(await screen.findByRole("button", { name: "Apagar" }));
+  const dialog = within(await screen.findByRole("alertdialog"));
+  expect(dialog.getByText(/servidor não libera mesclar nem descartar neste projeto, e esta tarefa tem uma worktree aberta/)).toBeTruthy();
+  expect(dialog.getByRole("button", { name: "Apagar" })).toHaveProperty("disabled", true);
+  fireEvent.click(dialog.getByRole("checkbox"));
+  await waitFor(() => expect(dialog.getByRole("button", { name: "Apagar" })).toHaveProperty("disabled", false));
+  fireEvent.click(dialog.getByRole("button", { name: "Apagar" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  expect(daemon.calls.find((call) => call.method === "DELETE")?.path).toBe(`/remote-tasks/${REMOTE}?force=true`);
+});
+
+test("a recusa da máquina ao apagar aparece, e a tarefa fica", async () => {
+  fakeDaemon({ "GET /remote-tasks": [remoteTask({ task: copy({ status: "review", worktree }) })], [`GET /remote-tasks/${REMOTE}/events`]: [],
+    [`DELETE /remote-tasks/${REMOTE}`]: new Refusal(409, "denied", "servidor recusou: o projeto não libera descartar a worktree") });
+  const error = vi.spyOn(toast, "error");
+  const { router } = open(conversation);
+  fireEvent.click(await screen.findByRole("button", { name: "Apagar" }));
+  fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Apagar" }));
+  await waitFor(() => expect(error).toHaveBeenCalledWith("Não deu para apagar a tarefa", { description: "servidor recusou: o projeto não libera descartar a worktree" }));
+  expect(router.state.location.pathname).toBe(conversation);
+  expect(screen.getByRole("region", { name: "Tarefas de servidor" })).toBeTruthy();
+});

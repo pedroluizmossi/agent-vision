@@ -55,11 +55,11 @@ export const en = {
   "machines.central.state.stopped": "stopped, needs a new invite",
   "machines.central.state.failed": "off because of a failure",
   "machines.central.noProjects": "No project on this computer yet.",
-  "machines.grant.on": "Shared: it can create, read, cancel and delete its tasks here.",
+  "machines.grant.on": "Shared: it can create, read, cancel and delete its tasks here. Deleting one with an open worktree also needs “merge and discard”.",
   "machines.grant.off": "Not shared",
   "machines.grant.switch": "Share {{project}}",
   "machines.grant.title": "Share {{project}} with {{central}}?",
-  "machines.grant.text": "The conversations of the tasks it requests leave this computer, with the file paths and tool outputs that appear in them. Read-only stops writing, but the agent can still read files outside the project folder.",
+  "machines.grant.text": "The conversations of the tasks it requests and the paths of the project and worktree folders leave this computer. The conversations go as they are, with the file paths and tool outputs that appear in them. Read-only stops writing, but the agent can still read files outside the project folder.",
   "machines.grant.confirm": "Share",
   "machines.grantError": "Could not save what is shared",
   "remote.willWait": "You can send it: the task waits here and starts when the machine comes back.",
@@ -161,6 +161,7 @@ export const en = {
   "remote.pending.refusedTitle_one": "{{count}} request refused",
   "remote.pending.refusedTitle_other": "{{count}} requests refused",
   "remote.unsure.detached": "{{machine}} was removed: there is nowhere to send it again.",
+  "remote.block.delete": "{{machine}} does not allow merging or discarding in this project, and this task has an open worktree that would be deleted with it.",
 };
 
 export const pt: Record<string, string> = {
@@ -219,11 +220,11 @@ export const pt: Record<string, string> = {
   "machines.central.state.stopped": "parada, precisa de um convite novo",
   "machines.central.state.failed": "desligada por uma falha",
   "machines.central.noProjects": "Nenhum projeto neste computador ainda.",
-  "machines.grant.on": "Liberado: dá para criar, ler, cancelar e apagar tarefas daqui.",
+  "machines.grant.on": "Liberado: dá para criar, ler, cancelar e apagar tarefas daqui. Apagar uma com a worktree aberta também pede “mesclar e descartar”.",
   "machines.grant.off": "Não liberado",
   "machines.grant.switch": "Liberar {{project}}",
   "machines.grant.title": "Liberar {{project}} para {{central}}?",
-  "machines.grant.text": "As conversas das tarefas pedidas de lá saem deste computador, com os caminhos e os resultados de ferramentas que aparecem nelas. Só leitura impede escrever, mas o agent ainda pode ler arquivos fora da pasta do projeto.",
+  "machines.grant.text": "As conversas das tarefas pedidas de lá e os caminhos das pastas do projeto e da worktree saem deste computador. As conversas vão como estão, com os caminhos e os resultados de ferramentas que aparecem nelas. Só leitura impede escrever, mas o agent ainda pode ler arquivos fora da pasta do projeto.",
   "machines.grant.confirm": "Liberar",
   "machines.grantError": "Não deu para salvar o que é liberado",
   "remote.willWait": "Dá para enviar: a tarefa espera aqui e começa quando a máquina voltar.",
@@ -329,4 +330,5 @@ export const pt: Record<string, string> = {
   "remote.pending.refusedTitle_many": "{{count}} de pedidos recusados",
   "remote.pending.refusedTitle_other": "{{count}} pedidos recusados",
   "remote.unsure.detached": "{{machine}} foi removida: não há para onde enviar de novo.",
+  "remote.block.delete": "{{machine}} não libera mesclar nem descartar neste projeto, e esta tarefa tem uma worktree aberta, que seria apagada junto.",
 };

@@ -64,8 +64,10 @@ export const deletionPending = (remote: RemoteTask) => remote.pending.some((p) =
 
 /** Por que a ação não está disponível agora (chave do i18n, com `machine`); `null`: pode. */
 export function remoteBlock(remote: RemoteTask, type: RemoteActionType): string | null {
-  // Apagar tira ao menos a cópia daqui, em qualquer estado.
-  if (type === "delete") return null;
+  // A worktree aberta iria junto, e isso pede a permissão dela. A cópia daqui sempre pode sair, com `force`.
+  if (type === "delete") {
+    return !onlyCopy(remote) && remote.task?.worktree?.state === "active" && !remote.permissions.includes("worktree") ? "remote.block.delete" : null;
+  }
   if (remote.delivery === "rejected" || remote.delivery === "cancelled") return `remote.block.${remote.delivery}`;
   if (remote.detached) return "remote.block.detached";
   // Um pedido que ainda não foi aceito só dá para cancelar.
