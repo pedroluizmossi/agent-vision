@@ -239,7 +239,9 @@ fn a_copia_volta_com_git_apply_com_binario_novo_apagado_e_sem_commit() {
 
     // O git de verdade a aplica num clone do projeto.
     let clone = s._dir.path().join("clone");
-    Repository::clone(s.project.to_str().unwrap(), &clone).unwrap();
+    // Sem isto, o `core.autocrlf=true` global do Git do Windows trocaria o fim de linha.
+    let cloned = std::process::Command::new("git").args(["clone", "-q", "-c", "core.autocrlf=false"]).arg(&s.project).arg(&clone).output().unwrap();
+    assert!(cloned.status.success(), "{}", String::from_utf8_lossy(&cloned.stderr));
     let file = s._dir.path().join("x.patch");
     std::fs::write(&file, &patch).unwrap();
     let out = std::process::Command::new("git").args(["apply", "--binary"]).arg(&file).current_dir(&clone).output().unwrap();
