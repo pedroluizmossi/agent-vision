@@ -155,6 +155,7 @@ mostra o que faz agora e há quanto tempo.
 - Quem passa do limite de **tarefa parada** sem dar sinal muda de cor (ver [Quadro](quadro.md#o-que-cada-execução-mostra)).
   Na Lista, a equipe dele sobe.
 - Com mais de três terminados, eles viram um resumo, como **10 concluídos · 1 falhou**. Clique para ver todos.
+  Quem ainda tem alguém trabalhando abaixo dele, em qualquer nível, fica fora do resumo.
 - Na Lista, **Fluxo** abre a conversa da equipe já no desenho dela.
 - Na Lista, a linha tracejada do Canvas é uma linha no pé da equipe, como **Coordenar a entrega → Montar a página · 2 mensagens**.
 

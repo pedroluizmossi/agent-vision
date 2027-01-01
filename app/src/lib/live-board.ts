@@ -64,7 +64,9 @@ export const DONE_KEY = "done:";
 
 /** Separa os terminados quando são muitos: eles dizem pouco enquanto os outros trabalham. Quem ainda tem alguém ativo embaixo fica. */
 export function foldDone(members: LiveTeam["members"], open: boolean): { members: LiveTeam["members"]; done: Task[] } {
-  const busy = new Set(members.filter(({ task }) => !isSettled(task.status)).map(({ task }) => task.parent_id));
+  const busy = new Set<string | null>();
+  // Cada um vem depois de quem o chamou: de trás para frente, quem está ativo segura todos os de cima.
+  for (const { task } of [...members].reverse()) if (!isSettled(task.status) || busy.has(task.id)) busy.add(task.parent_id);
   const rest = members.filter(({ task }) => isSettled(task.status) && !busy.has(task.id));
   if (open || rest.length <= DONE_ROWS) return { members, done: [] };
   return { members: members.filter((member) => !rest.includes(member)), done: rest.map(({ task }) => task) };
