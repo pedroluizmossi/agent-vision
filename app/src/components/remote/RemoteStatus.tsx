@@ -26,6 +26,7 @@ export function RemoteStatus({ remote, className }: { remote: RemoteTask; classN
       return <span className={cx(look, "text-queued")}><HourglassIcon aria-hidden className="size-3.5 shrink-0" /> {t(`remote.state.${state}`)}</span>;
     case "lost":
     case "detached":
+    case "withheld":
       return (
         <span className={cx(look, "text-muted-fg")} title={dateTime(lastKnown(remote))}>
           <UnplugIcon aria-hidden className="size-3.5 shrink-0" />

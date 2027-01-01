@@ -568,3 +568,35 @@ test("uma mensagem igual a outra já lida continua na fila", () => {
   expect(queuedThere(remote, [read(1, "2026-12-30T10:00:00Z")]).map((q) => q.id)).toEqual(["q1", "q2"]);
   expect(queuedThere(remote, [read(1, "2026-12-30T10:00:00Z"), read(2, "2026-12-30T10:03:00Z")]).map((q) => q.id)).toEqual(["q2"]);
 });
+
+test("com a liberação retirada, a tarefa não finge que roda, e volta ao normal quando o projeto é liberado de novo", async () => {
+  const remote = remoteTask({ last_seq: 2, task: copy({ worktree }) });
+  fakeDaemon({ "GET /projects": local, "GET /remote-tasks": [{ ...remote, withheld: undefined }], [`GET /remote-tasks/${REMOTE}/events`]: [said(1, "corrija o login", "user_message"), said(2, "Lendo o código.")] });
+  open(conversation);
+  const filters = within(await screen.findByRole("radiogroup", { name: "Filtrar tarefas" }));
+  await waitFor(() => expect(filters.getByRole("radio", { name: "Ativas" }).textContent).toBe("Ativas1"));
+  expect(await screen.findByText(/^Trabalhando/)).toBeTruthy();
+  const conversationArea = within(screen.getByRole("region", { name: "Conversa em servidor" }));
+
+  // Até aqui sem o campo, como num daemon de antes dele.
+  await send("remote_task_updated", { ...remote, withheld: true });
+  expect(await conversationArea.findByText(/^Projeto não liberado; o que está aqui é de/)).toBeTruthy();
+  expect(screen.queryByText(/^Trabalhando/)).toBeNull();
+  expect(filters.getByRole("radio", { name: "Ativas" }).textContent).toBe("Ativas0");
+  expect(filters.getByRole("radio", { name: "Todas" }).textContent).toBe("Todas1");
+  const why = "servidor não libera mais este projeto. Libere-o lá para continuar.";
+  for (const name of ["Cancelar", "Revisar mudanças", "Publicar PR"]) {
+    const button = conversationArea.getByRole("button", { name });
+    expect(button, name).toHaveProperty("disabled", true);
+    expect(button.title, name).toBe(why);
+  }
+  expect(conversationArea.getByRole("textbox", { name: "Continuar a conversa" })).toHaveProperty("disabled", true);
+  expect(conversationArea.getByText(why)).toBeTruthy();
+  expect(conversationArea.getByRole("button", { name: "Apagar" })).toHaveProperty("disabled", false);
+
+  await send("remote_task_updated", { ...remote, withheld: false });
+  expect(await screen.findByText(/^Trabalhando/)).toBeTruthy();
+  expect(filters.getByRole("radio", { name: "Ativas" }).textContent).toBe("Ativas1");
+  expect(conversationArea.getByRole("button", { name: "Cancelar" })).toHaveProperty("disabled", false);
+  expect(conversationArea.getByRole("textbox", { name: "Continuar a conversa" })).toHaveProperty("disabled", false);
+});

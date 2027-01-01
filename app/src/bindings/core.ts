@@ -3291,7 +3291,11 @@ online: boolean,
 /**
  * A máquina foi removida deste central: só dá para ler.
  */
-detached: boolean, };
+detached: boolean, 
+/**
+ * A máquina não mostra mais a tarefa, porque o projeto deixou de estar liberado: o que está aqui é de `confirmed_at`.
+ */
+withheld: boolean, };
 
 /**
  * As páginas das contagens de [`RepoStatus`].

@@ -181,6 +181,9 @@ export const en = {
   "error.code.not_unsure": "This task is no longer waiting for a decision.",
   "error.code.not_joined": "This computer is not connected to another one that sends it tasks.",
   "error.code.not_shared": "This project is not shared.",
+  "remote.state.withheld": "Project not shared; what is here is from {{since}}",
+  "remote.block.withheld": "{{machine}} no longer shares this project. Share it there to continue.",
+  "remote.withheldNote": "{{machine}} stopped sharing this project and no longer shows this task. What is here is from {{since}}. If the project is shared again, the conversation goes on by itself.",
 };
 
 export const pt: Record<string, string> = {
@@ -370,4 +373,7 @@ export const pt: Record<string, string> = {
   "error.code.not_unsure": "Esta tarefa não espera mais uma decisão.",
   "error.code.not_joined": "Este computador não está ligado a outro que mande tarefas para ele.",
   "error.code.not_shared": "Este projeto não está liberado.",
+  "remote.state.withheld": "Projeto não liberado; o que está aqui é de {{since}}",
+  "remote.block.withheld": "{{machine}} não libera mais este projeto. Libere-o lá para continuar.",
+  "remote.withheldNote": "{{machine}} deixou de liberar este projeto e não mostra mais esta tarefa. O que está aqui é de {{since}}. Se ele for liberado de novo, a conversa volta a andar sozinha.",
 };

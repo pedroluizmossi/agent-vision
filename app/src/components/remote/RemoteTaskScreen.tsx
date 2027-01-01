@@ -66,13 +66,14 @@ function Conversation({ remote }: { remote: RemoteTask }) {
   const pull = remote.task?.pull;
   const pullUrl = pull && externalHttpsUrl(pull.url)?.href;
   const worktree = remote.task?.worktree;
+  const cancelBlock = remoteBlock(remote, "cancel");
 
   return (
     <RemoteConversation value={act.mutateAsync}>
       <section aria-label={t("remote.conversation", { machine: remote.machine_name })}
         className="grid h-full min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[max-content_minmax(min(20%,4rem),1fr)_minmax(0,max-content)]">
         <ConversationHeader
-          lead={agent && <span className="flex items-center gap-1.5"><TaskFace task={task} size="md" status={task.status} /><TaskCli task={task} /></span>}
+          lead={agent && <span className="flex items-center gap-1.5"><TaskFace task={task} size="md" status={remoteState(remote) === "task" ? task.status : undefined} /><TaskCli task={task} /></span>}
           title={<h1 title={task.prompt} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">{taskHeading(task)}</h1>}
           status={<>
             <RemoteStatus remote={remote} className="text-sm" />
@@ -93,7 +94,7 @@ function Conversation({ remote }: { remote: RemoteTask }) {
               <Button onClick={() => void openExternal(pullUrl)} title={pullUrl}><ExternalLinkIcon aria-hidden /> <span>#{pull.number}</span></Button>
             )}
             {canCancelRemote(remote) && (
-              <Button className="text-failed" disabled={act.isPending}
+              <Button className="text-failed" disabled={act.isPending || !!cancelBlock} title={cancelBlock ? t(cancelBlock, { machine: remote.machine_name }) : undefined}
                 onClick={() => act.mutate({ type: "cancel" }, { onError: (e) => toast.error(t("task.cancelError"), { description: e.message }) })}>
                 <SquareIcon aria-hidden /> {t("task.cancel")}
               </Button>
@@ -161,6 +162,7 @@ function Notices({ remote }: { remote: RemoteTask }) {
   if (remote.delivery === "rejected") return box(<><p className="text-failed font-medium">{t("remote.rejected", { machine })}</p><p className="break-words">{remote.error}</p></>, "border-failed/60");
   if (remote.delivery === "cancelled") return box(<><p className="font-medium">{t("remote.cancelled")}</p><p className="text-muted-fg break-words">{remote.error ?? t("remote.cancelledUnsent", { machine })}</p></>);
   if (remote.detached) return box(<p>{t("remote.detachedNote", { machine })}</p>);
+  if (remote.withheld) return box(<p>{t("remote.withheldNote", { machine, since: dateTimeShort(lastKnown(remote)) })}</p>);
   if (state === "waiting" && !remote.online) return box(<p>{t("remote.waitingNote", { machine })}</p>);
   if (remote.delivery === "accepted" && !remote.online) return box(<p>{t("remote.offlineNote", { machine, since: dateTimeShort(lastKnown(remote)) })}</p>);
   return null;

@@ -7,7 +7,7 @@ import { MonitorIcon } from "lucide-react";
 import { isSettled, type RemoteTask } from "@/api";
 import { useRemoteTasks } from "@/lib/daemon";
 import { remoteTasksQuery } from "@/lib/daemon/remote";
-import { remoteAgent, taskOf } from "@/lib/remote-tasks";
+import { remoteAgent, remoteState, taskOf } from "@/lib/remote-tasks";
 import { taskHeading, taskName } from "@/lib/task-name";
 import { useFlip } from "@/lib/use-flip";
 import { useUserSettings } from "@/lib/settings-context";
@@ -18,7 +18,9 @@ import { FILTERS, type Filter } from "@/router-search";
 import { applyFilter, type TaskListFilter } from "./filters";
 import { Section, ShowMore, SidebarDate, useLimited } from "./sidebar-parts";
 
-const shownIn = (remote: RemoteTask, filter: Filter, extra: TaskListFilter) => applyFilter([taskOf(remote)], filter, extra).length > 0;
+/** A que a máquina deixou de mostrar guarda o último estado, e não é uma ativa. */
+const shownIn = (remote: RemoteTask, filter: Filter, extra: TaskListFilter) =>
+  !(filter === "active" && remoteState(remote) === "withheld") && applyFilter([taskOf(remote)], filter, extra).length > 0;
 
 /** Quantas cada filtro mostra aqui, para somar ao total dele. A barra só redesenha quando um número muda. */
 export function useRemoteCounts(extra: TaskListFilter) {

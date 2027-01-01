@@ -19,7 +19,7 @@ export function RemoteReviewDialog({ remote, worktree }: { remote: RemoteTask; w
   const [open, setOpen] = useState(false);
   const machine = remote.machine_name;
   // O diff não fica guardado aqui: sem a permissão ou sem a máquina, não há o que abrir.
-  const unseen = remote.detached ? "remote.block.detached" : !remote.permissions.includes("review") ? "remote.block.review" : !remote.online ? "remote.block.offline" : null;
+  const unseen = remote.detached ? "remote.block.detached" : remote.withheld ? "remote.block.withheld" : !remote.permissions.includes("review") ? "remote.block.review" : !remote.online ? "remote.block.offline" : null;
   const review = useRemoteReview(remote, open && !unseen && worktree.state !== "discarded");
   const act = useRemoteAction(remote.id);
   const [comments, setComments] = useDraftState(taskDraftScope(remote.id), "reviewComments", NO_COMMENTS);

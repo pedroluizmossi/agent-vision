@@ -17,6 +17,8 @@ export type RemoteState =
   | "lost"
   /** Aceita e sem fim conhecido, de uma máquina que foi removida. */
   | "detached"
+  /** Aceita e sem fim conhecido, num projeto que a máquina deixou de liberar. */
+  | "withheld"
   /** Vale o estado da cópia. */
   | "task";
 
@@ -24,7 +26,7 @@ export function remoteState(remote: RemoteTask): RemoteState {
   if (remote.delivery !== "accepted") return remote.detached && remote.delivery === "waiting" ? "detached" : remote.delivery;
   if (!remote.task) return "sent";
   if (isSettled(remote.task.status)) return "task";
-  return remote.detached ? "detached" : remote.online ? "task" : "lost";
+  return remote.detached ? "detached" : remote.withheld ? "withheld" : remote.online ? "task" : "lost";
 }
 
 /** O agent está trabalhando agora, até onde se sabe. Sem a ligação, não se sabe. */
@@ -74,14 +76,15 @@ export function remoteBlock(remote: RemoteTask, type: RemoteActionType): string 
   if (remote.delivery !== "accepted" || !remote.task) {
     return type === "cancel" && (remote.delivery === "waiting" || remote.delivery === "sent" || remote.delivery === "accepted") ? null : "remote.block.notAccepted";
   }
+  if (remote.withheld) return "remote.block.withheld";
   const needs = NEEDS[type];
   if (needs && !remote.permissions.includes(needs)) return `remote.block.${needs}`;
   return WAITS.has(type) || remote.online ? null : "remote.block.offline";
 }
 
-/** Há o que cancelar: ainda não acabou, nem aqui nem lá. */
+/** Há o que cancelar: ainda não acabou, nem aqui nem lá. Sem a liberação do projeto, o botão fica à vista com o motivo. */
 export const canCancelRemote = (remote: RemoteTask) =>
-  !remoteBlock(remote, "cancel") && (!remote.task || !isSettled(remote.task.status)) && !remote.pending.some((p) => p.action.type === "cancel" && !p.error);
+  [null, "remote.block.withheld"].includes(remoteBlock(remote, "cancel")) && (!remote.task || !isSettled(remote.task.status)) && !remote.pending.some((p) => p.action.type === "cancel" && !p.error);
 
 /**
  * As mensagens que a máquina aceitou e que esperam a vez na fila dela. A mesma mensagem passa do pedido para a fila e da fila para a

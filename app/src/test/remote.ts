@@ -24,7 +24,7 @@ export const copy = (patch: Partial<Task> = {}): Task => ({
 export const remoteTask = (patch: Partial<RemoteTask> = {}): RemoteTask => ({
   id: REMOTE, machine_id: MACHINE, machine_name: "servidor", project_name: "site", delivery: "accepted", task: copy(),
   spec: { project_id: PROJECT, prompt: "corrija o login", autonomy: "read_only", isolated: false },
-  permissions: ["talk", "review", "worktree", "publish"], pending: [], last_seq: 0, trimmed: false, created_at: ts, confirmed_at: ts, online: true, detached: false, ...patch,
+  permissions: ["talk", "review", "worktree", "publish"], pending: [], last_seq: 0, trimmed: false, created_at: ts, confirmed_at: ts, online: true, detached: false, withheld: false, ...patch,
 });
 
 export const said = (seq: number, text: string, type: "message" | "user_message" = "message") => ({ type, text, seq, ts, task_id: REMOTE }) as TaskEvent;
