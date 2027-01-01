@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CheckIcon, GitPullRequestIcon, XIcon } from "lucide-react";
+import { GitPullRequestIcon, XIcon } from "lucide-react";
+import {
+  AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
+} from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
-import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
@@ -19,21 +21,26 @@ export function RemotePublish({ remote }: { remote: RemoteTask }) {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const [rebuild, setRebuild] = useState(false);
+  /** O que a máquina avisou: publicar tiraria do PR commits de fora. Só se repete com a confirmação. */
+  const [warning, setWarning] = useState<string | null>(null);
   const machine = remote.machine_name;
   const pull = remote.task?.pull;
   const blocked = remoteBlock(remote, "publish") ?? (isSettled(remote.task!.status) ? null : "remote.publish.running");
   const label = t(pull ? "remote.publish.update" : "remote.publish.open");
-  const publish = () => void act.mutateAsync({ type: "publish", rebuild, ...(title.trim() && { title: title.trim() }), ...(body.trim() && { body: body.trim() }) }).then(() => {
+  const publish = (rebuild: boolean) => void act.mutateAsync({ type: "publish", rebuild, ...(title.trim() && { title: title.trim() }), ...(body.trim() && { body: body.trim() }) }).then(() => {
     setOpen(false);
     toast.success(t("remote.publish.done"));
-  }, () => {});
+  }, (e: Error) => {
+    if (rebuild || !(e instanceof ApiError) || e.code !== "publish_warn") return;
+    act.reset();
+    setWarning(e.message);
+  });
   return (
     <Dialog open={open} onOpenChange={(next) => { setOpen(next); act.reset(); }}>
       <DialogTrigger disabled={!!blocked} title={blocked ? t(blocked, { machine }) : undefined}><GitPullRequestIcon aria-hidden /> {label}</DialogTrigger>
       <DialogBackdrop />
       <DialogContent className="modal-sm">
-        <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); publish(); }}>
+        <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); publish(false); }}>
           <div className="flex flex-col gap-1 pe-8">
             <DialogTitle className="text-lg font-semibold">{label}</DialogTitle>
             <DialogDescription className="text-muted-fg text-sm">{t("remote.publish.description", { machine })}</DialogDescription>
@@ -47,12 +54,6 @@ export function RemotePublish({ remote }: { remote: RemoteTask }) {
             <Textarea rows={5} value={body} onValueChange={setBody} />
             <FieldDescription>{t("remote.publish.blank")}</FieldDescription>
           </Field>
-          {(pull || (act.error instanceof ApiError && act.error.code === "publish_warn")) && (
-            <label className="flex items-start gap-2 text-sm">
-              <Checkbox checked={rebuild} onCheckedChange={(on) => setRebuild(on === true)}><CheckboxIndicator><CheckIcon aria-hidden /></CheckboxIndicator></Checkbox>
-              <span>{t("remote.publish.rebuild")}</span>
-            </label>
-          )}
           {act.isError && <p role="alert" className="text-failed text-sm">{act.error.message}</p>}
           {blocked && <p role="status" className="text-cancelled text-sm">{t(blocked, { machine })}</p>}
           <div className="flex justify-end gap-2">
@@ -60,6 +61,21 @@ export function RemotePublish({ remote }: { remote: RemoteTask }) {
             <Button type="submit" data-variant="solid" disabled={act.isPending || !!blocked} data-agent-confirm={t("remote.publish.description", { machine })}>{label}</Button>
           </div>
         </form>
+        <AlertDialog open={warning !== null} onOpenChange={(next, details) => {
+          if (next) return;
+          setWarning(null);
+          if (details.returnValue === "confirm") publish(true);
+        }}>
+          <AlertDialogBackdrop />
+          <AlertDialogContent className="modal-confirm">
+            <AlertDialogTitle className="text-lg font-semibold">{t("pull.rebuildTitle")}</AlertDialogTitle>
+            <AlertDialogDescription className="text-muted-fg text-sm">{warning}</AlertDialogDescription>
+            <div className="flex justify-end gap-2">
+              <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
+              <AlertDialogClose value="confirm" data-agent-confirm={t("pull.rebuild")} className="text-failed">{t("pull.rebuild")}</AlertDialogClose>
+            </div>
+          </AlertDialogContent>
+        </AlertDialog>
         <DialogClose aria-label={t("review.close")} className="absolute end-3 top-3"><XIcon aria-hidden /></DialogClose>
       </DialogContent>
     </Dialog>

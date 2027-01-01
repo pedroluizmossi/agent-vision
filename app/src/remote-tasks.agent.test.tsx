@@ -241,6 +241,33 @@ test("só oferece o que o projeto libera", async () => {
   for (const name of ["Mesclar em main", "Descartar"]) expect(dialog.getByRole("button", { name })).toHaveProperty("disabled", true);
 });
 
+test("publicar que tiraria commits de fora do PR só se repete com a confirmação", async () => {
+  const remote = remoteTask({ task: copy({ status: "review", worktree }) });
+  const answers = [new Refusal(409, "publish_warn", "o branch tem commits que não saíram daqui"), remote];
+  const path = `/remote-tasks/${REMOTE}/actions`;
+  const daemon = fakeDaemon({ "GET /remote-tasks": [remote], [`GET /remote-tasks/${REMOTE}/events`]: [], [`POST ${path}`]: () => answers.shift() });
+  open(conversation);
+  fireEvent.click(await screen.findByRole("button", { name: "Publicar PR" }));
+  fireEvent.click(within(await screen.findByRole("dialog", { name: "Publicar PR" })).getByRole("button", { name: "Publicar PR" }));
+  const confirm = within(await screen.findByRole("alertdialog", { name: "Refazer o branch do pull request?" }));
+  expect(confirm.getByText("o branch tem commits que não saíram daqui")).toBeTruthy();
+  expect(daemon.sent("POST", path).map((c) => c.body)).toMatchObject([{ action: { type: "publish", rebuild: false } }]);
+  fireEvent.click(confirm.getByRole("button", { name: "Refazer o branch" }));
+  await waitFor(() => expect(daemon.sent("POST", path)).toHaveLength(2));
+  expect(daemon.sent("POST", path)[1]!.body).toMatchObject({ action: { type: "publish", rebuild: true } });
+});
+
+test("o texto grande demais volta ao campo com o erro", async () => {
+  fakeDaemon({ "GET /remote-tasks": [remoteTask()], [`GET /remote-tasks/${REMOTE}/events`]: [],
+    [`POST /remote-tasks/${REMOTE}/actions`]: new Refusal(400, "invalid", "a mensagem passa de 384 KiB") });
+  open(conversation);
+  const field = await screen.findByRole("textbox", { name: "Continuar a conversa" });
+  fireEvent.input(field, { target: { value: "um texto enorme" } });
+  fireEvent.click(screen.getByRole("button", { name: "Enviar ao agent" }));
+  expect(await screen.findByText("a mensagem passa de 384 KiB")).toBeTruthy();
+  expect((field as HTMLTextAreaElement).value).toBe("um texto enorme");
+});
+
 test("a pergunta se responde pela ação da máquina", async () => {
   const question = { number: 2, text: "Qual banco?", options: ["Postgres", "SQLite"], state: "open", created_at: "2026-12-30T10:00:00Z" } as never;
   const remote = remoteTask({ task: copy({ status: "completed", questions: [question] }) });
