@@ -161,7 +161,7 @@ pub(crate) enum RemoteError {
 
 /// O `code` da máquina, se é um dos que se conhece.
 fn known_code(text: &str) -> &'static str {
-    [code::DENIED, code::CONFLICT, code::GONE, code::NOT_FOUND, code::INVALID, code::BUSY, code::INTERNAL, code::UNKNOWN_METHOD, "publish_warn"]
+    [code::DENIED, code::CONFLICT, code::GONE, code::NOT_FOUND, code::INVALID, code::BUSY, code::INTERNAL, code::UNKNOWN_METHOD, code::PUBLISH_WARN]
         .into_iter()
         .find(|known| *known == text)
         .unwrap_or("machine_refused")

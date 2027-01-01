@@ -26,10 +26,10 @@ use tokio_util::sync::CancellationToken;
 
 use super::invite::Invite;
 use super::protocol::{
-    Code, EnrollReply, EnrollRequest, FromCentral, FromMachine, Hello, MAX_MESSAGE, PROTOCOL, REVOKED, RpcError, SUBPROTOCOL, WRONG_IDENTITY, answer, text,
+    Code, EnrollReply, EnrollRequest, FromCentral, FromMachine, Hello, MAX_MESSAGE, PROTOCOL, REVOKED, RpcError, SUBPROTOCOL, WRONG_IDENTITY, text,
 };
 use super::secrets::Which;
-use super::{MAX_NAME, Machines, STEP, host_name, os_name, storage_warning, tidy, tls};
+use super::{MAX_NAME, Machines, STEP, host_name, os_name, serve, storage_warning, tidy, tls};
 use crate::routes::blocking;
 use crate::vault::Secret;
 
@@ -343,6 +343,9 @@ impl Machines {
         // Os pedidos rodam ao lado, para um lento não segurar os pings; ao sair, os que sobraram são abandonados.
         let (done, mut answers) = mpsc::channel::<(u64, Result<serde_json::Value, RpcError>)>(MAX_BUSY);
         let mut busy = tokio::task::JoinSet::new();
+        // A vigia dos avisos começa com o `welcome` e acaba com a ligação. Um lote por vez: os avisos nunca fazem fila aqui.
+        let (found, mut batches) = mpsc::channel::<serve::Batch>(1);
+        let mut watching = tokio::task::JoinSet::new();
         loop {
             let patience = if welcomed { self.tuning.lost } else { STEP.min(self.tuning.lost) };
             tokio::select! {
@@ -367,6 +370,13 @@ impl Machines {
                         return End::Lost("a conexão caiu".into());
                     }
                 }
+                Some(batch) = batches.recv() => {
+                    for push in batch.allowed(&self.manager) {
+                        if !send(&mut ws, Message::Text(text(&FromMachine::Push { push }).into())).await {
+                            return End::Lost("a conexão caiu".into());
+                        }
+                    }
+                }
                 incoming = ws.next() => {
                     let message = match incoming {
                         Some(Ok(Message::Close(_))) | None => return End::Lost("o central encerrou a conexão".into()),
@@ -387,6 +397,7 @@ impl Machines {
                                 return End::Stop(Stopped::OtherCentral);
                             }
                             welcomed = true;
+                            watching.spawn(serve::watch(self.manager.clone(), central.id, self.manager.subscribe(), found.clone()));
                             heard = tokio::time::Instant::now();
                             self.joined.set(State::Connected, None);
                             tracing::info!("máquinas: ligada ao central {}", central.name);
@@ -400,9 +411,9 @@ impl Machines {
                                 let _ = done.try_send((id, Err(error)));
                                 continue;
                             }
-                            let (manager, uptime) = (self.manager.clone(), self.started.elapsed().as_secs());
+                            let (manager, asker, uptime) = (self.manager.clone(), central.id, self.started.elapsed().as_secs());
                             busy.spawn(async move {
-                                let outcome = answer(&manager, uptime, &method, params).await;
+                                let outcome = serve::answer(&manager, asker, uptime, &method, params).await;
                                 let _ = done.send((id, outcome)).await;
                             });
                         }

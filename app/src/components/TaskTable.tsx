@@ -9,9 +9,10 @@ import { Input } from "@ui-sdk/react/input";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle";
-import { ArrowDownIcon, ArrowUpIcon, BotMessageSquareIcon, DownloadIcon, FilterXIcon, TableIcon, TagIcon } from "lucide-react";
-import { AGENT_LABEL, type Task } from "@/api";
-import { useBots, useProjects, useTasksAndChats } from "@/lib/daemon";
+import { ArrowDownIcon, ArrowUpIcon, BotMessageSquareIcon, DownloadIcon, FilterXIcon, MonitorIcon, TableIcon, TagIcon } from "lucide-react";
+import { AGENT_LABEL, type RemoteTask, type Task } from "@/api";
+import { useBots, useProjects, useRemoteTasks, useTasksAndChats } from "@/lib/daemon";
+import { taskOf } from "@/lib/remote-tasks";
 import { dateTime, duration, elapsed, money, shortId } from "@/lib/format";
 import { costText, isApprox, taskParts, useCostDisplay, type CostDisplay } from "@/lib/cost";
 import { taskTitle } from "@/lib/task-actions";
@@ -31,6 +32,7 @@ import { conversationRoute } from "@/lib/chats";
 import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
 import { PlainButton } from "@/components/PlainButton";
+import { RemoteStatus } from "./remote/RemoteStatus";
 
 const COLUMNS: SortKey[] = ["created", "status", "agent", "duration", "cost"];
 const ALL = "__all";
@@ -62,10 +64,14 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
     [query.data, withSubtasks],
   );
   const costMode = useCostDisplay();
-  const rows = useMemo(
-    () => sortTasks(filterTable(loaded, filters, projects, new Date(now)), sort, now, costMode),
-    [loaded, filters, projects, sort, now, costMode],
-  );
+  const remotes = useRemoteTasks().data;
+  const remoteById = useMemo(() => new Map(remotes?.map((remote) => [remote.id, remote])), [remotes]);
+  const rows = useMemo(() => {
+    const day = new Date(now);
+    // A pasta de outra máquina pode ter o mesmo caminho de um projeto daqui: filtrar por projeto deixa as de lá de fora.
+    const away = filters.project ? [] : filterTable((remotes ?? []).map(taskOf), filters, [], day);
+    return sortTasks([...filterTable(loaded, filters, projects, day), ...away], sort, now, costMode);
+  }, [loaded, remotes, filters, projects, sort, now, costMode]);
   const totals = tableTotals(rows, now, costMode);
   const models = modelOptions(loaded, filters.model);
   const labels = labelOptions(loaded, filters.label);
@@ -85,7 +91,7 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
       },
       title: taskTitle,
       status: (s) => t(`task.status.${s}`),
-      agent: (a) => AGENT_LABEL[a],
+      agent: (a) => AGENT_LABEL[a] ?? "",
       costMode,
     });
     saveCsv(csv, tableCsvName(new Date(now)));
@@ -215,7 +221,7 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
             ))}
           </ToggleGroup>
           <span className="text-muted-fg ml-auto text-xs tabular-nums" aria-live="polite">
-            {t("table.count", { shown: rows.length, count: loaded.length })}
+            {t("table.count", { shown: rows.length, count: loaded.length + remoteById.size })}
           </span>
           {rows.length > 0 && (
             <span className="text-muted-fg text-xs tabular-nums" title={t("table.totalsHint")}>
@@ -250,7 +256,7 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
         <tbody ref={flip}>
           {rows.map((task) => (
             // A que já acabou não muda com o relógio.
-            <Row key={task.id} task={task} now={task.finished_at ? 0 : now} costMode={costMode} />
+            <Row key={task.id} task={task} remote={remoteById.get(task.id)} now={task.finished_at ? 0 : now} costMode={costMode} />
           ))}
         </tbody>
       </table>
@@ -266,28 +272,33 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
   );
 }
 
-const Row = memo(function Row({ task, now, costMode }: { task: Task; now: number; costMode: CostDisplay }) {
+const Row = memo(function Row({ task, remote, now, costMode }: { task: Task; remote?: RemoteTask; now: number; costMode: CostDisplay }) {
   const { t } = useTranslation();
   // O título segue uma preferência que `taskTitle` lê por fora do React.
   useUserSettings();
   return (
     <tr data-flip-id={task.id} className="border-line hover:bg-muted/40 border-b transition-colors">
       <td className="max-w-80 py-1.5">
-        <TaskMenu task={task}><Link to={conversationRoute(task)} params={{ taskId: task.id }} className="flex min-w-0 items-center gap-1.5"><ChatMark task={task} /><span className="truncate">{taskTitle(task)}</span></Link></TaskMenu>
-        <span className="text-muted-fg flex items-center gap-1.5 font-mono text-xs">{shortId(task.id)}</span>
+        {remote ? (
+          <Link to="/machines/$machineId/tasks/$remoteId" params={{ machineId: remote.machine_id, remoteId: remote.id }} className="flex min-w-0 items-center gap-1.5"><span className="truncate">{taskTitle(task)}</span></Link>
+        ) : <TaskMenu task={task}><Link to={conversationRoute(task)} params={{ taskId: task.id }} className="flex min-w-0 items-center gap-1.5"><ChatMark task={task} /><span className="truncate">{taskTitle(task)}</span></Link></TaskMenu>}
+        {remote
+          ? <span className="text-muted-fg flex min-w-0 items-center gap-1 text-xs"><MonitorIcon aria-hidden className="size-3 shrink-0" /><span className="truncate">{remote.machine_name} · {remote.project_name}</span></span>
+          : <span className="text-muted-fg flex items-center gap-1.5 font-mono text-xs">{shortId(task.id)}</span>}
       </td>
       <td className="text-muted-fg py-1.5 text-xs">{dateTime(task.created_at)}</td>
       <td className="py-1.5">
-        <StatusBadge status={task.status} />
+        {remote ? <RemoteStatus remote={remote} /> : <StatusBadge status={task.status} />}
+        {remote?.delivery === "rejected" && <span className="text-failed block max-w-80 truncate text-xs" title={remote.error}>{remote.error}</span>}
         {task.status === "failed" && task.failure && (
           <span className="text-failed block text-xs">{t(`failure.${task.failure}.title`)}</span>
         )}
       </td>
       <td className="py-1.5">
-        <span className="inline-flex items-center gap-1.5">
+        {task.agent ? <span className="inline-flex items-center gap-1.5">
           <TaskMark task={task} metadata />
           <TaskCli task={task} />
-        </span>
+        </span> : <span className="text-muted-fg text-xs">{t("remote.defaultAgent")}</span>}
       </td>
       <td className="py-1.5 tabular-nums">{duration(task, now)}</td>
       <td className="py-1.5 tabular-nums">{costText(taskParts(task), costMode) ?? "—"}</td>

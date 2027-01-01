@@ -148,6 +148,9 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   ligação. **Sem rede e sem segredo**: só hashes e onde o segredo ficou.
 - `store/remote_tasks.rs` + `manager/remote_tasks.rs` (ADR 0122): a fila e a cópia das tarefas pedidas a outras máquinas, **fora de `tasks`**. Tudo o que vem de uma
   máquina passa por `fence`: a mesma entrada e a mesma geração.
+- `remote.rs` + `manager/remote_inbox.rs` + `store/remote_inbox.rs` (ADR 0122): o contrato das tarefas em outra máquina e o lado que as executa. **Cada pedido do
+  central é conferido de novo, e a liberação vale na transação que abre o turno** (`Store::start_turn`). O que repete um pedido não o faz duas vezes: a
+  referência é gravada junto com o efeito.
 - `awake.rs` + `manager/awake.rs`: o computador não dorme com um agent trabalhando. **Um pedido só ao sistema, ligado apenas pelo `serve`**, atrás
   da porta `SleepPort` (falsa nos testes), e quem trabalha sai do barramento, não do banco. O inibidor abre fora do `process::spawn` de propósito.
 - `limits.rs` (ADR 0048): o limite opcional de CPU e memória, um cgroup só para a soma do que o daemon abre (Linux com

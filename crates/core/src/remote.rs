@@ -41,8 +41,19 @@ pub mod code {
     /// O pedido não serve (conta, modelo ou preset que a máquina não tem, estado da tarefa).
     pub const INVALID: &str = "invalid";
     pub const BUSY: &str = "busy";
+    /// Publicar tiraria do pull request commits que não saíram da máquina: só com `rebuild`, e a mensagem diz quais.
+    pub const PUBLISH_WARN: &str = "publish_warn";
     pub const INTERNAL: &str = "internal";
     pub const UNKNOWN_METHOD: &str = "unknown_method";
+}
+
+/// Teto de um pedido ou de uma mensagem, medido no JSON (uma aspa ou uma quebra de linha conta em dobro). Uma mensagem da ligação leva 1 MiB,
+/// e a tarefa volta nela com o pedido e com a resposta.
+pub const MAX_TEXT: usize = 384 * 1024;
+
+/// O texto cabe na ligação ([`MAX_TEXT`]). O central confere antes de gravar o pedido, e a máquina, ao recebê-lo.
+pub fn text_fits(text: &str) -> bool {
+    text.len() <= MAX_TEXT && serde_json::to_string(text).is_ok_and(|json| json.len() <= MAX_TEXT)
 }
 
 /// Uma ação sobre a tarefa que o projeto precisa liberar. Criar, ler, cancelar e apagar vêm com a liberação do projeto.
@@ -346,6 +357,10 @@ pub struct SyncReply {
     pub more: bool,
     /// O cursor pedido não vale mais, e esta é a primeira página da fotografia inteira. O que o central tem e ela não traz não existe mais.
     pub reset: bool,
+    /// Tarefas que existem na máquina, mas cujo projeto não está liberado agora: nada delas sai, e a cópia do central continua valendo como
+    /// está. Liberado de novo, elas voltam em `tasks`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub withheld: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

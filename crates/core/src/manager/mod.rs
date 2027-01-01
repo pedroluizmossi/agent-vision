@@ -129,6 +129,8 @@ mod preferences;
 mod presets;
 mod problems;
 mod project_clone;
+mod remote_inbox;
+pub use remote_inbox::{NamedGrant, Refusal};
 mod projects;
 mod questions;
 mod remote_tasks;
@@ -430,6 +432,9 @@ struct Inner {
     claude_labels: Mutex<HashMap<String, String>>,
     /// Pasta onde o statusline do Claude Code deixa os limites de cada conta ([`crate::statusline`]).
     limits_dir: OnceLock<PathBuf>,
+    /// As ações de um central em andamento ([`remote_inbox`]).
+    inbox_running: remote_inbox::Running,
+    grants_epoch: std::sync::atomic::AtomicU64,
     /// Uma passada do indexador por vez.
     scan_lock: tokio::sync::Mutex<()>,
     session_lifecycle: Mutex<HashMap<crate::model::SessionRef, sessions::SessionLifecycle>>,
@@ -735,6 +740,8 @@ pub struct SubmitOptions {
     /// As pastas extras, no lugar das que o cadastro daria: só do reenvio e do ramo de uma conversa no espaço, que levam as
     /// da tarefa original (`Manager::space_dirs`), nunca as do pedido.
     pub shared_dirs: Option<Vec<String>>,
+    /// O pedido de um central que a tarefa atende, gravado junto com ela (ADR 0122).
+    pub request: Option<crate::store::remote_inbox::InboxRequest>,
 }
 
 /// Pedido de subtarefa feito por um agent. O que falta vem da tarefa que delega.
@@ -927,6 +934,8 @@ impl Manager {
                 claude_detected: Default::default(),
                 claude_labels: Default::default(),
                 limits_dir: OnceLock::new(),
+                inbox_running: Default::default(),
+                grants_epoch: Default::default(),
                 scan_lock: tokio::sync::Mutex::new(()),
                 session_lifecycle: Default::default(),
                 jobs: crate::jobs::Jobs::default(),

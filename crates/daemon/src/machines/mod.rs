@@ -1,5 +1,6 @@
 //! Outras máquinas: a ligação entre o daemon **central** (o do usuário, com o app) e as **máquinas**, que rodam o mesmo `av` (ADR 0121).
-//! Um daemon pode ser os dois. As tarefas que o central pede às máquinas estão em [`remote`] (ADR 0122).
+//! Um daemon pode ser os dois. As tarefas que o central pede estão em [`remote`]; o que a máquina responde, em [`serve`]; e o contrato, em
+//! [`av_core::remote`] (ADR 0122).
 //!
 //! # Regras
 //!
@@ -27,6 +28,7 @@ mod joined;
 mod protocol;
 mod remote;
 mod secrets;
+mod serve;
 #[cfg(test)]
 mod tests;
 mod tls;

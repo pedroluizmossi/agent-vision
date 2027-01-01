@@ -5,7 +5,7 @@ title_en: Task details
 category: tutorial
 order: 50
 icon: ListChecks
-routes: ["/tasks/$taskId"]
+routes: ["/tasks/$taskId", "/machines/$machineId/tasks/$remoteId"]
 ---
 
 # Tela da tarefa
@@ -743,6 +743,30 @@ Use o **X** para tirar um da conversa: ele não volta sozinho. **Vincular outro*
 há algum vínculo, só lê do provedor e não muda o item de origem. O PR da worktree continua em **Ambiente**.
 
 Para desligar a detecção, use `AV_CONVERSATION_LINKS=0` ([Ambiente](../../referencia/ambiente.md)).
+
+## Tarefa em outra máquina
+
+A conversa de uma tarefa que roda em [outra máquina](../outras-maquinas.md) abre pela barra lateral, no grupo com o nome da máquina, ou
+por [Todas as tarefas](tarefas.md#todas-as-tarefas). O cabeçalho diz a máquina, o projeto e a hora da última confirmação. O que se lê é uma cópia guardada aqui,
+que continua à vista com a máquina desligada.
+
+| Estado | O que quer dizer | O que fazer |
+| --- | --- | --- |
+| **Aguardando a máquina** | ainda não saiu daqui | nada: sai quando ela voltar. **Cancelar** a retira |
+| **Enviada, aguardando a resposta** | saiu, e a máquina não respondeu ainda | nada: a pergunta se repete sem criar outra tarefa |
+| **Recusada** | a máquina não aceitou | leia o motivo, ajuste lá e mande outra |
+| **Não sabemos se chegou** | a resposta se perdeu, e a máquina mudou desde então | **Enviar de novo** (pode rodar duas vezes) ou **Encerrar sem enviar** |
+| **Sem contato desde…** | a máquina sumiu; a tarefa pode ter andado | espere ela voltar: o que faltou chega sozinho |
+
+- **Mensagens e respostas** saem na hora com a máquina em contato. Sem ela, esperam acima do campo, cada uma com **Retirar**. A que a máquina
+  recusar fica ali com o motivo, para tentar de novo ou dispensar. **Cancelar** também espera.
+- **Revisar mudanças**, **Mesclar**, **Descartar**, **Publicar PR** e responder a um pedido de permissão precisam da máquina em contato.
+- O que o projeto não liberou lá fica desabilitado, com o motivo no campo ou ao passar o mouse.
+- **Apagar** apaga aqui e na máquina. Marque **Apagar só a cópia daqui** para deixar a tarefa lá.
+- Se a máquina for [removida](../outras-maquinas.md#remover), a cópia fica só para ler.
+
+Os anexos, as imagens, os arquivos e o terminal ficam na máquina: abra o agent-vision de lá para vê-los. Nessas conversas também
+não dá para ramificar, chamar bots nem trocar de modelo.
 
 ## Falhas
 

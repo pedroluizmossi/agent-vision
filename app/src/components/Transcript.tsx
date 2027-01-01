@@ -53,6 +53,8 @@ interface Props {
    * Sem campo (ou sem esta opção), o cartão aparece na conversa.
    */
   permissionDock?: boolean;
+  /** Sem `taskId` (a conversa de outra máquina), diz que o pedido aberto ainda se responde embaixo. */
+  permissionOpen?: boolean;
   /**
    * Anima o texto que chega com a conversa aberta (`lib/text-motion.ts`). O que já estava na tela ao abrir
    * aparece parado. Padrão: ligado.
@@ -130,7 +132,7 @@ export function LiveTranscript({ messages, streaming, seq, ...props }: Omit<Prop
   return <Transcript {...props} messages={visible} />;
 }
 
-export function Transcript({ messages, running, level: chosen, result, agentLink, taskId, taskLabel, awaiting = 0, animateNew = true, permissionDock = false, roots: rootList, runDir, face, taskFace, extras, windowed = false, openAt, newFrom }: Props) {
+export function Transcript({ messages, running, level: chosen, result, agentLink, taskId, taskLabel, awaiting = 0, animateNew = true, permissionDock = false, permissionOpen = false, roots: rootList, runDir, face, taskFace, extras, windowed = false, openAt, newFrom }: Props) {
   const { t } = useTranslation();
   const { start, list, sentinel, revealAll } = useTranscriptWindow(messages, windowed, openAt);
   // A lista muda de identidade a cada render de quem a monta; pelo texto, o contexto só muda quando as pastas mudam.
@@ -201,7 +203,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
                       taskId={taskId}
                       // Só a mensagem com pedido aberto recebe a tarefa: as outras não mudam de props e o `memo` vale.
                       // Só o turno em andamento (a última resposta) responde: pedido aberto de um turno anterior ficou sem decisão.
-                      answerTask={running && taskId && m.id === last?.id && hasOpenPermission(m) ? taskId : undefined}
+                      answerTask={running && (taskId || permissionOpen) && m.id === last?.id && hasOpenPermission(m) ? taskId ?? "remote" : undefined}
                       docked={permissionDock}
                       result={m.id === place?.id && !result?.reply ? { part: place.part, value: result!, whole: place.whole } : null}
                     />

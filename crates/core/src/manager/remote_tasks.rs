@@ -8,12 +8,10 @@ use uuid::Uuid;
 
 use super::{Manager, ManagerError, Result};
 use crate::model::{BusMessage, Task, TaskEvent};
-use crate::remote::{Catalog, MachineCatalog, RemoteAction, RemoteSpec, RemoteTask};
+use crate::remote::{Catalog, MAX_TEXT, MachineCatalog, RemoteAction, RemoteSpec, RemoteTask, text_fits};
 use crate::store::{RemoteActed, RemoteChanges, RemoteCursor, RemoteLag, RemoteOutcome, RemoteOutgoing, RemotePage, RemoteRefusal, RemoteSource};
 
-/// Quanto um prompt ou uma mensagem ocupa no pedido, em JSON. Acima disso o pedido não caberia numa mensagem da ligação, e a derrubaria.
-pub const REMOTE_TEXT_MAX: usize = 384 * 1024;
-/// O que sobra do pedido, fora o prompt.
+/// O que o pedido ocupa fora o prompt.
 const REST_MAX: usize = 64 * 1024;
 
 type Asked<T> = Result<std::result::Result<T, RemoteRefusal>>;
@@ -26,8 +24,8 @@ fn check_text(text: &str, what: &str) -> Result<()> {
     if text.trim().is_empty() {
         return Err(ManagerError::Invalid(format!("{what} está vazio")));
     }
-    if json_len(&text) > REMOTE_TEXT_MAX {
-        return Err(ManagerError::Invalid(format!("{what} passa do limite de {} KiB para outra máquina", REMOTE_TEXT_MAX / 1024)));
+    if !text_fits(text) {
+        return Err(ManagerError::Invalid(format!("{what} passa do limite de {} KiB para outra máquina", MAX_TEXT / 1024)));
     }
     Ok(())
 }
@@ -66,7 +64,7 @@ impl Manager {
     pub fn remote_act(&self, id: Uuid, action_id: Uuid, action: &RemoteAction) -> Asked<RemoteActed> {
         match action {
             RemoteAction::Message { text } => check_text(text, "a mensagem")?,
-            other if json_len(other) > REMOTE_TEXT_MAX => return Err(ManagerError::Invalid("o pedido é grande demais para outra máquina".into())),
+            other if json_len(other) > MAX_TEXT => return Err(ManagerError::Invalid("o pedido é grande demais para outra máquina".into())),
             _ => {}
         }
         Ok(self.inner.store.remote_act(id, action_id, action, Utc::now())?)

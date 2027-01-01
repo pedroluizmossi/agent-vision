@@ -1,13 +1,14 @@
 //! `av machine`: ligar outros computadores a este daemon (ADR 0121). No central: `invite`, `list`, `status <máquina>` e `remove`. Na
-//! máquina: `join`, `status` e `leave`. **O convite é segredo enquanto vale**: o `join` o aceita pela entrada padrão (`-`), para ele não
+//! máquina: `join`, `status`, `leave` e o que ela libera para o central (ADR 0122): `share`, `unshare` e `shares`. **O convite é segredo enquanto vale**: o `join` o aceita pela entrada padrão (`-`), para ele não
 //! ficar na linha de comando, e nenhuma mensagem daqui o repete.
 
 use std::io::Read;
 
 use anyhow::Context;
 use av_core::TaskCounts;
+use av_core::remote::{ProjectGrant, RemotePermission};
 use chrono::{DateTime, Local, Utc};
-use clap::Subcommand;
+use clap::{Subcommand, ValueEnum};
 use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
@@ -42,8 +43,111 @@ pub enum MachineAction {
         /// Nome da máquina, id ou o começo dele.
         machine: String,
     },
-    /// Na outra máquina: desliga do central e apaga o token.
+    /// Na outra máquina: desliga do central, apaga o token e tira o que estava liberado para ele.
     Leave,
+    /// Na outra máquina: deixa o central criar tarefas num projeto daqui, ler a conversa delas, cancelar e apagar. O resto vai em `--allow`.
+    /// Repetir troca o que estava liberado do projeto.
+    Share {
+        /// Nome, id ou pasta do projeto (`.` é a pasta atual).
+        #[arg(value_name = "PROJETO")]
+        project: String,
+        /// O que mais o central pode fazer: `talk` (mandar mensagem e responder perguntas), `review` (ver o diff), `worktree` (mesclar e
+        /// descartar) e `publish` (abrir o pull request com o login deste computador).
+        #[arg(long, value_enum, value_delimiter = ',', value_name = "PERMISSÕES", hide_possible_values = true)]
+        allow: Vec<Allow>,
+        /// Aceita tarefas em acesso total: o agent roda com a conta que abriu o daemon, sem sandbox, e alcança o que ela alcança. Sem isto, só
+        /// leitura.
+        #[arg(long)]
+        full: bool,
+    },
+    /// Na outra máquina: o central não cria, não lê nem muda mais nada no projeto. O turno em andamento termina, e nenhum novo começa.
+    Unshare {
+        /// Nome, id ou pasta do projeto (`.` é a pasta atual).
+        #[arg(value_name = "PROJETO")]
+        project: String,
+    },
+    /// Na outra máquina: mostra os projetos liberados e o que cada um permite.
+    Shares,
+}
+
+/// [`RemotePermission`] na linha de comando.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Allow {
+    Talk,
+    Review,
+    Worktree,
+    Publish,
+}
+
+impl From<Allow> for RemotePermission {
+    fn from(allow: Allow) -> Self {
+        match allow {
+            Allow::Talk => Self::Talk,
+            Allow::Review => Self::Review,
+            Allow::Worktree => Self::Worktree,
+            Allow::Publish => Self::Publish,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct Shares {
+    central: Option<SharedWith>,
+    grants: Vec<Share>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SharedWith {
+    name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct Share {
+    name: String,
+    #[serde(flatten)]
+    grant: ProjectGrant,
+}
+
+fn grant_text(grant: &ProjectGrant) -> String {
+    let can = |permission: &RemotePermission| match permission {
+        RemotePermission::Talk => "conversar",
+        RemotePermission::Review => "ver o diff",
+        RemotePermission::Worktree => "mesclar e descartar",
+        RemotePermission::Publish => "publicar o pull request",
+    };
+    let level = if grant.full { "acesso total" } else { "só leitura" };
+    let basics = "criar, ler, cancelar e apagar";
+    [level, basics].into_iter().chain(grant.permissions.iter().map(can)).collect::<Vec<_>>().join(" · ")
+}
+
+fn shares_text(shares: &Shares) -> String {
+    let Some(central) = &shares.central else {
+        return "este computador não está ligado a um central (entre com `av machine join`)\n".into();
+    };
+    if shares.grants.is_empty() {
+        return format!("nenhum projeto liberado para {} (libere com `av machine share <projeto>`)\n", central.name);
+    }
+    let width = shares.grants.iter().map(|s| s.name.chars().count()).max().unwrap_or_default();
+    let lines: String = shares.grants.iter().map(|s| format!("  {:width$}  {}\n", s.name, grant_text(&s.grant))).collect();
+    format!("liberado para {}:\n{lines}", central.name)
+}
+
+/// O que quem libera precisa saber, na hora em que libera.
+fn share_warning(full: bool) -> String {
+    let mut text = "A conversa dessas tarefas vai para o central como está, com os caminhos e as saídas que aparecerem nela.\n\
+                    Só leitura impede o agent de escrever, mas ele ainda pode ler fora da pasta do projeto."
+        .to_owned();
+    if full {
+        text += "\nEm acesso total, o agent roda com a conta que abriu o daemon, sem sandbox: ele alcança os arquivos, a rede e os logins dela.";
+    }
+    text
+}
+
+async fn project(client: &Client, query: &str) -> anyhow::Result<(Uuid, String)> {
+    let projects = client.projects().await?;
+    let cwd = std::env::current_dir()?;
+    let found = args::find_project(&projects, query, &cwd.to_string_lossy())?;
+    Ok((found.id, found.name.clone()))
 }
 
 #[derive(Debug, Deserialize)]
@@ -238,6 +342,7 @@ pub async fn run(client: &Client, action: MachineAction, json: bool) -> anyhow::
                 return print_json(&central);
             }
             print!("{}", central_text(&serde_json::from_value(central)?));
+            eprintln!("Nenhum projeto está liberado ainda: escolha um com `av machine share <projeto>`.");
         }
         MachineAction::List => {
             let (overview, raw) = overview(client).await?;
@@ -268,6 +373,28 @@ pub async fn run(client: &Client, action: MachineAction, json: bool) -> anyhow::
         MachineAction::Leave => {
             client.machine_leave().await?;
             eprintln!("este computador saiu do central; lá, apague-o da lista com `av machine remove`");
+        }
+        MachineAction::Share { project: query, allow, full } => {
+            let (id, name) = project(client, &query).await?;
+            let permissions: Vec<RemotePermission> = allow.into_iter().map(Into::into).collect();
+            let grant = client.machine_share(id, &permissions, full).await?;
+            if json {
+                return print_json(&grant);
+            }
+            println!("{name}: {}", grant_text(&serde_json::from_value(grant)?));
+            eprintln!("\n{}", share_warning(full));
+        }
+        MachineAction::Unshare { project: query } => {
+            let (id, name) = project(client, &query).await?;
+            client.machine_unshare(id).await?;
+            eprintln!("{name} não está mais liberado; um turno em andamento termina, e nenhum novo começa");
+        }
+        MachineAction::Shares => {
+            let shares = client.machine_grants().await?;
+            if json {
+                return print_json(&shares);
+            }
+            print!("{}", shares_text(&serde_json::from_value(shares)?));
         }
     }
     Ok(())
@@ -312,6 +439,25 @@ mod tests {
             .unwrap(),
         );
         assert_eq!(stopped, "central: casa (a:1) não aceita mais esta máquina\n  peça um convite novo\n  aviso: arquivo\n");
+    }
+
+    #[test]
+    fn textos_do_que_esta_liberado() {
+        let none: Shares = serde_json::from_value(json!({ "central": null, "grants": [] })).unwrap();
+        assert!(shares_text(&none).contains("av machine join"));
+        let empty: Shares = serde_json::from_value(json!({ "central": { "id": Uuid::nil(), "name": "casa" }, "grants": [] })).unwrap();
+        assert!(shares_text(&empty).contains("av machine share"));
+        let some: Shares = serde_json::from_value(json!({ "central": { "id": Uuid::nil(), "name": "casa" }, "grants": [
+            { "project_id": Uuid::nil(), "name": "api", "permissions": ["talk", "publish"], "full": true },
+            { "project_id": Uuid::nil(), "name": "site", "permissions": [], "full": false },
+        ] }))
+        .unwrap();
+        assert_eq!(
+            shares_text(&some),
+            "liberado para casa:\n  api   acesso total · criar, ler, cancelar e apagar · conversar · publicar o pull request\n  \
+             site  só leitura · criar, ler, cancelar e apagar\n"
+        );
+        assert!(share_warning(true).contains("sem sandbox") && !share_warning(false).contains("sem sandbox"));
     }
 
     #[test]

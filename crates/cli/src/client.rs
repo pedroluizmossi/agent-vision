@@ -875,6 +875,20 @@ impl Client {
         check(request.send().await.map_err(|e| self.connect_error(e))?).await.map(|_| ())
     }
 
+    pub async fn machine_grants(&self) -> anyhow::Result<serde_json::Value> {
+        self.get("/machine-grants").await
+    }
+
+    pub async fn machine_share(&self, project: Uuid, permissions: &[av_core::remote::RemotePermission], full: bool) -> anyhow::Result<serde_json::Value> {
+        let request = self.http().put(format!("{}/machine-grants/{project}", self.base)).json(&serde_json::json!({ "permissions": permissions, "full": full }));
+        Ok(check(request.send().await.map_err(|e| self.connect_error(e))?).await?.json().await?)
+    }
+
+    pub async fn machine_unshare(&self, project: Uuid) -> anyhow::Result<()> {
+        let request = self.http().delete(format!("{}/machine-grants/{project}", self.base));
+        check(request.send().await.map_err(|e| self.connect_error(e))?).await.map(|_| ())
+    }
+
     /// `GET /api/system`, só com o que a CLI usa (a pasta dos plugins e o sandbox).
     pub async fn system_info(&self) -> anyhow::Result<serde_json::Value> {
         self.get("/system").await

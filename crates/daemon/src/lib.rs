@@ -812,6 +812,7 @@ pub(crate) fn router_parts(
         .merge(routes::plugins::routes())
         .merge(routes::connections::routes())
         .merge(routes::vault::routes())
+        .merge(routes::machine_grants::routes())
         .merge(routes::machines::routes())
         .merge(routes::remote_tasks::routes())
         .merge(routes::bots::routes())

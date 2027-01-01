@@ -3,16 +3,14 @@
 //! **O número do protocolo se lê antes do resto** ([`protocol_of`]): uma versão futura pode mudar o `hello` inteiro, e a recusa precisa sair
 //! legível mesmo assim.
 //!
-//! **Só métodos de uma lista** ([`answer`]). Método novo que devolva caminho, prompt ou conteúdo muda o que a máquina revela: é decisão da
-//! fase dele, e não um acréscimo aqui.
+//! Quem atende os pedidos é [`super::serve`].
 
-use av_core::{Manager, TaskCounts};
+use av_core::TaskCounts;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{MAX_NAME, os_name, tidy};
-use crate::routes::blocking;
+use super::{MAX_NAME, tidy};
 
 pub(super) const PROTOCOL: u64 = 1;
 pub(super) const SUBPROTOCOL: &str = "av.machines.v1";
@@ -134,9 +132,9 @@ pub(crate) struct Status {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct AgentStatus {
-    kind: String,
-    label: String,
-    installed: bool,
+    pub(super) kind: String,
+    pub(super) label: String,
+    pub(super) installed: bool,
 }
 
 impl Status {
@@ -150,33 +148,6 @@ impl Status {
             agent.label = tidy(&agent.label, MAX_NAME);
         }
         self
-    }
-}
-
-/// Atende um pedido do central.
-pub(super) async fn answer(manager: &Manager, uptime_secs: u64, method: &str, _params: Value) -> Result<Value, RpcError> {
-    match method {
-        "status" => {
-            let status = blocking(manager, move |m| {
-                Ok(Status {
-                    version: env!("CARGO_PKG_VERSION").into(),
-                    os: os_name(),
-                    uptime_secs,
-                    agents: m
-                        .agents()
-                        .into_iter()
-                        .map(|agent| AgentStatus { kind: agent.kind.as_str().into(), label: agent.label, installed: agent.path.is_some() })
-                        .collect(),
-                    tasks: m.all_task_counts()?,
-                })
-            })
-            .await;
-            status.map(|status| serde_json::to_value(status).unwrap_or_default()).map_err(|e| {
-                tracing::warn!("máquinas: o status pedido pelo central falhou: {e:#}");
-                RpcError { code: "internal".into(), message: "a máquina não conseguiu ler o próprio estado".into() }
-            })
-        }
-        _ => Err(RpcError { code: "unknown_method".into(), message: "esta versão da máquina não conhece o pedido".into() }),
     }
 }
 

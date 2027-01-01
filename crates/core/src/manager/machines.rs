@@ -78,7 +78,10 @@ impl Manager {
     }
 
     pub fn set_machine_central(&self, central: Option<&Central>) -> Result<()> {
-        Ok(self.inner.store.set_machine_central(central)?)
+        self.inner.store.set_machine_central(central)?;
+        // Sair, ou entrar em outro, tirou as liberações.
+        self.grants_changed();
+        Ok(())
     }
 
     /// Quantas tarefas há em cada estado, no banco inteiro.

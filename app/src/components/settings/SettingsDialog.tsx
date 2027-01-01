@@ -48,6 +48,7 @@ import {
   WrenchIcon,
   XIcon,
   StoreIcon,
+  NetworkIcon,
 } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import {
@@ -141,6 +142,7 @@ const TOPIC_ICON: Record<SettingsTopic, IconComponent> = {
   providers: PlugIcon,
   benchmarks: ChartColumnIcon,
   store: StoreIcon,
+  machines: NetworkIcon,
   vault: VaultIcon,
   tokens: KeyRoundIcon,
   assistant: SparklesIcon,

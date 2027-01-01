@@ -28,6 +28,7 @@ import { applyFilter, filterCount, isFiltered } from "./sidebar/filters";
 import { type Group, groups, RECENT_SESSION_MS, reuseGroups } from "./sidebar/groups";
 import { FolderGroup, ProjectGroup } from "./sidebar/ProjectGroups";
 import { HiddenFolders } from "./sidebar/HiddenFolders";
+import { RemoteItems } from "./sidebar/RemoteItems";
 import { SidebarJobs } from "./sidebar/SidebarJobs";
 
 export { type TaskListFilter, applyFilter, isFiltered, filterCount } from "./sidebar/filters";
@@ -277,6 +278,7 @@ export const ProjectSidebar = memo(function ProjectSidebar({
         {settings.sidebarJobs && <SidebarJobs />}
         {!collapsed && tree && renderLevel(tree)}
         {!collapsed && (tree ? list.filter((group) => !group.project) : list).map(renderGroup)}
+        <RemoteItems extra={extra} />
         {!collapsed && <HiddenFolders folders={hiddenFolders} />}
         {!collapsed && tasks.hasNextPage && (
           <Button

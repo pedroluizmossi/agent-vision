@@ -20,6 +20,7 @@ import {
   MessageSquarePlusIcon,
   MessagesSquareIcon,
   NetworkIcon,
+  MonitorIcon,
   PinIcon,
   PlusIcon,
   PuzzleIcon,
@@ -42,8 +43,9 @@ import { StatusDot } from "@/components/StatusBadge";
 import { TAB_BUTTON_CLASS, TAB_CLOSE_CLASS, TAB_WRAP_CLASS, middleClickClose, wheelSideways } from "@/components/TabStrip";
 import { useActionHandler } from "@/lib/actions";
 import { cx } from "@/lib/cx";
-import { useBots, useProjects, useTask, useTasks } from "@/lib/daemon";
+import { useBots, useProjects, useRemoteTasks, useTask, useTasks } from "@/lib/daemon";
 import { useLocalSession } from "@/lib/sessions";
+import { taskOf } from "@/lib/remote-tasks";
 import { taskName } from "@/lib/task-name";
 import { seriesStyle } from "@/lib/usage";
 import { startGroupDrag, startTabDrag, type Stop, type TabDrag } from "@/lib/tab-drag";
@@ -220,11 +222,19 @@ function TaskMeta({ tab, maps, taskId, children }: TabMetaProps & { taskId: stri
   return children(resolveTabMeta(tab, maps, t, cached ?? query.data));
 }
 
+function RemoteMeta({ remoteId, children }: { remoteId: string; children: TabMetaProps["children"] }) {
+  const remote = useRemoteTasks().data?.find((other) => other.id === remoteId);
+  const label = remote ? taskName(taskOf(remote)) || remoteId.slice(0, 8) : remoteId.slice(0, 8);
+  return children({ label, tooltip: remote ? `${label} · ${remote.machine_name}` : label, Icon: MonitorIcon });
+}
+
 /** O nome, o ícone e o estado de uma aba, na barra e na lista de abas. */
 function TabMetaOf(props: TabMetaProps) {
   const { t } = useTranslation();
   const taskRoute = taskRouteOf(props.tab.key);
   if (taskRoute) return <TaskMeta {...props} taskId={taskRoute.id} />;
+  const remoteId = /^\/machines\/[^/]+\/tasks\/([^/]+)$/.exec(props.tab.key)?.[1];
+  if (remoteId) return <RemoteMeta remoteId={remoteId}>{props.children}</RemoteMeta>;
   const sessionRoute = sessionRouteOf(props.tab.key);
   if (sessionRoute) return <SessionMeta {...props} agent={sessionRoute.agent} sessionId={sessionRoute.id} />;
   return props.children(resolveTabMeta(props.tab, props.maps, t));

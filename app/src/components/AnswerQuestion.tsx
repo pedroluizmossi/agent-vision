@@ -7,6 +7,7 @@ import type { Task } from "@/api";
 import { optionAnswer, type AskedQuestion, type UserQuestion } from "@/lib/asked-question";
 import { cx } from "@/lib/cx";
 import { useAnswerQuestion, useIgnoreQuestion } from "@/lib/daemon";
+import { useRemoteConversation } from "@/lib/daemon/remote-conversation";
 import { taskDraftScope, useDraftState } from "@/lib/drafts";
 
 /** As opções que o agent deu, uma por botão. A resposta é uma mensagem comum da conversa. */
@@ -45,6 +46,8 @@ export function AnswerQuestion({ task, question: { number, asked, reason }, writ
   const { t } = useTranslation();
   const send = useAnswerQuestion();
   const ignore = useIgnoreQuestion();
+  // Ignorar não está no que se pede a outra máquina.
+  const canIgnore = !useRemoteConversation();
   const busy = send.isPending || ignore.isPending;
   // No rascunho da tarefa: fechar o popover ou trocar de tela não apaga o que foi escrito. A pergunta sem número é a do
   // turno: a do turno seguinte começa vazia.
@@ -58,7 +61,7 @@ export function AnswerQuestion({ task, question: { number, asked, reason }, writ
     <div className="flex flex-col gap-1.5">
       <div className="flex items-start gap-2">
         <p className="text-fg line-clamp-4 min-w-0 flex-1 text-sm break-words">{asked.question}</p>
-        {number != null && (
+        {number != null && canIgnore && (
           <Button
             disabled={busy}
             aria-label={t("question.ignoreNumber", { number })}

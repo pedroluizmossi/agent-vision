@@ -336,7 +336,7 @@ pub fn check_worktree(cwd: &Path) -> Result<(), GitError> {
     check_worktree_from(cwd, None)
 }
 
-/// Como [`check_worktree`], para uma worktree que parte da branch `base`.
+/// Como [`check_worktree`], para uma worktree que parte de `base`: uma branch ou um commit, pelo SHA inteiro.
 pub fn check_worktree_from(cwd: &Path, base: Option<&str>) -> Result<(), GitError> {
     if let Some(base) = base {
         return base_commit(&repository(cwd)?.0, base).map(drop);
@@ -416,14 +416,24 @@ fn without_remote(repo: &Repository, name: &str) -> String {
     known.or_else(|| name.split_once('/').map(|(_, rest)| rest)).unwrap_or(name).to_owned()
 }
 
-/// O último commit da branch `name` e o nome local dela, para onde o trabalho volta. A local vale antes da remota.
-fn base_commit<'r>(repo: &'r Repository, name: &str) -> Result<(git2::Commit<'r>, String), GitError> {
+/// `text` é um SHA inteiro. Abreviado não vale: ele pode passar a ser de outro commit.
+pub fn is_full_sha(text: &str) -> bool {
+    matches!(text.len(), 40 | 64) && text.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// O último commit da branch `name` e o nome local dela, para onde o trabalho volta. A local vale antes da remota. Com o SHA inteiro de um
+/// commit, é ele, e o trabalho volta para a branch aberta na pasta, como sem base nenhuma.
+fn base_commit<'r>(repo: &'r Repository, name: &str) -> Result<(git2::Commit<'r>, Option<String>), GitError> {
+    if is_full_sha(name) {
+        let missing = |_| GitError::Invalid(format!("o commit {name} não existe neste repositório; envie-o para cá ou escolha outro"));
+        return Ok((Oid::from_str(name).and_then(|oid| repo.find_commit(oid)).map_err(missing)?, None));
+    }
     if let Ok(branch) = repo.find_branch(name, BranchType::Local) {
-        return Ok((branch.get().peel_to_commit()?, name.to_owned()));
+        return Ok((branch.get().peel_to_commit()?, Some(name.to_owned())));
     }
     let branch = repo.find_branch(name, BranchType::Remote)
         .map_err(|_| GitError::Invalid(format!("a branch {name} não existe neste repositório; escolha outra para a worktree")))?;
-    Ok((branch.get().peel_to_commit()?, without_remote(repo, name)))
+    Ok((branch.get().peel_to_commit()?, Some(without_remote(repo, name))))
 }
 
 /// Cria a branch `av/<id>` no HEAD do repositório de `cwd` e a worktree `av-<id>` dela em `dest`.
@@ -432,12 +442,13 @@ pub fn create_worktree(cwd: &Path, dest: &Path, id: &str) -> Result<TaskWorktree
     create_worktree_from(cwd, dest, id, None)
 }
 
-/// Como [`create_worktree`], a partir da branch `base`, sem mexer na que a pasta do projeto tem aberta.
+/// Como [`create_worktree`], a partir de `base`, sem mexer na branch que a pasta do projeto tem aberta: outra branch ou um commit, pelo SHA
+/// inteiro.
 pub fn create_worktree_from(cwd: &Path, dest: &Path, id: &str, base: Option<&str>) -> Result<TaskWorktree, GitError> {
     let name = format!("av-{id}");
     let (repo, root) = repository(cwd)?;
     let (head, target) = match base {
-        Some(base) => base_commit(&repo, base).map(|(commit, target)| (commit, Some(target)))?,
+        Some(base) => base_commit(&repo, base)?,
         None => (head_commit(&repo)?, None),
     };
 

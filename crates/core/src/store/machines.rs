@@ -18,7 +18,7 @@ const MAX_INVITES: usize = 20;
 
 const IDENTITY: &str = "machine_identity";
 const CERTIFICATE: &str = "machines_certificate";
-const CENTRAL: &str = "machine_central";
+pub(super) const CENTRAL: &str = "machine_central";
 
 pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch(
@@ -76,7 +76,22 @@ impl Store {
     }
 
     pub(crate) fn set_machine_central(&self, central: Option<&Central>) -> anyhow::Result<()> {
-        self.set_machine_setting(CENTRAL, central)
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        match central {
+            Some(central) => {
+                tx.execute(
+                    "INSERT INTO settings (key, data) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET data = excluded.data",
+                    [CENTRAL, &serde_json::to_string(central)?],
+                )?;
+            }
+            None => {
+                tx.execute("DELETE FROM settings WHERE key = ?1", [CENTRAL])?;
+            }
+        }
+        // O que foi liberado era para o central de antes (ADR 0122).
+        super::remote_inbox::drop_grants(&tx, central.map(|central| central.id))?;
+        Ok(tx.commit()?)
     }
 
     /// Guarda um convite e apaga os vencidos.
@@ -163,6 +178,8 @@ impl Store {
             self.remove_machine(machine.id)?;
         }
         self.clear_machine_invites()?;
+        // As tarefas que o central pediu são da original: nesta pasta elas passam a ser locais.
+        self.conn().execute_batch("DELETE FROM machine_grants; DELETE FROM remote_inbox; DELETE FROM remote_inbox_actions;")?;
         self.set_machines_certificate(None)
     }
 }

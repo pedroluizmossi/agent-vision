@@ -1,0 +1,87 @@
+// As tarefas de outra máquina (ADR 0122), só as regras: em que pé está cada uma, o que dá para pedir agora e por que não.
+// A máquina confere tudo de novo; aqui é para a tela não oferecer o que ela recusaria.
+import { isIdle, isSettled, type AgentKind, type RemoteAction, type RemotePermission, type RemoteTask, type Task } from "@/api";
+
+export type RemoteActionType = RemoteAction["type"];
+
+/** A permissão que cada ação pede; as que faltam vêm com a liberação do projeto (`RemoteAction::needs`). */
+const NEEDS: Partial<Record<RemoteActionType, RemotePermission>> = {
+  message: "talk", answer: "talk", permission: "talk", merge: "worktree", discard: "worktree", publish: "publish",
+};
+/** As que esperam a máquina voltar (`RemoteAction::waits`). As outras dependem do que se vê agora. */
+const WAITS: ReadonlySet<RemoteActionType> = new Set(["message", "answer", "cancel", "delete"]);
+
+export type RemoteState =
+  | "waiting" | "sent" | "rejected" | "unsure" | "cancelled"
+  /** Aceita e sem fim conhecido, com a ligação caída: o estado mostrado é o último que se soube. */
+  | "lost"
+  /** Aceita e sem fim conhecido, de uma máquina que foi removida. */
+  | "detached"
+  /** Vale o estado da cópia. */
+  | "task";
+
+export function remoteState(remote: RemoteTask): RemoteState {
+  if (remote.delivery !== "accepted") return remote.detached && remote.delivery === "waiting" ? "detached" : remote.delivery;
+  if (!remote.task) return "sent";
+  if (isSettled(remote.task.status)) return "task";
+  return remote.detached ? "detached" : remote.online ? "task" : "lost";
+}
+
+/** O agent está trabalhando agora, até onde se sabe. Sem a ligação, não se sabe. */
+export const remoteRunning = (remote: RemoteTask) => remoteState(remote) === "task" && !isIdle(remote.task!.status);
+
+const STAND_IN = { waiting: "queued", sent: "queued", accepted: "queued", rejected: "failed", unsure: "blocked", cancelled: "cancelled" } as const;
+const standIns = new WeakMap<RemoteTask, Task>();
+
+/** A CLI da tarefa; `undefined` enquanto só a máquina sabe qual é a padrão dela. */
+export const remoteAgent = (remote: RemoteTask): AgentKind | undefined => remote.task?.agent ?? remote.spec.agent;
+
+/**
+ * A tarefa para quem lê `Task` (lista, filtros, conversa). Antes de a máquina aceitar não há cópia: vale o pedido, com o estado da
+ * entrega no lugar do da tarefa e `agent` vazio se ninguém o escolheu.
+ */
+export function taskOf(remote: RemoteTask): Task {
+  if (remote.task) return remote.task;
+  let task = standIns.get(remote);
+  if (!task) {
+    const { spec } = remote;
+    task = {
+      id: remote.id, status: STAND_IN[remote.delivery], created_at: remote.created_at, started_at: null, finished_at: null, exit_code: null,
+      session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 0, worktree: null, parent_id: null, root_id: null, title: spec.title,
+      agent: remoteAgent(remote) ?? ("" as AgentKind), prompt: spec.prompt, cwd: "", role: null, model: spec.model ?? null, effort: spec.effort ?? null,
+      autonomy: spec.autonomy, isolated: spec.isolated, source: null, preset_id: null, instructions: null, delegates_to: null,
+    };
+    standIns.set(remote, task);
+  }
+  return task;
+}
+
+/** Por que a ação não está disponível agora (chave do i18n, com `machine`); `null`: pode. */
+export function remoteBlock(remote: RemoteTask, type: RemoteActionType): string | null {
+  // Apagar tira ao menos a cópia daqui, em qualquer estado.
+  if (type === "delete") return null;
+  if (remote.detached) return "remote.block.detached";
+  // Um pedido que ainda não foi aceito só dá para cancelar.
+  if (remote.delivery !== "accepted" || !remote.task) {
+    return type === "cancel" && (remote.delivery === "waiting" || remote.delivery === "sent" || remote.delivery === "accepted") ? null : "remote.block.notAccepted";
+  }
+  const needs = NEEDS[type];
+  if (needs && !remote.permissions.includes(needs)) return `remote.block.${needs}`;
+  return WAITS.has(type) || remote.online ? null : "remote.block.offline";
+}
+
+/** Há o que cancelar: ainda não acabou, nem aqui nem lá. */
+export const canCancelRemote = (remote: RemoteTask) =>
+  !remoteBlock(remote, "cancel") && (!remote.task || !isSettled(remote.task.status)) && !remote.pending.some((p) => p.action.type === "cancel" && !p.error);
+
+/** O que se sabe de uma máquina vale até aqui: a última confirmação ou, sem nenhuma, o pedido. */
+export const lastKnown = (remote: RemoteTask) => remote.confirmed_at ?? remote.created_at;
+
+/**
+ * A resposta de um pedido pode chegar depois de o WebSocket já ter trazido um estado mais novo: aceitá-la levaria a tarefa de volta
+ * ao passado, e o fim dela seria avisado de novo.
+ */
+export function olderThan(answer: RemoteTask, known: RemoteTask): boolean {
+  if (answer.last_seq !== known.last_seq) return answer.last_seq < known.last_seq;
+  return Date.parse(answer.confirmed_at ?? "") < Date.parse(known.confirmed_at ?? "");
+}

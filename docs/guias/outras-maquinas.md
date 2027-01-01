@@ -10,7 +10,9 @@ keywords: [máquina, computador, servidor, rede, remoto, convite, machine, remot
 
 # Outras máquinas
 
-Ligue outro computador ao agent-vision que você usa, mande tarefas para ele e acompanhe daqui o que os agents de lá fazem.
+Ligue outro computador ao agent-vision que você usa, para acompanhar daqui os agents de lá e mandar tarefas para os projetos que ele
+liberar. Assim que entra, ele só responde como está: a versão, o sistema, quais CLIs tem e quantas tarefas há em cada estado. O resto depende
+do que você [liberar nele](#liberar-um-projeto-na-máquina).
 
 O seu computador, com o app, é o **central**. O outro é a **máquina**, e roda o mesmo `av`, sem tela. É a máquina que liga para o
 central: ela não abre porta nenhuma, e o central precisa estar numa rede que ela alcance (a mesma rede local ou uma VPN).
@@ -35,7 +37,7 @@ central: ela não abre porta nenhuma, e o central precisa estar numa rede que el
    Para o convite não ficar na lista de processos nem no histórico do shell, mande-o pela entrada padrão: `av machine join -`, cole o
    texto e termine com `Ctrl+D` (no Windows, `Ctrl+Z` e `Enter`).
 
-O `join` responde `central: ligada a ...`. De volta ao central, `av machine list` mostra a máquina `em contato`, e
+O `join` responde `central: ligada a ...` e lembra que nenhum projeto está liberado. De volta ao central, `av machine list` mostra a máquina `em contato`, e
 `av machine status <nome>` pergunta a ela como está:
 
 ```text
@@ -47,6 +49,70 @@ tarefas: 1 rodando, 14 concluídas
 
 O convite vale **10 minutos e uma vez só**. Quem o tiver nesse tempo põe um computador no seu central: trate-o como uma senha.
 
+## Liberar um projeto na máquina
+
+Nenhum projeto vem liberado, e só quem está na máquina muda isso. Nela, com o projeto [já cadastrado](app/projeto.md), rode:
+
+```sh
+av machine share api                                  # só leitura: criar, ler, cancelar e apagar
+av machine share api --allow talk,review              # mais: conversar e ver o diff
+av machine shares                                     # o que está liberado
+av machine unshare api                                # tira tudo
+```
+
+`.` vale pelo projeto da pasta atual. Rodar `share` de novo troca a liberação inteira: o que você não repetir em `--allow` sai.
+
+| Em `--allow` | O que o central passa a poder fazer nas tarefas que ele pediu |
+| --- | --- |
+| `talk` | Mandar mensagem e responder às perguntas do agent. |
+| `review` | Ver o diff da worktree. |
+| `worktree` | Mesclar e descartar a worktree. |
+| `publish` | Abrir o pull request, com o login do GitHub ou do Azure DevOps que está **na máquina**. |
+
+Antes de liberar, saiba o que sai da máquina:
+
+- **O central só vê as tarefas que ele pediu.** As que você criou na máquina não aparecem para ele. As que uma tarefa dele delegar rodam na
+  máquina e também não aparecem.
+- **A conversa vai como está**, com os caminhos e as saídas de comando que aparecerem nela. Para escolher como rodar, o central também recebe
+  os nomes dos projetos liberados, das CLIs, dos modelos, das contas e dos presets da máquina.
+- **Só leitura impede escrever, e não ler.** O agent ainda pode abrir um arquivo fora da pasta do projeto e citá-lo na resposta.
+
+### Acesso total
+
+Sem `--full`, a máquina só aceita tarefas em só leitura. Com ele, o agent edita, roda comandos e usa a rede:
+
+```sh
+av machine share api --allow talk,review,worktree --full
+```
+
+> **Cuidado:** em acesso total o agent roda **com a conta que abriu o daemon, sem sandbox**. Ele alcança tudo o que ela alcança: os outros
+> projetos, as chaves SSH, os logins. Uma worktree separa as mudanças, mas não limita o agent.
+
+Numa máquina usada para isso, crie uma conta do sistema só para o agent-vision, sem administrador, e entre nela com os logins de que as tarefas
+precisam: o da CLI do agent e, para publicar, o do provedor. Abra o daemon com essa conta.
+
+### Tirar a liberação
+
+Vale na hora. O central deixa de ler e de mudar as tarefas do projeto, e nada mais delas sai da máquina; a cópia que ele já tem continua lá.
+
+- **O turno em andamento termina, e nenhum outro começa.** Para interromper já, cancele a tarefa na máquina, com `av cancel`.
+- **As mensagens na fila ficam nela**, e a conversa diz por quê. A tarefa que ainda esperava a vez acaba com falha, sem abrir o agent.
+- **Rodar `share` sem `--full`** faz o mesmo com as tarefas em acesso total. As de só leitura continuam.
+- Isso vale também para o que você escrever na conversa dessas tarefas pela máquina. Para continuar o trabalho por lá, reenvie a tarefa: o reenvio é seu, e
+  não do central.
+
+Liberado de novo, o central volta a ver as tarefas. `av machine leave` e a entrada em outro central tiram todas as liberações.
+
+### Manter a máquina disponível
+
+O central só fala com uma máquina ligada, acordada e com o daemon no ar:
+
+- **O daemon sem o app:** rode `av daemon autostart enable` para ele [subir com o computador](../comecar/daemon-e-app.md#subir-sozinho-com-o-computador-av-daemon-autostart).
+  No Linux, sem ninguém na sessão, também `loginctl enable-linger`. No [Windows](../comecar/windows.md#subir-sozinho-ao-entrar), ele sobe quando o
+  usuário entra, e não antes.
+- **O computador acordado:** o agent-vision só segura o sono [enquanto um agent trabalha](../referencia/configuracoes-do-app.md#sono-do-computador).
+  Parada, a máquina dorme como sempre e fica sem contato. Para ela receber tarefas a qualquer hora, desligue a suspensão por inatividade nas opções de
+  energia do sistema.
 ## Mandar uma tarefa
 
 Os comandos desta parte rodam no central. A máquina só aceita tarefas nos projetos que alguém liberou nela. Veja quais são, com as
@@ -117,7 +183,7 @@ acabadas, sai primeiro, e a resposta final fica. Apagar uma tarefa na máquina a
 
 ## Quando a ligação cai
 
-Nada acontece com as tarefas: a máquina termina o que está fazendo. O central passa a mostrar `sem contato desde`, e a máquina tenta de
+Nada acontece com as tarefas: a máquina termina o que está fazendo e guarda o resultado até o central voltar a pedir. O central passa a mostrar `sem contato desde`, e a máquina tenta de
 novo sozinha, com esperas de 1 a 30 segundos, também depois de reiniciar. Rode `av machine status` nela para ver o motivo.
 
 | O que aparece na máquina | O que fazer |

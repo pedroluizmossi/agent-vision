@@ -29,6 +29,8 @@ import { CreatePlannedWorkDialog } from "./PlannedWorkEditor";
 import { WorkItemPicker } from "./WorkItems";
 import { CitedItems } from "./delegate/CitedItems";
 import { useDelegateForm } from "./delegate/use-delegate-form";
+import { useRemoteDelegate } from "./delegate/use-remote-delegate";
+import { MachineField, RemoteSection } from "./delegate/RemoteSection";
 import { AgentSection } from "./delegate/AgentSection";
 import { CriteriaField } from "./delegate/CriteriaField";
 import { DuplicateNotice } from "./delegate/DuplicateNotice";
@@ -53,7 +55,18 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   const [creating, setCreating] = useState(false);
   const [delegatingFromMenu, setDelegatingFromMenu] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const unavailable = disabled || projects.length === 0;
+  const remote = useRemoteDelegate(open, defaults);
+  const away = remote.machine !== null;
+  // Sem projeto daqui, ainda dá para mandar para outra máquina.
+  const unavailable = disabled || (projects.length === 0 && remote.machines.length === 0);
+  const submit = async () => {
+    if (!away) {
+      if (await form.submit()) remote.usedHere();
+    } else if (await remote.submit(prompt)) {
+      form.clearDraft();
+      form.setOpen(false);
+    }
+  };
   const autonomyLabel = t(`delegate.autonomy.${fields.autonomy}`);
   // O atalho para um bot só aparece se houver bot; a lista só é lida com o diálogo aberto.
   const hasBots = (useBots(open).data?.length ?? 0) > 0;
@@ -70,8 +83,10 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   };
 
   useDialogAction("tasks.delegate", (payload) => {
-    if (disabled || projects.length === 0) return;
+    if (unavailable) return;
     setDelegatingFromMenu(false);
+    // O que já vem com um projeto, um item ou uma tarefa é deste computador.
+    remote.start(!!payload);
     const targetId = isPrefill(payload) ? projectOf(payload.cwd, projects)?.id
       : isDelegateWorkItem(payload) ? payload.projectId : undefined;
     form.onOpenChange(true, targetId);
@@ -98,6 +113,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
           </MenuItem>
           <MenuItem onSelect={() => {
             setDelegatingFromMenu(true);
+            remote.start(false);
             form.onOpenChange(true);
           }}>
             <SendIcon aria-hidden /> {t("delegate.title")}
@@ -114,13 +130,13 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
         <DialogContent finalFocus={delegatingFromMenu ? () => trigger.current : undefined}
           className={cx(
             "gap-0 overflow-hidden p-0",
-            form.optionsOpen ? "modal-xl h-[min(58rem,calc(100dvh-2rem))]" : "modal-lg h-[min(44rem,calc(100dvh-2rem))]",
+            form.optionsOpen && !away ? "modal-xl h-[min(58rem,calc(100dvh-2rem))]" : "modal-lg h-[min(44rem,calc(100dvh-2rem))]",
           )}>
         <form
           className="flex h-full min-h-0 flex-col"
           onSubmit={(e) => {
             e.preventDefault();
-            void form.submit();
+            void submit();
           }}
         >
           <header className="border-line flex shrink-0 items-start justify-between gap-4 border-b px-6 py-4">
@@ -133,10 +149,11 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
           </header>
 
           <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-5">
-            <div className="grid shrink-0 gap-4 md:grid-cols-2">
+            {!form.planned && <MachineField remote={remote} />}
+            {away ? <RemoteSection remote={remote} /> : <div className="grid shrink-0 gap-4 md:grid-cols-2">
               <ProjectField projects={projects} projectId={fields.projectId} cwd={cwd} onChange={form.changeProject} disabled={!!form.planned} />
               <ModeField mode={form.mode} modes={form.modes} presets={form.roles} canIsolate={form.canIsolate} onChange={form.changeMode} />
-            </div>
+            </div>}
             {form.planned && <p className="text-muted-fg text-sm">{t("plannedWork.delegating", { title: form.planned.title })}</p>}
 
             <PromptField
@@ -148,8 +165,10 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
               historyIndex={form.historyIndex}
               onHistoryIndexChange={form.setHistoryIndex}
               attachments={form.attachments}
-              error={form.error}
+              error={away ? remote.error : form.error}
+              textOnly={away}
             />
+            {!away && <>
             {form.checkingSource && <p role="status" className="text-muted-fg text-xs">{t("workItems.checkingSource")}</p>}
             {!form.planned && <CitedItems form={form} />}
             {form.duplicate && <DuplicateNotice duplicate={form.duplicate} onOpen={() => form.setOpen(false)} />}
@@ -214,16 +233,17 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
                 </div>
               </div>
             </OptionsSection>
+            </>}
           </div>
 
           <footer className="border-line flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-t px-6 py-3">
-            <EmbeddedDaemonHint enabled={defaults.embeddedDaemonHint} />
-            <div className="ms-auto flex min-w-56 flex-1 flex-col items-end">
+            {!away && <EmbeddedDaemonHint enabled={defaults.embeddedDaemonHint} />}
+            {!away && <div className="ms-auto flex min-w-56 flex-1 flex-col items-end">
               <MemoEstimateHint enabled={open} timeoutSecs={fields.timeout * 60} query={form.estimateQuery} />
               <LimitWarning agent={fields.agent} account={fields.account} />
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {hasBots && !form.planned && (
+            </div>}
+            <div className={cx("flex flex-wrap items-center gap-2", away && "ms-auto")}>
+              {hasBots && !form.planned && !away && (
                 <Button type="button" onClick={askBot} title={t("botFollow.orAskBotHint")}
                   className="text-muted-fg hover:text-fg border-transparent bg-transparent px-2 shadow-none">
                   <BotMessageSquareIcon aria-hidden /> {t("botFollow.orAskBot")}
@@ -232,15 +252,15 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
               <DialogClose>{t("projects.cancel")}</DialogClose>
               <Button
                 type="submit"
-                disabled={!form.canSubmit}
+                disabled={away ? !remote.canSubmit(prompt) : !form.canSubmit}
                 className="bg-primary text-primary-fg border-primary"
-                data-agent-confirm={t("delegate.confirm", {
+                data-agent-confirm={away ? t("remote.sendConfirm", { machine: remote.machine!.name }) : t("delegate.confirm", {
                   agent: selected?.label ?? t("delegate.defaultAgent"),
                   path: cwd,
                   autonomy: autonomyLabel,
                 })}
               >
-                <SendIcon aria-hidden /> {t(form.submitting ? "delegate.submitting" : "delegate.submit")}
+                <SendIcon aria-hidden /> {t(form.submitting || remote.submitting ? "delegate.submitting" : away && !remote.machine!.connected ? "remote.submitWaiting" : "delegate.submit")}
               </Button>
             </div>
           </footer>

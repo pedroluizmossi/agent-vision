@@ -667,6 +667,7 @@ impl Manager {
     /// Remove o projeto e os serviços dele (o daemon para os que estiverem rodando).
     pub fn remove_project(&self, id: Uuid) -> Result<()> {
         let services = self.inner.store.list_services(Some(id))?;
+        let shared = self.inner.store.machine_grants()?.iter().any(|grant| grant.project_id == id);
         if !self.inner.store.delete_project(id)? {
             return Err(ManagerError::ProjectNotFound(id));
         }
@@ -674,6 +675,9 @@ impl Manager {
         self.inner.repos.clear();
         self.drop_from_bots(None, Some(id));
         self.drop_from_schedules(super::schedules::DeletedTarget::Project(id));
+        if shared {
+            self.grants_changed();
+        }
         self.publish(BusMessage::ProjectsChanged);
         if !services.is_empty() {
             for service in &services {

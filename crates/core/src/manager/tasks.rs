@@ -887,7 +887,7 @@ impl Manager {
             labels,
             meta: options.meta,
             client_ref: options.client_ref,
-            title: None,
+            title: options.request.as_ref().and_then(|request| request.title.clone()),
             queue: Vec::new(),
             questions: Vec::new(),
             panel_answers: Vec::new(),
@@ -905,7 +905,7 @@ impl Manager {
         let mut start = TurnStart {
             asked_by_user: options.from_user && parent.is_none() && !deferred,
             invoked_by: parent.map(|p| p.id).filter(|_| options.invoked),
-            gated, included, fallback: retry_of.is_some() && options.work_id.is_some(), ..TurnStart::default()
+            gated, included, fallback: retry_of.is_some() && options.work_id.is_some(), request: options.request, ..TurnStart::default()
         };
         if let Some((project, work)) = &work
             && let Err(e) = self.bind_work_execution(*project, work.id, work.revision, &task, &start)
@@ -922,7 +922,16 @@ impl Manager {
             // Já gravada junto com a atribuição.
             start.invoked_by = None;
         }
-        Ok(self.start(task, program, turn, 0, start)?)
+        let worktree = task.worktree.clone();
+        self.start(task, program, turn, 0, start).map_err(|e| {
+            // Nada foi gravado: a worktree criada para a tarefa não fica órfã.
+            if let Some(wt) = &worktree
+                && let Err(err) = git::remove_worktree(wt)
+            {
+                tracing::warn!(task = %id, "falha ao remover a worktree da tarefa que não abriu: {err:#}");
+            }
+            super::remote_inbox::start_error(e)
+        })
     }
 
     pub(super) fn create_worktree(&self, id: Uuid, spec: &TaskSpec) -> Result<NewWorktree> {
@@ -965,7 +974,7 @@ fn with_descendants(tree: &[Task], task: &Task) -> Vec<Task> {
 }
 
 /// Chave de `Inner.claims` para um `client_ref`: o mesmo texto cai sempre na mesma trava.
-fn client_ref_key(client_ref: &str) -> Uuid {
+pub(super) fn client_ref_key(client_ref: &str) -> Uuid {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     ("client_ref", client_ref).hash(&mut hasher);
