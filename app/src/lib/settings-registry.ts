@@ -26,7 +26,7 @@ import {
   FONT_SIZES,
   LIMIT_WARN_PERCENTS,
   LIVE_SESSION_MINUTES,
-  COMMAND_RESULTS, COMMAND_RESULTS_WHEN, CONVERSATION_INDEX, MESSAGES_DURING_TURN, MOTIONS, SUBTASK_OPENS, TEXT_ANIMATIONS, TOOL_DIFFS, TOOL_GROUPS, MCP_APPS, TOOL_IMAGE_SIZES, TOOL_IMAGES, TRANSCRIPT_LEVELS,
+  COMMAND_RESULTS, COMMAND_RESULTS_WHEN, COMPANION_EVERY, CONVERSATION_INDEX, MESSAGES_DURING_TURN, MOTIONS, SUBTASK_OPENS, TEXT_ANIMATIONS, TOOL_DIFFS, TOOL_GROUPS, MCP_APPS, TOOL_IMAGE_SIZES, TOOL_IMAGES, TRANSCRIPT_LEVELS,
   NOTIFY_CHANNELS,
   RADII,
   REPO_STATUS_REFRESH_MINUTES,
@@ -458,6 +458,14 @@ export const SETTINGS: readonly SettingDef[] = [
     id: "companion", kind: "custom", keys: ["companion"], layout: "stacked", section: "conversation", topic: "messages", block: "conversation", impact: "conversation",
     label: "settings.companion", description: "settings.companionDescription",
   },
+  {
+    id: "companionPool", kind: "custom", keys: ["companionPool"], layout: "stacked", section: "conversation", topic: "messages", block: "conversation", impact: "conversation",
+    label: "settings.companionPool", description: "settings.companionPoolDescription", disabledWhen: (s) => s.companion !== "shuffle",
+  },
+  choice("companionEvery", COMPANION_EVERY, (v, t) => t(`settings.companionEvery.${v}`), {
+    section: "conversation", topic: "messages", block: "conversation", impact: "conversation", label: "settings.companionEvery", description: "settings.companionEveryDescription",
+    disabledWhen: (s) => s.companion !== "shuffle",
+  }),
   {
     id: "cliMascots", kind: "custom", keys: ["cliMascots"], layout: "stacked", section: "conversation", topic: "messages", block: "conversation", impact: "conversation",
     label: "settings.cliMascots", description: "settings.cliMascotsDescription",

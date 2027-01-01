@@ -157,6 +157,7 @@ export function patchWithout(settings: UserSettings, gone: (id: string) => boole
     ...(lost(settings.liveSkin) && { liveSkin: DEFAULT_SETTINGS.liveSkin }),
     ...(lost(settings.companion) && { companion: DEFAULT_SETTINGS.companion }),
     ...(lost(settings.appIcon) && { appIcon: DEFAULT_SETTINGS.appIcon }),
+    ...(settings.companionPool.some(lost) && { companionPool: settings.companionPool.filter((mascot) => !lost(mascot)) }),
     ...(mascots.some(([, mascot]) => lost(mascot)) && { cliMascots: Object.fromEntries(mascots.filter(([, mascot]) => !lost(mascot))) }),
   };
 }

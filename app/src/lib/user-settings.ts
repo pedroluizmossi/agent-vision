@@ -61,7 +61,9 @@ const MOVED_MASCOTS = ["robot", "cat", "octopus", "fox", "turtle", "bee"] as con
 /** Quem aparecia em **Um por CLI** antes da mudança. */
 const MOVED_TEAM: CliMascots = { claude_code: "pkg:cat-mascot/cat", codex: "pkg:octopus-mascot/octopus", agy: "pkg:robot-mascot/robot" };
 export const isMovedPackage = (pkg: string) => MOVED_MASCOTS.some((mascot) => pkg === `${mascot}-mascot`);
-export const COMPANIONS = ["off", "cli", ...MASCOTS] as const;
+export const COMPANIONS = ["off", "cli", "shuffle", ...MASCOTS] as const;
+/** Quando o **Sortear** troca de mascote. */
+export const COMPANION_EVERY = ["chat", "turn"] as const;
 export const TOOL_DIFFS = ["block", "each", "inside"] as const;
 export const CONVERSATION_INDEX = ["auto", "compact", "off"] as const;
 export const SUBTASK_OPENS = ["beside", "full"] as const;
@@ -189,6 +191,9 @@ export type UserSettings = {
   commandOutput: boolean;
   /** O mascote em cima do campo da conversa; `cli` é um para cada CLI. */
   companion: CompanionChoice;
+  /** Quem entra no **Sortear**; vazio são todos os que houver. */
+  companionPool: readonly Mascot[];
+  companionEvery: (typeof COMPANION_EVERY)[number];
   /** O mascote de cada CLI em **Um por CLI** e no Mundo; sem escolha, o de `lib/companion.ts`. */
   cliMascots: CliMascots;
   detailIdentity: boolean;
@@ -482,6 +487,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   planOpen: true,
   commandOutput: true,
   companion: "off",
+  companionPool: [],
+  companionEvery: "chat",
   cliMascots: {},
   detailIdentity: true,
   detailModelId: false,
@@ -691,6 +698,8 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     planOpen: bool(values.planOpen, d.planOpen),
     commandOutput: bool(values.commandOutput, d.commandOutput),
     companion: readMascot(values.companion, values.liveSkin) ?? oneOf(COMPANIONS, values.companion, d.companion),
+    companionPool: Array.isArray(values.companionPool) ? [...new Set(values.companionPool.flatMap((value) => readMascot(value, values.liveSkin) ?? []))] : d.companionPool,
+    companionEvery: oneOf(COMPANION_EVERY, values.companionEvery, d.companionEvery),
     cliMascots: readCliMascots(values),
     detailsOpen: bool(values.detailsOpen, bool(readValue("av.layout.chatDetails"), d.detailsOpen)),
     detailIdentity: bool(values.detailIdentity, d.detailIdentity),

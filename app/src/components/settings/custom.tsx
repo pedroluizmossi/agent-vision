@@ -27,7 +27,7 @@ import { DndButton } from "@/components/DndButton";
 import { useAgents, usePresets } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import { APP_ICON } from "@/lib/app-icon";
-import { PackageArtContext, useNeedArt } from "@/lib/package-art";
+import { PackageArtContext, useAllMascots, useNeedArt } from "@/lib/package-art";
 import { exportTheme } from "@/lib/package-themes";
 import { isPackageItem } from "@/lib/package-id";
 import { localized } from "@/lib/packages";
@@ -687,6 +687,7 @@ function AppIconPicker({ settings, update, label, description }: CustomProps) {
 function CompanionPicker({ settings, update, label, description }: CustomProps) {
   const { t, i18n } = useTranslation();
   const mascots = use(PackageArtContext).choices.mascot;
+  const all = useAllMascots();
   const choices: [CompanionChoice, string][] = [
     ...COMPANIONS.map((choice): [CompanionChoice, string] => [choice, t(`settings.companion.${choice}`)]),
     ...mascots.map(({ id, name }): [CompanionChoice, string] => [id, localized(name, i18n.language)]),
@@ -707,6 +708,7 @@ function CompanionPicker({ settings, update, label, description }: CustomProps) 
           >
             <span aria-hidden className="flex h-15 items-end justify-center">
               {choice === "cli" ? (Object.keys(AGENT_LABEL) as AgentKind[]).map((agent) => <SkinCompanion key={agent} skin={settings.liveSkin} mascot={mascotOf("cli", agent, settings.cliMascots)} mood="resting" small />)
+                : choice === "shuffle" ? (settings.companionPool.length > 0 ? settings.companionPool : all).slice(0, 4).map((mascot) => <SkinCompanion key={mascot} skin={settings.liveSkin} mascot={mascot} mood="resting" small />)
                 : choice !== "off" && <SkinCompanion skin={settings.liveSkin} mascot={choice} mood="resting" />}
             </span>
             <span className="flex min-w-0 items-center gap-1.5">
@@ -720,6 +722,40 @@ function CompanionPicker({ settings, update, label, description }: CustomProps) 
       </RadioGroup>
       <StoreLink type="look" label={t("store.moreMascots")} />
     </Field>
+  );
+}
+
+function CompanionPool({ settings, update, disabled, label, description }: CustomProps) {
+  const { t, i18n } = useTranslation();
+  const mascots = use(PackageArtContext).choices.mascot;
+  const all: [Mascot, string][] = [
+    ...MASCOTS.map((id): [Mascot, string] => [id, t(`settings.companion.${id}`)]),
+    ...mascots.map(({ id, name }): [Mascot, string] => [id, localized(name, i18n.language)]),
+  ];
+  const chosen = all.map(([id]) => id).filter((id) => settings.companionPool.length === 0 || settings.companionPool.includes(id));
+  const toggle = (id: Mascot, on: boolean) => {
+    const next = all.map(([other]) => other).filter((other) => (other === id ? on : chosen.includes(other)));
+    // Todos marcados é a lista vazia: o próximo que a pessoa instalar entra sozinho.
+    if (next.length > 0) update({ companionPool: next.length === all.length ? [] : next });
+  };
+  return (
+    <FieldSet disabled={disabled} className="@container min-w-0">
+      <FieldLegend><Match text={label} /></FieldLegend>
+      {description && <FieldDescription className="text-[13px]"><Match text={description} /></FieldDescription>}
+      <div className="grid grid-cols-2 gap-2 @lg:grid-cols-4">
+        {all.map(([id, name]) => (
+          <label key={id} className="border-line flex min-w-0 items-center gap-2 rounded-md border px-2 py-1.5 text-sm has-[[data-checked]]:border-primary">
+            {/* O último marcado fica: um sorteio sem ninguém não teria quem mostrar. */}
+            <Checkbox checked={chosen.includes(id)} disabled={disabled || (chosen.length === 1 && chosen[0] === id)} onCheckedChange={(on) => toggle(id, on === true)}>
+              <CheckboxIndicator>
+                <CheckIcon aria-hidden />
+              </CheckboxIndicator>
+            </Checkbox>
+            <span className="truncate">{name}</span>
+          </label>
+        ))}
+      </div>
+    </FieldSet>
   );
 }
 
@@ -787,6 +823,7 @@ export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> 
   keymap: Keymap,
   cliFaces: CliFaces,
   companion: CompanionPicker,
+  companionPool: CompanionPool,
   cliMascots: CliMascotsPicker,
   appIcon: AppIconPicker,
 };

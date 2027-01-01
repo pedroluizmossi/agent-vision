@@ -337,12 +337,33 @@ test("o companheiro do campo começa desligado e é escolhido pelo mascote", asy
   expect(loadUserSettings()).toMatchObject({ companion: "off", cliMascots: { omp: "owl" } });
 });
 
+const foxName = { pt: "Raposa", en: "Fox" };
+const foxPackage = {
+  id: "fox-mascot", version: "1.0.0", sha256: "f1", name: foxName, summary: foxName, author: "ana", license: "MIT", installed_at: "2027-01-01T00:00:00Z",
+  items: [{ id: "fox", name: foxName, type: "mascot" as const, path: "", spec: { art: "fox.png", size: [1, 1], moods: ["resting"] } }],
+};
+
+test("Sortear deixa escolher quem entra, e a lista só vale com ele ligado", async () => {
+  vi.spyOn(api, "packages").mockResolvedValue([foxPackage]);
+  await openSettings();
+  openTab("Conversa");
+  const pool = () => within(screen.getByRole("group", { name: "Quem entra no sorteio" }));
+  const inPool = (name: string) => pool().getByRole("checkbox", { name });
+  expect(screen.queryByRole("group", { name: "Quem entra no sorteio" })).toBeNull();
+  fireEvent.click(within(screen.getByRole("radiogroup", { name: "Companheiro no campo da conversa" })).getByRole("radio", { name: "Sortear" }));
+  await waitFor(() => expect(loadUserSettings().companion).toBe("shuffle"));
+  await waitFor(() => expect(inPool("Raposa").getAttribute("aria-checked")).toBe("true"));
+  fireEvent.click(inPool("Coruja"));
+  await waitFor(() => expect(loadUserSettings().companionPool).toEqual(["pkg:fox-mascot/fox"]));
+  // O último não sai, e marcar todos volta à lista vazia, que é todos.
+  fireEvent.click(inPool("Raposa"));
+  expect(loadUserSettings().companionPool).toEqual(["pkg:fox-mascot/fox"]);
+  fireEvent.click(inPool("Coruja"));
+  await waitFor(() => expect(loadUserSettings().companionPool).toEqual([]));
+});
+
 test("cada CLI ganha o mascote escolhido, e voltar à coruja apaga a escolha", async () => {
-  const name = { pt: "Raposa", en: "Fox" };
-  vi.spyOn(api, "packages").mockResolvedValue([{
-    id: "fox-mascot", version: "1.0.0", sha256: "f1", name, summary: name, author: "ana", license: "MIT", installed_at: "2027-01-01T00:00:00Z",
-    items: [{ id: "fox", name, type: "mascot", path: "", spec: { art: "fox.png", size: [1, 1], moods: ["resting"] } }],
-  }]);
+  vi.spyOn(api, "packages").mockResolvedValue([foxPackage]);
   await openSettings();
   openTab("Conversa");
   const group = () => screen.getByRole("group", { name: "Mascote de cada CLI" });

@@ -2,12 +2,12 @@
 // `lib/packages.ts`, no shell; aqui ficam o contexto e os hooks de quem desenha. Fora do app (testes, prévias) não há pacote nenhum.
 import { createContext, useContext, useEffect } from "react";
 import type { AgentKind, Localized } from "@/api";
-import { mascotOf, type CompanionMood } from "@/lib/companion";
+import { drawMascot, mascotOf, type CompanionMood } from "@/lib/companion";
 import { packageOf, type PackageItemId } from "@/lib/package-id";
 import type { PackageTheme } from "@/lib/package-themes";
 import { useUserSettings } from "@/lib/settings-context";
 import { skinOf, type MascotSheet, type Skin } from "@/lib/skins";
-import type { Mascot } from "@/lib/user-settings";
+import { MASCOTS, type Mascot } from "@/lib/user-settings";
 
 export interface PackageChoice {
   id: PackageItemId;
@@ -72,11 +72,31 @@ export function useMascotLooks(skin: Skin): (mascot: Mascot) => MascotLook {
   };
 }
 
-/** O mascote de cada CLI no Mundo, pela escolha do companheiro. */
-export function useWorldMascots(skin: Skin): (agent: AgentKind) => MascotLook {
-  const { companion, cliMascots } = useUserSettings();
+/** Todos os mascotes que dá para usar: o do app e os instalados. */
+export function useAllMascots(): Mascot[] {
+  return [...MASCOTS, ...useContext(PackageArtContext).choices.mascot.map(({ id }) => id)];
+}
+
+/** O que o mascote representa: a conversa (ou a sessão), e quando começou o turno de agora. */
+export interface MascotWork {
+  id: string;
+  turn?: string | null;
+}
+
+/** Quem aparece numa conversa, pela escolha do companheiro. Com ele desligado, vale o de cada CLI, que é o do Mundo. */
+export function useMascotPick(): (agent: AgentKind, work: MascotWork) => Mascot {
+  const { companion, cliMascots, companionPool, companionEvery } = useUserSettings();
+  const all = useAllMascots();
+  return (agent, { id, turn }) => companion === "shuffle"
+    ? drawMascot(companionPool.length > 0 ? companionPool : all, companionEvery === "turn" ? `${id} ${turn ?? ""}` : id)
+    : mascotOf(companion === "off" ? "cli" : companion, agent, cliMascots);
+}
+
+/** O mascote de cada agent no Mundo: o mesmo da conversa dele. */
+export function useWorldMascots(skin: Skin): (agent: AgentKind, work: MascotWork) => MascotLook {
+  const pick = useMascotPick();
   const look = useMascotLooks(skin);
-  return (agent) => look(mascotOf(companion === "off" ? "cli" : companion, agent, cliMascots));
+  return (agent, work) => look(pick(agent, work));
 }
 
 const STILL: ReadonlySet<CompanionMood> = new Set(["resting", "failed", "stalled"]);

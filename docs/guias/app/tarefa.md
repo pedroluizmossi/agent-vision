@@ -260,6 +260,9 @@ lateral, na paleta e nas abas do painel. Vazio volta à primeira linha.
 com a cor da CLI num detalhe, e a [Loja](loja.md) tem os outros: a coleção **Mascotes de sempre** instala o robô, o gato, o polvo, a raposa, a tartaruga e a
 abelha de uma vez. Em **Um por CLI**, escolha quem é quem em **Mascote de cada CLI**, logo abaixo; a CLI sem escolha fica com a coruja.
 
+**Sortear** põe um mascote diferente em cada conversa, ou a cada resposta. Em **Quem entra no sorteio**, desmarque os que você não quer. Com **A cada conversa**, ela
+fica sempre com o mesmo mascote, que também aparece no Mundo.
+
 Até a 0.45.0, todos vinham com o app. Se você usava um deles, o app o instala pela Loja ao atualizar. Sem internet, ou com a procura da Loja desligada, a coruja
 fica no lugar.
 Ele troca o ícone da linha de estado por um gesto; o texto, o tempo e os botões da linha continuam.

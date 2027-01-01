@@ -41,7 +41,7 @@ export function Actor({ skin, actor, from, at, selected, faded, onOpen, onPoint 
   const events = useTaskActivity(actor.task?.id ?? "", actor.mood == null && actor.task != null).data;
   const party = useParty(actor.task);
   const mood: CompanionMood = party ? "done" : actor.mood ?? activityMood(events);
-  const look = useWorldMascots(skin)(actor.agent);
+  const look = useWorldMascots(skin)(actor.agent, { id: actor.open.id, turn: actor.task?.started_at });
   const hit = hitBox(look.sheet, at);
   const label = [actor.name || t("session.untitled"), AGENT_SHORT_LABEL[actor.agent], t(`live.world.mood.${mood}`), from && t("live.world.from", { name: from })].filter(Boolean).join(" · ");
   const face = (

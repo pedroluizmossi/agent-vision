@@ -34,6 +34,12 @@ test("as preferências guardam um item da loja e recusam um malformado", () => {
   expect(bad).toMatchObject({ preset: DEFAULT_SETTINGS.preset, liveSkin: DEFAULT_SETTINGS.liveSkin, companion: DEFAULT_SETTINGS.companion, cliMascots: {} });
 });
 
+test("o sorteio guarda só mascotes que existem, e remover um pacote o tira da lista", () => {
+  const read = parseUserSettings({ companion: "shuffle", companionPool: ["owl", "cat", "owl", "dragao", 3, "pkg:fox-mascot/fox"], companionEvery: "hora" });
+  expect(read).toMatchObject({ companion: "shuffle", companionPool: ["owl", "pkg:cat-mascot/cat", "pkg:fox-mascot/fox"], companionEvery: "chat" });
+  expect(patchWithout(read, (id) => packageOf(id) === "fox-mascot")).toEqual({ companionPool: ["owl", "pkg:cat-mascot/cat"] });
+});
+
 test("os mascotes que foram para a loja mudam de endereço, e quem usava Um por CLI fica com os mesmos", () => {
   expect(parseUserSettings({ companion: "cat", cliMascots: { codex: "fox", omp: "owl", agy: "dragao" } }))
     .toMatchObject({ companion: "pkg:cat-mascot/cat", cliMascots: { codex: "pkg:fox-mascot/fox", omp: "owl" } });

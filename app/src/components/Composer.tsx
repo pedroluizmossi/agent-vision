@@ -444,7 +444,7 @@ export function Composer({
           <AnswerOptions asked={asked} disabled={sending} onAnswer={(option) => void deliver(optionAnswer(option), [], {}, () => {})} />
         )}
         {companion !== "off" && (
-          <CompanionStage choice={companion} task={task} line={line} messages={messages} asking={questions.length > 0} helpers={running ? helpers : 0}>
+          <CompanionStage task={task} line={line} messages={messages} asking={questions.length > 0} helpers={running ? helpers : 0}>
             {!shownPlan && statusLine}
           </CompanionStage>
         )}
