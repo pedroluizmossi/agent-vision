@@ -202,6 +202,8 @@ impl Cli {
         let cli = av_fake_cli::sh(&dir.path().join(agent.binary()), &scene::controlled(dir.path(), script));
         let limits = Limits { live_sessions: 2, ..Limits::default() };
         let mgr = Manager::with_limits(Store::open(&dir.path().join("av.db")).unwrap(), HashMap::from([(agent, cli.clone())]), limits).unwrap();
+        // A CLI falsa age pelas palavras da mensagem, e o aviso da pasta dividida cita o título das outras tarefas.
+        mgr.set_agent_helpers(av_core::manager::AgentHelpersPatch { turn_notes: Some(false), ..Default::default() }).unwrap();
         if agent == AgentKind::Agy {
             mgr.set_agy_bridge(cli);
         }
