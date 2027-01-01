@@ -10,6 +10,7 @@
 //! esconde os arquivos copiados pelo `.worktreeinclude`. `recent_commits` liga o histórico às
 //! tarefas pelo `worktree.commit`, e `file_index` lista os arquivos para o `@arquivo` do Delegar.
 
+pub(crate) mod delivered;
 pub mod graph;
 pub(crate) mod include;
 mod start;
@@ -474,6 +475,7 @@ pub fn create_worktree_from(cwd: &Path, dest: &Path, id: &str, base: Option<&str
         turn_base_tree: None,
         state: WorktreeState::Active,
         cleanup_pending: false,
+        delivery: None,
     })
 }
 
@@ -495,7 +497,7 @@ pub(crate) struct Sparse<'r> {
 
 impl<'r> Sparse<'r> {
     /// `GIT_INDEX_ENTRY_SKIP_WORKTREE`.
-    const SKIP_WORKTREE: u16 = 1 << 14;
+    pub(crate) const SKIP_WORKTREE: u16 = 1 << 14;
 
     pub(crate) fn new(repo: &'r Repository) -> Self {
         Self { repo, paths: OnceCell::new() }

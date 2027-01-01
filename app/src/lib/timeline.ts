@@ -42,6 +42,8 @@ export interface TimelineStep {
   changes?: SettingChange[];
   /** Os tokens da conversa antes e depois da compactação (`compacted`). */
   tokens?: { before?: number; after?: number };
+  /** O número do pull request mesclado que encerrou a worktree (`merged`). */
+  mergedPull?: number;
   /** O número da nova tentativa e o máximo (`retry`). */
   attempt?: { number: number; max?: number };
 }
@@ -228,7 +230,7 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
         return;
       }
       case "worktree_closed":
-        return step(event.state === "merged" ? "merged" : "discarded", event.seq, at, at, { summary: event.commit?.slice(0, 8) ?? "" });
+        return step(event.state === "merged" ? "merged" : "discarded", event.seq, at, at, { summary: event.commit?.slice(0, 8) ?? "", mergedPull: event.pull?.number });
       case "compacted":
         // O aviso vem no fim: a barra cobre o tempo que a compactação levou.
         return step("compacted", event.seq, Math.max(origin, at - (event.duration_ms ?? 0)), at, {

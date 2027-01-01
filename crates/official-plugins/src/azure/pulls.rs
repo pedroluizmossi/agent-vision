@@ -188,9 +188,11 @@ pub(super) fn view(ctx: &Context, repo: &Repo, number: u64) -> Result<Value, Err
     Ok(out)
 }
 
-pub(super) fn find(ctx: &Context, repo: &Repo, branch: &str) -> Result<Vec<Value>, Error> {
+/// Os abertos, ou os concluídos, que saem da branch.
+pub(super) fn find(ctx: &Context, repo: &Repo, branch: &str, merged: bool) -> Result<Vec<Value>, Error> {
     let name = segment(&format!("refs/heads/{branch}"));
-    let found = repo.get(ctx, &format!("pullrequests?searchCriteria.status=active&searchCriteria.sourceRefName={name}"))?;
+    let status = if merged { "completed" } else { "active" };
+    let found = repo.get(ctx, &format!("pullrequests?searchCriteria.status={status}&searchCriteria.sourceRefName={name}"))?;
     listed(&found)?.iter().filter(|value| same_repo(value)).filter_map(|value| Some((value, pull(value)?)))
         .map(|(value, mut out)| with_head(ctx, repo, value, &mut out).map(|()| out))
         .collect()

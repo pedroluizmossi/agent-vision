@@ -162,6 +162,8 @@ Chaves conhecidas de `settings`:
 | `agent_helpers` | As [ajudas ao agent](../referencia/configuracoes-do-app.md#ajudas-ao-agent): `{turn_notes, resume_on_limit, suggest_tasks, wrap_up}`. O campo que faltar fica no padrão. |
 | `worktree_include` | Se as worktrees novas recebem os arquivos do [`.worktreeinclude`](worktrees.md#arquivos-que-o-git-ignora): `true` ou `false`. Sem a chave, ligado. |
 | `history_retention` | Depois de quantos dias parada uma tarefa tem o [detalhe encurtado](#espaço-em-disco): `30`, `90`, `180` ou `null`. Sem a chave, desligado. |
+| `close_when_merged` | Se a worktree é encerrada [quando o pull request é mesclado](worktrees.md#quando-o-pull-request-é-mesclado): `true` ou `false`. Sem a chave, ligado. |
+| `build_cleanup` | Depois de quantos dias parada uma tarefa perde o [build da worktree](../guias/app/manutencao.md#limpar-o-build-das-worktrees-paradas): `1`, `3`, `7`, `30` ou `0` (desligado). Sem a chave, 7. |
 | `model_levels` | Quem atende cada [nível de modelo](../guias/niveis-de-modelo.md). |
 | `favorite_prompts` | Os prompts favoritos. |
 | `preferences` | As [preferências para os agents](../guias/app/delegar.md#preferências-para-os-agents): `[{id, text, source, created_at}]`. |

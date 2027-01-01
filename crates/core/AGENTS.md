@@ -112,6 +112,9 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   usuário, ou do assistente para o que ele delegou (`auto_pulls` do plugin oficial, ADR 0039)**, pela capacidade `pulls` do provedor (sem `git push`), e a tarefa segue em revisão com a worktree de
   pé. **O texto que sai passa por `redaction::redact`** e sai com as menções desarmadas. Ele descreve a mudança, nunca o pedido, e o de um PR aberto só muda a pedido e se ninguém o editou no serviço. Refazer o
   branch só com `rebuild`, depois do `PublishWarn`.
+- `git/delivered.rs` + `manager/delivered.rs` e `manager/build_cleanup.rs` (ADR 0121): a worktree encerrada quando o pull request é mesclado e o build das
+  paradas. **Apagam pastas: o que não deu para saber deixa como está.** Quem passa a usar a pasta de uma tarefa entra em `Manager::parked` ou, no daemon, em
+  `set_folder_watch`.
 - `conversation_links.rs` + `manager/conversation_links.rs` (ADR 0069): os PRs e itens ligados à conversa, achados no fim do turno
   pelas regras de link dos provedores. **Só lê do provedor**, e o que o usuário tirou fica `hidden`, para não voltar. O que conta como criação sai de `creates`.
 - `assistant.rs` + `manager/assistant.rs` + `store/assistant.rs` (ADR 0039): o assistente que controla o agent-vision.

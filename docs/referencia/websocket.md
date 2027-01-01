@@ -120,7 +120,7 @@ Um `TaskEvent` é `{task_id, seq, ts}` mais os campos do evento, achatados, com 
 | `status` | `status`, `cancelled_by?` | Mudança de status da tarefa. Num `cancelled`, `cancelled_by` diz quem pediu: `user`, `parent` (a tarefa que delegou), `terminal` (um agent pelo `av mcp`), `workflow` ou `assistant`; ausente, ninguém pediu (a tarefa anterior falhou, o plano parou). |
 | `interrupted` | | O daemon parou com a tarefa em andamento. Gravado na subida seguinte, antes do `status` `failed`. |
 | `settings_changed` | `changes` | O modelo, o esforço ou a autonomia mudaram com a mensagem que vem a seguir: `[{setting, from, to}]` (`setting`: `model`, `effort` ou `autonomy`; `null`: o padrão da CLI). |
-| `worktree_closed` | `state`, `commit?` | A worktree da tarefa foi mesclada (`merged`, com o commit) ou descartada (`discarded`). |
+| `worktree_closed` | `state`, `commit?`, `pull?` | A worktree da tarefa foi mesclada (`merged`, com o commit) ou descartada (`discarded`). Com `pull` (`{number, url}`), ela foi encerrada porque esse pull request foi mesclado, e `commit` fica ausente. |
 | `compacted` | `trigger?`, `before?`, `after?`, `duration_ms?` | A CLI resumiu a conversa para caber no contexto, com os tokens de antes e de depois (`trigger`: `manual` ou `auto`). O Claude Code informa tudo, o Oh My Pi só o tamanho anterior, o Codex só que aconteceu, e do Antigravity o agent-vision não lê esse aviso. |
 | `retry` | `attempt?`, `max?`, `delay_ms?`, `reason?` | O provedor do modelo falhou e a CLI vai tentar de novo. |
 | `context` | `used`, `window?` | Quanto da janela do modelo a conversa ocupa, uma vez por turno, no fim dele. |

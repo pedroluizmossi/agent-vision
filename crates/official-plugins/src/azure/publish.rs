@@ -267,7 +267,7 @@ fn warn_modes(ctx: &Context, repo: &Repo, number: u64, paths: &[String]) -> Resu
 
 /// O PR aberto da branch no mesmo repositório.
 fn open_from(ctx: &Context, repo: &Repo, branch: &str) -> Option<u64> {
-    pulls::find(ctx, repo, branch).ok()?.iter().find_map(|p| p["number"].as_u64())
+    pulls::find(ctx, repo, branch, false).ok()?.iter().find_map(|p| p["number"].as_u64())
 }
 
 pub(super) fn publish(ctx: &Context, repo: &Repo, params: &Value) -> Result<Value, Error> {

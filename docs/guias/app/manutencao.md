@@ -4,11 +4,12 @@ title_en: Maintenance
 category: settings
 order: 40
 icon: Wrench
+keywords: [disco, espaço, worktree, target, build, disk, cleanup]
 ---
 
 # Manutenção
 
-Abra **Configurações → Manutenção** para localizar worktrees que ocupam disco ou transferir presets
+Abra **Configurações → Sistema → Custo e manutenção** para liberar o disco das worktrees ou transferir presets
 e configurações. Antes de apagar o histórico, use **Contar tarefas antigas** e confira o total.
 A exclusão também remove subtarefas e worktrees associadas.
 
@@ -39,6 +40,30 @@ pode só existir no histórico. **Não tem volta.**
 
 Vale também para as tarefas que aguardam revisão, porque o trabalho delas está na worktree. As que estão na fila, rodando ou abertas no terminal nunca são
 tocadas.
+
+## Encerrar quando o PR é mesclado
+
+**Encerrar a tarefa quando o PR for mesclado** nasce ligado. Um dia depois de achar o último commit da worktree num pull request mesclado, sem nada
+fora dele, o daemon apaga a worktree e a branch dela, e a tarefa vai para concluída. A conversa fica para leitura, mas não continua. Até lá, a tarefa
+avisa que vai se encerrar, e uma mensagem nova recomeça o prazo.
+
+Com um commit ou um arquivo novo, a worktree continua aberta, e a lista de [Worktrees abertas](#worktrees-abertas) diz o que há fora do PR.
+Todas as condições estão em [Quando o pull request é mesclado](../../conceitos/worktrees.md#quando-o-pull-request-é-mesclado).
+
+## Limpar o build das worktrees paradas
+
+**Build das worktrees paradas** apaga a pasta `target` do Cargo nas worktrees das tarefas paradas. O código e o histórico não mudam.
+**O próximo build recomeça do zero.**
+
+- **Limpar sozinho** nasce em 7 dias. Escolha 1, 3, 7 ou 30 dias, ou desligue. O daemon passa de hora em hora.
+- **Limpar agora** faz na hora: escolha o prazo ou **Todas as paradas**, clique em **Contar** e confira quantas tarefas e quanto espaço. Só o botão
+  **Apagar o build** muda algo. O espaço volta a cada tarefa limpa.
+
+A tarefa precisa estar parada nesse prazo, também sem mensagem na fila, pergunta aberta, subtarefa, serviço ou terminal na pasta, e o `target` não pode
+ter mudado nele. Com **Todas as paradas**, ele precisa estar quieto há 10 minutos. As que ficam por isso aparecem como puladas.
+
+Só sai o `target` que o Cargo marcou (com `CACHEDIR.TAG`), ao lado de um `Cargo.toml`, ignorado pelo Git e sem arquivo versionado. Links simbólicos,
+`node_modules` e a pasta do projeto nunca são tocados. O tamanho soma os arquivos, e os que o Cargo liga em dois lugares contam duas vezes.
 
 ## Presets, bots e configurações
 

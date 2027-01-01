@@ -365,6 +365,7 @@ mod tests {
             turn_base_tree: None,
             state: WorktreeState::Discarded,
             cleanup_pending: false,
+            delivery: None,
         });
         let second = tmp.path().join("av-bbbbbbbb");
         let mut parent = make(&work);

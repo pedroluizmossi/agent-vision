@@ -296,13 +296,49 @@ Não publica quando:
 - o PR vinculado usa a branch padrão como origem ou o commit que ele tinha no momento do vínculo
   ainda não está no histórico da worktree. Nesse caso, integre o commit antes da primeira atualização.
 
-O daemon não mescla o PR. Depois que ele é mesclado no provedor, a tarefa mostra **mesclado** e você descarta a
-worktree para encerrar. Mesclar na pasta e descartar continuam valendo a qualquer momento.
+O daemon não mescla o PR. Depois que ele é mesclado no provedor, a tarefa mostra **mesclado**. O PR aberto pelo agent-vision tem um commit
+próprio, e os arquivos continuam soltos na worktree: descarte-a para encerrar. Com os commits do agent no PR, ela
+[se encerra sozinha](#quando-o-pull-request-é-mesclado). Mesclar na pasta e descartar continuam valendo a qualquer momento.
+
+### Quando o pull request é mesclado
+
+Se o agent fez os commits e o PR saiu deles, aberto por ele ou por outra tarefa, o daemon encerra a worktree um dia depois de achar o trabalho
+entregue. A conversa fica para leitura, com "Encerrada porque o PR #N foi mesclado" na linha do tempo, mas não continua. Isso só acontece com **tudo**
+isto ao mesmo tempo:
+
+- a tarefa está em revisão ou concluída, e nenhum PR criado por ela está aberto, em qualquer repositório. O só citado ou ligado à mão não conta;
+- o último commit da worktree é o do PR mesclado, ou um anterior dele. Com squash vale o mesmo: a comparação é com a origem do PR;
+- não há nada fora de um commit: arquivo modificado, no índice ou novo. Um arquivo ignorado também segura, se não existe igual no projeto
+  (um `.env` editado). As pastas ignoradas inteiras, `*.log` e `*.tsbuildinfo` não contam;
+- ninguém usa a pasta nem vai voltar a ela: turno, mensagem na fila, pergunta aberta, espera, subtarefa, revisor, serviço ou terminal.
+
+| Situação | O que acontece |
+| --- | --- |
+| Três PRs, todos mesclados, nada novo | encerra depois do prazo |
+| Dois mesclados e um aberto | espera |
+| Um mesclado e um fechado sem mesclar | encerra só se o último commit entrou pelo mesclado |
+| Todos mesclados, mas há commit ou arquivo novo | continua aberta, e a tarefa mostra o que sobrou |
+| A pasta já não existe | vale a ponta da branch da tarefa; sem a branch, nada acontece |
+
+O prazo de 24 horas conta da primeira conferência em que tudo isso vale, e continua contando se o daemon reiniciar. Uma mensagem nova, outro
+commit, um arquivo solto ou um PR aberto recomeça a contagem; a pasta em uso só adia. Vencido o prazo, o daemon consulta o provedor e confere a pasta outra vez antes de encerrar.
+
+Os detalhes da tarefa e **Worktrees abertas** dizem em que pé está: "O PR #12 foi mesclado. A tarefa se encerra um dia depois; uma mensagem nova adia."
+ou, com algo de fora, "O PR #12 foi mesclado, mas a worktree tem 2 commits e 1 arquivo fora dele." A linha some quando um turno abre e é conferida de
+novo na passada seguinte.
+
+O daemon confere a cada 10 minutos, até 20 tarefas por vez, e não repete a mesma consulta antes de 30, a não ser a que encerra. Se ela falha, ou se o
+commit do PR não está no repositório local, a worktree fica como está. Passos de workflow e entregas de um plano têm o próprio fechamento e ficam de fora. Para desligar, use
+[Encerrar a tarefa quando o PR for mesclado](../guias/app/manutencao.md#encerrar-quando-o-pr-é-mesclado)
+(decisão [0121](../contribuir/decisoes/0121-worktree-entregue-e-build-das-paradas.md)).
 
 ## Limpeza
 
-Worktrees ocupam disco, então o daemon oferece três caminhos:
+Worktrees ocupam disco, então o daemon oferece estes caminhos:
 
+- **Encerrar quando o PR é mesclado** ([acima](#quando-o-pull-request-é-mesclado)): apaga a pasta e a branch do que foi entregue há um dia.
+- **Build das worktrees paradas** ([Manutenção](../guias/app/manutencao.md#limpar-o-build-das-worktrees-paradas)): apaga só o `target` do Cargo, que é quase todo o
+  espaço de um projeto Rust. O trabalho fica, e o próximo build recomeça do zero.
 - **Worktrees abertas** (**Configurações → Manutenção**, `GET /api/worktrees`): lista cada worktree que
   ainda existe com tarefa, branch, idade e espaço em disco, com um botão para descartar. O tamanho
   soma os arquivos sem seguir links e para depois de 200 mil entradas; nesse caso aparece como parcial.

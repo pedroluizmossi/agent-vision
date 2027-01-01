@@ -180,6 +180,10 @@ impl Store {
         let answering = task.asking;
         task.asking = false;
         task.asked_by_user = start.asked_by_user;
+        // O turno pode mudar o que há na worktree: a próxima conferência diz de novo.
+        if let Some(wt) = &mut task.worktree {
+            wt.delivery = None;
+        }
         upsert_task(&tx, task)?;
         // Um turno novo: o cancelamento do anterior não é o fim deste.
         tx.execute(

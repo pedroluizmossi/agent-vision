@@ -601,6 +601,28 @@ workflow?: WorkflowCall, };
 export type BotTriggerInput = { id?: string, event: TriggerEvent, enabled?: boolean, action: TriggerAction, prompt: string, source?: PluginTrigger, workflow?: WorkflowCall, };
 
 /**
+ * Depois de quantos dias parada uma tarefa perde o build da worktree (`Manager::build_cleanup`).
+ */
+export type BuildCleanup = { 
+/**
+ * 1, 3, 7 ou 30. `null`: desligada.
+ */
+days: number | null, };
+
+/**
+ * Resultado de limpar o build das worktrees paradas (`POST /api/build-cleanup/run`).
+ */
+export type BuildReport = { 
+/**
+ * Tarefas com build apagado (ou a apagar, na contagem).
+ */
+tasks: number, bytes: number, 
+/**
+ * Tarefas paradas cujo build ficou: algo usa a pasta, ele mudou há pouco ou não deu para mexer.
+ */
+skipped: number, dry_run: boolean, };
+
+/**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
 export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "bots_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "run_defaults_changed" } | { "kind": "preferences_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "packages_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "task_watches", "data": { task_id: string, } } | { "kind": "task_commands", "data": { task_id: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
@@ -786,6 +808,11 @@ last: ActiveLine | null, };
  * O que se sabe do trabalho de um subagente.
  */
 export type CliSubagentState = "running" | "completed" | "failed" | "stopped";
+
+/**
+ * Se a worktree é encerrada sozinha quando o trabalho dela entra por um pull request mesclado (`Manager::close_when_merged`).
+ */
+export type CloseWhenMerged = { enabled: boolean, };
 
 export type CodeDependent = { name: string, display_name: string, 
 /**
@@ -1429,7 +1456,11 @@ cancelled_by?: CancelledBy, } | { "type": "interrupted" } | { "type": "settings_
 /**
  * O commit que ficou na branch do projeto, numa mesclagem.
  */
-commit?: string, } | { "type": "compacted", trigger?: CompactTrigger, 
+commit?: string, 
+/**
+ * O pull request mesclado que a encerrou. O trabalho entrou por ele, e `commit` fica ausente.
+ */
+pull?: MergedPull, } | { "type": "compacted", trigger?: CompactTrigger, 
 /**
  * Tokens da conversa antes e depois.
  */
@@ -2085,6 +2116,11 @@ conflicts: Array<string>,
  * Arquivos com mudança local no projeto que o merge sobrescreveria.
  */
 local_changes: Array<string>, };
+
+/**
+ * O pull request mesclado que levou o trabalho de uma worktree.
+ */
+export type MergedPull = { number: number, url: string, };
 
 /**
  * Quem escreveu uma mensagem em nome do usuário (ADR 0114). **Só diz a autoria:** entrega, alcance e aprovação não a leem.
@@ -4297,7 +4333,11 @@ cancelled_by?: CancelledBy, } | { "type": "interrupted" } | { "type": "settings_
 /**
  * O commit que ficou na branch do projeto, numa mesclagem.
  */
-commit?: string, } | { "type": "compacted", trigger?: CompactTrigger, 
+commit?: string, 
+/**
+ * O pull request mesclado que a encerrou. O trabalho entrou por ele, e `commit` fica ausente.
+ */
+pull?: MergedPull, } | { "type": "compacted", trigger?: CompactTrigger, 
 /**
  * Tokens da conversa antes e depois.
  */
@@ -4765,7 +4805,11 @@ turn_base_tree?: string | null, state: WorktreeState,
  * A worktree foi mesclada ou descartada, mas a pasta ou a branch não saiu (no Windows, um processo ainda
  * está na pasta). O daemon tenta de novo até conseguir.
  */
-cleanup_pending?: boolean, };
+cleanup_pending?: boolean, 
+/**
+ * O que a última conferência achou diante de um pull request mesclado (`manager/delivered.rs`). Some quando um turno abre.
+ */
+delivery?: WorktreeDelivery, };
 
 /**
  * A sessão do terminal de onde uma tarefa saiu.
@@ -5837,6 +5881,23 @@ repo: string, check: MergeCheck | null,
  * Por que não deu para ler a worktree.
  */
 error: string | null, };
+
+/**
+ * A worktree diante do pull request mesclado dela. Sem nada fora dele, está entregue e se encerra depois do prazo.
+ */
+export type WorktreeDelivery = { pull: MergedPull, 
+/**
+ * Os que ficaram fora dele.
+ */
+commits: number, files: number, 
+/**
+ * O último commit da worktree e os turnos da tarefa quando ela foi conferida.
+ */
+head: string, turns: number, 
+/**
+ * Desde quando a conferência dá isto.
+ */
+at: string, };
 
 /**
  * Se a worktree de uma tarefa nova recebe os arquivos do `.worktreeinclude` do projeto (`Manager::worktree_include`).

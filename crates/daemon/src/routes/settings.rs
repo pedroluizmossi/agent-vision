@@ -26,6 +26,9 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/worktree-include", get(worktree_include).put(set_worktree_include))
         .route("/api/history-retention", get(history_retention).put(set_history_retention))
         .route("/api/history-retention/run", post(shorten_history))
+        .route("/api/close-when-merged", get(close_when_merged).put(set_close_when_merged))
+        .route("/api/build-cleanup", get(build_cleanup).put(set_build_cleanup))
+        .route("/api/build-cleanup/run", post(clean_builds))
         .route("/api/accounts/claude", get(claude_accounts).put(set_claude_accounts))
         .route("/api/accounts/claude/{account}/statusline", post(install_claude_statusline).delete(remove_claude_statusline))
         .route("/api/accounts/claude/{account}/cache-ttl", put(set_claude_cache_ttl))
@@ -99,6 +102,29 @@ struct ShortenBody {
 
 async fn shorten_history(State(s): State<AppState>, Json(body): Json<ShortenBody>) -> Response {
     respond(blocking(&s.manager, move |m| m.shorten_history(body.days, body.dry_run)).await)
+}
+
+/// Encerrar a worktree quando o pull request é mesclado e limpar o build das paradas (ADR 0121): só do token mestre (sem linha em
+/// `scopes::ROUTES`).
+async fn close_when_merged(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| m.close_when_merged()).await)
+}
+
+async fn set_close_when_merged(State(s): State<AppState>, Json(body): Json<av_core::model::CloseWhenMerged>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_close_when_merged(body.enabled)).await)
+}
+
+async fn build_cleanup(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| m.build_cleanup()).await)
+}
+
+async fn set_build_cleanup(State(s): State<AppState>, Json(body): Json<av_core::model::BuildCleanup>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_build_cleanup(body)).await)
+}
+
+/// O mesmo corpo de encurtar o histórico: o prazo e se é só a contagem.
+async fn clean_builds(State(s): State<AppState>, Json(body): Json<ShortenBody>) -> Response {
+    respond(blocking(&s.manager, move |m| m.clean_builds(body.days, body.dry_run)).await)
 }
 
 #[derive(serde::Deserialize)]

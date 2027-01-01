@@ -10,8 +10,8 @@
 //!   com o que a worktree mudou desde o commit de partida, o mesmo do diff (`git::start_point`). Esse commit precisa
 //!   estar lá; senão a publicação é recusada com o motivo. O PR vai contra o branch padrão do repositório.
 //! - **A tarefa continua em revisão, com a worktree de pé**: o PR é mais uma saída, ao lado de mesclar e
-//!   descartar, e a conversa segue aberta para as correções. Com o PR mesclado, quem encerra a worktree
-//!   é o usuário (descartar): o daemon não apaga trabalho local por conta de um estado remoto.
+//!   descartar, e a conversa segue aberta para as correções. Com o PR mesclado, a worktree é encerrada sozinha só se
+//!   todo o trabalho dela está comprovadamente nele (`manager/delivered.rs`, ADR 0121); senão, quem a encerra é o usuário.
 //! - **A worktree fica ocupada durante a publicação** (`Inner.merging`, como no merge): nenhum turno abre no meio,
 //!   e o que chega nesse tempo é entregue depois, **também quando a publicação falha**. A sessão viva da tarefa
 //!   (ADR 0028) continua aberta: a worktree não vai embora (`Manager::hold_worktree`).
@@ -147,7 +147,7 @@ async fn candidates(providers: &Providers, task: &Task, wt: &TaskWorktree, repo:
     }
     let mut found = Vec::new();
     for branch in branches {
-        for pull in pulls::find(providers, repo, branch).await.map_err(failed)? {
+        for pull in pulls::find(providers, repo, branch, false).await.map_err(failed)? {
             found.push(open_pull(repo, pull)?);
         }
     }

@@ -708,6 +708,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn encerrar_e_limpar_worktrees_e_so_do_token_mestre() {
+        let manager = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let (close, builds, run) = ("/api/close-when-merged", "/api/build-cleanup", "/api/build-cleanup/run");
+        assert_eq!(call(&app, close).await, (200.try_into().unwrap(), json!({ "enabled": true })));
+        assert_eq!(send(&app, Method::PUT, close, json!({ "enabled": false }), TEST_TOKEN).await.1, json!({ "enabled": false }));
+        assert_eq!(call(&app, close).await.1, json!({ "enabled": false }));
+        assert_eq!(call(&app, builds).await, (200.try_into().unwrap(), json!({ "days": 7 })));
+        for days in [json!(30), json!(null)] {
+            assert_eq!(send(&app, Method::PUT, builds, json!({ "days": days }), TEST_TOKEN).await.1, json!({ "days": days }));
+            assert_eq!(call(&app, builds).await.1, json!({ "days": days }));
+        }
+        assert_eq!(send(&app, Method::PUT, builds, json!({ "days": 2 }), TEST_TOKEN).await.0, 400);
+        let nothing = json!({ "tasks": 0, "bytes": 0, "skipped": 0, "dry_run": true });
+        assert_eq!(send(&app, Method::POST, run, json!({ "days": 0, "dry_run": true }), TEST_TOKEN).await, (200.try_into().unwrap(), nothing));
+        assert_eq!(send(&app, Method::POST, run, json!({ "days": 2, "dry_run": true }), TEST_TOKEN).await.0, 400);
+
+        let every: Vec<&str> = crate::scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (_, created) = send(&app, Method::POST, "/api/tokens", json!({ "name": "tudo", "scopes": every }), TEST_TOKEN).await;
+        let token = created["token"].as_str().unwrap();
+        assert_eq!(send(&app, Method::PUT, close, json!({ "enabled": true }), token).await.0, 403);
+        assert_eq!(send(&app, Method::PUT, builds, json!({ "days": 1 }), token).await.0, 403);
+        assert_eq!(send(&app, Method::POST, run, json!({ "days": 0, "dry_run": true }), token).await.0, 403);
+    }
+
+    #[tokio::test]
     async fn ajudas_ao_agent_mudam_uma_a_uma_e_so_pelo_token_mestre() {
         let manager = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
         let app = router(manager, &Config::for_tests());

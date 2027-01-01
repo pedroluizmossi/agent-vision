@@ -260,6 +260,8 @@ struct Run {
     service: Uuid,
     /// A tarefa, na execução de uma worktree; `None` é a do projeto.
     task: Option<Uuid>,
+    /// A pasta em que ele roda.
+    dir: PathBuf,
     /// A porta que o daemon deu pela marca `{port}`: vale enquanto o log não anuncia outra.
     assigned: Option<u16>,
 }
@@ -410,6 +412,11 @@ impl Services {
     /// Quantos serviços têm processo agora.
     pub fn running(&self) -> usize {
         self.inner.runs.lock().unwrap().values().filter(|r| !r.finished()).count()
+    }
+
+    /// Algum serviço com processo roda em `dir` ou abaixo.
+    pub(crate) fn runs_in(&self, dir: &str) -> bool {
+        self.inner.runs.lock().unwrap().values().any(|run| !run.finished() && av_core::paths::is_within(&run.dir.display().to_string(), dir))
     }
 
     /// `(id, PID)` dos serviços com processo; o PID é também o grupo (para `crate::usage`).
@@ -935,7 +942,7 @@ impl Services {
         let tree = pty.pid().and_then(|pid| {
             Tree::adopt(pid).inspect_err(|e| tracing::warn!("serviço {}: sem a árvore de processos ({e}); parar alcança só o processo do PTY", config.id)).ok()
         });
-        let run = Arc::new(Run { pty, tree, started_at: Utc::now(), started_by: by, phase, port, service: config.id, task, assigned });
+        let run = Arc::new(Run { pty, tree, started_at: Utc::now(), started_by: by, phase, port, service: config.id, task, dir: cwd, assigned });
         self.inner.runs.lock().unwrap().insert(key, run.clone());
         let state = run.state();
         if task.is_none() {
@@ -1416,8 +1423,11 @@ mod tests {
             services.start_for_task(&web, dir.path(), &second, None),
         );
         let up = [a, b].into_iter().filter(Result::is_ok).count();
+        let root = av_core::paths::canonicalize(dir.path()).unwrap().display().to_string();
+        assert!(services.runs_in(&root) && !services.runs_in(&format!("{root}/outra")));
         services.stop_all().await;
         assert_eq!(up, 1, "o teto é um serviço de tarefa de pé");
+        assert!(!services.runs_in(&root));
     }
 
     #[test]
