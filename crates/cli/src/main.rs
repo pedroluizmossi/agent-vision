@@ -2519,6 +2519,10 @@ mod tests {
         assert!(matches!(machine(&["machine", "invite"]), MachineAction::Invite { host: None }));
         assert!(matches!(machine(&["machine", "status"]), MachineAction::Status { machine: None }));
         assert!(matches!(machine(&["machine", "leave"]), MachineAction::Leave));
+        let MachineAction::Share { project, allow, full } = machine(&["machine", "share", ".", "--allow", "talk,publish", "--full"]) else { panic!() };
+        assert_eq!((project.as_str(), allow.as_slice(), full), (".", &[machine::Allow::Talk, machine::Allow::Publish][..], true));
+        assert!(matches!(machine(&["machine", "share", "api"]), MachineAction::Share { allow, full: false, .. } if allow.is_empty()));
+        assert!(parse(&["machine", "share", "api", "--allow", "tudo"]).is_err());
         assert!(parse(&["machine", "join"]).is_err() && parse(&["machine", "remove"]).is_err());
     }
 

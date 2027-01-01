@@ -274,7 +274,7 @@ Só `agent`, `prompt` e `cwd` são obrigatórios.
 | `model`, `effort` | Modelo e esforço de raciocínio. Ausentes ou `null`, saem do preset ou dos [padrões de execução](#padroes-de-execucao); texto vazio (`""`) é o padrão da CLI. |
 | `autonomy` | Nível de autonomia (ver [Autonomia](autonomia.md)). |
 | `isolated` | Roda numa worktree e branch próprias (ver [Worktrees](../conceitos/worktrees.md)). |
-| `base_branch` | Com `isolated`, a [branch de partida](../conceitos/worktrees.md#escolher-a-branch-de-partida) da worktree, para onde o trabalho volta: `main` ou `origin/x`. Ausente, o `HEAD` da pasta. 400 se não existe. |
+| `base_branch` | Com `isolated`, a [branch de partida](../conceitos/worktrees.md#escolher-a-branch-de-partida) da worktree, para onde o trabalho volta: `main` ou `origin/x`. Também vale o SHA inteiro de um commit, e aí o trabalho volta para a branch aberta na pasta. Ausente, o `HEAD` da pasta. 400 se não existe. |
 | `source` | Issue ou work item de onde a tarefa saiu. |
 | `preset_id` | Com ele, a função, as instruções e os presets para os quais pode delegar vêm do preset, copiados no envio. |
 | `instructions`, `delegates_to` | Instruções de sistema e presets para os quais pode delegar (ausente: livre; lista vazia: não delega). Normalmente vêm do preset. |
@@ -606,9 +606,22 @@ um `code`.
 | GET | `/api/machines` | Os dois lados da ligação: `{identity, name, listener, machines, central}`. `identity` é `{machine_id, generation}`, ou `null` se este daemon nunca usou máquinas. `listener` é a porta: `{configured, addr, fingerprint, error, warning}`, com `configured` nulo quando `AV_MACHINES_ADDR` está vazia. Cada item de `machines` tem `id`, `generation`, `name`, `os`, `version`, `created_at`, `last_seen_at`, `connected` e `connected_since`. `central` é aonde este daemon liga, ou `null`: `{addr, id, name, fingerprint, joined_at, state, since, reason, warning}`, com `state` em `connecting`, `connected`, `waiting` (vai tentar de novo), `stopped` (só um convite novo resolve) ou `failed`. `warning` avisa que o segredo ficou num arquivo. |
 | POST | `/api/machines/invites` | No central, `{addr?}` cria um convite (`201`): `{invite, addr, fingerprint, expires_at}`. O texto em `invite` é segredo e só aparece aqui. `400` com `bad_addr`, ou `addr_needed` quando o daemon ouve em todas as redes e falta dizer o endereço; `409` com `machines_off` ou `not_listening`. |
 | POST | `/api/machines/central` | Na máquina, `{invite}` troca o convite por um token e liga. Espera até 5 s a primeira ligação e devolve o `central` de `GET /api/machines`. `400` com `bad_invite`; `409` com `already_joined`, `own_invite`, `secret_unavailable` (o token não teria onde ficar, e o convite não foi gasto) ou `central_refused`. |
-| DELETE | `/api/machines/central` | Na máquina, desliga do central e apaga o token (`204`). `404` com `not_joined`; `409` com `secret_unavailable` se o chaveiro não deixou apagar o token, e a ligação continua como estava. |
+| DELETE | `/api/machines/central` | Na máquina, desliga do central, apaga o token e tira o que estava liberado para ele (`204`). `404` com `not_joined`; `409` com `secret_unavailable` se o chaveiro não deixou apagar o token, e a ligação continua como estava. |
 | DELETE | `/api/machines/{id}` | No central, remove a máquina: o token para de valer e a ligação cai (`204`). `404` com `machine_not_found`. |
 | GET | `/api/machines/{id}/status` | Pergunta à máquina como está: `{machine_id, generation, name, status: {version, os, uptime_secs, agents: [{kind, label, installed}], tasks}}`, com `tasks` contando as tarefas por estado. `404` com `machine_not_found`; `409` com `machine_offline`, `machine_timeout` ou `machine_refused`. |
+
+### O que a máquina libera
+
+Arquivo: `crates/daemon/src/routes/machine_grants.rs`. Na máquina, [o que o central dela pode fazer](../guias/outras-maquinas.md#liberar-um-projeto-na-máquina).
+**Só o token mestre.**
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/machine-grants` | `{central, grants}`: `central` é `{id, name}`, ou `null` fora de um; cada item de `grants` é `{project_id, name, permissions, full}`, com `permissions` entre `talk`, `review`, `worktree` e `publish`. |
+| PUT | `/api/machine-grants/{project}` | `{permissions, full}`, os dois obrigatórios, libera o projeto no lugar do que estava liberado e devolve `{project_id, permissions, full}`. `404` se o projeto não existe; `409` com `not_joined` se este daemon não está num central. |
+| DELETE | `/api/machine-grants/{project}` | Tira a liberação (`204`). Vale na hora: nenhum turno novo começa. `404` com `not_shared`. |
+
+Uma mudança chega ao app como `machines_changed` no WebSocket.
 
 ### A porta das máquinas
 
@@ -619,7 +632,7 @@ recusa pedido de navegador (com `Origin`). As mensagens da ligação estão no
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | POST | `/machines/v1/enroll` | `{code, machine_id, generation, name, os, version}` troca o código do convite por `{token, central_id, central_name}`. `403` com `bad_invite` para código errado, vencido ou usado, sem dizer qual; `409` com `self` ou `full` (50 máquinas); `429` no lugar do `403` depois de 10 códigos errados por minuto do mesmo endereço. Corpo de até 16 KiB. |
-| GET | `/machines/v1/link` | O WebSocket da ligação, com `Authorization: Bearer <token da máquina>` e o subprotocolo `av.machines.v1`. `401` com um token desconhecido ou revogado. Mensagens de até 256 KiB. |
+| GET | `/machines/v1/link` | O WebSocket da ligação, com `Authorization: Bearer <token da máquina>` e o subprotocolo `av.machines.v1`. `401` com um token desconhecido ou revogado. Mensagens de até 1 MiB. Os métodos das tarefas estão no [ADR 0122](../contribuir/decisoes/0122-tarefas-em-outra-maquina.md) e em `av_core::remote`. |
 
 ## Conexões, skills e o MCP do terminal
 

@@ -114,8 +114,33 @@ const MAX_DENY_MESSAGE: usize = 2000;
 /// Maior resposta a uma pergunta, em caracteres (a escolhida ou a escrita pelo usuário).
 const MAX_ANSWER: usize = 2000;
 
+/// O corpo de `POST /api/tasks/{id}/permissions/{request_id}`, o mesmo de [`crate::remote::RemoteAction::Permission`].
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PermissionBody {
+    decision: PermissionChoice,
+    message: Option<String>,
+    suggestion: Option<usize>,
+    #[serde(default)]
+    answers: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum PermissionChoice {
+    Allow,
+    Deny,
+}
+
+impl From<PermissionBody> for PermissionAnswer {
+    fn from(body: PermissionBody) -> Self {
+        Self { allow: matches!(body.decision, PermissionChoice::Allow), message: body.message, suggestion: body.suggestion, answers: body.answers }
+    }
+}
+
 /// A resposta do usuário a um pedido de permissão ([`Manager::answer_permission`]).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(from = "PermissionBody")]
 pub struct PermissionAnswer {
     pub allow: bool,
     /// O motivo que vai ao modelo, só numa negação.
@@ -196,6 +221,8 @@ pub(super) enum Close {
     User,
     /// A conversa voltou a uma mensagem ou foi copiada (`session_ops`): o próximo turno reabre no ponto novo.
     Rewound,
+    /// O projeto não está mais liberado para o central que pediu a tarefa (ADR 0122).
+    Revoked,
     /// O `Manager` foi largado.
     Dropped,
 }
@@ -225,6 +252,7 @@ impl Close {
             Close::Killed => "o processo foi encerrado à força",
             Close::User => "encerrada pelo usuário",
             Close::Rewound => "a conversa mudou de ponto",
+            Close::Revoked => "o projeto não está mais liberado para o central",
             Close::Dropped => "o daemon largou a sessão",
         }
     }

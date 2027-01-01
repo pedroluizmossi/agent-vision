@@ -75,6 +75,12 @@ pub(crate) struct Record {
     host: Option<String>,
 }
 
+impl Record {
+    pub(crate) fn generation(&self) -> Uuid {
+        self.identity.generation
+    }
+}
+
 /// O identificador do sistema, sem hash. Não sai deste módulo a não ser para os testes do daemon escolherem outro "computador".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Host {
