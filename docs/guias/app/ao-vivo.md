@@ -75,6 +75,7 @@ O **X**, no mesmo cartão, fecha. Você pode deixar várias abertas: todas receb
 - O cabeçalho do cartão já tem o nome e o link da conversa. Embaixo dele aparecem só o custo, o motivo da espera e **Cancelar tudo**,
   quando houver. As outras ações, como **Virar tarefa**, estão no botão direito do cabeçalho.
 - Solte um arquivo em qualquer ponto do chat: ele vai para o campo daquela conversa.
+- O cartão com o chat aberto continua no Canvas quando o turno acaba, em qualquer vista, até você fechar o chat ou sair da tela.
 - Mandar uma mensagem a quem já terminou tira o cartão de **Terminou agora**. O cartão em uso fica parado na tela, e o resto se arruma em volta.
 - Dentro do chat, a roda do mouse rola a conversa e arrastar seleciona o texto. Para mover o cartão, arraste pelo cabeçalho.
 - Com a mesma conversa aberta [ao lado](#conversa-ao-lado), o campo de mensagem fica só no painel, e o que você digitou vai junto.

@@ -88,16 +88,13 @@ function RemovePackage({ pkg, close }: { pkg: PackageView; close: () => void }) 
   const { t, i18n } = useTranslation();
   const settings = useUserSettings();
   const update = useUpdateUserSettings();
-  const remove = useRemovePackage();
-  const title = t("store.removeTitle", { name: localized(pkg.name, i18n.language) });
-  const confirm = () => remove.mutate(pkg.id, {
-    onSuccess: () => {
-      // O que apontava para ele volta ao padrão; reinstalar depois não muda a aparência sem a pessoa pedir.
-      const patch = patchWithout(settings, (id) => packageOf(id) === pkg.id);
-      if (Object.keys(patch).length > 0) update(patch);
-      close();
-    },
+  const remove = useRemovePackage((gone) => {
+    // O que apontava para ele volta ao padrão; reinstalar depois não muda a aparência sem a pessoa pedir.
+    const patch = patchWithout(settings, (id) => packageOf(id) === gone);
+    if (Object.keys(patch).length > 0) update(patch);
   });
+  const title = t("store.removeTitle", { name: localized(pkg.name, i18n.language) });
+  const confirm = () => remove.mutate(pkg.id, { onSuccess: close });
   return (
     <AlertDialog open onOpenChange={(open) => !open && close()}>
       <AlertDialogBackdrop />

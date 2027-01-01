@@ -182,7 +182,7 @@ impl Manager {
         if !read.is_empty() {
             // Sem isto, nada na conversa diria que não foi o usuário quem respondeu.
             let authored: Vec<EventKind> = task.queue.iter().filter(|q| read.contains(&q.id) && q.author.is_some()).map(|q| EventKind::UserMessage {
-                text: q.text.clone(), attachments: Vec::new(), message_id: None, from: q.from, author: q.author.clone(),
+                text: q.text.clone(), attachments: Vec::new(), message_id: None, from: q.from, author: q.author.clone(), by_tool: true,
             }).collect();
             read.iter().for_each(|item| self.forget_send_now(id, *item));
             task = self.change_questions(id, |task| {

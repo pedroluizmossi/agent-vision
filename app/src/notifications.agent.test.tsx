@@ -127,6 +127,32 @@ test("a segunda pergunta avisa no mesmo cartão, e respondida ela devolve a prim
   expect(said).toHaveBeenCalledTimes(2);
 });
 
+test("a pergunta que apareceu com a conversa à vista avisa no fim do turno, se o usuário já saiu de lá", async () => {
+  await open();
+  window.location.hash = `#/chat/${running.id}`;
+  update(running);
+  update(asking(18));
+  expect(shown()).toBe(0);
+  window.location.hash = "";
+  update({ ...asking(18), turns: 2 });
+  expect(shown()).toBe(0);
+  update(done(asking(18), { asking: true }));
+  expect((await card("Faxina perguntou")).getByText("Qual caminho sigo no passo 18?")).toBeTruthy();
+  expect(shown()).toBe(1);
+});
+
+test("o pedido de permissão não toma o lugar da pergunta que continua aberta", async () => {
+  await open();
+  update(running);
+  update(asking(18));
+  await card("Faxina perguntou");
+  update({ ...asking(18), waiting: "permission" });
+  await waitFor(() => expect(shown()).toBe(2));
+  update({ ...asking(18), waiting: null });
+  await waitFor(() => expect(shown()).toBe(1));
+  expect(await card("Qual caminho sigo no passo 18?")).toBeTruthy();
+});
+
 test("a pergunta do fim do turno avisa quando ele acaba", async () => {
   await open();
   const said = vi.spyOn(toast, "info");
@@ -305,6 +331,18 @@ test("o custo avisa e abre a conversa", async () => {
   expect(shown()).toBe(1);
   fireEvent.click(notice.getByRole("button", { name: "Abrir conversa" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/chat/${running.id}`));
+});
+
+test("o turno que acaba passando do valor dá os dois avisos", async () => {
+  settings({ costAlertUsd: 1 });
+  await open();
+  update(running);
+  // O daemon soma o custo e, logo em seguida, publica o fim.
+  update({ ...running, cost_usd: 1.5 });
+  update(done(running, { cost_usd: 1.5 }));
+  await card(/^Faxina passou de/);
+  await card("Faxina terminou");
+  expect(shown()).toBe(2);
 });
 
 test("a execução de workflow parada abre nela e some quando deixa de esperar", async () => {

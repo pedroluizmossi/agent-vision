@@ -57,6 +57,7 @@ fn standing(events: &[TaskEvent]) -> Vec<Said<'_>> {
         match &e.kind {
             EventKind::Error { .. } | EventKind::Notice { .. } | EventKind::TurnNotes { .. } => continue,
             EventKind::Status { status: TaskStatus::Cancelled | TaskStatus::Failed, .. } if unsent => drop(found.pop()),
+            EventKind::UserMessage { by_tool: true, .. } => continue,
             EventKind::UserMessage { text, message_id, .. } => found.push((e.seq, Some((text, message_id.as_deref())))),
             EventKind::Delivery { .. } | EventKind::Watched { .. } | EventKind::PanelRefused { .. } => found.push((e.seq, None)),
             EventKind::Rewound { to, .. } => found.retain(|(seq, _)| seq < to),
@@ -440,7 +441,7 @@ mod tests {
     }
 
     fn says(id: &str) -> EventKind {
-        EventKind::UserMessage { text: id.into(), attachments: Vec::new(), message_id: Some(id.into()), from: None, author: None }
+        EventKind::UserMessage { text: id.into(), attachments: Vec::new(), message_id: Some(id.into()), from: None, author: None, by_tool: false }
     }
 
     #[test]
@@ -455,6 +456,18 @@ mod tests {
         for gone in [0, 1, 2, 5, 99] {
             assert!(target(&log, gone).is_err(), "{gone}");
         }
+    }
+
+    /// No Antigravity e no Oh My Pi, o que desempata dois textos iguais é quantas mensagens vieram depois.
+    #[test]
+    fn resposta_lida_por_ferramenta_nao_desloca_a_mensagem_repetida() {
+        let text = |text: &str, by_tool| EventKind::UserMessage { text: text.into(), attachments: Vec::new(), message_id: None, from: None, author: None, by_tool };
+        let log = events(vec![text("começa", false), text("continue", false), text("continue", false), text("a porta é 80", true)]);
+        let listed = serde_json::json!({ "messages": [{ "text": "começa", "step": 0 }, { "text": "continue", "step": 1 }, { "text": "continue", "step": 2 }] });
+        for (seq, step) in [(1, 1), (2, 2)] {
+            assert_eq!(ops::locate(AgentKind::Agy, &listed, &target(&log, seq).unwrap()), Some(step.into()), "{seq}");
+        }
+        assert!(target(&log, 3).is_err(), "não é um ponto de volta");
     }
 
     #[test]

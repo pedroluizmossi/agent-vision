@@ -15,8 +15,9 @@ pub(crate) mod include;
 mod start;
 
 use std::cell::OnceCell;
-use std::collections::HashSet;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use chrono::{DateTime, TimeZone, Utc};
 use git2::build::CheckoutBuilder;
@@ -1012,10 +1013,15 @@ fn check_ready(repo: &Repository, wt: &TaskWorktree, project: &Repository) -> Re
 /// Os commits da branch da tarefa precisam estar no que vai ser mesclado, ou já no projeto: a limpeza apaga a branch, e
 /// uma worktree deixada em outro lugar (HEAD destacado, outra branch) os perderia.
 fn check_branch_kept(repo: &Repository, wt: &TaskWorktree, project: &Repository) -> Result<(), GitError> {
+    check_branch_in(repo, wt, receiver(project, wt)?.head.peel_to_commit()?.id())
+}
+
+/// O mesmo, com `into` sendo a ponta da branch que vai receber o trabalho.
+fn check_branch_in(repo: &Repository, wt: &TaskWorktree, into: Oid) -> Result<(), GitError> {
     let Ok(branch) = repo.find_branch(&wt.branch, BranchType::Local) else { return Ok(()) };
     let tip = branch.get().peel_to_commit()?.id();
     let holds = |other: Oid| Ok::<_, git2::Error>(other == tip || repo.graph_descendant_of(other, tip)?);
-    if holds(repo.head()?.peel_to_commit()?.id())? || holds(receiver(project, wt)?.head.peel_to_commit()?.id())? {
+    if holds(repo.head()?.peel_to_commit()?.id())? || holds(into)? {
         return Ok(());
     }
     Err(GitError::Conflict(format!(
@@ -1093,6 +1099,10 @@ pub fn merge(wt: &TaskWorktree, summary: &str) -> Result<Oid, GitError> {
 }
 
 pub(crate) fn merge_checked(wt: &TaskWorktree, summary: &str, expected: Option<&str>) -> Result<Oid, GitError> {
+    with_writer(Path::new(&wt.repo), || merge_alone(wt, summary, expected))
+}
+
+fn merge_alone(wt: &TaskWorktree, summary: &str, expected: Option<&str>) -> Result<Oid, GitError> {
     let conflict = |branch: &str, paths: &str| {
         format!(
             "conflito ao mesclar em {branch}: {paths}. Continue a tarefa pedindo ao agent para atualizar a branch, ou resolva pelo terminal"
@@ -1117,8 +1127,25 @@ pub(crate) fn merge_checked(wt: &TaskWorktree, summary: &str, expected: Option<&
         return Err(GitError::Invalid("a tarefa não alterou nenhum arquivo; não há o que mesclar".into()));
     }
 
+    // O ensaio demora num repositório grande, e a branch aberta pode ter trocado: o aceite valia para a outra.
+    let into = receiver(&project, wt)?;
+    into.check(&project)?;
+    if into.name() != branch {
+        return Err(GitError::Conflict(format!("a branch aberta no projeto mudou de {branch} para {} durante o merge; confira e mescle de novo", into.name())));
+    }
     merge_commit(&project, &into, theirs_id, &wt.branch, summary, conflict)?;
     Ok(theirs_id)
+}
+
+/// Uma escrita por vez nas branches de um repositório, com as worktrees dele: dois merges juntos partiriam da mesma ponta.
+/// Quem escreve por fora (o usuário, um agent) não passa por aqui: dele cuida o [`move_branch`].
+fn with_writer<T>(path: &Path, write: impl FnOnce() -> T) -> T {
+    static WRITERS: LazyLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = LazyLock::new(Mutex::default);
+    let common = Repository::open(path).map(|repo| repo.commondir().to_path_buf()).unwrap_or_else(|_| path.to_path_buf());
+    let common = crate::paths::canonicalize(&common).unwrap_or(common);
+    let writer = WRITERS.lock().unwrap_or_else(|e| e.into_inner()).entry(common).or_default().clone();
+    let _turn = writer.lock().unwrap_or_else(|e| e.into_inner());
+    write()
 }
 
 /// O commit de partida, se a worktree não mudou nada: `expected` (de [`snapshot`]) é ele com a própria árvore, a pasta
@@ -1145,12 +1172,18 @@ pub(crate) fn commit_work(wt: &TaskWorktree, message: &str) -> Result<(), GitErr
 /// `from` vira um commit, que entra na branch de `into` como no [`merge`]. De uma worktree já mesclada, vale o commit que
 /// ficou no repositório. `into` precisa estar sem nada solto ([`commit_work`]).
 pub(crate) fn carry(from: &TaskWorktree, into: &TaskWorktree, summary: &str) -> Result<(), GitError> {
+    with_writer(Path::new(&into.path), || carry_alone(from, into, summary))
+}
+
+fn carry_alone(from: &TaskWorktree, into: &TaskWorktree, summary: &str) -> Result<(), GitError> {
     let theirs = match (from.state, &from.commit) {
         (WorktreeState::Active, _) => {
             let repo = include::open(&from.path)?;
             include::check_commits(&repo, from)?;
+            let target = Repository::open(&into.path)?;
+            check_branch_in(&repo, from, target.head()?.peel_to_commit()?.id())?;
             // Do submódulo só viaja o ponteiro: o commit e o que está solto dentro dele ficam na origem.
-            check_submodules(&repo, &from.base, &Repository::open(&into.path)?).map_err(|e| match e {
+            check_submodules(&repo, &from.base, &target).map_err(|e| match e {
                 GitError::Invalid(why) => GitError::Conflict(why),
                 other => other,
             })?;
@@ -1254,12 +1287,31 @@ fn merge_commit(
     theirs_id: Oid,
     from: &str,
     summary: &str,
-    conflict: impl FnOnce(&str, &str) -> String,
+    conflict: impl Fn(&str, &str) -> String,
 ) -> Result<(), GitError> {
-    let head = &into.head;
-    let head_ref = head.name()?.to_owned();
+    // Um commit feito por fora durante o merge muda a ponta: refaz a conta em cima dela.
+    const TRIES: u32 = 10;
+    for _ in 0..TRIES {
+        if try_merge_commit(repo, into, theirs_id, from, summary, &conflict)? {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err(GitError::Conflict(format!("a branch {} está recebendo outros commits agora; tente mesclar de novo em instantes", into.name())))
+}
+
+/// Uma tentativa de [`merge_commit`]. `false`: a branch andou ou está ocupada por outro git, e nada mudou.
+fn try_merge_commit(
+    repo: &Repository,
+    into: &Receiver<'_>,
+    theirs_id: Oid,
+    from: &str,
+    summary: &str,
+    conflict: &impl Fn(&str, &str) -> String,
+) -> Result<bool, GitError> {
+    let head_ref = into.head.name()?.to_owned();
     let branch = into.name();
-    let ours = head.peel_to_commit()?;
+    let ours = repo.find_reference(&head_ref)?.peel_to_commit()?;
     let theirs = repo.find_commit(theirs_id)?;
 
     let target = if ours.id() == theirs_id || repo.graph_descendant_of(ours.id(), theirs_id)? {
@@ -1279,18 +1331,37 @@ fn merge_commit(
         repo.commit(None, &author, &author, &message, &tree, &[&ours, &theirs])?
     };
 
-    if target != ours.id() {
-        if into.in_folder {
-            checkout(repo, &ours.tree()?, &repo.find_commit(target)?.tree()?)?.map_err(|what| {
-                GitError::Conflict(format!(
-                    "o projeto tem mudanças locais em arquivos que a tarefa alterou; faça commit ou guarde-as antes de mesclar ({what})"
-                ))
-            })?;
-        }
-        repo.find_reference(&head_ref)?
-            .set_target(target, &format!("agent-vision: merge de {from}"))?;
+    if target == ours.id() {
+        return Ok(true);
     }
-    Ok(())
+    move_branch(repo, &head_ref, ours.id(), target, &format!("agent-vision: merge de {from}"), || {
+        if !into.in_folder {
+            return Ok(());
+        }
+        checkout(repo, &ours.tree()?, &repo.find_commit(target)?.tree()?)?.map_err(|what| {
+            GitError::Conflict(format!(
+                "o projeto tem mudanças locais em arquivos que a tarefa alterou; faça commit ou guarde-as antes de mesclar ({what})"
+            ))
+        })
+    })
+}
+
+/// Move a branch `name` de `from` para `to`, com `folder` atualizando a pasta antes. A referência fica travada do começo ao fim:
+/// nenhum git grava nela no meio. `false`: ela já não está em `from`, ou outro git a segura, e nada mudou.
+fn move_branch(repo: &Repository, name: &str, from: Oid, to: Oid, why: &str, folder: impl FnOnce() -> Result<(), GitError>) -> Result<bool, GitError> {
+    let mut change = repo.transaction()?;
+    match change.lock_ref(name) {
+        Ok(()) => {}
+        Err(e) if e.code() == ErrorCode::Locked => return Ok(false),
+        Err(e) => return Err(e.into()),
+    }
+    if repo.refname_to_id(name)? != from {
+        return Ok(false);
+    }
+    folder()?;
+    change.set_target(name, to, Some(&signature(repo)?), why)?;
+    change.commit()?;
+    Ok(true)
 }
 
 /// Leva a pasta de `repo` da árvore `ours` (a do HEAD) para `target`, sem sobrescrever nada que só exista na pasta.
@@ -1729,6 +1800,10 @@ pub(crate) fn set_origin(path: &Path, url: &str) -> anyhow::Result<()> {
 /// perder nada, a branch atual e os arquivos. Mudança local, commit local e worktree de tarefa ficam como
 /// estão. `busy`: há uma tarefa na pasta, e os arquivos não são tocados.
 pub(crate) fn pull_from_mirror(path: &Path, mirror: &Path, busy: bool) -> anyhow::Result<PullReport> {
+    with_writer(path, || pull_alone(path, mirror, busy))
+}
+
+fn pull_alone(path: &Path, mirror: &Path, busy: bool) -> anyhow::Result<PullReport> {
     let repo = Repository::open(path)?;
     let mut options = git2::FetchOptions::new();
     options.prune(git2::FetchPrune::On).download_tags(git2::AutotagOption::All).update_fetchhead(false);
@@ -2607,6 +2682,90 @@ mod tests {
         assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "do agent\n");
         remove_worktree(&wt).unwrap();
         drop(repo);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn juntar_passos_nao_deixa_para_tras_os_commits_da_branch() {
+        let (dir, _) = repo_with_commit("juntar-fora");
+        let (from, into) = (worktree(&dir, "jf1"), worktree(&dir, "jf2"));
+        fs::write(Path::new(&from.path).join("a.txt"), "do passo\n").unwrap();
+        git(&from.path, &["commit", "-qam", "do passo"]);
+        git(&from.path, &["checkout", "-q", "--detach", &from.base]);
+        fs::write(Path::new(&from.path).join("b.txt"), "solto\n").unwrap();
+
+        let error = carry(&from, &into, "passo").unwrap_err();
+        assert!(matches!(&error, GitError::Conflict(why) if why.contains("av/jf1")), "{error}");
+        assert!(!Path::new(&into.path).join("b.txt").exists());
+
+        git(&from.path, &["checkout", "-q", "av/jf1"]);
+        carry(&from, &into, "passo").unwrap();
+        assert_eq!(fs::read_to_string(Path::new(&into.path).join("a.txt")).unwrap(), "do passo\n");
+        assert!(Path::new(&into.path).join("b.txt").exists());
+        for wt in [from, into] {
+            remove_worktree(&wt).unwrap();
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn merges_ao_mesmo_tempo_nao_apagam_um_ao_outro() {
+        let (dir, repo) = repo_with_commit("juntos");
+        let trees: Vec<_> = (0..4).map(|n| worktree(&dir, &format!("jt{n}"))).collect();
+        for wt in &trees {
+            fs::write(Path::new(&wt.path).join(format!("{}.txt", wt.name)), "da tarefa\n").unwrap();
+        }
+        let start = std::sync::Barrier::new(trees.len());
+        std::thread::scope(|scope| {
+            for wt in &trees {
+                scope.spawn(|| {
+                    start.wait();
+                    merge(wt, &wt.name).unwrap();
+                });
+            }
+        });
+        let tree = repo.head().unwrap().peel_to_tree().unwrap();
+        for wt in &trees {
+            let file = format!("{}.txt", wt.name);
+            assert!(tree.get_name(&file).is_some() && dir.join(&file).exists(), "{file} sumiu");
+            remove_worktree(wt).unwrap();
+        }
+        assert_eq!(inspect(&dir).unwrap().unwrap().unstaged, 0);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// O usuário commita na pasta do projeto enquanto o merge ensaia: o commit dele fica.
+    #[test]
+    fn commit_feito_durante_o_merge_continua_na_branch() {
+        let (dir, repo) = repo_with_commit("no-meio");
+        let wt = worktree(&dir, "nm1");
+        fs::write(Path::new(&wt.path).join("b.txt"), "da tarefa\n").unwrap();
+        let theirs = commit_all(&include::open(&wt.path).unwrap(), "tarefa", None).unwrap();
+        // O destino lido antes do commit, como no começo do merge.
+        let into = receiver(&repo, &wt).unwrap();
+        let mine = commit(&repo, "meu.txt", "meu\n", "do usuário");
+        merge_commit(&repo, &into, theirs, &wt.branch, "tarefa", |_, paths| paths.to_owned()).unwrap();
+        let head = repo.refname_to_id("HEAD").unwrap();
+        assert!(repo.graph_descendant_of(head, mine).unwrap() && repo.graph_descendant_of(head, theirs).unwrap());
+        assert!(dir.join("meu.txt").exists() && dir.join("b.txt").exists());
+
+        // Se ele chega depois da conta, a referência não sai do lugar, e a pasta também não.
+        let moved = move_branch(&repo, "refs/heads/main", mine, theirs, "velho", || panic!("a pasta não muda")).unwrap();
+        assert!(!moved && repo.refname_to_id("HEAD").unwrap() == head);
+        // Com ela travada, outro git não grava no meio.
+        let next = repo.find_commit(head).unwrap();
+        let sig = signature(&repo).unwrap();
+        let made = repo.commit(None, &sig, &sig, "novo", &next.tree().unwrap(), &[&next]).unwrap();
+        let other = Repository::open(&dir).unwrap();
+        assert!(move_branch(&repo, "refs/heads/main", head, made, "trava", || {
+            assert!(other.reference("refs/heads/main", mine, true, "por fora").is_err());
+            Ok(())
+        }).unwrap());
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), made);
+        let log = repo.reflog("HEAD").unwrap();
+        assert_eq!(log.get(0).unwrap().message().unwrap(), Some("trava"), "o histórico do HEAD também conta a mudança");
+        drop(into);
+        remove_worktree(&wt).unwrap();
         fs::remove_dir_all(dir).unwrap();
     }
 

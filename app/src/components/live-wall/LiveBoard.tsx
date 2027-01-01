@@ -187,7 +187,7 @@ export function LiveBoard() {
           <Suspense fallback={<p role="status" className="av-shimmer text-muted-fg p-6 text-sm">{t("comms.loading")}</p>}>
             {layout === "world"
               ? <LiveWorld teams={teams} sessions={sessions} finished={finished} opened={opened} onOpen={open} focus={focus} panels={panels} helpers={helpers} onHelper={openHelper} services={services} stalled={stalled} />
-              : <LiveCanvas teams={teams} sessions={sessions} finished={[...asking, ...finished]} opened={opened} onOpen={open} focus={focus} covered={answers.length > 0}
+              : <LiveCanvas teams={teams} sessions={sessions} finished={[...asking, ...finished]} asking={new Set(asking.map((task) => task.id))} tasks={tasks} opened={opened} onOpen={open} focus={focus} covered={answers.length > 0}
                 helpers={helpers} helperLink={helperLink} onHelper={openHelper} stalled={stalled} />}
           </Suspense>
           {/* Só os painéis recebem o mouse: no vão entre eles, arrasta-se o canvas. */}

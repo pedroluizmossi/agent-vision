@@ -21,6 +21,14 @@ use super::live::{self, Close, LiveHandle, Out, Reserve};
 use crate::store::deliveries::TurnStart;
 use crate::store::off_runtime;
 
+/// A escolha do usuário sobre a volta depois do limite, feita com a tarefa parada numa falha e um comando em segundo plano.
+enum HeldChoice {
+    /// Pediu para continuar quando o limite renovar.
+    Asked(crate::model::LimitResume),
+    /// Desmarcou a volta, ou levou a conversa para outro agent.
+    Dropped,
+}
+
 /// Executa um turno de uma tarefa, do início ao fim.
 ///
 /// Roda numa task do runtime assíncrono e o SQLite é síncrono: toda leitura e gravação daqui passa
@@ -74,6 +82,8 @@ struct Runner {
     rejected: Vec<crate::model::UsageLimit>,
     /// A volta depois do limite já foi marcada, com o segundo plano ainda rodando.
     planned_resume: bool,
+    /// O que o usuário escolheu na pausa de uma falha, enquanto roda o turno que a CLI abriu sozinha depois dela.
+    held_choice: Option<HeldChoice>,
     /// As marcas da mensagem que foi à CLI com os avisos, até a CLI a receber (ADR 0105).
     told: Option<crate::turn_notes::TurnMarks>,
     /// A branch da pasta quando o agent começou a trabalhar. `None`: ele está parado, ou nada foi à CLI.
@@ -417,6 +427,7 @@ impl Manager {
             context_seen: false,
             rejected: Vec::new(),
             planned_resume: false,
+            held_choice: None,
             told: None,
             start_branch: None,
             tuning: Default::default(),
@@ -770,10 +781,16 @@ impl Runner {
         let asks_limits = adapters::of(self.task.spec.agent).usage_limits_args().is_some();
         // Marcada (ou desmarcada pelo usuário) enquanto o segundo plano rodava: vale o que está gravado.
         let planned = std::mem::take(&mut self.planned_resume);
+        let choice = self.held_choice.take();
+        let dropped = matches!(choice, Some(HeldChoice::Dropped));
         let stored = off_runtime(|| self.mgr.get_task(id)).ok().and_then(|task| task.limit_resume);
         self.task.limit_resume = stored.filter(|resume| status == TaskStatus::Failed && (planned || resume.asked));
-        if status == TaskStatus::Failed && !asks_limits && !planned && self.task.limit_resume.is_none() {
-            off_runtime(|| self.mgr.plan_limit_resume(&mut self.task, retries, &self.rejected));
+        if status == TaskStatus::Failed && !planned && self.task.limit_resume.is_none() {
+            match choice {
+                Some(HeldChoice::Asked(asked)) if !retries => off_runtime(|| self.mgr.keep_asked_resume(&mut self.task, asked, &self.rejected)),
+                None if !asks_limits => off_runtime(|| self.mgr.plan_limit_resume(&mut self.task, retries, &self.rejected)),
+                _ => {}
+            }
         }
         if retries {
             // Antes de gravar a falha: quem espera por esta tarefa segue o reenvio.
@@ -783,7 +800,7 @@ impl Runner {
         if asks_limits {
             // Não trava o fim do turno (e a próxima mensagem da fila) esperando `agy usage --json`.
             let (mgr, agent, turns) = (self.mgr.clone(), self.task.spec.agent, self.task.turns);
-            let resumes = status == TaskStatus::Failed && !retries;
+            let resumes = status == TaskStatus::Failed && !retries && !dropped && self.task.limit_resume.is_none();
             tokio::spawn(async move {
                 mgr.refresh_cli_limits(agent).await;
                 if resumes {
@@ -987,7 +1004,7 @@ impl Runner {
                 }
                 _ => EventKind::UserMessage {
                     text: self.turn.prompt.clone(), attachments: self.turn.attachments.clone(), message_id: self.turn.message_id.clone(),
-                    from: None, author: self.turn.author.clone(),
+                    from: None, author: self.turn.author.clone(), by_tool: false,
                 },
             });
             if let Some(author) = &self.turn.author {
@@ -1556,6 +1573,10 @@ impl Runner {
                 if self.task.waiting == Some(WaitReason::Background) {
                     self.set_waiting(None);
                 }
+                // Uma mensagem nossa recomeça a conta: o que foi escolhido na pausa não vale mais.
+                if !cli {
+                    self.held_choice = None;
+                }
             }
             _ => {}
         }
@@ -1643,8 +1664,17 @@ impl Runner {
             self.set_waiting(Some(WaitReason::Background));
             // Quem ainda tem tentativa automática segue por ela, e quem só diz os limites por um comando espera o fim da tarefa.
             let retries = self.task.spec.auto_retry > 0 && self.task.turns == 1;
-            if fresh && failure.is_some() && !retries && adapters::of(self.task.spec.agent).usage_limits_args().is_none() {
-                self.planned_resume = off_runtime(|| self.mgr.plan_held_resume(&self.task, &self.rejected));
+            let choice = self.held_choice.take().filter(|_| failure.is_some());
+            if fresh && failure.is_some() && !retries {
+                self.planned_resume = match choice {
+                    Some(HeldChoice::Dropped) => true,
+                    Some(HeldChoice::Asked(asked)) => {
+                        off_runtime(|| self.mgr.hold_asked_resume(&self.task, asked, &self.rejected));
+                        true
+                    }
+                    None => adapters::of(self.task.spec.agent).usage_limits_args().is_none()
+                        && off_runtime(|| self.mgr.plan_held_resume(&self.task, &self.rejected)),
+                };
             }
             let secs = self.mgr.limits().live_background_secs;
             lt.bg_deadline.get_or_insert_with(|| tokio::time::Instant::now() + Duration::from_secs(secs));
@@ -1823,6 +1853,7 @@ impl Runner {
             || self.pull_watches(handle, lt, spec)
         {
             self.set_waiting(None);
+            self.held_choice = None;
         }
     }
 
@@ -1837,6 +1868,7 @@ impl Runner {
         {
             lt.resting = false;
             self.set_waiting(None);
+            self.held_choice = None;
         }
     }
 
@@ -1916,7 +1948,7 @@ impl Runner {
                 if let Some(effort) = &item.effort {
                     self.change_effort(Some(effort.clone()).filter(|e| !e.is_empty()));
                 }
-                self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()), from: item.from, author: item.author });
+                self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()), from: item.from, author: item.author, by_tool: false });
             }
             Entry::Mail(event) => {
                 self.emit(event);
@@ -2045,7 +2077,7 @@ impl Runner {
             lt.steer = Some(Steer { uuid: uuid.clone(), turn, accepted: None });
         }
         self.change_effort(effort);
-        self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()), from: item.from, author: item.author });
+        self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()), from: item.from, author: item.author, by_tool: false });
         if noted {
             self.told = Some(marks);
         }
@@ -2448,11 +2480,17 @@ impl Runner {
         if self.task.waiting != reason {
             // A falha da resposta anterior vale até o agent voltar a trabalhar.
             if self.task.waiting == Some(WaitReason::Background) && self.task.failure.take().is_some() {
-                self.planned_resume = false;
+                let planned = std::mem::take(&mut self.planned_resume);
                 self.task.limit_resume = None;
-                if let Err(e) = off_runtime(|| self.mgr.cancel_limit_resume(self.task.id)) {
-                    tracing::warn!(task = %self.task.id, "a volta depois do limite não foi desmarcada: {e}");
-                }
+                self.held_choice = match off_runtime(|| self.mgr.take_limit_resume(self.task.id)) {
+                    Ok(Some(resume)) if resume.asked => Some(HeldChoice::Asked(resume)),
+                    Ok(None) if planned => Some(HeldChoice::Dropped),
+                    Ok(_) => None,
+                    Err(e) => {
+                        tracing::warn!(task = %self.task.id, "a volta depois do limite não foi desmarcada: {e}");
+                        None
+                    }
+                };
             }
             self.task.waiting = reason;
             self.save();
@@ -2487,7 +2525,7 @@ impl Runner {
         if !self.cli_turn && !self.recovering && !self.turn.by_daemon() {
             self.emit(EventKind::UserMessage {
                 text: self.turn.prompt.clone(), attachments: self.turn.attachments.clone(), message_id: None, from: None,
-                author: self.turn.author.clone(),
+                author: self.turn.author.clone(), by_tool: false,
             });
         }
         if status == TaskStatus::Failed {

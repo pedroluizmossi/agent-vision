@@ -140,6 +140,8 @@ E escolha:
   commit de merge (`Merge da branch 'av/<id>'`), e a pasta do projeto é atualizada se a tiver aberta. Depois a worktree e
   a branch são removidas, e a tarefa guarda o commit (o histórico do projeto mostra qual tarefa gerou
   cada commit).
+  Num repositório entra um merge por vez, e um commit feito no projeto enquanto isso continua na branch: o merge parte dele. Se
+  outro git estiver segurando a branch, o merge é recusado com um aviso para tentar de novo.
 - **Descartar** (`av discard`): apaga a worktree e a branch. O que não foi mesclado se perde. Excluir a
   tarefa faz o mesmo.
 

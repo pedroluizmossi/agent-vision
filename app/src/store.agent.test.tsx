@@ -307,6 +307,26 @@ test("quem usava um mascote que foi para a loja o recebe de volta, e removê-lo 
   expect(api.installPackage).toHaveBeenCalledTimes(1);
 });
 
+test("remover um mascote que foi para a loja, já instalado de antes, não o instala outra vez", async () => {
+  const items: PackageItem[] = [{ ...axoItems[0]!, id: "cat", name: both("Gato", "Cat") } as PackageItem];
+  const cat = { ...axolotl, id: "cat-mascot", sha256: "c1", name: both("Gato", "Cat"), items };
+  store = view([cat]);
+  here = [asInstalled(cat)];
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", companion: "cat" }));
+  // A loja responde depois da lista dos instalados.
+  const fast = vi.mocked(api.store).getMockImplementation()!;
+  vi.mocked(api.store).mockImplementation(async (...args) => {
+    await new Promise((done) => setTimeout(done, 100));
+    return fast(...args);
+  });
+  open("/store?tab=installed");
+  press(await card("Gato"), "Remover");
+  press(await screen.findByRole("alertdialog", { name: "Remover Gato?" }), "Remover");
+  await waitFor(() => expect(saved().companion).toBe("off"));
+  await new Promise((done) => setTimeout(done, 300));
+  expect(api.installPackage).not.toHaveBeenCalled();
+});
+
 test("com a opção ligada, a versão nova entra sozinha; sem ela, a loja só avisa", async () => {
   here = [asInstalled(snow)];
   store = view([{ ...snow, version: "1.1.0", sha256: "s2", update: true }]);

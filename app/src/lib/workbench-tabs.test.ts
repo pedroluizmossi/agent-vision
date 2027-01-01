@@ -343,6 +343,34 @@ describe("grupos", () => {
     expect(workbenchTabs.close(key("b"))).toBe(key("c"));
   });
 
+  it("mover uma aba passa por um grupo recolhido inteiro, e a que está à vista nele o leva junto", () => {
+    open("abcde");
+    const id = workbenchTabs.createGroup(key("b"))!;
+    workbenchTabs.setGroup(key("c"), id);
+    workbenchTabs.setGroup(key("d"), id);
+    workbenchTabs.syncRoute(key("c"));
+    workbenchTabs.updateGroup(id, { collapsed: true });
+    expect([bar(), shown()]).toEqual(["a(bcd)e", "ace"]);
+    workbenchTabs.shift(key("a"), 1);
+    expect([bar(), shown()]).toEqual(["(bcd)ae", "cae"]);
+    workbenchTabs.shift(key("a"), -1);
+    expect(bar()).toBe("a(bcd)e");
+    workbenchTabs.shift(key("e"), -1);
+    expect(bar()).toBe("ae(bcd)");
+    workbenchTabs.shift(key("c"), -1);
+    expect(bar()).toBe("a(bcd)e");
+  });
+
+  it("no teto, sai antes a aba fora de grupos, e a que saiu dá para reabrir", () => {
+    for (let i = 0; i < 30; i++) workbenchTabs.syncRoute(`/tasks/t${i}`);
+    const id = workbenchTabs.createGroup("/tasks/t0")!;
+    workbenchTabs.updateGroup(id, { collapsed: true });
+    workbenchTabs.syncRoute("/tasks/nova");
+    const keys = () => workbenchTabs.get().tabs.map((tab) => tab.key);
+    expect([keys().includes("/tasks/t0"), keys().includes("/tasks/t1")]).toEqual([true, false]);
+    expect(workbenchTabs.reopenClosed()?.key).toBe("/tasks/t1");
+  });
+
   it("o grupo anda inteiro, troca com outro grupo e não passa das fixadas", () => {
     open("abcde");
     workbenchTabs.togglePin(key("a"));
