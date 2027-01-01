@@ -1,8 +1,8 @@
 ---
 id: notificacoes
 title_en: Notifications
-category: start
-order: 60
+category: settings
+order: 30
 icon: Bell
 ---
 

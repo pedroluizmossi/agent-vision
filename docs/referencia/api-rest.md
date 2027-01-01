@@ -1,3 +1,13 @@
+---
+id: api-rest
+title: API REST
+title_en: REST API
+category: reference
+order: 20
+icon: Braces
+keywords: [http, endpoints, rotas]
+---
+
 # API REST
 
 As rotas HTTP do daemon, agrupadas por assunto, com parâmetros, corpo e resposta. O WebSocket do

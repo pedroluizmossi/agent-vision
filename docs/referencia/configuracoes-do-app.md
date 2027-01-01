@@ -1,3 +1,13 @@
+---
+id: configuracoes
+title: Preferências do app
+title_en: App preferences
+category: settings
+order: 5
+icon: Settings
+keywords: [configurações, settings]
+---
+
 # Configurações do app
 
 Todas as opções da janela **Configurações** (ícone de engrenagem no cabeçalho), aba por aba, com o valor

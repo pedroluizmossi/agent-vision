@@ -15,18 +15,23 @@ export function DocsDialog({ pathname, maximized, trigger }: {
 }) {
   const { t } = useTranslation();
   const [topic, setTopic] = useState<DocTopic | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const contextual = (maximized && panelDocs[maximized]) || docForRoute(pathname);
   useDialogAction("help.docs", (target) => setTopic(isDocTopic(target) ? target : contextual));
   return (
-    <Dialog open={topic !== null} onOpenChange={(open) => setTopic(open ? contextual : null)}>
+    <Dialog open={topic !== null} onOpenChange={(open) => {
+      setTopic(open ? contextual : null);
+      if (!open) setExpanded(false);
+    }}>
       {trigger && <DialogTrigger aria-label={t("docs.title")} title={t("docs.title")} className="text-muted-fg border-transparent bg-transparent px-2 shadow-none">
         <BookOpen aria-hidden className="size-4" />
       </DialogTrigger>}
       <DialogBackdrop />
-      <DialogContent className="h-[min(54rem,calc(100dvh-2rem))] min-h-[min(26rem,90dvh)] w-[min(76rem,calc(100vw-2rem))] min-w-[min(48rem,95vw)] max-w-[calc(100vw-1rem)] resize gap-0 overflow-hidden p-0">
+      <DialogContent data-expanded={expanded}
+        className="h-[min(56rem,95dvh)] min-h-[min(26rem,95dvh)] w-[min(84rem,96vw)] min-w-[min(24rem,96vw)] max-w-[96vw] resize gap-0 overflow-hidden p-0 data-[expanded=true]:min-h-dvh data-[expanded=true]:min-w-screen data-[expanded=true]:resize-none data-[expanded=true]:rounded-none">
         {topic && (
           <Suspense fallback={<DialogTitle className="p-4">{t("docs.title")}</DialogTitle>}>
-            <DocsLibrary initial={topic} />
+            <DocsLibrary initial={topic} expanded={expanded} onExpand={() => setExpanded(!expanded)} />
           </Suspense>
         )}
       </DialogContent>

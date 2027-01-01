@@ -2,8 +2,8 @@
 id: tarefas
 title: Busca de tarefas
 title_en: Task search
-category: work
-order: 60
+category: tutorial
+order: 70
 icon: Search
 routes: ["/tasks", "/search", "/compare"]
 ---

@@ -1,8 +1,8 @@
 ---
 id: manutencao
 title_en: Maintenance
-category: automation
-order: 70
+category: settings
+order: 40
 icon: Wrench
 ---
 

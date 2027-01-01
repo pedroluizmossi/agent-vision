@@ -1,3 +1,13 @@
+---
+id: ambiente
+title: Variáveis de ambiente
+title_en: Environment variables
+category: reference
+order: 50
+icon: Variable
+keywords: [AV_, configuração]
+---
+
 # Ambiente e configuração
 
 As variáveis de ambiente que o daemon, a CLI e o app leem, com o padrão de cada uma, e onde ficam as

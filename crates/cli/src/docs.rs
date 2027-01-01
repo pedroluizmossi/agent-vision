@@ -18,6 +18,10 @@ arquivo commitado ficar diferente.\n";
 pub fn render() -> String {
     let cli = Cli::command();
     let mut out = String::new();
+    out.push_str(
+        "---\nid: cli\ntitle: Comandos da CLI\ntitle_en: CLI commands\ncategory: reference\norder: 10\n\
+         icon: Terminal\nkeywords: [av, comandos, argumentos, options]\n---\n\n",
+    );
     out.push_str("# Referência da CLI `av`\n\n");
     out.push_str(AVISO);
     out.push('\n');

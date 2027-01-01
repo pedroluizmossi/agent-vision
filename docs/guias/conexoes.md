@@ -1,3 +1,13 @@
+---
+id: conexoes
+title: Conexões e skills
+title_en: Connections and skills
+category: extensions
+order: 30
+icon: Cable
+keywords: [mcp, integração]
+---
+
 # Conexões e skills
 
 Uma **conexão** é um servidor MCP seu (Jira, Sentry, Context7, um script local) e uma **skill** é um

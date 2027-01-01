@@ -2,8 +2,8 @@
 id: loja
 title: Loja
 title_en: Store
-category: automation
-order: 15
+category: extensions
+order: 10
 icon: Store
 keywords: [loja, store, coleção, coleções, kit, novidades, collections, tema, temas, visual, mascote, plugin, plugins, mcp, servidor, skill, skills, preset, workflow, pacote, instalar, marketplace, themes, mascots]
 routes: ["/store"]

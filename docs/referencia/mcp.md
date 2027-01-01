@@ -1,3 +1,13 @@
+---
+id: mcp
+title: Ferramentas MCP
+title_en: MCP tools
+category: reference
+order: 40
+icon: Cable
+keywords: [orquestração, ferramentas, tools]
+---
+
 # Ferramentas MCP de orquestração
 
 <!-- Arquivo gerado: não edite à mão. -->

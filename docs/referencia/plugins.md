@@ -1,3 +1,13 @@
+---
+id: protocolo-plugins
+title: Protocolo de plugins
+title_en: Plugin protocol
+category: reference
+order: 80
+icon: Puzzle
+keywords: [manifesto, json-rpc]
+---
+
 # Plugins: manifesto e protocolo
 
 A referência para quem escreve um plugin: o `plugin.toml` campo a campo, o protocolo JSON-RPC entre o

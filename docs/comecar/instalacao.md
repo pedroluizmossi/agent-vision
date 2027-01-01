@@ -1,3 +1,13 @@
+---
+id: instalacao
+title: Instalação
+title_en: Installation
+category: start
+order: 10
+icon: Download
+keywords: [instalar, linux, install]
+---
+
 # Instalação
 
 O agent-vision é um orquestrador local de agents de IA: delega tarefas para as CLIs que você já usa

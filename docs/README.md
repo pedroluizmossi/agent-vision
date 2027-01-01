@@ -1,12 +1,26 @@
+---
+id: central
+title: Central de guias
+title_en: Guide library
+category: start
+order: 0
+icon: Library
+keywords: [documentação, ajuda, docs, help]
+---
+
 # Documentação do agent-vision
 
 O agent-vision é um orquestrador local de agents de IA. Ele delega tarefas para as CLIs **Claude Code**
 (`claude`), **Codex** (`codex`), **Oh My Pi** (`omp`) e **Antigravity** (`agy`), guarda tudo em SQLite e mostra o andamento ao vivo
 pela CLI `av`, pela API HTTP/WebSocket e pelo app desktop.
 
+<!-- av:interactive central -->
+
+<!-- av:static -->
 As páginas estão divididas pelo que você quer fazer: **começar** do zero, seguir um **guia** para uma
 tarefa, consultar a **referência** ou entender os **conceitos** por trás. Quem vai mexer no código começa
 em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
+<!-- /av:static -->
 
 ## Começar
 

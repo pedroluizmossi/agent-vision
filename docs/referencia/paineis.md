@@ -2,8 +2,8 @@
 id: paineis
 title: Painéis na conversa
 title_en: Conversation panels
-category: concepts
-order: 65
+category: reference
+order: 100
 icon: LayoutDashboard
 keywords: [painel, gráfico, formulário, tabela, json-render, spec, panel, chart, form, generative ui]
 ---

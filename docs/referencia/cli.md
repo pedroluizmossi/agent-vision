@@ -1,3 +1,13 @@
+---
+id: cli
+title: Comandos da CLI
+title_en: CLI commands
+category: reference
+order: 10
+icon: Terminal
+keywords: [av, comandos, argumentos, options]
+---
+
 # Referência da CLI `av`
 
 <!-- Arquivo gerado: não edite à mão. -->

@@ -51,6 +51,14 @@ function render(): string {
     a === GLOBAL_SCOPE ? -1 : b === GLOBAL_SCOPE ? 1 : a.localeCompare(b),
   );
   const out: string[] = [
+    "---",
+    "id: atalhos",
+    "title_en: Keyboard shortcuts",
+    "category: reference",
+    "order: 60",
+    "icon: Keyboard",
+    "---",
+    "",
     "# Atalhos de teclado",
     "",
     "<!-- Arquivo gerado: não edite à mão. -->",

@@ -1,3 +1,13 @@
+---
+id: orquestracao
+title: Orquestração entre agents
+title_en: Agent orchestration
+category: advanced
+order: 10
+icon: Network
+keywords: [subtarefas, delegação, delegation]
+---
+
 # Orquestração entre agents
 
 Uma tarefa pode delegar subtarefas a outros agents pelas ferramentas que o daemon publica por MCP. Esta

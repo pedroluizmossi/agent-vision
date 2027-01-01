@@ -1,3 +1,13 @@
+---
+id: formato-workflows
+title: Formato dos workflows
+title_en: Workflow format
+category: reference
+order: 70
+icon: FileCode
+keywords: [yaml]
+---
+
 # Formato dos workflows
 
 O YAML de um [workflow](../guias/app/workflows.md): um arquivo por workflow, com o nome do arquivo igual ao `name`. O daemon

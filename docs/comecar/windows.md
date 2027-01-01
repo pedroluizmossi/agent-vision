@@ -1,3 +1,12 @@
+---
+id: windows
+title: Windows
+title_en: Windows
+category: start
+order: 40
+icon: Monitor
+---
+
 # Windows
 
 O daemon, a CLI `av` e o app rodam nativos no Windows (x86_64), como no Linux: as CLIs dos agents, os

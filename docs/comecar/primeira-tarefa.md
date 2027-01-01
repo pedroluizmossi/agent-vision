@@ -1,3 +1,13 @@
+---
+id: primeira-tarefa
+title: Primeira tarefa
+title_en: First task
+category: start
+order: 20
+icon: Rocket
+keywords: [começar, início, quickstart]
+---
+
 # Primeira tarefa
 
 Do zero até uma tarefa concluída, pela CLI `av` e pelo app. Supõe a [instalação](instalacao.md) feita e

@@ -2,8 +2,8 @@
 id: projeto
 title: Projetos
 title_en: Projects
-category: start
-order: 40
+category: tutorial
+order: 30
 icon: FolderTree
 keywords: ["clonar", "clone", "git", "repositório", "repository", "fetch"]
 routes: ["/projects/$projectId"]

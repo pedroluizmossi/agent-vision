@@ -1,7 +1,7 @@
 ---
 id: delegar
 title_en: Delegate a task
-category: work
+category: tutorial
 order: 40
 icon: Send
 keywords: ["preferências", "sempre", "instruções gerais", "preferences", "custom instructions"]

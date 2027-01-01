@@ -2,8 +2,8 @@
 id: compatibilidade-das-clis
 title: Compatibilidade das CLIs
 title_en: CLI compatibility
-category: concepts
-order: 60
+category: reference
+order: 90
 icon: Table2
 keywords: [paridade, compatibilidade, matriz, versões, claude, codex, oh my pi, omp, antigravity, agy, parity, versions, support]
 ---

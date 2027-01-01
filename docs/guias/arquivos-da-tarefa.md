@@ -1,3 +1,13 @@
+---
+id: arquivos-da-tarefa
+title: Arquivos da tarefa
+title_en: Task files
+category: advanced
+order: 50
+icon: Files
+keywords: [editor, arquivos]
+---
+
 # Arquivos da tarefa
 
 Na tela da tarefa, o painel **Arquivos** mostra o que a tarefa mudou e abre os arquivos ao lado da conversa, para ler

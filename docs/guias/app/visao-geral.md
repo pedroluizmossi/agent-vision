@@ -1,8 +1,8 @@
 ---
 id: visao-geral
-title: Início
-title_en: Home
-category: start
+title: Início do app
+title_en: App home
+category: tutorial
 order: 10
 icon: House
 routes: ["/"]

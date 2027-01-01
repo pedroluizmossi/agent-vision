@@ -83,6 +83,12 @@ test("cada interação tem MDX, componentes conhecidos e estruturas equivalentes
           if (!node.name || !/^[A-Z]/.test(node.name)) return;
           expect(Object.hasOwn(components, node.name), name + " → " + node.name).toBe(true);
           structure.push(node.name);
+          if (node.name === "GuideCard") {
+            const topic = node.attributes.find((a) => a.type === "mdxJsxAttribute" && a.name === "topic");
+            if (topic?.type !== "mdxJsxAttribute" || typeof topic.value !== "string") throw Error(name);
+            expect(pages.some((page) => page.id === topic.value), name + " → " + topic.value).toBe(true);
+            structure.push(topic.value);
+          }
           if (node.name === "Sample") {
             const source = node.attributes.find((a) => a.type === "mdxJsxAttribute" && a.name === "source");
             if (source?.type !== "mdxJsxAttribute" || typeof source.value !== "string") throw Error(name);

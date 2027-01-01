@@ -2,7 +2,7 @@
 id: backlog
 title_en: Project backlog
 category: work
-order: 30
+order: 20
 icon: Layers
 routes: ["/projects/$projectId/backlog"]
 ---

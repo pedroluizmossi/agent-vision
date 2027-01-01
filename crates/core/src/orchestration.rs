@@ -1536,7 +1536,9 @@ mod tests {
     /// `docs/referencia/mcp.md`, gerada de [`TOOLS`] e [`input_schema`] (o que o `tools/list` devolve).
     fn referencia_mcp() -> String {
         let mut out = String::from(
-            "# Ferramentas MCP de orquestração\n\n\
+            "---\nid: mcp\ntitle: Ferramentas MCP\ntitle_en: MCP tools\ncategory: reference\norder: 40\n\
+             icon: Cable\nkeywords: [orquestração, ferramentas, tools]\n---\n\n\
+             # Ferramentas MCP de orquestração\n\n\
              <!-- Arquivo gerado: não edite à mão. -->\n\n\
              > **Página gerada** a partir da tabela `TOOLS` de `crates/core/src/orchestration.rs` pelo teste \
              `orchestration::tests::referencia_mcp_em_dia` do crate `av-core`. Para mudar um texto, mude a tabela e \

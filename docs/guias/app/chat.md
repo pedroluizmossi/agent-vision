@@ -18,6 +18,8 @@ uma marca de chat. **Virar tarefa**, no menu **Mais**, o tira das conversas e o 
 
 ## Onde começa
 
+<!-- av:interactive chat-exemplos -->
+
 - **Chat** no cabeçalho, ou a tecla **C** (e `Ctrl+Shift+O`), abre a tela de chat (`#/chat`). Aberta da página ou do
   quadro de um projeto, a pasta já começa nele (`#/chat?project=<id>`); senão, na última usada.
 - **Planejar com agents** transforma o rascunho numa [orquestração](assistente.md#orquestração-direta): a conversa propõe um
@@ -210,3 +212,5 @@ tarefa** leva a árvore inteira para a lista de tarefas.
   linhas dele. A lista de arquivos de cada edição do Codex (com as contagens recuperadas do histórico local, quando
   disponíveis) fica dentro da chamada, em qualquer opção, para não repetir o resumo. Quando só parte das edições
   tem contagem, o total aparece como parcial.
+
+<!-- av:interactive chat-guias -->

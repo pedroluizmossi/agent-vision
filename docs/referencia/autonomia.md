@@ -1,3 +1,13 @@
+---
+id: autonomia
+title: Autonomia
+title_en: Autonomy
+category: advanced
+order: 40
+icon: ShieldCheck
+keywords: [permissões, permissions]
+---
+
 # Autonomia
 
 O que cada nível de `--autonomy` libera em cada CLI, e como a função e as instruções chegam a ela. As

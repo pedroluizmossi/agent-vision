@@ -1,8 +1,8 @@
 ---
 id: plugins
 title_en: Plugins
-category: automation
-order: 50
+category: extensions
+order: 20
 icon: Puzzle
 routes: ["/plugins/$pluginId/$screenId"]
 panels: ["plugins", "pluginsLeft"]

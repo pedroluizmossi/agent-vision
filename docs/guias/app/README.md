@@ -2,7 +2,7 @@
 id: app
 title: Navegação no app
 title_en: App navigation
-category: start
+category: tutorial
 order: 20
 icon: BookOpen
 panels: ["help"]
@@ -22,10 +22,24 @@ agents continuam ([O daemon do app](../../comecar/daemon-e-app.md#o-daemon-do-ap
 
 O livro no pé da faixa da direita (ou no cabeçalho, sem as faixas) abre **Documentação** no assunto da tela atual. A mesma ação está na paleta
 (`Ctrl+K`). Para consultar um painel específico, abra **Documentação** no menu de opções dele.
-A busca filtra títulos, categorias e palavras-chave. A paleta também encontra guias pelo assunto. `Enter` abre o primeiro resultado. Com a busca vazia, o guia ativo
-mostra as seções na lateral. Clique em uma para ir ao trecho ou no nome do guia para recolher a lista.
-Use **Página anterior** para
-voltar ao guia anterior ou `Esc` para fechar a documentação sem sair da tela de trabalho.
+Para ver a **Central de guias**, use o ícone de casa (**Início da documentação**) no topo ou procure **Central de guias** na paleta.
+Os cartões levam a assuntos frequentes. **Primeiros passos** inclui a instalação e a primeira tarefa.
+Siga o **Tutorial do app** para conhecer as telas, abra o **Guia avançado** para orquestração e worktrees
+ou consulte **Referência** para comandos, rotas e variáveis de ambiente. **Início do app** explica a tela inicial do AV.
+
+A busca filtra títulos, categorias e palavras-chave. A paleta também encontra guias pelo assunto. `Enter` abre o primeiro resultado.
+Clique no nome de uma categoria para recolher ou expandir seus guias. O caminho no topo indica a categoria e o guia aberto.
+
+Em **Nesta página**, escolha uma seção para ir direto ao trecho. O índice acompanha a leitura.
+Para compartilhar uma seção, passe o ponteiro sobre o título ou use `Tab` e escolha **Copiar link da seção**.
+O link leva à versão publicada no site. No guia **Chat**, as abas em [Onde começa](chat.md#onde-começa)
+trazem exemplos de pedidos. O botão de copiar deixa o texto na área de transferência para você colar e editar antes de enviar.
+
+Quando a janela fica estreita, use os botões **Nesta página** e **Guias** no topo para consultar as listas.
+Use **Maximizar documentação** para ocupar a janela e **Restaurar tamanho da janela** para voltar ao tamanho anterior.
+
+No fim do texto, **Guia anterior** e **Próximo guia** seguem a ordem do menu. Para voltar pelo histórico de leitura,
+use **Página anterior** no topo. Pressione `Esc` para fechar a documentação sem sair da tela de trabalho.
 No guia **Chat**, a seção [Por dentro do Chat](chat.md#por-dentro-do-chat) explica quando o app captura o contexto de uma mensagem.
 
 ## Telas e janelas

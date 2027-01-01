@@ -3,7 +3,7 @@ id: planejamento
 title: Planejamento
 title_en: Planning
 category: work
-order: 20
+order: 10
 icon: ListTree
 panels: ["workItems"]
 ---

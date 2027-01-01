@@ -1,3 +1,13 @@
+---
+id: worktrees
+title: Worktrees
+title_en: Worktrees
+category: advanced
+order: 30
+icon: GitBranch
+keywords: [isolamento, merge]
+---
+
 # Worktrees
 
 Como funcionam as tarefas isoladas numa `git worktree`: onde ficam, como o trabalho volta para o

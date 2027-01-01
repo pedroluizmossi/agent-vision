@@ -1,3 +1,11 @@
+---
+id: atalhos
+title_en: Keyboard shortcuts
+category: reference
+order: 60
+icon: Keyboard
+---
+
 # Atalhos de teclado
 
 <!-- Arquivo gerado: não edite à mão. -->

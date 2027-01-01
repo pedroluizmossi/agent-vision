@@ -1,8 +1,8 @@
 ---
 id: atualizar
 title_en: Update agent-vision
-category: automation
-order: 80
+category: settings
+order: 50
 icon: Download
 keywords: [atualização, nova versão, upgrade, update, release, instalar, canal, beta, estável, novidades, changelog, notas]
 ---

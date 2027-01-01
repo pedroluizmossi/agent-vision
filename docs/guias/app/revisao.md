@@ -2,7 +2,7 @@
 id: revisao
 title_en: Review
 category: work
-order: 70
+order: 30
 icon: FileDiff
 panels: ["review"]
 ---

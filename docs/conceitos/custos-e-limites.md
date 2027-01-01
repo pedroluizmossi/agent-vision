@@ -1,3 +1,13 @@
+---
+id: custos-e-limites
+title: Custos e limites
+title_en: Costs and limits
+category: concepts
+order: 40
+icon: Coins
+keywords: [tokens]
+---
+
 # Custos e limites
 
 Como o agent-vision calcula o custo de cada tarefa e de cada sessão local, de onde vêm os preços, como

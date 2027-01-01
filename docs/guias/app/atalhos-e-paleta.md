@@ -2,8 +2,8 @@
 id: atalhos-e-paleta
 title: Atalhos e paleta
 title_en: Shortcuts and command palette
-category: start
-order: 50
+category: tutorial
+order: 80
 icon: Keyboard
 ---
 

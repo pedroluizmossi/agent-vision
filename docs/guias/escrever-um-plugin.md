@@ -1,3 +1,13 @@
+---
+id: escrever-plugin
+title: Escrever um plugin
+title_en: Writing a plugin
+category: extensions
+order: 40
+icon: Blocks
+keywords: [sdk]
+---
+
 # Escrever um plugin
 
 Do zero até um plugin ligado no daemon, com a CLI `av`. O que um plugin é, como ele é aprovado e quando roda

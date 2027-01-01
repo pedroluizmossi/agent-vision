@@ -1,8 +1,8 @@
 ---
 id: niveis-de-modelo
 title_en: Model levels
-category: automation
-order: 45
+category: settings
+order: 20
 icon: SlidersHorizontal
 keywords: [níveis, modelos, leve, médio, forte, economizar, levels, models, light, standard, strong]
 ---

@@ -1,3 +1,13 @@
+---
+id: guia-cli
+title: Usar a CLI
+title_en: Using the CLI
+category: advanced
+order: 60
+icon: SquareTerminal
+keywords: [terminal, av]
+---
+
 # CLI `av`
 
 A CLI `av` fala com o daemon pela API e cobre o ciclo inteiro de uma tarefa: enviar, acompanhar,

@@ -1,8 +1,8 @@
 ---
 id: comunicacao
 title_en: Agent communication
-category: monitoring
-order: 30
+category: advanced
+order: 20
 icon: Network
 ---
 

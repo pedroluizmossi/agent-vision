@@ -1,3 +1,13 @@
+---
+id: presets
+title: Presets
+title_en: Presets
+category: settings
+order: 15
+icon: SlidersHorizontal
+keywords: [modelos, agents]
+---
+
 # Presets
 
 Presets são agents já configurados para um papel. Esta página explica como criar e usar um, o que a tarefa

@@ -1,3 +1,13 @@
+---
+id: automacao-api
+title: Automação pela API
+title_en: API automation
+category: automation
+order: 50
+icon: Webhook
+keywords: [token, integração]
+---
+
 # Automação pela API
 
 Como um sistema externo (um pipeline de CI, um bot, um gerenciador de workflow seu) usa o daemon: com um

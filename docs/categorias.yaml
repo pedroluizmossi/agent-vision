@@ -1,18 +1,33 @@
 start:
   pt: Primeiros passos
   en: Getting started
+tutorial:
+  pt: Tutorial do app
+  en: App tutorial
 conversations:
   pt: Conversas e terminais
   en: Conversations and terminals
 work:
-  pt: Trabalho e planejamento
-  en: Work and planning
+  pt: Planejamento e revisão
+  en: Planning and review
+advanced:
+  pt: Guia avançado
+  en: Advanced guide
+automation:
+  pt: Automação
+  en: Automation
+extensions:
+  pt: Extensões
+  en: Extensions
 monitoring:
   pt: Acompanhamento
   en: Monitoring
+settings:
+  pt: Configurações
+  en: Settings
+reference:
+  pt: Referência
+  en: Reference
 concepts:
-  pt: Conceitos
-  en: Concepts
-automation:
-  pt: Automação e sistema
-  en: Automation and system
+  pt: Conceitos e arquitetura
+  en: Concepts and architecture

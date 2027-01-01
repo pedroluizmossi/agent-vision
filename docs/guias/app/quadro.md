@@ -1,8 +1,8 @@
 ---
 id: quadro
 title_en: Board
-category: work
-order: 10
+category: tutorial
+order: 60
 icon: SquareKanban
 routes: ["/board", "/board/$projectId"]
 ---

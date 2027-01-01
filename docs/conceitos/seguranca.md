@@ -1,3 +1,13 @@
+---
+id: seguranca
+title: Segurança
+title_en: Security
+category: concepts
+order: 50
+icon: Shield
+keywords: [segurança, token]
+---
+
 # Segurança
 
 O modelo de ameaça do agent-vision: o que ele protege, de quem e com quais regras. Vale para quem usa

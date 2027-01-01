@@ -2,8 +2,8 @@
 id: contas
 title: Contas
 title_en: Accounts
-category: automation
-order: 60
+category: settings
+order: 10
 icon: UserRound
 ---
 

@@ -1,3 +1,13 @@
+---
+id: daemon-e-app
+title: Daemon e app
+title_en: Daemon and app
+category: start
+order: 30
+icon: Server
+keywords: [servidor, logs, web]
+---
+
 # Daemon e app
 
 Quem roda os agents é o daemon, não a CLI nem a janela do app. Esta página explica quem sobe o daemon

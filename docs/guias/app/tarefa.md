@@ -2,7 +2,7 @@
 id: tarefa
 title: Detalhes da tarefa
 title_en: Task details
-category: work
+category: tutorial
 order: 50
 icon: ListChecks
 routes: ["/tasks/$taskId"]

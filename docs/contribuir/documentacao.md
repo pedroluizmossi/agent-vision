@@ -147,6 +147,19 @@ Edite os dados em [diagramas/arquitetura](../diagramas/arquitetura/). O app impo
 - Reserve `<!-- av:static -->` e `<!-- /av:static -->` para trechos exclusivos do repositório,
   como links para arquivos HTML locais. Deixe títulos e conclusões fora desses marcadores.
 
+### Componentes dos guias
+
+Use os exemplos de [Chat](../interativos/chat-exemplos.pt.mdx) e seus [cartões](../interativos/chat-guias.pt.mdx)
+como ponto de partida. Os blocos complementam o Markdown na central. Mantenha as instruções essenciais no guia.
+
+- `Steps` numera os filhos `Step` pela ordem de leitura.
+- `Examples` recebe o nome do grupo em `label`. Cada filho `Example` usa um `label` único para a aba.
+- `Snippet` mostra e copia o texto de `value`. Use `label` para identificar o exemplo e `language` para a linguagem do código.
+- `Callout` usa `label` como título e `tone` para escolher entre `tip`, `info`, `warning`, `danger` e `success`.
+- `Expand` mostra o conteúdo ao abrir o botão com o texto de `label`.
+- Em `GuideCards`, cada `GuideCard` recebe em `topic` o ID do guia. Escreva uma descrição curta dentro do cartão.
+  O título e o ícone vêm do catálogo.
+
 ### Dados reais
 
 Para dados reais, identifique o escopo, a frequência de atualização e o estado indisponível.

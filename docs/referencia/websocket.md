@@ -1,3 +1,13 @@
+---
+id: websocket
+title: WebSocket
+title_en: WebSocket
+category: reference
+order: 30
+icon: Radio
+keywords: [eventos, events]
+---
+
 # WebSocket
 
 O daemon tem um WebSocket para o barramento (`/api/ws`) e um por terminal
