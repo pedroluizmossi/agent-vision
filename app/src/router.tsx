@@ -91,6 +91,7 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useProviders } from "@/lib/providers";
 import { TaskWorkspaceProvider } from "@/lib/task-workspace";
 import { CloseGuard } from "@/components/CloseGuard";
+import { AssistantNewsHost } from "@/lib/assistant-news";
 import { DaemonOffline } from "@/components/DaemonBanner";
 import { PreparingNotice } from "@/components/PreparingNotice";
 import { useTray } from "@/lib/tray";
@@ -359,6 +360,7 @@ function AppShell() {
           </Workbench>
           </PluginStripes>
           <SetupDialog connection={connection} />
+          <AssistantNewsHost />
           <CloseGuard />
           <UpdateHost />
           <NewsHost />

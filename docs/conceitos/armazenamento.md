@@ -292,7 +292,8 @@ chaves com o prefixo `av.`:
 | `lib/opening-lines.ts` | `av.opening` | Só no app desktop: a posição e as bordas do cabeçalho, das faixas e dos painéis, para as linhas deles se desenharem na próxima abertura. |
 | `lib/slash-commands.ts` | `av.commands.recent` | Os últimos comandos escolhidos no menu `/`, por CLI. |
 | `lib/dismissed-attention.ts` | `av.attention.dismissed` | O que você dispensou de **Sua atenção** e de **Aguardando você**, com o estado de cada item na hora. |
-| `components/HelpPanel.tsx` | `av.help.chat`, `av.help.screen` | A conversa aberta na janela Assistente e se a mensagem leva a tela atual. |
+| `components/HelpPanel.tsx` | `av.help.screen` | Se a mensagem da janela Assistente leva a tela atual. |
+| `lib/assistant-news.ts` | `av.help.chat`, `av.help.seen` | A conversa aberta na janela Assistente e até onde você a viu, para a marca do botão. |
 | `lib/tool-windows.ts` | `av.layout.windows` | Posição, visibilidade, flutuar e tela cheia das janelas de ferramentas. |
 | `components/PluginWindows.tsx` | `av.layout.pluginWindows` | As telas de plugin abertas em cada lado. |
 | `lib/bottom-panel.ts` | `av.layout.panel` | Abas abertas do painel inferior. |

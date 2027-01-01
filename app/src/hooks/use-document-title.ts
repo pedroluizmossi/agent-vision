@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { ongoingCount } from "@/api";
 import { useTaskCounts } from "@/lib/daemon";
 import type { UserSettings } from "@/lib/user-settings";
+import { looking } from "./use-looking";
 
 export const APP_TITLE = "agent-vision";
 
@@ -17,10 +18,6 @@ export function documentTitle(running: number, unseenFailed: number, base = APP_
  */
 export function unseenFailures(failed: number | undefined, seen: number | undefined): number {
   return failed === undefined || seen === undefined ? 0 : Math.max(0, failed - seen);
-}
-
-function looking() {
-  return document.visibilityState === "visible" && document.hasFocus();
 }
 
 // O "visto" fica num ref, não em estado: o hook roda no shell, e re-renderizar o app inteiro a cada

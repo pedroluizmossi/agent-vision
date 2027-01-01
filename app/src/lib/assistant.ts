@@ -131,13 +131,17 @@ export function useAssistantActions(taskId: string, enabled: boolean) {
 
 export const APPROVALS_KEY = ["approvals"] as const;
 
-/** O que espera o clique do usuário em qualquer conversa aberta, a mais nova primeiro. */
-export function usePendingApprovals() {
+/**
+ * O que espera o clique do usuário em qualquer conversa aberta, a mais nova primeiro. Sem `recheck`, só acompanha o cache: cada
+ * componente que relê tem o próprio relógio.
+ */
+export function usePendingApprovals({ enabled = true, recheck = true } = {}) {
   return useQuery({
     queryKey: APPROVALS_KEY,
     queryFn: () => api.approvals(),
     staleTime: 5_000,
-    refetchInterval: (query) => (query.state.data?.length ? PENDING_RECHECK_MS : false),
+    enabled,
+    refetchInterval: (query) => (recheck && query.state.data?.length ? PENDING_RECHECK_MS : false),
   });
 }
 
