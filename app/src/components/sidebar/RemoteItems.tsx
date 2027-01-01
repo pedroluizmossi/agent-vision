@@ -1,10 +1,12 @@
-import { memo, useMemo } from "react";
+import { memo, useCallback, useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
 import { MonitorIcon } from "lucide-react";
 import { isSettled, type RemoteTask } from "@/api";
 import { useRemoteTasks } from "@/lib/daemon";
+import { remoteTasksQuery } from "@/lib/daemon/remote";
 import { remoteAgent, taskOf } from "@/lib/remote-tasks";
 import { taskHeading, taskName } from "@/lib/task-name";
 import { useFlip } from "@/lib/use-flip";
@@ -12,8 +14,18 @@ import { useUserSettings } from "@/lib/settings-context";
 import { DeletionPending, RemoteStatus } from "@/components/remote/RemoteStatus";
 import { SidebarRow } from "@/components/SidebarRow";
 import { TaskCli, TaskMark } from "@/components/TaskFace";
+import { FILTERS, type Filter } from "@/router-search";
 import { applyFilter, type TaskListFilter } from "./filters";
 import { Section, ShowMore, SidebarDate, useLimited } from "./sidebar-parts";
+
+const shownIn = (remote: RemoteTask, filter: Filter, extra: TaskListFilter) => applyFilter([taskOf(remote)], filter, extra).length > 0;
+
+/** Quantas cada filtro mostra aqui, para somar ao total dele. A barra só redesenha quando um número muda. */
+export function useRemoteCounts(extra: TaskListFilter) {
+  const select = useCallback((remotes: RemoteTask[]) =>
+    Object.fromEntries(FILTERS.map((filter) => [filter, remotes.filter((remote) => shownIn(remote, filter, extra)).length])) as Record<Filter, number>, [extra]);
+  return useQuery({ ...remoteTasksQuery, select }).data;
+}
 
 /** As tarefas das outras máquinas, num grupo por máquina. Sem nenhuma, nada aparece. */
 export function RemoteItems({ extra }: { extra: TaskListFilter }) {
@@ -22,7 +34,7 @@ export function RemoteItems({ extra }: { extra: TaskListFilter }) {
   const machines = useMemo(() => {
     const shown = new Map<string, RemoteTask[]>();
     for (const remote of remotes ?? []) {
-      if (!applyFilter([taskOf(remote)], filter, extra).length) continue;
+      if (!shownIn(remote, filter, extra)) continue;
       const list = shown.get(remote.machine_id);
       if (list) list.push(remote);
       else shown.set(remote.machine_id, [remote]);

@@ -151,6 +151,9 @@ export const en = {
   "remote.delete.error": "Could not delete the task",
   "remote.delete.waitsBack": "Will be deleted when {{machine}} comes back",
   "remote.delete.waitsReply": "Will be deleted when {{machine}} confirms",
+  "remote.waitingYou_one": "{{count, number}} task on another machine is waiting for you",
+  "remote.waitingYou_other": "{{count, number}} tasks on other machines are waiting for you",
+  "notify.open.tasks": "Open tasks",
 };
 
 export const pt: Record<string, string> = {
@@ -307,4 +310,8 @@ export const pt: Record<string, string> = {
   "remote.delete.error": "Não deu para apagar a tarefa",
   "remote.delete.waitsBack": "Será apagada quando {{machine}} voltar",
   "remote.delete.waitsReply": "Será apagada quando {{machine}} confirmar",
+  "remote.waitingYou_one": "{{count, number}} tarefa em outra máquina espera você",
+  "remote.waitingYou_many": "{{count, number}} de tarefas em outras máquinas esperam você",
+  "remote.waitingYou_other": "{{count, number}} tarefas em outras máquinas esperam você",
+  "notify.open.tasks": "Ver tarefas",
 };

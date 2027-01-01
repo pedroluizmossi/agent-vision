@@ -4,6 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { toast } from "@ui-sdk/react/toast";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { MachineCatalog, RemoteTask } from "@/api";
+import { Notifications } from "@/components/Notifications";
 import { remoteKeys } from "@/lib/daemon/cache";
 import { upsertRemote } from "@/lib/daemon/remote";
 import { remoteSpec, type RemoteFields } from "@/lib/remote-delegate";
@@ -410,4 +411,48 @@ test("apagar o que não chegou à máquina tira a tarefa na hora", async () => {
   fireEvent.click(dialog.getByRole("button", { name: "Apagar" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/"));
   expect(screen.queryByRole("region", { name: "Tarefas de servidor" })).toBeNull();
+});
+
+const other = (n: number, patch: Partial<RemoteTask> = {}) => {
+  const id = `bbbbbbbb-0000-4000-8000-00000000001${n}`;
+  return remoteTask({ id, ...patch, task: patch.task && { ...patch.task, id } });
+};
+
+test("os filtros da lateral contam as tarefas das outras máquinas, e o Início diz quantas esperam", async () => {
+  fakeDaemon({ "GET /projects": local, "GET /remote-tasks": [other(1, { task: copy({ status: "failed" }) }), other(2, { task: copy({ status: "failed" }) }), other(3, { task: copy() })] });
+  const { router } = open();
+  const filters = within(await screen.findByRole("radiogroup", { name: "Filtrar tarefas" }));
+  await waitFor(() => expect(filters.getByRole("radio", { name: "Falhas" }).textContent).toBe("Falhas2"));
+  expect(filters.getByRole("radio", { name: "Todas" }).textContent).toBe("Todas3");
+  expect(filters.getByRole("radio", { name: "Ativas" }).textContent).toBe("Ativas1");
+  // Os números deste computador continuam só dele.
+  const totals = within(await screen.findByRole("region", { name: "Agora" }));
+  expect(screen.queryByText("Nada pendente")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Aguardando você" }));
+  const inbox = within(await screen.findByRole("dialog", { name: "Aguardando você" }));
+  expect(inbox.getByRole("link", { name: "2 tarefas em outras máquinas esperam você" })).toBeTruthy();
+  expect(inbox.queryByText("Nada aguardando sua ação agora.")).toBeNull();
+  fireEvent.click(totals.getByRole("link", { name: "2 tarefas em outras máquinas esperam você" }));
+  await waitFor(() => expect(router.state.location).toMatchObject({ pathname: "/tasks", search: { status: "failed" } }));
+  expect(within(await screen.findByRole("table", { name: "Todas as tarefas" })).getAllByText("servidor · site")).toHaveLength(2);
+});
+
+test("uma só à espera abre a conversa dela, e o que já foi pedido não espera mais ninguém", async () => {
+  const unsure = other(1, { delivery: "unsure" });
+  const answered = other(2, { task: copy({ status: "failed" }), pending: [{ id: "m", action: { type: "message", text: "de novo" }, created_at: "2026-12-30T10:01:00Z" }] });
+  fakeDaemon({ "GET /projects": local, "GET /remote-tasks": [unsure, answered, other(3, { detached: true, online: false, task: copy({ status: "failed" }) })] });
+  const { router } = open();
+  fireEvent.click(await screen.findByRole("link", { name: "1 tarefa em outra máquina espera você" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/machines/${MACHINE}/tasks/${unsure.id}`));
+});
+
+test("o aviso que junta vários fins leva às tarefas, onde as das outras máquinas aparecem", async () => {
+  const running = [1, 2, 3].map((n) => other(n, { task: copy() }));
+  fakeDaemon({ "GET /remote-tasks": running });
+  const { router } = open();
+  render(<Notifications />);
+  await screen.findByRole("region", { name: "Tarefas de servidor" });
+  for (const remote of running) await send("remote_task_updated", { ...remote, last_seq: 2, task: { ...remote.task!, status: "completed", finished_at: "2026-12-30T11:00:00Z" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Ver tarefas" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/tasks"));
 });
