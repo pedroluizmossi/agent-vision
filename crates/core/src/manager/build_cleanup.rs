@@ -25,7 +25,7 @@ use crate::model::{BuildCleanup, BuildReport, Task, TaskWorktree, WorktreeState}
 /// Chave da tabela `settings`: os dias, com 0 para desligada. Ausente vale [`DEFAULT_DAYS`].
 const KEY: &str = "build_cleanup";
 const DAYS: [u32; 4] = [1, 3, 7, 30];
-const DEFAULT_DAYS: u32 = 1;
+const DEFAULT_DAYS: u32 = 7;
 /// Quanto um build precisa estar quieto quando o pedido é de todas as paradas.
 const QUIET: Duration = Duration::from_secs(10 * 60);
 /// Na pasta de worktrees. Não começa com `av-`, para não aparecer como órfã.
@@ -477,10 +477,10 @@ mod tests {
     }
 
     #[test]
-    fn a_opcao_nasce_em_um_dia_e_so_aceita_os_prazos() {
+    fn a_opcao_nasce_em_sete_dias_e_so_aceita_os_prazos() {
         let w = World::new();
-        assert_eq!(w.mgr.build_cleanup().unwrap().days, Some(1));
-        for days in [Some(7), None] {
+        assert_eq!(w.mgr.build_cleanup().unwrap().days, Some(7));
+        for days in [Some(1), None] {
             assert_eq!(w.mgr.set_build_cleanup(BuildCleanup { days }).unwrap().days, days);
         }
         assert_eq!(w.mgr.apply_build_cleanup().unwrap(), None);

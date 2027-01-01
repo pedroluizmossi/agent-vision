@@ -30,7 +30,7 @@ sobrou trabalho local. O motivo continua certo. O que dá para conferir é outra
 8. **O build das worktrees paradas é apagado** (`manager/build_cleanup.rs`), por uma tabela de regras que hoje só tem o `target` do Cargo. A pasta muda de
    nome para uma lixeira com a worktree ocupada e é apagada depois, sem prender a tarefa. A lixeira esvazia antes da tarefa seguinte, e o que
    sobra se o daemon fechar sai na subida.
-9. **As duas opções nascem ligadas**, o build com prazo de 1 dia. O encerramento só apaga o que já foi entregue, e o build volta com um comando.
+9. **As duas opções nascem ligadas**, o build com prazo de 7 dias. O encerramento só apaga o que já foi entregue, e o build volta com um comando.
 
 ## Alternativas descartadas
 

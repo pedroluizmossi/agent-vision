@@ -715,7 +715,7 @@ mod tests {
         assert_eq!(call(&app, close).await, (200.try_into().unwrap(), json!({ "enabled": true })));
         assert_eq!(send(&app, Method::PUT, close, json!({ "enabled": false }), TEST_TOKEN).await.1, json!({ "enabled": false }));
         assert_eq!(call(&app, close).await.1, json!({ "enabled": false }));
-        assert_eq!(call(&app, builds).await, (200.try_into().unwrap(), json!({ "days": 1 })));
+        assert_eq!(call(&app, builds).await, (200.try_into().unwrap(), json!({ "days": 7 })));
         for days in [json!(30), json!(null)] {
             assert_eq!(send(&app, Method::PUT, builds, json!({ "days": days }), TEST_TOKEN).await.1, json!({ "days": days }));
             assert_eq!(call(&app, builds).await.1, json!({ "days": days }));
