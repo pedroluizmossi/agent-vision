@@ -432,8 +432,13 @@ pub struct CodeHave {
 pub const MAX_HAVE: usize = 512;
 /// Bytes de um pedaço do pacote, antes do base64.
 pub const CODE_CHUNK: usize = 512 * 1024;
+/// Bytes de cada pedaço que se manda: menos que o teto, para uma rede lenta não segurar o resto da ligação.
+pub const CODE_SLICE: usize = 256 * 1024;
+/// O maior pacote, em MB, sem `AV_REMOTE_CODE_MB`.
+pub const DEFAULT_CODE_MB: u64 = 200;
 
-/// Um pedaço do pacote que leva `tip` ao projeto. Repetir um pedaço não muda nada; o último confere e grava.
+/// Um pedaço do pacote que leva `tip` ao projeto. Repetir um pedaço não muda nada; o último confere e grava. Com `data` vazio e `offset` zero,
+/// abre a transferência ou pergunta onde ela parou. Com `size` zero não há pacote: a máquina já tem `tip`, e o confirma.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CodePutParams {
     pub project_id: Uuid,
@@ -478,6 +483,7 @@ pub struct CodePack {
 pub struct CodeGetParams {
     pub task_id: Uuid,
     pub transfer: Uuid,
+    /// O fim do pacote (`size`) avisa que ele chegou inteiro: a resposta vem vazia, e a máquina o apaga.
     pub offset: u64,
 }
 
