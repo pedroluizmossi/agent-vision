@@ -29,7 +29,8 @@ export function useRemoteContext(projectId: string | undefined, enabled: boolean
   const on = enabled && !!projectId;
   const typed = useDebounced(query.trim().replace(/^#/, ""), 300);
   const number = /^\d{1,9}$/.test(typed) ? typed : undefined;
-  const providers = useProviders().data;
+  // Só com o menu aberto: fechado, cada campo montado perguntaria de novo a um daemon fora do ar.
+  const providers = useProviders(on).data;
   const origins = useQuery({ ...projectIntegrationsQuery(id), enabled: on });
   const sources = (origins.data ?? []).filter((source) => source.available).map((source) => source.provider);
   const lists = useQueries({

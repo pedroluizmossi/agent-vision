@@ -64,6 +64,7 @@ test("o pull request que o serviço também responde como item aparece uma vez s
 test("fechado, o menu não pergunta a serviço nenhum", async () => {
   const { result } = open("", false);
   expect(result.current).toEqual({ options: [], loading: false });
+  expect(api.providers).not.toHaveBeenCalled();
   expect(api.projectIntegrations).not.toHaveBeenCalled();
   expect(api.projectPulls).not.toHaveBeenCalled();
   expect(api.contextItems).not.toHaveBeenCalled();

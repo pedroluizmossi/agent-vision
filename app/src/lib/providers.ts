@@ -10,8 +10,8 @@ const OFFICIAL = official as Provider[];
 
 /** Quem mostra algo que depende destas regras a chama, para se redesenhar quando a lista chega ou muda. A raiz do app a
  *  mantém viva. */
-export function useProviders() {
-  return useQuery({ queryKey: keys.providers, queryFn: api.providers, retry: false });
+export function useProviders(enabled = true) {
+  return useQuery({ queryKey: keys.providers, queryFn: api.providers, retry: false, enabled });
 }
 
 /** O que se sabe do provedor agora, para as regras puras. `null`: nenhum plugin o atende. */
