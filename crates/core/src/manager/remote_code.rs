@@ -286,7 +286,7 @@ impl Manager {
 
     fn code_store(&self, central: Uuid, head: &Head, partial: Option<&Partial>) -> Answer<()> {
         let project = self.inbox_code_project(central, head.project)?;
-        let expected = Expected { tip: &head.tip, size: head.size, sha256: &head.sha256, base: None };
+        let expected = Expected { tip: &head.tip, size: head.size, sha256: &head.sha256, base: None, limit: self.code_transfers().1 };
         let checked = pack::check(&project, partial, expected).map_err(git)?;
         self.inner.code.meanwhile();
         // Conferir um pacote grande demora: a permissão pode ter saído.

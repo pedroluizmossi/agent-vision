@@ -5,10 +5,14 @@
 //! - **Só entram objetos e uma referência em [`REFS`]**: nenhuma branch, HEAD, índice ou pasta de trabalho muda, e nada é executado.
 //! - **Commit é sempre pelo SHA inteiro.** Repositório parcial (shallow ou de filtro) é recusado dos dois lados: nele não dá para saber o que falta.
 //! - **O pacote não passa inteiro pela memória**: é escrito e lido aos pedaços num arquivo temporário, que some com quem o guarda.
+//! - **O pacote leva só objetos inteiros**, e quem recebe o lê inteiro antes de a libgit2 ver o primeiro byte (`wire.rs`). Os tetos do tamanho
+//!   descomprimido saem do limite do pacote, e valem nos dois lados.
 //! - **Nada entra no projeto antes de conferido** ([`check`]). O pacote é indexado numa pasta à parte, dentro de `objects` (o nome `tmp_objdir-` é o que o
 //!   próprio git usa, e o `git gc` apaga a que uma queda deixar), e ali se confere o tamanho, o SHA-256, cada objeto e tudo o que o commit
-//!   alcança. O que já é alcançado por uma referência do projeto está inteiro, como supõe o git. Do submódulo vai só a referência que está no
+//!   alcança (`reach.rs`). O que já é alcançado por uma referência do projeto está inteiro, como supõe o git. Do submódulo vai só a referência que está no
 //!   commit, e a falta dele não é pacote incompleto: por isso a conferência é daqui, e não a do indexador da libgit2.
+//! - **A pasta à parte só é apagada com o repositório já fechado** ([`Folder`]): o Windows não apaga um arquivo aberto ou mapeado. A que mesmo assim
+//!   ficar sai na próxima troca do projeto, depois de [`STALE`].
 //! - **A referência existe para o `git gc` não levar os commits** até uma worktree partir deles. O nome tem o dia
 //!   (`refs/agent-vision/<dia>/<sha>`): a mesma entrega de novo renova o dia, e cada entrega apaga as de mais de [`KEEP_DAYS`] dias do repositório.
 //! - **As mensagens não levam caminho**: elas chegam ao outro computador.
@@ -16,8 +20,9 @@
 use std::collections::HashSet;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use git2::{Config, ErrorClass, ErrorCode, Indexer, ObjectType, Odb, Oid, Repository, Sort};
+use git2::{Config, ErrorClass, ErrorCode, Indexer, Oid, Repository, Sort};
 use sha2::{Digest, Sha256};
 use tempfile::{NamedTempFile, TempDir};
 
@@ -25,12 +30,18 @@ use super::{GitError, check_branch_in, check_submodules, commit_all, include, is
 use crate::model::{TaskWorktree, WorktreeState};
 use crate::remote::MAX_HAVE;
 
+mod reach;
+mod wire;
+
+use wire::{Arrived, Limits};
+
 /// Onde ficam as referências dos commits que vieram de outro computador.
 pub const REFS: &str = "refs/agent-vision/";
 /// Dias que a referência de uma entrega fica.
 const KEEP_DAYS: i64 = 30;
-const SUBMODULE: i32 = 0o160000;
-const TREE: i32 = 0o040000;
+const FOLDER: &str = "tmp_objdir-av-";
+/// Uma pasta à parte mais velha que isso não é de nenhuma conferência em andamento.
+const STALE: Duration = Duration::from_secs(60 * 60);
 
 fn invalid(message: impl Into<String>) -> GitError {
     GitError::Invalid(message.into())
@@ -211,36 +222,19 @@ fn megabytes(bytes: u64) -> u64 {
 
 /// Monta em `dir` o pacote que leva `tip` a quem tem os commits `theirs`. Os que não existem aqui são ignorados. `limit` é em bytes.
 pub fn build(cwd: &Path, dir: &Path, tip: &str, theirs: &[String], limit: u64) -> Result<Pack, GitError> {
+    let limits = Limits::of(limit);
     let repo = open(cwd)?;
     let id = present(&repo, tip)?;
-    let mut walk = repo.revwalk()?;
-    walk.push(id)?;
+    let mut shared = Vec::new();
     for sha in theirs {
         let id = oid(sha)?;
         if repo.find_commit(id).is_ok() {
-            walk.hide(id)?;
+            shared.push(id);
         }
     }
-    let mut builder = repo.packbuilder()?;
-    builder.insert_walk(&mut walk)?;
+    let objects = reach::gather(&repo, id, &shared, &limits)?;
     let mut partial = Partial::new_in(dir)?;
-    let (mut hash, mut failed, mut over) = (Sha256::new(), None, false);
-    let written = builder.foreach(|data| {
-        over = partial.received + data.len() as u64 > limit;
-        if over {
-            return false;
-        }
-        hash.update(data);
-        failed = partial.append(data).err();
-        failed.is_none()
-    });
-    if over {
-        return Err(invalid(format!("o pacote passa do limite de {} MB (AV_REMOTE_CODE_MB) de quem o manda", megabytes(limit))));
-    }
-    if let Some(e) = failed {
-        return Err(e.into());
-    }
-    written?;
+    let hash = wire::write(&repo, &objects, &mut partial, &limits)?;
     partial.file.as_file_mut().flush()?;
     Ok(Pack { tip: id.to_string(), size: partial.received, sha256: hex(hash), file: partial.file })
 }
@@ -253,6 +247,8 @@ pub struct Expected<'a> {
     pub sha256: &'a str,
     /// O commit de que `tip` precisa partir.
     pub base: Option<&'a str>,
+    /// O limite do pacote, em bytes: dele saem os tetos do que há dentro.
+    pub limit: u64,
 }
 
 /// Um pacote conferido, ainda fora do projeto. Largá-lo apaga o que chegou.
@@ -260,43 +256,107 @@ pub struct Checked {
     common: PathBuf,
     tip: Oid,
     /// A pasta à parte e o nome do pacote nela. `None`: o commit já estava no projeto.
-    pack: Option<(TempDir, String)>,
+    pack: Option<(Folder, String)>,
+}
+
+/// A pasta à parte de uma conferência. Precisa sair depois de tudo o que abriu um arquivo dela.
+struct Folder(Option<TempDir>);
+
+impl Folder {
+    fn new_in(objects: &Path) -> Result<Self, GitError> {
+        sweep(objects, STALE);
+        let folder = Self(Some(tempfile::Builder::new().prefix(FOLDER).tempdir_in(objects)?));
+        std::fs::create_dir(folder.packs())?;
+        Ok(folder)
+    }
+
+    fn path(&self) -> &Path {
+        self.0.as_ref().expect("só sai no fim").path()
+    }
+
+    fn packs(&self) -> PathBuf {
+        self.path().join("pack")
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let Some(folder) = self.0.take() else { return };
+        #[cfg(all(test, target_os = "linux"))]
+        tests::closed(folder.path());
+        writable(folder.path());
+        if let Err(e) = folder.close() {
+            tracing::warn!("a pasta de conferência de um pacote não foi apagada, e sai na próxima troca: {e}");
+        }
+    }
+}
+
+/// O Windows não apaga um arquivo só de leitura.
+fn writable(folder: &Path) {
+    #[cfg(windows)]
+    for file in std::fs::read_dir(folder.join("pack")).into_iter().flatten().flatten() {
+        if let Ok(permissions) = file.metadata().map(|meta| meta.permissions())
+            && permissions.readonly()
+        {
+            let mut permissions = permissions;
+            #[allow(clippy::permissions_set_readonly_false)]
+            permissions.set_readonly(false);
+            let _ = std::fs::set_permissions(file.path(), permissions);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = folder;
+}
+
+/// Apaga as pastas à parte que sobraram em `objects`, paradas há mais de `age`.
+fn sweep(objects: &Path, age: Duration) {
+    for entry in std::fs::read_dir(objects).into_iter().flatten().flatten() {
+        let old = || entry.metadata().and_then(|meta| meta.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|past| past >= age));
+        if entry.file_name().to_string_lossy().starts_with(FOLDER) && old() {
+            writable(&entry.path());
+            if let Err(e) = std::fs::remove_dir_all(entry.path()) {
+                tracing::warn!("uma pasta de conferência antiga não foi apagada: {e}");
+            }
+        }
+    }
 }
 
 /// Confere o que chegou contra o projeto de `cwd`, sem mudar nada nele. `None` em `partial`: quem manda diz que `tip` já está aqui.
 pub fn check(cwd: &Path, partial: Option<&Partial>, expected: Expected<'_>) -> Result<Checked, GitError> {
-    let repo = open(cwd)?;
+    let limits = Limits::of(expected.limit);
     let tip = oid(expected.tip)?;
-    let common = repo.commondir().to_path_buf();
-    let pack = partial.map(|partial| index(&repo, &common, partial, expected)).transpose()?;
-    if let Some((folder, _)) = &pack {
+    let common = open(cwd)?.commondir().to_path_buf();
+    let (pack, arrived) = match partial {
+        Some(partial) => {
+            let arrived = received(partial, expected, &limits)?;
+            // Sem nenhum objeto, quem mandou diz que não falta nada.
+            (if arrived.objects.is_empty() { None } else { Some(index(&common, partial)?) }, arrived)
+        }
+        None => (None, Arrived::default()),
+    };
+    // O repositório vive só ali dentro: na recusa, ele fecha antes de a pasta sair.
+    check_in(cwd, pack.as_ref().map(|(folder, _)| folder), tip, &arrived, expected.base, &limits)?;
+    Ok(Checked { common, tip, pack })
+}
+
+fn check_in(cwd: &Path, folder: Option<&Folder>, tip: Oid, arrived: &Arrived, base: Option<&str>, limits: &Limits) -> Result<(), GitError> {
+    let repo = open(cwd)?;
+    if let Some(folder) = folder {
         let folder = folder.path().to_str().ok_or_else(|| invalid("a pasta do projeto tem um nome fora do UTF-8, e não dá para conferir o pacote nela"))?;
         repo.odb()?.add_disk_alternate(folder)?;
     }
-    check_whole(&repo, tip)?;
-    if let Some(base) = expected.base {
-        let base = present(&repo, base)?;
-        if tip != base && !repo.graph_descendant_of(tip, base)? {
-            return Err(invalid("o trabalho que chegou não parte do commit enviado"));
-        }
-    }
-    Ok(Checked { common, tip, pack })
+    let base = base.map(|base| present(&repo, base)).transpose()?;
+    reach::check(&repo, tip, arrived, base, limits)
 }
 
 const CORRUPT: &str = "o pacote chegou corrompido";
 
-/// Passa o pacote pelo indexador, que confere cada objeto, numa pasta à parte.
-fn index(repo: &Repository, common: &Path, partial: &Partial, expected: Expected<'_>) -> Result<(TempDir, String), GitError> {
+/// O arquivo é o que foi anunciado e está no formato daqui.
+fn received(partial: &Partial, expected: Expected<'_>, limits: &Limits) -> Result<Arrived, GitError> {
     if partial.received != expected.size {
         return Err(invalid("o pacote não chegou inteiro"));
     }
-    let folder = tempfile::Builder::new().prefix("tmp_objdir-av-").tempdir_in(common.join("objects"))?;
-    let packs = folder.path().join("pack");
-    std::fs::create_dir(&packs)?;
-    let odb = repo.odb()?;
-    let mut indexer = Indexer::new(Some(&odb), &packs, 0o644, false)?;
-    let (mut file, mut hash, mut buffer) = (partial.file.reopen()?, Sha256::new(), vec![0; 64 * 1024]);
-    let (mut size, mut refused) = (0, None);
+    let (mut file, mut hash, mut buffer, mut size) = (partial.file.reopen()?, Sha256::new(), vec![0; 64 * 1024], 0);
     loop {
         let n = file.read(&mut buffer)?;
         if n == 0 {
@@ -304,17 +364,19 @@ fn index(repo: &Repository, common: &Path, partial: &Partial, expected: Expected
         }
         size += n as u64;
         hash.update(&buffer[..n]);
-        // Um pacote ruim ainda é lido até o fim: o resumo diz se ele mudou no caminho ou já saiu assim.
-        if refused.is_none() {
-            refused = indexer.write_all(&buffer[..n]).err();
-        }
     }
     if size != expected.size || !hex(hash).eq_ignore_ascii_case(expected.sha256) {
         return Err(invalid(format!("{CORRUPT}: o conteúdo não é o que foi anunciado")));
     }
-    if let Some(e) = refused {
-        return Err(e.downcast().map_or_else(GitError::from, unreadable));
-    }
+    wire::inspect(partial.file.reopen()?, size, limits)
+}
+
+/// Passa o pacote, já lido por [`received`], pelo indexador, numa pasta à parte.
+fn index(common: &Path, partial: &Partial) -> Result<(Folder, String), GitError> {
+    let folder = Folder::new_in(&common.join("objects"))?;
+    // Sem o banco do projeto: nenhum objeto depende de outro para ser lido.
+    let mut indexer = Indexer::new(None, &folder.packs(), 0o644, false)?;
+    std::io::copy(&mut partial.file.reopen()?, &mut indexer).map_err(|e| e.downcast().map_or_else(GitError::from, unreadable))?;
     let name = indexer.commit().map_err(unreadable)?;
     Ok((folder, name))
 }
@@ -328,66 +390,11 @@ fn missing(id: Oid) -> GitError {
     invalid(format!("o pacote chegou incompleto: falta o objeto {id}"))
 }
 
-/// Tudo o que `tip` alcança está no repositório. Para no que uma referência já alcança.
-fn check_whole(repo: &Repository, tip: Oid) -> Result<(), GitError> {
-    repo.find_commit(tip).map_err(|_| missing(tip))?;
-    let mut walk = repo.revwalk()?;
-    // Os pais antes dos filhos: a árvore de cada commit é comparada com a dos pais, já conferida.
-    walk.set_sorting(Sort::TOPOLOGICAL | Sort::REVERSE)?;
-    walk.push(tip)?;
-    for reference in repo.references()?.flatten() {
-        if let Ok(commit) = reference.peel_to_commit() {
-            walk.hide(commit.id())?;
-        }
-    }
-    let incomplete = |_| invalid("o pacote chegou incompleto: falta um commit do histórico");
-    let (odb, mut seen) = (repo.odb()?, HashSet::new());
-    for id in walk {
-        let commit = repo.find_commit(id.map_err(incomplete)?).map_err(incomplete)?;
-        let mut before = Vec::new();
-        for parent in commit.parent_ids() {
-            before.push(repo.find_commit(parent).map_err(|_| missing(parent))?.tree_id());
-        }
-        check_tree(repo, &odb, commit.tree_id(), before, &mut seen)?;
-    }
-    Ok(())
-}
-
-/// `before`: as mesmas pastas nos pais, que estão inteiras. Sem recursão: a profundidade é de quem mandou.
-fn check_tree(repo: &Repository, odb: &Odb<'_>, root: Oid, before: Vec<Oid>, seen: &mut HashSet<Oid>) -> Result<(), GitError> {
-    let mut pending = vec![(root, before)];
-    while let Some((id, before)) = pending.pop() {
-        if before.contains(&id) || !seen.insert(id) {
-            continue;
-        }
-        let tree = repo.find_tree(id).map_err(|_| missing(id))?;
-        let before: Vec<_> = before.into_iter().filter_map(|id| repo.find_tree(id).ok()).collect();
-        for entry in tree.iter() {
-            let name = entry.name_bytes();
-            if matches!(name, b"" | b"." | b"..") || name.contains(&b'/') || name.eq_ignore_ascii_case(b".git") {
-                return Err(invalid("o pacote tem um nome de arquivo que o git não aceita"));
-            }
-            let before: Vec<Oid> = before.iter().filter_map(|tree| Some(tree.get_name_bytes(name)?.id())).collect();
-            match entry.filemode() {
-                _ if before.contains(&entry.id()) => {}
-                SUBMODULE => {}
-                TREE => pending.push((entry.id(), before)),
-                _ => {
-                    if seen.insert(entry.id()) && !odb.read_header(entry.id()).is_ok_and(|(_, kind)| kind == ObjectType::Blob) {
-                        return Err(missing(entry.id()));
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
 impl Checked {
     /// Leva os objetos para o projeto e grava a referência de `tip`.
     pub fn store(self) -> Result<(), GitError> {
         if let Some((folder, name)) = &self.pack {
-            let (from, to) = (folder.path().join("pack"), self.common.join("objects").join("pack"));
+            let (from, to) = (folder.packs(), self.common.join("objects").join("pack"));
             std::fs::create_dir_all(&to)?;
             // O índice por último: é ele que faz o git enxergar o pacote.
             for file in [format!("pack-{name}.pack"), format!("pack-{name}.idx")] {

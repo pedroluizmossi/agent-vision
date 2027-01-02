@@ -6,7 +6,7 @@ use rusqlite::named_params;
 use super::query::{FILTER, HistorySql};
 use super::*;
 use crate::model::TaskEvent;
-use crate::turn_context::{ContextGroup, ContextHistory, ContextTask, ContextTurn, LOGGED, TurnContext, reconstruct};
+use crate::turn_context::{ContextGroup, ContextHistory, ContextParts, ContextTask, ContextTurn, LOGGED, TurnContext, reconstruct};
 
 /// O log de antes desta tabela já foi lido ([`Store::backfill_turn_context`]).
 const DONE: &str = "usage_context_v1";
@@ -43,6 +43,13 @@ fn stored(conn: &Connection, task: Uuid, turn: u32) -> anyhow::Result<Option<(Tu
     let row = conn.query_row("SELECT data, seq FROM usage_context WHERE task = ?1 AND turn = ?2", params![task.to_string(), turn],
         |r| Ok((r.get::<_, String>(0)?, r.get(1)?))).optional()?;
     row.map(|(data, seq)| Ok((serde_json::from_str(&data)?, seq))).transpose()
+}
+
+/// A composição de um turno só.
+fn groups(conn: &Connection, task: Uuid, turn: u32) -> anyhow::Result<Option<Vec<ContextGroup>>> {
+    let parts = conn.query_row("SELECT parts FROM usage_context WHERE task = ?1 AND turn = ?2", params![task.to_string(), turn], |r| r.get::<_, Option<String>>(0))
+        .optional()?.flatten();
+    Ok(parts.map(|parts| serde_json::from_str(&parts)).transpose()?)
 }
 
 fn events(conn: &Connection, task: Uuid) -> anyhow::Result<Vec<TaskEvent>> {
@@ -168,11 +175,17 @@ impl Store {
         Ok(written)
     }
 
-    /// As tarefas que mais crescem no filtro, só nos projetos de `inside`, e, com `task`, os turnos dela.
-    pub(crate) fn context_history(&self, filter: &HistoryFilter, task: Option<Uuid>, inside: impl Fn(&UsageProject) -> bool) -> anyhow::Result<ContextHistory> {
+    /// As tarefas que mais crescem no filtro, só nos projetos de `inside`, e, com `task`, os turnos dela, com a composição dos
+    /// que `parts` pede.
+    pub(crate) fn context_history(
+        &self, filter: &HistoryFilter, task: Option<Uuid>, parts: ContextParts, inside: impl Fn(&UsageProject) -> bool,
+    ) -> anyhow::Result<ContextHistory> {
         let conn = self.read();
-        let mut turns = turns(&conn, &HistorySql::new(filter), task, task.is_some())?;
+        let mut turns = turns(&conn, &HistorySql::new(filter), task, task.is_some() && parts == ContextParts::All)?;
         turns.retain(|t| inside(&t.context.project));
+        if task.is_some() && parts == ContextParts::Last && let Some(last) = turns.last_mut() {
+            last.context.groups = groups(&conn, last.context.task_id, last.context.turn)?;
+        }
         let mut tasks: Vec<ContextTask> = turns.chunk_by(|a, b| a.context.task_id == b.context.task_id).filter_map(ContextTask::of).collect();
         tasks.sort_by(|a, b| b.growth.cmp(&a.growth).then_with(|| b.peak.cmp(&a.peak)).then_with(|| a.task_id.cmp(&b.task_id)));
         let limit = filter.limit.unwrap_or(20).clamp(1, 200);

@@ -82,6 +82,145 @@ const leave = async (router: Router) => {
   await waitFor(() => expect(screen.queryByRole("textbox", { name: "Mensagem" })).toBeNull());
 };
 
+test("o agent salvo leva o papel e as permissões ao chat mesmo com outra CLI", async () => {
+  const designer: Preset = { ...preset, id: "design", name: "Bleed Designer", autonomy: "read_only", isolated: true };
+  vi.mocked(api.presets).mockResolvedValue([designer]);
+  vi.mocked(api.projectGit).mockResolvedValue({
+    root: "/dev/app", branch: "main", head: { id: "abc", short_id: "abc", summary: "um", author: "Ana", time: ts },
+    upstream: null, ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0,
+  });
+  vi.spyOn(api, "projectBranches").mockResolvedValue([]);
+  vi.mocked(api.agents).mockResolvedValue([
+    { kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true },
+    { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
+  ]);
+  const choice = vi.spyOn(api, "runChoice").mockImplementation(async ({ agent, presetId }) => ({
+    agent: agent ?? (presetId ? "claude_code" : "codex"), agent_from: "preset",
+    account: null, model: presetId && !agent ? "opus" : null, effort: null,
+    chosen_by: { model: "preset", effort: "preset" },
+  }));
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(created);
+  const router = renderAt("/chat?project=p1");
+  await write("Desenhe o chat");
+  fireEvent.click(await screen.findByRole("button", { name: /^Agent salvo/ }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /Bleed Designer/ }));
+  await waitFor(() => expect(choice).toHaveBeenCalledWith({ cwd: "/dev/app", presetId: "design", agent: null }));
+  vi.spyOn(api, "models").mockResolvedValue([]);
+  const cli = () => screen.getByRole("button", { name: /Modelo e esforço/ });
+  expect(cli().textContent).toContain("Claude Code");
+  fireEvent.click(cli());
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Codex" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Padrão do agent" }));
+  await leave(router);
+  await go(router, "/chat");
+  await waitFor(() => expect(screen.getByRole("button", { name: /^Agent salvo/ }).textContent).toContain("Bleed Designer"));
+  expect(cli().textContent).toContain("Codex");
+  await send();
+  await waitFor(() => expect(submit).toHaveBeenCalled());
+  expect(submit.mock.calls[0][0]).toMatchObject({
+    chat: true, agent: "codex", preset_id: "design", autonomy: "read_only", isolated: true, prompt: "Desenhe o chat",
+  });
+  expect(submit.mock.calls[0][0].model).toBe("");
+});
+
+test("o primeiro chat e o seguinte começam sem preset mesmo com um único agent salvo", async () => {
+  vi.mocked(api.presets).mockResolvedValue([{ ...preset, id: "design", name: "Bleed Designer" }]);
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(created);
+  const router = renderAt("/chat?project=p1");
+  const picker = () => screen.findByRole("button", { name: /^Agent salvo/ });
+  expect((await picker()).textContent).toContain("Sem preset");
+  await write("Desenhe o chat");
+  fireEvent.click(await picker());
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /Bleed Designer/ }));
+  await send();
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/chat/${created.id}`));
+  expect(submit.mock.calls[0][0].preset_id).toBe("design");
+  await go(router, "/chat?project=p1");
+  expect((await picker()).textContent).toContain("Sem preset");
+  await write("Revise o projeto");
+  await send();
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+  expect(submit.mock.calls[1][0]).not.toHaveProperty("preset_id");
+});
+
+test("a autonomia se escolhe em Sem preset, e com um agent salvo vale a dele, sem aparecer", async () => {
+  vi.mocked(api.presets).mockResolvedValue([{ ...preset, name: "Leitor", autonomy: "full", isolated: true }]);
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(created);
+  const router = renderAt("/chat?project=p1");
+  await write("Leia o projeto");
+  const picker = await screen.findByRole("button", { name: "Agent salvo: Sem preset · Total" });
+  const form = within(screen.getByRole("form", { name: "Novo chat" }));
+  expect(form.queryByRole("combobox", { name: "Quem responde" })).toBeNull();
+  expect(form.queryByRole("combobox", { name: "Permissões da mensagem" })).toBeNull();
+  const model = form.getByRole("button", { name: /Modelo e esforço/ });
+  expect(model.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(picker);
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Sem preset/ }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /Somente leitura/ }));
+  await waitFor(() => expect(picker.getAttribute("aria-label")).toBe("Agent salvo: Sem preset · Somente leitura"));
+  fireEvent.click(picker);
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /Leitor/ }));
+  await waitFor(() => expect(picker.getAttribute("aria-label")).toBe("Agent salvo: Leitor"));
+  await send();
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+  expect(submit.mock.calls[0][0]).toMatchObject({ preset_id: "pa", autonomy: "full" });
+
+  // O envio limpou o rascunho: o próximo volta ao padrão, e Sem preset leva a autonomia escolhida.
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/chat/${created.id}`));
+  await go(router, "/chat?project=p1");
+  await write("Leia de novo");
+  const again = await screen.findByRole("button", { name: "Agent salvo: Sem preset · Total" });
+  fireEvent.click(again);
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /Leitor/ }));
+  await waitFor(() => expect(again.textContent).toContain("Leitor"));
+  fireEvent.click(again);
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Sem preset/ }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /Somente leitura/ }));
+  await send();
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+  expect(submit.mock.calls[1][0]).toMatchObject({ autonomy: "read_only" });
+  expect(submit.mock.calls[1][0].preset_id).toBeUndefined();
+  expect(submit.mock.calls[1][0].isolated).toBeUndefined();
+});
+
+test("o atalho de TODOs fica depois das sugestões e fora do cabeçalho", async () => {
+  vi.spyOn(api, "plugins").mockResolvedValue([{
+    id: "todo", dir: "/plugins/todo", enabled: true, status: "enabled", has_settings: false,
+    changes: [], runtime: "not_started", actions: [{ id: "chat", label: "Meus TODOs", location: "chat" }],
+  }]);
+  renderAt("/chat?project=p1");
+  const button = await screen.findByRole("button", { name: "Meus TODOs" });
+  const suggestions = screen.getByLabelText("Sugestões para começar");
+  expect(button.closest("header")).toBeNull();
+  expect(suggestions.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("o novo chat usa o menu da conversa e mantém o modelo fora da caixa de mensagem", async () => {
+  renderAt("/chat?project=p1");
+  const input = await field();
+  const box = input.closest<HTMLElement>(".av-message-box")!;
+  expect(box.contains(await screen.findByRole("button", { name: /Modelo e esforço/ }))).toBe(false);
+  fireEvent.click(within(box).getByRole("button", { name: "Adicionar à mensagem" }));
+  await screen.findByRole("menuitem", { name: "Anexar arquivo" });
+  expect(screen.queryByRole("menuitem", { name: "Comandos de barra" })).toBeNull();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Inserir referência" }));
+  await screen.findByRole("option", { name: /Revisor/ });
+});
+
+test("a primeira mensagem ganha a linha inteira e volta sem perder o foco", async () => {
+  renderAt("/chat?project=p1");
+  const input = await field();
+  input.focus();
+  await write("primeira\nsegunda");
+  expect(input.closest("[data-wrapped]")).toBeTruthy();
+  expect(input.value).toBe("primeira\nsegunda");
+  expect(document.activeElement).toBe(input);
+  await write("primeira");
+  expect(input.closest("[data-wrapped]")).toBeNull();
+  expect(input.value).toBe("primeira");
+  expect(document.activeElement).toBe(input);
+});
+
 test("o rascunho volta depois de navegar e de reabrir o app, cada contexto com o seu", async () => {
   const router = renderAt("/");
   await write("da home");
@@ -182,7 +321,10 @@ test("com o Assistente escolhido, nem a dica nem o seletor falam em bot, e o env
   fireEvent.focus(input);
   await write("@");
   expect(screen.queryByRole("option", { name: /Revisor/ })).toBeNull();
-  expect(screen.getByRole("button", { name: "Inserir referência" })).toHaveProperty("disabled", true);
+  fireEvent.click(screen.getByRole("button", { name: "Adicionar à mensagem" }));
+  const reference = await screen.findByRole("menuitem", { name: "Inserir referência" });
+  expect(reference.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.keyDown(reference, { key: "Escape" });
   await write("@Revisor revise o diff");
   expect(screen.queryByText(/pedido ao Revisor/)).toBeNull();
   await send();
@@ -214,7 +356,10 @@ test("o chat novo abre o menu com os comandos que a CLI disse no projeto, sem o 
   vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
   renderAt("/chat?project=p1");
   fireEvent.focus(await field());
-  await screen.findByRole("button", { name: "Comandos de barra" });
+  await waitFor(() => expect(known).toHaveBeenCalled());
+  fireEvent.click(screen.getByRole("button", { name: "Adicionar à mensagem" }));
+  await screen.findByRole("menuitem", { name: "Comandos de barra" });
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
   expect(known).toHaveBeenCalledWith("p1", "claude_code");
   await write("/");
   expect(await screen.findByText("/revisar")).toBeTruthy();

@@ -357,7 +357,7 @@ impl Live {
     }
 
     fn context(&self, id: Uuid) -> Vec<av_core::turn_context::ContextTurn> {
-        self.mgr.context_history(&Default::default(), None, Some(id)).unwrap().turns
+        self.mgr.context_history(&Default::default(), None, Some(id), Default::default()).unwrap().turns
     }
 
     fn user_messages(&self, id: Uuid) -> Vec<String> {

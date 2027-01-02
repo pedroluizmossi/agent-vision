@@ -404,7 +404,7 @@ impl Machines {
         let (announced, tip) = (pack.clone(), pack.tip.clone());
         let stored = self.local(move || {
             let partial = partial.lock().unwrap_or_else(|p| p.into_inner());
-            let expected = pack::Expected { tip: &announced.tip, size: announced.size, sha256: &announced.sha256, base: Some(&base) };
+            let expected = pack::Expected { tip: &announced.tip, size: announced.size, sha256: &announced.sha256, base: Some(&base), limit };
             pack::check(&project, (announced.size > 0).then_some(&*partial), expected)?.store()
         });
         if let Err(stop) = stored.await {

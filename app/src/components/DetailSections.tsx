@@ -11,12 +11,13 @@ import { useTranslation } from "react-i18next";
 import type { UIMessage } from "@tanstack/ai";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Meter, MeterIndicator, MeterLabel, MeterTrack, MeterValue } from "@ui-sdk/react/meter";
-import { ChevronRightIcon, FileDiffIcon, EyeIcon } from "lucide-react";
+import { ChevronRightIcon, FileDiffIcon, EyeIcon, TriangleAlertIcon } from "lucide-react";
 import { AGENT_LABEL, type FileDiff, type GitInfo, type Project, type Task, type TaskWorktree } from "@/api";
 import { conversationRoute } from "@/lib/chats";
 import { isStartUnknown, useProjectChanges, useProjectGit, useProjects, useTask, useTaskReview } from "@/lib/daemon";
 import { runAction } from "@/lib/actions";
-import { contextCeiling, limitOrigin } from "@/lib/compaction";
+import { contextCeiling, contextFill, limitOrigin, type ContextLevel } from "@/lib/compaction";
+import { CONTEXT_TONE } from "@/lib/context-tone";
 import { compactCount, count } from "@/lib/format";
 import { worktreeDelivery } from "@/lib/worktree-delivery";
 import { cx } from "@/lib/cx";
@@ -53,40 +54,49 @@ export function BranchMeta({ worktree, git }: { worktree: TaskWorktree | null; g
   );
 }
 
-/** O contexto ocupado, até o limite de compactação ou, sem ele, até a janela do modelo. `onLeave`: ao abrir as Configurações. */
-export function ContextMeter({ task, onLeave }: { task: Pick<Task, "agent" | "context">; onLeave?: () => void }) {
+/**
+ * O contexto ocupado, até o limite de compactação ou, sem ele, até a janela do modelo. `onLeave`: ao abrir as Configurações. `rest`: os
+ * tokens que não são mensagens; com eles, a barra separa as duas partes.
+ */
+export function ContextMeter({ task, rest, onLeave }: { task: Pick<Task, "agent" | "context">; rest?: number; onLeave?: () => void }) {
   const { context } = task;
   const { t } = useTranslation();
   const { detailMeter } = useUserSettings();
   if (!context) return <p className="text-muted-fg text-xs">{t("chat.noContext")}</p>;
   const ceiling = contextCeiling(context);
+  const fill = contextFill(context);
   const key = ceiling ? "chat.contextValue" : "chat.contextUsed";
   const exact = t(key, { used: count(context.used), window: count(ceiling ?? 0) });
   const compact = t(key, { used: compactCount(context.used), window: compactCount(ceiling ?? 0) });
   const values = exact === compact ? exact : <><span aria-hidden>{compact}</span><span className="sr-only">{exact}</span></>;
-  if (!ceiling || !detailMeter) return (
+  if (!fill || !detailMeter) return (
     <div>
+      {fill && <ContextWarning task={task} level={fill.level} />}
       <p className="text-sm tabular-nums" title={exact}>{values}</p>
       {!ceiling && <p className="text-muted-fg text-xs">{t("details.limit")}</p>}
       <CompactionNote task={task} onLeave={onLeave} />
     </div>
   );
-  const pct = Math.min(100, (context.used / ceiling) * 100);
-  const tone = pct >= 95 ? { bar: "bg-failed", text: "text-failed font-medium" }
-    : pct >= 80 ? { bar: "bg-waiting", text: "text-waiting font-medium" }
-    : { bar: "bg-primary", text: undefined };
+  const tone = CONTEXT_TONE[fill.level];
+  const messages = rest == null ? null : (Math.max(0, context.used - rest) / context.used) * 100;
   return (
     <div className="flex flex-col gap-1">
-      <Meter value={pct} className="flex flex-col gap-1 text-xs">
+      <ContextWarning task={task} level={fill.level} />
+      <Meter value={Math.min(100, (context.used / ceiling!) * 100)} className="flex flex-col gap-1 text-xs">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <MeterLabel>{t("chat.context")}</MeterLabel>
+          <MeterLabel className="text-fg font-medium">{t("chat.context")}</MeterLabel>
           <span className="text-muted-fg ms-auto inline-flex items-baseline gap-2 whitespace-nowrap tabular-nums" title={exact}>
             {values}
-            <MeterValue className={tone.text} />
+            <MeterValue className={cx("font-medium", fill.level === "ok" ? "text-fg" : tone.text)} />
           </span>
         </div>
         <MeterTrack className="bg-muted h-1.5 overflow-hidden rounded-pill">
-          <MeterIndicator className={cx("h-full rounded-pill transition-[width]", tone.bar)} />
+          <MeterIndicator className={cx("flex h-full gap-px rounded-pill transition-[width]", messages == null ? tone.bar : "bg-transparent")}>
+            {messages != null && <>
+              <span data-part="messages" className={tone.bar} style={{ width: `${messages}%` }} />
+              <span data-part="rest" className={cx("min-w-0 flex-1", tone.rest)} />
+            </>}
+          </MeterIndicator>
         </MeterTrack>
       </Meter>
       <CompactionNote task={task} onLeave={onLeave} />
@@ -94,16 +104,31 @@ export function ContextMeter({ task, onLeave }: { task: Pick<Task, "agent" | "co
   );
 }
 
-/** Onde a CLI compacta e de onde veio o valor, com o caminho para mudar. Nada quando vale o padrão da CLI. */
+/** O aviso escrito de que o contexto está acabando: a cor sozinha não diz o que vai acontecer. */
+function ContextWarning({ task, level }: { task: Pick<Task, "agent" | "context">; level: ContextLevel }) {
+  const { t } = useTranslation();
+  if (level === "ok") return null;
+  const kind = task.context?.limit ? "limit" : "window";
+  return (
+    <p className={cx("mb-1 flex gap-2 text-xs", CONTEXT_TONE[level].text)}>
+      <TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+      {t(`task.context.${level}.${kind}`, { agent: AGENT_LABEL[task.agent] })}
+    </p>
+  );
+}
+
+/** Onde a CLI compacta, com o caminho para mudar; a dica diz de onde veio o valor. Sem um limite conhecido, a conta vai até a janela. */
 function CompactionNote({ task, onLeave }: { task: Pick<Task, "agent" | "context">; onLeave?: () => void }) {
   const { t } = useTranslation();
   const origin = limitOrigin(task);
-  if (!origin) return null;
+  if (!origin) return task.context?.window ? <p className="text-muted-fg text-xs">{t("task.context.untilWindow")}</p> : null;
   const tokens = compactCount(origin.tokens);
   return (
-    <p className="text-muted-fg text-xs">
-      {origin.agent ? t("compaction.noteInherited", { tokens, agent: AGENT_LABEL[origin.agent] }) : t("compaction.noteOwn", { tokens })}{" "}
-      <PlainButton className="text-fg underline-offset-2 hover:underline"
+    <p className="text-muted-fg flex items-baseline justify-between gap-2 text-xs">
+      <span title={origin.agent ? t("compaction.noteInherited", { tokens, agent: AGENT_LABEL[origin.agent] }) : t("compaction.noteOwn", { tokens })}>
+        {t("task.context.compactsAt", { tokens })}
+      </span>
+      <PlainButton className="text-fg shrink-0 underline-offset-2 hover:underline"
         onClick={() => { onLeave?.(); runAction("app.settings", { field: "compaction", agent: task.agent, solo: true }); }}>
         {t("compaction.change")}
       </PlainButton>

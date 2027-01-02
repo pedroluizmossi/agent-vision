@@ -30,7 +30,7 @@ export function TaskModelUsage({ task }: { task: Task }) {
   if (byModel.length === 1) {
     const only = byModel[0]!;
     return (
-      <Meta label={t("task.tokens")} wide value={
+      <Meta label={t("task.tokensTotal")} wide value={
         <span className="flex min-w-0 flex-col gap-0.5">
           {/* O total da tarefa vale mais que o do modelo: tarefa antiga pode ter o uso por modelo parcial. */}
           <TokenBreakdown tokens={task.tokens ?? only.tokens} showCache vertical />
@@ -55,7 +55,7 @@ export function TaskModelUsage({ task }: { task: Task }) {
 
   return (
     <>
-      {task.tokens && <Meta label={t("task.tokens")} value={<TokenBreakdown tokens={task.tokens} showCache vertical />} wide />}
+      {task.tokens && <Meta label={t("task.tokensTotal")} value={<TokenBreakdown tokens={task.tokens} showCache vertical />} wide />}
       {byModel.length > 1 && (
         // Dentro do `dl`, só `div` com `dt`/`dd`: o recolhível fica no `dd`.
         <div className="col-span-2 min-w-0 sm:max-w-md">

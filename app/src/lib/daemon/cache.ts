@@ -53,6 +53,8 @@ export const keys = {
   events: (id: string) => ["events", id] as const,
   /** Resposta sendo gerada (`task_partial`); some quando chega um evento gravado depois dela. */
   partial: (id: string) => ["partial", id] as const,
+  /** O contexto por turno que a própria conversa mostra. Fora de `usage-context`, que o fim de qualquer tarefa relê. */
+  conversationContext: (id: string) => ["conversation-context", id] as const,
   chats: ["chats"] as const,
   review: (id: string) => ["review", id] as const,
   git: (projectId: string) => ["git", projectId] as const,

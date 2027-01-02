@@ -126,10 +126,8 @@ export function NewChatScreen({ projectId, workspaceId, coordinate }: { projectI
             prominent
             className="max-w-none p-0"
             input={draft}
-            heading={({ agent, agentOk, project, assistant }) => <>
+            heading={({ agent, agentOk, assistant }) => <>
               <header className="mb-3 flex flex-col items-center gap-2.5 text-center">
-                <PluginChat key={project?.id} project={project?.id}
-                  insert={(text) => setPrompt((old) => [old, text].filter(Boolean).join("\n\n"))} />
                 {coordinate ? <NetworkIcon aria-hidden className="size-10 text-primary" /> : assistant ? (
                   <span className="bg-primary/15 text-primary rounded-pill mb-0.5 flex size-10 items-center justify-center">
                     <SparklesIcon aria-hidden className="size-5" />
@@ -158,8 +156,12 @@ export function NewChatScreen({ projectId, workspaceId, coordinate }: { projectI
               {assistant && <SystemHealth onAsk={agentOk ? pickSuggestion : undefined} />}
             </>}
             onStarted={(task) => void navigate({ to: "/chat/$taskId", params: { taskId: task.id }, search: (s) => s })}
-            footer={({ assistant }) => <>
+            footer={({ assistant, project }) => <>
               {!coordinate && <Suggestions assistant={assistant} onPick={pickSuggestion} />}
+              <div className="flex flex-wrap items-center justify-center gap-2 empty:hidden">
+                <PluginChat key={project?.id} project={project?.id}
+                  insert={(text) => setPrompt((old) => [old, text].filter(Boolean).join("\n\n"))} />
+              </div>
               <RecentChats chats={recentChats(assistant)} projects={projects} />
             </>}
           />

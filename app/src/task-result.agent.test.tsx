@@ -136,7 +136,7 @@ test("com um modelo só, tokens, cache e turnos ficam num bloco, sem repetir em 
   const details = within(await screen.findByRole("complementary", { name: "Detalhes da conversa" }));
   expect(await details.findByText("Uso do cache")).toBeTruthy();
   expect(details.getByTitle("800 de 2.400 tokens de entrada vieram do cache").textContent).toBe("33%");
-  const tokens = details.getByText("Tokens", { selector: "dt" }).parentElement!;
+  const tokens = details.getByText("Tokens acumulados", { selector: "dt" }).parentElement!;
   expect(within(tokens).getByRole("img", { name: "Distribuição de tokens" })).toBeTruthy();
   expect(within(tokens).getByTitle("2.400 de entrada")).toBeTruthy();
   expect(within(tokens).getByTitle("800 do cache")).toBeTruthy();

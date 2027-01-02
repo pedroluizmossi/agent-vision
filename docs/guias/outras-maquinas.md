@@ -121,7 +121,8 @@ av machine share api --allow talk,code --full
 - **Se a ligação cair**, a troca continua de onde parou quando ela voltar. Reiniciar um dos lados a recomeça.
 
 O maior pacote é de 200 MB. Para mudar, defina [`AV_REMOTE_CODE_MB`](../referencia/ambiente.md#endereço-armazenamento-e-segurança) **nos dois
-computadores**: vale o menor.
+computadores**: vale o menor. Nenhum arquivo pode passar desse tamanho, e tudo descomprimido não pode passar de quatro vezes ele. Se a troca for
+recusada por isso, atualize o projeto na outra máquina: vai só o que falta nela.
 
 ### Tirar a liberação
 

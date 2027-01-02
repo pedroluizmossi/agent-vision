@@ -4,6 +4,7 @@ import type { UIMessage } from "@tanstack/ai";
 import { Button } from "@ui-sdk/react/button";
 import { basename } from "@/lib/paths";
 import { detailWidth, type DetailSection } from "@/lib/detail-layout";
+import { useContextOpen } from "@/lib/context-details";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { DetailGroup } from "./DetailGroup";
 import { DetailMenu } from "./DetailOptions";
@@ -131,7 +132,10 @@ export function ConversationDetails({ cwd, worktree, agentFolder, messages, task
     subagents: <ConversationSubagents messages={messages} running={running} alive={subagentsAlive} stopIn={stopSubagentsIn} />,
   };
   const pluginDetails = useContributions("task_details", !!taskId);
-  const visible = detailLayout.order.filter(id => content[id] && !detailLayout.hidden.includes(id));
+  // "Ver detalhes" no anel mostra a seção mesmo para quem a escondeu, enquanto ela está aberta, sem mudar a preferência.
+  // Só acompanha quem a escondeu: abrir a seção não redesenha o painel inteiro.
+  const [contextOpen] = useContextOpen(detailLayout.hidden.includes("usage") ? taskId : undefined);
+  const visible = detailLayout.order.filter(id => content[id] && (!detailLayout.hidden.includes(id) || (id === "usage" && contextOpen)));
   return (
     <div className="flex flex-col divide-y divide-[var(--av-border-subtle)] px-4 [&>*]:py-3">
       {detailIdentity && identity}

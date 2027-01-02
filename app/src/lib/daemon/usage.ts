@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api, type UsageSource } from "@/api";
+import { awaitsComposition } from "@/lib/usage-context";
 import { keys } from "./cache";
 
 export function useToolUsage(days: number, source: UsageSource = "tasks") {
@@ -38,6 +39,22 @@ export function useContextTurns(task: string, from: string) {
   return useQuery({
     queryKey: ["usage-context", "turns", task, from],
     queryFn: () => api.contextHistory({ from, task }),
+  });
+}
+
+/** De quanto em quanto tempo reler a composição que a CLI ainda não deu. */
+const COMPOSITION_RETRY_MS = 4_000;
+
+/**
+ * O contexto da conversa inteira, com a composição só do último turno. Busca apenas com `enabled` (a seção ou o popover aberto) e
+ * relê quando um turno acaba (`task-sync.ts`), não a cada evento.
+ */
+export function useConversationContext(task: string, enabled: boolean, informs: boolean) {
+  return useQuery({
+    queryKey: keys.conversationContext(task),
+    queryFn: () => api.contextHistory({ task, parts: "last" }),
+    enabled,
+    refetchInterval: (query) => (informs && awaitsComposition(query.state.data?.turns.at(-1), Date.now()) ? COMPOSITION_RETRY_MS : false),
   });
 }
 
