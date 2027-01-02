@@ -1,4 +1,4 @@
-//! O que o motor de workflows pede a outra máquina (ADR 0128) chega às telas pela porta que este módulo liga. A troca inteira, sem rede, é testada
+//! O que o motor de workflows pede a outra máquina (ADR 0130) chega às telas pela porta que este módulo liga. A troca inteira, sem rede, é testada
 //! no core (`tests/workflows_remote.rs`), com a mesma máquina de mentira.
 
 use std::sync::Arc;

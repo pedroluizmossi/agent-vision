@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { CheckCircle2Icon, CircleAlertIcon } from "lucide-react";
-import type { ReviewForm, ReviewSeverity } from "@/bindings/core";
+import type { ReviewFinding, ReviewForm, ReviewSeverity } from "@/bindings/core";
 import { cx } from "@/lib/cx";
 
 const TONE: Record<ReviewSeverity, string> = {
@@ -23,22 +23,7 @@ export function ReviewFormCard({ form }: { form: ReviewForm }) {
         )}
       </h4>
       {form.findings.length > 0 && (
-        <ul className="space-y-2">
-          {form.findings.map((finding, i) => (
-            <li key={i} className="flex items-start gap-2">
-              <span className={cx("rounded-pill mt-px shrink-0 border px-1.5 text-[11px] font-medium", TONE[finding.severity])}>
-                {t(`review.form.severity.${finding.severity}`)}
-              </span>
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <p className="text-fg leading-snug break-words">{finding.problem}</p>
-                {finding.file && (
-                  <p className="text-muted-fg font-mono text-[11px] break-all">{finding.file}{finding.line != null && `:${finding.line}`}</p>
-                )}
-                {finding.fix && <p className="text-muted-fg break-words">{t("review.form.fix", { text: finding.fix })}</p>}
-              </div>
-            </li>
-          ))}
-        </ul>
+        <FindingList findings={form.findings} />
       )}
       {form.checked.length > 0 && (
         <div className="space-y-1">
@@ -49,5 +34,28 @@ export function ReviewFormCard({ form }: { form: ReviewForm }) {
         </div>
       )}
     </section>
+  );
+}
+
+/** Os problemas de uma revisão, ou os que um plugin achou no diff. */
+export function FindingList({ findings }: { findings: readonly ReviewFinding[] }) {
+  const { t } = useTranslation();
+  return (
+    <ul className="space-y-2">
+      {findings.map((finding, i) => (
+        <li key={i} className="flex items-start gap-2">
+          <span className={cx("rounded-pill mt-px shrink-0 border px-1.5 text-[11px] font-medium", TONE[finding.severity])}>
+            {t(`review.form.severity.${finding.severity}`)}
+          </span>
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <p className="text-fg leading-snug break-words">{finding.problem}</p>
+            {finding.file && (
+              <p className="text-muted-fg font-mono text-[11px] break-all">{finding.file}{finding.line != null && `:${finding.line}`}</p>
+            )}
+            {finding.fix && <p className="text-muted-fg break-words">{t("review.form.fix", { text: finding.fix })}</p>}
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }

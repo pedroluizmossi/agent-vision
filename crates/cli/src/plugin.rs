@@ -266,6 +266,9 @@ pub struct ContributesView {
     /// As conexões MCP que ele sugere.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connections: Vec<LabelView>,
+    /// Os comandos da conversa que ele oferece.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chat_commands: Vec<LabelView>,
 }
 
 /// O nome de algo que o manifesto declara; o resto segue como veio na saída em JSON.

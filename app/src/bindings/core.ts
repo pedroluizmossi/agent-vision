@@ -679,7 +679,7 @@ export type CandidateStatus = "new" | "same" | "updated" | "different";
 /**
  * O que um provedor sabe fazer. O reconhecimento de endereços não é uma capacidade: são as regras do manifesto.
  */
-export type Capability = "work_items" | "pulls" | "repo_status" | "links" | "git_auth" | "account" | "code_insights" | "models" | "speech";
+export type Capability = "work_items" | "pulls" | "repo_status" | "links" | "git_auth" | "account" | "code_insights" | "models" | "speech" | "review_checks" | "context_items";
 
 /**
  * O que dá para pedir à máquina agora.
@@ -704,6 +704,32 @@ accounts: Array<CatalogAccount>, };
 export type CatalogModel = { id: string, label: string, efforts: Array<string>, };
 
 export type CatalogPreset = { id: string, name: string, agent: AgentKind, };
+
+/**
+ * Um comando, como o menu da conversa o mostra.
+ */
+export type ChatCommand = { 
+/**
+ * O nome inteiro, sem a barra: `av:fix`.
+ */
+name: string, title: string, description?: string, text: CommandText, 
+/**
+ * O que escrever depois do comando.
+ */
+hint?: string, source: ChatCommandSource, 
+/**
+ * O acesso de que ele precisa. A conversa com menos não o roda.
+ */
+access: Autonomy, 
+/**
+ * Por que ele não roda agora.
+ */
+problem?: string, };
+
+/**
+ * De onde o comando vem.
+ */
+export type ChatCommandSource = { "kind": "app" } | { "kind": "workflow", name: string, } | { "kind": "plugin", id: string, label: string, };
 
 /**
  * De onde veio um chat ([`TaskSpec::chat`]). As conversas do usuário (o painel, a lateral, a tela de chat e as
@@ -939,6 +965,11 @@ export type CommandDetail = { name: string, skill: boolean,
  * Nas palavras da CLI, encurtada.
  */
 description?: string, };
+
+/**
+ * O texto depois do comando.
+ */
+export type CommandText = "none" | "optional" | "required";
 
 /**
  * Distância entre o HEAD da pasta e um commit conhecido por outra ferramenta (ex.: o que um
@@ -1551,7 +1582,23 @@ panels?: Array<string>,
 /**
  * Qual correção esta é, desde a última mensagem, e quantas cabem.
  */
-attempt: number, max: number, } | { "type": "terminal", open: boolean, } | { "type": "cli_turn", 
+attempt: number, max: number, } | { "type": "chat_command", 
+/**
+ * O nome inteiro, sem a barra: `av:fix`.
+ */
+command: string, 
+/**
+ * O que o usuário escreveu depois dele.
+ */
+text?: string, title: string, 
+/**
+ * A execução de workflow que ele abriu.
+ */
+run?: string, 
+/**
+ * A resposta do plugin que o atendeu, ou por que ele falhou.
+ */
+output?: string, failed?: boolean, } | { "type": "terminal", open: boolean, } | { "type": "cli_turn", 
 /**
  * O aviso da tarefa em segundo plano que acabou, nas palavras da CLI.
  */
@@ -2352,6 +2399,12 @@ turns: number, };
  */
 export type NodeRef = { "kind": "session", agent: AgentKind, id: string, } | { "kind": "task", id: string, };
 
+export type NotedCommand = { command: string, 
+/**
+ * O que o plugin respondeu.
+ */
+output: string, failed: boolean, };
+
 export type NotedServer = { name: string, 
 /**
  * Nas palavras da CLI, sem segredos.
@@ -2752,6 +2805,19 @@ export type PluginAsks = { network: boolean,
  * Escopos da API, em ordem e sem repetir.
  */
 scopes: Array<string>, max_autonomy: Autonomy | null, command: Array<string>, };
+
+/**
+ * Um item no menu do `@`.
+ */
+export type PluginContextItem = { 
+/**
+ * O id dele no plugin.
+ */
+id: string, title: string, 
+/**
+ * Uma linha ao lado do título: onde ele mora, o estado.
+ */
+detail?: string, };
 
 /**
  * Um plugin: o estado das últimas 24 horas e as contagens guardadas.
@@ -3421,7 +3487,7 @@ base_sha?: string, };
  */
 export type RemoteTask = { 
 /**
- * O passo de workflow daqui que a pediu (ADR 0128). Vazio: foi o usuário. A máquina não sabe disso.
+ * O passo de workflow daqui que a pediu (ADR 0130). Vazio: foi o usuário. A máquina não sabe disso.
  */
 workflow?: RemoteWorkflow, 
 /**
@@ -3513,6 +3579,23 @@ supported: boolean,
  * O que abrir agora entra no grupo.
  */
 active: boolean, };
+
+/**
+ * O que um plugin achou no diff de uma tarefa.
+ */
+export type ReviewCheck = { provider: string, label: string, 
+/**
+ * Uma linha sobre o que foi conferido.
+ */
+summary?: string, 
+/**
+ * Os mais graves primeiro.
+ */
+findings: Array<ReviewFinding>, 
+/**
+ * Por que não deu para conferir.
+ */
+error?: string, };
 
 /**
  * Um problema que o revisor achou.
@@ -4106,7 +4189,7 @@ waiting: string | null,
 notice?: string, };
 
 /**
- * Em que pé está um passo que roda em outra máquina (ADR 0128).
+ * Em que pé está um passo que roda em outra máquina (ADR 0130).
  */
 export type StepRemotePhase = "sending" | "running" | "receiving" | "done";
 
@@ -4619,7 +4702,23 @@ panels?: Array<string>,
 /**
  * Qual correção esta é, desde a última mensagem, e quantas cabem.
  */
-attempt: number, max: number, } | { "type": "terminal", open: boolean, } | { "type": "cli_turn", 
+attempt: number, max: number, } | { "type": "chat_command", 
+/**
+ * O nome inteiro, sem a barra: `av:fix`.
+ */
+command: string, 
+/**
+ * O que o usuário escreveu depois dele.
+ */
+text?: string, title: string, 
+/**
+ * A execução de workflow que ele abriu.
+ */
+run?: string, 
+/**
+ * A resposta do plugin que o atendeu, ou por que ele falhou.
+ */
+output?: string, failed?: boolean, } | { "type": "terminal", open: boolean, } | { "type": "cli_turn", 
 /**
  * O aviso da tarefa em segundo plano que acabou, nas palavras da CLI.
  */
@@ -5327,6 +5426,10 @@ mcp: Array<string>,
  */
 limit_resumes: number, 
 /**
+ * As respostas de comandos de plugin que o agent ainda não viu.
+ */
+commands: Array<NotedCommand>, 
+/**
  * O último turno foi cortado por uma queda, e o agent ainda não sabe.
  */
 interrupted: boolean, };
@@ -5342,7 +5445,7 @@ repo: string, number: number, branch: string,
 /**
  * A branch é a da worktree da tarefa, que o agent-vision controla.
  */
-worktree: boolean, } | { "kind": "branch_changed", from: string, to: string, } | { "kind": "shared_folder", tasks: Array<NotedTask>, } | { "kind": "interrupted", commands: Array<string>, } | { "kind": "mcp_down", servers: Array<NotedServer>, };
+worktree: boolean, } | { "kind": "branch_changed", from: string, to: string, } | { "kind": "shared_folder", tasks: Array<NotedTask>, } | { "kind": "interrupted", commands: Array<string>, } | { "kind": "mcp_down", servers: Array<NotedServer>, } | { "kind": "command_ran", commands: Array<NotedCommand>, };
 
 export type TurnSetting = "model" | "effort" | "autonomy";
 
@@ -5848,6 +5951,23 @@ name: string, inputs: { [key in string]: string }, };
 export type WorkflowCause = { "kind": "task_failed", task: string, detail: string, } | { "kind": "task_cancelled", task: string, } | { "kind": "task_deleted" } | { "kind": "waited", name: string, } | { "kind": "item_failed", name: string, detail: string, } | { "kind": "rejected", comment: string | null, } | { "kind": "review", reason: AskReason, found: string, } | { "kind": "dependency", step: string, } | { "kind": "condition" } | { "kind": "cancelled_by_person" } | { "kind": "deadline" } | { "kind": "step_cancelled", step: string, } | { "kind": "step_failed", step: string, detail: string, } | { "kind": "step_rejected", step: string, comment: string | null, } | { "kind": "with_failures", names: Array<string>, };
 
 /**
+ * `command:`: o workflow também roda por um comando da conversa (ADR 0125).
+ */
+export type WorkflowCommand = { 
+/**
+ * O nome depois de `/av:`.
+ */
+name: string, 
+/**
+ * A entrada que recebe o que foi escrito depois do comando. Sem ela, o comando não aceita texto.
+ */
+input?: string, 
+/**
+ * A entrada que recebe o fim da conversa, já entre `<data>` e `</data>`.
+ */
+conversation?: string, };
+
+/**
  * Um problema do arquivo, com a posição e o caminho do campo.
  */
 export type WorkflowDiagnostic = { 
@@ -5871,7 +5991,11 @@ line: number, col: number, };
 /**
  * Um workflow na lista ([`Manager::workflows`]).
  */
-export type WorkflowInfo = { name: string, title?: string, description?: string, inputs: Array<WorkflowInput>, steps: number, 
+export type WorkflowInfo = { name: string, title?: string, description?: string, 
+/**
+ * O comando da conversa que o roda.
+ */
+command?: WorkflowCommand, inputs: Array<WorkflowInput>, steps: number, 
 /**
  * O maior acesso que algum passo pede.
  */
@@ -6002,9 +6126,18 @@ resumed_from: string | null,
  */
 origin?: WorkflowRunOrigin | null, 
 /**
- * O agendamento ou o bot que pediu, nas origens `schedule` e `bot`; na `user`, a conversa do assistente que pediu em nome da pessoa.
+ * O agendamento ou o bot que pediu, nas origens `schedule` e `bot`; na `user`, a conversa de onde a pessoa pediu: a do
+ * assistente ou a de um comando (ADR 0125).
  */
 origin_id?: string, 
+/**
+ * A tarefa em cuja worktree a execução trabalha, no lugar da pasta do projeto: a conversa isolada que a pediu.
+ */
+base?: string, 
+/**
+ * A entrada que leva o fim da conversa de onde o comando veio. Só quem lê a conversa a vê ([`WorkflowRun::without_conversation`]).
+ */
+conversation_input?: string, 
 /**
  * Os arquivos do pedido, na pasta de anexos da execução. Vão com o pedido de cada passo de agent.
  */
@@ -6073,9 +6206,18 @@ resumed_from: string | null,
  */
 origin?: WorkflowRunOrigin | null, 
 /**
- * O agendamento ou o bot que pediu, nas origens `schedule` e `bot`; na `user`, a conversa do assistente que pediu em nome da pessoa.
+ * O agendamento ou o bot que pediu, nas origens `schedule` e `bot`; na `user`, a conversa de onde a pessoa pediu: a do
+ * assistente ou a de um comando (ADR 0125).
  */
 origin_id?: string, 
+/**
+ * A tarefa em cuja worktree a execução trabalha, no lugar da pasta do projeto: a conversa isolada que a pediu.
+ */
+base?: string, 
+/**
+ * A entrada que leva o fim da conversa de onde o comando veio. Só quem lê a conversa a vê ([`WorkflowRun::without_conversation`]).
+ */
+conversation_input?: string, 
 /**
  * Os arquivos do pedido, na pasta de anexos da execução. Vão com o pedido de cada passo de agent.
  */

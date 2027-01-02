@@ -275,6 +275,8 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
         return step(event.open ? "terminalOpen" : "terminalClosed", event.seq, at, at);
       case "notice":
         return step("notice", event.seq, at, at, { summary: oneLine(event.text) });
+      case "chat_command":
+        return step("notice", event.seq, at, at, { summary: oneLine(`/${event.command} ${event.text ?? ""}`) });
       case "turn_notes":
         return step("notice", event.seq, at, at, { summary: oneLine(event.notes.map(turnNoteText).join(" · ")) });
       case "background_tasks": {

@@ -1,4 +1,4 @@
-//! Os commits indo e voltando entre dois daemons (ADR 0128), com um motor de mentira do lado do central.
+//! Os commits indo e voltando entre dois daemons (ADR 0130), com um motor de mentira do lado do central.
 
 use std::collections::HashSet;
 use std::path::Path;

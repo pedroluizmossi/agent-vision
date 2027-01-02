@@ -76,7 +76,7 @@ pub(super) async fn answer(manager: &Manager, central: Uuid, uptime_secs: u64, m
             let asked: remote::SyncParams = params(asked)?;
             (sent(read(manager, move |m| m.inbox_sync(central, &asked)).await?), true)
         }
-        // Os commits de um projeto (ADR 0128): só com a permissão `code`, conferida a cada pedaço.
+        // Os commits de um projeto (ADR 0130): só com a permissão `code`, conferida a cada pedaço.
         method::CODE_HAVE => {
             let asked: remote::CodeHaveParams = params(asked)?;
             (sent(read(manager, move |m| m.inbox_code_have(central, &asked)).await?), true)

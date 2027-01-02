@@ -1,4 +1,4 @@
-//! Os passos que rodam em outra máquina (ADR 0128), do lado do motor. **O core não conhece a rede**: a ligação com cada máquina pergunta o que
+//! Os passos que rodam em outra máquina (ADR 0130), do lado do motor. **O core não conhece a rede**: a ligação com cada máquina pergunta o que
 //! há para fazer ([`Manager::code_next`]) e conta como foi ([`Manager::code_done`]), como na fila das tarefas remotas.
 //!
 //! - **A linha do passo diz tudo** ([`StepRemote`]): a fase, o commit de partida, o último que voltou e a mensagem que espera resposta. Cada fase

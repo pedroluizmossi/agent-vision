@@ -8,6 +8,7 @@ mod benchmarks;
 mod connections;
 mod credentials;
 mod bots;
+mod chat_commands;
 mod editor;
 mod files;
 /// Subir o daemon como processo próprio, para a CLI e o app.
@@ -17,7 +18,7 @@ mod mcp;
 mod mcp_client;
 mod integrations;
 pub mod logging;
-/// A ligação com outros computadores (ADR 0125).
+/// A ligação com outros computadores (ADR 0129).
 pub mod machines;
 mod packages;
 pub(crate) mod plugins;
@@ -895,6 +896,7 @@ pub(crate) fn router_parts(
         .merge(routes::bots::routes())
         .merge(routes::schedules::routes())
         .merge(routes::workflows::routes())
+        .merge(chat_commands::routes())
         // Handlers que moram nos próprios módulos (editor, integrações e MCP).
         .route("/api/providers", get(integrations::providers))
         .route("/api/providers/{id}/test", post(integrations::test_provider))

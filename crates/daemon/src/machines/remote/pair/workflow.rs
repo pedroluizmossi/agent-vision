@@ -1,4 +1,4 @@
-//! Um workflow com passos em outras máquinas (ADR 0128), de ponta a ponta: três daemons inteiros, com TLS, a CLI falsa nos três e nenhum remoto do git.
+//! Um workflow com passos em outras máquinas (ADR 0130), de ponta a ponta: três daemons inteiros, com TLS, a CLI falsa nos três e nenhum remoto do git.
 
 use std::path::Path;
 

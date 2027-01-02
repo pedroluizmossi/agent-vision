@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::jobs::accepted;
 use super::services::{lifecycle, service_error};
-use super::{ApiResult, BaseQuery, blocking, respond};
+use super::{error, ApiResult, BaseQuery, blocking, respond};
 use crate::AppState;
 use av_core::git::graph::Scope;
 use av_core::git_remote::Source;
@@ -33,8 +33,12 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/projects/{id}/fetch", post(fetch_project))
         .route("/api/projects/{id}", put(update_project).delete(delete_project))
         .route("/api/projects/{id}/context", post(project_context))
+        .route("/api/projects/{id}/context-items", get(context_items))
+        .route("/api/projects/{id}/commands", get(known_commands))
         .route("/api/projects/{id}/git", get(project_git))
         .route("/api/projects/{id}/branches", get(project_branches))
+        .route("/api/projects/{id}/pulls", get(project_pulls))
+        .route("/api/projects/{id}/pulls/{number}", get(project_pull))
         .route("/api/projects/{id}/changes", get(project_changes))
         .route("/api/projects/{id}/commits", get(project_commits))
         .route("/api/projects/{id}/commits/{commit}", get(project_commit))
@@ -44,6 +48,29 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/projects/{id}/file-index", get(project_file_index))
         .route("/api/projects/{id}/file-status", get(project_file_status))
         .route("/api/projects/{id}/base", get(project_file_base))
+}
+
+#[derive(Deserialize)]
+struct PullsQuery {
+    /// `open` (o padrão) ou `merged`.
+    #[serde(default)]
+    state: Option<String>,
+}
+
+/// Os pull requests do repositório do projeto, pelo provedor dele, sem os checks.
+async fn project_pulls(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<PullsQuery>) -> Response {
+    let merged = match q.state.as_deref() {
+        None | Some("open") => false,
+        Some("merged") => true,
+        Some(_) => return error(StatusCode::BAD_REQUEST, "`state` precisa ser `open` ou `merged`"),
+    };
+    let found = s.manager.project_pulls(id, merged).await;
+    respond(found.map(|list| serde_json::json!({ "pulls": list.iter().map(|p| p.to_value()).collect::<Vec<_>>() })))
+}
+
+/// Um pull request do repositório do projeto, com os checks do último commit.
+async fn project_pull(State(s): State<AppState>, Path((id, number)): Path<(Uuid, u32)>) -> Response {
+    respond(s.manager.project_pull(id, number).await.map(|pull| serde_json::json!({ "pull": pull.to_value() })))
 }
 
 async fn workspaces(State(s): State<AppState>) -> Response {
@@ -370,7 +397,30 @@ async fn project_context(
     State(s): State<AppState>,
     Path(id): Path<Uuid>,
     Json(body): Json<ContextRequest>,
-) -> Response {
-    let items = blocking(&s.manager, move |m| crate::project_context::resolve(m, id, &body)).await;
-    respond(items.map(|items| json!({ "items": items })))
+) -> ApiResult {
+    let fetched = crate::project_context::fetch(&s, id, &body).await?;
+    let items = blocking(&s.manager, move |m| crate::project_context::resolve(m, id, &body, &fetched)).await?;
+    Ok(Json(json!({ "items": items })).into_response())
+}
+
+#[derive(Deserialize)]
+struct CommandsQuery {
+    agent: av_core::AgentKind,
+}
+
+/// Os comandos de barra que a CLI disse ter neste projeto, para o campo de um chat que ainda não abriu.
+async fn known_commands(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<CommandsQuery>) -> Response {
+    respond(blocking(&s.manager, move |m| m.known_commands(id, q.agent)).await.map(|commands| json!({ "commands": commands })))
+}
+
+#[derive(Deserialize)]
+struct ContextItemsQuery {
+    provider: av_core::integrations::ProviderId,
+    #[serde(default)]
+    q: String,
+}
+
+/// O que um plugin com `context_items` oferece ao `@`. Sem linha em `scopes.rs`, como a leitura do contexto.
+async fn context_items(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<ContextItemsQuery>) -> Response {
+    respond(s.manager.context_items(id, &q.provider, &q.q).await.map(|items| json!({ "items": items })))
 }

@@ -77,7 +77,7 @@ pub enum RemotePermission {
     Worktree,
     /// Publicar o pull request, com o login do provedor que está na máquina.
     Publish,
-    /// Trocar commits do projeto com o central, para os passos de um workflow (ADR 0128). Só entram objetos e uma referência própria: nenhuma
+    /// Trocar commits do projeto com o central, para os passos de um workflow (ADR 0130). Só entram objetos e uma referência própria: nenhuma
     /// branch muda.
     Code,
 }
@@ -299,7 +299,7 @@ pub struct RemoteWorkflow {
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct RemoteTask {
-    /// O passo de workflow daqui que a pediu (ADR 0128). Vazio: foi o usuário. A máquina não sabe disso.
+    /// O passo de workflow daqui que a pediu (ADR 0130). Vazio: foi o usuário. A máquina não sabe disso.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub workflow: Option<RemoteWorkflow>,

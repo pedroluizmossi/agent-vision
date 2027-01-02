@@ -56,7 +56,7 @@ fn standing(events: &[TaskEvent]) -> Vec<Said<'_>> {
     let (mut running, mut unsent) = (false, false);
     for e in events {
         match &e.kind {
-            EventKind::Error { .. } | EventKind::Notice { .. } | EventKind::TurnNotes { .. } => continue,
+            EventKind::Error { .. } | EventKind::Notice { .. } | EventKind::TurnNotes { .. } | EventKind::ChatCommand { .. } => continue,
             EventKind::Status { status: TaskStatus::Cancelled | TaskStatus::Failed, .. } if unsent => drop(found.pop()),
             EventKind::UserMessage { by_tool: true, .. } => continue,
             EventKind::UserMessage { text, message_id, .. } => found.push((e.seq, Some((text, message_id.as_deref())))),
@@ -306,6 +306,9 @@ impl Manager {
         self.session_handle(id).await?;
         let _claim = self.inner.claims.lock(id);
         let mut task = off_runtime(|| self.at_rest(id))?;
+        if files {
+            self.check_not_writing(id)?;
+        }
         if !task.queue.is_empty() {
             return Err(ManagerError::Invalid("há mensagens na fila desta conversa; tire-as antes de voltar".into()));
         }

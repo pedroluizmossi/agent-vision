@@ -1,4 +1,4 @@
-//! Os commits que o central manda e busca nesta máquina, para os passos de workflow (ADR 0128). O que entra e sai do repositório é de
+//! Os commits que o central manda e busca nesta máquina, para os passos de workflow (ADR 0130). O que entra e sai do repositório é de
 //! [`crate::git::pack`]; quem recebe o pedido é o daemon (`machines/serve.rs`).
 //!
 //! # Regras

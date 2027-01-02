@@ -8,7 +8,7 @@
 //!   projeto. Com mais de um (dois passos, ou um laço, que abre uma por item) não há como adivinhar, e a validação pede
 //!   para escolher ([`is_ambiguous`]);
 //! - `worktree: false`: a pasta do projeto, sem ver o que está isolado;
-//! - com `machine` e escrita (ADR 0128), o passo que iria para a pasta do projeto ganha uma worktree própria.
+//! - com `machine` e escrita (ADR 0130), o passo que iria para a pasta do projeto ganha uma worktree própria.
 //!
 //! O `command` segue a mesma regra e pode dizer de quem é a worktree (`worktree: <passo>`). As contas são puras: a
 //! validação as faz pelo que o arquivo diz e quem executa, pelo que cada passo deixou de fato ([`incoming`]).

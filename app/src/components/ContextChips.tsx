@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@ui-sdk/react/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
-import { FileIcon, GitBranchIcon, ListTodoIcon, MessagesSquareIcon, XIcon } from "lucide-react";
+import { CircleDotIcon, FileIcon, GitBranchIcon, GitPullRequestIcon, ListTodoIcon, MessagesSquareIcon, PuzzleIcon, XIcon } from "lucide-react";
 import { api } from "@/api";
 import { useDraftState } from "@/lib/drafts";
 import { contextKey, type ContextOption } from "@/lib/context/registry";
@@ -11,8 +11,14 @@ import { contextKey, type ContextOption } from "@/lib/context/registry";
 const MAX_REFS = 5;
 
 export function contextIcon(option: ContextOption) {
-  if (option.ref.kind === "project_file") return FileIcon;
-  return option.ref.kind === "git" ? GitBranchIcon : option.chat ? MessagesSquareIcon : ListTodoIcon;
+  switch (option.ref.kind) {
+    case "project_file": return FileIcon;
+    case "git": return GitBranchIcon;
+    case "work_item": return CircleDotIcon;
+    case "pull": return GitPullRequestIcon;
+    case "plugin_item": return PuzzleIcon;
+    case "task": return option.chat ? MessagesSquareIcon : ListTodoIcon;
+  }
 }
 
 function ContextChip({ option, projectId, taskId, remove, busy, previews }: {

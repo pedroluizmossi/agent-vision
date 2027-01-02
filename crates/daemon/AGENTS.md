@@ -56,12 +56,12 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
 - `plugins/local.rs` + `plugins/cli.rs` (ADR 0074): os pedidos `server/*` e `cli/run`, **só dos oficiais**: o servidor do próprio usuário
   e a CLI dele (ai-memory e Code Index). O plugin recebe o endereço, nunca o token, e a pasta é a que o daemon pôs no contexto. O que
   sabe de cada serviço fica no plugin: **nada de `if` por id no daemon, no core ou no app**.
-- `machines/` + `routes/machines.rs` + `routes/machine_grants.rs` (ADR 0125 e 0126, com `av_core::machines` e `av_core::remote`): a ligação com outros computadores. **É a única porta aberta à rede, à parte da API e
+- `machines/` + `routes/machines.rs` + `routes/machine_grants.rs` (ADR 0129 e 0126, com `av_core::machines` e `av_core::remote`): a ligação com outros computadores. **É a única porta aberta à rede, à parte da API e
   desligada por padrão**: nenhum token de uma vale na outra, o certificado é conferido pela impressão antes de qualquer segredo sair, e a máquina só responde
   métodos de uma lista. Regras no `//!`.
 - `machines/remote.rs` + `routes/remote_tasks.rs` (ADR 0126): as tarefas que este central pede às máquinas. **Grava-se antes de enviar, e o aviso da máquina é só
   dica**; a fila e a cópia são do core (`store/remote_tasks.rs`). Rotas só do token mestre.
-- `machines/code.rs` (ADR 0128, com `av_core::git::pack` e `manager/remote_code.rs`): os commits dos passos de workflow, aos pedaços. **O motor diz o que trocar, e o
+- `machines/code.rs` (ADR 0130, com `av_core::git::pack` e `manager/remote_code.rs`): os commits dos passos de workflow, aos pedaços. **O motor diz o que trocar, e o
   pacote só entra no projeto depois de conferido**: nenhuma branch muda.
 - `plugins/programs.rs`: o programa que um oficial deixa aberto (`process/*`, o Chrome do Navegador). **Só existe dentro da sessão do plugin.**
 

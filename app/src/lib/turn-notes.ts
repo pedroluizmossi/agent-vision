@@ -16,6 +16,8 @@ export function turnNoteText(note: TurnNote): string {
       return note.commands.length
         ? i18n.t("turnNotes.interruptedWith", { commands: list(note.commands) })
         : i18n.t("turnNotes.interrupted");
+    case "command_ran":
+      return i18n.t("turnNotes.command_ran", { count: note.commands.length, commands: list(note.commands.map((ran) => `/${ran.command}`)) });
     case "mcp_down":
       return i18n.t("turnNotes.mcp_down", { count: note.servers.length, servers: list(note.servers.map((server) => server.name)) });
   }

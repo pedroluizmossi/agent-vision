@@ -18,7 +18,7 @@ import { RUN_LOOK } from "@/components/workflows/WorkflowStatus";
 import { TaskCli, TaskMark } from "@/components/TaskFace";
 import { useWorkflowRuns } from "@/lib/daemon/workflows";
 import { groupRuns, runGroupKey } from "@/lib/run-groups";
-import { runStatus } from "@/lib/workflows";
+import { runRequest, runStatus } from "@/lib/workflows";
 import { validateRootSearch } from "@/router-search";
 import { EntryMenu, NestedToggle, PinnedMark, ProjectShortcut, RowState, Section, ShowMore, SidebarDate, SubtaskMark, SUBTASKS_PREFIX, useLimited } from "./sidebar-parts";
 
@@ -102,7 +102,7 @@ function RunOption({ run, name, tasks }: { run: string; name: string; tasks: Tas
   const status = found ? RUN_LOOK[runStatus(found)] : aggregateStatus(tasks) ?? "completed";
   const state = found ? t(`workflows.status.${runStatus(found)}`) : t(`task.status.${status}`);
   // O que a pessoa pediu: é o que distingue duas execuções do mesmo workflow.
-  const request = Object.values(found?.inputs ?? {}).find((value) => value.trim())?.trim().split("\n", 1)[0];
+  const request = runRequest(found?.inputs ?? {});
   return (
     <div className="av-entry relative min-w-0">
       <ListboxItem value={RUN_PREFIX + run} label={name} title={[t("sidebar.openRun", { name }), request].filter(Boolean).join("\n")}

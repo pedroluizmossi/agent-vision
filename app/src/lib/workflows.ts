@@ -13,7 +13,7 @@ export const OPEN_RUNS = { open: true };
 export const WORKFLOW_RUN_META = "workflow-run.id";
 export const WORKFLOW_NAME_META = "workflow-run.name";
 export const WORKFLOW_STEP_META = "workflow-run.step";
-/** Só na tarefa que guarda o trabalho de um passo feito em outra máquina (ADR 0128). */
+/** Só na tarefa que guarda o trabalho de um passo feito em outra máquina (ADR 0130). */
 const WORKFLOW_REMOTE_META = "workflow-run.remote";
 
 /** A conversa é em outra máquina: o daemon recusa mensagem, reenvio, continuação, bifurcação e terminal. */
@@ -21,6 +21,10 @@ export const keepsWork = (task: { meta?: Record<string, string> }) => !!task.met
 
 export const workflowTitle = (w: Pick<WorkflowInfo, "name" | "title">) => w.title?.trim() || w.name;
 export const runTitle = (run: Pick<WorkflowRun, "workflow" | "title">) => run.title?.trim() || run.workflow;
+
+/** O começo do pedido de uma execução: a primeira entrada com texto. O fim da conversa que um comando leva (`<data>`) não é o pedido. */
+export const runRequest = (inputs: Readonly<Record<string, string>>) =>
+  Object.values(inputs).map((value) => value.trim()).find((value) => value && !value.startsWith("<data>"))?.split("\n", 1)[0];
 
 const MAX_NAME = 64;
 

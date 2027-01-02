@@ -224,6 +224,8 @@ import type { Collection, Featured, InstalledPackage, Localized, PackageContent,
 export type { Collection, Featured, InstalledPackage, Localized, PackageContent, PackageInstall, PackageItem, PackagePage, PackagePlan, PackageRef, PageChange, PageCover, PageImage, PageShot, PlannedItem, StorePackage, StoreView };
 export type { ContextBreak, ContextGroup, ContextHistory, ContextPart, ContextTask, ContextTurn };
 export type { BenchmarkCache, ModelBenchmark, UsageRecalculated };
+import type { ChatCommand, PluginContextItem, ReviewCheck } from "@/bindings/core";
+export type { ChatCommand, PluginContextItem, ReviewCheck };
 import type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
 export type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage };
 import type { PendingApproval, Preference, ProjectOrigin, PullReport } from "@/bindings/core";
@@ -636,7 +638,7 @@ export type BusMessage =
   /** Resposta ao `watch`: o último evento gravado das tarefas que o cliente passou a acompanhar. */
   | { kind: "watching"; data: { seqs: Record<string, number> } };
 
-/** Uma máquina ligada a este computador (ADR 0125). */
+/** Uma máquina ligada a este computador (ADR 0129). */
 export interface MachineInfo {
   id: string;
   generation: string;
@@ -1036,7 +1038,7 @@ export interface PluginManifest {
   description?: string;
   command: string[];
   contributes: { actions?: PluginAction[]; events: boolean; tools: boolean; settings?: string; work_items?: { label: string };
-    triggers?: PluginTriggerInfo[]; connections?: SuggestedConnection[] };
+    triggers?: PluginTriggerInfo[]; connections?: SuggestedConnection[]; chat_commands?: { id: string; label: string; workflow?: string }[] };
   /** O provedor que o plugin é, e o que ele atende. */
   provides?: { provider: IntegrationProvider; label: string; capabilities: Capability[] };
   permissions: PluginPermissions;
@@ -1749,7 +1751,11 @@ export interface ListedWorkItem extends WorkItem {
   plan_kind?: PlannedWorkKind;
 }
 
-export type ContextRef = { kind: "project_file"; projectId: string; path: string } | { kind: "git" } | { kind: "task"; id: string };
+export type ContextRef = { kind: "project_file"; projectId: string; path: string } | { kind: "git" } | { kind: "task"; id: string }
+  | { kind: "work_item"; provider: IntegrationProvider; id: string } | { kind: "pull"; number: number } | { kind: "plugin_item"; provider: IntegrationProvider; id: string };
+
+/** Um pull request do repositório do projeto (`GET /projects/{id}/pulls`). */
+export interface ProjectPull { number: number; title: string | null; branch: string }
 
 export interface PlanState {
   decisions?: string[];
@@ -2324,6 +2330,11 @@ export const api = {
   cancelWatch: (id: string, watch: string) => request<Watch[]>(`/tasks/${id}/watches/${watch}`, { method: "DELETE" }),
   taskReview: (id: string, scope?: "all" | "last_turn") =>
     request<TaskReview>(`/tasks/${id}/review${scope === "last_turn" ? "?scope=last_turn" : ""}`),
+  /** O que os plugins acharam no diff. `refresh`: pergunta de novo a eles. */
+  reviewChecks: (id: string, refresh = false) =>
+    request<{ checks: ReviewCheck[] }>(`/tasks/${id}/review-checks${refresh ? "?refresh=true" : ""}`).then((reply) => reply.checks),
+  /** Os comandos do agent-vision que esta conversa pode rodar. */
+  chatCommands: (task: string) => request<ChatCommand[]>(`/chat-commands?task=${task}`),
   taskFiles: (id: string, path: string) =>
     request<TaskFileListing>(`/tasks/${id}/files?path=${encodeURIComponent(path)}`),
   taskFile: (id: string, path: string) =>
@@ -2341,6 +2352,15 @@ export const api = {
   /** Arquivos do projeto (relativos à pasta) para referenciar no prompt com `@`. */
   /** `null` fora de um repositório git. */
   projectCommits: (id: string, limit = 30) => request<ProjectCommit[] | null>(`/projects/${id}/commits?limit=${limit}`),
+  /** Os comandos de barra que a CLI disse ter neste projeto, na conversa mais recente que os trouxe. */
+  projectCommands: (projectId: string, agent: AgentKind) =>
+    request<{ commands: CommandDetail[] }>(`/projects/${projectId}/commands?agent=${agent}`).then((reply) => reply.commands),
+  /** Os pull requests abertos do repositório do projeto, os mexidos por último primeiro. */
+  projectPulls: (projectId: string) => request<{ pulls: ProjectPull[] }>(`/projects/${projectId}/pulls`).then((reply) => reply.pulls),
+  projectPull: (projectId: string, number: number) => request<{ pull: ProjectPull }>(`/projects/${projectId}/pulls/${number}`).then((reply) => reply.pull),
+  /** O que um plugin com `context_items` oferece ao `@`. */
+  contextItems: (projectId: string, provider: IntegrationProvider, q: string) =>
+    request<{ items: PluginContextItem[] }>(`/projects/${projectId}/context-items?${new URLSearchParams({ provider, q })}`).then((reply) => reply.items),
   resolveContext: (projectId: string, refs: ContextRef[], taskId?: string) =>
     request<{ items: { text: string }[] }>(`/projects/${projectId}/context`, {
       method: "POST",

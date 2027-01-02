@@ -66,6 +66,23 @@ pub(super) async fn task_review(State(s): State<AppState>, Path(id): Path<Uuid>,
     respond(s.manager.task_review_scope(id, last_turn).await)
 }
 
+#[derive(Deserialize)]
+pub(super) struct ChecksQuery {
+    /// Pergunta de novo aos plugins, mesmo sem o diff ter mudado.
+    #[serde(default)]
+    refresh: bool,
+}
+
+/// O que os plugins com `review_checks` acharam no diff da tarefa (ADR 0125).
+pub(super) async fn review_checks(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<ChecksQuery>) -> Response {
+    respond(s.manager.review_checks(id, q.refresh).await.map(|checks| serde_json::json!({ "checks": checks })))
+}
+
+/// O pull request da tarefa como o daemon o viu por último, sem consultar o serviço. `null`: ela não tem um.
+pub(super) async fn task_pull(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(blocking(&s.manager, move |m| Ok(serde_json::json!({ "pull": m.get_task(id)?.pull }))).await)
+}
+
 /// O diff da worktree como anexo `tarefa-<id curto>.patch`, para `git apply`.
 pub(super) async fn task_patch(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
     let body = s.manager.task_patch(id).await?;

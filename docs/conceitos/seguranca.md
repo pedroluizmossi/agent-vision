@@ -118,7 +118,7 @@ daemon para garantir isso.
 | Plugin | Nenhum segredo: o hospedeiro de plugins chama o roteador dentro do processo | Só as rotas dos escopos aprovados ao ligar, com teto de autonomia nas tarefas (ver [abaixo](#o-que-um-plugin-alcança)). |
 
 - **Fora de qualquer escopo** (só o mestre): tudo o que abre shell, lê ou grava o conteúdo de arquivos (terminais,
-  arquivos da tarefa e do projeto, diff da worktree e do projeto, `@arquivo`), serviços, abrir no
+  arquivos da tarefa e do projeto, diff do projeto, `@arquivo`), cadastrar serviços e ver o comando, as variáveis e o log deles, abrir no
   editor, configurações do daemon (plugins, contas, favoritos, regras de
   etiqueta, exportar e importar), os próprios tokens, o sistema (`/api/system`, `/api/usage`, versões,
   modelos e login das CLIs, que abrem processos), as pastas sugeridas pelas sessões, a reindexação das sessões e tudo das
@@ -320,7 +320,7 @@ A exclusão local não revoga a chave no provedor. Se houve exposição, revogue
 ### Outras máquinas
 
 [Outros computadores](../guias/outras-maquinas.md) podem ligar para este daemon (decisão
-[0125](../contribuir/decisoes/0125-a-maquina-liga-para-o-daemon-central.md)). É a única porta que se abre à rede de propósito, e só com
+[0129](../contribuir/decisoes/0129-a-maquina-liga-para-o-daemon-central.md)). É a única porta que se abre à rede de propósito, e só com
 `AV_MACHINES_ADDR`. O código fica em `crates/daemon/src/machines/`.
 
 - **Uma porta que não é a da API.** Ela só conhece a entrada pelo convite e a ligação. O token mestre não abre nada nela, e o de uma máquina
@@ -338,7 +338,7 @@ A exclusão local não revoga a chave no provedor. Se houve exposição, revogue
   liberação. Em cada pedido ela confere de novo se a tarefa foi pedida por aquele central, se o projeto segue liberado e se a ação é permitida; publicar,
   mesclar, descartar e apagar conferem outra vez logo antes do efeito. Aquele central é o id **e o certificado** dele. O central manda o id do projeto,
   nunca um caminho.
-- **Trocar commits é uma permissão própria, `code`** (decisão [0128](../contribuir/decisoes/0128-passos-de-workflow-em-outra-maquina.md)): ela dá ao central o
+- **Trocar commits é uma permissão própria, `code`** (decisão [0130](../contribuir/decisoes/0130-passos-de-workflow-em-outra-maquina.md)): ela dá ao central o
   histórico do projeto. É conferida a cada pedaço e de novo antes de gravar, e, negada, o que já tinha chegado é apagado. Só o central pede, e a máquina
   só empacota o trabalho de uma tarefa dele, parada. Dos dois lados, o pacote tem teto, é lido só pela libgit2 e é conferido numa pasta à parte
   (tamanho, SHA-256, cada objeto e tudo o que o commit alcança) antes de entrar. Entram objetos e uma referência em `refs/agent-vision/`: nenhuma
@@ -457,8 +457,12 @@ O sandbox limita o **processo** do plugin; o que ele faz **pela API** segue outr
 
 - **Escopos aprovados, negar por padrão.** O plugin chama a API pelo próprio canal stdio (a ponte repassa
   ao roteador do daemon com a identidade dele), e só alcança as rotas dos escopos que você aprovou ao
-  ligar. Terminais, arquivos, serviços, configurações, tokens, plugins e sistema ficam de fora para
-  qualquer plugin. Ele não chama `/mcp/` nem abre WebSocket.
+  ligar. Terminais, o conteúdo dos arquivos fora da pesquisa, a configuração dos serviços, configurações, tokens, plugins e sistema ficam de
+  fora para qualquer plugin. Ele não chama `/mcp/` nem abre WebSocket.
+- **O diff e os serviços, só o combinado** ([0125](../contribuir/decisoes/0125-comandos-da-conversa-e-o-que-falta-expor.md)). Com `changes:read`, ou
+  como provedor de [conferências](../referencia/provedores.md#conferência-das-mudanças), o plugin lê o diff das tarefas como ele está, com um
+  segredo que o agent tenha escrito. Com `services:control`, ele sobe um serviço que você cadastrou, e não escolhe nem vê o comando.
+- **Os comandos da conversa são seus.** Um plugin oferece um, e só você o roda. Nenhum agent, plugin ou token com escopo consegue.
 - **Segredos só dele.** O que o plugin declara em [`secrets`](../referencia/plugins.md#segredos) você preenche na tela dele. O valor fica no chaveiro, num nome que o Cofre, as conexões e os outros plugins não conseguem citar, e chega só ao processo dele, sem passar pela linha de comando. No Windows, sem sandbox, essa separação não vale contra um plugin malicioso.
 - **Concessões adicionais.** O token mestre pode liberar arquivos individuais por `project/read` e entregar credenciais ao processo. Os comandos de credencial são do usuário e rodam fora do sandbox. Nunca copie comandos de uma fonte que não conferiu.
 - **Criar tarefas é executar código fora do sandbox.** Com `tasks:write`, o agent que o plugin dispara

@@ -102,8 +102,10 @@ mod bots;
 mod browse;
 mod build_cleanup;
 mod chat;
+mod chat_commands;
 mod cli_subagents;
 mod code_mode;
+mod context_items;
 mod code_workspace;
 mod api_tokens;
 mod compaction;
@@ -141,6 +143,7 @@ mod remote_tasks;
 pub use questions::{MAX_WAIT as QUESTION_WAIT_MAX, QuestionWait};
 mod workspaces;
 mod run_choice;
+mod review_checks;
 mod runner;
 mod schedules;
 mod pulls;
@@ -173,6 +176,7 @@ mod worktree_include;
 pub use deliveries::Reader;
 pub use live::PermissionAnswer;
 pub use terminal::TerminalTurn;
+pub use chat_commands::CommandWorkflow;
 pub use workflows::{
     CodeJob, CodeKey, CodeOutcome, ConfirmAnswer, ExternalRequest, ExternalResult, ExternalStep, Opened, WorkflowFile, WorkflowInfo, WorkflowOrigin, WorkflowRequest,
     WorkflowRunDetail, WorkflowSteps, WorkflowWait,
@@ -373,6 +377,8 @@ struct Inner {
     waking: Mutex<std::collections::HashSet<Uuid>>,
     /// Os arquivos da worktree como cada revisor os leu ([`work`], `finish_review`). Trava folha.
     review_seen: Mutex<HashMap<Uuid, work::ReviewSeen>>,
+    /// O que os plugins acharam no diff de cada tarefa ([`review_checks`]).
+    review_checks: Mutex<review_checks::Kept>,
     /// Caminhos explícitos das CLIs (env `AV_CLAUDE_BIN` / `AV_CODEX_BIN` ou testes).
     binaries: HashMap<AgentKind, PathBuf>,
     /// Onde ficam as worktrees das tarefas.
@@ -914,6 +920,7 @@ impl Manager {
                 awake: Default::default(),
                 waking: Mutex::default(),
                 review_seen: Mutex::default(),
+                review_checks: Mutex::default(),
                 binaries,
                 clone_dirs: Default::default(),
                 skills_dir: std::sync::RwLock::new(

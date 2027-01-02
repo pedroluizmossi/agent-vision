@@ -1,4 +1,4 @@
-//! As mensagens da ligação, em JSON com `type` (ADR 0125). Campo desconhecido é ignorado, e tipo desconhecido vira `Unknown`.
+//! As mensagens da ligação, em JSON com `type` (ADR 0129). Campo desconhecido é ignorado, e tipo desconhecido vira `Unknown`.
 //!
 //! **O número do protocolo se lê antes do resto** ([`protocol_of`]): uma versão futura pode mudar o `hello` inteiro, e a recusa precisa sair
 //! legível mesmo assim.

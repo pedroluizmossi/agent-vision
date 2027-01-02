@@ -70,6 +70,10 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   `tool`), pela porta `WorkflowSteps`, que o daemon atende em `workflow_steps.rs`. A execução guarda uma cópia do YAML, e só
   a pessoa responde uma confirmação. **O trabalho isolado segue as dependências** (`workflows/place.rs`, regra pura, e
   `manager/workflows/folders.rs`): o passo nunca cai na pasta do projeto no lugar da worktree que chegaria a ele.
+- `chat_commands/` + `manager/chat_commands.rs` e `chat_commands.rs` do daemon (ADR 0125): os comandos da conversa (`/av:fix`). **Um comando é um workflow**,
+  e só o usuário o roda. A execução trabalha na worktree da conversa (`WorkflowRun::base`), que para os passos é a pasta do projeto.
+- `providers/review.rs` + `manager/review_checks.rs` (ADR 0125): os achados de plugins no diff. **Informam, e não travam o merge.**
+- `providers/context.rs` + `manager/context_items.rs` (ADR 0128): os itens de plugins no `@`. O texto de toda referência é montado em `project_context.rs` do daemon, como dado.
 - `manager/bots.rs` (ADR 0034): bots genéricos. **A execução de um bot é uma tarefa comum** (`bot_run`, com `meta`
   `bot.*`); com a autonomia do preset. **Nenhum evento dispara pelo passado**
   (a primeira volta só registra), execução de bot nunca dispara `task_failed`, o CI que falha seguido no mesmo PR para o gatilho (ADR 0107), e há teto por hora por bot
@@ -153,9 +157,9 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 - `compaction.rs` + `manager/compaction.rs` (ADR 0075): até onde a conversa cresce antes de a CLI compactar. **Só duas camadas, o valor do
   agent-vision para a CLI ou o que ela já tem**: não crie um por projeto, preset ou conversa. O que o daemon ajusta no processo além do
   pedido da tarefa (isto e o prazo do cache) vai por `adapters::Tuning`, lido uma vez por turno.
-- `machines.rs` + `manager/machines.rs` (ADR 0125): a identidade do daemon entre computadores (reinício, backup restaurado, pasta copiada) e o que o banco guarda da
+- `machines.rs` + `manager/machines.rs` (ADR 0129): a identidade do daemon entre computadores (reinício, backup restaurado, pasta copiada) e o que o banco guarda da
   ligação. **Sem rede e sem segredo**: só hashes e onde o segredo ficou.
-- `manager/workflows/remote.rs` (ADR 0128): os passos de workflow em outra máquina. A linha do passo guarda a fase, e cada efeito é gravado com ela na mesma transação, com ids
+- `manager/workflows/remote.rs` (ADR 0130): os passos de workflow em outra máquina. A linha do passo guarda a fase, e cada efeito é gravado com ela na mesma transação, com ids
   tirados do `client_ref`. **Quem muda a cópia de uma tarefa remota chama `Manager::remote_changed`**, sem trava na mão. Testes em `tests/workflows_remote.rs`, com a
   máquina de mentira de `tests/fake_machine/`.
 - `store/remote_tasks.rs` + `manager/remote_tasks.rs` (ADR 0126): a fila e a cópia das tarefas pedidas a outras máquinas, **fora de `tasks`**. Tudo o que vem de uma

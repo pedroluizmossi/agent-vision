@@ -99,6 +99,11 @@ pub(super) async fn send_message(
     {
         return Err(denied.into());
     }
+    if body.resend.is_none() && body.panel.is_none()
+        && let Some(task) = crate::chat_commands::intercept(&s, &caller, id, &body.text, !body.attachments.is_empty(), body.autonomy).await?
+    {
+        return Ok((StatusCode::ACCEPTED, Json(task)).into_response());
+    }
     if body.queue && (body.autonomy.is_some() || body.model.is_some()) {
         return Err(error(StatusCode::BAD_REQUEST, "autonomia e modelo valem só no envio imediato, não na fila").into());
     }

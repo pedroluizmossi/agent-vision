@@ -1,4 +1,4 @@
-// Um passo de workflow em outra máquina (ADR 0128), só as regras do editor: que máquina o YAML diz e o que falta liberar nela. Quem confere é o
+// Um passo de workflow em outra máquina (ADR 0130), só as regras do editor: que máquina o YAML diz e o que falta liberar nela. Quem confere é o
 // daemon, antes de a execução começar, e a máquina de novo em cada pedido.
 import type { Catalog, Project, RemotePermission, SharedProject } from "@/api";
 import { REMOTE_PERMISSIONS } from "@/lib/remote-tasks";

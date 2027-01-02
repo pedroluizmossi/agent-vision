@@ -206,3 +206,20 @@ test("uma sugestão não apaga o que já estava escrito, e outra sugestão ocupa
   await waitFor(async () => expect((await field()).value)
     .toBe("o login falha no Firefox\n\nExplique a arquitetura deste projeto e os principais pontos de entrada."));
 });
+
+test("o chat novo abre o menu com os comandos que a CLI disse no projeto, sem o que pede uma conversa", async () => {
+  const known = vi.spyOn(api, "projectCommands").mockResolvedValue([
+    { name: "compact", skill: false }, { name: "revisar", skill: false, description: "Revisa o que mudou" }, { name: "pdf", skill: true },
+  ]);
+  vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
+  renderAt("/chat?project=p1");
+  fireEvent.focus(await field());
+  await screen.findByRole("button", { name: "Comandos de barra" });
+  expect(known).toHaveBeenCalledWith("p1", "claude_code");
+  await write("/");
+  expect(await screen.findByText("/revisar")).toBeTruthy();
+  expect(screen.getByText("/pdf")).toBeTruthy();
+  expect(screen.queryByText("/compact")).toBeNull();
+  fireEvent.click(screen.getByText("/revisar"));
+  await waitFor(async () => expect((await field()).value).toBe("/revisar "));
+});

@@ -312,7 +312,7 @@ impl Machines {
         }
     }
 
-    /// O motor de workflows mexeu nestas tarefas (ADR 0128): conta às telas e acorda a fila de cada máquina. Chamado com a trava de uma execução
+    /// O motor de workflows mexeu nestas tarefas (ADR 0130): conta às telas e acorda a fila de cada máquina. Chamado com a trava de uma execução
     /// na mão, então só lê e avisa.
     pub(super) fn workflow_asked(&self, ids: &[Uuid]) {
         self.announce_remote(&updated(ids.iter().copied()));

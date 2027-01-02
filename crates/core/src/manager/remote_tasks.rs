@@ -1,7 +1,7 @@
 //! As tarefas que este central pediu a outras máquinas, para o daemon (`crate::remote`, ADR 0126). As regras da fila e da cópia estão em
 //! `store/remote_tasks.rs`; a ligação é do daemon, que também sabe se ela está de pé (`RemoteTask::online`) e publica os avisos.
 //!
-//! **Tudo o que muda uma cópia avisa o motor de workflows** ([`Manager::remote_changed`], ADR 0128): a tarefa pode ser de um passo. Um método
+//! **Tudo o que muda uma cópia avisa o motor de workflows** ([`Manager::remote_changed`], ADR 0130): a tarefa pode ser de um passo. Um método
 //! novo que grave a cópia faz o mesmo, e é chamado sem trava na mão.
 
 use std::collections::HashSet;

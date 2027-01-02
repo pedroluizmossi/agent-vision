@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
@@ -25,6 +25,7 @@ import type { IntegrationProvider, ItemIcon, WorkItem, WorkItemRef } from "@/api
 import { runAction } from "@/lib/actions";
 import type { DelegateWorkItem, SourceTasksSummary } from "@/lib/work-items";
 import { StatusDot } from "./StatusBadge";
+import { useDebounced } from "@/hooks/use-debounced";
 import { cx } from "@/lib/cx";
 import { useProjectIntegrations, useWorkItems, workItemQuery } from "@/lib/daemon";
 import { openExternal } from "@/lib/links";
@@ -91,15 +92,6 @@ export function WorkItemLink({ source, className }: { source: WorkItemRef; class
       <span className="truncate">{source.title}</span>
     </a>
   );
-}
-
-export function useDebounced<T>(value: T, ms: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const id = setTimeout(() => setDebounced(value), ms);
-    return () => clearTimeout(id);
-  }, [value, ms]);
-  return debounced;
 }
 
 /**

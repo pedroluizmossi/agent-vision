@@ -117,6 +117,14 @@ pub fn task_markdown(task: &Task, events: &[TaskEvent], options: ExportOptions) 
                 let _ = writeln!(out);
                 last_speaker = "";
             }
+            EventKind::ChatCommand { command, text, output, .. } => {
+                let _ = writeln!(out, "> _O usuário rodou `/{command}`:_ {}", text.replace('\n', " "));
+                for line in output.iter().flat_map(|o| o.lines()) {
+                    let _ = writeln!(out, "> {line}");
+                }
+                let _ = writeln!(out);
+                last_speaker = "";
+            }
             EventKind::TurnNotes { notes } => {
                 let _ = writeln!(out, "> _O agent-vision avisou o agent:_");
                 for note in notes {

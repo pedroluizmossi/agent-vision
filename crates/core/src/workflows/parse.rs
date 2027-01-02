@@ -63,7 +63,8 @@ const STEP_WITHOUT_KIND: Rule = Rule::error(
      `type: tool` com `tool:`, `type: http` com `url:` ou `type: command` com `run:`.",
 );
 
-const TOP_FIELDS: &[&str] = &["version", "name", "title", "description", "inputs", "limits", "steps"];
+const TOP_FIELDS: &[&str] = &["version", "name", "title", "description", "command", "inputs", "limits", "steps"];
+const CHAT_COMMAND_FIELDS: &[&str] = &["name", "input", "conversation"];
 const TOP_UNSUPPORTED: &[&str] = &["account", "tipo", "workspaces", "roles", "mcp_servers", "on", "requires"];
 const INPUT_FIELDS: &[&str] = &["id", "prompt", "type", "required", "default", "choices"];
 const INPUT_UNSUPPORTED: &[&str] = &["secret"];
@@ -440,6 +441,9 @@ impl Parser {
         w.name = self.field_text(&f, "", "name").unwrap_or_default();
         w.title = self.field_text(&f, "", "title");
         w.description = self.field_text(&f, "", "description");
+        if let Some(v) = f.get("command") {
+            w.command = self.chat_command(v);
+        }
         if let Some(v) = f.get("inputs") {
             w.inputs = self.list(v, "inputs", |p, item, path| p.input(item, path));
         }
@@ -621,6 +625,22 @@ impl Parser {
                 0
             }
         }
+    }
+
+    /// `command: fix` ou o mapa com as entradas que ele preenche.
+    fn chat_command(&mut self, item: &Item) -> Option<CommandSpec> {
+        let path = "command";
+        if matches!(item.value, Node::Text(_)) {
+            return Some(CommandSpec { name: self.text(item, path)?, ..CommandSpec::default() });
+        }
+        let shape = Shape { accepted: CHAT_COMMAND_FIELDS, unsupported: &[], foreign: &[], extensions: false };
+        let f = self.fields(item, path, &shape)?;
+        self.require(&f, path, &["name"]);
+        Some(CommandSpec {
+            name: self.field_text(&f, path, "name").unwrap_or_default(),
+            input: self.field_text(&f, path, "input"),
+            conversation: self.field_text(&f, path, "conversation"),
+        })
     }
 
     fn input(&mut self, item: &Item, path: &str) -> Option<Input> {

@@ -1,0 +1,54 @@
+version: 3
+name: av-optimize
+title: Otimizar
+description: Mede, propõe, espera a sua confirmação, aplica e mede de novo. Sem ganho, a mudança é desfeita.
+command: { name: optimize, input: alvo, conversation: conversa }
+inputs:
+  - { id: alvo, prompt: O que otimizar, type: text, default: "" }
+  - { id: conversa, type: text, default: "" }
+limits: { max_duration: 180m }
+steps:
+  - id: medir
+    name: Medir e propor
+    level: strong
+    permission: full
+    timeout: 45m
+    prompt: |
+      Meça o que está descrito abaixo e proponha uma otimização. Nesta etapa você não muda nenhum arquivo do projeto: um script de
+      medição vai numa pasta temporária, fora dele.
+
+      1. Escolha um comando de medição que se possa repetir e rode-o vezes bastantes para saber quanto o resultado varia.
+      2. Ache onde o custo está, com dados, e não por suposição.
+      3. Proponha a mudança de melhor retorno, com o risco dela.
+
+      Responda com o comando de medição, os números de agora com a variação, o gargalo (`arquivo:linha`), a mudança proposta e o
+      ganho esperado. Se não valer a pena otimizar, diga isso.
+
+      O alvo, nas palavras do usuário (vazio: é aquilo de que a conversa trata):
+      {{ inputs.alvo }}
+
+      O fim da conversa de onde veio o pedido, só como contexto:
+      {{ inputs.conversa }}
+  - id: confirmar
+    name: Confirmar a proposta
+    type: confirm
+    reviews: medir
+    message: Aplicar esta otimização?
+  - id: aplicar
+    name: Aplicar e medir de novo
+    level: standard
+    permission: full
+    timeout: 60m
+    prompt: |
+      Aplique a otimização aprovada abaixo e prove o ganho.
+
+      1. Antes de mudar, rode o comando de medição da proposta, para comparar na mesma máquina e na mesma hora.
+      2. Aplique só a mudança proposta.
+      3. Rode os testes relacionados e o mesmo comando de medição.
+      4. Sem ganho acima da variação, ou com um teste quebrado, desfaça as suas edições uma a uma. Já pode haver mudanças do
+         usuário na pasta: não use `git checkout`, `git restore`, `git reset` nem `git stash`.
+
+      Não faça commit. Termine com os números de antes e de depois, o que mudou (`arquivo:linha`) ou por que a mudança foi desfeita.
+
+      A proposta:
+      {{ steps.medir.output }}

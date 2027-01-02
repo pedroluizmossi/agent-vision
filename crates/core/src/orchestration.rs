@@ -1368,7 +1368,12 @@ pub async fn changes(mgr: &Manager, caller: Uuid, args: &Value) -> Result<String
         }
         mgr.note_review_seen(&task, &review, path);
         let budget = if path.is_some() { MAX_DIFF_FILE } else { MAX_DIFF };
-        Ok(diff_text_within(&review, path, budget, true))
+        let mut text = diff_text_within(&review, path, budget, true);
+        // Só para quem revisa, e com o diff inteiro: pedir um arquivo não confere tudo de novo.
+        if path.is_none() && Manager::uses_review_form(&task) {
+            text.push_str(&crate::providers::review::as_text(&mgr.review_checks_of(target, &review, false).await?));
+        }
+        Ok(text)
     };
     run.await.map_err(|e: ManagerError| e.to_string())
 }

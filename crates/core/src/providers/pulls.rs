@@ -83,6 +83,18 @@ pub struct PullView {
     pub closes: Vec<(RepoId, u32)>,
 }
 
+impl PullView {
+    /// Como a API o mostra a quem lê os pull requests de um projeto.
+    pub fn to_value(&self) -> Value {
+        let closes: Vec<Value> = self.closes.iter().map(|(repo, number)| json!({ "repo": repo.full(), "number": number })).collect();
+        json!({
+            "number": self.number, "title": self.title, "state": self.state, "branch": self.branch, "commit": self.commit,
+            "same_repo": self.same_repo, "created_at": self.created_at, "checks": self.checks, "checks_error": self.checks_error,
+            "standing": self.standing, "size": self.size, "closes": closes,
+        })
+    }
+}
+
 /// Nome de branch ou tag que pode ir num caminho da API: sem espaço, `..`, `-` no começo nem caracteres de URL.
 pub fn valid_ref_name(name: &str) -> bool {
     !name.is_empty()

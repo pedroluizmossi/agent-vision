@@ -1,4 +1,4 @@
-//! Os commits que este central leva às máquinas e busca delas, para os passos de workflow (ADR 0128).
+//! Os commits que este central leva às máquinas e busca delas, para os passos de workflow (ADR 0130).
 //!
 //! # Regras
 //!

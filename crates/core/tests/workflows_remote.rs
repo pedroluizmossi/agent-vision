@@ -1,4 +1,4 @@
-//! Workflows com passos em outras máquinas (ADR 0128), com a máquina de mentira de `fake_machine/` e a CLI falsa nos passos daqui.
+//! Workflows com passos em outras máquinas (ADR 0130), com a máquina de mentira de `fake_machine/` e a CLI falsa nos passos daqui.
 //!
 //! A CLI falsa daqui responde os `.txt` da pasta em que roda. Com `GRAVE:<arquivo>=<texto>` no pedido, grava o arquivo. Quem revisa segue o
 //! arquivo `vereditos`, uma linha por turno (`reprova`; sem linha, aprova).
