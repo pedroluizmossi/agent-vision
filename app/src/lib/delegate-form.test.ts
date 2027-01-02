@@ -155,6 +155,20 @@ test("editar e reenviar copia a tarefa e acha o projeto pela pasta", () => {
   expect(isTask({ prompt: "x" })).toBe(false);
 });
 
+test("editar e reenviar leva os critérios, as novas tentativas e o tempo máximo", () => {
+  const resend = (extra: Partial<Task>) => {
+    const fields = { ...openFields(DEFAULTS, "proj"), ...taskPatch(task(extra), [], [project()]) };
+    return buildSpec(fields, { prompt: "x", cwd: "/p", preset: undefined, presets: [], isolated: false, waitable: [] });
+  };
+  expect(resend({ criteria: ["passa no CI", "sem warnings"], auto_retry: 2, timeout_secs: 7200 }))
+    .toMatchObject({ criteria: ["passa no CI", "sem warnings"], auto_retry: 2, timeout_secs: 7200 });
+  // O formulário conta em minutos: o limite quebrado (da API) arredonda para cima, e não para "sem limite".
+  expect(resend({ timeout_secs: 20 }).timeout_secs).toBe(60);
+  // A origem sem limite não ganha o padrão das configurações (30 min).
+  const plain = resend({});
+  for (const field of ["criteria", "auto_retry", "timeout_secs"]) expect(plain).not.toHaveProperty(field);
+});
+
 test("agenda: próxima hora cheia e horário inválido ou no passado", () => {
   const now = new Date(2026, 10, 24, 10, 25).getTime();
   expect(defaultScheduleTime(now)).toBe("2026-11-24T11:00");
