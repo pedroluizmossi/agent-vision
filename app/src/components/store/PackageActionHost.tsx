@@ -9,6 +9,7 @@ import { useBusyKeys, useTargetHandler } from "@/lib/action-host";
 import { packageTargetOf, type PackageTarget } from "@/lib/actions/packages";
 import { runAction } from "@/lib/actions";
 import { packageOf } from "@/lib/package-id";
+import { stylePatch } from "@/lib/theme-style";
 import { localized, packageClass, patchFor, pluginItem, storeLanguage, usePackageShell, useInstallPackage, useRemovePackage, patchWithout, type PackageView } from "@/lib/packages";
 import { PLUGINS_KEY } from "@/lib/plugins";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
@@ -32,7 +33,14 @@ export function PackageActionHost() {
   const free = ({ pkg }: PackageTarget) => !busy.has(pkg.id);
   const attempt = (pkg: PackageView, work: () => Promise<unknown>) => void track(pkg.id, work).catch((error: unknown) =>
     toast.error(t("store.failed", { name: localized(pkg.name, i18n.language) }), { description: error instanceof Error ? error.message : String(error) }));
-  const use = (pkg: PackageView) => update(patchFor(pkg.id, pkg.items));
+  const settings = useUserSettings();
+  const use = (pkg: PackageView) => {
+    update(patchFor(pkg.id, pkg.items));
+    // O estilo é só oferecido: quem escolheu as fontes e os cantos pode querer ficar com eles.
+    const theme = pkg.items.find((item) => item.type === "theme");
+    const style = stylePatch(settings, theme?.style);
+    if (Object.keys(style).length > 0) toast(t("settings.style.offer", { name: localized(theme!.name, i18n.language) }), { action: { label: t("settings.style.use"), onAction: () => update(style) } });
+  };
   const get = async (pkg: PackageView) => {
     await install.mutateAsync({ id: pkg.id, sha256: pkg.sha256, language: storeLanguage(i18n.language), replace: [] });
     const item = pluginItem(pkg);

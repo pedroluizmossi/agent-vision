@@ -1912,7 +1912,19 @@ appearance: ItemAppearance, };
  */
 export type ItemIcon = "list" | "issue" | "board";
 
-export type ItemKind = { "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, } | { "type": "icon", path: string, art: string, 
+export type ItemKind = { "type": "theme", colors: { [key in string]: [string, string] }, 
+/**
+ * As cores do código ([`look::CODE`]). Sem elas, o código fica com as do app.
+ */
+code?: { [key in string]: [string, string] } | null, 
+/**
+ * As 16 cores do terminal ([`look::TERMINAL`]).
+ */
+terminal?: { [key in string]: [string, string] } | null, 
+/**
+ * O estilo que o tema sugere ([`look::STYLE`]). O app oferece, sem aplicar.
+ */
+style?: { [key in string]: string } | null, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, } | { "type": "icon", path: string, art: string, 
 /**
  * O tema que combina com ele, pelo `id` no mesmo pacote. O app oferece, sem aplicar.
  */
@@ -2404,7 +2416,19 @@ export type PackageItem = {
 /**
  * Único no pacote. No app, um item é `<pacote>/<item>`.
  */
-id: string, name: Localized, } & ({ "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, } | { "type": "icon", path: string, art: string, 
+id: string, name: Localized, } & ({ "type": "theme", colors: { [key in string]: [string, string] }, 
+/**
+ * As cores do código ([`look::CODE`]). Sem elas, o código fica com as do app.
+ */
+code?: { [key in string]: [string, string] } | null, 
+/**
+ * As 16 cores do terminal ([`look::TERMINAL`]).
+ */
+terminal?: { [key in string]: [string, string] } | null, 
+/**
+ * O estilo que o tema sugere ([`look::STYLE`]). O app oferece, sem aplicar.
+ */
+style?: { [key in string]: string } | null, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, } | { "type": "icon", path: string, art: string, 
 /**
  * O tema que combina com ele, pelo `id` no mesmo pacote. O app oferece, sem aplicar.
  */

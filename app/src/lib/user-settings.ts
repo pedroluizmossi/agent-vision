@@ -3,6 +3,8 @@ import { detailWidth, readDetailLayout, subtaskWidth, type DetailLayout } from "
 import { readKeymap, type Keymap } from "@/lib/keymap";
 import { readPlaces, type StripePlaces } from "@/lib/tool-windows";
 import { isPackageItem, type PackageItemId } from "@/lib/package-id";
+import { isMyTheme, readMyThemes, type MyTheme, type MyThemeId } from "@/lib/my-themes";
+import { isPaletteChoice, type PaletteChoice } from "@/lib/palettes";
 import { isAgentKind, type AgentKind, type Autonomy, type Avatar } from "@/api";
 import { DEFAULT_MAIN_SURFACE_COLOR, MAIN_SURFACES, hexColor, surfaceTone, type MainSurface } from "@/lib/main-surface";
 export { DEFAULT_MAIN_SURFACE_COLOR, MAIN_SURFACES, hexColor, surfaceTone, type MainSurface } from "@/lib/main-surface";
@@ -145,8 +147,9 @@ function isPresetChoice(value: unknown): value is string {
 }
 
 export type Preset = (typeof PRESETS)[number];
-/** O tema em uso: um do app ou um da loja. */
-export type PresetChoice = Preset | PackageItemId;
+/** O tema em uso: um do app, um da loja ou um da pessoa. */
+export type PresetChoice = Preset | PackageItemId | MyThemeId;
+export const isPresetTheme = (value: unknown): value is PresetChoice => isPackageItem(value) || isMyTheme(value) || isOneOf(PRESETS, value);
 /** O ícone do app ou um da loja. */
 export type AppIconChoice = "default" | PackageItemId;
 export type TitleFont = (typeof TITLE_FONTS)[number];
@@ -224,6 +227,10 @@ export type UserSettings = {
   glassBackdrop: (typeof GLASS_BACKDROPS)[number];
   theme: Theme;
   preset: PresetChoice;
+  /** Os temas que a pessoa fez. */
+  myThemes: readonly MyTheme[];
+  codeColors: PaletteChoice;
+  terminalColors: PaletteChoice;
   /** O ícone do cabeçalho, da janela e da bandeja. */
   appIcon: AppIconChoice;
   titleFont: TitleFont;
@@ -484,6 +491,9 @@ export const DEFAULT_SETTINGS: UserSettings = {
   glassBackdrop: "gradient",
   theme: "system",
   preset: "carbon",
+  myThemes: [],
+  codeColors: "theme",
+  terminalColors: "theme",
   appIcon: "default",
   titleFont: "theme",
   titleFontName: "",
@@ -705,7 +715,10 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     glassDepth: oneOf(GLASS_LEVELS, values.glassDepth, d.glassDepth),
     glassBackdrop: oneOf(GLASS_BACKDROPS, values.glassBackdrop, d.glassBackdrop),
     theme: oneOf(THEMES, values.theme, d.theme),
-    preset: isPackageItem(values.preset) ? values.preset : oneOf(PRESETS, values.preset, d.preset),
+    preset: isPresetTheme(values.preset) ? values.preset : d.preset,
+    myThemes: readMyThemes(values.myThemes),
+    codeColors: isPaletteChoice(values.codeColors) ? values.codeColors : d.codeColors,
+    terminalColors: isPaletteChoice(values.terminalColors) ? values.terminalColors : d.terminalColors,
     appIcon: isPackageItem(values.appIcon) ? values.appIcon : d.appIcon,
     titleFontName: fontName(values.titleFontName),
     titleFont: oneOf(TITLE_FONTS, values.titleFont, d.titleFont),

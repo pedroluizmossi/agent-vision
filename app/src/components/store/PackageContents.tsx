@@ -4,6 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { PackageItem } from "@/api";
+import { useStyleText } from "@/components/settings/MyThemes";
 import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { joinCommand } from "@/lib/connections";
@@ -68,6 +69,16 @@ export function ServerFacts({ item: { server, needs }, stacked }: { item: Server
   return <Facts rows={rows} stacked={stacked} />;
 }
 
+/** O que um tema tem além das cores do app. */
+function ThemeExtras({ item }: { item: Extract<PackageItem, { type: "theme" }> }) {
+  const { t, i18n } = useTranslation();
+  const styleText = useStyleText();
+  const style = styleText(item.style);
+  const extras = [item.code && t("store.brings.code"), item.terminal && t("store.brings.terminal"), style && t("store.brings.style", { style })].filter((text) => !!text) as string[];
+  if (extras.length === 0) return null;
+  return <span className="text-muted-fg">{t("store.brings")}: {new Intl.ListFormat(i18n.resolvedLanguage).format(extras)}</span>;
+}
+
 /** O que o pacote traz. O texto inteiro aparece antes de instalar. */
 export function PackageContents({ pkg }: { pkg: PackageView }) {
   const { t, i18n } = useTranslation();
@@ -82,6 +93,7 @@ export function PackageContents({ pkg }: { pkg: PackageView }) {
             return (
               <li key={item.id} className="flex flex-col">
                 <span><span className="font-medium">{localized(item.name, i18n.language)}</span> <span className="text-muted-fg text-xs">{[t(`store.type.${item.type}`), access && t(`store.access.${access}`)].filter(Boolean).join(" · ")}</span></span>
+                {item.type === "theme" && <ThemeExtras item={item} />}
                 {item.type === "preset" && <span className="text-muted-fg">{localized(item.preset.description, i18n.language)}</span>}
               </li>
             );

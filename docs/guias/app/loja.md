@@ -16,7 +16,7 @@ Use a tabela para identificar o tipo de pacote e onde procurar a mudança depois
 
 | Tipo | O que muda | Onde você vê |
 | --- | --- | --- |
-| **Tema** | as cores do app, no modo claro e no escuro. Fontes, cantos e formas continuam como você escolheu | no app inteiro |
+| **Tema** | as cores do app, no modo claro e no escuro, e as do código e do terminal, se ele as trouxer. Fontes, cantos e formas só mudam se você aceitar o estilo que ele sugere | no app inteiro |
 | **Visual do Mundo** | as ilhas, as construções, o barco e o céu | no [Mundo](ao-vivo.md#mundo), na tela Ao vivo |
 | **Mascote** | o [companheiro do campo](tarefa.md#companheiro-no-campo) e os agents do Mundo | nas conversas e no Mundo |
 | **Ícone do app** | o ícone do cabeçalho, da janela e da bandeja. O do menu de aplicativos não muda | no app inteiro |
@@ -136,8 +136,15 @@ Um ponto no botão da Loja, no cabeçalho, avisa que há versão nova de algo qu
 
 ## Fazer um tema com as suas cores
 
-Em **Configurações → Aparência → Tema e cor**, **Exportar estas cores** salva um `theme.json` com as cores que você vê agora, no claro e no
-escuro, já com a cor de destaque. É o arquivo de um tema da loja: o formato do pacote está no
+Em **Configurações → Aparência → Tema e cor**, clique em **Criar tema**. O editor começa pela aparência em uso:
+
+1. Escolha **Claro** ou **Escuro**, clique numa cor e mude-a pelo mapa ou pelo código. A prévia ao lado muda na hora, e o app não.
+2. Se quiser, marque **Trazer cores do código** e **Trazer cores do terminal**. Sem elas, ficam as do app.
+3. Confira o aviso de contraste: ele diz qual cor está difícil de ler. Dá para salvar assim mesmo.
+4. Clique em **Salvar e usar**. O tema aparece em **Seus**, em todas as janelas. Para mudá-lo ou removê-lo, clique em **Editar**.
+
+Dá para guardar até 20 temas. **Exportar esta aparência** salva um `theme.json`, e **Abrir um arquivo de tema** traz um para o editor, feito aqui ou por outra
+pessoa. É também o arquivo de um tema da loja: o formato do pacote está no
 [agent-vision-store](https://github.com/pedroluizmossi/agent-vision-store/blob/main/docs/formato.md). A conferência de lá recusa um tema em que
 o texto fica difícil de ler e diz qual cor precisa mudar. A loja ainda não aceita pacotes de fora do projeto.
 

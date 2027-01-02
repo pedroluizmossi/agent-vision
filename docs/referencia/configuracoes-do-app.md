@@ -338,6 +338,18 @@ ou pelos três canais RGB. As últimas oito cores ficam em `av.settings.colors` 
 | **Forma das peças** | Do tema, Plana, Relevo, Pixel | Do tema | como botões, campos e blocos são desenhados, em qualquer tema: sem sombra, em relevo como teclas, ou com o contorno em degrau do Pixel. Do tema usa a do Pixel no Pixel, o relevo no Estúdio, e a sombra leve nos outros |
 | **Ícone do app** | agent-vision ou um ícone da [Loja](../guias/app/loja.md) | agent-vision | o ícone do cabeçalho, da aba do navegador, da janela e da [bandeja](../comecar/daemon-e-app.md#fechar-para-a-bandeja). O menu de aplicativos e o executável ficam sempre com o do agent-vision, e no Linux as barras que leem o ícone do menu também |
 
+O tema pode ser um do app, um da [Loja](../guias/app/loja.md) ou um [feito por você](../guias/app/loja.md#fazer-um-tema-com-as-suas-cores). Quando ele sugere um estilo,
+como cantos ou fontes, **Usar o estilo** aparece embaixo da lista, e **Desfazer** volta ao que estava enquanto a tela estiver aberta.
+
+#### Código e terminal
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Cores do código** | Do tema, Padrão do app, Gruvbox, Catppuccin, Nord, Rosé Pine, Everforest, Kanagawa, Tokyo Night, ou um tema seu ou da loja que as traga | Do tema | as cores do código na conversa, no editor de arquivos e nos diffs |
+| **Cores do terminal** | as mesmas | Do tema | as 16 cores que os programas usam; o fundo e o texto são sempre os do tema |
+
+Com **Do tema**, os sete temas de editores usam as cores deles, e os outros temas do app, as do app.
+
 O tema **Anime** combina rosa e índigo com retícula de mangá no cabeçalho e sombras marcadas nos
 painéis.
 

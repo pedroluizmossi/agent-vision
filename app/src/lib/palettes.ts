@@ -1,0 +1,226 @@
+// As cores do código e do terminal que vêm com o app. Cada paleta tem o nome do tema de onde saiu, e é a que ele usa quando a escolha é
+// **Do tema**. Os tons são os de cada projeto, clareados ou escurecidos só até terem contraste com os fundos do tema:
+// `theme-contrast.test.ts` confere. Cada cor tem a do modo claro primeiro e a do escuro depois.
+import { isMyTheme, type MyThemeId } from "@/lib/my-themes";
+import { isPackageItem, type PackageItemId } from "@/lib/package-id";
+import type { ThemeColors } from "@/lib/package-themes";
+
+export interface Palette {
+  code: ThemeColors;
+  terminal: ThemeColors;
+}
+
+export const PALETTES = {
+  gruvbox: {
+    code: {
+      "comment": ["oklch(0.603 0.029 67.3)", "oklch(0.619 0.029 67.3)"],
+      "keyword": ["oklch(0.437 0.179 28.3)", "oklch(0.732 0.166 30.4)"],
+      "string": ["oklch(0.502 0.108 106.5)", "oklch(0.765 0.158 110.8)"],
+      "constant": ["oklch(0.489 0.124 344.3)", "oklch(0.725 0.098 2.2)"],
+      "function": ["oklch(0.498 0.082 155.4)", "oklch(0.756 0.108 137.7)"],
+      "variable": ["oklch(0.471 0.082 215.8)", "oklch(0.709 0.042 169.8)"],
+      "tag": ["oklch(0.514 0.112 70.7)", "oklch(0.832 0.159 83)"],
+    },
+    terminal: {
+      "black": ["oklch(0.277 0 89.9)", "oklch(0.289 0 89.9)"],
+      "red": ["oklch(0.546 0.203 28.7)", "oklch(0.574 0.203 28.7)"],
+      "green": ["oklch(0.62 0.135 109.1)", "oklch(0.656 0.135 109.1)"],
+      "yellow": ["oklch(0.629 0.131 77.7)", "oklch(0.725 0.143 77.7)"],
+      "blue": ["oklch(0.576 0.066 199.5)", "oklch(0.576 0.066 199.5)"],
+      "magenta": ["oklch(0.597 0.111 352.2)", "oklch(0.597 0.111 352.2)"],
+      "cyan": ["oklch(0.613 0.094 145.3)", "oklch(0.645 0.094 145.3)"],
+      "white": ["oklch(0.55 0.023 62.6)", "oklch(0.69 0.035 76.3)"],
+      "bright-black": ["oklch(0.482 0.018 61)", "oklch(0.619 0.029 67.3)"],
+      "bright-red": ["oklch(0.437 0.179 28.3)", "oklch(0.66 0.218 30.4)"],
+      "bright-green": ["oklch(0.546 0.112 106.5)", "oklch(0.765 0.158 110.8)"],
+      "bright-yellow": ["oklch(0.618 0.128 70.7)", "oklch(0.832 0.159 83)"],
+      "bright-blue": ["oklch(0.471 0.082 215.8)", "oklch(0.693 0.042 169.8)"],
+      "bright-magenta": ["oklch(0.489 0.124 344.3)", "oklch(0.705 0.098 2.2)"],
+      "bright-cyan": ["oklch(0.534 0.082 155.4)", "oklch(0.756 0.108 137.7)"],
+      "bright-white": ["oklch(0.619 0.029 67.3)", "oklch(0.894 0.057 89.2)"],
+    },
+  },
+  catppuccin: {
+    code: {
+      "comment": ["oklch(0.601 0.03 278.7)", "oklch(0.687 0.037 274.7)"],
+      "keyword": ["oklch(0.539 0.25 297)", "oklch(0.787 0.119 304.8)"],
+      "string": ["oklch(0.493 0.161 140.4)", "oklch(0.858 0.109 142.7)"],
+      "constant": ["oklch(0.524 0.158 42.4)", "oklch(0.824 0.101 52.6)"],
+      "function": ["oklch(0.519 0.226 262.1)", "oklch(0.766 0.111 259.9)"],
+      "variable": ["oklch(0.533 0.197 20.3)", "oklch(0.782 0.09 8.8)"],
+      "tag": ["oklch(0.498 0.084 201.1)", "oklch(0.858 0.079 182.7)"],
+    },
+    terminal: {
+      "black": ["oklch(0.492 0.038 279.3)", "oklch(0.404 0.032 280.2)"],
+      "red": ["oklch(0.55 0.216 19.8)", "oklch(0.756 0.13 2.8)"],
+      "green": ["oklch(0.609 0.177 140.4)", "oklch(0.858 0.109 142.7)"],
+      "yellow": ["oklch(0.63 0.137 67.8)", "oklch(0.919 0.07 86.5)"],
+      "blue": ["oklch(0.559 0.226 262.1)", "oklch(0.766 0.111 259.9)"],
+      "magenta": ["oklch(0.646 0.174 338.4)", "oklch(0.87 0.075 336.3)"],
+      "cyan": ["oklch(0.602 0.098 201.1)", "oklch(0.858 0.079 182.7)"],
+      "white": ["oklch(0.601 0.03 278.7)", "oklch(0.817 0.04 272.9)"],
+      "bright-black": ["oklch(0.547 0.034 279.1)", "oklch(0.618 0.037 276)"],
+      "bright-red": ["oklch(0.55 0.216 19.8)", "oklch(0.756 0.13 2.8)"],
+      "bright-green": ["oklch(0.609 0.177 140.4)", "oklch(0.858 0.109 142.7)"],
+      "bright-yellow": ["oklch(0.63 0.137 67.8)", "oklch(0.919 0.07 86.5)"],
+      "bright-blue": ["oklch(0.559 0.226 262.1)", "oklch(0.766 0.111 259.9)"],
+      "bright-magenta": ["oklch(0.646 0.174 338.4)", "oklch(0.87 0.075 336.3)"],
+      "bright-cyan": ["oklch(0.602 0.098 201.1)", "oklch(0.858 0.079 182.7)"],
+      "bright-white": ["oklch(0.626 0.027 278.1)", "oklch(0.879 0.043 272.3)"],
+    },
+  },
+  nord: {
+    code: {
+      "comment": ["oklch(0.537 0.044 264.1)", "oklch(0.613 0.044 264.1)"],
+      "keyword": ["oklch(0.502 0.077 254)", "oklch(0.713 0.059 248.7)"],
+      "string": ["oklch(0.496 0.075 131.1)", "oklch(0.768 0.075 131.1)"],
+      "constant": ["oklch(0.508 0.062 332.7)", "oklch(0.724 0.062 332.7)"],
+      "function": ["oklch(0.495 0.062 217.5)", "oklch(0.775 0.062 217.5)"],
+      "variable": ["oklch(0.513 0.096 38.2)", "oklch(0.725 0.096 38.2)"],
+      "tag": ["oklch(0.495 0.048 194.5)", "oklch(0.763 0.048 194.5)"],
+    },
+    terminal: {
+      "black": ["oklch(0.324 0.023 264.2)", "oklch(0.379 0.029 266.5)"],
+      "red": ["oklch(0.606 0.121 15.3)", "oklch(0.606 0.121 15.3)"],
+      "green": ["oklch(0.616 0.075 131.1)", "oklch(0.768 0.075 131.1)"],
+      "yellow": ["oklch(0.627 0.089 84.1)", "oklch(0.855 0.089 84.1)"],
+      "blue": ["oklch(0.594 0.077 254)", "oklch(0.697 0.059 248.7)"],
+      "magenta": ["oklch(0.632 0.062 332.7)", "oklch(0.692 0.062 332.7)"],
+      "cyan": ["oklch(0.619 0.062 217.5)", "oklch(0.775 0.062 217.5)"],
+      "white": ["oklch(0.452 0.035 264.1)", "oklch(0.933 0.01 261.8)"],
+      "bright-black": ["oklch(0.416 0.032 264.1)", "oklch(0.468 0.035 264.1)"],
+      "bright-red": ["oklch(0.606 0.121 15.3)", "oklch(0.606 0.121 15.3)"],
+      "bright-green": ["oklch(0.616 0.075 131.1)", "oklch(0.768 0.075 131.1)"],
+      "bright-yellow": ["oklch(0.627 0.089 84.1)", "oklch(0.855 0.089 84.1)"],
+      "bright-blue": ["oklch(0.594 0.077 254)", "oklch(0.697 0.059 248.7)"],
+      "bright-magenta": ["oklch(0.632 0.062 332.7)", "oklch(0.692 0.062 332.7)"],
+      "bright-cyan": ["oklch(0.619 0.048 194.5)", "oklch(0.763 0.048 194.5)"],
+      "bright-white": ["oklch(0.537 0.044 264.1)", "oklch(0.951 0.007 260.7)"],
+    },
+  },
+  rosepine: {
+    code: {
+      "comment": ["oklch(0.577 0.046 291)", "oklch(0.654 0.044 291.2)"],
+      "keyword": ["oklch(0.491 0.077 228)", "oklch(0.636 0.079 227.7)"],
+      "string": ["oklch(0.527 0.114 69.7)", "oklch(0.843 0.11 74.6)"],
+      "constant": ["oklch(0.532 0.106 23)", "oklch(0.836 0.054 21.1)"],
+      "function": ["oklch(0.529 0.074 305.7)", "oklch(0.776 0.095 305)"],
+      "variable": ["oklch(0.513 0.066 210.1)", "oklch(0.822 0.054 209.6)"],
+      "tag": ["oklch(0.535 0.107 2.7)", "oklch(0.698 0.156 4.2)"],
+    },
+    terminal: {
+      "black": ["oklch(0.46 0.063 289.6)", "oklch(0.271 0.042 289.2)"],
+      "red": ["oklch(0.599 0.107 2.7)", "oklch(0.698 0.156 4.2)"],
+      "green": ["oklch(0.491 0.077 228)", "oklch(0.528 0.079 227.7)"],
+      "yellow": ["oklch(0.651 0.142 69.7)", "oklch(0.843 0.11 74.6)"],
+      "blue": ["oklch(0.629 0.066 210.1)", "oklch(0.822 0.054 209.6)"],
+      "magenta": ["oklch(0.617 0.074 305.7)", "oklch(0.776 0.095 305)"],
+      "cyan": ["oklch(0.656 0.106 23)", "oklch(0.836 0.054 21.1)"],
+      "white": ["oklch(0.577 0.046 291)", "oklch(0.909 0.03 290)"],
+      "bright-black": ["oklch(0.577 0.046 291)", "oklch(0.538 0.044 291.4)"],
+      "bright-red": ["oklch(0.599 0.107 2.7)", "oklch(0.698 0.156 4.2)"],
+      "bright-green": ["oklch(0.491 0.077 228)", "oklch(0.528 0.079 227.7)"],
+      "bright-yellow": ["oklch(0.651 0.142 69.7)", "oklch(0.843 0.11 74.6)"],
+      "bright-blue": ["oklch(0.629 0.066 210.1)", "oklch(0.822 0.054 209.6)"],
+      "bright-magenta": ["oklch(0.617 0.074 305.7)", "oklch(0.776 0.095 305)"],
+      "bright-cyan": ["oklch(0.656 0.106 23)", "oklch(0.836 0.054 21.1)"],
+      "bright-white": ["oklch(0.645 0.027 298.4)", "oklch(0.909 0.03 290)"],
+    },
+  },
+  everforest: {
+    code: {
+      "comment": ["oklch(0.617 0.024 141.2)", "oklch(0.647 0.02 155.6)"],
+      "keyword": ["oklch(0.547 0.2 25.2)", "oklch(0.749 0.128 19.6)"],
+      "string": ["oklch(0.514 0.12 118.2)", "oklch(0.773 0.091 125.8)"],
+      "constant": ["oklch(0.543 0.174 341)", "oklch(0.75 0.082 349.2)"],
+      "function": ["oklch(0.509 0.109 163.9)", "oklch(0.754 0.091 151.4)"],
+      "variable": ["oklch(0.518 0.112 236.3)", "oklch(0.749 0.063 185.5)"],
+      "tag": ["oklch(0.535 0.141 50.7)", "oklch(0.75 0.106 44.9)"],
+    },
+    terminal: {
+      "black": ["oklch(0.515 0.021 232.9)", "oklch(0.431 0.017 231.6)"],
+      "red": ["oklch(0.655 0.2 25.2)", "oklch(0.709 0.128 19.6)"],
+      "green": ["oklch(0.622 0.144 118.2)", "oklch(0.773 0.091 125.8)"],
+      "yellow": ["oklch(0.635 0.131 80.3)", "oklch(0.808 0.086 83.7)"],
+      "blue": ["oklch(0.626 0.112 236.3)", "oklch(0.749 0.063 185.5)"],
+      "magenta": ["oklch(0.651 0.174 341)", "oklch(0.75 0.082 349.2)"],
+      "cyan": ["oklch(0.613 0.121 163.9)", "oklch(0.754 0.091 151.4)"],
+      "white": ["oklch(0.628 0.029 143.5)", "oklch(0.83 0.041 86.1)"],
+      "bright-black": ["oklch(0.59 0.023 232.4)", "oklch(0.647 0.02 155.6)"],
+      "bright-red": ["oklch(0.655 0.2 25.2)", "oklch(0.709 0.128 19.6)"],
+      "bright-green": ["oklch(0.622 0.144 118.2)", "oklch(0.773 0.091 125.8)"],
+      "bright-yellow": ["oklch(0.635 0.131 80.3)", "oklch(0.808 0.086 83.7)"],
+      "bright-blue": ["oklch(0.626 0.112 236.3)", "oklch(0.749 0.063 185.5)"],
+      "bright-magenta": ["oklch(0.651 0.174 341)", "oklch(0.75 0.082 349.2)"],
+      "bright-cyan": ["oklch(0.613 0.121 163.9)", "oklch(0.754 0.091 151.4)"],
+      "bright-white": ["oklch(0.629 0.024 141.2)", "oklch(0.903 0.032 93)"],
+    },
+  },
+  kanagawa: {
+    code: {
+      "comment": ["oklch(0.62 0.013 101.6)", "oklch(0.563 0.012 101)"],
+      "keyword": ["oklch(0.463 0.09 301.4)", "oklch(0.67 0.087 301.7)"],
+      "string": ["oklch(0.515 0.089 128.3)", "oklch(0.748 0.112 128.4)"],
+      "constant": ["oklch(0.535 0.13 57.3)", "oklch(0.791 0.135 51.1)"],
+      "function": ["oklch(0.521 0.086 261.5)", "oklch(0.694 0.095 263.7)"],
+      "variable": ["oklch(0.522 0.07 102.4)", "oklch(0.833 0.09 81.6)"],
+      "tag": ["oklch(0.543 0.171 16.5)", "oklch(0.679 0.154 15.3)"],
+    },
+    terminal: {
+      "black": ["oklch(0.243 0.017 285.1)", "oklch(0.203 0.014 285.1)"],
+      "red": ["oklch(0.571 0.171 16.5)", "oklch(0.559 0.167 23.1)"],
+      "green": ["oklch(0.595 0.089 128.3)", "oklch(0.632 0.07 136.9)"],
+      "yellow": ["oklch(0.542 0.07 102.4)", "oklch(0.729 0.078 82)"],
+      "blue": ["oklch(0.521 0.086 261.5)", "oklch(0.694 0.095 263.7)"],
+      "magenta": ["oklch(0.585 0.118 359.8)", "oklch(0.638 0.087 301.7)"],
+      "cyan": ["oklch(0.555 0.04 182.7)", "oklch(0.635 0.05 175.4)"],
+      "white": ["oklch(0.452 0.026 285.3)", "oklch(0.803 0.061 99.2)"],
+      "bright-black": ["oklch(0.537 0.02 96.3)", "oklch(0.547 0.012 101)"],
+      "bright-red": ["oklch(0.601 0.18 22.9)", "oklch(0.598 0.227 27.6)"],
+      "bright-green": ["oklch(0.617 0.083 136.6)", "oklch(0.748 0.112 128.4)"],
+      "bright-yellow": ["oklch(0.551 0.058 82.3)", "oklch(0.833 0.09 81.6)"],
+      "bright-blue": ["oklch(0.624 0.082 248.7)", "oklch(0.741 0.064 225.7)"],
+      "bright-magenta": ["oklch(0.463 0.09 301.4)", "oklch(0.652 0.047 298.4)"],
+      "bright-cyan": ["oklch(0.584 0.047 175.2)", "oklch(0.696 0.051 181.3)"],
+      "bright-white": ["oklch(0.624 0.013 101.6)", "oklch(0.876 0.039 99.1)"],
+    },
+  },
+  tokyonight: {
+    code: {
+      "comment": ["oklch(0.597 0.062 275.9)", "oklch(0.576 0.068 274.4)"],
+      "keyword": ["oklch(0.524 0.225 299.5)", "oklch(0.751 0.134 299.5)"],
+      "string": ["oklch(0.493 0.093 130.3)", "oklch(0.795 0.139 130.1)"],
+      "constant": ["oklch(0.509 0.124 56.1)", "oklch(0.787 0.137 50.6)"],
+      "function": ["oklch(0.504 0.18 257.5)", "oklch(0.719 0.132 264.2)"],
+      "variable": ["oklch(0.494 0.099 230.5)", "oklch(0.82 0.105 235.7)"],
+      "tag": ["oklch(0.526 0.211 11.6)", "oklch(0.723 0.159 10.3)"],
+    },
+    terminal: {
+      "black": ["oklch(0.359 0.051 273.2)", "oklch(0.203 0.016 279.3)"],
+      "red": ["oklch(0.634 0.233 11.6)", "oklch(0.723 0.159 10.3)"],
+      "green": ["oklch(0.525 0.093 130.3)", "oklch(0.795 0.139 130.1)"],
+      "yellow": ["oklch(0.553 0.075 75.2)", "oklch(0.784 0.106 75.4)"],
+      "blue": ["oklch(0.6 0.18 257.5)", "oklch(0.719 0.132 264.2)"],
+      "magenta": ["oklch(0.604 0.225 299.5)", "oklch(0.751 0.134 299.5)"],
+      "cyan": ["oklch(0.514 0.103 230.5)", "oklch(0.82 0.105 235.7)"],
+      "white": ["oklch(0.565 0.098 271.3)", "oklch(0.767 0.054 275.5)"],
+      "bright-black": ["oklch(0.555 0.066 275.7)", "oklch(0.425 0.055 274.3)"],
+      "bright-red": ["oklch(0.634 0.233 11.6)", "oklch(0.723 0.159 10.3)"],
+      "bright-green": ["oklch(0.525 0.093 130.3)", "oklch(0.795 0.139 130.1)"],
+      "bright-yellow": ["oklch(0.553 0.075 75.2)", "oklch(0.784 0.106 75.4)"],
+      "bright-blue": ["oklch(0.6 0.18 257.5)", "oklch(0.719 0.132 264.2)"],
+      "bright-magenta": ["oklch(0.604 0.225 299.5)", "oklch(0.751 0.134 299.5)"],
+      "bright-cyan": ["oklch(0.514 0.103 230.5)", "oklch(0.82 0.105 235.7)"],
+      "bright-white": ["oklch(0.625 0.062 275.9)", "oklch(0.846 0.061 274.8)"],
+    },
+  },
+} as const satisfies Record<string, Palette>;
+
+export type PaletteName = keyof typeof PALETTES;
+export const PALETTE_NAMES = Object.keys(PALETTES) as PaletteName[];
+
+/** `theme`: as do tema em uso, se ele traz. `app`: as que o app sempre usou. */
+export type PaletteChoice = "theme" | "app" | PaletteName | PackageItemId | MyThemeId;
+export const isPalette = (value: unknown): value is PaletteName => (PALETTE_NAMES as readonly unknown[]).includes(value);
+export const isPaletteChoice = (value: unknown): value is PaletteChoice =>
+  value === "theme" || value === "app" || isPalette(value) || isPackageItem(value) || isMyTheme(value);

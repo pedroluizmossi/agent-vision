@@ -2,7 +2,7 @@ import {
   AppWindowIcon, BellIcon, BookOpenIcon, BotIcon, BoxesIcon, CatIcon, ChartColumnIcon, CircleDollarSignIcon, CodeXmlIcon, CpuIcon, DropletsIcon,
   EyeIcon, FileDiffIcon, FolderGit2Icon, GlobeIcon, HashIcon, HistoryIcon, ImageIcon, KanbanIcon, KeyboardIcon, LanguagesIcon, LightbulbIcon,
   ListChecksIcon, ListIcon, ListTodoIcon, ListTreeIcon, MessagesSquareIcon, MicIcon, MonitorIcon, PaletteIcon, PanelTopIcon, PanelsTopLeftIcon,
-  PlugIcon, RadioIcon, RefreshCwIcon, RulerIcon, SendIcon, SlidersHorizontalIcon, SmileIcon, SquareTerminalIcon, StoreIcon, SunIcon, TagsIcon,
+  PlugIcon, RadioIcon, RefreshCwIcon, RulerIcon, SendIcon, SlidersHorizontalIcon, SmileIcon, SquareTerminalIcon, StoreIcon, SunIcon, SwatchBookIcon, TagsIcon,
   TicketIcon, TimerIcon, TypeIcon, Volume2Icon, WrenchIcon, ZapIcon, type LucideIcon,
 } from "lucide-react";
 import type { SettingsBlock } from "@/lib/settings-registry";
@@ -33,6 +33,7 @@ export const BLOCK_ICON: Record<SettingsBlock, LucideIcon> = {
   services: BoxesIcon,
   browser: GlobeIcon,
   theme: PaletteIcon,
+  codeTheme: SwatchBookIcon,
   glass: DropletsIcon,
   fonts: TypeIcon,
   spacing: RulerIcon,

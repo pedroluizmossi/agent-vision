@@ -78,10 +78,10 @@
         document.documentElement.style.setProperty("--av-main-bg", hex);
       }
     }
-    // Um tema da loja: as cores ficam guardadas à parte (`BOOT_THEME`, em `src/lib/package-themes.ts`), porque o app só as pede ao
+    // Um tema da loja ou um da pessoa: as cores ficam guardadas à parte (`BOOT_THEME`, em `src/lib/package-themes.ts`), porque o app só as pede ao
     // daemon depois de montar. Só números entram, pela mesma regra de `themeVars`.
     var theme = JSON.parse(localStorage.getItem("av.theme") || "null");
-    if (theme && theme.id === saved.preset && /^pkg:[a-z0-9-]+\/[a-z0-9-]+$/.test(theme.id)) {
+    if (theme && theme.id === saved.preset && /^(pkg:[a-z0-9-]+\/|my:)[a-z0-9-]+$/.test(theme.id)) {
       var colors = {
         background: "--ui-background",
         foreground: "--ui-foreground",

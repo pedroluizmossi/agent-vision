@@ -8,7 +8,7 @@ import { DetailOptions } from "../DetailOptions";
 import { createContext, use, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
-import { BellIcon, CheckIcon, DownloadIcon, StoreIcon } from "lucide-react";
+import { BellIcon, CheckIcon, StoreIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { DialogClose } from "@ui-sdk/react/dialog";
@@ -27,9 +27,10 @@ import { KeymapSettings } from "@/components/KeymapSettings";
 import { DndButton } from "@/components/DndButton";
 import { useAgents, usePresets } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
+import { MyThemes, StyleOffer } from "./MyThemes";
+import { CodeColors, TerminalColors } from "./PaletteChoice";
 import { APP_ICON } from "@/lib/app-icon";
 import { PackageArtContext, useAllMascots, useNeedArt } from "@/lib/package-art";
-import { exportTheme } from "@/lib/package-themes";
 import { isPackageItem } from "@/lib/package-id";
 import { localized } from "@/lib/packages";
 import { validateRootSearch, type StoreType } from "@/router-search";
@@ -37,7 +38,7 @@ import { notifyTest, requestSystemPermission, systemPermission, type SystemPermi
 import { coordinatorPreset } from "@/lib/delegate-form";
 import {
   ACCENTS, ACCENT_PLACES, CODE_FONTS, COMPANIONS, DEFAULT_COORDINATOR, DEFAULT_MAIN_SURFACE_COLOR, FIGURE_FONTS, MAIN_SURFACES, MASCOTS, MAX_FONT_NAME, PRESETS, TEXT_FONTS, TITLE_FONTS, UI_FONTS,
-  fontName, hexColor, isOneOf, surfaceTone, type AppIconChoice as AppIconChoiceId, type CompanionChoice, type Mascot, type MainSurface as MainSurfaceOption, type UserSettings,
+  fontName, hexColor, isOneOf, isPresetTheme, surfaceTone, type AppIconChoice as AppIconChoiceId, type CompanionChoice, type Mascot, type MainSurface as MainSurfaceOption, type UserSettings,
 } from "@/lib/user-settings";
 
 export type CustomProps = {
@@ -140,37 +141,49 @@ function Preset({ settings, update, label }: CustomProps) {
   const { t, i18n } = useTranslation();
   const themes = use(PackageArtContext).choices.theme;
   return (
-    <Field className="@container min-w-0">
-      <FieldLabel><Match text={label} /></FieldLabel>
-      <RadioGroup
-        value={settings.preset}
-        onValueChange={(v) => (isOneOf(PRESETS, v) || isPackageItem(v)) && update({ preset: v })}
-        className="flex flex-col gap-3"
-      >
-        {PRESET_GROUPS.map((group) => (
-          <div key={group.id} className="flex flex-col gap-1.5">
-            <span className="text-muted-fg text-xs font-medium">{t(`settings.presetGroup.${group.id}`)}</span>
-            <div className="grid grid-cols-2 gap-2 @md:grid-cols-3 @2xl:grid-cols-4">
-              {group.presets.map((preset) => (
-                <PresetCard key={preset} preset={preset} name={PRESET_LABEL[preset] ? t(PRESET_LABEL[preset]) : preset[0]!.toUpperCase() + preset.slice(1)} />
-              ))}
+    <div className="flex min-w-0 flex-col gap-2">
+      <Field className="@container min-w-0">
+        <FieldLabel><Match text={label} /></FieldLabel>
+        <RadioGroup
+          value={settings.preset}
+          onValueChange={(v) => isPresetTheme(v) && update({ preset: v })}
+          className="flex flex-col gap-3"
+        >
+          {PRESET_GROUPS.map((group) => (
+            <div key={group.id} className="flex flex-col gap-1.5">
+              <span className="text-muted-fg text-xs font-medium">{t(`settings.presetGroup.${group.id}`)}</span>
+              <div className="grid grid-cols-2 gap-2 @md:grid-cols-3 @2xl:grid-cols-4">
+                {group.presets.map((preset) => (
+                  <PresetCard key={preset} preset={preset} name={PRESET_LABEL[preset] ? t(PRESET_LABEL[preset]) : preset[0]!.toUpperCase() + preset.slice(1)} />
+                ))}
+              </div>
             </div>
-          </div>
-        ))}
-        {themes.length > 0 && (
-          <div className="flex flex-col gap-1.5">
-            <span className="text-muted-fg text-xs font-medium">{t("settings.presetGroup.store")}</span>
-            <div className="grid grid-cols-2 gap-2 @md:grid-cols-3 @2xl:grid-cols-4">
-              {themes.map(({ id, name }) => <PresetCard key={id} preset={id} name={localized(name, i18n.language)} />)}
+          ))}
+          {settings.myThemes.length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-muted-fg text-xs font-medium">{t("settings.presetGroup.mine")}</span>
+              <div className="grid grid-cols-2 gap-2 @md:grid-cols-3 @2xl:grid-cols-4">
+                {settings.myThemes.map(({ id, name }) => <PresetCard key={id} preset={id} name={name} />)}
+              </div>
             </div>
-          </div>
-        )}
-      </RadioGroup>
-      {use(LinksToStore) && <div className="mt-1 flex flex-wrap items-center gap-2">
+          )}
+          {themes.length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-muted-fg text-xs font-medium">{t("settings.presetGroup.store")}</span>
+              <div className="grid grid-cols-2 gap-2 @md:grid-cols-3 @2xl:grid-cols-4">
+                {themes.map(({ id, name }) => <PresetCard key={id} preset={id} name={localized(name, i18n.language)} />)}
+              </div>
+            </div>
+          )}
+        </RadioGroup>
+      </Field>
+      {/* Fora do campo: o editor de tema abre daqui, e os controles dele herdariam o rótulo. */}
+      {use(LinksToStore) && <div className="flex flex-wrap items-center gap-2">
         <StoreLink type="look" label={t("store.moreThemes")} />
-        <Button className="text-xs" title={t("store.exportThemeHint")} onClick={exportTheme}><DownloadIcon aria-hidden className="size-3.5" /> {t("store.exportTheme")}</Button>
+        <MyThemes settings={settings} update={update} />
       </div>}
-    </Field>
+      <StyleOffer settings={settings} update={update} />
+    </div>
   );
 }
 
@@ -346,6 +359,9 @@ const FONT_SETTINGS = {
 
 type FontSetting = keyof typeof FONT_SETTINGS;
 
+/** O nome de uma fonte, do jeito que a lista a mostra. */
+export const fontLabel = (font: AnyFont, t: (key: string) => string) => FONT_LABEL[font] ?? t(`settings.font.${font}`);
+
 function FontChoice({ settings, update, label, description, meta, setting }: CustomProps & { setting: FontSetting }) {
   const { role, fonts } = FONT_SETTINGS[setting];
   const { t } = useTranslation();
@@ -353,7 +369,7 @@ function FontChoice({ settings, update, label, description, meta, setting }: Cus
   const name = `${setting}Name` as const;
   const items = fonts.map((font) => ({
     value: font,
-    label: FONT_LABEL[font] ?? t(`settings.font.${font}`),
+    label: fontLabel(font, t),
   }));
 
   function sample(font: AnyFont) {
@@ -800,6 +816,8 @@ function Keymap({ settings, update }: CustomProps) {
 export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> = {
   detailLayout: DetailOptions,
   preset: Preset,
+  codeColors: CodeColors,
+  terminalColors: TerminalColors,
   glassBackdrop: GlassBackdrop,
   accent: Accent,
   accentPlaces: AccentPlaces,
