@@ -567,10 +567,14 @@ async fn protocolo_desconhecido_identidade_trocada_e_ligacao_substituida() {
     assert!(connected(&list));
     assert_eq!(list["machines"][0]["name"], "feita[31m à mão", "sem o caractere de controle");
 
-    let mut second = open(&invite, &token).await.unwrap();
-    second.send(hello(me, 1)).await.unwrap();
-    assert_eq!(next(&mut second).await.unwrap()["type"], "welcome");
-    assert_eq!(next_but_asks(&mut first).await.unwrap()["code"], "replaced");
+    // A primeira continua lendo: calada, num computador ocupado, ela cairia pelo prazo antes de ser substituída.
+    let (told, mut second) = tokio::join!(next_but_asks(&mut first), async {
+        let mut second = open(&invite, &token).await.unwrap();
+        second.send(hello(me, 1)).await.unwrap();
+        assert_eq!(next(&mut second).await.unwrap()["type"], "welcome");
+        second
+    });
+    assert_eq!(told.unwrap()["code"], "replaced");
     assert!(connected(&central.overview().await), "a nova continua");
 
     // Uma resposta que não é a esperada vira recusa, e não pânico nem dado cru.
