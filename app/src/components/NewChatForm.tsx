@@ -4,7 +4,7 @@ import { useScope, useEffectiveProjects } from "@/lib/workspaces";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
-import { NetworkIcon, ArrowUpRightIcon, UserRoundIcon } from "lucide-react";
+import { NetworkIcon, ArrowUpRightIcon } from "lucide-react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ComposerField } from "./ComposerField";
 import { AGENT_LABEL, api, type AgentKind, type AssistantLevel, type Autonomy, type Project, type Task } from "@/api";
@@ -26,6 +26,7 @@ import { forNewChat, useKnownCommands } from "@/lib/chat-commands";
 import { LineAccount } from "./AccountPicker";
 import { ComposerLine, LineAutonomy, LineSelect } from "./ComposerLine";
 import { SendButton, TurnOptionsButton, useAttachmentDraft, useHistoryKeys, useOpeningBot } from "./ComposerParts";
+import { PresetMenu } from "./PresetMenu";
 import { FolderNotice } from "./delegate/FolderNotice";
 import { AgentFace } from "./TaskFace";
 import { WorkplaceLine } from "./WorkplaceLine";
@@ -150,7 +151,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   const field = (name: string) => presetId ? `preset:${presetId}:${name}` : name;
   const [chosenAgent, setAgent] = useDraftState<AgentKind | null>(scope, field("agent"), null);
   const [chosenAccount, setAccount] = useDraftState<string | null>(scope, field("account"), null);
-  const [chosenAutonomy, setAutonomy] = useDraftState<Autonomy | null>(scope, field("autonomy"), null);
+  const [chosenAutonomy, setAutonomy] = useDraftState<Autonomy | null>(scope, "autonomy", null);
   const [options, setOptions] = useDraftState(scope, field("options"), NO_OPTIONS);
   const choice = useRunChoice({ cwd: folder?.path, presetId, agent: chosenAgent });
   const agent = chosenAgent ?? preset?.agent ?? choice?.agent ?? settings.agent;
@@ -167,7 +168,9 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
     setAgent(next);
     setAccount(null);
   };
-  const autonomy = chosenAutonomy ?? preset?.autonomy ?? project?.defaults?.autonomy ?? settings.autonomy;
+  // O agent salvo traz a própria autonomia; a escolhida aqui é a de "Sem preset".
+  const freeAutonomy = chosenAutonomy ?? project?.defaults?.autonomy ?? settings.autonomy;
+  const autonomy = preset?.autonomy ?? freeAutonomy;
   // Onde ela trabalha. `null`: o padrão do projeto da pasta, senão a preferência do app. A branch vale para a pasta em que foi escolhida.
   const [chosenIsolated, setIsolated] = useDraftState<boolean | null>(scope, field("isolated"), null);
   const [chosenBase, setBase] = useDraftState<{ path: string; branch: string | null } | null>(scope, field("base"), null);
@@ -298,7 +301,20 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
       setSending(false);
     }
   };
-  const missingPreset = presetId && !preset && !presets.isPending;
+  const missingPreset = !!presetId && !preset && !presets.isPending;
+  const pickPreset = allowPreset && (!!presets.data?.length || !!presetId);
+  const choosePreset = (next: string | null) => {
+    if (next === presetId) return;
+    // O diálogo de plugin usa estado local, sem as chaves do rascunho.
+    if (scope === undefined) {
+      setAgent(null);
+      setAccount(null);
+      setIsolated(null);
+      setBase(null);
+      setOptions(NO_OPTIONS);
+    }
+    setSelected(next);
+  };
   const shownError = missingPreset ? t("chat.presetMissing") : error ?? draft.error;
   const about: NewChatContext = { agent, agentOk, project: project ?? null, folder, assistant };
 
@@ -409,7 +425,8 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
           base={startBranch}
           onBaseChange={(branch) => setBase({ path: folder.path, branch })}
         />}
-        {!assistant && !coordinate && <LineAutonomy value={autonomy} onChange={setAutonomy} />}
+        {/* Com agents salvos, a autonomia fica no menu deles. */}
+        {!assistant && !coordinate && !pickPreset && !(allowPreset && presets.isPending) && <LineAutonomy value={autonomy} onChange={setAutonomy} />}
         {assistant && assistantLevel && <LineSelect
           label={t("assistant.level.label")}
           title={t("assistant.level.label")}
@@ -417,38 +434,19 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
           items={ASSISTANT_LEVELS.map((level) => ({ value: level, label: t(`assistant.level.${level}`) }))}
           onChange={(next) => setLevel(next as AssistantLevel)}
         />}
-        {allowPreset && (!!presets.data?.length || presetId) && (
-          <div className="ms-auto flex min-w-0 items-center border-s border-line ps-3">
-            <LineSelect
-              label={t("chat.preset")}
-              icon={<UserRoundIcon aria-hidden className="size-3.5" />}
-              value={presetId ?? "none"}
-              placeholder={t("chat.preset")}
-              title={preset?.description || t("chat.preset")}
-              tone={missingPreset ? "warning" : preset ? "changed" : undefined}
-              items={[
-                { value: "none", label: t("chat.noPreset") },
-                ...(presets.data ?? []).map((p) => ({
-                  value: p.id, label: p.name,
-                  detail: [AGENT_LABEL[p.agent], p.model, p.effort].filter(Boolean).join(" · "),
-                })),
-              ]}
-              onChange={(value) => {
-                if (value === (presetId ?? "none")) return;
-                // O diálogo de plugin usa estado local, sem as chaves do rascunho.
-                if (scope === undefined) {
-                  setAgent(null);
-                  setAccount(null);
-                  setAutonomy(null);
-                  setIsolated(null);
-                  setBase(null);
-                  setOptions(NO_OPTIONS);
-                }
-                setSelected(value === "none" ? null : value);
-              }}
-            />
-          </div>
-        )}
+        {pickPreset && <div className="ms-auto flex min-w-0 items-center border-s border-line ps-3">
+          <PresetMenu
+            presets={presets.data ?? []}
+            value={presetId}
+            missing={missingPreset}
+            autonomy={freeAutonomy}
+            onPreset={choosePreset}
+            onNone={(next) => {
+              choosePreset(null);
+              setAutonomy(next);
+            }}
+          />
+        </div>}
       </ComposerLine>
       {busy && <FolderNotice task={busy} onIsolate={git?.head ? () => setIsolated(true) : undefined} />}
       {assistant && assistantLevel && (

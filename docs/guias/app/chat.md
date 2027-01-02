@@ -41,7 +41,7 @@ Para revisar alterações em **Somente leitura**, cole o diff na mensagem. Nesse
 - **+ → Novo chat no painel** abre a conversa ao lado da tela atual, no [painel inferior](painel-inferior.md).
 
 O começo tem o campo, **Modelo e esforço** (com a CLI), a [conta do Claude Code](contas.md#com-que-conta-uma-tarefa-roda) quando há mais de uma, **Onde o chat roda** (a pasta) e a autonomia, com a padrão do projeto ou, sem ela, a
-das Configurações.
+das Configurações. Com agents salvos cadastrados, a autonomia se escolhe no menu de **Sem preset**, à direita.
 
 Num projeto com Git, **Onde o agent trabalha** fica ao lado da pasta e mostra a branch aberta nela:
 
@@ -55,7 +55,9 @@ já trabalha isolado, só a branch se escolhe.
 O agent, a conta e o modelo começam pelos padrões do projeto e pelos seus; o que você não mudar fica com eles. O primeiro envio cria o chat e abre a conversa (`#/chat/<id>`), na largura toda.
 
 Cada novo chat de pasta começa **Sem preset**, mesmo quando há um único agent salvo. Para usar um,
-abra **Sem preset** à direita, abaixo da mensagem, e escolha o nome dele. Se voltar a um rascunho
+abra o menu **Sem preset** à direita, abaixo da mensagem, e escolha o nome dele. Para conversar sem agent salvo, passe por
+**Sem preset** nesse menu e escolha a autonomia ao lado: **Total** ou **Somente leitura**. O agent salvo usa a
+autonomia dele, e por isso o menu não a mostra. Se voltar a um rascunho
 ainda sem enviar, a escolha continua nele.
 A conversa usa as instruções, ferramentas, permissões e opções de execução desse agent. Você pode trocar
 a CLI escolhendo um modelo no submenu dela em **Modelo e esforço**. O primeiro botão abaixo do campo

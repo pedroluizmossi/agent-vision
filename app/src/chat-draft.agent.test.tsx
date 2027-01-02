@@ -102,8 +102,8 @@ test("o agent salvo leva o papel e as permissões ao chat mesmo com outra CLI", 
   const submit = vi.spyOn(api, "submit").mockResolvedValue(created);
   const router = renderAt("/chat?project=p1");
   await write("Desenhe o chat");
-  fireEvent.click(await screen.findByRole("combobox", { name: "Agent salvo" }));
-  fireEvent.click(await screen.findByRole("option", { name: /Bleed Designer/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Agent salvo/ }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /Bleed Designer/ }));
   await waitFor(() => expect(choice).toHaveBeenCalledWith({ cwd: "/dev/app", presetId: "design", agent: null }));
   vi.spyOn(api, "models").mockResolvedValue([]);
   const cli = () => screen.getByRole("button", { name: /Modelo e esforço/ });
@@ -113,7 +113,7 @@ test("o agent salvo leva o papel e as permissões ao chat mesmo com outra CLI", 
   fireEvent.click(await screen.findByRole("menuitem", { name: "Padrão do agent" }));
   await leave(router);
   await go(router, "/chat");
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Agent salvo" }).textContent).toContain("Bleed Designer"));
+  await waitFor(() => expect(screen.getByRole("button", { name: /^Agent salvo/ }).textContent).toContain("Bleed Designer"));
   expect(cli().textContent).toContain("Codex");
   await send();
   await waitFor(() => expect(submit).toHaveBeenCalled());
@@ -127,11 +127,11 @@ test("o primeiro chat e o seguinte começam sem preset mesmo com um único agent
   vi.mocked(api.presets).mockResolvedValue([{ ...preset, id: "design", name: "Bleed Designer" }]);
   const submit = vi.spyOn(api, "submit").mockResolvedValue(created);
   const router = renderAt("/chat?project=p1");
-  const picker = () => screen.findByRole("combobox", { name: "Agent salvo" });
+  const picker = () => screen.findByRole("button", { name: /^Agent salvo/ });
   expect((await picker()).textContent).toContain("Sem preset");
   await write("Desenhe o chat");
   fireEvent.click(await picker());
-  fireEvent.click(await screen.findByRole("option", { name: /Bleed Designer/ }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /Bleed Designer/ }));
   await send();
   await waitFor(() => expect(router.state.location.pathname).toBe(`/chat/${created.id}`));
   expect(submit.mock.calls[0][0].preset_id).toBe("design");
@@ -143,29 +143,44 @@ test("o primeiro chat e o seguinte começam sem preset mesmo com um único agent
   expect(submit.mock.calls[1][0]).not.toHaveProperty("preset_id");
 });
 
-test("tirar o agent salvo restaura a autonomia anterior e envia sem preset", async () => {
-  vi.mocked(api.presets).mockResolvedValue([{ ...preset, name: "Leitor", autonomy: "read_only", isolated: true }]);
+test("a autonomia se escolhe em Sem preset, e com um agent salvo vale a dele, sem aparecer", async () => {
+  vi.mocked(api.presets).mockResolvedValue([{ ...preset, name: "Leitor", autonomy: "full", isolated: true }]);
   const submit = vi.spyOn(api, "submit").mockResolvedValue(created);
-  renderAt("/chat?project=p1");
+  const router = renderAt("/chat?project=p1");
   await write("Leia o projeto");
-  const select = await screen.findByRole("combobox", { name: "Agent salvo" });
+  const picker = await screen.findByRole("button", { name: "Agent salvo: Sem preset · Total" });
   const form = within(screen.getByRole("form", { name: "Novo chat" }));
   expect(form.queryByRole("combobox", { name: "Quem responde" })).toBeNull();
+  expect(form.queryByRole("combobox", { name: "Permissões da mensagem" })).toBeNull();
   const model = form.getByRole("button", { name: /Modelo e esforço/ });
-  expect(model.compareDocumentPosition(form.getAllByRole("combobox")[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(form.getAllByRole("combobox").at(-1)).toBe(select);
-  const permissions = () => screen.getByRole("combobox", { name: "Permissões da mensagem" }).textContent;
-  const initial = permissions();
-  fireEvent.click(select);
-  fireEvent.click(await screen.findByRole("option", { name: /Leitor/ }));
-  expect(permissions()).not.toBe(initial);
-  fireEvent.click(select);
-  fireEvent.click(await screen.findByRole("option", { name: "Sem preset" }));
-  expect(permissions()).toBe(initial);
+  expect(model.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(picker);
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Sem preset/ }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /Somente leitura/ }));
+  await waitFor(() => expect(picker.getAttribute("aria-label")).toBe("Agent salvo: Sem preset · Somente leitura"));
+  fireEvent.click(picker);
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /Leitor/ }));
+  await waitFor(() => expect(picker.getAttribute("aria-label")).toBe("Agent salvo: Leitor"));
   await send();
-  await waitFor(() => expect(submit).toHaveBeenCalled());
-  expect(submit.mock.calls[0][0].preset_id).toBeUndefined();
-  expect(submit.mock.calls[0][0].isolated).toBeUndefined();
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+  expect(submit.mock.calls[0][0]).toMatchObject({ preset_id: "pa", autonomy: "full" });
+
+  // O envio limpou o rascunho: o próximo volta ao padrão, e Sem preset leva a autonomia escolhida.
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/chat/${created.id}`));
+  await go(router, "/chat?project=p1");
+  await write("Leia de novo");
+  const again = await screen.findByRole("button", { name: "Agent salvo: Sem preset · Total" });
+  fireEvent.click(again);
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /Leitor/ }));
+  await waitFor(() => expect(again.textContent).toContain("Leitor"));
+  fireEvent.click(again);
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Sem preset/ }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /Somente leitura/ }));
+  await send();
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+  expect(submit.mock.calls[1][0]).toMatchObject({ autonomy: "read_only" });
+  expect(submit.mock.calls[1][0].preset_id).toBeUndefined();
+  expect(submit.mock.calls[1][0].isolated).toBeUndefined();
 });
 
 test("o atalho de TODOs fica depois das sugestões e fora do cabeçalho", async () => {
