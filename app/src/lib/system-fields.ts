@@ -66,6 +66,7 @@ export const SYSTEM_FIELDS: readonly SystemField[] = [
   f("daemon", "address", "address", "AV_ADDR", { keywords: "porta port" }),
   f("daemon", "machinesAddr", "machinesAddr", "AV_MACHINES_ADDR", { keywords: "máquinas machines computador rede remoto remote porta port", doc: "guias/outras-maquinas.md" }),
   f("daemon", "remoteCache", "remoteCache", "AV_REMOTE_CACHE_MB", { keywords: "máquinas machines conversas conversations espaço space limite limit", doc: "guias/outras-maquinas.md#com-a-máquina-fora-do-ar" }),
+  f("daemon", "remoteCode", "remoteCode", "AV_REMOTE_CODE_MB", { keywords: "máquinas machines commits workflow pacote pack limite limit", doc: "guias/outras-maquinas.md#trocar-commits" }),
   f("daemon", "version", "version"),
   f("daemon", "process", "process", undefined, { keywords: "pid executável executable" }),
   f("daemon", "lifecycle", "lifecycle", undefined, { keywords: "embutido embedded" }),

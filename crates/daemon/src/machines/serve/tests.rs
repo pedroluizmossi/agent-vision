@@ -92,6 +92,7 @@ impl Scene {
             retry_secret: Duration::from_millis(100),
             poll: Duration::from_secs(30),
             host: Some(Host::Known("m".into())),
+            desk: Default::default(),
         };
         let config = Config { db_path: db.clone(), machines_tuning: tuning, ..Config::for_tests() };
         let machines = Machines::new(mgr.clone(), Arc::new(Vault::system(&db)), &config);

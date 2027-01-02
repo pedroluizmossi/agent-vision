@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use av_core::questions::{AgentQuestion, QuestionInput};
@@ -19,6 +19,8 @@ use uuid::Uuid;
 
 use crate::Config;
 use crate::machines::tests::{Node, any, db_in, tuning};
+
+mod code;
 
 /// `espera` segura o turno até o arquivo `go`, e `escreve` cria um arquivo na pasta. `prompts` ganha uma linha por turno aberto.
 const CLI: &str = r#"case " $* " in *" --safe-mode "*) exit 1 ;; esac
@@ -36,31 +38,77 @@ struct Wire {
     /// O que a máquina diz se perde.
     deaf: Arc<AtomicBool>,
     cut: Arc<Notify>,
+    to_machine: Gauge,
+    to_central: Gauge,
+}
+
+/// Os bytes que passaram num sentido, e quantos podem passar até ele emperrar.
+#[derive(Clone)]
+struct Gauge {
+    passed: Arc<AtomicU64>,
+    limit: Arc<AtomicU64>,
+}
+
+impl Default for Gauge {
+    fn default() -> Self {
+        Self { passed: Arc::default(), limit: Arc::new(AtomicU64::new(u64::MAX)) }
+    }
+}
+
+impl Gauge {
+    /// Emperra depois de mais `bytes`.
+    fn stall_after(&self, bytes: u64) {
+        self.limit.store(self.passed.load(Ordering::SeqCst) + bytes, Ordering::SeqCst);
+    }
+
+    fn free(&self) {
+        self.limit.store(u64::MAX, Ordering::SeqCst);
+    }
+
+    fn passed(&self) -> u64 {
+        self.passed.load(Ordering::SeqCst)
+    }
+
+    async fn stalled(&self) {
+        for _ in 0..1000 {
+            if self.passed() >= self.limit.load(Ordering::SeqCst) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("o fio não emperrou: {}", self.passed());
+    }
+
+    /// Até o fim da conexão, ou para sempre se emperrar.
+    async fn pass(&self, mut from: impl AsyncReadExt + Unpin, mut to: impl AsyncWriteExt + Unpin, deaf: &AtomicBool) {
+        let mut buffer = vec![0; 16 * 1024];
+        while let Ok(n @ 1..) = from.read(&mut buffer).await {
+            if self.passed.fetch_add(n as u64, Ordering::SeqCst) + n as u64 >= self.limit.load(Ordering::SeqCst) {
+                return std::future::pending().await;
+            }
+            if !deaf.load(Ordering::SeqCst) && to.write_all(&buffer[..n]).await.is_err() {
+                return;
+            }
+        }
+    }
 }
 
 impl Wire {
     async fn to(central: SocketAddr) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let wire = Self { addr: listener.local_addr().unwrap(), deaf: Arc::default(), cut: Arc::default() };
-        let (deaf, cut) = (wire.deaf.clone(), wire.cut.clone());
+        let wire = Self { addr: listener.local_addr().unwrap(), deaf: Arc::default(), cut: Arc::default(), to_machine: Gauge::default(), to_central: Gauge::default() };
+        let (deaf, cut, down, up) = (wire.deaf.clone(), wire.cut.clone(), wire.to_machine.clone(), wire.to_central.clone());
         tokio::spawn(async move {
             while let Ok((machine, _)) = listener.accept().await {
-                let (deaf, cut) = (deaf.clone(), cut.clone());
+                let (deaf, cut, down, up) = (deaf.clone(), cut.clone(), down.clone(), up.clone());
                 tokio::spawn(async move {
                     let Ok(central) = TcpStream::connect(central).await else { return };
-                    let ((mut from_machine, mut to_machine), (mut from_central, mut to_central)) = (machine.into_split(), central.into_split());
-                    let said = async {
-                        let mut buffer = vec![0; 16 * 1024];
-                        while let Ok(n @ 1..) = from_machine.read(&mut buffer).await {
-                            if !deaf.load(Ordering::SeqCst) && to_central.write_all(&buffer[..n]).await.is_err() {
-                                break;
-                            }
-                        }
-                    };
+                    let ((from_machine, to_machine), (from_central, to_central)) = (machine.into_split(), central.into_split());
+                    let heard = AtomicBool::new(false);
                     tokio::select! {
                         _ = cut.notified() => {}
-                        _ = said => {}
-                        _ = tokio::io::copy(&mut from_central, &mut to_machine) => {}
+                        _ = up.pass(from_machine, to_central, &deaf) => {}
+                        _ = down.pass(from_central, to_machine, &heard) => {}
                     }
                 });
             }
@@ -145,6 +193,11 @@ async fn start_machine(dir: &std::path::Path) -> Node {
 
 /// Dois daemons ligados, com um projeto git cadastrado na máquina e ainda fechado.
 async fn pair() -> (Pair, Node, Node) {
+    pair_with(|config| config).await
+}
+
+/// Como [`pair`], com a configuração do central mudada por `change`.
+async fn pair_with(change: impl FnOnce(Config) -> Config) -> (Pair, Node, Node) {
     let dir = tempfile::tempdir().unwrap();
     for name in ["central", "machine", "projeto"] {
         std::fs::create_dir(dir.path().join(name)).unwrap();
@@ -157,7 +210,8 @@ async fn pair() -> (Pair, Node, Node) {
     }
     av_fake_cli::sh(&dir.path().join("claude"), &format!("ctl=\"{}\"\n{CLI}", av_fake_cli::sh_path(dir.path())));
 
-    let central = Node::start(&dir.path().join("central"), "a", any()).await;
+    let config = Config { db_path: db_in(&dir.path().join("central")), machines_addr: any(), machines_tuning: tuning("a"), ..Config::for_tests() };
+    let central = Node::start_config(change(config)).await;
     let addr = central.machines_addr().await;
     let wire = Wire::to(addr).await;
     let machine = start_machine(dir.path()).await;

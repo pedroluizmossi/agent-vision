@@ -856,6 +856,8 @@ export interface SystemInfo {
   machines_addr?: string | null;
   /** Teto da cópia das conversas de outras máquinas, em MB (`AV_REMOTE_CACHE_MB`); 0: sem limite. */
   remote_cache_mb?: number;
+  /** O maior pacote de commits trocado com outra máquina, em MB (`AV_REMOTE_CODE_MB`); 0: sem limite. */
+  remote_code_mb?: number;
   /** Servidores de onde tokens com escopo podem clonar (`AV_CLONE_HOSTS`). */
   clone_hosts?: string[];
   /** Pasta dos plugins (`AV_PLUGINS_DIR` ou `plugins` ao lado do banco). */
