@@ -305,6 +305,16 @@ fn merge_e_descarte_mostram_commit_e_branch() {
     assert!(m.contains("(commit 01234567)") && m.contains("branch av/00000000 removidas"), "{m}");
     let d = strip(&discarded(&t));
     assert!(d.contains("descartada; branch av/00000000 apagada"), "{d}");
+
+    // A pasta ou a branch que não saiu fica para o daemon: a CLI não pode dizer que já foi.
+    t.worktree.as_mut().unwrap().cleanup_pending = true;
+    let m = strip(&merged(&t));
+    assert!(m.contains("mesclado no projeto (commit 01234567); a remoção da worktree e da branch av/00000000 ficou pendente"), "{m}");
+    let d = strip(&discarded(&t));
+    assert!(d.contains("descartada; a remoção da pasta e da branch av/00000000 ficou pendente"), "{d}");
+    for text in [m, d] {
+        assert!(text.ends_with("o daemon tenta de novo") && !text.contains("removidas") && !text.contains("apagada"), "{text}");
+    }
 }
 
 #[test]

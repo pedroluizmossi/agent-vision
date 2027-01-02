@@ -322,22 +322,25 @@ pub fn merged(t: &Task) -> String {
         .and_then(|w| w.commit.as_deref())
         .map(|c| &c[..c.len().min(8)])
         .unwrap_or("?");
-    format!(
-        "{} trabalho de {} mesclado no projeto (commit {commit}); worktree e branch {} removidas",
-        "✔".green(),
-        short(t.id).bold(),
-        wt.map_or("-", |w| w.branch.as_str()),
-    )
+    let branch = wt.map_or("-", |w| w.branch.as_str());
+    let cleanup = if wt.is_some_and(|w| w.cleanup_pending) {
+        format!("a remoção da worktree e da branch {branch} ficou pendente, e o daemon tenta de novo")
+    } else {
+        format!("worktree e branch {branch} removidas")
+    };
+    format!("{} trabalho de {} mesclado no projeto (commit {commit}); {cleanup}", "✔".green(), short(t.id).bold())
 }
 
 /// Resultado de `av discard`.
 pub fn discarded(t: &Task) -> String {
-    format!(
-        "{} worktree de {} descartada; branch {} apagada",
-        "✔".yellow(),
-        short(t.id).bold(),
-        t.worktree.as_ref().map_or("-", |w| w.branch.as_str()),
-    )
+    let wt = t.worktree.as_ref();
+    let branch = wt.map_or("-", |w| w.branch.as_str());
+    let cleanup = if wt.is_some_and(|w| w.cleanup_pending) {
+        format!("a remoção da pasta e da branch {branch} ficou pendente, e o daemon tenta de novo")
+    } else {
+        format!("branch {branch} apagada")
+    };
+    format!("{} worktree de {} descartada; {cleanup}", "✔".yellow(), short(t.id).bold())
 }
 
 /// Resumo de `av prune`.
