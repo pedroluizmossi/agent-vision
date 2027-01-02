@@ -221,6 +221,13 @@ test("a espera aparece com o motivo, e a máquina fora do ar, desde quando", asy
   expect(page.queryByText(/velho/)).toBeNull();
 });
 
+test("o aviso do passo fica à vista, com ele rodando e depois", async () => {
+  const notice = "o projeto tem mudanças sem commit, que não foram para a outra máquina";
+  fakeDaemon(runRoutes(() => detail([step("api", { remote: remote({ notice }) }), step("tela", { status: "succeeded", remote: remote({ phase: "done", notice }) })]), []));
+  const { page } = await openRun();
+  expect(await page.findAllByText(`Aviso: ${notice}`)).toHaveLength(2);
+});
+
 const question = { number: 2, text: "Qual banco?", options: ["Postgres", "SQLite"], state: "open", created_at: ts } as never;
 
 test("a pergunta de lá se responde na execução, pela ação da máquina, e conta no Aguardando você uma vez só", async () => {
@@ -358,4 +365,30 @@ test("na lateral, ela fica na linha da execução, como as outras tarefas do wor
   expect(list.queryByText(/Fazer a API/)).toBeNull();
   fireEvent.click(list.getByRole("option", { name: /^Mostrar 2 tarefas da execução/ }));
   expect(await list.findByText("Fazer a API")).toBeTruthy();
+});
+
+test("o menu dela não oferece o que o daemon recusa, e o de um passo daqui continua igual", async () => {
+  const meta = { ...kept().meta, "workflow-run.remote": REMOTE };
+  const here = kept({ id: OTHER, title: "Partes: Fazer a tela", session_id: "s" });
+  fakeDaemon(keptRoutes(kept({ meta }), () => detail([]), { "GET /tasks": ({ path }: { path: string }) => (path.includes("chat=true") ? [] : [kept({ meta }), here]) }));
+  open("/usage");
+  const list = within(await screen.findByRole("listbox", { name: "Tarefas — site" }));
+  fireEvent.click(await list.findByRole("option", { name: /^Mostrar 2 tarefas da execução/ }));
+  const menu = async (title: string) => {
+    fireEvent.contextMenu(await list.findByText(title));
+    await screen.findByRole("menuitem", { name: /Fixar no topo/ });
+    const items = screen.getAllByRole("menuitem").map((item) => item.textContent ?? "");
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
+    return items;
+  };
+  const refused = [/Continuar em tarefa nova/, /Reenviar/, /terminal/i];
+  const there = await menu("Fazer a API");
+  const local = await menu("Fazer a tela");
+  for (const name of refused) {
+    expect(there.filter((item) => name.test(item))).toEqual([]);
+    expect(local.some((item) => name.test(item))).toBe(true);
+  }
+  // Revisar e apagar continuam: o trabalho é daqui.
+  expect(there.some((item) => /Revisar/.test(item)) && there.some((item) => /Apagar|Excluir/.test(item))).toBe(true);
 });

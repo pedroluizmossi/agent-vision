@@ -628,7 +628,7 @@ ligada. Os ids são UUIDs gerados pelo cliente: repetir um pedido com o mesmo id
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/remote-tasks` | As tarefas mandadas a outras máquinas (`RemoteTask`), das mais novas para as mais antigas. `delivery` é a entrega: `waiting`, `sent`, `accepted`, `rejected`, `unsure` ou `cancelled`. `task` é a cópia da tarefa, `pending` são as ações que a máquina ainda não confirmou, `online` diz se a ligação está de pé e `detached`, que só dá para ler. |
+| GET | `/api/remote-tasks` | As tarefas mandadas a outras máquinas (`RemoteTask`), das mais novas para as mais antigas. `delivery` é a entrega: `waiting`, `sent`, `accepted`, `rejected`, `unsure` ou `cancelled`. `task` é a cópia da tarefa, `pending` são as ações que a máquina ainda não confirmou, `online` diz se a ligação está de pé e `detached`, que só dá para ler. `workflow` (`{run, step}`) só vem na tarefa de um [passo de workflow](workflows.md#passo-em-outra-máquina). |
 | POST | `/api/remote-tasks` | `{id, machine_id, spec}` grava o pedido (`201`; `200` se o mesmo já existia). `400` com `invalid` para um prompt vazio ou de mais de 384 KiB em JSON; `404` com `machine_not_found`; `409` com `conflict` se o id já tem outro corpo. |
 | GET | `/api/remote-tasks/{id}` | Uma tarefa. `404` com `remote_task_not_found`, como nas outras rotas daqui. |
 | DELETE | `/api/remote-tasks/{id}` | Pede à máquina para apagar a tarefa, e a cópia sai com a confirmação dela (`204`). Com a máquina ligada, espera a confirmação por até 10 s; fora do ar, a exclusão fica em `pending`. `409` com `machine_refused` se ela recusou. Com `?force=true`, a máquina removida ou o pedido que não chegou a ela, apaga só a cópia. |

@@ -13,6 +13,11 @@ export const OPEN_RUNS = { open: true };
 export const WORKFLOW_RUN_META = "workflow-run.id";
 export const WORKFLOW_NAME_META = "workflow-run.name";
 export const WORKFLOW_STEP_META = "workflow-run.step";
+/** Só na tarefa que guarda o trabalho de um passo feito em outra máquina (ADR 0128). */
+const WORKFLOW_REMOTE_META = "workflow-run.remote";
+
+/** A conversa é em outra máquina: o daemon recusa mensagem, reenvio, continuação, bifurcação e terminal. */
+export const keepsWork = (task: { meta?: Record<string, string> }) => !!task.meta?.[WORKFLOW_REMOTE_META];
 
 export const workflowTitle = (w: Pick<WorkflowInfo, "name" | "title">) => w.title?.trim() || w.name;
 export const runTitle = (run: Pick<WorkflowRun, "workflow" | "title">) => run.title?.trim() || run.workflow;

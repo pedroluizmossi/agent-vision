@@ -51,6 +51,7 @@ export function RemoteStep({ step, remote, name, there }: { step: WorkflowStepRu
         <Notice>{t(machine.last_seen_at ? "workflows.remote.offline" : "workflows.remote.never", { machine: remote.machine_name, since: machine.last_seen_at && dateTimeShort(machine.last_seen_at) })}</Notice>
       )}
       {needed && remote.waiting && <p className="text-muted-fg wrap-anywhere">{t("workflows.remote.waiting", { reason: remote.waiting })}</p>}
+      {remote.notice && <p className="text-muted-fg wrap-anywhere">{t("workflows.remote.notice", { notice: remote.notice })}</p>}
       {running && there?.delivery === "unsure" && (
         <p className="text-waiting flex flex-wrap items-center gap-x-2">
           {t("workflows.remote.unsure", { machine: remote.machine_name })}

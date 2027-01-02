@@ -167,7 +167,7 @@ passo escreve, acesso completo. O `agent`, o `model` e o `preset` precisam exist
 correndo. O `timeout` do passo só conta o tempo em que a máquina confirmou que o agent trabalhava.
 
 O código vai e volta em commits, com o mesmo SHA ([como a worktree funciona](../conceitos/worktrees.md#passos-em-outra-máquina)). O passo só
-acaba quando o trabalho está aqui. Não vão junto as mudanças sem commit do projeto, os arquivos ignorados pelo git, as `skills` nem os anexos
+acaba quando o trabalho está aqui. Se um passo só de leitura sai da pasta do projeto com mudanças sem commit, a linha dele avisa. Não vão junto as mudanças sem commit do projeto, os arquivos ignorados pelo git, as `skills` nem os anexos
 do pedido. Um passo que escreve não aceita `worktree: false`.
 
 A revisão do `review` roda neste computador, sobre os commits que chegaram. O pedido de correção volta à mesma conversa na máquina.

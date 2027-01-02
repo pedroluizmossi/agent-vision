@@ -21,6 +21,7 @@ use crate::Config;
 use crate::machines::tests::{Node, any, db_in, tuning};
 
 mod code;
+mod workflow;
 
 /// `espera` segura o turno até o arquivo `go`, e `escreve` cria um arquivo na pasta. `prompts` ganha uma linha por turno aberto.
 const CLI: &str = r#"case " $* " in *" --safe-mode "*) exit 1 ;; esac
@@ -119,6 +120,19 @@ impl Wire {
     /// Daqui até [`Self::heal`], a máquina recebe e faz os pedidos, e as respostas não chegam.
     fn lose_answers(&self) {
         self.deaf.store(true, Ordering::SeqCst);
+    }
+
+    /// Cai, e nenhuma ligação nova passa até [`Self::on`].
+    fn off(&self) {
+        self.to_machine.stall_after(0);
+        self.to_central.stall_after(0);
+        self.cut.notify_waiters();
+    }
+
+    fn on(&self) {
+        self.to_machine.free();
+        self.to_central.free();
+        self.heal();
     }
 
     /// Cai e volta.
