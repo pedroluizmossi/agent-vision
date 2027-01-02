@@ -83,7 +83,7 @@ O diálogo abre curto: projeto, **Modo**, instruções e anexos. O modo preenche
 ## Modelo e esforço
 
 - As sugestões de modelo vêm da CLI selecionada, e o campo mostra o nome amigável do modelo (o ID
-  aparece logo abaixo). No Oh My Pi, elas incluem o provedor (`provedor/modelo`).
+  aparece logo abaixo). No Oh My Pi, elas incluem o provedor (`provedor/modelo`), e cada modelo leva o ícone da empresa que o faz, também no menu da conversa; sem uma empresa conhecida, fica uma bolinha.
 - Você também pode digitar um ID manualmente ou deixar o campo vazio para usar o padrão da CLI.
 - O **Esforço** lista os níveis de raciocínio que o modelo aceita, segundo a própria CLI. Ele vai para:
 

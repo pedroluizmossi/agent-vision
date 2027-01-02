@@ -26,7 +26,8 @@ import { visibleModels } from "@/lib/model-visibility";
 import { resolveModel } from "@/lib/model-variants";
 import { modelBrand, providerBrand } from "@/lib/brands";
 import { useUserSettings } from "@/lib/settings-context";
-import { BrandDot } from "./StatusBadge";
+import { modelMaker, providerMaker } from "@/lib/model-makers";
+import { MakerIcon } from "./MakerIcon";
 
 /**
  * Modelo e esforço de um agent, com o catálogo da CLI: o Combobox guarda o id e mostra o nome
@@ -149,7 +150,7 @@ export function ModelFields({
                         data-brand={providerBrand(group.provider)}
                         className="text-brand flex items-center gap-1.5 text-xs font-semibold"
                       >
-                        <BrandDot brand={providerBrand(group.provider)} />
+                        <MakerIcon maker={providerMaker(group.provider)} brand={providerBrand(group.provider)} />
                         {group.provider}
                       </ComboboxGroupLabel>
                     )}
@@ -245,7 +246,7 @@ function ModelOption({ agent, model: m, benchmark }: { agent: AgentKind; model: 
       className="flex flex-col items-start gap-0.5"
     >
       <span className="flex w-full items-center gap-2">
-        <BrandDot brand={modelBrand(agent, m.id, m.provider)} />
+        <MakerIcon maker={modelMaker(agent, m.id)} brand={modelBrand(agent, m.id, m.provider)} />
         <span className="min-w-0 truncate font-medium">{m.name}</span>
         {m.default && <span className="text-muted-fg shrink-0 text-xs">{t("delegate.defaultBadge")}</span>}
       </span>

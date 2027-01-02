@@ -322,6 +322,8 @@ test("com vários providers, cada um é um submenu e o botão diz de qual é o m
     model("anthropic", "claude-haiku-4-5", "Claude Haiku 4.5"),
     model("anthropic", "claude-haiku-4-5-20251001", "Claude Haiku 4.5"),
     model("opencode-go", "glm", "GLM"),
+    model("opencode-go", "kimi-k3", "Kimi K3"),
+    model("opencode-go", "iceman", "Iceman"),
   ]);
   const region = await openPanel();
   fireEvent.click(within(region).getByRole("button", { name: "Novo chat" }));
@@ -339,6 +341,10 @@ test("com vários providers, cada um é um submenu e o botão diz de qual é o m
   fireEvent.click(within(form).getByRole("button", { name: /Modelo e esforço/ }));
   expect(await screen.findByRole("menuitem", { name: /anthropic.*Claude Haiku 4\.5/ })).toBeTruthy();
   fireEvent.click(screen.getByRole("menuitem", { name: "opencode-go" }));
+  // O provedor revende modelos de várias empresas: cada um leva o ícone da sua, e o desconhecido, a bolinha.
+  const maker = (name: string) => screen.getByRole("menuitemradio", { name }).querySelector("[data-maker]")?.getAttribute("data-maker");
+  await screen.findByRole("menuitemradio", { name: "GLM" });
+  expect([maker("GLM"), maker("Kimi K3"), maker("Iceman")]).toEqual(["zai", "moonshot", undefined]);
   fireEvent.click(await screen.findByRole("menuitemradio", { name: "GLM" }));
   expect(await within(form).findByRole("button", { name: "Modelo e esforço (alterados): Oh My Pi · GLM (opencode-go)" })).toBeTruthy();
 });

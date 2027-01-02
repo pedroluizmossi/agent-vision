@@ -20,7 +20,8 @@ import {
 } from "@ui-sdk/react/menu";
 import { AGENT_LABEL, type AgentKind, type Attachment, type Bot, type Autonomy, type ModelInfo, type Task } from "@/api";
 import { attachableFiles, isImage, MAX_ATTACHMENT_BYTES, useObjectUrl } from "@/lib/attachments";
-import { providerBrand } from "@/lib/brands";
+import { modelBrand, providerBrand } from "@/lib/brands";
+import { modelMaker, providerMaker } from "@/lib/model-makers";
 import { cx } from "@/lib/cx";
 import { useBots, useModels, usePrefetchModels, useRunBot } from "@/lib/daemon";
 import { useDraftState } from "@/lib/drafts";
@@ -31,7 +32,7 @@ import { groupByProvider, modelDetail } from "@/lib/model-groups";
 import { visibleModels } from "@/lib/model-visibility";
 import { resolveModel } from "@/lib/model-variants";
 import { changedOptions, effortChoices, type TurnOptions } from "@/lib/task-chat";
-import { BrandDot } from "./StatusBadge";
+import { MakerIcon } from "./MakerIcon";
 import type { ContextDraft } from "./ContextChips";
 import { ContextPicker } from "./ContextPicker";
 import { AgentFace } from "./TaskFace";
@@ -593,7 +594,7 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
             list={(items) => items.map((m) => (
               <MenuRadioItem key={m.id} value={m.id}>
                 <MenuItemIndicator />
-                <ModelName model={m} siblings={items} />
+                <ModelName agent={agent} model={m} siblings={items} />
               </MenuRadioItem>
             ))}
             group={(items) => (
@@ -673,7 +674,7 @@ function ModelGroups({ models, chosen, list, group = (items) => items }: {
       <MenuSub key={provider}>
         <MenuSubTrigger>
           <span className="flex min-w-0 flex-1 items-center gap-1.5">
-            <BrandDot brand={providerBrand(provider)} />
+            <MakerIcon maker={providerMaker(provider)} brand={providerBrand(provider)} />
             {provider}
           </span>
           {current && <span className="text-muted-fg max-w-40 truncate text-xs">{current.name}</span>}
@@ -685,12 +686,18 @@ function ModelGroups({ models, chosen, list, group = (items) => items }: {
   });
 }
 
-function ModelName({ model, siblings }: { model: ModelInfo; siblings: ModelInfo[] }) {
+/** O nome do modelo, com o ícone da empresa quando a lista mistura mais de uma. */
+function ModelName({ agent, model, siblings }: { agent: AgentKind | null; model: ModelInfo; siblings: ModelInfo[] }) {
   const detail = modelDetail(siblings, model);
+  const maker = agent && modelMaker(agent, model.id);
+  const mixed = agent != null && siblings.some((m) => modelMaker(agent, m.id) !== maker);
   return (
-    <span className="flex flex-col">
-      {model.name}
-      {detail && <span className="text-muted-fg text-xs">{detail}</span>}
+    <span className="flex min-w-0 items-center gap-2">
+      {mixed && <MakerIcon maker={maker} brand={modelBrand(agent, model.id, model.provider)} />}
+      <span className="flex min-w-0 flex-col">
+        {model.name}
+        {detail && <span className="text-muted-fg text-xs">{detail}</span>}
+      </span>
     </span>
   );
 }
@@ -720,7 +727,7 @@ function AgentModels({ agent, load, onChoose }: { agent: AgentKind; load: boolea
           models={visibleModels(known)}
           list={(items) => items.map((m) => (
             <MenuItem key={m.id} value={`${agent}:${m.id}`} onSelect={() => onChoose(m.id, known)}>
-              <ModelName model={m} siblings={items} />
+              <ModelName agent={agent} model={m} siblings={items} />
             </MenuItem>
           ))}
         />
