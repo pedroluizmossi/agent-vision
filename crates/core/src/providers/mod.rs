@@ -22,6 +22,7 @@ use crate::git_remote::{Login, Source};
 use crate::integrations::{IntegrationError, ProjectRef, ProviderId};
 
 pub mod code;
+pub mod context;
 pub mod pulls;
 pub mod review;
 pub mod rules;
@@ -55,6 +56,8 @@ pub enum Capability {
     Speech,
     /// `review/check`: o que há de errado no diff de uma tarefa.
     ReviewChecks,
+    /// `context/list` e `context/get`: itens para o `@` da conversa.
+    ContextItems,
 }
 
 /// O ícone dos itens de uma fonte. Um conjunto fechado: o app desenha, o plugin só escolhe.

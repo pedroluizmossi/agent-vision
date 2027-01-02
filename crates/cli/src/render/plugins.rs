@@ -102,6 +102,7 @@ fn capability_text(name: &str) -> &str {
         "account" => "teste de conexão",
         "models" => "benchmarks e preços de modelos",
         "speech" => "reconhecimento de fala",
+        "context_items" => "itens para o `@` da conversa",
         "review_checks" => "conferência das mudanças de uma tarefa, que recebe o diff",
         other => other,
     }

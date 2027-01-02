@@ -73,6 +73,7 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 - `chat_commands/` + `manager/chat_commands.rs` e `chat_commands.rs` do daemon (ADR 0125): os comandos da conversa (`/av:fix`). **Um comando é um workflow**,
   e só o usuário o roda. A execução trabalha na worktree da conversa (`WorkflowRun::base`), que para os passos é a pasta do projeto.
 - `providers/review.rs` + `manager/review_checks.rs` (ADR 0125): os achados de plugins no diff. **Informam, e não travam o merge.**
+- `providers/context.rs` + `manager/context_items.rs` (ADR 0128): os itens de plugins no `@`. O texto de toda referência é montado em `project_context.rs` do daemon, como dado.
 - `manager/bots.rs` (ADR 0034): bots genéricos. **A execução de um bot é uma tarefa comum** (`bot_run`, com `meta`
   `bot.*`); com a autonomia do preset. **Nenhum evento dispara pelo passado**
   (a primeira volta só registra), execução de bot nunca dispara `task_failed`, o CI que falha seguido no mesmo PR para o gatilho (ADR 0107), e há teto por hora por bot

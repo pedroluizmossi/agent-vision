@@ -348,3 +348,32 @@ async fn a_revisao_ve_o_que_ja_foi_para_um_commit_e_nao_abre_sem_mudanca() {
     assert!(why.to_string().contains("não há mudanças"), "{why}");
     assert!(s.logged(clean.id).is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_arroba_le_itens_de_plugin_e_o_pull_request_com_a_descricao() {
+    use av_core::integrations::ProviderId;
+    use av_core::providers::{Capability, ProviderInfo, UrlRules};
+    let s = Scene::new();
+    git2::Repository::open(s.folder()).unwrap().remote("origin", "https://github.com/ana/app.git").unwrap();
+    let notes = ProviderInfo {
+        id: "notas".parse().unwrap(), plugin: "notas".into(), label: "Notas".into(), capabilities: vec![Capability::ContextItems], enabled: true,
+        official: false, auto_pulls: false, cli: None, work_items: Default::default(), pulls: Default::default(), models: Default::default(),
+        speech: Default::default(), rules: UrlRules::default(),
+    };
+    let fake = provider::Fake::with(vec![notes]);
+    s.mgr.providers().set_host(std::sync::Arc::new(fake.clone()));
+    let notes: ProviderId = "notas".parse().unwrap();
+    fake.respond("context/list", json!({ "items": [{ "id": "p/1", "title": "Decisão", "detail": "Time" }, { "id": "" }] }));
+    let items = s.mgr.context_items(s.project, &notes, " login ").await.unwrap();
+    assert_eq!((items.len(), items[0].id.as_str(), &fake.last("context/list")["query"]), (1, "p/1", &json!("login")));
+    fake.respond("context/get", json!({ "title": "Decisão", "text": "Senha vazia é recusada." }));
+    assert_eq!(s.mgr.context_item_text(s.project, &notes, "p/1").await.unwrap(), "Notas · Decisão\n\nSenha vazia é recusada.");
+    assert!(s.mgr.context_item_text(s.project, &notes, "").await.is_err());
+    // O GitHub está ligado, e não oferece itens ao `@`.
+    assert!(s.mgr.context_items(s.project, &"github".parse().unwrap(), "").await.unwrap_err().to_string().contains("nenhum plugin"));
+
+    fake.respond("pulls/view 7", json!({ "pull": provider::pull(7, "fix/login", &"a".repeat(40)) }));
+    fake.respond("pulls/text", json!({ "title": "PR 7", "body": "Recusa a senha vazia." }));
+    let (pull, body) = s.mgr.project_pull_words(s.project, 7).await.unwrap();
+    assert_eq!((pull.number, body.as_deref()), (7, Some("Recusa a senha vazia.")));
+}

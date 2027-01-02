@@ -1,5 +1,5 @@
 //! Contexto citado no pedido (`POST /api/projects/{id}/context`): o `@tarefa` e o `@git` do seletor de
-//! contexto (ADR 0035) viram um texto curto que o app põe na mensagem.
+//! contexto (ADR 0035) viram um texto curto que o app põe na mensagem. Com a ADR 0128, também uma issue, um pull request e o item de um plugin.
 //!
 //! Regras:
 //! - Só o token mestre (a rota não tem linha em `scopes.rs`): o texto vem de outras tarefas e da pasta do
@@ -10,20 +10,33 @@
 //! - Git: branch, último commit e caminhos alterados, **sem o conteúdo**, lidos com `av_core::git`
 //!   (libgit2, nunca o binário). Com tarefa de destino, a pasta é a dela (`Task::run_dir`): a worktree,
 //!   se a tarefa for isolada. Worktree que não está aberta é erro, para não descrever outro checkout.
+//! - O que vem de um provedor ([`fetch`]) é lido antes, fora da thread que lê o banco e a pasta, pelo login do usuário no serviço.
 //! - Tudo é conteúdo não confiável: passa por [`av_core::redaction::redact`], perde caracteres de
-//!   controle e fica em [`MAX_ITEM`] caracteres. Pedido inválido falha inteiro, sem itens parciais.
+//!   controle e fica em [`MAX_ITEM`] caracteres ([`MAX_FETCHED`] no que vem de um provedor). Pedido inválido falha inteiro, sem itens parciais.
 
 use std::path::{Path, PathBuf};
 
 use av_core::git;
+use av_core::integrations::{ProviderId, WorkItem};
+use av_core::providers::pulls::PullView;
 use av_core::{Manager, ManagerError, Project, Task, WorktreeState};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+use crate::AppState;
+use crate::routes::{ApiError, ApiResult, blocking};
 
 /// Referências por pedido.
 pub(crate) const MAX_REFS: usize = 5;
 /// Caracteres de cada item devolvido.
 pub(crate) const MAX_ITEM: usize = 3000;
+/// Os de uma issue, um pull request ou o item de um plugin: a descrição é o que se quer.
+pub(crate) const MAX_FETCHED: usize = 8000;
+/// Da descrição e de cada comentário, para os comentários caberem.
+const MAX_BODY: usize = 5000;
+const MAX_COMMENT: usize = 800;
+/// Os comentários mais novos que entram.
+const MAX_COMMENTS: usize = 5;
 /// Caracteres do pedido original dentro do item da tarefa; o resto fica para a resposta.
 const MAX_PROMPT: usize = 1000;
 /// Caracteres lidos de um campo antes do filtro de segredos (o item é cortado bem antes).
@@ -41,6 +54,12 @@ pub(crate) enum ContextRef {
         project_id: Uuid,
         path: String,
     },
+    /// Uma issue ou um work item de uma fonte do projeto.
+    WorkItem { provider: ProviderId, id: String },
+    /// Um pull request do repositório do projeto.
+    Pull { number: u32 },
+    /// O item de um plugin com `context_items`.
+    PluginItem { provider: ProviderId, id: String },
 }
 
 #[derive(Debug, Deserialize)]
@@ -57,8 +76,31 @@ pub(crate) struct ContextItem {
     pub(crate) text: String,
 }
 
-/// Resolve as referências na ordem do pedido.
-pub(crate) fn resolve(m: &Manager, project_id: Uuid, req: &ContextRequest) -> Result<Vec<ContextItem>, ManagerError> {
+/// O texto das referências que moram num serviço, na posição delas no pedido.
+pub(crate) async fn fetch(s: &AppState, project_id: Uuid, req: &ContextRequest) -> ApiResult<Vec<Option<String>>> {
+    check_refs(&req.refs)?;
+    let m = &s.manager;
+    let read = req.refs.iter().map(|r| async move {
+        Ok::<_, ApiError>(match r {
+            ContextRef::WorkItem { provider, id } => {
+                let project = blocking(m, move |m| m.project(project_id)).await?;
+                let item = s.integrations.get(project, provider.clone(), id).await?;
+                let source = m.providers().get(provider).map_or_else(|| provider.to_string(), |info| info.label);
+                Some(item_text(&source, &item))
+            }
+            ContextRef::Pull { number } => {
+                let (pull, body) = m.project_pull_words(project_id, *number).await?;
+                Some(pull_text(&pull, body.as_deref()))
+            }
+            ContextRef::PluginItem { provider, id } => Some(m.context_item_text(project_id, provider, id).await?),
+            ContextRef::Task { .. } | ContextRef::Git | ContextRef::ProjectFile { .. } => None,
+        })
+    });
+    futures_util::future::try_join_all(read).await
+}
+
+/// Resolve as referências na ordem do pedido. `fetched`: o que [`fetch`] leu.
+pub(crate) fn resolve(m: &Manager, project_id: Uuid, req: &ContextRequest, fetched: &[Option<String>]) -> Result<Vec<ContextItem>, ManagerError> {
     check_refs(&req.refs)?;
     let project = m.project(project_id)?;
     let in_project = |task: &Task| -> Result<(), ManagerError> {
@@ -77,8 +119,15 @@ pub(crate) fn resolve(m: &Manager, project_id: Uuid, req: &ContextRequest) -> Re
     };
     req.refs
         .iter()
-        .map(|r| {
+        .enumerate()
+        .map(|(at, r)| {
+            if let Some(Some(text)) = fetched.get(at) {
+                return Ok(ContextItem { text: finish(text, MAX_FETCHED) });
+            }
             let text = match *r {
+                ContextRef::WorkItem { .. } | ContextRef::Pull { .. } | ContextRef::PluginItem { .. } => {
+                    return Err(ManagerError::Invalid("a referência não foi lida".into()));
+                }
                 ContextRef::Task { id } => {
                     if req.task_id == Some(id) {
                         return Err(ManagerError::Invalid("a tarefa não pode citar a si mesma".into()));
@@ -114,7 +163,7 @@ pub(crate) fn resolve(m: &Manager, project_id: Uuid, req: &ContextRequest) -> Re
                 }
                 ContextRef::Git => git_text(&git_dir(&project, target.as_ref())?)?,
             };
-            Ok(ContextItem { text: finish(&text) })
+            Ok(ContextItem { text: finish(&text, MAX_ITEM) })
         })
         .collect()
 }
@@ -127,6 +176,67 @@ fn check_refs(refs: &[ContextRef]) -> Result<(), ManagerError> {
         return Err(ManagerError::Invalid("referência repetida".into()));
     }
     Ok(())
+}
+
+/// Uma issue ou um work item: o cabeçalho, a descrição e os últimos comentários.
+fn item_text(source: &str, item: &WorkItem) -> String {
+    let kind = item.kind.as_deref().unwrap_or("Item");
+    let mut out = format!("{} {} de {}: {}", one_line(kind), one_line(&item.id), one_line(source), one_line(&clip(&item.title, 300)));
+    let lists = [("Etiquetas", item.labels.join(", ")), ("Responsáveis", item.assignees.join(", "))];
+    let lines = [("Estado", item.state.clone().unwrap_or_default())].into_iter().chain(lists).chain([("Endereço", item.url.clone())]);
+    for (name, value) in lines.filter(|(_, value)| !value.is_empty()) {
+        out.push_str(&format!("\n{name}: {}", one_line(&clip(&value, 300))));
+    }
+    if let Some(body) = item.body.as_deref().map(str::trim).filter(|body| !body.is_empty()) {
+        out.push_str(&format!("\n\nDescrição:\n{}", clip(body, MAX_BODY)));
+    }
+    let comments = &item.comments[item.comments.len().saturating_sub(MAX_COMMENTS)..];
+    if !comments.is_empty() {
+        out.push_str("\n\nÚltimos comentários:");
+        for comment in comments {
+            out.push_str(&format!("\n- {}: {}", one_line(comment.author.as_deref().unwrap_or("?")), clip(comment.body.trim(), MAX_COMMENT)));
+        }
+    }
+    out
+}
+
+/// O nome de um valor como a API o escreve (`changes_requested`).
+fn name_of(value: impl Serialize) -> String {
+    serde_json::to_value(value).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
+}
+
+/// Um pull request: o estado, o CI, o que falta para mesclar e a descrição.
+fn pull_text(pull: &PullView, body: Option<&str>) -> String {
+    let mut out = format!("Pull request {}: {}\nEstado: {}", pull.number, one_line(&clip(pull.title.as_deref().unwrap_or("sem título"), 300)), name_of(pull.state));
+    out.push_str(&format!("\nBranch: {}\nÚltimo commit: {}", one_line(&pull.branch), one_line(&pull.commit)));
+    if let Some(standing) = &pull.standing {
+        if standing.draft {
+            out.push_str("\nRascunho: sim");
+        }
+        if let Some(merge) = standing.merge {
+            out.push_str(&format!("\nMerge: {}", name_of(merge)));
+        }
+        if let Some(review) = standing.review {
+            out.push_str(&format!("\nRevisão: {}", name_of(review)));
+        }
+    }
+    if let Some(size) = &pull.size {
+        out.push_str(&format!("\nTamanho: +{} -{} em {} arquivos", size.additions, size.deletions, size.files));
+    }
+    match (&pull.checks, &pull.checks_error) {
+        (Some(checks), _) => {
+            out.push_str(&format!("\nCI: {} passaram, {} falharam, {} rodando", checks.passed, checks.failed, checks.pending));
+            for check in &checks.failing {
+                out.push_str(&format!("\n- falhou: {}{}", one_line(&check.name), check.url.as_ref().map(|url| format!(" ({})", one_line(url))).unwrap_or_default()));
+            }
+        }
+        (None, Some(why)) => out.push_str(&format!("\nCI: não deu para ler ({})", one_line(&clip(why, 200)))),
+        (None, None) => {}
+    }
+    if let Some(body) = body {
+        out.push_str(&format!("\n\nDescrição:\n{}", clip(body.trim(), MAX_BODY)));
+    }
+    out
 }
 
 /// Título, estado, pedido e resposta final de uma tarefa citada.
@@ -227,10 +337,10 @@ fn one_line(text: &str) -> String {
 }
 
 /// Filtro de segredos, sem caracteres de controle (menos quebra de linha e tab) e no tamanho do item.
-fn finish(text: &str) -> String {
+fn finish(text: &str, max: usize) -> String {
     let redacted = av_core::redaction::redact(&clip(text, MAX_INPUT));
     let clean: String = redacted.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect();
-    clip(clean.trim(), MAX_ITEM)
+    clip(clean.trim(), max)
 }
 
 #[cfg(test)]
@@ -250,7 +360,7 @@ mod tests {
     #[test]
     fn item_sai_sem_segredo_sem_controle_e_no_limite() {
         let text = format!("token=ghp_{}\x1b[31m vermelho\n{}", "a".repeat(36), "x".repeat(MAX_INPUT * 2));
-        let out = finish(&text);
+        let out = finish(&text, MAX_ITEM);
         assert!(!out.contains("ghp_"), "{out}");
         assert!(!out.contains('\x1b'));
         assert_eq!(out.chars().count(), MAX_ITEM);
@@ -262,6 +372,34 @@ mod tests {
 #[cfg(test)]
 mod workspace_tests {
     use super::*;
+
+    #[test]
+    fn a_issue_e_o_pull_request_saem_com_o_que_importa() {
+        let item: WorkItem = serde_json::from_value(serde_json::json!({
+            "provider": "github", "id": "12", "title": "Login aceita\nsenha vazia", "kind": null, "state": "open", "url": "https://github.com/a/b/issues/12",
+            "labels": ["bug"], "assignees": [], "updated_at": null, "body": "Passos: entrar sem senha.",
+            "comments": (0..8).map(|i| serde_json::json!({ "author": "ana", "created_at": null, "body": format!("comentário {i}") })).collect::<Vec<_>>(),
+        })).unwrap();
+        let text = item_text("GitHub", &item);
+        assert!(text.starts_with("Item 12 de GitHub: Login aceita?senha vazia\nEstado: open\nEtiquetas: bug\nEndereço: https://"), "{text}");
+        assert!(text.contains("Descrição:\nPassos") && text.contains("comentário 7") && !text.contains("comentário 2"), "{text}");
+
+        let pull = PullView {
+            number: 7, title: Some("Arruma".into()), state: Default::default(), branch: "fix/login".into(), commit: "abc".into(), same_repo: true, created_at: None,
+            checks: Some(serde_json::from_value(serde_json::json!({ "passed": 3, "failed": 1, "pending": 0, "failing": [{ "name": "testes" }] })).unwrap()),
+            checks_error: None, standing: None, size: None, closes: Vec::new(),
+        };
+        let text = pull_text(&pull, Some("Recusa a senha vazia."));
+        assert!(text.contains("Estado: open") && text.contains("CI: 3 passaram, 1 falharam, 0 rodando\n- falhou: testes") && text.ends_with("Recusa a senha vazia."), "{text}");
+        // O que veio do serviço tem um teto maior do que o das outras referências.
+        let m = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let project = m.add_project(dir.path().to_str().unwrap(), None).unwrap().id;
+        let req = ContextRequest { refs: vec![ContextRef::Pull { number: 7 }], task_id: None };
+        let items = resolve(&m, project, &req, &[Some("x".repeat(MAX_FETCHED * 2))]).unwrap();
+        assert_eq!(items[0].text.chars().count(), MAX_FETCHED);
+        assert!(resolve(&m, project, &req, &[]).is_err());
+    }
 
     #[tokio::test]
     async fn workspace_exige_vinculo_direto_e_arquivo_do_projeto_escolhido() {
@@ -285,7 +423,7 @@ mod workspace_tests {
         let b = add("B", other);
         let read = |target, path: &str| resolve(&m, target, &ContextRequest {
             refs: vec![ContextRef::ProjectFile { project_id: api, path: path.into() }], task_id: None
-        });
+        }, &[]);
         assert!(read(front, "README.md").unwrap()[0].text.contains("contrato"));
         assert!(read(other, "README.md").is_err());
         assert!(read(front, "interno/README.md").is_err());

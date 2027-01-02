@@ -218,8 +218,8 @@ import type { Collection, Featured, InstalledPackage, Localized, PackageContent,
 export type { Collection, Featured, InstalledPackage, Localized, PackageContent, PackageInstall, PackageItem, PackagePage, PackagePlan, PackageRef, PageChange, PageCover, PageImage, PageShot, PlannedItem, StorePackage, StoreView };
 export type { ContextBreak, ContextGroup, ContextHistory, ContextPart, ContextTask, ContextTurn };
 export type { BenchmarkCache, ModelBenchmark, UsageRecalculated };
-import type { ChatCommand, ReviewCheck } from "@/bindings/core";
-export type { ChatCommand, ReviewCheck };
+import type { ChatCommand, PluginContextItem, ReviewCheck } from "@/bindings/core";
+export type { ChatCommand, PluginContextItem, ReviewCheck };
 import type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
 export type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage };
 import type { PendingApproval, Preference, ProjectOrigin, PullReport } from "@/bindings/core";
@@ -1680,7 +1680,11 @@ export interface ListedWorkItem extends WorkItem {
   plan_kind?: PlannedWorkKind;
 }
 
-export type ContextRef = { kind: "project_file"; projectId: string; path: string } | { kind: "git" } | { kind: "task"; id: string };
+export type ContextRef = { kind: "project_file"; projectId: string; path: string } | { kind: "git" } | { kind: "task"; id: string }
+  | { kind: "work_item"; provider: IntegrationProvider; id: string } | { kind: "pull"; number: number } | { kind: "plugin_item"; provider: IntegrationProvider; id: string };
+
+/** Um pull request do repositório do projeto (`GET /projects/{id}/pulls`). */
+export interface ProjectPull { number: number; title: string | null; branch: string }
 
 export interface PlanState {
   decisions?: string[];
@@ -2252,6 +2256,12 @@ export const api = {
   /** Arquivos do projeto (relativos à pasta) para referenciar no prompt com `@`. */
   /** `null` fora de um repositório git. */
   projectCommits: (id: string, limit = 30) => request<ProjectCommit[] | null>(`/projects/${id}/commits?limit=${limit}`),
+  /** Os pull requests abertos do repositório do projeto, os mexidos por último primeiro. */
+  projectPulls: (projectId: string) => request<{ pulls: ProjectPull[] }>(`/projects/${projectId}/pulls`).then((reply) => reply.pulls),
+  projectPull: (projectId: string, number: number) => request<{ pull: ProjectPull }>(`/projects/${projectId}/pulls/${number}`).then((reply) => reply.pull),
+  /** O que um plugin com `context_items` oferece ao `@`. */
+  contextItems: (projectId: string, provider: IntegrationProvider, q: string) =>
+    request<{ items: PluginContextItem[] }>(`/projects/${projectId}/context-items?${new URLSearchParams({ provider, q })}`).then((reply) => reply.items),
   resolveContext: (projectId: string, refs: ContextRef[], taskId?: string) =>
     request<{ items: { text: string }[] }>(`/projects/${projectId}/context`, {
       method: "POST",

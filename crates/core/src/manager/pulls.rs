@@ -446,6 +446,15 @@ impl Manager {
         pulls::view(&self.inner.providers, Capability::Pulls, &repo, number).await.map_err(failed)
     }
 
+    /// [`Manager::project_pull`] com a descrição, se o provedor a lê.
+    pub async fn project_pull_words(&self, project: Uuid, number: u32) -> Result<(PullView, Option<String>)> {
+        let repo = self.pulls_repo(project).await?;
+        let view = pulls::view(&self.inner.providers, Capability::Pulls, &repo, number).await.map_err(failed)?;
+        let reads = self.inner.providers.get(&repo.provider).is_some_and(|info| info.pulls.edit_text);
+        let words = if reads { pulls::text(&self.inner.providers, &repo, number).await.ok() } else { None };
+        Ok((view, words.map(|words| words.body).filter(|body| !body.trim().is_empty())))
+    }
+
     async fn pulls_repo(&self, project: Uuid) -> Result<RepoId> {
         let mgr = self.clone();
         blocking_op(move || super::bot_registry::pulls_of(&mgr.inner.providers, &mgr.project(project)?)).await

@@ -52,6 +52,7 @@ com `work_items`, que vale para todo projeto. Um manifesto usa uma das duas. Pas
 | `models` | `models/list` | [Benchmarks e preços de modelos](#modelos), no seletor de modelos e no custo |
 | `speech` | `speech/finish` e, com prévia, `speech/start`, `audio`, `cancel` | [O modelo do ditado](#fala) |
 | `review_checks` | `review/check` | [As conferências](#conferência-das-mudanças) ao revisar uma tarefa |
+| `context_items` | `context/list`, `context/get` | [Itens para o `@`](#itens-para-o-) da conversa |
 | `git_auth` | nenhum | Login do git ao clonar. Só nos plugins que vêm com o app: é um comando fora do sandbox. |
 
 Um método que o plugin não implementa responde `-32601`, e o app diz que o serviço não oferece aquilo.
@@ -286,6 +287,31 @@ revisa a tarefa, que os confirma antes de aceitar. Eles não impedem o merge: pa
 - `findings` é obrigatório, e vazio quer dizer que está tudo certo. Em cada um, `severity` (`high`, `medium` ou `low`) e `problem` são
   obrigatórios. O que vier fora do formato é descartado, com o motivo no log do plugin. Valem os 50 primeiros.
 - O mesmo diff não é mandado de novo por 10 minutos, a menos que o usuário clique em **Conferir de novo**.
+
+### Itens para o `@`
+
+Com `context_items`, o plugin acrescenta itens ao [`@` da conversa](../guias/app/chat.md#contexto-na-mensagem): uma página, um documento, um alerta.
+
+`context/list` recebe o que o usuário digitou, e `query` vazia ao abrir o menu:
+
+```json
+{"project": {"id": "0193…", "name": "app", "path": "/home/u/app", "remote": null}, "query": "login", "limit": 20}
+```
+
+```json
+{"items": [{"id": "pagina/42", "title": "Decisão do login", "detail": "Espaço do time"}]}
+```
+
+`context/get` recebe `{"project": …, "id": "pagina/42"}` na prévia e no envio, e devolve o texto:
+
+```json
+{"title": "Decisão do login", "text": "Senha vazia é recusada…"}
+```
+
+- `id` volta como você o mandou, com até 300 caracteres e sem controle. `title` é obrigatório, e `detail` é uma linha curta. O item fora do formato
+  ou com `id` repetido sai da lista, com o motivo no log do plugin. Valem os 20 primeiros.
+- `text` é obrigatório. Ele entra na mensagem como dado, sem segredos, com até 8.000 caracteres: ponha o mais importante antes.
+- O menu guarda a resposta por um minuto. Um erro em `context/list` só tira o seu grupo do menu. Em `context/get`, ele impede o envio.
 
 ### Conferir a configuração
 

@@ -105,6 +105,7 @@ mod chat;
 mod chat_commands;
 mod cli_subagents;
 mod code_mode;
+mod context_items;
 mod code_workspace;
 mod api_tokens;
 mod compaction;

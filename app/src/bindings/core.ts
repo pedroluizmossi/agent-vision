@@ -679,7 +679,7 @@ export type CandidateStatus = "new" | "same" | "updated" | "different";
 /**
  * O que um provedor sabe fazer. O reconhecimento de endereços não é uma capacidade: são as regras do manifesto.
  */
-export type Capability = "work_items" | "pulls" | "repo_status" | "links" | "git_auth" | "account" | "code_insights" | "models" | "speech" | "review_checks";
+export type Capability = "work_items" | "pulls" | "repo_status" | "links" | "git_auth" | "account" | "code_insights" | "models" | "speech" | "review_checks" | "context_items";
 
 /**
  * Um comando, como o menu da conversa o mostra.
@@ -2763,6 +2763,19 @@ export type PluginAsks = { network: boolean,
  * Escopos da API, em ordem e sem repetir.
  */
 scopes: Array<string>, max_autonomy: Autonomy | null, command: Array<string>, };
+
+/**
+ * Um item no menu do `@`.
+ */
+export type PluginContextItem = { 
+/**
+ * O id dele no plugin.
+ */
+id: string, title: string, 
+/**
+ * Uma linha ao lado do título: onde ele mora, o estado.
+ */
+detail?: string, };
 
 /**
  * Um plugin: o estado das últimas 24 horas e as contagens guardadas.

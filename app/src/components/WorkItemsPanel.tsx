@@ -22,7 +22,7 @@ import { sourceBrand, sourceName } from "@/lib/work-item-sources";
 import { onWorkItemSelected, peekPendingWorkItem, useWorkItemsView, type WorkItemSelection } from "@/lib/work-items";
 import { relative } from "@/lib/format";
 import { boardCheck, unseenItems, useWorkWatch } from "@/lib/work-watch";
-import { useDebounced } from "./WorkItems";
+import { useDebounced } from "@/hooks/use-debounced";
 import { WorkItemDetail } from "./work-items/WorkItemDetail";
 import { WorkItemFilters } from "./work-items/WorkItemFilters";
 import { WorkItemList } from "./work-items/WorkItemList";

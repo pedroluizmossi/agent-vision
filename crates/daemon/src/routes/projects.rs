@@ -33,6 +33,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/projects/{id}/fetch", post(fetch_project))
         .route("/api/projects/{id}", put(update_project).delete(delete_project))
         .route("/api/projects/{id}/context", post(project_context))
+        .route("/api/projects/{id}/context-items", get(context_items))
         .route("/api/projects/{id}/git", get(project_git))
         .route("/api/projects/{id}/branches", get(project_branches))
         .route("/api/projects/{id}/pulls", get(project_pulls))
@@ -395,7 +396,20 @@ async fn project_context(
     State(s): State<AppState>,
     Path(id): Path<Uuid>,
     Json(body): Json<ContextRequest>,
-) -> Response {
-    let items = blocking(&s.manager, move |m| crate::project_context::resolve(m, id, &body)).await;
-    respond(items.map(|items| json!({ "items": items })))
+) -> ApiResult {
+    let fetched = crate::project_context::fetch(&s, id, &body).await?;
+    let items = blocking(&s.manager, move |m| crate::project_context::resolve(m, id, &body, &fetched)).await?;
+    Ok(Json(json!({ "items": items })).into_response())
+}
+
+#[derive(Deserialize)]
+struct ContextItemsQuery {
+    provider: av_core::integrations::ProviderId,
+    #[serde(default)]
+    q: String,
+}
+
+/// O que um plugin com `context_items` oferece ao `@`. Sem linha em `scopes.rs`, como a leitura do contexto.
+async fn context_items(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<ContextItemsQuery>) -> Response {
+    respond(s.manager.context_items(id, &q.provider, &q.q).await.map(|items| json!({ "items": items })))
 }
