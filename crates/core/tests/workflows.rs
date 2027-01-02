@@ -1296,6 +1296,11 @@ async fn as_partes_do_pedido_vao_com_o_passo_que_o_cita() {
     assert_eq!((&s.task(&detail, "fazer").spec.parts, &reviewer.spec.parts), (&parts, &parts));
     assert!(!reviewer.spec.prompt.contains("conteúdo-citado") && reviewer.spec.full_prompt().ends_with("conteúdo-citado\"}]"), "{}", reviewer.spec.prompt);
 
+    s.global("padrao", "inputs: [{id: pedido, required: true, default: Revise}]\nsteps:\n  - {id: x, agent: claude, prompt: \"{{ inputs.pedido }}\"}\n");
+    let run = s.mgr.run_workflow(asked("padrao", "")).unwrap();
+    assert_eq!((run.inputs["pedido"].as_str(), &run.parts), ("Revise", &parts), "sem texto, vale o padrão da entrada");
+    s.finished(run.id).await;
+
     let refused = s.mgr.run_workflow(WorkflowRequest { inputs: HashMap::new(), ..asked("duas", "") }).unwrap_err();
     assert!(refused.to_string().contains("partes do pedido"), "{refused}");
 }

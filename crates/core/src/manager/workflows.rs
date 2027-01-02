@@ -852,9 +852,12 @@ impl Manager {
             let input = request_input(&workflow)
                 .ok_or_else(|| invalid(format!("o workflow {} não tem uma entrada só de texto obrigatória que receba as partes do pedido", request.name)))?;
             let text = given.entry(input.to_owned()).or_default();
-            written = Some((input.to_owned(), text.clone()));
-            // Só para conferir: um pedido só com partes não é uma entrada que falta.
-            *text = compose(text, &request.parts);
+            // Sem texto, vale o padrão da entrada, se ela tem um.
+            if !text.is_empty() || workflow.input(input).is_none_or(|input| input.default.is_none()) {
+                written = Some((input.to_owned(), text.clone()));
+                // Só para conferir: um pedido só com partes não é uma entrada que falta.
+                *text = compose(text, &request.parts);
+            }
         }
         let mut inputs = workflows::check_inputs(&workflow, &given)
             .map_err(|ds| invalid(format!("entradas inválidas: {}", problems(&ds))))?;
