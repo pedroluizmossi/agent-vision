@@ -117,8 +117,8 @@ export function ActivityPanel() {
         </Group>
         <Group id="activity-mentions" title={t("activity.mentions")} count={mentions.length} hidden={mentions.length === 0}>
           {mentions.map((mention) => (
-            <MentionRow key={`${mention.provider}:${mention.id}`} mention={mention} now={now}
-              fresh={unseenMention(watch, mention.provider, mention.id)} />
+            <MentionRow key={`${mention.provider}:${mention.id}:${mention.url}`} mention={mention} now={now}
+              fresh={unseenMention(watch, mention)} />
           ))}
         </Group>
         <Group id="activity-recent" title={t("activity.recent")} count={recent.length} hidden={recent.length === 0}>

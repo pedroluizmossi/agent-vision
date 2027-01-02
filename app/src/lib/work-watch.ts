@@ -46,8 +46,8 @@ export function unseenCount(status: WorkWatchStatus | undefined): number {
 }
 
 /** A menção ainda não foi vista. */
-export function unseenMention(status: WorkWatchStatus | undefined, provider: IntegrationProvider, id: string): boolean {
-  return (status?.changes ?? []).some((c) => c.kind === "mentioned" && !c.seen && c.provider === provider && c.id === id);
+export function unseenMention(status: WorkWatchStatus | undefined, item: ItemRef): boolean {
+  return (status?.changes ?? []).some((change) => change.kind === "mentioned" && !change.seen && sameItem(change, item));
 }
 
 /** A última leitura e o erro da fonte nos boards que o projeto vê (o mais antigo vale). */
