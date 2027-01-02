@@ -77,7 +77,7 @@ function PickChip({ option, projectId, taskId, previews, ...chip }: {
 }
 
 /** O que voltou de uma mensagem já enviada: vai com o conteúdo daquela vez, e uma referência pode ser lida de novo. */
-function PartChip({ part, projectId, taskId, replace, ...chip }: {
+export function PartChip({ part, projectId, taskId, replace, ...chip }: {
   part: MessagePart; projectId?: string; taskId?: string; replace: (part: MessagePart) => void; remove: () => void; busy: boolean;
 }) {
   const { t } = useTranslation();

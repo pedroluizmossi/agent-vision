@@ -316,6 +316,15 @@ impl Caller {
         })
     }
 
+    /// Se este pedido pode repetir uma mensagem com estas partes: as que ele mesmo mandaria. A de outro plugin não, para não sair com o nome deste.
+    pub(crate) fn may_repeat(&self, parts: &[MessagePart]) -> bool {
+        match self {
+            Caller::Master => true,
+            Caller::Plugin { id, .. } => parts.iter().all(|part| matches!(part, MessagePart::Plugin(part) if part.plugin == *id)),
+            Caller::External { .. } => parts.is_empty(),
+        }
+    }
+
     /// O único namespace de `meta` em que esta identidade grava, se for restrita a um: o plugin grava
     /// só em `<id>.*`. `None`: o mestre e os tokens externos (que ainda não gravam no namespace de
     /// um plugin instalado; ver `routes::tasks::guards::reserved_namespace`).
@@ -383,6 +392,9 @@ mod tests {
         assert!(plugin.accept_parts(part("reference")).is_err() && Caller::Master.accept_parts(part("reference")).is_ok());
         let external = Caller::External { id: Uuid::nil(), name: "x".into(), scopes: vec!["tasks:write".into()] };
         assert!(external.accept_parts(part("plugin")).is_err() && external.accept_parts(Vec::new()).is_ok());
+        // Repetir a mensagem de outro plugin a faria sair com o nome deste.
+        assert!(plugin.may_repeat(&parts) && !plugin.may_repeat(&part("plugin")) && !plugin.may_repeat(&part("reference")) && plugin.may_repeat(&[]));
+        assert!(!external.may_repeat(&parts) && external.may_repeat(&[]) && Caller::Master.may_repeat(&part("reference")));
     }
 
     #[test]

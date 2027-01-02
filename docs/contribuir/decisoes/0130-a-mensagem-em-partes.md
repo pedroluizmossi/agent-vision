@@ -19,7 +19,9 @@ entravam coladas nele, cada uma com a própria marca. Isso causava quatro proble
 1. **`text` é só o que foi escrito.** O que foi junto fica em `parts`, e quem pediu, em `origin`. Valem para o pedido da tarefa, a fila e o log
    ([formato](../../referencia/websocket.md#partes-da-mensagem)).
 2. **Só o core monta o texto que a CLI recebe** (`model::compose`), na hora do envio. O resultado é idêntico ao de antes, conferido por testes
-   com os textos por extenso. O workflow recebe as partes já compostas na entrada, porque o passo cita a entrada inteira.
+   com os textos por extenso. Só num
+   workflow a posição muda: a execução guarda o texto e as partes separados, e o passo que cita a entrada do pedido recebe as partes no fim do pedido dele, e
+   não no lugar da citação. Assim elas também viram cartões na conversa do passo, e a busca indexa só o nome.
 3. **`Caller` decide quem manda o quê.** O token mestre manda as partes que o usuário anexa. Um plugin manda só a parte `plugin`, e o
    daemon grava o id e o nome do manifesto, não o que veio no corpo. Os outros tokens não mandam partes. Avisos, mensagens de agents e blocos da CLI só o
    agent-vision escreve.

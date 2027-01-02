@@ -39,6 +39,15 @@ fn main() -> Result<()> {
         println!("{}: antes {b:?}\n  depois {a:?}", b.0);
     }
     anyhow::ensure!(before == after, "os totais mudaram");
+    for source in [HistorySource::Tasks, HistorySource::Sessions] {
+        let sum = |origin: &str| -> Result<(u64, u64, u64)> {
+            let filter = HistoryFilter { source, origin: origin.parse().map_err(anyhow::Error::msg)?, ..Default::default() };
+            let (history, rows) = (manager.usage_history(&filter)?, manager.durable_usage(&filter)?);
+            Ok((history.coverage.iter().map(|c| c.measured).sum(), rows.iter().map(|r| r.tokens_in).sum(), rows.iter().map(|r| r.tokens_out).sum()))
+        };
+        let (all, picked) = (sum("")?, sum("user,agent,workflow,automation,plugin,system,unknown")?);
+        anyhow::ensure!(all == picked, "com todas as origens no filtro: {picked:?}, e sem filtro: {all:?}");
+    }
     println!("totais iguais");
     Ok(())
 }

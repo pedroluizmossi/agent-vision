@@ -882,14 +882,16 @@ impl<'a> ConversationParser<'a> {
                 if !matches!(role, Some("user" | "assistant")) {
                     return;
                 }
+                // Cada mensagem sai no lugar do texto dela: a mesma linha pode trazer o resultado de uma ferramenta antes ou depois.
+                let mut said = Vec::new().into_iter().peekable();
                 if role == Some("user") {
-                    let by = claude_by(row, child);
-                    self.events.extend(user_messages(content, "image", by, claude_typed).into_iter().map(timestamp));
+                    said = user_messages(content, "image", claude_by(row, child), claude_typed).into_iter().peekable();
                 } else if let Some(text) = content.as_str().and_then(agent_text) {
                     self.events.push(timestamp(text));
                 }
                 if let Some(parts) = content.as_array() {
-                    for part in parts {
+                    for (at, part) in parts.iter().enumerate() {
+                        self.events.extend(said.next_if(|(place, _)| *place == at).map(|(_, kind)| timestamp(kind)));
                         self.events.extend(claude_scripts::script_of(part).map(timestamp));
                         let kind = match part["type"].as_str() {
                             Some("text") if role == Some("assistant") => part["text"].as_str().and_then(agent_text),
@@ -906,6 +908,7 @@ impl<'a> ConversationParser<'a> {
                         }
                     }
                 }
+                self.events.extend(said.map(|(_, kind)| timestamp(kind)));
             }
             Agent::Codex if row["type"] == "response_item" => {
                 let payload = &row["payload"];
@@ -919,7 +922,7 @@ impl<'a> ConversationParser<'a> {
                         let content = &payload["content"];
                         if user {
                             let typed = |text| (!codex_injected(text)).then_some(Cow::Borrowed(text));
-                            self.events.extend(user_messages(content, "input_image", By::Unknown, typed).into_iter().map(timestamp));
+                            self.events.extend(user_messages(content, "input_image", By::Unknown, typed).into_iter().map(|(_, kind)| timestamp(kind)));
                         } else {
                             let texts = content.as_array().into_iter().flatten().filter_map(|part| part["text"].as_str());
                             self.events.extend(texts.filter_map(agent_text).map(timestamp));
@@ -977,7 +980,7 @@ impl<'a> ConversationParser<'a> {
                         Some("agent") => By::Agent,
                         _ => By::Unknown,
                     };
-                    self.events.extend(user_messages(&message["content"], "image", by, |text| Some(Cow::Borrowed(text))).into_iter().map(timestamp));
+                    self.events.extend(user_messages(&message["content"], "image", by, |text| Some(Cow::Borrowed(text))).into_iter().map(|(_, kind)| timestamp(kind)));
                     return;
                 }
                 if let Some(kind) = message["content"].as_str().and_then(agent_text) {
@@ -1031,10 +1034,12 @@ fn claude_by(row: &Value, child: bool) -> By {
 }
 
 /// As mensagens de uma linha do papel do usuário. `typed`: o texto como a pessoa o digitou, ou `None` no que não é mensagem.
-fn user_messages<'a>(content: &'a Value, image: &str, by: By, typed: impl Fn(&'a str) -> Option<Cow<'a, str>>) -> Vec<ConversationKind> {
+fn user_messages<'a>(content: &'a Value, image: &str, by: By, typed: impl Fn(&'a str) -> Option<Cow<'a, str>>) -> Vec<(usize, ConversationKind)> {
     let parts = content.as_array().map(Vec::as_slice).unwrap_or_default();
-    let texts: Vec<Cow<str>> = content.as_str().into_iter().chain(parts.iter().filter_map(|part| part["text"].as_str())).filter_map(typed).collect();
-    messages(texts.iter().map(|text| text.as_ref()), parts.iter().filter(|part| part["type"] == image).count(), by)
+    let texts = parts.iter().enumerate().filter_map(|(at, part)| Some((at, part["text"].as_str()?)));
+    let texts: Vec<(usize, Cow<str>)> = content.as_str().map(|text| (0, text)).into_iter().chain(texts).filter_map(|(at, text)| Some((at, typed(text)?))).collect();
+    let images: Vec<usize> = parts.iter().enumerate().filter(|(_, part)| part["type"] == image).map(|(at, _)| at).collect();
+    messages(texts.iter().map(|(at, text)| (*at, text.as_ref())), &images, by)
 }
 
 /// Quem pediu o que vem depois desta linha, se ela é um pedido: `Some(None)` quando não se sabe de quem. Um bloco da CLI sem texto não
@@ -2196,6 +2201,20 @@ mod tests {
         origins_from_log(&mut events, vec![("faça".into(), Some(MessageOrigin::Agent)), ("faça ".into(), Some(MessageOrigin::User)), ("sem dono".into(), None)]);
         let origins: Vec<_> = events.iter().map(|e| match &e.kind { ConversationKind::UserMessage { origin, .. } => *origin, _ => panic!() }).collect();
         assert_eq!(origins, [Some(MessageOrigin::Agent), Some(MessageOrigin::User), None]);
+    }
+
+    #[test]
+    fn a_mensagem_sai_no_lugar_dela_entre_os_resultados_da_linha() {
+        let result = |id: &str| serde_json::json!({ "type": "tool_result", "tool_use_id": id, "content": id });
+        let row = serde_json::json!({ "type": "user", "sessionId": "c", "message": { "role": "user", "content": [
+            result("um"), { "type": "text", "text": "pare" }, result("dois"), { "type": "text", "text": "e siga" },
+        ] } });
+        let order: Vec<String> = parse_conversation(row.to_string().as_bytes(), Agent::ClaudeCode, "c", false).unwrap().into_iter().map(|e| match e.kind {
+            ConversationKind::UserMessage { text, .. } => text,
+            ConversationKind::ToolResult { id, .. } => id,
+            _ => panic!("outro evento"),
+        }).collect();
+        assert_eq!(order, ["um", "pare", "dois", "e siga"]);
     }
 
     #[test]

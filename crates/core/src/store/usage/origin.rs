@@ -1,7 +1,8 @@
 //! De quem foi o pedido que gastou (ADR 0130).
 //!
 //! - **A linha não se divide.** A hora de uma sessão com pedidos de mais de um guarda as partes em `origins`, e os totais, a contagem e a
-//!   duração continuam sendo os da linha. Só um filtro ou uma quebra por origem a abre ([`OPENED`]).
+//!   duração continuam sendo os da linha. O filtro por origem soma nela só as partes pedidas ([`NARROWED`]), e só a quebra
+//!   por quem pediu a abre ([`OPENED`]).
 //! - **O uso de uma tarefa é de quem abriu o turno**, mesmo que outra mensagem entre no meio. O turno que leva entregas, avisos de espera ou a
 //!   correção de um painel, e o que a CLI abriu sozinha, são do sistema. Num terminal, vale a última mensagem antes do uso.
 //! - **O passado é refeito uma vez** ([`Store::backfill_usage_origin`]), com o daemon atendendo: o das tarefas, pelo log; o das sessões, pelo
@@ -13,7 +14,39 @@ use crate::session_stats::{UsageSample, read_counted};
 
 const DONE: &str = "usage_origin_v1";
 
-/// As observações com uma linha por origem, no lugar de `usage_observations`.
+/// A linha `$data` tem uso de uma das `:origins` pedidas, nela inteira ou numa das partes.
+macro_rules! of_origins {
+    ($data:literal) => {
+        concat!("(:origins IS NULL OR CASE WHEN ifnull(json_array_length(", $data, ",'$.origins'),0) = 0
+            THEN ifnull(json_extract(", $data, ",'$.origin'),'unknown') IN (SELECT value FROM json_each(:origins))
+            ELSE EXISTS (SELECT 1 FROM json_each(", $data, ",'$.origins') p
+                WHERE ifnull(json_extract(p.value,'$.origin'),'unknown') IN (SELECT value FROM json_each(:origins))) END)")
+    };
+}
+pub(super) use of_origins;
+
+/// As observações só com o uso das `:origins` pedidas, no lugar de `usage_observations`. Continua uma linha por observação, com a soma das partes
+/// pedidas: a contagem e a página são as mesmas de sem filtro.
+pub(super) const NARROWED: &str = concat!(
+    "(SELECT u.source, u.subject, u.unit, u.part, u.at, u.project, u.agent, u.model, u.preset, u.logical_id, u.session_parent, u.session_root,
+        CASE WHEN ifnull(json_array_length(u.data,'$.origins'),0) = 0 THEN u.data ELSE (
+            SELECT json_set(u.data,
+                '$.origin', CASE WHEN count(*) = 1 THEN max(json_extract(s.value,'$.origin')) END,
+                '$.origins', CASE WHEN count(*) = 1 THEN json('[]') ELSE json_group_array(json(s.value)) END,
+                '$.tokens', CASE WHEN count(json_extract(s.value,'$.tokens.input')) > 0 THEN json_object(
+                    'input', sum(json_extract(s.value,'$.tokens.input')), 'output', sum(json_extract(s.value,'$.tokens.output')),
+                    'cached', coalesce(sum(json_extract(s.value,'$.tokens.cached')),0), 'cache_write', coalesce(sum(json_extract(s.value,'$.tokens.cache_write')),0)) END,
+                '$.money.reported_usd', sum(json_extract(s.value,'$.money.reported_usd')),
+                '$.money.spent_reported_usd', sum(json_extract(s.value,'$.money.spent_reported_usd')),
+                '$.money.spent_estimated_usd', sum(json_extract(s.value,'$.money.spent_estimated_usd')),
+                '$.money.legacy_spent_usd', sum(json_extract(s.value,'$.money.legacy_spent_usd')),
+                '$.money.api_equivalent_usd', sum(json_extract(s.value,'$.money.api_equivalent_usd')),
+                '$.first_at', min(json_extract(s.value,'$.first_at')), '$.last_at', max(json_extract(s.value,'$.last_at')))
+            FROM json_each(u.data,'$.origins') s
+            WHERE ifnull(json_extract(s.value,'$.origin'),'unknown') IN (SELECT value FROM json_each(:origins))) END AS data
+    FROM usage_observations u WHERE ", of_origins!("u.data"), ")");
+
+/// As observações com uma linha por origem, para a quebra por quem pediu.
 pub(super) const OPENED: &str = "(SELECT u.source, u.subject, u.unit, u.part, u.at, u.project, u.agent, u.model, u.preset, u.logical_id, u.session_parent, u.session_root,
         CASE WHEN s.value IS NULL THEN u.data ELSE json_set(json_remove(u.data,'$.origins'), '$.origin', json_extract(s.value,'$.origin'),
             '$.tokens', json_extract(s.value,'$.tokens'), '$.money', json_extract(s.value,'$.money'),
@@ -182,7 +215,8 @@ fn session_rows(rows: Vec<Row>, samples: &[UsageSample], agent: AgentKind, prici
 
 impl Store {
     /// Dá origem ao uso de antes dela, uma vez por banco. Cada tarefa e cada sessão é lida fora da trava e gravada numa transação curta.
-    /// Interrompido, recomeça na próxima subida: refazer dá no mesmo. Devolve quantas linhas ganharam origem.
+    /// Interrompido, recomeça na próxima subida: refazer dá no mesmo. Uma tarefa ou sessão com erro fica
+    /// de fora, com aviso no log, sem prender as outras nem repetir tudo a cada subida. Devolve quantas linhas ganharam origem.
     pub(crate) fn backfill_usage_origin(&self) -> anyhow::Result<usize> {
         if has_setting(&self.read(), DONE)? { return Ok(0) }
         let written = self.backfill_task_origin()? + self.backfill_session_origin()?;
@@ -197,41 +231,50 @@ impl Store {
         };
         let mut written = 0;
         for id in ids {
-            let (agent, rows) = {
-                let conn = self.read();
-                let tx = conn.unchecked_transaction()?;
-                let data: Option<String> = tx.query_row("SELECT data FROM tasks WHERE id = ?1", [&id], |r| r.get(0)).optional()?;
-                // A tarefa apagada não tem mais log.
-                let Some(task) = data.and_then(|data| serde_json::from_str::<Task>(&data).ok()) else { continue };
-                let events: Vec<TaskEvent> = {
-                    let mut stmt = tx.prepare_cached("SELECT data FROM events WHERE task_id = ?1 AND json_extract(data,'$.type')
-                        IN ('status','terminal','user_message','delivery','watched','panel_refused') ORDER BY seq")?;
-                    let rows = stmt.query_map([&id], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
-                    rows.iter().filter_map(|data| serde_json::from_str(data).ok()).collect()
-                };
-                let turns = asked_by_turn(&task, &events);
-                let agent = task.spec.agent.as_str();
-                let rows: Vec<Row> = rows(&tx, "tasks", agent, &id)?.into_iter().filter(|(_, _, row)| row.origin.is_none()).filter_map(|(unit, part, mut row)| {
-                    row.origin = match row.turn {
-                        Some(turn) => turns.get(turn.checked_sub(1)? as usize).and_then(|asked| at(asked, &row)),
-                        // O total de antes do histórico soma vários turnos: só tem dono se todos têm o mesmo.
-                        None => {
-                            let covered = tx.query_row("SELECT turn FROM usage_legacy_turns WHERE task_id = ?1", [&id], |r| r.get::<_, u32>(0)).optional().ok()?? as usize;
-                            let mut all = turns.iter().take(covered).flatten().map(|(_, origin)| *origin);
-                            let first = all.next()?;
-                            if all.all(|origin| origin == first) { first } else { None }
-                        }
-                    };
-                    row.origin.is_some().then_some((unit, part, row))
-                }).collect();
-                (agent, rows)
-            };
-            if rows.is_empty() { continue }
-            let mut conn = self.conn();
-            let tx = conn.transaction()?;
-            for row in &rows { written += write_origin(&tx, "tasks", agent, &id, row)?; }
-            tx.commit()?;
+            match self.backfill_one_task(&id) {
+                Ok(rows) => written += rows,
+                Err(e) => tracing::warn!("o uso da tarefa {id} ficou sem origem: {e:#}"),
+            }
         }
+        Ok(written)
+    }
+
+    fn backfill_one_task(&self, id: &str) -> anyhow::Result<usize> {
+        let (agent, rows) = {
+            let conn = self.read();
+            let tx = conn.unchecked_transaction()?;
+            let data: Option<String> = tx.query_row("SELECT data FROM tasks WHERE id = ?1", [id], |r| r.get(0)).optional()?;
+            // A tarefa apagada não tem mais log.
+            let Some(task) = data.and_then(|data| serde_json::from_str::<Task>(&data).ok()) else { return Ok(0) };
+            let events: Vec<TaskEvent> = {
+                let mut stmt = tx.prepare_cached("SELECT data FROM events WHERE task_id = ?1 AND json_extract(data,'$.type')
+                    IN ('status','terminal','user_message','delivery','watched','panel_refused') ORDER BY seq")?;
+                let rows = stmt.query_map([id], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                rows.iter().filter_map(|data| serde_json::from_str(data).ok()).collect()
+            };
+            let turns = asked_by_turn(&task, &events);
+            let agent = task.spec.agent.as_str();
+            let rows: Vec<Row> = rows(&tx, "tasks", agent, id)?.into_iter().filter(|(_, _, row)| row.origin.is_none()).filter_map(|(unit, part, mut row)| {
+                row.origin = match row.turn {
+                    Some(turn) => turns.get(turn.checked_sub(1)? as usize).and_then(|asked| at(asked, &row)),
+                    // O total de antes do histórico soma vários turnos: só tem dono se todos têm o mesmo.
+                    None => {
+                        let covered = tx.query_row("SELECT turn FROM usage_legacy_turns WHERE task_id = ?1", [id], |r| r.get::<_, u32>(0)).optional().ok()?? as usize;
+                        let mut all = turns.iter().take(covered).flatten().map(|(_, origin)| *origin);
+                        let first = all.next()?;
+                        if all.all(|origin| origin == first) { first } else { None }
+                    }
+                };
+                row.origin.is_some().then_some((unit, part, row))
+            }).collect();
+            (agent, rows)
+        };
+        if rows.is_empty() { return Ok(0) }
+        let mut written = 0;
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        for row in &rows { written += write_origin(&tx, "tasks", agent, id, row)?; }
+        tx.commit()?;
         Ok(written)
     }
 
@@ -245,25 +288,36 @@ impl Store {
         let mut written = 0;
         for (name, id, path) in found {
             let Some(agent) = agent_of(&name) else { continue };
-            // O indexador pode ter contado mais enquanto o arquivo era lido: lê de novo. Depois disso, a sessão que não para fica sem origem.
-            for _ in 0..3 {
-                let Some(cursor) = self.history_session_cursor(agent, &id)? else { break };
-                if cursor.offset == 0 { break }
-                let Ok(Some((samples, last))) = read_counted(Path::new(&path), agent, cursor.offset, cursor.fingerprint.as_deref()) else { break };
-                let mut conn = self.conn();
-                let tx = conn.transaction()?;
-                if session_cursor(&tx, agent, &id)?.is_none_or(|now| now.offset != cursor.offset) { continue }
-                for row in session_rows(rows(&tx, "sessions", &name, &id)?, &samples, agent, &pricing) {
-                    written += write_origin(&tx, "sessions", &name, &id, &row)?;
-                }
-                // O próximo trecho continua do último pedido deste.
-                tx.execute("UPDATE session_files SET state = json_set(state,'$.origin',json_extract(?4,'$')) WHERE agent = ?1 AND id = ?2 AND offset = ?3",
-                    params![name, id, i64::try_from(cursor.offset)?, serde_json::to_string(&last)?])?;
-                tx.commit()?;
-                break;
+            match self.backfill_one_session(agent, &id, Path::new(&path), &pricing) {
+                Ok(rows) => written += rows,
+                // A CLI apaga as sessões antigas: isso não é um erro.
+                Err(e) if e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) => {}
+                Err(e) => tracing::warn!("o uso da sessão {id} ({name}) ficou sem origem: {e:#}"),
             }
         }
         Ok(written)
+    }
+
+    fn backfill_one_session(&self, agent: AgentKind, id: &str, path: &Path, pricing: &SessionPricing) -> anyhow::Result<usize> {
+        // O indexador pode ter contado mais enquanto o arquivo era lido: lê de novo. Depois disso, a sessão que não para fica sem origem.
+        for _ in 0..3 {
+            let Some(cursor) = self.history_session_cursor(agent, id)? else { break };
+            if cursor.offset == 0 { break }
+            let Some((samples, last)) = read_counted(path, agent, cursor.offset, cursor.fingerprint.as_deref())? else { break };
+            let mut written = 0;
+            let mut conn = self.conn();
+            let tx = conn.transaction()?;
+            if session_cursor(&tx, agent, id)?.is_none_or(|now| now.offset != cursor.offset) { continue }
+            for row in session_rows(rows(&tx, "sessions", agent.as_str(), id)?, &samples, agent, pricing) {
+                written += write_origin(&tx, "sessions", agent.as_str(), id, &row)?;
+            }
+            // O próximo trecho continua do último pedido deste.
+            tx.execute("UPDATE session_files SET state = json_set(state,'$.origin',json_extract(?4,'$')) WHERE agent = ?1 AND id = ?2 AND offset = ?3",
+                params![agent.as_str(), id, i64::try_from(cursor.offset)?, serde_json::to_string(&last)?])?;
+            tx.commit()?;
+            return Ok(written);
+        }
+        Ok(0)
     }
 }
 

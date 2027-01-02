@@ -68,7 +68,12 @@ fn a_hora_com_pedidos_de_dois_guarda_as_partes_e_soma_o_mesmo() {
     assert_eq!(by, [(Some(MessageOrigin::User), 100, 1, Some(0.5)), (Some(MessageOrigin::Agent), 37, 2, Some(0.375))]);
     let only = history(&store, "agent");
     assert_eq!((totals(&only), only.observations[0].origin, only.observations[0].first_at), ((37, 2, 0.375), Some(MessageOrigin::Agent), Some(ts(4))));
-    assert_eq!(totals(&history(&store, "user,agent")), (137, 3, 0.875));
+    let both = history(&store, "user,agent");
+    assert_eq!((totals(&both), both.observations.len(), both.coverage.iter().map(|c| c.measured).sum::<u64>()), ((137, 3, 0.875), 1, 1), "uma hora é uma linha só");
+    assert_eq!((both.observations[0].origins.len(), only.observations[0].origins.len()), (2, 0));
+    assert_eq!((both.observations[0].first_at, both.observations[0].last_at), (Some(ts(2)), Some(ts(5))));
+    let page = store.usage_history(&HistoryFilter { origin: "user,agent,unknown".parse().unwrap(), limit: Some(1), ..Default::default() }).unwrap();
+    assert!(page.observations.len() == 1 && !page.more_observations);
     assert!(history(&store, "unknown").observations.is_empty());
     let sum = |origin: &str| store.durable_usage(&HistoryFilter { origin: origin.parse().unwrap(), ..Default::default() }).unwrap().iter().map(|r| r.tokens_in).sum::<u64>();
     assert_eq!((sum(""), sum("user"), sum("agent")), (137, 100, 37));
@@ -110,6 +115,33 @@ fn o_passado_das_sessoes_ganha_origem_sem_mudar_a_soma() {
     std::fs::write(&path, lines(&[asked_row(1, "agent"), answer_row(2, 130, 0.75)]).repeat(2)).unwrap();
     store.backfill_usage_origin().unwrap();
     assert_eq!(history(&store, "").by_origin[0].origin, None);
+}
+
+/// Uma linha estragada não prende as outras, e a subida seguinte não relê tudo.
+#[test]
+fn o_erro_numa_sessao_nao_para_a_reconstrucao() {
+    let (store, dir) = (store(), tempfile::tempdir().unwrap());
+    let path = dir.path().join("s.jsonl");
+    std::fs::write(&path, lines(&[asked_row(1, "user"), answer_row(2, 100, 0.5)])).unwrap();
+    index(&store, &path, &mut Default::default(), 0);
+    let conn = || store.conn();
+    conn().execute("UPDATE usage_observations SET data = json_remove(data,'$.origin','$.origins')", []).unwrap();
+    // Outra sessão, antes na ordem: o arquivo dela é uma pasta, que abre e não se lê.
+    conn().execute("UPDATE session_files SET id = 'z'", []).unwrap();
+    conn().execute("UPDATE usage_observations SET subject = 'z'", []).unwrap();
+    conn().execute("UPDATE usage_session_cursors SET id = 'z'", []).unwrap();
+    for table in ["session_files", "usage_session_cursors"] {
+        let columns: Vec<String> = conn().prepare(&format!("SELECT name FROM pragma_table_info('{table}')")).unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        let picked = columns.iter().map(|c| match c.as_str() { "id" => "'a'".into(), "path" => format!("'{}'", dir.path().display()), "fingerprint" => "NULL".into(), c => c.to_owned() }).collect::<Vec<_>>();
+        conn().execute(&format!("INSERT INTO {table} ({}) SELECT {} FROM {table}", columns.join(","), picked.join(",")), []).unwrap();
+    }
+    // O tamanho de uma pasta passa do que foi contado, para a leitura chegar a falhar.
+    conn().execute("UPDATE session_files SET offset = 1 WHERE id = 'a'", []).unwrap();
+    conn().execute("UPDATE usage_session_cursors SET offset = 1 WHERE id = 'a'", []).unwrap();
+    assert!(store.backfill_one_session(AgentKind::Omp, "a", dir.path(), &store.history_session_pricing().unwrap()).is_err());
+    assert_eq!(store.backfill_usage_origin().unwrap(), 1);
+    assert_eq!(history(&store, "user").observations.len(), 1);
+    assert!(has_setting(&store.read(), DONE).unwrap());
 }
 
 #[test]

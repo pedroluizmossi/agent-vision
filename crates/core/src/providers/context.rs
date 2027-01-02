@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::{Capability, ProviderInfo, Providers, Remote};
 use crate::integrations::{IntegrationError, ProjectRef, untrusted};
-use crate::model::{MAX_PART_FIELDS, PartField, https};
+use crate::model::{MAX_FIELD_VALUE, MAX_PART_FIELDS, MAX_PART_TITLE, PartField, https};
 
 /// Itens de uma resposta.
 pub const MAX_ITEMS: usize = 20;
@@ -82,7 +82,7 @@ pub struct PluginContext {
 fn details(reply: &Value) -> (Option<String>, Vec<PartField>) {
     let url = reply["url"].as_str().filter(|url| url.chars().count() <= MAX_URL && https(url)).map(str::to_owned);
     let fields = reply["fields"].as_array().into_iter().flatten()
-        .filter_map(|field| Some(PartField { label: untrusted::label(&field["label"])?, value: untrusted::label(&field["value"])? }));
+        .filter_map(|field| Some(PartField { label: untrusted::line(&field["label"], MAX_PART_TITLE)?, value: untrusted::line(&field["value"], MAX_FIELD_VALUE)? }));
     (url, fields.take(MAX_PART_FIELDS).collect())
 }
 
@@ -111,6 +111,12 @@ mod tests {
         assert_eq!((url.as_deref(), kept.len()), (Some("https://wiki.exemplo/1"), MAX_PART_FIELDS));
         let (url, kept) = details(&json!({ "url": "javascript:alert(1)", "fields": [{ "label": "sem valor" }, "x", { "label": "Espaço", "value": "Time\nA" }] }));
         assert_eq!((url, kept.len(), kept[0].value.contains('\n')), (None, 1, false));
+    }
+
+    #[test]
+    fn os_campos_cabem_ate_o_limite_das_partes() {
+        let (_, kept) = details(&json!({ "fields": [{ "label": "é".repeat(300), "value": "ç".repeat(600) }] }));
+        assert_eq!((kept[0].label.chars().count(), kept[0].value.chars().count()), (200, 500));
     }
 
     #[test]

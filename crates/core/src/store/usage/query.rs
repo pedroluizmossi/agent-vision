@@ -1,6 +1,6 @@
 //! Consultas e exclusão do histórico. O filtro é compartilhado entre as leituras e o CSV.
 
-use super::origin::OPENED;
+use super::origin::{NARROWED, OPENED, of_origins};
 use super::*;
 use crate::store::UNSETTLED;
 
@@ -16,21 +16,21 @@ const SPENT: &str = "CASE WHEN json_type(o.data,'$.money.spent_reported_usd') <>
 const DURATION: &str = "coalesce(json_extract(o.data,'$.active_seconds'), CASE WHEN o.source = 'sessions' AND o.session_parent IS NULL
     THEN max(0, (julianday(json_extract(o.data,'$.last_at')) - julianday(json_extract(o.data,'$.first_at'))) * 86400) END)";
 const TOKENS: &str ="coalesce(json_extract(o.data,'$.tokens.input'),0) + coalesce(json_extract(o.data,'$.tokens.output'),0)";
-pub(super) const FILTER: &str = "(:source = 'all' OR o.source = :source) AND (:from IS NULL OR o.at >= :from)
+pub(super) const FILTER: &str = concat!("(:source = 'all' OR o.source = :source) AND (:from IS NULL OR o.at >= :from)
     AND (:to IS NULL OR o.at < :to) AND (:project IS NULL OR o.project = :project)
     AND (:agent IS NULL OR o.agent = :agent) AND (:model IS NULL OR o.model = :model)
     AND (:preset IS NULL OR o.preset = :preset)
     AND (:result IS NULL OR (o.source = 'tasks' AND EXISTS (SELECT 1 FROM usage_attempts r WHERE r.task_id = o.subject AND r.result = :result)))
-    AND (:origins IS NULL OR ifnull(json_extract(o.data,'$.origin'),'unknown') IN (SELECT value FROM json_each(:origins)))";
+    AND ", of_origins!("o.data"));
 /// A condição de origem de [`FILTER`], sozinha.
-const OF_ORIGIN: &str = "(:origins IS NULL OR ifnull(json_extract(o.data,'$.origin'),'unknown') IN (SELECT value FROM json_each(:origins)))";
-const ATTEMPT_FILTER: &str = ":source <> 'sessions' AND (:project IS NULL OR a.project = :project)
+const OF_ORIGIN: &str = of_origins!("o.data");
+const ATTEMPT_FILTER: &str = concat!(":source <> 'sessions' AND (:project IS NULL OR a.project = :project)
     AND (:agent IS NULL OR a.agent = :agent) AND (:preset IS NULL OR a.preset = :preset)
     AND (:result IS NULL OR a.result = :result) AND (:model IS NULL OR EXISTS (
         SELECT 1 FROM usage_observations b WHERE b.source = 'tasks' AND b.subject = a.task_id AND b.model = :model))
     AND (:origins IS NULL OR EXISTS (SELECT 1 FROM usage_observations b WHERE b.source = 'tasks' AND b.subject = a.task_id
-            AND ifnull(json_extract(b.data,'$.origin'),'unknown') IN (SELECT value FROM json_each(:origins)))
-        OR (SELECT ifnull(json_extract(t.data,'$.origin'),'unknown') FROM tasks t WHERE t.id = a.task_id) IN (SELECT value FROM json_each(:origins)))";
+            AND ", of_origins!("b.data"), ")
+        OR (SELECT ifnull(json_extract(t.data,'$.origin'),'unknown') FROM tasks t WHERE t.id = a.task_id) IN (SELECT value FROM json_each(:origins)))");
 
 /// Uma página das observações, das mais novas; a mesma na consulta e no CSV.
 fn observations_page(rows: &str) -> String {
@@ -70,9 +70,9 @@ impl<'a> HistorySql<'a> {
             origins: filter.origin.names() }
     }
 
-    /// De onde ler as observações: por origem, a linha que junta mais de uma é aberta.
+    /// De onde ler as observações: por origem, a linha que junta mais de uma soma só as pedidas.
     fn rows(&self) -> &'static str {
-        if self.origins.is_some() { OPENED } else { "usage_observations" }
+        if self.origins.is_some() { NARROWED } else { "usage_observations" }
     }
 
     pub(super) fn params(&self) -> [(&str, &dyn rusqlite::ToSql); 9] {
@@ -191,7 +191,7 @@ fn history_work(conn: &Connection, sql: &HistorySql<'_>) -> anyhow::Result<Vec<U
         "SELECT o.kind, o.item, sum({SPENT}), sum(json_extract(o.data,'$.money.api_equivalent_usd')), count(*),
                 count(*) FILTER (WHERE NOT ({MONEY}))
          FROM ({levels}) o WHERE o.item IS NOT NULL GROUP BY o.kind, o.item
-         ORDER BY sum({SPENT}) DESC NULLS LAST, count(*) DESC"
+         ORDER BY sum({SPENT}) DESC NULLS LAST, count(*) DESC, o.kind, o.item"
     ))?;
     let rows = stmt.query_map(sql.params().as_slice(), |r| {
         Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get(2)?, r.get(3)?, nonnegative(r, 4)?, nonnegative(r, 5)?))
@@ -211,7 +211,7 @@ fn history_origins(conn: &Connection, sql: &HistorySql<'_>) -> anyhow::Result<Ve
         "SELECT json_extract(o.data,'$.origin') AS origin, sum({SPENT}) AS spent, sum(json_extract(o.data,'$.money.api_equivalent_usd')) AS equivalent,
                 coalesce(sum(json_extract(o.data,'$.tokens.input')),0), coalesce(sum(json_extract(o.data,'$.tokens.output')),0), count(*),
                 count(*) FILTER (WHERE NOT ({MONEY}))
-         FROM {OPENED} o WHERE {FILTER} GROUP BY origin ORDER BY spent DESC NULLS LAST, equivalent DESC NULLS LAST, count(*) DESC"
+         FROM {OPENED} o WHERE {FILTER} GROUP BY origin ORDER BY spent DESC NULLS LAST, equivalent DESC NULLS LAST, count(*) DESC, origin"
     ))?;
     let rows = stmt.query_map(sql.params().as_slice(), |r| Ok(UsageOriginSpend {
         origin: r.get::<_, Option<String>>(0)?.and_then(|name| serde_json::from_value(name.into()).ok()), spent_usd: r.get(1)?, api_equivalent_usd: r.get(2)?,
@@ -277,7 +277,7 @@ impl Store {
              WHERE {ATTEMPT_FILTER} AND a.at IS NOT NULL AND (:from IS NULL OR a.at >= :from) AND (:to IS NULL OR a.at < :to)
                AND NOT EXISTS (SELECT 1 FROM usage_observations b WHERE b.source = 'tasks' AND b.subject = a.task_id)
              GROUP BY day, a.agent, attempt_model, project_snapshot, cwd
-             ORDER BY day"
+             ORDER BY day, 2, 3, 4, 5, 16, 17"
         ))?;
         let rows = stmt.query_map(args.as_slice(), |r| Ok(UsageRow {
             day: r.get(0)?, source: if r.get::<_, String>(1)? == "tasks" { UsageSource::Task } else { UsageSource::Session },

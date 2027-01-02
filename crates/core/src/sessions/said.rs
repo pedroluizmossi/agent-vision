@@ -1,7 +1,7 @@
 //! O que uma CLI gravou no papel do usuário, separado como as mensagens do agent-vision: o texto escrito, as partes e quem pediu.
 //!
-//! - **As nossas marcas vêm primeiro** ([`crate::message_reader`]), depois as da CLI. Por isso o `human` do Claude Code só vale como
-//!   usuário quando nenhuma marca prova outra coisa: o daemon também escreve por ali.
+//! - **As nossas marcas vêm primeiro** ([`crate::message_reader`]): o `human` do Claude Code só vale como usuário quando nenhuma delas prova
+//!   outra coisa, porque o daemon também escreve por ali. As marcas da CLI não desmentem o `human` dela: a pessoa pode tê-las colado.
 //! - **Nada aqui é confiável.** O arquivo é da CLI, e qualquer um escreve uma marca: ela só muda como a mensagem aparece.
 //! - O bloco que não é da pessoa vira [`MessagePart::Context`], com o conteúdo à vista. O que não se reconhece fica no texto.
 
@@ -140,7 +140,8 @@ pub(super) fn said(message: &str, by: By) -> Option<ConversationKind> {
     if message.trim().is_empty() {
         return None;
     }
-    if let Some((parts, origin)) = from_cli(message.trim()) {
+    // A CLI diz que foi a pessoa: a marca dela no texto é algo que a pessoa escreveu ou colou.
+    if let Some((parts, origin)) = from_cli(message.trim()).filter(|_| by != By::Human) {
         // O texto do envelope está inteiro na parte.
         let text = if origin == MessageOrigin::Agent { String::new() } else { message.trim().to_owned() };
         return Some(ConversationKind::UserMessage { text, parts, origin: Some(origin) });
@@ -158,29 +159,36 @@ pub(super) fn said(message: &str, by: By) -> Option<ConversationKind> {
     }
     let only_asides = message.text.trim().is_empty() && message.parts.is_empty() && !asides.is_empty();
     message.parts.extend(asides);
-    let origin = if only_asides { Some(MessageOrigin::System) } else { message.origin.or_else(|| by.origin()) };
+    let origin = if only_asides && by != By::Human { Some(MessageOrigin::System) } else { message.origin.or_else(|| by.origin()) };
     Some(ConversationKind::UserMessage { text: message.text, parts: message.parts, origin })
 }
 
 /// As mensagens de uma linha da CLI, que pode trazer vários textos e imagens. O bloco que veio sozinho acompanha o texto da pessoa;
-/// sem texto nenhum, as imagens aparecem como `[imagem]`, senão a mensagem sumiria.
-pub(super) fn messages<'a>(texts: impl IntoIterator<Item = &'a str>, images: usize, by: By) -> Vec<ConversationKind> {
-    let (mut whole, mut asides) = (Vec::new(), Vec::new());
-    for kind in texts.into_iter().filter_map(|text| said(text, by)) {
+/// sem texto nenhum, as imagens aparecem como `[imagem]`, senão a mensagem sumiria. Cada texto e imagem vem com o lugar dele na linha, e cada
+/// mensagem sai com o dela, em ordem.
+pub(super) fn messages<'a>(texts: impl IntoIterator<Item = (usize, &'a str)>, images: &[usize], by: By) -> Vec<(usize, ConversationKind)> {
+    let (mut whole, mut asides, mut first_aside) = (Vec::new(), Vec::new(), None);
+    for (at, kind) in texts.into_iter().filter_map(|(at, text)| Some((at, said(text, by)?))) {
         match kind {
-            ConversationKind::UserMessage { text, parts, .. } if text.trim().is_empty() && parts.iter().all(is_context) => asides.extend(parts),
-            kind => whole.push(kind),
+            ConversationKind::UserMessage { text, parts, .. } if text.trim().is_empty() && parts.iter().all(is_context) => {
+                first_aside.get_or_insert(at);
+                asides.extend(parts);
+            }
+            kind => whole.push((at, kind)),
         }
     }
-    if whole.is_empty() && images > 0 {
-        whole.push(ConversationKind::UserMessage { text: vec!["[imagem]"; images].join(" "), parts: Vec::new(), origin: by.origin() });
+    if whole.is_empty() && let Some(first) = images.first() {
+        whole.push((*first, ConversationKind::UserMessage { text: vec!["[imagem]"; images.len()].join(" "), parts: Vec::new(), origin: by.origin() }));
     }
     if asides.is_empty() {
         return whole;
     }
     match whole.first_mut() {
-        Some(ConversationKind::UserMessage { parts, .. }) => parts.extend(asides),
-        _ => whole.push(ConversationKind::UserMessage { text: String::new(), parts: asides, origin: Some(MessageOrigin::System) }),
+        Some((_, ConversationKind::UserMessage { parts, .. })) => parts.extend(asides),
+        _ => {
+            let origin = if by == By::Human { by.origin() } else { Some(MessageOrigin::System) };
+            whole.push((first_aside.unwrap_or_default(), ConversationKind::UserMessage { text: String::new(), parts: asides, origin }));
+        }
     }
     whole
 }
@@ -254,7 +262,8 @@ mod tests {
         assert_eq!(parts, [context("Saída do comando", "a.rs")]);
         let (text, parts, _) = of("<system-reminder>\nx\n</system-reminder>\n\nfaça\n\n<system-reminder>y</system-reminder>", By::Human);
         assert_eq!((text.as_str(), parts.len()), ("faça", 2));
-        assert_eq!(of("<system-reminder>x</system-reminder>", By::Human).2, Some(MessageOrigin::System));
+        assert_eq!(of("<system-reminder>x</system-reminder>", By::Unknown).2, Some(MessageOrigin::System));
+        assert_eq!(of("<system-reminder>x</system-reminder>", By::Human).2, Some(MessageOrigin::User));
         let inline = "por que aparece <system-reminder>x</system-reminder> na tela?";
         assert_eq!(of(inline, By::Human), (inline.into(), vec![], Some(MessageOrigin::User)));
     }
@@ -270,10 +279,18 @@ mod tests {
     }
 
     #[test]
+    fn a_marca_da_cli_que_a_pessoa_colou_continua_dela() {
+        for pasted in ["<task-notification>\n<summary>Testes</summary>\n</task-notification>", "[Request interrupted by user]"] {
+            assert_eq!(of(pasted, By::Human), (pasted.into(), vec![], Some(MessageOrigin::User)));
+            assert_eq!(of(pasted, By::Unknown).2, Some(MessageOrigin::System));
+        }
+    }
+
+    #[test]
     fn a_linha_com_varios_textos_junta_o_bloco_a_mensagem() {
-        let found = messages(["<system-reminder>x</system-reminder>", "faça", "  "], 1, By::Human);
-        assert!(matches!(&found[..], [ConversationKind::UserMessage { text, parts, origin: Some(MessageOrigin::User) }] if text == "faça" && parts.len() == 1));
-        let found = messages(["<system-reminder>x</system-reminder>"], 2, By::Human);
-        assert!(matches!(&found[..], [ConversationKind::UserMessage { text, parts, .. }] if text == "[imagem] [imagem]" && parts.len() == 1));
+        let found = messages([(0, "<system-reminder>x</system-reminder>"), (2, "faça"), (3, "  ")], &[1], By::Human);
+        assert!(matches!(&found[..], [(2, ConversationKind::UserMessage { text, parts, origin: Some(MessageOrigin::User) })] if text == "faça" && parts.len() == 1));
+        let found = messages([(0, "<system-reminder>x</system-reminder>")], &[1, 2], By::Human);
+        assert!(matches!(&found[..], [(1, ConversationKind::UserMessage { text, parts, .. })] if text == "[imagem] [imagem]" && parts.len() == 1));
     }
 }

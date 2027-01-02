@@ -2,7 +2,7 @@
 //!
 //! - **O texto é só o que quem mandou escreveu.** Referência do @, tela atual, resultado de comando, regras do planejamento,
 //!   conversa que vai a um bot e pergunta respondida são [`MessagePart`]s. Nenhuma tela recorta texto.
-//! - **[`compose`] é o único lugar que monta o texto da CLI.** Ele sai depois do evento no log e antes do que o daemon junta em
+//! - **[`compose`] é o único lugar que monta o texto da CLI** ([`compose_sent`] é ele com as referências encurtadas). Ele sai depois do evento no log e antes do que o daemon junta em
 //!   volta (autor, mensagens não lidas, avisos). O formato é lido de volta por [`crate::message_reader`]: mudou um, mude o outro.
 //! - **Quem entrega o pedido a outro agent usa o composto** ([`TaskSpec::full_prompt`]). Quem mostra, intitula, busca ou exporta usa o
 //!   escrito, e [`summary`] quando ele é vazio: uma mensagem só com partes vale.
@@ -404,9 +404,20 @@ pub(crate) fn shorten_references(parts: &mut [MessagePart], on: bool) {
     }
 }
 
-/// O texto que a CLI recebe: o escrito e, depois dele, cada parte num bloco, separados por uma linha em branco. Referências seguidas
-/// dividem um bloco só, e a pergunta respondida vem antes do texto. Sem texto, o primeiro bloco abre a mensagem.
+/// A mensagem inteira num texto: o escrito e, depois dele, cada parte num bloco, separados por uma linha em branco. Referências seguidas
+/// dividem um bloco só, e a pergunta respondida vem antes do texto. Sem texto, o primeiro bloco abre a mensagem. Uma referência vai inteira,
+/// mesmo marcada: o que se lê do log para dar a outro agent, ou a uma sessão nova, não herda o corte de outro momento.
 pub fn compose(text: &str, parts: &[MessagePart]) -> String {
+    compose_with(text, parts, |reference| reference.text.as_str().into())
+}
+
+/// O texto que a CLI recebe agora, ou recebeu: como [`compose`], com as referências marcadas cortadas ([`MessageReference::sent`]). Só para quem
+/// manda a mensagem e para quem procura na CLI a que ela guardou.
+pub(crate) fn compose_sent(text: &str, parts: &[MessagePart]) -> String {
+    compose_with(text, parts, MessageReference::sent)
+}
+
+fn compose_with(text: &str, parts: &[MessagePart], reference: fn(&MessageReference) -> Cow<'_, str>) -> String {
     use MessagePart as P;
     let (mut head, mut blocks) = (String::new(), Vec::new());
     let mut at = 0;
@@ -416,7 +427,7 @@ pub fn compose(text: &str, parts: &[MessagePart]) -> String {
             P::Reference(first) => {
                 let same = |part: &'_ P| matches!(part, P::Reference(r) if r.english() == first.english());
                 taken = parts[at..].iter().take_while(|part| same(part)).count();
-                let sent: Vec<Cow<str>> = parts[at..at + taken].iter().filter_map(|part| match part { P::Reference(r) => Some(r.sent()), _ => None }).collect();
+                let sent: Vec<Cow<str>> = parts[at..at + taken].iter().filter_map(|part| match part { P::Reference(r) => Some(reference(r)), _ => None }).collect();
                 references_block(first.english(), sent.iter().map(|text| text.as_ref()))
             }
             P::Plugin(_) => {

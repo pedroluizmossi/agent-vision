@@ -165,6 +165,7 @@ function NowText({ reference, target, projectId, taskId }: { reference: MessageR
     <section aria-label={t("part.now")} className="border-line flex min-w-0 flex-col gap-2 border-t pt-2">
       <p role="status" className="text-xs font-medium">{t("part.changed")}</p>
       <PartBody part={{ type: "reference", ...item }} />
+      <p className="border-line border-t pt-2 text-xs font-medium">{t("part.before")}</p>
     </section>
   );
 }

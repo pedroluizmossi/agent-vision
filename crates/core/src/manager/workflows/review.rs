@@ -89,11 +89,16 @@ impl Manager {
                 Some(_) => "Para ver o que mudou, use a ferramenta `changes` do agent-vision: parte pode já estar em commits.",
                 None => "Veja o que mudou na própria pasta (`git diff`, se ela for um repositório).",
             };
+            // O que foi junto do pedido vai do mesmo jeito a quem revisa: fora do texto.
+            let parts = match &worker.spec.parts[..] {
+                [] => parts_for(&active.workflow, &run, spec.prompt.as_deref().unwrap_or_default()),
+                parts => parts.to_vec(),
+            };
             let prompt = format!(
                 "Revise o trabalho que outro agent acabou de fazer nesta pasta. Confira se ele faz o que foi pedido, rode os testes e os \
                  comandos que ajudarem, e não edite arquivos. Não faça perguntas: o que só a pessoa pode decidir entra como \
                  problema na ficha. {look}{extra}\n\nO pedido que ele recebeu:\n{}\n\nA resposta dele:\n{}{}\n\n{}",
-                data_block(&worker.spec.full_prompt()),
+                data_block(&worker.spec.prompt),
                 data_block(row.output.as_deref().unwrap_or_default()),
                 asked_note(row.review.as_ref().map_or(&[], |review| &review.asked)),
                 review_form::how_to_finish()
@@ -115,6 +120,7 @@ impl Manager {
             };
             let mut task = self.step_spec(active, step, &agent, level, prompt).map_err(|e| e.to_string())?;
             task.cwd = worker.run_dir().to_owned();
+            task.parts = parts;
             let mut meta = BTreeMap::from([
                 (META_RUN.to_owned(), run_id.to_string()),
                 (META_STEP.to_owned(), row.step.clone()),

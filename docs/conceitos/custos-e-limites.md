@@ -125,8 +125,8 @@ O histórico de uso guarda quem pediu cada turno: `user` (você), `agent`, `work
   mensagem; o Codex e o Antigravity, não.
 - **O que não se sabe fica à parte** e nunca é contado como seu. É o caso das sessões sem essa informação e do uso antigo cujo log ou arquivo sumiu.
 
-A origem não muda nenhum total: as partes somam o mesmo que a linha. Uma hora de sessão com pedidos de duas origens conta nas duas quando você
-filtra, cada uma com os próprios tokens.
+A origem não muda nenhum total: as partes somam o mesmo que a linha. Uma hora de sessão com pedidos de duas origens continua sendo uma linha
+quando você filtra, com a soma só das origens escolhidas.
 
 ## Contexto por turno
 

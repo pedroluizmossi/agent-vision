@@ -94,15 +94,16 @@ fn a_referencia_encurtada_vai_cortada_e_guarda_o_texto_inteiro() {
     let mut parts = vec![reference("a", &"é".repeat(1_600)), reference("b", "curta")];
     let whole = compose("veja", &parts);
     shorten_references(&mut parts, true);
-    let sent = compose("veja", &parts);
+    let sent = compose_sent("veja", &parts);
+    assert_eq!(compose("veja", &parts), whole, "quem lê do log a leva inteira, mesmo marcada");
     assert!(sent.contains(&format!("{}… (encurtado: o texto inteiro tem 1600 caracteres)", "é".repeat(1_500))) && !sent.contains(&"é".repeat(1_501)), "{sent}");
     assert!(sent.contains("curta\"}"));
     let marks: Vec<_> = parts.iter().map(|part| match part { MessagePart::Reference(r) => (r.shortened, r.text.chars().count()), _ => panic!() }).collect();
     assert_eq!(marks, [(Some(1_600), 1_600), (None, 5)]);
     // A marca não vem do cliente nem acompanha a mensagem repetida.
-    assert_eq!(compose("veja", &accept(parts.clone(), PartsFrom::User).unwrap()), whole);
+    assert_eq!(compose_sent("veja", &accept(parts.clone(), PartsFrom::User).unwrap()), whole);
     shorten_references(&mut parts, false);
-    assert_eq!(compose("veja", &parts), whole);
+    assert_eq!(compose_sent("veja", &parts), whole);
 }
 
 #[test]

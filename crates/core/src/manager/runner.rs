@@ -98,6 +98,8 @@ struct Runner {
     told: Option<crate::turn_notes::TurnMarks>,
     /// O que uma revisão leva depois do pedido: o diff, os critérios e como terminar.
     review: String,
+    /// A mensagem que foi com referências cortadas: o número dela no log, o texto que foi e o inteiro ([`Self::restore_cut`]).
+    cut: Option<(u64, String, String)>,
     /// A branch da pasta quando o agent começou a trabalhar. `None`: ele está parado, ou nada foi à CLI.
     start_branch: Option<Option<String>>,
     /// O prazo do cache e o limite de compactação (ADRs 0028 e 0075), lidos no começo do turno: vão em toda invocação.
@@ -266,6 +268,17 @@ fn told(author: &MessageAuthor, parent: Option<Uuid>, text: &str) -> String {
         return text.to_owned();
     }
     author.told(text)
+}
+
+/// Tira do log a marca de referência encurtada da mensagem `seq`: a CLI acabou recebendo o texto inteiro.
+fn unmark_shortened(store: &crate::Store, task: Uuid, seq: u64) -> anyhow::Result<()> {
+    if let Some(mut event) = store.event_at(task, seq)?
+        && let EventKind::UserMessage { parts, .. } = &mut event.kind
+    {
+        crate::model::shorten_references(parts, false);
+        store.append_event(&event)?;
+    }
+    Ok(())
 }
 
 /// Uma mensagem do meio do turno, na CLI que a recebe por um pedido próprio.
@@ -450,6 +463,7 @@ impl Manager {
             context_groups: None,
             rejected: Vec::new(),
             review: String::new(),
+            cut: None,
             planned_resume: false,
             held_choice: None,
             told: None,
@@ -552,6 +566,7 @@ impl Runner {
             if let Some(o) = &self.turn.orchestration { self.mgr.drop_task_token(id, &o.token); }
             self.turn.orchestration = off_runtime(|| self.mgr.orchestration_for(&self.task));
             self.turn.resume = None;
+            self.restore_cut();
             self.turn.prompt.push_str(&context);
             self.task.session_id = None;
             self.task.meter = None;
@@ -574,6 +589,16 @@ impl Runner {
             self.mgr.drop_task_token(id, &o.token);
         }
         self.after_execute(outcome, &mut cancel).await;
+    }
+
+    /// A mensagem foi com referências cortadas a uma sessão que não existe mais. A nova começa vazia: o texto volta inteiro, no pedido e no log.
+    fn restore_cut(&mut self) {
+        let Some((seq, cut, whole)) = self.cut.take() else { return };
+        self.turn.prompt = self.turn.prompt.replacen(&cut, &whole, 1);
+        self.flush_events();
+        if let Err(e) = off_runtime(|| unmark_shortened(&self.mgr.inner.store, self.task.id, seq)) {
+            tracing::warn!(task = %self.task.id, "a mensagem continua marcada como encurtada: {e:#}");
+        }
     }
 
     /// As esperas antes de abrir a CLI, na ordem do `//!` de `manager/mod.rs`. `None`: a tarefa terminou sem abrir
@@ -1038,6 +1063,7 @@ impl Runner {
             // Uma sessão nova começa vazia, e a marca de uma mensagem repetida não vale para este momento.
             let on = self.turn.resume.is_some() && self.shortens(&self.turn.parts);
             crate::model::shorten_references(&mut self.turn.parts, on);
+            let whole = on.then(|| crate::model::compose(&self.turn.prompt, &self.turn.parts));
             self.emit(match self.turn.deliveries.clone() {
                 items if self.turn.delivers() => EventKind::Delivery { items, notes: self.turn.notes.clone() },
                 _ if !self.turn.watches.is_empty() => EventKind::Watched { items: self.turn.watches.clone() },
@@ -1047,7 +1073,9 @@ impl Runner {
                 }
                 _ => self.turn.event(),
             });
+            let seq = self.seq;
             self.turn.compose();
+            self.cut = whole.filter(|whole| *whole != self.turn.prompt).map(|whole| (seq, self.turn.prompt.clone(), whole));
             self.turn.prompt.push_str(&std::mem::take(&mut self.review));
             if let Some(author) = &self.turn.author {
                 self.turn.prompt = told(author, self.task.parent_id, &self.turn.prompt);
@@ -2049,7 +2077,7 @@ impl Runner {
         let resume = self.turn.resume.clone().or_else(|| self.task.session_id.clone());
         let mut parts = item.parts.clone();
         crate::model::shorten_references(&mut parts, self.shortens(&item.parts));
-        let text = crate::model::compose(&item.text, &parts);
+        let text = crate::model::compose_sent(&item.text, &parts);
         let prompt = item.author.as_ref().map_or_else(|| text.clone(), |author| told(author, self.task.parent_id, &text));
         let turn = Turn { prompt, parts: Vec::new(), origin: item.origin, plugin: item.plugin.clone(), attachments: item.attachments.clone(), resume, ..self.turn.clone() };
         let spec = TaskSpec { effort, ..spec.clone() };
@@ -2831,6 +2859,22 @@ mod tests {
         // O `init` dele é o turno da CLI, e o `result` fecha.
         let daemon = LiveTurn::new(false);
         assert!(!daemon.busy());
+    }
+
+    #[test]
+    fn a_sessao_nova_recebe_a_referencia_inteira_e_o_log_deixa_de_dizer_que_encurtou() {
+        use crate::model::{MessagePart, TaskEvent, compose, compose_sent};
+        let store = crate::Store::in_memory().unwrap();
+        let task: Task = serde_json::from_value(serde_json::json!({ "id": Uuid::new_v4(), "agent": "claude_code", "prompt": "p", "cwd": "/p", "status": "running", "created_at": Utc::now() })).unwrap();
+        store.save_task(&task).unwrap();
+        let parts = serde_json::json!([{ "type": "reference", "kind": "git", "label": "", "text": "x".repeat(2000), "shortened": 2000 }]);
+        let kind = serde_json::from_value(serde_json::json!({ "type": "user_message", "text": "veja", "parts": parts })).unwrap();
+        store.append_event(&TaskEvent { task_id: task.id, seq: 1, ts: Utc::now(), kind }).unwrap();
+        unmark_shortened(&store, task.id, 1).unwrap();
+        let Some(EventKind::UserMessage { parts, .. }) = store.event_at(task.id, 1).unwrap().map(|e| e.kind) else { panic!() };
+        assert!(matches!(&parts[..], [MessagePart::Reference(r)] if r.shortened.is_none()));
+        assert_eq!(compose_sent("veja", &parts), compose("veja", &parts));
+        unmark_shortened(&store, task.id, 9).unwrap();
     }
 
     #[test]

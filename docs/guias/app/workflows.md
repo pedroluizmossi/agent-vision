@@ -87,8 +87,8 @@ mesclar**: o projeto só muda depois disso.
 os itens) que terminaram bem. Também serve para a que chegou ao fim sem uma parte: só ela roda de novo, em cima do trabalho que
 já estava junto.
 
-**Rodar de novo** começa do zero, com o texto atual do workflow. O formulário já vem com o projeto, as entradas e os arquivos da
-execução anterior.
+**Rodar de novo** começa do zero, com o texto atual do workflow. O formulário já vem com o projeto, as entradas, as referências do
+`@` e os arquivos da execução anterior.
 
 Na lateral, as tarefas de uma execução ficam numa linha só, com o começo do pedido. Clicar nela abre a execução, e a linha de
 baixo mostra as tarefas.

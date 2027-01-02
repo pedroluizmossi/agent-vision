@@ -275,7 +275,7 @@ impl Turn {
 
     /// Junta as partes ao texto, para a CLI. Chame depois de gravar a mensagem no log.
     pub fn compose(&mut self) {
-        self.prompt = crate::model::compose(&self.prompt, &std::mem::take(&mut self.parts));
+        self.prompt = crate::model::compose_sent(&self.prompt, &std::mem::take(&mut self.parts));
     }
 
     /// A mensagem deste turno como fica no log, antes de [`Turn::compose`].

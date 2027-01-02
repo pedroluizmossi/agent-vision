@@ -1,7 +1,6 @@
 //! Ações sobre o turno e a sessão da CLI: mensagens, fila, cancelar, reenviar, permissões, segundo plano e subagentes.
 
-use av_core::ManagerError;
-use av_core::model::MessagePart;
+use av_core::model::{MessageOrigin, MessagePart};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -115,6 +114,17 @@ pub(super) async fn send_message(
     if body.panel.as_ref().is_some_and(|panel| !panel.is_valid()) {
         return Err(error(StatusCode::BAD_REQUEST, "painel inválido").into());
     }
+    let repeated = match body.resend {
+        Some(seq) => {
+            let found = blocking(&s.manager, move |m| m.sent_message(id, seq)).await?;
+            let sent = found.ok_or_else(|| error(StatusCode::BAD_REQUEST, &format!("o evento {seq} não é uma mensagem desta conversa")))?;
+            if !caller.may_repeat(&sent.parts) {
+                return Err(crate::scopes::forbidden("esta mensagem leva partes que só o usuário ou outro plugin manda").into());
+            }
+            Some(sent)
+        }
+        None => None,
+    };
     let (from_user, pending) = (caller.is_master(), s.terminals.reports.clone());
     let (origin, plugin) = (caller.origin(), caller.plugin());
     // Numa ida só, fora do runtime: se o cliente desistir, o que vem depois do envio ainda é feito.
@@ -122,18 +132,19 @@ pub(super) async fn send_message(
         let attachments = m.resolve_attachments(id, &body.attachments)?;
         let before = if body.panel.is_some() { m.get_task(id)?.queue.last().map(|q| q.id) } else { None };
         // Só uma mensagem do próprio usuário leva o resultado dos comandos que ele executou pela conversa (ADR 0068).
-        let (text, mut parts, author) = match body.resend {
-            Some(seq) => {
-                let said = m.sent_message(id, seq)?.ok_or_else(|| ManagerError::Invalid(format!("o evento {seq} não é uma mensagem desta conversa")))?;
-                (said.text, said.parts, said.author)
+        let (text, mut parts, author, origin, plugin) = match repeated {
+            // O usuário repete a mensagem como ela foi. Sem a origem no log, quem a escreveu a diz; senão, é de quem repete.
+            Some(sent) if from_user => {
+                let (origin, plugin) = if sent.origin.is_some() || sent.author.is_some() { (sent.origin, sent.plugin) } else { (origin, plugin) };
+                (sent.text, sent.parts, sent.author, origin, plugin)
             }
-            None => (body.text, said, None),
+            Some(sent) => (sent.text, sent.parts, sent.author, origin, plugin),
+            None => (body.text, said, None, origin, plugin),
         };
-        // Repetir o que o assistente escreveu não torna o pedido do usuário (`asked_by_user`), como no envio original.
-        let from_user = from_user && author.is_none();
+        // Repetir o que o assistente, um agent ou um plugin escreveu não torna o pedido do usuário (`asked_by_user`), como no envio original.
+        let from_user = from_user && author.is_none() && origin.is_none_or(|origin| origin == MessageOrigin::User);
         let taken = if from_user && body.panel.is_none() && !is_cli_command(&text) { pending.take(id) } else { None };
         parts.extend(taken.as_ref().map(Taken::part));
-        let (origin, plugin) = (if author.is_some() { None } else { origin }, plugin);
         let mut task = if body.queue {
             let options = av_core::MessageOptions { attachments, effort: body.effort, enter_turn: body.enter_turn, parts, origin, plugin, from_user, author, ..Default::default() };
             m.queue_message_opts(id, text, options)?

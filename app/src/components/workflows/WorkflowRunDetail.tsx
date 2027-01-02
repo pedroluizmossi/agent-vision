@@ -11,6 +11,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import type { WorkflowRun, WorkflowRunDetail as Detail, WorkflowStepRun } from "@/api";
 import { PRIMARY } from "@/components/bots/BotsArea";
 import { ReviewFormCard } from "@/components/ReviewFormCard";
+import { PartCards, PartScope } from "@/components/transcript/PartCard";
 import { UserAttachments } from "@/components/transcript/UserAttachments";
 import { ConfirmCard } from "@/components/workflows/ConfirmCard";
 import { RunWorkflowDialog } from "@/components/workflows/RunWorkflowDialog";
@@ -123,6 +124,7 @@ function Loaded({ detail: { run, steps, usage }, onOpen }: { detail: Detail; onO
           ))}
         </dl>
       )}
+      {run.parts && <PartScope projectId={run.project}><PartCards cards={run.parts} className="items-start" /></PartScope>}
       {run.attachments && run.attachments.length > 0 && (
         <section aria-label={t("workflows.files")}><UserAttachments taskId={run.id} attachments={run.attachments} className="" /></section>
       )}

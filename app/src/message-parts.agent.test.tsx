@@ -101,7 +101,7 @@ test("a issue citada é um cartão fechado, com copiar, abrir, citar de novo e c
   fireEvent.click(sent.getByRole("button", { name: "Ver como está agora" }));
   resolve.mockResolvedValue({ items: [{ ...issue, text: "Item 319\nEstado: closed" }] });
   fireEvent.click(sent.getByRole("button", { name: "Ver como está agora" }));
-  expect(await sent.findByText("Mudou desde o envio")).toBeTruthy();
+  expect(await sent.findByText("Mudou desde o envio. Agora está assim:")).toBeTruthy();
   expect(sent.getByText(/Estado: closed/)).toBeTruthy();
 
   fireEvent.click(sent.getByRole("button", { name: "Citar de novo" }));

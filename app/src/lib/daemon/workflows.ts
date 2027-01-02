@@ -2,6 +2,7 @@
 // (`realtime.ts` relê o que mudou), então nada aqui consulta de tempos em tempos.
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type WorkflowDecision, type WorkflowRunDetail, type WorkflowRunQuery } from "@/api";
+import type { MessagePart } from "@/bindings/core";
 import { WORKFLOWS_KEY, WORKFLOW_RUNS_KEY } from "@/lib/workflows";
 
 export const workflowKeys = {
@@ -84,8 +85,8 @@ function useRunMutation<Input, Output>(mutationFn: (input: Input) => Promise<Out
 }
 
 export const useRunWorkflow = () =>
-  useRunMutation(({ name, project, inputs, attachments }: { name: string; project: string; inputs: Record<string, string>; attachments?: string[] }) =>
-    api.runWorkflow(name, project, inputs, attachments));
+  useRunMutation(({ name, project, inputs, attachments, parts }: { name: string; project: string; inputs: Record<string, string>; attachments?: string[]; parts?: MessagePart[] }) =>
+    api.runWorkflow(name, project, inputs, attachments, parts));
 
 export const useCancelWorkflowRun = () => useRunMutation((id: string) => api.cancelWorkflowRun(id));
 

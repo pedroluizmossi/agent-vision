@@ -441,6 +441,15 @@ async fn a_mensagem_repetida_continua_de_quem_a_escreveu() {
     let parts = json!([{ "type": "reference", "kind": "git", "label": "", "text": "Git (estado local)" }]);
     let event = json!({ "task_id": id, "seq": 1, "ts": "2026-12-31T10:00:00Z", "type": "user_message", "text": "mescle", "parts": parts, "author": author });
     store.append_event(&serde_json::from_value(event).unwrap()).unwrap();
+    let others = [
+        json!({ "text": "investigue", "origin": "plugin", "plugin": "sentry" }), json!({ "text": "com partes", "parts": parts, "origin": "user" }),
+        json!({ "text": "sem partes", "origin": "user" }),
+    ];
+    for (seq, said) in (2..).zip(others) {
+        let mut event = json!({ "task_id": id, "seq": seq, "ts": "2026-12-31T10:00:00Z", "type": "user_message" });
+        event.as_object_mut().unwrap().extend(said.as_object().unwrap().clone());
+        store.append_event(&serde_json::from_value(event).unwrap()).unwrap();
+    }
     let manager = Manager::with_binaries(store, [(AgentKind::ClaudeCode, bin)].into()).unwrap();
     let app = router(manager.clone(), &Config::for_tests());
     let idle = async || {
@@ -472,6 +481,22 @@ async fn a_mensagem_repetida_continua_de_quem_a_escreveu() {
     }
     let (status, answer) = call(&app, Method::POST, &uri, Some(json!({ "text": "x", "resend": 999 }))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+
+    // O usuário repete a mensagem de um plugin como ela foi, e isso não a torna um pedido dele.
+    assert_eq!(call(&app, Method::POST, &uri, Some(json!({ "text": "", "resend": 2 }))).await.0, StatusCode::ACCEPTED);
+    idle().await;
+    assert_eq!((&last()["text"], &last()["origin"], &last()["plugin"]), (&json!("investigue"), &json!("plugin"), &json!("sentry")));
+    assert!(!manager.get_task(id).unwrap().asked_by_user);
+
+    // Um token com escopo repete em nome dele, e só o que ele mesmo poderia mandar.
+    let (_, token) = scoped_token(&app, &["tasks:write"]).await;
+    let repeat = async |seq: u64| call_with(&app, Method::POST, &uri, Some(json!({ "text": "", "resend": seq })), Some(&token)).await;
+    assert_eq!(repeat(3).await.0, StatusCode::FORBIDDEN);
+    let (status, answer) = repeat(4).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
+    idle().await;
+    assert_eq!(last()["text"], "sem partes");
+    assert_ne!(last()["origin"], "user", "a origem é a de quem repete");
 }
 
 /// As partes que o usuário manda chegam ao agent, e a referência longa vai cortada quando a conversa está cheia e a opção, ligada.

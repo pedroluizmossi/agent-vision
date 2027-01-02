@@ -105,7 +105,8 @@ fn target(events: &[TaskEvent], seq: u64) -> Result<(Target, RewoundMessage)> {
     }
     let target = Target {
         message_id: point.id.map(str::to_owned),
-        text: crate::model::compose(point.text, point.parts),
+        // O que a CLI guardou, com o corte que a mensagem levou.
+        text: crate::model::compose_sent(point.text, point.parts),
         later: list.len() - 1 - at,
         last_id: list.last().and_then(|(_, m)| *m).and_then(|m| m.id).map(str::to_owned),
     };
@@ -506,6 +507,15 @@ mod tests {
         for gone in [0, 1, 2, 5, 99] {
             assert!(target(&log, gone).is_err(), "{gone}");
         }
+    }
+
+    /// A CLI guardou a mensagem como a recebeu: com a referência cortada.
+    #[test]
+    fn voltar_procura_a_referencia_encurtada_como_ela_foi() {
+        let parts = serde_json::json!([{ "type": "reference", "kind": "git", "label": "", "text": "x".repeat(2000), "shortened": 2000 }]);
+        let cut = serde_json::from_value(serde_json::json!({ "type": "user_message", "text": "veja", "parts": parts })).unwrap();
+        let found = target(&events(vec![says("a"), cut]), 1).unwrap().0.text;
+        assert!(found.contains("encurtado: o texto inteiro tem 2000 caracteres") && !found.contains(&"x".repeat(1501)), "{found}");
     }
 
     /// No Antigravity e no Oh My Pi, o que desempata dois textos iguais é quantas mensagens vieram depois.

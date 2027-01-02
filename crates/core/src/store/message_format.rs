@@ -55,7 +55,11 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
         return Ok(());
     }
     let started = Instant::now();
-    let report = convert(conn).context("não deu para converter as mensagens deste banco para o formato desta versão; elas ficaram como estavam")?;
+    // O que ela põe de lado é pequeno e fica na memória: sem espaço em `/tmp`, a conversão falharia e o app não abriria.
+    conn.execute_batch("PRAGMA temp_store = MEMORY")?;
+    let report = convert(conn);
+    conn.execute_batch("PRAGMA temp_store = DEFAULT")?;
+    let report = report.context("não deu para converter as mensagens deste banco para o formato desta versão; elas ficaram como estavam")?;
     if report.messages + report.tasks > 0 {
         tracing::info!(
             "mensagens convertidas em {:?}: {} do log e {} tarefas; partes {:?}; origens {:?}",

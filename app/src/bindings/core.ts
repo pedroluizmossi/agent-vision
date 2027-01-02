@@ -6152,7 +6152,11 @@ conversation_input?: string,
 /**
  * Os arquivos do pedido, na pasta de anexos da execução. Vão com o pedido de cada passo de agent.
  */
-attachments?: Array<Attachment>, };
+attachments?: Array<Attachment>, 
+/**
+ * O que foi junto do pedido. Vai com cada passo de agent que cita a entrada do pedido, que guarda só o que foi escrito.
+ */
+parts?: Array<MessagePart>, };
 
 /**
  * Uma execução com os passos.
@@ -6232,7 +6236,11 @@ conversation_input?: string,
 /**
  * Os arquivos do pedido, na pasta de anexos da execução. Vão com o pedido de cada passo de agent.
  */
-attachments?: Array<Attachment>, };
+attachments?: Array<Attachment>, 
+/**
+ * O que foi junto do pedido. Vai com cada passo de agent que cita a entrada do pedido, que guarda só o que foi escrito.
+ */
+parts?: Array<MessagePart>, };
 
 /**
  * Quem pediu uma execução, para a lista e o histórico mostrarem.
