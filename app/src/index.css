@@ -70,6 +70,14 @@
   --queued: light-dark(oklch(0.52 0.01 260), oklch(0.7 0.01 260));
   --preparing: light-dark(oklch(0.5 0.2 300), oklch(0.76 0.14 300));
 
+  /* Gráficos e barras. `--av-chart-*` vem da preferência Cores dos gráficos (`lib/chart-palettes.ts`). */
+  --chart-1: var(--av-chart-1, light-dark(oklch(0.627 0.171 252), oklch(0.698 0.161 252.1)));
+  --chart-2: var(--av-chart-2, light-dark(oklch(0.645 0.175 47.6), oklch(0.693 0.19 47.6)));
+  --chart-3: var(--av-chart-3, light-dark(oklch(0.613 0.115 175), oklch(0.686 0.127 174.6)));
+  --chart-4: var(--av-chart-4, light-dark(oklch(0.551 0.115 78.2), oklch(0.594 0.121 78.3)));
+  --chart-5: var(--av-chart-5, light-dark(oklch(0.599 0.184 357.7), oklch(0.685 0.155 357.6)));
+  --chart-6: var(--av-chart-6, light-dark(oklch(0.486 0.19 299.9), oklch(0.604 0.209 300)));
+
   /* Cores de marca dos provedores de IA (ver src/lib/brands.ts). Tons escuros no claro e
      claros no escuro, para manter o contraste do texto. Marcas monocromáticas usam o texto (exceto a OpenAI: o Codex usa azul). */
   --brand-anthropic: light-dark(oklch(0.56 0.14 40), oklch(0.74 0.13 42));
@@ -1199,6 +1207,12 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
   --color-review: var(--review);
   --color-queued: var(--queued);
   --color-preparing: var(--preparing);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
   --color-brand: var(--brand);
   --color-kind: var(--kind);
   --color-on-chat: var(--av-on-chat);

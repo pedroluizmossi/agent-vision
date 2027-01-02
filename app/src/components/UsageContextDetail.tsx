@@ -1,9 +1,10 @@
 // Os turnos de uma tarefa no bloco Contexto: o gráfico, o turno escolhido com a composição dele e a tabela.
-import { memo, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { memo, useMemo, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { ArchiveIcon } from "lucide-react";
 import { AGENT_LABEL, type ContextTask, type ContextTurn } from "@/api";
+import { useChartColors } from "@/hooks/use-chart-colors";
 import { useAgentFeature, useContextTurns } from "@/lib/daemon";
 import { AGENT_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
@@ -44,6 +45,7 @@ const turnText = (turn: ContextTurn, t: TFunction) => [
 export function UsageContextDetail({ task, title, from }: { task: ContextTask; title: string; from: string }) {
   const { t } = useTranslation();
   const query = useContextTurns(task.task_id, from);
+  const colors = useChartColors();
   // Pelo número do turno, para a escolha não andar quando chega outro. Sem escolha, vale o último.
   const [picked, setPicked] = useState<number | null>(null);
   const turns = query.data?.turns;
@@ -54,7 +56,8 @@ export function UsageContextDetail({ task, title, from }: { task: ContextTask; t
   const turn = turns[index];
   if (!turn) return <p className="text-muted-fg text-sm">{t("usage.context.empty")}</p>;
   return (
-    <div data-brand={AGENT_BRAND[task.agent]} className="flex min-w-0 flex-col gap-4">
+    // A cor da marca do agent, ou a da paleta escolhida para os gráficos.
+    <div data-brand={AGENT_BRAND[task.agent]} style={colors ? { "--brand": "var(--chart-1)" } as CSSProperties : undefined} className="flex min-w-0 flex-col gap-4">
       <ContextChart turns={turns} index={index} title={title} onPick={(i) => setPicked(turns[i]!.turn)} />
       <div className="grid min-w-0 gap-4 @3xl:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]">
         <section aria-live="polite" className="flex min-w-0 flex-col gap-2">

@@ -40,6 +40,7 @@ export function MyThemes({ settings, update }: Props) {
       ...(settings.preset === gone.id && { preset: DEFAULT_SETTINGS.preset }),
       ...(settings.codeColors === gone.id && { codeColors: DEFAULT_SETTINGS.codeColors }),
       ...(settings.terminalColors === gone.id && { terminalColors: DEFAULT_SETTINGS.terminalColors }),
+      ...(settings.chartColors === gone.id && { chartColors: DEFAULT_SETTINGS.chartColors }),
     });
     setEditing(undefined);
   };

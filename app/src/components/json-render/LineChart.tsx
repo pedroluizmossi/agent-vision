@@ -100,7 +100,7 @@ export function LineChart({ label, file, x, y, name, unit, xUnit, reference, lim
       <figcaption className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs">
         <span className="text-fg font-medium">{label}{unit && <span className="text-muted-fg font-normal"> ({unit})</span>}</span>
         <span className="text-muted-fg flex flex-wrap gap-x-3 tabular-nums">
-          <span className="flex items-center gap-1.5"><i aria-hidden className="bg-running inline-block h-0.5 w-3" />{name}{here && ` ${text(here[1])}`}</span>
+          <span className="flex items-center gap-1.5"><i aria-hidden className="bg-chart-1 inline-block h-0.5 w-3" />{name}{here && ` ${text(here[1])}`}</span>
           {limit && <span className="flex items-center gap-1.5"><i aria-hidden className="border-muted-fg inline-block w-4 border-t-2 border-dashed" />{limit.label}</span>}
           {reference && <span className="flex items-center gap-1.5"><i aria-hidden className="bg-muted-fg/60 inline-block h-0.5 w-3" />{reference.name}{there && ` ${text(there[1])}`}</span>}
         </span>
@@ -116,10 +116,10 @@ export function LineChart({ label, file, x, y, name, unit, xUnit, reference, lim
             {ticks.map((v) => <line key={v} x1="0" x2="100" y1={py(v)} y2={py(v)} className="stroke-line" vectorEffect="non-scaling-stroke" />)}
             {limit && <line x1="0" x2="100" y1={py(limit.value)} y2={py(limit.value)} className="stroke-muted-fg" strokeWidth="1.5" strokeDasharray="6 4" vectorEffect="non-scaling-stroke" />}
             {ref.length > 0 && <path d={drawn.refLine} className="stroke-muted-fg/60" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />}
-            <path d={drawn.line} className="stroke-running" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+            <path d={drawn.line} className="stroke-chart-1" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
           </svg>
           {at !== null && <span aria-hidden className="bg-fg/50 pointer-events-none absolute inset-y-0 w-px" style={{ left: `${px(at)}%` }} />}
-          {here && <span aria-hidden className="bg-running ring-surface pointer-events-none absolute size-2 -translate-1/2 rounded-pill ring-2" style={{ left: `${px(here[0])}%`, top: `${py(here[1])}%` }} />}
+          {here && <span aria-hidden className="bg-chart-1 ring-surface pointer-events-none absolute size-2 -translate-1/2 rounded-pill ring-2" style={{ left: `${px(here[0])}%`, top: `${py(here[1])}%` }} />}
         </div>
       </div>
       <p aria-hidden className="text-muted-fg flex justify-between pl-10 text-[10px] tabular-nums"><span>{place(left)}</span>{at !== null && <span>{place(here?.[0] ?? at)}</span>}<span>{place(right)}</span></p>

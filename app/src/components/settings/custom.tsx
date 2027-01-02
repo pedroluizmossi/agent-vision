@@ -28,7 +28,7 @@ import { DndButton } from "@/components/DndButton";
 import { useAgents, usePresets } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import { MyThemes, StyleOffer } from "./MyThemes";
-import { CodeColors, TerminalColors } from "./PaletteChoice";
+import { ChartColors, CodeColors, TerminalColors } from "./PaletteChoice";
 import { APP_ICON } from "@/lib/app-icon";
 import { PackageArtContext, useAllMascots, useNeedArt } from "@/lib/package-art";
 import { isPackageItem } from "@/lib/package-id";
@@ -818,6 +818,7 @@ export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> 
   preset: Preset,
   codeColors: CodeColors,
   terminalColors: TerminalColors,
+  chartColors: ChartColors,
   glassBackdrop: GlassBackdrop,
   accent: Accent,
   accentPlaces: AccentPlaces,

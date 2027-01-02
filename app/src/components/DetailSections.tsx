@@ -73,8 +73,8 @@ export function ContextMeter({ task, onLeave }: { task: Pick<Task, "agent" | "co
   );
   const pct = Math.min(100, (context.used / ceiling) * 100);
   const tone = pct >= 95 ? { bar: "bg-failed", text: "text-failed font-medium" }
-    : pct >= 80 ? { bar: "bg-waiting", text: "text-waiting font-medium" }
-    : { bar: "bg-primary", text: undefined };
+    : pct >= 80 ? { bar: "bg-cancelled", text: "text-cancelled font-medium" }
+    : { bar: "bg-chart-1", text: undefined };
   return (
     <div className="flex flex-col gap-1">
       <Meter value={pct} className="flex flex-col gap-1 text-xs">

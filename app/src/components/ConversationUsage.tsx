@@ -27,7 +27,7 @@ export function ConversationUsage({ task }: { task: Task }) {
     : percent == null ? t("task.context.tokens", { used: count(used) })
     : t("task.context.window", { percent: count(percent), used: count(used), window: count(window!) });
   // Os mesmos cortes do medidor dos detalhes.
-  const tone = percent == null ? "text-muted-fg" : percent >= 95 ? "text-failed" : percent >= 80 ? "text-waiting" : "text-primary";
+  const tone = percent == null ? "text-muted-fg" : percent >= 95 ? "text-failed" : percent >= 80 ? "text-cancelled" : "text-chart-1";
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger aria-label={label} title={label}

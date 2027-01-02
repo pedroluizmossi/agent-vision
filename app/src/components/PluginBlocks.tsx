@@ -59,7 +59,7 @@ export default function PluginBlocks({ blocks, busy, send, dismiss, plugin, proj
           {block.points.map((p, i) => <div key={i} className="grid grid-cols-[30%_1fr_auto] items-center gap-3">
             <span>{p.label}</span>
             <div aria-hidden className="h-2 overflow-hidden rounded-pill bg-muted">
-              <div className="h-full rounded-pill bg-primary" style={{ width: (p.value / max) * 100 + "%" }} />
+              <div className="h-full rounded-pill bg-chart-1" style={{ width: (p.value / max) * 100 + "%" }} />
             </div>
             <span className="tabular-nums">{count(p.value)}</span>
           </div>)}

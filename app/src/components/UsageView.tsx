@@ -13,6 +13,7 @@ import { useProjects, useUsage } from "@/lib/daemon";
 import type { TFunction } from "i18next";
 import { count, money, percent } from "@/lib/format";
 import { usePersistentState } from "@/hooks/use-persistent-state";
+import { useChartColors } from "@/hooks/use-chart-colors";
 import { useCostDisplay } from "@/lib/cost";
 import { useScanSessions } from "@/lib/sessions";
 import {
@@ -37,6 +38,7 @@ import {
   type UsagePeriod,
   type UsageSource,
   type UsageTotals,
+  seriesOrder,
 } from "@/lib/usage";
 import { changeText, compact, formatMetric, hoursText } from "@/lib/usage-format";
 import {
@@ -117,16 +119,18 @@ export function UsageView() {
     [usage.data, scoped, includes, projects],
   );
   const costMode = useCostDisplay();
+  const colors = useChartColors();
+  const palette = useMemo(() => (colors ? { colors, order: seriesOrder(all, projects, prefs.group) } : undefined), [colors, all, projects, prefs.group]);
   const { current, previous, summary, calendar } = useMemo(() => {
     const today = new Date();
     const current = rowsInPeriod(all, prefs.period, today);
     return {
       current,
       previous: sumUsage(rowsInPeriod(all, prefs.period, today, 1)),
-      summary: summarizeUsage(current, projects, prefs.group, prefs.metric, prefs.period, today, costMode),
+      summary: summarizeUsage(current, projects, prefs.group, prefs.metric, prefs.period, today, costMode, palette),
       calendar: dailyTotals(all, prefs.metric, USAGE_FETCH_DAYS, today, costMode),
     };
-  }, [all, projects, prefs.group, prefs.metric, prefs.period, costMode]);
+  }, [all, projects, prefs.group, prefs.metric, prefs.period, costMode, palette]);
   const label = (key: string, text: string) =>
     key === OTHER ? t("usage.other")
       : key === NO_PROJECT ? t("usage.noProject")

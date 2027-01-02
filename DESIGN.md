@@ -102,7 +102,11 @@ Classes `text-<estado>` e `bg-<estado>`. O `StatusBadge` é o jeito padrão de m
 Não use essas cores para outra coisa. Num gráfico, a cor de uma série vem de quem ela é, nunca da posição no
 ranking (`seriesColorer` em `lib/usage.ts`, posta em `--series` por `seriesStyle` e pintada com `bg-series`): um agent ou modelo usa a
 cor da marca (tons diferentes para modelos da mesma marca), um projeto usa a cor dele (`lib/project-color.ts`,
-sempre longe dos matizes de estado, a mesma do selo do tema Metrô) e "outros" fica neutro.
+sempre longe dos matizes de estado, a mesma do selo do tema Metrô) e "outros" fica neutro. Quando a pessoa escolhe **Cores dos gráficos**,
+as séries usam essa paleta, na ordem em que cada uma apareceu no histórico.
+
+Barra, medidor ou gráfico sem dono usa `bg-chart-1` a `bg-chart-6` (`lib/chart-palettes.ts`), **nunca `bg-primary`**, que nos temas neutros é a cor
+do texto. As partes de uma barra seguem a ordem dos números: é ela que separa as cores vizinhas, também para quem é daltônico.
 
 ### Marcas dos agents e provedores
 

@@ -4,7 +4,7 @@ import i18n from "@/lib/i18n";
 import { calendarWeeks } from "@/lib/usage-calendar";
 import { cx } from "@/lib/cx";
 
-const LEVEL_CLASS = ["bg-muted", "bg-primary/25", "bg-primary/50", "bg-primary/75", "bg-primary"] as const;
+const LEVEL_CLASS = ["bg-muted", "bg-chart-1/25", "bg-chart-1/50", "bg-chart-1/75", "bg-chart-1"] as const;
 
 /** Nome curto do dia da semana (segunda = 0) no idioma ativo. */
 function weekdayName(index: number): string {

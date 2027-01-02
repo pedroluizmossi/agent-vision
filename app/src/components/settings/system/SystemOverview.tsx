@@ -182,7 +182,7 @@ function MemoryRow({ bucket, total, hasPss, embedded }: {
         <span className="tabular-nums font-medium">{bytes(primary)}</span>
       </div>
       <div aria-hidden className="bg-muted h-1.5 w-full overflow-hidden rounded-pill">
-        <div className="bg-primary/70 h-full rounded-pill" style={{ width: `${Math.max(pct, 2)}%` }} />
+        <div className="bg-chart-1 h-full rounded-pill" style={{ width: `${Math.max(pct, 2)}%` }} />
       </div>
       {parts.length > 0 && <span className="text-muted-fg text-[11px] tabular-nums">{parts.join(" · ")}</span>}
     </li>

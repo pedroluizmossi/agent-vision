@@ -6,7 +6,7 @@ import { useHourActivity } from "@/lib/daemon";
 import { count } from "@/lib/format";
 import { cx } from "@/lib/cx";
 
-const LEVEL_CLASS = ["bg-muted", "bg-primary/25", "bg-primary/50", "bg-primary/75", "bg-primary"] as const;
+const LEVEL_CLASS = ["bg-muted", "bg-chart-1/25", "bg-chart-1/50", "bg-chart-1/75", "bg-chart-1"] as const;
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 /** Linhas de segunda (1) a domingo (0), como no calendário. */
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 0];

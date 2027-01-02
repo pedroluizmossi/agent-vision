@@ -41,6 +41,16 @@ test("o código e o terminal trocam de cores sem trocar o tema", async () => {
   expect(loadUserSettings()).toMatchObject({ preset: "carbon", codeColors: "nord", terminalColors: "gruvbox" });
 });
 
+test("os gráficos trocam de cores sem mexer no tema nem no código", async () => {
+  await openAppearance();
+  await run({ ref: "Cores dos gráficos", action: "setValue", args: ["Pôr do sol"] });
+  await waitFor(() => expect(css()).toContain("--av-chart-6:"));
+  expect(css()).not.toContain("--av-code-");
+  expect(loadUserSettings()).toMatchObject({ preset: "carbon", chartColors: "sunset" });
+  await run({ ref: "Cores dos gráficos", action: "setValue", args: ["Padrão do app"] });
+  await waitFor(() => expect(css()).toBe(""));
+});
+
 test("um tema de arquivo abre no editor, vale ao salvar, e remover volta ao padrão", async () => {
   const { dialog, app } = await openAppearance();
   openFile(themeFile({ colors, code: PALETTES.nord.code, style: { shape: "flat" } }));

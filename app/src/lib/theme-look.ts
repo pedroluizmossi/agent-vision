@@ -1,4 +1,5 @@
 // De onde saem as cores do código e do terminal: do tema em uso, do padrão do app, de uma paleta pronta ou de outro tema.
+import { chartColors, chartVars } from "@/lib/chart-palettes";
 import { saveBlob } from "@/lib/image-actions";
 import { codeVars, currentColors, hexPairs, terminalVars, themeCss, themeFile, type PackageTheme, type ThemeColors, type ThemeParts } from "@/lib/package-themes";
 import { PALETTES, isPalette } from "@/lib/palettes";
@@ -14,10 +15,11 @@ export function paletteOf(part: PalettePart, settings: UserSettings, themes: rea
   return isPalette(from) ? PALETTES[from][part] : themes.find((theme) => theme.id === from)?.[part] ?? null;
 }
 
-/** O CSS dos temas da pessoa e das cores do código e do terminal em uso. */
+/** O CSS dos temas da pessoa e das cores do código, do terminal e dos gráficos em uso. */
 export function ownLookCss(settings: UserSettings, themes: readonly PackageTheme[]): string {
   const [code, terminal] = [paletteOf("code", settings, themes), paletteOf("terminal", settings, themes)];
-  const vars = { ...(code && codeVars(code)), ...(terminal && terminalVars(terminal)) };
+  const charts = chartColors(settings, themes);
+  const vars = { ...(code && codeVars(code)), ...(terminal && terminalVars(terminal)), ...(charts && chartVars(charts)) };
   const rules = Object.entries(vars).map(([name, value]) => `${name}:${value}`).join(";");
   return [themeCss(settings.myThemes), rules && `:root{${rules}}`].filter(Boolean).join("\n");
 }

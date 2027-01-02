@@ -4,6 +4,7 @@ import { readKeymap, type Keymap } from "@/lib/keymap";
 import { readPlaces, type StripePlaces } from "@/lib/tool-windows";
 import { isPackageItem, type PackageItemId } from "@/lib/package-id";
 import { isMyTheme, readMyThemes, type MyTheme, type MyThemeId } from "@/lib/my-themes";
+import { isChartChoice, type ChartChoice } from "@/lib/chart-palettes";
 import { isPaletteChoice, type PaletteChoice } from "@/lib/palettes";
 import { isAgentKind, type AgentKind, type Autonomy, type Avatar } from "@/api";
 import { DEFAULT_MAIN_SURFACE_COLOR, MAIN_SURFACES, hexColor, surfaceTone, type MainSurface } from "@/lib/main-surface";
@@ -231,6 +232,7 @@ export type UserSettings = {
   myThemes: readonly MyTheme[];
   codeColors: PaletteChoice;
   terminalColors: PaletteChoice;
+  chartColors: ChartChoice;
   /** O ícone do cabeçalho, da janela e da bandeja. */
   appIcon: AppIconChoice;
   titleFont: TitleFont;
@@ -494,6 +496,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   myThemes: [],
   codeColors: "theme",
   terminalColors: "theme",
+  chartColors: "app",
   appIcon: "default",
   titleFont: "theme",
   titleFontName: "",
@@ -719,6 +722,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     myThemes: readMyThemes(values.myThemes),
     codeColors: isPaletteChoice(values.codeColors) ? values.codeColors : d.codeColors,
     terminalColors: isPaletteChoice(values.terminalColors) ? values.terminalColors : d.terminalColors,
+    chartColors: isChartChoice(values.chartColors) ? values.chartColors : d.chartColors,
     appIcon: isPackageItem(values.appIcon) ? values.appIcon : d.appIcon,
     titleFontName: fontName(values.titleFontName),
     titleFont: oneOf(TITLE_FONTS, values.titleFont, d.titleFont),

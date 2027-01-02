@@ -335,7 +335,7 @@ test("o raciocínio do agent não vira painel", async () => {
 });
 
 const chart = (file: string) => fence([add("/root", "r"), add("/elements/r", el("LineChart", { label: "Tempo", file, x: "x", y: "y", name: "Agora" }))].join("\n"));
-const lines = (container: HTMLElement) => [...container.querySelectorAll("path.stroke-running")].map((p) => p.getAttribute("d"));
+const lines = (container: HTMLElement) => [...container.querySelectorAll("path.stroke-chart-1")].map((p) => p.getAttribute("d"));
 
 test("o gráfico usa a largura toda numa série de anos e desenha a linha de zeros", async () => {
   vi.spyOn(api, "taskFile").mockImplementation(async (_id, file) => ({ text: JSON.stringify({ x: [2020, 2023, 2026], y: file === "z.json" ? [0, 0, 0] : [1, 2, 3], v: [] }), revision: "r1" }));

@@ -34,6 +34,7 @@ export const BLOCK_ICON: Record<SettingsBlock, LucideIcon> = {
   browser: GlobeIcon,
   theme: PaletteIcon,
   codeTheme: SwatchBookIcon,
+  chartTheme: ChartColumnIcon,
   glass: DropletsIcon,
   fonts: TypeIcon,
   spacing: RulerIcon,

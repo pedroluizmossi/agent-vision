@@ -94,9 +94,10 @@ function rowBrand(row: UsageRow, group: UsageGroup): Brand {
 /**
  * Cor de cada grupo pela identidade, não pela posição no ranking: trocar o período não troca a cor de ninguém. No
  * agent e no modelo, a cor da marca (a mesma dos chips), em tons diferentes para grupos da mesma marca; no
- * projeto, a cor do projeto (`lib/project-color.ts`), longe das cores de estado.
+ * projeto, a cor do projeto (`lib/project-color.ts`), longe das cores de estado. Com `palette`, as cores que a pessoa escolheu.
  */
-function seriesColorer(group: UsageGroup, brands: Map<string, Set<Brand>>) {
+function seriesColorer(group: UsageGroup, brands: Map<string, Set<Brand>>, palette?: SeriesPalette) {
+  if (palette) return paletteColorer(palette);
   const shown = new Map<Brand, number>();
   return (g: UsageGroupRow): string => {
     if (g.series > MAX_SERIES) return NEUTRAL_COLOR;
@@ -107,6 +108,40 @@ function seriesColorer(group: UsageGroup, brands: Map<string, Set<Brand>>) {
     const n = shown.get(brand) ?? 0;
     shown.set(brand, n + 1);
     return brandColor(brand, n);
+  };
+}
+
+/** As cores escolhidas para os gráficos e a ordem fixa dos grupos (`seriesOrder`). */
+export interface SeriesPalette {
+  colors: readonly string[];
+  order: ReadonlyMap<string, number>;
+}
+
+/** A ordem em que cada grupo apareceu no histórico todo: a cor sai dela, e não do ranking do período. */
+export function seriesOrder(rows: UsageRow[], projects: Project[], group: UsageGroup): Map<string, number> {
+  const first = new Map<string, string>();
+  for (const row of rows) {
+    const [key] = groupKey(row, group, projects);
+    const day = first.get(key);
+    if (day === undefined || row.day < day) first.set(key, row.day);
+  }
+  const keys = [...first].sort(([a, x], [b, y]) => x.localeCompare(y) || a.localeCompare(b));
+  return new Map(keys.map(([key], i) => [key, i]));
+}
+
+/** Cada grupo na cor da vez dele; se outro do gráfico já a usa, na próxima livre. */
+function paletteColorer({ colors, order }: SeriesPalette) {
+  return (g: UsageGroupRow, shown: readonly UsageGroupRow[]): string => {
+    if (g.series > MAX_SERIES || g.key === NO_PROJECT) return NEUTRAL_COLOR;
+    const place = (one: UsageGroupRow) => order.get(one.key) ?? order.size;
+    const used = new Set<number>();
+    for (const one of shown.filter(({ key }) => key !== NO_PROJECT).sort((a, b) => place(a) - place(b) || a.key.localeCompare(b.key))) {
+      let slot = place(one) % colors.length;
+      while (used.has(slot)) slot = (slot + 1) % colors.length;
+      if (one.key === g.key) return colors[slot]!;
+      used.add(slot);
+    }
+    return NEUTRAL_COLOR;
   };
 }
 
@@ -248,6 +283,7 @@ export function summarizeUsage(
   period: number,
   today: Date,
   mode: CostDisplay = "equivalent",
+  palette?: SeriesPalette,
 ): UsageSummary {
   const value = (t: UsageTotals) => totalValue(t, metric, mode);
   const totals = emptyTotals();
@@ -273,10 +309,10 @@ export function summarizeUsage(
     if (group !== "project") brands.set(key, (brands.get(key) ?? new Set()).add(rowBrand(row, group)));
   }
   const groups = [...byGroup.values()].sort((a, b) => value(b) - value(a) || b.tasks - a.tasks || a.label.localeCompare(b.label));
-  const colorOf = seriesColorer(group, brands);
+  const colorOf = seriesColorer(group, brands, palette);
   for (const [i, g] of groups.entries()) {
     g.series = i < MAX_SERIES ? i + 1 : MAX_SERIES + 1;
-    g.color = colorOf(g);
+    g.color = colorOf(g, groups.slice(0, MAX_SERIES));
   }
   const seriesOf = new Map(groups.map((g) => [g.key, g.series]));
 

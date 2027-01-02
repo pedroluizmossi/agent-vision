@@ -154,7 +154,7 @@ export function patchFor(pkg: string, items: readonly PackageItem[]): Partial<Us
   return { ...(preset && { preset }), ...(liveSkin && { liveSkin }), ...(companion && { companion }), ...(appIcon && { appIcon }) };
 }
 
-const inUse = (settings: UserSettings) => [settings.preset, settings.codeColors, settings.terminalColors, settings.liveSkin, settings.companion, settings.appIcon, ...Object.values(settings.cliMascots)].filter(isPackageItem);
+const inUse = (settings: UserSettings) => [settings.preset, settings.codeColors, settings.terminalColors, settings.chartColors, settings.liveSkin, settings.companion, settings.appIcon, ...Object.values(settings.cliMascots)].filter(isPackageItem);
 /** Os pacotes que as preferências citam. */
 export const packagesInUse = (settings: UserSettings): Set<string> => new Set(inUse(settings).map((id) => packageOf(id)!));
 
@@ -166,6 +166,7 @@ export function patchWithout(settings: UserSettings, gone: (id: string) => boole
     ...(lost(settings.preset) && { preset: DEFAULT_SETTINGS.preset }),
     ...(lost(settings.codeColors) && { codeColors: DEFAULT_SETTINGS.codeColors }),
     ...(lost(settings.terminalColors) && { terminalColors: DEFAULT_SETTINGS.terminalColors }),
+    ...(lost(settings.chartColors) && { chartColors: DEFAULT_SETTINGS.chartColors }),
     ...(lost(settings.liveSkin) && { liveSkin: DEFAULT_SETTINGS.liveSkin }),
     ...(lost(settings.companion) && { companion: DEFAULT_SETTINGS.companion }),
     ...(lost(settings.appIcon) && { appIcon: DEFAULT_SETTINGS.appIcon }),

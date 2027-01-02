@@ -19,6 +19,8 @@ um arquivo à mão.
 - **No código, cada cor do GitHub vira um papel.** O realce escreve `var(--av-code-keyword, #D73A49)`. Trocar as cores é só CSS: nada é
   marcado de novo, e sem paleta o resultado é o de antes. O editor e o terminal desenham fora do CSS e se repintam quando `data-av-look` muda.
 - **Código e terminal se escolhem à parte**, com **Do tema** como padrão. Os sete temas de editores do app ganharam a paleta deles.
+- **Os gráficos têm uma escolha própria**, com **Padrão do app** como padrão: no Uso, a cor de cada marca e projeto diz quem é quem, e só some
+  se a pessoa pedir. As cores de um tema nos gráficos saem do terminal dele, sem uma parte nova no `theme.json`.
 - **Os temas da pessoa ficam nas preferências** (`myThemes`, id `my:<id>`), e por isso valem em todas as janelas. O contraste baixo avisa, sem
   impedir: a regra é da loja, não do computador dela.
 

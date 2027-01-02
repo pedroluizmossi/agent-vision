@@ -49,6 +49,11 @@ próprio cartão.
   (`model_used` da tarefa; nas antigas, o do início da sessão), como as sessões locais. Sem modelo conhecido, o consumo aparece como
   "Modelo não informado"; a tarefa que não consumiu nada fica só no total.
 
+### Cores
+
+Cada marca e cada projeto tem uma cor própria. Para usar outra paleta, escolha em **Configurações → Aparência → Tema e cor → Cores dos gráficos**
+([opções](../../referencia/configuracoes-do-app.md#gráficos)). Cada série guarda a cor dela ao trocar o período, menos quando outra do gráfico já a usa.
+
 ## Tabela
 
 A tabela ordena por qualquer coluna (tarefas, falhas, custo, média, tokens, horas, equivalente em API e

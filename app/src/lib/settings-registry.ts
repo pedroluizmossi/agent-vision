@@ -69,7 +69,7 @@ export type SettingsBlock =
   | "write" | "read" | "dictation" | "toolCalls" | "media" | "agentHelp" | "mascots" | "panelBehavior" | "panelContent"
   | "delegate" | "delegateWindow" | "everyAgent" | "board" | "planItems" | "workPlaces" | "labels" | "taskHealth" | "live" | "comms"
   | "terminal" | "editor" | "services" | "browser"
-  | "theme" | "codeTheme" | "glass" | "fonts" | "spacing" | "tabBars" | "motion" | "faces" | "sidebarLook" | "sidebarContent" | "sessions"
+  | "theme" | "codeTheme" | "chartTheme" | "glass" | "fonts" | "spacing" | "tabBars" | "motion" | "faces" | "sidebarLook" | "sidebarContent" | "sessions"
   | "language" | "window" | "header" | "counts" | "computer" | "notifyWhen" | "notifyHow" | "summary" | "keys"
   | "repos" | "integrations" | "workItems" | "benchmarks" | "store"
   | "updates" | "resources" | "subtasks" | "cost" | "maintenance";
@@ -199,6 +199,7 @@ export const SETTINGS: readonly SettingDef[] = [
   },
   { id: "codeColors", kind: "custom", keys: ["codeColors"], layout: "inline", section: "appearance", topic: "theme", block: "codeTheme", label: "settings.codeColors", description: "settings.codeColorsDescription" },
   { id: "terminalColors", kind: "custom", keys: ["terminalColors"], layout: "inline", section: "appearance", topic: "theme", block: "codeTheme", label: "settings.terminalColors", description: "settings.terminalColorsDescription" },
+  { id: "chartColors", kind: "custom", keys: ["chartColors"], layout: "inline", section: "appearance", topic: "theme", block: "chartTheme", label: "settings.chartColors", description: "settings.chartColorsDescription" },
   { id: "glassBackdrop", kind: "custom", keys: ["glassBackdrop"], layout: "stacked",
     section: "appearance", topic: "theme", block: "glass", label: "glass.backdrop", description: "glass.hint" },
   ...(["glassTransparency", "glassBlur", "glassShine", "glassDepth"] as const).map(key =>
@@ -731,6 +732,7 @@ const aliases: Record<string, string> = {
   layout: "layout espaçamento animações rostos faces",
   faces: "avatar avatares avatars rostos",
   cliFaces: "avatar avatares avatars rostos",
+  chartColors: "paleta palette uso custo contexto tokens barras usage cost context bars",
   theme: "cores colors colour claro escuro dark light vidro glass",
   conversation: "chat conversa mensagens messages transcript",
   messages: "chat conversa mensagens messages transcript",

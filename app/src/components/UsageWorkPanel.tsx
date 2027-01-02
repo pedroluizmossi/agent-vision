@@ -65,7 +65,7 @@ export function UsageWorkPanel({ source, days }: { source: UsageHistoryScope["so
                   </span>
                 </span>
                 <span aria-hidden className="bg-muted h-1 overflow-hidden rounded-pill">
-                  <span className="av-bar bg-primary block h-full" style={{ width: `${max > 0 ? ((spent ?? 0) / max) * 100 : 0}%` }} />
+                  <span className="av-bar bg-chart-1 block h-full" style={{ width: `${max > 0 ? ((spent ?? 0) / max) * 100 : 0}%` }} />
                 </span>
               </li>
             );

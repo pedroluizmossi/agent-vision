@@ -128,7 +128,7 @@ const { registry } = defineRegistry(catalog, {
           {points.map((p, i) => (
             <div key={i} className="grid grid-cols-[30%_1fr_auto] items-center gap-3 text-sm">
               <span className="truncate">{p.label}</span>
-              <div aria-hidden className="bg-muted h-2 overflow-hidden rounded-pill"><div className="bg-primary h-full rounded-pill" style={{ width: `${(p.value / max) * 100}%` }} /></div>
+              <div aria-hidden className="bg-muted h-2 overflow-hidden rounded-pill"><div className="bg-chart-1 h-full rounded-pill" style={{ width: `${(p.value / max) * 100}%` }} /></div>
               <span className="tabular-nums">{count(p.value)}</span>
             </div>
           ))}

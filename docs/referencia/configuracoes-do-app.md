@@ -350,6 +350,16 @@ como cantos ou fontes, **Usar o estilo** aparece embaixo da lista, e **Desfazer*
 
 Com **Do tema**, os sete temas de editores usam as cores deles, e os outros temas do app, as do app. [Compare as cores do código](../imagens/loja/cores-do-codigo.png) em cinco casos.
 
+#### Gráficos
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Cores dos gráficos** | Padrão do app, Do tema, Cor de destaque, Oceano, Pôr do sol, Pastel, Gruvbox, Catppuccin, Nord, Rosé Pine, Everforest, Kanagawa, Tokyo Night, ou um tema seu ou da loja que traga cores de terminal | Padrão do app | as cores das barras de contexto e de tokens da conversa, dos gráficos do [Uso](../guias/app/uso.md#cores) e dos gráficos nas respostas e nos plugins |
+
+**Do tema** usa as cores do terminal do tema em uso; num tema que não as traz, ficam as do app. **Cor de destaque** pinta tudo em tons de uma cor só.
+[Compare as paletas](../imagens/loja/cores-dos-graficos.png) com dados fictícios.
+O aviso de contexto cheio continua âmbar a partir de 80% e vermelho a partir de 95%, e os limites do plano ficam na cor da marca.
+
 O tema **Anime** combina rosa e índigo com retícula de mangá no cabeçalho e sombras marcadas nos
 painéis.
 

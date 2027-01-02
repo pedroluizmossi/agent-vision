@@ -18,10 +18,10 @@ function tokenSegments(tokens: TokenUsage, showCache: boolean) {
   const total = effectiveInput + tokens.output;
   if (total <= 0) return [];
   return [
-    { key: "cacheRead", value: cached, bar: "bg-completed/80" },
-    { key: "cacheWrite", value: cacheWrite, bar: "bg-waiting/80" },
-    { key: "input", value: freshInput, bar: "bg-primary/80" },
-    { key: "output", value: tokens.output, bar: "bg-running/80" },
+    { key: "cacheRead", value: cached, bar: "bg-chart-3" },
+    { key: "cacheWrite", value: cacheWrite, bar: "bg-chart-4" },
+    { key: "input", value: freshInput, bar: "bg-chart-1" },
+    { key: "output", value: tokens.output, bar: "bg-chart-2" },
   ]
     .filter((item) => item.value > 0)
     .map((item) => ({ ...item, pct: (item.value / total) * 100 }));
@@ -30,11 +30,11 @@ function tokenSegments(tokens: TokenUsage, showCache: boolean) {
 export function TokenBreakdown({ tokens, showCache = false, vertical = false }: { tokens: TokenUsage; showCache?: boolean; vertical?: boolean }) {
   const { t } = useTranslation();
   const metrics = [
-    { key: "input", value: tokens.input, dot: "bg-primary/80" },
-    { key: "output", value: tokens.output, dot: "bg-running/80" },
+    { key: "input", value: tokens.input, dot: "bg-chart-1" },
+    { key: "output", value: tokens.output, dot: "bg-chart-2" },
   ];
-  if (showCache && tokens.cached) metrics.push({ key: "cacheRead", value: tokens.cached, dot: "bg-completed/80" });
-  if (showCache && tokens.cache_write) metrics.push({ key: "cacheWrite", value: tokens.cache_write, dot: "bg-waiting/80" });
+  if (showCache && tokens.cached) metrics.push({ key: "cacheRead", value: tokens.cached, dot: "bg-chart-3" });
+  if (showCache && tokens.cache_write) metrics.push({ key: "cacheWrite", value: tokens.cache_write, dot: "bg-chart-4" });
   if (vertical) {
     const segments = tokenSegments(tokens, showCache);
     return (

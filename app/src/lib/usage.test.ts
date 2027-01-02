@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Project, UsageRow } from "@/api";
 import {
-  NO_PROJECT, OTHER, axisTicks, isDefaultModel, change, dailyTotals, metricValue, periodDays, rowsInPeriod, sumUsage, summarizeUsage,
+  NEUTRAL_COLOR, NO_PROJECT, OTHER, axisTicks, seriesOrder, isDefaultModel, change, dailyTotals, metricValue, periodDays, rowsInPeriod, sumUsage, summarizeUsage,
 } from "@/lib/usage";
 import { projectOf } from "@/lib/projects";
 import { usageRowDefaults } from "@/test/fixtures";
@@ -160,4 +160,21 @@ test("tarefa sem modelo e sem consumo conta no total, mas não vira linha por mo
   expect(byModel.totals.tasks).toBe(3);
   expect(byModel.days[0].total).toBe(3);
   expect(summarizeUsage(rows, projects, "agent", "tasks", 1, today).groups.map((g) => g.tasks)).toEqual([2, 1]);
+});
+
+test("com uma paleta escolhida, cada grupo guarda a cor ao trocar o período, e nenhuma se repete", () => {
+  const today = new Date(2026, 10, 24);
+  const day = "2026-11-24";
+  const use = (model: string, cost: number, at = day) => row(at, "/x", cost, { model });
+  // Sete modelos, um novo por mês: o sétimo cai na mesma vez do primeiro.
+  const old = Array.from({ length: 7 }, (_, i) => use(`m${i}`, 1, `2026-0${i + 1}-01`));
+  const all = [...old, use("m0", 1), use("m2", 5), use("m6", 9)];
+  const palette = { colors: ["c0", "c1", "c2", "c3", "c4", "c5"], order: seriesOrder(all, [], "model") };
+  const colors = (rows: UsageRow[]) => Object.fromEntries(summarizeUsage(rows, [], "model", "cost", 1, today, "equivalent", palette).groups.map((g) => [g.key, g.color]));
+  expect(colors([use("m2", 5), use("m0", 1)])).toEqual({ m0: "c0", m2: "c2" });
+  expect(colors([use("m2", 1), use("m0", 5)])).toEqual({ m0: "c0", m2: "c2" });
+  expect(colors([use("m0", 1), use("m2", 5), use("m6", 9)])).toEqual({ m0: "c0", m2: "c2", m6: "c1" });
+  // Sem projeto e "outros" continuam neutros.
+  const none = summarizeUsage([row(day, "/fora", 1)], [], "project", "cost", 1, today, "equivalent", palette);
+  expect(none.groups[0]).toMatchObject({ key: NO_PROJECT, color: NEUTRAL_COLOR });
 });

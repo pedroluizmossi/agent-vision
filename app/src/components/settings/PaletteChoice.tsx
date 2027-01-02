@@ -1,6 +1,7 @@
-// A escolha das cores do código e do terminal: as do tema, as do app, uma paleta pronta ou as de outro tema.
+// A escolha das cores do código, do terminal e dos gráficos: as do tema, as do app, uma paleta pronta ou as de outro tema.
 import { use, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
+import { APP_CHART, CHART_NAMES, chartColors, type ChartChoice } from "@/lib/chart-palettes";
 import { PackageArtContext } from "@/lib/package-art";
 import { localized } from "@/lib/packages";
 import { ansiVar, codeVar, codeVars, terminalVars, type PackageTheme } from "@/lib/package-themes";
@@ -39,6 +40,30 @@ function PaletteChoice({ part, settings, update, label, description, meta }: Cus
   return (
     <InlineField label={label} {...(description && { description })} meta={meta}>
       <SearchSelect value={settings[field]} items={items} sample={sample} onChange={(next) => update({ [field]: next })} />
+    </InlineField>
+  );
+}
+
+export function ChartColors({ settings, update, label, description, meta }: CustomProps) {
+  const { t, i18n } = useTranslation();
+  const store = use(PackageArtContext).choices.theme;
+  const themes: PackageTheme[] = [...settings.myThemes, ...store];
+  const items: { value: ChartChoice; label: string }[] = [
+    { value: "app", label: t("settings.palette.app") },
+    { value: "theme", label: t("settings.palette.theme") },
+    ...CHART_NAMES.map((name) => ({ value: name, label: t(`settings.chart.${name}`) })),
+    ...PALETTE_NAMES.map((name) => ({ value: name, label: t(`settings.${name}`) })),
+    ...settings.myThemes.filter((theme) => theme.terminal).map(({ id, name }) => ({ value: id, label: name })),
+    ...store.filter((theme) => theme.terminal).map(({ id, name }) => ({ value: id, label: localized(name, i18n.language) })),
+  ];
+  const sample = (value: ChartChoice) => (
+    <span aria-hidden className="flex shrink-0 gap-1">
+      {(chartColors({ ...settings, chartColors: value }, themes) ?? APP_CHART).map((background, i) => <span key={i} className="size-2.5 rounded-pill" style={{ background }} />)}
+    </span>
+  );
+  return (
+    <InlineField label={label} {...(description && { description })} meta={meta}>
+      <SearchSelect value={settings.chartColors} items={items} sample={sample} onChange={(next) => update({ chartColors: next })} />
     </InlineField>
   );
 }

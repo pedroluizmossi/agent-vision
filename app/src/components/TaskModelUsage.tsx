@@ -80,7 +80,7 @@ export function TaskModelUsage({ task }: { task: Task }) {
                         title={t(byCost ? "task.byModelShare" : "task.byModelShareTokens", { percent: Math.round(share) })}
                       >
                         <span
-                          className="bg-primary/80 block h-full rounded-pill"
+                          className="bg-chart-1 block h-full rounded-pill"
                           style={{ width: share > 0 ? `${Math.max(share, 1.5)}%` : "0%" }}
                         />
                       </span>
