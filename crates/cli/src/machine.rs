@@ -52,7 +52,8 @@ pub enum MachineAction {
         #[arg(value_name = "PROJETO")]
         project: String,
         /// O que mais o central pode fazer: `talk` (mandar mensagem e responder perguntas), `review` (ver o diff), `worktree` (mesclar e
-        /// descartar, e apagar tarefa com a worktree aberta) e `publish` (abrir o pull request com o login deste computador).
+        /// descartar, e apagar tarefa com a worktree aberta), `publish` (abrir o pull request com o login deste computador) e `code` (trocar
+        /// commits, com o histórico do projeto, para os passos de workflow).
         #[arg(long, value_enum, value_delimiter = ',', value_name = "PERMISSÕES", hide_possible_values = true)]
         allow: Vec<Allow>,
         /// Aceita tarefas em acesso total: o agent roda com a conta que abriu o daemon, sem sandbox, e alcança o que ela alcança. Sem isto, só
@@ -77,6 +78,7 @@ pub enum Allow {
     Review,
     Worktree,
     Publish,
+    Code,
 }
 
 impl From<Allow> for RemotePermission {
@@ -86,6 +88,7 @@ impl From<Allow> for RemotePermission {
             Allow::Review => Self::Review,
             Allow::Worktree => Self::Worktree,
             Allow::Publish => Self::Publish,
+            Allow::Code => Self::Code,
         }
     }
 }
@@ -134,12 +137,15 @@ fn shares_text(shares: &Shares) -> String {
 }
 
 /// O que quem libera precisa saber, na hora em que libera.
-fn share_warning(full: bool) -> String {
+fn share_warning(grant: &ProjectGrant) -> String {
     let mut text = "O central recebe os caminhos das pastas do projeto e da worktree das tarefas que ele pedir.\n\
                     A conversa dessas tarefas vai para ele como está, com os caminhos e as saídas que aparecerem nela.\n\
                     Só leitura impede o agent de escrever, mas ele ainda pode ler fora da pasta do projeto."
         .to_owned();
-    if full {
+    if grant.permissions.contains(&RemotePermission::Code) {
+        text += "\nTrocando commits, o central recebe o histórico do projeto até onde as tarefas dele chegarem, e manda commits para este repositório. Nenhuma branch muda.";
+    }
+    if grant.full {
         text += "\nEm acesso total, o agent roda com a conta que abriu o daemon, sem sandbox: ele alcança os arquivos, a rede e os logins dela.";
     }
     text
@@ -403,8 +409,9 @@ pub async fn run(client: &Client, action: MachineAction, json: bool) -> anyhow::
             if json {
                 return print_json(&grant);
             }
-            println!("{name}: {}", grant_text(&serde_json::from_value(grant)?));
-            eprintln!("\n{}", share_warning(full));
+            let grant: ProjectGrant = serde_json::from_value(grant)?;
+            println!("{name}: {}", grant_text(&grant));
+            eprintln!("\n{}", share_warning(&grant));
         }
         MachineAction::Unshare { project: query } => {
             let (id, name) = project_to_unshare(client, &query).await?;
@@ -470,17 +477,20 @@ mod tests {
         let empty: Shares = serde_json::from_value(json!({ "central": { "id": Uuid::nil(), "name": "casa" }, "grants": [] })).unwrap();
         assert!(shares_text(&empty).contains("av machine share"));
         let some: Shares = serde_json::from_value(json!({ "central": { "id": Uuid::nil(), "name": "casa" }, "grants": [
-            { "project_id": Uuid::nil(), "name": "api", "permissions": ["talk", "publish"], "full": true },
+            { "project_id": Uuid::nil(), "name": "api", "permissions": ["talk", "publish", "code"], "full": true },
             { "project_id": Uuid::nil(), "name": "site", "permissions": [], "full": false },
         ] }))
         .unwrap();
         assert_eq!(
             shares_text(&some),
-            "liberado para casa:\n  api   acesso total · criar, ler, cancelar e apagar · conversar · publicar o pull request\n  \
+            "liberado para casa:\n  api   acesso total · criar, ler, cancelar e apagar · conversar · publicar o pull request · trocar commits\n  \
              site  só leitura · criar, ler, cancelar e apagar\n"
         );
-        assert!(share_warning(false).contains("caminhos das pastas do projeto e da worktree"));
-        assert!(share_warning(true).contains("sem sandbox") && !share_warning(false).contains("sem sandbox"));
+        let warning = |n: usize| share_warning(&some.grants[n].grant);
+        assert!(warning(1).contains("caminhos das pastas do projeto e da worktree"));
+        for text in ["sem sandbox", "histórico do projeto"] {
+            assert!(warning(0).contains(text) && !warning(1).contains(text), "{text}");
+        }
     }
 
     #[tokio::test]

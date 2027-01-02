@@ -33,6 +33,7 @@ pub(super) fn tuning(host: &str) -> Tuning {
         retry_secret: Duration::from_millis(200),
         poll: Duration::from_millis(300),
         host: Some(Host::Known(host.into())),
+        desk: Default::default(),
     }
 }
 

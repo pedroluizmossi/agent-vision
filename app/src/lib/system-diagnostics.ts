@@ -202,7 +202,7 @@ export function diagnosticReport(input: ReportInput, { hidePaths }: { hidePaths:
       ["bot_runs_per_hour", l.bot_runs_per_hour], ["assistant_actions_per_hour", l.assistant_actions_per_hour],
     ] as const) row(key, v(value));
     for (const [key, value] of [
-      ["db_backup", system.db_backup], ["machines_port", system.machines_addr ? "on" : "off"], ["remote_cache_mb", system.remote_cache_mb],
+      ["db_backup", system.db_backup], ["machines_port", system.machines_addr ? "on" : "off"], ["remote_cache_mb", system.remote_cache_mb], ["remote_code_mb", system.remote_code_mb],
       ["session_scan_secs", system.session_scan_secs], ["session_watch_secs", system.session_watch_secs],
       ["work_watch_secs", system.work_watch_secs], ["bot_pr_watch_secs", system.bot_pr_watch_secs],
       ["task_pr_watch_secs", system.task_pr_watch_secs], ["idle_watch_factor", system.idle_watch_factor], ["schedules_enabled", system.schedules_enabled],

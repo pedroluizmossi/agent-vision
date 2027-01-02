@@ -131,6 +131,7 @@ mod preferences;
 mod presets;
 mod problems;
 mod project_clone;
+mod remote_code;
 mod remote_inbox;
 pub use remote_inbox::{NamedGrant, Refusal};
 mod projects;
@@ -447,6 +448,8 @@ struct Inner {
     limits_dir: OnceLock<PathBuf>,
     /// As ações de um central em andamento ([`remote_inbox`]).
     inbox_running: remote_inbox::Running,
+    /// Os commits que o central manda e busca ([`remote_code`]).
+    code: remote_code::Transfers,
     grants_epoch: std::sync::atomic::AtomicU64,
     /// Uma passada do indexador por vez.
     scan_lock: tokio::sync::Mutex<()>,
@@ -952,6 +955,7 @@ impl Manager {
                 claude_labels: Default::default(),
                 limits_dir: OnceLock::new(),
                 inbox_running: Default::default(),
+                code: Default::default(),
                 grants_epoch: Default::default(),
                 scan_lock: tokio::sync::Mutex::new(()),
                 session_lifecycle: Default::default(),

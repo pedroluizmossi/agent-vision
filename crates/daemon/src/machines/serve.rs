@@ -76,6 +76,23 @@ pub(super) async fn answer(manager: &Manager, central: Uuid, uptime_secs: u64, m
             let asked: remote::SyncParams = params(asked)?;
             (sent(read(manager, move |m| m.inbox_sync(central, &asked)).await?), true)
         }
+        // Os commits de um projeto (ADR 0127): só com a permissão `code`, conferida a cada pedaço.
+        method::CODE_HAVE => {
+            let asked: remote::CodeHaveParams = params(asked)?;
+            (sent(read(manager, move |m| m.inbox_code_have(central, &asked)).await?), true)
+        }
+        method::CODE_PUT => {
+            let asked: remote::CodePutParams = params(asked)?;
+            (sent(read(manager, move |m| m.inbox_code_put(central, &asked)).await?), false)
+        }
+        method::CODE_PACK => {
+            let asked: remote::CodePackParams = params(asked)?;
+            (sent(read(manager, move |m| m.inbox_code_pack(central, &asked)).await?), true)
+        }
+        method::CODE_GET => {
+            let asked: remote::CodeGetParams = params(asked)?;
+            (sent(read(manager, move |m| m.inbox_code_get(central, &asked)).await?), true)
+        }
         method::EVENTS => {
             let asked: remote::EventsParams = params(asked)?;
             (sent(read(manager, move |m| m.inbox_events(central, &asked)).await?), true)

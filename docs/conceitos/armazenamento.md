@@ -368,6 +368,8 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   lê o que há ali, menos `<plugin>/data`, que ele cria com modo `0700` ao ligar o plugin (a única pasta em
   que o plugin grava) e nunca apaga ([Plugins](../guias/plugins.md)). O log de cada plugin fica fora dessa
   pasta, em `plugin-logs/<id>.log` ao lado do banco (até 1 MiB; o anterior vira `<id>.log.1`).
+- Os [commits em trânsito](../guias/outras-maquinas.md#trocar-commits) com outra máquina ficam em `machine-code/`, ao lado do banco, só enquanto a troca dura; a subida do
+  daemon apaga o que uma queda deixou.
 - **Janela do app desktop:** `window-color`, a cor de fundo do tema em uso, para a janela abrir com ela, e `show-window`, um arquivo vazio
   com que uma segunda abertura pede a janela [escondida na bandeja](../comecar/daemon-e-app.md#fechar-para-a-bandeja).
 - **A cópia do `av`** que veio com o app, que as CLIs ligadas abrem: pasta `bin` ao lado do banco, com o `av.stamp`, que diz de qual
