@@ -35,3 +35,9 @@ test("o dia segue o fuso local, como a chave que o daemon devolve com tz_offset"
 test("linha de hoje sem custo (modelo sem preço, tentativa sem uso) não aparece nem conta", () => {
   expect(usageCostToday([row("2026-11-24", 5, 0)], now)).toEqual({ total: null, count: 0 });
 });
+
+test("a tarefa que usou dois modelos hoje conta uma vez", () => {
+  const of = (model: string, ...counted: string[]): UsageRow =>
+    ({ ...row("2026-11-24", counted.length, 1), model, subjects: { counted, failed: [], cancelled: [] } });
+  expect(usageCostToday([of("opus", "a"), of("haiku", "a", "b")], now)).toEqual({ total: 2, count: 2 });
+});

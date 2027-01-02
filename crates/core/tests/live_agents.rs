@@ -102,6 +102,7 @@ while IFS= read -r line; do
     *'"id":"compact-'*) printf '{"id":"%s","type":"response","command":"prompt","success":true,"data":{"agentInvoked":false}}\n' "$id"
       echo '{"type":"manual_compaction_start"}'; echo '{"type":"manual_compaction_end","aborted":false,"result":{"summary":"s","tokensBefore":900}}'; echo '{"type":"command_output","text":"Compactada"}' ;;
     *'"type":"get_state"'*) echo '{"type":"response","command":"get_state","success":true,"data":{"sessionId":"omp-1","model":{"id":"m"},"contextUsage":{"contextWindow":5000}}}' ;;
+    *'"type":"get_context_breakdown"'*) printf '{"id":"%s","type":"response","command":"get_context_breakdown","success":true,"data":{"usedTokens":11,"freeTokens":4989,"categories":[{"id":"user-messages","label":"User Messages","tokens":11},{"id":"skills","label":"Skills","tokens":0}]}}\n' "$id" ;;
     *'"type":"prompt"'*)
       ok prompt; echo '{"type":"agent_start"}'
       case "$line" in
@@ -177,6 +178,7 @@ while IFS= read -r line; do
       case "$mode" in *'corrida"'*) hub '"type":"turn_started"' ;; esac
       hub '"type":"steer_read","uuid":"'"$uuid"'"'; say 'li no meio'; finish SUCCESS 'li no meio' ;;
     *'"type":"effort"'*) hub '"type":"response","id":"'"$id"'"' ;;
+    *'"type":"context"'*) hub '"type":"response","id":"'"$id"'","data":{"groups":[{"name":"Chat Messages","type":"TOKEN_TYPE_CHAT_MESSAGES","numTokens":11}]}' ;;
     *'"type":"interrupt"'*) kill $cmd $waiter 2>/dev/null; hub '"type":"response","id":"'"$id"'"'
       if [ "$aberto" = 1 ]; then finish CANCELLED ''; fi ;;
     *'"type":"stop_task"'*) kill $cmd $waiter 2>/dev/null; hub '"type":"response","id":"'"$id"'"'; tool DONE false; ended stopped; tasks '' ;;
@@ -478,6 +480,26 @@ async fn cancelar_o_oh_my_pi_encerra_o_que_foi_para_o_segundo_plano_e_conta_um_f
     assert!(opens.len() == 2 && opens[1].contains("--resume=omp-1"), "{opens:?}");
     tokio::time::sleep(Duration::from_millis(3300)).await;
     assert!(!s.has("feito"), "o comando cancelado chegou ao fim");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_contexto_do_turno_tem_a_composicao_na_cli_que_a_informa() {
+    use av_core::turn_context::ContextPart;
+    let parts = Some(vec![(ContextPart::Messages, 11)]);
+    // O Codex falso repete a medida da chamada, e a CLI não tem a composição.
+    for (agent, used, window, measures, parts) in [(AgentKind::Codex, 100, 1000, 2, None), (AgentKind::Omp, 11, 5000, 1, parts.clone()), (AgentKind::Agy, 101, 5000, 1, parts)] {
+        let s = Cli::new(agent);
+        let id = s.submit("oi");
+        s.settled(id, 1).await;
+        let rows = || s.mgr.context_history(&Default::default(), None, Some(id)).unwrap().turns;
+        // A composição entra na linha depois do fim do turno.
+        s.wait(|_| rows().first().is_some_and(|row| row.context.groups.is_some() == parts.is_some())).await;
+        let row = rows().remove(0).context;
+        assert_eq!((row.start, row.end, row.window, row.measures), (Some(used), Some(used), Some(window), Some(measures)), "{agent:?}");
+        assert_eq!(row.groups.map(|groups| groups.iter().map(|g| (g.kind, g.tokens)).collect::<Vec<_>>()), parts, "{agent:?}");
+        // O pedido não é uma mensagem nem um turno.
+        assert_eq!(s.events(id).iter().filter(|e| matches!(e, EventKind::UserMessage { .. } | EventKind::Raw { .. })).count(), 1, "{agent:?}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

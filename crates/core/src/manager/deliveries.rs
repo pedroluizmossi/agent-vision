@@ -106,7 +106,10 @@ impl Drop for WaitGuard {
 impl Manager {
     /// Fecha um turno: solta a tarefa, aplica a declaração do item e grava o estado do trabalho. Devolve se o
     /// item aceitou o fim ([`Manager::finish_work`]). Depois, sem trava, vem [`Manager::turn_ended`].
-    pub(super) fn close_turn(&self, task: &mut Task, status: TaskStatus, seq: Option<u64>) -> bool {
+    ///
+    /// `cancellable`: o cancelamento aceito até aqui vale, mesmo que `status` seja de antes dele. Falso em quem já o levou em
+    /// conta (a CLI que terminou bem depois do pedido) ou decide o fim por conta própria (a correção de um painel, o terminal).
+    pub(super) fn close_turn(&self, task: &mut Task, mut status: TaskStatus, seq: Option<u64>, cancellable: bool) -> bool {
         task.note_pull();
         // As branches de agora são as que o turno viu: a base que elas dizem fica gravada com o fim dele.
         if let Some(wt) = task.worktree.as_mut().filter(|w| w.state == crate::model::WorktreeState::Active)
@@ -116,6 +119,14 @@ impl Manager {
         }
         let _claim = self.inner.claims.lock(task.id);
         self.inner.running.lock().unwrap().remove(&task.id);
+        // Com `claims` seguro: ou o cancelamento já está aqui, ou encontra o turno fechado e é recusado.
+        if cancellable && status != TaskStatus::Cancelled && self.inner.cancelled_by.lock().unwrap().contains_key(&task.id) {
+            status = TaskStatus::Cancelled;
+            task.asking = false;
+            task.exit_code = None;
+            task.failure = None;
+            task.limit_resume = None;
+        }
         self.close_locked(task, status, seq)
     }
 
@@ -983,6 +994,32 @@ mod tests {
     }
 
     #[test]
+    fn o_cancelamento_aceito_antes_de_o_turno_fechar_vale() {
+        use crate::model::{CancelledBy, EventKind, FailureKind};
+        let close = |cancel: bool, status: TaskStatus, cancellable: bool| {
+            let mgr = manager();
+            let mut task = task(TaskStatus::Running, None);
+            mgr.inner.store.save_task(&task).unwrap();
+            mgr.inner.running.lock().unwrap().insert(task.id, tokio::sync::oneshot::channel().0);
+            // O `Runner` já decidiu o fim pelo que a CLI disse.
+            (task.asking, task.exit_code) = (status.succeeded(), Some(0));
+            task.failure = (status == TaskStatus::Failed).then_some(FailureKind::RateLimit);
+            if cancel { mgr.cancel(task.id).unwrap(); }
+            mgr.close_turn(&mut task, status, Some(1), cancellable);
+            assert!(mgr.cancel(task.id).is_err(), "com o turno fechado, cancelar é recusado");
+            let saved = mgr.get_task(task.id).unwrap();
+            let by = mgr.events(task.id, None).unwrap().into_iter().find_map(|e| match e.kind { EventKind::Status { cancelled_by, .. } => cancelled_by, _ => None });
+            (saved.status, saved.asking, saved.exit_code, saved.failure, by)
+        };
+        let cancelled = (TaskStatus::Cancelled, false, None, None, Some(CancelledBy::User));
+        assert_eq!(close(true, TaskStatus::Completed, true), cancelled);
+        assert_eq!(close(true, TaskStatus::Failed, true), cancelled);
+        // Sem pedido, ou com ele já levado em conta, fica como estava.
+        assert_eq!(close(false, TaskStatus::Failed, true), (TaskStatus::Failed, false, Some(0), Some(FailureKind::RateLimit), None));
+        assert_eq!(close(true, TaskStatus::Completed, false), (TaskStatus::Completed, true, Some(0), None, None));
+    }
+
+    #[test]
     fn delegar_espera_o_fim_do_turno_do_pai_e_o_fim_conta_a_entrega() {
         let mgr = manager();
         let parent = task(TaskStatus::Running, None);
@@ -993,7 +1030,7 @@ mod tests {
         std::thread::scope(|s| {
             let close = s.spawn(|| {
                 let mut task = parent.clone();
-                mgr.close_turn(&mut task, TaskStatus::Completed, Some(1));
+                mgr.close_turn(&mut task, TaskStatus::Completed, Some(1), true);
                 task.status
             });
             std::thread::sleep(Duration::from_millis(50));

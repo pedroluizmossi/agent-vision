@@ -93,7 +93,7 @@ test("preferências da tela da tarefa, de integrações e de atalhos são editá
   openTab("App");
   openTab("Atalhos");
   await check("Atalhos de teclado", false);
-  expect(saved()).toMatchObject({
+  expect(loadUserSettings()).toMatchObject({
     openFiles: false, editorSplit: "vertical", warnDuplicatePrompt: false, embeddedDaemonHint: false,
     commsPendingDays: "30", commsShowInferred: false, showModelBenchmarks: false, keyboardShortcuts: false,
     workItemShortTitles: false, workItemBlockedTags: "parado",

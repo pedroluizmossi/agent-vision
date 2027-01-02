@@ -9,11 +9,23 @@ import { panel } from "@/lib/bottom-panel";
 import { mockRunDefaults } from "./run-choice";
 import { resetFileDrafts } from "@/lib/file-drafts";
 import { forgetSeen } from "@/lib/last-seen";
+import type * as AppSettings from "@/lib/app-settings";
 
 // Com a suíte inteira em paralelo, montar o app às vezes passa de 1 s; `findBy*`/`waitFor` esperam até 5 s.
 configure({ asyncUtilTimeout: 5000 });
 
 vi.mock("@/components/CodeEditor", () => import("./code-editor-stub"));
+
+// As preferências ficam só na cópia local, como com o daemon parado. Quem testa o acesso de verdade desfaz este mock com
+// `vi.unmock("@/lib/app-settings")`.
+vi.mock("@/lib/app-settings", async (original) => {
+  const actual = await original<typeof AppSettings>();
+  const offline = async () => { throw new actual.SettingsError("offline", "sem daemon nos testes"); };
+  return {
+    ...actual,
+    settingsAccess: () => ({ read: offline, merge: offline, fill: offline, wallpaperRead: offline, wallpaperReplace: offline, wallpaperRemove: offline }),
+  };
+});
 
 // Cada teste pode sobrescrever as listas vazias do daemon.
 beforeEach(() => {

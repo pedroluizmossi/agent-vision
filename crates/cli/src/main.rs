@@ -590,8 +590,12 @@ enum McpAction {
     Task,
     /// Mostra se cada CLI está ligada ao agent-vision e se a skill dele está instalada.
     Clis,
-    /// Imprime a skill do agent-vision, para instalar em outra CLI (`av mcp skill > .../agent-vision/SKILL.md`).
-    Skill,
+    /// Imprime uma skill do agent-vision, para instalar em outra CLI (`av mcp skill > .../agent-vision/SKILL.md`).
+    Skill {
+        /// `agent-vision` (usar o MCP e a `av`) ou `agent-vision-plugin` (escrever um plugin).
+        #[arg(default_value = av_core::cli_skill::MAIN.name, value_parser = av_core::cli_skill::ALL.map(|skill| skill.name))]
+        name: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1661,6 +1665,10 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             client.revoke_token(token.id).await?;
             eprintln!("token {} ({}) revogado", token.id, token.name);
         }
+        // Ligar é o usuário aceitar que o código rode. Evita o descuido de um agent, mas não o isola: ele alcança o token mestre.
+        Command::Plugin { action: plugin::PluginAction::Enable { ref id, .. } } if plugin::in_task() => {
+            bail!("quem liga um plugin é o usuário: ele revisa e liga o {id} pelo cartão da conversa, ou em Configurações → Plugins")
+        }
         Command::Plugin { action } => return plugin::run(&client, action, cli.json).await,
         Command::Mcp { action: None } => {
             // O protocolo é a saída padrão: nada de avisos nela.
@@ -1683,7 +1691,10 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::Mcp { action: Some(McpAction::Task) } => {
             return mcp::serve_task().await.map(|()| ExitCode::SUCCESS);
         }
-        Command::Mcp { action: Some(McpAction::Skill) } => print!("{}", av_core::cli_skill::text()),
+        Command::Mcp { action: Some(McpAction::Skill { name }) } => {
+            let skill = av_core::cli_skill::ALL.into_iter().find(|skill| skill.name == name).unwrap_or(av_core::cli_skill::MAIN);
+            print!("{}", skill.text());
+        }
         Command::Mcp { action: Some(McpAction::Clis) } => {
             client.ensure_daemon().await?;
             let links = client.cli_links().await?;
@@ -2490,5 +2501,28 @@ mod tests {
     fn definicao_da_cli_e_valida() {
         use clap::CommandFactory;
         Cli::command().debug_assert();
+    }
+
+    /// A skill ensina comandos que o agent vai rodar ao pé da letra.
+    #[test]
+    fn a_skill_de_plugins_cita_comandos_que_existem() {
+        use clap::CommandFactory;
+        let text = av_core::cli_skill::PLUGIN.text();
+        let commands: Vec<&str> = text.split('`').filter(|code| code.starts_with("av plugin ")).collect();
+        assert!(commands.len() >= 6, "{commands:?}");
+        let cli = Cli::command();
+        let plugin = cli.find_subcommand("plugin").unwrap();
+        for command in commands {
+            let mut words = command.split_whitespace().skip(2);
+            let name = words.next().unwrap();
+            let sub = plugin.find_subcommand(name).unwrap_or_else(|| panic!("{command}"));
+            for flag in words.filter_map(|word| word.strip_prefix("--")) {
+                assert!(sub.get_arguments().any(|arg| arg.get_long() == Some(flag)), "{command}: --{flag}");
+            }
+        }
+        let parsed = Cli::try_parse_from(["av", "plugin", "new", "x", "--lang", "ts", "--contributes", "tools,screen,events,work-items", "--dir", "."]);
+        assert!(parsed.is_ok());
+        assert!(Cli::try_parse_from(["av", "mcp", "skill", "agent-vision-plugin"]).is_ok());
+        assert!(Cli::try_parse_from(["av", "mcp", "skill", "outra"]).is_err());
     }
 }

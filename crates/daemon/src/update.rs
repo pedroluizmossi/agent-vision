@@ -218,7 +218,7 @@ async fn set_channel(State(s): State<AppState>, Json(change): Json<ChannelChange
         return error(StatusCode::CONFLICT, "AV_UPDATE_URL está definida e ganha do canal: tire a variável para escolher");
     }
     if change.channel == UpdateChannel::Beta && !UpdateChannel::BETA_SUPPORTED {
-        return error(StatusCode::BAD_REQUEST, "o canal beta só existe para Linux x86_64");
+        return error(StatusCode::BAD_REQUEST, "o canal beta só existe para Linux e Windows x86_64");
     }
     let saved = off_runtime(move || write_channel(&s.updates.db, change.channel).map(|()| s.updates.channel())).await;
     match saved {

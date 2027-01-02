@@ -313,6 +313,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     spawn_auto_prune(manager.clone());
     spawn_history_retention(manager.clone());
     spawn_trim_changes(manager.clone());
+    spawn_context_backfill(manager.clone());
     spawn_session_scan(manager.clone(), config.session_scan_secs);
     spawn_session_watch(manager.clone(), config.session_watch_secs);
     match manager.resume_scheduled() {
@@ -514,6 +515,18 @@ fn spawn_history_retention(manager: Manager) {
                 Err(e) => tracing::warn!("encurtar o detalhe antigo foi interrompido: {e}"),
             }
             tokio::time::sleep(std::time::Duration::from_secs(24 * 60 * 60)).await;
+        }
+    });
+}
+
+/// O contexto dos turnos de antes do histórico dele, refeito pelo log uma vez, com o daemon já atendendo.
+fn spawn_context_backfill(manager: Manager) {
+    tokio::task::spawn_blocking(move || {
+        let started = std::time::Instant::now();
+        match manager.backfill_turn_context() {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("histórico de contexto: {n} turno(s) refeitos pelo log em {} ms", started.elapsed().as_millis()),
+            Err(e) => tracing::warn!("histórico de contexto: o log antigo não foi lido: {e}"),
         }
     });
 }
@@ -798,6 +811,7 @@ pub(crate) fn router_parts(
         .merge(routes::settings::routes())
         .merge(routes::presets::routes())
         .merge(routes::preferences::routes())
+        .merge(routes::app_settings::routes())
         .merge(routes::avatars::routes())
         .merge(routes::projects::routes())
         .merge(routes::sessions::routes())

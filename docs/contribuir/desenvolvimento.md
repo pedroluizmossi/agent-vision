@@ -51,6 +51,10 @@ cargo run -p av -- daemon             # daemon em 127.0.0.1:7317
 cd app && pnpm dev                    # UI em http://localhost:1420
 ```
 
+Um `pnpm dev` que fala com o seu daemon de uso divide com ele também as preferências: trocar o tema ali troca no app
+instalado. Isso vale para qualquer pasta ou porta. Para testar a interface sem mexer nas suas, use a
+[instância isolada](#instância-isolada-usar-o-agent-vision-para-desenvolver-nele).
+
 Para o daemon recompilar sozinho ao editar, use o `watchexec` com `--debounce`: sem ele, cada arquivo salvo
 dispara um build. **Cada reinício interrompe as tarefas e os terminais abertos**; pause-o enquanto houver algo
 rodando.

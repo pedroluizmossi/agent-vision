@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { AgentMessage, CommsTree, Task } from "@/api";
-import { DONE_KEY, justFinished, liveAnswers, liveFlow, liveTalks, liveTeams } from "./live-board";
+import { DONE_KEY, foldDone, justFinished, liveAnswers, liveFlow, liveTalks, liveTeams } from "./live-board";
 
 const NOW = Date.parse("2026-01-01T12:00:00Z");
 const task = (id: string, over: Partial<Task> = {}): Task => ({
@@ -42,6 +42,15 @@ test("o fluxo junta as equipes embaixo do usuário e os terminados de cada uma n
     ["user", null, undefined], ["task:a", "user", undefined], ["task:ativo", "task:a", undefined], [`${DONE_KEY}a`, "task:a", "3/1"], ["task:b", "user", undefined],
   ]);
   expect(flow(["a"])).toHaveLength(8);
+});
+
+test("o resumo dos terminados deixa à vista todos os que estão acima de quem ainda trabalha", () => {
+  const done = (id: string, parent_id: string) => task(id, { parent_id, prompt: id, status: "completed", finished_at: "2026-01-01T11:30:00Z" });
+  const teams = liveTeams([task("raiz", { prompt: "r" }), done("a", "raiz"), done("b", "a"), task("c", { parent_id: "b", prompt: "c" }), ...["w", "x", "y", "z"].map((id) => done(id, "raiz"))]);
+  const fold = foldDone(teams[0].members, false);
+  expect([fold.members.map((m) => m.task.id), fold.done.map((d) => d.id)]).toEqual([["a", "b", "c"], ["w", "x", "y", "z"]]);
+  const { cards } = liveFlow(teams, new Map(), { open: new Set(), label: () => "" });
+  expect(cards.find((card) => card.key === "task:b")?.parent).toBe("task:a");
 });
 
 test("a mensagem entre equipes liga os dois cartões uma vez só, com a direção, e não conta como do usuário", () => {

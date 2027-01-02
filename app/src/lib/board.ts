@@ -67,7 +67,7 @@ export function matchesBoard(task: Task, filter: BoardFilter, projects: Project[
   if (filter.label && !task.labels?.includes(filter.label)) return false;
   const since = periodStart(filter.period, now);
   if (since && isSettled(task.status) && task.status !== "review") {
-    return Date.parse(task.finished_at ?? "") >= Date.parse(since);
+    return [task.finished_at, task.worktree?.merged_at].some((at) => Date.parse(at ?? "") >= Date.parse(since));
   }
   return true;
 }

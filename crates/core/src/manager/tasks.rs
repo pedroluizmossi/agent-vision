@@ -90,7 +90,7 @@ impl Manager {
                 task.summary = Some(e.to_string());
                 task.finished_at = Some(Utc::now());
                 task.waiting = None;
-                let done = self.close_turn(&mut task, TaskStatus::Failed, None);
+                let done = self.close_turn(&mut task, TaskStatus::Failed, None, false);
                 self.turn_ended(&task, done);
                 continue;
             }

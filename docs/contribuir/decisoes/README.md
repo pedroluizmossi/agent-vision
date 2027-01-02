@@ -117,7 +117,7 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0075](0075-limite-de-compactacao.md) | Limite de compactação herdado da CLI, com um só lugar para mudar | 2026-12-27 |
 | [0076](0076-orquestracao-direta.md) | Orquestração direta, em um chat só | 2026-12-27 |
 | [0077](0077-copia-do-banco-ao-trocar-de-versao.md) | Cópia do banco antes de abri-lo em outra versão | 2026-12-28 |
-| [0078](0078-canal-beta.md) | Canal beta do Linux, por pré-releases do GitHub | 2026-12-28 |
+| [0078](0078-canal-beta.md) | Canal beta, por pré-releases do GitHub | 2026-12-28 |
 | [0079](0079-esperas-por-tarefas-de-fora.md) | Uma conversa pode esperar uma tarefa que ela não delegou | 2026-12-28 |
 | [0080](0080-uso-dos-plugins-medido-pelo-daemon.md) | O daemon mede os plugins, e eles não participam | 2026-12-29 |
 | [0081](0081-avisos-modelos-e-eventos-em-plugins.md) | Webhook e benchmarks como plugins, e plugins que disparam bots | 2026-12-29 |
@@ -164,3 +164,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0123](0123-perfil-de-linguagem.md) | O perfil de linguagem responde por tudo o que depende da linguagem do projeto | 2027-01-01 |
 | [0124](0124-coveiro-triagem-das-worktrees-paradas.md) | O Coveiro diz o que já morreu na revisão, e só a pessoa descarta | 2027-01-01 |
 | [0125](0125-comandos-da-conversa-e-o-que-falta-expor.md) | Comandos da conversa, e o que faltava expor aos plugins (proposta) | 2027-01-01 |
+| [0127](0127-preferencias-no-daemon.md) | As preferências da interface moram no daemon, com uma cópia em cada janela | 2027-01-01 |

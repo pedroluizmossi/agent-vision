@@ -835,6 +835,11 @@ impl Registry {
     }
 
     /// A pasta de um plugin pelo `id` (conferido antes de tocar no disco).
+    /// O código do plugin instalado, para ler antes de ligar.
+    pub fn source(&self, id: &str) -> Result<super::source::Source, PluginError> {
+        super::source::read(&self.folder(id)?).map_err(PluginError::Io)
+    }
+
     fn folder(&self, id: &str) -> Result<PathBuf, PluginError> {
         let not_found = || PluginError::NotFound(clip(id, 64));
         if !manifest::valid_id(id) {

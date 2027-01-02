@@ -362,6 +362,7 @@ mod tests {
             trail: Vec::new(),
             published: Vec::new(),
             commit: None,
+            merged_at: None,
             turn_base_tree: None,
             state: WorktreeState::Discarded,
             cleanup_pending: false,

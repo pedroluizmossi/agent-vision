@@ -17,7 +17,8 @@ preferências do app. O daemon lê as variáveis só ao subir: mudou uma, reinic
 ## Preferências do app
 
 As preferências do app (idioma, tema, padrões de delegação) não são variáveis de ambiente: ficam em
-**Configurações**, no `localStorage` (`av.settings`), e estão em
+**Configurações**, são gravadas pelo daemon
+([Armazenamento](../conceitos/armazenamento.md#preferências-da-interface)) e estão em
 [Configurações do app](configuracoes-do-app.md). A aba **Sistema** dessa janela mostra, só para leitura,
 os valores que o daemon está usando ([Sistema](configuracoes-do-app.md#sistema)); a tabela abaixo diz
 quais variáveis aparecem lá.

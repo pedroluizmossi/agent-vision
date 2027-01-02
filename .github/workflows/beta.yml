@@ -1,6 +1,6 @@
 name: Beta
 
-# Publica um beta do Linux a partir de qualquer branch, sem commit de versão e sem esperar o CI (ADR 0078):
+# Publica um beta do Linux e do Windows a partir de qualquer branch, sem commit de versão e sem esperar o CI (ADR 0078):
 # `gh workflow run beta.yml --ref <branch>`. Quem segue o canal, como sair e o que conferir: `docs/contribuir/release.md`.
 run-name: Beta de ${{ github.ref_name }}
 
@@ -57,9 +57,21 @@ jobs:
   # Os nomes `desktop` e `cli` e a entrada `key` formam a chave do rust-cache: iguais aos da `release.yml`, o beta
   # restaura o que a release gravou na master. `scripts/test_beta_channel.py` confere.
   desktop:
-    name: App desktop (AppImage)
+    name: App desktop (${{ matrix.name }})
     needs: prepare
-    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            bundle: appimage
+          # Só o NSIS: o `.msi` não aceita `-beta.N` na versão.
+          - name: windows-x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundle: nsis
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -67,11 +79,22 @@ jobs:
           name: version
           path: ${{ runner.temp }}
       - run: git apply "$RUNNER_TEMP/version.patch"
+        shell: bash
       - name: Dependências do sistema (GTK4)
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libgtk-4-dev libx11-dev libpulse0 patchelf
+      - name: Garantir CMake e Ninja (wrapper do CEF)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+            choco install ninja -y --no-progress
+          }
+          cmake --version
+          ninja --version
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
@@ -79,7 +102,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
-          key: release-x86_64-unknown-linux-gnu
+          key: release-${{ matrix.target }}
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11
@@ -92,21 +115,37 @@ jobs:
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile
         working-directory: app
-      - name: Gerar o AppImage
+      - name: Gerar o pacote
         working-directory: app
-        run: pnpm tauri build --target x86_64-unknown-linux-gnu --bundles appimage
+        run: pnpm tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundle }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: package-desktop
-          path: target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
+          name: package-desktop-${{ matrix.name }}
+          path: |
+            target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
+            target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
 
   cli:
-    name: CLI av
+    name: CLI av (${{ matrix.target }})
     needs: prepare
-    runs-on: ubuntu-22.04
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bin: av
+            archive: tar.gz
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bin: av.exe
+            archive: zip
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -114,6 +153,7 @@ jobs:
           name: version
           path: ${{ runner.temp }}
       - run: git apply "$RUNNER_TEMP/version.patch"
+        shell: bash
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
@@ -121,21 +161,29 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
-          key: release-cli-x86_64-unknown-linux-gnu
-      - run: cargo build --release --locked -p av --target x86_64-unknown-linux-gnu
+          key: release-cli-${{ matrix.target }}
+      - run: cargo build --release --locked -p av --target ${{ matrix.target }}
       - name: Empacotar a CLI
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          name="av-v${VERSION}-x86_64-unknown-linux-gnu"
+          name="av-v${VERSION}-${{ matrix.target }}"
+          file="$name.${{ matrix.archive }}"
           mkdir "$name"
-          cp target/x86_64-unknown-linux-gnu/release/av README.md "$name/"
-          tar czf "$name.tar.gz" "$name"
-          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+          cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" README.md "$name/"
+          if [ "${{ matrix.archive }}" = zip ]; then
+            # O tar do bash do Git não grava .zip; o PowerShell do runner grava.
+            pwsh -NoProfile -Command "Compress-Archive -Path '$name' -DestinationPath '$file'"
+          else
+            tar czf "$file" "$name"
+          fi
+          sha256sum "$file" > "$file.sha256"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: package-cli
-          path: av-v*.tar.gz*
+          name: package-cli-${{ matrix.target }}
+          path: |
+            av-v*.${{ matrix.archive }}
+            av-v*.sha256
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -157,11 +205,12 @@ jobs:
           pattern: package-*
           path: packages
           merge-multiple: true
-      - name: Conferir a versão, os pacotes e o checksum da CLI
+      - name: Conferir a versão, os pacotes e os checksums da CLI
         run: |
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ && "${VERSION##*.}" == "$GITHUB_RUN_NUMBER" ]]
           mkdir assets
-          for file in "agent-vision_${VERSION}_amd64.AppImage" "av-v${VERSION}-x86_64-unknown-linux-gnu.tar.gz"{,.sha256}; do
+          for file in "agent-vision_${VERSION}_amd64.AppImage" "agent-vision_${VERSION}_x64-setup.exe" \
+                      "av-v${VERSION}-x86_64-"{unknown-linux-gnu.tar.gz,pc-windows-msvc.zip}{,.sha256}; do
             test -s "packages/$file"
             cp "packages/$file" assets/
           done
@@ -207,7 +256,7 @@ jobs:
             test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
           else
             gh release create "$TAG" --draft --prerelease --latest=false --target "$GITHUB_SHA" --title "agent-vision $TAG" \
-              --notes "Beta para testes, só para Linux x86_64, do commit $GITHUB_SHA."
+              --notes "Beta para testes, para Linux e Windows x86_64, do commit $GITHUB_SHA."
           fi
           gh release upload "$TAG" assets/* --clobber
           gh release edit "$TAG" --draft=false --prerelease --latest=false

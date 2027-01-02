@@ -55,7 +55,9 @@ impl Source {
         if url.is_empty() || url.len() > 2048 || url.chars().any(|c| c.is_control() || c.is_whitespace()) {
             return Err(invalid("endereço do repositório inválido"));
         }
-        if url.starts_with('-') || url.contains("::") {
+        // `transporte::endereço` executa um programa. Depois de `:`, `/` ou `@`, o `::` é de um IPv6, que `check_host` confere.
+        let helper = url.split_once("::").is_some_and(|(before, _)| !before.contains([':', '/', '@']));
+        if url.starts_with('-') || helper {
             return Err(invalid("endereço do repositório não permitido"));
         }
         let (scheme, rest) = match url.split_once("://") {
@@ -63,7 +65,10 @@ impl Source {
             // `git@github.com:dono/repo.git`, a forma curta do SSH.
             None => {
                 let (authority, path) = url
-                    .split_once(':')
+                    .split_once("]:")
+                    .filter(|(before, _)| before.contains("@["))
+                    .map(|(before, path)| (&url[..before.len() + 1], path))
+                    .or_else(|| url.split_once(':'))
                     .filter(|(authority, _)| !authority.contains(['/', '\\']) && authority.contains('@'))
                     .ok_or_else(|| invalid("use um endereço https:// ou ssh, como git@servidor:dono/repositório.git"))?;
                 let host = ssh_host(authority)?;
@@ -407,6 +412,10 @@ mod tests {
             ("git@github.com:dono/repo.git", "git@github.com:dono/repo.git", "github.com", "repo"),
             ("ssh://git@servidor:22/dono/repo", "ssh://git@servidor:22/dono/repo", "servidor", "repo"),
             ("http://localhost:3000/a/b.git", "http://localhost:3000/a/b.git", "localhost", "b"),
+            ("http://[::1]:3000/dono/repo.git", "http://[::1]:3000/dono/repo.git", "[::1]", "repo"),
+            ("https://[2001:DB8::10]/dono/repo.git", "https://[2001:DB8::10]/dono/repo.git", "[2001:db8::10]", "repo"),
+            ("ssh://git@[2001:db8::10]/dono/repo.git", "ssh://git@[2001:db8::10]/dono/repo.git", "[2001:db8::10]", "repo"),
+            ("git@[2001:db8::10]:dono/repo.git", "git@[2001:db8::10]:dono/repo.git", "[2001:db8::10]", "repo"),
         ] {
             let source = Source::parse(url).unwrap_or_else(|e| panic!("{url}: {e}"));
             assert_eq!((source.url.as_str(), source.host.as_str(), source.name.as_str()), (saved, host, name), "{url}");
@@ -420,6 +429,8 @@ mod tests {
             "git://github.com/a/b", "http://github.com/a/b", "https://eu:senha@github.com/a/b", "ssh://eu:senha@github.com/a/b",
             "ssh://-oProxyCommand=id/a", "git@-oProxyCommand=id:a/b", "-oX@host:a/b", "https://github.com", "https://github.com/",
             "https://github.com/a/b?x=1", "https://host:porta/a", "https://github.com/a b", "https://[::1/a", "ssh://git@host/-x",
+            "ext::ssh://git@[::1]/a", "ext::git@[::1]:a/b", "::x", "http://[2001:db8::10]/a/b", "git@[ext::sh]:a/b", "git@[::1]a:b/c",
+            "https://::1/a/b",
         ] {
             assert!(Source::parse(url).is_err(), "deveria recusar {url:?}");
         }

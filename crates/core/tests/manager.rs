@@ -1093,8 +1093,13 @@ async fn tarefa_isolada_roda_na_worktree_e_o_merge_traz_o_resultado() {
 
     let seq = mgr.last_change_seq().unwrap();
     let mut bus = mgr.subscribe();
+    let before_merge = chrono::Utc::now();
+    assert!(done.finished_at.unwrap() < before_merge);
     let merged = mgr.merge_worktree(task.id).await.unwrap();
     assert_eq!(merged.status, TaskStatus::Completed);
+    // O período conta a hora do merge, não só a do último turno.
+    let since = |since| mgr.list_tasks(10, None, &TaskFilter { since: Some(since), ..all() }).unwrap().len();
+    assert_eq!((since(before_merge), since(chrono::Utc::now() + chrono::Duration::hours(1))), (1, 0));
     // O estado e a worktree saem juntos: um aviso e uma mudança só.
     let published = std::iter::from_fn(|| bus.try_recv().ok()).find_map(|m| match m {
         BusMessage::TaskUpdated(t) if t.id == task.id => Some(t),
@@ -5797,8 +5802,9 @@ echo "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":$total,\"cached_i
     let day = home.join("sessions").join(chrono::Local::now().format("%Y/%m/%d").to_string());
     std::fs::create_dir_all(&day).unwrap();
     let file = day.join("rollout-2026-11-24T00-00-00-thread-acumula.jsonl");
-    let count = |total: u64| format!(r#"{{"type":"event_msg","payload":{{"type":"token_count","info":{{"total_token_usage":{{"input_tokens":{total},"cached_input_tokens":0,"output_tokens":10}},"last_token_usage":{{"total_tokens":42}},"model_context_window":258400}}}}}}"#);
-    std::fs::write(&file, count(100)).unwrap();
+    // A hora da medida: depois do começo dos dois primeiros turnos e antes do terceiro.
+    let count = |total: u64, at: chrono::DateTime<chrono::Utc>| format!(r#"{{"timestamp":"{}","type":"event_msg","payload":{{"type":"token_count","info":{{"total_token_usage":{{"input_tokens":{total},"cached_input_tokens":0,"output_tokens":10}},"last_token_usage":{{"total_tokens":42}},"model_context_window":258400}}}}}}"#, at.to_rfc3339());
+    std::fs::write(&file, count(100, chrono::Utc::now() + chrono::Duration::hours(1))).unwrap();
     let mgr = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::from([(AgentKind::Codex, codex), (AgentKind::Omp, PathBuf::from("/nao/existe/omp"))])).unwrap();
     mgr.set_codex_home(home);
     let task = mgr.submit(TaskSpec { agent: AgentKind::Codex, ..spec() }).unwrap();
@@ -5813,6 +5819,43 @@ echo "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":$total,\"cached_i
     assert_eq!((done.tokens.unwrap().input, done.tokens.unwrap().output), (150, 10));
     assert_eq!(done.usage_by_model.iter().map(|u| u.tokens.input).sum::<u64>(), 150);
     assert_eq!(logged(task.id), 2, "um por turno, mesmo igual ao anterior");
+
+    // O turno que não chamou o modelo não herda a medida do anterior, que continua no medidor da conversa.
+    std::fs::write(&file, count(150, chrono::Utc::now())).unwrap();
+    mgr.send_message(task.id, "sem modelo".into()).unwrap();
+    let last = wait_terminal(&mgr, task.id).await;
+    assert_eq!((last.turns, last.context), (3, Some(context)));
+    assert_eq!(logged(task.id), 2);
+    let rows = mgr.context_history(&Default::default(), None, Some(task.id)).unwrap().turns;
+    assert_eq!(rows.iter().map(|t| (t.context.turn, t.context.end)).collect::<Vec<_>>(), [(1, Some(42)), (2, Some(42))]);
+}
+
+/// O uso do turno ainda é lido da sessão quando o cancelamento chega: ele vale como no meio do turno.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelar_enquanto_o_uso_do_turno_e_lido_nao_se_perde() {
+    let dir = tempfile::tempdir().unwrap();
+    let codex = av_fake_cli::sh(&dir.path().join("codex"), r#"cat >/dev/null
+echo '{"type":"thread.started","thread_id":"thread-lenta"}'
+echo '{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":0,"output_tokens":10}}'"#);
+    let home = dir.path().join("home");
+    let day = home.join("sessions/2026/11/24");
+    std::fs::create_dir_all(&day).unwrap();
+    // Um FIFO: a leitura da sessão só anda quando alguém o abre para escrever.
+    let file = day.join("rollout-2026-11-24T00-00-00-thread-lenta.jsonl");
+    assert!(std::process::Command::new("mkfifo").arg(&file).status().unwrap().success());
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::from([(AgentKind::Codex, codex), (AgentKind::Omp, PathBuf::from("/nao/existe/omp"))])).unwrap();
+    mgr.set_codex_home(home);
+    let id = mgr.submit(TaskSpec { agent: AgentKind::Codex, ..spec() }).unwrap().id;
+    while !kinds(&mgr, id).iter().any(|e| matches!(e, EventKind::Result { .. })) {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    // A CLI sai logo depois do `result`, e a leitura fica presa no FIFO.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(mgr.get_task(id).unwrap().status, TaskStatus::Running);
+    mgr.cancel(id).unwrap();
+    drop(std::fs::OpenOptions::new().write(true).open(&file).unwrap());
+    assert_eq!(wait_terminal(&mgr, id).await.status, TaskStatus::Cancelled);
 }
 
 /// Antigravity falso: o `result` informa o total da conversa, como a CLI real (`num_turns` conta os turnos), e o

@@ -49,7 +49,7 @@ fn uso_conta_uma_vez_a_tarefa_que_aparece_em_duas_linhas() {
     let ids = |list: &[&str]| list.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
     let of = |model, day: &str, counted: &[&str], failed: &[&str]| UsageRow {
         day: day.into(),
-        subjects: Some(av_core::UsageSubjects { counted: ids(counted), failed: ids(failed) }),
+        subjects: Some(av_core::UsageSubjects { counted: ids(counted), failed: ids(failed), ..Default::default() }),
         ..row(AgentKind::ClaudeCode, Some(model), "/p", counted.len() as u64, failed.len() as u64, 1.0, 10.0)
     };
     // Uma tarefa que falhou com dois modelos, num deles em dois dias, e outra que só usou o segundo.

@@ -254,6 +254,37 @@ message?: string,
 ignored_at?: string, created_at: string, };
 
 /**
+ * `GET` e `PUT /api/app-settings`: as preferências depois da operação.
+ */
+export type AppSettings = { 
+/**
+ * Já havia preferências gravadas **antes** da operação.
+ */
+saved: boolean, settings: Record<string, unknown>, 
+/**
+ * Muda a cada gravação; `null` enquanto nada foi gravado.
+ */
+version: string | null, 
+/**
+ * A versão da foto; também muda quando ela é removida. `null`: nunca houve uma.
+ */
+wallpaper: string | null, };
+
+/**
+ * `GET /api/app-wallpaper`. Sem foto, `type` e `data` são `null`.
+ */
+export type AppWallpaper = { version: string | null, type: string | null, 
+/**
+ * A imagem em base64.
+ */
+data: string | null, };
+
+/**
+ * `PUT` e `DELETE /api/app-wallpaper`. `written: false`: já havia uma escolha, e o pedido era só para quando não houvesse.
+ */
+export type AppWallpaperSaved = { version: string, written: boolean, };
+
+/**
  * Por que o trabalho revisado espera a pessoa. A tela o diz no idioma dela; [`AskReason::text`] é o texto do daemon.
  */
 export type AskReason = { "kind": "ready" } | { "kind": "approved" } | { "kind": "rejected", rounds: number, } | { "kind": "not_opened", detail: string, } | { "kind": "not_finished" } | { "kind": "no_verdict" } | { "kind": "deleted" } | { "kind": "fix_failed", detail: string, } | { "kind": "fix_not_sent", detail: string, };
@@ -625,7 +656,7 @@ skipped: number, dry_run: boolean, };
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "bots_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "run_defaults_changed" } | { "kind": "preferences_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "packages_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "task_watches", "data": { task_id: string, } } | { "kind": "task_commands", "data": { task_id: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "bots_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "run_defaults_changed" } | { "kind": "app_settings_changed" } | { "kind": "preferences_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "packages_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "task_watches", "data": { task_id: string, } } | { "kind": "task_commands", "data": { task_id: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
 
 /**
  * Prazo do cache de prompt de uma conta do Claude Code (ADR 0028), passado à CLI por
@@ -1161,6 +1192,122 @@ export type ContentSize = { chars: number,
  * Como o git conta: a quebra no fim do arquivo não abre outra linha.
  */
 lines: number, };
+
+/**
+ * Por que não há com o que comparar o turno.
+ */
+export type ContextBreak = "first" | "gap" | "session" | "compacted" | "rewritten";
+
+/**
+ * Uma compactação no turno, com o que a CLI disse dela.
+ */
+export type ContextCompaction = { before: number | null, after: number | null, };
+
+/**
+ * Um grupo do que ocupa o contexto.
+ */
+export type ContextGroup = { kind: ContextPart, 
+/**
+ * O nome que a CLI dá.
+ */
+name: string, tokens: number, 
+/**
+ * Os maiores itens, quando a CLI os separa.
+ */
+items?: Array<ContextItem>, };
+
+/**
+ * Resposta de `GET /api/stats/context`.
+ */
+export type ContextHistory = { 
+/**
+ * Da que mais cresceu para a que menos cresceu.
+ */
+tasks: Array<ContextTask>, 
+/**
+ * Há mais tarefas do que as devolvidas.
+ */
+more_tasks: boolean, 
+/**
+ * Os turnos em ordem, com a composição. Só quando o pedido é de uma tarefa.
+ */
+turns: Array<ContextTurn>, };
+
+/**
+ * Uma parte de um grupo, como uma ferramenta ou uma skill.
+ */
+export type ContextItem = { name: string, tokens: number, };
+
+/**
+ * O que um grupo da composição é, com o mesmo nome em todas as CLIs.
+ */
+export type ContextPart = "system_prompt" | "tools" | "mcp" | "skills" | "memory" | "subagents" | "plugins" | "messages" | "other";
+
+/**
+ * Uma tarefa na lista das que mais crescem, só com os turnos do filtro.
+ */
+export type ContextTask = { task_id: string, 
+/**
+ * O título, ou o começo do pedido. Nulo: a tarefa foi apagada.
+ */
+title: string | null, project: UsageProject, agent: AgentKind, 
+/**
+ * O modelo, a janela e o limite do último turno.
+ */
+model: string | null, window: number | null, limit: number | null, turns: number, 
+/**
+ * A soma do crescimento dos turnos que se comparam com o anterior. Nulo: nenhum se compara.
+ */
+growth: number | null, 
+/**
+ * O turno que mais cresceu.
+ */
+largest_growth: number | null, peak: number | null, end: number | null, compactions: number, 
+/**
+ * Algum turno foi refeito a partir do log.
+ */
+reconstructed: boolean, last_at: string, };
+
+/**
+ * Um turno com o quanto o contexto cresceu desde o anterior, ou por que isso não se compara.
+ */
+export type ContextTurn = { growth: number | null, break_reason: ContextBreak | null, task_id: string, turn: number, session_id: string | null, project: UsageProject, agent: AgentKind, model: string | null, preset_id: string | null, 
+/**
+ * O fim do turno.
+ */
+at: string, 
+/**
+ * A primeira medida do turno; se ele começou por uma compactação, o que havia antes dela.
+ */
+start: number | null, 
+/**
+ * O maior valor do turno, contando o de antes de cada compactação.
+ */
+peak: number | null, 
+/**
+ * A última medida. Nulo também depois de uma compactação que a CLI não mediu.
+ */
+end: number | null, window: number | null, 
+/**
+ * Até onde a conversa cresce antes de a CLI compactar.
+ */
+limit: number | null, 
+/**
+ * Quantas vezes a CLI mediu o contexto: em geral, uma por chamada ao modelo.
+ */
+measures: number | null, compactions: Array<ContextCompaction>, 
+/**
+ * Entre o turno anterior e o fim deste a conversa foi refeita: voltou a uma mensagem ou foi compactada.
+ */
+rewritten: boolean, 
+/**
+ * Refeito a partir do log: `start` e `measures` se perderam, e `peak` é só um mínimo.
+ */
+reconstructed: boolean, 
+/**
+ * O que ocupava o contexto no fim do turno. Nulo: a CLI não informou, ou esta leitura não traz a composição.
+ */
+groups: Array<ContextGroup> | null, };
 
 /**
  * Quanto da janela do modelo a conversa ocupa. Sem `window`, a CLI não disse o tamanho.
@@ -4768,6 +4915,10 @@ published?: Array<string>,
  */
 commit: string | null, 
 /**
+ * Quando foi mesclada. Ausente nas mescladas por uma versão anterior.
+ */
+merged_at?: string, 
+/**
  * Árvore da worktree no início do turno mais recente, para alternar entre diff acumulado e diff do último turno.
  */
 turn_base_tree?: string | null, state: WorktreeState, 
@@ -4980,6 +5131,47 @@ export type TriggerAction = "run" | "workflow";
  * Quando um gatilho dispara.
  */
 export type TriggerEvent = "pull_opened" | "pull_updated" | "pull_merged" | "checks_failed" | "checks_passed" | "task_failed" | "work_item_added" | "plugin_event";
+
+/**
+ * O contexto de um turno de uma tarefa. Campo nulo: a CLI não informou.
+ */
+export type TurnContext = { task_id: string, turn: number, session_id: string | null, project: UsageProject, agent: AgentKind, model: string | null, preset_id: string | null, 
+/**
+ * O fim do turno.
+ */
+at: string, 
+/**
+ * A primeira medida do turno; se ele começou por uma compactação, o que havia antes dela.
+ */
+start: number | null, 
+/**
+ * O maior valor do turno, contando o de antes de cada compactação.
+ */
+peak: number | null, 
+/**
+ * A última medida. Nulo também depois de uma compactação que a CLI não mediu.
+ */
+end: number | null, window: number | null, 
+/**
+ * Até onde a conversa cresce antes de a CLI compactar.
+ */
+limit: number | null, 
+/**
+ * Quantas vezes a CLI mediu o contexto: em geral, uma por chamada ao modelo.
+ */
+measures: number | null, compactions: Array<ContextCompaction>, 
+/**
+ * Entre o turno anterior e o fim deste a conversa foi refeita: voltou a uma mensagem ou foi compactada.
+ */
+rewritten: boolean, 
+/**
+ * Refeito a partir do log: `start` e `measures` se perderam, e `peak` é só um mínimo.
+ */
+reconstructed: boolean, 
+/**
+ * O que ocupava o contexto no fim do turno. Nulo: a CLI não informou, ou esta leitura não traz a composição.
+ */
+groups: Array<ContextGroup> | null, };
 
 /**
  * O que a tarefa lembra entre os turnos, para comparar e para não repetir um aviso. Grava quem grava o andamento.
@@ -5209,9 +5401,13 @@ subjects?: UsageSubjects, };
 export type UsageRowSource = "task" | "session";
 
 /**
- * Os ids por trás de `tasks` e `failed` de um [`UsageRow`]: tarefas ou sessões.
+ * Os ids por trás de `tasks`, `failed` e `cancelled` de um [`UsageRow`]: tarefas ou sessões.
  */
-export type UsageSubjects = { counted: Array<string>, failed: Array<string>, };
+export type UsageSubjects = { counted: Array<string>, failed: Array<string>, 
+/**
+ * Vazio num daemon de antes, que não manda o campo.
+ */
+cancelled: Array<string>, };
 
 /**
  * Soma das observações atribuídas a um item planejado. Uma observação conta para a tarefa, para a

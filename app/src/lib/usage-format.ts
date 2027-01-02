@@ -7,6 +7,10 @@ import type { UsageMetric } from "@/lib/usage";
 export const compact = (n: number) =>
   new Intl.NumberFormat(i18n.resolvedLanguage, { notation: "compact", maximumFractionDigits: 1 }).format(n);
 
+/** O número curto com o sinal (+12 mil, -3 mil), para uma diferença. */
+export const compactChange = (n: number) =>
+  new Intl.NumberFormat(i18n.resolvedLanguage, { notation: "compact", maximumFractionDigits: 1, signDisplay: "exceptZero" }).format(n);
+
 /** Horas com até uma casa decimal ("1,5 h"). */
 export const hoursText = (hours: number, t: TFunction) =>
   t("usage.hours", { value: hours.toLocaleString(i18n.resolvedLanguage, { maximumFractionDigits: 1 }) });

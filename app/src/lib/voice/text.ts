@@ -19,8 +19,10 @@ export interface VoicePlace {
 const spoken = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 const vocabulary = (words: string) => words.slice(0, 4096).split("\n").flatMap((line) => {
-  const [from, to] = line.split("=").map(s => s.trim());
-  return from ? [{ from, to: to || from }] : [];
+  // Só o primeiro "=" separa: a grafia pode ter outros ("--dry-run=client").
+  const [from, ...rest] = line.split("=");
+  const key = from.trim();
+  return key ? [{ from: key, to: rest.join("=").trim() || key }] : [];
 });
 
 /** As dicas para o reconhecedor, que passa a preferir estas palavras às parecidas. */

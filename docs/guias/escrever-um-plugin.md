@@ -14,6 +14,16 @@ Do zero até um plugin ligado no daemon, com a CLI `av`. O que um plugin é, com
 está em [Plugins](plugins.md); o manifesto e o protocolo, campo a campo, em
 [Plugins: manifesto e protocolo](../referencia/plugins.md).
 
+## Pedir a um agent
+
+Numa conversa do agent-vision ou no terminal, peça: **"Crie um plugin do agent-vision que mostra os PRs parados há mais de
+três dias"**. Com a CLI [ligada](conexoes.md#a-skill-agent-vision), o agent segue os passos desta página: gera a pasta, escreve o
+código, confere e instala. Precisa do `av` e da autonomia total, porque a tarefa só leitura não roda comandos.
+
+O plugin chega **desligado**. Numa conversa do agent-vision, aparece um cartão com o que ele pede, **Ver o código** e **Revisar e
+ligar**; quem vem do terminal liga em **Configurações → Plugins**. Dentro de uma tarefa, o `av plugin enable` recusa: ligar é só seu. No Windows ele roda sem sandbox, com o
+mesmo acesso que você: leia o código antes. Se o agent não reconhecer o pedido, cite a skill `agent-vision-plugin`.
+
 ## 1. Gerar a pasta
 
 ```sh
@@ -62,7 +72,7 @@ O que vale para qualquer plugin, em qualquer linguagem:
   `network = true`. Ver [Segurança](../conceitos/seguranca.md#sandbox-dos-plugins).
 - **O interpretador precisa estar no sistema ou na pasta do plugin.** Um binário compilado em `bin/` sempre
   serve; um `node` ou `python3` instalado pelo nvm, pyenv ou asdf (no `HOME`) não. O `av plugin validate` avisa e
-  diz a saída.
+  diz a saída. No Windows, sem sandbox, serve qualquer `.exe` instalado.
 - **A API só alcança os escopos aprovados.** Peça em `permissions.scopes` só o que o plugin usa; fora deles a
   ponte responde `403`. Com `tasks:write`, ele cria tarefas, e a tela avisa que pode executar código.
 - **Nada de segredo na configuração:** o esquema recusa campo secreto. Declare os [segredos](../referencia/plugins.md#segredos) de que o plugin precisa: o usuário os preenche na tela, e cada um chega só a ele, em `AV_PLUGIN_<name>`. Nunca os inclua em respostas ou logs.

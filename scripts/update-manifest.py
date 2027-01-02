@@ -3,7 +3,8 @@
 
     python3 scripts/update-manifest.py <versão> <pasta com os pacotes e os .sig>
 
-`X.Y.Z` exige os sete pacotes da release. `X.Y.Z-beta.N` leva só os do canal beta: o AppImage e a `av` do Linux.
+`X.Y.Z` exige os sete pacotes da release. `X.Y.Z-beta.N` leva só os do canal beta: o AppImage, o `-setup.exe` e a `av`
+dos dois sistemas.
 
 Cada pacote precisa do `.sig` do `tauri signer sign --app-version <versão>` ao lado. O arquivo sai na mesma pasta. Quem confere a
 assinatura é o cliente: aqui só se confere que ela é deste arquivo e desta versão, para não publicar um manifesto que
@@ -18,7 +19,7 @@ import re
 import sys
 
 DOWNLOAD = "https://github.com/pedroluizmossi/agent-vision/releases/download"
-BETA = ("linux-x86_64-appimage", "cli-linux-x86_64")
+BETA = ("linux-x86_64-appimage", "windows-x86_64-nsis", "cli-linux-x86_64", "cli-windows-x86_64")
 
 
 def packages(version: str) -> dict[str, str]:

@@ -296,8 +296,9 @@ Como cada item funciona:
 
 ## Janelas de ferramentas
 
-O layout é ajustável e fica salvo no navegador (`av.layout.*`). Como numa IDE, as **janelas de
-ferramentas** ficam em volta da tela atual:
+O layout é ajustável. O lugar dos ícones das faixas (lado, ordem e modo) vale em todas as janelas do app e no navegador;
+o que está aberto, a tela cheia e os tamanhos ficam em cada janela (`av.layout.*`). Como numa IDE, as
+**janelas de ferramentas** ficam em volta da tela atual:
 
 | Janela | O que é | Atalho |
 | --- | --- | --- |
@@ -325,7 +326,7 @@ ferramentas** ficam em volta da tela atual:
 - **Restaurar o layout padrão das janelas** fica na [paleta de comandos](atalhos-e-paleta.md).
 - As faixas somem em **Configurações → Aparência → Barras das janelas de ferramentas**; os botões do
   cabeçalho e os atalhos continuam valendo.
-- O estado das janelas fica em `av.layout.windows`; os tamanhos, em `av.layout.workbench*`.
+- O lugar dos ícones vale em todas; qual janela está aberta e a tela cheia ficam em `av.layout.windows`, e os tamanhos, em `av.layout.workbench*`.
 
 Os atalhos mudam em **Configurações → Atalhos** (ver [Atalhos e paleta](atalhos-e-paleta.md)).
 

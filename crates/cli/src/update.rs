@@ -29,7 +29,7 @@ fn choose(db: &Path, channel: Channel, url_override: Option<&str>) -> anyhow::Re
         bail!("AV_UPDATE_URL está definida e ganha do canal: tire a variável para escolher");
     }
     let channel = match channel {
-        Channel::Beta if !UpdateChannel::BETA_SUPPORTED => bail!("o canal beta só existe para Linux x86_64"),
+        Channel::Beta if !UpdateChannel::BETA_SUPPORTED => bail!("o canal beta só existe para Linux e Windows x86_64"),
         Channel::Beta => UpdateChannel::Beta,
         Channel::Stable => UpdateChannel::Stable,
     };

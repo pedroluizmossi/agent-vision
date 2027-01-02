@@ -90,3 +90,11 @@ test("as tarefas do item vêm da mesma fonte, e subtarefas e citações ficam à
   const cited = summarizeSourceTasks([t("e", { source: null, related: [ref("3")] })]).get("3");
   expect([cited!.status, runState(cited)]).toEqual([null, "none"]);
 });
+
+test("a citação conta quando a origem tem o mesmo número em outro repositório", () => {
+  const ref = (repo: string) => ({ provider: "github", id: "5", title: "t", url: `https://github.com/o/${repo}/issues/5` });
+  const t = (id: string, source: string) => ({ id, status: "completed", created_at: id, source: ref(source), related: [ref("a")] }) as unknown as Task;
+  const five = summarizeSourceTasks([t("k", "b"), t("m", "a")], { provider: "github", url: "https://github.com/o/a/issues" }).get("5")!;
+  // A que saiu do próprio item não entra de novo como citação.
+  expect([five.tasks, five.mentions].map((list) => list.map((task) => task.id))).toEqual([["m"], ["k"]]);
+});

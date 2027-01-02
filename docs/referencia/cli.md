@@ -1116,11 +1116,15 @@ av mcp clis
 
 ### `av mcp skill`
 
-Imprime a skill do agent-vision, para instalar em outra CLI (`av mcp skill > .../agent-vision/SKILL.md`).
+Imprime uma skill do agent-vision, para instalar em outra CLI (`av mcp skill > .../agent-vision/SKILL.md`).
 
 ```sh
-av mcp skill
+av mcp skill [NAME]
 ```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `[NAME]` | não | `agent-vision` (usar o MCP e a `av`) ou `agent-vision-plugin` (escrever um plugin). |
 
 ### `av connections`
 

@@ -274,6 +274,7 @@ aceitam marcas, que o daemon troca ao subir:
 - Também não valem dentro do `env_file`: o arquivo é do projeto e entra como está. As marcas são só as das
   variáveis do cadastro e do endereço de saúde.
 - `{port.<nome>}` acha o serviço pelo nome, sem diferenciar maiúsculas; nome que o projeto não tem recusa o start.
+  O nome pode ter dois-pontos (`{port.dev:api}`, `{port.dev:api:7400}`): só um número no fim é a porta.
 - `{data}` é a mesma pasta para todos os serviços do projeto (ou da tarefa): o banco que um grava e o outro lê
   ficam juntos. O daemon cria a pasta no primeiro start que a usa.
 - O que não é exatamente uma dessas marcas fica como está, então um valor em JSON continua intacto.

@@ -99,7 +99,8 @@ av update --channel stable    # volta para as estáveis
 Ao voltar para **Estável**, nada é desinstalado: você fica na versão que tem até sair uma estável mais nova. Por exemplo, na
 `0.36.0-beta.4`, a próxima oferecida é a `0.36.0`.
 
-As betas só existem para Linux x86_64, e o app só as instala no AppImage. Fora disso, **Beta** aparece desligado. Com
+As betas existem para Linux e Windows x86_64. O app só as instala se veio do AppImage ou do `-setup.exe`: num `.deb`, `.rpm` ou
+`.msi`, **Beta** aparece desligado. Com
 [`AV_UPDATE_URL`](../../referencia/ambiente.md#endereço-armazenamento-e-segurança) definida, vale o endereço dela, e o canal fica travado.
 
 ## Se precisar voltar

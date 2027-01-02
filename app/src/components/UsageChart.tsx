@@ -25,7 +25,8 @@ export function UsageChart({ summary, metric, hidden, focus, onFocus, onToggle, 
   // A legenda vem na ordem das séries: a série `n` é `legend[n - 1]`.
   const isHidden = (series: number) => hidden.has(summary.legend[series - 1]?.key ?? "");
   const visible = (day: UsageDay) => day.parts.reduce((sum, part, i) => (isHidden(i + 1) ? sum : sum + part), 0);
-  const totals = summary.days.map(visible);
+  // Uma tarefa de duas séries está nas duas partes, mas o dia não passa do total dele.
+  const totals = summary.days.map((day) => Math.min(visible(day), day.total));
   const max = Math.max(0, ...totals);
   const average = totals.reduce((a, b) => a + b, 0) / Math.max(1, totals.length);
   const text = (value: number) => formatMetric(value, metric, t);
@@ -64,6 +65,7 @@ export function UsageChart({ summary, metric, hidden, focus, onFocus, onToggle, 
             <ol aria-label={t("usage.chart.days")} className="flex h-full items-end gap-px" onMouseLeave={() => setHover(null)}>
               {summary.days.map((day, i) => {
                 const total = totals[i];
+                const stacked = visible(day);
                 return (
                   <li key={day.day} className="flex h-full min-w-0 flex-1 flex-col justify-end"
                     aria-label={`${dayLabel(day.day)}: ${text(total)}`}
@@ -73,7 +75,7 @@ export function UsageChart({ summary, metric, hidden, focus, onFocus, onToggle, 
                       {day.parts.map((part, s) => part > 0 && !isHidden(s + 1) && (
                         <span key={s}
                           className={cx("bg-series block transition-opacity", focus != null && focus !== s + 1 && "opacity-25")}
-                          style={{ ...paint(s + 1), height: `${(part / total) * 100}%` }} />
+                          style={{ ...paint(s + 1), height: `${(part / stacked) * 100}%` }} />
                       ))}
                     </div>
                   </li>

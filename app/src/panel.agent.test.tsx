@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type Attachment, type Task, type TaskEvent, type TerminalInfo } from "@/api";
+import { api, type Attachment, type PluginInfo, type PluginManifest, type Task, type TaskEvent, type TerminalInfo } from "@/api";
 import { panel } from "@/lib/bottom-panel";
 import { keys } from "@/lib/daemon/cache";
 import { setLastLocation } from "@/lib/sidebar-state";
@@ -668,6 +668,46 @@ test("o rascunho de serviço do agent aparece na conversa e abre o diálogo pree
   fireEvent.click(dialog.getByRole("button", { name: "Salvar" }));
   await waitFor(() => expect(create).toHaveBeenCalled());
   expect(create.mock.calls[0]).toEqual([project.id, service]);
+});
+
+test("o plugin que o agent instalou ganha um cartão com as permissões, o código e o mesmo diálogo das Configurações", async () => {
+  setup({ route: `/chat/${chat.id}` });
+  const manifest = { id: "contador", name: "Contador", version: "0.1.0", description: "Conta palavras.", command: ["/usr/bin/node", "../main.ts"],
+    contributes: { events: false, tools: true }, permissions: { network: true, scopes: ["tasks:read"] } } as unknown as PluginManifest;
+  const plugin: PluginInfo = { id: "contador", status: "disabled", dir: "/p/contador", manifest, has_settings: false, enabled: false, changes: [], digest: "sha256:a", runtime: "not_started" };
+  const list = vi.spyOn(api, "plugins").mockResolvedValue([plugin]);
+  vi.spyOn(api, "scopes").mockResolvedValue([]);
+  const source = vi.spyOn(api, "pluginSource").mockResolvedValue({ digest: "sha256:a", truncated: false,
+    files: [{ path: "main.ts", bytes: 11, text: "const a = 1" }, { path: "bin/x", bytes: 4 }] });
+  const enable = vi.spyOn(api, "enablePlugin").mockImplementation(async () => {
+    const on: PluginInfo = { ...plugin, status: "enabled", enabled: true };
+    list.mockResolvedValue([on]);
+    return on;
+  });
+  const install = (id: string, seq: number) => [
+    { type: "tool_call" as const, id, name: "Bash", input: { command: "av plugin install ../contador --yes" }, task_id: chat.id, seq, ts: chat.created_at },
+    { type: "tool_result" as const, id, is_error: false, task_id: chat.id, seq: seq + 1, ts: chat.created_at, output: "contador 0.1.0 instalado\nagent-vision:plugin-review contador\n" },
+  ];
+  vi.spyOn(api, "events").mockResolvedValue([
+    { type: "user_message", text: chat.prompt, task_id: chat.id, seq: 1, ts: chat.created_at },
+    ...install("i1", 2), ...install("i2", 4),
+    { type: "message", text: "Pronto para você ligar.", task_id: chat.id, seq: 6, ts: chat.created_at },
+  ]);
+  // Duas instalações do mesmo plugin na mensagem: um cartão só.
+  const card = within(await screen.findByRole("region", { name: "Plugin Contador" }));
+  expect(await card.findByText("Conta palavras.")).toBeTruthy();
+  expect(card.getByText(/^Pede: /)).toBeTruthy();
+  expect(source).not.toHaveBeenCalled();
+  fireEvent.click(card.getByRole("button", { name: "Ver o código" }));
+  fireEvent.click(await card.findByRole("button", { name: /main\.ts/ }));
+  expect(await card.findByText("const a = 1")).toBeTruthy();
+  expect(card.getByText("bin/x")).toBeTruthy();
+  fireEvent.click(card.getByRole("button", { name: "Revisar e ligar" }));
+  const dialog = within(await screen.findByRole("dialog", { name: /Contador/ }));
+  expect(enable).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole("button", { name: "Aprovar e ligar" }));
+  await waitFor(() => expect(enable).toHaveBeenCalledWith("contador", expect.objectContaining({ digest: "sha256:a", network: true })));
+  expect(await card.findByText("Ligado")).toBeTruthy();
 });
 
 test("personalização rápida oculta seções e lembra a largura e o recolhimento", async () => {

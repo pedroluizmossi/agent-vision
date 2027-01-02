@@ -16,6 +16,12 @@ import type {
   QueuedMessage,
   TaskPartial,
   BusMessage as CoreBusMessage,
+  ContextBreak,
+  ContextGroup,
+  ContextHistory,
+  ContextPart,
+  ContextTask,
+  ContextTurn,
   UsageHistory,
   UsagePurged,
   UsageRecalculated,
@@ -210,6 +216,7 @@ import type {
 import type { BenchmarkCache, ModelBenchmark } from "@/bindings/core";
 import type { Collection, Featured, InstalledPackage, Localized, PackageContent, PackageInstall, PackageItem, PackagePage, PackagePlan, PackageRef, PageChange, PageCover, PageImage, PageShot, PlannedItem, StorePackage, StoreView } from "@/bindings/core";
 export type { Collection, Featured, InstalledPackage, Localized, PackageContent, PackageInstall, PackageItem, PackagePage, PackagePlan, PackageRef, PageChange, PageCover, PageImage, PageShot, PlannedItem, StorePackage, StoreView };
+export type { ContextBreak, ContextGroup, ContextHistory, ContextPart, ContextTask, ContextTurn };
 export type { BenchmarkCache, ModelBenchmark, UsageRecalculated };
 import type { ChatCommand, ReviewCheck } from "@/bindings/core";
 export type { ChatCommand, ReviewCheck };
@@ -237,6 +244,8 @@ export type { CodeModeSetting, CompactionLimit, CompactionSetting, InheritedLimi
 import type { BuildCleanup, BuildReport, CloseWhenMerged, HistoryReport, HistoryRetention, WorktreeIncludeSetting } from "@/bindings/core";
 export type { BuildCleanup, BuildReport, CloseWhenMerged, HistoryReport, HistoryRetention, WorktreeIncludeSetting };
 export type { CacheTtl, WarmOutcome };
+import type { AppSettings, AppWallpaper, AppWallpaperSaved } from "@/bindings/core";
+export type { AppSettings, AppWallpaper, AppWallpaperSaved };
 import type { ChoiceSource, RunChoice, RunDefaults, SavedRunDefaults } from "@/bindings/core";
 export type { ChoiceSource, RunChoice, RunDefaults, SavedRunDefaults };
 import type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder } from "@/bindings/core";
@@ -629,7 +638,7 @@ export interface TaskFilter {
   agent?: AgentKind;
   status?: TaskStatus;
   q?: string;
-  /** ISO 8601: esconde as tarefas paradas que terminaram antes. */
+  /** ISO 8601: esconde as tarefas paradas que terminaram, e foram mescladas, antes. */
   since?: string;
   /** Só tarefas com esta etiqueta. */
   label?: string;
@@ -1119,6 +1128,14 @@ export interface PluginSettingField {
 export interface PluginConfig {
   schema: { fields: PluginSettingField[] } | null;
   values: Record<string, unknown>;
+}
+
+/** O código de um plugin instalado (`GET /api/plugins/{id}/source`). */
+export interface PluginSource {
+  digest: string;
+  truncated: boolean;
+  /** Sem `text`: um binário, um link ou um arquivo grande demais. */
+  files: { path: string; bytes: number; text?: string; link?: string }[];
 }
 
 export interface PluginLogLine {
@@ -1760,6 +1777,15 @@ export const api = {
   /** `onlyIfUnset`: os padrões que este app guardava no navegador, que não passam por cima dos do daemon. */
   saveRunDefaults: (defaults: RunDefaults, onlyIfUnset = false) =>
     request<SavedRunDefaults>("/run-defaults", { method: "PUT", body: JSON.stringify({ defaults, ...(onlyIfUnset ? { only_if_unset: true } : {}) }) }),
+  /** As preferências da interface, iguais em todas as janelas (ADR 0127). Use por `lib/settings-sync.ts`. */
+  appSettings: () => request<AppSettings>("/app-settings"),
+  /** `onlyIfUnset`: só os campos que o daemon ainda não tem. */
+  saveAppSettings: (set: Record<string, unknown>, onlyIfUnset = false) =>
+    request<AppSettings>("/app-settings", { method: "PUT", body: JSON.stringify({ set, only_if_unset: onlyIfUnset }) }),
+  appWallpaper: () => request<AppWallpaper>("/app-wallpaper"),
+  saveAppWallpaper: (data: string, onlyIfUnset = false) =>
+    request<AppWallpaperSaved>("/app-wallpaper", { method: "PUT", body: JSON.stringify({ data, only_if_unset: onlyIfUnset }) }),
+  removeAppWallpaper: () => request<AppWallpaperSaved>("/app-wallpaper", { method: "DELETE" }),
   /** Com que CLI, conta, modelo e esforço uma tarefa enviada agora rodaria, e de onde sai cada um. */
   runChoice: ({ cwd, presetId, agent }: { cwd?: string | null; presetId?: string | null; agent?: AgentKind | null }) => {
     const params = new URLSearchParams();
@@ -1785,11 +1811,16 @@ export const api = {
     const params = filterParams(filter).toString();
     return request<TaskCounts>(`/tasks/counts${params ? `?${params}` : ""}`);
   },
-  /** Uso dos últimos `days` dias, agrupado no fuso do navegador. */
+  /** Uso dos últimos `days` dias, agrupado no fuso do navegador, com os ids para não repetir tarefas ao somar (`usageCounter`). */
   usage: (days: number, source: UsageSource = "tasks") =>
     request<UsageRow[]>(
-      `/stats/usage?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}${source === "tasks" ? "" : `&source=${source}`}`,
+      `/stats/usage?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}&subjects=true${source === "tasks" ? "" : `&source=${source}`}`,
     ),
+  /** O contexto por turno: as tarefas que mais crescem desde `from` e, com `task`, a série dela. */
+  contextHistory: ({ from, project, task, limit }: { from: string; project?: string; task?: string; limit?: number }) =>
+    request<ContextHistory>(`/stats/context?${new URLSearchParams({
+      from, ...(project ? { project } : {}), ...(task ? { task } : {}), ...(limit ? { limit: String(limit) } : {}),
+    })}`),
   exportUsageHistory,
   usageHistorySummary: ({ source, from, to }: UsageHistoryScope) =>
     request<UsageHistorySummary>(`/stats/usage/history?${new URLSearchParams({ source, from, to, limit: "1" })}`),
@@ -1940,6 +1971,7 @@ export const api = {
     request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ value }) }),
   deletePluginSecret: (id: string, name: string) =>
     request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  pluginSource: (id: string) => request<PluginSource>(`/plugins/${encodeURIComponent(id)}/source`),
   pluginLogs: (id: string) => request<PluginLogLine[]>(`/plugins/${encodeURIComponent(id)}/logs`),
   benchmarks: () => request<BenchmarkSnapshot>("/benchmarks"),
   saveBenchmarkSource: (provider: IntegrationProvider) =>

@@ -67,6 +67,29 @@ test("período anterior, variação e custo estimado", () => {
   expect(dailyTotals(rows, "cost", 2, today)).toEqual([{ day: "2026-11-23", total: 0 }, { day: "2026-11-24", total: 1 }]);
 });
 
+test("a tarefa em várias linhas conta uma vez em cada total, grupo e dia", () => {
+  const ids = (...list: string[]) => ({ tasks: list.length, failed: 1, subjects: { counted: list, failed: ["a"], cancelled: [] } });
+  // A tarefa "a" falhou, com dois modelos, num deles em dois dias; a "b" só usou o segundo.
+  const rows = [
+    row("2026-11-23", "/p/app", 1, { model: "opus", ...ids("a") }),
+    row("2026-11-23", "/p/app", 1, { model: "haiku", ...ids("a", "b") }),
+    row("2026-11-24", "/p/app", 1, { model: "haiku", ...ids("a") }),
+  ];
+  const today = new Date(2026, 10, 24);
+  expect(sumUsage(rows)).toMatchObject({ tasks: 2, failed: 1, cost: 3 });
+  const byAgent = summarizeUsage(rows, projects, "agent", "tasks", 2, today);
+  expect(byAgent.totals).toMatchObject({ tasks: 2, failed: 1, cost: 3 });
+  expect(byAgent.groups.map((g) => [g.tasks, g.failed])).toEqual([[2, 1]]);
+  expect(byAgent.days.map((d) => [d.total, d.parts[0]])).toEqual([[2, 2], [1, 1]]);
+  const byModel = summarizeUsage(rows, projects, "model", "tasks", 2, today);
+  expect(byModel.groups.map((g) => [g.label, g.tasks, g.failed])).toEqual([["haiku", 2, 1], ["opus", 1, 1]]);
+  // Cada modelo conta a tarefa, mas o dia não a soma duas vezes.
+  expect(byModel.days[0]).toMatchObject({ total: 2, parts: [2, 1, 0, 0, 0, 0] });
+  expect(dailyTotals(rows, "tasks", 2, today).map((d) => d.total)).toEqual([2, 1]);
+  // Um daemon de antes não manda os ids: vale a soma das linhas.
+  expect(sumUsage(rows.map((r) => ({ ...r, subjects: undefined })))).toMatchObject({ tasks: 4, failed: 3 });
+});
+
 test("eixo do gráfico: todo dia em 7, segundas em 30 e dia 1 em 90", () => {
   expect(axisTicks(periodDays(7, new Date(2026, 10, 24)))).toHaveLength(7);
   const month = periodDays(30, new Date(2026, 10, 24));

@@ -7,7 +7,7 @@
 
 use super::{Manager, Result};
 use crate::assistant::{self, AssistantAction};
-use crate::model::{EventKind, Task, TaskStatus, TaskWaitKind, UserWait, WaitReason, asks_question};
+use crate::model::{EventKind, Task, TaskStatus, TaskWaitKind, UserWait, WaitReason, asked_at, asks_question};
 use crate::redaction::redact;
 use crate::store::events::wait_kind;
 
@@ -95,10 +95,8 @@ fn question_start(text: &str) -> String {
 
 /// O texto depois de "Pergunta:", até as opções ou o fim do parágrafo.
 fn final_question(summary: &str) -> String {
-    let lower = summary.to_lowercase();
-    let at = ["pergunta:", "question:"].iter().filter_map(|head| lower.find(head).map(|at| at + head.len())).min().unwrap_or(0);
-    // `to_lowercase` pode mudar o tamanho de algum caractere: sem o corte no lugar certo, vale o texto inteiro.
-    let text = summary.get(at..).unwrap_or(summary).trim_start_matches(['*', '_', ' ', '\n']);
+    let asked = asked_at(summary).map(|at| summary.lines().skip(at).collect::<Vec<_>>().join("\n"));
+    let text = asked.as_deref().and_then(|asked| asked.split_once(':')).map_or(summary, |(_, rest)| rest).trim_start_matches(['*', '_', ' ', '\n']);
     let option = |line: &&str| {
         let line = line.trim_start_matches([' ', '\t', '-', '*', '•', '_']);
         line.strip_prefix('A').is_some_and(|rest| rest.starts_with([')', '.', ':']))
@@ -121,6 +119,15 @@ mod tests {
         assert_eq!(final_question("Question: which one?\n\nDetalhes longos"), "which one?");
         assert!(same_question("Mesclo  agora?", "mesclo agora? Os testes passam."));
         assert!(!same_question("Mesclo agora?", "apago o cache?"));
+    }
+
+    #[test]
+    fn a_palavra_pergunta_no_meio_de_uma_frase_nao_e_a_pergunta() {
+        let text = "Respondi à sua pergunta: sim, dá para migrar.\n\nPergunta: Posso apagar a tabela antiga?\n- A) Sim\n- B) Não";
+        assert_eq!(final_question(text), "Posso apagar a tabela antiga?");
+        // O título sozinho, com a pergunta no parágrafo seguinte.
+        let text = "Respondi à sua pergunta: sim.\n\n**Pergunta:**\n\nPosso apagar?\n- A) Sim\n- B) Não";
+        assert_eq!(final_question(text), "Posso apagar?");
     }
 
     #[test]

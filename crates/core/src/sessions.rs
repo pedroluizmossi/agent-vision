@@ -1333,8 +1333,9 @@ const LIMITS_TAIL_BYTES: u64 = 512 * 1024;
 
 /// Limites, plano e modelo mais recentes da sessão `thread_id` do Codex, do arquivo mais novo dela: voltar a conversa abre
 /// outro, em qualquer dia. Lê o fim do arquivo, e mais dele só enquanto não acha o modelo: o Codex o escreve no começo do
-/// turno, e um turno longo passa da primeira leitura.
-pub fn codex_turn(codex_home: &Path, thread_id: &str) -> Option<crate::adapters::TurnExtras> {
+/// turno, e um turno longo passa da primeira leitura. `since`: o começo do turno; o contexto medido antes dele é de outro turno
+/// e fica de fora.
+pub fn codex_turn(codex_home: &Path, thread_id: &str, since: Option<chrono::DateTime<chrono::Utc>>) -> Option<crate::adapters::TurnExtras> {
     if thread_id.is_empty() || thread_id.contains(['/', '\\', '.']) {
         return None;
     }
@@ -1342,7 +1343,7 @@ pub fn codex_turn(codex_home: &Path, thread_id: &str) -> Option<crate::adapters:
     let len = fs::metadata(&path).ok()?.len();
     let mut max = LIMITS_TAIL_BYTES;
     loop {
-        let turn = codex_turn_tail(&read_tail(&path, max).ok()?);
+        let turn = codex_turn_tail(&read_tail(&path, max).ok()?, since);
         if turn.model.is_some() || max >= len {
             return Some(turn);
         }
@@ -1351,7 +1352,7 @@ pub fn codex_turn(codex_home: &Path, thread_id: &str) -> Option<crate::adapters:
 }
 
 /// O que [`codex_turn`] tira de um trecho do fim da sessão, da última linha para a primeira.
-fn codex_turn_tail(tail: &[u8]) -> crate::adapters::TurnExtras {
+fn codex_turn_tail(tail: &[u8], since: Option<chrono::DateTime<chrono::Utc>>) -> crate::adapters::TurnExtras {
     let text = String::from_utf8_lossy(tail);
     let mut turn = crate::adapters::TurnExtras::default();
     let mut limits_seen = false;
@@ -1376,7 +1377,9 @@ fn codex_turn_tail(tail: &[u8]) -> crate::adapters::TurnExtras {
         let info = &payload["info"];
         if wants_usage && let Some(total) = crate::adapters::codex_tokens(&info["total_token_usage"]) {
             turn.session_tokens = Some(total);
+            let at = || row["timestamp"].as_str().and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok());
             turn.context = info["last_token_usage"]["total_tokens"].as_u64()
+                .filter(|_| since.is_none_or(|since| at().is_some_and(|at| at >= since)))
                 .map(|used| crate::model::ContextUse { used, window: info["model_context_window"].as_u64(), limit: None });
         }
         if limits_seen && turn.model.is_some() && turn.session_tokens.is_some() {
@@ -2307,7 +2310,7 @@ mod tests {
             fs::write(dir.join(name), format!("{usage}\n")).unwrap();
         };
         let read = || {
-            let turn = codex_turn(root.path(), "t1")?;
+            let turn = codex_turn(root.path(), "t1", None)?;
             Some((turn.plan, turn.session_tokens.map(|t| t.input)))
         };
         // Aberta semanas antes de a tarefa a continuar.
@@ -2326,7 +2329,7 @@ mod tests {
         assert!(session_file(&homes, Agent::Codex, "t1", None).unwrap().ends_with("rollout-2026-11-24T09-00-00-t1_r3.jsonl"));
         assert!(session_file(&homes, Agent::Codex, "t2", None).is_some_and(|path| path.ends_with("rollout-2026-11-25T09-00-00-t2.jsonl")));
         // O id de outra sessão, ou o do rollout, não é o desta.
-        assert!(codex_turn(root.path(), "r3").is_none() && codex_turn(root.path(), "1").is_none());
+        assert!(codex_turn(root.path(), "r3", None).is_none() && codex_turn(root.path(), "1", None).is_none());
     }
 
     #[test]
@@ -2440,7 +2443,7 @@ mod tests {
         fs::write(day.join("rollout-2026-11-24T05-15-26-t1.jsonl"), format!("{context}\n{old}\n{new}\n{{\"type\":\"event_msg\",\"payload\":{{\"type\":\"agent_message\"}}}}\n")).unwrap();
         fs::write(day.join("rollout-2026-11-24T05-15-26-outra.jsonl"), format!("{old}\n")).unwrap();
 
-        let turn = codex_turn(&root, "t1").unwrap();
+        let turn = codex_turn(&root, "t1", None).unwrap();
         assert_eq!(turn.plan.as_deref(), Some("plus"));
         assert_eq!(turn.model.as_deref(), Some("gpt-6.2-sol"));
         let limits = turn.limits.unwrap();
@@ -2449,8 +2452,8 @@ mod tests {
         assert_eq!(limits[0].resets_at.unwrap().timestamp(), 1795504593);
         assert_eq!(limits[1].window, "weekly");
         assert_eq!(limits[1].status, crate::model::LimitStatus::Rejected);
-        assert!(codex_turn(&root, "inexistente").is_none());
-        assert!(codex_turn(&root, "../t1").is_none());
+        assert!(codex_turn(&root, "inexistente", None).is_none());
+        assert!(codex_turn(&root, "../t1", None).is_none());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -2465,8 +2468,8 @@ mod tests {
         let long = format!("{output}\n").repeat(40);
         fs::write(day.join("rollout-2026-12-12T15-44-52-t1.jsonl"), format!("{}\n{}\n{long}", context("gpt-6"), context("gpt-6.3-astra"))).unwrap();
         fs::write(day.join("rollout-2026-12-12T15-44-52-t2.jsonl"), &long).unwrap();
-        assert_eq!(codex_turn(root.path(), "t1").unwrap().model.as_deref(), Some("gpt-6.3-astra"));
-        assert_eq!(codex_turn(root.path(), "t2").unwrap().model, None);
+        assert_eq!(codex_turn(root.path(), "t1", None).unwrap().model.as_deref(), Some("gpt-6.3-astra"));
+        assert_eq!(codex_turn(root.path(), "t2", None).unwrap().model, None);
     }
 
     #[test]

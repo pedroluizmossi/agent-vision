@@ -136,7 +136,8 @@ Sem seleção vai a linha do cursor. Trechos acima de 200 linhas são cortados, 
 
 O app guarda as abas e a mensagem ainda não enviada das 40 tarefas ou projetos mais recentes
 em `av.workspace`. Ao reabrir uma aba, o app lê o arquivo do disco. As edições por salvar ficam em `av.drafts`, neste
-navegador ou app: elas não chegam ao daemon nem ao agent até você salvar.
+navegador ou app: elas não chegam ao daemon nem ao agent até você salvar. Com o app aberto em mais de uma janela do
+navegador, todas mostram as mesmas edições, e uma não apaga as da outra.
 
 ## Fechar o app
 

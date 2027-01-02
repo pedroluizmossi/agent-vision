@@ -140,6 +140,15 @@ def installed():
         return None
 
 
+def user_path():
+    """O PATH do usuário como está no registro, com o tipo."""
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+        try:
+            return winreg.QueryValueEx(key, "Path")
+        except FileNotFoundError:
+            return None
+
+
 def desktop_shortcut():
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
                         r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as key:
@@ -157,6 +166,10 @@ def uninstall():
 def check(old, new):
     app = HOME / f"{NAME}.exe"
     shortcut = desktop_shortcut()
+    path, av = user_path(), str(Path(os.environ["APPDATA"]) / NAME / "bin")
+
+    def av_in_path():
+        return (user_path() or ("", 0))[0].split(";").count(av)
 
     with Window(old) as window:
         window.wait(INSTALL)
@@ -167,6 +180,7 @@ def check(old, new):
         window.click(INSTALL)
         window.finish()
     assert app.exists() and installed() == "0.0.1" and shortcut.exists()
+    assert av_in_path() == 1, "O av deveria estar no PATH do usuário"
     print("Instalar: OK")
 
     shortcut.unlink()
@@ -217,8 +231,10 @@ def check(old, new):
         running.wait()
     print("App aberto: OK")
 
+    assert av_in_path() == 1, "Instalar por cima não repete a pasta no PATH"
     uninstall()
     assert installed() is None and not HOME.exists()
+    assert user_path() == path, f"Desinstalar devolve o PATH como estava: era {path}, ficou {user_path()}"
     print("Desinstalar: OK")
 
 

@@ -731,6 +731,10 @@ impl Bridge {
                 self.say(hub_line("response", json!({ "id": id, "error": stopped.err().map(|e| format!("{e:#}")) })));
                 acts
             }
+            Some("context") => {
+                self.say(hub_line("response", json!({ "id": id, "data": self.translator.context() })));
+                Vec::new()
+            }
             Some("effort") => {
                 let outcome = self.session.models.choose(line["effort"].as_str()).map(|model| self.session.model = model);
                 self.say(hub_line("response", json!({ "id": id, "error": outcome.err().map(|e| format!("{e:#}")) })));

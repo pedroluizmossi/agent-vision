@@ -77,14 +77,16 @@ import { compareIds } from "@/lib/compare";
 import "@/lib/app-actions";
 import { cx } from "@/lib/cx";
 import { WorkspacePicker } from "@/components/WorkspacePicker";
-import { applyLanguage } from "@/lib/i18n";
+import i18n, { applyLanguage } from "@/lib/i18n";
 import { setItemTitles } from "@/lib/task-name";
 import { UpdateUserSettingsContext, UserSettingsContext } from "@/lib/settings-context";
-import { useGlassWallpaper } from "@/lib/glass-wallpaper";
+import { connectWallpaper, migrateWallpaper, noteWallpaperVersion, useGlassWallpaper } from "@/lib/glass-wallpaper";
 import { useLinksInBrowser, useNativeBrowserLink } from "@/lib/native-browser";
 import { usePlugins } from "@/lib/plugins";
 import { AppIconSync } from "@/lib/app-icon";
-import { applyAppearance, loadUserSettings, saveUserSettings, type UserSettings } from "@/lib/user-settings";
+import { applyAppearance, loadUserSettings, type UserSettings } from "@/lib/user-settings";
+import { createSettingsSync } from "@/lib/settings-sync";
+import { onAppSettingsChanged, settingsAccess } from "@/lib/app-settings";
 import { getSidebarState, setLastLocation } from "@/lib/sidebar-state";
 import { searchText, tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, validateStoreSearch, validateTaskTableSearch } from "@/router-search";
 import { validateBoardSearch } from "@/lib/board-view-search";
@@ -106,6 +108,7 @@ import { useVersions } from "@/lib/update";
 import { splitSettings, useSaveRunDefaults, useSettingsWithRunDefaults } from "@/lib/run-choice";
 import { panel, usePanel } from "@/lib/bottom-panel";
 import { PLUGIN_WINDOW, isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
+import { useStripePlaces } from "@/lib/stripe-places";
 import { tabIdentity, tabKeyOf } from "@/lib/workbench-tabs";
 import { Workbench } from "@/components/workbench/Workbench";
 import { WorkbenchSplitPane } from "@/components/workbench/SplitPane";
@@ -157,6 +160,41 @@ function ScreenLoading() {
 function AppShell() {
   const { t } = useTranslation();
   const [local, setLocal] = useState(loadUserSettings);
+  const [settingsReady, setSettingsReady] = useState(false);
+  // A sincronização troca o valor sem efeito colateral dentro do atualizador do useState.
+  const [settingsSync] = useState(() => {
+    const access = settingsAccess();
+    return {
+      access,
+      sync: createSettingsSync({
+        access,
+        onSettings: setLocal,
+        onReady: () => setSettingsReady(true),
+        onWallpaper: noteWallpaperVersion,
+        migrateWallpaper,
+        onError: (failure) => {
+          if (failure.operation === "read") {
+            toast.error(i18n.t("settings.readError"), { description: i18n.t("settings.readErrorDescription") });
+          } else if (failure.code === "invalid") {
+            toast.error(i18n.t("settings.refusedError"), { description: i18n.t("settings.refusedErrorDescription") });
+          } else {
+            toast.error(i18n.t("settings.saveError"), { description: i18n.t("settings.saveErrorDescription") });
+          }
+        },
+      }),
+    };
+  });
+  const { access, sync } = settingsSync;
+  useEffect(() => {
+    // Fora do inicializador do useState, que o StrictMode roda duas vezes.
+    connectWallpaper(access);
+    sync.start();
+    const stopListening = onAppSettingsChanged(sync.changed);
+    return () => {
+      stopListening();
+      sync.stop();
+    };
+  }, [access, sync]);
   const { settings, art, shell } = usePackageLook(useSettingsWithRunDefaults(local));
   const stopTrial = shell.stop;
   const saveRunDefaults = useSaveRunDefaults().mutate;
@@ -167,16 +205,9 @@ function AppShell() {
     if (["preset", "liveSkin", "companion", "appIcon"].some((key) => key in own)) stopTrial();
     if (run) saveRunDefaults(run, { onError: (e) => toast.error(t("settings.runDefaultsError"), { description: e.message }) });
     if (Object.keys(own).length === 0) return;
-    setLocal((current) => {
-      const next = { ...current, ...own };
-      try {
-        saveUserSettings(next);
-      } catch {
-        // Sem espaço no navegador: a mudança vale até fechar o app, em vez de derrubar a tela.
-      }
-      return next;
-    });
-  }, [saveRunDefaults, stopTrial, t]);
+    sync.change(own);
+  }, [saveRunDefaults, stopTrial, t, sync]);
+  useStripePlaces(settings.stripePlaces, settingsReady, updateSettings);
   useGlassWallpaper(settings);
   useLayoutEffect(() => applyAppearance(document.documentElement, settings), [settings]);
   useWindowColor(settings);

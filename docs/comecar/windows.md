@@ -26,8 +26,9 @@ Linux; o resto da documentação vale igual.
 
    ![O instalador do agent-vision, com o botão Instalar e as opções](../imagens/comecar/instalador-windows.png)
 
-3. O app já traz o `av.exe` que as CLIs ligadas usam ([Terminal](../guias/conexoes.md#terminal)). Para usar o `av` no
-   PowerShell ou rodar o daemon separado do app, instale também a CLI: extraia o
+3. O app já traz o `av.exe` que as CLIs ligadas usam ([Terminal](../guias/conexoes.md#terminal)), e o `-setup.exe` o põe no `PATH` do seu
+   usuário: abra um PowerShell novo e use `av`. Desinstalar o app o tira de lá. Quem instalou pelo `.msi`, ou quer rodar o daemon
+   separado do app, instala também a CLI: extraia o
    `av-vX.Y.Z-x86_64-pc-windows-msvc.zip` do mesmo release numa pasta que esteja no `PATH`, ou compile com
    `cargo install --path crates/cli` ([CLI `av`](instalacao.md#cli-av)). Compilar no Windows pede o Rust com
    o alvo MSVC e o Visual Studio Build Tools com o C++ (o libgit2 e o SQLite são compilados junto).
@@ -68,9 +69,10 @@ projeto no disco do Windows (`C:\...`).
 - **Token.** O arquivo `token` não tem o modo `0600` do Linux: fica protegido pelas permissões da pasta do
   perfil (`%APPDATA%`), que só o seu usuário e os administradores leem
   ([Token da API](../conceitos/seguranca.md#token-da-api)).
-- **CLIs instaladas pelo npm.** O AV reconhece os atalhos padrão do npm para scripts Node e executáveis,
+- **CLIs instaladas pelo npm.** O AV reconhece os atalhos padrão do npm para scripts Node e Bun e executáveis,
   tanto globais quanto em `node_modules/.bin`. Abre o destino diretamente, inclusive nos terminais com MCP.
-  Se o atalho tiver outro formato, use o executável da CLI para argumentos complexos.
+  O Bun precisa de um `bun.exe` ao lado do atalho ou no PATH. Se o atalho tiver outro formato, use o
+  executável da CLI para argumentos complexos.
 - **Pastas sem diferença de maiúsculas.** `C:\Users\Eu\proj` e `c:\users\eu\proj` são a mesma pasta, e `\`
   e `/` valem iguais, ao casar sessões e tarefas com os projetos.
 - **Plugins de confiança.** Por padrão, o Windows bloqueia a execução. Em **Configurações → Plugins**,

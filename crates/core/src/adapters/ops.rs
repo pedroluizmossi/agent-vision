@@ -1,5 +1,5 @@
-//! Os pedidos à sessão viva que não são um turno (ADR 0059): ver os servidores MCP, perguntar em paralelo, voltar a uma
-//! mensagem e ramificar. Aqui só o protocolo de cada CLI, puro: a linha que pede e a leitura da resposta. Quem ordena os
+//! Os pedidos à sessão viva que não são um turno (ADR 0059): ver os servidores MCP, o que ocupa o contexto, perguntar em
+//! paralelo, voltar a uma mensagem e ramificar. Aqui só o protocolo de cada CLI, puro: a linha que pede e a leitura da resposta. Quem ordena os
 //! passos, segura as travas e grava é `manager/session_ops.rs`.
 //!
 //! Formatos conferidos com as CLIs de verdade: Claude Code 2.1.357, Codex 0.179.0, Oh My Pi 19.8.6 e Antigravity 1.6.3.
@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::model::AgentKind;
+use crate::turn_context::{ContextGroup, ContextPart};
 
 /// O estado de um servidor MCP na sessão da CLI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
@@ -148,6 +149,62 @@ pub(crate) fn mcp_servers(agent: AgentKind, v: &Value) -> Vec<McpServer> {
     };
     servers.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     servers
+}
+
+// ---------------------------------------------------------------------------------------- composição do contexto
+
+/// O pedido do que ocupa o contexto, que nenhuma CLI responde chamando o modelo. `None`: a CLI não tem um (o Codex só conta
+/// os totais).
+///
+/// No Claude Code, `summary` faz a conta na máquina (42 ms com 276 mil tokens de conversa na 2.1.358); `full` leva até 0,7 s
+/// e muda pouco os números.
+pub(crate) fn context_line(agent: AgentKind, id: &str) -> Option<String> {
+    match agent {
+        AgentKind::ClaudeCode => Some(claude(id, json!({ "subtype": "get_context_usage", "detail": "summary" }))),
+        AgentKind::Omp => Some(json!({ "id": id, "type": "get_context_breakdown" }).to_string()),
+        AgentKind::Agy => Some(hub(id, "context", json!({}))),
+        AgentKind::Codex => None,
+    }
+}
+
+/// Os grupos que ocupam o contexto, sem os vazios. `None` se a resposta não traz nenhum.
+pub(crate) fn context_groups(agent: AgentKind, v: &Value) -> Option<Vec<ContextGroup>> {
+    // O protobuf manda número de 64 bits como texto.
+    let number = |v: &Value| v.as_u64().or_else(|| v.as_str()?.parse().ok()).unwrap_or(0);
+    let items = |list: &Value, name: &str, tokens: &str| -> Vec<(String, u64)> {
+        list.as_array().into_iter().flatten().filter_map(|i| Some((i[name].as_str()?.to_owned(), number(&i[tokens])))).collect()
+    };
+    let read = |g: &Value| {
+        let (id, name, tokens) = match agent {
+            AgentKind::ClaudeCode => (&g["id"], &g["name"], &g["tokens"]),
+            AgentKind::Omp => (&g["id"], &g["label"], &g["tokens"]),
+            AgentKind::Agy => (&g["type"], &g["name"], &g["numTokens"]),
+            AgentKind::Codex => return None,
+        };
+        let id = id.as_str().or(name.as_str())?;
+        let list = match (agent, ContextPart::of(id)) {
+            (AgentKind::Agy, _) => items(&g["children"], "name", "numTokens"),
+            (AgentKind::ClaudeCode, ContextPart::Skills) => items(&v["skills"]["skillFrontmatter"], "name", "tokens"),
+            (AgentKind::ClaudeCode, ContextPart::Memory) => items(&v["memoryFiles"], "path", "tokens"),
+            (AgentKind::ClaudeCode, ContextPart::Subagents) => items(&v["agents"], "agentType", "tokens"),
+            (AgentKind::ClaudeCode, ContextPart::Mcp) if id == "mcp_instructions" => items(&v["mcpInstructions"], "serverName", "tokens"),
+            (AgentKind::ClaudeCode, ContextPart::Mcp) => {
+                // A que a CLI só carrega sob demanda não ocupa o contexto.
+                let loaded: Vec<Value> = v["mcpTools"].as_array().into_iter().flatten().filter(|t| t["isLoaded"] != false).cloned().collect();
+                items(&json!(loaded), "name", "tokens")
+            }
+            _ => Vec::new(),
+        };
+        Some(ContextGroup::new(id, name.as_str().unwrap_or(id), number(tokens), list))
+    };
+    let list = match agent {
+        AgentKind::Agy => &v["groups"],
+        _ => &v["categories"],
+    };
+    // No Claude Code a lista também traz o espaço livre, a reserva para compactar e o que só se carrega sob demanda.
+    let used = |g: &&Value| agent != AgentKind::ClaudeCode || g["kind"] == "used";
+    let groups: Vec<ContextGroup> = list.as_array().into_iter().flatten().filter(used).filter_map(read).filter(|g| g.tokens > 0).collect();
+    (!groups.is_empty()).then_some(groups)
 }
 
 // ---------------------------------------------------------------------------------------- pergunta paralela
@@ -403,6 +460,42 @@ mod tests {
             let last = servers.last().unwrap();
             assert_eq!((last.name.as_str(), last.state, last.tools), ("ok", McpState::Connected, Some(2)), "{agent:?}");
         }
+    }
+
+    #[test]
+    fn composicao_real_de_cada_cli_vira_os_mesmos_grupos() {
+        let read = |agent: AgentKind, line: &str| {
+            let (_, answer) = reply(agent, &serde_json::from_str(line).unwrap()).unwrap();
+            context_groups(agent, &answer.unwrap()).unwrap()
+        };
+        let short = |groups: &[ContextGroup]| groups.iter().map(|g| (g.kind, g.name.clone(), g.tokens, g.items.len())).collect::<Vec<_>>();
+        use ContextPart::*;
+        let row = |kind, name: &str, tokens, items| (kind, name.to_owned(), tokens, items);
+
+        // Claude Code 2.1.358: o espaço livre, a reserva e as ferramentas sob demanda ficam de fora, e a soma é o total dela.
+        let claude = read(AgentKind::ClaudeCode, include_str!("fixtures/claude_context.jsonl"));
+        assert_eq!(short(&claude), [row(SystemPrompt, "System prompt", 3622, 0), row(Tools, "System tools", 11959, 0),
+            row(Mcp, "MCP server instructions", 1737, 1), row(Skills, "Skills", 5943, 3), row(Messages, "Messages", 552, 0)]);
+        assert_eq!(claude.iter().map(|g| g.tokens).sum::<u64>(), 23_813);
+
+        // Oh My Pi 19.9.1.
+        let omp = read(AgentKind::Omp, include_str!("fixtures/omp_context.jsonl"));
+        assert_eq!(short(&omp), [row(SystemPrompt, "System Prompt", 5781, 0), row(Skills, "Skills", 2961, 0), row(Tools, "Built-in Tools", 5829, 0),
+            row(Messages, "User / Developer Messages", 435, 0), row(Messages, "Assistant Messages", 1, 0), row(Messages, "Assistant Thinking", 32, 0),
+            row(Messages, "Tool Calls", 8, 0), row(Messages, "Tool Output", 2, 0)]);
+
+        // Antigravity 1.6.7, pela ponte.
+        let agy = read(AgentKind::Agy, include_str!("fixtures/agy_context.jsonl"));
+        assert_eq!(short(&agy), [row(SystemPrompt, "System Prompt", 4329, 10), row(Mcp, "Mcp Tools", 2396, 1), row(Subagents, "Subagents", 1737, 1),
+            row(Skills, "Skills", 7218, 1), row(Plugins, "Plugins", 1632, 1), row(Tools, "Tools", 12855, 21), row(Messages, "Chat Messages", 1388, 6)]);
+        assert_eq!((agy[5].items[0].name.as_str(), agy[5].items[0].tokens), ("read_file", 2800), "os maiores primeiro");
+
+        assert_eq!(ContextPart::of("TOKEN_TYPE_RULES"), Memory);
+        assert_eq!(ContextPart::of("instruction-files"), Memory);
+        assert_eq!(ContextPart::of("TOKEN_TYPE_FLOWS"), Other);
+        // A ponte sem nenhuma chamada ao modelo ainda, e a CLI que não tem o pedido.
+        assert_eq!(context_groups(AgentKind::Agy, &json!({})), None);
+        assert_eq!(context_line(AgentKind::Codex, "q"), None);
     }
 
     #[test]

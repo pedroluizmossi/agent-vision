@@ -11,7 +11,7 @@
   <Sample label="Subtask" source="crates/core/src/store/deliveries.rs" values={["start_turn", "task_deliveries", "Manager"]}>
     The link includes the child turn, so the daemon can distinguish two replies from the same subtask in different turns.
   </Sample>
-  <Sample label="Theme" source="app/src/lib/user-settings.ts" values={["Light theme", "localStorage", "UI"]}>
-    The preference belongs to this client. A different browser may show the same tasks in a different theme.
+  <Sample label="Theme" source="app/src/lib/settings-sync.ts" values={["Light theme", "settings · app_settings", "UI"]}>
+    The daemon stores the preference and tells the other windows. Each one keeps a copy in localStorage, so it opens with the same look even when the daemon is stopped.
   </Sample>
 </Compare>

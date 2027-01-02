@@ -236,7 +236,7 @@ test("a tela de uso mostra os limites do plano e o equivalente em API das assina
   expect(totals.getByText("inclui ~US$ 3,20 de equivalente em API")).toBeTruthy();
   expect(totals.queryByText("Equivalente em API (assinaturas)")).toBeNull();
   // Tokens de modelo sem preço ficam fora da conta, com aviso.
-  expect(screen.getByRole("status").textContent).toMatch(/^2\smi tokens sem preço conhecido .*: claude-novo\.$/);
+  expect(screen.getAllByRole("status").some((el) => /^2\smi tokens sem preço conhecido .*: claude-novo\.$/.test(el.textContent ?? ""))).toBe(true);
   const limits = within(await screen.findByRole("region", { name: "Limites do plano" }));
   const codex = within(await limits.findByRole("listitem", { name: "Codex" }));
   expect(codex.getByText("plano plus")).toBeTruthy();

@@ -892,3 +892,18 @@ fn limite_de_compactacao_vai_em_toda_mensagem() {
     session.compact_at = None;
     assert!(session.config(false)["checkpointConfig"].is_null());
 }
+
+#[test]
+fn composicao_do_contexto_e_a_da_ultima_chamada_e_some_ao_compactar() {
+    let mut t = translator(false, false);
+    assert_eq!(t.context(), json!({}));
+    // Estado real (1.6.7): a chamada nova vem com a divisão, e a anterior se repete sem ela.
+    t.update(MAIN, &serde_json::from_str(include_str!("context.json")).unwrap());
+    let groups = |t: &Translator| t.context()["groups"].as_array().map(Vec::len);
+    assert_eq!(groups(&t), Some(7));
+    assert_eq!(t.context()["groups"][0]["numTokens"], 4329);
+    t.update(MAIN, &running(&[]));
+    assert_eq!(groups(&t), Some(7), "um estado sem chamada nova não apaga a última");
+    t.update(MAIN, &running(&[(0, json!({ "type": "CORTEX_STEP_TYPE_CHECKPOINT", "status": "CORTEX_STEP_STATUS_DONE" }))]));
+    assert_eq!(t.context(), json!({}));
+}

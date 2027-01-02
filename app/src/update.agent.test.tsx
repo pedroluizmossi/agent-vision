@@ -243,6 +243,19 @@ test("Beta fica desligado num .deb, e o canal todo com AV_UPDATE_URL", async () 
   expect(off(second.radio("Estável"))).toBe(true);
 });
 
+test("no Windows, o Beta vale para o -setup.exe", async () => {
+  desktop({ version: "0.28.0", package: "nsis", asks_password: false });
+  const { radio } = await channelSetting(stable);
+  expect(off(radio("Beta"))).toBe(false);
+});
+
+test("no Windows, o Beta fica desligado num .msi", async () => {
+  desktop({ version: "0.28.0", package: "msi", asks_password: false });
+  const { row, radio } = await channelSetting(stable);
+  await within(row).findByText(/-setup\.exe, no Windows/);
+  expect(off(radio("Beta"))).toBe(true);
+});
+
 test("um .deb não é avisado de uma beta que não consegue instalar", async () => {
   vi.spyOn(api, "update").mockResolvedValue({ ...status, available: false, latest: "0.29.0-beta.3" });
   desktop(deb);

@@ -153,6 +153,8 @@ Chaves conhecidas de `settings`:
 | `usage_limits` | Os últimos limites de uso dos planos, por agent e conta. |
 | `model_prices` | Preços de modelo definidos por você. |
 | `subtask_limits` | Os [limites de subtarefas](../referencia/ambiente.md#limites-de-subtarefas) escolhidos no app: `{max_active?, max_depth?, max_tree_tasks?, max_watches?, max_finding_wakes?}`. |
+| `app_settings` | As [preferências da interface](#preferências-da-interface), iguais em todas as janelas, e a versão delas. |
+| `app_wallpaper` | A versão e o tipo da foto de fundo em uso, ou que ela foi removida. |
 | `run_defaults` | O agent, o modelo por CLI e a conta padrão de toda tarefa nova ([ADR 0065](../contribuir/decisoes/0065-escolha-de-execucao.md)). |
 | `service_prefs` | O que cada projeto escolheu sobre os serviços: [quais aparecem](../guias/servicos.md#escolher-o-que-aparece) e se as conversas cadastram, `{<id do projeto>: {shown, create}}`. |
 | `awake` | Se o [computador fica acordado](../referencia/configuracoes-do-app.md#sono-do-computador) com um agent trabalhando: `{enabled, on_battery}`. Sem a chave, só na tomada. |
@@ -252,6 +254,12 @@ observações. Quando o log de uma sessão é truncado ou reescrito, o que já f
 recomeça com um piso de horário: só entra uso posterior ao último já registrado da sessão. Um item
 reaberto sai de `usage_accepted` até o próximo aceite, que vale como a data da entrega.
 
+`usage_context` guarda o [contexto de cada turno](custos-e-limites.md#contexto-por-turno): uma linha por tarefa e turno, com as
+medidas em `data` e a composição em `parts`, sem conteúdo da conversa. Segue as mesmas regras: sobrevive à tarefa, e a limpeza do
+histórico de uso a apaga com os mesmos filtros. Na primeira subida depois da atualização, o daemon lê o log uma vez, já
+atendendo, e refaz as linhas dos turnos antigos (chave `usage_context_v1` em `settings`). O log não traz o número do turno: a
+tarefa em que a contagem dos turnos não fecha fica de fora.
+
 O [planejamento](../contribuir/decisoes/0016-planejamento-e-execucao-de-tarefas.md) guarda os itens
 em `work_items`, a associação com a fila em `work_executions` e os aceites em `work_acceptances`. O vínculo
 de um item com a fonte externa fica em `work_external` (um por item, e um externo só em um item), e a
@@ -294,6 +302,13 @@ acrescenta colunas que faltam com `ALTER TABLE` e preenche o que der a partir do
 banco existente precisa continuar abrindo**: ao mudar o esquema, teste com um banco criado pela versão
 anterior.
 
+## Preferências da interface
+
+As preferências compartilhadas ficam em `settings` (chave `app_settings`), e a foto de fundo, em `<dados>/app-wallpaper`. O daemon as guarda sem
+interpretar os campos. Cada janela tem uma cópia no `localStorage`, para abrir e funcionar com ele parado, e uma fila do que ainda não chegou a ele.
+As regras estão na [ADR 0127](../contribuir/decisoes/0127-preferencias-no-daemon.md); no app, em `app/src/lib/settings-sync.ts` e
+`lib/glass-wallpaper.ts`.
+
 ## O que o app guarda
 
 O app (desktop ou navegador) guarda no `localStorage` **só preferências de interface**, sempre em
@@ -301,7 +316,10 @@ chaves com o prefixo `av.`:
 
 | Onde | Chaves | O que guarda |
 | ---- | ------ | ------------ |
-| `lib/user-settings.ts` | `av.settings` | As preferências de **Configurações** (idioma, tema, autonomia padrão, notificações, atalhos...). O agent, o modelo e a conta padrão ficam no daemon (`run_defaults`); os que uma versão antiga deixou aqui vão para lá na abertura. Ver [Configurações do app](../referencia/configuracoes-do-app.md). |
+| `lib/user-settings.ts` | `av.settings` | Cópia local dos campos compartilhados de **Configurações** e casa dos campos locais. O agent, o modelo e a conta padrão ficam em outra chave do daemon (`run_defaults`); os que uma versão antiga deixou aqui vão para lá na abertura. Ver [Configurações do app](../referencia/configuracoes-do-app.md). |
+| `lib/settings-migration.ts` | `av.settings.before-file` | Cópia de antes da migração (`{ settings, done }`) e marca de que as desta janela já foram para o daemon; `done` só vira `true` quando a foto também migrar. Fica para sempre, como cópia. |
+| `lib/settings-pending.ts` | `av.settings.pending.<id>` | Uma mudança compartilhada que ainda não chegou ao daemon (`{ at, field, value }`). Some quando ele confirma; nunca é alterada. |
+| `lib/settings-migration.ts` | `av.settings.prefs-migrated` | Marca separada de que as preferências desta origem já migraram (enquanto `done` espera a foto), para a migração não rodar de novo. |
 | `lib/package-themes.ts` | `av.theme` | As cores do tema da [Loja](../guias/app/loja.md) em uso, para ele entrar antes da primeira pintura. Quem manda é a lista de pacotes do daemon: sem o tema lá, a chave some. |
 | `lib/layout.ts` | `av.layout.*` | Tamanhos dos painéis, detalhes da sessão e blocos da visão geral. |
 | `lib/pane-zoom.ts` | `av.zoom` | O tamanho de cada tela e janela, de 50% a 300%, guardado por tela ou janela. |
@@ -310,7 +328,7 @@ chaves com o prefixo `av.`:
 | `lib/dismissed-attention.ts` | `av.attention.dismissed` | O que você dispensou de **Sua atenção** e de **Aguardando você**, com o estado de cada item na hora. |
 | `components/HelpPanel.tsx` | `av.help.screen` | Se a mensagem da janela Assistente leva a tela atual. |
 | `lib/assistant-news.ts` | `av.help.chat`, `av.help.seen` | A conversa aberta na janela Assistente e até onde você a viu, para a marca do botão. |
-| `lib/tool-windows.ts` | `av.layout.windows` | Posição, visibilidade, flutuar e tela cheia das janelas de ferramentas. |
+| `lib/tool-windows.ts` | `av.layout.windows` | Cópia, nesta janela, do lugar dos ícones das faixas (lado, ordem e modo, compartilhado pelo daemon), mais o que está aberto e a tela cheia, que são de cada janela. |
 | `components/PluginWindows.tsx` | `av.layout.pluginWindows` | As telas de plugin abertas em cada lado. |
 | `lib/bottom-panel.ts` | `av.layout.panel` | Abas abertas do painel inferior. |
 | `lib/task-workspace.tsx` | `av.workspace` | Abas de arquivos, por tarefa ou projeto, e mensagem não enviada, por tarefa ou sessão local, com a tela atual da que voltou ao campo. |
@@ -326,10 +344,30 @@ chaves com o prefixo `av.`:
 | `lib/dnd.ts` | `av.dnd` | Até quando o "Não perturbe" cala os avisos de tarefa. |
 | `lib/update.ts` | `av.update.skipped`, `av.update.seen` | A versão que você pulou, para o aviso de atualização não voltar, e a da última abertura, para avisar uma vez depois de atualizar. |
 | `lib/summary-reminder.ts` | `av.summarySent` | O dia do último aviso de resumo, para não avisar duas vezes. |
+| `lib/glass-wallpaper.ts` (IndexedDB) | `av.appearance` | A cópia local da foto de fundo (`shared`, com a versão dela) e a chave antiga `glass`, a fonte da migração, que nunca é apagada nem regravada. |
+| `lib/user-settings.ts` (legado) | `av.agent`, `av.autonomy`, `av.layout.chatDetails` | Só lidas de versões antigas. `av.autonomy` chega ao daemon pela migração quando `av.settings` não existe; as outras são locais. |
+| `components/settings/SurfaceColor.tsx` | `av.settings.colors` | As últimas cores experimentadas para a área central; é histórico, não escolha compartilhada. |
+| `components/Board.tsx` | `av.boardView` | A visão escolhida do quadro. |
+| `components/board/plan/PlanView.tsx` | `av.boardPlan` | Filtros e agrupamento da visão Planejamento do quadro. |
+| `components/board/work/WorkView.tsx` | `av.boardWork` | Preferências da visão Trabalho do quadro. |
+| `components/SessionView.tsx` | `av.sessionView` | A forma de ver uma sessão local. |
+| `lib/live-layout.ts` | `av.live.layout` | A visão do Ao vivo e a posição dos cartões. |
+| `components/live-wall/use-live-view.ts` | `av.live.view` | As vistas escolhidas no Canvas do Ao vivo. |
+| `components/live-wall/LiveCanvas.tsx` | `av.live.moved`, `av.live.movedBy` | Onde os cartões foram movidos no Canvas, por quem arrastou. |
+| `components/live-wall/world/LiveWorld.tsx` | `av.live.world` | As posições movidas das peças do Mundo. |
+| `components/ServicesPanel.tsx` | `av.services.list` | A lista da janela Serviços aberta ou recolhida. |
+| `lib/panel-folder.ts` | `av.panelFolder` | A última pasta usada no painel. |
+| `components/NewChatForm.tsx` | `av.chatFolder`, `av.orchMode`, `av.orchProfile` | A última pasta do chat novo, a última escolha de orquestração e o perfil antigo (só lido). |
+| `components/Dashboard.tsx`, `components/delegate/use-delegate-form.ts` | `av.lastProject` | O último projeto usado no Delegar e no Início. |
+| `components/ContinueSessionDialog.tsx` | `av.continueTarget` | A última escolha do diálogo de continuar sessão. |
+| `components/BotRequestCards.tsx` | `av.hiddenBotRequests` | Os pedidos de bot escondidos naquela tela. |
+| `lib/minimized-actions.ts` | `av.actions.minimized` | Os cartões de ações recolhidos. |
+| `components/bots/BotsGuide.tsx` | `av.botsGuide.open`, `av.agendaGuide.open` | As ajudas recolhidas de Bots e Agendamentos. |
 | `hooks/use-chat-draft.ts` | `av.chatDraft.<contexto>` | A primeira mensagem não enviada, uma por contexto: `home` (o bloco do **Início**), `chat` (a tela de chat) e `workspace:<id>` (o chat de um espaço). Some quando o envio dá certo. |
 | `hooks/use-persistent-state.ts` | `av.delegateDraft`, `av.delegateDraftItem` e outras | O rascunho não enviado do Delegar, o item cujo texto está nele e escolhas de cada tela (por exemplo `av.board`, `av.usage`, `av.taskTable`, `av.taskView`, `av.timelineGroup`, `av.commsLayout`). |
 
-Essas chaves valem só naquele navegador ou naquela instalação do app.
+Essas chaves valem só naquele navegador ou naquela instalação do app, menos as
+[preferências compartilhadas](#preferências-da-interface), que o daemon leva às outras janelas.
 
 Os anexos e as opções não enviados de cada campo de mensagem, e o texto do chat novo, ficam só na memória do app
 (`lib/drafts.ts`): resistem à troca de aba e somem ao fechar ou recarregar.
@@ -342,6 +380,7 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
 
 - **Canal de atualização:** arquivo `update-channel`, com `stable` ou `beta`, ao lado do banco. A `av` e o app também o leem, sem
   passar pelo daemon ([Atualizar](../guias/app/atualizar.md#canal-de-atualização)). Sem ele, vale a estável.
+- **Foto de fundo:** pasta `app-wallpaper` ao lado do banco, só com a foto em uso ([acima](#preferências-da-interface)).
 - **Cópias do banco:** pasta `<banco>.copies`, ao lado dele ([acima](#cópia-antes-de-trocar-de-versão)).
 - **Worktrees** das tarefas isoladas: pasta `worktrees` ao lado do banco, ou `AV_WORKTREES`
   ([Worktrees](worktrees.md)).

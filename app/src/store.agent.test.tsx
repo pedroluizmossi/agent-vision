@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, ApiError, type InstalledPackage, type PackageItem, type PluginInfo, type StorePackage, type StoreView } from "@/api";
 import { toast } from "@ui-sdk/react/toast";
 import { THEME_VARS } from "@/lib/package-themes";
+import { loadUserSettings } from "@/lib/user-settings";
 import { createAppRouter } from "@/router";
 import { check, openTab, resetSettingsTest, run, saved, setupDaemon } from "@/test/settings-app";
 
@@ -293,7 +294,8 @@ test("o ícone da loja vai ao cabeçalho, à aba e à janela, e o tema dele é s
     await waitFor(() => expect(brand()?.getAttribute("src")).toBe("blob:arte"));
     expect(favicon.getAttribute("href")).toBe("blob:arte");
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("set_app_icon", { pixels: btoa("\0".repeat(8)) }));
-    expect(saved()).toMatchObject({ appIcon: "pkg:owl-icon/owl", preset: "carbon" });
+    expect(saved().appIcon).toBe("pkg:owl-icon/owl");
+    expect(loadUserSettings().preset).toBe("carbon");
     fireEvent.click(screen.getByRole("button", { name: "Usar também o tema Neve" }));
     await waitFor(() => expect(saved().preset).toBe("pkg:owl-icon/snow"));
     expect(screen.queryByRole("button", { name: "Usar também o tema Neve" })).toBeNull();

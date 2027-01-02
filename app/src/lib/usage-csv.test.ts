@@ -59,6 +59,19 @@ test("por dia soma dia × grupo dentro do período e traduz grupos especiais", (
   );
 });
 
+test("por dia conta uma vez a tarefa que usou dois modelos no dia", () => {
+  const twice = { failed: 1, subjects: { counted: ["a"], failed: ["a"], cancelled: [] } };
+  const csv = dailyCsv([
+    row("2026-11-23", "/p/app", 1, { model: "opus", ...twice }),
+    row("2026-11-23", "/p/app", 1, { model: "haiku", ...twice }),
+    row("2026-11-24", "/p/app", 1, { model: "haiku", ...twice }),
+  ], {
+    projects, group: "project", period: 7, today: new Date(2026, 10, 24), separator: "comma",
+    headers: { day: "d", group: "g", tasks: "t", failed: "f", cost: "c", hours: "h" }, label: (_key, text) => text,
+  });
+  expect(csv.split("\r\n").slice(1, 3)).toEqual(["2026-11-23,app,1,1,2,1", "2026-11-24,app,1,1,1,0.5"]);
+});
+
 test("detalhado traz as linhas cruas com o projeto ao lado da pasta", () => {
   const csv = detailedCsv([row("2026-11-24", "/p/app/src", 1.25, { tokens_in: 900, tokens_out: 40, api_equivalent_usd: 2.5, estimated_usd: 0.25 }), row("2026-11-24", "/tmp/x", 0, { model: null })], projects, "comma");
   expect(csv.split("\r\n")).toEqual([

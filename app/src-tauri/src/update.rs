@@ -74,10 +74,10 @@ struct Progress {
 #[tauri::command]
 pub async fn update_download(app: AppHandle<impl tauri::Runtime>, pending: State<'_, Pending>) -> Result<Option<String>, String> {
     let _one = pending.busy.try_lock().map_err(|_| "já há uma atualização em andamento".to_owned())?;
-    // O beta só existe como AppImage: um app instalado de outro jeito segue na estável.
+    // O beta só sai como AppImage e `-setup.exe`: um app instalado de outro jeito segue na estável.
     let channel = match package(&app) {
         None => return Err("este app não foi instalado por um pacote do agent-vision".into()),
-        Some("appimage") => av_daemon::update::read_channel(&av_daemon::token::client_db_path()),
+        Some("appimage" | "nsis") => av_daemon::update::read_channel(&av_daemon::token::client_db_path()),
         Some(_) => av_core::update::UpdateChannel::Stable,
     };
     let Some(url) = av_core::update::manifest_url(channel) else { return Err("a atualização está desligada (AV_UPDATE_URL=0)".into()) };

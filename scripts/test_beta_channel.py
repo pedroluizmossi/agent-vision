@@ -3,8 +3,10 @@ import base64
 import contextlib
 import io
 import json
+import os
 import re
 import runpy
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -147,14 +149,22 @@ class Manifesto(unittest.TestCase):
     def names(self, version):
         return runpy.run_path(MANIFEST)["packages"](version)
 
-    def test_beta_leva_so_o_appimage_e_a_cli_do_linux(self):
+    def test_beta_leva_o_appimage_o_setup_e_a_cli_dos_dois_sistemas(self):
         version = "0.34.2-beta.7"
         names = self.names(version)
         manifest = self.build(version, names.values())
         self.assertEqual(manifest["version"], version)
-        self.assertEqual(set(manifest["platforms"]), {"linux-x86_64-appimage", "cli-linux-x86_64"})
+        self.assertEqual(set(manifest["platforms"]), {"linux-x86_64-appimage", "windows-x86_64-nsis", "cli-linux-x86_64", "cli-windows-x86_64"})
         self.assertTrue(manifest["platforms"]["linux-x86_64-appimage"]["url"].endswith(
             "/v0.34.2-beta.7/agent-vision_0.34.2-beta.7_amd64.AppImage"))
+        # O `beta.yml` confere os mesmos arquivos antes de assinar.
+        listed = subprocess.run(["bash", "-c", 'printf "%s\n" ' + self.published()], env={**os.environ, "VERSION": version},
+                                stdout=subprocess.PIPE, text=True, check=True).stdout.split()
+        self.assertEqual({name for name in listed if not name.endswith(".sha256")}, set(names.values()))
+
+    def published(self):
+        text = (ROOT / ".github/workflows/beta.yml").read_text(encoding="utf-8")
+        return re.search(r"for file in (.+?); do", text, re.S)[1]
 
     def test_estavel_continua_exigindo_os_sete(self):
         names = list(self.names("0.34.2").values())
@@ -181,9 +191,9 @@ class Workflows(unittest.TestCase):
         """A chave do rust-cache leva o nome do job, a entrada `key` e as variáveis `CARGO*` e `RUST*` do ambiente."""
         def cached(text):
             jobs = dict(re.findall(r"^  (\w+):\n((?:(?:    .*)?\n)+)", text.split("\njobs:\n")[1], re.M))
-            target = "x86_64-unknown-linux-gnu"
             keys = {job: re.search(r"^          key: (.+)$", body, re.M) for job, body in jobs.items()}
-            return {job: key[1].replace("${{ matrix.target }}", target) for job, key in keys.items() if key}
+            targets = {job: set(re.findall(r"^ +target: (\S+)$", body, re.M)) for job, body in jobs.items()}
+            return {job: (key[1], targets[job]) for job, key in keys.items() if key}
         env = lambda text: re.search(r"^env:\n((?:  .+\n)+)", text, re.M)[1]
         cargo = lambda text: sorted(line for line in env(text).splitlines() if re.match(r"  (CARGO|RUST|CC|CXX|CMAKE)", line))
         stable, beta = self.read("release.yml"), self.read("beta.yml")

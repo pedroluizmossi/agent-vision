@@ -60,6 +60,8 @@ struct Runner {
     before_fix: Option<Option<String>>,
     /// A correção do painel não terminou: a tarefa voltou ao que era.
     fix_failed: bool,
+    /// O turno já viu o pedido de cancelar, e o fim dele o leva em conta.
+    cancel_seen: bool,
     /// O turno leva entregas e a CLI ainda não escreveu nada.
     unconfirmed: bool,
     /// O turno foi aberto pela CLI da sessão viva, sem mensagem (`Manager::open_cli_turn`): não espera nada, só lê.
@@ -78,6 +80,10 @@ struct Runner {
     scripts_tried: Option<std::time::Instant>,
     /// A CLI informou o contexto neste turno.
     context_seen: bool,
+    /// As medidas do contexto neste turno, para o histórico ([`crate::turn_context`]).
+    meter: crate::turn_context::Meter,
+    /// O que ocupava o contexto no fim do turno, já perguntado à CLI. A resposta entra na linha do turno, que não a espera.
+    context_groups: Option<tokio::task::JoinHandle<Option<Vec<crate::turn_context::ContextGroup>>>>,
     /// As janelas do plano que o provedor recusou, sem o agent ter voltado a trabalhar depois disso.
     rejected: Vec<crate::model::UsageLimit>,
     /// A volta depois do limite já foi marcada, com o segundo plano ainda rodando.
@@ -414,6 +420,7 @@ impl Manager {
             work_done: false,
             before_fix: None,
             fix_failed: false,
+            cancel_seen: false,
             unconfirmed: !start.deliveries.is_empty() || !start.notes.is_empty() || !start.watches.is_empty(),
             cli_turn,
             keeps_token: false,
@@ -425,6 +432,8 @@ impl Manager {
             scripts_seen: Default::default(),
             scripts_tried: None,
             context_seen: false,
+            meter: Default::default(),
+            context_groups: None,
             rejected: Vec::new(),
             planned_resume: false,
             held_choice: None,
@@ -533,6 +542,7 @@ impl Runner {
             self.task.meter = None;
             self.task.summary = None;
             self.task.context = None;
+            self.meter = Default::default();
             self.emit(EventKind::Notice { text: "Sessão indisponível. Retomando o plano em uma sessão nova.".into() });
             self.save();
             match off_runtime(|| self.mgr.check_plan_running(&self.task)) {
@@ -548,7 +558,7 @@ impl Runner {
         {
             self.mgr.drop_task_token(id, &o.token);
         }
-        self.after_execute(outcome).await;
+        self.after_execute(outcome, &mut cancel).await;
     }
 
     /// As esperas antes de abrir a CLI, na ordem do `//!` de `manager/mod.rs`. `None`: a tarefa terminou sem abrir
@@ -739,12 +749,13 @@ impl Runner {
     }
 
     /// O fim do turno, depois da CLI: grava o uso, o estado e o que vem depois.
-    async fn after_execute(&mut self, outcome: anyhow::Result<(TaskStatus, Option<i32>, Option<String>)>) {
+    async fn after_execute(&mut self, outcome: anyhow::Result<(TaskStatus, Option<i32>, Option<String>)>, cancel: &mut oneshot::Receiver<()>) {
         let id = self.task.id;
         // O daemon está desligando e matou a CLI: a tarefa fica `running` no banco, e a próxima
         // subida a marca como interrompida (em vez de falha comum, revisão ou nova tentativa).
         if self.mgr.stopping() {
             self.finish_turn().await;
+            self.save_context();
             if let Err(error) = self.mgr.finish_work(&self.task, TaskStatus::Failed) {
                 tracing::error!(task = %id, %error, "não foi possível descartar a declaração de trabalho");
             }
@@ -758,6 +769,11 @@ impl Runner {
             Ok(o) => o,
             Err(e) => (TaskStatus::Failed, None, Some(format!("{e:#}"))),
         };
+        // Cancelada enquanto o uso era consolidado: o pedido foi aceito, e a fila espera como no meio do turno.
+        // O que chegar daqui em diante é visto no fechamento ([`Manager::close_turn`]).
+        let asked = cancel.try_recv();
+        self.cancel_seen = asked != Err(oneshot::error::TryRecvError::Empty);
+        let (status, exit_code, failure) = if asked.is_ok() { (TaskStatus::Cancelled, None, None) } else { (status, exit_code, failure) };
         if let Some(message) = failure {
             self.emit(EventKind::Error {
                 message: message.clone(),
@@ -830,6 +846,10 @@ impl Runner {
                 self.task.model_used = model.clone().or(self.task.model_used.take());
                 self.context_seen |= extras.context.is_some();
                 self.task.context = extras.context.or(self.task.context);
+                // O arquivo da sessão repete a última medida do stream; só conta se não houve nenhuma.
+                if let Some(context) = extras.context.filter(|_| !self.meter.seen()) {
+                    self.meter.measured(context.used);
+                }
                 self.save();
             }
             plan = extras.plan;
@@ -1244,6 +1264,10 @@ impl Runner {
         };
         self.keeps_token = true;
         let outcome = self.live_turn(&handle, &mut rx, spec, program, cancel).await;
+        if self.meter.seen() && !self.mgr.stopping() {
+            // Sem esperar a resposta: o turno já acabou, e cancelar ou desligar agora não pode pegá-lo ainda aberto.
+            self.context_groups = super::session_ops::context_groups(&handle);
+        }
         // O processo segue vivo para a próxima mensagem, com o que ele escreveu depois do fim e este turno não leu;
         // se caiu ou foi encerrado, nada acontece.
         handle.detach(rx, claim);
@@ -2280,6 +2304,9 @@ impl Runner {
             self.recoverable = false;
         }
         if let EventKind::Context { used, window } = kind {
+            if let Some(used) = used {
+                self.meter.measured(used);
+            }
             let old = self.task.context;
             if let Some(used) = used.or(old.map(|c| c.used)) {
                 let window = window.or(old.and_then(|c| c.window));
@@ -2348,6 +2375,7 @@ impl Runner {
                     self.turn.resume = Some(session_id.clone());
                 }
                 self.task.session_id = Some(session_id.clone());
+                self.meter.session(session_id);
                 if let Some(model) = model.as_ref().filter(|m| !m.trim().is_empty()) {
                     self.task.model_used = Some(model.clone());
                     self.turn_model = Some(model.clone());
@@ -2394,6 +2422,7 @@ impl Runner {
                 // O custo do turno é calculado no fim dele, em `finish_turn`.
                 changed = true;
             }
+            EventKind::Compacted { before, after, .. } => self.meter.compacted(*before, *after),
             _ => {}
         }
 
@@ -2569,6 +2598,7 @@ impl Runner {
     fn finish(&mut self, status: TaskStatus) {
         // "Começar agora" vale para este turno: o pedido que chegou com a CLI já abrindo não fura a pausa do seguinte.
         self.mgr.inner.forced.lock().unwrap().remove(&self.task.id);
+        let cancellable = !self.cancel_seen && self.before_fix.is_none();
         let status = match self.before_fix.take() {
             Some(before) => self.end_fix(status, before),
             None => status,
@@ -2583,14 +2613,40 @@ impl Runner {
             self.pending.push(TaskEvent { task_id: self.task.id, seq: self.seq, ts: Utc::now(), kind });
         }
         self.flush_events();
+        // Antes do aviso de que o turno acabou: quem o recebe já acha a linha.
+        self.save_context();
         let seq = self.seq + 1;
         // Só o turno que terminou bem pergunta; a falha também deixa texto em `summary`.
         self.task.asking = status.succeeded()
             && off_runtime(|| self.mgr.still_asks(self.task.id, self.task.summary.as_deref()));
-        self.work_done = off_runtime(|| self.mgr.close_turn(&mut self.task, status, Some(seq)));
+        self.work_done = off_runtime(|| self.mgr.close_turn(&mut self.task, status, Some(seq), cancellable));
         self.seq = seq;
         // A próxima da fila não espera o que vem depois do fim do turno.
         self.ticket = None;
+    }
+
+    /// O contexto do turno vai para o histórico de uso; a composição entra na linha quando a CLI responder. Falhar não muda
+    /// o turno.
+    fn save_context(&mut self) {
+        let context = self.task.context;
+        let window = context.and_then(|c| c.window);
+        let limit = self.tuning.compaction(self.task.model_used.as_deref().or(self.task.spec.model.as_deref()), window).map(|l| l.tokens);
+        let groups = self.context_groups.take();
+        let Some(row) = self.meter.take(&self.task, window, limit) else { return };
+        let (id, turn, seq) = (row.task_id, row.turn, self.seq);
+        if let Err(e) = off_runtime(|| self.mgr.inner.store.save_turn_context(&self.task, row, seq)) {
+            tracing::error!(task = %id, "falha ao gravar o contexto do turno: {e:#}");
+            return;
+        }
+        let Some(groups) = groups else { return };
+        let mgr = self.mgr.clone();
+        tokio::spawn(async move {
+            if let Ok(Some(groups)) = groups.await
+                && let Err(e) = off_runtime(|| mgr.inner.store.save_context_groups(id, turn, seq, &groups))
+            {
+                tracing::error!(task = %id, "falha ao gravar o que ocupava o contexto: {e:#}");
+            }
+        });
     }
 
     /// O fim do turno que corrige um painel (ADR 0066). O trabalho já estava pronto, e um defeito na tela não o desfaz: se a

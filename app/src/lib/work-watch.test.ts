@@ -59,8 +59,19 @@ test("o mesmo número em dois repositórios são dois itens", () => {
 
 test("a menção só é nova enquanto não foi vista", () => {
   const watch = status([change({ id: "7", kind: "mentioned" }), change({ id: "8", kind: "mentioned", seen: true })]);
-  expect(unseenMention(watch, "azure_devops", "7")).toBe(true);
-  expect(unseenMention(watch, "azure_devops", "8")).toBe(false);
+  const url = change({}).url;
+  expect(unseenMention(watch, { provider: "azure_devops", id: "7", url })).toBe(true);
+  expect(unseenMention(watch, { provider: "azure_devops", id: "8", url })).toBe(false);
+});
+
+test("a menção vista não volta a ser nova pelo mesmo número em outra organização", () => {
+  const url = (org: string) => `https://dev.azure.com/${org}/p/_workitems/edit/7`;
+  const watch = status([
+    change({ id: "7", kind: "mentioned", url: url("orgA"), seen: true }),
+    change({ id: "7", kind: "mentioned", url: url("orgB") }),
+  ]);
+  expect(unseenMention(watch, { provider: "azure_devops", id: "7", url: url("orgA") })).toBe(false);
+  expect(unseenMention(watch, { provider: "azure_devops", id: "7", url: url("orgB") })).toBe(true);
 });
 
 test("a leitura do projeto é a mais antiga dos boards dele, com o erro de qualquer um", () => {
