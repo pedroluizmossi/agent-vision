@@ -77,6 +77,7 @@ av machine unshare api                                # tira tudo
 | `review` | Ver o diff da worktree. |
 | `worktree` | Mesclar e descartar a worktree, e apagar uma tarefa que ainda tem a dela aberta. |
 | `publish` | Abrir o pull request, com o login do GitHub ou do Azure DevOps que está **na máquina**. |
+| `code` | Mandar commits para o projeto e buscar os das tarefas, para os [passos de um workflow](#trocar-commits) que rodam na máquina. |
 
 Antes de liberar, saiba o que sai da máquina:
 
@@ -101,6 +102,26 @@ av machine share api --allow talk,review,worktree --full
 
 Numa máquina usada para isso, crie uma conta do sistema só para o agent-vision, sem administrador, e entre nela com os logins de que as tarefas
 precisam: o da CLI do agent e, para publicar, o do provedor. Abra o daemon com essa conta.
+
+### Trocar commits
+
+Um passo de workflow que roda na máquina parte do código dos passos anteriores, e o que ele faz volta para o central. Nada disso passa pelo
+GitHub nem pelo Azure DevOps: os commits vão pela própria ligação, e só com `code` liberado.
+
+```sh
+av machine share api --allow talk,code --full
+```
+
+- **O histórico vai junto.** O central passa a ter os commits do projeto até onde as tarefas dele chegarem. Por isso `code` é à parte de `review`.
+- **Nenhuma branch muda**, nem a pasta do projeto, em nenhum dos dois lados. Os commits ficam numa referência própria, em `refs/agent-vision/`, que
+  sai 30 dias depois da última entrega.
+- **Os dois projetos precisam ser o mesmo repositório**, baixado inteiro. Sem nenhum commit em comum, ou com um clone parcial (`--depth` ou
+  `--filter`), a troca é recusada, e o motivo diz o que fazer.
+- **O que está solto na worktree da tarefa vira um commit** antes de sair. O que o git ignora, os submódulos e os arquivos do Git LFS não vão.
+- **Se a ligação cair**, a troca continua de onde parou quando ela voltar. Reiniciar um dos lados a recomeça.
+
+O maior pacote é de 200 MB. Para mudar, defina [`AV_REMOTE_CODE_MB`](../referencia/ambiente.md#endereço-armazenamento-e-segurança) **nos dois
+computadores**: vale o menor.
 
 ### Tirar a liberação
 

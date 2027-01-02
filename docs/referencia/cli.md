@@ -677,7 +677,7 @@ av machine share [opções] <PROJETO>
 
 | Opção | Padrão | Descrição |
 |---|---|---|
-| `--allow <PERMISSÕES>` | - | O que mais o central pode fazer: `talk` (mandar mensagem e responder perguntas), `review` (ver o diff), `worktree` (mesclar e descartar, e apagar tarefa com a worktree aberta) e `publish` (abrir o pull request com o login deste computador). Valores: `talk`, `review`, `worktree`, `publish`. |
+| `--allow <PERMISSÕES>` | - | O que mais o central pode fazer: `talk` (mandar mensagem e responder perguntas), `review` (ver o diff), `worktree` (mesclar e descartar, e apagar tarefa com a worktree aberta), `publish` (abrir o pull request com o login deste computador) e `code` (trocar commits, com o histórico do projeto, para os passos de workflow). Valores: `talk`, `review`, `worktree`, `publish`, `code`. |
 | `--full` | - | Aceita tarefas em acesso total: o agent roda com a conta que abriu o daemon, sem sandbox, e alcança o que ela alcança. Sem isto, só leitura. |
 
 ### `av machine unshare`
