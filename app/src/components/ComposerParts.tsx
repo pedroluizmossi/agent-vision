@@ -399,17 +399,14 @@ function useWrapped(row: RefObject<HTMLDivElement | null>, text: string): boolea
 /**
  * Caixa de mensagem dos apps de chat: uma borda só, com os arquivos anexados no alto e, numa linha, as
  * ferramentas (`start`: anexar, `@`), o texto e as ações (`end`: modelo, enviar). O texto longo cresce para
- * cima e os botões ficam embaixo. Na caixa estreita e na `prominent`, os botões vão para uma faixa sob o
- * texto. A borda não muda com o foco: o cursor já o mostra.
+ * cima e os botões ficam embaixo.
  */
-export function MessageBox({ draft, label, error, start, end, prominent = false, text, children }: {
+export function MessageBox({ draft, label, error, start, end, text, children }: {
   draft: AttachmentDraft;
   label: string;
   error: string | null;
   start?: ReactNode;
   end?: ReactNode;
-  /** Em telas centradas (como o novo chat), usa a superfície elevada do tema e cantos maiores. */
-  prominent?: boolean;
   /** O texto do campo. Com ele, tudo fica numa linha em qualquer largura até o texto quebrar ({@link useWrapped}). */
   text?: string;
   children: ReactNode;
@@ -419,28 +416,13 @@ export function MessageBox({ draft, label, error, start, end, prominent = false,
   return (
     <Field invalid={error != null} className="flex flex-col gap-1">
       <FieldLabel className="sr-only">{label}</FieldLabel>
-      <div
-        className={cx(
-          "av-message-box border-line flex flex-col border",
-          prominent
-            ? "rounded-xl"
-            : "bg-[var(--av-surface,var(--ui-background))] rounded-lg",
-        )}
-      >
+      <div className="av-message-box border-line flex flex-col rounded-lg border bg-[var(--av-surface,var(--ui-background))]">
         {draft.pending.length > 0 && (
           <div className="px-3 pt-2.5">
             <AttachmentStrip draft={draft} />
           </div>
         )}
-        {prominent ? (
-          <>
-            {children}
-            <div className="flex items-center gap-0.5 px-2 pb-2">
-              {start}
-              <div className="ms-auto flex min-w-0 items-center gap-1">{end}</div>
-            </div>
-          </>
-        ) : text != null ? (
+        {text != null ? (
           // A ordem muda só no CSS: o campo é o mesmo, sem perder o foco nem o cursor.
           <div ref={row} data-wrapped={wrapped || undefined} className={cx("flex items-end px-1.5 py-1", wrapped && "flex-wrap")}>
             <div className={cx("flex min-w-0 flex-col", wrapped ? "basis-full" : "order-2 flex-1")}>{children}</div>

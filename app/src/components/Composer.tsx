@@ -9,7 +9,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@ui-sdk/react/toast";
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, FolderIcon, GitBranchIcon, ListPlusIcon, PencilIcon, RotateCcwIcon, SendHorizontalIcon, SquareIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
-import { Textarea } from "@ui-sdk/react/textarea";
+import { ComposerField } from "./ComposerField";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import {
   AlertDialog,
@@ -38,7 +38,6 @@ import { agentDir } from "@/lib/agent-folder";
 import { menuCommand, useChatCommands } from "@/lib/chat-commands";
 import { commandsOf, isCommand } from "@/lib/slash-commands";
 import { useUserSettings } from "@/lib/settings-context";
-import { useSlashCommands } from "./SlashCommandPicker";
 import { QUESTION_TOOL } from "@/lib/questions";
 import { openPermission } from "@/lib/transcript";
 import { backgroundKind, runningBackground } from "@/lib/background";
@@ -69,14 +68,10 @@ import { handoffBlock, handoffOf, openHandoff } from "@/lib/handoff";
 import { registerComposeFiles } from "@/lib/mcp-apps";
 import { ComposerLine, LineAutonomy } from "./ComposerLine";
 import {
-  AddMenu,
-  MESSAGE_FIELD,
-  MessageBox,
   SendButton,
   TurnOptionsButton,
   imagesOf,
   useAttachmentDraft,
-  useFileMention,
   useHistoryKeys,
 } from "./ComposerParts";
 import { AnswerOptions, AnswerQuestion } from "./AnswerQuestion";
@@ -194,11 +189,9 @@ export function Composer({
   useEffect(() => (blocked ? undefined : registerComposeFiles(task.id, (files) => addFiles.current(files))), [task.id, blocked]);
   const keys = useHistoryKeys(history, text, setText);
   const project = projectOf(task.origin_dir ?? task.cwd, useProjects().data ?? []);
-  const [addButton, setAddButton] = useState<HTMLButtonElement | null>(null);
   // Só uma conversa do usuário roda os comandos do agent-vision; os da CLI vêm do último turno.
   const ours = useChatCommands(task.id, !blocked && !task.parent_id).data;
   const commands = useMemo(() => [...(ours ?? []).map(menuCommand), ...commandsOf(messages)], [ours, messages]);
-  const slash = useSlashCommands(task.agent, commands, text, setText, inputRef, addButton);
   // `@bot` (issue #57): a mensagem que começa com a menção vira pedido ao bot, aberto como subtarefa desta conversa.
   const bots = useBots(!blocked).data;
   const runBot = useRunBot();
@@ -222,7 +215,7 @@ export function Composer({
   // Bot, assistente e comando da CLI têm outro destino: não respondem a pergunta.
   const answering = blocked || mentioned || toAssistant != null || isCommand(text) ? undefined : target;
   const context = useContextDraft(project?.id, task.id, scope);
-  const mention = useFileMention(project?.id, text, setText, slash.ref, bots, context, addButton);
+
   // O resultado dos comandos que o usuário executou pela conversa: o daemon o junta à próxima mensagem.
   const due = useDueCommands(task.id);
   const queryClient = useQueryClient();
@@ -366,7 +359,7 @@ export function Composer({
         ? t(waitsInQueue ? "task.composer.freeQueuePlaceholder" : "task.composer.freePlaceholder")
       : running
         ? t(enters ? "task.composer.enterPlaceholder" : "task.composer.queuePlaceholder")
-        : t(slash.show ? "task.composer.placeholder" : "task.composer.placeholderNoCommands");
+        : t(commands.length ? "task.composer.placeholder" : "task.composer.placeholderNoCommands");
   // O comando da CLI espera o fim do turno mesmo assim.
   const queues = waitsInQueue || (running && isCommand(text));
   const sendLabel = queues ? "task.composer.queue" : running && !free ? "task.composer.enter" : "task.composer.send";
@@ -466,20 +459,29 @@ export function Composer({
         )}
         {voiceInput && !blocked && <VoiceInput key={`${task.id} ${project?.id}`} task={task} project={project} text={text} setText={setText} buttons={voiceButtons} stopRef={stopVoiceRef} />}
         {/* O pedido de permissão aberto toma o lugar do campo: é para onde o olho vai (ADR 0028, fase B da conversa). */}
-        {permission ? <PermissionCard key={permission.requestId} entry={permission} taskId={task.id} docked /> : <MessageBox
+        {permission ? <PermissionCard key={permission.requestId} entry={permission} taskId={task.id} docked /> : <ComposerField
+          agent={task.agent}
+          projectId={project?.id}
+          bots={bots}
+          commands={commands}
+          context={context}
+          setText={setText}
+          keys={keys}
+          inputRef={inputRef}
+          onTyping={warm}
+          disabled={blocked}
+          readOnly={sending && context.hasItems}
+          placeholder={placeholder}
           draft={draft}
           label={t("task.composer.label")}
           error={shownError}
           text={text}
-          start={
+          toolbar={
             <>
-              <AddMenu draft={draft} trigger={setAddButton} disabled={blocked} onReference={mention.show} onCommands={slash.show} />
-              {!blocked && voiceInput && <span ref={setVoiceButtons} className="flex items-center" />}
-              {!blocked && <PluginComposerToolbar task={task.id} project={project?.id}
+              {voiceInput && <span ref={setVoiceButtons} className="flex items-center" />}
+              <PluginComposerToolbar task={task.id} project={project?.id}
                 insert={(value) => setText([textRef.current, value].filter(Boolean).join("\n\n"))}
-                submit={(value) => onSend(value, [], {})} />}
-              {!blocked && mention.picker}
-              {!blocked && slash.picker}
+                submit={(value) => onSend(value, [], {})} />
             </>
           }
           end={
@@ -524,26 +526,7 @@ export function Composer({
             insert={(value) => setText([textRef.current, value].filter(Boolean).join("\n\n"))}
             submit={(value) => onSend(value, [], {})} />}
           {!blocked && <DueCommands task={task.id} commands={due} />}
-          <Textarea
-            ref={mention.ref}
-            autoResize
-            submitShortcut="enter"
-            value={text}
-            onValueChange={(value) => {
-              mention.detect(value);
-              slash.detect(value);
-              keys.onChange(value);
-              if (value.trim()) warm();
-            }}
-            onBlur={mention.onBlur}
-            onKeyDown={keys.onKeyDown}
-            onPaste={draft.onPaste}
-            disabled={blocked}
-            readOnly={sending && context.hasItems}
-            placeholder={placeholder}
-            className={MESSAGE_FIELD}
-          />
-        </MessageBox>}
+        </ComposerField>}
         <ConversationLine
           task={task}
           folder={task.agent_folder ? basename(task.agent_folder.dir) : project?.name ?? basename(task.cwd)}

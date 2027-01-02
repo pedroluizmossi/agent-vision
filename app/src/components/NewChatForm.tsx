@@ -4,16 +4,16 @@ import { useScope, useEffectiveProjects } from "@/lib/workspaces";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
-import { NetworkIcon, ArrowUpRightIcon } from "lucide-react";
+import { NetworkIcon, ArrowUpRightIcon, UserRoundIcon } from "lucide-react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { Textarea } from "@ui-sdk/react/textarea";
+import { ComposerField } from "./ComposerField";
 import { AGENT_LABEL, api, type AgentKind, type AssistantLevel, type Autonomy, type Project, type Task } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { ASSISTANT_CONVERSATION, ASSISTANT_FOLDER, ASSISTANT_LEVEL, ASSISTANT_LEVELS, ASSISTANT_ROLE, DIRECT_ORCHESTRATION, ORCHESTRATION_PROFILE, ORCHESTRATION_ROLE, useAssistantSettings } from "@/lib/assistant";
 import { profileInstruction, useOrchestrationProfiles } from "@/lib/orchestration";
 import { cx } from "@/lib/cx";
 import { clearDraft, useDraftState, useDropEmptyDraft } from "@/lib/drafts";
-import { useAgents, useChats, usePrefetchModels, useProjectGit, useProjects, useSubmitTask, useTask, useTasks } from "@/lib/daemon";
+import { useAgents, useChats, usePrefetchModels, usePresets, useProjectGit, useProjects, useSubmitTask, useTask, useTasks } from "@/lib/daemon";
 import { folderConflict } from "@/lib/delegate-modes";
 import { basename } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
@@ -24,7 +24,7 @@ import { NO_OPTIONS } from "@/lib/task-chat";
 import { useContextDraft } from "./ContextChips";
 import { LineAccount } from "./AccountPicker";
 import { ComposerLine, LineAutonomy, LineSelect } from "./ComposerLine";
-import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys, useOpeningBot } from "./ComposerParts";
+import { SendButton, TurnOptionsButton, useAttachmentDraft, useHistoryKeys, useOpeningBot } from "./ComposerParts";
 import { FolderNotice } from "./delegate/FolderNotice";
 import { AgentFace } from "./TaskFace";
 import { WorkplaceLine } from "./WorkplaceLine";
@@ -86,7 +86,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   footer?: (ctx: NewChatContext) => ReactNode;
   className?: string;
   showOptions?: boolean;
-  /** Destaque do campo quando o formulário é o centro da tela (ex.: `#/chat`). */
+  /** Mostra o convite para planejar com agents na tela de novo chat. */
   prominent?: boolean;
   /** O texto de quem chama; `clear` recebe o que foi enviado, para o rascunho guardado sumir. */
   input?: { prompt: string; setPrompt: (value: string) => void; clear?: (sent: string) => void };
@@ -98,9 +98,6 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   const agents = (useAgents().data ?? []).filter((agent) => agent.available);
   const submit = useSubmitTask();
   const prefetchModels = usePrefetchModels();
-  // `null`: o que o daemon escolheria para a pasta (projeto, espaço e padrões).
-  const [chosenAgent, setAgent] = useDraftState<AgentKind | null>(scope, "agent", null);
-  const [chosenAccount, setAccount] = useDraftState<string | null>(scope, "account", null);
   const [remembered, remember] = usePersistentState<string | null>("av.chatFolder", null);
   const [picked, setPicked] = useDraftState<string | null>(scope, "folder", null);
   const open = useFolders({ id: projectId, path: picked });
@@ -112,12 +109,9 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
     setPicked(path);
     if (!own) remember(path);
   };
-  // `null`: segue o padrão do projeto da pasta, senão a preferência do app (como o Delegar).
-  const [chosenAutonomy, setAutonomy] = useDraftState<Autonomy | null>(scope, "autonomy", null);
   const [draftPrompt, setDraftPrompt] = useDraftState(scope, "prompt", "");
   const { prompt, setPrompt } = input ?? { prompt: draftPrompt, setPrompt: setDraftPrompt };
   const [error, setError] = useState<string | null>(null);
-  const [options, setOptions] = useDraftState(scope, "options", NO_OPTIONS);
   const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file), false, scope, { text: prompt, setText: setPrompt });
   // O ↑ traz os pedidos dos chats recentes.
   const recent = useChats(true, useScope().param).data;
@@ -145,8 +139,20 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   const navigate = useNavigate();
   const chosenProfile = profileOf(mode, orchProfiles);
   const project = folder ? projectOf(folder.path, projects) : null;
-  const choice = useRunChoice({ cwd: folder?.path, agent: chosenAgent });
-  const agent = chosenAgent ?? choice?.agent ?? settings.agent;
+  // O assistente e a coordenação têm papéis próprios. O chat de espaço usa outra API.
+  const allowPreset = !assistant && !coordinate && !own;
+  const presets = usePresets();
+  const [selected, setSelected] = useDraftState<string | null>(scope, "chatPreset", null);
+  const presetId = allowPreset ? selected : null;
+  const preset = presets.data?.find((p) => p.id === presetId);
+  // As trocas manuais de CLI e modelo pertencem ao agent escolhido.
+  const field = (name: string) => presetId ? `preset:${presetId}:${name}` : name;
+  const [chosenAgent, setAgent] = useDraftState<AgentKind | null>(scope, field("agent"), null);
+  const [chosenAccount, setAccount] = useDraftState<string | null>(scope, field("account"), null);
+  const [chosenAutonomy, setAutonomy] = useDraftState<Autonomy | null>(scope, field("autonomy"), null);
+  const [options, setOptions] = useDraftState(scope, field("options"), NO_OPTIONS);
+  const choice = useRunChoice({ cwd: folder?.path, presetId, agent: chosenAgent });
+  const agent = chosenAgent ?? preset?.agent ?? choice?.agent ?? settings.agent;
   // O assistente roda pelo preset dele: o modelo dos padrões não é o que ele usaria.
   const base = !assistant && choice?.agent === agent ? choice : undefined;
   const run = useRunAccount(agent, chosenAccount, choice);
@@ -160,14 +166,14 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
     setAgent(next);
     setAccount(null);
   };
-  const autonomy = chosenAutonomy ?? project?.defaults?.autonomy ?? settings.autonomy;
+  const autonomy = chosenAutonomy ?? preset?.autonomy ?? project?.defaults?.autonomy ?? settings.autonomy;
   // Onde ela trabalha. `null`: o padrão do projeto da pasta, senão a preferência do app. A branch vale para a pasta em que foi escolhida.
-  const [chosenIsolated, setIsolated] = useDraftState<boolean | null>(scope, "isolated", null);
-  const [chosenBase, setBase] = useDraftState<{ path: string; branch: string | null } | null>(scope, "base", null);
+  const [chosenIsolated, setIsolated] = useDraftState<boolean | null>(scope, field("isolated"), null);
+  const [chosenBase, setBase] = useDraftState<{ path: string; branch: string | null } | null>(scope, field("base"), null);
   const placed = !own && !assistant && !recipe;
   const git = useProjectGit(placed ? project?.id : undefined).data;
   const isolated = placed && !!project && git !== null && (git === undefined || git.head != null)
-    && (coordinate ? chosenProfile?.isolated ?? true : chosenIsolated ?? project.defaults?.isolated ?? settings.chatIsolated);
+    && (coordinate ? chosenProfile?.isolated ?? true : chosenIsolated ?? preset?.isolated ?? project.defaults?.isolated ?? settings.chatIsolated);
   const startBranch = isolated && chosenBase?.path === folder?.path ? chosenBase?.branch ?? null : null;
   const tasks = useTasks(placed && !coordinate).data;
   const busy = placed && !coordinate && folder
@@ -189,10 +195,9 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   useEffect(() => {
     if (suggested) setPicked(suggested);
   }, [suggested, setPicked]);
-  const mention = useFileMention(project?.id, prompt, setPrompt, undefined, withBots ? bot.bots : undefined, context);
   const agentOk = agents.some((a) => a.kind === agent);
   const [opening, setOpening] = useDraftState(scope, "opening", false);
-  const canSend = (assistant || !!folder) && agentOk && prompt.trim() !== "" && !context.busy && !submit.isPending && !startRecipe.isPending && !opening && !sending && !draft.uploading;
+  const canSend = (!presetId || !!preset) && (assistant || !!folder) && agentOk && prompt.trim() !== "" && !context.busy && !submit.isPending && !startRecipe.isPending && !opening && !sending && !draft.uploading;
 
   /** A conversa abriu: o rascunho acabou, mesmo que o formulário já tenha saído da tela. */
   const finish = (task: Task) => {
@@ -272,6 +277,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
       };
       const task = await (own ? own.send(request) : submit.mutateAsync({
         ...request,
+        ...(preset && { preset_id: preset.id }),
         chat: true,
         ...(isolated ? { isolated: true, ...(startBranch ? { base_branch: startBranch } : {}) } : {}),
         // A autonomia quem decide é o daemon: só leitura até a aprovação do plano, completa depois.
@@ -287,7 +293,8 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
       setSending(false);
     }
   };
-  const shownError = error ?? draft.error;
+  const missingPreset = presetId && !preset && !presets.isPending;
+  const shownError = missingPreset ? t("chat.presetMissing") : error ?? draft.error;
   const about: NewChatContext = { agent, agentOk, project: project ?? null, folder, assistant };
 
   return <>
@@ -326,53 +333,23 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
         </div>
         {coordinate && <OrchestrateMode mode={mode} profiles={orchProfiles} onChange={setMode} />}
       </div>}
-      <MessageBox
+      <ComposerField
+        agent={agent}
+        projectId={project?.id}
+        bots={withBots ? bot.bots : undefined}
+        context={context}
         draft={draft}
+        text={prompt}
+        setText={setPrompt}
+        keys={keys}
+        readOnly={context.busy}
         label={t("panel.chatPrompt")}
         error={shownError}
-        prominent={prominent}
-        start={
-          <>
-            <AttachButton draft={draft} />
-            {mention.picker}
-          </>
-        }
-        end={
-          <>
-            {showOptions && !recipe && <TurnOptionsButton
-              agent={agentOk ? agent : null}
-              account={run.account}
-              base={{ autonomy, model: base?.model ?? null, effort: base?.effort ?? null }}
-              options={options}
-              setOptions={setOptions}
-              others={agents.map((a) => a.kind).filter((kind) => kind !== agent)}
-              onAgentChange={(next, turn) => {
-                changeAgent(next);
-                setOptions(turn);
-              }}
-            />}
-            <SendButton disabled={!canSend} label={t("panel.chatSend")} title={t("task.composer.sendHint")} />
-          </>
-        }
+        placeholder={t(coordinate ? "orch.placeholder" : assistant ? "help.placeholder" : "panel.chatPlaceholder")}
+        end={<SendButton disabled={!canSend} label={t("panel.chatSend")} title={t("task.composer.sendHint")} />}
       >
         {context.chips}
-        <Textarea
-          readOnly={context.busy}
-          autoResize
-          submitShortcut="enter"
-          value={prompt}
-          ref={mention.ref}
-          onValueChange={(value) => {
-            mention.detect(value);
-            keys.onChange(value);
-          }}
-          onBlur={mention.onBlur}
-          onKeyDown={keys.onKeyDown}
-          onPaste={draft.onPaste}
-          placeholder={t(coordinate ? "orch.placeholder" : assistant ? "help.placeholder" : "panel.chatPlaceholder")}
-          className={cx(MESSAGE_FIELD, prominent && "min-h-16 px-4 pt-3.5 pb-1.5")}
-        />
-      </MessageBox>
+      </ComposerField>
       {withBots && bot.hint}
       <ComposerLine>
         {/* Numa receita, cada passo diz o próprio modelo. */}
@@ -423,6 +400,50 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
           items={ASSISTANT_LEVELS.map((level) => ({ value: level, label: t(`assistant.level.${level}`) }))}
           onChange={(next) => setLevel(next as AssistantLevel)}
         />}
+        {showOptions && !recipe && <TurnOptionsButton line
+          agent={agentOk ? agent : null}
+          account={run.account}
+          base={{ autonomy, model: base?.model ?? null, effort: base?.effort ?? null }}
+          options={options}
+          setOptions={setOptions}
+          others={agents.map((a) => a.kind).filter((kind) => kind !== agent)}
+          onAgentChange={(next, turn) => {
+            changeAgent(next);
+            setOptions(turn);
+          }}
+        />}
+        {allowPreset && (!!presets.data?.length || presetId) && (
+          <div className="ms-auto flex min-w-0 items-center border-s border-line ps-3">
+            <LineSelect
+              label={t("chat.preset")}
+              icon={<UserRoundIcon aria-hidden className="size-3.5" />}
+              value={presetId}
+              placeholder={t("chat.preset")}
+              title={preset?.description || t("chat.preset")}
+              tone={missingPreset ? "warning" : preset ? "changed" : undefined}
+              items={[
+                { value: "none", label: t("chat.noPreset") },
+                ...(presets.data ?? []).map((p) => ({
+                  value: p.id, label: p.name,
+                  detail: [AGENT_LABEL[p.agent], p.model, p.effort].filter(Boolean).join(" · "),
+                })),
+              ]}
+              onChange={(value) => {
+                if (value === (presetId ?? "none")) return;
+                // O diálogo de plugin usa estado local, sem as chaves do rascunho.
+                if (scope === undefined) {
+                  setAgent(null);
+                  setAccount(null);
+                  setAutonomy(null);
+                  setIsolated(null);
+                  setBase(null);
+                  setOptions(NO_OPTIONS);
+                }
+                setSelected(value === "none" ? null : value);
+              }}
+            />
+          </div>
+        )}
       </ComposerLine>
       {busy && <FolderNotice task={busy} onIsolate={git?.head ? () => setIsolated(true) : undefined} />}
       {assistant && assistantLevel && (

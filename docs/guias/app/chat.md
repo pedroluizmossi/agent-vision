@@ -52,8 +52,19 @@ Num projeto com Git, **Onde o agent trabalha** fica ao lado da pasta e mostra a 
 A conversa começa com o padrão do projeto ou, sem ele, com **Começar as conversas numa worktree**, das Configurações. Em **Planejar com agents**, que
 já trabalha isolado, só a branch se escolhe.
 
-O agent, a conta e o modelo começam pelos padrões do projeto e pelos seus; o que você não mudar fica com eles. O primeiro envio cria o chat e abre a conversa (`#/chat/<id>`), na largura toda. O campo é o
-mesmo da [tela da tarefa](tarefa.md#campo-da-conversa): fila, anexos de qualquer tipo, `@` de arquivos e pastas, modelo e esforço.
+O agent, a conta e o modelo começam pelos padrões do projeto e pelos seus; o que você não mudar fica com eles. O primeiro envio cria o chat e abre a conversa (`#/chat/<id>`), na largura toda.
+
+Para conversar com um **agent salvo**, abra **Agent salvo** à direita, abaixo da mensagem e escolha o nome dele.
+A conversa usa as instruções, ferramentas, permissões e opções de execução desse agent. Você pode trocar
+a CLI em **Quem responde**, ajustar modelo e esforço ou escolher entre a pasta e uma worktree antes de enviar.
+Essas escolhas valem só para o chat. Volte a **Sem preset** para usar as opções anteriores.
+O seletor aparece nos chats de pasta com agents cadastrados. O Assistente, o planejamento com agents
+e os chats de espaço têm fluxos próprios.
+
+Desde a primeira mensagem, use **+** para anexar um arquivo ou inserir uma referência. Em um projeto, digitar
+`@` também abre o seletor. Escolha o modelo e o esforço na linha abaixo do campo. Como na
+[tela da tarefa](tarefa.md#campo-da-conversa), o texto cresce para cima quando ocupa mais de uma linha.
+Os atalhos de plugins, como **Meus TODOs**, ficam abaixo das sugestões.
 
 ### Rascunhos
 

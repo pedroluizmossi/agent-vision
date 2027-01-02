@@ -82,6 +82,106 @@ const leave = async (router: Router) => {
   await waitFor(() => expect(screen.queryByRole("textbox", { name: "Mensagem" })).toBeNull());
 };
 
+test("o agent salvo leva o papel e as permissões ao chat mesmo com outra CLI", async () => {
+  const designer: Preset = { ...preset, id: "design", name: "Bleed Designer", autonomy: "read_only", isolated: true };
+  vi.mocked(api.presets).mockResolvedValue([designer]);
+  vi.mocked(api.projectGit).mockResolvedValue({
+    root: "/dev/app", branch: "main", head: { id: "abc", short_id: "abc", summary: "um", author: "Ana", time: ts },
+    upstream: null, ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0,
+  });
+  vi.spyOn(api, "projectBranches").mockResolvedValue([]);
+  vi.mocked(api.agents).mockResolvedValue([
+    { kind: "codex", label: "Codex", binary: "codex", path: "/bin/codex", available: true },
+    { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
+  ]);
+  const choice = vi.spyOn(api, "runChoice").mockImplementation(async ({ agent, presetId }) => ({
+    agent: agent ?? (presetId ? "claude_code" : "codex"), agent_from: "preset",
+    account: null, model: presetId && !agent ? "opus" : null, effort: null,
+    chosen_by: { model: "preset", effort: "preset" },
+  }));
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(created);
+  const router = renderAt("/chat?project=p1");
+  await write("Desenhe o chat");
+  fireEvent.click(await screen.findByRole("combobox", { name: "Agent salvo" }));
+  fireEvent.click(await screen.findByRole("option", { name: /Bleed Designer/ }));
+  await waitFor(() => expect(choice).toHaveBeenCalledWith({ cwd: "/dev/app", presetId: "design", agent: null }));
+  const cli = () => screen.getByRole("combobox", { name: "Quem responde" });
+  expect(cli().textContent).toContain("Claude Code");
+  fireEvent.click(cli());
+  fireEvent.click(await screen.findByRole("option", { name: "Codex" }));
+  await leave(router);
+  await go(router, "/chat");
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Agent salvo" }).textContent).toContain("Bleed Designer"));
+  expect(cli().textContent).toContain("Codex");
+  await send();
+  await waitFor(() => expect(submit).toHaveBeenCalled());
+  expect(submit.mock.calls[0][0]).toMatchObject({
+    chat: true, agent: "codex", preset_id: "design", autonomy: "read_only", isolated: true, prompt: "Desenhe o chat",
+  });
+  expect(submit.mock.calls[0][0].model).toBeUndefined();
+});
+
+test("tirar o agent salvo restaura a autonomia anterior e envia sem preset", async () => {
+  vi.mocked(api.presets).mockResolvedValue([{ ...preset, name: "Leitor", autonomy: "read_only", isolated: true }]);
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(created);
+  renderAt("/chat?project=p1");
+  await write("Leia o projeto");
+  const select = await screen.findByRole("combobox", { name: "Agent salvo" });
+  const form = within(screen.getByRole("form", { name: "Novo chat" }));
+  expect(form.getAllByRole("combobox")[0]).toBe(form.getByRole("combobox", { name: "Quem responde" }));
+  expect(form.getAllByRole("combobox").at(-1)).toBe(select);
+  const permissions = () => screen.getByRole("combobox", { name: "Permissões da mensagem" }).textContent;
+  const initial = permissions();
+  fireEvent.click(select);
+  fireEvent.click(await screen.findByRole("option", { name: /Leitor/ }));
+  expect(permissions()).not.toBe(initial);
+  fireEvent.click(select);
+  fireEvent.click(await screen.findByRole("option", { name: "Sem preset" }));
+  expect(permissions()).toBe(initial);
+  await send();
+  await waitFor(() => expect(submit).toHaveBeenCalled());
+  expect(submit.mock.calls[0][0].preset_id).toBeUndefined();
+  expect(submit.mock.calls[0][0].isolated).toBeUndefined();
+});
+
+test("o atalho de TODOs fica depois das sugestões e fora do cabeçalho", async () => {
+  vi.spyOn(api, "plugins").mockResolvedValue([{
+    id: "todo", dir: "/plugins/todo", enabled: true, status: "enabled", has_settings: false,
+    changes: [], runtime: "not_started", actions: [{ id: "chat", label: "Meus TODOs", location: "chat" }],
+  }]);
+  renderAt("/chat?project=p1");
+  const button = await screen.findByRole("button", { name: "Meus TODOs" });
+  const suggestions = screen.getByLabelText("Sugestões para começar");
+  expect(button.closest("header")).toBeNull();
+  expect(suggestions.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("o novo chat usa o menu da conversa e mantém o modelo fora da caixa de mensagem", async () => {
+  renderAt("/chat?project=p1");
+  const input = await field();
+  const box = input.closest<HTMLElement>(".av-message-box")!;
+  expect(box.contains(screen.getByRole("button", { name: /Modelo e esforço/ }))).toBe(false);
+  fireEvent.click(within(box).getByRole("button", { name: "Adicionar à mensagem" }));
+  await screen.findByRole("menuitem", { name: "Anexar arquivo" });
+  expect(screen.queryByRole("menuitem", { name: "Comandos de barra" })).toBeNull();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Inserir referência" }));
+  await screen.findByRole("option", { name: /Revisor/ });
+});
+
+test("a primeira mensagem ganha a linha inteira e volta sem perder o foco", async () => {
+  renderAt("/chat?project=p1");
+  const input = await field();
+  input.focus();
+  await write("primeira\nsegunda");
+  expect(input.closest("[data-wrapped]")).toBeTruthy();
+  expect(input.value).toBe("primeira\nsegunda");
+  expect(document.activeElement).toBe(input);
+  await write("primeira");
+  expect(input.closest("[data-wrapped]")).toBeNull();
+  expect(input.value).toBe("primeira");
+  expect(document.activeElement).toBe(input);
+});
+
 test("o rascunho volta depois de navegar e de reabrir o app, cada contexto com o seu", async () => {
   const router = renderAt("/");
   await write("da home");
@@ -182,7 +282,10 @@ test("com o Assistente escolhido, nem a dica nem o seletor falam em bot, e o env
   fireEvent.focus(input);
   await write("@");
   expect(screen.queryByRole("option", { name: /Revisor/ })).toBeNull();
-  expect(screen.getByRole("button", { name: "Inserir referência" })).toHaveProperty("disabled", true);
+  fireEvent.click(screen.getByRole("button", { name: "Adicionar à mensagem" }));
+  const reference = await screen.findByRole("menuitem", { name: "Inserir referência" });
+  expect(reference.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.keyDown(reference, { key: "Escape" });
   await write("@Revisor revise o diff");
   expect(screen.queryByText(/pedido ao Revisor/)).toBeNull();
   await send();

@@ -1,6 +1,6 @@
 // Com que CLI, conta, modelo e esforço uma tarefa roda (ADR 0065). A regra é do daemon (`crates/core/src/run_choice.rs`):
 // aqui só se pergunta o resultado e se mostra. Não repita a ordem das camadas no app.
-import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { api, type AccountInfo, type AgentKind, type RunChoice, type RunDefaults, type SavedRunDefaults } from "@/api";
 import { useAgents } from "@/lib/daemon/agents";
@@ -92,7 +92,8 @@ export function useRunChoice({ cwd, presetId, agent }: RunQuestion, enabled = tr
     retry: false,
     // O barramento avisa quando algo que muda a resposta mudou.
     staleTime: 60_000,
-    placeholderData: keepPreviousData,
+    // Ao trocar de preset, o modelo e a CLI anteriores já não representam o envio.
+    placeholderData: (previous, query) => query?.queryKey[2] === (presetId ?? "") ? previous : undefined,
   }).data;
 }
 
