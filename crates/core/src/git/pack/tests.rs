@@ -1,6 +1,11 @@
 use super::*;
 use std::fs;
 
+use git2::ObjectType;
+use sha1::Sha1;
+
+const SUBMODULE: i32 = 0o160000;
+
 const ALL: u64 = u64::MAX;
 
 fn repository(dir: &Path) -> Repository {
@@ -135,7 +140,7 @@ fn receive(cwd: &Path, dir: &Path, data: &[u8], pack: &Pack, base: Option<&str>)
     for piece in data.chunks(7000) {
         partial.append(piece).unwrap();
     }
-    check(cwd, Some(&partial), Expected { tip: &pack.tip, size: pack.size, sha256: &pack.sha256, base })?.store()
+    check(cwd, Some(&partial), Expected { tip: &pack.tip, size: pack.size, sha256: &pack.sha256, base, limit: ALL })?.store()
 }
 
 /// O mesmo anúncio para outros bytes: só o resumo muda.
@@ -361,4 +366,347 @@ fn a_entrega_leva_o_que_esta_solto_e_recusa_a_branch_deixada_para_tras() {
     inside.set_head_detached(Oid::from_str(&wt.base).unwrap()).unwrap();
     inside.checkout_head(Some(git2::build::CheckoutBuilder::new().force())).unwrap();
     assert!(matches!(deliver(&wt, "trabalho"), Err(GitError::Conflict(why)) if why.contains("saiu da branch")));
+}
+
+/// Nada da pasta está aberto nem mapeado: é o que o Windows exige para apagá-la.
+#[cfg(target_os = "linux")]
+pub(super) fn closed(folder: &Path) {
+    if std::thread::panicking() {
+        return;
+    }
+    let maps = fs::read_to_string("/proc/self/maps").unwrap();
+    let open = fs::read_dir("/proc/self/fd").unwrap().flatten().filter_map(|fd| fs::read_link(fd.path()).ok()).any(|file| file.starts_with(folder));
+    assert!(!open && !maps.contains(folder.to_str().unwrap()), "o pacote ainda está aberto quando a pasta é apagada");
+}
+
+#[test]
+fn a_pasta_que_sobrou_sai_na_proxima_troca() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["tmp_objdir-av-velha/pack", "tmp_objdir-do-git", "pack"] {
+        fs::create_dir_all(dir.path().join(name)).unwrap();
+    }
+    let idx = dir.path().join("tmp_objdir-av-velha/pack/pack-1.idx");
+    fs::write(&idx, "x").unwrap();
+    let mut locked = idx.metadata().unwrap().permissions();
+    locked.set_readonly(true);
+    fs::set_permissions(&idx, locked).unwrap();
+    let left = || {
+        let mut names: Vec<_> = fs::read_dir(dir.path()).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
+    };
+    sweep(dir.path(), STALE);
+    assert_eq!(left().len(), 3, "a de agora pode estar em uso");
+    sweep(dir.path(), Duration::ZERO);
+    assert_eq!(left(), ["pack", "tmp_objdir-do-git"]);
+}
+
+fn zlib(data: &[u8]) -> Vec<u8> {
+    let mut out = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    out.write_all(data).unwrap();
+    out.finish().unwrap()
+}
+
+/// Um objeto num pacote, com o tipo e o tamanho que se quiser. `base` vem antes do conteúdo, num delta.
+fn entry(code: u8, size: u64, base: &[u8], data: &[u8]) -> Vec<u8> {
+    let (mut header, mut left) = (vec![code << 4 | (size & 15) as u8], size >> 4);
+    while left > 0 {
+        *header.last_mut().unwrap() |= 0x80;
+        header.push((left & 0x7f) as u8);
+        left >>= 7;
+    }
+    [&header, base, &zlib(data)].concat()
+}
+
+fn blob(data: &[u8]) -> Vec<u8> {
+    entry(3, data.len() as u64, b"", data)
+}
+
+fn sealed(mut data: Vec<u8>) -> Vec<u8> {
+    let trailer = Sha1::digest(&data);
+    data.extend_from_slice(&trailer);
+    data
+}
+
+fn packed(count: u32, entries: &[Vec<u8>]) -> Vec<u8> {
+    sealed([b"PACK".as_slice(), &2u32.to_be_bytes(), &count.to_be_bytes(), &entries.concat()].concat())
+}
+
+fn inspected(data: &[u8], limits: &Limits) -> Result<Arrived, GitError> {
+    let mut file = NamedTempFile::new().unwrap();
+    file.write_all(data).unwrap();
+    wire::inspect(file.reopen().unwrap(), data.len() as u64, limits)
+}
+
+fn refused(data: &[u8], limits: &Limits) -> String {
+    why(inspected(data, limits).map(drop))
+}
+
+/// Os dois pacotes que derrubavam quem os recebia: a libgit2 resolvia os deltas antes de qualquer conferência.
+#[test]
+fn pacote_com_delta_e_recusado_sem_ser_resolvido() {
+    let two = Two::new();
+    let any = two.pack(&two.tip, &[&two.first]);
+    let refuse = |data: &[u8]| why(receive(&two.b(), &two.temporary(), data, &announced(&any, data), None));
+    // O resultado do delta é a própria base: um laço sem fim.
+    let text = b"um texto qualquer";
+    let base = Oid::hash_object(ObjectType::Blob, text).unwrap();
+    let same = [text.len() as u8, text.len() as u8, 0x90, text.len() as u8];
+    let looped = packed(2, &[blob(text), entry(7, 4, base.as_bytes(), &same)]);
+    assert!(refuse(&looped).contains("delta"));
+    // Dez mil cópias de 64 KB, em menos de 1 KB.
+    let zeros = vec![0; 65536];
+    let base = Oid::hash_object(ObjectType::Blob, &zeros).unwrap();
+    let copies = [&[0x80, 0x80, 0x04, 0x80, 0x80, 0xc0, 0xb8, 0x02][..], &vec![0x80; 10_000]].concat();
+    for (code, from) in [(7, base.as_bytes().to_vec()), (6, vec![blob(&zeros).len() as u8])] {
+        let bomb = packed(2, &[blob(&zeros), entry(code, copies.len() as u64, &from, &copies)]);
+        assert!(bomb.len() < 1024 && refuse(&bomb).contains("delta"));
+    }
+    two.clean(&two.tip);
+}
+
+#[test]
+fn o_formato_do_pacote_e_conferido_antes_da_libgit2() {
+    let limits = Limits::of(1024 * 1024);
+    let good = packed(3, &[blob(b""), blob(b"um"), entry(4, 2, b"", b"um")]);
+    assert_eq!(inspected(&good, &limits).unwrap().objects.len(), 3, "o tipo faz parte do id");
+    assert!(inspected(&packed(0, &[]), &limits).unwrap().objects.is_empty());
+
+    for code in [0, 5] {
+        assert!(refused(&packed(1, &[entry(code, 2, b"", b"um")]), &limits).contains("desconhecido"));
+    }
+    assert!(refused(&packed(2, &[blob(b"um"), blob(b"um")]), &limits).contains("repetido"));
+    for size in [0, 1, 3, 900_000] {
+        assert!(refused(&packed(1, &[entry(3, size, b"", b"um")]), &limits).contains("tamanho anunciado"), "{size}");
+    }
+    assert!(refused(&packed(1, &[entry(3, 1, b"", &vec![0; 50_000_000])]), &limits).contains("tamanho anunciado"));
+    assert!(refused(&packed(1, &[[&[0xbf; 12][..], &zlib(b"um")].concat()]), &limits).contains("não serve"), "um tamanho que não acaba");
+
+    assert!(refused(&packed(1, &[blob(b"um"), blob(b"dois")]), &limits).contains("sobram"));
+    assert!(refused(&packed(3, &[blob(b"um"), blob(b"dois"), vec![]]), &limits).contains("antes da hora"));
+    assert!(refused(&packed(u32::MAX, &[blob(b"um")]), &limits).contains("mais objetos do que cabem"));
+    let mut trailer = good.clone();
+    *trailer.last_mut().unwrap() ^= 1;
+    assert!(refused(&trailer, &limits).contains("resumo"));
+    let mut broken = blob(b"um texto");
+    broken[3] ^= 0xff;
+    assert!(refused(&packed(1, &[broken]), &limits).contains("corrompido"));
+    let version = sealed([b"PACK".as_slice(), &3u32.to_be_bytes(), &0u32.to_be_bytes()].concat());
+    for bad in [version, b"PACK".to_vec(), Vec::new(), vec![0; 40]] {
+        assert!(refused(&bad, &limits).contains("corrompido"));
+    }
+    // Todo corte é recusado, sem pânico.
+    for end in 0..good.len() {
+        refused(&good[..end], &limits);
+    }
+}
+
+#[test]
+fn o_que_expande_demais_e_recusado() {
+    const MB: usize = 1024 * 1024;
+    let limits = Limits::of(MB as u64);
+    let zeros = vec![0; 20 * MB];
+    assert!(refused(&packed(1, &[blob(&zeros[..MB + 1])]), &limits).contains("AV_REMOTE_CODE_MB"));
+    let blobs: Vec<_> = (0..5).map(|n| blob(&zeros[..MB - n])).collect();
+    assert!(inspected(&packed(4, &blobs[..4]), &limits).is_ok());
+    let over: Vec<_> = blobs.iter().cloned().chain([blob(&[0; 100])]).collect();
+    assert!(refused(&packed(6, &over), &limits).contains("descomprimido"));
+    // O que vai inteiro para a memória tem um teto só seu, também sem limite de pacote.
+    for code in [1, 2, 4] {
+        assert!(refused(&packed(1, &[entry(code, 17 * MB as u64, b"", &zeros[..17 * MB])]), &Limits::of(ALL)).contains("16 MB"));
+    }
+    let few = Limits { objects: 1, ..Limits::of(ALL) };
+    assert!(refused(&packed(2, &[blob(b"um"), blob(b"dois")]), &few).contains("objetos demais"));
+    let few = Limits { commits: 1, ..Limits::of(ALL) };
+    assert!(refused(&packed(2, &[entry(1, 1, b"", b"a"), entry(1, 1, b"", b"b")]), &few).contains("commits demais"));
+    let late = Limits { until: std::time::Instant::now() - Duration::from_secs(1), ..Limits::of(ALL) };
+    assert!(refused(&packed(1, &[blob(b"um")]), &late).contains("demoraram"));
+}
+
+/// Um commit com uma árvore escrita à mão: `(modo, nome, objeto)`.
+fn forged(repo: &Repository, entries: &[(&str, &[u8], Oid)], parents: &[Oid]) -> Oid {
+    forged_commit(repo, forged_tree(repo, entries), parents)
+}
+
+fn forged_tree(repo: &Repository, entries: &[(&str, &[u8], Oid)]) -> Oid {
+    let raw: Vec<u8> = entries.iter().flat_map(|(mode, name, id)| [mode.as_bytes(), b" ", name, b"\0", id.as_bytes()].concat()).collect();
+    repo.odb().unwrap().write(ObjectType::Tree, &raw).unwrap()
+}
+
+fn forged_commit(repo: &Repository, tree: Oid, parents: &[Oid]) -> Oid {
+    let parents: String = parents.iter().map(|id| format!("parent {id}\n")).collect();
+    let raw = format!("tree {tree}\n{parents}author T <t@example.com> 1 +0000\ncommitter T <t@example.com> 1 +0000\n\nx\n");
+    repo.odb().unwrap().write(ObjectType::Commit, raw.as_bytes()).unwrap()
+}
+
+#[test]
+fn arvore_que_o_git_nao_escreve_e_recusada() {
+    let two = Two::new();
+    let first = Oid::from_str(&two.first).unwrap();
+    let any = two.pack(&two.tip, &[&two.first]);
+    let x = two.a.blob(b"x").unwrap();
+    let folder = forged_tree(&two.a, &[("100644", b"x", x)]);
+    let refuse = |entries: &[(&str, &[u8], Oid)]| {
+        // À mão: a libgit2 nem monta um pacote com algumas destas.
+        let bad = forged(&two.a, entries, &[first]);
+        let odb = two.a.odb().unwrap();
+        let tree = two.a.find_commit(bad).unwrap().tree_id();
+        let objects: Vec<_> = [(1, bad), (2, tree), (2, folder), (3, x)]
+            .map(|(code, id)| odb.read(id).map(|object| entry(code, object.len() as u64, b"", object.data())).unwrap())
+            .to_vec();
+        let data = packed(4, &objects);
+        let told = Pack { tip: bad.to_string(), ..announced(&any, &data) };
+        let why = why(receive(&two.b(), &two.temporary(), &data, &told, None));
+        two.clean(&told.tip);
+        why
+    };
+    for name in [".git", ".GIT", ".git.", ".git ", ".git . .", ".git::$INDEX_ALLOCATION", "GIT~1", "..", ".", "a/b"] {
+        assert!(refuse(&[("100644", name.as_bytes(), x)]).contains("nome de arquivo"), "{name}");
+    }
+    for mode in ["100666", "104755", "020000", "0"] {
+        assert!(refuse(&[(mode, b"x", x)]).contains("tipo que o git não aceita"), "{mode}");
+    }
+    // Um link e uma pasta de mesmo nome, também com outro arquivo no meio.
+    assert!(refuse(&[("120000", b"a", x), ("40000", b"a", folder)]).contains("não serve"));
+    assert!(refuse(&[("120000", b"a", x), ("100644", b"a.b", x), ("40000", b"a", folder)]).contains("não serve"));
+    assert!(refuse(&[("100644", b"b", x), ("100644", b"a", x)]).contains("fora de ordem"));
+    // O objeto existe, e não é o que a árvore diz.
+    assert!(refuse(&[("40000", b"a", x)]).contains("corrompido"));
+    assert!(refuse(&[("100644", b"a", folder)]).contains("não é um arquivo"));
+    let fine = forged(&two.a, &[("100644", b".gitignore", x), ("100644", b"a", x), ("100644", b"a.b", x), ("40000", b"a0", folder)], &[first]);
+    two.carry(&fine.to_string(), &[&two.first], Some(&two.first)).unwrap();
+}
+
+#[test]
+fn arvores_que_se_repetem_nao_viram_uma_worktree_sem_fim() {
+    let two = Two::new();
+    let first = Oid::from_str(&two.first).unwrap();
+    let names: Vec<String> = (0..100).map(|n| format!("{n:03}")).collect();
+    let full = |mode: &str, id: Oid| forged_tree(&two.a, &names.iter().map(|name| (mode, name.as_bytes(), id)).collect::<Vec<_>>());
+    let send = |tree: Oid, limit: u64| {
+        let bad = forged_commit(&two.a, tree, &[first]).to_string();
+        let pack = build(&two.a(), &two.temporary(), &bad, std::slice::from_ref(&two.first), limit).unwrap();
+        assert!(pack.size < 100_000, "{}", pack.size);
+        let mut partial = Partial::new_in(&two.temporary()).unwrap();
+        partial.append(&bytes(&pack)).unwrap();
+        let why = why(check(&two.b(), Some(&partial), Expected { tip: &pack.tip, size: pack.size, sha256: &pack.sha256, base: None, limit }).map(drop));
+        two.clean(&bad);
+        why
+    };
+    let mut tree = full("100644", two.a.blob(b"x").unwrap());
+    for _ in 0..20 {
+        tree = full("40000", tree);
+    }
+    assert!(send(tree, ALL).contains("arquivos demais"));
+    // Cem mil vezes o mesmo arquivo de 1 MB.
+    let big = two.a.blob(&vec![0; 1024 * 1024]).unwrap();
+    for limit in [1024 * 1024, ALL] {
+        assert!(send(full("40000", full("100644", big)), limit).contains("espaço demais"));
+    }
+    let mut tree = forged_tree(&two.a, &[("100644", b"x", two.a.blob(b"x").unwrap())]);
+    for _ in 0..3000 {
+        tree = forged_tree(&two.a, &[("40000", b"d", tree)]);
+    }
+    let why_deep = {
+        let bad = forged_commit(&two.a, tree, &[first]).to_string();
+        why(two.carry(&bad, &[&two.first], None))
+    };
+    assert!(why_deep.contains("longo demais"), "{why_deep}");
+    let many = forged_commit(&two.a, forged_tree(&two.a, &[]), &vec![first; 1001]).to_string();
+    assert!(why(two.carry(&many, &[&two.first], None)).contains("pais demais"));
+}
+
+/// A libgit2 procura nomes repetidos numa tabela de espalhamento fixo: `Aa` e `BB` caem no mesmo lugar.
+#[test]
+fn nomes_escolhidos_para_colidir_sao_recusados() {
+    let limits = Limits::of(ALL);
+    let tree = |names: Vec<String>| {
+        let raw: Vec<u8> = names.iter().flat_map(|name| [b"100644 ", name.as_bytes(), &[0; 21]].concat()).collect();
+        packed(1, &[entry(2, raw.len() as u64, b"", &raw)])
+    };
+    let colliding = (0..1024).map(|n| (0..10).map(|bit| if n >> bit & 1 == 0 { "Aa" } else { "BB" }).collect()).collect();
+    assert!(refused(&tree(colliding), &limits).contains("travar"));
+    for usual in [|n: u32| format!("arquivo-{n:06}.txt"), |n: u32| n.to_string(), |n: u32| format!("{:08x}", n.wrapping_mul(0x9e37_79b9))] {
+        inspected(&tree((0..50_000).map(usual).collect()), &limits).unwrap();
+    }
+}
+
+#[test]
+fn o_que_expande_demais_nem_sai() {
+    let two = Two::new();
+    let zeros = vec![0; 1024 * 1024 + 1];
+    let build = |tip: &str, limit: u64| build(&two.a(), &two.temporary(), tip, std::slice::from_ref(&two.tip), limit);
+    let tip = commit(&two.a, &[("zeros.bin", &zeros, 0o100644)], "um arquivo grande");
+    assert!(why(build(&tip, 1024 * 1024).map(drop)).contains("AV_REMOTE_CODE_MB"));
+    let files: Vec<String> = (0..9).map(|n| format!("z{n}.bin")).collect();
+    let many: Vec<_> = files.iter().enumerate().map(|(n, name)| (name.as_str(), &zeros[..500_000 - n], 0o100644)).collect();
+    two.a.reset(two.a.find_commit(Oid::from_str(&two.tip).unwrap()).unwrap().as_object(), git2::ResetType::Soft, None).unwrap();
+    let tip = commit(&two.a, &many, "muitos");
+    assert!(why(build(&tip, 1024 * 1024).map(drop)).contains("descomprimido"));
+    assert_eq!(fs::read_dir(two.temporary()).unwrap().count(), 0);
+    assert!(build(&tip, 2 * 1024 * 1024).unwrap().size < 50_000);
+}
+
+#[test]
+fn todo_tipo_de_conteudo_chega_igual_e_so_o_que_falta_vai() {
+    let two = Two::new();
+    let all: Vec<u8> = (0..=255).cycle().take(70_000).collect();
+    let big = noise(3 * 1024 * 1024);
+    let side = {
+        two.a.set_head_detached(Oid::from_str(&two.first).unwrap()).unwrap();
+        commit(&two.a, &[("vazio", b"", 0o100644), ("bytes.bin", &all, 0o100644), ("link", b"LEIA.md", 0o120000)], "do lado")
+    };
+    two.a.set_head_detached(Oid::from_str(&two.tip).unwrap()).unwrap();
+    // A pasta muda de nome: o que há nela não vai de novo.
+    let moved = commit(&two.a, &[("outra/grande.bin", &noise(200_000), 0o100644), ("maior.bin", &big, 0o100755)], "mudou");
+    let find = |sha: &str| two.a.find_commit(Oid::from_str(sha).unwrap()).unwrap();
+    let who = git2::Signature::now("Teste", "teste@example.com").unwrap();
+    let (ours, theirs) = (find(&moved), find(&side));
+    let mut index = two.a.merge_trees(&find(&two.first).tree().unwrap(), &ours.tree().unwrap(), &theirs.tree().unwrap(), None).unwrap();
+    let tree = two.a.find_tree(index.write_tree_to(&two.a).unwrap()).unwrap();
+    let merge = two.a.commit(None, &who, &who, "junção", &tree, &[&ours, &theirs]).unwrap();
+    two.a.tag("v1", two.a.find_commit(merge).unwrap().as_object(), &who, "versão", false).unwrap();
+
+    let tip = merge.to_string();
+    two.carry(&two.tip, &[&two.first], Some(&two.first)).unwrap();
+    let pack = two.pack(&tip, &[&two.tip]);
+    assert!((big.len() as u64..big.len() as u64 + 50_000).contains(&pack.size), "{}", pack.size);
+    receive(&two.b(), &two.temporary(), &bytes(&pack), &pack, Some(&two.tip)).unwrap();
+    let b = Repository::open(two.b()).unwrap();
+    let got = b.find_commit(merge).unwrap();
+    assert_eq!(got.parent_ids().collect::<Vec<_>>(), [ours.id(), theirs.id()]);
+    let read = |path: &str| {
+        let entry = got.tree().unwrap().get_path(Path::new(path)).unwrap();
+        (b.find_blob(entry.id()).unwrap().content().to_vec(), entry.filemode())
+    };
+    assert!(read("maior.bin") == (big, 0o100755) && read("bytes.bin") == (all, 0o100644));
+    assert_eq!((read("vazio"), read("link")), ((Vec::new(), 0o100644), (b"LEIA.md".to_vec(), 0o120000)));
+
+    // Com a tag no pacote também: ela é um objeto como os outros.
+    let tag = two.a.find_reference("refs/tags/v1").unwrap().target().unwrap();
+    let mut partial = Partial::new_in(&two.temporary()).unwrap();
+    let raw = two.a.odb().unwrap().read(tag).unwrap().data().to_vec();
+    let data = packed(1, &[entry(4, raw.len() as u64, b"", &raw)]);
+    partial.append(&data).unwrap();
+    let told = announced(&pack, &data);
+    check(&two.b(), Some(&partial), Expected { tip: &tip, size: told.size, sha256: &told.sha256, base: Some(&two.tip), limit: ALL }).unwrap().store().unwrap();
+    assert_eq!(Repository::open(two.b()).unwrap().find_tag(tag).unwrap().target_id(), merge);
+
+    // Quem já tem tudo recebe um pacote sem nada, e o confirma.
+    let none = two.pack(&two.tip, &[&tip]);
+    assert_eq!(none.size, 32);
+    receive(&two.b(), &two.temporary(), &bytes(&none), &none, Some(&two.first)).unwrap();
+}
+
+/// O git de verdade também lê o que se escreve aqui.
+#[test]
+fn o_pacote_e_um_pacote_do_git() {
+    let two = Two::new();
+    let pack = two.pack(&two.tip, &[]);
+    let (dir, data) = (tempfile::tempdir().unwrap(), bytes(&pack));
+    let mut indexer = Indexer::new(None, dir.path(), 0o644, true).unwrap();
+    indexer.write_all(&data).unwrap();
+    indexer.commit().unwrap();
+    let arrived = inspected(&data, &Limits::of(ALL)).unwrap();
+    assert_eq!((arrived.commits.len(), arrived.objects.len()), (3, 15));
 }

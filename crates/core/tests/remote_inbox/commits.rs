@@ -180,7 +180,7 @@ async fn o_trabalho_de_uma_tarefa_parada_sai_num_commit() {
         partial.append(&sides.get(task.id, pack.transfer, partial.received()).unwrap()).unwrap();
     }
     assert_eq!(refused(&sides, sides.get(task.id, pack.transfer, pack.size + 1)), code::INVALID);
-    let expected = Expected { tip: &pack.tip, size: pack.size, sha256: &pack.sha256, base: Some(&m.commits[1]) };
+    let expected = Expected { tip: &pack.tip, size: pack.size, sha256: &pack.sha256, base: Some(&m.commits[1]), limit: u64::MAX };
     pack::check(&sides.repo, Some(&partial), expected).unwrap().store().unwrap();
     let repo = git2::Repository::open(&sides.repo).unwrap();
     let tree = repo.find_commit(git2::Oid::from_str(&pack.tip).unwrap()).unwrap().tree().unwrap();
