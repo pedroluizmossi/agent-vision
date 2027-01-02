@@ -2,7 +2,7 @@
 //! há para fazer ([`Manager::code_next`]) e conta como foi ([`Manager::code_done`]), como na fila das tarefas remotas.
 //!
 //! - **A linha do passo diz tudo** ([`StepRemote`]): a fase, o commit de partida, o último que voltou e a mensagem que espera resposta. Cada fase
-//!   é gravada junto com o efeito dela, na mesma transação do banco, e os ids (da tarefa, de cada mensagem, do cancelamento) saem do
+//!   é gravada junto com o efeito dela, na mesma transação do banco, e os ids (da tarefa, de cada mensagem, de cada cancelamento) saem do
 //!   `client_ref` da linha. Repetir qualquer parte depois de uma queda não pede nada duas vezes.
 //! - **A guardadora** ([`META_HOLDER`]) é uma tarefa daqui que nasce parada, em `review` e sem sessão: só é a dona da worktree que recebe o trabalho.
 //!   Nunca passa por `submit`, então não gasta vaga nem avisa que acabou, e mensagem ou reenvio a ela são recusados. Se nada chegou a ela e o
@@ -12,6 +12,8 @@
 //! - **Só vale a resposta de um turno novo** (`StepRemote::turns`): depois de uma mensagem do motor, a resposta anterior continua na cópia até a
 //!   máquina andar.
 //! - **Acabada, a tarefa segue o caminho de uma local** ([`Manager::task_settled_locked`]): formato, correção, revisão, `retry` e saída.
+//! - **Um passo revisado não acaba com trabalho velho** ([`Manager::follow_talk_locked`]): se a pessoa pediu mais alguma coisa na conversa de lá, o
+//!   turno novo é buscado e conferido antes de a aprovação, da revisão ou da pessoa, valer.
 //! - **Cancelar** pede o cancelamento à máquina uma vez e acaba o passo na hora. Até ela confirmar, a linha fica `stopping`, e o erro da execução
 //!   diz quais faltam.
 //! - Os métodos daqui falam com o banco da fila direto: os do `Manager` chamam o gancho, que pediria de novo a trava da execução.
@@ -25,7 +27,7 @@ use crate::git;
 use crate::machines::Machine;
 use crate::manager::tasks::client_ref_key;
 use crate::model::{FailureKind, TaskWorktree, WaitReason, WorktreeState};
-use crate::remote::{CatalogPreset, RemoteAction, RemoteDelivery, RemotePermission, RemoteSpec, SharedProject};
+use crate::remote::{CatalogPreset, RemoteAction, RemoteDelivery, RemotePermission, RemoteSpec, RemoteTask, SharedProject};
 use crate::store::{RemoteActed, RemoteSource};
 use crate::workflows::run::{StepRemote, StepRemotePhase};
 use crate::workflows::{AgentStep, ReviewPhase, Step};
@@ -75,7 +77,7 @@ pub enum CodeOutcome {
 pub type RemoteNews = Arc<dyn Fn(&[Uuid]) + Send + Sync>;
 
 /// Chave de `meta` da tarefa que só guarda o trabalho de um passo feito em outra máquina.
-const META_HOLDER: &str = "workflow-run.remote";
+pub(super) const META_HOLDER: &str = "workflow-run.remote";
 /// O que separa o erro da execução da lista de passos sem confirmação.
 const UNCONFIRMED: &str = "; falta a outra máquina confirmar o cancelamento de ";
 const NOT_STOPPED: &str = "a máquina ainda não confirmou o cancelamento";
@@ -111,6 +113,16 @@ enum Now {
     /// A mensagem do motor não chegou à tarefa.
     NotSent(String),
     Fail(Outcome),
+}
+
+/// Há algo para a máquina receber que abre um turno.
+pub(super) fn talk_pending(copy: &RemoteTask) -> bool {
+    copy.pending.iter().any(|p| p.error.is_none() && matches!(p.action, RemoteAction::Message { .. } | RemoteAction::Answer { .. }))
+}
+
+/// O agent de lá trabalha, ou vai trabalhar, no que lhe pediram.
+pub(super) fn talks(copy: &RemoteTask) -> bool {
+    talk_pending(copy) || copy.task.as_ref().is_some_and(|task| !task.status.is_settled() || !task.queue.is_empty())
 }
 
 /// O id que sai sempre igual do mesmo texto.
@@ -303,7 +315,7 @@ impl Manager {
             Ok(asked) => asked,
             Err(e) => return self.done(active, run.id, row, Outcome::Failed(e)),
         };
-        if !self.hold_folder(active, &row, &folder, true)? {
+        if !self.hold_folder(active, &mut row, &folder, true)? {
             return Ok(Ready::Busy);
         }
         row.worktrees.clear();
@@ -558,6 +570,19 @@ impl Manager {
 
     fn code_done_locked(&self, source: RemoteSource, key: &CodeKey, outcome: CodeOutcome) -> Result<Vec<Uuid>> {
         let Ok(detail) = self.workflow_run(key.run) else { return Ok(Vec::new()) };
+        let fetches = |row: &WorkflowStepRun| {
+            (row.round, row.attempt) == (key.round, key.attempt) && row.remote.as_ref().is_some_and(|r| r.machine == source.machine && r.later.as_ref().is_some_and(|l| l.tip.is_none()))
+        };
+        if let Some(row) = self.rows(key.run)?.remove(&key.step).filter(fetches) {
+            if !self.code_source(source)? || !self.later_done_locked(row, outcome)? || detail.run.status.is_finished() {
+                return Ok(Vec::new());
+            }
+            // Um passo pode estar esperando este trabalho.
+            return match self.active(&detail.run) {
+                Ok(active) => self.advance_locked(&active, key.run),
+                Err(reason) => self.finish_run_locked(key.run, WorkflowRunStatus::Failed, &reason),
+            };
+        }
         if detail.run.status.is_finished() || !self.code_source(source)? {
             return Ok(Vec::new());
         }
@@ -603,7 +628,10 @@ impl Manager {
                 Ok(Vec::new())
             }
             (StepRemotePhase::Receiving, CodeOutcome::Received { tip }) => {
-                if let Err(e) = self.land(&row, &remote, &tip) {
+                let mut remote = remote.clone();
+                let landed = self.land(&row, &mut remote, &tip);
+                row.remote = Some(remote.clone());
+                if let Err(e) = landed {
                     let why = Outcome::Failed(format!("o trabalho feito na máquina `{name}` não entrou na worktree daqui: {e}"));
                     return self.remote_failed_locked(&active, key.run, row, why, true);
                 }
@@ -626,7 +654,7 @@ impl Manager {
     }
 
     /// Leva a worktree do passo até o que voltou.
-    fn land(&self, row: &WorkflowStepRun, remote: &StepRemote, tip: &str) -> Result<()> {
+    fn land(&self, row: &WorkflowStepRun, remote: &mut StepRemote, tip: &str) -> Result<()> {
         if !git::is_full_sha(tip) {
             return Err(invalid("a resposta não traz um commit"));
         }
@@ -634,23 +662,9 @@ impl Manager {
         let _claim = self.inner.claims.lock(owner);
         let task = self.get_task(owner)?;
         let wt = task.worktree.as_ref().filter(|wt| wt.state == WorktreeState::Active).ok_or_else(|| invalid("ela já foi encerrada"))?;
+        self.set_review_aside(wt, remote)?;
         git::advance(wt, &remote.base, remote.tip.as_deref(), tip)?;
-        // A que voltou igual ao projeto não tem o que revisar, como numa tarefa local.
-        if task.meta.contains_key(META_HOLDER) {
-            let unchanged = wt.base == tip;
-            let updated = off_runtime(|| {
-                self.inner.store.update_task(owner, |task| {
-                    let Some(wt) = task.worktree.as_mut().filter(|wt| wt.unchanged != unchanged) else { return false };
-                    wt.unchanged = unchanged;
-                    task.status = task.settled_as(TaskStatus::Review);
-                    true
-                })
-            })?;
-            if let Some((task, true)) = updated {
-                self.publish(BusMessage::TaskUpdated(task));
-            }
-        }
-        Ok(())
+        self.holder_moved(owner, tip)
     }
 
     // -------------------------------------------------------------------- o andamento
@@ -716,8 +730,11 @@ impl Manager {
                 None => return Ok(Now::NotSent("a mensagem foi retirada da fila".into())),
             }
         }
-        // A resposta de antes da mensagem continua na cópia até a máquina andar.
-        let Some(task) = copy.task.filter(|task| task.turns > remote.turns) else { return Ok(wait(None)) };
+        // A resposta de antes da mensagem continua na cópia até a máquina andar. Sem mensagem nenhuma a caminho, a que a linha esperava
+        // ([`Manager::follow_talk_locked`]) foi dispensada ou recusada, e o que a máquina tem é o que já se leu.
+        let resting = remote.message.is_none() && remote.turns > 0 && !talk_pending(&copy);
+        let seen = |task: &Task| task.turns > remote.turns || (resting && task.turns == remote.turns && task.status.is_settled());
+        let Some(task) = copy.task.filter(seen) else { return Ok(wait(None)) };
         let open_question = task.questions.iter().any(|q| q.is_open());
         if !task.status.is_settled() {
             if task.waiting == Some(WaitReason::Permission) || (open_question && task.status != TaskStatus::Running) {
@@ -744,6 +761,40 @@ impl Manager {
             return Ok(Now::Person(None));
         }
         Ok(if self.brings_code(active, row) { Now::Fetch(task.turns) } else { Now::Settle(Box::new(task)) })
+    }
+
+    /// A conversa de lá andou depois do turno que o passo leu, ou ainda vai andar: o que está aqui já não é o trabalho de quem fez. O passo volta
+    /// a esperar a máquina, traz o turno novo e o confere como o primeiro, sem gastar uma correção. `None`: nada mudou, e o passo pode acabar.
+    ///
+    /// Chame antes de concluir um passo revisado, ou de pedir uma correção a ele, com `row` como ela ficaria.
+    pub(super) fn follow_talk_locked(&self, active: &Active, run: Uuid, row: &WorkflowStepRun) -> Result<Option<Vec<Uuid>>> {
+        let Some(remote) = &row.remote else { return Ok(None) };
+        if remote.phase == StepRemotePhase::Done {
+            let Some(id) = remote.task.filter(|_| !remote.stopping) else { return Ok(None) };
+            let Some(copy) = off_runtime(|| self.inner.store.remote_task(id))? else { return Ok(None) };
+            // Da máquina removida nada mais vem.
+            if self.machine(remote.machine)?.is_none() {
+                return Ok(None);
+            }
+            let news = copy.task.as_ref().filter(|task| task.turns > remote.turns);
+            // Com a pergunta aberta, o turno que já falhou está à vista de quem decide.
+            let worth = news.is_some_and(|task| row.ask.is_none() || task.status.succeeded());
+            if !worth && !talks(&copy) {
+                return Ok(None);
+            }
+        }
+        let mut row = row.clone();
+        if row.ask.take().is_some() {
+            // Se o turno novo falhar, a decisão volta à pessoa.
+            row.review.get_or_insert_default().phase = ReviewPhase::Fixing;
+        }
+        if let Some(remote) = row.remote.as_mut().filter(|remote| remote.phase == StepRemotePhase::Done) {
+            (remote.phase, remote.message, remote.waiting, remote.since) = (StepRemotePhase::Running, None, None, None);
+        }
+        self.save_step(&row)?;
+        self.arm_remote_sweep();
+        tracing::info!(run = %run, step = %row.step, "a conversa na outra máquina andou: o passo busca o trabalho novo antes de acabar");
+        Ok(Some(self.remote_step_locked(active, run, row, false)?))
     }
 
     fn step_agent<'a>(&self, active: &'a Active, row: &WorkflowStepRun) -> Option<&'a AgentStep> {
@@ -824,6 +875,10 @@ impl Manager {
             return Ok(Vec::new());
         }
         self.save_step(&now)?;
+        let since = |row: &WorkflowStepRun| row.remote.as_ref().and_then(|r| r.since);
+        if since(&now) != since(&row) {
+            self.arm_step_timeout(active, &now);
+        }
         if row.question.is_some() {
             self.question_answered(active, run)?;
         }
@@ -933,9 +988,9 @@ impl Manager {
 
     // ------------------------------------------------------------------- o cancelamento
 
-    /// Pede à máquina que pare a tarefa do passo, uma vez, e diz na linha se ela já confirmou. Repetir só confere.
+    /// Pede à máquina que pare a tarefa do passo, uma vez por turno, e diz na linha se ela já confirmou. Repetir só confere.
     fn stop_remote(&self, row: &mut WorkflowStepRun) {
-        let action = derived(&format!("{}:cancel", row_client_ref(row.run, row)));
+        let client_ref = row_client_ref(row.run, row);
         let Some(remote) = &mut row.remote else { return };
         let store = &self.inner.store;
         (remote.stopping, remote.waiting) = (false, None);
@@ -961,6 +1016,9 @@ impl Manager {
             if let Some(asked) = asked {
                 return Ok(Some(asked.error.clone().unwrap_or_else(|| NOT_STOPPED.into())));
             }
+            // Um cancelamento já feito não vale para o que foi pedido depois dele, pelo motor ou pela pessoa.
+            let turns = copy.task.as_ref().map_or(0, |task| task.turns);
+            let action = derived(&format!("{client_ref}:cancel:{}:{turns}", remote.messages));
             Ok(match off_runtime(|| store.remote_act(id, action, &RemoteAction::Cancel, Utc::now()))? {
                 // O pedido nem tinha saído.
                 Ok(RemoteActed::Done) if copy.delivery == RemoteDelivery::Waiting => {
@@ -1026,9 +1084,14 @@ impl Manager {
     pub(in crate::manager) fn remote_changed(&self, ids: &[Uuid]) {
         let mut runs = Vec::new();
         for id in ids {
-            match off_runtime(|| self.inner.store.step_of_remote(*id)) {
-                Ok(Some((run, _))) if !runs.contains(&run) => runs.push(run),
-                Ok(_) => {}
+            // A execução que a pediu e a última que reaproveitou o passo.
+            let found = off_runtime(|| {
+                let asked = self.inner.store.step_of_remote(*id)?.map(|(run, _)| run);
+                let last = if asked.is_some() { self.inner.store.rows_of_remote(*id)?.first().map(|row| row.run) } else { None };
+                anyhow::Ok(asked.into_iter().chain(last))
+            });
+            match found {
+                Ok(found) => found.for_each(|run| if !runs.contains(&run) { runs.push(run) }),
                 Err(e) => tracing::warn!(task = %id, "não deu para achar o passo da tarefa remota: {e:#}"),
             }
         }
@@ -1057,7 +1120,7 @@ impl Manager {
         *self.inner.workflows.sweep_every.lock().unwrap() = every;
     }
 
-    fn check_remote_run(&self, run: Uuid) {
+    pub(super) fn check_remote_run(&self, run: Uuid) {
         let live = {
             let _claim = self.inner.claims.lock(run);
             self.check_remote_locked(run).unwrap_or_else(|e| {
@@ -1070,6 +1133,7 @@ impl Manager {
 
     fn check_remote_locked(&self, run: Uuid) -> Result<Vec<Uuid>> {
         let mut live = Vec::new();
+        let mut moved = false;
         let keys: Vec<String> = off_runtime(|| self.inner.store.workflow_steps(run))?.into_iter().filter(|r| r.remote.is_some()).map(|r| r.step).collect();
         for key in keys {
             let Some(row) = self.rows(run)?.remove(&key) else { continue };
@@ -1086,6 +1150,10 @@ impl Manager {
                 }
                 continue;
             }
+            if row.status == WorkflowStepStatus::Succeeded {
+                moved |= self.check_later_locked(row)?;
+                continue;
+            }
             let stopping = row.remote.as_ref().is_some_and(|r| r.stopping);
             if stopping || self.runs_alone(&row)? {
                 let mut now = row.clone();
@@ -1094,6 +1162,10 @@ impl Manager {
                     self.save_step(&now)?;
                 }
             }
+        }
+        let current = self.workflow_run(run)?.run;
+        if moved && !current.status.is_finished() && let Ok(active) = self.active(&current) {
+            live.extend(self.advance_locked(&active, run)?);
         }
         if let Some(finished) = self.note_unconfirmed(run)? {
             self.run_changed(finished.id, None);
@@ -1108,6 +1180,34 @@ impl Manager {
         let Some(id) = row.remote.as_ref().filter(|r| bad && r.turns == 0).and_then(|r| r.task) else { return Ok(false) };
         let copy = off_runtime(|| self.inner.store.remote_task(id))?.filter(|copy| copy.delivery == RemoteDelivery::Accepted && !copy.detached);
         Ok(copy.and_then(|copy| copy.task).is_some_and(|task| task.turns <= 1 && !task.status.is_settled()))
+    }
+
+    /// No prazo do passo, pergunta à máquina se ele ainda roda. Só ela sabe ([`Manager::remote_now`]), e sem a pergunta a resposta viria na consulta de
+    /// rotina, dezenas de segundos depois. Com ela fora do ar, vale a varredura.
+    pub(super) fn arm_step_timeout(&self, active: &Active, row: &WorkflowStepRun) {
+        let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
+        let Some((remote, id, since)) = row.remote.as_ref().and_then(|r| Some((r, r.task?, r.since?))) else { return };
+        let Some(limit) = self.step_agent(active, row).and_then(|agent| agent.timeout_secs) else { return };
+        let (run, machine) = (row.run, remote.machine);
+        // Um pouco depois: a confirmação precisa passar do prazo.
+        let at = since + chrono::Duration::seconds(limit.min(MAX_TASK_TIMEOUT) as i64) + chrono::Duration::milliseconds(50);
+        let wait = (at - Utc::now()).to_std().unwrap_or_default();
+        let mgr = std::sync::Arc::downgrade(&self.inner);
+        handle.spawn(async move {
+            tokio::time::sleep(wait).await;
+            let Some(inner) = mgr.upgrade() else { return };
+            let mgr = Manager { inner };
+            mgr.inner.workflows.overdue.lock().unwrap().insert(run, machine);
+            let _ = tokio::task::spawn_blocking(move || mgr.remote_news(&[id])).await;
+        });
+    }
+
+    /// A máquina contou como estão as tarefas dela: os passos que esperavam isso no prazo são conferidos já. Sem trava na mão.
+    pub(in crate::manager) fn check_overdue(&self, machine: Uuid) {
+        let runs: Vec<Uuid> = self.inner.workflows.overdue.lock().unwrap().extract_if(|_, at| *at == machine).map(|(run, _)| run).collect();
+        for run in runs {
+            self.check_remote_run(run);
+        }
     }
 
     /// O relógio da varredura: um só, enquanto houver passo em outra máquina. Fraco, como o do `retry`.

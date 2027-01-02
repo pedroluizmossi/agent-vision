@@ -227,6 +227,8 @@ impl Manager {
                         "output": step.output.as_deref().map(|output| cuts::clip(output, MAX_STEP_CHARS)),
                         // O que espera a pessoa: a confirmação se responde na execução, e a pergunta, na conversa da tarefa.
                         "confirm": step.ask.as_ref().map(|ask| cuts::clip(&ask.message, MAX_STEP_CHARS)), "question_in": step.question,
+                        "machine": step.remote.as_ref().map(|remote| &remote.machine_name), "phase": step.remote.as_ref().map(|remote| remote.phase),
+                        "waiting": step.waits_for(),
                     })
                 })
                 .collect();

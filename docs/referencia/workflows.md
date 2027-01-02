@@ -188,13 +188,27 @@ steps:
 Antes de começar, a execução confere no último catálogo de cada máquina que o projeto está liberado e tem git, com `talk`, `code` e, se o
 passo escreve, acesso completo. O `agent`, o `model` e o `preset` precisam existir lá: `preset` é o da máquina, e `level` é resolvido com os
 [níveis](../guias/niveis-de-modelo.md) daqui. A máquina pode estar desligada: o passo espera por ela, e o `limits.max_duration` continua
-correndo. O `timeout` do passo só conta o tempo em que a máquina confirmou que o agent trabalhava.
+correndo. O `timeout` do passo só conta o tempo em que a máquina confirmou que o agent trabalhava. No fim dele, o daemon pergunta a ela na
+hora.
+
+Sem `worktree`, o passo que escreve em outra máquina continua na worktree do anterior, como os outros. Ele ganha uma própria, que nasce com o
+trabalho de quem ele depende, quando:
+
+- outro passo que escreve parte do mesmo trabalho, e nenhum dos dois depende do outro. Assim os dois rodam ao mesmo tempo. Vale para dois em
+  outras máquinas e para um de outra com um daqui, e o daqui continua na do anterior;
+- ele é um `for_each` com `parallel` maior que 1: cada item ganha a dele;
+- nenhum trabalho isolado chega a ele.
+
+O passo que junta os dois diz onde roda, com `worktree: true`. Quando ainda assim um passo precisa esperar a worktree que outro usa, a linha dele
+diz qual.
 
 O código vai e volta em commits, com o mesmo SHA ([como a worktree funciona](../conceitos/worktrees.md#passos-em-outra-máquina)). O passo só
 acaba quando o trabalho está aqui. Se um passo só de leitura sai da pasta do projeto com mudanças sem commit, a linha dele avisa. Não vão junto as mudanças sem commit do projeto, os arquivos ignorados pelo git, as `skills` nem os anexos
 do pedido. Um passo que escreve não aceita `worktree: false`.
 
 A revisão do `review` roda neste computador, sobre os commits que chegaram. O pedido de correção volta à mesma conversa na máquina.
+Se você pedir algo nessa conversa antes de o passo acabar, ele busca o resultado e o revisa de novo, também quando o agent ainda está
+trabalhando na hora em que a revisão ou você aprova. Se esse turno falhar durante a revisão, o passo falha, como num passo daqui.
 
 | O que aconteceu | O que o passo faz |
 | --- | --- |
@@ -202,9 +216,15 @@ A revisão do `review` roda neste computador, sobre os commits que chegaram. O p
 | O agent pergunta ou pede uma confirmação | espera você, com o prazo da execução parado |
 | O pedido saiu e ficou sem resposta (`unsure`) | espera você decidir na tarefa remota. Se você reenviar, o passo segue a tarefa nova |
 | A máquina recusou o pedido ou o código, ou foi removida | falha com o motivo |
+| A revisão deixou arquivos soltos na worktree daqui | eles vão para um commit à parte, que o aviso do passo cita, e a correção entra |
+| Você mudou, na worktree daqui, um arquivo que a correção também muda | pergunta a você, com a pasta e os arquivos. Nada seu é trocado |
 | Você cancelou a execução | pede o cancelamento à máquina. Até ela confirmar, o erro da execução diz quais passos faltam |
 
-O que você pedir na conversa da máquina depois que o passo acabou não volta para a execução.
+O que você pede na conversa da máquina depois que o passo acabou também vem para a worktree daqui, quando o agent termina. O passo continua
+como acabou, e a execução não reabre. É assim que se acerta um conflito entre duas máquinas: peça o acerto na conversa de um dos passos e
+retome a execução, que espera esse trabalho chegar antes de juntar. Enquanto ele não chega, mesclar ou publicar a worktree é recusado.
+
+Nada é trazido se a worktree daqui já foi encerrada ou se tem commits ou mudanças feitos aqui. O passo avisa que aquilo não voltou.
 
 ### Itens que esperam outros
 

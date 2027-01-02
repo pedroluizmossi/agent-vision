@@ -222,6 +222,7 @@ function StepRow({ step, name, now, open = false, confirm = false, list, spent }
         )}
       </div>
       {remote && <RemoteStep step={step} remote={remote} name={name} there={there} />}
+      {step.waiting && (step.status === "pending" || step.status === "running") && <p className="text-muted-fg text-xs wrap-anywhere">{t("workflows.remote.waiting", { reason: step.waiting })}</p>}
       {question && step.status === "running" && (
         <p className="text-waiting flex flex-wrap items-center gap-x-2 text-xs">
           {t("workflows.question")}

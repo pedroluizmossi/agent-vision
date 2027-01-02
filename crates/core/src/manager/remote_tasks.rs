@@ -196,6 +196,7 @@ impl Manager {
         let changes = self.inner.store.remote_synced(source, page, Utc::now())?;
         if let Some(changes) = &changes {
             self.remote_changed(&changes.all());
+            self.check_overdue(source.machine);
         }
         Ok(changes)
     }

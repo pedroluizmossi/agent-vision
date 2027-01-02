@@ -1275,7 +1275,14 @@ pub(crate) fn advance(wt: &TaskWorktree, base: &str, known: Option<&str>, tip: &
             }
             let done = move_branch(&repo, head.name()?, ours.id(), to, "agent-vision: trabalho de outra máquina", || {
                 checkout(&repo, &ours.tree()?, &target.tree()?)?
-                    .map_err(|what| GitError::Conflict(format!("a worktree daqui tem mudanças locais no lugar do que voltou ({what})")))
+                    .map_err(|what| {
+                        let files = loose_in_the_way(&repo, &ours, &target).ok().filter(|files| !files.is_empty());
+                        GitError::Conflict(format!(
+                            "a worktree daqui ({}) tem mudanças locais no lugar do que voltou: {}. Guarde-as noutro lugar ou desfaça-as, e mande refazer",
+                            wt.path,
+                            files.map_or(what, |files| listed(&files))
+                        ))
+                    })
             })?;
             if done {
                 return Ok(());
@@ -1284,6 +1291,92 @@ pub(crate) fn advance(wt: &TaskWorktree, base: &str, known: Option<&str>, tip: &
         }
         Err(moved())
     })
+}
+
+/// Os arquivos soltos na pasta de `repo` que mudam entre os dois commits.
+fn loose_in_the_way(repo: &Repository, ours: &git2::Commit<'_>, target: &git2::Commit<'_>) -> Result<Vec<String>, GitError> {
+    let mut options = status_options();
+    options.include_untracked(true).recurse_untracked_dirs(true).include_ignored(true).recurse_ignored_dirs(true).no_refresh(true);
+    let statuses = repo.statuses(Some(&mut options))?;
+    let loose: HashSet<Vec<u8>> = statuses.iter().filter(|entry| !entry.status().is_empty()).map(|entry| entry.path_bytes().to_vec()).collect();
+    let diff = repo.diff_tree_to_tree(Some(&ours.tree()?), Some(&target.tree()?), None)?;
+    let paths = diff.deltas().filter_map(|delta| delta.new_file().path_bytes().or(delta.old_file().path_bytes()));
+    Ok(paths.filter(|path| loose.contains(*path)).map(|path| String::from_utf8_lossy(path).into_owned()).collect())
+}
+
+/// Os primeiros nomes de uma lista de arquivos, para uma mensagem.
+fn listed(files: &[String]) -> String {
+    const SHOWN: usize = 5;
+    let shown = files.iter().take(SHOWN).map(String::as_str).collect::<Vec<_>>().join(", ");
+    if files.len() > SHOWN { format!("{shown} e mais {}", files.len() - SHOWN) } else { shown }
+}
+
+/// O que saiu de uma worktree e ficou guardado num commit ([`set_aside`]).
+pub(crate) struct Aside {
+    pub(crate) commit: String,
+    /// Os arquivos, para uma mensagem.
+    pub(crate) files: String,
+}
+
+/// Tira da worktree o que está solto nela, se ela ainda está como em `expected` ([`snapshot`]). Antes, tudo vai para um commit em
+/// `refs/agent-vision/revisao/`, que não vence como as entregas. `None`: a pasta mudou, ou não há nada que dê para guardar inteiro.
+pub(crate) fn set_aside(wt: &TaskWorktree, expected: &str, message: &str) -> Result<Option<Aside>, GitError> {
+    with_writer(Path::new(&wt.path), || {
+        if snapshot(&wt.path)? != expected {
+            return Ok(None);
+        }
+        let kept = write_commit(&include::open(&wt.path)?, message, Some(expected), None)?;
+        // Aberto de novo: o índice do outro ficou com tudo em memória.
+        let repo = Repository::open(&wt.path)?;
+        let (head, kept) = (head_commit(&repo)?, repo.find_commit(kept)?);
+        if kept.id() == head.id() {
+            return Ok(None);
+        }
+        let root = repo.workdir().ok_or_else(|| GitError::Invalid("a worktree não tem uma pasta".into()))?.to_path_buf();
+        let diff = repo.diff_tree_to_tree(Some(&head.tree()?), Some(&kept.tree()?), None)?;
+        let (mut files, mut added, mut changed) = (Vec::new(), Vec::new(), Vec::new());
+        for delta in diff.deltas() {
+            // Do submódulo, o commit só guarda a referência.
+            if [delta.old_file().mode(), delta.new_file().mode()].contains(&git2::FileMode::Commit) {
+                return Ok(None);
+            }
+            let Some(path) = delta.new_file().path().or(delta.old_file().path()) else { return Ok(None) };
+            files.push(crate::paths::to_slash(path));
+            if delta.status() == Delta::Added { added.push(path.to_path_buf()) } else { changed.push(path.to_path_buf()) }
+        }
+        let name = format!("{}revisao/{}", pack::REFS, kept.id());
+        repo.reference(&name, kept.id(), true, "agent-vision: o que a revisão deixou solto")?;
+        let mut index = repo.index()?;
+        if index.has_conflicts() || index.write_tree()? != head.tree_id() {
+            index.read_tree(&head.tree()?)?;
+            index.write()?;
+        }
+        for path in added {
+            std::fs::remove_file(root.join(&path)).map_err(anyhow::Error::from)?;
+            // As pastas que só existiam por ele.
+            for dir in path.ancestors().skip(1).take_while(|dir| !dir.as_os_str().is_empty()) {
+                if std::fs::remove_dir(root.join(dir)).is_err() {
+                    break;
+                }
+            }
+        }
+        if !changed.is_empty() {
+            let mut options = CheckoutBuilder::new();
+            options.force().disable_pathspec_match(true);
+            for path in changed {
+                options.path(path)?;
+            }
+            repo.checkout_tree(head.as_object(), Some(&mut options))?;
+        }
+        Ok(Some(Aside { commit: kept.id().to_string(), files: listed(&files) }))
+    })
+}
+
+/// O commit `new` é `old` ou continua a partir dele.
+pub(crate) fn follows(path: &str, old: &str, new: &str) -> Result<bool, GitError> {
+    let repo = Repository::open(path)?;
+    let (old, new) = (Oid::from_str(old)?, Oid::from_str(new)?);
+    Ok(old == new || repo.graph_descendant_of(new, old)?)
 }
 
 /// Se `into` já tem todo o trabalho de `from`: nada solto na pasta, e o último commit dela está na branch de `into`.

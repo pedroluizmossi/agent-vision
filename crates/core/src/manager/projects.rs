@@ -245,6 +245,7 @@ impl Manager {
         }
         let manager = self.clone();
         self.with_worktree(id, move |task, mut wt| {
+            manager.check_no_later(task.id).map_err(|e| git::GitError::Conflict(e.to_string()))?;
             let expected = manager.plan_merge_stamp(task).map_err(|e| git::GitError::Invalid(e.to_string()))?;
             let summary = task.spec.prompt.lines().next().unwrap_or_default().trim().to_owned();
             let summary: String = summary.chars().take(72).collect();
@@ -271,7 +272,9 @@ impl Manager {
     /// workflow que terminou, `manager/workflows/folders.rs`).
     pub(super) async fn absorb_worktree(&self, id: Uuid, into: Uuid) -> Result<Task> {
         let into = crate::store::off_runtime(|| self.get_task(into)).and_then(|task| self.worktree_of(&task))?;
+        let manager = self.clone();
         self.with_worktree(id, move |_, mut wt| {
+            manager.check_no_later(id).map_err(|e| git::GitError::Conflict(e.to_string()))?;
             let commit = git::contains_work(&into, &wt)?
                 .ok_or_else(|| git::GitError::Invalid("a worktree tem trabalho que a outra não tem".into()))?;
             git::settle_start(&mut wt);

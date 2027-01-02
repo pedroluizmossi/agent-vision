@@ -267,7 +267,9 @@ impl Manager {
 
     async fn publish_claimed(&self, task: Task, wt: TaskWorktree, held: Held, rebuild: bool, given: PullText, allowed: &Allowed) -> Result<Task> {
         let id = task.id;
+        let mgr = self.clone();
         let (task, wt, start, files, subject, held) = blocking_op(move || {
+            mgr.check_no_later(task.id)?;
             if task.pull.as_ref().is_some_and(|pull| pull.state != PublishedState::Open) {
                 return Err(conflict("o pull request desta tarefa já foi encerrado"));
             }

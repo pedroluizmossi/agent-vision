@@ -18,6 +18,9 @@ de um computador ao outro sem publicar um pull request no meio, e um passo não 
    código dos passos anteriores. O HEAD dela é o commit de partida. Quando a tarefa remota acaba, os commits chegam com o **mesmo SHA** e a worktree
    avança até eles. Junção, conflito, revisão, rodadas e a mescla pela pessoa funcionam como num passo local. Não se conversa com ela: a conversa
    está na tarefa remota. O passo só de leitura parte do commit do projeto e não traz código.
+   **Quem escreve em outra máquina não divide a worktree com quem escreve ao mesmo tempo.** Sem `worktree` no YAML, o passo ganha uma própria
+   quando outro parte do mesmo trabalho sem dependência entre os dois, ou quando os itens do laço dele são paralelos; em sequência, continua na
+   do anterior. A regra é pura (`workflows/place.rs`). O que sobra, como um passo que só lê ao lado de um que escreve, espera, e a linha diz por quê.
 3. **Quatro fases, gravadas:** `sending` (o código vai), `running`, `receiving` (o trabalho volta) e `done`. A tarefa só é pedida depois de a máquina
    confirmar o commit de partida, e o passo só conclui depois de o trabalho estar aqui. Cada fase recomeça de onde parou depois de um reinício.
 4. **A tarefa remota roda sempre numa worktree**, no commit exato. Um passo que escreve nunca usa a pasta do projeto de nenhum dos dois lados, e
@@ -37,6 +40,14 @@ de um computador ao outro sem publicar um pull request no meio, e um passo não 
    máquina confere de novo em cada pedido.
 8. **A revisão do passo roda no central**, sobre os commits que chegaram. O revisor lê exatamente o que os próximos passos vão usar, e a máquina não
    precisa ter o agent de revisão. Um pedido de mudança volta como mensagem à mesma tarefa remota, e a entrega seguinte é buscada de novo.
+   O que a pessoa pede na conversa de lá enquanto o passo está em revisão, ou espera a aprovação dela, entra antes: o passo busca o turno novo e o
+   confere de novo, sem gastar uma correção. Uma aprovação nunca vale para um trabalho que já mudou.
+   O que o revisor deixa solto na worktree daqui não trava a entrega seguinte: se a pasta estava limpa antes dele e continua como ele a deixou, o
+   solto vai para um commit em `refs/agent-vision/revisao/`, sai da pasta, e o passo avisa. Na dúvida é da pessoa: fica onde está, e a pergunta
+   diz a pasta e os arquivos.
+   **Depois de o passo acabar, a conversa de lá continua valendo.** Um turno novo que acaba bem é buscado pela mesma troca, só como continuação do
+   que já veio, sem reabrir o passo nem a execução. Quem parte daquela worktree, a retomada inclusive, e quem a mescla espera a busca. Se a worktree
+   foi encerrada ou mudou aqui, nada é buscado, e o passo avisa que aquilo não voltou.
 9. **Perguntas e confirmações** da tarefa remota aparecem na execução do central e param o prazo do passo, como as locais.
 10. **Na dúvida, o usuário decide.** O envio `unsure` segura o passo até ele resolver. Máquina removida ou pedido recusado falham o passo. Cancelar a
     execução cancela também as tarefas remotas: com a máquina fora do ar, o cancelamento espera na fila, e a execução diz qual ficou sem confirmação.

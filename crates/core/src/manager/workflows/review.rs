@@ -51,6 +51,7 @@ impl Manager {
         let mut review = row.review.take().unwrap_or_default();
         review.phase = ReviewPhase::Reviewing;
         row.review = Some(review.clone());
+        self.review_starts(&mut row);
         self.save_step(&row)?;
         if let Some(reviewer) = review.task {
             let message = format!(
@@ -170,7 +171,10 @@ impl Manager {
         };
         let (approved, form) = self.review_verdict(reviewer)?;
         // Quem reprova e ainda pergunta já disse o que falta: a execução não para na conversa dele.
-        if reviewer.asking && reviewer.status.succeeded() && approved.is_none() {
+        let asks = reviewer.asking && reviewer.status.succeeded() && approved.is_none();
+        // Enquanto a pessoa responde, ela também pode mexer na pasta.
+        self.review_ends(&mut row, !asks);
+        if asks {
             row.question = Some(reviewer.id);
             self.hold_deadline(run, &row)?;
             return Ok(Vec::new());
@@ -226,6 +230,12 @@ impl Manager {
 
     fn resolve_review_locked(&self, active: &Active, run: Uuid, step: &Step, mut row: WorkflowStepRun, verdict: Verdict) -> Result<Vec<Uuid>> {
         let Some(spec) = step.agent().and_then(|a| a.review.as_ref()) else { return Ok(Vec::new()) };
+        // A ficha é do trabalho de antes: aprovar ou mandar consertar por ela deixaria de fora o que veio depois.
+        if matches!(verdict, Verdict::Approved | Verdict::Fix(_))
+            && let Some(live) = self.follow_talk_locked(active, run, &row)?
+        {
+            return Ok(live);
+        }
         let mut review = row.review.clone().unwrap_or_default();
         let stuck = match verdict {
             Verdict::Approved if spec.confirm => {
@@ -270,8 +280,11 @@ impl Manager {
         }
     }
 
-    /// O trabalho segue: o passo acaba com a resposta guardada de quem fez.
+    /// O trabalho segue: o passo acaba com a resposta guardada de quem fez, se ela ainda é a última.
     fn reviewed_locked(&self, active: &Active, run: Uuid, row: WorkflowStepRun) -> Result<Vec<Uuid>> {
+        if let Some(live) = self.follow_talk_locked(active, run, &row)? {
+            return Ok(live);
+        }
         let done = succeeded(&row);
         self.end_reviewed_locked(active, run, row, done)
     }
@@ -334,6 +347,10 @@ impl Manager {
     /// Na subida do daemon, a linha que esperava a revisão. `false`: a revisão nem abriu, e quem fez é que diz o que vem.
     pub(super) fn reconcile_review_locked(&self, active: &Active, run: Uuid, row: &WorkflowStepRun) -> Result<Option<Vec<Uuid>>> {
         let Some(reviewer) = row.review.as_ref().filter(|r| r.phase == ReviewPhase::Reviewing).and_then(|r| r.task) else { return Ok(None) };
+        // O daemon não viu o que aconteceu na pasta enquanto esteve parado.
+        let mut row = row.clone();
+        self.review_ends(&mut row, false);
+        self.save_step(&row)?;
         let live = match off_runtime(|| self.inner.store.get_task(reviewer))? {
             None => self.reviewer_gone_locked(active, run, row.clone())?,
             Some(task) if interrupted_by_restart(&task) && task.session_id.is_some() => match self.send_message(reviewer, super::super::RESUME_MESSAGE.to_owned()) {

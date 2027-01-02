@@ -529,8 +529,10 @@ impl Validator<'_> {
                     let message = format!("`{}` e `{}` podem escrever ao mesmo tempo na mesma pasta", other.id, step.id);
                     self.push(SHARED_WRITES, &path, message);
                 }
-                // `other` leva para a worktree dele o trabalho da que `step` ainda pode estar mudando.
+                // `other` leva para a worktree dele o trabalho da que `step` ainda pode estar mudando. O que escreve em outra máquina sai
+                // antes ou espera (`Manager::hold_folder`).
                 if places[i] == Place::Own
+                    && !other.agent().is_some_and(AgentStep::writes_away)
                     && let Some(Some(copy)) = shared(j)
                     && from[i].contains(&copy)
                 {
@@ -1315,11 +1317,20 @@ mod tests {
         assert!(same[0].1.contains("`b` e `c`"), "{same:?}");
         let fork = found(&(base + &step("b", "needs: [a]") + &step("c", "needs: [a], worktree: true")));
         assert_eq!(fork, [("shared_writes", "`b` pode escrever na worktree de `a` enquanto `c` leva o trabalho dela".to_owned())]);
+        // Em outra máquina, cada um ganha a própria, e o daqui não muda a pasta debaixo dele.
+        let base = step("a", "needs: [], worktree: true");
+        let far = step("c", "needs: [a], machine: y");
+        assert_eq!(found(&(base.clone() + &step("b", "needs: [a], machine: x") + &far)), []);
+        assert_eq!(found(&(base.clone() + &step("b", "needs: [a]") + &far)), []);
+        let joined = found(&(base + &step("b", "needs: [a], machine: x") + &far + &step("d", "needs: [b, c]")));
+        assert_eq!(joined.iter().map(|d| d.0).collect::<Vec<_>>(), ["worktree_choice"], "quem junta diz onde");
         // Os itens de um laço.
         let each = |extra: &str| step("a", &format!("for_each: \"{{{{ inputs.l }}}}\", max_items: 3{extra}"));
         assert_eq!(found(&each(", parallel: 2"))[0].0, "shared_writes");
         assert_eq!(found(&each("")), []);
         assert_eq!(found(&each(", parallel: 2, worktree: true")), []);
+        let after = step("antes", "worktree: true") + &each(", parallel: 2, machine: x");
+        assert_eq!(found(&after), []);
     }
 
     #[test]
