@@ -26,6 +26,14 @@ pub mod method {
     pub const ACT: &str = "task.act";
     /// [`super::TaskParams`] → [`super::RemoteReview`].
     pub const REVIEW: &str = "task.review";
+    /// [`super::CodeHaveParams`] → [`super::CodeHave`].
+    pub const CODE_HAVE: &str = "code.have";
+    /// [`super::CodePutParams`] → [`super::CodePut`].
+    pub const CODE_PUT: &str = "code.put";
+    /// [`super::CodePackParams`] → [`super::CodePack`].
+    pub const CODE_PACK: &str = "code.pack";
+    /// [`super::CodeGetParams`] → [`super::CodeChunk`].
+    pub const CODE_GET: &str = "code.get";
 }
 
 /// O `code` de um erro da máquina.
@@ -69,6 +77,9 @@ pub enum RemotePermission {
     Worktree,
     /// Publicar o pull request, com o login do provedor que está na máquina.
     Publish,
+    /// Trocar commits do projeto com o central, para os passos de um workflow (ADR 0127). Só entram objetos e uma referência própria: nenhuma
+    /// branch muda.
+    Code,
 }
 
 /// O que a máquina liberou de um projeto para o central dela. Só quem está na máquina muda isto.
@@ -401,6 +412,79 @@ pub struct ActParams {
     pub task_id: Uuid,
     pub action_id: Uuid,
     pub action: RemoteAction,
+}
+
+/// Commits de um projeto que o central pergunta se a máquina tem, do mais novo para o mais velho.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CodeHaveParams {
+    pub project_id: Uuid,
+    /// SHAs inteiros, até [`MAX_HAVE`].
+    pub commits: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CodeHave {
+    /// Os de `commits` que existem lá, na mesma ordem. Vazio: os dois repositórios não têm nada em comum até ali.
+    pub known: Vec<String>,
+}
+
+/// Commits num pedido de [`method::CODE_HAVE`] ou [`method::CODE_PACK`].
+pub const MAX_HAVE: usize = 512;
+/// Bytes de um pedaço do pacote, antes do base64.
+pub const CODE_CHUNK: usize = 512 * 1024;
+
+/// Um pedaço do pacote que leva `tip` ao projeto. Repetir um pedaço não muda nada; o último confere e grava.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CodePutParams {
+    pub project_id: Uuid,
+    /// O mesmo em todos os pedaços do pacote.
+    pub transfer: Uuid,
+    /// O commit que o pacote entrega, com o SHA inteiro.
+    pub tip: String,
+    pub size: u64,
+    pub sha256: String,
+    pub offset: u64,
+    /// Base64.
+    pub data: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CodePut {
+    /// Quantos bytes a máquina já tem. Diferente do fim do pedaço: continue daqui.
+    pub received: u64,
+    /// O pacote foi conferido, e `tip` existe no projeto.
+    pub done: bool,
+}
+
+/// Pede o trabalho de uma tarefa parada. O que está solto na worktree vira um commit antes.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CodePackParams {
+    pub task_id: Uuid,
+    /// O que o central já tem.
+    pub have: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CodePack {
+    pub transfer: Uuid,
+    /// O último commit da tarefa.
+    pub tip: String,
+    /// Zero: o central já tem `tip`, e não há o que buscar.
+    pub size: u64,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CodeGetParams {
+    pub task_id: Uuid,
+    pub transfer: Uuid,
+    pub offset: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CodeChunk {
+    /// Base64, até [`CODE_CHUNK`] bytes.
+    pub data: String,
 }
 
 /// O que a máquina avisa sem ninguém pedir (`push` na ligação).

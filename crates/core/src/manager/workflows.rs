@@ -50,11 +50,13 @@ use uuid::Uuid;
 mod calls;
 mod folders;
 mod library;
+mod remote;
 mod review;
 
 pub(super) use folders::META_WORKTREE;
 pub(super) use review::META_REVIEW;
 pub use library::{WorkflowFile, WorkflowInfo};
+pub use remote::{CodeJob, CodeKey, CodeOutcome};
 
 use super::{INTERRUPTED_SUMMARY, Manager, ManagerError, Result, SubmitOptions};
 use crate::levels::ModelLevel;

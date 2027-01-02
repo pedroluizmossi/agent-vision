@@ -358,6 +358,50 @@ pub struct WorkflowStepRun {
     /// A saída foi reaproveitada da execução retomada (o id dela).
     #[serde(default)]
     pub resumed_from: Option<Uuid>,
+    /// O passo roda em outra máquina: `task` fica vazio, e a conversa é a de `remote.task`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub remote: Option<StepRemote>,
+}
+
+/// Em que pé está um passo que roda em outra máquina (ADR 0127).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum StepRemotePhase {
+    /// O código de que ele parte ainda vai para a máquina.
+    #[default]
+    Sending,
+    /// O pedido está com a máquina. O andamento é o da tarefa remota.
+    Running,
+    /// A tarefa acabou, e o código dela vem para cá.
+    Receiving,
+    Done,
+}
+
+/// A parte de outra máquina num passo ou num item do laço.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct StepRemote {
+    pub machine: Uuid,
+    /// Os nomes do começo do passo: continuam depois de a máquina ser removida.
+    pub machine_name: String,
+    /// O projeto na máquina.
+    pub project: Uuid,
+    pub project_name: String,
+    #[serde(default)]
+    pub phase: StepRemotePhase,
+    /// A tarefa remota ([`crate::remote::RemoteTask`]), com o id daqui. Vazio até o código chegar lá.
+    #[serde(default)]
+    pub task: Option<Uuid>,
+    /// O commit de que ela parte.
+    pub base: String,
+    /// O último commit dela que já está aqui.
+    #[serde(default)]
+    pub tip: Option<String>,
+    /// Por que a fase não andou na última tentativa. Ela é repetida.
+    #[serde(default)]
+    pub waiting: Option<String>,
 }
 
 /// Em que pé está a revisão de um passo (`review:`).
@@ -536,6 +580,7 @@ impl WorkflowStepRun {
             review: None,
             edited: false,
             resumed_from: None,
+            remote: None,
         }
     }
 

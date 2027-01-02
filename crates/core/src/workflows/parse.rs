@@ -754,7 +754,7 @@ impl Parser {
         let name = self.field_text(&f, path, "name");
         let needs = f.get("needs").and_then(|v| self.text_list(v, &join(path, "needs")));
         let kind = match kind {
-            Kind::Agent => StepKind::Agent(self.agent_step(&f, path)),
+            Kind::Agent => StepKind::Agent(Box::new(self.agent_step(&f, path))),
             Kind::Confirm => StepKind::Confirm(self.confirm_step(&f, path)),
             Kind::Reduce => StepKind::Reduce(self.reduce_step(&f, path)),
             Kind::Http => StepKind::Http(self.http_step(&f, path)),

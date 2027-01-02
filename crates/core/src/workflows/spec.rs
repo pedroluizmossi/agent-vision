@@ -214,7 +214,7 @@ impl Default for Step {
             defaults: None,
             outputs: Vec::new(),
             for_each: None,
-            kind: StepKind::Agent(AgentStep::default()),
+            kind: StepKind::Agent(Box::default()),
         }
     }
 }
@@ -516,7 +516,7 @@ pub const COMMAND_OUTPUTS: [&str; 3] = ["exit_code", "stdout", "stderr"];
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum StepKind {
     /// Uma tarefa numa CLI de agent.
-    Agent(AgentStep),
+    Agent(Box<AgentStep>),
     /// Uma pergunta à pessoa: aprovar, refazer ou rejeitar.
     Confirm(ConfirmStep),
     /// Junta saídas de outros passos sem modelo.
@@ -787,6 +787,13 @@ pub struct AgentStep {
     /// Sem o campo, continua na worktree do passo isolado anterior, se houver um só ([`super::place`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree: Option<bool>,
+    /// A máquina em que o passo roda (nome, id ou o começo dele), ou uma entrada que a diga (`{{ inputs.maquina }}`). Sem o campo ou vazio, roda
+    /// aqui ([ADR 0127]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
+    /// O projeto de lá, se o nome não é o mesmo daqui. Aceita uma entrada, como `machine`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub machine_project: Option<String>,
     /// `false`: o passo (e quem o revisa) não recebe os anexos do pedido.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attachments: Option<bool>,

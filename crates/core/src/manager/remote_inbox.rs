@@ -561,6 +561,7 @@ impl Manager {
                 RemotePermission::Review => "ver o diff",
                 RemotePermission::Worktree => "mesclar nem descartar",
                 RemotePermission::Publish => "publicar o pull request",
+                RemotePermission::Code => "trocar commits",
             };
             return Err(refuse(code::DENIED, format!("a máquina não libera {what} neste projeto; mude isso nela com `av machine share`")));
         }

@@ -296,6 +296,7 @@ fn permission_text(permission: RemotePermission) -> &'static str {
         RemotePermission::Review => "ver o diff",
         RemotePermission::Worktree => "mesclar e descartar",
         RemotePermission::Publish => "publicar",
+        RemotePermission::Code => "trocar commits",
     }
 }
 

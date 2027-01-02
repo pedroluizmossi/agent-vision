@@ -166,7 +166,13 @@ fn code_of<T: std::fmt::Debug>(result: Result<T, Refusal>) -> &'static str {
     result.unwrap_err().code
 }
 
-const ALL: [RemotePermission; 4] = [RemotePermission::Talk, RemotePermission::Review, RemotePermission::Worktree, RemotePermission::Publish];
+const ALL: [RemotePermission; 5] = [
+    RemotePermission::Talk,
+    RemotePermission::Review,
+    RemotePermission::Worktree,
+    RemotePermission::Publish,
+    RemotePermission::Code,
+];
 
 fn message(text: &str) -> RemoteAction {
     RemoteAction::Message { text: text.into() }

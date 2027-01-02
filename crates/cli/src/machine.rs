@@ -114,6 +114,7 @@ fn grant_text(grant: &ProjectGrant) -> String {
         RemotePermission::Review => "ver o diff",
         RemotePermission::Worktree => "mesclar e descartar",
         RemotePermission::Publish => "publicar o pull request",
+        RemotePermission::Code => "trocar commits",
     };
     let level = if grant.full { "acesso total" } else { "só leitura" };
     let basics = "criar, ler, cancelar e apagar";

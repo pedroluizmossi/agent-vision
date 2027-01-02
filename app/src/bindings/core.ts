@@ -3340,7 +3340,7 @@ export type RemoteDelivery = "waiting" | "sent" | "accepted" | "rejected" | "uns
 /**
  * Uma ação sobre a tarefa que o projeto precisa liberar. Criar, ler, cancelar e apagar vêm com a liberação do projeto.
  */
-export type RemotePermission = "talk" | "review" | "worktree" | "publish";
+export type RemotePermission = "talk" | "review" | "worktree" | "publish" | "code";
 
 /**
  * O diff de uma tarefa da máquina.
@@ -4027,6 +4027,40 @@ at: number, };
  * Situação do statusline de uma conta.
  */
 export type StatuslineState = "none" | "other" | "installed";
+
+/**
+ * A parte de outra máquina num passo ou num item do laço.
+ */
+export type StepRemote = { machine: string, 
+/**
+ * Os nomes do começo do passo: continuam depois de a máquina ser removida.
+ */
+machine_name: string, 
+/**
+ * O projeto na máquina.
+ */
+project: string, project_name: string, phase: StepRemotePhase, 
+/**
+ * A tarefa remota ([`crate::remote::RemoteTask`]), com o id daqui. Vazio até o código chegar lá.
+ */
+task: string | null, 
+/**
+ * O commit de que ela parte.
+ */
+base: string, 
+/**
+ * O último commit dela que já está aqui.
+ */
+tip: string | null, 
+/**
+ * Por que a fase não andou na última tentativa. Ela é repetida.
+ */
+waiting: string | null, };
+
+/**
+ * Em que pé está um passo que roda em outra máquina (ADR 0127).
+ */
+export type StepRemotePhase = "sending" | "running" | "receiving" | "done";
 
 /**
  * A revisão do trabalho de um passo ou de um item do laço.
@@ -6096,7 +6130,11 @@ edited?: boolean,
 /**
  * A saída foi reaproveitada da execução retomada (o id dela).
  */
-resumed_from: string | null, };
+resumed_from: string | null, 
+/**
+ * O passo roda em outra máquina: `task` fica vazio, e a conversa é a de `remote.task`.
+ */
+remote?: StepRemote, };
 
 export type WorkflowStepStatus = "pending" | "running" | "succeeded" | "failed" | "skipped" | "cancelled";
 
