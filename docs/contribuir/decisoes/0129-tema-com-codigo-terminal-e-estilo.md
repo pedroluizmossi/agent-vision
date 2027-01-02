@@ -1,4 +1,4 @@
-# 0128. O tema pode trazer as cores do código e do terminal, e sugerir um estilo
+# 0129. O tema pode trazer as cores do código e do terminal, e sugerir um estilo
 
 - **Estado:** aceita
 - **Data:** 2027-01-02

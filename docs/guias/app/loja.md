@@ -138,10 +138,14 @@ Um ponto no botão da Loja, no cabeçalho, avisa que há versão nova de algo qu
 
 Em **Configurações → Aparência → Tema e cor**, clique em **Criar tema**. O editor começa pela aparência em uso:
 
-1. Escolha **Claro** ou **Escuro**, clique numa cor e mude-a pelo mapa ou pelo código. A prévia ao lado muda na hora, e o app não.
-2. Se quiser, marque **Trazer cores do código** e **Trazer cores do terminal**. Sem elas, ficam as do app.
-3. Confira o aviso de contraste: ele diz qual cor está difícil de ler. Dá para salvar assim mesmo.
-4. Clique em **Salvar e usar**. O tema aparece em **Seus**, em todas as janelas. Para mudá-lo ou removê-lo, clique em **Editar**.
+1. Escolha **Claro** ou **Escuro**. Cada modo tem as suas cores.
+2. Mude o **Fundo da página** e o **Botão principal** e clique em **Gerar o resto**: as outras oito cores daquele modo saem dos dois.
+3. Para acertar um detalhe, clique nele na prévia ou na lista. A prévia muda na hora, e o app não.
+4. Nas abas **Código** e **Terminal**, o tema pode trazer as cores dele. Sem elas, vale o padrão do app.
+5. Se houver cor difícil de ler, o rodapé diz quantas, e **Arrumar contraste** clareia ou escurece só essas. Dá para salvar assim mesmo.
+6. Clique em **Salvar e usar**. O tema aparece em **Seus**, em todas as janelas. Para mudá-lo ou removê-lo, clique em **Editar**.
+
+`Ctrl+Z` e `Ctrl+Shift+Z` desfazem e refazem no editor. [Veja como ele é](../../imagens/loja/editor-de-tema.png).
 
 Dá para guardar até 20 temas. **Exportar esta aparência** salva um `theme.json`, e **Abrir um arquivo de tema** traz um para o editor, feito aqui ou por outra
 pessoa. É também o arquivo de um tema da loja: o formato do pacote está no

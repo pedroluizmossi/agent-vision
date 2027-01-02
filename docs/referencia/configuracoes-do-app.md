@@ -348,7 +348,7 @@ como cantos ou fontes, **Usar o estilo** aparece embaixo da lista, e **Desfazer*
 | **Cores do código** | Do tema, Padrão do app, Gruvbox, Catppuccin, Nord, Rosé Pine, Everforest, Kanagawa, Tokyo Night, ou um tema seu ou da loja que as traga | Do tema | as cores do código na conversa, no editor de arquivos e nos diffs |
 | **Cores do terminal** | as mesmas | Do tema | as 16 cores que os programas usam; o fundo e o texto são sempre os do tema |
 
-Com **Do tema**, os sete temas de editores usam as cores deles, e os outros temas do app, as do app.
+Com **Do tema**, os sete temas de editores usam as cores deles, e os outros temas do app, as do app. [Compare as cores do código](../imagens/loja/cores-do-codigo.png) em cinco casos.
 
 O tema **Anime** combina rosa e índigo com retícula de mangá no cabeçalho e sombras marcadas nos
 painéis.

@@ -7,7 +7,7 @@ import { parseThemeFile, readMyThemes, type MyTheme } from "./my-themes";
 import { contrast, hexToOklch, oklchToHex } from "./oklch";
 import { CODE_COLORS, TERMINAL_COLORS, themeFile, THEME_VARS, type ThemeColors } from "./package-themes";
 import { PALETTES } from "./palettes";
-import { themeProblems } from "./theme-check";
+import { deriveColors, fixContrast, themeProblems, withColor } from "./theme-check";
 import { ownLookCss, paletteOf } from "./theme-look";
 import { currentStyle, readStyle, STYLE_KEYS, stylePatch, styleValues, type StyleKey } from "./theme-style";
 import { DEFAULT_SETTINGS, parseUserSettings } from "./user-settings";
@@ -82,4 +82,24 @@ test("a cor do código sai numa variável, com a do GitHub de reserva, e a do AN
   expect(json).toMatch(/var\(--av-code-comment, #6A737D\)/i);
   expect(json).toMatch(/var\(--av-code-string, /);
   expect(await html("ansi", "\u001b[31mfalhou\u001b[0m")).toMatch(/var\(--av-ansi-red, /);
+});
+
+test("duas cores viram um tema legível, e arrumar só mexe no que falta", () => {
+  for (const [background, primary] of [["#ffffff", "#2563eb"], ["#fdf6e3", "#b58900"], ["#101418", "#f97316"], ["#000000", "#7c3aed"], ["#1b1030", "#e11d48"], ["#e8f5e9", "#a7f3d0"]] as const) {
+    for (const mode of [0, 1] as const) {
+      const start = withColor(withColor({ colors }, "colors", "background", mode, hexToOklch(background)), "colors", "primary", mode, hexToOklch(primary));
+      const made = deriveColors(start, mode);
+      expect(made.colors.background![mode]).toBe(hexToOklch(background));
+      // O botão é escolha da pessoa: gerar não o muda, e arrumar, sim.
+      expect(made.colors.primary![mode]).toBe(hexToOklch(primary));
+      expect(made.colors.border![1 - mode]).toBe(colors.border![1 - mode]);
+      const low = (theme: typeof made) => themeProblems(theme).filter((one) => one.mode === mode).map(({ name }) => name);
+      expect(low(made).filter((name) => !["primary", "primary-foreground"].includes(name)), background).toEqual([]);
+      expect(low(fixContrast(made)), background).toEqual([]);
+    }
+  }
+  const good = { colors: { ...fixContrast(deriveColors(deriveColors({ colors }, 0), 1)).colors }, ...PALETTES.nord };
+  const fixed = fixContrast(good);
+  expect(themeProblems(fixed)).toEqual([]);
+  expect(fixContrast(fixed)).toBe(fixed);
 });
