@@ -52,6 +52,15 @@ test("o número acha também o item fechado, e uma fonte que falha não esconde 
   expect(result.current.options.some((o) => o.ref.kind === "plugin_item")).toBe(true);
 });
 
+test("o pull request que o serviço também responde como item aparece uma vez só", async () => {
+  vi.mocked(api.workItem).mockResolvedValue(item("7", "Arruma o login") as never);
+  vi.mocked(api.workItems).mockResolvedValue([item("7", "Arruma o login")] as never);
+  const { result } = open("7");
+  await waitFor(() => expect(api.workItem).toHaveBeenCalled());
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.options.filter((o) => o.label === "#7 Arruma o login").map((o) => o.ref.kind)).toEqual(["pull"]);
+});
+
 test("fechado, o menu não pergunta a serviço nenhum", async () => {
   const { result } = open("", false);
   expect(result.current).toEqual({ options: [], loading: false });

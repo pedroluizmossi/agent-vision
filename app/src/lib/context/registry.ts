@@ -22,6 +22,9 @@ export function contextKey(ref: ContextRef) {
   return ref.kind === "task" ? ref.id : ref.kind;
 }
 
+const MAX_FILES_WITH_REMOTE = 5;
+const remote = ({ ref }: ContextOption) => ref.kind === "work_item" || ref.kind === "pull" || ref.kind === "plugin_item";
+
 function reference(path: string): Choice {
   return { kind: "path", path };
 }
@@ -46,7 +49,8 @@ const sources: Source[] = [
   {
     id: "files",
     label: "bots.mention.files",
-    search: ({ files, options }, query) => rankFiles(files, query, options && !query.trim() ? 4 : 50).map(reference),
+    // Numa busca, muitos arquivos empurrariam para fora da vista o que os serviços acharam.
+    search: ({ files, options }, query) => rankFiles(files, query, options && !query.trim() ? 4 : options?.some(remote) ? MAX_FILES_WITH_REMOTE : 50).map(reference),
   },
   contextSource("projectFiles", option => option.ref.kind === "project_file"),
   contextSource("git", option => option.ref.kind === "git"),

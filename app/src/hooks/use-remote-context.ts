@@ -30,8 +30,8 @@ export function useRemoteContext(projectId: string | undefined, enabled: boolean
   const typed = useDebounced(query.trim().replace(/^#/, ""), 300);
   const number = /^\d{1,9}$/.test(typed) ? typed : undefined;
   const providers = useProviders().data;
-  const items = useQuery({ ...projectIntegrationsQuery(id), enabled: on });
-  const sources = (items.data ?? []).filter((source) => source.available).map((source) => source.provider);
+  const origins = useQuery({ ...projectIntegrationsQuery(id), enabled: on });
+  const sources = (origins.data ?? []).filter((source) => source.available).map((source) => source.provider);
   const lists = useQueries({
     queries: on ? sources.map((provider) => ({
       queryKey: keys.workItems(id, provider, typed, {}), queryFn: ({ signal }: { signal: AbortSignal }) => api.workItems(id, provider, typed, signal), ...quiet,
@@ -59,18 +59,21 @@ export function useRemoteContext(projectId: string | undefined, enabled: boolean
   const max = typed ? MAX_FOUND : MAX_IDLE;
   const options = () => {
     const matches = textMatcher(query);
-    const found = sources.flatMap((provider, at) => {
+    const known = [...(pulls.data ?? []), ...(pull.data ? [pull.data] : [])];
+    const items = sources.flatMap((provider, at) => {
+      // Há serviço que numera issues e pull requests juntos e responde o pull request como item: ele fica só no grupo dele.
+      const isPull = (item: { id: string; title: string }) => known.some((pull) => String(pull.number) === item.id && pull.title === item.title);
       const one = exact.find((reply) => reply.data?.provider === provider)?.data;
       const rest = (lists[at]?.data ?? []).filter((item) => item.id !== one?.id);
-      return [...(one ? [one] : []), ...rest].slice(0, max).map((item) => itemOption(provider, item));
+      return [...(one ? [one] : []), ...rest].filter((item) => !isPull(item)).slice(0, max).map((item) => itemOption(provider, item));
     });
     const open = (pulls.data ?? []).map(pullOption).filter((option) => matches(option.label, option.detail ?? ""));
     const asked = number && pull.data ? [pullOption(pull.data)] : [];
     const fromPlugins = plugins.flatMap((provider, at) => (offered[at]?.data ?? []).slice(0, max).map((item): ContextOption => ({
       ref: { kind: "plugin_item", provider: provider.id, id: item.id }, label: item.title, detail: item.detail, source: provider.label,
     })));
-    return [...found, ...[...asked, ...open].slice(0, max), ...fromPlugins];
+    return [...items, ...[...asked, ...open].slice(0, max), ...fromPlugins];
   };
-  const loading = on && (items.isLoading || pulls.isLoading || pull.isLoading || [...lists, ...exact, ...offered].some((reply) => reply.isLoading));
+  const loading = on && (origins.isLoading || pulls.isLoading || pull.isLoading || [...lists, ...exact, ...offered].some((reply) => reply.isLoading));
   return { options: on ? options() : NONE, loading };
 }
