@@ -19,6 +19,9 @@ serde-saphyr = { version = "3.1", default-features = false, features = ["deseria
 serde_json = { version = "1", features = ["preserve_order"] }
 # Hash do conteúdo das skills, para saber se a cópia da biblioteca é igual à da CLI (`skills.rs`).
 sha2 = { workspace = true }
+# O pacote de commits trocado entre máquinas, escrito e conferido aqui antes de a libgit2 o ler (`git/pack/wire.rs`).
+flate2 = "1"
+sha1 = "0.11"
 thiserror = "2"
 # Configuração do Codex (`config.toml`), lida ao importar conexões (`cli_config.rs`).
 toml = { workspace = true }
@@ -42,7 +45,7 @@ rustix = { version = "1", features = ["fs"] }
 [target.'cfg(windows)'.dependencies]
 percent-encoding = "2"
 # Job Objects para encerrar a árvore de processos e reconhecer as CLIs das tarefas (`process.rs`).
-windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_RestartManager"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_RestartManager", "Win32_System_Registry"] }
 
 [dev-dependencies]
 av-fake-cli = { workspace = true }

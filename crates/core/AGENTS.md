@@ -157,6 +157,17 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 - `compaction.rs` + `manager/compaction.rs` (ADR 0075): até onde a conversa cresce antes de a CLI compactar. **Só duas camadas, o valor do
   agent-vision para a CLI ou o que ela já tem**: não crie um por projeto, preset ou conversa. O que o daemon ajusta no processo além do
   pedido da tarefa (isto e o prazo do cache) vai por `adapters::Tuning`, lido uma vez por turno.
+- `machines.rs` + `manager/machines.rs` (ADR 0129): a identidade do daemon entre computadores (reinício, backup restaurado, pasta copiada) e o que o banco guarda da
+  ligação. **Sem rede e sem segredo**: só hashes e onde o segredo ficou.
+- `manager/workflows/remote.rs` (ADR 0130): os passos de workflow em outra máquina. A linha do passo guarda a fase, e cada efeito é gravado com ela na mesma transação, com ids
+  tirados do `client_ref`. **Quem muda a cópia de uma tarefa remota chama `Manager::remote_changed`**, sem trava na mão. O que a pessoa pede depois de o passo acabar é de
+  `later.rs`. Testes em `tests/workflows_remote.rs`, com a
+  máquina de mentira de `tests/fake_machine/`.
+- `store/remote_tasks.rs` + `manager/remote_tasks.rs` (ADR 0126): a fila e a cópia das tarefas pedidas a outras máquinas, **fora de `tasks`**. Tudo o que vem de uma
+  máquina passa por `fence`: a mesma entrada e a mesma geração.
+- `remote.rs` + `manager/remote_inbox.rs` + `store/remote_inbox.rs` (ADR 0126): o contrato das tarefas em outra máquina e o lado que as executa. **Cada pedido do
+  central é conferido de novo, e a liberação vale na transação que abre o turno** (`Store::start_turn`). O que repete um pedido não o faz duas vezes: a
+  referência é gravada junto com o efeito.
 - `awake.rs` + `manager/awake.rs`: o computador não dorme com um agent trabalhando. **Um pedido só ao sistema, ligado apenas pelo `serve`**, atrás
   da porta `SleepPort` (falsa nos testes), e quem trabalha sai do barramento, não do banco. O inibidor abre fora do `process::spawn` de propósito.
 - `limits.rs` (ADR 0048): o limite opcional de CPU e memória, um cgroup só para a soma do que o daemon abre (Linux com

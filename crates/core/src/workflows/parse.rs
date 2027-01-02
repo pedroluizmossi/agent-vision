@@ -74,16 +74,16 @@ const OUTPUT_FIELDS: &[&str] = &["format", "schema", "max_chars", "corrections"]
 const OUTPUT_UNSUPPORTED: &[&str] = &["file", "on_exists", "pattern", "trim_preamble"];
 /// Os passos aceitam o controle de fluxo (`when`, `retry`, `on_error`, `defaults`, `outputs`, `for_each`).
 const AGENT_FIELDS: &[&str] = &[
-    "id", "name", "type", "needs", "agent", "preset", "level", "model", "effort", "skills", "permission", "prompt", "timeout", "worktree",
-    "attachments", "output", "review", "when", "retry", "on_error", "defaults", "outputs", "for_each", "max_items", "parallel", "on_item_error",
+    "id", "name", "type", "needs", "agent", "preset", "level", "model", "effort", "skills", "permission", "prompt", "timeout", "worktree", "machine",
+    "machine_project", "attachments", "output", "review", "when", "retry", "on_error", "defaults", "outputs", "for_each", "max_items", "parallel", "on_item_error",
     "item_id", "item_needs",
 ];
 const AGENT_ONLY: &[&str] = &[
-    "agent", "preset", "level", "model", "effort", "skills", "permission", "prompt", "timeout", "worktree", "attachments", "output", "review",
-    "item_id", "item_needs",
+    "agent", "preset", "level", "model", "effort", "skills", "permission", "prompt", "timeout", "worktree", "machine", "machine_project",
+    "attachments", "output", "review", "item_id", "item_needs",
 ];
 /// Os campos só do passo de agent, que nem `http` nem `command` têm.
-const AGENT_BODY: &[&str] = &["agent", "preset", "level", "model", "effort", "skills", "prompt", "attachments", "output", "review", "item_id", "item_needs"];
+const AGENT_BODY: &[&str] = &["agent", "preset", "level", "model", "effort", "skills", "prompt", "machine", "machine_project", "attachments", "output", "review", "item_id", "item_needs"];
 const REVIEW_FIELDS: &[&str] = &["level", "agent", "preset", "model", "effort", "prompt", "rounds", "on_reject", "confirm", "timeout"];
 const HTTP_FIELDS: &[&str] = &[
     "id", "name", "type", "needs", "permission", "method", "url", "headers", "body", "timeout", "max_response",
@@ -117,7 +117,7 @@ const TOOL_FIELDS: &[&str] = &[
 const TOOL_ONLY: &[&str] = &["tool", "inputs"];
 /// Os campos só de agent que o passo `tool` também não aceita (o `timeout` ele aceita).
 const AGENT_NOT_TOOL: &[&str] = &[
-    "agent", "preset", "level", "model", "effort", "skills", "permission", "prompt", "worktree", "attachments", "output", "review", "item_id",
+    "agent", "preset", "level", "model", "effort", "skills", "permission", "prompt", "worktree", "machine", "machine_project", "attachments", "output", "review", "item_id",
     "item_needs",
 ];
 const DECL_FIELDS: &[&str] = &["type", "of", "from", "schema"];
@@ -774,7 +774,7 @@ impl Parser {
         let name = self.field_text(&f, path, "name");
         let needs = f.get("needs").and_then(|v| self.text_list(v, &join(path, "needs")));
         let kind = match kind {
-            Kind::Agent => StepKind::Agent(self.agent_step(&f, path)),
+            Kind::Agent => StepKind::Agent(Box::new(self.agent_step(&f, path))),
             Kind::Confirm => StepKind::Confirm(self.confirm_step(&f, path)),
             Kind::Reduce => StepKind::Reduce(self.reduce_step(&f, path)),
             Kind::Http => StepKind::Http(self.http_step(&f, path)),
@@ -972,6 +972,8 @@ impl Parser {
             model: self.field_text(f, path, "model"),
             effort: self.field_text(f, path, "effort"),
             prompt: self.field_text(f, path, "prompt").unwrap_or_default(),
+            machine: self.field_text(f, path, "machine"),
+            machine_project: self.field_text(f, path, "machine_project"),
             ..AgentStep::default()
         };
         if let Some(v) = f.get("skills") {

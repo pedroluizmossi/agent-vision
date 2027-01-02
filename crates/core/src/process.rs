@@ -585,8 +585,8 @@ pub fn no_window(cmd: &mut Command) -> &mut Command {
 }
 
 /// Para um processo que vive mais que quem o abre: ele não herda nada além da entrada e das saídas. O CEF deixa abertos para os filhos os
-/// sockets dele e a conexão com o X11, e quem os segurasse manteria a janela na tela depois de o app cair. No Windows, só se herda o que foi
-/// marcado para isso.
+/// sockets dele e a conexão com o X11, e quem os segurasse manteria a janela na tela depois de o app cair. No Windows quem faz isso é o
+/// [`spawn_detached`].
 pub fn inherit_only_stdio(cmd: &mut std::process::Command) -> &mut std::process::Command {
     #[cfg(target_os = "linux")]
     {
@@ -752,17 +752,34 @@ pub fn parent_process() -> Option<(u32, u64)> {
 }
 
 #[cfg(windows)]
-pub use win::{process_exe, process_family, process_usage};
+pub use win::{Detached, process_exe, process_family, process_usage};
+
+/// Abre `cmd` para viver mais que quem o abre: sem console, sem entrada nem saída e com os erros em `stderr`. De `cmd` valem o
+/// programa (pelo caminho), os argumentos, o ambiente e a pasta.
+///
+/// - **Fora do job de quem o abre.** O OpenSSH põe a sessão inteira num job que morre com ela, e o daemon ia junto. Onde o job não
+///   deixa sair (o das CLIs de agent, [`AGENTS_JOB`]), ele abre dentro, como qualquer filho.
+/// - **Só os canais dele.** O `Command` do Rust passa ao filho todo handle herdável: o daemon segurava a saída do `av run`, e quem a
+///   lia até o fim (o PowerShell, a sessão SSH) nunca terminava.
+#[cfg(windows)]
+pub fn spawn_detached(cmd: &std::process::Command, stderr: &std::fs::File) -> std::io::Result<Detached> {
+    win::spawn_detached(cmd, stderr)
+}
 
 #[cfg(windows)]
 mod win {
     //! As chamadas do Windows: Job Objects, a thread principal do filho suspenso e o pai do processo.
 
-    use std::ffi::c_void;
+    use std::ffi::{OsStr, OsString, c_void};
     use std::io;
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::AsRawHandle;
     use std::sync::OnceLock;
 
-    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, FILETIME, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, FILETIME, HANDLE,
+        INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    };
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS, TH32CS_SNAPTHREAD,
         THREADENTRY32, Thread32First, Thread32Next,
@@ -774,8 +791,11 @@ mod win {
         TerminateJobObject,
     };
     use windows_sys::Win32::System::Threading::{
-        GetCurrentProcess, GetCurrentProcessId, GetProcessTimes, OpenProcess, OpenThread, PROCESS_QUERY_LIMITED_INFORMATION,
-        PROCESS_SET_QUOTA, PROCESS_TERMINATE, QueryFullProcessImageNameW, ResumeThread, THREAD_SUSPEND_RESUME,
+        CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DETACHED_PROCESS,
+        DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess, GetCurrentProcessId, GetProcessTimes,
+        InitializeProcThreadAttributeList, OpenProcess, OpenThread, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE, QueryFullProcessImageNameW, ResumeThread,
+        STARTF_USESTDHANDLES, STARTUPINFOEXW, THREAD_SUSPEND_RESUME, UpdateProcThreadAttribute, WaitForSingleObject,
     };
 
     /// Direito de consultar um job (`JOB_OBJECT_QUERY`), que o `windows-sys` não traz.
@@ -785,7 +805,7 @@ mod win {
     const KILLED_EXIT_CODE: u32 = 1;
 
     /// Um handle do Windows, fechado ao largar.
-    pub(super) struct Handle(HANDLE);
+    pub struct Handle(HANDLE);
 
     // SAFETY: um handle de kernel vale em qualquer thread; as chamadas sobre ele são do próprio sistema.
     unsafe impl Send for Handle {}
@@ -952,6 +972,178 @@ mod win {
         Ok(inside != 0)
     }
 
+    /// Um processo aberto por [`super::spawn_detached`]. Largar não o encerra.
+    pub struct Detached {
+        process: Handle,
+        pid: u32,
+    }
+
+    impl Detached {
+        pub fn id(&self) -> u32 {
+            self.pid
+        }
+
+        pub fn exited(&self) -> io::Result<bool> {
+            // SAFETY: o handle do processo está aberto.
+            match unsafe { WaitForSingleObject(self.process.0, 0) } {
+                WAIT_OBJECT_0 => Ok(true),
+                WAIT_TIMEOUT => Ok(false),
+                _ => Err(io::Error::last_os_error()),
+            }
+        }
+    }
+
+    /// Uma cópia que o filho pode herdar.
+    fn inheritable(file: &std::fs::File) -> io::Result<Handle> {
+        let mut copy: HANDLE = std::ptr::null_mut();
+        // SAFETY: o handle do arquivo está aberto, e a cópia é conferida antes do uso.
+        check(unsafe {
+            let this = GetCurrentProcess();
+            DuplicateHandle(this, file.as_raw_handle(), this, &mut copy, 0, 1, DUPLICATE_SAME_ACCESS)
+        })?;
+        owned(copy)
+    }
+
+    /// A lista dos únicos handles que o filho herda.
+    struct Inherited(Vec<usize>);
+
+    impl Inherited {
+        /// `handles` precisa viver enquanto a lista for usada: o sistema guarda o ponteiro, e não uma cópia.
+        fn new(handles: &[HANDLE]) -> io::Result<Self> {
+            let mut size = 0;
+            // SAFETY: a primeira chamada só mede; a memória tem o tamanho pedido e o alinhamento de um ponteiro.
+            unsafe {
+                InitializeProcThreadAttributeList(std::ptr::null_mut(), 1, 0, &mut size);
+                let mut memory = vec![0usize; size.div_ceil(size_of::<usize>())];
+                check(InitializeProcThreadAttributeList(memory.as_mut_ptr().cast(), 1, 0, &mut size))?;
+                let list = Self(memory);
+                check(UpdateProcThreadAttribute(
+                    list.as_ptr(),
+                    0,
+                    PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
+                    handles.as_ptr().cast(),
+                    size_of_val(handles),
+                    std::ptr::null_mut(),
+                    std::ptr::null(),
+                ))?;
+                Ok(list)
+            }
+        }
+
+        fn as_ptr(&self) -> *mut c_void {
+            self.0.as_ptr().cast_mut().cast()
+        }
+    }
+
+    impl Drop for Inherited {
+        fn drop(&mut self) {
+            // SAFETY: a lista foi iniciada em [`Inherited::new`].
+            unsafe { DeleteProcThreadAttributeList(self.as_ptr()) };
+        }
+    }
+
+    fn no_nul(text: &OsStr) -> io::Result<Vec<u16>> {
+        let text: Vec<u16> = text.encode_wide().collect();
+        if text.contains(&0) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "caractere nulo no comando"));
+        }
+        Ok(text)
+    }
+
+    /// A linha de comando que o `CommandLineToArgvW` separa de volta nos mesmos argumentos.
+    pub(super) fn command_line<'a>(parts: impl Iterator<Item = &'a OsStr>) -> io::Result<Vec<u16>> {
+        const QUOTE: u16 = b'"' as u16;
+        const SLASH: u16 = b'\\' as u16;
+        let mut line = Vec::new();
+        for part in parts {
+            if !line.is_empty() {
+                line.push(b' ' as u16);
+            }
+            line.push(QUOTE);
+            let mut slashes = 0;
+            for unit in no_nul(part)? {
+                // Antes de uma aspa, cada barra vale meia.
+                if unit == QUOTE {
+                    line.extend(std::iter::repeat_n(SLASH, slashes + 1));
+                }
+                slashes = if unit == SLASH { slashes + 1 } else { 0 };
+                line.push(unit);
+            }
+            line.extend(std::iter::repeat_n(SLASH, slashes));
+            line.push(QUOTE);
+        }
+        line.push(0);
+        Ok(line)
+    }
+
+    /// O ambiente deste processo com as mudanças de `cmd`, no formato do `CreateProcessW`.
+    fn environment(cmd: &std::process::Command) -> io::Result<Vec<u16>> {
+        // Os nomes não diferenciam maiúsculas.
+        let key = |name: &OsStr| name.to_string_lossy().to_uppercase();
+        let mut vars: std::collections::BTreeMap<String, (OsString, OsString)> =
+            std::env::vars_os().map(|(name, value)| (key(&name), (name, value))).collect();
+        for (name, value) in cmd.get_envs() {
+            match value {
+                Some(value) => vars.insert(key(name), (name.to_owned(), value.to_owned())),
+                None => vars.remove(&key(name)),
+            };
+        }
+        let mut block = Vec::new();
+        for (name, value) in vars.values() {
+            block.extend(no_nul(name)?);
+            block.push(b'=' as u16);
+            block.extend(no_nul(value)?);
+            block.push(0);
+        }
+        block.push(0);
+        Ok(block)
+    }
+
+    pub(super) fn spawn_detached(cmd: &std::process::Command, stderr: &std::fs::File) -> io::Result<Detached> {
+        let nul = inheritable(&std::fs::File::options().read(true).write(true).open("NUL")?)?;
+        let stderr = inheritable(stderr)?;
+        let handles = [nul.0, stderr.0];
+        let inherited = Inherited::new(&handles)?;
+        let program: Vec<u16> = no_nul(cmd.get_program())?.into_iter().chain([0]).collect();
+        let folder = cmd.get_current_dir().map(|dir| no_nul(dir.as_os_str())).transpose()?;
+        let folder: Option<Vec<u16>> = folder.map(|dir| dir.into_iter().chain([0]).collect());
+        let environment = environment(cmd)?;
+        // SAFETY: estrutura de dados simples, toda em zero é válida.
+        let mut startup: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
+        startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
+        startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        startup.StartupInfo.hStdInput = nul.0;
+        startup.StartupInfo.hStdOutput = nul.0;
+        startup.StartupInfo.hStdError = stderr.0;
+        startup.lpAttributeList = inherited.as_ptr();
+        let open = |extra: u32| -> io::Result<Detached> {
+            // O `CreateProcessW` pode escrever na linha de comando.
+            let mut line = command_line(std::iter::once(cmd.get_program()).chain(cmd.get_args()))?;
+            // SAFETY: todo ponteiro é de memória que vive até o fim da chamada, e os textos terminam em zero.
+            unsafe {
+                let mut info: PROCESS_INFORMATION = std::mem::zeroed();
+                check(CreateProcessW(
+                    program.as_ptr(),
+                    line.as_mut_ptr(),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    1,
+                    DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT | extra,
+                    environment.as_ptr().cast(),
+                    folder.as_ref().map_or(std::ptr::null(), |dir| dir.as_ptr()),
+                    &raw const startup.StartupInfo,
+                    &mut info,
+                ))?;
+                drop(Handle(info.hThread));
+                Ok(Detached { process: Handle(info.hProcess), pid: info.dwProcessId })
+            }
+        };
+        match open(CREATE_BREAKAWAY_FROM_JOB) {
+            Err(e) if e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) => open(0),
+            opened => opened,
+        }
+    }
+
     /// PIDs de cada árvore, inclusive a raiz. A foto é única para todos os serviços.
     /// Um PID de pai reutilizado não faz um filho mais antigo entrar na árvore nova.
     pub fn process_family(roots: &[u32]) -> Vec<(u32, u32)> {
@@ -1052,6 +1244,33 @@ mod win {
         // SAFETY: pseudo-handle do próprio processo.
         let own = start_time(unsafe { GetCurrentProcess() })?;
         (started <= own).then_some((parent, started))
+    }
+
+    #[cfg(test)]
+    pub(super) mod tests {
+        use super::*;
+        use windows_sys::Win32::System::JobObjects::JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+        use windows_sys::Win32::System::Threading::{PROCESS_SYNCHRONIZE, TerminateProcess};
+
+        /// Põe `child`, aberto suspenso, num job como o da sessão do OpenSSH, e o solta. Largar o job encerra o que ficou nele.
+        pub fn session_job(child: &std::process::Child) -> Handle {
+            let job = new_job().unwrap();
+            set_limits(&job, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK).unwrap();
+            assign(&job, child.as_raw_handle()).unwrap();
+            resume(child.id()).unwrap();
+            job
+        }
+
+        /// Encerra `pid`; `false` se ele já tinha saído.
+        pub fn kill(pid: u32) -> bool {
+            // SAFETY: o handle é conferido antes do uso.
+            unsafe {
+                let Ok(process) = owned(OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, 0, pid)) else { return false };
+                let alive = WaitForSingleObject(process.0, 0) == WAIT_TIMEOUT;
+                TerminateProcess(process.0, 1);
+                alive
+            }
+        }
     }
 }
 
@@ -1159,6 +1378,66 @@ mod tests {
         };
         assert_eq!((seen(false).trim(), seen(true).trim()), ("herdou", "limpo"));
         unsafe { libc::close(open) };
+    }
+
+    /// O papel de quem abre o processo solto, num processo à parte ([`o_processo_solto_sobrevive_ao_job_e_nao_segura_a_saida`]).
+    #[cfg(windows)]
+    const DETACHER: &str = "AV_TESTE_ABRE_SOLTO";
+
+    #[cfg(windows)]
+    #[test]
+    fn o_processo_solto_sobrevive_ao_job_e_nao_segura_a_saida() {
+        use std::io::Read;
+        use std::os::windows::process::CommandExt;
+
+        if let Ok(dir) = std::env::var(DETACHER) {
+            let mut cmd = std::process::Command::new(which::which("ping").unwrap());
+            cmd.args(["-n", "60", "127.0.0.1"]);
+            let stderr = std::fs::File::create(std::path::Path::new(&dir).join("stderr")).unwrap();
+            let opened = spawn_detached(&cmd, &stderr).unwrap();
+            std::fs::write(std::path::Path::new(&dir).join("pid"), opened.id().to_string()).unwrap();
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("av-solto-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        const CREATE_SUSPENDED: u32 = 0x4;
+        let mut opener = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "process::tests::o_processo_solto_sobrevive_ao_job_e_nao_segura_a_saida"])
+            .env(DETACHER, &dir)
+            .stdout(std::process::Stdio::piped())
+            .creation_flags(CREATE_SUSPENDED)
+            .spawn()
+            .unwrap();
+        // O mesmo job da sessão do OpenSSH: morre com ela, e deixa sair.
+        let session = win::tests::session_job(&opener);
+        let mut out = opener.stdout.take().unwrap();
+        let (done, ended) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut text = String::new();
+            let _ = out.read_to_string(&mut text);
+            let _ = done.send(text);
+        });
+        assert!(opener.wait().unwrap().success());
+        let pid: u32 = std::fs::read_to_string(dir.join("pid")).unwrap().parse().unwrap();
+        let released = ended.recv_timeout(Duration::from_secs(10));
+        drop(session);
+        std::thread::sleep(Duration::from_millis(500));
+        let survived = win::tests::kill(pid);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(released.is_ok(), "o processo solto segurou a saída de quem o abriu");
+        assert!(survived, "o processo solto morreu com o job da sessão");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_linha_de_comando_volta_nos_mesmos_argumentos() {
+        let line = |parts: &[&str]| {
+            let line = win::command_line(parts.iter().map(std::ffi::OsStr::new)).unwrap();
+            String::from_utf16(&line[..line.len() - 1]).unwrap()
+        };
+        assert_eq!(line(&[r"C:\Meus Programas\av.exe", "daemon"]), r#""C:\Meus Programas\av.exe" "daemon""#);
+        assert_eq!(line(&["", r"C:\pasta\", r#"diz "oi" \"fim"#]), r#""" "C:\pasta\\" "diz \"oi\" \\\"fim""#);
+        assert!(win::command_line([std::ffi::OsStr::new("a\0b")].into_iter()).is_err());
     }
 
     #[cfg(unix)]

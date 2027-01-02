@@ -12,6 +12,8 @@
 //! - o passo `tool`: nome `<plugin>__<ferramenta>`, argumentos com nome simples e textos escritos certo;
 //! - a pasta de cada passo ([`super::place`]): quem recebe mais de um trabalho isolado diz onde roda, e dois passos que
 //!   escrevem na mesma pasta ao mesmo tempo ganham um aviso;
+//! - o passo em outra máquina (`machine`, ADR 0130): o texto é literal ou uma entrada inteira, e não leva o que não viaja (`skills`, anexos
+//!   pedidos) nem escreve na pasta do projeto;
 //! - os passos `http` e `command`: `effects` obrigatório, escrita (externa ou de arquivos) só com `permission: full`,
 //!   host da URL literal e declarado em `effects.network`, programa literal, tetos de prazo e de tamanho, e
 //!   `{{ secrets.<nome> }}` só nos cabeçalhos do `http` e no `env` do `command`.
@@ -70,6 +72,10 @@ const CORRECTIONS_UNUSED: Rule =
 const WORKTREE_CHOICE: Rule = Rule::error(
     "worktree_choice",
     "Use `worktree: true` (uma worktree nova com tudo junto) ou `worktree: false` (a pasta do projeto, sem ver esse trabalho).",
+);
+const MACHINE_INVALID: Rule = Rule::error(
+    "machine_invalid",
+    "Escreva em `machine` o nome ou o id da máquina, ou uma entrada inteira (`{{ inputs.maquina }}`); veja o que não vale num passo de outra máquina.",
 );
 const SHARED_WRITES: Rule =
     Rule::warning("shared_writes", "Use `worktree: true` em cada um ou ponha um depois do outro em `needs`.");
@@ -351,6 +357,34 @@ impl Validator<'_> {
         }
     }
 
+    /// O passo em outra máquina.
+    fn machine(&mut self, graph: &Graph, i: usize, path: &str, agent: &AgentStep) {
+        for (field, text) in [("machine", &agent.machine), ("machine_project", &agent.machine_project)] {
+            let Some(text) = text.as_ref().filter(|text| text.contains("{{")) else { continue };
+            let at = format!("{path}.{field}");
+            self.template(graph, i, &at, text, false);
+            // A máquina é conferida antes de a execução começar, quando só as entradas têm valor.
+            if !matches!(single_ref(text), Ok(Ref::Input(_))) {
+                self.push(MACHINE_INVALID, &at, format!("`{field}` mistura texto com referência, ou cita o que só se sabe depois"));
+            }
+        }
+        if agent.machine().is_none() {
+            if agent.machine_project.as_ref().is_some_and(|project| !project.trim().is_empty()) {
+                self.push(MACHINE_INVALID, &format!("{path}.machine_project"), "`machine_project` só vale com `machine`");
+            }
+            return;
+        }
+        if agent.worktree == Some(false) && agent.writes_away() {
+            self.push(MACHINE_INVALID, &format!("{path}.worktree"), "um passo que escreve em outra máquina não usa a pasta do projeto: tire `worktree: false`");
+        }
+        if !agent.skills.is_empty() {
+            self.push(MACHINE_INVALID, &format!("{path}.skills"), "as skills daqui não vão para a outra máquina");
+        }
+        if agent.attachments == Some(true) {
+            self.push(MACHINE_INVALID, &format!("{path}.attachments"), "os anexos do pedido não vão para a outra máquina");
+        }
+    }
+
     fn review(&mut self, graph: &Graph, i: usize, path: &str, review: &ReviewSpec) {
         if !review.has_agent() && !review.confirm {
             self.push(REVIEW_INVALID, path, "a revisão não diz quem revisa");
@@ -402,6 +436,7 @@ impl Validator<'_> {
                         }
                     }
                     self.template(graph, i, &format!("{path}.prompt"), &agent.prompt, false);
+                    self.machine(graph, i, &path, agent);
                 }
                 StepKind::Reduce(reduce) => self.reduce(graph, i, &path, reduce),
                 StepKind::Tool(tool) => self.tool(graph, i, &path, tool),
@@ -494,8 +529,10 @@ impl Validator<'_> {
                     let message = format!("`{}` e `{}` podem escrever ao mesmo tempo na mesma pasta", other.id, step.id);
                     self.push(SHARED_WRITES, &path, message);
                 }
-                // `other` leva para a worktree dele o trabalho da que `step` ainda pode estar mudando.
+                // `other` leva para a worktree dele o trabalho da que `step` ainda pode estar mudando. O que escreve em outra máquina sai
+                // antes ou espera (`Manager::hold_folder`).
                 if places[i] == Place::Own
+                    && !other.agent().is_some_and(AgentStep::writes_away)
                     && let Some(Some(copy)) = shared(j)
                     && from[i].contains(&copy)
                 {
@@ -1200,6 +1237,37 @@ mod tests {
     }
 
     #[test]
+    fn o_passo_em_outra_maquina_so_leva_o_que_viaja() {
+        let wf = |fields: &str| format!("{BASE}inputs: [{{id: m}}]\nsteps:\n  - {{id: a, agent: codex, prompt: x, {fields}}}\n");
+        for right in [
+            "machine: perto",
+            "machine: \"{{ inputs.m }}\", machine_project: \"{{ inputs.m }}\"",
+            "machine: \"\", worktree: false, permission: full, attachments: true",
+            "machine: perto, worktree: false",
+            "machine: perto, worktree: true, permission: full, attachments: false",
+        ] {
+            assert_eq!(codes(&wf(right)), [], "{right}");
+        }
+        for wrong in [
+            "machine: \"pc-{{ inputs.m }}\"",
+            "machine: \"{{ run.id }}\"",
+            "machine: perto, machine_project: \"x {{ inputs.m }}\"",
+            "machine_project: outro",
+            "machine: perto, worktree: false, permission: full",
+            "machine: \"{{ inputs.m }}\", worktree: false, permission: full",
+            "machine: perto, skills: [revisar]",
+            "machine: perto, attachments: true",
+        ] {
+            assert_eq!(codes(&wf(wrong)), [("machine_invalid", 5)], "{wrong}");
+        }
+        // No corpo do laço vale; nos outros tipos de passo, o campo não existe.
+        assert_eq!(codes(&wf("machine: perto, for_each: \"{{ inputs.m }}\", max_items: 2")), []);
+        assert!(parse(&format!("{BASE}steps:\n  - {{id: a, type: confirm, message: x, machine: perto}}\n")).is_err());
+        assert!(parse(&format!("{BASE}steps:\n  - {{id: a, run: [ls], effects: {{}}, machine: perto}}\n")).is_err());
+        assert!(parse(&format!("{BASE}steps:\n  - {{id: a, tool: p__f, machine: perto}}\n")).is_err());
+    }
+
+    #[test]
     fn quem_recebe_mais_de_uma_worktree_diz_onde_roda() {
         let wf = |c: &str| {
             format!(
@@ -1249,11 +1317,20 @@ mod tests {
         assert!(same[0].1.contains("`b` e `c`"), "{same:?}");
         let fork = found(&(base + &step("b", "needs: [a]") + &step("c", "needs: [a], worktree: true")));
         assert_eq!(fork, [("shared_writes", "`b` pode escrever na worktree de `a` enquanto `c` leva o trabalho dela".to_owned())]);
+        // Em outra máquina, cada um ganha a própria, e o daqui não muda a pasta debaixo dele.
+        let base = step("a", "needs: [], worktree: true");
+        let far = step("c", "needs: [a], machine: y");
+        assert_eq!(found(&(base.clone() + &step("b", "needs: [a], machine: x") + &far)), []);
+        assert_eq!(found(&(base.clone() + &step("b", "needs: [a]") + &far)), []);
+        let joined = found(&(base + &step("b", "needs: [a], machine: x") + &far + &step("d", "needs: [b, c]")));
+        assert_eq!(joined.iter().map(|d| d.0).collect::<Vec<_>>(), ["worktree_choice"], "quem junta diz onde");
         // Os itens de um laço.
         let each = |extra: &str| step("a", &format!("for_each: \"{{{{ inputs.l }}}}\", max_items: 3{extra}"));
         assert_eq!(found(&each(", parallel: 2"))[0].0, "shared_writes");
         assert_eq!(found(&each("")), []);
         assert_eq!(found(&each(", parallel: 2, worktree: true")), []);
+        let after = step("antes", "worktree: true") + &each(", parallel: 2, machine: x");
+        assert_eq!(found(&after), []);
     }
 
     #[test]

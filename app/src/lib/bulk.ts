@@ -1,5 +1,6 @@
 import { isIdle, isSettled, type Task } from "@/api";
 import { columnOf } from "@/lib/board";
+import { keepsWork } from "@/lib/workflows";
 
 /** Ações do modo de seleção do quadro, na ordem da barra. */
 export const BULK_ACTIONS = ["cancel", "retry", "merge", "delete"] as const;
@@ -15,7 +16,7 @@ export function bulkApplies(action: BulkAction, task: Task): boolean {
     case "merge":
       return columnOf(task) === "review";
     case "retry":
-      return !active(task);
+      return !active(task) && !keepsWork(task);
     case "delete":
       return isIdle(task.status);
   }
@@ -32,7 +33,7 @@ export const canResume = (task: Pick<Task, "status" | "session_id">) =>
 
 /** Tarefas que aceitam uma nova mensagem: com a CLI fechada, que podem seguir e com a worktree (se houver) aberta. */
 export const canMessage = (task: Task) =>
-  isIdle(task.status) && canResume(task) && (!task.worktree || task.worktree.state === "active");
+  !keepsWork(task) && isIdle(task.status) && canResume(task) && (!task.worktree || task.worktree.state === "active");
 
 /**
  * Os ids entre `anchor` e `target` (inclusive) na ordem da coluna, para o Shift+clique.

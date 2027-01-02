@@ -18,6 +18,7 @@ import { AwakePanel } from "@/components/settings/AwakePanel";
 import { ResourceLimitsPanel } from "@/components/settings/ResourceLimitsPanel";
 import { SubtaskLimitsPanel } from "@/components/settings/SubtaskLimitsPanel";
 import { WorktreeIncludePanel } from "@/components/settings/WorktreeIncludePanel";
+import { MachinesPanel } from "@/components/settings/MachinesPanel";
 import { PluginsPanel } from "@/components/settings/PluginsPanel";
 import { ProvidersPanel } from "@/components/settings/ProvidersPanel";
 import { SystemPanel } from "@/components/settings/SystemPanel";
@@ -44,6 +45,7 @@ export const SETTINGS_PANELS: Record<string, (props: { target?: string }) => Rea
   benchmarks: () => <BenchmarksPanel />,
   apiTokens: () => <ApiTokensPanel />,
   plugins: () => <PluginsPanel />,
+  machines: () => <MachinesPanel />,
   awake: () => <AwakePanel />,
   resourceLimits: () => <ResourceLimitsPanel />,
   subtaskLimits: () => <SubtaskLimitsPanel />,

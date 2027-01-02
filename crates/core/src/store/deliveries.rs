@@ -95,6 +95,14 @@ pub(crate) struct TurnStart {
     pub targets: Vec<Uuid>,
     /// O aviso do que o `.worktreeinclude` levou para a worktree, criada antes do turno.
     pub included: Option<String>,
+    /// O pedido de um central que a tarefa nova atende (ADR 0126).
+    pub request: Option<super::remote_inbox::InboxRequest>,
+    /// A ação de um central que este turno cumpre.
+    pub action: Option<super::remote_inbox::InboxAction>,
+    /// A mensagem que abre o turno veio do central: só com a permissão de conversar ([`crate::model::QueuedMessage::remote`]).
+    pub remote: bool,
+    /// A pergunta que a mensagem responde, fechada junto.
+    pub closes: Option<crate::questions::Closing>,
 }
 
 fn now() -> String {
@@ -174,7 +182,19 @@ impl Store {
     pub(crate) fn start_turn(&self, task: &mut Task, start: &TurnStart) -> anyhow::Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
+        if let Some(request) = &start.request {
+            super::remote_inbox::insert(&tx, request, task.id)?;
+        }
+        if let Some(reason) = super::remote_inbox::denied(&tx, task, start.remote)? {
+            return Err(super::remote_inbox::TurnDenied(reason).into());
+        }
+        if let Some(action) = &start.action {
+            super::remote_inbox::record_action(&tx, action, task.turns)?;
+        }
         keep_user_fields(&tx, task)?;
+        if let Some(closing) = &start.closes {
+            closing.apply(&mut task.questions, None);
+        }
         super::work::claim_targets(&tx, task, &start.targets)?;
         // A pergunta era do turno anterior; este pode ser a resposta.
         let answering = task.asking;

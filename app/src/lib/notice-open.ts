@@ -43,6 +43,13 @@ export function useNoticeOpener() {
         case "run":
           uncover();
           return void navigate({ to: "/workflows", search: (s) => ({ ...validateRootSearch(s), tab: "runs", run: target.id }) });
+        case "remote":
+          uncover();
+          forgetReading(target.id);
+          place = { task: target.id };
+          void navigate({ to: "/machines/$machineId/tasks/$remoteId", params: { machineId: target.machine, remoteId: target.id }, search: (s) => validateRootSearch(s) });
+          window.dispatchEvent(new Event(PLACE_EVENT));
+          return;
         case "activity":
           return showWindow("activity");
         case "work-item": {
@@ -53,6 +60,9 @@ export function useNoticeOpener() {
         }
         case "work-items":
           return showWindow("workItems");
+        case "tasks":
+          uncover();
+          return void navigate({ to: "/tasks", search: (s) => validateRootSearch(s) });
         case "home":
           uncover();
           return void navigate({ to: "/", search: (s) => validateRootSearch(s) });

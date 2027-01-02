@@ -173,4 +173,9 @@ export {
   useDeleteSchedule,
   useRunScheduleNow,
 } from "./daemon/schedules";
+export {
+  useMachines, useMachineCatalog, useMachineGrants, useInviteMachine, useRemoveMachine, useSetMachineGrant,
+  useRemoteTasks,
+  useRemoteTask, useRemoteEvents, useRemoteReview, useCreateRemoteTask, useRemoteAction, useDropRemoteAction, useResolveRemote, useDeleteRemote,
+} from "./daemon/remote";
 export { daemonProcess, interrupted, stopDaemon, useDaemonProcess, useOwnDaemon, type DaemonProcess } from "./daemon/process";

@@ -377,6 +377,101 @@ pub struct WorkflowStepRun {
     /// A saída foi reaproveitada da execução retomada (o id dela).
     #[serde(default)]
     pub resumed_from: Option<Uuid>,
+    /// O passo roda em outra máquina: `task` fica vazio, e a conversa é a de `remote.task`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub remote: Option<StepRemote>,
+    /// Por que o passo, já pronto, ainda não abriu: a worktree de que ele precisa está em uso.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub waiting: Option<String>,
+}
+
+/// Em que pé está um passo que roda em outra máquina (ADR 0130).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum StepRemotePhase {
+    /// O código de que ele parte ainda vai para a máquina.
+    #[default]
+    Sending,
+    /// O pedido está com a máquina. O andamento é o da tarefa remota.
+    Running,
+    /// A tarefa acabou, e o código dela vem para cá.
+    Receiving,
+    Done,
+}
+
+/// A parte de outra máquina num passo ou num item do laço.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct StepRemote {
+    pub machine: Uuid,
+    /// Os nomes do começo do passo: continuam depois de a máquina ser removida.
+    pub machine_name: String,
+    /// O projeto na máquina.
+    pub project: Uuid,
+    pub project_name: String,
+    #[serde(default)]
+    pub phase: StepRemotePhase,
+    /// A tarefa remota ([`crate::remote::RemoteTask`]), com o id daqui. Vazio até o código chegar lá.
+    #[serde(default)]
+    pub task: Option<Uuid>,
+    /// O commit de que ela parte.
+    pub base: String,
+    /// O último commit dela que já está aqui.
+    #[serde(default)]
+    pub tip: Option<String>,
+    /// Por que a fase não andou na última tentativa. Ela é repetida. Num passo cancelado, o que falta a máquina confirmar.
+    #[serde(default)]
+    pub waiting: Option<String>,
+    /// O que a pessoa precisa saber do começo do passo: as mudanças sem commit do projeto não foram junto.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub notice: Option<String>,
+    /// Os turnos da tarefa remota que o passo já leu: a resposta a uma mensagem é sempre de um turno depois destes.
+    #[serde(default)]
+    #[ts(skip)]
+    pub turns: u32,
+    /// Mensagens que o motor já mandou a ela, para cada uma ter a própria referência.
+    #[serde(default)]
+    #[ts(skip)]
+    pub messages: u32,
+    /// A mensagem do motor cuja resposta o passo espera.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub message: Option<Uuid>,
+    /// Desde quando o turno corre, para o `timeout` do passo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub since: Option<DateTime<Utc>>,
+    /// O cancelamento foi pedido, e a máquina ainda não o confirmou.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(skip)]
+    pub stopping: bool,
+    /// Num passo que já acabou bem: o que a pessoa pediu depois, na conversa de lá, ainda vem para a worktree daqui.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub later: Option<StepLater>,
+    /// A worktree daqui estava exatamente no commit entregue quando a revisão abriu.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(skip)]
+    pub review_clean: bool,
+    /// Como a pasta ficou no fim da revisão, se ela a encontrou limpa e deixou algo solto. Enquanto continuar assim, o solto é dela, e não da pessoa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub review_left: Option<String>,
+}
+
+/// O trabalho de um turno depois do fim do passo.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct StepLater {
+    /// Os turnos que a tarefa de lá tinha.
+    pub turns: u32,
+    /// O commit que já chegou ao repositório daqui, à espera da worktree.
+    #[serde(default)]
+    pub tip: Option<String>,
 }
 
 /// Em que pé está a revisão de um passo (`review:`).
@@ -555,7 +650,15 @@ impl WorkflowStepRun {
             review: None,
             edited: false,
             resumed_from: None,
+            remote: None,
+            waiting: None,
         }
+    }
+
+    /// O que um passo que ainda não acabou espera: a worktree que outro usa, a máquina em que roda ou os commits dela.
+    pub fn waits_for(&self) -> Option<&str> {
+        let remote = self.remote.as_ref().and_then(|remote| remote.waiting.as_deref());
+        self.waiting.as_deref().or(remote).filter(|_| !self.status.is_finished())
     }
 
     /// Volta o passo a `pending` para rodar de novo na rodada seguinte, sem a tarefa antiga. O passo revisado

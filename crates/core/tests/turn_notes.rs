@@ -206,6 +206,14 @@ async fn pr_mesclado_da_branch_atual_e_avisado_uma_vez() {
     s.until(id, |t| t.status.is_settled() && t.links.iter().any(|l| l.branch.as_deref() == Some("fix"))).await;
     s.say(id, "aberto").await;
     assert!(s.notes(id).is_empty());
+    // A consulta que sai sozinha no fim do turno gravaria o estado de antes por cima do novo.
+    let (mut before, mut still) = (usize::MAX, 0);
+    while still < 10 {
+        let now = fake.calls().len();
+        still = if now == before { still + 1 } else { 0 };
+        before = now;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     respond("merged");
     s.mgr.refresh_links(id).await.unwrap();
     s.say(id, "corrija mais uma coisa").await;

@@ -233,7 +233,7 @@ impl Default for Step {
             defaults: None,
             outputs: Vec::new(),
             for_each: None,
-            kind: StepKind::Agent(AgentStep::default()),
+            kind: StepKind::Agent(Box::default()),
         }
     }
 }
@@ -535,7 +535,7 @@ pub const COMMAND_OUTPUTS: [&str; 3] = ["exit_code", "stdout", "stderr"];
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum StepKind {
     /// Uma tarefa numa CLI de agent.
-    Agent(AgentStep),
+    Agent(Box<AgentStep>),
     /// Uma pergunta à pessoa: aprovar, refazer ou rejeitar.
     Confirm(ConfirmStep),
     /// Junta saídas de outros passos sem modelo.
@@ -806,12 +806,52 @@ pub struct AgentStep {
     /// Sem o campo, continua na worktree do passo isolado anterior, se houver um só ([`super::place`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree: Option<bool>,
+    /// A máquina em que o passo roda (nome, id ou o começo dele), ou uma entrada que a diga (`{{ inputs.maquina }}`). Sem o campo ou vazio, roda
+    /// aqui ([ADR 0130]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
+    /// O projeto de lá, se o nome não é o mesmo daqui. Aceita uma entrada, como `machine`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub machine_project: Option<String>,
     /// `false`: o passo (e quem o revisa) não recebe os anexos do pedido.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attachments: Option<bool>,
     pub output: Output,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub review: Option<ReviewSpec>,
+}
+
+impl AgentStep {
+    /// A máquina em que o passo roda; `None`, aqui.
+    pub fn machine(&self) -> Option<&str> {
+        self.machine.as_deref().map(str::trim).filter(|machine| !machine.is_empty())
+    }
+
+    /// O passo escreve em outra máquina: o trabalho dele fica sempre numa worktree, e nunca na pasta do projeto (ADR 0130).
+    pub fn writes_away(&self) -> bool {
+        self.machine().is_some() && self.permission > Permission::ReadOnly
+    }
+}
+
+impl Workflow {
+    /// O workflow com a máquina e o projeto de cada passo trocados pelo valor das entradas. Vazia, o passo roda aqui, como sem o campo.
+    pub fn with_machines(mut self, inputs: &std::collections::BTreeMap<String, String>) -> Self {
+        let value = |text: &Option<String>| {
+            let text = text.as_deref().map(str::trim).unwrap_or_default();
+            let text = match super::flow::single_ref(text) {
+                Ok(super::interp::Ref::Input(id)) => inputs.get(&id).map(|value| value.trim()).unwrap_or_default(),
+                _ => text,
+            };
+            Some(text.to_owned()).filter(|text| !text.is_empty())
+        };
+        for step in &mut self.steps {
+            if let StepKind::Agent(agent) = &mut step.kind {
+                agent.machine = value(&agent.machine);
+                agent.machine_project = value(&agent.machine_project).filter(|_| agent.machine.is_some());
+            }
+        }
+        self
+    }
 }
 
 /// O teto de autonomia de um passo, nos dois níveis do agent-vision (ADR 0050). A tarefa nunca recebe mais que isso.

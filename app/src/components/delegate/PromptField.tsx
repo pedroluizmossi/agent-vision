@@ -16,7 +16,7 @@ import { PromptMenu } from "./PromptMenu";
 const ghostButton = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-0.5 text-xs shadow-none";
 
 /** As instruções: anexos (botão, colar ou arrastar), `@arquivo`, favoritos, prompts recentes (também por ↑/↓) e o erro do envio. */
-export function PromptField({ projectId, prompt, onPromptChange, promptRef, history, historyIndex, onHistoryIndexChange, attachments, error }: {
+export function PromptField({ projectId, prompt, onPromptChange, promptRef, history, historyIndex, onHistoryIndexChange, attachments, error, textOnly = false }: {
   projectId: string | undefined;
   prompt: string;
   onPromptChange: (prompt: string) => void;
@@ -26,6 +26,8 @@ export function PromptField({ projectId, prompt, onPromptChange, promptRef, hist
   onHistoryIndexChange: (index: number) => void;
   attachments: AttachmentDraft;
   error: string | null;
+  /** Para outra máquina vai só o texto: sem anexos nem `@arquivo`, que são deste computador. */
+  textOnly?: boolean;
 }) {
   const { t } = useTranslation();
   const favorites = useFavoritePrompts().data ?? [];
@@ -41,8 +43,8 @@ export function PromptField({ projectId, prompt, onPromptChange, promptRef, hist
       <span className="flex flex-wrap items-center justify-between gap-2">
         <FieldLabel>{t("delegate.instructions")}</FieldLabel>
         <span className="flex items-center gap-1">
-          <AttachButton draft={attachments} className={ghostButton}>{t("delegate.attach")}</AttachButton>
-          <ContextPicker
+          {!textOnly && <AttachButton draft={attachments} className={ghostButton}>{t("delegate.attach")}</AttachButton>}
+          {!textOnly && <ContextPicker
             projectId={projectId}
             open={filePicker}
             onOpenChange={(next) => {
@@ -59,7 +61,7 @@ export function PromptField({ projectId, prompt, onPromptChange, promptRef, hist
                 promptRef.current?.setSelectionRange(result.caret, result.caret);
               });
             }}
-          />
+          />}
           {prompt.trim() && (
             <Button
               aria-pressed={favorite}
@@ -92,14 +94,15 @@ export function PromptField({ projectId, prompt, onPromptChange, promptRef, hist
           />
         </span>
       </span>
-      <AttachmentStrip draft={attachments} />
+      {!textOnly && <AttachmentStrip draft={attachments} />}
+      {textOnly && attachments.pending.length > 0 && <p role="status" className="text-cancelled text-xs">{t("remote.noAttachments", { count: attachments.pending.length })}</p>}
       <Textarea
         autoFocus
         rows={6}
         value={prompt}
         ref={promptRef}
         onValueChange={(value) => {
-          const at = projectId ? typedMention(prompt, value) : null;
+          const at = projectId && !textOnly ? typedMention(prompt, value) : null;
           onPromptChange(value);
           onHistoryIndexChange(-1);
           if (at != null) {
@@ -107,9 +110,7 @@ export function PromptField({ projectId, prompt, onPromptChange, promptRef, hist
             setFilePicker(true);
           }
         }}
-        onPaste={attachments.onPaste}
-        onDragOver={attachments.onDragOver}
-        onDrop={attachments.onDrop}
+        {...(!textOnly && { onPaste: attachments.onPaste, onDragOver: attachments.onDragOver, onDrop: attachments.onDrop })}
         // Guarda o cursor ao sair do campo: o botão de arquivo insere ali.
         onBlur={(event: React.FocusEvent<HTMLTextAreaElement>) => {
           caret.current = event.currentTarget.selectionStart;

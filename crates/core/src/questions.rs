@@ -209,6 +209,12 @@ impl AgentQuestion {
         first == own || (self.options.is_empty() && more.is_some() && first.split(' ').count() >= 6 && own.starts_with(&format!("{first} ")))
     }
 
+    /// A resposta saiu da fila sem chegar ao agent: a pergunta volta a esperar uma.
+    pub(crate) fn reopen(&mut self) {
+        self.state = QuestionState::Open;
+        (self.answer, self.author, self.message) = (None, None, None);
+    }
+
     /// Fecha a pergunta com a resposta. `false`: o texto não coube inteiro, e só a mensagem o tem.
     pub(crate) fn answered(&mut self, text: &str) -> bool {
         let kept = cut(text, MAX_ANSWER);
@@ -216,6 +222,32 @@ impl AgentQuestion {
         self.state = QuestionState::Answered;
         self.answer = Some(kept);
         whole
+    }
+}
+
+/// A resposta que fecha uma pergunta. Vai com a mensagem que a leva, para as duas ficarem gravadas juntas ou nenhuma.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Closing {
+    pub(crate) number: u32,
+    pub(crate) text: String,
+    pub(crate) author: Option<crate::model::MessageAuthor>,
+    /// A mensagem leva mais do que a pergunta guarda (anexo, esforço, nota).
+    pub(crate) extra: bool,
+}
+
+impl Closing {
+    /// O que a mensagem da fila guarda dela.
+    pub(crate) fn queued(&self) -> crate::model::QueuedAnswer {
+        crate::model::QueuedAnswer { number: self.number, text: cut(&self.text, MAX_ANSWER) }
+    }
+
+    /// `message`: a da fila, se a resposta não saiu na hora.
+    pub(crate) fn apply(&self, questions: &mut [AgentQuestion], message: Option<Uuid>) {
+        if let Some(question) = questions.iter_mut().find(|q| q.number == self.number) {
+            let whole = question.answered(&self.text);
+            question.author = self.author.clone();
+            question.message = message.filter(|_| whole && !self.extra);
+        }
     }
 }
 

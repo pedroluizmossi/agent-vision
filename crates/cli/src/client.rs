@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, bail};
 use av_daemon::launch;
 use av_core::jobs::Job;
+use av_core::remote::{RemoteAction, RemoteReview, RemoteSpec, RemoteTask};
 use av_core::{
     AgentInfo, AgentKind, BusMessage, EventKind, ModelInfo, Project, PruneReport, SearchResult, Task, TaskEvent, TaskReview, TaskSpec,
     TaskStatus, UsageRow,
@@ -559,6 +560,11 @@ impl Client {
         self.get("/projects").await
     }
 
+    /// Cadastra uma pasta que existe no computador do daemon (`POST /api/projects`).
+    pub async fn add_project(&self, path: &str) -> anyhow::Result<Project> {
+        self.post("/projects", Some(&serde_json::json!({ "path": path }))).await
+    }
+
     /// O desfecho das entregas planejadas do projeto no período (parte de `GET /api/projects/{id}/deliveries`).
     pub async fn project_deliveries(&self, id: uuid::Uuid, days: u32, tz_offset: i32) -> anyhow::Result<Vec<av_core::model::DeliveryGroup>> {
         self.get(&format!("/projects/{id}/deliveries?days={days}&tz_offset={tz_offset}")).await
@@ -804,6 +810,88 @@ impl Client {
             .await
             .map_err(|e| self.connect_error(e))?;
         check(resp).await.map(|_| ())
+    }
+
+    pub async fn machines(&self) -> anyhow::Result<serde_json::Value> {
+        self.get("/machines").await
+    }
+
+    pub async fn machine_invite(&self, addr: Option<&str>) -> anyhow::Result<serde_json::Value> {
+        self.post("/machines/invites", Some(&serde_json::json!({ "addr": addr }))).await
+    }
+
+    pub async fn machine_join(&self, invite: &str) -> anyhow::Result<serde_json::Value> {
+        self.post("/machines/central", Some(&serde_json::json!({ "invite": invite }))).await
+    }
+
+    pub async fn machine_status(&self, id: Uuid) -> anyhow::Result<serde_json::Value> {
+        self.get(&format!("/machines/{id}/status")).await
+    }
+
+    pub async fn machine_remove(&self, id: Uuid) -> anyhow::Result<()> {
+        let request = self.http().delete(format!("{}/machines/{id}", self.base));
+        check(request.send().await.map_err(|e| self.connect_error(e))?).await.map(|_| ())
+    }
+
+    pub async fn machine_leave(&self) -> anyhow::Result<()> {
+        let request = self.http().delete(format!("{}/machines/central", self.base));
+        check(request.send().await.map_err(|e| self.connect_error(e))?).await.map(|_| ())
+    }
+
+    pub async fn machine_catalog(&self, id: Uuid) -> anyhow::Result<av_core::remote::MachineCatalog> {
+        self.get(&format!("/machines/{id}/catalog")).await
+    }
+
+    pub async fn remote_tasks(&self) -> anyhow::Result<Vec<RemoteTask>> {
+        self.get("/remote-tasks").await
+    }
+
+    pub async fn remote_task(&self, id: Uuid) -> anyhow::Result<RemoteTask> {
+        self.get(&format!("/remote-tasks/{id}")).await
+    }
+
+    pub async fn remote_submit(&self, machine: Uuid, spec: &RemoteSpec) -> anyhow::Result<RemoteTask> {
+        self.post("/remote-tasks", Some(&serde_json::json!({ "id": Uuid::new_v4(), "machine_id": machine, "spec": spec }))).await
+    }
+
+    pub async fn remote_events(&self, id: Uuid, after: u64) -> anyhow::Result<Vec<TaskEvent>> {
+        self.get(&format!("/remote-tasks/{id}/events?after={after}")).await
+    }
+
+    pub async fn remote_act(&self, id: Uuid, action: &RemoteAction) -> anyhow::Result<RemoteTask> {
+        self.post(&format!("/remote-tasks/{id}/actions"), Some(&serde_json::json!({ "id": Uuid::new_v4(), "action": action }))).await
+    }
+
+    pub async fn remote_dismiss(&self, id: Uuid, action: Uuid) -> anyhow::Result<RemoteTask> {
+        let request = self.http().delete(format!("{}/remote-tasks/{id}/actions/{action}", self.base));
+        decode(request.send().await.map_err(|e| self.connect_error(e))?).await
+    }
+
+    pub async fn remote_resolve(&self, id: Uuid, resend: bool) -> anyhow::Result<RemoteTask> {
+        self.post(&format!("/remote-tasks/{id}/resolve"), Some(&serde_json::json!({ "resend": resend }))).await
+    }
+
+    pub async fn remote_review(&self, id: Uuid) -> anyhow::Result<RemoteReview> {
+        self.get(&format!("/remote-tasks/{id}/review")).await
+    }
+
+    pub async fn remote_delete(&self, id: Uuid, force: bool) -> anyhow::Result<()> {
+        let request = self.http().delete(format!("{}/remote-tasks/{id}?force={force}", self.base));
+        check(request.send().await.map_err(|e| self.connect_error(e))?).await.map(|_| ())
+    }
+
+    pub async fn machine_grants(&self) -> anyhow::Result<serde_json::Value> {
+        self.get("/machine-grants").await
+    }
+
+    pub async fn machine_share(&self, project: Uuid, permissions: &[av_core::remote::RemotePermission], full: bool) -> anyhow::Result<serde_json::Value> {
+        let request = self.http().put(format!("{}/machine-grants/{project}", self.base)).json(&serde_json::json!({ "permissions": permissions, "full": full }));
+        Ok(check(request.send().await.map_err(|e| self.connect_error(e))?).await?.json().await?)
+    }
+
+    pub async fn machine_unshare(&self, project: Uuid) -> anyhow::Result<()> {
+        let request = self.http().delete(format!("{}/machine-grants/{project}", self.base));
+        check(request.send().await.map_err(|e| self.connect_error(e))?).await.map(|_| ())
     }
 
     /// `GET /api/system`, só com o que a CLI usa (a pasta dos plugins e o sandbox).

@@ -142,6 +142,7 @@ impl Manager {
     pub fn begin_terminal_turn(&self, id: Uuid) -> Result<Option<TerminalTurn>> {
         let _claim = self.inner.claims.lock(id);
         let mut task = self.get_task(id)?;
+        self.check_not_holder(&task)?;
         if !task.status.is_idle() || self.engaged(id) {
             return Err(ManagerError::Busy(id));
         }

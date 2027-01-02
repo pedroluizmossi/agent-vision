@@ -105,5 +105,16 @@ export const keys = {
   scheduleAgenda: (days: number) => [...SCHEDULES_KEY, "agenda", days] as const,
 };
 
+/** Do que é de outra máquina (ADR 0126), à parte das locais e com a máquina na chave. */
+export const remoteKeys = {
+  machines: ["machines"] as const,
+  catalogs: ["machine-catalog"] as const,
+  catalog: (machine: string) => ["machine-catalog", machine] as const,
+  grants: ["machine-grants"] as const,
+  tasks: ["remote-tasks"] as const,
+  events: (machine: string, id: string) => ["remote-events", machine, id] as const,
+  review: (machine: string, id: string) => ["remote-review", machine, id] as const,
+};
+
 export type TaskPage = { tasks: Task[]; more: boolean };
 export type TaskPages = InfiniteData<TaskPage, string | undefined>;

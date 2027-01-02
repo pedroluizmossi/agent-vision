@@ -18,6 +18,7 @@ struct State {
     answers: HashMap<String, Answer>,
     calls: Vec<(String, Value)>,
     files: HashMap<String, Vec<u8>>,
+    delay: std::time::Duration,
 }
 
 #[derive(Clone)]
@@ -100,6 +101,11 @@ impl Fake {
         self.state.lock().unwrap().answers.insert(key.into(), Err(error));
     }
 
+    /// Toda resposta passa a demorar isto.
+    pub fn slow(&self, delay: std::time::Duration) {
+        self.state.lock().unwrap().delay = delay;
+    }
+
     pub fn calls(&self) -> Vec<String> {
         self.state.lock().unwrap().calls.iter().map(|(key, _)| key.clone()).collect()
     }
@@ -137,7 +143,11 @@ impl ProviderHost for Fake {
         }
         state.calls.push((key.clone(), params));
         let answer = state.answers.get(&key).cloned().unwrap_or_else(|| Err(IntegrationError::Service(format!("provedor falso: sem resposta para {key}"))));
-        Box::pin(async move { answer })
+        let delay = state.delay;
+        Box::pin(async move {
+            tokio::time::sleep(delay).await;
+            answer
+        })
     }
     fn put_file(&self, _provider: &ProviderId, bytes: Vec<u8>) -> String {
         let id = Uuid::new_v4().to_string();

@@ -19,9 +19,13 @@ export type NoticeTarget =
   /** `question`: a pergunta que o campo responde; `null` é a do fim do turno. */
   | { kind: "conversation"; id: string; route: ReturnType<typeof conversationRoute>; question?: number | null }
   | { kind: "run"; id: string }
+  /** A conversa de uma tarefa de outra máquina. */
+  | { kind: "remote"; machine: string; id: string }
   | { kind: "activity" }
   | { kind: "work-item"; change: Pick<WorkItemChange, "provider" | "id" | "url" | "projects"> }
   | { kind: "work-items" }
+  /** A tabela de todas as tarefas, com as das outras máquinas. */
+  | { kind: "tasks" }
   | { kind: "home" };
 
 /** O que o aviso espera do usuário. Sem isto, ele só informa. */
@@ -31,6 +35,8 @@ export type NoticeAsk =
   /** O agent parou no meio do turno. */
   | { kind: "permission" }
   | { kind: "request"; action: AssistantAction }
+  /** Uma tarefa de outra máquina parou à espera do usuário; a resposta se dá na conversa. */
+  | { kind: "remote"; id: string }
   | { kind: "run"; id: string };
 
 export interface Notice {

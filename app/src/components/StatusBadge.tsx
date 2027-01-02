@@ -53,7 +53,7 @@ const DOT_SHAPE: Partial<Record<TaskStatus, string>> = {
  * Estado com bolinha e nome. Quando o estado muda depois de montado, o nome remonta com `av-status-flip`, que os
  * temas podem animar (o Metrô vira a palheta de um painel de partidas); na montagem não anima.
  */
-export function StatusBadge({ status, className }: { status: TaskStatus; className?: string }) {
+export function StatusBadge({ status, label, className }: { status: TaskStatus; /** No lugar do nome do estado. */ label?: string; className?: string }) {
   const { t } = useTranslation();
   const [seen, setSeen] = useState(status);
   const [flips, setFlips] = useState(0);
@@ -70,7 +70,7 @@ export function StatusBadge({ status, className }: { status: TaskStatus; classNa
       )}
     >
       <StatusDot status={status} />
-      <span key={flips} className={flips > 0 ? "av-status-flip" : undefined}>{t(`task.status.${status}`)}</span>
+      <span key={flips} className={flips > 0 ? "av-status-flip" : undefined}>{label ?? t(`task.status.${status}`)}</span>
     </span>
   );
 }

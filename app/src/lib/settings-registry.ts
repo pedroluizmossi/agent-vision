@@ -55,7 +55,7 @@ export const SETTINGS_AREAS = [
   { id: "tools", topics: ["terminal", "editor", "services", "browser"] },
   { id: "appearance", topics: ["theme", "fonts", "layout", "sidebar"] },
   { id: "general", topics: ["general", "notifications", "shortcuts"] },
-  { id: "extensions", topics: ["plugins", "connections", "skills", "providers", "benchmarks", "store"] },
+  { id: "extensions", topics: ["plugins", "connections", "skills", "providers", "benchmarks", "store", "machines"] },
   { id: "security", topics: ["vault", "tokens", "assistant"] },
   { id: "system", topics: ["diagnostics", "updates", "limits", "maintenance"] },
 ] as const;
@@ -595,6 +595,8 @@ export const SETTINGS: readonly SettingDef[] = [
 
   onOff("storeCheck", { section: "extensions", topic: "store", block: "store", label: "settings.storeCheck", description: "settings.storeCheckDescription" }),
   onOff("storeAutoUpdate", { section: "extensions", topic: "store", block: "store", label: "settings.storeAutoUpdate", description: "settings.storeAutoUpdateDescription" }),
+
+  { id: "machines", kind: "panel", section: "extensions", topic: "machines", label: "machines.title", description: "machines.description" },
 
   { id: "vault", kind: "panel", section: "security", topic: "vault", label: "vault.title", description: "vault.description" },
   { id: "apiTokens", kind: "panel", section: "security", topic: "tokens", label: "apiTokens.title", description: "apiTokens.description" },

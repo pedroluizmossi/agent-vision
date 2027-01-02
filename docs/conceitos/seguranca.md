@@ -29,7 +29,7 @@ conteúdo que o daemon lê mas não controla.
 
 ## De quem
 
-- **Outras máquinas da rede**: não devem alcançar a porta.
+- **Outras máquinas da rede**: não devem alcançar a porta da API. A que recebe [outras máquinas](#outras-máquinas) é separada e vem desligada.
 - **Outros usuários da mesma máquina** e processos que não rodam como você: alcançam `127.0.0.1`, mas
   não leem o arquivo do token.
 - **Sites abertos no navegador**: uma página qualquer pode tentar mandar requisições para
@@ -316,6 +316,51 @@ autorizações para um destino concreto. Um processo que recebe uma chave pode u
 Confira o plugin, a URL, os comandos e o código que será executado antes de autorizar. O chaveiro
 desbloqueado pode ser acessível a outros programas da mesma conta, inclusive CLIs com acesso ao shell.
 A exclusão local não revoga a chave no provedor. Se houve exposição, revogue-a no provedor também.
+
+### Outras máquinas
+
+[Outros computadores](../guias/outras-maquinas.md) podem ligar para este daemon (decisão
+[0129](../contribuir/decisoes/0129-a-maquina-liga-para-o-daemon-central.md)). É a única porta que se abre à rede de propósito, e só com
+`AV_MACHINES_ADDR`. O código fica em `crates/daemon/src/machines/`.
+
+- **Uma porta que não é a da API.** Ela só conhece a entrada pelo convite e a ligação. O token mestre não abre nada nela, e o de uma máquina
+  não abre nada na API local, que continua em `127.0.0.1`.
+- **A máquina sabe com quem fala.** O convite leva a impressão (SHA-256) do certificado do central. A máquina compara a impressão e confere que
+  o outro lado tem a chave antes de mandar o código ou o token. Não há opção de ignorar.
+- **O convite é uma senha de 10 minutos.** Vale uma vez. Com o token mestre, qualquer agent em `full` no central consegue criar um, como
+  consegue abrir um shell.
+- **Cada máquina tem o próprio token**, e o central guarda só o SHA-256 do código e do token. Remover a máquina apaga a linha e derruba a
+  ligação aberta. **Restaurar um backup do central traz de volta as máquinas removidas depois dele**: confira a lista.
+- **O central só pede o que está numa lista.** Sem nenhum projeto liberado, a máquina conta a versão, o sistema, o tempo no ar, as CLIs
+  instaladas e quantas tarefas há em cada estado, e mais nada.
+- **Quem libera é a máquina** ([como](../guias/outras-maquinas.md#liberar-um-projeto-na-máquina), decisão
+  [0126](../contribuir/decisoes/0126-tarefas-em-outra-maquina.md)), por projeto e por ação, com o token mestre dela. Nada que chega pela ligação muda uma
+  liberação. Em cada pedido ela confere de novo se a tarefa foi pedida por aquele central, se o projeto segue liberado e se a ação é permitida; publicar,
+  mesclar, descartar e apagar conferem outra vez logo antes do efeito. Aquele central é o id **e o certificado** dele. O central manda o id do projeto,
+  nunca um caminho.
+- **Trocar commits é uma permissão própria, `code`** (decisão [0130](../contribuir/decisoes/0130-passos-de-workflow-em-outra-maquina.md)): ela dá ao central o
+  histórico do projeto. É conferida a cada pedaço e de novo antes de gravar, e, negada, o que já tinha chegado é apagado. Só o central pede, e a máquina
+  só empacota o trabalho de uma tarefa dele, parada. Dos dois lados, o pacote tem teto, e um pacote pequeno também não
+  consegue gastar a memória ou o disco de quem o recebe: ele só leva objetos inteiros, sem deltas, e é lido aos pedaços, com teto para cada objeto, para a
+  soma descomprimida, para a quantidade e para o tempo, antes de a libgit2 o abrir. Depois ele é conferido numa pasta à parte (tamanho, SHA-256, cada objeto
+  e tudo o que o commit alcança, com os nomes, os tipos e o tamanho que os arquivos teriam numa worktree) antes de entrar. Entram objetos
+  e uma referência em `refs/agent-vision/`: nenhuma branch, índice ou pasta muda, e nada é executado. O central também recusa um trabalho que não parta do commit que ele mandou.
+- **O acesso total é à parte e desligado.** Ele é conferido ao criar a tarefa e de novo no começo de cada turno, na mesma transação que o abre: a
+  mensagem que estava na fila, a entrega de uma subtarefa e a retomada depois de um reinício não escapam. O turno já em andamento termina.
+- **Um agent em acesso total no central lê o token mestre de lá** e, com ele, pede à máquina tudo o que ela liberou. Libere como se ele fosse pedir.
+- **O que não sai da máquina:** o id de sessão da CLI, as instruções de sistema, as pastas extras, as anotações, o `meta`, a origem e os servidores MCP
+  da tarefa. A conversa sai como está, com o que o agent escreveu e leu, e a tarefa leva os caminhos da pasta do projeto e da worktree na máquina.
+- **O que a máquina diz de si é texto de fora**: nome, sistema e versão são cortados e ficam sem caracteres de controle.
+- **O central trata a resposta como texto de fora**: só entra a tarefa que ele pediu, os ids e os dados que só valem na máquina são trocados ou tirados, listas
+  e textos têm teto, e nenhum caminho vindo dela abre arquivo aqui. Removida a máquina, nem a resposta que já estava a caminho é gravada.
+- **Contra quem só alcança a porta**: até 64 conexões sem ligação ao mesmo tempo, 8 de cada endereço, com 5 segundos para o TLS e 20 no
+  total, corpo e mensagens com teto e, depois de 10 códigos errados por minuto de um endereço, uma recusa sem registro no log. O código certo
+  sempre entra. No IPv6, o endereço é a rede /64. Vários endereços juntos, ou um vizinho da mesma /64, ainda podem ocupar as vagas e atrasar a
+  volta de uma máquina; não exponha a porta à internet.
+- **Os segredos ficam no chaveiro**, com nomes que o cofre, as conexões e os plugins não conseguem citar. Sem chaveiro nesta sessão (Linux sem
+  sessão gráfica, container ou o logon de rede de um SSH no Windows), vão para `machine-key-<banco>` e `machine-token-<banco>`, ao lado do banco, com modo
+  `0600`; no Windows, com as permissões da pasta, como o arquivo `token`. Chaveiro trancado é erro, e um segredo que está no chaveiro nunca é
+  refeito só porque esta sessão não o alcança.
 
 ### Conexões e skills
 

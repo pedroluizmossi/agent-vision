@@ -126,6 +126,7 @@ const ActivityPanel = lazy(() => import("@/components/ActivityPanel").then((m) =
 const ReviewPanel = lazy(() => import("@/components/ReviewPanel").then((m) => ({ default: m.ReviewPanel })));
 const WorkItemsPanel = lazy(() => import("@/components/WorkItemsPanel").then((m) => ({ default: m.WorkItemsPanel })));
 const HelpPanel = lazy(() => import("@/components/HelpPanel").then((m) => ({ default: m.HelpPanel })));
+const RemoteTaskScreen = lazyScreen(() => import("@/components/remote/RemoteTaskScreen").then((m) => m.RemoteTaskScreen));
 const ConversationScreen = lazyScreen(() => import("@/components/ConversationScreen").then((m) => m.ConversationScreen));
 const Orchestration = lazyScreen(() => import("@/components/Orchestration").then((m) => m.Orchestration));
 const Board = lazyScreen(() => import("@/components/Board").then((m) => m.Board));
@@ -582,6 +583,15 @@ const taskRoute = createRoute({
   component: TaskPage,
 });
 
+// `remoteId`, e não `taskId`: quem lê o `taskId` da rota pede a tarefa em `/api/tasks`, onde esta não existe.
+const remoteTaskRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/machines/$machineId/tasks/$remoteId",
+  component: function RemoteTaskPage() {
+    return <RemoteTaskScreen remoteId={remoteTaskRoute.useParams().remoteId} />;
+  },
+});
+
 const orchestrationRoute = createRoute({ getParentRoute: () => rootRoute, path: "/orchestration", component: () => <Orchestration /> });
 
 const boardRoute = createRoute({ getParentRoute: () => rootRoute, path: "/board", validateSearch: validateBoardSearch, component: () => <Board /> });
@@ -833,6 +843,7 @@ const routeTree = rootRoute.addChildren([
   newChatRoute,
   chatRoute,
   taskRoute,
+  remoteTaskRoute,
   orchestrationRoute,
   boardRoute,
   projectBoardRoute,
@@ -877,6 +888,7 @@ openAtLastLocation();
 /** As telas em que se costuma parar, pelo começo do endereço. */
 const OPENING_SCREENS: readonly (readonly [RegExp, { load: () => Promise<void> }])[] = [
   [/^\/(tasks|chat)\/[^/?]/, ConversationScreen],
+  [/^\/machines\/[^/?]/, RemoteTaskScreen],
   [/^\/sessions\/[^/?]/, SessionView],
   [/^\/projects\/[^/?]/, ProjectView],
   [/^\/board/, Board],

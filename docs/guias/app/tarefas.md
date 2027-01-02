@@ -34,6 +34,8 @@ custo. Os [chats](chat.md) entram nela com uma marca
 
   Também valem `model`, `project` e `label`. **Limpar filtros** zera tudo.
 - A causa provável de cada falha aparece na tabela (ver [Tela da tarefa](tarefa.md#falhas)).
+- As tarefas de [outras máquinas](tarefa.md#tarefa-em-outra-máquina) entram na lista com o nome da máquina e do projeto de lá. Ao filtrar
+  por um projeto daqui, elas saem.
 - **Exportar CSV** baixa só as linhas filtradas, na ordem da tabela, com as colunas visíveis (tempo em
   segundos, custo em dólar), no formato RFC 4180 com BOM: `;` e vírgula decimal em português, `,` e
   ponto em inglês.

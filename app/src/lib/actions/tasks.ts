@@ -38,6 +38,7 @@ import { runAction } from "@/lib/actions";
 import { bulkApplies, canMessage } from "@/lib/bulk";
 import i18n from "@/lib/i18n";
 import { sourceCommentText } from "@/lib/work-item-sources";
+import { keepsWork } from "@/lib/workflows";
 import { waitText } from "@/components/WaitReason";
 
 /**
@@ -100,6 +101,7 @@ export const TASK_ACTIONS: ActionDef[] = [
   task({ id: "task.open", title: "board.open", icon: ExternalLinkIcon, menu: [0, 0] }),
   task({
     id: "task.edit", full: true, title: "task.editRetry", icon: PencilLineIcon, menu: [0, 1],
+    visible: (task) => !keepsWork(task),
     run: (ctx) => { runAction("tasks.delegate", taskOf(ctx)); },
   }),
   task({ id: "task.rename", full: true, title: "task.rename", icon: PencilIcon, menu: [0, 2] }),
@@ -187,9 +189,9 @@ export const TASK_ACTIONS: ActionDef[] = [
   task({
     // "Continuar em tarefa nova": o Delegar com o pedido, o resultado e os arquivos como contexto.
     id: "task.continue", full: true, title: "followUp.button", icon: ForwardIcon, menu: [3, 0],
-    visible: (task) => isIdle(task.status) && !task.closed_at,
+    visible: (task) => isIdle(task.status) && !task.closed_at && !keepsWork(task),
   }),
-  task({ id: "task.compare", full: true, title: "compare.open", icon: ColumnsIcon, menu: [3, 1] }),
+  task({ id: "task.compare", full: true, title: "compare.open", icon: ColumnsIcon, menu: [3, 1], visible: (task) => !keepsWork(task) }),
   task({
     id: "task.comment", full: true, title: "sourceComment.open.other", icon: MessageSquareReplyIcon, menu: [3, 2],
     labelFor: (ctx) => { const source = taskOf(ctx)?.source; return source ? sourceCommentText(source.provider) : undefined; },

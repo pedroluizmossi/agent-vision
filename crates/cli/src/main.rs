@@ -2,13 +2,16 @@
 
 mod agy_hub;
 mod args;
+mod autostart;
 mod client;
 #[cfg(test)]
 mod docs;
+mod machine;
 mod mcp;
 mod mode;
 mod plugin;
 mod plugin_new;
+mod remote;
 mod render;
 mod session_hook;
 mod update;
@@ -34,7 +37,7 @@ struct Cli {
 
     /// Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, kill, start, rm, send, answer, retry, merge,
     /// discard, watch, usage, doctor, agents, presets, models, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config
-    /// import, favorites, bot, schedule, workflow, plugin).
+    /// import, favorites, bot, schedule, workflow, machine, remote, plugin).
     #[arg(long, global = true)]
     json: bool,
 
@@ -259,6 +262,16 @@ enum Command {
     Workflow {
         #[command(subcommand)]
         action: workflow::WorkflowAction,
+    },
+    /// Outras máquinas: convida um computador para este daemon, mostra como cada um está e remove; no outro, entra e sai.
+    Machine {
+        #[command(subcommand)]
+        action: machine::MachineAction,
+    },
+    /// Manda tarefas a outras máquinas ligadas a este daemon e as acompanha daqui.
+    Remote {
+        #[command(subcommand)]
+        command: remote::RemoteCommand,
     },
     /// Lista os modelos que a CLI de um agent aceita em `--model`.
     Models {
@@ -637,6 +650,11 @@ enum DaemonAction {
     /// Para o daemon, se estiver no ar, e sobe outro em segundo plano, com log em `logs/daemon.log`. Use
     /// depois de atualizar o `av`, para o daemon ficar na mesma versão da CLI.
     Restart,
+    /// Faz o daemon subir sozinho com o computador: no Linux, pelo systemd do usuário; no Windows, por uma tarefa agendada ao entrar.
+    Autostart {
+        #[command(subcommand)]
+        action: autostart::Action,
+    },
     /// Mostra o fim do log do agent-vision, com as falhas do daemon e do app. Lê o arquivo direto, então serve com o daemon
     /// parado. O andamento de uma tarefa está em `av logs`.
     Logs {
@@ -845,6 +863,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             }
             client.ensure_daemon().await?;
         }
+        Command::Daemon { action: Some(DaemonAction::Autostart { action }), .. } => return autostart::run(&client, &cli.addr, action, cli.json).await,
         Command::Daemon { action: Some(DaemonAction::Logs { file, level, search, lines, follow }), .. } => {
             daemon_logs(file, Filter { level, text: search.unwrap_or_default(), limit: lines }, follow, cli.json).await?;
         }
@@ -1154,6 +1173,8 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 println!("{}", render::schedule_toggled(&updated, chrono::Utc::now()));
             }
         }
+        Command::Machine { action } => machine::run(&client, action, cli.json).await?,
+        Command::Remote { command } => return remote::run(&client, command, cli.json).await,
         Command::Workflow { action } => return workflow::run(&client, action, cli.json).await,
         Command::Projects => {
             let projects = client.projects().await?;
@@ -2440,6 +2461,10 @@ mod tests {
         assert!(matches!(parse(&["daemon", "logs", "--file", "cef", "--level", "warn", "-f"]).unwrap().command, Command::Daemon { action: Some(DaemonAction::Logs { follow: true, .. }), .. }));
         assert!(parse(&["daemon", "logs", "--file", "../token"]).is_err(), "só os arquivos da pasta dos logs");
         assert!(parse(&["daemon", "logs", "--level", "tudo"]).is_err());
+        for action in ["enable", "disable", "status"] {
+            assert!(matches!(parse(&["daemon", "autostart", action]).unwrap().command, Command::Daemon { action: Some(DaemonAction::Autostart { .. }), .. }));
+        }
+        assert!(parse(&["daemon", "autostart"]).is_err());
         assert!(matches!(parse(&["daemon", "restart"]).unwrap().command, Command::Daemon { action: Some(DaemonAction::Restart), .. }));
         // A opção só vale para subir em primeiro plano.
         assert!(parse(&["daemon", "--exit-on-eof", "stop"]).is_err());
@@ -2495,6 +2520,40 @@ mod tests {
         assert_eq!(without_favorite(list.clone(), 2).unwrap(), vec!["a", "c"]);
         assert!(without_favorite(list.clone(), 0).is_err());
         assert!(without_favorite(list, 4).is_err());
+    }
+
+    #[test]
+    fn machine_le_os_subcomandos() {
+        use machine::MachineAction;
+        let machine = |args: &[&str]| match parse(args).unwrap().command {
+            Command::Machine { action } => action,
+            _ => panic!("{args:?}"),
+        };
+        assert!(matches!(machine(&["machine", "join", "-"]), MachineAction::Join { invite } if invite == "-"));
+        // O `--addr` é global, o do daemon: o endereço do convite tem outro nome, e um não entra no lugar do outro.
+        let cli = parse(&["--addr", "127.0.0.1:9", "machine", "invite", "--host", "10.0.0.2:7318"]).unwrap();
+        assert_eq!(cli.addr, "127.0.0.1:9");
+        assert!(matches!(cli.command, Command::Machine { action: MachineAction::Invite { host: Some(host) } } if host == "10.0.0.2:7318"));
+        assert!(matches!(machine(&["machine", "invite"]), MachineAction::Invite { host: None }));
+        assert!(matches!(machine(&["machine", "status"]), MachineAction::Status { machine: None }));
+        assert!(matches!(machine(&["machine", "leave"]), MachineAction::Leave));
+        let MachineAction::Share { project, allow, full } = machine(&["machine", "share", ".", "--allow", "talk,publish", "--full"]) else { panic!() };
+        assert_eq!((project.as_str(), allow.as_slice(), full), (".", &[machine::Allow::Talk, machine::Allow::Publish][..], true));
+        assert!(matches!(machine(&["machine", "share", "api"]), MachineAction::Share { allow, full: false, .. } if allow.is_empty()));
+        assert!(parse(&["machine", "share", "api", "--allow", "tudo"]).is_err());
+        assert!(parse(&["machine", "join"]).is_err() && parse(&["machine", "remove"]).is_err());
+    }
+
+    #[test]
+    fn remote_pede_a_autonomia_e_a_decisao_do_envio_sem_resposta() {
+        use remote::RemoteCommand;
+        let cli = parse(&["remote", "run", "servidor", "site", "conserte", "o", "menu", "-a", "read-only"]).unwrap();
+        assert!(matches!(cli.command, Command::Remote { command: RemoteCommand::Run { autonomy: Autonomy::ReadOnly, ref prompt, .. } } if prompt.len() == 3));
+        assert!(parse(&["remote", "run", "servidor", "site", "p"]).is_err(), "quem pede diz a autonomia");
+        assert!(parse(&["remote", "run", "servidor", "site", "p", "-a", "full", "--base", "abc"]).is_err(), "só com worktree");
+        assert!(parse(&["remote", "resolve", "ab"]).is_err() && parse(&["remote", "resolve", "ab", "--resend", "--close"]).is_err());
+        assert!(parse(&["remote", "resolve", "ab", "--close"]).is_ok());
+        assert!(matches!(parse(&["remote", "logs", "ab", "-f"]).unwrap().command, Command::Remote { command: RemoteCommand::Logs { follow: true, .. } }));
     }
 
     #[test]

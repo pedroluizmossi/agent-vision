@@ -4,16 +4,17 @@
 import i18next from "i18next";
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "@ui-sdk/react/toast";
-import { isSettled, succeeded, type AssistantAction, type Job, type PendingApproval, type Task, type WorkflowNotice, type WorkflowRunItem, type WorkItemChange } from "@/api";
+import { isSettled, succeeded, type AssistantAction, type Job, type PendingApproval, type RemoteTask, type Task, type WorkflowNotice, type WorkflowRunItem, type WorkItemChange } from "@/api";
 import { openQuestions, questionsForUser, type UserQuestion } from "@/lib/asked-question";
 import { APPROVALS_KEY, invalidateAssistantActions, userRequests } from "@/lib/assistant";
 import { costText, taskCost, taskParts } from "@/lib/cost";
-import { keys } from "@/lib/daemon/cache";
+import { keys, remoteKeys } from "@/lib/daemon/cache";
 import { cachedTask, taskActivityQuery } from "@/lib/daemon/tasks";
 import { workflowKeys } from "@/lib/daemon/workflows";
 import { money } from "@/lib/format";
+import { remoteStep, taskOf } from "@/lib/remote-tasks";
 import {
-  askedNow, conversationTarget, endingText, noticeSnippet, projectName, questionAside, speaker, type Notice,
+  askedNow, conversationName, conversationTarget, endingText, noticeSnippet, projectName, questionAside, speaker, type Notice,
 } from "@/lib/notice";
 import { sendNotice, sendTestNotice, toastNotices, type NoticeRule, type NotifyEvent } from "@/lib/notice-delivery";
 import { QUESTION_TOOL, questionsOf } from "@/lib/questions";
@@ -200,6 +201,11 @@ function answered(qc: QueryClient, { ask, task, at }: Notice): boolean {
       const list = qc.getQueryData<PendingApproval[]>(APPROVALS_KEY);
       return !!list && !list.some(({ actions }) => actions.some((action) => action.id === ask.action.id));
     }
+    case "remote": {
+      const list = qc.getQueryData<RemoteTask[]>(remoteKeys.tasks);
+      const asking = list?.find((remote) => remote.id === ask.id)?.task;
+      return !!list && !(asking && waitsUser(asking));
+    }
     case "run": {
       const runs = qc.getQueryState<WorkflowRunItem[]>(workflowKeys.runs(OPEN_RUNS));
       // A lista de antes do aviso ainda não sabe que a execução parou.
@@ -269,6 +275,53 @@ export function taskNotices(qc: QueryClient) {
       if (before.waiting !== "permission" && task.waiting === "permission") void notifyPermission(qc, task);
     },
   };
+}
+
+const waitsUser = (task: Task) => task.waiting === "permission" || questionsForUser(task).length > 0;
+
+/**
+ * O que mudou numa tarefa de outra máquina, com o nome dela e pelas mesmas opções das locais. Como nelas, só avisa a transição que este
+ * cliente viu: o que já estava assim ao abrir ou reconectar não é notícia. `told`: os que já saíram, para um estado repetido pela
+ * sincronização não avisar de novo.
+ */
+export function notifyRemote(before: RemoteTask, now: RemoteTask, told: Set<string>) {
+  const old = before.task;
+  const task = now.task;
+  const name = conversationName(taskOf(now));
+  const inView = isConversationShown(now.id);
+  const tell = (key: string, rule: (settings: UserSettings) => NoticeRule, notice: Pick<Notice, "title" | "text" | "status" | "ask" | "ending">) => {
+    if (told.has(key)) return;
+    told.add(key);
+    sendNotice(key, rule, {
+      id: `remote:${now.id}`, aside: `${now.machine_name} · ${now.project_name}`, open: { kind: "remote", machine: now.machine_id, id: now.id }, at: Date.now(), ...notice,
+    });
+  };
+  // Como nas daqui, o fim de um passo não é notícia: quem avisa é a execução do workflow.
+  const isStep = !!remoteStep(now);
+  if (!isStep && now.delivery === "rejected" && before.delivery !== "rejected") {
+    tell(`remote-rejected:${now.id}`, (settings) => endingRule({ status: "failed", parent_id: null }, settings, inView), {
+      title: i18next.t("notify.remoteRejected", { name }), text: noticeSnippet(now.error ?? ""), status: "failed", ending: true,
+    });
+  }
+  if (!task) return;
+  const ended = !(old && isSettled(old.status)) && isSettled(task.status);
+  const known = new Set(old ? openQuestions(old).map((q) => q.number) : []);
+  const fresh = questionsForUser(task).filter(({ number }) => (number == null ? ended : !known.has(number))).at(-1);
+  const waiting = { status: "waiting" as const, ask: { kind: "remote" as const, id: now.id } };
+  if (fresh && task.status !== "failed") {
+    tell(`remote-question:${now.id}:${fresh.number ?? task.finished_at}`, (settings) => waitingRule(settings, inView), {
+      ...waiting, title: i18next.t("notify.question", { name }), text: noticeSnippet(fresh.asked.question),
+    });
+  } else if (!isStep && ended && (task.status === "failed" || !waitsUser(task))) {
+    tell(`remote-end:${now.id}:${task.finished_at}`, (settings) => endingRule(task, settings, inView), {
+      title: i18next.t(TITLE_KEY[taskEvent(task)!], { name }), text: endingText(task), status: task.status, ending: true,
+    });
+  }
+  if (task.waiting === "permission" && old?.waiting !== "permission") {
+    tell(`remote-permission:${now.id}:${task.turns}:${now.last_seq}`, (settings) => waitingRule(settings, inView), {
+      ...waiting, title: i18next.t("notify.permission", { name }), text: i18next.t("notify.permissionText"),
+    });
+  }
 }
 
 const WORKFLOW_EVENT = { succeeded: "completed", failed: "failed", cancelled: "cancelled" } as const;

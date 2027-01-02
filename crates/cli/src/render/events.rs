@@ -81,6 +81,13 @@ fn setting_change(c: &av_core::SettingChange) -> String {
     format!("{name}: {} → {}", value(&c.from), value(&c.to))
 }
 
+/// A sessão que a CLI abriu. Outra máquina não manda o id; sem ele nem o modelo, não há o que dizer.
+pub(super) fn session_line(id: &str, model: Option<&str>) -> Option<String> {
+    let id = Some(id).filter(|id| !id.is_empty()).map(|id| format!(" {id}"));
+    let model = model.filter(|model| !model.is_empty()).map(|model| format!(" ({model})"));
+    (id.is_some() || model.is_some()).then(|| format!("sessão{}{}", id.unwrap_or_default(), model.unwrap_or_default()))
+}
+
 pub fn event(ev: &TaskEvent) {
     let time = ev.ts.with_timezone(&Local).format("%H:%M:%S").to_string();
     let time = time.dimmed();
@@ -119,14 +126,11 @@ pub fn event(ev: &TaskEvent) {
             let why = reason.as_deref().map(|r| format!(": {}", one_line(r, 160))).unwrap_or_default();
             outln!("{time} {}", format!("nova tentativa{count}{why}").yellow());
         }
-        EventKind::SessionStarted { session_id, model, .. } => outln!(
-            "{time} {}",
-            format!(
-                "sessão {session_id}{}",
-                model.as_deref().map(|m| format!(" ({m})")).unwrap_or_default()
-            )
-            .dimmed()
-        ),
+        EventKind::SessionStarted { session_id, model, .. } => {
+            if let Some(line) = session_line(session_id, model.as_deref()) {
+                outln!("{time} {}", line.dimmed());
+            }
+        }
         EventKind::Message { text } => outln!("{time} {}", strip(&av_core::panels::to_text(text))),
         EventKind::Delivery { items, notes } => {
             for i in items {

@@ -21,6 +21,7 @@ usuário, o **Aguardando você**, e um caminho para a resposta, a mensagem da co
 - **Um lugar só.** As duas aparecem no **Aguardando você** e na conversa, e se respondem ali.
 - **As perguntas moram na tarefa** (`Task.questions`), como a fila de mensagens. Não há tabela, evento nem rota de lista.
 - **A resposta é uma mensagem comum.** Se o agent a lê antes, por `question_status` ou `question_wait`, ela sai da fila.
+  Se o usuário a tira da fila antes disso, a pergunta fica aberta de novo.
 - **Na conversa há um campo só** (2026-12-25). Com pergunta aberta, a mensagem do campo é a resposta, e o usuário pode dizer
   que não é. Antes o cartão tinha um campo próprio, e quem respondia pelo da conversa deixava a pergunta aberta.
 - **Só o usuário responde.** Nenhuma ferramenta responde, e a rota é só do token mestre. O agent recomenda, muda a

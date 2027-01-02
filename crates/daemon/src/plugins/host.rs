@@ -189,7 +189,7 @@ pub struct Hosts {
     registry: Arc<Registry>,
     manager: Manager,
     /// O roteador do daemon, para a ponte (preenchido depois de montado: o estado dele tem `Hosts`).
-    router: OnceLock<Router>,
+    router: Mutex<Option<Router>>,
     hosts: Mutex<HashMap<String, Arc<Host>>>,
     /// Logs por plugin; sobrevivem ao processo (desligar não apaga o que aconteceu).
     logs: Mutex<HashMap<String, Arc<PluginLog>>>,
@@ -421,7 +421,7 @@ impl Hosts {
             telemetry: super::telemetry::Telemetry::new(manager.clone()),
             registry,
             manager,
-            router: OnceLock::new(),
+            router: Mutex::default(),
             vault: OnceLock::new(),
             hosts: Mutex::new(HashMap::new()),
             logs: Mutex::new(HashMap::new()),
@@ -480,7 +480,12 @@ impl Hosts {
 
     /// Liga a ponte ao roteador do daemon (uma vez, logo depois de montá-lo).
     pub fn set_router(&self, router: Router) {
-        let _ = self.router.set(router);
+        *self.router.lock().unwrap() = Some(router);
+    }
+
+    /// Solta o roteador no fim do `serve`. Ele guarda este hospedeiro: sem isto, um segura o outro, e o banco continua travado no processo.
+    pub fn clear_router(&self) {
+        self.router.lock().unwrap().take();
     }
 
     /// Começa a rodar plugins: a primeira reconciliação e depois uma a cada [`Timings::reconcile`].
@@ -2139,7 +2144,7 @@ impl Handler for PluginHandler {
                 Box::pin(async { Err(RpcError::new(rpc::REFUSED, "ponte indisponível durante o gancho")) })
             }
             "api" => {
-                let target = self.hosts.upgrade().map(|h| (h.router.get().cloned(), h.options.bridge, h.manager.clone()));
+                let target = self.hosts.upgrade().map(|h| (h.router.lock().unwrap().clone(), h.options.bridge, h.manager.clone()));
                 let policy = self.policy.clone();
                 let caller = self.caller.clone();
                 Box::pin(async move {

@@ -27,7 +27,7 @@ mostram a ajuda de cada comando.
 - **Endereço do daemon:** `--addr` ou `AV_ADDR`, padrão `127.0.0.1:7317`. Um daemon desta máquina é chamado
   direto, sem o proxy de `http_proxy`.
 - **Daemon:** `av daemon` sobe o daemon em primeiro plano; `av daemon stop`, `status` e `restart` cuidam
-  do que já roda. `av run` sobe o daemon sozinho se ele não responder; os outros
+  do que já roda, e `av daemon autostart enable` o deixa subindo com o computador. `av run` sobe o daemon sozinho se ele não responder; os outros
   comandos pedem para rodar `av daemon`. Detalhes em
   [Daemon e app](../comecar/daemon-e-app.md).
 - **Cores** só quando a saída vai para um terminal: `av diff > x.patch` sai em texto puro. `NO_COLOR` com
@@ -259,7 +259,7 @@ Serve para scripts: `av wait 1f81 && av merge 1f81`.
 av workflow ls                               # a biblioteca, com as entradas de cada um (* nas obrigatórias)
 av workflow run revisar alvo=main -C loja -w # roda no projeto e acompanha até o fim
 av workflow runs --open                      # as execuções que ainda não acabaram
-av workflow show 3c9e                        # os passos, o que falhou e o que espera você
+av workflow show 3c9e                        # os passos, em que máquina, o que falhou e o que cada um espera
 av workflow resume 3c9e                      # tenta de novo, reaproveitando os passos prontos
 ```
 

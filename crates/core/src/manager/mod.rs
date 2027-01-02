@@ -125,6 +125,7 @@ mod limits;
 mod live;
 mod local_images;
 mod login;
+mod machines;
 mod orchestration_profiles;
 mod packages;
 mod panels;
@@ -133,8 +134,12 @@ mod preferences;
 mod presets;
 mod problems;
 mod project_clone;
+mod remote_code;
+mod remote_inbox;
+pub use remote_inbox::{NamedGrant, Refusal};
 mod projects;
 mod questions;
+mod remote_tasks;
 pub use questions::{MAX_WAIT as QUESTION_WAIT_MAX, QuestionWait};
 mod workspaces;
 mod run_choice;
@@ -173,7 +178,7 @@ pub use live::PermissionAnswer;
 pub use terminal::TerminalTurn;
 pub use chat_commands::CommandWorkflow;
 pub use workflows::{
-    ConfirmAnswer, ExternalRequest, ExternalResult, ExternalStep, Opened, WorkflowFile, WorkflowInfo, WorkflowOrigin, WorkflowRequest,
+    CodeJob, CodeKey, CodeOutcome, ConfirmAnswer, ExternalRequest, ExternalResult, ExternalStep, Opened, WorkflowFile, WorkflowInfo, WorkflowOrigin, WorkflowRequest,
     WorkflowRunDetail, WorkflowSteps, WorkflowWait,
 };
 pub use services::{ServiceReply, ServiceRunner, TaskServices};
@@ -452,6 +457,11 @@ struct Inner {
     claude_labels: Mutex<HashMap<String, String>>,
     /// Pasta onde o statusline do Claude Code deixa os limites de cada conta ([`crate::statusline`]).
     limits_dir: OnceLock<PathBuf>,
+    /// As ações de um central em andamento ([`remote_inbox`]).
+    inbox_running: remote_inbox::Running,
+    /// Os commits que o central manda e busca ([`remote_code`]).
+    code: remote_code::Transfers,
+    grants_epoch: std::sync::atomic::AtomicU64,
     /// Uma passada do indexador por vez.
     scan_lock: tokio::sync::Mutex<()>,
     session_lifecycle: Mutex<HashMap<crate::model::SessionRef, sessions::SessionLifecycle>>,
@@ -757,6 +767,8 @@ pub struct SubmitOptions {
     /// As pastas extras, no lugar das que o cadastro daria: só do reenvio e do ramo de uma conversa no espaço, que levam as
     /// da tarefa original (`Manager::space_dirs`), nunca as do pedido.
     pub shared_dirs: Option<Vec<String>>,
+    /// O pedido de um central que a tarefa atende, gravado junto com ela (ADR 0126).
+    pub request: Option<crate::store::remote_inbox::InboxRequest>,
 }
 
 /// Pedido de subtarefa feito por um agent. O que falta vem da tarefa que delega.
@@ -958,6 +970,9 @@ impl Manager {
                 claude_detected: Default::default(),
                 claude_labels: Default::default(),
                 limits_dir: OnceLock::new(),
+                inbox_running: Default::default(),
+                code: Default::default(),
+                grants_epoch: Default::default(),
                 scan_lock: tokio::sync::Mutex::new(()),
                 session_lifecycle: Default::default(),
                 jobs: crate::jobs::Jobs::default(),
@@ -988,10 +1003,16 @@ impl Manager {
 
     /// Abre o banco com os limites da configuração do daemon.
     pub fn open_with_limits(db_path: &Path, limits: Limits) -> anyhow::Result<Self> {
+        Self::open_as(db_path, limits, env_binaries())
+    }
+
+    /// Com as CLIs escolhidas por quem abre: os testes que sobem daemons inteiros.
+    #[doc(hidden)]
+    pub fn open_as(db_path: &Path, limits: Limits, binaries: HashMap<AgentKind, PathBuf>) -> anyhow::Result<Self> {
         let worktrees = std::env::var_os("AV_WORKTREES").map(PathBuf::from).unwrap_or_else(|| {
             db_path.parent().unwrap_or(Path::new(".")).join("worktrees")
         });
-        let manager = Self::build(Store::open(db_path)?, env_binaries(), worktrees, limits)?;
+        let manager = Self::build(Store::open(db_path)?, binaries, worktrees, limits)?;
         manager.set_attachments_dir(db_path.parent().unwrap_or(Path::new(".")).join("attachments"));
         manager.set_avatars_dir(db_path.parent().unwrap_or(Path::new(".")).join("avatars"));
         let data = db_path.parent().unwrap_or(Path::new("."));

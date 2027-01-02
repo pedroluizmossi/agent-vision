@@ -3,7 +3,7 @@ import { APPROVALS_KEY, mayCloseRequest } from "@/lib/assistant";
 import { useEffect, useState } from "react";
 import i18next from "i18next";
 import { QueryClient, notifyManager, queryOptions, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { knownTask, notifyWorkflow, notifyWorkItemChanges, taskNotices } from "@/lib/notify";
+import { knownTask, notifyRemote, notifyWorkflow, notifyWorkItemChanges, taskNotices } from "@/lib/notify";
 import { api, isIdle, type BusMessage, type TaskEvent, type TaskPartial, type ToolsReport } from "@/api";
 import { appSettingsChanged } from "@/lib/app-settings";
 import { takeEarlySocket } from "@/lib/early";
@@ -29,6 +29,7 @@ import { daemonProcess } from "./process";
 import { invalidateProjects, invalidateProviders } from "./projects";
 import { workflowKeys } from "./workflows";
 import { upsertTask, removeTask } from "./task-sync";
+import { remoteSync } from "./remote";
 
 // A central mostra só o tipo e a hora local de recebimento das últimas mensagens.
 // O cache só existe enquanto a aba ao vivo tem um observador.
@@ -190,7 +191,8 @@ async function refreshCodexEdits(qc: QueryClient, id: string) {
 }
 
 function invalidateBusQueries(qc: QueryClient) {
-  void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "events" });
+  // As conversas buscam só o que falta, e a lista das outras máquinas é relida por `remoteSync`.
+  void qc.invalidateQueries({ predicate: (q) => !["events", "remote-events", "remote-tasks"].includes(String(q.queryKey[0])) });
 }
 
 function resync(qc: QueryClient, seqs: Record<string, number>, recover: RecoverConversation) {
@@ -305,6 +307,8 @@ export function useDaemonSync(): Connection {
     const partials = createPartialBuffer(qc);
     const recover = conversationRecovery(qc, partials, () => disposed);
     const notices = taskNotices(qc);
+    const told = new Set<string>();
+    const remote = remoteSync(qc, partials, () => disposed, (before, now) => notifyRemote(before, now, told));
     // A última lista enviada nesta conexão; `null` força o envio (conexão nova).
     let watched: string | null = null;
 
@@ -347,6 +351,7 @@ export function useDaemonSync(): Connection {
       ws.onopen = () => {
         opened();
         invalidateBusQueries(qc);
+        remote.resync();
       };
       const receive = (msg: MessageEvent<string>) => {
         const bus = JSON.parse(msg.data) as BusMessage;
@@ -405,6 +410,11 @@ export function useDaemonSync(): Connection {
             list ? upsertLimits(list, bus.data) : list);
         }
         else if (bus.kind === "subtask_limits_changed" || bus.kind === "panels_changed") void qc.invalidateQueries({ queryKey: ["system"], exact: true });
+        else if (bus.kind === "machines_changed") remote.machines();
+        else if (bus.kind === "remote_task_updated") remote.updated(bus.data);
+        else if (bus.kind === "remote_task_events") remote.events(bus.data);
+        else if (bus.kind === "remote_task_partial") remote.partial(bus.data);
+        else if (bus.kind === "remote_task_deleted") remote.deleted(bus.data);
         else if (bus.kind === "sessions_changed") invalidateSessions(qc, bus.data);
         else if (bus.kind === "services_changed") {
           void qc.invalidateQueries({ queryKey: SERVICES_KEY });
@@ -436,12 +446,16 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "resync" && bus.data) {
           appSettingsChanged();
           resync(qc, bus.data.seqs, recover);
+          remote.resync();
         }
         // Até onde o log foi gravado antes de o daemon passar a enviar os eventos deste cliente.
         else if (bus.kind === "watching") {
           for (const [id, seq] of Object.entries(bus.data.seqs)) recover(id, seq);
         }
-        else invalidateBusQueries(qc);
+        else {
+          invalidateBusQueries(qc);
+          remote.resync();
+        }
       };
       ws.onmessage = receive;
       ws.onclose = (event?: CloseEvent) => {
@@ -457,6 +471,7 @@ export function useDaemonSync(): Connection {
       if (early && ws.readyState === 1) {
         opened();
         early.messages.forEach(receive);
+        remote.start();
       }
     };
     if (tauri()) {

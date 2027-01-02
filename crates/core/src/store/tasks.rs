@@ -156,7 +156,7 @@ pub(super) fn upsert_task(conn: &Connection, task: &Task) -> anyhow::Result<()> 
     deliveries::task_saved(conn, task)?;
     watches::task_saved(conn, task)?;
     usage::task_saved(conn, task)?;
-    Ok(())
+    super::remote_inbox::touch(conn, task.id)
 }
 
 impl Store {
@@ -207,6 +207,16 @@ impl Store {
     /// custo...) é sempre o que está no banco, nunca uma cópia lida antes. `change` devolve `false`
     /// para não gravar. `None` se a tarefa não existe; o `bool` diz se gravou.
     pub fn update_task(&self, id: Uuid, change: impl FnOnce(&mut Task) -> bool) -> anyhow::Result<Option<(Task, bool)>> {
+        self.update_task_for(id, None, change)
+    }
+
+    /// [`Store::update_task`], com a ação de um central que a mudança cumpre, gravada junto.
+    pub(crate) fn update_task_for(
+        &self,
+        id: Uuid,
+        action: Option<&super::remote_inbox::InboxAction>,
+        change: impl FnOnce(&mut Task) -> bool,
+    ) -> anyhow::Result<Option<(Task, bool)>> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let stored: Option<String> = tx
@@ -217,6 +227,9 @@ impl Store {
         let changed = change(&mut task);
         if changed {
             upsert_task(&tx, &task)?;
+            if let Some(action) = action {
+                super::remote_inbox::record_action(&tx, action, task.turns)?;
+            }
             tx.commit()?;
         }
         Ok(Some((task, changed)))
@@ -421,6 +434,7 @@ impl Store {
         watches::task_deleted(&tx, id)?;
         assistant::task_deleted(&tx, id)?;
         super::history::task_deleted(&tx, id)?;
+        super::remote_inbox::task_deleted(&tx, id)?;
         let previous: Option<String> = tx
             .query_row("DELETE FROM tasks WHERE id = ?1 RETURNING status", [id.to_string()], |r| r.get(0))
             .optional()?;

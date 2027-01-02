@@ -48,3 +48,24 @@ test("o erro do daemon mostra a mensagem em JSON ou o texto puro da recusa", asy
   respond(500, "");
   expect(((await api.health().catch((e: unknown) => e)) as ApiError).status).toBe(500);
 });
+
+test("os erros de texto fixo das outras máquinas saem no idioma do app, e os que levam o motivo dela ficam como vieram", async () => {
+  const before = i18next.language;
+  const codes = ["bad_addr", "addr_needed", "machines_off", "not_listening", "machine_not_found", "catalog_not_found", "remote_task_not_found", "offline", "machine_offline", "machine_timeout",
+    "not_accepted", "detached", "already_sent", "action_not_found", "not_unsure", "not_joined", "not_shared"];
+  for (const language of ["en", "pt-BR"]) {
+    await i18next.changeLanguage(language);
+    for (const code of codes) {
+      respond(409, JSON.stringify({ error: "texto do daemon", code }));
+      const error = (await api.health().catch((e: unknown) => e)) as ApiError;
+      expect(error.code).toBe(code);
+      expect(error.message, `${language} ${code}`).toBe(i18next.t(`error.code.${code}`));
+      expect(error.message, `${language} ${code}`).not.toMatch(/^(error\.code|texto do daemon)/);
+    }
+  }
+  await i18next.changeLanguage(before);
+  for (const code of ["denied", "conflict", "busy", "machine_refused", "publish_warn"]) {
+    respond(409, JSON.stringify({ error: "servidor recusou: o motivo", code }));
+    await expect(api.health()).rejects.toThrow("servidor recusou: o motivo");
+  }
+});

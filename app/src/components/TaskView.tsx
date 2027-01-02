@@ -21,6 +21,7 @@ import { Button } from "@ui-sdk/react/button";
 import { isIdle, isSettled, succeeded, type Task, type TaskEvent, type TaskPartial } from "@/api";
 import { childProgress, openDeliveries } from "@/lib/task-tree";
 import { useDeliveries, useTaskTree } from "@/lib/daemon";
+import { useKeptWork } from "@/lib/daemon/workflows";
 import { terminalsQuery } from "@/lib/terminals";
 import { useTaskChat } from "@/lib/task-chat";
 import { splitScreen } from "@/lib/screen-line";
@@ -66,6 +67,7 @@ import { StallBadge } from "./StallBadge";
 import { QuestionBadge } from "./QuestionBadge";
 import { ConversationHeader, HEADER_ICON_BUTTON } from "./ConversationHeader";
 import { BotOriginBadge } from "./bots/BotOrigin";
+import { KeptWorkNotice } from "./workflows/RemoteStep";
 import { WorkflowOriginBadge } from "./workflows/WorkflowOrigin";
 import { RESULT_ID, LiveTranscript, type TaskResult } from "./Transcript";
 import { RewindScope } from "./RewindMessage";
@@ -142,12 +144,15 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
   const worktree = task.worktree ?? null;
   // Sem a worktree não existe mais a pasta onde a sessão do agent foi gravada.
   const worktreeClosed = worktree != null && worktree.state !== "active";
-  const apps = useMcpAppConversation(task, archived || worktreeClosed ? null : (text) => {
+  // Um passo feito em outra máquina: esta tarefa só guarda os commits, e a conversa é a de lá. Enquanto não se sabe, sem campo.
+  const kept = useKeptWork(task);
+  const readOnly = archived || worktreeClosed || kept !== null;
+  const apps = useMcpAppConversation(task, readOnly ? null : (text) => {
     update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") }));
     composer.current?.focus();
   });
   // Os pedidos a bots desta conversa: no histórico, pelo horário; "Responder ao bot" vai ao campo.
-  const bots = useBotRequests(task, archived || worktreeClosed, (text) => update((state) => ({ ...state, message: text })));
+  const bots = useBotRequests(task, readOnly, (text) => update((state) => ({ ...state, message: text })));
   const treeQuery = useTaskTree(task);
   const tree = useMemo(() => treeQuery.data ?? [], [treeQuery.data]);
   const below = descendants(tree, task.id);
@@ -267,10 +272,10 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
         actions={<>
           <PluginChat key={task.id} task={task.id}
             insert={(text) => update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") }))}
-            submit={archived || worktreeClosed ? undefined : chat.send} />
+            submit={readOnly ? undefined : chat.send} />
           <PluginChatHeader key={`hdr-${task.id}`} task={task.id}
             insert={(text) => update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") }))}
-            submit={archived || worktreeClosed ? undefined : chat.send} />
+            submit={readOnly ? undefined : chat.send} />
           {worktree && <ReviewDialog task={task} worktree={worktree} />}
           {(running ? inTerminal : !archived && task.session_id && !worktreeClosed) && (
             <OpenTerminalButton
@@ -283,7 +288,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
           {/* Encerrar fica no "Mais"; reabrir ou desfazer continua à vista. */}
           {task.closed_at && <CloseTaskButton key={task.id} task={task} />}
           {/* As menos usadas ficam no "Mais"; cada uma só aparece quando vale para a conversa. */}
-          <MoreActions task={task} />
+          <MoreActions task={task} kept={!!kept} />
         </>}
         // O que a tela mostra: detalhe da conversa, arquivos e o painel ao lado.
         view={<>
@@ -316,10 +321,11 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
             </Button>
         </>}
       >
+        {kept && <KeptWorkNotice remote={kept} />}
         <ConversationNotices task={task} />
         <PluginChatBanner task={task.id}
           insert={(text) => update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") }))}
-          submit={archived || worktreeClosed ? undefined : chat.send} />
+          submit={readOnly ? undefined : chat.send} />
       </ConversationHeader>
 
       <FilesSplit
@@ -329,8 +335,8 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
             overlay={<ConversationNavigator task={task} tree={tree} messages={chat.messages} running={liveRunning}
               viewport={scroller} newFrom={newFrom} notice={news.notice} onDismissNotice={news.dismiss} onSubtask={openSubtask} />}>
             <EarlierConversation task={task} open={earlierOpen} onOpenChange={setEarlierOpen} />
-            <MessageDraft cwd={task.cwd} update={archived || worktreeClosed ? undefined : update}>
-              <RewindScope task={archived || worktreeClosed ? undefined : task} update={update}>
+            <MessageDraft cwd={task.cwd} update={readOnly ? undefined : update}>
+              <RewindScope task={readOnly ? undefined : task} update={update}>
               <MessageActions key={task.id} task={task.id}>
                 <TaskFileLinks task={task}>
                   <SelectionActions task={task} onQuoted={focusComposer} />
@@ -356,7 +362,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
         }
       />
 
-      {archived ? <ClosedNotice /> : <Composer
+      {archived ? <ClosedNotice /> : kept === null && <Composer
         task={task}
         // Arquivos e editor podem remontar a conversa. O formulário fica fora das divisórias.
         columnWidth="var(--av-transcript-w, 100%)"
@@ -405,7 +411,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
 }
 
 /** Ações menos usadas da conversa, num menu só; quem executa (e abre os diálogos) é o `TaskActionHost`. */
-function MoreActions({ task }: { task: Task }) {
+function MoreActions({ task, kept }: { task: Task; /** Sem conversa aqui, as ações que a continuam ou repetem não fazem sentido. */ kept: boolean }) {
   const { t } = useTranslation();
   const target = { kind: "task" as const, task };
   return (
@@ -417,7 +423,7 @@ function MoreActions({ task }: { task: Task }) {
         <PluginMenuItems source={{ task: task.id }} />
         {!task.closed_at && <ActionMenuItem id="task.toggleClosed" target={target} className=""
           hint={task.status === "review" ? t("taskClose.reviewFirst") : undefined} />}
-        {["task.promote", "task.retry", "task.edit", "task.continue", "task.handoff", "task.aside", "task.fork", "task.compare", "task.comment", "task.openEditor", "task.copyPrompt", "task.copyId"].map((id) =>
+        {[...(kept ? [] : ["task.promote", "task.retry", "task.edit", "task.continue", "task.handoff", "task.aside", "task.fork", "task.compare"]), "task.comment", "task.openEditor", "task.copyPrompt", "task.copyId"].map((id) =>
           <ActionMenuItem key={id} id={id} target={target} className="" />)}
         <MenuSub>
           <MenuSubTrigger>

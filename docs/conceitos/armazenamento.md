@@ -103,6 +103,17 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `search` | | O índice de busca de texto ([abaixo](#busca-fts5)). |
 | `vault_names` | `name`, `created_at` | Nomes cadastrados no [cofre](../guias/conexoes.md#cofre). O valor fica no chaveiro do sistema. |
 | `vault_events` | `id`, `name`, `action`, `at` | Últimas 100 mudanças por nome, sem valores. O histórico sobrevive à exclusão. |
+| `machines` | `id`, `token_hash` (único), `data` | As [máquinas](../guias/outras-maquinas.md) que entraram neste central: nome, sistema, versão, geração e o último contato. Do token, só o SHA-256. A identidade deste daemon, o certificado (sem a chave) e o central a que ele liga ficam em `settings` (`machine_identity`, `machines_certificate`, `machine_central`). |
+| `machine_invites` | `hash`, `expires_at` | Os convites abertos, só o SHA-256 do código. Usar um apaga a linha. |
+| `machine_catalogs` | `machine_id`, `data`, `fetched_at` | O último catálogo que cada máquina mandou: projetos liberados, CLIs, contas, modelos e presets. Sai com a máquina. |
+| `workflow_remote_tasks` | `id`, `run`, `step`, `spec` | De que passo de [workflow](../referencia/workflows.md#passo-em-outra-máquina) é cada tarefa pedida a outra máquina, também as de tentativas que já passaram. `spec` guarda o pedido pronto até o código chegar lá. |
+| `remote_tasks` | `pos`, `id` (único), `machine_id`, `entry`, `generation`, `machine_name`, `project_name`, `spec`, `delivery`, `error`, `remote_id`, `task`, `rev`, `epoch`, `accept_no`, `last_seq`, `known_seq`, `quiet`, `bytes`, `trimmed`, `withheld`, `created_at`, `confirmed_at` | As [tarefas mandadas a outras máquinas](../guias/outras-maquinas.md#mandar-uma-tarefa): o pedido, em que pé está a entrega e a cópia do estado, com o id daqui. `entry` é o convite que a máquina usou, e com `generation` diz se ela ainda é a mesma. Ficam fora de `tasks`, então filas, limites e custos não as contam. |
+| `remote_events` | `task_id`, `seq`, `data` | A cópia da conversa delas. Sem limite, a não ser com `AV_REMOTE_CACHE_MB`; sai com a tarefa. |
+| `remote_actions` | `pos`, `id` (único), `task_id`, `state`, `entry`, `generation`, `digest`, `data`, `error`, `created_at` | Mensagens, respostas, cancelamentos e exclusões à espera da máquina. `state`: `waiting`, `sent`, `failed` ou `done`; na feita só o resumo fica, para o mesmo pedido não ir duas vezes. |
+| `remote_sync` | `machine_id`, `entry`, `generation`, `cursor`, `epoch`, `accepts`, `floor`, `confirmed_at` | Até onde o central leu o feed de tarefas de cada máquina. O cursor é gravado na mesma transação da cópia. |
+| `machine_grants` | `project_id`, `central`, `data` | `central`, aqui e nas duas tabelas abaixo, é um resumo do id e da impressão do certificado do central. Na máquina, o que cada projeto [libera para o central](../guias/outras-maquinas.md#liberar-um-projeto-na-máquina). Sair dele, ou entrar em outro, apaga as linhas. |
+| `remote_inbox` | `central`, `client_ref`, `hash`, `task_id`, `project_id`, `rev`, `deleted` | Na máquina, as tarefas que o central pediu. Nasce na transação que grava a tarefa: a mesma `client_ref` com o mesmo resumo do pedido (`hash`) devolve a mesma tarefa. `rev` cresce a cada mudança da tarefa ou da conversa, e é por ele que o central pega o que perdeu. Apagar a tarefa deixa a linha com `deleted`, para o pedido repetido não a recriar. |
+| `remote_inbox_actions` | `central`, `action_id`, `task_id`, `hash`, `turn`, `done` | As ações do central já feitas (`done`) ou começadas em cada tarefa. A da mensagem entra na transação da própria mensagem. Fica depois de a tarefa ser apagada, como a linha dela em `remote_inbox`, para a mesma referência não valer para outra coisa. |
 | `connections` | `name`, `data` | As [conexões](../guias/conexoes.md) (servidores MCP do usuário). A credencial é só a referência (nome no cofre, variável ou comando), nunca o valor. |
 | `tool_calls` | `id`, `at`, `origin`, `task_id`, `source`, `tool`, `ms`, `ok`, `outcome`, `bytes`, `cut`, `catalog_ms` | Uma linha por chamada de ferramenta que passa pelo daemon, da tarefa (`origin = task`), do terminal (`terminal`) ou de um passo de workflow (`workflow`), também a abandonada. Sem argumentos nem resposta. `outcome` vem vazio nas linhas de antes desta coluna. Retenção de 30 dias, podada de vez em quando na própria gravação. Índice `tool_calls_at`. |
 | `plugin_usage` | `hour`, `plugin`, `version`, `kind`, `name`, `origin`, `outcome`, `code`, `calls`, `total_us`, `max_us`, `solo`, `solo_us`, `http_calls`, `http_us`, `last_ms` | O [uso dos plugins](../guias/plugins.md#saber-se-o-plugin-está-funcionando), somado por hora. `kind`: `request` (`name` é o método), `http` (o domínio) ou `life` (subiu, caiu). Sem endereço, argumento nem texto de erro ([ADR 0080](../contribuir/decisoes/0080-uso-dos-plugins-medido-pelo-daemon.md)). |
@@ -364,6 +375,7 @@ chaves com o prefixo `av.`:
 | `lib/minimized-actions.ts` | `av.actions.minimized` | Os cartões de ações recolhidos. |
 | `components/bots/BotsGuide.tsx` | `av.botsGuide.open`, `av.agendaGuide.open` | As ajudas recolhidas de Bots e Agendamentos. |
 | `hooks/use-chat-draft.ts` | `av.chatDraft.<contexto>` | A primeira mensagem não enviada, uma por contexto: `home` (o bloco do **Início**), `chat` (a tela de chat) e `workspace:<id>` (o chat de um espaço). Some quando o envio dá certo. |
+| `components/delegate/use-remote-delegate.ts` | `av.lastMachine` | A última [máquina](../guias/app/delegar.md#em-outra-máquina) a que você mandou uma tarefa e o projeto dela. |
 | `hooks/use-persistent-state.ts` | `av.delegateDraft`, `av.delegateDraftItem` e outras | O rascunho não enviado do Delegar, o item cujo texto está nele e escolhas de cada tela (por exemplo `av.board`, `av.usage`, `av.taskTable`, `av.taskView`, `av.timelineGroup`, `av.commsLayout`). |
 
 Essas chaves valem só naquele navegador ou naquela instalação do app, menos as
@@ -390,6 +402,8 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   lê o que há ali, menos `<plugin>/data`, que ele cria com modo `0700` ao ligar o plugin (a única pasta em
   que o plugin grava) e nunca apaga ([Plugins](../guias/plugins.md)). O log de cada plugin fica fora dessa
   pasta, em `plugin-logs/<id>.log` ao lado do banco (até 1 MiB; o anterior vira `<id>.log.1`).
+- Os [commits em trânsito](../guias/outras-maquinas.md#trocar-commits) com outra máquina ficam em `machine-code/`, ao lado do banco, só enquanto a troca dura; a subida do
+  daemon apaga o que uma queda deixou.
 - **Janela do app desktop:** `window-color`, a cor de fundo do tema em uso, para a janela abrir com ela, e `show-window`, um arquivo vazio
   com que uma segunda abertura pede a janela [escondida na bandeja](../comecar/daemon-e-app.md#fechar-para-a-bandeja).
 - **A cópia do `av`** que veio com o app, que as CLIs ligadas abrem: pasta `bin` ao lado do banco, com o `av.stamp`, que diz de qual

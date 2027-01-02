@@ -7,6 +7,7 @@ import { forgetWorkspace } from "@/lib/task-workspace";
 import { CONVERSATION_META } from "@/lib/project-conversation";
 import { CHAT_SUBTASKS, USER_CHATS, isChatSubtask } from "@/lib/chats";
 import { keys } from "./cache";
+import { useRemoteConversation } from "./remote-conversation";
 import { dashboardQuery } from "./tasks";
 import { upsertTask, removeTask, addTask } from "./task-sync";
 
@@ -164,10 +165,13 @@ export function useSendMessage() {
  */
 export function useAnswerQuestion() {
   const qc = useQueryClient();
+  const remote = useRemoteConversation();
   return useMutation({
-    mutationFn: ({ id, number, option, text, ...options }: { id: string; number: number | null; option?: string; text: string } & Omit<MessageOptions, "queue">) =>
-      number == null ? api.sendMessage(id, text, options) : api.answerQuestion(id, number, option ? { option } : { text, ...options }),
+    mutationFn: ({ id, number, option, text, ...options }: { id: string; number: number | null; option?: string; text: string } & Omit<MessageOptions, "queue">): Promise<Task | null> =>
+      remote ? remote(number == null ? { type: "message", text } : { type: "answer", number, ...(option ? { option } : { text }) }).then(() => null)
+      : number == null ? api.sendMessage(id, text, options) : api.answerQuestion(id, number, option ? { option } : { text, ...options }),
     onSuccess: (task, { id }) => {
+      if (!task) return;
       upsertTask(qc, task);
       void refreshTaskCommands(qc, id);
     },
@@ -238,9 +242,10 @@ export function useQueueAction() {
  * e é ela que fecha o cartão na conversa.
  */
 export function useAnswerPermission() {
+  const remote = useRemoteConversation();
   return useMutation({
-    mutationFn: ({ id, requestId, answer }: { id: string; requestId: string; answer: PermissionAnswer }) =>
-      api.answerPermission(id, requestId, answer),
+    mutationFn: ({ id, requestId, answer }: { id: string; requestId: string; answer: PermissionAnswer }): Promise<unknown> =>
+      remote ? remote({ type: "permission", request_id: requestId, body: { ...answer } }) : api.answerPermission(id, requestId, answer),
   });
 }
 
@@ -249,7 +254,10 @@ export function useAnswerPermission() {
  * prazo de um pedido de permissão. Lidos uma vez; `undefined` enquanto não chegam ou num daemon antigo.
  */
 export function useLiveLimits(enabled = true) {
-  const { data } = useQuery({ queryKey: ["system"], queryFn: () => api.system(), retry: false, staleTime: Infinity, enabled });
+  // Os prazos deste daemon não valem na conversa de outra máquina.
+  const remote = !!useRemoteConversation();
+  const { data } = useQuery({ queryKey: ["system"], queryFn: () => api.system(), retry: false, staleTime: Infinity, enabled: enabled && !remote });
+  if (remote) return {};
   return { sessions: data?.limits?.live_sessions, permissionTimeoutSecs: data?.limits?.permission_timeout_secs };
 }
 

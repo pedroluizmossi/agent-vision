@@ -40,7 +40,9 @@ use crate::adapters::Turn;
 use crate::model::{Attachment, Autonomy, BusMessage, DeliveryReason, EventKind, MessageAuthor, QueuedMessage, SettingChange, Task, TaskEvent, TaskSpec, TaskStatus, TurnSetting, WorktreeState};
 
 use super::{Manager, ManagerError, Result};
+use crate::questions::{AgentQuestion, QuestionState};
 use crate::store::deliveries::TurnStart;
+use crate::store::remote_inbox::{InboxAction, refused_turn};
 use crate::store::off_runtime;
 
 /// Maior anexo aceito.
@@ -106,6 +108,12 @@ pub struct MessageOptions {
     pub from: Option<Uuid>,
     /// Quem a escreveu, se não foi o usuário. Não muda de quem é o pedido nem o que ela faz ([`MessageAuthor`]).
     pub author: Option<MessageAuthor>,
+    /// A ação de um central que a mensagem cumpre, gravada junto com ela (ADR 0126).
+    pub action: Option<InboxAction>,
+    /// Veio do central ([`QueuedMessage::remote`]). A que cumpre uma `action` veio.
+    pub remote: bool,
+    /// A pergunta que ela responde, fechada junto com ela.
+    pub closes: Option<crate::questions::Closing>,
 }
 
 impl MessageOptions {
@@ -121,7 +129,7 @@ impl MessageOptions {
 
 impl From<&QueuedMessage> for MessageOptions {
     fn from(item: &QueuedMessage) -> Self {
-        Self { attachments: item.attachments.clone(), effort: item.effort.clone(), from_user: item.from_user, from: item.from, author: item.author.clone(), ..Self::default() }
+        Self { attachments: item.attachments.clone(), effort: item.effort.clone(), from_user: item.from_user, from: item.from, author: item.author.clone(), remote: item.remote, ..Self::default() }
     }
 }
 
@@ -508,6 +516,7 @@ impl Manager {
     pub(super) fn send_locked(&self, id: Uuid, text: String, options: MessageOptions, origin: TurnOrigin) -> Result<Task> {
         validate_message(&text, &options.attachments)?;
         let mut task = self.get_task(id)?;
+        self.check_not_holder(&task)?;
         if !task.status.is_idle() || self.engaged(id) {
             return Err(ManagerError::Busy(id));
         }
@@ -562,6 +571,9 @@ impl Manager {
         if task.spec.model != before.model {
             self.check_model(task.spec.agent, task.spec.model.as_deref(), task.spec.effort.as_deref())?;
         }
+        // Antes de qualquer gravação; a que vale é a conferência na transação do turno.
+        let remote = options.remote || options.action.is_some();
+        self.check_remote_turn(&task, remote)?;
         let program = self.program_for(task.spec.agent)?;
         task.status = TaskStatus::Queued;
         task.finished_at = None;
@@ -617,6 +629,7 @@ impl Manager {
             images_dir: None,
             rules_dir: None,
         };
+        let (action, closes) = (options.action, options.closes);
         let start = match origin {
             TurnOrigin::User => TurnStart { by_user: true, asked_by_user: options.from_user, ..TurnStart::default() },
             TurnOrigin::Panel(_) => TurnStart::default(),
@@ -633,7 +646,19 @@ impl Manager {
                 TurnStart { deliveries: items.iter().map(|i| i.delivery).collect(), notes: notes.iter().map(|n| n.note).collect(), ..TurnStart::default() }
             }
         };
-        Ok(self.start(task, program, turn, seq, start)?)
+        self.start(task, program, turn, seq, TurnStart { action, remote, closes, ..start }).map_err(super::remote_inbox::start_error)
+    }
+
+    /// [`Manager::send_locked`] para quem fala com uma tarefa parada. A mensagem do central que já esperava na fila vai primeiro, e a nova dele
+    /// entra atrás.
+    pub(super) fn send_in_order(&self, id: Uuid, text: String, options: MessageOptions) -> Result<Task> {
+        let waiting = match options.action {
+            Some(_) => self.get_task(id)?.queue.iter().find(|q| q.remote).map(|q| q.id),
+            None => None,
+        };
+        let Some(first) = waiting else { return self.send_locked(id, text, options, TurnOrigin::User) };
+        self.send_queued_now_locked(id, first)?;
+        self.queue_locked(id, text, options)
     }
 
     /// O que a conversa já tinha quando a mensagem `prompt` abre uma sessão nova, porque a tarefa parou antes de a CLI
@@ -681,6 +706,11 @@ impl Manager {
             return Err(ManagerError::Busy(id));
         }
         let session = task.session_id.clone().ok_or_else(|| ManagerError::Invalid("a tarefa não registrou sessão".into()))?;
+        if let Err(e) = self.check_remote_turn(&task, false) {
+            // A CLI já começou a trabalhar sozinha: sem turno, ninguém a acompanharia.
+            self.close_live(id, super::live::Close::Revoked);
+            return Err(e);
+        }
         let program = self.program_for(task.spec.agent)?;
         task.status = TaskStatus::Queued;
         task.finished_at = None;
@@ -707,7 +737,7 @@ impl Manager {
             images_dir: None,
             rules_dir: None,
         };
-        Ok(self.start_runner(task, program, turn, seq, TurnStart::default(), true)?)
+        self.start_runner(task, program, turn, seq, TurnStart::default(), true).map_err(super::remote_inbox::start_error)
     }
 
     /// Mensagem do usuário que espera a vez: com a tarefa parada vai na hora (como
@@ -763,24 +793,29 @@ impl Manager {
     }
 
     pub(super) fn queue_locked(&self, id: Uuid, text: String, options: MessageOptions) -> Result<Task> {
-        let MessageOptions { attachments, effort, enter_turn, from_user, from, author, .. } = options;
+        let MessageOptions { attachments, effort, enter_turn, from_user, from, author, action, remote, closes, .. } = options;
+        let remote = remote || action.is_some();
         validate_message(&text, &attachments)?;
         let effort = clean_effort(effort)?;
         let task = self.get_task(id)?;
         let busy = !task.status.is_idle() || self.engaged(id);
         if !busy && task.queue.is_empty() {
-            return self.send_locked(id, text, MessageOptions { attachments, effort, from_user, author, ..Default::default() }, TurnOrigin::User);
+            return self.send_locked(id, text, MessageOptions { attachments, effort, from_user, author, action, remote, closes, ..Default::default() }, TurnOrigin::User);
         }
         let at_turn_end = enter_turn && task.status == TaskStatus::Running && !self.live_open_for(id);
-        let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, effort, from_user, created_at: Utc::now(), at_turn_end, enter_turn, from, author };
+        let answers = closes.as_ref().map(crate::questions::Closing::queued);
+        let item = QueuedMessage { id: Uuid::new_v4(), text, attachments, effort, from_user, created_at: Utc::now(), at_turn_end, enter_turn, from, author, remote, answers };
         let (task, _) = self
             .inner
             .store
-            .update_task(id, |task| {
+            .update_task_for(id, action.as_ref(), |task| {
                 if task.queue.len() >= MAX_QUEUE {
                     return false;
                 }
                 task.queue.push(item.clone());
+                if let Some(closing) = &closes {
+                    closing.apply(&mut task.questions, Some(item.id));
+                }
                 true
             })?
             .ok_or(ManagerError::NotFound(id))?;
@@ -791,7 +826,28 @@ impl Manager {
         Ok(task)
     }
 
-    /// A primeira mensagem da fila, se `fits` a aceita, entregue por `send` e só então tirada da fila: se `send`
+    /// Por que as mensagens do central que estão na fila não podem sair agora (ADR 0126). `None`: podem, ou não há nenhuma.
+    pub(super) fn remote_held(&self, task: &Task) -> Option<String> {
+        if !task.queue.iter().any(|q| q.remote) {
+            return None;
+        }
+        self.inner.store.turn_denied(task, true).unwrap_or_else(|e| {
+            tracing::warn!(task = %task.id, "não deu para conferir o que o projeto libera: {e:#}");
+            Some("não deu para conferir o que o projeto libera para o central".into())
+        })
+    }
+
+    /// A fila sem as mensagens do central que não podem sair agora, e por que elas ficam. As do usuário da máquina não as esperam.
+    pub(super) fn sendable(&self, task: Task) -> (Vec<QueuedMessage>, Option<String>) {
+        let held = self.remote_held(&task);
+        let mut queue = task.queue;
+        if held.is_some() {
+            queue.retain(|q| !q.remote);
+        }
+        (queue, held)
+    }
+
+    /// A primeira mensagem da fila que pode sair, se `fits` a aceita, entregue por `send` e só então tirada da fila: se `send`
     /// falha, ela continua lá. Sob `claims`, como quem mexe na fila. Na sessão viva, `send` escreve no processo.
     pub(super) fn send_first_queued(
         &self,
@@ -800,7 +856,7 @@ impl Manager {
         send: impl FnOnce(&QueuedMessage) -> bool,
     ) -> Option<QueuedMessage> {
         let _claim = self.inner.claims.lock(id);
-        let first = self.get_task(id).ok()?.queue.first().filter(|q| fits(q))?.clone();
+        let first = self.sendable(self.get_task(id).ok()?).0.into_iter().next().filter(|q| fits(q))?;
         if !send(&first) {
             tracing::warn!(task = %id, "a mensagem da fila não foi entregue e continua na fila");
             return None;
@@ -834,7 +890,7 @@ impl Manager {
         }
     }
 
-    /// Tira uma mensagem da fila (ela não é enviada).
+    /// Tira uma mensagem da fila (ela não é enviada). A pergunta que ela respondia reabre na mesma gravação.
     pub fn unqueue_message(&self, id: Uuid, item: Uuid) -> Result<Task> {
         let _claim = self.inner.claims.lock(id);
         self.forget_send_now(id, item);
@@ -842,11 +898,17 @@ impl Manager {
             .inner
             .store
             .update_task(id, |task| {
-                let before = task.queue.len();
-                task.queue.retain(|q| q.id != item);
+                let Some(at) = task.queue.iter().position(|q| q.id == item) else { return false };
+                let answers = task.queue.remove(at).answers;
                 // O painel volta a valer: a resposta dele nunca saiu.
                 task.panel_answers.retain(|a| a.message != Some(item));
-                task.queue.len() != before
+                // `message` acha a da fila gravada antes de existir `answers`.
+                let number = answers.map(|a| a.number);
+                let answered = |q: &&mut AgentQuestion| q.state == QuestionState::Answered && (number == Some(q.number) || q.message == Some(item));
+                if let Some(question) = task.questions.iter_mut().find(answered) {
+                    question.reopen();
+                }
+                true
             })?
             .ok_or(ManagerError::NotFound(id))?;
         if !changed {
@@ -905,6 +967,9 @@ impl Manager {
             let sent = self.send_locked(id, queued.text.clone(), MessageOptions::from(&queued), TurnOrigin::User)?;
             self.remove_queued(id, item);
             return Ok(self.get_task(id).unwrap_or(sent));
+        }
+        if queued.remote {
+            self.check_remote_turn(&task, true)?;
         }
         self.move_queued_locked(id, item, 0)?;
         let (task, _) = self.mark_at_turn_end(id, item, !self.live_open_for(id))?;
@@ -1003,26 +1068,32 @@ impl Manager {
         self.inner.send_now.lock().unwrap().remove(&id);
         self.drop_ignored_notes(id);
         let Ok(task) = self.get_task(id) else { return };
-        let Some(next) = task.queue.first().cloned() else { return };
+        // Esperando subtarefas o turno também acabou bem; só falha e cancelamento seguram a fila, e o turno que a liberação recusou não falhou.
+        let held = !task.status.is_idle() || task.status == TaskStatus::Cancelled || (task.status == TaskStatus::Failed && !refused_turn(&task));
+        let (queue, kept) = self.sendable(task);
+        let next = queue.into_iter().next();
         // A de quem delegou pede a trava dele antes desta ([`Manager::deliver_from_parent`]).
-        if next.from.is_some() {
+        if next.as_ref().is_some_and(|next| next.from.is_some()) {
             drop(_claim);
             self.deliver_from_parent(id);
             return;
         }
-        // Esperando subtarefas o turno também acabou bem; só falha e cancelamento seguram a fila.
-        let held = !task.status.is_idle() || matches!(task.status, TaskStatus::Failed | TaskStatus::Cancelled);
         if held || self.engaged(id) {
             return;
         }
+        let unsent = |e: ManagerError| {
+            tracing::warn!(task = %id, "a mensagem da fila não foi enviada: {e}");
+            if let Err(e) = self.note_unsent(id, &e) {
+                tracing::warn!(task = %id, "não deu para avisar na conversa: {e:#}");
+            }
+        };
+        if let Some(why) = kept {
+            unsent(super::remote_inbox::denied_error(why));
+        }
+        let Some(next) = next else { return };
         match self.send_locked(id, next.text.clone(), MessageOptions::from(&next), TurnOrigin::User) {
             Ok(_) => self.remove_queued(id, next.id),
-            Err(e) => {
-                tracing::warn!(task = %id, "a mensagem da fila não foi enviada: {e}");
-                if let Err(e) = self.note_unsent(id, &e) {
-                    tracing::warn!(task = %id, "não deu para avisar na conversa: {e:#}");
-                }
-            }
+            Err(e) => unsent(e),
         }
     }
 
@@ -1128,6 +1199,82 @@ mod tests {
         mgr.inner.send_now.lock().unwrap().insert(task.id, item);
         mgr.unqueue_message(task.id, item).unwrap();
         assert_eq!(mgr.wants_send_now(task.id), None);
+    }
+
+    #[test]
+    fn a_resposta_tirada_tarde_demais_fecha_a_pergunta_de_novo() {
+        use crate::store::Store;
+        let mgr = Manager::with_limits(Store::in_memory().unwrap(), Default::default(), Default::default()).unwrap();
+        let mut task: Task = serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(), "agent": "claude_code", "prompt": "p", "cwd": std::env::temp_dir(), "status": "running",
+            "created_at": "2027-01-01T10:00:00Z", "started_at": null, "finished_at": null, "exit_code": null,
+            "session_id": "s", "cost_usd": null, "summary": null, "retry_of": null,
+        }))
+        .unwrap();
+        let asked = crate::questions::QuestionInput { text: "Qual?".into(), ..Default::default() };
+        task.questions.push(AgentQuestion::new(1, asked).unwrap());
+        mgr.inner.store.save_task(&task).unwrap();
+        let answer = |text: &str| crate::questions::QuestionAnswer { option: None, text: Some(text.into()) };
+        // Com a nota do daemon, que não é parte da resposta.
+        let options = MessageOptions { note: Some("<nota>".into()), ..Default::default() };
+        let item = mgr.answer_question_with(task.id, 1, &answer("esta"), options).unwrap().queue.remove(0);
+        assert!(mgr.unqueue_message(task.id, item.id).unwrap().questions[0].is_open());
+        mgr.answer_entered(task.id, &item);
+        let kept = || mgr.get_task(task.id).unwrap().questions.remove(0).answer;
+        assert_eq!(kept().as_deref(), Some("esta"));
+        // A que o usuário já respondeu de novo fica com a resposta nova.
+        mgr.unqueue_message(task.id, item.id).unwrap_err();
+        let again = crate::questions::QuestionInput { text: "E agora?".into(), ..Default::default() };
+        mgr.inner.store.update_task(task.id, |t| { t.questions = vec![AgentQuestion::new(1, again).unwrap()]; true }).unwrap();
+        mgr.answer_question(task.id, 1, &answer("nova")).unwrap();
+        mgr.answer_entered(task.id, &item);
+        assert_eq!(kept().as_deref(), Some("nova"));
+    }
+
+    #[test]
+    fn a_mensagem_recusada_so_volta_como_resposta_se_leva_a_que_fechou_a_pergunta() {
+        let mgr = Manager::with_limits(crate::store::Store::in_memory().unwrap(), Default::default(), Default::default()).unwrap();
+        let mut task: Task = serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(), "agent": "claude_code", "prompt": "p", "cwd": "/tmp", "status": "running",
+            "created_at": "2027-01-01T10:00:00Z", "started_at": null, "finished_at": null, "exit_code": null,
+            "session_id": "s", "cost_usd": null, "summary": null, "retry_of": null,
+        }))
+        .unwrap();
+        let asked = crate::questions::QuestionInput { text: "Qual?".into(), ..Default::default() };
+        let mut question = AgentQuestion::new(1, asked).unwrap();
+        question.answered("esta");
+        task.questions.push(question);
+        mgr.inner.store.save_task(&task).unwrap();
+        for (said, whole, linked) in [("outra coisa", false, false), ("esta\n\n<nota>", false, true), ("esta", true, true)] {
+            let turn = Turn {
+                prompt: format!("{}{said}", super::super::questions::answer_opening(1, "Qual?")), resume: None, fork: false, message_id: None,
+                orchestration: None, attachments: Vec::new(), author: None, deliveries: Vec::new(), notes: Vec::new(), watches: Vec::new(), panel: None,
+                code_mode: false, subtask: false, asks_user: false, images_dir: None, rules_dir: None,
+            };
+            assert!(mgr.requeue_refused(task.id, &turn));
+            let now = mgr.get_task(task.id).unwrap();
+            assert_eq!(now.queue[0].answers.as_ref().map(|a| (a.number, a.text.as_str())), linked.then_some((1, "esta")), "{said}");
+            assert_eq!(now.questions[0].message, whole.then_some(now.queue[0].id), "{said}");
+            assert_eq!(mgr.unqueue_message(task.id, now.queue[0].id).unwrap().questions[0].is_open(), linked, "{said}");
+            mgr.inner.store.update_task(task.id, |t| t.questions[0].answered("esta")).unwrap();
+        }
+    }
+
+    #[test]
+    fn consultar_a_fila_nao_copia_as_mensagens() {
+        use crate::store::Store;
+        let mgr = Manager::with_limits(Store::in_memory().unwrap(), Default::default(), Default::default()).unwrap();
+        let task: Task = serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(), "agent": "claude_code", "prompt": "p", "cwd": std::env::temp_dir(), "status": "running",
+            "created_at": "2027-01-01T10:00:00Z", "started_at": null, "finished_at": null, "exit_code": null,
+            "session_id": "s", "cost_usd": null, "summary": null, "retry_of": null,
+            "queue": [{ "id": Uuid::new_v4(), "text": "segue", "created_at": "2027-01-01T10:00:00Z" }],
+        }))
+        .unwrap();
+        let text = task.queue[0].text.as_ptr();
+        assert_eq!(mgr.remote_held(&task), None);
+        let (queue, held) = mgr.sendable(task);
+        assert!(std::ptr::eq(queue[0].text.as_ptr(), text) && held.is_none(), "a fila sai da tarefa lida, sem cópia");
     }
 
     #[test]

@@ -394,6 +394,14 @@ async fn toda_rota_da_tabela_existe_e_o_resto_e_so_do_mestre() {
     // Um plugin sem escopo nenhum descobre o que existe sem alcançar handler: rota que existe
     // responde 403 (a tabela nega), método que não existe 405.
     let mut registered = Vec::new();
+    // As rotas da porta das máquinas (`machines/central.rs`) são de outro servidor: aqui não podem existir.
+    let (machines, patterns): (Vec<_>, Vec<_>) = patterns.into_iter().partition(|p| p.starts_with("/machines/"));
+    assert!(!machines.is_empty());
+    for pattern in &machines {
+        for method in [Method::GET, Method::POST] {
+            assert_eq!(call(&app, method, pattern, None).await.0, StatusCode::NOT_FOUND, "{pattern}");
+        }
+    }
     for pattern in patterns.iter().filter(|p| !p.starts_with("/mcp/")) {
         for method in [Method::GET, Method::POST, Method::PUT, Method::DELETE] {
             let mut req = Request::builder().method(method.clone()).uri(concrete(pattern)).body(axum::body::Body::empty()).unwrap();

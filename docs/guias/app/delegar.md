@@ -158,6 +158,22 @@ A decisão está no [ADR 0108](../../contribuir/decisoes/0108-preferencias-em-to
 
 ## Execução
 
+### Em outra máquina
+
+Com uma [máquina ligada](../outras-maquinas.md) a este computador, **Máquina** aparece como o primeiro campo, com o estado de cada uma.
+**Este computador** segue como sempre. Ao escolher outra, a tarefa roda lá, e o formulário passa a mostrar o que ela oferece:
+
+- **Projeto**, **Agent**, **Conta**, **Modelo**, **Esforço** e **Preset** são os dela. Só aparecem os projetos que ela liberou.
+- **Total** só vale no projeto que aceita acesso total. Nos outros, a autonomia fica em **Somente leitura**, com o motivo ao lado.
+- **Isolar numa worktree** só vale em projeto com Git.
+- Somem os anexos, as dependências, o agendamento, a comparação e o resto que depende de arquivos daqui: só o texto vai.
+
+Por exemplo, escolha `servidor`, o projeto `site` e peça “Rode os testes do login e explique a falha”. A conversa abre aqui, com o
+nome da máquina no cabeçalho ([Tarefa em outra máquina](tarefa.md#tarefa-em-outra-máquina)).
+
+Com a máquina sem contato, o botão vira **Enviar e esperar**: a tarefa fica guardada aqui e sai sozinha quando ela voltar. As opções
+são as últimas que ela contou, e se uma não existir mais a máquina recusa a tarefa e diz por quê. O app lembra a última máquina e o último projeto dela.
+
 ### Isolar numa worktree
 
 **Isolar numa worktree** (ou `av run -w`) faz o agent trabalhar numa branch própria (`av/<id>`), numa

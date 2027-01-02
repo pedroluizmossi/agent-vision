@@ -43,10 +43,12 @@ use crate::model::{BusMessage, Task, TaskPull, TaskWorktree};
 use crate::providers::pulls::{self, Publish, PullView, PullWords, RepoId};
 use crate::providers::rules::{link_url, parse_link};
 use crate::providers::{Capability, LinkKind, Providers};
+use crate::store::off_runtime;
 use crate::task_pull::{self, PullDraft, PullText};
 
 use super::bot_registry::{clip, conflict, repo_offering};
 use super::conversation_links::{CHECKS_START, PullRound, runs};
+use super::remote_inbox::Allowed;
 use super::{Manager, ManagerError, MessageOptions, Result, blocking_op};
 
 const MAX_REASON: usize = 600;
@@ -224,8 +226,13 @@ impl Manager {
     /// Como [`Self::publish_task`], com o título e a descrição escritos por quem pediu. O título vai também no commit. Num PR
     /// já aberto, o texto só é trocado se ninguém o editou no serviço.
     pub async fn publish_task_with(&self, id: Uuid, rebuild: bool, given: PullText) -> Result<Task> {
+        self.publish_task_if(id, rebuild, given, &super::remote_inbox::always()).await
+    }
+
+    /// [`Manager::publish_task_with`], se `allowed` ainda deixar logo antes de cada escrita no provedor.
+    pub(super) async fn publish_task_if(&self, id: Uuid, rebuild: bool, given: PullText, allowed: &Allowed) -> Result<Task> {
         given.check().map_err(invalid)?;
-        let (claimed, result) = self.publish_held(id, rebuild, given).await;
+        let (claimed, result) = self.publish_held(id, rebuild, given, allowed).await;
         if claimed {
             // O que chegou enquanto a worktree estava ocupada, tenha a publicação dado certo ou não.
             let mgr = self.clone();
@@ -243,7 +250,7 @@ impl Manager {
     }
 
     /// A publicação, com a worktree ocupada do começo ao fim. O `bool` diz se ela chegou a ser ocupada.
-    async fn publish_held(&self, id: Uuid, rebuild: bool, given: PullText) -> (bool, Result<Task>) {
+    async fn publish_held(&self, id: Uuid, rebuild: bool, given: PullText, allowed: &Allowed) -> (bool, Result<Task>) {
         let mgr = self.clone();
         let claimed = blocking_op(move || {
             let (task, wt, busy) = mgr.hold_worktree(id)?;
@@ -253,14 +260,16 @@ impl Manager {
         })
         .await;
         match claimed {
-            Ok((task, wt, held)) => (true, self.publish_claimed(task, wt, held, rebuild, given).await),
+            Ok((task, wt, held)) => (true, self.publish_claimed(task, wt, held, rebuild, given, allowed).await),
             Err(e) => (false, Err(e)),
         }
     }
 
-    async fn publish_claimed(&self, task: Task, wt: TaskWorktree, held: Held, rebuild: bool, given: PullText) -> Result<Task> {
+    async fn publish_claimed(&self, task: Task, wt: TaskWorktree, held: Held, rebuild: bool, given: PullText, allowed: &Allowed) -> Result<Task> {
         let id = task.id;
+        let mgr = self.clone();
         let (task, wt, start, files, subject, held) = blocking_op(move || {
+            mgr.check_no_later(task.id)?;
             if task.pull.as_ref().is_some_and(|pull| pull.state != PublishedState::Open) {
                 return Err(conflict("o pull request desta tarefa já foi encerrado"));
             }
@@ -345,6 +354,8 @@ impl Manager {
         let body = task_pull::pull_body(&task, &given);
         // Quem abre guarda o que mandou; quem atualiza, o que já estava guardado.
         let text = previous.as_ref().map_or_else(|| Some(task_pull::fingerprint(&title, &body)), |pull| pull.text.clone());
+        // As consultas ao provedor demoram: a permissão pode ter saído durante elas.
+        off_runtime(|| allowed())?;
         let published = pulls::publish(providers, &repo, Publish {
             number: previous.as_ref().map(|p| p.number),
             branch: &branch,
@@ -406,7 +417,10 @@ impl Manager {
             return Ok(saved);
         }
         // Os commits já saíram e estão gravados: uma falha aqui é só do texto, e a mensagem diz isso.
-        let edited = self.change_text(id, &target, number, &change, &seen).await;
+        let edited = match off_runtime(|| allowed()) {
+            Ok(()) => self.change_text(id, &target, number, &change, &seen).await,
+            Err(e) => Err(e),
+        };
         drop(held);
         edited.map_err(|e| conflict(format!("as mudanças foram publicadas, mas o título e a descrição não: {e}")))
     }

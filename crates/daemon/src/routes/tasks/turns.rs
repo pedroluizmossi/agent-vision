@@ -126,7 +126,7 @@ pub(super) async fn send_message(
             let options = av_core::MessageOptions { attachments, effort: body.effort, enter_turn: body.enter_turn, note, from_user, author, ..Default::default() };
             m.queue_message_opts(id, body.text, options)?
         } else {
-            let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note, from_user, from: None, author };
+            let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note, from_user, author, ..Default::default() };
             m.send_message_with(id, body.text, options)?
         };
         match taken {
@@ -191,41 +191,14 @@ pub(super) async fn fork_task(State(s): State<AppState>, caller: Caller, Path(id
     Ok((StatusCode::CREATED, Json(s.manager.fork_task_with(id, body.text, caller.is_master()).await?)).into_response())
 }
 
-/// A decisão sobre um pedido de permissão.
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum PermissionChoice {
-    Allow,
-    Deny,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct PermissionBody {
-    decision: PermissionChoice,
-    /// O motivo que vai ao modelo, só em `deny`.
-    message: Option<String>,
-    /// O índice de uma das `suggestions` do pedido, liberada junto só nesta sessão; só em `allow`.
-    suggestion: Option<usize>,
-    /// As respostas a um `AskUserQuestion` (ADR 0030): o texto de cada pergunta e a escolha; só em `allow`.
-    #[serde(default)]
-    answers: std::collections::BTreeMap<String, String>,
-}
-
 /// Responde uma pergunta aberta do agent (ADR 0030). A decisão chega ao log como
 /// `permission_decision`, gravada pelo turno; `409` com `permission_not_open` se o pedido já foi decidido ou não
 /// existe. Só o token mestre: plugins e tokens com escopo não aprovam.
 pub(super) async fn answer_permission(
     State(s): State<AppState>,
     Path((id, request_id)): Path<(Uuid, String)>,
-    Json(body): Json<PermissionBody>,
+    Json(answer): Json<av_core::PermissionAnswer>,
 ) -> ApiResult<StatusCode> {
-    let answer = av_core::PermissionAnswer {
-        allow: matches!(body.decision, PermissionChoice::Allow),
-        message: body.message,
-        suggestion: body.suggestion,
-        answers: body.answers,
-    };
     s.manager.answer_permission(id, &request_id, answer).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -256,7 +229,7 @@ pub(super) async fn answer_question(
         let taken = pending.take(id);
         let note = taken.as_ref().map(Taken::note);
         let attachments = m.resolve_attachments(id, &body.attachments)?;
-        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note, from_user: true, from: None, author: None };
+        let options = av_core::MessageOptions { attachments, autonomy: body.autonomy, model: body.model, effort: body.effort, enter_turn: body.enter_turn, note, from_user: true, ..Default::default() };
         let task = m.answer_question_with(id, number, &body.answer, options)?;
         match taken {
             Some(taken) => taken.sent(&task.queue),

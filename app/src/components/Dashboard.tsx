@@ -72,6 +72,7 @@ import {
   waitsPermission,
   type DismissedAttention,
 } from "@/lib/home-tasks";
+import { RemoteWaiting, useRemoteWaiting } from "./remote/RemoteWaiting";
 import { RowNow } from "./board/executions/RowNow";
 import { waitsForYou } from "./WaitReason";
 import { HomeOverview } from "./HomeOverview";
@@ -106,6 +107,7 @@ export function Dashboard() {
   // As da primeira página só entram se a lista própria falhou: trocar uma pela outra faria a tela pular na abertura.
   const list = dashboard.data ?? (dashboard.isPending ? undefined : tasks.data);
 
+  const elsewhere = useRemoteWaiting();
   const costMode = useCostDisplay();
   const { active, attention, recent } = useMemo(() => homeTasks(list ?? []), [list]);
   const visibleAttention = useMemo(() => {
@@ -148,6 +150,7 @@ export function Dashboard() {
     bots: <HomeSchedules tasks={tasks.data ?? []} />,
     now: (
       <section aria-label={t("home.now")} className="flex flex-col gap-6">
+        <RemoteWaiting remotes={elsewhere.data ?? []} />
         <Panel
           title={t("home.attention")}
           limit={ATTENTION_ROWS}
@@ -271,7 +274,7 @@ export function Dashboard() {
           ))}
         </Panel>
         {dashboard.isError && <p role="alert" className="text-failed text-sm">{t("home.partial")}</p>}
-        {!active.length && !waiting && dashboard.isSuccess && (
+        {!active.length && !waiting && !elsewhere.data?.length && !elsewhere.isPending && dashboard.isSuccess && (
           <p className="text-muted-fg flex items-center gap-2 text-sm">
             <CircleCheckIcon aria-hidden className="text-completed size-4" />{t("home.nothingPending")}
           </p>

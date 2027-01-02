@@ -690,6 +690,23 @@ pub struct QueuedMessage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub author: Option<MessageAuthor>,
+    /// Veio do central que pediu a tarefa (ADR 0126): só sai com o projeto liberando a conversa na hora. Sem isso, fica na fila.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub remote: bool,
+    /// A pergunta do agent que ela responde ([`crate::questions`]). Tirada da fila sem ser entregue, a pergunta reabre.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub answers: Option<QueuedAnswer>,
+}
+
+/// A resposta que uma mensagem da fila leva e o agent ainda não leu. O texto da mensagem tem mais: a pergunta e, às vezes, uma nota do daemon.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct QueuedAnswer {
+    pub number: u32,
+    /// Como a pergunta a guarda, cortado se for longo.
+    pub text: String,
 }
 
 /// Quem escreveu uma mensagem em nome do usuário (ADR 0114). **Só diz a autoria:** entrega, alcance e aprovação não a leem.
@@ -799,6 +816,16 @@ pub enum BusMessage {
     AppSettingsChanged,
     /// A lista de preferências do usuário mudou ([`crate::preferences`]). O cliente relê `GET /api/preferences`. Só o token mestre recebe.
     PreferencesChanged,
+    /// Uma máquina entrou, saiu, ligou, caiu ou mudou o que libera (ADR 0126). O cliente relê `GET /api/machines`. Só o token mestre recebe,
+    /// como nas de baixo.
+    MachinesChanged,
+    /// Uma tarefa de outra máquina nasceu ou mudou.
+    RemoteTaskUpdated(Box<crate::remote::RemoteTask>),
+    /// Eventos novos na cópia da conversa, já com o id daqui.
+    RemoteTaskEvents { id: Uuid, events: Vec<TaskEvent> },
+    /// A resposta em andamento, já com o id daqui.
+    RemoteTaskPartial(TaskPartial),
+    RemoteTaskDeleted(Uuid),
     /// Sessões locais das CLIs que ganharam conteúdo na última passada do indexador.
     SessionsChanged(Vec<SessionRef>),
     /// Os serviços mudaram: configuração (criar, editar, apagar, projeto removido) ou estado de

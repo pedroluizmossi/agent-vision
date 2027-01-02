@@ -37,6 +37,8 @@ O modelo vira um arquivo seu. Mudar um não muda o outro.
 O editor tem duas visões do mesmo texto: **Desenho**, com um cartão por passo, e **YAML**. Clique num passo para mudar os
 campos dele; clique no fundo para mudar o que vale para o workflow inteiro (nome, prazo e entradas).
 
+- **Máquina:** este computador, outra [ligada a ele](../outras-maquinas.md) ou uma que você escolhe ao rodar. Só aparece quando há uma
+  máquina ligada. Veja [Rodar um passo em outra máquina](#rodar-um-passo-em-outra-máquina).
 - **Quem faz:** um [nível de modelo](../niveis-de-modelo.md) (Leve, Médio ou Forte), uma CLI com modelo e esforço, ou um
   [preset](../presets-e-modelos.md).
 - **Acesso:** **Somente leitura** ou **Acesso total**, os dois níveis de [autonomia](../../referencia/autonomia.md).
@@ -95,6 +97,41 @@ baixo mostra as tarefas.
 
 No terminal, `av workflow run revisar alvo=main -w` roda e acompanha, e `av workflow show <id>` mostra os passos
 ([CLI](../cli.md#workflows)). O [Assistente](assistente.md#serviços-workflows-e-agendamentos) também roda um workflow a pedido.
+
+## Rodar um passo em outra máquina
+
+Um workflow pode dividir o trabalho entre computadores: um passo faz a API no servidor, outro faz a tela no notebook, e um terceiro testa as
+duas partes juntas aqui. O código vai e volta pela ligação entre eles, em commits do git. Nada é publicado no caminho.
+
+1. Ligue a máquina e [libere o projeto nela](../outras-maquinas.md#liberar-um-projeto-na-máquina).
+2. No passo, escolha a **Máquina**. Para decidir só ao rodar, crie uma entrada no workflow e escolha **Da entrada**.
+3. Se o projeto tem outro nome lá, escolha-o em **Projeto naquela máquina**. Sem isso, vale o de mesmo nome do projeto em que o workflow roda.
+
+**Quem faz** e o modelo passam a listar o que existe naquela máquina. O que ela não tiver continua escolhido, com o aviso, até você trocar.
+Se faltar liberar algo, o editor diz o quê e mostra o comando para rodar lá. Todo passo em outra máquina precisa de **conversar** e **trocar
+commits**, e o que tem **Acesso total** precisa também de **aceitar acesso total**. O comando mantém o que já estava liberado.
+
+Só o pedido e os commits vão: as skills e os arquivos anexados ao rodar ficam de fora. Lá, o passo trabalha numa cópia isolada. O
+trabalho volta para uma cópia isolada daqui, que os próximos passos usam e você revisa no fim. Quem revisa um passo também roda aqui.
+
+Na execução, o passo mostra a máquina, o projeto de lá e em que ponto está:
+
+| O que aparece | O que acontece |
+| --- | --- |
+| **Enviando o código** | os commits de que o passo parte ainda vão para a máquina |
+| **Rodando** | o agent trabalha lá, ou a tarefa espera a vez na fila dela |
+| **Trazendo o trabalho** | o agent acabou, e os commits vêm para cá |
+| **Pronto na máquina** | o trabalho já está aqui, e a máquina pode ser desligada |
+| **Sem contato com…** | a máquina sumiu. O passo continua sozinho quando ela voltar, e o prazo da execução segue correndo |
+| **À espera:** e um motivo | a última tentativa não deu certo, e o app tenta de novo |
+
+- **Abrir conversa** leva à [conversa na máquina](tarefa.md#tarefa-em-outra-máquina). É lá que se fala com o agent.
+- **Se o agent perguntar**, a pergunta aparece na própria execução e no **Aguardando você**. Responda ali mesmo.
+- **Se não der para saber se o pedido chegou**, o passo espera você. **Decidir** abre a conversa, com **Enviar de novo** e **Encerrar sem enviar**.
+- **Ao cancelar**, o que roda na máquina só para quando ela confirmar. Até lá, a execução lista essas tarefas em **Sem confirmação de que parou**.
+
+O passo que edita arquivos tem também uma tarefa daqui, que só guarda os commits que chegaram. Ao abri-la, ela explica isso e leva à conversa na
+máquina. Ela não tem campo de mensagem, mas **Revisar mudanças**, **Mesclar** e **Descartar** funcionam como em qualquer tarefa.
 
 ## Rodar sozinho
 

@@ -13,7 +13,7 @@ pub(super) fn insert_event(conn: &Connection, event: &TaskEvent) -> anyhow::Resu
     if let EventKind::PermissionRequest { request_id, tool, .. } = &event.kind {
         super::changes::record_wait(conn, event.task_id, wait_kind(tool), request_id.clone())?;
     }
-    Ok(())
+    super::remote_inbox::touch(conn, event.task_id)
 }
 
 /// O que um pedido da CLI no meio do turno espera: a resposta a uma pergunta ou a permissão para uma ferramenta.

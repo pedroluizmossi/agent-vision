@@ -24,9 +24,9 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 
 ## Começar
 
-- [Instalação](comecar/instalacao.md): requisitos, compilar a CLI e o app, binários prontos.
+- [Instalação](comecar/instalacao.md): requisitos, compilar a CLI e o app, binários prontos, máquina sem tela.
 - [Primeira tarefa](comecar/primeira-tarefa.md): do zero até uma tarefa concluída, pela CLI e pelo app.
-- [Daemon e app](comecar/daemon-e-app.md): quem sobe o daemon, o que continua quando você fecha o app, os logs, e só a UI no navegador.
+- [Daemon e app](comecar/daemon-e-app.md): quem sobe o daemon, como ele sobe com o computador, o que continua quando você fecha o app, os logs, e só a UI no navegador.
 - [Windows](comecar/windows.md): instalar e rodar no Windows nativo, e o que muda em relação ao Linux.
 
 ## Guias
@@ -55,6 +55,7 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 - [Arquivos da tarefa](guias/arquivos-da-tarefa.md)
 - [Serviços](guias/servicos.md): rodar e acompanhar os serviços dos projetos.
 - [Statusline do Claude Code](guias/statusline.md)
+- [Outras máquinas](guias/outras-maquinas.md): ligar outro computador a este daemon e ver como ele está.
 - [Automação pela API](guias/automacao.md): um sistema externo com token com escopo, envio idempotente,
   `meta` e o feed de mudanças.
 - [Plugins](guias/plugins.md): onde ficam, aprovação das permissões, quando rodam, estados e logs.

@@ -7,6 +7,9 @@
 //! - `workflow_step_runs`: uma linha por (execução, passo). Gravar o mesmo passo de novo substitui a linha: a
 //!   retomada depois de uma queda do daemon nunca duplica o passo. O índice `workflow_step_runs_open` cobre só os passos
 //!   em aberto, que [`Store::workflow_step_using`] lê antes de uma worktree ser mesclada, descartada ou apagada.
+//! - `workflow_remote_tasks` (ADR 0130): de que passo é cada tarefa pedida a outra máquina, também a de uma tentativa ou rodada que já passou:
+//!   é por aqui que uma mudança da cópia acha a execução e que o gasto é somado. `spec` é o pedido pronto, gravado com a linha em `sending` e
+//!   apagado quando ele entra na fila: o envio repetido depois de uma queda é idêntico.
 
 use std::collections::HashMap;
 
@@ -14,6 +17,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 use super::Store;
+use crate::remote::RemoteSpec;
 use crate::workflows::run::{WorkflowProgress, WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus, WorkflowStepUsage};
 
 /// A listagem padrão (e a maior) de execuções.
@@ -44,6 +48,14 @@ const USAGE: &str = "WITH RECURSIVE mine(id, step, data) AS (
            TOTAL(json_extract(data, '$.tokens.cache_write'))
       FROM mine WHERE step IS NOT NULL GROUP BY step ORDER BY step";
 
+/// O gasto das tarefas pedidas a outras máquinas, pela cópia delas. O que a tarefa delegou lá não aparece na cópia.
+const REMOTE_USAGE: &str = "SELECT w.step, SUM(json_extract(t.task, '$.cost_usd')), MAX(ifnull(json_extract(t.task, '$.cost_estimated'), 0)),
+           SUM(json_extract(t.task, '$.api_equivalent_usd')), TOTAL(json_extract(t.task, '$.tokens.input')),
+           TOTAL(json_extract(t.task, '$.tokens.output')), TOTAL(json_extract(t.task, '$.tokens.cached')),
+           TOTAL(json_extract(t.task, '$.tokens.cache_write'))
+      FROM workflow_remote_tasks w JOIN remote_tasks t ON t.id = w.id
+     WHERE w.run = ?1 AND t.task IS NOT NULL GROUP BY w.step ORDER BY w.step";
+
 pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS workflow_runs (
@@ -62,7 +74,20 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
              PRIMARY KEY (run, step)
          );
          CREATE INDEX IF NOT EXISTS workflow_step_runs_open ON workflow_step_runs(run)
-             WHERE json_extract(data, '$.status') IN ('pending', 'running');",
+             WHERE json_extract(data, '$.status') IN ('pending', 'running');
+         CREATE INDEX IF NOT EXISTS workflow_step_runs_stopping ON workflow_step_runs(run)
+             WHERE json_extract(data, '$.remote.stopping') = 1;
+         CREATE INDEX IF NOT EXISTS workflow_step_runs_later ON workflow_step_runs(run)
+             WHERE json_extract(data, '$.remote.later') IS NOT NULL;
+         CREATE INDEX IF NOT EXISTS workflow_step_runs_remote ON workflow_step_runs(json_extract(data, '$.remote.task'))
+             WHERE json_extract(data, '$.remote.task') IS NOT NULL;
+         CREATE TABLE IF NOT EXISTS workflow_remote_tasks (
+             id   TEXT PRIMARY KEY,
+             run  TEXT NOT NULL,
+             step TEXT NOT NULL,
+             spec TEXT
+         );
+         CREATE INDEX IF NOT EXISTS workflow_remote_tasks_run ON workflow_remote_tasks(run);",
     )?;
     Ok(())
 }
@@ -103,6 +128,25 @@ fn write(conn: &Connection, run: &WorkflowRun) -> anyhow::Result<()> {
     super::watches::run_saved(conn, run)
 }
 
+pub(super) fn write_step(conn: &Connection, step: &WorkflowStepRun) -> anyhow::Result<()> {
+    conn.execute(
+        "INSERT INTO workflow_step_runs(run, step, data) VALUES (?1, ?2, ?3)
+         ON CONFLICT(run, step) DO UPDATE SET data = excluded.data",
+        params![step.run.to_string(), step.step, serde_json::to_string(step)?],
+    )?;
+    Ok(())
+}
+
+/// Anota que a tarefa remota `id` é do passo `row`, com o pedido que ainda vai sair ou sem ele.
+pub(super) fn note_remote(conn: &Connection, id: Uuid, row: &WorkflowStepRun, spec: Option<&RemoteSpec>) -> anyhow::Result<()> {
+    conn.execute(
+        "INSERT INTO workflow_remote_tasks(id, run, step, spec) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(id) DO UPDATE SET run = excluded.run, step = excluded.step, spec = excluded.spec",
+        params![id.to_string(), row.run.to_string(), row.step, spec.map(serde_json::to_string).transpose()?],
+    )?;
+    Ok(())
+}
+
 impl Store {
     /// Grava uma execução (nova ou inteira de novo).
     pub fn save_workflow_run(&self, run: &WorkflowRun) -> anyhow::Result<()> {
@@ -122,6 +166,16 @@ impl Store {
         id: Uuid,
         f: impl FnOnce(&mut WorkflowRun) -> T,
     ) -> anyhow::Result<Option<(WorkflowRun, T)>> {
+        self.update_workflow_run_with(id, None, f)
+    }
+
+    /// [`Store::update_workflow_run`] que também grava a linha de um passo, na mesma transação.
+    pub(crate) fn update_workflow_run_with<T>(
+        &self,
+        id: Uuid,
+        step: Option<&WorkflowStepRun>,
+        f: impl FnOnce(&mut WorkflowRun) -> T,
+    ) -> anyhow::Result<Option<(WorkflowRun, T)>> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let Some(mut run) = one(&tx, id)? else {
@@ -130,6 +184,9 @@ impl Store {
         let value = f(&mut run);
         run.id = id;
         write(&tx, &run)?;
+        if let Some(step) = step {
+            write_step(&tx, step)?;
+        }
         tx.commit()?;
         Ok(Some((run, value)))
     }
@@ -164,12 +221,106 @@ impl Store {
 
     /// Grava o passo; o mesmo (execução, passo) gravado de novo substitui a linha.
     pub fn save_workflow_step(&self, step: &WorkflowStepRun) -> anyhow::Result<()> {
-        self.conn().execute(
-            "INSERT INTO workflow_step_runs(run, step, data) VALUES (?1, ?2, ?3)
-             ON CONFLICT(run, step) DO UPDATE SET data = excluded.data",
-            params![step.run.to_string(), step.step, serde_json::to_string(step)?],
-        )?;
+        write_step(&self.conn(), step)
+    }
+
+    /// O passo em outra máquina começou: a linha e o pedido que sairá com o id `id`, numa transação.
+    pub(crate) fn begin_remote_step(&self, id: Uuid, spec: &RemoteSpec, row: &WorkflowStepRun) -> anyhow::Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        note_remote(&tx, id, row, Some(spec))?;
+        write_step(&tx, row)?;
+        tx.commit()?;
         Ok(())
+    }
+
+    /// O pedido guardado para quando o código chegar à máquina.
+    pub(crate) fn remote_step_spec(&self, id: Uuid) -> anyhow::Result<Option<RemoteSpec>> {
+        let spec: Option<Option<String>> =
+            self.read().query_row("SELECT spec FROM workflow_remote_tasks WHERE id = ?1", [id.to_string()], |r| r.get(0)).optional()?;
+        Ok(spec.flatten().map(|spec| serde_json::from_str(&spec)).transpose()?)
+    }
+
+    /// A execução e o passo de uma tarefa remota.
+    pub(crate) fn step_of_remote(&self, id: Uuid) -> anyhow::Result<Option<(Uuid, String)>> {
+        let found: Option<(String, String)> = self
+            .read()
+            .query_row("SELECT run, step FROM workflow_remote_tasks WHERE id = ?1", [id.to_string()], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        found.map(|(run, step)| Ok((run.parse()?, step))).transpose()
+    }
+
+    /// As execuções com um passo em outra máquina ainda aberto, com um cancelamento que ela não confirmou ou com trabalho de depois do fim a trazer.
+    pub(crate) fn runs_with_remote(&self) -> anyhow::Result<Vec<Uuid>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT run FROM workflow_step_runs WHERE json_extract(data, '$.status') IN ('pending', 'running') AND json_extract(data, '$.remote.machine') IS NOT NULL
+             UNION SELECT run FROM workflow_step_runs WHERE json_extract(data, '$.remote.stopping') = 1
+             UNION SELECT run FROM workflow_step_runs WHERE json_extract(data, '$.remote.later') IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        rows.map(|row| Ok(row?.parse()?)).collect()
+    }
+
+    /// A linha `row` foi copiada para a execução que a retoma: quem traz o que ainda falta da conversa dela é a cópia.
+    pub(crate) fn hand_over_later(&self, row: &WorkflowStepRun) -> anyhow::Result<()> {
+        if row.remote.as_ref().is_some_and(|remote| remote.later.is_some()) {
+            self.conn().execute(
+                "UPDATE workflow_step_runs SET data = json_remove(data, '$.remote.later') WHERE run = ?1 AND step = ?2",
+                params![row.run.to_string(), row.step],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// As linhas que seguem a tarefa remota `id`, da mais nova para a mais velha: a retomada copia a linha do passo que reaproveita.
+    pub(crate) fn rows_of_remote(&self, id: Uuid) -> anyhow::Result<Vec<WorkflowStepRun>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare("SELECT data FROM workflow_step_runs WHERE json_extract(data, '$.remote.task') = ?1 ORDER BY rowid DESC")?;
+        let rows = stmt.query_map([id.to_string()], |r| r.get::<_, String>(0))?;
+        rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
+    }
+
+    /// As linhas de outra máquina que acabaram bem com o trabalho na worktree da tarefa `owner`, da mais nova para a mais velha.
+    pub(crate) fn remote_work_in(&self, owner: Uuid) -> anyhow::Result<Vec<WorkflowStepRun>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT data FROM workflow_step_runs s WHERE json_extract(data, '$.remote.task') IS NOT NULL AND json_extract(data, '$.status') = 'succeeded'
+                AND EXISTS (SELECT 1 FROM json_each(s.data, '$.worktrees') WHERE value = ?1) ORDER BY rowid DESC",
+        )?;
+        let rows = stmt.query_map([owner.to_string()], |r| r.get::<_, String>(0))?;
+        rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
+    }
+
+    /// As execuções com um passo que acabou e cuja tarefa em outra máquina andou depois disso.
+    pub(crate) fn runs_behind(&self) -> anyhow::Result<Vec<Uuid>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT s.run FROM workflow_step_runs s JOIN remote_tasks t ON t.id = json_extract(s.data, '$.remote.task')
+              WHERE json_extract(s.data, '$.remote.task') IS NOT NULL AND json_extract(s.data, '$.status') = 'succeeded'
+                AND json_extract(t.task, '$.turns') > json_extract(s.data, '$.remote.turns')",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        rows.map(|row| Ok(row?.parse()?)).collect()
+    }
+
+    /// Os passos com uma troca de código a fazer com a máquina, na ordem em que nasceram: os abertos, e os que acabaram e ainda trazem o que veio
+    /// depois.
+    pub(crate) fn code_rows(&self, machine: Uuid) -> anyhow::Result<Vec<WorkflowStepRun>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT s.data FROM workflow_step_runs s JOIN workflow_runs r ON r.id = s.run
+              WHERE json_extract(s.data, '$.status') IN ('pending', 'running') AND json_extract(s.data, '$.status') = 'running'
+                AND json_extract(s.data, '$.remote.machine') = ?1 AND json_extract(s.data, '$.remote.phase') IN ('sending', 'receiving')
+                AND r.status IN ('running', 'waiting_human') ORDER BY s.rowid",
+        )?;
+        let open = stmt.query_map([machine.to_string()], |r| r.get::<_, String>(0))?;
+        let mut later = conn.prepare(
+            "SELECT data FROM workflow_step_runs WHERE json_extract(data, '$.remote.later') IS NOT NULL
+                AND json_extract(data, '$.remote.later.tip') IS NULL AND json_extract(data, '$.remote.machine') = ?1 ORDER BY rowid",
+        )?;
+        let later = later.query_map([machine.to_string()], |r| r.get::<_, String>(0))?;
+        open.chain(later).map(|row| Ok(serde_json::from_str(&row?)?)).collect()
     }
 
     /// O andamento dos passos de cada execução de `runs`, numa consulta só (a ordem é a da primeira gravação).
@@ -205,9 +356,8 @@ impl Store {
     /// O que cada passo da execução gastou, só os que gastaram alguma coisa.
     pub fn workflow_usage(&self, run: Uuid) -> anyhow::Result<Vec<WorkflowStepUsage>> {
         let conn = self.read();
-        let mut stmt = conn.prepare(USAGE)?;
         let count = |r: &rusqlite::Row, i: usize| r.get::<_, f64>(i).map(|n| n.max(0.0) as u64);
-        let rows = stmt.query_map([run.to_string()], |r| {
+        let read = |r: &rusqlite::Row| {
             Ok(WorkflowStepUsage {
                 step: r.get(0)?,
                 cost_usd: r.get(1)?,
@@ -215,9 +365,26 @@ impl Store {
                 api_equivalent_usd: r.get(3)?,
                 tokens: crate::model::TokenUsage { input: count(r, 4)?, output: count(r, 5)?, cached: count(r, 6)?, cache_write: count(r, 7)? },
             })
-        })?;
+        };
+        let mut found = conn.prepare(USAGE)?.query_map([run.to_string()], read)?.collect::<Result<Vec<_>, _>>()?;
+        // Um passo pode ter gasto dos dois lados: quem fez, lá, e quem revisou, aqui.
+        for there in conn.prepare(REMOTE_USAGE)?.query_map([run.to_string()], read)?.collect::<Result<Vec<_>, _>>()? {
+            let Some(here) = found.iter_mut().find(|u| u.step == there.step) else {
+                found.push(there);
+                continue;
+            };
+            let add = |a: Option<f64>, b: Option<f64>| a.map_or(b, |a| Some(a + b.unwrap_or_default()));
+            here.cost_usd = add(here.cost_usd, there.cost_usd);
+            here.cost_estimated |= there.cost_estimated;
+            here.api_equivalent_usd = add(here.api_equivalent_usd, there.api_equivalent_usd);
+            here.tokens.input += there.tokens.input;
+            here.tokens.output += there.tokens.output;
+            here.tokens.cached += there.tokens.cached;
+            here.tokens.cache_write += there.tokens.cache_write;
+        }
+        found.sort_by(|a, b| a.step.cmp(&b.step));
         let spent = |u: &WorkflowStepUsage| u.cost_usd.is_some() || u.api_equivalent_usd.is_some() || u.tokens.input + u.tokens.output > 0;
-        Ok(rows.collect::<Result<Vec<_>, _>>()?.into_iter().filter(spent).collect())
+        Ok(found.into_iter().filter(spent).collect())
     }
 
     /// Os passos da execução, na ordem em que foram gravados pela primeira vez.

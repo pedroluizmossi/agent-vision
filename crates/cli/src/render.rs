@@ -38,7 +38,7 @@ pub fn short(id: Uuid) -> String {
     id.to_string()[..8].to_string()
 }
 
-fn status_text(s: TaskStatus) -> &'static str {
+pub fn status_text(s: TaskStatus) -> &'static str {
     match s {
         TaskStatus::Queued => "na fila",
         TaskStatus::Running => "rodando",

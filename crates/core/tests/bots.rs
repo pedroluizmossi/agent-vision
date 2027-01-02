@@ -848,6 +848,21 @@ fn views(fake: &Fake) -> Vec<String> {
     calls
 }
 
+/// Espera as tarefas abertas até aqui acabarem com os PRs citados na conversa delas: essa consulta sai sozinha, e não é do gatilho.
+async fn quiet(mgr: &Manager, bot: &Bot, fake: &Fake) {
+    for run in mgr.bot_runs(bot.id, 10).unwrap() {
+        wait_settled(mgr, run.id).await;
+    }
+    let (mut before, mut still) = (usize::MAX, 0);
+    while still < 10 {
+        let now = fake.calls().len();
+        still = if now == before { still + 1 } else { 0 };
+        before = now;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    fake.clear_calls();
+}
+
 #[tokio::test]
 async fn o_ci_de_um_pr_dispara_uma_vez_por_commit_e_so_se_consulta_o_que_ainda_pode_disparar() {
     use TriggerEvent::{ChecksFailed, ChecksPassed};
@@ -871,19 +886,16 @@ async fn o_ci_de_um_pr_dispara_uma_vez_por_commit_e_so_se_consulta_o_que_ainda_p
     views(&t.fake);
     pulls_with_checks(&t.fake, &[(1, 'a', [1, 2, 0]), (2, 'b', [2, 0, 0])]);
     assert_eq!(fired(&mgr.bot_watch_pulls(bot.id).await.unwrap()), vec![(ChecksPassed, 2)]);
-    views(&t.fake);
+    quiet(&mgr, &bot, &t.fake).await;
     assert!(mgr.bot_watch_pulls(bot.id).await.unwrap().is_empty());
     assert_eq!(views(&t.fake), ["pulls/view 1", "pulls/view 2"], "por duas horas, o resultado do commit ainda pode mudar");
 
     // Commit novo no PR que estava vermelho desde antes: agora é notícia.
     pulls_with_checks(&t.fake, &[(1, 'c', [0, 1, 0]), (2, 'b', [2, 0, 0])]);
     assert_eq!(fired(&mgr.bot_watch_pulls(bot.id).await.unwrap()), vec![(ChecksFailed, 1)]);
-    for run in mgr.bot_runs(bot.id, 10).unwrap() {
-        wait_settled(&mgr, run.id).await;
-    }
 
     // O gatilho de commit novo do outro bot não consulta checks.
-    views(&t.fake);
+    quiet(&mgr, &bot, &t.fake).await;
     mgr.bot_watch_pulls(t.bot.id).await.unwrap();
     assert!(views(&t.fake).is_empty());
 }
@@ -907,7 +919,7 @@ async fn o_bot_que_nao_conserta_o_ci_para_e_o_login_sem_acesso_e_dito_uma_vez() 
     hidden["checks_error"] = "o login não pode ler os checks".into();
     pulls_with_checks(&t.fake, &[(1, '6', [0, 0, 0]), (2, '7', [0, 0, 0])]);
     t.fake.respond("pulls/view 1", serde_json::json!({ "pull": hidden }));
-    views(&t.fake);
+    quiet(&mgr, &bot, &t.fake).await;
     for _ in 0..2 {
         assert!(mgr.bot_watch_pulls(bot.id).await.unwrap().is_empty());
     }

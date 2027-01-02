@@ -13,6 +13,7 @@ use crate::integrations::Integrations;
 use crate::providers::{self, Capability, Providers};
 use crate::model::{BusMessage, EventKind, MergedPull, OpenWorktree, Project, Task, TaskEvent, TaskStatus, TaskWorktree, WorktreeCheck, WorktreeReport, WorktreeState};
 
+use super::remote_inbox::Allowed;
 use super::{Manager, ManagerError, ProjectRepoStatus, Result, blocking, blocking_op};
 use crate::paths::expand_home;
 
@@ -233,12 +234,18 @@ impl Manager {
 
     /// Leva o trabalho da tarefa para a branch escolhida no envio, ou a atual do projeto, e remove a worktree.
     pub async fn merge_worktree(&self, id: Uuid) -> Result<Task> {
+        self.merge_worktree_if(id, super::remote_inbox::always()).await
+    }
+
+    /// [`Manager::merge_worktree`], se `allowed` ainda deixar logo antes de o projeto mudar.
+    pub(super) async fn merge_worktree_if(&self, id: Uuid, allowed: Allowed) -> Result<Task> {
         if self.inner.task_gate.get().is_some() {
             let manager = self.clone();
             blocking_op(move || manager.check_gate(&manager.get_task(id)?.spec, None, Some(id))).await?;
         }
         let manager = self.clone();
         self.with_worktree(id, move |task, mut wt| {
+            manager.check_no_later(task.id).map_err(|e| git::GitError::Conflict(e.to_string()))?;
             let expected = manager.plan_merge_stamp(task).map_err(|e| git::GitError::Invalid(e.to_string()))?;
             let summary = task.spec.prompt.lines().next().unwrap_or_default().trim().to_owned();
             let summary: String = summary.chars().take(72).collect();
@@ -249,6 +256,7 @@ impl Manager {
                 Some(key) => git::unchanged(&wt, key)?,
                 None => None,
             };
+            allowed().map_err(|e| git::GitError::Invalid(e.to_string()))?;
             let commit = match unchanged {
                 Some(start) => start,
                 None => git::merge_checked(&wt, &summary, expected.as_deref())?,
@@ -264,7 +272,9 @@ impl Manager {
     /// workflow que terminou, `manager/workflows/folders.rs`).
     pub(super) async fn absorb_worktree(&self, id: Uuid, into: Uuid) -> Result<Task> {
         let into = crate::store::off_runtime(|| self.get_task(into)).and_then(|task| self.worktree_of(&task))?;
+        let manager = self.clone();
         self.with_worktree(id, move |_, mut wt| {
+            manager.check_no_later(id).map_err(|e| git::GitError::Conflict(e.to_string()))?;
             let commit = git::contains_work(&into, &wt)?
                 .ok_or_else(|| git::GitError::Invalid("a worktree tem trabalho que a outra não tem".into()))?;
             git::settle_start(&mut wt);
@@ -278,8 +288,17 @@ impl Manager {
     /// Joga fora a worktree e a branch da tarefa. A entrega sem mudanças de um plano isolado, que o merge aceitaria,
     /// encerra como integrada: não há trabalho a perder, e a descartada prenderia o item do plano.
     pub async fn discard_worktree(&self, id: Uuid) -> Result<Task> {
+        self.discard_worktree_if(id, super::remote_inbox::always()).await
+    }
+
+    /// [`Manager::discard_worktree`], se `allowed` ainda deixar com a worktree já ocupada.
+    pub(super) async fn discard_worktree_if(&self, id: Uuid, allowed: Allowed) -> Result<Task> {
         let manager = self.clone();
-        self.with_worktree(id, move |task, wt| Ok(manager.discarded(task, wt))).await
+        self.with_worktree(id, move |task, wt| {
+            allowed().map_err(|e| git::GitError::Invalid(e.to_string()))?;
+            Ok(manager.discarded(task, wt))
+        })
+        .await
     }
 
     /// O corpo de [`Self::discard_worktree`], com a worktree já ocupada.
@@ -677,6 +696,7 @@ impl Manager {
     /// Remove o projeto e os serviços dele (o daemon para os que estiverem rodando).
     pub fn remove_project(&self, id: Uuid) -> Result<()> {
         let services = self.inner.store.list_services(Some(id))?;
+        let shared = self.inner.store.machine_grants()?.iter().any(|grant| grant.project_id == id);
         if !self.inner.store.delete_project(id)? {
             return Err(ManagerError::ProjectNotFound(id));
         }
@@ -684,6 +704,9 @@ impl Manager {
         self.inner.repos.clear();
         self.drop_from_bots(None, Some(id));
         self.drop_from_schedules(super::schedules::DeletedTarget::Project(id));
+        if shared {
+            self.grants_changed();
+        }
         self.publish(BusMessage::ProjectsChanged);
         if !services.is_empty() {
             for service in &services {

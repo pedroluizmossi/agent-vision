@@ -23,9 +23,12 @@ pub(crate) mod events;
 mod filter;
 mod history;
 mod lock;
+mod machines;
 pub(crate) mod notes;
 pub(crate) mod plugin_usage;
 mod processes;
+pub(crate) mod remote_inbox;
+mod remote_tasks;
 mod reports;
 pub(crate) mod schedules;
 mod search;
@@ -43,6 +46,8 @@ pub use backup::enabled as db_backup_enabled;
 pub use catalog::ApiToken;
 pub use changes::{CHANGES_KEEP_DAYS, CHANGES_MAX_ROWS};
 pub use filter::{StoreFilter, StoreSource};
+pub use machines::MAX_MACHINES;
+pub use remote_tasks::{RemoteActed, RemoteChanges, RemoteCursor, RemoteLag, RemoteOutcome, RemoteOutgoing, RemotePage, RemoteRefusal, RemoteSource, RemoteSynced};
 pub use search::{MARK_END, MARK_START, fts_query};
 pub(crate) use search::{Quoted, phrases};
 pub use sessions::{HotSessionFile, IndexedSession, SessionFile, SessionStatRow};
@@ -285,6 +290,7 @@ impl Store {
         notes::init(&conn)?;
         watches::init(&conn)?;
         assistant::init(&conn)?;
+        remote_inbox::init(&conn)?;
         usage::init(&conn)?;
         // Ferramentas por nome nas sessões. Num banco que já tinha o índice sem elas, apaga o índice
         // para o indexador reler as sessões (só leitura nas pastas das CLIs; nada se perde).
@@ -378,6 +384,8 @@ impl Store {
         }
         migrate_review(&conn)?;
         vault::init(&conn)?;
+        machines::init(&conn)?;
+        remote_tasks::init(&conn)?;
         workspaces::init(&conn)?;
         events::init(&conn)?;
         history::init(&conn)?;

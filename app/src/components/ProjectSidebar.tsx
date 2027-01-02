@@ -28,6 +28,7 @@ import { applyFilter, filterCount, isFiltered } from "./sidebar/filters";
 import { type Group, groups, RECENT_SESSION_MS, reuseGroups } from "./sidebar/groups";
 import { FolderGroup, ProjectGroup } from "./sidebar/ProjectGroups";
 import { HiddenFolders } from "./sidebar/HiddenFolders";
+import { RemoteItems, useRemoteCounts } from "./sidebar/RemoteItems";
 import { SidebarJobs } from "./sidebar/SidebarJobs";
 
 export { type TaskListFilter, applyFilter, isFiltered, filterCount } from "./sidebar/filters";
@@ -80,6 +81,7 @@ export const ProjectSidebar = memo(function ProjectSidebar({
   const delegatedHere = (delegated ?? []).filter((t) => scope.includes(projectOf(t.origin_dir ?? t.cwd, projects.data ?? [])?.id));
   const countable = [...(tasks.data ?? []), ...(settings.countChats ? [...(chats ?? []), ...delegatedHere] : [])]
     .filter((t) => settings.countSubtasks || !t.parent_id);
+  const elsewhere = useRemoteCounts(extra);
   const activeChats = useActiveChats().data;
   const terminals = useQuery(terminalsQuery);
   const now = useNow(30_000);
@@ -242,8 +244,9 @@ export const ProjectSidebar = memo(function ProjectSidebar({
         >
           <SegmentedControlIndicator />
           {FILTERS.map((f) => {
-            const total = (pinnedOnly || label ? undefined : filterCount(counts.data, f, !settings.countSubtasks))
+            const here = (pinnedOnly || label ? undefined : filterCount(counts.data, f, !settings.countSubtasks))
               ?? (f === "yours" ? null : applyFilter(countable, f, extra).length);
+            const total = here == null ? null : here + (elsewhere?.[f] ?? 0);
             return (
               <SegmentedControlItem key={f} value={f} className="flex-auto gap-1 px-1 text-xs">
                 {t(`sidebar.taskFilter.${f}`)}
@@ -277,6 +280,7 @@ export const ProjectSidebar = memo(function ProjectSidebar({
         {settings.sidebarJobs && <SidebarJobs />}
         {!collapsed && tree && renderLevel(tree)}
         {!collapsed && (tree ? list.filter((group) => !group.project) : list).map(renderGroup)}
+        <RemoteItems extra={extra} />
         {!collapsed && <HiddenFolders folders={hiddenFolders} />}
         {!collapsed && tasks.hasNextPage && (
           <Button

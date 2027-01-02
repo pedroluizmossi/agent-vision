@@ -244,7 +244,8 @@ mensagem mostram o trecho para revisão antes do envio ao plugin.
   janela contam só as tarefas principais, não as subtarefas que os agents delegaram: um pedido que
   delegou a outros dois agents conta uma vez. **Contar subtarefas** (Configurações → Geral) soma as
   subtarefas também. Os seus [chats](chat.md) contam junto, a menos que você desligue
-  [**Chats no quadro e nas contagens**](quadro.md#chats).
+  [**Chats no quadro e nas contagens**](quadro.md#chats). Só os filtros da lateral somam também as tarefas de
+  [outras máquinas](tarefa.md#tarefa-em-outra-máquina), que aparecem ali.
 - **Em execução**, na Atividade, no título da janela e na Home, é o que saiu da fila e não acabou: rodando,
   aguardando subtarefas ou com entrega retida. A dica da Atividade e a Home dizem quantas estão em cada espera.
 - O título da janela mostra quantas tarefas estão em execução e quantas falharam desde a última vez que você
@@ -268,7 +269,9 @@ mensagem mostram o trecho para revisão antes do envio ao plugin.
 A caixa de entrada do cabeçalho reúne o que espera por você, das tarefas, dos chats e do que eles delegaram. O número
 colorido conta o que pede ação (respostas e falhas) e fica vermelho com uma falha ou uma entrega retida. O número cinza
 conta as revisões. Com um espaço de trabalho escolhido, valem só os projetos dele. Enquanto as listas carregam, ou se uma delas falha, a
-caixa diz isso em vez de mostrar que nada espera você.
+caixa diz isso em vez de mostrar que nada espera você. As tarefas de [outras máquinas](tarefa.md#tarefa-em-outra-máquina) ficam fora dos
+números: uma linha no alto da caixa diz quantas esperam você e leva a elas. A de um [passo de workflow](workflows.md#rodar-um-passo-em-outra-máquina)
+conta como a execução dela, que entra em **Responder** quando o agent de lá pergunta.
 
 A lista tem três partes:
 

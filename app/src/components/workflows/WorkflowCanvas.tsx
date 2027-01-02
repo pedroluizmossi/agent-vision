@@ -6,7 +6,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
 import {
-  BlocksIcon, BotIcon, CircleAlertIcon, CircleHelpIcon, GitBranchIcon, GlobeIcon, MergeIcon, MinusIcon, PlusIcon, RepeatIcon, ShieldCheckIcon, ScanIcon, SplitIcon,
+  BlocksIcon, BotIcon, CircleAlertIcon, CircleHelpIcon, GitBranchIcon, GlobeIcon, MergeIcon, MinusIcon, MonitorIcon, PlusIcon, RepeatIcon, ShieldCheckIcon, ScanIcon, SplitIcon,
   SquareTerminalIcon, UserCheckIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -15,6 +15,7 @@ import type { WorkflowDiagnostic } from "@/api";
 import { useElementWidth } from "@/hooks/use-element-width";
 import { cx } from "@/lib/cx";
 import { fieldText, stepEdges, stepLevels, stepOfPath, type StepDoc, type StepType } from "@/lib/workflow-doc";
+import { inputOf } from "@/lib/workflow-machine";
 import { PlainButton } from "@/components/PlainButton";
 
 export const STEP_ICON: Record<StepType, LucideIcon> = {
@@ -55,7 +56,9 @@ function StepCard({ data: { step, broken, selected, onSelect } }: NodeProps<Step
   const Icon = STEP_ICON[step.type];
   const detail = useDetail(step);
   const full = ["full", "edit", "unattended"].includes(fieldText(step.fields, "permission") ?? "");
+  const machine = step.type === "agent" ? fieldText(step.fields, "machine") : undefined;
   const marks: [boolean, LucideIcon, string][] = [
+    [!!machine, MonitorIcon, "workflows.editor.markMachine"],
     [step.fields.for_each !== undefined, RepeatIcon, "workflows.editor.markLoop"],
     [step.fields.when !== undefined, SplitIcon, "workflows.editor.markWhen"],
     [step.fields.worktree === true, GitBranchIcon, "workflows.editor.markWorktree"],
@@ -79,7 +82,7 @@ function StepCard({ data: { step, broken, selected, onSelect } }: NodeProps<Step
         </span>
         <strong className={cx("truncate text-sm font-semibold", !step.label && "text-muted-fg")}>{step.label || t("workflows.editor.noId")}</strong>
         <span className="text-muted-fg truncate text-xs">
-          {[detail, full && step.type === "agent" ? t("workflows.permission.full") : ""].filter(Boolean).join(" · ") || " "}
+          {[machine && !inputOf(machine) ? machine : "", detail, full && step.type === "agent" ? t("workflows.permission.full") : ""].filter(Boolean).join(" · ") || " "}
         </span>
       </PlainButton>
     </div>

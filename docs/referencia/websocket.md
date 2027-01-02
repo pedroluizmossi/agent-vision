@@ -93,6 +93,11 @@ Cada mensagem tem `kind` e, quando há dados, `data`:
 | `limits_updated` | `AgentLimits` `{agent, account?, limits, plan?, updated_at}` | Um agent informou novos limites de uso do plano. Só a quem tem `stats:read`. |
 | `panels_changed` | (nenhum) | A opção de [painéis](paineis.md) mudou. O cliente relê `GET /api/system`. Só para o token mestre. |
 | `preferences_changed` | (nenhum) | As [preferências para os agents](../guias/app/delegar.md#preferências-para-os-agents) mudaram. O cliente relê `GET /api/preferences`. Só para o token mestre. |
+| `machines_changed` | (nenhum) | Uma [máquina](../guias/outras-maquinas.md) entrou, saiu, ligou, caiu ou mudou o que libera. O cliente relê `GET /api/machines` e `GET /api/remote-tasks`, onde `online` e `detached` mudam junto. Só para o token mestre, como os quatro de baixo. |
+| `remote_task_updated` | `RemoteTask` | Uma tarefa de outra máquina nasceu ou mudou. |
+| `remote_task_events` | `{id, events}` | Eventos novos na cópia da conversa, já com o id daqui. |
+| `remote_task_partial` | `TaskPartial` | A resposta em andamento, já com o id daqui. Não fica gravada. |
+| `remote_task_deleted` | `id` | A cópia saiu. |
 | `app_settings_changed` | (nenhum) | As [preferências da interface ou a foto de fundo](api-rest.md#preferencias-da-interface) mudaram. O cliente relê `GET /api/app-settings`. Só para o token mestre. |
 | `run_defaults_changed` | (nenhum) | Os [padrões de execução](api-rest.md#padroes-de-execucao) mudaram. O cliente relê `GET /api/run-defaults` e `GET /api/run-choice`. Só para o token mestre. |
 | `subtask_limits_changed` | (nenhum) | Os [limites de subtarefas](configuracoes-do-app.md#limites-de-subtarefas) mudaram. O cliente relê `GET /api/system`. Só para o token mestre. |

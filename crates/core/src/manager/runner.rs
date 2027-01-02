@@ -66,6 +66,8 @@ struct Runner {
     unconfirmed: bool,
     /// O turno foi aberto pela CLI da sessão viva, sem mensagem (`Manager::open_cli_turn`): não espera nada, só lê.
     cli_turn: bool,
+    /// A mensagem do turno veio do central: a permissão de conversar é conferida de novo quando a espera acaba (ADR 0126).
+    remote: bool,
     /// O turno rodou num processo vivo: o token do MCP é do processo e não cai com o turno.
     keeps_token: bool,
     /// Só uma retomada do plano pode repetir a abertura, antes de qualquer trabalho.
@@ -423,6 +425,7 @@ impl Manager {
             cancel_seen: false,
             unconfirmed: !start.deliveries.is_empty() || !start.notes.is_empty() || !start.watches.is_empty(),
             cli_turn,
+            remote: start.remote,
             keeps_token: false,
             listed: false,
             recoverable: !start.targets.is_empty() || start.recovery.is_some(),
@@ -507,6 +510,14 @@ impl Runner {
                 None => return,
             }
         };
+        // A liberação pode ter saído enquanto ele esperava a vez (ADR 0126). O que a CLI abriu sozinha foi conferido ao abrir.
+        if !self.cli_turn && let Err(e) = off_runtime(|| self.mgr.check_remote_turn(&self.task, self.remote)) {
+            let why = Some(e.to_string());
+            if self.remote && off_runtime(|| self.mgr.requeue_refused(id, &self.turn)) {
+                return self.end_unopened(TaskStatus::Failed, why);
+            }
+            return self.end_waiting(TaskStatus::Failed, why);
+        }
         self.task.failure = None;
         if self.recovering && !matches!(off_runtime(|| self.mgr.worker_context(&self.task)), Ok(Some(_))) {
             return self.end_waiting(TaskStatus::Cancelled, Some("o plano foi pausado ou a atribuição mudou durante a espera".into()));
@@ -1904,7 +1915,8 @@ impl Runner {
     /// aberta elas esperam a decisão; a que pede outra invocação sai no fim do turno, e as de trás não a passam.
     fn pull_now(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec, program: &Path) {
         let id = self.task.id;
-        let Some(queue) = off_runtime(|| self.mgr.get_task(id)).ok().map(|task| task.queue) else { return };
+        // A do central que perdeu a permissão de conversar conta como fora da fila, onde continua.
+        let Some(queue) = off_runtime(|| self.mgr.get_task(id).ok().map(|task| self.mgr.sendable(task).0)) else { return };
         // O usuário tirou da fila uma que já foi escrita: a CLI a esquece, se ainda não a leu.
         for gone in lt.entering.extract_if(.., |e| e.queued().is_some_and(|item| !queue.iter().any(|q| q.id == item.id))) {
             handle.send_control(Control::CancelMessage(gone.uuid.clone()));
@@ -1913,7 +1925,7 @@ impl Runner {
         if lt.ending.is_some() || !lt.asking.is_empty() || !lt.busy() {
             return;
         }
-        let wanted = self.mgr.wants_send_now(id);
+        let wanted = self.mgr.wants_send_now(id).filter(|wanted| queue.iter().any(|q| q.id == *wanted));
         match adapters::live::send_now(spec.agent) {
             SendNow::Steer => {
                 let next = wanted.or_else(|| queue.first().filter(|q| q.enter_turn).map(|q| q.id));
@@ -1970,7 +1982,10 @@ impl Runner {
         let Some(Entering { uuid, what }) = lt.take_entering(uuid) else { return };
         match what {
             Entry::Queued(item) => {
-                off_runtime(|| self.mgr.remove_queued(self.task.id, item.id));
+                off_runtime(|| {
+                    self.mgr.remove_queued(self.task.id, item.id);
+                    self.mgr.answer_entered(self.task.id, &item);
+                });
                 self.user_spoke(&item);
                 if let Some(effort) = &item.effort {
                     self.change_effort(Some(effort.clone()).filter(|e| !e.is_empty()));
@@ -2584,6 +2599,11 @@ impl Runner {
                 author: self.turn.author.clone(), by_tool: false,
             });
         }
+        self.end_unopened(status, summary);
+    }
+
+    /// [`Self::end_waiting`] sem pôr na conversa o pedido do turno, que voltou para a fila.
+    fn end_unopened(&mut self, status: TaskStatus, summary: Option<String>) {
         if status == TaskStatus::Failed {
             self.log_failure(summary.as_deref());
         }
