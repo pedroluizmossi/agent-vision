@@ -35,7 +35,7 @@ import { planOf, visiblePlan } from "@/lib/plan";
 import { ConversationUsage } from "./ConversationUsage";
 import { useFolderGit } from "./DetailSections";
 import { agentDir } from "@/lib/agent-folder";
-import { menuCommand, useChatCommands } from "@/lib/chat-commands";
+import { menuCommand, useChatCommands, useKnownCommands } from "@/lib/chat-commands";
 import { commandsOf, isCommand } from "@/lib/slash-commands";
 import { useUserSettings } from "@/lib/settings-context";
 import { useSlashCommands } from "./SlashCommandPicker";
@@ -197,7 +197,10 @@ export function Composer({
   const [addButton, setAddButton] = useState<HTMLButtonElement | null>(null);
   // Só uma conversa do usuário roda os comandos do agent-vision; os da CLI vêm do último turno.
   const ours = useChatCommands(task.id, !blocked && !task.parent_id).data;
-  const commands = useMemo(() => [...(ours ?? []).map(menuCommand), ...commandsOf(messages)], [ours, messages]);
+  const said = useMemo(() => commandsOf(messages), [messages]);
+  // A conversa que ainda não informou os dela usa os que a CLI disse ter no projeto.
+  const known = useKnownCommands(project?.id, task.agent, !blocked && said.length === 0).data;
+  const commands = useMemo(() => [...(ours ?? []).map(menuCommand), ...(said.length > 0 ? said : known ?? [])], [ours, said, known]);
   const slash = useSlashCommands(task.agent, commands, text, setText, inputRef, addButton);
   // `@bot` (issue #57): a mensagem que começa com a menção vira pedido ao bot, aberto como subtarefa desta conversa.
   const bots = useBots(!blocked).data;

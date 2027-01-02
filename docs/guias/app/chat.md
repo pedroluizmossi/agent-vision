@@ -212,7 +212,8 @@ planejamento ficam nas telas delas. Veja como [transformar a conversa em tarefa]
 
 - **/** no campo vazio (ou **+ → Comandos de barra**) abre os [comandos do agent-vision](#comandos-do-agent-vision), os comandos de barra e as
   skills que a CLI do agent informou na sessão. O escolhido vai no começo da mensagem. Os da CLI, quem os executa é ela: os que só funcionam
-  na TUI ficam de fora, e eles só aparecem depois do primeiro turno. Os que você escolheu por último com aquela CLI vêm no topo, depois os comandos e as
+  na TUI ficam de fora, e os de uma conversa que ainda não informou nenhum são os que a CLI disse ter no projeto, na última conversa que os trouxe. Por isso o menu também abre
+  num chat novo, sem os que só valem com a conversa aberta (`/compact`). Num projeto em que a CLI nunca os informou, ele não aparece. Os que você escolheu por último com aquela CLI vêm no topo, depois os comandos e as
   skills, cada um com a descrição que a CLI dá, em que a busca procura quando nenhum nome casa. O que cada CLI oferece:
   - **Claude Code**: os embutidos, os do projeto e as skills (`/compact`, `/code-review`...).
   - **Codex**: `/compact`, `/review` (as mudanças sem commit, ou o que você escrever depois dele) e as skills.

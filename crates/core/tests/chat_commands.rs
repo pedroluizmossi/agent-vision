@@ -28,10 +28,12 @@ impl Scene {
         std::fs::create_dir_all(dir.path().join("bin")).unwrap();
         let asked = av_fake_cli::sh_path(&dir.path().join("pedidos"));
         let gate = av_fake_cli::sh_path(&dir.path().join("liberar"));
+        let said = av_fake_cli::sh_path(&dir.path().join("comandos"));
         let body = format!(
             r#"input=$(cat | tr -d '"\\' | tr '\n' ' ')
 echo "$input" >> '{asked}'
-echo '{{"type":"system","subtype":"init","session_id":"sessao-falsa","model":"fake"}}'
+commands=$(cat '{said}' 2>/dev/null)
+echo '{{"type":"system","subtype":"init","session_id":"sessao-falsa","model":"fake","slash_commands":['"$commands"']}}'
 say() {{ printf '{{"type":"result","subtype":"success","is_error":false,"result":"%s"}}\n' "$1"; exit 0; }}
 case "$input" in *ESPERE*) while [ ! -f '{gate}' ]; do sleep 0.02; done;; esac
 case "$input" in *GRAVE:*) rest=${{input#*GRAVE:}}; rest=${{rest%% *}}; printf '%s\n' "${{rest#*=}}" > "${{rest%%=*}}";; esac
@@ -102,6 +104,12 @@ say 'feito'"#
     async fn finished(&self, run: Uuid) -> WorkflowRun {
         self.until("o fim da execução", || self.mgr.workflow_run(run).unwrap().run.status.is_finished()).await;
         self.mgr.workflow_run(run).unwrap().run
+    }
+
+    /// Os comandos de barra que a CLI informa nos próximos turnos.
+    fn say_commands(&self, names: &[&str]) {
+        let list: Vec<String> = names.iter().map(|name| format!("\"{name}\"")).collect();
+        std::fs::write(self.dir.path().join("comandos"), list.join(",")).unwrap();
     }
 
     fn asked(&self) -> String {
@@ -376,4 +384,23 @@ async fn o_arroba_le_itens_de_plugin_e_o_pull_request_com_a_descricao() {
     fake.respond("pulls/text", json!({ "title": "PR 7", "body": "Recusa a senha vazia." }));
     let (pull, body) = s.mgr.project_pull_words(s.project, 7).await.unwrap();
     assert_eq!((pull.number, body.as_deref()), (7, Some("Recusa a senha vazia.")));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_projeto_lembra_os_comandos_que_a_cli_disse_por_ultimo() {
+    let s = Scene::new();
+    assert!(s.mgr.known_commands(s.project, AgentKind::ClaudeCode).unwrap().is_empty());
+    let chat = s.chat("oi", false, "read_only").await;
+    assert!(s.mgr.known_commands(s.project, AgentKind::ClaudeCode).unwrap().is_empty(), "esta CLI não disse nenhum");
+    s.say_commands(&["compact", "revisar"]);
+    s.mgr.send_message(chat.id, "de novo".into()).unwrap();
+    s.turn(chat.id, 2).await;
+    let names = |agent| s.mgr.known_commands(s.project, agent).unwrap().into_iter().map(|c| c.name).collect::<Vec<_>>();
+    assert_eq!(names(AgentKind::ClaudeCode), ["compact", "revisar"]);
+    assert!(names(AgentKind::Codex).is_empty(), "cada CLI tem os dela");
+    // Uma conversa mais nova que não disse nada não esconde a lista.
+    s.say_commands(&[]);
+    s.chat("outra", false, "read_only").await;
+    assert_eq!(names(AgentKind::ClaudeCode), ["compact", "revisar"]);
+    assert!(s.mgr.known_commands(Uuid::new_v4(), AgentKind::ClaudeCode).is_err());
 }

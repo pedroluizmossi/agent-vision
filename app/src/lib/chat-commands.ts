@@ -1,7 +1,7 @@
 // Os comandos da conversa que o agent-vision atende (ADR 0125): `/av:fix`, os dos workflows do usuário e os dos plugins. A lista é do
 // daemon, e quem os roda também: a mensagem vai como as outras, e ele a reconhece antes da CLI.
 import { useQuery } from "@tanstack/react-query";
-import { api, type ChatCommand } from "@/api";
+import { api, type AgentKind, type ChatCommand } from "@/api";
 import i18n from "@/lib/i18n";
 import type { MenuCommand } from "@/lib/slash-commands";
 import { WORKFLOWS_KEY } from "@/lib/workflows";
@@ -11,6 +11,16 @@ export const CHAT_COMMANDS_KEY = [...WORKFLOWS_KEY, "chat-commands"] as const;
 
 export const useChatCommands = (task: string, enabled: boolean) =>
   useQuery({ queryKey: [...CHAT_COMMANDS_KEY, task], queryFn: () => api.chatCommands(task), enabled, retry: false, staleTime: 60_000 });
+
+/** Os que a CLI disse ter neste projeto, para o menu antes de a conversa informar os dela. */
+export const useKnownCommands = (projectId: string | undefined, agent: AgentKind, enabled: boolean) =>
+  useQuery({
+    queryKey: ["known-commands", projectId, agent], queryFn: () => api.projectCommands(projectId ?? "", agent), enabled: enabled && !!projectId, retry: false,
+    staleTime: 5 * 60_000,
+  });
+
+/** Sem o que só faz sentido com uma conversa: não há o que compactar antes da primeira mensagem. */
+export const forNewChat = (commands: readonly MenuCommand[]) => commands.filter((command) => !["compact", "context", "clear"].includes(command.name));
 
 const BUILT_IN = ["fix", "optimize", "review"] as const;
 const builtIn = (name: string) => BUILT_IN.find((id) => name === `av:${id}`);

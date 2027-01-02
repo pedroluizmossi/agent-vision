@@ -4,7 +4,7 @@ import { useScope, useEffectiveProjects } from "@/lib/workspaces";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
-import { NetworkIcon, ArrowUpRightIcon } from "lucide-react";
+import { NetworkIcon, ArrowUpRightIcon, SlashIcon } from "lucide-react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { AGENT_LABEL, api, type AgentKind, type AssistantLevel, type Autonomy, type Project, type Task } from "@/api";
@@ -22,9 +22,11 @@ import { useRunAccount, useRunChoice } from "@/lib/run-choice";
 import { useUserSettings } from "@/lib/settings-context";
 import { NO_OPTIONS } from "@/lib/task-chat";
 import { useContextDraft } from "./ContextChips";
+import { forNewChat, useKnownCommands } from "@/lib/chat-commands";
+import { useSlashCommands } from "./SlashCommandPicker";
 import { LineAccount } from "./AccountPicker";
 import { ComposerLine, LineAutonomy, LineSelect } from "./ComposerLine";
-import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys, useOpeningBot } from "./ComposerParts";
+import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TOOL_BUTTON, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys, useOpeningBot } from "./ComposerParts";
 import { FolderNotice } from "./delegate/FolderNotice";
 import { AgentFace } from "./TaskFace";
 import { WorkplaceLine } from "./WorkplaceLine";
@@ -189,7 +191,11 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
   useEffect(() => {
     if (suggested) setPicked(suggested);
   }, [suggested, setPicked]);
-  const mention = useFileMention(project?.id, prompt, setPrompt, undefined, withBots ? bot.bots : undefined, context);
+  // Os comandos da CLI, pelo que ela disse neste projeto. Os do agent-vision pedem uma conversa que já começou.
+  const [slashButton, setSlashButton] = useState<HTMLButtonElement | null>(null);
+  const known = useKnownCommands(project?.id, agent, withBots && !own && (engaged || prominent)).data;
+  const slash = useSlashCommands(agent, useMemo(() => withBots && !own ? forNewChat(known ?? []) : [], [known, withBots, own]), prompt, setPrompt, undefined, slashButton);
+  const mention = useFileMention(project?.id, prompt, setPrompt, slash.ref, withBots ? bot.bots : undefined, context);
   const agentOk = agents.some((a) => a.kind === agent);
   const [opening, setOpening] = useDraftState(scope, "opening", false);
   const canSend = (assistant || !!folder) && agentOk && prompt.trim() !== "" && !context.busy && !submit.isPending && !startRecipe.isPending && !opening && !sending && !draft.uploading;
@@ -335,6 +341,10 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
           <>
             <AttachButton draft={draft} />
             {mention.picker}
+            {slash.show && <Button ref={setSlashButton} type="button" aria-label={t("composer.commands")} title={t("composer.commands")} className={TOOL_BUTTON} onClick={slash.show}>
+              <SlashIcon aria-hidden className="size-4" />
+            </Button>}
+            {slash.picker}
           </>
         }
         end={
@@ -364,6 +374,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
           ref={mention.ref}
           onValueChange={(value) => {
             mention.detect(value);
+            slash.detect(value);
             keys.onChange(value);
           }}
           onBlur={mention.onBlur}

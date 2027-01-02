@@ -2256,6 +2256,9 @@ export const api = {
   /** Arquivos do projeto (relativos à pasta) para referenciar no prompt com `@`. */
   /** `null` fora de um repositório git. */
   projectCommits: (id: string, limit = 30) => request<ProjectCommit[] | null>(`/projects/${id}/commits?limit=${limit}`),
+  /** Os comandos de barra que a CLI disse ter neste projeto, na conversa mais recente que os trouxe. */
+  projectCommands: (projectId: string, agent: AgentKind) =>
+    request<{ commands: CommandDetail[] }>(`/projects/${projectId}/commands?agent=${agent}`).then((reply) => reply.commands),
   /** Os pull requests abertos do repositório do projeto, os mexidos por último primeiro. */
   projectPulls: (projectId: string) => request<{ pulls: ProjectPull[] }>(`/projects/${projectId}/pulls`).then((reply) => reply.pulls),
   projectPull: (projectId: string, number: number) => request<{ pull: ProjectPull }>(`/projects/${projectId}/pulls/${number}`).then((reply) => reply.pull),

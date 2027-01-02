@@ -22,7 +22,7 @@ use super::projects::project_of;
 use super::workflows::{META_RUN, WorkflowOrigin, WorkflowRequest, run_id_of};
 use super::{Manager, ManagerError, Result};
 use crate::chat_commands::{BUILT_IN, ChatCommand, ChatCommandSource, CommandText, MAX_MESSAGES, MAX_OUTPUT, PREFIX, conversation};
-use crate::model::{Autonomy, BusMessage, EventKind, Task, TaskEvent, WorktreeState};
+use crate::model::{AgentKind, Autonomy, BusMessage, CommandDetail, EventKind, ProjectScope, Task, TaskEvent, TaskFilter, WorktreeState};
 use crate::store::off_runtime;
 use crate::turn_notes::NotedCommand;
 use crate::workflows::interp::{Context, Ref};
@@ -30,6 +30,8 @@ use crate::workflows::{self, CommandSpec, Input, StepKind, Workflow, WorkflowRun
 
 /// Respostas de plugin que esperam a próxima mensagem do usuário.
 const MAX_PENDING: usize = 5;
+/// As conversas mais recentes olhadas atrás da lista de comandos da CLI.
+const KNOWN_FROM: usize = 10;
 
 /// O workflow que um comando roda.
 #[derive(Debug, Clone)]
@@ -97,6 +99,21 @@ impl Manager {
             }
         }
         Ok(out)
+    }
+
+    /// Os comandos que a CLI `agent` disse ter neste projeto na conversa mais recente que os trouxe, para o menu antes de ela abrir. Vazio se
+    /// nenhuma das últimas os trouxe: os de outro projeto não valem aqui.
+    pub fn known_commands(&self, project: Uuid, agent: AgentKind) -> Result<Vec<CommandDetail>> {
+        self.project(project)?;
+        let filter = TaskFilter { project: Some(ProjectScope::Project(project)), agent: Some(agent), ..Default::default() };
+        for task in self.list_tasks(KNOWN_FROM, None, &filter)? {
+            let (names, details) = off_runtime(|| self.inner.store.said_commands(task.id))?;
+            if !names.is_empty() {
+                let mut known: HashMap<String, CommandDetail> = details.into_iter().map(|detail| (detail.name.clone(), detail)).collect();
+                return Ok(names.into_iter().map(|name| known.remove(&name).unwrap_or(CommandDetail { name, skill: false, description: None })).collect());
+            }
+        }
+        Ok(Vec::new())
     }
 
     /// Roda o comando `name` (`av:fix`) do app ou da biblioteca na conversa `id`. `chosen`: o acesso que o usuário escolheu junto, no
