@@ -29,6 +29,22 @@ descobrir por que algo não funciona ou pedir que ele cuide de uma tarefa ou con
 - **Respostas pela documentação:** ele procura na documentação da sua versão e termina com links que abrem a tela ou a seção certa.
 - **Toda mudança espera o seu clique:** a conversa aberta por aqui começa no nível [**Perguntar**](#níveis), mesmo que o padrão das
   Configurações seja o total. Você muda o nível na própria conversa.
+- **Trabalhos da conversa:** logo acima do campo, a caixa **Trabalhos desta conversa** mostra o que aquela conversa chamou: as
+  tarefas que ela delegou e as execuções de workflow que pediu. Ela aparece também na conversa de projeto, na tela cheia e no painel
+  de subtarefa, e anda pelos mesmos eventos da conversa. O cartão do Ao vivo fica sem ela.
+
+### Trabalhos da conversa
+
+A linha recolhida diz quantos trabalhos estão em andamento, quantos esperam você e quantos falharam; expandida, mostra cada
+trabalho com o projeto, o estado, o progresso do workflow e o tempo. Um trabalho aberto por vez mostra os passos da tarefa (ou a
+última atividade, quando ela ainda não montou um plano) e os passos da execução. A caixa começa aberta fora do painel estreito e
+longe do plano do agent; abrir a caixa recolhe o plano, e abrir o plano recolhe a caixa, sem mudar a preferência **Plano do agent
+aberto**.
+
+Quando uma confirmação ou uma pergunta de agent espera você, a caixa destaca a pergunta e oferece **Revisar e responder** (ou
+**Abrir para responder**), que abre a execução ou a conversa onde se responde. A resposta não é dada dentro da caixa. Uma falha
+tem o **X** para ser dispensada e também some ao ser aberta pelo atalho, ao ser repetida ou retomada, ou depois de 24 horas. O
+que termina sai da caixa na hora, e o aviso normal de término continua igual.
 
 ### O que você ainda não viu
 
