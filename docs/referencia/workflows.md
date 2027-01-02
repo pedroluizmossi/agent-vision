@@ -177,7 +177,7 @@ Entre `{{ }}`, num texto do passo:
 | `steps.<id>.json.<campo>` | um campo da resposta em JSON |
 | `steps.<id>.outputs.<nome>` | uma saída com tipo; num `reduce`, também `result`; num laço, só `result`, a lista com o resultado de cada item |
 | `item`, `item.<campo>`, `item_index` | o item da vez, num passo com `for_each` (no `when` não: ele é avaliado uma vez, antes do laço) |
-| `git.diff`, `git.diff_stat` | as mudanças sem commit do projeto |
+| `git.diff`, `git.diff_stat` | as mudanças sem commit do projeto; rodando de uma conversa com worktree, tudo o que mudou desde que ela partiu, com os commits |
 | `project.dir`, `run.id` | a pasta do projeto e a execução |
 
 A resposta de um passo entra no pedido do seguinte como dado, entre `<data>` e `</data>`. Os filtros são `basename`,

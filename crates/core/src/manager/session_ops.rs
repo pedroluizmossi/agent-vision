@@ -306,6 +306,9 @@ impl Manager {
         self.session_handle(id).await?;
         let _claim = self.inner.claims.lock(id);
         let mut task = off_runtime(|| self.at_rest(id))?;
+        if files {
+            self.check_not_writing(id)?;
+        }
         if !task.queue.is_empty() {
             return Err(ManagerError::Invalid("há mensagens na fila desta conversa; tire-as antes de voltar".into()));
         }

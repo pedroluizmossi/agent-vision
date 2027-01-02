@@ -4,6 +4,8 @@
 //! - **Só o usuário roda um comando** (a rota confere o token mestre), numa conversa que fala com ele e está parada: quem trabalha
 //!   no comando mexe na mesma pasta que o agent dela.
 //! - **Nunca com mais acesso do que a conversa tem** ([`WorkflowOrigin::Chat`]).
+//! - **Um comando por vez em cada conversa** ([`Manager::check_no_command`]), e nenhuma mensagem abre um turno enquanto um passo com
+//!   acesso total trabalha ([`Manager::command_writing`]): os dois gravariam na mesma pasta. O passo seguinte espera o turno acabar.
 //! - **A execução trabalha onde a conversa trabalha**: numa isolada, na worktree dela ([`WorkflowRequest::base`]).
 //! - **O registro na conversa vem antes de a execução abrir** ([`EventKind::ChatCommand`]): o log é do `Runner` com um turno aberto.
 //!   O id da execução sai do `seq` dele.
@@ -22,7 +24,8 @@ use crate::chat_commands::{BUILT_IN, ChatCommand, ChatCommandSource, CommandText
 use crate::model::{Autonomy, BusMessage, EventKind, Task, TaskEvent, WorktreeState};
 use crate::store::off_runtime;
 use crate::turn_notes::NotedCommand;
-use crate::workflows::{self, CommandSpec, Input, Workflow};
+use crate::workflows::interp::{Context, Ref};
+use crate::workflows::{self, CommandSpec, Input, StepKind, Workflow, WorkflowRunStatus, WorkflowStepStatus};
 
 /// Respostas de plugin que esperam a próxima mensagem do usuário.
 const MAX_PENDING: usize = 5;
@@ -126,14 +129,17 @@ impl Manager {
         if let Some(input) = call.input {
             inputs.insert(input, text.to_owned());
         }
-        if let Some(input) = call.conversation {
-            inputs.insert(input, self.said_lately(&task)?);
+        if let Some(input) = &call.conversation {
+            inputs.insert(input.clone(), self.said_lately(&task)?);
         }
         let origin = WorkflowOrigin::Chat(id, self.command_access(&task, chosen).min(call.ceiling));
-        let mut request = WorkflowRequest { source: call.source, ..WorkflowRequest::new(project, call.name, inputs, origin) };
+        let mut request = WorkflowRequest { source: call.source, conversation: call.conversation, ..WorkflowRequest::new(project, call.name, inputs, origin) };
         request.base = task.worktree.as_ref().map(|_| id);
         // Antes de gravar na conversa: um comando recusado não deixa rastro.
+        let _turn = self.command_turn(id);
+        self.check_no_command(id)?;
         let title = self.check_run(&request)?;
+        self.check_changes(&task, &request)?;
         let (seq, run) = self.log_command(id, |seq| {
             let run = run_id_of(&command_ref(id, seq));
             (EventKind::ChatCommand { command: name.to_owned(), text: text.to_owned(), title, run: Some(run), output: None, failed: false }, run)
@@ -147,6 +153,61 @@ impl Manager {
             tracing::info!(task = %id, run = %run.id, "o fim do comando não volta ao agent: {e}");
         }
         self.get_task(id)
+    }
+
+    /// A vez de abrir uma execução na pasta da conversa: dois pedidos juntos não passam os dois pela conferência.
+    pub(super) fn command_turn(&self, id: Uuid) -> impl Drop + use<'_> {
+        self.inner.claims.lock(run_id_of(&format!("chat-command:{id}")))
+    }
+
+    /// Recusa outra execução na conversa enquanto uma está aberta.
+    pub(super) fn check_no_command(&self, id: Uuid) -> Result<()> {
+        match off_runtime(|| self.inner.store.open_runs_of(id))?.first() {
+            None => Ok(()),
+            Some(run) if run.status == WorkflowRunStatus::WaitingHuman => {
+                Err(ManagerError::Conflict(format!("`{}` espera a sua resposta nesta conversa: responda ou cancele a execução antes de rodar outra", run.label())))
+            }
+            Some(run) => Err(ManagerError::Conflict(format!("`{}` ainda roda nesta conversa: espere ou cancele a execução antes de rodar outra", run.label()))),
+        }
+    }
+
+    /// O nome do comando que está mudando a pasta da conversa agora. Um passo só de leitura não conta.
+    pub(super) fn command_writing(&self, id: Uuid) -> Result<Option<String>> {
+        for run in off_runtime(|| self.inner.store.open_runs_of(id))? {
+            let steps = off_runtime(|| self.inner.store.workflow_steps(run.id))?;
+            for step in steps.iter().filter(|step| step.status == WorkflowStepStatus::Running) {
+                let writes = match step.task {
+                    Some(task) => self.get_task(task).is_ok_and(|task| task.spec.autonomy == Autonomy::Full),
+                    None => is_command_step(&run.source, &step.step),
+                };
+                if writes {
+                    return Ok(Some(run.label().to_owned()));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// [`Manager::command_writing`] como recusa.
+    pub(super) fn check_not_writing(&self, id: Uuid) -> Result<()> {
+        match self.command_writing(id)? {
+            None => Ok(()),
+            Some(name) => Err(ManagerError::Conflict(format!("`{name}` está mudando os arquivos desta conversa: espere o passo acabar ou cancele a execução"))),
+        }
+    }
+
+    /// Um comando do app que trabalha sobre o diff não gasta um agent sem nenhum.
+    fn check_changes(&self, task: &Task, request: &WorkflowRequest) -> Result<()> {
+        if !request.source.as_ref().is_some_and(|source| source.contains("{{ git.diff }}")) {
+            return Ok(());
+        }
+        let mut ctx = Context::new("", task.run_dir());
+        ctx.worktree = task.worktree.clone();
+        let diff = ctx.value(&Ref::GitDiff).map_err(invalid)?;
+        if diff.as_str().is_none_or(|diff| diff.trim().is_empty()) {
+            return Err(invalid("não há mudanças nesta conversa para o comando olhar"));
+        }
+        Ok(())
     }
 
     /// A conversa `id`, se ela pode rodar um comando agora.
@@ -212,6 +273,12 @@ impl Manager {
             _ => None,
         }).collect::<Vec<_>>().into_iter()))
     }
+}
+
+/// O passo `key` roda um programa na pasta (`type: command`).
+fn is_command_step(source: &str, key: &str) -> bool {
+    let id = key.split('[').next().unwrap_or_default();
+    workflows::parse(source).ok().and_then(|w| Some(matches!(w.step(id)?.kind, StepKind::Command(_)))).unwrap_or(false)
 }
 
 fn command_ref(task: Uuid, seq: u64) -> String {

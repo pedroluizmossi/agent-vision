@@ -19,7 +19,7 @@ const builtIn = (name: string) => BUILT_IN.find((id) => name === `av:${id}`);
 export function commandTitle(name: string, title: string): string {
   const id = builtIn(name);
   // Um workflow do usuário pode tomar o lugar do que vem com o app, com outro título.
-  return id && title === i18n.t(`chatCommand.${id}.title`, { lng: "pt" }) ? i18n.t(`chatCommand.${id}.title`) : title;
+  return id && title === i18n.t(`chatCommand.${id}.title`, { lng: "pt-BR" }) ? i18n.t(`chatCommand.${id}.title`) : title;
 }
 
 /** O comando como o menu o mostra: com um problema, é ele que aparece no lugar da descrição. */

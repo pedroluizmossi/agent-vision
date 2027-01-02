@@ -82,7 +82,7 @@ mestre).
 | `events:read` | Seguir as mudanças | `GET /api/changes`, `GET /api/ws` (WebSocket do barramento), `GET /api/jobs` e `/api/jobs/{id}` (só os jobs dos escopos que o token tem) |
 | `work_items:read` | Ler work items | `GET /api/projects/{id}/integrations`, `/work-items`, `/work-items/{item}`, `/work-items/{item}/states`, `/work-item-columns`, `GET /api/work-watch` e o aviso `work_watch_changed` do WebSocket |
 | `work_items:write` | Comentar na origem e mudar o estado | `POST /api/tasks/{id}/source/comment`, `/api/projects/{id}/work-items/{item}/state`, `POST /api/work-watch/seen` |
-| `workflows:read` | Ler os workflows e as execuções | `GET /api/workflows`, `/api/workflows/{name}`, `/api/workflow-templates`, `/api/workflow-runs`, `/api/workflow-runs/{id}`, `POST /api/workflow-check` e os avisos `workflows_changed` e `workflow_run_changed` do WebSocket |
+| `workflows:read` | Ler os workflows e as execuções | `GET /api/workflows`, `/api/workflows/{name}`, `/api/workflow-templates`, `/api/workflow-runs`, `/api/workflow-runs/{id}`, `POST /api/workflow-check` e os avisos `workflows_changed` e `workflow_run_changed` do WebSocket. O trecho de conversa que um comando leva não vai nas entradas |
 | `workflows:run` | Rodar workflows (executa código: cada passo roda com o acesso que o workflow pede) | `POST /api/workflows/{name}/run`, `/api/workflow-runs/{id}/cancel`, `/resume` |
 | `changes:read` | O diff do que uma tarefa mudou, com o conteúdo das linhas | `GET /api/tasks/{id}/patch`, `/api/tasks/{id}/review` |
 | `pulls:read` | Pull requests e CI, pelo login do usuário no serviço | `GET /api/tasks/{id}/pull`, `/api/projects/{id}/pulls`, `/api/projects/{id}/pulls/{number}` |

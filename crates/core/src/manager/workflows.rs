@@ -247,11 +247,13 @@ pub struct WorkflowRequest {
     pub source: Option<String>,
     /// A tarefa em cuja worktree a execução trabalha ([`WorkflowRun::base`]).
     pub base: Option<Uuid>,
+    /// A entrada com o fim da conversa ([`WorkflowRun::conversation_input`]).
+    pub conversation: Option<String>,
 }
 
 impl WorkflowRequest {
     pub fn new(project: Uuid, name: impl Into<String>, inputs: HashMap<String, String>, origin: WorkflowOrigin) -> Self {
-        WorkflowRequest { project, name: name.into(), inputs, origin, attachments: Vec::new(), client_ref: None, source: None, base: None }
+        WorkflowRequest { project, name: name.into(), inputs, origin, attachments: Vec::new(), client_ref: None, source: None, base: None, conversation: None }
     }
 }
 
@@ -775,7 +777,13 @@ impl Manager {
             // Uma execução nova roda o texto guardado na anterior.
             source: None,
             base: previous.run.base,
+            conversation: previous.run.conversation_input.clone(),
         };
+        // A retomada volta à worktree da conversa: a mesma vez de um comando.
+        let _turn = request.base.map(|id| self.command_turn(id));
+        if let Some(id) = request.base {
+            self.check_no_command(id)?;
+        }
         self.start_run(request, Some(&previous))
     }
 
@@ -874,6 +882,7 @@ impl Manager {
         run.origin = Some(request.origin.recorded());
         run.origin_id = request.origin.asker();
         run.base = request.base;
+        run.conversation_input = request.conversation.clone();
         let base = self.run_base(run.base).map_err(ManagerError::Conflict)?;
         run.id = id.unwrap_or(run.id);
         self.check_pending_attachments(&request.attachments)?;
@@ -933,7 +942,7 @@ impl Manager {
         Ok(off_runtime(|| self.inner.store.workflow_runs(filter))?)
     }
 
-    /// As execuções do filtro com o andamento dos passos de cada uma, sem o YAML (a lista do app).
+    /// As execuções do filtro com o andamento dos passos de cada uma, sem o YAML nem o trecho da conversa (a lista do app).
     pub fn workflow_run_items(&self, filter: &WorkflowRunFilter) -> Result<Vec<workflows::WorkflowRunItem>> {
         let store = &self.inner.store;
         let runs = off_runtime(|| store.workflow_runs(filter))?;
@@ -944,7 +953,7 @@ impl Manager {
             .map(|mut run| {
                 let progress = progress.remove(&run.id).unwrap_or_default();
                 run.source.clear();
-                workflows::WorkflowRunItem { run, progress }
+                workflows::WorkflowRunItem { run: run.without_conversation(), progress }
             })
             .collect())
     }
@@ -2059,6 +2068,7 @@ impl Manager {
     /// falha e, com `defaults`, as saídas fixas).
     fn context(&self, active: &Active, run: &WorkflowRun, rows: &HashMap<String, WorkflowStepRun>) -> Context {
         let mut ctx = Context::new(run.id.to_string(), active.dir());
+        ctx.worktree = active.worktree().cloned();
         ctx.inputs = run.inputs.clone().into_iter().collect();
         let bools = active.workflow.inputs.iter().filter(|i| i.kind == workflows::InputKind::Bool);
         ctx.bools = bools.map(|i| i.id.clone()).collect();

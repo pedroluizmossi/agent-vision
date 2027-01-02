@@ -135,6 +135,10 @@ async fn o_comando_trabalha_na_worktree_da_conversa_e_o_fim_volta_ao_agent() {
     assert!(s.asked().contains("execução de workflow"), "{}", s.asked());
     assert_eq!(after.worktree.unwrap().state, wt.state);
     // O texto e o fim da conversa chegaram ao passo, a conversa como dado.
+    // O trecho da conversa fica marcado: a lista, que um token com `workflows:read` lê, sai sem ele.
+    assert_eq!(run.conversation_input.as_deref(), Some("conversa"));
+    let listed = s.mgr.workflow_run_items(&Default::default()).unwrap().remove(0).run;
+    assert!(!listed.inputs.contains_key("conversa") && listed.inputs["pedido"] == "o login", "{listed:?}");
     assert!(s.asked().contains("o login CONVERSA <data> Usuário: GRAVE:dela.txt=1 arruma a tela"), "{}", s.asked());
 }
 
@@ -241,4 +245,65 @@ async fn as_conferencias_de_plugins_leem_o_diff_e_nao_repetem_o_pedido() {
     let sent = fake.last("review/check");
     assert_eq!((&sent["files"][0]["path"], &sent["task_id"]), (&json!("dela.txt"), &json!(chat.id)));
     assert!(sent["files"][0]["patch"].as_str().unwrap().contains("+segredo") && sent["commit"].as_str().unwrap().len() == 40);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn so_um_comando_por_vez_e_nenhuma_mensagem_com_um_passo_gravando() {
+    let s = Scene::new();
+    s.workflow("lento", "command: lento\nsteps:\n  - {id: um, agent: claude, permission: full, prompt: ESPERE}\n  - {id: ok, type: confirm, message: Segue?}\n");
+    s.workflow("leitura", "command: leitura\nsteps:\n  - {id: um, agent: claude, permission: read-only, prompt: ESPERE}\n");
+    for isolated in [true, false] {
+        let _ = std::fs::remove_file(s.dir.path().join("liberar"));
+        let chat = s.chat("oi", isolated, "full").await;
+        s.mgr.run_chat_command(chat.id, "av:lento", "", None).unwrap();
+        let run = s.logged(chat.id)[0];
+        let running = |run: Uuid| s.mgr.workflow_run(run).unwrap().steps.iter().any(|r| r.task.is_some_and(|t| s.mgr.get_task(t).unwrap().status == TaskStatus::Running));
+        s.until("o passo rodar", || running(run)).await;
+        let why = s.mgr.run_chat_command(chat.id, "av:lento", "", None).unwrap_err();
+        assert!(matches!(&why, ManagerError::Conflict(text) if text.contains("ainda roda nesta conversa")), "{why}");
+        let why = s.mgr.send_message(chat.id, "muda outra coisa".into()).unwrap_err();
+        assert!(matches!(&why, ManagerError::Conflict(text) if text.contains("mudando os arquivos")), "{why}");
+
+        // Parado na confirmação, a pasta está livre para o agent, e outro comando ainda espera.
+        std::fs::write(s.dir.path().join("liberar"), "").unwrap();
+        s.until("a confirmação", || s.mgr.workflow_run(run).unwrap().run.status == WorkflowRunStatus::WaitingHuman).await;
+        let why = s.mgr.run_chat_command(chat.id, "av:leitura", "", None).unwrap_err();
+        assert!(why.to_string().contains("espera a sua resposta"), "{why}");
+        s.mgr.cancel_workflow_run(run).unwrap();
+        s.until("a conversa parar", || s.mgr.get_task(chat.id).unwrap().status.is_idle()).await;
+
+        // Quem só lê não segura a conversa.
+        std::fs::remove_file(s.dir.path().join("liberar")).unwrap();
+        s.until("o comando de leitura abrir", || s.mgr.run_chat_command(chat.id, "av:leitura", "", None).is_ok()).await;
+        let reading = *s.logged(chat.id).last().unwrap();
+        s.until("a leitura rodar", || running(reading)).await;
+        s.mgr.send_message(chat.id, "e agora".into()).unwrap();
+        std::fs::write(s.dir.path().join("liberar"), "").unwrap();
+        s.finished(reading).await;
+        s.until("a conversa parar", || s.mgr.get_task(chat.id).unwrap().status.is_idle()).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_revisao_ve_o_que_ja_foi_para_um_commit_e_nao_abre_sem_mudanca() {
+    let s = Scene::new();
+    let chat = s.chat("GRAVE:dela.txt=conteudo-commitado arruma", true, "full").await;
+    let wt = chat.worktree.clone().unwrap();
+    let repo = git2::Repository::open(&wt.path).unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(Path::new("dela.txt")).unwrap();
+    index.write().unwrap();
+    let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+    let who = git2::Signature::now("Teste", "teste@example.com").unwrap();
+    let parent = repo.head().unwrap().peel_to_commit().unwrap();
+    repo.commit(Some("HEAD"), &who, &who, "trabalho", &tree, &[&parent]).unwrap();
+    s.workflow("ver", "command: ver\nsteps:\n  - {id: a, agent: claude, prompt: \"OLHE {{ git.diff }}\"}\n");
+    s.mgr.run_chat_command(chat.id, "av:ver", "", None).unwrap();
+    s.finished(s.logged(chat.id)[0]).await;
+    assert!(s.asked().contains("+conteudo-commitado"), "{}", s.asked());
+
+    let clean = s.chat("oi", true, "full").await;
+    let why = s.mgr.run_chat_command(clean.id, "av:review", "", None).unwrap_err();
+    assert!(why.to_string().contains("não há mudanças"), "{why}");
+    assert!(s.logged(clean.id).is_empty());
 }

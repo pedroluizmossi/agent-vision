@@ -54,6 +54,11 @@ fn origin(caller: &Caller) -> WorkflowOrigin {
     }
 }
 
+/// A execução como quem chama pode vê-la: o trecho da conversa que um comando leva (ADR 0125) é só do mestre.
+fn shown(caller: &Caller, run: WorkflowRun) -> WorkflowRun {
+    if caller.is_master() { run } else { run.without_conversation() }
+}
+
 /// O texto de um workflow com os problemas dele. `hash` volta em `base` ao gravar.
 #[derive(Serialize)]
 struct WorkflowText {
@@ -193,18 +198,20 @@ async fn runs(State(s): State<AppState>, Query(q): Query<RunsQuery>) -> ApiResul
     Ok(Json(blocking(&s.manager, move |m| m.workflow_run_items(&filter)).await?))
 }
 
-async fn run_detail(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Json<WorkflowRunDetail>> {
-    Ok(Json(blocking(&s.manager, move |m| m.workflow_run_report(id)).await?))
+async fn run_detail(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>) -> ApiResult<Json<WorkflowRunDetail>> {
+    let detail = blocking(&s.manager, move |m| m.workflow_run_report(id)).await?;
+    Ok(Json(WorkflowRunDetail { run: shown(&caller, detail.run), ..detail }))
 }
 
-async fn cancel(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Json<WorkflowRun>> {
-    Ok(Json(blocking(&s.manager, move |m| m.cancel_workflow_run(id)).await?))
+async fn cancel(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>) -> ApiResult<Json<WorkflowRun>> {
+    Ok(Json(shown(&caller, blocking(&s.manager, move |m| m.cancel_workflow_run(id)).await?)))
 }
 
 /// Uma execução nova, que reaproveita os passos que terminaram bem.
 async fn resume(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>) -> ApiResult<(StatusCode, Json<WorkflowRun>)> {
     let origin = origin(&caller);
-    Ok((StatusCode::CREATED, Json(blocking(&s.manager, move |m| m.resume_workflow_run(id, origin)).await?)))
+    let run = blocking(&s.manager, move |m| m.resume_workflow_run(id, origin)).await?;
+    Ok((StatusCode::CREATED, Json(shown(&caller, run))))
 }
 
 #[derive(Deserialize)]

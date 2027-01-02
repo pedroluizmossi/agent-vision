@@ -7,7 +7,7 @@ import { api, type ChatCommand, type TaskEvent, type WorkflowRunDetail } from "@
 import { useSlashCommands } from "@/components/SlashCommandPicker";
 import { Transcript } from "@/components/Transcript";
 import { ReviewChecks } from "@/components/ReviewChecks";
-import { menuCommand } from "@/lib/chat-commands";
+import { commandTitle, menuCommand } from "@/lib/chat-commands";
 import { queryClient } from "@/lib/daemon/cache";
 import i18n from "@/lib/i18n";
 import { groupCommands } from "@/lib/slash-commands";
@@ -85,6 +85,11 @@ test("o comando aparece depois da última mensagem, com a execução ao vivo e a
   expect(within(fix).getByRole("link", { name: "Responder" }).getAttribute("href")).toContain("r1");
   // O texto de um plugin não é formatado como o do agent.
   expect(within(screen.getByRole("region", { name: "Comando /jira:sync" })).getByText("**3** itens")).toBeTruthy();
+});
+
+test("o título de um comando do app sai no idioma do app, e o de um workflow do usuário fica como ele escreveu", async () => {
+  await i18n.changeLanguage("en");
+  expect([commandTitle("av:fix", "Corrigir"), commandTitle("av:fix", "O meu")]).toEqual(["Fix", "O meu"]);
 });
 
 test("o fim da conversa que o comando leva não passa pelo pedido na lateral", () => {

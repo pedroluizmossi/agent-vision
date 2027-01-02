@@ -69,15 +69,19 @@ impl Folder {
 
 /// A worktree da conversa em que a execução trabalha.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct Base {
+pub(in crate::manager) struct Base {
     owner: Uuid,
-    pub(super) dir: String,
+    pub(in crate::manager) worktree: TaskWorktree,
 }
 
 impl Active {
+    pub(super) fn worktree(&self) -> Option<&TaskWorktree> {
+        self.base.as_ref().map(|base| &base.worktree)
+    }
+
     /// A pasta em que a execução trabalha: a worktree da conversa ou a do projeto.
     pub(super) fn dir(&self) -> &str {
-        self.base.as_ref().map_or(&self.project.path, |base| &base.dir)
+        self.base.as_ref().map_or(&self.project.path, |base| &base.worktree.dir)
     }
 
     fn is_base(&self, owner: &Uuid) -> bool {
@@ -204,10 +208,10 @@ impl Manager {
     }
 
     /// A worktree da conversa `owner`, para a execução trabalhar nela. `Err`: ela foi encerrada.
-    pub(super) fn run_base(&self, owner: Option<Uuid>) -> std::result::Result<Option<Base>, String> {
+    pub(in crate::manager) fn run_base(&self, owner: Option<Uuid>) -> std::result::Result<Option<Base>, String> {
         let Some(owner) = owner else { return Ok(None) };
         match self.worktree_left(owner)? {
-            Some(wt) if wt.state == WorktreeState::Active => Ok(Some(Base { owner, dir: wt.dir })),
+            Some(wt) if wt.state == WorktreeState::Active => Ok(Some(Base { owner, worktree: wt })),
             _ => Err("a worktree da conversa que pediu a execução foi encerrada".into()),
         }
     }
@@ -216,9 +220,9 @@ impl Manager {
     pub(super) fn on_base(&self, active: &Active, folder: Folder) -> std::result::Result<Folder, String> {
         let owner = active.base.as_ref().map(|base| base.owner);
         // Ela pode ter sido mesclada entre dois passos: nunca cai na pasta do projeto no lugar dela.
-        let Some(Base { owner, dir }) = self.run_base(owner)? else { return Ok(folder) };
+        let Some(Base { owner, worktree }) = self.run_base(owner)? else { return Ok(folder) };
         Ok(match folder {
-            Folder::Project => Folder::Open { owner, dir, carry: Vec::new() },
+            Folder::Project => Folder::Open { owner, dir: worktree.dir, carry: Vec::new() },
             Folder::New { mut carry } => {
                 if !carry.contains(&owner) {
                     carry.insert(0, owner);

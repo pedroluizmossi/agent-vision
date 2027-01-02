@@ -242,14 +242,15 @@ vazia`:
 | --- | --- |
 | `/av:fix` | Um agent reproduz o erro, corrige e testa. Outro revisa, e os problemas voltam a quem corrigiu. Sem texto, trata do último problema da conversa. |
 | `/av:optimize` | Um agent mede e propõe. Você confirma, outro aplica e mede de novo. Sem ganho, ele desfaz o que mudou. |
-| `/av:review` | Dois modelos revisam as mudanças sem ver um ao outro, e um terceiro confere e junta os problemas. Não muda nada. |
+| `/av:review` | Dois modelos revisam as mudanças sem ver um ao outro, e um terceiro confere e junta os problemas. Não muda nada, e não abre sem mudanças para olhar. |
 
 - **Onde aparece:** um cartão na conversa mostra o estado e os passos, com **Abrir execução** e, numa confirmação, **Responder**. No fim, o
   agent da conversa recebe o resultado e continua dali.
 - **Onde trabalha:** na mesma pasta da conversa. Numa conversa isolada, é a worktree dela.
 - **Com que acesso:** até o da conversa. O `/av:fix` e o `/av:optimize` pedem **Total**. Se ela é **Somente leitura**, o comando é recusado, a não ser
   que você escolha **Total** para essa mensagem.
-- **Quando:** com o agent parado, numa conversa que já começou. Só você roda um comando: um agent não consegue.
+- **Quando:** com o agent parado, numa conversa que já começou, um comando por vez. Enquanto um passo com acesso total trabalha, a conversa não
+  aceita mensagem: os dois mexeriam nos mesmos arquivos. Só você roda um comando: um agent não consegue.
 - **Anexos** não vão com o comando.
 
 Para mudar o que um deles faz, ou criar o seu, dê a um workflow o [campo `command`](../../referencia/workflows.md#comando-da-conversa). Os plugins

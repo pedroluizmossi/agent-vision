@@ -21,7 +21,7 @@ steps:
       O que olhar com mais atenção (pode estar vazio):
       {{ inputs.foco }}
 
-      As mudanças sem commit:
+      As mudanças (numa worktree, tudo desde que ela partiu; fora dela, o que está sem commit):
       {{ git.diff }}
   - id: segunda
     name: Segunda revisão
@@ -37,7 +37,7 @@ steps:
       O que olhar com mais atenção (pode estar vazio):
       {{ inputs.foco }}
 
-      As mudanças sem commit:
+      As mudanças (numa worktree, tudo desde que ela partiu; fora dela, o que está sem commit):
       {{ git.diff }}
   - id: juntar
     name: Conferir e juntar

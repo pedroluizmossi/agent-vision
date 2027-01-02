@@ -559,6 +559,8 @@ async fn comando_da_conversa_e_so_do_mestre_e_nao_chega_a_cli() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("projeto");
     std::fs::create_dir_all(&folder).unwrap();
+    git2::Repository::init(&folder).unwrap();
+    std::fs::write(folder.join("novo.txt"), "mudança").unwrap();
     let cli = av_fake_cli::sh(&dir.path().join("claude"), "read prompt\necho '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}'");
     let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(av_core::AgentKind::ClaudeCode, cli)].into()).unwrap();
     manager.set_workflows_dir(dir.path().join("workflows"));
@@ -595,4 +597,21 @@ async fn comando_da_conversa_e_so_do_mestre_e_nao_chega_a_cli() {
     assert_eq!(status, StatusCode::ACCEPTED, "{body}");
     let logged = manager.events(id, None).unwrap().into_iter().find_map(|e| match e.kind { av_core::EventKind::ChatCommand { command, text, run, .. } => Some((command, text, run.is_some())), _ => None });
     assert_eq!(logged, Some(("av:review".into(), "o cache".into(), true)));
+
+    // Quem lê workflows não lê a conversa: o trecho que o comando levou só sai para o mestre.
+    let source = "version: 3\nname: leva\ncommand: {name: leva, conversation: fala}\ninputs: [{id: fala, type: text, default: \"\"}]\nsteps:\n  - {id: ok, type: confirm, message: Segue?}\n";
+    manager.create_workflow("leva", source).unwrap();
+    for _ in 0..500 {
+        if call(&app, Method::POST, &uri, Some(json!({ "text": "/av:leva" }))).await.0 == StatusCode::ACCEPTED {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let (_, reader) = scoped_token(&app, &["workflows:read"]).await;
+    let (_, runs) = call_with(&app, Method::GET, "/api/workflow-runs", None, Some(&reader)).await;
+    let run = runs.as_array().unwrap().iter().find(|run| run["workflow"] == "leva").unwrap_or_else(|| panic!("{runs}"));
+    let detail = format!("/api/workflow-runs/{}", run["id"].as_str().unwrap());
+    let (_, seen) = call_with(&app, Method::GET, &detail, None, Some(&reader)).await;
+    assert!(run["inputs"].get("fala").is_none() && seen["run"]["inputs"].get("fala").is_none(), "{seen}");
+    assert!(call(&app, Method::GET, &detail, None).await.1["run"]["inputs"]["fala"].as_str().unwrap().contains("Usuário: oi"));
 }

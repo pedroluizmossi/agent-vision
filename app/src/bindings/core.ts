@@ -5907,6 +5907,10 @@ origin_id?: string,
  */
 base?: string, 
 /**
+ * A entrada que leva o fim da conversa de onde o comando veio. Só quem lê a conversa a vê ([`WorkflowRun::without_conversation`]).
+ */
+conversation_input?: string, 
+/**
  * Os arquivos do pedido, na pasta de anexos da execução. Vão com o pedido de cada passo de agent.
  */
 attachments?: Array<Attachment>, };
@@ -5982,6 +5986,10 @@ origin_id?: string,
  * A tarefa em cuja worktree a execução trabalha, no lugar da pasta do projeto: a conversa isolada que a pediu.
  */
 base?: string, 
+/**
+ * A entrada que leva o fim da conversa de onde o comando veio. Só quem lê a conversa a vê ([`WorkflowRun::without_conversation`]).
+ */
+conversation_input?: string, 
 /**
  * Os arquivos do pedido, na pasta de anexos da execução. Vão com o pedido de cada passo de agent.
  */
