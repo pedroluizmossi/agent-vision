@@ -52,4 +52,4 @@ de um computador ao outro sem publicar um pull request no meio, e um passo não 
 - As dependências instaladas e os arquivos ignorados pelo git não viajam: a máquina prepara a worktree com a configuração dela.
 - Submódulos e Git LFS não são levados: vai só a referência que está no commit.
 - Skills e anexos do pedido não vão com o passo remoto.
-- A escolha da máquina é do usuário. A automática fica para a fase 4 (#405).
+- A escolha da máquina é do usuário. Não há escolha automática, nem está prevista.
