@@ -1,6 +1,6 @@
 import i18next from "i18next";
 import type { Task } from "@/api";
-import { splitContext } from "./context-data";
+import { splitAppText } from "./app-text";
 import { splitScreen } from "./screen-line";
 import { itemNumber } from "./work-item-sources";
 
@@ -32,5 +32,5 @@ export function taskName(task: Named): string {
 
 /** O nome onde cabem algumas linhas: sem nome próprio, o pedido inteiro. */
 export function taskHeading(task: Named): string {
-  return ownTitle(task) || itemTitle(task) || splitContext(splitScreen(task.prompt).text).text;
+  return ownTitle(task) || itemTitle(task) || splitAppText(splitScreen(task.prompt).text).text;
 }

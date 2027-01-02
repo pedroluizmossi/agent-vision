@@ -1,7 +1,8 @@
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import type { UIMessage } from "@tanstack/ai";
 import { api, type TaskCommand } from "@/api";
-import { readReference, splitContext } from "./context-data";
+import { splitAppText } from "./app-text";
+import { readReference } from "./context-data";
 import { splitScreen } from "./screen-line";
 
 /** O resultado de um comando como foi ao agent (`crates/daemon/src/terminal/report.rs`). */
@@ -52,7 +53,7 @@ export function splitCommandResults(message: string): { text: string; results: C
 /** O pedido numa linha de lista, num resumo ou numa prévia: o que o usuário escreveu ou, sem texto, os comandos e as referências. */
 export function requestSummary(message: string): string {
   const { text: whole, results } = splitCommandResults(message);
-  const { text, references } = splitContext(splitScreen(whole).text);
+  const { text, references } = splitAppText(splitScreen(whole).text);
   return text.trim() ? text : [...results.map((r) => r.command.trim()), ...references.map((r) => readReference(r).label || "Git")].join(", ");
 }
 

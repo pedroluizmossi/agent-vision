@@ -151,6 +151,15 @@ Ao enviar, o app consulta o daemon de novo e inclui o contexto na mensagem que o
 no histórico. Na conversa, cada referência fica numa linha embaixo da mensagem; clique nela para ler o que o agent recebeu. Se a consulta falhar, confira as referências e tente de novo. Para uma mensagem na fila, vale
 o contexto do momento em que ela entrou na fila.
 
+### O que não foi você que escreveu
+
+O agent recebe textos que o app, o daemon ou outro agent escreveram. A conversa os separa dos seus:
+
+- **O pedido de uma subtarefa** aparece como mensagem de quem a delegou, com o começo à vista. **Ver tudo** abre o resto, e o nome leva à conversa de origem.
+- **O pedido de um passo de workflow** fica numa linha fechada, com o workflow e o passo. Dentro dela, os dados que entraram no pedido ficam à parte.
+- **As regras de Planejar com agents**, com o perfil, e **a conversa que vai com o pedido a um bot** ficam fechadas embaixo da sua mensagem.
+- **Os avisos do agent-vision**, como a retomada depois de reiniciar ou quando o limite do plano renova, viram uma linha. Clique para ler o texto inteiro.
+
 ## Painéis na resposta
 
 O agent pode montar tabelas, gráficos e formulários dentro da resposta. É experimental e vem ligado:

@@ -1,13 +1,22 @@
 // Os textos que o daemon escreve no lugar do usuário (`assistant::outcome_message` e `manager/questions.rs`).
 
-export type DaemonNote = "approved" | "approvedFailed" | "denied" | "expired" | "answer" | "ignored";
+export type DaemonNote = "approved" | "approvedFailed" | "denied" | "expired" | "answer" | "ignored" | "resumed" | "notice";
 
+// A ordem importa: as duas últimas pegam qualquer outro aviso, para uma frase nova do daemon não aparecer como do usuário (o core
+// segue a mesma regra, em `comms::by_daemon`).
 const NOTES: readonly [DaemonNote, RegExp][] = [
   ["approved", /^\[agent-vision\] O usuário aprovou: (.+?)\.?(?:\n|$)/],
   ["approvedFailed", /^\[agent-vision\] O usuário aprovou, mas a execução falhou: (.+?)\.?(?:\n|$)/],
   ["denied", /^\[agent-vision\] O usuário recusou: (.+?)\.(?: Não tente de novo sem ele pedir\.)?(?:\n|$)/],
   ["ignored", /^\[agent-vision\] O usuário ignorou a pergunta #\d+: (.+?)(?:\n|$)/],
   ["expired", /^\[agent-vision\] O pedido (?:venceu sem resposta do usuário|deixou de valer): (.+?)\.?(?:\n|$)/],
+  ["approved", /^\[agent-vision\] O usuário aprovou (o plano desta conversa)\./],
+  // `RESUME_MESSAGE`, `LIMIT_MESSAGE` e `resume.message`, do botão do app: a mensagem inteira.
+  ["resumed", /^(A execução anterior foi interrompida) \(o orquestrador reiniciou\)\. Continue de onde parou\.$/],
+  ["resumed", /^(The previous run was interrupted) \(the orchestrator restarted\)\. Continue from where you stopped\.$/],
+  ["resumed", /^\[agent-vision\] (O limite de uso do plano renovou)\. Continue de onde parou\.$/],
+  ["notice", /^\[Aviso do agent-vision, não é uma mensagem do usuário\]\s*(.+?)(?:\.\s|\.?\n|\.?$)/],
+  ["notice", /^\[agent-vision\] (.+?)(?:\.\s|\.?\n|\.?$)/],
 ];
 
 const ANSWER = /^Resposta à pergunta #\d+ \("/;

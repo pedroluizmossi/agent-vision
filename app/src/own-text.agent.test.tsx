@@ -82,6 +82,48 @@ test("a issue citada sai do balão e vira uma linha que abre o que o agent receb
   expect(sent.getByRole("button", { name: "Abrir no serviço" })).toBeTruthy();
 });
 
+test("o pedido de uma subtarefa aparece como do agent que a delegou, com o começo e o resto a um clique", async () => {
+  const prompt = `Revise o PR.\n${"Leia o diff inteiro. ".repeat(60)}`;
+  setup([user(1, prompt), user(2, "falta muito?")], { ...chat, prompt, parent_id: other.id });
+  const asked = within(await screen.findByRole("group", { name: "Mensagem de Codex" }));
+  expect(asked.getByRole("link", { name: "Codex" }).getAttribute("href")).toContain(`/tasks/${other.id}`);
+  expect(asked.getByText(/delegou esta tarefa/)).toBeTruthy();
+  const more = asked.getByRole("button", { name: "Ver tudo" });
+  expect(more.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(more);
+  expect(asked.getByRole("button", { name: "Ver menos" }).getAttribute("aria-expanded")).toBe("true");
+  // O que o usuário escreveu depois continua dele.
+  expect(screen.getByText("falta muito?").className).toContain("av-user-bubble");
+});
+
+test("o pedido de um passo de workflow fica fechado, com os dados à parte", async () => {
+  const prompt = 'Corrija só este bug:\n\n<data>{"id":"bug-01","titulo":"O webhook erra"}</data>';
+  setup([user(1, prompt)], { ...chat, prompt, meta: { "workflow-run.id": "r1", "workflow-run.name": "Caçar bugs", "workflow-run.step": "corrigir" } });
+  const row = await screen.findByRole("button", { name: "Passo do workflow · Caçar bugs · corrigir" });
+  expect(screen.queryByText(/Corrija só este bug/, { selector: "p" })).toBeNull();
+  fireEvent.click(row);
+  expect(await screen.findByText("Corrija só este bug:", { selector: "p" })).toBeTruthy();
+  expect(screen.queryByText(/bug-01/, { selector: "pre" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Dados" }));
+  expect((await screen.findByText(/bug-01/, { selector: "pre" })).textContent).toContain('"titulo": "O webhook erra"');
+  expect(screen.getByRole("link", { name: "Abrir a execução" }).getAttribute("href")).toContain("run=r1");
+});
+
+test("a retomada, as regras do planejamento e a conversa de um bot saem do balão", async () => {
+  setup([
+    user(1, 'melhore a tela\n\nPerfil de orquestração escolhido: "Rápido" (id: fast). Use worktree isolada.\n\nProponha um plano isolado para minha aprovação. Divida.'),
+    user(2, "A execução anterior foi interrompida (o orquestrador reiniciou). Continue de onde parou."),
+    user(3, "faz a revisão\n\n---\n\nContexto da conversa que fez o pedido (as últimas mensagens, como referência; o pedido é o que vem acima):\n\n**Usuário:** oi, bot"),
+  ]);
+  expect((await screen.findByText("melhore a tela", { selector: ".av-user-bubble" })).textContent).toBe("melhore a tela");
+  expect(screen.getByRole("button", { name: "Planejar com agents · Rápido" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Retomada · A execução anterior foi interrompida" })).toBeTruthy();
+  expect(screen.getByText("faz a revisão", { selector: ".av-user-bubble" }).textContent).toBe("faz a revisão");
+  expect(screen.queryByText(/oi, bot/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Contexto da conversa" }));
+  expect(await screen.findByText(/oi, bot/)).toBeTruthy();
+});
+
 test("o que não existe mais fica só com o nome, e o texto parecido no meio fica como está", async () => {
   setup([user(1, `manda\n\n${line(GONE, "apagada")}`), user(2, "e isto?\n\n[Tela atual: projeto “velho”, id p9]"), user(3, "e aqui?\n\n[Tela atual: Antiga (/antiga)]"), user(4, `${line(other.id)}\n\no que é isto?`)]);
   for (const name of ["Em: apagada", "Em: velho", "Em: Antiga"]) expect(await screen.findByText(name)).toBeTruthy();

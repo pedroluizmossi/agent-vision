@@ -3,6 +3,8 @@ import type { Task, TaskStatus } from "@/api";
 import { agentNotes } from "./agent-messages";
 import { panelsAsText } from "./agent-panel-text";
 import { asksUser } from "./asked-question";
+import { splitAppText } from "./app-text";
+import { readReference } from "./context-data";
 import { requestSummary, splitCommandResults } from "./command-results";
 import { type DaemonNote, daemonNote } from "./daemon-notes";
 import { outcomeText } from "./outcome";
@@ -153,15 +155,15 @@ export function entryPreview(entry: IndexEntry, messages: ReadonlyArray<UIMessag
 
 const folded = new WeakMap<UIMessage, string>();
 
-/** O texto que a busca lê. Dos comandos que foram com o pedido entra o que o cartão mostra fechado, não o resultado; da tela atual, nada. */
+/** O texto que a busca lê. Dos comandos e das referências que foram com o pedido entra o que a linha mostra fechada; da tela atual, nada. */
 function searchable(message: UIMessage): string {
   const whole = messageText(message);
   if (message.role !== "user") return panelsAsText(whole);
   const { text: sent, results } = splitCommandResults(whole);
-  const { text } = splitScreen(sent);
+  const { text, references } = splitAppText(splitScreen(sent).text);
   const note = daemonNote(text);
   const own = !note ? [text] : note.note === "answer" ? [note.question, note.text] : [note.text, outcomeText(text)];
-  return [...own, ...results.map((r) => r.command)].join("\n");
+  return [...own, ...results.map((r) => r.command), ...references.map((r) => readReference(r).label)].join("\n");
 }
 
 /** As mensagens cujo texto (pedidos e respostas) tem `query`, na ordem da conversa. */

@@ -29,6 +29,7 @@ import { CliTurnRow, DeliveryRow, NewDivider, PanelFixRow, SectionDivider, Watch
 import { ResultCard, TextPart } from "./transcript/ResultCard";
 import { ChatCommandRow } from "./transcript/ChatCommandRow";
 import { TranscriptItem } from "./transcript/TranscriptItem";
+import { OpeningMessage } from "./transcript/OpeningMessage";
 import { userImages, UserMessage } from "./transcript/UserMessage";
 import { AssistantMessage, InlineMcpApps } from "./transcript/AssistantMessage";
 import { useInlineMcpApps } from "./transcript/inline-mcp-apps";
@@ -151,6 +152,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
   const inlineApps = useInlineMcpApps(messages, taskId);
   // Só muda com um pedido novo: a cada pedaço da resposta, os blocos de comando não se refazem.
   const lastRequest = messages.findLast((m) => m.role === "user")?.id;
+  const firstRequest = messages.find((m) => m.role === "user")?.id;
   const latest = useRef(messages);
   latest.current = messages;
   const told = useMemo(() => toldResults(latest.current), [lastRequest]);
@@ -187,7 +189,9 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
                 {metadataOf(m)?.panelFix && <PanelFixRow fix={metadataOf(m)!.panelFix!} />}
                 {metadataOf(m)?.cliTurn && <CliTurnRow summary={metadataOf(m)!.cliTurn!.summary} />}
                 {m.role === "assistant" && face}
-                {m.role === "user" ? (
+                {m.role === "user" && taskId && m.id === firstRequest ? (
+                  <OpeningMessage message={m} agentLink={agentLink} taskId={taskId} />
+                ) : m.role === "user" ? (
                   <UserMessage message={m} agentLink={agentLink} taskId={taskId} />
                 ) : (
                   <MessageId value={m.id}><RefusedPanels value={metadataOf(m)?.panelRefused ?? null}>

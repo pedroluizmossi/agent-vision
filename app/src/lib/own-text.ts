@@ -1,7 +1,7 @@
 // O que o usuário escreveu numa mensagem, sem o que o app e o daemon juntam a ela: o resultado dos comandos, a tela atual, as
-// referências e o começo da resposta a uma pergunta.
+// referências, as regras do planejamento, a conversa que vai a um bot e o começo da resposta a uma pergunta.
 import { splitCommandResults } from "./command-results";
-import { splitContext } from "./context-data";
+import { splitAppText } from "./app-text";
 import { daemonNote } from "./daemon-notes";
 import { splitScreen, withScreen } from "./screen-line";
 
@@ -9,7 +9,7 @@ const screenOf = (message: string) => splitScreen(splitCommandResults(message).t
 
 /** O texto do usuário; no fim de um pedido aprovado ou recusado, que é do daemon, o assunto dele. */
 export function ownText(message: string): string {
-  const { text } = splitContext(screenOf(message).text);
+  const { text } = splitAppText(screenOf(message).text);
   return daemonNote(text)?.text ?? text;
 }
 
