@@ -79,7 +79,7 @@ test("o medidor conta até o limite, diz a origem e leva à configuração", () 
   // O padrão da CLI não é conhecido: vale a janela.
   view.rerender(<ContextMeter task={task({ used: 300_000, window: 1_000_000 })} />);
   expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("30");
-  expect(screen.getByText("Conta até a janela do modelo.")).toBeTruthy();
+  expect(screen.getByText("Porcentagem da janela de contexto do modelo.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Mudar" })).toBeNull();
 });
 

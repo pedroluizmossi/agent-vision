@@ -20,8 +20,10 @@ export function WorkplaceLine({ projectId, git, isolated, onIsolatedChange, base
   return (
     <>
       {!fixed && <LineSelect
+        flexible
         label={t("workplace.label")}
-        icon={isolated ? <FolderGit2Icon aria-hidden className="size-3.5" /> : <FolderIcon aria-hidden className="size-3.5" />}
+        title={isolated ? undefined : t("workplace.folder", { branch })}
+        icon={isolated ? <FolderGit2Icon aria-hidden className="size-3.5 shrink-0" /> : <FolderIcon aria-hidden className="size-3.5 shrink-0" />}
         value={isolated ? "worktree" : "folder"}
         items={[
           { value: "folder", label: t("workplace.folder", { branch }), detail: t("workplace.folderHint") },

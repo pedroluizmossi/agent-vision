@@ -159,7 +159,7 @@ test("as setas escolhem o turno, e ele diz o motivo da quebra e a compactação"
 
 test("a composição soma por tipo e abre os itens", async () => {
   await openTask();
-  const parts = within(screen.getByRole("heading", { name: "O que ocupava o contexto no fim do turno 4" }).parentElement!);
+  const parts = within(screen.getByRole("heading", { name: "Composição do contexto no fim do turno 4" }).parentElement!);
   expect(parts.getByText(/Estimativa do Claude Code: 66 mil no total, que pode não bater/)).toBeTruthy();
   const mcp = parts.getByRole("button", { name: /^MCP/ });
   expect(plain(mcp.textContent)).toContain("6 mil");
@@ -180,7 +180,7 @@ test("sem composição, o motivo depende da CLI e do turno", async () => {
 
 test("o Codex não informa a composição, nem nos turnos antigos", async () => {
   await openTask([task({ agent: "codex" })], [turn(1, { reconstructed: true, break_reason: "first" })]);
-  expect(screen.getByText("O Codex não informa o que ocupa o contexto.")).toBeTruthy();
+  expect(screen.getByText("O Codex não informa a composição do contexto.")).toBeTruthy();
 });
 
 test("a tabela traz todos os turnos em texto", async () => {

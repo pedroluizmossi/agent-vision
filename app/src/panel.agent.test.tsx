@@ -234,7 +234,8 @@ test("o menu do modelo adianta o catálogo dos outros agents e escolher um model
   fireEvent.click(within(region).getByRole("button", { name: "Novo chat" }));
   const form = await within(region).findByRole("form", { name: "Novo chat" });
   await waitFor(() => expect(within(form).getByRole("combobox", { name: "Onde o chat roda" }).textContent).toContain("meu app"));
-  await waitFor(() => expect(within(form).getByRole("button", { name: /Modelo e esforço/ }).textContent).toContain("Claude Code"));
+  await waitFor(() => expect(within(form).getByRole("button", { name: /Modelo e esforço/ }).getAttribute("aria-label")).toContain("Claude Code"));
+  expect(within(form).getByRole("button", { name: /Modelo e esforço/ }).querySelector("img")).toBeTruthy();
   const kinds = () => models.mock.calls.map(([kind]) => kind);
   // O do agent do chat já chega, porque diz o esforço padrão. O dos outros, só com o menu aberto.
   await waitFor(() => expect(kinds()).toEqual(["claude_code"]));
@@ -247,7 +248,7 @@ test("o menu do modelo adianta o catálogo dos outros agents e escolher um model
   fireEvent.click(await screen.findByRole("menuitem", { name: "Codex" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "GPT-6.2 Sol" }));
   expect(await within(form).findByRole("button", { name: /GPT-6\.2 Sol/ })).toBeTruthy();
-  expect(within(form).getByRole("button", { name: /Modelo e esforço/ }).textContent).toContain("Codex");
+  expect(within(form).getByRole("button", { name: /Modelo e esforço/ }).getAttribute("aria-label")).toContain("Codex");
 
   fireEvent.input(within(form).getByRole("textbox", { name: "Mensagem" }), { target: { value: "oi" } });
   fireEvent.click(within(form).getByRole("button", { name: "Enviar" }));
@@ -268,7 +269,7 @@ test("o menu mostra o carregamento da outra CLI e reúne a CLI e o modelo depois
   const region = await openPanel();
   fireEvent.click(within(region).getByRole("button", { name: "Novo chat" }));
   const form = await within(region).findByRole("form", { name: "Novo chat" });
-  await waitFor(() => expect(within(form).getByRole("button", { name: /Modelo e esforço/ }).textContent).toContain("Claude Code"));
+  await waitFor(() => expect(within(form).getByRole("button", { name: /Modelo e esforço/ }).getAttribute("aria-label")).toContain("Claude Code"));
 
   fireEvent.click(within(form).getByRole("button", { name: /Modelo e esforço/ }));
   await screen.findByRole("menuitemradio", { name: "Padrão do agent (Opus 5.5)" });
@@ -299,7 +300,7 @@ test("a carga do catálogo sobrevive ao StrictMode e ao menu fechado no meio", a
   const region = await openPanel();
   fireEvent.click(within(region).getByRole("button", { name: "Novo chat" }));
   const form = await within(region).findByRole("form", { name: "Novo chat" });
-  await waitFor(() => expect(within(form).getByRole("button", { name: /Modelo e esforço/ }).textContent).toContain("Codex"));
+  await waitFor(() => expect(within(form).getByRole("button", { name: /Modelo e esforço/ }).getAttribute("aria-label")).toContain("Codex"));
   fireEvent.click(within(form).getByRole("button", { name: /Modelo e esforço/ }));
   await screen.findByRole("menuitem", { name: "Claude Code" });
   fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
@@ -328,14 +329,14 @@ test("com vários providers, cada um é um submenu e o botão diz de qual é o m
   const region = await openPanel();
   fireEvent.click(within(region).getByRole("button", { name: "Novo chat" }));
   const form = await within(region).findByRole("form", { name: "Novo chat" });
-  await waitFor(() => expect(within(form).getByRole("button", { name: /Modelo e esforço/ }).textContent).toContain("Claude Code"));
+  await waitFor(() => expect(within(form).getByRole("button", { name: /Modelo e esforço/ }).getAttribute("aria-label")).toContain("Claude Code"));
   fireEvent.click(within(form).getByRole("button", { name: /Modelo e esforço/ }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Oh My Pi" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "anthropic" }));
   // Nomes repetidos no mesmo provider levam o id.
   fireEvent.click(await screen.findByRole("menuitem", { name: /Claude Haiku 4\.5.*claude-haiku-4-5-20251001/ }));
   expect(await within(form).findByRole("button", { name: "Modelo e esforço (alterados): Oh My Pi · Claude Haiku 4.5 (anthropic)" })).toBeTruthy();
-  expect(within(form).getByRole("button", { name: /Modelo e esforço/ }).textContent).toContain("Oh My Pi");
+  expect(within(form).getByRole("button", { name: /Modelo e esforço/ }).getAttribute("aria-label")).toContain("Oh My Pi");
 
   // Com o agent já escolhido, os providers vêm direto no menu, com o modelo em vigor ao lado.
   fireEvent.click(within(form).getByRole("button", { name: /Modelo e esforço/ }));
@@ -521,6 +522,7 @@ test("os detalhes da tarefa têm as seções do chat: branch, contexto, alteraç
   expect(edits.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(edits);
   expect(within(details).getByText(/A pasta não tem mudanças fora de commit/)).toBeTruthy();
+  fireEvent.click(await within(details).findByRole("button", { name: /^Servidores(?! MCP)/ }));
   const servers = await within(details).findByRole("list", { name: "Serviços do projeto" });
   expect(within(servers).getByText(/iniciado por esta conversa/)).toBeTruthy();
 });
@@ -581,12 +583,14 @@ test("os detalhes do chat mostram os servidores do projeto e o que roda em segun
   ]);
   const details = await screen.findByRole("complementary", { name: "Detalhes da conversa" });
 
+  fireEvent.click(await within(details).findByRole("button", { name: /^Servidores(?! MCP)/ }));
   const servers = await within(details).findByRole("list", { name: "Serviços do projeto" });
   expect(within(servers).getByText("API")).toBeTruthy();
   expect(within(servers).getAllByRole("listitem")[0]?.textContent).toContain("API");
-  expect(within(details).getByText("2 de 3 ativos")).toBeTruthy();
-  // Sem escolha gravada, os dos outros projetos aparecem depois dos da conversa (ADR 0082).
-  expect(within(servers).getByText("De outro projeto")).toBeTruthy();
+  expect(within(details).getByText("1 de 2 ativos")).toBeTruthy();
+  // Sem escolha gravada, o que roda em outro projeto fica num grupo à parte (ADR 0082).
+  expect(within(servers).queryByText("De outro projeto")).toBeNull();
+  expect(within(within(details).getByRole("list", { name: "Outros projetos" })).getByText("De outro projeto")).toBeTruthy();
   expect(within(servers).getByText(/iniciado por esta conversa/)).toBeTruthy();
   fireEvent.click(within(servers).getByRole("button", { name: "Parar API" }));
   await waitFor(() => expect(stopService).toHaveBeenCalledWith("s1"));
@@ -636,6 +640,7 @@ test("sem serviço cadastrado o painel do chat oferece abrir a janela Serviços;
     { type: "background_tasks", tasks: [{ task_id: "b1", description: "esquecido" }], task_id: chat.id, seq: 1, ts: chat.created_at },
   ]);
   const details = await screen.findByRole("complementary", { name: "Detalhes da conversa" });
+  fireEvent.click(await within(details).findByRole("button", { name: /^Servidores(?! MCP)/ }));
   expect(await within(details).findByText(/Nenhum serviço à vista neste projeto/)).toBeTruthy();
   expect(within(details).getByRole("button", { name: "Abrir Serviços" })).toBeTruthy();
   expect(within(details).queryByRole("region", { name: "Em segundo plano" })).toBeNull();

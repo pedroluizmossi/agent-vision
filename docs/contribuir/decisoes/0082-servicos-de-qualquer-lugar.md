@@ -24,6 +24,10 @@ liberação.
 `services` seguem a escolha. Ela organiza, e não impede: o serviço fora dela continua subindo pelo nome. Sem escolha, aparecem
 todos, e o espaço de trabalho só filtra fora da tela de um projeto: senão, o serviço recém-cadastrado em outro projeto nasceria escondido.
 
+**Revisto em 2027-01-02** ([#319](https://github.com/pedroluizmossi/agent-vision/issues/319)): sem escolha, os detalhes da conversa listam só os
+serviços do projeto dela. Os de fora aparecem num grupo à parte, e só rodando ou se caíram depois de a conversa os iniciar. A janela
+Serviços e a ferramenta `services` continuam mostrando todos.
+
 **A conversa cadastra um serviço novo com `service_add`**, a pedido do usuário. Revê a 0032, em que só o usuário cadastrava.
 
 - Uma tarefa em `full` já roda qualquer comando ([0050](0050-dois-niveis-de-autonomia.md)). O que o cadastro acrescenta é um comando

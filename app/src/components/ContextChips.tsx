@@ -40,9 +40,9 @@ function ContextChip({ option, projectId, taskId, remove, busy, previews }: {
   }, [open, shown, preview.isFetching, preview.isError, previews, option]);
   const Icon = contextIcon(option);
   return (
-    <span className="border-line bg-muted inline-flex max-w-full items-center rounded-md border text-xs">
+    <span className="border-line bg-muted inline-flex h-7 max-w-full items-center rounded-md border text-xs">
       <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger className="hover:text-primary flex min-w-0 items-center gap-1 px-2 py-1" aria-label={t("context.preview", { name: option.label })}>
+        <PopoverTrigger className="hover:text-primary flex h-full min-h-0 min-w-0 items-center gap-1.5 border-0 bg-transparent py-0 ps-2 pe-1 text-xs font-normal shadow-none" aria-label={t("context.preview", { name: option.label })}>
           <Icon aria-hidden className="size-3.5 shrink-0" />
           <span className="max-w-52 truncate">{option.label}</span>
         </PopoverTrigger>
@@ -54,7 +54,7 @@ function ContextChip({ option, projectId, taskId, remove, busy, previews }: {
           <p className="text-muted-fg text-xs">{t("context.refresh")}</p>
         </PopoverContent>
       </Popover>
-      <Button className="text-muted-fg hover:text-fg p-1" aria-label={t("context.remove", { name: option.label })} onClick={remove} disabled={busy}>
+      <Button className="text-muted-fg hover:text-fg h-full min-h-0 w-6 shrink-0 border-0 bg-transparent p-0 shadow-none" aria-label={t("context.remove", { name: option.label })} onClick={remove} disabled={busy}>
         <XIcon aria-hidden className="size-3.5" />
       </Button>
     </span>
@@ -113,7 +113,7 @@ export function useContextDraft(projectId?: string, taskId?: string, scope?: str
   return {
     taskId, busy, add, resolve, clear, hasItems: items.length > 0, full: items.length >= MAX_REFS,
     chips: projectId && items.length > 0 && (
-      <div className="flex flex-wrap items-center gap-1 px-3 pt-2">
+      <div className="flex flex-wrap items-center gap-1 px-3 pt-2.5">
         {items.map(option => (
           <ContextChip previews={previews} key={contextKey(option.ref)} option={option} projectId={projectId} taskId={taskId} busy={busy}
             remove={() => setDraft({ ...draft, items: items.filter(item => item !== option) })} />

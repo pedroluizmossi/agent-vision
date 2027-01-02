@@ -1,4 +1,4 @@
-// A seção "O que ocupa" do painel Detalhes: em qual conversa está aberta, e o "Ver detalhes" do anel de uso, que a abre. Vale só
+// A seção "Composição do contexto" do painel Detalhes: em qual conversa está aberta, e o "Ver detalhes" do anel de uso, que a abre. Vale só
 // nesta visita e para uma conversa por vez: aberta, ela busca dados, e cada conversa começa com ela fechada.
 import { useEffect, useRef, useSyncExternalStore } from "react";
 

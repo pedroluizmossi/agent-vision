@@ -524,7 +524,6 @@ export function Composer({
               </Button>
             </div>
           )}
-          {context.chips}
           {!blocked && <PluginComposerChips task={task.id} project={project?.id}
             insert={(value) => setText([textRef.current, value].filter(Boolean).join("\n\n"))}
             submit={(value) => onSend(value, [], {})} />}

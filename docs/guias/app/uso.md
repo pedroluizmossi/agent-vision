@@ -71,7 +71,7 @@ Abra uma tarefa para ver o gráfico dos turnos, com o fim, o pico, o limite e as
 turnos não se comparam, e a dica do ponto diz o motivo. Escolha um turno com um clique ou, com o foco no gráfico, com as setas,
 **Page Up**, **Page Down**, **Home** e **End**. **Ver os turnos em tabela** traz os mesmos números em texto.
 
-O contexto de uma conversa só também aparece [nela mesma](chat.md#o-que-ocupa-o-contexto), sem o recorte do período.
+O contexto de uma conversa só também aparece [nela mesma](chat.md#composição-do-contexto), sem o recorte do período.
 
 Embaixo do gráfico fica **o que ocupava o contexto** no fim do turno escolhido, por tipo; abra um grupo para ver os maiores itens.
 Os valores são uma estimativa da CLI e podem não somar o fim do turno. O Codex não informa a composição. Nos outros agents, ela

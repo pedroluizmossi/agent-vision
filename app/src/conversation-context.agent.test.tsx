@@ -79,7 +79,7 @@ async function open(task: Task, commands: string[] = ["compact"]) {
   return router;
 }
 const usage = async () => within(await screen.findByRole("region", { name: "Contexto e custo" }));
-const what = (panel: Awaited<ReturnType<typeof usage>>) => panel.getByRole("button", { name: "O que ocupa" });
+const what = (panel: Awaited<ReturnType<typeof usage>>) => panel.getByRole("button", { name: "Composição do contexto" });
 /** Abre a seção no painel. */
 async function expand(task = conversation(), commands?: string[]) {
   await open(task, commands);
@@ -125,7 +125,7 @@ test("aberta, busca uma vez a conversa inteira com a composição do último tur
 
 test("aberta, mostra os tipos, os itens de quem tem, as ações e a barra dividida", async () => {
   const panel = await expand();
-  const list = within(await panel.findByRole("list", { name: "O que ocupa" }));
+  const list = within(await panel.findByRole("list", { name: "Composição do contexto" }));
   expect(list.getAllByText(/%$/).map((value) => plain(value.textContent))).toEqual(["250 mil · 84%", "20 mil · 6,8%", "12 mil · 4,1%", "9 mil · 3%", "5 mil · 1,7%"]);
   // 46 mil dos 300 mil não são mensagens.
   const parts = panel.getByRole("meter").querySelectorAll<HTMLElement>("[data-part]");
@@ -145,7 +145,7 @@ test("aberta, mostra os tipos, os itens de quem tem, as ações e a barra dividi
 test("o erro oferece tentar de novo, e a barra do total continua certa", async () => {
   vi.mocked(api.contextHistory).mockRejectedValue(new Error("fora do ar"));
   const panel = await expand();
-  expect((await panel.findByRole("alert")).textContent).toBe("Não foi possível carregar o que ocupa o contexto.");
+  expect((await panel.findByRole("alert")).textContent).toBe("Não foi possível carregar a composição do contexto.");
   expect(panel.getByRole("meter").getAttribute("aria-valuenow")).toBe("50");
   answer(TURNS);
   fireEvent.click(panel.getByRole("button", { name: "Tentar de novo" }));
@@ -155,7 +155,7 @@ test("o erro oferece tentar de novo, e a barra do total continua certa", async (
 test("o gasto fica à parte e diz que não é o tamanho da conversa", async () => {
   await open(conversation());
   const panel = await usage();
-  expect(panel.getByRole("region", { name: "Gasto até agora" }).textContent).toContain("Soma de todos os turnos. Não é o tamanho da conversa.");
+  expect(panel.getByRole("region", { name: "Total da conversa" }).textContent).toContain("Soma de todos os turnos. Não é o tamanho atual do contexto.");
   expect(panel.getByText("Tokens acumulados", { selector: "dt" })).toBeTruthy();
 });
 
@@ -163,13 +163,13 @@ test("sem contexto nem gasto, a seção não quebra nem oferece o que não tem",
   await open(conversation({ context: undefined, tokens: undefined, cost_usd: null, turns: 0 }));
   const panel = await usage();
   expect(panel.getByText("A CLI ainda não informou o contexto.")).toBeTruthy();
-  expect(panel.queryByRole("button", { name: "O que ocupa" })).toBeNull();
-  expect(panel.queryByText("Gasto até agora")).toBeNull();
+  expect(panel.queryByRole("button", { name: "Composição do contexto" })).toBeNull();
+  expect(panel.queryByText("Total da conversa")).toBeNull();
 });
 
 test.each([
   ["o turno antigo", [turn(1, { reconstructed: true })], {}, /^Este turno é de antes de o app guardar/],
-  ["a CLI que não respondeu", [turn(1)], {}, /^O Claude Code não informou o que ocupa o contexto neste turno/],
+  ["a CLI que não respondeu", [turn(1)], {}, /^O Claude Code não informou a composição do contexto neste turno/],
   ["nenhum turno acabado", [], {}, /^Aparece no fim do primeiro turno/],
   ["o Codex", [turn(1, { agent: "codex" })], { agent: "codex" as const }, /^O Codex informa só o tamanho do contexto/],
 ])("sem a composição, a frase diz o motivo: %s", async (_, turns, over, message) => {
@@ -224,8 +224,8 @@ test("Ver detalhes abre o painel fechado, na aba Detalhes, mesmo com a seção e
 test("no Codex, o anel não busca nada: a CLI só informa o tamanho", async () => {
   await open(conversation({ agent: "codex", context: { used: 126_000, window: 258_000 } }));
   const popover = await ring();
-  expect(await popover.findByText("O Codex informa só o tamanho do contexto, não o que ocupa.")).toBeTruthy();
-  expect(popover.getByText("Conta até a janela do modelo.")).toBeTruthy();
+  expect(await popover.findByText("O Codex informa só o tamanho do contexto, não a composição.")).toBeTruthy();
+  expect(popover.getByText("Porcentagem da janela de contexto do modelo.")).toBeTruthy();
   expect(calls()).toEqual([]);
 });
 

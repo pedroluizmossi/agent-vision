@@ -55,7 +55,7 @@ function useContextView(task: Task, enabled: boolean) {
   };
 }
 
-/** A barra do contexto e, embaixo, "O que ocupa", que começa fechado. */
+/** A barra do contexto e, embaixo, "Composição do contexto", que começa fechado. */
 export function ConversationContext({ task, messages }: { task: Task; messages: ReadonlyArray<UIMessage> }) {
   const { t } = useTranslation();
   const [open, setOpen] = useContextOpen(task.id);

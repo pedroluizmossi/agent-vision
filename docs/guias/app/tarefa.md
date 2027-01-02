@@ -196,7 +196,7 @@ todos os modelos da CLI e também para as conversas abertas, a partir da próxim
 O anel embaixo do campo e a barra dos detalhes contam até esse limite, e a linha **Compacta em 600 mil** o mostra; passe o mouse nela para
 ver de onde ele veio. Sem um limite configurado, a CLI usa o padrão dela, que não informa: a conta vai até a janela do modelo.
 
-Para compactar antes do limite, use **Compactar** no anel ou em [O que ocupa o contexto](chat.md#o-que-ocupa-o-contexto).
+Para compactar antes do limite, use **Compactar** no anel ou em [Composição do contexto](chat.md#composição-do-contexto).
 
 De onde sai o valor herdado:
 

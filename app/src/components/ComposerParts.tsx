@@ -403,10 +403,12 @@ function useWrapped(row: RefObject<HTMLDivElement | null>, text: string): boolea
  * ferramentas (`start`: anexar, `@`), o texto e as ações (`end`: modelo, enviar). O texto longo cresce para
  * cima e os botões ficam embaixo.
  */
-export function MessageBox({ draft, label, error, start, end, text, children }: {
+export function MessageBox({ draft, label, error, top, start, end, text, children }: {
   draft: AttachmentDraft;
   label: string;
   error: string | null;
+  /** No alto da caixa, embaixo dos arquivos: as referências. */
+  top?: ReactNode;
   start?: ReactNode;
   end?: ReactNode;
   /** O texto do campo. Com ele, tudo fica numa linha em qualquer largura até o texto quebrar ({@link useWrapped}). */
@@ -424,6 +426,7 @@ export function MessageBox({ draft, label, error, start, end, text, children }: 
             <AttachmentStrip draft={draft} />
           </div>
         )}
+        {top}
         {text != null ? (
           // A ordem muda só no CSS: o campo é o mesmo, sem perder o foco nem o cursor.
           <div ref={row} data-wrapped={wrapped || undefined} className={cx("flex items-end px-1.5 py-1", wrapped && "flex-wrap")}>
@@ -536,8 +539,8 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
   const named = model && target?.provider && groups.length > 1 ? `${modelName} (${target.provider})` : modelName;
   // No novo chat, escolher um modelo também escolhe a CLI.
   const combined = line && agent != null && onAgentChange != null;
-  const shownModel = combined ? `${AGENT_LABEL[agent]} · ${named}` : named;
-  const summary = [shownModel, effortText.full(inUse)].filter(Boolean).join(" · ");
+  // O botão mostra a CLI pelo ícone; o nome acessível a diz por extenso.
+  const summary = [combined && AGENT_LABEL[agent], named, effortText.full(inUse)].filter(Boolean).join(" · ");
   // O esforço escolhido troca a variante pela família: com ela, voltar ao padrão não mudaria nada.
   const chooseEffort = (next: string) => setOptions({ ...options, ...(variant?.effort && !effortOnly ? { model } : {}), effort: next });
   const chooseModel = (next: string) => {
@@ -577,9 +580,9 @@ export function TurnOptionsButton({ agent, account, base, options, setOptions, o
         )}
       >
         {field && agent && <><AgentFace agent={agent} size="xs" /><span className="shrink-0">{AGENT_LABEL[agent]}</span></>}
-        {line && !combined && agent && <AgentFace agent={agent} size="xs" fallback={<span className="shrink-0">{AGENT_LABEL[agent]}</span>} />}
+        {line && agent && <AgentFace agent={agent} size="xs" fallback={<span className="shrink-0">{AGENT_LABEL[agent]}</span>} />}
         <span className={cx("flex min-w-0", field && "text-muted-fg flex-1 text-start")}>
-          <span className="min-w-0 truncate">{shownModel}</span>
+          <span className="min-w-0 truncate">{named}</span>
           {inUse && <span className={cx("shrink-0 whitespace-pre", (inUse === "unknown" || !inUse.chosen) && "opacity-70")}>{` · ${effortText.short(inUse)}`}</span>}
         </span>
         <ChevronDownIcon aria-hidden className="size-3.5 shrink-0" />

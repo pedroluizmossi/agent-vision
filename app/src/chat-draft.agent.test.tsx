@@ -107,14 +107,14 @@ test("o agent salvo leva o papel e as permissões ao chat mesmo com outra CLI", 
   await waitFor(() => expect(choice).toHaveBeenCalledWith({ cwd: "/dev/app", presetId: "design", agent: null }));
   vi.spyOn(api, "models").mockResolvedValue([]);
   const cli = () => screen.getByRole("button", { name: /Modelo e esforço/ });
-  expect(cli().textContent).toContain("Claude Code");
+  expect(cli().getAttribute("aria-label")).toContain("Claude Code");
   fireEvent.click(cli());
   fireEvent.click(await screen.findByRole("menuitem", { name: "Codex" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Padrão do agent" }));
   await leave(router);
   await go(router, "/chat");
   await waitFor(() => expect(screen.getByRole("button", { name: /^Agent salvo/ }).textContent).toContain("Bleed Designer"));
-  expect(cli().textContent).toContain("Codex");
+  expect(cli().getAttribute("aria-label")).toContain("Codex");
   await send();
   await waitFor(() => expect(submit).toHaveBeenCalled());
   expect(submit.mock.calls[0][0]).toMatchObject({

@@ -41,13 +41,16 @@ function openServices(id?: string) {
 
 export function ChatServers({ projectId, taskId, worktreeOpen = false }: { projectId: string; taskId?: string; worktreeOpen?: boolean }) {
   const { t } = useTranslation();
-  // O que o projeto escolheu mostrar, de qualquer projeto (ADR 0082); sem escolha, todos, com os dele primeiro.
+  // O que o projeto escolheu mostrar, de qualquer projeto (ADR 0082); sem escolha, os dele. Os de fora que importam agora (rodando, ou
+  // que caíram depois de esta conversa os iniciar) vão para um grupo à parte; os outros ficam na janela Serviços.
   const chosen = useServicePrefs(projectId).prefs?.shown;
   const projects = useProjects().data ?? [];
   const all = useServices().data ?? [];
   const services = all
-    .filter((service) => !chosen || chosen.includes(service.id))
+    .filter((service) => chosen ? chosen.includes(service.id) : service.project_id === projectId)
     .sort((a, b) => Number(b.project_id === projectId) - Number(a.project_id === projectId));
+  const outside = chosen ? [] : all.filter((service) => service.project_id !== projectId
+    && (hasProcess(service.status) || (service.status === "exited" && taskId != null && service.started_by === taskId)));
   // A escolha é da lista do projeto: a versão da tarefa é o trabalho dela, e aparece mesmo com os serviços dele escondidos.
   const own = all.some((service) => service.project_id === projectId);
   const { detailStopped, detailActiveFirst } = useUserSettings();
@@ -55,29 +58,33 @@ export function ChatServers({ projectId, taskId, worktreeOpen = false }: { proje
   const visible = !detailStopped ? active : detailActiveFirst ? [...active, ...services.filter(s => !hasProcess(s.status))] : services;
   const action = useServiceAction();
   const pending = usePendingServiceActions();
+  const row = (service: Service) => (
+    <ServerRow
+      key={service.id}
+      service={service}
+      from={service.project_id === projectId ? undefined : projects.find((p) => p.id === service.project_id)?.name}
+      mine={taskId != null && service.started_by === taskId}
+      busy={pending[service.id] !== undefined}
+      onAction={(kind) => action.mutate({ id: service.id, action: kind })}
+    />
+  );
 
   return (
-    <DetailGroup id="servers" label={t("chat.servers")} icon={ServerIcon}
+    <DetailGroup id="servers" initial={false} label={t("chat.servers")} icon={ServerIcon}
       summary={t("details.active", { active: count(active.length), total: count(services.length) })}>
       {taskId && worktreeOpen && own && <TaskServers taskId={taskId} />}
       {services.length === 0 ? (
-        <div className="flex flex-col items-start gap-1">
-          <p className="text-muted-fg text-xs">{t("chat.noServers")}</p>
-
-        </div>
+        <p className="text-muted-fg text-xs">{t("chat.noServers")}</p>
       ) : (
         <ul aria-label={t("chat.serverList")} className="flex flex-col gap-1">
-          {visible.map((service) => (
-            <ServerRow
-              key={service.id}
-              service={service}
-              from={service.project_id === projectId ? undefined : projects.find((p) => p.id === service.project_id)?.name}
-              mine={taskId != null && service.started_by === taskId}
-              busy={pending[service.id] !== undefined}
-              onAction={(kind) => action.mutate({ id: service.id, action: kind })}
-            />
-          ))}
+          {visible.map(row)}
         </ul>
+      )}
+      {outside.length > 0 && (
+        <div className="border-line flex flex-col gap-1 border-t pt-2">
+          <p className="text-xs font-medium">{t("chat.otherServers")}</p>
+          <ul aria-label={t("chat.otherServers")} className="flex flex-col gap-1">{outside.map(row)}</ul>
+        </div>
       )}
       <Button className="text-muted-fg h-7 self-start border-0 bg-transparent px-1 text-xs shadow-none" onClick={() => openServices()}>
         {t("chat.openServices")}

@@ -164,6 +164,7 @@ test("a sessão tem o painel de detalhes do chat: ambiente, modelos e custo, alt
   const pending = await within(details).findByRole("list", { name: "Arquivos com mudanças fora de commit" });
   expect(within(pending).getByText("src/login.ts")).toBeTruthy();
   expect(projectChanges).toHaveBeenCalledWith(project.id);
+  fireEvent.click(await within(details).findByRole("button", { name: /^Servidores(?! MCP)/ }));
   const servers = await within(details).findByRole("list", { name: "Serviços do projeto" });
   expect(within(servers).getByText("API")).toBeTruthy();
   expect(within(servers).queryByText(/iniciado por esta conversa/)).toBeNull();

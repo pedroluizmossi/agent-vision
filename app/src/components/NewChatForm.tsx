@@ -369,11 +369,9 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
         error={shownError}
         placeholder={t(coordinate ? "orch.placeholder" : assistant ? "help.placeholder" : "panel.chatPlaceholder")}
         end={<SendButton disabled={!canSend} label={t("panel.chatSend")} title={t("task.composer.sendHint")} />}
-      >
-        {context.chips}
-      </ComposerField>
+      />
       {withBots && bot.hint}
-      <ComposerLine>
+      <ComposerLine single>
         {/* Numa receita, cada passo diz o próprio modelo. */}
         {!recipe && (showOptions && agentOk ? <TurnOptionsButton line
           agent={agent}
@@ -434,7 +432,7 @@ export function NewChatForm({ scope, coordinate, onCoordinate, onStarted, projec
           items={ASSISTANT_LEVELS.map((level) => ({ value: level, label: t(`assistant.level.${level}`) }))}
           onChange={(next) => setLevel(next as AssistantLevel)}
         />}
-        {pickPreset && <div className="ms-auto flex min-w-0 items-center border-s border-line ps-3">
+        {pickPreset && <div className="flex min-w-0 items-center border-line @2xl:ms-auto @2xl:border-s @2xl:ps-3">
           <PresetMenu
             presets={presets.data ?? []}
             value={presetId}

@@ -41,6 +41,7 @@ export function ComposerField({
       label={label}
       error={error}
       text={text}
+      top={context.chips}
       start={
         <>
           <AddMenu draft={draft} trigger={setAnchor} disabled={disabled} onReference={mention.show} onCommands={slash.show} />

@@ -169,8 +169,8 @@ O topo do chat identifica o agent, o estado, o modelo usado e o [esforço](taref
   quando não é a principal, a autonomia e a duração do turno medida pelo daemon. O tempo ao lado da resposta
   vem da CLI e pode diferir do tempo do turno. Passe o mouse sobre o diretório para ver o
   caminho completo. Os botões ao lado do diretório e do branch copiam esses valores.
-- **Contexto e custo**: a barra do contexto ocupado e, embaixo dela, [o que ocupa o contexto](#o-que-ocupa-o-contexto). Em
-  **Gasto até agora** ficam o custo da conversa (com o das subtarefas, quando ela delega) e os tokens acumulados: é a soma de todos
+- **Contexto e custo**: a barra do contexto ocupado e, embaixo dela, [o que ocupa o contexto](#composição-do-contexto). Em
+  **Total da conversa** ficam o custo da conversa (com o das subtarefas, quando ela delega) e os tokens acumulados: é a soma de todos
   os turnos, e não o tamanho da conversa. Com um modelo só, tokens, cache e turnos ficam num bloco; com vários, os totais
   ficam à vista e **Por modelo (N)** abre o detalhe de cada um. A sessão local mostra o que o índice do histórico
   traz (ver [Sessões](sessoes.md)). Os tokens acumulados aparecem com os valores exatos.
@@ -187,6 +187,8 @@ O topo do chat identifica o agent, o estado, o modelo usado e o [esforço](taref
 - **Servidores**: os [serviços](../servicos.md) do projeto da conversa, com o estado, a porta (que abre no
   navegador) e os botões de rodar, reiniciar e parar; clicar no nome abre o serviço na janela Serviços. O serviço que
   a conversa subiu pelas ferramentas do agent leva **iniciado por esta conversa**. O botão **Abrir Serviços** leva ao gerenciador.
+  A seção começa recolhida. Os serviços de outros projetos ficam no grupo **Outros projetos**, só enquanto rodam ou se caíram depois de esta conversa os
+  iniciar; os parados continuam na janela Serviços. Se o projeto [escolheu o que aparece](../servicos.md#escolher-o-que-aparece), vale a escolha.
 - **Subagentes** (só quando há): os [subagentes da CLI](tarefa.md#subagentes-da-cli) abertos ao longo da conversa, com
   estado, tipo, tempo e última ação. O clique abre a conversa dele ao lado. Numa sessão local, ou sem o histórico dele no
   computador, o clique leva a rolagem até o bloco dele na conversa, também quando ele está nas mensagens antigas.
@@ -225,9 +227,9 @@ estreitas o painel cobre a conversa.
 Essas listas mostram só as suas conversas (`chat_kind` `panel`): as antigas do bot de ajuda e as do assistente do
 planejamento ficam nas telas delas. Veja como [transformar a conversa em tarefa](#transformar-uma-conversa-em-tarefa).
 
-## O que ocupa o contexto
+## Composição do contexto
 
-Em **Detalhes → Contexto e custo**, abra **O que ocupa**. A seção começa fechada e só busca os dados quando você a abre; aberta, ela se
+Em **Detalhes → Contexto e custo**, abra **Composição do contexto**. A seção começa fechada e só busca os dados quando você a abre; aberta, ela se
 atualiza no fim de cada turno.
 
 - **Os tipos**: mensagens, ferramentas, skills, prompt do sistema, regras e memória, MCP. Abra um tipo para ver os maiores itens. A barra
@@ -259,7 +261,7 @@ Para comparar tarefas, use o bloco [Contexto da tela Uso](uso.md#contexto).
 
   No Codex, no Oh My Pi e no Antigravity, o menu depende da [sessão viva](../../conceitos/ciclo-da-tarefa.md#sessão-viva).
 - O **anel** na linha abaixo do campo mostra quanto da janela do modelo a conversa ocupa. Ele muda de cor a partir de
-  80% e de 95%. Clique para ver os tokens, os três tipos que mais [ocupam o contexto](#o-que-ocupa-o-contexto) e os limites do plano da
+  80% e de 95%. Clique para ver os tokens, os três tipos que mais [ocupam o contexto](#composição-do-contexto) e os limites do plano da
   conta que responde, quando a CLI os informa. **Ver detalhes** abre a seção no painel Detalhes, e **Ver tudo**, a tela de uso.
 - **Alt+M** alterna a próxima mensagem entre **Total** e **Somente leitura**, como o Shift+Tab do
   Claude Code (o Shift+Tab continua voltando o foco). O

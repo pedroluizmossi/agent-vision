@@ -3,6 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Project, type Service } from "@/api";
 import i18n from "@/lib/i18n";
+import { UserSettingsContext } from "@/lib/settings-context";
+import { DEFAULT_SETTINGS } from "@/lib/user-settings";
 import { ChatServers } from "@/components/ChatServers";
 import { ProjectServices } from "@/components/ProjectServices";
 import { ServiceProposal } from "@/components/ServiceProposal";
@@ -19,14 +21,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function setup(view: React.ReactNode, prefs: Awaited<ReturnType<typeof api.servicePrefs>> = {}) {
+const openServers = async () => fireEvent.click(await screen.findByRole("button", { name: /^Servidores/ }));
+
+async function setup(view: React.ReactNode, prefs: Awaited<ReturnType<typeof api.servicePrefs>> = {}, services = [service("s2", "p2", "Rest"), service("s1", "p1", "Web")]) {
   await i18n.changeLanguage("pt-BR");
   vi.spyOn(api, "projects").mockResolvedValue([project("p1", "app"), project("p2", "api")]);
-  vi.spyOn(api, "services").mockResolvedValue([service("s2", "p2", "Rest"), service("s1", "p1", "Web")]);
+  vi.spyOn(api, "services").mockResolvedValue(services);
   vi.spyOn(api, "servicePrefs").mockResolvedValue(prefs);
   const set = vi.spyOn(api, "setServicePrefs").mockImplementation(async (id, next) => ({ [id]: next }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}>{view}</QueryClientProvider>);
+  render(<QueryClientProvider client={client}>
+    <UserSettingsContext.Provider value={{ ...DEFAULT_SETTINGS, detailRemember: false }}>{view}</UserSettingsContext.Provider>
+  </QueryClientProvider>);
   return set;
 }
 
@@ -52,6 +58,7 @@ test("desligar o cadastro pelas conversas não mexe na escolha", async () => {
 
 test("os servidores da conversa seguem a escolha do projeto, com o projeto de fora à vista", async () => {
   await setup(<ChatServers projectId="p1" />, { p1: { shown: ["s2"], create: true } });
+  await openServers();
   expect(await screen.findByText("Rest")).toBeTruthy();
   expect(screen.getByText("api")).toBeTruthy();
   expect(screen.queryByText("Web")).toBeNull();
@@ -60,6 +67,7 @@ test("os servidores da conversa seguem a escolha do projeto, com o projeto de fo
 test("a versão da tarefa aparece mesmo com os serviços do projeto fora da escolha", async () => {
   vi.spyOn(api, "taskServices").mockResolvedValue([{ ...service("s1", "p1", "Web"), task_id: "t1" }]);
   await setup(<ChatServers projectId="p1" taskId="t1" worktreeOpen />, { p1: { shown: ["s2"], create: true } });
+  await openServers();
   const own = within(await screen.findByRole("list", { name: "Serviços na worktree da tarefa" }));
   expect(own.getByText("Web")).toBeTruthy();
   const list = within(screen.getByRole("list", { name: "Serviços do projeto" }));
@@ -67,10 +75,42 @@ test("a versão da tarefa aparece mesmo com os serviços do projeto fora da esco
   expect(list.queryByText("Web")).toBeNull();
 });
 
-test("sem escolha, a conversa mostra os serviços de todos os projetos, os dela primeiro", async () => {
+test("a seção Servidores começa fechada e, sem escolha, traz só os serviços do projeto", async () => {
   await setup(<ChatServers projectId="p1" />);
-  const list = within(await screen.findByRole("list"));
-  expect(list.getAllByRole("listitem").map((item) => /Web|Rest/.exec(item.textContent ?? "")?.[0])).toEqual(["Web", "Rest"]);
+  const title = await screen.findByRole("button", { name: /^Servidores.*0 de 1 ativos/ });
+  expect(title.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("list")).toBeNull();
+  fireEvent.click(title);
+  expect(within(screen.getByRole("list", { name: "Serviços do projeto" })).getAllByRole("listitem")).toHaveLength(1);
+  expect(screen.getByText("Web")).toBeTruthy();
+  expect(screen.queryByText("Outros projetos")).toBeNull();
+});
+
+const outside = [
+  { ...service("s2", "p2", "Rodando"), status: "ready" as const, pid: 1 },
+  { ...service("s3", "p2", "Caiu daqui"), status: "exited" as const, exit_code: 1, started_by: "t1" },
+  { ...service("s4", "p2", "Caiu de outra"), status: "exited" as const, exit_code: 1, started_by: "t2" },
+  service("s5", "p2", "Parado"),
+];
+
+test("de outros projetos só aparecem os que rodam e os que caíram depois de a conversa os iniciar", async () => {
+  await setup(<ChatServers projectId="p1" taskId="t1" />, {}, outside);
+  await openServers();
+  const others = within(await screen.findByRole("list", { name: "Outros projetos" }));
+  expect(others.getAllByRole("listitem").map((item) => /Rodando|Caiu de outra|Caiu daqui|Parado/.exec(item.textContent ?? "")?.[0])).toEqual(["Rodando", "Caiu daqui"]);
+  expect(others.getAllByText("api")).toHaveLength(2);
+  // O total é o do projeto, que não tem serviços, e a saída para a janela continua à mão.
+  expect(screen.getByText("0 de 0 ativos")).toBeTruthy();
+  expect(screen.getByText(/Nenhum serviço à vista neste projeto/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Abrir Serviços" })).toBeTruthy();
+});
+
+test("com escolha gravada, o que ficou desmarcado não volta pelo grupo dos outros projetos", async () => {
+  await setup(<ChatServers projectId="p1" taskId="t1" />, { p1: { shown: ["s5"], create: true } }, outside);
+  await openServers();
+  expect((await screen.findByRole("list", { name: "Serviços do projeto" })).textContent).toContain("Parado");
+  expect(screen.queryByText("Rodando")).toBeNull();
+  expect(screen.queryByText("Outros projetos")).toBeNull();
 });
 
 test("o serviço que o agent cadastrou aparece como cadastrado, sem pedir para salvar", async () => {

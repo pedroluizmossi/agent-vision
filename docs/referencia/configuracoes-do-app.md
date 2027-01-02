@@ -191,7 +191,7 @@ Aplicar um layout restaura a ordem e a expansão iniciais das seções. Depois, 
   O app lembra as seções recolhidas por padrão. A expansão automática de Alterações ao editar vem desligada.
 - **Identidade e consumo** mostram o agent, a barra de contexto quando há limite conhecido e os tokens detalhados.
   O identificador técnico do modelo e o caminho completo ficam ocultos por padrão.
-- **Servidores** mostra os ativos primeiro e inclui os parados. As duas escolhas são independentes.
+- **Servidores** começa recolhida, mostra os ativos primeiro e inclui os parados do projeto. As duas escolhas são independentes.
 
 ## Trabalho
 

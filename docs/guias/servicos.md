@@ -346,7 +346,8 @@ sessão do terminal cadastrou ou propôs. Uma sessão aberta antes de o daemon g
 Com muitos serviços, escolha quais aparecem em cada projeto: na janela Serviços, com o projeto ou uma conversa dele na tela, o botão da lista
 com marcas abre a escolha, que também fica na página do projeto, em **Serviços**. Dá para marcar os de outros projetos. A escolha fica
 salva no daemon e vale para a janela, para os servidores da conversa e para o que o agent lista. **Mostrar todos** a desfaz. Sem
-escolha, aparecem os de todos os projetos, também com um espaço de trabalho escolhido.
+escolha, a janela e o agent veem os de todos os projetos, também com um espaço de trabalho escolhido; os
+[detalhes da conversa](app/chat.md#detalhes-da-conversa) trazem os do projeto dela e separam os de fora que estão rodando.
 
 Ela só organiza: um serviço fora da lista continua subindo pelo nome. O que a conversa cadastra entra na escolha do projeto dela.
 

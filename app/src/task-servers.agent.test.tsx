@@ -5,6 +5,8 @@ import { api, type Service, type TaskService } from "@/api";
 import { ChatServers } from "@/components/ChatServers";
 import "@/lib/app-actions";
 import i18n from "@/lib/i18n";
+import { UserSettingsContext } from "@/lib/settings-context";
+import { DEFAULT_SETTINGS } from "@/lib/user-settings";
 
 const service: Service = {
   id: "s1", project_id: "p1", name: "Front", command: "pnpm dev", cwd: "app", env: { PORT: "{port:1420}" },
@@ -20,11 +22,14 @@ afterEach(() => {
 async function show(worktreeOpen: boolean) {
   await i18n.changeLanguage("pt-BR");
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  render(
     <QueryClientProvider client={client}>
-      <ChatServers projectId="p1" taskId="t1" worktreeOpen={worktreeOpen} />
+      <UserSettingsContext.Provider value={{ ...DEFAULT_SETTINGS, detailRemember: false }}>
+        <ChatServers projectId="p1" taskId="t1" worktreeOpen={worktreeOpen} />
+      </UserSettingsContext.Provider>
     </QueryClientProvider>,
   );
+  fireEvent.click(await screen.findByRole("button", { name: /^Servidores(?! MCP)/ }));
 }
 
 test("tarefa isolada sobe a própria versão do serviço ao lado da do projeto", async () => {
